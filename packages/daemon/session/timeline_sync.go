@@ -48,7 +48,18 @@ func (m *Manager) fetchTimelinePage(req protocol.FetchTimelineRequest) (protocol
 	case protocol.TimelineDirectionTail:
 		resp.Rows, resp.HasOlder, err = m.store.FetchTimelineTail(req.SessionID, limit, req.WholeTurns)
 	case protocol.TimelineDirectionBefore:
-		resp.Rows, resp.HasOlder, err = m.store.FetchTimelineBefore(req.SessionID, cursor.Seq, limit, req.WholeTurns)
+		if req.Find != "" {
+			if resp.FoundSequence, err = m.store.LatestMessageWith(req.SessionID, cursor.Seq, req.Find); err != nil {
+				break
+			}
+			// The store reads at most 1000 rows at once.
+			limit = int(min(cursor.Seq-resp.FoundSequence, 1000))
+		}
+		if req.Find != "" && resp.FoundSequence == 0 {
+			resp.HasOlder, err = m.store.HasTimelineRowsBefore(req.SessionID, cursor.Seq)
+		} else {
+			resp.Rows, resp.HasOlder, err = m.store.FetchTimelineBefore(req.SessionID, cursor.Seq, limit, req.WholeTurns)
+		}
 		if err == nil {
 			resp.HasNewer, err = m.store.HasTimelineRowsAfter(req.SessionID, cursor.Seq-1)
 		}

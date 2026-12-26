@@ -45,6 +45,8 @@ type TimelineView struct {
 	Loaded  *core.Signal[bool]
 	Status  *core.Signal[TimelineSyncStatus]
 	Prompts *core.Signal[[]protocol.TimelinePrompt]
+	// NotInOlder is the text that Find looked for in the turns before the chat's first row and that no message there holds.
+	NotInOlder *core.Signal[string]
 	// RevealSeq asks the chat to scroll the row with this sequence into view; the chat sets it back to 0.
 	RevealSeq *core.Signal[int64]
 	// jumpTo is the sequence that older pages are read back to until RevealSeq can ask for it, 0 when there is none. Only the UI thread uses it.
@@ -101,6 +103,7 @@ func (s *AppState) TimelineView(sessionID string) *TimelineView {
 		Loaded:       core.NewSignal(s.Scope, false),
 		Status:       core.NewSignal(s.Scope, TimelineSynced),
 		Prompts:      core.NewSignalFunc(s.Scope, []protocol.TimelinePrompt(nil), nil),
+		NotInOlder:   core.NewSignal(s.Scope, ""),
 		RevealSeq:    core.NewSignal(s.Scope, int64(0)),
 	}
 	t.views[sessionID] = v
@@ -513,7 +516,12 @@ func (s *AppState) placeLiveTimelineRowAt(rows []protocol.TimelineRow, row proto
 
 // LoadOlderTimeline prepends one older page of whole turns; the chat keeps the reader's place.
 func (s *AppState) LoadOlderTimeline(sessionID string) {
-	s.loadOlderTimeline(sessionID)
+	s.loadOlderTimeline(sessionID, "")
+}
+
+// FindInOlderTurns reads the history before the chat's first row back to the latest message that holds text, as Find searches only the rows the chat holds. When there is none, or the host is too old to say, NotInOlder names the text, so it is not asked for again.
+func (s *AppState) FindInOlderTurns(sessionID, text string) {
+	s.loadOlderTimeline(sessionID, text)
 }
 
 // JumpToTimelinePrompt loads the history back to a prompt and scrolls the chat to it.
@@ -535,7 +543,7 @@ func (s *AppState) continueJump(sessionID string) {
 		return
 	}
 	if len(rows) > 0 && rows[0].Sequence > seq && view.HasOlder.GetUntracked() {
-		if !s.loadOlderTimeline(sessionID) {
+		if !s.loadOlderTimeline(sessionID, "") {
 			view.jumpTo = 0
 		}
 		return
@@ -549,8 +557,8 @@ func (s *AppState) continueJump(sessionID string) {
 	}
 }
 
-// loadOlderTimeline reads the page before the chat's first row, or as many rows as reach back to the message the chat jumps to. It is false when nothing can be read now.
-func (s *AppState) loadOlderTimeline(sessionID string) bool {
+// loadOlderTimeline reads the page before the chat's first row, or as many rows as reach back to the message the chat jumps to or, with find, to the latest one that holds this text. It is false when nothing can be read now.
+func (s *AppState) loadOlderTimeline(sessionID, find string) bool {
 	cl := s.Client()
 	view := s.TimelineView(sessionID)
 	rows := s.TimelineSignal(sessionID).GetUntracked()
@@ -580,11 +588,15 @@ func (s *AppState) loadOlderTimeline(sessionID string) bool {
 			Cursor:     &cursor,
 			Limit:      limit,
 			WholeTurns: true,
+			Find:       find,
 		})
 		s.Scope.Post(func() {
 			view.LoadingOlder.Set(false)
 			if err != nil {
 				view.jumpTo = 0
+				if find != "" {
+					view.NotInOlder.Set(find)
+				}
 				s.NotifyError(err.Error())
 				return
 			}
@@ -598,6 +610,12 @@ func (s *AppState) loadOlderTimeline(sessionID string) bool {
 			// A page requested from a range the chat no longer starts at is stale.
 			if len(cur) == 0 || cur[0].Sequence != first {
 				return
+			}
+			if find != "" && resp.FoundSequence == 0 {
+				view.NotInOlder.Set(find)
+				if len(resp.Rows) == 0 {
+					return
+				}
 			}
 			older := make([]protocol.TimelineRow, 0, len(resp.Rows)+len(cur))
 			for _, r := range resp.Rows {

@@ -136,6 +136,7 @@ func NewSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 		c.held.Set(held)
 	})
 	c.Reading = newReadingPlace(cx, c)
+	c.findInOlderTurns(cx)
 	var (
 		prevPrompts       []protocol.TimelineRow
 		prevPromptSession string
@@ -190,6 +191,21 @@ func NewSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 		return prevPrompts
 	}, timelinePromptsEqual)
 	return c
+}
+
+// findDelay is how long the text in the find bar rests before older turns are searched for it.
+const findDelay = 250 * time.Millisecond
+
+// findInOlderTurns lets Find reach the turns that are not loaded: while nothing matches or the first match is selected, so that the previous one is older, it loads the history back to the next message that holds the text.
+func (c *SessionConversation) findInOlderTurns(cx *core.Scope) {
+	search := c.Conv.Search()
+	cx.Effect(func() {
+		id, view, text := c.SessionID(), c.View.Get(), search.Query()
+		if view == nil || text == "" || !search.IsOpen() || search.Selected() > 1 || !view.HasOlder.Get() || view.LoadingOlder.Get() || view.NotInOlder.Get() == text {
+			return
+		}
+		cx.AfterFunc(findDelay, func() { c.App.FindInOlderTurns(id, text) })
+	})
 }
 
 type ChatEntryKey struct {

@@ -864,6 +864,19 @@ func (s *Store) SearchText(q SearchTextQuery) ([]SearchHit, bool, error) {
 	return out, hasMore, nil
 }
 
+// LatestMessageWith returns the sequence of a session's newest message before beforeSeq that holds text, compared as SearchText does, or 0 when none does.
+func (s *Store) LatestMessageWith(sessionID string, beforeSeq int64, text string) (int64, error) {
+	if text = protocol.NormalizeSearchText(text); text == "" {
+		return 0, nil
+	}
+	var seq int64
+	err := s.roDB().QueryRow(`SELECT seq FROM session_search_text WHERE session_id = ? AND seq < ? AND kind = ? AND instr(text, ?) > 0 ORDER BY seq DESC LIMIT 1`, sessionID, beforeSeq, protocol.SearchKindMessage, text).Scan(&seq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return seq, err
+}
+
 // searchTextFTSSingle runs the common single-term FTS5 search without SQLite CTE materialization,
 // json_each, or temporary B-trees: FTS5 yields candidate rowids directly, filtering/ranking/pagination
 // happen in Go, and timeline_rows item_json is fetched by PK only for the final page.

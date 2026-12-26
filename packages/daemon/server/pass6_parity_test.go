@@ -195,6 +195,7 @@ func TestPass6ServerFastCodecsFieldByFieldParity(t *testing.T) {
 			LastSequence:     10,
 			Direction:        protocol.TimelineDirectionAfter,
 			RetiredSequences: []int64{2, 5, 9},
+			FoundSequence:    7,
 		}
 		fastOut, usedFast := appendFetchTimelineResponseJSONFast(nil, &resp)
 		if !usedFast {
