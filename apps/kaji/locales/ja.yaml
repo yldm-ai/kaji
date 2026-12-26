@@ -798,6 +798,8 @@ scriptsOpenBrowser:
   message: "{address} をブラウザで開く"
 sidebarScriptsRunning:
   message: "実行中: {names}"
+sidebarUnmerged:
+  message: "{count, plural, other {{base} に未マージのコミット # 件}}"
 scriptsConfigure:
   message: セッションに設定してもらう
 scriptsConfigFailed:
@@ -3503,6 +3505,8 @@ connAnyTLSCertificate:
   message: "AnyTLS サーバーの証明書は信頼されていません。自分のサーバーの証明書であれば、このフィンガープリントでパソコンを追加し直してください：{fingerprint}"
 connLocalNetworkDenied:
   message: "ローカルネットワークへのアクセスがないため {host} に接続できません。「設定 > プライバシーとセキュリティ > ローカルネットワーク」で Kaji をオンにしてください。"
+sideChatAllowChanges:
+  message: "変更を許可"
 sideChatAwaitingInput:
   message: "サイドチャットがあなたの回答を待っています"
 sessionSplitOpen:
@@ -5573,6 +5577,32 @@ goalNeedsSession:
   message: ゴールを設定するセッションを選択してください
 goalNoAttachments:
   message: /goal には添付ファイルを付けられません
+loopTitle:
+  message: "プロンプトを繰り返す"
+loopFor:
+  message: "最長"
+loopStart:
+  message: "ループを開始"
+loopStop:
+  message: "ループを停止"
+loopRuns:
+  message: "{count} 回実行"
+loopRunsOf:
+  message: "{max} 回中 {done} 回実行"
+loopCount:
+  message: "ループ {count} 件"
+loopEnds:
+  message: "{time} に終了"
+loopUntil:
+  message: "「{condition}」まで"
+loopUntilExample:
+  message: "デプロイが公開された"
+loopNeedsSession:
+  message: "プロンプトを繰り返すセッションを選択してください"
+loopNoAttachments:
+  message: "/loop には添付ファイルを付けられません"
+schedulesUntil:
+  message: "終了条件"
 goalCommandUsage:
   message: "/goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します"
 usageDurationDaysHours:

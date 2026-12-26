@@ -339,6 +339,21 @@ func TestControlWhileTheHostIsAway(t *testing.T) {
 	r.wantOpened("what the phone has can still be read", "b")
 }
 
+// The filter of what runs comes back with the host, also when nothing on the list changed meanwhile.
+func TestControlRunningComesBackWithTheHost(t *testing.T) {
+	r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10), controlTalk("b", 20, controlWorks), controlTalk("c", 30, controlDone(protocol.AttentionError))})
+	for _, conn := range []string{"connected", "error", "connected"} {
+		r.conn = conn
+		r.set(func() { r.s.ConnStatus.Set(conn) })
+		if got, want := r.Exists("id:control-chips-running"), conn == "connected"; got != want {
+			t.Fatalf("with the host %s the filter of what runs shows = %v, want %v", conn, got, want)
+		}
+	}
+	r.Press("id:control-chips-running")
+	r.Settle()
+	r.wantOrder("under Running", "b")
+}
+
 // A message for a computer the phone does not show waits as visibly as one for the computer it shows.
 func TestControlShowsWhatWaitsForAnotherHost(t *testing.T) {
 	r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10)})

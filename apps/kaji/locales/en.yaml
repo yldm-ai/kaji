@@ -833,6 +833,9 @@ scriptsOpenBrowser:
 sidebarScriptsRunning:
   message: "Running: {names}"
   description: "Tooltip in the workspace list; names are the scripts that run there, separated by commas."
+sidebarUnmerged:
+  message: "{count, plural, one {# commit not in {base} yet} other {# commits not in {base} yet}}"
+  description: "Tooltip of a mark in the workspace list; base is a branch name."
 scriptsConfigure:
   message: Let a session set them up
 scriptsConfigFailed:
@@ -3596,6 +3599,8 @@ connAnyTLSCertificate:
   message: "The AnyTLS server's certificate is not trusted. If it is your server's own, add the computer again with this fingerprint: {fingerprint}"
 connLocalNetworkDenied:
   message: "Kaji can't reach {host} without Local Network access. Turn it on in Settings > Privacy & Security > Local Network."
+sideChatAllowChanges:
+  message: "Allow changes"
 sideChatAwaitingInput:
   message: "The side chat is waiting for your answer"
 sessionSplitOpen:
@@ -5690,6 +5695,41 @@ goalNeedsSession:
   message: Select a session to give it a goal
 goalNoAttachments:
   message: /goal does not take attachments
+loopTitle:
+  message: "Repeat a prompt"
+  description: "Title of the dialog that starts a loop: the session gets the same prompt again and again."
+loopFor:
+  message: "For at most"
+  description: "Field of the loop dialog: how long the loop runs at the longest, such as 2h."
+loopStart:
+  message: "Start loop"
+loopStop:
+  message: "Stop loop"
+  description: "Ends the loop; a run that is under way finishes."
+loopRuns:
+  message: "{count, plural, one {# run} other {# runs}}"
+  description: "How many runs a loop without a run limit had."
+loopRunsOf:
+  message: "{done} of {max} runs"
+  description: "How far a loop with a run limit is."
+loopCount:
+  message: "{count, plural, one {# loop} other {# loops}}"
+loopEnds:
+  message: "ends {time}"
+  description: "When a loop ends at the latest; follows other parts on one line."
+loopUntil:
+  message: "until {condition}"
+  description: "The condition, in the user's words, that ends a loop; follows other parts on one line."
+loopUntilExample:
+  message: "The deploy is live"
+  description: "Example of a condition in an empty field."
+loopNeedsSession:
+  message: "Select a session to repeat a prompt in it"
+loopNoAttachments:
+  message: "/loop does not take attachments"
+schedulesUntil:
+  message: "Until"
+  description: "Field with the condition, in the user's words, that ends a schedule or a loop."
 goalCommandUsage:
   message: "/goal <objective> sets a goal; /goal pause, resume or clear controls it"
 usageDurationDaysHours:

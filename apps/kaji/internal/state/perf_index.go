@@ -9,17 +9,20 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// sliceDataPtr returns the backing array pointer of a non-empty slice as a uintptr, or 0 for an empty slice.
-func sliceDataPtr[T any](s []T) uintptr {
+// sliceID tells the backing array of a list a cache was built from. It is a pointer and not a number, so it keeps that array alive: the address of a freed one goes to the next list of the same size, which would pass for the cached one.
+type sliceID = unsafe.Pointer
+
+// sliceDataPtr returns the backing array of a non-empty slice, or nil for an empty slice.
+func sliceDataPtr[T any](s []T) sliceID {
 	if len(s) == 0 {
-		return 0
+		return nil
 	}
-	return uintptr(unsafe.Pointer(unsafe.SliceData(s)))
+	return unsafe.Pointer(unsafe.SliceData(s))
 }
 
 // idIndex caches an O(1) ID-to-index lookup over a slice signal, self-rebuilding whenever the slice header's backing pointer or length changes. UI goroutine only.
 type idIndex struct {
-	ptr    uintptr
+	ptr    sliceID
 	length int
 	byID   map[string]int
 }
@@ -81,7 +84,7 @@ type timelineStreamMeta struct {
 	checkpointSeq uint64
 	promptSeq     uint64
 	todoSeq       uint64
-	slicePtr      uintptr
+	slicePtr      sliceID
 	sliceLen      int
 }
 
@@ -239,7 +242,7 @@ func buildWSAgentSummaryIndex(sessions []protocol.SessionSnapshot) *wsSessionSum
 // sessionUpsertDelta records the most recent single-session in-place mutation in upsertSession so reactive observers (badge count, notification retirement) can short-circuit in O(1) instead of rescanning all sessions. UI goroutine only.
 type sessionUpsertDelta struct {
 	seq            uint64
-	listPtr        uintptr
+	listPtr        sliceID
 	listLen        int
 	idx            int
 	id             string
@@ -257,13 +260,13 @@ type sessionUpsertDelta struct {
 
 // badgeWSIndex caches non-archived, non-snoozed workspace indices for O(A) zero-alloc badge counting while Workspaces does not change and no snooze wakes, plus an O(1) fast path when a single session upserts in place without changing badge eligibility. UI goroutine only.
 type badgeWSIndex struct {
-	ptr            uintptr
+	ptr            sliceID
 	length         int
 	nextWake       time.Time
 	hasPast        bool // true if a snooze had already expired when built
 	byID           map[string]int
 	count          int
-	sessPtr        uintptr
+	sessPtr        sliceID
 	sessLen        int
 	sessUpsertSeq  uint64
 	lastBadgeCount int
