@@ -11,13 +11,14 @@ The portrait beside every page is the campus itself, drawn in 3D. It drew at lea
 - The portrait moves for two seconds after a page opens or after its people change, then its loop goes idle and the last frame stays. Agents at work make the floor anew all the time, so only a change of what the portrait shows counts.
 - A GPU view draws a frame only if the loop has made a step since the last one, or if its drawable is new. Its rate is then that of the loop, whatever the display does.
 - The city draws only if its clock, the camera or its size changed. It stands still under the tram map and with reduced motion.
-- After a minute without input in any app the campus, the office, the city, the beach and the canvas of a swarm draw 10 frames a second. Their steps keep their rate, so people walk as fast as before.
+- After a minute without input in any app the campus, the office, the city, the beach and the canvas of a swarm make 10 steps a second, and so draw 10 frames. A step covers the time since the last one, so people walk as fast as before. The step rate itself has to fall: `Loop.DrawRate` only caps `Loop.Draw`, which these scenes do not use, and otherwise asks the display to slow down. The display does so alone in a still window, but keeps its full rate while anything else in the window moves, and the scenes then went on with 30 frames a second.
+- After five minutes the campus, the office, the city and the beach stand still and draw nothing until the next input. The canvas goes on, since a person may follow a swarm from across the room, and it rests by itself once the painters are done.
 
 ## Alternatives considered
 
 - **`ViewProps.OnDemand` with a wake for each step**: a wake from outside the frame draws one frame later, and the names over people would then swim while the camera turns.
 - **Take the portrait away while a page is open**: each return to the campus would build the scene and its textures again.
-- **A lower step rate while nobody is there**: the people would walk in long steps and could miss the points at which they turn.
+- **`Loop.DrawRate` alone while nobody is there**: it was the first version, and it did not hold beside a spinner.
 
 ## Consequences
 
@@ -25,4 +26,4 @@ The portrait is a picture most of the time. A window that is covered, minimised 
 
 ## Verification
 
-`TestPortraitComesToRest` counts the frames on a display at 120 Hz: at most 150 in the first ten seconds and none in the minute after, where the view drew 1200 and 7200 before. `TestKajiIdleScreens` checks 30 frames a second in the office, 10 with nobody at the computer, and 30 again after the first input.
+`TestPortraitComesToRest` counts the frames on a display at 120 Hz: at most 150 in the first ten seconds and none in the minute after, where the view drew 1200 and 7200 before. `TestScenesRestWhileAway` counts the steps on a display that another loop keeps at 120 Hz: 30 a second, 10 after a minute, none after five, 30 again. `TestKajiIdleScreens` checks 30 frames a second in the office, 10 with nobody at the computer, 30 again after the first input, and an office that stands still after five minutes without one.
