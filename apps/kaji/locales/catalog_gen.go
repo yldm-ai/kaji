@@ -701,6 +701,9 @@ var Parameters = map[string][]string{
 	"ChatTurnCost":                      {"cost"},
 	"ExplorerEntryActions":              {"name"},
 	"RemoteDesktopDisplay":              {"n"},
+	"RemoteDesktopClipTake":             {"host"},
+	"RemoteDesktopClipGive":             {"host"},
+	"RemoteDesktopClipGiven":            {"host"},
 	"RemoteDesktopLocked":               {"host"},
 	"RemoteDesktopNoScreenSharing":      {"host"},
 	"RemoteDesktopTransferProgress":     {"done", "total"},
@@ -1391,6 +1394,9 @@ type Translation struct {
 	ChatTurnCost                      func(cost string) string
 	ExplorerEntryActions              func(name string) string
 	RemoteDesktopDisplay              func(n string) string
+	RemoteDesktopClipTake             func(host string) string
+	RemoteDesktopClipGive             func(host string) string
+	RemoteDesktopClipGiven            func(host string) string
 	RemoteDesktopLocked               func(host string) string
 	RemoteDesktopNoScreenSharing      func(host string) string
 	RemoteDesktopTransferProgress     func(done string, total string) string
@@ -4373,6 +4379,8 @@ const (
 	textRemoteDesktopModeTrackpad
 	textRemoteDesktopTrackpad
 	textRemoteDesktopOptions
+	textRemoteDesktopClipTaken
+	textRemoteDesktopClipEmpty
 	textRemoteDesktopSound
 	textRemoteDesktopSharp
 	textRemoteDesktopPrivate
@@ -8470,6 +8478,8 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopModeTrackpad",
 	"remoteDesktopTrackpad",
 	"remoteDesktopOptions",
+	"remoteDesktopClipTaken",
+	"remoteDesktopClipEmpty",
 	"remoteDesktopSound",
 	"remoteDesktopSharp",
 	"remoteDesktopPrivate",
@@ -12565,6 +12575,8 @@ Drag
 Trackpad mode: a finger moves the pointer, a tap clicks where it is
 Trackpad
 Picture options
+Copied
+There is no text or picture on this clipboard
 Sound
 Stay sharp on a slow connection
 Hide the screen at the computer
@@ -16660,6 +16672,8 @@ URL をコピー
 トラックパッドモード：指でポインタを動かし、タップでその位置をクリックします
 トラックパッド
 画面のオプション
+コピーしました
+このクリップボードにはテキストも画像もありません
 サウンド
 回線が遅くても鮮明さを保つ
 相手のコンピュータの画面を隠す
@@ -20755,6 +20769,8 @@ Webhook 地址
 触控板模式：手指移动指针，轻点即在指针处点击
 触控板
 画面选项
+已复制
+本机剪贴板里没有文字或图片
 声音
 网络慢时保持清晰
 遮住那台电脑的屏幕
@@ -22628,6 +22644,9 @@ func init() {
 		i18n.MessageSpec{Key: "chatTurnCost", Params: []i18n.Param{{Name: "cost", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerEntryActions", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopDisplay", Params: []i18n.Param{{Name: "n", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteDesktopClipTake", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteDesktopClipGive", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteDesktopClipGiven", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopLocked", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopNoScreenSharing", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopTransferProgress", Params: []i18n.Param{{Name: "done", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
@@ -24396,6 +24415,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RemoteDesktopDisplay != nil {
 		s.RemoteDesktopDisplay = t.RemoteDesktopDisplay
+	}
+	if t.RemoteDesktopClipTake != nil {
+		s.RemoteDesktopClipTake = t.RemoteDesktopClipTake
+	}
+	if t.RemoteDesktopClipGive != nil {
+		s.RemoteDesktopClipGive = t.RemoteDesktopClipGive
+	}
+	if t.RemoteDesktopClipGiven != nil {
+		s.RemoteDesktopClipGiven = t.RemoteDesktopClipGiven
 	}
 	if t.RemoteDesktopLocked != nil {
 		s.RemoteDesktopLocked = t.RemoteDesktopLocked
@@ -72496,6 +72524,161 @@ func RemoteDesktopOptions(cx *core.Scope) string { return textFor(cx, textRemote
 
 // RemoteDesktopOptions is the package's RemoteDesktopOptions in the language of msgs.
 func (msgs Messages) RemoteDesktopOptions() string { return msgs.text(textRemoteDesktopOptions) }
+
+// RemoteDesktopClipTake says "Copy from {host}"
+// in the language the app shows under cx.
+func RemoteDesktopClipTake(cx *core.Scope, host string) string {
+	return For(cx).RemoteDesktopClipTake(host)
+}
+
+// RemoteDesktopClipTake is the package's RemoteDesktopClipTake in the language of msgs.
+func (msgs Messages) RemoteDesktopClipTake(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteDesktopClipTake(host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteDesktopClipTake", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteDesktopClipTake; f != nil {
+					return f(host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteDesktopClipTake", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteDesktopClipTake; f != nil {
+					return f(host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Copy from " + msgs.arg(host)
+		case "ja":
+			return host + "からコピー"
+		case "zh-Hans":
+			return "从 " + host + " 复制"
+		}
+	}
+}
+
+// RemoteDesktopClipGive says "Send this clipboard to {host}"
+// in the language the app shows under cx.
+func RemoteDesktopClipGive(cx *core.Scope, host string) string {
+	return For(cx).RemoteDesktopClipGive(host)
+}
+
+// RemoteDesktopClipGive is the package's RemoteDesktopClipGive in the language of msgs.
+func (msgs Messages) RemoteDesktopClipGive(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteDesktopClipGive(host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteDesktopClipGive", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteDesktopClipGive; f != nil {
+					return f(host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteDesktopClipGive", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteDesktopClipGive; f != nil {
+					return f(host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Send this clipboard to " + msgs.arg(host)
+		case "ja":
+			return "このクリップボードを" + host + "に送る"
+		case "zh-Hans":
+			return "把本机剪贴板发到 " + host
+		}
+	}
+}
+
+// RemoteDesktopClipTaken says "Copied"
+// in the language the app shows under cx.
+func RemoteDesktopClipTaken(cx *core.Scope) string { return textFor(cx, textRemoteDesktopClipTaken) }
+
+// RemoteDesktopClipTaken is the package's RemoteDesktopClipTaken in the language of msgs.
+func (msgs Messages) RemoteDesktopClipTaken() string { return msgs.text(textRemoteDesktopClipTaken) }
+
+// RemoteDesktopClipGiven says "On {host}'s clipboard. Paste it there."
+// in the language the app shows under cx.
+func RemoteDesktopClipGiven(cx *core.Scope, host string) string {
+	return For(cx).RemoteDesktopClipGiven(host)
+}
+
+// RemoteDesktopClipGiven is the package's RemoteDesktopClipGiven in the language of msgs.
+func (msgs Messages) RemoteDesktopClipGiven(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteDesktopClipGiven(host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteDesktopClipGiven", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteDesktopClipGiven; f != nil {
+					return f(host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteDesktopClipGiven", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteDesktopClipGiven; f != nil {
+					return f(host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "On " + msgs.arg(host) + "'s clipboard. Paste it there."
+		case "ja":
+			return host + "のクリップボードに入れました。向こうでペーストしてください。"
+		case "zh-Hans":
+			return "已放到 " + host + " 的剪贴板，可在那边粘贴。"
+		}
+	}
+}
+
+// RemoteDesktopClipEmpty says "There is no text or picture on this clipboard"
+// in the language the app shows under cx.
+func RemoteDesktopClipEmpty(cx *core.Scope) string { return textFor(cx, textRemoteDesktopClipEmpty) }
+
+// RemoteDesktopClipEmpty is the package's RemoteDesktopClipEmpty in the language of msgs.
+func (msgs Messages) RemoteDesktopClipEmpty() string { return msgs.text(textRemoteDesktopClipEmpty) }
 
 // RemoteDesktopSound says "Sound"
 // in the language the app shows under cx.
