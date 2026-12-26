@@ -1,6 +1,7 @@
 package chatview
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -116,7 +117,8 @@ func appendPhoneTurn(out, rest []PhoneEntry, turn []protocol.TimelineRow, open, 
 		}
 	}
 	if contiguous && stepStart >= 0 {
-		work.Steps = turn[stepStart:stepEnd:stepEnd]
+		// Its own rows, as a tool group has: the app changes a held row in place as it streams.
+		work.Steps = slices.Clone(turn[stepStart:stepEnd])
 	}
 	shown := len(work.Steps) > 0 || working
 	if shown && fold {
@@ -191,6 +193,8 @@ func Steps(rows []protocol.TimelineRow) []Step {
 	if len(rows) == 0 {
 		return nil
 	}
+	// The steps keep their own rows, as the app changes a held row in place as it streams.
+	rows = slices.Clone(rows)
 	out := make([]Step, 0, len(rows))
 	todo := -1
 	// Track contiguous subslice bounds of the tail Step when it is a read run directly aliasing rows.

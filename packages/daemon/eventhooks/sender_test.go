@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -228,4 +229,42 @@ func TestSenderHangingReceiver(t *testing.T) {
 		t.Fatalf("%d dropped events logged, want 2:\n%s", n, log.String())
 	}
 	s.Emit(protocol.HookEvent{Type: protocol.HookSessionIdle}) // after Close: ignored, no panic
+}
+
+// keepingTransport fails each request at once and keeps it, as net/http's transport may still write the body and the headers of a request whose Do has returned an error.
+type keepingTransport struct{ reqs []*http.Request }
+
+func (k *keepingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	k.reqs = append(k.reqs, r)
+	return nil, io.ErrUnexpectedEOF
+}
+
+func TestSenderLeavesAFailedRequestAlone(t *testing.T) {
+	cfg := protocol.EventWebhookConfig{URL: "http://127.0.0.1:1/", Secret: "s3cret"}
+	s := testSender(t, cfg, io.Discard, 10)
+	kept := &keepingTransport{}
+	s.client = &http.Client{Transport: kept}
+	const n = 20
+	for i := range n {
+		id := strconv.Itoa(i)
+		if _, err := s.send(t.Context(), cfg, delivery{id: "id-" + id, eventType: "type-" + id, body: []byte("body-" + id)}); err == nil {
+			t.Fatal("a failed request is reported as sent")
+		}
+	}
+	for i, r := range kept.reqs {
+		id := strconv.Itoa(i)
+		body, err := io.ReadAll(r.Body)
+		if err != nil || string(body) != "body-"+id || r.ContentLength != int64(len(body)) {
+			t.Errorf("request %d has the body %q (%v) of %d bytes", i, body, err, r.ContentLength)
+		}
+		if got := r.Header.Get("X-Webhook-Id") + " " + r.Header.Get("X-Webhook-Event"); got != "id-"+id+" type-"+id {
+			t.Errorf("request %d is announced as %q", i, got)
+		}
+		if err := schedule.VerifyWebhook(protocol.WebhookPresetGenericHMAC, "s3cret", r.Header, []byte("body-"+id), time.Now()); err != nil {
+			t.Errorf("the signature of request %d: %v", i, err)
+		}
+	}
+	if len(kept.reqs) != n {
+		t.Fatalf("%d requests, want %d", len(kept.reqs), n)
+	}
 }

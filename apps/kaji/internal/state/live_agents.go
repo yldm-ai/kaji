@@ -249,6 +249,8 @@ type liveHost struct {
 	fetched    time.Time
 	// confirmed is when the computer last told that the lists are right.
 	confirmed time.Time
+	// edits is AppState.lastSessionUpsert.seq when the lists were taken over, 0 for a computer that is not the active one.
+	edits uint64
 	// lostAt is when its connection went, zero while it is online.
 	lostAt time.Time
 }
@@ -288,7 +290,7 @@ func (l *LiveState) syncHosts(now time.Time) {
 		}
 		return srv != "" && srv == singleHere
 	}
-	note := func(server, id string, hub, online bool, workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, fetched time.Time) {
+	note := func(server, id string, hub, online bool, workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, fetched time.Time, edits uint64) {
 		h := l.hosts[server]
 		if h == nil {
 			if !online {
@@ -298,19 +300,19 @@ func (l *LiveState) syncHosts(now time.Time) {
 			l.hosts[server] = h
 		}
 		markHere(server)
-		// Lists are replaced, never edited, so another one is word from the computer, unlike a change of status.
-		if online && (!sameList(h.sessions, sessions) || !fetched.Equal(h.fetched)) {
+		// Another list is word from the computer, unlike a change of status. The active computer's list is also edited in place, which edits counts.
+		if online && (!sameList(h.sessions, sessions) || edits != h.edits || !fetched.Equal(h.fetched)) {
 			h.confirmed = now
 		}
-		h.id, h.hub, h.workspaces, h.sessions, h.fetched = id, hub, workspaces, sessions, fetched
+		h.id, h.hub, h.workspaces, h.sessions, h.fetched, h.edits = id, hub, workspaces, sessions, fetched, edits
 		l.setOnline(h, online, now)
 	}
 	if active != "" && server != "" && s.Home.directoryReady {
-		note(server, active, false, connected, workspaces, sessions, time.Time{})
+		note(server, active, false, connected, workspaces, sessions, time.Time{}, s.lastSessionUpsert.seq)
 	}
 	for _, h := range remotes {
 		if h.ServerID != "" {
-			note(h.ServerID, h.ID, h.Hub, h.Status == RemoteOnline, h.Workspaces, h.Sessions, h.Fetched)
+			note(h.ServerID, h.ID, h.Hub, h.Status == RemoteOnline, h.Workspaces, h.Sessions, h.Fetched, 0)
 		}
 	}
 	var saved map[string]bool
