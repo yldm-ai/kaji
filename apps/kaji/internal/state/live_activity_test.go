@@ -939,3 +939,23 @@ func BenchmarkLiveSessionsOf_200WS_500Sessions(b *testing.B) {
 		}
 	}
 }
+
+// An update of a session is word from its computer, so what the Lock Screen says is current as of then, not as of when a session last came or went.
+func TestAnUpdateConfirmsTheSessions(t *testing.T) {
+	l := startLiveTest(t, nil)
+	a := l.ask("Check the build")
+	l.app.WaitUntil(20*time.Second, func() bool { _, c := l.last(); return c.Title == "Check the build" })
+	host := func() *liveHost { return l.state.Live.hosts[l.state.ServerInfo.GetUntracked().ServerID] }
+	before := host().confirmed
+	l.app.Advance(2 * time.Second)
+	l.app.Post(func() {
+		i := slices.IndexFunc(l.state.Sessions.GetUntracked(), func(s protocol.SessionSnapshot) bool { return s.ID == a.ID })
+		next := l.state.Sessions.GetUntracked()[i]
+		next.Title = "Check the release build"
+		l.state.upsertSession(next)
+	})
+	l.app.Settle()
+	if got := host().confirmed; !got.After(before) {
+		t.Errorf("after the update the sessions are confirmed as of %v, as before it", got)
+	}
+}
