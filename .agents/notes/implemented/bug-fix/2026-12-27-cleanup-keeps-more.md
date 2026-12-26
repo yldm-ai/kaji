@@ -11,7 +11,7 @@ Kaji removes worktrees of archived workspaces by itself. It judged a worktree by
 - Changes that git was told not to show count as unsaved work, for the cleaning and for a removal by hand.
 - A worktree that is a clone of its own answers for its stashes and all of its branches.
 - Right before a worktree is removed, the workspace and its surroundings are read again, and it stays when another workspace uses it, a folder in it or a link to it, or when a program that is not Kaji's own works in it. A shell that waits for input does not count.
-- The branch goes only when its commit is in the default branch, the base or the branch that is checked out in the main folder, or when it is the head of a merged pull request.
+- The branch goes only when its commit is in the default branch, the base or the branch that is checked out in the main folder, or when a merged pull request has it.
 - Only names that end like those Go gives to temporary folders are taken as Kaji's own.
 
 ## Alternatives considered

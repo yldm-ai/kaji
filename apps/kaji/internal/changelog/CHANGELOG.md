@@ -4,6 +4,9 @@
 
 Agents you manage are now called sessions.
 
+- Reading a reply aloud uses a voice service only when you set one up for speech in the voice settings or the environment; an OPENAI_API_KEY alone no longer sends your replies to OpenAI.
+- A press on a Mermaid diagram opens it large everywhere, and one that cannot be drawn shows its source from the left, as code does.
+- You can call the agent of a session: the phone button above the conversation opens a voice call in which your words reach the agent as you say them and its replies are spoken, with keys for the speaker, the microphone and hanging up; the speech goes through the EveryAPI account of the computer that runs the session.
 - Pictures that a tool returns to an agent, such as screenshots of a page, show beside the step in the chat and open large.
 - `@` in the message box also lists the subagents that Claude Code finds in the project, in your own configuration and in plugins, and inserts what makes one of them run; `kaji provider agents claude` prints them.
 - A reply is read aloud on the device in your hand, from its first sentence on and without its code, in the voice service you set up or else in the device's own voice, and the same button stops it.
@@ -18,11 +21,17 @@ Agents you manage are now called sessions.
 - An opened step shows an edit as a colored diff, also for Codex and agents that speak ACP, whose edits showed nothing before, and a tool without output shows what it was asked.
 - Going back to a message first shows which files change and which stay, and offers the files only when there is a checkpoint to go back to; `kaji session rewind --dry-run` lists them too.
 - The lists for `@`, `/`, `$` and `#` in the message box put the best match first, so the file, command, skill or issue you name is on top even in a large project.
+- When a pull request is merged, Kaji removes its worktree and branch and archives its sessions by itself, also if this was switched off before; it keeps a worktree with unsaved work and says why, and Settings can switch it off.
+- When the worktree of a new task cannot be made, one press starts the task in the project's folder instead.
 - Kaji frees disk space by itself, every few hours and when the disk runs low: old versions of its daemon, worktrees of workspaces archived a week ago without unsaved work, build caches over 20 GB and leftover temporary files; `kaji gc --dry-run` shows what would go.
 - The control center and the event webhook also push when a pull request gets a conflict and when a `kaji rollout` is done or failed, report a low disk at once and a pull request within seconds of the end of the turn that changed it, keep events for a receiver that is away and over a restart of the daemon, and `kaji control test` sends a sample to check the receiver.
+- The control center and the event webhook also push when a pull request can be merged again after a conflict, falls behind its base branch, leaves draft or gets a review with its comments, and when a restart cut off the prompt of a session, and a low disk comes with the space that is left.
+- The control center pushes a pull request that was opened or merged to its webhook within seconds, also without a webhook at GitHub.
+- A click, key press or other browser action that got no answer in time is no longer offered to a session as safe to try again, Claude Code in a terminal shows "needs input" while it waits for a permission, terminal activity also works where the program is called `kaji-cli`, and `kaji --host ssh://user@server` connects.
 - Every worker of a swarm now gets its own worktree and its own pointer on the shared canvas by itself, so you see who is at work also when a swarm writes code, and painters no longer share a checkout.
 - The control center also reports new, changed and archived sessions, permissions, swarms, waiting work, cloud nodes and their budgets, agents that stop working, updates, errors in `config.yaml` and sign-ins that end, each with one plain sentence, and `kaji control digest` answers for all of it at once, so whoever manages the work never has to poll.
 - Kaji shows its current winged K everywhere in the phone and desktop apps, also as the app icon on Windows and Linux and in the tray; the old "Classic" Dock icon is gone.
+- PDF, Word and PowerPoint files open in the desktop and phone apps as the pages and slides they are, with search, zoom, an outline and passwords for PDFs; the pencil at the top right edits an Office document as before, and the eye shows a workbook with its charts.
 - On a Mac, `kaji ui screenshot` needs no Screen Recording permission any more, also over SSH and after updates, and the other `kaji ui` commands ask once for Kaji itself instead of for the command.
 - Every task you give out on any of your computers has a lasting record that `kaji tasks list` and `kaji tasks show` read and the control page lists: who gave it out, where it runs, its pull request, whether it was checked and why it failed, also after its session was archived or a computer went away.
 - Cloud nodes at AWS and Google Cloud come with Claude Code, Codex, Antigravity and the tools of the project's language, signed in through EveryAPI with a token that belongs to the node alone and ends with it.
@@ -30,6 +39,7 @@ Agents you manage are now called sessions.
 - The desktop app, Kaji Studio included, shows the daemon that runs on the computer by itself, so sessions and swarms started from the terminal or another computer appear in it at once; Settings > Daemon turns an app with a Kaji home of its own back to that.
 - A cloud machine takes work only once an agent works on it, gets GitHub keys of its own that end with it, and `kaji cloud list` says what it lacks; `--exclusive` keeps one for the work you give it yourself.
 - `kaji rollout` brings a merge to your computers minutes sooner: it builds only for the platforms your computers have, or those in `rollout.platforms`, runs the tests at the same time, skips them when a merge changes nothing they reach, and logs how long each took.
+- On phones, Kaji is an app of its own for following sessions, approving, starting work and notifications: terminals, scripts, browser profiles and editing files are now only on the computer, where a narrow window keeps the desktop layout.
 - On Linux, a connection to Kaji on the same computer no longer slows to a crawl now and then while a long chat loads.
 - On a phone, no conversation moves while your finger is on the list or right after you scrolled it, so a tap opens the one you aimed at.
 - On a phone, pull a reply to the left to quote it in your next message.
@@ -46,6 +56,12 @@ Agents you manage are now called sessions.
 - While you control a Mac from another device, the new switch at the top right darkens the Mac's own screens so nobody in front of it can watch; holding Esc there brings them back.
 - A schedule with a webhook lists its latest deliveries and why one was refused or started nothing, sends itself a test, and takes deliveries of Stripe, Slack and every sender of Standard Webhooks; `kaji schedule hooks` does the same with `--log`, `--test` and `--set-secret`.
 - The key bar of the remote desktop on a phone has the usual shortcuts, function keys behind fn, and modifiers that stay held after a second tap; the computer's sound can be turned off at the top right.
+- When a computer cannot encode video, the remote desktop goes on with single pictures instead of ending with an error.
+- The remote desktop can use less data: with the new switch at the top right, the other computer sends fewer pictures at a third of the bit rate.
+- The remote desktop on a phone or tablet can take the whole screen; a button in the corner brings the bars back.
+- On an iPhone, what is copied at the computer you control can be taken over with a tap, and the phone's text or picture can be sent to the computer's clipboard.
+- The remote desktop on a phone can use the screen as a trackpad: the finger moves the pointer instead of covering what it points at.
+- When the connection to a computer breaks, the remote desktop keeps its last picture and connects again by itself, on the display it showed.
 - `kaji demo` always starts with its sample work; it sometimes showed none.
 - A Parallel Arena can run a check such as `make test` on each agent's result, and Kaji remembers whose work you kept: `kaji arena standings` and the launcher show it for each agent and model.
 - When Kaji quits unexpectedly while a swarm works, a lead that was cut off too always waits for you; it sometimes went on by itself.
@@ -64,6 +80,7 @@ Agents you manage are now called sessions.
 - A computer you connect on one of your computers is now known to all of them, and removing it removes it from all of them; computers that need a password stay where you added them.
 - A swarm now has a budget, $10 and 120 minutes unless you change it in Settings > Models & permissions > Limits: when it is used up its workers stop and the conversation says why, and `kaji swarm status` shows what was used.
 - The pointer of a painter that was stopped leaves the shared canvas at once instead of finishing its strokes.
+- Messages that wait when the daemon restarts reach the session once and in order, a finished turn no longer shows as failed because its worker process ended, and an error of a worker process says why it ended.
 - The recap of a session you come back to begins with what you asked for in the first place.
 - Text selected in a terminal can be quoted in your message, from the terminal's menu or with the Quote button.
 - Each cloud provider has its own daily budget, 30 USD unless you change it, which `kaji cloud list` shows; Google Cloud nodes now show their price for small shared-core machines too, start in Tokyo by default and can use images of your own.
@@ -239,6 +256,7 @@ Agents you manage are now called sessions.
 - The fields and the button of the dialog that repeats a prompt stay inside its edge.
 - A change of thousands of files opens, scrolls and hides its tests at once, on the desktop and on the phone, without the long wait of before.
 - An open file or diff keeps its place when you change the code size, and the demo workspace opens on a busy computer too.
+- Going to another pane or another tab no longer loads the page in the browser again: the pages seen last stay as they are for 20 minutes, and the others give their memory back until you return to them.
 
 ### Connected computers
 
@@ -325,7 +343,6 @@ Agents you manage are now called sessions.
 - Text selected in a page of the browser can be quoted in your message with the Quote button; the session learns which page it is from.
 - Files and folders move within the file tree: drag one onto a folder, or use Cut and Paste in its menu; open files stay open with what you typed, and Undo brings them back.
 - The quick replies of the message box are your own list, in Settings > Prompts, and the same on the computer and the phone, where the pencil after the last one opens the list.
-- The quick replies of the message box are your own list, in Settings > Prompts, and the same on the computer and the phone.
 - When your phone has closed Kaji in the background, it opens again on the conversation you left within the last hour.
 - `kaji daemon export` writes everything Kaji keeps, with your keys, to one file encrypted with a password, and `kaji daemon import` brings it in on another computer; the replaced data is kept and `--undo` brings it back.
 - A bot can also answer in Feishu, Lark and DingTalk: give it the ID and the secret of an app made in their developer console, in the bot’s settings or with `kaji bots connector add`.
@@ -333,13 +350,12 @@ Agents you manage are now called sessions.
 - Settings > Daemon tests the proxy: whether it works, how long an answer takes and from which address requests leave; `kaji daemon proxy-test` does the same.
 - Settings > Daemon > Storage and `kaji daemon storage` show how much room Kaji takes on a computer and for what, and give back what deleted sessions left unused in the database.
 - Bots in chat services hold their allow list more strictly, keep what strangers write apart from their instructions, and answer again after you change their token or service.
-- The quick replies of the message box are your own list, in Settings > Prompts, and the same on the computer and the phone.
 - On a phone, hold Send to send a message later; what waits stands at the end of the conversation with its time, to send now, edit or withdraw.
 - Kaji lets the display turn off again: the campus, the office, the city, the beach and the canvas of a swarm kept it on for as long as they were open, on a phone too.
 - A board that starts its cards by itself can rest at the hours you set in its settings, such as `22-6`; what runs goes on, and you can still start a card yourself. `kaji board autorun --pause` does the same.
 - A board can follow the issues of its repository on GitHub, GitLab or Gitea: open issues become cards that go to done and come back with them; if you allow it in the board's settings, a card that is done closes its issue and a card can open one, and it says so before. `kaji board issues` does the same.
 - Shell steps of a workflow take the values of variables, webhooks and earlier steps only as values, never as part of the command, and a bot takes each GitHub and Linear event once.
-- An open Kaji uses less of the processor: the portrait beside a page comes to rest after two seconds, and scenes slow down after a minute with nobody at the computer and stand still after five.
+- An open Kaji uses less of the processor: the portrait beside a page comes to rest after two seconds, and scenes slow down after a minute with nobody at the computer, stand still after five, and take less work for each frame they draw.
 - A bot that chooses to stay silent no longer posts "[PASS]" or "NO_REPLY" into a group or a chat, alone or beside its answer.
 - Passwords, tokens and keys go only to the computer or MCP server you saved them for, also when it leads to another address, and testing an MCP server leaves no process running.
 - Stopping `kaji daemon import` or `export` no longer leaves an unpacked copy of your data and keys behind, and the scripts of a bot stay executable on the other computer.
@@ -349,6 +365,10 @@ Agents you manage are now called sessions.
 - The cleaning by itself also keeps a worktree in which a program still runs, one that another workspace uses, changes that Git was told not to show, and a branch whose commits are nowhere else.
 - `/loop 10m Check the deploy` repeats a prompt in a session with any agent until a number of runs, a time or a condition such as "the deploy is live", with its progress and Stop above the message box, and `kaji loop` does the same from the terminal.
 - A schedule can start its sessions from a session profile, with its instructions and MCP servers, in the schedule form or with `kaji schedule create --profile`.
+- Terminals can keep faint text readable: Settings > Appearance > Terminal has a minimum contrast, which is off at first and also comes along when you import the look of Ghostty.
+- A project without a worktree setup command is offered the one that installs its dependencies, read from its lockfiles; one press fills it in.
+- A tap on "Go" in the browser opens the address you typed on a touch screen as well, instead of the page that was open.
+- An archived chat can be brought back with Undo for a few seconds, with what you had written in it, and on a phone a swipe past half of a row archives the workspace or marks it done at once.
 
 ## 0.1.1 - 2026-12-25
 

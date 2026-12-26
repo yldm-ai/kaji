@@ -88,7 +88,9 @@ type ServerFeatures struct {
 	ScheduleOnce bool `json:"scheduleOnce,omitempty"`
 	Plugins      bool `json:"plugins"`
 	Voice        bool `json:"voice"`
-	MCPTools     bool `json:"mcpTools"`
+	// VoiceCall means the daemon serves SpeechSiteCall and follows SendSessionMessageRequest.Spoken.
+	VoiceCall bool `json:"voiceCall,omitempty"`
+	MCPTools  bool `json:"mcpTools"`
 	// Timeline sync: selective session_stream delivery, cursor freshness checks, and whole-turn tail/before pages.
 	SelectiveSessionTimeline bool `json:"selectiveSessionTimeline,omitempty"`
 	TimelineFreshnessCheck   bool `json:"timelineFreshnessCheck,omitempty"`
@@ -135,6 +137,8 @@ type ServerFeatures struct {
 	RemoteDesktopFit bool `json:"remoteDesktopFit,omitempty"`
 	// ProjectIcons advertises project.icon.request.
 	ProjectIcons bool `json:"projectIcons,omitempty"`
+	// ProjectSetupSuggest advertises project.setup.suggest.request.
+	ProjectSetupSuggest bool `json:"projectSetupSuggest,omitempty"`
 	// Kiln advertises the kiln.* 3D build, stage movie export, and GLB read RPCs.
 	Kiln bool `json:"kiln,omitempty"`
 	// GoogleWork advertises the googlework.* OAuth and Google Workspace RPCs.

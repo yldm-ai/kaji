@@ -40,7 +40,7 @@ func fakeTool(t *testing.T, dir, name, mode string) (argsFile string) {
 
 func writeScript(t *testing.T, path, body string) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+	if err := writeProgram(path, body); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -13,6 +13,7 @@ The portrait beside every page is the campus itself, drawn in 3D. It drew at lea
 - The city draws only if its clock, the camera or its size changed. It stands still under the tram map and with reduced motion.
 - After a minute without input in any app the campus, the office, the city, the beach and the canvas of a swarm make 10 steps a second, and so draw 10 frames. A step covers the time since the last one, so people walk as fast as before. The step rate itself has to fall: `Loop.DrawRate` only caps `Loop.Draw`, which these scenes do not use, and otherwise asks the display to slow down. The display does so alone in a still window, but keeps its full rate while anything else in the window moves, and the scenes then went on with 30 frames a second.
 - After five minutes the campus, the office, the city and the beach stand still and draw nothing until the next input. The canvas goes on, since a person may follow a swarm from across the room, and it rests by itself once the painters are done.
+- A frame itself costs less since nsgo-game `bb4ad00d6` (its #5205): the renderer measured every vertex of every still part several times in each frame, and now keeps the boxes. A still scene of 100 objects with 10,000 vertices each is prepared in 0.14 ms instead of 9.2 ms on an Apple M4 Pro.
 
 ## Alternatives considered
 

@@ -822,6 +822,8 @@ projectsName:
   message: 名称
 projectsWorktreeSetup:
   message: Worktree 初始化命令
+projectsUseSetup:
+  message: 使用此命令
 projectsSharedPaths:
   message: 共享目录
 projectsCleanup:
@@ -930,6 +932,10 @@ terminalCursorUnderline:
   message: "下划线"
 terminalCursorBlink:
   message: "光标闪烁"
+terminalContrast:
+  message: "最小对比度"
+terminalContrastOff:
+  message: "保持程序的颜色"
 terminalImport:
   message: "从其他终端导入"
 terminalImportDetail:
@@ -2557,6 +2563,8 @@ cleanupKeepOpenPR:
   message: PR 尚未合并
 cleanupKeepUnpushed:
   message: 有未推送的提交
+cleanupKeepUnmerged:
+  message: 有未合并的提交
 cleanupKeepLocalFiles:
   message: 有主检出目录中没有的本地文件
 cleanupKeepNestedRepository:
@@ -5627,6 +5635,8 @@ loopNoAttachments:
   message: "/loop 不能带附件"
 schedulesUntil:
   message: "结束条件"
+homeStartInPlace:
+  message: "不用 worktree 启动"
 goalCommandUsage:
   message: "/goal <目标> 设置目标；/goal pause、resume 或 clear 控制目标"
 usageDurationDaysHours:
@@ -6694,8 +6704,28 @@ remoteDesktopScroll:
   message: "滚动"
 remoteDesktopDrag:
   message: "拖拽"
+remoteDesktopModeTrackpad:
+  message: "触控板模式：手指移动指针，轻点即在指针处点击"
+remoteDesktopTrackpad:
+  message: "触控板"
 remoteDesktopOptions:
   message: "画面选项"
+remoteDesktopClipTake:
+  message: "从 {host} 复制"
+remoteDesktopClipGive:
+  message: "把本机剪贴板发到 {host}"
+remoteDesktopClipTaken:
+  message: "已复制"
+remoteDesktopClipGiven:
+  message: "已放到 {host} 的剪贴板，可在那边粘贴。"
+remoteDesktopClipEmpty:
+  message: "本机剪贴板里没有文字或图片"
+remoteDesktopFull:
+  message: "全屏"
+remoteDesktopFullLeave:
+  message: "退出全屏"
+remoteDesktopSaving:
+  message: "节省流量"
 remoteDesktopSound:
   message: "声音"
 remoteDesktopSharp:
@@ -6732,6 +6762,8 @@ remoteDesktopDismiss:
   message: "关闭提示"
 remoteDesktopConnecting:
   message: "正在连接…"
+remoteDesktopReconnecting:
+  message: "正在重新连接…"
 remoteDesktopLocked:
   message: "{host} 已锁定"
 remoteDesktopUnlockHint:
@@ -9101,12 +9133,8 @@ phThreadScope:
   message: "改动范围"
 phThreadFiles:
   message: "{count} 个文件"
-phThreadDeleteAsk:
-  message: "删除 {name}？"
 phThreadDiscardAsk:
   message: "放弃对 {name} 的修改？"
-phThreadNoTerminal:
-  message: "没有终端"
 # Phone, Compose, Team, orders and a contact's page (phWork*)
 phWorkWhat:
   message: "要做什么？"
@@ -9437,6 +9465,20 @@ settingsPlacementTaintsDetail:
   message: "只有容忍全部这些污点的自动任务才会在这里开始。用逗号分隔。"
 settingsPlacementDefault:
   message: "默认"
+editorViewEdit:
+  message: "编辑"
+documentFitWidth:
+  message: "适合宽度"
+documentPageFailed:
+  message: "无法显示此页面。"
+documentNeedsPassword:
+  message: "打开此文档需要密码。"
+documentWrongPassword:
+  message: "密码错误，请重试。"
+documentDamaged:
+  message: "此文档已损坏。"
+documentTooLarge:
+  message: "此文档过大，无法显示。"
 officeLoading:
   message: "正在打开文档…"
 officeProtected:
@@ -9553,3 +9595,21 @@ cloudflareNotForgotten:
   message: "钥匙串没有删除令牌：{reason}"
 cloudflareNotRead:
   message: "无法读取钥匙串：{reason}"
+callStart:
+  message: "语音通话"
+callPanel:
+  message: "与 {name} 的通话"
+callConnecting:
+  message: "正在接通…"
+callHangUp:
+  message: "挂断"
+callSpeakerOff:
+  message: "关闭扬声器"
+callSpeakerOn:
+  message: "打开扬声器"
+callMicOff:
+  message: "麦克风静音"
+callMicOn:
+  message: "取消麦克风静音"
+callHasMicrophone:
+  message: "语音通话正在使用麦克风"

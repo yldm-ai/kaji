@@ -337,7 +337,7 @@ func (m *Manager) turnPrompt(sessionID, turnID string) (string, []protocol.Sessi
 		switch {
 		case it.Type == protocol.TimelineUserMessage && !isSteerRow(it), it.Type == protocol.TimelineUsageResumed, it.Type == protocol.TimelineGoalTurn:
 			return it.Text, it.Attachments, true
-		case it.Type == protocol.TimelineToolCall && strings.HasPrefix(it.CallID, "kaji-session-message:") && it.Detail != nil:
+		case it.Type == protocol.TimelineToolCall && strings.HasPrefix(it.CallID, sessionMessageCallPrefix) && it.Detail != nil:
 			return it.Detail.Output, it.Attachments, true
 		}
 	}

@@ -33,10 +33,23 @@ func RemoteDesktopView(cx *core.Scope, app *state.AppState) core.Node {
 		When: rd.Open.Get,
 		Then: func(cx *core.Scope) core.Node {
 			return core.Modal{
-				Presentation:   core.ModalFullScreen,
-				OnRequestClose: func(string) { rd.Close() },
-				StatusBar:      core.StatusBarSetting{Hidden: core.ToggleOn},
-				Children:       []core.Node{remoteDesktopBody(cx, app)},
+				Presentation: core.ModalFullScreen,
+				OnRequestClose: func(string) {
+					// The system's way back leaves the full screen first.
+					if rd.Full.GetUntracked() {
+						rd.Full.Set(false)
+						return
+					}
+					rd.Close()
+				},
+				StatusBarFunc: func() core.StatusBarSetting {
+					s := core.StatusBarSetting{Hidden: core.ToggleOn}
+					if rd.Full.Get() {
+						s.Immersive = core.ToggleOn
+					}
+					return s
+				},
+				Children: []core.Node{remoteDesktopBody(cx, app)},
 			}
 		},
 	}
@@ -61,12 +74,25 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 	if !touch {
 		side = 12
 	}
+	// around is the room kept free around the picture.
+	around := func(full bool) core.Edges {
+		if full {
+			return core.Edges{}
+		}
+		return core.Edges{Left: insets.Left + side, Right: insets.Right + side, Bottom: remoteAreaBottom(touch, side)}
+	}
 	return core.View{
 		TestID:    "remote-desktop",
 		StyleFunc: func() core.Style { return core.Style{FlexGrow: 1, Background: remoteTheme(cx).Background} },
 		Children: []core.Node{
 			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Edges{Top: insets.Top + 8, Bottom: 8, Left: insets.Left + side, Right: insets.Right + side}},
+				StyleFunc: func() core.Style {
+					s := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Edges{Top: insets.Top + 8, Bottom: 8, Left: insets.Left + side, Right: insets.Right + side}}
+					if rd.Full.Get() {
+						s.Display = core.DisplayNone
+					}
+					return s
+				},
 				Children: []core.Node{
 					remoteRoundButton(cx, "remote-desktop-close", lucide.X, func() string { return locales.RemoteDesktopClose(cx) }, rd.Close),
 					core.View{
@@ -139,8 +165,10 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					core.Show{
-						When: func() bool { return rd.CanSharp.Get() || rd.CanPrivate.Get() || rd.HasSound.Get() },
-						Then: func(cx *core.Scope) core.Node { return remoteOptions(cx, rd) },
+						When: func() bool {
+							return rd.CanSharp.Get() || rd.CanSave.Get() || rd.CanPrivate.Get() || rd.HasSound.Get() || rd.CanClip.Get()
+						},
+						Then: func(cx *core.Scope) core.Node { return remoteOptions(cx, app) },
 					},
 				},
 			},
@@ -163,9 +191,12 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 			core.View{
-				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Padding: core.Edges{Left: insets.Left + side, Right: insets.Right + side, Bottom: remoteAreaBottom(touch, side)}},
+				StyleFunc: func() core.Style {
+					return core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Padding: around(rd.Full.Get())}
+				},
 				OnLayout: func(b core.Bounds) {
-					w, h := b.Size.Width-insets.Left-insets.Right-2*side, b.Size.Height-remoteAreaBottom(touch, side)
+					e := around(rd.Full.GetUntracked())
+					w, h := b.Size.Width-e.Left-e.Right, b.Size.Height-e.Bottom
 					// The key bar takes height for a while; only another width is another shape.
 					if w != rd.ViewSize.GetUntracked().Width {
 						rd.ViewSize.Set(core.Size{Width: w, Height: h})
@@ -186,22 +217,41 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 							return core.Show{
 								When: func() bool { return rd.Phase.Get() == state.RemoteDesktopLive && rd.FrameSize.Get().Width > 0 },
 								Then: func(cx *core.Scope) core.Node { return remoteScreen(cx, app, touch) },
-								Else: func(cx *core.Scope) core.Node { return remoteNotice(cx, app) },
+								Else: func(cx *core.Scope) core.Node {
+									return core.Show{When: func() bool { return !rd.Resuming.Get() }, Then: func(cx *core.Scope) core.Node { return remoteNotice(cx, app) }}
+								},
 							}
 						},
 					},
+					core.Show{When: rd.Resuming.Get, Then: func(cx *core.Scope) core.Node {
+						return remoteStill(cx, rd, around)
+					}},
+					core.Show{When: rd.ClipOffer.Get, Then: func(cx *core.Scope) core.Node { return remoteClipOffer(cx, app) }},
 					core.Show{
-						When: func() bool { return touch },
+						When: func() bool { return touch && !rd.Full.Get() },
 						Then: func(cx *core.Scope) core.Node { return remoteDock(cx, rd, keyboard) },
 					},
+					core.Show{When: rd.Full.Get, Then: func(cx *core.Scope) core.Node {
+						return core.View{
+							Style:    core.Style{Position: core.Absolute, Top: core.Pt(insets.Top + 8), Right: core.Pt(insets.Right + 8), Opacity: core.Alpha(0.6)},
+							Children: []core.Node{remoteRoundButton(cx, "remote-desktop-full-leave", lucide.Minimize2, func() string { return locales.RemoteDesktopFullLeave(cx) }, func() { rd.Full.Set(false) })},
+						}
+					}},
 					remoteUnlock(cx, app),
 					remoteTransfers(cx, rd, touch, insets.Right+side, remoteAreaBottom(touch, side)),
 				},
 			},
 			motion.Reveal{
-				When: func() bool { return touch && keyboard.Get() },
+				When: func() bool { return touch && keyboard.Get() && !rd.Full.Get() },
 				Then: func(cx *core.Scope) core.Node { return remoteKeyBar(cx, app, mods, insets) },
-				Else: func(cx *core.Scope) core.Node { return core.View{Style: core.Style{Height: core.Pt(insets.Bottom)}} },
+				Else: func(cx *core.Scope) core.Node {
+					return core.View{StyleFunc: func() core.Style {
+						if rd.Full.Get() {
+							return core.Style{Height: core.Pt(0)}
+						}
+						return core.Style{Height: core.Pt(insets.Bottom)}
+					}}
+				},
 			},
 		},
 	}
@@ -274,7 +324,8 @@ func remotePhaseColor(c remoteColors, p string) core.Color {
 }
 
 // remoteOptions is the menu of what the host can do for the picture and its own displays, whose cover shows on its button.
-func remoteOptions(cx *core.Scope, rd *state.RemoteDesktopState) core.Node {
+func remoteOptions(cx *core.Scope, app *state.AppState) core.Node {
+	rd := app.RemoteDesktop
 	return motion.Menu{
 		TestID:    "remote-desktop-options",
 		LabelFunc: func() string { return locales.RemoteDesktopOptions(cx) },
@@ -286,6 +337,20 @@ func remoteOptions(cx *core.Scope, rd *state.RemoteDesktopState) core.Node {
 			return remoteRoundFace(cx, lucide.SlidersHorizontal)
 		}),
 		Children: []core.Node{
+			core.Show{When: func() bool { return rd.CanClip.Get() && rd.HostClip.Get() != nil }, Then: func(cx *core.Scope) core.Node {
+				return motion.MenuItem{
+					TestID:   "remote-desktop-clip-take",
+					TextFunc: func() string { return locales.RemoteDesktopClipTake(cx, app.ActiveHostName()) },
+					OnSelect: rd.TakeClipboard,
+				}
+			}},
+			core.Show{When: rd.CanClip.Get, Then: func(cx *core.Scope) core.Node {
+				return motion.MenuItem{
+					TestID:   "remote-desktop-clip-give",
+					TextFunc: func() string { return locales.RemoteDesktopClipGive(cx, app.ActiveHostName()) },
+					OnSelect: rd.GiveClipboard,
+				}
+			}},
 			core.Show{When: rd.HasSound.Get, Then: func(cx *core.Scope) core.Node {
 				return motion.MenuItem{
 					TestID:          "remote-desktop-sound",
@@ -302,6 +367,15 @@ func remoteOptions(cx *core.Scope, rd *state.RemoteDesktopState) core.Node {
 					Checked:         rd.Sharp.Get,
 					NoCloseOnSelect: true,
 					OnSelect:        func() { _ = rd.Sharp.Set(!rd.Sharp.GetUntracked()) },
+				}
+			}},
+			core.Show{When: rd.CanSave.Get, Then: func(cx *core.Scope) core.Node {
+				return motion.MenuItem{
+					TestID:          "remote-desktop-saving",
+					TextFunc:        func() string { return locales.RemoteDesktopSaving(cx) },
+					Checked:         rd.Saving.Get,
+					NoCloseOnSelect: true,
+					OnSelect:        func() { _ = rd.Saving.Set(!rd.Saving.GetUntracked()) },
 				}
 			}},
 			core.Show{When: rd.CanPrivate.Get, Then: func(cx *core.Scope) core.Node {
@@ -352,17 +426,18 @@ func remoteRoundFace(cx *core.Scope, icon func() *core.SVG) core.Node {
 
 // remoteDock floats over the bottom of the phone's screen area: what a drag does, and the keyboard.
 func remoteDock(cx *core.Scope, rd *state.RemoteDesktopState, keyboard *core.Signal[bool]) core.Node {
-	segment := func(testID string, icon func() *core.SVG, text func() string, label func() string, drag bool) core.Node {
-		on := func() bool { return rd.Drag.Get() == drag }
+	// Only the chosen one says its name, so that three fit beside each other.
+	segment := func(testID string, icon func() *core.SVG, text func() string, label func() string, mode state.RemoteTouch) core.Node {
+		on := func() bool { return rd.Touch.Get() == mode }
 		return core.View{
 			TestID:    testID,
 			Role:      core.RoleButton,
 			LabelFunc: label,
 			Selected:  on,
 			Style:     core.Style{Transition: motion.Feedback, Active: &core.Style{Opacity: core.Alpha(0.78)}},
-			OnPress:   func(core.PressEvent) { rd.Drag.Set(drag) },
+			OnPress:   func(core.PressEvent) { rd.SetTouch(mode) },
 			StyleFunc: func() core.Style {
-				s := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(34), Padding: core.Edges{Left: 12, Right: 14}, CornerRadius: 17}
+				s := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(34), Padding: core.Symmetric(0, 12), CornerRadius: 17}
 				if on() {
 					s.Background = remoteTheme(cx).Selected
 				}
@@ -370,7 +445,9 @@ func remoteDock(cx *core.Scope, rd *state.RemoteDesktopState, keyboard *core.Sig
 			},
 			Children: []core.Node{
 				theme.Icon(icon, 15, func() core.Color { return remoteTheme(cx).Text }),
-				theme.Textf(text, 13, ui.Medium, func() core.Color { return remoteTheme(cx).Text }),
+				core.Show{When: on, Then: func(cx *core.Scope) core.Node {
+					return theme.Textf(text, 13, ui.Medium, func() core.Color { return remoteTheme(cx).Text })
+				}},
 			},
 		}
 	}
@@ -384,8 +461,12 @@ func remoteDock(cx *core.Scope, rd *state.RemoteDesktopState, keyboard *core.Sig
 						BackdropFilters: []core.Filter{core.Blur(24)}, Shadows: []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 20, Color: c.Shadow}}}
 				},
 				Children: []core.Node{
-					segment("remote-desktop-scroll", lucide.MousePointer2, func() string { return locales.RemoteDesktopScroll(cx) }, func() string { return locales.RemoteDesktopModeScroll(cx) }, false),
-					segment("remote-desktop-drag", lucide.Hand, func() string { return locales.RemoteDesktopDrag(cx) }, func() string { return locales.RemoteDesktopModeDrag(cx) }, true),
+					segment("remote-desktop-scroll", lucide.MoveVertical, func() string { return locales.RemoteDesktopScroll(cx) }, func() string { return locales.RemoteDesktopModeScroll(cx) }, state.RemoteTouchScroll),
+					segment("remote-desktop-drag", lucide.Hand, func() string { return locales.RemoteDesktopDrag(cx) }, func() string { return locales.RemoteDesktopModeDrag(cx) }, state.RemoteTouchDrag),
+					// A device takes fingers and has no pointer.
+					core.Show{When: func() bool { return !protocol.RemoteDisplay{ID: rd.DisplayID.Get()}.IsDevice() }, Then: func(cx *core.Scope) core.Node {
+						return segment("remote-desktop-trackpad", lucide.MousePointer2, func() string { return locales.RemoteDesktopTrackpad(cx) }, func() string { return locales.RemoteDesktopModeTrackpad(cx) }, state.RemoteTouchPad)
+					}},
 					core.View{StyleFunc: func() core.Style {
 						return core.Style{Width: core.Pt(1), Height: core.Pt(20), Margin: core.Edges{Left: 4, Right: 4}, Background: remoteTheme(cx).Hairline}
 					}},
@@ -395,6 +476,7 @@ func remoteDock(cx *core.Scope, rd *state.RemoteDesktopState, keyboard *core.Sig
 							return remoteDockToggle(cx, "remote-desktop-fit", lucide.Proportions, func() string { return locales.RemoteDesktopFit(cx) }, rd.Fit.Get, func() { rd.SetFit(!rd.Fit.GetUntracked()) })
 						},
 					},
+					remoteDockToggle(cx, "remote-desktop-full", lucide.Maximize2, func() string { return locales.RemoteDesktopFull(cx) }, rd.Full.Get, func() { rd.Full.Set(true) }),
 					remoteDockToggle(cx, "remote-desktop-keyboard", lucide.Keyboard, func() string { return locales.RemoteDesktopKeyboard(cx) }, keyboard.Get, func() { keyboard.Set(!keyboard.GetUntracked()) }),
 				},
 			},
@@ -431,6 +513,9 @@ func remoteDockToggle(cx *core.Scope, testID string, icon func() *core.SVG, labe
 func remotePhaseText(cx *core.Scope, rd *state.RemoteDesktopState) string {
 	switch rd.Phase.Get() {
 	case state.RemoteDesktopStarting:
+		if rd.Resuming.Get() {
+			return locales.RemoteDesktopReconnecting(cx)
+		}
 		return locales.RemoteDesktopConnecting(cx)
 	case state.RemoteDesktopLive:
 		live := locales.RemoteDesktopLive(cx)
@@ -446,6 +531,60 @@ func remotePhaseText(cx *core.Scope, rd *state.RemoteDesktopState) string {
 		return locales.RemoteDesktopEnded(cx)
 	}
 	return ""
+}
+
+// remoteClipOffer offers what was just copied at the host, over the top of its picture.
+func remoteClipOffer(cx *core.Scope, app *state.AppState) core.Node {
+	return core.View{
+		Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(10), AlignItems: core.AlignCenter, PointerEvents: core.PointerEventsBoxNone},
+		Children: []core.Node{
+			core.View{
+				TestID:    "remote-desktop-clip-offer",
+				Role:      core.RoleButton,
+				LabelFunc: func() string { return locales.RemoteDesktopClipTake(cx, app.ActiveHostName()) },
+				Style:     core.Style{Transition: motion.Feedback, Active: &core.Style{Opacity: core.Alpha(0.78)}},
+				StyleFunc: func() core.Style {
+					c := remoteTheme(cx)
+					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(40), Padding: core.Symmetric(0, 16), CornerRadius: 20, Background: c.Surface, BorderWidth: 1, BorderColor: c.Hairline,
+						BackdropFilters: []core.Filter{core.Blur(24)}, Shadows: []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 20, Color: c.Shadow}}}
+				},
+				OnPress: func(core.PressEvent) { app.RemoteDesktop.TakeClipboard() },
+				Children: []core.Node{
+					theme.Icon(lucide.ClipboardCopy, 15, func() core.Color { return remoteTheme(cx).Text }),
+					theme.Textf(func() string { return locales.RemoteDesktopClipTake(cx, app.ActiveHostName()) }, 13, ui.Medium, func() core.Color { return remoteTheme(cx).Text }),
+				},
+			},
+		},
+	}
+}
+
+// remoteStill is the last picture of a stream that broke off, faded since it is old, while the view connects again. It covers what is under it, so nothing is clicked on a picture that is not there any more.
+func remoteStill(cx *core.Scope, rd *state.RemoteDesktopState, around func(full bool) core.Edges) core.Node {
+	return core.View{
+		TestID: "remote-desktop-still",
+		StyleFunc: func() core.Style {
+			inset := around(rd.Full.Get())
+			return core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(inset.Left), Right: core.Pt(inset.Right), Bottom: core.Pt(inset.Bottom),
+				CornerRadius: 10, Overflow: core.Hidden, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: remoteTheme(cx).Background}
+		},
+		Children: []core.Node{
+			core.Image{
+				SourceFunc: rd.Still.Get,
+				ResizeMode: core.Contain,
+				Style:      core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Opacity: core.Alpha(0.4)},
+			},
+			core.View{
+				StyleFunc: func() core.Style {
+					c := remoteTheme(cx)
+					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(10, 16), CornerRadius: 20, Background: c.Surface, BorderWidth: 1, BorderColor: c.Hairline}
+				},
+				Children: []core.Node{
+					ui.Spinner{Size: 16},
+					theme.Textf(func() string { return locales.RemoteDesktopReconnecting(cx) }, 13, ui.Medium, func() core.Color { return remoteTheme(cx).Text }),
+				},
+			},
+		},
+	}
 }
 
 // remoteNotice is what shows while there is no picture: connecting, why it cannot start, or why it ended, with what fixes it.
@@ -606,6 +745,8 @@ func remoteScreen(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 		rd.Send(in)
 	}
 
+	// pad is where a finger brought the pointer, as on a trackpad, until the frames have caught up.
+	pad := core.NewSignal(cx, remotePadPointer{})
 	var panStart core.Point
 	var panOffset core.Point
 	var scrolled core.Point
@@ -666,6 +807,9 @@ func remoteScreen(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 				Children: []core.Node{core.SVGView{SVG: remoteCursorSVG, Style: core.Style{Width: core.Pt(14), Height: core.Pt(21)}}},
 				StyleFunc: func() core.Style {
 					c, f := rd.Cursor.Get(), rd.FrameSize.Get()
+					if p := pad.Get(); p.active {
+						c = core.Point{X: core.Points(p.x) * f.Width, Y: core.Points(p.y) * f.Height}
+					}
 					w, h := shown()
 					if c.X < 0 || f.Width <= 0 {
 						return core.Style{Display: core.DisplayNone}
@@ -681,12 +825,68 @@ func remoteScreen(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 	}
 
 	if touch {
+		onPad := func() bool { return rd.Touch.GetUntracked() == state.RemoteTouchPad }
+		var padEnds func() bool
+		// atPointer does something where the pointer is, which stays there until the frames show it.
+		atPointer := func(move func(p *remotePadPointer), in protocol.RemoteDesktopInput) {
+			p := pad.GetUntracked()
+			if f := rd.FrameSize.GetUntracked(); !p.active && f.Width > 0 && f.Height > 0 {
+				c := rd.Cursor.GetUntracked()
+				p = remotePadPointer{active: true, x: clamp01(float64(c.X / f.Width)), y: clamp01(float64(c.Y / f.Height))}
+			}
+			if move != nil {
+				move(&p)
+			}
+			pad.Set(p)
+			if padEnds != nil {
+				padEnds()
+			}
+			padEnds = cx.AfterFunc(remotePadLead, func() { pad.Set(remotePadPointer{}) })
+			in.X, in.Y = p.x, p.y
+			rd.Send(in)
+		}
+		onePad := &remotePad{
+			slide: func(dx, dy float64) {
+				w, h := shownSize(false)
+				if w <= 0 || h <= 0 {
+					return
+				}
+				atPointer(func(p *remotePadPointer) {
+					p.x, p.y = clamp01(p.x+dx/w), clamp01(p.y+dy/h)
+					if zoom.GetUntracked() > remoteMinZoom {
+						o, box := offset.GetUntracked(), area.GetUntracked()
+						offset.Set(clampOffset(core.Point{
+							X: o.X + keepFromEdge(o.X+core.Points(p.x*w), box.Width),
+							Y: o.Y + keepFromEdge(o.Y+core.Points(p.y*h), box.Height),
+						}))
+					}
+				}, protocol.RemoteDesktopInput{Kind: protocol.RemoteInputMove})
+			},
+			click: func(clicks int) {
+				atPointer(nil, protocol.RemoteDesktopInput{Kind: protocol.RemoteInputClick, Button: protocol.RemoteButtonLeft, Clicks: clicks})
+			},
+			hold: func(down bool) {
+				kind := protocol.RemoteInputUp
+				if down {
+					kind = protocol.RemoteInputDown
+					cx.PlayHaptic(core.HapticMedium)
+				}
+				atPointer(nil, protocol.RemoteDesktopInput{Kind: kind, Button: protocol.RemoteButtonLeft})
+			},
+			after: cx.AfterFunc,
+		}
 		view.OnPress = func(e core.PressEvent) {
+			if onPad() {
+				return
+			}
 			send(protocol.RemoteInputClick, e.Position, func(in *protocol.RemoteDesktopInput) {
 				in.Button, in.Clicks = protocol.RemoteButtonLeft, max(e.Clicks, 1)
 			})
 		}
 		view.OnLongPress = func(e core.PressEvent) {
+			if onPad() {
+				return
+			}
 			send(protocol.RemoteInputClick, e.Position, func(in *protocol.RemoteDesktopInput) { in.Button, in.Clicks = protocol.RemoteButtonRight, 1 })
 		}
 		// Two fingers zoom or scroll, never both, so they are read from the touches rather than from a pinch.
@@ -701,7 +901,18 @@ func remoteScreen(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 				pinchTo(scale, to)
 			},
 			// A zoomed picture shows less of the host, so the same way over it is a shorter one there.
-			scroll: func(from, d core.Point) { scrollBy(from, d, remoteTouchLine*zoom.GetUntracked()) },
+			scroll: func(from, d core.Point) {
+				if p := pad.GetUntracked(); onPad() {
+					// The wheel turns what is under the pointer.
+					w, h := shownSize(false)
+					o, c, f := offset.GetUntracked(), rd.Cursor.GetUntracked(), rd.FrameSize.GetUntracked()
+					if !p.active && f.Width > 0 && f.Height > 0 {
+						p.x, p.y = float64(c.X/f.Width), float64(c.Y/f.Height)
+					}
+					from = core.Point{X: o.X + core.Points(p.x*w), Y: o.Y + core.Points(p.y*h)}
+				}
+				scrollBy(from, d, remoteTouchLine*zoom.GetUntracked())
+			},
 		}
 		// panning is whether the pan in progress is one finger's; holding whether it holds the button down.
 		var panning, holding bool
@@ -712,8 +923,14 @@ func remoteScreen(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 			}
 		}
 		view.OnTouch = func(e core.TouchEvent) {
-			before := fingers.two()
+			before, still := fingers.two(), fingers.mode == remoteTwoStill
 			fingers.handle(e)
+			if onPad() {
+				onePad.handle(e, fingers.two())
+				if still && fingers.mode != remoteTwoStill && e.Phase == core.TouchEnd {
+					atPointer(nil, protocol.RemoteDesktopInput{Kind: protocol.RemoteInputClick, Button: protocol.RemoteButtonRight, Clicks: 1})
+				}
+			}
 			if fingers.two() && !before {
 				zooming, panning, scrolled = false, false, core.Point{}
 				release(fingers.from)
@@ -721,14 +938,14 @@ func remoteScreen(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 		}
 		view.OnPan = func(e core.PanEvent) {
 			if e.Phase == core.GestureBegan {
-				panning = !fingers.two()
+				panning = !fingers.two() && !onPad()
 			}
 			if !panning {
 				return
 			}
 			start := core.Point{X: e.Position.X - e.Translation.X, Y: e.Position.Y - e.Translation.Y}
 			switch {
-			case rd.Drag.GetUntracked():
+			case rd.Touch.GetUntracked() == state.RemoteTouchDrag:
 				switch e.Phase {
 				case core.GestureBegan:
 					holding = true

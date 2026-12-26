@@ -517,7 +517,7 @@ func (m *Manager) endRewind(la *liveSession) {
 		la.mu.Unlock()
 		return
 	}
-	if m.turnHold.Load() {
+	if m.TurnsHeld() {
 		// A restart hold keeps the queue, in order, for the end of the hold.
 		m.noteHeld(la.snap.ID)
 		la.mu.Unlock()
@@ -537,6 +537,7 @@ func (m *Manager) endRewind(la *liveSession) {
 		Text:             next.Text,
 		Attachments:      next.Attachments,
 		TurnStallMinutes: next.TurnStallMinutes,
+		Spoken:           next.Spoken,
 	}, next.ClientMessageID, next.Source, true); err != nil {
 		log.Printf("session %s: send message queued during rewind: %v", snapID, err)
 	}
