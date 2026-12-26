@@ -1,0 +1,46 @@
+name: Kaji Desktop
+id: dev.yldm.kaji.desktop
+# The same MAJOR.MINOR.PATCH as Kaji Studio (../nsgo.yaml): both open the changelog of the version they are.
+version: 0.2.0.0
+
+updates:
+  # The daemon's releases are checked with it, as in Kaji Studio. The app itself has no release channel of its own yet.
+  key: SUvqPpqpvhbNxiAKmYWZdGJYH9K/3a7UjOMj7kJYuSw=
+  channel: none
+
+icon:
+  apple: ../assets/AppIcon.icns
+  png: ../assets/Icon.png
+  windows: ../assets/IconDesktop.png
+  linux: ../assets/IconDesktop.png
+
+dev:
+  target: native
+
+build:
+  output: dist
+  targets: [macos_arm64, windows_x64]
+
+i18n:
+  dir: ../locales
+  source: en
+  coverage: off
+
+commands:
+  - name: kaji-cli
+    package: github.com/yldm-ai/kaji/apps/cli
+
+apple:
+  info:
+    NSMicrophoneUsageDescription: Dictate messages and talk in your sessions.
+    NSSpeechRecognitionUsageDescription: Turn what you say into text.
+    NSLocalNetworkUsageDescription: Connect to your computer on the same network.
+    NSPhotoLibraryAddUsageDescription: Save pictures from your sessions to your photos.
+    NSAppTransportSecurity:
+      NSAllowsLocalNetworking: true
+
+licenses:
+  allow:
+    - modernc.org/memory
+    - modernc.org/sqlite
+    - github.com/segmentio/asm

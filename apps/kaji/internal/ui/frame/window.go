@@ -1,6 +1,7 @@
-package shell
+package frame
 
 import (
+	"cmp"
 	"sync"
 	"time"
 
@@ -13,13 +14,13 @@ import (
 )
 
 // installNewWindow lets the app open more windows, each with its own navigation and workspace selection over the same host (Paseo desktop window-manager.ts: New Window and open-in-new-window).
-func installNewWindow(cx *core.Scope, app *state.AppState) {
+func installNewWindow(cx *core.Scope, app *state.AppState, client Client) {
 	if !desktop.IsAvailable(cx) {
 		return
 	}
 	app.Shell.OpenWindowWithWS = func(wsID string) {
 		opts := windowOptions(app)
-		title := locales.AppName(cx)
+		title := cmp.Or(client.Name, locales.AppName(cx))
 		key := ""
 		if wsID != "" {
 			for _, w := range app.Workspaces.GetUntracked() {
@@ -31,14 +32,14 @@ func installNewWindow(cx *core.Scope, app *state.AppState) {
 		}
 		frame := desktop.Frame(cx)
 		desktop.OpenWindow(cx, desktop.WindowOptions{Title: title, Key: key, Width: frame.Width, Height: frame.Height, TitleBar: desktop.TitleBarHidden}, func(wcx *core.Scope) core.Node {
-			return Root{App: state.NewAppState(wcx, opts), Secondary: true, InitialWorkspaceID: wsID}
+			return Root{App: state.NewAppState(wcx, opts), Client: client, Secondary: true, InitialWorkspaceID: wsID}
 		})
 	}
 }
 
 // windowOptions starts a new window on the active host, with what it takes to connect to it, and knows this computer's daemon for when the user goes back to that.
 func windowOptions(app *state.AppState) state.BootOptions {
-	opts := state.BootOptions{SkipFirstRun: true, LocalHomeDir: app.DaemonHome(), Tailnet: app.Tailnet, Cloudflare: app.Cloudflare.Shared()}
+	opts := state.BootOptions{SkipFirstRun: true, Workbench: app.Workbench(), LocalHomeDir: app.DaemonHome(), Tailnet: app.Tailnet, Cloudflare: app.Cloudflare.Shared()}
 	active := app.ActiveHostID.GetUntracked()
 	for _, h := range app.Hosts.GetUntracked() {
 		if h.IsLocal {

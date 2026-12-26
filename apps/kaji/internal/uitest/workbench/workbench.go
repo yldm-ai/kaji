@@ -1,0 +1,199 @@
+//go:build !js
+
+// Package workbench holds the UI tests of Kaji Desktop.
+package workbench
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/frame"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/ide"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
+)
+
+// start opens Kaji Desktop on a daemon of its own.
+func start(t *testing.T, w, h core.Points, extra ...nsgotest.Option) (*nsgotest.App, *server.Daemon, *state.AppState) {
+	t.Helper()
+	fixture.QuietShell(t)
+	d := fixture.StartTestDaemon(t)
+	var st *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true, Workbench: true})
+		return frame.Root{App: st, Client: ide.Client}
+	}, append([]nsgotest.Option{nsgotest.Size(w, h), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), fixture.EnglishStorage(nil)}, extra...)...)
+	app.WaitFor("id:workbench", 5*time.Second)
+	return app, d, st
+}
+
+// openDemo opens the demo workspace with a change in its files, and returns its folder.
+func openDemo(t *testing.T, app *nsgotest.App, d *server.Daemon) string {
+	t.Helper()
+	app.WaitFor("id:sidebar-empty-demo", 5*time.Second)
+	app.Press("id:sidebar-empty-demo")
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
+	app.WaitFor("text:Analysis for", 10*time.Second)
+	cwd := fixture.DemoWorkspaceCwd(t, d)
+	if err := os.WriteFile(filepath.Join(cwd, "main.go"), []byte("package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"Kaji Desktop\")\n}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:explorer-file-main.go", 5*time.Second)
+	return cwd
+}
+
+// chatInTheMiddle fails the test unless the conversation is the main pane and lies between the sidebar and beside, the TestID of what is open at its right.
+func chatInTheMiddle(t *testing.T, app *nsgotest.App, st *state.AppState, beside string) {
+	t.Helper()
+	if pane := fixture.ReadState(app, st.ActivePane.GetUntracked); pane != state.PaneChat {
+		t.Fatalf("%s took the conversation's place", pane)
+	}
+	list, chat, tool := app.Find("id:left-sidebar").WindowFrame(), app.Find("id:primary-pane-host").WindowFrame(), app.Find("id:"+beside).WindowFrame()
+	if chat.Origin.X < list.Origin.X+list.Size.Width || chat.Size.Width < 220 || tool.Origin.X < chat.Origin.X+chat.Size.Width {
+		t.Fatalf("the conversation is not between the two: sidebar %+v, conversation %+v, %s %+v", list, chat, beside, tool)
+	}
+}
+
+// Workbench walks the window as a user of an editor does: the projects at the left, a conversation, a file and a diff beside it, a terminal below, and closes each again.
+func Workbench(t *testing.T) {
+	app, d, st := start(t, 1440, 900)
+	app.Settle()
+	app.Screenshot("workbench/01-empty")
+	openDemo(t, app, d)
+	app.Settle()
+	chatInTheMiddle(t, app, st, "desktop-explorer-panel")
+	app.Screenshot("workbench/02-conversation")
+	if g := fixture.ReadState(app, st.Shell.GroupingNow); g != state.SidebarGroupProject {
+		t.Fatalf("the sidebar groups by %q", g)
+	}
+
+	// A file opens beside the conversation, with a tab of its own.
+	app.Press("id:explorer-file-main.go")
+	app.WaitFor("id:workbench-tools >> id:tab-editor", 5*time.Second)
+	app.Settle()
+	chatInTheMiddle(t, app, st, "workbench-tools")
+	app.Screenshot("workbench/03-editor")
+
+	// So does the review, in the same place, and the tabs go between them.
+	app.Press("id:workbench-review")
+	app.WaitFor("id:workbench-tools >> id:tab-diff", 5*time.Second)
+	app.WaitFor("id:pane-diff", 5*time.Second)
+	app.Settle()
+	chatInTheMiddle(t, app, st, "workbench-tools")
+	app.Screenshot("workbench/04-diff")
+	app.Press("id:workbench-tools >> id:tab-editor")
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.SplitPane.GetUntracked() == state.PaneEditor })
+
+	// The terminal lies under both, from the title bar and from the tool's key.
+	app.Press("id:workbench-terminal")
+	app.WaitFor("id:terminal-dock", 5*time.Second)
+	app.Settle()
+	chatInTheMiddle(t, app, st, "workbench-tools")
+	chat, dock := app.Find("id:primary-pane-host").WindowFrame(), app.Find("id:terminal-dock").WindowFrame()
+	if dock.Origin.Y < chat.Origin.Y+chat.Size.Height {
+		t.Fatalf("the terminal at %+v is not under the conversation at %+v", dock, chat)
+	}
+	fixture.WaitState(t, app, 10*time.Second, func() bool { return st.ActiveTerminalID.GetUntracked() != "" })
+	app.Settle()
+	app.Screenshot("workbench/05-terminal")
+	app.Post(func() { st.Shell.TogglePane(state.PaneTerminal) })
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return !st.DockVisible() })
+	app.Post(func() { st.OpenPane(state.PaneTerminal) })
+	fixture.WaitState(t, app, 3*time.Second, st.DockVisible)
+	app.Press("id:workbench-terminal")
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return !st.DockVisible() })
+
+	// Closing the tools leaves the conversation, and so does its tab's button.
+	app.Press("id:workbench-tools-close")
+	app.WaitForGone("id:workbench-tools", 3*time.Second)
+	app.Press("id:workbench-review")
+	app.WaitFor("id:workbench-tools >> id:tab-close-diff", 3*time.Second)
+	app.Press("id:tab-close-diff")
+	app.WaitForGone("id:workbench-tools", 3*time.Second)
+
+	// Both side panels go away and come back.
+	app.Press("id:btn-toggle-sidebar")
+	app.WaitForGone("id:left-sidebar", 3*time.Second)
+	app.Press("id:workbench-files")
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return !st.ExplorerOpen.GetUntracked() })
+	app.Press("id:btn-toggle-sidebar")
+	app.WaitFor("id:left-sidebar", 3*time.Second)
+
+	app.Press("id:workbench-command")
+	fixture.WaitState(t, app, 3*time.Second, st.CommandOpen.GetUntracked)
+	app.Settle()
+	app.Screenshot("workbench/06-commands")
+	app.Key("escape")
+	app.Press("id:nav-settings")
+	app.WaitForGone("id:left-sidebar", 3*time.Second)
+	app.Settle()
+	list, page := app.Find("id:settings-column").WindowFrame(), app.Find("id:settings-detail-host").WindowFrame()
+	if page.Origin.X < list.Origin.X+list.Size.Width || app.Exists("id:settings-constellation") {
+		t.Fatalf("the settings %+v are not beside their list %+v", page, list)
+	}
+	app.Screenshot("workbench/07-settings")
+	app.Press("id:settings-nav-" + state.SettingsAppearance)
+	app.WaitFor("id:settings-page-"+state.SettingsAppearance, 3*time.Second)
+	app.Press("id:btn-settings-back")
+	app.WaitFor("id:left-sidebar", 3*time.Second)
+	app.Press("id:nav-home")
+	app.WaitFor("id:home-surface", 3*time.Second)
+	app.Settle()
+	app.Screenshot("workbench/09-home")
+}
+
+// HasNoWorld opens every section and what leads to Kaji Studio's office.
+func HasNoWorld(t *testing.T) {
+	app, _, st := start(t, 1280, 820)
+	world := []string{"id:campus-journal", "id:campus-desk", "id:campus-ribbon", "id:campus-explore", "id:atelier-belt", "id:nav-studio", "id:journal-guide-art", "id:sky-compass", "id:studio-surface", "id:observatory-telescope", "id:relay-chart", "id:settings-constellation"}
+	for _, nav := range []state.NavSection{state.NavHome, state.NavProjects, state.NavFleet, state.NavBotHub, state.NavAutomations, state.NavSettings, state.NavStudio} {
+		app.Post(func() { st.ActiveNav.Set(nav) })
+		app.Settle()
+		if nav != state.NavStudio && nav != state.NavHome {
+			app.Screenshot("workbench/page-" + string(nav))
+		}
+		for _, id := range world {
+			if app.Exists(id) {
+				t.Errorf("%s shows %s", nav, id)
+			}
+		}
+	}
+	if nav := fixture.ReadState(app, st.ActiveNav.GetUntracked); nav == state.NavStudio {
+		t.Error("the window is in the studio's office")
+	}
+}
+
+// NarrowWindow narrows the window with a file open and widens it again.
+func NarrowWindow(t *testing.T) {
+	app, d, st := start(t, 1440, 900)
+	openDemo(t, app, d)
+	app.Press("id:explorer-file-main.go")
+	app.WaitFor("id:workbench-tools >> id:tab-editor", 5*time.Second)
+	app.Resize(420, 900)
+	app.WaitForGone("id:workbench", 3*time.Second)
+	app.Post(func() { st.OpenPane(state.PaneDiff) })
+	app.Settle()
+	app.Resize(1440, 900)
+	app.WaitFor("id:workbench", 3*time.Second)
+	app.WaitFor("id:workspace-surface", 3*time.Second)
+	app.Settle()
+	chatInTheMiddle(t, app, st, "workbench-tools")
+}
+
+// Light takes the light appearance's pictures.
+func Light(t *testing.T) {
+	app, d, st := start(t, 1440, 900, fixture.EnglishStorage(map[string]string{"kaji.appearance": `{"version":0,"value":"light"}`}))
+	openDemo(t, app, d)
+	app.Press("id:workbench-review")
+	app.WaitFor("id:pane-diff", 5*time.Second)
+	app.Press("id:workbench-terminal")
+	app.WaitFor("id:terminal-dock", 5*time.Second)
+	app.Settle()
+	chatInTheMiddle(t, app, st, "workbench-tools")
+	app.Screenshot("workbench/08-light")
+}

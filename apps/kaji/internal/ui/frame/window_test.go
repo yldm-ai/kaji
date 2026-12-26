@@ -1,4 +1,4 @@
-package shell
+package frame
 
 import (
 	"testing"

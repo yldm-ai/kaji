@@ -1,6 +1,6 @@
 //go:build darwin && !ios
 
-package shell
+package frame
 
 import (
 	"fmt"
@@ -15,6 +15,13 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uiserver"
+)
+
+var (
+	veil  = core.RGBA(0x102039, .93)
+	ivory = func() core.Color { return core.RGB(0xfff9e9) }
+	amber = func() core.Color { return core.RGB(0xffda8e) }
+	mint  = func() core.Color { return core.RGB(0x78e8d3) }
 )
 
 type cliNotice struct {

@@ -1592,7 +1592,7 @@ func changesLink(cx *core.Scope, app *state.AppState, onNavigate func()) core.No
 				},
 				OnPress: func(core.PressEvent) {
 					app.ActiveNav.Set(state.NavWorkspace)
-					app.ActivePane.Set(state.PaneDiff)
+					app.ShowPane(state.PaneDiff)
 					if onNavigate != nil {
 						onNavigate()
 					}

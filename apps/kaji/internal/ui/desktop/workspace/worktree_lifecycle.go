@@ -104,7 +104,7 @@ func setupBanner(cx *core.Scope, app *state.AppState) core.Node {
 					TextFunc: func() string { return locales.SetupDetails(cx) },
 					Variant:  ui.ButtonGhost,
 					Size:     ui.SizeSmall,
-					OnPress:  func() { app.ActivePane.Set(state.PaneScripts) },
+					OnPress:  func() { app.ShowPane(state.PaneScripts) },
 				},
 				core.Show{
 					When: func() bool { return status() != protocol.SetupRunning },

@@ -83,19 +83,29 @@ func homePaneActions(cx *core.Scope, app *state.AppState) core.Node {
 
 // homeEmpty is Home before the first project: the Kaji mark, what Kaji is, and the two ways to start.
 func homeEmpty(cx *core.Scope, app *state.AppState) core.Node {
+	heading, text := func() core.Color { return core.RGB(0xfff6df) }, func() core.Color { return core.RGB(0xe4edff) }
+	var harbor, mark core.Node = motion.Backdrop("harbor", core.RGBA(0x0c1831, .18), core.RGBA(0x0c1831, .77), core.RGBA(0x0c1831, .82), core.RGBA(0x0c1831, .28)),
+		core.View{Style: core.Style{Padding: core.All(17), CornerRadius: 52, BorderWidth: 2, BorderColor: motion.Gilt(), Background: motion.Deep()}, Children: []core.Node{theme.KajiMark{Size: 52, TestID: "home-brand-mark"}}}
+	if app.Workbench() {
+		// Kaji Desktop has the page's own colours, without the world behind them.
+		colors := ui.ColorsOf(cx)
+		heading, text = colors.Text, colors.Muted
+		harbor, mark = core.Group{}, theme.KajiMark{Size: 52, TestID: "home-brand-mark"}
+	}
 	return core.View{
 		TestID: "home-empty",
 		Style:  core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(32), Gap: 14},
 		Children: []core.Node{
-			motion.Backdrop("harbor", core.RGBA(0x0c1831, .18), core.RGBA(0x0c1831, .77), core.RGBA(0x0c1831, .82), core.RGBA(0x0c1831, .28)),
-			core.View{Style: core.Style{Padding: core.All(17), CornerRadius: 52, BorderWidth: 2, BorderColor: motion.Gilt(), Background: motion.Deep()}, Children: []core.Node{theme.KajiMark{Size: 52, TestID: "home-brand-mark"}}},
-			theme.Textf(func() string { return locales.WelcomeTitle(cx) }, 28, ui.Semibold, func() core.Color { return core.RGB(0xfff6df) }),
+			harbor,
+			mark,
+			theme.Textf(func() string { return locales.WelcomeTitle(cx) }, 28, ui.Semibold, heading),
 			core.View{
 				Style: core.Style{MaxWidth: core.Pt(460)},
 				Children: []core.Node{
 					core.Text{
 						ContentFunc: func() string { return locales.WelcomeSubtitle(cx) },
-						Style:       core.Style{FontSize: 15, TextAlign: core.TextAlignCenter, Color: core.RGB(0xe4edff)},
+						Style:       core.Style{FontSize: 15, TextAlign: core.TextAlignCenter},
+						StyleFunc:   theme.Colored(text),
 					},
 				},
 			},
@@ -438,7 +448,11 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 				OnPress:   func(core.PressEvent) { h.Toggle(key) },
 				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(6, 10), CornerRadius: 14},
 				StyleFunc: func() core.Style {
-					return core.Style{Gradients: []core.Gradient{core.LinearGradient(90, ui.Alpha(colors.Accent(), .14), core.Transparent)}, Hover: &core.Style{Background: colors.Now().Selection}}
+					st := core.Style{Hover: &core.Style{Background: colors.Now().Selection}}
+					if !app.Workbench() {
+						st.Gradients = []core.Gradient{core.LinearGradient(90, ui.Alpha(colors.Accent(), .14), core.Transparent)}
+					}
+					return st
 				},
 				Children: []core.Node{
 					core.Icon{

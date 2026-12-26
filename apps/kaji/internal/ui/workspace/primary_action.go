@@ -245,7 +245,7 @@ func RunShipStep(cx *core.Scope, app *state.AppState, in ShipTarget, step state.
 	case state.ShipCreatePR:
 		app.Ship.RunIn(in.ws, step.Kind, ShipTimeout, shipDeliverOp(false, false, true, app.SelectedSessionID.GetUntracked()))
 	case state.ShipCreatePRForm:
-		app.ActivePane.Set(state.PaneGit)
+		app.ShowPane(state.PaneGit)
 		app.Ship.PRFormOpen.Set(true)
 	case state.ShipFixChecks:
 		if st != nil && st.PullRequest != nil {
@@ -261,7 +261,7 @@ func RunShipStep(cx *core.Scope, app *state.AppState, in ShipTarget, step state.
 			app.Shell.ConfirmArchiveWorkspace(*ws, true)
 		}
 	case state.ShipRenameBranch:
-		app.ActivePane.Set(state.PaneGit)
+		app.ShowPane(state.PaneGit)
 		app.Ship.RenameOpen.Set(true)
 	case state.ShipStash:
 		app.Ship.RunIn(in.ws, step.Kind, ShipTimeout, shipStashOp)

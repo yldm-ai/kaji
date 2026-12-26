@@ -5,6 +5,7 @@
 Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps/` and `packages/`:
 
 - `apps/kaji`: Cross-platform NSGo app (`nsgo.yaml`, `assets/`, `locales/`, `resources/`, `internal/`). Declares `tool github.com/nsgo-dev/nsgo/cmd/nsgo`.
+- `apps/kaji/desktop`: Kaji Desktop, the second client, in the shape of an editor. `apps/kaji` itself is Kaji Studio with the 3D world. Both are thin executables over `internal/`: `ui/frame` is what they share, `ui/shell` is Studio, `ui/ide` is Desktop and `ui/mobile` the phone's layout of both.
 - `apps/cli`: Standalone `kaji` CLI and daemon runner (also bundled into desktop builds as `kaji-cli` via `apps/kaji/nsgo.yaml`).
 - `apps/site`: Official Kaji website built with TanStack Start/Router/Query, Tailwind CSS v4, and Vite+ (`vp`).
 - `packages/protocol`: Wire protocol types, codecs, and shared `diffrank` subpackage.

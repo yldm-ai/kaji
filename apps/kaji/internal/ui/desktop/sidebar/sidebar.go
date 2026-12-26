@@ -191,6 +191,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal[bool], onDismiss func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
+	if app.Workbench() {
+		return workbenchHeader(cx, app, filterShown)
+	}
 	return core.View{
 		TestID:  "sidebar-header",
 		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
@@ -262,6 +265,22 @@ func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal
 			},
 		},
 	}
+}
+
+// workbenchHeader starts Kaji Desktop's list with a new task. The search is in the window's title bar.
+func workbenchHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal[bool]) core.Node {
+	colors := ui.ColorsOf(cx)
+	label := theme.Textf(func() string { return locales.NewWorkspace(cx) }, 13, ui.Medium, colors.Text)
+	label.MaxLines, label.Style.FlexShrink, label.Style.MinWidth = 1, core.Shrink(1), core.Pt(0)
+	return core.View{TestID: "sidebar-header",
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Edges{Top: 10, Right: 10, Bottom: 6, Left: 10}, FlexShrink: core.NoShrink},
+		Children: []core.Node{
+			motion.Button{TestID: "sidebar-new", LabelFunc: func() string { return locales.NewWorkspace(cx) }, Tooltip: core.Text{ContentFunc: shortcuts.Tooltip(cx, app, "workspace.new")}, OnPress: func(core.PressEvent) { app.Home.Show(true) },
+				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 7, Height: core.Pt(30), FlexGrow: 1, MinWidth: core.Pt(0), CornerRadius: 7, BorderWidth: 1},
+				StyleFunc: func() core.Style { return core.Style{Background: colors.Surface(), BorderColor: colors.Line()} },
+				Children:  []core.Node{theme.Icon(lucide.Plus, 15, colors.Text), label}},
+			ui.Tooltip{TextFunc: func() string { return locales.ShellSidebarView(cx) }, Trigger: listOptions(cx, app, filterShown)},
+		}}
 }
 
 // homeRow is the list's first row: Home, with the number of workspaces that wait on the user to act on the hosts Home ranks (state.HomeState.Waiting).

@@ -29,16 +29,23 @@ type View struct {
 var toolDetails = core.NewKey[func() bool]("kaji.toolDetails", func() bool { return true })
 
 // Keep the controls mounted while the instrument is closed. The editor and terminal retain their own focus and state.
-func equipment(cx *core.Scope, kind state.PaneKind, open func() bool, toggle func(), controls core.View) core.Node {
+func equipment(cx *core.Scope, app *state.AppState, kind state.PaneKind, open func() bool, toggle func(), controls core.View) core.Node {
 	_, title := shellkit.PaneMeta(cx, kind)
 	id := "equipment-" + string(kind)
 	colors := ui.ColorsOf(cx)
 	controls.TestID = id + "-actions"
 	controls.Style.Borders = core.Edges{}
-	controls.Style.CornerRadius = 14
+	if app.Workbench() {
+		controls.Style.Borders = core.Edges{Bottom: 1}
+	} else {
+		controls.Style.CornerRadius = 14
+	}
 	controls.StyleFunc = func() core.Style {
 		if !open() {
 			return core.Style{Display: core.DisplayNone}
+		}
+		if app.Workbench() {
+			return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 		}
 		return core.Style{Gradients: []core.Gradient{core.LinearGradient(95, ui.Alpha(colors.Accent(), .13), ui.Alpha(colors.Inset(), .82))}}
 	}
@@ -289,7 +296,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 												app.SideChatID.Get()
 											})},
 											Children: []core.Node{
-												paneSwitch(app, app.SplitPane.Get, false, renderPane),
+												besideTabs(cx, app), paneSwitch(app, app.SplitPane.Get, false, renderPane),
 											},
 										},
 										{

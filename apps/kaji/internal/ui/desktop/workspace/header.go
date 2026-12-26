@@ -26,15 +26,10 @@ func DesktopHeader(cx *core.Scope, app *state.AppState) core.Node {
 			StyleFunc: func() core.Style { return core.Style{Background: colors.Line()} },
 		}
 	}
-	return core.View{
-		TestID:   "ws-header",
-		Desktop:  core.DesktopViewProps{WindowDrag: core.WindowDragOff},
-		OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) },
-		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(0, 10), Height: core.Pt(40), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
-		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Border()}}
-		},
-		Children: []core.Node{
+	// Kaji Desktop has these in its title bar, over every page.
+	var navigation core.Node = core.Group{}
+	if !app.Workbench() {
+		navigation = core.Group{
 			motion.IconButton{
 				TestID:    "btn-toggle-sidebar",
 				Icon:      lucide.PanelLeft,
@@ -51,6 +46,18 @@ func DesktopHeader(cx *core.Scope, app *state.AppState) core.Node {
 					return motion.Button{TestID: "ws-active-sigil", LabelFunc: label, Tooltip: core.Text{ContentFunc: label}, OnPress: func(core.PressEvent) { app.CommandOpen.Set(true) }, Children: []core.Node{motion.Crest(icon, 32, func() bool { return true })}}
 				})
 			}},
+		}
+	}
+	return core.View{
+		TestID:   "ws-header",
+		Desktop:  core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+		OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) },
+		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(0, 10), Height: core.Pt(40), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
+		StyleFunc: func() core.Style {
+			return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Border()}}
+		},
+		Children: []core.Node{
+			navigation,
 			shellkit.TintBar(cx, "ws-header-tint", headerTint(app)),
 			core.View{
 				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(52), FlexShrink: core.Shrink(1), MaxWidth: core.Pt(280)},
@@ -200,7 +207,7 @@ func branchMenu(cx *core.Scope, app *state.AppState) core.Node {
 						Icon:     lucide.Plus,
 						OnSelect: func() {
 							open.Set(false)
-							app.ActivePane.Set(state.PaneGit)
+							app.ShowPane(state.PaneGit)
 						},
 					},
 				},

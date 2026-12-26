@@ -1,6 +1,6 @@
 //go:build !js
 
-package main
+package frame
 
 import (
 	"os"
@@ -16,8 +16,8 @@ func TestLaunchProjectPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	missing := filepath.Join(dir, "missing")
-	got := launchProjectPaths([]string{"-psn_0_123", dir, "--open-project", file, missing, "--verbose"})
+	got := LaunchProjectPaths([]string{"-psn_0_123", dir, "--open-project", file, missing, "--verbose"})
 	if want := []string{dir, file}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("launchProjectPaths = %v, want %v", got, want)
+		t.Fatalf("LaunchProjectPaths = %v, want %v", got, want)
 	}
 }

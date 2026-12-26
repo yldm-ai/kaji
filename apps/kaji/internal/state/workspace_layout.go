@@ -274,6 +274,13 @@ func (sh *ShellUIState) applyPanes(l WorkspaceLayout) {
 	} else {
 		sh.app.SplitSessionID.Set("")
 	}
+	// A window saved while it was narrow, or by Kaji Studio, may have a tool in the conversation's place.
+	if sh.app.toolsBeside() && ToolPane(active) {
+		if split == "" && active != PaneTerminal {
+			split = active
+		}
+		active = PaneChat
+	}
 	nextTools := withShownToolPanes(tools, active, split)
 	// Publish the three signals together so the previous workspace’s split can never be reopened in this one.
 	sh.app.Scope.Batch(func() {
@@ -439,6 +446,9 @@ func (sh *ShellUIState) TogglePane(k PaneKind) bool {
 	app := sh.app
 	if app.SelectedWorkspaceID.GetUntracked() == "" {
 		return false
+	}
+	if app.toolsBeside() && ToolPane(k) {
+		return app.toggleBeside(k)
 	}
 	cur := app.ActivePane.GetUntracked()
 	if app.ActiveNav.GetUntracked() != NavWorkspace || cur != k {

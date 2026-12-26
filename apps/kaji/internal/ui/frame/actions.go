@@ -1,4 +1,4 @@
-package shell
+package frame
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
@@ -14,7 +14,7 @@ func runAction(cx *core.Scope, app *state.AppState, id string) bool {
 	sh := app.Shell
 	toPane := func(k state.PaneKind) {
 		app.ActiveNav.Set(state.NavWorkspace)
-		app.ActivePane.Set(k)
+		app.ShowPane(k)
 	}
 	switch id {
 	case "command-center.toggle":

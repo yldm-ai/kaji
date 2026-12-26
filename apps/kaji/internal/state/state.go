@@ -144,6 +144,7 @@ type LiveTerminal struct {
 type BootOptions struct {
 	BackendKey        updatekey.PublicKey
 	LaunchStudio      bool
+	Workbench         bool // the client is Kaji Desktop (AppState.Workbench)
 	LocalRevision     string
 	LaunchSession     *SessionDeepLink
 	DaemonURL         string // if set, connects directly without spawning an embedded daemon
@@ -1488,7 +1489,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				s.ActiveBrowserCmd.Set(&cp)
 				if cmd.Action == "navigate" && cmd.URL != "" {
 					s.BrowserURL.Set(cmd.URL)
-					s.ActivePane.Set(PaneBrowser)
+					s.ShowPane(PaneBrowser)
 				}
 			})
 		},
@@ -3035,9 +3036,9 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 					s.SelectSession(resp.Session.ID)
 				}
 				if terminal {
-					s.ActivePane.Set(PaneTerminal)
+					s.ShowPane(PaneTerminal)
 				} else if pane != "" {
-					s.ActivePane.Set(pane)
+					s.ShowPane(pane)
 				}
 			}
 			if onCreated == nil || onCreated() {
@@ -3121,7 +3122,7 @@ func (s *AppState) OpenFile(relPath string) {
 		if tab.Path == relPath {
 			s.SwitchOpenFile(relPath)
 			if s.ActivePane.GetUntracked() != PaneEditor && s.SplitPane.GetUntracked() != PaneEditor {
-				s.ActivePane.Set(PaneEditor)
+				s.ShowPane(PaneEditor)
 			}
 			return
 		}
@@ -3180,7 +3181,7 @@ func (s *AppState) showOpenFileTab(tab OpenFileTab) bool {
 	s.OpenFileContent.Set(tab.Content)
 	s.OpenFileOriginal.Set(tab.Original)
 	if s.ActivePane.GetUntracked() != PaneEditor && s.SplitPane.GetUntracked() != PaneEditor {
-		s.ActivePane.Set(PaneEditor)
+		s.ShowPane(PaneEditor)
 	}
 	return !found
 }

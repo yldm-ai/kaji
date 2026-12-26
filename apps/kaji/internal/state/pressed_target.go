@@ -77,7 +77,7 @@ func (s *AppState) resolvePressed() {
 			s.OpenSession(a.ID)
 		} else {
 			s.SelectWorkspace(ws)
-			s.ActivePane.Set(PaneTerminal)
+			s.ShowPane(PaneTerminal)
 			s.ActiveTerminalID.Set(p.terminal)
 			s.RecordUserActivity()
 		}

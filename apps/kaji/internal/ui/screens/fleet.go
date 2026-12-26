@@ -511,7 +511,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 							}},
 
 							core.Show{When: func() bool {
-								return !isCompact.Get() && app.FleetViewMode.Get() == "lanes" && cx.Env().Window().Height >= 760
+								return !isCompact.Get() && !app.Workbench() && app.FleetViewMode.Get() == "lanes" && cx.Env().Window().Height >= 760
 							}, Then: func(cx *core.Scope) core.Node {
 								return core.View{TestID: "observatory-telescope", Style: core.Style{AlignItems: core.AlignCenter, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x52decc, .2), core.Transparent)}}, Children: []core.Node{motion.Miniature("observatory", 328, 176)}}
 							}},

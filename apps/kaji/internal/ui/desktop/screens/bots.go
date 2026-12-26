@@ -110,11 +110,16 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 									core.EachFunc(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, screens.EqualBot,
 										func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 											b0 := item()
+											glow := core.Style{CornerRadius: 28, Hover: &core.Style{Background: core.RGBA(0x52decc, .12)}, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x52decc, .24), core.Transparent)}}
+											plate, name := core.Style{Background: motion.Deep(), BorderWidth: 1, BorderColor: motion.Gilt()}, motion.Gilt
+											if app.Workbench() {
+												glow, plate, name = core.Style{CornerRadius: 10, Hover: &core.Style{Background: ui.Alpha(colors.Text(), .06)}}, core.Style{}, colors.Text
+											}
 											return motion.Button{
 												TestID:    "bots-hub-row-" + b0.Handle,
 												LabelFunc: func() string { return item().Name },
 												OnPress:   func(core.PressEvent) { app.Bots.SelectBot(item().ID) },
-												Style:     core.Style{AlignItems: core.AlignCenter, Width: core.Pt(250), MaxWidth: core.Pct(100), Gap: 6, Padding: core.Symmetric(10, 8), CornerRadius: 28, Hover: &core.Style{Background: core.RGBA(0x52decc, .12)}, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x52decc, .24), core.Transparent)}},
+												Style:     core.Style{AlignItems: core.AlignCenter, Width: core.Pt(250), MaxWidth: core.Pct(100), Gap: 6, Padding: core.Symmetric(10, 8)}.Merge(glow),
 												Children: []core.Node{
 													core.Dynamic(func(cx *core.Scope) core.Node {
 														w := core.Points(162)
@@ -123,8 +128,8 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 														}
 														return motion.Miniature([]string{"party-maker", "party-pilot", "party-scout"}[crc32.ChecksumIEEE([]byte(b0.ID))%3], w, w*1.4)
 													}),
-													core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, CornerRadius: 25, Padding: core.Symmetric(7, 14), Background: motion.Deep(), BorderWidth: 1, BorderColor: motion.Gilt()}, Children: []core.Node{
-														core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 16, Color: motion.Gilt(), FontWeight: core.FontWeightSemibold}},
+													core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, CornerRadius: 25, Padding: core.Symmetric(7, 14)}.Merge(plate), Children: []core.Node{
+														core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 16, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(name)},
 														core.Show{When: func() bool { return item().NeedsYouCount > 0 }, Then: func(cx *core.Scope) core.Node {
 															return motion.Badge{TextFunc: func() string { return strconv.Itoa(item().NeedsYouCount) }, Variant: ui.BadgeAccent}
 														}},

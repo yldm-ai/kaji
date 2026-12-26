@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base/terminal"
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -224,7 +225,7 @@ func (s *AppState) terminalVisible(workspaceID, id string) bool {
 	if s.ActiveNav.GetUntracked() != NavWorkspace || s.SelectedWorkspaceID.GetUntracked() != workspaceID {
 		return false
 	}
-	pane := s.ActivePane.GetUntracked() == PaneTerminal || s.SplitPane.GetUntracked() == PaneTerminal
+	pane := s.ActivePane.GetUntracked() == PaneTerminal || s.SplitPane.GetUntracked() == PaneTerminal || core.Untracked(s.Scope, s.workbenchDock)
 	if d := s.TerminalDesk.GetUntracked(); d != nil {
 		return pane && d.showing(id)
 	}
@@ -270,7 +271,7 @@ func (s *AppState) OpenTerminal(workspaceID, id string) {
 	}
 	s.ActiveNav.Set(NavWorkspace)
 	if s.ActivePane.GetUntracked() != PaneTerminal && s.SplitPane.GetUntracked() != PaneTerminal {
-		s.ActivePane.Set(PaneTerminal)
+		s.ShowPane(PaneTerminal)
 	}
 	s.ActiveTerminalID.Set(id)
 	s.FocusTerminal(id)

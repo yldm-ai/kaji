@@ -1,6 +1,6 @@
 //go:build darwin && !ios
 
-package shell
+package frame
 
 import "testing"
 

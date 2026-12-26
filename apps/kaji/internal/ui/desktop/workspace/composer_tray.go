@@ -155,7 +155,7 @@ func diffPill(cx *core.Scope, app *state.AppState) core.Node {
 		TestID:    "composer-diff-pill",
 		LabelFunc: func() string { return locales.ComposerViewDiff(cx) },
 		OnPress: func(core.PressEvent) {
-			app.ActivePane.Set(state.PaneDiff)
+			app.ShowPane(state.PaneDiff)
 		},
 		Style: core.Style{
 			Direction:    core.Row,

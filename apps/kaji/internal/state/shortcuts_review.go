@@ -63,6 +63,6 @@ func (d *DiffReviewState) RunKey(id string) bool {
 func (s *AppState) ShowReviewPane() {
 	s.ActiveNav.Set(NavWorkspace)
 	if s.SplitPane.GetUntracked() != PaneDiff {
-		s.ActivePane.Set(PaneDiff)
+		s.ShowPane(PaneDiff)
 	}
 }

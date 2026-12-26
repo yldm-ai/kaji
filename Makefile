@@ -1,4 +1,4 @@
-.PHONY: dev dev-web test test-app check build cli verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy
+.PHONY: dev dev-desktop dev-web test test-app check build build-desktop cli verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy
 
 # A shell may still point Go at a temporary directory on an unmounted volume.
 ifeq ($(origin GOTMPDIR),environment)
@@ -20,6 +20,10 @@ SERVER := github.com/yldm-ai/kaji/packages/daemon/server
 dev: cli
 	KAJI_CLI_PATH="$${KAJI_CLI_PATH:-$(CURDIR)/bin/kaji}" go tool nsgo dev -version "$(DEV_VERSION)" apps/kaji
 
+# Kaji Desktop, the client in the shape of an editor. dev and build are Kaji Studio.
+dev-desktop: cli
+	KAJI_CLI_PATH="$${KAJI_CLI_PATH:-$(CURDIR)/bin/kaji}" go tool nsgo dev -version "$(DEV_VERSION)" apps/kaji/desktop
+
 dev-web:
 	go tool nsgo dev -target web apps/kaji
 
@@ -37,10 +41,16 @@ test-app:
 
 check:
 	go tool nsgo check apps/kaji
+	go tool nsgo check apps/kaji/desktop
 
 # "-sign -" signs a Mac build ad hoc: without it NSGo leaves the app unsigned and only writes its entitlements beside it.
+BUILD_APP = go tool nsgo build -target $(TARGET) -sign - -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION) -X $(SERVER).Commit=$$(git rev-parse HEAD)"
+
 build:
-	go tool nsgo build -target $(TARGET) -sign - -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION) -X $(SERVER).Commit=$$(git rev-parse HEAD)" apps/kaji
+	$(BUILD_APP) apps/kaji
+
+build-desktop:
+	$(BUILD_APP) apps/kaji/desktop
 
 cli:
 	go build -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" -o bin/kaji ./apps/cli

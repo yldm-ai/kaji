@@ -83,10 +83,10 @@ func (s *AppState) OpenWorkspacePane(id string, k PaneKind) {
 		if s.CompactLayout.GetUntracked() {
 			s.Shell.leaveOverlays()
 		}
-		if s.SplitPane.GetUntracked() == k {
+		if s.SplitPane.GetUntracked() == k && !s.toolsBeside() {
 			s.CloseSplit()
 		}
-		s.ActivePane.Set(k)
+		s.ShowPane(k)
 	})
 }
 

@@ -182,3 +182,11 @@ func CampusTheme(variant string) *core.Theme {
 	}
 	return campusBaseTheme
 }
+
+// DesktopTheme is Kaji Desktop's look: a dark variant when one is chosen, else NSGo's neutral colours.
+func DesktopTheme(variant string) *core.Theme {
+	if t := VariantTheme(variant); t != nil {
+		return t
+	}
+	return baseDefaultTheme()
+}

@@ -8,10 +8,10 @@ People use a phone to look at sessions, answer them, start one and hear from the
 
 ## Decision
 
-`internal/ui/shell` chooses the layout. Phones and tablets keep the compact layout in landscape. Desktop windows use it below 600 points once they have a positive width. Both layouts use the same app state.
+`internal/ui/frame` chooses the layout, for both clients ([Two clients over one frame](2026-12-27-two-clients-over-one-frame.md)). Phones and tablets keep the compact layout in landscape. Desktop windows use it below 600 points once they have a positive width. Both layouts use the same app state.
 
 - **The phone has four tabs**: Control, Spaces, Hosts and Team. Control opens notifications from its bell, and says above the sessions when a host runs short of something.
-- **Only `ui/shell` assembles the two layouts.** The phone shell routes to `ui/mobile/pages`, `ui/mobile/spaces` and `ui/mobile/thread`. The desktop opens `ui/desktop/screens`, `ui/desktop/sidebar` and `ui/desktop/workspace`. Cross-layout tests can exercise both presentations.
+- **Only `ui/frame` and the two clients it holds assemble the layouts.** The phone shell routes to `ui/mobile/pages`, `ui/mobile/spaces` and `ui/mobile/thread`. The desktop opens `ui/desktop/screens`, `ui/desktop/sidebar` and `ui/desktop/workspace`. Cross-layout tests can exercise both presentations.
 - **State goes to `internal/state`, words and thresholds to `ui/hostview`, phone controls to `ui/phone`.** A screen never decides itself when a reading is high: `hostview.Reading.Level` does.
 - **Keep a single owner for each form and action.** The feature packages in `ui/screens`, `ui/sidebar`, `ui/workspace` and `ui/modals` expose shared controllers, views and data. Phone-specific presenters in `ui/phone/orders`, `ui/phone/preferences`, `ui/phone/review` and `ui/phone/sheets` consume those models. Compact navigation and phone sheets are separate decisions. A narrow desktop window still uses a desktop dialog where the device determines presentation.
 - **Whoever shows readings calls `Nodes.Watch`.** Hosts are asked while a watcher is shown and the app is in front. Tabs stay mounted when they are hidden, so mounting must never start the polling. After a pause of more than 5 seconds the charts start again, because a line across the gap would show readings nobody took.

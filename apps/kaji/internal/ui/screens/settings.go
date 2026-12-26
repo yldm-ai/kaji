@@ -312,10 +312,14 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 				return core.View{TestID: "settings-page-" + id, Style: core.Style{Gap: 16}, Children: []core.Node{
 					core.Show{When: func() bool { return !phone.Get() }, Then: func(cx *core.Scope) core.Node {
 						label, group, _ := SettingsSectionInfo(cx, sec)
+						title := colors.Accent
+						if app.Workbench() {
+							title = colors.Text
+						}
 						return core.View{TestID: "sigil-" + id, Style: core.Style{Direction: core.Row, Gap: 12, AlignItems: core.AlignCenter}, Children: []core.Node{
-							motion.Miniature(stationInstrument(id), 84, 74),
+							core.Show{When: func() bool { return !app.Workbench() }, Then: func(*core.Scope) core.Node { return motion.Miniature(stationInstrument(id), 84, 74) }},
 							core.View{Style: core.Style{FlexGrow: 1, Gap: 2}, Children: []core.Node{
-								core.Show{When: func() bool { return group != "" && group != label }, Then: func(*core.Scope) core.Node { return theme.Text(group, 11, ui.Medium, colors.Muted) }}, theme.Text(label, 18, ui.Semibold, colors.Accent),
+								core.Show{When: func() bool { return group != "" && group != label }, Then: func(*core.Scope) core.Node { return theme.Text(group, 11, ui.Medium, colors.Muted) }}, theme.Text(label, 18, ui.Semibold, title),
 							}},
 							core.Show{When: wide, Then: func(cx *core.Scope) core.Node {
 								return motion.Action{TestID: "relay-return", Icon: lucide.Radio, TextFunc: func() string { return locales.CampusRelay(cx) }, Variant: ui.ButtonOutline, OnPress: func() { pageOpen.Set(false) }}
@@ -348,7 +352,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 				Then: func(cx *core.Scope) core.Node { return prefsui.SettingsList(cx, app, SettingsSectionInfo) },
 			},
 			core.Show{
-				When: func() bool { return !phone.Get() },
+				When: func() bool { return !phone.Get() && !app.Workbench() },
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{TestID: "settings-constellation", Style: core.Style{FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
 						if chart() {
@@ -376,6 +380,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 				return core.View{
 					Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0)},
 					Children: []core.Node{
+						core.Show{When: func() bool { return !phone.Get() && app.Workbench() }, Then: func(cx *core.Scope) core.Node { return settingsColumn(cx, app) }},
 						// Settings detail column (max 720pt)
 						core.Scroll{
 							Ref:   scroll.scroll,
@@ -1637,7 +1642,80 @@ func shortcutRow(cx *core.Scope, app *state.AppState, id string, colors ui.Color
 func ScreenHeader(cx *core.Scope, app *state.AppState, _ func() *core.SVG, title func() string, trailing core.Node) core.Node {
 	return core.Show{When: phoneLayout(cx, app).Get, Then: func(cx *core.Scope) core.Node {
 		return phone.PageHeader(cx, title, phone.Back(cx, app), trailing)
-	}, Else: func(cx *core.Scope) core.Node { return deskHeader(cx, app, trailing) }}
+	}, Else: func(cx *core.Scope) core.Node {
+		if app.Workbench() {
+			return workbenchHeader(cx, app, title, trailing)
+		}
+		return deskHeader(cx, app, trailing)
+	}}
+}
+
+// workbenchHeader names a page of Kaji Desktop, whose title bar has the sidebar's button and the history. Settings are named over their list (settingsColumn).
+func workbenchHeader(cx *core.Scope, app *state.AppState, title func() string, trailing core.Node) core.Node {
+	if core.Untracked(cx, app.ActiveNav.Get) == state.NavSettings {
+		return core.Group{}
+	}
+	colors := ui.ColorsOf(cx)
+	children := []core.Node{theme.Textf(title, 13, ui.Semibold, colors.Text)}
+	if trailing != nil {
+		children = append(children, trailing)
+	}
+	return core.View{
+		TestID:    "workbench-header",
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8, Height: core.Pt(40), FlexShrink: core.NoShrink, Padding: core.Symmetric(0, 14), Borders: core.Edges{Bottom: 1}},
+		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
+		Children:  children,
+	}
+}
+
+// settingsColumn lists Kaji Desktop's settings at the left, in their groups, as an editor does. Kaji Studio has them as stars over the page.
+func settingsColumn(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	rows := []core.Node{}
+	var previous state.SettingsGroup
+	for _, sec := range state.SettingsSections {
+		v := SettingsSectionViews[sec.ID]
+		if sec.Group != previous && sec.Group != "" {
+			heading := theme.Textf(func() string { return settingsGroupLabel(cx, sec.Group) }, 11, ui.Semibold, colors.Muted)
+			heading.Style.Margin = core.Edges{Top: 14, Bottom: 4, Left: 8}
+			rows = append(rows, heading)
+		} else if sec.Group != previous {
+			rows = append(rows, core.View{Style: core.Style{Height: core.Pt(14)}})
+		}
+		previous = sec.Group
+		label := func() string { return v.Label(cx) }
+		selected := func() bool { return app.SettingsSection.Get() == sec.ID }
+		name := theme.Textf(label, 13, ui.Regular, colors.Text)
+		name.MaxLines, name.Style.FlexShrink, name.Style.MinWidth = 1, core.Shrink(1), core.Pt(0)
+		rows = append(rows, motion.Button{TestID: "settings-nav-" + sec.ID, LabelFunc: label, Selected: selected, OnPress: func(core.PressEvent) { app.SettingsSection.Set(sec.ID) },
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Height: core.Pt(29), Padding: core.Symmetric(0, 8), CornerRadius: 6, FlexShrink: core.NoShrink},
+			StyleFunc: func() core.Style {
+				if selected() {
+					return core.Style{Background: colors.Now().Selection}
+				}
+				return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), .06)}}
+			},
+			Children: []core.Node{theme.Icon(v.Icon, 15, colors.Muted), name}})
+	}
+	return core.View{TestID: "settings-column",
+		Style: core.Style{Width: core.Pt(232), FlexShrink: core.NoShrink, MinHeight: core.Pt(0), Borders: core.Edges{Right: 1}},
+		StyleFunc: func() core.Style {
+			return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Right: colors.Line()}}
+		},
+		Children: []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(44), FlexShrink: core.NoShrink, Padding: core.Symmetric(0, 8)}, Children: []core.Node{
+				motion.IconButton{TestID: "btn-settings-back", Icon: lucide.ChevronLeft, Size: 28, LabelFunc: func() string { return locales.ShellBack(cx) }, OnPress: app.LeaveSettings},
+				theme.Textf(func() string { return locales.NavSettings(cx) }, 13, ui.Semibold, colors.Text),
+			}},
+			// With several hosts the pages that set up a daemon say whose.
+			core.Show{When: app.MultiHost, Then: func(cx *core.Scope) core.Node {
+				return core.View{Style: core.Style{Padding: core.Symmetric(4, 8), FlexShrink: core.NoShrink}, Children: []core.Node{settingsHostSwitcher(cx, app)}}
+			}},
+			core.Scroll{TestID: "settings-column-list", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+				core.View{Style: core.Style{Padding: core.Edges{Left: 8, Right: 8, Bottom: 16}, Gap: 1}, Children: rows},
+			}},
+		},
+	}
 }
 
 func deskHeader(cx *core.Scope, app *state.AppState, trailing core.Node) core.Node {

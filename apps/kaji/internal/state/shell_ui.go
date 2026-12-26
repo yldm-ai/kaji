@@ -371,12 +371,12 @@ func (sh *ShellUIState) OpenWorkspaceSearch() {
 
 // --- Sidebar sections ---
 
-// GroupingNow is how the workspace list is grouped (tracked): as the user chose, else by status, or by project in the compact layout, whose Home already lists the same workspaces by status.
+// GroupingNow is how the workspace list is grouped (tracked): as the user chose, else by status, or by project in Kaji Desktop and in the compact layout, whose Home already lists the same workspaces by status.
 func (sh *ShellUIState) GroupingNow() string {
 	if mode := sh.SidebarGrouping.Get(); mode != "" {
 		return mode
 	}
-	if sh.app.CompactLayout.Get() {
+	if sh.app.CompactLayout.Get() || sh.app.Workbench() {
 		return SidebarGroupProject
 	}
 	return SidebarGroupStatus

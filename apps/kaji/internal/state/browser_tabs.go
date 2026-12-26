@@ -593,7 +593,7 @@ func (b *BrowserState) revealBrowserPane(tab BrowserTab) {
 		s.ActiveNav.Set(NavWorkspace)
 	}
 	if s.ActivePane.GetUntracked() != PaneBrowser && s.SplitPane.GetUntracked() != PaneBrowser {
-		s.ActivePane.Set(PaneBrowser)
+		s.ShowPane(PaneBrowser)
 	}
 }
 
