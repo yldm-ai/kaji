@@ -4370,6 +4370,8 @@ const (
 	textRemoteDesktopModeScroll
 	textRemoteDesktopScroll
 	textRemoteDesktopDrag
+	textRemoteDesktopModeTrackpad
+	textRemoteDesktopTrackpad
 	textRemoteDesktopOptions
 	textRemoteDesktopSound
 	textRemoteDesktopSharp
@@ -8465,6 +8467,8 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopModeScroll",
 	"remoteDesktopScroll",
 	"remoteDesktopDrag",
+	"remoteDesktopModeTrackpad",
+	"remoteDesktopTrackpad",
 	"remoteDesktopOptions",
 	"remoteDesktopSound",
 	"remoteDesktopSharp",
@@ -12558,6 +12562,8 @@ Drag mode: dragging holds the mouse button
 Scroll mode: dragging scrolls
 Scroll
 Drag
+Trackpad mode: a finger moves the pointer, a tap clicks where it is
+Trackpad
 Picture options
 Sound
 Stay sharp on a slow connection
@@ -16651,6 +16657,8 @@ URL をコピー
 スクロールモード：ドラッグでスクロールします
 スクロール
 ドラッグ
+トラックパッドモード：指でポインタを動かし、タップでその位置をクリックします
+トラックパッド
 画面のオプション
 サウンド
 回線が遅くても鮮明さを保つ
@@ -20744,6 +20752,8 @@ Webhook 地址
 滚动模式：拖动即滚动
 滚动
 拖拽
+触控板模式：手指移动指针，轻点即在指针处点击
+触控板
 画面选项
 声音
 网络慢时保持清晰
@@ -72461,6 +72471,24 @@ func RemoteDesktopDrag(cx *core.Scope) string { return textFor(cx, textRemoteDes
 
 // RemoteDesktopDrag is the package's RemoteDesktopDrag in the language of msgs.
 func (msgs Messages) RemoteDesktopDrag() string { return msgs.text(textRemoteDesktopDrag) }
+
+// RemoteDesktopModeTrackpad says "Trackpad mode: a finger moves the pointer, a tap clicks where it is"
+// in the language the app shows under cx.
+func RemoteDesktopModeTrackpad(cx *core.Scope) string {
+	return textFor(cx, textRemoteDesktopModeTrackpad)
+}
+
+// RemoteDesktopModeTrackpad is the package's RemoteDesktopModeTrackpad in the language of msgs.
+func (msgs Messages) RemoteDesktopModeTrackpad() string {
+	return msgs.text(textRemoteDesktopModeTrackpad)
+}
+
+// RemoteDesktopTrackpad says "Trackpad"
+// in the language the app shows under cx.
+func RemoteDesktopTrackpad(cx *core.Scope) string { return textFor(cx, textRemoteDesktopTrackpad) }
+
+// RemoteDesktopTrackpad is the package's RemoteDesktopTrackpad in the language of msgs.
+func (msgs Messages) RemoteDesktopTrackpad() string { return msgs.text(textRemoteDesktopTrackpad) }
 
 // RemoteDesktopOptions says "Picture options"
 // in the language the app shows under cx.
