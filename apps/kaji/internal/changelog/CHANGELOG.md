@@ -161,6 +161,7 @@
 - Sessions that have been done for a day are archived by themselves and stay searchable; one with changes that are not committed, pushed or merged stays and says why, and `kaji daemon config set archive_finished_after off` switches this off.
 - A project without a worktree setup command is offered the one that installs its dependencies, read from its lockfiles; one press fills it in.
 - An archived chat can be brought back with Undo for a few seconds, with what you had written in it, and on a phone a swipe past half of a row archives the workspace or marks it done at once.
+- A workspace can span further folders: add one in the file tree or with `kaji workspace folder add`, and its files are opened, searched and worked on by sessions like those of the project.
 
 ### Files and Git
 
