@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"filippo.io/age"
+	"github.com/yldm-ai/kaji/packages/daemon/agentworker"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/secrets"
@@ -394,8 +395,19 @@ func (f *File) Apply(mgr *config.Manager, goOn bool) (Result, error) {
 	if err = errors.Join(err, st.Close()); err != nil {
 		return res, err
 	}
+	if err := noAgents(f.home); err != nil {
+		return res, err
+	}
 	res.Kept, err = swap(f.home, f.dir)
 	return res, err
+}
+
+// noAgents refuses while an agent goes on without its daemon. What it says is for the present data, and the daemon ends an agent whose session it does not know.
+func noAgents(home string) error {
+	if n := len(agentworker.Working(filepath.Join(home, "agent-workers"))); n > 0 {
+		return fmt.Errorf("%d of the agents here have not ended yet: start Kaji and let them finish or stop them, then stop it and wait a minute", n)
+	}
+	return nil
 }
 
 func (f *File) prepare(st *store.Store, mgr *config.Manager, goOn bool, res *Result) error {
@@ -497,6 +509,9 @@ func (f *File) takeHostSecrets(st *store.Store) error {
 
 // Undo brings the data back that the last import replaced, and keeps the present data in its place. The caller holds the home directory's instance lock.
 func Undo(home string) (kept string, err error) {
+	if err := noAgents(home); err != nil {
+		return "", err
+	}
 	entries, err := os.ReadDir(filepath.Join(home, "backups"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
@@ -507,46 +522,155 @@ func Undo(home string) (kept string, err error) {
 			continue
 		}
 		if kept, err = swap(home, dir); err != nil {
-			return kept, err
+			return "", err
 		}
-		return kept, os.Remove(dir)
+		return kept, os.RemoveAll(dir)
 	}
 	return "", errors.New("there is no import to undo")
 }
 
-// swap moves the data in home to a new folder of backups and the data in from to home. When a step fails, it puts everything back.
+const (
+	// swapPrefix begins the folder of backups that an import fills while it is under way.
+	swapPrefix = "importing-"
+	swapNote   = "import.json"
+)
+
+// swapState says how to take back an import that was cut short. It lies in the folder with the replaced data until all of it is in place.
+type swapState struct {
+	// From is the folder that the new data comes from.
+	From string `json:"from"`
+	// Had are the names of the home directory's own data, and Brings those of the new data.
+	Had    []string `json:"had"`
+	Brings []string `json:"brings"`
+}
+
+var rename = os.Rename
+
+// swap moves the data in home to a new folder of backups and the data in from to home. When a step fails, it puts everything back; when the process ends in the middle, Recover does.
 func swap(home, from string) (kept string, err error) {
 	backups := filepath.Join(home, "backups")
 	if err := os.MkdirAll(backups, 0o700); err != nil {
 		return "", err
 	}
-	name := keptPrefix + time.Now().UTC().Format(keptTime)
-	for i := 2; ; i++ {
-		kept = filepath.Join(backups, name)
-		if err := os.Mkdir(kept, 0o700); err == nil {
-			break
+	stamp := time.Now().UTC().Format(keptTime)
+	for i := 1; ; i++ {
+		name := stamp
+		if i > 1 {
+			name = fmt.Sprintf("%s-%d", stamp, i)
+		}
+		kept = filepath.Join(backups, keptPrefix+name)
+		if _, err := os.Lstat(kept); err == nil {
+			continue
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		dir := filepath.Join(backups, swapPrefix+name)
+		if err := os.Mkdir(dir, 0o700); err == nil {
+			return kept, swapIn(home, from, dir, kept)
 		} else if !errors.Is(err, fs.ErrExist) {
 			return "", err
 		}
-		name = fmt.Sprintf("%s%s-%d", keptPrefix, time.Now().UTC().Format(keptTime), i)
 	}
-	type step struct{ from, to string }
-	var done []step
-	for _, dirs := range [][2]string{{home, kept}, {from, home}} {
+}
+
+func swapIn(home, from, dir, kept string) error {
+	state := swapState{From: from}
+	for at, names := range map[string]*[]string{home: &state.Had, from: &state.Brings} {
 		for _, name := range moved {
-			s := step{filepath.Join(dirs[0], name), filepath.Join(dirs[1], name)}
-			err := os.Rename(s.from, s.to)
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
+			if _, err := os.Lstat(filepath.Join(at, name)); err == nil {
+				*names = append(*names, name)
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				return errors.Join(err, os.Remove(dir))
 			}
-			if err != nil {
-				for _, d := range slices.Backward(done) {
-					err = errors.Join(err, os.Rename(d.to, d.from))
-				}
-				return "", errors.Join(err, os.Remove(kept))
-			}
-			done = append(done, s)
 		}
 	}
-	return kept, nil
+	note, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	if err := config.WriteFileAtomic(filepath.Join(dir, swapNote), note, 0o600); err != nil {
+		return errors.Join(err, os.RemoveAll(dir))
+	}
+	for _, dirs := range [][2]string{{home, dir}, {from, home}} {
+		for _, name := range moved {
+			if err := rename(filepath.Join(dirs[0], name), filepath.Join(dirs[1], name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return errors.Join(err, takeBack(home, dir))
+			}
+		}
+	}
+	// From here on it is done.
+	if err := os.Rename(dir, kept); err != nil {
+		return errors.Join(err, takeBack(home, dir))
+	}
+	return os.Remove(filepath.Join(kept, swapNote))
+}
+
+// takeBack undoes what an import did of its moves that has its note in dir.
+func takeBack(home, dir string) error {
+	note, err := os.ReadFile(filepath.Join(dir, swapNote))
+	if errors.Is(err, fs.ErrNotExist) {
+		// It ended before its first move.
+		return os.Remove(dir)
+	}
+	if err != nil {
+		return err
+	}
+	var state swapState
+	if err := json.Unmarshal(note, &state); err != nil {
+		return fmt.Errorf("read what an import did: %w", err)
+	}
+	if err := os.MkdirAll(state.From, 0o700); err != nil {
+		return err
+	}
+	for _, name := range slices.Backward(moved) {
+		here, own := filepath.Join(home, name), filepath.Join(dir, name)
+		taken, err := exists(own)
+		if err != nil {
+			return err
+		}
+		if !taken && slices.Contains(state.Had, name) {
+			// Its turn had not come yet.
+			continue
+		}
+		// What is here came from there, unless it is still there: a daemon that starts writes settings where it finds none.
+		if waits, err := exists(filepath.Join(state.From, name)); err != nil {
+			return err
+		} else if !waits && slices.Contains(state.Brings, name) {
+			if err := os.Rename(here, filepath.Join(state.From, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+		}
+		if taken {
+			if err := os.Rename(own, here); err != nil {
+				return err
+			}
+		}
+	}
+	if err := os.Remove(filepath.Join(dir, swapNote)); err != nil {
+		return err
+	}
+	return os.Remove(dir)
+}
+
+func exists(path string) (bool, error) {
+	_, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// Recover takes back an import, or the undoing of one, that ended half way, as after a power failure, and reports whether there was any. The caller holds the home directory's instance lock and reads the settings anew when it did.
+func Recover(home string) (bool, error) {
+	dirs, err := filepath.Glob(filepath.Join(home, "backups", swapPrefix+"*"))
+	for _, dir := range dirs {
+		if err := takeBack(home, dir); err != nil {
+			return true, fmt.Errorf("an import of data was cut short and could not be taken back, the data from before it is in %s: %w", dir, err)
+		}
+	}
+	if len(dirs) > 0 {
+		// What was unpacked has keys in it.
+		err = errors.Join(err, removeLeftovers(home, importDir, 0))
+	}
+	return len(dirs) > 0, err
 }

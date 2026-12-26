@@ -35,6 +35,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/canvas"
 	"github.com/yldm-ai/kaji/packages/daemon/cloud"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/datafile"
 	"github.com/yldm-ai/kaji/packages/daemon/deploy"
 	"github.com/yldm-ai/kaji/packages/daemon/files"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
@@ -392,6 +393,14 @@ func Start(opts Options) (*Daemon, error) {
 	// Single-instance lock: two daemons must never share one KAJI_HOME (SQLite, PID record, PTY workers).
 	lock, err := cfgMgr.AcquireLock()
 	if err != nil {
+		return nil, err
+	}
+	taken, err := datafile.Recover(cfgMgr.HomeDir())
+	if err == nil && taken {
+		cfgMgr, err = config.Open(opts.HomeDir)
+	}
+	if err != nil {
+		lock.Release()
 		return nil, err
 	}
 	st, err := store.OpenVersion(cfgMgr.HomeDir(), Version)

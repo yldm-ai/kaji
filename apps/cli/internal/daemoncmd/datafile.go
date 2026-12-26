@@ -98,6 +98,13 @@ func newDaemonImportCmd() *cobra.Command {
 				return err
 			}
 			defer lock.Release()
+			if taken, err := datafile.Recover(mgr.HomeDir()); err != nil {
+				return err
+			} else if taken {
+				if mgr, err = OpenLocalConfig("daemon import"); err != nil {
+					return err
+				}
+			}
 			if undo {
 				return undoImport(mgr, yes)
 			}
