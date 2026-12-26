@@ -387,3 +387,42 @@ func TestArchivePooledStoreDeflateAndRelTargets(t *testing.T) {
 		}
 	}
 }
+
+// TestTotalsShowTheirFormat checks a workbook without saved results, as Kaji and most scripts write it: its totals read as they do once the workbook is edited.
+func TestTotalsShowTheirFormat(t *testing.T) {
+	f := excelize.NewFile()
+	defer f.Close()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	money := "#,##0.00"
+	style, err := f.NewStyle(&excelize.Style{CustomNumFmt: &money})
+	must(err)
+	percent, err := f.NewStyle(&excelize.Style{NumFmt: 9})
+	must(err)
+	must(f.SetCellFloat("Sheet1", "A1", 1200.5, -1, 64))
+	must(f.SetCellFloat("Sheet1", "A2", 34, -1, 64))
+	must(f.SetCellFormula("Sheet1", "A3", "SUM(A1:A2)"))
+	must(f.SetCellStyle("Sheet1", "A3", "A3", style))
+	must(f.SetCellFloat("Sheet1", "B1", 0.1, -1, 64))
+	must(f.SetCellFloat("Sheet1", "B2", 0.2, -1, 64))
+	must(f.SetCellFormula("Sheet1", "B3", "SUM(B1:B2)"))
+	must(f.SetCellFormula("Sheet1", "C3", "MAX(B1:B2)"))
+	must(f.SetCellStyle("Sheet1", "C3", "C3", percent))
+	buf, err := f.WriteToBuffer()
+	must(err)
+
+	opened, edited := load(t, "totals.xlsx", buf.Bytes(), nil), load(t, "totals.xlsx", buf.Bytes(), Edits{"Sheet1!D1": "x"})
+	want := []string{"1,234.50", "0.3", "20%"}
+	for column, text := range want {
+		if got := opened.Sheets[0].Rows[2][column]; got != text {
+			t.Errorf("column %d of the opened workbook totals %q, want %q", column, got, text)
+		}
+		if got := edited.Sheets[0].Rows[2][column]; got != text {
+			t.Errorf("column %d of the edited workbook totals %q, want %q", column, got, text)
+		}
+	}
+}

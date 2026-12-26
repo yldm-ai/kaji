@@ -1506,9 +1506,12 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Shee
 		if ctx.Err() != nil {
 			continue
 		}
-		if res, ok := evalSimpleFormula(s, formula); ok {
-			s.Rows[pf.r0][pf.c0] = res
-			continue
+		// excelize shows a result in the cell's number format, which the shortcut knows only for General.
+		if id := s.cellStyleID(pf.r0, pf.c0+1); id <= 0 || id < len(b.styleNumFmt) && b.styleNumFmt[id] == 0 && !b.styleHasCustom[id] {
+			if res, ok := evalSimpleFormula(s, formula); ok {
+				s.Rows[pf.r0][pf.c0] = formatGeneralNumber(res)
+				continue
+			}
 		}
 		if cellName == "" {
 			cellName = string(appendCellName(cellBuf[:0], pf.c0+1, pf.r0+1))
