@@ -52,8 +52,12 @@ type AttentionSlotState struct {
 	app *AppState
 	// Cards are the selected workspace's waits, most urgent first, the longest waiting first within a kind. A card's request does not change while it waits; its views read the session's other state live.
 	Cards *core.Memo[[]SlotCard]
-	// current is the key of the card on show; while no card has it the first shows. The first one is written down as it comes on show, so a more urgent card that arrives waits behind it and does not take its place under a hand that is about to answer.
+	// current is the key of the card on show; while no card has it, the one held names shows, or else the first.
 	current *core.Signal[string]
+	// AtHand is whether the pointer is over the slot or its keys have the keyboard.
+	AtHand *core.Signal[bool]
+	// held is the key of the card the user is about to answer, "" while there is none: a more urgent card that arrives waits behind it and does not take its place under the hand.
+	held *core.Signal[string]
 	// Next is the workspace the slot offers once it has emptied ("" for none), for nextDuration or until the user types.
 	Next *core.Signal[string]
 	// Open is whether the slot shows: while it has cards or offers Next. It changes in the same step as Next, so the slot that hands its last card over to the offer stays put and keeps the keyboard focus.
@@ -66,7 +70,7 @@ type AttentionSlotState struct {
 const nextDuration = 3 * time.Second
 
 func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
-	sl := &AttentionSlotState{app: s, current: core.NewSignal(cx, ""), Next: core.NewSignal(cx, ""), Open: core.NewSignal(cx, false)}
+	sl := &AttentionSlotState{app: s, current: core.NewSignal(cx, ""), AtHand: core.NewSignal(cx, false), held: core.NewSignal(cx, ""), Next: core.NewSignal(cx, ""), Open: core.NewSignal(cx, false)}
 	type sessionStamp struct {
 		id       string
 		epoch    int
@@ -186,19 +190,13 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 			return x.Origin == y.Origin && x.Session.ID == y.Session.ID && x.Session.Epoch == y.Session.Epoch && x.Key == y.Key && x.Session.Title == y.Session.Title
 		})
 	})
-	// A key that has not been on show belongs to a card that Show names before it is here, which still shows once it is.
-	kept := ""
 	cx.Effect(func() {
 		c, _, ok := sl.Current()
-		cx.Untrack(func() {
-			switch key := sl.current.GetUntracked(); {
-			case ok && c.Key == key:
-				kept = key
-			case ok && (key == "" || key == kept):
-				kept = c.Key
-				sl.current.Set(c.Key)
-			}
-		})
+		held := ""
+		if ok && (sl.AtHand.Get() || sl.answerBegun(c)) {
+			held = c.Key
+		}
+		sl.held.Set(held)
 	})
 	// The slot offers the next workspace when its last card goes, and stops offering it when another workspace opens or a card arrives.
 	prevWS, prevCount := "", 0
@@ -483,13 +481,23 @@ func (sl *AttentionSlotState) Current() (SlotCard, int, bool) {
 	if len(cards) == 0 {
 		return SlotCard{}, 0, false
 	}
-	key := sl.current.Get()
-	for i, c := range cards {
-		if c.Key == key {
-			return c, i, true
+	at := 0
+	for _, key := range [...]string{sl.current.Get(), sl.held.Get()} {
+		if i := slices.IndexFunc(cards, func(c SlotCard) bool { return c.Key == key }); i >= 0 {
+			at = i
+			break
 		}
 	}
-	return cards[0], 0, true
+	return cards[at], at, true
+}
+
+// answerBegun reports whether c is a question whose form holds what the user picked or wrote (tracked).
+func (sl *AttentionSlotState) answerBegun(c SlotCard) bool {
+	if c.Kind != SlotQuestion {
+		return false
+	}
+	_, begun := sl.app.QuestionAnswers.Get()[c.DraftQuestion().ID]
+	return begun
 }
 
 // currentUntracked is Current, untracked.

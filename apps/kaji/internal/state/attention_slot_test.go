@@ -53,7 +53,7 @@ func testSlot(cards []SlotCard) *AttentionSlotState {
 		ServerInfo:        core.NewSignal(cx, protocol.ServerInfoPayload{}),
 		RemoteSessions:    core.NewSignalFunc(cx, map[string]RemoteHost(nil), nil),
 	}
-	sl := &AttentionSlotState{app: app, current: core.NewSignal(cx, ""), Next: core.NewSignal(cx, ""), Open: core.NewSignal(cx, false)}
+	sl := &AttentionSlotState{app: app, current: core.NewSignal(cx, ""), AtHand: core.NewSignal(cx, false), held: core.NewSignal(cx, ""), Next: core.NewSignal(cx, ""), Open: core.NewSignal(cx, false)}
 	sl.Cards = core.NewMemoFunc(cx, func() []SlotCard { return cards }, nil)
 	return sl
 }
@@ -77,15 +77,16 @@ func TestAttentionSlotStepWraps(t *testing.T) {
 	}
 }
 
-// A permission that arrives while a question is on show waits behind it, so an answer never goes to a card that took its place.
-func TestAttentionSlotKeepsTheCardOnShow(t *testing.T) {
+// A permission that arrives goes before a question, except for one that the user is about to answer, so an answer never goes to a card that took its place.
+func TestAttentionSlotKeepsTheCardAtHand(t *testing.T) {
 	t0 := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	s := testSlot(nil).app
 	s.SelectedWorkspaceID, s.ActiveHostID = core.NewSignal(s.Scope, "ws"), core.NewSignal(s.Scope, "local")
 	s.Workspaces = core.NewSignalFunc(s.Scope, []protocol.Workspace(nil), nil)
 	s.Compaction = &CompactionState{HandoffOffer: core.NewSignal(s.Scope, "")}
 	sl := newAttentionSlotState(s.Scope, s)
-	question := protocol.SessionQuestionRequest{ID: "q", CreatedAt: t0}
+	question := protocol.SessionQuestionRequest{ID: "q", CreatedAt: t0, Questions: []protocol.SessionQuestionItem{{Header: "Database", Options: []protocol.SessionQuestionOption{{Label: "SQLite"}, {Label: "PostgreSQL"}}}}}
+	asked := []protocol.SessionQuestionRequest{question}
 	permission := func(id string, after time.Duration) protocol.SessionPermissionRequest {
 		return protocol.SessionPermissionRequest{ID: id, CreatedAt: t0.Add(after)}
 	}
@@ -100,21 +101,29 @@ func TestAttentionSlotKeepsTheCardOnShow(t *testing.T) {
 			t.Errorf("shows %q, want %q", c.Key, want)
 		}
 	}
-	asked := []protocol.SessionQuestionRequest{question}
 	wait(asked)
-	shows("question:q")
+	wait(asked, permission("p1", time.Second))
+	shows("permission:p1")
+
+	// The pointer is over the question.
+	wait(asked)
+	sl.AtHand.Set(true)
 	wait(asked, permission("p1", time.Second))
 	shows("question:q")
 	wait(nil, permission("p1", time.Second))
 	shows("permission:p1")
-	wait(asked, permission("p0", -time.Second), permission("p1", time.Second))
+	wait(nil, permission("p0", -time.Second), permission("p1", time.Second))
 	shows("permission:p1")
-
-	// A card named before it is here shows once it arrives.
-	sl.Show("permission:p2")
+	sl.AtHand.Set(false)
 	shows("permission:p0")
-	wait(asked, permission("p0", -time.Second), permission("p2", 2*time.Second))
-	shows("permission:p2")
+
+	// The answer is begun, also while the user looks something up elsewhere.
+	wait(asked)
+	s.PickQuestionOption(question, 0, "PostgreSQL")
+	wait(asked, permission("p1", time.Second))
+	shows("question:q")
+	sl.Step(1)
+	shows("permission:p1")
 }
 
 func TestAttentionSlotDenyWithReasonOnlyForPermissions(t *testing.T) {
