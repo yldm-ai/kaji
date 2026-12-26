@@ -286,6 +286,9 @@ func appendHotEntryJSON(buf []byte, e *entry) []byte {
 	return append(buf, '}')
 }
 
+// awaited reports whether a daemon has to receive the entry before the worker may end. The others only matter while there is a worker: its harness processes, which end with it, and the end of the replay.
+func (e entry) awaited() bool { return e.Kind != kindHarness && e.Kind != kindReplayed }
+
 func (e entry) MarshalJSON() ([]byte, error) {
 	if e.extra == nil {
 		buf := make([]byte, 0, hotEntryJSONCap(&e))
