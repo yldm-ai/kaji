@@ -75,6 +75,8 @@ type client struct {
 	idleSince time.Time
 	startedAt time.Time
 	gone      chan struct{}
+	// applied is closed once run applied the last event it can.
+	applied chan struct{}
 }
 
 type clientTurn struct {
@@ -95,7 +97,7 @@ func newClient(h *Host, sessionID string, nc net.Conn) *client {
 	c := &client{
 		host: h, sessionID: sessionID,
 		turns: make(map[string]*clientTurn), discarded: make(map[string]bool), asks: make(map[string]context.CancelFunc),
-		subagents: make(map[string]bool), unclaimed: make(map[string]bool), gone: make(chan struct{}),
+		subagents: make(map[string]bool), unclaimed: make(map[string]bool), gone: make(chan struct{}), applied: make(chan struct{}),
 	}
 	c.cond = sync.NewCond(&c.mu)
 	c.conn = stdiorpc.New(nc, nc, stdiorpc.Options{Name: "agent worker", Handle: c.receive})
@@ -144,7 +146,7 @@ func (c *client) receive(r *stdiorpc.Request) {
 	c.mu.Unlock()
 }
 
-// end settles everything that depended on the connection.
+// end settles everything that depended on the connection. What a worker reported before it went is applied first, such as the outcome of its turn.
 func (c *client) end() {
 	c.mu.Lock()
 	if c.over {
@@ -153,12 +155,21 @@ func (c *client) end() {
 	}
 	c.over = true
 	detached := c.detached
+	c.cond.Broadcast()
+	c.mu.Unlock()
+	if !detached {
+		select {
+		case <-c.applied:
+		case <-time.After(applyTimeout):
+			log.Printf("session %s: the last events of its worker are still being applied", c.sessionID)
+		}
+	}
+	c.mu.Lock()
 	session := c.session
 	background := c.background
 	subagents := c.subagents
 	drained := c.drained
 	c.drained = nil
-	c.cond.Broadcast()
 	c.mu.Unlock()
 	close(c.gone)
 	c.host.forget(c)
@@ -234,6 +245,14 @@ func (c *client) call(ctx context.Context, method string, params any) error {
 			return err
 		}
 		return errors.New(rpc.Message)
+	}
+	if ctx.Err() == nil {
+		// The connection failed; the call can return before the end of it was handled.
+		_ = c.conn.Close()
+		select {
+		case <-c.gone:
+		case <-ctx.Done():
+		}
 	}
 	return err
 }
@@ -342,7 +361,7 @@ func (c *client) wait(ctx context.Context, t *clientTurn) (providers.TurnResult,
 				case ctx.Err() != nil:
 					return providers.TurnResult{Undelivered: undelivered()}, ctx.Err()
 				}
-				return providers.TurnResult{Undelivered: undelivered()}, errWorkerGone
+				return providers.TurnResult{Undelivered: undelivered()}, c.host.workerGone(c.sessionID)
 			}
 		}
 		c.unregister(t)
@@ -411,6 +430,7 @@ func isOutputEntry(e *entry) bool {
 
 // run applies the worker's events in order.
 func (c *client) run() {
+	defer close(c.applied)
 	work := getEntryQueue()
 	defer func() {
 		putEntryQueue(work)
@@ -422,6 +442,9 @@ func (c *client) run() {
 			c.queue = getEntryQueue()
 		}
 		for {
+			if !c.detached && c.qHead < len(c.queue) && c.readyLocked(&c.queue[c.qHead]) {
+				break
+			}
 			if c.over {
 				q := c.queue
 				c.queue = nil
@@ -429,9 +452,6 @@ func (c *client) run() {
 				c.mu.Unlock()
 				putEntryQueue(q)
 				return
-			}
-			if c.qHead < len(c.queue) && c.readyLocked(&c.queue[c.qHead]) {
-				break
 			}
 			c.cond.Wait()
 		}

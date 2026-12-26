@@ -214,7 +214,7 @@ func (w *worker) watch() {
 		for _, turn := range w.turns {
 			running = running || !turn.done
 		}
-		idle := !running && len(w.log) == 0
+		idle := !running && !slices.ContainsFunc(w.log, entry.awaited)
 		if !idle {
 			idleSince = time.Now()
 		}

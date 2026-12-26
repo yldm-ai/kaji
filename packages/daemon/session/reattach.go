@@ -17,6 +17,13 @@ import (
 // resumeOnStartupLabel marks a session whose turn a closing daemon ended; the next one asks the session to continue.
 const resumeOnStartupLabel = "resume_on_startup"
 
+// dropResumeMarkLocked takes the mark off a session whose turn ended well after the closing daemon marked it. The caller holds la.mu and saves la.snap.
+func (la *liveSession) dropResumeMarkLocked() {
+	if la.snap.Labels[resumeOnStartupLabel] != "" {
+		la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{resumeOnStartupLabel: ""})
+	}
+}
+
 // survivingSession reports whether the provider session of a session loaded at daemon start goes on in a worker (live), and whether its active turn does too (resumes).
 func (m *Manager) survivingSession(a *protocol.SessionSnapshot) (live, resumes bool) {
 	if m.registry == nil || m.registry.SessionHost() == nil {
@@ -96,7 +103,7 @@ func (m *Manager) reattached(la *liveSession) {
 	id := la.snap.ID
 	la.mu.Unlock()
 	if held {
-		if m.turnHold.Load() {
+		if m.TurnsHeld() {
 			m.noteHeld(id)
 			return
 		}

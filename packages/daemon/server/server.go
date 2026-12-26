@@ -859,6 +859,7 @@ func (d *Daemon) Close() {
 		d.eventHooks.close()
 	}
 	if d.sessions != nil {
+		d.sessions.HoldTurnsForClose()
 		d.sessions.CaptureRunningForRestart()
 	}
 	if d.agentWorkers != nil {
@@ -3507,8 +3508,8 @@ func (d *Daemon) createProject(ctx context.Context, req protocol.CreateProjectRe
 		proj.DefaultBranch = d.git.DefaultBranch(ctx, abs)
 		proj.RemoteURL = d.git.RemoteURL(ctx, abs)
 	}
-	saved, err := d.store.SaveProject(proj)
-	if err == nil {
+	saved, added, err := d.store.AddProject(proj)
+	if added {
 		d.broadcastSessionEvent(protocol.MsgProjectUpdateEvent, saved)
 	}
 	return saved, err
