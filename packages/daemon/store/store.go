@@ -2361,7 +2361,10 @@ func (s *Store) DeleteSchedule(id string) error {
 	return nil
 }
 
-// SaveScheduleRun saves a run of a schedule that exists. One that ends after its schedule was deleted leaves no record, as nothing would ever list or delete it.
+// ScheduleRunLimit is how many runs of one schedule are kept: more than any view reads, and few enough that a schedule that runs every minute does not grow the database, and each of its copies, for good.
+const ScheduleRunLimit = 1000
+
+// SaveScheduleRun saves a run of a schedule that exists and forgets the oldest ones beyond ScheduleRunLimit, but never one that is still running. A run that ends after its schedule was deleted leaves no record, as nothing would ever list or delete it.
 func (s *Store) SaveScheduleRun(r protocol.ScheduleRun) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -2369,11 +2372,24 @@ func (s *Store) SaveScheduleRun(r protocol.ScheduleRun) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`
 		INSERT INTO schedule_runs(id, schedule_id, data, started_at) SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM schedules WHERE id = ?2)
 		ON CONFLICT(id) DO UPDATE SET data=excluded.data
-	`, r.ID, r.ScheduleID, string(b), r.StartedAt.UnixNano())
-	return err
+	`, r.ID, r.ScheduleID, string(b), r.StartedAt.UnixNano()); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`
+		DELETE FROM schedule_runs WHERE schedule_id = ? AND json_extract(data, '$.status') <> ? AND started_at <
+			(SELECT started_at FROM schedule_runs WHERE schedule_id = ? ORDER BY started_at DESC LIMIT 1 OFFSET ?)
+	`, r.ScheduleID, protocol.ScheduleRunRunning, r.ScheduleID, ScheduleRunLimit-1); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) ListScheduleRuns(scheduleID string, limit int) ([]protocol.ScheduleRun, error) {
