@@ -314,6 +314,7 @@ Agents you manage are now called sessions.
 - The test of an MCP server also shows its tools with what each one does, folded under the server, and so does `kaji mcp test`.
 - Settings > Daemon tests the proxy: whether it works, how long an answer takes and from which address requests leave; `kaji daemon proxy-test` does the same.
 - Settings > Daemon > Storage and `kaji daemon storage` show how much room Kaji takes on a computer and for what, and give back what deleted sessions left unused in the database.
+- Bots in chat services hold their allow list more strictly, keep what strangers write apart from their instructions, and answer again after you change their token or service.
 - The quick replies of the message box are your own list, in Settings > Prompts, and the same on the computer and the phone.
 - Kaji lets the display turn off again: the campus, the office, the city, the beach and the canvas of a swarm kept it on for as long as they were open, on a phone too.
 - A board that starts its cards by itself can rest at the hours you set in its settings, such as `22-6`; what runs goes on, and you can still start a card yourself. `kaji board autorun --pause` does the same.
