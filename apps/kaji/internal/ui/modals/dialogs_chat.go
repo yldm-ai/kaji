@@ -177,6 +177,11 @@ func toolCallDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	mode := core.NewSignal(cx, "both")
+	cx.Effect(func() {
+		if row := app.RewindTargetRow.Get(); row != nil {
+			app.Rewind.Load(*row)
+		}
+	})
 	if cx.Env().Idiom() == core.IdiomPhone {
 		return sheetui.RewindSheet(cx, app, mode)
 	}
@@ -206,12 +211,16 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 					for _, m := range modes {
 						md := m
 						btns = append(btns, motion.Button{
-							TestID:  "rewind-mode-" + md.id,
-							Label:   md.id,
-							OnPress: func(core.PressEvent) { mode.Set(md.id) },
-							Style:   core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1},
+							TestID:   "rewind-mode-" + md.id,
+							Label:    md.id,
+							Disabled: func() bool { return md.id != "conversation" && app.Rewind.FilesStay() },
+							OnPress:  func(core.PressEvent) { mode.Set(md.id) },
+							Style:    core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1},
 							StyleFunc: func() core.Style {
-								if mode.Get() == md.id {
+								if md.id != "conversation" && app.Rewind.FilesStay() {
+									return core.Style{Background: colors.Inset(), BorderColor: colors.Line(), Opacity: core.Alpha(0.5)}
+								}
+								if app.Rewind.Mode(mode.Get()) == md.id {
 									return core.Style{Background: colors.Now().Selection, BorderColor: colors.Accent()}
 								}
 								return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
@@ -233,6 +242,7 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 							core.View{Style: core.Style{Gap: 6}, Children: btns},
+							core.Show{When: func() bool { return mode.Get() != "conversation" || app.Rewind.FilesStay() }, Then: func(cx *core.Scope) core.Node { return workspace.RewindFiles(cx, app) }},
 							core.View{
 								Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
 								Children: []core.Node{
@@ -250,7 +260,7 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Size:     ui.SizeSmall,
 										OnPress: func() {
 											if ag := app.SelectedSession(); ag != nil {
-												app.RewindSessionWithMode(ag.ID, row.Sequence, mode.GetUntracked())
+												app.RewindSessionWithMode(ag.ID, row.Sequence, app.Rewind.Mode(mode.GetUntracked()))
 											}
 										},
 									},
@@ -264,7 +274,7 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// attachmentLightboxDialog previews an attached image or workspace file.
+// attachmentLightboxDialog names an attached file that is no picture, and opens it.
 func attachmentLightboxDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	return motion.Dialog{
@@ -281,32 +291,23 @@ func attachmentLightboxDialog(cx *core.Scope, app *state.AppState) core.Node {
 				When: func() bool { return app.LightboxAttachment.Get() != nil },
 				Then: func(cx *core.Scope) core.Node {
 					att := app.LightboxAttachment.Get()
-					isImg := workspace.IsPicture(*att)
 					return core.View{
 						StyleFunc: responsiveBodyStyle(cx, 10, core.Pt(380), core.Pt(640)),
 						Children: []core.Node{
 							theme.Text(att.Name, 13.5, ui.Semibold, colors.Text),
-							core.Show{
-								When: func() bool { return isImg },
-								Then: func(cx *core.Scope) core.Node {
-									return workspace.HostImage(cx, app, *att, core.Style{Height: core.Pt(320), Width: core.Pct(100), CornerRadius: 8}, core.Contain)
-								},
-								Else: func(cx *core.Scope) core.Node {
-									return core.View{
-										Style:     core.Style{Padding: core.All(12), CornerRadius: 8, BorderWidth: 1, Gap: 4},
-										StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} },
-										Children: []core.Node{
-											theme.Text(att.Path, 12, ui.Regular, colors.Text),
-											theme.Text(att.MimeType, 11.5, ui.Regular, colors.Muted),
-										},
-									}
+							core.View{
+								Style:     core.Style{Padding: core.All(12), CornerRadius: 8, BorderWidth: 1, Gap: 4},
+								StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} },
+								Children: []core.Node{
+									theme.Text(att.Path, 12, ui.Regular, colors.Text),
+									theme.Text(att.MimeType, 11.5, ui.Regular, colors.Muted),
 								},
 							},
 							core.View{
 								Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
 								Children: []core.Node{
 									core.Show{
-										When: func() bool { return !isImg && att.Path != "" },
+										When: func() bool { return att.Path != "" },
 										Then: func(cx *core.Scope) core.Node {
 											return motion.Action{
 												TextFunc: func() string { return locales.PaneEditor(cx) },
@@ -315,22 +316,6 @@ func attachmentLightboxDialog(cx *core.Scope, app *state.AppState) core.Node {
 												OnPress: func() {
 													app.OpenFileLink(att.Path)
 													app.LightboxAttachment.Set(nil)
-												},
-											}
-										},
-									},
-									core.Show{
-										When: func() bool { return isImg && !app.CompactLayout.Get() && cx.Env().CanRenderDrawings() },
-										Then: func(cx *core.Scope) core.Node {
-											return motion.Action{
-												TestID:   "lightbox-markup",
-												TextFunc: func() string { return locales.MarkupTitle(cx) },
-												Icon:     lucide.Pencil,
-												Variant:  ui.ButtonSecondary,
-												Size:     ui.SizeSmall,
-												OnPress: func() {
-													app.LightboxAttachment.Set(nil)
-													app.MarkUpComposerPicture(*att)
 												},
 											}
 										},

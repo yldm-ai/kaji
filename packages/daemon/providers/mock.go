@@ -149,6 +149,9 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	if err := m.runDemoFiles(ctx, req, sink); err != nil {
 		return TurnResult{}, err
 	}
+	if err := m.runDemoPictures(ctx, req, sink); err != nil {
+		return TurnResult{}, err
+	}
 
 	// 1. Stream reasoning.
 	sink.OnReasoningDelta("Inspecting workspace files in " + filepath.Base(req.Cwd) + " and planning minimal changes.")
@@ -253,23 +256,25 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 		extraNotes += "\n- Plan approved and executed"
 	}
 
-	// Emit a rich Edit tool call with real OldString/NewString diff for inspectable tool cards.
-	editID := "call-" + uuid.NewString()[:8]
-	sink.OnToolCallStart(editID, "Edit", &protocol.ToolCallDetail{
-		Type:      protocol.ToolDetailEdit,
-		FilePath:  "main.go",
-		OldString: "func greet(name string) string {\n\treturn \"Hello\"\n}",
-		NewString: "func greet(name string) string {\n\tif name == \"\" {\n\t\tname = \"Kaji\"\n\t}\n\treturn fmt.Sprintf(\"Hello, %s!\", name)\n}",
-	})
-	sink.OnToolCallUpdate(editID, protocol.ToolCallCompleted, &protocol.ToolCallDetail{
-		Type:      protocol.ToolDetailEdit,
-		FilePath:  "main.go",
-		OldString: "func greet(name string) string {\n\treturn \"Hello\"\n}",
-		NewString: "func greet(name string) string {\n\tif name == \"\" {\n\t\tname = \"Kaji\"\n\t}\n\treturn fmt.Sprintf(\"Hello, %s!\", name)\n}",
-		Output:    "Updated main.go (+3 -1 lines)",
-	})
+	// Emit a rich Edit tool call with real OldString/NewString diff for inspectable tool cards. A turn held to reading has none.
+	if !req.ReadOnly {
+		editID := "call-" + uuid.NewString()[:8]
+		sink.OnToolCallStart(editID, "Edit", &protocol.ToolCallDetail{
+			Type:      protocol.ToolDetailEdit,
+			FilePath:  "main.go",
+			OldString: "func greet(name string) string {\n\treturn \"Hello\"\n}",
+			NewString: "func greet(name string) string {\n\tif name == \"\" {\n\t\tname = \"Kaji\"\n\t}\n\treturn fmt.Sprintf(\"Hello, %s!\", name)\n}",
+		})
+		sink.OnToolCallUpdate(editID, protocol.ToolCallCompleted, &protocol.ToolCallDetail{
+			Type:      protocol.ToolDetailEdit,
+			FilePath:  "main.go",
+			OldString: "func greet(name string) string {\n\treturn \"Hello\"\n}",
+			NewString: "func greet(name string) string {\n\tif name == \"\" {\n\t\tname = \"Kaji\"\n\t}\n\treturn fmt.Sprintf(\"Hello, %s!\", name)\n}",
+			Output:    "Updated main.go (+3 -1 lines)",
+		})
+	}
 
-	if (req.AskPermission != nil || req.AskPermissionResponse != nil) && req.Mode != "full-access" &&
+	if (req.AskPermission != nil || req.AskPermissionResponse != nil) && (req.Mode != "full-access" || req.ReadOnly) &&
 		(strings.Contains(lowPrompt, "permission") || strings.Contains(lowPrompt, "deploy") || strings.Contains(lowPrompt, "run shell") || strings.Contains(lowPrompt, "publish")) {
 		permReq := protocol.SessionPermissionRequest{
 			ID:          "perm-" + uuid.NewString()[:8],
@@ -361,6 +366,9 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	)
 	if isGoal {
 		summary += goal.verdict()
+	}
+	if demoConditionMet(req.Prompt) {
+		summary += "\nCONDITION MET: the demo check passed."
 	}
 	chunks := strings.SplitAfter(summary, "\n")
 	for _, ch := range chunks {

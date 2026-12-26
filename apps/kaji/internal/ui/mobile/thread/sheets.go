@@ -62,8 +62,12 @@ func (t *phoneThread) actions(cx *core.Scope, row protocol.TimelineRow) []phone.
 	if translation.Offered() {
 		rows = append(rows, action("message-translate", lucide.Languages, translation.Label, func() { translation.Toggle(cx) }))
 	}
+	spoken, speakIcon, speakText := state.SpokenKey(id, item.ID), phone.Icon(lucide.Volume2), locales.ChatReadAloud
+	if app.ReadingAloud.GetUntracked() == spoken {
+		speakIcon, speakText = lucide.Square, locales.ChatReadAloudStop
+	}
 	rows = append(rows,
-		action("message-speak", lucide.Volume2, locales.ChatReadAloud, func() { app.SpeakText(said) }),
+		action("message-speak", speakIcon, speakText, func() { app.ToggleReadAloud(spoken, said) }),
 		action("message-rule", lucide.BookOpen, locales.PhThreadSaveRule, func() { t.ruling.show(row) }),
 		action("message-fork", lucide.GitFork, locales.PhThreadForkHere, func() { t.forking.show(row) }),
 		action("message-rewind", lucide.RotateCcw, locales.PhThreadRewind, func() { t.rewinding.show(row) }),
@@ -80,6 +84,11 @@ func (t *phoneThread) actions(cx *core.Scope, row protocol.TimelineRow) []phone.
 // sheets are what the conversation opens over itself.
 func (t *phoneThread) sheets(cx *core.Scope) core.Node {
 	app := t.App
+	cx.Effect(func() {
+		if t.rewinding.open.Get() {
+			app.Rewind.Load(t.rewinding.row.Get())
+		}
+	})
 	return core.Group{
 		phone.Sheet{TestID: "thread-message", Open: t.menu.open.Get, OnClose: t.menu.close, Title: func() string { return locales.PhThreadDetails(cx) }, NoTitle: true, Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
 			var rows []core.Node
@@ -93,13 +102,16 @@ func (t *phoneThread) sheets(cx *core.Scope) core.Node {
 		t.selectSheet(cx),
 		phone.Sheet{TestID: "thread-rewind", Open: t.rewinding.open.Get, OnClose: t.rewinding.close, Title: func() string { return locales.PhThreadRewindAsk(cx) }, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
 			mode := func(name string, icon phone.Icon, text func(*core.Scope) string) core.Node {
-				return phone.ActionRow{TestID: "thread-rewind-" + name, Icon: icon, Text: func() string { return text(cx) }, OnPress: func() {
+				return phone.ActionRow{TestID: "thread-rewind-" + name, Icon: icon, Text: func() string { return text(cx) }, Disabled: func() bool { return name != "conversation" && app.Rewind.FilesStay() }, OnPress: func() {
 					t.rewinding.close()
 					row := t.rewinding.row.GetUntracked()
 					app.RewindSessionWithMode(row.SessionID, row.Sequence, name)
 				}}
 			}
-			return phone.Actions(cx, mode("conversation", lucide.MessagesSquare, locales.RewindModeConversation), mode("files", lucide.Files, locales.RewindModeFiles), mode("both", lucide.RotateCcw, locales.RewindModeBoth))
+			return core.Group{
+				phone.Actions(cx, mode("conversation", lucide.MessagesSquare, locales.RewindModeConversation), mode("files", lucide.Files, locales.RewindModeFiles), mode("both", lucide.RotateCcw, locales.RewindModeBoth)),
+				core.Show{When: func() bool { return app.Rewind.Result.Get() != nil }, Then: func(cx *core.Scope) core.Node { return phone.Pad(0, workspace.RewindFiles(cx, app)) }},
+			}
 		})}},
 		phoneConfirm(cx, "thread-fork", t.forking.open, locales.PhThreadForkAsk, locales.PhThreadForkHere, func() {
 			row := t.forking.row.GetUntracked()

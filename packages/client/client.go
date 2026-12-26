@@ -1930,6 +1930,12 @@ func (c *Client) RewindSession(ctx context.Context, req protocol.RewindSessionRe
 	return out, c.Call(ctx, protocol.MsgRewindSessionReq, req, &out)
 }
 
+// RewindPreview says what rewinding the files of a session to toSequence would change.
+func (c *Client) RewindPreview(ctx context.Context, sessionID string, toSequence int64) (protocol.RewindPreview, error) {
+	var out protocol.RewindPreview
+	return out, c.Call(ctx, protocol.MsgRewindPreviewReq, protocol.RewindPreviewRequest{SessionID: sessionID, ToSequence: toSequence}, &out)
+}
+
 func (c *Client) ForkSession(ctx context.Context, req protocol.ForkSessionRequest) (protocol.SessionSnapshot, error) {
 	var out protocol.SessionSnapshot
 	return out, c.Call(ctx, protocol.MsgForkSessionReq, req, &out)
@@ -2423,6 +2429,12 @@ func (c *Client) DownloadFileRange(ctx context.Context, cwd, relPath string, off
 // DownloadFileVersion downloads the version of cwd/relPath with the given blob id, as a CheckoutDiffFile names them.
 func (c *Client) DownloadFileVersion(ctx context.Context, cwd, relPath, blob string) ([]byte, error) {
 	data, _, err := c.download(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath, Blob: blob})
+	return data, err
+}
+
+// DownloadToolPicture downloads the picture id that a tool returned in a session. One with a side longer than maxSide comes smaller, unless maxSide is 0.
+func (c *Client) DownloadToolPicture(ctx context.Context, sessionID, id string, maxSide int) ([]byte, error) {
+	data, _, err := c.download(ctx, protocol.FileBeginMeta{SessionID: sessionID, Picture: id, MaxSide: maxSide})
 	return data, err
 }
 
