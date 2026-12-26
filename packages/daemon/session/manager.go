@@ -132,6 +132,7 @@ type Manager struct {
 	receipts     *messageReceipts
 	orch         *orchestration
 	profiles     *profiles.Manager
+	pictureDir   string
 	bg           backgroundWorkStore
 	lifecycle    LifecycleHooks
 	// usageObserver receives account usage providers observe mid-turn (see usage_observer.go).
@@ -430,11 +431,11 @@ func (m *Manager) Create(req protocol.CreateSessionRequest) (protocol.SessionSna
 			return protocol.SessionSnapshot{}, fmt.Errorf("%q is not a directory", req.Cwd)
 		}
 	}
-	return m.create(req, "", true)
+	return m.create(req, "", false, true)
 }
 
-// create is Create; sideChatOf, when set, marks the session as a side chat of that session from its first broadcast on. withStoredRules adds the rules this host keeps, which a session that goes on with another one's conversation has not been told.
-func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, withStoredRules bool) (protocol.SessionSnapshot, error) {
+// create is Create; sideChatOf, when set, marks the session as a side chat of that session from its first broadcast on, held to reading with readOnly. withStoredRules adds the rules this host keeps, which a session that goes on with another one's conversation has not been told.
+func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, readOnly, withStoredRules bool) (protocol.SessionSnapshot, error) {
 	req, err := m.resolveCreateCaller(req)
 	if err != nil {
 		return protocol.SessionSnapshot{}, err
@@ -517,6 +518,7 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, w
 		CreatedAt:       time.Now().UTC(),
 		UpdatedAt:       time.Now().UTC(),
 		SideChatOf:      sideChatOf,
+		ReadOnly:        readOnly,
 		Limits:          limits,
 	}
 	snap.ProviderOptions = req.Config.ProviderOptions
@@ -1181,8 +1183,13 @@ func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sy
 		Resume:         snap.Persistence,
 		Options:        snap.ProviderOptions,
 		Background:     &sessionReporter{m: m, sessionID: snap.ID, provider: snap.Provider},
+		Pictures:       m.Pictures(snap.ID),
 		// Studio stops its assignments when the daemon restarts, so their turns must not go on without it.
 		Detachable: snap.Labels["kaji.bot_role"] != "studio",
+		ReadOnly:   snap.ReadOnly,
+	}
+	if snap.ReadOnly {
+		req.SystemPrompt = strings.TrimSpace(readOnlyInstructions + "\n\n" + sysPrompt)
 	}
 	// Ephemeral read-only Look Around scans run unattended and must never block waiting
 	// for interactive permission or question clicks on a hidden session.
@@ -1330,7 +1337,13 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 	la.mu.Lock()
 	auto := la.snap.Mode == protocol.SessionModeAuto
 	rules, cwd := la.snap.PermissionRules, la.snap.Cwd
+	readOnly, mode := la.snap.ReadOnly, la.snap.Mode
 	la.mu.Unlock()
+	if readOnly {
+		if resp, done := readOnlyDecision(req, mode, cwd); done {
+			return resp, nil
+		}
+	}
 	grant := grantOf(rules, req, cwd)
 	if !auto && grant == commandGranted {
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionAllowOnce}, nil
@@ -1770,6 +1783,9 @@ func (m *Manager) Update(req protocol.UpdateSessionRequest) (protocol.SessionSna
 	}
 	// The handoff budget reads the provider catalog and a title reset reads the first prompt, so both are looked up before the session is locked.
 	current, _ := m.Get(req.SessionID)
+	if req.ReadOnly != nil && *req.ReadOnly && current.SideChatOf == "" {
+		return protocol.SessionSnapshot{}, errors.New("only a side chat can be held to reading")
+	}
 	resetTitle := ""
 	if req.ResetTitle {
 		prompt, _, err := m.store.FirstExchange(req.SessionID)
@@ -1826,6 +1842,9 @@ func (m *Manager) Update(req protocol.UpdateSessionRequest) (protocol.SessionSna
 	}
 	if req.ThinkingOption != "" {
 		la.snap.ThinkingOption = req.ThinkingOption
+	}
+	if req.ReadOnly != nil {
+		la.snap.ReadOnly = *req.ReadOnly
 	}
 	if req.ProviderOptions != nil {
 		la.snap.ProviderOptions = patchProviderOptions(la.snap.ProviderOptions, req.ProviderOptions)
@@ -1919,6 +1938,7 @@ func (m *Manager) Delete(sessionID string) error {
 	}
 	m.invalidateTimelineView(sessionID)
 	deleteGitCheckpoints(cwd, sessionID)
+	m.deletePictures(sessionID)
 	m.broadcastDeleted(sessionID)
 	return nil
 }
@@ -2253,7 +2273,7 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 	}
 	if detail != nil {
 		if row.Item.Detail != nil && detail.Type == protocol.ToolDetailPlainText {
-			row.Item.Detail.Output = detail.Output
+			row.Item.Detail.Output, row.Item.Detail.Pictures = detail.Output, detail.Pictures
 		} else {
 			row.Item.Detail = detail
 		}

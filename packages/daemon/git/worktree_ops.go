@@ -118,6 +118,13 @@ func (s *Service) worktreeCleanupStateUncached(ctx context.Context, cwd, baseBra
 		return out
 	}
 	out.Unpushed = n
+	if !out.Status.Dirty {
+		hidden, err := s.HiddenChanges(ctx, cwd)
+		if err != nil {
+			return out
+		}
+		out.Status.Dirty = len(hidden) > 0
+	}
 	if st.Upstream != "" && st.Branch != "" && st.Branch != "(detached)" {
 		if upstreamOut, upstreamErr := runGit(ctx, cwd, "--no-optional-locks", "for-each-ref", "--format=%(upstream:track)", "refs/heads/"+st.Branch); upstreamErr == nil {
 			out.UpstreamGone = strings.Contains(upstreamOut, "[gone]")

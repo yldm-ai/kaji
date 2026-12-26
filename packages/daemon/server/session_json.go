@@ -243,7 +243,7 @@ func appendJSONStringMap(dst []byte, m map[string]string) []byte {
 // Field-count guards ensure that adding fields to protocol structs safely falls back to encoding/json.
 var (
 	timelineItemFastEncode = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 38 &&
-		reflect.TypeOf(protocol.ToolCallDetail{}).NumField() == 14 &&
+		reflect.TypeOf(protocol.ToolCallDetail{}).NumField() == 15 &&
 		reflect.TypeOf(protocol.TurnRepeat{}).NumField() == 2 &&
 		reflect.TypeOf(protocol.TurnRetry{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.ModelHandover{}).NumField() == 3 &&
@@ -252,7 +252,7 @@ var (
 	timelineRowFastEncode     = reflect.TypeOf(protocol.TimelineRow{}).NumField() == 6
 	streamEventFastEncode     = reflect.TypeOf(protocol.SessionStreamEvent{}).NumField() == 12 && reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6
 	fetchTimelineFastEncode   = reflect.TypeOf(protocol.FetchTimelineResponse{}).NumField() == 13
-	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 57 &&
+	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 58 &&
 		reflect.TypeOf(protocol.SessionFinish{}).NumField() == 3 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
@@ -384,7 +384,7 @@ func appendTurnDiffStatJSONFast(dst []byte, d *protocol.TurnDiffStat) []byte {
 func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, bool) {
 	if !timelineItemFastEncode ||
 		len(it.Attachments) > 0 ||
-		(it.Detail != nil && len(it.Detail.RawInput) > 0) ||
+		(it.Detail != nil && (len(it.Detail.RawInput) > 0 || len(it.Detail.Pictures) > 0)) ||
 		len(it.Todos) > 0 ||
 		it.Stall != nil ||
 		it.Limit != nil ||
@@ -1053,6 +1053,9 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 	if a.SideChatOf != "" {
 		dst = append(dst, `,"sideChatOf":`...)
 		dst = appendJSONString(dst, a.SideChatOf)
+	}
+	if a.ReadOnly {
+		dst = append(dst, `,"readOnly":true`...)
 	}
 	if len(a.RuleProposals) > 0 {
 		dst = append(dst, `,"ruleProposals":`...)

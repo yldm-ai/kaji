@@ -45,9 +45,21 @@ type TurnRequest struct {
 	Detachable bool
 	// AskPermissionResponse is the optional detailed variant of AskPermission; see AskPermissionDetailed.
 	AskPermissionResponse func(ctx context.Context, req protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error)
+	// Pictures keeps the pictures that tools return in this session.
+	Pictures PictureStore
 	// LaunchEnv and Wrap are plugin launch-only contributions (session.open.before) applied to the harness process.
 	LaunchEnv map[string]string
 	Wrap      []string
+	// ReadOnly holds the turn to reading, whatever Mode says: the harness gets no tool that changes files and runs no command that could. A harness that cannot be told so still asks before such a call, and AskPermission refuses it.
+	ReadOnly bool
+}
+
+// heldMode is the mode for a harness that has one for reading only.
+func (r TurnRequest) heldMode() string {
+	if r.ReadOnly {
+		return protocol.SessionModePlan
+	}
+	return r.Mode
 }
 
 // questionNote is the text typed beside questions, for a provider that knows only answers to its questions. The provider gives it as the answer to those left without one, else adds it to the last answer.

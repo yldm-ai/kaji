@@ -93,4 +93,21 @@ func IdleScreens(t *testing.T) {
 	if got := rate(); got > 32 {
 		t.Errorf("the office draws %d frames a second after the camera stopped", got)
 	}
+	app.SetIdleTime(5 * time.Minute)
+	app.Advance(2 * time.Minute)
+	if got := rate(); got > 12 {
+		t.Errorf("the office draws %d frames a second while nobody is at the computer, want 10", got)
+	}
+	app.SetIdleTime(10 * time.Minute)
+	app.Advance(6 * time.Minute)
+	before := commits
+	app.Advance(10 * time.Second)
+	if n := commits - before; n > 40 {
+		t.Errorf("the office changed %d times in 10 seconds after nobody was at the computer for five minutes, want it to stand still", n)
+	}
+	app.SetIdleTime(0)
+	app.Advance(2 * time.Second)
+	if got := rate(); got < 25 || got > 32 {
+		t.Errorf("the office draws %d frames a second once somebody is back, want 30", got)
+	}
 }

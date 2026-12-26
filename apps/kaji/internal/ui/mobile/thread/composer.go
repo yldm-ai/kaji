@@ -5,6 +5,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -16,6 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
@@ -59,12 +61,12 @@ type phoneComposer struct {
 	// whole waits for the word the keyboard composes before the draft goes.
 	whole phone.WholeDraft
 	// Each is a sheet: what to add, how to send, and what else to do with the draft.
-	adding, choosing, more *core.Signal[bool]
+	adding, choosing, more, later *core.Signal[bool]
 }
 
 func newPhoneComposer(cx *core.Scope, t *phoneThread) *phoneComposer {
 	sheet := func() *core.Signal[bool] { return core.NewSignal(cx, false) }
-	return &phoneComposer{t: t, editor: &core.Ref{}, text: core.NewSignal(cx, composerLine), tools: core.NewSignal(cx, core.Points(0)), width: core.NewSignal(cx, cx.Env().Window().Width), focused: sheet(), steer: sheet(), adding: sheet(), choosing: sheet(), more: sheet()}
+	return &phoneComposer{t: t, editor: &core.Ref{}, text: core.NewSignal(cx, composerLine), tools: core.NewSignal(cx, core.Points(0)), width: core.NewSignal(cx, cx.Env().Window().Width), focused: sheet(), steer: sheet(), adding: sheet(), choosing: sheet(), more: sheet(), later: sheet()}
 }
 
 func (c *phoneComposer) blur() {
@@ -255,6 +257,13 @@ func (c *phoneComposer) quickReplies(cx *core.Scope) core.Node {
 					return core.Style{Background: colors.Surface2(), Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(-2)}
 				}, Children: []core.Node{theme.Icon(lucide.MessageCircle, 15, colors.Muted), phone.Label(item, phone.TypeBody.Merge(core.Style{MaxWidth: core.Pt(220)}), colors.Text, 1)}}
 			}),
+			core.Show{When: app.CanEditQuickReplies, Then: func(cx *core.Scope) core.Node {
+				return base.Button{TestID: "composer-quick-replies-edit", LabelFunc: func() string { return locales.QuickRepliesEdit(cx) }, OnPress: func(core.PressEvent) {
+					app.OpenSetting("prompts.quick-replies")
+				}, Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Width: core.Pt(44), Height: core.Pt(44)}, StyleFunc: func() core.Style {
+					return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(-2)}
+				}, Children: []core.Node{theme.Icon(lucide.Pencil, 17, colors.Muted)}}
+			}},
 		}},
 	}}
 }
@@ -690,9 +699,20 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 			phone.ActionRow{TestID: "composer-send-steer", Icon: lucide.Navigation, Text: words(locales.PhThreadSteer), Checked: c.steers, Disabled: func() bool { return len(app.PendingAttachments.Get()) > 0 }, OnPress: leave(c.choosing, func() { c.steer.Set(true) })},
 			phone.ActionRow{TestID: "composer-send-queue", Icon: lucide.Clock, Text: words(locales.PhThreadQueue), Checked: func() bool { return !c.steers() }, OnPress: leave(c.choosing, func() { c.steer.Set(false) })},
 		)}},
+		phone.Sheet{TestID: "composer-later-sheet", Open: c.later.Get, OnClose: func() { c.later.Set(false) }, Title: words(locales.ComposerSendLater), Children: []core.Node{core.Show{When: c.later.Get, Then: func(cx *core.Scope) core.Node {
+			now := time.Now()
+			var times []core.Node
+			for _, preset := range state.SnoozePresets(now) {
+				times = append(times, phone.ActionRow{TestID: "composer-later-" + preset.ID, Text: func() string { return shellkit.SnoozePresetName(cx, preset.ID) }, Value: func() string { return shellkit.WakeLabel(cx, preset.Until, now) }, OnPress: leave(c.later, func() { app.SendLater(app.SelectedSessionID.GetUntracked(), preset.Until) })})
+			}
+			return phone.Actions(cx, append(times, phone.ActionRow{TestID: "composer-later-custom", Text: words(locales.InboxSnoozeCustom), OnPress: leave(c.later, func() { app.Shell.SendLaterSession.Set(app.SelectedSessionID.GetUntracked()) })})...)
+		}}}},
 		phone.Sheet{TestID: "composer-more-sheet", Open: c.more.Get, OnClose: func() { c.more.Set(false) }, Title: words(locales.ComposerSendOptions), NoTitle: true, Children: []core.Node{
 			phone.Actions(cx,
 				phone.ActionRow{TestID: "composer-send-and-new", Icon: lucide.SquarePen, Text: words(locales.PhThreadSendNew), Disabled: empty, OnPress: leave(c.more, func() { app.SendPromptToNewSession(app.ComposerDraft.GetUntracked()) })},
+				core.Show{When: func() bool { return app.SelectedSessionID.Get() != "" }, Then: func(*core.Scope) core.Node {
+					return phone.ActionRow{TestID: "composer-send-later", Icon: lucide.CalendarClock, Text: words(locales.ComposerSendLater), Disabled: empty, OnPress: leave(c.more, func() { c.later.Set(true) })}
+				}},
 				phone.ActionRow{TestID: "composer-stash-prompt", Icon: lucide.Archive, Text: words(locales.PhThreadStash), Disabled: empty, OnPress: leave(c.more, func() { app.Chat.StashComposer() })},
 				core.Show{When: app.Improver.Available, Then: func(*core.Scope) core.Node {
 					return phone.ActionRow{TestID: "composer-improve-prompt", Icon: lucide.WandSparkles, Text: words(locales.ImprovePrompt), Disabled: func() bool { return !app.Improver.Offered() }, OnPress: leave(c.more, app.Improver.Improve)}

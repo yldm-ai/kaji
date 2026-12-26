@@ -63,6 +63,8 @@ type Service struct {
 
 	// foundPRs is the pull request each checkout's branch had when the forge last answered, as a foundPR by cwd.
 	foundPRs sync.Map
+	// unmerged is the last count unmergedCommits made for each checkout, as an unmergedCount by cwd.
+	unmerged sync.Map
 
 	folderSearches folderSearches
 }
@@ -306,6 +308,10 @@ func (s *Service) ReadStatus(ctx context.Context, cwd string, baseBranch string)
 			pr = stampPR(&last, "github")
 		}
 		st.PullRequest = pr
+	}
+	// A merge on the forge shows here before the base branch is fetched.
+	if pr := st.PullRequest; pr == nil || !strings.EqualFold(pr.State, "merged") || pr.HeadSHA == "" || pr.HeadSHA != st.HeadSHA {
+		st.Unmerged = s.unmergedCommits(ctx, st)
 	}
 	return st, nil
 }
@@ -1284,7 +1290,7 @@ func (s *Service) RemoveWorktree(ctx context.Context, repoRoot, worktreeDir stri
 	return nil
 }
 
-// refuseLosingWorkGitIgnores fails when the worktree at worktreeDir has work that git removes without a word: commits of a detached HEAD that no branch or tag holds, with the reflog that still names them, and repositories inside it.
+// refuseLosingWorkGitIgnores fails when the worktree at worktreeDir has work that git removes without a word: commits of a detached HEAD that no branch or tag holds, with the reflog that still names them, repositories inside it, and changed files it was told to skip.
 func (s *Service) refuseLosingWorkGitIgnores(ctx context.Context, repoRoot, worktreeDir string) error {
 	entries, err := s.ListWorktrees(ctx, repoRoot)
 	if err != nil {
@@ -1301,6 +1307,11 @@ func (s *Service) refuseLosingWorkGitIgnores(ctx context.Context, repoRoot, work
 		}
 		if err := s.RefuseLosingRepositories(ctx, e.Path); err != nil {
 			return err
+		}
+		if hidden, err := s.HiddenChanges(ctx, e.Path); err != nil {
+			return err
+		} else if len(hidden) > 0 {
+			return fmt.Errorf("worktree %s has changes in %s that git was told to skip; copy them elsewhere or remove it with force", filepath.Base(e.Path), strings.Join(hidden[:min(3, len(hidden))], ", "))
 		}
 		if e.Branch != "" {
 			continue

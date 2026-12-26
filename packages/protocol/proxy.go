@@ -88,3 +88,9 @@ func URLWithoutPassword(raw string) string {
 	}
 	return WithoutPassword(u).String()
 }
+
+// SameServer reports whether a request to next goes to the server at first, so that it may carry what is meant for that server only, such as a password. The same host without encryption, where first has it, is another one.
+func SameServer(first, next *url.URL) bool {
+	encrypted := func(u *url.URL) bool { return u.Scheme == "https" || u.Scheme == "wss" }
+	return strings.EqualFold(first.Host, next.Host) && (encrypted(next) || !encrypted(first))
+}

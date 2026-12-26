@@ -34,6 +34,8 @@ type cleanupInput struct {
 	localFiles *protocol.AtRiskLocalFiles
 	// nested is nil until the worktree was searched for other repositories.
 	nested *protocol.NestedRepositories
+	// processRunning is true when a program that Kaji did not start works in the worktree, or when that could not be found out.
+	processRunning bool
 }
 
 // cleanupMode distinguishes the rule runner from a user who picked workspaces by hand; force is the user's "delete anyway".
@@ -54,7 +56,7 @@ type cleanupVerdict struct {
 	daysLeft int
 }
 
-// evaluateCleanup is the one decision every cleanup entry point shares (Orca evaluateWorkspaceCleanup): which rule matches, then the first protection that keeps the workspace. Hand-picked workspaces skip the rule and policy checks, and force lifts only the protections of local work.
+// evaluateCleanup is the one decision every cleanup entry point shares (Orca evaluateWorkspaceCleanup): which rule matches, then the first protection that keeps the workspace. Hand-picked workspaces skip the rule and policy checks, and force lifts only the protections of local work and of programs in the folder.
 func evaluateCleanup(in cleanupInput, rules protocol.WorkspaceCleanupRules, source protocol.WorkspaceCleanupPolicySource, now time.Time, mode cleanupMode) cleanupVerdict {
 	if in.ws.Kind != protocol.WorkspaceKindWorktree || in.mainCheckout {
 		return cleanupVerdict{action: protocol.CleanupKeep, keep: protocol.KeepNotRemovable}
@@ -123,6 +125,8 @@ func evaluateCleanup(in cleanupInput, rules protocol.WorkspaceCleanupRules, sour
 		return keep(protocol.KeepUnmerged)
 	case keepWhen == protocol.KeepWhenAnyLocalFiles && in.localFiles != nil && in.localFiles.Risky():
 		return keep(protocol.KeepLocalFiles)
+	case in.processRunning:
+		return keep(protocol.KeepProcessRunning)
 	case recent:
 		// After a merge the work that keeps the worktree is reported, and it matters more than the hour.
 		return keep(protocol.KeepRecentlyActive)

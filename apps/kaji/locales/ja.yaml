@@ -8,6 +8,8 @@ NSSpeechRecognitionUsageDescription:
   message: 話した内容を文字にします。
 NSLocalNetworkUsageDescription:
   message: 同じネットワーク上のパソコンに接続します。
+NSPhotoLibraryAddUsageDescription:
+  message: セッションの画像を写真に保存します。
 languageName:
   message: 日本語
 language:
@@ -798,6 +800,8 @@ scriptsOpenBrowser:
   message: "{address} をブラウザで開く"
 sidebarScriptsRunning:
   message: "実行中: {names}"
+sidebarUnmerged:
+  message: "{count, plural, other {{base} に未マージのコミット # 件}}"
 scriptsConfigure:
   message: セッションに設定してもらう
 scriptsConfigFailed:
@@ -1618,6 +1622,22 @@ providerInstallOutput:
   message: インストールログ
 lightboxTitle:
   message: 添付ファイルプレビュー
+pictureFit:
+  message: "全体を表示"
+pictureExpand:
+  message: "大きく表示"
+pictureNext:
+  message: "次の画像"
+picturePrevious:
+  message: "前の画像"
+pictureShare:
+  message: "共有"
+pictureUnreadable:
+  message: "この画像を表示できません"
+pictureDiagram:
+  message: "図"
+pictureTable:
+  message: "表"
 markupTitle:
   message: 画像に書き込む
 markupBox:
@@ -1699,7 +1719,9 @@ workspaceRestoredPartial:
 chatFindPlaceholder:
   message: 会話内を検索…
 chatExportMarkdown:
-  message: 会話を Markdown でエクスポート
+  message: 会話を Markdown でコピー
+chatSaveFile:
+  message: 会話をファイルに保存…
 chatExportedToast:
   message: 会話の Markdown をクリップボードにコピーしました
 visualExpand:
@@ -2519,6 +2541,8 @@ cleanupKeepSessionRunning:
   message: セッションが実行中
 cleanupKeepTerminalRunning:
   message: ターミナルでコマンドを実行中
+cleanupKeepProcessRunning:
+  message: フォルダーでプログラムが実行中
 cleanupKeepSetupRunning:
   message: セットアップを実行中
 cleanupKeepScheduleRunning:
@@ -2629,6 +2653,10 @@ boardModel:
   message: モデル
 boardBaseBranch:
   message: ベースブランチ
+boardPause:
+  message: "自動で開始しない時間帯"
+boardPausedUntil:
+  message: "{time} まで停止中"
 boardArchiveOnAccept:
   message: カードの承認時にワークスペースをアーカイブ
 boardGithubProject:
@@ -2647,6 +2675,26 @@ boardCardAddToProject:
   message: "GitHub プロジェクトに追加"
 boardCardByHand:
   message: "手動で開始"
+boardIssues:
+  message: "リポジトリの Issue を取り込む"
+boardIssuesLabel:
+  message: "このラベルが付いたものだけ"
+boardIssuesWrite:
+  message: "カードの完了時に Issue を閉じ、カードから Issue を作成できるようにする"
+boardIssuesSync:
+  message: "新しい Issue を確認"
+boardIssuesFailed:
+  message: "Issue を同期できませんでした: {error}"
+boardIssuesMore:
+  message: "新しい未解決の Issue だけを取り込みました。ラベルで絞り込めます。"
+boardCardClosesIssue:
+  message: "完了すると {issue} を閉じます"
+boardCardClosingIssue:
+  message: "{issue} を閉じています…"
+boardCardNewIssue:
+  message: "Issue を作成"
+boardCardNewIssueAsk:
+  message: "このカードのタイトルと本文は、リポジトリを見られる全員に公開されます。"
 sidebarActiveFirst:
   message: アクティブ優先
 sidebarHideAutomation:
@@ -3479,6 +3527,8 @@ connAnyTLSCertificate:
   message: "AnyTLS サーバーの証明書は信頼されていません。自分のサーバーの証明書であれば、このフィンガープリントでパソコンを追加し直してください：{fingerprint}"
 connLocalNetworkDenied:
   message: "ローカルネットワークへのアクセスがないため {host} に接続できません。「設定 > プライバシーとセキュリティ > ローカルネットワーク」で Kaji をオンにしてください。"
+sideChatAllowChanges:
+  message: "変更を許可"
 sideChatAwaitingInput:
   message: "サイドチャットがあなたの回答を待っています"
 sessionSplitOpen:
@@ -5549,6 +5599,32 @@ goalNeedsSession:
   message: ゴールを設定するセッションを選択してください
 goalNoAttachments:
   message: /goal には添付ファイルを付けられません
+loopTitle:
+  message: "プロンプトを繰り返す"
+loopFor:
+  message: "最長"
+loopStart:
+  message: "ループを開始"
+loopStop:
+  message: "ループを停止"
+loopRuns:
+  message: "{count} 回実行"
+loopRunsOf:
+  message: "{max} 回中 {done} 回実行"
+loopCount:
+  message: "ループ {count} 件"
+loopEnds:
+  message: "{time} に終了"
+loopUntil:
+  message: "「{condition}」まで"
+loopUntilExample:
+  message: "デプロイが公開された"
+loopNeedsSession:
+  message: "プロンプトを繰り返すセッションを選択してください"
+loopNoAttachments:
+  message: "/loop には添付ファイルを付けられません"
+schedulesUntil:
+  message: "終了条件"
 goalCommandUsage:
   message: "/goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します"
 usageDurationDaysHours:
@@ -6476,6 +6552,12 @@ chatCopiedResponse:
   message: 応答をコピーしました
 chatReadAloud:
   message: 読み上げ
+chatReadAloudStop:
+  message: 読み上げを停止
+readAloudNothing:
+  message: 読み上げる内容がありません
+readAloudNoVoice:
+  message: このデバイスにはこの言語の音声がありません
 translateReply:
   message: "翻訳"
 translateShowOriginal:

@@ -174,6 +174,18 @@ func TestMergeRemovesTheWorktree(t *testing.T) {
 	}
 }
 
+// The pull request got a commit from elsewhere, so the branch here is behind its head. All of it is merged, and it goes as well.
+func TestMergeRemovesABranchBehindThePullRequest(t *testing.T) {
+	b := newMergeBench(t)
+	ws, merge := b.open("feat/behind")
+	gitCmd(t, ws.Cwd, "reset", "--quiet", "--hard", "HEAD~1")
+	merge()
+	if ev := b.event("the removal", ws); ev.Outcome != protocol.CleanupRemoved || ev.BranchKept != "" {
+		t.Errorf("event = %+v", ev)
+	}
+	b.gone(ws)
+}
+
 // Work that the merge does not have keeps the worktree, with one event that says why, and the worktree goes once the work is dealt with.
 func TestMergeKeepsWorkAndSaysWhy(t *testing.T) {
 	b := newMergeBench(t)

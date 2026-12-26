@@ -130,7 +130,8 @@ func outputPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 			if pos, ok := slices.BinarySearchFunc(rows, target, func(r protocol.TimelineRow, t int64) int {
 				return cmp.Compare(r.Sequence, t)
 			}); ok {
-				s.Rows = rows[pos : pos+1 : pos+1]
+				// A copy: the app changes a held row in place as it streams, and EqualStep has to see the change.
+				s.Rows = []protocol.TimelineRow{rows[pos]}
 				return s
 			}
 		}

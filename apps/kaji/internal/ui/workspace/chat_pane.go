@@ -33,15 +33,20 @@ func DemoPrompts(cx *core.Scope) []demoPrompt {
 	}
 }
 
-// sentPicture is a picture a sent message carries, small enough to keep the conversation in view. Pressing it shows the whole picture.
-func sentPicture(cx *core.Scope, app *state.AppState, att protocol.SessionAttachment) core.Node {
+// sentPicture is a picture a sent message of session sessionID carries, small enough to keep the conversation in view. Pressing it shows the whole picture.
+func sentPicture(cx *core.Scope, app *state.AppState, sessionID string, att protocol.SessionAttachment) core.Node {
 	return motion.Button{
 		TestID:    "sent-picture",
 		LabelFunc: func() string { return PictureName(cx, att) },
-		OnPress:   func(core.PressEvent) { app.LightboxAttachment.Set(&att) },
+		OnPress:   func(core.PressEvent) { OpenSentPicture(app, sessionID, att) },
 		Style:     core.Style{CornerRadius: 8, Overflow: core.Hidden, FlexShrink: core.NoShrink},
 		Children:  []core.Node{HostImage(cx, app, att, core.Style{Width: core.Pt(120), Height: core.Pt(80)}, core.Cover)},
 	}
+}
+
+// OpenSentPicture shows a picture of a message large, with the other pictures of its session.
+func OpenSentPicture(app *state.AppState, sessionID string, att protocol.SessionAttachment) {
+	app.OpenConversationPicture(sessionID, state.AttachedPicture(att, app.PictureDirectory(sessionID)))
 }
 
 func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() string, itemFn func() protocol.TimelineRow, conv *chat.ConversationState, promptRefs map[int64]*core.Ref) core.Node {
@@ -132,8 +137,8 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 														},
 													}
 												}
-												if IsPicture(att) {
-													return sentPicture(cx, app, att)
+												if state.IsPicture(att) {
+													return sentPicture(cx, app, core.Untracked(cx, sessionID), att)
 												}
 												return motion.Action{
 													Text:    reviewdata.NonEmpty(att.Name, filepath.Base(att.Path)),
@@ -282,6 +287,7 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 						},
 					},
 				},
+				reviewdata.ToolPictures(cx, app, itemFn, core.Style{Padding: core.Edges{Left: 10, Right: 10, Bottom: 10}}),
 				motion.Reveal{
 					When: expanded,
 					Then: func(cx *core.Scope) core.Node {

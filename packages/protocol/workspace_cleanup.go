@@ -220,6 +220,8 @@ const (
 	KeepRecentlyActive  WorkspaceCleanupKeepCause = "recently_active"
 	KeepSessionRunning  WorkspaceCleanupKeepCause = "session_running"
 	KeepTerminalRunning WorkspaceCleanupKeepCause = "terminal_running"
+	// KeepProcessRunning is a program that works in the folder and that Kaji did not start there, such as a server from another terminal.
+	KeepProcessRunning  WorkspaceCleanupKeepCause = "process_running"
 	KeepSetupRunning    WorkspaceCleanupKeepCause = "setup_running"
 	KeepScheduleRunning WorkspaceCleanupKeepCause = "schedule_running"
 	KeepSharedWorktree  WorkspaceCleanupKeepCause = "shared_worktree"
@@ -257,6 +259,8 @@ func (k WorkspaceCleanupKeepCause) Text() string {
 		return "a session is at work"
 	case KeepTerminalRunning:
 		return "a terminal runs a command"
+	case KeepProcessRunning:
+		return "a program runs in it"
 	case KeepSharedWorktree:
 		return "another workspace uses it"
 	}
@@ -266,16 +270,16 @@ func (k WorkspaceCleanupKeepCause) Text() string {
 // Passing reports whether the cause goes away by itself, so that nobody has to do anything about it.
 func (k WorkspaceCleanupKeepCause) Passing() bool {
 	switch k {
-	case KeepWaiting, KeepRecentlyActive, KeepSessionRunning, KeepTerminalRunning, KeepSetupRunning, KeepScheduleRunning:
+	case KeepWaiting, KeepRecentlyActive, KeepSessionRunning, KeepTerminalRunning, KeepProcessRunning, KeepSetupRunning, KeepScheduleRunning:
 		return true
 	}
 	return false
 }
 
-// Forceable reports whether a user may override the cause with "delete anyway": it only guards local work, which the confirmation names.
+// Forceable reports whether a user may override the cause with "delete anyway": it only guards what the confirmation names, local work and programs that lose their folder.
 func (k WorkspaceCleanupKeepCause) Forceable() bool {
 	switch k {
-	case KeepUncommitted, KeepUnpushed, KeepLocalFiles, KeepNestedRepository, KeepGitUnknown:
+	case KeepUncommitted, KeepUnpushed, KeepLocalFiles, KeepNestedRepository, KeepGitUnknown, KeepProcessRunning:
 		return true
 	}
 	return false

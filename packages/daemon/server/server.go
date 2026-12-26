@@ -494,6 +494,7 @@ func Start(opts Options) (*Daemon, error) {
 	secret := cfgMgr.KeyPair().SecretKey
 	am.SetSessionTokenKey(secret[:])
 	am.SetSecretSource(sessionSecrets{d: d})
+	am.SetPictureDir(filepath.Join(cfgMgr.HomeDir(), "session-pictures"))
 	am.SetWorktreeEnv(d.sessionWorktreeEnv)
 	am.SetSharedMcpServers(d.sharedMcpServers)
 	am.SetWorktreeLister(d.git.ListWorktrees)
@@ -588,6 +589,7 @@ func Start(opts Options) (*Daemon, error) {
 		d.maybeAutoArchiveMergedPR(cwd, status)
 	}); werr == nil {
 		d.watcher = w
+		d.watcher.SetBaseOf(d.storedBaseRef)
 		d.watcher.SetOnDirty(d.files.InvalidateGitStatus)
 		d.watcher.SetOnTouch(func(root string) {
 			d.touchWorkspaceMirrors(root)
@@ -1434,6 +1436,9 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			GitHost:                  true,
 			IssueCards:               true,
 			BoardProjects:            true,
+			BoardPause:               true,
+			BoardIssues:              true,
+			Loops:                    true,
 			SessionBrief:             true,
 			StoredRules:              true,
 			SaveFileData:             true,
@@ -2210,6 +2215,8 @@ func (d *Daemon) handleBinaryFrame(client *wsClient, raw []byte) {
 // readTransfer reads the workspace file a client downloads, the version of it that meta.Blob names or the part that meta.Length asks for, and tells the size of the whole.
 func (d *Daemon) readTransfer(ctx context.Context, meta protocol.FileBeginMeta) (data []byte, size int64, err error) {
 	switch {
+	case meta.Picture != "":
+		data, err = d.sessions.Pictures(meta.SessionID).Read(meta.Picture, meta.MaxSide)
 	case meta.Blob != "":
 		data, err = d.git.FileVersion(ctx, meta.Cwd, meta.Path, meta.Blob, protocol.MaxFileDownloadBytes)
 	case meta.Length != 0:
@@ -2277,6 +2284,15 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 			if prev != nil && prev.move != nil {
 				_ = prev.move.file.Close()
 			}
+			return
+		}
+		if meta.Picture != "" {
+			// A picture is a part of its conversation, which every client that may download reads.
+			if meta.Direction != "download" {
+				sendErr("pictures of tools can only be downloaded")
+				return
+			}
+			go d.sendFile(client, frame.StreamID, meta)
 			return
 		}
 		if meta.Cwd == "" || meta.Path == "" {
@@ -2426,6 +2442,7 @@ var builtinSlashCommands = []protocol.SlashCommand{
 	{Name: "mode", Description: "Switch execution mode (default, plan, full-access)", Source: "builtin", ArgsHint: "<mode>"},
 	{Name: "review", Description: "Review current workspace git diff", Source: "builtin"},
 	{Name: "goal", Description: "Keep the session working toward an objective until it is verifiably done; pause, resume or clear it", Source: "builtin", ArgsHint: "<objective> | pause | resume | clear"},
+	{Name: "loop", Description: "Send the session the same prompt again and again until a number of runs, a time or a condition; stop ends it", Source: "builtin", ArgsHint: "[interval] <prompt> | stop"},
 	{Name: "compact", Description: "Compact the conversation's context, keeping what the instructions name", Source: "builtin", ArgsHint: "[instructions]"},
 	{Name: "btw", Description: "Ask a quick question in a side chat while the session keeps working", Source: "builtin", ArgsHint: "<question>"},
 	{Name: "export", Description: "Copy the conversation as Markdown", Source: "builtin"},
@@ -3260,6 +3277,18 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		_ = json.Unmarshal(sm.Data, &req)
 		run, err := d.schedules.RunOnce(req.ScheduleID)
 		d.sendSessionReply(client, protocol.MsgScheduleRunOnceResp, sm.RequestID, run, err)
+
+	case protocol.MsgScheduleLoopStartReq:
+		var req protocol.LoopStartRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		sc, err := d.schedules.StartLoop(req)
+		d.sendSessionReply(client, protocol.MsgScheduleLoopStartResp, sm.RequestID, sc, err)
+
+	case protocol.MsgScheduleLoopStopReq:
+		var req protocol.LoopStopRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		sc, err := d.schedules.StopLoop(req.ScheduleID)
+		d.sendSessionReply(client, protocol.MsgScheduleLoopStopResp, sm.RequestID, sc, err)
 
 	case protocol.MsgScheduleLogsReq:
 		var req struct {

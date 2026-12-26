@@ -267,7 +267,7 @@ func (m *Manager) Fork(req protocol.ForkSessionRequest) (protocol.SessionSnapsho
 			ParentSessionID: orig.ID,
 			Rules:           orig.Rules,
 		},
-	}, "", false)
+	}, "", false, false)
 	if err != nil {
 		return protocol.SessionSnapshot{}, err
 	}
@@ -278,6 +278,11 @@ func (m *Manager) Fork(req protocol.ForkSessionRequest) (protocol.SessionSnapsho
 	if orig.ActiveTurnID != "" {
 		// The copied turn does not go on in the fork.
 		m.settleOpenRows(forked.ID, orig.ActiveTurnID)
+	}
+	if clonedCount > 0 {
+		if err := m.Pictures(orig.ID).CopyTo(m.Pictures(forked.ID)); err != nil {
+			log.Printf("session %s: copy the pictures of the forked session: %v", forked.ID, err)
+		}
 	}
 	if clonedCount > 0 && strings.TrimSpace(forked.Cwd) != "" {
 		if checkpoints, err := m.store.ListTimelineCheckpoints(forked.ID); err == nil && len(checkpoints) > 0 {
