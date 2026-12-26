@@ -43,6 +43,7 @@ type LogFile struct {
 	maxBytes int64
 	f        *os.File
 	size     int64
+	closed   bool
 }
 
 // OpenLogFile opens (creating if needed) an appending log at path, rotating it first when it is already over maxBytes.
@@ -75,21 +76,25 @@ func (l *LogFile) openLocked() error {
 	return nil
 }
 
-// Write appends p, rotating the file first when p would push it past the size limit.
+// Write appends p, rotating the file first when p would push it past the size limit. A file that cannot be rotated, for example because another process holds it open on Windows, keeps growing and is tried again after another maxBytes: a log that is too large is better than none.
 func (l *LogFile) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.f == nil {
+	if l.closed {
 		return 0, os.ErrClosed
 	}
-	if l.size > 0 && l.size+int64(len(p)) > l.maxBytes {
+	var rotateErr error
+	if l.f != nil && l.size > 0 && l.size+int64(len(p)) > l.maxBytes {
 		_ = l.f.Close()
 		l.f = nil
-		if err := RotateLogIfLarge(l.path, 0); err != nil {
-			return 0, err
-		}
+		rotateErr = RotateLogIfLarge(l.path, 0)
+	}
+	if l.f == nil {
 		if err := l.openLocked(); err != nil {
 			return 0, err
+		}
+		if rotateErr != nil {
+			l.size = 0
 		}
 	}
 	n, err := l.f.Write(p)
@@ -101,6 +106,7 @@ func (l *LogFile) Write(p []byte) (int, error) {
 func (l *LogFile) Close() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.closed = true
 	if l.f == nil {
 		return nil
 	}
