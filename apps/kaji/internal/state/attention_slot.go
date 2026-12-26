@@ -47,10 +47,10 @@ type SlotCard struct {
 	Since      time.Time
 }
 
-// AttentionSlotState is the attention slot above the composer: every wait on the user in the selected workspace, its sessions' child sessions and side chats included, one card at a time, and once the last is handled the next workspace that needs the user.
+// AttentionSlotState is the attention slot above the composer: every wait on the user in the selected workspace and in the chat of the split beside it, their child sessions and side chats included, one card at a time, and once the last is handled the next workspace that needs the user.
 type AttentionSlotState struct {
 	app *AppState
-	// Cards are the selected workspace's waits, most urgent first, the longest waiting first within a kind. A card's request does not change while it waits; its views read the session's other state live.
+	// Cards are the waits of the selected workspace and of the split, most urgent first, the longest waiting first within a kind. A card's request does not change while it waits; its views read the session's other state live.
 	Cards *core.Memo[[]SlotCard]
 	// current is the key of the card on show; while no card has it, the one held names shows, or else the first.
 	current *core.Signal[string]
@@ -84,6 +84,7 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 		hasPrev       bool
 		prevWSID      string
 		prevSelID     string
+		prevSplitID   string
 		prevHost      string
 		prevHand      string
 		prevFail      *GitFailure
@@ -101,6 +102,10 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 		}
 		wsID := s.SelectedWorkspaceID.Get()
 		selectedID := s.SelectedSessionID.Get()
+		splitID := ""
+		if s.SessionSplitVisible() {
+			splitID = s.SplitSessionID.Get()
+		}
 		sessions := s.Sessions.Get()
 		handoff := s.Compaction.HandoffOffer.Get()
 		host := s.ActiveHostID.Get()
@@ -109,7 +114,7 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 		delta := &s.lastSessionUpsert
 		// O(1) fast path when a single session upserts in place outside the selected workspace's scope.
 		if hasPrev &&
-			wsID == prevWSID && selectedID == prevSelID && host == prevHost && handoff == prevHand && failure == prevFail &&
+			wsID == prevWSID && selectedID == prevSelID && splitID == prevSplitID && host == prevHost && handoff == prevHand && failure == prevFail &&
 			delta.seq == prevUpsertSeq+1 &&
 			sPtr == prevSessPtr && len(sessions) == prevSessLen &&
 			sPtr == delta.listPtr && len(sessions) == delta.listLen &&
@@ -127,8 +132,9 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 			} else {
 				indices = collectSlotIndices(wsID, sessions, idxBuf[:0])
 			}
+			indices = withSplitSession(indices, sessions, splitID)
 		}
-		if hasPrev && wsID == prevWSID && selectedID == prevSelID && host == prevHost && handoff == prevHand && failure == prevFail && len(indices) == len(prevStamps) {
+		if hasPrev && wsID == prevWSID && selectedID == prevSelID && splitID == prevSplitID && host == prevHost && handoff == prevHand && failure == prevFail && len(indices) == len(prevStamps) {
 			same := true
 			for i, ai := range indices {
 				a := &sessions[ai]
@@ -152,7 +158,7 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 			cards[i].Origin = host
 		}
 		hasPrev = true
-		prevWSID, prevSelID, prevHost, prevHand, prevFail = wsID, selectedID, host, handoff, failure
+		prevWSID, prevSelID, prevSplitID, prevHost, prevHand, prevFail = wsID, selectedID, splitID, host, handoff, failure
 		prevSessPtr, prevSessLen, prevUpsertSeq = sPtr, len(sessions), delta.seq
 		if cap(prevIndices) < len(indices) {
 			prevIndices = make([]int, len(indices))
@@ -297,6 +303,23 @@ func slotCards(wsID, selectedID string, sessions []protocol.SessionSnapshot, fai
 	var buf [16]int
 	indices := collectSlotIndices(wsID, sessions, buf[:0])
 	return slotCardsFromIndices(wsID, selectedID, sessions, indices, failure, handoff)
+}
+
+// withSplitSession adds the session splitID, which the split shows, and the sessions it started to indices. The daemon sends no notice about a session on screen, so what it waits for has to show here also when it belongs to another workspace.
+func withSplitSession(indices []int, sessions []protocol.SessionSnapshot, splitID string) []int {
+	for ids := []string{splitID}; len(ids) > 0 && splitID != ""; ids = ids[1:] {
+		for i := range sessions {
+			a := &sessions[i]
+			if a.ID != ids[0] && a.ParentSessionID != ids[0] || slices.Contains(indices, i) {
+				continue
+			}
+			indices = append(indices, i)
+			if a.ID != ids[0] {
+				ids = append(ids, a.ID)
+			}
+		}
+	}
+	return indices
 }
 
 func slotCardsFromIndices(wsID, selectedID string, sessions []protocol.SessionSnapshot, indices []int, failure *GitFailure, handoff string) []SlotCard {

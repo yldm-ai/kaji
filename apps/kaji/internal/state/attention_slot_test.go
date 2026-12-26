@@ -1,6 +1,7 @@
 package state
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -84,6 +85,7 @@ func TestAttentionSlotKeepsTheCardAtHand(t *testing.T) {
 	s.SelectedWorkspaceID, s.ActiveHostID = core.NewSignal(s.Scope, "ws"), core.NewSignal(s.Scope, "local")
 	s.Workspaces = core.NewSignalFunc(s.Scope, []protocol.Workspace(nil), nil)
 	s.Compaction = &CompactionState{HandoffOffer: core.NewSignal(s.Scope, "")}
+	s.CompactLayout, s.SplitPane, s.SplitSessionID = core.NewSignal(s.Scope, false), core.NewSignal(s.Scope, PaneKind("")), core.NewSignal(s.Scope, "")
 	sl := newAttentionSlotState(s.Scope, s)
 	question := protocol.SessionQuestionRequest{ID: "q", CreatedAt: t0, Questions: []protocol.SessionQuestionItem{{Header: "Database", Options: []protocol.SessionQuestionOption{{Label: "SQLite"}, {Label: "PostgreSQL"}}}}}
 	asked := []protocol.SessionQuestionRequest{question}
@@ -124,6 +126,46 @@ func TestAttentionSlotKeepsTheCardAtHand(t *testing.T) {
 	shows("question:q")
 	sl.Step(1)
 	shows("permission:p1")
+}
+
+// The split can show a session of another workspace, about which the daemon sends no notice while it is on screen, so its waits show in the slot as long as it is there.
+func TestAttentionSlotCoversTheSplit(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	s := testSlot(nil).app
+	s.SelectedWorkspaceID, s.ActiveHostID = core.NewSignal(s.Scope, "ws"), core.NewSignal(s.Scope, "local")
+	s.Workspaces = core.NewSignalFunc(s.Scope, []protocol.Workspace(nil), nil)
+	s.Compaction = &CompactionState{HandoffOffer: core.NewSignal(s.Scope, "")}
+	s.CompactLayout, s.SplitPane, s.SplitSessionID = core.NewSignal(s.Scope, false), core.NewSignal(s.Scope, PaneKind("")), core.NewSignal(s.Scope, "")
+	sl := newAttentionSlotState(s.Scope, s)
+	permission := func(id string, after time.Duration) []protocol.SessionPermissionRequest {
+		return []protocol.SessionPermissionRequest{{ID: id, CreatedAt: t0.Add(after)}}
+	}
+	s.Sessions.Set([]protocol.SessionSnapshot{
+		{ID: "a", WorkspaceID: "ws", PendingPermissions: permission("main", 3*time.Second)},
+		{ID: "grandchild", WorkspaceID: "third", ParentSessionID: "child", PendingPermissions: permission("grandchild", 2*time.Second)},
+		{ID: "beside", WorkspaceID: "other", PendingPermissions: permission("split", 0)},
+		{ID: "child", WorkspaceID: "other", ParentSessionID: "beside", PendingPermissions: permission("child", time.Second)},
+		{ID: "unseen", WorkspaceID: "other", PendingPermissions: permission("unseen", 0)},
+	})
+	waits := func(when string, want ...string) {
+		t.Helper()
+		var got []string
+		for _, c := range sl.Cards.Get() {
+			got = append(got, c.Permission.ID)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %v wait, want %v", when, got, want)
+		}
+	}
+	waits("without a split", "main")
+	s.SplitPane.Set(PaneSessionChat)
+	s.SplitSessionID.Set("beside")
+	waits("beside a session of another workspace", "split", "child", "grandchild", "main")
+	s.SplitSessionID.Set("a")
+	waits("beside a session of the same workspace", "main")
+	s.SplitSessionID.Set("beside")
+	s.SplitPane.Set(PaneDiff)
+	waits("once the split shows something else", "main")
 }
 
 func TestAttentionSlotDenyWithReasonOnlyForPermissions(t *testing.T) {

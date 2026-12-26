@@ -4,6 +4,7 @@
 
 Agents you manage are now called sessions.
 
+- A session of another workspace in the split asks for permissions and answers above the message box, where before it just stopped.
 - A permission request that arrives while you are about to answer a question waits behind it and no longer takes its place over the message box.
 - Reading a reply aloud uses a voice service only when you set one up for speech in the voice settings or the environment; an OPENAI_API_KEY alone no longer sends your replies to OpenAI.
 - A press on a Mermaid diagram opens it large everywhere, and one that cannot be drawn shows its source from the left, as code does.
