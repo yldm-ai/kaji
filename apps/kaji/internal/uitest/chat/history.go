@@ -431,6 +431,7 @@ func ChatUXVisualAcceptance(t *testing.T) {
 	app.Screenshot("chat-ux/08-draft-restored")
 
 	// 7. /exit archives the session and leaves a fresh draft.
+	app.Focus("id:session-composer-input")
 	app.Key("enter")
 	waitComposer("")
 	app.WaitFor("text:draft for the demo agent >> nth=0", 5*time.Second)
