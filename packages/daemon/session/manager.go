@@ -170,6 +170,9 @@ type Manager struct {
 	timelineViews timelineViewCache
 	// turnHold keeps new turns from starting while the daemon settles for a restart (see restart_hold.go).
 	turnHold atomic.Bool
+	// closing holds turns for good once the daemon closes, and starting counts the prompts on their way to a turn or into a queue then (see restart_hold.go).
+	closing  atomic.Bool
+	starting atomic.Int64
 	// autoCompactDefault reads the daemon's auto-compact setting (see compaction.go).
 	autoCompactDefault func() protocol.AutoCompactConfig
 	// checkpoints are the turn checkpoints being taken (see turn_checkpoint.go).
@@ -626,6 +629,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		}
 	}
 	limitCfg := m.limitConfig()
+	defer m.beginStart()()
 
 	la.mu.Lock()
 	if la.snap.Status == protocol.SessionStatusClosed {
@@ -1572,6 +1576,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	default:
 		la.snap.Status = protocol.SessionStatusIdle
 		la.snap.LastError = ""
+		la.dropResumeMarkLocked()
 		la.dispatchAfterCancel = false
 		if !handedOver && compactIn.autoCompactLocked(la) {
 			la.snap.QueuedMessages = append([]protocol.QueuedMessage{compactionQueued(la.snap.ID, protocol.CompactionAuto, compactIn.def.Instructions)}, la.snap.QueuedMessages...)

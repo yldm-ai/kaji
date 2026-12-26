@@ -859,6 +859,7 @@ func (d *Daemon) Close() {
 		d.eventHooks.close()
 	}
 	if d.sessions != nil {
+		d.sessions.HoldTurnsForClose()
 		d.sessions.CaptureRunningForRestart()
 	}
 	if d.agentWorkers != nil {

@@ -483,7 +483,7 @@ func (m *Manager) endRewind(la *liveSession) {
 		la.mu.Unlock()
 		return
 	}
-	if m.turnHold.Load() {
+	if m.TurnsHeld() {
 		// A restart hold keeps the queue, in order, for the end of the hold.
 		m.noteHeld(la.snap.ID)
 		la.mu.Unlock()
