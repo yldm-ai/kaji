@@ -1712,14 +1712,18 @@ func (m *Manager) listPushDevicesCached() ([]protocol.PushDevice, error) {
 		return devs, nil
 	}
 	m.pushMu.RUnlock()
+	// The lock is held while the devices are read, so that one that registers meanwhile drops this list after it is kept, not before.
+	m.pushMu.Lock()
+	defer m.pushMu.Unlock()
+	if m.pushLoaded {
+		return m.pushDevices, nil
+	}
 	devs, err := m.store.ListPushDevices()
 	if err != nil {
 		return nil, err
 	}
-	m.pushMu.Lock()
 	m.pushDevices = devs
 	m.pushLoaded = true
-	m.pushMu.Unlock()
 	return devs, nil
 }
 
