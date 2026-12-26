@@ -47,10 +47,28 @@ func TestTextCopiesAndOpensItsBlocks(t *testing.T) {
 	if show == nil || show.Pictures[0].Draw == nil || show.Pictures[0].Name != "Table" {
 		t.Fatalf("the table opened %+v", show)
 	}
-	app.Press("id:diagram-expand")
+	diagram := app.Find("id:diagram-expand").Frame.Size
+	app.PressAt("id:diagram-expand", core.Point{X: core.Points(diagram.Width / 2), Y: core.Points(diagram.Height / 2)})
 	show = st.PictureShow.GetUntracked()
 	if show.Pictures[0].Name != "Diagram" || show.Pictures[0].Copy == nil {
 		t.Errorf("the diagram opened %+v", show)
+	}
+}
+
+// A diagram that cannot be drawn stands as code does, from the left, and has nothing to open.
+func TestTextShowsTheSourceOfAnUndrawableDiagram(t *testing.T) {
+	app, _ := start(t, core.IdiomDesktop, func(cx *core.Scope, st *state.AppState) core.Node {
+		return Text(cx, st, ui.TextView{Markdown: "```mermaid\nflowchart LR\n  A --> --> B\n```\n"})
+	})
+	source := app.Find("id:diagram-source")
+	if !strings.Contains(source.Text, "A --> --> B") {
+		t.Errorf("the source reads %q", source.Text)
+	}
+	if w := source.Frame.Size.Width; w < 500 {
+		t.Errorf("the source is %v wide, want the whole block, in which it starts at the left", w)
+	}
+	if app.Exists("id:diagram-expand") {
+		t.Error("a diagram that cannot be drawn opens large")
 	}
 }
 
