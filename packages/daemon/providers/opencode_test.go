@@ -77,7 +77,7 @@ func TestOpenCodeSnapshotFollowsAnUpgrade(t *testing.T) {
 		version string
 		status  protocol.ProviderStatus
 	}{{"1.19.6", protocol.ProviderStatusUnavailable}, {"opencode v2.5.1", protocol.ProviderStatusReady}} {
-		if err := os.WriteFile(bin, []byte("#!/bin/sh\necho '"+tc.version+"'\n"), 0o755); err != nil {
+		if err := writeProgram(bin, "#!/bin/sh\necho '"+tc.version+"'\n"); err != nil {
 			t.Fatal(err)
 		}
 		stamp := time.Now().Add(time.Duration(i) * time.Minute)

@@ -4,7 +4,6 @@ package providers
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -18,7 +17,7 @@ func TestClaudeRootRefusalSaysWhatToDo(t *testing.T) {
 	script := filepath.Join(t.TempDir(), "fake-claude-root.sh")
 	// Wait for the prompt of an interactive turn, so that the turn has started when the process exits; a one-shot turn has no stdin and reads EOF.
 	body := "#!/bin/sh\nread -r line\necho '" + claudeRootRefusal + "' >&2\nexit 1\n"
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+	if err := writeProgram(script, body); err != nil {
 		t.Fatal(err)
 	}
 	allow := func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
