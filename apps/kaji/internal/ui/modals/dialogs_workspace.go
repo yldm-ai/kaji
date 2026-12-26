@@ -921,6 +921,11 @@ func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Children: []core.Node{
 							diagRow("Connection", app.ConnStatus.Get),
+							core.Show{When: func() bool { return formdata.ConnReason(app) != "" }, Then: func(cx *core.Scope) core.Node {
+								return core.View{TestID: "diagnostics-reason", Style: core.Style{Padding: core.Symmetric(5, 4), Borders: core.Edges{Bottom: 1}}, StyleFunc: func() core.Style {
+									return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+								}, Children: []core.Node{theme.Textf(func() string { return formdata.ConnReason(app) }, 12, ui.Regular, colors.Danger)}}
+							}},
 							diagRow("Server ID", func() string {
 								if id := app.ServerInfo.Get().ServerID; id != "" {
 									return id
