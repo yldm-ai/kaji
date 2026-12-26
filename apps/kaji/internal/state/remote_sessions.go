@@ -404,6 +404,8 @@ func (s *AppState) upsertRemoteSession(hostID string, a protocol.SessionSnapshot
 		list := slices.Clone(h.Sessions)
 		i := slices.IndexFunc(list, func(x protocol.SessionSnapshot) bool { return x.ID == a.ID })
 		switch {
+		case i >= 0 && list[i].Sequence > a.Sequence:
+			// The daemon can send an older record after a newer one.
 		case a.Archived && i >= 0:
 			list = slices.Delete(list, i, i+1)
 		case a.Archived:
@@ -426,6 +428,9 @@ func (s *AppState) removeRemoteSession(hostID, sessionID string) {
 // upsertRemoteWorkspace applies a workspace update a background session streamed; an archived workspace leaves.
 func (s *AppState) upsertRemoteWorkspace(hostID string, w protocol.Workspace) {
 	s.updateRemoteHost(hostID, func(h *RemoteHost) {
+		if slices.ContainsFunc(h.Workspaces, func(x protocol.Workspace) bool { return x.ID == w.ID && x.Sequence > w.Sequence }) {
+			return
+		}
 		list := slices.DeleteFunc(slices.Clone(h.Workspaces), func(x protocol.Workspace) bool { return x.ID == w.ID })
 		if !w.Archived {
 			list = append(list, w)

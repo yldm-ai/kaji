@@ -576,6 +576,18 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 		var cl *client.Client
 		disconnected := make(chan struct{})
 		var once sync.Once
+		// What the host pushes before its lists are in is newer than they are, so it is applied on top of them. Both are used on the graph goroutine only.
+		var listed bool
+		var early []func()
+		pushed := func(fn func()) {
+			post(func() {
+				if listed {
+					fn()
+				} else {
+					early = append(early, fn)
+				}
+			})
+		}
 		if err == nil {
 			cl = client.New(client.Options{
 				URL:        dialURL,
@@ -586,17 +598,17 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 				Platform:   runtime.GOOS,
 			}, client.EventHandlers{
 				OnWorkspaceUpdate: func(w protocol.Workspace) {
-					post(func() {
+					pushed(func() {
 						s.upsertHostWorkspace(host, w)
 						s.upsertRemoteWorkspace(host.ID, w)
 					})
 				},
 				// The session streams the host's sessions, which Home ranks beside the active host's (RemoteSessions).
 				OnSessionUpdate: func(a protocol.SessionSnapshot) {
-					post(func() { s.upsertRemoteSession(host.ID, a) })
+					pushed(func() { s.upsertRemoteSession(host.ID, a) })
 				},
 				OnSessionDeleted: func(id string) {
-					post(func() { s.removeRemoteSession(host.ID, id) })
+					pushed(func() { s.removeRemoteSession(host.ID, id) })
 				},
 				OnEvent: func(sm protocol.SessionMessage) {
 					// Mirrors live on the local daemon, which is a background host while another one is active.
@@ -626,6 +638,11 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 				post(func() {
 					s.setHostWorkspaces(host.ID, host, list)
 					s.setSavedRemoteHost(remote, list, sessions)
+					listed = true
+					for _, fn := range early {
+						fn()
+					}
+					early = nil
 					s.setHostDialing(host.ID, false)
 					s.Outbox.Flush(host.ID)
 				})
@@ -732,6 +749,9 @@ func (s *AppState) upsertHostWorkspace(host HostEntry, w protocol.Workspace) {
 	next := make([]HostWorkspace, 0, len(cur)+1)
 	for _, hw := range cur {
 		if hw.HostID == host.ID && hw.Workspace.ID == w.ID {
+			if hw.Workspace.Sequence > w.Sequence {
+				return
+			}
 			continue
 		}
 		next = append(next, hw)

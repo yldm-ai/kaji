@@ -644,6 +644,7 @@ func (s *AppState) DeleteLabel(labelID string) {
 			return
 		}
 		s.Scope.Post(func() {
+			s.labelWrites.remove(labelID)
 			s.Labels.Update(func(list []protocol.WorkspaceLabel) []protocol.WorkspaceLabel {
 				next := make([]protocol.WorkspaceLabel, 0, len(list))
 				for _, l := range list {

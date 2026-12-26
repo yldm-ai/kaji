@@ -226,6 +226,10 @@ func (m *DirectoryMirror) Sync(ctx context.Context, c *Client) (protocol.Directo
 func (m *DirectoryMirror) Apply(resp protocol.DirectoryChangesResponse) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// Two syncs can run at once, and the answer to the earlier one can come last.
+	if resp.Mode != protocol.DirectoryModeSnapshot && m.cursor != nil && m.cursor.Epoch == resp.Cursor.Epoch && resp.Cursor.Seq < m.cursor.Seq {
+		return
+	}
 	if resp.Mode == protocol.DirectoryModeSnapshot {
 		m.projects.resetFrom(resp.Projects)
 		m.workspaces.resetFrom(resp.Workspaces)

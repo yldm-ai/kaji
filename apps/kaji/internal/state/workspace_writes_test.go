@@ -1,3 +1,5 @@
+//go:build !js && !ios && !android
+
 package state
 
 import (
@@ -53,6 +55,84 @@ func TestMergeSessionSnapshotKeepsSessionsCreatedAfterTheRead(t *testing.T) {
 	// A list read after every write replaces the list as it is: a session it lacks was deleted.
 	if got := s.mergeSessionSnapshot([]protocol.SessionSnapshot{{ID: "impl"}}, s.sessionWrites.count.Load()); len(got) != 1 || got[0].ID != "impl" {
 		t.Fatalf("fresh list merged into %+v", got)
+	}
+}
+
+// The daemon sends a record only after it let go of the session, so of two changes the older record can arrive last. It must not take the newer one back.
+func TestAnOlderRecordDoesNotReplaceANewerOne(t *testing.T) {
+	s, app := startPairingPhone(t)
+	app.Post(func() {
+		one, two := protocol.LaterMessage{ID: "one"}, protocol.LaterMessage{ID: "two"}
+		s.upsertSession(protocol.SessionSnapshot{ID: "impl", Sequence: 8, LaterMessages: []protocol.LaterMessage{one, two}})
+		s.upsertSession(protocol.SessionSnapshot{ID: "impl", Sequence: 7, LaterMessages: []protocol.LaterMessage{one}})
+		if got := s.Sessions.GetUntracked()[0]; len(got.LaterMessages) != 2 {
+			t.Errorf("the older record left %d of 2 waiting messages", len(got.LaterMessages))
+		}
+		// What a session is doing is sent without a save.
+		s.upsertSession(protocol.SessionSnapshot{ID: "impl", Sequence: 8, Title: "now", LaterMessages: []protocol.LaterMessage{one, two}})
+		if got := s.Sessions.GetUntracked()[0]; got.Title != "now" {
+			t.Error("a record with the same number was dropped")
+		}
+		s.upsertWorkspace(protocol.Workspace{ID: "w", Sequence: 5, LabelIDs: []string{"a"}})
+		s.upsertWorkspace(protocol.Workspace{ID: "w", Sequence: 4})
+		if len(s.workspaceByID("w").LabelIDs) != 1 {
+			t.Error("the older record took the workspace's label")
+		}
+		s.upsertLabel(protocol.WorkspaceLabel{ID: "a", Color: "red", Sequence: 3})
+		s.upsertLabel(protocol.WorkspaceLabel{ID: "a", Color: "blue", Sequence: 2})
+		if got := s.Labels.GetUntracked(); len(got) != 1 || got[0].Color != "red" {
+			t.Errorf("the labels are %+v", got)
+		}
+		s.upsertProject(protocol.Project{ID: "p", Name: "new", Sequence: 3})
+		s.upsertProject(protocol.Project{ID: "p", Name: "old", Sequence: 2})
+		if got := s.Projects.GetUntracked(); len(got) != 1 || got[0].Name != "new" {
+			t.Errorf("the projects are %+v", got)
+		}
+
+		// A daemon that got a backup back counts from an earlier number on.
+		s.newConnection()
+		s.upsertSession(protocol.SessionSnapshot{ID: "impl", Sequence: 2, Title: "restored"})
+		if got := s.Sessions.GetUntracked()[0]; got.Title != "restored" {
+			t.Error("the record of a new connection was held against the number of the last one")
+		}
+
+		s.removeSession("impl")
+		s.upsertSession(protocol.SessionSnapshot{ID: "impl", Sequence: 3})
+		if n := len(s.Sessions.GetUntracked()); n != 0 {
+			t.Error("a change sent before the deletion brought the session back")
+		}
+	})
+	app.Settle()
+}
+
+// The answers to two refreshes can come in the wrong order, and a list can be older than what was written while the app waited for the others.
+func TestMergeListedKeepsWhatIsNewer(t *testing.T) {
+	var l writeLog
+	key := func(p protocol.Project) (string, int64) { return p.ID, p.Sequence }
+	first := mergeListed([]protocol.Project{{ID: "kept", Sequence: 1}, {ID: "renamed", Sequence: 2}, {ID: "deleted", Sequence: 3}}, nil, &l, 0, key, true)
+	since := l.count.Load()
+	l.mark("renamed")
+	l.mark("created")
+	l.remove("deleted")
+	current := []protocol.Project{{ID: "kept", Sequence: 1}, {ID: "renamed", Name: "new", Sequence: 4}, {ID: "created", Sequence: 5}}
+	names := func(list []protocol.Project) (out string) {
+		for _, p := range list {
+			out += p.ID + "=" + p.Name + " "
+		}
+		return out
+	}
+	if got := names(mergeListed(first, current, &l, since, key, true)); got != "kept= renamed=new created= " {
+		t.Errorf("merged into %q", got)
+	}
+	if got := names(mergeListed(first, current, &l, since, key, false)); got != "created= kept= renamed=new " {
+		t.Errorf("merged into %q", got)
+	}
+	later := []protocol.Project{{ID: "renamed", Name: "newest", Sequence: 6}}
+	if got := names(mergeListed(later, current, &l, since, key, true)); got != "renamed=newest created= " {
+		t.Errorf("a later save in the list merged into %q", got)
+	}
+	if !l.land(2) || l.land(1) || !l.land(2) {
+		t.Error("the list of an earlier refresh lands after the one of a later")
 	}
 }
 

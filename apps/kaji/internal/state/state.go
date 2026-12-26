@@ -273,6 +273,9 @@ type AppState struct {
 	// workspaceWrites and sessionWrites number the local workspace and session writes for RefreshAll (workspace_writes.go).
 	workspaceWrites writeLog
 	sessionWrites   writeLog
+	// projectWrites, labelWrites and scheduleWrites do the same for these lists. refreshes counts the refreshes.
+	projectWrites, labelWrites, scheduleWrites writeLog
+	refreshes                                  uint64
 	// sessionLists counts the session lists RefreshAll has read.
 	sessionLists int
 	// pluginPushes counts the plugin lists the daemon pushed; a RefreshAll list read before the latest push is older than it and dropped.
@@ -1577,6 +1580,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		if _, saved := s.savedHost(host.ID); saved && s.lastHost != nil && !host.IsLocal && s.lastHost.GetUntracked() != host.ID {
 			_ = s.lastHost.Set(host.ID)
 		}
+		s.newConnection()
 		s.Chat.connectPreferences(cl)
 		s.ConnStatus.Set("connected")
 		s.ConnError.Set("")
@@ -1650,8 +1654,7 @@ func (s *AppState) refreshAll(done func()) {
 	}
 	cmdProvider := s.ComposerProvider.GetUntracked()
 	cmdCwd := s.selectedWorkspaceCwdUntracked()
-	wsSince := s.workspaceWrites.count.Load()
-	agSince := s.sessionWrites.count.Load()
+	at := s.beginRefresh()
 	plugSince := s.pluginPushes
 	providersSince, providerReads := s.providerPushes, s.providerReads
 	s.LoadSessionPRRefs()
@@ -1680,11 +1683,11 @@ func (s *AppState) refreshAll(done func()) {
 				return
 			}
 			s.Scope.Batch(func() {
-				if projErr == nil {
-					s.Projects.Set(projects)
+				if projErr == nil && s.projectWrites.land(at.number) {
+					s.Projects.Set(mergeListed(projects, s.Projects.GetUntracked(), &s.projectWrites, at.projects, func(p protocol.Project) (string, int64) { return p.ID, p.Sequence }, true))
 				}
-				if wsErr == nil {
-					merged := s.mergeWorkspaceSnapshot(workspaces, wsSince)
+				if wsErr == nil && s.workspaceWrites.land(at.number) {
+					merged := s.mergeWorkspaceSnapshot(workspaces, at.workspaces)
 					known := map[string]protocol.Workspace{}
 					for _, w := range s.Workspaces.GetUntracked() {
 						known[w.ID] = w
@@ -1701,36 +1704,13 @@ func (s *AppState) refreshAll(done func()) {
 				if projErr == nil && wsErr == nil {
 					s.Home.directoryLoaded()
 				}
-				if lblErr == nil {
-					s.Labels.Set(labels)
+				if lblErr == nil && s.labelWrites.land(at.number) {
+					s.Labels.Set(mergeListed(labels, s.Labels.GetUntracked(), &s.labelWrites, at.labels, func(l protocol.WorkspaceLabel) (string, int64) { return l.ID, l.Sequence }, true))
 				}
-				if agErr == nil {
-					// Merge with live pushed snapshots so a slower ListSessions RPC never clobbers
-					// newer PendingPermissions / status updates received via OnSessionUpdate.
-					existing := make(map[string]protocol.SessionSnapshot)
-					for _, cur := range s.Sessions.GetUntracked() {
-						existing[cur.ID] = cur
-					}
-					merged := make([]protocol.SessionSnapshot, 0, len(sessions))
-					for _, fetched := range sessions {
-						if s.trackVoiceSession(fetched) {
-							continue
-						}
-						fetched = s.stripResolvedPermissions(fetched)
-						if cur, ok := existing[fetched.ID]; ok {
-							cur = s.stripResolvedPermissions(cur)
-							staleFetched := cur.Sequence > fetched.Sequence ||
-								(fetched.Sequence == cur.Sequence && fetched.Status == protocol.SessionStatusRunning &&
-									(len(cur.PendingPermissions) > len(fetched.PendingPermissions) || len(cur.PendingQuestions) > len(fetched.PendingQuestions)))
-							if staleFetched {
-								merged = append(merged, cur)
-								continue
-							}
-						}
-						merged = append(merged, fetched)
-					}
+				if agErr == nil && s.sessionWrites.land(at.number) {
+					merged := slices.DeleteFunc(sessions, s.trackVoiceSession)
 					s.sessionLists++
-					s.Sessions.Set(s.mergeSessionSnapshot(merged, agSince))
+					s.Sessions.Set(s.mergeSessionSnapshot(merged, at.sessions))
 				}
 				if provErr == nil && len(provs) > 0 && providersSince == s.providerPushes {
 					s.setProviders(provs, providerReads)
@@ -1738,8 +1718,8 @@ func (s *AppState) refreshAll(done func()) {
 				if cmdErr == nil {
 					s.Commands.Set(cmds)
 				}
-				if schedErr == nil {
-					s.Schedules.Set(scheds)
+				if schedErr == nil && s.scheduleWrites.land(at.number) {
+					s.Schedules.Set(mergeListed(scheds, s.Schedules.GetUntracked(), &s.scheduleWrites, at.schedules, func(sc protocol.Schedule) (string, int64) { return sc.ID, 0 }, false))
 				}
 				if plugErr == nil && s.pluginPushes == plugSince {
 					s.Plugins.Set(plugs)
@@ -2765,7 +2745,7 @@ func (s *AppState) resolveLocalPermission(req protocol.PermissionResponseRequest
 					}
 				}
 				out[i].PendingPermissions = rem
-				out[i].Sequence++
+				s.sessionWrites.mark(sessionID)
 				out[i].UpdatedAt = time.Now().UTC()
 			}
 		}
@@ -2813,7 +2793,7 @@ func (s *AppState) RemovePermissionRule(sessionID, ruleID string) {
 	}()
 }
 
-// restorePermission puts p back at place at of session sessionID's requests after an answer that did not reach the host. The Sequence goes back too, or RefreshAll would keep the local snapshot over the host's.
+// restorePermission puts p back at place at of session sessionID's requests after an answer that did not reach the host.
 func (s *AppState) restorePermission(sessionID string, at int, p protocol.SessionPermissionRequest) {
 	s.Sessions.Update(func(list []protocol.SessionSnapshot) []protocol.SessionSnapshot {
 		out := slices.Clone(list)
@@ -2823,7 +2803,6 @@ func (s *AppState) restorePermission(sessionID string, at int, p protocol.Sessio
 				continue
 			}
 			a.PendingPermissions = slices.Insert(slices.Clone(a.PendingPermissions), min(at, len(a.PendingPermissions)), p)
-			a.Sequence--
 		}
 		return out
 	})
@@ -3688,6 +3667,11 @@ func (s *AppState) NotifyError(msg string) {
 
 func (s *AppState) upsertProject(p protocol.Project) {
 	list := append([]protocol.Project(nil), s.Projects.GetUntracked()...)
+	i := slices.IndexFunc(list, func(have protocol.Project) bool { return have.ID == p.ID })
+	if i >= 0 && s.projectWrites.late(p.ID, list[i].Sequence, p.Sequence) {
+		return
+	}
+	s.projectWrites.mark(p.ID)
 	for i := range list {
 		if list[i].ID == p.ID {
 			list[i] = p
@@ -3700,8 +3684,12 @@ func (s *AppState) upsertProject(p protocol.Project) {
 }
 
 func (s *AppState) upsertWorkspace(w protocol.Workspace) {
-	s.workspaceWrites.mark(w.ID)
 	list := append([]protocol.Workspace(nil), s.Workspaces.GetUntracked()...)
+	i := slices.IndexFunc(list, func(have protocol.Workspace) bool { return have.ID == w.ID })
+	if i >= 0 && s.workspaceWrites.late(w.ID, list[i].Sequence, w.Sequence) {
+		return
+	}
+	s.workspaceWrites.mark(w.ID)
 	for i := range list {
 		if list[i].ID == w.ID {
 			prev := list[i]
@@ -3717,7 +3705,15 @@ func (s *AppState) upsertWorkspace(w protocol.Workspace) {
 }
 
 func (s *AppState) upsertLabel(l protocol.WorkspaceLabel) {
+	if s.labelWrites.gone[l.ID] {
+		return
+	}
 	list := append([]protocol.WorkspaceLabel(nil), s.Labels.GetUntracked()...)
+	i := slices.IndexFunc(list, func(have protocol.WorkspaceLabel) bool { return have.ID == l.ID })
+	if i >= 0 && s.labelWrites.late(l.ID, list[i].Sequence, l.Sequence) {
+		return
+	}
+	s.labelWrites.mark(l.ID)
 	for i := range list {
 		if list[i].ID == l.ID {
 			list[i] = l
@@ -3749,16 +3745,20 @@ func (s *AppState) stripResolvedPermissions(a protocol.SessionSnapshot) protocol
 }
 
 func (s *AppState) upsertSession(a protocol.SessionSnapshot) {
-	if s.trackVoiceSession(a) {
+	if s.sessionWrites.gone[a.ID] || s.trackVoiceSession(a) {
 		return
 	}
 	a = s.stripResolvedPermissions(a)
+	list := s.Sessions.GetUntracked()
+	idx := s.sessionIdx.findSession(list, a.ID)
+	if idx >= 0 && s.sessionWrites.late(a.ID, list[idx].Sequence, a.Sequence) {
+		return
+	}
 	s.sessionWrites.mark(a.ID)
 	if a.Archived {
 		s.releaseSideChatPane(a.ID)
 	}
-	list := s.Sessions.GetUntracked()
-	if idx := s.sessionIdx.findSession(list, a.ID); idx >= 0 {
+	if idx >= 0 {
 		prev := &list[idx]
 		prevBadge := !prev.Archived && sessionAttentionPtr(prev) <= AttentionUsageLimited
 		newBadge := !a.Archived && sessionAttentionPtr(&a) <= AttentionUsageLimited
@@ -3800,6 +3800,7 @@ func (s *AppState) upsertSession(a protocol.SessionSnapshot) {
 }
 
 func (s *AppState) removeSession(id string) {
+	s.sessionWrites.remove(id)
 	list := s.Sessions.GetUntracked()
 	next := make([]protocol.SessionSnapshot, 0, len(list))
 	for _, a := range list {
@@ -3971,6 +3972,7 @@ func (s *AppState) upsertSchedule(sc protocol.Schedule) {
 	if shown {
 		s.LoadScheduleRuns(sc.ID)
 	}
+	s.scheduleWrites.mark(sc.ID)
 	list := append([]protocol.Schedule(nil), s.Schedules.GetUntracked()...)
 	for i := range list {
 		if list[i].ID == sc.ID {
