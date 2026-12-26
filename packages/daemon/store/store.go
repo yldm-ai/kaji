@@ -2384,7 +2384,7 @@ func (s *Store) SaveScheduleRun(r protocol.ScheduleRun) error {
 		return err
 	}
 	if _, err := tx.Exec(`
-		DELETE FROM schedule_runs WHERE schedule_id = ? AND json_extract(data, '$.status') <> ? AND started_at <
+		DELETE FROM schedule_runs WHERE schedule_id = ? AND CASE WHEN json_valid(data) THEN json_extract(data, '$.status') <> ? ELSE 1 END AND started_at <
 			(SELECT started_at FROM schedule_runs WHERE schedule_id = ? ORDER BY started_at DESC LIMIT 1 OFFSET ?)
 	`, r.ScheduleID, protocol.ScheduleRunRunning, r.ScheduleID, ScheduleRunLimit-1); err != nil {
 		return err
