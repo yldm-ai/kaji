@@ -4,6 +4,7 @@
 
 Agents you manage are now called sessions.
 
+- A press on a Mermaid diagram opens it large everywhere, and one that cannot be drawn shows its source from the left, as code does.
 - You can call the agent of a session: the phone button above the conversation opens a voice call in which your words reach the agent as you say them and its replies are spoken, with keys for the speaker, the microphone and hanging up; the speech goes through the EveryAPI account of the computer that runs the session.
 - Pictures that a tool returns to an agent, such as screenshots of a page, show beside the step in the chat and open large.
 - `@` in the message box also lists the subagents that Claude Code finds in the project, in your own configuration and in plugins, and inserts what makes one of them run; `kaji provider agents claude` prints them.
@@ -359,6 +360,8 @@ Agents you manage are now called sessions.
 - `/loop 10m Check the deploy` repeats a prompt in a session with any agent until a number of runs, a time or a condition such as "the deploy is live", with its progress and Stop above the message box, and `kaji loop` does the same from the terminal.
 - A schedule can start its sessions from a session profile, with its instructions and MCP servers, in the schedule form or with `kaji schedule create --profile`.
 - Terminals can keep faint text readable: Settings > Appearance > Terminal has a minimum contrast, which is off at first and also comes along when you import the look of Ghostty.
+- A project without a worktree setup command is offered the one that installs its dependencies, read from its lockfiles; one press fills it in.
+- A tap on "Go" in the browser opens the address you typed on a touch screen as well, instead of the page that was open.
 
 ## 0.1.1 - 2026-12-25
 

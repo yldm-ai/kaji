@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/firede/limu"
+	limudiagram "github.com/firede/limu/diagram"
 	"github.com/nsgo-dev/nsgo-rich/diagram"
 	"github.com/nsgo-dev/nsgo-rich/formula"
 	"github.com/nsgo-dev/nsgo/base"
@@ -101,22 +103,40 @@ func Text(cx *core.Scope, app *state.AppState, v ui.TextView) ui.TextView {
 	return v
 }
 
-// Plugins draw formulas and, in the colors of the app, Mermaid diagrams, which open large.
+// Plugins draw formulas and, in the colors of the app, Mermaid diagrams, which open large. One that cannot be drawn shows its source.
 func Plugins(cx *core.Scope, app *state.AppState) []textview.Plugin {
 	colors := ui.ColorsOf(cx)
 	return []textview.Plugin{formula.Plugin(), {CodeLanguage: "mermaid", RenderCode: func(cx *core.Scope, code textview.CodeBlock) core.Node {
+		if _, err := limu.Parse(code.Code, limudiagram.Options{}); err != nil {
+			return source(cx, app, code.Code)
+		}
 		draw := func(cx *core.Scope) core.Node { return Diagram(ui.ColorsOf(cx), code.Code) }
+		// The canvas of a diagram takes every press for the links in it, which work in the viewer.
+		inline := Diagram(colors, code.Code)
+		inline.Style.PointerEvents = core.PointerEventsNone
 		return base.Button{
 			TestID: "diagram-expand", LabelFunc: func() string { return locales.PictureExpand(cx) }, Style: core.Style{CornerRadius: ui.RadiusControl},
 			OnPress: func(core.PressEvent) {
 				app.OpenPictures([]state.Picture{{Name: locales.PictureDiagram(cx), Draw: draw, Copy: func(cx *core.Scope) { cx.SetClipboard(code.Code) }}}, 0)
 			},
-			Children: []core.Node{Diagram(colors, code.Code)},
+			Children: []core.Node{inline},
 		}
 	}}}
 }
 
-// Diagram is a Mermaid diagram in the colors of the app. One that cannot be drawn shows its source.
+// source is the text of a diagram as code: from the left edge of the room for the diagram, and beyond it sideways.
+func source(cx *core.Scope, app *state.AppState, text string) core.Node {
+	width := textview.BlockWidth(cx)
+	return core.Text{TestID: "diagram-source", Content: text, Style: ui.TypeCode.Merge(core.Style{TextAlign: core.TextAlignStart}), StyleFunc: func() core.Style {
+		s := core.Style{FontFamily: app.CodeFamily()}
+		if width != nil {
+			s.MinWidth = core.Pt(width())
+		}
+		return s
+	}}
+}
+
+// Diagram is a Mermaid diagram in the colors of the app. One that cannot be laid out shows its source.
 func Diagram(colors ui.Colors, source string) diagram.View {
 	return diagram.View{Source: source, FontSize: 14, ErrorStyle: core.Style{FontFamily: core.FontMonospace}, ThemeFunc: func() *diagram.Theme {
 		c := colors.Now()
