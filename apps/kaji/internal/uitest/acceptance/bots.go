@@ -15,7 +15,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -75,7 +74,7 @@ func AcceptBots(t *testing.T) {
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
-		return shell.Root{App: st}
+		return fixture.RootOf(cx, st)
 	}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 
 	// ---- Empty hub ----
@@ -387,6 +386,18 @@ func AcceptBots(t *testing.T) {
 		t.Fatal("a Telegram connector can be added without a token")
 	}
 	app.Screenshot("accept-bots/11-bot-telegram")
+	app.Press("id:bot-connector-kind")
+	app.Press("role:option >> text:Feishu")
+	app.WaitFor("id:bot-connector-app-needs", 5*time.Second)
+	app.Type("id:bot-connector-token", "secret")
+	if !app.Find("id:bot-connector-add-btn").Props.Disabled {
+		t.Fatal("a Feishu connector can be added without the ID of its app")
+	}
+	app.Type("id:bot-connector-app", "cli_1")
+	app.WaitUntil(5*time.Second, func() bool { return !app.Find("id:bot-connector-add-btn").Props.Disabled })
+	app.Screenshot("accept-bots/11b-bot-feishu")
+	app.Clear("id:bot-connector-app")
+	app.Clear("id:bot-connector-token")
 	app.Press("id:bot-connector-kind")
 	app.Press("role:option >> text:Webhook")
 	app.WaitForGone("id:bot-connector-token", 5*time.Second)

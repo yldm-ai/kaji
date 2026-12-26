@@ -137,6 +137,7 @@ var SettingsIndex = []SettingEntry{
 	{"terminal.dark-theme", SettingsAppearance, locales.Messages.TerminalDarkTheme, []string{"terminal", "color", "ghostty", "theme"}},
 	{"terminal.light-theme", SettingsAppearance, locales.Messages.TerminalLightTheme, []string{"terminal", "color", "ghostty", "theme"}},
 	{"terminal.cursor", SettingsAppearance, locales.Messages.TerminalCursor, []string{"terminal", "caret", "cursor"}},
+	{"terminal.contrast", SettingsAppearance, locales.Messages.TerminalContrast, []string{"terminal", "readable", "color"}},
 	{"terminal.cursor-blink", SettingsAppearance, locales.Messages.TerminalCursorBlink, []string{"terminal", "caret", "cursor"}},
 	{"terminal.import", SettingsAppearance, locales.Messages.TerminalImport, []string{"terminal", "ghostty", "kitty", "alacritty"}},
 	{"chat.display", SettingsAppearance, locales.Messages.ChatDisplayLabel, []string{"chat", "tool calls", "collapse"}},
@@ -184,6 +185,7 @@ var SettingsIndex = []SettingEntry{
 	{"metadata.selection", SettingsModels, locales.Messages.MetadataSelection, []string{"metadata", "titles", "branch names", "commit messages"}},
 	{"metadata.model", SettingsModels, locales.Messages.MetadataModel, []string{"metadata", "model"}},
 	{"metadata.recaps", SettingsModels, locales.Messages.MetadataRecaps, []string{"recap", "summary", "idle"}},
+	{"metadata.suggest-replies", SettingsModels, locales.Messages.MetadataSuggestReplies, []string{"suggestions", "quick replies", "next step", "composer"}},
 	{"metadata.titles-follow", SettingsModels, locales.Messages.MetadataTitlesFollow, []string{"title", "name", "rename", "session"}},
 	{"metadata.instructions", SettingsModels, locales.Messages.MetadataInstructions, []string{"metadata", "commit messages", "conventions"}},
 
@@ -272,6 +274,7 @@ var SettingsIndex = []SettingEntry{
 	{"daemon.placement-disk", SettingsDaemon, locales.Messages.SettingsPlacementDisk, []string{"limit", "cap", "storage"}},
 	{"daemon.placement-labels", SettingsDaemon, locales.Messages.SettingsPlacementLabels, []string{"label", "node", "selector", "automatic"}},
 	{"daemon.placement-taints", SettingsDaemon, locales.Messages.SettingsPlacementTaints, []string{"taint", "toleration", "automatic"}},
+	{"daemon.storage", SettingsDaemon, locales.Messages.DaemonStorage, []string{"disk", "database", "size", "space", "vacuum", "clean"}},
 	{"daemon.logs", SettingsDaemon, locales.Messages.DaemonLogs, []string{"daemon", "logs"}},
 	{"daemon.diagnostics", SettingsDaemon, locales.Messages.DiagnosticsTitle, []string{"diagnostics", "debug"}},
 

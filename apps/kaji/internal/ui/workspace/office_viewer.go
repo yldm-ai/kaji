@@ -35,8 +35,8 @@ func OfficeOpen(app *state.AppState) bool {
 	return ok && t.Office()
 }
 
-// editorOffice shows the Office document of the active tab. It stays mounted while the tab's bytes are the same, so saving keeps the place in the document. With reading it shows the document's pages, with the edits made so far, instead of its editor.
-func editorOffice(cx *core.Scope, app *state.AppState, reading, onPhone bool) core.Node {
+// editorOffice shows the Office document of the active tab. It stays mounted while the tab's bytes are the same, so saving keeps the place in the document. With reading it shows the document's pages, with the edits made so far, instead of its editor. Without editable, as on the phone, the editor only shows the document.
+func editorOffice(cx *core.Scope, app *state.AppState, reading, editable bool) core.Node {
 	type source struct {
 		path    string
 		bytes   *byte // where the tab's bytes are, which a reload replaces
@@ -73,9 +73,9 @@ func editorOffice(cx *core.Scope, app *state.AppState, reading, onPhone bool) co
 				}
 				data, err := office.Reading(ctx, t.Path, t.Data, edits)
 				return io.NopCloser(bytes.NewReader(data)), err
-			}, onPhone, nil)
+			}, !editable, nil)
 		}
-		return newOfficeView(cx, app, t).node(cx)
+		return newOfficeView(cx, app, t, editable).node(cx)
 	})
 }
 
@@ -90,7 +90,9 @@ func officeNotice(cx *core.Scope, testID, text string) core.Node {
 
 // officeView is one open document. The edits live in its tab (state.OpenFileTab.Content); the view shows them at once and works out what follows from them, such as formulas, when typing rests.
 type officeView struct {
-	app         *state.AppState
+	app *state.AppState
+	// editable is false where a document can only be read.
+	editable    bool
 	path        string
 	data        []byte
 	colors      ui.Colors
@@ -110,8 +112,8 @@ type officeShown struct {
 	parsed office.Edits
 }
 
-func newOfficeView(cx *core.Scope, app *state.AppState, t state.OpenFileTab) *officeView {
-	v := &officeView{app: app, path: t.Path, data: t.Data, colors: ui.ColorsOf(cx)}
+func newOfficeView(cx *core.Scope, app *state.AppState, t state.OpenFileTab, editable bool) *officeView {
+	v := &officeView{app: app, editable: editable, path: t.Path, data: t.Data, colors: ui.ColorsOf(cx)}
 	v.edits = core.NewMemo(cx, func() string {
 		for _, t := range app.OpenFiles.Get() {
 			if t.Path == v.path {
@@ -295,6 +297,29 @@ func (v *officeView) sheet(cx *core.Scope, base *office.Document, index int) cor
 		return ""
 	}
 	name := func() string { k := key.Get(); return k[strings.LastIndexByte(k, '!')+1:] }
+	var focus func(row, column int)
+	var value core.Node = core.Text{TestID: "office-cell-text", ContentFunc: func() string { return v.text(key.Get()) }, Selectable: core.SelectableOn, Style: core.Style{FontSize: 14, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Padding: core.Symmetric(5, 0)}, StyleFunc: theme.Colored(colors.Text)}
+	if v.editable {
+		value = motion.Input{
+			TestID:          "office-cell-input",
+			Ref:             field,
+			Value:           func() string { return v.text(key.Get()) },
+			OnChange:        func(text string) { v.edit(cx, key.GetUntracked(), text) },
+			Disabled:        func() bool { return key.Get() == "" },
+			NoAutoCorrect:   true,
+			AutoCapitalize:  core.AutoCapitalizeNone,
+			PlaceholderFunc: func() string { return locales.OfficeCellPlaceholder(cx) },
+			LabelFunc:       func() string { return locales.OfficeCell(cx, name()) },
+			OnSubmit: func(string) {
+				if s := selected.GetUntracked(); s.Row >= 0 {
+					selected.Set(datatable.Selection{Row: min(s.Row+1, core.Untracked(cx, rows.Get)-1), Column: s.Column})
+				}
+			},
+			SubmitBehavior: core.SubmitBehaviorSubmit,
+			Style:          core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Height: core.Pt(28)},
+		}
+		focus = func(int, int) { field.Focus() }
+	}
 	return core.View{
 		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
@@ -303,24 +328,7 @@ func (v *officeView) sheet(cx *core.Scope, base *office.Document, index int) cor
 				StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
 				Children: []core.Node{
 					core.Text{TestID: "office-cell-name", ContentFunc: name, Style: core.Style{FontSize: 12, FontFamily: ui.Mono, MinWidth: core.Pt(44)}, StyleFunc: theme.Colored(colors.Muted)},
-					motion.Input{
-						TestID:          "office-cell-input",
-						Ref:             field,
-						Value:           func() string { return v.text(key.Get()) },
-						OnChange:        func(text string) { v.edit(cx, key.GetUntracked(), text) },
-						Disabled:        func() bool { return key.Get() == "" },
-						NoAutoCorrect:   true,
-						AutoCapitalize:  core.AutoCapitalizeNone,
-						PlaceholderFunc: func() string { return locales.OfficeCellPlaceholder(cx) },
-						LabelFunc:       func() string { return locales.OfficeCell(cx, name()) },
-						OnSubmit: func(string) {
-							if s := selected.GetUntracked(); s.Row >= 0 {
-								selected.Set(datatable.Selection{Row: min(s.Row+1, core.Untracked(cx, rows.Get)-1), Column: s.Column})
-							}
-						},
-						SubmitBehavior: core.SubmitBehaviorSubmit,
-						Style:          core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Height: core.Pt(28)},
-					},
+					value,
 				},
 			},
 			datatable.DataTable{
@@ -343,7 +351,7 @@ func (v *officeView) sheet(cx *core.Scope, base *office.Document, index int) cor
 				NoMoveColumns:     true,
 				Selection:         selected.Get,
 				OnSelectionChange: selected.Set,
-				OnDoublePress:     func(int, int) { field.Focus() },
+				OnDoublePress:     focus,
 				StylesFunc:        gridStyles(cx),
 				Style:             core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 				StyleFunc:         func() core.Style { return core.Style{Color: colors.Text()} },
@@ -563,7 +571,30 @@ func (p *officePages) paragraph(cx *core.Scope, para *office.Paragraph) core.Nod
 		style.TextAlign = core.TextAlignRight
 	}
 	grow := core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
-	content := core.Show{
+	text := core.Text{
+		Style:     style,
+		StyleFunc: theme.Colored(p.colors.Text),
+		SpansFunc: func() []core.Span { return p.spans(cx, para) },
+	}
+	var content core.Node = core.View{TestID: "office-text-" + para.Key, Style: grow.Merge(core.Style{Padding: core.Symmetric(3, 4), MinHeight: core.Pt(style.LineHeight / 2)}), Children: []core.Node{text}}
+	if p.editable {
+		content = p.editableText(cx, para, text, style, grow)
+	}
+	row := core.Style{Direction: core.Row, Gap: 6, Padding: core.Edges{Left: core.Points(18 * para.Level)}}
+	if para.Heading > 0 {
+		row.Margin = core.Edges{Top: 8, Bottom: 2}
+	}
+	children := []core.Node{content}
+	if para.Marker != "" {
+		marker := core.Style{FontSize: style.FontSize, LineHeight: style.LineHeight, MinWidth: core.Pt(16), Margin: core.Edges{Top: 3}, TextAlign: core.TextAlignRight}
+		children = slices.Insert(children, 0, core.Node(core.Text{Content: para.Marker, Style: marker, StyleFunc: theme.Colored(p.colors.Muted)}))
+	}
+	return core.View{Style: row, Children: children}
+}
+
+// editableText is a paragraph that a press opens for writing.
+func (p *officePages) editableText(cx *core.Scope, para *office.Paragraph, text core.Node, style, grow core.Style) core.Node {
+	return core.Show{
 		When: func() bool { return p.editing.Get() == para.Key },
 		Then: func(cx *core.Scope) core.Node {
 			return motion.Input{
@@ -587,26 +618,12 @@ func (p *officePages) paragraph(cx *core.Scope, para *office.Paragraph) core.Nod
 				LabelFunc: func() string {
 					return cmp.Or(strings.TrimSpace(p.text(para.Key)), locales.OfficeEditText(cx))
 				},
-				OnPress: func(core.PressEvent) { p.editing.Set(para.Key) },
-				Style:   grow.Merge(core.Style{Padding: core.Symmetric(3, 4), CornerRadius: 4, MinHeight: core.Pt(style.LineHeight / 2), Cursor: core.CursorText}),
-				Children: []core.Node{core.Text{
-					Style:     style,
-					StyleFunc: theme.Colored(p.colors.Text),
-					SpansFunc: func() []core.Span { return p.spans(cx, para) },
-				}},
+				OnPress:  func(core.PressEvent) { p.editing.Set(para.Key) },
+				Style:    grow.Merge(core.Style{Padding: core.Symmetric(3, 4), CornerRadius: 4, MinHeight: core.Pt(style.LineHeight / 2), Cursor: core.CursorText}),
+				Children: []core.Node{text},
 			}
 		},
 	}
-	row := core.Style{Direction: core.Row, Gap: 6, Padding: core.Edges{Left: core.Points(18 * para.Level)}}
-	if para.Heading > 0 {
-		row.Margin = core.Edges{Top: 8, Bottom: 2}
-	}
-	children := []core.Node{content}
-	if para.Marker != "" {
-		marker := core.Style{FontSize: style.FontSize, LineHeight: style.LineHeight, MinWidth: core.Pt(16), Margin: core.Edges{Top: 3}, TextAlign: core.TextAlignRight}
-		children = slices.Insert(children, 0, core.Node(core.Text{Content: para.Marker, Style: marker, StyleFunc: theme.Colored(p.colors.Muted)}))
-	}
-	return core.View{Style: row, Children: children}
 }
 
 func (p *officePages) spans(cx *core.Scope, para *office.Paragraph) []core.Span {

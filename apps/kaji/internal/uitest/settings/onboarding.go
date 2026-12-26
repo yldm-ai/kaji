@@ -129,6 +129,8 @@ func FirstRunAgent(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "npm"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// The daemon looks for the agents as it starts, so a Codex of this computer must be out of its sight by then.
+	t.Setenv("PATH", bin)
 	d := fixture.StartTestDaemon(t)
 	// A daemon that starts adds the usual folders of command line tools to PATH. An npm in one of them would really install Codex on this computer.
 	t.Setenv("PATH", bin)

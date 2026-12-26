@@ -16,11 +16,6 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// IsPicture reports whether att is an image.
-func IsPicture(att protocol.SessionAttachment) bool {
-	return att.Type == "image" || strings.HasPrefix(strings.ToLower(att.MimeType), "image/")
-}
-
 // PictureName is what assistive technology calls a picture. A client may send one without its name, or its data alone.
 func PictureName(cx *core.Scope, att protocol.SessionAttachment) string {
 	if att.Name == "" && att.Path == "" {

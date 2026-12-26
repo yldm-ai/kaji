@@ -19,7 +19,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/browsertools"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -122,7 +121,7 @@ func BrowserLinks(t *testing.T) {
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: local.WSURL(), SkipFirstRun: true})
-		return shell.Root{App: st}
+		return fixture.RootOf(cx, st)
 	}, opts...)
 	app.Post(func() { st.ConnectHost(state.HostEntry{ID: "studio", Name: "Build machine", URL: remote.WSURL()}) })
 	app.WaitFor("id:ws-row-ws-orders", 15*time.Second)
@@ -247,7 +246,7 @@ func browserLinksInAPage(t *testing.T, app *nsgotest.App, st *state.AppState, re
 
 	// The file is still on its way while the user looks at the conversation.
 	press("Save the shipping labels")
-	app.WaitFor("text:labels.zip", 15*time.Second)
+	app.WaitFor("id:browser-downloads >> text:labels.zip", 15*time.Second)
 	app.Settle()
 	app.Screenshot("browser-links/after-downloads")
 	app.Post(func() { st.ActivePane.Set(state.PaneChat) })

@@ -310,6 +310,8 @@ type Daemon struct {
 	logFile *config.LogFile
 	// lifecycleOnce makes the first restart/shutdown request the only one acted on.
 	lifecycleOnce sync.Once
+	// tidyingStorage is set while the database is written anew.
+	tidyingStorage atomic.Bool
 }
 
 type pendingFileUpload struct {
@@ -421,7 +423,7 @@ func Start(opts Options) (*Daemon, error) {
 		tunnels:          tunnels.NewManager(),
 		hub:              hub.NewManager(st),
 		secrets:          secrets.NewService(st, cfgMgr.HomeDir()),
-		speech:           speech.NewService(func() protocol.SpeechConfig { return cfgMgr.Config().Speech }).WithHomeDir(cfgMgr.HomeDir()),
+		speech:           speech.NewService(func() protocol.SpeechConfig { return cfgMgr.Config().Speech }).WithHomeDir(cfgMgr.HomeDir()).WithEveryAPI(callCredential),
 		browserWaiters:   make(map[string]chan protocol.BrowserCommandResult),
 		browserTools:     browsertools.NewBroker(browsertools.DefaultTimeout),
 		openPRLatch:      make(map[string]string),
@@ -492,6 +494,7 @@ func Start(opts Options) (*Daemon, error) {
 	secret := cfgMgr.KeyPair().SecretKey
 	am.SetSessionTokenKey(secret[:])
 	am.SetSecretSource(sessionSecrets{d: d})
+	am.SetPictureDir(filepath.Join(cfgMgr.HomeDir(), "session-pictures"))
 	am.SetWorktreeEnv(d.sessionWorktreeEnv)
 	am.SetSharedMcpServers(d.sharedMcpServers)
 	am.SetWorktreeLister(d.git.ListWorktrees)
@@ -503,6 +506,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.wireAutoReview()
 	d.wireTitleGenerator()
 	d.wireRecaps()
+	d.wireSuggestedReplies()
 	d.wireSessionReader()
 	d.workflows = workflows.NewEngine(st, am, func(run protocol.WorkflowRun) {
 		d.keepAwakeWorkflowRun(run)
@@ -585,6 +589,7 @@ func Start(opts Options) (*Daemon, error) {
 		d.maybeAutoArchiveMergedPR(cwd, status)
 	}); werr == nil {
 		d.watcher = w
+		d.watcher.SetBaseOf(d.storedBaseRef)
 		d.watcher.SetOnDirty(d.files.InvalidateGitStatus)
 		d.watcher.SetOnTouch(func(root string) {
 			d.touchWorkspaceMirrors(root)
@@ -854,6 +859,7 @@ func (d *Daemon) Close() {
 		d.eventHooks.close()
 	}
 	if d.sessions != nil {
+		d.sessions.HoldTurnsForClose()
 		d.sessions.CaptureRunningForRestart()
 	}
 	if d.agentWorkers != nil {
@@ -1377,6 +1383,8 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:          true,
 			ChatBots:                 true,
+			ChatApps:                 true,
+			Storage:                  true,
 			RunningScripts:           true,
 			ScriptOutput:             true,
 			SessionFiles:             true,
@@ -1396,6 +1404,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Schedules:                true,
 			Plugins:                  true,
 			Voice:                    true,
+			VoiceCall:                true,
 			MCPTools:                 true,
 			SelectiveSessionTimeline: true,
 			TimelineFreshnessCheck:   true,
@@ -1412,6 +1421,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Placement:                true,
 			HostRules:                true,
 			Proxy:                    true,
+			ProxyTest:                true,
 			WorktreeFolder:           true,
 			CloudNodes:               true,
 			ControlCenter:            true,
@@ -1421,6 +1431,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			RemoteDesktopVideo:       d.remoteVideo != nil,
 			RemoteDesktopFit:         d.remoteDesktop.CanFit(),
 			ProjectIcons:             true,
+			ProjectSetupSuggest:      true,
 			Kiln:                     true,
 			GoogleWork:               true,
 			ProjectImport:            true,
@@ -1429,6 +1440,10 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			GitHost:                  true,
 			IssueCards:               true,
 			BoardProjects:            true,
+			BoardPause:               true,
+			BoardIssues:              true,
+			Loops:                    true,
+			ScheduleProfile:          true,
 			SessionBrief:             true,
 			StoredRules:              true,
 			SaveFileData:             true,
@@ -1442,6 +1457,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			TerminalQuotes:           true,
 			ImprovePrompts:           true,
 			TranslateReplies:         true,
+			SuggestReplies:           true,
 			SwarmStatus:              true,
 			McpDirectory:             true,
 			FleetSync:                d.sharesHosts(),
@@ -2204,6 +2220,8 @@ func (d *Daemon) handleBinaryFrame(client *wsClient, raw []byte) {
 // readTransfer reads the workspace file a client downloads, the version of it that meta.Blob names or the part that meta.Length asks for, and tells the size of the whole.
 func (d *Daemon) readTransfer(ctx context.Context, meta protocol.FileBeginMeta) (data []byte, size int64, err error) {
 	switch {
+	case meta.Picture != "":
+		data, err = d.sessions.Pictures(meta.SessionID).Read(meta.Picture, meta.MaxSide)
 	case meta.Blob != "":
 		data, err = d.git.FileVersion(ctx, meta.Cwd, meta.Path, meta.Blob, protocol.MaxFileDownloadBytes)
 	case meta.Length != 0:
@@ -2271,6 +2289,15 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 			if prev != nil && prev.move != nil {
 				_ = prev.move.file.Close()
 			}
+			return
+		}
+		if meta.Picture != "" {
+			// A picture is a part of its conversation, which every client that may download reads.
+			if meta.Direction != "download" {
+				sendErr("pictures of tools can only be downloaded")
+				return
+			}
+			go d.sendFile(client, frame.StreamID, meta)
 			return
 		}
 		if meta.Cwd == "" || meta.Path == "" {
@@ -2420,6 +2447,7 @@ var builtinSlashCommands = []protocol.SlashCommand{
 	{Name: "mode", Description: "Switch execution mode (default, plan, full-access)", Source: "builtin", ArgsHint: "<mode>"},
 	{Name: "review", Description: "Review current workspace git diff", Source: "builtin"},
 	{Name: "goal", Description: "Keep the session working toward an objective until it is verifiably done; pause, resume or clear it", Source: "builtin", ArgsHint: "<objective> | pause | resume | clear"},
+	{Name: "loop", Description: "Send the session the same prompt again and again until a number of runs, a time or a condition; stop ends it", Source: "builtin", ArgsHint: "[interval] <prompt> | stop"},
 	{Name: "compact", Description: "Compact the conversation's context, keeping what the instructions name", Source: "builtin", ArgsHint: "[instructions]"},
 	{Name: "btw", Description: "Ask a quick question in a side chat while the session keeps working", Source: "builtin", ArgsHint: "<question>"},
 	{Name: "export", Description: "Copy the conversation as Markdown", Source: "builtin"},
@@ -2779,6 +2807,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		_ = json.Unmarshal(sm.Data, &req)
 		ag, err := d.sessions.Rewind(req)
 		d.sendSessionReply(client, protocol.MsgRewindSessionResp, sm.RequestID, ag, err)
+
+	case protocol.MsgRewindPreviewReq:
+		var req protocol.RewindPreviewRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		preview, err := d.sessions.RewindPreview(req)
+		d.sendSessionReply(client, protocol.MsgRewindPreviewResp, sm.RequestID, preview, err)
 
 	case protocol.MsgForkSessionReq:
 		var req protocol.ForkSessionRequest
@@ -3249,6 +3283,18 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		run, err := d.schedules.RunOnce(req.ScheduleID)
 		d.sendSessionReply(client, protocol.MsgScheduleRunOnceResp, sm.RequestID, run, err)
 
+	case protocol.MsgScheduleLoopStartReq:
+		var req protocol.LoopStartRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		sc, err := d.schedules.StartLoop(req)
+		d.sendSessionReply(client, protocol.MsgScheduleLoopStartResp, sm.RequestID, sc, err)
+
+	case protocol.MsgScheduleLoopStopReq:
+		var req protocol.LoopStopRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		sc, err := d.schedules.StopLoop(req.ScheduleID)
+		d.sendSessionReply(client, protocol.MsgScheduleLoopStopResp, sm.RequestID, sc, err)
+
 	case protocol.MsgScheduleLogsReq:
 		var req struct {
 			ScheduleID string `json:"scheduleId"`
@@ -3462,8 +3508,8 @@ func (d *Daemon) createProject(ctx context.Context, req protocol.CreateProjectRe
 		proj.DefaultBranch = d.git.DefaultBranch(ctx, abs)
 		proj.RemoteURL = d.git.RemoteURL(ctx, abs)
 	}
-	saved, err := d.store.SaveProject(proj)
-	if err == nil {
+	saved, added, err := d.store.AddProject(proj)
+	if added {
 		d.broadcastSessionEvent(protocol.MsgProjectUpdateEvent, saved)
 	}
 	return saved, err

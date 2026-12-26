@@ -25,7 +25,7 @@ func newMobileTestState(t *testing.T) *AppState {
 	s.Bots = &BotsState{app: s, Bots: core.NewSignalFunc(cx, []protocol.Bot{{ID: "b1"}}, nil), Groups: core.NewSignalFunc(cx, []protocol.BotGroup{{ID: "g1"}}, nil), SelectedBotID: core.NewSignal(cx, ""), SelectedGroupID: core.NewSignal(cx, "")}
 	s.Shell = &ShellUIState{
 		app: s, MoreOpen: core.NewSignal(cx, false), MoreDetailOpen: core.NewSignal(cx, false), StaffID: core.NewSignal(cx, ""), StudioOrder: core.NewSignal(cx, ""),
-		ComposeOpen: core.NewSignal(cx, false), ComposeTo: core.NewSignal(cx, ComposeTarget{}),
+		ComposeOpen: core.NewSignal(cx, false), ComposeTo: core.NewSignal(cx, ComposeTarget{}), ComposeDictate: core.NewSignal(cx, false),
 		PhoneColumns: core.NewSignal(cx, false),
 		phoneTab:     core.NewSignal(cx, MobileTabControl), phoneRoutes: core.NewSignalFunc(cx, []PhoneRoute(nil), slices.Equal[[]PhoneRoute]), phoneDetail: core.NewSignal(cx, PhoneRoute{}),
 	}
@@ -129,14 +129,36 @@ func TestPhonePanesStackOverTheirConversation(t *testing.T) {
 	wantPhone(t, s, "a side chat", MobileTabControl, "thread")
 
 	// Another workspace takes the place of the one that shows.
-	s.ActivePane.Set(PaneTerminal)
+	s.ActivePane.Set(PaneEditor)
 	openWorkspace(s, "ws-2")
 	wantPhone(t, s, "the next conversation", MobileTabControl, "thread")
 
 	// A workspace that is archived takes its pages along.
-	s.ActivePane.Set(PaneTerminal)
+	s.ActivePane.Set(PaneEditor)
 	s.SelectedWorkspaceID.Set("")
 	wantPhone(t, s, "the workspace is gone", MobileTabControl)
+}
+
+// TestPhoneShowsTheConversationForADesktopTool opens the tools a phone has no page for, as a terminal's notification and a layout kept from the desktop do.
+func TestPhoneShowsTheConversationForADesktopTool(t *testing.T) {
+	s := newMobileTestState(t)
+	for _, k := range []PaneKind{PaneTerminal, PaneScripts, PaneDesign, PaneRepository} {
+		if s.HasPane(k) {
+			t.Errorf("a phone offers %s", k)
+		}
+		openWorkspace(s, "ws-1")
+		s.ActivePane.Set(k)
+		wantPhone(t, s, string(k), MobileTabControl, "thread")
+	}
+	if s.terminalVisible("ws-1", "term") {
+		t.Error("the conversation counts as looking at the terminal, whose notice would not show")
+	}
+	s.ActivePane.Set(PaneEditor)
+	wantPhone(t, s, "the files", MobileTabControl, "thread", "pane/editor")
+	s.CompactLayout.Set(false)
+	if !s.HasPane(PaneTerminal) {
+		t.Error("the desktop has no terminal")
+	}
 }
 
 func TestPhonePaneOpenedFromAContact(t *testing.T) {
@@ -150,13 +172,13 @@ func TestPhonePaneOpenedFromAContact(t *testing.T) {
 	}
 	s.Scope.Batch(func() {
 		s.SelectedWorkspaceID.Set("ws-1")
-		s.ActivePane.Set(PaneTerminal)
+		s.ActivePane.Set(PaneEditor)
 		s.ActiveNav.Set(NavWorkspace)
 	})
-	wantPhone(t, s, "its terminal, without the conversation", MobileTabTeam, "contact/workspace:ws-1", "pane/terminal")
-	// The conversation takes the terminal's place, so back leads to the contact.
+	wantPhone(t, s, "its files, without the conversation", MobileTabTeam, "contact/workspace:ws-1", "pane/editor")
+	// The conversation takes the files' place, so back leads to the contact.
 	s.ActivePane.Set(PaneChat)
-	wantPhone(t, s, "the conversation from the terminal", MobileTabTeam, "contact/workspace:ws-1", "thread")
+	wantPhone(t, s, "the conversation from the files", MobileTabTeam, "contact/workspace:ws-1", "thread")
 	back(t, s)
 	wantPhone(t, s, "back to the contact", MobileTabTeam, "contact/workspace:ws-1")
 	// The same workspace opens again, although nothing but the page changes.

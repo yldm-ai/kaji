@@ -98,6 +98,7 @@ func EqualCheckoutStatusPtr(a, b *protocol.CheckoutStatus) bool {
 		EqualTime(a.UpdatedAt, b.UpdatedAt) &&
 		a.HeadSHA == b.HeadSHA &&
 		a.HasOrigin == b.HasOrigin &&
+		a.Unmerged == b.Unmerged &&
 		equalForgeInfoPtr(a.Forge, b.Forge) &&
 		slices.Equal(a.ConflictFiles, b.ConflictFiles) &&
 		a.Operation == b.Operation
@@ -118,6 +119,7 @@ func EqualHomeDispatch(a, b state.HomeDispatch) bool {
 		a.Mode == b.Mode &&
 		a.Thinking == b.Thinking &&
 		a.Worktree == b.Worktree &&
+		a.Failed == b.Failed &&
 		a.Automatic == b.Automatic &&
 		a.Count == b.Count &&
 		a.BaseWorkspaceID == b.BaseWorkspaceID &&

@@ -392,6 +392,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 	default:
 		la.snap.Status = protocol.SessionStatusIdle
 		la.snap.LastError = ""
+		la.dropResumeMarkLocked()
 		la.snap.CompactionCount++
 		la.compact.finishedLast = detail.Trigger == protocol.CompactionManual
 		if usage != nil && usage.ContextWindowUsed > 0 && detail.AfterTokens == 0 {
@@ -401,7 +402,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 		switch {
 		case la.rewinding || len(la.snap.QueuedMessages) == 0:
 		case la.reattaching:
-			la.reattachHeld = true
+			m.noteHeldLocked(la)
 		default:
 			next = new(la.takeQueuedLocked())
 		}
@@ -459,6 +460,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 			Text:             next.Text,
 			Attachments:      next.Attachments,
 			TurnStallMinutes: next.TurnStallMinutes,
+			Spoken:           next.Spoken,
 		}, next.ClientMessageID, next.Source, true)
 		handedOver()
 	case goalNext:

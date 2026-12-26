@@ -112,7 +112,7 @@ func (d *Daemon) workspaceUncommitted(ctx context.Context, ws protocol.Workspace
 		return false
 	}
 	// When git cannot tell, the removal itself fails and reports why.
-	dirty, err := d.git.WorktreeDirty(ctx, ws.Cwd, main)
+	dirty, err := d.git.LosesChanges(ctx, ws.Cwd, main)
 	return err == nil && dirty
 }
 
@@ -153,7 +153,7 @@ func (d *Daemon) inspectWorkspaceArchive(ctx context.Context, workspaceID string
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		dirty, dirtyErr = d.git.WorktreeDirty(ctx, ws.Cwd, main)
+		dirty, dirtyErr = d.git.LosesChanges(ctx, ws.Cwd, main)
 	}()
 	localFiles = d.git.AtRiskLocalFiles(ctx, ws.Cwd, main)
 	wg.Wait()

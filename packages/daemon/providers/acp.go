@@ -213,14 +213,22 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	conn := stdiorpc.New(stdin, stdout, stdiorpc.Options{Name: "acp", Handle: func(r *stdiorpc.Request) {
 		switch r.Method {
 		case "session/update":
-			p.handleACPSessionNotification(r.Params, sink, &lastText, seenTools, toolCalls, mcpNames, &stateMu, &state, &usage, replaying.Load(), onCommands)
+			p.handleACPSessionNotification(r.Params, sink, &lastText, seenTools, toolCalls, mcpNames, req.Pictures, &stateMu, &state, &usage, replaying.Load(), onCommands)
 		case "session/request_permission":
 			go p.handleACPPermission(ctx, r, req, sink)
 		case "fs/read_text_file":
 			go p.handleACPReadTextFile(r, req.Cwd)
-		case "fs/write_text_file":
+		case "fs/write_text_file", "terminal/create":
+			if req.ReadOnly {
+				_ = r.Reply(nil, errReadOnlyTurn)
+				return
+			}
+			if r.Method == "terminal/create" {
+				go terminals.handle(r.Method, r.Params, r.Reply)
+				return
+			}
 			go p.handleACPWriteTextFile(r, req.Cwd)
-		case "terminal/create", "terminal/output", "terminal/wait_for_exit", "terminal/kill", "terminal/release":
+		case "terminal/output", "terminal/wait_for_exit", "terminal/kill", "terminal/release":
 			go terminals.handle(r.Method, r.Params, r.Reply)
 		default:
 			if r.Notif && p.vendor.notification != nil && p.vendor.notification(r.Method, r.Params, sink) {
@@ -1688,6 +1696,7 @@ func (p *ACPProvider) handleACPSessionNotification(
 	seenTools map[string]bool,
 	toolCalls map[string]*ACPToolCall,
 	mcpNames []string,
+	pictures PictureStore,
 	stateMu *sync.Mutex,
 	st *acpSessionState,
 	usage *protocol.SessionUsage,
@@ -1731,7 +1740,7 @@ func (p *ACPProvider) handleACPSessionNotification(
 			if fp.hasRawOutput {
 				rawOutputVal = fp.rawOutputStr
 			}
-			p.dispatchACPToolCall(&fp.update, fp.title, fp.rawInputMap, rawInputVal, rawOutputVal, fp.hasRawInput, fp.hasRawOutput, sink, seenTools, toolCalls, mcpNames)
+			p.dispatchACPToolCall(&fp.update, fp.title, fp.rawInputMap, rawInputVal, rawOutputVal, fp.hasRawInput, fp.hasRawOutput, sink, seenTools, toolCalls, mcpNames, pictures)
 			return
 		}
 	}
@@ -1765,7 +1774,7 @@ func (p *ACPProvider) handleACPSessionNotification(
 		if replaying {
 			return
 		}
-		p.handleACPTypedToolCall(u, sink, seenTools, toolCalls, mcpNames)
+		p.handleACPTypedToolCall(u, sink, seenTools, toolCalls, mcpNames, pictures)
 	case "plan":
 		if replaying || len(u.Entries) == 0 {
 			return
@@ -1834,6 +1843,7 @@ func (p *ACPProvider) handleACPTypedToolCall(
 	seenTools map[string]bool,
 	toolCalls map[string]*ACPToolCall,
 	mcpNames []string,
+	pictures PictureStore,
 ) {
 	var rawInputMap map[string]any
 	var rawInputVal any
@@ -1851,7 +1861,7 @@ func (p *ACPProvider) handleACPTypedToolCall(
 	if u.Title != nil {
 		title = *u.Title
 	}
-	p.dispatchACPToolCall(u, title, rawInputMap, rawInputVal, rawOutputVal, hasRawInput, hasRawOutput, sink, seenTools, toolCalls, mcpNames)
+	p.dispatchACPToolCall(u, title, rawInputMap, rawInputVal, rawOutputVal, hasRawInput, hasRawOutput, sink, seenTools, toolCalls, mcpNames, pictures)
 }
 
 func (p *ACPProvider) dispatchACPToolCall(
@@ -1866,6 +1876,7 @@ func (p *ACPProvider) dispatchACPToolCall(
 	seenTools map[string]bool,
 	toolCalls map[string]*ACPToolCall,
 	mcpNames []string,
+	pictures PictureStore,
 ) {
 	callID := u.ToolCallID
 	if callID == "" {
@@ -1892,6 +1903,9 @@ func (p *ACPProvider) dispatchACPToolCall(
 	}
 	if detail == nil {
 		detail = acpToolDetail(call)
+	}
+	if u.Status == "completed" || u.Status == "failed" {
+		detail.Pictures = pictures.keep(call.Content)
 	}
 	if prev != nil {
 		*prev = call
@@ -2198,6 +2212,9 @@ func buildACPPromptBlocks(req TurnRequest) []map[string]any {
 	}
 	return blocks
 }
+
+// errReadOnlyTurn refuses what an agent asks Kaji to change during a turn held to reading.
+var errReadOnlyTurn = errors.New("this side chat only reads: files cannot be written and commands cannot be run")
 
 func (p *ACPProvider) handleACPPermission(ctx context.Context, r *stdiorpc.Request, req TurnRequest, sink EventSink) {
 	var params struct {

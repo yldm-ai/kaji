@@ -77,7 +77,7 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 	liveTerms := make(map[string]string)
 	var gen uint64
 	reconciled := false
-	var lastSessionsPtr uintptr
+	var lastSessionsPtr sliceID
 	var lastSessionsLen int
 	var lastUpsertSeq uint64
 	cx.Effect(func() {

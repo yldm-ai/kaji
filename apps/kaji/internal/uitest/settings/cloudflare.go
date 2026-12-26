@@ -12,7 +12,6 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
@@ -21,9 +20,8 @@ func startCloudflareApp(t *testing.T, opts ...nsgotest.Option) (*nsgotest.App, *
 	d := fixture.StartTestDaemon(t)
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		root := shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true, CloudflareHTTP: cftest.Demo().Session().HTTPClient()})
-		st = root.(shell.Root).App
-		return root
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true, CloudflareHTTP: cftest.Demo().Session().HTTPClient()})
+		return fixture.RootOf(cx, st)
 	}, append([]nsgotest.Option{fixture.EnglishStorage(nil)}, opts...)...)
 	return app, st
 }
@@ -179,6 +177,7 @@ func CloudflareUnsaved(t *testing.T) {
 		app.ScrollIntoView("id:service-tokens")
 		app.Press("id:service-tokens")
 		app.WaitFor("id:cloudflare-console >> id:add", 5*time.Second)
+		app.WaitUntil(5*time.Second, func() bool { return !app.Find("id:cloudflare-console >> id:add").Props.Disabled })
 		app.Press("id:cloudflare-console >> id:add")
 		app.WaitFor("id:form-name", 5*time.Second)
 		app.Type("id:form-name", "Unsaved")

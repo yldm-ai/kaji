@@ -11,6 +11,7 @@ import (
 func TestFavoriteModels(t *testing.T) {
 	s, d, _ := newPromptTestState(t)
 	s.FavoriteModelKeys = core.NewPersisted(s.Scope, "kaji.favoriteModels", []string(nil), core.PersistOptions{})
+	s.Subagents = core.NewSignalFunc(s.Scope, []protocol.SubagentDefinition(nil), nil)
 	s.ComposerProvider.Set("claude")
 	s.ComposerModel.Set("opus")
 	s.ComposerMode.Set("plan")
