@@ -4,6 +4,8 @@
 
 Agents you manage are now called sessions.
 
+- The menu of a chat saves the whole conversation as a Markdown file where you choose, on the phone too, next to copying it.
+- With the new switch in Settings > Models, up to three replies you may want to send stand over the message box after a turn; Tab takes the first one, and nothing is sent until you send it.
 - A conversation that goes on for days shows where each day begins, and every turn when its answer came.
 - An opened step shows an edit as a colored diff, also for Codex and agents that speak ACP, whose edits showed nothing before, and a tool without output shows what it was asked.
 - Going back to a message first shows which files change and which stay, and offers the files only when there is a checkpoint to go back to; `kaji session rewind --dry-run` lists them too.
@@ -38,6 +40,7 @@ Agents you manage are now called sessions.
 - The key bar of the remote desktop on a phone has the usual shortcuts, function keys behind fn, and modifiers that stay held after a second tap; the computer's sound can be turned off at the top right.
 - `kaji demo` always starts with its sample work; it sometimes showed none.
 - A Parallel Arena can run a check such as `make test` on each agent's result, and Kaji remembers whose work you kept: `kaji arena standings` and the launcher show it for each agent and model.
+- When Kaji quits unexpectedly while a swarm works, a lead that was cut off too always waits for you; it sometimes went on by itself.
 - A script that keeps running while the daemon is updated stays in the list and can be stopped; after several updates in a row it sometimes looked as if it had ended.
 - The status page of a daemon starts with the slots that are free right now next to everything else that runs on the computers, and every computer says in plain words what limits it and what to do; the control page names the resource a computer is short of.
 - On macOS and Linux, the `kaji` command in `~/.local/bin` becomes the daemon's version each time the daemon is updated or starts, `kaji --version` works, and when the versions still differ one line says which command makes them the same.
@@ -221,6 +224,7 @@ Agents you manage are now called sessions.
 - When a page cannot be loaded, Kaji's browser says why and offers to try again, and the session that opened it is told at once instead of going on with the page before.
 - The browser offers the pages you were at under its address as you type; the arrow keys pick one, and each can be forgotten.
 - In the browser, Command+L or Ctrl+L goes to the address, Command+R or Ctrl+R reloads the page, and a tab shows the title of its page.
+- On a phone, the "Running" filter of the Control tab comes back as soon as the computer answers again; it stayed away after a short break in the connection.
 
 ### Connected computers
 
@@ -312,6 +316,12 @@ Agents you manage are now called sessions.
 - Settings > Daemon > Storage and `kaji daemon storage` show how much room Kaji takes on a computer and for what, and give back what deleted sessions left unused in the database.
 - A bot that chooses to stay silent no longer posts "[PASS]" or "NO_REPLY" into a group or a chat, alone or beside its answer.
 - The quick replies of the message box are your own list, in Settings > Prompts, and the same on the computer and the phone.
+- Kaji lets the display turn off again: the campus, the office, the city, the beach and the canvas of a swarm kept it on for as long as they were open, on a phone too.
+- A board that starts its cards by itself can rest at the hours you set in its settings, such as `22-6`; what runs goes on, and you can still start a card yourself. `kaji board autorun --pause` does the same.
+- A board can follow the issues of its repository on GitHub, GitLab or Gitea: open issues become cards that go to done and come back with them; if you allow it in the board's settings, a card that is done closes its issue and a card can open one, and it says so before. `kaji board issues` does the same.
+- Shell steps of a workflow take the values of variables, webhooks and earlier steps only as values, never as part of the command, and a bot takes each GitHub and Linear event once.
+- An open Kaji uses less of the processor: the portrait beside a page comes to rest after two seconds, and scenes slow down after a minute with nobody at the computer.
+- `/loop 10m Check the deploy` repeats a prompt in a session with any agent until a number of runs, a time or a condition such as "the deploy is live", with its progress and Stop above the message box, and `kaji loop` does the same from the terminal.
 
 ## 0.1.1 - 2026-12-25
 

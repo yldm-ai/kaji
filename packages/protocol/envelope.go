@@ -151,6 +151,12 @@ type ServerFeatures struct {
 	IssueCards bool `json:"issueCards,omitempty"`
 	// BoardProjects advertises the board.project.* requests.
 	BoardProjects bool `json:"boardProjects,omitempty"`
+	// BoardPause means a board can have hours in which it starts nothing (BoardAutoRunSetRequest.Pause).
+	BoardPause bool `json:"boardPause,omitempty"`
+	// BoardIssues advertises the board.issues.* requests and board.issue.open.request.
+	BoardIssues bool `json:"boardIssues,omitempty"`
+	// Loops advertises the schedule.loop.* requests and schedules that end on a condition (Schedule.Until).
+	Loops bool `json:"loops,omitempty"`
 	// SessionBrief advertises session.brief.request.
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// StoredRules advertises the rule.* requests: the daemon keeps the rules and gives them to every session it starts.
@@ -177,6 +183,8 @@ type ServerFeatures struct {
 	ImprovePrompts bool `json:"improvePrompts,omitempty"`
 	// TranslateReplies advertises session.metadata.translate.request.
 	TranslateReplies bool `json:"translateReplies,omitempty"`
+	// SuggestReplies advertises session.metadata.suggest_replies.request.
+	SuggestReplies bool `json:"suggestReplies,omitempty"`
 	// SwarmStatus advertises swarm.status.request and swarm.events.request.
 	SwarmStatus bool `json:"swarmStatus,omitempty"`
 	// McpDirectory advertises mcp_directory.search.request.

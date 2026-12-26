@@ -112,7 +112,7 @@ func View(cx *core.Scope, back func(*core.Scope) string, leave func()) core.Node
 	keys.BindAxis("look", "q", "e")
 	keys.WatchKeys(cx)
 	var elapsed, width, height float32
-	loop := gameloop.Loop{Rate: 30, OnDemand: true, MatchDisplayToRate: true, Update: func(dt time.Duration) {
+	loop := gameloop.Loop{Rate: 30, OnDemand: true, MatchDisplayToRate: true, AllowDisplaySleep: true, Update: func(dt time.Duration) {
 		keys.Step()
 		if keys.JustPressed("m") {
 			leave()
@@ -133,6 +133,7 @@ func View(cx *core.Scope, back func(*core.Scope) string, leave func()) core.Node
 		frame.Set(frame.GetUntracked() + 1)
 	}}
 	loop.Run(cx)
+	motion.RestWhileAway(cx, &loop)
 	var startYaw, startTilt float32
 	view := core.View{TestID: "beach-scene", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Overflow: core.Hidden}, OnPan: func(e core.PanEvent) {
 		if e.Phase == core.GestureBegan {

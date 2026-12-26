@@ -1734,7 +1734,9 @@ workspaceRestoredPartial:
 chatFindPlaceholder:
   message: Find in conversation…
 chatExportMarkdown:
-  message: Export conversation as Markdown
+  message: Copy conversation as Markdown
+chatSaveFile:
+  message: Save conversation as a file…
 chatExportedToast:
   message: Conversation Markdown copied to clipboard
 visualExpand:
@@ -2663,6 +2665,12 @@ boardModel:
   message: Model
 boardBaseBranch:
   message: Base branch
+boardPause:
+  message: "No automatic starts between"
+  description: "Field of the hours of the day in which the board's auto-run starts no card."
+boardPausedUntil:
+  message: "paused until {time}"
+  description: "Beside the auto-run switch while the board is in such hours; time is when they end."
 boardArchiveOnAccept:
   message: Archive the workspace when a card is accepted
 boardGithubProject:
@@ -2683,6 +2691,35 @@ boardCardAddToProject:
 boardCardByHand:
   message: "Start by hand"
   description: "Badge of a planned card that auto-run leaves to the user."
+boardIssues:
+  message: "Follow the repository's issues"
+  description: "Switch in the board's settings: open issues become cards."
+boardIssuesLabel:
+  message: "Only with this label"
+  description: "Field that narrows the issues a board follows to those with a label."
+boardIssuesWrite:
+  message: "Close an issue when its card is done, and open issues from cards"
+  description: "Switch that lets the board change the repository, which everybody there sees."
+boardIssuesSync:
+  message: "Look for new issues"
+  description: "Button that syncs the board with the issues it follows."
+boardIssuesFailed:
+  message: "The issues were not synced: {error}"
+boardIssuesMore:
+  message: "Only the newest open issues are here. A label narrows them down."
+  description: "Shown when a repository has more open issues than a board takes."
+boardCardClosesIssue:
+  message: "Closes {issue} when done"
+  description: "On a card: moving it to Done closes the issue in the repository; issue is its number, like #12."
+boardCardClosingIssue:
+  message: "Closing {issue}…"
+  description: "On a card that has just been moved to Done; issue is a number like #12."
+boardCardNewIssue:
+  message: "Open an issue"
+  description: "Menu item and button that open an issue in the repository from a card."
+boardCardNewIssueAsk:
+  message: "Everybody who sees the repository will see the title and text of this card."
+  description: "Question on the card before an issue is opened from it."
 sidebarActiveFirst:
   message: Active-first sort
 sidebarHideAutomation:
@@ -4043,6 +4080,10 @@ metadataRecaps:
   message: "Recap when you come back"
 metadataRecapsHint:
   message: "One or two sentences on where a session stands when you open it after it was quiet for five minutes"
+metadataSuggestReplies:
+  message: "Suggest replies"
+metadataSuggestRepliesHint:
+  message: "After each turn of the session on screen, up to three replies you may want to send. Each costs a small request; you pick and send them."
 metadataTitlesFollow:
   message: "Titles follow the conversation"
 metadataTitlesFollowHint:
@@ -5357,6 +5398,8 @@ quickRepliesEdit:
   message: "Edit quick replies…"
 quickRepliesHint:
   message: "One reply per line. Leave it empty for the built-in ones."
+suggestedReplies:
+  message: "Suggested replies"
 quickReplyContinue:
   message: "Continue"
 quickReplyGoAhead:
@@ -5647,6 +5690,41 @@ goalNeedsSession:
   message: Select a session to give it a goal
 goalNoAttachments:
   message: /goal does not take attachments
+loopTitle:
+  message: "Repeat a prompt"
+  description: "Title of the dialog that starts a loop: the session gets the same prompt again and again."
+loopFor:
+  message: "For at most"
+  description: "Field of the loop dialog: how long the loop runs at the longest, such as 2h."
+loopStart:
+  message: "Start loop"
+loopStop:
+  message: "Stop loop"
+  description: "Ends the loop; a run that is under way finishes."
+loopRuns:
+  message: "{count, plural, one {# run} other {# runs}}"
+  description: "How many runs a loop without a run limit had."
+loopRunsOf:
+  message: "{done} of {max} runs"
+  description: "How far a loop with a run limit is."
+loopCount:
+  message: "{count, plural, one {# loop} other {# loops}}"
+loopEnds:
+  message: "ends {time}"
+  description: "When a loop ends at the latest; follows other parts on one line."
+loopUntil:
+  message: "until {condition}"
+  description: "The condition, in the user's words, that ends a loop; follows other parts on one line."
+loopUntilExample:
+  message: "The deploy is live"
+  description: "Example of a condition in an empty field."
+loopNeedsSession:
+  message: "Select a session to repeat a prompt in it"
+loopNoAttachments:
+  message: "/loop does not take attachments"
+schedulesUntil:
+  message: "Until"
+  description: "Field with the condition, in the user's words, that ends a schedule or a loop."
 goalCommandUsage:
   message: "/goal <objective> sets a goal; /goal pause, resume or clear controls it"
 usageDurationDaysHours:
