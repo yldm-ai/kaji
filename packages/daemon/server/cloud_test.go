@@ -329,3 +329,23 @@ func TestPoolMakesANodeForWaitingWork(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A name that two projects share does not choose the image of a cloud node, whose machine would come with the tools of the wrong one.
+func TestCloudProjectByName(t *testing.T) {
+	d := startTestDaemon(t, t.TempDir())
+	for _, p := range []protocol.Project{{ID: "p1", Name: "api", Path: "/work/api"}, {ID: "p2", Name: "api", Path: "/old/api"}, {ID: "p3", Name: "web", Path: "/work/web"}} {
+		if _, err := d.store.SaveProject(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for ref, want := range map[string]string{"web": "/work/web", "p2": "/old/api", "/work/api": "/work/api"} {
+		if got, err := d.cloudProject(ref, ""); err != nil || got != want {
+			t.Errorf("%q = %q, %v, want %q", ref, got, err, want)
+		}
+	}
+	for _, ref := range []string{"api", "attic"} {
+		if got, err := d.cloudProject(ref, ""); err == nil {
+			t.Errorf("%q = %q", ref, got)
+		}
+	}
+}
