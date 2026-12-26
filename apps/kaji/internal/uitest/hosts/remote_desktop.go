@@ -37,6 +37,7 @@ type fakeHostScreen struct {
 	// fitted is where the light window is while it has the shape of a client's screen; noWindow leaves none in front.
 	fitted   image.Rectangle
 	noWindow bool
+	drains   int
 }
 
 // FitWindow gives the light window a shape of w by h, 440 points tall at most.
@@ -171,6 +172,26 @@ func (f *fakeHostScreen) all() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.input...)
+}
+
+// drain waits until every input sent so far is in: they come in order, so once one more is there, none is on its way.
+func (f *fakeHostScreen) drain(t *testing.T, ui *nsgotest.App, app *state.AppState) {
+	t.Helper()
+	f.mu.Lock()
+	f.drains++
+	last := fmt.Sprintf("drained %d", f.drains)
+	f.mu.Unlock()
+	ui.Post(func() {
+		app.RemoteDesktop.Send(protocol.RemoteDesktopInput{Kind: protocol.RemoteInputText, Text: last})
+	})
+	f.waitInput(t, ui, "type "+last)
+}
+
+// clear forgets the inputs so far, also those still on their way.
+func (f *fakeHostScreen) clear(t *testing.T, ui *nsgotest.App, app *state.AppState) {
+	t.Helper()
+	f.drain(t, ui, app)
+	f.reset()
 }
 
 func (f *fakeHostScreen) reset() {
@@ -516,7 +537,7 @@ func RemoteDesktopFromPhone(t *testing.T) {
 	wide := func() core.Points { return ui.Find("id:remote-desktop-frame").Frame.Size.Width }
 	left := func() core.Points { return ui.Find("id:remote-desktop-frame").Frame.Origin.X }
 	fits := wide()
-	screen.reset()
+	screen.clear(t, ui, app)
 	slide(mid, 80, core.Point{X: -80, Y: -30}, core.Point{X: 80, Y: -30})
 	zoomed := wide()
 	if zoomed < fits*2 {
@@ -552,6 +573,47 @@ func RemoteDesktopFromPhone(t *testing.T) {
 	if all := screen.all(); !strings.Contains(strings.Join(all, "|"), " left|") {
 		t.Fatalf("no move during the drag held the button: %q", all)
 	}
+
+	// As a trackpad the screen moves the pointer from where it is, and a tap clicks there, wherever the finger is.
+	ui.Press("id:remote-desktop-trackpad")
+	ui.Settle()
+	shotBothThemes(t, ui, app, ui, "remote-desktop-phone-trackpad")
+	lastMove := func() (x, y int) {
+		for _, in := range screen.all() {
+			if strings.HasPrefix(in, "move ") {
+				_, _ = fmt.Sscanf(in, "move %d,%d", &x, &y)
+			}
+		}
+		return x, y
+	}
+	screen.clear(t, ui, app)
+	f := ui.Touch(area, mid)
+	f.Move(core.Point{X: mid.X + 60, Y: mid.Y + 20})
+	f.Lift()
+	screen.waitInput(t, ui, "move ")
+	screen.drain(t, ui, app)
+	x, y := lastMove()
+	screen.reset()
+	ui.Touch(area, core.Point{X: mid.X - 90, Y: mid.Y - 40}).Lift()
+	screen.waitInput(t, ui, "click left 1")
+	if cx, cy := lastMove(); cx != x || cy != y {
+		t.Fatalf("a tap clicked at %d,%d, away from the pointer at %d,%d", cx, cy, x, y)
+	}
+	if app.RemoteDesktop.Touch.GetUntracked() != state.RemoteTouchPad {
+		t.Fatal("the trackpad is not chosen")
+	}
+
+	// Full screen leaves the picture alone with a button to come back, on the same stream.
+	height := ui.Find(area).Frame.Size.Height
+	ui.Press("id:remote-desktop-full")
+	ui.WaitForGone("id:remote-desktop-keyboard", 3*time.Second)
+	ui.Settle()
+	if full := ui.Find(area).Frame.Size.Height; full <= height+60 || full < 840 {
+		t.Fatalf("the picture has %v of the screen's height in full screen, and %v before", full, height)
+	}
+	shotBothThemes(t, ui, app, ui, "remote-desktop-phone-full")
+	ui.Press("id:remote-desktop-full-leave")
+	ui.WaitFor("id:remote-desktop-keyboard", 3*time.Second)
 
 	// The key bar types text and sends shortcuts with a held modifier.
 	ui.Press("id:remote-desktop-keyboard")

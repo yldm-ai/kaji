@@ -19,6 +19,10 @@ func ReadAloud(t *testing.T) {
 	if !fixture.Headless() {
 		t.Skip("a device would speak out loud")
 	}
+	// A key that is there for something else must not send the replies to a voice service. No request could leave this computer.
+	for k, v := range map[string]string{"OPENAI_API_KEY": "for-an-agent", "OPENAI_BASE_URL": "http://127.0.0.1:1", "OPENAI_TTS_BASE_URL": "", "KAJI_VOICE_TTS_PROVIDER": ""} {
+		t.Setenv(k, v)
+	}
 	t.Run("desktop", func(t *testing.T) {
 		// Both turns fit into this window, with the buttons of their replies.
 		app, d := fixture.StartTestApp(t, 1280, 2600, nsgotest.Environment(core.Environment{Locale: "en", Speak: true}))

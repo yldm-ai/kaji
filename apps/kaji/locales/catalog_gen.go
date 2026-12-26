@@ -701,6 +701,9 @@ var Parameters = map[string][]string{
 	"ChatTurnCost":                      {"cost"},
 	"ExplorerEntryActions":              {"name"},
 	"RemoteDesktopDisplay":              {"n"},
+	"RemoteDesktopClipTake":             {"host"},
+	"RemoteDesktopClipGive":             {"host"},
+	"RemoteDesktopClipGiven":            {"host"},
 	"RemoteDesktopLocked":               {"host"},
 	"RemoteDesktopNoScreenSharing":      {"host"},
 	"RemoteDesktopTransferProgress":     {"done", "total"},
@@ -856,6 +859,7 @@ var Parameters = map[string][]string{
 	"CloudflareNotKept":                 {"reason"},
 	"CloudflareNotForgotten":            {"reason"},
 	"CloudflareNotRead":                 {"reason"},
+	"CallPanel":                         {"name"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -1391,6 +1395,9 @@ type Translation struct {
 	ChatTurnCost                      func(cost string) string
 	ExplorerEntryActions              func(name string) string
 	RemoteDesktopDisplay              func(n string) string
+	RemoteDesktopClipTake             func(host string) string
+	RemoteDesktopClipGive             func(host string) string
+	RemoteDesktopClipGiven            func(host string) string
 	RemoteDesktopLocked               func(host string) string
 	RemoteDesktopNoScreenSharing      func(host string) string
 	RemoteDesktopTransferProgress     func(done string, total string) string
@@ -1546,6 +1553,7 @@ type Translation struct {
 	CloudflareNotKept                 func(reason string) string
 	CloudflareNotForgotten            func(reason string) string
 	CloudflareNotRead                 func(reason string) string
+	CallPanel                         func(name string) string
 }
 
 var supplyMu sync.Mutex
@@ -1866,6 +1874,7 @@ const (
 	textProjectsPath
 	textProjectsName
 	textProjectsWorktreeSetup
+	textProjectsUseSetup
 	textProjectsSharedPaths
 	textProjectsCleanup
 	textProjectsCleanupInherit
@@ -1920,6 +1929,8 @@ const (
 	textTerminalCursorBar
 	textTerminalCursorUnderline
 	textTerminalCursorBlink
+	textTerminalContrast
+	textTerminalContrastOff
 	textTerminalImport
 	textTerminalImportDetail
 	textSettingsShowWorkspaceTabs
@@ -2183,6 +2194,8 @@ const (
 	textRewindDoneConversation
 	textRewindDoneFiles
 	textRewindDoneBoth
+	textRewindUndoFiles
+	textRewindFilesUndone
 	textSubagentsTitle
 	textModelBrowserTitle
 	textModelBrowserPlaceholder
@@ -3915,6 +3928,7 @@ const (
 	textLoopNeedsSession
 	textLoopNoAttachments
 	textSchedulesUntil
+	textHomeStartInPlace
 	textGoalCommandUsage
 	textShellUndo
 	textShellAboutKaji
@@ -4369,7 +4383,14 @@ const (
 	textRemoteDesktopModeScroll
 	textRemoteDesktopScroll
 	textRemoteDesktopDrag
+	textRemoteDesktopModeTrackpad
+	textRemoteDesktopTrackpad
 	textRemoteDesktopOptions
+	textRemoteDesktopClipTaken
+	textRemoteDesktopClipEmpty
+	textRemoteDesktopFull
+	textRemoteDesktopFullLeave
+	textRemoteDesktopSaving
 	textRemoteDesktopSound
 	textRemoteDesktopSharp
 	textRemoteDesktopPrivate
@@ -4388,6 +4409,7 @@ const (
 	textRemoteDesktopSearch
 	textRemoteDesktopDismiss
 	textRemoteDesktopConnecting
+	textRemoteDesktopReconnecting
 	textRemoteDesktopUnlockHint
 	textRemoteDesktopUnlockRefused
 	textRemoteDesktopUnlockUser
@@ -5641,6 +5663,14 @@ const (
 	textModelAll
 	textModelFavoriteAdd
 	textModelFavoriteRemove
+	textCallStart
+	textCallConnecting
+	textCallHangUp
+	textCallSpeakerOff
+	textCallSpeakerOn
+	textCallMicOff
+	textCallMicOn
+	textCallHasMicrophone
 	numTexts
 )
 
@@ -5959,6 +5989,7 @@ var keyOfText = [numTexts]string{
 	"projectsPath",
 	"projectsName",
 	"projectsWorktreeSetup",
+	"projectsUseSetup",
 	"projectsSharedPaths",
 	"projectsCleanup",
 	"projectsCleanupInherit",
@@ -6013,6 +6044,8 @@ var keyOfText = [numTexts]string{
 	"terminalCursorBar",
 	"terminalCursorUnderline",
 	"terminalCursorBlink",
+	"terminalContrast",
+	"terminalContrastOff",
 	"terminalImport",
 	"terminalImportDetail",
 	"settingsShowWorkspaceTabs",
@@ -6276,6 +6309,8 @@ var keyOfText = [numTexts]string{
 	"rewindDoneConversation",
 	"rewindDoneFiles",
 	"rewindDoneBoth",
+	"rewindUndoFiles",
+	"rewindFilesUndone",
 	"subagentsTitle",
 	"modelBrowserTitle",
 	"modelBrowserPlaceholder",
@@ -8008,6 +8043,7 @@ var keyOfText = [numTexts]string{
 	"loopNeedsSession",
 	"loopNoAttachments",
 	"schedulesUntil",
+	"homeStartInPlace",
 	"goalCommandUsage",
 	"shellUndo",
 	"shellAboutKaji",
@@ -8462,7 +8498,14 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopModeScroll",
 	"remoteDesktopScroll",
 	"remoteDesktopDrag",
+	"remoteDesktopModeTrackpad",
+	"remoteDesktopTrackpad",
 	"remoteDesktopOptions",
+	"remoteDesktopClipTaken",
+	"remoteDesktopClipEmpty",
+	"remoteDesktopFull",
+	"remoteDesktopFullLeave",
+	"remoteDesktopSaving",
 	"remoteDesktopSound",
 	"remoteDesktopSharp",
 	"remoteDesktopPrivate",
@@ -8481,6 +8524,7 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopSearch",
 	"remoteDesktopDismiss",
 	"remoteDesktopConnecting",
+	"remoteDesktopReconnecting",
 	"remoteDesktopUnlockHint",
 	"remoteDesktopUnlockRefused",
 	"remoteDesktopUnlockUser",
@@ -9734,6 +9778,14 @@ var keyOfText = [numTexts]string{
 	"modelAll",
 	"modelFavoriteAdd",
 	"modelFavoriteRemove",
+	"callStart",
+	"callConnecting",
+	"callHangUp",
+	"callSpeakerOff",
+	"callSpeakerOn",
+	"callMicOff",
+	"callMicOn",
+	"callHasMicrophone",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -10050,6 +10102,7 @@ Select a project
 Directory path
 Name
 Worktree setup command
+Use this command
 Shared directories
 Workspace cleanup
 Use global rules
@@ -10104,6 +10157,8 @@ Block
 Bar
 Underline
 Blinking cursor
+Minimum contrast
+As programs choose
 Import from another terminal
 Takes its font, cursor and, from Ghostty, its theme
 Workspace tabs
@@ -10367,6 +10422,8 @@ The files stay: this message was sent into a running turn
 Rewound the conversation
 Rewound the files
 Rewound the conversation and files
+Undo files
+The files are as they were before
 Subagents
 Model Browser
 Search models across all providers…
@@ -12099,6 +12156,7 @@ The deploy is live
 Select a session to repeat a prompt in it
 /loop does not take attachments
 Until
+Start without a worktree
 /goal <objective> sets a goal; /goal pause, resume or clear controls it
 Undo
 About Kaji
@@ -12553,7 +12611,14 @@ Drag mode: dragging holds the mouse button
 Scroll mode: dragging scrolls
 Scroll
 Drag
+Trackpad mode: a finger moves the pointer, a tap clicks where it is
+Trackpad
 Picture options
+Copied
+There is no text or picture on this clipboard
+Full screen
+Leave full screen
+Use less data
 Sound
 Stay sharp on a slow connection
 Hide the screen at the computer
@@ -12572,6 +12637,7 @@ Switch app
 Search
 Dismiss
 Connecting…
+Reconnecting…
 Unlock it with an account of that computer. The password goes only there and is not saved.
 The user name or the password is wrong.
 User name
@@ -13825,6 +13891,14 @@ Favorites
 All models
 Add to favorites
 Remove from favorites
+Call
+Connecting…
+Hang up
+Turn speaker off
+Turn speaker on
+Mute microphone
+Unmute microphone
+The voice call is using the microphone
 `)
 
 // textsJa are the messages without arguments in ja, one a line.
@@ -14141,6 +14215,7 @@ kaji.yaml のスクリプトを読み込めませんでした
 ディレクトリパス
 名前
 Worktree セットアップコマンド
+このコマンドを使う
 共有ディレクトリ
 ワークスペースのクリーンアップ
 全体のルールを使用
@@ -14195,6 +14270,8 @@ Kaji
 縦棒
 下線
 カーソルを点滅
+最小コントラスト
+プログラムのまま
 ほかのターミナルから読み込む
 フォントとカーソル、Ghostty ではテーマも読み込みます
 ワークスペースのタブ
@@ -14458,6 +14535,8 @@ Kaji を終了
 会話を巻き戻しました
 ファイルを巻き戻しました
 会話とファイルを巻き戻しました
+ファイルを元に戻す
+ファイルを巻き戻し前に戻しました
 サブエージェント
 モデルブラウザー
 全プロバイダーからモデルを検索…
@@ -16190,6 +16269,7 @@ Kaji が予期せず終了したため、このターンは完了していませ
 プロンプトを繰り返すセッションを選択してください
 /loop には添付ファイルを付けられません
 終了条件
+ワークツリーなしで開始
 /goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します
 元に戻す
 Kaji について
@@ -16644,7 +16724,14 @@ URL をコピー
 スクロールモード：ドラッグでスクロールします
 スクロール
 ドラッグ
+トラックパッドモード：指でポインタを動かし、タップでその位置をクリックします
+トラックパッド
 画面のオプション
+コピーしました
+このクリップボードにはテキストも画像もありません
+全画面
+全画面を終了
+データ通信量を減らす
 サウンド
 回線が遅くても鮮明さを保つ
 相手のコンピュータの画面を隠す
@@ -16663,6 +16750,7 @@ URL をコピー
 検索
 閉じる
 接続中…
+再接続中…
 そのコンピュータのアカウントでロックを解除します。パスワードはそのコンピュータにだけ送られ、保存されません。
 ユーザ名またはパスワードが違います。
 ユーザ名
@@ -17916,6 +18004,14 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 すべてのモデル
 お気に入りに追加
 お気に入りから削除
+通話
+接続中…
+通話を終了
+スピーカーをオフ
+スピーカーをオン
+マイクをミュート
+マイクのミュートを解除
+音声通話がマイクを使用中です
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -18232,6 +18328,7 @@ Pull Request
 目录路径
 名称
 Worktree 初始化命令
+使用此命令
 共享目录
 工作区清理
 使用全局规则
@@ -18286,6 +18383,8 @@ Kaji
 竖线
 下划线
 光标闪烁
+最小对比度
+保持程序的颜色
 从其他终端导入
 导入字体和光标；Ghostty 还会导入配色
 工作区标签行
@@ -18549,6 +18648,8 @@ commit: 需要提交尾注（commit trailers），目前不会筛选任何内容
 已回退对话
 已回退文件
 已回退对话与文件
+恢复文件
+文件已恢复到回退之前
 子智能体
 模型浏览器
 跨提供商搜索模型名称或 ID…
@@ -20281,6 +20382,7 @@ Kaji 意外退出，这一轮没有做完
 先选择一个会话再重复提示词
 /loop 不能带附件
 结束条件
+不用 worktree 启动
 /goal <目标> 设置目标；/goal pause、resume 或 clear 控制目标
 撤销
 关于 Kaji
@@ -20735,7 +20837,14 @@ Webhook 地址
 滚动模式：拖动即滚动
 滚动
 拖拽
+触控板模式：手指移动指针，轻点即在指针处点击
+触控板
 画面选项
+已复制
+本机剪贴板里没有文字或图片
+全屏
+退出全屏
+节省流量
 声音
 网络慢时保持清晰
 遮住那台电脑的屏幕
@@ -20754,6 +20863,7 @@ Webhook 地址
 搜索
 关闭提示
 正在连接…
+正在重新连接…
 用那台电脑上的账户解锁。密码只发给那台电脑，不会保存。
 用户名或密码不正确。
 用户名
@@ -22007,6 +22117,14 @@ CPU 上限
 全部模型
 添加到收藏
 从收藏中移除
+语音通话
+正在接通…
+挂断
+关闭扬声器
+打开扬声器
+麦克风静音
+取消麦克风静音
+语音通话正在使用麦克风
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -22608,6 +22726,9 @@ func init() {
 		i18n.MessageSpec{Key: "chatTurnCost", Params: []i18n.Param{{Name: "cost", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerEntryActions", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopDisplay", Params: []i18n.Param{{Name: "n", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteDesktopClipTake", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteDesktopClipGive", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteDesktopClipGiven", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopLocked", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopNoScreenSharing", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopTransferProgress", Params: []i18n.Param{{Name: "done", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
@@ -22763,6 +22884,7 @@ func init() {
 		i18n.MessageSpec{Key: "cloudflareNotKept", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "cloudflareNotForgotten", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "cloudflareNotRead", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "callPanel", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 	)
 }
 
@@ -24377,6 +24499,15 @@ func Supply(lang string, t Translation) {
 	if t.RemoteDesktopDisplay != nil {
 		s.RemoteDesktopDisplay = t.RemoteDesktopDisplay
 	}
+	if t.RemoteDesktopClipTake != nil {
+		s.RemoteDesktopClipTake = t.RemoteDesktopClipTake
+	}
+	if t.RemoteDesktopClipGive != nil {
+		s.RemoteDesktopClipGive = t.RemoteDesktopClipGive
+	}
+	if t.RemoteDesktopClipGiven != nil {
+		s.RemoteDesktopClipGiven = t.RemoteDesktopClipGiven
+	}
 	if t.RemoteDesktopLocked != nil {
 		s.RemoteDesktopLocked = t.RemoteDesktopLocked
 	}
@@ -24841,6 +24972,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.CloudflareNotRead != nil {
 		s.CloudflareNotRead = t.CloudflareNotRead
+	}
+	if t.CallPanel != nil {
+		s.CallPanel = t.CallPanel
 	}
 	next[lang] = s
 	supplied.Store(&next)
@@ -32316,6 +32450,13 @@ func ProjectsWorktreeSetup(cx *core.Scope) string { return textFor(cx, textProje
 // ProjectsWorktreeSetup is the package's ProjectsWorktreeSetup in the language of msgs.
 func (msgs Messages) ProjectsWorktreeSetup() string { return msgs.text(textProjectsWorktreeSetup) }
 
+// ProjectsUseSetup says "Use this command"
+// in the language the app shows under cx.
+func ProjectsUseSetup(cx *core.Scope) string { return textFor(cx, textProjectsUseSetup) }
+
+// ProjectsUseSetup is the package's ProjectsUseSetup in the language of msgs.
+func (msgs Messages) ProjectsUseSetup() string { return msgs.text(textProjectsUseSetup) }
+
 // ProjectsSharedPaths says "Shared directories"
 // in the language the app shows under cx.
 func ProjectsSharedPaths(cx *core.Scope) string { return textFor(cx, textProjectsSharedPaths) }
@@ -32697,6 +32838,20 @@ func TerminalCursorBlink(cx *core.Scope) string { return textFor(cx, textTermina
 
 // TerminalCursorBlink is the package's TerminalCursorBlink in the language of msgs.
 func (msgs Messages) TerminalCursorBlink() string { return msgs.text(textTerminalCursorBlink) }
+
+// TerminalContrast says "Minimum contrast"
+// in the language the app shows under cx.
+func TerminalContrast(cx *core.Scope) string { return textFor(cx, textTerminalContrast) }
+
+// TerminalContrast is the package's TerminalContrast in the language of msgs.
+func (msgs Messages) TerminalContrast() string { return msgs.text(textTerminalContrast) }
+
+// TerminalContrastOff says "As programs choose"
+// in the language the app shows under cx.
+func TerminalContrastOff(cx *core.Scope) string { return textFor(cx, textTerminalContrastOff) }
+
+// TerminalContrastOff is the package's TerminalContrastOff in the language of msgs.
+func (msgs Messages) TerminalContrastOff() string { return msgs.text(textTerminalContrastOff) }
 
 // TerminalImport says "Import from another terminal"
 // in the language the app shows under cx.
@@ -36274,6 +36429,20 @@ func RewindDoneBoth(cx *core.Scope) string { return textFor(cx, textRewindDoneBo
 
 // RewindDoneBoth is the package's RewindDoneBoth in the language of msgs.
 func (msgs Messages) RewindDoneBoth() string { return msgs.text(textRewindDoneBoth) }
+
+// RewindUndoFiles says "Undo files"
+// in the language the app shows under cx.
+func RewindUndoFiles(cx *core.Scope) string { return textFor(cx, textRewindUndoFiles) }
+
+// RewindUndoFiles is the package's RewindUndoFiles in the language of msgs.
+func (msgs Messages) RewindUndoFiles() string { return msgs.text(textRewindUndoFiles) }
+
+// RewindFilesUndone says "The files are as they were before"
+// in the language the app shows under cx.
+func RewindFilesUndone(cx *core.Scope) string { return textFor(cx, textRewindFilesUndone) }
+
+// RewindFilesUndone is the package's RewindFilesUndone in the language of msgs.
+func (msgs Messages) RewindFilesUndone() string { return msgs.text(textRewindFilesUndone) }
 
 // SubagentsTitle says "Subagents"
 // in the language the app shows under cx.
@@ -65239,6 +65408,15 @@ func SchedulesUntil(cx *core.Scope) string { return textFor(cx, textSchedulesUnt
 // SchedulesUntil is the package's SchedulesUntil in the language of msgs.
 func (msgs Messages) SchedulesUntil() string { return msgs.text(textSchedulesUntil) }
 
+// HomeStartInPlace says "Start without a worktree"
+// in the language the app shows under cx.
+//
+// Beside Try again when the worktree of a new task could not be made: the task then works in the folder of the project itself.
+func HomeStartInPlace(cx *core.Scope) string { return textFor(cx, textHomeStartInPlace) }
+
+// HomeStartInPlace is the package's HomeStartInPlace in the language of msgs.
+func (msgs Messages) HomeStartInPlace() string { return msgs.text(textHomeStartInPlace) }
+
 // GoalCommandUsage says "/goal <objective> sets a goal; /goal pause, resume or clear controls it"
 // in the language the app shows under cx.
 func GoalCommandUsage(cx *core.Scope) string { return textFor(cx, textGoalCommandUsage) }
@@ -72445,12 +72623,206 @@ func RemoteDesktopDrag(cx *core.Scope) string { return textFor(cx, textRemoteDes
 // RemoteDesktopDrag is the package's RemoteDesktopDrag in the language of msgs.
 func (msgs Messages) RemoteDesktopDrag() string { return msgs.text(textRemoteDesktopDrag) }
 
+// RemoteDesktopModeTrackpad says "Trackpad mode: a finger moves the pointer, a tap clicks where it is"
+// in the language the app shows under cx.
+func RemoteDesktopModeTrackpad(cx *core.Scope) string {
+	return textFor(cx, textRemoteDesktopModeTrackpad)
+}
+
+// RemoteDesktopModeTrackpad is the package's RemoteDesktopModeTrackpad in the language of msgs.
+func (msgs Messages) RemoteDesktopModeTrackpad() string {
+	return msgs.text(textRemoteDesktopModeTrackpad)
+}
+
+// RemoteDesktopTrackpad says "Trackpad"
+// in the language the app shows under cx.
+func RemoteDesktopTrackpad(cx *core.Scope) string { return textFor(cx, textRemoteDesktopTrackpad) }
+
+// RemoteDesktopTrackpad is the package's RemoteDesktopTrackpad in the language of msgs.
+func (msgs Messages) RemoteDesktopTrackpad() string { return msgs.text(textRemoteDesktopTrackpad) }
+
 // RemoteDesktopOptions says "Picture options"
 // in the language the app shows under cx.
 func RemoteDesktopOptions(cx *core.Scope) string { return textFor(cx, textRemoteDesktopOptions) }
 
 // RemoteDesktopOptions is the package's RemoteDesktopOptions in the language of msgs.
 func (msgs Messages) RemoteDesktopOptions() string { return msgs.text(textRemoteDesktopOptions) }
+
+// RemoteDesktopClipTake says "Copy from {host}"
+// in the language the app shows under cx.
+func RemoteDesktopClipTake(cx *core.Scope, host string) string {
+	return For(cx).RemoteDesktopClipTake(host)
+}
+
+// RemoteDesktopClipTake is the package's RemoteDesktopClipTake in the language of msgs.
+func (msgs Messages) RemoteDesktopClipTake(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteDesktopClipTake(host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteDesktopClipTake", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteDesktopClipTake; f != nil {
+					return f(host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteDesktopClipTake", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteDesktopClipTake; f != nil {
+					return f(host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Copy from " + msgs.arg(host)
+		case "ja":
+			return host + "からコピー"
+		case "zh-Hans":
+			return "从 " + host + " 复制"
+		}
+	}
+}
+
+// RemoteDesktopClipGive says "Send this clipboard to {host}"
+// in the language the app shows under cx.
+func RemoteDesktopClipGive(cx *core.Scope, host string) string {
+	return For(cx).RemoteDesktopClipGive(host)
+}
+
+// RemoteDesktopClipGive is the package's RemoteDesktopClipGive in the language of msgs.
+func (msgs Messages) RemoteDesktopClipGive(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteDesktopClipGive(host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteDesktopClipGive", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteDesktopClipGive; f != nil {
+					return f(host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteDesktopClipGive", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteDesktopClipGive; f != nil {
+					return f(host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Send this clipboard to " + msgs.arg(host)
+		case "ja":
+			return "このクリップボードを" + host + "に送る"
+		case "zh-Hans":
+			return "把本机剪贴板发到 " + host
+		}
+	}
+}
+
+// RemoteDesktopClipTaken says "Copied"
+// in the language the app shows under cx.
+func RemoteDesktopClipTaken(cx *core.Scope) string { return textFor(cx, textRemoteDesktopClipTaken) }
+
+// RemoteDesktopClipTaken is the package's RemoteDesktopClipTaken in the language of msgs.
+func (msgs Messages) RemoteDesktopClipTaken() string { return msgs.text(textRemoteDesktopClipTaken) }
+
+// RemoteDesktopClipGiven says "On {host}'s clipboard. Paste it there."
+// in the language the app shows under cx.
+func RemoteDesktopClipGiven(cx *core.Scope, host string) string {
+	return For(cx).RemoteDesktopClipGiven(host)
+}
+
+// RemoteDesktopClipGiven is the package's RemoteDesktopClipGiven in the language of msgs.
+func (msgs Messages) RemoteDesktopClipGiven(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteDesktopClipGiven(host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteDesktopClipGiven", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteDesktopClipGiven; f != nil {
+					return f(host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteDesktopClipGiven", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteDesktopClipGiven; f != nil {
+					return f(host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "On " + msgs.arg(host) + "'s clipboard. Paste it there."
+		case "ja":
+			return host + "のクリップボードに入れました。向こうでペーストしてください。"
+		case "zh-Hans":
+			return "已放到 " + host + " 的剪贴板，可在那边粘贴。"
+		}
+	}
+}
+
+// RemoteDesktopClipEmpty says "There is no text or picture on this clipboard"
+// in the language the app shows under cx.
+func RemoteDesktopClipEmpty(cx *core.Scope) string { return textFor(cx, textRemoteDesktopClipEmpty) }
+
+// RemoteDesktopClipEmpty is the package's RemoteDesktopClipEmpty in the language of msgs.
+func (msgs Messages) RemoteDesktopClipEmpty() string { return msgs.text(textRemoteDesktopClipEmpty) }
+
+// RemoteDesktopFull says "Full screen"
+// in the language the app shows under cx.
+func RemoteDesktopFull(cx *core.Scope) string { return textFor(cx, textRemoteDesktopFull) }
+
+// RemoteDesktopFull is the package's RemoteDesktopFull in the language of msgs.
+func (msgs Messages) RemoteDesktopFull() string { return msgs.text(textRemoteDesktopFull) }
+
+// RemoteDesktopFullLeave says "Leave full screen"
+// in the language the app shows under cx.
+func RemoteDesktopFullLeave(cx *core.Scope) string { return textFor(cx, textRemoteDesktopFullLeave) }
+
+// RemoteDesktopFullLeave is the package's RemoteDesktopFullLeave in the language of msgs.
+func (msgs Messages) RemoteDesktopFullLeave() string { return msgs.text(textRemoteDesktopFullLeave) }
+
+// RemoteDesktopSaving says "Use less data"
+// in the language the app shows under cx.
+func RemoteDesktopSaving(cx *core.Scope) string { return textFor(cx, textRemoteDesktopSaving) }
+
+// RemoteDesktopSaving is the package's RemoteDesktopSaving in the language of msgs.
+func (msgs Messages) RemoteDesktopSaving() string { return msgs.text(textRemoteDesktopSaving) }
 
 // RemoteDesktopSound says "Sound"
 // in the language the app shows under cx.
@@ -72589,6 +72961,19 @@ func RemoteDesktopConnecting(cx *core.Scope) string { return textFor(cx, textRem
 
 // RemoteDesktopConnecting is the package's RemoteDesktopConnecting in the language of msgs.
 func (msgs Messages) RemoteDesktopConnecting() string { return msgs.text(textRemoteDesktopConnecting) }
+
+// RemoteDesktopReconnecting says "Reconnecting…"
+// in the language the app shows under cx.
+//
+// Shown over the last picture of another computer's screen while the app connects to it again by itself.
+func RemoteDesktopReconnecting(cx *core.Scope) string {
+	return textFor(cx, textRemoteDesktopReconnecting)
+}
+
+// RemoteDesktopReconnecting is the package's RemoteDesktopReconnecting in the language of msgs.
+func (msgs Messages) RemoteDesktopReconnecting() string {
+	return msgs.text(textRemoteDesktopReconnecting)
+}
 
 // RemoteDesktopLocked says "{host} is locked"
 // in the language the app shows under cx.
@@ -90507,6 +90892,111 @@ func (msgs Messages) CloudflareNotRead(reason string) string {
 		}
 	}
 }
+
+// CallStart says "Call"
+// in the language the app shows under cx.
+//
+// Accessible name and tooltip of the button in a chat's header that starts a voice call with the session's agent.
+func CallStart(cx *core.Scope) string { return textFor(cx, textCallStart) }
+
+// CallStart is the package's CallStart in the language of msgs.
+func (msgs Messages) CallStart() string { return msgs.text(textCallStart) }
+
+// CallPanel says "Call with {name}"
+// in the language the app shows under cx.
+//
+// Accessible name of the panel of a voice call; name is the session or the bot.
+func CallPanel(cx *core.Scope, name string) string { return For(cx).CallPanel(name) }
+
+// CallPanel is the package's CallPanel in the language of msgs.
+func (msgs Messages) CallPanel(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CallPanel(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "callPanel", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].CallPanel; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "callPanel", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].CallPanel; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Call with " + msgs.arg(name)
+		case "ja":
+			return name + " との通話"
+		case "zh-Hans":
+			return "与 " + name + " 的通话"
+		}
+	}
+}
+
+// CallConnecting says "Connecting…"
+// in the language the app shows under cx.
+func CallConnecting(cx *core.Scope) string { return textFor(cx, textCallConnecting) }
+
+// CallConnecting is the package's CallConnecting in the language of msgs.
+func (msgs Messages) CallConnecting() string { return msgs.text(textCallConnecting) }
+
+// CallHangUp says "Hang up"
+// in the language the app shows under cx.
+func CallHangUp(cx *core.Scope) string { return textFor(cx, textCallHangUp) }
+
+// CallHangUp is the package's CallHangUp in the language of msgs.
+func (msgs Messages) CallHangUp() string { return msgs.text(textCallHangUp) }
+
+// CallSpeakerOff says "Turn speaker off"
+// in the language the app shows under cx.
+func CallSpeakerOff(cx *core.Scope) string { return textFor(cx, textCallSpeakerOff) }
+
+// CallSpeakerOff is the package's CallSpeakerOff in the language of msgs.
+func (msgs Messages) CallSpeakerOff() string { return msgs.text(textCallSpeakerOff) }
+
+// CallSpeakerOn says "Turn speaker on"
+// in the language the app shows under cx.
+func CallSpeakerOn(cx *core.Scope) string { return textFor(cx, textCallSpeakerOn) }
+
+// CallSpeakerOn is the package's CallSpeakerOn in the language of msgs.
+func (msgs Messages) CallSpeakerOn() string { return msgs.text(textCallSpeakerOn) }
+
+// CallMicOff says "Mute microphone"
+// in the language the app shows under cx.
+func CallMicOff(cx *core.Scope) string { return textFor(cx, textCallMicOff) }
+
+// CallMicOff is the package's CallMicOff in the language of msgs.
+func (msgs Messages) CallMicOff() string { return msgs.text(textCallMicOff) }
+
+// CallMicOn says "Unmute microphone"
+// in the language the app shows under cx.
+func CallMicOn(cx *core.Scope) string { return textFor(cx, textCallMicOn) }
+
+// CallMicOn is the package's CallMicOn in the language of msgs.
+func (msgs Messages) CallMicOn() string { return msgs.text(textCallMicOn) }
+
+// CallHasMicrophone says "The voice call is using the microphone"
+// in the language the app shows under cx.
+func CallHasMicrophone(cx *core.Scope) string { return textFor(cx, textCallHasMicrophone) }
+
+// CallHasMicrophone is the package's CallHasMicrophone in the language of msgs.
+func (msgs Messages) CallHasMicrophone() string { return msgs.text(textCallHasMicrophone) }
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {

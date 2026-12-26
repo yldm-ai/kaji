@@ -859,6 +859,8 @@ projectsName:
   message: Name
 projectsWorktreeSetup:
   message: Worktree setup command
+projectsUseSetup:
+  message: Use this command
 projectsSharedPaths:
   message: Shared directories
 projectsCleanup:
@@ -967,6 +969,10 @@ terminalCursorUnderline:
   message: "Underline"
 terminalCursorBlink:
   message: "Blinking cursor"
+terminalContrast:
+  message: "Minimum contrast"
+terminalContrastOff:
+  message: "As programs choose"
 terminalImport:
   message: "Import from another terminal"
 terminalImportDetail:
@@ -1555,6 +1561,10 @@ rewindDoneFiles:
   message: "Rewound the files"
 rewindDoneBoth:
   message: "Rewound the conversation and files"
+rewindUndoFiles:
+  message: "Undo files"
+rewindFilesUndone:
+  message: "The files are as they were before"
 subagentsTitle:
   message: Subagents
 modelBrowserTitle:
@@ -5753,6 +5763,9 @@ loopNoAttachments:
 schedulesUntil:
   message: "Until"
   description: "Field with the condition, in the user's words, that ends a schedule or a loop."
+homeStartInPlace:
+  message: "Start without a worktree"
+  description: "Beside Try again when the worktree of a new task could not be made: the task then works in the folder of the project itself."
 goalCommandUsage:
   message: "/goal <objective> sets a goal; /goal pause, resume or clear controls it"
 usageDurationDaysHours:
@@ -6843,8 +6856,28 @@ remoteDesktopScroll:
   message: "Scroll"
 remoteDesktopDrag:
   message: "Drag"
+remoteDesktopModeTrackpad:
+  message: "Trackpad mode: a finger moves the pointer, a tap clicks where it is"
+remoteDesktopTrackpad:
+  message: "Trackpad"
 remoteDesktopOptions:
   message: "Picture options"
+remoteDesktopClipTake:
+  message: "Copy from {host}"
+remoteDesktopClipGive:
+  message: "Send this clipboard to {host}"
+remoteDesktopClipTaken:
+  message: "Copied"
+remoteDesktopClipGiven:
+  message: "On {host}'s clipboard. Paste it there."
+remoteDesktopClipEmpty:
+  message: "There is no text or picture on this clipboard"
+remoteDesktopFull:
+  message: "Full screen"
+remoteDesktopFullLeave:
+  message: "Leave full screen"
+remoteDesktopSaving:
+  message: "Use less data"
 remoteDesktopSound:
   message: "Sound"
 remoteDesktopSharp:
@@ -6881,6 +6914,9 @@ remoteDesktopDismiss:
   message: "Dismiss"
 remoteDesktopConnecting:
   message: "Connecting…"
+remoteDesktopReconnecting:
+  message: "Reconnecting…"
+  description: "Shown over the last picture of another computer's screen while the app connects to it again by itself."
 remoteDesktopLocked:
   message: "{host} is locked"
 remoteDesktopUnlockHint:
@@ -9719,3 +9755,23 @@ cloudflareNotForgotten:
   message: "The keychain did not delete the token: {reason}"
 cloudflareNotRead:
   message: "The keychain could not be read: {reason}"
+callStart:
+  message: "Call"
+  description: "Accessible name and tooltip of the button in a chat's header that starts a voice call with the session's agent."
+callPanel:
+  message: "Call with {name}"
+  description: "Accessible name of the panel of a voice call; name is the session or the bot."
+callConnecting:
+  message: "Connecting…"
+callHangUp:
+  message: "Hang up"
+callSpeakerOff:
+  message: "Turn speaker off"
+callSpeakerOn:
+  message: "Turn speaker on"
+callMicOff:
+  message: "Mute microphone"
+callMicOn:
+  message: "Unmute microphone"
+callHasMicrophone:
+  message: "The voice call is using the microphone"

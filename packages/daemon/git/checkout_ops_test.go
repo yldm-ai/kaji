@@ -70,6 +70,15 @@ func (r *testRepo) writeIn(dir, rel, content string) {
 	}
 }
 
+func (r *testRepo) read(rel string) string {
+	r.t.Helper()
+	b, err := os.ReadFile(filepath.Join(r.dir, rel))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return string(b)
+}
+
 func (r *testRepo) commitAll(msg string) {
 	r.t.Helper()
 	r.git("add", "-A")

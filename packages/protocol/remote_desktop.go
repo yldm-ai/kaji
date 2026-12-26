@@ -29,6 +29,12 @@ const (
 // EnvelopeRemoteDesktopVideoHello is the first frame of a socket that carries an nsgo-remote session, picture, input, sound and clipboard, instead of a Kaji session; it redeems a single-use ticket. Binary messages after it are the session's bytes.
 const EnvelopeRemoteDesktopVideoHello EnvelopeType = "remote_desktop_video_hello"
 
+// RemoteDesktopViewerSilent is the reason in a RemoteDesktopOpEnd frame when the viewer took no frame for a while, as a phone in standby does. A viewer that is back can start again.
+const RemoteDesktopViewerSilent = "the viewer stopped answering"
+
+// RemoteDesktopNoEncoder is the reason in a RemoteDesktopOpEnd frame when the computer's video encoder failed. The app goes on with single pictures; an older one shows this sentence.
+const RemoteDesktopNoEncoder = "this computer cannot encode video at the moment"
+
 // RemoteDesktopNoScreenSharing is the reason in a RemoteDesktopOpEnd frame when a locked Mac has Screen Sharing off, which its account can only be entered through. The app says it in its own words; an older one shows this sentence.
 const RemoteDesktopNoScreenSharing = "the Mac is locked and has Screen Sharing off; turn it on in its System Settings, under General > Sharing, to unlock the Mac from here"
 
