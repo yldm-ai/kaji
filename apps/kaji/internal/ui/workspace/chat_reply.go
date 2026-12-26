@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	rich "github.com/nsgo-dev/nsgo-rich"
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/i18n"
@@ -16,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/reading"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -89,21 +89,20 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 			core.View{
 				Style: core.Style{Position: core.Relative},
 				Children: []core.Node{
-					ui.TextView{
+					reading.Text(cx, app, ui.TextView{
 						TestID:          "assistant-message",
 						MarkdownFunc:    replyText.Get,
 						Options:         textview.Options{Streaming: row.Item.Streaming},
 						FadeIn:          140 * time.Millisecond,
 						Selectable:      true,
 						OnTextSelection: selection.Set,
-						Plugins:         rich.Plugins(),
-						StyleOf:         theme.CodeText(app),
 						OnLinkPress:     func(e textview.LinkPressEvent) { reviewdata.OpenReplyLink(app, e.URL) },
 						LinkMenu:        referenceLinkMenu(cx, app, func(url string) chatview.Link { return chatview.ClassifyLink(url, reviewdata.WorkspaceRoot(app)) }),
 						RenderImage:     func(cx *core.Scope, img textview.Image) core.Node { return reviewdata.ReplyImage(cx, app, img) },
+						OnImagePress:    func(img textview.Image) { reviewdata.OpenReplyImage(app, core.Untracked(cx, sessionID), img) },
 						Extensions:      []textview.Extension{reviewdata.RedactedExtension},
 						RenderCustom:    reviewdata.RedactedChip,
-					},
+					}),
 					quoteSelectionButton(cx, selection, func(text string) {
 						app.AttachResponseQuote(core.Untracked(cx, sessionID), itemFn().Item.ID, text)
 					}),

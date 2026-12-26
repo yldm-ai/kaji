@@ -1559,6 +1559,7 @@ const (
 	textNSMicrophoneUsageDescription
 	textNSSpeechRecognitionUsageDescription
 	textNSLocalNetworkUsageDescription
+	textNSPhotoLibraryAddUsageDescription
 	textLanguageName
 	textLanguage
 	textLanguageSystem
@@ -2224,6 +2225,14 @@ const (
 	textProviderInstallRun
 	textProviderInstallOutput
 	textLightboxTitle
+	textPictureFit
+	textPictureExpand
+	textPictureNext
+	textPicturePrevious
+	textPictureShare
+	textPictureUnreadable
+	textPictureDiagram
+	textPictureTable
 	textMarkupTitle
 	textMarkupBox
 	textMarkupArrow
@@ -5638,6 +5647,7 @@ var keyOfText = [numTexts]string{
 	"NSMicrophoneUsageDescription",
 	"NSSpeechRecognitionUsageDescription",
 	"NSLocalNetworkUsageDescription",
+	"NSPhotoLibraryAddUsageDescription",
 	"languageName",
 	"language",
 	"languageSystem",
@@ -6303,6 +6313,14 @@ var keyOfText = [numTexts]string{
 	"providerInstallRun",
 	"providerInstallOutput",
 	"lightboxTitle",
+	"pictureFit",
+	"pictureExpand",
+	"pictureNext",
+	"picturePrevious",
+	"pictureShare",
+	"pictureUnreadable",
+	"pictureDiagram",
+	"pictureTable",
 	"markupTitle",
 	"markupBox",
 	"markupArrow",
@@ -9715,6 +9733,7 @@ Scan the code your computer shows to pair with it.
 Dictate messages and talk in your sessions.
 Turn what you say into text.
 Connect to your computer on the same network.
+Save pictures from your sessions to your photos.
 English
 Language
 Follow system
@@ -10380,6 +10399,14 @@ Binary path override
 Install / Update
 Installation Output
 Attachment Preview
+Fit to view
+View large
+Next picture
+Previous picture
+Share
+This picture can't be shown
+Diagram
+Table
 Mark up picture
 Box
 Arrow
@@ -13792,6 +13819,7 @@ Kaji
 メッセージの音声入力とセッションとの会話に使います。
 話した内容を文字にします。
 同じネットワーク上のパソコンに接続します。
+セッションの画像を写真に保存します。
 日本語
 言語
 システムに従う
@@ -14457,6 +14485,14 @@ CLI で作成
 インストール / 更新
 インストールログ
 添付ファイルプレビュー
+全体を表示
+大きく表示
+次の画像
+前の画像
+共有
+この画像を表示できません
+図
+表
 画像に書き込む
 四角
 矢印
@@ -17869,6 +17905,7 @@ Kaji
 用于语音输入消息，以及在会话中对话。
 把你说的话转成文字。
 连接同一网络中的电脑。
+把会话中的图片保存到照片。
 简体中文
 语言
 跟随系统
@@ -18534,6 +18571,14 @@ Arena…
 安装 / 更新
 安装日志输出
 附件预览
+适合窗口
+查看大图
+下一张图片
+上一张图片
+分享
+无法显示这张图片
+图表
+表格
 标注图片
 方框
 箭头
@@ -24845,6 +24890,19 @@ func NSLocalNetworkUsageDescription(cx *core.Scope) string {
 // NSLocalNetworkUsageDescription is the package's NSLocalNetworkUsageDescription in the language of msgs.
 func (msgs Messages) NSLocalNetworkUsageDescription() string {
 	return msgs.text(textNSLocalNetworkUsageDescription)
+}
+
+// NSPhotoLibraryAddUsageDescription says "Save pictures from your sessions to your photos."
+// in the language the app shows under cx.
+//
+// Why the system asks for this permission (iOS and macOS).
+func NSPhotoLibraryAddUsageDescription(cx *core.Scope) string {
+	return textFor(cx, textNSPhotoLibraryAddUsageDescription)
+}
+
+// NSPhotoLibraryAddUsageDescription is the package's NSPhotoLibraryAddUsageDescription in the language of msgs.
+func (msgs Messages) NSPhotoLibraryAddUsageDescription() string {
+	return msgs.text(textNSPhotoLibraryAddUsageDescription)
 }
 
 // LanguageName says "English"
@@ -36975,6 +37033,62 @@ func LightboxTitle(cx *core.Scope) string { return textFor(cx, textLightboxTitle
 
 // LightboxTitle is the package's LightboxTitle in the language of msgs.
 func (msgs Messages) LightboxTitle() string { return msgs.text(textLightboxTitle) }
+
+// PictureFit says "Fit to view"
+// in the language the app shows under cx.
+func PictureFit(cx *core.Scope) string { return textFor(cx, textPictureFit) }
+
+// PictureFit is the package's PictureFit in the language of msgs.
+func (msgs Messages) PictureFit() string { return msgs.text(textPictureFit) }
+
+// PictureExpand says "View large"
+// in the language the app shows under cx.
+func PictureExpand(cx *core.Scope) string { return textFor(cx, textPictureExpand) }
+
+// PictureExpand is the package's PictureExpand in the language of msgs.
+func (msgs Messages) PictureExpand() string { return msgs.text(textPictureExpand) }
+
+// PictureNext says "Next picture"
+// in the language the app shows under cx.
+func PictureNext(cx *core.Scope) string { return textFor(cx, textPictureNext) }
+
+// PictureNext is the package's PictureNext in the language of msgs.
+func (msgs Messages) PictureNext() string { return msgs.text(textPictureNext) }
+
+// PicturePrevious says "Previous picture"
+// in the language the app shows under cx.
+func PicturePrevious(cx *core.Scope) string { return textFor(cx, textPicturePrevious) }
+
+// PicturePrevious is the package's PicturePrevious in the language of msgs.
+func (msgs Messages) PicturePrevious() string { return msgs.text(textPicturePrevious) }
+
+// PictureShare says "Share"
+// in the language the app shows under cx.
+func PictureShare(cx *core.Scope) string { return textFor(cx, textPictureShare) }
+
+// PictureShare is the package's PictureShare in the language of msgs.
+func (msgs Messages) PictureShare() string { return msgs.text(textPictureShare) }
+
+// PictureUnreadable says "This picture can't be shown"
+// in the language the app shows under cx.
+func PictureUnreadable(cx *core.Scope) string { return textFor(cx, textPictureUnreadable) }
+
+// PictureUnreadable is the package's PictureUnreadable in the language of msgs.
+func (msgs Messages) PictureUnreadable() string { return msgs.text(textPictureUnreadable) }
+
+// PictureDiagram says "Diagram"
+// in the language the app shows under cx.
+func PictureDiagram(cx *core.Scope) string { return textFor(cx, textPictureDiagram) }
+
+// PictureDiagram is the package's PictureDiagram in the language of msgs.
+func (msgs Messages) PictureDiagram() string { return msgs.text(textPictureDiagram) }
+
+// PictureTable says "Table"
+// in the language the app shows under cx.
+func PictureTable(cx *core.Scope) string { return textFor(cx, textPictureTable) }
+
+// PictureTable is the package's PictureTable in the language of msgs.
+func (msgs Messages) PictureTable() string { return msgs.text(textPictureTable) }
 
 // MarkupTitle says "Mark up picture"
 // in the language the app shows under cx.
