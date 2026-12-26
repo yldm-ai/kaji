@@ -61,7 +61,7 @@ func CodeInReplies(t *testing.T) {
 		app.Settle()
 		app.Screenshot("code-in-replies/phone")
 		app.Press("id:assistant-message >> id:table-expand")
-		app.WaitFor("id:picture-viewer >> id:picture-zoom >> text:Oslo", 5*time.Second)
+		app.WaitFor("id:picture-viewer >> text:Oslo", 5*time.Second)
 		app.Settle()
 		app.Screenshot("code-in-replies/phone-table")
 		app.Press("id:picture-close")

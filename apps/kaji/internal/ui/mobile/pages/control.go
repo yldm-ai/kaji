@@ -2,6 +2,7 @@ package pages
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -177,7 +178,8 @@ func (c *controlPage) queued() []state.ControlRow {
 
 // counts is how many rows each filter leaves. Nothing is known to run on hosts that do not answer.
 func (c *controlPage) counts() map[state.ControlFilter]int {
-	counts := c.app.Control.Counts()
+	// A copy: every reader of the page's state shares the map, and what is taken out while the host is away has to be there once it answers again.
+	counts := maps.Clone(c.app.Control.Counts())
 	counts[controlQueued] = len(c.queued())
 	if !slices.ContainsFunc(c.app.Control.Rows.Get(), func(r state.ControlRow) bool { return r.Kind == state.AttentionWorking && c.answers(r) }) {
 		delete(counts, state.ControlRunning)
