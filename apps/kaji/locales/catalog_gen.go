@@ -3922,6 +3922,7 @@ const (
 	textLoopNeedsSession
 	textLoopNoAttachments
 	textSchedulesUntil
+	textHomeStartInPlace
 	textGoalCommandUsage
 	textShellUndo
 	textShellAboutKaji
@@ -8024,6 +8025,7 @@ var keyOfText = [numTexts]string{
 	"loopNeedsSession",
 	"loopNoAttachments",
 	"schedulesUntil",
+	"homeStartInPlace",
 	"goalCommandUsage",
 	"shellUndo",
 	"shellAboutKaji",
@@ -12124,6 +12126,7 @@ The deploy is live
 Select a session to repeat a prompt in it
 /loop does not take attachments
 Until
+Start without a worktree
 /goal <objective> sets a goal; /goal pause, resume or clear controls it
 Undo
 About Kaji
@@ -16224,6 +16227,7 @@ Kaji が予期せず終了したため、このターンは完了していませ
 プロンプトを繰り返すセッションを選択してください
 /loop には添付ファイルを付けられません
 終了条件
+ワークツリーなしで開始
 /goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します
 元に戻す
 Kaji について
@@ -20324,6 +20328,7 @@ Kaji 意外退出，这一轮没有做完
 先选择一个会话再重复提示词
 /loop 不能带附件
 结束条件
+不用 worktree 启动
 /goal <目标> 设置目标；/goal pause、resume 或 clear 控制目标
 撤销
 关于 Kaji
@@ -65308,6 +65313,15 @@ func SchedulesUntil(cx *core.Scope) string { return textFor(cx, textSchedulesUnt
 
 // SchedulesUntil is the package's SchedulesUntil in the language of msgs.
 func (msgs Messages) SchedulesUntil() string { return msgs.text(textSchedulesUntil) }
+
+// HomeStartInPlace says "Start without a worktree"
+// in the language the app shows under cx.
+//
+// Beside Try again when the worktree of a new task could not be made: the task then works in the folder of the project itself.
+func HomeStartInPlace(cx *core.Scope) string { return textFor(cx, textHomeStartInPlace) }
+
+// HomeStartInPlace is the package's HomeStartInPlace in the language of msgs.
+func (msgs Messages) HomeStartInPlace() string { return msgs.text(textHomeStartInPlace) }
 
 // GoalCommandUsage says "/goal <objective> sets a goal; /goal pause, resume or clear controls it"
 // in the language the app shows under cx.
