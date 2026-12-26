@@ -1107,6 +1107,7 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		a.Progress != nil ||
 		a.Limits != nil ||
 		a.MoveProposal != nil ||
+		a.FilesBeforeRewind != "" ||
 		(a.Finish != nil && a.Finish.Kept != nil) ||
 		laterMessagesHaveAttachments(a.LaterMessages) {
 		return dst, false

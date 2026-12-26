@@ -1553,6 +1553,10 @@ rewindDoneFiles:
   message: "Rewound the files"
 rewindDoneBoth:
   message: "Rewound the conversation and files"
+rewindUndoFiles:
+  message: "Undo files"
+rewindFilesUndone:
+  message: "The files are as they were before"
 subagentsTitle:
   message: Subagents
 modelBrowserTitle:

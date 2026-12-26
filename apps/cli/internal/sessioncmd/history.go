@@ -57,13 +57,16 @@ func errNotAPrompt(flag string) error {
 func newSessionRewindCmd() *cobra.Command {
 	var to int64
 	var mode string
-	var yes, dryRun bool
+	var yes, dryRun, undo bool
 	cmd := &cobra.Command{
-		Use:   "rewind <session-id> --to <position>",
+		Use:   "rewind <session-id> (--to <position> | --undo)",
 		Short: "Take a session back to an earlier prompt: its conversation, the files of its directory, or both",
-		Long:  "Take a session back to an earlier point, stopping its running turn. Rewinding the conversation at a prompt removes that prompt and everything after it. Rewinding files restores the Git checkpoint Kaji took when that turn started, which also undoes later changes made by others in the directory and leaves files created since in place; --dry-run lists the files it would change. Positions come from kaji session prompts.",
+		Long:  "Take a session back to an earlier point, stopping its running turn. Rewinding the conversation at a prompt removes that prompt and everything after it. Rewinding files restores the Git checkpoint Kaji took when that turn started, which also undoes later changes made by others in the directory and leaves files created since in place; --dry-run lists the files it would change. The files as they were are kept, and --undo puts them back; it leaves the conversation as it is. Positions come from kaji session prompts.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if undo {
+				return undoRewind(args[0])
+			}
 			if !slices.Contains([]string{"conversation", "files", "both"}, mode) {
 				return fmt.Errorf("unknown --mode %q (use conversation, files or both)", mode)
 			}
@@ -121,6 +124,9 @@ func newSessionRewindCmd() *cobra.Command {
 				}
 				cmdutil.PrintOutput(map[string]any{"sessionId": a.ID, "status": "rewound", "mode": mode, "to": to}, func() {
 					fmt.Printf("Rewound %s to %d (%s)\n", a.ID, to, mode)
+					if mode != "conversation" && a.FilesBeforeRewind != "" {
+						fmt.Printf("Put the files back as they were: kaji session rewind %s --undo\n", a.ID)
+					}
 				})
 				return nil
 			})
@@ -130,8 +136,31 @@ func newSessionRewindCmd() *cobra.Command {
 	cmd.Flags().StringVar(&mode, "mode", "conversation", "What to rewind: conversation, files or both")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Rewind without asking for confirmation")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "List the files that going back would change, and change nothing")
-	_ = cmd.MarkFlagRequired("to")
+	cmd.Flags().BoolVar(&undo, "undo", false, "Put the files back as they were before the last rewind")
+	cmd.MarkFlagsOneRequired("to", "undo")
+	for _, name := range []string{"to", "mode", "dry-run"} {
+		cmd.MarkFlagsMutuallyExclusive("undo", name)
+	}
 	return cmd
+}
+
+func undoRewind(session string) error {
+	return cmdutil.WithClient(5*time.Minute, func(ctx context.Context, cl *client.Client) error {
+		a, err := cmdutil.ResolveSession(ctx, cl, session)
+		if err != nil {
+			return err
+		}
+		if a.FilesBeforeRewind == "" {
+			return errors.New("this session has no rewind of files to take back")
+		}
+		if _, err := cl.RewindSession(ctx, protocol.RewindSessionRequest{SessionID: a.ID, Mode: protocol.RewindUndoFiles}); err != nil {
+			return err
+		}
+		cmdutil.PrintOutput(map[string]any{"sessionId": a.ID, "status": "undone"}, func() {
+			fmt.Printf("The files in %s are as they were before the rewind.\n", a.Cwd)
+		})
+		return nil
+	})
 }
 
 // errFilesStay says why the files cannot go back to a prompt.

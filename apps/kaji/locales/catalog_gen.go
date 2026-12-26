@@ -2182,6 +2182,8 @@ const (
 	textRewindDoneConversation
 	textRewindDoneFiles
 	textRewindDoneBoth
+	textRewindUndoFiles
+	textRewindFilesUndone
 	textSubagentsTitle
 	textModelBrowserTitle
 	textModelBrowserPlaceholder
@@ -6273,6 +6275,8 @@ var keyOfText = [numTexts]string{
 	"rewindDoneConversation",
 	"rewindDoneFiles",
 	"rewindDoneBoth",
+	"rewindUndoFiles",
+	"rewindFilesUndone",
 	"subagentsTitle",
 	"modelBrowserTitle",
 	"modelBrowserPlaceholder",
@@ -10362,6 +10366,8 @@ The files stay: this message was sent into a running turn
 Rewound the conversation
 Rewound the files
 Rewound the conversation and files
+Undo files
+The files are as they were before
 Subagents
 Model Browser
 Search models across all providers…
@@ -14451,6 +14457,8 @@ Kaji を終了
 会話を巻き戻しました
 ファイルを巻き戻しました
 会話とファイルを巻き戻しました
+ファイルを元に戻す
+ファイルを巻き戻し前に戻しました
 サブエージェント
 モデルブラウザー
 全プロバイダーからモデルを検索…
@@ -18540,6 +18548,8 @@ commit: 需要提交尾注（commit trailers），目前不会筛选任何内容
 已回退对话
 已回退文件
 已回退对话与文件
+恢复文件
+文件已恢复到回退之前
 子智能体
 模型浏览器
 跨提供商搜索模型名称或 ID…
@@ -36257,6 +36267,20 @@ func RewindDoneBoth(cx *core.Scope) string { return textFor(cx, textRewindDoneBo
 
 // RewindDoneBoth is the package's RewindDoneBoth in the language of msgs.
 func (msgs Messages) RewindDoneBoth() string { return msgs.text(textRewindDoneBoth) }
+
+// RewindUndoFiles says "Undo files"
+// in the language the app shows under cx.
+func RewindUndoFiles(cx *core.Scope) string { return textFor(cx, textRewindUndoFiles) }
+
+// RewindUndoFiles is the package's RewindUndoFiles in the language of msgs.
+func (msgs Messages) RewindUndoFiles() string { return msgs.text(textRewindUndoFiles) }
+
+// RewindFilesUndone says "The files are as they were before"
+// in the language the app shows under cx.
+func RewindFilesUndone(cx *core.Scope) string { return textFor(cx, textRewindFilesUndone) }
+
+// RewindFilesUndone is the package's RewindFilesUndone in the language of msgs.
+func (msgs Messages) RewindFilesUndone() string { return msgs.text(textRewindFilesUndone) }
 
 // SubagentsTitle says "Subagents"
 // in the language the app shows under cx.
