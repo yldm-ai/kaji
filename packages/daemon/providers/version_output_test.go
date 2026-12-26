@@ -1,7 +1,6 @@
 package providers
 
 import (
-	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -18,7 +17,7 @@ func TestVersionIsNotTheWarningBesideIt(t *testing.T) {
 		{"a failure that says nothing", "exit 3", "unreadable (exit status 3)"},
 	} {
 		bin := filepath.Join(t.TempDir(), "agent")
-		if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+c.script+"\n"), 0o755); err != nil {
+		if err := writeProgram(bin, "#!/bin/sh\n"+c.script+"\n"); err != nil {
 			t.Fatal(err)
 		}
 		if got := readVersion(t.Context(), bin, nil); got != c.want {
