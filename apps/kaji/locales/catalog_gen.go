@@ -620,6 +620,11 @@ var Parameters = map[string][]string{
 	"GoalTurnRow":                       {"turn"},
 	"GoalTurnRowOf":                     {"turn", "max_"},
 	"GoalAchieved":                      {"count", "duration"},
+	"LoopRuns":                          {"count"},
+	"LoopRunsOf":                        {"done", "max_"},
+	"LoopCount":                         {"count"},
+	"LoopEnds":                          {"time_"},
+	"LoopUntil":                         {"condition"},
 	"UsageDurationDaysHours":            {"days", "hours"},
 	"UsageDurationHoursMinutes":         {"hours", "minutes"},
 	"UsageDurationMinutes":              {"minutes"},
@@ -1304,6 +1309,11 @@ type Translation struct {
 	GoalTurnRow                       func(turn string) string
 	GoalTurnRowOf                     func(turn string, max_ string) string
 	GoalAchieved                      func(count int, duration string) string
+	LoopRuns                          func(count int) string
+	LoopRunsOf                        func(done string, max_ string) string
+	LoopCount                         func(count int) string
+	LoopEnds                          func(time_ string) string
+	LoopUntil                         func(condition string) string
 	UsageDurationDaysHours            func(days string, hours string) string
 	UsageDurationHoursMinutes         func(hours string, minutes string) string
 	UsageDurationMinutes              func(minutes string) string
@@ -3883,6 +3893,14 @@ const (
 	textGoalClear
 	textGoalNeedsSession
 	textGoalNoAttachments
+	textLoopTitle
+	textLoopFor
+	textLoopStart
+	textLoopStop
+	textLoopUntilExample
+	textLoopNeedsSession
+	textLoopNoAttachments
+	textSchedulesUntil
 	textGoalCommandUsage
 	textShellUndo
 	textShellAboutKaji
@@ -7953,6 +7971,14 @@ var keyOfText = [numTexts]string{
 	"goalClear",
 	"goalNeedsSession",
 	"goalNoAttachments",
+	"loopTitle",
+	"loopFor",
+	"loopStart",
+	"loopStop",
+	"loopUntilExample",
+	"loopNeedsSession",
+	"loopNoAttachments",
+	"schedulesUntil",
 	"goalCommandUsage",
 	"shellUndo",
 	"shellAboutKaji",
@@ -12021,6 +12047,14 @@ Resume
 Clear goal
 Select a session to give it a goal
 /goal does not take attachments
+Repeat a prompt
+For at most
+Start loop
+Stop loop
+The deploy is live
+Select a session to repeat a prompt in it
+/loop does not take attachments
+Until
 /goal <objective> sets a goal; /goal pause, resume or clear controls it
 Undo
 About Kaji
@@ -16089,6 +16123,14 @@ Kaji が予期せず終了したため、このターンは完了していませ
 ゴールを解除
 ゴールを設定するセッションを選択してください
 /goal には添付ファイルを付けられません
+プロンプトを繰り返す
+最長
+ループを開始
+ループを停止
+デプロイが公開された
+プロンプトを繰り返すセッションを選択してください
+/loop には添付ファイルを付けられません
+終了条件
 /goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します
 元に戻す
 Kaji について
@@ -20157,6 +20199,14 @@ Kaji 意外退出，这一轮没有做完
 清除目标
 先选择一个会话再设置目标
 /goal 不能带附件
+重复提示词
+最长时间
+开始循环
+停止循环
+部署已上线
+先选择一个会话再重复提示词
+/loop 不能带附件
+结束条件
 /goal <目标> 设置目标；/goal pause、resume 或 clear 控制目标
 撤销
 关于 Kaji
@@ -22400,6 +22450,11 @@ func init() {
 		i18n.MessageSpec{Key: "goalTurnRow", Params: []i18n.Param{{Name: "turn", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "goalTurnRowOf", Params: []i18n.Param{{Name: "turn", Kind: i18n.ParamString}, {Name: "max", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "goalAchieved", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}, {Name: "duration", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "loopRuns", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "loopRunsOf", Params: []i18n.Param{{Name: "done", Kind: i18n.ParamString}, {Name: "max", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "loopCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "loopEnds", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "loopUntil", Params: []i18n.Param{{Name: "condition", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "usageDurationDaysHours", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamString}, {Name: "hours", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "usageDurationHoursMinutes", Params: []i18n.Param{{Name: "hours", Kind: i18n.ParamString}, {Name: "minutes", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "usageDurationMinutes", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
@@ -24000,6 +24055,21 @@ func Supply(lang string, t Translation) {
 	}
 	if t.GoalAchieved != nil {
 		s.GoalAchieved = t.GoalAchieved
+	}
+	if t.LoopRuns != nil {
+		s.LoopRuns = t.LoopRuns
+	}
+	if t.LoopRunsOf != nil {
+		s.LoopRunsOf = t.LoopRunsOf
+	}
+	if t.LoopCount != nil {
+		s.LoopCount = t.LoopCount
+	}
+	if t.LoopEnds != nil {
+		s.LoopEnds = t.LoopEnds
+	}
+	if t.LoopUntil != nil {
+		s.LoopUntil = t.LoopUntil
 	}
 	if t.UsageDurationDaysHours != nil {
 		s.UsageDurationDaysHours = t.UsageDurationDaysHours
@@ -64597,6 +64667,325 @@ func GoalNoAttachments(cx *core.Scope) string { return textFor(cx, textGoalNoAtt
 
 // GoalNoAttachments is the package's GoalNoAttachments in the language of msgs.
 func (msgs Messages) GoalNoAttachments() string { return msgs.text(textGoalNoAttachments) }
+
+// LoopTitle says "Repeat a prompt"
+// in the language the app shows under cx.
+//
+// Title of the dialog that starts a loop: the session gets the same prompt again and again.
+func LoopTitle(cx *core.Scope) string { return textFor(cx, textLoopTitle) }
+
+// LoopTitle is the package's LoopTitle in the language of msgs.
+func (msgs Messages) LoopTitle() string { return msgs.text(textLoopTitle) }
+
+// LoopFor says "For at most"
+// in the language the app shows under cx.
+//
+// Field of the loop dialog: how long the loop runs at the longest, such as 2h.
+func LoopFor(cx *core.Scope) string { return textFor(cx, textLoopFor) }
+
+// LoopFor is the package's LoopFor in the language of msgs.
+func (msgs Messages) LoopFor() string { return msgs.text(textLoopFor) }
+
+// LoopStart says "Start loop"
+// in the language the app shows under cx.
+func LoopStart(cx *core.Scope) string { return textFor(cx, textLoopStart) }
+
+// LoopStart is the package's LoopStart in the language of msgs.
+func (msgs Messages) LoopStart() string { return msgs.text(textLoopStart) }
+
+// LoopStop says "Stop loop"
+// in the language the app shows under cx.
+//
+// Ends the loop; a run that is under way finishes.
+func LoopStop(cx *core.Scope) string { return textFor(cx, textLoopStop) }
+
+// LoopStop is the package's LoopStop in the language of msgs.
+func (msgs Messages) LoopStop() string { return msgs.text(textLoopStop) }
+
+// LoopRuns says "{count, plural, one {# run} other {# runs}}"
+// in the language the app shows under cx.
+//
+// How many runs a loop without a run limit had.
+func LoopRuns(cx *core.Scope, count int) string { return For(cx).LoopRuns(count) }
+
+// LoopRuns is the package's LoopRuns in the language of msgs.
+func (msgs Messages) LoopRuns(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.LoopRuns(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "loopRuns", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].LoopRuns; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "loopRuns", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].LoopRuns; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" run")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" runs")
+			}
+			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(count)) + " 回実行"
+		case "zh-Hans":
+			return "已运行 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 次"
+		}
+	}
+}
+
+// LoopRunsOf says "{done} of {max} runs"
+// in the language the app shows under cx.
+//
+// How far a loop with a run limit is.
+func LoopRunsOf(cx *core.Scope, done string, max_ string) string {
+	return For(cx).LoopRunsOf(done, max_)
+}
+
+// LoopRunsOf is the package's LoopRunsOf in the language of msgs.
+func (msgs Messages) LoopRunsOf(done string, max_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.LoopRunsOf(done, max_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "loopRunsOf", done, max_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].LoopRunsOf; f != nil {
+					return f(done, max_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "loopRunsOf", done, max_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].LoopRunsOf; f != nil {
+					return f(done, max_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(done) + " of " + msgs.arg(max_) + " runs"
+		case "ja":
+			return max_ + " 回中 " + done + " 回実行"
+		case "zh-Hans":
+			return "已运行 " + done + "/" + max_ + " 次"
+		}
+	}
+}
+
+// LoopCount says "{count, plural, one {# loop} other {# loops}}"
+// in the language the app shows under cx.
+func LoopCount(cx *core.Scope, count int) string { return For(cx).LoopCount(count) }
+
+// LoopCount is the package's LoopCount in the language of msgs.
+func (msgs Messages) LoopCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.LoopCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "loopCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].LoopCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "loopCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].LoopCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" loop")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" loops")
+			}
+			return b.String()
+		case "ja":
+			return "ループ " + i18n.FormatNumber("ja", float64(count)) + " 件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个循环"
+		}
+	}
+}
+
+// LoopEnds says "ends {time}"
+// in the language the app shows under cx.
+//
+// When a loop ends at the latest; follows other parts on one line.
+func LoopEnds(cx *core.Scope, time_ string) string { return For(cx).LoopEnds(time_) }
+
+// LoopEnds is the package's LoopEnds in the language of msgs.
+func (msgs Messages) LoopEnds(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.LoopEnds(time_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "loopEnds", time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].LoopEnds; f != nil {
+					return f(time_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "loopEnds", time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].LoopEnds; f != nil {
+					return f(time_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "ends " + msgs.arg(time_)
+		case "ja":
+			return time_ + " に終了"
+		case "zh-Hans":
+			return time_ + " 结束"
+		}
+	}
+}
+
+// LoopUntil says "until {condition}"
+// in the language the app shows under cx.
+//
+// The condition, in the user's words, that ends a loop; follows other parts on one line.
+func LoopUntil(cx *core.Scope, condition string) string { return For(cx).LoopUntil(condition) }
+
+// LoopUntil is the package's LoopUntil in the language of msgs.
+func (msgs Messages) LoopUntil(condition string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.LoopUntil(condition))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "loopUntil", condition); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].LoopUntil; f != nil {
+					return f(condition)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "loopUntil", condition); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].LoopUntil; f != nil {
+					return f(condition)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "until " + msgs.arg(condition)
+		case "ja":
+			return "「" + condition + "」まで"
+		case "zh-Hans":
+			return "直到“" + condition + "”"
+		}
+	}
+}
+
+// LoopUntilExample says "The deploy is live"
+// in the language the app shows under cx.
+//
+// Example of a condition in an empty field.
+func LoopUntilExample(cx *core.Scope) string { return textFor(cx, textLoopUntilExample) }
+
+// LoopUntilExample is the package's LoopUntilExample in the language of msgs.
+func (msgs Messages) LoopUntilExample() string { return msgs.text(textLoopUntilExample) }
+
+// LoopNeedsSession says "Select a session to repeat a prompt in it"
+// in the language the app shows under cx.
+func LoopNeedsSession(cx *core.Scope) string { return textFor(cx, textLoopNeedsSession) }
+
+// LoopNeedsSession is the package's LoopNeedsSession in the language of msgs.
+func (msgs Messages) LoopNeedsSession() string { return msgs.text(textLoopNeedsSession) }
+
+// LoopNoAttachments says "/loop does not take attachments"
+// in the language the app shows under cx.
+func LoopNoAttachments(cx *core.Scope) string { return textFor(cx, textLoopNoAttachments) }
+
+// LoopNoAttachments is the package's LoopNoAttachments in the language of msgs.
+func (msgs Messages) LoopNoAttachments() string { return msgs.text(textLoopNoAttachments) }
+
+// SchedulesUntil says "Until"
+// in the language the app shows under cx.
+//
+// Field with the condition, in the user's words, that ends a schedule or a loop.
+func SchedulesUntil(cx *core.Scope) string { return textFor(cx, textSchedulesUntil) }
+
+// SchedulesUntil is the package's SchedulesUntil in the language of msgs.
+func (msgs Messages) SchedulesUntil() string { return msgs.text(textSchedulesUntil) }
 
 // GoalCommandUsage says "/goal <objective> sets a goal; /goal pause, resume or clear controls it"
 // in the language the app shows under cx.
