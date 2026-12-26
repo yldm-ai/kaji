@@ -10,7 +10,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
@@ -35,7 +34,7 @@ func IdleScreens(t *testing.T) {
 	app := nsgotest.Start(t, func(scope *core.Scope) core.Node {
 		cx = scope
 		st = state.NewAppState(scope, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		return shell.Root{App: st}
+		return fixture.RootOf(cx, st)
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), nsgotest.NoGPU(), nsgotest.DisplayRate(120), nsgotest.Trace(&commits), fixture.EnglishStorage(nil))
 	fixture.WaitState(t, app, 10*time.Second, func() bool { return st.ConnStatus.Get() == "connected" })
 
@@ -92,5 +91,22 @@ func IdleScreens(t *testing.T) {
 	app.Advance(time.Second)
 	if got := rate(); got > 32 {
 		t.Errorf("the office draws %d frames a second after the camera stopped", got)
+	}
+	app.SetIdleTime(5 * time.Minute)
+	app.Advance(2 * time.Minute)
+	if got := rate(); got > 12 {
+		t.Errorf("the office draws %d frames a second while nobody is at the computer, want 10", got)
+	}
+	app.SetIdleTime(10 * time.Minute)
+	app.Advance(6 * time.Minute)
+	before := commits
+	app.Advance(10 * time.Second)
+	if n := commits - before; n > 40 {
+		t.Errorf("the office changed %d times in 10 seconds after nobody was at the computer for five minutes, want it to stand still", n)
+	}
+	app.SetIdleTime(0)
+	app.Advance(2 * time.Second)
+	if got := rate(); got < 25 || got > 32 {
+		t.Errorf("the office draws %d frames a second once somebody is back, want 30", got)
 	}
 }

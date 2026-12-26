@@ -10,7 +10,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
@@ -134,7 +133,7 @@ func PhaseADVisualAcceptance(t *testing.T) {
 	t.Cleanup(func() { d.Close() })
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{
+		return fixture.Root(cx, state.BootOptions{
 			DaemonURL:      d.WSURL(),
 			AutoStartLocal: false,
 			SkipFirstRun:   true,
@@ -252,6 +251,10 @@ func DeepParityVisualAcceptance(t *testing.T) {
 	app.Screenshot("26-desktop-tool-detail-diff")
 	app.Press("id:tool-details-close")
 	app.WaitForGone("id:tool-details-dialog", 2*time.Second)
+	app.Press("id:session-conversation >> role:button /^Edit(,|$)/")
+	app.WaitFor("id:session-conversation >> id:tool-diff", 3*time.Second)
+	app.Press("id:session-conversation >> role:button /^Edit(,|$)/")
+	app.WaitForGone("id:tool-diff", 3*time.Second)
 
 	// 2. Interactive QuestionFormCard flow
 	app.Type("id:session-composer", "Please ask a question about storage")

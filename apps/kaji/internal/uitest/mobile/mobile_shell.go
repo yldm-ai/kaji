@@ -15,15 +15,14 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// startMobileShellApp starts a daemon that lists a git project, then the app on a 390×844 phone, and returns the app, a client of the daemon and the project's folder.
-func startMobileShellApp(t *testing.T) (*nsgotest.App, *client.Client, string) {
+// startMobileShellApp starts a daemon that lists a git project, then the app on a 390×844 phone unless extra says otherwise, and returns the app, a client of the daemon and the project's folder.
+func startMobileShellApp(t *testing.T, extra ...nsgotest.Option) (*nsgotest.App, *client.Client, string) {
 	t.Helper()
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -47,8 +46,8 @@ func startMobileShellApp(t *testing.T) (*nsgotest.App, *client.Client, string) {
 		t.Fatal(err)
 	}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
-	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(nil))
+		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+	}, append([]nsgotest.Option{nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(nil)}, extra...)...)
 	return app, cl, repo
 }
 
@@ -467,7 +466,7 @@ func CampusPairing(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{SkipFirstRun: true})
+		return fixture.Root(cx, state.BootOptions{SkipFirstRun: true})
 	}, nsgotest.Idiom(core.IdiomPhone), nsgotest.Size(390, 844), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	app.WaitFor("id:campus-pair", 3*time.Second)
 	if app.Exists("id:campus-gpu") || app.Exists("id:home-surface") {
@@ -517,7 +516,7 @@ func MobilePairAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{SkipFirstRun: true})
+		return fixture.Root(cx, state.BootOptions{SkipFirstRun: true})
 	}, nsgotest.Idiom(core.IdiomPhone), nsgotest.Size(390, 844), nsgotest.Storage(map[string]string{
 		"kaji.language":    `{"version":0,"value":"en"}`,
 		"kaji.remoteHosts": `{"version":0,"value":"[{\"id\":\"office\",\"name\":\"Office\",\"url\":\"wss://relay.example.test/ws\",\"relayUrl\":\"wss://relay.example.test/ws\",\"pubKey\":\"k\"}]"}`,

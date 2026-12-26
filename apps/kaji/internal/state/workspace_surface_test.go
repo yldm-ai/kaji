@@ -91,6 +91,8 @@ func (d *surfaceDaemon) Write(_ context.Context, _ websocket.MessageType, data [
 		var ask protocol.MetadataImprovePromptRequest
 		_ = json.Unmarshal(sm.Data, &ask)
 		reply.Data, _ = json.Marshal(protocol.MetadataImprovePromptResponse{Prompt: strings.TrimPrefix(ask.Prompt, "pls ")})
+	case protocol.MsgSpeechSynthesizeReq:
+		reply.Data, _ = json.Marshal(protocol.SpeechSynthesizeResponse{})
 	case protocol.MsgFileListReq:
 		reply.Data, _ = json.Marshal([]protocol.FileEntry{{Name: name + ".txt", Path: name + ".txt"}})
 	case protocol.MsgCheckoutStatusReq:
@@ -119,6 +121,13 @@ func (d *surfaceDaemon) Write(_ context.Context, _ websocket.MessageType, data [
 		var ask protocol.MetadataTranslateRequest
 		_ = json.Unmarshal(sm.Data, &ask)
 		reply.Data, _ = json.Marshal(protocol.MetadataTranslateResponse{Text: ask.Language + ": " + ask.Text})
+	case protocol.MsgArchiveSessionReq:
+		var ask struct {
+			SessionID string `json:"sessionId"`
+			Archived  bool   `json:"archived"`
+		}
+		_ = json.Unmarshal(sm.Data, &ask)
+		reply.Data, _ = json.Marshal(protocol.SessionSnapshot{ID: ask.SessionID, WorkspaceID: strings.TrimPrefix(ask.SessionID, "session-"), Status: protocol.SessionStatusIdle, Archived: ask.Archived})
 	case protocol.MsgAbortSessionReq:
 		reply.Data = []byte(`{"aborted":true}`)
 	case protocol.MsgFileReadReq, protocol.MsgFileSubscribeReq, protocol.MsgFileUnsubscribeReq:

@@ -6,6 +6,19 @@ Kaji lets you run AI coding agents on your computer or a remote host. Follow the
 
 ![Kaji desktop workspace with a pull request open for review, the session composer below and changed files on the right](docs/skyport/review-fd9f132660da.png)
 
+## What you can do
+
+- **Sessions.** Run several agents side by side. Queue a message, send it at a later time or start a side chat that only reads. Go back to an earlier message, with or without its files, and draw on a picture before you send it.
+- **Voice and languages.** Call the agent of a session, have a reply read aloud, or have it translated into the language of the app.
+- **Review.** See what each turn changed, comment on lines, and commit. Create and merge pull requests on GitHub, GitLab, Gitea, Forgejo and Codeberg, and send a failed check to the agent. The Deploy tab shows every change before it makes it.
+- **Repeat and plan.** `/loop 10m Check the deploy` repeats a prompt in a session until a number of runs, a time or a condition. Schedules start work at set times, once, on a webhook or when a pull request changes. Workflows run steps from a YAML file and can wait for your approval.
+- **Boards.** Cards start their own sessions, as many at a time as you allow and not in the hours you exclude. A board can follow the issues of its repository or a GitHub project.
+- **Teams of agents.** Arena gives several agents the same task. A swarm splits one task among workers within a budget. Bots remember their work and can answer in Telegram, Discord, Feishu, Lark and DingTalk.
+- **What sessions know.** Rules, skills from a repository and MCP servers are set once and reach every session they are meant for, whatever its agent.
+- **Accounts and quotas.** Claude Code and Codex can use several accounts side by side. Backup models go on with a turn when its own model stops.
+- **Other computers.** Connect them, let Kaji choose where work runs, move a session, control a desktop from afar, or run work on [cloud nodes](#cloud-nodes).
+- **Your data.** Deleted files go to the trash with an Undo. The daemon copies its database once a day while it changes, and `kaji daemon export` writes everything to one encrypted file for another computer.
+
 ## Install Kaji
 
 Kaji supports Linux, macOS and iOS. Linux runs the daemon and the CLI, macOS also has the desktop app, and an iPhone or iPad connects to a computer that runs Kaji, see [Pair a phone](#pair-a-phone).
@@ -190,12 +203,13 @@ The daemon removes what Kaji leaves on the disk and nothing needs any more: ever
 | What goes | Setting | Default |
 | --- | --- | --- |
 | daemon builds and downloads other than the current and the previous one | | always |
+| worktrees and branches of merged pull requests | `auto_archive_on_merge` | on |
 | worktrees of workspaces archived this many days ago | `gc.archived_worktree_days` | 7 |
 | the least recently used part of the Go build and test cache and of the golangci-lint cache, when one is larger than this | `gc.build_cache_max_gb` | 20 |
 | temporary files that Kaji and Go builds left behind this many hours ago | `gc.temp_hours` | 24 |
 
 ```bash
-kaji-cli gc --dry-run                                  # what would go, and which archived worktrees stay and why
+kaji-cli gc --dry-run                                  # what would go, and which worktrees stay and why
 kaji-cli gc                                            # now
 kaji-cli daemon status                                 # what was freed last and in total, and when it runs next
 kaji-cli daemon config set gc.build_cache_max_gb 10    # 0 leaves the caches alone; 0 also switches off the days and the hours
@@ -204,7 +218,9 @@ kaji-cli daemon config set gc.interval_hours 12
 kaji-cli daemon config set gc.auto false               # only on request
 ```
 
-A worktree stays when it has uncommitted changes, commits that are nowhere else, ignored files that only exist there, an open pull request, or a session, terminal or setup at work, when its workspace is pinned, and when workspace cleanup is off for its project. Its branch stays unless its work is in the base branch. A build that a process still runs from stays too, and so does a newer one that the daemon may be about to switch to. On a low disk the caches shrink below their limit until half as much again as `gc.low_disk_gb` is free, but they never lose what was used in the last 2 hours.
+When a pull request is merged, the daemon archives its workspace with the sessions in it and removes the worktree and the branch, usually within a minute and without waiting for the schedule. While a session or a terminal is at work there it waits until an hour after that. When unsaved work keeps the worktree, `kaji-cli daemon status` and the event `worktree.cleanup` say which, and the worktree goes by itself about an hour after the work is dealt with. `kaji-cli daemon config set auto_archive_on_merge false` switches this off.
+
+A worktree stays when it has uncommitted changes, commits that are nowhere else or were made after the merge, ignored files that only exist there, an open pull request, or a session, terminal or setup at work, when its workspace is pinned, and when workspace cleanup is off for its project. Its branch stays unless its work is in the base branch. A build that a process still runs from stays too, and so does a newer one that the daemon may be about to switch to. On a low disk the caches shrink below their limit until half as much again as `gc.low_disk_gb` is free, but they never lose what was used in the last 2 hours.
 
 ### Finished sessions
 
@@ -250,6 +266,7 @@ kaji-cli daemon config set event_webhook.events '[session.idle, session.failed]'
 | `session.progress` | a session reports how its work goes, or its to-do list moves on; `progress` has all of it |
 | `host.pressure` | the machine runs short of CPU, memory or disk, or no longer does; `host.level` is `warning`, `severe` or `none`. Needs `host_pressure_warnings`, which is on by default |
 | `host.gc` | [garbage collection](#disk-space) freed disk space; `gc.freedBytes` is how much, `gc.freed` splits it by kind, and `gc.trigger` is `scheduled`, `low_disk` or `manual` |
+| `worktree.cleanup` | the [worktree of a merged pull request](#disk-space) is gone or stays; `cleanup.outcome` is `removed`, `kept` or `failed`, and `cleanup.why` says why it stays |
 | `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed`, `pr.checks_passed`, `pr.conflict`, `pr.conflict_resolved`, `pr.behind`, `pr.ready_for_review`, `pr.review_comment` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in |
 | `rollout.*`, `release.published` | a new version of Kaji is on its way to the hosts, as far as this computer [knows](#rollouts-of-kaji) |
 | `swarm.*`, `placement.*`, `host.provider_*`, `cloud.*`, `daemon.*`, `auth.*` | [something else](#events-of-hosts-swarms-and-cloud-nodes) happens on this computer |
@@ -303,6 +320,7 @@ The webhook works as the [event webhook](#event-webhook) does, which stays separ
 | `host.offline`, `host.online` | a host has been away for `offline_after`, or is back |
 | `host.pressure` | a host has been at `pressure_level` for `pressure_after`, and later when it has been below it for as long. Shorter changes are not sent. A disk that runs low (under 5 GB free, `warning`) is sent at once, and again when it gets `severe` (under 1 GB) |
 | `host.gc` | [garbage collection](#disk-space) freed disk space on a host |
+| `worktree.cleanup` | the [worktree of a merged pull request](#disk-space) on a host is gone, or stays and why |
 | `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed`, `pr.checks_passed`, `pr.conflict`, `pr.conflict_resolved`, `pr.behind`, `pr.ready_for_review`, `pr.review_comment` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in, on any of the hosts |
 | `rollout.*`, `release.published` | a new version of Kaji is [on its way](#rollouts-of-kaji) to the hosts |
 | `swarm.*`, `placement.*`, `host.provider_*`, `cloud.*`, `daemon.*`, `auth.*` | [something else](#events-of-hosts-swarms-and-cloud-nodes) happens on a host |
@@ -620,7 +638,7 @@ Find a golden star in each of seven districts. Walk up to each star to collect i
 | --- | --- | --- |
 | ![Choose City, Beach or a Skyport destination](docs/skyport/atlas-676cd684be5e.png) | ![Meet Luna under the cherry trees in the Guild garden](docs/skyport/guild-608b449d7308.png) | ![Explore the street and its six tram stops](docs/skyport/waterfront.png) |
 
-Open the backpack to browse eight destinations, eight Atelier tools and 21 settings sections. Pin up to three items for quick access on this device. A shortcut opens the current host’s tools. Choose the guide at the bottom of the backpack to resume the tracked quest.
+Open the backpack to browse eight destinations, eight Atelier tools and every section of the settings. Pin up to three items for quick access on this device. A shortcut opens the current host’s tools. Choose the guide at the bottom of the backpack to resume the tracked quest.
 
 In the plaza, open the letter to write a dispatch. Pick a bookshelf in the Archive to edit a project, or choose a party member in the Guild garden to open their workspace. The Clock tower dial creates a schedule. At the Signal house, choose a star to open a section or reveal its destinations. Pinned settings open directly.
 
@@ -632,9 +650,9 @@ The hammer opens the current district’s tools. Choose **Return to the map** to
 
 Talk to Luna at the Signal house on the computer to start pairing. On the phone, choose a saved computer or tap **Add host** and enter the pairing link.
 
-The phone opens the Central Control Room, the same staff and orders the desktop shows over the office, as a list with no 3D scene. What needs you comes first: allow a command, answer a question or accept an order in its row. Failed, finished, working and idle staff follow. Tap someone to read the whole request, send them a message, stop or resume their work, open the chat or move them. The button at the end of the bar sends an order to a department or a message to everyone, and **Orders** lists the company's orders. The line under the title switches between paired computers and floors.
+The phone opens on **Control**. What waits for you comes first, as cards: allow a command, answer a question or accept an order there. Everything that works for you stands below as conversations, and the chips above the list show only what waits, runs, is new or has failed. Swipe a row to mark it done, put it off or stop it.
 
-**Home**, **Spaces** and **Bots** are the other tabs. The gear at the top right opens the settings, and also projects, automations and the session fleet. The Bots tab follows the host's configuration. No agent runs on the phone, and the computer keeps working when the phone disconnects.
+**Spaces** lists your workspaces. **Hosts** shows the load of every computer and starts a session on the one you pick. **Team** has the orders, groups, staff and bots of the company, without the 3D scene. The key next to the tabs starts a new conversation. The name of the computer at the top switches to another paired one, and the portrait beside it opens the settings, which also lead to projects, automations and the session fleet. No agent runs on the phone, and the computer keeps working when the phone disconnects.
 
 ### Lead a product through three rooms
 
@@ -659,8 +677,8 @@ Kaji is a native reimplementation of [Paseo](https://github.com/getpaseo/paseo) 
 
 The Go workspace contains runnable apps (`apps/`) and shared libraries (`packages/`).
 
-- **`apps/kaji/`** — Native cross-platform NSGo app (`main.go`, `nsgo.yaml`, `assets/`, `locales/`, `resources/`, `internal/`):
-  - Desktop and compact shells. Phones and tablets keep the control room and its tabs in both orientations. Desktop windows below 600 pt use the same layout
+- **`apps/kaji/mobile/`** — The app for iOS, Android and a phone's browser, an NSGo project of its own (`main.go`, `nsgo.yaml`) over the shared code in `apps/kaji/internal/`. It is for looking at sessions, answering and approving, starting work and notifications. Phones and tablets keep the control room and its tabs in both orientations. Terminals, scripts and editing files are on the desktop
+- **`apps/kaji/`** — Native NSGo app for macOS, Windows, Linux and a computer's browser (`main.go`, `nsgo.yaml`, `assets/`, `locales/`, `resources/`, `internal/`):
   - Left sidebar with multi-host switcher, workspace labels, git diff stats, status dots, context menus, and Command Center (`⌘K`)
   - Desktop task navigator with the main chat pinned above collapsible Working and Completed lists. Select a subtask to switch chats, open it in split view, or inspect a provider transcript. Hiding the sidebar restores individual chat tabs.
   - Orca-style Agent Bots home with Needs You and Working Now queues, Fleet/Kanban supervision, parallel worktree Arena comparison, and one-click lane adoption
@@ -675,9 +693,9 @@ The Go workspace contains runnable apps (`apps/`) and shared libraries (`package
     - **Scripts** (auto-discovered from `kaji.yaml`, `paseo.json`, `package.json`, `go.mod` with port allocation, `KAJI_SERVICE_<NAME>_PORT`/`_URL` peer service env, TCP/HTTP health probes, process-group shutdown and live logs)
     - **Task drawer** with GitHub Issues, Linear, and Jira work items that start an isolated worktree and preloaded session prompt
   - Right Explorer sidebar (`Files`, `Changes`, `Scripts`)
-  - Full secondary screens: **Projects**, **Schedules**, **Sessions**, **Plugins**, and **Settings** (General, Appearance, Hosts + Tailscale + QR Pairing, Providers + Custom ACP, Keyboard Shortcuts)
+  - Full secondary screens: **Projects**, **Schedules**, **Sessions**, **Plugins**, and **Settings** (the app, sessions and their agents, code, connections)
   - Tri-lingual ICU localization (`en`, `zh-Hans`, `ja`)
-- **`apps/cli/`** — Docker-style CLI & standalone daemon binary (`kaji run [--output-schema]`, `kaji ls`, `kaji send`, `kaji stop`, `kaji wait`, `kaji logs [-f]`, `kaji attach`, `kaji inspect`, `kaji import`, `kaji archive`, `kaji delete`, `kaji session ls|mode|update|reload|detach`, `kaji daemon run|status|pair|set-password`, `kaji project ls|add|import|repos|sync|github|rename|delete`, `kaji workspace ls|create|rename|archive`, `kaji terminal`, `kaji schedule create|ls|inspect|logs|pause|resume|run-once|update|delete|hooks`, `kaji heartbeat`, `kaji provider`, `kaji mcp ls|search|add|import|test|enable|disable|rm`, `kaji rule ls|add|edit|on|off|rm`, `kaji permit ls|allow|deny|rules|revoke`, `kaji plugin`); global `-o table|json|yaml`, `-q`, `--no-headers`, and `--host`/`KAJI_HOST` accepting host:port, ws:// URLs or pairing links
+- **`apps/cli/`** — Docker-style CLI & standalone daemon binary (`kaji run [--output-schema]`, `kaji ls`, `kaji send`, `kaji stop`, `kaji wait`, `kaji logs [-f]`, `kaji attach`, `kaji inspect`, `kaji import`, `kaji archive`, `kaji delete`, `kaji session ls|mode|update|reload|detach`, `kaji daemon run|status|pair|set-password`, `kaji project ls|add|import|repos|sync|github|rename|delete`, `kaji workspace ls|create|rename|archive`, `kaji terminal`, `kaji schedule create|ls|inspect|logs|pause|resume|run-once|update|delete|hooks`, `kaji heartbeat`, `kaji loop start|ls|stop`, `kaji provider`, `kaji mcp ls|search|add|import|test|enable|disable|rm`, `kaji rule ls|add|edit|on|off|rm`, `kaji permit ls|allow|deny|rules|revoke`, `kaji plugin`); global `-o table|json|yaml`, `-q`, `--no-headers`, and `--host`/`KAJI_HOST` accepting host:port, ws:// URLs or pairing links
 - **`packages/protocol/`** — Paseo-compatible WebSocket wire protocol (JSON text envelopes + binary terminal & file transfer frames) and shared diff ranking (`diffrank`)
 - **`packages/sshtunnel/`** — SSH transport (`ssh -W`) and remote host bootstrap helpers
 - **`packages/relay/`** — Tailscale pairing: the embedded node and end-to-end encryption (`Noise_NK_25519_ChaChaPoly_SHA256` + legacy NaCl `box` fallback + `kaji://pair` QR offer encoding), and `anytls`, a client for AnyTLS servers
@@ -702,6 +720,9 @@ make dev
 
 # Run in the browser (WebAssembly)
 make dev-web
+
+# Run the phone's app in the browser, or with TARGET=ios or TARGET=android_arm64 on a simulator or device
+make dev-phone
 
 # Run Go tests with a real local CLI for managed daemon scenarios
 make cli
@@ -752,4 +773,4 @@ A desktop app that is not built keeps the installer of the release before, which
 
 When a release fails, nothing is published and all daemons stay as they are. If the cause needs a fix, merge it and run `gh workflow run release-on-main.yml` again. To start a failed release of an existing tag again, use `gh run rerun <run> --failed`. To take back a bad release, revert it on `main` and release again: daemons only move to higher versions.
 
-A change that raises `MinProtocolVersion` shuts out the apps, tools and daemons of earlier releases, so it also needs a new MAJOR.MINOR.PATCH in `apps/kaji/nsgo.yaml`; the release is refused otherwise. Standalone daemons do not install such a release by themselves. Install it on all your devices together.
+A change that raises `MinProtocolVersion` shuts out the apps, tools and daemons of earlier releases, so it also needs a new MAJOR.MINOR.PATCH in `apps/kaji/nsgo.yaml` and `apps/kaji/mobile/nsgo.yaml`; the release is refused otherwise. Standalone daemons do not install such a release by themselves. Install it on all your devices together.

@@ -203,19 +203,7 @@ func claudeInteractiveArgs(prefix []string, req TurnRequest, partial bool) []str
 	if req.Resume != nil && req.Resume.ProviderSessionID != "" {
 		args = append(args, "--resume", req.Resume.ProviderSessionID)
 	}
-	// Auto passes no --permission-mode: Claude's own auto classifier stays off and every gated tool keeps going through the stdio permission prompt, where Kaji's auto review decides it.
-	switch req.Mode {
-	case "plan":
-		args = append(args, "--permission-mode", "plan")
-	case "full-access":
-		args = append(args, "--permission-mode", "bypassPermissions")
-	default:
-		// EveryAPI's saved dangerous mode adds --dangerously-skip-permissions to a launch that names no permission mode.
-		if everyAPITool(req.Launch.Command) == "claude" {
-			args = append(args, "--permission-mode", "default")
-		}
-	}
-	return args
+	return append(args, claudeModeArgs(req)...)
 }
 
 // acquire returns the session's live process when it matches the turn, replacing it otherwise.
@@ -959,8 +947,9 @@ func (s *claudeSession) dispatch(turn *claudeTurn, typ string, ev map[string]any
 				status = protocol.ToolCallFailed
 			}
 			turn.sink.OnToolCallUpdate(callID, status, &protocol.ToolCallDetail{
-				Type:   protocol.ToolDetailPlainText,
-				Output: stringifyToolContent(block["content"]),
+				Type:     protocol.ToolDetailPlainText,
+				Output:   stringifyToolContent(block["content"]),
+				Pictures: turn.req.Pictures.keep(block["content"]),
 			})
 		}
 	}
@@ -1275,6 +1264,7 @@ func (s *claudeSession) handleSidechain(parentID, typ string, ev map[string]any)
 			}
 			detail := normalizeToolDetail(call.name, call.input)
 			detail.Output = stringifyToolContent(block["content"])
+			detail.Pictures = s.lastReq.Pictures.keep(block["content"])
 			timeline(protocol.TimelineItem{
 				Type:       protocol.TimelineToolCall,
 				ID:         callID,

@@ -39,6 +39,8 @@ type Store struct {
 	searchFTS bool
 	// toldUnreadable holds the rows already logged as unreadable (see damage.go).
 	toldUnreadable sync.Map
+	// addProjectMu keeps two AddProject calls from both adding a path.
+	addProjectMu sync.Mutex
 }
 
 func (s *Store) roDB() *sql.DB {
@@ -538,6 +540,17 @@ func (s *Store) saveProject(p protocol.Project) (protocol.Project, error) {
 		s.cache.setProject(p.ID, p.Path, p.Name, b)
 	}
 	return p, err
+}
+
+// AddProject saves a new project, or returns the one registered at its path since the caller looked; added tells them apart.
+func (s *Store) AddProject(p protocol.Project) (saved protocol.Project, added bool, err error) {
+	s.addProjectMu.Lock()
+	defer s.addProjectMu.Unlock()
+	if existing, ok, err := s.FindProjectByPath(p.Path); err != nil || ok {
+		return existing, false, err
+	}
+	saved, err = s.SaveProject(p)
+	return saved, err == nil, err
 }
 
 func (s *Store) GetProject(id string) (protocol.Project, bool, error) {

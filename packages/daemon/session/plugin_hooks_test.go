@@ -150,6 +150,12 @@ func TestSessionPluginLifecycleHooks(t *testing.T) {
 	if _, ok := first.McpServers["plugin-demo"]; !ok {
 		t.Fatalf("plugin MCP servers not attached: %+v", first.McpServers)
 	}
+	// The hook runs just after the session reads as idle.
+	waitFor(t, "both turns' hooks", func() bool {
+		hooks.mu.Lock()
+		defer hooks.mu.Unlock()
+		return len(hooks.finished) >= 2
+	})
 	hooks.mu.Lock()
 	if len(hooks.created) != 1 || len(hooks.finished) != 2 || hooks.finished[0]["kind"] != "completed" {
 		t.Fatalf("after hooks not fired: created=%v finished=%v", hooks.created, hooks.finished)

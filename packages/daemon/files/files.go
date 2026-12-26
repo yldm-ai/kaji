@@ -15,6 +15,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/move"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -396,6 +397,7 @@ func (s *Service) Rename(root, oldRel, newRel string) error {
 	if absRoot, _ := filepath.Abs(root); oldFull == absRoot || newFull == absRoot {
 		return errors.New("cannot rename the workspace root")
 	}
+	recased := false
 	if oldFull != newFull {
 		// Lstat, so that a link counts as taken even when it leads nowhere.
 		target, err := os.Lstat(newFull)
@@ -407,11 +409,19 @@ func (s *Service) Rename(root, oldRel, newRel string) error {
 			if !os.SameFile(source, target) || !strings.EqualFold(oldFull, newFull) {
 				return fmt.Errorf("%q already exists", filepath.Base(newFull))
 			}
+			recased = true
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 	}
-	return os.Rename(oldFull, newFull)
+	if recased || oldFull == newFull {
+		return os.Rename(oldFull, newFull)
+	}
+	err = move.NoReplace(oldFull, newFull)
+	if errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("%q already exists", filepath.Base(newFull))
+	}
+	return err
 }
 
 // SuggestDirectories searches either cwd (relative workspace entries) or user home (absolute project paths).

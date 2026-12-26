@@ -2,10 +2,12 @@ package hub
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -92,5 +94,35 @@ func TestPushForgetsATokenExpoNoLongerKnows(t *testing.T) {
 				t.Errorf("devices left: %v, want %v", left, tc.left)
 			}
 		})
+	}
+}
+
+// TestADeviceRegisteredDuringAListIsKept registers devices while another caller reads the list for the first time.
+func TestADeviceRegisteredDuringAListIsKept(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	m := NewManager(st)
+	for i := range 200 {
+		m.invalidatePushDevices()
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			if _, err := m.ListPushDevices(); err != nil {
+				t.Error(err)
+			}
+		})
+		if _, err := m.RegisterPushDevice(protocol.PushDevice{Token: fmt.Sprintf("phone-%d", i), Platform: "ios"}); err != nil {
+			t.Fatal(err)
+		}
+		wg.Wait()
+		devices, err := m.ListPushDevices()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(devices) != i+1 {
+			t.Fatalf("after phone %d registered the list holds %d devices", i+1, len(devices))
+		}
 	}
 }

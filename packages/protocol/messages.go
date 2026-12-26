@@ -75,6 +75,8 @@ const (
 	MsgDeleteSessionResp         = "delete_session_response"
 	MsgRewindSessionReq          = "session.rewind.request"
 	MsgRewindSessionResp         = "session.rewind.response"
+	MsgRewindPreviewReq          = "session.rewind.preview.request"
+	MsgRewindPreviewResp         = "session.rewind.preview.response"
 	MsgForkSessionReq            = "session.fork.request"
 	MsgForkSessionResp           = "session.fork.response"
 	MsgWaitForFinishReq          = "wait_for_finish_request"
@@ -315,6 +317,8 @@ type SendSessionMessageRequest struct {
 	NotifyOnFinish bool `json:"notifyOnFinish,omitempty"`
 	// TurnStallMinutes overrides the daemon's turn_stall_minutes for the turn this message starts; 0 disables the stall watchdog for it.
 	TurnStallMinutes *int `json:"turnStallMinutes,omitempty"`
+	// Spoken marks what the user said in a voice call. The agent is told to answer for the ear; the timeline shows the words alone.
+	Spoken bool `json:"spoken,omitempty"`
 }
 
 type UpdateSessionRequest struct {
@@ -330,6 +334,8 @@ type UpdateSessionRequest struct {
 	Labels map[string]string `json:"labels,omitempty"`
 	// ResetTitle clears a title the user set: the session goes back to the title derived from its first prompt, which generation may replace. It wins over Title.
 	ResetTitle bool `json:"resetTitle,omitempty"`
+	// ReadOnly holds a side chat to reading or lets it work as its Mode allows; nil leaves it as it is.
+	ReadOnly *bool `json:"readOnly,omitempty"`
 }
 
 type PermissionResponseRequest struct {
@@ -381,7 +387,44 @@ type RewindSessionRequest struct {
 	SessionID   string `json:"sessionId"`
 	ToSequence  int64  `json:"toSequence"`
 	RewindFiles bool   `json:"rewindFiles,omitempty"`
-	Mode        string `json:"mode,omitempty"` // "conversation" | "files" | "both"
+	Mode        string `json:"mode,omitempty"` // "conversation" | "files" | "both" | RewindUndoFiles
+}
+
+// RewindUndoFiles is the mode that puts the files back as they were before the session's latest rewind of files that is not undone yet (SessionSnapshot.FilesBeforeRewind), whatever ToSequence says.
+const RewindUndoFiles = "undo-files"
+
+// RewindPreviewRequest asks what rewinding the files of a session to ToSequence would change, without changing them.
+type RewindPreviewRequest struct {
+	SessionID  string `json:"sessionId"`
+	ToSequence int64  `json:"toSequence"`
+}
+
+// The reasons why files cannot go back to a point of a conversation.
+const (
+	// RewindNoCheckpoint means that no file checkpoint holds that point, or that Git no longer has it.
+	RewindNoCheckpoint = "no_checkpoint"
+	// RewindInsideTurn means that the message was sent into a running turn, and checkpoints are taken when a turn starts.
+	RewindInsideTurn = "inside_turn"
+)
+
+// RewindPreview says what rewinding the files would do. Unavailable is a Rewind* reason when they cannot go back, and empty when they can. Files is cut to the first RewindPreviewFiles by path, and FileCount counts them all. Kept counts the files created since then, which a rewind leaves in place.
+type RewindPreview struct {
+	Unavailable string       `json:"unavailable,omitempty"`
+	Files       []RewindFile `json:"files,omitempty"`
+	FileCount   int          `json:"fileCount,omitempty"`
+	Kept        int          `json:"kept,omitempty"`
+}
+
+// RewindPreviewFiles is how many files a RewindPreview lists.
+const RewindPreviewFiles = 200
+
+// RewindFile is a file that a rewind writes: Additions and Deletions are the lines it brings back and takes away, and Restored means that the file is gone now and comes back. Path is relative to the session's folder.
+type RewindFile struct {
+	Path      string `json:"path"`
+	Additions int    `json:"additions,omitempty"`
+	Deletions int    `json:"deletions,omitempty"`
+	Binary    bool   `json:"binary,omitempty"`
+	Restored  bool   `json:"restored,omitempty"`
 }
 
 type ForkSessionRequest struct {

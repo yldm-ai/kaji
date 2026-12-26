@@ -33,7 +33,7 @@ for arg in "$@"; do
   case "$arg" in layer=*) layer=${arg#*=} ;; fingerprint=*) fingerprint=${arg#*=} ;; parent=*) parent=${arg#*=} ;; esac
 done
 if grep -qx "$layer" "$STATE/broken" 2>/dev/null; then exit 1; fi
-# Layers are made at the same time. The mkdir of Ubuntu 26.04 (uutils) lets two of them have the same directory, so the lock is a file that bash creates.
+# Layers are made at the same time. The lock is a file that bash creates, because the mkdir of Ubuntu 26.04 can succeed for two at once.
 until (set -C; : >"$STATE/lock") 2>/dev/null; do sleep 0.05; done
 trap 'rm "$STATE/lock"' EXIT
 number=$(($(cat "$STATE/number" 2>/dev/null || echo 100) + 1))

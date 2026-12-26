@@ -84,6 +84,12 @@ func requireScheduleOnce(cl *client.Client, sc protocol.Schedule) error {
 	if (sc.At != nil || sc.TimeLimitMinutes > 0) && !cl.ServerInfo().Features.ScheduleOnce {
 		return errors.New("--at and --time-limit need a newer daemon; update it first")
 	}
+	if sc.Until != "" && !cl.ServerInfo().Features.Loops {
+		return errors.New("--until needs a newer daemon; update it first")
+	}
+	if sc.ProfileID != "" && !cl.ServerInfo().Features.ScheduleProfile {
+		return errors.New("--profile needs a newer daemon; update it first")
+	}
 	return nil
 }
 
@@ -153,9 +159,28 @@ func scheduleStatus(sc protocol.Schedule) string {
 	return "active"
 }
 
+// scheduleProvider is the provider whose choices the schedule's model, mode and thinking level are: its own, or the one of its profile, whose ID it keeps.
+func scheduleProvider(ctx context.Context, cl *client.Client, sc *protocol.Schedule) (protocol.ProviderSnapshotEntry, error) {
+	provider := sc.Provider
+	if sc.ProfileID != "" {
+		profile, err := cmdutil.FindProfile(ctx, cl, sc.ProfileID)
+		if err != nil {
+			return protocol.ProviderSnapshotEntry{}, err
+		}
+		sc.ProfileID = profile.ID
+		if provider == "" {
+			provider = profile.Provider
+		}
+	}
+	return cmdutil.FindProvider(ctx, cl, provider)
+}
+
 func scheduleTarget(sc protocol.Schedule) string {
 	if sc.TargetsSession() {
 		return "session:" + shortID(sc.TargetSessionID)
+	}
+	if sc.ProfileID != "" && sc.Provider == "" {
+		return "new-session:profile " + sc.ProfileID
 	}
 	target := "new-session:" + sc.Provider
 	if sc.Model != "" {
@@ -226,7 +251,7 @@ func NewScheduleCmd() *cobra.Command {
 func newScheduleCreateCmd() *cobra.Command {
 	var cadence scheduleCadenceFlags
 	var triggers scheduleTriggerFlags
-	var name, provider, mode, thinking, cwd, isolation, expiresIn, timeLimit string
+	var name, provider, profile, mode, thinking, cwd, isolation, expiresIn, timeLimit, until string
 	var maxRuns int
 	var runNow, archiveOnFinish, silent bool
 	var preRun string
@@ -244,6 +269,7 @@ func newScheduleCreateCmd() *cobra.Command {
 				Isolation:       isolation,
 				ArchiveOnFinish: archiveOnFinish,
 				MaxRuns:         maxRuns,
+				Until:           until,
 			}
 			if err := triggers.apply(&sc, cmd.Flags().Changed); err != nil {
 				return err
@@ -265,6 +291,10 @@ func newScheduleCreateCmd() *cobra.Command {
 			}
 			// provider/model shorthand, e.g. codex/gpt-6.3-astra
 			sc.Provider, sc.Model = cmdutil.SplitProviderModel(provider)
+			sc.ProfileID = strings.TrimSpace(profile)
+			if sc.ProfileID != "" && !cmd.Flags().Changed("provider") {
+				sc.Provider, sc.Model = "", ""
+			}
 			host, err := cmdutil.RemoteHost()
 			if err != nil {
 				return err
@@ -293,7 +323,7 @@ func newScheduleCreateCmd() *cobra.Command {
 				if err := requireScheduleOnce(cl, sc); err != nil {
 					return err
 				}
-				p, err := cmdutil.FindProvider(ctx, cl, sc.Provider)
+				p, err := scheduleProvider(ctx, cl, &sc)
 				if err != nil {
 					return err
 				}
@@ -342,6 +372,7 @@ func newScheduleCreateCmd() *cobra.Command {
 	triggers.register(c, false)
 	c.Flags().StringVar(&name, "name", "", "Schedule name")
 	c.Flags().StringVar(&provider, "provider", "claude", "Agent provider, or provider/model (e.g. codex/gpt-6.3-astra)")
+	c.Flags().StringVar(&profile, "profile", "", "Session profile each run's session starts from, by name or ID (see kaji profile ls); other flags override it")
 	c.Flags().StringVar(&mode, "mode", "", "Provider-specific mode")
 	c.Flags().StringVar(&thinking, "thinking", "", "Thinking option ID")
 	c.Flags().StringVar(&cwd, "cwd", "", "Working directory (default: current; required with --host)")
@@ -350,6 +381,7 @@ func newScheduleCreateCmd() *cobra.Command {
 	c.Flags().BoolVar(&archiveOnFinish, "archive-on-finish", false, "Archive each run's session and per-run workspace when the run ends")
 	c.Flags().IntVar(&maxRuns, "max-runs", 0, "Complete the schedule after this many runs")
 	c.Flags().StringVar(&expiresIn, "expires-in", "", "Complete the schedule after this duration (e.g. 7d)")
+	c.Flags().StringVar(&until, "until", "", "Complete the schedule once a run finds this condition to hold")
 	c.Flags().StringVar(&timeLimit, "time-limit", "", "Stop a run that takes longer than this (e.g. 45m)")
 	registerPreRunFlags(c, &preRun, &preRunTimeout, &silent)
 	return c
@@ -410,11 +442,11 @@ func newScheduleInspectCmd() *cobra.Command {
 				cmdutil.PrintOutput(sc, func() {
 					rows := [][2]string{
 						{"ID", sc.ID}, {"Name", sc.Name}, {"Status", scheduleStatus(sc)},
-						{"Cadence", sc.CadenceLabel()}, {"Target", scheduleTarget(sc)}, {"Cwd", sc.Cwd},
+						{"Cadence", sc.CadenceLabel()}, {"Target", scheduleTarget(sc)}, {"Profile", sc.ProfileID}, {"Cwd", sc.Cwd},
 						{"Mode", sc.Mode}, {"Thinking", sc.ThinkingOption}, {"Isolation", sc.Isolation},
 						{"Archive on finish", fmt.Sprint(sc.ArchiveOnFinish)},
 						{"Pre-run", preRunLabel(sc)}, {"Silent", fmt.Sprint(sc.Silent)}, {"Triggers", triggersLabel(sc)},
-						{"Runs", runsLabel(sc)}, {"Time limit", timeLimitLabel(sc)}, {"Expires", formatOptTime(sc.ExpiresAt)},
+						{"Runs", runsLabel(sc)}, {"Time limit", timeLimitLabel(sc)}, {"Expires", formatOptTime(sc.ExpiresAt)}, {"Until", sc.Until},
 						{"Next run", formatOptTime(sc.NextRunAt)}, {"Last run", formatOptTime(sc.LastRunAt) + " " + sc.LastStatus},
 						{"Deferred", deferredLabel(sc.Deferred)},
 						{"Prompt", sc.Prompt},
@@ -577,7 +609,7 @@ func newScheduleRunOnceCmd() *cobra.Command {
 func newScheduleUpdateCmd() *cobra.Command {
 	var cadence scheduleCadenceFlags
 	var triggers scheduleTriggerFlags
-	var name, prompt, provider, model, mode, thinking, cwd, isolation, expiresIn, timeLimit string
+	var name, prompt, provider, profile, model, mode, thinking, cwd, isolation, expiresIn, timeLimit, until string
 	var maxRuns int
 	var archiveOnFinish, clearMaxRuns, clearExpires, silent bool
 	var preRun string
@@ -589,7 +621,7 @@ func newScheduleUpdateCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			changed := func(flag string) bool { return cmd.Flags().Changed(flag) }
 			anyChanged := false
-			for _, f := range []string{"every", "cron", "at", "time-limit", "timezone", "name", "prompt", "provider", "model", "mode", "thinking", "cwd", "isolation", "archive-on-finish", "max-runs", "no-max-runs", "expires-in", "no-expires-in", "pre-run", "pre-run-timeout", "silent"} {
+			for _, f := range []string{"every", "cron", "at", "time-limit", "timezone", "name", "prompt", "provider", "profile", "model", "mode", "thinking", "cwd", "isolation", "archive-on-finish", "max-runs", "no-max-runs", "expires-in", "no-expires-in", "until", "pre-run", "pre-run-timeout", "silent"} {
 				anyChanged = anyChanged || changed(f)
 			}
 			anyChanged = anyChanged || triggers.any(changed)
@@ -614,15 +646,27 @@ func newScheduleUpdateCmd() *cobra.Command {
 				if err := requireScheduleOnce(cl, sc); err != nil {
 					return err
 				}
-				newSessionOnly := changed("provider") || changed("model") || changed("mode") || changed("thinking") || changed("cwd") || changed("isolation") || changed("archive-on-finish")
+				newSessionOnly := changed("provider") || changed("profile") || changed("model") || changed("mode") || changed("thinking") || changed("cwd") || changed("isolation") || changed("archive-on-finish")
 				if newSessionOnly && sc.TargetsSession() {
-					return errors.New("--provider/--model/--mode/--thinking/--cwd/--isolation/--archive-on-finish only apply to new-session schedules")
+					return errors.New("--provider/--profile/--model/--mode/--thinking/--cwd/--isolation/--archive-on-finish only apply to new-session schedules")
 				}
 				if changed("name") {
 					sc.Name = name
 				}
 				if changed("prompt") {
 					sc.Prompt = prompt
+				}
+				if changed("profile") {
+					// The new sessions start as the profile says, but for what the other flags give.
+					sc.ProfileID = strings.TrimSpace(profile)
+					if sc.ProfileID != "" {
+						sc.Provider, sc.Model, sc.Mode, sc.ThinkingOption = "", "", "", ""
+					} else if sc.Provider == "" && !changed("provider") {
+						return errors.New("give --provider as well: the schedule had it from its profile")
+					}
+					if err := requireScheduleOnce(cl, sc); err != nil {
+						return err
+					}
 				}
 				if changed("provider") {
 					p, m := cmdutil.SplitProviderModel(provider)
@@ -650,8 +694,8 @@ func newScheduleUpdateCmd() *cobra.Command {
 					}
 					sc.Cwd = dir
 				}
-				if changed("provider") || changed("model") || changed("mode") || changed("thinking") {
-					p, err := cmdutil.FindProvider(ctx, cl, sc.Provider)
+				if changed("provider") || changed("profile") || changed("model") || changed("mode") || changed("thinking") {
+					p, err := scheduleProvider(ctx, cl, &sc)
 					if err != nil {
 						return err
 					}
@@ -705,6 +749,12 @@ func newScheduleUpdateCmd() *cobra.Command {
 					}
 					sc.ExpiresAt = exp
 				}
+				if changed("until") {
+					sc.Until = until
+					if err := requireScheduleOnce(cl, sc); err != nil {
+						return err
+					}
+				}
 				saved, err := cl.UpdateSchedule(ctx, sc)
 				if err != nil {
 					return err
@@ -724,6 +774,7 @@ func newScheduleUpdateCmd() *cobra.Command {
 	c.Flags().StringVar(&name, "name", "", "Rename the schedule")
 	c.Flags().StringVar(&prompt, "prompt", "", "Replace the prompt")
 	c.Flags().StringVar(&provider, "provider", "", "Provider of new sessions, or provider/model")
+	c.Flags().StringVar(&profile, "profile", "", "Session profile of new sessions, by name or ID, which takes the place of the provider, model, mode and thinking level (empty clears it)")
 	c.Flags().StringVar(&model, "model", "", "New session model")
 	c.Flags().StringVar(&mode, "mode", "", "Provider mode of new sessions")
 	c.Flags().StringVar(&thinking, "thinking", "", "New session thinking option ID (empty: the model's default)")
@@ -734,6 +785,7 @@ func newScheduleUpdateCmd() *cobra.Command {
 	c.Flags().BoolVar(&clearMaxRuns, "no-max-runs", false, "Clear the run limit")
 	c.Flags().StringVar(&expiresIn, "expires-in", "", "Set the time to live from now")
 	c.Flags().BoolVar(&clearExpires, "no-expires-in", false, "Clear the expiration")
+	c.Flags().StringVar(&until, "until", "", "Set the condition the schedule ends on (empty clears it)")
 	c.Flags().StringVar(&timeLimit, "time-limit", "", "Stop a run that takes longer than this (e.g. 45m; 0 clears the limit)")
 	registerPreRunFlags(c, &preRun, &preRunTimeout, &silent)
 	return c

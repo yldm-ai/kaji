@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"time"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 )
@@ -26,10 +28,17 @@ type addressBar struct {
 	tab string
 	// focused and hovered say whether the person is at the bar. Some systems take the focus off the field before a press on "Go" or on a recent page is heard, so the mouse resting there counts as well.
 	focused, hovered, overList bool
+	// undone is what the person had typed when leave put the page's address back, at undoneAt.
+	undone   string
+	undoneAt time.Time
+	now      func() time.Time
 }
 
+// pressTime is how long a press on "Go" may take that itself took the focus off the field.
+const pressTime = 2 * time.Second
+
 func newAddressBar(cx *core.Scope, first string, page func() string) *addressBar {
-	return &addressBar{Text: core.NewSignal(cx, first), edited: core.NewSignal(cx, false), listed: core.NewSignal(cx, false), chosen: core.NewSignal(cx, -1), width: core.NewSignal(cx, core.Points(0)), page: page}
+	return &addressBar{Text: core.NewSignal(cx, first), edited: core.NewSignal(cx, false), listed: core.NewSignal(cx, false), chosen: core.NewSignal(cx, -1), width: core.NewSignal(cx, core.Points(0)), page: page, now: cx.Now}
 }
 
 // Typed is what the person made of the address.
@@ -49,9 +58,19 @@ func (a *addressBar) Submit(text string) {
 	a.open(text)
 }
 
+// Go sends the address by its button. A finger that presses it hovers nowhere, so where a press takes the focus first, the bar went back to the page's address just before.
+func (a *addressBar) Go() {
+	text := a.Text.GetUntracked()
+	if a.undone != "" && !a.edited.GetUntracked() && a.now().Sub(a.undoneAt) < pressTime {
+		text = a.undone
+	}
+	a.Submit(text)
+}
+
 // sent shows the address the shown tab goes to.
 func (a *addressBar) sent(url string) {
 	a.edited.Set(false)
+	a.undone = ""
 	a.Text.Set(url)
 }
 
@@ -78,6 +97,7 @@ func (a *addressBar) leave() {
 	}
 	a.edited.Set(false)
 	if url := a.page(); url != "" {
+		a.undone, a.undoneAt = a.Text.GetUntracked(), a.now()
 		a.Text.Set(url)
 	}
 }

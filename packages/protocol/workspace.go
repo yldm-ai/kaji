@@ -149,6 +149,8 @@ type CheckoutStatus struct {
 	HeadSHA       string           `json:"headSha,omitempty"`
 	// HasOrigin reports an origin remote, which a branch without an upstream is pushed to. Only a full status says so, not one of FolderRepositories, and not an older daemon's.
 	HasOrigin bool `json:"hasOrigin,omitempty"`
+	// Unmerged counts the commits of Branch whose work the base branch does not have yet, neither as those commits nor squashed or rebased. It is 0 on the base branch itself, without a base to compare with, for one of FolderRepositories and from an older daemon.
+	Unmerged int `json:"unmerged,omitempty"`
 	// Forge describes the forge hosting the origin remote, when one is recognized.
 	Forge *ForgeInfo `json:"forge,omitempty"`
 	// ConflictFiles are the unmerged paths of a merge, rebase or cherry-pick paused in this checkout, and Operation is that operation ("" when git left no marker, e.g. a conflicted stash pop).
@@ -428,6 +430,8 @@ type Schedule struct {
 	// TargetSessionID makes each run prompt this existing session instead of creating a new one (heartbeat).
 	TargetSessionID string `json:"targetSessionId,omitempty"`
 	ThinkingOption  string `json:"thinkingOption,omitempty"`
+	// ProfileID is the session profile each new session starts from, as it is at the time of the run: its instructions and MCP servers, and its provider, model, mode and thinking level where the schedule leaves them empty. It needs a daemon with ServerFeatures.ScheduleProfile.
+	ProfileID string `json:"profileId,omitempty"`
 	// Isolation controls where new-session runs execute: "" reuses WorkspaceID/Cwd, "local" or "worktree" create a workspace per run.
 	Isolation string `json:"isolation,omitempty"`
 	// ArchiveOnFinish archives each run's session (and its per-run workspace) when the run ends.
@@ -435,7 +439,9 @@ type Schedule struct {
 	MaxRuns         int        `json:"maxRuns,omitempty"`
 	ExpiresAt       *time.Time `json:"expiresAt,omitempty"`
 	RunCount        int        `json:"runCount,omitempty"`
-	// Completed is terminal: set when MaxRuns or ExpiresAt is reached or the target session is gone.
+	// Until is a condition in the user's words: every run's session checks it, and the schedule completes after the run that reports it holds. It needs a daemon with ServerFeatures.Loops.
+	Until string `json:"until,omitempty"`
+	// Completed is terminal: set when MaxRuns or ExpiresAt is reached, Until holds or the target session is gone.
 	Completed bool `json:"completed,omitempty"`
 	// PreRun is a gate command run before each run's session starts: exit 0 runs the round, exit 2 skips it, and any other outcome fails it closed.
 	PreRun *ScheduleHook `json:"preRun,omitempty"`
@@ -471,6 +477,8 @@ type ScheduleRun struct {
 	Notified bool `json:"notified,omitempty"`
 	// Trigger is the event that started the run, when a webhook or PR trigger did.
 	Trigger *ScheduleRunTrigger `json:"trigger,omitempty"`
+	// Met reports that the run's session found the schedule's Until condition to hold.
+	Met bool `json:"met,omitempty"`
 }
 
 // PluginManifest describes an installed Kaji/Paseo plugin.
@@ -581,6 +589,8 @@ type DaemonConfig struct {
 	InjectKajiTools  bool                        `json:"injectKajiTools" yaml:"inject_kaji_tools"`
 	// AutoArchiveMerge is the workspace cleanup merged rule, kept under its original key; read the rule set through WorkspaceCleanupRules.
 	AutoArchiveMerge bool `json:"autoArchiveOnMerge" yaml:"auto_archive_on_merge"`
+	// MergedCleanupVersion is 1 once the merged rule was switched on for a config from before it was the default (MigrateMergedCleanup). The daemon owns it.
+	MergedCleanupVersion int `json:"-" yaml:"merged_cleanup_version,omitempty"`
 	// WorkspaceCleanup holds the other daemon-wide workspace cleanup rules, run daily and on demand.
 	WorkspaceCleanup WorkspaceCleanupConfig `json:"workspaceCleanup" yaml:"workspace_cleanup,omitempty"`
 	// ArchiveFinishedAfter is how long a session stays done before the daemon archives it, such as 24h or 3d; empty means DefaultArchiveFinishedAfter and off or 0 never. Read it through ArchiveFinishedDelay.

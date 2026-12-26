@@ -437,22 +437,6 @@ func (c workContact) tools(cx *core.Scope) core.Node {
 	row := func(kind state.PaneKind, icon phone.Icon, text func(*core.Scope) string, value func() string) phone.ActionRow {
 		return phone.ActionRow{TestID: "contact-pane-" + string(kind), Icon: icon, Text: func() string { return text(cx) }, Value: value, Push: true, OnPress: func() { app.OpenWorkspacePane(c.workspace(cx).ID, kind) }}
 	}
-	pane := func(kind state.PaneKind) phone.ActionRow {
-		icon, label := shellkit.PaneMeta(cx, kind)
-		return row(kind, icon, func(*core.Scope) string { return label() }, nil)
-	}
-	terminals := func() string {
-		n := 0
-		for _, t := range app.Terminals.Get() {
-			if t.WorkspaceID == c.row().Workspace.ID {
-				n++
-			}
-		}
-		if n == 0 {
-			return ""
-		}
-		return strconv.Itoa(n)
-	}
 	changes := row(state.PaneDiff, lucide.FileDiff, locales.PhWorkChanges, nil)
 	changes.End = core.Show{When: func() bool { return status().Additions+status().Deletions > 0 }, Then: func(*core.Scope) core.Node {
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, FlexShrink: core.NoShrink}, Children: []core.Node{
@@ -472,7 +456,6 @@ func (c workContact) tools(cx *core.Scope) core.Node {
 			}
 			return ""
 		}),
-		row(state.PaneTerminal, lucide.Terminal, locales.PaneTerminal, terminals),
 		row(state.PaneEditor, lucide.Folder, locales.PaneFiles, nil),
 		row(state.PaneBrowser, lucide.Globe, locales.PaneBrowser, func() string {
 			if !here() {
@@ -480,8 +463,10 @@ func (c workContact) tools(cx *core.Scope) core.Node {
 			}
 			return state.BrowserURLLabel(app.BrowserURL.Get())
 		}),
-		pane(state.PaneScripts), pane(state.PaneDesign),
-		core.Show{When: app.DeployAllowed, Then: func(*core.Scope) core.Node { return pane(state.PaneDeploy) }},
+		core.Show{When: app.DeployAllowed, Then: func(cx *core.Scope) core.Node {
+			icon, _ := shellkit.PaneMeta(cx, state.PaneDeploy)
+			return row(state.PaneDeploy, icon, locales.PaneDeploy, nil)
+		}},
 	)
 }
 
@@ -659,6 +644,13 @@ func (c workContact) modeSheet(cx *core.Scope, open *core.Signal[bool]) core.Nod
 	session := c.own
 	shut := func() { open.Set(false) }
 	return phone.Sheet{TestID: "contact-mode-sheet", Open: open.Get, OnClose: shut, Title: func() string { return locales.PhWorkPermissions(cx) }, Children: []core.Node{
+		core.Show{When: func() bool { return session().SideChatOf != "" }, Then: func(cx *core.Scope) core.Node {
+			allow := func() string { return locales.SideChatAllowChanges(cx) }
+			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Symmetric(3, phone.Inset)}, Children: []core.Node{
+				phone.Label(allow, phone.TypeLabel.Merge(phone.Grow), phone.ColorsOf(cx).Text, 2),
+				phone.Switch{TestID: "side-chat-allow-changes", Label: allow, Checked: func() bool { return !session().ReadOnly }, OnChange: func(on bool) { app.AllowSideChatChanges(core.Untracked(cx, session).ID, on) }},
+			}}
+		}},
 		core.Each(func() []protocol.SessionMode { return modesOf(app, session()) }, func(m protocol.SessionMode) string { return m.ID }, func(cx *core.Scope, m func() protocol.SessionMode, i func() int) core.Node {
 			id := m().ID
 			return phone.ActionRow{TestID: "contact-mode-" + strconv.Itoa(i()), Text: func() string { return cmp.Or(m().Label, id) }, Checked: func() bool { return session().Mode == id }, OnPress: func() {
@@ -720,7 +712,8 @@ func (c workContact) menu(cx *core.Scope) core.Node {
 					core.Show{When: app.SessionFiles.Available, Then: func(*core.Scope) core.Node {
 						return item("files", lucide.Files, say(locales.SessionFilesTitle), talk(func() { app.SessionFiles.Open(core.Untracked(cx, c.own).ID) }))
 					}},
-					item("export", lucide.Download, say(locales.ChatExportMarkdown), talk(app.CopyActiveConversation)),
+					item("export", lucide.Copy, say(locales.ChatExportMarkdown), talk(app.CopyActiveConversation)),
+					item("save", lucide.Download, say(locales.ChatSaveFile), talk(app.SaveActiveConversation)),
 					item("copy-link", lucide.Link, say(locales.ComposerCopySessionLink), func(protocol.Workspace) { app.CopySessionLink(core.Untracked(cx, c.own).ID) }),
 				}
 			}},

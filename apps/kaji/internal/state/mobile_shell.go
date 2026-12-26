@@ -53,6 +53,14 @@ const (
 	PhoneSettingsDetail PhonePage = "settings-detail"
 )
 
+// phonePanes are the tools a phone has a page for: what it takes to see the work and approve it. Whatever opens another one, such as the notification of a terminal, shows the conversation of its workspace.
+var phonePanes = []PaneKind{PaneDiff, PaneGit, PaneEditor, PaneBrowser, PaneDeploy, PaneCanvas}
+
+// HasPane reports whether this app has pane k: the desktop has every one, a phone those of phonePanes and the conversation (tracked).
+func (s *AppState) HasPane(k PaneKind) bool {
+	return !s.CompactLayout.Get() || k == PaneChat || slices.Contains(phonePanes, k)
+}
+
 // PhoneRoute is a page of the stack.
 type PhoneRoute struct {
 	Page PhonePage
@@ -127,10 +135,8 @@ func (sh *ShellUIState) place() phonePlace {
 	case nav == NavWorkspace && app.SelectedWorkspaceID.Get() == "":
 		p.noWorkspace = true
 	case nav == NavWorkspace:
-		switch pane := app.ActivePane.Get(); pane {
-		case "", PaneChat, PaneSideChat, PaneSessionChat:
-			p.under = PhoneRoute{Page: PhoneThread}
-		default:
+		p.under = PhoneRoute{Page: PhoneThread}
+		if pane := app.ActivePane.Get(); slices.Contains(phonePanes, pane) {
 			p.under = PhoneRoute{Page: PhonePane, ID: string(pane)}
 		}
 	case nav == NavStudio && part:
@@ -378,9 +384,23 @@ func (sh *ShellUIState) MobileWorkspaceShown() bool { return sh.PhoneTop().ofWor
 // MobileTab is the root tab the compact layout shows, or has under the pages pushed over it (tracked).
 func (sh *ShellUIState) MobileTab() MobileTab { return sh.phoneTab.Get() }
 
-// SelectMobileTab shows tab's root page, without anything that lay over it.
+// PhoneShows reports whether page id stands beside the tabs, whose list then marks its row (tracked). For PhoneThread id is the workspace.
+func (sh *ShellUIState) PhoneShows(page PhonePage, id string) bool {
+	switch {
+	case !sh.PhoneColumns.Get():
+		return false
+	case page == PhoneThread:
+		return sh.app.SelectedWorkspaceID.Get() == id && slices.ContainsFunc(sh.phoneRoutes.Get(), PhoneRoute.ofWorkspace)
+	}
+	return slices.ContainsFunc(sh.phoneRoutes.Get(), func(r PhoneRoute) bool { return r.Page == page && r.ID == id })
+}
+
+// SelectMobileTab shows tab's root page, without anything that lay over it. In two columns the pages stand beside the tabs and stay.
 func (sh *ShellUIState) SelectMobileTab(tab MobileTab) {
 	sh.phoneTab.Set(tab)
+	if sh.PhoneColumns.GetUntracked() && len(sh.phoneRoutes.GetUntracked()) > 0 {
+		return
+	}
 	sh.showRoutes(nil)
 }
 

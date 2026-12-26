@@ -107,7 +107,7 @@ func BenchmarkBrowserConsoleMerge200(b *testing.B) {
 			b.Fatal("expected merged lines")
 		}
 		if i%8 == 0 {
-			_ = ConsoleWords(merged)
+			_ = consoleWords(merged)
 		}
 	}
 }
@@ -180,6 +180,7 @@ func TestHasToolOutputEquivalence(t *testing.T) {
 		{Output: "ok"},
 		{ExitCode: &zero},
 		{Content: "hello"},
+		{RawInput: map[string]any{"q": "go"}},
 	}
 	for i, d := range cases {
 		if got, want := hasToolOutput(d), reviewdata.ToolOutput(d) != ""; got != want {

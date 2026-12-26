@@ -107,6 +107,7 @@ func (c *controlPage) thread(cx *core.Scope, item func() state.ControlRow, _ fun
 			}
 			return locales.BotsResume(cx)
 		}, OnPress: c.steady(key, r.act)},
+		Shown:   memo(func() bool { return app.Shell.PhoneShows(state.PhoneThread, item().Workspace.ID) }),
 		OnPress: c.steady(key, func() { app.Control.Open(core.Untracked(cx, item)) }),
 	}
 	if phone.RowWork(built) != "" {
@@ -125,7 +126,7 @@ func (c *controlPage) thread(cx *core.Scope, item func() state.ControlRow, _ fun
 		case runs():
 			acts = append(acts, phone.SwipeAction{TestID: "control-stop-" + key, Text: func() string { return locales.SessionStop(cx) }, Icon: lucide.Square, Stops: true, OnPress: c.steady(key, r.stop)})
 		case completes():
-			acts = append(acts, phone.SwipeAction{TestID: "control-done-" + key, Text: func() string { return locales.PhControlDone(cx) }, Icon: lucide.Check, OnPress: c.steady(key, r.complete)})
+			acts = append(acts, phone.SwipeAction{TestID: "control-done-" + key, Text: func() string { return locales.PhControlDone(cx) }, Icon: lucide.Check, Full: true, OnPress: c.steady(key, r.complete)})
 		}
 		if here() {
 			acts = append(acts, phone.SwipeAction{TestID: "control-snooze-" + key, Text: func() string { return locales.PhControlLater(cx) }, Icon: lucide.AlarmClock, OnPress: c.steady(key, later)})

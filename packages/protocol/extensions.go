@@ -583,8 +583,10 @@ type SpeechStatus struct {
 	Model       string `json:"model,omitempty"`
 	Voice       string `json:"voice,omitempty"`
 	// Per-site resolution (dictation / voiceMode) and the local model directory.
-	Dictation      *SpeechSiteStatus `json:"dictation,omitempty"`
-	VoiceMode      *SpeechSiteStatus `json:"voiceMode,omitempty"`
+	Dictation *SpeechSiteStatus `json:"dictation,omitempty"`
+	VoiceMode *SpeechSiteStatus `json:"voiceMode,omitempty"`
+	// ReadAloud has the voice only. Hosts that do not know SpeechSiteReadAloud leave it out.
+	ReadAloud      *SpeechSiteStatus `json:"readAloud,omitempty"`
 	LocalModelsDir string            `json:"localModelsDir,omitempty"`
 }
 
@@ -603,7 +605,7 @@ type SpeechTranscribeResponse struct {
 type SpeechSynthesizeRequest struct {
 	Text  string `json:"text"`
 	Voice string `json:"voice,omitempty"`
-	Site  string `json:"site,omitempty"` // "voiceMode" (default) | "dictation"
+	Site  string `json:"site,omitempty"` // "voiceMode" (default) | "readAloud" | "dictation" | "call"
 }
 
 type SpeechSynthesizeResponse struct {

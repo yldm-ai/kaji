@@ -8,6 +8,8 @@ NSSpeechRecognitionUsageDescription:
   message: 把你说的话转成文字。
 NSLocalNetworkUsageDescription:
   message: 连接同一网络中的电脑。
+NSPhotoLibraryAddUsageDescription:
+  message: 把会话中的图片保存到照片。
 languageName:
   message: 简体中文
 language:
@@ -798,6 +800,8 @@ scriptsOpenBrowser:
   message: "在浏览器中打开 {address}"
 sidebarScriptsRunning:
   message: "正在运行：{names}"
+sidebarUnmerged:
+  message: "{count, plural, other {# 个提交尚未合并到 {base}}}"
 scriptsConfigure:
   message: 让会话配置
 scriptsConfigFailed:
@@ -818,6 +822,8 @@ projectsName:
   message: 名称
 projectsWorktreeSetup:
   message: Worktree 初始化命令
+projectsUseSetup:
+  message: 使用此命令
 projectsSharedPaths:
   message: 共享目录
 projectsCleanup:
@@ -926,6 +932,10 @@ terminalCursorUnderline:
   message: "下划线"
 terminalCursorBlink:
   message: "光标闪烁"
+terminalContrast:
+  message: "最小对比度"
+terminalContrastOff:
+  message: "保持程序的颜色"
 terminalImport:
   message: "从其他终端导入"
 terminalImportDetail:
@@ -1492,12 +1502,30 @@ rewindModeBoth:
   message: 同时回退对话与文件
 rewindConfirmBtn:
   message: 立即回退
+rewindFilesChange:
+  message: "{count, plural, other {# 个文件会还原}}"
+rewindFilesNone:
+  message: "没有文件会变化"
+rewindFilesKept:
+  message: "{count, plural, other {之后新建的 # 个文件保留}}"
+rewindFilesMore:
+  message: "还有 {count} 个"
+rewindFileRestored:
+  message: "恢复"
+rewindFilesNoCheckpoint:
+  message: "文件无法还原：这条消息没有检查点"
+rewindFilesInsideTurn:
+  message: "文件无法还原：这条消息是在运行中的轮次里发送的"
 rewindDoneConversation:
   message: "已回退对话"
 rewindDoneFiles:
   message: "已回退文件"
 rewindDoneBoth:
   message: "已回退对话与文件"
+rewindUndoFiles:
+  message: "恢复文件"
+rewindFilesUndone:
+  message: "文件已恢复到回退之前"
 subagentsTitle:
   message: 子智能体
 modelBrowserTitle:
@@ -1604,6 +1632,22 @@ providerInstallOutput:
   message: 安装日志输出
 lightboxTitle:
   message: 附件预览
+pictureFit:
+  message: "适合窗口"
+pictureExpand:
+  message: "查看大图"
+pictureNext:
+  message: "下一张图片"
+picturePrevious:
+  message: "上一张图片"
+pictureShare:
+  message: "分享"
+pictureUnreadable:
+  message: "无法显示这张图片"
+pictureDiagram:
+  message: "图表"
+pictureTable:
+  message: "表格"
 markupTitle:
   message: 标注图片
 markupBox:
@@ -1685,7 +1729,9 @@ workspaceRestoredPartial:
 chatFindPlaceholder:
   message: 在当前对话中查找…
 chatExportMarkdown:
-  message: 导出对话为 Markdown
+  message: 复制对话为 Markdown
+chatSaveFile:
+  message: 保存对话为文件…
 chatExportedToast:
   message: 已复制对话 Markdown 到剪贴板
 visualExpand:
@@ -2505,6 +2551,8 @@ cleanupKeepSessionRunning:
   message: 会话运行中
 cleanupKeepTerminalRunning:
   message: 终端正在执行命令
+cleanupKeepProcessRunning:
+  message: 有程序在文件夹中运行
 cleanupKeepSetupRunning:
   message: 初始化运行中
 cleanupKeepScheduleRunning:
@@ -2515,6 +2563,8 @@ cleanupKeepOpenPR:
   message: PR 尚未合并
 cleanupKeepUnpushed:
   message: 有未推送的提交
+cleanupKeepUnmerged:
+  message: 有未合并的提交
 cleanupKeepLocalFiles:
   message: 有主检出目录中没有的本地文件
 cleanupKeepNestedRepository:
@@ -2613,6 +2663,10 @@ boardModel:
   message: 模型
 boardBaseBranch:
   message: 基准分支
+boardPause:
+  message: "不自动开始的时段"
+boardPausedUntil:
+  message: "暂停至 {time}"
 boardArchiveOnAccept:
   message: 卡片通过时归档其工作区
 boardGithubProject:
@@ -2631,6 +2685,26 @@ boardCardAddToProject:
   message: "添加到 GitHub 项目"
 boardCardByHand:
   message: "需手动开始"
+boardIssues:
+  message: "跟踪仓库的 Issue"
+boardIssuesLabel:
+  message: "仅限带此标签的"
+boardIssuesWrite:
+  message: "卡片完成时关闭对应 Issue，并允许从卡片创建 Issue"
+boardIssuesSync:
+  message: "检查新的 Issue"
+boardIssuesFailed:
+  message: "Issue 未能同步：{error}"
+boardIssuesMore:
+  message: "这里只有最新的未关闭 Issue，可以用标签缩小范围。"
+boardCardClosesIssue:
+  message: "完成后会关闭 {issue}"
+boardCardClosingIssue:
+  message: "正在关闭 {issue}…"
+boardCardNewIssue:
+  message: "创建 Issue"
+boardCardNewIssueAsk:
+  message: "所有能看到该仓库的人都会看到这张卡片的标题和正文。"
 sidebarActiveFirst:
   message: 活跃优先排序
 sidebarHideAutomation:
@@ -2769,6 +2843,8 @@ mcpSigningIn:
   message: "请在浏览器打开的页面上登录"
 mcpTesting:
   message: "正在测试…"
+mcpTools:
+  message: "工具"
 mcpWorks:
   message: "可用，{count} 个工具"
 mcpFind:
@@ -3461,6 +3537,8 @@ connAnyTLSCertificate:
   message: "AnyTLS 服务器的证书不受信任。如果这是你自己服务器的证书，请用这个指纹重新添加电脑：{fingerprint}"
 connLocalNetworkDenied:
   message: "没有本地网络权限，无法连接 {host}。请在“设置 > 隐私与安全性 > 本地网络”中为 Kaji 打开。"
+sideChatAllowChanges:
+  message: "允许更改"
 sideChatAwaitingInput:
   message: "旁聊正在等待你的回答"
 sessionSplitOpen:
@@ -3945,6 +4023,10 @@ metadataRecaps:
   message: "返回时显示概要"
 metadataRecapsHint:
   message: "打开已安静五分钟以上的会话时，用一两句话说明进展到哪里"
+metadataSuggestReplies:
+  message: "建议回复"
+metadataSuggestRepliesHint:
+  message: "屏幕上的会话每轮结束后，给出最多三条你可能想发的回复。每次消耗一个小请求；由你选择并发送。"
 metadataTitlesFollow:
   message: "标题跟随对话"
 metadataTitlesFollowHint:
@@ -4447,6 +4529,12 @@ settingsProxyPasswordSaved:
   message: "密码已保存在主机上。"
 settingsProxyBypass:
   message: "直接访问的主机"
+settingsProxyConnection:
+  message: "连接"
+settingsProxyWorks:
+  message: "{host} 在 {ms} 毫秒内应答"
+settingsProxyWorksFrom:
+  message: "{host} 在 {ms} 毫秒内应答，出口地址 {exit}"
 settingsHostPressure:
   message: "资源警告"
 settingsHostPressureDetail:
@@ -4657,6 +4745,38 @@ clusterRollBackTitle:
   message: "要回退到 v{version} 吗？"
 clusterRollBackText:
   message: "负载均衡器会把所有工作转到上一版本，自动更新会跳过当前版本。会话、终端和脚本继续运行，但数据库保持新版本修改后的状态。"
+daemonStorage:
+  message: "存储空间"
+daemonStorageShow:
+  message: "查看占用"
+storageConversations:
+  message: "对话"
+storageSearch:
+  message: "搜索索引"
+storageDatabase:
+  message: "数据库其余部分"
+storageCopies:
+  message: "数据库副本"
+storageVersions:
+  message: "守护进程版本"
+storageProjects:
+  message: "克隆的项目"
+storageBots:
+  message: "机器人"
+storageModels:
+  message: "本地模型"
+storageOther:
+  message: "其他"
+storageTotal:
+  message: "合计"
+storageFree:
+  message: "磁盘剩余"
+storageAtLeast:
+  message: "至少 {size}"
+storageTidy:
+  message: "释放 {size}"
+storageTidied:
+  message: "已释放 {size}"
 daemonLogs:
   message: "日志"
 daemonViewLogs:
@@ -5201,6 +5321,8 @@ quickRepliesEdit:
   message: "编辑快捷回复…"
 quickRepliesHint:
   message: "每行一条。留空则使用内置的回复。"
+suggestedReplies:
+  message: "建议的回复"
 quickReplyContinue:
   message: "继续"
 quickReplyGoAhead:
@@ -5487,6 +5609,34 @@ goalNeedsSession:
   message: 先选择一个会话再设置目标
 goalNoAttachments:
   message: /goal 不能带附件
+loopTitle:
+  message: "重复提示词"
+loopFor:
+  message: "最长时间"
+loopStart:
+  message: "开始循环"
+loopStop:
+  message: "停止循环"
+loopRuns:
+  message: "已运行 {count} 次"
+loopRunsOf:
+  message: "已运行 {done}/{max} 次"
+loopCount:
+  message: "{count} 个循环"
+loopEnds:
+  message: "{time} 结束"
+loopUntil:
+  message: "直到“{condition}”"
+loopUntilExample:
+  message: "部署已上线"
+loopNeedsSession:
+  message: "先选择一个会话再重复提示词"
+loopNoAttachments:
+  message: "/loop 不能带附件"
+schedulesUntil:
+  message: "结束条件"
+homeStartInPlace:
+  message: "不用 worktree 启动"
 goalCommandUsage:
   message: "/goal <目标> 设置目标；/goal pause、resume 或 clear 控制目标"
 usageDurationDaysHours:
@@ -6118,6 +6268,12 @@ botsConnectorAllow:
   message: "允许"
 botsChatTokenRefused:
   message: "{service} 拒绝了此令牌。"
+botsChatAppRefused:
+  message: "{service} 拒绝了 App ID 或密钥。"
+botsFeishuNeeds:
+  message: "在开发者后台，应用需要：启用机器人，发布版本，开通权限 im:message.p2p_msg:readonly、im:message.group_at_msg:readonly、im:message:send_as_bot，并用长连接订阅事件 im.message.receive_v1。"
+botsDingtalkNeeds:
+  message: "在开发者后台，应用需要：Stream 模式的机器人，并发布版本。"
 botsChatTaken:
   message: "另一个程序已在接收此机器人的消息。"
 botsAccessPrincipalPlaceholder:
@@ -6408,6 +6564,12 @@ chatCopiedResponse:
   message: 已复制回复
 chatReadAloud:
   message: 朗读
+chatReadAloudStop:
+  message: 停止朗读
+readAloudNothing:
+  message: 没有可朗读的内容
+readAloudNoVoice:
+  message: 此设备没有这种语言的语音
 translateReply:
   message: "翻译"
 translateShowOriginal:
@@ -6462,6 +6624,10 @@ chatJumpToLatest:
   message: 跳到最新
 chatUnreadLine:
   message: 以下为新内容
+chatDayToday:
+  message: 今天
+chatDayYesterday:
+  message: 昨天
 messageCopied:
   message: "已复制消息"
 messageEdit:
@@ -6538,8 +6704,28 @@ remoteDesktopScroll:
   message: "滚动"
 remoteDesktopDrag:
   message: "拖拽"
+remoteDesktopModeTrackpad:
+  message: "触控板模式：手指移动指针，轻点即在指针处点击"
+remoteDesktopTrackpad:
+  message: "触控板"
 remoteDesktopOptions:
   message: "画面选项"
+remoteDesktopClipTake:
+  message: "从 {host} 复制"
+remoteDesktopClipGive:
+  message: "把本机剪贴板发到 {host}"
+remoteDesktopClipTaken:
+  message: "已复制"
+remoteDesktopClipGiven:
+  message: "已放到 {host} 的剪贴板，可在那边粘贴。"
+remoteDesktopClipEmpty:
+  message: "本机剪贴板里没有文字或图片"
+remoteDesktopFull:
+  message: "全屏"
+remoteDesktopFullLeave:
+  message: "退出全屏"
+remoteDesktopSaving:
+  message: "节省流量"
 remoteDesktopSound:
   message: "声音"
 remoteDesktopSharp:
@@ -6576,6 +6762,8 @@ remoteDesktopDismiss:
   message: "关闭提示"
 remoteDesktopConnecting:
   message: "正在连接…"
+remoteDesktopReconnecting:
+  message: "正在重新连接…"
 remoteDesktopLocked:
   message: "{host} 已锁定"
 remoteDesktopUnlockHint:
@@ -8945,12 +9133,8 @@ phThreadScope:
   message: "改动范围"
 phThreadFiles:
   message: "{count} 个文件"
-phThreadDeleteAsk:
-  message: "删除 {name}？"
 phThreadDiscardAsk:
   message: "放弃对 {name} 的修改？"
-phThreadNoTerminal:
-  message: "没有终端"
 # Phone, Compose, Team, orders and a contact's page (phWork*)
 phWorkWhat:
   message: "要做什么？"
@@ -9397,3 +9581,21 @@ cloudflareNotForgotten:
   message: "钥匙串没有删除令牌：{reason}"
 cloudflareNotRead:
   message: "无法读取钥匙串：{reason}"
+callStart:
+  message: "语音通话"
+callPanel:
+  message: "与 {name} 的通话"
+callConnecting:
+  message: "正在接通…"
+callHangUp:
+  message: "挂断"
+callSpeakerOff:
+  message: "关闭扬声器"
+callSpeakerOn:
+  message: "打开扬声器"
+callMicOff:
+  message: "麦克风静音"
+callMicOn:
+  message: "取消麦克风静音"
+callHasMicrophone:
+  message: "语音通话正在使用麦克风"

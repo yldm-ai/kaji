@@ -409,6 +409,7 @@ func cloneTimelineRows(src []protocol.TimelineRow) []protocol.TimelineRow {
 			if details[di].RawInput != nil {
 				details[di].RawInput = cloneAnyMap(details[di].RawInput)
 			}
+			details[di].Pictures = slices.Clone(details[di].Pictures)
 			it.Detail = &details[di]
 			di++
 		}
@@ -808,6 +809,7 @@ func cloneSessionSnapshot(a protocol.SessionSnapshot) protocol.SessionSnapshot {
 	if a.Labels != nil {
 		a.Labels = maps.Clone(a.Labels)
 	}
+	a.FilesBeforeRewind = slices.Clone(a.FilesBeforeRewind)
 	if a.TurnStartedAt != nil {
 		a.TurnStartedAt = cloneTimePtr(a.TurnStartedAt)
 	}

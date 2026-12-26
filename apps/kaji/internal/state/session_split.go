@@ -106,7 +106,7 @@ func (s *AppState) Session(id string) *protocol.SessionSnapshot {
 	return nil
 }
 
-// SessionSplitVisible reports whether a session shows in the split pane now; compact windows keep a remembered split but do not show it (tracked).
+// SessionSplitVisible reports whether a session shows in the split pane now; the phone keeps a remembered split but does not show it (tracked).
 func (s *AppState) SessionSplitVisible() bool {
 	return !s.CompactLayout.Get() && s.SplitPane.Get() == PaneSessionChat && s.SplitSessionID.Get() != ""
 }
@@ -116,7 +116,7 @@ func (s *AppState) CanOpenSessionSplit(sessionID string) bool {
 	return sessionID != "" && sessionID != s.SelectedSessionID.Get() && splitCandidate(s.Session(sessionID))
 }
 
-// OpenSessionSplit shows sessionID in the split pane beside the selected session, replacing a side chat there. A compact window has no split, so it opens the session instead.
+// OpenSessionSplit shows sessionID in the split pane beside the selected session, replacing a side chat there. The phone has no split, so it opens the session instead.
 func (s *AppState) OpenSessionSplit(sessionID string) {
 	a := s.sessionUntracked(sessionID)
 	if !splitCandidate(a) {
@@ -214,7 +214,7 @@ func (s *AppState) CloseSplit() bool {
 	return true
 }
 
-// SplitOpen reports whether the split pane shows beside the main view now; compact windows keep a remembered split but do not show it (tracked).
+// SplitOpen reports whether the split pane shows beside the main view now; the phone keeps a remembered split but does not show it (tracked).
 func (s *AppState) SplitOpen() bool {
 	return !s.CompactLayout.Get() && s.ActiveNav.Get() == NavWorkspace && s.SelectedWorkspaceID.Get() != "" && s.SplitPane.Get() != ""
 }
@@ -315,9 +315,14 @@ func (s *AppState) sendSplitPrompt(text string, how sendMode) {
 	if s.sendEdit(s.Chat.SessionDraftKey(sessionID), sessionID, text, s.SplitAttachments.GetUntracked()) {
 		return
 	}
-	if strings.HasPrefix(text, "/") && s.handleSplitSlashCommand(sessionID, text) {
+	if strings.HasPrefix(text, "/") {
+		// Clear first: a command that does not run puts its text back.
+		draft := s.SplitDraft.GetUntracked()
 		s.SplitDraft.Set("")
-		return
+		if s.handleSplitSlashCommand(sessionID, text) {
+			return
+		}
+		s.SplitDraft.Set(draft)
 	}
 	key := s.Chat.SessionDraftKey(sessionID)
 	if s.Chat.waitsForUpload(key) {
@@ -347,7 +352,7 @@ func (s *AppState) sendSplitPrompt(text string, how sendMode) {
 	}()
 }
 
-// handleSplitSlashCommand runs the client commands that act on the session a composer belongs to against the split session: /exit archives it and /fork forks it. The others reach the session as text.
+// handleSplitSlashCommand runs the client commands that act on the session a composer belongs to against the split session: /exit archives it, /fork forks it and /loop repeats a prompt in it. The others reach the session as text.
 func (s *AppState) handleSplitSlashCommand(sessionID, text string) bool {
 	fields := strings.Fields(text)
 	bare := len(fields) == 1 && len(s.SplitAttachments.GetUntracked()) == 0
@@ -361,6 +366,8 @@ func (s *AppState) handleSplitSlashCommand(sessionID, text string) bool {
 	case "/fork":
 		s.ForkSession(sessionID, 0)
 		return true
+	case "/loop":
+		return s.handleLoopCommand(sessionID, text, strings.TrimSpace(strings.TrimPrefix(text, fields[0])), len(s.SplitAttachments.GetUntracked()), func() { s.SplitDraft.Set(text) })
 	}
 	return false
 }

@@ -40,6 +40,7 @@ type workspaceWatcher struct {
 	watcher  *fsnotify.Watcher
 	git      *git.Service
 	onChange func(cwd string, status protocol.CheckoutStatus)
+	baseOf   func(root string) string
 
 	mu          sync.Mutex
 	roots       map[string]*watchedRoot        // abs workspace root -> state
@@ -62,12 +63,8 @@ type workspaceWatcher struct {
 	// onTouch runs after every debounced change of a root, even when its status is unchanged, so live diff subscriptions see edits that keep the same counts.
 	onTouch func(root string)
 	// onDirty runs as soon as a root may have changed, ahead of the debounce, and again right before its status is read, so what is cached about the root is dropped before a client hears of the change and asks for it.
-	onDirty  func(root string)
-	stopPoll chan struct{}
+	onDirty func(root string)
 }
-
-// prPollInterval is how often checkouts with an open PR are re-read, so a merge on the forge is noticed without local file changes (Paseo keeps forge metadata fresh with a poll for the same reason).
-const prPollInterval = time.Minute
 
 // SetOnTouch registers fn to run after every debounced change of a watched root.
 func (w *workspaceWatcher) SetOnTouch(fn func(root string)) {
@@ -77,6 +74,13 @@ func (w *workspaceWatcher) SetOnTouch(fn func(root string)) {
 	w.mu.Lock()
 	w.onTouch = fn
 	w.mu.Unlock()
+}
+
+// SetBaseOf registers fn, which names the base branch a root is compared with, or "" for the default branch of its repository.
+func (w *workspaceWatcher) SetBaseOf(fn func(root string) string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.baseOf = fn
 }
 
 // SetOnDirty registers fn to run whenever a watched root may have changed. It must not block.
@@ -96,35 +100,6 @@ func (w *workspaceWatcher) dirty(root string) {
 	if fn != nil {
 		fn(root)
 	}
-}
-
-// StartPoll refreshes the roots returned by roots every interval until the watcher closes.
-func (w *workspaceWatcher) StartPoll(interval time.Duration, roots func() []string) {
-	if w == nil || roots == nil {
-		return
-	}
-	w.mu.Lock()
-	if w.closed || w.stopPoll != nil {
-		w.mu.Unlock()
-		return
-	}
-	stop := make(chan struct{})
-	w.stopPoll = stop
-	w.mu.Unlock()
-	go func() {
-		t := time.NewTicker(interval)
-		defer t.Stop()
-		for {
-			select {
-			case <-stop:
-				return
-			case <-t.C:
-				for _, root := range roots() {
-					w.scheduleContaining(root)
-				}
-			}
-		}
-	}()
 }
 
 // scheduleContaining schedules a refresh of every watched root that contains path.
@@ -803,7 +778,14 @@ func (w *workspaceWatcher) read(root string) (protocol.CheckoutStatus, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), w.readTimeout)
 	defer cancel()
 	w.dirty(root)
-	return w.git.ReadStatus(ctx, root, "")
+	w.mu.Lock()
+	baseOf := w.baseOf
+	w.mu.Unlock()
+	base := ""
+	if baseOf != nil {
+		base = baseOf(root)
+	}
+	return w.git.ReadStatus(ctx, root, base)
 }
 
 // hasPathPrefix reports whether path is root or inside it.
@@ -838,9 +820,6 @@ func (w *workspaceWatcher) Close() {
 	}
 	w.timers = nil
 	close(w.stop)
-	if w.stopPoll != nil {
-		close(w.stopPoll)
-	}
 	var canaries []string
 	for _, wr := range w.roots {
 		if wr.canaryPath != "" {

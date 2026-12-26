@@ -3,7 +3,9 @@ package workspace
 import (
 	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -38,6 +40,10 @@ func TestCompletions(t *testing.T) {
 		},
 		Skills: skills,
 	}
+	var subagents []protocol.SubagentDefinition
+	for i := range 10 {
+		subagents = append(subagents, protocol.SubagentDefinition{Name: fmt.Sprintf("main-agent-%02d", i)})
+	}
 	kinds := func(cs []completion) map[completionKind]int {
 		out := map[completionKind]int{}
 		for _, c := range cs {
@@ -67,6 +73,7 @@ func TestCompletions(t *testing.T) {
 	}{
 		{name: "@ lists files and sessions only, files never crowded out by 20 commands", trigger: triggerMention, query: "main", src: src, want: map[completionKind]int{completionFile: completionFiles, completionSession: 1}},
 		{name: "@ files match their path", trigger: triggerMention, query: "readme", src: completionSources{Files: files}, want: map[completionKind]int{completionFile: 1}},
+		{name: "@ lists the provider's subagents between files and sessions, up to their cap", trigger: triggerMention, query: "main", src: completionSources{Files: files[:2], Subagents: subagents, Sessions: src.Sessions}, want: map[completionKind]int{completionFile: 2, completionSubagent: completionAgents, completionSession: 1}},
 		{name: "/ lists commands, saved prompts and the forge items its words find", trigger: triggerSlash, query: "main", src: src, want: map[completionKind]int{completionCommand: completionCommands, completionPrompt: 2, completionForgeItem: 1}},
 		{name: "/issue leads to the forge's items, up to their cap", trigger: triggerSlash, query: "iss", src: completionSources{Forge: manyForge}, want: map[completionKind]int{completionForgeItem: completionSlashKaji}},
 		{name: "/board leads to the board cards", trigger: triggerSlash, query: "board", src: completionSources{Forge: src.Forge, Cards: cards}, want: map[completionKind]int{completionBoardCard: 2}},
@@ -103,6 +110,54 @@ func TestCompletions(t *testing.T) {
 	}
 	if got := completions(triggerMention, "main", src); len(got) < 8 || got[0].File.Name != "main_00.go" {
 		t.Fatalf("@main = %d rows, want at least 8 files first", len(got))
+	}
+}
+
+func TestCompletionsPutTheBestMatchFirst(t *testing.T) {
+	file := func(path string) protocol.FileEntry { return protocol.FileEntry{Name: filepath.Base(path), Path: path} }
+	src := completionSources{
+		Files:    []protocol.FileEntry{file("chat/view.go"), file("ui/snapchat.go"), file("ui/phoneChat.go"), file("ui/chat_reply.go"), file("ui/chat.go"), file("ui/group-chat.go"), file("docs/other.md")},
+		Commands: []protocol.SlashCommand{{Name: "autoreview"}, {Name: "code-review"}, {Name: "reviewers"}, {Name: "/review"}},
+		Skills:   []protocol.AgentSkill{{Name: "make-pdf"}, {Name: "pdf-forms"}, {Name: "pdf"}},
+		Forge:    []protocol.ForgeItem{{Number: 1200, Title: "One"}, {Number: 7, Title: "Take 12 of them"}, {Number: 12, Title: "Two"}},
+	}
+	for _, tt := range []struct {
+		trigger, query string
+		want           []string
+	}{
+		{triggerMention, "chat", []string{"ui/chat.go", "ui/chat_reply.go", "ui/phoneChat.go", "ui/group-chat.go", "ui/snapchat.go", "chat/view.go"}},
+		{triggerMention, "ui/ch", []string{"ui/chat_reply.go", "ui/chat.go"}},
+		{triggerSlash, "Review", []string{"/review", "reviewers", "code-review", "autoreview"}},
+		{triggerSkill, "pdf", []string{"pdf", "pdf-forms", "make-pdf"}},
+		{triggerForge, "12", []string{"12", "1200", "7"}},
+		{triggerSkill, "", []string{"make-pdf", "pdf-forms", "pdf"}},
+	} {
+		var got []string
+		for _, c := range completions(tt.trigger, tt.query, src) {
+			switch c.Kind {
+			case completionFile:
+				got = append(got, c.File.Path)
+			case completionCommand:
+				got = append(got, c.Command.Name)
+			case completionSkill:
+				got = append(got, c.Skill.Name)
+			case completionForgeItem:
+				got = append(got, strconv.Itoa(c.Forge.Number))
+			}
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%s%s lists %q, want %q", tt.trigger, tt.query, got, tt.want)
+		}
+	}
+
+	// A good match far down a long list is not lost behind the many before it.
+	var many []protocol.FileEntry
+	for i := range 500 {
+		many = append(many, file(fmt.Sprintf("main/part_%03d.go", i)))
+	}
+	got := completions(triggerMention, "main", completionSources{Files: append(many, file("cmd/main.go"))})
+	if len(got) != completionFiles || got[0].File.Path != "cmd/main.go" {
+		t.Errorf("%d rows begin with %q", len(got), got[0].File.Path)
 	}
 }
 

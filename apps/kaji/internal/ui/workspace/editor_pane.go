@@ -3,10 +3,8 @@ package workspace
 import (
 	"hash/maphash"
 	"regexp"
-	"strings"
 
 	"github.com/elastic/go-freelru"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 )
 
 var findPatternCache = func() *freelru.SyncedLRU[string, *regexp.Regexp] {
@@ -20,7 +18,7 @@ var findPatternCache = func() *freelru.SyncedLRU[string, *regexp.Regexp] {
 	return lru
 }()
 
-// FindPattern matches the find bar's query as the bar counts it, literally and ignoring case, so Replace and Replace All change exactly the matches the count reports.
+// FindPattern matches the find bar's query as the bar counts it, literally and ignoring case.
 func FindPattern(q string) *regexp.Regexp {
 	if re, ok := findPatternCache.Get(q); ok {
 		return re
@@ -52,22 +50,4 @@ func AsciiLowerByte(b byte) byte {
 		return b + ('a' - 'A')
 	}
 	return b
-}
-
-// ReplaceInFile puts with in place of the find bar's first match in the open file, or of all of them.
-func ReplaceInFile(app *state.AppState, with string, all bool) {
-	q := strings.TrimSpace(app.PaneFindQuery.GetUntracked())
-	if q == "" {
-		return
-	}
-	cur := app.OpenFileContent.GetUntracked()
-	next := cur
-	if all {
-		next = FindPattern(q).ReplaceAllLiteralString(cur, with)
-	} else if loc := FindPattern(q).FindStringIndex(cur); loc != nil {
-		next = cur[:loc[0]] + with + cur[loc[1]:]
-	}
-	if next != cur {
-		app.UpdateOpenFileContent(next)
-	}
 }

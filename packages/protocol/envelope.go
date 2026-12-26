@@ -54,8 +54,12 @@ type ClientCapabilities struct {
 // ServerFeatures advertises daemon capabilities returned in status.server_info.
 type ServerFeatures struct {
 	ScriptRunTarget bool `json:"scriptRunTarget,omitempty"`
+	// Storage means the daemon.storage requests measure and tidy what the daemon keeps on the disk.
+	Storage bool `json:"storage,omitempty"`
 	// ChatBots means a bot can have a connector whose kind is a ChatService.
 	ChatBots bool `json:"chatBots,omitempty"`
+	// ChatApps means that these are also the kinds whose NeedsApp is true.
+	ChatApps bool `json:"chatApps,omitempty"`
 	// RunningScripts means script.running.request lists the scripts that run in every workspace.
 	RunningScripts bool `json:"runningScripts,omitempty"`
 	// SessionFiles means session.files.request lists the files a session wrote or edited.
@@ -84,7 +88,9 @@ type ServerFeatures struct {
 	ScheduleOnce bool `json:"scheduleOnce,omitempty"`
 	Plugins      bool `json:"plugins"`
 	Voice        bool `json:"voice"`
-	MCPTools     bool `json:"mcpTools"`
+	// VoiceCall means the daemon serves SpeechSiteCall and follows SendSessionMessageRequest.Spoken.
+	VoiceCall bool `json:"voiceCall,omitempty"`
+	MCPTools  bool `json:"mcpTools"`
 	// Timeline sync: selective session_stream delivery, cursor freshness checks, and whole-turn tail/before pages.
 	SelectiveSessionTimeline bool `json:"selectiveSessionTimeline,omitempty"`
 	TimelineFreshnessCheck   bool `json:"timelineFreshnessCheck,omitempty"`
@@ -111,6 +117,8 @@ type ServerFeatures struct {
 	HostRules bool `json:"hostRules,omitempty"`
 	// Proxy means the daemon follows DaemonConfig.Proxy.
 	Proxy bool `json:"proxy,omitempty"`
+	// ProxyTest advertises proxy.test.request.
+	ProxyTest bool `json:"proxyTest,omitempty"`
 	// WorktreeFolder means the daemon keeps and follows DaemonConfig.Worktrees.
 	WorktreeFolder bool `json:"worktreeFolder,omitempty"`
 	// CloudNodes advertises the cloud.* requests.
@@ -129,6 +137,8 @@ type ServerFeatures struct {
 	RemoteDesktopFit bool `json:"remoteDesktopFit,omitempty"`
 	// ProjectIcons advertises project.icon.request.
 	ProjectIcons bool `json:"projectIcons,omitempty"`
+	// ProjectSetupSuggest advertises project.setup.suggest.request.
+	ProjectSetupSuggest bool `json:"projectSetupSuggest,omitempty"`
 	// Kiln advertises the kiln.* 3D build, stage movie export, and GLB read RPCs.
 	Kiln bool `json:"kiln,omitempty"`
 	// GoogleWork advertises the googlework.* OAuth and Google Workspace RPCs.
@@ -145,6 +155,14 @@ type ServerFeatures struct {
 	IssueCards bool `json:"issueCards,omitempty"`
 	// BoardProjects advertises the board.project.* requests.
 	BoardProjects bool `json:"boardProjects,omitempty"`
+	// BoardPause means a board can have hours in which it starts nothing (BoardAutoRunSetRequest.Pause).
+	BoardPause bool `json:"boardPause,omitempty"`
+	// BoardIssues advertises the board.issues.* requests and board.issue.open.request.
+	BoardIssues bool `json:"boardIssues,omitempty"`
+	// Loops advertises the schedule.loop.* requests and schedules that end on a condition (Schedule.Until).
+	Loops bool `json:"loops,omitempty"`
+	// ScheduleProfile means the new sessions of a schedule can start from a session profile (Schedule.ProfileID).
+	ScheduleProfile bool `json:"scheduleProfile,omitempty"`
 	// SessionBrief advertises session.brief.request.
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// StoredRules advertises the rule.* requests: the daemon keeps the rules and gives them to every session it starts.
@@ -171,6 +189,8 @@ type ServerFeatures struct {
 	ImprovePrompts bool `json:"improvePrompts,omitempty"`
 	// TranslateReplies advertises session.metadata.translate.request.
 	TranslateReplies bool `json:"translateReplies,omitempty"`
+	// SuggestReplies advertises session.metadata.suggest_replies.request.
+	SuggestReplies bool `json:"suggestReplies,omitempty"`
 	// SwarmStatus advertises swarm.status.request and swarm.events.request.
 	SwarmStatus bool `json:"swarmStatus,omitempty"`
 	// McpDirectory advertises mcp_directory.search.request.

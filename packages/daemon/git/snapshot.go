@@ -19,9 +19,15 @@ var snapshotIdentity = []string{"GIT_AUTHOR_NAME=Kaji", "GIT_AUTHOR_EMAIL=kaji@l
 
 // runGitEnv is runGit with extra environment variables.
 func runGitEnv(ctx context.Context, cwd string, env []string, args ...string) (string, error) {
+	return runGitInput(ctx, cwd, env, "", args...)
+}
+
+// runGitInput is runGitEnv with input on standard input.
+func runGitInput(ctx context.Context, cwd string, env []string, input string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = cwd
 	cmd.Env = gitEnv(env...)
+	cmd.Stdin = strings.NewReader(input)
 	var stdout, stderr strings.Builder
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -70,6 +76,10 @@ func snapshotTree(ctx context.Context, cwd string, partial bool) (string, error)
 			return "", err
 		}
 	}
+	// git add takes a file marked as unchanged for what the index has, whatever is on the disk, and restoring writes over it all the same.
+	if err := clearAssumeUnchanged(ctx, top, env); err != nil {
+		return "", err
+	}
 	add := []string{"add", "-A"}
 	if partial {
 		add = append(add, "--ignore-errors")
@@ -95,6 +105,26 @@ func snapshotTree(ctx context.Context, cwd string, partial bool) (string, error)
 		return "", err
 	}
 	return strings.TrimSpace(tree), nil
+}
+
+// clearAssumeUnchanged lets the private index of env look at the files that the user marked with git update-index --assume-unchanged.
+func clearAssumeUnchanged(ctx context.Context, top string, env []string) error {
+	out, err := runGitEnv(ctx, top, env, "ls-files", "-v", "-z")
+	if err != nil {
+		return err
+	}
+	var names strings.Builder
+	for line := range strings.SplitSeq(out, "\x00") {
+		if name, ok := strings.CutPrefix(line, "h "); ok {
+			names.WriteString(name)
+			names.WriteByte(0)
+		}
+	}
+	if names.Len() == 0 {
+		return nil
+	}
+	_, err = runGitInput(ctx, top, env, names.String(), "update-index", "--no-assume-unchanged", "-z", "--stdin")
+	return err
 }
 
 // PinSnapshot records the working tree (see SnapshotTree) as a commit whose parent is HEAD, pins it under ref so git gc keeps it, and returns the commit id.
@@ -143,6 +173,50 @@ func RestoreSnapshot(ctx context.Context, cwd, ref string) error {
 	// Overlay mode keeps files the snapshot lacks; restoring only the worktree keeps its untracked files untracked instead of staging them.
 	_, err := runGit(ctx, cwd, "restore", "--source="+ref, "--worktree", "--overlay", "--", ".")
 	return err
+}
+
+// RestorePreview says what RestoreSnapshot would write below cwd right now and how many files the snapshot lacks, which it leaves alone. ok is false when the repository no longer holds the snapshot.
+func RestorePreview(ctx context.Context, cwd, ref string) (preview protocol.RewindPreview, ok bool, err error) {
+	if !objectExists(ctx, cwd, ref) {
+		return protocol.RewindPreview{}, false, nil
+	}
+	tree, err := snapshotTree(ctx, cwd, true)
+	if err != nil {
+		return protocol.RewindPreview{}, true, err
+	}
+	diff := func(format string) (string, error) {
+		// Submodules are left out, since git restore does not write into them.
+		return runGit(ctx, cwd, "--no-optional-locks", "diff", format, "-z", "--no-renames", "--relative", "--ignore-submodules=all", tree, ref, "--", ".")
+	}
+	status, err := diff("--name-status")
+	if err != nil {
+		return protocol.RewindPreview{}, true, err
+	}
+	numstat, err := diff("--numstat")
+	if err != nil {
+		return protocol.RewindPreview{}, true, err
+	}
+	lines := parseNumstatZ(numstat)
+	fields := strings.Split(status, "\x00")
+	for i := 0; i+1 < len(fields); i += 2 {
+		if fields[i] == "D" {
+			preview.Kept++
+			continue
+		}
+		preview.FileCount++
+		if len(preview.Files) == protocol.RewindPreviewFiles {
+			continue
+		}
+		st := lines[fields[i+1]]
+		preview.Files = append(preview.Files, protocol.RewindFile{Path: fields[i+1], Additions: st.add, Deletions: st.del, Binary: st.binary, Restored: fields[i] == "A" && !onDisk(cwd, fields[i+1])})
+	}
+	return preview, true, nil
+}
+
+// onDisk tells a file that .gitignore excludes, which no snapshot shows, from one that is gone.
+func onDisk(cwd, name string) bool {
+	_, err := os.Lstat(filepath.Join(cwd, filepath.FromSlash(name)))
+	return err == nil
 }
 
 // PinRef points ref at an existing commit, such as a forked session's copy of another session's checkpoint, so git gc keeps the commit while ref exists.

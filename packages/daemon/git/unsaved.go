@@ -10,7 +10,7 @@ import (
 // UnsavedWork lists what a checkout holds that would be lost with its machine: uncommitted changes, commits on no remote and stashes. A worktree answers for itself; the main checkout answers for all branches and for the stashes, which worktrees share.
 func (s *Service) UnsavedWork(ctx context.Context, dir, mainCheckout string) ([]string, error) {
 	var out []string
-	dirty, err := s.WorktreeDirty(ctx, dir, mainCheckout)
+	dirty, err := s.LosesChanges(ctx, dir, mainCheckout)
 	if err != nil {
 		return nil, err
 	}

@@ -65,7 +65,7 @@ func BenchmarkACPUpdateStreaming(b *testing.B) {
 			usage     protocol.SessionUsage
 		)
 		for _, raw := range updates {
-			p.handleACPSessionNotification(raw, sink, &lastText, seenTools, toolCalls, mcpNames, &stateMu, &state, &usage, false, nil)
+			p.handleACPSessionNotification(raw, sink, &lastText, seenTools, toolCalls, mcpNames, "", &stateMu, &state, &usage, false, nil)
 		}
 		if lastText.Len() == 0 {
 			b.Fatal("empty result")
@@ -410,7 +410,7 @@ func TestRegistrySnapshotsCacheInvalidatesOnBinaryChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Add claude binary into PATH dir; cache must invalidate immediately.
-	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\necho 2.0.0\n"), 0o755); err != nil {
+	if err := writeProgram(filepath.Join(dir, "claude"), "#!/bin/sh\necho 2.0.0\n"); err != nil {
 		t.Fatal(err)
 	}
 	// A file system whose clock moves in larger steps gives both changes the same time.

@@ -413,7 +413,7 @@ func phoneWorkspaces(cx *core.Scope, app *state.AppState, selecting *core.Signal
 			phoneOtherHosts(cx, app, l.leave),
 		},
 	}
-	page := phone.Column("spaces-scroll", phoneNotices(cx, app), list)
+	page := phone.KeepOffset(cx, phone.Column("spaces-scroll", phoneNotices(cx, app), list))
 	page.Refreshing = refreshing.Get
 	page.OnRefresh = func() {
 		refreshing.Set(true)
@@ -573,6 +573,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 	working := func() bool {
 		return kind() == state.AttentionWorking && !item().Archived && !sh.IsCompleted(id)
 	}
+	shown := core.NewMemo(cx, func() bool { return sh.PhoneShows(state.PhoneThread, id) }).Get
 	stateWord := core.NewMemo(cx, func() string {
 		if working() {
 			return cmp.Or(sidebar.WorkingLabelFromSummary(cx, summary()), theme.AttentionLabel(cx, state.AttentionWorking))
@@ -645,6 +646,9 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 			if picked() || l.idx.IsCursor(id) {
 				return core.Style{Background: colors.Inset()}
 			}
+			if shown() {
+				return core.Style{Background: colors.Surface()}
+			}
 			return core.Style{Background: colors.Background()}
 		},
 		Children: []core.Node{
@@ -673,7 +677,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 	}
 }
 
-// phoneSwipe puts what is done most to a workspace behind its row's end: keeping it on top and putting it away, or taking it back out of the archive.
+// phoneSwipe puts what is done most to a workspace behind its row's end: putting it away and keeping it on top, or taking it back out of the archive. A swipe past half of the row puts it away, which Undo takes back.
 func phoneSwipe(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, group *ui.SwipeActionsGroup, off func() bool, row core.Node) core.Node {
 	sh := app.Shell
 	colors := phone.ColorsOf(cx)
@@ -684,7 +688,7 @@ func phoneSwipe(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 				theme.IconOf(icon, 21, tint), phone.Label(text, phone.TypeTab, tint, 1),
 			}}}
 	}
-	return base.SwipeActions{Group: group, FullSwipeDisabled: true, NoContextMenu: true, ActionWidth: 78, Child: row, ContentStyleFunc: theme.Filled(colors.Background),
+	return base.SwipeActions{Group: group, NoContextMenu: true, ActionWidth: 78, Child: row, ContentStyleFunc: theme.Filled(colors.Background),
 		TrailingFunc: func() []base.SwipeAction {
 			switch {
 			case off():
@@ -698,10 +702,9 @@ func phoneSwipe(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 				}
 				return locales.ActionPin(cx)
 			}
-			return []base.SwipeAction{
-				action("pin", lucide.Pin, pin, colors.Surface3, colors.Text, func() { sh.TogglePin(id) }),
-				action("archive", lucide.Archive, func() string { return locales.SessionArchive(cx) }, colors.Danger, colors.Background, func() { sh.ConfirmArchiveWorkspace(item(), false) }),
-			}
+			archive := action("archive", lucide.Archive, func() string { return locales.SessionArchive(cx) }, colors.Danger, colors.Background, func() { sh.ConfirmArchiveWorkspace(item(), false) })
+			archive.Role = base.SwipeActionDestructive
+			return []base.SwipeAction{archive, action("pin", lucide.Pin, pin, colors.Surface3, colors.Text, func() { sh.TogglePin(id) })}
 		}}
 }
 

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -135,6 +136,13 @@ func TestHelperProcess(t *testing.T) {
 	os.Exit(0)
 }
 
+// writeProgram writes a program that the test starts. No other process may start while the file is open: a new process has a copy of the open file for a moment, and Linux refuses to start a program that is open for writing ("text file busy").
+func writeProgram(path, body string) error {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	return os.WriteFile(path, []byte(body), 0o755)
+}
+
 func writeHelperWrapper(t *testing.T, mode string) string {
 	t.Helper()
 	exe, err := os.Executable()
@@ -144,7 +152,7 @@ func writeHelperWrapper(t *testing.T, mode string) string {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "fake-"+mode+".sh")
 	body := fmt.Sprintf("#!/bin/sh\nexport KAJI_PROVIDER_HELPER_MODE=%s\nexec %q -test.run=TestHelperProcess -- \"$@\"\n", mode, exe)
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+	if err := writeProgram(script, body); err != nil {
 		t.Fatalf("write wrapper: %v", err)
 	}
 	return script

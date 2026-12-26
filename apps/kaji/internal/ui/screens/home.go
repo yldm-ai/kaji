@@ -47,7 +47,7 @@ func DispatchForm(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus,
 					core.View{
 						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6},
 						Children: []core.Node{
-							core.Show{When: func() bool { return !app.CompactLayout.Get() }, Then: func(*core.Scope) core.Node { return motion.Miniature("commission", 54, 38) }},
+							motion.Miniature("commission", 54, 38),
 							homeHostMenu(cx, app),
 							theme.Text("◆", 11, ui.Medium, colors.Accent),
 							homeProjectMenu(cx, app),

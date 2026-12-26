@@ -25,15 +25,22 @@ func remoteVideo(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 	th := core.Untracked(cx, cx.Theme).Clone()
 	th.Light.Colors[remoteAround], th.Dark.Colors[remoteAround] = remoteLight.Background, remoteDark.Background
 	cx.SetTheme(th)
+	// A phone's clipboard is not the computer's to replace: what is copied there waits until the user takes it.
+	byHand := cx.Env().OS() == core.OSIOS
+	var onClipboard func(remote.ClipboardContent)
+	if byHand {
+		onClipboard = func(c remote.ClipboardContent) { rd.HostCopied(state.RemoteClip{Text: c.Text, PNG: c.PNG}) }
+	}
 	return remote.SessionView{
-		TestID: "remote-desktop-video",
-		Dial:   rd.VideoDialer(),
-		Style:  core.Style{FlexGrow: 1, Overflow: core.Hidden, CornerRadius: 10, Background: core.ThemeColor(remoteAround)},
-		// A phone's clipboard is not the computer's to replace.
-		NoClipboard:      cx.Env().OS() == core.OSIOS,
-		OneFingerScrolls: func() bool { return touch && !rd.Drag.Get() },
+		TestID:           "remote-desktop-video",
+		Dial:             rd.VideoDialer(),
+		Style:            core.Style{FlexGrow: 1, Overflow: core.Hidden, CornerRadius: 10, Background: core.ThemeColor(remoteAround)},
+		OnClipboard:      onClipboard,
+		OneFingerScrolls: func() bool { return touch && rd.Touch.Get() == state.RemoteTouchScroll },
+		Trackpad:         func() bool { return touch && rd.Touch.Get() == state.RemoteTouchPad },
 		Muted:            rd.Muted.Get,
 		PreferSharp:      rd.Sharp.Get,
+		SaveData:         rd.Saving.Get,
 		PrivacyScreen:    rd.Private.Get,
 		Labels:           remote.SessionLabels{Connecting: locales.RemoteDesktopConnecting(cx)},
 		Describe: func(err error, _ bool) string {
@@ -49,12 +56,24 @@ func remoteVideo(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 				rd.CancelTransfer = session.CancelTransfer
 				rd.HasSound.Set(session.HasAudio())
 				rd.CanSharp.Set(session.CanPreferSharp())
+				rd.CanSave.Set(session.CanSaveData())
 				rd.CanPrivate.Set(session.CanPrivacyScreen())
-				rd.VideoConnected(func(id string) {
-					if err := session.SelectDisplay(id); err != nil {
-						app.NotifyError(err.Error())
+				var give func(state.RemoteClip) error
+				if byHand && session.SendsClipboard() {
+					give = func(c state.RemoteClip) error {
+						return session.SendClipboard(remote.ClipboardContent{Text: c.Text, PNG: c.PNG})
 					}
-				}, func(in protocol.RemoteDesktopInput) { sendRemoteVideoKeys(session, in) })
+				}
+				rd.VideoConnected(state.VideoSession{
+					Select: func(id string) {
+						if err := session.SelectDisplay(id); err != nil {
+							app.NotifyError(err.Error())
+						}
+					},
+					Input:    func(in protocol.RemoteDesktopInput) { sendRemoteVideoKeys(session, in) },
+					Picture:  session.Picture,
+					GiveClip: give,
+				})
 			case remote.SessionEnded:
 				rd.VideoEnded()
 			}
@@ -68,7 +87,7 @@ func remoteVideo(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 			for _, d := range list.Displays {
 				next.IDs = append(next.IDs, d.ID)
 			}
-			rd.VideoDisplays.Set(next)
+			rd.VideoDisplaysListed(next)
 		},
 		OnPrivacy: func(p remote.Privacy) {
 			next := state.RemoteVisible
