@@ -314,13 +314,13 @@ Agents you manage are now called sessions.
 - The test of an MCP server also shows its tools with what each one does, folded under the server, and so does `kaji mcp test`.
 - Settings > Daemon tests the proxy: whether it works, how long an answer takes and from which address requests leave; `kaji daemon proxy-test` does the same.
 - Settings > Daemon > Storage and `kaji daemon storage` show how much room Kaji takes on a computer and for what, and give back what deleted sessions left unused in the database.
-- A bot that chooses to stay silent no longer posts "[PASS]" or "NO_REPLY" into a group or a chat, alone or beside its answer.
 - The quick replies of the message box are your own list, in Settings > Prompts, and the same on the computer and the phone.
 - Kaji lets the display turn off again: the campus, the office, the city, the beach and the canvas of a swarm kept it on for as long as they were open, on a phone too.
 - A board that starts its cards by itself can rest at the hours you set in its settings, such as `22-6`; what runs goes on, and you can still start a card yourself. `kaji board autorun --pause` does the same.
 - A board can follow the issues of its repository on GitHub, GitLab or Gitea: open issues become cards that go to done and come back with them; if you allow it in the board's settings, a card that is done closes its issue and a card can open one, and it says so before. `kaji board issues` does the same.
 - Shell steps of a workflow take the values of variables, webhooks and earlier steps only as values, never as part of the command, and a bot takes each GitHub and Linear event once.
 - An open Kaji uses less of the processor: the portrait beside a page comes to rest after two seconds, and scenes slow down after a minute with nobody at the computer.
+- A bot that chooses to stay silent no longer posts "[PASS]" or "NO_REPLY" into a group or a chat, alone or beside its answer.
 - `/loop 10m Check the deploy` repeats a prompt in a session with any agent until a number of runs, a time or a condition such as "the deploy is live", with its progress and Stop above the message box, and `kaji loop` does the same from the terminal.
 
 ## 0.1.1 - 2026-12-25
