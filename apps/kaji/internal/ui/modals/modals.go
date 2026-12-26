@@ -14,6 +14,7 @@ import (
 	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/pictures"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -57,6 +58,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		toolCallDetailsDialog(cx, r.App),
 		rewindModalDialog(cx, r.App),
 		attachmentLightboxDialog(cx, r.App),
+		pictures.Viewer(cx, r.App),
 		pictureMarkupDialog(cx, r.App),
 		modelBrowserDialog(cx, r.App),
 		importSessionDialog(cx, r.App),
@@ -64,11 +66,13 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		workspaceRenameDialog(cx, r.App),
 		snoozeCustomDialog(cx, r.App),
 		sendLaterDialog(cx, r.App),
+		loopDialog(cx, r.App),
 		projectEditDialog(cx, r.App),
 		shortcutsDialog(cx, r.App),
 		contextWindowDetailsDialog(cx, r.App),
 		diagnosticsDialog(cx, r.App),
 		daemonLogsDialog(cx, r.App),
+		daemonStorageDialog(cx, r.App),
 		arenaLauncherDialog(cx, r.App),
 		bulkArchiveDialog(cx, r.App),
 		keptBranchesDialog(cx, r.App),

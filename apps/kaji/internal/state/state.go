@@ -446,6 +446,7 @@ type AppState struct {
 	InspectedToolRow          *core.Signal[*protocol.TimelineRow]
 	RewindTargetRow           *core.Signal[*protocol.TimelineRow]
 	LightboxAttachment        *core.Signal[*protocol.SessionAttachment]
+	PictureShow               *core.Signal[*PictureShow] // what the picture viewer shows, nil while it is closed
 	Markup                    *core.Signal[*PictureMarkup]
 	ModelBrowserOpen          *core.Signal[bool]
 	ImportSessionOpen         *core.Signal[bool]
@@ -459,6 +460,7 @@ type AppState struct {
 	VoiceLevel          *core.Signal[float32]
 	VoiceMuted          *core.Signal[bool]
 	VoiceSpeaking       *core.Signal[bool]
+	ReadingAloud        *core.Signal[string] // what is read aloud, by SpokenKey, and empty when nothing is
 	ShortcutsDialogOpen *core.Signal[bool]
 	ContextWindowOpen   *core.Signal[bool]
 	DiagnosticsOpen     *core.Signal[bool]
@@ -533,6 +535,8 @@ type AppState struct {
 	ContentSearch *ContentSearchState
 	// SessionFiles is the list of files a session wrote or edited.
 	SessionFiles *SessionFilesState
+	// Rewind says what going back to a message would do to the files.
+	Rewind *RewindPreviewState
 
 	// Host status and resource pressure (sidebar notice, Usage > Resources, hosts' machine status)
 	Resources *ResourcesState
@@ -576,6 +580,8 @@ type AppState struct {
 	Deploys *DeployState
 	// Translations shows replies in the language of the app (see translations.go).
 	Translations *TranslationsState
+	// SuggestedReplies are what the user may want to say next (see suggested_replies.go).
+	SuggestedReplies *SuggestedRepliesState
 
 	// hostAhead is how far the active host's clock is ahead of this device's (see host_clock.go).
 	hostAhead *core.Signal[time.Duration]
@@ -592,6 +598,7 @@ type AppState struct {
 	repairing            *HostEntry        // a saved host being paired again, whose entry in Hosts stays until the daemon has taken the new code
 	speechSession        *core.SpeechSession
 	audioOut             *audio.Output
+	stopReading          context.CancelFunc // ends what is read aloud
 	micStream            *microphone.Stream
 	micSamples           []int16
 	client               *client.Client
@@ -797,6 +804,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		InspectedToolRow:     core.NewSignal[*protocol.TimelineRow](cx, nil),
 		RewindTargetRow:      core.NewSignal[*protocol.TimelineRow](cx, nil),
 		LightboxAttachment:   core.NewSignal[*protocol.SessionAttachment](cx, nil),
+		PictureShow:          core.NewSignal[*PictureShow](cx, nil),
 		Markup:               core.NewSignal[*PictureMarkup](cx, nil),
 		ModelBrowserOpen:     core.NewSignal(cx, false),
 		ImportSessionOpen:    core.NewSignal(cx, false),
@@ -808,6 +816,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		VoiceLevel:           core.NewSignal(cx, float32(0)),
 		VoiceMuted:           core.NewSignal(cx, false),
 		VoiceSpeaking:        core.NewSignal(cx, false),
+		ReadingAloud:         core.NewSignal(cx, ""),
 		ShortcutsDialogOpen:  core.NewSignal(cx, false),
 		ContextWindowOpen:    core.NewSignal(cx, false),
 		DiagnosticsOpen:      core.NewSignal(cx, false),
@@ -876,7 +885,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	{
 		var (
 			tree          sessionTreeIndex
-			treePtr       uintptr
+			treePtr       sliceID
 			treeLen       int
 			treeUpsertSeq uint64
 			treeBuilt     bool
@@ -995,10 +1004,12 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.checkAfterWake(cx)
 
 	s.Shell = newShellUIState(cx, s)
+	s.watchReading(cx)
 	s.watchTerminalDesk(cx)
 	s.Control = newControlState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)
 	s.SessionFiles = newSessionFilesState(cx, s)
+	s.Rewind = newRewindPreviewState(cx, s)
 	s.Resources = newResourcesState(cx, s)
 	s.Nodes = newNodesState(cx, s)
 	s.Push = &PushState{app: s}
@@ -1008,6 +1019,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Mirror = newMirrorState(cx, s)
 	s.Deploys = newDeployState(cx, s)
 	s.Translations = newTranslationsState(cx, s)
+	s.SuggestedReplies = newSuggestedRepliesState(cx, s)
 	s.initSessionSplit(cx)
 	s.initLocalUpdate(cx)
 	s.initCloudflare(cx)
@@ -2309,7 +2321,7 @@ func (s *AppState) setCheckoutStatus(st protocol.CheckoutStatus) {
 	s.CheckoutStatus.Set(&st)
 }
 
-// noteCheckoutStatus gives every workspace in cwd the status the daemon read there, so that its row and the question before an archive go by what is on disk now. The daemon reads it against the default branch, so a workspace keeps the base it has.
+// noteCheckoutStatus gives every workspace in cwd the status the daemon read there, so that its row and the question before an archive go by what is on disk now. An older daemon reads it against the default branch, so a workspace keeps the base it has.
 func (s *AppState) noteCheckoutStatus(cwd string, st protocol.CheckoutStatus) {
 	list := slices.Clone(s.Workspaces.GetUntracked())
 	changed := false
@@ -2405,6 +2417,8 @@ func (s *AppState) handleSlashCommand(text string) bool {
 	case "/goal":
 		s.handleGoalCommand(text, rawArgs)
 		return true
+	case "/loop":
+		return s.handleLoopCommand(s.SelectedSessionID.GetUntracked(), text, rawArgs, len(s.PendingAttachments.GetUntracked()), func() { s.ComposerDraft.Set(text) })
 	case "/fork":
 		if agID := s.SelectedSessionID.GetUntracked(); agID != "" {
 			s.ForkSession(agID, 0)
