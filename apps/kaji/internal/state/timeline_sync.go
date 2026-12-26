@@ -396,6 +396,8 @@ func (s *AppState) installTimelineTail(cl *client.Client, sessionID string, resp
 	view.HasOlder.Set(resp.HasOlder)
 	view.Loaded.Set(true)
 	view.Status.Set(TimelineSynced)
+	// A jump to a message of a chat that was not read yet waits for its rows.
+	s.continueJump(sessionID)
 	if len(rows) > len(resp.Rows) {
 		// Live rows beyond the page may hide a gap; a forward page settles it.
 		go s.catchUpTimeline(cl, sessionID, false, TimelineSynced)
@@ -524,14 +526,12 @@ func (s *AppState) FindInOlderTurns(sessionID, text string) {
 	s.loadOlderTimeline(sessionID, text)
 }
 
-// JumpToTimelinePrompt loads the history back to a prompt and scrolls the chat to it.
+// JumpToTimelinePrompt loads the history back to a prompt or another message and scrolls the chat to it, once the chat is read when it was not yet.
 func (s *AppState) JumpToTimelinePrompt(sessionID string, seq int64) {
 	view := s.TimelineView(sessionID)
 	view.jumpTo = seq
-	// A page that is being read goes on with the jump itself.
-	if !view.LoadingOlder.GetUntracked() {
-		s.continueJump(sessionID)
-	}
+	// The first page and an older one that are being read go on with the jump themselves.
+	s.continueJump(sessionID)
 }
 
 // continueJump reveals the message the chat jumps to, reads the next older page when it does not reach back to it yet, or says that the message is gone. A page of a long history holds as many bytes as one message to the app may, so a jump can take several.
@@ -539,7 +539,7 @@ func (s *AppState) continueJump(sessionID string) {
 	view := s.TimelineView(sessionID)
 	seq := view.jumpTo
 	rows := s.TimelineSignal(sessionID).GetUntracked()
-	if seq == 0 {
+	if seq == 0 || !view.Loaded.GetUntracked() || view.LoadingOlder.GetUntracked() {
 		return
 	}
 	if len(rows) > 0 && rows[0].Sequence > seq && view.HasOlder.GetUntracked() {

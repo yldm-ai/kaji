@@ -92,11 +92,18 @@ func NewSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 		}
 		// Reveal after the commit that mounts the rows the reveal targets.
 		cx.Post(func() {
-			if ref := c.RowRefs[seq]; ref != nil {
-				conv.StopFollowing()
-				ref.Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart})
+			show := func() {
+				if ref := c.rowAt(seq); ref != nil {
+					conv.StopFollowing()
+					ref.Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart})
+				}
+				v.RevealSeq.Set(0)
 			}
-			v.RevealSeq.Set(0)
+			if c.RowRefs[seq] == nil && c.unfoldAt(seq) {
+				cx.Post(show)
+				return
+			}
+			show()
 		})
 	})
 	c.projected = core.NewMemoFunc(cx, func() []chatview.Entry {
@@ -297,6 +304,41 @@ func (c *SessionConversation) toggleTurn(seq int64) {
 		next[k] = !m[k]
 		return next
 	})
+}
+
+// unfoldAt opens the folded turn that holds the row with sequence seq, and reports whether there was one to open.
+func (c *SessionConversation) unfoldAt(seq int64) bool {
+	entries := c.projected.GetUntracked()
+	for i := len(entries) - 1; i >= 0; i-- {
+		e := &entries[i]
+		at := e.Row.Sequence
+		switch e.Kind {
+		case chatview.EntryToolGroup:
+			at = e.Calls[0].Sequence
+		case chatview.EntryTurnSummary:
+			if e.HostSeq < seq && !e.Expanded {
+				c.toggleTurn(e.HostSeq)
+				return true
+			}
+			at = e.HostSeq
+		}
+		// What shows before the row is the last thing before it, so no summary stands for the row.
+		if at <= seq {
+			return false
+		}
+	}
+	return false
+}
+
+// rowAt locates the row with sequence seq, or the one before it when the transcript shows that row nowhere, as the phone does with the steps of a turn. It is nil without either.
+func (c *SessionConversation) rowAt(seq int64) *core.Ref {
+	at := int64(0)
+	for s := range c.RowRefs {
+		if s <= seq && s > at {
+			at = s
+		}
+	}
+	return c.RowRefs[at]
 }
 
 // JumpToPrompt scrolls the user message with sequence seq into view, and stops following the end so a streaming reply leaves it there.

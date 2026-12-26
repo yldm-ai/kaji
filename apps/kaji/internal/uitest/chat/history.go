@@ -211,6 +211,29 @@ func FindInOlderTurns(t *testing.T) {
 	if !app.Exists(first) {
 		t.Fatal("Previous does not get to the first turn")
 	}
+	app.Press("id:chat-find-close")
+}
+
+// OpenAnOldSearchMatch opens a match of the search in all chats that lies far before what its chat loads first, and lands at the message.
+func OpenAnOldSearchMatch(t *testing.T) {
+	app, d := fixture.StartTestApp(t, 1280, 820)
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	res := seedLongConversation(t, d, 30)
+	app.WaitFor("id:ws-row-"+res.Workspace.ID, 5*time.Second)
+	app.Key("mod+shift+f")
+	app.WaitFor("id:chat-search-dialog", 3*time.Second)
+	app.Type("id:chat-search-input", `"Follow-up 03"`)
+	app.WaitFor("id:chat-search-dialog >> text:Follow-up 03 >> nth=0", 5*time.Second)
+	app.Press("id:chat-search-dialog >> text:Follow-up 03 >> nth=0")
+	app.WaitForGone("id:chat-search-dialog", 3*time.Second)
+	const match = "id:session-conversation >> text:Follow-up 03 >> nth=0"
+	app.WaitFor(match, 10*time.Second)
+	app.Settle()
+	app.Screenshot("find-older/02-opened-match")
+	view := app.Find("id:session-conversation").WindowFrame()
+	if at := app.Find(match).WindowFrame().Origin.Y; at < view.Origin.Y || at > view.Origin.Y+view.Size.Height {
+		t.Fatalf("the message stands at %v, outside the transcript from %v of %v", at, view.Origin.Y, view.Size.Height)
+	}
 }
 
 func RewindRestoresPrompt(t *testing.T) {
