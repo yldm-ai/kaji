@@ -1,6 +1,9 @@
 package changelog
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParseReleasesAndSections(t *testing.T) {
 	doc := "# Changelog\n\nIntro\n\n## [v1.2.0](https://example.com) - 2026-11-30\n\n- Big thing\n\n### Added\n\n- A\n\n```md\n## not a release\n```\n\n### Fixed\n- B\n\n## 1.1.0 (2026-10-01)\n\n### Added\n- C\n"
@@ -26,6 +29,26 @@ func TestParseReleasesAndSections(t *testing.T) {
 func TestEmbeddedChangelogHasALatestRelease(t *testing.T) {
 	if Latest() == "" {
 		t.Fatal("embedded changelog has no release")
+	}
+}
+
+// A merge that keeps both sides of a conflict easily leaves a sentence in twice, and people read this text in the app.
+func TestEmbeddedChangelogSaysNothingTwice(t *testing.T) {
+	for _, r := range Releases() {
+		seen := map[string]bool{}
+		text := r.Highlights
+		for _, s := range r.Sections {
+			text += "\n" + s.Body
+		}
+		for line := range strings.SplitSeq(text, "\n") {
+			if !strings.HasPrefix(line, "- ") {
+				continue
+			}
+			if seen[line] {
+				t.Errorf("%s says twice: %s", r.Version, line)
+			}
+			seen[line] = true
+		}
 	}
 }
 
