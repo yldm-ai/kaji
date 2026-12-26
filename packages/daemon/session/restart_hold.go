@@ -4,6 +4,7 @@ package session
 
 import (
 	"log"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -21,8 +22,53 @@ func (m *Manager) HoldTurns(hold bool) {
 	}
 }
 
-// TurnsHeld reports whether the restart hold is in effect.
-func (m *Manager) TurnsHeld() bool { return m.turnHold.Load() }
+// closeStartWait bounds how long HoldTurnsForClose waits for prompts that are being started.
+const closeStartWait = 5 * time.Second
+
+// HoldTurnsForClose keeps turns from starting in a daemon that closes: they would end with it. It returns once every prompt that was just being started is either in the queue or on the timeline, so the next daemon finds it. Call it before CaptureRunningForRestart.
+func (m *Manager) HoldTurnsForClose() {
+	m.closing.Store(true)
+	for deadline := time.Now().Add(closeStartWait); m.promptsMoving() && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, la := range m.sessions {
+		la.mu.Lock()
+		if la.reattachHeld {
+			// Only this daemon knew that the session holds prompts.
+			m.noteHeld(la.snap.ID)
+		}
+		la.mu.Unlock()
+	}
+}
+
+// beginStart marks a prompt as on its way to a turn or into the queue until the returned func is called.
+func (m *Manager) beginStart() func() {
+	m.starting.Add(1)
+	return func() { m.starting.Add(-1) }
+}
+
+// promptsMoving reports whether a prompt is neither in a queue nor on a timeline.
+func (m *Manager) promptsMoving() bool {
+	if m.starting.Load() > 0 {
+		return true
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, la := range m.sessions {
+		la.mu.Lock()
+		moving := la.handover != nil
+		la.mu.Unlock()
+		if moving {
+			return true
+		}
+	}
+	return false
+}
+
+// TurnsHeld reports whether a restart hold is in effect or the daemon closes.
+func (m *Manager) TurnsHeld() bool { return m.turnHold.Load() || m.closing.Load() }
 
 // noteHeld records that sessionID holds prompts for the end of the restart hold.
 func (m *Manager) noteHeld(sessionID string) {
@@ -31,21 +77,24 @@ func (m *Manager) noteHeld(sessionID string) {
 	}
 }
 
-// turnsHeldLocked reports whether la may not start a turn now: a restart hold is in effect, or the work its worker did while no daemon ran is still being applied. Caller holds la.mu.
-func (m *Manager) turnsHeldLocked(la *liveSession) bool { return m.turnHold.Load() || la.reattaching }
+// turnsHeldLocked reports whether la may not start a turn now: a restart hold is in effect, the daemon closes, or the work its worker did while no daemon ran is still being applied. Caller holds la.mu.
+func (m *Manager) turnsHeldLocked(la *liveSession) bool { return m.TurnsHeld() || la.reattaching }
 
 // noteHeldLocked records that la holds prompts for the end of what holds them. Caller holds la.mu.
 func (m *Manager) noteHeldLocked(la *liveSession) {
 	if la.reattaching {
 		la.reattachHeld = true
-		return
+		if !m.closing.Load() {
+			return
+		}
 	}
 	m.noteHeld(la.snap.ID)
 }
 
 // ResumeHeldTurns starts the first waiting prompt, or the next goal turn, of every session recorded as held by a restart hold. It does nothing while a hold is in effect. The daemon calls it at start for the prompts the previous daemon held for its restart.
 func (m *Manager) ResumeHeldTurns() {
-	if m.turnHold.Load() {
+	defer m.beginStart()()
+	if m.TurnsHeld() {
 		return
 	}
 	ids, err := m.store.TakeRestartHeldSessions()
@@ -67,7 +116,7 @@ func (m *Manager) resumeHeld(sessionID string) {
 	st := la.snap.Status
 	if la.reattaching {
 		// The end of the reattachment starts the prompts instead.
-		la.reattachHeld = true
+		m.noteHeldLocked(la)
 		la.mu.Unlock()
 		return
 	}

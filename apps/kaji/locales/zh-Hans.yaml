@@ -2565,6 +2565,8 @@ cleanupKeepOpenPR:
   message: PR 尚未合并
 cleanupKeepUnpushed:
   message: 有未推送的提交
+cleanupKeepUnmerged:
+  message: 有未合并的提交
 cleanupKeepLocalFiles:
   message: 有主检出目录中没有的本地文件
 cleanupKeepNestedRepository:
@@ -9133,12 +9135,8 @@ phThreadScope:
   message: "改动范围"
 phThreadFiles:
   message: "{count} 个文件"
-phThreadDeleteAsk:
-  message: "删除 {name}？"
 phThreadDiscardAsk:
   message: "放弃对 {name} 的修改？"
-phThreadNoTerminal:
-  message: "没有终端"
 # Phone, Compose, Team, orders and a contact's page (phWork*)
 phWorkWhat:
   message: "要做什么？"
@@ -9469,6 +9467,20 @@ settingsPlacementTaintsDetail:
   message: "只有容忍全部这些污点的自动任务才会在这里开始。用逗号分隔。"
 settingsPlacementDefault:
   message: "默认"
+editorViewEdit:
+  message: "编辑"
+documentFitWidth:
+  message: "适合宽度"
+documentPageFailed:
+  message: "无法显示此页面。"
+documentNeedsPassword:
+  message: "打开此文档需要密码。"
+documentWrongPassword:
+  message: "密码错误，请重试。"
+documentDamaged:
+  message: "此文档已损坏。"
+documentTooLarge:
+  message: "此文档过大，无法显示。"
 officeLoading:
   message: "正在打开文档…"
 officeProtected:

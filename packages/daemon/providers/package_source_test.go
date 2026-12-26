@@ -65,7 +65,7 @@ func TestUpdateWithThePackageManager(t *testing.T) {
 	}
 	write := func(path, text string) {
 		t.Helper()
-		if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+		if err := writeProgram(path, text); err != nil {
 			t.Fatal(err)
 		}
 	}

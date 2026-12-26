@@ -37,7 +37,7 @@ func heicPhoto(t *testing.T, w, h int) []byte {
 	}
 	// heif-dec -q 90 in out
 	tool := "#!/bin/sh\n[ \"$1 $2\" = \"-q 90\" ] && [ -s \"$3\" ] && cp '" + upright + "' \"$4\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "heif-dec"), []byte(tool), 0o700); err != nil {
+	if err := writeProgram(filepath.Join(dir, "heif-dec"), tool); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))

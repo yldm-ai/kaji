@@ -11,11 +11,11 @@ import (
 	"testing"
 )
 
-// The phone's shell stays a leaf: only the shell that picks a layout knows it, and what both layouts share knows neither. The files are parsed one by one, so those of every platform count.
+// The two apps stay apart: only the phone's executable and the tests know the phone's shell, only the desktop's executable and the tests the desktop's, and what both share knows neither. The files are parsed one by one, so those of every platform count.
 func TestImportBoundaries(t *testing.T) {
 	const app, ui = "github.com/yldm-ai/kaji/apps/kaji", "github.com/yldm-ai/kaji/apps/kaji/internal/ui/"
 	var layouts []string
-	for _, name := range []string{"screens", "sidebar", "workspace", "mobile", "desktop", "phone", "shell", "studio"} {
+	for _, name := range []string{"screens", "sidebar", "workspace", "mobile", "desktop", "phone", "shell", "studio", "approot"} {
 		layouts = append(layouts, ui+name)
 	}
 	// in reports whether pkg is parent or lies in it.
@@ -40,7 +40,7 @@ func TestImportBoundaries(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		pkg := app + "/" + filepath.ToSlash(rel)
+		pkg := strings.TrimSuffix(app+"/"+filepath.ToSlash(rel), "/.")
 		seen[pkg] = true
 		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
 		if err != nil {
@@ -60,14 +60,24 @@ func TestImportBoundaries(t *testing.T) {
 					t.Errorf("%s imports %s from the desktop layout", path, imported)
 				}
 			}
-			if in(imported, ui+"mobile") && !in(pkg, ui+"mobile") && !(pkg == ui+"shell" && imported == ui+"mobile") {
-				t.Errorf("%s imports the phone's shell, which only internal/ui/shell may", path)
+			// Each shell belongs to one executable. The tests may start either.
+			if !strings.HasSuffix(path, "_test.go") && !in(pkg, app+"/internal/uitest") {
+				if in(imported, ui+"mobile") && !in(pkg, ui+"mobile") && pkg != app+"/mobile" {
+					t.Errorf("%s imports the phone's shell, which only the phone's app may", path)
+				}
+				if in(imported, ui+"shell") && !in(pkg, ui+"shell") && pkg != app {
+					t.Errorf("%s imports the desktop's shell, which only the desktop's app may", path)
+				}
 			}
-			if in(pkg, ui+"mobile") && (in(imported, ui+"shell") || in(imported, ui+"studio") || imported == ui+"modals") {
+			if in(pkg, ui+"mobile") && (in(imported, ui+"shell") || in(imported, ui+"studio")) {
 				t.Errorf("%s imports desktop entry point %s", path, imported)
 			}
-			if pkg == ui+"mobile" && (imported == ui+"screens" || imported == ui+"sidebar" || imported == ui+"workspace") {
+			// The root mounts the dialogs and the views of a remote machine that both apps have. The shell under it routes to mobile pages only.
+			if pkg == ui+"mobile" && filepath.Base(path) != "root.go" && !strings.HasSuffix(path, "_test.go") && (imported == ui+"screens" || imported == ui+"sidebar" || imported == ui+"workspace" || imported == ui+"modals") {
 				t.Errorf("%s must route to a mobile page, got %s", path, imported)
+			}
+			if pkg == ui+"approot" && slices.ContainsFunc(layouts, func(l string) bool { return l != ui+"approot" && in(imported, l) }) {
+				t.Errorf("%s imports %s, but approot is what the roots of both apps do and may know no layout", path, imported)
 			}
 			if in(pkg, ui+"hostview") && slices.ContainsFunc(layouts, func(l string) bool { return in(imported, l) }) {
 				t.Errorf("%s imports %s, but hostview is shared by the layouts and may know none", path, imported)
@@ -78,7 +88,7 @@ func TestImportBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"mobile", "mobile/pages", "mobile/spaces", "mobile/thread", "desktop/screens", "desktop/sidebar", "desktop/workspace", "phone/sheets", "shell", "hostview"} {
+	for _, name := range []string{"mobile", "mobile/pages", "mobile/spaces", "mobile/thread", "desktop/screens", "desktop/sidebar", "desktop/workspace", "phone/sheets", "shell", "hostview", "approot"} {
 		if !seen[ui+name] {
 			t.Errorf("found no files of internal/ui/%s, so the test checks nothing", name)
 		}

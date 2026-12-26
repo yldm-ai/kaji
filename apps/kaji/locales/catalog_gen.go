@@ -786,7 +786,6 @@ var Parameters = map[string][]string{
 	"PhThreadAcceptedOn":                {"date"},
 	"PhThreadTokensOf":                  {"input", "output"},
 	"PhThreadFiles":                     {"count"},
-	"PhThreadDeleteAsk":                 {"name"},
 	"PhThreadDiscardAsk":                {"name"},
 	"PhWorkAssign":                      {"name"},
 	"PhWorkToAccept":                    {"count"},
@@ -1480,7 +1479,6 @@ type Translation struct {
 	PhThreadAcceptedOn                func(date string) string
 	PhThreadTokensOf                  func(input string, output string) string
 	PhThreadFiles                     func(count int) string
-	PhThreadDeleteAsk                 func(name string) string
 	PhThreadDiscardAsk                func(name string) string
 	PhWorkAssign                      func(name string) string
 	PhWorkToAccept                    func(count string) string
@@ -2672,6 +2670,7 @@ const (
 	textCleanupKeepSharedWorktree
 	textCleanupKeepOpenPR
 	textCleanupKeepUnpushed
+	textCleanupKeepUnmerged
 	textCleanupKeepLocalFiles
 	textCleanupKeepNestedRepository
 	textCleanupKeepNestedUnknown
@@ -5511,7 +5510,6 @@ const (
 	textPhThreadBrief
 	textPhThreadShowAll
 	textPhThreadScope
-	textPhThreadNoTerminal
 	textPhWorkWhat
 	textPhWorkStart
 	textPhWorkSendAll
@@ -5627,6 +5625,13 @@ const (
 	textSettingsPlacementTaints
 	textSettingsPlacementTaintsDetail
 	textSettingsPlacementDefault
+	textEditorViewEdit
+	textDocumentFitWidth
+	textDocumentPageFailed
+	textDocumentNeedsPassword
+	textDocumentWrongPassword
+	textDocumentDamaged
+	textDocumentTooLarge
 	textOfficeLoading
 	textOfficeProtected
 	textOfficeOffline
@@ -6787,6 +6792,7 @@ var keyOfText = [numTexts]string{
 	"cleanupKeepSharedWorktree",
 	"cleanupKeepOpenPR",
 	"cleanupKeepUnpushed",
+	"cleanupKeepUnmerged",
 	"cleanupKeepLocalFiles",
 	"cleanupKeepNestedRepository",
 	"cleanupKeepNestedUnknown",
@@ -9626,7 +9632,6 @@ var keyOfText = [numTexts]string{
 	"phThreadBrief",
 	"phThreadShowAll",
 	"phThreadScope",
-	"phThreadNoTerminal",
 	"phWorkWhat",
 	"phWorkStart",
 	"phWorkSendAll",
@@ -9742,6 +9747,13 @@ var keyOfText = [numTexts]string{
 	"settingsPlacementTaints",
 	"settingsPlacementTaintsDetail",
 	"settingsPlacementDefault",
+	"editorViewEdit",
+	"documentFitWidth",
+	"documentPageFailed",
+	"documentNeedsPassword",
+	"documentWrongPassword",
+	"documentDamaged",
+	"documentTooLarge",
 	"officeLoading",
 	"officeProtected",
 	"officeOffline",
@@ -10900,6 +10912,7 @@ Schedule run in progress
 Another workspace uses this folder
 Pull request open
 Unpushed commits
+Commits that were not merged
 Local files not in the main checkout
 Unsaved work in another repository inside it
 Could not be searched for other repositories
@@ -13739,7 +13752,6 @@ Spent this month
 Instructions for the session
 Show all
 Changes to show
-No terminals
 What needs doing?
 Start
 Send to all
@@ -13855,6 +13867,13 @@ Tasks that need a certain computer look for these, such as gpu=yes. Separate the
 Taints
 Only automatic tasks that tolerate all of these come here. Separate them with commas.
 Default
+Edit
+Fit width
+This page can’t be shown.
+This document needs a password.
+Wrong password. Try again.
+This document is damaged.
+This document is too large to show.
 Opening document…
 This document is password-protected or in an older Office format, so it can’t be shown.
 This document has no offline copy.
@@ -15013,6 +15032,7 @@ PR がマージ済み
 別のワークスペースがこのフォルダを使用中
 プルリクエストがオープン
 未プッシュのコミットあり
+マージされていないコミットあり
 メインのチェックアウトにないローカルファイルあり
 中にある別のリポジトリに未保存の作業あり
 別のリポジトリの有無を確認できませんでした
@@ -17852,7 +17872,6 @@ https:// または http:// で始まるアドレスを入力してください
 セッションへの指示
 すべて表示
 表示する変更
-ターミナルはありません
 何をしますか？
 開始
 全員に送信
@@ -17968,6 +17987,13 @@ CPU の上限
 テイント
 これらをすべて許容する自動タスクだけがここで開始されます。カンマで区切ります。
 既定
+編集
+幅に合わせる
+このページは表示できません。
+この文書を開くにはパスワードが必要です。
+パスワードが違います。もう一度お試しください。
+この文書は破損しています。
+この文書は大きすぎて表示できません。
 文書を開いています…
 この文書はパスワードで保護されているか、古い Office 形式のため表示できません。
 この文書のオフラインコピーはありません。
@@ -19126,6 +19152,7 @@ PR 已合并
 另一个工作区正在使用此目录
 PR 尚未合并
 有未推送的提交
+有未合并的提交
 有主检出目录中没有的本地文件
 其中另一个仓库有未保存的工作
 未能查完其中是否有其他仓库
@@ -21965,7 +21992,6 @@ Token
 给会话的指令
 显示全部
 改动范围
-没有终端
 要做什么？
 开始
 群发
@@ -22081,6 +22107,13 @@ CPU 上限
 污点
 只有容忍全部这些污点的自动任务才会在这里开始。用逗号分隔。
 默认
+编辑
+适合宽度
+无法显示此页面。
+打开此文档需要密码。
+密码错误，请重试。
+此文档已损坏。
+此文档过大，无法显示。
 正在打开文档…
 此文档受密码保护或为旧版 Office 格式，无法显示。
 此文档没有离线副本。
@@ -22811,7 +22844,6 @@ func init() {
 		i18n.MessageSpec{Key: "phThreadAcceptedOn", Params: []i18n.Param{{Name: "date", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phThreadTokensOf", Params: []i18n.Param{{Name: "input", Kind: i18n.ParamString}, {Name: "output", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phThreadFiles", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "phThreadDeleteAsk", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phThreadDiscardAsk", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phWorkAssign", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phWorkToAccept", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
@@ -24753,9 +24785,6 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhThreadFiles != nil {
 		s.PhThreadFiles = t.PhThreadFiles
-	}
-	if t.PhThreadDeleteAsk != nil {
-		s.PhThreadDeleteAsk = t.PhThreadDeleteAsk
 	}
 	if t.PhThreadDiscardAsk != nil {
 		s.PhThreadDiscardAsk = t.PhThreadDiscardAsk
@@ -41948,6 +41977,13 @@ func CleanupKeepUnpushed(cx *core.Scope) string { return textFor(cx, textCleanup
 
 // CleanupKeepUnpushed is the package's CleanupKeepUnpushed in the language of msgs.
 func (msgs Messages) CleanupKeepUnpushed() string { return msgs.text(textCleanupKeepUnpushed) }
+
+// CleanupKeepUnmerged says "Commits that were not merged"
+// in the language the app shows under cx.
+func CleanupKeepUnmerged(cx *core.Scope) string { return textFor(cx, textCleanupKeepUnmerged) }
+
+// CleanupKeepUnmerged is the package's CleanupKeepUnmerged in the language of msgs.
+func (msgs Messages) CleanupKeepUnmerged() string { return msgs.text(textCleanupKeepUnmerged) }
 
 // CleanupKeepLocalFiles says "Local files not in the main checkout"
 // in the language the app shows under cx.
@@ -86168,51 +86204,6 @@ func (msgs Messages) PhThreadFiles(count int) string {
 	}
 }
 
-// PhThreadDeleteAsk says "Delete {name}?"
-// in the language the app shows under cx.
-func PhThreadDeleteAsk(cx *core.Scope, name string) string { return For(cx).PhThreadDeleteAsk(name) }
-
-// PhThreadDeleteAsk is the package's PhThreadDeleteAsk in the language of msgs.
-func (msgs Messages) PhThreadDeleteAsk(name string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhThreadDeleteAsk(name))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phThreadDeleteAsk", name); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].PhThreadDeleteAsk; f != nil {
-					return f(name)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phThreadDeleteAsk", name); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].PhThreadDeleteAsk; f != nil {
-					return f(name)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return "Delete " + msgs.arg(name) + "?"
-		case "ja":
-			return name + " を削除しますか？"
-		case "zh-Hans":
-			return "删除 " + name + "？"
-		}
-	}
-}
-
 // PhThreadDiscardAsk says "Discard changes to {name}?"
 // in the language the app shows under cx.
 func PhThreadDiscardAsk(cx *core.Scope, name string) string { return For(cx).PhThreadDiscardAsk(name) }
@@ -86257,13 +86248,6 @@ func (msgs Messages) PhThreadDiscardAsk(name string) string {
 		}
 	}
 }
-
-// PhThreadNoTerminal says "No terminals"
-// in the language the app shows under cx.
-func PhThreadNoTerminal(cx *core.Scope) string { return textFor(cx, textPhThreadNoTerminal) }
-
-// PhThreadNoTerminal is the package's PhThreadNoTerminal in the language of msgs.
-func (msgs Messages) PhThreadNoTerminal() string { return msgs.text(textPhThreadNoTerminal) }
 
 // PhWorkWhat says "What needs doing?"
 // in the language the app shows under cx.
@@ -89459,6 +89443,55 @@ func SettingsPlacementDefault(cx *core.Scope) string {
 func (msgs Messages) SettingsPlacementDefault() string {
 	return msgs.text(textSettingsPlacementDefault)
 }
+
+// EditorViewEdit says "Edit"
+// in the language the app shows under cx.
+func EditorViewEdit(cx *core.Scope) string { return textFor(cx, textEditorViewEdit) }
+
+// EditorViewEdit is the package's EditorViewEdit in the language of msgs.
+func (msgs Messages) EditorViewEdit() string { return msgs.text(textEditorViewEdit) }
+
+// DocumentFitWidth says "Fit width"
+// in the language the app shows under cx.
+func DocumentFitWidth(cx *core.Scope) string { return textFor(cx, textDocumentFitWidth) }
+
+// DocumentFitWidth is the package's DocumentFitWidth in the language of msgs.
+func (msgs Messages) DocumentFitWidth() string { return msgs.text(textDocumentFitWidth) }
+
+// DocumentPageFailed says "This page can’t be shown."
+// in the language the app shows under cx.
+func DocumentPageFailed(cx *core.Scope) string { return textFor(cx, textDocumentPageFailed) }
+
+// DocumentPageFailed is the package's DocumentPageFailed in the language of msgs.
+func (msgs Messages) DocumentPageFailed() string { return msgs.text(textDocumentPageFailed) }
+
+// DocumentNeedsPassword says "This document needs a password."
+// in the language the app shows under cx.
+func DocumentNeedsPassword(cx *core.Scope) string { return textFor(cx, textDocumentNeedsPassword) }
+
+// DocumentNeedsPassword is the package's DocumentNeedsPassword in the language of msgs.
+func (msgs Messages) DocumentNeedsPassword() string { return msgs.text(textDocumentNeedsPassword) }
+
+// DocumentWrongPassword says "Wrong password. Try again."
+// in the language the app shows under cx.
+func DocumentWrongPassword(cx *core.Scope) string { return textFor(cx, textDocumentWrongPassword) }
+
+// DocumentWrongPassword is the package's DocumentWrongPassword in the language of msgs.
+func (msgs Messages) DocumentWrongPassword() string { return msgs.text(textDocumentWrongPassword) }
+
+// DocumentDamaged says "This document is damaged."
+// in the language the app shows under cx.
+func DocumentDamaged(cx *core.Scope) string { return textFor(cx, textDocumentDamaged) }
+
+// DocumentDamaged is the package's DocumentDamaged in the language of msgs.
+func (msgs Messages) DocumentDamaged() string { return msgs.text(textDocumentDamaged) }
+
+// DocumentTooLarge says "This document is too large to show."
+// in the language the app shows under cx.
+func DocumentTooLarge(cx *core.Scope) string { return textFor(cx, textDocumentTooLarge) }
+
+// DocumentTooLarge is the package's DocumentTooLarge in the language of msgs.
+func (msgs Messages) DocumentTooLarge() string { return msgs.text(textDocumentTooLarge) }
 
 // OfficeLoading says "Opening document…"
 // in the language the app shows under cx.
