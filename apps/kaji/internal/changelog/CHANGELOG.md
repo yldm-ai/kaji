@@ -365,6 +365,8 @@ Agents you manage are now called sessions.
 - Terminals can keep faint text readable: Settings > Appearance > Terminal has a minimum contrast, which is off at first and also comes along when you import the look of Ghostty.
 - A project without a worktree setup command is offered the one that installs its dependencies, read from its lockfiles; one press fills it in.
 - A tap on "Go" in the browser opens the address you typed on a touch screen as well, instead of the page that was open.
+||||||| parent of 4533ae0a3 (wip(phone): a full swipe acts, and Undo brings an archived chat back)
+- An archived chat can be brought back with Undo for a few seconds, with what you had written in it, and on a phone a swipe past half of a row archives the workspace or marks it done at once.
 
 ## 0.1.1 - 2026-12-25
 
