@@ -15,6 +15,9 @@ import (
 
 // MobileTwoColumns opens conversations beside the lists on a tablet: a tab changes the list alone, the open conversation is marked in it, back is there only over a page of its own, and folding or turning the window keeps the draft and the place in the conversation.
 func MobileTwoColumns(t *testing.T) {
+	if !fixture.Headless() {
+		t.Skip("a window on a computer cannot be a tablet")
+	}
 	app, cl, repo := startMobileShellApp(t, nsgotest.Size(1024, 768), nsgotest.Idiom(core.IdiomTablet))
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
