@@ -7,7 +7,8 @@ import { ArrowIcon } from "../ui/icons";
 const FEATURED = ["antigravity", "goose", "amp-acp", "grok", "qwen-code", "cline"];
 const OPTIONAL_BY_ID = new Map([...PLUGIN_AGENTS, ...PRESET_AGENTS].map((agent) => [agent.id, agent]));
 const HOME_AGENTS = [
-  ...BUILT_IN_AGENTS,
+  // The band is about agents that people have already.
+  ...BUILT_IN_AGENTS.filter((agent) => agent.id !== "kaji"),
   ...FEATURED.flatMap((id) => {
     const agent = OPTIONAL_BY_ID.get(id);
     return agent ? [agent] : [];

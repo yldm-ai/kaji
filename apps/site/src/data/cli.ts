@@ -36,6 +36,11 @@ export const CLI_GROUPS: { id: CliGroup; commands: CliCommand[] }[] = [
         example: 'kaji session goal set se-9f2a41c8 "All tests in ./api pass" --max-turns 10',
       },
       { id: "queue", command: "kaji session queue", example: "kaji session queue ls se-9f2a41c8" },
+      {
+        id: "later",
+        command: "kaji session later",
+        example: 'kaji session later add se-9f2a41c8 "Check the release" --at 18:30',
+      },
       { id: "rewind", command: "kaji session rewind", example: "kaji session rewind se-9f2a41c8 --to 12 --mode both" },
       {
         id: "profile",
@@ -88,6 +93,7 @@ export const CLI_GROUPS: { id: CliGroup; commands: CliCommand[] }[] = [
       { id: "secret", command: "kaji secret", example: "kaji secret set NPM_TOKEN --project <project-id>" },
       { id: "deploy", command: "kaji deploy", example: "kaji deploy apply production" },
       { id: "mcp", command: "kaji mcp", example: "kaji mcp add docs https://example.com/mcp" },
+      { id: "rule", command: "kaji rule", example: 'kaji rule add "Run make test before you commit"' },
     ],
   },
   {
@@ -129,6 +135,8 @@ export const CLI_GROUPS: { id: CliGroup; commands: CliCommand[] }[] = [
     commands: [
       { id: "host", command: "kaji host", example: "kaji host add --ssh build-box --bootstrap --service" },
       { id: "machine", command: "kaji machine", example: "kaji machine status" },
+      { id: "cloud", command: "kaji cloud", example: "kaji cloud create --repo git@github.com:acme/app.git" },
+      { id: "control", command: "kaji control", example: "kaji control sessions" },
       { id: "tailscale", command: "kaji tailscale", example: "kaji tailscale login" },
       { id: "forward", command: "kaji forward", example: 'kaji forward 3000 127.0.0.1:3000 --host "<pairing-link>"' },
       { id: "mirror", command: "kaji mirror", example: "kaji mirror se-9f2a41c8 ~/code/api" },
@@ -141,6 +149,9 @@ export const CLI_GROUPS: { id: CliGroup; commands: CliCommand[] }[] = [
       { id: "start", command: "kaji start", example: "kaji start" },
       { id: "status", command: "kaji status", example: "kaji status" },
       { id: "service", command: "kaji daemon service", example: "kaji daemon service install" },
+      { id: "gc", command: "kaji gc", example: "kaji gc --dry-run" },
+      { id: "backup", command: "kaji daemon backup", example: "kaji daemon backup create" },
+      { id: "export", command: "kaji daemon export", example: "kaji daemon export kaji.backup" },
       { id: "invite", command: "kaji daemon invite", example: "kaji daemon invite" },
       { id: "plugin", command: "kaji plugin", example: "kaji plugin install git:owner/repo --ref v1.0.0" },
       { id: "ui", command: "kaji ui", example: "kaji ui screenshot kaji.png" },
