@@ -40,15 +40,6 @@ func (r *testRepo) filter(kind, script string) {
 	r.git("config", "filter.wait."+kind, "sh '"+path+"'")
 }
 
-func (r *testRepo) read(rel string) string {
-	r.t.Helper()
-	b, err := os.ReadFile(filepath.Join(r.dir, rel))
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	return string(b)
-}
-
 func TestStoppedGitLeavesNoLock(t *testing.T) {
 	r := newTestRepo(t)
 	r.write(".gitattributes", "*.slow filter=wait\n")

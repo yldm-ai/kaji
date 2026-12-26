@@ -226,6 +226,14 @@ func TestCLISessionRewindForkAndSideChat(t *testing.T) {
 	if got := read(); got != "two" || len(f.prompts(id)) != 1 {
 		t.Fatalf("rewinding both left %q and %d prompts", got, len(f.prompts(id)))
 	}
+	f.fails("none of the others can be", "session", "rewind", id, "--undo", "--to", at(1))
+	for _, want := range []string{"three", "four"} {
+		f.ok(nil, "session", "rewind", id, "--undo")
+		if got := read(); got != want || len(f.prompts(id)) != 1 {
+			t.Fatalf("undoing left %q and %d prompts, want %q", got, len(f.prompts(id)), want)
+		}
+	}
+	f.fails("no rewind of files", "session", "rewind", id, "--undo")
 
 	var side struct {
 		SessionID string `json:"sessionId"`
