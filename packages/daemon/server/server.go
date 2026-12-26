@@ -1430,6 +1430,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			RemoteDesktopVideo:       d.remoteVideo != nil,
 			RemoteDesktopFit:         d.remoteDesktop.CanFit(),
 			ProjectIcons:             true,
+			ProjectSetupSuggest:      true,
 			Kiln:                     true,
 			GoogleWork:               true,
 			ProjectImport:            true,
