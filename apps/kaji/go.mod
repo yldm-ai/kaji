@@ -10,6 +10,7 @@ require (
 	github.com/coder/websocket v1.8.17
 	github.com/ebitengine/purego v0.11.3
 	github.com/elastic/go-freelru v0.16.0
+	github.com/firede/limu v0.5.2
 	github.com/getsentry/sentry-go v0.50.1
 	github.com/google/uuid v1.6.0
 	github.com/jackmordaunt/icns/v3 v3.0.1
@@ -142,7 +143,6 @@ require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/evanphx/json-patch/v5 v5.9.11 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
-	github.com/firede/limu v0.5.2 // indirect
 	github.com/flynn/noise v1.1.0 // indirect
 	github.com/fsnotify/fsnotify v1.10.1 // indirect
 	github.com/fxamacker/cbor/v2 v2.9.4 // indirect
