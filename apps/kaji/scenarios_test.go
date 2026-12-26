@@ -55,6 +55,7 @@ func TestKajiSessionBrief(t *testing.T)                   { sessions.SessionBrie
 func TestKajiImprovePrompt(t *testing.T)                  { sessions.ImprovePrompt(t) }
 func TestKajiSessionRecap(t *testing.T)                   { sessions.SessionRecap(t) }
 func TestKajiReplyTranslation(t *testing.T)               { sessions.ReplyTranslation(t) }
+func TestKajiSuggestedReplies(t *testing.T)               { sessions.SuggestedReplies(t) }
 func TestKajiSessionProfile(t *testing.T)                 { sessions.SessionProfile(t) }
 func TestKajiGoalModeChip(t *testing.T)                   { sessions.GoalModeChip(t) }
 func TestKajiKanbanDispatchVisualAcceptance(t *testing.T) { sessions.KanbanDispatchVisualAcceptance(t) }
@@ -168,6 +169,7 @@ func TestKajiChangeRequestsVisualAcceptance(t *testing.T) { gitops.ChangeRequest
 func TestKajiMultiForgeVisualAcceptance(t *testing.T)     { gitops.MultiForgeVisualAcceptance(t) }
 func TestKajiIssueCards(t *testing.T)                     { gitops.IssueCards(t) }
 func TestKajiBoardProject(t *testing.T)                   { gitops.BoardProject(t) }
+func TestKajiBoardIssues(t *testing.T)                    { gitops.BoardIssues(t) }
 func TestKajiForgeSignIn(t *testing.T)                    { gitops.ForgeSignIn(t) }
 func TestKajiForgeSignInTerminal(t *testing.T)            { gitops.ForgeSignInTerminal(t) }
 func TestKajiTurnDiffFileTree(t *testing.T)               { gitops.TurnDiffFileTree(t) }
@@ -444,7 +446,7 @@ func TestKajiTurnEnds(t *testing.T) { chat.TurnEnds(t) }
 
 func TestKajiAttentionInboxSnooze(t *testing.T) { navigation.AttentionInboxSnooze(t) }
 
-func TestKajiTypingGoesToTheComposer(t *testing.T) { chat.TypingGoesToTheComposer(t) }
+func TestKajiTypingGoesToTheComposer(t *testing.T)    { chat.TypingGoesToTheComposer(t) }
 func TestKajiComposerSaysWhatReturnDoes(t *testing.T) { chat.ComposerSaysWhatReturnDoes(t) }
 
 func TestKajiBrandMark(t *testing.T)                   { settings.BrandMark(t) }

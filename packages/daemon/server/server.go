@@ -505,6 +505,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.wireAutoReview()
 	d.wireTitleGenerator()
 	d.wireRecaps()
+	d.wireSuggestedReplies()
 	d.wireSessionReader()
 	d.workflows = workflows.NewEngine(st, am, func(run protocol.WorkflowRun) {
 		d.keepAwakeWorkflowRun(run)
@@ -1434,6 +1435,8 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			GitHost:                  true,
 			IssueCards:               true,
 			BoardProjects:            true,
+			BoardPause:               true,
+			BoardIssues:              true,
 			SessionBrief:             true,
 			StoredRules:              true,
 			SaveFileData:             true,
@@ -1447,6 +1450,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			TerminalQuotes:           true,
 			ImprovePrompts:           true,
 			TranslateReplies:         true,
+			SuggestReplies:           true,
 			SwarmStatus:              true,
 			McpDirectory:             true,
 			FleetSync:                d.sharesHosts(),
