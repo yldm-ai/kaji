@@ -418,7 +418,10 @@ type AppState struct {
 	// SelectedProfileID is the session profile the next session started from the composer gets, on the active host; "" for none.
 	SelectedProfileID *core.Signal[string]
 	Skills            *core.Signal[[]protocol.AgentSkill]
-	UsageSnapshots    *core.Signal[[]protocol.UsageSnapshot]
+	// Subagents are those a message to the composer's provider can call in the selected workspace, and subagentsOf says which provider and directory they were read for.
+	Subagents      *core.Signal[[]protocol.SubagentDefinition]
+	subagentsOf    protocol.SubagentDefinitionsRequest
+	UsageSnapshots *core.Signal[[]protocol.UsageSnapshot]
 	// usageAsked numbers RefreshUsage's requests and usageShown is the newest whose answer UsageSnapshots holds, so an older answer landing late does not replace a newer one; usageInFlight counts the requests not answered yet. usageReadAt is when the shown reading was asked for; a snapshot's own FetchedAt also moves when a running session reports a window.
 	usageAsked, usageInFlight atomic.Int64
 	usageShown                int64
@@ -446,6 +449,7 @@ type AppState struct {
 	InspectedToolRow          *core.Signal[*protocol.TimelineRow]
 	RewindTargetRow           *core.Signal[*protocol.TimelineRow]
 	LightboxAttachment        *core.Signal[*protocol.SessionAttachment]
+	PictureShow               *core.Signal[*PictureShow] // what the picture viewer shows, nil while it is closed
 	Markup                    *core.Signal[*PictureMarkup]
 	ModelBrowserOpen          *core.Signal[bool]
 	ImportSessionOpen         *core.Signal[bool]
@@ -459,6 +463,7 @@ type AppState struct {
 	VoiceLevel          *core.Signal[float32]
 	VoiceMuted          *core.Signal[bool]
 	VoiceSpeaking       *core.Signal[bool]
+	ReadingAloud        *core.Signal[string] // what is read aloud, by SpokenKey, and empty when nothing is
 	ShortcutsDialogOpen *core.Signal[bool]
 	ContextWindowOpen   *core.Signal[bool]
 	DiagnosticsOpen     *core.Signal[bool]
@@ -596,6 +601,7 @@ type AppState struct {
 	repairing            *HostEntry        // a saved host being paired again, whose entry in Hosts stays until the daemon has taken the new code
 	speechSession        *core.SpeechSession
 	audioOut             *audio.Output
+	stopReading          context.CancelFunc // ends what is read aloud
 	micStream            *microphone.Stream
 	micSamples           []int16
 	client               *client.Client
@@ -776,6 +782,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		Profiles:             core.NewSignalFunc(cx, []protocol.SessionProfile(nil), nil),
 		SelectedProfileID:    core.NewSignal(cx, ""),
 		Skills:               core.NewSignalFunc(cx, []protocol.AgentSkill(nil), nil),
+		Subagents:            core.NewSignalFunc(cx, []protocol.SubagentDefinition(nil), nil),
 		UsageSnapshots:       core.NewSignalFunc(cx, []protocol.UsageSnapshot(nil), nil),
 		Workflows:            core.NewSignalFunc(cx, []protocol.WorkflowSpec(nil), nil),
 		WorkflowRuns:         core.NewSignalFunc(cx, []protocol.WorkflowRun(nil), nil),
@@ -801,6 +808,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		InspectedToolRow:     core.NewSignal[*protocol.TimelineRow](cx, nil),
 		RewindTargetRow:      core.NewSignal[*protocol.TimelineRow](cx, nil),
 		LightboxAttachment:   core.NewSignal[*protocol.SessionAttachment](cx, nil),
+		PictureShow:          core.NewSignal[*PictureShow](cx, nil),
 		Markup:               core.NewSignal[*PictureMarkup](cx, nil),
 		ModelBrowserOpen:     core.NewSignal(cx, false),
 		ImportSessionOpen:    core.NewSignal(cx, false),
@@ -812,6 +820,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		VoiceLevel:           core.NewSignal(cx, float32(0)),
 		VoiceMuted:           core.NewSignal(cx, false),
 		VoiceSpeaking:        core.NewSignal(cx, false),
+		ReadingAloud:         core.NewSignal(cx, ""),
 		ShortcutsDialogOpen:  core.NewSignal(cx, false),
 		ContextWindowOpen:    core.NewSignal(cx, false),
 		DiagnosticsOpen:      core.NewSignal(cx, false),
@@ -999,6 +1008,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.checkAfterWake(cx)
 
 	s.Shell = newShellUIState(cx, s)
+	s.watchReading(cx)
 	s.watchTerminalDesk(cx)
 	s.Control = newControlState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)
@@ -1656,6 +1666,7 @@ func (s *AppState) refreshAll(done func()) {
 	providersSince, providerReads := s.providerPushes, s.providerReads
 	s.LoadSessionPRRefs()
 	s.loadRunningScripts(cl)
+	s.loadSubagents(cl)
 	go func() {
 		// What the app cannot do without has its own time each, so that one slow answer does not take it from the others.
 		dirCtx, dirCancel := context.WithTimeout(context.Background(), s.directoryLimit)
@@ -2095,9 +2106,13 @@ func (s *AppState) leaveWorkspace() {
 
 // SelectSession switches to a specific session and fetches its authoritative timeline.
 func (s *AppState) SelectSession(sessionID string) {
+	provider := s.ComposerProvider.GetUntracked()
 	s.Scope.Batch(func() { s.showSession(sessionID) })
 	if sessionID != "" {
 		s.LoadTimeline(sessionID)
+	}
+	if s.ComposerProvider.GetUntracked() != provider {
+		s.RefreshComposerCommands()
 	}
 }
 

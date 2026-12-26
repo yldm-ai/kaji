@@ -4,6 +4,10 @@
 
 Agents you manage are now called sessions.
 
+- `@` in the message box also lists the subagents that Claude Code finds in the project, in your own configuration and in plugins, and inserts what makes one of them run; `kaji provider agents claude` prints them.
+- A reply is read aloud on the device in your hand, from its first sentence on and without its code, in the voice service you set up or else in the device's own voice, and the same button stops it.
+- Code in replies, plans and documents is colored and has a copy button, tables can be copied into a spreadsheet, wide tables and diagrams open large, and a Markdown file shows its formulas, diagrams and front matter.
+- A picture in a chat, a reply, a document or a file opens large on every device: zoom and move it, go to the other pictures around it, copy it, save it and, on a phone, share it.
 - A quiet mark in the workspace list shows where commits are not merged yet, also after a squash or rebase merge, and its tooltip and the card beside the row say how many and into which branch.
 - A side chat now only reads: it changes no files and runs no commands that could until you turn on "Allow changes" for it, also with `kaji session side-chat --allow-changes`.
 - The menu of a chat saves the whole conversation as a Markdown file where you choose, on the phone too, next to copying it.
@@ -313,6 +317,8 @@ Agents you manage are now called sessions.
 - Settings > Appearance > Interface size takes effect, on phones and tablets too: 13 to 16 points scale the text of every window at once, on top of the text size of your system, while the file editor, terminals and a computer's diffs keep the Code size.
 - Text selected in a page of the browser can be quoted in your message with the Quote button; the session learns which page it is from.
 - Files and folders move within the file tree: drag one onto a folder, or use Cut and Paste in its menu; open files stay open with what you typed, and Undo brings them back.
+- The quick replies of the message box are your own list, in Settings > Prompts, and the same on the computer and the phone, where the pencil after the last one opens the list.
+- The quick replies of the message box are your own list, in Settings > Prompts, and the same on the computer and the phone.
 - `kaji daemon export` writes everything Kaji keeps, with your keys, to one file encrypted with a password, and `kaji daemon import` brings it in on another computer; the replaced data is kept and `--undo` brings it back.
 - A bot can also answer in Feishu, Lark and DingTalk: give it the ID and the secret of an app made in their developer console, in the bot’s settings or with `kaji bots connector add`.
 - The test of an MCP server also shows its tools with what each one does, folded under the server, and so does `kaji mcp test`.

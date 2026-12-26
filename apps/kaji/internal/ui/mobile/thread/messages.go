@@ -450,7 +450,7 @@ func (t *phoneThread) bubble(cx *core.Scope, row func() protocol.TimelineRow) co
 	return core.View{Ref: ref, Style: core.Style{AlignItems: core.AlignEnd, Padding: core.Edges{Left: 44}}, Children: []core.Node{
 		t.acting(cx, "user-message", core.Style{MaxWidth: core.Pt(bubbleWidth)}, row, phoneBubble(cx, func() string { return row().Item.Text }, func(cx *core.Scope) core.Node {
 			return core.Each(func() []protocol.SessionAttachment { return row().Item.Attachments }, func(a protocol.SessionAttachment) string { return state.AttachmentKey(a) + a.Name }, func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
-				return sentAttachment(cx, t.App, core.Untracked(cx, item))
+				return sentAttachment(cx, t.App, core.Untracked(cx, t.SessionID), core.Untracked(cx, item))
 			})
 		})),
 	}}
@@ -474,10 +474,10 @@ func phoneBubble(cx *core.Scope, text func() string, above func(*core.Scope) cor
 }
 
 // sentAttachment is what a sent message carries: a picture, or a line that opens it.
-func sentAttachment(cx *core.Scope, app *state.AppState, att protocol.SessionAttachment) core.Node {
+func sentAttachment(cx *core.Scope, app *state.AppState, sessionID string, att protocol.SessionAttachment) core.Node {
 	colors := phone.ColorsOf(cx)
-	if att.Type == "image" {
-		return base.Button{TestID: "thread-image", LabelFunc: func() string { return workspace.PictureName(cx, att) }, OnPress: func(core.PressEvent) { app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "image:"+att.Path) }, StyleFunc: phone.Pressed(cx),
+	if state.IsPicture(att) {
+		return base.Button{TestID: "thread-image", LabelFunc: func() string { return workspace.PictureName(cx, att) }, OnPress: func(core.PressEvent) { workspace.OpenSentPicture(app, sessionID, att) }, StyleFunc: phone.Pressed(cx),
 			Children: []core.Node{workspace.HostImage(cx, app, att, core.Style{Width: core.Pct(100), MinWidth: core.Pt(200), Height: core.Pt(150)}.Merge(phone.Rounded(phone.RadiusBox)), core.Cover)}}
 	}
 	icon, label, open := phone.Icon(lucide.Paperclip), cmp.Or(att.Name, path.Base(att.Path)), func() { app.OpenFileLink(att.Path) }
