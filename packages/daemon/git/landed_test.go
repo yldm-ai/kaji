@@ -91,12 +91,12 @@ func TestLandedIn(t *testing.T) {
 
 func TestDeleteLandedBranch(t *testing.T) {
 	ctx, s, repo := context.Background(), NewService(), landedRepo(t)
-	if err := s.DeleteLandedBranch(ctx, repo, "feat", "main"); err == nil || s.BranchCommit(ctx, repo, "feat") == "" {
+	if err := s.DeleteLandedBranch(ctx, repo, "feat", "main", ""); err == nil || s.BranchCommit(ctx, repo, "feat") == "" {
 		t.Fatalf("deleting unmerged work: %v", err)
 	}
 	squashFeat(t, repo)
 	// The default branch stands in for a base nobody recorded.
-	if err := s.DeleteLandedBranch(ctx, repo, "feat", ""); err != nil || s.BranchCommit(ctx, repo, "feat") != "" {
+	if err := s.DeleteLandedBranch(ctx, repo, "feat", "", ""); err != nil || s.BranchCommit(ctx, repo, "feat") != "" {
 		t.Fatalf("deleting squash-merged work: %v", err)
 	}
 }

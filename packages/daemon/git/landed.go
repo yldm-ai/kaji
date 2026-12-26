@@ -157,19 +157,23 @@ func (s *Service) BranchContains(ctx context.Context, cwd, branch, commit string
 	return false
 }
 
-// DeleteLandedBranch deletes a local branch whose work is in base: with `git branch -d`, and when git refuses because the commits themselves are not merged, by force once LandedIn proves that their changes are. Otherwise the branch stays and the error carries git's reason.
-func (s *Service) DeleteLandedBranch(ctx context.Context, repoRoot, branch, base string) error {
-	refused := s.DeleteMergedBranch(ctx, repoRoot, branch)
-	if refused == nil {
-		return nil
-	}
+// DeleteLandedBranch deletes a local branch whose work is in base, in the default branch or in the branch that repoRoot has checked out, or which stands at merged, the head of a merged pull request. Any other branch stays: `git branch -d` would delete one that was only pushed as well, and once the forge deleted its copy and a fetch noticed, nothing would hold the commits.
+func (s *Service) DeleteLandedBranch(ctx context.Context, repoRoot, branch, base, merged string) error {
 	commit := s.BranchCommit(ctx, repoRoot, branch)
-	if commit == "" || !s.LandedIn(ctx, repoRoot, commit, base) {
-		return refused
+	if commit == "" {
+		return fmt.Errorf("there is no branch %q", branch)
+	}
+	landed := commit == merged
+	// A recorded base can be a commit, such as the one a swarm started from. The branch checked out in repoRoot holds what is merged there as well.
+	for _, in := range []string{strings.TrimSpace(base), s.DefaultBranch(ctx, repoRoot), s.CurrentBranch(ctx, repoRoot)} {
+		landed = landed || in != "" && in != branch && (s.BranchContains(ctx, repoRoot, in, commit) || s.LandedIn(ctx, repoRoot, commit, in))
+	}
+	if !landed {
+		return fmt.Errorf("the work of %s is in no other branch", branch)
 	}
 	// A commit made since is not part of what was proven.
 	if now := s.BranchCommit(ctx, repoRoot, branch); now != commit {
-		return fmt.Errorf("%w (the branch moved while it was checked)", refused)
+		return fmt.Errorf("%s moved while it was checked", branch)
 	}
 	return s.ForceDeleteBranch(ctx, repoRoot, branch)
 }

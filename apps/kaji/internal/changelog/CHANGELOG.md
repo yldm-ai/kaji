@@ -4,6 +4,7 @@
 
 Agents you manage are now called sessions.
 
+- Pictures that a tool returns to an agent, such as screenshots of a page, show beside the step in the chat and open large.
 - `@` in the message box also lists the subagents that Claude Code finds in the project, in your own configuration and in plugins, and inserts what makes one of them run; `kaji provider agents claude` prints them.
 - A reply is read aloud on the device in your hand, from its first sentence on and without its code, in the voice service you set up or else in the device's own voice, and the same button stops it.
 - Code in replies, plans and documents is colored and has a copy button, tables can be copied into a spreadsheet, wide tables and diagrams open large, and a Markdown file shows its formulas, diagrams and front matter.
@@ -235,6 +236,9 @@ Agents you manage are now called sessions.
 - On a phone, the "Running" filter of the Control tab comes back as soon as the computer answers again; it stayed away after a short break in the connection.
 - The last step of a running session shows its output as it comes and its end at once, on the computer and on the phone, where it could stay "Running" until the next step began.
 - A phone that registers for notifications while one is being sent gets the next ones too; it could stay without any until the daemon started again.
+- The fields and the button of the dialog that repeats a prompt stay inside its edge.
+- A change of thousands of files opens, scrolls and hides its tests at once, on the desktop and on the phone, without the long wait of before.
+- An open file or diff keeps its place when you change the code size, and the demo workspace opens on a busy computer too.
 
 ### Connected computers
 
@@ -317,10 +321,12 @@ Agents you manage are now called sessions.
 - Lists of sessions say whether one is done, waits for an answer or waits for you to go on, and finished sessions no longer count as active.
 - Sessions that have been done for a day are archived by themselves and stay searchable; one with changes that are not committed, pushed or merged stays and says why, and `kaji daemon config set archive_finished_after off` switches this off.
 - Settings > Appearance > Interface size takes effect, on phones and tablets too: 13 to 16 points scale the text of every window at once, on top of the text size of your system, while the file editor, terminals and a computer's diffs keep the Code size.
+- The Home Screen widget starts a new conversation too, and no longer only opens Kaji while nothing runs.
 - Text selected in a page of the browser can be quoted in your message with the Quote button; the session learns which page it is from.
 - Files and folders move within the file tree: drag one onto a folder, or use Cut and Paste in its menu; open files stay open with what you typed, and Undo brings them back.
 - The quick replies of the message box are your own list, in Settings > Prompts, and the same on the computer and the phone, where the pencil after the last one opens the list.
 - The quick replies of the message box are your own list, in Settings > Prompts, and the same on the computer and the phone.
+- When your phone has closed Kaji in the background, it opens again on the conversation you left within the last hour.
 - `kaji daemon export` writes everything Kaji keeps, with your keys, to one file encrypted with a password, and `kaji daemon import` brings it in on another computer; the replaced data is kept and `--undo` brings it back.
 - A bot can also answer in Feishu, Lark and DingTalk: give it the ID and the secret of an app made in their developer console, in the bot’s settings or with `kaji bots connector add`.
 - The test of an MCP server also shows its tools with what each one does, folded under the server, and so does `kaji mcp test`.
@@ -333,10 +339,11 @@ Agents you manage are now called sessions.
 - A board that starts its cards by itself can rest at the hours you set in its settings, such as `22-6`; what runs goes on, and you can still start a card yourself. `kaji board autorun --pause` does the same.
 - A board can follow the issues of its repository on GitHub, GitLab or Gitea: open issues become cards that go to done and come back with them; if you allow it in the board's settings, a card that is done closes its issue and a card can open one, and it says so before. `kaji board issues` does the same.
 - Shell steps of a workflow take the values of variables, webhooks and earlier steps only as values, never as part of the command, and a bot takes each GitHub and Linear event once.
-- An open Kaji uses less of the processor: the portrait beside a page comes to rest after two seconds, and scenes slow down after a minute with nobody at the computer.
+- An open Kaji uses less of the processor: the portrait beside a page comes to rest after two seconds, and scenes slow down after a minute with nobody at the computer and stand still after five.
 - A bot that chooses to stay silent no longer posts "[PASS]" or "NO_REPLY" into a group or a chat, alone or beside its answer.
 - Passwords, tokens and keys go only to the computer or MCP server you saved them for, also when it leads to another address, and testing an MCP server leaves no process running.
 - Stopping `kaji daemon import` or `export` no longer leaves an unpacked copy of your data and keys behind, and the scripts of a bot stay executable on the other computer.
+- The cleaning by itself also keeps a worktree in which a program still runs, one that another workspace uses, changes that Git was told not to show, and a branch whose commits are nowhere else.
 - `/loop 10m Check the deploy` repeats a prompt in a session with any agent until a number of runs, a time or a condition such as "the deploy is live", with its progress and Stop above the message box, and `kaji loop` does the same from the terminal.
 
 ## 0.1.1 - 2026-12-25

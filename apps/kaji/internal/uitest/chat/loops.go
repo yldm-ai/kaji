@@ -73,6 +73,12 @@ func Loops(t *testing.T) {
 	app.WaitFor("id:loop-dialog", 3*time.Second)
 	app.Type("id:loop-until", "the build is green")
 	app.Settle()
+	dialog := app.Find("id:loop-dialog").WindowFrame()
+	for _, id := range []string{"loop-prompt", "loop-for", "loop-until", "loop-start"} {
+		if f := app.Find("id:" + id).WindowFrame(); f.Origin.X+f.Size.Width > dialog.Origin.X+dialog.Size.Width-8 {
+			t.Fatalf("%s at %v reaches the edge of the dialog at %v", id, f, dialog)
+		}
+	}
 	app.Screenshot("loops/01-dialog")
 	app.Press("id:loop-start")
 	app.WaitForGone("id:loop-dialog", 5*time.Second)

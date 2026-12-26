@@ -2543,6 +2543,8 @@ cleanupKeepSessionRunning:
   message: セッションが実行中
 cleanupKeepTerminalRunning:
   message: ターミナルでコマンドを実行中
+cleanupKeepProcessRunning:
+  message: フォルダーでプログラムが実行中
 cleanupKeepSetupRunning:
   message: セットアップを実行中
 cleanupKeepScheduleRunning:

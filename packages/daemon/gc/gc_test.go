@@ -132,6 +132,8 @@ func TestPruneTemp(t *testing.T) {
 	busy := dir(tmp, "go-build99", old)
 	stays := []string{
 		busy,
+		dir(tmp, "kaji-check-results", old),
+		write(t, filepath.Join(tmp, "kaji-task-parser.patch"), 10, old),
 		dir(tmp, "go-build77", now),
 		write(t, filepath.Join(tmp, "kaji-task-2.patch"), 10, now),
 		// Files that a session, a worker or the user may still need.
