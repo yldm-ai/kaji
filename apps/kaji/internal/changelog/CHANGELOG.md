@@ -234,6 +234,7 @@ Agents you manage are now called sessions.
 - On a phone, the "Running" filter of the Control tab comes back as soon as the computer answers again; it stayed away after a short break in the connection.
 - The last step of a running session shows its output as it comes and its end at once, on the computer and on the phone, where it could stay "Running" until the next step began.
 - A phone that registers for notifications while one is being sent gets the next ones too; it could stay without any until the daemon started again.
+- The fields and the button of the dialog that repeats a prompt stay inside its edge.
 
 ### Connected computers
 
