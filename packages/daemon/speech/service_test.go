@@ -50,3 +50,47 @@ func TestLocalSpeechOutlivesTheRequest(t *testing.T) {
 		}
 	}
 }
+
+// A key alone may be there for an agent, so it does not send replies that are read aloud to a voice service.
+func TestReadAloudNeedsAServiceSetUpForSpeech(t *testing.T) {
+	// No program of this computer can speak.
+	t.Setenv("PATH", t.TempDir())
+	voice := func(tts protocol.SpeechEngineConfig) protocol.SpeechConfig {
+		return protocol.SpeechConfig{VoiceMode: &protocol.SpeechFeatureConfig{TTS: tts}}
+	}
+	for name, c := range map[string]struct {
+		env  map[string]string
+		cfg  protocol.SpeechConfig
+		want string
+	}{
+		"a key":                         {},
+		"a key and an address":          {env: map[string]string{"OPENAI_BASE_URL": "http://127.0.0.1:1"}},
+		"the provider in the settings":  {cfg: voice(protocol.SpeechEngineConfig{Provider: "openai"}), want: providerOpenAI},
+		"the address of voice mode":     {cfg: voice(protocol.SpeechEngineConfig{BaseURL: "http://127.0.0.1:1"}), want: providerOpenAI},
+		"the address in the settings":   {cfg: protocol.SpeechConfig{TTSEndpoint: "http://127.0.0.1:1/speech"}, want: providerOpenAI},
+		"the provider by a variable":    {env: map[string]string{"KAJI_VOICE_TTS_PROVIDER": "openai"}, want: providerOpenAI},
+		"the address by a variable":     {env: map[string]string{"OPENAI_TTS_BASE_URL": "http://127.0.0.1:1"}, want: providerOpenAI},
+		"another provider and a server": {env: map[string]string{"KAJI_VOICE_TTS_PROVIDER": "system", "OPENAI_TTS_BASE_URL": "http://127.0.0.1:1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, k := range []string{"OPENAI_BASE_URL", "OPENAI_TTS_BASE_URL", "KAJI_VOICE_TTS_PROVIDER"} {
+				t.Setenv(k, c.env[k])
+			}
+			t.Setenv("OPENAI_API_KEY", "for-an-agent")
+			svc := NewService(func() protocol.SpeechConfig { return c.cfg })
+			if got := svc.Status().ReadAloud.TTSProvider; got != c.want {
+				t.Errorf("the status names %q, want %q", got, c.want)
+			}
+			if got := svc.resolveTTS(protocol.SpeechSiteReadAloud).Provider; got != c.want {
+				t.Errorf("a reply is read by %q, want %q", got, c.want)
+			}
+		})
+	}
+	// Voice mode still takes the key.
+	t.Setenv("OPENAI_API_KEY", "for-an-agent")
+	t.Setenv("KAJI_VOICE_TTS_PROVIDER", "")
+	svc := NewService(func() protocol.SpeechConfig { return protocol.SpeechConfig{} })
+	if got := svc.Status().VoiceMode.TTSProvider; got != providerOpenAI {
+		t.Errorf("voice mode speaks by %q", got)
+	}
+}

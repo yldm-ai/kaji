@@ -66,6 +66,7 @@ func (s *Service) Status() protocol.SpeechStatus {
 	cfg := s.getCfg()
 	stt := s.resolveSTT(protocol.SpeechSiteDictation)
 	tts := s.resolveTTS(protocol.SpeechSiteVoiceMode)
+	reading := s.resolveTTS(protocol.SpeechSiteReadAloud)
 	st := protocol.SpeechStatus{
 		Enabled:     cfg.Enabled,
 		Model:       defaultSTTModel,
@@ -77,6 +78,7 @@ func (s *Service) Status() protocol.SpeechStatus {
 		TTSReady:    tts.Provider != "",
 		Dictation:   s.siteStatus(protocol.SpeechSiteDictation),
 		VoiceMode:   s.siteStatus(protocol.SpeechSiteVoiceMode),
+		ReadAloud:   &protocol.SpeechSiteStatus{Enabled: reading.Provider != "", TTSProvider: reading.Provider, Voice: reading.Voice},
 	}
 	if stt.Provider == providerOpenAI {
 		st.Model = stt.Model
