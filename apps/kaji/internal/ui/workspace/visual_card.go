@@ -304,9 +304,9 @@ func visualThemeVars(cx *core.Scope) [][2]string {
 	}
 }
 
-// visualScript sets the root's data-theme and a stylesheet of theme variables before the page's own markup, so the page's styles follow them and win over the defaults, and posts link presses to the app as visualLinkMessage, as the page may not navigate or open windows itself.
+// visualScript sets the root's data-theme, a viewport as wide as the view and a stylesheet of theme variables before the page's own markup, so the page's styles and its own viewport follow them and win over the defaults. Without a viewport a phone lays the page out for a desktop's width and shows it too small to read. The script also posts link presses to the app as visualLinkMessage, as the page may not navigate or open windows itself.
 const visualScript = `(function(){var theme=%s,css=%s;
-function apply(root){root.setAttribute('data-theme',theme);var s=document.createElement('style');s.textContent=css;root.insertBefore(s,root.firstChild);}
+function apply(root){root.setAttribute('data-theme',theme);var s=document.createElement('style');s.textContent=css;root.insertBefore(s,root.firstChild);var v=document.createElement('meta');v.name='viewport';v.content='width=device-width, initial-scale=1';root.insertBefore(v,s);}
 if(document.documentElement){apply(document.documentElement);}else{new MutationObserver(function(_,o){if(document.documentElement){o.disconnect();apply(document.documentElement);}}).observe(document,{childList:true});}
 document.addEventListener('click',function(e){var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;var h=a.getAttribute('href')||'';if(h.charAt(0)==='#'||/^javascript:/i.test(h))return;e.preventDefault();if(window.nsgo)window.nsgo.postMessage(JSON.stringify({kajiVisualLink:a.href}));},true);})();`
 

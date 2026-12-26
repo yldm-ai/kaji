@@ -35,6 +35,10 @@ build:
   output: dist
   targets: [macos_arm64, windows_x64, ios, android_arm64, web]
 
+# The app starts in its dark look unless the user picks another (state.AppearancePref), whatever the system's is, so both launch screens are the phone's dark ground (theme.PhoneTheme).
+launch_screen:
+  background: "#161412"
+
 i18n:
   dir: locales
   source: en

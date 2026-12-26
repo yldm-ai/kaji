@@ -221,6 +221,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		if !notificationsOwner {
 			return
 		}
+		app.LeaveForLink()
 		// The studio's orders open where the player is, also on the map.
 		if strings.HasPrefix(id, "studio:") {
 			app.Cloudflare.Leave(func() { app.OpenNotificationTarget(id, reveal) })
@@ -244,6 +245,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				app.OpenComposeLink(dictate)
 				continue
 			}
+			app.LeaveForLink()
 			// Prompt links (kaji://new?prompt=…, a session link with ?prompt=) open a draft and never send it.
 			if link, err := state.ParsePromptLink(u); err != nil {
 				app.NotifyError(state.PromptLinkErrorText(cx, err))
