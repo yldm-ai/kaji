@@ -4,7 +4,7 @@
 
 Agents you manage are now called sessions.
 
-- Reading a reply aloud uses a voice service only when you set one up for speech in the voice settings or the environment; an OPENAI_API_KEY alone no longer sends your replies to OpenAI.
+- An OPENAI_API_KEY alone no longer makes OpenAI read replies aloud or speak in voice mode, so set the text to speech address in the voice settings if you want that; on a device without speech recognition of its own, dictation now uses whisper.cpp or the voice service set up on the host, or tells you where to choose one.
 - A press on a Mermaid diagram opens it large everywhere, and one that cannot be drawn shows its source from the left, as code does.
 - You can call the agent of a session: the phone button above the conversation opens a voice call in which your words reach the agent as you say them and its replies are spoken, with keys for the speaker, the microphone and hanging up; the speech goes through the EveryAPI account of the computer that runs the session.
 - Pictures that a tool returns to an agent, such as screenshots of a page, show beside the step in the chat and open large.

@@ -12,6 +12,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/audio"
 	"github.com/nsgo-dev/nsgo/microphone"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -255,8 +256,13 @@ func (v *vadDetector) step(rms float32, now time.Time, aiSpeaking bool) vadActio
 	return vadNone
 }
 
-// submitCapturedAudio uploads a whole utterance for one-shot transcription; used when the daemon cannot stream dictation.
-func (s *AppState) submitCapturedAudio(draft *dictationDraft, captured []int16) {
+// submitCapturedAudio uploads a whole utterance for one-shot transcription at site; used when the daemon cannot stream dictation. Without a site nothing may hear it.
+func (s *AppState) submitCapturedAudio(draft *dictationDraft, site string, captured []int16) {
+	if site == "" {
+		s.NotifyError(locales.VoiceDictationFallback(s.Scope))
+		s.finishUtteranceUI()
+		return
+	}
 	if len(captured) < 1600 { // < 0.1s
 		s.finishUtteranceUI()
 		return
@@ -268,7 +274,6 @@ func (s *AppState) submitCapturedAudio(draft *dictationDraft, captured []int16) 
 	}
 	wav := encodeWAVPCM16(captured, 16000)
 	b64 := base64.StdEncoding.EncodeToString(wav)
-	site, _ := s.streamingSite()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
@@ -283,8 +288,8 @@ func (s *AppState) submitCapturedAudio(draft *dictationDraft, captured []int16) 
 	}()
 }
 
-// ToggleServerMicDictation records 16 kHz mono PCM from NSGo microphone.Capture with live RMS metering, streams it to the daemon's dictation session for partial transcripts (falling back to a one-shot upload when the daemon cannot stream), and in voice mode applies hands-free VAD endpointing and TTS barge-in.
-func (s *AppState) ToggleServerMicDictation() {
+// ToggleServerMicDictation records 16 kHz mono PCM from NSGo microphone.Capture with live RMS metering, streams it to the daemon's dictation session for partial transcripts (falling back to a one-shot upload when the daemon cannot stream), and in voice mode applies hands-free VAD endpointing and TTS barge-in. standIn says that the host listens because the device's own recognition cannot start, not because the user chose it.
+func (s *AppState) ToggleServerMicDictation(standIn bool) {
 	s.mu.Lock()
 	active := s.micStream
 	s.mu.Unlock()
@@ -336,7 +341,7 @@ func (s *AppState) ToggleServerMicDictation() {
 		if action == vadBargeIn {
 			// User spoke over AI TTS: immediately interrupt playback and start a fresh utterance.
 			s.endUtterance(false)
-			s.currentUtterance(true).push(chunk)
+			s.currentUtterance(standIn).push(chunk)
 			s.Scope.Post(func() {
 				s.StopAudioPlayback()
 				s.Speech.Phase.Set(VoicePhaseListening)
@@ -352,7 +357,7 @@ func (s *AppState) ToggleServerMicDictation() {
 			return
 		}
 
-		u := s.currentUtterance(true)
+		u := s.currentUtterance(standIn)
 		u.push(chunk)
 		if action == vadUtteranceComplete && u.sampleCount() >= 3200 {
 			s.endUtterance(true)

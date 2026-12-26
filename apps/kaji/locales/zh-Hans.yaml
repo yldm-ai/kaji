@@ -1569,7 +1569,7 @@ voiceStateListening:
 voiceListeningToast:
   message: "正在聆听…请对着麦克风说话"
 voiceDictationFallback:
-  message: "语音听写已开启，但此设备不支持系统语音识别"
+  message: "此设备无法启动语音识别。请在“设置 > 语音”中选择“服务端（Whisper）”，或设置语音转文字接口地址。"
 voiceAudioInvalid:
   message: "收到的语音音频无效：{error}"
 voicePlaybackFailed:

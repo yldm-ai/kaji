@@ -594,7 +594,7 @@ type SpeechTranscribeRequest struct {
 	AudioBase64 string `json:"audioBase64"`
 	MimeType    string `json:"mimeType,omitempty"` // "audio/wav" | "audio/webm"
 	Language    string `json:"language,omitempty"`
-	Site        string `json:"site,omitempty"` // "dictation" (default) | "voiceMode"
+	Site        string `json:"site,omitempty"` // "dictation" (default) | "voiceMode" | "dictationStandIn" | "voiceModeStandIn"
 }
 
 type SpeechTranscribeResponse struct {
