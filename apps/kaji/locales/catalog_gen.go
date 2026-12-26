@@ -275,6 +275,7 @@ var Parameters = map[string][]string{
 	"ScriptsOpenBrowser":                {"address"},
 	"SidebarScriptsRunning":             {"names"},
 	"SidebarUnmerged":                   {"count", "base"},
+	"ProjectsRemoveTitle":               {"name"},
 	"TerminalImported":                  {"app"},
 	"TerminalImportFailed":              {"app", "error_"},
 	"SettingsEnterToSendOffDetail":      {"key"},
@@ -977,6 +978,7 @@ type Translation struct {
 	ScriptsOpenBrowser                func(address string) string
 	SidebarScriptsRunning             func(names string) string
 	SidebarUnmerged                   func(count int, base string) string
+	ProjectsRemoveTitle               func(name string) string
 	TerminalImported                  func(app string) string
 	TerminalImportFailed              func(app string, error_ string) string
 	SettingsEnterToSendOffDetail      func(key string) string
@@ -1901,6 +1903,7 @@ const (
 	textProjectsShipCustom
 	textProjectsShipPrompt
 	textProjectsRemove
+	textProjectsRemoveDetail
 	textProjectsSaved
 	textSchedulesEmpty
 	textSchedulesCreate
@@ -6080,6 +6083,7 @@ var keyOfText = [numTexts]string{
 	"projectsShipCustom",
 	"projectsShipPrompt",
 	"projectsRemove",
+	"projectsRemoveDetail",
 	"projectsSaved",
 	"schedulesEmpty",
 	"schedulesCreate",
@@ -10257,6 +10261,7 @@ Push to trunk
 Custom prompt
 Ship prompt
 Remove project
+Its settings, secrets and MCP servers are deleted for good, while its files stay on disk.
 Project saved
 No schedules yet
 New schedule
@@ -14434,6 +14439,7 @@ Worktree セットアップコマンド
 カスタムプロンプト
 シッププロンプト
 プロジェクトを削除
+設定、シークレット、MCP サーバーは完全に削除されますが、ファイルはディスクに残ります。
 プロジェクトを保存しました
 スケジュールがありません
 新規スケジュール
@@ -18611,6 +18617,7 @@ Worktree 初始化命令
 自定义提示词
 交付提示词
 移除项目
+它的设置、密钥和 MCP 服务器会被永久删除，磁盘上的文件保留。
 项目已保存
 暂无定时任务
 新建定时任务
@@ -22636,6 +22643,7 @@ func init() {
 		i18n.MessageSpec{Key: "scriptsOpenBrowser", Params: []i18n.Param{{Name: "address", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sidebarScriptsRunning", Params: []i18n.Param{{Name: "names", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sidebarUnmerged", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}, {Name: "base", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "projectsRemoveTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "terminalImported", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "terminalImportFailed", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsEnterToSendOffDetail", Params: []i18n.Param{{Name: "key", Kind: i18n.ParamString}}},
@@ -23564,6 +23572,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SidebarUnmerged != nil {
 		s.SidebarUnmerged = t.SidebarUnmerged
+	}
+	if t.ProjectsRemoveTitle != nil {
+		s.ProjectsRemoveTitle = t.ProjectsRemoveTitle
 	}
 	if t.TerminalImported != nil {
 		s.TerminalImported = t.TerminalImported
@@ -32941,6 +32952,60 @@ func ProjectsRemove(cx *core.Scope) string { return textFor(cx, textProjectsRemo
 
 // ProjectsRemove is the package's ProjectsRemove in the language of msgs.
 func (msgs Messages) ProjectsRemove() string { return msgs.text(textProjectsRemove) }
+
+// ProjectsRemoveTitle says "Remove {name}?"
+// in the language the app shows under cx.
+func ProjectsRemoveTitle(cx *core.Scope, name string) string {
+	return For(cx).ProjectsRemoveTitle(name)
+}
+
+// ProjectsRemoveTitle is the package's ProjectsRemoveTitle in the language of msgs.
+func (msgs Messages) ProjectsRemoveTitle(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProjectsRemoveTitle(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "projectsRemoveTitle", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProjectsRemoveTitle; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "projectsRemoveTitle", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProjectsRemoveTitle; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Remove " + msgs.arg(name) + "?"
+		case "ja":
+			return name + " を削除しますか？"
+		case "zh-Hans":
+			return "移除 " + name + "？"
+		}
+	}
+}
+
+// ProjectsRemoveDetail says "Its settings, secrets and MCP servers are deleted for good, while its files stay on disk."
+// in the language the app shows under cx.
+func ProjectsRemoveDetail(cx *core.Scope) string { return textFor(cx, textProjectsRemoveDetail) }
+
+// ProjectsRemoveDetail is the package's ProjectsRemoveDetail in the language of msgs.
+func (msgs Messages) ProjectsRemoveDetail() string { return msgs.text(textProjectsRemoveDetail) }
 
 // ProjectsSaved says "Project saved"
 // in the language the app shows under cx.

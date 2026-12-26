@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -91,6 +92,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 	detailOpen := app.Shell.DetailOpen
 	listLevel := func() bool { return !isCompact.Get() || !detailOpen.Get() }
 	editing := core.NewSignal(cx, editOnOpen)
+	removing, removeOpen := core.NewSignalFunc(cx, protocol.Project{}, nil), core.NewSignal(cx, false)
 	detailShown := func() bool {
 		if isCompact.Get() {
 			return detailOpen.Get()
@@ -109,6 +111,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 			}
 		})},
 		Children: []core.Node{
+			projectRemoveDialog(cx, app, removing.Get, removeOpen),
 			ScreenHeader(cx, app, lucide.BookOpen, func() string {
 				if p := selectedProj.Get(); p != nil && !listLevel() {
 					return p.Name
@@ -405,20 +408,10 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 																					TextFunc: func() string { return locales.ProjectsRemove(cx) },
 																					Variant:  ui.ButtonOutline,
 																					OnPress: func() {
-																						p := selectedProj.GetUntracked()
-																						cl := app.Client()
-																						if p == nil || cl == nil {
-																							return
+																						if p := selectedProj.GetUntracked(); p != nil {
+																							removing.Set(*p)
+																							removeOpen.Set(true)
 																						}
-																						go func() {
-																							ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-																							defer cancel()
-																							if err := cl.RemoveProject(ctx, p.ID); err != nil {
-																								app.Scope.Post(func() { app.NotifyError(err.Error()) })
-																								return
-																							}
-																							app.RefreshAll()
-																						}()
 																					},
 																				},
 																			},
@@ -458,6 +451,41 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 							}
 						},
 					}
+				},
+			},
+		},
+	}
+}
+
+// projectRemoveDialog asks before project is removed, because its secrets and MCP servers cannot be brought back.
+func projectRemoveDialog(cx *core.Scope, app *state.AppState, project func() protocol.Project, open *core.Signal[bool]) core.Node {
+	return motion.AlertDialog{
+		TestID:          "project-remove-dialog",
+		Open:            open.Get,
+		TitleFunc:       func() string { return locales.ProjectsRemoveTitle(cx, project().Name) },
+		DescriptionFunc: func() string { return locales.ProjectsRemoveDetail(cx) },
+		OnOpenChange:    func(o bool, _ base.Reason) { open.Set(o) },
+		Actions: []ui.AlertAction{
+			{TestID: "project-remove-cancel", TextFunc: func() string { return locales.ActionCancel(cx) }, Role: core.AlertCancel, Variant: ui.ButtonGhost, OnPress: func() { open.Set(false) }},
+			{
+				TestID:   "project-remove-confirm",
+				TextFunc: func() string { return locales.ProjectsRemove(cx) },
+				Role:     core.AlertDestructive,
+				OnPress: func() {
+					open.Set(false)
+					cl, id := app.Client(), core.Untracked(cx, project).ID
+					if cl == nil {
+						return
+					}
+					go func() {
+						ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+						defer cancel()
+						if err := cl.RemoveProject(ctx, id); err != nil {
+							app.Scope.Post(func() { app.NotifyError(err.Error()) })
+							return
+						}
+						app.RefreshAll()
+					}()
 				},
 			},
 		},
