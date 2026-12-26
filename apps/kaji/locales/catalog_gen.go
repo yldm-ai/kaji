@@ -4315,6 +4315,9 @@ const (
 	textBotsSettingsPrimaryNone
 	textChatCopiedResponse
 	textChatReadAloud
+	textChatReadAloudStop
+	textReadAloudNothing
+	textReadAloudNoVoice
 	textTranslateReply
 	textTranslateShowOriginal
 	textTranslateStop
@@ -8403,6 +8406,9 @@ var keyOfText = [numTexts]string{
 	"botsSettingsPrimaryNone",
 	"chatCopiedResponse",
 	"chatReadAloud",
+	"chatReadAloudStop",
+	"readAloudNothing",
+	"readAloudNoVoice",
 	"translateReply",
 	"translateShowOriginal",
 	"translateStop",
@@ -12489,6 +12495,9 @@ Primary bot
 None
 Copied response
 Read aloud
+Stop reading
+There is nothing to read aloud
+This device has no voice for this language
 Translate
 Show original
 Stop translating
@@ -16575,6 +16584,9 @@ notes.md
 未設定
 応答をコピーしました
 読み上げ
+読み上げを停止
+読み上げる内容がありません
+このデバイスにはこの言語の音声がありません
 翻訳
 原文を表示
 翻訳を中止
@@ -20661,6 +20673,9 @@ Webhook 地址
 未指定
 已复制回复
 朗读
+停止朗读
+没有可朗读的内容
+此设备没有这种语言的语音
 翻译
 显示原文
 停止翻译
@@ -71181,6 +71196,27 @@ func ChatReadAloud(cx *core.Scope) string { return textFor(cx, textChatReadAloud
 
 // ChatReadAloud is the package's ChatReadAloud in the language of msgs.
 func (msgs Messages) ChatReadAloud() string { return msgs.text(textChatReadAloud) }
+
+// ChatReadAloudStop says "Stop reading"
+// in the language the app shows under cx.
+func ChatReadAloudStop(cx *core.Scope) string { return textFor(cx, textChatReadAloudStop) }
+
+// ChatReadAloudStop is the package's ChatReadAloudStop in the language of msgs.
+func (msgs Messages) ChatReadAloudStop() string { return msgs.text(textChatReadAloudStop) }
+
+// ReadAloudNothing says "There is nothing to read aloud"
+// in the language the app shows under cx.
+func ReadAloudNothing(cx *core.Scope) string { return textFor(cx, textReadAloudNothing) }
+
+// ReadAloudNothing is the package's ReadAloudNothing in the language of msgs.
+func (msgs Messages) ReadAloudNothing() string { return msgs.text(textReadAloudNothing) }
+
+// ReadAloudNoVoice says "This device has no voice for this language"
+// in the language the app shows under cx.
+func ReadAloudNoVoice(cx *core.Scope) string { return textFor(cx, textReadAloudNoVoice) }
+
+// ReadAloudNoVoice is the package's ReadAloudNoVoice in the language of msgs.
+func (msgs Messages) ReadAloudNoVoice() string { return msgs.text(textReadAloudNoVoice) }
 
 // TranslateReply says "Translate"
 // in the language the app shows under cx.

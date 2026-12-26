@@ -460,6 +460,7 @@ type AppState struct {
 	VoiceLevel          *core.Signal[float32]
 	VoiceMuted          *core.Signal[bool]
 	VoiceSpeaking       *core.Signal[bool]
+	ReadingAloud        *core.Signal[string] // what is read aloud, by SpokenKey, and empty when nothing is
 	ShortcutsDialogOpen *core.Signal[bool]
 	ContextWindowOpen   *core.Signal[bool]
 	DiagnosticsOpen     *core.Signal[bool]
@@ -597,6 +598,7 @@ type AppState struct {
 	repairing            *HostEntry        // a saved host being paired again, whose entry in Hosts stays until the daemon has taken the new code
 	speechSession        *core.SpeechSession
 	audioOut             *audio.Output
+	stopReading          context.CancelFunc // ends what is read aloud
 	micStream            *microphone.Stream
 	micSamples           []int16
 	client               *client.Client
@@ -814,6 +816,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		VoiceLevel:           core.NewSignal(cx, float32(0)),
 		VoiceMuted:           core.NewSignal(cx, false),
 		VoiceSpeaking:        core.NewSignal(cx, false),
+		ReadingAloud:         core.NewSignal(cx, ""),
 		ShortcutsDialogOpen:  core.NewSignal(cx, false),
 		ContextWindowOpen:    core.NewSignal(cx, false),
 		DiagnosticsOpen:      core.NewSignal(cx, false),
@@ -1001,6 +1004,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.checkAfterWake(cx)
 
 	s.Shell = newShellUIState(cx, s)
+	s.watchReading(cx)
 	s.watchTerminalDesk(cx)
 	s.Control = newControlState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)
