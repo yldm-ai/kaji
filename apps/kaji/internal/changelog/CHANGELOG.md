@@ -358,6 +358,7 @@ Agents you manage are now called sessions.
 - `/loop 10m Check the deploy` repeats a prompt in a session with any agent until a number of runs, a time or a condition such as "the deploy is live", with its progress and Stop above the message box, and `kaji loop` does the same from the terminal.
 - A schedule can start its sessions from a session profile, with its instructions and MCP servers, in the schedule form or with `kaji schedule create --profile`.
 - Terminals can keep faint text readable: Settings > Appearance > Terminal has a minimum contrast, which is off at first and also comes along when you import the look of Ghostty.
+- A project without a worktree setup command is offered the one that installs its dependencies, read from its lockfiles; one press fills it in.
 
 ## 0.1.1 - 2026-12-25
 

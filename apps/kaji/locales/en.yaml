@@ -859,6 +859,8 @@ projectsName:
   message: Name
 projectsWorktreeSetup:
   message: Worktree setup command
+projectsUseSetup:
+  message: Use this command
 projectsSharedPaths:
   message: Shared directories
 projectsCleanup:
