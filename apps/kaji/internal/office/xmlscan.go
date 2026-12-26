@@ -582,6 +582,27 @@ func xmlAppendUnescaped(dst, b []byte) []byte {
 	return dst
 }
 
+// unescapeCellText puts back, in place, the characters that Excel writes as _xHHHH_ in the text of a cell.
+func unescapeCellText(b []byte) []byte {
+	i := bytes.Index(b, []byte("_x"))
+	if i < 0 {
+		return b
+	}
+	out := b[:i]
+	for i < len(b) {
+		if i+7 <= len(b) && b[i] == '_' && b[i+1] == 'x' && b[i+6] == '_' {
+			if r, err := strconv.ParseUint(string(b[i+2:i+6]), 16, 16); err == nil && utf8.ValidRune(rune(r)) {
+				out = utf8.AppendRune(out, rune(r))
+				i += 7
+				continue
+			}
+		}
+		out = append(out, b[i])
+		i++
+	}
+	return out
+}
+
 func equalFoldASCII(b []byte, s string) bool {
 	if len(b) != len(s) {
 		return false

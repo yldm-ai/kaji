@@ -201,6 +201,8 @@
 - A workspace on a plain folder with several git repositories below it lists them with their branches and changes instead of saying that it is not a git repository, and `kaji checkout repositories` does the same.
 - Select text in an open file or a rendered Markdown document and press Quote to add it to your message, with the path and lines it came from.
 - CSV and TSV files open as a table, with their text one press away under Source.
+- In the editor of Office documents, totals of a workbook that was saved without results show their currency, percent and date formats, and line breaks and other special characters no longer show as codes like `_x000D_`.
+- Numbered lists in the editor of Word and PowerPoint files show the numbers they have in Office, also for lists inside lists and lists that start at another number.
 - Files and folders dropped on the file list are copied into the folder under the pointer, also on another computer; nothing there is replaced, and what did not arrive can be tried again.
 - The find bar of an open file marks the matches and goes from one to the next with Return and Shift+Return, Replace changes the one you are at, and undo takes it back.
 - An open file comes back at the lines where you left it, and undo no longer takes back in one file what you typed in another.

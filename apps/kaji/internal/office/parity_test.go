@@ -426,3 +426,44 @@ func TestTotalsShowTheirFormat(t *testing.T) {
 		}
 	}
 }
+
+// Excel writes a character that XML has no room for as _xHHHH_, and an underscore that would read as one as _x005F_: a cell with a line break pasted from Windows holds _x000D_.
+func TestEscapedCharactersOfCells(t *testing.T) {
+	f := excelize.NewFile()
+	defer f.Close()
+	for i, text := range []string{"first@second", "part_x0041_7", "plain"} {
+		cell, _ := excelize.CoordinatesToCellName(1, i+1)
+		if err := f.SetCellStr("Sheet1", cell, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := f.WriteToBuffer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parts []string
+	for name, content := range unpack(t, b.Bytes()) {
+		content = strings.ReplaceAll(content, "first@second", "first_x000D_\nsecond")
+		if name == "xl/worksheets/sheet1.xml" {
+			content = strings.Replace(content, "</sheetData>", `<row r="4"><c r="A4" t="inlineStr"><is><t>inline_x0009_text</t></is></c></row></sheetData>`, 1)
+		}
+		parts = append(parts, name, content)
+	}
+	data := pack(t, parts...)
+
+	want := []string{"first\r\nsecond", "part_x0041_7", "plain", "inline\ttext"}
+	opened, edited := load(t, "a.xlsx", data, nil), load(t, "a.xlsx", data, Edits{"Sheet1!B1": "x"})
+	for row, text := range want {
+		if got := opened.Sheets[0].Rows[row][0]; got != text {
+			t.Errorf("row %d of the opened workbook is %q, want %q", row, got, text)
+		}
+		if got := edited.Sheets[0].Rows[row][0]; got != text {
+			t.Errorf("row %d of the edited workbook is %q, want %q", row, got, text)
+		}
+	}
+	// Changing a word of such a cell keeps the rest of its text.
+	again := load(t, "a.xlsx", saved(t, load(t, "a.xlsx", data, Edits{"Sheet1!A1": strings.Replace(opened.Text("Sheet1!A1"), "second", "third", 1)})), nil)
+	if got := again.Sheets[0].Rows[0][0]; got != "first\nthird" {
+		t.Errorf("the edited cell is %q, want %q", got, "first\nthird")
+	}
+}

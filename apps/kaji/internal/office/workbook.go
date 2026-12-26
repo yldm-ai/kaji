@@ -764,6 +764,7 @@ func (b *workbook) loadSharedStrings() {
 }
 
 func scanSharedStringItemInto(sc *xmlScanner, dst []byte) []byte {
+	from := len(dst)
 	inT := false
 	depth := 1
 	for depth > 0 {
@@ -796,7 +797,7 @@ func scanSharedStringItemInto(sc *xmlScanner, dst []byte) []byte {
 			}
 		}
 	}
-	return dst
+	return dst[:from+len(unescapeCellText(dst[from:]))]
 }
 
 func scanSharedStringItem(sc *xmlScanner, sb *strings.Builder) string {
