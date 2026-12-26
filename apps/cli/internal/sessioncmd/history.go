@@ -57,11 +57,11 @@ func errNotAPrompt(flag string) error {
 func newSessionRewindCmd() *cobra.Command {
 	var to int64
 	var mode string
-	var yes bool
+	var yes, dryRun bool
 	cmd := &cobra.Command{
 		Use:   "rewind <session-id> --to <position>",
 		Short: "Take a session back to an earlier prompt: its conversation, the files of its directory, or both",
-		Long:  "Take a session back to an earlier point, stopping its running turn. Rewinding the conversation at a prompt removes that prompt and everything after it. Rewinding files restores the Git checkpoint Kaji took when that turn started, which also undoes later changes made by others in the directory and leaves files created since in place. Positions come from kaji session prompts.",
+		Long:  "Take a session back to an earlier point, stopping its running turn. Rewinding the conversation at a prompt removes that prompt and everything after it. Rewinding files restores the Git checkpoint Kaji took when that turn started, which also undoes later changes made by others in the directory and leaves files created since in place; --dry-run lists the files it would change. Positions come from kaji session prompts.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !slices.Contains([]string{"conversation", "files", "both"}, mode) {
@@ -72,6 +72,7 @@ func newSessionRewindCmd() *cobra.Command {
 			}
 			var a protocol.SessionSnapshot
 			var prompt protocol.TimelinePrompt
+			var preview *protocol.RewindPreview
 			err := cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 				var err error
 				if a, err = cmdutil.ResolveSession(ctx, cl, args[0]); err != nil {
@@ -87,13 +88,29 @@ func newSessionRewindCmd() *cobra.Command {
 					return errNotAPrompt("to")
 				}
 				prompt = res.Prompts[i]
+				if !dryRun && (yes || mode == "conversation") {
+					return nil
+				}
+				p, err := cl.RewindPreview(ctx, a.ID, to)
+				if err == nil {
+					preview = &p
+				} else if dryRun {
+					return err
+				}
 				return nil
 			})
 			if err != nil {
 				return err
 			}
+			if preview != nil && preview.Unavailable != "" {
+				return errFilesStay(preview.Unavailable)
+			}
+			if dryRun {
+				printRewindPreview(a, *preview)
+				return nil
+			}
 			// The question waits for a person, so the connection is opened again after it.
-			if !yes && !cmdutil.Confirm(rewindQuestion(a, prompt, mode)) {
+			if !yes && !cmdutil.Confirm(rewindQuestion(a, prompt, mode, preview)) {
 				return errors.New("rewind canceled (pass --yes to skip the question)")
 			}
 			// The daemon gives the provider a minute and a half and git two minutes, and its answer has to arrive.
@@ -112,17 +129,76 @@ func newSessionRewindCmd() *cobra.Command {
 	cmd.Flags().Int64Var(&to, "to", 0, "Timeline position to go back to")
 	cmd.Flags().StringVar(&mode, "mode", "conversation", "What to rewind: conversation, files or both")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Rewind without asking for confirmation")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "List the files that going back would change, and change nothing")
 	_ = cmd.MarkFlagRequired("to")
 	return cmd
 }
 
-func rewindQuestion(a protocol.SessionSnapshot, to protocol.TimelinePrompt, mode string) string {
+// errFilesStay says why the files cannot go back to a prompt.
+func errFilesStay(reason string) error {
+	if reason == protocol.RewindInsideTurn {
+		return errors.New("this prompt was sent into a running turn, and files can only go back to the start of one: rewind to the prompt that started the turn, or use --mode conversation")
+	}
+	return errors.New("there is no file checkpoint for this prompt: use --mode conversation")
+}
+
+func rewindQuestion(a protocol.SessionSnapshot, to protocol.TimelinePrompt, mode string, preview *protocol.RewindPreview) string {
+	files := "overwrites the files in " + a.Cwd
+	if preview != nil {
+		files = rewindFilesSummary(a, *preview)
+	}
 	what := map[string]string{
 		"conversation": "This removes the conversation from there on.",
-		"files":        "This overwrites the files in " + a.Cwd + ".",
-		"both":         "This removes the conversation from there on and overwrites the files in " + a.Cwd + ".",
+		"files":        "This " + files + ".",
+		"both":         "This removes the conversation from there on and " + files + ".",
 	}[mode]
 	return fmt.Sprintf("Rewind %s (%s) to before %q? %s", a.ID, cmdutil.OrDash(a.Title), to.Preview, what)
+}
+
+// rewindFilesSummary says what going back does to the files, naming the first few.
+func rewindFilesSummary(a protocol.SessionSnapshot, p protocol.RewindPreview) string {
+	out := "changes no file in " + a.Cwd
+	if p.FileCount > 0 {
+		names := make([]string, 0, 4)
+		for _, f := range p.Files[:min(len(p.Files), 3)] {
+			names = append(names, f.Path)
+		}
+		if more := p.FileCount - len(names); more > 0 {
+			names = append(names, fmt.Sprintf("%d more", more))
+		}
+		out = fmt.Sprintf("overwrites %s in %s (%s)", countFiles(p.FileCount), a.Cwd, strings.Join(names, ", "))
+	}
+	if p.Kept > 0 {
+		out += fmt.Sprintf(" and leaves %s created since in place", countFiles(p.Kept))
+	}
+	return out
+}
+
+func countFiles(n int) string {
+	if n == 1 {
+		return "1 file"
+	}
+	return strconv.Itoa(n) + " files"
+}
+
+func printRewindPreview(a protocol.SessionSnapshot, p protocol.RewindPreview) {
+	cmdutil.PrintOutput(p, func() {
+		if len(p.Files) > 0 {
+			rows := make([][]string, len(p.Files))
+			for i, f := range p.Files {
+				change := fmt.Sprintf("+%d -%d", f.Additions, f.Deletions)
+				if f.Binary {
+					change = "binary"
+				}
+				if f.Restored {
+					change += " (comes back)"
+				}
+				rows[i] = []string{f.Path, change}
+			}
+			cmdutil.PrintTable([]string{"FILE", "CHANGE"}, rows)
+		}
+		fmt.Printf("Going back %s.\n", rewindFilesSummary(a, p))
+	})
 }
 
 func newSessionForkCmd() *cobra.Command {
@@ -158,13 +234,13 @@ func newSessionForkCmd() *cobra.Command {
 }
 
 func newSessionSideChatCmd() *cobra.Command {
-	var noWait bool
+	var noWait, allowChanges bool
 	var timeoutFlag string
 	var attach cmdutil.AttachFlags
 	cmd := &cobra.Command{
 		Use:   "side-chat <session-id> <question>",
 		Short: "Ask a question in a side chat that knows a session's conversation, without interrupting the session",
-		Long:  "Ask a question in a side chat that knows a session's conversation, without interrupting the session. The answer is printed. The side chat is a session of its own that kaji send continues, and it is archived or deleted with its session. The exit code is not zero when the turn failed, was stopped or did not finish within --timeout.",
+		Long:  "Ask a question in a side chat that knows a session's conversation, without interrupting the session. The answer is printed. The side chat is a session of its own that kaji send continues, and it is archived or deleted with its session. It only reads: it changes no files and runs no commands that could, unless --allow-changes is given or kaji session update --read-only=false lifts that later. The exit code is not zero when the turn failed, was stopped or did not finish within --timeout.",
 		Args:  cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			question := strings.TrimSpace(strings.Join(args[1:], " "))
@@ -197,7 +273,7 @@ func newSessionSideChatCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			side, err := cl.CreateSideChat(dctx, protocol.SideChatCreateRequest{ParentSessionID: a.ID, Prompt: question, Attachments: attachments})
+			side, err := cl.CreateSideChat(dctx, protocol.SideChatCreateRequest{ParentSessionID: a.ID, Prompt: question, Attachments: attachments, AllowChanges: allowChanges})
 			if err != nil {
 				return err
 			}
@@ -212,6 +288,7 @@ func newSessionSideChatCmd() *cobra.Command {
 			return finishWait(describeWait(out, side.ID, timeout))
 		},
 	}
+	cmd.Flags().BoolVar(&allowChanges, "allow-changes", false, "Let the side chat change files and run commands as its session's mode allows")
 	cmd.Flags().BoolVar(&noWait, "no-wait", false, "Return the side chat's ID immediately without waiting for the answer")
 	cmd.Flags().StringVar(&timeoutFlag, "timeout", "10m", "Maximum time to wait (e.g. 30s, 5m)")
 	attach.Bind(cmd.Flags())

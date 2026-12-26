@@ -157,6 +157,8 @@ func TestLocalCommandsHeedKajiHost(t *testing.T) {
 		{"daemon", "backup", "list"},
 		{"daemon", "backup", "create"},
 		{"daemon", "backup", "restore", "x", "--yes"},
+		{"daemon", "export", "x"},
+		{"daemon", "import", "x", "--yes"},
 		{"onboard", "--start=false"},
 		{"rollout", "watch"},
 		{"rollout", "now"},
