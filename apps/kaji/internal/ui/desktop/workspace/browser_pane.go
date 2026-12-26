@@ -41,7 +41,7 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 		return motion.Input{Ref: field, TestID: "browser-url-input", Value: bar.Text.Get, OnChange: bar.Typed, OnSubmit: bar.Submit, PlaceholderFunc: func() string { return locales.BrowserUrlPlaceholder(cx) }, LabelFunc: func() string { return locales.PaneBrowser(cx) }}
 	}
 	goButton := func(variant ui.ButtonVariant) core.Node {
-		return motion.Action{TestID: "browser-go-btn", TextFunc: func() string { return locales.BrowserGo(cx) }, Variant: variant, Size: ui.SizeSmall, OnPress: func() { bar.Submit(bar.Text.GetUntracked()) }}
+		return motion.Action{TestID: "browser-go-btn", TextFunc: func() string { return locales.BrowserGo(cx) }, Variant: variant, Size: ui.SizeSmall, OnPress: bar.Go}
 	}
 
 	return core.View{
