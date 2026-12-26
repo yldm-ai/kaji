@@ -385,8 +385,11 @@ type RewindSessionRequest struct {
 	SessionID   string `json:"sessionId"`
 	ToSequence  int64  `json:"toSequence"`
 	RewindFiles bool   `json:"rewindFiles,omitempty"`
-	Mode        string `json:"mode,omitempty"` // "conversation" | "files" | "both"
+	Mode        string `json:"mode,omitempty"` // "conversation" | "files" | "both" | RewindUndoFiles
 }
+
+// RewindUndoFiles is the mode that puts the files back as they were before the session's latest rewind of files that is not undone yet (SessionSnapshot.FilesBeforeRewind), whatever ToSequence says.
+const RewindUndoFiles = "undo-files"
 
 // RewindPreviewRequest asks what rewinding the files of a session to ToSequence would change, without changing them.
 type RewindPreviewRequest struct {

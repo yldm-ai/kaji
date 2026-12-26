@@ -769,3 +769,105 @@ func TestForkOfARunningTurnShowsNothingInProgress(t *testing.T) {
 	}
 	waitTurnFinished(t, mgr, ag.ID)
 }
+
+// Going back writes over what the user changed after the turn. Taking that back brings it all, also after a restart.
+func TestRewindOfFilesCanBeTakenBack(t *testing.T) {
+	mgr, _ := newRewindTestManager(t, &recordingProvider{id: "plain"})
+	ag := runTurns(t, mgr, "plain", "zero")
+	gitInit(t, ag.Cwd)
+	file := filepath.Join(ag.Cwd, "f.txt")
+	put := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	holds := func(text string) {
+		t.Helper()
+		if b, _ := os.ReadFile(file); string(b) != text {
+			t.Fatalf("the file holds %q, want %q", b, text)
+		}
+	}
+	if _, err := mgr.Rewind(protocol.RewindSessionRequest{SessionID: ag.ID, Mode: protocol.RewindUndoFiles}); err == nil {
+		t.Fatal("took back a rewind that never was")
+	}
+	put("then")
+	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "one"}); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnFinished(t, mgr, ag.ID)
+	put("between")
+	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "two"}); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnFinished(t, mgr, ag.ID)
+	put("an hour of my own work")
+	back := func(text string) protocol.SessionSnapshot {
+		t.Helper()
+		snap, err := mgr.Rewind(protocol.RewindSessionRequest{SessionID: ag.ID, ToSequence: userRow(t, activeRows(t, mgr, ag.ID), text).Sequence, Mode: "both"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return snap
+	}
+	back("two")
+	holds("between")
+	snap := back("one")
+	holds("then")
+	if len(snap.FilesBeforeRewind) != 2 {
+		t.Fatalf("the session keeps %d copies of the files", len(snap.FilesBeforeRewind))
+	}
+	stored, ok, err := mgr.store.GetSession(ag.ID)
+	if err != nil || !ok || !slices.Equal(stored.FilesBeforeRewind, snap.FilesBeforeRewind) {
+		t.Fatalf("stored: %+v, %v", stored, err)
+	}
+	rows := len(activeRows(t, mgr, ag.ID))
+	for _, text := range []string{"between", "an hour of my own work"} {
+		if _, err := mgr.Rewind(protocol.RewindSessionRequest{SessionID: ag.ID, Mode: protocol.RewindUndoFiles}); err != nil {
+			t.Fatal(err)
+		}
+		holds(text)
+	}
+	if _, err := mgr.Rewind(protocol.RewindSessionRequest{SessionID: ag.ID, Mode: protocol.RewindUndoFiles}); err == nil {
+		t.Fatal("took back more than there was")
+	}
+	if got := len(activeRows(t, mgr, ag.ID)); got != rows {
+		t.Fatalf("taking back the files changed the conversation: %d rows, were %d", got, rows)
+	}
+}
+
+// The files cannot go back. The conversation and the provider's session stay as they are.
+func TestRewindThatFailsOnTheFilesLeavesTheConversation(t *testing.T) {
+	prov := &rewindingProvider{recordingProvider{id: "native"}}
+	mgr, _ := newRewindTestManager(t, prov)
+	ag := runTurns(t, mgr, "native", "zero")
+	gitInit(t, ag.Cwd)
+	tools := filepath.Join(ag.Cwd, "tools")
+	if err := os.WriteFile(tools, []byte("a file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "one"}); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnFinished(t, mgr, ag.ID)
+	if err := os.Remove(tools); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(tools, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitInit(t, tools)
+	if err := os.WriteFile(filepath.Join(tools, "my.key"), []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rows := activeRows(t, mgr, ag.ID)
+	if _, err := mgr.Rewind(protocol.RewindSessionRequest{SessionID: ag.ID, ToSequence: userRow(t, rows, "one").Sequence, Mode: "both"}); err == nil {
+		t.Fatal("replaced a repository of its own")
+	}
+	if b, _ := os.ReadFile(filepath.Join(tools, "my.key")); string(b) != "mine" {
+		t.Fatalf("my.key = %q", b)
+	}
+	if len(prov.rewinds) > 0 || len(activeRows(t, mgr, ag.ID)) != len(rows) {
+		t.Fatalf("the conversation went back: %d rewinds of the provider", len(prov.rewinds))
+	}
+}
