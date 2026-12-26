@@ -252,7 +252,7 @@ var (
 	timelineRowFastEncode     = reflect.TypeOf(protocol.TimelineRow{}).NumField() == 6
 	streamEventFastEncode     = reflect.TypeOf(protocol.SessionStreamEvent{}).NumField() == 12 && reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6
 	fetchTimelineFastEncode   = reflect.TypeOf(protocol.FetchTimelineResponse{}).NumField() == 13
-	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 58 &&
+	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 59 &&
 		reflect.TypeOf(protocol.SessionFinish{}).NumField() == 3 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
@@ -1097,6 +1097,10 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 	if a.ProfileName != "" {
 		dst = append(dst, `,"profileName":`...)
 		dst = appendJSONString(dst, a.ProfileName)
+	}
+	if len(a.FilesBeforeRewind) > 0 {
+		dst = append(dst, `,"filesBeforeRewind":`...)
+		dst = appendJSONStringSlice(dst, a.FilesBeforeRewind)
 	}
 	if a.WorkFolder != "" {
 		dst = append(dst, `,"workFolder":`...)
