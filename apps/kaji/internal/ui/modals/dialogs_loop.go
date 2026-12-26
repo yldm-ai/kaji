@@ -38,7 +38,7 @@ func loopDialog(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		},
 		Children: []core.Node{core.View{
-			Style: core.Style{Gap: 12, MinWidth: core.Pt(420)},
+			Style: core.Style{Gap: 12},
 			Children: []core.Node{
 				formdata.ModalField(cx, func() string { return locales.SchedulesPrompt(cx) }, "",
 					motion.Input{TestID: "loop-prompt", Multiline: true, Value: form.Prompt.Get, OnChange: form.Prompt.Set, LabelFunc: func() string { return locales.SchedulesPrompt(cx) }}),
