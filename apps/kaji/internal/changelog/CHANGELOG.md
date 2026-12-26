@@ -373,6 +373,7 @@ Agents you manage are now called sessions.
 - An archived chat can be brought back with Undo for a few seconds, with what you had written in it, and on a phone a swipe past half of a row archives the workspace or marks it done at once.
 - Diagnostics show why a computer does not answer, and the copied report has the reason as well.
 - When two computers or projects have the same name, `kaji hub sync`, `kaji cloud` and a session that moves ask for the ID instead of taking the first one.
+- Sessions that may control a Mac can press buttons, choose menu items and fill in fields by name instead of guessing from a picture, without moving your pointer; password apps, System Settings and Kaji itself stay off limits.
 
 ## 0.1.1 - 2026-12-25
 
