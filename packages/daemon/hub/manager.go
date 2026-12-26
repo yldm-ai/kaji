@@ -58,7 +58,7 @@ func NewManager(st *store.Store) *Manager {
 	}
 	return &Manager{
 		store:   st,
-		httpCli: &http.Client{Timeout: 6 * time.Second, Transport: transport},
+		httpCli: &http.Client{Timeout: 6 * time.Second, Transport: transport, CheckRedirect: client.SameServerOnly},
 	}
 }
 

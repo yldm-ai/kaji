@@ -11,7 +11,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/relay"
 )
 
-var directHTTPClient = &http.Client{Transport: directTransport()}
+// directHTTPClient stays with the server it was asked for, since the password follows on the same connection.
+var directHTTPClient = &http.Client{Transport: directTransport(), CheckRedirect: SameServerOnly}
 
 func directTransport() *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
