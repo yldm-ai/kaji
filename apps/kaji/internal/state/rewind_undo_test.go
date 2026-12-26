@@ -3,6 +3,7 @@ package state
 import (
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -20,9 +21,10 @@ func TestRewindOfFilesOffersUndo(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s, d, q := newResendTest(t)
 			s.Sessions.Set([]protocol.SessionSnapshot{{ID: "se-1", WorkspaceID: "ws-1", FilesBeforeRewind: c.before}})
+			s.Shell = newShellUIState(s.Scope, s)
 			seq := s.Shell.undoSeq
 			row := sentRow(s, 3)
-			s.RewindTargetRow.Set(&row)
+			s.RewindTargetRow = core.NewSignal(s.Scope, &row)
 			s.RewindSessionWithMode("se-1", 3, "files")
 			var back protocol.RewindSessionRequest
 			sm := d.request(t, protocol.MsgRewindSessionReq, &back)
