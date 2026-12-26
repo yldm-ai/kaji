@@ -16,6 +16,8 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/modelview"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/pictures"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/reading"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -172,10 +174,9 @@ func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline
 					core.View{
 						Style: core.Style{Padding: core.Symmetric(16, 24), MaxWidth: core.Pt(860)},
 						Children: []core.Node{core.View{Style: core.Style{Position: core.Relative}, Children: []core.Node{
-							ui.TextView{
+							reading.Document(cx, app, ui.TextView{
 								TestID:          "editor-markdown-text",
 								MarkdownFunc:    activeContent,
-								StyleOf:         theme.CodeText(app),
 								Selectable:      true,
 								OnTextSelection: selected,
 								Headings:        outline.Headings,
@@ -190,7 +191,10 @@ func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline
 								RenderImage: func(cx *core.Scope, img textview.Image) core.Node {
 									return documentImage(cx, app, core.Untracked(cx, activePath), img)
 								},
-							},
+								OnImagePress: func(img textview.Image) {
+									openDocumentImage(app, core.Untracked(cx, activePath), core.Untracked(cx, activeContent), img)
+								},
+							}),
 							quote,
 						}}},
 					},
@@ -220,21 +224,11 @@ func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline
 		case viewImage:
 			return core.View{
 				TestID: "editor-image-preview",
-				Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Padding: core.All(16), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+				Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 				StyleFunc: func() core.Style {
 					return core.Style{Background: colors.Inset()}
 				},
-				Children: []core.Node{
-					core.Image{
-						SourceFunc: func() core.ImageSource {
-							t, _ := app.ActiveOpenFileTab()
-							return core.ImageSource{Data: t.Data}
-						},
-						ResizeMode: core.Contain,
-						LabelFunc:  func() string { return filepath.Base(app.OpenFilePath.Get()) },
-						Style:      core.Style{Width: core.Pct(100), Height: core.Pct(100)},
-					},
-				},
+				Children: []core.Node{pictures.File(cx, app)},
 			}
 		case viewBinary:
 			return notice(cx, "editor-binary-notice", lucide.FileX, func() string { return locales.EditorBinaryFile(cx) })
