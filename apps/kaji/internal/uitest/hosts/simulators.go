@@ -5,7 +5,11 @@ package hosts
 import (
 	"context"
 	"errors"
+	"image/png"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -141,6 +145,33 @@ func RemoteDesktopStartsSimulators(t *testing.T) {
 	ui.WaitFor("id:remote-desktop-frame", 5*time.Second)
 	ui.Settle()
 	ui.Screenshot("simulators/shown")
+
+	ui.Press("id:remote-desktop-device")
+	ui.WaitFor("id:remote-device-turn", 5*time.Second)
+	ui.Settle()
+	ui.Screenshot("simulators/device")
+	ui.Press("id:remote-device-turn")
+	ui.WaitUntil(5*time.Second, func() bool { return sims.screen.got("press turn") })
+	if fixture.Headless() {
+		saved := filepath.Join(t.TempDir(), "phone.png")
+		ui.SaveFile = func(nsgotest.FileSave) string { return saved }
+		ui.Press("id:remote-device-shot")
+		ui.WaitUntil(10*time.Second, func() bool {
+			f, err := os.Open(saved)
+			if err != nil {
+				return false
+			}
+			defer f.Close()
+			c, err := png.DecodeConfig(f)
+			return err == nil && c.Width == 540 && c.Height == 1170
+		})
+		if name := ui.Saves[0].Name; !strings.HasPrefix(name, "iPhone 18 Pro ") || !strings.HasSuffix(name, ".png") {
+			t.Fatalf("the picture is called %q", name)
+		}
+	} else {
+		ui.Key("escape")
+	}
+	ui.WaitForGone("id:remote-device-shot", 5*time.Second)
 
 	ui.Press("id:remote-desktop-simulators")
 	ui.WaitFor("id:remote-simulator-ios-P-off", 5*time.Second)
