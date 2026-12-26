@@ -287,6 +287,7 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 						},
 					},
 				},
+				reviewdata.ToolPictures(cx, app, itemFn, core.Style{Padding: core.Edges{Left: 10, Right: 10, Bottom: 10}}),
 				motion.Reveal{
 					When: expanded,
 					Then: func(cx *core.Scope) core.Node {

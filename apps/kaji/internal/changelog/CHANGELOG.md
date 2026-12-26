@@ -4,6 +4,7 @@
 
 Agents you manage are now called sessions.
 
+- Pictures that a tool returns to an agent, such as screenshots of a page, show beside the step in the chat and open large.
 - `@` in the message box also lists the subagents that Claude Code finds in the project, in your own configuration and in plugins, and inserts what makes one of them run; `kaji provider agents claude` prints them.
 - A reply is read aloud on the device in your hand, from its first sentence on and without its code, in the voice service you set up or else in the device's own voice, and the same button stops it.
 - Code in replies, plans and documents is colored and has a copy button, tables can be copied into a spreadsheet, wide tables and diagrams open large, and a Markdown file shows its formulas, diagrams and front matter.
