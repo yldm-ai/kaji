@@ -247,6 +247,7 @@ Agents you manage are now called sessions.
 - The fields and the button of the dialog that repeats a prompt stay inside its edge.
 - A change of thousands of files opens, scrolls and hides its tests at once, on the desktop and on the phone, without the long wait of before.
 - An open file or diff keeps its place when you change the code size, and the demo workspace opens on a busy computer too.
+- Going to another pane or another tab no longer loads the page in the browser again: the pages seen last stay as they are for 20 minutes, and the others give their memory back until you return to them.
 
 ### Connected computers
 
