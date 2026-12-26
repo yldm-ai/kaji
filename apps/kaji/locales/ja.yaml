@@ -930,6 +930,10 @@ terminalCursorUnderline:
   message: "下線"
 terminalCursorBlink:
   message: "カーソルを点滅"
+terminalContrast:
+  message: "最小コントラスト"
+terminalContrastOff:
+  message: "プログラムのまま"
 terminalImport:
   message: "ほかのターミナルから読み込む"
 terminalImportDetail:
@@ -1516,6 +1520,10 @@ rewindDoneFiles:
   message: "ファイルを巻き戻しました"
 rewindDoneBoth:
   message: "会話とファイルを巻き戻しました"
+rewindUndoFiles:
+  message: "ファイルを元に戻す"
+rewindFilesUndone:
+  message: "ファイルを巻き戻し前に戻しました"
 subagentsTitle:
   message: サブエージェント
 modelBrowserTitle:
@@ -5625,6 +5633,8 @@ loopNoAttachments:
   message: "/loop には添付ファイルを付けられません"
 schedulesUntil:
   message: "終了条件"
+homeStartInPlace:
+  message: "ワークツリーなしで開始"
 goalCommandUsage:
   message: "/goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します"
 usageDurationDaysHours:
@@ -6692,8 +6702,28 @@ remoteDesktopScroll:
   message: "スクロール"
 remoteDesktopDrag:
   message: "ドラッグ"
+remoteDesktopModeTrackpad:
+  message: "トラックパッドモード：指でポインタを動かし、タップでその位置をクリックします"
+remoteDesktopTrackpad:
+  message: "トラックパッド"
 remoteDesktopOptions:
   message: "画面のオプション"
+remoteDesktopClipTake:
+  message: "{host}からコピー"
+remoteDesktopClipGive:
+  message: "このクリップボードを{host}に送る"
+remoteDesktopClipTaken:
+  message: "コピーしました"
+remoteDesktopClipGiven:
+  message: "{host}のクリップボードに入れました。向こうでペーストしてください。"
+remoteDesktopClipEmpty:
+  message: "このクリップボードにはテキストも画像もありません"
+remoteDesktopFull:
+  message: "全画面"
+remoteDesktopFullLeave:
+  message: "全画面を終了"
+remoteDesktopSaving:
+  message: "データ通信量を減らす"
 remoteDesktopSound:
   message: "サウンド"
 remoteDesktopSharp:
@@ -6730,6 +6760,8 @@ remoteDesktopDismiss:
   message: "閉じる"
 remoteDesktopConnecting:
   message: "接続中…"
+remoteDesktopReconnecting:
+  message: "再接続中…"
 remoteDesktopLocked:
   message: "{host}はロックされています"
 remoteDesktopUnlockHint:
@@ -9636,3 +9668,21 @@ cloudflareNotForgotten:
   message: "キーチェーンからトークンを削除できませんでした：{reason}"
 cloudflareNotRead:
   message: "キーチェーンを読み取れません：{reason}"
+callStart:
+  message: "通話"
+callPanel:
+  message: "{name} との通話"
+callConnecting:
+  message: "接続中…"
+callHangUp:
+  message: "通話を終了"
+callSpeakerOff:
+  message: "スピーカーをオフ"
+callSpeakerOn:
+  message: "スピーカーをオン"
+callMicOff:
+  message: "マイクをミュート"
+callMicOn:
+  message: "マイクのミュートを解除"
+callHasMicrophone:
+  message: "音声通話がマイクを使用中です"

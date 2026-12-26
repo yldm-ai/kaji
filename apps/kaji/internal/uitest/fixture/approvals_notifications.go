@@ -19,13 +19,20 @@ import (
 // StartApprovalsTestApp starts the demo workspace in English, so selectors and screenshots stay stable, and returns a client of its daemon and the demo agent.
 func StartApprovalsTestApp(t *testing.T, opts ...nsgotest.Option) (*nsgotest.App, *client.Client, protocol.SessionSnapshot) {
 	t.Helper()
+	return StartApprovalsTestAppWith(t, state.BootOptions{}, opts...)
+}
+
+// StartApprovalsTestAppWith is StartApprovalsTestApp with boot options of the test's own.
+func StartApprovalsTestAppWith(t *testing.T, boot state.BootOptions, opts ...nsgotest.Option) (*nsgotest.App, *client.Client, protocol.SessionSnapshot) {
+	t.Helper()
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
+	boot.DaemonURL, boot.SkipFirstRun = d.WSURL(), true
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+		return shell.RootWithOptions(cx, boot)
 	}, append([]nsgotest.Option{nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), EnglishStorage(nil)}, opts...)...)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")

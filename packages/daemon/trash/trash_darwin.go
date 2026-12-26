@@ -16,6 +16,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/move"
 )
 
 // Supported reports whether Move works on this system.
@@ -26,8 +27,8 @@ var foundation = sync.OnceValue(func() error {
 	return err
 })
 
-// move asks the system, which knows the trash of every volume. A process whose HOME is not the user's own, such as a test, has a trash of its own there.
-func move(abs string) (Item, error) {
+// toTrash asks the system, which knows the trash of every volume. A process whose HOME is not the user's own, such as a test, has a trash of its own there.
+func toTrash(abs string) (Item, error) {
 	if home, own := os.Getenv("HOME"), ""; home != "" {
 		if u, err := user.Current(); err == nil {
 			own = u.HomeDir
@@ -90,12 +91,9 @@ func moveInto(abs, dir string) (Item, error) {
 			name = stem + " " + strconv.Itoa(n) + ext
 		}
 		to := filepath.Join(dir, name)
-		if _, err := os.Lstat(to); err == nil {
+		if err := move.NoReplace(abs, to); errors.Is(err, fs.ErrExist) {
 			continue
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			return Item{}, err
-		}
-		if err := os.Rename(abs, to); err != nil {
+		} else if err != nil {
 			return Item{}, err
 		}
 		return Item{From: abs, Path: to}, nil

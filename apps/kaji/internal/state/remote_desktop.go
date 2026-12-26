@@ -29,6 +29,17 @@ const (
 	grantWatchTime     = 2 * time.Minute
 )
 
+// RemoteTouch is what one finger does on a remote screen.
+type RemoteTouch int
+
+const (
+	RemoteTouchScroll RemoteTouch = iota
+	// RemoteTouchDrag holds the left button.
+	RemoteTouchDrag
+	// RemoteTouchPad moves the pointer from where it is, as on a trackpad.
+	RemoteTouchPad
+)
+
 // RemoteDesktopState is this device's view of the active host's screen, and who controls the active host now.
 type RemoteDesktopState struct {
 	app *AppState
@@ -51,10 +62,17 @@ type RemoteDesktopState struct {
 	InputError *core.Signal[string]
 	// Fit shows the host's window in front alone, in the shape of ViewSize, rather than the whole display.
 	Fit *core.Signal[bool]
+	// Full leaves a phone's screen to the picture alone, with the bars around it hidden.
+	Full *core.Signal[bool]
 	// ViewSize is the room the view has for the picture.
 	ViewSize *core.Signal[core.Size]
-	// Drag makes a one-finger drag hold the left button rather than scroll.
-	Drag *core.Signal[bool]
+	// Touch is what one finger does.
+	Touch *core.Signal[RemoteTouch]
+	// trackpad has the user start with RemoteTouchPad, as they last chose.
+	trackpad *core.Persisted[bool]
+	// Resuming says that the stream broke off and the view connects again by itself, and Still is the last picture before that, until there is a new one.
+	Resuming *core.Signal[bool]
+	Still    *core.Signal[core.ImageSource]
 	// Sessions are the clients controlling the active host now.
 	Sessions *core.Signal[[]protocol.RemoteDesktopSession]
 
@@ -67,9 +85,16 @@ type RemoteDesktopState struct {
 	// Sharp has the host send fewer pictures rather than blurrier ones when the connection is slow; CanSharp says that the video session's host can.
 	Sharp    *core.Persisted[bool]
 	CanSharp *core.Signal[bool]
+	// Saving has the host send fewer pictures at a lower bit rate, for a connection paid by volume; CanSave says that the video session's host can.
+	Saving  *core.Persisted[bool]
+	CanSave *core.Signal[bool]
 	// Muted leaves the host's sound unplayed here; HasSound says that the video session has any.
 	Muted    *core.Persisted[bool]
 	HasSound *core.Signal[bool]
+	// CanClip says that the clipboards are apart and copied between by hand, HostClip is what was copied last at the host, and ClipOffer offers it for a moment.
+	CanClip   *core.Signal[bool]
+	HostClip  *core.Signal[*RemoteClip]
+	ClipOffer *core.Signal[bool]
 	// Private asks the host to cover its own displays while this view is open, and PrivateState is what came of it. CanPrivate says that the video session's host takes the wish, though its system may have no cover.
 	Private      *core.Signal[bool]
 	PrivateState *core.Signal[RemotePrivacy]
@@ -84,6 +109,15 @@ type RemoteDesktopState struct {
 	unlockStill bool
 	// videoInput takes inputs while a video session is live.
 	videoInput func(protocol.RemoteDesktopInput)
+	// videoPicture returns a video session's last picture, nil without one.
+	videoPicture func() *image.RGBA
+	// streamHost is the host the last stream was started on.
+	streamHost string
+	resume     *remoteResume
+	// giveClip puts content on the host's clipboard, clipSince is when the session began, and stopClipOffer ends ClipOffer early.
+	giveClip      func(RemoteClip) error
+	clipSince     time.Time
+	stopClipOffer func() bool
 
 	videoClient *client.Client
 	// videoFailed is the connection whose last video session did not start.
@@ -113,8 +147,12 @@ func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
 		Cursor:     core.NewSignal(cx, core.Point{X: -1, Y: -1}),
 		InputError: core.NewSignal(cx, ""),
 		Fit:        core.NewSignal(cx, false),
+		Full:       core.NewSignal(cx, false),
 		ViewSize:   core.NewSignal(cx, core.Size{}),
-		Drag:       core.NewSignal(cx, false),
+		Touch:      core.NewSignal(cx, RemoteTouchScroll),
+		trackpad:   core.NewPersisted(cx, "kaji.remoteDesktopTrackpad", false, core.PersistOptions{}),
+		Resuming:   core.NewSignal(cx, false),
+		Still:      core.NewSignalFunc(cx, core.ImageSource{}, nil),
 		Sessions:   core.NewSignalFunc(cx, []protocol.RemoteDesktopSession(nil), nil),
 
 		Video:         core.NewSignal(cx, 0),
@@ -124,8 +162,13 @@ func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
 		Unlock:        core.NewSignal(cx, (*RemoteUnlock)(nil)),
 		Sharp:         core.NewPersisted(cx, "kaji.remoteDesktopSharp", false, core.PersistOptions{}),
 		CanSharp:      core.NewSignal(cx, false),
+		Saving:        core.NewPersisted(cx, "kaji.remoteDesktopSaving", false, core.PersistOptions{}),
+		CanSave:       core.NewSignal(cx, false),
 		Muted:         core.NewPersisted(cx, "kaji.remoteDesktopMuted", false, core.PersistOptions{}),
 		HasSound:      core.NewSignal(cx, false),
+		CanClip:       core.NewSignal(cx, false),
+		HostClip:      core.NewSignal(cx, (*RemoteClip)(nil)),
+		ClipOffer:     core.NewSignal(cx, false),
 		Private:       core.NewSignal(cx, false),
 		PrivateState:  core.NewSignal(cx, RemoteVisible),
 		CanPrivate:    core.NewSignal(cx, false),
@@ -257,6 +300,7 @@ func (r *RemoteDesktopState) Show() {
 	if r.ShowsDevice() {
 		r.DisplayID.Set(0)
 	}
+	r.startTouch()
 	r.videoFailed = nil
 	r.Start()
 }
@@ -264,6 +308,7 @@ func (r *RemoteDesktopState) Show() {
 // Close stops the stream and closes the view.
 func (r *RemoteDesktopState) Close() {
 	r.Fit.Set(false)
+	r.Full.Set(false)
 	r.Private.Set(false)
 	r.Stop()
 	r.Open.Set(false)
@@ -289,32 +334,59 @@ func (r *RemoteDesktopState) ShowsDevice() bool {
 	return protocol.RemoteDisplay{ID: r.DisplayID.GetUntracked()}.IsDevice()
 }
 
-// ShowDisplay streams another display or device. A finger drags on a device, as it does on the device itself.
+// ShowDisplay streams another display or device.
 func (r *RemoteDesktopState) ShowDisplay(id int) {
 	was := r.ShowsDevice()
 	r.DisplayID.Set(id)
 	if r.ShowsDevice() {
 		r.Fit.Set(false)
 	}
-	if is := r.ShowsDevice(); is != was {
-		r.Drag.Set(is)
+	if r.ShowsDevice() != was {
+		r.startTouch()
 	}
 	r.Start()
 }
 
+// startTouch takes the mode a finger starts in: it drags on a device, as it does on the device itself, and is on a computer what the user last chose of a trackpad and a touch screen.
+func (r *RemoteDesktopState) startTouch() {
+	switch {
+	case r.ShowsDevice():
+		r.Touch.Set(RemoteTouchDrag)
+	case r.trackpad.GetUntracked():
+		r.Touch.Set(RemoteTouchPad)
+	default:
+		r.Touch.Set(RemoteTouchScroll)
+	}
+}
+
+// SetTouch changes what one finger does.
+func (r *RemoteDesktopState) SetTouch(t RemoteTouch) {
+	r.Touch.Set(t)
+	if !r.ShowsDevice() {
+		_ = r.trackpad.Set(t == RemoteTouchPad)
+	}
+}
+
 // Start starts streaming DisplayID of the active host, replacing a running stream.
 func (r *RemoteDesktopState) Start() {
-	r.Stop()
+	r.endResume()
+	r.start()
+}
+
+func (r *RemoteDesktopState) start() {
+	r.stop()
 	cl := r.app.Client()
 	if cl == nil {
 		r.fail(errors.New("not connected to a computer"))
 		return
 	}
+	r.streamHost = r.app.ActiveHostID.GetUntracked()
 	r.Phase.Set(RemoteDesktopStarting)
 	r.EndReason.Set("")
 	r.InputError.Set("")
 	// A video session shows the host's own displays only, and each whole.
-	if r.canVideo(cl) && !r.ShowsDevice() && !r.Fit.GetUntracked() {
+	single := r.resume != nil && r.resume.frames
+	if !single && r.canVideo(cl) && !r.ShowsDevice() && !r.Fit.GetUntracked() {
 		r.startVideo(cl)
 		return
 	}
@@ -351,6 +423,7 @@ func (r *RemoteDesktopState) startFrames(cl *client.Client) {
 					r.app.NotifyError(err.Error())
 					r.SetFit(false)
 				default:
+					r.cancel = nil
 					r.fail(err)
 				}
 			})
@@ -375,13 +448,15 @@ func (r *RemoteDesktopState) startFrames(cl *client.Client) {
 // remoteFrameMaxSide caps frames to a size phones decode and draw at the daemon's pace.
 const remoteFrameMaxSide = 1920
 
-func (r *RemoteDesktopState) fail(err error) {
-	r.Phase.Set(RemoteDesktopEnded)
-	r.EndReason.Set(err.Error())
-}
+func (r *RemoteDesktopState) fail(err error) { r.streamEnded(err.Error(), true) }
 
 // Stop ends the running stream, if any.
 func (r *RemoteDesktopState) Stop() {
+	r.endResume()
+	r.stop()
+}
+
+func (r *RemoteDesktopState) stop() {
 	r.stopVideo()
 	if r.cancel != nil {
 		r.cancel()
@@ -500,6 +575,7 @@ func (r *RemoteDesktopState) readFrames(ctx context.Context, stream *client.Remo
 		inputErr := f.Header.InputError
 		r.app.Scope.Post(func() {
 			if ctx.Err() == nil {
+				r.endResume()
 				r.Frame.Set(src)
 				r.FrameSize.Set(src.Size)
 				r.Cursor.Set(cursor)
@@ -524,8 +600,10 @@ func (r *RemoteDesktopState) readFrames(ctx context.Context, stream *client.Remo
 		r.stream = nil
 		r.cancel = nil
 		r.inputs = nil
-		r.Phase.Set(RemoteDesktopEnded)
-		r.EndReason.Set(reason)
+		if lostStream(reason) {
+			r.beginResume()
+		}
+		r.streamEnded(reason, false)
 	})
 }
 

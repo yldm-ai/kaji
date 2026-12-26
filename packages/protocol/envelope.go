@@ -88,7 +88,9 @@ type ServerFeatures struct {
 	ScheduleOnce bool `json:"scheduleOnce,omitempty"`
 	Plugins      bool `json:"plugins"`
 	Voice        bool `json:"voice"`
-	MCPTools     bool `json:"mcpTools"`
+	// VoiceCall means the daemon serves SpeechSiteCall and follows SendSessionMessageRequest.Spoken.
+	VoiceCall bool `json:"voiceCall,omitempty"`
+	MCPTools  bool `json:"mcpTools"`
 	// Timeline sync: selective session_stream delivery, cursor freshness checks, and whole-turn tail/before pages.
 	SelectiveSessionTimeline bool `json:"selectiveSessionTimeline,omitempty"`
 	TimelineFreshnessCheck   bool `json:"timelineFreshnessCheck,omitempty"`
@@ -157,6 +159,8 @@ type ServerFeatures struct {
 	BoardIssues bool `json:"boardIssues,omitempty"`
 	// Loops advertises the schedule.loop.* requests and schedules that end on a condition (Schedule.Until).
 	Loops bool `json:"loops,omitempty"`
+	// ScheduleProfile means the new sessions of a schedule can start from a session profile (Schedule.ProfileID).
+	ScheduleProfile bool `json:"scheduleProfile,omitempty"`
 	// SessionBrief advertises session.brief.request.
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// StoredRules advertises the rule.* requests: the daemon keeps the rules and gives them to every session it starts.

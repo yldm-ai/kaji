@@ -44,6 +44,62 @@ func (videoHost) Next(ctx context.Context) (remote.Frame, error) {
 
 func (videoHost) Codecs() []string { return []string{codec.H264} }
 
+// needVideo skips a test on a machine that cannot encode a videoHost's pictures or decode them, as a virtual Mac cannot.
+func needVideo(t *testing.T) {
+	t.Helper()
+	enc, err := codec.NewEncoder(codec.EncoderConfig{Codec: codec.H264, Width: 800, Height: 500, FPS: 30, BitRate: 4_000_000})
+	if err != nil {
+		t.Skipf("no H.264 encoder here: %v", err)
+	}
+	enc.Close()
+	needDecoder(t)
+}
+
+func needDecoder(t *testing.T) {
+	t.Helper()
+	caps, err := codec.Decoders()
+	if err != nil || !slices.ContainsFunc(caps, func(c codec.Capability) bool { return c.Codec == codec.H264 }) {
+		t.Skipf("no H.264 decoder here: %v", err)
+	}
+}
+
+// brokenEncoder is a videoHost whose encoder does not open, though it said it could.
+type brokenEncoder struct{ videoHost }
+
+func (brokenEncoder) New(string, int, int) (remote.Encoder, error) {
+	return nil, errors.New("no free encoder session")
+}
+
+// RemoteDesktopEncoderFails shows single pictures once the encoder of a video session that is already connected does not open.
+func RemoteDesktopEncoderFails(t *testing.T) {
+	needDecoder(t)
+	screen := &fakeHostScreen{}
+	var tries atomic.Int32
+	d := startVideoHost(t, screen, func(ctx context.Context, stream io.ReadWriteCloser, cfg remote.Config) error {
+		tries.Add(1)
+		cfg.Encoders = brokenEncoder{videoHost{screen}}
+		err := remote.New(cfg).Serve(ctx, stream)
+		if errors.Is(err, remote.ErrEncoder) {
+			return errors.New(protocol.RemoteDesktopNoEncoder) // as the command that serves a session says it
+		}
+		return err
+	})
+	env := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop} // which has a pointer to hover with
+	var app *state.AppState
+	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		return shell.Root{App: app}
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(env.Idiom), nsgotest.Environment(env), fixture.EnglishStorage(nil))
+	ui.WaitUntil(10*time.Second, app.RemoteDesktop.Supported)
+	ui.Post(app.RemoteDesktop.Show)
+	ui.WaitFor("id:remote-desktop-frame", 20*time.Second)
+	if n := tries.Load(); n != 1 {
+		t.Fatalf("%d video sessions tried, want 1", n)
+	}
+	ui.HoverAt("id:remote-desktop-screen", centerOf(ui, "id:remote-desktop-screen"))
+	screen.waitInput(t, ui, "move ")
+}
+
 func (h videoHost) New(name string, w, ht int) (remote.Encoder, error) {
 	enc, err := codec.NewEncoder(codec.EncoderConfig{Codec: name, Width: w, Height: ht, FPS: 30, BitRate: 4_000_000})
 	if err != nil {
@@ -105,7 +161,11 @@ func startVideoHost(t *testing.T, screen *fakeHostScreen, serve func(ctx context
 	host := videoHost{screen}
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: screen,
 		RemoteDesktopVideo: func(ctx context.Context, stream io.ReadWriteCloser) error {
-			return serve(ctx, stream, remote.Config{Capturer: host, Encoders: host, Injector: host, Display: host})
+			err := serve(ctx, stream, remote.Config{Capturer: host, Encoders: host, Injector: host, Display: host})
+			if ctx.Err() != nil {
+				return nil // the daemon ended it and says why, as with a worker process
+			}
+			return err
 		}})
 	if err != nil {
 		t.Fatal(err)
@@ -125,12 +185,7 @@ func startVideoHost(t *testing.T, screen *fakeHostScreen, serve func(ctx context
 
 // RemoteDesktopVideoFromPhone checks that a phone shows a host's video and that its fingers and key bar do there what they do on frames.
 func RemoteDesktopVideoFromPhone(t *testing.T) {
-	if caps, err := codec.Encoders(); err != nil || len(caps) == 0 {
-		t.Skipf("no H.264 encoder here: %v", err)
-	}
-	if caps, err := codec.Decoders(); err != nil || len(caps) == 0 {
-		t.Skipf("no H.264 decoder here: %v", err)
-	}
+	needVideo(t)
 	screen := &fakeHostScreen{}
 	var sessions atomic.Int32
 	cover := &fakeCover{}
@@ -191,6 +246,15 @@ func RemoteDesktopVideoFromPhone(t *testing.T) {
 	if !app.RemoteDesktop.Sharp.GetUntracked() {
 		t.Fatal("the switch does nothing")
 	}
+
+	// Saving data is another wish for the same session: the pictures come at 20 a second at most.
+	ui.Press("id:remote-desktop-saving")
+	ui.WaitUntil(10*time.Second, func() bool {
+		ui.Advance(100 * time.Millisecond)
+		fps := app.RemoteDesktop.VideoStats.GetUntracked().FPS
+		return fps > 0 && fps <= 21
+	})
+	ui.Press("id:remote-desktop-saving")
 
 	// The host keeps its own displays dark while the user asks for it, until somebody there wants them back.
 	privacy := func(want state.RemotePrivacy) {
@@ -262,6 +326,20 @@ func RemoteDesktopVideoFromPhone(t *testing.T) {
 	f.Move(core.Point{X: mid.X + 40, Y: mid.Y})
 	waitHeld(t, ui, screen, remote.ButtonLeft)
 	f.Lift()
+
+	// As a trackpad the screen moves the pointer, and a tap clicks where that is.
+	ui.Press("id:remote-desktop-trackpad")
+	screen.clear(t, ui, app)
+	f = ui.Touch("id:session", mid)
+	f.Move(core.Point{X: mid.X + 60, Y: mid.Y + 20})
+	f.Lift()
+	moved := strings.TrimSuffix(screen.waitInput(t, ui, "move "), " held 0")
+	screen.clear(t, ui, app)
+	ui.Touch("id:session", core.Point{X: mid.X - 50, Y: mid.Y - 30}).Lift()
+	waitHeld(t, ui, screen, remote.ButtonLeft)
+	if all := screen.all(); !slices.Contains(all, moved+" held 1") {
+		t.Fatalf("a tap clicked at %q, away from the pointer at %q", all, moved)
+	}
 
 	// The key bar types text and sends shortcuts with a held modifier.
 	ui.Press("id:remote-desktop-keyboard")
