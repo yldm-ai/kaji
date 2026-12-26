@@ -4,7 +4,9 @@ package navigation
 
 import (
 	"context"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +22,7 @@ func SidebarDetails(t *testing.T) {
 	app := f.app
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	for _, args := range [][]string{{"init", "-q", "-b", "fix/totals-with-discount"}, {"-c", "user.name=Mira Chen", "-c", "user.email=mira@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "start"}} {
+	for _, args := range [][]string{{"init", "-q", "-b", "fix/totals-with-discount"}, {"-c", "user.name=Mira Chen", "-c", "user.email=mira@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "start"}, {"branch", "main"}, {"-c", "user.name=Mira Chen", "-c", "user.email=mira@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "fix"}} {
 		if out, err := exec.CommandContext(ctx, "git", append([]string{"-C", f.dir}, args...)...).CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v %s", args, err, out)
 		}
@@ -40,6 +42,8 @@ func SidebarDetails(t *testing.T) {
 		a := f.st.Session(res.Session.ID)
 		return a != nil && a.LastAssistantText != ""
 	})
+	// Its commit is not merged yet, which the row marks.
+	app.WaitFor("id:ws-unmerged-"+id, 8*time.Second)
 	app.Settle()
 	app.Screenshot("sidebar-details/01-row")
 
@@ -49,7 +53,7 @@ func SidebarDetails(t *testing.T) {
 	app.WaitFor(card, 5*time.Second)
 	app.Advance(time.Second)
 	app.WaitFor(card+" >> text:"+title, 3*time.Second)
-	for id, want := range map[string]string{"ws-card-model": "kaji", "ws-card-branch": "fix/totals-with-discount", "ws-card-said": "", "ws-card-status": ""} {
+	for id, want := range map[string]string{"ws-card-model": "kaji", "ws-card-branch": "fix/totals-with-discount", "ws-card-unmerged": "1 commit not in main yet", "ws-card-said": "", "ws-card-status": ""} {
 		if got := app.Find("id:" + id).Text; got == "" || !strings.Contains(strings.ToLower(got), want) {
 			t.Fatalf("%s says %q, want %q in it", id, got, want)
 		}
@@ -100,4 +104,14 @@ func SidebarDetails(t *testing.T) {
 	if c.Origin.X < r.Origin.X+r.Size.Width-core.Points(1) {
 		t.Fatalf("the card at %v covers the row at %v", c, r)
 	}
+
+	// The mark goes once the base branch has the commit.
+	if out, err := exec.CommandContext(ctx, "git", "-C", f.dir, "branch", "-f", "main", "HEAD").CombinedOutput(); err != nil {
+		t.Fatalf("git branch: %v %s", err, out)
+	}
+	// The folder was open before it became a repository, so the daemon watches its files and not its branches.
+	if err := os.WriteFile(filepath.Join(f.dir, "notes.md"), []byte("Totals\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitForGone("id:ws-unmerged-"+id, 15*time.Second)
 }
