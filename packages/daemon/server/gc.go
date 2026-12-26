@@ -87,6 +87,9 @@ func (g *collector) lastFreed() *protocol.GCSummary {
 func (d *Daemon) gcStatus() protocol.GCStatus {
 	g := d.gc
 	cfg := d.cfgMgr.Config().GC
+	if g == nil {
+		return protocol.GCStatus{Auto: cfg.Auto}
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	st := protocol.GCStatus{Auto: cfg.Auto, Running: g.running, LastRunAt: g.record.LastRunAt, Errors: g.record.Errors, LastFreed: g.record.LastFreed, TotalFreedBytes: g.record.TotalFreedBytes}
