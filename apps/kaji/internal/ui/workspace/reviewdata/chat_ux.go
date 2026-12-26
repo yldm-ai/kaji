@@ -91,6 +91,11 @@ func ReplyImage(cx *core.Scope, app *state.AppState, img textview.Image) core.No
 	return LinkedImage(cx, app, img, remote, rel)
 }
 
+// OpenReplyImage shows a picture of a reply large, with the other pictures of session sessionID.
+func OpenReplyImage(app *state.AppState, sessionID string, img textview.Image) {
+	app.OpenConversationPicture(sessionID, state.LinkedPicture(img.Src, img.Alt, "", app.PictureDirectory(sessionID)))
+}
+
 // LinkedImage shows img from the URL remote, or else from the workspace file rel. The text view around it already names it by its alternative text.
 func LinkedImage(cx *core.Scope, app *state.AppState, img textview.Image, remote, rel string) core.Node {
 	ws := app.SelectedWorkspace()

@@ -158,6 +158,8 @@ type ShellUIState struct {
 	SnoozeCustomWS       *core.Signal[string]
 	// SendLaterSession is the session whose composer's message gets a custom time in the open dialog, "" while it is closed.
 	SendLaterSession *core.Signal[string]
+	// LoopDraft is the loop the open dialog sets up, its SessionID "" while the dialog is closed.
+	LoopDraft *core.Signal[LoopDraft]
 	// SidebarFrozen is the sidebar layout held while a FreezeReason is on (FreezeSidebar), nil otherwise; freezeHeld is the reasons on, and frozenView what the sidebar showed when the layout was taken (sidebarView).
 	SidebarFrozen *core.Signal[[]SidebarSection]
 	freezeHeld    FreezeReason
@@ -179,10 +181,14 @@ type ShellUIState struct {
 	HostsOpen   *core.Signal[bool]
 	ComposeOpen *core.Signal[bool]
 	ComposeTo   *core.Signal[ComposeTarget]
+	// ComposeDictate has that page start listening once it is known who the text goes to.
+	ComposeDictate *core.Signal[bool]
 	// StaffID is the contact whose page shows under NavStudio in the compact layout (OpenContact), "" for none.
 	StaffID *core.Signal[string]
 	// Studio is the company state the compact layout's pages share (StudioFor), nil on a wide window.
 	Studio *core.Signal[*StudioState]
+	// PhoneColumns is set while the compact layout is wide enough to keep the tabs beside the pages they push.
+	PhoneColumns *core.Signal[bool]
 	// phoneTab, phoneRoutes and phoneDetail are the compact layout's root tab, the pages over it and the detail page on top (watchPhone). phoneTab tells of the tab chosen again too, which scrolls its page to the top.
 	phoneTab    *core.Signal[MobileTab]
 	phoneRoutes *core.Signal[[]PhoneRoute]
@@ -277,6 +283,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		SidebarSnoozeMenu:         core.NewSignal(cx, ""),
 		SnoozeCustomWS:            core.NewSignal(cx, ""),
 		SendLaterSession:          core.NewSignal(cx, ""),
+		LoopDraft:                 core.NewSignal(cx, LoopDraft{}),
 		FocusAttentionSlot:        core.NewSignal(cx, false),
 		FocusComposer:             core.NewSignal(cx, false),
 		StepPrompt:                core.NewSignal(cx, PromptStep{}),
@@ -287,8 +294,10 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		ComposeOpen:               core.NewSignal(cx, false),
 		StaffID:                   core.NewSignal(cx, ""),
 		ComposeTo:                 core.NewSignal(cx, ComposeTarget{}),
+		ComposeDictate:            core.NewSignal(cx, false),
 		Studio:                    core.NewSignal[*StudioState](cx, nil),
 		phoneTab:                  core.NewSignalFunc(cx, MobileTabControl, nil),
+		PhoneColumns:              core.NewSignal(cx, false),
 		phoneRoutes:               core.NewSignalFunc(cx, []PhoneRoute(nil), slices.Equal[[]PhoneRoute]),
 		FindInThread:              core.NewSignal(cx, false),
 		phoneDetail:               core.NewSignal(cx, PhoneRoute{}),
