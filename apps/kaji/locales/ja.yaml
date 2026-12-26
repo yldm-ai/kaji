@@ -800,6 +800,8 @@ scriptsOpenBrowser:
   message: "{address} をブラウザで開く"
 sidebarScriptsRunning:
   message: "実行中: {names}"
+sidebarUnmerged:
+  message: "{count, plural, other {{base} に未マージのコミット # 件}}"
 scriptsConfigure:
   message: セッションに設定してもらう
 scriptsConfigFailed:
@@ -1494,6 +1496,20 @@ rewindModeBoth:
   message: 会話とファイルの両方
 rewindConfirmBtn:
   message: 巻き戻しを実行
+rewindFilesChange:
+  message: "{count, plural, other {# ファイルが元に戻ります}}"
+rewindFilesNone:
+  message: "変わるファイルはありません"
+rewindFilesKept:
+  message: "{count, plural, other {その後に作られた # ファイルは残ります}}"
+rewindFilesMore:
+  message: "ほか {count} 件"
+rewindFileRestored:
+  message: "復元"
+rewindFilesNoCheckpoint:
+  message: "ファイルは戻せません: このメッセージのチェックポイントがありません"
+rewindFilesInsideTurn:
+  message: "ファイルは戻せません: 実行中のターンに送られたメッセージです"
 rewindDoneConversation:
   message: "会話を巻き戻しました"
 rewindDoneFiles:
@@ -1699,7 +1715,9 @@ workspaceRestoredPartial:
 chatFindPlaceholder:
   message: 会話内を検索…
 chatExportMarkdown:
-  message: 会話を Markdown でエクスポート
+  message: 会話を Markdown でコピー
+chatSaveFile:
+  message: 会話をファイルに保存…
 chatExportedToast:
   message: 会話の Markdown をクリップボードにコピーしました
 visualExpand:
@@ -2627,6 +2645,10 @@ boardModel:
   message: モデル
 boardBaseBranch:
   message: ベースブランチ
+boardPause:
+  message: "自動で開始しない時間帯"
+boardPausedUntil:
+  message: "{time} まで停止中"
 boardArchiveOnAccept:
   message: カードの承認時にワークスペースをアーカイブ
 boardGithubProject:
@@ -2645,6 +2667,26 @@ boardCardAddToProject:
   message: "GitHub プロジェクトに追加"
 boardCardByHand:
   message: "手動で開始"
+boardIssues:
+  message: "リポジトリの Issue を取り込む"
+boardIssuesLabel:
+  message: "このラベルが付いたものだけ"
+boardIssuesWrite:
+  message: "カードの完了時に Issue を閉じ、カードから Issue を作成できるようにする"
+boardIssuesSync:
+  message: "新しい Issue を確認"
+boardIssuesFailed:
+  message: "Issue を同期できませんでした: {error}"
+boardIssuesMore:
+  message: "新しい未解決の Issue だけを取り込みました。ラベルで絞り込めます。"
+boardCardClosesIssue:
+  message: "完了すると {issue} を閉じます"
+boardCardClosingIssue:
+  message: "{issue} を閉じています…"
+boardCardNewIssue:
+  message: "Issue を作成"
+boardCardNewIssueAsk:
+  message: "このカードのタイトルと本文は、リポジトリを見られる全員に公開されます。"
 sidebarActiveFirst:
   message: アクティブ優先
 sidebarHideAutomation:
@@ -2783,6 +2825,8 @@ mcpSigningIn:
   message: "ブラウザーで開いたページでサインインしてください"
 mcpTesting:
   message: "テスト中…"
+mcpTools:
+  message: "ツール"
 mcpWorks:
   message: "動作しています。ツール {count} 個"
 mcpFind:
@@ -3475,6 +3519,8 @@ connAnyTLSCertificate:
   message: "AnyTLS サーバーの証明書は信頼されていません。自分のサーバーの証明書であれば、このフィンガープリントでパソコンを追加し直してください：{fingerprint}"
 connLocalNetworkDenied:
   message: "ローカルネットワークへのアクセスがないため {host} に接続できません。「設定 > プライバシーとセキュリティ > ローカルネットワーク」で Kaji をオンにしてください。"
+sideChatAllowChanges:
+  message: "変更を許可"
 sideChatAwaitingInput:
   message: "サイドチャットがあなたの回答を待っています"
 sessionSplitOpen:
@@ -3959,6 +4005,10 @@ metadataRecaps:
   message: "戻ったときの要約"
 metadataRecapsHint:
   message: "5分以上動きのなかったセッションを開くと、現在の状況を1〜2文で示します"
+metadataSuggestReplies:
+  message: "返信を提案"
+metadataSuggestRepliesHint:
+  message: "表示中のセッションのターンが終わるたびに、送りたくなりそうな返信を最大 3 つ示します。毎回小さなリクエストを使います。選んで送るのは自分です。"
 metadataTitlesFollow:
   message: "タイトルを会話に合わせる"
 metadataTitlesFollowHint:
@@ -4461,6 +4511,12 @@ settingsProxyPasswordSaved:
   message: "パスワードはホストに保存されています。"
 settingsProxyBypass:
   message: "直接接続するホスト"
+settingsProxyConnection:
+  message: "接続"
+settingsProxyWorks:
+  message: "{host} が {ms} ミリ秒で応答"
+settingsProxyWorksFrom:
+  message: "{host} が {ms} ミリ秒で応答。送信元は {exit}"
 settingsHostPressure:
   message: "リソース警告"
 settingsHostPressureDetail:
@@ -4671,6 +4727,38 @@ clusterRollBackTitle:
   message: "v{version} に戻しますか？"
 clusterRollBackText:
   message: "ロードバランサーがすべての作業を前のバージョンへ移し、自動更新は現在のバージョンをスキップします。セッション、ターミナル、スクリプトは動き続けますが、データベースは新しいバージョンが変更した状態のままです。"
+daemonStorage:
+  message: "ストレージ"
+daemonStorageShow:
+  message: "使用量を表示"
+storageConversations:
+  message: "会話"
+storageSearch:
+  message: "検索インデックス"
+storageDatabase:
+  message: "データベースのその他"
+storageCopies:
+  message: "データベースのコピー"
+storageVersions:
+  message: "デーモンのバージョン"
+storageProjects:
+  message: "クローンしたプロジェクト"
+storageBots:
+  message: "ボット"
+storageModels:
+  message: "ローカルモデル"
+storageOther:
+  message: "その他"
+storageTotal:
+  message: "合計"
+storageFree:
+  message: "ディスクの空き"
+storageAtLeast:
+  message: "{size} 以上"
+storageTidy:
+  message: "{size} を解放"
+storageTidied:
+  message: "{size} を解放しました"
 daemonLogs:
   message: "ログ"
 daemonViewLogs:
@@ -5215,6 +5303,8 @@ quickRepliesEdit:
   message: "クイック返信を編集…"
 quickRepliesHint:
   message: "1 行に 1 つずつ入力します。空にすると標準の返信に戻ります。"
+suggestedReplies:
+  message: "返信の提案"
 quickReplyContinue:
   message: "続けて"
 quickReplyGoAhead:
@@ -5501,6 +5591,32 @@ goalNeedsSession:
   message: ゴールを設定するセッションを選択してください
 goalNoAttachments:
   message: /goal には添付ファイルを付けられません
+loopTitle:
+  message: "プロンプトを繰り返す"
+loopFor:
+  message: "最長"
+loopStart:
+  message: "ループを開始"
+loopStop:
+  message: "ループを停止"
+loopRuns:
+  message: "{count} 回実行"
+loopRunsOf:
+  message: "{max} 回中 {done} 回実行"
+loopCount:
+  message: "ループ {count} 件"
+loopEnds:
+  message: "{time} に終了"
+loopUntil:
+  message: "「{condition}」まで"
+loopUntilExample:
+  message: "デプロイが公開された"
+loopNeedsSession:
+  message: "プロンプトを繰り返すセッションを選択してください"
+loopNoAttachments:
+  message: "/loop には添付ファイルを付けられません"
+schedulesUntil:
+  message: "終了条件"
 goalCommandUsage:
   message: "/goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します"
 usageDurationDaysHours:
@@ -6132,6 +6248,12 @@ botsConnectorAllow:
   message: "許可"
 botsChatTokenRefused:
   message: "{service} がトークンを拒否しました。"
+botsChatAppRefused:
+  message: "{service} が App ID またはシークレットを受け付けませんでした。"
+botsFeishuNeeds:
+  message: "開発者コンソールでアプリに必要なもの：ボット、公開済みのバージョン、権限 im:message.p2p_msg:readonly・im:message.group_at_msg:readonly・im:message:send_as_bot、長時間接続で受け取るイベント im.message.receive_v1。"
+botsDingtalkNeeds:
+  message: "開発者コンソールでアプリに必要なもの：Stream モードのロボットと公開済みのバージョン。"
 botsChatTaken:
   message: "別のプログラムがこのボットのメッセージを受信しています。"
 botsAccessPrincipalPlaceholder:
@@ -6476,6 +6598,10 @@ chatJumpToLatest:
   message: 最新へ移動
 chatUnreadLine:
   message: ここから未読
+chatDayToday:
+  message: 今日
+chatDayYesterday:
+  message: 昨日
 messageCopied:
   message: "メッセージをコピーしました"
 messageEdit:

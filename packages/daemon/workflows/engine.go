@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -903,8 +904,12 @@ func (e *Engine) runStep(
 
 	switch step.Kind {
 	case "shell":
-		cmdStr := interpolate(step.Command, vars, outputs, exitCodes)
-		out, err := runShell(stepCtx, shellCommand(stepCtx, cmdStr, cwd))
+		cmdStr, env, err := renderShell(step.Command, &evalContext{vars: vars, outputs: outputs, exitCodes: exitCodes})
+		if err != nil {
+			sr.ExitCode = 1
+			return finish("failed", err)
+		}
+		out, err := runShell(stepCtx, shellCommand(stepCtx, cmdStr, cwd, env))
 		sr.Output = out
 		if err != nil {
 			if ee, ok := err.(*exec.ExitError); ok {
@@ -1044,10 +1049,13 @@ func (e *Engine) runStep(
 	}
 }
 
-// shellCommand prepares a shell step in its own process group, so that the end of ctx stops everything the command started.
-func shellCommand(ctx context.Context, command, cwd string) *exec.Cmd {
+// shellCommand prepares a shell step in its own process group, so that the end of ctx stops everything the command started. env comes on top of the daemon's own.
+func shellCommand(ctx context.Context, command, cwd string, env []string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "sh", "-c", command)
 	cmd.Dir = cwd
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	providers.IsolateProcessGroup(cmd)
 	cmd.Cancel = func() error {
 		providers.KillProcessGroup(cmd)
