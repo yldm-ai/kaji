@@ -44,6 +44,11 @@ func (s *AppState) SpeakText(text string) { s.readAloud(spokenElse, text) }
 
 // readAloud speaks text on the device the app runs on, part by part: in the voice of the service the user set up on the host, or else in the device's own voice, which keeps the text on the device.
 func (s *AppState) readAloud(key, text string) {
+	if s.Call.active() {
+		// The call would take what it hears for the user's words.
+		s.NotifyInfo(locales.CallHasMicrophone(s.Scope))
+		return
+	}
 	s.StopAudioPlayback()
 	parts := chatview.Spoken(text)
 	if len(parts) == 0 {
