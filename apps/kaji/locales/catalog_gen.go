@@ -1928,6 +1928,8 @@ const (
 	textTerminalCursorBar
 	textTerminalCursorUnderline
 	textTerminalCursorBlink
+	textTerminalContrast
+	textTerminalContrastOff
 	textTerminalImport
 	textTerminalImportDetail
 	textSettingsShowWorkspaceTabs
@@ -6039,6 +6041,8 @@ var keyOfText = [numTexts]string{
 	"terminalCursorBar",
 	"terminalCursorUnderline",
 	"terminalCursorBlink",
+	"terminalContrast",
+	"terminalContrastOff",
 	"terminalImport",
 	"terminalImportDetail",
 	"settingsShowWorkspaceTabs",
@@ -10148,6 +10152,8 @@ Block
 Bar
 Underline
 Blinking cursor
+Minimum contrast
+As programs choose
 Import from another terminal
 Takes its font, cursor and, from Ghostty, its theme
 Workspace tabs
@@ -14257,6 +14263,8 @@ Kaji
 縦棒
 下線
 カーソルを点滅
+最小コントラスト
+プログラムのまま
 ほかのターミナルから読み込む
 フォントとカーソル、Ghostty ではテーマも読み込みます
 ワークスペースのタブ
@@ -18366,6 +18374,8 @@ Kaji
 竖线
 下划线
 光标闪烁
+最小对比度
+保持程序的颜色
 从其他终端导入
 导入字体和光标；Ghostty 还会导入配色
 工作区标签行
@@ -32811,6 +32821,20 @@ func TerminalCursorBlink(cx *core.Scope) string { return textFor(cx, textTermina
 
 // TerminalCursorBlink is the package's TerminalCursorBlink in the language of msgs.
 func (msgs Messages) TerminalCursorBlink() string { return msgs.text(textTerminalCursorBlink) }
+
+// TerminalContrast says "Minimum contrast"
+// in the language the app shows under cx.
+func TerminalContrast(cx *core.Scope) string { return textFor(cx, textTerminalContrast) }
+
+// TerminalContrast is the package's TerminalContrast in the language of msgs.
+func (msgs Messages) TerminalContrast() string { return msgs.text(textTerminalContrast) }
+
+// TerminalContrastOff says "As programs choose"
+// in the language the app shows under cx.
+func TerminalContrastOff(cx *core.Scope) string { return textFor(cx, textTerminalContrastOff) }
+
+// TerminalContrastOff is the package's TerminalContrastOff in the language of msgs.
+func (msgs Messages) TerminalContrastOff() string { return msgs.text(textTerminalContrastOff) }
 
 // TerminalImport says "Import from another terminal"
 // in the language the app shows under cx.
