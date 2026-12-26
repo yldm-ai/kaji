@@ -4383,6 +4383,7 @@ const (
 	textRemoteDesktopClipEmpty
 	textRemoteDesktopFull
 	textRemoteDesktopFullLeave
+	textRemoteDesktopSaving
 	textRemoteDesktopSound
 	textRemoteDesktopSharp
 	textRemoteDesktopPrivate
@@ -8484,6 +8485,7 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopClipEmpty",
 	"remoteDesktopFull",
 	"remoteDesktopFullLeave",
+	"remoteDesktopSaving",
 	"remoteDesktopSound",
 	"remoteDesktopSharp",
 	"remoteDesktopPrivate",
@@ -12583,6 +12585,7 @@ Copied
 There is no text or picture on this clipboard
 Full screen
 Leave full screen
+Use less data
 Sound
 Stay sharp on a slow connection
 Hide the screen at the computer
@@ -16682,6 +16685,7 @@ URL をコピー
 このクリップボードにはテキストも画像もありません
 全画面
 全画面を終了
+データ通信量を減らす
 サウンド
 回線が遅くても鮮明さを保つ
 相手のコンピュータの画面を隠す
@@ -20781,6 +20785,7 @@ Webhook 地址
 本机剪贴板里没有文字或图片
 全屏
 退出全屏
+节省流量
 声音
 网络慢时保持清晰
 遮住那台电脑的屏幕
@@ -72703,6 +72708,13 @@ func RemoteDesktopFullLeave(cx *core.Scope) string { return textFor(cx, textRemo
 
 // RemoteDesktopFullLeave is the package's RemoteDesktopFullLeave in the language of msgs.
 func (msgs Messages) RemoteDesktopFullLeave() string { return msgs.text(textRemoteDesktopFullLeave) }
+
+// RemoteDesktopSaving says "Use less data"
+// in the language the app shows under cx.
+func RemoteDesktopSaving(cx *core.Scope) string { return textFor(cx, textRemoteDesktopSaving) }
+
+// RemoteDesktopSaving is the package's RemoteDesktopSaving in the language of msgs.
+func (msgs Messages) RemoteDesktopSaving() string { return msgs.text(textRemoteDesktopSaving) }
 
 // RemoteDesktopSound says "Sound"
 // in the language the app shows under cx.

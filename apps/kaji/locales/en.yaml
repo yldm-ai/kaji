@@ -6865,6 +6865,8 @@ remoteDesktopFull:
   message: "Full screen"
 remoteDesktopFullLeave:
   message: "Leave full screen"
+remoteDesktopSaving:
+  message: "Use less data"
 remoteDesktopSound:
   message: "Sound"
 remoteDesktopSharp:
