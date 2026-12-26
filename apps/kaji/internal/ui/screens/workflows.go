@@ -115,10 +115,11 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		editingID.Set(id)
 	}
 
+	saving := core.NewSignal(cx, false)
 	saveWorkflow := func() {
 		cl := app.Client()
 		src := strings.TrimSpace(yamlDraft.GetUntracked())
-		if cl == nil || src == "" {
+		if cl == nil || src == "" || saving.GetUntracked() {
 			return
 		}
 		cwd := ""
@@ -126,11 +127,13 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			cwd = ws.Cwd
 		}
 		id := editingID.GetUntracked()
+		saving.Set(true)
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			wf, err := cl.SaveWorkflow(ctx, protocol.WorkflowSpec{ID: id, YAMLSource: src, Cwd: cwd})
 			app.Scope.Post(func() {
+				saving.Set(false)
 				if err != nil {
 					app.NotifyError(err.Error())
 					return
@@ -282,6 +285,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																		Icon:     lucide.Save,
 																		Variant:  ui.ButtonPrimary,
 																		Size:     ui.SizeSmall,
+																		Busy:     saving.Get,
 																		OnPress:  saveWorkflow,
 																	},
 																},
@@ -438,7 +442,9 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																									go func() {
 																										ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 																										defer cancel()
-																										_ = cl.CancelWorkflowRun(ctx, runID)
+																										if err := cl.CancelWorkflowRun(ctx, runID); err != nil {
+																											app.Scope.Post(func() { app.NotifyError(err.Error()) })
+																										}
 																									}()
 																								},
 																							}

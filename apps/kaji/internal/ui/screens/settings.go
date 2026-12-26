@@ -1264,12 +1264,15 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 									AlignItems:     core.AlignCenter,
 									JustifyContent: core.JustifyCenter,
 								}
-								detail := p.Description
-								if p.BinaryPath != "" {
-									detail = tildePath(p.BinaryPath)
-									if p.Version != "" {
-										detail += " · " + p.Version
+								detail := func() string {
+									p := item()
+									if p.BinaryPath == "" {
+										return p.Description
 									}
+									if p.Version != "" {
+										return tildePath(p.BinaryPath) + " · " + p.Version
+									}
+									return tildePath(p.BinaryPath)
 								}
 								updateBadge := core.Show{
 									When: func() bool { return item().UpdateAvailable },
@@ -1377,9 +1380,9 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 											},
 											Else: func(cx *core.Scope) core.Node {
 												return motion.FormRow{
-													Leading: leading,
-													Title:   p.Label,
-													Detail:  detail,
+													Leading:    leading,
+													TitleFunc:  func() string { return item().Label },
+													DetailFunc: detail,
 													Control: core.View{
 														Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 														Children: []core.Node{updateBadge, installBtn, detailBtn, configBtn, statusSlot},
