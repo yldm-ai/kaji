@@ -336,6 +336,14 @@ func filesSheet(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// perWorkspace builds a tool again for every workspace chosen, so what was typed or loaded for one never shows, or is sent, for another.
+func perWorkspace(app *state.AppState, build func(*core.Scope, *state.AppState) core.Node) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		app.SelectedWorkspaceID.Get()
+		return core.Untracked(cx, func() core.Node { return build(cx, app) })
+	})
+}
+
 // toolPane is one of the workspace's tools. The chats keep a conversation of their own.
 func toolPane(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.Node {
 	switch kind {
@@ -346,11 +354,11 @@ func toolPane(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.Nod
 	case state.PaneDiff:
 		return repositoriesOr(cx, app, "pane-diff", diffPane)
 	case state.PaneGit:
-		return repositoriesOr(cx, app, "pane-git", gitPane)
+		return repositoriesOr(cx, app, "pane-git", func(_ *core.Scope, app *state.AppState) core.Node { return perWorkspace(app, gitPane) })
 	case state.PaneBrowser:
 		return BrowserPane(cx, app)
 	case state.PaneScripts:
-		return scriptsPane(cx, app)
+		return perWorkspace(app, scriptsPane)
 	case state.PaneDeploy:
 		return workspace.DeployPane(cx, app)
 	case state.PaneCanvas:

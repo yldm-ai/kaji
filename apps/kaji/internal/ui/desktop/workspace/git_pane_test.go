@@ -1,0 +1,154 @@
+//go:build !js
+
+package workspace
+
+import (
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+func gitPage(cx *core.Scope, app *state.AppState) core.Node {
+	return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{toolPane(cx, app, state.PaneGit), ui.Toasts{Toaster: app.Toasts}}}
+}
+
+// startTwoWorkspaces is page on the workspace w of a host that has a second one, x, in another folder.
+func startTwoWorkspaces(t *testing.T, page func(*core.Scope, *state.AppState) core.Node) (liveScene, *recordingHost) {
+	t.Helper()
+	s, host := startLive(t, page)
+	s.state.Workspaces.Update(func(all []protocol.Workspace) []protocol.Workspace {
+		return append(all[:len(all):len(all)], protocol.Workspace{ID: "x", Title: "Another project", Cwd: "/other"})
+	})
+	s.Settle()
+	return s, host
+}
+
+func (s liveScene) selectWorkspace(id string) {
+	s.state.SelectedWorkspaceID.Set(id)
+	s.Settle()
+}
+
+// TestGitPaneKeepsToItsWorkspace has both workspaces show the Git pane, so choosing the other one does not take the pane away.
+func TestGitPaneKeepsToItsWorkspace(t *testing.T) {
+	s, host := startTwoWorkspaces(t, gitPage)
+	host.answer(protocol.MsgForgePRListReq, []protocol.PullRequestInfo{{Number: 7, Title: "Fix the login", State: "open", HeadBranch: "fix/login"}})
+	s.Press("id:git-open-prs-btn")
+	s.WaitFor("id:btn-pr-checkout-7", 3*time.Second)
+	s.Press("id:git-new-branch-btn")
+	s.WaitFor("id:git-new-branch-input", 3*time.Second)
+	s.Type("id:git-new-branch-input", "feat/login")
+	s.state.Ship.PRFormOpen.Set(true)
+	s.WaitFor("id:git-pr-title", 3*time.Second)
+	s.Type("id:git-pr-title", "Fix the login")
+	s.Settle()
+
+	s.selectWorkspace("x")
+	if s.Exists("id:btn-pr-checkout-7") {
+		t.Error("the pull requests of the first project can be checked out in the second")
+	}
+	if s.Exists("id:git-new-branch-input") {
+		t.Error("the branch being named for the first project is offered in the second")
+	}
+	s.state.Ship.PRFormOpen.Set(true)
+	s.WaitFor("id:git-pr-title", 3*time.Second)
+	if got := s.Find("id:git-pr-title").Text; got != "" {
+		t.Errorf("the pull request of the second project is titled %q", got)
+	}
+}
+
+// TestPullRequestClosesOnlyItsOwnForm opens the form of another workspace while the first one's pull request is still being created.
+func TestPullRequestClosesOnlyItsOwnForm(t *testing.T) {
+	s, host := startTwoWorkspaces(t, gitPage)
+	host.hold(protocol.MsgCheckoutPRCreateReq)
+	s.state.Ship.PRFormOpen.Set(true)
+	s.WaitFor("id:git-pr-submit", 3*time.Second)
+	s.Press("id:git-pr-submit")
+	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgCheckoutPRCreateReq) == 1 })
+
+	s.selectWorkspace("x")
+	s.state.Ship.PRFormOpen.Set(true)
+	s.WaitFor("id:git-pr-title", 3*time.Second)
+	s.Type("id:git-pr-title", "Speed up the build")
+	host.release(protocol.MsgCheckoutPRCreateReq, 0, protocol.PullRequestInfo{Number: 7})
+	s.WaitFor("text:Created pull request", 3*time.Second)
+	s.Settle()
+	if !s.Exists("id:git-pr-title") || s.Find("id:git-pr-title").Text != "Speed up the build" {
+		t.Error("the first workspace's pull request closed the form of the second")
+	}
+}
+
+// TestCheckShowsItsOwnLog opens a second failed check before the host has answered for the first, whose answer then comes last.
+func TestCheckShowsItsOwnLog(t *testing.T) {
+	s, host := startLive(t, gitPage)
+	host.hold(protocol.MsgCheckoutCheckDetailsReq)
+	host.answer(protocol.MsgPullRequestTimelineReq, protocol.PullRequestTimelineResponse{})
+	s.state.CheckoutStatus.Set(&protocol.CheckoutStatus{Cwd: "/work", IsGitRepo: true, Branch: "fix", PullRequest: &protocol.PullRequestInfo{Number: 7, Title: "Fix the login", State: "open", Checks: []protocol.CICheck{{Name: "lint", Conclusion: "failure"}, {Name: "unit", Conclusion: "failure"}}}})
+	open := func(name string, n int) {
+		t.Helper()
+		s.WaitFor("text:"+name, 3*time.Second)
+		s.Press("text:" + name)
+		s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgCheckoutCheckDetailsReq) == n })
+		s.WaitFor("id:git-check-details-dialog", 3*time.Second)
+	}
+	open("lint", 1)
+	s.Back()
+	s.WaitForGone("id:git-check-details-dialog", 3*time.Second)
+	open("unit", 2)
+
+	host.release(protocol.MsgCheckoutCheckDetailsReq, 1, protocol.CheckDetails{Name: "unit", FailedJobs: []protocol.CheckFailedJob{{JobID: 2, Name: "unit job"}}})
+	s.WaitFor("id:git-check-job-2", 3*time.Second)
+	host.release(protocol.MsgCheckoutCheckDetailsReq, 0, protocol.CheckDetails{Name: "lint", FailedJobs: []protocol.CheckFailedJob{{JobID: 1, Name: "lint job"}}})
+	// This request goes out after the late answer, so once it has been answered the late one has arrived too.
+	if _, err := s.state.Client().PullRequestTimeline(t.Context(), "/work", 7); err != nil {
+		t.Fatal(err)
+	}
+	s.Settle()
+	if s.Exists("id:git-check-job-1") || !s.Exists("id:git-check-job-2") {
+		t.Error("the unit check shows the log of the lint check")
+	}
+}
+
+// TestBranchNameOutlivesARefusal has the host refuse the branch, as git does for a name that is taken.
+func TestBranchNameOutlivesARefusal(t *testing.T) {
+	s, host := startLive(t, gitPage)
+	s.state.CheckoutStatus.Set(&protocol.CheckoutStatus{Cwd: "/work", IsGitRepo: true, Branch: "fix"})
+	s.Settle()
+	refused := func(input, name, kind string) {
+		t.Helper()
+		s.WaitFor("id:"+input, 3*time.Second)
+		s.Clear("id:" + input)
+		s.Type("id:"+input, name)
+		// The page itself says which of its loads the host refused.
+		s.state.Toasts.DismissAll()
+		s.Settle()
+		before := len(s.Query("text:refused"))
+		s.Submit("id:" + input)
+		s.WaitUntil(3*time.Second, func() bool { return host.count(kind) == 1 })
+		s.WaitUntil(3*time.Second, func() bool { return len(s.Query("text:refused")) > before })
+		s.Settle()
+		if !s.Exists("id:"+input) || s.Find("id:"+input).Text != name {
+			t.Errorf("%s lost the name the host refused", input)
+		}
+	}
+	s.Press("id:git-new-branch-btn")
+	refused("git-new-branch-input", "feat/login", protocol.MsgCheckoutSwitchReq)
+	s.state.Ship.RenameOpen.Set(true)
+	refused("git-rename-branch-input", "feat/session", protocol.MsgCheckoutRenameBranchReq)
+}
+
+// TestScriptsPaneKeepsToItsWorkspace types a variable for one workspace and then chooses the other.
+func TestScriptsPaneKeepsToItsWorkspace(t *testing.T) {
+	s, _ := startTwoWorkspaces(t, func(cx *core.Scope, app *state.AppState) core.Node { return toolPane(cx, app, state.PaneScripts) })
+	s.WaitFor("id:ws-env-key-input", 3*time.Second)
+	s.Type("id:ws-env-key-input", "API_URL")
+	s.Type("id:ws-env-val-input", "https://staging.example")
+	s.selectWorkspace("x")
+	s.WaitFor("id:ws-env-key-input", 3*time.Second)
+	if key, val := s.Find("id:ws-env-key-input").Text, s.Find("id:ws-env-val-input").Text; key != "" || val != "" {
+		t.Errorf("the second workspace is about to get %s=%s", key, val)
+	}
+}

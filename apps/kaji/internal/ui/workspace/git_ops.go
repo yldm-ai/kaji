@@ -41,6 +41,10 @@ type GitOps struct {
 	timeline     *core.Signal[[]protocol.PullRequestTimelineItem]
 	// ship holds the session-driven Ship and Restack actions (see git_ship.go).
 	Ship *shipOps
+	// Renaming is a new branch name on its way to the host.
+	Renaming *core.Signal[bool]
+	// checkSeq counts the checks opened, so the log of one opened earlier does not replace a later one's.
+	checkSeq int
 	// commitSeq counts the commits chosen, so the diff of one chosen earlier does not replace a later one's.
 	commitSeq int
 	// commitLoads holds the paths of the commit's files being loaded on request.
@@ -54,6 +58,7 @@ func NewGitOps(cx *core.Scope, app *state.AppState, refresh func(), selection *u
 		ShowRename:   app.Ship.RenameOpen,
 		RenameText:   core.NewSignal(cx, ""),
 		commit:       core.NewSignal(cx, ""),
+		Renaming:     core.NewSignal(cx, false),
 		commitDiff:   core.NewSignal[*protocol.CommitDiffResponse](cx, nil),
 		commitErr:    core.NewSignal(cx, ""),
 		commitLoads:  core.NewSignalFunc(cx, map[string]bool{}, nil),
@@ -335,12 +340,19 @@ func (g *GitOps) MergeFromBase(cx *core.Scope) {
 
 func (g *GitOps) RenameBranch(cx *core.Scope) {
 	name := strings.TrimSpace(g.RenameText.GetUntracked())
-	if name == "" {
+	if name == "" || g.Renaming.GetUntracked() || g.app.Client() == nil || g.app.SelectedWorkspace() == nil {
 		return
 	}
-	g.ShowRename.Set(false)
+	g.Renaming.Set(true)
 	g.run(cx, 30*time.Second, func(ctx context.Context, cl *client.Client, ws protocol.Workspace) error {
 		_, err := cl.RenameBranch(ctx, ws.Cwd, name)
+		g.app.Scope.Post(func() {
+			g.Renaming.Set(false)
+			// A refused name stays in the form, and another checkout may have opened the form since.
+			if err == nil && g.app.InCheckout(ws) {
+				g.ShowRename.Set(false)
+			}
+		})
 		return err
 	}, func() string { return locales.GitBranchRenamed(cx, name) })
 }
@@ -395,7 +407,8 @@ func (g *GitOps) OpenCheckDetails(check protocol.CICheck) {
 	if cl == nil || ws == nil {
 		return
 	}
-	cwd := ws.Cwd
+	g.checkSeq++
+	cwd, seq := ws.Cwd, g.checkSeq
 	g.CheckName.Set(check.Name)
 	g.CheckDetails.Set(&protocol.CheckDetails{Name: check.Name, URL: check.URL, Conclusion: check.Conclusion})
 	g.CheckLoading.Set(true)
@@ -405,6 +418,9 @@ func (g *GitOps) OpenCheckDetails(check protocol.CICheck) {
 		defer cancel()
 		details, err := cl.CheckDetails(ctx, protocol.CheckDetailsRequest{Cwd: cwd, Name: check.Name, URL: check.URL})
 		g.app.Scope.Post(func() {
+			if g.checkSeq != seq {
+				return
+			}
 			g.CheckLoading.Set(false)
 			if err != nil {
 				g.app.NotifyError(err.Error())
@@ -533,7 +549,7 @@ func (g *GitOps) RenameForm(cx *core.Scope) core.Node {
 						LabelFunc: func() string { return locales.GitRenameBranch(cx) },
 						Style:     core.Style{FlexGrow: 1, Height: core.Pt(28)},
 					},
-					motion.Action{TestID: "git-rename-branch-submit", TextFunc: func() string { return locales.ActionRename(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { g.RenameBranch(cx) }},
+					motion.Action{TestID: "git-rename-branch-submit", TextFunc: func() string { return locales.ActionRename(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, Busy: g.Renaming.Get, OnPress: func() { g.RenameBranch(cx) }},
 					motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { g.ShowRename.Set(false) }},
 				},
 			}

@@ -190,7 +190,7 @@ func branchMenu(cx *core.Scope, app *state.AppState) core.Node {
 								Checked: func() bool { st := app.CheckoutStatus.Get(); return st != nil && st.Branch == br },
 								OnSelect: func() {
 									open.Set(false)
-									app.SwitchWorkspaceBranch(br, false)
+									app.SwitchWorkspaceBranch(br, false, func(bool) {})
 								},
 							}
 						}),

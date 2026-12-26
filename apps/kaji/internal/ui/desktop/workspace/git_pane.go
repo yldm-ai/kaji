@@ -35,6 +35,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 	openPRs := core.NewSignalFunc(cx, []protocol.PullRequestInfo(nil), nil)
 	showNewBranch := core.NewSignal(cx, false)
 	newBranchName := core.NewSignal(cx, "")
+	creatingBranch := core.NewSignal(cx, false)
 	selection := ui.NewSelection(cx, false)
 	// isGitLab switches change-request wording to GitLab's "merge request".
 	isGitLab := func() bool {
@@ -72,13 +73,16 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 			defer cancel()
-			if prs, err := cl.ListGitHubPRs(ctx, ws.Cwd, "open"); err == nil {
-				app.Scope.Post(func() {
-					if app.InCheckout(*ws) {
-						openPRs.Set(prs)
-					}
-				})
-			}
+			prs, err := cl.ListGitHubPRs(ctx, ws.Cwd, "open")
+			app.Scope.Post(func() {
+				if err != nil {
+					app.NotifyError(err.Error())
+					return
+				}
+				if app.InCheckout(*ws) {
+					openPRs.Set(prs)
+				}
+			})
 		}()
 	}
 
@@ -277,19 +281,26 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						cl := app.Client()
 						ws := app.GitWorkspace()
 						name := strings.TrimSpace(newBranchName.GetUntracked())
-						if cl == nil || ws == nil || name == "" {
+						if cl == nil || ws == nil || name == "" || creatingBranch.GetUntracked() {
 							return
 						}
-						newBranchName.Set("")
-						showNewBranch.Set(false)
+						creatingBranch.Set(true)
 						go func() {
 							ctx, cancel := context.WithTimeout(context.Background(), state.GitSwitchTimeout)
 							defer cancel()
-							if err := cl.SwitchBranch(ctx, ws.Cwd, name, true); err != nil {
-								app.Scope.Post(func() { app.NotifyError(err.Error()) })
-								return
+							err := cl.SwitchBranch(ctx, ws.Cwd, name, true)
+							app.Scope.Post(func() {
+								creatingBranch.Set(false)
+								if err != nil {
+									app.NotifyError(err.Error())
+									return
+								}
+								newBranchName.Set("")
+								showNewBranch.Set(false)
+							})
+							if err == nil {
+								refresh()
 							}
-							refresh()
 						}()
 					}
 					return core.View{
@@ -317,6 +328,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 								TextFunc: func() string { return locales.ActionCreate(cx) },
 								Variant:  ui.ButtonPrimary,
 								Size:     ui.SizeSmall,
+								Busy:     creatingBranch.Get,
 								OnPress:  createBranch,
 							},
 							motion.Action{

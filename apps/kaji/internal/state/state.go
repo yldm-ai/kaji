@@ -2549,24 +2549,27 @@ const (
 	GitSwitchTimeout = 35 * time.Minute
 )
 
-// SwitchWorkspaceBranch checks out or creates a branch in the active workspace and refreshes Git state.
-func (s *AppState) SwitchWorkspaceBranch(branch string, create bool) {
+// SwitchWorkspaceBranch checks out or creates a branch in the active workspace and refreshes Git state. done hears whether it did, after a failure has been reported.
+func (s *AppState) SwitchWorkspaceBranch(branch string, create bool, done func(ok bool)) {
 	cl := s.Client()
 	ws := s.GitWorkspace()
 	branch = strings.TrimSpace(branch)
 	if cl == nil || ws == nil || branch == "" {
+		done(false)
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), GitSwitchTimeout)
 		defer cancel()
-		if err := cl.SwitchBranch(ctx, ws.Cwd, branch, create); err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
-			return
-		}
+		err := cl.SwitchBranch(ctx, ws.Cwd, branch, create)
 		s.Scope.Post(func() {
-			s.NotifyInfo(locales.GitBranchSwitched(s.Scope, branch))
-			s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+			if err != nil {
+				s.NotifyError(err.Error())
+			} else {
+				s.NotifyInfo(locales.GitBranchSwitched(s.Scope, branch))
+				s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+			}
+			done(err == nil)
 		})
 	}()
 }
