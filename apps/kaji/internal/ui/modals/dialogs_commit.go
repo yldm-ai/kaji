@@ -33,15 +33,27 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 	// at is the checkout the dialog opened in: its files, its message and the commit stay there.
 	var at protocol.Workspace
+	// visit counts the times the dialog opened: what one asked for is no answer to the next, which may be another checkout's.
+	visit := 0
+	// refused is the last commit that failed, so the dialog opens with its message and its choice of files again.
+	var refused struct {
+		workspace, cwd, message string
+		excluded                map[string]bool
+	}
+
 	// Opening the dialog lists the working tree's changes, all of them chosen.
 	cx.Effect(func() {
 		if !open.Get() {
 			return
 		}
 		cx.Untrack(func() {
+			visit++
+			now := visit
 			files.Set(nil)
 			excluded.Set(map[string]bool{})
 			message.Set("")
+			loading.Set(false)
+			generating.Set(false)
 			cl := app.Client()
 			ws := app.GitWorkspace()
 			if cl == nil || ws == nil {
@@ -49,14 +61,17 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			at = *ws
 			cwd := at.Cwd
+			if refused.workspace == at.ID && refused.cwd == cwd {
+				excluded.Set(refused.excluded)
+				message.Set(refused.message)
+			}
 			loading.Set(true)
 			go func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 				defer cancel()
 				resp, err := cl.CheckoutDiff(ctx, protocol.CheckoutDiffRequest{Cwd: cwd, Mode: protocol.DiffModeWorkingTree})
 				app.Scope.Post(func() {
-					if at.Cwd != cwd {
-						// Open in another checkout by now, whose own files are on their way.
+					if visit != now {
 						return
 					}
 					loading.Set(false)
@@ -119,7 +134,7 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 		if cl == nil || at.Cwd == "" {
 			return
 		}
-		cwd, sel := at.Cwd, selection()
+		cwd, sel, now := at.Cwd, selection(), visit
 		generating.Set(true)
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), commitRequestTimeout)
@@ -130,14 +145,15 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 				msg, err = cl.GenerateCommitMessage(ctx, cwd)
 			}
 			app.Scope.Post(func() {
+				if visit != now {
+					return
+				}
 				generating.Set(false)
 				if err != nil {
 					app.NotifyError(err.Error())
 					return
 				}
-				if at.Cwd == cwd {
-					message.Set(msg)
-				}
+				message.Set(msg)
 			})
 		}()
 	}
@@ -145,11 +161,19 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 		if chosen() == 0 {
 			return
 		}
-		sel, msg := selection(), strings.TrimSpace(message.GetUntracked())
+		sel, msg, left := selection(), strings.TrimSpace(message.GetUntracked()), excluded.GetUntracked()
 		open.Set(false)
 		app.Ship.RunIn(at, state.ShipCommitDialog, commitRequestTimeout, func(ctx context.Context, cl *client.Client, ws protocol.Workspace, stage func(state.ShipStage)) (state.ShipResult, error) {
 			stage(state.ShipStageCommit)
-			return state.ShipResult{Stage: state.ShipStageCommit, CommitMessage: msg}, state.CommitChanges(ctx, cl, ws.Cwd, sel, msg)
+			err := state.CommitChanges(ctx, cl, ws.Cwd, sel, msg)
+			app.Scope.Post(func() {
+				if err != nil {
+					refused.workspace, refused.cwd, refused.message, refused.excluded = ws.ID, ws.Cwd, msg, left
+				} else if refused.workspace == ws.ID && refused.cwd == ws.Cwd {
+					refused.workspace = ""
+				}
+			})
+			return state.ShipResult{Stage: state.ShipStageCommit, CommitMessage: msg}, err
 		})
 	}
 
