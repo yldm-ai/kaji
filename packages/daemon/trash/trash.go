@@ -9,6 +9,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/yldm-ai/kaji/packages/daemon/internal/move"
 )
 
 // ErrUnsupported means that Kaji knows no trash on this system.
@@ -20,6 +22,8 @@ type Item struct {
 	From, Path string
 	// info is the file that describes the entry to the desktop, on systems that keep one.
 	info string
+	// entry is what was moved, to know it again.
+	entry fs.FileInfo
 }
 
 // Move puts the file, folder or link at path in the trash. A link goes there itself, not what it leads to.
@@ -31,7 +35,12 @@ func Move(path string) (Item, error) {
 	if _, err := os.Lstat(abs); err != nil {
 		return Item{}, err
 	}
-	return move(abs)
+	item, err := toTrash(abs)
+	if err == nil {
+		// Read only now: some disks give an entry a new identity with its new name.
+		item.entry, _ = os.Lstat(item.Path)
+	}
+	return item, err
 }
 
 // Restore puts the entry back where it was. It never takes the place of something that is there by now.
@@ -41,16 +50,21 @@ func (i Item) Restore() error {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if _, err := os.Lstat(i.Path); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("%q is no longer in the trash", filepath.Base(i.From))
-		}
+	entry, err := os.Lstat(i.Path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
+	}
+	// The trash may have been emptied, and have got another entry of that name.
+	if err != nil || !os.SameFile(entry, i.entry) {
+		return fmt.Errorf("%q is no longer in the trash", filepath.Base(i.From))
 	}
 	if err := os.MkdirAll(filepath.Dir(i.From), 0o755); err != nil {
 		return err
 	}
-	if err := os.Rename(i.Path, i.From); err != nil {
+	if err := move.NoReplace(i.Path, i.From); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return fmt.Errorf("%q already exists", filepath.Base(i.From))
+		}
 		return err
 	}
 	if i.info != "" {
