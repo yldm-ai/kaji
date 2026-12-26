@@ -4,6 +4,7 @@
 
 Agents you manage are now called sessions.
 
+- A picture in a chat, a reply, a document or a file opens large on every device: zoom and move it, go to the other pictures around it, copy it, save it and, on a phone, share it.
 - A quiet mark in the workspace list shows where commits are not merged yet, also after a squash or rebase merge, and its tooltip and the card beside the row say how many and into which branch.
 - A side chat now only reads: it changes no files and runs no commands that could until you turn on "Allow changes" for it, also with `kaji session side-chat --allow-changes`.
 - The menu of a chat saves the whole conversation as a Markdown file where you choose, on the phone too, next to copying it.
