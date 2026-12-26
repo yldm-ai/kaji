@@ -115,7 +115,7 @@ func TestUndoBringsAnArchivedSessionBack(t *testing.T) {
 		}
 		want, read := "", int64(0)
 		if undo {
-			app.WaitFor("id:toast-1-action")
+			app.WaitFor("id:toast-1-action", 5*time.Second)
 			app.Press("id:toast-1-action")
 			app.WaitUntil(5*time.Second, func() bool { return !s.sessionArchived(t, "session-a") })
 			want, read = "not sent yet", 12
