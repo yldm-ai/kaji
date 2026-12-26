@@ -246,31 +246,16 @@ func (s *controlPagesServer) tailnetHandler() http.Handler {
 	})
 }
 
-// controlPageTasks is how many records of the task ledger the page shows.
-const controlPageTasks = 100
-
 // controlPageData is what the control page shows.
 type controlPageData struct {
 	protocol.ControlStatus
 	Ledger []protocol.TaskRecord `json:"ledger"`
 }
 
-// pageTasks are the last changed records of the task ledger, without what a session was told and where it works: that stays off the network.
+// pageTasks are the last changed records of the task ledger.
 func (l *taskLedger) pageTasks() ([]protocol.TaskRecord, error) {
-	res, err := l.list(protocol.TaskListRequest{Limit: controlPageTasks})
-	for i := range res.Tasks {
-		r := &res.Tasks[i]
-		r.Prompt, r.Worktree, r.Failure, r.Checkpoint = "", "", "", ""
-		if r.Progress != nil {
-			r.Progress.Step = ""
-		}
-		if r.Acceptance != nil {
-			r.Acceptance.Note = ""
-		}
-		for n := range r.Needs {
-			r.Needs[n].Text = ""
-		}
-	}
+	res, err := l.list(protocol.TaskListRequest{Limit: protocol.MaxControlLedgerTasks})
+	withoutTaskContent(res.Tasks)
 	return res.Tasks, err
 }
 
