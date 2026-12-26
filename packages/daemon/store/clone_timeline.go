@@ -154,7 +154,7 @@ func (s *Store) CloneTimeline(srcSessionID, dstSessionID string, maxSeq int64) (
 
 	var dstMaxSeq int64
 	if s.cache != nil {
-		if cached, ok := s.cache.getTimelineMaxSeq(dstSessionID); ok {
+		if cached, ok, _ := s.cache.getTimelineMaxSeq(dstSessionID); ok {
 			dstMaxSeq = cached
 		} else if err := qRunner.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ?`, dstSessionID).Scan(&dstMaxSeq); err != nil {
 			return 0, err

@@ -59,10 +59,13 @@ func (s *Store) FetchTimelineBefore(sessionID string, beforeSeq int64, limit int
 
 // TimelineHeadSeq returns the newest active row sequence, or 0 for an empty timeline.
 func (s *Store) TimelineHeadSeq(sessionID string) (int64, error) {
+	var gen uint64
 	if s.cache != nil {
-		if head, ok := s.cache.getTimelineHeadSeq(sessionID); ok {
+		head, ok, g := s.cache.getTimelineHeadSeq(sessionID)
+		if ok {
 			return head, nil
 		}
+		gen = g
 	}
 	var head int64
 	var err error
@@ -72,7 +75,7 @@ func (s *Store) TimelineHeadSeq(sessionID string) (int64, error) {
 		err = s.roDB().QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ? AND retired = 0`, sessionID).Scan(&head)
 	}
 	if err == nil && s.cache != nil {
-		s.cache.setTimelineHeadSeq(sessionID, head)
+		s.cache.cacheTimelineHeadSeqRead(gen, sessionID, head)
 	}
 	return head, err
 }

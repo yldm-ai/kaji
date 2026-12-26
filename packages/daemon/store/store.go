@@ -557,11 +557,14 @@ func (s *Store) AddProject(p protocol.Project) (saved protocol.Project, added bo
 }
 
 func (s *Store) GetProject(id string) (protocol.Project, bool, error) {
+	var gen uint64
 	if s.cache != nil {
-		if raw, ok := s.cache.getProject(id); ok {
+		raw, ok, g := s.cache.getProject(id)
+		if ok {
 			var p protocol.Project
 			return p, true, json.Unmarshal(raw, &p)
 		}
+		gen = g
 	}
 	var raw []byte
 	var err error
@@ -581,17 +584,20 @@ func (s *Store) GetProject(id string) (protocol.Project, bool, error) {
 		return p, true, err
 	}
 	if s.cache != nil {
-		s.cache.setProject(p.ID, p.Path, p.Name, raw)
+		s.cache.cacheProjectRead(gen, p.ID, p.Path, p.Name, raw)
 	}
 	return p, true, nil
 }
 
 func (s *Store) FindProjectByPath(path string) (protocol.Project, bool, error) {
+	var gen uint64
 	if s.cache != nil {
-		if raw, ok := s.cache.getProjectByPath(path); ok {
+		raw, ok, g := s.cache.getProjectByPath(path)
+		if ok {
 			var p protocol.Project
 			return p, true, json.Unmarshal(raw, &p)
 		}
+		gen = g
 	}
 	var raw []byte
 	var err error
@@ -611,7 +617,7 @@ func (s *Store) FindProjectByPath(path string) (protocol.Project, bool, error) {
 		return p, true, err
 	}
 	if s.cache != nil {
-		s.cache.setProject(p.ID, p.Path, p.Name, raw)
+		s.cache.cacheProjectRead(gen, p.ID, p.Path, p.Name, raw)
 	}
 	return p, true, nil
 }
@@ -730,10 +736,13 @@ func (s *Store) GetWorkspace(id string) (protocol.Workspace, bool, error) {
 }
 
 func (s *Store) getWorkspace(id string, db *sql.DB) (protocol.Workspace, bool, error) {
+	var gen uint64
 	if s.cache != nil {
-		if w, ok := s.cache.getWorkspaceParsed(id); ok {
+		w, ok, g := s.cache.getWorkspaceParsed(id)
+		if ok {
 			return w, true, nil
 		}
+		gen = g
 	}
 	var raw string
 	var err error
@@ -753,7 +762,7 @@ func (s *Store) getWorkspace(id string, db *sql.DB) (protocol.Workspace, bool, e
 		return w, true, err
 	}
 	if s.cache != nil {
-		s.cache.cacheWorkspaceRead(w)
+		s.cache.cacheWorkspaceRead(gen, w)
 	}
 	return w, true, nil
 }
@@ -1116,20 +1125,23 @@ func (s *Store) saveSessionLocked(a protocol.SessionSnapshot, now time.Time) (pr
 		return a, err
 	}
 	if s.cache != nil {
-		s.cache.setAgent(a, b, true)
+		s.cache.setAgent(a, b)
 	}
 	return a, s.writeSearchTitleCached(a.ID, a.Title, a.WorkspaceID, a.Cwd, a.CreatedAt)
 }
 
 func (s *Store) GetSession(id string) (protocol.SessionSnapshot, bool, error) {
+	var gen uint64
 	if s.cache != nil {
-		if entry, ok := s.cache.getAgent(id); ok {
+		entry, ok, g := s.cache.getAgent(id)
+		if ok {
 			if entry.hasRaw {
 				var a protocol.SessionSnapshot
 				return a, true, json.Unmarshal(entry.raw, &a)
 			}
 			return entry.snap, true, nil
 		}
+		gen = g
 	}
 	var raw string
 	var err error
@@ -1149,7 +1161,7 @@ func (s *Store) GetSession(id string) (protocol.SessionSnapshot, bool, error) {
 		return a, true, err
 	}
 	if s.cache != nil {
-		s.cache.setAgent(a, stringBytes(raw), false)
+		s.cache.cacheAgentRead(gen, a, stringBytes(raw))
 	}
 	return a, true, nil
 }
@@ -1327,19 +1339,23 @@ func (s *Store) DeleteSession(id string) error {
 // --- Append-only Timeline ---
 
 func (s *Store) timelineMaxSeqFor(sessionID string) int64 {
+	var gen uint64
 	if s.cache != nil {
-		if maxSeq, ok := s.cache.getTimelineMaxSeq(sessionID); ok {
+		maxSeq, ok, g := s.cache.getTimelineMaxSeq(sessionID)
+		if ok {
 			return maxSeq
 		}
+		gen = g
 	}
 	var maxSeq int64
+	var err error
 	if s.stmts != nil && s.stmts.timelineMaxSeq != nil {
-		_ = s.stmts.timelineMaxSeq.QueryRow(sessionID).Scan(&maxSeq)
+		err = s.stmts.timelineMaxSeq.QueryRow(sessionID).Scan(&maxSeq)
 	} else {
-		_ = s.roDB().QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ?`, sessionID).Scan(&maxSeq)
+		err = s.roDB().QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ?`, sessionID).Scan(&maxSeq)
 	}
-	if s.cache != nil {
-		s.cache.setTimelineMaxSeq(sessionID, maxSeq)
+	if err == nil && s.cache != nil {
+		s.cache.cacheTimelineMaxSeqRead(gen, sessionID, maxSeq)
 	}
 	return maxSeq
 }
@@ -1368,7 +1384,7 @@ func (s *Store) AppendTimelineRow(sessionID string, epoch int, item protocol.Tim
 	defer s.mu.Unlock()
 	var maxSeq int64
 	if s.cache != nil {
-		if cached, ok := s.cache.getTimelineMaxSeq(sessionID); ok {
+		if cached, ok, _ := s.cache.getTimelineMaxSeq(sessionID); ok {
 			maxSeq = cached
 		} else {
 			_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ?`, sessionID).Scan(&maxSeq)
@@ -1562,7 +1578,7 @@ func (s *Store) AppendTimelineRows(sessionID string, epoch int, items []protocol
 	defer s.mu.Unlock()
 	var maxSeq int64
 	if s.cache != nil {
-		if cached, ok := s.cache.getTimelineMaxSeq(sessionID); ok {
+		if cached, ok, _ := s.cache.getTimelineMaxSeq(sessionID); ok {
 			maxSeq = cached
 		} else {
 			_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ?`, sessionID).Scan(&maxSeq)
