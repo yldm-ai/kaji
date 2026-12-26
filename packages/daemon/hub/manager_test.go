@@ -4,8 +4,13 @@ package hub
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+
+	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestHostURL(t *testing.T) {
@@ -44,5 +49,30 @@ func TestNewManagerCustomDefaultTransport(t *testing.T) {
 	m := NewManager(nil)
 	if m.httpCli == nil || m.httpCli.Transport != custom {
 		t.Fatalf("expected custom transport to be preserved, got %#v", m.httpCli)
+	}
+}
+
+func TestHostTokenStaysWithItsHost(t *testing.T) {
+	var got atomic.Value
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got.Store("token " + r.Header.Get("X-Kaji-Token"))
+	}))
+	defer other.Close()
+	saved := httptest.NewServer(http.RedirectHandler(other.URL, http.StatusTemporaryRedirect))
+	defer saved.Close()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.SaveConnectedHost(protocol.ConnectedHost{ID: "h", Name: "studio", URL: "ws" + strings.TrimPrefix(saved.URL, "http") + "/ws", AuthToken: "example"}); err != nil {
+		t.Fatal(err)
+	}
+	hosts, err := NewManager(st).ProbeHosts(t.Context())
+	if err != nil || len(hosts) != 1 || hosts[0].Status == "online" {
+		t.Errorf("hosts = %+v, %v", hosts, err)
+	}
+	if v := got.Load(); v != nil {
+		t.Errorf("another server got the %v", v)
 	}
 }
