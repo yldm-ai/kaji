@@ -37,7 +37,7 @@ func (s *Store) ListTimelineCheckpoints(sessionID string) ([]TimelineCheckpoint,
 		       COALESCE(json_extract(item_json, '$.checkpointRef'), ''),
 		       COALESCE(json_extract(item_json, '$.endCheckpointRef'), '')
 		FROM timeline_rows
-		WHERE session_id = ? AND retired = 0 AND turn_id != ''
+		WHERE session_id = ? AND retired = 0 AND turn_id != '' AND json_valid(item_json)
 		  AND (instr(item_json, '"checkpointRef"') > 0 OR instr(item_json, '"endCheckpointRef"') > 0)
 		ORDER BY seq ASC
 	`, sessionID)
@@ -68,11 +68,11 @@ func (s *Store) HasHandoffableTimelineRow(sessionID string) (bool, error) {
 				item_type IN ('tool_call', 'goal_turn', 'goal_achieved')
 				OR (
 					item_type IN ('user_message', 'assistant_message', 'error')
-					AND trim(COALESCE(json_extract(item_json, '$.text'), ''), ' ' || char(9) || char(10) || char(13)) != ''
+					AND CASE WHEN json_valid(item_json) THEN trim(COALESCE(json_extract(item_json, '$.text'), ''), ' ' || char(9) || char(10) || char(13)) != '' ELSE 0 END
 				)
 				OR (
 					item_type = 'user_message'
-					AND COALESCE(json_array_length(item_json, '$.attachments'), 0) > 0
+					AND CASE WHEN json_valid(item_json) THEN COALESCE(json_array_length(item_json, '$.attachments'), 0) > 0 ELSE 0 END
 				)
 			)
 		)

@@ -77,36 +77,15 @@ func (s *Store) reviewRunWhere(cond string, arg string) (protocol.ReviewRun, boo
 
 // ListReviewRuns returns a workspace's newest runs first, at most limit of them.
 func (s *Store) ListReviewRuns(workspaceID string, limit int) ([]protocol.ReviewRun, error) {
-	return s.queryReviewRuns(`SELECT data FROM review_runs WHERE workspace_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`, workspaceID, limit)
+	return queryJSON[protocol.ReviewRun](s, "review_runs", `SELECT id, data FROM review_runs WHERE workspace_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`, workspaceID, limit)
 }
 
 // ListRunningReviewRuns returns every run whose reviewer is still working, oldest first.
 func (s *Store) ListRunningReviewRuns() ([]protocol.ReviewRun, error) {
-	return s.queryReviewRuns(`SELECT data FROM review_runs WHERE status = ? ORDER BY created_at ASC`, string(protocol.ReviewStatusRunning))
+	return queryJSON[protocol.ReviewRun](s, "review_runs", `SELECT id, data FROM review_runs WHERE status = ? ORDER BY created_at ASC`, string(protocol.ReviewStatusRunning))
 }
 
 // ListPendingReviewSends returns the done runs waiting to send their findings to an idle session, oldest first.
 func (s *Store) ListPendingReviewSends() ([]protocol.ReviewRun, error) {
-	return s.queryReviewRuns(`SELECT data FROM review_runs WHERE status = ? AND json_extract(data, '$.sendPending') = 1 ORDER BY created_at ASC`, string(protocol.ReviewStatusDone))
-}
-
-func (s *Store) queryReviewRuns(query string, args ...any) ([]protocol.ReviewRun, error) {
-	rows, err := s.roDB().Query(query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []protocol.ReviewRun
-	for rows.Next() {
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
-			return nil, err
-		}
-		var r protocol.ReviewRun
-		if err := json.Unmarshal(raw, &r); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return queryJSON[protocol.ReviewRun](s, "review_runs", `SELECT id, data FROM review_runs WHERE status = ? AND CASE WHEN json_valid(data) THEN json_extract(data, '$.sendPending') = 1 ELSE 0 END ORDER BY created_at ASC`, string(protocol.ReviewStatusDone))
 }
