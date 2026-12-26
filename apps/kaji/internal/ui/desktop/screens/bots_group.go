@@ -1258,6 +1258,7 @@ func botGroupMemoryTab(
 						TestID:          "bot-group-memory-editor",
 						Value:           memDraft.Get,
 						OnChange:        memDraft.Set,
+						Disabled:        func() bool { return !memReady() },
 						Multiline:       true,
 						Style:           core.Style{Height: core.Pt(160), FontFamily: ui.Mono},
 						LabelFunc:       func() string { return locales.BotsGroupSharedMemoryTitle(cx) },
@@ -1380,9 +1381,8 @@ func botGroupMemoryTab(
 									if g == nil || name == "" {
 										return
 									}
-									app.Bots.WriteGroupFile(g.ID, name, fileBody.GetUntracked())
-									fileName.Set("")
-									fileBody.Set("")
+									body := fileBody.GetUntracked()
+									app.Bots.WriteGroupFile(g.ID, name, body, screens.TakeDraft(fileName, fileBody))
 								},
 							},
 						},

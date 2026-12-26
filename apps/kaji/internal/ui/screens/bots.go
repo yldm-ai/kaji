@@ -2,6 +2,7 @@ package screens
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -204,8 +205,25 @@ func BotRows(app *state.AppState, b protocol.Bot) []protocol.TimelineRow {
 	return msgs
 }
 
-// BotMemoryDrafts are the edits of the open bot's soul and memory.
-func BotMemoryDrafts(cx *core.Scope, app *state.AppState) (soulDraft, memDraft *core.Signal[string]) {
+// TakeDraft empties the fields of a form that has been sent. The function it returns puts their text back, unless the form has been used since.
+func TakeDraft(fields ...*core.Signal[string]) (putBack func()) {
+	texts := make([]string, len(fields))
+	for i, f := range fields {
+		texts[i] = f.GetUntracked()
+		f.Set("")
+	}
+	return func() {
+		if slices.ContainsFunc(fields, func(f *core.Signal[string]) bool { return f.GetUntracked() != "" }) {
+			return
+		}
+		for i, f := range fields {
+			f.Set(texts[i])
+		}
+	}
+}
+
+// BotMemoryDrafts are the edits of the soul and memory saved holds, nil until they have been read.
+func BotMemoryDrafts(cx *core.Scope, saved func() *protocol.BotMemorySnapshot) (soulDraft, memDraft *core.Signal[string]) {
 	soulDraft, memDraft = core.NewSignal(cx, ""), core.NewSignal(cx, "")
 	// A snapshot replaces a draft only while it holds what was last loaded for the same bot, so one that lands after the user started typing (a slow first load, or a reload after an upkeep or a save of the other draft) does not throw the edit away.
 	var loadedBot, loadedSoul, loadedMem string
@@ -216,7 +234,7 @@ func BotMemoryDrafts(cx *core.Scope, app *state.AppState) (soulDraft, memDraft *
 		}
 	}
 	cx.Effect(func() {
-		if snap := app.Bots.Memory.Get(); snap != nil {
+		if snap := saved(); snap != nil {
 			cx.Untrack(func() {
 				sameBot := snap.BotID == loadedBot
 				loadedBot = snap.BotID
