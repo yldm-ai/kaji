@@ -187,3 +187,30 @@ func TestAllocateServicePortFromRangeAndScript(t *testing.T) {
 		t.Fatalf("expected port from script, got %d err=%v", port, err)
 	}
 }
+
+// TestCommandThatLeavesAProcessBehindSucceeds runs a setup command that starts a server in the background, which keeps the command's output open.
+func TestCommandThatLeavesAProcessBehindSucceeds(t *testing.T) {
+	results, err := Run(context.Background(), RunOptions{Commands: []string{"sleep 6 & echo started", "echo next"}, Cwd: t.TempDir()})
+	if err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+	if len(results) != 2 || results[0].Output != "started\n" || results[1].Output != "next\n" {
+		t.Fatalf("results = %+v", results)
+	}
+}
+
+func TestPortScriptThatLeavesAProcessBehindIsNotWaitedFor(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "port.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nsleep 20 &\necho 4321\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	port, err := AllocateServicePort(PortRequest{Allocation: &ServicePortAllocation{PortScript: script}, Cwd: dir, ScriptName: "web"})
+	if err != nil || port != 4321 {
+		t.Fatalf("port = %d, %v", port, err)
+	}
+	if took := time.Since(started); took > 15*time.Second {
+		t.Fatalf("the port came after %v, with the process the script left behind", took)
+	}
+}

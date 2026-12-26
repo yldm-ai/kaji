@@ -140,7 +140,8 @@ func runOne(ctx context.Context, command, cwd string, env []string, index, total
 	res := CommandResult{Command: command, Cwd: cwd, Duration: time.Since(start)}
 	var exitErr *exec.ExitError
 	switch {
-	case err == nil:
+	// A process that the command left in the background, such as a server, may hold its output for as long as it lives, which is not the command's failure.
+	case err == nil, errors.Is(err, exec.ErrWaitDelay):
 		code := 0
 		res.ExitCode = &code
 	case errors.As(err, &exitErr) && exitErr.ExitCode() >= 0 && ctx.Err() == nil:

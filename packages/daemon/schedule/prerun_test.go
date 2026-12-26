@@ -188,3 +188,11 @@ func TestShouldEscalateTransient(t *testing.T) {
 		t.Fatal("did not escalate again a day later")
 	}
 }
+
+// TestRunPreRunWithAProcessLeftBehind lets the round run after a command that succeeds and leaves a server in the background, which keeps the command's output open.
+func TestRunPreRunWithAProcessLeftBehind(t *testing.T) {
+	res, reason := runPreRun(context.Background(), protocol.ScheduleHook{Command: "sleep 6 & echo ready"}, hookInput(), t.TempDir(), nil)
+	if res.Decision != protocol.ScheduleHookRun || res.ExitCode != 0 || reason != "" {
+		t.Fatalf("result = %+v, %q", res, reason)
+	}
+}

@@ -262,7 +262,8 @@ func runPreRun(ctx context.Context, hook protocol.ScheduleHook, in protocol.Sche
 
 	var exitErr *exec.ExitError
 	switch {
-	case runErr == nil:
+	// A process that the command left in the background may hold its output for as long as it lives, which is not the command's failure.
+	case runErr == nil, errors.Is(runErr, exec.ErrWaitDelay):
 		res.ExitCode = 0
 		res.Decision = protocol.ScheduleHookRun
 		return done("")

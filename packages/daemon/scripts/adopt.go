@@ -170,5 +170,8 @@ func (m *Manager) apply(rs *runningScript, snap Snapshot, found bool) (ended boo
 	if changed {
 		m.notify(st)
 	}
+	if ended {
+		go rs.watchGroup()
+	}
 	return ended
 }

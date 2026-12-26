@@ -5,6 +5,7 @@ package scripts
 import (
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -777,5 +778,101 @@ func TestServiceEnvNameEdgeCases(t *testing.T) {
 		if got := ServiceEnvName(in); got != want {
 			t.Errorf("ServiceEnvName(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func waitEnded(t *testing.T, m *Manager, dir string) protocol.ScriptStatus {
+	t.Helper()
+	var st protocol.ScriptStatus
+	waitFor(t, 10*time.Second, func() bool {
+		st = statuses(t, m, "ws", dir)[0]
+		return st.ExitCode != nil
+	})
+	return st
+}
+
+func TestScriptThatLeavesAProcessBehindKeepsItsExitCode(t *testing.T) {
+	dir := t.TempDir()
+	writeKajiYAML(t, dir, "scripts:\n  - id: up\n    command: sleep 30 & echo started\n")
+	m := NewManager(nil)
+	defer m.Close()
+	if _, err := m.Start("ws", dir, "up"); err != nil {
+		t.Fatal(err)
+	}
+	if st := waitEnded(t, m, dir); *st.ExitCode != 0 {
+		t.Fatalf("exit code = %d, want 0", *st.ExitCode)
+	}
+}
+
+// TestEndedScriptLeavesItsReusedPIDAlone gives the process ID of a script that ended to another program, as the system does once the numbers have gone round.
+func TestEndedScriptLeavesItsReusedPIDAlone(t *testing.T) {
+	dir := t.TempDir()
+	writeKajiYAML(t, dir, "scripts:\n  - id: once\n    command: \"true\"\n")
+	m := NewManager(nil)
+	if _, err := m.Start("ws", dir, "once"); err != nil {
+		t.Fatal(err)
+	}
+	waitEnded(t, m, dir)
+
+	other := exec.Command("sleep", "60")
+	other.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	died := make(chan struct{})
+	go func() { _ = other.Wait(); close(died) }()
+	t.Cleanup(func() { _ = other.Process.Kill(); <-died })
+	rs := m.running["ws:once"]
+	rs.mu.Lock()
+	rs.status.PID = other.Process.Pid
+	rs.mu.Unlock()
+
+	m.Close()
+	select {
+	case <-died:
+		t.Fatal("stopping a script that had ended killed another program")
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+func TestStartingAScriptTwiceAtOnceLeavesOneRunning(t *testing.T) {
+	dir := t.TempDir()
+	writeKajiYAML(t, dir, "scripts:\n  - id: dev\n    command: exec sleep 60\n")
+	m := NewManager(nil)
+	const starts = 6
+	pids := make([]int, starts)
+	var wg sync.WaitGroup
+	for i := range starts {
+		wg.Go(func() {
+			st, err := m.Start("ws", dir, "dev")
+			if err != nil {
+				t.Error(err)
+			}
+			pids[i] = st.PID
+		})
+	}
+	wg.Wait()
+	t.Cleanup(func() {
+		for _, pid := range pids {
+			killGroup(pid)
+		}
+	})
+	m.Close()
+	for _, pid := range pids {
+		if groupAlive(pid) {
+			t.Errorf("process %d of a script nobody can see or stop is still running", pid)
+		}
+	}
+}
+
+// TestServiceOnIPv6LoopbackIsHealthy probes a server that listens on localhost as Node resolves it, where only ::1 answers.
+func TestServiceOnIPv6LoopbackIsHealthy(t *testing.T) {
+	ln, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skip("no IPv6 loopback:", err)
+	}
+	defer ln.Close()
+	if !probeService(t.Context(), protocol.ScriptConfig{}, ln.Addr().(*net.TCPAddr).Port) {
+		t.Fatal("a service that answers on http://localhost counts as unhealthy")
 	}
 }

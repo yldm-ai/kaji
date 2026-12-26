@@ -62,6 +62,7 @@ type runningScript struct {
 	exited    chan struct{}
 	stopOnce  sync.Once
 	stopped   chan struct{} // closed once the process group is gone
+	groupGone bool          // no process of an ended script is left, so its process ID may name another program
 	failures  int
 	startedAt time.Time
 	// adopted marks a script another daemon started and waits for (see Adopt).
@@ -168,6 +169,7 @@ type discoverCacheEntry struct {
 type Manager struct {
 	mu       sync.RWMutex
 	running  map[string]*runningScript // key: scopeOf(workspace, directory) + ":" + scriptID
+	starting sync.Map                  // key as running -> *sync.Mutex held while the script starts
 	ports    map[string]int            // reserved service ports, stable across restarts; same key as running
 	onUpdate func(protocol.ScriptStatus)
 	// servicePlans holds each scope's planned service ports (scope -> scriptID -> port), so peers see stable PASEO_SERVICE_* values.
@@ -600,6 +602,11 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 	}
 	// A restart must release the old process group (and its port) before the new one binds.
 	scope := m.workspaceScope(workspaceID, cwd)
+	key := scope + ":" + scriptID
+	// Two starts at once would each see the other's process neither running nor to be stopped, and only the last one could be stopped later.
+	starting, _ := m.starting.LoadOrStore(key, new(sync.Mutex))
+	starting.(*sync.Mutex).Lock()
+	defer starting.(*sync.Mutex).Unlock()
 	<-m.stop(scope, scriptID)
 
 	// Typed services get Paseo's planned ports and PASEO_* peer env first, so the generic port plan below reuses those ports.
@@ -683,7 +690,6 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 	if workspaceID == "" {
 		rs.status.Cwd = scope
 	}
-	key := scope + ":" + scriptID
 	m.mu.Lock()
 	m.running[key] = rs
 	m.mu.Unlock()
@@ -695,7 +701,8 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 	go func() {
 		err := cmd.Wait()
 		code := 0
-		if err != nil {
+		// A process that the script left in the background may hold its output for as long as it lives, which is not the script's failure.
+		if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 			if ee, ok := err.(*exec.ExitError); ok {
 				code = ee.ExitCode()
 			} else {
@@ -703,7 +710,9 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 			}
 		}
 		close(rs.exited)
+		groupGone := !groupAlive(cmd.Process.Pid)
 		rs.mu.Lock()
+		rs.groupGone = groupGone
 		rs.status.Running = false
 		rs.status.Healthy = false
 		rs.status.Health = ""
@@ -712,6 +721,7 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 		st := rs.status
 		rs.mu.Unlock()
 		m.notify(st)
+		rs.watchGroup()
 	}()
 
 	rs.mu.Lock()
@@ -904,12 +914,36 @@ func (m *Manager) stop(scope, scriptID string) <-chan struct{} {
 	return rs.terminate()
 }
 
+// watchGroup notes when the last process that an ended script left behind is gone. From then on the system may give the script's process ID to any other program, which stopping the script must not hit.
+func (rs *runningScript) watchGroup() {
+	for {
+		rs.mu.Lock()
+		if !rs.groupGone {
+			rs.groupGone = !groupAlive(rs.status.PID)
+		}
+		gone := rs.groupGone
+		rs.mu.Unlock()
+		if gone {
+			return
+		}
+		select {
+		case <-rs.stopped:
+			return
+		case <-time.After(time.Second):
+		}
+	}
+}
+
 // terminate mirrors Paseo's terminateWithTreeKill: graceful signal to the group, wait, then force-kill the group.
 func (rs *runningScript) terminate() <-chan struct{} {
 	rs.stopOnce.Do(func() {
 		rs.mu.Lock()
-		pid := rs.status.PID
+		pid, gone := rs.status.PID, rs.groupGone
 		rs.mu.Unlock()
+		if gone {
+			close(rs.stopped)
+			return
+		}
 		go func() {
 			defer close(rs.stopped)
 			terminateGroup(pid)
@@ -1148,7 +1182,7 @@ func (rs *runningScript) recordProbe(ok bool) (protocol.ScriptStatus, bool) {
 	return rs.status, rs.status.Health != prev
 }
 
-// probeService checks HealthURL with an HTTP GET when configured, otherwise a TCP connect to the service port.
+// probeService checks HealthURL with an HTTP GET when configured, otherwise a TCP connect to the service port on localhost, as in the service's URL: a server may listen on 127.0.0.1 or, as Node does by default, only on ::1.
 func probeService(ctx context.Context, cfg protocol.ScriptConfig, port int) bool {
 	if cfg.HealthURL != "" {
 		url := strings.ReplaceAll(cfg.HealthURL, "${PORT}", strconv.Itoa(port))
@@ -1167,7 +1201,7 @@ func probeService(ctx context.Context, cfg protocol.ScriptConfig, port int) bool
 		return false
 	}
 	d := net.Dialer{Timeout: healthProbeTimeout}
-	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort("localhost", strconv.Itoa(port)))
 	if err != nil {
 		return false
 	}
