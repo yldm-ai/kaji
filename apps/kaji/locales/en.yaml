@@ -13,6 +13,9 @@ NSSpeechRecognitionUsageDescription:
 NSLocalNetworkUsageDescription:
   message: Connect to your computer on the same network.
   description: Why the system asks for this permission (iOS and macOS).
+NSPhotoLibraryAddUsageDescription:
+  message: Save pictures from your sessions to your photos.
+  description: Why the system asks for this permission (iOS and macOS).
 languageName:
   message: English
   description: The display name of this language.
@@ -1656,6 +1659,22 @@ providerInstallOutput:
   message: Installation Output
 lightboxTitle:
   message: Attachment Preview
+pictureFit:
+  message: "Fit to view"
+pictureExpand:
+  message: "View large"
+pictureNext:
+  message: "Next picture"
+picturePrevious:
+  message: "Previous picture"
+pictureShare:
+  message: "Share"
+pictureUnreadable:
+  message: "This picture can't be shown"
+pictureDiagram:
+  message: "Diagram"
+pictureTable:
+  message: "Table"
 markupTitle:
   message: Mark up picture
 markupBox:
@@ -6677,6 +6696,12 @@ chatCopiedResponse:
   message: Copied response
 chatReadAloud:
   message: Read aloud
+chatReadAloudStop:
+  message: Stop reading
+readAloudNothing:
+  message: There is nothing to read aloud
+readAloudNoVoice:
+  message: This device has no voice for this language
 translateReply:
   message: "Translate"
 translateShowOriginal:

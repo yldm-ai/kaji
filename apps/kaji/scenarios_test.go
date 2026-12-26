@@ -129,6 +129,10 @@ func TestKajiComposerPictures(t *testing.T)        { chat.ComposerPictures(t) }
 func TestKajiLargeComposer(t *testing.T)           { chat.LargeComposer(t) }
 func TestKajiComposerPromptLinks(t *testing.T)     { chat.ComposerPromptLinks(t) }
 func TestKajiPictureMarkup(t *testing.T)           { chat.PictureMarkup(t) }
+func TestKajiPictureViewer(t *testing.T)           { chat.PictureViewer(t) }
+func TestKajiCodeInReplies(t *testing.T)           { chat.CodeInReplies(t) }
+func TestKajiReadAloud(t *testing.T)               { chat.ReadAloud(t) }
+func TestKajiToolPictures(t *testing.T)            { chat.ToolPictures(t) }
 func TestKajiNativeCompaction(t *testing.T)        { chat.NativeCompaction(t) }
 func TestKajiAgentWorker(t *testing.T)             { chat.AgentWorker(t) }
 func TestKajiSideChats(t *testing.T)               { chat.SideChats(t) }
@@ -270,6 +274,7 @@ func TestKajiMobileSettingsPages(t *testing.T)            { mobile.MobileSetting
 func TestKajiMobileLiveActivitySettings(t *testing.T)     { mobile.MobileLiveActivitySettings(t) }
 func TestKajiMobilePairingAnswers(t *testing.T)           { mobile.MobilePairingAnswers(t) }
 func TestKajiMobileHostsTab(t *testing.T)                 { mobile.MobileHostsTab(t) }
+func TestKajiMobileAppIconMenu(t *testing.T)              { mobile.MobileAppIconMenu(t) }
 func TestKajiMobileTwoColumns(t *testing.T)               { mobile.MobileTwoColumns(t) }
 func TestKajiMobileHostSwitch(t *testing.T)               { mobile.MobileHostSwitch(t) }
 

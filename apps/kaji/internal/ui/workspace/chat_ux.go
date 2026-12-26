@@ -310,6 +310,16 @@ func PlainDocument(text string) textview.Document {
 	return textview.Document{Blocks: []textview.Block{textview.Paragraph{Content: inl}}}
 }
 
+// openDocumentImage shows a picture of the workspace file doc, whose text is markdown, large, with the document's others.
+func openDocumentImage(app *state.AppState, doc, markdown string, img textview.Image) {
+	cwd := app.PictureDirectory("")
+	var among []state.Picture
+	for _, other := range chatview.Images(markdown) {
+		among = append(among, state.LinkedPicture(other.Src, other.Alt, doc, cwd))
+	}
+	app.OpenPictureAmong(state.LinkedPicture(img.Src, img.Alt, doc, cwd), among)
+}
+
 // documentImage shows an image that the workspace file doc refers to.
 func documentImage(cx *core.Scope, app *state.AppState, doc string, img textview.Image) core.Node {
 	root := ""
