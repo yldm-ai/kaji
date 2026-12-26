@@ -45,7 +45,7 @@ require (
 	github.com/larksuite/oapi-sdk-go/v3 v3.15.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226172736-dc562d39eb3f
-	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924
+	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261226232138-e8e9e9708a62
 	github.com/nsgo-dev/nsgo-deployer v0.2.0
 	github.com/ollama/ollama v0.40.26
 	github.com/open-dingtalk/dingtalk-stream-sdk-go v0.9.2-beta.1
