@@ -65,12 +65,15 @@ func normalizeSite(site string) string {
 	if strings.EqualFold(strings.TrimSpace(site), protocol.SpeechSiteVoiceMode) || strings.EqualFold(strings.TrimSpace(site), "voice") {
 		return protocol.SpeechSiteVoiceMode
 	}
+	if strings.EqualFold(strings.TrimSpace(site), protocol.SpeechSiteReadAloud) {
+		return protocol.SpeechSiteReadAloud
+	}
 	return protocol.SpeechSiteDictation
 }
 
 func featureFor(cfg protocol.SpeechConfig, site string) protocol.SpeechFeatureConfig {
 	var f *protocol.SpeechFeatureConfig
-	if site == protocol.SpeechSiteVoiceMode {
+	if site == protocol.SpeechSiteVoiceMode || site == protocol.SpeechSiteReadAloud {
 		f = cfg.VoiceMode
 	} else {
 		f = cfg.Dictation
@@ -211,11 +214,16 @@ func (s *Service) resolveTTS(site string) ttsPlan {
 	plan.Endpoint = firstNonEmpty(explicitEndpoint, joinBaseURL(firstEnv("OPENAI_TTS_BASE_URL", "OPENAI_BASE_URL"), "/audio/speech"), defaultTTSEndpoint)
 
 	providerEnv := "KAJI_DICTATION_TTS_PROVIDER"
-	if site == protocol.SpeechSiteVoiceMode {
+	if site == protocol.SpeechSiteVoiceMode || site == protocol.SpeechSiteReadAloud {
 		providerEnv = "KAJI_VOICE_TTS_PROVIDER"
 	}
 	provider := strings.ToLower(firstNonEmpty(firstEnv(providerEnv), eng.Provider))
-	useOpenAI := provider == "openai" || (provider == "" && (plan.APIKey != "" || explicitEndpoint != ""))
+	setUp := plan.APIKey != "" || explicitEndpoint != ""
+	if site == protocol.SpeechSiteReadAloud {
+		// The key may be there for an agent. Nobody chose to send it the replies, and to pay for that.
+		setUp = explicitEndpoint != "" || firstEnv("OPENAI_TTS_BASE_URL") != ""
+	}
+	useOpenAI := provider == "openai" || (provider == "" && setUp)
 	if useOpenAI {
 		plan.Provider = providerOpenAI
 		return plan
