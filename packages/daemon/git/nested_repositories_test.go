@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -121,6 +122,39 @@ func TestNestedRepositories(t *testing.T) {
 }
 
 // A search that does not reach the end says so, and the worktree stays.
+// A plugin may give a workspace a clone in place of a worktree. Its other branches and its stashes are in no other repository.
+func TestNestedRepositoriesCountACloneItself(t *testing.T) {
+	ctx, f := context.Background(), newSharedFixture(t)
+	clone := filepath.Join(t.TempDir(), "clone")
+	mustGit(t, f.main, "clone", "--quiet", f.main, clone)
+	svc := NewService()
+	if err := svc.RefuseLosingRepositories(ctx, clone); err != nil {
+		t.Fatalf("a clone with nothing of its own: %v", err)
+	}
+	writeFile(t, filepath.Join(clone, "README.md"), "half done\n")
+	mustGit(t, clone, "stash")
+	if err := svc.RefuseLosingRepositories(ctx, clone); err == nil {
+		t.Fatal("the stash of the clone does not count")
+	}
+}
+
+// git worktree remove takes a file that it was told to skip without a word, changed or not.
+func TestRemoveWorktreeKeepsChangesGitSkips(t *testing.T) {
+	ctx, f := context.Background(), newSharedFixture(t)
+	mustGit(t, f.wt, "update-index", "--skip-worktree", "README.md")
+	writeFile(t, filepath.Join(f.wt, "README.md"), "my own\n")
+	svc := NewService()
+	if err := svc.RemoveWorktree(ctx, f.main, f.wt, false); err == nil || !strings.Contains(err.Error(), "README.md") {
+		t.Fatalf("removing it: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(f.wt, "README.md")); string(b) != "my own\n" {
+		t.Fatalf("the file holds %q", b)
+	}
+	if err := svc.RemoveWorktree(ctx, f.main, f.wt, true); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestNestedRepositoriesUnfinishedSearch(t *testing.T) {
 	ctx := context.Background()
 	f := newSharedFixture(t)

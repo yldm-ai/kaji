@@ -1363,6 +1363,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	// sleep and let the loop follow the OS lifecycle across backgrounding.
 	// A gpu.View renders on every display frame, so without MatchDisplayToRate a 120 Hz display draws each step twice.
 	var loop *gameloop.Loop
+	var limit func(rate int) int
 	loop = &gameloop.Loop{Rate: liveRate, OnDemand: true, MatchDisplayToRate: true, AllowDisplaySleep: true, Idle: func() bool {
 		return floor().Portrait && (chart.GetUntracked() || painted.GetUntracked() && w.quiet >= portraitLive)
 	}, Update: func(dt time.Duration) {
@@ -1377,13 +1378,13 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			}
 		}
 		w.step(float32(dt.Seconds()), f, talk)
-		loop.Rate = w.pace(float32(dt.Seconds()), f)
+		loop.Rate = limit(w.pace(float32(dt.Seconds()), f))
 		w.settle(float32(dt.Seconds()), f)
 		w.steps++
 		frame.Set(frame.GetUntracked() + 1)
 	}}
+	limit = motion.StopWhileAway(cx, loop)
 	loop.Run(cx)
-	motion.RestWhileAway(cx, loop)
 	var posed Floor
 	cx.Effect(func() {
 		// The floor is made anew whenever an agent does something, mostly with the same people in it.
