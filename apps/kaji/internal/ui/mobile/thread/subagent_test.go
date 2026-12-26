@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -34,11 +35,56 @@ func TestPhoneSubagentTranscript(t *testing.T) {
 	for _, want := range []string{"text:Read the session package", "text:Completed · Explore · Haiku 4.5", "text:/so look there first/", "text:Run the tests", "text:go test ./session", "text:The store keeps one token."} {
 		s.WaitFor(sheet+want, 3*time.Second)
 	}
-	// The page of a step's output reads the conversation's own timeline, where these steps are not.
-	if s.Exists(sheet+"role:button >> text:Run the tests") || s.Exists(sheet+"id:thread-step-full") {
-		t.Error("a sub-agent's step opens a page")
-	}
-
 	s.Back()
 	s.WaitUntil(3*time.Second, func() bool { return s.state.SubagentViewer().GetUntracked() == state.SubagentRef{} })
+}
+
+// TestPhoneSubagentStepsOpen opens what a sub-agent's command printed on a page, and the sub-agent that it started in its place.
+func TestPhoneSubagentStepsOpen(t *testing.T) {
+	const inner = "/tmp/in ner:1.jsonl"
+	s := startPhone(t, core.Environment{Locale: "en", FontScale: 1}, core.Size{Width: 390, Height: 844}, loginTurn(), func(cx *core.Scope, app *state.AppState) core.Node {
+		return core.View{Style: phone.Fill, Children: []core.Node{
+			PhoneView(cx, app),
+			core.Show{When: func() bool { return app.Shell.PhoneTop().Page == state.PhoneThreadDetail }, Then: func(cx *core.Scope) core.Node {
+				return outputPage(cx, app, strings.TrimPrefix(core.Untracked(cx, app.Shell.PhoneTop).ID, "output:"))
+			}},
+		}}
+	})
+	s.state.Sessions.Update(func(all []protocol.SessionSnapshot) []protocol.SessionSnapshot {
+		a := all[0]
+		a.ProviderSubagents = []protocol.ProviderSubagent{
+			{ID: "outer", ParentSessionID: "a", Description: "Map the repo", Status: protocol.ProviderSubagentRunning},
+			{ID: inner, ParentSessionID: "a", ParentSubagentID: "outer", Description: "Read the store", Status: protocol.ProviderSubagentRunning},
+		}
+		return []protocol.SessionSnapshot{a}
+	})
+	shell := func(does, command, output string) protocol.TimelineItem {
+		return protocol.TimelineItem{Type: protocol.TimelineToolCall, ToolName: "Bash", ToolStatus: protocol.ToolCallCompleted, Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Command: command, Description: does, Output: output}}
+	}
+	s.state.SubagentTimelineSignal("a", "outer").Set([]protocol.TimelineRow{
+		{SessionID: "a", Sequence: 1, Item: shell("Run the tests", "go test ./session", "all tests passed")},
+		{SessionID: "a", Sequence: 2, Item: protocol.TimelineItem{Type: protocol.TimelineToolCall, ToolName: "Task", ToolStatus: protocol.ToolCallRunning, Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailSubAgent, SubAgentID: inner, Description: "Ask for the store"}}},
+	})
+	s.state.SubagentTimelineSignal("a", inner).Set([]protocol.TimelineRow{{SessionID: "a", Sequence: 1, Item: shell("Print the store", "cat store.go", "package store")}})
+	s.state.SubagentViewer().Set(state.SubagentRef{ParentSessionID: "a", SubagentID: "outer"})
+	const sheet, step = "id:subagent-transcript-dialog >> ", "id:subagent-transcript-dialog >> id:thread-step >> text:"
+	opens := func(does, output string) {
+		t.Helper()
+		s.WaitFor(step+does, 3*time.Second)
+		s.Settle()
+		s.Press(step + does)
+		s.WaitFor("id:thread-output-text >> text:/"+output+"/", 3*time.Second)
+		s.WaitForGone("id:subagent-transcript-dialog", 3*time.Second)
+		s.Post(func() { s.state.Shell.MobileBack() })
+		s.WaitFor(step+does, 3*time.Second)
+		s.Settle()
+	}
+	opens("Run the tests", "all tests passed")
+	if s.Exists(sheet + "id:subagent-transcript-back") {
+		t.Error("a sub-agent of the session leads back to another one")
+	}
+	s.Press(step + "Ask for the store")
+	opens("Print the store", "package store")
+	s.Press(sheet + "id:subagent-transcript-back")
+	s.WaitFor(step+"Run the tests", 3*time.Second)
 }

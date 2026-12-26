@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"slices"
-	"sort"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -65,6 +64,16 @@ func (s *AppState) applySubagentStreamEvent(ev protocol.SessionStreamEvent) {
 
 // LoadSubagentTimeline fetches a provider subagent's transcript from the daemon.
 func (s *AppState) LoadSubagentTimeline(parentSessionID, subagentID string) {
+	s.loadSubagentTimeline(parentSessionID, subagentID, s.NotifyError)
+}
+
+// reloadOpenSubagentTranscript reads the open transcript again after a connect, as what its subagent did in between was streamed to nobody.
+func (s *AppState) reloadOpenSubagentTranscript() {
+	ref := s.SubagentViewer().GetUntracked()
+	s.loadSubagentTimeline(ref.ParentSessionID, ref.SubagentID, func(string) {})
+}
+
+func (s *AppState) loadSubagentTimeline(parentSessionID, subagentID string, onError func(string)) {
 	cl := s.Client()
 	if cl == nil || parentSessionID == "" || subagentID == "" {
 		return
@@ -89,19 +98,12 @@ func (s *AppState) LoadSubagentTimeline(parentSessionID, subagentID string) {
 		}
 		s.Scope.Post(func() {
 			if err != nil {
-				s.NotifyError(err.Error())
+				onError(err.Error())
 				return
 			}
+			// Rows that streamed in or settled after the fetch read the store are newer than what it returned.
 			sig := s.SubagentTimelineSignal(parentSessionID, subagentID)
-			// Keep rows that streamed in after the fetch read the store; they are newer than anything it returned.
-			merged := append([]protocol.TimelineRow(nil), rows...)
-			for _, r := range sig.GetUntracked() {
-				if r.Sequence > after {
-					merged = append(merged, r)
-				}
-			}
-			sort.Slice(merged, func(i, j int) bool { return merged[i].Sequence < merged[j].Sequence })
-			sig.Set(merged)
+			sig.Set(mergeTimelineRows(sig.GetUntracked(), rows))
 		})
 	}()
 }
