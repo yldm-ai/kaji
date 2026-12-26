@@ -1079,6 +1079,7 @@ type wireRequest struct {
 	LaunchEnv      map[string]string                   `json:"launchEnv,omitempty"`
 	Wrap           []string                            `json:"wrap,omitempty"`
 	ReadOnly       bool                                `json:"readOnly,omitempty"`
+	Pictures       providers.PictureStore              `json:"pictures,omitempty"`
 	// Steer marks a turn whose caller may send it messages while it runs.
 	Steer bool `json:"steer,omitempty"`
 	// NoQuestions marks a turn without anyone to answer questions.
@@ -1090,7 +1091,7 @@ func requestToWire(r providers.TurnRequest) wireRequest {
 		SessionID: r.SessionID, TurnID: r.TurnID, Cwd: r.Cwd, Prompt: r.Prompt, Attachments: r.Attachments,
 		Model: r.Model, Mode: r.Mode, ThinkingOption: r.ThinkingOption, SystemPrompt: r.SystemPrompt,
 		McpServers: r.McpServers, Env: r.Env, Resume: r.Resume, Options: r.Options, Launch: r.Launch,
-		LaunchEnv: r.LaunchEnv, Wrap: r.Wrap, Steer: r.SteerCh != nil, NoQuestions: r.AskQuestion == nil, ReadOnly: r.ReadOnly,
+		LaunchEnv: r.LaunchEnv, Wrap: r.Wrap, Pictures: r.Pictures, Steer: r.SteerCh != nil, NoQuestions: r.AskQuestion == nil, ReadOnly: r.ReadOnly,
 	}
 }
 
@@ -1099,7 +1100,7 @@ func (r wireRequest) request() providers.TurnRequest {
 		SessionID: r.SessionID, TurnID: r.TurnID, Cwd: r.Cwd, Prompt: r.Prompt, Attachments: r.Attachments,
 		Model: r.Model, Mode: r.Mode, ThinkingOption: r.ThinkingOption, SystemPrompt: r.SystemPrompt,
 		McpServers: r.McpServers, Env: r.Env, Resume: r.Resume, Options: r.Options, Launch: r.Launch,
-		LaunchEnv: r.LaunchEnv, Wrap: r.Wrap, ReadOnly: r.ReadOnly,
+		LaunchEnv: r.LaunchEnv, Wrap: r.Wrap, Pictures: r.Pictures, ReadOnly: r.ReadOnly,
 	}
 }
 
