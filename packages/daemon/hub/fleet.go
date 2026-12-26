@@ -475,13 +475,17 @@ func (f *Fleet) findAddress(h protocol.ConnectedHost, addrs []string, now bool) 
 			return
 		}
 		// What was saved meanwhile wins: the host may be gone, or the user may have changed it.
-		cur, ok := f.cfg.Links.storedHost(h.ID)
-		if !ok || !cur.FromFleet || cur.ServerID != h.ServerID || cur.URL != h.URL || cur.URL == addrs[best] {
-			return
+		_, updated, err := f.cfg.Store.UpdateConnectedHost(h.ID, func(cur *protocol.ConnectedHost) bool {
+			if !cur.FromFleet || cur.ServerID != h.ServerID || cur.URL != h.URL || cur.URL == addrs[best] {
+				return false
+			}
+			cur.URL = addrs[best]
+			return true
+		})
+		if err != nil {
+			f.cfg.Logger.Warn("save the address of a host", "host", h.Name, "error", err)
 		}
-		cur.URL = addrs[best]
-		if _, err := f.cfg.Store.SaveConnectedHost(cur); err != nil {
-			f.cfg.Logger.Warn("save the address of a host", "host", cur.Name, "error", err)
+		if !updated {
 			return
 		}
 		f.cfg.Links.Sync()
