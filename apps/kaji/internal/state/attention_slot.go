@@ -52,7 +52,7 @@ type AttentionSlotState struct {
 	app *AppState
 	// Cards are the selected workspace's waits, most urgent first, the longest waiting first within a kind. A card's request does not change while it waits; its views read the session's other state live.
 	Cards *core.Memo[[]SlotCard]
-	// current is the key of the card on show; while no card has it the first shows.
+	// current is the key of the card on show; while no card has it the first shows. The first one is written down as it comes on show, so a more urgent card that arrives waits behind it and does not take its place under a hand that is about to answer.
 	current *core.Signal[string]
 	// Next is the workspace the slot offers once it has emptied ("" for none), for nextDuration or until the user types.
 	Next *core.Signal[string]
@@ -184,6 +184,20 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 		}
 		return slices.EqualFunc(a, b, func(x, y SlotCard) bool {
 			return x.Origin == y.Origin && x.Session.ID == y.Session.ID && x.Session.Epoch == y.Session.Epoch && x.Key == y.Key && x.Session.Title == y.Session.Title
+		})
+	})
+	// A key that has not been on show belongs to a card that Show names before it is here, which still shows once it is.
+	kept := ""
+	cx.Effect(func() {
+		c, _, ok := sl.Current()
+		cx.Untrack(func() {
+			switch key := sl.current.GetUntracked(); {
+			case ok && c.Key == key:
+				kept = key
+			case ok && (key == "" || key == kept):
+				kept = c.Key
+				sl.current.Set(c.Key)
+			}
 		})
 	})
 	// The slot offers the next workspace when its last card goes, and stops offering it when another workspace opens or a card arrives.

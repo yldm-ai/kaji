@@ -77,6 +77,46 @@ func TestAttentionSlotStepWraps(t *testing.T) {
 	}
 }
 
+// A permission that arrives while a question is on show waits behind it, so an answer never goes to a card that took its place.
+func TestAttentionSlotKeepsTheCardOnShow(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	s := testSlot(nil).app
+	s.SelectedWorkspaceID, s.ActiveHostID = core.NewSignal(s.Scope, "ws"), core.NewSignal(s.Scope, "local")
+	s.Workspaces = core.NewSignalFunc(s.Scope, []protocol.Workspace(nil), nil)
+	s.Compaction = &CompactionState{HandoffOffer: core.NewSignal(s.Scope, "")}
+	sl := newAttentionSlotState(s.Scope, s)
+	question := protocol.SessionQuestionRequest{ID: "q", CreatedAt: t0}
+	permission := func(id string, after time.Duration) protocol.SessionPermissionRequest {
+		return protocol.SessionPermissionRequest{ID: id, CreatedAt: t0.Add(after)}
+	}
+	sequence := int64(0)
+	wait := func(questions []protocol.SessionQuestionRequest, permissions ...protocol.SessionPermissionRequest) {
+		sequence++
+		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "ws", Sequence: sequence, PendingQuestions: questions, PendingPermissions: permissions}})
+	}
+	shows := func(want string) {
+		t.Helper()
+		if c, _, _ := sl.Current(); c.Key != want {
+			t.Errorf("shows %q, want %q", c.Key, want)
+		}
+	}
+	asked := []protocol.SessionQuestionRequest{question}
+	wait(asked)
+	shows("question:q")
+	wait(asked, permission("p1", time.Second))
+	shows("question:q")
+	wait(nil, permission("p1", time.Second))
+	shows("permission:p1")
+	wait(asked, permission("p0", -time.Second), permission("p1", time.Second))
+	shows("permission:p1")
+
+	// A card named before it is here shows once it arrives.
+	sl.Show("permission:p2")
+	shows("permission:p0")
+	wait(asked, permission("p0", -time.Second), permission("p2", 2*time.Second))
+	shows("permission:p2")
+}
+
 func TestAttentionSlotDenyWithReasonOnlyForPermissions(t *testing.T) {
 	q := testSlot([]SlotCard{{Key: "question:q", Kind: SlotQuestion}})
 	if q.DenyWithReason("not now") || q.DeniesOnSend() {
