@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/resources"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/daemon/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -388,7 +389,7 @@ func (d *Daemon) workspaceLastActivity(ws protocol.Workspace) time.Time {
 	return last
 }
 
-// evaluateWorkspace gathers the evidence of one workspace and decides; a deletion first looks for other repositories inside the worktree and, under keep_when any_local_files, checks the gitignored files only the worktree holds.
+// evaluateWorkspace gathers the evidence of one workspace and decides; a deletion first looks for other repositories inside the worktree, under keep_when any_local_files for gitignored files only the worktree holds, and for other workspaces and programs that work in it.
 func (d *Daemon) evaluateWorkspace(ctx context.Context, cc cleanupContext, ws protocol.Workspace, mode cleanupMode, now time.Time) (cleanupInput, cleanupVerdict, protocol.WorkspaceCleanupRules) {
 	rules, source := cc.rules(ws)
 	in := d.cleanupEvidence(ctx, cc, ws)
@@ -401,6 +402,16 @@ func (d *Daemon) evaluateWorkspace(ctx context.Context, cc cleanupContext, ws pr
 	if v.action == protocol.CleanupDelete && !mode.force && rules.EffectiveKeepWhen() == protocol.KeepWhenAnyLocalFiles {
 		files := d.workspaceLocalFilesAtRisk(ctx, ws)
 		in.localFiles = &files
+		v = evaluateCleanup(in, rules, source, now, mode)
+	}
+	if v.action == protocol.CleanupDelete {
+		// Also a workspace in a folder of the worktree, or one that got there through a link.
+		used, err := d.worktreeUsedByOtherWorkspace(ws)
+		in.shared = used || err != nil
+		if !mode.force {
+			name, err := resources.WorkingIn(ctx, ws.Cwd, d.resourceOwners())
+			in.processRunning = err != nil || name != ""
+		}
 		v = evaluateCleanup(in, rules, source, now, mode)
 	}
 	return in, v, rules
@@ -553,6 +564,17 @@ func (d *Daemon) cleanUpWorkspaces(ctx context.Context, trigger string, ids []st
 		}
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		_, v, rules := d.evaluateWorkspace(ctx, cc, ws, mode, time.Now().UTC())
+		if v.action != protocol.CleanupKeep {
+			// A run can take minutes, so what the user did since it began counts: a workspace taken back, a session started.
+			cur, ok, err := d.store.GetWorkspace(ws.ID)
+			fresh, freshErr := d.loadCleanupContext()
+			if err != nil || !ok || freshErr != nil {
+				cancel()
+				continue
+			}
+			cc, ws = fresh, cur
+			_, v, rules = d.evaluateWorkspace(ctx, cc, ws, mode, time.Now().UTC())
+		}
 		row := protocol.WorkspaceCleanupRunRow{WorkspaceID: ws.ID, ProjectID: ws.ProjectID, Title: ws.Title, Branch: ws.Branch, Path: ws.Cwd, Reason: v.reason}
 		switch v.action {
 		case protocol.CleanupKeep:
@@ -675,10 +697,18 @@ func (d *Daemon) deleteForCleanup(ctx context.Context, ws protocol.Workspace, ru
 	d.forgetSpace(ws.ID)
 	if branch := d.cleanupDeletableBranch(ws); branch != "" {
 		dir := d.worktreeSourceCheckout(ws)
-		if err := d.git.DeleteLandedBranch(ctx, dir, branch, ws.BaseBranch); err != nil {
+		if err := d.git.DeleteLandedBranch(ctx, dir, branch, ws.BaseBranch, mergedHead(ws)); err != nil {
 			row.BranchKept, row.BranchError, row.BranchCommit = branch, err.Error(), d.git.BranchCommit(ctx, dir, branch)
 		}
 	}
+}
+
+// mergedHead is the head of the merged pull request last seen for ws, "" when there is none.
+func mergedHead(ws protocol.Workspace) string {
+	if pr := cleanupStoredPR(ws); pr != nil && strings.EqualFold(pr.State, "merged") {
+		return pr.HeadSHA
+	}
+	return ""
 }
 
 // cleanupDeletableBranch is the workspace's own branch when cleanup may try to delete it: not the base branch and not used by another workspace.

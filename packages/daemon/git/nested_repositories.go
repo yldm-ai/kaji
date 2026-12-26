@@ -25,6 +25,10 @@ func (s *Service) NestedRepositories(ctx context.Context, worktreeDir string) pr
 
 func (s *Service) nestedRepositories(ctx context.Context, worktreeDir string, maxDirs int) protocol.NestedRepositories {
 	found, complete := findRepositories(ctx, worktreeDir, maxDirs)
+	if _, own := directNestedLayout(worktreeDir); own {
+		// A clone in place of a worktree, as a plugin may make one: its other branches and its stashes go with it too.
+		found = append(found, ".")
+	}
 	out := protocol.NestedRepositories{Unknown: !complete}
 	if len(found) == 0 {
 		return out
