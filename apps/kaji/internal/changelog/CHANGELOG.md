@@ -4,6 +4,8 @@
 
 Agents you manage are now called sessions.
 
+- A quiet mark in the workspace list shows where commits are not merged yet, also after a squash or rebase merge, and its tooltip and the card beside the row say how many and into which branch.
+- A side chat now only reads: it changes no files and runs no commands that could until you turn on "Allow changes" for it, also with `kaji session side-chat --allow-changes`.
 - The menu of a chat saves the whole conversation as a Markdown file where you choose, on the phone too, next to copying it.
 - With the new switch in Settings > Models, up to three replies you may want to send stand over the message box after a turn; Tab takes the first one, and nothing is sent until you send it.
 - A conversation that goes on for days shows where each day begins, and every turn when its answer came.
@@ -315,11 +317,15 @@ Agents you manage are now called sessions.
 - The test of an MCP server also shows its tools with what each one does, folded under the server, and so does `kaji mcp test`.
 - Settings > Daemon tests the proxy: whether it works, how long an answer takes and from which address requests leave; `kaji daemon proxy-test` does the same.
 - Settings > Daemon > Storage and `kaji daemon storage` show how much room Kaji takes on a computer and for what, and give back what deleted sessions left unused in the database.
+- Bots in chat services hold their allow list more strictly, keep what strangers write apart from their instructions, and answer again after you change their token or service.
 - The quick replies of the message box are your own list, in Settings > Prompts, and the same on the computer and the phone.
 - Kaji lets the display turn off again: the campus, the office, the city, the beach and the canvas of a swarm kept it on for as long as they were open, on a phone too.
 - A board that starts its cards by itself can rest at the hours you set in its settings, such as `22-6`; what runs goes on, and you can still start a card yourself. `kaji board autorun --pause` does the same.
 - A board can follow the issues of its repository on GitHub, GitLab or Gitea: open issues become cards that go to done and come back with them; if you allow it in the board's settings, a card that is done closes its issue and a card can open one, and it says so before. `kaji board issues` does the same.
+- Shell steps of a workflow take the values of variables, webhooks and earlier steps only as values, never as part of the command, and a bot takes each GitHub and Linear event once.
 - An open Kaji uses less of the processor: the portrait beside a page comes to rest after two seconds, and scenes slow down after a minute with nobody at the computer.
+- A bot that chooses to stay silent no longer posts "[PASS]" or "NO_REPLY" into a group or a chat, alone or beside its answer.
+- `/loop 10m Check the deploy` repeats a prompt in a session with any agent until a number of runs, a time or a condition such as "the deploy is live", with its progress and Stop above the message box, and `kaji loop` does the same from the terminal.
 
 ## 0.1.1 - 2026-12-25
 

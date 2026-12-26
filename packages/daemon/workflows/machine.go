@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"os/exec"
 	"slices"
 	"sort"
@@ -826,14 +825,15 @@ func (e *Engine) execState(ctx context.Context, wf protocol.WorkflowSpec, run *p
 
 	switch step.Kind {
 	case "shell":
-		cmd := shellCommand(sctx, renderTemplate(step.Command, ectx), e.stateCwd(run, step, ectx))
-		if len(step.Env) > 0 {
-			cmd.Env = os.Environ()
-			for k, v := range step.Env {
-				cmd.Env = append(cmd.Env, k+"="+renderTemplate(v, ectx))
-			}
+		command, env, err := renderShell(step.Command, ectx)
+		if err != nil {
+			attempt.ExitCode = 1
+			return protocol.WorkflowOutcomeError, err
 		}
-		out, err := runShell(sctx, cmd)
+		for k, v := range step.Env {
+			env = append(env, k+"="+renderTemplate(v, ectx))
+		}
+		out, err := runShell(sctx, shellCommand(sctx, command, e.stateCwd(run, step, ectx), env))
 		attempt.Output = out
 		attempt.Outputs = extractJSONObject(attempt.Output)
 		if err != nil {

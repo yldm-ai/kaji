@@ -2315,7 +2315,7 @@ func (s *AppState) setCheckoutStatus(st protocol.CheckoutStatus) {
 	s.CheckoutStatus.Set(&st)
 }
 
-// noteCheckoutStatus gives every workspace in cwd the status the daemon read there, so that its row and the question before an archive go by what is on disk now. The daemon reads it against the default branch, so a workspace keeps the base it has.
+// noteCheckoutStatus gives every workspace in cwd the status the daemon read there, so that its row and the question before an archive go by what is on disk now. An older daemon reads it against the default branch, so a workspace keeps the base it has.
 func (s *AppState) noteCheckoutStatus(cwd string, st protocol.CheckoutStatus) {
 	list := slices.Clone(s.Workspaces.GetUntracked())
 	changed := false
@@ -2411,6 +2411,8 @@ func (s *AppState) handleSlashCommand(text string) bool {
 	case "/goal":
 		s.handleGoalCommand(text, rawArgs)
 		return true
+	case "/loop":
+		return s.handleLoopCommand(s.SelectedSessionID.GetUntracked(), text, rawArgs, len(s.PendingAttachments.GetUntracked()), func() { s.ComposerDraft.Set(text) })
 	case "/fork":
 		if agID := s.SelectedSessionID.GetUntracked(); agID != "" {
 			s.ForkSession(agID, 0)

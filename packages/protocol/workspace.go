@@ -149,6 +149,8 @@ type CheckoutStatus struct {
 	HeadSHA       string           `json:"headSha,omitempty"`
 	// HasOrigin reports an origin remote, which a branch without an upstream is pushed to. Only a full status says so, not one of FolderRepositories, and not an older daemon's.
 	HasOrigin bool `json:"hasOrigin,omitempty"`
+	// Unmerged counts the commits of Branch whose work the base branch does not have yet, neither as those commits nor squashed or rebased. It is 0 on the base branch itself, without a base to compare with, for one of FolderRepositories and from an older daemon.
+	Unmerged int `json:"unmerged,omitempty"`
 	// Forge describes the forge hosting the origin remote, when one is recognized.
 	Forge *ForgeInfo `json:"forge,omitempty"`
 	// ConflictFiles are the unmerged paths of a merge, rebase or cherry-pick paused in this checkout, and Operation is that operation ("" when git left no marker, e.g. a conflicted stash pop).
@@ -435,7 +437,9 @@ type Schedule struct {
 	MaxRuns         int        `json:"maxRuns,omitempty"`
 	ExpiresAt       *time.Time `json:"expiresAt,omitempty"`
 	RunCount        int        `json:"runCount,omitempty"`
-	// Completed is terminal: set when MaxRuns or ExpiresAt is reached or the target session is gone.
+	// Until is a condition in the user's words: every run's session checks it, and the schedule completes after the run that reports it holds. It needs a daemon with ServerFeatures.Loops.
+	Until string `json:"until,omitempty"`
+	// Completed is terminal: set when MaxRuns or ExpiresAt is reached, Until holds or the target session is gone.
 	Completed bool `json:"completed,omitempty"`
 	// PreRun is a gate command run before each run's session starts: exit 0 runs the round, exit 2 skips it, and any other outcome fails it closed.
 	PreRun *ScheduleHook `json:"preRun,omitempty"`
@@ -471,6 +475,8 @@ type ScheduleRun struct {
 	Notified bool `json:"notified,omitempty"`
 	// Trigger is the event that started the run, when a webhook or PR trigger did.
 	Trigger *ScheduleRunTrigger `json:"trigger,omitempty"`
+	// Met reports that the run's session found the schedule's Until condition to hold.
+	Met bool `json:"met,omitempty"`
 }
 
 // PluginManifest describes an installed Kaji/Paseo plugin.
