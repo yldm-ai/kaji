@@ -413,6 +413,19 @@
 - Kaji lets the display turn off again: the campus, the office, the city, the beach and the canvas of a swarm kept it on for as long as they were open, on a phone too.
 - An open Kaji uses less of the processor: the portrait beside a page comes to rest after two seconds, and scenes slow down after a minute with nobody at the computer, stand still after five, and take less work for each frame they draw.
 - The cleaning by itself also keeps a worktree in which a program still runs, one that another workspace uses, changes that Git was told not to show, and a branch whose commits are nowhere else.
+- Terminals can keep faint text readable: Settings > Appearance > Terminal has a minimum contrast, which is off at first and also comes along when you import the look of Ghostty.
+- A project without a worktree setup command is offered the one that installs its dependencies, read from its lockfiles; one press fills it in.
+- A tap on "Go" in the browser opens the address you typed on a touch screen as well, instead of the page that was open.
+- An archived chat can be brought back with Undo for a few seconds, with what you had written in it, and on a phone a swipe past half of a row archives the workspace or marks it done at once.
+- Diagnostics show why a computer does not answer, and the copied report has the reason as well.
+- When two computers or projects have the same name, `kaji hub sync`, `kaji cloud` and a session that moves ask for the ID instead of taking the first one.
+- Terminals can keep faint text readable: Settings > Appearance > Terminal has a minimum contrast, which is off at first and also comes along when you import the look of Ghostty.
+- A project without a worktree setup command is offered the one that installs its dependencies, read from its lockfiles; one press fills it in.
+- A tap on "Go" in the browser opens the address you typed on a touch screen as well, instead of the page that was open.
+- An archived chat can be brought back with Undo for a few seconds, with what you had written in it, and on a phone a swipe past half of a row archives the workspace or marks it done at once.
+- Diagnostics show why a computer does not answer, and the copied report has the reason as well.
+- When two computers or projects have the same name, `kaji hub sync`, `kaji cloud` and a session that moves ask for the ID instead of taking the first one.
+- A goal that the agent reports as reached now ends also when its reason has a brace or a code fence in it, instead of starting another turn.
 
 ## 0.1.1 - 2026-12-25
 
