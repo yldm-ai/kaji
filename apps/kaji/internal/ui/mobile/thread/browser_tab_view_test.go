@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	desktopworkspace "github.com/yldm-ai/kaji/apps/kaji/internal/ui/desktop/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -132,9 +133,9 @@ func TestOpeningAPortLoadsItInTheTabThatIsThere(t *testing.T) {
 	}
 }
 
-// TestDesignInstructionStaysWhileAnUploadHoldsItBack picks an element while a file is still on its way to the host, which holds back every message.
+// TestDesignInstructionStaysWhileAnUploadHoldsItBack picks an element on the desktop while a file is still on its way to the host, which holds back every message.
 func TestDesignInstructionStaysWhileAnUploadHoldsItBack(t *testing.T) {
-	s, host := startLive(t, nil, phoneBrowserPage)
+	s, host := startLive(t, nil, desktopworkspace.BrowserPane)
 	s.Post(func() {
 		s.state.AttachBytes("notes.txt", "text/plain", []byte("notes"))
 		s.state.BrowserDesignMode.Set(true)

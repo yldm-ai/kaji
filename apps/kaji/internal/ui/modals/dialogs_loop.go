@@ -7,15 +7,14 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
 // loopDialog asks what ends the loop that /loop starts in a session.
 func loopDialog(cx *core.Scope, app *state.AppState) core.Node {
 	form := formdata.NewLoopForm(cx, app)
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.LoopSheet(cx, form)
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.loop(cx, form)
 	}
 	field := func(id string, label func() string, value *core.Signal[string], placeholder func() string, valid func() bool) core.Node {
 		in := motion.Input{TestID: id, Value: value.Get, OnChange: value.Set, LabelFunc: label, PlaceholderFunc: placeholder, OnSubmit: func(string) {
