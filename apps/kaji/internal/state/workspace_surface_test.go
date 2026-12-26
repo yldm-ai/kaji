@@ -121,6 +121,13 @@ func (d *surfaceDaemon) Write(_ context.Context, _ websocket.MessageType, data [
 		var ask protocol.MetadataTranslateRequest
 		_ = json.Unmarshal(sm.Data, &ask)
 		reply.Data, _ = json.Marshal(protocol.MetadataTranslateResponse{Text: ask.Language + ": " + ask.Text})
+	case protocol.MsgArchiveSessionReq:
+		var ask struct {
+			SessionID string `json:"sessionId"`
+			Archived  bool   `json:"archived"`
+		}
+		_ = json.Unmarshal(sm.Data, &ask)
+		reply.Data, _ = json.Marshal(protocol.SessionSnapshot{ID: ask.SessionID, WorkspaceID: strings.TrimPrefix(ask.SessionID, "session-"), Status: protocol.SessionStatusIdle, Archived: ask.Archived})
 	case protocol.MsgAbortSessionReq:
 		reply.Data = []byte(`{"aborted":true}`)
 	case protocol.MsgFileReadReq, protocol.MsgFileSubscribeReq, protocol.MsgFileUnsubscribeReq:
