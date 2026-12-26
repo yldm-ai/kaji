@@ -23,3 +23,23 @@ func TestPhoneStepShowsItsEdit(t *testing.T) {
 		t.Errorf("the diff takes %v", v.Frame.Size)
 	}
 }
+
+// TestPhoneStepFollowsItsCall keeps the page of a running command open while the command writes and ends.
+func TestPhoneStepFollowsItsCall(t *testing.T) {
+	call := func(output string, status protocol.ToolCallStatus) protocol.TimelineItem {
+		return protocol.TimelineItem{Type: protocol.TimelineToolCall, ToolName: "Bash", CallID: "b", ToolStatus: status, Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Command: "go test ./...", Output: output}}
+	}
+	s := startPhone(t, core.Environment{Locale: "en", FontScale: 1}, core.Size{Width: 390, Height: 700}, []protocol.TimelineItem{call("compiling", protocol.ToolCallRunning)}, func(cx *core.Scope, app *state.AppState) core.Node {
+		return outputPage(cx, app, "a:1")
+	})
+	const page = "id:thread-output-text >> "
+	s.WaitFor(page+"text:/compiling/", 3*time.Second)
+	s.Post(func() {
+		// As a streamed row does, in place.
+		timeline := s.state.TimelineSignal("a")
+		rows := timeline.GetUntracked()
+		rows[0].Item = call("all tests passed", protocol.ToolCallCompleted)
+		timeline.Set(rows)
+	})
+	s.WaitFor(page+"text:/all tests passed/", 3*time.Second)
+}

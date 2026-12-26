@@ -94,16 +94,10 @@ var (
 	hdrContentTypeJSON     = []string{"application/json"}
 	hdrUserAgentKaji       = []string{"Kaji"}
 	genericTimestampHeader = schedule.WebhookTimestampHeader(protocol.WebhookPresetGenericHMAC)
-	postScratchPool        = sync.Pool{
-		New: func() any {
-			return &postScratch{
-				hdr: make(http.Header, 6),
-			}
-		},
-	}
 )
 
-type postScratch struct {
+// postRequest is one request with its body and headers. It is made anew for each: the transport may still read an earlier one after Do returned an error.
+type postRequest struct {
 	req  http.Request
 	body bytesReadCloser
 	hdr  http.Header
@@ -422,15 +416,7 @@ func (s *Sender) send(ctx context.Context, cfg protocol.EventWebhookConfig, d de
 	if err != nil {
 		return 0, backoff.Permanent(errors.New("invalid URL"))
 	}
-	sc := postScratchPool.Get().(*postScratch)
-	defer func() {
-		sc.body.Reset(nil)
-		sc.req = http.Request{}
-		clear(sc.hdr)
-		clear(sc.vals[:])
-		postScratchPool.Put(sc)
-	}()
-
+	sc := &postRequest{hdr: make(http.Header, 6)}
 	sc.req = *tmpl.WithContext(ctx)
 	sc.body.Reset(d.body)
 	sc.req.Body = &sc.body

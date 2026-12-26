@@ -2,6 +2,7 @@
 package chatview
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -431,7 +432,8 @@ func groupToolCallsInto(out []Entry, rows []protocol.TimelineRow, pinned func(st
 			r := &rows[pendStart]
 			out = append(out, Entry{Kind: EntryRow, Key: rowKey(r.Sequence), Row: *r})
 		default:
-			calls := rows[pendStart:pendEnd:pendEnd]
+			// The app changes a held row in place as it streams, so the group keeps its own rows: with a view into rows, the group shown before would change along and the list would see no difference.
+			calls := slices.Clone(rows[pendStart:pendEnd])
 			out = append(out, Entry{Kind: EntryToolGroup, Key: groupKey(calls[0].Sequence), Calls: calls, Summary: Summarize(calls)})
 		}
 		pendStart, pendEnd = -1, -1

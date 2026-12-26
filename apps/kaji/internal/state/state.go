@@ -880,7 +880,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	{
 		var (
 			tree          sessionTreeIndex
-			treePtr       uintptr
+			treePtr       sliceID
 			treeLen       int
 			treeUpsertSeq uint64
 			treeBuilt     bool

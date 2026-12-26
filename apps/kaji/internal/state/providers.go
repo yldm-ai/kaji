@@ -17,7 +17,7 @@ import (
 // providerSliceIndex caches an O(1) provider-ID-to-index map for a []protocol.ProviderSnapshotEntry
 // snapshot. Retaining list prevents GC from reusing its backing array at the same address (ABA-safe).
 type providerSliceIndex struct {
-	ptr    uintptr
+	ptr    sliceID
 	length int
 	list   []protocol.ProviderSnapshotEntry
 	byID   map[string]int
