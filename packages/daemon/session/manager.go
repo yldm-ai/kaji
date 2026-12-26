@@ -129,6 +129,7 @@ type Manager struct {
 	sessions     map[string]*liveSession
 	listeners    map[string]Listener
 	listenerSnap atomic.Pointer[listenerSnapshot]
+	updates      updateOrder
 	receipts     *messageReceipts
 	orch         *orchestration
 	profiles     *profiles.Manager
@@ -348,9 +349,11 @@ func (m *Manager) broadcastUpdate(snap protocol.SessionSnapshot) {
 	if ls == nil || len(ls.onUpdate) == 0 {
 		return
 	}
-	for _, fn := range ls.onUpdate {
-		fn(snap)
-	}
+	m.updates.update(snap.ID, snap.Sequence, func() {
+		for _, fn := range ls.onUpdate {
+			fn(snap)
+		}
+	})
 }
 
 func (m *Manager) broadcastStream(ev protocol.SessionStreamEvent) {
@@ -373,9 +376,11 @@ func (m *Manager) broadcastDeleted(sessionID string) {
 	if ls == nil || len(ls.onDeleted) == 0 {
 		return
 	}
-	for _, fn := range ls.onDeleted {
-		fn(sessionID)
-	}
+	m.updates.remove(sessionID, func() {
+		for _, fn := range ls.onDeleted {
+			fn(sessionID)
+		}
+	})
 }
 
 func (m *Manager) List(workspaceID string, includeArchived bool) []protocol.SessionSnapshot {
@@ -539,6 +544,7 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 	}
 	m.mu.Lock()
 	m.sessions[saved.ID] = la
+	m.updates.created(saved.ID)
 	m.mu.Unlock()
 
 	// When importing/resuming a historical provider session, hydrate its full disk transcript
