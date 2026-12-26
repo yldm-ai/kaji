@@ -4389,6 +4389,7 @@ const (
 	textRemoteDesktopSearch
 	textRemoteDesktopDismiss
 	textRemoteDesktopConnecting
+	textRemoteDesktopReconnecting
 	textRemoteDesktopUnlockHint
 	textRemoteDesktopUnlockRefused
 	textRemoteDesktopUnlockUser
@@ -8483,6 +8484,7 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopSearch",
 	"remoteDesktopDismiss",
 	"remoteDesktopConnecting",
+	"remoteDesktopReconnecting",
 	"remoteDesktopUnlockHint",
 	"remoteDesktopUnlockRefused",
 	"remoteDesktopUnlockUser",
@@ -12575,6 +12577,7 @@ Switch app
 Search
 Dismiss
 Connecting…
+Reconnecting…
 Unlock it with an account of that computer. The password goes only there and is not saved.
 The user name or the password is wrong.
 User name
@@ -16667,6 +16670,7 @@ URL をコピー
 検索
 閉じる
 接続中…
+再接続中…
 そのコンピュータのアカウントでロックを解除します。パスワードはそのコンピュータにだけ送られ、保存されません。
 ユーザ名またはパスワードが違います。
 ユーザ名
@@ -20759,6 +20763,7 @@ Webhook 地址
 搜索
 关闭提示
 正在连接…
+正在重新连接…
 用那台电脑上的账户解锁。密码只发给那台电脑，不会保存。
 用户名或密码不正确。
 用户名
@@ -72601,6 +72606,19 @@ func RemoteDesktopConnecting(cx *core.Scope) string { return textFor(cx, textRem
 
 // RemoteDesktopConnecting is the package's RemoteDesktopConnecting in the language of msgs.
 func (msgs Messages) RemoteDesktopConnecting() string { return msgs.text(textRemoteDesktopConnecting) }
+
+// RemoteDesktopReconnecting says "Reconnecting…"
+// in the language the app shows under cx.
+//
+// Shown over the last picture of another computer's screen while the app connects to it again by itself.
+func RemoteDesktopReconnecting(cx *core.Scope) string {
+	return textFor(cx, textRemoteDesktopReconnecting)
+}
+
+// RemoteDesktopReconnecting is the package's RemoteDesktopReconnecting in the language of msgs.
+func (msgs Messages) RemoteDesktopReconnecting() string {
+	return msgs.text(textRemoteDesktopReconnecting)
+}
 
 // RemoteDesktopLocked says "{host} is locked"
 // in the language the app shows under cx.
