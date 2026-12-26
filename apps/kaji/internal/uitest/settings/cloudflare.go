@@ -179,6 +179,7 @@ func CloudflareUnsaved(t *testing.T) {
 		app.ScrollIntoView("id:service-tokens")
 		app.Press("id:service-tokens")
 		app.WaitFor("id:cloudflare-console >> id:add", 5*time.Second)
+		app.WaitUntil(5*time.Second, func() bool { return !app.Find("id:cloudflare-console >> id:add").Props.Disabled })
 		app.Press("id:cloudflare-console >> id:add")
 		app.WaitFor("id:form-name", 5*time.Second)
 		app.Type("id:form-name", "Unsaved")

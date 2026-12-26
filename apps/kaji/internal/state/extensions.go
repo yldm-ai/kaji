@@ -388,6 +388,7 @@ func (s *AppState) refreshTunnelsAndHub() {
 		return
 	}
 	skillsCwd := s.selectedWorkspaceCwdUntracked()
+	hostPushes := s.hubHostPushes
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -405,7 +406,7 @@ func (s *AppState) refreshTunnelsAndHub() {
 			if tunsErr == nil {
 				s.Tunnels.Set(tuns)
 			}
-			if hostsErr == nil {
+			if hostsErr == nil && hostPushes == s.hubHostPushes {
 				s.HubHosts.Set(hosts)
 			}
 			if devsErr == nil {
@@ -613,6 +614,7 @@ func (s *AppState) DeleteLabel(labelID string) {
 			return
 		}
 		s.Scope.Post(func() {
+			s.labelWrites.remove(labelID)
 			s.Labels.Update(func(list []protocol.WorkspaceLabel) []protocol.WorkspaceLabel {
 				next := make([]protocol.WorkspaceLabel, 0, len(list))
 				for _, l := range list {

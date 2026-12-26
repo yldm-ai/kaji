@@ -247,7 +247,7 @@ func browserLinksInAPage(t *testing.T, app *nsgotest.App, st *state.AppState, re
 
 	// The file is still on its way while the user looks at the conversation.
 	press("Save the shipping labels")
-	app.WaitFor("text:labels.zip", 15*time.Second)
+	app.WaitFor("id:browser-downloads >> text:labels.zip", 15*time.Second)
 	app.Settle()
 	app.Screenshot("browser-links/after-downloads")
 	app.Post(func() { st.ActivePane.Set(state.PaneChat) })
