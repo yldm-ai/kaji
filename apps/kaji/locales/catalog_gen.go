@@ -3071,6 +3071,7 @@ const (
 	textSideChatNeedsSession
 	textCompactNeedsSession
 	textConnAnyTLSRefused
+	textSideChatAllowChanges
 	textSideChatAwaitingInput
 	textSessionSplitOpen
 	textSessionSplitToggle
@@ -7149,6 +7150,7 @@ var keyOfText = [numTexts]string{
 	"sideChatNeedsSession",
 	"compactNeedsSession",
 	"connAnyTLSRefused",
+	"sideChatAllowChanges",
 	"sideChatAwaitingInput",
 	"sessionSplitOpen",
 	"sessionSplitToggle",
@@ -11225,6 +11227,7 @@ The side chat has no answer yet
 Open a session to start a side chat
 Open a session to compact its conversation
 The AnyTLS server hung up. Check the AnyTLS password.
+Allow changes
 The side chat is waiting for your answer
 Open in split
 Toggle session split
@@ -15301,6 +15304,7 @@ MCP サーバー（JSON）
 サイドチャットを始めるにはセッションを開いてください
 会話を圧縮するにはセッションを開いてください
 AnyTLS サーバーが接続を切断しました。AnyTLS パスワードを確認してください。
+変更を許可
 サイドチャットがあなたの回答を待っています
 分割ビューで開く
 セッション分割を切り替え
@@ -19377,6 +19381,7 @@ Shell
 先打开一个会话，再开始旁聊
 先打开一个会话，再压缩对话
 AnyTLS 服务器断开了连接，请检查 AnyTLS 密码。
+允许更改
 旁聊正在等待你的回答
 在分屏中打开
 切换会话分屏
@@ -47849,6 +47854,13 @@ func (msgs Messages) ConnLocalNetworkDenied(host string) string {
 		}
 	}
 }
+
+// SideChatAllowChanges says "Allow changes"
+// in the language the app shows under cx.
+func SideChatAllowChanges(cx *core.Scope) string { return textFor(cx, textSideChatAllowChanges) }
+
+// SideChatAllowChanges is the package's SideChatAllowChanges in the language of msgs.
+func (msgs Messages) SideChatAllowChanges() string { return msgs.text(textSideChatAllowChanges) }
 
 // SideChatAwaitingInput says "The side chat is waiting for your answer"
 // in the language the app shows under cx.
