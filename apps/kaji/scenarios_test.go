@@ -160,6 +160,11 @@ func TestKajiCalmTranscript(t *testing.T)            { chat.CalmTranscript(t) }
 func TestKajiFileReferences(t *testing.T)            { chat.FileReferences(t) }
 func TestKajiClaudeLiveReply(t *testing.T)           { chat.ClaudeLiveReply(t) }
 
+func TestKajiVoiceCall(t *testing.T)                  { chat.VoiceCall(t) }
+func TestKajiVoiceCallLight(t *testing.T)             { chat.VoiceCallLight(t) }
+func TestKajiVoiceCallSignedOut(t *testing.T)         { chat.VoiceCallSignedOut(t) }
+func TestKajiVoiceCallWithoutMicrophone(t *testing.T) { chat.VoiceCallWithoutMicrophone(t) }
+
 func TestKajiDiffFileOrdering(t *testing.T) { gitops.DiffFileOrdering(t) }
 func TestKajiDurableDiffNotesVisualAcceptance(t *testing.T) {
 	gitops.DurableDiffNotesVisualAcceptance(t)
