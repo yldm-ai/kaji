@@ -340,7 +340,6 @@ Agents you manage are now called sessions.
 - Text selected in a page of the browser can be quoted in your message with the Quote button; the session learns which page it is from.
 - Files and folders move within the file tree: drag one onto a folder, or use Cut and Paste in its menu; open files stay open with what you typed, and Undo brings them back.
 - The quick replies of the message box are your own list, in Settings > Prompts, and the same on the computer and the phone, where the pencil after the last one opens the list.
-- The quick replies of the message box are your own list, in Settings > Prompts, and the same on the computer and the phone.
 - When your phone has closed Kaji in the background, it opens again on the conversation you left within the last hour.
 - `kaji daemon export` writes everything Kaji keeps, with your keys, to one file encrypted with a password, and `kaji daemon import` brings it in on another computer; the replaced data is kept and `--undo` brings it back.
 - A bot can also answer in Feishu, Lark and DingTalk: give it the ID and the secret of an app made in their developer console, in the bot’s settings or with `kaji bots connector add`.
@@ -348,7 +347,6 @@ Agents you manage are now called sessions.
 - Settings > Daemon tests the proxy: whether it works, how long an answer takes and from which address requests leave; `kaji daemon proxy-test` does the same.
 - Settings > Daemon > Storage and `kaji daemon storage` show how much room Kaji takes on a computer and for what, and give back what deleted sessions left unused in the database.
 - Bots in chat services hold their allow list more strictly, keep what strangers write apart from their instructions, and answer again after you change their token or service.
-- The quick replies of the message box are your own list, in Settings > Prompts, and the same on the computer and the phone.
 - On a phone, hold Send to send a message later; what waits stands at the end of the conversation with its time, to send now, edit or withdraw.
 - Kaji lets the display turn off again: the campus, the office, the city, the beach and the canvas of a swarm kept it on for as long as they were open, on a phone too.
 - A board that starts its cards by itself can rest at the hours you set in its settings, such as `22-6`; what runs goes on, and you can still start a card yourself. `kaji board autorun --pause` does the same.
@@ -366,6 +364,7 @@ Agents you manage are now called sessions.
 - Terminals can keep faint text readable: Settings > Appearance > Terminal has a minimum contrast, which is off at first and also comes along when you import the look of Ghostty.
 - A project without a worktree setup command is offered the one that installs its dependencies, read from its lockfiles; one press fills it in.
 - A tap on "Go" in the browser opens the address you typed on a touch screen as well, instead of the page that was open.
+- An archived chat can be brought back with Undo for a few seconds, with what you had written in it, and on a phone a swipe past half of a row archives the workspace or marks it done at once.
 
 ## 0.1.1 - 2026-12-25
 

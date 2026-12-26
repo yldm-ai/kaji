@@ -28,7 +28,9 @@ type SwipeAction struct {
 	Text   func() string
 	Icon   Icon
 	// Stops marks the one that ends work.
-	Stops   bool
+	Stops bool
+	// Full marks one that Undo takes back. When it is the first, a swipe past half of the row runs it.
+	Full    bool
 	OnPress func()
 }
 
@@ -72,7 +74,7 @@ func (r ThreadRow) Render(cx *core.Scope) core.Node {
 		}
 	})
 	if r.Swipe != nil {
-		row = base.SwipeActions{Group: r.Group, FullSwipeDisabled: true, NoContextMenu: true, ActionWidth: 78, Child: row, ContentStyleFunc: theme.Filled(ground),
+		row = base.SwipeActions{Group: r.Group, NoContextMenu: true, ActionWidth: 78, Child: row, ContentStyleFunc: theme.Filled(ground),
 			TrailingFunc: func() []base.SwipeAction {
 				acts := r.Swipe()
 				out := make([]base.SwipeAction, len(acts))
@@ -88,6 +90,9 @@ func (r ThreadRow) Render(cx *core.Scope) core.Node {
 						Content: core.View{Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 3, Padding: core.Symmetric(0, 6)}, Children: []core.Node{
 							theme.IconOf(a.Icon, 21, tint), Label(a.Text, TypeTab, tint, 1),
 						}}}
+					if a.Full {
+						out[i].Role = base.SwipeActionDestructive
+					}
 				}
 				return out
 			}}

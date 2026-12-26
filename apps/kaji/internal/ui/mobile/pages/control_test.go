@@ -3,6 +3,7 @@
 package pages
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -398,6 +399,45 @@ func TestControlSwipeAndMenu(t *testing.T) {
 	r.Advance(time.Second)
 	if !r.Exists("id:ws-snooze-1h-a") {
 		t.Fatal("Later does not ask until when")
+	}
+}
+
+// A swipe past half of a row is Done, which Undo takes back. What nothing takes back, as stopping work, waits for a tap.
+func TestControlFullSwipe(t *testing.T) {
+	r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlDone(protocol.AttentionFinished)), controlTalk("b", 20, controlWorks)})
+	// Without a host, Stop says so with a toast, which takes the number after the one before.
+	var toast, stopped int
+	number := func() (n int) {
+		if _, err := fmt.Sscanf(r.s.Toasts.Show(ui.ToastContent{Title: "mark"}), "toast-%d", &n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	swipe := func(id string, by core.Points) {
+		toast = number()
+		r.Pan("id:control-row-workspace:"+id, core.Point{X: -40}, core.Point{X: -by})
+		r.Advance(time.Second)
+		stopped = number() - toast - 1
+	}
+	swipe("a", 160)
+	if r.s.Shell.IsCompleted("a") {
+		t.Fatal("a short swipe is Done")
+	}
+	swipe("b", 300)
+	if stopped != 0 {
+		t.Fatal("a full swipe stops the work")
+	}
+	r.Press("id:control-stop-workspace:b")
+	if n := number() - toast; n != 3 {
+		t.Fatalf("Stop behind the row shows %d toasts, want one", n-2)
+	}
+	swipe("a", 300)
+	if !r.s.Shell.IsCompleted("a") {
+		t.Fatal("a full swipe is not Done")
+	}
+	r.set(func() { r.s.Shell.UndoLast() })
+	if r.s.Shell.IsCompleted("a") {
+		t.Fatal("Undo does not take Done back")
 	}
 }
 
