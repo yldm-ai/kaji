@@ -273,6 +273,7 @@ var Parameters = map[string][]string{
 	"ScriptsStopNamed":                  {"name"},
 	"ScriptsOpenBrowser":                {"address"},
 	"SidebarScriptsRunning":             {"names"},
+	"SidebarUnmerged":                   {"count", "base"},
 	"TerminalImported":                  {"app"},
 	"TerminalImportFailed":              {"app", "error_"},
 	"SettingsEnterToSendOffDetail":      {"key"},
@@ -962,6 +963,7 @@ type Translation struct {
 	ScriptsStopNamed                  func(name string) string
 	ScriptsOpenBrowser                func(address string) string
 	SidebarScriptsRunning             func(names string) string
+	SidebarUnmerged                   func(count int, base string) string
 	TerminalImported                  func(app string) string
 	TerminalImportFailed              func(app string, error_ string) string
 	SettingsEnterToSendOffDetail      func(key string) string
@@ -3071,6 +3073,7 @@ const (
 	textSideChatNeedsSession
 	textCompactNeedsSession
 	textConnAnyTLSRefused
+	textSideChatAllowChanges
 	textSideChatAwaitingInput
 	textSessionSplitOpen
 	textSessionSplitToggle
@@ -7149,6 +7152,7 @@ var keyOfText = [numTexts]string{
 	"sideChatNeedsSession",
 	"compactNeedsSession",
 	"connAnyTLSRefused",
+	"sideChatAllowChanges",
 	"sideChatAwaitingInput",
 	"sessionSplitOpen",
 	"sessionSplitToggle",
@@ -11225,6 +11229,7 @@ The side chat has no answer yet
 Open a session to start a side chat
 Open a session to compact its conversation
 The AnyTLS server hung up. Check the AnyTLS password.
+Allow changes
 The side chat is waiting for your answer
 Open in split
 Toggle session split
@@ -15301,6 +15306,7 @@ MCP サーバー（JSON）
 サイドチャットを始めるにはセッションを開いてください
 会話を圧縮するにはセッションを開いてください
 AnyTLS サーバーが接続を切断しました。AnyTLS パスワードを確認してください。
+変更を許可
 サイドチャットがあなたの回答を待っています
 分割ビューで開く
 セッション分割を切り替え
@@ -19377,6 +19383,7 @@ Shell
 先打开一个会话，再开始旁聊
 先打开一个会话，再压缩对话
 AnyTLS 服务器断开了连接，请检查 AnyTLS 密码。
+允许更改
 旁聊正在等待你的回答
 在分屏中打开
 切换会话分屏
@@ -22103,6 +22110,7 @@ func init() {
 		i18n.MessageSpec{Key: "scriptsStopNamed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "scriptsOpenBrowser", Params: []i18n.Param{{Name: "address", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sidebarScriptsRunning", Params: []i18n.Param{{Name: "names", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sidebarUnmerged", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}, {Name: "base", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "terminalImported", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "terminalImportFailed", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsEnterToSendOffDetail", Params: []i18n.Param{{Name: "key", Kind: i18n.ParamString}}},
@@ -23014,6 +23022,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SidebarScriptsRunning != nil {
 		s.SidebarScriptsRunning = t.SidebarScriptsRunning
+	}
+	if t.SidebarUnmerged != nil {
+		s.SidebarUnmerged = t.SidebarUnmerged
 	}
 	if t.TerminalImported != nil {
 		s.TerminalImported = t.TerminalImported
@@ -32071,6 +32082,83 @@ func (msgs Messages) SidebarScriptsRunning(names string) string {
 			return "実行中: " + names
 		case "zh-Hans":
 			return "正在运行：" + names
+		}
+	}
+}
+
+// SidebarUnmerged says "{count, plural, one {# commit not in {base} yet} other {# commits not in {base} yet}}"
+// in the language the app shows under cx.
+//
+// Tooltip of a mark in the workspace list; base is a branch name.
+func SidebarUnmerged(cx *core.Scope, count int, base string) string {
+	return For(cx).SidebarUnmerged(count, base)
+}
+
+// SidebarUnmerged is the package's SidebarUnmerged in the language of msgs.
+func (msgs Messages) SidebarUnmerged(count int, base string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SidebarUnmerged(count, base))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sidebarUnmerged", count, base); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SidebarUnmerged; f != nil {
+					return f(count, base)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sidebarUnmerged", count, base); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SidebarUnmerged; f != nil {
+					return f(count, base)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" commit not in ")
+				b.WriteString(msgs.arg(base))
+				b.WriteString(" yet")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" commits not in ")
+				b.WriteString(msgs.arg(base))
+				b.WriteString(" yet")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(base)
+				b.WriteString(" に未マージのコミット ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个提交尚未合并到 ")
+				b.WriteString(base)
+			}
+			return b.String()
 		}
 	}
 }
@@ -47849,6 +47937,13 @@ func (msgs Messages) ConnLocalNetworkDenied(host string) string {
 		}
 	}
 }
+
+// SideChatAllowChanges says "Allow changes"
+// in the language the app shows under cx.
+func SideChatAllowChanges(cx *core.Scope) string { return textFor(cx, textSideChatAllowChanges) }
+
+// SideChatAllowChanges is the package's SideChatAllowChanges in the language of msgs.
+func (msgs Messages) SideChatAllowChanges() string { return msgs.text(textSideChatAllowChanges) }
 
 // SideChatAwaitingInput says "The side chat is waiting for your answer"
 // in the language the app shows under cx.

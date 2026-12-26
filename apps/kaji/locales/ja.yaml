@@ -798,6 +798,8 @@ scriptsOpenBrowser:
   message: "{address} をブラウザで開く"
 sidebarScriptsRunning:
   message: "実行中: {names}"
+sidebarUnmerged:
+  message: "{count, plural, other {{base} に未マージのコミット # 件}}"
 scriptsConfigure:
   message: セッションに設定してもらう
 scriptsConfigFailed:
@@ -3503,6 +3505,8 @@ connAnyTLSCertificate:
   message: "AnyTLS サーバーの証明書は信頼されていません。自分のサーバーの証明書であれば、このフィンガープリントでパソコンを追加し直してください：{fingerprint}"
 connLocalNetworkDenied:
   message: "ローカルネットワークへのアクセスがないため {host} に接続できません。「設定 > プライバシーとセキュリティ > ローカルネットワーク」で Kaji をオンにしてください。"
+sideChatAllowChanges:
+  message: "変更を許可"
 sideChatAwaitingInput:
   message: "サイドチャットがあなたの回答を待っています"
 sessionSplitOpen:
