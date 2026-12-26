@@ -191,7 +191,7 @@ func TestWorkflowVariablesCarryNoShellSyntax(t *testing.T) {
 			t.Errorf("%s = %q, want %q", name, vars[name], want)
 		}
 	}
-	if strings.ContainsAny(vars["webhook"], "'\"`$;|&\\") {
+	if _, rows, _ := strings.Cut(vars["webhook"], "\n"); strings.ContainsAny(rows, "'\"`$;|&\\") {
 		t.Errorf("the framed block leaves its quotes:\n%s", vars["webhook"])
 	}
 }

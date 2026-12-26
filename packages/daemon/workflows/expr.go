@@ -179,27 +179,31 @@ func renderTemplate(s string, c *evalContext) string {
 	var b strings.Builder
 	b.Grow(ct.estLen)
 	for i := range ct.parts {
-		p := &ct.parts[i]
-		if !p.isExpr {
-			b.WriteString(p.literal)
-			continue
-		}
-		if !p.skipRawVar && len(c.vars) > 0 {
-			if v, ok := c.vars[p.rawKey]; ok {
-				b.WriteString(v)
-				continue
-			}
-		}
-		if p.parseErr != nil {
-			continue
-		}
-		if p.isPath {
-			writeEvalVal(&b, p.path.evalV(c))
-		} else {
-			writeEvalVal(&b, p.node.evalV(c))
-		}
+		ct.parts[i].write(&b, c)
 	}
 	return b.String()
+}
+
+// write adds the part's text or the value of its expression to b.
+func (p *templatePart) write(b *strings.Builder, c *evalContext) {
+	if !p.isExpr {
+		b.WriteString(p.literal)
+		return
+	}
+	if !p.skipRawVar && len(c.vars) > 0 {
+		if v, ok := c.vars[p.rawKey]; ok {
+			b.WriteString(v)
+			return
+		}
+	}
+	if p.parseErr != nil {
+		return
+	}
+	if p.isPath {
+		writeEvalVal(b, p.path.evalV(c))
+	} else {
+		writeEvalVal(b, p.node.evalV(c))
+	}
 }
 
 type condKind int
