@@ -58,6 +58,8 @@ type BotsState struct {
 	GroupMessages *core.Signal[[]protocol.BotGroupMessage]
 	GroupItems    *core.Signal[[]protocol.BotItem]
 	GroupMemory   *core.Signal[*protocol.BotGroupMemorySnapshot]
+	// ChatDrafts are the messages being written, by the bot or group they are for.
+	ChatDrafts map[string]string
 
 	NewBotOpen           *core.Signal[bool]
 	NewBotTab            *core.Signal[string] // "scratch" | "templates" | "import"
@@ -146,6 +148,7 @@ func newBotsState(cx *core.Scope, app *AppState) *BotsState {
 		Templates:            core.NewSignalFunc(cx, []protocol.BotTemplate(nil), nil),
 		SelectedBotID:        core.NewSignal(cx, ""),
 		SelectedGroupID:      core.NewSignal(cx, ""),
+		ChatDrafts:           map[string]string{},
 		ActiveTab:            core.NewSignal(cx, BotTabHome),
 		ActiveGroupTab:       core.NewSignal(cx, BotGroupTabChat),
 		Items:                core.NewSignalFunc(cx, []protocol.BotItem(nil), nil),
@@ -1283,17 +1286,19 @@ func (b *BotsState) DeleteGroupFile(groupID, name string) {
 	}()
 }
 
-// CreateGroup creates or updates a bot group and navigates to it.
-func (b *BotsState) CreateGroup(g protocol.BotGroup) {
+// CreateGroup creates or updates a bot group and navigates to it. onDone runs once it is saved.
+func (b *BotsState) CreateGroup(g protocol.BotGroup, onDone func()) {
 	cl := b.app.Client()
 	if cl == nil {
 		return
 	}
+	b.Busy.Set(true)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		saved, err := cl.UpsertBotGroup(ctx, g)
 		b.app.Scope.Post(func() {
+			b.Busy.Set(false)
 			if err != nil {
 				b.app.NotifyError(err.Error())
 				return
@@ -1313,6 +1318,7 @@ func (b *BotsState) CreateGroup(g protocol.BotGroup) {
 			b.Groups.Set(list)
 			b.NewBotGroupOpen.Set(false)
 			b.SelectGroup(saved.ID)
+			onDone()
 		})
 	}()
 }

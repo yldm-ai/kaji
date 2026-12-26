@@ -63,15 +63,20 @@ func ExtractTrailingMentionQuery(text string) (prefix string, query string, ok b
 	return text[:idx], strings.ToLower(token), true
 }
 
-// NewBotGroupPage is what a page of the open group keeps while it shows.
-func NewBotGroupPage(cx *core.Scope, app *state.AppState) BotGroupPage {
-	draft := core.NewSignal(cx, "")
+// NewBotGroupPage is what the page of the group id keeps while it shows.
+func NewBotGroupPage(cx *core.Scope, app *state.AppState, id string) BotGroupPage {
+	draft := BotChatDraft(cx, app, id)
 	replyTo := core.NewSignalFunc(cx, (*protocol.BotGroupMessage)(nil), nil)
 	editName := core.NewSignal(cx, "")
 	editDesc := core.NewSignal(cx, "")
 	memDraft := core.NewSignal(cx, "")
+	// memReady says that the shared memory read last is the open group's.
+	memReady := func() bool {
+		snap := app.Bots.GroupMemory.Get()
+		return snap != nil && snap.GroupID == app.Bots.SelectedGroupID.Get()
+	}
 	lastSyncedGroupID := ""
-	lastSyncedMem := ""
+	memGroup, lastSyncedMem := "", ""
 
 	cx.Effect(func() {
 		g := app.Bots.SelectedGroup()
@@ -85,22 +90,22 @@ func NewBotGroupPage(cx *core.Scope, app *state.AppState) BotGroupPage {
 			editName.Set(g.Name)
 			editDesc.Set(g.Description)
 			replyTo.Set(nil)
-			lastSyncedMem = ""
 		}
 	})
 
 	cx.Effect(func() {
-		snap := app.Bots.GroupMemory.Get()
-		if snap == nil {
+		if !memReady() {
 			return
 		}
-		if snap.SharedMemory != lastSyncedMem {
-			lastSyncedMem = snap.SharedMemory
-			memDraft.Set(snap.SharedMemory)
-		}
+		snap := app.Bots.GroupMemory.Get()
+		cx.Untrack(func() {
+			same := snap.GroupID == memGroup
+			memGroup = snap.GroupID
+			followDraft(memDraft, &lastSyncedMem, snap.SharedMemory, same)
+		})
 	})
 
-	app.ReturnUnsent(cx, func() string { return state.UnsentToGroup(app.Bots.SelectedGroupID.Get()) }, draft, func(u state.Unsent) {
+	app.ReturnUnsent(cx, func() string { return state.UnsentToGroup(id) }, draft, func(u state.Unsent) {
 		for _, m := range app.Bots.GroupMessages.GetUntracked() {
 			if m.ID == u.ReplyToID {
 				replyTo.Set(&m)
@@ -196,7 +201,7 @@ func NewBotGroupPage(cx *core.Scope, app *state.AppState) BotGroupPage {
 		return n
 	}).Get
 
-	return BotGroupPage{Draft: draft, ReplyTo: replyTo, EditName: editName, EditDesc: editDesc, MemDraft: memDraft, Members: members, Active: activeSessions, NeedsYou: groupNeedsYouCount, Mention: appendMention, Send: sendGroup, Update: updateGroup, ToggleMember: toggleGroupMember}
+	return BotGroupPage{Draft: draft, ReplyTo: replyTo, EditName: editName, EditDesc: editDesc, MemDraft: memDraft, MemReady: memReady, Members: members, Active: activeSessions, NeedsYou: groupNeedsYouCount, Mention: appendMention, Send: sendGroup, Update: updateGroup, ToggleMember: toggleGroupMember}
 }
 
 func BotGroupConfirmDialog(cx *core.Scope, app *state.AppState, confirm *core.Signal[GroupConfirm], replyTo *core.Signal[*protocol.BotGroupMessage]) core.Node {

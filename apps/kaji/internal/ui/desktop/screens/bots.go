@@ -68,11 +68,15 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 			screens.ScreenHeader(cx, app, lucide.Crown, func() string { return locales.BotsSectionTitle(cx) }, headerTrailing),
 			core.Show{
 				When: func() bool { return app.Bots.SelectedGroup() != nil },
-				Then: func(cx *core.Scope) core.Node { return botGroupScreen(cx, app, confirms.Group) },
+				Then: func(cx *core.Scope) core.Node {
+					return screens.PerSelection(app.Bots.SelectedGroupID.Get, func(cx *core.Scope) core.Node { return botGroupScreen(cx, app, confirms.Group) })
+				},
 				Else: func(cx *core.Scope) core.Node {
 					return core.Show{
 						When: func() bool { return app.Bots.SelectedBot() != nil },
-						Then: func(cx *core.Scope) core.Node { return botWorkspaceScreen(cx, app, confirms.DeleteBot) },
+						Then: func(cx *core.Scope) core.Node {
+							return screens.PerSelection(app.Bots.SelectedBotID.Get, func(cx *core.Scope) core.Node { return botWorkspaceScreen(cx, app, confirms.DeleteBot) })
+						},
 						Else: func(cx *core.Scope) core.Node {
 							return core.Show{
 								When: func() bool { return len(app.Bots.Bots.Get()) > 0 || len(app.Bots.Groups.Get()) > 0 },
@@ -514,7 +518,8 @@ func botMessages(app *state.AppState, b protocol.Bot) []protocol.TimelineRow {
 
 func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	chatPrompt := core.NewSignal(cx, "")
+	bot := app.Bots.SelectedBotID.GetUntracked()
+	chatPrompt := screens.BotChatDraft(cx, app, bot)
 	pendingNewChat := core.NewSignal(cx, false)
 	workerOpen := core.NewSignal(cx, false)
 	workerPrompt := core.NewSignal(cx, "")
@@ -524,7 +529,7 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 		_ = app.Bots.SelectedBotID.Get()
 		cx.Untrack(func() { pendingNewChat.Set(false) })
 	})
-	app.ReturnUnsent(cx, func() string { return state.UnsentToBot(app.Bots.SelectedBotID.Get()) }, chatPrompt, func(u state.Unsent) { pendingNewChat.Set(u.NewChat) })
+	app.ReturnUnsent(cx, func() string { return state.UnsentToBot(bot) }, chatPrompt, func(u state.Unsent) { pendingNewChat.Set(u.NewChat) })
 
 	needsYou := core.NewMemoFunc(cx, func() []protocol.BotItem {
 		var out []protocol.BotItem

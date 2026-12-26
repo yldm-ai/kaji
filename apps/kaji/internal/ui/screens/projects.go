@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"cmp"
 	"context"
 	"strings"
 	"time"
@@ -18,6 +19,14 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+// followDraft puts next, which was just loaded, into draft, unless draft holds an edit of the same thing. loaded is what it was loaded with before.
+func followDraft[T comparable](draft *core.Signal[T], loaded *T, next T, same bool) {
+	if !same || draft.GetUntracked() == *loaded {
+		draft.Set(next)
+	}
+	*loaded = next
+}
 
 // ProjectsScreen keeps the field radio's back stack separate from the archive on the host.
 func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.Node {
@@ -49,23 +58,30 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 		return nil
 	})
 
+	// The projects are read again whenever the app refreshes, which must not take what is being changed.
+	var loaded struct {
+		id, name, setup, shared, shipPrompt string
+		shipMode                            protocol.ShipMode
+		cleanupMode                         protocol.ProjectCleanupMode
+		cleanupRules                        protocol.WorkspaceCleanupRules
+	}
 	cx.Effect(func() {
 		p := selectedProj.Get()
 		cx.Untrack(func() {
 			if p != nil {
-				nameDraft.Set(p.Name)
-				setupDraft.Set(p.WorktreeSetup)
-				sharedDraft.Set(shellkit.SharedPathsText(p.SharedPaths))
-				cleanupModeDraft.Set(protocol.ProjectCleanupInherit)
+				same := p.ID == loaded.id
+				loaded.id = p.ID
+				followDraft(nameDraft, &loaded.name, p.Name, same)
+				followDraft(setupDraft, &loaded.setup, p.WorktreeSetup, same)
+				followDraft(sharedDraft, &loaded.shared, shellkit.SharedPathsText(p.SharedPaths), same)
+				cleanupMode := protocol.ProjectCleanupInherit
 				if p.Cleanup != nil && p.Cleanup.Mode != "" {
-					cleanupModeDraft.Set(p.Cleanup.Mode)
+					cleanupMode = p.Cleanup.Mode
 				}
-				cleanupRulesDraft.Set(app.CleanupRulesFor(*p))
-				shipModeDraft.Set(protocol.ShipBranchPR)
-				if p.ShipMode != "" {
-					shipModeDraft.Set(p.ShipMode)
-				}
-				shipPromptDraft.Set(p.ShipPrompt)
+				followDraft(cleanupModeDraft, &loaded.cleanupMode, cleanupMode, same)
+				followDraft(cleanupRulesDraft, &loaded.cleanupRules, app.CleanupRulesFor(*p), same)
+				followDraft(shipModeDraft, &loaded.shipMode, cmp.Or(p.ShipMode, protocol.ShipBranchPR), same)
+				followDraft(shipPromptDraft, &loaded.shipPrompt, p.ShipPrompt, same)
 			}
 		})
 	})

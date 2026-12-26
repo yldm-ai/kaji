@@ -33,7 +33,7 @@ func botGroupRoutingLabel(cx *core.Scope, mode protocol.BotGroupRoutingMode) str
 
 func botGroupScreen(cx *core.Scope, app *state.AppState, confirm *core.Signal[screens.GroupConfirm]) core.Node {
 	colors := ui.ColorsOf(cx)
-	page := screens.NewBotGroupPage(cx, app)
+	page := screens.NewBotGroupPage(cx, app, app.Bots.SelectedGroupID.GetUntracked())
 	fileName := core.NewSignal(cx, "")
 	fileBody := core.NewSignal(cx, "")
 
@@ -267,7 +267,7 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, confirm *core.Signal[sc
 											return core.Show{
 												When: func() bool { return app.Bots.ActiveGroupTab.Get() == state.BotGroupTabMemory },
 												Then: func(cx *core.Scope) core.Node {
-													return botGroupMemoryTab(cx, app, page.MemDraft, fileName, fileBody)
+													return botGroupMemoryTab(cx, app, page.MemDraft, page.MemReady, fileName, fileBody)
 												},
 												Else: func(cx *core.Scope) core.Node {
 													return botGroupSettingsTab(cx, app, page.EditName, page.EditDesc, page.Members, page.Update, page.ToggleMember)
@@ -1180,6 +1180,7 @@ func botGroupMemoryTab(
 	cx *core.Scope,
 	app *state.AppState,
 	memDraft *core.Signal[string],
+	memReady func() bool,
 	fileName *core.Signal[string],
 	fileBody *core.Signal[string],
 ) core.Node {
@@ -1244,6 +1245,7 @@ func botGroupMemoryTab(
 								TextFunc: func() string { return locales.ActionSave(cx) },
 								Variant:  ui.ButtonPrimary,
 								Size:     ui.SizeSmall,
+								Disabled: func() bool { return !memReady() },
 								OnPress: func() {
 									if g := app.Bots.SelectedGroup(); g != nil {
 										app.Bots.SaveGroupMemory(g.ID, memDraft.GetUntracked())

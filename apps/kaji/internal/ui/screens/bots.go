@@ -163,6 +163,21 @@ func BotDeleteDialog(cx *core.Scope, app *state.AppState, confirmDeleteID *core.
 // BotMessagesShown is how much of a bot's conversation its page shows.
 const BotMessagesShown = 30
 
+// PerSelection builds a page or panel anew for each bot, group or board that id names, so what was typed for one is not sent to or saved for the next.
+func PerSelection(id func() string, build func(*core.Scope) core.Node) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		id()
+		return core.Untracked(cx, func() core.Node { return build(cx) })
+	})
+}
+
+// BotChatDraft is the message being written to the bot or group id, which is there again when its page is.
+func BotChatDraft(cx *core.Scope, app *state.AppState, id string) *core.Signal[string] {
+	draft := core.NewSignal(cx, app.Bots.ChatDrafts[id])
+	cx.Effect(func() { app.Bots.ChatDrafts[id] = draft.Get() })
+	return draft
+}
+
 func LastOf[T any](list []T, n int) []T { return list[max(0, len(list)-n):] }
 
 // BotRows is the whole conversation, of which botMessages is the end (tracked).

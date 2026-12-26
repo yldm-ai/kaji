@@ -324,7 +324,7 @@ func botGroupPhoneMemory(cx *core.Scope, app *state.AppState, g screens.BotGroup
 	}
 	return phone.Column("bot-group-memory-tab",
 		phoneDraft(cx, func() string { return locales.BotsGroupSharedMemoryTitle(cx) }, phone.Editor{TestID: "bot-group-memory-editor", Value: g.MemDraft.Get, OnChange: g.MemDraft.Set, Placeholder: func() string { return locales.BotsGroupMemoryPlaceholder(cx) }},
-			phone.Button{TestID: "bot-group-memory-save", Text: func() string { return locales.ActionSave(cx) }, Disabled: func() bool { return !phone.Online(app) || g.MemDraft.Get() == snapshot().SharedMemory }, OnPress: func() { app.Bots.SaveGroupMemory(group(), g.MemDraft.GetUntracked()) }}),
+			phone.Button{TestID: "bot-group-memory-save", Text: func() string { return locales.ActionSave(cx) }, Disabled: func() bool { return !phone.Online(app) || !g.MemReady() || g.MemDraft.Get() == snapshot().SharedMemory }, OnPress: func() { app.Bots.SaveGroupMemory(group(), g.MemDraft.GetUntracked()) }}),
 		phoneFiles{
 			title: "bot-group-files", name: "bot-group-file-name", body: "bot-group-file-content", save: "bot-group-file-save", add: "bot-group-file-add",
 			edit: func(n string) string { return "bot-group-file-" + n }, remove: func(n string) string { return "bot-group-file-del-" + n },
