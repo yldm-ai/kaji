@@ -16,7 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ComposerPowerTools covers the composer power tools: the prompt stash and its restore confirmation, starting a session in the background, quoting a selected response, referencing another session, the send options menu and large pastes.
+// ComposerPowerTools covers the composer power tools: the prompt stash and its restore confirmation, starting a session in the background, quoting a selected response, lists that go on, referencing another session, the send options menu and large pastes.
 func ComposerPowerTools(t *testing.T) {
 	app, _ := fixture.StartTestApp(t, 1280, 820)
 
@@ -122,7 +122,12 @@ func ComposerPowerTools(t *testing.T) {
 	app.Press("id:quote-selection")
 	app.WaitFor("id:composer-context-attachment-response_quote", 3*time.Second)
 
-	// 7. A large paste becomes a text file attachment and stays out of the draft.
+	// 7. A new line continues a list, and one in an empty item ends it.
+	app.Clear("id:session-composer")
+	app.Type("id:session-composer", "- one\ntwo\n\nthree")
+	waitComposer("- one\n- two\nthree")
+
+	// 8. A large paste becomes a text file attachment and stays out of the draft.
 	app.Clear("id:session-composer")
 	big := strings.Repeat("2026-12-01T10:00:00Z INFO demo log line\n", 1000)
 	app.Paste("id:session-composer-input", core.PasteEvent{Text: big})

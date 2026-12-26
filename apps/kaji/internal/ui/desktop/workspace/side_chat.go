@@ -191,6 +191,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 						State:              convState,
 						Draft:              draft.Get,
 						OnDraftChange:      draft.Set,
+						ContinueLists:      true,
 						SubmitBehaviorFunc: workspace.ReturnKey(cx, app),
 						LabelFunc:          func() string { return locales.SideChatPlaceholder(cx) },
 						PlaceholderFunc:    func() string { return locales.SideChatPlaceholder(cx) },

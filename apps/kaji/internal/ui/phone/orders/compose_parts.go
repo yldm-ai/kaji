@@ -45,7 +45,7 @@ func workText(cx *core.Scope, w *WorkCompose) core.Node {
 				}
 			})
 		}},
-		base.Input{TestID: "home-dispatch-input", Ref: w.Text, AutoFocus: true, Multiline: true, LabelFunc: label, PlaceholderFunc: label,
+		base.Input{TestID: "home-dispatch-input", Ref: w.Text, AutoFocus: true, Multiline: true, ContinueLists: true, LabelFunc: label, PlaceholderFunc: label,
 			Value: func() string { return w.Read(w.To.Get()) }, OnChange: func(text string) { w.Write(w.To.GetUntracked(), text) },
 			OnPaste: func(p core.PasteEvent) {
 				if w.To.GetUntracked().Provider != "" {

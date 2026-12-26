@@ -308,7 +308,7 @@ func (c *phoneComposer) field(cx *core.Scope, open func() bool) core.Node {
 		return min(max(composerLine*core.Points(env.FontScale()), c.text.Get()), limit)
 	}
 	var shown []chat.Suggestion
-	input := base.Input{TestID: "session-composer-input", Ref: c.editor, Value: app.ComposerDraft.Get, OnChange: app.UpdateComposerDraft, OnPaste: app.AttachPasted, Multiline: true, SubmitBehavior: enter, OnSubmit: func(string) { c.deliver(cx) }, OnCompositionChange: c.whole.Composition,
+	input := base.Input{TestID: "session-composer-input", Ref: c.editor, Value: app.ComposerDraft.Get, OnChange: app.UpdateComposerDraft, OnPaste: app.AttachPasted, Multiline: true, ContinueLists: true, SubmitBehavior: enter, OnSubmit: func(string) { c.deliver(cx) }, OnCompositionChange: c.whole.Composition,
 		LabelFunc: func() string { return locales.PhThreadMessage(cx) }, PlaceholderFunc: func() string { return c.placeholder(cx) },
 		Suggest: suggest, Role: core.RoleCombobox, Expanded: listed.Get,
 		OnFocus:             func() { c.focused.Set(true) },

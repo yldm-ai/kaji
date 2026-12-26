@@ -4,6 +4,7 @@
 
 Agents you manage are now called sessions.
 
+- In the message boxes, a new line in a Markdown list starts the next item with its marker or number, and a new line in an empty item ends the list.
 - Pictures that a tool returns to an agent, such as screenshots of a page, show beside the step in the chat and open large.
 - `@` in the message box also lists the subagents that Claude Code finds in the project, in your own configuration and in plugins, and inserts what makes one of them run; `kaji provider agents claude` prints them.
 - A reply is read aloud on the device in your hand, from its first sentence on and without its code, in the voice service you set up or else in the device's own voice, and the same button stops it.
