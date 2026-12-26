@@ -8,6 +8,8 @@ Agents you manage are now called sessions.
 - An OPENAI_API_KEY alone no longer makes OpenAI read replies aloud or speak in voice mode, so set the text to speech address in the voice settings if you want that; on a device without speech recognition of its own, dictation now uses whisper.cpp or the voice service set up on the host, or tells you where to choose one.
 - A press on a Mermaid diagram opens it large everywhere, and one that cannot be drawn shows its source from the left, as code does.
 - You can call the agent of a session: the phone button above the conversation opens a voice call in which your words reach the agent as you say them and its replies are spoken, with keys for the speaker, the microphone and hanging up; the speech goes through the EveryAPI account of the computer that runs the session.
+||||||| parent of 9807bd0e8 (fix(chat): name the tools of MCP servers in words)
+- A tool of an MCP server is named in words with its server beside it, such as "Take screenshot · browser", in chats, approvals and notifications.
 - Pictures that a tool returns to an agent, such as screenshots of a page, show beside the step in the chat and open large.
 - `@` in the message box also lists the subagents that Claude Code finds in the project, in your own configuration and in plugins, and inserts what makes one of them run; `kaji provider agents claude` prints them.
 - A reply is read aloud on the device in your hand, from its first sentence on and without its code, in the voice service you set up or else in the device's own voice, and the same button stops it.

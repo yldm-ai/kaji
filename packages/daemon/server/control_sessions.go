@@ -364,11 +364,12 @@ func (d *Daemon) askedNeeds(snap protocol.SessionSnapshot) []protocol.ControlNee
 		out = append(out, protocol.ControlNeed{RequestID: id, SessionNeed: protocol.SessionNeed{Kind: kind, Text: protocol.PreviewText(redactDiagnostic(d.secretRedactor(snap.WorkspaceID).Redact(cmp.Or(text...)))), Since: since.UTC()}})
 	}
 	for _, p := range snap.PendingPermissions {
-		what := cmp.Or(p.Command, p.FilePath, p.Description, p.Title)
-		if what != "" && p.ToolName != "" {
-			what = p.ToolName + ": " + what
+		tool := protocol.ToolLabel(p.ToolName)
+		what := cmp.Or(p.Command, p.FilePath, p.Description, protocol.ToolLabel(p.Title))
+		if what != "" && tool != "" {
+			what = tool + ": " + what
 		}
-		add(p.ID, protocol.NeedApproval, p.CreatedAt, what, p.ToolName, "a permission")
+		add(p.ID, protocol.NeedApproval, p.CreatedAt, what, tool, "a permission")
 	}
 	for _, q := range snap.PendingQuestions {
 		kind, text := protocol.NeedInput, q.Title

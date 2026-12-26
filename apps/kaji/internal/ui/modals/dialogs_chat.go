@@ -53,7 +53,7 @@ func toolCallDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
 								Children: []core.Node{
-									theme.Text(row.Item.ToolName, 14, ui.Semibold, colors.Text),
+									theme.Text(protocol.ToolLabel(row.Item.ToolName), 14, ui.Semibold, colors.Text),
 									core.View{
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 										Children: []core.Node{

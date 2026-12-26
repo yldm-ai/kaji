@@ -73,7 +73,7 @@ func StepTitle(cx *core.Scope, s chatview.Step) string {
 	}
 	d := r.Item.Detail
 	if d == nil {
-		return r.Item.ToolName
+		return protocol.ToolLabel(r.Item.ToolName)
 	}
 	file := path.Base(d.FilePath)
 	switch d.Type {
@@ -95,7 +95,7 @@ func StepTitle(cx *core.Scope, s chatview.Step) string {
 	case protocol.ToolDetailSubAgent:
 		return reviewdata.NonEmpty(d.Description, locales.PhThreadSubagent(cx))
 	}
-	return reviewdata.NonEmpty(d.Description, r.Item.ToolName)
+	return reviewdata.NonEmpty(d.Description, protocol.ToolLabel(r.Item.ToolName))
 }
 
 // StepDetail is what a step did it with: a command, a query or the files.

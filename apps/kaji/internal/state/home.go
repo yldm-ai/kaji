@@ -316,7 +316,7 @@ func (c SlotCard) Summary() string {
 	switch c.Kind {
 	case SlotPermission:
 		p := c.Permission
-		return nonEmptyString(p.Title, p.Command, p.FilePath, p.ToolName)
+		return nonEmptyString(protocol.ToolLabel(p.Title), p.Command, p.FilePath, protocol.ToolLabel(p.ToolName))
 	case SlotQuestion:
 		q := c.Question
 		first := ""

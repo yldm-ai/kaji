@@ -76,7 +76,7 @@ func classifySessionStatus(ag *protocol.SessionSnapshot) (ControlStatus, string)
 	}
 	if len(ag.PendingPermissions) > 0 {
 		p := ag.PendingPermissions[0]
-		detail := NonEmptyStr(p.Title, p.Command, p.ToolName)
+		detail := NonEmptyStr(protocol.ToolLabel(p.Title), p.Command, protocol.ToolLabel(p.ToolName))
 		return CtrlAttention, detail
 	}
 	if len(ag.PendingQuestions) > 0 {
