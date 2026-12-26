@@ -53,7 +53,11 @@ func (r Root) Render(cx *core.Scope) core.Node {
 
 	if appicon.Supported && !r.Secondary {
 		cx.Effect(func() {
-			if err := appicon.Apply(app.DockIcon.Get()); err != nil {
+			icon := appicon.PNG(app.DockIcon.Get())
+			if !desktop.CanSetAppIcon(cx) {
+				return
+			}
+			if err := desktop.SetAppIcon(cx, icon); err != nil {
 				app.NotifyError(err.Error())
 			}
 		})
