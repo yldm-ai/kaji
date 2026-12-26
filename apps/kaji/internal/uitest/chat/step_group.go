@@ -82,7 +82,7 @@ func (p pausingSteps) RunTurn(ctx context.Context, r providers.TurnRequest, sink
 	return providers.TurnResult{LastText: text}, nil
 }
 
-// StepGroupStaysOpen covers the steps of a running turn: their rows stay in view from one command to the next, also while none runs, the title of the group alone names the current one and spins until the session asks the user, a group the reader closed stays closed, and a turn that ends while the reader is above the end leaves the rows where they are until the reader is back.
+// StepGroupStaysOpen covers the steps of a running turn: their rows stay in view from one command to the next, also while none runs, the title of the group alone names the current one and spins until the session asks the user, a command that ended shows so before the next one starts, a group the reader closed stays closed, and a turn that ends while the reader is above the end leaves the rows where they are until the reader is back.
 func StepGroupStaysOpen(t *testing.T) {
 	run := make(chan string)
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{pausingSteps{providers.NewMockProvider(), run}}})
@@ -167,6 +167,11 @@ func StepGroupStaysOpen(t *testing.T) {
 	finish()
 	rows(first, true, "after the second command")
 	app.WaitFor(group+" >> text:Bash · "+second, 3*time.Second)
+	// The second command is the last of the group until the next one starts, and shows its end at once.
+	app.WaitForGone(chat+" >> id:tool-status-running", 3*time.Second)
+	if n := len(app.Query(chat + " >> id:tool-status-completed")); n != 2 {
+		t.Fatalf("%d of the 2 commands show as completed", n)
+	}
 	app.Settle()
 	app.Screenshot("step-group/01-between-commands")
 	third := start()
@@ -225,4 +230,58 @@ func StepGroupStaysOpen(t *testing.T) {
 	app.Screenshot("step-group/04-waits-for-an-answer")
 	app.Press("id:perm-allow-once")
 	app.WaitFor(spinner, 8*time.Second)
+}
+
+// StepsOnAPhoneShowTheirEnd covers the steps of a running turn on a phone: the last one shows its end while the list is open, before another one starts.
+func StepsOnAPhoneShowTheirEnd(t *testing.T) {
+	run := make(chan string)
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{pausingSteps{providers.NewMockProvider(), run}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	cl := fixture.DialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Release 1.4", InitialSession: &protocol.SessionConfig{Provider: "pausing-steps", Title: "Prepare 1.4"}, InitialPrompt: pausingPrompt})
+	if err != nil || res.Session == nil {
+		t.Fatalf("create workspace: %v", err)
+	}
+	session := res.Session.ID
+	var st *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+		return shell.Root{App: st}
+	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(nil))
+	fixture.WaitState(t, app, 8*time.Second, func() bool {
+		return slices.ContainsFunc(st.Sessions.GetUntracked(), func(a protocol.SessionSnapshot) bool { return a.ID == session })
+	})
+	app.Post(func() { st.OpenSession(session) })
+	signal := func(cmd string) {
+		t.Helper()
+		select {
+		case run <- cmd:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the session does not wait for its next command")
+		}
+	}
+	signal("go vet ./...")
+	signal("")
+	signal("go test ./...")
+	app.WaitFor("id:thread-working >> text:go test ./...", 8*time.Second)
+	app.Press("id:thread-working")
+	const step = "id:thread-steps-sheet >> id:thread-step"
+	app.WaitFor(step+" >> role:progressbar", 5*time.Second)
+	signal("")
+	fixture.WaitState(t, app, 8*time.Second, func() bool {
+		return slices.ContainsFunc(st.TimelineSignal(session).GetUntracked(), func(r protocol.TimelineRow) bool {
+			d := r.Item.Detail
+			return d != nil && d.Command == "go test ./..." && r.Item.ToolStatus == protocol.ToolCallCompleted
+		})
+	})
+	app.WaitForGone(step+" >> role:progressbar", 3*time.Second)
+	if n := len(app.Query(step)); n != 2 {
+		t.Fatalf("the list has %d steps, want 2", n)
+	}
+	signal("")
 }
