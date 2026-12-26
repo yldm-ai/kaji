@@ -585,7 +585,14 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 		if !sh.SidebarShowBranch.Get() {
 			return ""
 		}
-		return cmp.Or(item().Branch, string(item().Kind))
+		switch ws := item(); {
+		case ws.Branch != "":
+			return ws.Branch
+		case ws.Kind == protocol.WorkspaceKindWorktree:
+			return locales.WorkspaceKindWorktree(cx)
+		default:
+			return locales.WorkspaceKindDirectory(cx)
+		}
 	}
 	word := phone.Label(stateWord, core.Style{LineHeight: 22, FlexShrink: core.NoShrink, FontVariant: core.FontTabularNums}, nil, 1)
 	word.StyleFunc = func() core.Style {
@@ -927,7 +934,7 @@ func phoneEmpty(cx *core.Scope, app *state.AppState) core.Node {
 			if narrowed() {
 				return locales.TerminalFindNoMatches(cx)
 			}
-			return locales.SidebarNoWorkspaces(cx)
+			return locales.ProjectsArchivedEmpty(cx)
 		})
 	}, Else: func(cx *core.Scope) core.Node {
 		return core.Show{When: func() bool { return phone.Online(app) }, Then: func(cx *core.Scope) core.Node {
