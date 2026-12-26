@@ -85,7 +85,7 @@ func newReviewNotesState(cx *core.Scope, s *AppState) *ReviewNotesState {
 		newContent string
 	}
 	var (
-		prevSelPtr   uintptr
+		prevSelPtr   sliceID
 		prevSelLen   int
 		prevFiles    []anchoredFileStamp
 		prevFileIdx  map[string]int
