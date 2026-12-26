@@ -4,6 +4,7 @@
 
 Agents you manage are now called sessions.
 
+- On a phone, drawings of an agent are readable, a picture opens in the middle and turns to the next with a swipe, a wide table shows all of its columns, and the home screen names your conversations as the app does.
 - Reading a reply aloud uses a voice service only when you set one up for speech in the voice settings or the environment; an OPENAI_API_KEY alone no longer sends your replies to OpenAI.
 - A press on a Mermaid diagram opens it large everywhere, and one that cannot be drawn shows its source from the left, as code does.
 - You can call the agent of a session: the phone button above the conversation opens a voice call in which your words reach the agent as you say them and its replies are spoken, with keys for the speaker, the microphone and hanging up; the speech goes through the EveryAPI account of the computer that runs the session.

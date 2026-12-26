@@ -1605,6 +1605,12 @@ voiceStateListening:
   message: Listening…
 voiceListeningToast:
   message: "Listening… speak into your microphone"
+speechRefused:
+  message: "Kaji may not use the microphone or speech recognition."
+speechNotHeard:
+  message: "Nothing was heard."
+speechFailed:
+  message: "Speech recognition stopped working. Try again."
 voiceDictationFallback:
   message: "Voice dictation is on, but native speech recognition isn't available here"
 voiceAudioInvalid:

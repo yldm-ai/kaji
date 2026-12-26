@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/nsgo-dev/nsgo/ui"
 )
 
 // startDictationApp starts an app without a daemon, so that what is sent waits in the outbox, with session "mine" on screen and a draft in its composer.
@@ -173,5 +174,31 @@ func TestAfterHeard(t *testing.T) {
 		if got := afterHeard(tt.text, tt.heard); got != tt.want {
 			t.Errorf("%q after %q: %q, want %q", tt.text, tt.heard, got, tt.want)
 		}
+	}
+}
+
+// A refused microphone says so in words, and leads to where it is given back.
+func TestRefusedDictation(t *testing.T) {
+	for _, tt := range []struct {
+		err   core.SpeechError
+		shows []string
+	}{
+		{core.SpeechNotAllowed, []string{"text:Kaji may not use the microphone or speech recognition.", "text:Open system settings"}},
+		{core.SpeechNoSpeech, []string{"text:Nothing was heard."}},
+		{core.SpeechFailed, []string{"text:Speech recognition stopped working. Try again."}},
+	} {
+		t.Run(string(tt.err), func(t *testing.T) {
+			var s *AppState
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				s = NewAppState(cx, BootOptions{SkipFirstRun: true})
+				return ui.Toasts{Toaster: s.Toasts}
+			}, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{Idiom: core.IdiomPhone, Speech: true, Locale: "en"}), nsgotest.Storage(map[string]string{}), nsgotest.Secrets(map[string]string{}))
+			app.Settle()
+			s.NotifySpeechError(tt.err)
+			app.Settle()
+			for _, want := range tt.shows {
+				app.Find(want)
+			}
+		})
 	}
 }

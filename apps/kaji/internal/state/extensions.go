@@ -513,7 +513,7 @@ func (s *AppState) ToggleVoiceDictation(cx *core.Scope) {
 			s.VoiceRecording.Set(false)
 			s.VoiceLiveTranscript.Set("")
 			if err != nil {
-				s.NotifyError(err.Error())
+				s.NotifySpeechError(err)
 			}
 		},
 	})

@@ -1568,6 +1568,12 @@ voiceStateListening:
   message: 聞き取り中…
 voiceListeningToast:
   message: "聞き取り中…マイクに向かって話してください"
+speechRefused:
+  message: "Kajiにはマイクまたは音声認識の使用が許可されていません。"
+speechNotHeard:
+  message: "何も聞き取れませんでした。"
+speechFailed:
+  message: "音声認識が止まりました。もう一度お試しください。"
 voiceDictationFallback:
   message: "音声入力をオンにしましたが、この環境ではネイティブの音声認識を使えません"
 voiceAudioInvalid:

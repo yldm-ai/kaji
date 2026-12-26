@@ -104,11 +104,11 @@ func workMic(cx *core.Scope, w *WorkCompose) core.Node {
 		s, err := cx.StartSpeech(core.SpeechOptions{Interim: true, OnResult: func(text string, _ bool) { w.Write(to, before+text) }, OnEnd: func(_ string, err error) {
 			listening.Set(false)
 			if err != nil {
-				w.App.NotifyError(err.Error())
+				w.App.NotifySpeechError(err)
 			}
 		}})
 		if err != nil {
-			w.App.NotifyError(err.Error())
+			w.App.NotifySpeechError(err)
 			return
 		}
 		session = s
