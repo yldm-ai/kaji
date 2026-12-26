@@ -321,6 +321,7 @@ Agents you manage are now called sessions.
 - Shell steps of a workflow take the values of variables, webhooks and earlier steps only as values, never as part of the command, and a bot takes each GitHub and Linear event once.
 - An open Kaji uses less of the processor: the portrait beside a page comes to rest after two seconds, and scenes slow down after a minute with nobody at the computer.
 - `/loop 10m Check the deploy` repeats a prompt in a session with any agent until a number of runs, a time or a condition such as "the deploy is live", with its progress and Stop above the message box, and `kaji loop` does the same from the terminal.
+- A schedule can start its sessions from a session profile, with its instructions and MCP servers, in the schedule form or with `kaji schedule create --profile`.
 
 ## 0.1.1 - 2026-12-25
 
