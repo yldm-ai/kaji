@@ -26,7 +26,7 @@ const (
 type GCConfig struct {
 	// Auto collects by itself. Without it only `kaji gc` does.
 	Auto bool `yaml:"auto"`
-	// IntervalHours is the time between two scheduled collections.
+	// IntervalHours is the time between two scheduled collections of everything. Daemon builds and build caches are looked at more often.
 	IntervalHours int `yaml:"interval_hours"`
 	// LowDiskGB collects at once when a disk that Kaji uses has less free space than this; 0 never does.
 	LowDiskGB int `yaml:"low_disk_gb"`
@@ -86,6 +86,8 @@ const (
 	GCTriggerScheduled = "scheduled"
 	GCTriggerLowDisk   = "low_disk"
 	GCTriggerManual    = "manual"
+	// GCTriggerUpkeep only looks at daemon builds and build caches, which grow too fast for the schedule.
+	GCTriggerUpkeep = "upkeep"
 )
 
 // GCItem is one thing that went, or would go.
@@ -168,7 +170,7 @@ type GCSummary struct {
 type GCStatus struct {
 	Auto    bool `json:"auto"`
 	Running bool `json:"running,omitempty"`
-	// LastRunAt is when the last collection ended, whether or not it found anything; Errors is what went wrong in it.
+	// LastRunAt is when the last collection of everything ended, whether or not it found anything; one that was interrupted does not count. Errors is what went wrong in the last one, also when it only looked at builds and caches, and NextRunAt is when either is due.
 	LastRunAt *time.Time `json:"lastRunAt,omitempty"`
 	Errors    []string   `json:"errors,omitempty"`
 	NextRunAt *time.Time `json:"nextRunAt,omitempty"`
