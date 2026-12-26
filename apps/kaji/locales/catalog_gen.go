@@ -2652,6 +2652,7 @@ const (
 	textCleanupKeepRecentlyActive
 	textCleanupKeepSessionRunning
 	textCleanupKeepTerminalRunning
+	textCleanupKeepProcessRunning
 	textCleanupKeepSetupRunning
 	textCleanupKeepScheduleRunning
 	textCleanupKeepSharedWorktree
@@ -6743,6 +6744,7 @@ var keyOfText = [numTexts]string{
 	"cleanupKeepRecentlyActive",
 	"cleanupKeepSessionRunning",
 	"cleanupKeepTerminalRunning",
+	"cleanupKeepProcessRunning",
 	"cleanupKeepSetupRunning",
 	"cleanupKeepScheduleRunning",
 	"cleanupKeepSharedWorktree",
@@ -10832,6 +10834,7 @@ No rule matches
 Active in the last hour
 Session running
 Terminal running a command
+A program is running in the folder
 Setup running
 Schedule run in progress
 Another workspace uses this folder
@@ -14921,6 +14924,7 @@ PR がマージ済み
 直近 1 時間以内にアクティビティあり
 セッションが実行中
 ターミナルでコマンドを実行中
+フォルダーでプログラムが実行中
 セットアップを実行中
 スケジュール実行中
 別のワークスペースがこのフォルダを使用中
@@ -19010,6 +19014,7 @@ PR 已合并
 最近一小时内有活动
 会话运行中
 终端正在执行命令
+有程序在文件夹中运行
 初始化运行中
 定时任务进行中
 另一个工作区正在使用此目录
@@ -41707,6 +41712,17 @@ func CleanupKeepTerminalRunning(cx *core.Scope) string {
 // CleanupKeepTerminalRunning is the package's CleanupKeepTerminalRunning in the language of msgs.
 func (msgs Messages) CleanupKeepTerminalRunning() string {
 	return msgs.text(textCleanupKeepTerminalRunning)
+}
+
+// CleanupKeepProcessRunning says "A program is running in the folder"
+// in the language the app shows under cx.
+func CleanupKeepProcessRunning(cx *core.Scope) string {
+	return textFor(cx, textCleanupKeepProcessRunning)
+}
+
+// CleanupKeepProcessRunning is the package's CleanupKeepProcessRunning in the language of msgs.
+func (msgs Messages) CleanupKeepProcessRunning() string {
+	return msgs.text(textCleanupKeepProcessRunning)
 }
 
 // CleanupKeepSetupRunning says "Setup running"
