@@ -5,6 +5,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -692,7 +693,7 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 			phone.ActionRow{TestID: "composer-send-queue", Icon: lucide.Clock, Text: words(locales.PhThreadQueue), Checked: func() bool { return !c.steers() }, OnPress: leave(c.choosing, func() { c.steer.Set(false) })},
 		)}},
 		phone.Sheet{TestID: "composer-later-sheet", Open: c.later.Get, OnClose: func() { c.later.Set(false) }, Title: words(locales.ComposerSendLater), Children: []core.Node{core.Show{When: c.later.Get, Then: func(cx *core.Scope) core.Node {
-			now := cx.WallTime()
+			now := time.Now()
 			var times []core.Node
 			for _, preset := range state.SnoozePresets(now) {
 				times = append(times, phone.ActionRow{TestID: "composer-later-" + preset.ID, Text: func() string { return shellkit.SnoozePresetName(cx, preset.ID) }, Value: func() string { return shellkit.WakeLabel(cx, preset.Until, now) }, OnPress: leave(c.later, func() { app.SendLater(app.SelectedSessionID.GetUntracked(), preset.Until) })})
