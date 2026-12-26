@@ -4,7 +4,7 @@ Status: implemented
 
 ## Problem
 
-A change of the code size built the open editor and every open diff anew, because NSGo's views took their font size only once. They lost their scroll position, their cursor and their undo steps.
+A change of the code size built the open editor and every open diff anew, because NSGo's views took their font size only once. A view that is built anew has only the state the app kept for it.
 
 The demo workspace gave its daemon 15 seconds to answer. A busy computer needs more for the first start, and the app then stayed on its welcome page without a word.
 
@@ -16,7 +16,7 @@ The demo waits up to a minute for its daemon.
 
 ## Alternatives considered
 
-- Keeping the scroll position over the rebuild: the undo steps and the cursor would still be lost.
+- Carrying more state over the rebuild: every state a view gains would have to be carried too.
 - An error after 15 seconds: the daemon does come up, so there is nothing for the user to repair.
 
 ## Consequences
