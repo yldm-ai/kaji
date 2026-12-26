@@ -1516,6 +1516,10 @@ rewindDoneFiles:
   message: "已回退文件"
 rewindDoneBoth:
   message: "已回退对话与文件"
+rewindUndoFiles:
+  message: "恢复文件"
+rewindFilesUndone:
+  message: "文件已恢复到回退之前"
 subagentsTitle:
   message: 子智能体
 modelBrowserTitle:
@@ -2541,6 +2545,8 @@ cleanupKeepSessionRunning:
   message: 会话运行中
 cleanupKeepTerminalRunning:
   message: 终端正在执行命令
+cleanupKeepProcessRunning:
+  message: 有程序在文件夹中运行
 cleanupKeepSetupRunning:
   message: 初始化运行中
 cleanupKeepScheduleRunning:

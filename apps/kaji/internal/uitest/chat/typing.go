@@ -60,7 +60,9 @@ func TypingGoesToTheComposer(t *testing.T) {
 	app.Press("id:nav-home")
 	app.WaitFor("id:home-dispatch-input", 5*time.Second)
 	// Home gives its field the keyboard; a press on a button that has it leaves nothing with it.
-	app.Focus("id:nav-home")
+	if nsgotest.Target() != "linux" { // where any press outside the field takes it from there
+		app.Focus("id:nav-home")
+	}
 	app.Press("id:nav-home")
 	if _, focused := typed("home-dispatch"); focused {
 		t.Fatal("the task field has the keyboard before anything is typed")

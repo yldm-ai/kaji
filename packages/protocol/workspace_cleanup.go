@@ -207,6 +207,8 @@ const (
 	KeepRecentlyActive  WorkspaceCleanupKeepCause = "recently_active"
 	KeepSessionRunning  WorkspaceCleanupKeepCause = "session_running"
 	KeepTerminalRunning WorkspaceCleanupKeepCause = "terminal_running"
+	// KeepProcessRunning is a program that works in the folder and that Kaji did not start there, such as a server from another terminal.
+	KeepProcessRunning  WorkspaceCleanupKeepCause = "process_running"
 	KeepSetupRunning    WorkspaceCleanupKeepCause = "setup_running"
 	KeepScheduleRunning WorkspaceCleanupKeepCause = "schedule_running"
 	KeepSharedWorktree  WorkspaceCleanupKeepCause = "shared_worktree"
@@ -223,10 +225,10 @@ const (
 	KeepWorkspaceMissing WorkspaceCleanupKeepCause = "workspace_missing"
 )
 
-// Forceable reports whether a user may override the cause with "delete anyway": it only guards local work, which the confirmation names.
+// Forceable reports whether a user may override the cause with "delete anyway": it only guards what the confirmation names, local work and programs that lose their folder.
 func (k WorkspaceCleanupKeepCause) Forceable() bool {
 	switch k {
-	case KeepUncommitted, KeepUnpushed, KeepLocalFiles, KeepNestedRepository, KeepGitUnknown:
+	case KeepUncommitted, KeepUnpushed, KeepLocalFiles, KeepNestedRepository, KeepGitUnknown, KeepProcessRunning:
 		return true
 	}
 	return false

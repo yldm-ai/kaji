@@ -2182,6 +2182,8 @@ const (
 	textRewindDoneConversation
 	textRewindDoneFiles
 	textRewindDoneBoth
+	textRewindUndoFiles
+	textRewindFilesUndone
 	textSubagentsTitle
 	textModelBrowserTitle
 	textModelBrowserPlaceholder
@@ -2652,6 +2654,7 @@ const (
 	textCleanupKeepRecentlyActive
 	textCleanupKeepSessionRunning
 	textCleanupKeepTerminalRunning
+	textCleanupKeepProcessRunning
 	textCleanupKeepSetupRunning
 	textCleanupKeepScheduleRunning
 	textCleanupKeepSharedWorktree
@@ -6273,6 +6276,8 @@ var keyOfText = [numTexts]string{
 	"rewindDoneConversation",
 	"rewindDoneFiles",
 	"rewindDoneBoth",
+	"rewindUndoFiles",
+	"rewindFilesUndone",
 	"subagentsTitle",
 	"modelBrowserTitle",
 	"modelBrowserPlaceholder",
@@ -6743,6 +6748,7 @@ var keyOfText = [numTexts]string{
 	"cleanupKeepRecentlyActive",
 	"cleanupKeepSessionRunning",
 	"cleanupKeepTerminalRunning",
+	"cleanupKeepProcessRunning",
 	"cleanupKeepSetupRunning",
 	"cleanupKeepScheduleRunning",
 	"cleanupKeepSharedWorktree",
@@ -10362,6 +10368,8 @@ The files stay: this message was sent into a running turn
 Rewound the conversation
 Rewound the files
 Rewound the conversation and files
+Undo files
+The files are as they were before
 Subagents
 Model Browser
 Search models across all providers…
@@ -10832,6 +10840,7 @@ No rule matches
 Active in the last hour
 Session running
 Terminal running a command
+A program is running in the folder
 Setup running
 Schedule run in progress
 Another workspace uses this folder
@@ -14451,6 +14460,8 @@ Kaji を終了
 会話を巻き戻しました
 ファイルを巻き戻しました
 会話とファイルを巻き戻しました
+ファイルを元に戻す
+ファイルを巻き戻し前に戻しました
 サブエージェント
 モデルブラウザー
 全プロバイダーからモデルを検索…
@@ -14921,6 +14932,7 @@ PR がマージ済み
 直近 1 時間以内にアクティビティあり
 セッションが実行中
 ターミナルでコマンドを実行中
+フォルダーでプログラムが実行中
 セットアップを実行中
 スケジュール実行中
 別のワークスペースがこのフォルダを使用中
@@ -18540,6 +18552,8 @@ commit: 需要提交尾注（commit trailers），目前不会筛选任何内容
 已回退对话
 已回退文件
 已回退对话与文件
+恢复文件
+文件已恢复到回退之前
 子智能体
 模型浏览器
 跨提供商搜索模型名称或 ID…
@@ -19010,6 +19024,7 @@ PR 已合并
 最近一小时内有活动
 会话运行中
 终端正在执行命令
+有程序在文件夹中运行
 初始化运行中
 定时任务进行中
 另一个工作区正在使用此目录
@@ -36258,6 +36273,20 @@ func RewindDoneBoth(cx *core.Scope) string { return textFor(cx, textRewindDoneBo
 // RewindDoneBoth is the package's RewindDoneBoth in the language of msgs.
 func (msgs Messages) RewindDoneBoth() string { return msgs.text(textRewindDoneBoth) }
 
+// RewindUndoFiles says "Undo files"
+// in the language the app shows under cx.
+func RewindUndoFiles(cx *core.Scope) string { return textFor(cx, textRewindUndoFiles) }
+
+// RewindUndoFiles is the package's RewindUndoFiles in the language of msgs.
+func (msgs Messages) RewindUndoFiles() string { return msgs.text(textRewindUndoFiles) }
+
+// RewindFilesUndone says "The files are as they were before"
+// in the language the app shows under cx.
+func RewindFilesUndone(cx *core.Scope) string { return textFor(cx, textRewindFilesUndone) }
+
+// RewindFilesUndone is the package's RewindFilesUndone in the language of msgs.
+func (msgs Messages) RewindFilesUndone() string { return msgs.text(textRewindFilesUndone) }
+
 // SubagentsTitle says "Subagents"
 // in the language the app shows under cx.
 func SubagentsTitle(cx *core.Scope) string { return textFor(cx, textSubagentsTitle) }
@@ -41707,6 +41736,17 @@ func CleanupKeepTerminalRunning(cx *core.Scope) string {
 // CleanupKeepTerminalRunning is the package's CleanupKeepTerminalRunning in the language of msgs.
 func (msgs Messages) CleanupKeepTerminalRunning() string {
 	return msgs.text(textCleanupKeepTerminalRunning)
+}
+
+// CleanupKeepProcessRunning says "A program is running in the folder"
+// in the language the app shows under cx.
+func CleanupKeepProcessRunning(cx *core.Scope) string {
+	return textFor(cx, textCleanupKeepProcessRunning)
+}
+
+// CleanupKeepProcessRunning is the package's CleanupKeepProcessRunning in the language of msgs.
+func (msgs Messages) CleanupKeepProcessRunning() string {
+	return msgs.text(textCleanupKeepProcessRunning)
 }
 
 // CleanupKeepSetupRunning says "Setup running"

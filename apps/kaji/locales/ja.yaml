@@ -1516,6 +1516,10 @@ rewindDoneFiles:
   message: "ファイルを巻き戻しました"
 rewindDoneBoth:
   message: "会話とファイルを巻き戻しました"
+rewindUndoFiles:
+  message: "ファイルを元に戻す"
+rewindFilesUndone:
+  message: "ファイルを巻き戻し前に戻しました"
 subagentsTitle:
   message: サブエージェント
 modelBrowserTitle:
@@ -2541,6 +2545,8 @@ cleanupKeepSessionRunning:
   message: セッションが実行中
 cleanupKeepTerminalRunning:
   message: ターミナルでコマンドを実行中
+cleanupKeepProcessRunning:
+  message: フォルダーでプログラムが実行中
 cleanupKeepSetupRunning:
   message: セットアップを実行中
 cleanupKeepScheduleRunning:

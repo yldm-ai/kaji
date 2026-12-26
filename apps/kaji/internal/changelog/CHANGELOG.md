@@ -12,6 +12,7 @@ Agents you manage are now called sessions.
 - A quiet mark in the workspace list shows where commits are not merged yet, also after a squash or rebase merge, and its tooltip and the card beside the row say how many and into which branch.
 - A side chat now only reads: it changes no files and runs no commands that could until you turn on "Allow changes" for it, also with `kaji session side-chat --allow-changes`.
 - The menu of a chat saves the whole conversation as a Markdown file where you choose, on the phone too, next to copying it.
+- Labels, projects, automations and waiting messages no longer disappear for a while when they change at the moment the app reads its lists again.
 - With the new switch in Settings > Models, up to three replies you may want to send stand over the message box after a turn; Tab takes the first one, and nothing is sent until you send it.
 - A conversation that goes on for days shows where each day begins, and every turn when its answer came.
 - An opened step shows an edit as a colored diff, also for Codex and agents that speak ACP, whose edits showed nothing before, and a tool without output shows what it was asked.
@@ -236,6 +237,8 @@ Agents you manage are now called sessions.
 - The last step of a running session shows its output as it comes and its end at once, on the computer and on the phone, where it could stay "Running" until the next step began.
 - A phone that registers for notifications while one is being sent gets the next ones too; it could stay without any until the daemon started again.
 - The fields and the button of the dialog that repeats a prompt stay inside its edge.
+- A change of thousands of files opens, scrolls and hides its tests at once, on the desktop and on the phone, without the long wait of before.
+- An open file or diff keeps its place when you change the code size, and the demo workspace opens on a busy computer too.
 
 ### Connected computers
 
@@ -336,12 +339,16 @@ Agents you manage are now called sessions.
 - A board that starts its cards by itself can rest at the hours you set in its settings, such as `22-6`; what runs goes on, and you can still start a card yourself. `kaji board autorun --pause` does the same.
 - A board can follow the issues of its repository on GitHub, GitLab or Gitea: open issues become cards that go to done and come back with them; if you allow it in the board's settings, a card that is done closes its issue and a card can open one, and it says so before. `kaji board issues` does the same.
 - Shell steps of a workflow take the values of variables, webhooks and earlier steps only as values, never as part of the command, and a bot takes each GitHub and Linear event once.
-- An open Kaji uses less of the processor: the portrait beside a page comes to rest after two seconds, and scenes slow down after a minute with nobody at the computer.
+- An open Kaji uses less of the processor: the portrait beside a page comes to rest after two seconds, and scenes slow down after a minute with nobody at the computer and stand still after five.
 - A bot that chooses to stay silent no longer posts "[PASS]" or "NO_REPLY" into a group or a chat, alone or beside its answer.
 - Passwords, tokens and keys go only to the computer or MCP server you saved them for, also when it leads to another address, and testing an MCP server leaves no process running.
 - Stopping `kaji daemon import` or `export` no longer leaves an unpacked copy of your data and keys behind, and the scripts of a bot stay executable on the other computer.
 - An import with `kaji daemon import` that is cut short, as by a power failure, is taken back at the next start, and it waits until no agent works any more.
+- Undo after deleting a file takes back exactly that deletion, also when another one came after it, and brings back what you had typed and not saved.
+- Going back to a message keeps the files as they were before: Undo files in the message that follows, or `kaji session rewind <id> --undo` later, brings back what you or another session had changed since.
+- The cleaning by itself also keeps a worktree in which a program still runs, one that another workspace uses, changes that Git was told not to show, and a branch whose commits are nowhere else.
 - `/loop 10m Check the deploy` repeats a prompt in a session with any agent until a number of runs, a time or a condition such as "the deploy is live", with its progress and Stop above the message box, and `kaji loop` does the same from the terminal.
+- A schedule can start its sessions from a session profile, with its instructions and MCP servers, in the schedule form or with `kaji schedule create --profile`.
 
 ## 0.1.1 - 2026-12-25
 

@@ -23,12 +23,15 @@ var (
 	seededContent = regexp.MustCompile(`^(?:\S+\x{2060}\x{FFFC})?(Draft the release notes|Reproduces incoming bugs|Localised everywhere\.|Analysis for |Received prompt: |Workspace root: |// Ready for follow-up)`)
 )
 
-// untranslated returns the visible texts, accessibility labels and placeholders that read as English prose in a CJK locale (two or more words and no CJK character), less the seeded content.
+// signInCommand is what a user types to sign in to GitHub, which Settings shows as it is while that tool is not signed in, as in a scenario's own home.
+const signInCommand = "gh auth login"
+
+// untranslated returns the visible texts, accessibility labels and placeholders that read as English prose in a CJK locale (two or more words and no CJK character), less the seeded content and commands.
 func untranslated(app *nsgotest.App) []string {
 	var out []string
 	add := func(s string) {
 		s = strings.TrimSpace(s)
-		if s == "" || cjk.MatchString(s) || !englishPhrase.MatchString(s) || seededContent.MatchString(s) || slices.Contains(out, s) {
+		if s == "" || cjk.MatchString(s) || !englishPhrase.MatchString(s) || seededContent.MatchString(s) || s == signInCommand || slices.Contains(out, s) {
 			return
 		}
 		out = append(out, s)

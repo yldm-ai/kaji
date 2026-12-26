@@ -388,6 +388,7 @@ func (s *AppState) refreshTunnelsAndHub() {
 		return
 	}
 	skillsCwd := s.selectedWorkspaceCwdUntracked()
+	hostPushes := s.hubHostPushes
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -405,7 +406,7 @@ func (s *AppState) refreshTunnelsAndHub() {
 			if tunsErr == nil {
 				s.Tunnels.Set(tuns)
 			}
-			if hostsErr == nil {
+			if hostsErr == nil && hostPushes == s.hubHostPushes {
 				s.HubHosts.Set(hosts)
 			}
 			if devsErr == nil {
@@ -613,6 +614,7 @@ func (s *AppState) DeleteLabel(labelID string) {
 			return
 		}
 		s.Scope.Post(func() {
+			s.labelWrites.remove(labelID)
 			s.Labels.Update(func(list []protocol.WorkspaceLabel) []protocol.WorkspaceLabel {
 				next := make([]protocol.WorkspaceLabel, 0, len(list))
 				for _, l := range list {
@@ -658,6 +660,11 @@ func (s *AppState) RewindSessionWithMode(sessionID string, toSeq int64, mode str
 	if cl == nil {
 		return
 	}
+	host := s.ActiveHostID.GetUntracked()
+	var copies []string
+	if session := s.sessionUntracked(sessionID); session != nil {
+		copies = session.FilesBeforeRewind
+	}
 	// Rewinding the conversation at a prompt removes that prompt; like Paseo, hand its text back to the composer so it can be edited and resent.
 	restoreDraft := ""
 	if target := s.RewindTargetRow.GetUntracked(); target != nil && target.Sequence == toSeq && mode != "files" && target.Item.Type == protocol.TimelineUserMessage {
@@ -666,12 +673,13 @@ func (s *AppState) RewindSessionWithMode(sessionID string, toSeq int64, mode str
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), rewindTimeout)
 		defer cancel()
-		if _, err := cl.RewindSession(ctx, protocol.RewindSessionRequest{
+		snap, err := cl.RewindSession(ctx, protocol.RewindSessionRequest{
 			SessionID:   sessionID,
 			ToSequence:  toSeq,
 			RewindFiles: mode == "files" || mode == "both",
 			Mode:        mode,
-		}); err != nil {
+		})
+		if err != nil {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
 			return
 		}
@@ -684,7 +692,41 @@ func (s *AppState) RewindSessionWithMode(sessionID string, toSeq int64, mode str
 			if restoreDraft != "" && s.SelectedSessionID.GetUntracked() == sessionID && strings.TrimSpace(s.ComposerDraft.GetUntracked()) == "" {
 				s.ComposerDraft.Set(restoreDraft)
 			}
-			s.NotifyInfo(rewindDoneMessage(s.Scope, mode))
+			if mode == "conversation" || len(snap.FilesBeforeRewind) == 0 || slices.Equal(copies, snap.FilesBeforeRewind) {
+				s.NotifyInfo(rewindDoneMessage(s.Scope, mode))
+				return
+			}
+			sh := s.Shell
+			undo := func() { s.undoRewind(host, sessionID) }
+			seq := sh.offerUndo(undo)
+			s.Toasts.Show(ui.ToastContent{Title: rewindDoneMessage(s.Scope, mode), Action: locales.RewindUndoFiles(s.Scope), OnAction: func() {
+				sh.closeUndo(seq)
+				undo()
+			}, Duration: undoWindow, OnClose: func() { sh.closeUndo(seq) }})
+		})
+	}()
+}
+
+// undoRewind puts the files of the session back as they were before its last rewind.
+func (s *AppState) undoRewind(host, sessionID string) {
+	cl := s.Client()
+	if cl == nil || s.ActiveHostID.GetUntracked() != host {
+		s.NotifyError(locales.DaemonNotConnected(s.Scope))
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), rewindTimeout)
+		defer cancel()
+		_, err := cl.RewindSession(ctx, protocol.RewindSessionRequest{SessionID: sessionID, Mode: protocol.RewindUndoFiles})
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			if ws := s.SelectedWorkspace(); ws != nil {
+				s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+			}
+			s.NotifyInfo(locales.RewindFilesUndone(s.Scope))
 		})
 	}()
 }

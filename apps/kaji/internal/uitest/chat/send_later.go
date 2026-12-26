@@ -85,6 +85,7 @@ func SendLater(t *testing.T) {
 	composer("")
 	second := waiting(2)[1]
 
+	app.WaitFor("id:tray-later", 3*time.Second)
 	app.Press("id:tray-later")
 	app.WaitFor("id:later-row-"+first.ID, 3*time.Second)
 	app.WaitFor("id:later-row-"+second.ID, 3*time.Second)
@@ -94,6 +95,8 @@ func SendLater(t *testing.T) {
 	// Withdrawing offers the message back; editing puts it back at once.
 	app.Press("id:later-row-" + first.ID + " >> id:later-withdraw")
 	waiting(1)
+	// The daemon has withdrawn it before the app has the answer.
+	app.WaitFor("text:Restore to drafts", 3*time.Second)
 	app.Press("text:Restore to drafts")
 	composer(first.Text)
 	app.Clear("id:session-composer")
@@ -106,6 +109,7 @@ func SendLater(t *testing.T) {
 	menu("composer-later-1h")
 	app.Press("id:composer-later-1h")
 	last := waiting(1)[0]
+	app.WaitFor("id:tray-later", 3*time.Second)
 	app.Press("id:tray-later")
 	app.WaitFor("id:later-row-"+last.ID, 3*time.Second)
 	app.Press("id:later-send-now")
