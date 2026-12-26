@@ -2231,6 +2231,8 @@ const (
 	textPicturePrevious
 	textPictureShare
 	textPictureUnreadable
+	textPictureDiagram
+	textPictureTable
 	textMarkupTitle
 	textMarkupBox
 	textMarkupArrow
@@ -6317,6 +6319,8 @@ var keyOfText = [numTexts]string{
 	"picturePrevious",
 	"pictureShare",
 	"pictureUnreadable",
+	"pictureDiagram",
+	"pictureTable",
 	"markupTitle",
 	"markupBox",
 	"markupArrow",
@@ -10401,6 +10405,8 @@ Next picture
 Previous picture
 Share
 This picture can't be shown
+Diagram
+Table
 Mark up picture
 Box
 Arrow
@@ -14485,6 +14491,8 @@ CLI で作成
 前の画像
 共有
 この画像を表示できません
+図
+表
 画像に書き込む
 四角
 矢印
@@ -18569,6 +18577,8 @@ Arena…
 上一张图片
 分享
 无法显示这张图片
+图表
+表格
 标注图片
 方框
 箭头
@@ -37065,6 +37075,20 @@ func PictureUnreadable(cx *core.Scope) string { return textFor(cx, textPictureUn
 
 // PictureUnreadable is the package's PictureUnreadable in the language of msgs.
 func (msgs Messages) PictureUnreadable() string { return msgs.text(textPictureUnreadable) }
+
+// PictureDiagram says "Diagram"
+// in the language the app shows under cx.
+func PictureDiagram(cx *core.Scope) string { return textFor(cx, textPictureDiagram) }
+
+// PictureDiagram is the package's PictureDiagram in the language of msgs.
+func (msgs Messages) PictureDiagram() string { return msgs.text(textPictureDiagram) }
+
+// PictureTable says "Table"
+// in the language the app shows under cx.
+func PictureTable(cx *core.Scope) string { return textFor(cx, textPictureTable) }
+
+// PictureTable is the package's PictureTable in the language of msgs.
+func (msgs Messages) PictureTable() string { return msgs.text(textPictureTable) }
 
 // MarkupTitle says "Mark up picture"
 // in the language the app shows under cx.
