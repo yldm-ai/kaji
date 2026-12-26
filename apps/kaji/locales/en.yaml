@@ -2560,6 +2560,8 @@ cleanupKeepSessionRunning:
   message: Session running
 cleanupKeepTerminalRunning:
   message: Terminal running a command
+cleanupKeepProcessRunning:
+  message: A program is running in the folder
 cleanupKeepSetupRunning:
   message: Setup running
 cleanupKeepScheduleRunning:

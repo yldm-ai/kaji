@@ -115,14 +115,20 @@ func (d *Daemon) folderBaseBranch(ctx context.Context, repo, base string) string
 
 // usesFolder reports whether a workspace at cwd keeps the folder of ws from being deleted. A repository in a folder of worktrees can be a workspace of its own.
 func usesFolder(cwd string, ws protocol.Workspace) bool {
-	if samePath(cwd, ws.Cwd) {
-		return true
-	}
-	if len(ws.RepositoryWorktrees) == 0 || cwd == "" {
+	if cwd == "" || ws.Cwd == "" {
 		return false
 	}
-	rel, err := filepath.Rel(ws.Cwd, cwd)
-	return err == nil && filepath.IsLocal(rel)
+	inside := func(dir, path string) bool {
+		rel, err := filepath.Rel(dir, path)
+		return err == nil && filepath.IsLocal(rel)
+	}
+	if inside(ws.Cwd, cwd) {
+		return true
+	}
+	// Either may be written with a link in it, such as /tmp for /private/tmp.
+	dir, err := filepath.EvalSymlinks(ws.Cwd)
+	path, err2 := filepath.EvalSymlinks(cwd)
+	return err == nil && err2 == nil && inside(dir, path)
 }
 
 // folderRemovable reports whether archiving ws can delete its folder of worktrees at all.
@@ -140,7 +146,7 @@ func (d *Daemon) folderUncommitted(ctx context.Context, ws protocol.Workspace) s
 		if !isDir(wt) || partlyRemoved(ws) && git.WorktreeForgotten(wt) {
 			continue
 		}
-		if dirty, err := d.git.WorktreeDirty(ctx, wt, filepath.Join(ws.OriginalWorkDir, filepath.FromSlash(rel))); err != nil || dirty {
+		if dirty, err := d.git.LosesChanges(ctx, wt, filepath.Join(ws.OriginalWorkDir, filepath.FromSlash(rel))); err != nil || dirty {
 			return rel
 		}
 	}
