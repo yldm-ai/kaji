@@ -1,30 +1,30 @@
-# Agent Note: Credentials and processes of an MCP server
+# Agent Note: Credentials stay with their server
 
 Status: implemented
 
 ## Problem
 
-The daemon reaches MCP servers itself to test them and for agents that have no client of their own. Two things went wrong there.
+A redirect or an address that a server names itself can lead a request to another host. Kaji sent some credentials along: the token of a connected computer in the check whether it is online, the password of a daemon in the greeting after its address had led elsewhere, and the headers of an MCP server of type `sse` to the address that server names for messages.
 
-The headers of a server, which often hold its key, were added to every request below the HTTP client. A client drops credentials when a server redirects it to another one, but these were put back on each hop, so whoever a server redirected to got its key.
-
-A server that a command starts often runs beside or below that command, as with a wrapper script or a package runner. Ending the connection ended the command only, so each press of Test could leave a server running.
+A server that a command starts often runs beside or below that command, as with a wrapper script or a package runner. Ending the connection to such an MCP server ended the command only, so a test could leave a process running.
 
 ## Decision
 
-The headers go only to the scheme and host of the saved address, or to https on the same host.
+`protocol.SameServer` says which address a credential is for: the saved host, encrypted if the saved address is. Connections to a daemon and the requests to connected computers follow a redirect only there (`client.SameServerOnly`) and otherwise fail with an error that names the new address. The headers of an MCP server go only there; its messages still go where it says.
 
-A server of type stdio gets its own process group, and the group ends with the connection. The command still has the time of the protocol to end by itself first.
+An MCP server of type `stdio` gets its own process group, and the group ends with the connection. The command still has the time of the protocol to end by itself first.
+
+The other clients with a key were read. The list of models and Ollama follow no redirect, and neither do event webhooks and the test of a webhook. Speech, usage, GitHub and the cloud providers use the standard `Authorization` header, which the HTTP library drops for another host. The MCP library refuses a redirect to another host by itself. The Kaji agent's own client is part of nsgo-agio and is repaired there (nsgo-dev/nsgo-agio#69).
 
 ## Alternatives considered
 
-- **Refuse redirects**: servers move, and a redirect to a server that needs no key works.
-- **Set the headers on each request instead of in the transport**: the client of the protocol makes the requests and has no place for them.
+- **Follow no redirect at all**: a proxy in front of a daemon often leads from http to https.
+- **Follow to another host and leave the password out**: the daemon there would only refuse the connection, with a reason that explains nothing.
 
 ## Consequences
 
-A server that redirects to another host and expects its key there is refused by that host. Its address has to be saved as it is now.
+A daemon or a computer that moved and left a redirect has to be saved at its new address.
 
 ## Verification required
 
-`TestMCPCredentialsStayWithTheirServer` tests a server and one that redirects to it and looks at the headers that arrive. `TestMCPServerLeavesNoProcessBehind` tests a script that starts a process and never answers.
+`TestPasswordStaysWithTheSavedServer`, `TestSameServerIsFollowed`, `TestHostTokenStaysWithItsHost`, `TestMCPCredentialsStayWithTheirServer` and `TestMCPServerLeavesNoProcessBehind`.

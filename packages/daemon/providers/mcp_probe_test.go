@@ -4,6 +4,7 @@ package providers
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,41 +16,37 @@ import (
 	"testing"
 	"time"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// A server of type sse names the address for messages itself, which may be on another host.
 func TestMCPCredentialsStayWithTheirServer(t *testing.T) {
-	server := mcp.NewServer(&mcp.Implementation{Name: "notes", Version: "1"}, nil)
-	mcp.AddTool(server, &mcp.Tool{Name: "search", Description: "Search the notes"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
-		return &mcp.CallToolResult{}, nil, nil
-	})
-	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil)
 	var mu sync.Mutex
 	seen := map[string]int{}
-	// at notes the credentials that arrive at a server.
-	at := func(name string, next http.Handler) string {
-		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			mu.Lock()
-			seen[name+":"+r.Header.Get("Authorization")+r.Header.Get("X-Api-Key")]++
-			mu.Unlock()
-			next.ServeHTTP(w, r)
-		}))
-		t.Cleanup(s.Close)
-		return s.URL
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	note := func(name string, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		seen[name+":"+r.Header.Get("Authorization")+r.Header.Get("X-Api-Key")]++
 	}
-	other := at("other", handler)
-	moved := at("own", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, other, http.StatusTemporaryRedirect)
-	}))
-	for _, address := range []string{at("own", handler), moved} {
-		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-		tools, err := ProbeMCPServer(ctx, t.TempDir(), protocol.McpServerConfig{Type: "http", URL: address, Headers: map[string]string{"Authorization": "Bearer a", "X-Api-Key": "b"}}, nil)
+	other := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		note("other", r)
 		cancel()
-		if err != nil || len(tools) != 1 || tools[0].Name != "search" {
-			t.Fatalf("tools at %s = %+v, %v", address, tools, err)
+	}))
+	defer other.Close()
+	own := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		note("own", r)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprintf(w, "event: endpoint\ndata: %s/messages\n\n", other.URL)
+		_ = http.NewResponseController(w).Flush()
+		select {
+		case <-ctx.Done():
+		case <-r.Context().Done():
 		}
-	}
+	}))
+	defer own.Close()
+	_, _ = ProbeMCPServer(ctx, t.TempDir(), protocol.McpServerConfig{Type: "sse", URL: own.URL, Headers: map[string]string{"Authorization": "Bearer a", "X-Api-Key": "b"}}, nil)
 	mu.Lock()
 	defer mu.Unlock()
 	if seen["own:Bearer ab"] == 0 || seen["other:"] == 0 || len(seen) != 2 {

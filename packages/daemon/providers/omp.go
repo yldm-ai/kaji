@@ -613,7 +613,7 @@ type headerTransport struct {
 }
 
 func (t headerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	if r.URL.Host != t.server.Host || r.URL.Scheme != t.server.Scheme && r.URL.Scheme != "https" {
+	if !protocol.SameServer(t.server, r.URL) {
 		return t.next.RoundTrip(r)
 	}
 	r = r.Clone(r.Context())
