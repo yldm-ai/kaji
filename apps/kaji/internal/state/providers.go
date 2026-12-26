@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"mvdan.cc/sh/v3/shell"
 )
@@ -17,7 +18,7 @@ import (
 // providerSliceIndex caches an O(1) provider-ID-to-index map for a []protocol.ProviderSnapshotEntry
 // snapshot. Retaining list prevents GC from reusing its backing array at the same address (ABA-safe).
 type providerSliceIndex struct {
-	ptr    uintptr
+	ptr    sliceID
 	length int
 	list   []protocol.ProviderSnapshotEntry
 	byID   map[string]int
@@ -344,7 +345,7 @@ func (s *AppState) SetComposerOption(key string, value any) {
 	}
 }
 
-// RefreshComposerCommands reloads slash commands (built-in, plugin and the composer provider's own) for the selected workspace.
+// RefreshComposerCommands reloads slash commands (built-in, plugin and the composer provider's own) and the provider's subagents for the selected workspace.
 func (s *AppState) RefreshComposerCommands() {
 	cl := s.Client()
 	if cl == nil {
@@ -355,6 +356,7 @@ func (s *AppState) RefreshComposerCommands() {
 	if ws := s.SelectedWorkspace(); ws != nil {
 		cwd = ws.Cwd
 	}
+	s.loadSubagents(cl)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
@@ -365,6 +367,25 @@ func (s *AppState) RefreshComposerCommands() {
 		s.Scope.Post(func() {
 			if s.ComposerProvider.GetUntracked() == provider {
 				s.Commands.Set(cmds)
+			}
+		})
+	}()
+}
+
+// loadSubagents reads the subagents of the composer's provider in the selected workspace. A daemon from before subagents were listed answers with an error, which leaves none.
+func (s *AppState) loadSubagents(cl *client.Client) {
+	of := protocol.SubagentDefinitionsRequest{Provider: s.ComposerProvider.GetUntracked(), Cwd: s.selectedWorkspaceCwdUntracked()}
+	if of != s.subagentsOf {
+		s.subagentsOf = of
+		s.Subagents.Set(nil)
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		list, _ := cl.ListSubagentDefinitions(ctx, of.Provider, of.Cwd)
+		s.Scope.Post(func() {
+			if s.Client() == cl && s.subagentsOf == of {
+				s.Subagents.Set(list)
 			}
 		})
 	}()

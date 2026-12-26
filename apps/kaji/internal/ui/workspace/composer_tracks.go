@@ -6,12 +6,12 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
-	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/reading"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -259,11 +259,6 @@ func SubagentTimelineRow(cx *core.Scope, app *state.AppState, item func() protoc
 			},
 		}
 	default:
-		return ui.TextView{
-			MarkdownFunc: func() string { return item().Item.Text },
-			StyleOf:      theme.CodeText(app),
-			Options:      textview.Options{},
-			Selectable:   true,
-		}
+		return reading.Text(cx, app, ui.TextView{MarkdownFunc: func() string { return item().Item.Text }, Selectable: true})
 	}
 }
