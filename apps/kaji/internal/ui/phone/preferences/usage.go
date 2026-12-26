@@ -94,7 +94,7 @@ func settingsUsageCard(cx *core.Scope, app *state.AppState) core.Node {
 				pct := func() float64 { return usageview.Share(item().Metric, now.Get()) }
 				resets := func() string { return SettingsResets(cx, item().Metric.ResetAt, now.Get()) }
 				return core.View{TestID: "settings-usage-" + item().Provider, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(28)}, StyleFunc: func() core.Style { return usageview.KeptStyle(item().Snapshot) }, Children: []core.Node{
-					phone.Label(func() string { return item().ProviderLabel }, phone.TypeBody.Merge(core.Style{Width: core.Pct(20), MinWidth: core.Pt(58)}), colors.Text, 1),
+					phone.Label(func() string { return item().ProviderLabel }, phone.TypeBody.Merge(core.Style{Width: core.Pct(30), MinWidth: core.Pt(58)}), colors.Text, 1),
 					SettingsMeter(cx, pct),
 					phone.Label(func() string { return usageview.ShareText(cx, item().Metric, now.Get()) }, phone.TypeScope.Merge(core.Style{FontWeight: ui.Semibold, FontVariant: core.FontTabularNums, FlexShrink: core.NoShrink, MinWidth: core.Pt(34)}), colors.Text, 1),
 					core.Show{When: func() bool { return resets() != "" }, Then: func(*core.Scope) core.Node {
