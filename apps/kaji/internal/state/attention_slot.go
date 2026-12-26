@@ -83,7 +83,7 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 		prevHost      string
 		prevHand      string
 		prevFail      *GitFailure
-		prevSessPtr   uintptr
+		prevSessPtr   sliceID
 		prevSessLen   int
 		prevUpsertSeq uint64
 		prevIndices   []int
