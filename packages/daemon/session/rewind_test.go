@@ -796,24 +796,41 @@ func TestRewindOfFilesCanBeTakenBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitTurnFinished(t, mgr, ag.ID)
-	put("an hour of my own work")
-	snap, err := mgr.Rewind(protocol.RewindSessionRequest{SessionID: ag.ID, ToSequence: userRow(t, activeRows(t, mgr, ag.ID), "one").Sequence, Mode: "both"})
-	if err != nil {
+	put("between")
+	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "two"}); err != nil {
 		t.Fatal(err)
 	}
+	waitTurnFinished(t, mgr, ag.ID)
+	put("an hour of my own work")
+	back := func(text string) protocol.SessionSnapshot {
+		t.Helper()
+		snap, err := mgr.Rewind(protocol.RewindSessionRequest{SessionID: ag.ID, ToSequence: userRow(t, activeRows(t, mgr, ag.ID), text).Sequence, Mode: "both"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return snap
+	}
+	back("two")
+	holds("between")
+	snap := back("one")
 	holds("then")
-	if snap.FilesBeforeRewind == "" {
-		t.Fatal("the session does not know what the files were")
+	if len(snap.FilesBeforeRewind) != 2 {
+		t.Fatalf("the session keeps %d copies of the files", len(snap.FilesBeforeRewind))
 	}
 	stored, ok, err := mgr.store.GetSession(ag.ID)
-	if err != nil || !ok || stored.FilesBeforeRewind != snap.FilesBeforeRewind {
+	if err != nil || !ok || !slices.Equal(stored.FilesBeforeRewind, snap.FilesBeforeRewind) {
 		t.Fatalf("stored: %+v, %v", stored, err)
 	}
 	rows := len(activeRows(t, mgr, ag.ID))
-	if _, err := mgr.Rewind(protocol.RewindSessionRequest{SessionID: ag.ID, Mode: protocol.RewindUndoFiles}); err != nil {
-		t.Fatal(err)
+	for _, text := range []string{"between", "an hour of my own work"} {
+		if _, err := mgr.Rewind(protocol.RewindSessionRequest{SessionID: ag.ID, Mode: protocol.RewindUndoFiles}); err != nil {
+			t.Fatal(err)
+		}
+		holds(text)
 	}
-	holds("an hour of my own work")
+	if _, err := mgr.Rewind(protocol.RewindSessionRequest{SessionID: ag.ID, Mode: protocol.RewindUndoFiles}); err == nil {
+		t.Fatal("took back more than there was")
+	}
 	if got := len(activeRows(t, mgr, ag.ID)); got != rows {
 		t.Fatalf("taking back the files changed the conversation: %d rows, were %d", got, rows)
 	}

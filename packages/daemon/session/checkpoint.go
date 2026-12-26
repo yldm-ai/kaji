@@ -116,12 +116,12 @@ func pinForkedCheckpointRefs(cwd, sessionID string, checkpoints []store.Timeline
 	}
 }
 
-// restoreFiles restores the workspace files recorded in checkpoint, untracked ones included, without touching the index or removing files the checkpoint does not hold. It returns the commit that keeps the files as they were before, pinned with the session's checkpoints, or "" when nothing changed.
-func restoreFiles(sessionID, cwd, checkpoint string) (before string, err error) {
+// restoreFiles restores the workspace files recorded in checkpoint, untracked ones included, without touching the index or removing files the checkpoint does not hold. It returns the commit that keeps the files as they were before, pinned with the session's checkpoints under a name that begins with kind, or "" when nothing changed.
+func restoreFiles(sessionID, cwd, checkpoint, kind string) (before string, err error) {
 	if strings.TrimSpace(cwd) == "" || strings.TrimSpace(checkpoint) == "" {
 		return "", errors.New("checkpoint ref unavailable for this turn")
 	}
-	before, err = git.RestoreKeeping(context.Background(), cwd, checkpoint, checkpointRef(sessionID, "rewind-"+strconv.FormatInt(time.Now().UnixNano(), 10), "before"))
+	before, err = git.RestoreKeeping(context.Background(), cwd, checkpoint, checkpointRef(sessionID, kind+"-"+strconv.FormatInt(time.Now().UnixNano(), 10), "before"))
 	if err != nil {
 		return before, fmt.Errorf("restore checkpoint %s: %w", checkpoint[:min(8, len(checkpoint))], err)
 	}

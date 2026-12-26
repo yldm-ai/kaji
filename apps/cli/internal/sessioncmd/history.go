@@ -118,13 +118,14 @@ func newSessionRewindCmd() *cobra.Command {
 			}
 			// The daemon gives the provider a minute and a half and git two minutes, and its answer has to arrive.
 			return cmdutil.WithClient(5*time.Minute, func(ctx context.Context, cl *client.Client) error {
+				before := a.FilesBeforeRewind
 				a, err := cl.RewindSession(ctx, protocol.RewindSessionRequest{SessionID: a.ID, ToSequence: to, RewindFiles: mode != "conversation", Mode: mode})
 				if err != nil {
 					return err
 				}
 				cmdutil.PrintOutput(map[string]any{"sessionId": a.ID, "status": "rewound", "mode": mode, "to": to}, func() {
 					fmt.Printf("Rewound %s to %d (%s)\n", a.ID, to, mode)
-					if mode != "conversation" && a.FilesBeforeRewind != "" {
+					if mode != "conversation" && len(a.FilesBeforeRewind) > 0 && !slices.Equal(before, a.FilesBeforeRewind) {
 						fmt.Printf("Put the files back as they were: kaji session rewind %s --undo\n", a.ID)
 					}
 				})
@@ -136,7 +137,7 @@ func newSessionRewindCmd() *cobra.Command {
 	cmd.Flags().StringVar(&mode, "mode", "conversation", "What to rewind: conversation, files or both")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Rewind without asking for confirmation")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "List the files that going back would change, and change nothing")
-	cmd.Flags().BoolVar(&undo, "undo", false, "Put the files back as they were before the last rewind")
+	cmd.Flags().BoolVar(&undo, "undo", false, "Put the files back as they were before the last rewind; again for the one before it")
 	cmd.MarkFlagsOneRequired("to", "undo")
 	for _, name := range []string{"to", "mode", "dry-run"} {
 		cmd.MarkFlagsMutuallyExclusive("undo", name)
@@ -150,7 +151,7 @@ func undoRewind(session string) error {
 		if err != nil {
 			return err
 		}
-		if a.FilesBeforeRewind == "" {
+		if len(a.FilesBeforeRewind) == 0 {
 			return errors.New("this session has no rewind of files to take back")
 		}
 		if _, err := cl.RewindSession(ctx, protocol.RewindSessionRequest{SessionID: a.ID, Mode: protocol.RewindUndoFiles}); err != nil {

@@ -426,8 +426,8 @@ type SessionSnapshot struct {
 	// ProfileID and ProfileName are the session profile the session was created from, as it was called then. Later edits of the profile do not reach the session.
 	ProfileID   string `json:"profileId,omitempty"`
 	ProfileName string `json:"profileName,omitempty"`
-	// FilesBeforeRewind is the Git commit that keeps the files as they were before the latest rewind wrote over some of them, for RewindUndoFiles; empty when none did and from daemons that keep no such copy.
-	FilesBeforeRewind string `json:"filesBeforeRewind,omitempty"`
+	// FilesBeforeRewind are Git commits that keep the files as they were before a rewind wrote over some of them, the latest last. RewindUndoFiles brings that one back and takes it off the list.
+	FilesBeforeRewind []string `json:"filesBeforeRewind,omitempty"`
 	// WorkFolder is another worktree of the repository of Cwd that the session changed files in last, as one it made for itself; empty while it works in its own and from daemons that do not say.
 	WorkFolder string `json:"workFolder,omitempty"`
 	// Finish is set while the session is done or closed, and on one the daemon archived for that; nil from daemons that do not say.

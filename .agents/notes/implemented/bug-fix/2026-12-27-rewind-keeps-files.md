@@ -8,7 +8,7 @@ Going back to a message with its files writes the checkpoint of that time over t
 
 ## Decision
 
-- Before it writes, Kaji pins the files as they are as a commit under the session's checkpoints, with the ignored files that would be replaced. The session names that commit, the message in the app offers Undo files, and `kaji session rewind <id> --undo` does the same at any time later. Undoing is a rewind too, so it can be undone.
+- Before it writes, Kaji pins the files as they are as a commit under the session's checkpoints, with the ignored files that would be replaced. The session names the last 20 of these commits, the message in the app offers Undo files, and `kaji session rewind <id> --undo` does the same at any time later. Several rewinds are taken back one after the other. Undoing keeps such a commit too, but nothing in Kaji offers it.
 - When a folder cannot be kept, because it has a repository of its own or more than 1000 ignored files or 100 MB of them, nothing is written and the message names it.
 - When going back stops half way, the files are put back as they were.
 - The files go back before the conversation.

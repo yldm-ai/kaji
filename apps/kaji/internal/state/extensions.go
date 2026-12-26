@@ -659,6 +659,10 @@ func (s *AppState) RewindSessionWithMode(sessionID string, toSeq int64, mode str
 		return
 	}
 	host := s.ActiveHostID.GetUntracked()
+	var copies []string
+	if session := s.sessionUntracked(sessionID); session != nil {
+		copies = session.FilesBeforeRewind
+	}
 	// Rewinding the conversation at a prompt removes that prompt; like Paseo, hand its text back to the composer so it can be edited and resent.
 	restoreDraft := ""
 	if target := s.RewindTargetRow.GetUntracked(); target != nil && target.Sequence == toSeq && mode != "files" && target.Item.Type == protocol.TimelineUserMessage {
@@ -686,7 +690,7 @@ func (s *AppState) RewindSessionWithMode(sessionID string, toSeq int64, mode str
 			if restoreDraft != "" && s.SelectedSessionID.GetUntracked() == sessionID && strings.TrimSpace(s.ComposerDraft.GetUntracked()) == "" {
 				s.ComposerDraft.Set(restoreDraft)
 			}
-			if mode == "conversation" || snap.FilesBeforeRewind == "" {
+			if mode == "conversation" || len(snap.FilesBeforeRewind) == 0 || slices.Equal(copies, snap.FilesBeforeRewind) {
 				s.NotifyInfo(rewindDoneMessage(s.Scope, mode))
 				return
 			}

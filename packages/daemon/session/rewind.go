@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,9 +28,12 @@ const (
 
 	rewindStopTimeout     = 10 * time.Second
 	providerRewindTimeout = 90 * time.Second
+
+	// maxRewindCopies is how many rewinds of files a session can take back, one after the other.
+	maxRewindCopies = 20
 )
 
-// Rewind restores workspace files (mode "files" or "both") from the turn's git checkpoint, or as they were before the last time that was done (mode "undo-files"), and retires the conversation after ToSequence (mode "conversation" or "both"). Rewinding the conversation at a user prompt removes that prompt too, as Paseo does, so the provider and the timeline agree on where the conversation ends. The provider session is rewound natively when the provider supports it; otherwise the next turn starts a new provider session seeded with the remaining chat history.
+// Rewind restores workspace files (mode "files" or "both") from the turn's git checkpoint, or as they were before the latest rewind of files (mode "undo-files"), and retires the conversation after ToSequence (mode "conversation" or "both"). Rewinding the conversation at a user prompt removes that prompt too, as Paseo does, so the provider and the timeline agree on where the conversation ends. The provider session is rewound natively when the provider supports it; otherwise the next turn starts a new provider session seeded with the remaining chat history.
 func (m *Manager) Rewind(req protocol.RewindSessionRequest) (protocol.SessionSnapshot, error) {
 	m.mu.RLock()
 	la, ok := m.sessions[req.SessionID]
@@ -93,10 +97,21 @@ func (m *Manager) Rewind(req protocol.RewindSessionRequest) (protocol.SessionSna
 
 	// The files go first: when they cannot go back, the conversation stays as it is too. What comes after has a way out when it fails, and the files can be put back.
 	if checkpoint != "" {
-		before, err := restoreFiles(snap.ID, snap.Cwd, checkpoint)
-		if before != "" || err == nil {
+		kind := "rewind"
+		if mode == protocol.RewindUndoFiles {
+			kind = "undo"
+		}
+		before, err := restoreFiles(snap.ID, snap.Cwd, checkpoint, kind)
+		copies := snap.FilesBeforeRewind
+		switch {
+		case mode == protocol.RewindUndoFiles && err == nil:
+			copies = copies[:len(copies)-1]
+		case mode != protocol.RewindUndoFiles && before != "":
+			copies = append(slices.Clone(copies[max(0, len(copies)-maxRewindCopies+1):]), before)
+		}
+		if len(copies) != len(snap.FilesBeforeRewind) || before != "" {
 			la.mu.Lock()
-			la.snap.FilesBeforeRewind = before
+			la.snap.FilesBeforeRewind = copies
 			saved, saveErr := m.store.SaveSession(la.snap)
 			if saveErr == nil {
 				la.snap = saved
@@ -185,10 +200,10 @@ func (m *Manager) Rewind(req protocol.RewindSessionRequest) (protocol.SessionSna
 func (m *Manager) rewindTarget(req protocol.RewindSessionRequest, mode string) (rows []protocol.TimelineRow, target *protocol.TimelineRow, checkpoint string, err error) {
 	if mode == protocol.RewindUndoFiles {
 		snap, _ := m.Get(req.SessionID)
-		if snap.FilesBeforeRewind == "" {
+		if len(snap.FilesBeforeRewind) == 0 {
 			return nil, nil, "", errors.New("there is no rewind of files to take back")
 		}
-		return nil, nil, snap.FilesBeforeRewind, nil
+		return nil, nil, snap.FilesBeforeRewind[len(snap.FilesBeforeRewind)-1], nil
 	}
 	if rows, err = m.activeTimeline(req.SessionID); err != nil {
 		return nil, nil, "", err
