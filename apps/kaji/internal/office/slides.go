@@ -3,6 +3,7 @@ package office
 import (
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/beevik/etree"
@@ -306,9 +307,37 @@ func (s *slide) shape(sp *etree.Element) []Block {
 	return s.paragraphs(body, title, outline)
 }
 
+// slideNumbers holds the last number given on each level of a text box, or 0 where no numbered list runs. A list goes on past the deeper paragraphs inside it and ends at any other paragraph.
+type slideNumbers [9]int
+
+// next is the marker of the next numbered paragraph on level, whose list starts at start and counts in format, such as alphaLcPeriod.
+func (n *slideNumbers) next(level, start int, format string) string {
+	clear(n[level+1:])
+	if n[level] == 0 {
+		n[level] = max(listStart(start), 1)
+	} else {
+		n[level]++
+	}
+	kind := "decimal"
+	switch {
+	case strings.HasPrefix(format, "alphaLc"):
+		kind = "lowerLetter"
+	case strings.HasPrefix(format, "alphaUc"):
+		kind = "upperLetter"
+	case strings.HasPrefix(format, "romanLc"):
+		kind = "lowerRoman"
+	case strings.HasPrefix(format, "romanUc"):
+		kind = "upperRoman"
+	}
+	return number(n[level], kind) + "."
+}
+
+// stop ends the lists on level and below.
+func (n *slideNumbers) stop(level int) { clear(n[level:]) }
+
 func (s *slide) paragraphs(body *etree.Element, title, outline bool) []Block {
 	var out []Block
-	numbered := 0
+	var numbered slideNumbers
 	for _, tok := range body.Child {
 		e, ok := tok.(*etree.Element)
 		if !ok || e.Tag != "p" {
@@ -331,11 +360,16 @@ func (s *slide) paragraphs(body *etree.Element, title, outline bool) []Block {
 				p.Level = min(max(p.Level, 0), 8)
 			}
 			var hasAuto, hasNone, hasChar bool
+			var format string
+			start := 1
 			for _, ptok := range pr.Child {
 				if pc, ok := ptok.(*etree.Element); ok {
 					switch pc.Tag {
 					case "buAutoNum":
-						hasAuto = true
+						hasAuto, format = true, attr(pc, "type")
+						if at := attr(pc, "startAt"); at != "" {
+							start, _ = strconv.Atoi(at)
+						}
 					case "buNone":
 						hasNone = true
 					case "buChar":
@@ -345,14 +379,16 @@ func (s *slide) paragraphs(body *etree.Element, title, outline bool) []Block {
 			}
 			switch {
 			case hasAuto:
-				numbered++
-				p.Marker = strconv.Itoa(numbered) + "."
+				p.Marker = numbered.next(p.Level, start, format)
 			case hasNone || len(p.Runs) == 0:
 			case hasChar || outline:
 				p.Marker = "•"
 			}
 		} else if outline && len(p.Runs) > 0 {
 			p.Marker = "•"
+		}
+		if pr == nil || child(pr, "buAutoNum") == nil {
+			numbered.stop(p.Level)
 		}
 		out = append(out, Block{Paragraph: p})
 	}
@@ -582,7 +618,7 @@ func (s *slide) scanShape(sc *xmlScanner, out *[]Block) {
 
 func (s *slide) scanSlideTxBody(sc *xmlScanner, title, maybeOutline bool, out *[]Block) {
 	outline := maybeOutline
-	numbered := 0
+	var numbered slideNumbers
 	for {
 		kind, name, _, _ := sc.next()
 		if kind == xmlEOF || kind == xmlEnd {
@@ -631,13 +667,15 @@ func (s *slide) scanSlideTxBody(sc *xmlScanner, title, maybeOutline bool, out *[
 	}
 }
 
-func (s *slide) scanSlideParagraph(sc *xmlScanner, title, outline bool, numbered *int) *Paragraph {
+func (s *slide) scanSlideParagraph(sc *xmlScanner, title, outline bool, numbered *slideNumbers) *Paragraph {
 	p := s.allocParagraphNextKey()
 	if title {
 		p.Heading = 1
 	}
 	acc := s.newRunAcc()
 	var hasPPr, hasAuto, hasNone, hasChar bool
+	var format string
+	start := 1
 	for {
 		kind, name, attrs, _ := sc.next()
 		if kind == xmlEOF || kind == xmlEnd {
@@ -661,7 +699,7 @@ func (s *slide) scanSlideParagraph(sc *xmlScanner, title, outline bool, numbered
 				p.Level = min(max(lvl, 0), 8)
 			}
 			for {
-				pk, pname, _, _ := sc.next()
+				pk, pname, pattrs, _ := sc.next()
 				if pk == xmlEOF || pk == xmlEnd {
 					break
 				}
@@ -670,7 +708,10 @@ func (s *slide) scanSlideParagraph(sc *xmlScanner, title, outline bool, numbered
 				}
 				switch string(pname) {
 				case "buAutoNum":
-					hasAuto = true
+					hasAuto, format = true, xmlAttr(pattrs, "type")
+					if at, ok := xmlAttrInt(pattrs, "startAt"); ok {
+						start = at
+					}
 				case "buNone":
 					hasNone = true
 				case "buChar":
@@ -705,14 +746,16 @@ func (s *slide) scanSlideParagraph(sc *xmlScanner, title, outline bool, numbered
 	if hasPPr {
 		switch {
 		case hasAuto:
-			*numbered++
-			p.Marker = strconv.Itoa(*numbered) + "."
+			p.Marker = numbered.next(p.Level, start, format)
 		case hasNone || len(p.Runs) == 0:
 		case hasChar || outline:
 			p.Marker = "•"
 		}
 	} else if outline && len(p.Runs) > 0 {
 		p.Marker = "•"
+	}
+	if !hasAuto {
+		numbered.stop(p.Level)
 	}
 	if s.doc.texts != nil {
 		s.doc.texts[p.Key] = p
