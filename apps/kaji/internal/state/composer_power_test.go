@@ -75,6 +75,7 @@ func newComposerTestWindow(store *core.Store, post func(func())) *AppState {
 		HubHosts:            core.NewSignalFunc(cx, []protocol.ConnectedHost(nil), nil),
 		ServerInfo:          core.NewSignal(cx, protocol.ServerInfoPayload{}),
 		RemoteSessions:      core.NewSignalFunc(cx, map[string]RemoteHost(nil), nil),
+		Subagents:           core.NewSignalFunc(cx, []protocol.SubagentDefinition(nil), nil),
 	}
 	s.remoteSessions = remoteSessionsState{inFlight: map[string]bool{}, tried: map[string]time.Time{}, answers: map[string][]*remoteAnswer{}}
 	s.ForgeComposer = newForgeComposerState(cx)
