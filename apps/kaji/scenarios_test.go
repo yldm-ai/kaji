@@ -144,15 +144,21 @@ func TestKajiToolRowStatus(t *testing.T) {
 }
 func TestKajiChatUXVisualAcceptance(t *testing.T) { chat.ChatUXVisualAcceptance(t) }
 func TestKajiComposerSlim(t *testing.T)           { chat.ComposerSlim(t) }
-func TestKajiFavoriteModels(t *testing.T)         { chat.FavoriteModels(t) }
-func TestKajiStepGroupStaysOpen(t *testing.T)     { chat.StepGroupStaysOpen(t) }
-func TestKajiTurnElapsed(t *testing.T)            { chat.TurnElapsed(t) }
-func TestKajiSessionFolder(t *testing.T)          { chat.SessionFolder(t) }
-func TestKajiUnreadLine(t *testing.T)             { chat.UnreadLine(t) }
-func TestKajiMessageActions(t *testing.T)         { chat.MessageActions(t) }
-func TestKajiCalmTranscript(t *testing.T)         { chat.CalmTranscript(t) }
-func TestKajiFileReferences(t *testing.T)         { chat.FileReferences(t) }
-func TestKajiClaudeLiveReply(t *testing.T)        { chat.ClaudeLiveReply(t) }
+func TestKajiVoiceCall(t *testing.T)              { chat.VoiceCall(t) }
+func TestKajiVoiceCallLight(t *testing.T)         { chat.VoiceCallLight(t) }
+func TestKajiVoiceCallSignedOut(t *testing.T)     { chat.VoiceCallSignedOut(t) }
+func TestKajiVoiceCallWithoutMicrophone(t *testing.T) {
+	chat.VoiceCallWithoutMicrophone(t)
+}
+func TestKajiFavoriteModels(t *testing.T)     { chat.FavoriteModels(t) }
+func TestKajiStepGroupStaysOpen(t *testing.T) { chat.StepGroupStaysOpen(t) }
+func TestKajiTurnElapsed(t *testing.T)        { chat.TurnElapsed(t) }
+func TestKajiSessionFolder(t *testing.T)      { chat.SessionFolder(t) }
+func TestKajiUnreadLine(t *testing.T)         { chat.UnreadLine(t) }
+func TestKajiMessageActions(t *testing.T)     { chat.MessageActions(t) }
+func TestKajiCalmTranscript(t *testing.T)     { chat.CalmTranscript(t) }
+func TestKajiFileReferences(t *testing.T)     { chat.FileReferences(t) }
+func TestKajiClaudeLiveReply(t *testing.T)    { chat.ClaudeLiveReply(t) }
 
 func TestKajiDiffFileOrdering(t *testing.T) { gitops.DiffFileOrdering(t) }
 func TestKajiDurableDiffNotesVisualAcceptance(t *testing.T) {
