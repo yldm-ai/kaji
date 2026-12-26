@@ -66,6 +66,42 @@ func TestMoveAndRestore(t *testing.T) {
 	}
 }
 
+// The user emptied the trash and put another file of the same name in it.
+func TestRestoreLeavesTheEntryOfAnotherAlone(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", "")
+	dir := t.TempDir()
+	mine, other := filepath.Join(dir, "a", "notes.txt"), filepath.Join(dir, "b", "notes.txt")
+	put(t, mine, "mine")
+	put(t, other, "other")
+	one, err := Move(mine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Its place on the disk stays taken, so that the other file cannot get the same identity.
+	if err := os.Rename(one.Path, filepath.Join(dir, "emptied")); err != nil {
+		t.Fatal(err)
+	}
+	if one.info != "" {
+		if err := os.Remove(one.info); err != nil {
+			t.Fatal(err)
+		}
+	}
+	two, err := Move(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if one.Path != two.Path {
+		t.Fatalf("the second went to %q, not %q", two.Path, one.Path)
+	}
+	if err := one.Restore(); err == nil || !gone(mine) {
+		t.Fatalf("restored the file of somebody else: %v", err)
+	}
+	if err := two.Restore(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestMoveTakesFoldersAndLinksThemselves(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", "")
