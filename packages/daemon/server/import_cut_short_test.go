@@ -25,12 +25,12 @@ func TestStartTakesBackAnImportCutShort(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	half := filepath.Join(home, "backups", "importing-20260102-030405")
+	half := filepath.Join(home, "backups", "half-before-import-20260102-030405")
 	if err := os.MkdirAll(half, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	note, _ := json.Marshal(map[string]any{"from": filepath.Join(home, ".import-1"), "had": []string{"kaji.db"}, "brings": []string{"kaji.db"}})
-	if err := os.WriteFile(filepath.Join(half, "import.json"), note, 0o600); err != nil {
+	note, _ := json.Marshal(map[string]any{"from": filepath.Join(home, ".import-1"), "names": []string{"kaji.db"}, "had": []string{"kaji.db"}, "brings": []string{"kaji.db"}})
+	if err := os.WriteFile(filepath.Join(half, "swap.json"), note, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Rename(filepath.Join(home, "kaji.db"), filepath.Join(half, "kaji.db")); err != nil {
@@ -40,7 +40,7 @@ func TestStartTakesBackAnImportCutShort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	t.Cleanup(d.Close)
 	projects, err := d.store.ListProjects()
 	if err != nil {
 		t.Fatal(err)

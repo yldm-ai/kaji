@@ -9,8 +9,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -382,92 +380,6 @@ func TestFailedImportPutsEverythingBack(t *testing.T) {
 	}
 	if kept, _ := os.ReadDir(filepath.Join(to.HomeDir(), "backups")); len(kept) > 0 {
 		t.Errorf("a failed import kept %v", kept)
-	}
-}
-
-// killed runs swap in a process that ends after steps moves.
-func killed(t *testing.T, home, from string, steps int) {
-	t.Helper()
-	type end struct{}
-	defer func() {
-		rename = os.Rename
-		if v := recover(); v != nil && v != (end{}) {
-			panic(v)
-		}
-	}()
-	rename = func(from, to string) error {
-		if steps == 0 {
-			panic(end{})
-		}
-		if err := os.Rename(from, to); err != nil {
-			return err
-		}
-		steps--
-		return nil
-	}
-	_, _ = swap(home, from)
-}
-
-// contents are the files in dir that an import replaces.
-func contents(t *testing.T, dir string) map[string]string {
-	t.Helper()
-	out := map[string]string{}
-	for _, name := range moved {
-		must(t, filepath.WalkDir(filepath.Join(dir, name), func(p string, d fs.DirEntry, err error) error {
-			if errors.Is(err, fs.ErrNotExist) || err == nil && d.IsDir() {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			b, err := os.ReadFile(p)
-			rel, _ := filepath.Rel(dir, p)
-			out[rel] = string(b)
-			return err
-		}))
-	}
-	return out
-}
-
-// The computer may lose its power at any moment of an import. The next start has the data from before it, all of it.
-func TestImportCutShort(t *testing.T) {
-	put := func(dir, name, text string) {
-		must(t, os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o700))
-		must(t, os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600))
-	}
-	for steps := range 8 {
-		home, from := t.TempDir(), t.TempDir()
-		for _, name := range []string{databaseName, configName, secrets.KeyFileName, "bots/ada/SOUL.md"} {
-			put(home, name, "# own")
-		}
-		for _, name := range []string{databaseName, configName, "agent-sessions/x.jsonl", secrets.KeyFileName} {
-			put(from, name, "# new")
-		}
-		own, fresh := contents(t, home), contents(t, from)
-		killed(t, home, from, steps)
-		// A daemon that starts opens its settings first, and writes some where there are none.
-		if _, err := config.Open(home); err != nil {
-			t.Fatal(err)
-		}
-		taken, err := Recover(home)
-		if err != nil {
-			t.Fatalf("after %d moves: %v", steps, err)
-		}
-		if steps == 7 {
-			if got := contents(t, home); taken || !maps.Equal(got, fresh) {
-				t.Fatalf("a finished import left %v", got)
-			}
-			continue
-		}
-		if got := contents(t, home); !taken || !maps.Equal(got, own) {
-			t.Fatalf("after %d moves the home has %v", steps, got)
-		}
-		if got := contents(t, from); !maps.Equal(got, fresh) {
-			t.Fatalf("after %d moves the other data is %v", steps, got)
-		}
-		if left, _ := os.ReadDir(filepath.Join(home, "backups")); len(left) > 0 {
-			t.Fatalf("after %d moves the backups still have %v", steps, left)
-		}
 	}
 }
 

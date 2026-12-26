@@ -8,8 +8,8 @@ Status: implemented
 
 ## Decision
 
-- The old data moves to `backups/importing-...`, which has a note of what was where. When all is in place, the folder gets its lasting name `before-import-...`.
-- A daemon that starts and an import that begins look for such a folder first and put everything back as it was before. If that fails, they stop and say where the old data is.
+- The old data moves to `backups/half-before-import-...`, which has a note of what was where. When all is in place, the folder gets its lasting name `before-import-...`.
+- Whoever opens the settings of a home, a daemon that starts or a command, looks for such a folder first and puts everything back as it was before: settings and database belong together and cannot be read one without the other. If that fails, it stops and says where the old data is. While the import still runs, it says so.
 - An import and its undoing refuse while an agent still works without its daemon.
 
 ## Alternatives considered
@@ -23,4 +23,4 @@ An import has to wait up to a minute after the last agent ended.
 
 ## Verification required
 
-`TestImportCutShort` ends an import after each of its steps, `TestStartTakesBackAnImportCutShort` starts a daemon on a half import, `TestImportWaitsForAgents` has a worker running.
+`TestSwapDataCutShort` ends the exchange after each of its steps, `TestStartTakesBackAnImportCutShort` starts a daemon on a half import, `TestImportWaitsForAgents` has a worker running.
