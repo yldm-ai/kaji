@@ -421,6 +421,7 @@
 - `kaji daemon export` writes everything Kaji keeps, with your keys, to one file encrypted with a password, and `kaji daemon import` brings it in on another computer; the replaced data is kept and `--undo` brings it back.
 - Stopping `kaji daemon import` or `export` no longer leaves an unpacked copy of your data and keys behind, and the scripts of a bot stay executable on the other computer.
 - An import with `kaji daemon import` that is cut short, as by a power failure, is taken back at the next start, and it waits until no agent works any more.
+- Tables of the `kaji` command, such as `kaji session ls` and `kaji prompt ls`, stay aligned with Chinese, Japanese and Korean text and emoji, and `--no-headers` applies to the provider and usage tables too.
 
 ### Settings and speed
 

@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"github.com/mattn/go-runewidth"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -959,9 +960,14 @@ func appendSpaces(dst []byte, n int) []byte {
 	return dst
 }
 
-// cellRuneWidth returns the rune count of s (matching text/tabwriter's cell width), whether s is pure ASCII,
-// and false if s contains control bytes that require tabwriter's special handling (\t, \n, \v, \f, \xff).
-func cellRuneWidth(s string) (width int, isASCII bool, ok bool) {
+// terminalColumns measures text as a terminal shows it, where a Chinese, Japanese or Korean character takes two columns. Characters of ambiguous width count as one whatever the locale says.
+var terminalColumns = &runewidth.Condition{StrictEmojiNeutral: true}
+
+// Columns returns the terminal columns that s takes.
+func Columns(s string) int { return terminalColumns.StringWidth(s) }
+
+// cellColumns returns the terminal columns s takes, whether s is pure ASCII, and false if s contains control bytes that require tabwriter's special handling (\t, \n, \v, \f, \xff).
+func cellColumns(s string) (width int, isASCII bool, ok bool) {
 	n := len(s)
 	i := 0
 	// SWAR 8-byte printable ASCII fast path: all bytes in [0x20..0x7f] pass in 3 instructions.
@@ -993,7 +999,7 @@ slow:
 	if ascii {
 		return n, true, true
 	}
-	return utf8.RuneCountInString(s), false, true
+	return terminalColumns.StringWidth(s), false, true
 }
 
 func writeTable(w io.Writer, headers []string, rows [][]string) {
@@ -1030,7 +1036,7 @@ func writeTableFast(w io.Writer, headers []string, rows [][]string) bool {
 	allASCII := true
 	if !FlagNoHeaders {
 		for j, c := range headers {
-			cw, ascii, ok := cellRuneWidth(c)
+			cw, ascii, ok := cellColumns(c)
 			if !ok {
 				return false
 			}
@@ -1049,7 +1055,7 @@ func writeTableFast(w io.Writer, headers []string, rows [][]string) bool {
 			return false
 		}
 		for j, c := range r {
-			cw, ascii, ok := cellRuneWidth(c)
+			cw, ascii, ok := cellColumns(c)
 			if !ok {
 				return false
 			}
@@ -1104,7 +1110,7 @@ func writeTableFast(w io.Writer, headers []string, rows [][]string) bool {
 					cw := len(c)
 					for k := 0; k < len(c); k++ {
 						if c[k] >= utf8.RuneSelf {
-							cw = utf8.RuneCountInString(c)
+							cw = terminalColumns.StringWidth(c)
 							break
 						}
 					}

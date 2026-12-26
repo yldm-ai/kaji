@@ -147,7 +147,7 @@ func BenchmarkUsageHistoryDayKey(b *testing.B) {
 func TestUsageHistoryWriteParity(t *testing.T) {
 	since := time.Date(2026, 2, 1, 0, 0, 0, 0, time.Local)
 	groups := []protocol.UsageTotal{
-		{Key: "日本語プロジェクト", Turns: 12, InputTokens: 123456, CachedInputTokens: 987654, OutputTokens: 4321, CostUSD: 12.345},
+		{Key: "Café del Mar", Turns: 12, InputTokens: 123456, CachedInputTokens: 987654, OutputTokens: 4321, CostUSD: 12.345},
 		{Key: "api", Turns: 1, InputTokens: 0, CachedInputTokens: 0, OutputTokens: 0, CostUSD: 0},
 	}
 	var got bytes.Buffer

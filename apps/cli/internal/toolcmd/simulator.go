@@ -6,9 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -146,12 +144,9 @@ func waitForSimulator(ctx context.Context, cl *client.Client, list []protocol.Re
 }
 
 func printSimulators(list []protocol.RemoteSimulator) {
-	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	if !cmdutil.FlagNoHeaders {
-		fmt.Fprintln(tw, "ID\tNAME\tSYSTEM\tSTATE")
+	rows := make([][]string, len(list))
+	for i, sim := range list {
+		rows[i] = []string{sim.ID, sim.Name, sim.System, sim.State}
 	}
-	for _, sim := range list {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", sim.ID, sim.Name, sim.System, sim.State)
-	}
-	_ = tw.Flush()
+	cmdutil.PrintTable([]string{"ID", "NAME", "SYSTEM", "STATE"}, rows)
 }
