@@ -4381,6 +4381,8 @@ const (
 	textRemoteDesktopOptions
 	textRemoteDesktopClipTaken
 	textRemoteDesktopClipEmpty
+	textRemoteDesktopFull
+	textRemoteDesktopFullLeave
 	textRemoteDesktopSound
 	textRemoteDesktopSharp
 	textRemoteDesktopPrivate
@@ -8480,6 +8482,8 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopOptions",
 	"remoteDesktopClipTaken",
 	"remoteDesktopClipEmpty",
+	"remoteDesktopFull",
+	"remoteDesktopFullLeave",
 	"remoteDesktopSound",
 	"remoteDesktopSharp",
 	"remoteDesktopPrivate",
@@ -12577,6 +12581,8 @@ Trackpad
 Picture options
 Copied
 There is no text or picture on this clipboard
+Full screen
+Leave full screen
 Sound
 Stay sharp on a slow connection
 Hide the screen at the computer
@@ -16674,6 +16680,8 @@ URL をコピー
 画面のオプション
 コピーしました
 このクリップボードにはテキストも画像もありません
+全画面
+全画面を終了
 サウンド
 回線が遅くても鮮明さを保つ
 相手のコンピュータの画面を隠す
@@ -20771,6 +20779,8 @@ Webhook 地址
 画面选项
 已复制
 本机剪贴板里没有文字或图片
+全屏
+退出全屏
 声音
 网络慢时保持清晰
 遮住那台电脑的屏幕
@@ -72679,6 +72689,20 @@ func RemoteDesktopClipEmpty(cx *core.Scope) string { return textFor(cx, textRemo
 
 // RemoteDesktopClipEmpty is the package's RemoteDesktopClipEmpty in the language of msgs.
 func (msgs Messages) RemoteDesktopClipEmpty() string { return msgs.text(textRemoteDesktopClipEmpty) }
+
+// RemoteDesktopFull says "Full screen"
+// in the language the app shows under cx.
+func RemoteDesktopFull(cx *core.Scope) string { return textFor(cx, textRemoteDesktopFull) }
+
+// RemoteDesktopFull is the package's RemoteDesktopFull in the language of msgs.
+func (msgs Messages) RemoteDesktopFull() string { return msgs.text(textRemoteDesktopFull) }
+
+// RemoteDesktopFullLeave says "Leave full screen"
+// in the language the app shows under cx.
+func RemoteDesktopFullLeave(cx *core.Scope) string { return textFor(cx, textRemoteDesktopFullLeave) }
+
+// RemoteDesktopFullLeave is the package's RemoteDesktopFullLeave in the language of msgs.
+func (msgs Messages) RemoteDesktopFullLeave() string { return msgs.text(textRemoteDesktopFullLeave) }
 
 // RemoteDesktopSound says "Sound"
 // in the language the app shows under cx.
