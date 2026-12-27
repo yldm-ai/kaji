@@ -26,6 +26,7 @@ import (
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/demohost"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/office"
@@ -105,6 +106,9 @@ type HostEntry struct {
 	DaemonPort int    `json:"daemonPort,omitempty"`
 	// TunnelPassword is the password of the AnyTLS server (Transport == HostTransportAnyTLS). The keychain keeps it like Token; URL is the anytls:// URI without it.
 	TunnelPassword string `json:"-"`
+	// Via is the saved host whose daemon passes the app on to this one (Transport == protocol.SessionTransportVia), which it knows by ServerID. Such a host has no address of its own and is never saved.
+	Via      string `json:"via,omitempty"`
+	ServerID string `json:"serverId,omitempty"`
 }
 
 // OpenFileTab tracks one open file inside the multi-tab code editor.
@@ -170,6 +174,7 @@ type AppState struct {
 	opts                BootOptions
 	workbench           bool // Workbench
 	Tailnet             *tailnet.Node
+	entries             fleetEntriesState
 	lastHost            *core.Persisted[string] // the paired computer a phone connects to when it starts
 
 	// Lifecycle controls the local daemon process, its logs and the CLI install.
@@ -462,7 +467,8 @@ type AppState struct {
 	unsent                    *core.Signal[map[string]Unsent] // messages the daemon did not take, by the field they go back to (see ReturnUnsent)
 	ChatSearchOpen            *core.Signal[bool]
 	ChatSearchQuery           *core.Signal[string]
-	ChatSearchResults         *core.Signal[[]protocol.ChatSearchMatch]
+	chatSearch                int // counts the searches, so that late answers to an older one are dropped
+	ChatSearchResults         *core.Signal[[]ChatMatch]
 	PaneFindOpen              *core.Signal[bool]
 	PaneFindQuery             *core.Signal[string]
 	EditorReveal              *core.Signal[EditorReveal]
@@ -479,8 +485,13 @@ type AppState struct {
 	ImportSessionOpen         *core.Signal[bool]
 	// ImportSessionInto is the workspace the list of sessions was opened for from a page that stays, "" for the selected one. Choosing a session leads there, and closing the list clears it.
 	ImportSessionInto *core.Signal[string]
-	// ChatSearching is on while the host has not answered the current query.
+	// ProviderDetails is the agent whose details Settings shows, "" for none.
+	ProviderDetails *core.Signal[string]
+	signIns         *core.Signal[map[string]signInCheck]
+	// ChatSearching is on while a computer has not answered the current query.
 	ChatSearching *core.Signal[bool]
+	// ChatSearchUnasked names the computers whose conversations the current query did not reach.
+	ChatSearchUnasked *core.Signal[[]string]
 	// UsageOpen shows the Usage dialog over the current destination.
 	UsageOpen           *core.Signal[bool]
 	VoiceOverlayOpen    *core.Signal[bool]
@@ -821,8 +832,9 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		unsent:               core.NewSignalFunc(cx, map[string]Unsent(nil), nil),
 		ChatSearchOpen:       core.NewSignal(cx, false),
 		ChatSearchQuery:      core.NewSignal(cx, ""),
-		ChatSearchResults:    core.NewSignalFunc(cx, []protocol.ChatSearchMatch(nil), nil),
+		ChatSearchResults:    core.NewSignalFunc(cx, []ChatMatch(nil), nil),
 		ChatSearching:        core.NewSignal(cx, false),
+		ChatSearchUnasked:    core.NewSignalFunc(cx, []string(nil), slices.Equal[[]string]),
 		PaneFindOpen:         core.NewSignal(cx, false),
 		PaneFindQuery:        core.NewSignal(cx, ""),
 		EditorReveal:         core.NewSignal(cx, EditorReveal{}),
@@ -838,6 +850,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ModelBrowserOpen:     core.NewSignal(cx, false),
 		ImportSessionOpen:    core.NewSignal(cx, false),
 		ImportSessionInto:    core.NewSignal(cx, ""),
+		ProviderDetails:      core.NewSignal(cx, ""),
+		signIns:              core.NewSignalFunc(cx, map[string]signInCheck{}, nil),
 		UsageOpen:            core.NewSignal(cx, false),
 		AutomationsTab:       core.NewSignal(cx, AutomationsSchedules),
 		ProjectsTab:          core.NewSignal(cx, ProjectsTabList),
@@ -1040,6 +1054,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Rewind = newRewindPreviewState(cx, s)
 	s.Resources = newResourcesState(cx, s)
 	s.Nodes = newNodesState(cx, s)
+	s.initFleetEntries(cx)
 	s.Push = &PushState{app: s}
 	s.RemoteDesktop = newRemoteDesktopState(cx, s)
 	s.Cleanup = newWorkspaceCleanupState(cx, s)
@@ -1240,6 +1255,10 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			return
 		}
 		if s.ActiveHostID.GetUntracked() != shown.ID {
+			if _, saved := s.savedHost(shown.ID); saved {
+				// The app is on its own way again.
+				s.entries.host, s.entries.paired = HostEntry{}, ""
+			}
 			s.Scope.Batch(func() {
 				s.ConnHelp.Set("")
 				s.ConnError.Set("")
@@ -1334,7 +1353,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		URL:        dialURL,
 		ClientType: protocol.ClientDesktop,
 		AuthToken:  s.authTokenFor(host, dialURL),
-		Dialer:     s.hostDialer(host, noLAN),
+		Dialer:     s.dialerFor(host, noLAN),
 		ClientName: deviceName(),
 		Platform:   runtime.GOOS,
 	}, client.EventHandlers{
@@ -1539,6 +1558,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			}
 			s.sshJoinFailed(host, help, err, cause)
 			s.offerSSHSetup(host)
+			if !refused && entryGivesUp(attempt, err) {
+				s.enterElsewhere(host)
+			}
 			if saved, ok := s.savedHost(host.ID); restore && ok && saved != host {
 				go s.ConnectHost(saved)
 			}
@@ -1870,6 +1892,16 @@ func (s *AppState) SelectedSession() *protocol.SessionSnapshot {
 	return nil
 }
 
+// SelectedSessionArchived reports whether the session on screen is archived (tracked). Its workspace's own notice says it for a session archived along with that.
+func (s *AppState) SelectedSessionArchived() bool {
+	a := s.SelectedSession()
+	if a == nil || !a.Archived {
+		return false
+	}
+	ws := s.SelectedWorkspace()
+	return ws == nil || !ws.Archived
+}
+
 // ProjectName returns the name of project id on the active host, "" for none (tracked).
 func (s *AppState) ProjectName(id string) string {
 	if id == "" {
@@ -1934,6 +1966,10 @@ func (s *AppState) ActiveHostName() string {
 		if h.ID == id {
 			return h.Name
 		}
+	}
+	// One that is not saved: another computer passes the app on to it, or the app enters by it in place of its own.
+	if h := s.dialed.Get(); h.ID == id && h.Name != "" {
+		return h.Name
 	}
 	for _, h := range s.HubHosts.Get() {
 		if h.ID == id {
@@ -2362,6 +2398,9 @@ func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 	attachments := append([]protocol.SessionAttachment(nil), s.PendingAttachments.GetUntracked()...)
 	s.ComposerDraft.Set("")
 	s.PendingAttachments.Set(nil)
+	if a := s.sessionUntracked(s.SelectedSessionID.GetUntracked()); a != nil && a.Archived && how != sendToNew {
+		s.unarchive(s.ActiveHostID.GetUntracked(), a.ID, nil)
+	}
 	s.dispatchComposer(text, attachments, how)
 }
 
@@ -3109,6 +3148,7 @@ func (s *AppState) CheckoutPath(file string) string {
 
 // OpenFile loads a workspace file into a tab in the multi-tab Editor pane. While the host is unreachable it opens the copy kept from the last time the file was viewed (file_cache.go).
 func (s *AppState) OpenFile(relPath string) {
+	s.leaveTerminal()
 	s.EditorReveal.Set(EditorReveal{})
 	s.setSourceView(relPath, false)
 	cl := s.Client()
@@ -3422,9 +3462,13 @@ func (s *AppState) RemoveHost(id string) {
 	s.Hosts.Set(next)
 	s.persistRemoteHosts(next)
 	s.closeSSHProxy(id)
+	if id == demohost.ID {
+		s.hostExt.endDemo()
+	}
 	s.Browser.forgetComputer(id)
+	standsOn := s.forgetFleetEntries(id)
 	s.SyncBackgroundHosts()
-	if s.ActiveHostID.GetUntracked() != id {
+	if s.ActiveHostID.GetUntracked() != id && !standsOn {
 		return
 	}
 	if len(next) > 0 {

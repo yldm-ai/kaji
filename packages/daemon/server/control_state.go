@@ -91,8 +91,12 @@ func (c *controlCenter) restoreLocked(h *controlHost, serverID string) {
 	old, ok := c.saved[h.id]
 	delete(c.saved, h.id)
 	if !ok || old.ServerID != serverID {
+		if ok {
+			c.stateRev++
+		}
 		return
 	}
+	c.stateRev++
 	h.epoch, h.seq, h.load, h.reportedOffline = old.Epoch, old.Sequence, old.Load, old.ReportedOffline
 	h.stopped, h.stalled = old.Stopped, old.Stalled
 	h.escalated, h.underPressure, h.diskLow, h.severe = old.Escalated, old.UnderPressure, old.DiskLow, old.Severe
@@ -125,6 +129,7 @@ func (c *controlCenter) resumeLocalLocked(now time.Time) {
 		c.changedLocked(c.local, s, last, true)
 	}
 	c.resume, c.atStart = nil, nil
+	c.stateRev++
 }
 
 // saveState writes the state down when it changed. A daemon without the role has none.
@@ -134,10 +139,16 @@ func (c *controlCenter) saveState() {
 	if !c.on() {
 		if err := os.Remove(c.stateFile()); err == nil || errors.Is(err, fs.ErrNotExist) {
 			c.written = nil
+			c.savedRev = 0
 		}
 		return
 	}
 	c.mu.Lock()
+	rev := c.stateRev
+	if rev == c.savedRev && c.written != nil {
+		c.mu.Unlock()
+		return
+	}
 	st := savedControlState{NextDigest: c.nextDigest, LastDigest: c.lastDigest, Hosts: make(map[string]savedControlHost, len(c.hosts)+1)}
 	for id, h := range c.saved {
 		// Not followed yet since the start.
@@ -156,6 +167,7 @@ func (c *controlCenter) saveState() {
 	b, err := json.Marshal(st)
 	c.mu.Unlock()
 	if err == nil && bytes.Equal(b, c.written) {
+		c.savedRev = rev
 		return
 	}
 	if err == nil {
@@ -166,4 +178,5 @@ func (c *controlCenter) saveState() {
 		return
 	}
 	c.written = b
+	c.savedRev = rev
 }

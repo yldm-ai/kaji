@@ -80,3 +80,21 @@ func TestProvidersThatKeepTheCostOfTheirSession(t *testing.T) {
 		t.Error("muse counts its cost from zero")
 	}
 }
+
+func TestACPPromptUsageCountsCachedInputOnce(t *testing.T) {
+	for name, tc := range map[string]struct {
+		usage string
+		want  protocol.SessionUsage
+	}{
+		"cached within the input": {`{"totalTokens":1100,"inputTokens":1000,"outputTokens":100,"cachedReadTokens":800,"thoughtTokens":40}`, protocol.SessionUsage{InputTokens: 200, CachedInputTokens: 800, OutputTokens: 100}},
+		"written to the cache":    {`{"totalTokens":1100,"inputTokens":1000,"outputTokens":100,"cachedReadTokens":800,"cachedWriteTokens":150}`, protocol.SessionUsage{InputTokens: 200, CachedInputTokens: 800, OutputTokens: 100}},
+		"cached beside the input": {`{"totalTokens":1140,"inputTokens":50,"outputTokens":100,"cachedReadTokens":800,"cachedWriteTokens":150,"thoughtTokens":40}`, protocol.SessionUsage{InputTokens: 200, CachedInputTokens: 800, OutputTokens: 100}},
+		"beside, much new input":  {`{"totalTokens":2600,"inputTokens":2000,"outputTokens":100,"cachedReadTokens":500}`, protocol.SessionUsage{InputTokens: 2000, CachedInputTokens: 500, OutputTokens: 100}},
+		"nothing cached":          {`{"totalTokens":1100,"inputTokens":1000,"outputTokens":100}`, protocol.SessionUsage{InputTokens: 1000, OutputTokens: 100}},
+		"without a total":         {`{"inputTokens":1000,"outputTokens":100,"cachedReadTokens":800}`, protocol.SessionUsage{InputTokens: 200, CachedInputTokens: 800, OutputTokens: 100}},
+	} {
+		if got := parseACPPromptUsage([]byte(`{"stopReason":"end_turn","usage":` + tc.usage + `}`)); got == nil || *got != tc.want {
+			t.Errorf("%s: %+v, want %+v", name, got, tc.want)
+		}
+	}
+}

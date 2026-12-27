@@ -7,7 +7,6 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -19,6 +18,14 @@ var (
 	workspaceCodecFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 42
 	sessionCodecFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 60 &&
 		reflect.TypeOf(protocol.SessionFinish{}).NumField() == 3 &&
+		reflect.TypeOf(protocol.SessionKept{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.SessionProgress{}).NumField() == 10 &&
+		reflect.TypeOf(protocol.SessionNeed{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.SessionTestResults{}).NumField() == 5 &&
+		reflect.TypeOf(protocol.SessionTodoProgress{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.SessionLimits{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.ChildBudget{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.TurnLimit{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.SessionWaitingOn{}).NumField() == 3 &&
@@ -1119,12 +1126,9 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		len(a.ProviderSubagents) > 0 ||
 		a.UsageLimit != nil ||
 		a.Goal != nil ||
-		a.Progress != nil ||
-		a.Limits != nil ||
 		a.MoveProposal != nil ||
 		a.SkillProposal != nil ||
 		len(a.FilesBeforeRewind) > 0 ||
-		(a.Finish != nil && a.Finish.Kept != nil) ||
 		laterMessagesHaveAttachments(a.LaterMessages) {
 		return dst, false
 	}
@@ -1231,6 +1235,18 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		dst = append(dst, `,"waitingOn":`...)
 		dst = appendWaitingOnJSONFast(dst, a.WaitingOn)
 	}
+	if a.Progress != nil {
+		dst = append(dst, `,"progress":`...)
+		if dst, ok = appendSessionProgressJSONFast(dst, a.Progress); !ok {
+			return dst, false
+		}
+	}
+	if a.Limits != nil {
+		dst = append(dst, `,"limits":`...)
+		if dst, ok = appendSessionLimitsJSONFast(dst, a.Limits); !ok {
+			return dst, false
+		}
+	}
 	if a.LastUserText != "" {
 		dst = append(dst, `,"lastUserText":`...)
 		dst = appendJSONString(dst, a.LastUserText)
@@ -1302,6 +1318,10 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		if dst, ok = appendJSONTime(dst, a.Finish.At); !ok {
 			return dst, false
 		}
+		if a.Finish.Kept != nil {
+			dst = append(dst, `,"kept":`...)
+			dst = appendSessionKeptJSONFast(dst, a.Finish.Kept)
+		}
 		if a.Finish.AutoArchived {
 			dst = append(dst, `,"autoArchived":true`...)
 		}
@@ -1310,25 +1330,1170 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 	return append(dst, '}'), true
 }
 
-// parseSessionFinishFast reads a finish as appendSessionSnapshotFast writes it and leaves every other form, such as one with Kept, to encoding/json.
+func appendSessionKeptJSONFast(dst []byte, k *protocol.SessionKept) []byte {
+	dst = append(dst, `{"cause":`...)
+	dst = appendJSONString(dst, string(k.Cause))
+	if k.Commits != 0 {
+		dst = append(dst, `,"commits":`...)
+		dst = strconv.AppendInt(dst, int64(k.Commits), 10)
+	}
+	if k.PullRequest != 0 {
+		dst = append(dst, `,"pullRequest":`...)
+		dst = strconv.AppendInt(dst, int64(k.PullRequest), 10)
+	}
+	if k.Branch != "" {
+		dst = append(dst, `,"branch":`...)
+		dst = appendJSONString(dst, k.Branch)
+	}
+	return append(dst, '}')
+}
+
+func appendSessionProgressJSONFast(dst []byte, p *protocol.SessionProgress) ([]byte, bool) {
+	dst = append(dst, '{')
+	wrote := false
+	comma := func() {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		wrote = true
+	}
+	var ok bool
+	if p.Phase != "" {
+		comma()
+		dst = append(dst, `"phase":`...)
+		dst = appendJSONString(dst, p.Phase)
+	}
+	if p.Activity != "" {
+		comma()
+		dst = append(dst, `"activity":`...)
+		dst = appendJSONString(dst, p.Activity)
+	}
+	if p.Percent != nil {
+		comma()
+		dst = append(dst, `"percent":`...)
+		dst = strconv.AppendInt(dst, int64(*p.Percent), 10)
+	}
+	if p.Step != 0 {
+		comma()
+		dst = append(dst, `"step":`...)
+		dst = strconv.AppendInt(dst, int64(p.Step), 10)
+	}
+	if p.Steps != 0 {
+		comma()
+		dst = append(dst, `"steps":`...)
+		dst = strconv.AppendInt(dst, int64(p.Steps), 10)
+	}
+	if len(p.Needs) > 0 {
+		comma()
+		dst = append(dst, `"needs":[`...)
+		for i := range p.Needs {
+			if i > 0 {
+				dst = append(dst, ',')
+			}
+			n := &p.Needs[i]
+			dst = append(dst, `{"kind":`...)
+			dst = appendJSONString(dst, n.Kind)
+			dst = append(dst, `,"text":`...)
+			dst = appendJSONString(dst, n.Text)
+			dst = append(dst, `,"since":`...)
+			if dst, ok = appendJSONTime(dst, n.Since); !ok {
+				return dst, false
+			}
+			if n.Routine {
+				dst = append(dst, `,"routine":true`...)
+			}
+			dst = append(dst, '}')
+		}
+		dst = append(dst, ']')
+	}
+	if p.PullRequest != "" {
+		comma()
+		dst = append(dst, `"pullRequest":`...)
+		dst = appendJSONString(dst, p.PullRequest)
+	}
+	if p.Tests != nil {
+		comma()
+		t := p.Tests
+		dst = append(dst, `"tests":{`...)
+		tw := false
+		if t.Passed != 0 {
+			dst = append(dst, `"passed":`...)
+			dst = strconv.AppendInt(dst, int64(t.Passed), 10)
+			tw = true
+		}
+		if t.Failed != 0 {
+			if tw {
+				dst = append(dst, ',')
+			}
+			dst = append(dst, `"failed":`...)
+			dst = strconv.AppendInt(dst, int64(t.Failed), 10)
+			tw = true
+		}
+		if t.Skipped != 0 {
+			if tw {
+				dst = append(dst, ',')
+			}
+			dst = append(dst, `"skipped":`...)
+			dst = strconv.AppendInt(dst, int64(t.Skipped), 10)
+			tw = true
+		}
+		if t.Summary != "" {
+			if tw {
+				dst = append(dst, ',')
+			}
+			dst = append(dst, `"summary":`...)
+			dst = appendJSONString(dst, t.Summary)
+			tw = true
+		}
+		if tw {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"at":`...)
+		if dst, ok = appendJSONTime(dst, t.At); !ok {
+			return dst, false
+		}
+		dst = append(dst, '}')
+	}
+	if p.ReportedAt != nil {
+		comma()
+		dst = append(dst, `"reportedAt":`...)
+		if dst, ok = appendJSONTime(dst, *p.ReportedAt); !ok {
+			return dst, false
+		}
+	}
+	if p.Todo != nil {
+		comma()
+		td := p.Todo
+		dst = append(dst, `"todo":{"done":`...)
+		dst = strconv.AppendInt(dst, int64(td.Done), 10)
+		dst = append(dst, `,"total":`...)
+		dst = strconv.AppendInt(dst, int64(td.Total), 10)
+		if td.Current != "" {
+			dst = append(dst, `,"current":`...)
+			dst = appendJSONString(dst, td.Current)
+		}
+		dst = append(dst, `,"at":`...)
+		if dst, ok = appendJSONTime(dst, td.At); !ok {
+			return dst, false
+		}
+		dst = append(dst, '}')
+	}
+	return append(dst, '}'), true
+}
+
+func appendSessionLimitsJSONFast(dst []byte, l *protocol.SessionLimits) ([]byte, bool) {
+	dst = append(dst, '{')
+	wrote := false
+	comma := func() {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		wrote = true
+	}
+	var ok bool
+	if l.TurnMaxMinutes != nil {
+		comma()
+		dst = append(dst, `"turnMaxMinutes":`...)
+		dst = strconv.AppendInt(dst, int64(*l.TurnMaxMinutes), 10)
+	}
+	if l.TurnMaxCostUSD != nil {
+		comma()
+		dst = append(dst, `"turnMaxCostUsd":`...)
+		if dst, ok = appendJSONFloat64(dst, *l.TurnMaxCostUSD); !ok {
+			return dst, false
+		}
+	}
+	if l.MaxCostUSD != nil {
+		comma()
+		dst = append(dst, `"maxCostUsd":`...)
+		if dst, ok = appendJSONFloat64(dst, *l.MaxCostUSD); !ok {
+			return dst, false
+		}
+	}
+	if l.Budget != nil {
+		comma()
+		b := l.Budget
+		dst = append(dst, `"budget":{`...)
+		bw := false
+		bComma := func() {
+			if bw {
+				dst = append(dst, ',')
+			}
+			bw = true
+		}
+		if b.Turns != 0 {
+			bComma()
+			dst = append(dst, `"turns":`...)
+			dst = strconv.AppendInt(dst, int64(b.Turns), 10)
+		}
+		if b.Tokens != 0 {
+			bComma()
+			dst = append(dst, `"tokens":`...)
+			dst = strconv.AppendInt(dst, int64(b.Tokens), 10)
+		}
+		if b.CostUSD != 0 {
+			bComma()
+			dst = append(dst, `"costUsd":`...)
+			if dst, ok = appendJSONFloat64(dst, b.CostUSD); !ok {
+				return dst, false
+			}
+		}
+		if b.TurnsUsed != 0 {
+			bComma()
+			dst = append(dst, `"turnsUsed":`...)
+			dst = strconv.AppendInt(dst, int64(b.TurnsUsed), 10)
+		}
+		if b.TokensUsed != 0 {
+			bComma()
+			dst = append(dst, `"tokensUsed":`...)
+			dst = strconv.AppendInt(dst, int64(b.TokensUsed), 10)
+		}
+		if b.CostUsedUSD != 0 {
+			bComma()
+			dst = append(dst, `"costUsedUsd":`...)
+			if dst, ok = appendJSONFloat64(dst, b.CostUsedUSD); !ok {
+				return dst, false
+			}
+		}
+		dst = append(dst, '}')
+	}
+	if l.CostUsedUSD != 0 {
+		comma()
+		dst = append(dst, `"costUsedUsd":`...)
+		if dst, ok = appendJSONFloat64(dst, l.CostUsedUSD); !ok {
+			return dst, false
+		}
+	}
+	if l.Stop != nil {
+		comma()
+		st := l.Stop
+		dst = append(dst, `"stop":{`...)
+		if st.StopID != "" {
+			dst = append(dst, `"stopId":`...)
+			dst = appendJSONString(dst, st.StopID)
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"kind":`...)
+		dst = appendJSONString(dst, st.Kind)
+		dst = append(dst, `,"measure":`...)
+		dst = appendJSONString(dst, st.Measure)
+		dst = append(dst, `,"limit":`...)
+		if dst, ok = appendJSONFloat64(dst, st.Limit); !ok {
+			return dst, false
+		}
+		dst = append(dst, `,"used":`...)
+		if dst, ok = appendJSONFloat64(dst, st.Used); !ok {
+			return dst, false
+		}
+		if st.TurnID != "" {
+			dst = append(dst, `,"turnId":`...)
+			dst = appendJSONString(dst, st.TurnID)
+		}
+		dst = append(dst, '}')
+	}
+	return append(dst, '}'), true
+}
+
+func parseSessionProgressFast(s string, i int, p *protocol.SessionProgress) (int, bool) {
+	if i >= len(s) || s[i] != '{' {
+		return i, false
+	}
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == '}' {
+		return i + 1, true
+	}
+	for {
+		key, n, ok := parseJSONKey(s, i)
+		if !ok {
+			return i, false
+		}
+		i = skipJSONWS(s, n)
+		if i >= len(s) || s[i] != ':' {
+			return i, false
+		}
+		i = skipJSONWS(s, i+1)
+		switch key {
+		case "phase":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				p.Phase = v
+			}
+			i = n
+		case "activity":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				p.Activity = v
+			}
+			i = n
+		case "percent":
+			v, isNull, n, ok := parseJSONInt64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if isNull {
+				p.Percent = nil
+			} else {
+				iv := int(v)
+				if int64(iv) != v {
+					return i, false
+				}
+				p.Percent = &iv
+			}
+			i = n
+		case "step":
+			v, isNull, n, ok := parseJSONInt64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				iv := int(v)
+				if int64(iv) != v {
+					return i, false
+				}
+				p.Step = iv
+			}
+			i = n
+		case "steps":
+			v, isNull, n, ok := parseJSONInt64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				iv := int(v)
+				if int64(iv) != v {
+					return i, false
+				}
+				p.Steps = iv
+			}
+			i = n
+		case "needs":
+			v, isNull, n, ok := parseSessionNeedsFast(s, i)
+			if !ok {
+				return i, false
+			}
+			if isNull {
+				p.Needs = nil
+			} else {
+				p.Needs = v
+			}
+			i = n
+		case "pullRequest":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				p.PullRequest = v
+			}
+			i = n
+		case "tests":
+			if i+4 <= len(s) && s[i:i+4] == "null" {
+				p.Tests = nil
+				i += 4
+			} else {
+				t := p.Tests
+				if t == nil {
+					t = new(protocol.SessionTestResults)
+				}
+				n, ok := parseSessionTestResultsFast(s, i, t)
+				if !ok {
+					return i, false
+				}
+				p.Tests = t
+				i = n
+			}
+		case "reportedAt":
+			v, isNull, n, ok := parseJSONTimeValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if isNull {
+				p.ReportedAt = nil
+			} else {
+				p.ReportedAt = &v
+			}
+			i = n
+		case "todo":
+			if i+4 <= len(s) && s[i:i+4] == "null" {
+				p.Todo = nil
+				i += 4
+			} else {
+				td := p.Todo
+				if td == nil {
+					td = new(protocol.SessionTodoProgress)
+				}
+				n, ok := parseSessionTodoProgressFast(s, i, td)
+				if !ok {
+					return i, false
+				}
+				p.Todo = td
+				i = n
+			}
+		default:
+			return i, false
+		}
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == '}' {
+			return i + 1, true
+		}
+		return i, false
+	}
+}
+
+func parseSessionNeedsFast(s string, i int) ([]protocol.SessionNeed, bool, int, bool) {
+	if i+4 <= len(s) && s[i:i+4] == "null" {
+		return nil, true, i + 4, true
+	}
+	if i >= len(s) || s[i] != '[' {
+		return nil, false, i, false
+	}
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == ']' {
+		return []protocol.SessionNeed{}, false, i + 1, true
+	}
+	var out []protocol.SessionNeed
+	for {
+		if i >= len(s) || s[i] != '{' {
+			return nil, false, i, false
+		}
+		i = skipJSONWS(s, i+1)
+		var item protocol.SessionNeed
+		if i < len(s) && s[i] == '}' {
+			i++
+		} else {
+			for {
+				key, n, ok := parseJSONKey(s, i)
+				if !ok {
+					return nil, false, i, false
+				}
+				i = skipJSONWS(s, n)
+				if i >= len(s) || s[i] != ':' {
+					return nil, false, i, false
+				}
+				i = skipJSONWS(s, i+1)
+				switch key {
+				case "kind":
+					v, isNull, n, ok := parseJSONStringValue(s, i)
+					if !ok {
+						return nil, false, i, false
+					}
+					if !isNull {
+						item.Kind = v
+					}
+					i = n
+				case "text":
+					v, isNull, n, ok := parseJSONStringValue(s, i)
+					if !ok {
+						return nil, false, i, false
+					}
+					if !isNull {
+						item.Text = v
+					}
+					i = n
+				case "since":
+					v, isNull, n, ok := parseJSONTimeValue(s, i)
+					if !ok {
+						return nil, false, i, false
+					}
+					if !isNull {
+						item.Since = v
+					}
+					i = n
+				case "routine":
+					v, isNull, n, ok := parseJSONBoolValue(s, i)
+					if !ok {
+						return nil, false, i, false
+					}
+					if !isNull {
+						item.Routine = v
+					}
+					i = n
+				default:
+					return nil, false, i, false
+				}
+				i = skipJSONWS(s, i)
+				if i >= len(s) {
+					return nil, false, i, false
+				}
+				if s[i] == ',' {
+					i = skipJSONWS(s, i+1)
+					continue
+				}
+				if s[i] == '}' {
+					i++
+					break
+				}
+				return nil, false, i, false
+			}
+		}
+		out = append(out, item)
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return nil, false, i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == ']' {
+			return out, false, i + 1, true
+		}
+		return nil, false, i, false
+	}
+}
+
+func parseSessionTestResultsFast(s string, i int, t *protocol.SessionTestResults) (int, bool) {
+	if i >= len(s) || s[i] != '{' {
+		return i, false
+	}
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == '}' {
+		return i + 1, true
+	}
+	for {
+		key, n, ok := parseJSONKey(s, i)
+		if !ok {
+			return i, false
+		}
+		i = skipJSONWS(s, n)
+		if i >= len(s) || s[i] != ':' {
+			return i, false
+		}
+		i = skipJSONWS(s, i+1)
+		switch key {
+		case "passed":
+			v, isNull, n, ok := parseJSONInt64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				iv := int(v)
+				if int64(iv) != v {
+					return i, false
+				}
+				t.Passed = iv
+			}
+			i = n
+		case "failed":
+			v, isNull, n, ok := parseJSONInt64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				iv := int(v)
+				if int64(iv) != v {
+					return i, false
+				}
+				t.Failed = iv
+			}
+			i = n
+		case "skipped":
+			v, isNull, n, ok := parseJSONInt64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				iv := int(v)
+				if int64(iv) != v {
+					return i, false
+				}
+				t.Skipped = iv
+			}
+			i = n
+		case "summary":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				t.Summary = v
+			}
+			i = n
+		case "at":
+			v, isNull, n, ok := parseJSONTimeValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				t.At = v
+			}
+			i = n
+		default:
+			return i, false
+		}
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == '}' {
+			return i + 1, true
+		}
+		return i, false
+	}
+}
+
+func parseSessionTodoProgressFast(s string, i int, td *protocol.SessionTodoProgress) (int, bool) {
+	if i >= len(s) || s[i] != '{' {
+		return i, false
+	}
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == '}' {
+		return i + 1, true
+	}
+	for {
+		key, n, ok := parseJSONKey(s, i)
+		if !ok {
+			return i, false
+		}
+		i = skipJSONWS(s, n)
+		if i >= len(s) || s[i] != ':' {
+			return i, false
+		}
+		i = skipJSONWS(s, i+1)
+		switch key {
+		case "done":
+			v, isNull, n, ok := parseJSONInt64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				iv := int(v)
+				if int64(iv) != v {
+					return i, false
+				}
+				td.Done = iv
+			}
+			i = n
+		case "total":
+			v, isNull, n, ok := parseJSONInt64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				iv := int(v)
+				if int64(iv) != v {
+					return i, false
+				}
+				td.Total = iv
+			}
+			i = n
+		case "current":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				td.Current = v
+			}
+			i = n
+		case "at":
+			v, isNull, n, ok := parseJSONTimeValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				td.At = v
+			}
+			i = n
+		default:
+			return i, false
+		}
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == '}' {
+			return i + 1, true
+		}
+		return i, false
+	}
+}
+
+func parseSessionLimitsFast(s string, i int, l *protocol.SessionLimits) (int, bool) {
+	if i >= len(s) || s[i] != '{' {
+		return i, false
+	}
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == '}' {
+		return i + 1, true
+	}
+	for {
+		key, n, ok := parseJSONKey(s, i)
+		if !ok {
+			return i, false
+		}
+		i = skipJSONWS(s, n)
+		if i >= len(s) || s[i] != ':' {
+			return i, false
+		}
+		i = skipJSONWS(s, i+1)
+		switch key {
+		case "turnMaxMinutes":
+			v, isNull, n, ok := parseJSONInt64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if isNull {
+				l.TurnMaxMinutes = nil
+			} else {
+				iv := int(v)
+				if int64(iv) != v {
+					return i, false
+				}
+				l.TurnMaxMinutes = &iv
+			}
+			i = n
+		case "turnMaxCostUsd":
+			v, isNull, n, ok := parseJSONFloat64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if isNull {
+				l.TurnMaxCostUSD = nil
+			} else {
+				l.TurnMaxCostUSD = &v
+			}
+			i = n
+		case "maxCostUsd":
+			v, isNull, n, ok := parseJSONFloat64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if isNull {
+				l.MaxCostUSD = nil
+			} else {
+				l.MaxCostUSD = &v
+			}
+			i = n
+		case "budget":
+			if i+4 <= len(s) && s[i:i+4] == "null" {
+				l.Budget = nil
+				i += 4
+			} else {
+				b := l.Budget
+				if b == nil {
+					b = new(protocol.ChildBudget)
+				}
+				n, ok := parseChildBudgetFast(s, i, b)
+				if !ok {
+					return i, false
+				}
+				l.Budget = b
+				i = n
+			}
+		case "costUsedUsd":
+			v, isNull, n, ok := parseJSONFloat64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				l.CostUsedUSD = v
+			}
+			i = n
+		case "stop":
+			if i+4 <= len(s) && s[i:i+4] == "null" {
+				l.Stop = nil
+				i += 4
+			} else {
+				st := l.Stop
+				if st == nil {
+					st = new(protocol.TurnLimit)
+				}
+				n, ok := parseTurnLimitFast(s, i, st)
+				if !ok {
+					return i, false
+				}
+				l.Stop = st
+				i = n
+			}
+		default:
+			return i, false
+		}
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == '}' {
+			return i + 1, true
+		}
+		return i, false
+	}
+}
+
+func parseChildBudgetFast(s string, i int, b *protocol.ChildBudget) (int, bool) {
+	if i >= len(s) || s[i] != '{' {
+		return i, false
+	}
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == '}' {
+		return i + 1, true
+	}
+	for {
+		key, n, ok := parseJSONKey(s, i)
+		if !ok {
+			return i, false
+		}
+		i = skipJSONWS(s, n)
+		if i >= len(s) || s[i] != ':' {
+			return i, false
+		}
+		i = skipJSONWS(s, i+1)
+		switch key {
+		case "turns":
+			v, isNull, n, ok := parseJSONInt64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				iv := int(v)
+				if int64(iv) != v {
+					return i, false
+				}
+				b.Turns = iv
+			}
+			i = n
+		case "tokens":
+			v, isNull, n, ok := parseJSONInt64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				iv := int(v)
+				if int64(iv) != v {
+					return i, false
+				}
+				b.Tokens = iv
+			}
+			i = n
+		case "costUsd":
+			v, isNull, n, ok := parseJSONFloat64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				b.CostUSD = v
+			}
+			i = n
+		case "turnsUsed":
+			v, isNull, n, ok := parseJSONInt64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				iv := int(v)
+				if int64(iv) != v {
+					return i, false
+				}
+				b.TurnsUsed = iv
+			}
+			i = n
+		case "tokensUsed":
+			v, isNull, n, ok := parseJSONInt64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				iv := int(v)
+				if int64(iv) != v {
+					return i, false
+				}
+				b.TokensUsed = iv
+			}
+			i = n
+		case "costUsedUsd":
+			v, isNull, n, ok := parseJSONFloat64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				b.CostUsedUSD = v
+			}
+			i = n
+		default:
+			return i, false
+		}
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == '}' {
+			return i + 1, true
+		}
+		return i, false
+	}
+}
+
+func parseTurnLimitFast(s string, i int, st *protocol.TurnLimit) (int, bool) {
+	if i >= len(s) || s[i] != '{' {
+		return i, false
+	}
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == '}' {
+		return i + 1, true
+	}
+	for {
+		key, n, ok := parseJSONKey(s, i)
+		if !ok {
+			return i, false
+		}
+		i = skipJSONWS(s, n)
+		if i >= len(s) || s[i] != ':' {
+			return i, false
+		}
+		i = skipJSONWS(s, i+1)
+		switch key {
+		case "stopId":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				st.StopID = v
+			}
+			i = n
+		case "kind":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				st.Kind = v
+			}
+			i = n
+		case "measure":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				st.Measure = v
+			}
+			i = n
+		case "limit":
+			v, isNull, n, ok := parseJSONFloat64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				st.Limit = v
+			}
+			i = n
+		case "used":
+			v, isNull, n, ok := parseJSONFloat64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				st.Used = v
+			}
+			i = n
+		case "turnId":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				st.TurnID = v
+			}
+			i = n
+		default:
+			return i, false
+		}
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == '}' {
+			return i + 1, true
+		}
+		return i, false
+	}
+}
+
+func parseSessionKeptFast(s string, i int, k *protocol.SessionKept) (int, bool) {
+	if i >= len(s) || s[i] != '{' {
+		return i, false
+	}
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == '}' {
+		return i + 1, true
+	}
+	for {
+		key, n, ok := parseJSONKey(s, i)
+		if !ok {
+			return i, false
+		}
+		i = skipJSONWS(s, n)
+		if i >= len(s) || s[i] != ':' {
+			return i, false
+		}
+		i = skipJSONWS(s, i+1)
+		switch key {
+		case "cause":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				k.Cause = protocol.WorkspaceCleanupKeepCause(v)
+			}
+			i = n
+		case "commits":
+			v, isNull, n, ok := parseJSONInt64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				iv := int(v)
+				if int64(iv) != v {
+					return i, false
+				}
+				k.Commits = iv
+			}
+			i = n
+		case "pullRequest":
+			v, isNull, n, ok := parseJSONInt64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				iv := int(v)
+				if int64(iv) != v {
+					return i, false
+				}
+				k.PullRequest = iv
+			}
+			i = n
+		case "branch":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				k.Branch = v
+			}
+			i = n
+		default:
+			return i, false
+		}
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == '}' {
+			return i + 1, true
+		}
+		return i, false
+	}
+}
+
+// parseSessionFinishFast reads a SessionFinish object.
 func parseSessionFinishFast(s string, i int, f *protocol.SessionFinish) (int, bool) {
-	const at, archived = `{"at":`, `,"autoArchived":true`
-	if !strings.HasPrefix(s[i:], at) {
+	if i >= len(s) || s[i] != '{' {
 		return i, false
 	}
-	v, isNull, i, ok := parseJSONTimeValue(s, i+len(at))
-	if !ok || isNull {
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == '}' {
+		return i + 1, true
+	}
+	for {
+		key, n, ok := parseJSONKey(s, i)
+		if !ok {
+			return i, false
+		}
+		i = skipJSONWS(s, n)
+		if i >= len(s) || s[i] != ':' {
+			return i, false
+		}
+		i = skipJSONWS(s, i+1)
+		switch key {
+		case "at":
+			v, isNull, n, ok := parseJSONTimeValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				f.At = v
+			}
+			i = n
+		case "kept":
+			if i+4 <= len(s) && s[i:i+4] == "null" {
+				f.Kept = nil
+				i += 4
+			} else {
+				k := f.Kept
+				if k == nil {
+					k = new(protocol.SessionKept)
+				}
+				n, ok := parseSessionKeptFast(s, i, k)
+				if !ok {
+					return i, false
+				}
+				f.Kept = k
+				i = n
+			}
+		case "autoArchived":
+			v, isNull, n, ok := parseJSONBoolValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				f.AutoArchived = v
+			}
+			i = n
+		default:
+			return i, false
+		}
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == '}' {
+			return i + 1, true
+		}
 		return i, false
 	}
-	f.At = v
-	if strings.HasPrefix(s[i:], archived) {
-		f.AutoArchived = true
-		i += len(archived)
-	}
-	if i >= len(s) || s[i] != '}' {
-		return i, false
-	}
-	return i + 1, true
 }
 
 func parsePersistenceHandleFast(s string, i int, p *protocol.SessionPersistenceHandle) (int, bool) {
@@ -2467,14 +3632,54 @@ func parseSessionSnapshotFast(s string, dst *protocol.SessionSnapshot) bool {
 				dst.WorkFolder = v
 			}
 			i = n
-		case "finish":
-			f := new(protocol.SessionFinish)
-			n, ok := parseSessionFinishFast(s, i, f)
-			if !ok {
-				return false
+		case "progress":
+			if i+4 <= len(s) && s[i:i+4] == "null" {
+				dst.Progress = nil
+				i += 4
+			} else {
+				p := dst.Progress
+				if p == nil {
+					p = new(protocol.SessionProgress)
+				}
+				n, ok := parseSessionProgressFast(s, i, p)
+				if !ok {
+					return false
+				}
+				dst.Progress = p
+				i = n
 			}
-			dst.Finish = f
-			i = n
+		case "limits":
+			if i+4 <= len(s) && s[i:i+4] == "null" {
+				dst.Limits = nil
+				i += 4
+			} else {
+				l := dst.Limits
+				if l == nil {
+					l = new(protocol.SessionLimits)
+				}
+				n, ok := parseSessionLimitsFast(s, i, l)
+				if !ok {
+					return false
+				}
+				dst.Limits = l
+				i = n
+			}
+		case "finish":
+			if i+4 <= len(s) && s[i:i+4] == "null" {
+				dst.Finish = nil
+				i += 4
+			} else {
+				f := dst.Finish
+				if f == nil {
+					f = new(protocol.SessionFinish)
+				}
+				n, ok := parseSessionFinishFast(s, i, f)
+				if !ok {
+					return false
+				}
+				dst.Finish = f
+				i = n
+			}
 		default:
 			return false
 		}

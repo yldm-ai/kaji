@@ -272,6 +272,42 @@ func TestWorkspaceMirrorLiveFollowsAndPausesOnLocalEdits(t *testing.T) {
 	}
 }
 
+// The checkout has an ignored file of the user's, and then the source commits one with the same name.
+func TestWorkspaceMirrorPausesOverAnIgnoredFileOfTheUser(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	f := newMirrorFixture(t, ctx)
+	writeT(t, f.checkout, ".env", "STRIPE_KEY=mine\n")
+	snap, err := f.cli.StartMirror(ctx, protocol.MirrorStartRequest{SourceHostID: f.host.ID, WorkspaceID: f.wsID, TargetDir: f.checkout})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 30*time.Second, "first apply", func() bool {
+		m := f.mirror(t, ctx, snap.ID)
+		return m.State == protocol.MirrorLive && m.AppliedAt != nil
+	})
+	gitT(t, f.source, "add", "--force", ".env")
+	gitT(t, f.source, "commit", "--quiet", "-m", "add the settings")
+	head := gitT(t, f.source, "rev-parse", "HEAD")
+	waitFor(t, 30*time.Second, "paused over the file", func() bool {
+		m := f.mirror(t, ctx, snap.ID)
+		return m.State == protocol.MirrorPaused && m.PauseReason == protocol.MirrorPauseFailed && strings.HasPrefix(m.Error, ".env is a file of your own")
+	})
+	if got := readT(t, f.checkout, ".env"); got != "STRIPE_KEY=mine\n" {
+		t.Fatalf("the user's file is %q", got)
+	}
+	if err := os.Rename(filepath.Join(f.checkout, ".env"), filepath.Join(t.TempDir(), "env")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.cli.PauseMirror(ctx, snap.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 30*time.Second, "resumed mirror caught up", func() bool {
+		m := f.mirror(t, ctx, snap.ID)
+		return m.State == protocol.MirrorLive && m.HeadSHA == head && readT(t, f.checkout, ".env") == "STRIPE_KEY=secret\n"
+	})
+}
+
 func TestWorkspaceMirrorPausesWhileSourceOffline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

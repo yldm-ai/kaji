@@ -372,6 +372,10 @@ func (t *phoneThread) besideSheet(cx *core.Scope) core.Node {
 			row := asideRow{Icon: icon(workspace.BackgroundKindIcon(first.Kind)), Text: func() string { return backgroundTitle(cx, it()) }, Detail: func() string {
 				return workspace.BackgroundKindLabel(cx, it().Kind) + " · " + phoneSpan(cx, now().Sub(it().StartedAt))
 			}}
+			open, id := core.NewSignal(cx, false), core.Untracked(cx, t.SessionID)
+			if first.HasOutput {
+				row.TestID, row.OnPress = "background-work-output-"+first.ID, func() { open.Set(!open.GetUntracked()) }
+			}
 			if first.CanStop {
 				row.Action = phone.DangerAction(cx, "background-work-stop-"+first.ID, func() string {
 					if stopping.Get() {
@@ -383,11 +387,19 @@ func (t *phoneThread) besideSheet(cx *core.Scope) core.Node {
 					app.StopBackgroundWork(core.Untracked(cx, session).ID, core.Untracked(cx, it), func() { stopping.Set(false) })
 				})
 			}
-			return row
+			return core.Group{row, core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
+				return core.View{Style: core.Style{Padding: core.Symmetric(8, phone.Inset)}, Children: []core.Node{workspace.BackgroundOutput(cx, app, id, first.ID)}}
+			}}}
 		}),
 		core.EachFunc(func() []protocol.SessionSnapshot { return workspace.ChildSessions(app, t.SessionID()) }, func(a protocol.SessionSnapshot) string { return a.ID }, workspace.EqualSessionSnapshot, func(cx *core.Scope, a func() protocol.SessionSnapshot, _ func() int) core.Node {
-			first := core.Untracked(cx, a)
-			row := asideRow{TestID: "subagent-open-" + first.ID, Icon: theme.ProviderMark{Provider: first.Provider, Extends: app.ProviderExtends(first.Provider), Size: 20}, Text: func() string { return reviewdata.NonEmpty(a().Title, a().Provider) }, Detail: func() string { return workspace.ChildStatusLabel(cx, a()) },
+			first, now := core.Untracked(cx, a), workspace.EverySecond(cx)
+			row := asideRow{TestID: "subagent-open-" + first.ID, Icon: theme.ProviderMark{Provider: first.Provider, Extends: app.ProviderExtends(first.Provider), Size: 20}, Text: func() string { return reviewdata.NonEmpty(a().Title, a().Provider) }, Detail: func() string {
+				text := workspace.ChildStatusLabel(cx, a())
+				if span := phoneSpan(cx, workspace.ChildRuns(app, a(), now())); span != "" {
+					text += " · " + span
+				}
+				return text
+			},
 				OnPress: leave(func() { app.OpenTaskEntry(state.TaskEntry{SessionID: first.ID}) })}
 			row.Action = core.Show{When: func() bool { return workspace.ChildIsFinished(a()) }, Then: func(cx *core.Scope) core.Node {
 				return phone.IconButton{TestID: "subagent-archive-" + first.ID, Icon: lucide.Archive, Tint: colors.Muted, Label: func() string { return locales.SubagentArchive(cx) }, OnPress: func() { app.ArchiveSession(first.ID) }}
@@ -395,11 +407,14 @@ func (t *phoneThread) besideSheet(cx *core.Scope) core.Node {
 			return row
 		}),
 		core.EachFunc(func() []protocol.ProviderSubagent { a := session(); return workspace.VisibleProviderSubagents(&a) }, func(s protocol.ProviderSubagent) string { return s.ID }, workspace.EqualProviderSubagent, func(cx *core.Scope, s func() protocol.ProviderSubagent, _ func() int) core.Node {
-			first := core.Untracked(cx, s)
+			first, now := core.Untracked(cx, s), workspace.EverySecond(cx)
 			return asideRow{TestID: "provider-subagent-open-" + first.ID, Icon: icon(lucide.Workflow), Text: func() string { l, _ := reviewdata.SubagentLabel(s()); return l }, Detail: func() string {
-				text := reviewdata.SubagentStatusLabel(cx, s().Status)
+				text := workspace.SubagentStatus(cx, s())
 				if _, kind := reviewdata.SubagentLabel(s()); kind != "" {
 					text += " · " + kind
+				}
+				if span := phoneSpan(cx, workspace.SubagentRan(app, s(), now())); span != "" {
+					text += " · " + span
 				}
 				return text
 			}, OnPress: leave(func() { app.OpenSubagentTranscript(first.ParentSessionID, first.ID) }), Action: core.Show{When: func() bool { return s().Status.Finished() }, Then: func(cx *core.Scope) core.Node {

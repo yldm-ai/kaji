@@ -45,12 +45,15 @@ func (m *Manager) swarmWithSubs(swarmID string) (sw store.Swarm, subs []store.Fi
 	m.orch.mu.RLock()
 	defer m.orch.mu.RUnlock()
 	sw, ok = m.orch.swarms[swarmID]
+	if !ok {
+		return sw, nil, false
+	}
 	for _, sub := range m.orch.subs {
-		if ok && sub.GroupID == swarmID {
+		if sub.GroupID == swarmID {
 			subs = append(subs, sub)
 		}
 	}
-	return sw, subs, ok
+	return sw, subs, true
 }
 
 // sessionCost is what a session of this daemon cost so far, the running turn included.

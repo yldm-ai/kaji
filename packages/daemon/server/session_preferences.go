@@ -123,7 +123,10 @@ func (d *Daemon) sessionPreferences(change *protocol.SessionPreferenceChange) (p
 func publicDaemonConfig(cfg protocol.DaemonConfig) protocol.DaemonConfig {
 	cfg.Providers = maps.Clone(cfg.Providers)
 	for id, p := range cfg.Providers {
-		p.HasSecret = slices.ContainsFunc(protocol.ProviderSecretEnvs, func(name string) bool { return p.Env[name] != "" })
+		p.HasSecret = slices.ContainsFunc(protocol.ProviderSecretEnvs, func(name string) bool { return name != protocol.KajiAgentHeadersEnv && p.Env[name] != "" })
+		// Headers that cannot be read are reported by the provider itself.
+		headers, _ := protocol.ParseHeaderLines(p.Env[protocol.KajiAgentHeadersEnv])
+		p.HeaderNames = slices.Sorted(maps.Keys(headers))
 		p.Env = nil
 		cfg.Providers[id] = p
 	}
@@ -138,33 +141,53 @@ func publicDaemonConfig(cfg protocol.DaemonConfig) protocol.DaemonConfig {
 	return cfg
 }
 
+func isKajiAgentConf(id string, p protocol.ProviderUserConf) bool {
+	return id == protocol.KajiAgentProviderID || p.Extends == protocol.KajiAgentProviderID
+}
+
+// nextEnvironment is the environment a profile has once a client sent it with sent. moved means that its model service is another one now, which does not get the key and the headers entered for the last.
+func nextEnvironment(sent, old map[string]string, moved bool) map[string]string {
+	if moved && (old[protocol.KajiAgentAPIKeyEnv] != "" || old[protocol.KajiAgentHeadersEnv] != "") {
+		old = maps.Clone(old)
+		delete(old, protocol.KajiAgentAPIKeyEnv)
+		delete(old, protocol.KajiAgentHeadersEnv)
+	}
+	if sent == nil {
+		return old
+	}
+	sent = maps.Clone(sent)
+	if text, ok := sent[protocol.KajiAgentHeadersEnv]; ok {
+		sent[protocol.KajiAgentHeadersEnv] = protocol.KeepHeaderValues(text, old[protocol.KajiAgentHeadersEnv])
+	}
+	// The settings form sends secrets alone, because it never sees the other variables.
+	for name := range sent {
+		if !slices.Contains(protocol.ProviderSecretEnvs, name) {
+			return sent
+		}
+	}
+	if len(sent) == 0 {
+		return sent
+	}
+	env := maps.Clone(old)
+	if env == nil {
+		env = make(map[string]string)
+	}
+	for name, secret := range sent {
+		env[name] = secret
+		if secret == "" {
+			delete(env, name)
+		}
+	}
+	return env
+}
+
 // Omitted environments in a settings round trip keep their previous values. Removing a profile removes its environment too.
 func preserveEnvironments(next *protocol.DaemonConfig, previous protocol.DaemonConfig) {
 	for id, p := range next.Providers {
-		p.HasSecret = false
+		p.HasSecret, p.HeaderNames = false, nil
+		old := previous.Providers[id]
+		p.Env = nextEnvironment(p.Env, old.Env, isKajiAgentConf(id, p) && protocol.KajiAgentServiceOrigin(p.Options) != protocol.KajiAgentServiceOrigin(old.Options))
 		next.Providers[id] = p
-		if p.Env == nil {
-			p.Env = previous.Providers[id].Env
-			next.Providers[id] = p
-			continue
-		}
-		for _, name := range protocol.ProviderSecretEnvs {
-			secret, ok := p.Env[name]
-			if !ok || len(p.Env) != 1 {
-				continue
-			}
-			// The settings form sends the secret alone, because it never sees the other variables.
-			p.Env = maps.Clone(previous.Providers[id].Env)
-			if p.Env == nil {
-				p.Env = make(map[string]string)
-			}
-			p.Env[name] = secret
-			if secret == "" {
-				delete(p.Env, name)
-			}
-			next.Providers[id] = p
-			break
-		}
 	}
 	for i, p := range next.CustomACP {
 		if p.Env == nil && p.ID != "" {

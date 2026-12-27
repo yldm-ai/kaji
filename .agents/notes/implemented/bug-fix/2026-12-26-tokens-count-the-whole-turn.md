@@ -26,7 +26,7 @@ The token counts of a turn meant something else for each agent. Codex reported o
 - A token budget of a Codex session is used up sooner than before, and one of a Pi, OMP or Muse session later.
 - The first turn after the update on a Muse session that is already open misses its first request, since the earlier total is not known.
 - Claude's counts are those of the result event's `usage`. Whether they include its sub-agents was not checked.
-- The counts of ACP agents are taken as they come, as the use of one prompt with cached input apart. No ACP agent was checked for this.
+- The counts of ACP agents are the use of one prompt; how cached input is told apart is in [cached input counts once](2026-12-27-cached-input-counts-once.md).
 
 ## Verification
 

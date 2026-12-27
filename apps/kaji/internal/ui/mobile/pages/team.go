@@ -167,7 +167,7 @@ func (t workTeam) tiles(cx *core.Scope) core.Node {
 			}
 			return text()
 		}, OnPress: func(core.PressEvent) { press() },
-			Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), MinHeight: core.Pt(82), AlignItems: core.AlignStart, Padding: core.Symmetric(11, 12)}.Merge(phone.Rounded(phone.RadiusCard)),
+			Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.AutoMinimum, MinHeight: core.Pt(82), AlignItems: core.AlignStart, Padding: core.Symmetric(11, 12)}.Merge(phone.Rounded(phone.RadiusCard)),
 			StyleFunc: func() core.Style {
 				return core.Style{Background: colors.Surface(), Active: &core.Style{Background: colors.Surface3()}, FocusVisible: ui.FocusRing(2)}
 			}, Children: []core.Node{
@@ -176,7 +176,7 @@ func (t workTeam) tiles(cx *core.Scope) core.Node {
 				phone.Label(detail, phone.TypeMeta, tint, 2),
 			}}
 	}
-	return core.View{Style: core.Style{Direction: core.Row, Gap: 8, Padding: core.Edges{Top: 4, Left: phone.Inset, Right: phone.Inset, Bottom: 2}}, Children: []core.Node{
+	return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8, Padding: core.Edges{Top: 4, Left: phone.Inset, Right: phone.Inset, Bottom: 2}}, Children: []core.Node{
 		tile("orders", lucide.ClipboardList, locales.PhWorkOrders, func() string {
 			if n := accept(); n > 0 {
 				return locales.PhWorkToAccept(cx, strconv.Itoa(n))
