@@ -73,7 +73,7 @@ func (s *AppState) DeleteEntry(rel string, forGood bool, changed func(), noTrash
 	}()
 }
 
-// restoreEntry puts rel, which DeleteEntry moved to the trash of host as undoID, back into the workspace id, and opens again the tabs whose text was not saved.
+// restoreEntry puts rel, which DeleteEntry moved to the trash of host as undoID, back into the workspace id, and opens again the tabs whose text was not saved, in a workspace the user left for when it is open again.
 func (s *AppState) restoreEntry(host, id, cwd, rel, undoID string, unsaved []OpenFileTab, changed func()) {
 	cl := s.Client()
 	if cl == nil || s.ActiveHostID.GetUntracked() != host {
@@ -99,6 +99,8 @@ func (s *AppState) restoreEntry(host, id, cwd, rel, undoID string, unsaved []Ope
 					}
 				}
 				changed()
+			} else if s.ActiveHostID.GetUntracked() == host {
+				s.Shell.keepUnsavedFiles(id, unsaved)
 			}
 		})
 	}()
