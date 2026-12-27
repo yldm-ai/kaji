@@ -34,7 +34,7 @@ func newSessionLaterCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			text, err := readPromptInput(args[1:], prompt, promptFile, len(files) > 0)
+			text, err := readPromptInput(cmd.InOrStdin(), args[1:], prompt, promptFile, len(files) > 0)
 			if err != nil {
 				return err
 			}
@@ -57,7 +57,7 @@ func newSessionLaterCmd() *cobra.Command {
 	}
 	add.Flags().StringVar(&at, "at", "", "When to send it: a duration such as 90m, 3h or 1d, a time today or tomorrow such as 18:30, or an RFC 3339 timestamp")
 	add.Flags().StringVar(&prompt, "prompt", "", "Message text")
-	add.Flags().StringVar(&promptFile, "prompt-file", "", "Read the message from a UTF-8 text file")
+	add.Flags().StringVar(&promptFile, "prompt-file", "", promptFileHelp)
 	attach.Bind(add.Flags())
 
 	change := func(use, short, action string) *cobra.Command {

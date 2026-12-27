@@ -818,6 +818,35 @@ func TestCLIRunIsRefusedBeforeItCreatesAnything(t *testing.T) {
 	}
 }
 
+// TestCLIRunTakesTheStandardInput pipes a file into run and send, as git diff | kaji run "Review this" - does.
+func TestCLIRunTakesTheStandardInput(t *testing.T) {
+	f := newConversationFixture(t)
+	pipe := func(text string) {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "in")
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		in, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := os.Stdin
+		os.Stdin = in
+		t.Cleanup(func() { os.Stdin = old; in.Close() })
+	}
+	pipe("+ a new line")
+	id := f.run("--cwd", t.TempDir(), "Review this", "-")
+	if got := f.prompts(id); len(got) != 1 || !strings.HasPrefix(got[0].Preview, "Review this") || !strings.Contains(got[0].Preview, "+ a new line") {
+		t.Fatalf("run sent %q", got)
+	}
+	pipe("the whole message")
+	id = f.run("--cwd", t.TempDir(), "--prompt-file", "-")
+	if got := f.prompts(id); len(got) != 1 || got[0].Preview != "the whole message" {
+		t.Fatalf("run --prompt-file - sent %q", got)
+	}
+}
+
 func TestCLIRunDirectoryAndKey(t *testing.T) {
 	f := newConversationFixture(t)
 	dir := t.TempDir()
