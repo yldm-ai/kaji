@@ -160,6 +160,52 @@ func TestDemoChanges(t *testing.T) {
 	}
 }
 
+// Every workspace has files to read, the ones its changes speak of as they are now.
+func TestDemoFiles(t *testing.T) {
+	cl, _ := connect(t, "en")
+	all, err := cl.ListWorkspaces(t.Context(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range all {
+		files, err := cl.ListFiles(t.Context(), w.Cwd, "")
+		if err != nil || len(files) < 2 {
+			t.Fatalf("%s has %d files: %v", w.Title, len(files), err)
+		}
+		marked := 0
+		for _, f := range files {
+			got, err := cl.ReadFile(t.Context(), w.Cwd, f.Path)
+			if err != nil || got.Content == "" || got.Size != f.Size {
+				t.Errorf("%s: %s has %d bytes and is listed with %d: %v", w.Title, f.Path, got.Size, f.Size, err)
+			}
+			if sub, err := cl.SubscribeFile(t.Context(), w.Cwd, f.Path); err != nil || sub.Initial.Revision != got.Revision || sub.Initial.Status != "ready" {
+				t.Errorf("%s: %s is watched as %+v: %v", w.Title, f.Path, sub, err)
+			}
+			if f.GitState != "" {
+				marked++
+			}
+		}
+		if marked != w.CheckoutStatus.ChangedFiles {
+			t.Errorf("%s marks %d files as changed, its checkout %d", w.Title, marked, w.CheckoutStatus.ChangedFiles)
+		}
+		diff, err := cl.CheckoutDiff(t.Context(), protocol.CheckoutDiffRequest{Cwd: w.Cwd, Mode: protocol.DiffModeWorkingTree})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range diff.Files {
+			if got, err := cl.ReadFile(t.Context(), w.Cwd, c.Path); err != nil || got.Content != c.NewContent {
+				t.Errorf("%s: %s is not what its change says: %v", w.Title, c.Path, err)
+			}
+		}
+		if found, err := cl.SearchFiles(t.Context(), w.Cwd, "readme", 10); err != nil || len(found) != 1 {
+			t.Errorf("%s finds %+v: %v", w.Title, found, err)
+		}
+		if _, err := cl.ReadFile(t.Context(), w.Cwd, "nothing.go"); err == nil {
+			t.Errorf("%s reads a file that is not there", w.Title)
+		}
+	}
+}
+
 // checkPatch counts the lines of a patch against its header.
 func checkPatch(t *testing.T, f protocol.CheckoutDiffFile) {
 	t.Helper()

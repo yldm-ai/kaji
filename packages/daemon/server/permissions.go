@@ -296,6 +296,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgWorkflowCancelReq:      reqAutomation,
 	protocol.MsgWorkflowGateResolveReq: reqAutomation,
 	protocol.MsgAutomationSeenReq:      reqAutomation,
+	protocol.MsgAutomationAlertsReq:    reqAutomation,
 	protocol.MsgScheduleListReq:        reqAutomation,
 	protocol.MsgScheduleCreateReq:      reqAutomation,
 	protocol.MsgScheduleUpdateReq:      reqAutomation,

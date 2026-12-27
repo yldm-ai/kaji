@@ -232,6 +232,10 @@ func (b *BoardsState) show(ev protocol.BoardChanged) {
 		for projectID, list := range b.byProject.GetUntracked() {
 			if i := slices.IndexFunc(list, func(bd protocol.Board) bool { return bd.ID == ev.BoardID }); i >= 0 {
 				b.setBoards(projectID, slices.Delete(slices.Clone(list), i, i+1))
+				if len(list) == 1 && projectID == core.Untracked(b.app.Scope, b.CurrentProjectID) {
+					// The daemon gives a project without a board a new one when it is asked for them.
+					b.Load(projectID)
+				}
 			}
 		}
 		b.setCards(ev.BoardID, nil)
@@ -550,6 +554,20 @@ func (b *BoardsState) SaveBoard(bd protocol.Board) {
 		_, err := cl.UpsertBoard(ctx, bd)
 		return err
 	})
+}
+
+// DeleteBoard deletes a board with its cards. The workspaces and sessions of the cards stay.
+func (b *BoardsState) DeleteBoard(boardID string) {
+	b.do(10*time.Second, func(ctx context.Context, cl *client.Client) error { return cl.DeleteBoard(ctx, boardID) })
+}
+
+// CardProvider is the provider that cards run on: the first of ids that is not empty, else the daemon's default; empty when it is not known (tracked).
+func (b *BoardsState) CardProvider(ids ...string) protocol.ProviderSnapshotEntry {
+	id := cmp.Or(append(ids, b.app.DaemonConfig.Get().DefaultProvider)...)
+	if p := b.app.ProviderByID(id); id != "" && p != nil {
+		return *p
+	}
+	return protocol.ProviderSnapshotEntry{}
 }
 
 // projectSyncTimeout is how long a sync with a GitHub project may take.

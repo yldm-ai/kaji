@@ -2830,6 +2830,16 @@ boardPausedUntil:
 boardStopped:
   message: "stopped after two failures"
   description: "Beside the auto-run switch once the last cards failed one after the other, until the user starts one or sets auto-run again."
+boardDelete:
+  message: "Delete board"
+boardDeleteTitle:
+  message: "Delete the board {name}?"
+boardDeleteCards:
+  message: "{count, plural, =0 {It has no cards.} one {# card goes with it. Its workspace and its conversation stay.} other {# cards go with it. Their workspaces and conversations stay.}}"
+  description: "Under the question whether to delete a board: what goes with it and what stays."
+boardDeleteGithub:
+  message: "Nothing changes on GitHub."
+  description: "Follows when the board is in step with a GitHub project or follows issues."
 boardArchiveOnAccept:
   message: Archive the workspace when a card is accepted
 boardGithubProject:
@@ -4494,6 +4504,8 @@ explorerFilterFiles:
   message: Filter files...
 explorerReadFailed:
   message: "Couldn't read this folder"
+explorerEmptyFolder:
+  message: "This folder is empty"
 explorerNoMatches:
   message: No matching files
 explorerGitAdded:
