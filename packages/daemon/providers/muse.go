@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/yldm-ai/kaji/packages/daemon/msp"
 	"github.com/yldm-ai/kaji/packages/daemon/usage"
@@ -956,12 +958,18 @@ func (t *museTurn) permission(a msp.Approval) {
 			pr.Command = a.Subject.Command
 			if stage != nil {
 				pr.Command = strings.Join(stage.Argv, " ")
+				// Joined, two arguments look like one with a space.
+				pr.OnlyInKaji = slices.ContainsFunc(stage.Argv, func(arg string) bool { return arg == "" || strings.ContainsFunc(arg, unicode.IsSpace) })
 			}
 		case "fileAccess":
 			pr.FilePath = a.Subject.Path
+			// Whether the file is read or changed is not told.
+			pr.OnlyInKaji = true
 		default:
 			pr.Description = firstNonEmpty(a.Subject.Host, a.Subject.Path, a.Subject.Command)
+			pr.OnlyInKaji = true
 		}
+		pr.OnlyInKaji = pr.OnlyInKaji || !museSingle(a.AvailableChoices)
 		d, err := t.req.AskPermission(t.ctx, pr)
 		if err != nil {
 			d = protocol.PermissionDeny
@@ -980,6 +988,12 @@ func (t *museTurn) permission(a msp.Approval) {
 	if err := t.conn.Command(t.ctx, "approval/decide", params, nil); err != nil {
 		t.sink.OnNotice("warning", "Muse rejected the approval decision: "+museActionableError(err).Error())
 	}
+}
+
+// museSingle reports whether Muse can allow only this once.
+func museSingle(choices []msp.Choice) bool {
+	id, ok := museChoice(choices, protocol.PermissionAllowOnce)
+	return !ok || slices.ContainsFunc(choices, func(c msp.Choice) bool { return c.ChoiceID == id && c.Scope == "once" })
 }
 
 // museChoice picks the Muse action for a Kaji decision. Both approvals take the single grant, since Kaji itself remembers "always" for the session, then a grant for the session; a wider one is left to "always" with nothing narrower on offer. A denial falls back to abort.

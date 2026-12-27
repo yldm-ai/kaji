@@ -265,6 +265,8 @@ type SessionPermissionRequest struct {
 	AlwaysRules []PermissionRule `json:"alwaysRules,omitempty"`
 	// App is set when the session asks to use an app of the computer. An allow_once answer then counts for this session and an allow_always one for every session; ToolName is the name of the app.
 	App *ComputerApp `json:"app,omitempty"`
+	// OnlyInKaji is set when the request does not tell all that an answer allows, as for a change without its text, or when an allow_once answer lets the agent do more than this once. Nobody can decide it in a chat service, where only the request itself is shown.
+	OnlyInKaji bool `json:"onlyInKaji,omitempty"`
 }
 
 // SessionQuestionOption represents a selectable choice in a structured session question.

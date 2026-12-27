@@ -254,6 +254,8 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				FilePath:    filePath,
 				Input:       params,
 				CreatedAt:   time.Now().UTC(),
+				// It names the files and not what changes in them.
+				OnlyInKaji: true,
 			}
 			var decision protocol.PermissionDecision = protocol.PermissionAllowOnce
 			if req.AskPermission != nil {

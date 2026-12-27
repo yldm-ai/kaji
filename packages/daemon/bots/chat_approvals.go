@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,7 +27,18 @@ const (
 	chatCodeLength = 4
 	// chatRequestLimit is the longest command or change that a chat shows. A longer one is decided in Kaji, because nobody may approve what they did not see whole.
 	chatRequestLimit = 1500
+	// chatNameLimit is the longest name of a tool in front of it. Some agents write a sentence there.
+	chatNameLimit = 120
+	// More empty lines or spaces than these push what comes next out of sight.
+	chatBlankLines  = 3
+	chatBlankSpaces = 40
 )
+
+// kajiTool matches the names that agents give the tools of Kaji's own server. They act for the owner in Kaji, up to another mode for the session.
+var kajiTool = regexp.MustCompile(`(?i)^(mcp_+)?kaji([_ .:/-]|$)|\(kaji`)
+
+// feishuFormat matches what Feishu shows formatted in a plain message: a link with other words, a person, and bold, slanted or struck letters.
+var feishuFormat = regexp.MustCompile(`\]\(|</?(at|a|b|i|u|s)\b|\*\*`)
 
 var errNotInChat = errors.New("this request cannot be answered in a chat")
 
@@ -37,6 +50,8 @@ type chatAsk struct {
 	// code names the request in the answer, so that an answer that comes late does not count for the next one.
 	code    string
 	subject string
+	// shown is the text of the permission that the chat was asked about.
+	shown string
 	// question is nil for a permission.
 	question *protocol.SessionQuestionRequest
 	// at is the question that code stands for, and answers are those to the ones before.
@@ -45,8 +60,13 @@ type chatAsk struct {
 }
 
 // askInChat tells the person who asked that the work waits for a decision. When the owner allowed somebody to decide in the chat, it shows there what the decision is about.
-func (s *Service) askInChat(a protocol.SessionSnapshot, first bool) {
-	ref := a.Labels[chatDueLabel]
+func (s *Service) askInChat(sessionID string) {
+	// What waits now, which may no longer be what did when this was called.
+	a, ok := s.deps.Sessions.Get(sessionID)
+	if !ok || len(a.PendingPermissions) == 0 && len(a.PendingQuestions) == 0 {
+		return
+	}
+	ref, asked := s.chatOfTurn(a)
 	connID, to, ok := parseChatRef(ref)
 	if !ok {
 		return
@@ -67,13 +87,11 @@ func (s *Service) askInChat(a protocol.SessionSnapshot, first bool) {
 		return
 	}
 	ask, text, err := (*chatAsk)(nil), "", errNotInChat
-	if len(s.chatDeciders(conn)) > 0 {
+	if asked && len(s.chatDeciders(conn)) > 0 {
 		ask, text, err = chatRequest(conn.Kind, a)
 	}
 	if err != nil {
-		if first {
-			s.sendChat(run, connID, to, "This waits for an answer in Kaji.")
-		}
+		s.sendChat(run, connID, to, "This waits for an answer in Kaji.")
 		return
 	}
 	ask.conversation = chatConversation(connID, to)
@@ -84,10 +102,28 @@ func (s *Service) askInChat(a protocol.SessionSnapshot, first bool) {
 	}
 	s.chats.asks[a.ID] = ask
 	s.chats.mu.Unlock()
-	if s.deps.RedactOutput != nil {
-		text = s.deps.RedactOutput(s.secretsOf(a), text)
+	s.sendChat(run, connID, to, s.withoutSecrets(a, text))
+}
+
+func (s *Service) withoutSecrets(a protocol.SessionSnapshot, text string) string {
+	if s.deps.RedactOutput == nil {
+		return text
 	}
-	s.sendChat(run, connID, to, text)
+	return s.deps.RedactOutput(s.secretsOf(a), text)
+}
+
+// chatOfTurn is the message in a chat that waits for the running turn. asked reports whether the turn began with it. The owner can work in the same session, and what they asked for in Kaji is not for the chat to see or to decide.
+func (s *Service) chatOfTurn(a protocol.SessionSnapshot) (ref string, asked bool) {
+	due := a.Labels[chatDueLabel]
+	rows, err := s.deps.Store.TurnRows(a.ID, a.ActiveTurnID)
+	if err != nil {
+		return due, false
+	}
+	i := slices.IndexFunc(rows, func(r protocol.TimelineRow) bool { return r.Item.Type == protocol.TimelineUserMessage })
+	if i >= 0 && strings.HasPrefix(rows[i].Item.ID, chatPrefix) {
+		return rows[i].Item.ID, true
+	}
+	return due, false
 }
 
 // nextAsk asks the chat about the next request once the one before is decided. It hears every change of a session.
@@ -101,13 +137,26 @@ func (s *Service) nextAsk(a protocol.SessionSnapshot) {
 	delete(s.chats.asks, a.ID)
 	s.chats.mu.Unlock()
 	if len(a.PendingPermissions) > 0 || len(a.PendingQuestions) > 0 {
-		go s.askInChat(a, false)
+		go s.askInChat(a.ID)
 	}
 }
 
 func waitsFor(a protocol.SessionSnapshot, request string) bool {
 	return slices.ContainsFunc(a.PendingPermissions, func(p protocol.SessionPermissionRequest) bool { return p.ID == request }) ||
 		slices.ContainsFunc(a.PendingQuestions, func(q protocol.SessionQuestionRequest) bool { return q.ID == request })
+}
+
+// stillWaits reports whether the session waits for exactly what the chat was asked about. An agent can use the ID of a request again.
+func (k *chatAsk) stillWaits(kind protocol.BotConnectorKind, a protocol.SessionSnapshot) bool {
+	if k.question != nil {
+		return slices.ContainsFunc(a.PendingQuestions, func(q protocol.SessionQuestionRequest) bool {
+			return q.ID == k.request && reflect.DeepEqual(q.Questions, k.question.Questions)
+		})
+	}
+	return slices.ContainsFunc(a.PendingPermissions, func(p protocol.SessionPermissionRequest) bool {
+		text, err := permissionText(kind, p)
+		return err == nil && p.ID == k.request && text == k.shown
+	})
 }
 
 func chatConversation(connID string, a chatapp.Address) string {
@@ -142,33 +191,41 @@ func chatRequest(kind protocol.BotConnectorKind, a protocol.SessionSnapshot) (*c
 			return nil, "", errNotInChat
 		}
 		ask.request, ask.question = q.ID, &q
-		return ask, ask.asks(), nil
+		if !ask.showable(kind) {
+			return nil, "", errNotInChat
+		}
+		return ask, ask.asks(kind), nil
 	}
 	p := a.PendingPermissions[0]
-	// Leave to use an app holds for the whole session.
-	if p.App != nil {
-		return nil, "", errNotInChat
-	}
-	what, err := permissionText(p)
+	what, err := permissionText(kind, p)
 	if err != nil {
 		return nil, "", err
 	}
-	ask.request, ask.subject = p.ID, cmp.Or(p.Command, p.FilePath, p.ToolName)
-	text := cmp.Or(p.ToolName, "A tool") + " waits for approval:\n\n" + chatBlock(kind, what) +
+	ask.request, ask.subject, ask.shown = p.ID, cmp.Or(p.Command, p.FilePath, p.ToolName), what
+	text := chatName(kind, cmp.Or(p.ToolName, "A tool")) + " waits for approval:\n\n" + chatBlock(kind, what) +
 		"\n\nReply with /approve " + ask.code + " to allow exactly this, once, or with /deny " + ask.code + " to refuse it."
 	return ask, text, nil
 }
 
 // permissionText is all that a permission would allow. It fails for what a chat cannot show whole or could show as something else.
-func permissionText(p protocol.SessionPermissionRequest) (string, error) {
+func permissionText(kind protocol.BotConnectorKind, p protocol.SessionPermissionRequest) (string, error) {
+	// Leave to use an app holds for the whole session.
+	if p.App != nil || p.OnlyInKaji || kajiTool.MatchString(p.ToolName) {
+		return "", errNotInChat
+	}
+	if utf8.RuneCountInString(p.ToolName) > chatNameLimit || strings.ContainsAny(p.ToolName, "\n\t") || !showable(kind, p.ToolName) {
+		return "", errNotInChat
+	}
 	rest := maps.Clone(p.Input)
 	var parts []string
 	if p.Command != "" {
 		parts = append(parts, p.Command)
-		for k, v := range rest {
-			if text, ok := v.(string); k == "description" || ok && text == p.Command {
-				delete(rest, k)
-			}
+		if text, ok := rest["command"].(string); ok && text == p.Command {
+			delete(rest, "command")
+		}
+		// A shell only tells there what the command is for. For the tool of a server it can be a value like the others.
+		if !strings.HasPrefix(p.ToolName, "mcp_") {
+			delete(rest, "description")
 		}
 	} else if p.FilePath != "" {
 		shown := false
@@ -188,17 +245,65 @@ func permissionText(p protocol.SessionPermissionRequest) (string, error) {
 		parts = append(parts, strings.TrimSpace(string(raw)))
 	}
 	text := strings.Join(parts, "\n\n")
-	if text == "" || !showable(text) {
+	if text == "" || utf8.RuneCountInString(text) > chatRequestLimit || !showable(kind, text) {
 		return "", errNotInChat
 	}
 	return text, nil
 }
 
-// showable reports whether a chat shows text whole and as it is: letters that hide, turn the line around or end the block of code are left to Kaji.
-func showable(text string) bool {
-	return utf8.RuneCountInString(text) <= chatRequestLimit && !strings.Contains(text, "```") && !strings.ContainsFunc(text, func(r rune) bool {
-		return r != '\n' && r != '\t' && !unicode.IsPrint(r)
-	})
+// showable reports whether a chat shows text whole and as it is. Letters that hide, turn the line around or look like others, a gap that pushes the rest out of sight, and what the service takes for formatting are left to Kaji.
+func showable(kind protocol.BotConnectorKind, text string) bool {
+	if strings.Contains(text, "```") || kind == protocol.BotConnectorFeishu && feishuFormat.MatchString(text) {
+		return false
+	}
+	var last rune
+	blank, spaces := 0, 0
+	for _, r := range text {
+		switch {
+		case r == '\n':
+			blank, spaces = blank+1, 0
+		case r == ' ':
+			spaces++
+		case r == '\t':
+			spaces += 8
+		case hides(last, r):
+			return false
+		default:
+			blank, spaces = 0, 0
+		}
+		if blank > chatBlankLines || spaces >= chatBlankSpaces {
+			return false
+		}
+		last = r
+	}
+	return !slices.ContainsFunc(strings.Fields(text), mixesAlphabets)
+}
+
+// hides reports whether r shows nothing, or something that it is not. The variation selector that gives a sign its colors may stand behind one.
+func hides(last, r rune) bool {
+	if r == '\ufe0f' {
+		return last < 0x80 || !unicode.IsSymbol(last)
+	}
+	// An empty Braille cell, two signs that pass for a slash and one that passes for a semicolon.
+	return !unicode.IsPrint(r) || unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) || strings.ContainsRune("\u2800\u2044\u2215\u037e", r)
+}
+
+// mixesAlphabets reports whether a word has Latin letters beside those of an alphabet that has the same shapes for others, as in a false address.
+func mixesAlphabets(word string) bool {
+	latin, other := false, false
+	for _, r := range word {
+		latin = latin || unicode.Is(unicode.Latin, r)
+		other = other || unicode.In(r, unicode.Cyrillic, unicode.Greek, unicode.Armenian, unicode.Cherokee, unicode.Coptic)
+	}
+	return latin && other
+}
+
+// chatName shows the name of a tool as it is where the service would format it.
+func chatName(kind protocol.BotConnectorKind, name string) string {
+	if showsMarkdown(kind) {
+		return "`" + strings.ReplaceAll(name, "`", "'") + "`"
+	}
+	return name
 }
 
 // chatBlock sets text apart as code where the service shows Markdown.
@@ -213,22 +318,34 @@ func showsMarkdown(kind protocol.BotConnectorKind) bool {
 	return kind == protocol.BotConnectorTelegram || kind == protocol.BotConnectorDiscord
 }
 
+// showable reports whether the chat shows all questions as they are. A choice stays on its line, so that it cannot pass for another one.
+func (k *chatAsk) showable(kind protocol.BotConnectorKind) bool {
+	return !slices.ContainsFunc(k.question.Questions, func(q protocol.SessionQuestionItem) bool {
+		return !showable(kind, q.Question) || slices.ContainsFunc(q.Options, func(o protocol.SessionQuestionOption) bool {
+			line := o.Label + " " + o.Description
+			return strings.Contains(line, "\n") || !showable(kind, line)
+		})
+	})
+}
+
 // asks is the message about the question that is not answered yet.
-func (k *chatAsk) asks() string {
+func (k *chatAsk) asks(kind protocol.BotConnectorKind) string {
 	item := k.question.Questions[k.at]
 	k.subject = item.Question
 	var b strings.Builder
-	b.WriteString(item.Question + "\n")
+	b.WriteString(item.Question)
+	if len(item.Options) > 0 {
+		b.WriteString("\n")
+	}
 	for i, o := range item.Options {
 		fmt.Fprintf(&b, "\n%d: %s", i+1, o.Label)
 		if o.Description != "" {
 			b.WriteString(" – " + o.Description)
 		}
 	}
-	if len(item.Options) > 0 {
-		b.WriteString("\n")
-	}
-	b.WriteString("\nReply with /answer " + k.code)
+	text := chatBlock(kind, b.String())
+	b.Reset()
+	b.WriteString(text + "\n\nReply with /answer " + k.code)
 	switch {
 	case item.MultiSelect && len(item.Options) > 0:
 		b.WriteString(" with the numbers, as in 1 2")
@@ -299,6 +416,10 @@ func (s *Service) decideInChat(conn protocol.BotConnector, from chatapp.Person, 
 	s.chats.asks[id] = &taken
 	s.chats.mu.Unlock()
 
+	snap, ok := s.deps.Sessions.Get(id)
+	if !ok || !ask.stillWaits(conn.Kind, snap) {
+		return gone
+	}
 	note := protocol.ChatAnswer{Service: conn.Kind, Person: firstNonEmpty(outsideName(from.Name), outsideName(from.Username)), PersonID: from.ID, Subject: ask.subject, Answer: answer}
 	said := "Allowed once."
 	var err error
@@ -318,13 +439,10 @@ func (s *Service) decideInChat(conn protocol.BotConnector, from chatapp.Person, 
 		}
 		answers[cmp.Or(item.Header, item.Question)] = answer
 		if ask.at+1 < len(ask.question.Questions) {
-			if a, ok := s.deps.Sessions.Get(id); !ok || !waitsFor(a, ask.request) {
-				return gone
-			}
 			s.noteDecision(id, note)
 			next := *ask
 			next.at, next.answers, next.code = ask.at+1, answers, rand.Text()[:chatCodeLength]
-			said = next.asks()
+			said = s.withoutSecrets(snap, next.asks(conn.Kind))
 			s.chats.mu.Lock()
 			s.chats.asks[id] = &next
 			s.chats.mu.Unlock()
@@ -341,10 +459,8 @@ func (s *Service) decideInChat(conn protocol.BotConnector, from chatapp.Person, 
 
 // noteDecision writes into the conversation who decided what.
 func (s *Service) noteDecision(sessionID string, a protocol.ChatAnswer) {
-	if s.deps.RedactOutput != nil {
-		if snap, ok := s.deps.Sessions.Get(sessionID); ok {
-			a.Answer = s.deps.RedactOutput(s.secretsOf(snap), a.Answer)
-		}
+	if snap, ok := s.deps.Sessions.Get(sessionID); ok {
+		a.Answer = s.withoutSecrets(snap, a.Answer)
 	}
 	if err := s.deps.Sessions.Note(sessionID, protocol.TimelineItem{Severity: "info", Text: a.Text(), ChatAnswer: &a}); err != nil {
 		slog.Warn("bots: a decision from a chat could not be noted", "session", sessionID, "person", a.PersonID, "decision", a.Decision, "error", err)

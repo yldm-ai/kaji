@@ -1421,6 +1421,11 @@ func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, sink *ma
 	if req.CreatedAt.IsZero() {
 		req.CreatedAt = la.askTime(req.ID)
 	}
+	la.mu.Lock()
+	if la.questionWaiters[req.ID] != nil {
+		req.ID += "-" + uuid.NewString()[:8]
+	}
+	la.mu.Unlock()
 	row := sink.asked(req)
 	la.mu.Lock()
 	if la.questionWaiters == nil {
@@ -1502,6 +1507,16 @@ func (m *Manager) ResolveQuestion(req protocol.QuestionAnswerRequest) error {
 	req, err := foldQuestionAttachments(req, cwd)
 	if err != nil {
 		return err
+	}
+	// Only one answer counts. Somebody else may have given theirs meanwhile.
+	la.mu.Lock()
+	first := la.questionWaiters[req.QuestionID] == ch
+	if first {
+		delete(la.questionWaiters, req.QuestionID)
+	}
+	la.mu.Unlock()
+	if !first {
+		return fmt.Errorf("question %q not pending", req.QuestionID)
 	}
 	m.clearPendingQuestion(la, req.QuestionID)
 	m.broadcastStream(protocol.SessionStreamEvent{
@@ -1595,6 +1610,10 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 func (m *Manager) askPermission(ctx context.Context, la *liveSession, req protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
 	la.mu.Lock()
 	ch := make(chan protocol.PermissionResponseRequest, 1)
+	if la.permWaiters[req.ID] != nil {
+		// Some agents number their requests by the call, which may ask twice at once. An answer has to find the request that was shown.
+		req.ID += "-" + uuid.NewString()[:8]
+	}
 	la.permWaiters[req.ID] = ch
 	hadPending := len(la.snap.PendingPermissions) > 0 || len(la.snap.PendingQuestions) > 0
 	la.snap.PendingPermissions = append(la.snap.PendingPermissions, req)
@@ -1662,6 +1681,8 @@ func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) erro
 	}
 	la.mu.Lock()
 	ch, ok := la.permWaiters[req.PermissionID]
+	// Only the first answer counts, and whoever comes next hears it.
+	delete(la.permWaiters, req.PermissionID)
 	la.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("permission %q not pending", req.PermissionID)
