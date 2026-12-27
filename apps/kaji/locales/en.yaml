@@ -1608,7 +1608,7 @@ voiceStateListening:
 voiceListeningToast:
   message: "Listening… speak into your microphone"
 voiceDictationFallback:
-  message: "Voice dictation is on, but native speech recognition isn't available here"
+  message: "Speech recognition can't start on this device. Choose “Server (Whisper)” or set a speech to text address in Settings > Voice."
 voiceAudioInvalid:
   message: "Received invalid speech audio: {error}"
 voicePlaybackFailed:

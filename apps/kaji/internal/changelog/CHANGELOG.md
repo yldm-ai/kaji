@@ -4,7 +4,8 @@
 
 Agents you manage are now called sessions.
 
-- Reading a reply aloud uses a voice service only when you set one up for speech in the voice settings or the environment; an OPENAI_API_KEY alone no longer sends your replies to OpenAI.
+- Several messages sent into a running turn of an agent that takes none, such as Claude Code, now run in the order you sent them.
+- An OPENAI_API_KEY alone no longer makes OpenAI read replies aloud or speak in voice mode, so set the text to speech address in the voice settings if you want that; on a device without speech recognition of its own, dictation now uses whisper.cpp or the voice service set up on the host, or tells you where to choose one.
 - A press on a Mermaid diagram opens it large everywhere, and one that cannot be drawn shows its source from the left, as code does.
 - You can call the agent of a session: the phone button above the conversation opens a voice call in which your words reach the agent as you say them and its replies are spoken, with keys for the speaker, the microphone and hanging up; the speech goes through the EveryAPI account of the computer that runs the session.
 - Pictures that a tool returns to an agent, such as screenshots of a page, show beside the step in the chat and open large.
@@ -258,6 +259,7 @@ Agents you manage are now called sessions.
 - A change of thousands of files opens, scrolls and hides its tests at once, on the desktop and on the phone, without the long wait of before.
 - An open file or diff keeps its place when you change the code size, and the demo workspace opens on a busy computer too.
 - Going to another pane or another tab no longer loads the page in the browser again: the pages seen last stay as they are for 20 minutes, and the others give their memory back until you return to them.
+- Lines and pictures that programs draw in a terminal show in one piece, undo keeps working in the message box after Kaji itself changed its text, and a page of the browser loads on Linux while it is out of sight.
 
 ### Connected computers
 
@@ -369,6 +371,7 @@ Agents you manage are now called sessions.
 - A project without a worktree setup command is offered the one that installs its dependencies, read from its lockfiles; one press fills it in.
 - A tap on "Go" in the browser opens the address you typed on a touch screen as well, instead of the page that was open.
 - An archived chat can be brought back with Undo for a few seconds, with what you had written in it, and on a phone a swipe past half of a row archives the workspace or marks it done at once.
+- Diagnostics show why a computer does not answer, and the copied report has the reason as well.
 
 ## 0.1.1 - 2026-12-25
 

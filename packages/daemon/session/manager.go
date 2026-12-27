@@ -116,6 +116,8 @@ type liveSession struct {
 	sink *managerSink
 	// steered are the messages put into steerCh, which is nil while the running turn takes none.
 	steered []steeredMessage
+	// waitingSteers are the IDs of the queued messages that were meant for a running turn, which wait in the order they were sent.
+	waitingSteers []string
 	// steerRowMu is held while a steered message is sent to the clients, so its row cannot be taken back before they have it. It is locked before mu.
 	steerRowMu sync.Mutex
 }
@@ -891,7 +893,7 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 		Spoken:           req.Spoken,
 	}
 	if la.steerCh == nil || len(la.steerCh) == cap(la.steerCh) || len(req.Attachments) > 0 {
-		la.queueFirstLocked(msg)
+		la.queueSteerLocked(msg)
 		saved, _ := m.store.SaveSession(la.snap)
 		la.snap = saved
 		la.mu.Unlock()
@@ -1066,6 +1068,22 @@ type steeredMessage struct {
 
 // queueFirstLocked puts msgs ahead of the queued prompts, but behind a compaction with the prompt it sends again, and behind the message the turn was interrupted for. Caller holds la.mu.
 func (la *liveSession) queueFirstLocked(msgs ...protocol.QueuedMessage) {
+	q, at := la.snap.QueuedMessages, la.firstInLineLocked()
+	la.snap.QueuedMessages = slices.Concat(q[:at], msgs, q[at:])
+}
+
+// queueSteerLocked puts msg, which was meant for the running turn, where queueFirstLocked does, but behind the messages before it that were meant for a turn too. Caller holds la.mu.
+func (la *liveSession) queueSteerLocked(msg protocol.QueuedMessage) {
+	q, at := la.snap.QueuedMessages, la.firstInLineLocked()
+	for at < len(q) && slices.Contains(la.waitingSteers, q[at].ID) {
+		at++
+	}
+	la.snap.QueuedMessages = slices.Concat(q[:at], []protocol.QueuedMessage{msg}, q[at:])
+	la.waitingSteers = append(slices.DeleteFunc(la.waitingSteers, func(id string) bool { return queueIndex(q, id) < 0 }), msg.ID)
+}
+
+// firstInLineLocked is the place queueFirstLocked puts messages at. Caller holds la.mu.
+func (la *liveSession) firstInLineLocked() int {
 	q := la.snap.QueuedMessages
 	at := 0
 	for at < len(q) && q[at].Source != nil && (q[at].Source.Kind == protocol.SessionMessageKindCompaction || q[at].Source.Kind == protocol.SessionMessageKindCompactRetry || q[at].Source.Kind == protocol.SessionMessageKindModelBackup) {
@@ -1074,7 +1092,7 @@ func (la *liveSession) queueFirstLocked(msgs ...protocol.QueuedMessage) {
 	if at == 0 && len(q) > 0 && la.dispatchAfterCancel {
 		at = 1
 	}
-	la.snap.QueuedMessages = slices.Concat(q[:at], msgs, q[at:])
+	return at
 }
 
 // closeSteeringLocked ends the steering of the running turn and returns the messages nobody read. Caller holds la.mu.
