@@ -73,6 +73,29 @@ func questionNote(questions []protocol.SessionQuestionItem, answers map[string]s
 	return strings.TrimSpace(answers[protocol.QuestionNotes])
 }
 
+// answeredApart takes a header that several of questions share away from them: answers go by header, so these would all get the last one's answer. Without it each goes by its own text.
+func answeredApart(questions []protocol.SessionQuestionItem) []protocol.SessionQuestionItem {
+	uses := make(map[string]int, len(questions))
+	for _, q := range questions {
+		uses[q.Header]++
+	}
+	for i := range questions {
+		if uses[questions[i].Header] > 1 {
+			questions[i].Header = ""
+		}
+	}
+	return questions
+}
+
+// declinedAnswer tells the session that the user answered none of its questions, with the reason if there is one.
+func declinedAnswer(ans protocol.QuestionAnswerRequest) string {
+	text := "The user chose not to answer."
+	if reason := strings.TrimSpace(ans.Feedback); reason != "" {
+		text = "The user chose not to answer and says: " + reason
+	}
+	return text + "\nDo not ask the same again. Go on as far as you can without the answer and say what you assumed."
+}
+
 // EventSink receives real-time normalized events from a provider during a turn.
 type EventSink interface {
 	OnReasoningDelta(text string)
@@ -220,7 +243,7 @@ func builtinProvider(kind string, conf protocol.ProviderUserConf, home string) P
 			Command:        "pi",
 			Args:           []string{"--mode", "rpc"},
 			DocsURL:        "https://pi.dev",
-			InstallCommand: "npm install -g @mariozechner/pi-coding-agent",
+			InstallCommand: "npm install -g @earendil-works/pi-coding-agent",
 			SessionDirName: ".pi",
 			Models: []protocol.AgentModelDefinition{
 				{Provider: "pi", ID: "default", Label: "Pi Default", IsDefault: true, IsSelectable: true},

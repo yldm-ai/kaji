@@ -169,8 +169,75 @@ func TestReadyPicture(t *testing.T) {
 // TestPicturesAreNamedByWhatTheyAre covers a file whose name says another format than its bytes, which models refuse.
 func TestPicturesAreNamedByWhatTheyAre(t *testing.T) {
 	a := protocol.SessionAttachment{Type: "image", Name: "a.jpg", MimeType: "image/jpeg", Data: base64.StdEncoding.EncodeToString(pngPicture(t, 4, 3))}
-	if p, ok := openPicture("", a); !ok || p.MimeType != "image/png" {
-		t.Errorf("got %q %v", p.MimeType, ok)
+	if p, ok := openPictures("", a); !ok || p[0].MimeType != "image/png" {
+		t.Errorf("got %v %v", p, ok)
+	}
+}
+
+func TestPictureParts(t *testing.T) {
+	for _, c := range []struct{ w, h, parts int }{
+		{1920, 1080, 0},  // a screen
+		{4032, 3024, 0},  // a photo
+		{390, 2000, 0},   // long, but it goes whole without a loss
+		{1280, 3000, 0},  // not long for its width
+		{1280, 12000, 7}, // a whole page
+		{3000, 1000, 2},  // on its side
+		{800, 100_000, partsMax},
+	} {
+		parts := pictureParts(c.w, c.h)
+		if len(parts) != c.parts {
+			t.Errorf("%dx%d: %d parts, want %d", c.w, c.h, len(parts), c.parts)
+			continue
+		}
+		for i, r := range parts {
+			switch {
+			case i == 0 && r.Min != (image.Point{}), i == len(parts)-1 && r.Max != image.Pt(c.w, c.h):
+				t.Errorf("%dx%d: part %d is %v", c.w, c.h, i, r)
+			case i > 0 && c.h > c.w && parts[i-1].Max.Y <= r.Min.Y, i > 0 && c.h <= c.w && parts[i-1].Max.X <= r.Min.X:
+				t.Errorf("%dx%d: nothing of part %d is in part %d", c.w, c.h, i-1, i)
+			}
+		}
+	}
+}
+
+// TestLongPicturesComeInParts covers a screenshot of a whole page, which used to reach a model as a strip 213 pixels wide.
+func TestLongPicturesComeInParts(t *testing.T) {
+	cwd := t.TempDir()
+	if err := os.WriteFile(filepath.Join(cwd, "page.png"), pngPicture(t, 1280, 12000), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	page := protocol.SessionAttachment{Type: "image", Name: "page.png", Path: "page.png", MimeType: "image/png"}
+	req := TurnRequest{Cwd: cwd, Prompt: "Look", Attachments: []protocol.SessionAttachment{page}}
+	parts, ok := openPictures(cwd, page)
+	if !ok || len(parts) != 7 {
+		t.Fatalf("%d parts, %v", len(parts), ok)
+	}
+	for i, p := range parts {
+		if cfg, format, err := image.DecodeConfig(bytes.NewReader(p.Data)); err != nil || format != "png" || cfg.Height != partLong || cfg.Width < 1000 {
+			t.Errorf("part %d is a %s of %dx%d, %v", i, format, cfg.Width, cfg.Height, err)
+		}
+	}
+
+	const note = "page.png is a long picture. It is shown as 7 pictures"
+	if blocks, _ := claudeContent(req).([]map[string]any); len(blocks) != 8 || !strings.Contains(blocks[7]["text"].(string), note) || !strings.Contains(blocks[7]["text"].(string), `path="page.png"`) {
+		t.Errorf("claude gets %d blocks", len(blocks))
+	}
+	if blocks := buildACPPromptBlocks(req); len(blocks) != 9 || !strings.Contains(blocks[1]["text"].(string), note) {
+		t.Errorf("acp gets %d blocks", len(blocks))
+	}
+	if p := kajiPrompt(cwd, "Look", req.Attachments); len(p.Images) != 7 || !strings.Contains(p.Text, note) {
+		t.Errorf("kaji gets %d pictures and %q", len(p.Images), p.Text)
+	}
+	if text, images := buildPiPromptAndImages(cwd, "Look", req.Attachments); len(images) != 7 || !strings.Contains(text, note) {
+		t.Errorf("pi gets %d pictures and %q", len(images), text)
+	}
+	if input := (&museTurn{req: req}).turnInput(t.Context(), "Look", req.Attachments, false); len(input) != 8 || !strings.Contains(input[7]["text"].(string), note) {
+		t.Errorf("muse gets %d parts", len(input))
+	}
+	input, remove := codexTurnInput(req)
+	defer remove()
+	if len(input) != 8 || !strings.Contains(input[0]["text"].(string), note) {
+		t.Errorf("codex gets %d parts", len(input))
 	}
 }
 

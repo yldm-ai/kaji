@@ -691,12 +691,12 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 																				ContentFunc: func() string {
 																					p := item()
 																					if strings.TrimSpace(p.Command) != "" {
-																						return p.ToolName + " · " + p.Command
+																						return protocol.ToolLabel(p.ToolName) + " · " + p.Command
 																					}
 																					if strings.TrimSpace(p.Description) != "" {
-																						return p.ToolName + " · " + p.Description
+																						return protocol.ToolLabel(p.ToolName) + " · " + p.Description
 																					}
-																					return p.ToolName
+																					return protocol.ToolLabel(p.ToolName)
 																				},
 																				Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
 																				StyleFunc: theme.Colored(colors.Text),
@@ -790,7 +790,7 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 																					Children: []core.Node{
 																						theme.Icon(lucide.Wrench, 12, colors.Muted),
 																						core.Text{
-																							ContentFunc: func() string { return item().Item.ToolName },
+																							ContentFunc: func() string { return protocol.ToolLabel(item().Item.ToolName) },
 																							MaxLines:    1,
 																							Style:       core.Style{FontSize: 11.5, FontFamily: ui.Mono, FlexShrink: core.Shrink(1)},
 																							StyleFunc:   theme.Colored(colors.Muted),

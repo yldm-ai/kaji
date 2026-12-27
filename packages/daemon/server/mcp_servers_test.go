@@ -134,3 +134,62 @@ func TestSharedMcpServers(t *testing.T) {
 		t.Errorf("the servers of a removed project stay: %+v, %v", left, err)
 	}
 }
+
+// A session hears once that a shared server does not work for it, and again when that comes back after a turn without it.
+func TestSessionHearsOfAnMcpServerWithoutItsSecret(t *testing.T) {
+	d := startTestDaemon(t, t.TempDir())
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	srv := protocol.SharedMcpServer{Name: "docs", Scope: protocol.SecretScopeDaemon, Config: protocol.McpServerConfig{URL: "https://127.0.0.1:1/mcp", Headers: map[string]string{"Authorization": "Bearer ${DOCS_TOKEN}"}}}
+	if saved, err := cl.SaveMcpServer(ctx, srv); err != nil || !strings.Contains(saved.Problem, "DOCS_TOKEN") {
+		t.Fatalf("saved %+v, %v", saved, err)
+	}
+	created, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Docs", InitialSession: &protocol.SessionConfig{Provider: "demo"}})
+	if err != nil || created.Session == nil {
+		t.Fatalf("create workspace: %v", err)
+	}
+	id := created.Session.ID
+	notices := func(text string) (n int) {
+		t.Helper()
+		if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: id, Text: text}); err != nil {
+			t.Fatal(err)
+		}
+		if res, err := cl.WaitForFinish(ctx, id, 30000); err != nil || res.TimedOut {
+			t.Fatalf("wait: %+v, %v", res, err)
+		}
+		res, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: id, Limit: 200})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range res.Rows {
+			if r.Item.Type == protocol.TimelineNotification && strings.Contains(r.Item.Text, "MCP server docs") && strings.Contains(r.Item.Text, "DOCS_TOKEN") {
+				n++
+			}
+		}
+		return n
+	}
+	if a, b := notices("one"), notices("two"); a != 1 || b != 1 {
+		t.Errorf("%d notices after a turn and %d after two, want one", a, b)
+	}
+	secret := protocol.SecretSetRequest{Scope: protocol.SecretScopeDaemon, Name: "DOCS_TOKEN", Value: "docs-token-123"}
+	if _, err := cl.SetSecret(ctx, secret); err != nil {
+		t.Fatal(err)
+	}
+	if n := notices("three"); n != 1 {
+		t.Errorf("%d notices although the secret is there", n)
+	}
+	if list, err := cl.ListMcpServers(ctx, protocol.SecretScopeDaemon, ""); err != nil || len(list) != 1 || list[0].Problem != "" {
+		t.Errorf("list %+v, %v", list, err)
+	}
+	if _, err := cl.DeleteSecret(ctx, protocol.SecretScopeDaemon, "", "DOCS_TOKEN"); err != nil {
+		t.Fatal(err)
+	}
+	if n := notices("four"); n != 2 {
+		t.Errorf("%d notices after the secret is gone again, want a second", n)
+	}
+}

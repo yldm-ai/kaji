@@ -1,0 +1,108 @@
+//go:build !js
+
+package providers
+
+import (
+	"bufio"
+	"encoding/json"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+const (
+	// pastSessionLimit is how many conversations an agent lists for the import, newest first.
+	pastSessionLimit = 100
+	// pastSessionHeadLines is how far into a file the first message of the user is looked for, behind what the agent writes ahead of it.
+	pastSessionHeadLines = 60
+)
+
+type pastSessionFile struct {
+	path, id string
+	updated  time.Time
+}
+
+// newestPastSessions reads the files from the newest on until the list is full; read says whether a file holds a conversation of the user.
+func newestPastSessions(files []pastSessionFile, read func(pastSessionFile) (protocol.ProviderSessionSummary, bool)) []protocol.ProviderSessionSummary {
+	slices.SortFunc(files, func(a, b pastSessionFile) int { return b.updated.Compare(a.updated) })
+	var out []protocol.ProviderSessionSummary
+	for _, f := range files {
+		if len(out) == pastSessionLimit {
+			break
+		}
+		if s, ok := read(f); ok {
+			s.ProviderSessionID, s.UpdatedAt = f.id, f.updated.UTC()
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// sameFolder reports whether a conversation begun in dir belongs to want; "" stands for any folder.
+func sameFolder(dir, want string) bool {
+	return want == "" || filepath.Clean(dir) == filepath.Clean(want)
+}
+
+// readCodexSessionMeta reads where a rollout file's thread runs and what the user asked first. byKaji is set for a thread Kaji started or another thread did, which nobody began in Codex.
+func readCodexSessionMeta(path string) (cwd, title string, byKaji bool) {
+	f, err := openCodexRollout(path)
+	if err != nil {
+		return "", "", false
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 32*1024), 512*1024)
+	for i := 0; i < pastSessionHeadLines && sc.Scan() && (cwd == "" || title == ""); i++ {
+		var row struct {
+			Cwd     string `json:"cwd"`
+			Payload struct {
+				Type       string          `json:"type"`
+				Role       string          `json:"role"`
+				Cwd        string          `json:"cwd"`
+				Message    string          `json:"message"`
+				Content    json.RawMessage `json:"content"`
+				Originator string          `json:"originator"`
+				Source     json.RawMessage `json:"source"`
+			} `json:"payload"`
+		}
+		if json.Unmarshal(sc.Bytes(), &row) != nil {
+			continue
+		}
+		p := row.Payload
+		if p.Originator == codexClientName || strings.HasPrefix(string(p.Source), "{") && strings.Contains(string(p.Source), `"subagent"`) {
+			return "", "", true
+		}
+		if cwd == "" {
+			cwd = row.Cwd
+		}
+		if cwd == "" {
+			cwd = p.Cwd
+		}
+		text := p.Message
+		if p.Type == "message" && p.Role == "user" {
+			text = extractCodexMessageContentRaw(p.Content)
+			// The model's copy also has the project's instructions and the environment as messages of the user.
+			if strings.HasPrefix(text, "# AGENTS.md") {
+				text = ""
+			}
+		} else if p.Type != "user_message" {
+			text = ""
+		}
+		if title == "" {
+			title = firstAsk(text)
+		}
+	}
+	return withoutExtendedPrefix(cwd), title, false
+}
+
+// firstAsk is text as a title, or "" for what an agent wrote in the user's place, which starts with a tag.
+func firstAsk(text string) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if strings.HasPrefix(text, "<") {
+		return ""
+	}
+	return sessionTitle(text)
+}

@@ -387,3 +387,83 @@ func TestArchivePooledStoreDeflateAndRelTargets(t *testing.T) {
 		}
 	}
 }
+
+// TestTotalsShowTheirFormat checks a workbook without saved results, as Kaji and most scripts write it: its totals read as they do once the workbook is edited.
+func TestTotalsShowTheirFormat(t *testing.T) {
+	f := excelize.NewFile()
+	defer f.Close()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	money := "#,##0.00"
+	style, err := f.NewStyle(&excelize.Style{CustomNumFmt: &money})
+	must(err)
+	percent, err := f.NewStyle(&excelize.Style{NumFmt: 9})
+	must(err)
+	must(f.SetCellFloat("Sheet1", "A1", 1200.5, -1, 64))
+	must(f.SetCellFloat("Sheet1", "A2", 34, -1, 64))
+	must(f.SetCellFormula("Sheet1", "A3", "SUM(A1:A2)"))
+	must(f.SetCellStyle("Sheet1", "A3", "A3", style))
+	must(f.SetCellFloat("Sheet1", "B1", 0.1, -1, 64))
+	must(f.SetCellFloat("Sheet1", "B2", 0.2, -1, 64))
+	must(f.SetCellFormula("Sheet1", "B3", "SUM(B1:B2)"))
+	must(f.SetCellFormula("Sheet1", "C3", "MAX(B1:B2)"))
+	must(f.SetCellStyle("Sheet1", "C3", "C3", percent))
+	buf, err := f.WriteToBuffer()
+	must(err)
+
+	opened, edited := load(t, "totals.xlsx", buf.Bytes(), nil), load(t, "totals.xlsx", buf.Bytes(), Edits{"Sheet1!D1": "x"})
+	want := []string{"1,234.50", "0.3", "20%"}
+	for column, text := range want {
+		if got := opened.Sheets[0].Rows[2][column]; got != text {
+			t.Errorf("column %d of the opened workbook totals %q, want %q", column, got, text)
+		}
+		if got := edited.Sheets[0].Rows[2][column]; got != text {
+			t.Errorf("column %d of the edited workbook totals %q, want %q", column, got, text)
+		}
+	}
+}
+
+// Excel writes a character that XML has no room for as _xHHHH_, and an underscore that would read as one as _x005F_: a cell with a line break pasted from Windows holds _x000D_.
+func TestEscapedCharactersOfCells(t *testing.T) {
+	f := excelize.NewFile()
+	defer f.Close()
+	for i, text := range []string{"first@second", "part_x0041_7", "plain"} {
+		cell, _ := excelize.CoordinatesToCellName(1, i+1)
+		if err := f.SetCellStr("Sheet1", cell, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := f.WriteToBuffer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parts []string
+	for name, content := range unpack(t, b.Bytes()) {
+		content = strings.ReplaceAll(content, "first@second", "first_x000D_\nsecond")
+		if name == "xl/worksheets/sheet1.xml" {
+			content = strings.Replace(content, "</sheetData>", `<row r="4"><c r="A4" t="inlineStr"><is><t>inline_x0009_text</t></is></c></row></sheetData>`, 1)
+		}
+		parts = append(parts, name, content)
+	}
+	data := pack(t, parts...)
+
+	want := []string{"first\r\nsecond", "part_x0041_7", "plain", "inline\ttext"}
+	opened, edited := load(t, "a.xlsx", data, nil), load(t, "a.xlsx", data, Edits{"Sheet1!B1": "x"})
+	for row, text := range want {
+		if got := opened.Sheets[0].Rows[row][0]; got != text {
+			t.Errorf("row %d of the opened workbook is %q, want %q", row, got, text)
+		}
+		if got := edited.Sheets[0].Rows[row][0]; got != text {
+			t.Errorf("row %d of the edited workbook is %q, want %q", row, got, text)
+		}
+	}
+	// Changing a word of such a cell keeps the rest of its text.
+	again := load(t, "a.xlsx", saved(t, load(t, "a.xlsx", data, Edits{"Sheet1!A1": strings.Replace(opened.Text("Sheet1!A1"), "second", "third", 1)})), nil)
+	if got := again.Sheets[0].Rows[0][0]; got != "first\nthird" {
+		t.Errorf("the edited cell is %q, want %q", got, "first\nthird")
+	}
+}
