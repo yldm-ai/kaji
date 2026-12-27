@@ -1823,7 +1823,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 
 	m.broadcastUpdate(saved)
 	if attention != "" {
-		m.broadcastAttention(AttentionSignal{Session: saved, Reason: attention, UnreadSince: saved.AttentionTimestamp})
+		m.broadcastAttention(AttentionSignal{Session: saved, TurnID: turnID, Reason: attention, UnreadSince: saved.AttentionTimestamp})
 	}
 	for _, ch := range waiters {
 		close(ch)
@@ -2269,6 +2269,31 @@ func (m *Manager) LastReply(sessionID string) string {
 	}
 	var b strings.Builder
 	for _, r := range rows[start : end+1] {
+		b.WriteString(r.Item.Text)
+	}
+	return b.String()
+}
+
+// TurnReply is the reply that turn turnID ended with, "" when the agent said nothing in it, so that nobody takes the words of an earlier turn for its result. Without a turn it is LastReply.
+func (m *Manager) TurnReply(sessionID, turnID string) string {
+	if turnID == "" {
+		return m.LastReply(sessionID)
+	}
+	rows, err := m.store.TurnRows(sessionID, turnID)
+	if err != nil {
+		return ""
+	}
+	said := func(r protocol.TimelineRow) bool { return r.Item.Type == protocol.TimelineAssistantMessage }
+	end := len(rows)
+	for end > 0 && !said(rows[end-1]) {
+		end--
+	}
+	start := end
+	for start > 0 && said(rows[start-1]) {
+		start--
+	}
+	var b strings.Builder
+	for _, r := range rows[start:end] {
 		b.WriteString(r.Item.Text)
 	}
 	return b.String()

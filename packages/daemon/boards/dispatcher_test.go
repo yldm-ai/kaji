@@ -72,7 +72,7 @@ func (o *recordingOps) SendMessage(sessionID, text string, _ []protocol.SessionA
 	return nil
 }
 
-func (o *recordingOps) LastReply(sessionID string) string {
+func (o *recordingOps) TurnReply(sessionID, _ string) string {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return o.replies[sessionID]

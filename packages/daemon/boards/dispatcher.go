@@ -46,8 +46,8 @@ type Ops interface {
 	SessionGone(sessionID string) bool
 	// SendMessage sends a session a prompt, queued behind a running turn.
 	SendMessage(sessionID, text string, attachments []protocol.SessionAttachment) error
-	// LastReply is the session's latest reply as markdown.
-	LastReply(sessionID string) string
+	// TurnReply is what the session replied in a turn as markdown, or its latest reply when turnID is empty.
+	TurnReply(sessionID, turnID string) string
 	// ArchiveWorkspace archives a workspace through the normal archive path, keeping its branch and worktree.
 	ArchiveWorkspace(workspaceID string) error
 	// MirrorWorkspaceStatus shows a card's column on the workspace started for it.
@@ -823,7 +823,7 @@ func (d *Dispatcher) TurnSettled(ev session.TurnSettled) {
 	}
 	reply := ""
 	if !ev.Failed {
-		reply = protocol.BoardCardLastMessage(d.ops.LastReply(ev.Session.ID))
+		reply = protocol.BoardCardLastMessage(d.ops.TurnReply(ev.Session.ID, ev.TurnID))
 	}
 	var changed []protocol.BoardCard
 	d.mu.Lock()
