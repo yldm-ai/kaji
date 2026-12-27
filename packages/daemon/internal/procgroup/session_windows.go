@@ -1,6 +1,6 @@
 //go:build windows
 
-package githost
+package procgroup
 
 import (
 	"os/exec"
@@ -13,17 +13,17 @@ import (
 // jobs holds the job object of each running command, by its *exec.Cmd.
 var jobs sync.Map
 
-// stopWithChildren makes the end of cmd's context end git and what it started, such as the merge of a pull, its ssh or a hook. Windows can ask only programs on its own console to stop, so git does not get to remove its lock. No console window appears.
-func stopWithChildren(cmd *exec.Cmd) {
+// StopSession makes the end of cmd's context end git and what it started, such as the merge of a pull, its ssh or a hook. Windows can ask only programs on its own console to stop, so git does not get to remove its lock. No console window appears.
+func StopSession(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	cmd.Cancel = func() error {
-		killChildren(cmd)
+		KillSession(cmd)
 		return cmd.Process.Kill()
 	}
 }
 
-// adoptChildren puts cmd, which has just started, in a job object that whatever it starts from then on belongs to as well. release forgets the job and leaves its processes alone: one that a hook means to keep running outlives a command that was not stopped.
-func adoptChildren(cmd *exec.Cmd) (release func()) {
+// AdoptSession puts cmd, which has just started, in a job object that whatever it starts from then on belongs to as well. release forgets the job and leaves its processes alone: one that a hook means to keep running outlives a command that was not stopped.
+func AdoptSession(cmd *exec.Cmd) (release func()) {
 	none := func() {}
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
@@ -45,8 +45,8 @@ func adoptChildren(cmd *exec.Cmd) (release func()) {
 	}
 }
 
-// killChildren ends what is left of a cmd that adoptChildren took in, so it writes nothing more.
-func killChildren(cmd *exec.Cmd) {
+// KillSession ends what is left of a cmd that AdoptSession took in, so it writes nothing more.
+func KillSession(cmd *exec.Cmd) {
 	if job, ok := jobs.Load(cmd); ok {
 		_ = windows.TerminateJobObject(job.(windows.Handle), 1)
 	}

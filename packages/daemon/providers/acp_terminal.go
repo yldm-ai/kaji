@@ -14,6 +14,8 @@ import (
 	"unsafe"
 
 	"github.com/google/uuid"
+
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 )
 
 const acpTerminalSlabSize = 32 * 1024
@@ -287,7 +289,7 @@ func (ts *acpTerminals) create(command string, args []string, cwd string, limit 
 	}
 	cmd.Env = withEnv(append([]string(nil), ts.env...))
 	// The command runs in its own process group so kill also stops what a shell line starts (pipelines, background jobs); WaitDelay keeps Wait from blocking on a descendant that escaped the group but still holds the output pipe.
-	isolateProcessGroup(cmd)
+	procgroup.Isolate(cmd)
 	cmd.WaitDelay = 2 * time.Second
 	if limit <= 0 || limit > acpTerminalMaxOutput {
 		limit = acpTerminalMaxOutput
@@ -325,7 +327,7 @@ func (t *acpTerminal) kill() {
 	running := t.running
 	t.mu.Unlock()
 	if running {
-		killProcessGroup(t.cmd)
+		procgroup.Kill(t.cmd)
 	}
 }
 

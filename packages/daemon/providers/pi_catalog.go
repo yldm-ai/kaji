@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -116,11 +117,7 @@ func startPiProbe(ctx context.Context, bin string, args []string, dir string, en
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
 	cmd.Env = env
-	isolateProcessGroup(cmd)
-	cmd.Cancel = func() error {
-		killProcessGroup(cmd)
-		return nil
-	}
+	procgroup.KillOnCancel(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -198,7 +195,7 @@ func (p *piProbe) call(ctx context.Context, typ string) (json.RawMessage, error)
 
 func (p *piProbe) close() {
 	_ = p.stdin.Close()
-	killProcessGroup(p.cmd)
+	procgroup.Kill(p.cmd)
 	<-p.done
 	_ = p.cmd.Wait()
 }

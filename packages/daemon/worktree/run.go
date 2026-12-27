@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -129,7 +130,7 @@ func runOne(ctx context.Context, command, cwd string, env []string, index, total
 	}
 	cmd.Dir = cwd
 	cmd.Env = env
-	configureProcessGroup(cmd)
+	procgroup.KillOnCancel(cmd)
 	// Grandchildren that keep the pipes open must not hang Wait after the shell exits or is killed.
 	cmd.WaitDelay = 2 * time.Second
 	acc := &Accumulator{}

@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 )
 
 // harnessExitGrace is how long a provider process whose output ended may take to exit, and how long a child it left behind may hold its stderr open.
@@ -41,7 +43,7 @@ func harnessExitError(ctx context.Context, label string, err error, cmd *exec.Cm
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	kill := time.AfterFunc(harnessExitGrace, func() { killProcessGroup(cmd) })
+	kill := time.AfterFunc(harnessExitGrace, func() { procgroup.Kill(cmd) })
 	<-drained
 	waitErr := waitHarness(cmd)
 	kill.Stop()

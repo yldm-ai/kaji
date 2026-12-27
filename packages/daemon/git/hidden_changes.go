@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 )
 
 // HiddenChanges lists the tracked files of worktreeDir that differ from what git has although git status does not say so, because the user told git to skip them (`git update-index --skip-worktree` or `--assume-unchanged`), as people do with their own version of a settings file. git removes them with a worktree without a word. A file left out of a sparse checkout is not there, so it does not count.
@@ -78,7 +80,7 @@ func runGitStdin(ctx context.Context, cwd, stdin string, args ...string) (string
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = gitGrace
-	stopWithChildren(cmd)
+	procgroup.StopSession(cmd)
 	if err := cmd.Run(); err != nil {
 		return stdout.String(), &gitCmdError{args: args, stdout: stdout.String(), stderr: stderr.String(), err: err}
 	}

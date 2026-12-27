@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -201,7 +202,7 @@ func startPluginProcess(mgr *Manager, p protocol.PluginManifest, logs *logRing) 
 		env = append(env, k+"="+v)
 	}
 	cmd.Env = env
-	setProcessGroup(cmd)
+	procgroup.Isolate(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -832,7 +833,7 @@ func (p *pluginProcess) readLoop(r io.Reader) {
 			p.lastErr = "reading plugin output: " + err.Error()
 		}
 		p.mu.Unlock()
-		killProcessGroup(p.cmd)
+		procgroup.Kill(p.cmd)
 	}
 }
 
@@ -1050,9 +1051,9 @@ func (p *pluginProcess) stop() {
 	select {
 	case <-p.done:
 	case <-time.After(pluginStopGrace):
-		killProcessGroup(p.cmd)
+		procgroup.Kill(p.cmd)
 		<-p.done
 	}
 	// Reap anything the plugin left in its process group.
-	killProcessGroup(p.cmd)
+	procgroup.Kill(p.cmd)
 }

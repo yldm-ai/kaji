@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -51,7 +52,7 @@ func (s *Service) RestorePartialWorktree(ctx context.Context, repoRoot, branch, 
 	cmd.Env = gitEnv()
 	cmd.Stdin = strings.NewReader(gone)
 	cmd.WaitDelay = gitGrace
-	stopWithChildren(cmd)
+	procgroup.StopSession(cmd)
 	if out, err := cmd.CombinedOutput(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return fmt.Errorf("checking out the deleted files: %w: %s", err, strings.TrimSpace(string(out)))
 	}

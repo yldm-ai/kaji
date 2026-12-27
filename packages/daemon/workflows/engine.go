@@ -19,7 +19,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/robfig/cron/v3"
 	"github.com/yldm-ai/kaji/packages/daemon/cronwake"
-	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -1056,11 +1056,7 @@ func shellCommand(ctx context.Context, command, cwd string, env []string) *exec.
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
 	}
-	providers.IsolateProcessGroup(cmd)
-	cmd.Cancel = func() error {
-		providers.KillProcessGroup(cmd)
-		return nil
-	}
+	procgroup.KillOnCancel(cmd)
 	// A process the command left running may hold its output open.
 	cmd.WaitDelay = 2 * time.Second
 	return cmd

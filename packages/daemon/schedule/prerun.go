@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -190,11 +190,7 @@ func hookCommand(ctx context.Context, shell string, args []string, cwd string, e
 	cmd := exec.CommandContext(ctx, shell, args...)
 	cmd.Dir = cwd
 	cmd.Env = environ
-	providers.IsolateProcessGroup(cmd)
-	cmd.Cancel = func() error {
-		providers.KillProcessGroup(cmd)
-		return nil
-	}
+	procgroup.KillOnCancel(cmd)
 	// A grandchild that inherited the output pipes must not keep Wait blocked after the kill.
 	cmd.WaitDelay = 2 * time.Second
 	return cmd

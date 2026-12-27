@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -163,7 +164,7 @@ func (w stderrWriter) Write(p []byte) (int, error) {
 // start runs cmd, which was made with ctx, until it ends.
 func (r *run) start(ctx context.Context, cmd *exec.Cmd) {
 	cmd.Stderr = stderrWriter{r}
-	stopWithChildren(cmd)
+	procgroup.StopSession(cmd)
 	cmd.WaitDelay = killDelay
 	err := r.runWithPipe(ctx, cmd)
 	r.mu.Lock()
@@ -198,7 +199,7 @@ func (r *run) runWithPipe(ctx context.Context, cmd *exec.Cmd) error {
 	if err != nil {
 		return err
 	}
-	release := adoptChildren(cmd)
+	release := procgroup.AdoptSession(cmd)
 	defer release()
 	copied := make(chan struct{})
 	go func() {
@@ -207,7 +208,7 @@ func (r *run) runWithPipe(ctx context.Context, cmd *exec.Cmd) error {
 	}()
 	err = cmd.Wait()
 	if ctx.Err() != nil {
-		killChildren(cmd)
+		procgroup.KillSession(cmd)
 	}
 	r.mu.Lock()
 	r.exited = true
