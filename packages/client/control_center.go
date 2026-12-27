@@ -54,3 +54,10 @@ func (c *Client) CreateControlLink(ctx context.Context, req protocol.CreateContr
 	err := c.Call(ctx, protocol.MsgControlLinkCreateReq, req, &out)
 	return out, err
 }
+
+// ControlPromote makes the daemon the control computer of its fleet and returns the one before.
+func (c *Client) ControlPromote(ctx context.Context) (protocol.PlacementControl, error) {
+	var out protocol.PlacementControl
+	err := c.Call(ctx, protocol.MsgControlPromoteReq, nil, &out)
+	return out, err
+}

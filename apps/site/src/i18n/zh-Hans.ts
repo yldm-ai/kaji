@@ -23,7 +23,7 @@ export const zhHans: Messages = {
     },
     download: {
       title: "下载 Kaji：macOS 和 Linux",
-      description: "下载适用于 macOS 和 Linux 的最新版 Kaji 与 Kaji Studio，以及独立命令行工具。",
+      description: "下载适用于 macOS 和 Linux 的最新版 Kaji、适用于 macOS 的 Kaji Studio，以及独立命令行工具。",
     },
     privacy: {
       title: "iPhone 和 iPad 版 Kaji 的隐私说明",

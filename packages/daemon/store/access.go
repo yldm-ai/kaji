@@ -43,7 +43,7 @@ CREATE INDEX IF NOT EXISTS idx_access_invitations_active ON access_invitations(e
 `
 
 func (s *Store) migrateAccess() error {
-	_, err := s.db.Exec(accessSchema)
+	_, err := s.db.Exec(accessSchema + fleetDevicesSchema)
 	return err
 }
 
@@ -285,19 +285,26 @@ func (s *Store) RevokePrincipal(id string) (bool, error) {
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec(`DELETE FROM access_credentials WHERE principal_id = ?`, id); err != nil {
-		return false, err
+	var kind string
+	err = tx.QueryRow(`SELECT coalesce(json_extract(data, '$.kind'), '') FROM access_principals WHERE id = ?`, id).Scan(&kind)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
 	}
-	res, err := tx.Exec(`DELETE FROM access_principals WHERE id = ?`, id)
+	if err == nil {
+		err = revokeTx(tx, id, time.Now().UnixMilli())
+	}
+	if err == nil && kind != "" {
+		// Other computers never knew it.
+		_, err = tx.Exec(`DELETE FROM access_changes WHERE principal_id = ?`, id)
+	}
 	if err != nil {
 		return false, err
 	}
-	n, _ := res.RowsAffected()
 	if err := tx.Commit(); err != nil {
 		return false, err
 	}
 	if s.cache != nil {
 		s.cache.clearCredPrincipals()
 	}
-	return n > 0, nil
+	return true, nil
 }

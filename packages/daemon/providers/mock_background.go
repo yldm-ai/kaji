@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -14,6 +15,28 @@ import (
 type mockBackground struct {
 	reporter BackgroundReporter
 	items    []BackgroundWorkInput
+}
+
+// demoOutput writes what the demo's background shell printed so far and returns the file, "" when that fails.
+func demoOutput() string {
+	f, err := os.CreateTemp("", "kaji-demo-*.output")
+	if err != nil {
+		return ""
+	}
+	_, err = f.WriteString("ok  \texample.com/hello\t0.21s\nok  \texample.com/hello/greet\t0.34s\nWaiting for changes...\n")
+	if err = errors.Join(err, f.Close()); err != nil {
+		_ = os.Remove(f.Name())
+		return ""
+	}
+	return f.Name()
+}
+
+func (b *mockBackground) dropOutput() {
+	for _, it := range b.items {
+		if it.OutputFile != "" {
+			_ = os.Remove(it.OutputFile)
+		}
+	}
 }
 
 // runDemoBackgroundWork delegates a survey to a demo subagent and leaves a stoppable background shell running after the turn, so the background work and subagent tracks can be explored offline.
@@ -53,12 +76,14 @@ func (m *MockProvider) runDemoBackgroundWork(ctx context.Context, req TurnReques
 		m.bg[req.SessionID] = state
 	}
 	state.reporter = reporter
+	state.dropOutput()
 	state.items = []BackgroundWorkInput{{
 		ID:          "demo-watch",
 		Kind:        protocol.BackgroundWorkKindShell,
 		Description: "Watch test suite",
 		Command:     "go test ./... -run Watch -count=1",
 		CanStop:     true,
+		OutputFile:  demoOutput(),
 	}}
 	items := append([]BackgroundWorkInput(nil), state.items...)
 	m.bgMu.Unlock()
@@ -79,6 +104,9 @@ func (m *MockProvider) StopBackgroundWork(_ context.Context, sessionID, itemID s
 	for _, it := range state.items {
 		if it.ID == itemID {
 			found = true
+			if it.OutputFile != "" {
+				_ = os.Remove(it.OutputFile)
+			}
 			continue
 		}
 		next = append(next, it)
@@ -101,6 +129,7 @@ func (m *MockProvider) CloseSession(sessionID string) {
 	delete(m.bg, sessionID)
 	m.bgMu.Unlock()
 	if state != nil && len(state.items) > 0 {
+		state.dropOutput()
 		state.reporter.OnBackgroundWork(nil)
 	}
 }
