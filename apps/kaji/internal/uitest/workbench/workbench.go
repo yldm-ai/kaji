@@ -7,6 +7,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -266,6 +268,21 @@ func LeavesTerminal(t *testing.T) {
 	}
 
 	inTerminal()
+	// Exercise the focused terminal all the way to the shell. The echoed command is not the result.
+	cl := fixture.DialTestDaemon(t, d)
+	id := fixture.ReadState(app, st.ActiveTerminalID.GetUntracked)
+	for _, key := range "echo terminalinput0044" {
+		if key == ' ' {
+			app.Key("space")
+		} else {
+			app.Key(string(key))
+		}
+	}
+	app.Key("enter")
+	app.WaitUntil(10*time.Second, func() bool {
+		out, err := cl.CaptureTerminal(t.Context(), id)
+		return err == nil && slices.Contains(strings.Split(out, "\n"), "terminalinput0044")
+	})
 	app.Press("id:explorer-file-main.go")
 	app.WaitFor("id:workbench-tools >> id:tab-editor", 5*time.Second)
 	left("a file")

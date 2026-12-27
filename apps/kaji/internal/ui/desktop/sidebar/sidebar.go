@@ -501,10 +501,12 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 	})
 
 	lines := 1
+	padding := core.Symmetric(6, 8)
 	status := rowStatus(cx, app, item, kind, summary, isSelected, quiet, lv.idx.Now.Get)
 	counts := rowLineCounts(cx, item)
 	if app.Workbench() {
 		lines = 2
+		padding = core.Symmetric(8, 7)
 		// Share the trailing column so a diff never takes space from the task name.
 		status = core.View{Style: core.Style{AlignItems: core.AlignEnd, Gap: 2}, Children: []core.Node{status, counts}}
 		counts = core.Group{}
@@ -526,7 +528,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 			Direction:    core.Row,
 			AlignItems:   core.AlignCenter,
 			Gap:          8,
-			Padding:      core.Symmetric(6, 8),
+			Padding:      padding,
 			CornerRadius: 8,
 			MinWidth:     core.Pt(0),
 		},
@@ -555,7 +557,10 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 								Style:       core.Style{FontSize: 13, FlexShrink: core.Shrink(1)},
 								StyleFunc: func() core.Style {
 									if app.Workbench() {
-										return core.Style{Color: colors.Text(), FontWeight: ui.Medium}
+										if isSelected() {
+											return core.Style{Color: colors.Text(), FontWeight: ui.Semibold, LineHeight: 18}
+										}
+										return core.Style{Color: colors.Text(), FontWeight: ui.Medium, LineHeight: 18}
 									}
 									if isSelected() {
 										return core.Style{Color: colors.Text()}

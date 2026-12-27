@@ -3532,6 +3532,13 @@ func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
 	if cl == nil || ws == nil {
 		return
 	}
+	desk := s.TerminalDesk.GetUntracked()
+	if desk != nil && desk.key.workspace == ws.ID && desk.key.host == s.ActiveHostID.GetUntracked() {
+		if desk.starting.GetUntracked() {
+			return
+		}
+		desk.starting.Set(true)
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -3543,6 +3550,9 @@ func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
 			Cols:        80,
 		})
 		s.Scope.Post(func() {
+			if desk != nil && s.TerminalDesk.GetUntracked() == desk {
+				desk.starting.Set(false)
+			}
 			switch {
 			case s.Client() != cl:
 			case err != nil:
