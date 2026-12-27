@@ -392,6 +392,7 @@
 - The desktop web app can open the plaza without running out of memory during startup.
 - Kaji frees disk space by itself, every few hours and when the disk runs low: old versions of its daemon, worktrees of workspaces archived a week ago without unsaved work, build caches over 20 GB and leftover temporary files; `kaji gc --dry-run` shows what would go.
 - Old versions of the daemon and build caches over their limit now go within half an hour also on a busy computer, and a cleaning that an update interrupts is done again instead of being put off for hours.
+- A disk that fills up now gets space from build caches used as recently as half an hour ago.
 - Kaji shows its current winged K everywhere in the phone and desktop apps, also as the app icon on Linux and in the tray; the old "Classic" Dock icon is gone.
 - On Linux, a connection to Kaji on the same computer no longer slows to a crawl now and then while a long chat loads.
 - Settings > Profiles & Skills and Settings > Access show the skills and the devices of the host you switch to, instead of those of the one before.
