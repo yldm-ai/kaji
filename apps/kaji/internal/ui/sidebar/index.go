@@ -703,7 +703,7 @@ func checkoutStatusEqual(a, b *protocol.CheckoutStatus) bool {
 	if a == nil || b == nil {
 		return false
 	}
-	return a.Additions == b.Additions && a.Deletions == b.Deletions && a.Dirty == b.Dirty
+	return a.Additions == b.Additions && a.Deletions == b.Deletions && a.Dirty == b.Dirty && a.Unmerged == b.Unmerged && a.BaseBranch == b.BaseBranch
 }
 
 func sidebarWorkspaceEqual(a, b protocol.Workspace) bool {

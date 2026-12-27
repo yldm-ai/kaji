@@ -173,7 +173,7 @@ func (d *discordApp) Send(ctx context.Context, to Address, text string) error {
 	}
 	for i, part := range split(text, discordLimit) {
 		create := discord.MessageCreate{Content: part, Flags: discord.MessageFlagSuppressEmbeds, Nonce: rand.Text()[:25], EnforceNonce: true}
-		if i == 0 {
+		if i == 0 && message != 0 {
 			create.MessageReference = &discord.MessageReference{MessageID: &message}
 		}
 		send := func() error {
@@ -210,6 +210,9 @@ func (d *discordApp) Typing(ctx context.Context, to Address) error {
 func discordAddress(to Address) (channel, message snowflake.ID, err error) {
 	if channel, err = snowflake.Parse(to.Chat); err != nil {
 		return 0, 0, err
+	}
+	if to.Message == "" {
+		return channel, 0, nil
 	}
 	message, err = snowflake.Parse(to.Message)
 	return channel, message, err

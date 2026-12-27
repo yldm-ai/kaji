@@ -41,8 +41,32 @@ func UpperFirst(s string) string {
 }
 
 // OpenReplyLink opens a link pressed in an assistant reply: a file in the editor, a URL where OpenWebLink says (Paseo assistant-file-links).
-func OpenReplyLink(app *state.AppState, url string) {
-	OpenLink(app, chatview.ClassifyLink(url, WorkspaceRoot(app)))
+func OpenReplyLink(app *state.AppState, sessionID, url string) {
+	OpenLink(app, ReplyLink(app, sessionID, url))
+}
+
+// ReplyLink says what url, a link in a reply of session sessionID, opens in the workspace on screen (tracked).
+func ReplyLink(app *state.AppState, sessionID, url string) chatview.Link {
+	root := SessionRoot(app, sessionID)
+	return chatview.ClassifyLink(url, root).In(root, WorkspaceRoot(app))
+}
+
+// ReplyFile is the file session sessionID calls p, as the workspace on screen names it (tracked).
+func ReplyFile(app *state.AppState, sessionID, p string) chatview.Link {
+	root := SessionRoot(app, sessionID)
+	return chatview.FileReference(p, root).In(root, WorkspaceRoot(app))
+}
+
+// SessionRoot is the folder of the workspace session sessionID works in, or of the workspace on screen when there is no such session (tracked). The split can show a session of another workspace than the one on screen.
+func SessionRoot(app *state.AppState, sessionID string) string {
+	if a := app.Session(sessionID); a != nil && a.WorkspaceID != "" {
+		for _, ws := range app.Workspaces.Get() {
+			if ws.ID == a.WorkspaceID {
+				return ws.Cwd
+			}
+		}
+	}
+	return WorkspaceRoot(app)
 }
 
 func WorkspaceRoot(app *state.AppState) string {
@@ -82,13 +106,10 @@ func HostImageData(cx *core.Scope, app *state.AppState, cwd, rel string, done fu
 }
 
 // ReplyImage shows an image a reply refers to: a URL the platform loads, or a workspace file read through the daemon (Paseo assistant-image/file-acquisition.ts).
-func ReplyImage(cx *core.Scope, app *state.AppState, img textview.Image) core.Node {
-	root := ""
-	if ws := app.SelectedWorkspace(); ws != nil {
-		root = ws.Cwd
-	}
+func ReplyImage(cx *core.Scope, app *state.AppState, sessionID string, img textview.Image) core.Node {
+	root := SessionRoot(app, sessionID)
 	remote, rel := chatview.ImageSource(img.Src, root)
-	return LinkedImage(cx, app, img, remote, rel)
+	return LinkedImage(cx, app, img, remote, root, rel)
 }
 
 // OpenReplyImage shows a picture of a reply large, with the other pictures of session sessionID.
@@ -96,17 +117,16 @@ func OpenReplyImage(app *state.AppState, sessionID string, img textview.Image) {
 	app.OpenConversationPicture(sessionID, state.LinkedPicture(img.Src, img.Alt, "", app.PictureDirectory(sessionID)))
 }
 
-// LinkedImage shows img from the URL remote, or else from the workspace file rel. The text view around it already names it by its alternative text.
-func LinkedImage(cx *core.Scope, app *state.AppState, img textview.Image, remote, rel string) core.Node {
-	ws := app.SelectedWorkspace()
+// LinkedImage shows img from the URL remote, or else from the file rel of the folder root. The text view around it already names it by its alternative text.
+func LinkedImage(cx *core.Scope, app *state.AppState, img textview.Image, remote, root, rel string) core.Node {
 	style := core.Style{MaxWidth: core.Pct(100), MaxHeight: core.Pt(420), CornerRadius: 6}
 	if remote != "" {
 		return core.Image{Source: core.ImageSource{URI: remote}, ResizeMode: core.Contain, Style: style.Merge(core.Style{Width: core.Pct(100), Height: core.Pt(240)})}
 	}
 	data := core.NewSignalFunc(cx, []byte(nil), nil)
 	failed := core.NewSignal(cx, false)
-	if ws != nil && rel != "" {
-		HostImageData(cx, app, ws.Cwd, rel, func(b []byte) {
+	if root != "" && rel != "" {
+		HostImageData(cx, app, root, rel, func(b []byte) {
 			if len(b) == 0 {
 				failed.Set(true)
 				return

@@ -94,3 +94,19 @@ func TestEachFuncWorkspaceRowO1Invalidation(t *testing.T) {
 		}
 	}
 }
+
+// TestSectionsNoticeUnmergedCommits has the daemon read a checkout again after a commit or a merge, which changes neither the record of the workspace nor its lines.
+func TestSectionsNoticeUnmergedCommits(t *testing.T) {
+	with := func(unmerged int, base string) []state.SidebarSection {
+		return []state.SidebarSection{{Workspaces: []protocol.Workspace{{ID: "w", CheckoutStatus: &protocol.CheckoutStatus{Unmerged: unmerged, BaseBranch: base}}}}}
+	}
+	if !SidebarSectionsEqual(with(2, "main"), with(2, "main")) {
+		t.Error("the same sections count as changed")
+	}
+	if SidebarSectionsEqual(with(0, "main"), with(2, "main")) {
+		t.Error("the row does not hear of commits that are not merged")
+	}
+	if SidebarSectionsEqual(with(2, "main"), with(2, "release")) {
+		t.Error("the row does not hear of another base branch")
+	}
+}

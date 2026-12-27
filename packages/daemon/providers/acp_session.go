@@ -320,7 +320,7 @@ type acpCall struct {
 	bestEffort bool
 }
 
-// acpSelectionCalls returns the requests that put the session on the requested mode, model and thinking level, using session/set_mode and session/set_model when the agent lists modes and models, and session/set_config_option for config-option based agents.
+// acpSelectionCalls returns the requests that put the session on the requested mode and model, using session/set_mode and session/set_model when the agent lists modes and models, and session/set_config_option for config-option based agents.
 func acpSelectionCalls(st *acpSessionState, providerSessionID string, req TurnRequest) []acpCall {
 	var calls []acpCall
 	if mode := req.heldMode(); mode != "" {
@@ -351,12 +351,19 @@ func acpSelectionCalls(st *acpSessionState, providerSessionID string, req TurnRe
 			calls = append(calls, acpCall{method: "session/set_model", params: map[string]any{"sessionId": providerSessionID, "modelId": req.Model}, bestEffort: true})
 		}
 	}
-	if req.ThinkingOption != "" {
-		if opt := st.selectOption("thought_level"); opt != nil && opt.hasValue(req.ThinkingOption) && opt.CurrentValue != req.ThinkingOption {
-			calls = append(calls, acpCall{method: "session/set_config_option", params: map[string]any{"sessionId": providerSessionID, "configId": opt.ID, "value": req.ThinkingOption}})
-		}
-	}
 	return calls
+}
+
+// acpThinkingCall returns the request that puts the session on a thinking level, nil when it has that one. refused says that the model does not have the level.
+func acpThinkingCall(st *acpSessionState, label, providerSessionID, level string) (step *acpCall, refused []string) {
+	opt := st.selectOption("thought_level")
+	if level == "" || opt == nil || opt.CurrentValue == level {
+		return nil, nil
+	}
+	if !opt.hasValue(level) {
+		return nil, []string{fmt.Sprintf("%s has no thinking level %s for this model and uses %s", label, level, opt.CurrentValue)}
+	}
+	return &acpCall{method: "session/set_config_option", params: map[string]any{"sessionId": providerSessionID, "configId": opt.ID, "value": level}}, nil
 }
 
 // parseACPPromptUsage reads the token counts in the answer to a prompt. The protocol counts cached input within inputTokens, so that inputTokens and outputTokens add up to totalTokens, as Gemini CLI does; OpenCode and older adapters send it beside them and add it to the total.

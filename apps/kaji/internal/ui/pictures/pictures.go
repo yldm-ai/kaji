@@ -217,17 +217,21 @@ func pinchable(cx *core.Scope, got *core.Signal[content], name func() string, ro
 
 // File is the picture file open in the editor. Its button shows it in the viewer with the other pictures of its folder.
 func File(cx *core.Scope, app *state.AppState) core.Node {
-	file := core.NewMemoFunc(cx, func() state.Picture {
+	type opened struct {
+		state.Picture
+		unreadable bool
+	}
+	file := core.NewMemoFunc(cx, func() opened {
 		t, _ := app.ActiveOpenFileTab()
-		return state.Picture{Name: path.Base(t.Path), Path: t.Path, Data: t.Data}
-	}, func(a, b state.Picture) bool {
+		return opened{state.Picture{Name: path.Base(t.Path), Path: t.Path, Data: t.Data}, len(t.Data) == 0 && (t.Data != nil || t.DataError != "")}
+	}, func(a, b opened) bool {
 		// The bytes of a file read again are other bytes, also where they say the same.
-		return a.Path == b.Path && len(a.Data) == len(b.Data) && (len(a.Data) == 0 || &a.Data[0] == &b.Data[0])
+		return a.Path == b.Path && a.unreadable == b.unreadable && len(a.Data) == len(b.Data) && (len(a.Data) == 0 || &a.Data[0] == &b.Data[0])
 	})
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		p := file.Get()
 		return core.Func(func(cx *core.Scope) core.Node {
-			got := core.NewSignalFunc(cx, content{}, nil)
+			got := core.NewSignalFunc(cx, content{failed: p.unreadable}, nil)
 			if len(p.Data) > 0 {
 				got.Set(contentOf(p.Data))
 			}

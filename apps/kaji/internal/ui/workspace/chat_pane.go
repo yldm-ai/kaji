@@ -40,7 +40,7 @@ func sentPicture(cx *core.Scope, app *state.AppState, sessionID string, att prot
 		LabelFunc: func() string { return PictureName(cx, att) },
 		OnPress:   func(core.PressEvent) { OpenSentPicture(app, sessionID, att) },
 		Style:     core.Style{CornerRadius: 8, Overflow: core.Hidden, FlexShrink: core.NoShrink},
-		Children:  []core.Node{HostImage(cx, app, att, core.Style{Width: core.Pt(120), Height: core.Pt(80)}, core.Cover)},
+		Children:  []core.Node{HostImage(cx, app, sessionID, att, core.Style{Width: core.Pt(120), Height: core.Pt(80)}, core.Cover)},
 	}
 }
 

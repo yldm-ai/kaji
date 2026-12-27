@@ -504,6 +504,24 @@ func (d *Daemon) handleBotsRPC(ctx context.Context, client *wsClient, sm protoco
 		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
 			out, err = rawJSONOKTrue, d.bots.DeleteConnector(req.ConnectorID)
 		}
+	case protocol.MsgBotChatListReq:
+		respType = protocol.MsgBotChatListResp
+		var req struct {
+			BotID string `json:"botId"`
+		}
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			var list []protocol.BotChat
+			list, err = d.bots.ListChats(req.BotID)
+			out = struct {
+				Chats []protocol.BotChat `json:"chats"`
+			}{Chats: list}
+		}
+	case protocol.MsgBotChatSendReq:
+		respType = protocol.MsgBotChatSendResp
+		var req protocol.BotChatSendRequest
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = rawJSONOKTrue, d.bots.WriteChat(ctx, req)
+		}
 
 	case protocol.MsgBotImportScanReq:
 		respType = protocol.MsgBotImportScanResp

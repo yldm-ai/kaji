@@ -440,7 +440,8 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 			p := app.ProviderByID(id)
 			return !settingUp.Get() && p != nil && p.Enabled && p.Status == protocol.ProviderStatusReady && app.Home.Config.Get().Provider == id
 		}
-		return true
+		// From the agents on every step needs the host.
+		return step.Get() != state.OnboardingProviders || !app.Home.Starting()
 	}
 	manageProviders := func() bool {
 		return managing.Get() && step.Get() == state.OnboardingProviders && app.ServerInfo.Get().Access.Allows(protocol.PermDaemonManage)
@@ -986,7 +987,19 @@ func onboardingProviders(cx *core.Scope, app *state.AppState, manage func(), con
 	canManage := func() bool { return app.ServerInfo.Get().Access.Allows(protocol.PermDaemonManage) }
 	return core.View{TestID: "onboarding-providers", Style: core.Style{Gap: 6}, Children: []core.Node{
 		core.Show{When: func() bool { return len(app.Providers.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
-			return theme.Textf(func() string { return locales.ShellOnboardNoAgents(cx) }, 13, ui.Regular, colors.Muted)
+			return core.Show{When: app.Home.Starting, Then: func(cx *core.Scope) core.Node { return shellkit.Starting(cx, app, colors.Muted) }, Else: func(cx *core.Scope) core.Node {
+				return core.Show{When: func() bool { return shellkit.ConnProblem(cx, app) == "" }, Then: func(cx *core.Scope) core.Node {
+					return theme.Textf(func() string { return locales.ShellOnboardNoAgents(cx) }, 13, ui.Regular, colors.Muted)
+				}, Else: func(cx *core.Scope) core.Node {
+					// Without its host the wizard has no agents to offer: it says why and how to bring the host back.
+					return core.View{TestID: "onboarding-host-problem", Style: core.Style{Gap: 8, AlignItems: core.AlignStart}, Children: []core.Node{
+						theme.Textf(func() string { return shellkit.ConnProblem(cx, app) }, 13, ui.Regular, colors.Danger),
+						motion.Action{TestID: "onboarding-host-retry", Variant: ui.ButtonOutline, Size: ui.SizeSmall,
+							TextFunc: func() string { label, _ := shellkit.ConnRemedy(cx, app); return label },
+							OnPress:  func() { _, run := shellkit.ConnRemedy(cx, app); run() }},
+					}}
+				}}
+			}}
 		}},
 		core.Each(app.AgentsToSetUp, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
 			func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {

@@ -1,0 +1,152 @@
+//go:build !js
+
+package bots
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+func oneChat(t *testing.T, f *groupFixture, b protocol.Bot) protocol.BotChat {
+	t.Helper()
+	chats, err := f.svc.ListChats(b.ID)
+	if err != nil || len(chats) != 1 {
+		t.Fatalf("chats = %+v, %v", chats, err)
+	}
+	return chats[0]
+}
+
+func TestBotWritesFirstOnlyWhereItMay(t *testing.T) {
+	tg := newFakeTelegram(t)
+	f, b, conn := telegramBot(t, tg, func(string) string { return "answer" }, protocol.BotConnector{})
+	f.svc.deps.RedactOutput = func(_, text string) string { return strings.ReplaceAll(text, "hunter2", "***") }
+	allowTelegram(t, f, b, "@user7")
+	tg.write(8, 8, "let me in")
+	tg.write(7, 7, "hello")
+	tg.answer(t)
+	c := oneChat(t, f, b)
+	if c.Name != "Person 7" || c.Group || c.Kind != protocol.BotConnectorTelegram || c.BotName != "Helper" || c.Address != conn.ID+":7" {
+		t.Errorf("chat = %+v", c)
+	}
+	if all, err := f.svc.ListChats(""); err != nil || len(all) != 1 {
+		t.Errorf("chats of all bots = %+v, %v", all, err)
+	}
+
+	send := func(address, text string, files ...protocol.BotChatFile) error {
+		return f.svc.WriteChat(t.Context(), protocol.BotChatSendRequest{Address: address, Text: text, Files: files})
+	}
+	if err := send(c.Address, "The build is done. hunter2", protocol.BotChatFile{Name: "../report.pdf", Data: []byte("%PDF-1.7")}); err != nil {
+		t.Fatal(err)
+	}
+	if m := tg.answer(t); m["method"] != "sendMessage" || m["chat_id"] != "7" || m["text"] != "The build is done. ***" {
+		t.Errorf("message = %v", m)
+	}
+	if m := tg.answer(t); m["method"] != "sendDocument" || m["file"] != "report.pdf" {
+		t.Errorf("file = %v", m)
+	}
+	for name, err := range map[string]error{
+		"a stranger":           send(conn.ID+":8", "hello"),
+		"another connector":    send("conn-none:7", "hello"),
+		"nothing":              send(c.Address, " "),
+		"a file with a secret": send(c.Address, "", protocol.BotChatFile{Name: "a.txt", Data: []byte("hunter2")}),
+		"an empty file":        send(c.Address, "", protocol.BotChatFile{Name: "a.txt"}),
+		"a file too large":     send(c.Address, "", protocol.BotChatFile{Name: "a.bin", Data: make([]byte, protocol.MaxBotChatFileBytes+1)}),
+	} {
+		if err == nil {
+			t.Errorf("%s was sent", name)
+		}
+	}
+	tg.silent(t)
+
+	rules, err := f.svc.ListAccessRules(b.ID)
+	if err != nil || len(rules) != 1 {
+		t.Fatalf("rules = %+v, %v", rules, err)
+	}
+	if err := f.svc.RemoveAccessRule(rules[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if chats, err := f.svc.ListChats(b.ID); err != nil || len(chats) != 0 {
+		t.Errorf("chats after the person was removed = %+v, %v", chats, err)
+	}
+	if err := send(c.Address, "still there?"); err == nil {
+		t.Error("the bot wrote to a person who may not ask any more")
+	}
+	tg.silent(t)
+	if err := f.svc.DeleteConnector(conn.ID); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := f.svc.deps.Store.ListBotChats(conn.ID, 10); err != nil || len(left) != 0 {
+		t.Errorf("chats of a deleted connector = %+v, %v", left, err)
+	}
+}
+
+func TestBotWritesFirstInAGroup(t *testing.T) {
+	tg := newFakeTelegram(t)
+	f, b, _ := telegramBot(t, tg, func(string) string { return "answer" }, protocol.BotConnector{})
+	allowTelegram(t, f, b, "7")
+	allowTelegram(t, f, b, "9")
+	for _, who := range []int64{7, 9} {
+		tg.write(who, -100, "@helper_bot what is new?")
+		tg.answer(t)
+	}
+	c := oneChat(t, f, b)
+	if c.Name != "Team" || !c.Group {
+		t.Errorf("chat = %+v", c)
+	}
+	if err := f.svc.WriteChat(t.Context(), protocol.BotChatSendRequest{Address: c.Address, Text: "Good morning"}); err != nil {
+		t.Fatal(err)
+	}
+	if m := tg.answer(t); m["chat_id"] != "-100" || m["reply_parameters"] != "" {
+		t.Errorf("message = %v", m)
+	}
+}
+
+func TestBotWritesFirstInAPluginChat(t *testing.T) {
+	p, f, b, conn := pluginBot(t, nil, func(string) string { return "answer" })
+	for _, chat := range []string{"qq-bridge:room:7", "other:room:8"} {
+		allowChat(t, f, b, protocol.BotConnectorPlugin, chat)
+	}
+	// Nobody wrote there yet, but the user named the chat.
+	c := oneChat(t, f, b)
+	if c.Name != "room:7" || c.AccountLabel != "QQ Bridge" {
+		t.Errorf("chat = %+v", c)
+	}
+	p.write(t, "room:7", "Ann", "hello")
+	p.answer(t)
+	if named := oneChat(t, f, b); named.Address != c.Address || named.Name != "Ann" {
+		t.Errorf("chat = %+v", named)
+	}
+
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, chatOutbox), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, chatOutbox, "a.png"), []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := protocol.SessionSnapshot{Cwd: dir}
+	err := f.svc.DeliverRun(t.Context(), c.Address, run, "Today: ![chart](outbox/a.png) [log](outbox/none.txt)")
+	if err == nil || !strings.Contains(err.Error(), "none.txt") {
+		t.Errorf("a missing file: %v", err)
+	}
+	for _, want := range []string{"Today:  log", "file a.png"} {
+		if got := p.answer(t); got != [2]string{"room:7", want} {
+			t.Errorf("answer = %q, want %q", got, want)
+		}
+	}
+	if err := f.svc.DeliverRun(t.Context(), c.Address, run, " "); err != nil {
+		t.Errorf("a run with nothing to say: %v", err)
+	}
+	conn.Enabled = false
+	if _, err := f.svc.UpsertConnector(conn); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.DeliverRun(t.Context(), c.Address, run, "late"); err == nil {
+		t.Error("a connector that is off took an answer")
+	}
+	p.silent(t)
+}
