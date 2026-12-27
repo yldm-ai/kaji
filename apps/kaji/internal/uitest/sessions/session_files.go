@@ -76,6 +76,10 @@ func SessionFiles(t *testing.T) {
 	app.WaitFor("id:editor-tab-plan.md", 5*time.Second)
 	app.WaitFor("text:/Three days in Kyoto/ >> nth=0", 5*time.Second)
 
+	// A window on a computer cannot be a phone.
+	if !fixture.Headless() {
+		return
+	}
 	phone := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
 	fixture.PressMobileTab(phone, "tab-spaces")
 	fixture.RevealRow(phone, res.Workspace.ID)

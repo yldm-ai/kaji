@@ -1569,7 +1569,7 @@ voiceStateListening:
 voiceListeningToast:
   message: "聞き取り中…マイクに向かって話してください"
 voiceDictationFallback:
-  message: "音声入力をオンにしましたが、この環境ではネイティブの音声認識を使えません"
+  message: "このデバイスでは音声認識を開始できません。「設定 > 音声」で「サーバー（Whisper）」を選ぶか、文字起こしの接続先を設定してください。"
 voiceAudioInvalid:
   message: "受信した音声データが無効です: {error}"
 voicePlaybackFailed:
@@ -2563,6 +2563,8 @@ cleanupKeepOpenPR:
   message: プルリクエストがオープン
 cleanupKeepUnpushed:
   message: 未プッシュのコミットあり
+cleanupKeepUnmerged:
+  message: マージされていないコミットあり
 cleanupKeepLocalFiles:
   message: メインのチェックアウトにないローカルファイルあり
 cleanupKeepNestedRepository:
@@ -9463,6 +9465,20 @@ settingsPlacementTaintsDetail:
   message: "これらをすべて許容する自動タスクだけがここで開始されます。カンマで区切ります。"
 settingsPlacementDefault:
   message: "既定"
+editorViewEdit:
+  message: "編集"
+documentFitWidth:
+  message: "幅に合わせる"
+documentPageFailed:
+  message: "このページは表示できません。"
+documentNeedsPassword:
+  message: "この文書を開くにはパスワードが必要です。"
+documentWrongPassword:
+  message: "パスワードが違います。もう一度お試しください。"
+documentDamaged:
+  message: "この文書は破損しています。"
+documentTooLarge:
+  message: "この文書は大きすぎて表示できません。"
 officeLoading:
   message: "文書を開いています…"
 officeProtected:

@@ -1606,7 +1606,7 @@ voiceStateListening:
 voiceListeningToast:
   message: "Listening… speak into your microphone"
 voiceDictationFallback:
-  message: "Voice dictation is on, but native speech recognition isn't available here"
+  message: "Speech recognition can't start on this device. Choose “Server (Whisper)” or set a speech to text address in Settings > Voice."
 voiceAudioInvalid:
   message: "Received invalid speech audio: {error}"
 voicePlaybackFailed:
@@ -2601,6 +2601,8 @@ cleanupKeepOpenPR:
   message: Pull request open
 cleanupKeepUnpushed:
   message: Unpushed commits
+cleanupKeepUnmerged:
+  message: Commits that were not merged
 cleanupKeepLocalFiles:
   message: Local files not in the main checkout
 cleanupKeepNestedRepository:
@@ -9633,6 +9635,20 @@ settingsPlacementTaintsDetail:
   message: "Only automatic tasks that tolerate all of these come here. Separate them with commas."
 settingsPlacementDefault:
   message: "Default"
+editorViewEdit:
+  message: "Edit"
+documentFitWidth:
+  message: "Fit width"
+documentPageFailed:
+  message: "This page can’t be shown."
+documentNeedsPassword:
+  message: "This document needs a password."
+documentWrongPassword:
+  message: "Wrong password. Try again."
+documentDamaged:
+  message: "This document is damaged."
+documentTooLarge:
+  message: "This document is too large to show."
 officeLoading:
   message: "Opening document…"
 officeProtected:

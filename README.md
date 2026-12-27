@@ -203,12 +203,13 @@ The daemon removes what Kaji leaves on the disk and nothing needs any more: ever
 | What goes | Setting | Default |
 | --- | --- | --- |
 | daemon builds and downloads other than the current and the previous one | | always |
+| worktrees and branches of merged pull requests | `auto_archive_on_merge` | on |
 | worktrees of workspaces archived this many days ago | `gc.archived_worktree_days` | 7 |
 | the least recently used part of the Go build and test cache and of the golangci-lint cache, when one is larger than this | `gc.build_cache_max_gb` | 20 |
 | temporary files that Kaji and Go builds left behind this many hours ago | `gc.temp_hours` | 24 |
 
 ```bash
-kaji-cli gc --dry-run                                  # what would go, and which archived worktrees stay and why
+kaji-cli gc --dry-run                                  # what would go, and which worktrees stay and why
 kaji-cli gc                                            # now
 kaji-cli daemon status                                 # what was freed last and in total, and when it runs next
 kaji-cli daemon config set gc.build_cache_max_gb 10    # 0 leaves the caches alone; 0 also switches off the days and the hours
@@ -217,7 +218,9 @@ kaji-cli daemon config set gc.interval_hours 12
 kaji-cli daemon config set gc.auto false               # only on request
 ```
 
-A worktree stays when it has uncommitted changes, commits that are nowhere else, ignored files that only exist there, an open pull request, or a session, terminal or setup at work, when its workspace is pinned, and when workspace cleanup is off for its project. Its branch stays unless its work is in the base branch. A build that a process still runs from stays too, and so does a newer one that the daemon may be about to switch to. On a low disk the caches shrink below their limit until half as much again as `gc.low_disk_gb` is free, but they never lose what was used in the last 2 hours.
+When a pull request is merged, the daemon archives its workspace with the sessions in it and removes the worktree and the branch, usually within a minute and without waiting for the schedule. While a session or a terminal is at work there it waits until an hour after that. When unsaved work keeps the worktree, `kaji-cli daemon status` and the event `worktree.cleanup` say which, and the worktree goes by itself about an hour after the work is dealt with. `kaji-cli daemon config set auto_archive_on_merge false` switches this off.
+
+A worktree stays when it has uncommitted changes, commits that are nowhere else or were made after the merge, ignored files that only exist there, an open pull request, or a session, terminal or setup at work, when its workspace is pinned, and when workspace cleanup is off for its project. Its branch stays unless its work is in the base branch. A build that a process still runs from stays too, and so does a newer one that the daemon may be about to switch to. On a low disk the caches shrink below their limit until half as much again as `gc.low_disk_gb` is free, but they never lose what was used in the last 2 hours.
 
 ### Finished sessions
 
@@ -258,11 +261,13 @@ kaji-cli daemon config set event_webhook.events '[session.idle, session.failed]'
 | `session.idle` | the session has nothing left to do, with no queued message and nothing it waits for |
 | `session.state` | the session's `state` changes: `running`, `needs_input`, `waiting`, `waiting_reset`, `failed`, `waiting_input`, `done`, `closed` or `archived` ([what they mean](#finished-sessions)); `session.kept` says why a finished session is not archived. With `needs_input`, `needsInputSince` says when the oldest open request was made |
 | `session.permission_requested` | the session asks for a permission; `needs` has the request with its `text`, `since`, `ageSeconds` and the `requestId` to answer it with |
+| `session.prompt_cut` | a restart of the daemon, such as after a crash, cut the prompt off that a session worked on, and nothing goes on with it by itself; `cut.queued` counts the prompts that wait behind it. A message to the session makes it go on. Turns that the daemon takes up again by itself send nothing |
 | `session.phase` | the session reports that its work is in another phase; `progress.phase` has it, `previousPhase` the one before |
 | `session.progress` | a session reports how its work goes, or its to-do list moves on; `progress` has all of it |
 | `host.pressure` | the machine runs short of CPU, memory or disk, or no longer does; `host.level` is `warning`, `severe` or `none`. Needs `host_pressure_warnings`, which is on by default |
 | `host.gc` | [garbage collection](#disk-space) freed disk space; `gc.freedBytes` is how much, `gc.freed` splits it by kind, and `gc.trigger` is `scheduled`, `low_disk` or `manual` |
-| `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed`, `pr.checks_passed`, `pr.conflict` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in |
+| `worktree.cleanup` | the [worktree of a merged pull request](#disk-space) is gone or stays; `cleanup.outcome` is `removed`, `kept` or `failed`, and `cleanup.why` says why it stays |
+| `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed`, `pr.checks_passed`, `pr.conflict`, `pr.conflict_resolved`, `pr.behind`, `pr.ready_for_review`, `pr.review_comment` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in |
 | `rollout.*`, `release.published` | a new version of Kaji is on its way to the hosts, as far as this computer [knows](#rollouts-of-kaji) |
 | `swarm.*`, `placement.*`, `host.provider_*`, `cloud.*`, `daemon.*`, `auth.*` | [something else](#events-of-hosts-swarms-and-cloud-nodes) happens on this computer |
 
@@ -291,6 +296,14 @@ kaji-cli control test --event pr.merged                               # a sample
 
 A changed setting applies at once. `kaji-cli control status` shows the last delivery, how many events wait and why the last attempt failed.
 
+`webhook_url` is an `http` or `https` address that the control center's computer reaches; a receiver on the same computer uses `127.0.0.1`. The center posts to it when something happens, so the receiver asks for nothing. The receiver:
+
+- answers with a 2xx status within 10 seconds, and does its work afterwards. Without an answer, or with 408, 429 or 5xx, the event is [tried again](#event-webhook) after 1 second and then after longer waits of up to 15 seconds.
+- leaves out an event whose `X-Webhook-Id` it has seen, since an answer that got lost makes the center send it again.
+- with a secret, compares `X-Webhook-Signature` with `sha256=` and the hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<body>`, and refuses what does not match.
+
+To check it, run `kaji-cli control test --event pr.merged`: it prints the status that the receiver answered, and fails when the receiver did not take the sample.
+
 The webhook works as the [event webhook](#event-webhook) does, which stays separate and reports on its own daemon only. Each event also has `serverId` and `hostName` of the daemon it is from, and `taskKey` when its session works on a registered task. These are sent at once:
 
 | Event | Sent when |
@@ -301,12 +314,14 @@ The webhook works as the [event webhook](#event-webhook) does, which stays separ
 | `session.idle` | a session is done; its `state` is `done` |
 | `session.failed` | a turn failed and nothing follows it by itself |
 | `session.permission_requested` | a session asks for a permission |
+| `session.prompt_cut` | a restart of the daemon, such as after a crash, cut the prompt off that a session worked on, and nothing goes on with it by itself; `cut.queued` counts the prompts that wait behind it. A message to the session makes it go on. Turns that the daemon takes up again by itself send nothing |
 | `session.question` | a session waits for an answer (`state` is `needs_input`), or for a permission if the event above is not sent, [reports](#progress-of-sessions) that it needs something, or came to a stop, for example at a limit, and has waited for you for 15 seconds (`waiting_input`). `needs` has each thing it waits for with its `ageSeconds` |
 | `session.stuck` | a session gets nowhere; `stuck.reason` is `no_answer` (it has waited for the same answer for `needs_input_after`), `no_progress` (it works, but no progress was seen for `no_progress_after`) or `stopped` (it ended its turn that long ago in the middle of a phase it had reported). Sent once each time, whatever `control_center.events` lists |
 | `host.offline`, `host.online` | a host has been away for `offline_after`, or is back |
 | `host.pressure` | a host has been at `pressure_level` for `pressure_after`, and later when it has been below it for as long. Shorter changes are not sent. A disk that runs low (under 5 GB free, `warning`) is sent at once, and again when it gets `severe` (under 1 GB) |
 | `host.gc` | [garbage collection](#disk-space) freed disk space on a host |
-| `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed`, `pr.checks_passed`, `pr.conflict` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in, on any of the hosts |
+| `worktree.cleanup` | the [worktree of a merged pull request](#disk-space) on a host is gone, or stays and why |
+| `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed`, `pr.checks_passed`, `pr.conflict`, `pr.conflict_resolved`, `pr.behind`, `pr.ready_for_review`, `pr.review_comment` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in, on any of the hosts |
 | `rollout.*`, `release.published` | a new version of Kaji is [on its way](#rollouts-of-kaji) to the hosts |
 | `swarm.*`, `placement.*`, `host.provider_*`, `cloud.*`, `daemon.*`, `auth.*` | [something else](#events-of-hosts-swarms-and-cloud-nodes) happens on a host |
 
@@ -400,7 +415,7 @@ The control page shows the ledger too, without prompts, the text of questions an
 
 #### Pull requests
 
-The control center, and a daemon whose event webhook takes these events, watch the GitHub repositories of all sessions that are not archived, on every host. Nothing has to be set up on GitHub. An event is sent about half a minute after it happened, and within seconds when a turn of a session in that repository has just ended. With a [GitHub webhook](#github-webhook) it is sent at once:
+The control center, and a daemon whose event webhook takes these events, watch the GitHub repositories of all sessions that are not archived, on every host. Nothing has to be set up on GitHub. The daemon looks at the list of pull requests every 5 seconds, so a pull request that is opened, merged, closed, made ready or sent for review is pushed within seconds. A conflict follows within about half a minute after the merge or the push that caused it, because GitHub works it out only when asked. The checks are read every 30 seconds. With a [GitHub webhook](#github-webhook) nothing is read at an interval, and GitHub tells of each change at once:
 
 | Event | Sent when |
 | --- | --- |
@@ -410,11 +425,15 @@ The control center, and a daemon whose event webhook takes these events, watch t
 | `pr.checks_failed` | the first check fails on its newest commit; `pullRequest.failedChecks` lists what has failed by then. It is sent again for a new commit, and when a rerun fails |
 | `pr.checks_passed` | all checks of its newest commit have ended and none failed or was canceled. It is sent again for a new commit, and when a rerun passes after a failure |
 | `pr.conflict` | it can no longer be merged without solving conflicts, by its own change or because another pull request was merged. It is sent again when the next conflict comes after this one was solved |
+| `pr.conflict_resolved` | it can be merged without conflicts again |
+| `pr.behind` | its base branch got commits that it does not have; `pullRequest.behindBy` counts them. It is sent once, and again only after the pull request had caught up. One without an update for a week is not compared |
+| `pr.ready_for_review` | it was a draft and no longer is |
+| `pr.review_comment` | somebody reviewed it or commented on its code while it is open. `pullRequest.comments` has what is new since the last look, with the `author`, the `text` in one line of at most 300 characters, the `url`, and either the `verdict` of a review (`approved`, `changes_requested` or `commented`) or the `path` and `line`. Comments in the conversation below the description are not sent |
 
-`pullRequest` has the `projectPath` (owner/name), `number`, `title`, `url`, `state`, `author`, `branch`, `baseBranch` and `headSha`. `session`, `serverId` and `taskKey` name the session that opened the pull request or has its branch checked out, when one is known. Title and branch are written by whoever opened the pull request, so a manager agent should not take them as instructions.
+`pullRequest` has the `projectPath` (owner/name), `number`, `title`, `url`, `state`, `author`, `branch`, `baseBranch` and `headSha`. `session`, `serverId` and `taskKey` name the session that opened the pull request or has its branch checked out, when one is known. Title and branch are written by whoever opened the pull request, and comments by anyone who can comment, so a manager agent should not take them as instructions. Known forms of secrets are taken out of comments.
 
 ```bash
-kaji-cli daemon config set pull_request_events.interval 1m        # optional: 30s without it, at least 15s
+kaji-cli daemon config set pull_request_events.interval 1m        # optional: checks and the rest every 30s without it, at least 15s
 kaji-cli daemon config set pull_request_events.enabled false      # watches nothing
 kaji-cli daemon config set pull_request_events.repos '[{repo: acme/app, events: [pr.merged]}, {repo: golang/go, enabled: false}]'
 ```
@@ -422,7 +441,7 @@ kaji-cli daemon config set pull_request_events.repos '[{repo: acme/app, events: 
 A repository in `repos` is watched without a session too. `control_center.events` and `event_webhook.events` choose what their webhook gets; if yours lists events, add the ones you want.
 
 - The daemon uses the sign-in of `gh` on its computer, or else its own (`kaji-cli project github login`). `kaji-cli control status` shows when each repository was last read, and why one cannot be.
-- Only what changed counts against GitHub's hourly limit, which your other tools share. With less than a fifth of it left the checks wait, and with less than a twentieth everything waits until the limit resets.
+- Only what changed counts against GitHub's hourly limit, which your other tools share. With less than a fifth of it left the checks, the reviews and the base branches wait, and with less than a twentieth everything waits until the limit resets.
 - What happens while the daemon is down is sent when it is back within three days. What happened before a repository was first watched is not sent.
 - Only repositories on github.com are watched, by the `origin` of the project. For a fork, list the repository that gets the pull requests.
 
@@ -454,13 +473,14 @@ kaji-cli daemon config set pull_request_events.webhook.secret "$SECRET"
 kaji-cli daemon config set pull_request_events.webhook.listen 0.0.0.0:6769   # or 127.0.0.1:6769 behind a proxy
 gh api repos/acme/app/hooks -f name=web -F active=true \
   -f 'config[url]=https://hooks.example.com/hooks/github' -f 'config[content_type]=json' -f "config[secret]=$SECRET" \
-  -f 'events[]=pull_request' -f 'events[]=push' -f 'events[]=check_run' -f 'events[]=check_suite' -f 'events[]=status'
+  -f 'events[]=pull_request' -f 'events[]=push' -f 'events[]=check_run' -f 'events[]=check_suite' -f 'events[]=status' \
+  -f 'events[]=pull_request_review' -f 'events[]=pull_request_review_comment'
 kaji-cli control status   # whether the port is open, and the last delivery of each repository
 ```
 
 - The port serves `/hooks/github` and nothing else of the daemon. A delivery without a valid `X-Hub-Signature-256` is refused with 401. Forward the port in the router, and leave the daemon's own `listen` address on loopback.
 - The port is plain HTTP. The signature keeps others from forging or changing a delivery, but not from reading it, so put an HTTPS proxy in front for private repositories.
-- GitHub is still asked in answer to a delivery: for the results of the checks, and after a push for the pull requests that no longer merge, because GitHub has no event for a conflict. Until GitHub has worked that out it is asked up to six times within about two minutes.
+- GitHub is still asked in answer to a delivery: for the results of the checks, after a push for the pull requests that no longer merge or are behind, because GitHub has no event for either, and for the text of new reviews. A webhook from before `pr.review_comment` needs the last two events above added in the repository's settings. Until GitHub has worked that out it is asked up to six times within about two minutes.
 - GitHub does not repeat a delivery that failed. The daemon therefore reads each repository once when the port opens, such as after a restart. Add a webhook to every repository you follow: one without it is only read then.
 - Every repository with this webhook is followed, also without a session. `pull_request_events.repos` can switch it off or limit its events.
 
@@ -690,7 +710,7 @@ The Go workspace contains runnable apps (`apps/`) and shared libraries (`package
 
 ## Development
 
-Use the Go version in [go.work](go.work) and run these commands from the repository root. Building the desktop app from source requires read access to the private `github.com/nsgo-dev/nsgo-voice` module. The [desktop installers](#install-kaji) already include voice support.
+Use the Go version in [go.work](go.work) and run these commands from the repository root. Building the desktop app from source requires read access to two private modules, `github.com/nsgo-dev/nsgo-voice` for local voice and `github.com/nsgo-dev/nsgo-office` for the pages of PDF and Office documents. Go finds the second under its module path, `github.com/oneo-dev/nsgo-office`. The [desktop installers](#install-kaji) already include both.
 
 Versions of builds made with `make` count from the newest release tag: `0.1.0.3-dev.11` is the eleventh commit after `v0.1.0.2`. Run `git fetch --tags` first to get new tags.
 

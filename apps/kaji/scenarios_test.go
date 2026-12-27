@@ -413,6 +413,7 @@ func TestKajiTableFiles(t *testing.T)                    { workspaces.TableFiles
 func TestKajiPhoneTableFile(t *testing.T)                { workspaces.PhoneTableFile(t) }
 func TestKajiMediaFiles(t *testing.T)                    { workspaces.MediaFiles(t) }
 func TestKajiMediaFilesPhone(t *testing.T)               { workspaces.MediaFilesPhone(t) }
+func TestKajiPDFPhone(t *testing.T)                      { workspaces.PDFPhone(t) }
 func TestKajiPhoneFilesAreReadOnly(t *testing.T)         { workspaces.PhoneFilesAreReadOnly(t) }
 func TestKajiPhoneFilesMergedFolders(t *testing.T)       { workspaces.PhoneFilesMergedFolders(t) }
 func TestKajiExplorerRenameKeepsTakenNames(t *testing.T) { workspaces.ExplorerRenameKeepsTakenNames(t) }
