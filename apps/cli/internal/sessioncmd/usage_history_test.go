@@ -19,6 +19,7 @@ func TestUsageHistoryTable(t *testing.T) {
 	}}
 	for by, want := range map[string]string{
 		"day":      "2026-02-28 2026-03-02",
+		"month":    "2026-02 2026-03",
 		"provider": "codex claude",
 		"model":    "codex/default claude/opus",
 		"project":  "app -",
