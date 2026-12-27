@@ -10,7 +10,7 @@ endif
 endif
 endif
 
-# The NSGo target of this machine, such as macos_arm64 or linux_x64; override with TARGET=windows_x64 or a comma-separated list.
+# The NSGo target of this machine, such as macos_arm64 or linux_x64; override with TARGET=web or a comma-separated list.
 TARGET ?= $(subst darwin,macos,$(shell go env GOOS))_$(subst amd64,x64,$(shell go env GOARCH))
 
 # Local builds carry a version after the newest release, the same in the app and its CLI: the app replaces a running daemon of another version.
