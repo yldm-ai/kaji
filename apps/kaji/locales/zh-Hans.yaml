@@ -3657,6 +3657,14 @@ swarmEnd:
   message: "结束蜂群"
 swarmEnding:
   message: "正在结束…"
+swarmEveryWorker:
+  message: "全部工作者"
+swarmMessageTo:
+  message: "消息发给谁"
+swarmMessage:
+  message: "给工作者发消息"
+swarmMessageYou:
+  message: "你"
 swarmEndTitle:
   message: "结束这个蜂群？"
 swarmEndMessage:

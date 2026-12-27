@@ -113,6 +113,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgSwarmStatusReq:              reqReadOrHub,
 	protocol.MsgSwarmEventsReq:              reqReadOrHub,
 	protocol.MsgSwarmEndReq:                 reqWorkspaceWrite,
+	protocol.MsgSwarmMessageReq:             reqWorkspaceWrite,
 	protocol.MsgArchiveFinishedSubagentsReq: reqWriteOrHub,
 
 	// Profiles, skills, providers

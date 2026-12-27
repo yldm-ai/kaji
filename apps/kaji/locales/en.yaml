@@ -3764,6 +3764,14 @@ swarmEnd:
   message: "End swarm"
 swarmEnding:
   message: "Ending…"
+swarmEveryWorker:
+  message: "All workers"
+swarmMessageTo:
+  message: "Who gets the message"
+swarmMessage:
+  message: "Message the workers"
+swarmMessageYou:
+  message: "You"
 swarmEndTitle:
   message: "End this swarm?"
 swarmEndMessage:

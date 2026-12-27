@@ -3,13 +3,15 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // handleSwarmRPC serves swarm.*.
-func (d *Daemon) handleSwarmRPC(client *wsClient, sm protocol.SessionMessage) bool {
+func (d *Daemon) handleSwarmRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgSwarmStatusReq:
 		d.sendSessionReply(client, protocol.MsgSwarmStatusResp, sm.RequestID, protocol.SwarmStatusResponse{Swarms: d.sessions.SwarmStatus()}, nil)
@@ -29,6 +31,17 @@ func (d *Daemon) handleSwarmRPC(client *wsClient, sm protocol.SessionMessage) bo
 			err = d.sessions.EndSwarm(req.SwarmID)
 		}
 		d.sendSessionReply(client, protocol.MsgSwarmEndResp, sm.RequestID, struct{}{}, err)
+	case protocol.MsgSwarmMessageReq:
+		var req protocol.SwarmMessageRequest
+		var res session.SwarmDelivery
+		err := json.Unmarshal(sm.Data, &req)
+		if err == nil {
+			if len(req.To) == 0 {
+				req.To = []string{protocol.SwarmAll}
+			}
+			res, err = d.sessions.TellSwarm(ctx, req.SwarmID, req.To, req.Text)
+		}
+		d.sendSessionReply(client, protocol.MsgSwarmMessageResp, sm.RequestID, protocol.SwarmMessageResponse{Told: res.Told, Later: res.Later, Missed: res.Missed}, err)
 	default:
 		return false
 	}

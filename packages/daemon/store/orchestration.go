@@ -50,6 +50,8 @@ type FinishSubscription struct {
 	// CostUSD is what a swarm worker cost, as last heard from its host or when it ended, and EarlierCostUSD what the attempts before it cost.
 	CostUSD        float64 `json:"costUsd,omitempty"`
 	EarlierCostUSD float64 `json:"earlierCostUsd,omitempty"`
+	// SwarmHeard is the ID of the last message to the swarm that was fetched from a worker on another host.
+	SwarmHeard int64 `json:"swarmHeard,omitempty"`
 }
 
 // SwarmTask is one part of a swarm's work.
@@ -104,6 +106,8 @@ type Swarm struct {
 	// Stop is the limit that ended it, at StoppedAt.
 	Stop      *protocol.TurnLimit `json:"stop,omitempty"`
 	StoppedAt *time.Time          `json:"stoppedAt,omitempty"`
+	// Messages are the last ones its members and the user sent.
+	Messages []protocol.SwarmMessage `json:"messages,omitempty"`
 }
 
 // RemoteChild locates a swarm worker on a connected host and the checkout its commits are brought back to.

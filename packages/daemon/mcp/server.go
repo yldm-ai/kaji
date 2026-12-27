@@ -131,6 +131,7 @@ type sessionCacheKey struct {
 	isAdvisor      bool
 	hasParent      bool
 	inSwarm        bool
+	swarmRelay     bool
 	canvasMode     uint8 // 0=none, 1=lead, 2=painter
 	hasBotID       bool
 	botRole        string
@@ -500,6 +501,7 @@ func (s *Server) callerToolNamesCacheKey(cfg protocol.DaemonConfig, callerID str
 		k.hasParent = snap.ParentSessionID != ""
 		if snap.Labels != nil {
 			k.inSwarm = snap.Labels[session.LabelSwarm] != ""
+			k.swarmRelay = snap.Labels[session.LabelSwarmRelay] != ""
 			if lead := snap.Labels[protocol.LabelCanvas]; lead != "" {
 				if lead == callerID {
 					k.canvasMode = 1
