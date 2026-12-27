@@ -5613,6 +5613,26 @@ goalTurnRowOf:
   message: "ゴールのターン {turn}/{max}"
 goalAchieved:
   message: "ゴール達成 · {count, plural, other {# ターン}} · {duration}"
+goalSet:
+  message: "ゴールを設定…"
+goalChange:
+  message: "ゴールを変更…"
+goalObjective:
+  message: "達成するまで続ける条件"
+goalObjectiveExample:
+  message: "テストが通り、リンターの警告がない"
+goalMaxTurns:
+  message: "停止するターン数"
+goalMaxTokens:
+  message: "停止するトークン数"
+goalNoLimit:
+  message: "制限なし"
+goalNoLimitHint:
+  message: "空欄は制限なし"
+goalStart:
+  message: "開始"
+goalSaveAndResume:
+  message: "保存して再開"
 goalNeedsSession:
   message: ゴールを設定するセッションを選択してください
 goalNoAttachments:
@@ -5645,8 +5665,6 @@ schedulesUntil:
   message: "終了条件"
 homeStartInPlace:
   message: "ワークツリーなしで開始"
-goalCommandUsage:
-  message: "/goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します"
 usageDurationDaysHours:
   message: "{days}日{hours}時間"
 usageDurationHoursMinutes:

@@ -484,6 +484,11 @@ func TestCLIAgentGoalShowAndInspect(t *testing.T) {
 	if err != nil || !strings.Contains(table, "please hang forever") {
 		t.Fatalf("inspect printed %q, %v", table, err)
 	}
+	f.fails("say what to change", "session", "goal", "change", id)
+	f.ok(&none, "session", "goal", "change", id, "--max-turns", "40", "--objective", "The tests pass and the linter is clean")
+	if g := none.Goal; g == nil || g.MaxTurns != 40 || g.Objective != "The tests pass and the linter is clean" {
+		t.Fatalf("the changed goal is %+v", g)
+	}
 	f.ok(nil, "session", "goal", "clear", id)
 	f.until("the goal turn to end", func() bool { return f.session(id).Status != protocol.SessionStatusRunning })
 

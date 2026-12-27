@@ -14,7 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// goalChip is the strip above the composer for a session with a goal: its status and objective, the turns, tokens and running time against the goal's limits, why it stopped, and the pause, resume and clear actions (Cindy's GoalIndicator).
+// goalChip is the strip above the composer for a session with a goal: its status and objective, the turns, tokens and running time against the goal's limits, why it stopped, and the pause, resume, change and clear actions (Cindy's GoalIndicator).
 func goalChip(cx *core.Scope, app *state.AppState, sessionID func() string) core.Node {
 	goal := func() *protocol.SessionGoal {
 		if ag := app.Session(sessionID()); ag != nil {
@@ -139,9 +139,16 @@ func goalChip(cx *core.Scope, app *state.AppState, sessionID func() string) core
 										Icon:     lucide.Play,
 										Variant:  ui.ButtonGhost,
 										Size:     ui.SizeSmall,
-										OnPress:  func() { app.SetSessionGoalPaused(sessionID(), false) },
+										OnPress:  func() { app.ResumeSessionGoal(sessionID()) },
 									}
 								},
+							},
+							motion.IconButton{
+								TestID:    "goal-change",
+								Icon:      lucide.Pencil,
+								Size:      24,
+								LabelFunc: func() string { return locales.GoalChange(cx) },
+								OnPress:   func() { app.OpenGoalDialog(sessionID(), "") },
 							},
 							motion.IconButton{
 								TestID:    "goal-clear",

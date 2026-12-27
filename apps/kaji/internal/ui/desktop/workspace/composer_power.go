@@ -11,12 +11,13 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
 // Composer power tools (T3 Code): Send's ▾ with the stash, the floating Quote button over a selected response, and the chips of quoted responses and files, review comments and session references.
 
-// composerSendMenu is Send's ▾: the alternate sends, start in the background from a new-session draft, send and start a new session from a session, and steer a running turn (T3 Code composer.sendBackground, composer.sendAndNewThread and composer.sendAlternate), stashing the draft and the stashed prompts to restore or delete (T3 Code ComposerStashMenu), improving the draft, the saved prompts to run, and More… for the rest of the composer's commands in the command center.
+// composerSendMenu is Send's ▾: the alternate sends, start in the background from a new-session draft, send and start a new session from a session, steer a running turn and give the session a goal (T3 Code composer.sendBackground, composer.sendAndNewThread and composer.sendAlternate), stashing the draft and the stashed prompts to restore or delete (T3 Code ComposerStashMenu), improving the draft, the saved prompts to run, and More… for the rest of the composer's commands in the command center.
 func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	open := core.NewSignal(cx, false)
@@ -79,6 +80,17 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 			sendLaterMenu(cx, app, empty, func() { open.Set(false) }),
+			core.Show{When: func() bool { return app.SelectedSession() != nil }, Then: func(cx *core.Scope) core.Node {
+				return motion.MenuItem{
+					TestID:   "composer-goal",
+					Icon:     lucide.Goal,
+					TextFunc: func() string { return workspace.GoalActionLabel(cx, app.SelectedSession()) },
+					OnSelect: func() {
+						open.Set(false)
+						app.OpenGoalDialog(app.SelectedSessionID.GetUntracked(), app.ComposerDraft.GetUntracked())
+					},
+				}
+			}},
 			motion.MenuItem{
 				TestID:   "composer-stash-prompt",
 				Icon:     lucide.Archive,

@@ -726,6 +726,9 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 				core.Show{When: func() bool { return app.SelectedSessionID.Get() != "" }, Then: func(*core.Scope) core.Node {
 					return phone.ActionRow{TestID: "composer-send-later", Icon: lucide.CalendarClock, Text: words(locales.ComposerSendLater), Disabled: empty, OnPress: leave(c.more, func() { c.later.Set(true) })}
 				}},
+				core.Show{When: func() bool { return app.SelectedSession() != nil }, Then: func(cx *core.Scope) core.Node {
+					return phone.ActionRow{TestID: "composer-goal", Icon: lucide.Goal, Text: func() string { return workspace.GoalActionLabel(cx, app.SelectedSession()) }, OnPress: leave(c.more, func() { app.OpenGoalDialog(app.SelectedSessionID.GetUntracked(), app.ComposerDraft.GetUntracked()) })}
+				}},
 				phone.ActionRow{TestID: "composer-stash-prompt", Icon: lucide.Archive, Text: words(locales.PhThreadStash), Disabled: empty, OnPress: leave(c.more, func() { app.Chat.StashComposer() })},
 				core.Show{When: app.Improver.Available, Then: func(*core.Scope) core.Node {
 					return phone.ActionRow{TestID: "composer-improve-prompt", Icon: lucide.WandSparkles, Text: words(locales.ImprovePrompt), Disabled: func() bool { return !app.Improver.Offered() }, OnPress: leave(c.more, app.Improver.Improve)}

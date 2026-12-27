@@ -68,6 +68,7 @@
 
 ### Chat
 
+- The menu beside Send, and the send options on the phone, set a goal that a session works toward until it is reached, with a limit of turns and tokens if you like. The pencil on the goal changes it, and a goal that stopped at its limit asks for a higher one and goes on.
 - Several messages sent into a running turn of an agent that takes none, such as Claude Code, now run in the order you sent them.
 - An OPENAI_API_KEY alone no longer makes OpenAI read replies aloud or speak in voice mode, so set the text to speech address in the voice settings if you want that; on a device without speech recognition of its own, dictation now uses whisper.cpp or the voice service set up on the host, or tells you where to choose one.
 - A press on a Mermaid diagram opens it large everywhere, and one that cannot be drawn shows its source from the left, as code does.

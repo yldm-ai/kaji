@@ -25,6 +25,7 @@ type Sheets struct {
 	ContextWindow   func(cx *core.Scope, app *state.AppState) core.Node
 	Diagnostics     func(cx *core.Scope, app *state.AppState) core.Node
 	DirtyClose      func(cx *core.Scope, app *state.AppState) core.Node
+	Goal            func(cx *core.Scope, form GoalForm) core.Node
 	ImportSession   func(cx *core.Scope, app *state.AppState) core.Node
 	LabelManager    func(cx *core.Scope, app *state.AppState, name, color *core.Signal[string], create func()) core.Node
 	Loop            func(cx *core.Scope, form LoopForm) core.Node

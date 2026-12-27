@@ -186,11 +186,6 @@ func decideGoal(g protocol.SessionGoal, o goalOutcome) (protocol.SessionGoal, bo
 	return next, !o.continues
 }
 
-// goalBudgetSpent reports whether the goal's turn or token limit leaves no room for another turn.
-func goalBudgetSpent(g protocol.SessionGoal) bool {
-	return (g.MaxTurns > 0 && g.Turns >= g.MaxTurns) || (g.BudgetTokens > 0 && g.TokensUsed >= g.BudgetTokens)
-}
-
 // SetGoal sets or replaces a session's goal and, when the session is free, starts its first goal turn. A turn already running is not judged against the new goal; the goal starts once it ends.
 func (m *Manager) SetGoal(req protocol.SessionGoalSetRequest) (protocol.SessionSnapshot, error) {
 	objective, err := protocol.NormalizeGoalObjective(req.Objective)
@@ -259,7 +254,7 @@ func (m *Manager) UpdateGoal(req protocol.SessionGoalUpdateRequest) (protocol.Se
 			}
 			next.Status = protocol.GoalPaused
 		case !*req.Paused && next.Status != protocol.GoalActive:
-			if goalBudgetSpent(next) {
+			if next.Spent() {
 				la.mu.Unlock()
 				return protocol.SessionSnapshot{}, errors.New("the goal used its turn limit or token budget; raise the limit to resume it")
 			}

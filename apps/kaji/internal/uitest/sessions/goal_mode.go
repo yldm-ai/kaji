@@ -129,4 +129,40 @@ func GoalModeChip(t *testing.T) {
 	app.WaitUntil(5*time.Second, idle)
 	app.Settle()
 	app.Screenshot("goal-mode/04-goal-achieved")
+
+	// The menu beside Send opens the dialog with the text of the composer. At its limit the goal stops, and Resume asks for a higher one before it goes on.
+	app.Type("id:session-composer", "Make the formatter tests pass")
+	app.Press("id:composer-send-options")
+	app.WaitFor("id:composer-goal >> text:Set a goal…", 3*time.Second)
+	app.Press("id:composer-goal")
+	app.WaitFor("id:goal-dialog", 3*time.Second)
+	if got := app.Find("id:goal-objective").Text; got != "Make the formatter tests pass" {
+		t.Fatalf("the dialog starts with %q", got)
+	}
+	app.Type("id:goal-turns", "x")
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:goal-start").Props.Disabled })
+	app.Clear("id:goal-turns")
+	app.Type("id:goal-turns", "1")
+	app.Settle()
+	app.Screenshot("goal-mode/05-dialog")
+	app.Press("id:goal-start")
+	app.WaitForGone("id:goal-dialog", 5*time.Second)
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:session-composer-input").Text == "" })
+	app.WaitFor("id:tray-goal", 5*time.Second)
+	app.Press("id:tray-goal")
+	app.WaitUntil(10*time.Second, func() bool { return status() == "Goal limit reached" })
+	app.Press("id:goal-resume")
+	app.WaitFor("id:goal-so-far >> text:/^Turn 1\\/1/", 3*time.Second)
+	if got := app.Find("id:goal-start").Text; got != "Save and resume" {
+		t.Fatalf("the button says %q", got)
+	}
+	app.Clear("id:goal-turns")
+	app.Type("id:goal-turns", "9")
+	app.Settle()
+	app.Screenshot("goal-mode/06-raise-the-limit")
+	app.Press("id:goal-start")
+	app.WaitForGone("id:goal-dialog", 5*time.Second)
+	app.WaitForGone("id:goal-chip", 10*time.Second)
+	app.WaitUntil(5*time.Second, idle)
+	app.WaitUntil(3*time.Second, func() bool { return len(app.Query("id:goal-achieved")) == 2 })
 }

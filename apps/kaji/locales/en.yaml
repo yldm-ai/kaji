@@ -5732,6 +5732,30 @@ goalTurnRowOf:
   message: "Goal turn {turn}/{max}"
 goalAchieved:
   message: "Goal achieved · {count, plural, one {# turn} other {# turns}} · {duration}"
+goalSet:
+  message: "Set a goal…"
+  description: "Send menu and phone: opens the dialog that gives the session a goal it keeps working toward."
+goalChange:
+  message: "Change goal…"
+goalObjective:
+  message: "Work until"
+  description: "Field of the goal dialog: the condition the session works toward, turn after turn."
+goalObjectiveExample:
+  message: "The tests pass and the linter is clean"
+  description: "Example of a condition in an empty field."
+goalMaxTurns:
+  message: "Stop after turns"
+goalMaxTokens:
+  message: "Stop after tokens"
+goalNoLimit:
+  message: "No limit"
+goalNoLimitHint:
+  message: "Empty means no limit"
+goalStart:
+  message: "Start"
+goalSaveAndResume:
+  message: "Save and resume"
+  description: "Button of the goal dialog for a goal that stopped at its limit."
 goalNeedsSession:
   message: Select a session to give it a goal
 goalNoAttachments:
@@ -5774,8 +5798,6 @@ schedulesUntil:
 homeStartInPlace:
   message: "Start without a worktree"
   description: "Beside Try again when the worktree of a new task could not be made: the task then works in the folder of the project itself."
-goalCommandUsage:
-  message: "/goal <objective> sets a goal; /goal pause, resume or clear controls it"
 usageDurationDaysHours:
   message: "{days}d {hours}h"
 usageDurationHoursMinutes:

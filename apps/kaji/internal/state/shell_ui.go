@@ -160,6 +160,8 @@ type ShellUIState struct {
 	SendLaterSession *core.Signal[string]
 	// LoopDraft is the loop the open dialog sets up, its SessionID "" while the dialog is closed.
 	LoopDraft *core.Signal[LoopDraft]
+	// GoalDraft is the goal the open dialog sets or changes, its SessionID "" while the dialog is closed.
+	GoalDraft *core.Signal[GoalDraft]
 	// SidebarFrozen is the sidebar layout held while a FreezeReason is on (FreezeSidebar), nil otherwise; freezeHeld is the reasons on, and frozenView what the sidebar showed when the layout was taken (sidebarView).
 	SidebarFrozen *core.Signal[[]SidebarSection]
 	freezeHeld    FreezeReason
@@ -265,6 +267,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		SnoozeCustomWS:            core.NewSignal(cx, ""),
 		SendLaterSession:          core.NewSignal(cx, ""),
 		LoopDraft:                 core.NewSignal(cx, LoopDraft{}),
+		GoalDraft:                 core.NewSignal(cx, GoalDraft{}),
 		FocusAttentionSlot:        core.NewSignal(cx, false),
 		FocusComposer:             core.NewSignal(cx, false),
 		StepPrompt:                core.NewSignal(cx, PromptStep{}),

@@ -69,6 +69,11 @@ type SessionGoal struct {
 	RunID string `json:"runId,omitempty"`
 }
 
+// Spent reports whether the goal's turn or token limit leaves no room for another turn.
+func (g SessionGoal) Spent() bool {
+	return (g.MaxTurns > 0 && g.Turns >= g.MaxTurns) || (g.BudgetTokens > 0 && g.TokensUsed >= g.BudgetTokens)
+}
+
 // TimelineGoal details a goal timeline row: the goal turn a TimelineGoalTurn row starts, or the summary a TimelineGoalAchieved divider records.
 type TimelineGoal struct {
 	Objective string `json:"objective,omitempty"`

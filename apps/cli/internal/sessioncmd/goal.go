@@ -4,6 +4,7 @@ package sessioncmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -13,10 +14,10 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// newSessionGoalCmd groups the goal mode commands: show, set an objective a session keeps working toward, pause, resume or clear it.
+// newSessionGoalCmd groups the goal mode commands: show, set an objective a session keeps working toward, change it or its limits, pause, resume or clear it.
 func newSessionGoalCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "goal", Short: "Keep a session working toward an objective until it is verifiably done"}
-	cmd.AddCommand(newGoalShowCmd(), newGoalSetCmd(), newGoalPausedCmd("pause", true), newGoalPausedCmd("resume", false), newGoalClearCmd())
+	cmd.AddCommand(newGoalShowCmd(), newGoalSetCmd(), newGoalChangeCmd(), newGoalPausedCmd("pause", true), newGoalPausedCmd("resume", false), newGoalClearCmd())
 	return cmd
 }
 
@@ -54,6 +55,48 @@ func newGoalSetCmd() *cobra.Command {
 	cmd.Flags().IntVar(&maxTurns, "max-turns", 0, "Stop after this many goal turns (0: no limit)")
 	cmd.Flags().IntVar(&budgetTokens, "budget-tokens", 0, "Stop once the goal turns used this many input and output tokens (0: no limit)")
 	cmd.Flags().IntVar(&noProgress, "no-progress-limit", 0, "Pause after this many consecutive goal turns without a tool call or verdict (0: no limit)")
+	return cmd
+}
+
+func newGoalChangeCmd() *cobra.Command {
+	var (
+		objective                          string
+		maxTurns, budgetTokens, noProgress int
+		resume                             bool
+	)
+	cmd := &cobra.Command{
+		Use:   "change <session-id>",
+		Short: "Change the objective or the limits of a session's goal, keeping its turns and tokens so far",
+		Example: `  kaji session goal change se-1 --max-turns 40 --resume
+  kaji session goal change se-1 --objective "The tests pass and the linter is clean"`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			var req protocol.SessionGoalUpdateRequest
+			for name, set := range map[string]func(){
+				"objective":         func() { req.Objective = &objective },
+				"max-turns":         func() { req.MaxTurns = &maxTurns },
+				"budget-tokens":     func() { req.BudgetTokens = &budgetTokens },
+				"no-progress-limit": func() { req.NoProgressLimit = &noProgress },
+				"resume":            func() { paused := !resume; req.Paused = &paused },
+			} {
+				if cmd.Flags().Changed(name) {
+					set()
+				}
+			}
+			if req == (protocol.SessionGoalUpdateRequest{}) {
+				return errors.New("say what to change: --objective, --max-turns, --budget-tokens, --no-progress-limit or --resume")
+			}
+			return runGoalCmd(args[0], func(ctx context.Context, cl *client.Client, sessionID string) (protocol.SessionSnapshot, error) {
+				req.SessionID = sessionID
+				return cl.UpdateSessionGoal(ctx, req)
+			})
+		},
+	}
+	cmd.Flags().StringVar(&objective, "objective", "", "What the session works toward")
+	cmd.Flags().IntVar(&maxTurns, "max-turns", 0, "Stop after this many goal turns, counted from the start of the goal (0: no limit)")
+	cmd.Flags().IntVar(&budgetTokens, "budget-tokens", 0, "Stop once the goal turns used this many input and output tokens (0: no limit)")
+	cmd.Flags().IntVar(&noProgress, "no-progress-limit", 0, "Pause after this many consecutive goal turns without a tool call or verdict (0: no limit)")
+	cmd.Flags().BoolVar(&resume, "resume", false, "Also continue a goal that stopped, such as one at its limit")
 	return cmd
 }
 

@@ -5613,6 +5613,26 @@ goalTurnRowOf:
   message: "目标第 {turn}/{max} 轮"
 goalAchieved:
   message: "目标已达成 · {count, plural, other {# 轮}} · {duration}"
+goalSet:
+  message: "设置目标…"
+goalChange:
+  message: "修改目标…"
+goalObjective:
+  message: "持续工作直到"
+goalObjectiveExample:
+  message: "测试全部通过，并且没有 lint 警告"
+goalMaxTurns:
+  message: "回合上限"
+goalMaxTokens:
+  message: "token 上限"
+goalNoLimit:
+  message: "不限"
+goalNoLimitHint:
+  message: "留空表示不限"
+goalStart:
+  message: "开始"
+goalSaveAndResume:
+  message: "保存并继续"
 goalNeedsSession:
   message: 先选择一个会话再设置目标
 goalNoAttachments:
@@ -5645,8 +5665,6 @@ schedulesUntil:
   message: "结束条件"
 homeStartInPlace:
   message: "不用 worktree 启动"
-goalCommandUsage:
-  message: "/goal <目标> 设置目标；/goal pause、resume 或 clear 控制目标"
 usageDurationDaysHours:
   message: "{days}天{hours}小时"
 usageDurationHoursMinutes:
