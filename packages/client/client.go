@@ -615,7 +615,7 @@ func (pe *pooledClientEncoder) writeCompactValue(v any) error {
 	case protocol.RemoteDesktopInput:
 		return pe.writeRemoteDesktopInput(tv)
 	case protocol.FetchTimelineRequest:
-		if tv.Cursor == nil {
+		if tv.Cursor == nil && tv.Find == "" {
 			return pe.writeFetchTimelineReq(tv)
 		}
 	case map[string]string:

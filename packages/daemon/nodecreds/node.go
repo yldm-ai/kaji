@@ -93,7 +93,12 @@ type held struct {
 	EveryAPI string            `json:"everyapi,omitempty"`
 	Repos    []string          `json:"repos,omitempty"`
 	Files    map[string]string `json:"files,omitempty"`
+	// Writing has the hash of a file, or of the key at everyAPIEntry, that is about to be written. After a stop it tells that the file is Kaji's.
+	Writing map[string]string `json:"writing,omitempty"`
 }
+
+// everyAPIEntry stands for the sign-in of the everyapi CLI in held.Writing. It is no path that ValidNodeFile accepts.
+const everyAPIEntry = ""
 
 func NewNode(o NodeOptions) *Node {
 	if o.Install == nil {
@@ -128,7 +133,55 @@ func (n *Node) load() (held, error) {
 	if err != nil {
 		return h, err
 	}
-	return h, json.Unmarshal(b, &h)
+	if err := json.Unmarshal(b, &h); err != nil {
+		return h, err
+	}
+	n.settle(&h)
+	return h, nil
+}
+
+// settle takes over what was written before a stop. What was not written yet is as it was before.
+func (n *Node) settle(h *held) {
+	for entry, sum := range h.Writing {
+		if entry == everyAPIEntry {
+			now := *h
+			now.EveryAPI = sum
+			if key, own, err := n.everyAPI(now); err == nil && key != "" && !own {
+				h.EveryAPI = sum
+			}
+		} else if b, err := os.ReadFile(n.path(entry)); err == nil && hash(string(b)) == sum {
+			h.wrote(entry, sum)
+		}
+	}
+	h.Writing = nil
+}
+
+func (h *held) wrote(entry, sum string) {
+	if entry == everyAPIEntry {
+		h.EveryAPI = sum
+		return
+	}
+	if h.Files == nil {
+		h.Files = map[string]string{}
+	}
+	h.Files[entry] = sum
+}
+
+// write writes a file of Kaji's and records it. The record is announced first, because a file that no state knows would count as the user's.
+func (n *Node) write(h *held, entry, sum, path string, content []byte) error {
+	h.Writing = map[string]string{entry: sum}
+	if err := n.save(*h); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	if err := config.WriteFileAtomic(path, content, 0o600); err != nil {
+		return err
+	}
+	h.wrote(entry, sum)
+	h.Writing = nil
+	return n.save(*h)
 }
 
 func (n *Node) save(h held) error {
@@ -326,15 +379,7 @@ func (n *Node) Install(ctx context.Context, req protocol.NodeInstallRequest) err
 		if n.o.Mask != nil {
 			n.o.Mask("EVERYAPI_NODE_KEY", k.Key)
 		}
-		if err := os.MkdirAll(filepath.Dir(n.o.EveryAPIFile), 0o700); err != nil {
-			return err
-		}
-		if err := config.WriteFileAtomic(n.o.EveryAPIFile, b, 0o600); err != nil {
-			return err
-		}
-		h.EveryAPI = hash(k.Key)
-		// Saved at once: a file that no state knows would count as the user's.
-		if err := n.save(h); err != nil {
+		if err := n.write(&h, everyAPIEntry, hash(k.Key), n.o.EveryAPIFile, b); err != nil {
 			return err
 		}
 	}
@@ -347,17 +392,7 @@ func (n *Node) Install(ctx context.Context, req protocol.NodeInstallRequest) err
 		if err == nil && hash(string(old)) != h.Files[f.Path] || err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("%s on this computer is not from Kaji, so it stays as it is", f.Path)
 		}
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			return err
-		}
-		if err := config.WriteFileAtomic(path, []byte(f.Content), 0o600); err != nil {
-			return err
-		}
-		if h.Files == nil {
-			h.Files = map[string]string{}
-		}
-		h.Files[f.Path] = hash(f.Content)
-		if err := n.save(h); err != nil {
+		if err := n.write(&h, f.Path, hash(f.Content), path, []byte(f.Content)); err != nil {
 			return err
 		}
 	}

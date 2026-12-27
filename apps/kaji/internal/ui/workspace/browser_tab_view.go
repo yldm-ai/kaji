@@ -38,9 +38,11 @@ func BrowserTabLayer(cx *core.Scope, app *state.AppState, id string, hooks Brows
 	}
 	webView := func(cx *core.Scope, mobile bool) core.Node {
 		cx.Cleanup(func() { br.EndDownloads(id) })
+		profile := core.Untracked(cx, tab).Profile
 		return core.WebView{
 			TestID:                          "browser-webview-" + id,
-			DataStore:                       core.Untracked(cx, tab).Profile,
+			DataStore:                       profile,
+			Proxy:                           br.WebProxy(profile),
 			Ref:                             ref,
 			Mobile:                          mobile,
 			MessageOrigins:                  []string{"*"},

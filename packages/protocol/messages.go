@@ -362,6 +362,8 @@ type FetchTimelineRequest struct {
 	Cursor         *TimelineCursor   `json:"cursor,omitempty"`
 	// WholeTurns extends tail and before pages back to the start of the oldest turn they touch.
 	WholeTurns bool `json:"wholeTurns,omitempty"`
+	// Find makes a before page reach back to the latest message before the cursor that holds this text, which FetchTimelineResponse.FoundSequence names. When no message does, the page has no rows.
+	Find string `json:"find,omitempty"`
 }
 
 type FetchTimelineResponse struct {
@@ -381,6 +383,8 @@ type FetchTimelineResponse struct {
 	HasNewer    bool            `json:"hasNewer,omitempty"`
 	// RetiredSequences names the rows an after page takes back from a client that missed the event saying so: every one of this epoch, wherever the cursor is.
 	RetiredSequences []int64 `json:"retiredSequences,omitempty"`
+	// FoundSequence is the message that FetchTimelineRequest.Find asked for. A page that could not hold all rows up to it begins after it, and the next one goes on.
+	FoundSequence int64 `json:"foundSequence,omitempty"`
 }
 
 type RewindSessionRequest struct {

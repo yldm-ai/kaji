@@ -171,6 +171,13 @@ func (s *Service) Close() {
 
 func (s *Service) backgroundLoop() {
 	defer close(s.doneCh)
+	// A check that waits for its session must not hold up the end of the daemon.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		<-s.stopCh
+		cancel()
+	}()
 	ticker := time.NewTicker(10 * time.Minute)
 	defer ticker.Stop()
 	sweep := time.NewTicker(30 * time.Second)
@@ -203,12 +210,12 @@ func (s *Service) backgroundLoop() {
 			// The settings can switch bots off as a whole.
 			s.syncChats()
 		case now := <-ticker.C:
-			s.runPeriodicChecks(now)
+			s.runPeriodicChecks(ctx, now)
 		}
 	}
 }
 
-func (s *Service) runPeriodicChecks(now time.Time) {
+func (s *Service) runPeriodicChecks(ctx context.Context, now time.Time) {
 	if !s.botsEnabled() {
 		return
 	}
@@ -223,7 +230,7 @@ func (s *Service) runPeriodicChecks(now time.Time) {
 		if b.LookAroundEnabled && b.LookAroundHours > 0 && isWeekdayWorkHour(now) {
 			due := b.LastLookAroundAt == nil || now.Sub(*b.LastLookAroundAt) >= time.Duration(b.LookAroundHours)*time.Hour
 			if due {
-				_, _ = s.RunLookAround(context.Background(), b.ID)
+				_, _ = s.RunLookAround(ctx, b.ID)
 			}
 		}
 		if b.MemoryUpkeep != "" && b.MemoryUpkeep != protocol.BotMemoryUpkeepOff {
@@ -233,7 +240,7 @@ func (s *Service) runPeriodicChecks(now time.Time) {
 			}
 			due := b.LastMemoryUpkeepAt == nil || now.Sub(*b.LastMemoryUpkeepAt) >= minGap
 			if due && now.Hour() >= 3 {
-				_, _ = s.RunMemoryUpkeep(context.Background(), b.ID)
+				_, _ = s.RunMemoryUpkeep(ctx, b.ID)
 			}
 		}
 	}

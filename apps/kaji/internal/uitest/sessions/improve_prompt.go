@@ -26,6 +26,8 @@ const (
 
 // copywriter is a session, and the model that writes its prompts anew. A value in answers lets an answer through; an error fails it. Every other prompt goes to sent.
 type copywriter struct {
+	// asked gets a value for every draft that reaches the model, which then waits for answers.
+	asked   chan struct{}
 	answers chan error
 	sent    chan string
 }
@@ -50,6 +52,7 @@ func (copywriter) ListProviderSessions(context.Context, string) ([]protocol.Prov
 func (p copywriter) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
 	reply := "Done."
 	if strings.Contains(req.Prompt, "Return JSON only with a single field 'prompt'.") {
+		p.asked <- struct{}{}
 		select {
 		case err := <-p.answers:
 			if err != nil {
@@ -72,7 +75,7 @@ func (p copywriter) RunTurn(ctx context.Context, req providers.TurnRequest, sink
 
 // ImprovePrompt covers the draft that the metadata model writes anew: it is asked on request, the draft waits in the composer, one press brings the user's words back, typing wins over the answer, and nothing is sent by itself.
 func ImprovePrompt(t *testing.T) {
-	model := copywriter{answers: make(chan error, 1), sent: make(chan string, 4)}
+	model := copywriter{asked: make(chan struct{}, 8), answers: make(chan error, 1), sent: make(chan string, 4)}
 	d, err := server.Start(server.Options{HomeDir: seedRecapHome(t), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{model}})
 	if err != nil {
 		t.Fatal(err)
@@ -108,12 +111,22 @@ func ImprovePrompt(t *testing.T) {
 	composer(app, hastyPrompt)
 	app.Settle()
 	app.Screenshot("improve-prompt/draft")
+	// A request given up before it is sent never reaches the model, so what follows starts once the model has it.
+	reached := func() {
+		t.Helper()
+		select {
+		case <-model.asked:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the model was not asked")
+		}
+	}
 	improve := func() {
 		t.Helper()
 		app.Press("id:composer-send-options")
 		app.WaitFor("id:composer-improve-prompt", 3*time.Second)
 		app.Press("id:composer-improve-prompt")
 		app.WaitFor("text:Improving the prompt…", 3*time.Second)
+		reached()
 	}
 	app.Press("id:composer-send-options")
 	app.WaitFor("id:composer-improve-prompt", 3*time.Second)

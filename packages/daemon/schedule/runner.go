@@ -235,17 +235,16 @@ func (r *Runner) Close() {
 	<-ctx.Done()
 }
 
-// recoverLocked keeps the runs whose session's turn outlived the previous daemon (see ResumeRuns), marks the others it left running as interrupted and completes schedules whose target or limits are gone.
+// recoverLocked keeps the runs whose session goes on with its work (see ResumeRuns): its turn outlived the previous daemon or is continued by this one, or it waits for its usage limit to reset. It marks the other runs that were left running as interrupted and completes schedules whose target or limits are gone.
 func (r *Runner) recoverLocked(sc protocol.Schedule) protocol.Schedule {
 	// A run that may have done its work is not started a second time.
-	interruptedOnce := false
+	interruptedOnce, changed := false, false
 	if runs, err := r.store.ListScheduleRuns(sc.ID, 20); err == nil {
 		for _, run := range runs {
 			if run.Status != protocol.ScheduleRunRunning {
 				continue
 			}
-			// The session manager settled every turn that ended with the previous daemon, so a running session is still at this run's turn.
-			if ag, ok := r.sessions.Get(run.SessionID); ok && ag.Status == protocol.SessionStatusRunning && r.inflight[sc.ID] == nil {
+			if r.inflight[sc.ID] == nil && r.sessions.GoesOn(run.SessionID) {
 				r.inflight[sc.ID] = &inflightRun{runID: run.ID, sessionID: run.SessionID, phase: protocol.ScheduleRunPhaseRunning, startedAt: run.StartedAt}
 				resumed := sc
 				resumed.Silent = run.Silent
@@ -258,24 +257,24 @@ func (r *Runner) recoverLocked(sc protocol.Schedule) protocol.Schedule {
 			run.FinishedAt = &fin
 			_ = r.store.SaveScheduleRun(run)
 			interruptedOnce = interruptedOnce || r.ranOnce(sc, run)
+			if started := run.StartedAt; sc.LastRunAt == nil || !started.Before(*sc.LastRunAt) {
+				sc.LastRunAt, sc.LastStatus, changed = &started, run.Status, true
+			}
 			if run.Silent && run.SessionID != "" {
 				_, _ = r.sessions.EndSilentRun(run.SessionID, run.ID, false)
 			}
 		}
 	}
-	if sc.Completed {
-		return sc
-	}
-	complete := interruptedOnce || r.shouldComplete(sc)
-	if sc.TargetsSession() {
+	complete := !sc.Completed && (interruptedOnce || r.shouldComplete(sc))
+	if !sc.Completed && sc.TargetsSession() {
 		if snap, ok := r.sessions.Get(sc.TargetSessionID); ok && snap.Archived || r.sessions.Gone(sc.TargetSessionID) {
 			complete = true
 		}
 	}
-	if !complete {
+	if !complete && !changed {
 		return sc
 	}
-	sc.Completed = true
+	sc.Completed = sc.Completed || complete
 	if saved, err := r.store.SaveSchedule(sc); err == nil {
 		return saved
 	}
@@ -1361,8 +1360,10 @@ func (r *Runner) launchNewSession(sc protocol.Schedule, run *protocol.ScheduleRu
 	return ag.ID, nil
 }
 
-// await waits for the run's turn; on daemon shutdown the run is left "running", and the next daemon waits on if the turn outlived this one (see recoverLocked). A turn stopped by its account usage limit is waiting, not failed: the run follows the continuation at reset, and fails only if the continuation is canceled. A turn the stall watchdog stopped (after the schedules stall limit without progress) fails the run, which releases its slot. So does a turn someone stopped or interrupted, whose session is kept because its work is not done.
+// await waits for the run's turn; on daemon shutdown the run is left "running", and the next daemon waits on if the session goes on (see recoverLocked). A turn stopped by its account usage limit is waiting, not failed: the run follows the continuation at reset, and fails only if the continuation is canceled. A turn the stall watchdog stopped (after the schedules stall limit without progress) fails the run, which releases its slot. So does a turn someone stopped or interrupted, whose session is kept because its work is not done.
 func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops WorkspaceOps) {
+	// The time limit stops a turn, so it waits for the one that a restart holds up.
+	_ = r.sessions.WaitForRestart(r.ctx, run.SessionID)
 	overdue := func() bool { return false }
 	if limit := sc.TimeLimit(); limit > 0 {
 		var stopped atomic.Bool
@@ -1371,15 +1372,12 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 		t := time.AfterFunc(max(0, limit-r.now().Sub(run.StartedAt)), func() {
 			if r.ctx.Err() == nil {
 				stopped.Store(true)
-				r.stopRun(run.SessionID)
+				r.sessions.StopWork(run.SessionID)
 			}
 		})
 		defer t.Stop()
 	}
-	waitRes, err := r.sessions.WaitForFinish(r.ctx, run.SessionID)
-	for err == nil && waitRes.Session.Status == protocol.SessionStatusError && r.sessions.WaitForResume(r.ctx, run.SessionID) {
-		waitRes, err = r.sessions.WaitForFinish(r.ctx, run.SessionID)
-	}
+	waitRes, err := r.sessions.WaitForWork(r.ctx, run.SessionID)
 	if r.ctx.Err() != nil {
 		return
 	}
@@ -1410,16 +1408,6 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 		}
 	}
 	r.finish(sc.ID, run, status, summary, errText, false)
-}
-
-// stopRun ends the work of a run at its time limit: its turn, or its wait for a usage limit to reset.
-func (r *Runner) stopRun(sessionID string) {
-	if _, waiting := r.sessions.PendingResume(sessionID); waiting {
-		no := false
-		_, _ = r.sessions.SetUsageLimit(protocol.SessionUsageLimitSetRequest{SessionID: sessionID, AutoResume: &no})
-		return
-	}
-	_ = r.sessions.Abort(sessionID)
 }
 
 // runNotified reports whether schedule_notify flagged the run while it was in flight.

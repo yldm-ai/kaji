@@ -331,8 +331,17 @@ func (t *phoneThread) besideSheet(cx *core.Scope) core.Node {
 					}
 					return locales.GoalResume(cx)
 				}, OnPress: func() {
-					app.SetSessionGoalPaused(core.Untracked(cx, session).ID, core.Untracked(cx, goal).Status == protocol.GoalActive)
+					id := core.Untracked(cx, session).ID
+					if core.Untracked(cx, goal).Status == protocol.GoalActive {
+						app.SetSessionGoalPaused(id, true)
+						return
+					}
+					if core.Untracked(cx, goal).Spent() {
+						t.asides.Set(false)
+					}
+					app.ResumeSessionGoal(id)
 				}},
+				phone.ActionRow{TestID: "goal-change", Icon: lucide.Pencil, Text: func() string { return locales.GoalChange(cx) }, OnPress: leave(func() { app.OpenGoalDialog(core.Untracked(cx, session).ID, "") })},
 				phone.ActionRow{TestID: "goal-clear", Icon: lucide.X, Danger: true, Text: func() string { return locales.GoalClear(cx) }, OnPress: func() { app.ClearSessionGoal(core.Untracked(cx, session).ID) }},
 				phone.Hairline(cx, reviewui.StepEdge),
 			}

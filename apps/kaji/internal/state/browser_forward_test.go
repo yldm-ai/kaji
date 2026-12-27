@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -276,5 +277,84 @@ func TestLoopbackName(t *testing.T) {
 		if got := loopbackName(host); got != want {
 			t.Errorf("loopbackName(%q) = %v", host, got)
 		}
+	}
+}
+
+// TestPagesLoadThroughTheComputer has a tab fetch a page by way of the computer, keeps strangers out of the proxy, and takes the page down when the app goes to another computer.
+func TestPagesLoadThroughTheComputer(t *testing.T) {
+	d, _ := startPairingDaemon(t)
+	phone, app := startBrowserPhone(t)
+	if core.Untracked(phone.Scope, phone.Browser.ThroughProfile) != "" {
+		t.Fatal("pages can load through a computer before one is connected")
+	}
+	host := pairBrowserPhone(t, phone, app, d, protocol.PresetOwner, "Workstation")
+	b := phone.Browser
+	profile := core.Untracked(phone.Scope, b.ThroughProfile)
+	if name := core.Untracked(phone.Scope, func() string { return b.ProfileName(profile) }); name != "Through Workstation" {
+		t.Fatalf("the profile is called %q", name)
+	}
+	page, hits := startDevServer(t, "router")
+	id := openBrowserTab(app, phone, "http://router.example/")
+	if tab := browserTabNow(t, phone, id); tab.HostID != "" || b.WebProxy(tab.Profile).URL != "" {
+		t.Fatalf("a tab of the default profile needs a computer: %+v", tab)
+	}
+	app.Post(func() { b.UseProfile(id, profile) })
+	app.Settle()
+	if tab := browserTabNow(t, phone, id); tab.HostID != host.ID || tab.SourceURL != "http://router.example/" {
+		t.Fatalf("the tab is %+v", tab)
+	}
+
+	fetch := func(proxy string) (string, error) {
+		u, err := url.Parse(proxy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hc := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{Proxy: http.ProxyURL(u), DisableKeepAlives: true}}
+		resp, err := hc.Get(page + "/status")
+		if err != nil {
+			return "", err
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		return string(body), err
+	}
+	proxy := b.WebProxy(profile)
+	if again := b.WebProxy(profile); again.URL != proxy.URL {
+		t.Fatalf("the pages of one profile have the proxies %s and %s", proxy.URL, again.URL)
+	}
+	if body, err := fetch(proxy.URL); err != nil || body != "router /status" {
+		t.Fatalf("through the computer: %q, %v", body, err)
+	}
+	if runtime.GOOS != "windows" {
+		stranger, _ := url.Parse(proxy.URL)
+		stranger.User = nil
+		before := hits.Load()
+		if body, err := fetch(stranger.String()); err == nil || hits.Load() != before {
+			t.Fatalf("another program got %q", body)
+		}
+	}
+
+	// The computer's own servers keep the address they have there.
+	app.Post(func() { b.Navigate(id, page) })
+	app.Settle()
+	if tab := browserTabNow(t, phone, id); !strings.HasPrefix(tab.SourceURL, "http://127.0.0.1:") || tab.URL != page {
+		t.Fatalf("the tab shows %q and loads %q", tab.URL, tab.SourceURL)
+	}
+
+	app.Post(func() { b.Navigate(id, "http://router.example/") })
+	app.Settle()
+	other, _ := startPairingDaemon(t)
+	pairBrowserPhone(t, phone, app, other, protocol.PresetOwner, "Laptop")
+	app.Settle()
+	if tab := browserTabNow(t, phone, id); !tab.Away || tab.SourceURL != "" {
+		t.Fatalf("on another computer the tab is %+v", tab)
+	}
+	app.Post(func() { phone.RemoveHost(host.ID) })
+	app.Settle()
+	if _, ok := b.Tab(id); ok {
+		t.Fatal("the tab is still there without its computer")
+	}
+	if _, err := fetch(proxy.URL); err == nil {
+		t.Fatal("the proxy still answers without its computer")
 	}
 }

@@ -1472,12 +1472,25 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 							}
 						},
 						Else: func(cx *core.Scope) core.Node {
-							return motion.MenuItem{
-								TextFunc: func() string { return locales.ExplorerAttachChat(cx) },
-								Icon:     lucide.Paperclip,
-								OnSelect: func() {
-									d.openMenuPath.Set("")
-									d.onAttach(e)
+							return core.Group{
+								core.Show{When: func() bool { return state.WebPageFile(e.Name) && cx.Env().HasWebView() }, Then: func(cx *core.Scope) core.Node {
+									return motion.MenuItem{
+										TestID:   "explorer-open-browser-" + e.Name,
+										TextFunc: func() string { return locales.BrowserOpenFile(cx) },
+										Icon:     lucide.Globe,
+										OnSelect: func() {
+											d.openMenuPath.Set("")
+											app.OpenFileInBrowser(e.Path)
+										},
+									}
+								}},
+								motion.MenuItem{
+									TextFunc: func() string { return locales.ExplorerAttachChat(cx) },
+									Icon:     lucide.Paperclip,
+									OnSelect: func() {
+										d.openMenuPath.Set("")
+										d.onAttach(e)
+									},
 								},
 							}
 						},
