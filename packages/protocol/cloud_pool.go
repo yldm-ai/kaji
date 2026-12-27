@@ -97,7 +97,7 @@ func defaultCloudPool() CloudPool {
 		Provider: "aws", Region: DefaultAWSRegion, DefaultType: DefaultAWSInstanceType,
 		Types: map[string]float64{
 			"t3.small": 0.0272, "t3.medium": 0.0544, "t3.large": 0.1088, "t3.xlarge": 0.2176,
-			"c7i.large": 0.11235, "c7i.xlarge": 0.2247,
+			"c7i.large": 0.11235, "c7i.xlarge": 0.2247, "c7i.2xlarge": 0.4494,
 		},
 		DiskGB: 40, DiskGBMonthUSD: 0.096, AddressHourUSD: 0.005,
 		DailyAlertUSD: 20, HourlyCapUSD: 3,
@@ -138,6 +138,16 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 	}
 	cloud := clouds[p.Provider]
 	p.Region, p.DefaultType, p.DailyCapUSD = cmp.Or(cloud.Region, p.Region), cmp.Or(cloud.InstanceType, p.DefaultType), cloud.DailyBudget()
+	if cloud.InstanceType == "" && len(cloud.AllowedTypes) > 0 && !slices.Contains(cloud.AllowedTypes, CloudAnyType) && !slices.Contains(cloud.AllowedTypes, p.DefaultType) {
+		// Keep the larger compile default when the provider allows it, but honor
+		// an allow-list that intentionally excludes it.
+		for _, name := range slices.Sorted(cloud.AllowedTypes) {
+			if _, ok := p.Types[name]; ok {
+				p.DefaultType = name
+				break
+			}
+		}
+	}
 	if len(c.Types) > 0 {
 		p.Types = c.Types
 	}
