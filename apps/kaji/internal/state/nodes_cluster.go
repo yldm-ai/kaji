@@ -175,16 +175,19 @@ func (n *NodesState) setSending(id string, on bool) {
 
 // canManage reports whether the app may change the daemons of a node. A linked daemon is reached with the active one's credential, which only those who manage the active one may use.
 func (n *NodesState) canManage(node Node, active string) bool {
-	s := n.app
-	access := s.ServerInfo.Get().Access
 	if !node.Hub && node.ID != active {
-		s.hostExt.mu.Lock()
-		defer s.hostExt.mu.Unlock()
-		b := s.hostExt.bg[node.ID]
-		if b == nil || b.cli == nil {
-			return false
-		}
-		access = b.cli.ServerInfo().Access
+		return n.canManageRemote(node.ID)
 	}
-	return access.Allows(protocol.PermDaemonManage)
+	return n.app.ServerInfo.Get().Access.Allows(protocol.PermDaemonManage)
+}
+
+func (n *NodesState) canManageRemote(hostID string) bool {
+	s := n.app
+	s.hostExt.mu.Lock()
+	b := s.hostExt.bg[hostID]
+	s.hostExt.mu.Unlock()
+	if b == nil || b.cli == nil {
+		return false
+	}
+	return b.cli.ServerInfo().Access.Allows(protocol.PermDaemonManage)
 }

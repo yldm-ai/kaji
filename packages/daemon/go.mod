@@ -48,7 +48,7 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261227091132-92011e41aa5b
 	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227081532-fa8abc716ec1
-	github.com/nsgo-dev/nsgo-deployer v0.2.0
+	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261226231535-c1a4f41f8e6b
 	github.com/ollama/ollama v0.40.26
 	github.com/open-dingtalk/dingtalk-stream-sdk-go v0.9.2-beta.1
 	github.com/pelletier/go-toml/v2 v2.4.3

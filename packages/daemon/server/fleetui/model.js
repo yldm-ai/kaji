@@ -8,7 +8,7 @@ import { words } from "./words.js";
  * @typedef {{at: number, value: number|null}} Point  at is in ms; a null value is a gap
  * @typedef {{key: "cpu"|"memory"|"sessions", label: string, value: number|null, text: string, limit: number, limitText: string, max: number, over: boolean, known: boolean, series: Point[]}} Metric  known is false without a load reading
  * @typedef {{key: string, label: string, value: string}} Fact
- * @typedef {{kind: "next"|"ready"|"blocked", wrong: boolean, reason: string, title: string, detail: string, action: string, slots: number|null, used: number|null}} Placement  used is the share of its limits, 1 is full; slots is the sessions that fit now, null when that is not known
+ * @typedef {{kind: "next"|"ready"|"blocked", wrong: boolean, reason: string, title: string, detail: string, action: string, slots: number|null, used: number|null, recovery?: string}} Placement  used is the share of its limits, 1 is full; slots is the sessions that fit now, null when that is not known
  * @typedef {{state: string, title: string, error: string, action: string}} Rollout
  * @typedef {{key: string, name: string, serverId: string, self: boolean, state: string, stateLabel: string, icon: string, attention: boolean, version: string, uptime: string, problem: string, action: string, error: string, metrics: Metric[], facts: Fact[], placement: Placement|null, rollout: Rollout|null, search: string}} Host
  * @typedef {{hosts: number, online: number, attention: string[], running: number, slots: number, queued: number, next: string, nextRoom: string, why: string}} Summary  attention holds names
@@ -69,7 +69,7 @@ function series(n, now, value, pick) {
 
 function metrics(n, now, t) {
   // The last load of a host that stopped answering is history, not its load now.
-  const l = n.reason === "no_answer" ? null : n.load, caps = n.load?.caps ?? {};
+  const l = ["no_answer", "outdated"].includes(n.reason) ? null : n.load, caps = n.load?.caps ?? {};
   if (isDown(n) && !list(n.history).length) return [];
   const metric = (key, label, value, cap, write, pick, scale) => {
     const points = series(n, now, value, pick), known = cap > 0;
@@ -85,13 +85,30 @@ function metrics(n, now, t) {
 
 const running = l => (number(l.running) ?? 0) + (number(l.reserved) ?? 0);
 
+const reopenAt = limit => Math.max(limit - 10, limit / 2);
+
+// A high system reading alone says nothing about which process caused it.
+// Reservations and queued work are not running sessions.
+export function advice(reason, load, t, hasRunning = false) {
+  if (reason === "cpu" || reason === "memory") {
+    if (load?.running === 0 && !hasRunning) return t.idle + t.unitSpace + t.check[reason];
+    if (!(load?.running > 0)) return t.check[reason];
+  }
+  return Object.hasOwn(t.actions, reason) ? t.actions[reason] : "";
+}
+
+export function recovery(reason, load, t) {
+  const limit = reason === "cpu" ? load?.caps?.maxCpuPercent : reason === "memory" ? load?.caps?.maxMemoryPercent : null;
+  return number(limit) > 0 ? t.clears(t[reason], reopenAt(limit) + "%") : "";
+}
+
 // blockedBy says why a host gets no work, with the numbers behind it. A host that reached a cap stays closed until it is clearly below it (reopenPercent, reopenShare and reopenDisk of packages/daemon/placement/gauge.go), so its reading may be fine again.
 export function blockedBy(reason, l, t) {
   const caps = l?.caps ?? {};
   const share = (value, limit, name) => {
     if (number(value) === null || !(limit > 0)) return "";
     if (value >= limit) return t.reached[name](percent(value), percent(limit));
-    const reopen = Math.max(limit - 10, limit / 2);
+    const reopen = reopenAt(limit);
     return value > reopen ? t.reopens[name](`${Math.ceil(value)}%`, `${Math.floor(reopen)}%`) : "";
   };
   let detail = "";
@@ -144,7 +161,7 @@ function placement(n, now, t) {
     const last = list(n.history).at(-1)?.at;
     detail = since(last, now, t) ? t.oldReading(since(last, now, t)) : t.noReadingYet;
   }
-  return { kind: "blocked", wrong: !calm, reason, title: calm && reason !== "no_slot" ? t.blocked : unread ? t.unknownLoad : t.full, detail, action: Object.hasOwn(t.actions, reason) ? t.actions[reason] : "", slots: unread ? null : 0, used: unread ? null : used };
+  return { kind: "blocked", wrong: !calm, reason, title: calm && reason !== "no_slot" ? t.blocked : unread ? t.unknownLoad : t.full, detail, action: advice(reason, n.load, t, n.status?.runningSessions > 0), recovery: recovery(reason, n.load, t), slots: unread ? null : 0, used: unread ? null : used };
 }
 
 // badge is the state of a host in a word. A daemon that runs but takes no tasks because something is wrong is not simply online.
@@ -174,7 +191,8 @@ function host(n, now, t) {
     fact("workers", s.workers);
     fact("terminals", s.terminals);
   }
-  if (l) {
+  if (l && n.reason !== "no_answer" && n.reason !== "outdated") {
+    if (number(l.load1) !== null) fact("load1", l.load1.toFixed(2));
     fact("queued", l.queued);
     fact("disk", number(l.diskFree) === null ? null : free(l.diskFree));
     fact("cores", l.cores || null);
@@ -185,7 +203,7 @@ function host(n, now, t) {
     attention: isDown(n) || Boolean(p?.wrong) || n.versions?.rollout?.state === "failed",
     version: version(n.version), uptime: s ? duration(s.uptimeSec, t) : "",
     problem: isDown(n) ? t.problems[n.state] : "", action: isDown(n) ? t.actions[n.state] : "", error: n.error || "",
-    metrics: metrics(n, now, t), facts, placement: p, rollout: rollout(n.versions?.rollout, t),
+    placementHistory: list(n.placementHistory), metrics: metrics(n, now, t), facts, placement: p, rollout: rollout(n.versions?.rollout, t),
     search: [name, n.serverId, n.version, label].filter(Boolean).join(" ").toLowerCase(),
   };
 }
@@ -199,8 +217,8 @@ export function fleetModel(status, t) {
     collectedAt: now, hosts,
     summary: {
       hosts: hosts.length, online: online.length, attention: hosts.filter(h => h.attention).map(h => h.name),
-      running: total(n => (n.load && n.reason !== "no_answer" ? running(n.load) : n.status?.runningSessions)), slots: hosts.reduce((sum, h) => sum + (h.placement?.slots ?? 0), 0),
-      queued: total(n => n.reason === "no_answer" ? 0 : n.load?.queued), next: next?.name || "", nextRoom: next?.placement?.title || "", why: status?.why || "",
+      running: total(n => (n.load && !["no_answer", "outdated"].includes(n.reason) ? running(n.load) : n.status?.runningSessions)), slots: hosts.reduce((sum, h) => sum + (h.placement?.slots ?? 0), 0),
+      queued: total(n => ["no_answer", "outdated"].includes(n.reason) ? 0 : n.load?.queued), next: next?.name || "", nextRoom: next?.placement?.title || "", why: status?.why || "",
     },
   };
 }

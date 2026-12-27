@@ -2,12 +2,14 @@
 package sshtunnel
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -118,13 +120,30 @@ func (t Target) connectOptions(timeoutSeconds string) []string {
 // quoteKeyPath quotes a validated path for ssh's option parser, which splits at spaces and treats a backslash as an escape.
 func quoteKeyPath(path string) string { return `"` + filepath.ToSlash(path) + `"` }
 
+const (
+	maxConnectSeconds = 10
+	// connectMargin is how long before its caller ssh gives up, so that the caller learns why.
+	connectMargin = 2 * time.Second
+)
+
+// connectSeconds is ssh's ConnectTimeout for a caller that waits until the context's deadline. With the same limit for both, the caller would only see its own deadline pass.
+func connectSeconds(ctx context.Context) int {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return maxConnectSeconds
+	}
+	return min(max(int((time.Until(deadline)-connectMargin).Round(time.Second)/time.Second), 1), maxConnectSeconds)
+}
+
 // Args builds the ssh arguments for one stdio-forwarded connection to the daemon.
-func (t Target) Args() ([]string, error) {
+func (t Target) Args() ([]string, error) { return t.forwardArgs(maxConnectSeconds) }
+
+func (t Target) forwardArgs(connectSeconds int) ([]string, error) {
 	t, err := t.Normalize()
 	if err != nil {
 		return nil, err
 	}
-	args := append(t.connectOptions("10"), "-o", "ExitOnForwardFailure=yes")
+	args := append(t.connectOptions(strconv.Itoa(connectSeconds)), "-o", "ExitOnForwardFailure=yes")
 	if t.SSHPort != 0 {
 		args = append(args, "-p", strconv.Itoa(t.SSHPort))
 	}

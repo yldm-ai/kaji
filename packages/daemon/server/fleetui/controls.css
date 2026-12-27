@@ -156,3 +156,10 @@
   .stat-title .ui-icon { display: none; }
   .ui-toolbar .ui-search { flex-basis: 120px; }
 }
+
+.host-picker:has(select:disabled) select { background: none; color: var(--text); opacity: 1; border: 0; padding-right: 4px; cursor: default; }
+.host-picker:has(select:disabled) svg:last-child { display: none; }
+.ui-nav a[aria-current] { color: var(--text); }
+.ui-header { background: var(--ground); }
+.ui-bar .ui-pick select { background: transparent; }
+.ui-main:has(.one-host) .ui-heading { margin-bottom: 10px; }

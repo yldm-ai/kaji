@@ -105,6 +105,35 @@ func TestTurnCutShortSettlesItsRows(t *testing.T) {
 	}
 }
 
+// Whoever asks for the end of a turn that just failed gets it once the conversation says so, not while its command still reads as running.
+func TestWaitersGetAFailedTurnOnceItIsWrittenDown(t *testing.T) {
+	prov := lateToolProvider{newStallProvider(false), make(chan providers.EventSink, 1)}
+	mgr, _ := newRewindTestManager(t, prov)
+	ag := createStallSession(t, mgr)
+	ending, goOn := make(chan struct{}), make(chan struct{})
+	defer mgr.Subscribe("test", Listener{OnStreamEvent: func(ev protocol.SessionStreamEvent) {
+		if ev.Row != nil && ev.Row.Item.ToolStatus == protocol.ToolCallCanceled {
+			close(ending)
+			<-goOn
+		}
+	}})()
+	send(t, mgr, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "work and fail"})
+	<-prov.sinks
+	<-ending
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	res, err := mgr.WaitForFinish(ctx, ag.ID)
+	close(goOn)
+	if err != nil || !res.TimedOut {
+		t.Fatalf("got the end of a turn whose error is not in the conversation yet: %+v, %v", res, err)
+	}
+	waitTurnFinished(t, mgr, ag.ID)
+	rows := activeRows(t, mgr, ag.ID)
+	if last := rows[len(rows)-1].Item; last.Type != protocol.TimelineError {
+		t.Fatalf("the conversation ends with %+v, want the error", last)
+	}
+}
+
 // cutAgent saves an agent as a daemon leaves it that goes away in the middle of a turn: a command runs, a reply arrives, and a question waits. The turn's rows are a minute apart from its start.
 func cutAgent(t *testing.T, st *store.Store, labels map[string]string) protocol.SessionSnapshot {
 	t.Helper()

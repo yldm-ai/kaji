@@ -2,6 +2,8 @@ package city
 
 import (
 	"fmt"
+	"runtime/debug"
+	"sync"
 
 	"github.com/nsgo-dev/nsgo-game/pkg/math3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/render3d"
@@ -74,31 +76,63 @@ func (v cameraView) project(p vec) (float32, float32, bool) {
 	return v.projectVP(vp, p)
 }
 
-func render(cx *core.Scope, view *core.Signal[cameraView], clock *float32, night bool, campus *CampusLink) core.Node {
+func buildCityScene(night bool, campus *CampusLink) (*district, error) {
+	defer loadLean()()
 	scene, err := build(night)
 	if err == nil && campus != nil {
 		err = campus.Connect(scene.Built)
 	}
 	if err != nil {
-		return renderError(err)
+		return nil, err
 	}
+	return scene, nil
+}
+
+func render(cx *core.Scope, view *core.Signal[cameraView], clock *float32, night bool, campus *CampusLink) core.Node {
 	software := core.NewSignal(cx, false)
 	samples := core.NewSignal(cx, 4)
 	painted := core.NewSignal(cx, false)
 	surface := core.Dynamic(func(cx *core.Scope) core.Node {
 		if software.Get() {
-			return cpuView(cx, view, scene, painted)
+			return cpuView(cx, view, night, campus, painted)
 		}
 		n := samples.Get()
-		var r *scenemodel.Renderer
+		var (
+			r          *scenemodel.Renderer
+			scene      *district
+			generation int
+			loaded     *gpu.Device
+			settled    func()
+			load       func()
+		)
 		// last is what the last frame showed. The street stands still under the tram map and with reduced motion.
 		var last struct {
 			clock         float32
 			view          cameraView
 			width, height int
 		}
-		fail := func(err error) { fmt.Printf("City GPU: %v\n", err); software.Set(true) }
+		releaseLean := func() {
+			if settled != nil {
+				settled()
+				settled = nil
+			}
+		}
+		cx.Cleanup(releaseLean)
+		fail := func(err error) {
+			generation++
+			load = nil
+			releaseLean()
+			fmt.Printf("City GPU: %v\n", err)
+			software.Set(true)
+		}
 		ready := func(dev *gpu.Device) {
+			generation++
+			load = nil
+			r = nil
+			scene = nil
+			loaded = nil
+			last.width = 0
+			painted.Set(false)
 			if dev.Adapter().API == gpu.APISoftware {
 				software.Set(true)
 				return
@@ -107,19 +141,61 @@ func render(cx *core.Scope, view *core.Signal[cameraView], clock *float32, night
 				samples.Set(got)
 				return
 			}
-			last.width = 0
-			var err error
-			r, err = scenemodel.NewRenderer(cx, dev, scene.Built, scenemodel.RendererOptions{ShadowResolution: 2048, SampleCount: n})
-			if err != nil {
-				fail(err)
+			current := generation
+			install := func(built *district, err error) {
+				if current != generation {
+					return
+				}
+				if err != nil {
+					fail(err)
+					return
+				}
+				releaseLean()
+				settled = sync.OnceFunc(loadLean())
+				renderer, err := scenemodel.NewRenderer(cx, dev, built.Built, scenemodel.RendererOptions{ShadowResolution: 2048, SampleCount: n})
+				if err != nil {
+					fail(err)
+					return
+				}
+				// The GPU has its own copy now; release CPU textures, vertex attributes, and glTF buffers.
+				built.Built.DropUploadedData()
+				scene = built
+				r = renderer
+				loaded = dev
+				last.width = 0
+			}
+			load = func() {
+				if current != generation {
+					return
+				}
+				// Build the CPU scene off the UI goroutine so city-loading renders immediately without blocking.
+				go func() {
+					built, err := buildCityScene(night, campus)
+					cx.Post(func() { install(built, err) })
+				}()
 			}
 		}
-		// A lost device calls OnReady again, which builds the renderer anew, so the view keeps no copies of its textures and buffers in memory.
+		// A lost device calls OnReady again, which builds the scene and renderer anew, so the view keeps no copies of its textures and buffers in memory.
 		return gpu.View(cx, gpu.ViewProps{TestID: "city-gpu", Style: cover, DepthFormat: gpu.FormatDepth24Plus, SampleCount: n,
-			OnReady: ready, OnError: func(err gpu.Error) { fail(err) }, OnDeviceLost: func(gpu.DeviceLostEvent) { r = nil }, OnSuspend: func() { last.width = 0 },
+			OnReady: ready,
+			OnError: func(err gpu.Error) { fail(err) },
+			OnDeviceLost: func(gpu.DeviceLostEvent) {
+				generation++
+				load = nil
+				r = nil
+				scene = nil
+				loaded = nil
+				painted.Set(false)
+				releaseLean()
+			},
+			OnSuspend: func() { last.width = 0 },
 			OnFrame: func(f *gpu.Frame) {
+				if start := load; start != nil {
+					load = nil
+					cx.Post(start)
+				}
 				width, height := f.Size()
-				if r == nil || width < 1 || height < 1 {
+				if r == nil || scene == nil || width < 1 || height < 1 {
 					return
 				}
 				now := last
@@ -150,6 +226,18 @@ func render(cx *core.Scope, view *core.Signal[cameraView], clock *float32, night
 				if !painted.GetUntracked() {
 					painted.Set(true)
 				}
+				if dev := loaded; dev != nil {
+					loaded = nil
+					done := settled
+					settled = nil
+					go func() {
+						dev.WaitIdle()
+						debug.FreeOSMemory()
+						if done != nil {
+							done()
+						}
+					}()
+				}
 			},
 		})
 	})
@@ -170,7 +258,7 @@ func renderError(err error) core.Node {
 }
 
 // Coalesce camera updates on software devices. A slow frame must never block the input loop or queue the entire walk.
-func cpuView(cx *core.Scope, view *core.Signal[cameraView], scene *district, painted *core.Signal[bool]) core.Node {
+func cpuView(cx *core.Scope, view *core.Signal[cameraView], night bool, campus *CampusLink, painted *core.Signal[bool]) core.Node {
 	frames := core.NewSignal(cx, (*core.ImageSource)(nil))
 	failure := core.NewSignal(cx, "")
 	requests := make(chan cameraView, 1)
@@ -187,6 +275,12 @@ func cpuView(cx *core.Scope, view *core.Signal[cameraView], scene *district, pai
 		requests <- v
 	})
 	go func() {
+		report := func(err error) { cx.Post(func() { failure.Set(err.Error()); painted.Set(true) }) }
+		scene, err := buildCityScene(night, campus)
+		if err != nil {
+			report(err)
+			return
+		}
 		animate(scene, 0, vec{})
 		scene.Lights = nil
 		var ir *scenemodel.ImageRenderer
@@ -196,7 +290,6 @@ func cpuView(cx *core.Scope, view *core.Signal[cameraView], scene *district, pai
 				ir.Close()
 			}
 		}()
-		report := func(err error) { cx.Post(func() { failure.Set(err.Error()); painted.Set(true) }) }
 		for v := range requests {
 			scale := min(1, 400/max(v.width, v.height))
 			w, h := max(1, int(v.width*scale)), max(1, int(v.height*scale))

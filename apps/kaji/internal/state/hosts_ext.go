@@ -485,6 +485,7 @@ func (s *AppState) swapHostLists(id string) {
 	s.Schedules.Set(nil)
 	s.Swarms.Set(nil)
 	s.Terminals.Set(nil)
+	s.forgetWaitingTerminals()
 	s.Bots.StudioItems.Set(nil)
 	// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
 	s.HubHosts.Set(nil)

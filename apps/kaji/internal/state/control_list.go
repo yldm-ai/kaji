@@ -148,7 +148,7 @@ func BuildControlList(in ControlInput) []ControlRow {
 		at := rows[i].At
 		order[i] = rowOrderKey{idx: i, sec: at.Unix(), nsec: int32(at.Nanosecond())}
 	}
-	slices.SortStableFunc(order, func(a, b rowOrderKey) int {
+	slices.SortFunc(order, func(a, b rowOrderKey) int {
 		if a.sec != b.sec {
 			if b.sec < a.sec {
 				return -1
@@ -161,7 +161,10 @@ func BuildControlList(in ControlInput) []ControlRow {
 			}
 			return 1
 		}
-		return cmp.Compare(rows[a.idx].Key, rows[b.idx].Key)
+		if c := cmp.Compare(rows[a.idx].Key, rows[b.idx].Key); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.idx, b.idx)
 	})
 	for i := range order {
 		if order[i].idx < 0 || order[i].idx == i {

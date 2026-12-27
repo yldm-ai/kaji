@@ -32,24 +32,28 @@ func documentTabs(cx *core.Scope, app *state.AppState, c *workspace.SessionConve
 	colors := ui.ColorsOf(cx)
 	// Fit one complete tab before scrolling the rest. Keep the new-tab button reachable even when the strip overflows.
 	tabWidth := core.NewSignal(cx, core.Points(210))
+	room := core.NewSignal(cx, core.Points(0))
 	scroll := core.Scroll{Horizontal: true, Style: core.Style{MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}}
 	var gap core.Node = core.View{Style: core.Style{FlexGrow: 1}}
 	if app.Workbench() {
 		scroll.Style.FlexGrow = 1
 		scroll.Style.FlexBasis = core.Pt(0)
-		scroll.OnLayout = func(b core.Bounds) { tabWidth.Set(min(210, max(64, b.Size.Width-3))) }
+		scroll.OnLayout = func(b core.Bounds) {
+			room.Set(b.Size.Width)
+			tabWidth.Set(min(210, max(64, b.Size.Width-3)))
+		}
 		gap = core.Group{}
 	}
 	tabs := []core.Node{
-		sessionTabs(cx, app, tabWidth.Get),
+		sessionTabs(cx, app, room.Get, tabWidth.Get),
 		// An active session already owns a tab. Keep the draft reachable when no session is selected.
 		core.Show{When: func() bool { return app.SelectedSession() == nil }, Then: func(cx *core.Scope) core.Node {
-			return documentTab(cx, app, state.PaneChat)
+			return documentTab(cx, app, room.Get, state.PaneChat)
 		}},
 	}
 	// Kaji Desktop has the tools' tabs over the tools (besideTabs).
 	if !app.Workbench() {
-		tabs = append(tabs, toolTabs(cx, app, app.OpenToolPanes.Get))
+		tabs = append(tabs, toolTabs(cx, app, room.Get, app.OpenToolPanes.Get))
 	}
 	scroll.Children = []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: tabs}}
 	return core.View{
@@ -73,9 +77,9 @@ func documentTabs(cx *core.Scope, app *state.AppState, c *workspace.SessionConve
 	}
 }
 
-func toolTabs(cx *core.Scope, app *state.AppState, tools func() []state.PaneKind) core.Node {
+func toolTabs(cx *core.Scope, app *state.AppState, room func() core.Points, tools func() []state.PaneKind) core.Node {
 	return core.Each(tools, func(k state.PaneKind) string { return string(k) }, func(cx *core.Scope, item func() state.PaneKind, _ func() int) core.Node {
-		return documentTab(cx, app, item())
+		return documentTab(cx, app, room, item())
 	})
 }
 
@@ -83,13 +87,14 @@ func toolTabs(cx *core.Scope, app *state.AppState, tools func() []state.PaneKind
 func besideTabs(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{When: func() bool { return app.Workbench() && state.ToolPane(app.SplitPane.Get()) }, Then: func(cx *core.Scope) core.Node {
+		room := core.NewSignal(cx, core.Points(0))
 		return core.View{
 			TestID:    "workbench-tools",
 			Style:     tabStripStyle(app),
 			StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
 			Children: []core.Node{
-				core.Scroll{Horizontal: true, Style: core.Style{MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), FlexGrow: 1}, Children: []core.Node{
-					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: []core.Node{toolTabs(cx, app, app.BesideTools)}},
+				core.Scroll{Horizontal: true, OnLayout: func(b core.Bounds) { room.Set(b.Size.Width) }, Style: core.Style{MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), FlexGrow: 1}, Children: []core.Node{
+					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: []core.Node{toolTabs(cx, app, room.Get, app.BesideTools)}},
 				}},
 				motion.IconButton{TestID: "workbench-tools-close", Icon: lucide.X, Size: 24, LabelFunc: func() string { return locales.PaneSplitClose(cx) }, OnPress: func() { app.CloseSplit() }},
 			},
@@ -110,7 +115,7 @@ func documentLabel(cx *core.Scope, app *state.AppState, k state.PaneKind) func()
 	return label
 }
 
-func documentTab(cx *core.Scope, app *state.AppState, k state.PaneKind) core.Node {
+func documentTab(cx *core.Scope, app *state.AppState, room func() core.Points, k state.PaneKind) core.Node {
 	colors := ui.ColorsOf(cx)
 	label := documentLabel(cx, app, k)
 	icon, _ := shellkit.PaneMeta(cx, k)
@@ -134,14 +139,16 @@ func documentTab(cx *core.Scope, app *state.AppState, k state.PaneKind) core.Nod
 			LabelFunc: func() string { return locales.PaneCloseTab(cx) + " " + label() },
 			OnPress:   func() { app.Shell.CloseToolPane(k) }})
 	}
-	return tabFrame(cx, app, active, children...)
+	return tabFrame(cx, app, room, active, children...)
 }
 
-func tabFrame(cx *core.Scope, app *state.AppState, active func() bool, children ...core.Node) core.Node {
+// tabFrame keeps the shown tab in sight, also when the strip gets another width: room is that width.
+func tabFrame(cx *core.Scope, app *state.AppState, room func() core.Points, active func() bool, children ...core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	ref := &core.Ref{}
 	selected := core.NewMemo(cx, active)
 	cx.Effect(func() {
+		room()
 		if selected.Get() {
 			cx.Post(func() {
 				if selected.GetUntracked() {
@@ -207,7 +214,7 @@ func newDocumentMenu(cx *core.Scope, app *state.AppState) core.Node {
 		LabelFunc: func() string { return locales.PaneNewTab(cx) }, Face: headerMenuFace(cx, "ws-new-tab-icon", lucide.Plus, nil, open.Get), Children: items}
 }
 
-func sessionTabs(cx *core.Scope, app *state.AppState, tabWidth func() core.Points) core.Node {
+func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core.Points) core.Node {
 	colors := ui.ColorsOf(cx)
 	workspaceSessions := core.NewMemoFunc(cx, func() []protocol.SessionSnapshot {
 		wsID := app.SelectedWorkspaceID.Get()
@@ -305,6 +312,6 @@ func sessionTabs(cx *core.Scope, app *state.AppState, tabWidth func() core.Point
 			}
 			menu.Children = append(menu.Children, ui.MenuSeparator{})
 			menu.Children = append(menu.Children, splitItems(cx, app)...)
-			return tabFrame(cx, app, active, menu)
+			return tabFrame(cx, app, room, active, menu)
 		})
 }

@@ -118,10 +118,7 @@ func TestAPushedHostStaysWhileTheListsAreRead(t *testing.T) {
 	go s.ConnectHost(HostEntry{ID: "far", Name: "Build box", URL: link})
 	app.WaitUntil(20*time.Second, func() bool { return s.ConnStatus.GetUntracked() == "connected" })
 	// The refresh that comes with the connection would read the lists after the push below, when it is late.
-	app.WaitUntil(20*time.Second, func() (applied bool) {
-		app.Post(func() { applied = s.hubRefreshed > 0 })
-		return
-	})
+	app.WaitUntil(20*time.Second, func() bool { return s.hubRefreshed > 0 })
 	hold.Store(true)
 	s.RefreshTunnelsAndHub()
 	app.WaitUntil(10*time.Second, held.Load)

@@ -1,6 +1,7 @@
 package company
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -143,18 +144,46 @@ func StudioPhase(cx *core.Scope, it protocol.BotItem) string {
 
 // A workspace is one product. An empty selection is the host-wide view.
 func OfficeItems(items []protocol.BotItem, workspace string) []protocol.BotItem {
-	out := make([]protocol.BotItem, 0, len(items))
-	for _, it := range items {
+	type orderKey struct {
+		idx  int
+		sec  int64
+		nsec int32
+	}
+	var stackKeys [64]orderKey
+	keys := stackKeys[:0]
+	for i := range items {
+		it := &items[i]
 		if it.Studio != nil && (workspace == "" || it.WorkspaceID == workspace) {
-			out = append(out, it)
+			keys = append(keys, orderKey{idx: i, sec: it.CreatedAt.Unix(), nsec: int32(it.CreatedAt.Nanosecond())})
 		}
 	}
-	slices.SortStableFunc(out, func(a, b protocol.BotItem) int {
-		if n := b.CreatedAt.Compare(a.CreatedAt); n != 0 {
-			return n
-		}
-		return strings.Compare(b.ID, a.ID)
-	})
+	if len(keys) == 0 {
+		return nil
+	}
+	if len(keys) > 1 {
+		slices.SortFunc(keys, func(a, b orderKey) int {
+			if a.sec != b.sec {
+				if b.sec < a.sec {
+					return -1
+				}
+				return 1
+			}
+			if a.nsec != b.nsec {
+				if b.nsec < a.nsec {
+					return -1
+				}
+				return 1
+			}
+			if c := strings.Compare(items[b.idx].ID, items[a.idx].ID); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.idx, b.idx)
+		})
+	}
+	out := make([]protocol.BotItem, len(keys))
+	for i, k := range keys {
+		out[i] = items[k.idx]
+	}
 	return out
 }
 
@@ -184,16 +213,29 @@ func OfficePriorityPtr(it *protocol.BotItem) int {
 
 // A retry replaces the failed attempt on the floor, while history keeps both.
 func OfficeQueue(list []protocol.BotItem) []protocol.BotItem {
-	replaced := map[string]bool{}
-	for _, it := range list {
-		if it.Studio.Previous != "" && it.Studio.QueuedAt == nil {
-			replaced[it.Studio.Previous] = true
+	if len(list) == 0 {
+		return nil
+	}
+	var replaced map[string]struct{}
+	for i := range list {
+		st := list[i].Studio
+		if st.Previous != "" && st.QueuedAt == nil {
+			if replaced == nil {
+				replaced = make(map[string]struct{}, 8)
+			}
+			replaced[st.Previous] = struct{}{}
 		}
 	}
 	out := make([]protocol.BotItem, 0, len(list))
-	for _, it := range list {
-		if OfficePriority(it) > 0 && !(replaced[it.ID] && it.Studio.Phase == "stopped") {
-			out = append(out, it)
+	for i := range list {
+		it := &list[i]
+		if OfficePriorityPtr(it) > 0 {
+			if replaced != nil && it.Studio.Phase == "stopped" {
+				if _, rep := replaced[it.ID]; rep {
+					continue
+				}
+			}
+			out = append(out, *it)
 		}
 	}
 	return out

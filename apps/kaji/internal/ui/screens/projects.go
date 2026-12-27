@@ -44,19 +44,28 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 		app.Shell.AddProjectOpen.Set(true)
 	}
 
-	selectedProj := core.NewMemo(cx, func() *protocol.Project {
+	selectedProj := core.NewMemoFunc(cx, func() *protocol.Project {
 		id := app.SelectedProjID.Get()
-		for _, p := range app.Projects.Get() {
-			if p.ID == id {
-				cp := p
+		list := app.Projects.Get()
+		for i := range list {
+			if list[i].ID == id {
+				cp := list[i]
 				return &cp
 			}
 		}
-		if list := app.Projects.Get(); len(list) > 0 {
+		if len(list) > 0 {
 			cp := list[0]
 			return &cp
 		}
 		return nil
+	}, func(a, b *protocol.Project) bool {
+		if a == b {
+			return true
+		}
+		if a == nil || b == nil {
+			return false
+		}
+		return companydata.EqualProject(*a, *b)
 	})
 
 	// The projects are read again whenever the app refreshes, which must not take what is being changed.
@@ -210,9 +219,11 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 												return Pages.Use(cx).Projects(cx, app)
 											}},
 											core.Show{When: func() bool { return !detailShown() && !isCompact.Get() }, Then: func(cx *core.Scope) core.Node {
+												singleProject := core.NewMemo(cx, func() bool { return len(app.Projects.Get()) == 1 }).Get
+												fewProjects := core.NewMemo(cx, func() bool { return len(app.Projects.Get()) <= 3 }).Get
 												return core.Scroll{TestID: "archive-shelf", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 													core.View{Style: core.Style{Direction: core.Row, Gap: 18, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Padding: core.All(20)}, StyleFunc: func() core.Style {
-														if len(app.Projects.Get()) <= 3 {
+														if fewProjects() {
 															return core.Style{MinHeight: core.Pt(min(650, cx.Env().Window().Height*.65)), AlignItems: core.AlignCenter, AlignContent: core.AlignCenter}
 														}
 														return core.Style{}
@@ -223,12 +234,12 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 																app.SelectedProjID.Set(item().ID)
 																editing.Set(true)
 															}, StyleFunc: func() core.Style {
-																if len(app.Projects.Get()) == 1 {
+																if singleProject() {
 																	return core.Style{Width: core.Pt(380)}
 																}
 																return core.Style{}
 															}, Style: core.Style{Width: core.Pt(238), MaxWidth: core.Pct(100), AlignItems: core.AlignCenter, Gap: 6, Padding: core.All(10), CornerRadius: 24, Hover: &core.Style{Background: core.RGBA(0x55ebcf, .13)}}, Children: []core.Node{
-																core.Show{When: func() bool { return len(app.Projects.Get()) == 1 }, Then: func(cx *core.Scope) core.Node { return motion.Dial(cx, "archive") }, Else: func(*core.Scope) core.Node { return motion.Miniature("archive", 218, 155) }},
+																core.Show{When: singleProject, Then: func(cx *core.Scope) core.Node { return motion.Dial(cx, "archive") }, Else: func(*core.Scope) core.Node { return motion.Miniature("archive", 218, 155) }},
 																core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{
 																	motion.Crest(lucide.BookOpen, 34, selected),
 																	core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 2, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 16, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(colors.Text)},

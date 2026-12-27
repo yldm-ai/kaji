@@ -38,24 +38,6 @@ function createIcon(name = "") {
   return { el: root, set };
 }
 
-// createMeter is a bar that turns to the warning colour when it is full.
-function createMeter() {
-  const fill = el("div", "fill"), root = el("div", "meter", fill);
-  root.setAttribute("role", "meter");
-  root.setAttribute("aria-valuemin", "0");
-  root.setAttribute("aria-valuemax", "100");
-  return {
-    el: root,
-    set(share, label) {
-      const percent = Math.round(Math.min(1, Math.max(0, share || 0)) * 100);
-      fill.style.width = `${percent}%`;
-      root.classList.toggle("over", share >= 1);
-      root.setAttribute("aria-valuenow", percent);
-      root.setAttribute("aria-label", label);
-    },
-  };
-}
-
 function createMetric() {
   const label = el("span", "label"), value = el("b"), limit = el("span", "of"), chart = createChart();
   const root = el("div", "metric", el("div", "reading", label, el("div", "value", value, limit)), chart.el);
@@ -93,9 +75,8 @@ function createRollout() {
 
 // createPlacement is what a reader needs first: how much fits now, what limits it and what to do.
 function createPlacement() {
-  const title = el("b"), detail = el("p", "why"), action = el("p", "action"), meter = createMeter();
-  const used = el("span"), load = el("div", "load", meter.el, used);
-  const root = el("section", "placement", el("div", "says", title, detail, action), load);
+  const title = el("b"), detail = el("p", "why"), action = el("p", "action");
+  const root = el("section", "placement", el("div", "says", title, detail, action));
   return {
     el: root,
     update(p, t) {
@@ -103,10 +84,7 @@ function createPlacement() {
       if (!p) return;
       root.className = `placement ${p.kind}${p.wrong ? " wrong" : ""}`;
       text(title, p.title); text(detail, p.detail); text(action, p.action);
-      detail.hidden = !p.detail; action.hidden = !p.action; load.hidden = p.used === null;
-      const label = p.used === null ? "" : t.limitsUsed + " " + Math.round(p.used * 100) + "%";
-      text(used, label);
-      meter.set(p.used, label);
+      detail.hidden = !p.detail; action.hidden = !p.action;
     },
   };
 }
@@ -179,7 +157,7 @@ export function createOverview(control, select) {
     el: root, route,
     update(s, t, active) {
       const labels = { online: t.hostsOnline, running: t.runningSessions, slots: t.freeNow,
-        attention: control ? t.panel.attention : t.attentionLabel, stuck: t.panel.stuck, late: t.panel.late };
+        attention: control ? t.history.inbox : t.attentionLabel, stuck: t.panel.stuck, late: t.panel.late };
       for (const { key, item, label, value, secondary } of items) {
         const n = key === "attention" ? s.attention.length : s[key];
         text(label, labels[key]);
