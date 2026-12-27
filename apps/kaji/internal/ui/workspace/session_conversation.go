@@ -58,45 +58,6 @@ func (h heldTurns) holds(id string, host, last int64) bool {
 	return h.session != "" && h.session == id && (host > h.last || h.running && last >= h.last)
 }
 
-// findPause is how long the reader stops typing before find reads older pages for what they typed.
-const findPause = 400 * time.Millisecond
-
-// findFurther reads older pages of the history while find has a query that nothing loaded matches, until something does or the history ends. A page that did not arrive is not asked for again until the query changes.
-func (c *SessionConversation) findFurther(cx *core.Scope) {
-	search := c.Conv.Search()
-	var stop func() bool
-	var last, asked string
-	cx.Effect(func() {
-		id, query, v := c.SessionID(), strings.TrimSpace(search.Query()), c.View.Get()
-		none := query != "" && c.Conv.SearchOpen() && search.Count() == 0 && v != nil && v.HasOlder.Get() && !v.LoadingOlder.Get()
-		rows := c.Timeline.Get()
-		if stop != nil {
-			stop()
-			stop = nil
-		}
-		if !none || len(rows) == 0 {
-			return
-		}
-		// What asked says of the last page: the session, the query and where the history began.
-		now := id + "/" + strconv.FormatInt(rows[0].Sequence, 10) + "/" + query
-		if now == asked {
-			return
-		}
-		// The rows of the page before have to show first, as find counts what shows.
-		wait := 50 * time.Millisecond
-		if query != last {
-			wait = findPause
-		}
-		stop = cx.AfterFunc(wait, func() {
-			if search.Count() > 0 {
-				return
-			}
-			last, asked = query, now
-			c.App.LoadOlderTimeline(id)
-		})
-	})
-}
-
 // FindingFurther reports whether find is reading older pages for its query (tracked).
 func (c *SessionConversation) FindingFurther() bool {
 	v := c.View.Get()
@@ -137,11 +98,18 @@ func NewSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 		}
 		// Reveal after the commit that mounts the rows the reveal targets.
 		cx.Post(func() {
-			if ref := c.RowRefs[seq]; ref != nil {
-				conv.StopFollowing()
-				ref.Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart})
+			show := func() {
+				if ref := c.rowAt(seq); ref != nil {
+					conv.StopFollowing()
+					ref.Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart})
+				}
+				v.RevealSeq.Set(0)
 			}
-			v.RevealSeq.Set(0)
+			if c.RowRefs[seq] == nil && c.unfoldAt(seq) {
+				cx.Post(show)
+				return
+			}
+			show()
 		})
 	})
 	c.projected = core.NewMemoFunc(cx, func() []chatview.Entry {
@@ -181,7 +149,7 @@ func NewSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 		c.held.Set(held)
 	})
 	c.Reading = newReadingPlace(cx, c)
-	c.findFurther(cx)
+	c.findInOlderTurns(cx)
 	var (
 		prevPrompts       []protocol.TimelineRow
 		prevPromptSession string
@@ -236,6 +204,21 @@ func NewSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 		return prevPrompts
 	}, timelinePromptsEqual)
 	return c
+}
+
+// findDelay is how long the text in the find bar rests before older turns are searched for it.
+const findDelay = 250 * time.Millisecond
+
+// findInOlderTurns lets Find reach the turns that are not loaded: while nothing matches or the first match is selected, so that the previous one is older, it loads the history back to the next message that holds the text.
+func (c *SessionConversation) findInOlderTurns(cx *core.Scope) {
+	search := c.Conv.Search()
+	cx.Effect(func() {
+		id, view, text := c.SessionID(), c.View.Get(), search.Query()
+		if view == nil || text == "" || !search.IsOpen() || search.Selected() > 1 || !view.HasOlder.Get() || view.LoadingOlder.Get() || view.NotInOlder.Get() == text {
+			return
+		}
+		cx.AfterFunc(findDelay, func() { c.App.FindInOlderTurns(id, text) })
+	})
 }
 
 type ChatEntryKey struct {
@@ -327,6 +310,41 @@ func (c *SessionConversation) toggleTurn(seq int64) {
 		next[k] = !m[k]
 		return next
 	})
+}
+
+// unfoldAt opens the folded turn that holds the row with sequence seq, and reports whether there was one to open.
+func (c *SessionConversation) unfoldAt(seq int64) bool {
+	entries := c.projected.GetUntracked()
+	for i := len(entries) - 1; i >= 0; i-- {
+		e := &entries[i]
+		at := e.Row.Sequence
+		switch e.Kind {
+		case chatview.EntryToolGroup:
+			at = e.Calls[0].Sequence
+		case chatview.EntryTurnSummary:
+			if e.HostSeq < seq && !e.Expanded {
+				c.toggleTurn(e.HostSeq)
+				return true
+			}
+			at = e.HostSeq
+		}
+		// What shows before the row is the last thing before it, so no summary stands for the row.
+		if at <= seq {
+			return false
+		}
+	}
+	return false
+}
+
+// rowAt locates the row with sequence seq, or the one before it when the transcript shows that row nowhere, as the phone does with the steps of a turn. It is nil without either.
+func (c *SessionConversation) rowAt(seq int64) *core.Ref {
+	at := int64(0)
+	for s := range c.RowRefs {
+		if s <= seq && s > at {
+			at = s
+		}
+	}
+	return c.RowRefs[at]
 }
 
 // JumpToPrompt scrolls the user message with sequence seq into view, and stops following the end so a streaming reply leaves it there.

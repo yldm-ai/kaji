@@ -10,6 +10,8 @@ A long conversation is loaded from its end, and find looked only at what was loa
 
 While find has a query that nothing loaded matches, the app reads the pages before, one after the other, until something matches or the conversation begins. It starts once the typing pauses for 0.4 seconds. On the phone a spinner stands in place of the count meanwhile.
 
+The host looks for the text since (bug-fix/2026-12-27-find-reaches-turns-that-are-not-loaded.md), so the app reads one page after the other only from a host that cannot.
+
 ## Alternatives considered
 
 - **Load everything when find opens**: long sessions have many thousands of rows, and most searches are for something recent.

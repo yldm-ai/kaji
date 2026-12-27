@@ -1066,6 +1066,8 @@ func (c *blobObjectCache) set(commonDir, oid string, blob batchedBlob) {
 		c.totalBytes += sz
 		c.lru.MoveToFront(elem)
 	} else {
+		// The id is often a part of a diff's whole output, which it would keep in memory.
+		key.oid = strings.Clone(oid)
 		elem := c.lru.PushFront(&blobCacheEntry{key: key, blob: blob, bytes: sz})
 		c.entries[key] = elem
 		c.totalBytes += sz
