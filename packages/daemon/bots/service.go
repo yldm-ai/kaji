@@ -700,8 +700,8 @@ func (s *Service) AppendMemory(req protocol.BotTextUpdateRequest) (protocol.BotM
 		return protocol.BotMemorySnapshot{}, err
 	}
 	content := req.Content
-	if strings.TrimSpace(snap.Memory) != "" {
-		content = appendNote(snap.Memory, content)
+	if strings.TrimSpace(snap.Memory) != "" || !strings.HasPrefix(strings.TrimSpace(content), "#") {
+		content = appendNote(strings.TrimSpace(snap.Memory), content, time.Now())
 	}
 	cleaned, _ := RedactSecretLines(content)
 	if _, err := WriteMemory(b.Dir, cleaned, true); err != nil {

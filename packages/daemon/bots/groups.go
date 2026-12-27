@@ -535,10 +535,10 @@ func (s *Service) SetGroupMemory(req protocol.BotGroupMemoryUpdateRequest) (prot
 			return protocol.BotGroupMemorySnapshot{}, err
 		}
 		if strings.TrimSpace(string(existingRaw)) != "" {
-			content = appendNote(string(existingRaw), trimmed)
+			content = appendNote(string(existingRaw), trimmed, time.Now())
 		} else if trimmed != "" {
-			if !strings.HasPrefix(trimmed, "#") && !strings.HasPrefix(trimmed, "- ") {
-				content = "# Shared Group Memory\n\n- " + trimmed + "\n"
+			if !strings.HasPrefix(trimmed, "#") {
+				content = "# Shared Group Memory\n\n" + appendNote("", trimmed, time.Now())
 			}
 		}
 	}
