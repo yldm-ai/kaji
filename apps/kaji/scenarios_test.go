@@ -328,6 +328,7 @@ func TestKajiHomeLanding(t *testing.T)                  { navigation.HomeLanding
 func TestKajiHomeRecovery(t *testing.T)                 { navigation.HomeRecovery(t) }
 func TestKajiQuickTask(t *testing.T)                    { navigation.QuickTask(t) }
 func TestKajiWindowPicture(t *testing.T)                { navigation.WindowPicture(t) }
+func TestKajiWithoutWindow(t *testing.T)                { navigation.WithoutWindow(t) }
 func TestKajiHomeCompact(t *testing.T)                  { navigation.HomeCompact(t) }
 func TestKajiNavConsolidation(t *testing.T)             { navigation.NavConsolidation(t) }
 func TestKajiHideTools(t *testing.T)                    { navigation.HideTools(t) }

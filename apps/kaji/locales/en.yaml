@@ -1028,6 +1028,8 @@ settingsLaunchAtLogin:
   message: "Start when you log in"
 settingsLaunchAtLoginRefused:
   message: "Your system keeps this off. Turn the app on in the system's login items."
+settingsStartHidden:
+  message: "Start without a window at login"
 settingsPrivacy:
   message: "Privacy"
 settingsCrashReports:

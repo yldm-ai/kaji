@@ -988,6 +988,8 @@ settingsLaunchAtLogin:
   message: "ログイン時に起動"
 settingsLaunchAtLoginRefused:
   message: "システムがオフのままにしています。システムのログイン項目でアプリをオンにしてください。"
+settingsStartHidden:
+  message: "ログイン時はウインドウを開かずに起動"
 settingsPrivacy:
   message: "プライバシー"
 settingsCrashReports:
