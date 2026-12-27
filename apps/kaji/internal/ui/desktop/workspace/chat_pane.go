@@ -139,7 +139,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 	cx.Cleanup(app.EndDictation)
 	large := workspace.NewLargeEditor(cx, app.ComposerDraft.Get, app.SelectedSessionID.Get)
 	large.In(room)
-	mentions, triggers := workspace.ComposerTriggers(cx, app)
+	triggers := workspace.ComposerTriggers(cx, app)
 	// "#" lists the forge's items, which a list asks for once per query, so they load when the composer takes the focus over a checkout with a forge, again once they are a minute old, rather than on each keystroke.
 	cx.Effect(func() {
 		if composerFocused.Get() && app.CurrentForge() != nil {
@@ -266,9 +266,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 								}
 							}
 						},
-						SuggestLabel: locales.ComposerSuggestMentions(cx),
-						Suggest:      mentions,
-						Triggers:     triggers,
+						Triggers: triggers,
 						Accessory: func(cx *core.Scope) core.Node {
 							return composerAccessories(cx, app)
 						},

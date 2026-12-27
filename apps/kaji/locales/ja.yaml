@@ -6419,6 +6419,12 @@ composerSessionRefArchived:
 
 composerSuggestMentions:
   message: メンション
+composerMentionAnswer:
+  message: "この会話の回答"
+composerMentionOwn:
+  message: "この会話のあなたのメッセージ"
+searchChatsMention:
+  message: "このメッセージを入力欄に追加"
 
 composerSuggestCommands:
   message: コマンドとプロンプト

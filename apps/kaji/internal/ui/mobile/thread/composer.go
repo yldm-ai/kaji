@@ -299,8 +299,7 @@ func (c *phoneComposer) placeholder(cx *core.Scope) string {
 // field is the text, with the lists its trigger characters open over the composer.
 func (c *phoneComposer) field(cx *core.Scope, open func() bool) core.Node {
 	app, colors, env := c.t.App, c.t.colors, cx.Env()
-	mentions, more := workspace.ComposerTriggers(cx, app)
-	triggers := append([]chat.Trigger{{Text: "@", Label: locales.ComposerSuggestMentions(cx), Suggest: mentions}}, more...)
+	triggers := workspace.ComposerTriggers(cx, app)
 	options := make([]core.SuggestTrigger, len(triggers))
 	for i, t := range triggers {
 		options[i] = core.SuggestTrigger{Text: t.Text, AtStart: t.AtStart}
