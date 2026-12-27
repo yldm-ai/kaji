@@ -45,6 +45,22 @@ var (
 	}
 )
 
+// downloadStall is how long a download may bring nothing. A daemon looks for no other release while one is on its way, so it must not wait forever, but a slow connection may take its time.
+const downloadStall = 2 * time.Minute
+
+var errStalled = errors.New("the download of the kaji release stalled")
+
+// progressWriter puts off the end of a download with everything that arrives.
+type progressWriter struct {
+	io.Writer
+	stalled *time.Timer
+}
+
+func (w progressWriter) Write(p []byte) (int, error) {
+	w.stalled.Reset(downloadStall)
+	return w.Writer.Write(p)
+}
+
 type fileHashWriter struct {
 	f *os.File
 	h hash.Hash
@@ -147,7 +163,16 @@ func (r Release) fetch(ctx context.Context, home string, p sshtunnel.Platform) (
 }
 
 // write copies the published file for p to w. NSGo's downloader has no HTTP client outside a running app, so the CLI cannot use it: https://github.com/nsgo-dev/nsgo/issues/5315
-func (r Release) write(ctx context.Context, w io.Writer, p sshtunnel.Platform) (int64, error) {
+func (r Release) write(ctx context.Context, w io.Writer, p sshtunnel.Platform) (n int64, err error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	stalled := time.AfterFunc(downloadStall, func() { cancel(errStalled) })
+	defer stalled.Stop()
+	defer func() {
+		if err != nil && context.Cause(ctx) == errStalled {
+			err = errStalled
+		}
+	}()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, download+r.Tag+"/kaji-cli-"+p.OS+"-"+p.Arch, nil)
 	if err != nil {
 		return 0, err
@@ -162,7 +187,7 @@ func (r Release) write(ctx context.Context, w io.Writer, p sshtunnel.Platform) (
 	}
 	bufPtr := downloadBufPool.Get().(*[]byte)
 	defer downloadBufPool.Put(bufPtr)
-	return io.CopyBuffer(w, io.LimitReader(resp.Body, r.Size+1), *bufPtr)
+	return io.CopyBuffer(progressWriter{w, stalled}, io.LimitReader(resp.Body, r.Size+1), *bufPtr)
 }
 
 // local describes the file at path when it is the signed CLI for p.

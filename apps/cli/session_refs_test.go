@@ -22,6 +22,30 @@ func TestPermitRefusesAnUnclearRequest(t *testing.T) {
 	}
 }
 
+// Every ID starts with nothing, so an empty argument must not name the only terminal.
+func TestTerminalCommandsRefuseAnEmptyID(t *testing.T) {
+	addr := startScriptedDaemon(t, "", map[string]any{
+		protocol.MsgTerminalListReq: []protocol.TerminalInfo{{ID: "term-1", Title: "build"}},
+		protocol.MsgTerminalKillReq: map[string]any{},
+	})
+	cliFails(t, addr, "terminal ID is empty", "terminal", "kill", "")
+	runCLICapture(t, addr, "terminal", "kill", "term")
+}
+
+// A directory left empty, as an unset shell variable gives, must not turn into every session, nor empty permissions into those of the preset.
+func TestEmptyValuesDoNotWidenACommand(t *testing.T) {
+	d := startCLIDaemon(t)
+	run := cliJSON[sessioncmd.RunResult](t, d.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "inspect the repo")
+	cliFails(t, d.Addr(), "empty", "delete", "--all", "--cwd", "")
+	if _, err := d.cl.GetSession(d.ctx, run.SessionID); err != nil {
+		t.Fatalf("the session is gone: %v", err)
+	}
+	cliFails(t, d.Addr(), "--permissions", "daemon", "invite", "--permissions", "")
+	if list, err := d.cl.ListInvitations(d.ctx); err != nil || len(list) != 0 {
+		t.Fatalf("invitations = %+v, %v", list, err)
+	}
+}
+
 // The background and subagent commands take a session the way every other session command does: by ID, prefix or title.
 func TestBackgroundCommandsTakeAnySessionReference(t *testing.T) {
 	d := startCLIDaemon(t)
