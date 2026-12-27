@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -47,7 +46,7 @@ func FailedTurn(t *testing.T) {
 	t.Setenv("PATH", path)
 	d := fixture.StartTestDaemon(t)
 	t.Setenv("PATH", path)
-	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true})
 	cl := fixture.DialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 const (
@@ -75,7 +77,7 @@ var privateApps = map[string]bool{
 // private reports whether sessions stay out of a. Kaji is one of them: a session must not answer its own requests for permission.
 func (a App) private() bool {
 	id := strings.ToLower(a.BundleID)
-	return privateApps[id] || id == "dev.yldm.kaji" || strings.HasPrefix(id, "dev.yldm.kaji.")
+	return privateApps[id] || protocol.IsKajiApp(id)
 }
 
 // ControlList is what a session reads. A control's number is its place in Controls, from 1 on.

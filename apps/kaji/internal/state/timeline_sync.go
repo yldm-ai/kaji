@@ -73,6 +73,8 @@ type timelineSync struct {
 	subMu     sync.Mutex
 	sub       *client.Subscription
 	subClient *client.Client
+	// detached is set, under subMu, while the last replacement failed: a chat opened since gets no live rows until one succeeds.
+	detached bool
 }
 
 func newTimelineSync() *timelineSync {
@@ -123,7 +125,9 @@ func (s *AppState) openTimeline(sessionID string) {
 	go func() {
 		if first {
 			// Attach before reading, so a row committed in between arrives live.
-			s.syncTimelineSubscription(cl)
+			if s.syncTimelineSubscription(cl) != nil {
+				s.scheduleTimelineRetry(cl, sessionID)
+			}
 		}
 		if hasWindow {
 			s.catchUpTimeline(cl, sessionID, false, TimelineSynced)
@@ -147,25 +151,40 @@ func (s *AppState) forgetTimeline(sessionID string) {
 		view.Loaded.Set(false)
 	}
 	if cl := s.Client(); cl != nil && wasOpen {
-		go s.syncTimelineSubscription(cl)
+		go func() { _ = s.syncTimelineSubscription(cl) }()
 	}
 }
 
 // syncTimelineSubscription replaces the daemon timeline subscription with one naming every opened chat, releasing the previous one only after the new one is attached.
-func (s *AppState) syncTimelineSubscription(cl *client.Client) {
+func (s *AppState) syncTimelineSubscription(cl *client.Client) error {
+	s.tsync.subMu.Lock()
+	defer s.tsync.subMu.Unlock()
+	return s.replaceTimelineSubscription(cl)
+}
+
+// repairTimelineSubscription is syncTimelineSubscription when the last replacement failed, and nothing otherwise.
+func (s *AppState) repairTimelineSubscription(cl *client.Client) error {
+	s.tsync.subMu.Lock()
+	defer s.tsync.subMu.Unlock()
+	if !s.tsync.detached {
+		return nil
+	}
+	return s.replaceTimelineSubscription(cl)
+}
+
+// replaceTimelineSubscription is syncTimelineSubscription with subMu held.
+func (s *AppState) replaceTimelineSubscription(cl *client.Client) error {
 	t := s.tsync
-	t.subMu.Lock()
-	defer t.subMu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), timelineRequestTimeout)
 	defer cancel()
 	sub, _, err := cl.SubscribeTimelines(ctx, t.openedIDs(), nil)
-	if err != nil {
-		return
+	if t.detached = err != nil; err != nil {
+		return err
 	}
-	prev := t.replaceSubscription(cl, sub)
-	if prev != nil {
+	if prev := t.replaceSubscription(cl, sub); prev != nil {
 		_ = prev.Release(ctx)
 	}
+	return nil
 }
 
 // subscribeSessionEvents opts a fresh connection into every subscribable session event. It runs before the connect's initial lists, so an update committed between a list and the subscription is not lost.
@@ -195,11 +214,12 @@ func (s *AppState) restoreTimelineSync(cl *client.Client) {
 	t.mu.Unlock()
 	if len(ids) == 0 {
 		t.replaceSubscription(cl, nil)
+		t.detached = false
 		t.subMu.Unlock()
 		return
 	}
 	sub, resp, err := cl.SubscribeTimelines(ctx, ids, cursors)
-	if err == nil {
+	if t.detached = err != nil; err == nil {
 		// The previous subscription died with its socket; nothing to release.
 		t.replaceSubscription(cl, sub)
 	}
@@ -353,8 +373,17 @@ func (s *AppState) scheduleTimelineRetry(cl *client.Client, sessionID string) {
 		if !opened || s.Client() != cl || !cl.Connected() {
 			return
 		}
-		s.catchUpTimeline(cl, sessionID, true, TimelineSynced)
+		s.retryTimeline(cl, sessionID, TimelineSynced)
 	})
+}
+
+// retryTimeline attaches the live rows again if that failed, and then reads what the chat missed.
+func (s *AppState) retryTimeline(cl *client.Client, sessionID string, status TimelineSyncStatus) {
+	if s.repairTimelineSubscription(cl) != nil {
+		s.scheduleTimelineRetry(cl, sessionID)
+		return
+	}
+	s.catchUpTimeline(cl, sessionID, true, status)
 }
 
 // RetryTimelineSync is the chat's manual retry after a failed catch-up.
@@ -365,7 +394,7 @@ func (s *AppState) RetryTimelineSync(sessionID string) {
 	}
 	s.tsync.resetRetry(sessionID)
 	s.TimelineView(sessionID).Status.Set(TimelineUpdating)
-	go s.catchUpTimeline(cl, sessionID, true, TimelineUpdating)
+	go s.retryTimeline(cl, sessionID, TimelineUpdating)
 }
 
 // installTimelineTail replaces the chat's rows with a tail page, keeping live rows newer than the page when the epoch is unchanged. Runs on the UI thread.
@@ -660,7 +689,7 @@ func conversationFileName(title string) string {
 	return name + ".md"
 }
 
-// ExportActiveConversation formats the selected session's whole conversation into Markdown and passes it to then on the UI thread. A chat holding only its latest turns reads the older history first, without mounting it in the chat.
+// ExportActiveConversation formats the selected session's whole conversation into Markdown and passes it to then on the UI thread. A chat holding only its latest turns, or none yet, reads what is missing first, without mounting it in the chat.
 func (s *AppState) ExportActiveConversation(then func(md string)) {
 	ag := s.SelectedSession()
 	if ag == nil {
@@ -674,20 +703,23 @@ func (s *AppState) ExportActiveConversation(then func(md string)) {
 	w := s.tsync.windows[snap.ID]
 	s.tsync.mu.Unlock()
 	cl := s.Client()
-	if cl == nil || w == nil || len(rows) == 0 || !view.HasOlder.GetUntracked() {
+	req := protocol.FetchTimelineRequest{SessionID: snap.ID, Direction: protocol.TimelineDirectionTail, Limit: 1000}
+	switch {
+	case cl == nil || len(rows) > 0 && (w == nil || !view.HasOlder.GetUntracked()):
 		then(protocol.ConversationMarkdown(snap, rows))
 		return
+	case len(rows) > 0:
+		req.Direction, req.Cursor = protocol.TimelineDirectionBefore, &protocol.TimelineCursor{Epoch: w.epoch, Seq: rows[0].Sequence}
 	}
-	cursor := protocol.TimelineCursor{Epoch: w.epoch, Seq: rows[0].Sequence}
 	go func() {
 		var older []protocol.TimelineRow
 		var err error
 		for {
 			ctx, cancel := context.WithTimeout(context.Background(), timelineRequestTimeout)
 			var resp protocol.FetchTimelineResponse
-			resp, err = cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: snap.ID, Direction: protocol.TimelineDirectionBefore, Cursor: &cursor, Limit: 1000})
+			resp, err = cl.FetchTimeline(ctx, req)
 			cancel()
-			if err == nil && resp.Reset {
+			if err == nil && resp.Reset && req.Cursor != nil {
 				err = errors.New("the conversation was rewound while it was exported; export it again")
 			}
 			if err != nil {
@@ -697,7 +729,7 @@ func (s *AppState) ExportActiveConversation(then func(md string)) {
 			if !resp.HasOlder || resp.StartCursor == nil {
 				break
 			}
-			cursor = *resp.StartCursor
+			req.Direction, req.Cursor = protocol.TimelineDirectionBefore, resp.StartCursor
 		}
 		s.Scope.Post(func() {
 			if err != nil {

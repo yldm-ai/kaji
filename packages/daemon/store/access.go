@@ -186,10 +186,13 @@ func (s *Store) CreatePrincipal(principal protocol.AccessPrincipal, credential s
 
 // PrincipalForCredential resolves a device or MCP client credential to its principal.
 func (s *Store) PrincipalForCredential(credential string) (protocol.AccessPrincipal, bool, error) {
+	var gen uint64
 	if s.cache != nil {
-		if p, ok := s.cache.getPrincipalForCred(credential); ok {
+		p, ok, g := s.cache.getPrincipalForCred(credential)
+		if ok {
 			return p, true, nil
 		}
+		gen = g
 	}
 	var raw []byte
 	var err error
@@ -210,7 +213,7 @@ func (s *Store) PrincipalForCredential(credential string) (protocol.AccessPrinci
 		return p, true, err
 	}
 	if s.cache != nil {
-		s.cache.setPrincipalForCred(credential, p)
+		s.cache.cachePrincipalRead(gen, credential, p)
 	}
 	return p, true, nil
 }

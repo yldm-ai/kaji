@@ -44,7 +44,7 @@ jobs:
             exit 1
           fi
           echo "STUDIO_VERSION=$version" >> "$GITHUB_ENV"
-          backend=$(sed -nE 's/^version: *//p' apps/kaji/nsgo.yaml)
+          backend=$(.github/scripts/backend-version.sh "$GITHUB_SHA")
           server=github.com/yldm-ai/kaji/packages/daemon/server
           client=github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon
           echo "KAJI_LDFLAGS=-X $client.backendVersion=$backend -X $server.Version=$backend -X $server.Channel=release -X $server.Commit=$GITHUB_SHA" >> "$GITHUB_ENV"
@@ -101,7 +101,7 @@ jobs:
           apps=(*-macos_arm64/*.app)
           [[ ${#apps[@]} == 1 ]]
           codesign --verify --deep --strict --verbose=2 "${apps[0]}"
-          [[ $(plutil -extract CFBundleIdentifier raw "${apps[0]}/Contents/Info.plist") == dev.yldm.kaji.studio ]]
+          [[ $(plutil -extract CFBundleIdentifier raw "${apps[0]}/Contents/Info.plist") == ai.yldm.kaji.studio ]]
           cd releases
           installers=(*-macos-arm64.dmg)
           [[ ${#installers[@]} == 1 ]]

@@ -49,7 +49,7 @@ func AgentLoginCommand(id string) (login, status []string) {
 		return []string{"claude", "auth", "login"}, []string{"claude", "auth", "status"}
 	case "codex":
 		return []string{"codex", "login"}, []string{"codex", "login", "status"}
-	case protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID:
+	case protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID, protocol.EveryAPIPiProviderID:
 		return []string{"everyapi", "auth", "login"}, []string{"everyapi", "auth", "status"}
 	case "cursor":
 		return []string{"cursor-agent", "login"}, nil

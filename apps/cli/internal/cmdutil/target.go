@@ -122,8 +122,8 @@ func localWSURL() (string, error) {
 		return "", err
 	}
 	if rec, err := records.ReadPID(); err == nil && rec.ListenAddr != "" {
-		if rec.BalancerPID != 0 {
-			// One daemon may be taking over from another, and only the new one publishes the credential this command needs.
+		if rec.Replacing {
+			// Only the next version publishes the credential this command needs.
 			_, _, _ = control.Find(home)
 		}
 		return "ws://" + rec.ListenAddr + "/ws", nil

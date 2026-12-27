@@ -34,9 +34,13 @@ func TimelineErrorText(cx *core.Scope, app *state.AppState, item protocol.Timeli
 func TimelineErrorDetail(cx *core.Scope, item protocol.TimelineItem) string {
 	switch {
 	case item.ErrorCode == protocol.ErrorCodeTurnStalled && item.Stall != nil && len(item.Stall.InFlightTools) > 0:
-		return locales.SessionTurnStalledTools(cx, strings.Join(item.Stall.InFlightTools, ", "))
+		tools := make([]string, len(item.Stall.InFlightTools))
+		for i, name := range item.Stall.InFlightTools {
+			tools[i] = protocol.ToolLabel(name)
+		}
+		return locales.SessionTurnStalledTools(cx, strings.Join(tools, ", "))
 	case item.ErrorCode == protocol.ErrorCodeTurnRepeated && item.Repeat != nil:
-		return locales.SessionTurnRepeatedCall(cx, item.Repeat.Tool, strconv.Itoa(item.Repeat.Calls))
+		return locales.SessionTurnRepeatedCall(cx, protocol.ToolLabel(item.Repeat.Tool), strconv.Itoa(item.Repeat.Calls))
 	case item.ErrorCode == protocol.ErrorCodeTurnServiceAway, item.ErrorCode == protocol.ErrorCodeTurnSignIn && item.FromProvider != "":
 		return item.Text
 	}
