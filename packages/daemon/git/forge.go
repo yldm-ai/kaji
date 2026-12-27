@@ -272,24 +272,25 @@ func (s *Service) PRChecks(ctx context.Context, cwd string, number int) (*protoc
 	if number > 0 {
 		args = append(args, strconv.Itoa(number))
 	}
-	args = append(args, "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,autoMergeRequest,author,statusCheckRollup")
+	args = append(args, "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,autoMergeRequest,author,statusCheckRollup,mergedAt")
 	out, err := runGHTimeout(ctx, cwd, 8*time.Second, args...)
 	if err != nil {
 		return nil, err
 	}
 	var raw struct {
-		Number           int    `json:"number"`
-		Title            string `json:"title"`
-		Body             string `json:"body"`
-		State            string `json:"state"`
-		URL              string `json:"url"`
-		IsDraft          bool   `json:"isDraft"`
-		HeadRefName      string `json:"headRefName"`
-		HeadRefOid       string `json:"headRefOid"`
-		BaseRefName      string `json:"baseRefName"`
-		Mergeable        string `json:"mergeable"`
-		MergeStateStatus string `json:"mergeStateStatus"`
-		AutoMergeRequest any    `json:"autoMergeRequest"`
+		Number           int        `json:"number"`
+		Title            string     `json:"title"`
+		Body             string     `json:"body"`
+		State            string     `json:"state"`
+		URL              string     `json:"url"`
+		IsDraft          bool       `json:"isDraft"`
+		MergedAt         *time.Time `json:"mergedAt"`
+		HeadRefName      string     `json:"headRefName"`
+		HeadRefOid       string     `json:"headRefOid"`
+		BaseRefName      string     `json:"baseRefName"`
+		Mergeable        string     `json:"mergeable"`
+		MergeStateStatus string     `json:"mergeStateStatus"`
+		AutoMergeRequest any        `json:"autoMergeRequest"`
 		Author           struct {
 			Login string `json:"login"`
 		} `json:"author"`
@@ -307,6 +308,7 @@ func (s *Service) PRChecks(ctx context.Context, cwd string, number int) (*protoc
 		Author:           raw.Author.Login,
 		HeadBranch:       raw.HeadRefName,
 		HeadSHA:          raw.HeadRefOid,
+		MergedAt:         raw.MergedAt,
 		BaseBranch:       raw.BaseRefName,
 		Draft:            raw.IsDraft,
 		Mergeable:        githubMergeable(raw.Mergeable),

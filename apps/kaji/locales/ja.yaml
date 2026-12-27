@@ -2563,6 +2563,8 @@ cleanupKeepSetupRunning:
   message: セットアップを実行中
 cleanupKeepScheduleRunning:
   message: スケジュール実行中
+cleanupKeepPlanned:
+  message: ここで予定されている作業があります
 cleanupKeepSharedWorktree:
   message: 別のワークスペースがこのフォルダを使用中
 cleanupKeepOpenPR:

@@ -4,6 +4,7 @@
 
 Agents you manage are now called sessions.
 
+- After a merge the worktree stays while something goes on in it or is planned there, such as subagents in the background, a message for later, a schedule or a second open pull request, and a workspace that you take back stays too.
 - On a phone, drawings of an agent are readable, notes no longer cover the text field, a refused microphone says so in words, and the home screen names your conversations as the app does.
 - Kaji no longer comes for Windows: new releases have the desktop app for macOS and the command line for macOS and Linux.
 - The 3D campus and office need far less memory: the pictures on the figures and the furniture are as large as the camera can show, not larger.

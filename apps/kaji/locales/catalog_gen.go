@@ -2669,6 +2669,7 @@ const (
 	textCleanupKeepProcessRunning
 	textCleanupKeepSetupRunning
 	textCleanupKeepScheduleRunning
+	textCleanupKeepPlanned
 	textCleanupKeepSharedWorktree
 	textCleanupKeepOpenPR
 	textCleanupKeepUnpushed
@@ -6793,6 +6794,7 @@ var keyOfText = [numTexts]string{
 	"cleanupKeepProcessRunning",
 	"cleanupKeepSetupRunning",
 	"cleanupKeepScheduleRunning",
+	"cleanupKeepPlanned",
 	"cleanupKeepSharedWorktree",
 	"cleanupKeepOpenPR",
 	"cleanupKeepUnpushed",
@@ -10915,6 +10917,7 @@ Terminal running a command
 A program is running in the folder
 Setup running
 Schedule run in progress
+Something is planned here
 Another workspace uses this folder
 Pull request open
 Unpushed commits
@@ -15037,6 +15040,7 @@ PR がマージ済み
 フォルダーでプログラムが実行中
 セットアップを実行中
 スケジュール実行中
+ここで予定されている作業があります
 別のワークスペースがこのフォルダを使用中
 プルリクエストがオープン
 未プッシュのコミットあり
@@ -19159,6 +19163,7 @@ PR 已合并
 有程序在文件夹中运行
 初始化运行中
 定时任务进行中
+这里还有计划中的任务
 另一个工作区正在使用此目录
 PR 尚未合并
 有未推送的提交
@@ -41976,6 +41981,13 @@ func CleanupKeepScheduleRunning(cx *core.Scope) string {
 func (msgs Messages) CleanupKeepScheduleRunning() string {
 	return msgs.text(textCleanupKeepScheduleRunning)
 }
+
+// CleanupKeepPlanned says "Something is planned here"
+// in the language the app shows under cx.
+func CleanupKeepPlanned(cx *core.Scope) string { return textFor(cx, textCleanupKeepPlanned) }
+
+// CleanupKeepPlanned is the package's CleanupKeepPlanned in the language of msgs.
+func (msgs Messages) CleanupKeepPlanned() string { return msgs.text(textCleanupKeepPlanned) }
 
 // CleanupKeepSharedWorktree says "Another workspace uses this folder"
 // in the language the app shows under cx.
