@@ -3318,6 +3318,11 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			for _, p := range d.cfgMgr.Config().TerminalProfiles {
 				if p.ID == req.ProfileID {
 					cp := p
+					// The app writes ~ for the home directory of this host, which it does not know.
+					cp.Shell, cp.Args = expandHome(p.Shell), slices.Clone(p.Args)
+					for i, arg := range cp.Args {
+						cp.Args[i] = expandHome(arg)
+					}
 					profile = &cp
 					break
 				}

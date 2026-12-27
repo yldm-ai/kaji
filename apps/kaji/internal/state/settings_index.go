@@ -146,6 +146,7 @@ var SettingsIndex = []SettingEntry{
 	{"terminal.cursor", SettingsAppearance, locales.Messages.TerminalCursor, []string{"terminal", "caret", "cursor"}},
 	{"terminal.contrast", SettingsAppearance, locales.Messages.TerminalContrast, []string{"terminal", "readable", "color"}},
 	{"terminal.cursor-blink", SettingsAppearance, locales.Messages.TerminalCursorBlink, []string{"terminal", "caret", "cursor"}},
+	{"terminal.profiles", SettingsAppearance, locales.Messages.TerminalProfiles, []string{"terminal", "shell", "fish", "zsh", "bash", "powershell", "command"}},
 	{"terminal.import", SettingsAppearance, locales.Messages.TerminalImport, []string{"terminal", "ghostty", "kitty", "alacritty"}},
 	{"chat.display", SettingsAppearance, locales.Messages.ChatDisplayLabel, []string{"chat", "tool calls", "collapse"}},
 	{"chat.outline", SettingsAppearance, locales.Messages.ChatOutlineTitle, []string{"chat", "outline", "prompts"}},

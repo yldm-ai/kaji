@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -688,25 +689,73 @@ func (s *AppState) CopyActiveConversation() {
 	})
 }
 
-// SaveActiveConversation saves the selected session's whole conversation as a Markdown file at a place the user chooses.
+// ConversationFile is what a saved conversation holds.
+type ConversationFile uint8
+
+const (
+	// ConversationMessages is Markdown with the messages and the names of the tools that ran.
+	ConversationMessages ConversationFile = iota
+	// ConversationWhole is Markdown with the thinking and what tools were given and returned, too.
+	ConversationWhole
+	// ConversationJSON is every entry of the timeline as the daemon keeps it, as `kaji session export --json` prints it.
+	ConversationJSON
+)
+
+// ConversationFiles are the choices in the order the app offers them.
+var ConversationFiles = []ConversationFile{ConversationMessages, ConversationWhole, ConversationJSON}
+
+// SaveActiveConversation asks what the file of the selected session's conversation is to hold.
 func (s *AppState) SaveActiveConversation() {
+	if s.SelectedSession() == nil {
+		s.NotifyError(locales.ChatNothingToExport(s.Scope))
+		return
+	}
+	s.Chat.SaveChoice.Set(true)
+}
+
+// SaveConversation saves the selected session's whole conversation at a place the user chooses.
+func (s *AppState) SaveConversation(kind ConversationFile) {
+	s.Chat.SaveChoice.Set(false)
 	ag := s.SelectedSession()
 	if ag == nil {
 		s.NotifyError(locales.ChatNothingToExport(s.Scope))
 		return
 	}
-	name := conversationFileName(ag.Title)
-	s.ExportActiveConversation(func(md string) {
-		if md == "" {
+	name := conversationFileName(ag.Title, kind)
+	s.readActiveConversation(func(snap protocol.SessionSnapshot, rows []protocol.TimelineRow) {
+		if len(rows) == 0 {
 			s.NotifyError(locales.ChatNothingToExport(s.Scope))
 			return
 		}
-		s.SaveHere(name, []byte(strings.TrimSpace(md)+"\n"))
+		data, err := conversationFile(snap, rows, kind)
+		if err != nil {
+			s.NotifyError(err.Error())
+			return
+		}
+		s.SaveHere(name, data)
 	})
 }
 
-// conversationFileName is title as the name of a Markdown file, without what a file system or a shell takes for something else.
-func conversationFileName(title string) string {
+// conversationFile is rows as a file of kind, without the access keys that show by their shape.
+func conversationFile(snap protocol.SessionSnapshot, rows []protocol.TimelineRow, kind ConversationFile) ([]byte, error) {
+	var text string
+	switch kind {
+	case ConversationJSON:
+		data, err := json.MarshalIndent(protocol.ExportedConversation{Session: snap, Rows: rows}, "", "  ")
+		if err != nil {
+			return nil, err
+		}
+		text = string(data)
+	case ConversationWhole:
+		text = protocol.ConversationMarkdownFull(snap, rows)
+	default:
+		text = protocol.ConversationMarkdown(snap, rows)
+	}
+	return []byte(protocol.MaskKeys(strings.TrimSpace(text)) + "\n"), nil
+}
+
+// conversationFileName is title as the name of a file of kind, without what a file system or a shell takes for something else.
+func conversationFileName(title string, kind ConversationFile) string {
 	name := strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || strings.ContainsRune(`\/:*?"<>|`, r) {
 			return ' '
@@ -720,14 +769,24 @@ func conversationFileName(title string) string {
 	if name = strings.Trim(name, ". "); name == "" {
 		name = "conversation"
 	}
+	if kind == ConversationJSON {
+		return name + ".json"
+	}
 	return name + ".md"
 }
 
-// ExportActiveConversation formats the selected session's whole conversation into Markdown and passes it to then on the UI thread. A chat holding only its latest turns, or none yet, reads what is missing first, without mounting it in the chat.
+// ExportActiveConversation formats the selected session's whole conversation into Markdown, without the access keys that show by their shape, and passes it to then on the UI thread.
 func (s *AppState) ExportActiveConversation(then func(md string)) {
+	s.readActiveConversation(func(snap protocol.SessionSnapshot, rows []protocol.TimelineRow) {
+		then(protocol.MaskKeys(protocol.ConversationMarkdown(snap, rows)))
+	})
+}
+
+// readActiveConversation passes the selected session with all rows of its conversation to then on the UI thread, none without a session. A chat holding only its latest turns, or none yet, reads what is missing first, without mounting it in the chat.
+func (s *AppState) readActiveConversation(then func(protocol.SessionSnapshot, []protocol.TimelineRow)) {
 	ag := s.SelectedSession()
 	if ag == nil {
-		then("")
+		then(protocol.SessionSnapshot{}, nil)
 		return
 	}
 	snap := *ag
@@ -740,7 +799,7 @@ func (s *AppState) ExportActiveConversation(then func(md string)) {
 	req := protocol.FetchTimelineRequest{SessionID: snap.ID, Direction: protocol.TimelineDirectionTail, Limit: 1000}
 	switch {
 	case cl == nil || len(rows) > 0 && (w == nil || !view.HasOlder.GetUntracked()):
-		then(protocol.ConversationMarkdown(snap, rows))
+		then(snap, rows)
 		return
 	case len(rows) > 0:
 		req.Direction, req.Cursor = protocol.TimelineDirectionBefore, &protocol.TimelineCursor{Epoch: w.epoch, Seq: rows[0].Sequence}
@@ -770,7 +829,7 @@ func (s *AppState) ExportActiveConversation(then func(md string)) {
 				s.NotifyError(err.Error())
 				return
 			}
-			then(protocol.ConversationMarkdown(snap, append(older, rows...)))
+			then(snap, append(older, rows...))
 		})
 	}()
 }

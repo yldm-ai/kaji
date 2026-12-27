@@ -696,6 +696,7 @@ func (s *Service) answerChat(ev session.TurnSettled) {
 	if s.deps.RedactOutput != nil {
 		text = s.deps.RedactOutput(s.secretsOf(ev.Session), text)
 	}
+	text = protocol.MaskKeys(text)
 	if ref == due {
 		_, _ = s.deps.Sessions.Update(protocol.UpdateSessionRequest{SessionID: ev.Session.ID, Labels: map[string]string{chatDueLabel: ""}})
 	}
