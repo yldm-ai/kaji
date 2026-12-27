@@ -230,6 +230,7 @@ var Parameters = map[string][]string{
 	"SessionTurnStalled":                {"minutes"},
 	"SessionTurnStalledTools":           {"tools"},
 	"SessionTurnRepeatedCall":           {"tool", "calls"},
+	"TurnSignIn":                        {"agent"},
 	"TurnRetrySeconds":                  {"seconds", "attempt", "limit"},
 	"TurnRetryMinutes":                  {"minutes", "attempt", "limit"},
 	"TurnRetryOver":                     {"attempt", "limit"},
@@ -937,6 +938,7 @@ type Translation struct {
 	SessionTurnStalled                func(minutes string) string
 	SessionTurnStalledTools           func(tools string) string
 	SessionTurnRepeatedCall           func(tool string, calls string) string
+	TurnSignIn                        func(agent string) string
 	TurnRetrySeconds                  func(seconds string, attempt string, limit string) string
 	TurnRetryMinutes                  func(minutes string, attempt string, limit string) string
 	TurnRetryOver                     func(attempt string, limit string) string
@@ -1746,6 +1748,7 @@ const (
 	textSessionDelete
 	textSessionCopyMessage
 	textSessionTurnRepeated
+	textTurnServiceAway
 	textTurnLimitSwarmDetail
 	textTurnLimitHeldDetail
 	textTurnLimitRaise
@@ -5926,6 +5929,7 @@ var keyOfText = [numTexts]string{
 	"sessionDelete",
 	"sessionCopyMessage",
 	"sessionTurnRepeated",
+	"turnServiceAway",
 	"turnLimitSwarmDetail",
 	"turnLimitHeldDetail",
 	"turnLimitRaise",
@@ -10104,6 +10108,7 @@ Status could not be read
 Delete
 Copy
 Stuck repeating the same call — turn stopped
+The model could not be reached.
 The swarm ended: running workers were stopped and waiting tasks were dropped. The limit is in Settings > Models & permissions > Limits.
 New messages wait in the queue until the limit is raised.
 Raise limit
@@ -14282,6 +14287,7 @@ git サブモジュールを含むリポジトリは移動できません。
 削除
 コピー
 同じ呼び出しを繰り返していたため、このターンを停止しました
+モデルに接続できませんでした。
 スウォームは終了しました。実行中のワーカーは停止され、待機中のタスクは取り消されました。上限は「設定」>「モデルと権限」>「上限」で変更できます。
 上限が引き上げられるまで、新しいメッセージはキューで待機します。
 上限を引き上げる
@@ -18460,6 +18466,7 @@ Kaji 的守护进程没有确认已停止。再次部署前请先查看运行状
 删除
 复制
 一直在重复同一次调用，已停止本轮
+暂时连不上模型。
 蜂群已结束：运行中的工作者已停止，等待中的任务已取消。可在“设置”>“模型与权限”>“上限”中调整上限。
 新消息会留在队列中，直到上限被调高。
 调高上限
@@ -22606,6 +22613,7 @@ func init() {
 		i18n.MessageSpec{Key: "sessionTurnStalled", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionTurnStalledTools", Params: []i18n.Param{{Name: "tools", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionTurnRepeatedCall", Params: []i18n.Param{{Name: "tool", Kind: i18n.ParamString}, {Name: "calls", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "turnSignIn", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnRetrySeconds", Params: []i18n.Param{{Name: "seconds", Kind: i18n.ParamString}, {Name: "attempt", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnRetryMinutes", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}, {Name: "attempt", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnRetryOver", Params: []i18n.Param{{Name: "attempt", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
@@ -23449,6 +23457,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SessionTurnRepeatedCall != nil {
 		s.SessionTurnRepeatedCall = t.SessionTurnRepeatedCall
+	}
+	if t.TurnSignIn != nil {
+		s.TurnSignIn = t.TurnSignIn
 	}
 	if t.TurnRetrySeconds != nil {
 		s.TurnRetrySeconds = t.TurnRetrySeconds
@@ -29370,6 +29381,62 @@ func (msgs Messages) SessionTurnRepeatedCall(tool string, calls string) string {
 			return tool + " が同じ入力と結果で " + calls + " 回続けて実行されました"
 		case "zh-Hans":
 			return tool + " 以相同的输入和结果连续运行了 " + calls + " 次"
+		}
+	}
+}
+
+// TurnServiceAway says "The model could not be reached."
+// in the language the app shows under cx.
+//
+// Error of a turn that ended because the model service was out of reach, broken or overloaded. The agent's own message follows in small print.
+func TurnServiceAway(cx *core.Scope) string { return textFor(cx, textTurnServiceAway) }
+
+// TurnServiceAway is the package's TurnServiceAway in the language of msgs.
+func (msgs Messages) TurnServiceAway() string { return msgs.text(textTurnServiceAway) }
+
+// TurnSignIn says "{agent} is not signed in, or its key was refused."
+// in the language the app shows under cx.
+//
+// Error of a turn the service refused for a missing or wrong sign-in. A button to sign in follows.
+func TurnSignIn(cx *core.Scope, agent string) string { return For(cx).TurnSignIn(agent) }
+
+// TurnSignIn is the package's TurnSignIn in the language of msgs.
+func (msgs Messages) TurnSignIn(agent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnSignIn(agent))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "turnSignIn", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TurnSignIn; f != nil {
+					return f(agent)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "turnSignIn", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TurnSignIn; f != nil {
+					return f(agent)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(agent) + " is not signed in, or its key was refused."
+		case "ja":
+			return agent + " にサインインしていないか、キーが拒否されました。"
+		case "zh-Hans":
+			return agent + " 尚未登录，或密钥被拒绝。"
 		}
 	}
 }
