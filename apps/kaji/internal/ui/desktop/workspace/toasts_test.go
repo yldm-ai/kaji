@@ -23,7 +23,7 @@ func TestToastsStandClearOfTheComposer(t *testing.T) {
 		beside, under = core.NewSignal(cx, core.Points(256)), core.NewSignal(cx, core.Points(0))
 		always := func() bool { return true }
 		column := core.NewSignal(cx, core.Points(0))
-		return dragdrop.Area{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+		return dragdrop.Area{Children: []core.Node{core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1}, Children: []core.Node{
 				core.View{
 					Style:    core.Style{FlexGrow: 1, MinWidth: core.Pt(0), JustifyContent: core.JustifyEnd},
@@ -34,7 +34,7 @@ func TestToastsStandClearOfTheComposer(t *testing.T) {
 			}},
 			core.View{StyleFunc: func() core.Style { return core.Style{Height: core.Pt(under.Get())} }},
 			Toasts(s),
-		}}
+		}}}}
 	}, nsgotest.Size(1000, height), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}))
 	app.Post(func() { s.Toasts.Show(ui.ToastContent{Title: "Message copied", Duration: -1}) })
 	app.WaitFor("text:Message copied", 3*time.Second)
