@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/localeenv"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -53,6 +54,11 @@ func TestSlowWorkerAcceptsBurstInput(t *testing.T) {
 	}
 	t.Setenv("KAJI_PTY_WORKER_TEST_HELPER", "1")
 	t.Setenv("KAJI_PTY_TEST_DELAY", "1")
+	// The shell reads whole characters only with a UTF-8 locale, which a daemon gives it and the environment of this test need not have.
+	t.Setenv("LANG", os.Getenv("LANG"))
+	if err := localeenv.Complete(); err != nil {
+		t.Fatal(err)
+	}
 	m := NewManager(nil)
 	m.SetWorkerLauncher(exe, []string{"-test.run=TestPTYWorkerHelperProcess", "--"}, t.TempDir())
 	defer m.CloseAll()

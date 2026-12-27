@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -234,21 +235,30 @@ func (s Source) build(ctx context.Context, commit, dir string) (Build, error) {
 		}
 	}
 	var b Build
-	err := s.despiteKill(ctx, commit, func(s Source) (err error) {
+	err := s.onceMore(ctx, commit, func(s Source) (err error) {
 		b, err = s.buildAndCheck(ctx, commit, dir, release)
 		return err
 	})
 	return b, err
 }
 
-// despiteKill runs work, and once more when the system killed one of its commands, most likely because memory ran out. That says nothing about the commit, and nobody would try it again before the next merge. The second time only one command runs at a time.
-func (s Source) despiteKill(ctx context.Context, commit string, work func(Source) error) error {
+// lostEntry matches what the go command says when an entry of its cache went away while it was in use, such as in a cleanup.
+var lostEntry = regexp.MustCompile(`[/\\][0-9a-f]{64}-[ad]: (no such file or directory|The system cannot find)`)
+
+// onceMore runs work, and again when it failed for something that says nothing about the commit, because nobody would try it again before the next merge. That is a command that the system killed, most likely because memory ran out, after which only one command runs at a time, and an entry that the cache of Go lost during the build.
+func (s Source) onceMore(ctx context.Context, commit string, work func(Source) error) error {
 	err := work(s)
-	if err == nil || ctx.Err() != nil || !strings.Contains(err.Error(), killed) {
+	switch {
+	case err == nil || ctx.Err() != nil:
+		return err
+	case strings.Contains(err.Error(), killed):
+		s.log("the system killed a command of %s, most likely for its memory; it starts once more with one command at a time: %v", short(commit), err)
+		s.memory = devrelease.SingleLane()
+	case lostEntry.MatchString(err.Error()):
+		s.log("the Go cache lost an entry that %s needed; it starts once more: %v", short(commit), err)
+	default:
 		return err
 	}
-	s.log("the system killed a command of %s, most likely for its memory; it starts once more with one command at a time: %v", short(commit), err)
-	s.memory = devrelease.SingleLane()
 	return work(s)
 }
 

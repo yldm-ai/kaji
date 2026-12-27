@@ -237,7 +237,7 @@ func TestKilledCheckRunsOnceMore(t *testing.T) {
 		if err := s.Fetch(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		return s.despiteKill(t.Context(), commit, func(s Source) error { return s.Check(t.Context(), commit) })
+		return s.onceMore(t.Context(), commit, func(s Source) error { return s.Check(t.Context(), commit) })
 	}
 	again := func() bool {
 		return slices.ContainsFunc(logged, func(line string) bool { return strings.Contains(line, "starts once more with one command at a time") })
@@ -252,8 +252,31 @@ func TestKilledCheckRunsOnceMore(t *testing.T) {
 		t.Errorf("it ran %d times, want twice in each of two checks, %v", len(ran), err)
 	}
 	broken, tries := errors.New("it does not compile"), 0
-	if err := s.despiteKill(t.Context(), "abc", func(Source) error { tries++; return broken }); err != broken || tries != 1 {
+	if err := s.onceMore(t.Context(), "abc", func(Source) error { tries++; return broken }); err != broken || tries != 1 {
 		t.Errorf("another failure: %v after %d tries", err, tries)
+	}
+}
+
+// Something may clean the Go cache while a release is compiled.
+func TestLostCacheEntryRunsOnceMore(t *testing.T) {
+	lost := errors.New("check the commit: go test: exit status 1: # example\nmain.go:7:2: could not import fmt (open /cache/08/" + strings.Repeat("08", 32) + "-d: no such file or directory)")
+	var logged []string
+	s := Source{Log: func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }}
+	for _, c := range []struct {
+		name  string
+		errs  []error
+		tries int
+	}{
+		{"lost once", []error{lost, nil}, 2},
+		{"lost every time", []error{lost, lost}, 2},
+		{"a file of the commit is missing", []error{errors.New("open testdata/a.json: no such file or directory")}, 1},
+	} {
+		logged = nil
+		tries := 0
+		err := s.onceMore(t.Context(), "abc", func(Source) error { tries++; return c.errs[tries-1] })
+		if err != c.errs[len(c.errs)-1] || tries != c.tries || len(logged) != c.tries-1 {
+			t.Errorf("%s: %v after %d tries, logged %q", c.name, err, tries, logged)
+		}
 	}
 }
 

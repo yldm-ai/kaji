@@ -62,6 +62,11 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 		step, st := view.Get().primary, app.CheckoutStatus.Get()
 		return placement == shipToolbar && st != nil && !st.IsGitRepo && (step.Kind == state.ShipNone || quiet.Get())
 	})
+	// Before the state of the checkout is read no step is known, so the header holds back the button and the menu until then. A run and its failure stay visible.
+	unread := core.NewMemo(cx, func() bool {
+		step, menu, run := view.Get().primary, view.Get().menu, app.Ship.Current().Phase
+		return placement == shipToolbar && menu[0].DisabledReason == state.ShipBlockUnread && (step.Kind == state.ShipNone || quiet.Get()) && confirming.Get() == nil && run != state.ShipRunning && run != state.ShipFailed
+	})
 	method := core.NewSignal(cx, core.Untracked(cx, app.MergeMethod.Get))
 	outputOpen := core.NewSignal(cx, false)
 	anchor := &core.Ref{}
@@ -167,7 +172,7 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 			core.View{
 				Style: buttons,
 				StyleFunc: func() core.Style {
-					if unversioned.Get() {
+					if unversioned.Get() || unread.Get() {
 						return core.Style{Display: core.DisplayNone}
 					}
 					return core.Style{}

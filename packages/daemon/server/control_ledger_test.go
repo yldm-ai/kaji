@@ -127,3 +127,20 @@ func TestLedgerNewsInTheDigest(t *testing.T) {
 	save(protocol.TaskArchived, "")
 	hour("it was archived")
 }
+
+// The hourly digest once went out without news from every fleet that worked, because the load of a host is part of its placement.
+func TestLoadIsNoNewsForTheDigest(t *testing.T) {
+	b := newFilterBench(t, "[host.offline]")
+	key := func(online bool, p *protocol.PlacementHost) string {
+		b.c.mu.Lock()
+		defer b.c.mu.Unlock()
+		return b.c.digestKeyLocked(protocol.ControlDigest{Hosts: []protocol.ControlDigestHost{{ServerID: "srv-h", Name: "alpha", Online: online, Placement: p}}})
+	}
+	idle := key(true, &protocol.PlacementHost{ServerID: "srv-h", Next: true})
+	if busy := key(true, &protocol.PlacementHost{ServerID: "srv-h", Reason: "CPU is 98% used and its cap is 80%"}); busy != idle {
+		t.Errorf("a busy host is news:\n%s\n%s", idle, busy)
+	}
+	if away := key(false, nil); away == idle {
+		t.Error("a host that is away is no news")
+	}
+}
