@@ -213,6 +213,10 @@ func RoutineAnswers(q SessionQuestionRequest) (map[string]string, bool) {
 			if i < 0 {
 				return nil, false
 			}
+			// The description says what the answer would allow, like a sentence before a question in plain text.
+			if about := item.Options[i].Description; about != "" && !RoutineAsk(about+"\n"+item.Question) {
+				return nil, false
+			}
 			answer = item.Options[i].Label
 		} else if item.OptionsOnly {
 			return nil, false
