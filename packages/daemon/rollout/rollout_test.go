@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -99,6 +100,72 @@ func state(t *testing.T, dir string) State {
 
 func rolled() *fakeNode {
 	return &fakeNode{id: "a", results: []Result{{Outcome: Rolled, From: "old", Version: "new"}, {Outcome: Current, Version: "new"}}}
+}
+
+type parallelNode struct {
+	id     string
+	active *atomic.Int32
+	max    *atomic.Int32
+	gate   <-chan struct{}
+}
+
+func (n *parallelNode) ID() string   { return n.id }
+func (n *parallelNode) Name() string { return n.id }
+func (n *parallelNode) Roll(ctx context.Context, b Build, _ bool) Result {
+	active := n.active.Add(1)
+	for {
+		max := n.max.Load()
+		if active <= max || n.max.CompareAndSwap(max, active) {
+			break
+		}
+	}
+	defer n.active.Add(-1)
+	select {
+	case <-n.gate:
+	case <-ctx.Done():
+		return Result{Outcome: Waiting}
+	}
+	return Result{Outcome: Rolled, Version: b.Version}
+}
+
+func TestRollUsesBoundedParallelism(t *testing.T) {
+	gate := make(chan struct{})
+	var active, maximum atomic.Int32
+	nodes := make([]Node, 8)
+	for i := range nodes {
+		nodes[i] = &parallelNode{id: fmt.Sprint(i), active: &active, max: &maximum, gate: gate}
+	}
+	f := &fixture{head: "c1", nodes: nodes}
+	r := f.runner(t, t.TempDir())
+	finished := make(chan Rollout, 1)
+	go func() {
+		ro, err := r.Now(t.Context())
+		if err != nil {
+			t.Errorf("Now: %v", err)
+		}
+		finished <- ro
+	}()
+	deadline := time.After(time.Second)
+	for maximum.Load() < rolloutParallelism {
+		select {
+		case <-deadline:
+			t.Fatal("rollout did not start the concurrency cap")
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if got := active.Load(); got > rolloutParallelism {
+		t.Fatalf("active nodes = %d, cap = %d", got, rolloutParallelism)
+	}
+	close(gate)
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("rollout did not finish")
+	}
+	if got := maximum.Load(); got != rolloutParallelism {
+		t.Fatalf("maximum active nodes = %d, cap = %d", got, rolloutParallelism)
+	}
 }
 
 func TestWatchWaitsUntilMergesPause(t *testing.T) {
