@@ -33,6 +33,12 @@ func DemoPrompts(cx *core.Scope) []demoPrompt {
 	}
 }
 
+// sentChip and sentChipText keep the button of something a sent message carries inside its bubble, however long the name.
+var (
+	sentChip     = core.Style{MaxWidth: core.Pct(100), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
+	sentChipText = core.Style{NumberOfLines: 1, TextOverflow: core.EllipsizeTail, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
+)
+
 // sentPicture is a picture a sent message of session sessionID carries, small enough to keep the conversation in view. Pressing it shows the whole picture.
 func sentPicture(cx *core.Scope, app *state.AppState, sessionID string, att protocol.SessionAttachment) core.Node {
 	return motion.Button{
@@ -117,10 +123,12 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 												att := aFn()
 												if att.Type == protocol.AttachmentSessionRef {
 													return motion.Action{
-														Text:    state.ContextAttachmentLabel(att),
-														Icon:    ContextAttachmentIcon(att),
-														Variant: ui.ButtonOutline,
-														Size:    ui.SizeSmall,
+														Text:      state.ContextAttachmentLabel(att),
+														Icon:      ContextAttachmentIcon(att),
+														Variant:   ui.ButtonOutline,
+														Size:      ui.SizeSmall,
+														Style:     sentChip,
+														TextStyle: sentChipText,
 														OnPress: func() {
 															app.OpenSessionDeepLink(app.SessionRefChipLink(att.Path))
 														},
@@ -135,10 +143,12 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 														icon = lucide.GitPullRequest
 													}
 													return motion.Action{
-														Text:    state.ForgeAttachmentLabel(att),
-														Icon:    icon,
-														Variant: ui.ButtonOutline,
-														Size:    ui.SizeSmall,
+														Text:      state.ForgeAttachmentLabel(att),
+														Icon:      icon,
+														Variant:   ui.ButtonOutline,
+														Size:      ui.SizeSmall,
+														Style:     sentChip,
+														TextStyle: sentChipText,
 														OnPress: func() {
 															if att.URL != "" {
 																cx.OpenURL(att.URL, nil)
@@ -150,10 +160,12 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 													return sentPicture(cx, app, core.Untracked(cx, sessionID), att)
 												}
 												return motion.Action{
-													Text:    reviewdata.NonEmpty(att.Name, filepath.Base(att.Path)),
-													Icon:    lucide.Paperclip,
-													Variant: ui.ButtonOutline,
-													Size:    ui.SizeSmall,
+													Text:      reviewdata.NonEmpty(att.Name, filepath.Base(att.Path)),
+													Icon:      lucide.Paperclip,
+													Variant:   ui.ButtonOutline,
+													Size:      ui.SizeSmall,
+													Style:     sentChip,
+													TextStyle: sentChipText,
 													OnPress: func() {
 														aCopy := att
 														app.LightboxAttachment.Set(&aCopy)
