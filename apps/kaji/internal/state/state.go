@@ -3089,6 +3089,7 @@ func (s *AppState) CheckoutPath(file string) string {
 
 // OpenFile loads a workspace file into a tab in the multi-tab Editor pane. While the host is unreachable it opens the copy kept from the last time the file was viewed (file_cache.go).
 func (s *AppState) OpenFile(relPath string) {
+	s.leaveTerminal()
 	s.EditorReveal.Set(EditorReveal{})
 	s.setSourceView(relPath, false)
 	cl := s.Client()

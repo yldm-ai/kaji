@@ -190,6 +190,53 @@ func HasNoWorld(t *testing.T) {
 	}
 }
 
+// LeavesTerminal types in the terminal of the dock, which stays on screen, and opens something else: the keyboard goes there, so the app's keys work again.
+func LeavesTerminal(t *testing.T) {
+	app, d, st := start(t, 1440, 900, nsgotest.Environment(core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop}))
+	openDemo(t, app, d)
+	app.Press("id:workbench-terminal")
+	app.WaitFor("id:terminal-dock", 5*time.Second)
+	fixture.WaitState(t, app, 10*time.Second, func() bool { return st.ActiveTerminalID.GetUntracked() != "" })
+	inTerminal := func() {
+		t.Helper()
+		app.Press("id:terminal-active")
+		fixture.WaitState(t, app, 3*time.Second, func() bool { return st.FocusedTerminalID.GetUntracked() == st.ActiveTerminalID.GetUntracked() })
+	}
+	left := func(what string) {
+		t.Helper()
+		app.WaitUntil(3*time.Second, func() bool {
+			return fixture.ReadState(app, func() bool { return st.FocusedTerminalID.GetUntracked() == "" })
+		})
+		if !fixture.ReadState(app, st.DockVisible) {
+			t.Fatalf("%s closed the dock", what)
+		}
+		app.Key("mod+k")
+		app.WaitFor("id:command-center-palette", 3*time.Second)
+		app.Key("escape")
+		app.WaitForGone("id:command-center-palette", 3*time.Second)
+	}
+
+	inTerminal()
+	app.Press("id:explorer-file-main.go")
+	app.WaitFor("id:workbench-tools >> id:tab-editor", 5*time.Second)
+	left("a file")
+
+	inTerminal()
+	app.Press("id:workbench-review")
+	app.WaitFor("id:workbench-tools >> id:tab-diff", 5*time.Second)
+	left("the review")
+
+	inTerminal()
+	app.Press("id:workbench-tools >> id:tab-editor")
+	left("a document's tab")
+
+	inTerminal()
+	session := fixture.ReadState(app, st.SelectedSessionID.GetUntracked)
+	app.Press("id:session-tab-" + session)
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:session-composer-input").Focused })
+	left("a session's tab")
+}
+
 // NarrowWindow makes the window as narrow as it goes with a file open: it stays an editor's window, and wide again it is as before.
 func NarrowWindow(t *testing.T) {
 	app, d, st := start(t, 1440, 900)
