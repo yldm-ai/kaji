@@ -1366,11 +1366,11 @@ func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sy
 		return req
 	}
 	req.AskPermission = func(pctx context.Context, permReq protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
-		resp, err := m.requestPermission(pctx, la, sink, permReq)
+		resp, err := m.requestPermission(pctx, la, sink, snap.Mode, permReq)
 		return resp.Decision, err
 	}
 	req.AskPermissionResponse = func(pctx context.Context, permReq protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
-		return m.requestPermission(pctx, la, sink, permReq)
+		return m.requestPermission(pctx, la, sink, snap.Mode, permReq)
 	}
 	req.AskQuestion = func(qctx context.Context, qReq protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
 		return m.requestQuestion(qctx, la, sink, qReq)
@@ -1510,7 +1510,8 @@ func (m *Manager) ResolveQuestion(req protocol.QuestionAnswerRequest) error {
 	return nil
 }
 
-func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *managerSink, req protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
+// requestPermission answers a request of a turn that began in the mode began.
+func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *managerSink, began string, req protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
 	if req.ID == "" {
 		req.ID = "perm-" + uuid.NewString()[:8]
 	}
@@ -1533,6 +1534,10 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 		if resp, done := readOnlyDecision(req, mode, cwd); done {
 			return resp, nil
 		}
+	}
+	if mode == protocol.SessionModeFullAccess && began != mode && began != protocol.SessionModePlan {
+		// The user chose full access while the turn runs. Its agent still has the mode the turn began in and goes on asking.
+		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionAllowOnce}, nil
 	}
 	grant := grantOf(rules, req, cwd)
 	if !auto && grant == commandGranted {
