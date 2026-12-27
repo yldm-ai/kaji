@@ -2,13 +2,14 @@ package studio
 
 import (
 	"fmt"
+	"io/fs"
+	"math"
+
 	"github.com/nsgo-dev/nsgo-game/pkg/math3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/scene3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/sceneformat"
 	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/city"
-	"io/fs"
-	"math"
 )
 
 // The north end of the square meets the western end of the shopping street. Turn its +X axis toward campus north (-Z).

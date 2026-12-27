@@ -9,8 +9,8 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/officefloor"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -76,22 +76,22 @@ func ControlWaitText(cx *core.Scope, reason string) string {
 func controlStatusSeat(st companydata.ControlStatus) string {
 	switch st {
 	case companydata.CtrlWorking:
-		return studio.SeatWorking
+		return officefloor.SeatWorking
 	case companydata.CtrlThinking:
-		return studio.SeatThinking
+		return officefloor.SeatThinking
 	case companydata.CtrlAttention:
-		return studio.SeatAttention
+		return officefloor.SeatAttention
 	case companydata.CtrlError:
-		return studio.SeatError
+		return officefloor.SeatError
 	case companydata.CtrlCelebrating:
-		return studio.SeatCelebrating
+		return officefloor.SeatCelebrating
 	default:
-		return studio.SeatIdle
+		return officefloor.SeatIdle
 	}
 }
 
 // enrichFloorStatuses populates Crew.SeatStatuses and Crew.Working for every occupied seat across all 12 rooms.
-func enrichFloorStatuses(floor *[12]studio.Crew, items []protocol.BotItem, sessions []protocol.SessionSnapshot, now time.Time) {
+func enrichFloorStatuses(floor *[12]officefloor.Crew, items []protocol.BotItem, sessions []protocol.SessionSnapshot, now time.Time) {
 	if floor == nil {
 		return
 	}

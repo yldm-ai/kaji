@@ -2,13 +2,14 @@ package studio
 
 import (
 	"fmt"
-	"github.com/yldm-ai/kaji/packages/protocol"
 	"image"
 	"image/color"
 	"image/draw"
 	"math"
 	"strings"
 	"sync"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 
 	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 	"github.com/nsgo-dev/nsgo/core"

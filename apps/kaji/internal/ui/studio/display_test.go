@@ -1,8 +1,10 @@
 package studio
 
 import (
-	"github.com/yldm-ai/kaji/packages/protocol"
 	"testing"
+
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/officefloor"
+	"github.com/yldm-ai/kaji/packages/protocol"
 
 	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 )
@@ -54,7 +56,7 @@ func testStatusPanel(t *testing.T, company, kind string) {
 }
 
 func TestScreenScope(t *testing.T) {
-	report := ScreenReport{Number: 84, Source: "TERMINAL", Output: TerminalExcerpt("one\ntwo")}
+	report := ScreenReport{Number: 84, Source: "TERMINAL", Output: officefloor.TerminalExcerpt("one\ntwo")}
 	f := Floor{Room: "ops", FirstPerson: true, Crews: &[12]Crew{{Room: "ops", Report: report}}}
 	if r, _ := f.reportFor("ops"); r != report {
 		t.Fatal("missing local output")
@@ -108,7 +110,7 @@ func TestIndependentMonitorPrograms(t *testing.T) {
 }
 
 func TestProductionWallScope(t *testing.T) {
-	a := Crew{Room: "engineering", Job: "same", Report: ScreenReport{Number: 15, Tasks: 3, Integrated: 1, Running: 1, Blocked: 1, Source: "terminal", Output: TerminalExcerpt("private"), Check: "FAILED", Revision: "1234"}}
+	a := Crew{Room: "engineering", Job: "same", Report: ScreenReport{Number: 15, Tasks: 3, Integrated: 1, Running: 1, Blocked: 1, Source: "terminal", Output: officefloor.TerminalExcerpt("private"), Check: "FAILED", Revision: "1234"}}
 	b := a
 	b.Room = "meeting"
 	a.Workload = Workload{Tasks: 3, Integrated: 1, Running: 1, Blocked: 1}
