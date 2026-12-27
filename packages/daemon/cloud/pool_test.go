@@ -15,7 +15,7 @@ func poolBubble(t *testing.T, fn func(t *testing.T, w *world, m *Manager)) {
 	bubble(t, func(t *testing.T, w *world, m *Manager) {
 		w.set(func() {
 			w.pool.Enabled = true
-			w.pool.Types = map[string]float64{"t3.large": 0.25}
+			w.pool.Types = map[string]float64{protocol.DefaultAWSInstanceType: 0.25}
 		})
 		if err := m.Login(t.Context(), login("me")); err != nil {
 			t.Fatal(err)
@@ -49,7 +49,7 @@ func TestPoolCoversWhatTheUserApproved(t *testing.T) {
 			"region":     {spec: protocol.CloudNodeSpec{Region: "us-east-1"}, want: "ap-northeast-1 only"},
 			"provider":   {spec: protocol.CloudNodeSpec{Provider: "azure"}, want: "aws"},
 			"off":        {set: func() { w.pool.Enabled = false }, want: "kaji cloud pool enable"},
-			"dearer":     {set: func() { w.pool.Types = map[string]float64{"t3.large": 0.2} }, want: "more than the 0.2"},
+			"dearer":     {set: func() { w.pool.Types = map[string]float64{protocol.DefaultAWSInstanceType: 0.2} }, want: "more than the 0.2"},
 			"hourly cap": {set: func() { w.pool.HourlyCapUSD = new(0.2) }, want: "hourly_cap_usd"},
 			"daily cap": {set: func() {
 				w.config = map[string]protocol.CloudProviderConfig{"aws": {DailyBudgetUSD: new(0.01)}}

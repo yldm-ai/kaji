@@ -67,6 +67,9 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 	if s := row.Item.SubagentStop(); s != nil {
 		return remoteStopRow(cx, *s)
 	}
+	if a := row.Item.ChatAnswer; a != nil {
+		return chatAnswerRow(cx, *a)
+	}
 	if row.Item.Handover != nil {
 		return modelHandoverRow(cx, app, row.Item)
 	}
@@ -426,7 +429,7 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 		return usageLimitResumedRow(cx)
 
 	case protocol.TimelineCompaction:
-		return compactionCard(cx, itemFn)
+		return compactionCard(cx, app, sessionID, itemFn)
 
 	case protocol.TimelineGoalTurn:
 		return goalTurnRow(cx, itemFn)

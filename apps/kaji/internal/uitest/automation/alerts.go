@@ -57,7 +57,7 @@ func AlertsWhereThePersonLooks(t *testing.T) {
 	}
 	desktop.Screenshot("home-automation-alerts")
 
-	phone := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
+	phone := fixture.StartPhoneTestAppOn(t, d, state.BootOptions{SkipFirstRun: true})
 	phone.WaitFor("id:control-alert-"+approval, 10*time.Second)
 	phone.WaitFor("id:control-alert-"+failure, 10*time.Second)
 	phone.Screenshot("control-automation-alerts")

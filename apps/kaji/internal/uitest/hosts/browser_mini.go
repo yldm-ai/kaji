@@ -156,7 +156,8 @@ func BrowserMiniView(t *testing.T) {
 	app.Settle()
 	app.Screenshot("browser-mini/02-browser")
 
-	fixture.ShowDocument(app, "chat")
+	// The small view comes back once the browser beside the conversation is closed.
+	app.Press("id:workbench-tools-close")
 	app.WaitFor("id:browser-mini", 5*time.Second)
 	app.Press("id:browser-mini-close")
 	app.WaitForGone("id:browser-mini", 5*time.Second)

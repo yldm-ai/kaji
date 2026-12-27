@@ -1,6 +1,8 @@
 package webui
 
 import (
+	"bytes"
+	"compress/gzip"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -8,6 +10,24 @@ import (
 	"testing"
 	"testing/fstest"
 )
+
+// TestFileKeptAsGzipOnly: a daemon that downloads the web build keeps its large files as gzip alone.
+func TestFileKeptAsGzipOnly(t *testing.T) {
+	var packed bytes.Buffer
+	z := gzip.NewWriter(&packed)
+	_, _ = z.Write([]byte("module"))
+	_ = z.Close()
+	h := Handler(fstest.MapFS{"index.html": {Data: []byte("<head></head>")}, "app.60b8d1deb2.wasm.gz": {Data: packed.Bytes()}})
+	for enc, want := range map[string]string{"gzip, deflate": packed.String(), "": "module", "br": "module"} {
+		r := httptest.NewRequest(http.MethodGet, "/app.60b8d1deb2.wasm", nil)
+		r.Header.Set("Accept-Encoding", enc)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusOK || w.Body.String() != want || w.Header().Get("Content-Type") != "application/wasm" || (w.Header().Get("Content-Encoding") == "gzip") != (enc == "gzip, deflate") {
+			t.Errorf("%q: %d %q %v", enc, w.Code, w.Body.String(), w.Header())
+		}
+	}
+}
 
 func TestHandlerServesWebBuild(t *testing.T) {
 	assets := fstest.MapFS{

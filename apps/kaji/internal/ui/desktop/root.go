@@ -307,6 +307,14 @@ func (r Root) Render(cx *core.Scope) core.Node {
 						}},
 					},
 				},
+				{
+					Label: locales.MenuHelp(cx),
+					Role:  core.MenuHelpMenu,
+					Items: []desktop.MenuItem{
+						{Label: locales.ShortcutsModalTitle(cx), Shortcut: key("shortcuts.dialog.toggle"), OnSelect: showing(func() { app.ShortcutsDialogOpen.Set(true) })},
+						{Label: locales.ReportProblem(cx), OnSelect: app.ReportProblem},
+					},
+				},
 			})
 		})
 	}
@@ -330,6 +338,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				bottom = kb
 			}
 			return core.Style{
+				// Texts below take it unless they name a font of their own, as code does.
+				FontFamily: app.InterfaceFamily(),
 				Background: colors.Surface(),
 				Padding: core.Edges{
 					Top:    sa.Top,

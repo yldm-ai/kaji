@@ -133,7 +133,7 @@ func NotificationReplies(t *testing.T) {
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	app.Press("id:settings-nav-notifications")
 	app.Press("id:settings-notify-session-finished")
-	app.Press("id:nav-settings")
+	fixture.LeaveSettings(app)
 
 	other, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: first.WorkspaceID, Cwd: first.Cwd, Config: protocol.SessionConfig{Provider: "demo", Title: "Deploy preview"}})
 	if err != nil {

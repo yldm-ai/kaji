@@ -47,6 +47,8 @@ func TestOnBatteryFromSupplies(t *testing.T) {
 		{"desktop without battery", []powerSupply{{Type: "Mains", Online: "0"}}, false},
 		{"laptop on AC", []powerSupply{{Type: "Mains", Online: "1"}, {Type: "Battery", Status: "Charging"}}, false},
 		{"laptop unplugged", []powerSupply{{Type: "Mains", Online: "0"}, {Type: "Battery", Status: "Not charging"}}, true},
+		{"desktop with a wireless mouse", []powerSupply{{Type: "Battery", Status: "Discharging", Scope: "Device"}}, false},
+		{"laptop on AC with a wireless mouse", []powerSupply{{Type: "Mains", Online: "1"}, {Type: "Battery", Status: "Full"}, {Type: "Battery", Status: "Discharging", Scope: "Device"}}, false},
 		{"discharging battery", []powerSupply{{Type: "USB", Online: "1"}, {Type: "Battery", Status: "Discharging"}}, true},
 	}
 	for _, c := range cases {

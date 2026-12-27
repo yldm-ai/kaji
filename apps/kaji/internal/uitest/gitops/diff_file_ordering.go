@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
@@ -20,7 +19,7 @@ import (
 
 // DiffFileOrdering covers generated files and the importance order in the diff pane: a turn's lockfile and generated code fold under one "N generated files" row at the end, greyed in the tree, a large generated change loads only on request, a line says how much of the turn is code, tests, generated files and documents, the importance order applies at once to a scope nobody has read yet, and after a new turn the updated order waits behind "Apply updated file order" instead of moving files under the reader.
 func DiffFileOrdering(t *testing.T) {
-	app, d := fixture.StartTestApp(t, 1280, 860)
+	app, d := fixture.StartTestApp(t, 1840, 860)
 	const scopeWorkingTree, orderImportance = "diff-scope-working_tree", "diff-order-importance"
 
 	workDir := t.TempDir()
@@ -177,7 +176,7 @@ func DiffFileOrdering(t *testing.T) {
 	if err != nil || len(workspaces) != 1 {
 		t.Fatalf("workspaces = %v, %v", workspaces, err)
 	}
-	phone := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
+	phone := fixture.StartPhoneTestAppOn(t, d, state.BootOptions{SkipFirstRun: true})
 	fixture.PressMobileTab(phone, "tab-spaces")
 	fixture.RevealRow(phone, workspaces[0].ID)
 	phone.Press("id:ws-row-" + workspaces[0].ID)

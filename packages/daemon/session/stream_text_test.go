@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/secrets"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -245,7 +246,7 @@ func TestAgentsOwnCompactionIsRecordedOnce(t *testing.T) {
 
 // A compaction the agent begins has one row, which stays open until it ends, however it ends.
 func TestAgentsOwnCompactionEndsItsRow(t *testing.T) {
-	compacted := protocol.CompactionDetail{Trigger: protocol.CompactionAuto, BeforeTokens: 99500, AfterTokens: 1343}
+	compacted := protocol.CompactionDetail{Trigger: protocol.CompactionAuto, BeforeTokens: 99500, AfterTokens: 1343, Kept: "The callers are renamed."}
 	failed := protocol.CompactionDetail{Trigger: protocol.CompactionAuto, Error: "overloaded"}
 	canceled := protocol.CompactionDetail{Trigger: protocol.CompactionAuto, Canceled: true}
 	for name, tc := range map[string]struct {
@@ -311,6 +312,42 @@ func TestAgentsOwnCompactionEndsItsRow(t *testing.T) {
 				})
 			})
 		}
+	}
+}
+
+// What an agent wrote down for itself can quote a secret, like any other text of it.
+func TestSecretInACompactionsSummaryStaysMasked(t *testing.T) {
+	const value = "tok-1234567890"
+	want := "use " + protocol.RedactedMarker("API_TOKEN") + " now"
+	kept := protocol.CompactionDetail{Trigger: protocol.CompactionAuto, Kept: "use " + value + " now"}
+	for name, end := range map[string]func(p *streamProbe){
+		"told at the end": func(p *streamProbe) { p.sink.OnCompaction(kept) },
+		"told when begun": func(p *streamProbe) { p.sink.OnCompactionStart(); p.sink.OnCompaction(kept) },
+		"asked for by you": func(p *streamProbe) {
+			p.sink.OnCompactionStart()
+			p.sink.la.mu.Lock()
+			p.sink.la.snap.ActiveTurnID = "turn-1"
+			p.sink.la.mu.Unlock()
+			p.mgr.finishCompaction(p.sink.la, "turn-1", *p.sink.compacting, time.Now(), &providers.TurnResult{Compaction: &kept}, nil)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				p := newStreamProbe(t)
+				p.mgr.SetSecretSource(briefSecrets{"API_TOKEN": value})
+				p.sink.red = p.mgr.redactorFor("")
+				end(p)
+				rows, err := p.mgr.store.TurnRows(p.sink.sessionID, "turn-1")
+				if err != nil || len(rows) != 1 || rows[0].Item.Compaction.Kept != want {
+					t.Fatalf("saved %+v, %v, want the summary %q", rows, err, want)
+				}
+				for _, ev := range p.events {
+					if ev.Row != nil && ev.Row.Item.Compaction != nil && strings.Contains(ev.Row.Item.Compaction.Kept, value) {
+						t.Fatalf("sent %+v", ev.Row.Item.Compaction)
+					}
+				}
+			})
+		})
 	}
 }
 
