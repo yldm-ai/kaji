@@ -362,7 +362,9 @@ func (f *phoneFiles) file(cx *core.Scope) core.Node {
 			}), phone.IconButton{TestID: "editor-tab-close", Icon: lucide.X, Size: 19, Label: reviewdata.Saying(cx, locales.ShellCloseTab), OnPress: func() { app.Shell.RequestCloseFiles([]string{app.OpenFilePath.GetUntracked()}) }})
 		}},
 		f.notices(cx),
-		core.Show{When: func() bool { return app.PaneFindOpen.Get() && !workspace.OfficeOpen(app) }, Then: f.find},
+		core.Show{When: func() bool {
+			return app.PaneFindOpen.Get() && !workspace.OfficeOpen(app) && !workspace.DocumentOpen(app)
+		}, Then: f.find},
 		workspace.EditorSurface(cx, app, f.outline, false, nil),
 	}}
 }
@@ -421,7 +423,7 @@ func (f *phoneFiles) find(cx *core.Scope) core.Node {
 		}
 	}
 	return core.View{TestID: "editor-find-bar", Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
-		phoneFind{ID: "editor-find", Value: app.PaneFindQuery.Get, OnChange: func(q string) { at.Set(-1); app.PaneFindQuery.Set(q) }, Placeholder: reviewdata.Saying(cx, locales.EditorFindPlaceholder),
+		phone.Find{ID: "editor-find", Value: app.PaneFindQuery.Get, OnChange: func(q string) { at.Set(-1); app.PaneFindQuery.Set(q) }, Placeholder: reviewdata.Saying(cx, locales.EditorFindPlaceholder),
 			At: func() string { return workspace.MatchAt(min(at.Get()+1, len(matches())), len(matches())) }, None: func() bool { return len(matches()) == 0 }, Prev: step(-1), Next: step(1), Close: func() { app.PaneFindOpen.Set(false) }},
 	}}
 }
@@ -441,11 +443,10 @@ func (f *phoneFiles) fileRows(cx *core.Scope) core.Node {
 		return closing(f.tools, phone.ActionRow{TestID: id, Icon: icon, Text: reviewdata.Saying(cx, text), OnPress: press})
 	}
 	find := row("editor-find-toggle", lucide.Search, locales.EditorFindPlaceholder, func() { app.PaneFindOpen.Set(true) })
-	find.Disabled = func() bool { return workspace.OfficeOpen(app) }
+	find.Disabled = func() bool { return workspace.OfficeOpen(app) && !workspace.DocumentOpen(app) }
 	return core.Group{
 		core.Show{When: func() bool {
-			t := tab()
-			return !t.Binary && !workspace.RasterImage(t) && state.PreviewKind(t.Path, t.Kind) != ""
+			return workspace.TwoViewers(tab())
 		}, Then: func(cx *core.Scope) core.Node {
 			return switchRow(cx, "editor-view-preview", reviewdata.Saying(cx, locales.EditorViewPreview), func() bool { return app.FileViewer(tab().Path, tab().Kind) == state.FileViewerPreview }, func(on bool) {
 				view := state.FileViewerSource

@@ -126,7 +126,7 @@ func (c *controlPage) thread(cx *core.Scope, item func() state.ControlRow, _ fun
 		case runs():
 			acts = append(acts, phone.SwipeAction{TestID: "control-stop-" + key, Text: func() string { return locales.SessionStop(cx) }, Icon: lucide.Square, Stops: true, OnPress: c.steady(key, r.stop)})
 		case completes():
-			acts = append(acts, phone.SwipeAction{TestID: "control-done-" + key, Text: func() string { return locales.PhControlDone(cx) }, Icon: lucide.Check, OnPress: c.steady(key, r.complete)})
+			acts = append(acts, phone.SwipeAction{TestID: "control-done-" + key, Text: func() string { return locales.PhControlDone(cx) }, Icon: lucide.Check, Full: true, OnPress: c.steady(key, r.complete)})
 		}
 		if here() {
 			acts = append(acts, phone.SwipeAction{TestID: "control-snooze-" + key, Text: func() string { return locales.PhControlLater(cx) }, Icon: lucide.AlarmClock, OnPress: c.steady(key, later)})

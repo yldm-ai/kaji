@@ -1,6 +1,7 @@
 package state
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -96,4 +97,51 @@ func TestSessionThatStaysKeepsItsDraft(t *testing.T) {
 	if draft, read := s.Chat.Draft(s.Chat.SessionDraftKey("session-a")).Text, s.Chat.Read.At("session-a"); draft != "not sent yet" || read != 12 {
 		t.Fatalf("the session keeps the draft %q and is read as far as %d", draft, read)
 	}
+}
+
+// Undo brings an archived session back as it was, with what was written in its composer, which goes only once the toast has closed.
+func TestUndoBringsAnArchivedSessionBack(t *testing.T) {
+	for _, undo := range []bool{true, false} {
+		app, s, d := startSurfaceApp(t)
+		s.SelectWorkspace("a")
+		app.Settle()
+		s.ComposerDraft.Set("not sent yet")
+		s.Chat.Read.Set("session-a", 12)
+		app.Settle()
+		s.ArchiveSession("session-a")
+		app.WaitUntil(5*time.Second, func() bool { return s.Shell.undo != nil })
+		if !s.sessionArchived(t, "session-a") || s.SelectedSessionID.GetUntracked() != "" {
+			t.Fatalf("archived %v with session %q open", s.sessionArchived(t, "session-a"), s.SelectedSessionID.GetUntracked())
+		}
+		want, read := "", int64(0)
+		if undo {
+			app.WaitFor("id:toast-1-action", 5*time.Second)
+			app.Press("id:toast-1-action")
+			app.WaitUntil(5*time.Second, func() bool { return !s.sessionArchived(t, "session-a") })
+			want, read = "not sent yet", 12
+		}
+		app.Advance(undoWindow + time.Second)
+		settleAnswers(app)
+		if s.Shell.undo != nil {
+			t.Fatal("Undo is still offered after its toast has closed")
+		}
+		if got := s.Chat.Draft(s.Chat.SessionDraftKey("session-a")).Text; got != want || s.Chat.Read.At("session-a") != read {
+			t.Fatalf("undo %v: the draft is %q and read as far as %d, want %q and %d", undo, got, s.Chat.Read.At("session-a"), want, read)
+		}
+		if undo && (s.SelectedSessionID.GetUntracked() != "session-a" || s.ComposerDraft.GetUntracked() != want) {
+			t.Fatalf("session %q shows with the draft %q", s.SelectedSessionID.GetUntracked(), s.ComposerDraft.GetUntracked())
+		}
+		if n := d.times(protocol.MsgArchiveSessionReq); undo && n != 2 || !undo && n != 1 {
+			t.Fatalf("undo %v: %d requests to the daemon", undo, n)
+		}
+	}
+}
+
+func (s *AppState) sessionArchived(t *testing.T, id string) bool {
+	t.Helper()
+	i := slices.IndexFunc(s.Sessions.GetUntracked(), func(a protocol.SessionSnapshot) bool { return a.ID == id })
+	if i < 0 {
+		t.Fatalf("session %s is gone from the list", id)
+	}
+	return s.Sessions.GetUntracked()[i].Archived
 }

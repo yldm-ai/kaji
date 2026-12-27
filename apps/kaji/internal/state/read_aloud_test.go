@@ -103,7 +103,7 @@ func TestReadAloudInTheVoiceTheUserSetUp(t *testing.T) {
 }
 
 // The host's voice service can be there by a key that is meant for something else.
-func TestReadAloudAsksNoServiceThatNobodySetUp(t *testing.T) {
+func TestSpeakingAsksNoServiceThatNobodySetUp(t *testing.T) {
 	for name, st := range map[string]protocol.SpeechStatus{
 		"a host with a key alone": {TTSProvider: hostSpeechProvider, ReadAloud: &protocol.SpeechSiteStatus{TTSProvider: "macos-say"}},
 		"an older host":           {TTSProvider: hostSpeechProvider},
@@ -112,12 +112,17 @@ func TestReadAloudAsksNoServiceThatNobodySetUp(t *testing.T) {
 			app, s, d := startSurfaceApp(t)
 			app.SetEnvironment(core.Environment{Speak: true, Locale: "en", Idiom: core.IdiomDesktop})
 			s.SpeechStatus.Set(st)
-			s.ToggleReadAloud("reply", "First.")
-			app.Settle()
-			if u := app.Speaking(); u == nil || u.Text != "First." {
-				t.Fatalf("the device says %+v", u)
+			for _, speak := range []func(){
+				func() { s.ToggleReadAloud("reply", "First.") },
+				func() { s.SpeakText("First.") },
+			} {
+				speak()
+				app.Settle()
+				if u := app.Speaking(); u == nil || u.Text != "First." {
+					t.Fatalf("the device says %+v", u)
+				}
+				app.FinishSpeaking("")
 			}
-			app.FinishSpeaking("")
 			if n := d.times(protocol.MsgSpeechSynthesizeReq); n != 0 {
 				t.Errorf("the text left the device %d times", n)
 			}

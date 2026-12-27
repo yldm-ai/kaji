@@ -2669,6 +2669,7 @@ const (
 	textCleanupKeepSharedWorktree
 	textCleanupKeepOpenPR
 	textCleanupKeepUnpushed
+	textCleanupKeepUnmerged
 	textCleanupKeepLocalFiles
 	textCleanupKeepNestedRepository
 	textCleanupKeepNestedUnknown
@@ -5623,6 +5624,13 @@ const (
 	textSettingsPlacementTaints
 	textSettingsPlacementTaintsDetail
 	textSettingsPlacementDefault
+	textEditorViewEdit
+	textDocumentFitWidth
+	textDocumentPageFailed
+	textDocumentNeedsPassword
+	textDocumentWrongPassword
+	textDocumentDamaged
+	textDocumentTooLarge
 	textOfficeLoading
 	textOfficeProtected
 	textOfficeOffline
@@ -6782,6 +6790,7 @@ var keyOfText = [numTexts]string{
 	"cleanupKeepSharedWorktree",
 	"cleanupKeepOpenPR",
 	"cleanupKeepUnpushed",
+	"cleanupKeepUnmerged",
 	"cleanupKeepLocalFiles",
 	"cleanupKeepNestedRepository",
 	"cleanupKeepNestedUnknown",
@@ -9736,6 +9745,13 @@ var keyOfText = [numTexts]string{
 	"settingsPlacementTaints",
 	"settingsPlacementTaintsDetail",
 	"settingsPlacementDefault",
+	"editorViewEdit",
+	"documentFitWidth",
+	"documentPageFailed",
+	"documentNeedsPassword",
+	"documentWrongPassword",
+	"documentDamaged",
+	"documentTooLarge",
 	"officeLoading",
 	"officeProtected",
 	"officeOffline",
@@ -10435,7 +10451,7 @@ Filter sessions by title, provider, or path…
 Realtime Voice Session
 Listening…
 Listening… speak into your microphone
-Voice dictation is on, but native speech recognition isn't available here
+Speech recognition can't start on this device. Choose “Server (Whisper)” or set a speech to text address in Settings > Voice.
 Thinking…
 Speaking…
 End Voice
@@ -10893,6 +10909,7 @@ Schedule run in progress
 Another workspace uses this folder
 Pull request open
 Unpushed commits
+Commits that were not merged
 Local files not in the main checkout
 Unsaved work in another repository inside it
 Could not be searched for other repositories
@@ -13847,6 +13864,13 @@ Tasks that need a certain computer look for these, such as gpu=yes. Separate the
 Taints
 Only automatic tasks that tolerate all of these come here. Separate them with commas.
 Default
+Edit
+Fit width
+This page can’t be shown.
+This document needs a password.
+Wrong password. Try again.
+This document is damaged.
+This document is too large to show.
 Opening document…
 This document is password-protected or in an older Office format, so it can’t be shown.
 This document has no offline copy.
@@ -14546,7 +14570,7 @@ Arena…
 リアルタイム音声セッション
 聞き取り中…
 聞き取り中…マイクに向かって話してください
-音声入力をオンにしましたが、この環境ではネイティブの音声認識を使えません
+このデバイスでは音声認識を開始できません。「設定 > 音声」で「サーバー（Whisper）」を選ぶか、文字起こしの接続先を設定してください。
 思考中…
 読み上げ中…
 音声を終了
@@ -15004,6 +15028,7 @@ PR がマージ済み
 別のワークスペースがこのフォルダを使用中
 プルリクエストがオープン
 未プッシュのコミットあり
+マージされていないコミットあり
 メインのチェックアウトにないローカルファイルあり
 中にある別のリポジトリに未保存の作業あり
 別のリポジトリの有無を確認できませんでした
@@ -17958,6 +17983,13 @@ CPU の上限
 テイント
 これらをすべて許容する自動タスクだけがここで開始されます。カンマで区切ります。
 既定
+編集
+幅に合わせる
+このページは表示できません。
+この文書を開くにはパスワードが必要です。
+パスワードが違います。もう一度お試しください。
+この文書は破損しています。
+この文書は大きすぎて表示できません。
 文書を開いています…
 この文書はパスワードで保護されているか、古い Office 形式のため表示できません。
 この文書のオフラインコピーはありません。
@@ -18657,7 +18689,7 @@ Arena…
 实时语音对话
 正在聆听…
 正在聆听…请对着麦克风说话
-语音听写已开启，但此设备不支持系统语音识别
+此设备无法启动语音识别。请在“设置 > 语音”中选择“服务端（Whisper）”，或设置语音转文字接口地址。
 思考中…
 正在播报回复…
 结束语音
@@ -19115,6 +19147,7 @@ PR 已合并
 另一个工作区正在使用此目录
 PR 尚未合并
 有未推送的提交
+有未合并的提交
 有主检出目录中没有的本地文件
 其中另一个仓库有未保存的工作
 未能查完其中是否有其他仓库
@@ -22069,6 +22102,13 @@ CPU 上限
 污点
 只有容忍全部这些污点的自动任务才会在这里开始。用逗号分隔。
 默认
+编辑
+适合宽度
+无法显示此页面。
+打开此文档需要密码。
+密码错误，请重试。
+此文档已损坏。
+此文档过大，无法显示。
 正在打开文档…
 此文档受密码保护或为旧版 Office 格式，无法显示。
 此文档没有离线副本。
@@ -36692,7 +36732,7 @@ func VoiceListeningToast(cx *core.Scope) string { return textFor(cx, textVoiceLi
 // VoiceListeningToast is the package's VoiceListeningToast in the language of msgs.
 func (msgs Messages) VoiceListeningToast() string { return msgs.text(textVoiceListeningToast) }
 
-// VoiceDictationFallback says "Voice dictation is on, but native speech recognition isn't available here"
+// VoiceDictationFallback says "Speech recognition can't start on this device. Choose “Server (Whisper)” or set a speech to text address in Settings > Voice."
 // in the language the app shows under cx.
 func VoiceDictationFallback(cx *core.Scope) string { return textFor(cx, textVoiceDictationFallback) }
 
@@ -41925,6 +41965,13 @@ func CleanupKeepUnpushed(cx *core.Scope) string { return textFor(cx, textCleanup
 
 // CleanupKeepUnpushed is the package's CleanupKeepUnpushed in the language of msgs.
 func (msgs Messages) CleanupKeepUnpushed() string { return msgs.text(textCleanupKeepUnpushed) }
+
+// CleanupKeepUnmerged says "Commits that were not merged"
+// in the language the app shows under cx.
+func CleanupKeepUnmerged(cx *core.Scope) string { return textFor(cx, textCleanupKeepUnmerged) }
+
+// CleanupKeepUnmerged is the package's CleanupKeepUnmerged in the language of msgs.
+func (msgs Messages) CleanupKeepUnmerged() string { return msgs.text(textCleanupKeepUnmerged) }
 
 // CleanupKeepLocalFiles says "Local files not in the main checkout"
 // in the language the app shows under cx.
@@ -89384,6 +89431,55 @@ func SettingsPlacementDefault(cx *core.Scope) string {
 func (msgs Messages) SettingsPlacementDefault() string {
 	return msgs.text(textSettingsPlacementDefault)
 }
+
+// EditorViewEdit says "Edit"
+// in the language the app shows under cx.
+func EditorViewEdit(cx *core.Scope) string { return textFor(cx, textEditorViewEdit) }
+
+// EditorViewEdit is the package's EditorViewEdit in the language of msgs.
+func (msgs Messages) EditorViewEdit() string { return msgs.text(textEditorViewEdit) }
+
+// DocumentFitWidth says "Fit width"
+// in the language the app shows under cx.
+func DocumentFitWidth(cx *core.Scope) string { return textFor(cx, textDocumentFitWidth) }
+
+// DocumentFitWidth is the package's DocumentFitWidth in the language of msgs.
+func (msgs Messages) DocumentFitWidth() string { return msgs.text(textDocumentFitWidth) }
+
+// DocumentPageFailed says "This page can’t be shown."
+// in the language the app shows under cx.
+func DocumentPageFailed(cx *core.Scope) string { return textFor(cx, textDocumentPageFailed) }
+
+// DocumentPageFailed is the package's DocumentPageFailed in the language of msgs.
+func (msgs Messages) DocumentPageFailed() string { return msgs.text(textDocumentPageFailed) }
+
+// DocumentNeedsPassword says "This document needs a password."
+// in the language the app shows under cx.
+func DocumentNeedsPassword(cx *core.Scope) string { return textFor(cx, textDocumentNeedsPassword) }
+
+// DocumentNeedsPassword is the package's DocumentNeedsPassword in the language of msgs.
+func (msgs Messages) DocumentNeedsPassword() string { return msgs.text(textDocumentNeedsPassword) }
+
+// DocumentWrongPassword says "Wrong password. Try again."
+// in the language the app shows under cx.
+func DocumentWrongPassword(cx *core.Scope) string { return textFor(cx, textDocumentWrongPassword) }
+
+// DocumentWrongPassword is the package's DocumentWrongPassword in the language of msgs.
+func (msgs Messages) DocumentWrongPassword() string { return msgs.text(textDocumentWrongPassword) }
+
+// DocumentDamaged says "This document is damaged."
+// in the language the app shows under cx.
+func DocumentDamaged(cx *core.Scope) string { return textFor(cx, textDocumentDamaged) }
+
+// DocumentDamaged is the package's DocumentDamaged in the language of msgs.
+func (msgs Messages) DocumentDamaged() string { return msgs.text(textDocumentDamaged) }
+
+// DocumentTooLarge says "This document is too large to show."
+// in the language the app shows under cx.
+func DocumentTooLarge(cx *core.Scope) string { return textFor(cx, textDocumentTooLarge) }
+
+// DocumentTooLarge is the package's DocumentTooLarge in the language of msgs.
+func (msgs Messages) DocumentTooLarge() string { return msgs.text(textDocumentTooLarge) }
 
 // OfficeLoading says "Opening document…"
 // in the language the app shows under cx.
