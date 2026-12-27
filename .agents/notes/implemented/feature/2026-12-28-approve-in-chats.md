@@ -4,7 +4,7 @@ Status: implemented
 
 ## Problem
 
-When a session of a bot asked for approval, the chat only said that this waits in Kaji. Who asked from the way was stuck until somebody sat at the computer. But a chat is outside of Kaji: names change, groups have many members, and an approval runs a command on the owner's computer.
+When a session of a bot asked for approval, the chat only said that this waits in Kaji. Whoever asked on the way was stuck until somebody sat at the computer. But a chat is outside of Kaji: names change, groups have many members, and an approval runs a command on the owner's computer.
 
 ## Decision
 
