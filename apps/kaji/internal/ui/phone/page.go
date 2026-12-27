@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -90,7 +92,7 @@ func TabHeader(cx *core.Scope, app *state.AppState, title func() string, actions
 	}
 	kids = append(append(kids, actions...), base.Button{TestID: "open-settings", LabelFunc: func() string { return locales.NavSettings(cx) }, OnPress: func(core.PressEvent) { app.Shell.OpenSettings() },
 		Style: core.Style{Width: core.Pt(Target), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: Pressed(cx),
-		Children: []core.Node{FaceAvatar{Size: AvatarOwner, Face: func() string { return Owner }}}})
+		Children: []core.Node{FaceAvatar{Size: AvatarOwner, Face: func() string { return portraits.Owner }}}})
 	return core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(56), Padding: core.Edges{Left: Inset, Right: 8}}, Children: kids},
 		OfflineBar(cx, app),

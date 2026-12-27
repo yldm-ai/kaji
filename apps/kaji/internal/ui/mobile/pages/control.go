@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -40,7 +42,7 @@ const (
 // NewPhoneStudio reads the active host's company for the lifetime of cx.
 func NewPhoneStudio(cx *core.Scope, app *state.AppState) *orderui.PhoneStudio {
 	s := &orderui.PhoneStudio{}
-	screens.StudioGame(cx, app, s, nil)
+	screens.StudioGame(cx, app, s.Views(), nil)
 	return s
 }
 
@@ -578,7 +580,7 @@ func (c *controlPage) near() []phone.StripItem {
 		staff := slices.DeleteFunc(slices.Clone(studio.Staff.Get()), func(p protocol.StudioEmployee) bool { return p.OffDuty })
 		slices.SortStableFunc(staff, func(a, b protocol.StudioEmployee) int { return cmp.Compare(busy[a.ID], busy[b.ID]) })
 		for _, p := range staff {
-			out = append(out, phone.StripItem{ID: "staff-" + p.ID, Name: cmp.Or(p.Name, p.ID), Face: phone.Face(p)})
+			out = append(out, phone.StripItem{ID: "staff-" + p.ID, Name: cmp.Or(p.Name, p.ID), Face: portraits.Face(p)})
 		}
 	}
 	var sessions []phone.StripItem

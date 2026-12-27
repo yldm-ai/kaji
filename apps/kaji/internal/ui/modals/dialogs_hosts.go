@@ -218,8 +218,8 @@ func sessionMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return ""
 	}
-	if s := phoneSheets.Use(cx); s != nil {
-		return s.sessionMove(cx, app, move, hostName)
+	if s := sheetViews.Use(cx); s != nil {
+		return s.SessionMove(cx, app, move, hostName)
 	}
 	return motion.Dialog{
 		TestID:    "session-move-dialog",

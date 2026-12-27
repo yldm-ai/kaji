@@ -8,8 +8,8 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -26,7 +26,7 @@ func PictureName(cx *core.Scope, att protocol.SessionAttachment) string {
 
 // HostImage is a picture an attachment carries, or keeps in the workspace.
 func HostImage(cx *core.Scope, app *state.AppState, att protocol.SessionAttachment, style core.Style, fit core.ResizeMode) core.Node {
-	colors := phone.ColorsOf(cx)
+	colors := ui.ColorsOf(cx)
 	cwd := ""
 	if ws := core.Untracked(cx, app.SelectedWorkspace); ws != nil {
 		cwd = ws.Cwd
@@ -35,7 +35,12 @@ func HostImage(cx *core.Scope, app *state.AppState, att protocol.SessionAttachme
 	return core.Show{When: func() bool { return len(data.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 		return core.Image{SourceFunc: func() core.ImageSource { return core.ImageSource{Data: data.Get()} }, ResizeMode: fit, Style: style, LabelFunc: func() string { return PictureName(cx, att) }}
 	}, Else: func(*core.Scope) core.Node {
-		return core.View{Style: style.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}), StyleFunc: theme.Filled(colors.Surface2), Children: []core.Node{theme.Icon(lucide.Image, 22, colors.Faint)}}
+		return core.View{Style: style.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}), StyleFunc: theme.Filled(func() core.Color {
+			if color, ok := cx.Palette().Colors[theme.PhoneSurface2]; ok {
+				return color
+			}
+			return colors.Inset()
+		}), Children: []core.Node{theme.Icon(lucide.Image, 22, colors.Faint)}}
 	}}
 }
 

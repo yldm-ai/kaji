@@ -3,6 +3,8 @@ package phone
 import (
 	"cmp"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -80,11 +82,11 @@ func BotFace(app *state.AppState, b protocol.Bot) string {
 		staff := studio.Staff.Get()
 		for i := range staff {
 			if staff[i].ID == b.ID {
-				return Face(staff[i])
+				return portraits.Face(staff[i])
 			}
 		}
 	}
-	return LeadFace("lounge", b.Name)
+	return portraits.LeadFace("lounge", b.Name)
 }
 
 // RowAvatar is the portrait of a person or a bot, or a session's tile, with r's badge.
@@ -96,7 +98,7 @@ func RowAvatar(cx *core.Scope, app *state.AppState, row func() state.ControlRow,
 			if r := row(); r.Staff.Name == "" {
 				return BotFace(app, r.Bot)
 			}
-			return Face(row().Staff)
+			return portraits.Face(row().Staff)
 		}, Size: size, Badge: badge, Behind: behind}
 	}, Else: func(*core.Scope) core.Node {
 		provider := func() string { return row().Session.Provider }

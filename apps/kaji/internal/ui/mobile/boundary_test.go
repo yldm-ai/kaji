@@ -56,7 +56,10 @@ func TestImportBoundaries(t *testing.T) {
 				if in(imported, ui+"desktop") && !in(pkg, ui+"desktop") && pkg != ui+"shell" {
 					t.Errorf("%s imports desktop presentation %s outside the layout selector", path, imported)
 				}
-				if in(pkg, ui+"desktop") && (in(imported, ui+"phone") || in(imported, ui+"shell")) {
+				if in(imported, ui+"phone") && !in(pkg, ui+"phone") && !in(pkg, ui+"mobile") && pkg != app+"/mobile" {
+					t.Errorf("%s imports phone presentation %s outside the phone app", path, imported)
+				}
+				if in(pkg, ui+"desktop") && in(imported, ui+"shell") {
 					t.Errorf("%s imports %s from the desktop layout", path, imported)
 				}
 			}

@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -60,7 +62,7 @@ func TestSearchSheetsOnPhone(t *testing.T) {
 
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		phoneSheets.Provide(cx, PhoneSheets())
+		sheetViews.Provide(cx, sheetui.New())
 		cx.SetTheme(theme.PhoneTheme(""))
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 		st.CompactLayout.Set(true)

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -215,25 +217,7 @@ func orderPhase(cx *core.Scope, app *state.AppState, it protocol.BotItem) string
 	return companydata.StudioPhase(cx, it)
 }
 
-// OrdersPage is what the phone's pages of missions read and do.
-type OrdersPage struct {
-	App          *state.AppState
-	Game         *state.StudioState
-	Items        func() []protocol.BotItem
-	Find         func(string) protocol.BotItem
-	Current      func() protocol.BotItem
-	Show, Reveal func(protocol.BotItem)
-	Department   func(protocol.BotItem) string
-	ProjectLabel func(string) string
-	Section      *core.Signal[string]
-	Revising     *core.Signal[string]
-	NewOrder     func()
-	Complete     func() bool
-	Desk         core.Node
-	Form         OrderForm
-	// operations is the page of the company's operations, which Team opens.
-	Operations func(cx *core.Scope, back func()) core.Node
-}
+type OrdersPage companydata.Orders
 
 // BindRoutes keeps the selected mission and editing state in sync with the navigation stack.
 func (p *OrdersPage) BindRoutes(cx *core.Scope) {
@@ -286,13 +270,13 @@ func (p OrdersPage) face(it protocol.BotItem, seat int, name string) string {
 func seatFace(game *state.StudioState, it protocol.BotItem, seat int, name string) string {
 	id := it.StudioEmployeeID(seat)
 	if i := slices.IndexFunc(game.Staff.Get(), func(e protocol.StudioEmployee) bool { return e.ID == id && id != "" }); i >= 0 {
-		return phone.Face(game.Staff.Get()[i])
+		return portraits.Face(game.Staff.Get()[i])
 	}
 	room := ""
 	if it.Studio != nil {
 		room = it.Studio.Room
 	}
-	return phone.LeadFace(room, name)
+	return portraits.LeadFace(room, name)
 }
 
 // order is the page of the current mission, with a part of it as a level.
@@ -455,16 +439,7 @@ func orderPage(cx *core.Scope, p OrdersPage, back func()) core.Node {
 	}}
 }
 
-// MissionParts are what a mission's detail holds, in the order its page shows them.
-type MissionParts struct {
-	Story             core.Node
-	Facts             []core.Node
-	Verdict, Shipping core.Node
-	Links, Tools      []core.Node
-	Stop              core.Node
-}
-
-func PhoneMission(cx *core.Scope, m MissionParts) core.Node {
+func PhoneMission(cx *core.Scope, m companydata.MissionParts) core.Node {
 	var said []core.Node
 	if m.Story != nil {
 		said = append(said, m.Story)

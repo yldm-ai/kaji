@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -465,7 +467,7 @@ func (t workTeam) hire(cx *core.Scope) core.Node {
 					return core.Style{BorderColor: colors.AccentText()}
 				}
 				return core.Style{BorderColor: core.Transparent}
-			}, Children: []core.Node{phone.FaceAvatar{Size: phone.AvatarRow, Face: func() string { return phone.Face(protocol.StudioEmployee{Look: i}) }}}}
+			}, Children: []core.Node{phone.FaceAvatar{Size: phone.AvatarRow, Face: func() string { return portraits.Face(protocol.StudioEmployee{Look: i}) }}}}
 	}
 	return core.View{TestID: "team-hire-page", Style: phone.Fill, Children: []core.Node{
 		phone.PageHeader(cx, func() string { return locales.PhWorkHire(cx) }, back, nil),

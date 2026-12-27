@@ -15,7 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
+
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
@@ -26,8 +26,8 @@ import (
 
 // bulkArchiveDialog confirms archiving several workspaces when some could lose work (Paseo confirmRiskyBulkWorktreeArchive).
 func bulkArchiveDialog(cx *core.Scope, app *state.AppState) core.Node {
-	if s := phoneSheets.Use(cx); s != nil {
-		return s.bulkArchive(cx, app)
+	if s := sheetViews.Use(cx); s != nil {
+		return s.BulkArchive(cx, app)
 	}
 	sh := app.Shell
 	return motion.AlertDialog{
@@ -70,8 +70,8 @@ func bulkArchiveDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 // dirtyCloseDialog confirms closing editor tabs with unsaved edits.
 func dirtyCloseDialog(cx *core.Scope, app *state.AppState) core.Node {
-	if s := phoneSheets.Use(cx); s != nil {
-		return s.dirtyClose(cx, app)
+	if s := sheetViews.Use(cx); s != nil {
+		return s.DirtyClose(cx, app)
 	}
 	sh := app.Shell
 	return motion.AlertDialog{
@@ -331,8 +331,8 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return locales.ShellAddProject(cx)
 	}
 
-	if s := phoneSheets.Use(cx); s != nil {
-		return s.addProject(cx, app, sheetui.AddProjectForm{
+	if s := sheetViews.Use(cx); s != nil {
+		return s.AddProject(cx, app, formdata.AddProjectForm{
 			Folder: folder, Repo: repo, CloneDir: cloneDir, Parent: parent, Name: name, Github: github,
 			Err: errText.Get, Busy: busy.Get, Tabs: tabs, SetTab: setTab, Tab: tab,
 			Submit: submit, SubmitLabel: submitLabel, Close: func() { setOpen(false) }, Added: added,
@@ -618,8 +618,8 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 		}
 	}
 
-	if s := phoneSheets.Use(cx); s != nil {
-		return s.onboarding(cx, app, sheetui.OnboardingForm{
+	if s := sheetViews.Use(cx); s != nil {
+		return s.Onboarding(cx, app, formdata.OnboardingForm{
 			Title: stepTitle, Busy: busy.Get, Failure: failure.Get, NextLabel: nextLabel, Next: next, RunDemo: runDemo, Close: closeWizard,
 			Back: func() { failure.Set(""); sh.MoveOnboarding(-1) },
 		})
@@ -1127,8 +1127,8 @@ func changelogDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return releases[:n]
 	}
 	more := func() { shown.Update(func(v int) int { return v + 10 }) }
-	if s := phoneSheets.Use(cx); s != nil {
-		return s.changelog(cx, app, visible, func() bool { return shown.Get() < len(releases) }, more)
+	if s := sheetViews.Use(cx); s != nil {
+		return s.Changelog(cx, app, visible, func() bool { return shown.Get() < len(releases) }, more)
 	}
 	return motion.Dialog{
 		TestID:    "changelog-dialog",

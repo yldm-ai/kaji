@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -44,7 +46,7 @@ func startPhoneOn(t *testing.T, url string, env core.Environment, size core.Size
 			}
 		})
 		app.CompactLayout.Set(true)
-		workspace.UseSheets(cx)
+		workspace.RuleView.Provide(cx, reviewui.RuleSheet)
 		app.Workspaces.Set([]protocol.Workspace{{ID: "w", Title: "Fix the login on phones", Cwd: "/work", CreatedAt: cx.WallTime()}})
 		app.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "w", Cwd: "/work", Title: "Fix the login on phones", Provider: "claude", Status: protocol.SessionStatusIdle, CreatedAt: cx.WallTime(), UpdatedAt: cx.WallTime()}})
 		start := cx.WallTime().Add(-5 * time.Minute)

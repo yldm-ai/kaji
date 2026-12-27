@@ -13,7 +13,6 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -364,10 +363,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 		return k
 	})
 
-	isCompact := core.NewMemo(cx, func() bool {
-		w := cx.Env().Window().Width
-		return w > 0 && w < theme.CompactBreakpoint
-	})
+	isCompact := compactMemo(cx)
 
 	// kpiCard is one counter; one with a Home section opens Home on that section alone (HomeState.Filter).
 	kpiCard := func(testID string, icon func() *core.SVG, label func() string, val func() string, accent func() core.Color, homeSection string) core.Node {
@@ -384,20 +380,8 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 			core.Text{ContentFunc: label, MaxLines: 2, Style: core.Style{TextAlign: core.TextAlignCenter, FontSize: 12}, StyleFunc: theme.Colored(colors.Text)},
 		}
 		if core.Untracked(cx, isCompact.Get) {
-			style = core.Style{Width: core.Pct(33), MinHeight: core.Pt(phone.Target), Gap: 1, Padding: core.Edges{Top: 6, Right: 8, Bottom: 6}}
+			style, children = Pages.Use(cx).Counter(cx, label, val, accent, homeSection)
 			styleFunc = nil
-			children = []core.Node{
-				phone.Label(val, phone.TypePerson, func() core.Color {
-					switch {
-					case val() == "0":
-						return colors.Faint()
-					case homeSection == state.HomeNeedsYou:
-						return accent()
-					}
-					return colors.Text()
-				}, 1),
-				phone.Label(label, phone.TypeMeta, colors.Muted, 2),
-			}
 		}
 		if homeSection == "" {
 			return core.View{TestID: testID, Style: style, StyleFunc: styleFunc, Children: children}
@@ -478,8 +462,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 						},
 						Children: []core.Node{
 							core.Show{When: isCompact.Get, Then: func(cx *core.Scope) core.Node {
-								label := map[string]func() string{"lanes": func() string { return locales.FleetViewLanes(cx) }, "kanban": func() string { return locales.FleetViewKanban(cx) }}
-								return phone.Segments(cx, "fleet-tab-", []string{"lanes", "kanban"}, func(v string) string { return label[v]() }, func(v string) string { return v }, app.FleetViewMode.Get, app.FleetViewMode.Set)
+								return Pages.Use(cx).FleetMode(cx, app)
 							}, Else: func(cx *core.Scope) core.Node {
 								return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Wrap: core.Wrap, Gap: 10}, Children: []core.Node{
 									core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
@@ -544,11 +527,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 							},
 
 							core.Show{When: isCompact.Get, Then: func(cx *core.Scope) core.Node {
-								return core.View{Style: core.Style{Margin: core.Symmetric(0, -phone.Inset)}, Children: []core.Node{
-									phone.Hairline(cx, phone.Inset),
-									phone.ActionRow{TestID: "fleet-open-cleanup", Icon: lucide.BrushCleaning, Text: func() string { return locales.FleetViewCleanup(cx) }, Push: true, OnPress: func() { app.OpenProjects(state.ProjectsTabCleanup) }},
-									phone.Hairline(cx, phone.Inset),
-								}}
+								return Pages.Use(cx).Cleanup(cx, app)
 							}},
 
 							// Parallel Worktree Arena Comparison Groups (shown whenever parallel lanes exist)

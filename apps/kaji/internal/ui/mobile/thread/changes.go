@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
+
 	"github.com/nsgo-dev/nsgo/base"
 	basediff "github.com/nsgo-dev/nsgo/base/diff"
 	"github.com/nsgo-dev/nsgo/core"
@@ -456,7 +458,7 @@ func (c *phoneChanges) fold(cx *core.Scope, s basediff.Separator) core.Node {
 // noteFace is who wrote a comment: the user, or the session that reviewed.
 func (c *phoneChanges) noteFace(cx *core.Scope, note func() protocol.ReviewNote) core.Node {
 	return core.Show{When: func() bool { return note().AuthorSessionID == "" }, Then: func(*core.Scope) core.Node {
-		return phone.FaceAvatar{Size: 26, Face: func() string { return phone.Owner }}
+		return phone.FaceAvatar{Size: 26, Face: func() string { return portraits.Owner }}
 	}, Else: func(*core.Scope) core.Node {
 		provider := func() string {
 			if a := c.app.Session(note().AuthorSessionID); a != nil {

@@ -10,7 +10,7 @@ import (
 func compactMemo(cx *core.Scope) *core.Memo[bool] {
 	return core.NewMemo(cx, func() bool {
 		w := cx.Env().Window().Width
-		return w > 0 && w < theme.CompactBreakpoint
+		return Pages.Use(cx) != nil && w > 0 && w < theme.CompactBreakpoint
 	})
 }
 

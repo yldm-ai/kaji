@@ -13,15 +13,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// OnboardingForm is what the wizard and its phone sheet share.
-type OnboardingForm struct {
-	Title, Failure, NextLabel  func() string
-	Busy                       func() bool
-	Next, Back, RunDemo, Close func()
-}
-
 // OnboardingSheet is onboardingDialog on a phone. A phone joins a computer that is set up already, so it only ever shows the tour Settings replays: the theme, the default agent, the project and what was chosen.
-func OnboardingSheet(cx *core.Scope, app *state.AppState, f OnboardingForm) core.Node {
+func OnboardingSheet(cx *core.Scope, app *state.AppState, f formdata.OnboardingForm) core.Node {
 	sh := app.Shell
 	step := whileOpen(cx, sh.OnboardingOpen.Get, sh.OnboardingStep.Get)
 	position := whileOpen(cx, sh.OnboardingOpen.Get, sh.OnboardingPosition)
@@ -105,7 +98,7 @@ func onboardingProject(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 // onboardingReview shows what was chosen, and leads to a sample task and to pairing another device. The first task is written where the wizard ends, in the phone's own composer.
-func onboardingReview(cx *core.Scope, app *state.AppState, f OnboardingForm) core.Node {
+func onboardingReview(cx *core.Scope, app *state.AppState, f formdata.OnboardingForm) core.Node {
 	allows := func(p protocol.DaemonPermission) func() bool {
 		return func() bool { return phone.Online(app) && app.ServerInfo.Get().Access.Allows(p) }
 	}

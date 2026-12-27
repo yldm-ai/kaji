@@ -261,16 +261,16 @@ func (w *WorkCompose) Sheets(cx *core.Scope) core.Node {
 		}),
 		phoneBranchPicker(cx, w.App, w.Branches, shut(w.Branches)),
 		phone.Sheet{TestID: "compose-check-sheet", Open: w.Checking.Get, OnClose: shut(w.Checking), Title: func() string { return locales.StudioCheck(cx) }, Children: []core.Node{
-			phone.Pad(0, phone.Field{TestID: "studio-check", Mono: true, Value: w.Form.Check.get, OnChange: w.Form.Check.set, OnSubmit: shut(w.Checking), Placeholder: func() string { return locales.StudioCheckHint(cx) }}),
+			phone.Pad(0, phone.Field{TestID: "studio-check", Mono: true, Value: w.Form.Check.Get, OnChange: w.Form.Check.Set, OnSubmit: shut(w.Checking), Placeholder: func() string { return locales.StudioCheckHint(cx) }}),
 			core.Each(w.checks, func(c string) string { return c }, func(cx *core.Scope, c func() string, i func() int) core.Node {
-				return phone.ActionRow{TestID: "compose-check-" + strconv.Itoa(i()), Icon: lucide.Terminal, Text: c, Checked: func() bool { return w.Form.Check.get() == c() }, OnPress: func() {
-					w.Form.Check.set(c())
+				return phone.ActionRow{TestID: "compose-check-" + strconv.Itoa(i()), Icon: lucide.Terminal, Text: c, Checked: func() bool { return w.Form.Check.Get() == c() }, OnPress: func() {
+					w.Form.Check.Set(c())
 					shut(w.Checking)()
 				}}
 			}),
 		}},
 		phone.Sheet{TestID: "compose-options-sheet", Open: w.Options.Get, OnClose: shut(w.Options), Title: func() string { return locales.PhWorkOptions(cx) }, Children: []core.Node{
-			core.Show{When: func() bool { return w.To.Get().Order() }, Then: func(cx *core.Scope) core.Node { return w.Form.options(cx, w) }, Else: w.sessionOptions},
+			core.Show{When: func() bool { return w.To.Get().Order() }, Then: func(cx *core.Scope) core.Node { return options(cx, w) }, Else: w.sessionOptions},
 		}},
 	}
 }

@@ -7,8 +7,14 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/changelog"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/approot"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile/pages"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals"
+	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
+	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/pictures"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -29,6 +35,11 @@ type Root struct {
 func (r Root) Render(cx *core.Scope) core.Node {
 	app, colors := r.App, ui.ColorsOf(cx)
 	app.CompactLayout.Set(true)
+	pages.UseDestinations(cx)
+	workspace.FindBar.Provide(cx, func(f workspace.FindControls) core.Node { return phone.Find(f) })
+	pictures.TouchButton.Provide(cx, func(b motion.IconButton) core.Node {
+		return phone.IconButton{TestID: b.TestID, Icon: b.Icon, Label: b.LabelFunc, Disabled: b.Disabled, OnPress: b.OnPress}
+	})
 	// These two are panels on the desktop. Here SidebarOpen is the Spaces tab, and the explorer is a page.
 	app.SidebarOpen.Set(false)
 	app.ExplorerOpen.Set(false)
@@ -47,10 +58,10 @@ func (r Root) Render(cx *core.Scope) core.Node {
 
 	run := func(id string) bool { return approot.RunAction(cx, app, id) }
 	// A tablet keeps the dialogs, for which it has the room.
-	var sheets *modals.Sheets
+	var sheets *formdata.Sheets
 	if core.Untracked(cx, cx.Env().Idiom) != core.IdiomTablet {
-		sheets = modals.PhoneSheets()
-		workspace.UseSheets(cx)
+		sheets = sheetui.New()
+		workspace.RuleView.Provide(cx, reviewui.RuleSheet)
 	}
 	return core.View{
 		TestID: "kaji-root",

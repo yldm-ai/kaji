@@ -181,8 +181,8 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 			app.Rewind.Load(*row)
 		}
 	})
-	if s := phoneSheets.Use(cx); s != nil {
-		return s.rewind(cx, app, mode)
+	if s := sheetViews.Use(cx); s != nil {
+		return s.Rewind(cx, app, mode)
 	}
 	return motion.Dialog{
 		TestID:    "rewind-modal-dialog",

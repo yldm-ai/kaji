@@ -18,8 +18,8 @@ func titleRegenerateDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return ""
 	}
-	if s := phoneSheets.Use(cx); s != nil {
-		return s.titleRegenerate(cx, app, question)
+	if s := sheetViews.Use(cx); s != nil {
+		return s.TitleRegenerate(cx, app, question)
 	}
 	return motion.AlertDialog{
 		TestID:          "title-regenerate-dialog",

@@ -11,8 +11,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// PracticeProject is the new order's choice of no project: the demo team in its practice folder.
-const PracticeProject = "-"
+const PracticeProject = companydata.PracticeProject
 
 // ControlPhone is the company's roster for the phone: a page for one employee, and the sheet of a new order.
 type ControlPhone struct {

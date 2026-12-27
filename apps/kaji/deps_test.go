@@ -30,8 +30,15 @@ func TestNoPlatformSDK(t *testing.T) {
 				}
 			}
 			// The phone's shell and the desktop's are never in one app.
-			if other := map[string]string{".": "mobile", "./mobile": "shell"}[app]; pkg == "github.com/yldm-ai/kaji/apps/kaji/internal/ui/"+other {
-				t.Errorf("%s depends on %s", build, pkg)
+			root := "github.com/yldm-ai/kaji/apps/kaji/internal/ui/"
+			other := []string{"mobile", "phone"}
+			if app == "./mobile" {
+				other = []string{"shell", "desktop"}
+			}
+			for _, name := range other {
+				if pkg == root+name || strings.HasPrefix(pkg, root+name+"/") {
+					t.Errorf("%s depends on %s", build, pkg)
+				}
 			}
 		}
 	}

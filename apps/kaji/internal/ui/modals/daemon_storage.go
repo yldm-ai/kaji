@@ -20,8 +20,8 @@ func daemonStorageDialog(cx *core.Scope, app *state.AppState) core.Node {
 	tidyText := func() string { return locales.StorageTidy(cx, forms.StorageBytes(st.Usage.Get().Unused)) }
 	items := func() []protocol.StorageItem { return st.Usage.Get().Items }
 	key := func(item protocol.StorageItem) string { return string(item.Kind) }
-	if s := phoneSheets.Use(cx); s != nil {
-		return s.storage(cx, app)
+	if s := sheetViews.Use(cx); s != nil {
+		return s.Storage(cx, app)
 	}
 	colors := ui.ColorsOf(cx)
 	line := func(id string, name, value func() string) core.Node {
