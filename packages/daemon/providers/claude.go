@@ -311,7 +311,7 @@ func (c *ClaudeProvider) handleClaudeControlTool(
 			SessionID: req.SessionID,
 			Kind:      "question",
 			Title:     "Claude needs your input",
-			Questions: items,
+			Questions: answeredApart(items),
 		})
 		if err != nil {
 			replyDeny("User canceled question")

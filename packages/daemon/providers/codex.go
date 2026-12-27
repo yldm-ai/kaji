@@ -309,6 +309,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				reply(map[string]any{"answers": map[string]any{}})
 				return
 			}
+			qReq.Questions = answeredApart(qReq.Questions)
 			ans, err := req.AskQuestion(ctx, qReq)
 			if err == nil && ans.Declined() && len(qIDs) > 0 {
 				reply(map[string]any{"answers": map[string]any{qIDs[0]: map[string]any{"answers": []string{declinedAnswer(ans)}}}})

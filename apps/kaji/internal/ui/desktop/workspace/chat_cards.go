@@ -148,6 +148,23 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 		return ""
 	}
 
+	// A long form scrolls, so its buttons stay in reach, and follows the question the digits go to.
+	scroll, content, rows := &core.Ref{}, &core.Ref{}, make([]*core.Ref, len(q.Questions))
+	for i := range rows {
+		rows[i] = &core.Ref{}
+	}
+	core.Watch(cx, func() int { return answer().Active }, func(active int) {
+		if active >= len(rows) {
+			return
+		}
+		rows[active].Measure(func(_, row core.Bounds, ok bool) {
+			view, shown := scroll.Bounds()
+			all, placed := content.Bounds()
+			if ok && shown && placed && (row.Origin.Y < view.Origin.Y || row.Origin.Y+row.Size.Height > view.Origin.Y+view.Size.Height) {
+				scroll.ScrollTo(core.Point{Y: row.Origin.Y - all.Origin.Y}, true)
+			}
+		})
+	})
 	qNodes := make([]core.Node, 0, len(q.Questions))
 	for qIndex, qi := range q.Questions {
 		item := qi
@@ -210,6 +227,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 		}
 		attachments := func() []protocol.SessionAttachment { return app.QuestionAttachments(q.ID, key) }
 		qNodes = append(qNodes, core.View{
+			Ref:   rows[qIndex],
 			Style: core.Style{Gap: 6},
 			Children: []core.Node{
 				core.View{
@@ -271,7 +289,9 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 					theme.Text(reviewdata.NonEmpty(q.Title, locales.QuestionSubmit(cx)), 13.5, ui.Semibold, colors.Text),
 				},
 			},
-			core.View{Style: core.Style{Gap: 10}, Children: qNodes},
+			core.Scroll{TestID: "question-form-questions", Ref: scroll, Style: core.Style{MaxHeight: core.Pt(320), MinHeight: core.Pt(0)}, Children: []core.Node{
+				core.View{Ref: content, Style: core.Style{Gap: 10}, Children: qNodes},
+			}},
 			motion.Input{
 				TestID:          "question-other-input",
 				Value:           func() string { return answer().Notes },

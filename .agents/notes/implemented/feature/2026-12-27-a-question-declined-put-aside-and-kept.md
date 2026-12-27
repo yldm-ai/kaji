@@ -12,6 +12,8 @@ A form with the questions of an agent could only be answered; the other way out 
 - A question taken up again after a daemon restart keeps its ID and so its row.
 - The workspace's secrets are masked in the row. The answer to a question that Codex or a form of OMP marks as secret is never kept (`SessionQuestionItem.Secret`), nor are words typed beside it.
 - **Declined.** Decline sends no answers, and what was typed goes along as the reason. `QuestionAnswerRequest.Declined` tells it from an empty answer. Claude Code gets a denial, Codex the refusal as the answer to its first question, Muse the reason of its cancel. OMP's reply has no place for a reason. `kaji question decline` sent the same request before, and Claude Code then got a form without answers.
+- **Apart.** Answers go by the header of a question, so two questions of one form with the same header shared an answer. Such a header is taken away before the form goes out, and each goes by its own text (`answeredApart`).
+- A long form scrolls inside its card and follows the question that the digits go to, so its buttons stay in reach.
 - **Put aside.** Later folds the card in the attention slot to one line and hands the keyboard to the composer. The session waits on, and the sidebar and Home go on showing that. A key that would answer a folded card shows it first. This is state of the window and does not outlive it.
 
 ## Alternatives considered
@@ -31,5 +33,6 @@ A form with the questions of an agent could only be answered; the other way out 
 - `TestAskedQuestionSaysWhatCameBack` in `packages/protocol`.
 - `TestAnAnswerStaysInTheTranscript`, `TestAStoppedTurnLeavesItsQuestionUnanswered` and `TestAQuestionAskedAgainKeepsItsRow` in `packages/daemon/session`.
 - `TestARefusedFormReachesTheAgentAsOne` in `packages/daemon/providers`, against the test versions of Codex and Claude Code. No real agent was asked.
+- `TestQuestionsWithTheSameHeaderAreAnsweredApart` in `packages/daemon/providers`.
 - `TestAQuestionPutAsideTakesNoAnswerUnseen` and `TestDecliningAFormSendsNoAnswer` in `internal/state`, `TestAChoiceTakesAnAnswerInOnesOwnWords` in `internal/ui/phone`.
 - `TestKajiDeepParityVisualAcceptance` puts a form aside, answers it and declines another.
