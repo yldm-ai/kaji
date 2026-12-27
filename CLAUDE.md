@@ -31,4 +31,5 @@ Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps
 ## Release Notes
 
 - A pull request with a change that users can see adds one plain sentence about it to the newest section of `apps/kaji/internal/changelog/CHANGELOG.md`, which the app shows as "What's new". The line goes under the heading it belongs to, which the app shows folded; the few lines above the first heading are the highlights, at most 8, and a new one takes the place of another.
-- A new section belongs to a new MAJOR.MINOR.PATCH in `apps/kaji/nsgo.yaml` and `apps/kaji/mobile/nsgo.yaml`, and the app then opens "What's new" once by itself. Releases that only raise BUILD do not open it.
+- Releases raise their version by themselves: a breaking change ("!" after the type in the title) or a feature after a week raises MINOR, and a feature after a day raises PATCH (`.github/scripts/next-version.sh`). They need no section of their own.
+- The app opens "What's new" once by itself when the changelog has a new section, so start one only for news that everybody should see. Its version is one that is not released yet.
