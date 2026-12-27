@@ -1,6 +1,6 @@
 //go:build windows
 
-package githost
+package procgroup
 
 import (
 	"bufio"
@@ -17,7 +17,7 @@ import (
 
 // TestStopEndsChildren stops a command that has started another one, as a pull starts a merge.
 func TestStopEndsChildren(t *testing.T) {
-	const role = "KAJI_GITHOST_TEST_ROLE"
+	const role = "KAJI_PROCGROUP_TEST_ROLE"
 	switch os.Getenv(role) {
 	case "child":
 		time.Sleep(time.Minute)
@@ -42,11 +42,11 @@ func TestStopEndsChildren(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stopWithChildren(cmd)
+	StopSession(cmd)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer adoptChildren(cmd)()
+	defer AdoptSession(cmd)()
 	line, err := bufio.NewReader(out).ReadString('\n')
 	if err != nil {
 		t.Fatal(err)

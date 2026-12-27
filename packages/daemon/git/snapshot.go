@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -261,7 +262,7 @@ func DeleteRefs(ctx context.Context, cwd, prefix string) error {
 	cmd.Env = gitEnv()
 	cmd.Stdin = strings.NewReader(stdin.String())
 	cmd.WaitDelay = gitGrace
-	stopWithChildren(cmd)
+	procgroup.StopSession(cmd)
 	if out, err := cmd.CombinedOutput(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return fmt.Errorf("git update-ref -z --stdin: %s", strings.TrimSpace(string(out)))
 	}
