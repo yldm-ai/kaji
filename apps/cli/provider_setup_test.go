@@ -188,6 +188,23 @@ func TestCLIAddsAnotherModelService(t *testing.T) {
 	if out := models(); !strings.Contains(out, "local") || strings.Contains(out, "64000") || strings.Contains(out, "$") {
 		t.Errorf("the forgotten price is still among %q", out)
 	}
+	if out := runCLICapture(t, d.Addr(), "provider", "web", "kaji-at-home"); !strings.Contains(out, "search none, reads public pages only") {
+		t.Errorf("web before it is set up is %q", out)
+	}
+	withStdin(t, "search-key\n", func() {
+		runCLICapture(t, d.Addr(), "provider", "web", "kaji-at-home", "--search", "brave", "--key")
+	})
+	if out := runCLICapture(t, d.Addr(), "provider", "web", "kaji-at-home", "--local-pages"); !strings.Contains(out, "search brave, reads public pages and those of the host's network") || strings.Contains(out, "search-key") {
+		t.Errorf("web with a service is %q", out)
+	}
+	for _, args := range [][]string{{"kaji-at-home", "--search", "tavily"}, {"kaji-at-home", "--search", "searxng"}, {"kaji-at-home", "--search", "other"}, {"kaji-at-home", "--search-url", "https://search.example.com"}, {"claude", "--local-pages"}} {
+		if err := runCLIError(d.Addr(), append([]string{"provider", "web"}, args...)...); err == nil {
+			t.Errorf("web %v was accepted", args)
+		}
+	}
+	if out := runCLICapture(t, d.Addr(), "provider", "web", "kaji-at-home", "--search", "searxng", "--search-url", "https://search.example.com/"); !strings.Contains(out, "searxng at https://search.example.com, reads public pages and") {
+		t.Errorf("web with an own service is %q", out)
+	}
 	runCLICapture(t, d.Addr(), "provider", "remove-model", "kaji-at-home", "hidden")
 	if out := runCLICapture(t, d.Addr(), "provider", "models", "kaji-at-home"); strings.Contains(out, "Hidden one") {
 		t.Errorf("the removed model is still there: %q", out)

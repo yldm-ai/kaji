@@ -117,6 +117,13 @@ func modelFactColumns(m protocol.AgentModelDefinition) []string {
 
 // editProviderModels changes the settings of a provider with edit, and calls done with its ID once they are saved.
 func editProviderModels(id string, edit func(protocol.ProviderSnapshotEntry, *protocol.ProviderUserConf) error, done func(string)) error {
+	return editProvider(id, func(_ protocol.ServerInfoPayload, p protocol.ProviderSnapshotEntry, conf *protocol.ProviderUserConf) error {
+		return edit(p, conf)
+	}, done)
+}
+
+// editProvider is editProviderModels for an edit that depends on what the daemon can do.
+func editProvider(id string, edit func(protocol.ServerInfoPayload, protocol.ProviderSnapshotEntry, *protocol.ProviderUserConf) error, done func(string)) error {
 	return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 		p, err := cmdutil.FindProvider(ctx, cl, id)
 		if err != nil {
@@ -127,7 +134,7 @@ func editProviderModels(id string, edit func(protocol.ProviderSnapshotEntry, *pr
 			return err
 		}
 		conf := cfg.Providers[p.Provider]
-		if err := edit(p, &conf); err != nil {
+		if err := edit(cl.ServerInfo(), p, &conf); err != nil {
 			return err
 		}
 		if cfg.Providers = maps.Clone(cfg.Providers); cfg.Providers == nil {

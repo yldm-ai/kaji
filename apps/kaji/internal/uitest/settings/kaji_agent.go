@@ -172,14 +172,41 @@ func KajiAgentSetup(t *testing.T) {
 	app.Settle()
 	app.Screenshot("kaji-agent/price-saved")
 
+	// The agent searches the web only with a service of the user's.
+	app.ScrollIntoView("id:kaji-agent-local-pages")
+	if app.Exists("id:kaji-agent-search-save") {
+		t.Fatal("there is something to save before anything was chosen")
+	}
+	app.Press("id:kaji-agent-search")
+	app.Press("id:kaji-agent-search-brave")
+	app.WaitFor("id:kaji-agent-search-key", 3*time.Second)
+	if app.Enabled("id:kaji-agent-search-save") {
+		t.Fatal("a search service without its key can be saved")
+	}
+	app.Type("id:kaji-agent-search-key", "sk-search-ui-test")
+	app.Settle()
+	app.Screenshot("kaji-agent/web")
+	app.Press("id:kaji-agent-search-save")
+	app.WaitForGone("id:kaji-agent-search-save", 10*time.Second)
+	app.Press("id:kaji-agent-local-pages")
+
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	cl := fixture.DialTestDaemon(t, d)
+	app.WaitUntil(10*time.Second, func() bool {
+		cfg, err := cl.GetDaemonConfig(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conf := cfg.Providers[protocol.KajiAgentProviderID]
+		service, _ := protocol.KajiAgentSearch(conf.Options)
+		return service == protocol.KajiAgentSearchBrave && conf.HasSearchKey && conf.HasSecret && conf.Options[protocol.KajiAgentOptionLocalPages] == true
+	})
 	cfg, err := cl.GetDaemonConfig(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if raw, _ := json.Marshal(cfg); strings.Contains(string(raw), kajiAgentTestKey) || strings.Contains(string(raw), "secret-team") {
+	if raw, _ := json.Marshal(cfg); strings.Contains(string(raw), kajiAgentTestKey) || strings.Contains(string(raw), "secret-team") || strings.Contains(string(raw), "sk-search-ui-test") {
 		t.Fatal("the daemon sent the key or a header back to a client")
 	}
 	// Ask before every command, so the test does not depend on the reviewer of auto mode.

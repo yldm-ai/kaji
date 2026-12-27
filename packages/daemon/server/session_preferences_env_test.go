@@ -94,3 +94,34 @@ func TestAnotherServiceGetsNoSecrets(t *testing.T) {
 		t.Errorf("clients see %+v", public)
 	}
 }
+
+// The key of a search service goes to no other one, and the model service may change without it.
+func TestAnotherSearchServiceGetsNoKey(t *testing.T) {
+	const key, search = protocol.KajiAgentAPIKeyEnv, protocol.KajiAgentSearchKeyEnv
+	config := func(service, address, model string, env map[string]string) protocol.DaemonConfig {
+		options := protocol.SetKajiAgentWeb(map[string]any{protocol.KajiAgentOptionBaseURL: model}, service, address, false)
+		return protocol.DaemonConfig{Providers: map[string]protocol.ProviderUserConf{"kaji": {Options: options, Env: env}}}
+	}
+	saved := map[string]string{key: "model", search: "search"}
+	previous := config(protocol.KajiAgentSearchBrave, "", "https://one.example.com/v1", saved)
+	for _, c := range []struct {
+		service, model string
+		sent, want     map[string]string
+	}{
+		{protocol.KajiAgentSearchBrave, "https://one.example.com/v1", nil, saved},
+		{protocol.KajiAgentSearchBrave, "https://two.example.com/v1", nil, map[string]string{search: "search"}},
+		{protocol.KajiAgentSearchTavily, "https://one.example.com/v1", nil, map[string]string{key: "model"}},
+		{protocol.KajiAgentSearchTavily, "https://one.example.com/v1", map[string]string{search: "new"}, map[string]string{key: "model", search: "new"}},
+		{"", "https://one.example.com/v1", nil, map[string]string{key: "model"}},
+	} {
+		next := config(c.service, "", c.model, c.sent)
+		preserveEnvironments(&next, previous)
+		if got := next.Providers["kaji"].Env; !maps.Equal(got, c.want) {
+			t.Errorf("%q at %s with %v: env = %v, want %v", c.service, c.model, c.sent, got, c.want)
+		}
+	}
+	public := publicDaemonConfig(config(protocol.KajiAgentSearchBrave, "", "", map[string]string{search: "search"})).Providers["kaji"]
+	if !public.HasSearchKey || public.HasSecret || public.Env != nil {
+		t.Errorf("clients see %+v", public)
+	}
+}

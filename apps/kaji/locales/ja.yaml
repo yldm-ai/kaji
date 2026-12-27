@@ -10013,6 +10013,16 @@ nsgoBotAccessKept:
   message: "空欄なら保存済みのコードを使います"
 agentAccount:
   message: "アカウント"
+kajiAgentWeb:
+  message: "ウェブ"
+kajiAgentWebSearch:
+  message: "検索サービス"
+kajiAgentWebSearchNone:
+  message: "なし"
+kajiAgentWebSearchUrl:
+  message: "SearXNG のアドレス"
+kajiAgentWebLocal:
+  message: "ホストとそのローカルネットワークのページを読む"
 kajiAgentServiceAnother:
   message: "別のモデルサービスを追加"
 kajiAgentServiceAnotherHint:

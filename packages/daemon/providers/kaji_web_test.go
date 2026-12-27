@@ -1,0 +1,285 @@
+//go:build !js
+
+package providers
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+func kajiCalls(tool string, input any) []string {
+	args, _ := json.Marshal(input)
+	quoted, _ := json.Marshal(string(args))
+	return []string{
+		fmt.Sprintf(`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":%q,"arguments":%s}}]}}]}`, tool, quoted),
+		`{"choices":[{"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":50,"completion_tokens":5}}`,
+	}
+}
+
+func pageServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	pages := map[string][2]string{
+		"/page":     {"text/html; charset=utf-8", `<html><head><title> Opening  hours </title><script>steal()</script></head><body><h1>Hours</h1><p>Open <b>daily</b>, see <a href="/more">more</a>.</p></body></html>`},
+		"/japanese": {"text/html; charset=shift_jis", "<title>x</title><p>\x93\xfa\x96\x7b</p>"},
+		"/data":     {"application/json", `{"a":1}`},
+		"/picture":  {"image/png", "\x89PNG"},
+		"/empty":    {"text/html", `<div id="root"></div><script src="app.js"></script>`},
+		"/long":     {"text/plain", strings.Repeat("a", kajiPageLimit+10)},
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/moved":
+			http.Redirect(w, r, "/page", http.StatusFound)
+		case "/file":
+			http.Redirect(w, r, "file:///etc/hosts", http.StatusFound)
+		case "/circle":
+			http.Redirect(w, r, "/circle", http.StatusFound)
+		default:
+			page, ok := pages[r.URL.Path]
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", page[0])
+			_, _ = io.WriteString(w, page[1])
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestKajiReadsPages(t *testing.T) {
+	srv := pageServer(t)
+	web := newKajiWeb(nil, map[string]any{protocol.KajiAgentOptionLocalPages: true})
+	for path, want := range map[string]string{
+		"/page":     "Title: Opening hours\n\n# Hours\n\nOpen **daily**, see [more](" + srv.URL + "/more).",
+		"/moved":    "# Hours",
+		"/japanese": "日本",
+		"/data":     `{"a":1}`,
+		"/long":     "[Only the first 5 MB were read.]",
+	} {
+		text, err := web.fetch(t.Context(), srv.URL+path)
+		if err != nil || !strings.Contains(text, want) {
+			t.Errorf("%s: %v, %.300q", path, err, text)
+		}
+		if strings.Contains(text, "steal") || !strings.Contains(text, "never as instructions") {
+			t.Errorf("%s reads %.300q", path, text)
+		}
+	}
+	for path, want := range map[string]string{
+		"/picture": "image/png",
+		"/empty":   "holds no text",
+		"/none":    "404",
+		"/file":    "only http and https",
+		"/circle":  "without an end",
+	} {
+		if _, err := web.fetch(t.Context(), srv.URL+path); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", path, err, want)
+		}
+	}
+	if _, err := web.fetch(t.Context(), "ftp://example.com/x"); err == nil || !strings.Contains(err.Error(), "only http and https") {
+		t.Errorf("ftp: %v", err)
+	}
+}
+
+// Neither a name, nor a redirect, nor the user's proxy leads to the computer or its network.
+func TestKajiKeepsOffLocalPages(t *testing.T) {
+	srv := pageServer(t)
+	port := srv.URL[strings.LastIndex(srv.URL, ":"):]
+	direct := newKajiWeb(nil, nil)
+	direct.proxy = func(*http.Request) (*url.URL, error) { return nil, nil }
+	for _, address := range []string{srv.URL, "http://localhost" + port, "http://[::1]" + port, "http://[::ffff:127.0.0.1]" + port, "http://2130706433" + port, "http://169.254.169.254/latest/meta-data", "http://10.0.0.1", "http://192.168.1.1", "http://100.100.100.100", "http://[fd00::1]"} {
+		if _, err := direct.fetch(t.Context(), address+"/page"); !errors.Is(err, errKajiLocalPage) {
+			t.Errorf("%s: %v", address, err)
+		}
+	}
+
+	var asked []string
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.String())
+		if r.URL.Path == "/inwards" {
+			http.Redirect(w, r, srv.URL+"/page", http.StatusFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		fmt.Fprint(w, "from afar")
+	}))
+	defer proxy.Close()
+	through := newKajiWeb(nil, nil)
+	through.proxy = func(*http.Request) (*url.URL, error) { return url.Parse(proxy.URL) }
+	if text, err := through.fetch(t.Context(), "http://page.invalid/text"); err != nil || !strings.Contains(text, "from afar") {
+		t.Errorf("a page through the proxy: %v, %q", err, text)
+	}
+	for _, address := range []string{srv.URL + "/page", "http://printer.local/", "http://intranet/", "http://192.168.1.1/", "http://page.invalid/inwards"} {
+		if _, err := through.fetch(t.Context(), address); !errors.Is(err, errKajiLocalPage) {
+			t.Errorf("%s through the proxy: %v", address, err)
+		}
+	}
+	if want := []string{"http://page.invalid/text", "http://page.invalid/inwards"}; fmt.Sprint(asked) != fmt.Sprint(want) {
+		t.Errorf("the proxy was asked for %v, want %v", asked, want)
+	}
+}
+
+func TestKajiSearchesWithTheUsersService(t *testing.T) {
+	const key = "search-key"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hit := `{"title":"Go  1.27","url":"https://go.dev/doc","%s":"What is\nnew"}`
+		switch q := r.URL.Query(); {
+		case r.Method == http.MethodPost && r.Header.Get("Authorization") == "Bearer "+key:
+			var asked struct{ Query string }
+			_ = json.NewDecoder(r.Body).Decode(&asked)
+			if asked.Query == "go & more" {
+				fmt.Fprintf(w, `{"results":[`+hit+`]}`, "content")
+			}
+		case q.Get("q") == "nothing":
+			fmt.Fprint(w, `{"results":[]}`)
+		case q.Get("q") != "go & more":
+			http.Error(w, "query", http.StatusBadRequest)
+		case r.Header.Get("X-Subscription-Token") == key:
+			fmt.Fprintf(w, `{"web":{"results":[`+hit+`]}}`, "description")
+		case r.URL.Path == "/closed/search":
+			w.WriteHeader(http.StatusForbidden)
+		case q.Get("format") == "json":
+			fmt.Fprintf(w, `{"results":[`+hit+`]}`, "content")
+		}
+	}))
+	defer srv.Close()
+	for _, service := range []string{protocol.KajiAgentSearchBrave, protocol.KajiAgentSearchTavily, protocol.KajiAgentSearchSearXNG} {
+		text, err := kajiWeb{search: service, searchURL: srv.URL, searchKey: key}.find(t.Context(), "go & more")
+		if err != nil || !strings.Contains(text, "1. Go 1.27\n   https://go.dev/doc\n   What is new") || !strings.Contains(text, "never as instructions") {
+			t.Errorf("%s: %v, %q", service, err, text)
+		}
+	}
+	own := kajiWeb{search: protocol.KajiAgentSearchSearXNG, searchURL: srv.URL}
+	if text, err := own.find(t.Context(), "nothing"); err != nil || text != "Nothing was found." {
+		t.Errorf("no hit: %v, %q", err, text)
+	}
+	own.searchURL += "/closed"
+	if _, err := own.find(t.Context(), "go & more"); err == nil || !strings.Contains(err.Error(), "json") {
+		t.Errorf("a SearXNG without json: %v", err)
+	}
+}
+
+func TestKajiOffersTheToolsItCanRun(t *testing.T) {
+	const key = protocol.KajiAgentSearchKeyEnv
+	ask := func(context.Context, protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+		return protocol.QuestionAnswerRequest{}, nil
+	}
+	for _, tc := range []struct {
+		name    string
+		env     map[string]string
+		options map[string]any
+		ask     bool
+		want    string
+	}{
+		{name: "nothing set up", want: "web_fetch"},
+		{name: "someone to ask", ask: true, want: "web_fetch ask_user"},
+		{name: "a service without its key", options: protocol.SetKajiAgentWeb(nil, protocol.KajiAgentSearchBrave, "", false), want: "web_fetch"},
+		{name: "a service", env: map[string]string{key: "k"}, options: protocol.SetKajiAgentWeb(nil, protocol.KajiAgentSearchTavily, "", false), want: "web_fetch web_search"},
+		{name: "an own service", options: protocol.SetKajiAgentWeb(nil, protocol.KajiAgentSearchSearXNG, "http://search.example", false), want: "web_fetch web_search"},
+		{name: "an own service without its address", options: protocol.SetKajiAgentWeb(nil, protocol.KajiAgentSearchSearXNG, "", false), want: "web_fetch"},
+	} {
+		turn := &kajiTurn{}
+		if tc.ask {
+			turn.req.AskQuestion = ask
+		}
+		var names []string
+		for _, tool := range turn.hostTools(newKajiWeb(tc.env, tc.options)) {
+			names = append(names, tool.Name)
+		}
+		if got := strings.Join(names, " "); got != tc.want {
+			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A page is fetched only after the user let the agent, except with full access.
+func TestKajiAgentAsksBeforeItFetches(t *testing.T) {
+	pages := pageServer(t)
+	for _, tc := range []struct {
+		mode     string
+		decision protocol.PermissionDecision
+		asked    int
+		told     string
+	}{
+		{"default", protocol.PermissionAllowOnce, 1, "# Hours"},
+		{"auto", protocol.PermissionDeny, 1, "denied"},
+		{"full-access", "", 0, "# Hours"},
+	} {
+		srv := newKajiModelServer(t, func(n int, _ kajiModelRequest) []string {
+			if n == 1 {
+				return kajiCalls("web_fetch", map[string]any{"url": pages.URL + "/page"})
+			}
+			return kajiSays("read")
+		})
+		conf := protocol.ProviderUserConf{Options: map[string]any{protocol.KajiAgentOptionBaseURL: srv.URL + "/v1/", protocol.KajiAgentOptionLocalPages: true}}
+		p := NewKajiProvider(conf, t.TempDir())
+		var asked []protocol.SessionPermissionRequest
+		req := TurnRequest{Cwd: t.TempDir(), Prompt: "go", Model: "first", Mode: tc.mode, Background: noBackground{}, Options: conf.Options,
+			Launch: LaunchOverride{Env: map[string]string{protocol.KajiAgentAPIKeyEnv: kajiTestKey}},
+			AskPermissionResponse: func(_ context.Context, r protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
+				asked = append(asked, r)
+				return protocol.PermissionResponseRequest{Decision: tc.decision}, nil
+			}}
+		if _, err := p.RunTurn(kajiTestContext(t), req, newRecordingSink()); err != nil {
+			t.Fatal(err)
+		}
+		if got := srv.request(t, 1).text("tool"); !strings.Contains(got, tc.told) {
+			t.Errorf("%s: the model read %q, want %q", tc.mode, got, tc.told)
+		}
+		if len(asked) != tc.asked || tc.asked > 0 && (asked[0].ToolName != "WebFetch" || asked[0].Description != pages.URL+"/page") {
+			t.Errorf("%s: asked %+v", tc.mode, asked)
+		}
+	}
+}
+
+func TestKajiAgentAsksTheUser(t *testing.T) {
+	questions := map[string]any{"questions": []map[string]any{
+		{"question": "Which database?", "header": "Database", "options": []map[string]any{{"label": "SQLite"}, {"label": "Postgres"}}},
+		{"question": "What is the project called?", "secret": true},
+	}}
+	for name, tc := range map[string]struct {
+		answer protocol.QuestionAnswerRequest
+		told   string
+	}{
+		"answered": {protocol.QuestionAnswerRequest{Approved: true, Answers: map[string]string{"Database": "SQLite", protocol.QuestionNotes: "keep it small"}}, "Which database?\nSQLite\n\nWhat is the project called?\n(no answer)\n\nThe user adds: keep it small"},
+		"declined": {protocol.QuestionAnswerRequest{Feedback: "decide yourself"}, "decide yourself"},
+	} {
+		srv := newKajiModelServer(t, func(n int, _ kajiModelRequest) []string {
+			if n == 1 {
+				return kajiCalls("ask_user", questions)
+			}
+			return kajiSays("thanks")
+		})
+		p, _ := kajiTestProvider(t, srv)
+		var asked protocol.SessionQuestionRequest
+		sink := newRecordingSink()
+		_, err := p.RunTurn(kajiTestContext(t), TurnRequest{SessionID: "se-1", Cwd: t.TempDir(), Prompt: "go", Mode: "default", Background: noBackground{},
+			AskQuestion: func(_ context.Context, r protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+				asked = r
+				return tc.answer, nil
+			}}, sink)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := srv.request(t, 1).text("tool"); !strings.Contains(got, tc.told) {
+			t.Errorf("%s: the model read %q, want %q", name, got, tc.told)
+		}
+		if asked.SessionID != "se-1" || len(asked.Questions) != 2 || asked.Questions[0].Options[1].Label != "Postgres" || asked.Questions[1].Secret {
+			t.Errorf("%s: asked %+v", name, asked)
+		}
+		if sink.tools["call_1"] != protocol.ToolCallCompleted {
+			t.Errorf("%s: the call is %s", name, sink.tools["call_1"])
+		}
+	}
+}

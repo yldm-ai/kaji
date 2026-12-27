@@ -257,7 +257,11 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 					// Adding a service leads from one form to the next, so each has its own.
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						if id := kajiAgentID.Get(); id != "" {
-							return KajiAgentServiceForm(cx, app, id, busy, opened, report)
+							form := KajiAgentServiceForm(cx, app, id, busy, opened, report)
+							if !app.ServerInfo.Get().Features.AgentWeb {
+								return form
+							}
+							return core.Group{Children: []core.Node{form, agentWebForm(cx, app, id)}}
 						}
 						return core.Group{}
 					}),

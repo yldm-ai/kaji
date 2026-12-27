@@ -10013,6 +10013,16 @@ nsgoBotAccessKept:
   message: "留空则沿用已保存的访问码"
 agentAccount:
   message: "账号"
+kajiAgentWeb:
+  message: "网页"
+kajiAgentWebSearch:
+  message: "搜索服务"
+kajiAgentWebSearchNone:
+  message: "无"
+kajiAgentWebSearchUrl:
+  message: "SearXNG 地址"
+kajiAgentWebLocal:
+  message: "读取主机及其局域网上的页面"
 kajiAgentServiceAnother:
   message: "再添加一个模型服务"
 kajiAgentServiceAnotherHint:

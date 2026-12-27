@@ -3,6 +3,7 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -260,7 +261,7 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	// Variables the user or Kaji set for this agent reach its commands; secrets the daemon happened to inherit do not.
 	given := make(map[string]string)
 	for k, v := range req.Launch.Env {
-		if k != protocol.KajiAgentAPIKeyEnv && k != protocol.KajiAgentHeadersEnv {
+		if k != protocol.KajiAgentAPIKeyEnv && k != protocol.KajiAgentHeadersEnv && k != protocol.KajiAgentSearchKeyEnv {
 			given[k] = expandHome(v)
 		}
 	}
@@ -286,6 +287,8 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 		// Kaji alone offers dozens of tools, whose descriptions would fill a small model's context.
 		MCPDiscovery: "lazy",
 		ApproveTool:  turn.approve,
+		// What the user set, not what a session was started with: another agent can start one.
+		Tools:        turn.hostTools(newKajiWeb(req.Launch.Env, p.conf.Options)),
 	}
 	if ollama != nil {
 		driver.Client = &http.Client{Transport: ollama}
@@ -507,9 +510,13 @@ func (t *kajiTurn) approve(ctx context.Context, call builtin.ToolCall) error {
 	}
 	tool := kajiToolName(call.Tool)
 	detail := &protocol.ToolCallDetail{Type: protocol.ToolDetailUnknown, RawInput: input, Description: call.Tool}
-	if call.Tool == "bash" {
+	switch call.Tool {
+	case "bash":
 		detail = normalizeToolDetail(call.Tool, input)
 		detail.Cwd = t.req.Cwd
+	case kajiFetchTool, kajiSearchTool:
+		detail = normalizeToolDetail(tool, input)
+		detail.Description = cmp.Or(detail.URL, detail.Query)
 	}
 	t.sink.OnToolCallUpdate(call.ID, protocol.ToolCallRunning, t.keep(call.ID, detail))
 	if slices.Contains(t.req.Launch.DisallowedTools, tool) {
@@ -591,8 +598,15 @@ func kajiToolName(tool string) string {
 	if server, name, ok := strings.Cut(tool, "/"); ok {
 		return "mcp__" + server + "__" + name
 	}
-	if tool == "bash" {
+	switch tool {
+	case "bash":
 		return "Bash"
+	case kajiFetchTool:
+		return "WebFetch"
+	case kajiSearchTool:
+		return "WebSearch"
+	case kajiAskTool:
+		return "AskUserQuestion"
 	}
 	return tool
 }

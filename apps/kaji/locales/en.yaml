@@ -10243,6 +10243,16 @@ nsgoBotAccessKept:
   message: "Leave empty to keep the saved code"
 agentAccount:
   message: "Account"
+kajiAgentWeb:
+  message: "Web"
+kajiAgentWebSearch:
+  message: "Search service"
+kajiAgentWebSearchNone:
+  message: "None"
+kajiAgentWebSearchUrl:
+  message: "SearXNG address"
+kajiAgentWebLocal:
+  message: "Read pages on the host and its local network"
 kajiAgentServiceAnother:
   message: "Add another model service"
 kajiAgentServiceAnotherHint:

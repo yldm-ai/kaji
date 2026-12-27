@@ -107,7 +107,7 @@ func kajiTestProvider(t *testing.T, srv *kajiModelServer) (p Provider, home stri
 	home = t.TempDir()
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	reg := NewRegistryWithSessions(protocol.DaemonConfig{Providers: map[string]protocol.ProviderUserConf{"kaji": {
-		Env:     map[string]string{protocol.KajiAgentAPIKeyEnv: kajiTestKey},
+		Env:     map[string]string{protocol.KajiAgentAPIKeyEnv: kajiTestKey, protocol.KajiAgentSearchKeyEnv: "search-secret"},
 		Options: map[string]any{protocol.KajiAgentOptionBaseURL: srv.URL + "/v1/"},
 	}}}, home, nil)
 	t.Cleanup(reg.Close)
@@ -347,7 +347,7 @@ func TestKajiAgentKeepsSecretsFromCommands(t *testing.T) {
 			t.Errorf("commands do not see %s", want)
 		}
 	}
-	for _, secret := range []string{"inherited-secret", kajiTestKey} {
+	for _, secret := range []string{"inherited-secret", "search-secret", kajiTestKey} {
 		if strings.Contains(env, secret) {
 			t.Errorf("commands see %s", secret)
 		}
