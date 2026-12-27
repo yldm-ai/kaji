@@ -57,6 +57,11 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 		drafting := strings.TrimSpace(app.ComposerDraft.Get()) != "" || len(app.PendingAttachments.Get()) > 0 || len(app.Chat.Uploads()) > 0
 		return step.Kind != state.ShipStop || details() && app.ActivePane.Get() != state.PaneDesign && !drafting
 	})
+	// A folder without a repository has no step at all: "Push" in the header would only look broken there, and the Git page says what is missing.
+	unversioned := core.NewMemo(cx, func() bool {
+		step, st := view.Get().primary, app.CheckoutStatus.Get()
+		return placement == shipToolbar && st != nil && !st.IsGitRepo && (step.Kind == state.ShipNone || quiet.Get())
+	})
 	method := core.NewSignal(cx, core.Untracked(cx, app.MergeMethod.Get))
 	outputOpen := core.NewSignal(cx, false)
 	anchor := &core.Ref{}
@@ -153,7 +158,7 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 		Style:  outer,
 		// A folder with repositories has nothing to push itself; the header shows their number instead, and the actions return with a chosen repository.
 		StyleFunc: func() core.Style {
-			if app.HoldsRepositories() {
+			if app.HoldsRepositories() || unversioned.Get() {
 				return core.Style{Display: core.DisplayNone}
 			}
 			return core.Style{}

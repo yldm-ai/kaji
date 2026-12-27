@@ -60,6 +60,9 @@ func MissingGit(t *testing.T) {
 		t.Fatalf("the Git pane says %q", v.Text)
 	}
 	app.Settle()
+	if app.Exists("id:ship-action") {
+		t.Error("the header offers a delivery step without a repository")
+	}
 	app.Screenshot("missing-git/pane")
 	app.Press("id:pane-git >> id:git-install")
 	if !slices.Contains(app.OpenedURLs, state.GitGuide) {
@@ -95,4 +98,5 @@ func MissingGit(t *testing.T) {
 	fixture.ShowDocument(app, "git")
 	back()
 	app.WaitFor("id:pane-git >> id:git-branch-select", 10*time.Second)
+	app.WaitFor("id:ship-primary", 10*time.Second)
 }
