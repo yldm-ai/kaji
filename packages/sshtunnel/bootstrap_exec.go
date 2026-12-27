@@ -3,8 +3,8 @@
 package sshtunnel
 
 import (
-	"bytes"
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	_ "embed"
