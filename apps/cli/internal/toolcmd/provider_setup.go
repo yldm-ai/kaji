@@ -21,6 +21,28 @@ import (
 
 var kajiAgentAPIs = []string{protocol.KajiAgentAPIChat, protocol.KajiAgentAPIResponses, protocol.KajiAgentAPIAnthropic, protocol.KajiAgentAPIGateway}
 
+// newProviderAnotherCmd adds a provider beside one of the same kind.
+func newProviderAnotherCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "add <provider> <name>",
+		Short: "Add another account of Claude Code or Codex, or another model service of Kaji's own agent",
+		Long: `Add another account of claude or codex, with a folder of its own for its sign-in, settings and conversations, or another model service of Kaji's own agent (kaji), with its own URL, key and models:
+  kaji provider add kaji "At home"
+  kaji provider configure kaji-at-home --url http://127.0.0.1:11434/v1`,
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				res, err := cl.AddProviderAccount(ctx, args[0], args[1])
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintDone("added", res.Provider, "Added "+res.Provider)
+				return nil
+			})
+		},
+	}
+}
+
 // newProviderConfigureCmd shows or changes the service a provider reaches instead of running a program: the model service of Kaji's own agent, or an NSGo Bot. Secrets come from stdin or a prompt that does not echo, and the daemon never sends them back.
 func newProviderConfigureCmd() *cobra.Command {
 	var api, serviceURL, address string

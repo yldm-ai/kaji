@@ -23,6 +23,17 @@ func (fakeApp) Screenshot(_ context.Context, window int) ([]byte, error) {
 	return []byte("png"), nil
 }
 
+func (fakeApp) Tree(_ context.Context, window int, values bool) ([]Element, error) {
+	if window != 7 {
+		return nil, errors.New("no such window")
+	}
+	e := Element{Path: "0", Role: "AXWindow", Bounds: Bounds{Width: 80, Height: 60}, Actions: []string{"AXRaise"}}
+	if values {
+		e.Value = "text"
+	}
+	return []Element{e}, nil
+}
+
 func (a fakeApp) Run(_ context.Context, c Command) (Result, error) {
 	a.ran <- c
 	return Result{Stdout: "out", Stderr: "err", Code: 3}, nil
@@ -59,6 +70,18 @@ func TestRequestsReachTheApp(t *testing.T) {
 	}
 	if _, err := cl.Screenshot(t.Context(), 8); err == nil || err.Error() != "no such window" {
 		t.Errorf("error of the app = %v", err)
+	}
+	for _, values := range []bool{false, true} {
+		want, _ := app.Tree(t.Context(), 7, values)
+		if got, err := cl.Tree(t.Context(), 7, values); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("tree with values %v = %+v, %v", values, got, err)
+		}
+	}
+	if _, err := cl.Tree(t.Context(), 8, false); err == nil || err.Error() != "no such window" {
+		t.Errorf("error of the app = %v", err)
+	}
+	if _, err := cl.do(t.Context(), "GET", "/later", nil); !errors.Is(err, ErrNoLink) {
+		t.Errorf("a request that the app does not know gives %v", err)
 	}
 	cmd := Command{Window: 7, Op: "type", Flags: []string{"--stdin"}, Stdin: "Grüße"}
 	if got, err := cl.Run(t.Context(), cmd); err != nil || got != (Result{"out", "err", 3}) {

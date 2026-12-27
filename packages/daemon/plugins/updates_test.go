@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -150,7 +151,7 @@ func TestExitOfAPluginServerIsSeenWhileItsChildRuns(t *testing.T) {
 	if proc == nil {
 		t.Fatal("the plugin server is not running")
 	}
-	t.Cleanup(func() { killProcessGroup(proc.cmd) })
+	t.Cleanup(func() { procgroup.Kill(proc.cmd) })
 	if err := proc.send(map[string]any{"type": "settings.changed"}); err != nil {
 		t.Fatal(err)
 	}
