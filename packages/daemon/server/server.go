@@ -980,6 +980,7 @@ func (d *Daemon) Close() {
 	d.attnDispatch.Wait()
 	if d.sessions != nil {
 		d.sessions.SaveText()
+		d.sessions.SaveSwarmTime()
 		d.sessions.CloseCheckpoints()
 	}
 	if d.store != nil {
