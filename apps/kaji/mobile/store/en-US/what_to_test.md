@@ -1,0 +1,6 @@
+- Pair with a computer: open Kaji there, choose to pair a phone and scan the code.
+- Start a session, answer a permission request and a question, stop a session.
+- Lock the phone while a session works and look at the Lock Screen.
+- Leave the network and come back.
+- Read the changes of a session and comment on a line.
+- On an iPad, turn it and change the size of the window.

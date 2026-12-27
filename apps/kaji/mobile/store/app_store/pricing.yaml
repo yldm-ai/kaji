@@ -1,0 +1,5 @@
+version: 1
+territories: all
+available_in_new_territories: true
+base_territory: USA
+price: free
