@@ -64,7 +64,9 @@ type BotsState struct {
 	NewBotGroupOpen      *core.Signal[bool]
 	ImportPlan           *core.Signal[*protocol.BotImportPlan]
 	RotatedWebhookSecret *core.Signal[string]
-	Busy                 *core.Signal[bool]
+	// unseenSecrets are the rotated secrets that arrived while another bot was open, by bot. The host gives a secret once, so each waits for its bot to open again. UI goroutine only.
+	unseenSecrets map[string]string
+	Busy          *core.Signal[bool]
 	// LookAroundBotIDs lists the bots whose Look Around pass is still running, so one bot's scan does not mark another bot's button busy.
 	LookAroundBotIDs *core.Signal[[]string]
 	UpkeepBusy       *core.Signal[bool]
@@ -273,7 +275,8 @@ func (b *BotsState) SelectBot(botID string) {
 	}
 	b.SelectedGroupID.Set("")
 	b.SelectedBotID.Set(botID)
-	b.RotatedWebhookSecret.Set("")
+	b.RotatedWebhookSecret.Set(b.unseenSecrets[botID])
+	delete(b.unseenSecrets, botID)
 	b.app.ActiveNav.Set(NavBotHub)
 	if botID != "" {
 		b.LoadBotDetails(botID)
@@ -1527,7 +1530,7 @@ func (b *BotsState) UpsertConnector(conn protocol.BotConnector, failed func()) {
 	}()
 }
 
-// RotateConnectorKey rotates a webhook connector's signing key and surfaces the secret once.
+// RotateConnectorKey rotates a webhook connector's signing key and surfaces the secret once, on the page of botID.
 func (b *BotsState) RotateConnectorKey(botID, connectorID string) {
 	cl := b.app.Client()
 	if cl == nil {
@@ -1540,6 +1543,13 @@ func (b *BotsState) RotateConnectorKey(botID, connectorID string) {
 		b.app.Scope.Post(func() {
 			if err != nil {
 				b.app.NotifyError(err.Error())
+				return
+			}
+			if b.SelectedBotID.GetUntracked() != botID {
+				if b.unseenSecrets == nil {
+					b.unseenSecrets = map[string]string{}
+				}
+				b.unseenSecrets[botID] = res.WebhookSecret
 				return
 			}
 			b.RotatedWebhookSecret.Set(res.WebhookSecret)
