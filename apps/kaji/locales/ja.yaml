@@ -971,9 +971,9 @@ settingsEnterToSendDetail:
 settingsEnterToSendOffDetail:
   message: "Return で改行、{key} で送信します"
 settingsLaunchAtLogin:
-  message: "ログイン時に Kaji を起動"
+  message: "ログイン時に起動"
 settingsLaunchAtLoginRefused:
-  message: "システムがオフのままにしています。システムのログイン項目で Kaji をオンにしてください。"
+  message: "システムがオフのままにしています。システムのログイン項目でアプリをオンにしてください。"
 settingsPrivacy:
   message: "プライバシー"
 settingsCrashReports:
@@ -1191,7 +1191,7 @@ settingsUpdatesTitle:
 settingsCheckUpdates:
   message: アップデートを確認
 settingsUpToDate:
-  message: "Kaji {version} を実行中"
+  message: "{name} {version} を実行中"
 usageTitle:
   message: 使用量とクォータ
 usageSubtitle:
@@ -1479,9 +1479,9 @@ editorReplace:
 editorReplaceAll:
   message: すべて置換
 trayShowWindow:
-  message: Kaji を表示
+  message: "{name} を表示"
 trayQuit:
-  message: Kaji を終了
+  message: "{name} を終了"
 profilePickerLabel:
   message: プロファイル
 questionSubmit:
@@ -5824,7 +5824,7 @@ shellFolderCreated:
 shellClonedInto:
   message: "{path} にクローンしました"
 shellAboutKaji:
-  message: "Kaji について"
+  message: "{name} について"
 shellAddProject:
   message: "プロジェクトを追加"
 shellAddSelected:
@@ -6038,7 +6038,7 @@ shellOnboardReviewDraft:
 shellOnboardDefaultAgent:
   message: "既定のエージェント"
 shellOnboardWelcome:
-  message: "Kaji へようこそ"
+  message: "{name} へようこそ"
 shellOpen:
   message: "開く"
 shellOpenInNewWindow:
