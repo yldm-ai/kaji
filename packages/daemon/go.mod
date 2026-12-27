@@ -32,6 +32,7 @@ require (
 	github.com/distribution/reference v0.6.0
 	github.com/ebitengine/purego v0.11.3
 	github.com/fsnotify/fsnotify v1.10.1
+	github.com/gabriel-vasile/mimetype v1.4.17
 	github.com/go-telegram/bot v1.32.0
 	github.com/go-vgo/robotgo v1.3.9
 	github.com/godbus/dbus/v5 v5.2.4

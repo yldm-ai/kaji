@@ -4,6 +4,7 @@ package plugins
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -181,6 +182,73 @@ func TestPluginChat(t *testing.T) {
 	}
 }
 
+// TestPluginChatFetchesFilesWhenTheyAreRead: the plugin hears of a file only when somebody reads it, and names a place in its own directory.
+func TestPluginChatFetchesFilesWhenTheyAreRead(t *testing.T) {
+	mgr, id, _ := chatPlugin(t, "chat:\n  service: QQ\n")
+	_, got := readChats(t, mgr, id)
+	if err := os.WriteFile(filepath.Join(mgr.pluginDataDir(id), "in.txt"), []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "secret.txt")
+	if err := os.WriteFile(outside, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	in := chatText("7", "look")
+	in["files"] = []map[string]any{{"ref": "in.txt"}, {"ref": "in.txt", "size": chatapp.MaxFile + 1}, {"ref": outside}, {"ref": "gone"}, {}}
+	if e := bring(t, mgr, id, in); e != "" {
+		t.Fatalf("the plugin was told %q", e)
+	}
+	m := takeChat(t, got)
+	if sent, _ := chatSeen(t, mgr, id)["sent"].([]any); len(sent) != 0 {
+		t.Errorf("before anybody read a file the plugin was asked for %v", sent)
+	}
+	if b, err := m.Files[0].Read(t.Context()); err != nil || string(b) != "hello" {
+		t.Errorf("file = %q, %v", b, err)
+	}
+	sent, _ := chatSeen(t, mgr, id)["sent"].([]any)
+	if len(sent) != 1 {
+		t.Fatalf("asked = %v", sent)
+	}
+	if ask := sent[0].(map[string]any); ask["chatId"] != "7" || ask["messageId"] != "m1" || ask["ref"] != "in.txt" {
+		t.Errorf("asked = %v", ask)
+	}
+	if _, err := m.Files[1].Read(t.Context()); !errors.Is(err, chatapp.ErrFileSize) {
+		t.Errorf("a file that is too large: %v", err)
+	}
+	for i := 2; i < len(m.Files); i++ {
+		if b, err := m.Files[i].Read(t.Context()); err == nil {
+			t.Errorf("file %d = %q", i, b)
+		}
+	}
+	if sent, _ := chatSeen(t, mgr, id)["sent"].([]any); len(sent) != 3 {
+		t.Errorf("asked = %v", sent)
+	}
+}
+
+func TestPluginChatNamesTheFilesItTakes(t *testing.T) {
+	mgr, id, _ := chatPlugin(t, "chat:\n  service: QQ\n  fileTypes: [\"image/*\", application/pdf]\n  maxFileSize: 64\n")
+	app, _ := readChats(t, mgr, id)
+	png := "\x89PNG\r\n\x1a\n"
+	to := chatapp.Address{Chat: "7"}
+	for _, c := range []struct {
+		name, data string
+		want       error
+	}{
+		{"a.png", png, nil},
+		{"a.pdf", "%PDF-1.7\n", nil},
+		{"big.png", png + strings.Repeat("x", 64), chatapp.ErrFileSize},
+		{"a.png", "only text", chatapp.ErrFileType},
+	} {
+		if err := app.SendFile(t.Context(), to, chatapp.Upload{Name: c.name, Data: []byte(c.data)}); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, err, c.want)
+		}
+	}
+	sent, _ := chatSeen(t, mgr, id)["sent"].([]any)
+	if len(sent) != 2 || sent[0].(map[string]any)["mimeType"] != "image/png" || sent[1].(map[string]any)["mimeType"] != "application/pdf" {
+		t.Errorf("sent = %v", sent)
+	}
+}
+
 func TestPluginChatFlood(t *testing.T) {
 	mgr, id, _ := chatPlugin(t, "chat:\n  service: QQ\n")
 	_, got := readChats(t, mgr, id)
@@ -265,7 +333,7 @@ func TestPluginChatMustBeDeclared(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, wrong := range []string{"chat: {}\n", "chat:\n  service: \"a\\nb\"\n", "chat:\n  service: " + strings.Repeat("x", chatServiceLimit+1) + "\n"} {
+	for _, wrong := range []string{"chat: {}\n", "chat:\n  service: \"a\\nb\"\n", "chat:\n  service: " + strings.Repeat("x", chatServiceLimit+1) + "\n", "chat:\n  service: QQ\n  maxFileSize: -1\n", "chat:\n  service: QQ\n  fileTypes: [\"*/*\"]\n", "chat:\n  service: QQ\n  fileTypes: [.png]\n"} {
 		if err := os.WriteFile(file, append(manifest[:len(manifest):len(manifest)], wrong...), 0o644); err != nil {
 			t.Fatal(err)
 		}
