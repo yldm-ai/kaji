@@ -98,6 +98,7 @@ func summaryBadge(cx *core.Scope, testID string, icon func() *core.SVG, label fu
 			Direction:    core.Row,
 			AlignItems:   core.AlignCenter,
 			AlignSelf:    core.AlignStart,
+			MaxWidth:     core.Pct(100),
 			Gap:          6,
 			Padding:      core.Symmetric(4, 10),
 			CornerRadius: 999,
@@ -112,7 +113,7 @@ func summaryBadge(cx *core.Scope, testID string, icon func() *core.SVG, label fu
 				Then: func(cx *core.Scope) core.Node { return ui.Spinner{Size: 12} },
 				Else: func(cx *core.Scope) core.Node { return theme.Icon(icon, 13, colors.Muted) },
 			},
-			core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)}},
+			core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 			theme.IconOf(func() *core.SVG {
 				if expanded() {
 					return lucide.ChevronDown()

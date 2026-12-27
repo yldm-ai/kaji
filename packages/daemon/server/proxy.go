@@ -92,6 +92,10 @@ func (d *Daemon) keptProxy(cfg protocol.ProxyConfig) (*url.URL, error) {
 // clientConfig is cfg as clients see it, without credentials.
 func (d *Daemon) clientConfig(cfg protocol.DaemonConfig) protocol.DaemonConfig {
 	cfg = publicDaemonConfig(cfg)
+	cfg.TerminalAgentHooksError = ""
+	if failed := d.terminalHooksError.Load(); failed != nil {
+		cfg.TerminalAgentHooksError = *failed
+	}
 	if u, err := cfg.Proxy.Parse(); err == nil && u != nil {
 		cfg.Proxy.URL = protocol.WithoutPassword(u).String()
 		_, cfg.Proxy.PasswordSet, _ = d.secrets.GetInternal(proxySecret)
