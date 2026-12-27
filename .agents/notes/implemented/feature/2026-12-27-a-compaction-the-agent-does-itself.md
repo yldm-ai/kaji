@@ -16,7 +16,7 @@ An agent worker passes the compaction on as an event of its own. The version of 
 
 ## Alternatives considered
 
-- **A notice**: a line of text does not say how much was dropped, does not count, and looks like any other message. Pi and Muse keep the one at the beginning, since a compaction can take a minute in which nothing else moves, and get the row at the end.
+- **A notice**: a line of text does not say how much was dropped, does not count, and looks like any other message. Pi and Muse had one at the beginning, since a compaction can take a minute in which nothing else moves. It stayed above the finished row, so the row itself now begins with the compaction (2026-12-28-a-compaction-has-one-row).
 - **Tell it from a falling context gauge**: the gauge also falls after a rewind and with a change of the model.
 
 ## Consequences
