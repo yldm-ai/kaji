@@ -17,6 +17,7 @@ import (
 
 // DisplaySleep checks that nothing Kaji draws keeps the display on: the campus, the office, the city, the beach, and the canvas of a swarm at work on a desktop and on a phone.
 func DisplaySleep(t *testing.T) {
+	fixture.InStudio(t)
 	if !fixture.Headless() {
 		t.Skip("only the headless platform records what keeps the display on")
 	}

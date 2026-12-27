@@ -13,7 +13,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -50,14 +49,14 @@ func daemonIn(t *testing.T, home string) *server.Daemon {
 	return d
 }
 
-// startOwnApp starts the app as a user does, without telling it where a daemon is. With listen it wants a daemon of its own there and adopts none that runs, not even one that serves the usual port of the computer.
+// startOwnApp starts the app as a user does, without telling it where a daemon is. With listen it wants a daemon of its own there and adopts none that runs, not even one that serves the usual port of the computer. The window is as wide as one that fills the screen, which is how Kaji opens and what the painters beside a canvas need.
 func startOwnApp(t *testing.T, listen string) (*nsgotest.App, *state.AppState) {
 	t.Helper()
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{AutoStartLocal: true, LocalListenAddr: listen, SkipFirstRun: true})
-		return shell.Root{App: st}
-	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
+		return fixture.RootOf(cx, st)
+	}, nsgotest.Size(1920, 1000), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	return app, st
 }
 
@@ -103,8 +102,8 @@ func watchSwarm(t *testing.T, app *nsgotest.App, st *state.AppState, cl *client.
 	})
 	fixture.RevealRow(app, res.Workspace.ID)
 	app.Press("id:ws-row-" + res.Workspace.ID)
-	app.WaitFor("id:station-canvas", 20*time.Second)
-	app.Press("id:station-canvas")
+	app.WaitFor("id:btn-canvas", 20*time.Second)
+	app.Press("id:btn-canvas")
 	app.WaitFor("id:canvas-painters", 20*time.Second)
 	app.WaitFor("id:canvas-pointers", 5*time.Second)
 	app.Settle()

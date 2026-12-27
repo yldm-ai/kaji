@@ -158,7 +158,7 @@ func (m *Manager) handOverLocked(la *liveSession, plan *backupPlan, in usageLimi
 		Error:     clip(m.redactorFor(la.snap.WorkspaceID).Redact(strings.TrimSpace(cause.Error())), turnRetryErrorLimit),
 	}, FromProvider: la.snap.Provider}
 	from = m.moveToModelLocked(la, plan)
-	msg := protocol.QueuedMessage{ID: "q-" + uuid.NewString()[:8], Text: b.prompt, Attachments: b.attachments, CreatedAt: time.Now().UTC(), Source: source, TurnStallMinutes: la.promptStallMinutes, Spoken: la.promptSpoken}
+	msg := protocol.QueuedMessage{ID: "q-" + uuid.NewString()[:8], Text: b.prompt, Attachments: b.attachments, CreatedAt: time.Now().UTC(), Source: source, TurnStallMinutes: la.snap.TurnStallMinutes, Spoken: la.promptSpoken}
 	if b.output {
 		msg.Text, msg.Attachments = backupPrompt, nil
 	}

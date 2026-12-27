@@ -82,12 +82,21 @@ func MissingGit(t *testing.T) {
 	// 3. The user installs git in another window and comes back.
 	t.Setenv("PATH", path)
 	back := func() {
+		if !fixture.Headless() {
+			// A real window reports its own focus. Kaji looks again when Home and the workspace are opened, too.
+			return
+		}
 		env := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Lifecycle: core.LifecycleInactive}
 		app.SetEnvironment(env)
 		env.Lifecycle = core.LifecycleActive
 		app.SetEnvironment(env)
 	}
 	back()
+	if !fixture.Headless() {
+		app.Press(row)
+		app.WaitForGone("id:home-dispatch-input", 5*time.Second)
+		app.Key("mod+8")
+	}
 	app.WaitFor("id:home-worktree", 10*time.Second)
 	app.WaitForGone("id:home-git-missing", 3*time.Second)
 	if list, err := cl.ListProjects(ctx); err != nil || len(list) != 1 || !list[0].IsGitRepo {

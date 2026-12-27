@@ -1838,6 +1838,7 @@ const (
 	textSessionTurnRepeated
 	textSessionTurnThoughtInCircles
 	textTurnServiceAway
+	textTurnFolderHeld
 	textTurnLimitSwarmDetail
 	textTurnLimitHeldDetail
 	textTurnLimitRaise
@@ -6114,6 +6115,7 @@ var keyOfText = [numTexts]string{
 	"sessionTurnRepeated",
 	"sessionTurnThoughtInCircles",
 	"turnServiceAway",
+	"turnFolderHeld",
 	"turnLimitSwarmDetail",
 	"turnLimitHeldDetail",
 	"turnLimitRaise",
@@ -10388,6 +10390,7 @@ Copy
 Stuck repeating the same call — turn stopped
 The model kept repeating itself while thinking — turn stopped
 The model could not be reached.
+The project folder does not open. If the computer asks whether Kaji may use it, answer there, then try again.
 The swarm ended: running workers were stopped and waiting tasks were dropped. The limit is in Settings > Models & permissions > Limits.
 New messages wait in the queue until the limit is raised.
 Raise limit
@@ -14662,6 +14665,7 @@ git サブモジュールを含むリポジトリは移動できません。
 同じ呼び出しを繰り返していたため、このターンを停止しました
 モデルが思考中に同じ内容を繰り返していたため、このターンを停止しました
 モデルに接続できませんでした。
+プロジェクトのフォルダーを開けませんでした。コンピューターに Kaji のアクセス許可を求める画面が出ていれば、そこで答えてからもう一度お試しください。
 スウォームは終了しました。実行中のワーカーは停止され、待機中のタスクは取り消されました。上限は「設定」>「モデルと権限」>「上限」で変更できます。
 上限が引き上げられるまで、新しいメッセージはキューで待機します。
 上限を引き上げる
@@ -18936,6 +18940,7 @@ Kaji 的守护进程没有确认已停止。再次部署前请先查看运行状
 一直在重复同一次调用，已停止本轮
 模型思考时一直在重复同一段内容，已停止本轮
 暂时连不上模型。
+项目文件夹打不开。如果电脑上正在询问是否允许 Kaji 访问，请先在电脑上回答，然后再试一次。
 蜂群已结束：运行中的工作者已停止，等待中的任务已取消。可在“设置”>“模型与权限”>“上限”中调整上限。
 新消息会留在队列中，直到上限被调高。
 调高上限
@@ -30243,6 +30248,15 @@ func TurnServiceAway(cx *core.Scope) string { return textFor(cx, textTurnService
 
 // TurnServiceAway is the package's TurnServiceAway in the language of msgs.
 func (msgs Messages) TurnServiceAway() string { return msgs.text(textTurnServiceAway) }
+
+// TurnFolderHeld says "The project folder does not open. If the computer asks whether Kaji may use it, answer there, then try again."
+// in the language the app shows under cx.
+//
+// Error of a turn that never began because its folder did not open, mostly since macOS shows a permission question on the computer. The folder follows in small print.
+func TurnFolderHeld(cx *core.Scope) string { return textFor(cx, textTurnFolderHeld) }
+
+// TurnFolderHeld is the package's TurnFolderHeld in the language of msgs.
+func (msgs Messages) TurnFolderHeld() string { return msgs.text(textTurnFolderHeld) }
 
 // TurnSignIn says "{agent} is not signed in, or its key was refused."
 // in the language the app shows under cx.

@@ -88,6 +88,7 @@ func ComposerPowerTools(t *testing.T) {
 	}
 	app.Settle()
 	app.Screenshot("composer-power/04-background-started")
+	app.WaitFor("id:composer-background-start-close", 3*time.Second)
 	app.Press("id:composer-background-start-close")
 	// The closing toast, over Send's ▾ until its exit ends on the test clock, would take the press below on a platform target.
 	fixture.ExpireToasts(app)

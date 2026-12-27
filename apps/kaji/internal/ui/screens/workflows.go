@@ -110,7 +110,10 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 	showEditor := core.NewSignal(cx, false)
 	// editingID is the saved workflow the editor holds, "" for a new one; saving keeps that id so an edit updates the workflow instead of adding a copy.
 	editingID := core.NewSignal(cx, "")
+	// draft counts what was opened in the editor, so that the answer to a save does not close what was opened since.
+	draft := 0
 	openDraft := func(src, id string) {
+		draft++
 		yamlDraft.Set(src)
 		editingID.Set(id)
 	}
@@ -126,7 +129,11 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		if ws := app.SelectedWorkspace(); ws != nil {
 			cwd = ws.Cwd
 		}
-		id := editingID.GetUntracked()
+		id, saved := editingID.GetUntracked(), draft
+		// A workflow that is there keeps its folder, which its schedule runs in, whatever workspace is selected as it is edited.
+		if i := slices.IndexFunc(app.Workflows.GetUntracked(), func(w protocol.WorkflowSpec) bool { return id != "" && w.ID == id && w.Cwd != "" }); i >= 0 {
+			cwd = app.Workflows.GetUntracked()[i].Cwd
+		}
 		saving.Set(true)
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -138,7 +145,9 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 					app.NotifyError(err.Error())
 					return
 				}
-				showEditor.Set(false)
+				if draft == saved {
+					showEditor.Set(false)
+				}
 				app.NotifyInfo(wf.Name)
 			})
 			app.RefreshWorkflows()
@@ -400,6 +409,17 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 													core.Each(app.WorkflowRuns.Get, func(r protocol.WorkflowRun) string { return r.ID },
 														func(cx *core.Scope, item func() protocol.WorkflowRun, _ func() int) core.Node {
 															gateNote := core.NewSignal(cx, "")
+															gate := core.NewMemo(cx, func() string {
+																if g := item().PendingGate; g != nil {
+																	return g.StepID
+																}
+																return ""
+															})
+															// The note belongs to the gate it was typed at, not to the next one of the run.
+															cx.Effect(func() {
+																gate.Get()
+																cx.Untrack(func() { gateNote.Set("") })
+															})
 															return core.View{
 																Style: core.Style{Padding: core.All(12), Borders: core.Edges{Bottom: 1}, Gap: 8},
 																StyleFunc: func() core.Style {
@@ -490,7 +510,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																					core.View{
 																						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 																						Children: []core.Node{
-																							core.Each(func() []protocol.WorkflowGateChoice { return gateButtons(item().PendingGate) }, func(c protocol.WorkflowGateChoice) string { return c.ID },
+																							core.Each(func() []protocol.WorkflowGateChoice { return gateButtons(item().PendingGate) }, func(c protocol.WorkflowGateChoice) string { return gate.Get() + "\x00" + c.ID },
 																								func(cx *core.Scope, cFn func() protocol.WorkflowGateChoice, _ func() int) core.Node {
 																									choice := cFn()
 																									variant := ui.ButtonOutline
