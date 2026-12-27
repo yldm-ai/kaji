@@ -173,3 +173,47 @@ func TestConversationFileName(t *testing.T) {
 		}
 	}
 }
+
+// A chat whose subscription failed is subscribed again by the retry. Its history alone would leave it without the rows that come after it.
+func TestFailedTimelineSubscriptionIsRetried(t *testing.T) {
+	answer := func(d *promptDaemon, sm protocol.SessionMessage, refusal string) {
+		switch {
+		case sm.Type != protocol.MsgTimelineSetSubscriptionReq:
+			d.answerWith(sm, protocol.FetchTimelineResponse{Epoch: 1})
+		case refusal != "":
+			d.answer(sm, protocol.SessionSnapshot{}, refusal)
+		default:
+			d.answerWith(sm, protocol.SetTimelineSubscriptionResponse{SubscriptionID: "sub", SessionIDs: []string{"se-1"}})
+		}
+	}
+	for name, open := range map[string]func(*AppState){
+		"first open": func(s *AppState) { s.openTimeline("se-1") },
+		"reconnect": func(s *AppState) {
+			s.tsync.opened["se-1"] = true
+			go s.restoreTimelineSync(s.Client())
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, d, q := newPromptTestState(t)
+			s.tsync = newTimelineSync()
+			open(s)
+			sm := d.next(t, new(map[string]any))
+			if sm.Type != protocol.MsgTimelineSetSubscriptionReq {
+				t.Fatalf("sent %s first", sm.Type)
+			}
+			answer(d, sm, "busy")
+			for deadline := time.After(5 * time.Second); ; q.drain() {
+				select {
+				case sm := <-d.requests:
+					answer(d, sm, "")
+					if sm.Type == protocol.MsgTimelineSetSubscriptionReq {
+						return
+					}
+				case <-time.After(10 * time.Millisecond):
+				case <-deadline:
+					t.Fatal("the chat was never subscribed again")
+				}
+			}
+		})
+	}
+}
