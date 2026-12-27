@@ -73,7 +73,7 @@ func NewControlDesk(cx *core.Scope, deps ControlRoomDeps) *ControlDesk {
 			deps.Floors(),
 			time.Now(),
 		)
-	}, func(a, b []ControlEmployee) bool { return false }).Get
+	}, equalControlEmployees).Get
 
 	d.SelectEmployee = func(e ControlEmployee) {
 		if e.Level >= 0 && e.Level < deps.Floors() && e.Level != deps.FloorIndex.GetUntracked() {

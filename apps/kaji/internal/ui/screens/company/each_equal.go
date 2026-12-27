@@ -180,3 +180,50 @@ func EqualHomeProjectGroup(a, b state.HomeProjectGroup) bool {
 		a.Owner == b.Owner &&
 		slices.EqualFunc(a.Items, b.Items, EqualHomeProject)
 }
+
+func equalControlEmployee(a, b ControlEmployee) bool {
+	if a.ID != b.ID ||
+		a.EmployeeID != b.EmployeeID ||
+		a.BotID != b.BotID ||
+		a.SessionID != b.SessionID ||
+		a.MissionID != b.MissionID ||
+		a.Name != b.Name ||
+		a.Role != b.Role ||
+		a.Level != b.Level ||
+		a.Room != b.Room ||
+		a.Seat != b.Seat ||
+		a.Status != b.Status ||
+		a.TaskLabel != b.TaskLabel ||
+		a.WaitReason != b.WaitReason ||
+		a.Standalone != b.Standalone ||
+		a.OffDuty != b.OffDuty ||
+		a.HasMission != b.HasMission ||
+		a.MissionPhase != b.MissionPhase ||
+		a.MissionStatus != b.MissionStatus ||
+		a.MissionCheck != b.MissionCheck ||
+		a.SpokenFor != b.SpokenFor ||
+		len(a.Permissions) != len(b.Permissions) ||
+		len(a.Questions) != len(b.Questions) {
+		return false
+	}
+	if a.StaffRecord != b.StaffRecord {
+		if a.StaffRecord == nil || b.StaffRecord == nil || !reflect.DeepEqual(*a.StaffRecord, *b.StaffRecord) {
+			return false
+		}
+	}
+	for i := range a.Permissions {
+		if a.Permissions[i].ID != b.Permissions[i].ID || a.Permissions[i].Title != b.Permissions[i].Title || a.Permissions[i].ToolName != b.Permissions[i].ToolName || a.Permissions[i].Command != b.Permissions[i].Command {
+			return false
+		}
+	}
+	for i := range a.Questions {
+		if a.Questions[i].ID != b.Questions[i].ID || a.Questions[i].Title != b.Questions[i].Title || len(a.Questions[i].Questions) != len(b.Questions[i].Questions) {
+			return false
+		}
+	}
+	return true
+}
+
+func equalControlEmployees(a, b []ControlEmployee) bool {
+	return slices.EqualFunc(a, b, equalControlEmployee)
+}

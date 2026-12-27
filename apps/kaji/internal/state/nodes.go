@@ -185,13 +185,23 @@ func (n *NodesState) List() []Node {
 	if len(hubs) > 0 {
 		seen = make(map[string]bool, len(hosts))
 	}
+	activeCanManage := info.Access.Allows(protocol.PermDaemonManage)
+	s.hostExt.mu.Lock()
+	hasBG := len(s.hostExt.bg) > 0
+	s.hostExt.mu.Unlock()
 	add := func(node Node, f nodeFacts) {
 		r, answered := readings[node.ID]
 		node.Phase, node.Error = nodePhase(f, r, answered)
 		if f.reachable {
 			node.Status, node.Machine, node.NeedsUpdate = r.status, r.machine, r.outdated
 			node.CPU, node.Memory, node.Load = r.cpu, r.memory, r.load
-			node.Versions, node.CanManage = clusters[node.ID].status, n.canManage(node, active)
+			var manage bool
+			if node.Hub || node.ID == active {
+				manage = activeCanManage
+			} else if hasBG {
+				manage = n.canManageRemote(node.ID)
+			}
+			node.Versions, node.CanManage = clusters[node.ID].status, manage
 			if r.status != nil {
 				node.Version = cmp.Or(r.status.Version, node.Version)
 			}
