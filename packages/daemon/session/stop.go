@@ -353,8 +353,14 @@ func (m *Manager) liftStopFor(sessionID, callerID string) error {
 func (m *Manager) liftStopLocked(la *liveSession) {
 	if m.stops.has(la.snap.ID) {
 		m.stops.set(la.snap.ID, false)
+		la.spokenAfterTurnID = la.snap.ActiveTurnID
 		la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{stoppedLabel: ""})
 	}
+}
+
+// goesOnLocked reports whether the queue runs once the stopped turn has ended, because somebody spoke to the session while it still did. The caller holds la.mu.
+func (m *Manager) goesOnLocked(la *liveSession, turnID string) bool {
+	return la.spokenAfterTurnID == turnID && !m.stops.has(la.snap.ID)
 }
 
 // Stopped reports whether the session was stopped and nobody has spoken to it since.

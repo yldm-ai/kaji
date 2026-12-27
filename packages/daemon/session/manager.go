@@ -99,6 +99,8 @@ type liveSession struct {
 	lastTurnCanceled bool
 	// stoppedTurnID is the turn Abort was called on, and cutTurnID the latest turn that ended before it was done (see turn_end.go).
 	stoppedTurnID, cutTurnID string
+	// spokenAfterTurnID is the turn that still ended when somebody spoke to the session after its stop (see goesOnLocked in stop.go).
+	spokenAfterTurnID string
 	// abortedTurnID is the turn Abort was called on; stoppedTurnID may also be one the scheduler paused.
 	abortedTurnID string
 	// promptSpoken and promptStallMinutes are the settings the running turn's prompt was sent with, for when the daemon sends it again.
@@ -1723,7 +1725,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		if stopped {
 			la.dropResumeMarkLocked()
 		}
-		if la.dispatchAfterCancel && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
+		if (la.dispatchAfterCancel || m.goesOnLocked(la, turnID)) && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
 			if held {
 				m.noteHeldLocked(la)
 			} else {
@@ -1752,7 +1754,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		if !handedOver && !stoppedLate && compactIn.autoCompactLocked(la) {
 			la.snap.QueuedMessages = append([]protocol.QueuedMessage{compactionQueued(la.snap.ID, protocol.CompactionAuto, compactIn.def.Instructions)}, la.snap.QueuedMessages...)
 		}
-		if !la.rewinding && !stoppedLate && len(la.snap.QueuedMessages) > 0 {
+		if !la.rewinding && (!stoppedLate || m.goesOnLocked(la, turnID)) && len(la.snap.QueuedMessages) > 0 {
 			if held {
 				m.noteHeldLocked(la)
 			} else {

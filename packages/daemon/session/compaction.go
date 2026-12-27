@@ -415,7 +415,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 			la.lastTurnCanceled = true
 		}
 		dropCompactRetryLocked(la)
-		if la.dispatchAfterCancel && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
+		if (la.dispatchAfterCancel || m.goesOnLocked(la, turnID)) && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
 			next = new(la.takeQueuedLocked())
 		}
 	case compactErr != nil:
