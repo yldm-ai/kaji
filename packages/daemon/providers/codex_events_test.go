@@ -360,6 +360,7 @@ func TestClaudeHistoryLeavesOutWhatNobodySaid(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	body := `{"type":"user","isMeta":true,"message":{"role":"user","content":"Caveat: local commands"}}
 {"type":"user","message":{"role":"user","content":"hello"}}
+{"type":"api-request-blob","message":{"role":"user","content":[{"type":"text","text":"<system-reminder>x</system-reminder>hello"}]}}
 {"type":"assistant","isSidechain":true,"message":{"role":"assistant","content":[{"type":"text","text":"sub-agent"}]}}
 {"type":"user","isCompactSummary":true,"message":{"role":"user","content":"This session is being continued"}}
 {"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"hi"}]}}

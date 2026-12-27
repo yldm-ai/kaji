@@ -3,6 +3,8 @@
 package providers
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +13,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/pelletier/go-toml/v2"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
@@ -28,7 +31,7 @@ const (
 const EveryAPIShimCommand = "_everyapi-shim"
 
 // everyAPIPrograms maps the tools of `everyapi use` that Kaji runs to the programs EveryAPI starts for them.
-var everyAPIPrograms = map[string]string{"claude": "claude", "codex": "codex", "antigravity": "agy"}
+var everyAPIPrograms = map[string]string{"claude": "claude", "codex": "codex", "antigravity": "agy", "pi": "pi"}
 
 var (
 	errEveryAPICLINotFound = errors.New("everyapi CLI not found on PATH")
@@ -37,6 +40,7 @@ var (
 		"claude":      errors.New("claude CLI not found on PATH; EveryAPI starts the installed one"),
 		"codex":       errors.New("codex CLI not found on PATH; EveryAPI starts the installed one"),
 		"antigravity": errors.New("agy CLI not found on PATH; EveryAPI starts the installed one"),
+		"pi":          errors.New("pi CLI not found on PATH; EveryAPI starts the installed one"),
 	}
 )
 
@@ -53,6 +57,7 @@ var everyAPIProfiles = []everyAPIProfile{
 	{id: protocol.EveryAPIClaudeProviderID, extends: "claude", tool: "claude", label: "Claude Code (EveryAPI)"},
 	{id: protocol.EveryAPICodexProviderID, extends: "codex", tool: "codex", label: "Codex (EveryAPI)"},
 	{id: protocol.EveryAPIAntigravityProviderID, extends: "antigravity", tool: "antigravity", args: []string{"acp"}, label: "Antigravity (EveryAPI)"},
+	{id: protocol.EveryAPIPiProviderID, extends: "pi", tool: "pi", label: "Pi (EveryAPI)"},
 }
 
 func (r *Registry) newEveryAPIProfile(e everyAPIProfile, conf protocol.ProviderUserConf) *profileProvider {
@@ -187,7 +192,7 @@ func everyAPITool(command []string) string {
 //   - with its dangerous mode on, a flag that turns off the tool's approvals and sandbox, whatever mode the Kaji session is in;
 //   - for Codex, --profile, which `codex app-server` refuses.
 //
-// Claude needs none: EveryAPI leaves its permissions alone when --permission-mode is given.
+// Claude needs none: EveryAPI leaves its permissions alone when --permission-mode is given. Pi has no such flags.
 func everyAPINeedsShim(tool string) bool { return tool == "codex" || tool == "antigravity" }
 
 var everyAPIShimLauncher []string
@@ -248,7 +253,7 @@ func RunEveryAPIShim(args []string) error {
 	if err := os.Setenv("PATH", withoutPath(os.Getenv("PATH"), dir)); err != nil {
 		return err
 	}
-	bin, err := exec.LookPath(program)
+	bin, err := lookEveryAPIProgram(program, os.Getenv("PATH"))
 	if err != nil {
 		return err
 	}
@@ -257,6 +262,80 @@ func RunEveryAPIShim(args []string) error {
 		return err
 	}
 	return replaceProcess(bin, argv)
+}
+
+// codexVersionTimeout bounds how long one program called codex may take to say what it is.
+const codexVersionTimeout = 5 * time.Second
+
+// lookEveryAPIProgram finds the program EveryAPI is to start on path. Other programs are called codex too, such as a script of the user's own, so when there are several the first that says it is the Codex CLI is taken, and the first of all when none does.
+// Note: see .agents/notes/implemented/bug-fix/2026-12-27-everyapi-starts-the-codex-that-is-codex.md.
+func lookEveryAPIProgram(program, path string) (string, error) {
+	var found []string
+	seen := map[string]bool{}
+	for _, dir := range filepath.SplitList(path) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		bin, err := exec.LookPath(filepath.Join(dir, program))
+		if err != nil {
+			continue
+		}
+		real, err := filepath.EvalSymlinks(bin)
+		if err != nil {
+			real = bin
+		}
+		if !seen[real] {
+			seen[real] = true
+			found = append(found, bin)
+		}
+	}
+	if len(found) == 0 {
+		return "", &exec.Error{Name: program, Err: exec.ErrNotFound}
+	}
+	if program == everyAPIPrograms["codex"] && len(found) > 1 {
+		for _, bin := range found {
+			if notCodex(bin, path) == "" {
+				return bin, nil
+			}
+		}
+	}
+	return found[0], nil
+}
+
+// notCodex is what bin says instead of the version of the Codex CLI, empty when it is that.
+func notCodex(bin, path string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), codexVersionTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "--version")
+	cmd.Env = append(os.Environ(), "PATH="+path)
+	cmd.WaitDelay = time.Second
+	out, err := versionOutput(cmd)
+	line := firstLine(out)
+	switch {
+	case ctx.Err() != nil:
+		return "no answer to --version within " + codexVersionTimeout.String()
+	case err != nil:
+		return cmp.Or(line, err.Error())
+	case !strings.HasPrefix(line, "codex-cli "):
+		return cmp.Or(line, "nothing")
+	}
+	return ""
+}
+
+// explainCodexLaunch adds to an error of EveryAPI's preparation of Codex what is wrong with the program it ran, which EveryAPI leaves out. path is the PATH of the launch.
+func (p *profileProvider) explainCodexLaunch(err error, path string) error {
+	if err == nil || p.everyAPIToolStr != "codex" || !strings.Contains(err.Error(), "prepare codex:") {
+		return err
+	}
+	path = withoutPath(cmp.Or(path, os.Getenv("PATH")), p.launch.ShimDir)
+	bin, lookErr := lookEveryAPIProgram(everyAPIPrograms["codex"], path)
+	if lookErr != nil {
+		return fmt.Errorf("%w (%w)", err, everyAPIMissingToolErr["codex"])
+	}
+	if says := notCodex(bin, path); says != "" {
+		return fmt.Errorf("%w (%s is not a working Codex CLI, it says: %s)", err, bin, says)
+	}
+	return err
 }
 
 // everyAPIToolArgs undoes what EveryAPI's flags would change about a Kaji launch. Only flags before the subcommand are EveryAPI's; Kaji puts its own after it.

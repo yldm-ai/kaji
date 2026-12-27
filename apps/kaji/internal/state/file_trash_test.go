@@ -92,3 +92,29 @@ func TestUndoOfADeletionBringsBackWhatWasTyped(t *testing.T) {
 		}
 	}
 }
+
+// Undo pressed in another workspace keeps what was typed for when the user is back.
+func TestUndoOfADeletionInAnotherWorkspaceKeepsWhatWasTyped(t *testing.T) {
+	app, s, work := startTrashApp(t)
+	s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Cwd: work}, {ID: "ws-2", Cwd: t.TempDir()}})
+	s.OpenFiles.Set([]OpenFileTab{{Path: "a.txt", Content: "a and more", Original: "a"}, {Path: "b.txt", Content: "b", Original: "b"}})
+	s.OpenFilePath.Set("b.txt")
+	s.trashForTest(t, app, work, "a.txt")
+	s.SelectWorkspace("ws-2")
+	app.Settle()
+	app.Press("id:toast-1-action")
+	app.WaitUntil(10*time.Second, func() bool { _, err := os.Lstat(filepath.Join(work, "a.txt")); return err == nil })
+	settleAnswers(app)
+	for _, tab := range s.OpenFiles.GetUntracked() {
+		t.Fatalf("the other workspace shows %q", tab.Path)
+	}
+	s.SelectWorkspace("ws-1")
+	app.Settle()
+	typed := map[string]string{}
+	for _, tab := range s.OpenFiles.GetUntracked() {
+		typed[tab.Path] = tab.Content
+	}
+	if len(typed) != 2 || typed["a.txt"] != "a and more" {
+		t.Fatalf("back in the workspace its tabs hold %q", typed)
+	}
+}
