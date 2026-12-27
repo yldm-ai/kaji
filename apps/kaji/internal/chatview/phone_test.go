@@ -81,7 +81,7 @@ func TestSteps(t *testing.T) {
 	if len(got) != 3 || got[0].Row().Sequence != 5 || got[0].Key != "r:1" || len(got[1].Rows) != 2 || !got[2].Failed() || got[1].Failed() {
 		t.Fatalf("steps: %+v", got)
 	}
-	if _, ok := CurrentCall(rows); ok {
+	if _, ok := CurrentCall(viewRows(rows)); ok {
 		t.Fatal("nothing runs")
 	}
 }

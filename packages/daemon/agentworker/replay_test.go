@@ -11,6 +11,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // textSink passes on the text of a turn.
@@ -55,6 +56,37 @@ func TestEndOfTheReplayWaitsForTheSession(t *testing.T) {
 	case <-drained:
 	case <-time.After(10 * time.Second):
 		t.Fatal("the end of the replay must be reported, or the agent holds its prompts for good")
+	}
+}
+
+// compactionSink passes on the compactions of a turn.
+type compactionSink struct {
+	providers.EventSink
+	compacted chan protocol.CompactionDetail
+}
+
+func (s compactionSink) OnCompaction(d protocol.CompactionDetail) { s.compacted <- d }
+
+func TestAgentsOwnCompactionReachesTheTurn(t *testing.T) {
+	host := fakeWorker(t, func(conn *stdiorpc.Conn, r *stdiorpc.Request) {
+		if r.Method != "attach" {
+			_ = r.Reply(obj{}, nil)
+			return
+		}
+		_ = r.Reply(obj{"wire": 3, "build": "b", "turns": []obj{{"id": "turn-1"}}}, nil)
+		_ = conn.Notify("events", []obj{{"seq": 1, "kind": "compaction", "turnId": "turn-1", "compaction": obj{"trigger": "auto", "beforeTokens": 182000}}})
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sink := compactionSink{compacted: make(chan protocol.CompactionDetail, 1)}
+	go func() { _, _ = host.ResumeTurn(ctx, providers.TurnRequest{SessionID: "a", TurnID: "turn-1"}, sink) }()
+	select {
+	case got := <-sink.compacted:
+		if want := (protocol.CompactionDetail{Trigger: protocol.CompactionAuto, BeforeTokens: 182000}); got != want {
+			t.Fatalf("the turn was told %+v, want %+v", got, want)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the turn never heard of the compaction")
 	}
 }
 

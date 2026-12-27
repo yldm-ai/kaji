@@ -1112,6 +1112,8 @@ func (s *claudeSession) handleSystem(ev map[string]any) {
 		if turn := s.currentTurn(); turn != nil && turn.compacting {
 			turn.compacted = true
 			turn.result.Compaction = readClaudeCompactBoundary(ev)
+		} else if parent, _ := ev["parent_tool_use_id"].(string); turn != nil && parent == "" {
+			reportCompaction(turn.sink, readClaudeCompactBoundary(ev))
 		}
 	case "task_started":
 		s.emit(s.observeTaskStarted(ev))

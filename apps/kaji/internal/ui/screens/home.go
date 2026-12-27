@@ -95,7 +95,7 @@ func DispatchForm(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus,
 						OnPaste:            h.Paste, OnDropFiles: h.DropFiles,
 						HasAttachments: hasAttachments.Get,
 						Attachments: func(cx *core.Scope) core.Node {
-							return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: []core.Node{
+							return workspace.ComposerAttachments(cx, "home-attachments", func() int { return len(h.Attachments()) + len(h.Uploads()) },
 								core.Each(h.Attachments, state.AttachmentKey, func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
 									cwd := ""
 									if p := core.Untracked(cx, h.Project); p != nil {
@@ -103,8 +103,7 @@ func DispatchForm(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus,
 									}
 									return workspace.ComposerAttachmentChip(cx, app, cwd, item(), func() { h.MarkUp(item()) }, func() { h.RemoveAttachment(item()) })
 								}),
-								workspace.UploadChips(app, h.Uploads),
-							}}
+								workspace.UploadChips(app, h.Uploads))
 						},
 						Suggest:  suggest,
 						Triggers: triggers,

@@ -127,7 +127,7 @@ func TestServiceEnvExposesPeerPortsAndURLs(t *testing.T) {
 	writeKajiYAML(t, dir, `scripts:
   - id: web
     type: service
-    command: "env > web.env"
+    command: "env > web.part && mv web.part web.env"
   - id: api-server
     type: service
     command: "sleep 1"

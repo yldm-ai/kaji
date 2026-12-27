@@ -4191,6 +4191,7 @@ const (
 	textHomeReady
 	textHomeMoreActions
 	textHomeTryDemo
+	textHomeStarting
 	textHomeLastTurn
 	textHomeReply
 	textHomeReplyPlaceholder
@@ -8462,6 +8463,7 @@ var keyOfText = [numTexts]string{
 	"homeReady",
 	"homeMoreActions",
 	"homeTryDemo",
+	"homeStarting",
 	"homeLastTurn",
 	"homeReply",
 	"homeReplyPlaceholder",
@@ -12731,6 +12733,7 @@ Manage projects…
 Ready
 More actions
 Try demo
+Starting Kaji
 Last turn
 Reply
 Reply to the session
@@ -17000,6 +17003,7 @@ Kaji が予期せず終了したため、このターンは完了していませ
 確認待ち
 その他の操作
 デモを試す
+Kaji を起動しています
 前回のターン
 返信
 セッションに返信
@@ -21269,6 +21273,7 @@ worktree
 待查看
 更多操作
 试用演示
+正在启动 Kaji
 上一轮
 回复
 回复会话
@@ -70518,6 +70523,13 @@ func HomeTryDemo(cx *core.Scope) string { return textFor(cx, textHomeTryDemo) }
 
 // HomeTryDemo is the package's HomeTryDemo in the language of msgs.
 func (msgs Messages) HomeTryDemo() string { return msgs.text(textHomeTryDemo) }
+
+// HomeStarting says "Starting Kaji"
+// in the language the app shows under cx.
+func HomeStarting(cx *core.Scope) string { return textFor(cx, textHomeStarting) }
+
+// HomeStarting is the package's HomeStarting in the language of msgs.
+func (msgs Messages) HomeStarting() string { return msgs.text(textHomeStarting) }
 
 // HomeLastTurn says "Last turn"
 // in the language the app shows under cx.

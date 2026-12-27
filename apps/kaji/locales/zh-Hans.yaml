@@ -6089,6 +6089,8 @@ homeMoreActions:
   message: "更多操作"
 homeTryDemo:
   message: "试用演示"
+homeStarting:
+  message: "正在启动 Kaji"
 homeLastTurn:
   message: "上一轮"
 homeReply:

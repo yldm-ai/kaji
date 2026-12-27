@@ -1268,6 +1268,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				s.ConnError.Set("")
 				s.RefusedHostID.Set("")
 				s.Home.directoryReady = false
+				s.Home.answered.Set(false)
 				s.swapHostLists(shown.ID)
 				s.StudioCompany.reset()
 				s.clearHostChoices()
@@ -1735,6 +1736,7 @@ func (s *AppState) refreshAll(done func()) {
 						}
 					}
 				}
+				s.Home.answered.Set(true)
 				if projErr == nil && wsErr == nil {
 					s.Home.directoryLoaded()
 				}

@@ -61,7 +61,16 @@ func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, st
 		Ref:    ref,
 		Value:  app.OpenFileContent.Get,
 		OnChange: func(text string) {
-			app.UpdateOpenFileContent(withLineEndings(text, app.OpenFileContent.GetUntracked()))
+			was := app.OpenFileContent.GetUntracked()
+			if !strings.Contains(was, "\n") {
+				// Nothing or one line is left of the text, so the file on disk tells what its lines end with.
+				for _, t := range app.OpenFiles.GetUntracked() {
+					if t.Path == app.OpenFilePath.GetUntracked() {
+						was = t.Original
+					}
+				}
+			}
+			app.UpdateOpenFileContent(withLineEndings(text, was))
 		},
 		ReadOnly:     !edits || readOnly,
 		LanguageFunc: app.OpenFileLang.Get,

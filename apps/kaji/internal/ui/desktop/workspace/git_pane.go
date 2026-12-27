@@ -399,11 +399,11 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																	return motion.Badge{TextFunc: func() string {
 																		passed, failed, pending := 0, 0, 0
 																		for _, c := range pr().Checks {
-																			switch c.Conclusion {
-																			case "success", "neutral", "skipped":
-																				passed++
-																			case "failure", "cancelled", "timed_out":
+																			switch {
+																			case workspace.IsFailedCheck(c):
 																				failed++
+																			case c.Conclusion == "success", c.Conclusion == "neutral", c.Conclusion == "skipped":
+																				passed++
 																			default:
 																				pending++
 																			}
@@ -424,12 +424,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 														Children: []core.Node{
 															core.Show{
 																When: func() bool {
-																	for _, c := range pr().Checks {
-																		if c.Conclusion == "failure" || c.Conclusion == "cancelled" || c.Conclusion == "timed_out" {
-																			return true
-																		}
-																	}
-																	return false
+																	return slices.ContainsFunc(pr().Checks, workspace.IsFailedCheck)
 																},
 																Then: func(cx *core.Scope) core.Node {
 																	return motion.Action{
@@ -521,11 +516,12 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																			core.View{
 																				Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3},
 																				StyleFunc: func() core.Style {
+																					if workspace.IsFailedCheck(cFn()) {
+																						return core.Style{Background: theme.DotDanger(cx.Dark())}
+																					}
 																					switch st() {
 																					case "success", "neutral", "skipped":
 																						return core.Style{Background: theme.DotSuccess(cx.Dark())}
-																					case "failure", "cancelled", "timed_out":
-																						return core.Style{Background: theme.DotDanger(cx.Dark())}
 																					default:
 																						return core.Style{Background: theme.DotRunning(cx.Dark())}
 																					}

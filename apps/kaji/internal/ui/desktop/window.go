@@ -140,6 +140,10 @@ func showFirstRunSheets(cx *core.Scope, app *state.AppState, tools func() bool, 
 	sh, company := app.Shell, app.StudioCompany
 	// asked is the host the setup prompt was last decided for, first that none was yet. Only the first host of a session may open the full first-run wizard; a host switched to later offers its company setup alone.
 	asked, first, news := "", true, false
+	if !studio && !sh.OnboardingCompleted.GetUntracked() {
+		// Whether this client is new is its own setting, and the first steps need no host: Desktop opens the wizard with its first frame, not over a page the user already reads.
+		cx.Effect(func() { cx.Untrack(func() { sh.StartOnboarding(state.OnboardingFirstRunSteps(false)) }) })
+	}
 	cx.Effect(func() {
 		if app.ConnStatus.Get() != "connected" {
 			return
@@ -152,7 +156,9 @@ func showFirstRunSheets(cx *core.Scope, app *state.AppState, tools func() bool, 
 			cx.Untrack(func() {
 				switch {
 				case first && !sh.OnboardingCompleted.Get():
-					sh.StartOnboarding(state.OnboardingFirstRunSteps(studio && company.SetupDue()))
+					if studio {
+						sh.StartOnboarding(state.OnboardingFirstRunSteps(company.SetupDue()))
+					}
 					access := app.ServerInfo.Get().Access
 					if access.Allows(protocol.PermWorkspaceManage) && access.Allows(protocol.PermWorkspaceRead) {
 						sh.RefreshProjectSuggestions()

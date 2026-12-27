@@ -29,18 +29,18 @@ func TestShownRowsDoNotFollowTheTimeline(t *testing.T) {
 	}
 	// The longer history goes through the cache of settled turns.
 	for _, turns := range []int{1, 30} {
-		for name, shown := range map[string]func(rows []protocol.TimelineRow) []protocol.TimelineRow{
-			"tool group": func(rows []protocol.TimelineRow) []protocol.TimelineRow {
+		for name, shown := range map[string]func(rows []protocol.TimelineRow) []*protocol.TimelineRow{
+			"tool group": func(rows []protocol.TimelineRow) []*protocol.TimelineRow {
 				entries := ProjectReading(rows, DisplayCollapseTurns, true, nil, nil, nil)
 				return entries[len(entries)-1].Calls
 			},
-			"work on a phone": func(rows []protocol.TimelineRow) []protocol.TimelineRow {
+			"work on a phone": func(rows []protocol.TimelineRow) []*protocol.TimelineRow {
 				entries := PhoneTurns(rows, true, true, nil)
 				return entries[len(entries)-1].Steps
 			},
-			"list of steps": func(rows []protocol.TimelineRow) []protocol.TimelineRow {
+			"list of steps": func(rows []protocol.TimelineRow) []*protocol.TimelineRow {
 				steps := Steps(rows)
-				return steps[len(steps)-1].Rows
+				return viewRows(steps[len(steps)-1].Rows)
 			},
 		} {
 			t.Run(fmt.Sprintf("%s after %d turns", name, turns), func(t *testing.T) {
