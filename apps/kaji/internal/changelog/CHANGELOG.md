@@ -5,6 +5,8 @@
 Agents you manage are now called sessions.
 
 - Kaji no longer comes for Windows: new releases have the desktop app for macOS and the command line for macOS and Linux.
+||||||| parent of eb311f3ae (perf(studio): load the models with smaller pictures)
+- The 3D campus and office need far less memory: the pictures on the figures and the furniture are as large as the camera can show, not larger.
 - Several messages sent into a running turn of an agent that takes none, such as Claude Code, now run in the order you sent them.
 - An OPENAI_API_KEY alone no longer makes OpenAI read replies aloud or speak in voice mode, so set the text to speech address in the voice settings if you want that; on a device without speech recognition of its own, dictation now uses whisper.cpp or the voice service set up on the host, or tells you where to choose one.
 - A press on a Mermaid diagram opens it large everywhere, and one that cannot be drawn shows its source from the left, as code does.
