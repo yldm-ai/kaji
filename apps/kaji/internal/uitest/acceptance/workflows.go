@@ -301,7 +301,7 @@ func DeepParityVisualAcceptance(t *testing.T) {
 	app.Screenshot("28-desktop-plan-approval-card")
 	app.Press("id:plan-approve-btn")
 	app.WaitForGone("id:plan-approval-card", 5*time.Second)
-	app.WaitFor("text:Plan approved", 5*time.Second)
+	app.WaitFor("text:/^Plan approved$/", 5*time.Second)
 
 	// 4. Realtime Voice Overlay with live 7-bar volume meter, a long press on the composer's microphone
 	app.LongPress("id:composer-mic")
