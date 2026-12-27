@@ -6,8 +6,10 @@ import {
   LATEST_RELEASE_URL,
   PACKAGES,
   RELEASES_URL,
+  STUDIO_RELEASE_URL,
   useLatestRelease,
   type Platform,
+  type Product,
   type Release,
   type ReleaseFile,
 } from "../../data/releases";
@@ -33,8 +35,8 @@ function megabytes(bytes: number, language: string): string {
 }
 
 /** The size of a file, after its version when that is not the version of the release. */
-function fileDetails(file: ReleaseFile, release: Release | undefined, language: string): string {
-  const version = installerVersion(file);
+function fileDetails(file: ReleaseFile, release: Release | undefined, language: string, product: Product): string {
+  const version = installerVersion(file, product);
   const size = megabytes(file.size, language);
   return version && version !== release?.tag_name.replace(/^v/, "") ? `${version} · ${size}` : size;
 }
@@ -46,6 +48,34 @@ function formatReleaseDate(iso: string, language: string): string {
     dateFormatters.set(language, formatter);
   }
   return formatter.format(new Date(iso));
+}
+
+/** The files of a product for one platform. */
+function Files({ product, platform }: { product: Product; platform: Platform }) {
+  const { t, locale } = useSite();
+  const { data: release } = useLatestRelease(true, product);
+  const page = product === "studio" ? STUDIO_RELEASE_URL : LATEST_RELEASE_URL;
+  // Before the release is known, and when it cannot be read, each button leads to its page. A release may lack a file.
+  const packages = PACKAGES[platform].filter(({ format }) => !release || findFile(release, platform, format, product));
+  return (
+    <div className={`grid gap-2.5 ${packages.length > 1 ? "sm:grid-cols-2" : ""}`}>
+      {packages.map(({ format }) => {
+        const file = findFile(release, platform, format, product);
+        return (
+          <a
+            key={format}
+            href={file?.browser_download_url ?? page}
+            className={`${pill(product === "kaji" && platform === "macos" ? "royal" : "ghost-day")} w-full`}
+          >
+            {t.download.formats[format]}
+            <span className="text-[0.9375rem] font-normal tabular-nums opacity-80">
+              {file ? fileDetails(file, release, locale.code, product) : ""}
+            </span>
+          </a>
+        );
+      })}
+    </div>
+  );
 }
 
 export function DownloadPage() {
@@ -94,26 +124,9 @@ export function DownloadPage() {
                   ) : null}
                 </div>
                 <p className="mt-2 mb-7 text-ink-soft">{text.requires}</p>
-                <div className="mt-auto grid gap-2.5">
-                  {PACKAGES[platform].map(({ format }, index) => {
-                    const file = findFile(release, platform, format);
-                    return (
-                      <a
-                        key={format}
-                        href={file?.browser_download_url ?? LATEST_RELEASE_URL}
-                        className={`${pill(index === 0 ? "royal" : "ghost-day")} w-full`}
-                      >
-                        {t.download.formats[format]}
-                        <span className="text-[0.9375rem] font-normal tabular-nums opacity-80">
-                          {file ? fileDetails(file, release, locale.code) : ""}
-                        </span>
-                      </a>
-                    );
-                  })}
+                <div className="mt-auto">
+                  <Files product="kaji" platform={platform} />
                 </div>
-                {"note" in text ? (
-                  <p className="mt-4 text-[0.9375rem] leading-relaxed text-ink-soft">{text.note}</p>
-                ) : null}
               </li>
             );
           })}
@@ -121,14 +134,34 @@ export function DownloadPage() {
         <p className="wrap mt-8 text-ink-soft">{t.download.updates}</p>
       </section>
 
+      <section className="bg-white pb-20">
+        <div className="wrap">
+          <h2 className="text-2xl font-semibold sm:text-3xl">{t.download.studio}</h2>
+          <p className="mt-4 max-w-prose leading-relaxed text-ink-soft">{t.download.studioText}</p>
+          <ul className="mt-8 grid gap-x-16 gap-y-10 lg:grid-cols-2">
+            {PLATFORMS.map((platform) => (
+              <li key={platform} className="flex flex-col">
+                <h3 className="mb-4 flex items-center gap-2.5 font-sans font-semibold">
+                  <PlatformMark id={platform} className="size-5" />
+                  {t.download[platform].name}
+                </h3>
+                <Files product="studio" platform={platform} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
       <section className="bg-white pb-24">
         <div className="wrap grid gap-x-16 gap-y-14 lg:grid-cols-2">
           <div className="min-w-0">
             <h2 className="text-2xl font-semibold sm:text-3xl">{t.download.terminal}</h2>
-            <h3 className="mt-6 mb-2 font-sans font-semibold">{t.download.macos.name}</h3>
-            <Command command={INSTALL_COMMANDS.macos} />
+            <h3 className="mt-6 mb-2 font-sans font-semibold">
+              {t.download.macos.name}, {t.download.linux.name}
+            </h3>
+            <Command command={INSTALL_COMMANDS.app} />
             <h3 className="mt-5 mb-2 font-sans font-semibold">{t.download.terminalLinux}</h3>
-            <Command command={INSTALL_COMMANDS.linux} />
+            <Command command={INSTALL_COMMANDS.service} />
           </div>
           <div>
             <h2 className="text-2xl font-semibold sm:text-3xl">{t.download.cli}</h2>
