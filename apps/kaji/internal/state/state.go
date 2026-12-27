@@ -280,7 +280,10 @@ type AppState struct {
 	// pluginPushes counts the plugin lists the daemon pushed; a RefreshAll list read before the latest push is older than it and dropped.
 	pluginPushes int
 	// hubHostPushes counts the lists of connected hosts the daemon pushed, for refreshTunnelsAndHub.
-	hubHostPushes  int
+	hubHostPushes int
+	// hubRefreshes counts the calls of refreshTunnelsAndHub, and hubRefreshed is the latest of them whose lists were applied.
+	hubRefreshes, hubRefreshed uint64
+
 	providerPushes int
 
 	// Active Workspace State
