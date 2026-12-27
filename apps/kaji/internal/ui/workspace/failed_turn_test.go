@@ -24,7 +24,7 @@ func TestHeldFolderRow(t *testing.T) {
 	}, nsgotest.Size(600, 400))
 	app.Settle()
 	for _, want := range []string{"text:" + locales.In("en").TurnFolderHeld(), "text:" + row.Item.Text, "id:chat-try-again"} {
-		if len(app.QueryAll(want)) == 0 {
+		if len(app.Query(want)) == 0 {
 			t.Errorf("the row shows no %s", want)
 		}
 	}
