@@ -1084,6 +1084,10 @@ folderRepositoryBehind:
   message: "{count, plural, other {# 个提交待拉取}}"
 folderRepositoryGone:
   message: "仓库 {name} 已不在此文件夹中。"
+gitNoRepository:
+  message: "此文件夹中没有 Git 仓库。"
+gitStartRepository:
+  message: "创建仓库"
 folderRepositoriesAll:
   message: "所有仓库"
 folderRepositoryLimits:

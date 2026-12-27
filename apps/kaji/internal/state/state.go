@@ -344,6 +344,8 @@ type AppState struct {
 	FileViewerPrefs  *core.Persisted[map[string]string] // file extension -> FileViewerPreview | FileViewerSource
 	// FolderRepositories are the git repositories below the open workspace while its folder is none itself.
 	FolderRepositories *core.Signal[protocol.FolderRepositories]
+	// StartingRepository is the folder that StartRepository works on, "" when none.
+	StartingRepository *core.Signal[string]
 	// chosenRepositories maps a workspace ID to the repository the app works with in its folder (see folder_repositories.go).
 	chosenRepositories *core.Persisted[map[string]chosenRepository]
 	// repositoriesAt is when that list was last read, repositoriesDue whether a read waits for its pause to pass, and repositoriesRead numbers the reads, of which only the last shows.
@@ -768,6 +770,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		OpenFileOriginal:     core.NewSignal(cx, ""),
 		CheckoutStatus:       core.NewSignal[*protocol.CheckoutStatus](cx, nil),
 		FolderRepositories:   core.NewSignalFunc(cx, protocol.FolderRepositories{}, nil),
+		StartingRepository:   core.NewSignal(cx, ""),
 		chosenRepositories:   core.NewPersisted(cx, "kaji.folderRepository", map[string]chosenRepository{}, core.PersistOptions{}),
 		DiffMode:             core.NewSignal(cx, protocol.DiffModeAll),
 		DiffUnified:          core.NewSignal(cx, false),
