@@ -1,3 +1,7 @@
+### Agents and models
+
+- With automatic approval, Kaji asks you about a command that is very long.
+
 ### Bots and automation
 
 - A scheduled run keeps its own limit for time without progress when it goes on after a usage limit or a restart of the daemon.
