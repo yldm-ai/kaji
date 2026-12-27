@@ -171,6 +171,37 @@ func TestTurnIsNotTriedAgain(t *testing.T) {
 	}
 }
 
+// listedModels is a provider that lists models.
+type listedModels struct {
+	*retryProvider
+	entry protocol.ProviderSnapshotEntry
+}
+
+func (p listedModels) Snapshot(context.Context) protocol.ProviderSnapshotEntry { return p.entry }
+
+func TestLastErrorNamesAnUnlistedModel(t *testing.T) {
+	models := []protocol.AgentModelDefinition{{ID: "small"}, {ID: "large-2", Aliases: []string{"large"}}}
+	for model, c := range map[string]struct {
+		entry protocol.ProviderSnapshotEntry
+		named bool
+	}{
+		"other":   {protocol.ProviderSnapshotEntry{Models: models}, true},
+		"small":   {protocol.ProviderSnapshotEntry{Models: models}, false},
+		"large":   {protocol.ProviderSnapshotEntry{Models: models}, false},
+		"default": {protocol.ProviderSnapshotEntry{Models: models}, false},
+		"":        {protocol.ProviderSnapshotEntry{Models: models}, false},
+		"pending": {protocol.ProviderSnapshotEntry{Models: models, CatalogPending: true}, false},
+		"nothing": {protocol.ProviderSnapshotEntry{}, false},
+	} {
+		mgr, p := newRetryManager(t, 1, retryTry{err: errOverloaded})
+		la := &liveSession{snap: protocol.SessionSnapshot{Model: model}}
+		err := mgr.nameUnlistedModel(t.Context(), la, listedModels{p, c.entry}, errOverloaded)
+		if !errors.Is(err, errOverloaded) || strings.Contains(err.Error(), "limit-test does not list the model "+model) != c.named || !providers.IsPassingError(err.Error()) {
+			t.Errorf("%q: %v", model, err)
+		}
+	}
+}
+
 func TestWaitingToRetryKeepsTheSessionRunning(t *testing.T) {
 	mgr, p := newRetryManager(t, 5, retryTry{err: errOverloaded}, retryTry{say: "Done."})
 	mgr.retryWait = func(int) time.Duration { return time.Hour }
