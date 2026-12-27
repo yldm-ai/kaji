@@ -42,7 +42,7 @@ func providerModelForm(cx *core.Scope, app *state.AppState, entry func() *protoc
 						TestID:          "provider-model-id",
 						Value:           model.Get,
 						OnChange:        model.Set,
-						OnSubmit:        add,
+						OnSubmit:        func(string) { add() },
 						NoAutoCorrect:   true,
 						PlaceholderFunc: func() string { return locales.ProviderModelId(cx) },
 						LabelFunc:       func() string { return locales.ProviderModelAdd(cx) },
