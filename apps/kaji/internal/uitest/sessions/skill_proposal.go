@@ -71,7 +71,7 @@ func SkillProposal(t *testing.T) {
 	app.Settle()
 	app.Screenshot("skill-proposal/review")
 	app.Press("id:skill-install")
-	app.WaitFor("id:skill-error >> text:/that name is installed/", 5*time.Second)
+	app.WaitFor("id:skill-dialog >> text:/that name is installed/", 5*time.Second)
 	app.Clear("id:skill-name")
 	app.Type("id:skill-name", "our-release-notes")
 	app.Settle()
