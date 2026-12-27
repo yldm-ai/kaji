@@ -22,6 +22,9 @@ func seedCheckoutRepo(t *testing.T) string {
 		t.Fatal(err)
 	}
 	gitCmd(t, dir, "init", "-b", "main")
+	// The daemon commits here as well, and the computer may have no identity.
+	gitCmd(t, dir, "config", "user.name", "Kaji Test")
+	gitCmd(t, dir, "config", "user.email", "test@kaji.dev")
 	writeFile(t, dir, "app.txt", "one\n")
 	gitCmd(t, dir, "add", "-A")
 	gitCmd(t, dir, "commit", "-m", "initial")

@@ -228,7 +228,7 @@ func (s *controlPagesServer) controlStatus(ctx context.Context) (controlPageData
 		if err != nil {
 			return controlPageData{}, err
 		}
-		s.data = controlPageData{s.d.control.status(context.WithoutCancel(ctx)), ledger}
+		s.data = controlPageData{s.d.control.readStatus(context.WithoutCancel(ctx), false, ledger), ledger}
 		for i, h := range s.data.Hosts {
 			// The page needs to know what is short and how much; the processes and disks behind it stay off the network, and so does what a session replied.
 			for n := range h.Sessions {

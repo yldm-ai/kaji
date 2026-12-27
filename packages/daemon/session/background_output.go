@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -65,21 +66,67 @@ func readFileEnd(path string, limit int64) (text string, cut bool, err error) {
 	if err != nil {
 		return "", false, err
 	}
-	from := max(info.Size()-limit, 0)
-	raw, err := io.ReadAll(io.NewSectionReader(f, from, limit))
-	return string(raw), from > 0, err
+	size := info.Size()
+	from := max(size-limit, 0)
+	toRead := size - from
+	if toRead <= 0 {
+		return "", from > 0, nil
+	}
+	raw := make([]byte, toRead)
+	n, err := io.ReadFull(io.NewSectionReader(f, from, toRead), raw)
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		err = nil
+	}
+	return string(raw[:n]), from > 0, err
+}
+
+func mayContainANSI(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == 0x1b || c == 0xc2 && i+1 < len(s) && s[i+1] >= 0x80 && s[i+1] <= 0x9f {
+			return true
+		}
+	}
+	return false
 }
 
 // shownOutput is text without escape codes, with only the last state of a line that was written over, as progress bars do.
 func shownOutput(text string) string {
-	text = ansi.Strip(strings.ReplaceAll(strings.ToValidUTF8(text, ""), "\r\n", "\n"))
-	if !strings.Contains(text, "\r") {
+	if !utf8.ValidString(text) {
+		text = strings.ToValidUTF8(text, "")
+	}
+	hasCR := strings.IndexByte(text, '\r') >= 0
+	if hasCR && strings.Contains(text, "\r\n") {
+		text = strings.ReplaceAll(text, "\r\n", "\n")
+		hasCR = strings.IndexByte(text, '\r') >= 0
+	}
+	if mayContainANSI(text) {
+		text = ansi.Strip(text)
+		hasCR = strings.IndexByte(text, '\r') >= 0
+	}
+	if !hasCR {
 		return text
 	}
-	lines := strings.Split(text, "\n")
-	for i, line := range lines {
+	var b strings.Builder
+	b.Grow(len(text))
+	for {
+		nl := strings.IndexByte(text, '\n')
+		var line string
+		if nl >= 0 {
+			line = text[:nl]
+		} else {
+			line = text
+		}
 		line = strings.TrimRight(line, "\r")
-		lines[i] = line[strings.LastIndexByte(line, '\r')+1:]
+		if cr := strings.LastIndexByte(line, '\r'); cr >= 0 {
+			line = line[cr+1:]
+		}
+		b.WriteString(line)
+		if nl < 0 {
+			break
+		}
+		b.WriteByte('\n')
+		text = text[nl+1:]
 	}
-	return strings.Join(lines, "\n")
+	return b.String()
 }

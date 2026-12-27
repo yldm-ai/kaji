@@ -128,13 +128,78 @@ func (n *parallelNode) Roll(ctx context.Context, b Build, _ bool) Result {
 	return Result{Outcome: Rolled, Version: b.Version}
 }
 
+// slowNode runs roll before it answers.
+type slowNode struct {
+	fakeNode
+	roll func()
+}
+
+func (n *slowNode) Roll(_ context.Context, b Build, _ bool) Result {
+	n.roll()
+	return Result{Outcome: Rolled, Version: b.Version}
+}
+
+// What is merged during a rollout is built beside it. The rollout after it waits for that build and does not start another one in the same directory.
+func TestTheNextBuildRunsBesideARollout(t *testing.T) {
+	for _, fails := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			dir := t.TempDir()
+			f := &fixture{head: "c0"}
+			f.nodes = []Node{&slowNode{fakeNode: fakeNode{id: "a"}, roll: func() { pause(5 * time.Minute) }}}
+			r := f.runner(t, dir)
+			var building, both atomic.Int32
+			var builds []string
+			r.Build = func(_ context.Context, commit string) (Build, error) {
+				if building.Add(1) > 1 {
+					both.Add(1)
+				}
+				defer building.Add(-1)
+				builds = append(builds, commit)
+				if commit == "c2" {
+					// It is not done when the nodes have c1.
+					pause(6 * time.Minute)
+					if fails {
+						return Build{}, errors.New("does not compile")
+					}
+				}
+				return Build{Commit: commit, Version: "v-" + commit}, nil
+			}
+			r.Check = 24 * time.Hour
+			watchWith(t, r, func() {
+				pause(time.Second)
+				f.head = "c1"
+				pause(2*time.Minute + 30*time.Second)
+				f.head = "c2"
+				pause(time.Hour)
+			})
+			if fmt.Sprint(builds) != "[c1 c2]" || both.Load() != 0 {
+				t.Fatalf("built %v, %d at the same time", builds, both.Load())
+			}
+			ro, want := state(t, dir).Rollout, PhaseDone
+			if fails {
+				want = PhaseFailed
+			}
+			if ro.Commit != "c2" || ro.Phase != want {
+				t.Fatalf("rollout %+v", ro)
+			}
+		})
+	}
+}
+
 func TestRollUsesBoundedParallelism(t *testing.T) {
 	gate := make(chan struct{})
 	var active, maximum atomic.Int32
-	nodes := make([]Node, 8)
+	nodes := make([]Node, 9)
 	for i := range nodes {
 		nodes[i] = &parallelNode{id: fmt.Sprint(i), active: &active, max: &maximum, gate: gate}
 	}
+	// The first node gets the build before any other.
+	nodes[0] = &slowNode{roll: func() {
+		time.Sleep(20 * time.Millisecond)
+		if n := maximum.Load(); n != 0 {
+			t.Errorf("%d nodes rolled beside the first one", n)
+		}
+	}}
 	f := &fixture{head: "c1", nodes: nodes}
 	r := f.runner(t, t.TempDir())
 	finished := make(chan Rollout, 1)

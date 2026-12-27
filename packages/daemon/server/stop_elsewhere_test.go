@@ -87,23 +87,39 @@ type farHosts struct {
 	mcp             *sdkmcp.ClientSession
 }
 
-func startFarHosts(t *testing.T) *farHosts {
+// startFarHosts gives the link every right, or only those named.
+func startFarHosts(t *testing.T, rights ...protocol.DaemonPermission) *farHosts {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	f := &farHosts{}
 	ctx := t.Context()
-	start := func() (*Daemon, *client.Client) {
-		d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	start := func(password string) (*Daemon, *client.Client) {
+		home := t.TempDir()
+		if password != "" {
+			setPassword(t, home, password)
+		}
+		d, err := Start(Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { d.Close() })
-		return d, dialTestClient(t, ctx, client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+		return d, dialTestClient(t, ctx, client.Options{URL: d.WSURL(), AuthToken: password, ClientType: protocol.ClientCLI}, client.EventHandlers{})
 	}
-	f.here, f.hereCl = start()
-	f.there, f.thereCl = start()
+	f.here, f.hereCl = start("")
+	password, token := "", ""
+	if len(rights) > 0 {
+		password = "s3cret"
+	}
+	f.there, f.thereCl = start(password)
+	if len(rights) > 0 {
+		inv, err := f.thereCl.CreateInvitation(ctx, protocol.CreateInvitationRequest{Label: "here", Permissions: rights})
+		if err != nil {
+			t.Fatal(err)
+		}
+		token = inv.Offer.AuthToken
+	}
 	f.gate = newGate(t, f.there.Addr())
-	h, err := f.hereCl.AddHubHost(ctx, protocol.ConnectedHost{Name: "Studio", URL: "ws://" + f.gate.ln.Addr().String() + "/ws"})
+	h, err := f.hereCl.AddHubHost(ctx, protocol.ConnectedHost{Name: "Studio", URL: "ws://" + f.gate.ln.Addr().String() + "/ws", AuthToken: token})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,6 +165,15 @@ func (f *farHosts) startSubagent(t *testing.T, title string) string {
 	return made.ID
 }
 
+// goOn has the user write to the stopped lead.
+func (f *farHosts) goOn(t *testing.T) {
+	t.Helper()
+	if _, err := f.hereCl.SendMessage(t.Context(), protocol.SendSessionMessageRequest{SessionID: f.lead, Text: hangs}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, "the lead to work again", func() bool { snap, _ := f.here.sessions.Get(f.lead); return snap.ActiveTurnID != "" })
+}
+
 func (f *farHosts) works(id string) bool {
 	snap, _ := f.there.sessions.Get(id)
 	return snap.ActiveTurnID != ""
@@ -180,7 +205,7 @@ func (f *farHosts) said(t *testing.T) (states []string) {
 		t.Fatal(err)
 	}
 	for _, r := range rows {
-		if s := r.Item.RemoteStop; s != nil {
+		if s := r.Item.SubagentStop(); s != nil {
 			states = append(states, s.Title+" "+s.State+" "+s.HostName)
 		}
 	}
@@ -207,8 +232,8 @@ func TestStopReachesASubagentOnAnotherComputer(t *testing.T) {
 	if !f.works(taken) || !f.works(own.ID) {
 		t.Errorf("stopped too: taken over %t, the user's own %t", !f.works(taken), !f.works(own.ID))
 	}
-	if said := f.said(t); len(said) != 0 {
-		t.Errorf("the conversation says %q about subagents that were stopped at once", said)
+	if said := f.said(t); !slices.Equal(said, []string{"Taken left Studio"}) {
+		t.Errorf("the conversation says %q, want only that one goes on", said)
 	}
 	if text, ok := f.call(t, "create_session", map[string]any{"server_id": f.host, "workspaceId": f.workspace, "provider": "demo", "initialPrompt": "Hello"}); ok {
 		t.Errorf("a stopped lead started another one: %s", text)
@@ -241,6 +266,62 @@ func TestStopWaitsForAComputerThatIsAway(t *testing.T) {
 	}
 	if !f.works(taken) {
 		t.Error("the subagent the user went on with was stopped")
+	}
+}
+
+// A link that may start subagents there does not always have the right to stop one.
+func TestStopIsRefusedByTheOtherComputer(t *testing.T) {
+	f := startFarHosts(t, protocol.PermHubExecute)
+	sub := f.startSubagent(t, "Alpha")
+	if err := f.hereCl.AbortSession(t.Context(), f.lead); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, "the conversation to say so", func() bool { return len(f.said(t)) > 0 })
+	time.Sleep(200 * time.Millisecond)
+	if said := f.said(t); !slices.Equal(said, []string{"Alpha refused Studio"}) || !f.works(sub) {
+		t.Errorf("the conversation says %q, the subagent works: %t", said, f.works(sub))
+	}
+}
+
+func TestStopOnAComputerThatIsTurnedOffOrRemoved(t *testing.T) {
+	f := startFarHosts(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	sub := f.startSubagent(t, "Alpha")
+	turn := func(off bool) {
+		t.Helper()
+		if _, err := f.hereCl.UpdateHubHost(ctx, protocol.UpdateConnectedHostRequest{ID: f.host, Disabled: &off}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	turn(true)
+	if err := f.hereCl.AbortSession(ctx, f.lead); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, "the conversation to say why it goes on", func() bool { return slices.Equal(f.said(t), []string{"Alpha off Studio"}) })
+	turn(false)
+	waitFor(t, 40*time.Second, "the subagent to stop once its computer is on again", func() bool {
+		return !f.works(sub) && slices.Equal(f.said(t), []string{"Alpha off Studio", "Alpha stopped Studio"})
+	})
+
+	f.goOn(t)
+	sub = f.startSubagent(t, "Beta")
+	if err := f.hereCl.RemoveHubHost(ctx, f.host); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.hereCl.AbortSession(ctx, f.lead); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, "the conversation to say that nothing more is tried", func() bool {
+		return len(f.said(t)) > 2
+	})
+	time.Sleep(200 * time.Millisecond)
+	// Alpha has had nothing to do since it was stopped.
+	if said := f.said(t); !slices.Equal(said[2:], []string{"Beta gone Studio"}) {
+		t.Errorf("the conversation says %q", said)
+	}
+	if !f.works(sub) {
+		t.Error("the subagent stopped by itself")
 	}
 }
 

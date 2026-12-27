@@ -445,8 +445,19 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 		if stop != nil && before.Queued == nil {
 			// Asked again on every round, since the host may not have heard it or the worker may just have begun another turn.
 			ctx, cancel := context.WithTimeout(context.Background(), remoteWait)
-			_ = m.remoteSessions().Call(ctx, r.ServerID, protocol.MsgAbortSessionReq, protocol.SessionAbortRequest{SessionID: r.SessionID}, nil)
+			err := m.remoteSessions().Call(ctx, r.ServerID, protocol.MsgAbortSessionReq, protocol.SessionAbortRequest{SessionID: r.SessionID}, nil)
 			cancel()
+			if sub, ok = m.stillFollowed(sub); !ok {
+				return
+			}
+			if denied(err, protocol.MsgAbortSessionReq) {
+				// Asking again changes nothing, so the swarm ends without it.
+				m.tellRemoteStop(store.RemoteSubagent{ServerID: r.ServerID, HostName: r.HostName, SessionID: r.SessionID, Title: r.Title, StopAskedIn: sub.CallerSessionID}, protocol.RemoteStopRefused)
+				n := budgetNotice(stop)
+				n.work = fmt.Sprintf("This computer is not allowed to stop it on %s, so it goes on there, on branch %s.", r.HostName, sub.Branch)
+				m.endSubscription(sub, child, n, "")
+				return
+			}
 		}
 		var res protocol.WaitForFinishResponse
 		ctx, cancel := context.WithTimeout(context.Background(), remoteWait+10*time.Second)

@@ -238,6 +238,33 @@ func (u *ChatUXState) kept(key string) ComposerDraftEntry {
 	return u.store.GetUntracked()[key]
 }
 
+// StoredText is what is written under key on the active host and was not sent yet, "" when there is nothing.
+func (u *ChatUXState) StoredText(key string) string {
+	return u.kept(hostDraftKey(u.app.ActiveHostID.GetUntracked(), key)).Text
+}
+
+// StoreText keeps text under key on the active host until it is sent, also while the app is closed. An empty one ends it.
+func (u *ChatUXState) StoreText(key, text string) {
+	u.put(hostDraftKey(u.app.ActiveHostID.GetUntracked(), key), ComposerDraftEntry{Text: text})
+}
+
+// KeepDraft has the field text show and keep what is written under key, which may change to another one while the field stays. An empty key keeps nothing.
+func (u *ChatUXState) KeepDraft(cx *core.Scope, key func() string, text *core.Signal[string]) {
+	shown := ""
+	cx.Effect(func() {
+		k, written := key(), text.Get()
+		cx.Untrack(func() {
+			switch {
+			case k != shown:
+				shown = k
+				text.Set(u.StoredText(k))
+			case k != "":
+				u.StoreText(k, written)
+			}
+		})
+	})
+}
+
 func (u *ChatUXState) put(key string, e ComposerDraftEntry) {
 	// A composer that only shows its draft writes nothing, which could bring back one that another window sent meanwhile.
 	if cur := u.kept(key); cur.Text == e.Text && slices.Equal(cur.Attachments, e.Attachments) {

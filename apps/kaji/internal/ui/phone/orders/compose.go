@@ -57,6 +57,8 @@ type WorkCompose struct {
 	// lined is the order of the recipients, which stays while the page is open.
 	Lined *core.Signal[[]string]
 	All   *core.Signal[string]
+	// Unsent is who a text waits for that is neither a session's nor sent.
+	Unsent *core.Persisted[UnsentWork]
 	// filled is the verification command the page put in itself, from the project's last mission.
 	filled string
 	// found is the sessions' draft as the page came upon it, which nobody has typed into since.
@@ -69,6 +71,35 @@ type WorkCompose struct {
 }
 
 func (w *WorkCompose) Close() { navigation.Of(w.App.Shell).ComposeOpen.Set(false) }
+
+// UnsentWork is who a text on the page was for as the app closed, and the project it was about.
+type UnsentWork struct {
+	To      WorkTo `json:"to"`
+	Project string `json:"project,omitempty"`
+}
+
+// KeepUnsent keeps what is written for the company until it is sent, with who it is for, so that the page opens with it again after the app was closed. Home keeps the tasks of sessions itself.
+func (w *WorkCompose) KeepUnsent(cx *core.Scope) {
+	w.App.Chat.KeepDraft(cx, func() string { return "everyone" }, w.All)
+	cx.Effect(func() {
+		to := w.To.Get()
+		if to.Key == "" || to.Provider != "" {
+			return
+		}
+		var now UnsentWork
+		if strings.TrimSpace(w.Read(to)) != "" {
+			now = UnsentWork{To: to, Project: w.project()}
+		}
+		cx.Untrack(func() {
+			if w.Unsent.Get() == now {
+				return
+			}
+			if err := w.Unsent.Set(now); err != nil {
+				w.App.NotifyError(err.Error())
+			}
+		})
+	})
+}
 
 // begin fills the page in as it opens: who target names, else who still has a text, else who was written to last.
 func (w *WorkCompose) Begin(cx *core.Scope, target navigation.ComposeTarget) {
@@ -90,6 +121,18 @@ func (w *WorkCompose) Begin(cx *core.Scope, target navigation.ComposeTarget) {
 		return known[i], true
 	}
 	to := w.To.Get()
+	if !ordering && to.Key == "" && target == (navigation.ComposeTarget{}) {
+		if left := w.Unsent.Get(); left.To.Key != "" {
+			if t, ok := find(left.To.Key); ok {
+				w.Choose(cx, t)
+				w.setProject(left.Project)
+				if to = w.To.Get(); strings.TrimSpace(w.Read(to)) != "" {
+					w.Line()
+					return
+				}
+			}
+		}
+	}
 	switch {
 	case ordering && w.Form.Continuing():
 		w.To.Set(workRoom(w.Form.Room().ID, w.Form.Floor.Get()))

@@ -6,14 +6,15 @@ import { words } from "../words.js";
 
 const now = Date.parse("2026-12-27T09:00:00Z");
 const session = { id: "same", title: "Build", state: "running" };
-const queue = data => inboxRows(controlModel(data, words.en, "en"), now, words.en);
+const queue = data => inboxRows(controlModel(data, words.en, "en"), words.en);
 
-test("one inbox row joins related reasons and searchable terms only within one host", () => {
+test("one inbox row joins the daemon's reasons and searchable terms only within one host", () => {
   const rows = queue({
     hosts: ["a", "b"].map(serverId => ({ serverId, online: true, sessions: [session] })),
     needsInput: [{ serverId: "a", session, needs: [{ kind: "approval", text: "private" }] }],
     tasks: [{ serverId: "a", sessionId: "same", key: "KAJ-1", title: "release", overdue: true, state: "needs_input" }],
     ledger: [{ serverId: "b", sessionId: "same", id: "record", pullRequests: [{ checks: "failed" }] }],
+    inbox: { items: [{ serverId: "a", sessionId: "same", reasons: ["approval", "overdue"] }, { serverId: "b", sessionId: "same", reasons: ["checks"] }] },
   });
   assert.deepEqual(rows.map(r => r.inbox.tags), [["approval", "overdue"], ["checks"]]);
   assert.match(rows[0].search, /release/);
@@ -21,15 +22,16 @@ test("one inbox row joins related reasons and searchable terms only within one h
   assert.doesNotMatch(JSON.stringify(rows), /private/);
 });
 
-test("only pending deadlines in the next hour, live failures and current tests enter the queue", () => {
+test("the inbox shows every item of the daemon, also without a session, and nothing else", () => {
   const rows = queue({
-    hosts: [{ serverId: "old", online: false, sessions: [{ ...session, state: "failed" }] },
-      { serverId: "a", online: true, sessions: [{ ...session, progress: { tests: { failed: 2 } } }] }],
-    tasks: [60, 61].map(n => ({ key: String(n), state: "running", eta: new Date(now + n * 60000).toISOString() })),
-    ledger: [{ id: "past", status: "archived", pullRequests: [{ checks: "failed" }] }, { id: "fail", status: "failed" }],
+    hosts: [{ serverId: "a", online: true, sessions: [session, { ...session, id: "failed", state: "failed" }] }],
+    tasks: [{ key: "soon", state: "running", eta: new Date(now + 60000).toISOString() }, { key: "later", state: "running" }],
+    ledger: [{ serverId: "a", id: "fail", status: "failed" }],
+    inbox: { items: [{ serverId: "a", sessionId: "same", reasons: ["checks"] }, { taskKey: "soon", reasons: ["due"] }, { serverId: "a", recordId: "fail", reasons: ["failure"] }] },
   });
   assert.deepEqual(rows.map(r => r.inbox.tags), [["checks"], ["due"], ["failure"]]);
-  assert.equal(rows[1].task, "60");
+  assert.equal(rows[1].task, "soon");
+  assert.deepEqual(queue({ hosts: [{ serverId: "a", online: true, sessions: [session] }] }), []);
 });
 
 test("snoozing ends on expiry or a different set of problems", () => {
