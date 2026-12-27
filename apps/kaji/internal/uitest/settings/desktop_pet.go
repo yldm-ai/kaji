@@ -312,7 +312,9 @@ func DesktopPetMoves(t *testing.T) {
 	if f := a.petFrame(); f.X != 1440-170 || f.Y != 830-200 {
 		t.Errorf("dragged off the screen the window went to %+v", f)
 	}
-	// The app ends with its last window, which the pet's is not.
+	// Without a tray icon the app ends with its last window, which the pet's is not.
+	a.SetTrayVisible("index:0", false)
+	a.Settle()
 	if !a.CloseWindow() || a.Quits != 1 {
 		t.Errorf("closing the last window quit the app %d times", a.Quits)
 	}
