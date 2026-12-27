@@ -734,6 +734,8 @@ var Parameters = map[string][]string{
 	"RemoteDesktopScreenLabel":          {"name"},
 	"RemoteDesktopDotBy":                {"name"},
 	"RemoteDesktopBeingControlledBy":    {"name"},
+	"ComputerAppUse":                    {"app"},
+	"ComputerAppAlwaysScope":            {"app"},
 	"SettingsRemoteDesktopAsksOnHost":   {"host"},
 	"DesignTooLarge":                    {"limit"},
 	"LogoSkipped":                       {"formats"},
@@ -1451,6 +1453,8 @@ type Translation struct {
 	RemoteDesktopScreenLabel          func(name string) string
 	RemoteDesktopDotBy                func(name string) string
 	RemoteDesktopBeingControlledBy    func(name string) string
+	ComputerAppUse                    func(app string) string
+	ComputerAppAlwaysScope            func(app string) string
 	SettingsRemoteDesktopAsksOnHost   func(host string) string
 	DesignTooLarge                    func(limit string) string
 	LogoSkipped                       func(formats string) string
@@ -4560,6 +4564,9 @@ const (
 	textSettingsRemoteDesktopDetail
 	textSettingsSessionComputerUse
 	textSettingsSessionComputerUseDetail
+	textSettingsComputerUseAsks
+	textComputerAppAllowSession
+	textComputerAppAllowed
 	textSettingsRemoteDesktopScreen
 	textSettingsRemoteDesktopInput
 	textSettingsRemoteDesktopGranted
@@ -8780,6 +8787,9 @@ var keyOfText = [numTexts]string{
 	"settingsRemoteDesktopDetail",
 	"settingsSessionComputerUse",
 	"settingsSessionComputerUseDetail",
+	"settingsComputerUseAsks",
+	"computerAppAllowSession",
+	"computerAppAllowed",
 	"settingsRemoteDesktopScreen",
 	"settingsRemoteDesktopInput",
 	"settingsRemoteDesktopGranted",
@@ -12998,6 +13008,9 @@ Allow remote control
 Paired devices with manage access can see this computer's screen and use its mouse and keyboard
 Let sessions control this computer
 Sessions and bots can see the screen and use the mouse and keyboard; a dot at the top of the screen shows while one does
+Ask before a session uses an app
+Allow in this session
+Allowed in this session
 Screen recording
 Accessibility: mouse and keyboard
 Allowed
@@ -17216,6 +17229,9 @@ Kaji が起動したものではないため、ほかで使用中かもしれま
 管理権限を持つペアリング済みのデバイスが、このコンピュータの画面を見てマウスとキーボードを操作できます
 セッションにこのコンピュータの操作を許可
 セッションとボットが画面を見てマウスとキーボードを操作できます。操作中は画面上部にドットが表示されます
+セッションがアプリを使う前に確認
+このセッションで許可
+このセッションで許可しました
 画面収録
 アクセシビリティ：マウスとキーボード
 許可済み
@@ -21434,6 +21450,9 @@ Webhook 地址
 已配对且有管理权限的设备可以查看这台电脑的屏幕并操作鼠标和键盘
 允许会话操作这台电脑
 会话和机器人可以查看屏幕并操作鼠标和键盘；操作时屏幕顶部会显示圆点
+会话使用应用前先询问
+在此会话中允许
+已在此会话中允许
 屏幕录制
 辅助功能：鼠标和键盘
 已允许
@@ -23330,6 +23349,8 @@ func init() {
 		i18n.MessageSpec{Key: "remoteDesktopScreenLabel", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopDotBy", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopBeingControlledBy", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "computerAppUse", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "computerAppAlwaysScope", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsRemoteDesktopAsksOnHost", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "designTooLarge", Params: []i18n.Param{{Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "logoSkipped", Params: []i18n.Param{{Name: "formats", Kind: i18n.ParamString}}},
@@ -25191,6 +25212,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RemoteDesktopBeingControlledBy != nil {
 		s.RemoteDesktopBeingControlledBy = t.RemoteDesktopBeingControlledBy
+	}
+	if t.ComputerAppUse != nil {
+		s.ComputerAppUse = t.ComputerAppUse
+	}
+	if t.ComputerAppAlwaysScope != nil {
+		s.ComputerAppAlwaysScope = t.ComputerAppAlwaysScope
 	}
 	if t.SettingsRemoteDesktopAsksOnHost != nil {
 		s.SettingsRemoteDesktopAsksOnHost = t.SettingsRemoteDesktopAsksOnHost
@@ -75859,6 +75886,119 @@ func SettingsSessionComputerUseDetail(cx *core.Scope) string {
 // SettingsSessionComputerUseDetail is the package's SettingsSessionComputerUseDetail in the language of msgs.
 func (msgs Messages) SettingsSessionComputerUseDetail() string {
 	return msgs.text(textSettingsSessionComputerUseDetail)
+}
+
+// SettingsComputerUseAsks says "Ask before a session uses an app"
+// in the language the app shows under cx.
+func SettingsComputerUseAsks(cx *core.Scope) string { return textFor(cx, textSettingsComputerUseAsks) }
+
+// SettingsComputerUseAsks is the package's SettingsComputerUseAsks in the language of msgs.
+func (msgs Messages) SettingsComputerUseAsks() string { return msgs.text(textSettingsComputerUseAsks) }
+
+// ComputerAppUse says "Use {app} on this computer"
+// in the language the app shows under cx.
+func ComputerAppUse(cx *core.Scope, app string) string { return For(cx).ComputerAppUse(app) }
+
+// ComputerAppUse is the package's ComputerAppUse in the language of msgs.
+func (msgs Messages) ComputerAppUse(app string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComputerAppUse(app))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "computerAppUse", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ComputerAppUse; f != nil {
+					return f(app)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "computerAppUse", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ComputerAppUse; f != nil {
+					return f(app)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Use " + msgs.arg(app) + " on this computer"
+		case "ja":
+			return "このコンピュータで " + app + " を使う"
+		case "zh-Hans":
+			return "在这台电脑上使用 " + app
+		}
+	}
+}
+
+// ComputerAppAllowSession says "Allow in this session"
+// in the language the app shows under cx.
+func ComputerAppAllowSession(cx *core.Scope) string { return textFor(cx, textComputerAppAllowSession) }
+
+// ComputerAppAllowSession is the package's ComputerAppAllowSession in the language of msgs.
+func (msgs Messages) ComputerAppAllowSession() string { return msgs.text(textComputerAppAllowSession) }
+
+// ComputerAppAllowed says "Allowed in this session"
+// in the language the app shows under cx.
+func ComputerAppAllowed(cx *core.Scope) string { return textFor(cx, textComputerAppAllowed) }
+
+// ComputerAppAllowed is the package's ComputerAppAllowed in the language of msgs.
+func (msgs Messages) ComputerAppAllowed() string { return msgs.text(textComputerAppAllowed) }
+
+// ComputerAppAlwaysScope says "No session will ask again before it uses {app} on this computer. Settings lists the allowed apps."
+// in the language the app shows under cx.
+func ComputerAppAlwaysScope(cx *core.Scope, app string) string {
+	return For(cx).ComputerAppAlwaysScope(app)
+}
+
+// ComputerAppAlwaysScope is the package's ComputerAppAlwaysScope in the language of msgs.
+func (msgs Messages) ComputerAppAlwaysScope(app string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComputerAppAlwaysScope(app))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "computerAppAlwaysScope", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ComputerAppAlwaysScope; f != nil {
+					return f(app)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "computerAppAlwaysScope", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ComputerAppAlwaysScope; f != nil {
+					return f(app)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "No session will ask again before it uses " + msgs.arg(app) + " on this computer. Settings lists the allowed apps."
+		case "ja":
+			return "今後どのセッションも、このコンピュータで " + app + " を使う前に確認しません。許可したアプリは設定に表示されます。"
+		case "zh-Hans":
+			return "此后任何会话在这台电脑上使用 " + app + " 前都不再询问。允许的应用列在设置中。"
+		}
+	}
 }
 
 // SettingsRemoteDesktopScreen says "Screen recording"

@@ -7035,6 +7035,16 @@ settingsSessionComputerUse:
   message: "允许会话操作这台电脑"
 settingsSessionComputerUseDetail:
   message: "会话和机器人可以查看屏幕并操作鼠标和键盘；操作时屏幕顶部会显示圆点"
+settingsComputerUseAsks:
+  message: "会话使用应用前先询问"
+computerAppUse:
+  message: "在这台电脑上使用 {app}"
+computerAppAllowSession:
+  message: "在此会话中允许"
+computerAppAllowed:
+  message: "已在此会话中允许"
+computerAppAlwaysScope:
+  message: "此后任何会话在这台电脑上使用 {app} 前都不再询问。允许的应用列在设置中。"
 settingsRemoteDesktopScreen:
   message: "屏幕录制"
 settingsRemoteDesktopInput:

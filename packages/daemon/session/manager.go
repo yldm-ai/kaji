@@ -1481,6 +1481,15 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 		req.AutoReview = review
 	}
 	req.AlwaysRules = autoreview.CommandRules(req, cwd)
+	resp, err := m.askPermission(ctx, la, req)
+	if err == nil && resp.Decision == protocol.PermissionAllowAlways {
+		resp.Decision = m.addPermissionRules(la, req, resp.Scope)
+	}
+	return resp, err
+}
+
+// askPermission shows req to the user and waits for the answer.
+func (m *Manager) askPermission(ctx context.Context, la *liveSession, req protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
 	la.mu.Lock()
 	ch := make(chan protocol.PermissionResponseRequest, 1)
 	la.permWaiters[req.ID] = ch
@@ -1510,9 +1519,6 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 		m.clearPendingPermission(la, req.ID, "canceled")
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, ctx.Err()
 	case resp := <-ch:
-		if resp.Decision == protocol.PermissionAllowAlways {
-			resp.Decision = m.addPermissionRules(la, req, resp.Scope)
-		}
 		return resp, nil
 	}
 }
