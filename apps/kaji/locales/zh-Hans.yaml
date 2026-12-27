@@ -798,6 +798,16 @@ browserMobileToggle:
   message: 移动端视图
 browserUrlPlaceholder:
   message: 输入网址（例如 http://localhost:3000）
+browserSearchPlaceholder:
+  message: "搜索或输入网址"
+settingsBrowserSearch:
+  message: "从地址栏搜索"
+settingsBrowserSearchOff:
+  message: "关闭"
+settingsBrowserSearchOwn:
+  message: "自己的服务"
+settingsBrowserSearchAddress:
+  message: "地址"
 browserGo:
   message: 前往
 scriptsRun:
@@ -6819,6 +6829,12 @@ menuCut:
   message: 剪切
 menuPaste:
   message: 粘贴
+menuHelp:
+  message: 帮助
+reportProblem:
+  message: 报告问题
+reportProblemOpen:
+  message: 打开 GitHub
 menuView:
   message: 视图
 menuToggleFullScreen:

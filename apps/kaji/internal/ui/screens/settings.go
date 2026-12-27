@@ -555,6 +555,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						OnChange: func(v bool) { _ = app.TranslateReplies.Set(v) },
 					},
 				}),
+				browserSearchRow(cx, app),
 				settingsAtComputer(cx, settingItem(cx, app, "general.enter-to-send", motion.FormRow{
 					TitleFunc: func() string { return locales.SettingsEnterToSend(cx) },
 					DetailFunc: func() string {
@@ -735,6 +736,17 @@ func settingsAbout(cx *core.Scope, app *state.AppState) core.Node {
 					Variant:  ui.ButtonOutline,
 					Size:     ui.SizeSmall,
 					OnPress:  func() { app.Shell.ChangelogOpen.Set(true) },
+				},
+			}),
+			settingItem(cx, app, "about.report", motion.FormRow{
+				TitleFunc: func() string { return locales.ReportProblem(cx) },
+				Control: motion.Action{
+					TestID:   "settings-report-problem",
+					TextFunc: func() string { return locales.ReportProblemOpen(cx) },
+					Icon:     lucide.ExternalLink,
+					Variant:  ui.ButtonOutline,
+					Size:     ui.SizeSmall,
+					OnPress:  app.ReportProblem,
 				},
 			}),
 			settingItem(cx, app, "about.onboarding", motion.FormRow{

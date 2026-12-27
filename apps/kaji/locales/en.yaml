@@ -833,6 +833,16 @@ browserMobileToggle:
   message: Mobile view
 browserUrlPlaceholder:
   message: Enter URL (e.g. http://localhost:3000)
+browserSearchPlaceholder:
+  message: "Search or enter URL"
+settingsBrowserSearch:
+  message: "Search from the address bar"
+settingsBrowserSearchOff:
+  message: "Off"
+settingsBrowserSearchOwn:
+  message: "Own service"
+settingsBrowserSearchAddress:
+  message: "Address"
 browserGo:
   message: Go
 scriptsRun:
@@ -6999,6 +7009,12 @@ menuCut:
   message: Cut
 menuPaste:
   message: Paste
+menuHelp:
+  message: Help
+reportProblem:
+  message: Report a problem
+reportProblemOpen:
+  message: Open GitHub
 menuView:
   message: View
 menuToggleFullScreen:

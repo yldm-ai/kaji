@@ -798,6 +798,16 @@ browserMobileToggle:
   message: モバイル表示
 browserUrlPlaceholder:
   message: URL を入力 (例 http://localhost:3000)
+browserSearchPlaceholder:
+  message: "検索または URL を入力"
+settingsBrowserSearch:
+  message: "アドレスバーから検索"
+settingsBrowserSearchOff:
+  message: "オフ"
+settingsBrowserSearchOwn:
+  message: "自分のサービス"
+settingsBrowserSearchAddress:
+  message: "アドレス"
 browserGo:
   message: 移動
 scriptsRun:
@@ -6819,6 +6829,12 @@ menuCut:
   message: 切り取り
 menuPaste:
   message: ペースト
+menuHelp:
+  message: ヘルプ
+reportProblem:
+  message: 問題を報告
+reportProblemOpen:
+  message: GitHub を開く
 menuView:
   message: 表示
 menuToggleFullScreen:
