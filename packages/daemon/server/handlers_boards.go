@@ -360,7 +360,7 @@ func (o boardOps) MirrorWorkspaceStatus(workspaceID, cardID string, status proto
 func (o boardOps) DefaultProvider() string { return o.d.cfgMgr.Config().DefaultProvider }
 
 func (o boardOps) ProviderModes(providerID string) []protocol.SessionMode {
-	p, ok := o.d.providers.Get(providerID)
+	p, ok := o.d.providers().Get(providerID)
 	if !ok {
 		return nil
 	}
