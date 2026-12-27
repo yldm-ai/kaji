@@ -56,21 +56,22 @@ func openPullRequest(host *recordingHost) *protocol.CheckoutStatus {
 // A review note stays in its field until the host has it, and is written once when the first answer got lost.
 func TestReviewNoteStaysUntilTheHostHasIt(t *testing.T) {
 	var away *core.Signal[bool]
-	s, host := startLive(t, leavable(state.PaneDiff, &away))
 	file := protocol.CheckoutDiffFile{Path: "main.go", Status: "modified", OldContent: "one\ntwo\n", NewContent: "one\nTWO\n"}
+	// The pane asks for its changes as soon as it shows.
+	s, host := startLive(t, leavable(state.PaneDiff, &away), func(h *recordingHost) {
+		h.answer(protocol.MsgCheckoutDiffSubscribeReq, protocol.CheckoutDiffSubscribeResponse{SubscriptionID: "live", Diff: protocol.CheckoutDiffResponse{Files: []protocol.CheckoutDiffFile{file}}})
+		h.hold(protocol.MsgReviewNoteUpsertReq)
+	})
 	s.state.CheckoutStatus.Set(&protocol.CheckoutStatus{Cwd: "/work", IsGitRepo: true, Branch: "fix", Dirty: true})
-	host.answer(protocol.MsgCheckoutDiffSubscribeReq, protocol.CheckoutDiffSubscribeResponse{SubscriptionID: "live", Diff: protocol.CheckoutDiffResponse{Files: []protocol.CheckoutDiffFile{file}}})
-	s.state.DiffFiles.Set([]protocol.CheckoutDiffFile{file})
+	s.WaitUntil(3*time.Second, func() bool { return len(s.state.DiffFiles.GetUntracked()) == 1 })
 	s.Settle()
 	s.Key("c")
 	s.WaitFor("id:diff-comment-input", 3*time.Second)
 	s.Type("id:diff-comment-input", "Say why")
-	s.state.Toasts.DismissAll()
-	s.Settle()
-	before := len(s.Query("text:refused"))
 	s.Press("id:diff-comment-save")
 	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgReviewNoteUpsertReq) == 1 })
-	s.WaitUntil(3*time.Second, func() bool { return len(s.Query("text:refused")) > before })
+	host.refuse(protocol.MsgReviewNoteUpsertReq, 0)
+	s.WaitFor("text:"+lateRefusal, 3*time.Second)
 	s.Settle()
 	if !s.Exists("id:diff-comment-input") {
 		t.Fatal("the note is gone although the host refused it")
@@ -78,8 +79,9 @@ func TestReviewNoteStaysUntilTheHostHasIt(t *testing.T) {
 	s.leaveAndReturn(away)
 	s.reads(t, "after the host refused the note", "diff-comment-input", "Say why")
 
-	host.answer(protocol.MsgReviewNoteUpsertReq, protocol.ReviewNotesUpdate{WorkspaceID: "w"})
 	s.Press("id:diff-comment-save")
+	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgReviewNoteUpsertReq) == 2 })
+	host.release(protocol.MsgReviewNoteUpsertReq, 1, protocol.ReviewNotesUpdate{WorkspaceID: "w"})
 	s.WaitForGone("id:diff-comment-input", 3*time.Second)
 	var sent [2]protocol.ReviewNoteUpsertRequest
 	host.mu.Lock()
@@ -174,11 +176,8 @@ func TestSideChatTextsStayApart(t *testing.T) {
 	s.Press("label:Send")
 	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgSendSessionMsgReq) == 1 })
 	open("two")
-	s.state.Toasts.DismissAll()
-	s.Settle()
-	before := len(s.Query("text:refused"))
 	host.refuse(protocol.MsgSendSessionMsgReq, 0)
-	s.WaitUntil(3*time.Second, func() bool { return len(s.Query("text:refused")) > before })
+	s.WaitFor("text:"+lateRefusal, 3*time.Second)
 	s.Settle()
 	s.reads(t, "after a refusal in the first side chat", field, "")
 	open("one")
@@ -199,9 +198,8 @@ func TestRefusedVariableGoesBackToItsWorkspace(t *testing.T) {
 	s.Press("id:btn-ws-env-add")
 	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgWorkspaceEnvSetReq) == 1 })
 	s.selectWorkspace("x")
-	s.state.Toasts.DismissAll()
 	host.refuse(protocol.MsgWorkspaceEnvSetReq, 0)
-	s.WaitFor("text:refused", 3*time.Second)
+	s.WaitFor("text:"+lateRefusal, 3*time.Second)
 	s.Settle()
 	if key, val := s.Find(name).Text, s.Find(value).Text; key != "" || val != "" {
 		t.Errorf("the second workspace is about to get %s=%s", key, val)

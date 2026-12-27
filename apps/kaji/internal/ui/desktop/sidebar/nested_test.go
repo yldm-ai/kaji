@@ -26,7 +26,7 @@ func TestNestedSwitchActsOnTheRowsThatShow(t *testing.T) {
 		}
 		return View{App: s}
 	}, nsgotest.Size(300, 900), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{Locale: "en"}))
-	left := func(id string) core.Points { return app.Find("id:ws-row-" + id).Frame.X }
+	left := func(id string) core.Points { return app.Find("id:ws-row-" + id).WindowFrame().Origin.X }
 	for _, nested := range []bool{false, true, false} {
 		if err := s.Shell.SidebarNested.Set(nested); err != nil {
 			t.Fatal(err)
