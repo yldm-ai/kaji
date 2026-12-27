@@ -6057,6 +6057,12 @@ shellCopyResume:
   message: "复制恢复命令"
 shellCustomize:
   message: "自定义"
+shellTextLarger:
+  message: "放大文字"
+shellTextSmaller:
+  message: "缩小文字"
+shellTextDefault:
+  message: "默认文字大小"
 shellCycleTheme:
   message: "切换主题"
 shellDiscard:

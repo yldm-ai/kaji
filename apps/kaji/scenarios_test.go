@@ -414,6 +414,7 @@ func TestKajiSettingsStudioReadOnly(t *testing.T)    { settings.SettingsStudioRe
 func TestKajiShortcutScopes(t *testing.T)            { settings.ShortcutScopes(t) }
 func TestKajiReturnKey(t *testing.T)                 { settings.ReturnKey(t) }
 func TestKajiInterfaceSize(t *testing.T)             { settings.InterfaceSize(t) }
+func TestKajiTextSizeKeys(t *testing.T)              { settings.TextSizeKeys(t) }
 func TestKajiInterfaceSizePhone(t *testing.T)        { settings.InterfaceSizePhone(t) }
 func TestKajiUsageHistory(t *testing.T)              { settings.UsageHistory(t) }
 func TestKajiUsagePaceAndPinsVisualAcceptance(t *testing.T) {

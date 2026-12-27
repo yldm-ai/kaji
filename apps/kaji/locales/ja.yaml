@@ -6057,6 +6057,12 @@ shellCopyResume:
   message: "再開コマンドをコピー"
 shellCustomize:
   message: "カスタマイズ"
+shellTextLarger:
+  message: "文字を大きく"
+shellTextSmaller:
+  message: "文字を小さく"
+shellTextDefault:
+  message: "標準の文字サイズ"
 shellCycleTheme:
   message: "テーマを切り替え"
 shellDiscard:

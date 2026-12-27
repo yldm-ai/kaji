@@ -4195,6 +4195,9 @@ const (
 	textShellCopyFilePath
 	textShellCopyResume
 	textShellCustomize
+	textShellTextLarger
+	textShellTextSmaller
+	textShellTextDefault
 	textShellCycleTheme
 	textShellDiscard
 	textShellDiscardTitle
@@ -8496,6 +8499,9 @@ var keyOfText = [numTexts]string{
 	"shellCopyFilePath",
 	"shellCopyResume",
 	"shellCustomize",
+	"shellTextLarger",
+	"shellTextSmaller",
+	"shellTextDefault",
 	"shellCycleTheme",
 	"shellDiscard",
 	"shellDiscardTitle",
@@ -12795,6 +12801,9 @@ Close tab
 Copy file path
 Copy resume command
 Customize
+Larger text
+Smaller text
+Default text size
 Cycle theme
 Discard
 Discard unsaved changes?
@@ -17094,6 +17103,9 @@ Kaji が予期せず終了したため、このターンは完了していませ
 ファイルパスをコピー
 再開コマンドをコピー
 カスタマイズ
+文字を大きく
+文字を小さく
+標準の文字サイズ
 テーマを切り替え
 破棄
 保存していない変更を破棄しますか？
@@ -21393,6 +21405,9 @@ token 上限
 复制文件路径
 复制恢复命令
 自定义
+放大文字
+缩小文字
+默认文字大小
 切换主题
 放弃
 放弃未保存的更改？
@@ -70914,6 +70929,27 @@ func ShellCustomize(cx *core.Scope) string { return textFor(cx, textShellCustomi
 
 // ShellCustomize is the package's ShellCustomize in the language of msgs.
 func (msgs Messages) ShellCustomize() string { return msgs.text(textShellCustomize) }
+
+// ShellTextLarger says "Larger text"
+// in the language the app shows under cx.
+func ShellTextLarger(cx *core.Scope) string { return textFor(cx, textShellTextLarger) }
+
+// ShellTextLarger is the package's ShellTextLarger in the language of msgs.
+func (msgs Messages) ShellTextLarger() string { return msgs.text(textShellTextLarger) }
+
+// ShellTextSmaller says "Smaller text"
+// in the language the app shows under cx.
+func ShellTextSmaller(cx *core.Scope) string { return textFor(cx, textShellTextSmaller) }
+
+// ShellTextSmaller is the package's ShellTextSmaller in the language of msgs.
+func (msgs Messages) ShellTextSmaller() string { return msgs.text(textShellTextSmaller) }
+
+// ShellTextDefault says "Default text size"
+// in the language the app shows under cx.
+func ShellTextDefault(cx *core.Scope) string { return textFor(cx, textShellTextDefault) }
+
+// ShellTextDefault is the package's ShellTextDefault in the language of msgs.
+func (msgs Messages) ShellTextDefault() string { return msgs.text(textShellTextDefault) }
 
 // ShellCycleTheme says "Cycle theme"
 // in the language the app shows under cx.
