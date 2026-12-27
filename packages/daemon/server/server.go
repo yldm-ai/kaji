@@ -141,9 +141,11 @@ type Options struct {
 // Daemon is the full Paseo-compatible local/remote session orchestration server.
 type Daemon struct {
 	cfgMgr *config.Manager
-	store  *store.Store
-	git    *git.Service
-	files  *files.Service
+	// names are those of this computer, by which others on the network may call it (see own_names.go).
+	names ownNames
+	store *store.Store
+	git   *git.Service
+	files *files.Service
 	// registry has the providers. A change of the config puts another one in its place while requests and checks run, so it is read through providers() and is complete before it is stored.
 	registry atomic.Pointer[providers.Registry]
 	// agentWorkers runs sessions in processes that outlive the daemon; nil where they are not available.

@@ -3,6 +3,9 @@ package client
 import (
 	"context"
 	"fmt"
+	"io"
+	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/coder/websocket"
@@ -30,10 +33,43 @@ func DialTransport(ctx context.Context, rawURL string) (relay.Transport, error) 
 	return dialWebSocket(ctx, dialURL, "", opts)
 }
 
+// HostNameError reports that a daemon answered and does not know itself by the name it was called by. It refuses such calls because a web page can point a name of its own at it.
+type HostNameError struct {
+	Name string
+	err  error
+}
+
+func (e *HostNameError) Error() string {
+	return fmt.Sprintf("the computer does not know itself as %q; use its IP address, or on that computer add the name to \"hostnames\" in config.yaml", e.Name)
+}
+
+func (e *HostNameError) Unwrap() error { return e.err }
+
+// refusesHostName reads the start of the answer, which websocket.Dial keeps for that.
+func refusesHostName(resp *http.Response) bool {
+	if resp == nil || resp.StatusCode != http.StatusForbidden || resp.Body == nil {
+		return false
+	}
+	start := make([]byte, len(protocol.HostNameRefusal))
+	_, err := io.ReadFull(resp.Body, start)
+	return err == nil && string(start) == protocol.HostNameRefusal
+}
+
+func hostOf(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
+}
+
 // dialWebSocket upgrades the connection to a Noise NK E2EE transport when daemonKey (the daemon's base64 X25519 public key) is set.
 func dialWebSocket(ctx context.Context, dialURL, daemonKey string, opts *websocket.DialOptions) (relay.Transport, error) {
-	conn, _, err := websocket.Dial(ctx, dialURL, opts)
+	conn, resp, err := websocket.Dial(ctx, dialURL, opts)
 	if err != nil {
+		if refusesHostName(resp) {
+			err = &HostNameError{Name: hostOf(dialURL), err: err}
+		}
 		return nil, fmt.Errorf("dial %s: %w", protocol.URLWithoutPassword(dialURL), err)
 	}
 	conn.SetReadLimit(16 * 1024 * 1024)

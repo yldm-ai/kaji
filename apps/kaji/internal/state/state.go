@@ -1502,7 +1502,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			if s.shownDial != seq {
 				return
 			}
-			help := cmp.Or(s.protocolHelp(host, err), s.sshHelp(host, cause), s.anyTLSHelp(host, cause))
+			help := cmp.Or(s.protocolHelp(host, err), s.hostNameHelp(err), s.sshHelp(host, cause), s.anyTLSHelp(host, cause))
 			s.connFailed(seq, help, dialReason(cause), attempt, !stop)
 			s.RefusedHostID.Set(refusedID)
 			s.sshJoinFailed(host, help, err, cause)

@@ -3555,6 +3555,8 @@ connAnyTLSRefused:
   message: "AnyTLS サーバーが接続を切断しました。AnyTLS パスワードを確認してください。"
 connAnyTLSCertificate:
   message: "AnyTLS サーバーの証明書は信頼されていません。自分のサーバーの証明書であれば、このフィンガープリントでパソコンを追加し直してください：{fingerprint}"
+connHostName:
+  message: "コンピューターは応答しましたが、{name} という名前を受け付けません。IP アドレスを使うか、そのコンピューターの「設定 > ホスト > ペアリング用のほかのアドレス」に名前を追加してください。"
 connLocalNetworkDenied:
   message: "ローカルネットワークへのアクセスがないため {host} に接続できません。「設定 > プライバシーとセキュリティ > ローカルネットワーク」で Kaji をオンにしてください。"
 sideChatAllowChanges:

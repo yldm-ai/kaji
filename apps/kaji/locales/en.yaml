@@ -3650,6 +3650,8 @@ connAnyTLSRefused:
   message: "The AnyTLS server hung up. Check the AnyTLS password."
 connAnyTLSCertificate:
   message: "The AnyTLS server's certificate is not trusted. If it is your server's own, add the computer again with this fingerprint: {fingerprint}"
+connHostName:
+  message: "The computer answers, but does not know itself as {name}. Use its IP address, or add the name there in Settings > Hosts > Other addresses for pairing."
 connLocalNetworkDenied:
   message: "Kaji can't reach {host} without Local Network access. Turn it on in Settings > Privacy & Security > Local Network."
 sideChatAllowChanges:
