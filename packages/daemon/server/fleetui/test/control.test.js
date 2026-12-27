@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { controlModel, groups, lookupCommand, pullRequestURL, relatedWork } from "../control-model.js";
+import { breakdown, controlModel, groups, lookupCommand, pullRequestURL, relatedWork, watchChanges, watchlist } from "../control-model.js";
 import { words } from "../words.js";
 
 const online = { serverId: "a", name: "Build", online: true, placement: { load: { slots: 3, running: 1 } } };
@@ -145,4 +145,65 @@ test("an overdue task brings its session to the front on its own host", () => {
   assert.deepEqual(groups(m.sessions, null, "").urgent, [m.sessions[1]]);
   assert.equal(m.sessions[1].alert, words.en.panel.late);
   assert.equal(groups(m.tasks, null, "", "late").urgent.length, 1);
+});
+
+test("the segments count each session once and filter the matching rows", () => {
+  const m = controlModel({
+    hosts: [{ ...online, sessions: ["running", "failed", "waiting_input", "needs_input", "done", "queued"].map(state => session(state, state)) },
+      { ...offline, sessions: [session("running", "running")] }],
+    needsInput: [wait("a", "running", 500)],
+  }, words.en, "en");
+  const counts = breakdown(m.sessions, null);
+  assert.deepEqual(counts, { running: 1, waiting: 2, failed: 1, finished: 1, stale: 1, other: 1 });
+  assert.equal(breakdown(m.sessions, "b").running, 0);
+  for (const [state, n] of Object.entries(counts)) {
+    const match = groups(m.sessions, null, "", state);
+    assert.equal(match.urgent.length + match.current.length, n);
+  }
+});
+
+test("the watchlist joins the three types of work without mixing IDs or hosts", () => {
+  const m = controlModel({
+    hosts: [online, offline].map(h => ({ ...h, sessions: [session("same", "done")] })),
+    tasks: [{ serverId: "a", key: "same", state: "running" }],
+    ledger: [{ serverId: "a", id: "same", status: "archived" }],
+  }, words.en, "en");
+  const rows = [m.sessions[1], m.tasks[0], m.ledger[0]], pins = new Set(rows.map(r => r.key));
+  assert.deepEqual(watchlist(m, pins), rows);
+  assert.equal(groups(watchlist(m, pins), null, "", "all", false, pins).past.length, 0);
+  pins.delete(m.tasks[0].key);
+  assert.deepEqual(watchlist(m, pins), [m.sessions[1], m.ledger[0]]);
+});
+
+test("watch changes ignore age and language but compare progress and tests with the last mark", () => {
+  const tracking = watchChanges(), pins = new Set(["a"]);
+  const row = { key: "a", state: "running", percent: 0, tests: { failed: 0 } };
+  assert.equal(tracking.compare([row], pins, words.zh).size, 0);
+  assert.equal(tracking.compare([{ ...row, age: 15, alert: "wait" }], pins, words.en).size, 0);
+  const updated = { ...row, percent: 50, tests: { failed: 1 } };
+  const changes = tracking.compare([updated], pins, words.en);
+  assert.equal(changes.get("a"), "0% → 50% · Failed tests 0 → 1");
+  assert.equal(tracking.compare([{ ...updated, percent: 70 }], pins, words.zh).get("a"), "0% → 70% · 测试失败 0 → 1");
+  tracking.mark([updated]);
+  assert.equal(tracking.compare([updated], pins, words.zh).size, 0);
+  assert.equal(tracking.compare([{ ...updated, percent: 75 }], pins, words.zh).get("a"), "50% → 75%");
+});
+
+test("marking one host leaves the other alone and removing a pin drops its baseline", () => {
+  const tracking = watchChanges(), pins = new Set(["a", "b"]);
+  const rows = [...pins].map(key => ({ key, state: "running" }));
+  tracking.compare(rows, pins, words.en);
+  const updated = rows.map(row => ({ ...row, state: "done" }));
+  tracking.mark([updated[0]]);
+  assert.deepEqual([...tracking.compare(updated, pins, words.en).keys()], ["b"]);
+  tracking.compare([updated[0]], new Set(["a"]), words.en);
+  assert.equal(tracking.compare(updated, pins, words.en).size, 0);
+});
+
+test("a disappeared row is not completion, and stale work reports only the connectivity change", () => {
+  const tracking = watchChanges(), pins = new Set(["a"]), row = { key: "a", state: "running" };
+  tracking.mark([row]);
+  assert.equal(tracking.compare([], pins, words.en).size, 0);
+  assert.equal(tracking.compare([{ ...row, old: true, state: "done" }], pins, words.en).get("a"), "Online → Offline");
+  assert.equal(tracking.compare([{ ...row, needsAnswer: true }], pins, words.en).get("a"), "Needs an answer");
 });

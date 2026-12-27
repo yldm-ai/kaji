@@ -6,6 +6,7 @@ export function el(tag, cls, ...children) {
 }
 
 const icons = {
+  cycle: "M4 11V8a3 3 0 0 1 3-3h12l-3-3m0 6 3-3M20 13v3a3 3 0 0 1-3 3H5l3 3m0-6-3 3",
   fullscreen: "M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5",
   restore: "M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5",
   bell: "M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3zM10 20a2.5 2.5 0 0 0 4 0",

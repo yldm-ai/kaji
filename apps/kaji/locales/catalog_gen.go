@@ -302,6 +302,7 @@ var Parameters = map[string][]string{
 	"ProfileApplied":                    {"name"},
 	"ProfileAppliedToSession":           {"name"},
 	"PushTestSent":                      {"count"},
+	"SearchChatsUnasked":                {"computers"},
 	"SearchChatsWarnUnknownField":       {"token"},
 	"SearchChatsWarnInvalid":            {"token"},
 	"SessionFilesOlder":                 {"count"},
@@ -410,6 +411,7 @@ var Parameters = map[string][]string{
 	"AgentUpdatesBusy":                  {"names"},
 	"ProviderUpdateAvailable":           {"version"},
 	"ProviderBasedOn":                   {"name"},
+	"ProviderModelRemove":               {"name"},
 	"TrackTasksProgress":                {"completed", "total"},
 	"BackgroundWorkPill":                {"count"},
 	"SubagentsPill":                     {"count"},
@@ -1030,6 +1032,7 @@ type Translation struct {
 	ProfileApplied                    func(name string) string
 	ProfileAppliedToSession           func(name string) string
 	PushTestSent                      func(count int) string
+	SearchChatsUnasked                func(computers string) string
 	SearchChatsWarnUnknownField       func(token string) string
 	SearchChatsWarnInvalid            func(token string) string
 	SessionFilesOlder                 func(count string) string
@@ -1138,6 +1141,7 @@ type Translation struct {
 	AgentUpdatesBusy                  func(names string) string
 	ProviderUpdateAvailable           func(version string) string
 	ProviderBasedOn                   func(name string) string
+	ProviderModelRemove               func(name string) string
 	TrackTasksProgress                func(completed string, total string) string
 	BackgroundWorkPill                func(count int) string
 	SubagentsPill                     func(count int) string
@@ -2219,6 +2223,7 @@ const (
 	textSearchChatsPlaceholder
 	textSearchChatsEmpty
 	textSearchChatsNoMatches
+	textSearchChatsArchived
 	textSearchChatsKindTitle
 	textSearchChatsKindMessage
 	textSearchChatsKindTool
@@ -3155,6 +3160,8 @@ const (
 	textProviderCheckUpdate
 	textProviderDiagnostic
 	textProviderRemove
+	textProviderModelAdd
+	textProviderModelId
 	textProviderShownModels
 	textActionCopy
 	textAcpCatalogTitle
@@ -3849,6 +3856,8 @@ const (
 	textSettingsBrowserToolsDetail
 	textSettingsUsageLimitAutoResume
 	textSettingsUsageLimitAutoResumeDetail
+	textSettingsArchiveFinished
+	textSettingsArchiveFinishedDetail
 	textSettingsFailedChecks
 	textSettingsFailedChecksDetail
 	textSettingsReviewAutoSend
@@ -3896,6 +3905,8 @@ const (
 	textSkillsRepoProblemEdited
 	textSkillsRepoProblemTwice
 	textSkillsRepoProblemTooLarge
+	textSessionIsArchived
+	textSessionRestore
 	textSessionNothingToArchive
 	textQueueOrder
 	textQueueFirst
@@ -5747,6 +5758,9 @@ const (
 	textKajiAgentServiceKey
 	textKajiAgentServiceKeyKept
 	textKajiAgentServiceKeyAgain
+	textKajiAgentServiceHeaders
+	textKajiAgentServiceHeadersForm
+	textKajiAgentServiceHeadersWrong
 	textShellAgentNoService
 	textNsgoBotConnection
 	textNsgoBotAddress
@@ -6457,6 +6471,7 @@ var keyOfText = [numTexts]string{
 	"searchChatsPlaceholder",
 	"searchChatsEmpty",
 	"searchChatsNoMatches",
+	"searchChatsArchived",
 	"searchChatsKindTitle",
 	"searchChatsKindMessage",
 	"searchChatsKindTool",
@@ -7393,6 +7408,8 @@ var keyOfText = [numTexts]string{
 	"providerCheckUpdate",
 	"providerDiagnostic",
 	"providerRemove",
+	"providerModelAdd",
+	"providerModelId",
 	"providerShownModels",
 	"actionCopy",
 	"acpCatalogTitle",
@@ -8087,6 +8104,8 @@ var keyOfText = [numTexts]string{
 	"settingsBrowserToolsDetail",
 	"settingsUsageLimitAutoResume",
 	"settingsUsageLimitAutoResumeDetail",
+	"settingsArchiveFinished",
+	"settingsArchiveFinishedDetail",
 	"settingsFailedChecks",
 	"settingsFailedChecksDetail",
 	"settingsReviewAutoSend",
@@ -8134,6 +8153,8 @@ var keyOfText = [numTexts]string{
 	"skillsRepoProblemEdited",
 	"skillsRepoProblemTwice",
 	"skillsRepoProblemTooLarge",
+	"sessionIsArchived",
+	"sessionRestore",
 	"sessionNothingToArchive",
 	"queueOrder",
 	"queueFirst",
@@ -9985,6 +10006,9 @@ var keyOfText = [numTexts]string{
 	"kajiAgentServiceKey",
 	"kajiAgentServiceKeyKept",
 	"kajiAgentServiceKeyAgain",
+	"kajiAgentServiceHeaders",
+	"kajiAgentServiceHeadersForm",
+	"kajiAgentServiceHeadersWrong",
 	"shellAgentNoService",
 	"nsgoBotConnection",
 	"nsgoBotAddress",
@@ -10693,6 +10717,7 @@ Global Chat Search
 Search chats, or narrow with provider:, file:, in:title, after:3d…
 Type to search conversation timelines.
 No matching chats.
+Archived conversations
 Title
 Message
 Tool
@@ -11629,6 +11654,8 @@ Refresh models
 Check for updates
 Diagnostics
 Remove
+Add a model
+Model ID
 Models shown in pickers
 Copy
 ACP agents
@@ -12323,6 +12350,8 @@ Session browser tools
 Let sessions open, read and control browser tabs through the browser_* MCP tools
 Continue after usage limits reset
 When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets
+Archive finished conversations
+A conversation stays while its work is not committed, pushed or merged. The chat search also finds archived ones.
 Send failed checks to the session
 When checks fail on a pull request that a session opened, the session starts on them, at most three times in a row
 Send review findings automatically
@@ -12370,6 +12399,8 @@ Another skill of that name is installed
 Changed on this host; remove it first to install it again
 Another skill of the repository has the same name
 It has too many or too large files
+This conversation is archived
+Restore
 No session to archive
 Reorder message
 Move to front
@@ -14221,6 +14252,9 @@ Service URL
 API key
 Leave empty to keep the saved key
 Enter the key for this service
+Request headers
+Name: value
+Write each request header on a line of its own, as Name: value.
 Set up a model service in Provider settings, then refresh.
 Connection
 Address
@@ -14929,6 +14963,7 @@ Kaji テスト
 チャットを検索、provider:・file:・in:title・after:3d で絞り込み…
 キーワードを入力して検索します。
 一致するチャットはありません。
+アーカイブ済みの会話
 タイトル
 メッセージ
 ツール
@@ -15865,6 +15900,8 @@ Kaji が起動したセッションがサブエージェントを作成し、ワ
 アップデートを確認
 診断
 削除
+モデルを追加
+モデル ID
 ピッカーに表示するモデル
 コピー
 ACP エージェント
@@ -16559,6 +16596,8 @@ Kaji のブラウザーで開く
 browser_* MCP ツールでセッションがブラウザーのタブを開き、読み取り、操作できるようにします
 使用量上限のリセット後に自動で再開
 Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開します
+終わった会話をアーカイブ
+作業がコミット、プッシュ、マージされていない会話は残ります。アーカイブした会話もチャット検索で見つかります。
 失敗したチェックをセッションに送る
 セッションが作成したプルリクエストのチェックが失敗したとき、セッションが修正を始めます（連続 3 回まで）
 レビューの指摘を自動で送信
@@ -16606,6 +16645,8 @@ owner/repo またはアドレス
 このホストで変更されています。再インストールするには先に削除してください
 リポジトリ内に同じ名前のスキルがもう一つあります
 ファイルが多すぎるか、大きすぎます
+この会話はアーカイブ済みです
+復元
 アーカイブするセッションがありません
 メッセージを並べ替える
 先頭に移動
@@ -18457,6 +18498,9 @@ API の種類
 API キー
 空欄なら保存済みのキーを使います
 このサービスのキーを入力してください
+リクエストヘッダー
+名前: 値
+リクエストヘッダーは 1 行に 1 つ、「名前: 値」の形で入力してください。
 プロバイダー設定でモデルサービスを設定してから更新してください。
 接続
 アドレス
@@ -19165,6 +19209,7 @@ Kaji 测试
 搜索对话，或用 provider:、file:、in:title、after:3d 筛选…
 输入关键词以搜索历史对话。
 没有匹配的对话。
+已归档的对话
 标题
 消息
 工具
@@ -20101,6 +20146,8 @@ Pull Request
 检查更新
 诊断
 移除
+添加模型
+模型 ID
 在选择器中显示的模型
 复制
 ACP 智能体
@@ -20795,6 +20842,8 @@ SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置
 允许会话通过 browser_* MCP 工具打开、读取和操作浏览器标签页
 用量上限重置后自动继续
 Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续
+归档已完成的对话
+改动尚未提交、推送或合并的对话会保留。归档后的对话仍可在对话搜索中找到。
 把失败的检查交给会话
 会话创建的 Pull Request 检查失败时，会话自动开始修复，最多连续三次
 自动发送审查结果
@@ -20842,6 +20891,8 @@ Kaji 自带同名技能
 已在此主机上修改；要重新安装，请先移除
 仓库中有另一个同名技能
 文件过多或过大
+此对话已归档
+恢复
 没有可归档的会话
 调整消息顺序
 移到队首
@@ -22693,6 +22744,9 @@ Token
 API key
 留空则沿用已保存的 key
 请输入这个服务的 key
+请求头
+名称: 值
+每行写一个请求头，格式为 名称: 值。
 请先在提供商设置里配置模型服务，然后刷新。
 连接
 地址
@@ -23010,6 +23064,7 @@ func init() {
 		i18n.MessageSpec{Key: "profileApplied", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "profileAppliedToSession", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pushTestSent", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "searchChatsUnasked", Params: []i18n.Param{{Name: "computers", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "searchChatsWarnUnknownField", Params: []i18n.Param{{Name: "token", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "searchChatsWarnInvalid", Params: []i18n.Param{{Name: "token", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionFilesOlder", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
@@ -23118,6 +23173,7 @@ func init() {
 		i18n.MessageSpec{Key: "agentUpdatesBusy", Params: []i18n.Param{{Name: "names", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerUpdateAvailable", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerBasedOn", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "providerModelRemove", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "trackTasksProgress", Params: []i18n.Param{{Name: "completed", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "backgroundWorkPill", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "subagentsPill", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -24019,6 +24075,9 @@ func Supply(lang string, t Translation) {
 	if t.PushTestSent != nil {
 		s.PushTestSent = t.PushTestSent
 	}
+	if t.SearchChatsUnasked != nil {
+		s.SearchChatsUnasked = t.SearchChatsUnasked
+	}
 	if t.SearchChatsWarnUnknownField != nil {
 		s.SearchChatsWarnUnknownField = t.SearchChatsWarnUnknownField
 	}
@@ -24342,6 +24401,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ProviderBasedOn != nil {
 		s.ProviderBasedOn = t.ProviderBasedOn
+	}
+	if t.ProviderModelRemove != nil {
+		s.ProviderModelRemove = t.ProviderModelRemove
 	}
 	if t.TrackTasksProgress != nil {
 		s.TrackTasksProgress = t.TrackTasksProgress
@@ -36719,6 +36781,60 @@ func SearchChatsNoMatches(cx *core.Scope) string { return textFor(cx, textSearch
 // SearchChatsNoMatches is the package's SearchChatsNoMatches in the language of msgs.
 func (msgs Messages) SearchChatsNoMatches() string { return msgs.text(textSearchChatsNoMatches) }
 
+// SearchChatsUnasked says "Not searched: {computers}"
+// in the language the app shows under cx.
+func SearchChatsUnasked(cx *core.Scope, computers string) string {
+	return For(cx).SearchChatsUnasked(computers)
+}
+
+// SearchChatsUnasked is the package's SearchChatsUnasked in the language of msgs.
+func (msgs Messages) SearchChatsUnasked(computers string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SearchChatsUnasked(computers))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "searchChatsUnasked", computers); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SearchChatsUnasked; f != nil {
+					return f(computers)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "searchChatsUnasked", computers); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SearchChatsUnasked; f != nil {
+					return f(computers)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Not searched: " + msgs.arg(computers)
+		case "ja":
+			return "検索できなかったコンピューター: " + computers
+		case "zh-Hans":
+			return "未能搜索：" + computers
+		}
+	}
+}
+
+// SearchChatsArchived says "Archived conversations"
+// in the language the app shows under cx.
+func SearchChatsArchived(cx *core.Scope) string { return textFor(cx, textSearchChatsArchived) }
+
+// SearchChatsArchived is the package's SearchChatsArchived in the language of msgs.
+func (msgs Messages) SearchChatsArchived() string { return msgs.text(textSearchChatsArchived) }
+
 // SearchChatsKindTitle says "Title"
 // in the language the app shows under cx.
 func SearchChatsKindTitle(cx *core.Scope) string { return textFor(cx, textSearchChatsKindTitle) }
@@ -49087,6 +49203,67 @@ func ProviderRemove(cx *core.Scope) string { return textFor(cx, textProviderRemo
 
 // ProviderRemove is the package's ProviderRemove in the language of msgs.
 func (msgs Messages) ProviderRemove() string { return msgs.text(textProviderRemove) }
+
+// ProviderModelAdd says "Add a model"
+// in the language the app shows under cx.
+func ProviderModelAdd(cx *core.Scope) string { return textFor(cx, textProviderModelAdd) }
+
+// ProviderModelAdd is the package's ProviderModelAdd in the language of msgs.
+func (msgs Messages) ProviderModelAdd() string { return msgs.text(textProviderModelAdd) }
+
+// ProviderModelId says "Model ID"
+// in the language the app shows under cx.
+func ProviderModelId(cx *core.Scope) string { return textFor(cx, textProviderModelId) }
+
+// ProviderModelId is the package's ProviderModelId in the language of msgs.
+func (msgs Messages) ProviderModelId() string { return msgs.text(textProviderModelId) }
+
+// ProviderModelRemove says "Remove {name}"
+// in the language the app shows under cx.
+func ProviderModelRemove(cx *core.Scope, name string) string {
+	return For(cx).ProviderModelRemove(name)
+}
+
+// ProviderModelRemove is the package's ProviderModelRemove in the language of msgs.
+func (msgs Messages) ProviderModelRemove(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderModelRemove(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "providerModelRemove", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProviderModelRemove; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "providerModelRemove", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProviderModelRemove; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Remove " + msgs.arg(name)
+		case "ja":
+			return name + " を削除"
+		case "zh-Hans":
+			return "移除 " + name
+		}
+	}
+}
 
 // ProviderShownModels says "Models shown in pickers"
 // in the language the app shows under cx.
@@ -62743,6 +62920,24 @@ func (msgs Messages) SettingsUsageLimitAutoResumeDetail() string {
 	return msgs.text(textSettingsUsageLimitAutoResumeDetail)
 }
 
+// SettingsArchiveFinished says "Archive finished conversations"
+// in the language the app shows under cx.
+func SettingsArchiveFinished(cx *core.Scope) string { return textFor(cx, textSettingsArchiveFinished) }
+
+// SettingsArchiveFinished is the package's SettingsArchiveFinished in the language of msgs.
+func (msgs Messages) SettingsArchiveFinished() string { return msgs.text(textSettingsArchiveFinished) }
+
+// SettingsArchiveFinishedDetail says "A conversation stays while its work is not committed, pushed or merged. The chat search also finds archived ones."
+// in the language the app shows under cx.
+func SettingsArchiveFinishedDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsArchiveFinishedDetail)
+}
+
+// SettingsArchiveFinishedDetail is the package's SettingsArchiveFinishedDetail in the language of msgs.
+func (msgs Messages) SettingsArchiveFinishedDetail() string {
+	return msgs.text(textSettingsArchiveFinishedDetail)
+}
+
 // SettingsFailedChecks says "Send failed checks to the session"
 // in the language the app shows under cx.
 func SettingsFailedChecks(cx *core.Scope) string { return textFor(cx, textSettingsFailedChecks) }
@@ -63621,6 +63816,20 @@ func SkillsRepoProblemTooLarge(cx *core.Scope) string {
 func (msgs Messages) SkillsRepoProblemTooLarge() string {
 	return msgs.text(textSkillsRepoProblemTooLarge)
 }
+
+// SessionIsArchived says "This conversation is archived"
+// in the language the app shows under cx.
+func SessionIsArchived(cx *core.Scope) string { return textFor(cx, textSessionIsArchived) }
+
+// SessionIsArchived is the package's SessionIsArchived in the language of msgs.
+func (msgs Messages) SessionIsArchived() string { return msgs.text(textSessionIsArchived) }
+
+// SessionRestore says "Restore"
+// in the language the app shows under cx.
+func SessionRestore(cx *core.Scope) string { return textFor(cx, textSessionRestore) }
+
+// SessionRestore is the package's SessionRestore in the language of msgs.
+func (msgs Messages) SessionRestore() string { return msgs.text(textSessionRestore) }
 
 // SessionArchivedToast says "Archived {title}"
 // in the language the app shows under cx.
@@ -90933,6 +91142,35 @@ func KajiAgentServiceKeyAgain(cx *core.Scope) string {
 // KajiAgentServiceKeyAgain is the package's KajiAgentServiceKeyAgain in the language of msgs.
 func (msgs Messages) KajiAgentServiceKeyAgain() string {
 	return msgs.text(textKajiAgentServiceKeyAgain)
+}
+
+// KajiAgentServiceHeaders says "Request headers"
+// in the language the app shows under cx.
+func KajiAgentServiceHeaders(cx *core.Scope) string { return textFor(cx, textKajiAgentServiceHeaders) }
+
+// KajiAgentServiceHeaders is the package's KajiAgentServiceHeaders in the language of msgs.
+func (msgs Messages) KajiAgentServiceHeaders() string { return msgs.text(textKajiAgentServiceHeaders) }
+
+// KajiAgentServiceHeadersForm says "Name: value"
+// in the language the app shows under cx.
+func KajiAgentServiceHeadersForm(cx *core.Scope) string {
+	return textFor(cx, textKajiAgentServiceHeadersForm)
+}
+
+// KajiAgentServiceHeadersForm is the package's KajiAgentServiceHeadersForm in the language of msgs.
+func (msgs Messages) KajiAgentServiceHeadersForm() string {
+	return msgs.text(textKajiAgentServiceHeadersForm)
+}
+
+// KajiAgentServiceHeadersWrong says "Write each request header on a line of its own, as Name: value."
+// in the language the app shows under cx.
+func KajiAgentServiceHeadersWrong(cx *core.Scope) string {
+	return textFor(cx, textKajiAgentServiceHeadersWrong)
+}
+
+// KajiAgentServiceHeadersWrong is the package's KajiAgentServiceHeadersWrong in the language of msgs.
+func (msgs Messages) KajiAgentServiceHeadersWrong() string {
+	return msgs.text(textKajiAgentServiceHeadersWrong)
 }
 
 // ShellAgentNoService says "Set up a model service in Provider settings, then refresh."

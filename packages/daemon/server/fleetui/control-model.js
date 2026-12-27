@@ -126,12 +126,34 @@ export function controlModel(data, t, language) {
   };
 }
 
+// Each row belongs to one segment. A running session that asks for input
+// remains running here, but also matches the separate needs-input filter.
+export function workState(row) {
+  if (row.finished) return "finished";
+  if (row.old) return "stale";
+  if (row.state === "running" || row.state === "failed") return row.state;
+  if (["needs_input", "waiting", "waiting_input", "waiting_reset"].includes(row.state)) return "waiting";
+  return "other";
+}
+
+export const segments = ["running", "waiting", "failed", "finished", "stale", "other"];
+
+export function breakdown(rows, host) {
+  const counts = Object.fromEntries(segments.map(k => [k, 0]));
+  for (const row of rows) if (host === null || host === row.host) counts[workState(row)]++;
+  return counts;
+}
+
+export function watchlist(model, pins) {
+  return [model.sessions, model.tasks, model.ledger].flatMap(list => list.filter(row => pins.has(row.key)));
+}
+
 function matchesState(row, filter) {
   if (filter === "all") return true;
   if (filter === "attention") return row.attention;
   if (filter === "stuck") return row.stuck;
   if (filter === "late") return row.late;
-  if (filter === "finished") return row.finished;
+  if (segments.includes(filter)) return workState(row) === filter;
   if (row.old) return false;
   // A session can ask for an answer while it is still running.
   return row.state === filter || (filter === "needs_input" && row.needsAnswer);
@@ -176,4 +198,49 @@ export function lookupCommand(row) {
 
 export function pullRequestURL(value) {
   return /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\/?$/.test(value) ? value : "";
+}
+
+// A watch baseline is local to the page. Never retain titles, requests,
+// identifiers from other rows or the free text that grows with the wait age.
+function checkpoint(row) {
+  return {
+    state: row.state, old: !!row.old, percent: row.percent, phase: row.phase,
+    late: !!(row.late || row.overdueTask), stuck: !!row.stuck, answer: !!row.needsAnswer,
+    tests: row.tests?.failed, checks: row.prs?.at(-1)?.checks,
+  };
+}
+
+export function watchChanges() {
+  const seen = new Map();
+  function mark(rows) {
+    for (const row of rows) seen.set(row.key, checkpoint(row));
+  }
+  function compare(rows, pins, t) {
+    for (const key of seen.keys()) if (!pins.has(key)) seen.delete(key);
+    const changes = new Map();
+    for (const row of rows) {
+      const before = seen.get(row.key);
+      if (!before) { mark([row]); continue; }
+      const now = checkpoint(row), parts = [];
+      const delta = (key, format, prefix = "") => {
+        if (before[key] === now[key]) return;
+        const text = v => v == null ? "–" : format(v);
+        parts.push(prefix + text(before[key]) + " → " + text(now[key]));
+      };
+      delta("old", v => v ? t.offline : t.online);
+      if (!now.old && !before.old) {
+        delta("state", v => label(t.work.states, v));
+        delta("percent", v => v + "%");
+        delta("phase", v => label(t.work.phases, v));
+        delta("tests", String, t.panel.testFailures + " ");
+        delta("checks", v => ({ passed: t.panel.passed, failed: t.work.states.failed, pending: t.work.states.waiting })[v] || v, "PR ");
+        if (before.late !== now.late) parts.push(now.late ? t.panel.late : t.panel.noLongerLate);
+        if (before.answer !== now.answer && before.state === now.state) parts.push(now.answer ? t.work.states.needs_input : t.panel.answered);
+        if (!before.stuck && now.stuck) parts.push(t.panel.stuck);
+      }
+      if (parts.length) changes.set(row.key, parts.join(" · "));
+    }
+    return changes;
+  }
+  return { mark, compare };
 }

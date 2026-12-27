@@ -461,7 +461,8 @@ type AppState struct {
 	unsent                    *core.Signal[map[string]Unsent] // messages the daemon did not take, by the field they go back to (see ReturnUnsent)
 	ChatSearchOpen            *core.Signal[bool]
 	ChatSearchQuery           *core.Signal[string]
-	ChatSearchResults         *core.Signal[[]protocol.ChatSearchMatch]
+	chatSearch                int // counts the searches, so that late answers to an older one are dropped
+	ChatSearchResults         *core.Signal[[]ChatMatch]
 	PaneFindOpen              *core.Signal[bool]
 	PaneFindQuery             *core.Signal[string]
 	EditorReveal              *core.Signal[EditorReveal]
@@ -481,8 +482,10 @@ type AppState struct {
 	// ProviderDetails is the agent whose details Settings shows, "" for none.
 	ProviderDetails *core.Signal[string]
 	signIns         *core.Signal[map[string]signInCheck]
-	// ChatSearching is on while the host has not answered the current query.
+	// ChatSearching is on while a computer has not answered the current query.
 	ChatSearching *core.Signal[bool]
+	// ChatSearchUnasked names the computers whose conversations the current query did not reach.
+	ChatSearchUnasked *core.Signal[[]string]
 	// UsageOpen shows the Usage dialog over the current destination.
 	UsageOpen           *core.Signal[bool]
 	VoiceOverlayOpen    *core.Signal[bool]
@@ -821,8 +824,9 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		unsent:               core.NewSignalFunc(cx, map[string]Unsent(nil), nil),
 		ChatSearchOpen:       core.NewSignal(cx, false),
 		ChatSearchQuery:      core.NewSignal(cx, ""),
-		ChatSearchResults:    core.NewSignalFunc(cx, []protocol.ChatSearchMatch(nil), nil),
+		ChatSearchResults:    core.NewSignalFunc(cx, []ChatMatch(nil), nil),
 		ChatSearching:        core.NewSignal(cx, false),
+		ChatSearchUnasked:    core.NewSignalFunc(cx, []string(nil), slices.Equal[[]string]),
 		PaneFindOpen:         core.NewSignal(cx, false),
 		PaneFindQuery:        core.NewSignal(cx, ""),
 		EditorReveal:         core.NewSignal(cx, EditorReveal{}),
@@ -1880,6 +1884,16 @@ func (s *AppState) SelectedSession() *protocol.SessionSnapshot {
 	return nil
 }
 
+// SelectedSessionArchived reports whether the session on screen is archived (tracked). Its workspace's own notice says it for a session archived along with that.
+func (s *AppState) SelectedSessionArchived() bool {
+	a := s.SelectedSession()
+	if a == nil || !a.Archived {
+		return false
+	}
+	ws := s.SelectedWorkspace()
+	return ws == nil || !ws.Archived
+}
+
 // ProjectName returns the name of project id on the active host, "" for none (tracked).
 func (s *AppState) ProjectName(id string) string {
 	if id == "" {
@@ -2376,6 +2390,9 @@ func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 	attachments := append([]protocol.SessionAttachment(nil), s.PendingAttachments.GetUntracked()...)
 	s.ComposerDraft.Set("")
 	s.PendingAttachments.Set(nil)
+	if a := s.sessionUntracked(s.SelectedSessionID.GetUntracked()); a != nil && a.Archived && how != sendToNew {
+		s.unarchive(s.ActiveHostID.GetUntracked(), a.ID, nil)
+	}
 	s.dispatchComposer(text, attachments, how)
 }
 

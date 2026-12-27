@@ -196,3 +196,11 @@ func TestRunPreRunWithAProcessLeftBehind(t *testing.T) {
 		t.Fatalf("result = %+v, %q", res, reason)
 	}
 }
+
+// TestRunCheckWithAProcessLeftBehind is the same for a check.
+func TestRunCheckWithAProcessLeftBehind(t *testing.T) {
+	code, output := RunCheck(context.Background(), "sleep 6 & echo ready", t.TempDir(), nil, time.Minute, 1000)
+	if code != 0 || strings.TrimSpace(output) != "ready" {
+		t.Fatalf("exit code %d, output %q", code, output)
+	}
+}

@@ -56,7 +56,9 @@ export function createInspector(navigate, togglePin) {
   const close = button("close", () => dialog.close(), icon("close").el);
   const pin = button("pin", () => togglePin(key), icon("pin").el, pinText);
   const head = el("div", "inspect-head", header, pin, close);
-  const panel = el("aside", "inspect", head, content), dock = el("div", "dock", panel);
+  const warning = el("p", "sheet-warning");
+  warning.hidden = true;
+  const panel = el("aside", "inspect", head, warning, content), dock = el("div", "dock", panel);
   const mobile = matchMedia("(max-width: 1000px)");
   function arrange() {
     if (mobile.matches) dialog.append(panel);
@@ -71,6 +73,10 @@ export function createInspector(navigate, togglePin) {
   dialog.addEventListener("click", e => { if (e.target === dialog) dialog.close(); });
   return {
     dock, dialog,
+    warn(message) {
+      say(warning, message);
+      warning.hidden = !message;
+    },
     dispose() { events.abort(); dialog.close(); },
     show() { if (mobile.matches && !dialog.open) dialog.showModal(); },
     update(row, model, texts, pins) {

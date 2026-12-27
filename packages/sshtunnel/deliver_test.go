@@ -149,6 +149,42 @@ func TestRunDeliveredLetsTheHostDownload(t *testing.T) {
 	})
 }
 
+// Other users of the host see the arguments of its programs, and the address may be signed.
+func TestDownloadAddressIsNoArgument(t *testing.T) {
+	content := []byte("#!/bin/sh\necho \"ran $*\"\nexit 0\n")
+	path := filepath.Join(t.TempDir(), "kaji")
+	if err := os.WriteFile(path, content, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(content)
+	bin := LocalBinary{Path: path, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(content))}
+	link := func(context.Context) (string, error) { return "https://builds.example/kaji?sig=abc", nil }
+	for name, wget := range map[string]string{
+		"GNU":     `[ "$1" = --version ] && exit 0; while [ $# -gt 0 ]; do [ "$1" = -O ] && out=$2; shift; done; [ "$(cat)" = "https://builds.example/kaji?sig=abc" ] && cat "$BUILD" >"$out"`,
+		"BusyBox": `case "$*" in *--version*|*"-i "*) exit 1;; esac; while [ $# -gt 0 ]; do [ "$1" = -O ] && out=$2; shift; done; cat "$BUILD" >"$out"`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			setupFakeSSH(t)
+			onlyTools(t)
+			seen := filepath.Join(t.TempDir(), "seen")
+			t.Setenv("SEEN", seen)
+			t.Setenv("BUILD", path)
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "wget"), []byte("#!/bin/sh\necho \"$*\" >>\"$SEEN\"\n"+wget+"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			out, err := RunDelivered(t.Context(), Target{Host: "box"}, bin, "", "build", link, "apply")
+			if err != nil || !strings.HasSuffix(out, " apply\n") {
+				t.Errorf("%q, %v", out, err)
+			}
+			if args, err := os.ReadFile(seen); err != nil || strings.Contains(string(args), "sig=") {
+				t.Errorf("arguments of wget: %s, %v", args, err)
+			}
+		})
+	}
+}
+
 // onlyTools leaves the fake ssh, what deliver.sh always needs, and extra on the PATH.
 func onlyTools(t *testing.T, extra ...string) {
 	t.Helper()

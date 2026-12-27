@@ -359,9 +359,11 @@ func acpSelectionCalls(st *acpSessionState, providerSessionID string, req TurnRe
 	return calls
 }
 
+// parseACPPromptUsage reads the token counts in the answer to a prompt. The protocol counts cached input within inputTokens, so that inputTokens and outputTokens add up to totalTokens, as Gemini CLI does; OpenCode and older adapters send it beside them and add it to the total.
 func parseACPPromptUsage(raw json.RawMessage) *protocol.SessionUsage {
 	var resp struct {
 		Usage *struct {
+			TotalTokens       int `json:"totalTokens"`
 			InputTokens       int `json:"inputTokens"`
 			OutputTokens      int `json:"outputTokens"`
 			CachedReadTokens  int `json:"cachedReadTokens"`
@@ -371,7 +373,12 @@ func parseACPPromptUsage(raw json.RawMessage) *protocol.SessionUsage {
 	if json.Unmarshal(raw, &resp) != nil || resp.Usage == nil {
 		return nil
 	}
-	return &protocol.SessionUsage{InputTokens: resp.Usage.InputTokens + resp.Usage.CachedWriteTokens, OutputTokens: resp.Usage.OutputTokens, CachedInputTokens: resp.Usage.CachedReadTokens}
+	u := resp.Usage
+	usage := &protocol.SessionUsage{InputTokens: u.InputTokens + u.CachedWriteTokens, OutputTokens: u.OutputTokens, CachedInputTokens: u.CachedReadTokens}
+	if cached := u.CachedReadTokens + u.CachedWriteTokens; cached <= u.InputTokens && (u.TotalTokens == 0 || u.TotalTokens == u.InputTokens+u.OutputTokens) {
+		usage.InputTokens = u.InputTokens - u.CachedReadTokens
+	}
+	return usage
 }
 
 // handleACPSessionUpdate handles the session-level updates: available commands, current mode, config options, context usage and session info.

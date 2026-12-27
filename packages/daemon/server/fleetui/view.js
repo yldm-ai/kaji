@@ -191,7 +191,7 @@ export function createOverview(control, select) {
       route.hidden = control || !s.hosts;
       if (control) return;
       text(label, t.nextTask);
-      text(next, s.next || t.nowhere);
+      text(next, s.next || (s.slots > 0 ? t.unassigned : t.nowhere));
       text(room, s.nextRoom);
       text(why, s.why);
       route.classList.toggle("fixed", !s.why);

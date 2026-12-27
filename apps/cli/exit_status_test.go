@@ -68,12 +68,14 @@ func TestDaemonLogsRefusesToFollowWhatItCannot(t *testing.T) {
 }
 
 func TestGroupMessagesShowLocalTime(t *testing.T) {
-	defer func(loc *time.Location) { time.Local = loc }(time.Local)
-	time.Local = time.FixedZone("JST", 9*60*60)
+	// The daemon's clock is in another zone than this computer's, whichever that is. Changing time.Local instead would race with the connections of earlier tests.
+	at := time.Date(2026, 3, 1, 1, 30, 0, 0, time.UTC).Local()
+	_, offset := at.Zone()
+	sent := at.In(time.FixedZone("", offset-3*60*60))
 	addr := startScriptedDaemon(t, "", map[string]any{
-		protocol.MsgBotGroupMessagesReq: map[string]any{"messages": []protocol.BotGroupMessage{{SenderName: "Mika", Content: "hi", CreatedAt: time.Date(2026, 3, 1, 1, 30, 0, 0, time.UTC)}}},
+		protocol.MsgBotGroupMessagesReq: map[string]any{"messages": []protocol.BotGroupMessage{{SenderName: "Mika", Content: "hi", CreatedAt: sent}}},
 	})
-	if out, err := runCLI(t, "--host", addr, "-o", "table", "bot", "group", "messages", "g-1"); err != nil || !strings.Contains(out, "[10:30AM] Mika: hi") {
+	if out, err := runCLI(t, "--host", addr, "-o", "table", "bot", "group", "messages", "g-1"); err != nil || !strings.Contains(out, "["+at.Format(time.Kitchen)+"] Mika: hi") {
 		t.Errorf("messages = %q, %v", out, err)
 	}
 }
