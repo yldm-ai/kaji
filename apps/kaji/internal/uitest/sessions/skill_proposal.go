@@ -98,6 +98,6 @@ func SkillProposal(t *testing.T) {
 	app.Screenshot("skill-proposal/settings")
 	app.Press("id:repository-skill-remove-our-release-notes")
 	app.WaitFor("id:repository-skill-remove-dialog", 3*time.Second)
-	app.Press("id:repository-skill-remove")
+	app.Press("id:repository-skill-remove-go")
 	app.WaitForGone("id:repository-skill-our-release-notes", 5*time.Second)
 }
