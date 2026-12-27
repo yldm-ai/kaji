@@ -272,8 +272,7 @@ func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal
 // workbenchHeader starts Kaji Desktop's list with a new task. The search is in the window's title bar.
 func workbenchHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal[bool]) core.Node {
 	colors := ui.ColorsOf(cx)
-	ink := func() core.Color { return colors.Now().AccentText }
-	label := theme.Textf(func() string { return locales.NewWorkspace(cx) }, 13, ui.Semibold, ink)
+	label := theme.Textf(func() string { return locales.NewWorkspace(cx) }, 13, ui.Semibold, colors.OnAccent)
 	label.MaxLines, label.Style.FlexShrink, label.Style.MinWidth = 1, core.Shrink(1), core.Pt(0)
 	return core.View{TestID: "sidebar-header",
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Edges{Top: 14, Right: 12, Bottom: 10, Left: 12}, FlexShrink: core.NoShrink},
@@ -281,7 +280,7 @@ func workbenchHeader(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 			motion.Button{TestID: "sidebar-new", LabelFunc: func() string { return locales.NewWorkspace(cx) }, Tooltip: core.Text{ContentFunc: shortcuts.Tooltip(cx, app, "workspace.new")}, OnPress: func(core.PressEvent) { app.Home.Show(true) },
 				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 7, Height: core.Pt(34), FlexGrow: 1, MinWidth: core.Pt(0), CornerRadius: 8},
 				StyleFunc: theme.Filled(colors.Accent),
-				Children:  []core.Node{theme.Icon(lucide.Plus, 16, ink), label}},
+				Children:  []core.Node{theme.Icon(lucide.Plus, 16, colors.OnAccent), label}},
 			ui.Tooltip{TextFunc: func() string { return locales.ShellSidebarView(cx) }, Trigger: listOptions(cx, app, filterShown)},
 		}}
 }
