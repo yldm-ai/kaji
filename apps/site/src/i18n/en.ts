@@ -23,8 +23,7 @@ export const en = {
     },
     download: {
       title: "Download Kaji for macOS and Linux",
-      description:
-        "Get the latest Kaji desktop app for macOS, the background service for Linux and the standalone command line tool.",
+      description: "Get the latest Kaji and Kaji Studio for macOS and Linux, and the standalone command line tool.",
     },
     privacy: {
       title: "Privacy of Kaji for iPhone and iPad",
@@ -65,7 +64,7 @@ export const en = {
       lead: "Kaji puts Claude Code, Codex, OpenCode and dozens of other agents in one desktop app. They can hand work to each other, and you can see what every turn changed.",
       download: "Download for {platform}",
       downloadAny: "Download Kaji",
-      platforms: "Desktop app for macOS. Agents also run on Linux.",
+      platforms: "For macOS and Linux.",
       imageAlt: "A Kaji workspace with an agent chat, project files and the tool bar",
     },
     agents: {
@@ -297,16 +296,19 @@ export const en = {
     macos: { name: "macOS", requires: "Apple silicon, macOS 13 or later" },
     linux: {
       name: "Linux",
-      requires: "Background service, no desktop app",
-      note: "Your agents run on the Linux computer. Open it from Kaji on a Mac over SSH or Tailscale.",
+      requires: "64-bit x86 or ARM, GTK 4.14 or later (Ubuntu 24.04, Debian 13)",
     },
     formats: {
       dmg: "Disk image",
-      x64: "64-bit x86",
-      arm64: "64-bit ARM",
+      debX64: "deb, x86",
+      debArm64: "deb, ARM",
+      appImageX64: "AppImage, x86",
+      appImageArm64: "AppImage, ARM",
     },
+    studio: "Kaji Studio",
+    studioText: "The 3D world your agents work in. An app of its own that opens from Kaji.",
     terminal: "Install from a terminal",
-    terminalLinux: "Linux",
+    terminalLinux: "Linux without a desktop",
     cli: "Only the command line tool",
     cliText: "One file for servers and scripts. The desktop app already includes it.",
     phone: "Phones",
