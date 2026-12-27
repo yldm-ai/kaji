@@ -484,7 +484,8 @@ func Start(opts Options) (*Daemon, error) {
 	d.plugins.SeedBuiltins()
 	d.plugins.SyncProviders(d.providers(), cfgMgr.Config())
 	d.registerOptionProviders(d.providers())
-	d.usage.SetPluginFilter(d.plugins.IsEnabled)
+	// A rehearsal or a demo runs only the built-in demo provider, so it reads the usage of no account signed in on this computer.
+	d.usage.SetPluginFilter(func(id string) bool { return !opts.StudioPractice && d.plugins.IsEnabled(id) })
 	if settings, err := d.plugins.GetSettings("cloudflared-tunnel"); err == nil {
 		if bp, _ := settings["binaryPath"].(string); bp != "" {
 			d.tunnels.SetBinaryPath("cloudflared", bp)
@@ -506,6 +507,7 @@ func Start(opts Options) (*Daemon, error) {
 	am.SetWorkspaceFolders(d.workspaceFolders)
 	d.files.SetExtraDirs(d.extraDirsOf)
 	am.SetSharedMcpServers(d.sharedMcpServers)
+	am.SetSharedMcpProblems(d.sharedMcpProblems)
 	am.SetWorktreeLister(d.git.ListWorktrees)
 	am.SetHandoffTokenBudget(func() int { return d.cfgMgr.Config().EffectiveHandoffTokenBudget() })
 	am.SetTurnStallMinutes(func() int { return cfgMgr.Config().TurnStallMinutes })
@@ -2867,7 +2869,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Cwd string `json:"cwd"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		list := d.providers().ListAllSessions(ctx, req.Cwd)
+		list := d.sessions.WithoutHeldSessions(d.providers().ListAllSessions(ctx, req.Cwd))
 		d.sendSessionReply(client, protocol.MsgFetchProviderSessionsResp, sm.RequestID, list, nil)
 
 	case protocol.MsgProvidersListReq:
@@ -3420,9 +3422,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		hooksWereEnabled := d.cfgMgr.Config().EnableTerminalAgentHooks
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			preserveEnvironments(&next, *c)
-			passHash, gc, webhook, center, pulls, rollout, clouds, pool, private := c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.PrivateHosts
+			passHash, gc, webhook, center, pulls, rollout, clouds, pool, private, approve := c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.PrivateHosts, c.AutoApprove
 			*c = next
-			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.PrivateHosts = passHash, gc, webhook, center, pulls, rollout, clouds, pool, private
+			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.PrivateHosts, c.AutoApprove = passHash, gc, webhook, center, pulls, rollout, clouds, pool, private, approve
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
 			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)

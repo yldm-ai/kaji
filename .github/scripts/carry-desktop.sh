@@ -12,7 +12,7 @@ folder=$2
 if [[ -n "$targets" ]]; then echo "\"$targets\" is not a desktop target of Kaji. Use macos_arm64 or \"\"." >&2; exit 1; fi
 
 # The app reads its installers from the signed list nsgo-update.yaml.
-patterns=('kaji-*-macos-arm64.dmg*' 'appcast-macos_arm64.xml*' 'install.sh' 'nsgo-update.yaml*')
+patterns=('kaji-[0-9]*-macos-arm64.dmg*' 'appcast-macos_arm64.xml*' 'install.sh' 'nsgo-update.yaml*')
 
 mkdir -p "$folder"
 # A connection to GitHub's storage sometimes slows to a crawl while a new one is fast, so curl gives up below 200 kB/s and goes on from there with a new one.
@@ -60,7 +60,7 @@ for pattern in "${patterns[@]}"; do
     exit 1
   fi
 done
-for file in "$folder"/kaji-*-macos-arm64.dmg; do
+for file in "$folder"/kaji-[0-9]*-macos-arm64.dmg; do
   name=${file##*/kaji-}
   echo "macOS ${name%-macos-arm64.dmg}"
 done

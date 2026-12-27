@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 
@@ -27,11 +28,28 @@ type DaemonServiceStatus struct {
 }
 
 func runBundledServiceCLI(ctx context.Context, args ...string) (DaemonServiceStatus, error) {
-	cli := localdaemon.BundledCLI()
+	out, err := runLocalCLI(ctx, localdaemon.BundledCLI(), "", args...)
+	if err != nil {
+		return DaemonServiceStatus{}, err
+	}
+	var st DaemonServiceStatus
+	if err := json.Unmarshal(out, &st); err != nil {
+		return DaemonServiceStatus{}, err
+	}
+	return st, nil
+}
+
+// runLocalCLI runs a kaji command for the local daemon and returns what it prints. A command that is canceled may clean up first.
+func runLocalCLI(ctx context.Context, cli, input string, args ...string) ([]byte, error) {
 	if cli == "" {
-		return DaemonServiceStatus{}, errors.New("bundled CLI not available")
+		return nil, errors.New("bundled CLI not available")
 	}
 	cmd := exec.CommandContext(ctx, cli, args...)
+	cmd.Stdin = strings.NewReader(input)
+	if runtime.GOOS != "windows" {
+		cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+		cmd.WaitDelay = 5 * time.Second
+	}
 	// Strip KAJI_HOST so --home and local daemon discovery never conflict with a user's remote host env var.
 	env := make([]string, 0, len(os.Environ()))
 	for _, kv := range os.Environ() {
@@ -52,13 +70,9 @@ func runBundledServiceCLI(ctx context.Context, args ...string) (DaemonServiceSta
 		if msg == "" {
 			msg = err.Error()
 		}
-		return DaemonServiceStatus{}, errors.New(msg)
+		return nil, errors.New(strings.TrimPrefix(msg, "Error: "))
 	}
-	var st DaemonServiceStatus
-	if err := json.Unmarshal(bytes.TrimSpace(stdout.Bytes()), &st); err != nil {
-		return DaemonServiceStatus{}, err
-	}
-	return st, nil
+	return bytes.TrimSpace(stdout.Bytes()), nil
 }
 
 func readDaemonServiceStatus() DaemonServiceStatus {
@@ -115,8 +129,10 @@ func (s *AppState) SetDaemonService(on bool) {
 		}
 		if err == nil {
 			s.mu.Lock()
+			previous := s.localDaemon
 			s.localDaemon = nil
 			s.mu.Unlock()
+			previous.Detach()
 		}
 		s.Scope.Post(func() {
 			lc.Service.Set(st)

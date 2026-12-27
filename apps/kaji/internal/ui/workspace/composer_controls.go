@@ -546,7 +546,7 @@ func allowedMenu(cx *core.Scope, app *state.AppState, choose func(func()) func()
 	}
 	name := func(cx *core.Scope, r protocol.PermissionRule) string {
 		if r.Command == "" {
-			return locales.PermissionRuleAny(cx, r.Tool)
+			return locales.PermissionRuleAny(cx, protocol.ToolLabel(r.Tool))
 		}
 		return strings.Join(strings.Fields(r.Command), " ")
 	}

@@ -42,6 +42,7 @@ const (
 	// maxHandoffAttachmentName bounds an attachment reference, so every image or file costs a small fixed amount however long its name; attachment data is never inlined.
 	maxHandoffAttachmentName = 80
 	maxHandoffErrorChars     = 500
+	maxHandoffQuestionChars  = 2000
 	maxWorkStateFiles        = 30
 	maxWorkStateCommands     = 20
 	// handoffMarkerReserve is kept free for the omission note while entries are selected.
@@ -111,7 +112,7 @@ func hasHandoffEntry(item protocol.TimelineItem) bool {
 		return hasNonSpace(item.Text)
 	case protocol.TimelineToolCall:
 		return true
-	case protocol.TimelineError:
+	case protocol.TimelineError, protocol.TimelineQuestion:
 		return hasNonSpace(item.Text)
 	case protocol.TimelineTurnInterrupted:
 		return true
@@ -704,6 +705,10 @@ func handoffEntryText(item protocol.TimelineItem) string {
 	case protocol.TimelineError:
 		if text := collapseSpaces(item.Text); text != "" {
 			return "[Error] " + truncateRunes(text, maxHandoffErrorChars)
+		}
+	case protocol.TimelineQuestion:
+		if text := strings.TrimSpace(item.Text); text != "" {
+			return "[Asked the user] " + truncateRunes(text, maxHandoffQuestionChars)
 		}
 	case protocol.TimelineTurnInterrupted:
 		return "[Interrupted] " + item.Text

@@ -1,0 +1,126 @@
+name: Publish Kaji Studio
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One release at a time, so an older one never finishes last and becomes the latest. A waiting release gives way to a newer one, which contains it.
+concurrency:
+  group: studio-release
+  cancel-in-progress: false
+
+# git waits forever for a download that stopped. With these it fails after 30 seconds below 1 kB/s, and actions/checkout then tries again.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 30
+
+jobs:
+  publish:
+    if: github.repository == 'yldm-ai/kaji' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: depot-macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.work
+          cache: false
+      - uses: ./.github/actions/private-modules
+        with:
+          voice-token: ${{ secrets.NSGO_VOICE_READ_TOKEN }}
+          office-token: ${{ secrets.NSGO_OFFICE_READ_TOKEN }}
+      - name: Select Studio and bundled backend versions
+        run: |
+          set -euo pipefail
+          version=$(.github/scripts/next-version.sh "$GITHUB_SHA" studio)
+          if [[ -z "$version" ]]; then
+            echo "::error::This commit has already been released as Studio."
+            exit 1
+          fi
+          echo "STUDIO_VERSION=$version" >> "$GITHUB_ENV"
+          backend=$(sed -nE 's/^version: *//p' apps/kaji/nsgo.yaml)
+          server=github.com/yldm-ai/kaji/packages/daemon/server
+          client=github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon
+          echo "KAJI_LDFLAGS=-X $client.backendVersion=$backend -X $server.Version=$backend -X $server.Channel=release -X $server.Commit=$GITHUB_SHA" >> "$GITHUB_ENV"
+          go build -o "$RUNNER_TEMP/nsgo" github.com/nsgo-dev/nsgo/cmd/nsgo
+      - name: Import the macOS signing certificate and the notary key
+        id: macos
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPSTORE_API_KEY_P8: ${{ secrets.APPSTORE_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          : "${MACOS_CERTIFICATE:?}" "${MACOS_CERTIFICATE_PASSWORD:?}" "${APPSTORE_API_KEY_P8:?}"
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          key="$RUNNER_TEMP/notary-key.p8"
+          echo "keychain=$keychain" >> "$GITHUB_OUTPUT"
+          echo "notary-key=$key" >> "$GITHUB_OUTPUT"
+          password=$(openssl rand -base64 24)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          # shellcheck disable=SC2046 # one argument per keychain path
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | xargs)
+          # codesign refuses a name that several certificates share, so it gets the fingerprint.
+          read -r fingerprint authority < <(security find-identity -v -p codesigning "$keychain" | sed -nE 's/^.* ([0-9A-F]{40}) "(Developer ID Application: [^"]+)".*/\1 \2/p' | head -1) || true
+          if [[ -z "$fingerprint" ]]; then
+            echo "::error::MACOS_CERTIFICATE holds no Developer ID Application identity."
+            exit 1
+          fi
+          echo "identity=$fingerprint" >> "$GITHUB_OUTPUT"
+          echo "authority=$authority" >> "$GITHUB_OUTPUT"
+          (umask 077 && printf '%s' "$APPSTORE_API_KEY_P8" | base64 --decode > "$key")
+      - name: Build and sign Studio with NSGo
+        env:
+          IDENTITY: ${{ steps.macos.outputs.identity }}
+          NSGO_NOTARY_KEY: ${{ steps.macos.outputs.notary-key }}
+          NSGO_NOTARY_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+          NSGO_NOTARY_ISSUER: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+          NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/nsgo" build -channel direct -version "$STUDIO_VERSION" -sign "$IDENTITY" -target macos_arm64 -ldflags "$KAJI_LDFLAGS" apps/kaji/studio
+          "$RUNNER_TEMP/nsgo" publish preflight updates -target macos_arm64 -channel direct -version "$STUDIO_VERSION" apps/kaji/studio
+      - name: Verify the app and publish only to the Studio feed
+        working-directory: apps/kaji/studio/dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apps=(*-macos_arm64/*.app)
+          [[ ${#apps[@]} == 1 ]]
+          codesign --verify --deep --strict --verbose=2 "${apps[0]}"
+          [[ $(plutil -extract CFBundleIdentifier raw "${apps[0]}/Contents/Info.plist") == ai.yldm.kaji.studio ]]
+          cd releases
+          installers=(*-macos-arm64.dmg)
+          [[ ${#installers[@]} == 1 ]]
+          xcrun stapler validate "${installers[0]}"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "${installers[0]}"
+          test -s nsgo-update.yaml
+          tag="studio-v$STUDIO_VERSION"
+          # A stable, separate asset URL keeps GitHub's latest release and the Desktop updater untouched.
+          if ! gh release view studio-feed >/dev/null; then
+            gh release create studio-feed --target "$GITHUB_SHA" --title "Kaji Studio updates" --prerelease --latest=false --notes "Signed update feed for Kaji Studio."
+          fi
+          gh release upload studio-feed "${installers[@]}" --clobber
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Kaji Studio $STUDIO_VERSION" --latest=false --generate-notes "${installers[@]}" nsgo-update.yaml
+          gh release upload studio-feed nsgo-update.yaml --clobber
+      - name: Remove the signing keychain and the notary key
+        if: always() && steps.macos.outputs.keychain != ''
+        env:
+          KEYCHAIN: ${{ steps.macos.outputs.keychain }}
+          NOTARY_KEY: ${{ steps.macos.outputs.notary-key }}
+        run: |
+          rm -f "$NOTARY_KEY" "$RUNNER_TEMP/certificate.p12"
+          security delete-keychain "$KEYCHAIN" || true

@@ -25,6 +25,9 @@ func (c *controlCenter) test(ctx context.Context, eventType string) (protocol.Co
 	}
 	ev := sampleEvent(eventType, time.Now().UTC())
 	ev.HostName = c.local.name
+	if ev.Session != nil {
+		ev.Needs = protocol.WithCommands(ev.Needs, ev.Session.ID, "")
+	}
 	start := time.Now()
 	sent, code, err := c.sender.Test(ctx, ev)
 	res := protocol.ControlTestResponse{Event: sent, Status: code, DurationMillis: time.Since(start).Milliseconds(), LeftOut: eventType != protocol.HookControlTest && !c.sender.Wants(eventType)}
@@ -54,7 +57,7 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 			ev.Needs = []protocol.ControlNeed{{SessionNeed: protocol.SessionNeed{Kind: protocol.NeedInput, Text: "A sample question?", Since: now}}}
 		case protocol.HookSessionPermission:
 			ev.State, ev.NeedsInputSince = protocol.HookStateNeedsInput, &now
-			ev.Needs = []protocol.ControlNeed{{SessionNeed: protocol.SessionNeed{Kind: protocol.NeedApproval, Text: "a sample command", Since: now}, RequestID: "request-sample"}}
+			ev.Needs = []protocol.ControlNeed{{SessionNeed: protocol.SessionNeed{Kind: protocol.NeedApproval, Text: "Bash: a sample command", Since: now}, RequestID: "request-sample", Request: &protocol.ControlRequest{Tool: "Bash", Description: "A sample request", Command: "a sample command", Directory: "/sample/app"}}}
 		case protocol.HookSessionAnswered:
 			ev.State, ev.Answer = protocol.HookStateNeedsInput, protocol.RoutineAnswer
 			ev.Needs = []protocol.ControlNeed{{SessionNeed: protocol.SessionNeed{Kind: protocol.NeedApproval, Text: "Should I push the branch and open a pull request?", Since: now, Routine: true}}}

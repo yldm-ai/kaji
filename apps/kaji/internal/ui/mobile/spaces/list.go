@@ -627,7 +627,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 				status = stateWord()
 			}
 			parts := []string{title(), status}
-			for _, s := range []string{branch(), item().Comment} {
+			for _, s := range []string{branch(), sidebar.UnmergedText(cx, item()), item().Comment} {
 				if s != "" {
 					parts = append(parts, s)
 				}
@@ -755,6 +755,7 @@ func phoneRowEnd(cx *core.Scope, app *state.AppState, item func() protocol.Works
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, Margin: core.Edges{Left: 8}, FlexShrink: core.NoShrink}, Children: []core.Node{
 		icon(func() bool { return app.Shell.SidebarShowSource.Get() && provenance() != protocol.ProvenanceUser }, func() *core.SVG { return sidebar.ProvenanceIcon(provenance())() }),
 		icon(func() bool { return item().IsMuted(time.Now()) }, lucide.BellOff),
+		icon(func() bool { st := item().CheckoutStatus; return st != nil && st.Unmerged > 0 && !item().Archived }, lucide.GitMerge),
 		count("+", func(st *protocol.CheckoutStatus) int { return st.Additions }, colors.AddText),
 		count("−", func(st *protocol.CheckoutStatus) int { return st.Deletions }, colors.DelText),
 	}}
