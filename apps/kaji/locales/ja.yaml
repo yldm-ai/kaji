@@ -3521,6 +3521,12 @@ providerDiagnostic:
   message: "診断"
 providerRemove:
   message: "削除"
+providerModelAdd:
+  message: "モデルを追加"
+providerModelId:
+  message: "モデル ID"
+providerModelRemove:
+  message: "{name} を削除"
 providerShownModels:
   message: "ピッカーに表示するモデル"
 actionCopy:

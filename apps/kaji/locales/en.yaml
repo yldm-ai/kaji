@@ -3623,6 +3623,12 @@ providerDiagnostic:
   message: "Diagnostics"
 providerRemove:
   message: "Remove"
+providerModelAdd:
+  message: "Add a model"
+providerModelId:
+  message: "Model ID"
+providerModelRemove:
+  message: "Remove {name}"
 providerShownModels:
   message: "Models shown in pickers"
 actionCopy:

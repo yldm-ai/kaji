@@ -103,6 +103,24 @@ func KajiAgentSetup(t *testing.T) {
 	app.Settle()
 	app.Screenshot("kaji-agent/headers")
 
+	// A model the service does not list.
+	app.ScrollIntoView("id:provider-model-id")
+	app.Type("id:provider-model-id", "studio-small")
+	if app.Enabled("id:provider-model-add") {
+		t.Fatal("a listed model can be added again")
+	}
+	app.Clear("id:provider-model-id")
+	app.Type("id:provider-model-id", "studio-preview")
+	app.Press("id:provider-model-add")
+	app.WaitFor("id:provider-model-studio-preview", 10*time.Second)
+	if app.Exists("id:provider-model-remove-studio-small") {
+		t.Fatal("a model of the service itself can be removed")
+	}
+	app.Settle()
+	app.Screenshot("kaji-agent/model-by-hand")
+	app.Press("id:provider-model-remove-studio-preview")
+	app.WaitForGone("id:provider-model-studio-preview", 10*time.Second)
+
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	cl := fixture.DialTestDaemon(t, d)

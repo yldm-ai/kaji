@@ -205,16 +205,23 @@ func (s kajiService) models(ctx context.Context) ([]protocol.AgentModelDefinitio
 		if label == "" {
 			label = m.ID
 		}
-		def := protocol.AgentModelDefinition{Provider: protocol.KajiAgentProviderID, ID: m.ID, Label: label, IsSelectable: true, IsDefault: len(out) == 0, DefaultThinkingOptionID: "medium"}
-		if spec, ok := builtin.LookupModelSpec("", m.ID); ok {
-			def.ContextWindowMaxTokens = int(spec.ContextWindow)
-		}
-		for _, e := range builtin.DefaultEfforts {
-			def.ThinkingOptions = append(def.ThinkingOptions, protocol.AgentSelectOption{ID: e, Label: strings.ToUpper(e[:1]) + e[1:], IsDefault: e == "medium"})
-		}
+		def, _ := (*KajiProvider)(nil).DescribeModel(m.ID)
+		def.Label, def.IsDefault = label, len(out) == 0
 		out = append(out, def)
 	}
 	return out, nil
+}
+
+// DescribeModel returns what is known of a model from its name alone, for one that the service does not list.
+func (*KajiProvider) DescribeModel(id string) (protocol.AgentModelDefinition, bool) {
+	def := protocol.AgentModelDefinition{Provider: protocol.KajiAgentProviderID, ID: id, Label: id, IsSelectable: true, DefaultThinkingOptionID: "medium"}
+	if spec, ok := builtin.LookupModelSpec("", id); ok {
+		def.ContextWindowMaxTokens = int(spec.ContextWindow)
+	}
+	for _, e := range builtin.DefaultEfforts {
+		def.ThinkingOptions = append(def.ThinkingOptions, protocol.AgentSelectOption{ID: e, Label: strings.ToUpper(e[:1]) + e[1:], IsDefault: e == "medium"})
+	}
+	return def, true
 }
 
 func (p *KajiProvider) FetchCatalog(ctx context.Context, launch LaunchOverride) (ProviderCatalog, error) {
