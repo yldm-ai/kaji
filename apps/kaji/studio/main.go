@@ -31,6 +31,7 @@ func main() {
 	if runtime.GOOS == "js" && debug.SetMemoryLimit(-1) > limit {
 		debug.SetMemoryLimit(limit)
 	}
+	importFromKaji()
 	nsgo.Run(func(app *core.Scope) {
 		uiserver.Start(app)
 		desktop.SetMainWindowFrame(app, state.SavedWindowFrame(app))

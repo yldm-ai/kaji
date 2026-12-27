@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // SessionLostError is a turn that did nothing because the agent no longer has the conversation it was asked to resume: its files were cleaned up, deleted or left on another machine. The caller starts a new conversation from Kaji's own history.
@@ -99,6 +100,18 @@ func matchesACPLoginText(s string) bool {
 		}
 	}
 	return false
+}
+
+// neverReopensKey in a handle's metadata says that the agent cannot reopen the conversation the handle names, nor any other.
+const neverReopensKey = "neverReopens"
+
+// NeverReopens reports whether handle comes from an agent that cannot reopen conversations, so that each turn needs the chat history.
+func NeverReopens(handle *protocol.SessionPersistenceHandle) bool {
+	if handle == nil {
+		return false
+	}
+	never, _ := handle.Metadata[neverReopensKey].(bool)
+	return never
 }
 
 // acpCanReload reports whether the agent said in its initialize answer that it can reopen a session.

@@ -49,11 +49,12 @@ func testSlot(cards []SlotCard) *AttentionSlotState {
 		SelectedSessionID: core.NewSignal(cx, "a"),
 		ComposerDraft:     core.NewSignal(cx, ""),
 		QuestionAnswers:   core.NewSignalFunc(cx, map[string]QuestionAnswer(nil), nil),
+		QuestionDrafts:    core.NewSignalFunc(cx, questionDraftMap(nil), nil),
 		Sessions:          core.NewSignalFunc(cx, []protocol.SessionSnapshot(nil), nil),
 		ServerInfo:        core.NewSignal(cx, protocol.ServerInfoPayload{}),
 		RemoteSessions:    core.NewSignalFunc(cx, map[string]RemoteHost(nil), nil),
 	}
-	sl := &AttentionSlotState{app: app, current: core.NewSignal(cx, ""), Next: core.NewSignal(cx, ""), Open: core.NewSignal(cx, false)}
+	sl := &AttentionSlotState{app: app, current: core.NewSignal(cx, ""), AtHand: core.NewSignal(cx, false), held: core.NewSignal(cx, ""), Next: core.NewSignal(cx, ""), Open: core.NewSignal(cx, false), aside: core.NewSignalFunc[map[string]bool](cx, nil, nil)}
 	sl.Cards = core.NewMemoFunc(cx, func() []SlotCard { return cards }, nil)
 	return sl
 }
@@ -75,6 +76,55 @@ func TestAttentionSlotStepWraps(t *testing.T) {
 	if testSlot([]SlotCard{{Key: "a"}}).Step(1) {
 		t.Fatal("one card has nothing to step to")
 	}
+}
+
+// A permission that arrives goes before a question, except for one that the user is about to answer, so an answer never goes to a card that took its place.
+func TestAttentionSlotKeepsTheCardAtHand(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	s := testSlot(nil).app
+	s.SelectedWorkspaceID, s.ActiveHostID = core.NewSignal(s.Scope, "ws"), core.NewSignal(s.Scope, "local")
+	s.Workspaces = core.NewSignalFunc(s.Scope, []protocol.Workspace(nil), nil)
+	s.Compaction = &CompactionState{HandoffOffer: core.NewSignal(s.Scope, "")}
+	sl := newAttentionSlotState(s.Scope, s)
+	question := protocol.SessionQuestionRequest{ID: "q", CreatedAt: t0, Questions: []protocol.SessionQuestionItem{{Header: "Database", Options: []protocol.SessionQuestionOption{{Label: "SQLite"}, {Label: "PostgreSQL"}}}}}
+	asked := []protocol.SessionQuestionRequest{question}
+	permission := func(id string, after time.Duration) protocol.SessionPermissionRequest {
+		return protocol.SessionPermissionRequest{ID: id, CreatedAt: t0.Add(after)}
+	}
+	sequence := int64(0)
+	wait := func(questions []protocol.SessionQuestionRequest, permissions ...protocol.SessionPermissionRequest) {
+		sequence++
+		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "ws", Sequence: sequence, PendingQuestions: questions, PendingPermissions: permissions}})
+	}
+	shows := func(want string) {
+		t.Helper()
+		if c, _, _ := sl.Current(); c.Key != want {
+			t.Errorf("shows %q, want %q", c.Key, want)
+		}
+	}
+	wait(asked)
+	wait(asked, permission("p1", time.Second))
+	shows("permission:p1")
+
+	// The pointer is over the question.
+	wait(asked)
+	sl.AtHand.Set(true)
+	wait(asked, permission("p1", time.Second))
+	shows("question:q")
+	wait(nil, permission("p1", time.Second))
+	shows("permission:p1")
+	wait(nil, permission("p0", -time.Second), permission("p1", time.Second))
+	shows("permission:p1")
+	sl.AtHand.Set(false)
+	shows("permission:p0")
+
+	// The answer is begun, also while the user looks something up elsewhere.
+	wait(asked)
+	s.PickQuestionOption(question, 0, "PostgreSQL")
+	wait(asked, permission("p1", time.Second))
+	shows("question:q")
+	sl.Step(1)
+	shows("permission:p1")
 }
 
 func TestAttentionSlotDenyWithReasonOnlyForPermissions(t *testing.T) {
@@ -106,6 +156,33 @@ func TestAttentionSlotDenyWithReasonOnlyForPermissions(t *testing.T) {
 	}
 }
 
+// A question that was put aside answers no key before it shows again, and the ones beside it stay as they are.
+func TestAQuestionPutAsideTakesNoAnswerUnseen(t *testing.T) {
+	q := protocol.SessionQuestionRequest{ID: "q", Kind: "question", Questions: []protocol.SessionQuestionItem{{Header: "Database", Options: []protocol.SessionQuestionOption{{Label: "SQLite"}, {Label: "PostgreSQL"}}}}}
+	sl := testSlot([]SlotCard{{Key: "question:q", Kind: SlotQuestion, Session: protocol.SessionSnapshot{ID: "a"}, Question: q}, {Key: "question:r", Kind: SlotQuestion}})
+	sl.app.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", PendingQuestions: []protocol.SessionQuestionRequest{q}}})
+	aside := func(key string) bool { return core.Untracked(sl.app.Scope, func() bool { return sl.Aside(key) }) }
+	offers := func() bool {
+		return core.Untracked(sl.app.Scope, func() bool { return sl.Offers("attention.deny") || sl.Offers("attention.option.1") })
+	}
+	if !offers() {
+		t.Fatal("a question on show can be declined")
+	}
+	for name, key := range map[string]func() bool{"a digit": func() bool { return sl.Option(1) }, "decline": sl.Deny, "approve": func() bool { return sl.Approve(false) }} {
+		sl.PutAside("question:r", true)
+		sl.PutAside("question:q", true)
+		if !aside("question:q") || offers() {
+			t.Fatalf("%s: the question is not put aside", name)
+		}
+		if !key() || aside("question:q") || !aside("question:r") {
+			t.Errorf("%s does not show the question again, and only that one", name)
+		}
+		if a := core.Untracked(sl.app.Scope, func() QuestionAnswer { return sl.app.QuestionAnswerOf(q) }); len(a.Picked) != 0 {
+			t.Errorf("%s picked %v unseen", name, a.Picked)
+		}
+	}
+}
+
 func TestPickQuestionDigitAdvancesThroughSingleChoices(t *testing.T) {
 	sl := testSlot(nil)
 	app := sl.app
@@ -113,8 +190,8 @@ func TestPickQuestionDigitAdvancesThroughSingleChoices(t *testing.T) {
 		{Header: "Database", Options: []protocol.SessionQuestionOption{{Label: "SQLite"}, {Label: "PostgreSQL"}}},
 		{Header: "Extras", MultiSelect: true, Options: []protocol.SessionQuestionOption{{Label: "Cache"}, {Label: "Search"}}},
 	}}
-	if a := app.QuestionAnswerOf(q); a.Picked["Database"] != "SQLite" {
-		t.Fatalf("a single choice starts on its first option, got %+v", a.Picked)
+	if a := app.QuestionAnswerOf(q); len(a.Picked) != 0 {
+		t.Fatalf("something is picked before the user picks: %+v", a.Picked)
 	}
 	if app.PickQuestionDigit(q, 3) {
 		t.Fatal("3 names no option of the first question")

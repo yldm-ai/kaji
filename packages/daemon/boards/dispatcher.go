@@ -78,7 +78,8 @@ type Dispatcher struct {
 	store *store.Store
 	ops   Ops
 	// mu serializes every read-modify-write of boards and cards.
-	mu sync.Mutex
+	mu      sync.Mutex
+	cardGen uint64 // incremented under mu on every board card write or delete
 	// mirrorMu orders the writes of cards' columns to their workspaces.
 	mirrorMu sync.Mutex
 	// projectMu lets one sync with a GitHub project run at a time. It is taken before mu, which is not held while GitHub answers.
@@ -246,7 +247,7 @@ func (d *Dispatcher) fitCards(old, now protocol.Board) ([]protocol.BoardCard, er
 			continue
 		}
 		c.Model, c.ModeID = "", mode
-		saved, err := d.store.SaveBoardCard(c)
+		saved, err := d.saveBoardCardLocked(c)
 		if err != nil {
 			return nil, err
 		}
@@ -263,6 +264,9 @@ func (d *Dispatcher) DeleteBoard(boardID string) error {
 		return err
 	}
 	err := d.store.DeleteBoard(boardID)
+	if err == nil {
+		d.cardGen++
+	}
 	d.mu.Unlock()
 	if err == nil {
 		d.ops.Changed(protocol.BoardChanged{BoardID: boardID, Deleted: true})
@@ -494,7 +498,7 @@ func (d *Dispatcher) saveCard(c protocol.BoardCard, projectID string) (protocol.
 			d.mu.Unlock()
 			return protocol.BoardCard{}, err
 		}
-		saved, err = d.store.SaveBoardCard(protocol.BoardCard{
+		saved, err = d.saveBoardCardLocked(protocol.BoardCard{
 			ID: newCardID(), BoardID: c.BoardID, Title: c.Title, Prompt: c.Prompt, Attachments: c.Attachments,
 			Status: protocol.BoardTodo, Order: order, Provider: c.Provider, Model: c.Model, ModeID: c.ModeID, Issue: c.Issue,
 		})
@@ -510,7 +514,7 @@ func (d *Dispatcher) saveCard(c protocol.BoardCard, projectID string) (protocol.
 		}
 		cur.Title, cur.Prompt, cur.Attachments = c.Title, c.Prompt, c.Attachments
 		cur.Provider, cur.Model, cur.ModeID = c.Provider, c.Model, c.ModeID
-		if saved, err = d.store.SaveBoardCard(cur); err != nil {
+		if saved, err = d.saveBoardCardLocked(cur); err != nil {
 			d.mu.Unlock()
 			return protocol.BoardCard{}, err
 		}
@@ -529,7 +533,7 @@ func (d *Dispatcher) DeleteCard(cardID string) error {
 		b, err = d.skipItem(c)
 	}
 	if err == nil {
-		err = d.store.DeleteBoardCard(cardID)
+		err = d.deleteBoardCardLocked(cardID)
 	}
 	d.mu.Unlock()
 	if err != nil {
@@ -562,7 +566,7 @@ func (d *Dispatcher) MoveCard(req protocol.BoardCardMoveRequest) (protocol.Board
 		d.mu.Unlock()
 		return protocol.BoardCard{}, err
 	}
-	saved, err := d.store.SaveBoardCard(c)
+	saved, err := d.saveBoardCardLocked(c)
 	d.mu.Unlock()
 	if err != nil {
 		return protocol.BoardCard{}, err
@@ -631,7 +635,7 @@ func (d *Dispatcher) StartCard(ctx context.Context, req protocol.BoardCardStartR
 		// The IDs are chosen up front and saved with the card, so a turn that settles before the creation returns already finds its card.
 		c.WorkspaceID, c.SessionID = "ws-"+uuid.NewString()[:8], "se-"+uuid.NewString()[:8]
 	}
-	started, err := d.store.SaveBoardCard(c)
+	started, err := d.saveBoardCardLocked(c)
 	d.mu.Unlock()
 	if err != nil {
 		return protocol.BoardCard{}, err
@@ -666,7 +670,7 @@ func (d *Dispatcher) StartCard(ctx context.Context, req protocol.BoardCardStartR
 	if order, err := d.firstOrder(cur.BoardID, protocol.BoardTodo, cur.ID); err == nil {
 		cur.Order = order
 	}
-	saved, err := d.store.SaveBoardCard(cur)
+	saved, err := d.saveBoardCardLocked(cur)
 	d.mu.Unlock()
 	if err == nil {
 		d.cardsChanged(saved)
@@ -698,7 +702,7 @@ func (d *Dispatcher) SendBack(req protocol.BoardCardSendBackRequest) (protocol.B
 		}
 	}
 	c.Status, c.Error, c.FinishedAt = protocol.BoardInProgress, "", nil
-	saved, err := d.store.SaveBoardCard(c)
+	saved, err := d.saveBoardCardLocked(c)
 	d.mu.Unlock()
 	if err != nil {
 		return protocol.BoardCard{}, err
@@ -708,7 +712,7 @@ func (d *Dispatcher) SendBack(req protocol.BoardCardSendBackRequest) (protocol.B
 		d.mu.Lock()
 		if cur, cerr := d.card(c.ID); cerr == nil && cur.Status == protocol.BoardInProgress {
 			cur.Status, cur.Order, cur.Error, cur.FinishedAt = prev.Status, prev.Order, prev.Error, prev.FinishedAt
-			saved, _ = d.store.SaveBoardCard(cur)
+			saved, _ = d.saveBoardCardLocked(cur)
 		}
 		d.mu.Unlock()
 		d.mirror(saved)
@@ -742,7 +746,7 @@ func (d *Dispatcher) Accept(req protocol.BoardCardAcceptRequest) (protocol.Board
 	}
 	now := d.now()
 	c.Status, c.FinishedAt = protocol.BoardDone, &now
-	saved, err := d.store.SaveBoardCard(c)
+	saved, err := d.saveBoardCardLocked(c)
 	d.mu.Unlock()
 	if err != nil {
 		return protocol.BoardCard{}, err
@@ -792,7 +796,7 @@ func (d *Dispatcher) TurnSettled(ev session.TurnSettled) {
 				}
 			}
 		}
-		if saved, err := d.store.SaveBoardCard(c); err == nil {
+		if saved, err := d.saveBoardCardLocked(c); err == nil {
 			changed = append(changed, saved)
 		}
 	}
@@ -1242,6 +1246,22 @@ func (d *Dispatcher) card(id string) (protocol.BoardCard, error) {
 		return protocol.BoardCard{}, fmt.Errorf("card %q not found", id)
 	}
 	return c, nil
+}
+
+func (d *Dispatcher) saveBoardCardLocked(c protocol.BoardCard) (protocol.BoardCard, error) {
+	saved, err := d.store.SaveBoardCard(c)
+	if err == nil {
+		d.cardGen++
+	}
+	return saved, err
+}
+
+func (d *Dispatcher) deleteBoardCardLocked(cardID string) error {
+	err := d.store.DeleteBoardCard(cardID)
+	if err == nil {
+		d.cardGen++
+	}
+	return err
 }
 
 // lastOrder is an Order after every card of a column but skip.

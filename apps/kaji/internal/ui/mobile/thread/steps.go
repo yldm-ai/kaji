@@ -2,6 +2,7 @@ package thread
 
 import (
 	"cmp"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -101,16 +102,20 @@ func (t *phoneThread) stepsSheet(cx *core.Scope) core.Node {
 			}}
 		}},
 		core.EachFunc(shown.Get, func(s chatview.Step) string { return s.Key }, reviewui.EqualStep, func(cx *core.Scope, step func() chatview.Step, _ func() int) core.Node {
-			return reviewui.StepRow(cx, app, step, true)
+			return reviewui.StepRow(cx, app, step, "")
 		}),
 	}}
 }
 
-// outputPage is a step in full. id names the session and the rows of the step.
+// outputPage is a step in full. id names the session, the sub-agent of it if the step is one of a sub-agent, and the rows of the step.
 func outputPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 	colors := phone.ColorsOf(cx)
 	at := strings.LastIndexByte(id, ':')
-	session := id[:max(0, at)]
+	session, escaped, _ := strings.Cut(id[:max(0, at)], "?")
+	timeline := app.TimelineSignal(session)
+	if subagent, _ := url.QueryUnescape(escaped); subagent != "" {
+		timeline = app.SubagentTimelineSignal(session, subagent)
+	}
 	rawSeqs := strings.Split(id[at+1:], ",")
 	targetSeqs := make([]int64, 0, len(rawSeqs))
 	for _, raw := range rawSeqs {
@@ -120,7 +125,7 @@ func outputPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 	}
 	step := core.NewMemoFunc(cx, func() chatview.Step {
 		var s chatview.Step
-		rows := app.TimelineSignal(session).Get()
+		rows := timeline.Get()
 		if len(rows) == 0 || len(targetSeqs) == 0 {
 			return s
 		}
