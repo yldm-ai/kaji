@@ -83,7 +83,7 @@ func startNodesCluster(t *testing.T, w, h core.Points, idiom core.Idiom, appeara
 		t.Fatal(err)
 	}
 	app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return fixture.Root(cx, state.BootOptions{DaemonURL: laptop.WSURL(), AutoStartLocal: false, SkipFirstRun: true, InitialAppearance: appearance})
+		return fixture.RootFor(cx, state.BootOptions{DaemonURL: laptop.WSURL(), AutoStartLocal: false, SkipFirstRun: true, InitialAppearance: appearance}, idiom)
 	}, nsgotest.Size(w, h), nsgotest.Idiom(idiom), fixture.EnglishStorage(map[string]string{"kaji.remoteHosts": string(pref)}))
 	app.Settle()
 	app.WaitUntil(20*time.Second, func() bool {

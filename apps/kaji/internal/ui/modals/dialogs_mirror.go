@@ -77,7 +77,11 @@ func workspaceMirrorDialog(cx *core.Scope, app *state.AppState) core.Node {
 									Variant:  ui.ButtonOutline,
 									OnPress: func() {
 										cx.PickDirectories(core.PickDirectoriesOptions{}, func(dirs []core.Directory, err error) {
-											if err == nil && len(dirs) > 0 && dirs[0].Path != "" {
+											if err != nil {
+												app.NotifyError(err.Error())
+												return
+											}
+											if len(dirs) > 0 && dirs[0].Path != "" {
 												mr.SetTarget(dirs[0].Path)
 											}
 										})

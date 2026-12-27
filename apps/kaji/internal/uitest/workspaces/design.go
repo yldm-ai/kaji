@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/design"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/desktop"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
@@ -276,7 +277,74 @@ func DesignCompact(t *testing.T) {
 	}
 }
 
+// DesignNavigation goes to Design and back, closes it and makes the window small and wide again: the brief stays, and so does what the user closed.
 func DesignNavigation(t *testing.T) {
+	fixture.InShells(t, func(t *testing.T, studio bool) {
+		if studio {
+			designNavigationStudio(t)
+		} else {
+			designNavigation(t)
+		}
+	})
+}
+
+func designNavigation(t *testing.T) {
+	app, _, _ := fixture.StartApprovalsTestApp(t, fixture.EnglishStorage(map[string]string{
+		"kaji.language": `{"version":0,"value":"zh-Hans"}`,
+	}))
+	app.WaitFor("id:btn-branch-switcher", 5*time.Second)
+	fixture.NewSessionDraft(app)
+	app.WaitForGone("text:Analysis for", 5*time.Second)
+	if app.Exists("id:tab-design") {
+		t.Fatal("design appeared before opening")
+	}
+	app.Press("id:ws-new-tab")
+	app.WaitFor("id:ws-more-pane-design >> text:设计", 3*time.Second)
+	app.Press("id:ws-more-pane-design")
+	app.WaitFor("id:split-pane-host >> id:design-brief", 3*time.Second)
+	app.Type("id:design-brief", "周末徒步路线")
+	kept := func(after string) {
+		t.Helper()
+		app.WaitFor("id:split-pane-host >> id:design-brief", 3*time.Second)
+		if app.Find("id:design-submit").Props.Disabled {
+			t.Fatalf("design draft lost after %s", after)
+		}
+	}
+	if !app.Exists("id:pane-chat") {
+		t.Fatal("design took the place of the chat")
+	}
+
+	// Review takes its place beside the chat, and closing that brings it back.
+	app.Press("id:workbench-review")
+	app.WaitFor("id:split-pane-host >> id:pane-diff", 3*time.Second)
+	fixture.ShowDocument(app, "design")
+	kept("a look at Review")
+	app.Press("id:tab-close-design")
+	app.WaitForGone("id:tab-design", 3*time.Second)
+	fixture.ShowToolPane(app, "design")
+	kept("closing its tab")
+	app.Press("id:workbench-tools-close")
+	app.WaitForGone("id:workbench-tools", 3*time.Second)
+	fixture.ShowDocument(app, "design")
+	kept("closing the tools")
+
+	fixture.ShowFiles(app)
+	app.Press("id:workbench-files")
+	app.WaitForGone("id:desktop-explorer-panel", 3*time.Second)
+	for _, width := range []core.Points{920, desktop.WindowLimits.MinWidth} {
+		app.Resize(width, 780)
+		app.Settle()
+		checkPaneBounds(t, app)
+	}
+	app.Resize(1280, 900)
+	app.Settle()
+	if app.Exists("id:desktop-explorer-panel") {
+		t.Fatal("resizing reopened files that were closed")
+	}
+	kept("resizing the window")
+}
+
+func designNavigationStudio(t *testing.T) {
 	app, _, _ := fixture.StartApprovalsTestApp(t, fixture.EnglishStorage(map[string]string{
 		"kaji.language": `{"version":0,"value":"zh-Hans"}`,
 	}))
@@ -359,14 +427,19 @@ func checkPaneBounds(t *testing.T, app *nsgotest.App) {
 			t.Fatalf("%s leaked back into the workspace header", id)
 		}
 	}
-	files := app.Find("id:right-tool-stripe >> id:explorer-tab-files").WindowFrame()
-	ports := app.Find("id:right-tool-stripe >> id:explorer-tab-ports").WindowFrame()
-	if files.Origin.X != ports.Origin.X || files.Origin.Y+files.Size.Height > ports.Origin.Y || files.Origin.X+files.Size.Width > header.Origin.X+header.Size.Width || files.Origin.X < header.Origin.X+header.Size.Width-48 {
-		t.Fatalf("tool buttons outside the right edge: files=%+v ports=%+v header=%+v", files, ports, header)
+	edge := header.Origin.X + header.Size.Width
+	// Kaji Studio has the buttons of its tool windows at the right edge; Kaji has them in the title bar.
+	if app.Exists("id:right-tool-stripe") {
+		files := app.Find("id:right-tool-stripe >> id:explorer-tab-files").WindowFrame()
+		ports := app.Find("id:right-tool-stripe >> id:explorer-tab-ports").WindowFrame()
+		if files.Origin.X != ports.Origin.X || files.Origin.Y+files.Size.Height > ports.Origin.Y || files.Origin.X+files.Size.Width > edge || files.Origin.X < edge-48 {
+			t.Fatalf("tool buttons outside the right edge: files=%+v ports=%+v header=%+v", files, ports, header)
+		}
+		edge = files.Origin.X
 	}
 	strip := app.Find("id:workspace-documents").WindowFrame()
 	add := app.Find("id:ws-new-tab").WindowFrame()
-	if strip.Origin.Y < header.Origin.Y+header.Size.Height-1 || strip.Origin.X+strip.Size.Width > files.Origin.X+1 || add.Size.Width < 20 || add.Origin.X+add.Size.Width > strip.Origin.X+strip.Size.Width+1 {
+	if strip.Origin.Y < header.Origin.Y+header.Size.Height-1 || strip.Origin.X+strip.Size.Width > edge+1 || add.Size.Width < 20 || add.Origin.X+add.Size.Width > strip.Origin.X+strip.Size.Width+1 {
 		t.Fatalf("document controls leave the central panel: strip=%+v add=%+v header=%+v", strip, add, header)
 	}
 	for _, id := range []string{"ws-header-more", "ship-action"} {

@@ -41,7 +41,7 @@ func headingAtTop(app *nsgotest.App, text string) {
 
 // DocumentOutline reads a long Markdown file by its outline and by a link to one of its headings.
 func DocumentOutline(t *testing.T) {
-	app, d := fixture.StartTestApp(t, 1440, 820)
+	app, d := fixture.StartTestApp(t, 1840, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)

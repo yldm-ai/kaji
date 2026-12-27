@@ -372,7 +372,8 @@ func EqualSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		equalDeepPtr(a.Progress, b.Progress) &&
 		slices.Equal(a.FilesBeforeRewind, b.FilesBeforeRewind) &&
 		a.WorkFolder == b.WorkFolder &&
-		equalDeepPtr(a.Finish, b.Finish)
+		equalDeepPtr(a.Finish, b.Finish) &&
+		companydata.EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes)
 }
 
 func EqualSlotCard(a, b state.SlotCard) bool {
@@ -529,6 +530,7 @@ func EqualBotAccessRule(a, b protocol.BotAccessRule) bool {
 		a.Source == b.Source &&
 		a.Principal == b.Principal &&
 		a.DisplayName == b.DisplayName &&
+		a.MayDecide == b.MayDecide &&
 		companydata.EqualTime(a.AddedAt, b.AddedAt)
 }
 
@@ -658,6 +660,7 @@ func EqualTimelineItem(a, b protocol.TimelineItem) bool {
 		companydata.EqualPtr(a.Retry, b.Retry) &&
 		companydata.EqualPtr(a.RemoteStop, b.RemoteStop) &&
 		companydata.EqualPtr(a.RemoteRuns, b.RemoteRuns) &&
+		companydata.EqualPtr(a.ChatAnswer, b.ChatAnswer) &&
 		a.Severity == b.Severity &&
 		a.FromProvider == b.FromProvider &&
 		a.ToProvider == b.ToProvider &&

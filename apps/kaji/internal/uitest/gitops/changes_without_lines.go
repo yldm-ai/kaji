@@ -62,7 +62,7 @@ func ChangesWithoutLines(t *testing.T) {
 	}
 	start := func(size core.Size, idiom core.Idiom) *nsgotest.App {
 		return nsgotest.Start(t, func(cx *core.Scope) core.Node {
-			return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+			return fixture.RootFor(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true}, idiom)
 		}, fixture.EnglishStorage(nil), nsgotest.Size(size.Width, size.Height), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(idiom))
 	}
 	// opens takes the picture first, so that it also shows a build that lacks the button.

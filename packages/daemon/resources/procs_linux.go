@@ -18,7 +18,6 @@ var (
 	linuxProcOnce sync.Once
 	linuxClkTck   int64 = 100
 	linuxPageSize uint64
-	linuxBootSec  int64
 )
 
 func initLinuxProc() {
@@ -26,24 +25,6 @@ func initLinuxProc() {
 		linuxPageSize = uint64(os.Getpagesize())
 		if v, err := sysconf.Sysconf(sysconf.SC_CLK_TCK); err == nil && v > 0 {
 			linuxClkTck = v
-		}
-		if b, err := os.ReadFile("/proc/stat"); err == nil {
-			for len(b) > 0 {
-				var line []byte
-				if nl := bytes.IndexByte(b, '\n'); nl >= 0 {
-					line = b[:nl]
-					b = b[nl+1:]
-				} else {
-					line = b
-					b = nil
-				}
-				if bytes.HasPrefix(line, []byte("btime ")) {
-					if v, err := strconv.ParseInt(string(bytes.TrimSpace(line[6:])), 10, 64); err == nil {
-						linuxBootSec = v
-					}
-					break
-				}
-			}
 		}
 	})
 }
@@ -64,7 +45,12 @@ func listProcesses(ctx context.Context) ([]procInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now()
+	// Start times count from the boot, on a clock that goes on while the computer sleeps and that nobody sets.
+	var up unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_BOOTTIME, &up); err != nil {
+		return nil, err
+	}
+	uptime := time.Duration(up.Nano())
 	procs := make([]procInfo, 0, len(names))
 	var pathBuf [64]byte
 	var statBuf [2048]byte
@@ -88,7 +74,7 @@ func listProcesses(ctx context.Context) ([]procInfo, error) {
 		if rerr != nil || n <= 0 {
 			continue
 		}
-		if info, ok := parseLinuxProcStat(pid, statBuf[:n], now); ok {
+		if info, ok := parseLinuxProcStat(pid, statBuf[:n], uptime); ok {
 			procs = append(procs, info)
 		}
 	}
@@ -97,7 +83,7 @@ func listProcesses(ctx context.Context) ([]procInfo, error) {
 
 // parseLinuxProcStat parses /proc/<pid>/stat after the last ')' (comm field).
 // Fields after ") ": 0=state, 1=ppid, ..., 11=utime, 12=stime, ..., 19=starttime, ..., 21=rss.
-func parseLinuxProcStat(pid int, data []byte, now time.Time) (procInfo, bool) {
+func parseLinuxProcStat(pid int, data []byte, uptime time.Duration) (procInfo, bool) {
 	closeIdx := bytes.LastIndexByte(data, ')')
 	if closeIdx < 0 || closeIdx+2 >= len(data) {
 		return procInfo{}, false
@@ -143,8 +129,7 @@ func parseLinuxProcStat(pid int, data []byte, now time.Time) (procInfo, bool) {
 	if field <= 19 {
 		return procInfo{}, false
 	}
-	createdMs := (startTicks*1000)/linuxClkTck + linuxBootSec*1000
-	elapsed := max(0, now.Sub(time.UnixMilli(createdMs)))
+	elapsed := max(0, uptime-time.Duration(startTicks*1000/linuxClkTck)*time.Millisecond)
 	var rss uint64
 	if rssPages > 0 {
 		rss = uint64(rssPages) * linuxPageSize

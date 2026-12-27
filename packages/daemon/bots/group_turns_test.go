@@ -20,6 +20,8 @@ import (
 type groupProvider struct {
 	started chan string
 	reply   func(ctx context.Context, prompt string) string
+	// turn takes the place of reply when it is set, for turns that ask their owner.
+	turn func(ctx context.Context, req providers.TurnRequest) string
 	// files gets the attachments of each turn that has some.
 	files chan []protocol.SessionAttachment
 }
@@ -43,7 +45,11 @@ func (p *groupProvider) RunTurn(ctx context.Context, req providers.TurnRequest, 
 	if len(req.Attachments) > 0 {
 		p.files <- req.Attachments
 	}
-	if text := p.reply(ctx, req.Prompt); text != "" {
+	reply := func() string { return p.reply(ctx, req.Prompt) }
+	if p.turn != nil {
+		reply = func() string { return p.turn(ctx, req) }
+	}
+	if text := reply(); text != "" {
 		sink.OnAssistantDelta(text)
 	}
 	return providers.TurnResult{}, ctx.Err()

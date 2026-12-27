@@ -88,20 +88,20 @@ func SchedulesAndScriptsVisual(t *testing.T) {
 	// Edit the heartbeat's interval in place. Its row is found by ID: the list's order follows the daemon's last write to each schedule, and the nightly one can be written after the heartbeat.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	scheds, err := fixture.DialTestDaemon(t, d).ListSchedules(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	heartbeat := ""
-	for _, sc := range scheds {
-		if sc.Name == "Session check-in" {
-			heartbeat = sc.ID
+	// "Session check-in" above also matches the form's name field, so neither the daemon nor the list may have it yet.
+	cl, heartbeat := fixture.DialTestDaemon(t, d), ""
+	app.WaitUntil(5*time.Second, func() bool {
+		scheds, err := cl.ListSchedules(ctx)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	if heartbeat == "" {
-		t.Fatalf("no Session check-in schedule in %+v", scheds)
-	}
-	// "Session check-in" above also matches the form's name field, so the card may not be listed yet.
+		for _, sc := range scheds {
+			if sc.Name == "Session check-in" {
+				heartbeat = sc.ID
+			}
+		}
+		return heartbeat != ""
+	})
 	app.WaitFor("id:schedule-edit-"+heartbeat, 5*time.Second)
 	app.Press("id:schedule-edit-" + heartbeat)
 	app.WaitFor("id:sched-interval", 3*time.Second)
@@ -198,6 +198,7 @@ func WorkflowsSkillsVisualAcceptance(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(os.Getenv("HOME"), ".claude", "skills", "kaji-handoff", "SKILL.md")); err != nil {
 		t.Fatalf("bundled skill not installed: %v", err)
 	}
+	app.WaitFor("text:orchestrate-sessions", 10*time.Second)
 	app.ScrollIntoView("text:orchestrate-sessions")
 	app.Settle()
 	app.Screenshot("after-settings-skills-discovered")
