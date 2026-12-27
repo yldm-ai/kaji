@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -173,15 +174,30 @@ func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline
 			return editorMedia(cx, app, !edits)
 		case viewMarkdown:
 			var selected func(core.TextSelection)
-			var quote core.Node = core.Group{}
-			if edits {
+			var quote, bar core.Node = core.Group{}, nil
+			drawBar := QuoteBar.Use(cx)
+			if edits || drawBar != nil {
 				selection := core.NewSignalFunc(cx, core.TextSelection{}, nil)
 				selected = selection.Set
 				cx.Effect(func() {
 					app.OpenFilePath.Get()
 					selection.Set(core.TextSelection{})
 				})
-				quote = quoteSelectionButton(cx, selection, func(text string) { app.QuoteOpenFile(text, 0) })
+				if edits {
+					quote = quoteSelectionButton(cx, selection, func(text string) { app.QuoteOpenFile(text, 0) })
+				} else {
+					text := func() string { s := selection.Get(); return cmp.Or(s.Markdown, s.Text) }
+					bar = drawBar(func() bool { return strings.TrimSpace(text()) != "" }, func() {
+						app.QuoteOpenFile(core.Untracked(cx, text), 0)
+						selection.Set(core.TextSelection{})
+					})
+				}
+			}
+			over := func(document core.Node) core.Node {
+				if bar == nil {
+					return document
+				}
+				return core.View{Style: fill, Children: []core.Node{document, bar}}
 			}
 			// Another document starts at its first section.
 			cx.Effect(func() {
@@ -224,9 +240,9 @@ func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline
 				},
 			}
 			if outline.Separate {
-				return document
+				return over(document)
 			}
-			return outline.beside(cx, document)
+			return over(outline.beside(cx, document))
 		case viewHTML:
 			return core.Show{
 				When: func() bool { return cx.Env().HasWebView() },
