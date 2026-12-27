@@ -96,6 +96,22 @@ func Workbench(t *testing.T) {
 		t.Fatalf("the sidebar groups by %q", g)
 	}
 
+	workspace := "id:ws-row-" + fixture.ReadState(app, st.SelectedWorkspaceID.GetUntracked)
+	app.WaitFor(workspace, 3*time.Second)
+	app.Type("id:sidebar-filter", "unmatched-workspace-7641")
+	app.WaitForGone(workspace, 3*time.Second)
+	app.WaitFor("id:sidebar-no-results", 3*time.Second)
+	app.Key("escape")
+	app.WaitFor(workspace, 3*time.Second)
+	app.Type("id:sidebar-filter", "unmatched-workspace-7641")
+	app.Press("id:sidebar-filter-clear")
+	app.WaitFor(workspace, 3*time.Second)
+	for _, group := range []string{state.SidebarGroupStatus, state.SidebarGroupTimeline, state.SidebarGroupProject} {
+		app.Press("id:workbench-group-" + group)
+		fixture.WaitState(t, app, 3*time.Second, func() bool { return st.Shell.GroupingNow() == group })
+	}
+	app.WaitFor(workspace, 3*time.Second)
+
 	// The panel of a voice call leaves the bars at the top free.
 	app.Post(func() { st.Call.SessionID.Set(st.SelectedSessionID.GetUntracked()) })
 	app.WaitFor("id:call-panel", 3*time.Second)
@@ -154,6 +170,9 @@ func Workbench(t *testing.T) {
 	// Both side panels go away and come back.
 	app.Press("id:btn-toggle-sidebar")
 	app.WaitForGone("id:left-sidebar", 3*time.Second)
+	app.Find("id:workbench-navigation >> id:nav-projects")
+	app.Settle()
+	app.Screenshot("workbench/13-compact-navigation")
 	app.Press("id:workbench-files")
 	fixture.WaitState(t, app, 3*time.Second, func() bool { return !st.ExplorerOpen.GetUntracked() })
 	app.Press("id:btn-toggle-sidebar")

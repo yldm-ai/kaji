@@ -27,6 +27,12 @@ func botsSidebarSection(cx *core.Scope, app *state.AppState, onDismiss func()) c
 			return core.View{
 				TestID: "sidebar-bots-section",
 				Style:  core.Style{Gap: 2, Padding: core.Edges{Top: 6, Bottom: 4}},
+				StyleFunc: func() core.Style {
+					if app.Workbench() && app.SidebarFilter.Get() != "" {
+						return core.Style{Display: core.DisplayNone}
+					}
+					return core.Style{}
+				},
 				Children: []core.Node{
 					core.View{
 						Style: core.Style{
