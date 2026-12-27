@@ -68,7 +68,13 @@ func TestCLIDaemonDataFile(t *testing.T) {
 		if out, err := run(to, "import", file, "--password-file", password, "--yes"); err == nil || !strings.Contains(err.Error(), "kaji daemon stop") {
 			t.Fatalf("import under a running daemon: %v\n%s", err, out)
 		}
+		if out, err := run(to, "import", file, "--check", "--password-file", password); err != nil || !strings.Contains(out, "on another computer") {
+			t.Fatalf("check under a running daemon: %v\n%s", err, out)
+		}
 	})
+	if out, err := run(from, "import", file, "--check", "--password-file", password, "--json"); err != nil || !strings.Contains(out, `"sameComputer": true`) {
+		t.Fatalf("check on the computer it was made on: %v\n%s", err, out)
+	}
 	if out, err := run(to, "import", file, "--password-file", password, "--yes"); err != nil || !strings.Contains(out, "Imported") {
 		t.Fatalf("import: %v\n%s", err, out)
 	}

@@ -21,8 +21,9 @@ func TestUsageCollectorsRealHTTPParsing(t *testing.T) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"five_hour": map[string]any{"utilization": 42.5, "resets_at": "2026-12-02T12:00:00Z"},
-			"seven_day": map[string]any{"utilization": 18.0, "resets_at": "2026-12-08T00:00:00Z"},
+			"five_hour":      map[string]any{"utilization": 42.5, "resets_at": "2026-12-02T12:00:00Z"},
+			"seven_day":      map[string]any{"utilization": 18.0, "resets_at": "2026-12-08T00:00:00Z"},
+			"seven_day_opus": map[string]any{"utilization": 61.0, "resets_at": "2026-12-08T00:00:00Z"}, "seven_day_sonnet": nil, "limits": []int{1},
 		})
 	})
 	mux.HandleFunc("/codex", func(w http.ResponseWriter, r *http.Request) {
@@ -115,7 +116,7 @@ func TestUsageCollectorsRealHTTPParsing(t *testing.T) {
 		if s.Provider == "codex" && (len(s.Metrics) < 2 || s.Metrics[0].ID != "five_hour" || s.Metrics[0].DurationSeconds != 18000 || s.Metrics[1].ID != "unknown_secondary") {
 			t.Errorf("codex windows must be named by their reported length: %+v", s.Metrics)
 		}
-		if s.Provider == "claude" && (len(s.Metrics) != 2 || s.Metrics[0].ID != "five_hour" || s.Metrics[1].ID != "weekly") {
+		if s.Provider == "claude" && (len(s.Metrics) != 3 || s.Metrics[0].ID != "five_hour" || s.Metrics[1].ID != "weekly" || s.Metrics[2].ID != "weekly_opus" || s.Metrics[2].UsedPercent != 61) {
 			t.Errorf("claude windows must carry merge ids: %+v", s.Metrics)
 		}
 		if s.Status != "ok" {

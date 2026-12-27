@@ -19,6 +19,8 @@ type retryTry struct {
 	say, tool   string
 	err         error
 	undelivered []string
+	// forgets marks the conversation as one the agent cannot reopen.
+	forgets bool
 }
 
 var errOverloaded = errors.New("API Error: 529 Overloaded")
@@ -44,8 +46,12 @@ func (p *retryProvider) RunTurn(ctx context.Context, req providers.TurnRequest, 
 	if try.say != "" {
 		sink.OnAssistantDelta(try.say)
 	}
+	handle := &protocol.SessionPersistenceHandle{Provider: "limit-test", ProviderSessionID: "native-1"}
+	if try.forgets {
+		handle.Metadata = map[string]any{"neverReopens": true}
+	}
 	return providers.TurnResult{
-		Persistence: &protocol.SessionPersistenceHandle{Provider: "limit-test", ProviderSessionID: "native-1"},
+		Persistence: handle,
 		Usage:       &protocol.SessionUsage{InputTokens: 100, OutputTokens: 10},
 		Undelivered: try.undelivered,
 	}, try.err

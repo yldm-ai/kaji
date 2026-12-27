@@ -53,7 +53,7 @@ func toolCallDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
 								Children: []core.Node{
-									theme.Text(row.Item.ToolName, 14, ui.Semibold, colors.Text),
+									theme.Text(protocol.ToolLabel(row.Item.ToolName), 14, ui.Semibold, colors.Text),
 									core.View{
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 										Children: []core.Node{
@@ -197,7 +197,12 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 			core.Show{
 				When: func() bool { return app.RewindTargetRow.Get() != nil },
 				Then: func(cx *core.Scope) core.Node {
-					row := app.RewindTargetRow.Get()
+					row := func() protocol.TimelineRow {
+						if r := app.RewindTargetRow.Get(); r != nil {
+							return *r
+						}
+						return protocol.TimelineRow{}
+					}
 					modes := []struct {
 						id    string
 						label func() string
@@ -230,14 +235,14 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 					return core.View{
 						StyleFunc: responsiveBodyStyle(cx, 10, core.Pt(360), core.Length{}),
 						Children: []core.Node{
+							workspace.RewindPrompt(cx, app, 12.5),
 							core.Show{
-								When: func() bool { return row.Item.CheckpointRef != "" },
+								When: func() bool { return row().Item.CheckpointRef != "" },
 								Then: func(cx *core.Scope) core.Node {
-									ref := row.Item.CheckpointRef
-									if len(ref) > 10 {
-										ref = ref[:10]
-									}
-									return motion.Badge{TextFunc: func() string { return locales.RewindGitCheckpoint(cx, ref) }}
+									return motion.Badge{TextFunc: func() string {
+										ref := row().Item.CheckpointRef
+										return locales.RewindGitCheckpoint(cx, ref[:min(len(ref), 10)])
+									}}
 								},
 							},
 							core.View{Style: core.Style{Gap: 6}, Children: btns},
@@ -259,7 +264,7 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Size:     ui.SizeSmall,
 										OnPress: func() {
 											if ag := app.SelectedSession(); ag != nil {
-												app.RewindSessionWithMode(ag.ID, row.Sequence, app.Rewind.Mode(mode.GetUntracked()))
+												app.RewindSessionWithMode(ag.ID, core.Untracked(cx, row).Sequence, app.Rewind.Mode(mode.GetUntracked()))
 											}
 										},
 									},

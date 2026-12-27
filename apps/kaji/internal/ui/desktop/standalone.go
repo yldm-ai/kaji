@@ -4,24 +4,14 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
-
-// StudioURL only activates the independent application. It carries no workspace or credentials.
-const StudioURL = "kaji-studio://open"
 
 func standalone(cx *core.Scope, app *state.AppState) Surface {
 	// A previous release could leave this computer in the office.
 	if app.ActiveNav.GetUntracked() == state.NavStudio {
 		app.ActiveNav.Set(state.NavHome)
 	}
-	app.Shell.LaunchStudio = func() {
-		cx.OpenURL(StudioURL, func(opened bool) {
-			if !opened {
-				app.NotifyError(locales.StudioLaunchFailed(cx))
-			}
-		})
-	}
+	app.Shell.LaunchStudio = app.StudioApp.Launch
 	visible := func() bool { return true }
 	zero := func() core.Points { return 0 }
 	return Surface{
