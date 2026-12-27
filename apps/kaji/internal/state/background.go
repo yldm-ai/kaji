@@ -132,6 +132,20 @@ func (s *AppState) StopBackgroundWork(sessionID string, item protocol.Background
 	}()
 }
 
+// LoadBackgroundOutput reads the end of what a background work item has written and hands it to done on the UI thread.
+func (s *AppState) LoadBackgroundOutput(sessionID, itemID string, done func(protocol.BackgroundWorkOutputResponse, error)) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		out, err := cl.BackgroundWorkOutput(ctx, sessionID, itemID)
+		s.Scope.Post(func() { done(out, err) })
+	}()
+}
+
 // ArchiveFinishedSubagents archives the selected parent's finished child sessions and dismisses its finished provider subagents.
 func (s *AppState) ArchiveFinishedSubagents(parentSessionID string) {
 	cl := s.Client()

@@ -40,6 +40,8 @@ type Envelope struct {
 	Payload            json.RawMessage     `json:"payload,omitempty"`
 	Recording          bool                `json:"recording,omitempty"`
 	ClientInfo         *HelloClientInfo    `json:"clientInfo,omitempty"`
+	// Permissions limits the session of a hello to these, whatever its credential would give it. No later hello on the connection widens it again.
+	Permissions []DaemonPermission `json:"permissions,omitempty"`
 }
 
 // ClientCapabilities advertises optional features supported by a connected socket.
@@ -74,6 +76,10 @@ type ServerFeatures struct {
 	BackupModels bool `json:"backupModels,omitempty"`
 	// QuickReplies means the daemon keeps DaemonConfig.QuickReplies.
 	QuickReplies bool `json:"quickReplies,omitempty"`
+	// KajiToolSearch means the daemon keeps DaemonConfig.KajiToolSearch.
+	KajiToolSearch bool `json:"kajiToolSearch,omitempty"`
+	// AgentIdle means the daemon follows DaemonConfig.AgentIdleMinutes.
+	AgentIdle bool `json:"agentIdle,omitempty"`
 	// SendFailedChecks means the daemon follows DaemonConfig.SendFailedChecks.
 	SendFailedChecks    bool `json:"sendFailedChecks,omitempty"`
 	DispatchAttachments bool `json:"dispatchAttachments,omitempty"`
@@ -213,6 +219,8 @@ type ServerFeatures struct {
 	McpDirectory bool `json:"mcpDirectory,omitempty"`
 	// Addresses advertises SealedPath and DaemonConfig.Addresses.
 	Addresses bool `json:"addresses,omitempty"`
+	// FleetEntry means that the daemon passes every device on to the hosts of the fleet, with the rights that the device has here, and that it follows Envelope.Permissions.
+	FleetEntry bool `json:"fleetEntry,omitempty"`
 	// FleetSync advertises hub.fleet.sync.request.
 	FleetSync bool `json:"fleetSync,omitempty"`
 	// NodeCredentials advertises node.credentials.prepare.request.

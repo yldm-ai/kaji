@@ -5,10 +5,10 @@ package server
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -31,7 +31,7 @@ func (d *Daemon) handleCreateDemoWorkspace(ctx context.Context, client *wsClient
 
 func seedDemoGitRepo(ctx context.Context, dir string) {
 	run := func(args ...string) {
-		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd := gitbin.Command(ctx, args...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(),
 			"GIT_AUTHOR_NAME=Kaji",

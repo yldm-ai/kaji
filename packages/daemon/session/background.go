@@ -43,6 +43,8 @@ type backgroundWorkStore struct {
 	mu       sync.Mutex
 	provider map[string][]protocol.BackgroundWorkItem
 	daemon   map[string]map[string]daemonWork
+	// outputs are the files the provider's items write to, by session and item.
+	outputs map[string]map[string]string
 }
 
 func isDaemonBackgroundWorkID(id string) bool {
@@ -79,6 +81,7 @@ func (b *backgroundWorkStore) apply(sessionID string, inputs []providers.Backgro
 	}
 	seen := make(map[string]bool, len(inputs))
 	next := make([]protocol.BackgroundWorkItem, 0, len(inputs))
+	outputs := make(map[string]string)
 	for _, in := range inputs {
 		id := encodeProviderItemID(in.ID)
 		if in.ID == "" || seen[id] {
@@ -95,6 +98,10 @@ func (b *backgroundWorkStore) apply(sessionID string, inputs []providers.Backgro
 			Description: strings.TrimSpace(in.Description),
 			Command:     strings.TrimSpace(in.Command),
 			StartedAt:   now,
+			HasOutput:   in.OutputFile != "",
+		}
+		if item.HasOutput {
+			outputs[id] = in.OutputFile
 		}
 		prev, had := prevByID[id]
 		if had {
@@ -108,6 +115,14 @@ func (b *backgroundWorkStore) apply(sessionID string, inputs []providers.Backgro
 			}
 		}
 		next = append(next, item)
+	}
+	if len(outputs) == 0 {
+		delete(b.outputs, sessionID)
+	} else {
+		if b.outputs == nil {
+			b.outputs = make(map[string]map[string]string)
+		}
+		b.outputs[sessionID] = outputs
 	}
 	if sameBackgroundItems(previous, next) {
 		return false
@@ -209,6 +224,7 @@ func (b *backgroundWorkStore) clearProvider(sessionID string) bool {
 		return false
 	}
 	delete(b.provider, sessionID)
+	delete(b.outputs, sessionID)
 	return true
 }
 
@@ -217,6 +233,7 @@ func (b *backgroundWorkStore) forget(sessionID string) {
 	defer b.mu.Unlock()
 	delete(b.provider, sessionID)
 	delete(b.daemon, sessionID)
+	delete(b.outputs, sessionID)
 }
 
 func sameBackgroundItems(a, b []protocol.BackgroundWorkItem) bool {
@@ -456,6 +473,7 @@ func (m *Manager) applyProviderSubagent(sessionID, providerID string, ev provide
 		if !m.upsertProviderSubagent(la, providerID, providers.SubagentEvent{Type: providers.SubagentUpsert, ID: ev.ID}) {
 			return
 		}
+		m.noteSubagentItem(la, ev.ID, *ev.Item)
 		row, err := m.store.UpsertProviderSubagentRow(sessionID, ev.ID, *ev.Item)
 		if err != nil {
 			return
@@ -468,6 +486,33 @@ func (m *Manager) applyProviderSubagent(sessionID, providerID string, ev provide
 			Timestamp:  row.Timestamp,
 		})
 	}
+}
+
+// noteSubagentItem follows what a running subagent does by the entries of its timeline. A call keeps its activity until the next one or until the model writes again, since most calls take a moment. Like the activity of a session it is told to the clients and not saved.
+func (m *Manager) noteSubagentItem(la *liveSession, id string, item protocol.TimelineItem) {
+	var kind protocol.ActivityKind
+	switch item.Type {
+	case protocol.TimelineToolCall:
+		if item.ToolStatus != protocol.ToolCallRunning && item.ToolStatus != protocol.ToolCallWaiting {
+			return
+		}
+		kind = callActivity(item.ToolName, item.Detail)
+	case protocol.TimelineReasoning, protocol.TimelineAssistantMessage:
+	default:
+		return
+	}
+	la.mu.Lock()
+	i := slices.IndexFunc(la.snap.ProviderSubagents, func(s protocol.ProviderSubagent) bool { return s.ID == id })
+	if la.deleted || i < 0 || la.snap.ProviderSubagents[i].Status.Finished() || la.snap.ProviderSubagents[i].Activity == kind {
+		la.mu.Unlock()
+		return
+	}
+	// Snapshots handed out before share the list.
+	la.snap.ProviderSubagents = slices.Clone(la.snap.ProviderSubagents)
+	la.snap.ProviderSubagents[i].Activity = kind
+	snap := la.snap
+	la.mu.Unlock()
+	m.broadcastUpdate(snap)
 }
 
 // upsertProviderSubagent merges a descriptor change and reports whether the parent is still live.
@@ -514,6 +559,9 @@ func (m *Manager) upsertProviderSubagent(la *liveSession, providerID string, ev 
 		next.Status = ev.Status
 	}
 	next.Background = next.Background || ev.Background
+	if next.Status.Finished() {
+		next.Activity = ""
+	}
 	if idx >= 0 && next == prev {
 		la.mu.Unlock()
 		return true
@@ -763,6 +811,7 @@ func settleRecoveredRuntime(a *protocol.SessionSnapshot, live bool) bool {
 	for i := range a.ProviderSubagents {
 		if a.ProviderSubagents[i].Status == protocol.ProviderSubagentRunning {
 			a.ProviderSubagents[i].Status = protocol.ProviderSubagentFailed
+			a.ProviderSubagents[i].Activity = ""
 			changed = true
 		}
 	}
