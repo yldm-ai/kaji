@@ -219,6 +219,9 @@ func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatal
 			}
 		}
 	}
+	if len(p.conf.ModelFacts) > 0 {
+		snap.Models = withModelFacts(snap.Models, p.conf.ModelFacts)
+	}
 	if len(p.conf.ShownModels) > 0 {
 		snap.ShownModels = append([]string(nil), p.conf.ShownModels...)
 	}
@@ -229,6 +232,21 @@ func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatal
 		snap.DefaultModeID = p.conf.DefaultModeID
 	}
 	return snap
+}
+
+// withModelFacts returns models with what the user says of them.
+func withModelFacts(models []protocol.AgentModelDefinition, facts map[string]protocol.ModelFacts) []protocol.AgentModelDefinition {
+	models = slices.Clone(models)
+	for i := range models {
+		f := facts[models[i].ID]
+		if f.ContextWindow > 0 {
+			models[i].ContextWindowMaxTokens = f.ContextWindow
+		}
+		if f.Price != nil {
+			models[i].Price = f.Price
+		}
+	}
+	return models
 }
 
 func hasMode(modes []protocol.SessionMode, id string) bool {
@@ -337,12 +355,6 @@ func profileModelDefinition(m protocol.ProviderProfileModel, known *protocol.Age
 	}
 	if md.Label == "" {
 		md.Label = m.ID
-	}
-	if m.ContextWindow > 0 {
-		md.ContextWindowMaxTokens = m.ContextWindow
-	}
-	if m.Price != nil {
-		md.Price = m.Price
 	}
 	if len(m.ThinkingOptions) > 0 {
 		md.ThinkingOptions = nil

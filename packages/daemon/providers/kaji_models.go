@@ -12,7 +12,6 @@ import (
 	"io"
 	"maps"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -314,14 +313,12 @@ func kajiModelPrice(p builtin.ModelPricing) *protocol.ModelPrice {
 
 // knownModel completes config with the context and the price of its model: what the user entered comes first, then what the service tells. What stays empty the agent looks up in its own catalog.
 func (p *KajiProvider) knownModel(ctx context.Context, svc kajiService, config *builtin.ModelConfig, free bool) {
-	own := slices.Concat(p.conf.Models, p.conf.AdditionalModels)
-	if i := slices.IndexFunc(own, func(m protocol.ProviderProfileModel) bool { return m.ID == config.Model }); i >= 0 {
-		if n := int64(own[i].ContextWindow); n > 0 && (config.ContextWindow == 0 || n < config.ContextWindow) {
-			config.ContextWindow = n
-		}
-		if e := own[i].Price; e != nil {
-			config.Pricing = &builtin.ModelPricing{Input: e.Input, Output: e.Output, CachedRead: cmp.Or(e.CachedInput, e.Input), CacheWrite: cmp.Or(e.CacheWrite, e.Input)}
-		}
+	own := p.conf.ModelFacts[config.Model]
+	if n := int64(own.ContextWindow); n > 0 && (config.ContextWindow == 0 || n < config.ContextWindow) {
+		config.ContextWindow = n
+	}
+	if e := own.Price; e != nil {
+		config.Pricing = &builtin.ModelPricing{Input: e.Input, Output: e.Output, CachedRead: cmp.Or(e.CachedInput, e.Input), CacheWrite: cmp.Or(e.CacheWrite, e.Input)}
 	}
 	if config.Pricing == nil && free {
 		config.Pricing = &builtin.ModelPricing{}

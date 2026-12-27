@@ -63,7 +63,7 @@ func ownAgentService(t *testing.T, listed string) (url string, asked *atomic.Int
 	return srv.URL + "/v1", asked
 }
 
-func newOwnAgentManager(t *testing.T, url string, limits protocol.DaemonConfig, models ...protocol.ProviderProfileModel) *Manager {
+func newOwnAgentManager(t *testing.T, url string, limits protocol.DaemonConfig, facts map[string]protocol.ModelFacts) *Manager {
 	t.Helper()
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	st, err := store.Open(":memory:")
@@ -72,9 +72,9 @@ func newOwnAgentManager(t *testing.T, url string, limits protocol.DaemonConfig, 
 	}
 	t.Cleanup(func() { st.Close() })
 	reg := providers.NewRegistryWithSessions(protocol.DaemonConfig{Providers: map[string]protocol.ProviderUserConf{protocol.KajiAgentProviderID: {
-		Env:              map[string]string{protocol.KajiAgentAPIKeyEnv: "test"},
-		Options:          map[string]any{protocol.KajiAgentOptionBaseURL: url},
-		AdditionalModels: models,
+		Env:        map[string]string{protocol.KajiAgentAPIKeyEnv: "test"},
+		Options:    map[string]any{protocol.KajiAgentOptionBaseURL: url},
+		ModelFacts: facts,
 	}}}, t.TempDir(), nil)
 	t.Cleanup(reg.Close)
 	mgr, err := NewManager(st, reg)
@@ -101,24 +101,24 @@ func TestOwnAgentKeepsToTheCostLimit(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the test's commands are for a POSIX shell")
 	}
-	price := func(in, out float64) protocol.ProviderProfileModel {
-		return protocol.ProviderProfileModel{ID: "house-model", Price: &protocol.ModelPrice{Input: in, Output: out}}
+	price := func(in, out float64) map[string]protocol.ModelFacts {
+		return map[string]protocol.ModelFacts{"house-model": {Price: &protocol.ModelPrice{Input: in, Output: out}}}
 	}
 	for name, tc := range map[string]struct {
 		model, listed string
-		entered       []protocol.ProviderProfileModel
+		entered       map[string]protocol.ModelFacts
 		stops, tells  bool
 	}{
 		"a model of the catalog":        {model: "gpt-4.1", stops: true},
-		"a price the user entered":      {model: "house-model", entered: []protocol.ProviderProfileModel{price(2, 8)}, stops: true},
+		"a price the user entered":      {model: "house-model", entered: price(2, 8), stops: true},
 		"a price the service tells":     {model: "house-model", listed: `{"id":"house-model","pricing":{"prompt":"0.000002","completion":"0.000008"}}`, stops: true},
 		"a model without a price":       {model: "house-model", listed: `{"id":"house-model"}`, tells: true},
-		"a model the user calls free":   {model: "house-model", entered: []protocol.ProviderProfileModel{price(0, 0)}},
-		"a price that is under a limit": {model: "house-model", entered: []protocol.ProviderProfileModel{price(0.1, 0.1)}},
+		"a model the user calls free":   {model: "house-model", entered: price(0, 0)},
+		"a price that is under a limit": {model: "house-model", entered: price(0.1, 0.1)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			url, asked := ownAgentService(t, `{"data":[`+tc.listed+`]}`)
-			mgr := newOwnAgentManager(t, url, protocol.DaemonConfig{TurnMaxCostUSD: 0.5}, tc.entered...)
+			mgr := newOwnAgentManager(t, url, protocol.DaemonConfig{TurnMaxCostUSD: 0.5}, tc.entered)
 			ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: protocol.KajiAgentProviderID, Model: tc.model, Mode: "full-access"}})
 			if err != nil {
 				t.Fatal(err)
@@ -149,7 +149,7 @@ func TestOwnAgentKeepsToTheCostLimit(t *testing.T) {
 // A turn of the own agent knows only what it cost itself, and the counter of the session still goes on with each one, also after a restart.
 func TestOwnAgentsTurnsAddUp(t *testing.T) {
 	url, _ := ownAgentService(t, `{"data":[]}`)
-	mgr := newOwnAgentManager(t, url, protocol.DaemonConfig{})
+	mgr := newOwnAgentManager(t, url, protocol.DaemonConfig{}, nil)
 	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: protocol.KajiAgentProviderID, Model: "gpt-4.1", Mode: "full-access"}})
 	if err != nil {
 		t.Fatal(err)

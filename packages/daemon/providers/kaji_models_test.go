@@ -64,9 +64,9 @@ func TestKajiKnowsAModelFromTheBestSource(t *testing.T) {
 	}))
 	defer srv.Close()
 	svc := kajiService{api: builtin.APIChat, baseURL: srv.URL}
-	p := NewKajiProvider(protocol.ProviderUserConf{AdditionalModels: []protocol.ProviderProfileModel{
-		{ID: "own", ContextWindow: 7000, Price: &protocol.ModelPrice{Input: 3, Output: 9, CachedInput: 1}},
-		{ID: "house", Price: &protocol.ModelPrice{Input: 5, Output: 5}},
+	p := NewKajiProvider(protocol.ProviderUserConf{ModelFacts: map[string]protocol.ModelFacts{
+		"own":   {ContextWindow: 7000, Price: &protocol.ModelPrice{Input: 3, Output: 9, CachedInput: 1}},
+		"house": {Price: &protocol.ModelPrice{Input: 5, Output: 5}},
 	}}, t.TempDir())
 	for _, tc := range []struct {
 		model  string

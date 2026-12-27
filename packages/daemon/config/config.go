@@ -538,7 +538,7 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 		return err
 	}
 	for id, conf := range cfg.Providers {
-		if err := conf.ValidateModels(); err != nil {
+		if err := conf.ValidateModelFacts(); err != nil {
 			return fmt.Errorf("provider %s: %w", id, err)
 		}
 	}

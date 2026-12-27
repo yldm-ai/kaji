@@ -790,9 +790,11 @@ type ProviderUserConf struct {
 	HeaderNames      []string               `json:"headerNames,omitempty" yaml:"-"`
 	Models           []ProviderProfileModel `json:"models,omitempty" yaml:"models,omitempty"`                      // replaces discovered models
 	AdditionalModels []ProviderProfileModel `json:"additionalModels,omitempty" yaml:"additional_models,omitempty"` // merged into discovered models by id
-	Options          map[string]any         `json:"options,omitempty" yaml:"options,omitempty"`                    // provider option defaults, deep-merged under each session's providerOptions
-	DisallowedTools  []string               `json:"disallowedTools,omitempty" yaml:"disallowed_tools,omitempty"`
-	Order            int                    `json:"order,omitempty" yaml:"order,omitempty"`
+	// ModelFacts are what the user says of models, by their IDs.
+	ModelFacts      map[string]ModelFacts `json:"modelFacts,omitempty" yaml:"model_facts,omitempty"`
+	Options         map[string]any        `json:"options,omitempty" yaml:"options,omitempty"` // provider option defaults, deep-merged under each session's providerOptions
+	DisallowedTools []string              `json:"disallowedTools,omitempty" yaml:"disallowed_tools,omitempty"`
+	Order           int                   `json:"order,omitempty" yaml:"order,omitempty"`
 }
 
 // CustomACPProviderConfig lets users register arbitrary ACP-compatible coding agents.
