@@ -657,6 +657,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgPlacementPlaceReq,
 		protocol.MsgPlacementGiveUpReq,
 		protocol.MsgHostReserveReq,
+		protocol.MsgPlacementSetReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleSwarmRPC(c, sm)
@@ -694,6 +695,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgControlTaskRegisterReq,
 		protocol.MsgControlDigestReq,
 		protocol.MsgControlPromoteReq,
+		protocol.MsgControlSeenReq,
 		protocol.MsgControlTestReq,
 		protocol.MsgControlPagesReq,
 		protocol.MsgControlLinkCreateReq,

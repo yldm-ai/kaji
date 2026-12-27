@@ -50,6 +50,9 @@ func (d *Daemon) promote() error {
 	if !d.sharesHosts() {
 		return errors.New("this daemon keeps its hosts to itself, so it has no fleet to control")
 	}
+	if d.cfgMgr.Config().Placement.Role == protocol.HostRoleWorker {
+		return errors.New("this computer has the role worker, so it cannot become the control computer; change placement.role first")
+	}
 	return d.control.promote()
 }
 

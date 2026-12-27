@@ -1507,6 +1507,9 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 			before = protocol.PlacementControl{ServerID: d.conn.fleet.Control(), Name: h.Name, Online: err == nil}
 		}
 		d.sendSessionReply(client, protocol.MsgControlPromoteResp, sm.RequestID, before, d.promote())
+	case protocol.MsgControlSeenReq:
+		_, _, err := d.controlLink()
+		d.sendSessionReply(client, protocol.MsgControlSeenResp, sm.RequestID, protocol.PlacementControl{ServerID: d.conn.fleet.Control(), Online: err == nil || d.isControl()}, nil)
 	case protocol.MsgControlPagesReq:
 		d.sendSessionReply(client, protocol.MsgControlPagesResp, sm.RequestID, d.controlPages(ctx), nil)
 	case protocol.MsgControlLinkCreateReq:
