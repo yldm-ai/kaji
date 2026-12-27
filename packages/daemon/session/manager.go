@@ -1216,6 +1216,7 @@ func (m *Manager) requeueLateSteers(la *liveSession, undelivered []string) {
 
 // newSink returns the sink that stores and streams the output of turn turnID.
 func (m *Manager) newSink(la *liveSession, snap protocol.SessionSnapshot, turnID string) *managerSink {
+	calls := m.limitConfig().TurnRepeatCalls
 	s := &managerSink{
 		mgr:       m,
 		la:        la,
@@ -1224,7 +1225,8 @@ func (m *Manager) newSink(la *liveSession, snap protocol.SessionSnapshot, turnID
 		turnID:    turnID,
 		tools:     make(map[string]*protocol.TimelineRow),
 		red:       m.redactorFor(snap.WorkspaceID),
-		repeat:    repeatGuard{max: m.limitConfig().TurnRepeatCalls},
+		repeat:    repeatGuard{max: calls},
+		thinking:  thinkingGuard{off: calls <= 0},
 	}
 	if turnID != "" {
 		la.mu.Lock()
@@ -2319,6 +2321,8 @@ type managerSink struct {
 	lingerTimer *time.Timer
 	// repeat finds a turn stuck on one tool call.
 	repeat repeatGuard
+	// thinking finds one stuck on one thought.
+	thinking thinkingGuard
 	// earlier holds the rows a turn taken up again after a daemon restart already has, indexed for O(1) FIFO matching (see reattach.go).
 	earlier *earlierRows
 	// shownLen is the byte length of the text those rows had, by sequence.
@@ -2345,6 +2349,10 @@ func (s *managerSink) updateLastSeq(seq int64) {
 func (s *managerSink) OnReasoningDelta(text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.turnID != "" && s.thinking.add(text) {
+		// Stopping waits for the provider, which calls this from its own stream.
+		go s.mgr.stopRepeatingTurn(s.la, s.sessionID, s.turnID, protocol.TurnRepeat{})
+	}
 	if s.red != nil {
 		text = s.reasoning().Write(text)
 	}
@@ -2402,6 +2410,7 @@ func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.Tool
 	}
 	s.tools[callID] = &row
 	s.repeat.started(callID, detail, time.Now())
+	s.thinking.calledTool()
 	s.updateLastSeq(row.Sequence)
 	rowCopy := row
 	s.mgr.broadcastStream(protocol.SessionStreamEvent{
