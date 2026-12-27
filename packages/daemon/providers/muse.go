@@ -781,9 +781,27 @@ func (t *museTurn) emit(it msp.Item, patch string) {
 		t.started[it.ItemID] = true
 		t.mu.Unlock()
 		if first && it.Status == "inProgress" && !t.compactRequested() {
-			t.sink.OnNotice("info", "Muse: compacting context…")
+			startCompaction(t.sink)
 		}
 		if museCompactionSettled(it) {
+			t.mu.Lock()
+			settled := t.started[it.ItemID+" settled"]
+			t.started[it.ItemID+" settled"] = true
+			t.mu.Unlock()
+			if !settled && !t.compactRequested() {
+				done, err := museCompactionDetail(it), museCompactionErr(it)
+				switch {
+				case err == nil:
+				case it.Outcome == "noop" || errors.Is(err, context.Canceled):
+					done.Canceled = true
+				default:
+					done.Error = err.Error()
+				}
+				// One that Muse gave up before it began says nothing to the user.
+				if !first || !done.Canceled {
+					reportCompaction(t.sink, done)
+				}
+			}
 			select {
 			case t.compactions <- it:
 			default:

@@ -166,6 +166,19 @@ func (s *AppState) WriteRule(r ScopedRule) bool {
 	return true
 }
 
+// RuleMoved reports whether the rule r changes is no longer the one the user saw: it has another version, or is gone or not theirs to change.
+func (s *AppState) RuleMoved(r ScopedRule) (moved bool) {
+	if r.ID == "" {
+		return false
+	}
+	s.Scope.Untrack(func() {
+		all := s.Rules()
+		i := scopedRuleIndex(all, r.ID)
+		moved = i < 0 || all[i].Version != r.Version || !s.CanChangeRule(all[i])
+	})
+	return moved
+}
+
 func (s *AppState) ruleKeptUntracked(id string) (kept bool) {
 	s.Scope.Untrack(func() { kept = s.RuleKept(id) })
 	return kept

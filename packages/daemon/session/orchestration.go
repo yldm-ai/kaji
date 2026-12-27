@@ -199,6 +199,9 @@ func (m *Manager) loadOrchestration() error {
 			m.sendGathered(id, callerCut)
 		})
 	}
+	if err := m.loadElsewhere(); err != nil {
+		return err
+	}
 	return m.loadParentQuestions()
 }
 
@@ -554,12 +557,18 @@ func (m *Manager) interruptWith(req protocol.SendSessionMessageRequest, messageI
 	if !ok {
 		return protocol.SessionSnapshot{}, fmt.Errorf("session %q not found", req.SessionID)
 	}
+	about := m.operationBehind(src)
 	la.mu.Lock()
 	cancel := la.cancelTurn
 	if cancel == nil {
 		la.mu.Unlock()
 		return m.deliverMessage(req, messageID, src)
 	}
+	if m.senderStoppedLocked(la, src, req.SentFor) {
+		la.mu.Unlock()
+		return protocol.SessionSnapshot{}, errSenderStopped
+	}
+	m.arriveLocked(la, src, req.SentFor, about)
 	msg := protocol.QueuedMessage{
 		ID:              "q-" + uuid.NewString()[:8],
 		Text:            req.Text,
@@ -570,6 +579,7 @@ func (m *Manager) interruptWith(req protocol.SendSessionMessageRequest, messageI
 		// A message that interrupts the turn keeps its own stall limit.
 		TurnStallMinutes: req.TurnStallMinutes,
 		Spoken:           req.Spoken,
+		SentFor:          req.SentFor,
 	}
 	la.snap.QueuedMessages = append([]protocol.QueuedMessage{msg}, la.snap.QueuedMessages...)
 	la.dispatchAfterCancel = true
@@ -901,13 +911,16 @@ func (m *Manager) UnsubscribeFinish(callerID, childID string) {
 	}
 }
 
-// AbortFor is Abort on behalf of callerID, which needs no message about the end it causes. Stopping a session between two turns does not end its work, so the caller keeps following that one.
+// AbortFor is Stop on behalf of callerID, which needs no message about the end it causes. Stopping a session that waits between two turns with nobody at work for it does not end its work, so the caller keeps following that one.
 func (m *Manager) AbortFor(callerID, sessionID string) error {
 	waits := slices.ContainsFunc(m.subsForChild(sessionID), func(s store.FinishSubscription) bool { return s.Queued != nil })
-	if snap, ok := m.Get(sessionID); ok && callerID != "" && (snap.ActiveTurnID != "" || waits) {
+	if snap, ok := m.Get(sessionID); ok && callerID != "" && !m.startedWorkGoesOn(sessionID, map[string]bool{}) && snap.ActiveTurnID == "" && !waits {
+		return m.Abort(sessionID)
+	}
+	if callerID != "" {
 		m.UnsubscribeFinish(callerID, sessionID)
 	}
-	return m.Abort(sessionID)
+	return m.Stop(sessionID)
 }
 
 // WaitForSession is WaitForFinish on behalf of callerID, which is not told again about the end it waited for, even if the message about it is already queued. A caller that stopped waiting before the end, or whose turn is over, never saw the result and still gets the message.
@@ -999,7 +1012,7 @@ type finishNotice struct {
 	permission *protocol.SessionPermissionRequest
 	// held is the cost cap or budget that keeps the child from taking another turn.
 	held *protocol.TurnLimit
-	// budget is the limit of its swarm that stopped the child or kept it from starting.
+	// budget is the end of its swarm that stopped the child or kept it from starting.
 	budget *protocol.TurnLimit
 	// lastReply is the last response of a child on another host, whose timeline is not here.
 	lastReply string
@@ -1248,6 +1261,7 @@ func (m *Manager) releaseOrchestration(sessionID string) {
 		m.notifyFinishClosed(child)
 	}
 	m.closeParentQuestions(sessionID)
+	m.forgetElsewhere(sessionID)
 	for _, sub := range m.FinishSubscriptions(sessionID) {
 		m.forgetSubscription(sub.ID)
 		m.forgetSwarm(sub.GroupID)
@@ -1359,7 +1373,8 @@ func (m *Manager) deliverNotice(sub store.FinishSubscription, child protocol.Ses
 
 // tellCaller sends a session a notice. With wait it starts no turn: the notice stays in the queue behind the next one.
 func (m *Manager) tellCaller(callerID, text string, src *protocol.SessionMessageSource, wait bool) {
-	if !wait {
+	// Nor does one about an operation that was stopped.
+	if !wait && !m.stops.hasEnded(m.operationBehind(src)) {
 		_, _ = m.sendMessage(protocol.SendSessionMessageRequest{SessionID: callerID, Text: text}, src)
 		return
 	}

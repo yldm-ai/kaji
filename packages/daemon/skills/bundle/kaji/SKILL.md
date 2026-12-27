@@ -26,7 +26,7 @@ A session is one managed conversation with a coding agent, with an ID such as `s
 - `ask_advisor` `{ question, advisors? }` asks a stronger model for advice when you cannot decide: a choice, a plan before you build it, or a problem you are stuck on. It gets your conversation, so ask only the question; the advice arrives as a message, and later questions go to the same advisor. `advisors` names the profiles to ask (default `Advisor`, which runs Claude); name several, such as `["Advisor", "GPT Advisor", "Gemini Advisor"]`, to get independent opinions of different models in one message. The user picks their models in those profiles.
 - `acquire_lock` `{ resource?, cwd?, reason?, noWait? }`, `release_lock` `{ resource?, cwd? }` and `list_locks` let sessions take turns on the repository or a named resource. See Locks.
 - `wait_for_session` `{ session_id, timeout_ms? }` blocks until the current turn finishes and returns the last message; you get no finish message about an end you waited for. Use it only for a short wait, about as long as the default timeout of 30 seconds. See Waiting.
-- `stop_session` `{ session_id }` aborts the running turn. You get no message about a session you stop, archive or delete yourself.
+- `stop_session` `{ session_id }` aborts the running turn and everything that session started. You get no message about a session you stop, archive or delete yourself.
 - `gather_sessions` `{ sessionIds }` turns the finish messages of several sessions into one that arrives when all of them are done. Use it when you fan work out and need every result before you go on: start the sessions, gather them, and end your turn.
 - `swarm` `{ tasks: [{ title, prompt, host? }], maxWorkers?, maxCostUsd?, maxMinutes?, provider?, model?, modeId?, budget?, canvas? }` splits work into 2 to 200 tasks for parallel workers, each in its own worktree off your current commit and with a pointer on your shared canvas, both created for you, on the least loaded of this computer and the connected hosts that have the repository. Give as many tasks as the work has: workers are added while the computers have room, and the rest of the tasks wait. One message brings every worker's last response and branch when all are done; branches from other hosts are fetched into your repository. Commit before you call it, since workers do not see uncommitted changes, and push that commit if other hosts should take part. Then end your turn, and merge the branches when the message arrives.
 - `update_swarm` `{ add?, maxWorkers?, cancelQueue? }` adds tasks to your running swarm, caps its workers or drops the tasks that have not started; without arguments it tells how far the swarm is and what it used of its budget. A swarm that used up its money or time ends: running workers are stopped, waiting tasks are dropped, and only the user may raise the limits.
@@ -86,6 +86,7 @@ kaji stop <session-id>
 kaji lock ls                             # who holds and waits for what
 kaji lock acquire --reason "merge" && git push origin main && kaji lock release   # fails while another session holds the lock
 kaji swarm status                       # tasks of the swarms at work: state, host, why one waits
+kaji swarm end fg-1a2b3c4d              # ends a swarm as a whole; only when the user asks for it
 kaji swarm events --limit 50            # what happened to the tasks, newest last; --swarm or --session narrows it
 kaji workspace ls
 kaji workspace current --json             # read the status comment before replacing it
@@ -94,6 +95,9 @@ kaji workspace create --isolation worktree --new-branch feat/x --parent <workspa
 kaji worktree create --cwd . --branch feat/x --base main
 kaji profile ls
 kaji schedule ls
+kaji schedule create "<prompt>" --cron "0 9 * * 1-5" --deliver-to <chat>   # sends each answer to a chat
+kaji bot chats   # chats in Telegram, Discord and other services that the bots may write to
+kaji bot write <chat> "<message>" --file report.pdf   # only when the user asked for it
 kaji deploy targets | plan <target> | status <target> | releases <target> | logs <target> --since 10m   # apply, rollback and destroy are for a person
 kaji workflow ls | apply <file.yaml> | run <id> | runs | cancel <run-id> | approve <run-id> --choice <id>
 kaji skill status | install | uninstall

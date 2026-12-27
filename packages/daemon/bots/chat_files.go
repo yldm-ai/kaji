@@ -131,35 +131,64 @@ func saveChatFile(dir string, f chatapp.File, data []byte) (protocol.SessionAtta
 	return protocol.SessionAttachment{Type: "uploaded_file", Name: name, MimeType: mimeType, Path: path.Join(chatInbox, saved)}, nil
 }
 
+var knownChatMimeExt = map[string]string{
+	"image/png":       ".png",
+	"image/jpeg":      ".jpg",
+	"image/gif":       ".gif",
+	"image/webp":      ".webp",
+	"application/pdf": ".pdf",
+}
+
 // chatFileName makes a name that a sender chose fit for a file and for a prompt, and names the type by what the file holds where that can be told.
 func chatFileName(name string, data []byte) (string, string) {
 	name = name[strings.LastIndexAny(name, `/\`)+1:]
-	name = strings.TrimLeft(strings.Map(func(r rune) rune {
-		if unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsDigit(r) || strings.ContainsRune("._-", r) {
-			return r
+	if !utf8.ValidString(name) {
+		name = strings.ToValidUTF8(name, "_")
+	}
+	clean := true
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if c >= utf8.RuneSelf || !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-') {
+			clean = false
+			break
 		}
-		return '_'
-	}, strings.ToValidUTF8(name, "_")), ".")
+	}
+	if !clean {
+		name = strings.Map(func(r rune) rune {
+			if unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsDigit(r) || r == '.' || r == '_' || r == '-' {
+				return r
+			}
+			return '_'
+		}, name)
+	}
+	name = strings.TrimLeft(name, ".")
 	ext := path.Ext(name)
 	if len(ext) > 12 {
 		ext = ""
 	}
-	stem := []rune(strings.TrimSuffix(name, ext))
+	stem := strings.TrimSuffix(name, ext)
 	if len(stem) > chatFileNameLimit {
-		stem = stem[:chatFileNameLimit]
+		count := 0
+		for idx := range stem {
+			if count == chatFileNameLimit {
+				stem = stem[:idx]
+				break
+			}
+			count++
+		}
 	}
 	if len(stem) == 0 {
-		stem = []rune("file")
+		stem = "file"
 	}
 	mimeType, _, _ := mime.ParseMediaType(http.DetectContentType(data))
-	if known := map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp", "application/pdf": ".pdf"}[mimeType]; known != "" {
+	if known := knownChatMimeExt[mimeType]; known != "" {
 		if ext == "" {
 			ext = known
 		}
 	} else if byName, _, err := mime.ParseMediaType(mime.TypeByExtension(ext)); err == nil && !strings.HasPrefix(byName, "image/") {
 		mimeType = byName
 	}
-	return string(stem) + ext, mimeType
+	return stem + ext, mimeType
 }
 
 // chatLink is a link or a picture in Markdown.
@@ -167,27 +196,39 @@ var chatLink = regexp.MustCompile(`(!?)\[([^\]\n]*)\]\(<?([^)>\n]+)>?\)`)
 
 // chatUploads takes the links to files in the outbox of dir out of an answer, and returns the names of these files in the outbox.
 func chatUploads(dir, text string) (string, []string) {
+	if !strings.Contains(text, "](") {
+		return strings.TrimSpace(text), nil
+	}
+	matches := chatLink.FindAllStringSubmatchIndex(text, -1)
+	if len(matches) == 0 {
+		return strings.TrimSpace(text), nil
+	}
 	outbox := filepath.Join(dir, chatOutbox)
 	var names []string
-	text = chatLink.ReplaceAllStringFunc(text, func(link string) string {
-		m := chatLink.FindStringSubmatch(link)
-		target := filepath.FromSlash(m[3])
+	var b strings.Builder
+	b.Grow(len(text))
+	last := 0
+	for _, m := range matches {
+		b.WriteString(text[last:m[0]])
+		target := filepath.FromSlash(text[m[6]:m[7]])
 		if !filepath.IsAbs(target) {
 			target = filepath.Join(dir, target)
 		}
 		name, err := filepath.Rel(outbox, target)
 		if err != nil || name == "." || !filepath.IsLocal(name) {
-			return link
+			b.WriteString(text[m[0]:m[1]])
+		} else {
+			if !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+			if m[2] == m[3] {
+				b.WriteString(text[m[4]:m[5]])
+			}
 		}
-		if !slices.Contains(names, name) {
-			names = append(names, name)
-		}
-		if m[1] != "" {
-			return ""
-		}
-		return m[2]
-	})
-	return strings.TrimSpace(text), names
+		last = m[1]
+	}
+	b.WriteString(text[last:])
+	return strings.TrimSpace(b.String()), names
 }
 
 // readUpload reads a file of the outbox of dir. A text that holds a saved secret is refused, since an answer in words has it masked.
@@ -219,7 +260,7 @@ func (s *Service) readUpload(workspaceID, dir, name string) (chatapp.Upload, err
 	if len(data) == 0 {
 		return chatapp.Upload{}, errors.New("the file is empty")
 	}
-	if text := string(data); s.deps.RedactOutput != nil && utf8.Valid(data) && s.deps.RedactOutput(workspaceID, text) != text {
+	if s.holdsSecret(workspaceID, data) {
 		return chatapp.Upload{}, errors.New("the file holds a saved secret")
 	}
 	return chatapp.Upload{Name: filepath.Base(name), Data: data}, nil
@@ -227,7 +268,7 @@ func (s *Service) readUpload(workspaceID, dir, name string) (chatapp.Upload, err
 
 // sendChatFiles sends files of the outbox, and says which ones did not go.
 func (s *Service) sendChatFiles(run *chatRun, connID string, to chatapp.Address, workspaceID, dir string, names []string) {
-	var missing []string
+	var missing, large, unfit []string
 	for i, name := range names {
 		err := errors.New("too many files")
 		if i < chatFiles {
@@ -240,10 +281,26 @@ func (s *Service) sendChatFiles(run *chatRun, connID string, to chatapp.Address,
 		}
 		if err != nil {
 			slog.Warn("bots: a file did not reach the chat", "connector", connID, "error", err)
-			missing = append(missing, filepath.Base(name))
+			switch base := filepath.Base(name); {
+			case errors.Is(err, chatapp.ErrFileSize):
+				large = append(large, base)
+			case errors.Is(err, chatapp.ErrFileType):
+				unfit = append(unfit, base)
+			default:
+				missing = append(missing, base)
+			}
 		}
 	}
-	if len(missing) > 0 {
-		s.sendChat(run, connID, to, "Could not send "+strings.Join(missing, ", ")+".")
+	var said []string
+	for _, p := range []struct {
+		names []string
+		why   string
+	}{{missing, "."}, {large, " because of the size."}, {unfit, " because this chat does not take such files."}} {
+		if len(p.names) > 0 {
+			said = append(said, "Could not send "+strings.Join(p.names, ", ")+p.why)
+		}
+	}
+	if len(said) > 0 {
+		s.sendChat(run, connID, to, strings.Join(said, " "))
 	}
 }

@@ -50,16 +50,16 @@ type BotsState struct {
 	ActiveTab       *core.Signal[BotTab]
 	ActiveGroupTab  *core.Signal[BotGroupTab]
 
-	Items         *core.Signal[[]protocol.BotItem]
-	Suggestions   *core.Signal[[]protocol.BotSuggestion]
-	Memory        *core.Signal[*protocol.BotMemorySnapshot]
-	AccessRules   *core.Signal[[]protocol.BotAccessRule]
-	Connectors    *core.Signal[[]protocol.BotConnector]
+	Items       *core.Signal[[]protocol.BotItem]
+	Suggestions *core.Signal[[]protocol.BotSuggestion]
+	Memory      *core.Signal[*protocol.BotMemorySnapshot]
+	AccessRules *core.Signal[[]protocol.BotAccessRule]
+	Connectors  *core.Signal[[]protocol.BotConnector]
+	// Chats are the chats that the bots may write to, as LoadChats found them.
+	Chats         *core.Signal[[]protocol.BotChat]
 	GroupMessages *core.Signal[[]protocol.BotGroupMessage]
 	GroupItems    *core.Signal[[]protocol.BotItem]
 	GroupMemory   *core.Signal[*protocol.BotGroupMemorySnapshot]
-	// ChatDrafts are the messages being written, by the bot or group they are for.
-	ChatDrafts map[string]string
 
 	NewBotOpen           *core.Signal[bool]
 	NewBotTab            *core.Signal[string] // "scratch" | "templates" | "import"
@@ -158,7 +158,6 @@ func newBotsState(cx *core.Scope, app *AppState) *BotsState {
 		Templates:            core.NewSignalFunc(cx, []protocol.BotTemplate(nil), nil),
 		SelectedBotID:        core.NewSignal(cx, ""),
 		SelectedGroupID:      core.NewSignal(cx, ""),
-		ChatDrafts:           map[string]string{},
 		ActiveTab:            core.NewSignal(cx, BotTabHome),
 		ActiveGroupTab:       core.NewSignal(cx, BotGroupTabChat),
 		Items:                core.NewSignalFunc(cx, []protocol.BotItem(nil), nil),
@@ -166,6 +165,7 @@ func newBotsState(cx *core.Scope, app *AppState) *BotsState {
 		Memory:               core.NewSignalFunc(cx, (*protocol.BotMemorySnapshot)(nil), nil),
 		AccessRules:          core.NewSignalFunc(cx, []protocol.BotAccessRule(nil), nil),
 		Connectors:           core.NewSignalFunc(cx, []protocol.BotConnector(nil), nil),
+		Chats:                core.NewSignalFunc(cx, []protocol.BotChat(nil), nil),
 		GroupMessages:        core.NewSignalFunc(cx, []protocol.BotGroupMessage(nil), nil),
 		GroupItems:           core.NewSignalFunc(cx, []protocol.BotItem(nil), nil),
 		GroupMemory:          core.NewSignalFunc(cx, (*protocol.BotGroupMemorySnapshot)(nil), nil),
@@ -305,13 +305,7 @@ func (b *BotsState) BotHomeSession(bot protocol.Bot) *protocol.SessionSnapshot {
 	if bot.HomeSessionID == "" {
 		return nil
 	}
-	for _, ag := range b.app.Sessions.Get() {
-		if ag.ID == bot.HomeSessionID {
-			cp := ag
-			return &cp
-		}
-	}
-	return nil
+	return b.app.Session(bot.HomeSessionID)
 }
 
 // StopSession aborts a running bot home or worker session turn.
@@ -322,13 +316,15 @@ func (b *BotsState) BotWorkers(botID string) []protocol.SessionSnapshot {
 	if botID == "" {
 		return nil
 	}
+	sessions := b.app.Sessions.Get()
 	var out []protocol.SessionSnapshot
-	for _, ag := range b.app.Sessions.Get() {
+	for i := range sessions {
+		ag := &sessions[i]
 		if ag.Archived || ag.Labels == nil {
 			continue
 		}
 		if ag.Labels["kaji.bot_id"] == botID && ag.Labels["kaji.bot_role"] == "worker" {
-			out = append(out, ag)
+			out = append(out, *ag)
 		}
 	}
 	return out
@@ -423,6 +419,26 @@ func (b *BotsState) IsGroupBotActive(groupID, botID string) bool {
 		}
 	}
 	return false
+}
+
+// LoadChats fetches the chats that the bots may write to.
+func (b *BotsState) LoadChats() {
+	cl := b.app.Client()
+	if cl == nil || !cl.ServerInfo().Features.BotChats {
+		b.Chats.Set(nil)
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		chats, err := cl.ListBotChats(ctx, "")
+		b.app.Scope.Post(func() {
+			// Another host has other chats.
+			if err == nil && b.app.Client() == cl {
+				b.Chats.Set(chats)
+			}
+		})
+	}()
 }
 
 // Refresh fetches bots, groups, and built-in templates from the daemon.

@@ -48,6 +48,8 @@ On a server the script puts only `kaji-cli` into `~/.local/bin`. Run `~/.local/b
 
 The daemon updates itself, see [Updates](#standalone-daemons).
 
+Where other programs need the memory too, limit what the agents and their builds may take together. With systemd they run in `kaji-agents.slice`, apart from the daemon: `systemctl --user set-property kaji-agents.slice MemoryHigh=12G MemoryMax=16G`.
+
 Run the daemon as a normal user. Claude Code refuses `full-access` mode as root unless `IS_SANDBOX=1` is set. Set it only in a VM or container you can throw away, since the session then runs any command as root without asking: `kaji-cli run --provider claude --mode full-access --env IS_SANDBOX=1 "<task>"` sets it for one session until the daemon restarts. For all Claude agents, permanently, add it to `config.yaml` in the Kaji home (`~/.kaji` by default) and run `kaji-cli daemon reload`:
 
 ```yaml
@@ -83,7 +85,7 @@ If the [EveryAPI](https://docs.everyapi.ai/) CLI is installed on the host and si
 kaji-cli run --provider everyapi-claude --model opus "<task>"
 ```
 
-EveryAPI starts the agent program installed on the host, so `claude`, `codex`, `agy` or `pi` has to be there too; a provider is unavailable while either is missing, and `kaji-cli provider diagnostic everyapi-codex` says which. Codex and Pi list the models your EveryAPI key can use, so a small task can go to a cheap one (`--provider everyapi-pi --model deepseek-v4.1-flash`), and Antigravity those of `agy`. The permission mode chosen in Kaji applies even when EveryAPI's own dangerous mode is on.
+EveryAPI starts the agent program installed on the host, so `claude`, `codex`, `agy` or `pi` has to be there too; a provider is unavailable while either is missing, and `kaji-cli provider diagnostic everyapi-codex` says which. Codex and Pi list the models your EveryAPI key can use, so a small task can go to a cheap one (`--provider everyapi-pi --model deepseek-v4.1-flash`), and Antigravity those of `agy`. Like EveryAPI's own launches, these sessions skip approvals: they start in the mode `full-access` unless you choose another. The mode chosen in Kaji always applies. To be asked by default, set `default_mode_id: default` for the provider in `config.yaml`, or run `everyapi settings set dangerous_mode false`. Claude Code refuses to skip approvals as root, so it asks there.
 
 To pass options to EveryAPI, such as a routing group, set the whole command in `config.yaml`. A command set there always wins, for these providers and for `claude` or `codex` themselves:
 
@@ -155,7 +157,17 @@ kaji cloud destroy <node>
 - At AWS and Google Cloud a node comes with EveryAPI, Claude Code, Codex, Antigravity, gh, git and the tools of the project's language; see [images](#cloud-node-images). `--repo` clones a repository there, and `--setup`, or `cloud_pool.setup_file` for every node, runs your shell script on the node before it takes work.
 - Each node with these tools gets an EveryAPI token of its own, made with the `everyapi` CLI that is signed in on the daemon's computer. The token works only from the node's address, spends at most 50 USD (`cloud.<provider>.everyapi_quota_usd`, 0 for none), ends after 90 days and is revoked with the node. Your account's sign-in never goes to a node.
 - A node takes work once at least one agent works on it (`cloud_pool.providers`, the three of EveryAPI by default), and is destroyed with the reason when none does. `kaji cloud list` shows what a ready node lacks.
-- For its GitHub repositories each node gets deploy keys of its own, which are removed with it. This needs `gh`, signed in on the daemon's computer with the right to administer them. List private dependencies in `cloud_pool.projects`, which every node clones. Nodes can push but not open pull requests.
+- For its GitHub repositories each node gets deploy keys of its own, which are removed with it. This needs `gh`, signed in on the daemon's computer with the right to administer them. List private dependencies in `cloud_pool.projects`, which every node clones. Commits on a node carry the `user.name` and `user.email` of the daemon's computer, unless the setup script set others.
+- Nodes push with these keys. To let them open pull requests too, [create a GitHub App](https://github.com/settings/apps/new) with the repository permissions Pull requests: write and Contents: read (Checks, Actions and Commit statuses: read let a node follow its checks), install it on the repositories, and name it in `config.yaml` on the daemon's computer:
+
+  ```yaml
+  cloud_pool:
+    github_app:
+      id: 123456
+      key_file: /home/me/.config/kaji/github-app.pem # chmod 600
+  ```
+
+  `gh` on each node then has a token for the node's repositories only. It ends after an hour, the daemon replaces it before, and with it a node can neither merge nor push. The app's key stays on the daemon's computer.
 - A node stays while it runs a session, script or terminal, has an active schedule, or holds changes, commits or stashes that exist nowhere else. Its session history is destroyed with it.
 - **Only a running daemon destroys its idle nodes.** While it is off, or cannot reach a node, the machine goes on costing money. `--idle never` turns the automatic destruction off.
 - SSH on the node is open to the internet and accepts only the daemon's key. Alibaba Cloud, Tencent Cloud and Volcengine use a security group of yours (`--security-group`), which has to allow port 22 from the daemon. Alibaba Cloud and Volcengine also need a `--subnet`.
@@ -413,7 +425,7 @@ The key is free again once somebody archives its session; the daemon archiving a
 
 A session that was given its work, by another session, `kaji-cli`, a board, a schedule or a registered task, does not wait for you before it
 
-- reads files, apart from credentials, or runs commands that only look, such as `git status`, `git log`, `git diff`, `rg` or `gh pr view`;
+- reads files, apart from credentials, or runs commands that only look, such as `git status`, `git log`, `git diff`, `rg`, `ps aux` or `gh pr view`;
 - runs `git fetch` from a remote of the repository;
 - runs the project's tests and linters in its own folder: `go test`, `go vet`, `cargo test`, `npm test`, `npm run lint`, `pytest`;
 - lists or reads something with Kaji's own tools, reports its progress, or paints on a canvas.
@@ -445,7 +457,7 @@ Run the commands on the control center's computer. For a form, `request.question
 
 A session that was given its work, by another session, `kaji-cli`, a board, a schedule or a registered task, is told to push its branch and open a pull request that is ready for review once the work is done, without asking and without merging it. When it asks anyway, the control center has its host answer yes, and `session.auto_answered` and the history of its task (`kaji-cli tasks`) record that.
 
-Only a question about pushing, opening a pull request or going on with the next step counts. Everything else waits for you and is sent as `session.question`, and as `session.stuck` after `needs_input_after`: a choice about the product, money, deleting or force-pushing, a merge, a deployment, a permission request that is [not low-risk](#requests-that-wait-for-you), and any question that Kaji does not fully understand. So is a session that was answered three times within an hour. A question that such a session writes at the end of its reply counts too, and the session is `needs_input` then instead of `done`. Sessions that you start in the app are never answered for you.
+Only a question about pushing, opening a pull request or going on with the next step counts. Everything else waits for you and is sent as `session.question`, and as `session.stuck` after `needs_input_after`: a choice about the product, money, deleting or force-pushing, a merge, a deployment, a permission request that is [not low-risk](#requests-that-wait-for-you), and any question that Kaji does not fully understand. So is a session that was answered three times within an hour. A question that such a session writes at the end of its reply counts too, and the session is `needs_input` then instead of `done`. The digest repeats every session that waits, with its question and how long it has waited. Sessions that you start in the app are never answered for you.
 
 #### Events of hosts, swarms and cloud nodes
 
@@ -473,6 +485,8 @@ A manager agent can run everything from these events and never has to ask at an 
 ```bash
 kaji-cli control digest --json    # sessions, tasks, hosts, pull requests and the rollout in one answer
 ```
+
+`needsInput` lists the sessions that wait for an answer, also those of an offline host with their last known state. `inbox` is what the inbox of the control page counts and is usually more: `total` has the failures, failed checks, overdue and nearly due tasks and sessions that go on only when someone says so too, and leaves out offline hosts. Its `needsInput` says how many of them are in the first list, `reasons` counts them by reason, and `items` names each. What a browser has snoozed is missing only from the count in that browser.
 
 `hosts[].details` has the state behind the events above, read from each host at that moment: the `providers` and whether they are ready, `cloudNodes` and `cloudBudgets`, the `queue` of work without a host, the `swarms` with what they have used, the `update`, the `configError`, and the sign-ins in `auth` that end. For a host that is away it is the last known state. `kaji-cli control status` shows the same as text.
 
@@ -594,7 +608,7 @@ kaji-cli control status   # whether the port is open, and the last delivery of e
 
 #### Control page on a phone
 
-`/control` is a read-only page for phones and computers. Sessions waiting for an answer and failed sessions come first. Search by title, host or ID and filter by host or state across Sessions, Tasks and Task ledger. Select a session to see its progress, test counts, pull requests and related tasks. Select a state in the session breakdown to filter the list. Pin work to follow it across all three lists in the Watchlist for this tab, or copy the command to inspect it in a terminal. The pin beside a row works without opening its details. In the Watchlist, select **Updates** to see changes since pinning or marking the filtered results as seen. Reloading starts a fresh comparison. On a phone, tap the row with the online count to see capacity. It and `/status` are on the daemon's own port, and can be opened to a network on a port of their own:
+`/control` is a read-only page for phones and computers. Sessions waiting for an answer and failed sessions come first. Open **Inbox** to see pending answers, approvals, failures, failed checks, overdue tasks and deadlines in the next hour. One entry groups related work on the same host. Snoozing an entry for 15 minutes affects this tab only. A change in the reasons brings it back sooner. Search by title, host or ID and filter by host or state across Sessions, Tasks and Task ledger. Select a session to see its progress, test counts, pull requests and related tasks. Select a state in the session breakdown to filter the list. Pin work to follow it across all three lists in the Watchlist for this tab, or copy the command to inspect it in a terminal. The pin beside a row works without opening its details. In the Watchlist, select **Updates** to see changes since pinning or marking the filtered results as seen. The comparison survives a reload in the same tab when session storage is available. On a phone, tap the row with the online count to see capacity. It and `/status` are on the daemon's own port, and can be opened to a network on a port of their own:
 
 ```bash
 kaji-cli daemon config set control_center.listen 0.0.0.0:6768   # every address; or one, such as the Tailscale one
@@ -635,7 +649,7 @@ The service manager (launchd or systemd) starts a daemon again that crashed, and
 
 The `kaji` command follows the daemon. On macOS and Linux, a daemon that runs as a service, or for the default home, links an existing `~/.local/bin/kaji` to its own build each time it starts, so `kaji --version` names the version of the daemon after every update. It leaves a program that is not Kaji alone. `kaji daemon link-cli` does it at once and also creates the command. An installed file elsewhere is not replaced. When that file is an older release than the build the daemon updated itself to, it hands every command to that build, so both have one version and `kaji daemon status` shows one. After a rollback it goes back with the daemon. To run the installed file itself, set `KAJI_NO_FORWARD=1`. A build of your own runs itself when you call it by its path. Command lines from before this existed cannot do it: install a current release over them once.
 
-Every daemon also serves a web page with the live state of itself and all hosts it is connected to: version, state, sessions, workers, uptime, about how many more sessions fit now, what limits it and what to do about it, charts of CPU, memory and running sessions over the last half hour, and the last change to another version. Select a total to filter the list or an alert to open the affected host. The alert list covers the whole fleet even while you look at one host. Select **Since opening** to review up to 50 alert changes seen since the page opened. Select an entry or the pulse icon beside an active alert to compare the readings and limits at that observation with current readings. The charts show up to five minutes leading up to the event. Compare current, average and peak readings over 5, 15 or 30 minutes and download the samples as CSV. Select a peak to compare hosts at that moment, or cycle through the metrics every 15 seconds. Expand a host to see its limits, uptime and last version change, or to open its work in Control. Both pages let you pause updates and share your language and appearance settings. Open `http://127.0.0.1:6767/status` on its computer, or from elsewhere after `ssh -L 6767:127.0.0.1:6767 <host>`. It asks for the daemon's password if there is one. The same data is at `/status.json`. To open it on a phone, see [the control page](#control-page-on-a-phone). In the app, **Settings → Hosts** shows it.
+Every daemon also serves a web page with the live state of itself and all hosts it is connected to: version, state, sessions, workers, uptime, about how many more sessions fit now, what limits it and what to do about it, charts of CPU, memory and running sessions over the last half hour, and the last change to another version. Select a total to filter the list or an alert to open the affected host. The alert list covers the whole fleet even while you look at one host. Select **24h history** to see when each host could accept automatic work. Filter by host or reason, compare the last 1, 6 or 24 hours and export matching incidents as CSV. The daemon records up to 128 spans per host in memory, including while the page is closed. A restart clears them. Gaps count toward neither healthy nor affected time. Select **Since opening** to review up to 50 alert changes seen since the page opened. Select an entry or the pulse icon beside an active alert to compare the readings and limits at that observation with current readings. The charts show up to five minutes leading up to the event. Compare current, average and peak readings over 5, 15 or 30 minutes and download the samples as CSV. Select a peak to compare hosts at that moment, or cycle through the metrics every 15 seconds. Expand a host to see its limits, uptime and last version change, or to open its work in Control. Both pages let you pause updates and share your language and appearance settings. Open `http://127.0.0.1:6767/status` on its computer, or from elsewhere after `ssh -L 6767:127.0.0.1:6767 <host>`. It asks for the daemon's password if there is one. The same data is at `/status.json`. To open it on a phone, see [the control page](#control-page-on-a-phone). In the app, **Settings → Hosts** shows it.
 
 **Settings → Daemon → Version** in the app shows which version the connected computer runs and its last change. It also updates and rolls back. On a server without the app, or for another host with `--host`, use the CLI:
 

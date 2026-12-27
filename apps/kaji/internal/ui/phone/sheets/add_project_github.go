@@ -64,5 +64,8 @@ func githubView(g *formdata.GitHubImport, cx *core.Scope) core.Node {
 			}
 		}),
 		sheetError(cx, g.Problem),
+		core.Show{When: g.CanRetry, Then: func(cx *core.Scope) core.Node {
+			return sheetEnd(phone.Button{TestID: "add-project-github-retry", Text: func() string { return locales.PhSettingsRetry(cx) }, OnPress: g.Retry})
+		}},
 	}
 }

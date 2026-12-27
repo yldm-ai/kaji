@@ -225,6 +225,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgWorkflowCancelReq,
 		protocol.MsgWorkflowGateResolveReq,
 		protocol.MsgAutomationSeenReq,
+		protocol.MsgAutomationAlertsReq,
 		protocol.MsgTunnelStatusReq,
 		protocol.MsgTunnelStartReq,
 		protocol.MsgTunnelStopReq,
@@ -375,6 +376,8 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgBotConnectorUpsertReq,
 		protocol.MsgBotConnectorRotateKeyReq,
 		protocol.MsgBotConnectorDeleteReq,
+		protocol.MsgBotChatListReq,
+		protocol.MsgBotChatSendReq,
 		protocol.MsgBotImportScanReq,
 		protocol.MsgBotImportApplyReq,
 	)
@@ -660,6 +663,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	},
 		protocol.MsgSwarmStatusReq,
 		protocol.MsgSwarmEventsReq,
+		protocol.MsgSwarmEndReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleCloudRPC(ctx, c, sm)

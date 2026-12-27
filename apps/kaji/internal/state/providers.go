@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"mvdan.cc/sh/v3/shell"
@@ -142,6 +143,14 @@ func findModelDef(p protocol.ProviderSnapshotEntry, id string) *protocol.AgentMo
 	return def
 }
 
+// ThinkingLevels are the thinking levels of a provider's model, or of its default model when model is empty or not in its list.
+func ThinkingLevels(p protocol.ProviderSnapshotEntry, model string) []protocol.AgentSelectOption {
+	if m := findModelDef(p, model); m != nil {
+		return m.ThinkingOptions
+	}
+	return nil
+}
+
 // VisibleModels returns a provider's models in pickers: its shown-model curation when set (always keeping current), otherwise every model. A curation whose models are all gone from the catalog counts as unset.
 func VisibleModels(p protocol.ProviderSnapshotEntry, current string) []protocol.AgentModelDefinition {
 	if len(p.ShownModels) == 0 {
@@ -243,6 +252,26 @@ func (s *AppState) SelectModel(provider, model string) {
 	s.selectComposerProvider(provider, model)
 }
 
+// defaultModeOf is the mode that new sessions of a provider start in unless the user chooses another.
+func (s *AppState) defaultModeOf(id string) string {
+	for _, p := range s.Providers.GetUntracked() {
+		if p.Provider != id {
+			continue
+		}
+		if p.DefaultModeID == "" && len(p.Modes) > 0 {
+			return p.Modes[0].ID
+		}
+		return cmp.Or(p.DefaultModeID, protocol.SessionModeDefault)
+	}
+	return protocol.SessionModeDefault
+}
+
+// modeUnchosen reports whether the mode of the new session being composed is only its provider's default, which says nothing about another provider.
+func (s *AppState) modeUnchosen() bool {
+	mode := s.ComposerMode.GetUntracked()
+	return s.SelectedSessionID.GetUntracked() == "" && (mode == "" || mode == s.defaultModeOf(s.ComposerProvider.GetUntracked()))
+}
+
 // selectComposerProvider is SelectComposerProvider with the model wanted, "" for the one last used.
 func (s *AppState) selectComposerProvider(id, wanted string) {
 	p := s.ProviderByID(id)
@@ -250,6 +279,7 @@ func (s *AppState) selectComposerProvider(id, wanted string) {
 		return
 	}
 	pref := s.Chat.Preferences.GetUntracked().ProviderPreferences[id]
+	unchosen := s.modeUnchosen()
 	s.Scope.Batch(func() {
 		s.ComposerProvider.Set(id)
 		model := findModelDef(*p, cmp.Or(wanted, pref.Model))
@@ -260,12 +290,8 @@ func (s *AppState) selectComposerProvider(id, wanted string) {
 		}
 		if pref.Mode != "" && hasModeID(*p, pref.Mode) {
 			s.ComposerMode.Set(pref.Mode)
-		} else if !hasModeID(*p, s.ComposerMode.GetUntracked()) {
-			mode := p.DefaultModeID
-			if mode == "" && len(p.Modes) > 0 {
-				mode = p.Modes[0].ID
-			}
-			s.ComposerMode.Set(mode)
+		} else if unchosen || !hasModeID(*p, s.ComposerMode.GetUntracked()) {
+			s.ComposerMode.Set(s.defaultModeOf(id))
 		}
 		thinking := defaultThinking(model)
 		if model != nil {
@@ -495,7 +521,12 @@ func (s *AppState) setProviders(list []protocol.ProviderSnapshotEntry, since uin
 			list[i] = cur
 		}
 	}
+	unchosen := s.modeUnchosen()
 	s.Providers.Set(list)
+	// The preferences may come before the list that says what the provider's default mode is.
+	if id := s.ComposerProvider.GetUntracked(); unchosen && s.Chat.Preferences.GetUntracked().ProviderPreferences[id].Mode == "" {
+		s.ComposerMode.Set(s.defaultModeOf(id))
+	}
 }
 
 // upsertProvider replaces one provider snapshot in the list.
@@ -707,6 +738,7 @@ func (s *AppState) AddACPPreset(id string, done func(error)) {
 func (s *AppState) SaveSessionProfile(p protocol.SessionProfile, done func(error)) {
 	cl := s.Client()
 	if cl == nil {
+		done(errors.New(locales.DaemonNotConnected(s.Scope)))
 		return
 	}
 	go func() {

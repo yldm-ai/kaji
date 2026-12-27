@@ -9,6 +9,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -52,8 +54,9 @@ type workspaceWatcher struct {
 	// missed holds the roots that changed while their status was being read; they are read once more.
 	missed map[string]bool
 	// entries holds the roots in which something was created, removed or renamed since their last report. Those are reported even when Git's answer is the same, as it is in a folder without a repository, for ignored files, and when a change was undone.
-	entries    map[string]bool
-	lastStatus map[string]string
+	entries        map[string]bool
+	lastStatus     map[string]string
+	lastStatusSnap map[string]protocol.CheckoutStatus
 	// reads bounds how many roots are read at once: at daemon start every root is due.
 	reads       chan struct{}
 	readTimeout time.Duration
@@ -139,21 +142,22 @@ func newWorkspaceWatcher(gitSvc *git.Service, onChange func(cwd string, status p
 		return nil, err
 	}
 	ww := &workspaceWatcher{
-		watcher:     w,
-		git:         gitSvc,
-		onChange:    onChange,
-		roots:       make(map[string]*watchedRoot),
-		budget:      watchBudget(),
-		dirRoots:    make(map[string]map[string]struct{}),
-		dirChildren: make(map[string]map[string]struct{}),
-		timers:      make(map[string]*time.Timer),
-		inFlight:    make(map[string]bool),
-		missed:      make(map[string]bool),
-		entries:     make(map[string]bool),
-		lastStatus:  make(map[string]string),
-		reads:       make(chan struct{}, checkoutReads),
-		readTimeout: watchReadTimeout,
-		stop:        make(chan struct{}),
+		watcher:        w,
+		git:            gitSvc,
+		onChange:       onChange,
+		roots:          make(map[string]*watchedRoot),
+		budget:         watchBudget(),
+		dirRoots:       make(map[string]map[string]struct{}),
+		dirChildren:    make(map[string]map[string]struct{}),
+		timers:         make(map[string]*time.Timer),
+		inFlight:       make(map[string]bool),
+		missed:         make(map[string]bool),
+		entries:        make(map[string]bool),
+		lastStatus:     make(map[string]string),
+		lastStatusSnap: make(map[string]protocol.CheckoutStatus),
+		reads:          make(chan struct{}, checkoutReads),
+		readTimeout:    watchReadTimeout,
+		stop:           make(chan struct{}),
 	}
 	go ww.loop()
 	go ww.tickLoop()
@@ -174,9 +178,16 @@ func (w *workspaceWatcher) Watch(cwd string) {
 		w.mu.Unlock()
 		return
 	}
-	if _, ok := w.roots[abs]; ok {
-		w.mu.Unlock()
-		return
+	if old := w.roots[abs]; old != nil {
+		_, watched := old.dirs[abs]
+		if _, err := os.Stat(abs); watched || !old.ready || old.degraded || err != nil {
+			w.mu.Unlock()
+			return
+		}
+		// The folder was deleted, which ended its watches, and is back.
+		for dir := range old.dirs {
+			w.releaseLocked(old, dir)
+		}
 	}
 	wr := &watchedRoot{root: abs, dirs: make(map[string]int), nextRefresh: time.Now().Add(watchHealthyRescan)}
 	w.roots[abs] = wr
@@ -743,6 +754,166 @@ func (w *workspaceWatcher) refresh(root string) {
 	}
 
 	// Deduplicate identical snapshots (ignoring UpdatedAt) so benign FS touches and safety rescans never spam clients.
+	changed, closed := w.recordStatus(root, st)
+	if closed || !changed && !moved {
+		return
+	}
+	w.onChange(root, st)
+}
+
+var checkoutStatusFastEqual = reflect.TypeOf(protocol.CheckoutStatus{}).NumField() == 24 &&
+	reflect.TypeOf(protocol.PullRequestInfo{}).NumField() == 18 &&
+	reflect.TypeOf(protocol.CICheck{}).NumField() == 5 &&
+	reflect.TypeOf(protocol.ForgeInfo{}).NumField() == 6
+
+func boolPtrEqual(a, b *bool) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func timePtrEqual(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
+}
+
+func forgeInfoEqual(a, b *protocol.ForgeInfo) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.ID == b.ID &&
+		a.Host == b.Host &&
+		a.RepoPath == b.RepoPath &&
+		a.WebURL == b.WebURL &&
+		a.CLIInstalled == b.CLIInstalled &&
+		boolPtrEqual(a.SignedIn, b.SignedIn)
+}
+
+func ciChecksEqual(a, b []protocol.CICheck) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Name != b[i].Name ||
+			a[i].Status != b[i].Status ||
+			a[i].Conclusion != b[i].Conclusion ||
+			a[i].URL != b[i].URL ||
+			!slices.Equal(a[i].Traits, b[i].Traits) {
+			return false
+		}
+	}
+	return true
+}
+
+func pullRequestEqualIgnoreTime(a, b *protocol.PullRequestInfo) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Number == b.Number &&
+		a.Title == b.Title &&
+		a.Body == b.Body &&
+		a.State == b.State &&
+		a.URL == b.URL &&
+		a.Author == b.Author &&
+		a.HeadBranch == b.HeadBranch &&
+		a.BaseBranch == b.BaseBranch &&
+		a.Draft == b.Draft &&
+		boolPtrEqual(a.Mergeable, b.Mergeable) &&
+		a.MergeStateStatus == b.MergeStateStatus &&
+		a.AutoMerge == b.AutoMerge &&
+		timePtrEqual(a.MergedAt, b.MergedAt) &&
+		a.HeadSHA == b.HeadSHA &&
+		a.Forge == b.Forge &&
+		a.ProjectPath == b.ProjectPath &&
+		ciChecksEqual(a.Checks, b.Checks)
+}
+
+func checkoutStatusEqualIgnoreTime(a, b *protocol.CheckoutStatus) bool {
+	return a.Cwd == b.Cwd &&
+		a.IsGitRepo == b.IsGitRepo &&
+		a.GitMissing == b.GitMissing &&
+		a.Dir == b.Dir &&
+		a.Branch == b.Branch &&
+		a.BaseBranch == b.BaseBranch &&
+		a.Upstream == b.Upstream &&
+		a.Ahead == b.Ahead &&
+		a.Behind == b.Behind &&
+		a.Dirty == b.Dirty &&
+		a.StagedCount == b.StagedCount &&
+		a.ModifiedCount == b.ModifiedCount &&
+		a.Untracked == b.Untracked &&
+		a.ChangedFiles == b.ChangedFiles &&
+		a.Additions == b.Additions &&
+		a.Deletions == b.Deletions &&
+		a.HeadSHA == b.HeadSHA &&
+		a.HasOrigin == b.HasOrigin &&
+		a.Unmerged == b.Unmerged &&
+		a.Operation == b.Operation &&
+		slices.Equal(a.ConflictFiles, b.ConflictFiles) &&
+		forgeInfoEqual(a.Forge, b.Forge) &&
+		pullRequestEqualIgnoreTime(a.PullRequest, b.PullRequest)
+}
+
+func cloneCheckoutStatus(st protocol.CheckoutStatus) protocol.CheckoutStatus {
+	st.UpdatedAt = time.Time{}
+	if len(st.ConflictFiles) > 0 {
+		st.ConflictFiles = slices.Clone(st.ConflictFiles)
+	}
+	if st.Forge != nil {
+		f := *st.Forge
+		if f.SignedIn != nil {
+			v := *f.SignedIn
+			f.SignedIn = &v
+		}
+		st.Forge = &f
+	}
+	if st.PullRequest != nil {
+		pr := *st.PullRequest
+		pr.UpdatedAt = time.Time{}
+		if pr.Mergeable != nil {
+			v := *pr.Mergeable
+			pr.Mergeable = &v
+		}
+		if pr.MergedAt != nil {
+			t := *pr.MergedAt
+			pr.MergedAt = &t
+		}
+		if len(pr.Checks) > 0 {
+			checks := make([]protocol.CICheck, len(pr.Checks))
+			for i, c := range pr.Checks {
+				if len(c.Traits) > 0 {
+					c.Traits = slices.Clone(c.Traits)
+				}
+				checks[i] = c
+			}
+			pr.Checks = checks
+		}
+		st.PullRequest = &pr
+	}
+	return st
+}
+
+func (w *workspaceWatcher) recordStatus(root string, st protocol.CheckoutStatus) (changed, closed bool) {
+	if checkoutStatusFastEqual {
+		w.mu.Lock()
+		closed = w.closed
+		if !closed {
+			prev, ok := w.lastStatusSnap[root]
+			changed = !ok || !checkoutStatusEqualIgnoreTime(&prev, &st)
+			if changed {
+				if w.lastStatusSnap == nil {
+					w.lastStatusSnap = make(map[string]protocol.CheckoutStatus)
+				}
+				w.lastStatusSnap[root] = cloneCheckoutStatus(st)
+			}
+		}
+		w.mu.Unlock()
+		return changed, closed
+	}
+
 	norm := st
 	norm.UpdatedAt = time.Time{}
 	if norm.PullRequest != nil {
@@ -754,17 +925,14 @@ func (w *workspaceWatcher) refresh(root string) {
 	sig := string(sigBytes)
 
 	w.mu.Lock()
-	closed := w.closed
+	closed = w.closed
 	prev := w.lastStatus[root]
-	if !closed && prev != sig {
+	changed = prev != sig
+	if !closed && changed {
 		w.lastStatus[root] = sig
 	}
 	w.mu.Unlock()
-
-	if closed || prev == sig && !moved {
-		return
-	}
-	w.onChange(root, st)
+	return changed, closed
 }
 
 func (w *workspaceWatcher) read(root string) (protocol.CheckoutStatus, error) {
@@ -787,8 +955,42 @@ func (w *workspaceWatcher) read(root string) (protocol.CheckoutStatus, error) {
 	return w.git.ReadStatus(ctx, root, base)
 }
 
+func isCleanAbsUnixPath(p string) bool {
+	if len(p) == 0 || p[0] != '/' {
+		return false
+	}
+	if len(p) == 1 {
+		return true
+	}
+	if p[len(p)-1] == '/' {
+		return false
+	}
+	for i := 0; i < len(p); i++ {
+		if p[i] == '/' {
+			if i+1 < len(p) && p[i+1] == '/' {
+				return false
+			}
+			if i+1 < len(p) && p[i+1] == '.' {
+				if i+2 == len(p) || p[i+2] == '/' {
+					return false
+				}
+				if p[i+2] == '.' && (i+3 == len(p) || p[i+3] == '/') {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
 // hasPathPrefix reports whether path is root or inside it.
 func hasPathPrefix(path, root string) bool {
+	if filepath.Separator == '/' && isCleanAbsUnixPath(path) && isCleanAbsUnixPath(root) {
+		if len(path) < len(root) || !strings.HasPrefix(path, root) {
+			return false
+		}
+		return len(path) == len(root) || root == "/" || path[len(root)] == '/'
+	}
 	rel, err := filepath.Rel(root, path)
 	if err != nil {
 		return false

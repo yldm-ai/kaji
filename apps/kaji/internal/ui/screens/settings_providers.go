@@ -39,6 +39,13 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 		}
 		return ""
 	})
+	// accountID is the provider that signs in here, "" for one that does not.
+	accountID := core.NewMemo(cx, func() string {
+		if p := entry(); p != nil && (p.AccountDir != "" || p.BinaryPath != "" && signsIn(p.Provider)) {
+			return p.Provider
+		}
+		return ""
+	})
 	isNSGoBot := func() bool { p := entry(); return p != nil && p.IsNSGoBot() }
 	needsNoProgram := func() bool { p := entry(); return p != nil && p.NeedsNoProgram() }
 	// report puts the error of an action, or none as it starts, in place of what the last one said.
@@ -46,11 +53,16 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 		failure.Set(err)
 		success.Set("")
 	}
-	begin := func(action string) {
+	// opening counts the providers the dialog showed. begin returns whether it still shows the one an action began for, as a late answer says nothing about the next.
+	opening := 0
+	begin := func(action string) (still func() bool) {
 		busy.Set(action)
 		report("")
+		began := opening
+		return func() bool { return opening == began }
 	}
 	reset := func() {
+		opening++
 		busy.Set("")
 		report("")
 		diagnostic.Set("")
@@ -212,8 +224,11 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 													Disabled: func() bool { return busy.Get() != "" },
 													OnPress: func() {
 														id := providerID.GetUntracked()
-														begin("update")
+														still := begin("update")
 														app.UpdateProviderCLI(id, func(res protocol.ProviderUpdateResult, err error) {
+															if !still() {
+																return
+															}
 															busy.Set("")
 															diagnostic.Set(res.Output)
 															if err != nil {
@@ -245,19 +260,24 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 							return nsgoBotForm(cx, app, providerID.GetUntracked(), busy, report)
 						},
 					},
-					core.Show{
-						When: func() bool {
-							p := entry()
-							return p != nil && (p.AccountDir != "" || p.BinaryPath != "" && signsIn(p.Provider))
-						},
-						Then: func(cx *core.Scope) core.Node {
-							return agentAccount(cx, app, *app.ProviderByID(providerID.GetUntracked()), busy, begin, report)
-						},
-					},
+					// Adding an account leads from one sign-in to the next. A sign-in under way goes on when the list of agents changes.
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						id := accountID.Get()
+						if id == "" {
+							return core.Group{}
+						}
+						return core.Untracked(cx, func() core.Node {
+							return agentAccount(cx, app, *app.ProviderByID(id), busy, func(action string) { begin(action) }, report)
+						})
+					}),
 					core.Show{
 						When: func() bool { p := entry(); return p != nil && protocol.ProviderTakesAnother(p.Provider) },
 						Then: func(cx *core.Scope) core.Node {
-							return agentAccountForm(cx, app, providerID.GetUntracked(), busy, report, func(provider string) {
+							id := providerID.GetUntracked()
+							return agentAccountForm(cx, app, id, busy, report, func(provider string) {
+								if providerID.GetUntracked() != id {
+									return
+								}
 								reset()
 								providerID.Set(provider)
 							})
@@ -288,8 +308,11 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 							},
 							actionButton("provider-refresh-btn", lucide.RefreshCw, func() string { return locales.ProviderRefresh(cx) }, func() {
 								id := providerID.GetUntracked()
-								begin("refresh")
+								still := begin("refresh")
 								app.RefreshProviderCatalog(id, func(err error) {
+									if !still() {
+										return
+									}
 									busy.Set("")
 									if err != nil {
 										report(err.Error())
@@ -301,8 +324,11 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 								Then: func(cx *core.Scope) core.Node {
 									return actionButton("provider-check-update-btn", lucide.Download, func() string { return locales.ProviderCheckUpdate(cx) }, func() {
 										id := providerID.GetUntracked()
-										begin("check")
+										still := begin("check")
 										app.CheckProviderUpdate(id, func(c protocol.ProviderUpdateCheck, err error) {
+											if !still() {
+												return
+											}
 											busy.Set("")
 											if err != nil {
 												report(err.Error())
@@ -315,8 +341,11 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 							},
 							actionButton("provider-diagnostic-btn", lucide.Stethoscope, func() string { return locales.ProviderDiagnostic(cx) }, func() {
 								id := providerID.GetUntracked()
-								begin("diagnostic")
+								still := begin("diagnostic")
 								app.LoadProviderDiagnostic(id, func(d protocol.ProviderDiagnostic, err error) {
+									if !still() {
+										return
+									}
 									busy.Set("")
 									if err != nil {
 										report(err.Error())
@@ -389,7 +418,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 									},
 									core.Scroll{
 										TestID:    "provider-diagnostic-output",
-										Style:     core.Style{MaxHeight: core.Pt(180), Padding: core.All(8), CornerRadius: 6, BorderWidth: 1},
+										Style:     core.Style{MaxHeight: core.Pt(180), FlexShrink: core.NoShrink, Padding: core.All(8), CornerRadius: 6, BorderWidth: 1},
 										StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} },
 										Children:  []core.Node{core.Text{ContentFunc: diagnostic.Get, Style: core.Style{FontFamily: ui.Mono, FontSize: 11.5}}},
 									},
@@ -404,7 +433,8 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 								TitleFunc: func() string { return locales.ProviderShownModels(cx) },
 								Children: []core.Node{
 									core.Scroll{
-										Style: core.Style{MaxHeight: core.Pt(240)},
+										// The form above it is as high as the dialog, which scrolls: the list would give way down to half a row.
+										Style: core.Style{MaxHeight: core.Pt(240), FlexShrink: core.NoShrink},
 										Children: []core.Node{
 											core.Each(func() []protocol.AgentModelDefinition {
 												if p := entry(); p != nil {

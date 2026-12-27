@@ -38,7 +38,13 @@ func HomeScreen(cx *core.Scope, app *state.AppState, dispatchOpen bool) core.Nod
 					return len(app.Projects.Get()) > 0 || len(app.Workspaces.Get()) > 0 || len(app.AutomationAlerts()) > 0
 				},
 				Then: func(cx *core.Scope) core.Node { return homeBody(cx, app, dispatchOpen) },
-				Else: func(cx *core.Scope) core.Node { return homeEmpty(cx, app) },
+				Else: func(cx *core.Scope) core.Node {
+					return core.Show{
+						When: app.Home.Starting,
+						Then: func(cx *core.Scope) core.Node { return homeStarting(cx, app) },
+						Else: func(cx *core.Scope) core.Node { return homeEmpty(cx, app) },
+					}
+				},
 			},
 		},
 	}
@@ -83,6 +89,43 @@ func homePaneActions(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// startNoticeAfter is how long the app may take to start before Home says that it does. Most starts are shorter, and a line that flashes only disturbs.
+const startNoticeAfter = 400 * time.Millisecond
+
+// homeStarting is Home until the host's lists are known: the Kaji mark alone, without anything to press that the right page would take away again.
+func homeStarting(cx *core.Scope, app *state.AppState) core.Node {
+	harbor, mark, _, text := homeLook(cx, app)
+	slow := core.NewSignal(cx, false)
+	cx.AfterFunc(startNoticeAfter, func() { slow.Set(true) })
+	return core.View{
+		TestID: "home-starting",
+		Style:  core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(32), Gap: 14},
+		Children: []core.Node{
+			harbor,
+			mark,
+			// The line keeps its place while it is hidden, so that the mark does not move.
+			core.View{Style: core.Style{MinHeight: core.Pt(24)}, Children: []core.Node{
+				core.Show{When: slow.Get, Then: func(cx *core.Scope) core.Node {
+					return shellkit.Starting(cx, app, text)
+				}},
+			}},
+		},
+	}
+}
+
+// homeLook is what stands around Home's first words: what is behind the page, the Kaji mark, and the colours of a heading and of a text.
+func homeLook(cx *core.Scope, app *state.AppState) (harbor, mark core.Node, heading, text func() core.Color) {
+	mark = theme.KajiMark{Size: 52, TestID: "home-brand-mark"}
+	if app.Workbench() {
+		// Kaji Desktop has the page's own colours, without the world behind them.
+		colors := ui.ColorsOf(cx)
+		return core.Group{}, mark, colors.Text, colors.Muted
+	}
+	harbor = motion.Backdrop("harbor", core.RGBA(0x0c1831, .18), core.RGBA(0x0c1831, .77), core.RGBA(0x0c1831, .82), core.RGBA(0x0c1831, .28))
+	mark = core.View{Style: core.Style{Padding: core.All(17), CornerRadius: 52, BorderWidth: 2, BorderColor: motion.Gilt(), Background: motion.Deep()}, Children: []core.Node{mark}}
+	return harbor, mark, func() core.Color { return core.RGB(0xfff6df) }, func() core.Color { return core.RGB(0xe4edff) }
+}
+
 // desktopStart keeps the three entry points together and leaves the workspace list available for navigation.
 func desktopStart(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -106,13 +149,13 @@ func desktopStart(cx *core.Scope, app *state.AppState) core.Node {
 	return core.View{TestID: "home-empty",
 		Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.Symmetric(16, 24)},
 		Children: []core.Node{
-			core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(456), Gap: 24}, Children: []core.Node{
-				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 14}, Children: []core.Node{
-					theme.KajiMark{Size: 43, TestID: "home-brand-mark"},
+			core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(432), Gap: 32}, Children: []core.Node{
+				core.View{Style: core.Style{AlignItems: core.AlignCenter, Gap: 16}, Children: []core.Node{
+					theme.KajiMark{Size: 60, TestID: "home-brand-mark"},
 					core.Text{ContentFunc: func() string { return locales.WelcomeTitle(cx) }, Style: core.Style{FontSize: 28, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Text)},
 				}},
-				core.View{TestID: "workbench-start", Style: core.Style{Padding: core.All(5), BorderWidth: 1, CornerRadius: 15}, StyleFunc: func() core.Style {
-					return core.Style{Background: colors.Surface(), BorderColor: colors.Line()}
+				core.View{TestID: "workbench-start", Style: core.Style{Padding: core.All(6), BorderWidth: 1, CornerRadius: 16}, StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Background(), BorderColor: colors.Line(), Shadows: []core.BoxShadow{ui.Shadow(0, 4, 20, 0, ui.Black(.04))}}
 				}, Children: []core.Node{
 					action("welcome-open-project", lucide.FolderOpen, locales.ShellAddProject, func() { app.NewWorkspaceOpen.Set(true) }),
 					core.Show{When: func() bool { return app.Shell.ToolShown(state.ToolImportSession) }, Then: func(*core.Scope) core.Node {
@@ -130,9 +173,7 @@ func homeEmpty(cx *core.Scope, app *state.AppState) core.Node {
 	if app.Workbench() {
 		return desktopStart(cx, app)
 	}
-	heading, text := func() core.Color { return core.RGB(0xfff6df) }, func() core.Color { return core.RGB(0xe4edff) }
-	var harbor, mark core.Node = motion.Backdrop("harbor", core.RGBA(0x0c1831, .18), core.RGBA(0x0c1831, .77), core.RGBA(0x0c1831, .82), core.RGBA(0x0c1831, .28)),
-		core.View{Style: core.Style{Padding: core.All(17), CornerRadius: 52, BorderWidth: 2, BorderColor: motion.Gilt(), Background: motion.Deep()}, Children: []core.Node{theme.KajiMark{Size: 52, TestID: "home-brand-mark"}}}
+	harbor, mark, heading, text := homeLook(cx, app)
 	return core.View{
 		TestID: "home-empty",
 		Style:  core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(32), Gap: 14},
@@ -426,9 +467,14 @@ func homeHostFilter(cx *core.Scope, app *state.AppState) core.Node {
 
 // homeRowHost names the host of a row and its identity color (tracked): the remote host's, or the active host's.
 func homeRowHost(app *state.AppState, r state.HomeRow) (name, color string) {
-	if r.HostID != "" {
-		rh, _ := app.RemoteHost(r.HostID)
-		return companydata.NonEmptyStr(rh.Name, r.HostID), rh.Color
+	return homeHostIdentity(app, r.HostID)
+}
+
+// homeHostIdentity is the name and the identity color of remote host hostID, or of the active host when it is "" (tracked).
+func homeHostIdentity(app *state.AppState, hostID string) (name, color string) {
+	if hostID != "" {
+		rh, _ := app.RemoteHost(hostID)
+		return companydata.NonEmptyStr(rh.Name, hostID), rh.Color
 	}
 	id := app.ActiveHostID.Get()
 	for _, e := range app.Hosts.Get() {
@@ -462,7 +508,7 @@ func homeSectionTitle(cx *core.Scope, key string) string {
 	return locales.InboxSnoozed(cx)
 }
 
-// homeSection is a section's header, which opens and collapses it, and its rows; an empty Needs you says all is clear.
+// homeSection is a section's header, which opens and collapses it, and its rows; Needs you starts with the terminals that wait and says all is clear when it is empty.
 func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSectionView, projectNames func() map[string]string, isSelected, snoozeOpen func(string) bool) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
@@ -478,6 +524,12 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 		emblem = lucide.Hammer
 	case state.HomeFailed:
 		emblem = lucide.TriangleAlert
+	}
+	terminals := func() []state.WaitingTerminal {
+		if key != state.HomeNeedsYou {
+			return nil
+		}
+		return h.ListedTerminals()
 	}
 	return core.View{
 		TestID: "home-section-" + suffix,
@@ -510,7 +562,7 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 					motion.Crest(emblem, 32, func() bool { return !sec().Collapsed }), theme.Textf(func() string { return homeSectionTitle(cx, key) }, 15, ui.Semibold, colors.Text),
 					core.Text{
 						TestID:      "home-section-count-" + suffix,
-						ContentFunc: func() string { return strconv.Itoa(sec().Count) },
+						ContentFunc: func() string { return strconv.Itoa(sec().Count + len(terminals())) },
 						Style:       core.Style{FontSize: 12},
 						StyleFunc:   func() core.Style { return core.Style{Color: colors.Faint()} },
 					},
@@ -531,7 +583,9 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 				},
 			},
 			core.Show{
-				When: func() bool { return key == state.HomeNeedsYou && sec().Count == 0 && len(app.AutomationAlerts()) == 0 },
+				When: func() bool {
+					return key == state.HomeNeedsYou && sec().Count == 0 && len(terminals()) == 0 && len(app.ScopedAutomationAlerts()) == 0
+				},
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						TestID: "home-all-clear",
@@ -543,6 +597,14 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 					}
 				},
 			},
+			core.EachFunc(func() []state.WaitingTerminal {
+				if sec().Collapsed {
+					return nil
+				}
+				return terminals()
+			}, func(w state.WaitingTerminal) string { return w.Terminal.ID }, state.EqualWaitingTerminal, func(cx *core.Scope, w func() state.WaitingTerminal, _ func() int) core.Node {
+				return homeTerminalRow(cx, app, w)
+			}),
 			core.EachFunc(func() []state.HomeRow { return sec().Rows }, func(r state.HomeRow) string { return r.Key }, equalHomeRow, func(cx *core.Scope, row func() state.HomeRow, _ func() int) core.Node {
 				return homeRow(cx, app, row, projectNames, isSelected, snoozeOpen)
 			}),
@@ -561,6 +623,45 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 							},
 						},
 					}
+				},
+			},
+		},
+	}
+}
+
+// homeTerminalRow is a terminal whose agent waits for the user; it opens the terminal, which ends the wait.
+func homeTerminalRow(cx *core.Scope, app *state.AppState, w func() state.WaitingTerminal) core.Node {
+	colors := ui.ColorsOf(cx)
+	id := w().Terminal.ID
+	title := func() string { return companydata.NonEmptyStr(w().Terminal.Title, id) }
+	return motion.Button{
+		TestID:    "home-terminal-" + id,
+		LabelFunc: title,
+		HintFunc:  func() string { return locales.TerminalAttentionNeedsInput(cx) },
+		OnPress:   func(core.PressEvent) { app.OpenTerminal(w().Workspace.ID, id) },
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(6, 8), CornerRadius: 8, MinWidth: core.Pt(0)},
+		StyleFunc: func() core.Style {
+			return core.Style{Borders: core.Edges{Left: 3}, BorderColors: core.EdgeColors{Left: colors.Accent()}, Background: colors.Surface(), Hover: &core.Style{Background: colors.Now().Selection}}
+		},
+		Children: []core.Node{
+			core.Icon{
+				SVG:   lucide.Terminal(),
+				Style: core.Style{Width: core.Pt(15), Height: core.Pt(15), FlexShrink: core.NoShrink},
+				StyleFunc: func() core.Style {
+					return core.Style{Color: theme.AttentionColor(state.AttentionQuestion, cx.Dark(), colors.Faint())}
+				},
+			},
+			core.View{
+				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2},
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)},
+						Children: []core.Node{
+							core.Text{ContentFunc: title, MaxLines: 1, Style: core.Style{FontSize: 13.5, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Text)},
+							core.Text{ContentFunc: func() string { return companydata.NonEmptyStr(w().Workspace.Title, w().Workspace.ID) }, MaxLines: 1, Style: core.Style{FontSize: 12, FlexShrink: core.Shrink(2)}, StyleFunc: theme.Colored(colors.Faint)},
+						},
+					},
+					core.Text{ContentFunc: func() string { return locales.TerminalAttentionNeedsInput(cx) }, MaxLines: 1, Style: core.Style{FontSize: 12.5}, StyleFunc: theme.Colored(colors.Muted)},
 				},
 			},
 		},

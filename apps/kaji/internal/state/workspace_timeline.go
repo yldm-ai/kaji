@@ -15,6 +15,7 @@ const (
 )
 
 var timelineSectionOrder = [4]string{TimelineToday, TimelineYesterday, TimelineWeek, TimelineEarlier}
+var timelineSectionKeys = [4]string{"timeline:" + TimelineToday, "timeline:" + TimelineYesterday, "timeline:" + TimelineWeek, "timeline:" + TimelineEarlier}
 
 func timelineBucket(at, today, yesterday, week time.Time) int {
 	if at.IsZero() {
@@ -60,13 +61,25 @@ func BuildWorkspaceTimelineSections(workspaces []protocol.Workspace, now time.Ti
 		nsec int32
 	}
 	var counts [4]int
-	bucketOf := make([]uint8, len(workspaces))
+	var bucketBuf [256]uint8
+	var bucketOf []uint8
+	if len(workspaces) <= len(bucketBuf) {
+		bucketOf = bucketBuf[:len(workspaces)]
+	} else {
+		bucketOf = make([]uint8, len(workspaces))
+	}
 	for i := range workspaces {
 		b := timelineBucket(workspaces[i].UpdatedAt, today, yesterday, week)
 		bucketOf[i] = uint8(b)
 		counts[b]++
 	}
-	keySlab := make([]wsTimeKey, len(workspaces))
+	var keyBuf [256]wsTimeKey
+	var keySlab []wsTimeKey
+	if len(workspaces) <= len(keyBuf) {
+		keySlab = keyBuf[:len(workspaces)]
+	} else {
+		keySlab = make([]wsTimeKey, len(workspaces))
+	}
 	var buckets [4][]wsTimeKey
 	off := 0
 	nonEmpty := 0
@@ -90,7 +103,7 @@ func BuildWorkspaceTimelineSections(workspaces []protocol.Workspace, now time.Ti
 			continue
 		}
 		if len(rows) > 1 {
-			slices.SortStableFunc(rows, func(a, b wsTimeKey) int {
+			slices.SortFunc(rows, func(a, b wsTimeKey) int {
 				if a.sec != b.sec {
 					if b.sec < a.sec {
 						return -1
@@ -103,7 +116,10 @@ func BuildWorkspaceTimelineSections(workspaces []protocol.Workspace, now time.Ti
 					}
 					return 1
 				}
-				return 0
+				if a.idx < b.idx {
+					return -1
+				}
+				return 1
 			})
 		}
 		wsSlice := wsSlab[wsOff : wsOff+len(rows) : wsOff+len(rows)]
@@ -111,7 +127,7 @@ func BuildWorkspaceTimelineSections(workspaces []protocol.Workspace, now time.Ti
 			wsSlice[i] = workspaces[k.idx]
 		}
 		wsOff += len(rows)
-		sections = append(sections, SidebarSection{Kind: "timeline", Key: "timeline:" + key, Name: key, Workspaces: wsSlice})
+		sections = append(sections, SidebarSection{Kind: "timeline", Key: timelineSectionKeys[b], Name: key, Workspaces: wsSlice})
 	}
 	return sections
 }

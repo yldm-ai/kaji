@@ -1205,6 +1205,13 @@ func (c *Client) writeRaw(ctx context.Context, msgType websocket.MessageType, da
 	return c.writeLocked(wctx, msgType, data)
 }
 
+// tooLargeError refuses a message that the host would not read. Nothing was sent, and the connection goes on.
+type tooLargeError struct{ size, most int }
+
+func (e tooLargeError) Error() string {
+	return fmt.Sprintf("the request has %s, and the host takes at most %s at once", protocol.FormatBytes(uint64(e.size)), protocol.FormatBytes(uint64(e.most)))
+}
+
 // writeLocked writes to the socket, which closes when ctx ends first. The caller holds writeMu.
 func (c *Client) writeLocked(ctx context.Context, msgType websocket.MessageType, data []byte) error {
 	h := c.activeTransport.Load()
@@ -1214,7 +1221,7 @@ func (c *Client) writeLocked(ctx context.Context, msgType websocket.MessageType,
 	}
 	// The daemon would end the connection, and with it everything else that is under way.
 	if most := relay.MaxMessage(h.tr); len(data) > most {
-		return fmt.Errorf("the request has %s, and the host takes at most %s at once", protocol.FormatBytes(uint64(len(data))), protocol.FormatBytes(uint64(most)))
+		return tooLargeError{size: len(data), most: most}
 	}
 	h.live.wrote(len(data))
 	return h.tr.Write(ctx, msgType, data)
@@ -1492,24 +1499,28 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 		}
 	case protocol.MsgSessionDeletedEvent:
 		if c.handlers.OnSessionDeleted != nil {
-			var m struct {
-				SessionID string `json:"sessionId"`
-			}
-			if json.Unmarshal(sm.Data, &m) == nil {
-				c.handlers.OnSessionDeleted(m.SessionID)
+			if id, ok := parseFastSessionDeleted(sm.Data); ok {
+				c.handlers.OnSessionDeleted(id)
+			} else {
+				var m struct {
+					SessionID string `json:"sessionId"`
+				}
+				if json.Unmarshal(sm.Data, &m) == nil {
+					c.handlers.OnSessionDeleted(m.SessionID)
+				}
 			}
 		}
 	case protocol.MsgSessionStreamEvent:
 		if c.handlers.OnStreamEvent != nil {
 			var ev protocol.SessionStreamEvent
-			if json.Unmarshal(sm.Data, &ev) == nil {
+			if parseFastStreamEvent(sm.Data, &ev) || json.Unmarshal(sm.Data, &ev) == nil {
 				c.handlers.OnStreamEvent(ev)
 			}
 		}
 	case protocol.MsgTerminalUpdateEvent:
 		if c.handlers.OnTerminalUpdate != nil {
 			var ti protocol.TerminalInfo
-			if json.Unmarshal(sm.Data, &ti) == nil {
+			if parseFastTerminalInfo(sm.Data, &ti) || json.Unmarshal(sm.Data, &ti) == nil {
 				c.handlers.OnTerminalUpdate(ti)
 			}
 		}
@@ -1600,7 +1611,7 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 	case protocol.MsgFileUpdateEvent:
 		if c.handlers.OnFileUpdate != nil {
 			var ev protocol.FileUpdatePayload
-			if json.Unmarshal(sm.Data, &ev) == nil {
+			if parseFastFileUpdate(sm.Data, &ev) || json.Unmarshal(sm.Data, &ev) == nil {
 				c.handlers.OnFileUpdate(ev)
 			}
 		}
@@ -1742,7 +1753,8 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 			c.idleRPCs.Put(p)
 		}
 		putTimer(timer)
-		if ctx.Err() != nil {
+		// A request that is too large was refused here, and would be again over a new connection.
+		if ctx.Err() != nil || errors.As(err, new(tooLargeError)) {
 			return protocol.SessionMessage{}, err
 		}
 		return protocol.SessionMessage{}, fmt.Errorf("%w: %v", ErrConnectionLost, err)
@@ -1964,8 +1976,9 @@ func (c *Client) SubscribeCreation(ctx context.Context, kind protocol.CreationKi
 	return out.Snapshot, err
 }
 
+// AbortSession stops a session and everything it started; a daemon from before that ends its turn only.
 func (c *Client) AbortSession(ctx context.Context, sessionID string) error {
-	return c.Call(ctx, protocol.MsgAbortSessionReq, map[string]string{"sessionId": sessionID}, nil)
+	return c.Call(ctx, protocol.MsgAbortSessionReq, protocol.SessionAbortRequest{SessionID: sessionID}, nil)
 }
 
 func (c *Client) UpdateSession(ctx context.Context, req protocol.UpdateSessionRequest) (protocol.SessionSnapshot, error) {
@@ -2010,8 +2023,17 @@ func (c *Client) WaitForQueuedMessage(ctx context.Context, sessionID, messageID 
 }
 
 func (c *Client) FetchTimeline(ctx context.Context, req protocol.FetchTimelineRequest) (protocol.FetchTimelineResponse, error) {
+	resp, err := c.roundTrip(ctx, protocol.MsgFetchTimelineReq, req)
+	if err != nil {
+		return protocol.FetchTimelineResponse{}, err
+	}
 	var out protocol.FetchTimelineResponse
-	return out, c.Call(ctx, protocol.MsgFetchTimelineReq, req, &out)
+	if len(resp.Data) > 0 && !parseFastFetchTimelineResponse(resp.Data, &out) {
+		if err := json.Unmarshal(resp.Data, &out); err != nil {
+			return protocol.FetchTimelineResponse{}, err
+		}
+	}
+	return out, nil
 }
 
 func (c *Client) ResolvePermission(ctx context.Context, req protocol.PermissionResponseRequest) error {

@@ -383,7 +383,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			// Rebindable keyboard shortcuts
 			shortcuts.Bindings(app, dispatchAction),
 
-			ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Polite: true},
+			deskworkspace.Toasts(app),
 			cliActivity(cx),
 		}}},
 	}

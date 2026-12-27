@@ -15,7 +15,7 @@ import (
 func diffOrderSelect(cx *core.Scope, app *state.AppState) core.Node {
 	return motion.Select[string]{
 		TestID:    "diff-order-select",
-		Style:     core.Style{Width: core.Pt(170), Height: core.Pt(28), FontSize: 12},
+		Style:     core.Style{Width: core.Pt(146), Height: core.Pt(28), FontSize: 12},
 		LabelFunc: func() string { return locales.DiffFileOrder(cx) },
 		Value:     app.DiffReview.Order.Get,
 		OnChange: func(v string) {

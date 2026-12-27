@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"io"
 	"mime"
-	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -50,9 +50,11 @@ type chatMessage struct {
 	Files []chatFile `json:"files"`
 }
 
-// chatFile is a file that the plugin saved in its data directory.
+// chatFile is a file that the plugin saved in its data directory at Path, or that it saves there once Kaji asks for Ref.
 type chatFile struct {
 	Path     string `json:"path"`
+	Ref      string `json:"ref"`
+	Size     int64  `json:"size"`
 	Name     string `json:"name"`
 	MimeType string `json:"mimeType"`
 	Voice    bool   `json:"voice"`
@@ -71,11 +73,64 @@ func checkChat(p protocol.PluginManifest) error {
 		return errors.New("chat needs a server.command that brings the messages")
 	}
 	p.Chat.Service = name
+	if p.Chat.MaxFileSize < 0 {
+		return errors.New("chat.maxFileSize must not be negative")
+	}
+	for _, kind := range p.Chat.FileTypes {
+		if !validFileType(kind) {
+			return fmt.Errorf("chat.fileTypes holds %q, which is neither a type as image/png nor a family as image/*", kind)
+		}
+	}
 	return nil
 }
 
+func validFileType(kind string) bool {
+	family, one, ok := strings.Cut(kind, "/")
+	if !ok || family == "*" {
+		return false
+	}
+	if one == "*" {
+		kind = family + "/x"
+	}
+	_, params, err := mime.ParseMediaType(kind)
+	return err == nil && len(params) == 0
+}
+
+// takesFile reports whether the chat service takes a file of this size and type. A plugin that names no types takes all.
+func takesFile(chat protocol.PluginChat, size int, mimeType string) error {
+	if chat.MaxFileSize > 0 && int64(size) > chat.MaxFileSize {
+		return chatapp.ErrFileSize
+	}
+	if len(chat.FileTypes) == 0 {
+		return nil
+	}
+	mimeType, _, _ = strings.Cut(mimeType, ";")
+	family, _, _ := strings.Cut(mimeType, "/")
+	for _, kind := range chat.FileTypes {
+		if strings.EqualFold(kind, mimeType) {
+			return nil
+		}
+		if len(kind) == len(family)+2 && kind[len(family)] == '/' && kind[len(family)+1] == '*' && strings.EqualFold(kind[:len(family)], family) {
+			return nil
+		}
+	}
+	return chatapp.ErrFileType
+}
+
 func validChatID(id string) bool {
-	return id != "" && len(id) <= chatIDLimit && utf8.ValidString(id) && !strings.ContainsFunc(id, func(r rune) bool { return r == ' ' || !unicode.IsPrint(r) })
+	if id == "" || len(id) > chatIDLimit {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if c >= utf8.RuneSelf {
+			return utf8.ValidString(id) && !strings.ContainsFunc(id, func(r rune) bool { return r == ' ' || !unicode.IsPrint(r) })
+		}
+		if c <= ' ' || c == 0x7f {
+			return false
+		}
+	}
+	return true
 }
 
 func (m *Manager) chatMessageOf(pluginID string, raw json.RawMessage) (chatapp.Message, error) {
@@ -85,7 +140,7 @@ func (m *Manager) chatMessageOf(pluginID string, raw json.RawMessage) (chatapp.M
 	}
 	size := len(in.Text)
 	for _, f := range in.Files {
-		size += len(f.Text)
+		size += len(f.Text) + len(f.Ref)
 	}
 	switch {
 	case !validChatID(in.Chat.ID):
@@ -112,8 +167,18 @@ func (m *Manager) chatMessageOf(pluginID string, raw json.RawMessage) (chatapp.M
 		if err != nil {
 			mimeType = ""
 		}
-		out.Files = append(out.Files, chatapp.NewFile(f.Name, mimeType, f.Voice, strings.TrimSpace(f.Text), func(context.Context) (io.ReadCloser, error) {
-			return openChatFile(m.pluginDataDir(pluginID), f.Path)
+		out.Files = append(out.Files, chatapp.NewFile(f.Name, mimeType, f.Voice, strings.TrimSpace(f.Text), func(ctx context.Context) (io.ReadCloser, error) {
+			if f.Size > chatapp.MaxFile {
+				return nil, chatapp.ErrFileSize
+			}
+			path := f.Path
+			if path == "" {
+				var err error
+				if path, err = (pluginChats{mgr: m, id: pluginID}).fetchFile(ctx, out.Address, f.Ref); err != nil {
+					return nil, err
+				}
+			}
+			return openChatFile(m.pluginDataDir(pluginID), path)
 		}))
 	}
 	return out, nil
@@ -318,11 +383,40 @@ func (c pluginChats) Listen(ctx context.Context, ready func(chatapp.Account), go
 }
 
 func (c pluginChats) Send(ctx context.Context, to chatapp.Address, text string) error {
-	return c.call(ctx, "chat.send", to, map[string]any{"text": text})
+	_, err := c.call(ctx, "chat.send", to, map[string]any{"text": text})
+	return err
+}
+
+// fetchFile has the plugin save a file of a message that is going to be answered, and returns where.
+func (c pluginChats) fetchFile(ctx context.Context, from chatapp.Address, ref string) (string, error) {
+	if ref == "" {
+		return "", errors.New("the file has neither a path nor a ref")
+	}
+	out, err := c.call(ctx, "chat.fetch_file", chatapp.Address{Chat: from.Chat, Thread: from.Thread}, map[string]any{"messageId": from.Message, "ref": ref})
+	if err != nil {
+		return "", err
+	}
+	var saved struct {
+		Path string `json:"path"`
+	}
+	if err := json.Unmarshal(out, &saved); err != nil || saved.Path == "" {
+		return "", errors.New("the plugin did not say where the file is")
+	}
+	return saved.Path, nil
 }
 
 // SendFile lends the plugin a copy of the file until it answers.
 func (c pluginChats) SendFile(ctx context.Context, to chatapp.Address, file chatapp.Upload) error {
+	mimeType := file.MimeType()
+	list, err := c.mgr.listPlugins()
+	if err != nil {
+		return err
+	}
+	if i := slices.IndexFunc(list, func(p protocol.PluginManifest) bool { return p.ID == c.id && p.Chat != nil }); i >= 0 {
+		if err := takesFile(*list[i].Chat, len(file.Data), mimeType); err != nil {
+			return err
+		}
+	}
 	dir, err := os.MkdirTemp("", "kaji-chat-")
 	if err != nil {
 		return err
@@ -333,7 +427,8 @@ func (c pluginChats) SendFile(ctx context.Context, to chatapp.Address, file chat
 	if err := os.WriteFile(path, file.Data, 0o600); err != nil {
 		return err
 	}
-	return c.call(ctx, "chat.send_file", to, map[string]any{"path": path, "name": name, "mimeType": http.DetectContentType(file.Data)})
+	_, err = c.call(ctx, "chat.send_file", to, map[string]any{"path": path, "name": name, "mimeType": mimeType, "size": len(file.Data)})
+	return err
 }
 
 func (c pluginChats) Typing(ctx context.Context, to chatapp.Address) error {
@@ -351,18 +446,17 @@ func chatCall(kind string, to chatapp.Address, more map[string]any) map[string]a
 	return msg
 }
 
-func (c pluginChats) call(ctx context.Context, kind string, to chatapp.Address, more map[string]any) error {
+func (c pluginChats) call(ctx context.Context, kind string, to chatapp.Address, more map[string]any) (json.RawMessage, error) {
 	for since := time.Now(); ; {
 		if proc := c.mgr.process(c.id); proc != nil {
-			_, err := proc.call(ctx, chatCall(kind, to, more))
-			return err
+			return proc.call(ctx, chatCall(kind, to, more))
 		}
 		if _, _, problem, err := c.mgr.Chats(c.id); err != nil || problem != "" || time.Since(since) > chatRestart {
-			return fmt.Errorf("plugin %q is not running", c.id)
+			return nil, fmt.Errorf("plugin %q is not running", c.id)
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return nil, ctx.Err()
 		case <-time.After(200 * time.Millisecond):
 		}
 	}

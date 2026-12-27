@@ -87,6 +87,10 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 	fileLinks := core.NewMemoFunc(cx, func() []string { return ExtractFileLinkTokens(itemFn().Item.Text) }, slices.Equal)
 	metrics := core.NewMemo(cx, func() string { return turnMetrics(itemFn().Item) })
 	hasDuration := core.NewMemo(cx, func() bool { return itemFn().Item.TurnDurationMs > 0 }).Get
+	var styles textview.Styles
+	if app.Workbench() {
+		styles = textview.Styles{textview.PartParagraph: core.Style{FontSize: 15, LineHeight: 24}}
+	}
 	return core.Group{
 		ui.ContextMenu{Children: menu, Trigger: chat.Message{Children: []core.Node{
 			core.Show{When: firstMemo, Then: func(cx *core.Scope) core.Node { return replySpeaker(cx, app, sessionID) }},
@@ -95,17 +99,20 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 				Children: []core.Node{
 					reading.Text(cx, app, ui.TextView{
 						TestID:          "assistant-message",
+						Styles:          styles,
 						MarkdownFunc:    replyText.Get,
 						Options:         textview.Options{Streaming: row.Item.Streaming},
 						FadeIn:          140 * time.Millisecond,
 						Selectable:      true,
 						OnTextSelection: selection.Set,
-						OnLinkPress:     func(e textview.LinkPressEvent) { reviewdata.OpenReplyLink(app, e.URL) },
-						LinkMenu:        ReplyLinkMenu(cx, app),
-						RenderImage:     func(cx *core.Scope, img textview.Image) core.Node { return reviewdata.ReplyImage(cx, app, img) },
-						OnImagePress:    func(img textview.Image) { reviewdata.OpenReplyImage(app, core.Untracked(cx, sessionID), img) },
-						Extensions:      []textview.Extension{reviewdata.RedactedExtension},
-						RenderCustom:    reviewdata.RedactedChip,
+						OnLinkPress:     func(e textview.LinkPressEvent) { reviewdata.OpenReplyLink(app, core.Untracked(cx, sessionID), e.URL) },
+						LinkMenu:        ReplyLinkMenu(cx, app, sessionID),
+						RenderImage: func(cx *core.Scope, img textview.Image) core.Node {
+							return reviewdata.ReplyImage(cx, app, sessionID(), img)
+						},
+						OnImagePress: func(img textview.Image) { reviewdata.OpenReplyImage(app, core.Untracked(cx, sessionID), img) },
+						Extensions:   []textview.Extension{reviewdata.RedactedExtension},
+						RenderCustom: reviewdata.RedactedChip,
 					}),
 					quoteSelectionButton(cx, selection, func(text string) {
 						app.AttachResponseQuote(core.Untracked(cx, sessionID), itemFn().Item.ID, text)
@@ -123,7 +130,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 							core.Each(fileLinks.Get, func(p string) string { return p },
 								func(cx *core.Scope, item func() string, _ func() int) core.Node {
 									path := item()
-									reference := func() chatview.Link { return chatview.FileReference(path, reviewdata.WorkspaceRoot(app)) }
+									reference := func() chatview.Link { return reviewdata.ReplyFile(app, sessionID(), path) }
 									return referenceMenu(cx, app, reference, core.View{
 										Desktop: app.DragOut(func() string { return reference().Path }),
 										Children: []core.Node{motion.Action{
@@ -132,7 +139,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 											Icon:    lucide.FileCode,
 											Variant: ui.ButtonOutline,
 											Size:    ui.SizeSmall,
-											OnPress: func() { app.OpenFileLink(path) },
+											OnPress: func() { app.OpenFileReference(core.Untracked(cx, reference)) },
 										}},
 									})
 								}),
@@ -169,7 +176,7 @@ func replySpeaker(cx *core.Scope, app *state.AppState, sessionID func() string) 
 			}
 			return ""
 		})
-		return core.View{TestID: "reply-speaker", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 0)}, Children: []core.Node{
+		return core.View{TestID: "reply-speaker", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Top: 6, Bottom: 10}}, Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				id := provider.Get()
 				return theme.ProviderMark{Provider: id, Extends: app.ProviderExtends(id), Size: 18}
@@ -190,7 +197,8 @@ func replySpeaker(cx *core.Scope, app *state.AppState, sessionID func() string) 
 		return sessionID()
 	}
 	return core.View{TestID: "reply-speaker", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Padding: core.Symmetric(4, 0)}, Children: []core.Node{
-		motion.Portrait("ken", 34), theme.Textf(speaker, 14, ui.Semibold, ui.ColorsOf(cx).Accent),
+		motion.Portrait("ken", 34),
+		core.Text{ContentFunc: speaker, MaxLines: 1, Style: core.Style{FontSize: 14, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Accent)},
 		core.View{Style: core.Style{Height: core.Pt(1), FlexGrow: 1, Background: core.RGBA(0xcca65e, .48)}},
 	}}
 }
@@ -198,7 +206,7 @@ func replySpeaker(cx *core.Scope, app *state.AppState, sessionID func() string) 
 // turnFooter is what the turn changed and what it took, once its final reply carries them, and when that reply came if last says that it is one.
 func turnFooter(cx *core.Scope, app *state.AppState, itemFn func() protocol.TimelineRow, hasDuration func() bool, metrics func() string, last func() bool) core.Node {
 	return core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap, MaxWidth: core.Pct(100)},
 		Children: []core.Node{
 			core.Show{
 				When: hasDuration,
@@ -211,12 +219,13 @@ func turnFooter(cx *core.Scope, app *state.AppState, itemFn func() protocol.Time
 				Then: func(cx *core.Scope) core.Node {
 					return ui.Tooltip{
 						TestID:   "turn-metrics-tip",
+						Style:    core.Style{MaxWidth: core.Pct(100)},
 						TextFunc: func() string { return turnMetricsDetail(cx, itemFn().Item) },
-						Trigger:  core.Text{TestID: "turn-metrics", ContentFunc: metrics, Style: core.Style{FontSize: 11, FontVariant: core.FontTabularNums}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)},
+						Trigger:  core.Text{TestID: "turn-metrics", ContentFunc: metrics, Style: core.Style{FontSize: 11, FontVariant: core.FontTabularNums, MaxWidth: core.Pct(100)}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)},
 					}
 				},
 			},
-			core.Show{When: last, Then: func(cx *core.Scope) core.Node { return replyTime(cx, itemFn) }},
+			core.Show{When: last, Then: func(cx *core.Scope) core.Node { return replyTime(cx, app, itemFn) }},
 		},
 	}
 }

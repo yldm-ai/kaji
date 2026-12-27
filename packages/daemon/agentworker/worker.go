@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/signal"
@@ -96,6 +97,8 @@ type workerTurn struct {
 	cancel     context.CancelFunc
 	steer      chan string // nil when nobody steers the turn
 	done       bool
+	// kills is how many processes of the worker the kernel had ended for want of memory when the turn started.
+	kills uint64
 }
 
 // Run hosts one session's provider session until it has nothing left to do.
@@ -499,7 +502,7 @@ func (w *worker) start(p startParams) error {
 		return providers.ErrCompactionUnsupported
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	turn := &workerTurn{id: id, profileID: p.Request.Launch.ProfileID, cancel: cancel}
+	turn := &workerTurn{id: id, profileID: p.Request.Launch.ProfileID, cancel: cancel, kills: ownCgroup().kills()}
 	if p.Request.Steer {
 		turn.steer = make(chan string, steerBacklog)
 	}
@@ -587,6 +590,9 @@ func (w *worker) finish(turn *workerTurn, res providers.TurnResult, err error) {
 	}
 	turn.done = true
 	w.turnEnded = time.Now().UTC()
+	if err != nil && ownCgroup().kills() > turn.kills {
+		err = fmt.Errorf("%w (%w)", err, errOutOfMemory)
+	}
 	// The provider returned, so what is left waits for nobody.
 	for range len(turn.steer) {
 		res.Undelivered = append(res.Undelivered, <-turn.steer)
@@ -792,6 +798,10 @@ func (s *logSink) OnUsage(u protocol.SessionUsage) {
 }
 func (s *logSink) OnUsageObserved(obs usage.Observation) {
 	s.add(entry{Kind: kindObserved, extra: &entryExtra{Observed: &obs}})
+}
+func (s *logSink) OnCompactionStart() { s.add(entry{Kind: kindCompacting}) }
+func (s *logSink) OnCompaction(d protocol.CompactionDetail) {
+	s.add(entry{Kind: kindCompaction, extra: &entryExtra{Compaction: &d}})
 }
 func (s *logSink) OnCommands(cmds []protocol.SlashCommand) {
 	s.add(entry{Kind: kindCommands, extra: &entryExtra{Commands: cmds}})

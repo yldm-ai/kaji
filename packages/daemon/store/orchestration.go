@@ -72,6 +72,8 @@ type SwarmTask struct {
 	NotBefore *time.Time `json:"notBefore,omitempty"`
 	// Waiting says why the task has no worker at work, as last looked at.
 	Waiting string `json:"waiting,omitempty"`
+	// Cause is the protocol's name for that reason, empty from an older daemon.
+	Cause string `json:"cause,omitempty"`
 }
 
 // Swarm is what the workers of one swarm have in common. It lives until the message about all of them is out, so a restarted daemon can start the workers that are still queued.
@@ -79,6 +81,8 @@ type Swarm struct {
 	// ID is the GroupID of the swarm's finish subscriptions.
 	ID              string `json:"id"`
 	CallerSessionID string `json:"callerSessionId"`
+	// Operation is what the caller worked on as it started the swarm.
+	Operation string `json:"operation,omitempty"`
 	// RepoDir is the caller's checkout, and BaseSHA, RemoteURL and Pushed the commit its workers start from.
 	RepoDir   string                 `json:"repoDir"`
 	BaseSHA   string                 `json:"baseSha,omitempty"`
@@ -113,6 +117,31 @@ type RemoteChild struct {
 	RepoDir string `json:"repoDir"`
 	BaseSHA string `json:"baseSha"`
 }
+
+// RemoteSubagent is a subagent that a session of this daemon started on a connected host without a finish subscription. It is kept for as long as both sessions exist.
+type RemoteSubagent struct {
+	ServerID      string `json:"serverId"`
+	HostName      string `json:"hostName"`
+	SessionID     string `json:"sessionId"`
+	LeadSessionID string `json:"leadSessionId"`
+	// Operation is what the lead works on with it.
+	Operation string `json:"operation,omitempty"`
+	Title     string `json:"title,omitempty"`
+	// LastPrompt previews the last text that the lead sent it. An older host shows by it whether somebody else wrote to it since.
+	LastPrompt string    `json:"lastPrompt,omitempty"`
+	CreatedAt  time.Time `json:"createdAt"`
+	// EndedBefore is when the task ledger last had its work as finished before that text.
+	EndedBefore *time.Time `json:"endedBefore,omitempty"`
+	// StopWantedAt is set from a stop until the host confirms it. StopAskedIn is the session the user stopped, which is the lead or one above it, and Told means that it says in there that the subagent still runs.
+	StopWantedAt *time.Time `json:"stopWantedAt,omitempty"`
+	StopAskedIn  string     `json:"stopAskedIn,omitempty"`
+	Told         bool       `json:"told,omitempty"`
+	// Outcome is what became of the last stop, a state of protocol.RemoteStop, until the lead writes to it again.
+	Outcome string `json:"outcome,omitempty"`
+}
+
+// Ref is the reference to its session.
+func (r RemoteSubagent) Ref() string { return protocol.SessionRef(r.ServerID, r.SessionID) }
 
 // ParentQuestion is a child session's open ask_parent question; the child awaits the parent's reply until the question is answered, times out or either session goes away.
 type ParentQuestion struct {
@@ -157,6 +186,11 @@ CREATE INDEX IF NOT EXISTS swarm_events_caller ON swarm_events(caller_session_id
 
 CREATE TABLE IF NOT EXISTS canvases (
 	session_id TEXT PRIMARY KEY,
+	data TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS remote_subagents (
+	ref TEXT PRIMARY KEY,
 	data TEXT NOT NULL
 );
 
@@ -250,6 +284,48 @@ func (s *Store) DeleteFinishSubscription(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.db.Exec(`DELETE FROM finish_subscriptions WHERE id = ?`, id)
+	return err
+}
+
+// SaveRemoteSubagent inserts or replaces a subagent on another host.
+func (s *Store) SaveRemoteSubagent(r RemoteSubagent) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`INSERT INTO remote_subagents(ref, data) VALUES (?, ?) ON CONFLICT(ref) DO UPDATE SET data=excluded.data`, r.Ref(), string(b))
+	return err
+}
+
+// ListRemoteSubagents returns every subagent on another host.
+func (s *Store) ListRemoteSubagents() ([]RemoteSubagent, error) {
+	rows, err := s.roDB().Query(`SELECT data FROM remote_subagents ORDER BY rowid`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RemoteSubagent
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var r RemoteSubagent
+		if err := json.Unmarshal([]byte(raw), &r); err != nil {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// DeleteRemoteSubagent forgets a subagent on another host.
+func (s *Store) DeleteRemoteSubagent(ref string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM remote_subagents WHERE ref = ?`, ref)
 	return err
 }
 

@@ -1,8 +1,9 @@
 package state
 
 import (
+	"cmp"
 	"context"
-	"sort"
+	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -204,6 +205,32 @@ type ResourceGroup struct {
 	Memory  uint64
 }
 
+// compareConcat compares a1+a2 with b1+b2 lexicographically without allocating concatenated strings.
+func compareConcat(a1, a2, b1, b2 string) int {
+	la, lb := len(a1)+len(a2), len(b1)+len(b2)
+	n := min(la, lb)
+	for i := 0; i < n; i++ {
+		var ca, cb byte
+		if i < len(a1) {
+			ca = a1[i]
+		} else {
+			ca = a2[i-len(a1)]
+		}
+		if i < len(b1) {
+			cb = b1[i]
+		} else {
+			cb = b2[i-len(b1)]
+		}
+		if ca != cb {
+			if ca < cb {
+				return -1
+			}
+			return 1
+		}
+	}
+	return cmp.Compare(la, lb)
+}
+
 // GroupResourceUsage groups usage by workspace in sort order, heaviest group first; rows without a known workspace share one group with an empty Title. Ported from Orca resource-chat-row-groups and resource-row-sort.
 func GroupResourceUsage(usage []protocol.ResourceUsage, workspaces []protocol.Workspace, projects []protocol.Project, sortBy string) []ResourceGroup {
 	if len(usage) == 0 {
@@ -217,26 +244,42 @@ func GroupResourceUsage(usage []protocol.ResourceUsage, workspaces []protocol.Wo
 	for i := range workspaces {
 		wsByID[workspaces[i].ID] = i
 	}
-	less := func(a, b protocol.ResourceUsage) bool {
+	cmpUsage := func(a, b protocol.ResourceUsage) int {
 		switch sortBy {
 		case ResourceSortCPU:
 			if a.CPUPercent != b.CPUPercent {
-				return a.CPUPercent > b.CPUPercent
+				if a.CPUPercent > b.CPUPercent {
+					return -1
+				}
+				return 1
 			}
 		case ResourceSortName:
-			if a.Name != b.Name {
-				return a.Name < b.Name
+			if c := cmp.Compare(a.Name, b.Name); c != 0 {
+				return c
 			}
 		}
 		if a.MemoryBytes != b.MemoryBytes {
-			return a.MemoryBytes > b.MemoryBytes
+			if a.MemoryBytes > b.MemoryBytes {
+				return -1
+			}
+			return 1
 		}
-		return a.ID < b.ID
+		return cmp.Compare(a.ID, b.ID)
 	}
-	byKey := make(map[string]int, min(len(usage), len(workspaces)+1))
-	out := make([]ResourceGroup, 0, min(len(usage), len(workspaces)+1))
+	capHint := min(len(usage), len(workspaces)+1)
+	byKey := make(map[string]int, capHint)
+	out := make([]ResourceGroup, 0, capHint)
+	var stackGroupIdx [128]int
+	var groupIdx []int
+	if len(usage) <= len(stackGroupIdx) {
+		groupIdx = stackGroupIdx[:len(usage)]
+	} else {
+		groupIdx = make([]int, len(usage))
+	}
+	var stackCounts [128]int
+	counts := stackCounts[:0]
 	for i := range usage {
-		u := usage[i]
+		u := &usage[i]
 		key := u.WorkspaceID
 		wi, known := wsByID[key]
 		if !known {
@@ -252,26 +295,44 @@ func GroupResourceUsage(usage []protocol.ResourceUsage, workspaces []protocol.Wo
 				g.Title, g.Project = w.Title, projectName[w.ProjectID]
 			}
 			out = append(out, g)
+			counts = append(counts, 0)
 		}
-		out[gi].Usage = append(out[gi].Usage, u)
+		groupIdx[i] = gi
+		counts[gi]++
 		out[gi].Memory += u.MemoryBytes
+	}
+	// Allocate one flat slab for all groups' Usage slices instead of one slice allocation per group.
+	usageSlab := make([]protocol.ResourceUsage, len(usage))
+	off := 0
+	for gi, cnt := range counts {
+		out[gi].Usage = usageSlab[off : off : off+cnt]
+		off += cnt
+	}
+	for i := range usage {
+		gi := groupIdx[i]
+		out[gi].Usage = append(out[gi].Usage, usage[i])
 	}
 	for i := range out {
 		u := out[i].Usage
 		if len(u) > 1 {
-			sort.SliceStable(u, func(a, b int) bool { return less(u[a], u[b]) })
+			slices.SortStableFunc(u, cmpUsage)
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		// The group of rows without a workspace goes last.
-		if (out[i].Key == "") != (out[j].Key == "") {
-			return out[j].Key == ""
-		}
-		if sortBy == ResourceSortName {
-			return out[i].Project+out[i].Title < out[j].Project+out[j].Title
-		}
-		return less(out[i].Usage[0], out[j].Usage[0])
-	})
+	if len(out) > 1 {
+		slices.SortStableFunc(out, func(a, b ResourceGroup) int {
+			// The group of rows without a workspace goes last.
+			if (a.Key == "") != (b.Key == "") {
+				if b.Key == "" {
+					return -1
+				}
+				return 1
+			}
+			if sortBy == ResourceSortName {
+				return compareConcat(a.Project, a.Title, b.Project, b.Title)
+			}
+			return cmpUsage(a.Usage[0], b.Usage[0])
+		})
+	}
 	return out
 }
 

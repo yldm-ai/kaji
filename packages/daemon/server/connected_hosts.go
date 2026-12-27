@@ -110,6 +110,7 @@ func (d *Daemon) startConnectedHosts() {
 		d.tasks.hostsChanged()
 		d.conn.fleet.Wake()
 		d.nodeCreds.Wake()
+		d.sessions.HostsOnline(d.conn.links.Online())
 	})
 	d.conn.fleet = d.newFleet()
 	d.role.Store(d.conn.fleet)
@@ -140,6 +141,7 @@ func (d *Daemon) startConnectedHosts() {
 	d.tasks.hostsChanged()
 	d.tasks.start()
 	d.mcp.SetRemoteHosts(mcpRemoteHosts{d: d})
+	d.sessions.SetHostID(d.cfgMgr.ServerID())
 	d.sessions.SetBranchFetcher(d.fetchSwarmBranch)
 	d.mcp.SetPlacer(func(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
 		req.CreatedBy = protocol.ProvenanceMCPSession
@@ -919,14 +921,14 @@ func (d *Daemon) handleConnectedHostsRPC(ctx context.Context, client *wsClient, 
 func (d *Daemon) attachNetTunnel(ctx context.Context, client *wsClient, env protocol.Envelope) bool {
 	var hello protocol.TunnelHelloPayload
 	_ = json.Unmarshal(env.Payload, &hello)
-	owner, ok := d.conn.net.RedeemTicket(hello.Ticket)
+	// The session's writer goroutine cancels ctx once sendCh closes, so the tunnel runs on its own context and ends when the socket closes.
+	serve, ok := d.conn.net.ServeTicket(context.WithoutCancel(ctx), client.transport, hello.Ticket)
 	if !ok {
 		_ = client.transport.Close(websocket.StatusPolicyViolation, "tunnel ticket is invalid, expired, or already used")
 		return true
 	}
 	// The ticket was issued to an authenticated session; this socket now belongs to the tunnel.
 	d.releaseSocket(client)
-	// The session's writer goroutine cancels ctx once sendCh closes, so the tunnel runs on its own context and ends when the socket closes.
-	d.conn.net.Serve(context.WithoutCancel(ctx), client.transport, owner)
+	serve()
 	return true
 }

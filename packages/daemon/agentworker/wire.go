@@ -54,6 +54,8 @@ const (
 	kindObserved
 	kindInfo
 	kindCommands
+	kindCompacting
+	kindCompaction
 	kindDone
 	// Prompts; they stay in the log until they are answered. An ask without a turn belongs to work that outlived its turn.
 	kindPermission
@@ -79,6 +81,8 @@ var entryKindNames = [...]string{
 	kindObserved:   "usageObserved",
 	kindInfo:       "sessionInfo",
 	kindCommands:   "commands",
+	kindCompacting: "compacting",
+	kindCompaction: "compaction",
 	kindDone:       "done",
 	kindPermission: "permission",
 	kindQuestion:   "question",
@@ -120,6 +124,10 @@ func parseEntryKind(s string) entryKind {
 		return kindInfo
 	case "commands":
 		return kindCommands
+	case "compacting":
+		return kindCompacting
+	case "compaction":
+		return kindCompaction
 	case "done":
 		return kindDone
 	case "permission":
@@ -163,6 +171,7 @@ type entryExtra struct {
 	Observed   *usage.Observation
 	Info       *providers.SessionInfo
 	Commands   []protocol.SlashCommand
+	Compaction *protocol.CompactionDetail
 	Result     *providers.TurnResult
 	Err        *wireError
 	Permission *protocol.SessionPermissionRequest
@@ -195,6 +204,7 @@ type entryFullWire struct {
 	Observed   *usage.Observation                 `json:"observed,omitempty"`
 	Info       *providers.SessionInfo             `json:"info,omitempty"`
 	Commands   []protocol.SlashCommand            `json:"commands,omitempty"`
+	Compaction *protocol.CompactionDetail         `json:"compaction,omitempty"`
 	Result     *providers.TurnResult              `json:"result,omitempty"`
 	Err        *wireError                         `json:"err,omitempty"`
 	Permission *protocol.SessionPermissionRequest `json:"permission,omitempty"`
@@ -311,6 +321,7 @@ func (e entry) MarshalJSON() ([]byte, error) {
 		Observed:   x.Observed,
 		Info:       x.Info,
 		Commands:   x.Commands,
+		Compaction: x.Compaction,
 		Result:     x.Result,
 		Err:        x.Err,
 		Permission: x.Permission,
@@ -532,7 +543,7 @@ func (e *entry) UnmarshalJSON(data []byte) error {
 	e.Text = w.Text
 	if w.AskID != "" || w.Severity != "" || w.CallID != "" || w.Tool != "" || w.Status != "" || w.Detail != nil ||
 		len(w.Todos) > 0 || w.Usage != nil || w.Observed != nil || w.Info != nil ||
-		len(w.Commands) > 0 || w.Result != nil || w.Err != nil || w.Permission != nil ||
+		len(w.Commands) > 0 || w.Compaction != nil || w.Result != nil || w.Err != nil || w.Permission != nil ||
 		w.Question != nil || len(w.Background) > 0 || w.Subagent != nil || len(w.Harness) > 0 {
 		e.extra = &entryExtra{
 			AskID:      w.AskID,
@@ -546,6 +557,7 @@ func (e *entry) UnmarshalJSON(data []byte) error {
 			Observed:   w.Observed,
 			Info:       w.Info,
 			Commands:   w.Commands,
+			Compaction: w.Compaction,
 			Result:     w.Result,
 			Err:        w.Err,
 			Permission: w.Permission,
@@ -934,6 +946,13 @@ func (e *entry) observed() *usage.Observation {
 		return nil
 	}
 	return e.extra.Observed
+}
+
+func (e *entry) compaction() *protocol.CompactionDetail {
+	if e.extra == nil {
+		return nil
+	}
+	return e.extra.Compaction
 }
 
 func (e *entry) info() *providers.SessionInfo {

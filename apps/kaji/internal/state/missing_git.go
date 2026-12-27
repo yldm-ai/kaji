@@ -29,10 +29,10 @@ func (s *AppState) watchForGit(cx *core.Scope) {
 		})
 	})
 	cx.Effect(func() {
-		p := s.Home.Project()
-		if cx.Env().Lifecycle() != core.LifecycleActive || s.ConnStatus.Get() != "connected" || !s.HomeShown() && !s.Shell.OnboardingOpen.Get() {
+		if cx.Env().Lifecycle() != core.LifecycleActive || s.ConnStatus.Get() != "connected" || (!s.HomeShown() && !s.Shell.OnboardingOpen.Get()) {
 			return
 		}
+		p := s.Home.Project()
 		if p == nil || p.IsGitRepo {
 			s.Home.GitMissing.Set(false)
 			return

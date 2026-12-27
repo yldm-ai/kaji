@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -110,6 +111,54 @@ func TestClaudeCompactSendsSlashCommandAndNeedsBoundary(t *testing.T) {
 	}
 }
 
+// Claude Code and Codex compact by themselves in the middle of a turn once their context window is almost full.
+func TestAgentsOwnCompactionIsReported(t *testing.T) {
+	t.Run("claude", func(t *testing.T) {
+		sink := newRecordingSink()
+		s := &claudeSession{stdin: nopWriteCloser{&lockedBuffer{}}, exited: make(chan struct{})}
+		s.turn = &claudeTurn{ctx: context.Background(), sink: sink, done: make(chan struct{})}
+		boundary := func(parent any) map[string]any {
+			return map[string]any{"type": "system", "subtype": "compact_boundary", "parent_tool_use_id": parent, "compact_metadata": map[string]any{"trigger": "auto", "pre_tokens": 182000.0, "post_tokens": 31000.0}}
+		}
+		s.handle(boundary("toolu_task"))
+		s.handle(boundary(nil))
+		if want := (protocol.CompactionDetail{Trigger: protocol.CompactionAuto, BeforeTokens: 182000, AfterTokens: 31000}); len(sink.compacted) != 1 || sink.compacted[0] != want {
+			t.Fatalf("compactions = %+v, want %+v alone", sink.compacted, want)
+		}
+	})
+	t.Run("muse", func(t *testing.T) {
+		sink, before, after := newRecordingSink(), 182000.0, 31000.0
+		turn := &museTurn{sink: sink, started: map[string]bool{}, compactions: make(chan msp.Item, 1)}
+		turn.emit(msp.Item{Kind: "compaction", ItemID: "a", Status: "inProgress"}, "")
+		turn.emit(msp.Item{Kind: "compaction", ItemID: "a", Status: "failed", FailureReason: "overloaded"}, "")
+		done := msp.Item{Kind: "compaction", ItemID: "b", Status: "completed", Outcome: "compacted", TokensBefore: &before, TokensAfter: &after}
+		turn.emit(done, "")
+		turn.emit(done, "")
+		turn.emit(msp.Item{Kind: "compaction", ItemID: "c", Status: "completed", Outcome: "noop"}, "")
+		turn.emit(msp.Item{Kind: "compaction", ItemID: "d", Status: "inProgress"}, "")
+		turn.emit(msp.Item{Kind: "compaction", ItemID: "d", Status: "cancelled"}, "")
+		want := []protocol.CompactionDetail{
+			{Trigger: protocol.CompactionAuto, Error: "Muse could not compact the conversation: overloaded"},
+			{Trigger: protocol.CompactionAuto, BeforeTokens: 182000, AfterTokens: 31000},
+			{Trigger: protocol.CompactionAuto, Canceled: true},
+		}
+		if sink.compacting != 2 || !slices.Equal(sink.compacted, want) || len(sink.notices) != 0 {
+			t.Fatalf("%d compactions began and ended as %+v, want %+v without the notices %q", sink.compacting, sink.compacted, want, sink.notices)
+		}
+	})
+	const item = `{"method":"item/completed","params":{"threadId":"th","turnId":"tu","item":{"type":"contextCompaction","id":"c"}}}`
+	const notice = `{"method":"thread/compacted","params":{"threadId":"th","turnId":"tu"}}`
+	for name, events := range map[string]string{"by its item": item, "by a notification": notice, "both ways": item + "\n" + notice} {
+		t.Run("codex "+name, func(t *testing.T) {
+			sink := newRecordingSink()
+			runCodexTurn(t, sink, nil, events)
+			if len(sink.compacted) != 1 || sink.compacted[0].Trigger != protocol.CompactionAuto {
+				t.Fatalf("compactions = %+v, want one", sink.compacted)
+			}
+		})
+	}
+}
+
 func TestPiCompactSendsCompactCommand(t *testing.T) {
 	bin := writeHelperWrapper(t, "pi")
 	p := NewPiRPCProvider(PiRPCProviderSpec{ID: "pi", Label: "Pi", Command: bin, Args: []string{"--mode", "rpc"}}, protocol.ProviderUserConf{BinaryPath: bin})
@@ -132,7 +181,10 @@ func TestPiCompactSendsCompactCommand(t *testing.T) {
 		t.Fatalf("usage after compaction = %+v", res.Usage)
 	}
 	if len(sink.notices) != 0 {
-		t.Fatalf("a requested compaction must not add Pi's compacting notices: %v", sink.notices)
+		t.Fatalf("a requested compaction must not add notices: %v", sink.notices)
+	}
+	if sink.compacting != 0 {
+		t.Fatal("a requested compaction has its row already")
 	}
 	if _, err := p.Compact(context.Background(), CompactRequest{TurnRequest: TurnRequest{Cwd: t.TempDir()}}, sink); err == nil {
 		t.Fatal("a session without a provider session has nothing to compact")

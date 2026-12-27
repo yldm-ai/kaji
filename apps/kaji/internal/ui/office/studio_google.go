@@ -71,6 +71,8 @@ func googleWorkspace(cx *core.Scope, app *state.AppState, back func()) core.Node
 	var status string
 	var busy, authorizing, creating, review, forget bool
 	var activeFlowID string
+	// attempt counts the connections started and given up, so that the answer to one given up is not taken for the next.
+	var attempt uint64
 	files, mail, events := core.NewSignal(cx, true), core.NewSignal(cx, false), core.NewSignal(cx, false)
 	title, to, body := core.NewSignal(cx, ""), core.NewSignal(cx, ""), core.NewSignal(cx, "")
 	start, minutes := core.NewSignal(cx, ""), core.NewSignal(cx, "30")
@@ -83,18 +85,22 @@ func googleWorkspace(cx *core.Scope, app *state.AppState, back func()) core.Node
 		draft = protocol.GoogleWorkDraft{}
 	}
 
+	endFlow := func(cl *client.Client, flowID string) {
+		go func() {
+			op, stop := context.WithTimeout(context.Background(), 5*time.Second)
+			defer stop()
+			_, _ = cl.GoogleWorkConnectCancel(op, flowID)
+		}()
+	}
 	cancelAuth := func() {
+		attempt++
 		flowID := activeFlowID
 		activeFlowID = ""
 		busy, authorizing = false, false
 		redraw()
 		if flowID != "" && app != nil {
 			if cl := app.Client(); cl != nil {
-				go func() {
-					op, stop := context.WithTimeout(context.Background(), 5*time.Second)
-					defer stop()
-					_, _ = cl.GoogleWorkConnectCancel(op, flowID)
-				}()
+				endFlow(cl, flowID)
 			}
 		}
 	}
@@ -230,6 +236,12 @@ func googleWorkspace(cx *core.Scope, app *state.AppState, back func()) core.Node
 			connected := app.ConnStatus.Get() == "connected"
 			supported := app.ServerInfo.Get().Features.GoogleWork
 			if !connected {
+				// The answer to a read that the connection took with it never comes.
+				statusSeq++
+				if !authorizing {
+					busy, status = false, locales.DaemonNotConnected(cx)
+					cx.Untrack(redraw)
+				}
 				return
 			}
 			if !supported {
@@ -274,6 +286,8 @@ func googleWorkspace(cx *core.Scope, app *state.AppState, back func()) core.Node
 			redraw()
 			return
 		}
+		attempt++
+		started := attempt
 		busy, authorizing, status = true, true, ""
 		redraw()
 		go func() {
@@ -281,6 +295,15 @@ func googleWorkspace(cx *core.Scope, app *state.AppState, back func()) core.Node
 			defer stop()
 			resp, err := cl.GoogleWorkConnectStart(op, reqAccess)
 			cx.Post(func() {
+				if started != attempt || app.Client() != cl {
+					if err == nil {
+						endFlow(cl, resp.FlowID)
+					}
+					if started == attempt {
+						cancelAuth()
+					}
+					return
+				}
 				if err != nil {
 					busy, authorizing = false, false
 					status = googleProblem(cx, err)
@@ -392,14 +415,17 @@ func googleWorkspace(cx *core.Scope, app *state.AppState, back func()) core.Node
 		if !review || busy {
 			return
 		}
+		// The draft stays until the host has sent it. After a failure it has to be reviewed again, which fails when Gmail sent it after all.
 		d := draft
 		review = false
-		draft = protocol.GoogleWorkDraft{}
 		run(func(op context.Context, cl *client.Client) (func(), error) {
 			if _, err := cl.GoogleWorkMailSend(op, d); err != nil {
 				return nil, err
 			}
-			return func() { status = locales.GoogleWorkSent(cx) }, nil
+			return func() {
+				draft = protocol.GoogleWorkDraft{}
+				status = locales.GoogleWorkSent(cx)
+			}, nil
 		})
 	}
 

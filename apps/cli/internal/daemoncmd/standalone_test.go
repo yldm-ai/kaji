@@ -4,6 +4,7 @@ package daemoncmd
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -51,6 +52,13 @@ func runStandaloneHelper(args []string) int {
 			// It passes the rehearsal and hangs while it starts.
 			takeoverStartTimeout = time.Second
 			startServer = func(server.Options) (*server.Daemon, error) { select {} }
+		}
+		if server.Version == "0.5.0.0" {
+			// Only an official release has an updater.
+			server.Channel = server.ChannelRelease
+		}
+		if server.Version == "0.6.0.0" {
+			trialLife = 100 * time.Millisecond
 		}
 		if server.Version == "0.8.0.0" {
 			// It passes the rehearsal and cannot start.
@@ -139,6 +147,16 @@ func startStandalone(t *testing.T, binary string) *standaloneTest {
 		if len(left) > 0 {
 			t.Errorf("terminals outlive the test: %v", left)
 		}
+		// A worker ends with its shell. After a failed test it would otherwise run on this computer for good.
+		for _, socket := range left {
+			var worker struct {
+				ShellPID int `json:"shellPid"`
+			}
+			data, err := os.ReadFile(strings.TrimSuffix(socket, ".sock") + ".json")
+			if err == nil && json.Unmarshal(data, &worker) == nil && worker.ShellPID > 0 {
+				_ = syscall.Kill(worker.ShellPID, syscall.SIGKILL)
+			}
+		}
 		_ = os.RemoveAll(home)
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -206,17 +224,22 @@ func (s *standaloneTest) goesOn(version string) {
 	if s.inst.Version != version {
 		s.Fatalf("%s runs, want %s", s.inst.Version, version)
 	}
-	tail := ""
-	for i := range 2 {
+	written := func() string {
+		s.Helper()
 		list, _, err := s.cl.ListScripts(s.ctx, s.ws, s.cwd)
 		if err != nil || len(list) != 1 || !list[0].Running || list[0].PID != s.script.PID {
 			s.Fatalf("scripts of %s: %+v, %v, want PID %d", version, list, err, s.script.PID)
 		}
-		if i == 1 && list[0].OutputTail == tail {
+		return list[0].OutputTail
+	}
+	first := written()
+	tail := written()
+	// A busy computer can keep the script from its next line for a while.
+	for deadline := time.Now().Add(10 * time.Second); tail == first; tail = written() {
+		if time.Now().After(deadline) {
 			s.Fatalf("the script writes no more: %q", tail)
 		}
-		tail = list[0].OutputTail
-		time.Sleep(300 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 	}
 	// Every line arrived, also those written while no daemon read.
 	last := 0
@@ -339,6 +362,29 @@ func TestADaemonReplacesItselfBesideRunningWork(t *testing.T) {
 		t.Fatalf("the address is still taken after the daemon stopped: %v", err)
 	}
 	_ = ln.Close()
+}
+
+// One that whoever started it left behind updated itself for hours and collected the caches that builds were using.
+func TestATrialKeepsToItself(t *testing.T) {
+	first, other, _ := makeSwapTestBinaries(t)
+	t.Setenv(devrelease.TrialEnv, "1")
+	s := startStandalone(t, versionOf(t, first, "0.5.0.0").Binary)
+	if v, err := s.cl.DaemonVersions(s.ctx); err != nil || v.Update != nil {
+		t.Errorf("a trial looks for updates: %+v, %v", v, err)
+	}
+
+	home := t.TempDir()
+	// It may be over before anybody sees it ready, which is an error here too.
+	res, _ := control.Start(control.StartOptions{Home: home, Binary: versionOf(t, other, "0.6.0.0").Binary, Args: []string{"--listen", "127.0.0.1:0"}, Timeout: time.Minute})
+	for control.Alive(home) {
+		if s.ctx.Err() != nil {
+			t.Fatalf("the trial goes on: %+v", res)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if log, _ := os.ReadFile(filepath.Join(home, "daemon.log")); !strings.Contains(string(log), "nobody ended this trial") {
+		t.Errorf("the trial did not end by itself: %s", log)
+	}
 }
 
 func TestABuildThatDoesNotWorkIsReplacedByThePreviousOne(t *testing.T) {

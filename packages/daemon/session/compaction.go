@@ -292,6 +292,79 @@ func (m *Manager) noteCompactionRow(la *liveSession, row protocol.TimelineRow) p
 	return snap
 }
 
+// OnCompactionStart implements providers.CompactionSink: a compaction the agent began by itself shows in its turn, and the row stays open until it ends.
+func (s *managerSink) OnCompactionStart() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.passOnTextLocked(true)
+	s.cancelCompactionLocked()
+	row, err := s.addRowLocked(protocol.TimelineItem{Type: protocol.TimelineCompaction, ID: "cmp-" + uuid.NewString()[:8], TurnID: s.turnID, Streaming: true, Compaction: &protocol.CompactionDetail{Trigger: protocol.CompactionAuto}})
+	if err != nil {
+		return
+	}
+	s.compacting = &row
+	s.updateLastSeq(row.Sequence)
+	s.showCompactionLocked(row, false)
+}
+
+// OnCompaction implements providers.CompactionSink: it ends the row of the compaction the agent began, or records one that the agent only tells of now.
+func (s *managerSink) OnCompaction(d protocol.CompactionDetail) {
+	d.Error = s.red.Redact(d.Error)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.passOnTextLocked(true)
+	if s.compacting != nil {
+		s.endCompactionLocked(d)
+		return
+	}
+	row, err := s.addRowLocked(protocol.TimelineItem{Type: protocol.TimelineCompaction, ID: "cmp-" + uuid.NewString()[:8], TurnID: s.turnID, Compaction: &d})
+	if err != nil {
+		return
+	}
+	s.la.mu.Lock()
+	// A turn that is taken up after a restart reports again what it did before.
+	fresh := row.Sequence > s.la.snap.LastSequence
+	s.la.mu.Unlock()
+	s.updateLastSeq(row.Sequence)
+	s.showCompactionLocked(row, fresh)
+}
+
+// endCompactionLocked ends the row of the compaction in progress. A turn that is taken up after a restart can find it ended already.
+func (s *managerSink) endCompactionLocked(d protocol.CompactionDetail) {
+	row := *s.compacting
+	s.compacting = nil
+	if !row.Item.Streaming {
+		return
+	}
+	d.DurationMs = max(time.Since(row.Timestamp).Milliseconds(), 1)
+	row.Item.Streaming, row.Item.Compaction = false, &d
+	if err := s.mgr.store.UpdateTimelineRow(row); err != nil {
+		return
+	}
+	s.mgr.invalidateTimelineView(s.sessionID)
+	s.showCompactionLocked(row, true)
+}
+
+// cancelCompactionLocked ends a compaction whose end the agent never told, as when its turn was stopped.
+func (s *managerSink) cancelCompactionLocked() {
+	if s.compacting != nil {
+		s.endCompactionLocked(protocol.CompactionDetail{Trigger: protocol.CompactionAuto, Canceled: true})
+	}
+}
+
+// showCompactionLocked sends the row of a compaction to the clients. ended says that the compaction just ended, which counts when it shortened the context.
+func (s *managerSink) showCompactionLocked(row protocol.TimelineRow, ended bool) {
+	s.mgr.broadcastStream(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, SessionID: s.sessionID, TurnID: s.turnID, Row: &row, Timestamp: time.Now().UTC()})
+	if d := row.Item.Compaction; !ended || d.Error != "" || d.Canceled {
+		return
+	}
+	s.la.mu.Lock()
+	s.la.snap.CompactionCount++
+	snap := s.la.snap
+	s.la.mu.Unlock()
+	s.mgr.broadcastUpdate(snap)
+}
+
 // executeCompaction asks the session's provider to compact its session and settles the compaction.
 func (m *Manager) executeCompaction(ctx context.Context, la *liveSession, turnID string, row protocol.TimelineRow) {
 	la.mu.Lock()
@@ -391,7 +464,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 			la.lastTurnCanceled = true
 		}
 		dropCompactRetryLocked(la)
-		if la.dispatchAfterCancel && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
+		if (la.dispatchAfterCancel || m.goesOnLocked(la, turnID)) && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
 			next = new(la.takeQueuedLocked())
 		}
 	case compactErr != nil:
@@ -431,8 +504,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 	attention := settleAttention(&la.snap, failed, next != nil || goalNext || waits.on != nil, time.Now().UTC())
 	saved, _ := m.saveLocked(la)
 	la.snap = saved
-	waiters := la.finishChans
-	la.finishChans = nil
+	writtenDown := la.beginSettlingLocked()
 	followers := m.subsForChild(saved.ID)
 	settles := la.compact.settles
 	la.compact.settles = nil
@@ -456,9 +528,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 	if attention != "" {
 		m.broadcastAttention(AttentionSignal{Session: saved, Reason: attention, UnreadSince: saved.AttentionTimestamp})
 	}
-	for _, ch := range waiters {
-		close(ch)
-	}
+	writtenDown()
 	m.notifyFinishSettled(saved, followers, turnID, compactErr, next != nil || goalNext)
 	if settles != nil && next == nil && !goalNext {
 		ev := *settles
@@ -478,6 +548,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 			Attachments:      next.Attachments,
 			TurnStallMinutes: next.TurnStallMinutes,
 			Spoken:           next.Spoken,
+			SentFor:          next.SentFor,
 		}, next.ClientMessageID, next.Source, true)
 		handedOver()
 	case goalNext:

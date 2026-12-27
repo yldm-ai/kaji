@@ -459,6 +459,8 @@ type Schedule struct {
 	Webhook *ScheduleWebhookTrigger `json:"webhook,omitempty"`
 	// PRTrigger starts a run when a pull or merge request changes in the chosen way.
 	PRTrigger *SchedulePRTrigger `json:"prTrigger,omitempty"`
+	// DeliverTo is the BotChat.Address that the answer of each finished run is sent to. An update without it keeps the one that is saved, and ScheduleDeliverNone removes it. It needs a daemon with ServerFeatures.BotChats.
+	DeliverTo string `json:"deliverTo,omitempty"`
 	// Trouble is the latest run that ended badly where no session shows it, until the user has seen it, the schedule is changed or a run succeeds; it is daemon-owned.
 	Trouble *ScheduleTrouble `json:"trouble,omitempty"`
 }
@@ -470,6 +472,9 @@ type ScheduleTrouble struct {
 	Error  string    `json:"error,omitempty"`
 	At     time.Time `json:"at"`
 }
+
+// ScheduleDeliverNone in Schedule.DeliverTo sends the answers nowhere any more.
+const ScheduleDeliverNone = "none"
 
 // ScheduleRun records one execution of a scheduled session.
 type ScheduleRun struct {
@@ -491,6 +496,8 @@ type ScheduleRun struct {
 	// Silent marks a run dispatched as a silent round; Notified marks a run that alerted the user (schedule_notify, or a failed gate that escalated).
 	Silent   bool `json:"silent,omitempty"`
 	Notified bool `json:"notified,omitempty"`
+	// DeliveryError says why the answer of a finished run did not reach Schedule.DeliverTo.
+	DeliveryError string `json:"deliveryError,omitempty"`
 	// Trigger is the event that started the run, when a webhook or PR trigger did.
 	Trigger *ScheduleRunTrigger `json:"trigger,omitempty"`
 	// Met reports that the run's session found the schedule's Until condition to hold.
@@ -537,6 +544,10 @@ type PluginManifest struct {
 type PluginChat struct {
 	// Service is its name, as people know it.
 	Service string `json:"service" yaml:"service"`
+	// FileTypes are the types of files that can be sent to the service, as "image/png" or "image/*". Empty means every type.
+	FileTypes []string `json:"fileTypes,omitempty" yaml:"fileTypes,omitempty"`
+	// MaxFileSize is the size in bytes of the largest file that can be sent. Zero means that only Kaji's own limit counts.
+	MaxFileSize int64 `json:"maxFileSize,omitempty" yaml:"maxFileSize,omitempty"`
 }
 
 // SlashCommand represents a built-in, provider, or plugin slash command.
@@ -641,6 +652,8 @@ type DaemonConfig struct {
 	Review ReviewConfig `json:"review" yaml:"review,omitempty"`
 	// EnableTerminalAgentHooks installs Kaji's activity hooks into Claude Code, Codex and OpenCode configs so sessions in terminals report working, finished and needs-input.
 	EnableTerminalAgentHooks bool `json:"enableTerminalAgentHooks" yaml:"enable_terminal_agent_hooks"`
+	// TerminalAgentHooksError says which hooks the daemon could not install or remove, and why, "" when all went well. The daemon sets it for clients; it is no setting.
+	TerminalAgentHooksError string `json:"terminalAgentHooksError,omitempty" yaml:"-"`
 	// PluginsEnabled gates every installed (non-builtin) plugin: processes, hooks and commands.
 	PluginsEnabled bool `json:"pluginsEnabled" yaml:"plugins_enabled"`
 	// BrowserTools lets sessions drive browser tabs through the browser_* MCP tools; off by default, as Paseo's daemon.tools.groups.browser.

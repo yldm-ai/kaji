@@ -2,6 +2,7 @@ package reviewdata
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 	"unicode"
@@ -12,6 +13,8 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/client"
 )
 
 func UpperFirst(s string) string {
@@ -41,8 +44,32 @@ func UpperFirst(s string) string {
 }
 
 // OpenReplyLink opens a link pressed in an assistant reply: a file in the editor, a URL where OpenWebLink says (Paseo assistant-file-links).
-func OpenReplyLink(app *state.AppState, url string) {
-	OpenLink(app, chatview.ClassifyLink(url, WorkspaceRoot(app)))
+func OpenReplyLink(app *state.AppState, sessionID, url string) {
+	OpenLink(app, ReplyLink(app, sessionID, url))
+}
+
+// ReplyLink says what url, a link in a reply of session sessionID, opens in the workspace on screen (tracked).
+func ReplyLink(app *state.AppState, sessionID, url string) chatview.Link {
+	root := SessionRoot(app, sessionID)
+	return chatview.ClassifyLink(url, root).In(root, WorkspaceRoot(app))
+}
+
+// ReplyFile is the file session sessionID calls p, as the workspace on screen names it (tracked).
+func ReplyFile(app *state.AppState, sessionID, p string) chatview.Link {
+	root := SessionRoot(app, sessionID)
+	return chatview.FileReference(p, root).In(root, WorkspaceRoot(app))
+}
+
+// SessionRoot is the folder of the workspace session sessionID works in, or of the workspace on screen when there is no such session (tracked). The split can show a session of another workspace than the one on screen.
+func SessionRoot(app *state.AppState, sessionID string) string {
+	if a := app.Session(sessionID); a != nil && a.WorkspaceID != "" {
+		for _, ws := range app.Workspaces.Get() {
+			if ws.ID == a.WorkspaceID {
+				return ws.Cwd
+			}
+		}
+	}
+	return WorkspaceRoot(app)
 }
 
 func WorkspaceRoot(app *state.AppState) string {
@@ -61,34 +88,53 @@ func OpenLink(app *state.AppState, l chatview.Link) {
 	}
 }
 
-// HostImageData reads a picture of folder cwd from the host for done, which gets nil when that fails.
+// HostImageData reads a picture of folder cwd from the host for done, which gets nil when that fails, and the picture once a later connection brings it.
 func HostImageData(cx *core.Scope, app *state.AppState, cwd, rel string, done func([]byte)) {
-	cl := app.Client()
-	if cl == nil {
-		done(nil)
-		return
-	}
-	// The download is the image view's: unmounting it cancels the transfer and drops the result.
-	parent := cx.Context()
-	go func() {
-		ctx, cancel := context.WithTimeout(parent, 15*time.Second)
-		defer cancel()
-		b, err := cl.DownloadFile(ctx, cwd, rel)
+	FromHost(cx, app, 15*time.Second, func(ctx context.Context, cl *client.Client) ([]byte, error) {
+		return cl.DownloadFile(ctx, cwd, rel)
+	}, func(b []byte, err error) {
 		if err != nil {
 			b = nil
 		}
-		cx.Post(func() { done(b) })
-	}()
+		done(b)
+	})
+}
+
+// FromHost reads something from the active host for a view that shows it as long as cx lives: unmounting it cancels the read and drops the result. What fails, as everything does without a connection, is read again with the next connection to that host. done gets every failure, and what was read once.
+func FromHost[T any](cx *core.Scope, app *state.AppState, within time.Duration, read func(context.Context, *client.Client) (T, error), done func(T, error)) {
+	host, parent, got := app.ActiveHostID.GetUntracked(), cx.Context(), false
+	cx.Effect(func() {
+		app.ConnGen.Get()
+		cx.Untrack(func() {
+			if got || app.ActiveHostID.GetUntracked() != host {
+				return
+			}
+			cl := app.Client()
+			if cl == nil {
+				var none T
+				done(none, errors.New(locales.DaemonNotConnected(cx)))
+				return
+			}
+			go func() {
+				ctx, cancel := context.WithTimeout(parent, within)
+				defer cancel()
+				v, err := read(ctx, cl)
+				cx.Post(func() {
+					if !got {
+						got = err == nil
+						done(v, err)
+					}
+				})
+			}()
+		})
+	})
 }
 
 // ReplyImage shows an image a reply refers to: a URL the platform loads, or a workspace file read through the daemon (Paseo assistant-image/file-acquisition.ts).
-func ReplyImage(cx *core.Scope, app *state.AppState, img textview.Image) core.Node {
-	root := ""
-	if ws := app.SelectedWorkspace(); ws != nil {
-		root = ws.Cwd
-	}
+func ReplyImage(cx *core.Scope, app *state.AppState, sessionID string, img textview.Image) core.Node {
+	root := SessionRoot(app, sessionID)
 	remote, rel := chatview.ImageSource(img.Src, root)
-	return LinkedImage(cx, app, img, remote, rel)
+	return LinkedImage(cx, app, img, remote, root, rel)
 }
 
 // OpenReplyImage shows a picture of a reply large, with the other pictures of session sessionID.
@@ -96,17 +142,16 @@ func OpenReplyImage(app *state.AppState, sessionID string, img textview.Image) {
 	app.OpenConversationPicture(sessionID, state.LinkedPicture(img.Src, img.Alt, "", app.PictureDirectory(sessionID)))
 }
 
-// LinkedImage shows img from the URL remote, or else from the workspace file rel. The text view around it already names it by its alternative text.
-func LinkedImage(cx *core.Scope, app *state.AppState, img textview.Image, remote, rel string) core.Node {
-	ws := app.SelectedWorkspace()
+// LinkedImage shows img from the URL remote, or else from the file rel of the folder root. The text view around it already names it by its alternative text.
+func LinkedImage(cx *core.Scope, app *state.AppState, img textview.Image, remote, root, rel string) core.Node {
 	style := core.Style{MaxWidth: core.Pct(100), MaxHeight: core.Pt(420), CornerRadius: 6}
 	if remote != "" {
 		return core.Image{Source: core.ImageSource{URI: remote}, ResizeMode: core.Contain, Style: style.Merge(core.Style{Width: core.Pct(100), Height: core.Pt(240)})}
 	}
 	data := core.NewSignalFunc(cx, []byte(nil), nil)
 	failed := core.NewSignal(cx, false)
-	if ws != nil && rel != "" {
-		HostImageData(cx, app, ws.Cwd, rel, func(b []byte) {
+	if root != "" && rel != "" {
+		HostImageData(cx, app, root, rel, func(b []byte) {
 			if len(b) == 0 {
 				failed.Set(true)
 				return

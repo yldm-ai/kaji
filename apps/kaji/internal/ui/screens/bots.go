@@ -176,10 +176,22 @@ func PerSelection(id func() string, build func(*core.Scope) core.Node) core.Node
 	})
 }
 
-// BotChatDraft is the message being written to the bot or group id, which is there again when its page is.
+// BotChatDraft is the message being written to the bot or group id, which is there again when its page is, also after the app was closed.
 func BotChatDraft(cx *core.Scope, app *state.AppState, id string) *core.Signal[string] {
-	draft := core.NewSignal(cx, app.Bots.ChatDrafts[id])
-	cx.Effect(func() { app.Bots.ChatDrafts[id] = draft.Get() })
+	draft := core.NewSignal(cx, "")
+	app.Chat.KeepDraft(cx, func() string { return "bot:" + id }, draft)
+	return draft
+}
+
+// BotWorkerDraft is the task being written for a new worker of the open bot. Each bot keeps its own.
+func BotWorkerDraft(cx *core.Scope, app *state.AppState) *core.Signal[string] {
+	draft := core.NewSignal(cx, "")
+	app.Chat.KeepDraft(cx, func() string {
+		if id := app.Bots.SelectedBotID.Get(); id != "" {
+			return "worker:" + id
+		}
+		return ""
+	}, draft)
 	return draft
 }
 
@@ -387,7 +399,8 @@ func BotProfileSection(cx *core.Scope, app *state.AppState) core.Node {
 			motion.FormRow{
 				TitleFunc: func() string { return locales.ComposerModel(cx) },
 				Control: motion.Select[string]{
-					TestID: "bot-model-select",
+					TestID:     "bot-model-select",
+					Searchable: true,
 					Value: func() string {
 						if b := app.Bots.SelectedBot(); b != nil {
 							return b.Model
@@ -475,13 +488,11 @@ func BotProfileSection(cx *core.Scope, app *state.AppState) core.Node {
 						}
 					},
 					OptionsFunc: func() []ui.Option[string] {
-						return []ui.Option[string]{
-							{Value: "0", Label: locales.BotsUpkeepOff(cx)},
-							{Value: "2", Label: "2h"},
-							{Value: "4", Label: "4h"},
-							{Value: "8", Label: "8h"},
-							{Value: "12", Label: "12h"},
+						current := 0
+						if b := app.Bots.SelectedBot(); b != nil && b.LookAroundEnabled {
+							current = max(0, b.LookAroundHours)
 						}
+						return lookAroundOptions(cx, "0", current)
 					},
 				},
 			},

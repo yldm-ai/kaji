@@ -26,6 +26,19 @@ type FleetSample struct {
 	Running int `json:"running"`
 }
 
+// PlacementSpan covers consecutive observations of the same placement reason.
+// Start and End are Unix seconds on the observer. End is the next change or
+// the last observation before a gap. An empty reason means work could start.
+type PlacementSpan struct {
+	Start  int64  `json:"start"`
+	End    int64  `json:"end"`
+	Reason string `json:"reason,omitempty"`
+	// Value and Limit are the reading and cap at the start, in percent,
+	// sessions or GiB free. Value is absent when the reading was unknown.
+	Value *float64 `json:"value,omitempty"`
+	Limit int      `json:"limit,omitempty"`
+}
+
 // FleetNode is a host with its daemon.
 type FleetNode struct {
 	// ID is the connected host's ID, or empty for the daemon that answers.
@@ -43,6 +56,8 @@ type FleetNode struct {
 	Load *HostLoad `json:"load,omitempty"`
 	// History is the load of about the last half hour, oldest first, with a sample every 10 seconds or so and none from when the host did not answer. A host that is out of reach now keeps it.
 	History []FleetSample `json:"history,omitempty"`
+	// PlacementHistory holds up to 128 spans intersecting the last day, oldest first.
+	PlacementHistory []PlacementSpan `json:"placementHistory,omitempty"`
 	// Reason says why the host gets no automatically placed work, and Next marks the one that gets the next.
 	Reason string `json:"reason,omitempty"`
 	Next   bool   `json:"next,omitempty"`

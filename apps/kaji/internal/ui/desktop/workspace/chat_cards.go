@@ -83,7 +83,7 @@ func planApprovalCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
 					theme.Icon(lucide.FileCheck, 15, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
-					theme.Text(reviewdata.NonEmpty(q.Title, locales.PlanApproveBtn(cx)), 13.5, ui.Semibold, colors.Text),
+					cardTitle(theme.Text(reviewdata.NonEmpty(q.Title, locales.PlanApproveBtn(cx)), 13.5, ui.Semibold, colors.Text)),
 				},
 			},
 			core.Show{
@@ -108,7 +108,7 @@ func planApprovalCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 				LabelFunc:       func() string { return locales.PlanFeedbackPlaceholder(cx) },
 			},
 			core.View{
-				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
+				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Wrap: core.Wrap, Gap: 8},
 				Children: []core.Node{
 					aside,
 					slotKeyed(cx, app, focused, "attention.deny", motion.Action{
@@ -172,19 +172,8 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 		optNodes := make([]core.Node, 0, len(item.Options))
 		for optIndex, opt := range item.Options {
 			o := opt
-			isChosen := func() bool {
-				cur := answer().Picked[key]
-				if item.MultiSelect {
-					for _, part := range strings.Split(cur, ", ") {
-						if part == o.Label {
-							return true
-						}
-					}
-					return false
-				}
-				return cur == o.Label
-			}
-			label := []core.Node{theme.Text(o.Label, 12.5, ui.Semibold, colors.Text)}
+			isChosen := func() bool { return state.OptionPicked(item, answer().Picked[key], o.Label) }
+			label := []core.Node{cardTitle(theme.Text(o.Label, 12.5, ui.Semibold, colors.Text))}
 			if optIndex < 9 {
 				label = append([]core.Node{theme.Text(strconv.Itoa(optIndex+1), 11, ui.Semibold, colors.Muted)}, label...)
 			}
@@ -193,6 +182,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 				Label:   o.Label,
 				OnPress: func(core.PressEvent) { app.ToggleQuestionOption(q, qIndex, o.Label) },
 				Style: core.Style{
+					MaxWidth:     core.Pct(100),
 					Padding:      core.Symmetric(8, 10),
 					CornerRadius: 8,
 					BorderWidth:  1,
@@ -286,7 +276,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
 					theme.Icon(lucide.MessageSquare, 15, colors.Accent),
-					theme.Text(reviewdata.NonEmpty(q.Title, locales.QuestionSubmit(cx)), 13.5, ui.Semibold, colors.Text),
+					cardTitle(theme.Text(reviewdata.NonEmpty(q.Title, locales.QuestionSubmit(cx)), 13.5, ui.Semibold, colors.Text)),
 				},
 			},
 			core.Scroll{TestID: "question-form-questions", Ref: scroll, Style: core.Style{MaxHeight: core.Pt(320), MinHeight: core.Pt(0)}, Children: []core.Node{
@@ -301,7 +291,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 				LabelFunc:       func() string { return locales.QuestionOtherPlaceholder(cx) },
 			},
 			core.View{
-				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
+				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Wrap: core.Wrap, Gap: 8},
 				Children: []core.Node{
 					aside,
 					slotKeyed(cx, app, focused, "attention.deny", motion.Action{
@@ -341,13 +331,14 @@ func questionAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, remo
 			Padding:      core.Symmetric(3, 8),
 			CornerRadius: 999,
 			BorderWidth:  1,
+			MaxWidth:     core.Pct(100),
 		},
 		StyleFunc: func() core.Style {
 			return core.Style{Background: colors.Inset(), BorderColor: colors.Border()}
 		},
 		Children: []core.Node{
 			theme.Icon(icon, 11, colors.Muted),
-			core.Text{Content: att.Name, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(220)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
+			core.Text{Content: att.Name, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(220), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 			motion.IconButton{
 				Icon:      lucide.X,
 				Size:      16,

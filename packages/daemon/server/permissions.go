@@ -47,6 +47,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgSendSessionMsgReq:              reqWriteOrHub,
 	protocol.MsgCreationSubscribeReq:           reqReadOrHub,
 	protocol.MsgAbortSessionReq:                reqWorkspaceWrite,
+	protocol.MsgStopStartedReq:                 reqWorkspaceWrite,
 	protocol.MsgUpdateSessionReq:               reqWorkspaceWrite,
 	protocol.MsgSessionReloadReq:               reqWorkspaceWrite,
 	protocol.MsgSessionUsageLimitSetReq:        reqWriteOrHub,
@@ -111,6 +112,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	// Swarms show titles and errors of sessions, so whoever lists sessions reads them.
 	protocol.MsgSwarmStatusReq:              reqReadOrHub,
 	protocol.MsgSwarmEventsReq:              reqReadOrHub,
+	protocol.MsgSwarmEndReq:                 reqWorkspaceWrite,
 	protocol.MsgArchiveFinishedSubagentsReq: reqWriteOrHub,
 
 	// Profiles, skills, providers
@@ -295,6 +297,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgWorkflowCancelReq:      reqAutomation,
 	protocol.MsgWorkflowGateResolveReq: reqAutomation,
 	protocol.MsgAutomationSeenReq:      reqAutomation,
+	protocol.MsgAutomationAlertsReq:    reqAutomation,
 	protocol.MsgScheduleListReq:        reqAutomation,
 	protocol.MsgScheduleCreateReq:      reqAutomation,
 	protocol.MsgScheduleUpdateReq:      reqAutomation,
@@ -598,6 +601,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgBotConnectorUpsertReq:    reqAutomation,
 	protocol.MsgBotConnectorRotateKeyReq: reqAccessManage,
 	protocol.MsgBotConnectorDeleteReq:    reqAutomation,
+	protocol.MsgBotChatListReq:           reqAutomation,
+	protocol.MsgBotChatSendReq:           reqAutomation,
 	protocol.MsgBotImportScanReq:         reqWorkspaceRead,
 	protocol.MsgBotImportApplyReq:        reqWorkspaceManage,
 
@@ -637,6 +642,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgSessionUpdateEvent:            reqReadOrHub,
 	protocol.MsgSessionStreamEvent:            reqReadOrHub,
 	protocol.MsgCanvasFrameEvent:              reqWorkspaceRead,
+	protocol.MsgSwarmsChangedEvent:            reqReadOrHub,
 	protocol.MsgSessionDeletedEvent:           reqReadOrHub,
 	protocol.MsgSessionArchivedEvent:          reqReadOrHub,
 	protocol.MsgPermissionReqEvent:            reqWorkspaceRead,

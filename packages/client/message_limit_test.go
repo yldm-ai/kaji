@@ -5,6 +5,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -59,6 +60,8 @@ func TestARequestAboveTheLimitLeavesTheConnection(t *testing.T) {
 	req := protocol.SpeechTranscribeRequest{AudioBase64: strings.Repeat("A", 16<<20)}
 	if err := cl.Call(ctx, protocol.MsgSpeechTranscribeReq, req, nil); err == nil || !strings.Contains(err.Error(), "at most 16") {
 		t.Errorf("a request above the limit = %v", err)
+	} else if errors.Is(err, ErrConnectionLost) {
+		t.Errorf("a request above the limit counts as a lost connection, after which callers send it again: %v", err)
 	}
 	req.AudioBase64 = strings.Repeat("A", 15<<20)
 	if err := cl.Call(ctx, protocol.MsgSpeechTranscribeReq, req, nil); err != nil {

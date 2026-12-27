@@ -183,7 +183,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 	// onScreen reports whether the workspace an answer is for is still the one shown. Another one may have files of the same paths.
 	onScreen := func(ws *protocol.Workspace) bool { return app.SelectedWorkspaceID.GetUntracked() == ws.ID }
 
-	// A new workspace starts with a collapsed tree and no name being typed for an entry of the last one.
+	// A new workspace starts with a collapsed tree, no name being typed for an entry of the last one and no question about deleting one.
 	cx.Effect(func() {
 		app.SelectedWorkspaceID.Get()
 		cx.Untrack(func() {
@@ -194,6 +194,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 			renamingPath.Set("")
 			addingFolder.Set(false)
 			cut.Set("")
+			deletingPath.Set("")
+			trashRefusal.Set("")
 			creatingKind.Set("")
 			newEntryName.Set("")
 			creating.Set(false)
@@ -241,6 +243,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 	var searchSeq atomic.Uint64
 	cx.Effect(func() {
 		q := strings.TrimSpace(filterQuery.Get())
+		// What was typed without a connection is searched for once there is one.
+		app.ConnGen.Get()
 		cx.Untrack(func() {
 			seq := searchSeq.Add(1)
 			if q == "" {
@@ -1124,10 +1128,11 @@ type treeRow struct {
 	Dir, Failed string
 }
 
-// rowKey is what a row is built with. The name and the depth of a path change when folders above it merge into one row or split.
+// rowKey is what a row is built with. The name and the depth of a path change when folders above it merge into one row or split, and a file can give way to a folder of its name.
 type rowKey struct {
 	path, name string
 	depth      int
+	dir, extra bool
 }
 
 func (r treeRow) key() rowKey {
@@ -1135,7 +1140,7 @@ func (r treeRow) key() rowKey {
 		// No entry is without a name.
 		return rowKey{path: r.Dir, depth: r.Depth}
 	}
-	return rowKey{r.Entry.Path, r.Entry.Name, r.Depth}
+	return rowKey{r.Entry.Path, r.Entry.Name, r.Depth, r.Entry.IsDir, r.Entry.Extra}
 }
 
 // rowDirs lists the folders a row stands for, outermost first. The daemon merges a folder whose only entry is another folder into one row, named "a/b", and all of them expand and collapse together so the tree keeps its shape when one gets a second entry.

@@ -350,6 +350,7 @@ func (f *feishu) Send(ctx context.Context, to Address, text string) error {
 
 // sendContent sends one message, as an answer to the one in to when asReply is set and that one still exists.
 func (f *feishu) sendContent(ctx context.Context, to Address, kind string, body map[string]string, asReply bool) error {
+	asReply = asReply && to.Message != ""
 	content, err := json.Marshal(body)
 	if err != nil {
 		return err

@@ -2783,6 +2783,14 @@ boardPausedUntil:
   message: "暂停至 {time}"
 boardStopped:
   message: "连续两张失败，已停止"
+boardDelete:
+  message: "删除看板"
+boardDeleteTitle:
+  message: "删除看板“{name}”？"
+boardDeleteCards:
+  message: "{count, plural, =0 {看板里没有卡片。} other {# 张卡片会一起删除，它们的工作区和对话会保留。}}"
+boardDeleteGithub:
+  message: "GitHub 上不会有任何变化。"
 boardArchiveOnAccept:
   message: 卡片通过时归档其工作区
 boardGithubProject:
@@ -3605,6 +3613,40 @@ backgroundWorkStop:
   message: "停止"
 backgroundWorkStopping:
   message: "正在停止…"
+swarmProgress:
+  message: "蜂群 {done}/{total}"
+swarmTitle:
+  message: "蜂群"
+swarmBudget:
+  message: "{cost} / {maxCost}，{minutes} / {maxMinutes} 分钟"
+swarmCounts:
+  message: "{running} 个运行中，{waiting} 个等待中"
+swarmTaskRunning:
+  message: "运行中"
+swarmTaskWaiting:
+  message: "等待中"
+swarmTaskDone:
+  message: "已完成"
+swarmTaskRetries:
+  message: "{count, plural, other {已重试 # 次}}"
+swarmWaitLimit:
+  message: "其他工作者完成后开始"
+swarmWaitRoom:
+  message: "有电脑空闲时开始"
+swarmWaitHost:
+  message: "目前没有电脑能接手"
+swarmWaitRetry:
+  message: "失败，稍后自动继续"
+swarmWaitRetryAt:
+  message: "失败，{time} 自动继续"
+swarmEnd:
+  message: "结束蜂群"
+swarmEnding:
+  message: "正在结束…"
+swarmEndTitle:
+  message: "结束这个蜂群？"
+swarmEndMessage:
+  message: "等待中的任务会取消，运行中的工作者会停止。已提交的内容保留在各自的分支上。"
 subagentsPill:
   message: "{count} 个子智能体"
 subagentsRunning:
@@ -4209,6 +4251,18 @@ backupModelsHint:
   message: "模型因额度用完、登录被拒或服务持续中断而停下时，由这里第一个可用的模型接着完成这一轮。换到其他代理的模型时，会把聊天记录交给它。"
 backupModelsAdd:
   message: "添加模型"
+remoteStopWaiting:
+  message: "「{name}」仍在 {host} 上运行，连上那台电脑后会立即停止。"
+remoteStopStopped:
+  message: "已停止 {host} 上的「{name}」。"
+remoteStopLeft:
+  message: "{host} 上的「{name}」已接到别的任务，没有停止。"
+remoteStopOff:
+  message: "「{name}」仍在 {host} 上运行。与那台电脑的连接已关闭，重新打开后会停止。"
+remoteStopRefused:
+  message: "「{name}」会继续在 {host} 上运行，这台电脑没有权限停止它。"
+remoteStopGone:
+  message: "「{name}」可能仍在 {host} 上运行，那台电脑已不在连接列表中。"
 modelHandover:
   message: "{from} 已停止，由 {to} 继续。"
 settingsLimitsTitle:
@@ -4351,6 +4405,8 @@ explorerFilterFiles:
   message: 筛选文件...
 explorerReadFailed:
   message: "无法读取此文件夹"
+explorerEmptyFolder:
+  message: "这个文件夹是空的"
 explorerNoMatches:
   message: 没有匹配的文件
 explorerGitAdded:
@@ -4399,6 +4455,8 @@ settingsTerminalHooks:
   message: 终端智能体钩子
 settingsTerminalHooksDetail:
   message: 显示终端中运行的 Claude Code、Codex 和 OpenCode 的状态并发送通知。会在它们的配置文件中安装钩子。
+settingsTerminalHooksFailed:
+  message: "部分钩子无法更改：{reason}"
 settingsWorktreeFolder:
   message: 新 worktree 的存放位置
 settingsWorktreeFolderDefault:
@@ -4653,6 +4711,8 @@ schedulesDeferredUsageLimit:
   message: "已达用量上限，{time} 重试"
 schedulesDeferredDaemonRestart:
   message: "守护进程正在为更新重启，{time} 重试"
+schedulesDeferredStopped:
+  message: "已随停止暂停，给会话发消息后继续"
 scriptsHealthPending:
   message: "启动中"
 scriptsHealthHealthy:
@@ -5873,6 +5933,12 @@ loopNoAttachments:
   message: "/loop 不能带附件"
 schedulesUntil:
   message: "结束条件"
+schedulesDeliverTo:
+  message: "回答发送到"
+schedulesDeliverUnknown:
+  message: "这个聊天不可用"
+schedulesNotDelivered:
+  message: "没有送达：{reason}"
 homeStartInPlace:
   message: "不用 worktree 启动"
 usageDurationDaysHours:
@@ -6045,6 +6111,8 @@ homeMoreActions:
   message: "更多操作"
 homeTryDemo:
   message: "试用演示"
+homeStarting:
+  message: "正在启动 Kaji"
 homeLastTurn:
   message: "上一轮"
 homeReply:
@@ -9297,6 +9365,8 @@ phThreadSearched:
   message: "搜索 {count} 次"
 phThreadUsed:
   message: "用了 {count} 次工具"
+phThreadAllowed:
+  message: "自动批准了 {count} 个操作"
 phThreadSteps:
   message: "{count} 步"
 phThreadEarlier:

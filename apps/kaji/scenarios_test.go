@@ -107,6 +107,7 @@ func TestKajiSkillsFromRepository(t *testing.T) {
 func TestKajiPluginChats(t *testing.T)                   { acceptance.PluginChats(t) }
 func TestKajiPluginRuntimeVisualAcceptance(t *testing.T) { automation.PluginRuntimeVisualAcceptance(t) }
 func TestKajiAutomationAlerts(t *testing.T)              { automation.AlertsWhereThePersonLooks(t) }
+func TestKajiAlertsOfEveryComputer(t *testing.T)         { automation.AlertsOfEveryComputer(t) }
 func TestKajiSavedPromptsVisualAcceptance(t *testing.T)  { automation.SavedPromptsVisualAcceptance(t) }
 func TestKajiSchedulePreRunSilentVisual(t *testing.T)    { automation.SchedulePreRunSilentVisual(t) }
 func TestKajiScheduleRunnerReliabilityVisual(t *testing.T) {
@@ -187,6 +188,8 @@ func TestKajiMultiForgeVisualAcceptance(t *testing.T)     { gitops.MultiForgeVis
 func TestKajiIssueCards(t *testing.T)                     { gitops.IssueCards(t) }
 func TestKajiBoardProject(t *testing.T)                   { gitops.BoardProject(t) }
 func TestKajiBoardIssues(t *testing.T)                    { gitops.BoardIssues(t) }
+func TestKajiBoardStops(t *testing.T)                     { gitops.BoardStopsAndStartsAgain(t) }
+func TestKajiBoardSettings(t *testing.T)                  { gitops.BoardSettings(t) }
 func TestKajiForgeSignIn(t *testing.T)                    { gitops.ForgeSignIn(t) }
 func TestKajiForgeSignInTerminal(t *testing.T)            { gitops.ForgeSignInTerminal(t) }
 func TestKajiTurnDiffFileTree(t *testing.T)               { gitops.TurnDiffFileTree(t) }
@@ -346,6 +349,7 @@ func TestKajiSidebarDetails(t *testing.T)        { navigation.SidebarDetails(t) 
 func TestKajiSidebarFooterNarrow(t *testing.T)   { navigation.SidebarFooterNarrow(t) }
 func TestKajiWorkingRowsHoldStill(t *testing.T)  { navigation.WorkingRowsHoldStill(t) }
 func TestKajiWaitingSessions(t *testing.T)       { navigation.WaitingSessions(t) }
+func TestKajiWaitingTerminals(t *testing.T)      { navigation.WaitingTerminals(t) }
 func TestKajiMobileWaitingSessions(t *testing.T) { mobile.MobileWaitingSessions(t) }
 func TestKajiMobileSessionActivity(t *testing.T) { mobile.MobileSessionActivity(t) }
 func TestKajiSessionActivity(t *testing.T)       { mobile.DesktopSessionActivity(t) }
@@ -478,6 +482,8 @@ func TestKajiCommandOutputEnd(t *testing.T) { chat.CommandOutputEnd(t) }
 
 func TestKajiVisualRepliesVisualAcceptance(t *testing.T) { chat.VisualRepliesVisualAcceptance(t) }
 func TestKajiSwarmCanvas(t *testing.T)                   { chat.SwarmCanvas(t) }
+func TestKajiSwarmPanel(t *testing.T)                    { sessions.SwarmPanel(t) }
+func TestKajiPhoneSwarm(t *testing.T)                    { sessions.PhoneSwarm(t) }
 
 func TestKajiTurnEnds(t *testing.T) { chat.TurnEnds(t) }
 
@@ -546,6 +552,7 @@ func TestKajiStudioProject(t *testing.T)      { navigation.StudioProject(t) }
 func TestKajiMobileControlRoom(t *testing.T)  { mobile.MobileControlRoom(t) }
 func TestKajiStudioMobile(t *testing.T)       { mobile.StudioMobile(t) }
 func TestKajiMobileWork(t *testing.T)         { mobile.MobileWork(t) }
+func TestKajiApprovedActions(t *testing.T)    { mobile.ApprovedActions(t) }
 func TestKajiMobileDemo(t *testing.T)         { mobile.MobileDemo(t) }
 func TestKajiMobileComesBack(t *testing.T)    { mobile.MobileComesBack(t) }
 func TestKajiMobileNotify(t *testing.T)       { mobile.MobileNotificationsPage(t) }

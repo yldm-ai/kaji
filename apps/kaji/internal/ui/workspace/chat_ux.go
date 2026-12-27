@@ -98,6 +98,7 @@ func summaryBadge(cx *core.Scope, testID string, icon func() *core.SVG, label fu
 			Direction:    core.Row,
 			AlignItems:   core.AlignCenter,
 			AlignSelf:    core.AlignStart,
+			MaxWidth:     core.Pct(100),
 			Gap:          6,
 			Padding:      core.Symmetric(4, 10),
 			CornerRadius: 999,
@@ -112,7 +113,7 @@ func summaryBadge(cx *core.Scope, testID string, icon func() *core.SVG, label fu
 				Then: func(cx *core.Scope) core.Node { return ui.Spinner{Size: 12} },
 				Else: func(cx *core.Scope) core.Node { return theme.Icon(icon, 13, colors.Muted) },
 			},
-			core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)}},
+			core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 			theme.IconOf(func() *core.SVG {
 				if expanded() {
 					return lucide.ChevronDown()
@@ -164,9 +165,9 @@ func toolGroupNode(cx *core.Scope, app *state.AppState, sessionID func() string,
 					return nestedRows(cx, core.View{
 						Style: core.Style{Gap: 8},
 						Children: []core.Node{
-							core.EachFunc(func() []protocol.TimelineRow { return item().Calls }, func(r protocol.TimelineRow) int64 { return r.Sequence }, reviewdata.EqualTimelineRow,
-								func(cx *core.Scope, row func() protocol.TimelineRow, _ func() int) core.Node {
-									return TimelineRowNode(cx, app, sessionID, row, conv, refs)
+							core.EachFunc(func() []*protocol.TimelineRow { return item().Calls }, func(r *protocol.TimelineRow) int64 { return r.Sequence }, reviewdata.EqualShownRow,
+								func(cx *core.Scope, row func() *protocol.TimelineRow, _ func() int) core.Node {
+									return TimelineRowNode(cx, app, sessionID, func() protocol.TimelineRow { return *row() }, conv, refs)
 								}),
 						},
 					})
@@ -330,5 +331,5 @@ func documentImage(cx *core.Scope, app *state.AppState, doc string, img textview
 	if remote == "" {
 		rel = chatview.ClassifyDocumentLink(img.Src, doc, root).Path
 	}
-	return reviewdata.LinkedImage(cx, app, img, remote, rel)
+	return reviewdata.LinkedImage(cx, app, img, remote, root, rel)
 }

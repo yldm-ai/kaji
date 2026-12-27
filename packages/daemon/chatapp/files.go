@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/gabriel-vasile/mimetype"
 )
 
 // MaxFile is the largest file that is read from a chat or sent to one. Telegram gives a bot none that is larger.
@@ -21,6 +23,9 @@ const fileTimeout = 2 * time.Minute
 
 // ErrFileSize reports a file that is larger than MaxFile, or than the service takes.
 var ErrFileSize = errors.New("the file is too large")
+
+// ErrFileType reports a file of a kind that the service does not take.
+var ErrFileType = errors.New("the chat does not take files of this kind")
 
 // File is a picture, a voice message or another file that came with a message. Nothing of it is fetched before Read.
 type File struct {
@@ -71,6 +76,9 @@ func (u Upload) picture() bool {
 	}
 	return false
 }
+
+// MimeType tells what the file is from what it holds.
+func (u Upload) MimeType() string { return mimetype.Detect(u.Data).String() }
 
 func (u Upload) reader() io.Reader { return bytes.NewReader(u.Data) }
 

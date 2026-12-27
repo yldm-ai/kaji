@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -16,7 +17,9 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -39,26 +42,23 @@ type visual struct {
 func NewVisual(cx *core.Scope, app *state.AppState, row protocol.TimelineRow) visual {
 	item := row.Item
 	v := visual{cx: cx, app: app, item: item, session: row.SessionID, Height: core.Points(protocol.ClampVisualHeight(item.VisualHeight)), Page: core.NewSignal(cx, ""), failed: core.NewSignal(cx, false), Link: core.NewSignal(cx, "")}
-	ws, cl := core.Untracked(cx, app.SelectedWorkspace), app.Client()
-	if cl == nil || ws == nil || item.VisualID == "" {
+	cwd := core.Untracked(cx, func() string { return reviewdata.SessionRoot(app, row.SessionID) })
+	if cwd == "" || item.VisualID == "" {
 		v.failed.Set(true)
 		return v
 	}
-	cwd := ws.Cwd
-	// The read is the card's: unmounting it cancels the transfer and drops the result.
-	parent := cx.Context()
-	go func() {
-		ctx, cancel := context.WithTimeout(parent, 15*time.Second)
-		defer cancel()
+	reviewdata.FromHost(cx, app, 15*time.Second, func(ctx context.Context, cl *client.Client) (string, error) {
 		res, err := cl.ReadFile(ctx, cwd, protocol.VisualPath(item.VisualID))
-		cx.Post(func() {
-			if err != nil || res.Binary || res.Content == "" {
-				v.failed.Set(true)
-				return
-			}
-			v.Page.Set(res.Content)
-		})
-	}()
+		if err == nil && (res.Binary || res.Content == "") {
+			err = errors.New("the visual has no page")
+		}
+		return res.Content, err
+	}, func(page string, err error) {
+		v.failed.Set(err != nil)
+		if err == nil {
+			v.Page.Set(page)
+		}
+	})
 	return v
 }
 

@@ -345,18 +345,18 @@ func TestCurrentStepDoesNotRepeatPreviousTurn(t *testing.T) {
 func TestLatestStepStaysBetweenCalls(t *testing.T) {
 	first := tool(1, "Read", protocol.ToolDetailRead, "a.go", protocol.ToolCallCompleted)
 	second := tool(2, "Read", protocol.ToolDetailRead, "b.go", protocol.ToolCallCompleted)
-	if got := LatestStep([]protocol.TimelineRow{first, second, thought(3)}); got != "Read · b.go" {
+	if got := LatestStep(viewRows([]protocol.TimelineRow{first, second, thought(3)})); got != "Read · b.go" {
 		t.Fatalf("between calls = %q", got)
 	}
 	first.Item.ToolStatus = protocol.ToolCallRunning
-	if got := LatestStep([]protocol.TimelineRow{first, second}); got != "Read · a.go" {
+	if got := LatestStep(viewRows([]protocol.TimelineRow{first, second})); got != "Read · a.go" {
 		t.Fatalf("with a call running = %q", got)
 	}
-	if got := LatestStep([]protocol.TimelineRow{thought(1)}); got != "" {
+	if got := LatestStep(viewRows([]protocol.TimelineRow{thought(1)})); got != "" {
 		t.Fatalf("without a call = %q", got)
 	}
 	remote := tool(1, "mcp__browser__take_screenshot", protocol.ToolDetailUnknown, "", protocol.ToolCallCompleted)
-	if got := LatestStep([]protocol.TimelineRow{remote}); got != "Take screenshot · browser" {
+	if got := LatestStep(viewRows([]protocol.TimelineRow{remote})); got != "Take screenshot · browser" {
 		t.Fatalf("the tool of an MCP server = %q", got)
 	}
 }
@@ -547,6 +547,26 @@ func TestProjectKeepsTheNoteOfATurnCutShort(t *testing.T) {
 			if isReply(e) && (!e.FirstReply || !e.LastReply) {
 				t.Errorf("%s: the reply lost its speaker or its actions", tc.name)
 			}
+		}
+	}
+}
+
+func TestLinkIn(t *testing.T) {
+	file := func(p string) Link { return Link{Kind: LinkFile, Path: p, Place: Place{Line: 3}} }
+	for _, c := range []struct {
+		link     Link
+		from, to string
+		want     Link
+	}{
+		{file("pkg/a.go"), "/work/demo", "/work/demo", file("pkg/a.go")},
+		{file("pkg/a.go"), "/work/other", "/work/demo", file("/work/other/pkg/a.go")},
+		{file("/work/demo/pkg/a.go"), "/work/other", "/work/demo", file("pkg/a.go")},
+		{file("a.go"), "/work/demo/worktrees/x", "/work/demo", file("worktrees/x/a.go")},
+		{file("a.go"), `C:\work\other`, `C:\work\demo`, file("C:/work/other/a.go")},
+		{Link{Kind: LinkExternal, URL: "https://example.com"}, "/work/other", "/work/demo", Link{Kind: LinkExternal, URL: "https://example.com"}},
+	} {
+		if got := c.link.In(c.from, c.to); got != c.want {
+			t.Errorf("%+v of %s in %s is %+v, want %+v", c.link, c.from, c.to, got, c.want)
 		}
 	}
 }

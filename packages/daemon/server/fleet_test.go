@@ -53,6 +53,9 @@ func TestFleetPageShowsEveryHost(t *testing.T) {
 	if other.ID != link || other.Name != "Build Server" || other.State != protocol.FleetActive || other.Status == nil || other.Status.StartedAt.IsZero() || other.Load == nil || other.Load.Caps.MaxSessions != 4 || !other.Next {
 		t.Errorf("connected node %+v", other)
 	}
+	if spans := own.PlacementHistory; len(spans) == 0 || spans[len(spans)-1].Reason != protocol.PlacementCPU || len(other.PlacementHistory) == 0 {
+		t.Errorf("placement history of this host %+v, of the connected one %+v", spans, other.PlacementHistory)
+	}
 	if len(own.History) == 0 || len(other.History) == 0 || other.History[0].MemoryPercent == nil {
 		t.Errorf("history of this host %+v, of the connected one %+v", own.History, other.History)
 	}

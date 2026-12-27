@@ -337,6 +337,20 @@ func (c *Client) DeleteBotConnector(ctx context.Context, connectorID string) err
 	return c.Call(ctx, protocol.MsgBotConnectorDeleteReq, map[string]any{"connectorId": connectorID}, nil)
 }
 
+// ListBotChats lists the chats that a bot, or every bot when idOrHandle is empty, may write to without being asked.
+func (c *Client) ListBotChats(ctx context.Context, idOrHandle string) ([]protocol.BotChat, error) {
+	var out struct {
+		Chats []protocol.BotChat `json:"chats"`
+	}
+	err := c.Call(ctx, protocol.MsgBotChatListReq, map[string]any{"botId": idOrHandle}, &out)
+	return out.Chats, err
+}
+
+// WriteBotChat writes to a chat for its bot.
+func (c *Client) WriteBotChat(ctx context.Context, req protocol.BotChatSendRequest) error {
+	return c.Call(ctx, protocol.MsgBotChatSendReq, req, nil)
+}
+
 // ScanBotImport inspects a folder (and optional pasted reply) without modifying it.
 func (c *Client) ScanBotImport(ctx context.Context, req protocol.BotImportScanRequest) (protocol.BotImportPlan, error) {
 	var out protocol.BotImportPlan

@@ -4,6 +4,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -152,8 +153,10 @@ type Daemon struct {
 	sessions      *session.Manager
 	profiles      *profiles.Manager
 	terminals     *terminal.Manager
-	scripts       *scripts.Manager
-	schedules     *schedule.Runner
+	// terminalHooksError is why the last install or removal of the terminal agent hooks failed.
+	terminalHooksError atomic.Pointer[string]
+	scripts            *scripts.Manager
+	schedules          *schedule.Runner
 	// boards keeps the Kanban boards and moves their cards as card sessions work (see handlers_boards.go).
 	boards *boards.Dispatcher
 	// bots manages persistent Orca Bots, their memory/soul files, items, groups, Look Around, and webhooks (see handlers_bots.go).
@@ -661,6 +664,9 @@ func Start(opts Options) (*Daemon, error) {
 			d.retireSessionPush(protocol.SessionSnapshot{ID: sessionID})
 			d.broadcastSessionEvent(protocol.MsgSessionDeletedEvent, map[string]string{"sessionId": sessionID})
 		},
+		OnSwarm: func(protocol.SwarmEvent, *protocol.TurnLimit) {
+			d.broadcastSessionEvent(protocol.MsgSwarmsChangedEvent, struct{}{})
+		},
 	})
 	d.watchAgentWorkers()
 	d.startLocks()
@@ -674,17 +680,20 @@ func Start(opts Options) (*Daemon, error) {
 	d.cr.start()
 	d.startResources()
 	d.startRemoteDesktop(workerBin)
-	d.schedules.SetBotChat(func(ctx context.Context, botID, prompt, source string) (string, error) {
+	d.schedules.SetBotChat(func(ctx context.Context, botID, prompt, source, sentFor string) (string, error) {
 		res, err := d.bots.Chat(ctx, protocol.BotChatRequest{
 			BotID:  botID,
 			Prompt: prompt,
 			Source: source,
+
+			SentFor: sentFor,
 		})
 		if err != nil {
 			return "", err
 		}
 		return res.Session.ID, nil
 	})
+	d.schedules.SetChats(d.bots)
 	d.schedules.ResumeQueuedTriggers()
 	d.boards.Start()
 	for _, ev := range cut {
@@ -1265,6 +1274,8 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 					continue
 				}
 			}
+			// Read before they are checked, so that serveRequest notices every later change.
+			admitted := client.permissions()
 			if d.rejectInbound(client, sm) {
 				continue
 			}
@@ -1283,7 +1294,7 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 				d.enqueueRouteFrame(client, sm)
 				continue
 			}
-			go d.handleSessionRPC(ctx, client, sm)
+			go d.serveRequest(ctx, client, sm, admitted)
 		}
 	}
 }
@@ -1499,6 +1510,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			BoardIssues:              true,
 			Loops:                    true,
 			ScheduleProfile:          true,
+			BotChats:                 true,
 			SessionBrief:             true,
 			StoredRules:              true,
 			SaveFileData:             true,
@@ -1516,6 +1528,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			TranslateReplies:         true,
 			SuggestReplies:           true,
 			SwarmStatus:              true,
+			SwarmEnd:                 true,
 			McpDirectory:             true,
 			Addresses:                true,
 			FleetSync:                d.sharesHosts(),
@@ -1804,6 +1817,58 @@ func marshalSessionEvent(eventType string, data any) ([]byte, error) {
 			buf = appendFastString(buf, eventType)
 			buf = append(buf, `,"data":`...)
 			if next, ok := appendSessionStreamEventJSONFast(buf, x); ok {
+				next = append(next, `}}`...)
+				pe.scratch = next
+				out := cloneSliceExact(next)
+				putSessionEncoder(pe)
+				return out, nil
+			}
+			pe.scratch = buf[:0]
+		}
+	case protocol.TerminalInfo:
+		buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+		buf = appendFastString(buf, eventType)
+		buf = append(buf, `,"data":`...)
+		if next, ok := appendTerminalInfoJSONFast(buf, &x); ok {
+			next = append(next, `}}`...)
+			pe.scratch = next
+			out := cloneSliceExact(next)
+			putSessionEncoder(pe)
+			return out, nil
+		}
+		pe.scratch = buf[:0]
+	case *protocol.TerminalInfo:
+		if x != nil {
+			buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+			buf = appendFastString(buf, eventType)
+			buf = append(buf, `,"data":`...)
+			if next, ok := appendTerminalInfoJSONFast(buf, x); ok {
+				next = append(next, `}}`...)
+				pe.scratch = next
+				out := cloneSliceExact(next)
+				putSessionEncoder(pe)
+				return out, nil
+			}
+			pe.scratch = buf[:0]
+		}
+	case protocol.FileUpdatePayload:
+		buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+		buf = appendFastString(buf, eventType)
+		buf = append(buf, `,"data":`...)
+		if next, ok := appendFileUpdatePayloadJSONFast(buf, &x); ok {
+			next = append(next, `}}`...)
+			pe.scratch = next
+			out := cloneSliceExact(next)
+			putSessionEncoder(pe)
+			return out, nil
+		}
+		pe.scratch = buf[:0]
+	case *protocol.FileUpdatePayload:
+		if x != nil {
+			buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+			buf = appendFastString(buf, eventType)
+			buf = append(buf, `,"data":`...)
+			if next, ok := appendFileUpdatePayloadJSONFast(buf, x); ok {
 				next = append(next, `}}`...)
 				pe.scratch = next
 				out := cloneSliceExact(next)
@@ -2838,12 +2903,20 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.handleCreationSubscribe(ctx, client, sm)
 
 	case protocol.MsgAbortSessionReq:
-		var req struct {
-			SessionID string `json:"sessionId"`
-		}
+		var req protocol.SessionAbortRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		err := d.sessions.Abort(req.SessionID)
+		stop := d.sessions.Stop
+		if req.TurnOnly {
+			stop = d.sessions.Abort
+		}
+		err := stop(req.SessionID)
 		d.sendSessionReply(client, protocol.MsgAbortSessionResp, sm.RequestID, rawJSONAbortedTrue, err)
+
+	case protocol.MsgStopStartedReq:
+		var req protocol.StopStartedRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		left, err := d.sessions.StopStarted(req.SessionID, req.StartedBy)
+		d.sendSessionReply(client, protocol.MsgStopStartedResp, sm.RequestID, protocol.StopStartedResponse{Left: left}, err)
 
 	case protocol.MsgUpdateSessionReq:
 		var req protocol.UpdateSessionRequest
@@ -3475,7 +3548,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.AutoApprove, c.ComputerUseApps = passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, approve, apps
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
-			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)
+			d.applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)
 		}
 		if err == nil && saved.Worktrees.Base != current.Worktrees.Base {
 			go d.followBaseBranch(context.WithoutCancel(ctx))
@@ -3619,6 +3692,7 @@ func (d *Daemon) createProject(ctx context.Context, req protocol.CreateProjectRe
 }
 
 func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
+	operation := d.sessions.OperationOf(req.CallerSessionID)
 	savedWS, err := d.provisionWorkspace(ctx, req, "")
 	if err != nil {
 		return protocol.CreateWorkspaceResponse{}, err
@@ -3629,10 +3703,12 @@ func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspa
 		if req.InitialSession != nil {
 			cfg = *req.InitialSession
 		}
+		cfg.StartedBy = cmp.Or(cfg.StartedBy, req.CallerSessionID)
 		ag, err := d.sessions.Create(protocol.CreateSessionRequest{
 			WorkspaceID: savedWS.ID,
 			Cwd:         savedWS.Cwd,
 			Config:      cfg,
+			Operation:   operation,
 			Prompt:      req.InitialPrompt, Attachments: req.InitialAttachments,
 		})
 		if err != nil {
@@ -3833,7 +3909,7 @@ func startAgentWorkers(workerBin, home string, opts Options) *agentworker.Host {
 	if workerBin == "" || opts.StudioPractice {
 		return nil
 	}
-	host, err := agentworker.NewHost(agentworker.HostOptions{Command: []string{workerBin, "_agent-worker"}, Dir: filepath.Join(home, "agent-workers"), Version: Version})
+	host, err := agentworker.NewHost(agentworker.HostOptions{Command: []string{workerBin, "_agent-worker"}, Dir: filepath.Join(home, "agent-workers"), OwnSlice: true, Version: Version})
 	if err != nil {
 		log.Printf("sessions run in the daemon: %v", err)
 		return nil

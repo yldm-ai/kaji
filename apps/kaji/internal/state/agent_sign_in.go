@@ -148,7 +148,9 @@ func (s *AppState) AskSignIn(id string, done func(SignIn)) {
 	last := s.signIns.GetUntracked()[id]
 	last.running = true
 	s.setSignIn(id, last)
-	ctx := s.Scope.Context()
+	// The question goes on when what asked it runs again, as an effect does once its agent changes.
+	var ctx context.Context
+	s.Scope.Run(func() { ctx = s.Scope.Context() })
 	go func() {
 		op, cancel := context.WithTimeout(ctx, signInWait)
 		defer cancel()

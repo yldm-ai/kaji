@@ -84,14 +84,6 @@ func LandingNav(saved string) (NavSection, func(*AppState)) {
 	return nav, open
 }
 
-// defaultLanguage is the language preference of a client that has picked none: the system's on a phone and a tablet, which have no wizard to ask in, and Simplified Chinese elsewhere.
-func defaultLanguage(cx *core.Scope) string {
-	if idiom := cx.Env().Idiom(); idiom == core.IdiomPhone || idiom == core.IdiomTablet {
-		return ""
-	}
-	return "zh-Hans"
-}
-
 // The dedicated company launcher takes priority over a saved map or dialog.
 func (opts BootOptions) landing(saved string) (NavSection, func(*AppState)) {
 	if opts.LaunchStudio && opts.LaunchSession == nil {
@@ -716,10 +708,12 @@ func HomeSectionCollapsed(key string, toggled []string) bool {
 type HomeState struct {
 	app *AppState
 
-	dispatches         *core.Persisted[dispatchBook]
-	running            *core.Signal[map[string]bool]
-	interaction        uint64
-	directoryReady     bool
+	dispatches     *core.Persisted[dispatchBook]
+	running        *core.Signal[map[string]bool]
+	interaction    uint64
+	directoryReady bool
+	// answered is set once the active host answered, or refused, the first reading of its lists: until then empty lists say nothing about it.
+	answered           *core.Signal[bool]
 	pendingNewTaskHost string
 	// project is the project picked in the dispatch bar ("" follows the most recently active one); pendingProject the folder of a project to pick once the host lists it.
 	project        *core.Signal[string]
@@ -781,6 +775,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		app:            s,
 		dispatches:     core.NewPersisted(cx, "kaji.home.dispatch", dispatchBook{}, core.PersistOptions{}),
 		running:        core.NewSignalFunc(cx, map[string]bool{}, nil),
+		answered:       core.NewSignal(cx, false),
 		project:        core.NewSignal(cx, ""),
 		pendingProject: core.NewSignal(cx, ""),
 		Worktree:       core.NewSignal(cx, false),
@@ -921,6 +916,15 @@ func (h *HomeState) Show(dispatch bool) {
 	h.FocusDispatch.Set(true)
 }
 
+// Starting reports that the active host is still coming up, so that nothing is known of its projects yet (tracked). A host that cannot be reached is not starting.
+func (h *HomeState) Starting() bool {
+	switch h.app.ConnStatus.Get() {
+	case "connecting", "connected":
+		return !h.answered.Get()
+	}
+	return false
+}
+
 // An empty startup cache says nothing about the connected host. Resolve the request once both lists arrive.
 func (h *HomeState) directoryLoaded() {
 	h.directoryReady = true
@@ -999,7 +1003,7 @@ func (h *HomeState) Waiting() []RankedWorkspace {
 	return out
 }
 
-// waitingCount computes len(h.Waiting()) directly without allocating or sorting RankedWorkspace slices, so badge updates never force full Home ranking recomputation when Home is not shown.
+// waitingCount computes len(h.Waiting()) and the terminals beside them (WaitingTerminals) directly without allocating or sorting RankedWorkspace slices, so badge updates never force full Home ranking recomputation when Home is not shown.
 func (h *HomeState) waitingCount() int {
 	now := time.Now()
 	n := h.app.badgeWS.countBadge(h.app.Workspaces.Get(), h.app.Sessions.Get(), now, &h.app.lastSessionUpsert)
@@ -1009,13 +1013,13 @@ func (h *HomeState) waitingCount() int {
 		}
 		n += BadgeCount(rh.Workspaces, rh.Sessions, now)
 	}
-	return n
+	return n + len(h.WaitingTerminals())
 }
 
-// WaitingCount returns the number of workspaces waiting on the user across reachable hosts, without materializing or sorting RankedWorkspace slices, and of the active host's workflow runs that wait for an approval (tracked).
+// WaitingCount returns the number of workspaces and terminals waiting on the user across reachable hosts, without materializing or sorting RankedWorkspace slices, and of the workflow runs on them that wait for an approval (tracked).
 func (h *HomeState) WaitingCount() int { return h.waitingCount() + h.app.automationsWaiting() }
 
-// HasWaiting reports whether at least one workspace on any reachable host waits on the user (tracked).
+// HasWaiting reports whether at least one workspace on any reachable host, or a terminal, waits on the user (tracked).
 func (h *HomeState) HasWaiting() bool { return h.waitingCount() > 0 }
 
 // HostWaits is the most urgent kind of the workspaces that wait on the user on host id, the active host's or another's ID, and whether there is one (tracked).

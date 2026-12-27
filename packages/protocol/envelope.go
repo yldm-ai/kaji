@@ -183,6 +183,8 @@ type ServerFeatures struct {
 	Loops bool `json:"loops,omitempty"`
 	// ScheduleProfile means the new sessions of a schedule can start from a session profile (Schedule.ProfileID).
 	ScheduleProfile bool `json:"scheduleProfile,omitempty"`
+	// BotChats advertises the bot.chat.* requests and schedules that send their answers to a chat (Schedule.DeliverTo).
+	BotChats bool `json:"botChats,omitempty"`
 	// SessionBrief advertises session.brief.request.
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// StoredRules advertises the rule.* requests: the daemon keeps the rules and gives them to every session it starts.
@@ -217,6 +219,8 @@ type ServerFeatures struct {
 	SuggestReplies bool `json:"suggestReplies,omitempty"`
 	// SwarmStatus advertises swarm.status.request and swarm.events.request.
 	SwarmStatus bool `json:"swarmStatus,omitempty"`
+	// SwarmEnd advertises swarm.end.request and swarms.changed.
+	SwarmEnd bool `json:"swarmEnd,omitempty"`
 	// McpDirectory advertises mcp_directory.search.request.
 	McpDirectory bool `json:"mcpDirectory,omitempty"`
 	// Addresses advertises SealedPath and DaemonConfig.Addresses.

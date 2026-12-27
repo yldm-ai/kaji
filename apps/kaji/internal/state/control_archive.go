@@ -40,6 +40,9 @@ func (c *ControlState) initArchive(cx *core.Scope) {
 	}, nil)
 	// A session that is archived or taken out of the archive changes how many the lists have.
 	live := core.NewMemo(cx, func() int {
+		if !s.SinglePane.Get() {
+			return 0
+		}
 		n := 0
 		count := func(sessions []protocol.SessionSnapshot) {
 			for i := range sessions {
@@ -55,10 +58,10 @@ func (c *ControlState) initArchive(cx *core.Scope) {
 		return n
 	})
 	cx.Effect(func() {
-		live.Get()
 		if !s.SinglePane.Get() || s.ConnStatus.Get() != "connected" {
 			return
 		}
+		live.Get()
 		cx.Untrack(func() {
 			if c.archive.stop != nil {
 				c.archive.stop()
@@ -132,8 +135,15 @@ func archiveServer(r protocol.TaskRecord) string { return cmp.Or(r.ContinuedOn, 
 
 // mergeArchive is what the ledgers in lists say is archived, each task once, and what was known before of the servers that did not answer.
 func mergeArchive(known []protocol.TaskRecord, lists [][]protocol.TaskRecord, answered []string) []protocol.TaskRecord {
-	at := map[string]int{}
-	var out []protocol.TaskRecord
+	total := len(known)
+	for _, list := range lists {
+		total += len(list)
+	}
+	if total == 0 {
+		return nil
+	}
+	at := make(map[string]int, total)
+	out := make([]protocol.TaskRecord, 0, total)
 	add := func(r protocol.TaskRecord) {
 		key := archiveServer(r) + "\x00" + cmp.Or(r.SessionID, r.ID)
 		i, ok := at[key]
@@ -146,13 +156,25 @@ func mergeArchive(known []protocol.TaskRecord, lists [][]protocol.TaskRecord, an
 		}
 	}
 	for _, list := range lists {
-		for _, r := range list {
-			add(r)
+		for i := range list {
+			add(list[i])
 		}
 	}
-	for _, r := range known {
-		if !slices.Contains(answered, archiveServer(r)) {
-			add(r)
+	if len(answered) > 4 && len(known) > 4 {
+		ansSet := make(map[string]struct{}, len(answered))
+		for _, srv := range answered {
+			ansSet[srv] = struct{}{}
+		}
+		for i := range known {
+			if _, ok := ansSet[archiveServer(known[i])]; !ok {
+				add(known[i])
+			}
+		}
+	} else {
+		for i := range known {
+			if !slices.Contains(answered, archiveServer(known[i])) {
+				add(known[i])
+			}
 		}
 	}
 	return out
@@ -160,6 +182,26 @@ func mergeArchive(known []protocol.TaskRecord, lists [][]protocol.TaskRecord, an
 
 // BuildControlArchive builds a row for each archived session, the last changed first: those of the ledger's records, and those of the active host, whose serverId is self, that are in its lists and not in the ledger yet. A session that goes on again is a row of BuildControlList and left out here.
 func BuildControlArchive(records []protocol.TaskRecord, self string, workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, remote []RemoteHost) []ControlRow {
+	if len(records) == 0 {
+		hasArchived := false
+		for i := range sessions {
+			if sessions[i].Archived {
+				hasArchived = true
+				break
+			}
+		}
+		if !hasArchived {
+			for i := range workspaces {
+				if workspaces[i].Archived {
+					hasArchived = true
+					break
+				}
+			}
+		}
+		if !hasArchived {
+			return nil
+		}
+	}
 	spaces := make(map[string]int, len(workspaces))
 	for i := range workspaces {
 		spaces[workspaces[i].ID] = i
@@ -170,7 +212,11 @@ func BuildControlArchive(records []protocol.TaskRecord, self string, workspaces 
 	}
 	hosts := make(map[string]int, len(remote))
 	// known are the sessions that have a row already, or are none of the archive, by host.
-	known := map[string]bool{}
+	knownCap := len(sessions) + len(records)
+	for i := range remote {
+		knownCap += len(remote[i].Sessions)
+	}
+	known := make(map[string]struct{}, knownCap)
 	keyOf := func(host, id string) string {
 		if host == "" {
 			return id
@@ -179,28 +225,29 @@ func BuildControlArchive(records []protocol.TaskRecord, self string, workspaces 
 	}
 	for i := range sessions {
 		if !putAway(&sessions[i]) {
-			known[sessions[i].ID] = true
+			known[sessions[i].ID] = struct{}{}
 		}
 	}
 	for i := range remote {
 		hosts[remote[i].ServerID] = i
 		for j := range remote[i].Sessions {
 			if a := &remote[i].Sessions[j]; !a.Archived {
-				known[keyOf(remote[i].ID, a.ID)] = true
+				known[keyOf(remote[i].ID, a.ID)] = struct{}{}
 			}
 		}
 	}
-	var out []ControlRow
+	out := make([]ControlRow, 0, len(records))
 	add := func(r ControlRow) {
 		key := keyOf(r.HostID, r.Session.ID)
-		if known[key] {
+		if _, exists := known[key]; exists {
 			return
 		}
-		known[key] = true
+		known[key] = struct{}{}
 		r.Key, r.Kind, r.Status = "archived:"+key, AttentionIdle, protocol.TaskArchived
 		out = append(out, r)
 	}
-	for _, t := range records {
+	for i := range records {
+		t := &records[i]
 		if t.SessionID == "" || t.Status != protocol.TaskArchived {
 			continue
 		}
@@ -212,7 +259,7 @@ func BuildControlArchive(records []protocol.TaskRecord, self string, workspaces 
 				LastUserText: t.Prompt, LastError: t.Failure, UpdatedAt: t.UpdatedAt},
 			At: t.UpdatedAt,
 		}
-		switch server := archiveServer(t); {
+		switch server := archiveServer(*t); {
 		case server == self:
 			row.HostName = ""
 			if i, ok := spaces[t.WorkspaceID]; ok {
@@ -238,9 +285,61 @@ func BuildControlArchive(records []protocol.TaskRecord, self string, workspaces 
 		}
 		add(row)
 	}
-	slices.SortStableFunc(out, func(a, b ControlRow) int {
-		return cmp.Or(b.At.Compare(a.At), strings.Compare(a.Key, b.Key))
-	})
+	if len(out) > 1 {
+		// Sort lightweight index keys and apply in-place via cycle permutation to avoid copying 1.8 KB ControlRows during sort.
+		type archOrderKey struct {
+			idx  int
+			sec  int64
+			nsec int32
+		}
+		var orderBuf [256]archOrderKey
+		var order []archOrderKey
+		if len(out) <= len(orderBuf) {
+			order = orderBuf[:len(out)]
+		} else {
+			order = make([]archOrderKey, len(out))
+		}
+		for i := range out {
+			at := out[i].At
+			order[i] = archOrderKey{idx: i, sec: at.Unix(), nsec: int32(at.Nanosecond())}
+		}
+		slices.SortFunc(order, func(a, b archOrderKey) int {
+			if a.sec != b.sec {
+				if b.sec < a.sec {
+					return -1
+				}
+				return 1
+			}
+			if a.nsec != b.nsec {
+				if b.nsec < a.nsec {
+					return -1
+				}
+				return 1
+			}
+			if c := strings.Compare(out[a.idx].Key, out[b.idx].Key); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.idx, b.idx)
+		})
+		for i := range order {
+			if order[i].idx < 0 || order[i].idx == i {
+				order[i].idx = -1
+				continue
+			}
+			tmp := out[i]
+			dst := i
+			for {
+				src := order[dst].idx
+				order[dst].idx = -1
+				if src == i {
+					out[dst] = tmp
+					break
+				}
+				out[dst] = out[src]
+				dst = src
+			}
+		}
+	}
 	return out
 }
 

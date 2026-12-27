@@ -190,7 +190,7 @@ type AppState struct {
 	PetHidden      *core.Signal[bool]
 	AppearancePref *core.Persisted[string] // "system" | "light" | "dark"
 	PluginTheme    *core.Persisted[string] // "" | "<pluginId>/<themeId>"
-	LanguagePref   *core.Persisted[string] // "" | "en" | "zh-Hans" | "ja"
+	LanguagePref   *core.Persisted[string] // "" (the system's) | "en" | "zh-Hans" | "ja"
 	// TranslateReplies translates the reply that ends a turn of an open conversation into the language of the app without a press.
 	TranslateReplies *core.Persisted[bool]
 	// InterfaceSize is the text size of the interface in points, DefaultInterfaceSize for texts as they are written, and CodeSize that of the file editor, terminals and a computer's diffs, whatever the interface size (CodeFontSize).
@@ -255,8 +255,10 @@ type AppState struct {
 	ActiveHostID *core.Signal[string]
 	ConnStatus   *core.Signal[string]    // "connected" | "connecting" | "disconnected" | "error"
 	LostAt       *core.Signal[time.Time] // when the connection dropped, zero while it holds (watchLost)
-	ConnGen      *core.Signal[uint64]    // monotonic counter incremented on every successful connect
-	ConnError    *core.Signal[string]
+	// days counts the midnights since the app started.
+	days      *core.Signal[int]
+	ConnGen   *core.Signal[uint64] // monotonic counter incremented on every successful connect
+	ConnError *core.Signal[string]
 	// RefusedHostID is the computer that answered the last dial and did not take the credential, which pairing it again replaces.
 	RefusedHostID *core.Signal[string]
 	dialed        *core.Signal[HostEntry] // DialedHost
@@ -279,6 +281,10 @@ type AppState struct {
 	Schedules        *core.Signal[[]protocol.Schedule]
 	Plugins          *core.Signal[[]protocol.PluginManifest]
 	ProviderSessions *core.Signal[[]protocol.ProviderSessionSummary]
+
+	// Swarms are the swarms at work on the active host, oldest first (swarms.go). swarmsReading and swarmsStale keep to one read at a time.
+	Swarms                     *core.Signal[[]protocol.SwarmInfo]
+	swarmsReading, swarmsStale bool
 
 	// workspaceWrites and sessionWrites number the local workspace and session writes for RefreshAll (workspace_writes.go).
 	workspaceWrites writeLog
@@ -395,9 +401,11 @@ type AppState struct {
 	runningScripts  *core.Signal[[]protocol.ScriptStatus]
 	runningRevision uint64
 	// ScriptsError says what is wrong with the selected workspace's kaji.yaml, "" when nothing is.
-	ScriptsError     *core.Signal[string]
-	Terminals        *core.Signal[[]protocol.TerminalInfo]
-	terminalRevision uint64
+	ScriptsError         *core.Signal[string]
+	Terminals            *core.Signal[[]protocol.TerminalInfo]
+	waitingTerminals     *core.Signal[[]protocol.TerminalInfo] // of every workspace of the active host (waiting_terminals.go)
+	terminalRevision     uint64
+	waitingTerminalReads waitingTerminalReads
 
 	// sideChatOpening is what the field of the side chat that opens next starts with (TakeSideChatOpening).
 	sideChatOpening string
@@ -708,7 +716,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		PetPlace:             core.NewPersisted(cx, "kaji.pet.place", PetPlace{}, core.PersistOptions{}),
 		PetHidden:            core.NewSignal(cx, false),
 		AppearancePref:       core.NewPersisted(cx, "kaji.appearance", "dark", core.PersistOptions{}),
-		LanguagePref:         core.NewPersisted(cx, "kaji.language", defaultLanguage(cx), core.PersistOptions{}),
+		LanguagePref:         core.NewPersisted(cx, "kaji.language", "", core.PersistOptions{}),
 		TranslateReplies:     core.NewPersisted(cx, "kaji.translateReplies", false, core.PersistOptions{}),
 		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", DefaultInterfaceSize, core.PersistOptions{}),
 		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
@@ -744,6 +752,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ActiveHostID:         core.NewSignal(cx, "local"),
 		ConnStatus:           core.NewSignal(cx, "connecting"),
 		LostAt:               core.NewSignalFunc(cx, time.Time{}, time.Time.Equal),
+		days:                 core.NewSignal(cx, 0),
 		ConnGen:              core.NewSignal(cx, uint64(0)),
 		ConnError:            core.NewSignal(cx, ""),
 		ConnHelp:             core.NewSignal(cx, ""),
@@ -762,6 +771,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		Providers:            core.NewSignalFunc(cx, []protocol.ProviderSnapshotEntry(nil), nil),
 		Commands:             core.NewSignalFunc(cx, []protocol.SlashCommand(nil), nil),
 		Schedules:            core.NewSignalFunc(cx, []protocol.Schedule(nil), nil),
+		Swarms:               core.NewSignalFunc(cx, []protocol.SwarmInfo(nil), nil),
 		Plugins:              core.NewSignalFunc(cx, []protocol.PluginManifest(nil), nil),
 		ProviderSessions:     core.NewSignalFunc(cx, []protocol.ProviderSessionSummary(nil), nil),
 		SelectedWorkspaceID:  core.NewSignal(cx, ""),
@@ -807,6 +817,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		runningScripts:       core.NewSignalFunc(cx, []protocol.ScriptStatus(nil), nil),
 		ScriptsError:         core.NewSignal(cx, ""),
 		Terminals:            core.NewSignalFunc(cx, []protocol.TerminalInfo(nil), nil),
+		waitingTerminals:     core.NewSignalFunc(cx, []protocol.TerminalInfo(nil), nil),
 		ActiveTerminalID:     core.NewSignal(cx, ""),
 		FocusedTerminalID:    core.NewSignal(cx, ""),
 		ScheduleRuns:         core.NewSignalFunc(cx, []protocol.ScheduleRun(nil), nil),
@@ -988,6 +999,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Ship = newShipState(cx, s)
 	s.GitHistory = newGitHistoryState(cx, s)
 	s.Slot = newAttentionSlotState(cx, s)
+	s.watchDays()
 	s.initTaskRecords()
 	s.ScriptRuns = core.NewMemoFunc(cx, func() []protocol.ScriptStatus { return scriptRuns(s.WorkspaceScripts.Get()) }, func(a, b []protocol.ScriptStatus) bool { return reflect.DeepEqual(a, b) })
 	s.Home = newHomeState(cx, s)
@@ -1183,6 +1195,15 @@ func (s *AppState) Client() *client.Client {
 	return s.client
 }
 
+// askedClient is Client for what the user asked for on a form or a button, which nothing would answer without a connection: then it says so (UI goroutine).
+func (s *AppState) askedClient() *client.Client {
+	cl := s.Client()
+	if cl == nil {
+		s.NotifyError(locales.DaemonNotConnected(s.Scope))
+	}
+	return cl
+}
+
 // HostClient is the connection to the host hostID, or nil while the app has none to it.
 func (s *AppState) HostClient(hostID string) *client.Client {
 	s.mu.Lock()
@@ -1260,6 +1281,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				s.ConnError.Set("")
 				s.RefusedHostID.Set("")
 				s.Home.directoryReady = false
+				s.Home.answered.Set(false)
 				s.swapHostLists(shown.ID)
 				s.StudioCompany.reset()
 				s.clearHostChoices()
@@ -1404,8 +1426,11 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		},
 		OnTerminalUpdate: func(ti protocol.TerminalInfo) {
 			s.Scope.Post(func() {
+				if s.ActiveHostID.GetUntracked() != host.ID {
+					return
+				}
+				s.noteWaitingTerminal(ti)
 				switch {
-				case s.ActiveHostID.GetUntracked() != host.ID:
 				case ti.Active:
 					s.upsertTerminal(ti)
 				default:
@@ -1680,6 +1705,7 @@ func (s *AppState) refreshAll(done func()) {
 	providersSince, providerReads := s.providerPushes, s.providerReads
 	s.LoadSessionPRRefs()
 	s.loadRunningScripts(cl)
+	s.loadWaitingTerminals(cl)
 	s.loadSubagents(cl)
 	go func() {
 		// What the app cannot do without has its own time each, so that one slow answer does not take it from the others.
@@ -1723,6 +1749,7 @@ func (s *AppState) refreshAll(done func()) {
 						}
 					}
 				}
+				s.Home.answered.Set(true)
 				if projErr == nil && wsErr == nil {
 					s.Home.directoryLoaded()
 				}
@@ -3038,7 +3065,7 @@ func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
 	s.CreateWorkspaceInPane(req, "", nil)
 }
 
-// CreateWorkspaceInPane keeps the requested destination with this creation, even if the launch selector changes before the daemon replies. onCreated, which may be nil, runs once the workspace exists and not when the creation failed; it reports whether to go there, else a notice offers it.
+// CreateWorkspaceInPane keeps the requested destination with this creation, even if the launch selector changes before the daemon replies. onCreated, which may be nil, runs once the workspace exists and not when the creation failed; it reports whether to go there. When it says no, or the user went to another conversation meanwhile, a notice offers the workspace instead.
 func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pane PaneKind, onCreated func() bool) {
 	s.applyCreationRules(&req)
 	if strings.TrimSpace(req.IdempotencyKey) == "" {
@@ -3046,6 +3073,7 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 	}
 	req.Subscribe = true
 	key := req.IdempotencyKey
+	from := s.place()
 	s.Scope.Post(func() {
 		s.WorkspaceCreation.Set(&protocol.CreationSnapshot{Kind: protocol.CreationKindWorkspace, IdempotencyKey: key, Phase: protocol.CreationAccepted})
 	})
@@ -3078,7 +3106,7 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 					s.ShowPane(pane)
 				}
 			}
-			if onCreated == nil || onCreated() {
+			if (onCreated == nil || onCreated()) && !s.place().leaves(from) {
 				show()
 				return
 			}
@@ -3518,6 +3546,13 @@ func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
 	if cl == nil || ws == nil {
 		return
 	}
+	desk := s.TerminalDesk.GetUntracked()
+	if desk != nil && desk.key.workspace == ws.ID && desk.key.host == s.ActiveHostID.GetUntracked() {
+		if desk.starting.GetUntracked() {
+			return
+		}
+		desk.starting.Set(true)
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -3529,6 +3564,9 @@ func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
 			Cols:        80,
 		})
 		s.Scope.Post(func() {
+			if desk != nil && s.TerminalDesk.GetUntracked() == desk {
+				desk.starting.Set(false)
+			}
 			switch {
 			case s.Client() != cl:
 			case err != nil:

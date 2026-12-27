@@ -240,9 +240,11 @@ func (t *phoneThread) entry(cx *core.Scope, item func() chatview.PhoneEntry) cor
 	first := core.Untracked(cx, item)
 	switch first.Kind {
 	case chatview.PhoneTime:
-		return core.View{Style: core.Style{AlignItems: core.AlignCenter}, Children: []core.Node{phone.Label(func() string { return workspace.MessageWhen(cx, first.At) }, phone.TypeMeta, t.colors.Faint, 1)}}
+		return core.View{Style: core.Style{AlignItems: core.AlignCenter}, Children: []core.Node{phone.Label(func() string { return workspace.MessageWhen(cx, t.App, first.At) }, phone.TypeMeta, t.colors.Faint, 1)}}
 	case chatview.PhoneWork:
 		return t.work(cx, item)
+	case chatview.PhoneAllowed:
+		return t.allowed(cx, item)
 	case chatview.PhoneFiles:
 		return t.filesCard(cx, item)
 	}
@@ -257,7 +259,7 @@ func (t *phoneThread) entry(cx *core.Scope, item func() chatview.PhoneEntry) cor
 	if cx.Now().Sub(first.Row.Timestamp) < freshFor {
 		style.Animated = arriving(cx)
 	}
-	return core.View{Ref: ref, Style: style, Children: []core.Node{t.message(cx, func() protocol.TimelineRow { return item().Row })}}
+	return core.View{Ref: ref, Style: style, Children: []core.Node{t.message(cx, func() protocol.TimelineRow { return *item().Row })}}
 }
 
 // arriving lets a new message rise into its place.
@@ -280,6 +282,13 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 	if r := first.Item.Retry; r != nil {
 		text := workspace.TurnRetryText(cx, app, first)
 		return core.View{TestID: "turn-retry-notice", Children: []core.Node{phoneNote(cx, lucide.RefreshCw, colors.Waiting, func() string { return withReason(text(), r.Error) })}}
+	}
+	if s := first.Item.SubagentStop(); s != nil {
+		icon, color := workspace.RemoteStopIcon(*s), colors.Faint
+		if s.GoesOn() {
+			color = colors.Waiting
+		}
+		return core.View{TestID: "remote-stop-row", Children: []core.Node{phoneNote(cx, icon, color, func() string { return workspace.RemoteStopText(cx, *s) })}}
 	}
 	if h := first.Item.Handover; h != nil {
 		return core.View{TestID: "model-handover-row", Children: []core.Node{phoneNote(cx, lucide.ArrowRightLeft, colors.Waiting, func() string { return withReason(workspace.ModelHandoverText(cx, app, first.Item), h.Error) })}}
@@ -485,7 +494,7 @@ func sentAttachment(cx *core.Scope, app *state.AppState, sessionID string, att p
 	colors := phone.ColorsOf(cx)
 	if state.IsPicture(att) {
 		return base.Button{TestID: "thread-image", LabelFunc: func() string { return workspace.PictureName(cx, att) }, OnPress: func(core.PressEvent) { workspace.OpenSentPicture(app, sessionID, att) }, StyleFunc: phone.Pressed(cx),
-			Children: []core.Node{workspace.HostImage(cx, app, att, core.Style{Width: core.Pct(100), MinWidth: core.Pt(200), Height: core.Pt(150)}.Merge(phone.Rounded(phone.RadiusBox)), core.Cover)}}
+			Children: []core.Node{workspace.HostImage(cx, app, sessionID, att, core.Style{Width: core.Pct(100), MinWidth: core.Pt(200), Height: core.Pt(150)}.Merge(phone.Rounded(phone.RadiusBox)), core.Cover)}}
 	}
 	icon, label, open := phone.Icon(lucide.Paperclip), cmp.Or(att.Name, path.Base(att.Path)), func() { app.OpenFileLink(att.Path) }
 	switch {
@@ -584,7 +593,7 @@ func (t *phoneThread) work(cx *core.Scope, item func() chatview.PhoneEntry) core
 				}},
 			}}}}
 	}, Else: func(cx *core.Scope) core.Node {
-		summary := core.NewMemo(cx, func() chatview.Summary { return chatview.Summarize(item().Steps) }).Get
+		summary := core.NewMemo(cx, func() chatview.Summary { return item().Summary() }).Get
 		text := func() string { return phoneWorkLabel(cx, summary()) }
 		value := func() string {
 			failed, span := phoneWorkFailedCount(cx, summary().Failed), phoneSpan(cx, item().Elapsed)
@@ -594,6 +603,27 @@ func (t *phoneThread) work(cx *core.Scope, item func() chatview.PhoneEntry) core
 			return failed + " · " + span
 		}
 		return threadLine{TestID: "thread-steps", Icon: lucide.ListChecks, Tint: colors.Muted, Text: text, Value: value, OnPress: open}
+	}}
+}
+
+// allowed counts what auto mode and plugins let through in a turn, in one line that opens the decisions under it.
+func (t *phoneThread) allowed(cx *core.Scope, item func() chatview.PhoneEntry) core.Node {
+	open := core.NewSignal(cx, false)
+	return core.View{Children: []core.Node{
+		threadLine{TestID: "thread-allowed", Icon: lucide.ShieldCheck, Tint: t.colors.Muted, Text: func() string { return locales.PhThreadAllowed(cx, len(item().Steps)) }, Open: open.Get, OnPress: func() {
+			if !open.GetUntracked() {
+				// Following would scroll past the line that was tapped.
+				t.Conv.StopFollowing()
+			}
+			open.Update(func(o bool) bool { return !o })
+		}},
+		core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
+			return core.View{TestID: "thread-allowed-list", Style: core.Style{Gap: 10, Padding: core.Edges{Top: 4, Left: 27}}, Children: []core.Node{
+				core.EachFunc(func() []*protocol.TimelineRow { return item().Steps }, func(r *protocol.TimelineRow) int64 { return r.Sequence }, reviewdata.EqualShownRow, func(cx *core.Scope, row func() *protocol.TimelineRow, _ func() int) core.Node {
+					return t.message(cx, func() protocol.TimelineRow { return *row() })
+				}),
+			}}
+		}},
 	}}
 }
 
@@ -627,6 +657,8 @@ type threadLine struct {
 	Value  func() string
 	// OnPress opens it. Without one the line only says something, and has no chevron.
 	OnPress func()
+	// Open says that what the line opens shows under it, nil for a line that leads elsewhere.
+	Open func() bool
 	// Disabled may be nil.
 	Disabled func() bool
 }
@@ -641,7 +673,16 @@ func (l threadLine) Render(cx *core.Scope) core.Node {
 	if l.OnPress == nil {
 		return core.View{TestID: l.TestID, Style: line, Children: kids}
 	}
-	return base.Button{TestID: l.TestID, LabelFunc: func() string {
+	var chevron core.Node = theme.Icon(lucide.ChevronRight, 17, colors.Faint)
+	if l.Open != nil {
+		chevron = theme.IconOf(func() *core.SVG {
+			if l.Open() {
+				return lucide.ChevronDown()
+			}
+			return lucide.ChevronRight()
+		}, 17, colors.Faint)
+	}
+	return base.Button{TestID: l.TestID, Expanded: l.Open, LabelFunc: func() string {
 		if l.Value == nil {
 			return l.Text()
 		}
@@ -652,7 +693,7 @@ func (l threadLine) Render(cx *core.Scope) core.Node {
 		}
 		return phone.Pressed(cx)()
 	},
-		Children: append(kids, theme.Icon(lucide.ChevronRight, 17, colors.Faint))}
+		Children: append(kids, chevron)}
 }
 
 // rules leads to what the session was told at its start.

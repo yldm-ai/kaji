@@ -206,6 +206,8 @@ func filterControlRoster(list []companydata.ControlEmployee, floorFilter int, st
 func studioControlRoomOverlay(cx *core.Scope, deps companydata.ControlRoomDeps) core.Node {
 	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, deps.ExitControl)
 	d := companydata.NewControlDesk(cx, deps)
+	deps.App.Chat.KeepDraft(cx, func() string { return "dispatch" }, d.DispatchText)
+	deps.App.Chat.KeepDraft(cx, func() string { return "broadcast" }, d.BroadcastText)
 	statusFilter, allFloors, bottomTab := d.StatusFilter, d.AllFloors, d.BottomTab
 	roster, selectEmployee, clearSelection, sendBroadcast := d.Roster, d.SelectEmployee, d.ClearSelection, d.SendBroadcast
 	dispatchText, broadcastText, sendGlobalDispatch := d.DispatchText, d.BroadcastText, d.SendGlobalDispatch

@@ -143,7 +143,7 @@ func goalAchievedDivider(cx *core.Scope, itemFn func() protocol.TimelineRow) cor
 							}
 							return locales.GoalAchieved(cx, g.Turns, FormatElapsed(time.Duration(g.DurationMs)*time.Millisecond))
 						},
-						Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.NoShrink},
+						Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextAlign: core.TextAlignCenter},
 						StyleFunc: func() core.Style { return core.Style{Color: success()} },
 					},
 					rule(),

@@ -1,11 +1,28 @@
 // Only fields intended for the read-only page enter the list or its search index.
-import { blockedBy, duration, room } from "./model.js";
+import { advice, blockedBy, duration, recovery, room } from "./model.js";
 
 const join = (...parts) => parts.filter(Boolean).join(" · ");
 const hostKey = h => h.serverId || h.hostId || "";
 const sessionKey = (h, id) => JSON.stringify([hostKey(h), id]);
 const label = (dict, key) => Object.hasOwn(dict, key) ? dict[key] : key;
 const finished = state => ["done", "closed", "archived"].includes(state);
+
+function currentLoad(h) {
+  return h.online && !["no_answer", "outdated"].includes(h.placement?.reason) ? h.placement?.load : null;
+}
+
+// Keep changing readings out of the inspector's comparison so a new sample
+// does not remove the copy button or selection underneath the reader.
+function hostReadings(load, t) {
+  const readings = [];
+  if (load) {
+    for (const [key, value, cap] of [["cpu", load.cpuPercent, load.caps?.maxCpuPercent], ["memory", load.memoryPercent, load.caps?.maxMemoryPercent]]) {
+      if (Number.isFinite(value)) readings.push({ label: t[key], value: Math.round(value) + "%", limit: cap > 0 ? t.limitLine(cap + "%") : "", over: value >= cap && cap > 0 });
+    }
+    if (Number.isFinite(load.load1)) readings.push({ label: t.load1, value: load.load1.toFixed(2), limit: load.cores > 0 ? t.cores + " " + load.cores : "" });
+  }
+  return readings;
+}
 
 function hostInfo(h, t) {
   const w = t.work, p = h.placement, load = p?.load;
@@ -20,11 +37,14 @@ function hostInfo(h, t) {
   }
   const pressure = h.online && h.load?.level, kind = h.load?.pressure?.kind;
   const short = ["warning", "severe"].includes(pressure);
+  const current = currentLoad(h);
+  const resource = short ? kind : p?.reason;
   return {
     key: hostKey(h), name: h.name, online: h.online,
     capacity, slots,
     warning: short ? w.pressure[pressure](w.resource[kind] || w.resource.other) : "",
-    action: short ? w.relief[kind] : "", error: h.error,
+    recovery: recovery(p?.reason, current, t),
+    action: h.online && ["cpu", "memory", "disk"].includes(resource) ? advice(resource, current, t, h.sessions?.some(s => s.state === "running")) : "", error: h.error,
   };
 }
 
@@ -117,6 +137,10 @@ export function controlModel(data, t, language) {
   const online = info.filter(h => h.online);
   return {
     hosts: info, sessions, tasks: registered, ledger,
+    // The reasons of each item by the ID that inbox.js gives its rows.
+    inbox: new Map((data.inbox?.items || []).map(i => [
+      i.sessionId ? sessionKey(i, i.sessionId) : i.taskKey ? "tasks:" + sessionKey(i, i.taskKey) : "ledger:" + sessionKey(i, i.recordId), i.reasons])),
+    readings: new Map(hosts.map(h => [hostKey(h), hostReadings(currentLoad(h), t)])),
     summary: {
       hosts: hosts.length, online: online.length,
       slots: online.reduce((n, h) => n + (h.slots || 0), 0),
@@ -200,7 +224,7 @@ export function pullRequestURL(value) {
   return /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\/?$/.test(value) ? value : "";
 }
 
-// A watch baseline is local to the page. Never retain titles, requests,
+// A watch baseline is local to this tab. Never retain titles, requests,
 // identifiers from other rows or the free text that grows with the wait age.
 function checkpoint(row) {
   return {
@@ -210,17 +234,26 @@ function checkpoint(row) {
   };
 }
 
-export function watchChanges() {
+export function watchChanges(saved, persist = () => {}) {
   const seen = new Map();
+  try {
+    for (const [key, value] of JSON.parse(saved || "[]")) {
+      if (typeof key === "string" && value && typeof value === "object" &&
+          Object.values(value).every(v => ["boolean", "number", "string"].includes(typeof v))) seen.set(key, value);
+    }
+  } catch { seen.clear(); }
+  const save = () => persist(seen.size ? JSON.stringify([...seen]) : "");
   function mark(rows) {
     for (const row of rows) seen.set(row.key, checkpoint(row));
+    save();
   }
   function compare(rows, pins, t) {
-    for (const key of seen.keys()) if (!pins.has(key)) seen.delete(key);
+    let dirty = false;
+    for (const key of seen.keys()) if (!pins.has(key)) dirty = seen.delete(key);
     const changes = new Map();
     for (const row of rows) {
       const before = seen.get(row.key);
-      if (!before) { mark([row]); continue; }
+      if (!before) { seen.set(row.key, checkpoint(row)); dirty = true; continue; }
       const now = checkpoint(row), parts = [];
       const delta = (key, format, prefix = "") => {
         if (before[key] === now[key]) return;
@@ -240,6 +273,7 @@ export function watchChanges() {
       }
       if (parts.length) changes.set(row.key, parts.join(" · "));
     }
+    if (dirty) save();
     return changes;
   }
   return { mark, compare };

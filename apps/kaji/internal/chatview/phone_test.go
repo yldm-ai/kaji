@@ -49,6 +49,29 @@ func TestPhoneTurnsKeepLiveWorkLast(t *testing.T) {
 	}
 }
 
+func TestPhoneTurnsCountWhatAutoModeAllowed(t *testing.T) {
+	review := func(seq int64, r protocol.AutoReview) protocol.TimelineRow {
+		return protocol.TimelineRow{SessionID: "a", Sequence: seq, Item: protocol.TimelineItem{Type: protocol.TimelineAutoReview, AutoReview: &r}}
+	}
+	allow, block := protocol.AutoReview{Decision: protocol.AutoReviewAllow}, protocol.AutoReview{Decision: protocol.AutoReviewBlock}
+	rows := []protocol.TimelineRow{
+		user(1, "go"),
+		review(2, allow), tool(3, "Bash", protocol.ToolDetailShell, "", protocol.ToolCallCompleted),
+		review(4, block),
+		review(5, protocol.AutoReview{Decision: protocol.AutoReviewAsk, Notice: true}),
+		review(6, allow), tool(7, "Bash", protocol.ToolDetailShell, "", protocol.ToolCallCompleted),
+		reply(8, "Done."),
+		user(9, "again"), review(10, allow), tool(11, "Bash", protocol.ToolDetailShell, "", protocol.ToolCallRunning),
+	}
+	got := PhoneTurns(rows, true, true, nil)
+	if want := []string{"r:1", "w:1", "a:1", "r:4", "r:5", "r:8", "r:9", "a:9", "w:9"}; !slices.Equal(phoneKeys(got), want) {
+		t.Fatalf("keys %v, want %v", phoneKeys(got), want)
+	}
+	if len(got[2].Steps) != 2 || got[2].Steps[1].Sequence != 6 || len(got[1].Steps) != 2 {
+		t.Fatalf("allowed %+v, steps %+v", got[2].Steps, got[1].Steps)
+	}
+}
+
 func TestPhoneTurnsShowThatFailedChecksAreNoLongerReported(t *testing.T) {
 	stopped := tool(4, "checks_given_up", protocol.ToolDetailSubAgent, "", protocol.ToolCallCompleted)
 	rows := []protocol.TimelineRow{user(1, "go"), tool(2, "Bash", protocol.ToolDetailShell, "", protocol.ToolCallCompleted), reply(3, "Done."), stopped}
@@ -81,7 +104,7 @@ func TestSteps(t *testing.T) {
 	if len(got) != 3 || got[0].Row().Sequence != 5 || got[0].Key != "r:1" || len(got[1].Rows) != 2 || !got[2].Failed() || got[1].Failed() {
 		t.Fatalf("steps: %+v", got)
 	}
-	if _, ok := CurrentCall(rows); ok {
+	if _, ok := CurrentCall(viewRows(rows)); ok {
 		t.Fatal("nothing runs")
 	}
 }

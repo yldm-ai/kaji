@@ -43,12 +43,14 @@ type GitOps struct {
 	Ship *shipOps
 	// Renaming is a new branch name on its way to the host.
 	Renaming *core.Signal[bool]
+	// timelineSeq counts the reads of a pull request's reviews, so what was read of one does not show under another.
+	timelineSeq int
 	// checkSeq counts the checks opened, so the log of one opened earlier does not replace a later one's.
 	checkSeq int
 	// commitSeq counts the commits chosen, so the diff of one chosen earlier does not replace a later one's.
 	commitSeq int
-	// commitLoads holds the paths of the commit's files being loaded on request.
-	commitLoads *core.Signal[map[string]bool]
+	// commitLoads holds the files of commits being loaded on request.
+	commitLoads *core.Signal[map[commitFile]bool]
 }
 
 func NewGitOps(cx *core.Scope, app *state.AppState, refresh func(), selection *ui.Selection) *GitOps {
@@ -61,7 +63,7 @@ func NewGitOps(cx *core.Scope, app *state.AppState, refresh func(), selection *u
 		Renaming:     core.NewSignal(cx, false),
 		commitDiff:   core.NewSignal[*protocol.CommitDiffResponse](cx, nil),
 		commitErr:    core.NewSignal(cx, ""),
-		commitLoads:  core.NewSignalFunc(cx, map[string]bool{}, nil),
+		commitLoads:  core.NewSignalFunc(cx, map[commitFile]bool{}, nil),
 		CheckOpen:    core.NewSignal(cx, false),
 		CheckLoading: core.NewSignal(cx, false),
 		CheckName:    core.NewSignal(cx, ""),
@@ -92,6 +94,21 @@ func NewGitOps(cx *core.Scope, app *state.AppState, refresh func(), selection *u
 		if checkout.Get() != "" {
 			cx.Untrack(app.Ship.FetchUpstream)
 		}
+	})
+	// The reviews belong to the pull request they were opened for, and switching the branch shows another one.
+	request := core.NewMemo(cx, func() int {
+		if st := app.CheckoutStatus.Get(); st != nil && st.PullRequest != nil {
+			return st.PullRequest.Number
+		}
+		return 0
+	})
+	cx.Effect(func() {
+		request.Get()
+		cx.Untrack(func() {
+			g.timelineSeq++
+			g.showTimeline.Set(false)
+			g.timeline.Set(nil)
+		})
 	})
 	// Choosing a commit in the graph opens its diff, as Paseo's commit rows open a commit_diff tab. What was read of another commit goes at once.
 	cx.Effect(func() {
@@ -444,11 +461,16 @@ func (g *GitOps) ToggleTimeline() {
 		return
 	}
 	cwd, n := ws.Cwd, st.PullRequest.Number
+	g.timelineSeq++
+	seq := g.timelineSeq
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		tl, err := cl.PullRequestTimeline(ctx, cwd, n)
 		g.app.Scope.Post(func() {
+			if g.timelineSeq != seq {
+				return
+			}
 			if err != nil {
 				g.app.NotifyError(err.Error())
 				return
@@ -652,7 +674,7 @@ func (g *GitOps) CommitDiffPanel(cx *core.Scope, selection *ui.Selection) core.N
 
 func IsFailedCheck(c protocol.CICheck) bool {
 	switch c.Conclusion {
-	case "failure", "cancelled", "timed_out":
+	case "failure", "cancelled", "timed_out", "action_required", "startup_failure":
 		return true
 	}
 	return false
