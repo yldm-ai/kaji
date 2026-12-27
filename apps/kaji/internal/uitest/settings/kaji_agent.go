@@ -195,6 +195,9 @@ func KajiAgentSetup(t *testing.T) {
 	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := cl.RefreshProvider(ctx, protocol.KajiAgentProviderID); err != nil {
+		t.Fatal(err)
+	}
 
 	workDir := t.TempDir()
 	ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: workDir, Title: "Notes"})
