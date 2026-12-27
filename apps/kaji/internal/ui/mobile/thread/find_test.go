@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -40,7 +41,7 @@ func TestFindReadsBackToAnOlderMessage(t *testing.T) {
 	s.state.RetryTimelineSync("a")
 	s.WaitFor("text:Write a test", 5*time.Second)
 
-	s.state.Shell.FindInThread.Set(true)
+	s.Post(func() { navigation.Of(s.state.Shell).FindInThread.Set(true) })
 	s.WaitFor("id:thread-find-input", 3*time.Second)
 	s.Type("id:thread-find-input", "lighthouse")
 	s.WaitFor("text:1/1", 5*time.Second)
