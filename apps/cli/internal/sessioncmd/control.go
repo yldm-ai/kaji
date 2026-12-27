@@ -280,12 +280,9 @@ func newControlRegisterCmd() *cobra.Command {
 					cfg.Provider, cfg.Model = cmdutil.SplitProviderModel(provider)
 					cfg.Model = cmp.Or(model, cfg.Model)
 					if profile != "" {
-						// As for kaji run, the defaults of these flags stand for a session without a profile.
+						// As for kaji run, the default provider stands for a session without a profile.
 						if !cmd.Flags().Changed("provider") {
 							cfg.Provider = ""
-						}
-						if !cmd.Flags().Changed("mode") {
-							cfg.Mode = ""
 						}
 					}
 					if cfg.Labels, err = parseKeyValues("--label", labels); err != nil {
@@ -321,7 +318,7 @@ func newControlRegisterCmd() *cobra.Command {
 	placement.bind(f)
 	f.StringVar(&provider, "provider", "demo", "Session provider, or provider/model")
 	f.StringVar(&model, "model", "", "Model ID")
-	f.StringVar(&mode, "mode", "default", "Session mode")
+	f.StringVar(&mode, "mode", "", "Session mode (default: the provider's)")
 	f.StringVar(&thinking, "thinking", "", "Thinking option")
 	f.StringVar(&profile, "profile", "", "Session profile")
 	f.StringArrayVar(&options, "option", nil, "Provider option as key=value (repeatable)")

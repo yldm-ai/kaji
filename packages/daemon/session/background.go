@@ -409,6 +409,11 @@ func (m *Manager) startAutonomousTurn(sessionID, turnID string) (context.Context
 	la.snap.LastError = ""
 	ctx, cancel := context.WithCancel(context.Background())
 	la.cancelTurn = cancel
+	if m.stops.has(sessionID) {
+		// What it left running ended, which is no reason to go on with work the user stopped.
+		m.markStoppedLocked(la)
+		cancel()
+	}
 	m.swarmTurnBegan(sessionID)
 	saved, err := m.store.SaveSession(la.snap)
 	if err == nil {

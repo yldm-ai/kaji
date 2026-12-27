@@ -115,6 +115,8 @@ func EqualTimelineItem(a, b protocol.TimelineItem) bool {
 		EqualPtr(a.Retry, b.Retry) &&
 		a.Severity == b.Severity &&
 		EqualPtr(a.Handover, b.Handover) &&
+		EqualPtr(a.RemoteStop, b.RemoteStop) &&
+		EqualPtr(a.RemoteRuns, b.RemoteRuns) &&
 		a.FromProvider == b.FromProvider &&
 		a.ToProvider == b.ToProvider &&
 		a.CheckpointRef == b.CheckpointRef &&

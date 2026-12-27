@@ -22,6 +22,10 @@ func TestFastEncodersKnowEveryField(t *testing.T) {
 		sameJSON(t, v, appendFetchTimelineResponseJSONFast)
 	})
 	fieldtest.Each(t, func(t *testing.T, v *protocol.SessionSnapshot) { sameJSON(t, v, appendSessionSnapshotJSONFast) })
+	fieldtest.Each(t, func(t *testing.T, v *protocol.TerminalInfo) { sameJSON(t, v, appendTerminalInfoJSONFast) })
+	fieldtest.Each(t, func(t *testing.T, v *protocol.FileUpdatePayload) {
+		sameJSON(t, v, appendFileUpdatePayloadJSONFast)
+	})
 }
 
 func sameJSON[T any](t *testing.T, v *T, fast func([]byte, *T) ([]byte, bool)) {

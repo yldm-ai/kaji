@@ -4358,6 +4358,24 @@ backupModelsHint:
   message: "When a model stops for good, such as with a used-up quota, a refused login or a service that stays down, the turn goes on with the first model here that works. A model of another agent gets the chat history."
 backupModelsAdd:
   message: "Add a model"
+remoteStopWaiting:
+  message: "{name} is still running on {host}. It will be stopped as soon as that computer can be reached."
+  description: "Conversation notice after the user stopped a session whose subagent {name} runs on another computer, {host}, that does not answer."
+remoteStopStopped:
+  message: "{name} on {host} has been stopped."
+  description: "Conversation notice that follows remoteStopWaiting once the computer has stopped the subagent."
+remoteStopLeft:
+  message: "{name} on {host} was not stopped, because it has been given other work there."
+  description: "Conversation notice after the user stopped a session, when somebody else has gone on with its subagent {name} on another computer, {host}."
+remoteStopOff:
+  message: "{name} is still running on {host}. It will be stopped once the connection to that computer is turned on again."
+  description: "Conversation notice like remoteStopWaiting, when the user has turned off the connection to the computer {host} in Kaji."
+remoteStopRefused:
+  message: "{name} keeps running on {host}, because this computer is not allowed to stop it there."
+  description: "Conversation notice after the user stopped a session whose subagent {name} runs on another computer, {host}, that does not let this one stop it. Nothing more is tried."
+remoteStopGone:
+  message: "{name} may still be running on {host}, which is no longer one of the connected computers."
+  description: "Conversation notice after the user stopped a session whose subagent {name} runs on another computer, {host}, that the user has removed from Kaji. Nothing more is tried."
 modelHandover:
   message: "{from} stopped. {to} goes on."
   description: Conversation notice of a turn that a backup model goes on with. Both placeholders name an agent and its model, such as "Codex · GPT-5.5".
@@ -4810,6 +4828,8 @@ schedulesDeferredUsageLimit:
   message: "Usage limit reached, retry {time}"
 schedulesDeferredDaemonRestart:
   message: "Daemon restarting for an update, retry {time}"
+schedulesDeferredStopped:
+  message: "Paused by the stop until you write to the session"
 scriptsHealthPending:
   message: "Starting"
 scriptsHealthHealthy:

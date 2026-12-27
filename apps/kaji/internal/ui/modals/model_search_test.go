@@ -13,8 +13,8 @@ import (
 func TestModelsAreFoundHoweverTheirNameIsSpelled(t *testing.T) {
 	app := &state.AppState{Scope: core.NewRoot(core.RootOptions{Post: func(func()) {}})}
 	app.Providers = core.NewSignalFunc(app.Scope, []protocol.ProviderSnapshotEntry{
-		{Provider: "claude", Label: "Claude Code", Models: []protocol.AgentModelDefinition{{ID: "claude-opus-5-5", Label: "Opus 5.5"}, {ID: "claude-sonnet-5-5", Label: "Sonnet 5.5"}}},
-		{Provider: "codex", Label: "Codex", Models: []protocol.AgentModelDefinition{{ID: "gpt-6-luna", Label: "GPT-6 Luna"}, {ID: "gpt-5.5", Label: "GPT-5.5"}}},
+		{Provider: "claude", Label: "Claude Code", Enabled: true, Models: []protocol.AgentModelDefinition{{ID: "claude-opus-5-5", Label: "Opus 5.5"}, {ID: "claude-sonnet-5-5", Label: "Sonnet 5.5"}}},
+		{Provider: "codex", Label: "Codex", Enabled: true, Models: []protocol.AgentModelDefinition{{ID: "gpt-6-luna", Label: "GPT-6 Luna"}, {ID: "gpt-5.5", Label: "GPT-5.5"}}},
 	}, nil)
 	for query, want := range map[string][]string{
 		"opus55":      {"claude-opus-5-5"},

@@ -22,7 +22,7 @@ A node [starts with the tools and an EveryAPI token](2026-12-26-cloud-nodes-star
 
 - **Keep a node without a working agent and say so**: somebody could repair it. Nobody looks at a node that nothing runs on, and it is paid for until it is idle for long enough.
 - **Copy the user's GitHub sign-in to the node**: nothing to create. An agent on the node could reach every repository of the account, also after the machine is gone.
-- **A GitHub token for the node**: `gh pr create` would work there. A token cannot be limited to one repository without an app of our own, and the daemon that dispatched the work can open the pull request.
+- **A GitHub token instead of the keys**: one credential for Git and the API. It ends after an hour, so a node could not push while its daemon is away. Nodes get [a token beside the keys](2026-12-27-cloud-nodes-open-pull-requests.md) for pull requests only.
 
 ## Consequences
 

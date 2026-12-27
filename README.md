@@ -48,6 +48,8 @@ On a server the script puts only `kaji-cli` into `~/.local/bin`. Run `~/.local/b
 
 The daemon updates itself, see [Updates](#standalone-daemons).
 
+Where other programs need the memory too, limit what the agents and their builds may take together. With systemd they run in `kaji-agents.slice`, apart from the daemon: `systemctl --user set-property kaji-agents.slice MemoryHigh=12G MemoryMax=16G`.
+
 Run the daemon as a normal user. Claude Code refuses `full-access` mode as root unless `IS_SANDBOX=1` is set. Set it only in a VM or container you can throw away, since the session then runs any command as root without asking: `kaji-cli run --provider claude --mode full-access --env IS_SANDBOX=1 "<task>"` sets it for one session until the daemon restarts. For all Claude agents, permanently, add it to `config.yaml` in the Kaji home (`~/.kaji` by default) and run `kaji-cli daemon reload`:
 
 ```yaml
@@ -83,7 +85,7 @@ If the [EveryAPI](https://docs.everyapi.ai/) CLI is installed on the host and si
 kaji-cli run --provider everyapi-claude --model opus "<task>"
 ```
 
-EveryAPI starts the agent program installed on the host, so `claude`, `codex`, `agy` or `pi` has to be there too; a provider is unavailable while either is missing, and `kaji-cli provider diagnostic everyapi-codex` says which. Codex and Pi list the models your EveryAPI key can use, so a small task can go to a cheap one (`--provider everyapi-pi --model deepseek-v4.1-flash`), and Antigravity those of `agy`. The permission mode chosen in Kaji applies even when EveryAPI's own dangerous mode is on.
+EveryAPI starts the agent program installed on the host, so `claude`, `codex`, `agy` or `pi` has to be there too; a provider is unavailable while either is missing, and `kaji-cli provider diagnostic everyapi-codex` says which. Codex and Pi list the models your EveryAPI key can use, so a small task can go to a cheap one (`--provider everyapi-pi --model deepseek-v4.1-flash`), and Antigravity those of `agy`. Like EveryAPI's own launches, these sessions skip approvals: they start in the mode `full-access` unless you choose another. The mode chosen in Kaji always applies. To be asked by default, set `default_mode_id: default` for the provider in `config.yaml`, or run `everyapi settings set dangerous_mode false`. Claude Code refuses to skip approvals as root, so it asks there.
 
 To pass options to EveryAPI, such as a routing group, set the whole command in `config.yaml`. A command set there always wins, for these providers and for `claude` or `codex` themselves:
 
@@ -155,7 +157,17 @@ kaji cloud destroy <node>
 - At AWS and Google Cloud a node comes with EveryAPI, Claude Code, Codex, Antigravity, gh, git and the tools of the project's language; see [images](#cloud-node-images). `--repo` clones a repository there, and `--setup`, or `cloud_pool.setup_file` for every node, runs your shell script on the node before it takes work.
 - Each node with these tools gets an EveryAPI token of its own, made with the `everyapi` CLI that is signed in on the daemon's computer. The token works only from the node's address, spends at most 50 USD (`cloud.<provider>.everyapi_quota_usd`, 0 for none), ends after 90 days and is revoked with the node. Your account's sign-in never goes to a node.
 - A node takes work once at least one agent works on it (`cloud_pool.providers`, the three of EveryAPI by default), and is destroyed with the reason when none does. `kaji cloud list` shows what a ready node lacks.
-- For its GitHub repositories each node gets deploy keys of its own, which are removed with it. This needs `gh`, signed in on the daemon's computer with the right to administer them. List private dependencies in `cloud_pool.projects`, which every node clones. Nodes can push but not open pull requests.
+- For its GitHub repositories each node gets deploy keys of its own, which are removed with it. This needs `gh`, signed in on the daemon's computer with the right to administer them. List private dependencies in `cloud_pool.projects`, which every node clones. Commits on a node carry the `user.name` and `user.email` of the daemon's computer, unless the setup script set others.
+- Nodes push with these keys. To let them open pull requests too, [create a GitHub App](https://github.com/settings/apps/new) with the repository permissions Pull requests: write and Contents: read (Checks, Actions and Commit statuses: read let a node follow its checks), install it on the repositories, and name it in `config.yaml` on the daemon's computer:
+
+  ```yaml
+  cloud_pool:
+    github_app:
+      id: 123456
+      key_file: /home/me/.config/kaji/github-app.pem # chmod 600
+  ```
+
+  `gh` on each node then has a token for the node's repositories only. It ends after an hour, the daemon replaces it before, and with it a node can neither merge nor push. The app's key stays on the daemon's computer.
 - A node stays while it runs a session, script or terminal, has an active schedule, or holds changes, commits or stashes that exist nowhere else. Its session history is destroyed with it.
 - **Only a running daemon destroys its idle nodes.** While it is off, or cannot reach a node, the machine goes on costing money. `--idle never` turns the automatic destruction off.
 - SSH on the node is open to the internet and accepts only the daemon's key. Alibaba Cloud, Tencent Cloud and Volcengine use a security group of yours (`--security-group`), which has to allow port 22 from the daemon. Alibaba Cloud and Volcengine also need a `--subnet`.

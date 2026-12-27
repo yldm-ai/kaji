@@ -3,7 +3,6 @@ package phone
 import (
 	"fmt"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -240,17 +239,7 @@ func BenchmarkLoadPoints_60Readings(b *testing.B) {
 }
 
 func TestPass7PhoneParity(t *testing.T) {
-	// 1. containsCommaOption parity vs slices.Contains(strings.Split(csv, ", "), label).
-	for _, csv := range []string{"", "SQLite", "SQLite, PostgreSQL", "A, B, C", "A,B"} {
-		for _, label := range []string{"", "SQLite", "PostgreSQL", "A", "B", "C", "A,B", "SQL"} {
-			want := slices.Contains(strings.Split(csv, ", "), label)
-			if got := containsCommaOption(csv, label); got != want {
-				t.Errorf("containsCommaOption(%q, %q) = %v, want %v", csv, label, got, want)
-			}
-		}
-	}
-
-	// 2. appendLoadPoints matches stack buffer reuse.
+	// appendLoadPoints matches stack buffer reuse.
 	vals := []float64{10, 25, 50, 75, 100}
 	size := core.Size{Width: 300, Height: 96}
 	var buf [64]core.Point

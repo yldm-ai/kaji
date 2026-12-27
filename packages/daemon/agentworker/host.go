@@ -41,6 +41,8 @@ type HostOptions struct {
 	Command []string
 	// Dir holds the workers' sockets, metadata and logs.
 	Dir string
+	// OwnSlice puts the workers into agentsSlice, where the system has one (see ownSlice).
+	OwnSlice bool
 	// Version is the Kaji version; it identifies the build together with the executable.
 	Version string
 	// AttachTimeout overrides how long Restore waits for a worker to answer; zero keeps the default.
@@ -133,6 +135,7 @@ func (h *Host) Restore() {
 				removeFiles(meta.SocketPath, path)
 				return
 			}
+			h.count(c, meta.PID)
 			h.mu.Lock()
 			h.clients[meta.SessionID] = c
 			h.mu.Unlock()
@@ -211,6 +214,16 @@ func (h *Host) Detach() {
 	for _, c := range clients {
 		c.detach()
 	}
+}
+
+// count puts the worker of c into a cgroup of its own, where that is asked for and possible, and remembers it.
+func (h *Host) count(c *client, pid int) {
+	if h.opts.OwnSlice {
+		if err := ownSlice(pid, c.sessionID); err != nil {
+			log.Printf("session %s: its worker (pid %d) stays beside the daemon: %v", c.sessionID, pid, err)
+		}
+	}
+	c.countIn(cgroupOf(pid))
 }
 
 func (h *Host) client(sessionID string) *client {
@@ -345,6 +358,9 @@ func (h *Host) spawn(ctx context.Context, sessionID string) (*client, error) {
 	cmd := lowPriority(h.opts.Command[0], args)
 	cmd.Dir = h.opts.Dir
 	cmd.Stdout, cmd.Stderr = logFile, logFile
+	if env := workerEnv(); env != nil {
+		cmd.Env = append(cmd.Environ(), env...)
+	}
 	detach(cmd)
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start agent worker: %w", err)
@@ -358,6 +374,7 @@ func (h *Host) spawn(ctx context.Context, sessionID string) (*client, error) {
 	for {
 		if _, err := os.Stat(meta); err == nil {
 			if c, err := h.dial(sessionID, socket); err == nil {
+				h.count(c, cmd.Process.Pid)
 				return c, nil
 			}
 		}

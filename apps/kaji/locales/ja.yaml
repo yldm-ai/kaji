@@ -4251,6 +4251,18 @@ backupModelsHint:
   message: "利用枠の使い切り、ログインの拒否、長引く障害などでモデルが止まると、ここで最初に使えるモデルがそのターンを続けます。別のエージェントのモデルにはチャット履歴が渡されます。"
 backupModelsAdd:
   message: "モデルを追加"
+remoteStopWaiting:
+  message: "「{name}」は {host} でまだ実行中です。接続でき次第、停止します。"
+remoteStopStopped:
+  message: "{host} の「{name}」を停止しました。"
+remoteStopLeft:
+  message: "{host} の「{name}」は別の作業を受けているため、停止しませんでした。"
+remoteStopOff:
+  message: "「{name}」は {host} でまだ実行中です。{host} への接続をオンに戻すと停止します。"
+remoteStopRefused:
+  message: "「{name}」は {host} で実行を続けます。このコンピュータには停止する権限がありません。"
+remoteStopGone:
+  message: "「{name}」は {host} でまだ実行中の可能性があります。{host} は接続先から削除されています。"
 modelHandover:
   message: "{from} が止まったため、{to} が続けます。"
 settingsLimitsTitle:
@@ -4699,6 +4711,8 @@ schedulesDeferredUsageLimit:
   message: "使用量の上限、{time} に再試行"
 schedulesDeferredDaemonRestart:
   message: "デーモンが更新のため再起動中、{time} に再試行"
+schedulesDeferredStopped:
+  message: "停止により一時停止中。セッションに送信すると再開します"
 scriptsHealthPending:
   message: "起動中"
 scriptsHealthHealthy:
