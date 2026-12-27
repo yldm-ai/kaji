@@ -4,8 +4,10 @@ package daemoncmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -23,6 +25,13 @@ func newDaemonComputerAppsCmd() *cobra.Command {
 		Long:  "List the apps that sessions may use on this computer without asking, or take one back.\n\nSessions ask for each app while `computer_use_asks` is on: kaji daemon config set computer_use_asks true",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			forgetting := cmd.Flags().Changed("forget")
+			if forgetting {
+				forget = strings.TrimSpace(forget)
+				if forget == "" {
+					return errors.New("--forget needs an app ID")
+				}
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
@@ -31,7 +40,7 @@ func newDaemonComputerAppsCmd() *cobra.Command {
 			}
 			defer cl.Close()
 			var st protocol.RemoteDesktopStatus
-			if forget != "" {
+			if forgetting {
 				st, err = cl.ForgetComputerApp(ctx, forget)
 			} else {
 				st, err = cl.RemoteDesktopStatus(ctx)

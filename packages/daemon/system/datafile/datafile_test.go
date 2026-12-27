@@ -117,6 +117,11 @@ func apply(t *testing.T, data []byte, to *config.Manager, goOn bool) Result {
 
 func TestMoveToAnotherComputer(t *testing.T) {
 	from, to := home(t, "1"), home(t, "2")
+	_, err := from.UpdateConfig(func(c *protocol.DaemonConfig) {
+		c.ComputerUseAsks = true
+		c.ComputerUseApps = []protocol.ComputerApp{{ID: "com.apple.Notes", Name: "Notes"}}
+	})
+	must(t, err)
 	data := export(t, from, "1.2.3.4")
 	leftovers(t, from.HomeDir())
 	id := to.ServerID()
@@ -133,6 +138,9 @@ func TestMoveToAnotherComputer(t *testing.T) {
 	cfg := mgr.Config()
 	if cfg.ListenAddr != "127.0.0.1:12" || cfg.DefaultModel != "model-1" || cfg.TurnMaxMinutes != 7 || mgr.ServerID() != id {
 		t.Errorf("settings = %q %q %d, server %q", cfg.ListenAddr, cfg.DefaultModel, cfg.TurnMaxMinutes, mgr.ServerID())
+	}
+	if cfg.ComputerUseAsks || len(cfg.ComputerUseApps) != 0 {
+		t.Errorf("host computer-use settings moved across computers: asks=%v apps=%+v", cfg.ComputerUseAsks, cfg.ComputerUseApps)
 	}
 	st, err := store.Open(to.HomeDir())
 	must(t, err)
