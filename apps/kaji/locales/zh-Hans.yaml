@@ -1842,6 +1842,8 @@ compactionHandoff:
   message: 已用对话记录开始新会话
 compactionSessionLost:
   message: 智能体那边已没有这段对话的记录。
+compactionNeverReopens:
+  message: 此智能体无法重新打开对话，因此每条消息都会附上聊天记录。
 compactUnsupportedTitle:
   message: 此提供商不支持原生压缩
 compactUnsupportedMessage:

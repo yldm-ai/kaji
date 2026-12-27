@@ -1881,6 +1881,8 @@ compactionHandoff:
   message: Started a fresh session with the chat history
 compactionSessionLost:
   message: The agent no longer had its copy of this conversation.
+compactionNeverReopens:
+  message: This agent cannot reopen a conversation, so it gets the chat history with every message.
 compactUnsupportedTitle:
   message: This provider cannot compact natively
 compactUnsupportedMessage:

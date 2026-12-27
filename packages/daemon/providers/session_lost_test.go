@@ -84,17 +84,32 @@ func TestLostSessionIsTold(t *testing.T) {
 	}
 }
 
-// An agent that cannot reopen sessions at all starts a new one, as it does for every turn.
-func TestACPWithoutReloadStartsANewSession(t *testing.T) {
-	bin := exitAfter(t, []string{
-		`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}`,
-		`{"jsonrpc":"2.0","id":2,"error":{"code":-32603,"message":"Internal error"}}`,
-		`{"jsonrpc":"2.0","id":3,"result":{"sessionId":"new"}}`,
-		`{"jsonrpc":"2.0","id":4,"result":{"stopReason":"end_turn"}}`,
-	}, "", 0)
-	p := NewACPProvider(ACPProviderSpec{ID: "fake", Label: "Fake", Command: "fake", Args: []string{"acp"}}, protocol.ProviderUserConf{BinaryPath: bin})
-	res, err := p.RunTurn(t.Context(), TurnRequest{SessionID: "a", Cwd: t.TempDir(), Prompt: "hi", Resume: &protocol.SessionPersistenceHandle{ProviderSessionID: "s"}}, newRecordingSink())
-	if err != nil || res.Persistence == nil || res.Persistence.ProviderSessionID != "new" {
-		t.Fatalf("persistence = %+v, err = %v", res.Persistence, err)
+// An agent that cannot reopen sessions at all must not go on in an empty one without a word, and its new session says that it cannot be reopened.
+func TestACPWithoutReloadIsTold(t *testing.T) {
+	run := func(handle *protocol.SessionPersistenceHandle, replies ...string) (TurnResult, error) {
+		p := NewACPProvider(ACPProviderSpec{ID: "fake", Label: "Fake", Command: "fake", Args: []string{"acp"}}, protocol.ProviderUserConf{BinaryPath: exitAfter(t, replies, "", 0)})
+		return p.RunTurn(t.Context(), TurnRequest{SessionID: "a", Cwd: t.TempDir(), Prompt: "hi", Resume: handle}, newRecordingSink())
+	}
+	handle := &protocol.SessionPersistenceHandle{ProviderSessionID: "s"}
+	const (
+		cannot = `{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}`
+		can    = `{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}`
+		opened = `{"jsonrpc":"2.0","id":2,"result":{"sessionId":"new"}}`
+		ended  = `{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}`
+	)
+	for name, replies := range map[string][]string{
+		"refuses":              {cannot, `{"jsonrpc":"2.0","id":2,"error":{"code":-32603,"message":"Internal error"}}`},
+		"has no such call":     {cannot, `{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"Method not found"}}`},
+		"offers what it lacks": {can, `{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"Method not found"}}`},
+	} {
+		if _, err := run(handle, replies...); !errors.As(err, new(*SessionLostError)) {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+	for first, never := range map[string]bool{cannot: true, can: false} {
+		res, err := run(nil, first, opened, ended)
+		if err != nil || res.Persistence == nil || res.Persistence.ProviderSessionID != "new" || NeverReopens(res.Persistence) != never {
+			t.Errorf("persistence = %+v, err = %v, want never %v", res.Persistence, err, never)
+		}
 	}
 }
