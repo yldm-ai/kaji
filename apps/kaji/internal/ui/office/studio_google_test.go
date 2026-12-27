@@ -25,6 +25,10 @@ type fakeGoogleDaemonState struct {
 	features    protocol.ServerFeatures
 	status      protocol.GoogleWorkStatusResponse
 	statusCalls atomic.Int32
+	// answer, when set, is asked for the reply to every other request. It may wait.
+	answer func(kind string) any
+	// hold, when set, keeps the status back until it is closed.
+	hold chan struct{}
 }
 
 func startFakeGoogleDaemon(t *testing.T, st *fakeGoogleDaemonState) string {
@@ -77,18 +81,91 @@ func startFakeGoogleDaemon(t *testing.T, st *fakeGoogleDaemonState) string {
 				switch sm.Type {
 				case protocol.MsgGoogleWorkStatusReq:
 					st.statusCalls.Add(1)
+					if st.hold != nil {
+						<-st.hold
+					}
 					st.mu.Lock()
 					resp := st.status
 					st.mu.Unlock()
 					sendReply(protocol.MsgGoogleWorkStatusResp, sm.RequestID, resp, "", "")
 				default:
-					sendReply(strings.TrimSuffix(sm.Type, ".request")+".response", sm.RequestID, map[string]any{}, "", "")
+					go func() {
+						var out any = map[string]any{}
+						if st.answer != nil {
+							out = st.answer(sm.Type)
+						}
+						sendReply(strings.TrimSuffix(sm.Type, ".request")+".response", sm.RequestID, out, "", "")
+					}()
 				}
 			}
 		}
 	}))
 	t.Cleanup(srv.Close)
 	return "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws"
+}
+
+// startGooglePanel mounts the Google panel on a computer whose client is imported.
+func startGooglePanel(t *testing.T, st *fakeGoogleDaemonState) (*nsgotest.App, *state.AppState) {
+	t.Helper()
+	st.features.GoogleWork = true
+	st.status = protocol.GoogleWorkStatusResponse{ClientID: "client"}
+	url := startFakeGoogleDaemon(t, st)
+	var appState *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cx.SetTheme(theme.CampusTheme(""))
+		appState = state.NewAppState(cx, state.BootOptions{DaemonURL: url, SkipFirstRun: true})
+		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{googleWorkspace(cx, appState, func() {})}}
+	}, nsgotest.Size(540, 700), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(core.IdiomDesktop))
+	app.WaitFor("id:google-connect", 5*time.Second)
+	return app, appState
+}
+
+// TestGoogleConnectionGivenUpOpensNoPage stops connecting before the host names the page to open.
+func TestGoogleConnectionGivenUpOpensNoPage(t *testing.T) {
+	started, release, canceled := make(chan struct{}, 1), make(chan struct{}), make(chan struct{}, 1)
+	app, _ := startGooglePanel(t, &fakeGoogleDaemonState{answer: func(kind string) any {
+		switch kind {
+		case protocol.MsgGoogleWorkConnectStartReq:
+			started <- struct{}{}
+			<-release
+			return protocol.GoogleWorkConnectStartResponse{FlowID: "flow", AuthURL: "https://accounts.example.org/start"}
+		case protocol.MsgGoogleWorkConnectCancelReq:
+			canceled <- struct{}{}
+		}
+		return map[string]any{}
+	}})
+	app.Press("id:google-connect")
+	<-started
+	app.Press("id:google-stop")
+	app.WaitFor("id:google-connect", 5*time.Second)
+	close(release)
+	told := false
+	for deadline := time.Now().Add(5 * time.Second); !told && len(app.OpenedURLs) == 0 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		app.Settle()
+		select {
+		case <-canceled:
+			told = true
+		default:
+		}
+	}
+	if len(app.OpenedURLs) > 0 {
+		t.Fatalf("opened %v after the user gave up", app.OpenedURLs)
+	}
+	if !told {
+		t.Error("the host was not told that nobody waits for the connection")
+	}
+}
+
+// TestGooglePanelCanBeLeftOffline loses the computer while the panel reads the account from it.
+func TestGooglePanelCanBeLeftOffline(t *testing.T) {
+	app, appState := startGooglePanel(t, &fakeGoogleDaemonState{})
+	slow := &fakeGoogleDaemonState{features: protocol.ServerFeatures{GoogleWork: true}, hold: make(chan struct{})}
+	url := startFakeGoogleDaemon(t, slow)
+	t.Cleanup(func() { close(slow.hold) })
+	appState.ConnectHost(state.HostEntry{ID: "slow", Name: "Slow", URL: url})
+	app.WaitUntil(5*time.Second, func() bool { return slow.statusCalls.Load() > 0 })
+	appState.ConnectHost(state.HostEntry{ID: "gone", Name: "Gone", URL: "ws://127.0.0.1:1/ws"})
+	app.WaitFor("id:google-back", 5*time.Second)
 }
 
 func TestStudioGoogleCapabilityAndConnGenRefresh(t *testing.T) {

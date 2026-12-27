@@ -5,3 +5,14 @@ keywords: [コーディング, エージェント, AI, 開発, コードレビ�
 support_url: https://github.com/yldm-ai/kaji/issues
 marketing_url: https://kaji.yldm.ai/ja
 privacy_policy_url: https://kaji.yldm.ai/ja/privacy
+app_store:
+  screenshots:
+    APP_IPHONE_67:
+      - screenshots/iphone-1-control.png
+      - screenshots/iphone-2-conversation.png
+      - screenshots/iphone-3-changes.png
+      - screenshots/iphone-4-spaces.png
+    APP_IPAD_PRO_3GEN_129:
+      - screenshots/ipad-1-conversation.png
+      - screenshots/ipad-2-changes.png
+      - screenshots/ipad-3-question.png

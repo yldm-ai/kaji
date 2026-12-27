@@ -112,6 +112,25 @@ func TestAPhoneOpensTheFleetThroughOneComputer(t *testing.T) {
 	if len(phone.Hosts.GetUntracked()) != 1 || phone.lastHost.GetUntracked() != saved {
 		t.Errorf("the phone saved %+v", phone.Hosts.GetUntracked())
 	}
+
+	// A session pressed before the phone knows again which computers this one is linked to opens once it does.
+	app.Post(func() {
+		e, _ := shown(others[0])
+		phone.HubHosts.Set(nil)
+		phone.RemoteSessions.Set(map[string]RemoteHost{})
+		if e.Known = false; !list.Open(e) {
+			t.Errorf("%s is not opened while the linked computers are read", e.HostName)
+		}
+		phone.RefreshTunnelsAndHub()
+	})
+	app.WaitUntil(30*time.Second, func() bool { return phone.SelectedSessionID.GetUntracked() == sessions[others[0]] })
+	app.WaitUntil(30*time.Second, whole)
+	app.Post(func() {
+		if e, _ := shown(others[1]); list.Open(SessionEntry{ServerID: "kaji-unknown", ID: e.ID}) {
+			t.Error("a computer that nobody leads to is opened")
+		}
+	})
+	app.Settle()
 }
 
 // The computer that the phone was paired with goes away. The phone keeps the fleet, whether it showed that computer or another one through it.

@@ -351,13 +351,14 @@ func (l *SessionList) finish() {
 	}
 }
 
-// Open shows the session of e on its host, which becomes the active one. It reports false when the app does not reach the host.
+// Open shows the session of e on its host, which becomes the active one. It reports false when the app does not reach the host. Right after the app went to another computer it does not know yet which ones that is linked to, and the session opens once it does.
 func (l *SessionList) Open(e SessionEntry) bool {
 	s := l.app
 	if e.ServerID == cmp.Or(s.ServerInfo.GetUntracked().ServerID, s.ActiveHostID.GetUntracked()) && s.OpenSession(e.ID) {
 		return true
 	}
-	if !e.Known || e.Offline {
+	linksKnown := s.ConnStatus.GetUntracked() != "connected" || s.HubHosts.GetUntracked() != nil
+	if e.Offline || !e.Known && linksKnown {
 		return false
 	}
 	s.OpenSessionDeepLink(SessionDeepLink{ServerID: e.ServerID, SessionID: e.ID})

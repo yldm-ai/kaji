@@ -17,7 +17,7 @@ func equalPhoneEntry(a, b chatview.PhoneEntry) bool {
 		a.Live != b.Live ||
 		a.Elapsed != b.Elapsed ||
 		!reviewdata.EqualTime(a.At, b.At) ||
-		!reviewdata.EqualTimelineRow(a.Row, b.Row) {
+		!reviewdata.EqualShownRow(a.Row, b.Row) {
 		return false
 	}
 	if len(a.Steps) != len(b.Steps) {
@@ -26,7 +26,7 @@ func equalPhoneEntry(a, b chatview.PhoneEntry) bool {
 	if len(a.Steps) == 0 || unsafe.SliceData(a.Steps) == unsafe.SliceData(b.Steps) {
 		return true
 	}
-	return slices.EqualFunc(a.Steps, b.Steps, reviewdata.EqualTimelineRow)
+	return slices.EqualFunc(a.Steps, b.Steps, reviewdata.EqualShownRow)
 }
 
 func equalSlotCard(a, b state.SlotCard) bool {

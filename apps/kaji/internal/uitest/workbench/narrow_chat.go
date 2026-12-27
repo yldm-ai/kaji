@@ -4,6 +4,9 @@ package workbench
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -35,7 +38,7 @@ func insideTheChat(t *testing.T, app *nsgotest.App, id string) {
 	walk(app.Find("id:" + id))
 }
 
-// ChatBesideTools goes on with a conversation while the review is open beside it, in a window of a laptop's size and in the smallest one: the request to allow a command, the waiting messages and the composer stay whole, and the composer keeps the keyboard.
+// ChatBesideTools goes on with a conversation while the review is open beside it, in a window of a laptop's size and in the smallest one: the request to allow a command, the waiting messages and the composer stay whole, and the composer keeps the keyboard. Many attached files leave the conversation its room.
 func ChatBesideTools(t *testing.T) {
 	app, d, st := start(t, 1280, 820)
 	openDemo(t, app, d)
@@ -103,4 +106,29 @@ func ChatBesideTools(t *testing.T) {
 	if shown.Origin.X+shown.Size.Width > next.Origin.X {
 		t.Errorf("the tab of the conversation at %+v goes on under the button at %+v", shown, next)
 	}
+
+	// Many files with long names scroll inside the message box, and in the sent message each keeps to the bubble.
+	alone := app.Find("id:session-composer").Frame.Size.Height
+	files, names := t.TempDir(), make([]string, 18)
+	for i := range names {
+		names[i] = fmt.Sprintf("%02d-orders-of-last-night-compared-with-the-list-of-the-warehouse.csv", i+1)
+		path := filepath.Join(files, names[i])
+		if err := os.WriteFile(path, []byte("order,customer\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		app.Post(func() { st.AttachLocalFile(path) })
+	}
+	fixture.WaitState(t, app, 20*time.Second, func() bool { return len(st.PendingAttachments.GetUntracked()) == len(names) })
+	app.Settle()
+	app.Screenshot("chat-beside-tools/05-many-files")
+	insideTheChat(t, app, "session-composer")
+	if grown := app.Find("id:session-composer").Frame.Size.Height - alone; grown > 110 {
+		t.Errorf("the message box grew by %v with %d files", grown, len(names))
+	}
+	app.Type("id:session-composer", "Which orders are missing?")
+	app.Key("enter")
+	app.WaitFor("id:user-message >> text:Which orders are missing?", 8*time.Second)
+	app.Settle()
+	app.Screenshot("chat-beside-tools/06-sent-files")
+	insideTheChat(t, app, "session-conversation")
 }

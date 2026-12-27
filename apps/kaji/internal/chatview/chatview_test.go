@@ -345,18 +345,18 @@ func TestCurrentStepDoesNotRepeatPreviousTurn(t *testing.T) {
 func TestLatestStepStaysBetweenCalls(t *testing.T) {
 	first := tool(1, "Read", protocol.ToolDetailRead, "a.go", protocol.ToolCallCompleted)
 	second := tool(2, "Read", protocol.ToolDetailRead, "b.go", protocol.ToolCallCompleted)
-	if got := LatestStep([]protocol.TimelineRow{first, second, thought(3)}); got != "Read · b.go" {
+	if got := LatestStep(viewRows([]protocol.TimelineRow{first, second, thought(3)})); got != "Read · b.go" {
 		t.Fatalf("between calls = %q", got)
 	}
 	first.Item.ToolStatus = protocol.ToolCallRunning
-	if got := LatestStep([]protocol.TimelineRow{first, second}); got != "Read · a.go" {
+	if got := LatestStep(viewRows([]protocol.TimelineRow{first, second})); got != "Read · a.go" {
 		t.Fatalf("with a call running = %q", got)
 	}
-	if got := LatestStep([]protocol.TimelineRow{thought(1)}); got != "" {
+	if got := LatestStep(viewRows([]protocol.TimelineRow{thought(1)})); got != "" {
 		t.Fatalf("without a call = %q", got)
 	}
 	remote := tool(1, "mcp__browser__take_screenshot", protocol.ToolDetailUnknown, "", protocol.ToolCallCompleted)
-	if got := LatestStep([]protocol.TimelineRow{remote}); got != "Take screenshot · browser" {
+	if got := LatestStep(viewRows([]protocol.TimelineRow{remote})); got != "Take screenshot · browser" {
 		t.Fatalf("the tool of an MCP server = %q", got)
 	}
 }
