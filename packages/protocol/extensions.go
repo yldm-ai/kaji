@@ -184,6 +184,7 @@ type ChatSearchMatch struct {
 	SessionTitle string `json:"sessionTitle"`
 	WorkspaceID  string `json:"workspaceId"`
 	Provider     string `json:"provider"`
+	Archived     bool   `json:"archived,omitempty"`
 	Sequence     int64  `json:"sequence"`
 	ItemType     string `json:"itemType"`
 	// MatchKind is what matched: SearchKindTitle, SearchKindMessage, SearchKindTool or SearchKindFile; Path is the touched file of a file match.

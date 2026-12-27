@@ -1469,6 +1469,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Proxy:                    true,
 			ProxyTest:                true,
 			WorktreeFolder:           true,
+			ArchiveFinished:          true,
 			GitDefaults:              true,
 			CloudNodes:               true,
 			ControlCenter:            true,

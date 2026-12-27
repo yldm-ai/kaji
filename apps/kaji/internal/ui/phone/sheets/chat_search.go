@@ -61,7 +61,13 @@ func ChatSearchSheet(cx *core.Scope, app *state.AppState) core.Node {
 func chatMatchRow(cx *core.Scope, app *state.AppState, places func() map[string]string, item func() state.ChatMatch) core.Node {
 	colors := phone.ColorsOf(cx)
 	m := item()
-	place := func() string { return cmp.Or(item().HostName, places()[item().WorkspaceID]) }
+	place := func() string {
+		place := cmp.Or(item().HostName, places()[item().WorkspaceID])
+		if !item().Archived {
+			return place
+		}
+		return strings.Trim(place+" · "+locales.SidebarArchived(cx), " ·")
+	}
 	line := func() string {
 		if item().MatchKind == protocol.SearchKindTitle {
 			return ""

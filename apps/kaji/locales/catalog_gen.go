@@ -2223,6 +2223,7 @@ const (
 	textSearchChatsPlaceholder
 	textSearchChatsEmpty
 	textSearchChatsNoMatches
+	textSearchChatsArchived
 	textSearchChatsKindTitle
 	textSearchChatsKindMessage
 	textSearchChatsKindTool
@@ -3855,6 +3856,8 @@ const (
 	textSettingsBrowserToolsDetail
 	textSettingsUsageLimitAutoResume
 	textSettingsUsageLimitAutoResumeDetail
+	textSettingsArchiveFinished
+	textSettingsArchiveFinishedDetail
 	textSettingsFailedChecks
 	textSettingsFailedChecksDetail
 	textSettingsReviewAutoSend
@@ -3902,6 +3905,8 @@ const (
 	textSkillsRepoProblemEdited
 	textSkillsRepoProblemTwice
 	textSkillsRepoProblemTooLarge
+	textSessionIsArchived
+	textSessionRestore
 	textSessionNothingToArchive
 	textQueueOrder
 	textQueueFirst
@@ -6466,6 +6471,7 @@ var keyOfText = [numTexts]string{
 	"searchChatsPlaceholder",
 	"searchChatsEmpty",
 	"searchChatsNoMatches",
+	"searchChatsArchived",
 	"searchChatsKindTitle",
 	"searchChatsKindMessage",
 	"searchChatsKindTool",
@@ -8098,6 +8104,8 @@ var keyOfText = [numTexts]string{
 	"settingsBrowserToolsDetail",
 	"settingsUsageLimitAutoResume",
 	"settingsUsageLimitAutoResumeDetail",
+	"settingsArchiveFinished",
+	"settingsArchiveFinishedDetail",
 	"settingsFailedChecks",
 	"settingsFailedChecksDetail",
 	"settingsReviewAutoSend",
@@ -8145,6 +8153,8 @@ var keyOfText = [numTexts]string{
 	"skillsRepoProblemEdited",
 	"skillsRepoProblemTwice",
 	"skillsRepoProblemTooLarge",
+	"sessionIsArchived",
+	"sessionRestore",
 	"sessionNothingToArchive",
 	"queueOrder",
 	"queueFirst",
@@ -10707,6 +10717,7 @@ Global Chat Search
 Search chats, or narrow with provider:, file:, in:title, after:3d…
 Type to search conversation timelines.
 No matching chats.
+Archived conversations
 Title
 Message
 Tool
@@ -12339,6 +12350,8 @@ Session browser tools
 Let sessions open, read and control browser tabs through the browser_* MCP tools
 Continue after usage limits reset
 When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets
+Archive finished conversations
+A conversation stays while its work is not committed, pushed or merged. The chat search also finds archived ones.
 Send failed checks to the session
 When checks fail on a pull request that a session opened, the session starts on them, at most three times in a row
 Send review findings automatically
@@ -12386,6 +12399,8 @@ Another skill of that name is installed
 Changed on this host; remove it first to install it again
 Another skill of the repository has the same name
 It has too many or too large files
+This conversation is archived
+Restore
 No session to archive
 Reorder message
 Move to front
@@ -14948,6 +14963,7 @@ Kaji テスト
 チャットを検索、provider:・file:・in:title・after:3d で絞り込み…
 キーワードを入力して検索します。
 一致するチャットはありません。
+アーカイブ済みの会話
 タイトル
 メッセージ
 ツール
@@ -16580,6 +16596,8 @@ Kaji のブラウザーで開く
 browser_* MCP ツールでセッションがブラウザーのタブを開き、読み取り、操作できるようにします
 使用量上限のリセット後に自動で再開
 Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開します
+終わった会話をアーカイブ
+作業がコミット、プッシュ、マージされていない会話は残ります。アーカイブした会話もチャット検索で見つかります。
 失敗したチェックをセッションに送る
 セッションが作成したプルリクエストのチェックが失敗したとき、セッションが修正を始めます（連続 3 回まで）
 レビューの指摘を自動で送信
@@ -16627,6 +16645,8 @@ owner/repo またはアドレス
 このホストで変更されています。再インストールするには先に削除してください
 リポジトリ内に同じ名前のスキルがもう一つあります
 ファイルが多すぎるか、大きすぎます
+この会話はアーカイブ済みです
+復元
 アーカイブするセッションがありません
 メッセージを並べ替える
 先頭に移動
@@ -19189,6 +19209,7 @@ Kaji 测试
 搜索对话，或用 provider:、file:、in:title、after:3d 筛选…
 输入关键词以搜索历史对话。
 没有匹配的对话。
+已归档的对话
 标题
 消息
 工具
@@ -20821,6 +20842,8 @@ SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置
 允许会话通过 browser_* MCP 工具打开、读取和操作浏览器标签页
 用量上限重置后自动继续
 Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续
+归档已完成的对话
+改动尚未提交、推送或合并的对话会保留。归档后的对话仍可在对话搜索中找到。
 把失败的检查交给会话
 会话创建的 Pull Request 检查失败时，会话自动开始修复，最多连续三次
 自动发送审查结果
@@ -20868,6 +20891,8 @@ Kaji 自带同名技能
 已在此主机上修改；要重新安装，请先移除
 仓库中有另一个同名技能
 文件过多或过大
+此对话已归档
+恢复
 没有可归档的会话
 调整消息顺序
 移到队首
@@ -36802,6 +36827,13 @@ func (msgs Messages) SearchChatsUnasked(computers string) string {
 		}
 	}
 }
+
+// SearchChatsArchived says "Archived conversations"
+// in the language the app shows under cx.
+func SearchChatsArchived(cx *core.Scope) string { return textFor(cx, textSearchChatsArchived) }
+
+// SearchChatsArchived is the package's SearchChatsArchived in the language of msgs.
+func (msgs Messages) SearchChatsArchived() string { return msgs.text(textSearchChatsArchived) }
 
 // SearchChatsKindTitle says "Title"
 // in the language the app shows under cx.
@@ -62888,6 +62920,24 @@ func (msgs Messages) SettingsUsageLimitAutoResumeDetail() string {
 	return msgs.text(textSettingsUsageLimitAutoResumeDetail)
 }
 
+// SettingsArchiveFinished says "Archive finished conversations"
+// in the language the app shows under cx.
+func SettingsArchiveFinished(cx *core.Scope) string { return textFor(cx, textSettingsArchiveFinished) }
+
+// SettingsArchiveFinished is the package's SettingsArchiveFinished in the language of msgs.
+func (msgs Messages) SettingsArchiveFinished() string { return msgs.text(textSettingsArchiveFinished) }
+
+// SettingsArchiveFinishedDetail says "A conversation stays while its work is not committed, pushed or merged. The chat search also finds archived ones."
+// in the language the app shows under cx.
+func SettingsArchiveFinishedDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsArchiveFinishedDetail)
+}
+
+// SettingsArchiveFinishedDetail is the package's SettingsArchiveFinishedDetail in the language of msgs.
+func (msgs Messages) SettingsArchiveFinishedDetail() string {
+	return msgs.text(textSettingsArchiveFinishedDetail)
+}
+
 // SettingsFailedChecks says "Send failed checks to the session"
 // in the language the app shows under cx.
 func SettingsFailedChecks(cx *core.Scope) string { return textFor(cx, textSettingsFailedChecks) }
@@ -63766,6 +63816,20 @@ func SkillsRepoProblemTooLarge(cx *core.Scope) string {
 func (msgs Messages) SkillsRepoProblemTooLarge() string {
 	return msgs.text(textSkillsRepoProblemTooLarge)
 }
+
+// SessionIsArchived says "This conversation is archived"
+// in the language the app shows under cx.
+func SessionIsArchived(cx *core.Scope) string { return textFor(cx, textSessionIsArchived) }
+
+// SessionIsArchived is the package's SessionIsArchived in the language of msgs.
+func (msgs Messages) SessionIsArchived() string { return msgs.text(textSessionIsArchived) }
+
+// SessionRestore says "Restore"
+// in the language the app shows under cx.
+func SessionRestore(cx *core.Scope) string { return textFor(cx, textSessionRestore) }
+
+// SessionRestore is the package's SessionRestore in the language of msgs.
+func (msgs Messages) SessionRestore() string { return msgs.text(textSessionRestore) }
 
 // SessionArchivedToast says "Archived {title}"
 // in the language the app shows under cx.
