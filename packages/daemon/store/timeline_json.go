@@ -17,7 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-var timelineItemCodecFast = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 38 &&
+var timelineItemCodecFast = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 39 &&
 	reflect.TypeOf(protocol.ToolCallDetail{}).NumField() == 15 &&
 	reflect.TypeOf(protocol.TurnRepeat{}).NumField() == 2 &&
 	reflect.TypeOf(protocol.TurnRetry{}).NumField() == 4 &&
