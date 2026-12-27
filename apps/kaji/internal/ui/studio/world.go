@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/packages/protocol"
 
 	"github.com/nsgo-dev/nsgo-game/pkg/gameloop"
@@ -31,101 +30,9 @@ import (
 
 var assets = studioassets.Files
 
-type Floor struct {
-	MapTitle string
-	Level    int
-	// Kind is the company type (protocol.StudioKinds) that names the rooms on the office screens; empty reads as a game studio.
-	Kind string
-	// Floors is the number of active floors in the company profile; zero reads as protocol.StudioFloors.
-	Floors int
-	// Hires is the number of specialist desks beside the lead's seat in each desk room (protocol.StudioProfile.Hires); zero reads as protocol.MaxStudioHires. The scene furnishes and seats only those.
-	Hires int
-	// Hints labels the first-person crosshair and object view in the screen's language.
-	Hints AimHints
-	// SeatLabels names the people's states for assistive technology in the screen's language.
-	SeatLabels   SeatLabels
-	WingOverview bool
-	Wing         int
-	// Rendered counts successful 3D frames while the live board is mounted, on the engine goroutine.
-	Rendered *uint64
-	// SceneClick lets the exposed canvas dismiss a browsing sidebar before picking a target.
-	SceneClick                                 bool
-	Room                                       string
-	Names                                      [4]string
-	Selected, Active                           int
-	Menu                                       bool
-	Portrait                                   bool
-	Star, Spirit, Map, Closeup, Explore, Night bool
-	Jump, Approach, Walk, Gate                 int
-	Entry                                      int
-	Crossing                                   city.Crossing
-	// Office lays the rooms out around one hall instead of swapping a single set.
-	Office bool
-	// Crews holds every office room's people in the studio's room order when Office; nil when !Office. It is a pointer so Floor stays comparable for core.NewMemo: build a new array when anything changes and never mutate a published one.
-	Crews                  *[12]Crew
-	Board, Executive       string
-	Accepted               [4]bool
-	Company                bool
-	Stages                 [len(protocol.StudioCycle)]bool
-	Product                string
-	Evening, Upper         bool
-	FirstPerson            bool
-	Lift                   int // 0 closed, 1 or 2 for the called car
-	LiftDepart, LiftCancel bool
-	Finish, Furniture      int
-	HidePlants             bool
-	// ControlRoom enables the elevated tactical 3D Central Control Room overview with floor-wide telemetry and dispatch beams.
-	ControlRoom      bool
-	FocusRoom        string
-	FocusSeat        int
-	SelectedEmployee string
-	// CommandBeams is a pointer so Floor stays comparable for core.NewMemo.
-	CommandBeams *[]CommandBeam
-}
-
-// Seat status values for Crew.SeatStatuses.
-const (
-	SeatIdle        = "idle"
-	SeatWorking     = "working"
-	SeatThinking    = "thinking"
-	SeatAttention   = "attention"
-	SeatError       = "error"
-	SeatCelebrating = "celebrating"
-)
-
-type CommandBeam = company.CommandBeam
-
-// NewCommandBeams returns a comparable pointer for Floor.CommandBeams.
-func NewCommandBeams(beams ...CommandBeam) *[]CommandBeam {
-	if len(beams) == 0 {
-		return nil
-	}
-	cp := make([]CommandBeam, len(beams))
-	copy(cp, beams)
-	return &cp
-}
-
 type activeBeam struct {
 	beam  CommandBeam
 	start float32
-}
-
-// Crew is who sits in one office room and what they are doing.
-type Crew struct {
-	Working      [4]bool
-	SeatStatuses [4]string // "" | "idle" | "working" | "thinking" | "attention" | "error" | "celebrating"
-	Reporting    bool      // The lead presenting the oldest outstanding sign-off at the executive desk.
-	Job          string
-	Report       ScreenReport
-	Workload     Workload
-	Looks        [4]int    // One-based wardrobe number. Zero uses the legacy identity.
-	Employees    [4]string // Stable roster identity, independent of per-assignment conversation IDs.
-	Room, Title  string    // Title = rooms[i].title(cx), localized
-	Names        [4]string // 0 lead/receptionist, 1..3 hires; lounge: up to 4 resting bots
-	Keys         [4]string // bot ID (lead, lounge bots) or session ID (hires); "" = empty seat
-	Active       int       // -1 none, 0 lead, 1..3 hire
-	Phase        string    // planning|building|reviewing|review|"" ; "rest" lounge; "reception" lobby
-	NeedsYou     bool
 }
 
 type vec = math3d.Vec3
@@ -323,31 +230,6 @@ var leaders = map[string]string{
 	"mill": "mira", "relay": "luna", "atelier": "ken",
 }
 var positions = [4]vec{{X: .52, Z: -1}, {X: -2.1, Z: -1.54}, {X: 2.18, Z: -1.19}, {X: -3.62, Z: -.91}}
-
-// These events are separate from the non-negative character slots.
-const (
-	PickStar          = -2
-	ToggleAtlas       = -3
-	Department        = -4
-	ProjectBoard      = -5
-	CEOOffice         = -6
-	LiftA             = -7
-	LiftB             = -8
-	LiftReady         = -9
-	LiftTransfer      = -10
-	LiftDone          = -11
-	ToggleCamera      = -12
-	ResumeFloor       = -13
-	Playtest          = -14
-	LiveBoard         = -15
-	MeetingTable      = -16
-	Library           = -17
-	Operations        = -18
-	ToggleControlRoom = -19
-	EnterStreet       = -20
-	EnterOffice       = -21
-	LeaveOffice       = -22
-)
 
 func starPosition(room string) vec {
 	// Each district places its beacon on a different part of the walkable plaza.
