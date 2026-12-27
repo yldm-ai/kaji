@@ -1426,6 +1426,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Proxy:                    true,
 			ProxyTest:                true,
 			WorktreeFolder:           true,
+			ArchiveFinished:          true,
 			CloudNodes:               true,
 			ControlCenter:            true,
 			TaskLedger:               true,

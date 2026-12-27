@@ -117,6 +117,17 @@ func TestSearchTimelineQueryLanguage(t *testing.T) {
 	}
 }
 
+func TestSearchSaysWhichSessionsAreArchived(t *testing.T) {
+	m, _ := newSearchManager(t)
+	for _, query := range []string{"login archived:any", "provider:claude archived:any", "file:src/** archived:any"} {
+		for _, mt := range searchSessions(t, m, protocol.SearchSessionsRequest{Query: query}).Matches {
+			if mt.Archived != (mt.SessionID == "se-old") {
+				t.Errorf("%q: %s is marked archived: %v", query, mt.SessionID, mt.Archived)
+			}
+		}
+	}
+}
+
 func TestSearchTimelineMatchKindsAndPaging(t *testing.T) {
 	m, _ := newSearchManager(t)
 	res := searchSessions(t, m, protocol.SearchSessionsRequest{Query: "login"})

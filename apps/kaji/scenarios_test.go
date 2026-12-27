@@ -308,6 +308,7 @@ func TestKajiQueueControls(t *testing.T)                { navigation.QueueContro
 func TestKajiQueueEditJoinsDraft(t *testing.T)          { navigation.QueueEditJoinsDraft(t) }
 func TestKajiAttentionSlot(t *testing.T)                { navigation.AttentionSlot(t) }
 func TestKajiCrossHostAttention(t *testing.T)           { navigation.CrossHostAttention(t) }
+func TestKajiArchivedConversations(t *testing.T)        { sessions.ArchivedConversations(t) }
 func TestKajiCrossHostSearch(t *testing.T)              { navigation.CrossHostSearch(t) }
 func TestKajiDevelopmentLaunch(t *testing.T)            { navigation.DevelopmentLaunch(t) }
 func TestKajiProjectLauncher(t *testing.T)              { navigation.ProjectLauncher(t) }

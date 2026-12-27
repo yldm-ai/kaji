@@ -75,6 +75,10 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 													if m.HostName != "" {
 														host = motion.Badge{TestID: "chat-search-host", Text: m.HostName}
 													}
+													archived := core.Node(core.Group{})
+													if m.Archived {
+														archived = motion.Badge{TestID: "chat-search-archived", Text: locales.SidebarArchived(cx)}
+													}
 													return motion.Button{
 														TestID:  "chat-search-result-" + m.SessionID + "-" + strconv.FormatInt(m.Sequence, 10),
 														Label:   m.SessionTitle,
@@ -94,6 +98,7 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 																Children: []core.Node{
 																	core.Text{Content: m.SessionTitle, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
 																	host,
+																	archived,
 																	motion.Badge{Text: chatSearchKindLabel(cx, m.MatchKind), Variant: ui.BadgeAccent},
 																	core.View{
 																		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},

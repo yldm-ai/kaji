@@ -711,6 +711,20 @@ func (s *AppState) ArchiveSession(sessionID string) {
 
 // unarchiveSession takes back the archive of a session of host. It shows the session again when show is set or no other one took its place.
 func (s *AppState) unarchiveSession(host, sessionID string, show bool) {
+	s.unarchive(host, sessionID, func(snap protocol.SessionSnapshot) {
+		if s.SelectedWorkspaceID.GetUntracked() == snap.WorkspaceID && (show || s.SelectedSessionID.GetUntracked() == "") {
+			s.SelectSession(sessionID)
+		}
+	})
+}
+
+// RestoreSession takes the archived session on screen back into the lists.
+func (s *AppState) RestoreSession(sessionID string) {
+	s.unarchive(s.ActiveHostID.GetUntracked(), sessionID, nil)
+}
+
+// unarchive takes a session of host out of the archive and calls done (nil for nothing) once the app has it.
+func (s *AppState) unarchive(host, sessionID string, done func(protocol.SessionSnapshot)) {
 	cl := s.Client()
 	if cl == nil || s.ActiveHostID.GetUntracked() != host {
 		s.NotifyError(locales.DaemonNotConnected(s.Scope))
@@ -729,8 +743,8 @@ func (s *AppState) unarchiveSession(host, sessionID string, show bool) {
 				return
 			}
 			s.upsertSession(snap)
-			if s.SelectedWorkspaceID.GetUntracked() == snap.WorkspaceID && (show || s.SelectedSessionID.GetUntracked() == "") {
-				s.SelectSession(sessionID)
+			if done != nil {
+				done(snap)
 			}
 		})
 	}()

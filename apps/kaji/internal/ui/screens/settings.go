@@ -570,11 +570,15 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 			},
 			Children: []core.Node{
 				settingsOptions(cx, app, "settings-automation", lucide.Workflow, locales.SettingsSessionAutomation,
-					[]string{"general.terminal-hooks", "general.usage-limit-auto-resume", "general.failed-checks", "general.review-auto-send"},
+					[]string{"general.terminal-hooks", "general.usage-limit-auto-resume", "general.failed-checks", "general.review-auto-send", "general.archive-finished"},
 					func(cfg protocol.DaemonConfig) []bool {
 						on := []bool{cfg.EnableTerminalAgentHooks, cfg.UsageLimitAutoResume, cfg.Review.AutoSend}
 						if app.ServerInfo.Get().Features.SendFailedChecks {
 							on = append(on, cfg.SendFailedChecks)
+						}
+						if app.ServerInfo.Get().Features.ArchiveFinished {
+							delay, _ := cfg.ArchiveFinishedDelay()
+							on = append(on, delay > 0)
 						}
 						return on
 					},
@@ -638,6 +642,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 									},
 								},
 							}),
+							core.Show{When: func() bool { return app.ServerInfo.Get().Features.ArchiveFinished }, Then: func(cx *core.Scope) core.Node { return archiveFinished(cx, app) }},
 						}
 					}),
 				settingsOptions(cx, app, "settings-control", lucide.ShieldCheck, locales.SettingsComputerAccess,

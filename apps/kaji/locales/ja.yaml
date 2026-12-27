@@ -1396,6 +1396,8 @@ searchChatsNoMatches:
   message: 一致するチャットはありません。
 searchChatsUnasked:
   message: "検索できなかったコンピューター: {computers}"
+searchChatsArchived:
+  message: アーカイブ済みの会話
 searchChatsKindTitle:
   message: タイトル
 searchChatsKindMessage:
@@ -5083,6 +5085,10 @@ settingsUsageLimitAutoResume:
   message: 使用量上限のリセット後に自動で再開
 settingsUsageLimitAutoResumeDetail:
   message: Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開します
+settingsArchiveFinished:
+  message: 終わった会話をアーカイブ
+settingsArchiveFinishedDetail:
+  message: 作業がコミット、プッシュ、マージされていない会話は残ります。アーカイブした会話もチャット検索で見つかります。
 settingsFailedChecks:
   message: 失敗したチェックをセッションに送る
 settingsFailedChecksDetail:
@@ -5197,6 +5203,10 @@ skillsRepoProblemTwice:
   message: "リポジトリ内に同じ名前のスキルがもう一つあります"
 skillsRepoProblemTooLarge:
   message: "ファイルが多すぎるか、大きすぎます"
+sessionIsArchived:
+  message: この会話はアーカイブ済みです
+sessionRestore:
+  message: 復元
 sessionArchivedToast:
   message: "{title} をアーカイブしました"
 sessionNothingToArchive:

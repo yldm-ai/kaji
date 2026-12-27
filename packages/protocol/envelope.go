@@ -119,6 +119,8 @@ type ServerFeatures struct {
 	Proxy bool `json:"proxy,omitempty"`
 	// ProxyTest advertises proxy.test.request.
 	ProxyTest bool `json:"proxyTest,omitempty"`
+	// ArchiveFinished means the daemon archives finished sessions after DaemonConfig.ArchiveFinishedAfter.
+	ArchiveFinished bool `json:"archiveFinished,omitempty"`
 	// WorktreeFolder means the daemon keeps and follows DaemonConfig.Worktrees.
 	WorktreeFolder bool `json:"worktreeFolder,omitempty"`
 	// CloudNodes advertises the cloud.* requests.

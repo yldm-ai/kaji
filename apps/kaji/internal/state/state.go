@@ -1825,6 +1825,16 @@ func (s *AppState) SelectedSession() *protocol.SessionSnapshot {
 	return nil
 }
 
+// SelectedSessionArchived reports whether the session on screen is archived (tracked). Its workspace's own notice says it for a session archived along with that.
+func (s *AppState) SelectedSessionArchived() bool {
+	a := s.SelectedSession()
+	if a == nil || !a.Archived {
+		return false
+	}
+	ws := s.SelectedWorkspace()
+	return ws == nil || !ws.Archived
+}
+
 // ProjectName returns the name of project id on the active host, "" for none (tracked).
 func (s *AppState) ProjectName(id string) string {
 	if id == "" {
@@ -2317,6 +2327,9 @@ func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 	attachments := append([]protocol.SessionAttachment(nil), s.PendingAttachments.GetUntracked()...)
 	s.ComposerDraft.Set("")
 	s.PendingAttachments.Set(nil)
+	if a := s.sessionUntracked(s.SelectedSessionID.GetUntracked()); a != nil && a.Archived && how != sendToNew {
+		s.unarchive(s.ActiveHostID.GetUntracked(), a.ID, nil)
+	}
 	s.dispatchComposer(text, attachments, how)
 }
 

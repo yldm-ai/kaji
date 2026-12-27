@@ -202,3 +202,14 @@ func TestMergeWorkspaceSnapshotTakesOnlyTheStatusOfAPush(t *testing.T) {
 		t.Errorf("a rename during the read merged into %+v with status %+v", got[0], *got[0].CheckoutStatus)
 	}
 }
+
+func TestMergeSessionSnapshotKeepsTheArchivedSessionOnScreen(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	s := &AppState{Scope: cx, Sessions: core.NewSignalFunc(cx, []protocol.SessionSnapshot(nil), nil), SelectedSessionID: core.NewSignal(cx, "read")}
+	for _, id := range []string{"read", "other"} {
+		s.upsertSession(protocol.SessionSnapshot{ID: id, Archived: true})
+	}
+	if got := s.mergeSessionSnapshot([]protocol.SessionSnapshot{{ID: "impl"}}, s.sessionWrites.count.Load()); len(got) != 2 || got[0].ID != "read" || got[1].ID != "impl" {
+		t.Fatalf("merged %+v, want read, impl", got)
+	}
+}

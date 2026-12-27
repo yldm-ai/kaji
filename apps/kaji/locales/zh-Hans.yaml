@@ -1396,6 +1396,8 @@ searchChatsNoMatches:
   message: 没有匹配的对话。
 searchChatsUnasked:
   message: "未能搜索：{computers}"
+searchChatsArchived:
+  message: 已归档的对话
 searchChatsKindTitle:
   message: 标题
 searchChatsKindMessage:
@@ -5083,6 +5085,10 @@ settingsUsageLimitAutoResume:
   message: 用量上限重置后自动继续
 settingsUsageLimitAutoResumeDetail:
   message: Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续
+settingsArchiveFinished:
+  message: 归档已完成的对话
+settingsArchiveFinishedDetail:
+  message: 改动尚未提交、推送或合并的对话会保留。归档后的对话仍可在对话搜索中找到。
 settingsFailedChecks:
   message: 把失败的检查交给会话
 settingsFailedChecksDetail:
@@ -5197,6 +5203,10 @@ skillsRepoProblemTwice:
   message: "仓库中有另一个同名技能"
 skillsRepoProblemTooLarge:
   message: "文件过多或过大"
+sessionIsArchived:
+  message: 此对话已归档
+sessionRestore:
+  message: 恢复
 sessionArchivedToast:
   message: "已归档 {title}"
 sessionNothingToArchive:

@@ -348,6 +348,8 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			app.CreateDemoWorkspace()
 		case id == "action:search-chats":
 			app.ChatSearchOpen.Set(true)
+		case id == "action:archived-chats":
+			app.SearchArchivedChats()
 		case id == "action:search-content":
 			app.ContentSearch.Open.Set(true)
 		case id == "action:model-browser":
@@ -1074,6 +1076,7 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 		base.CommandItem{ID: "action:new-bot", Label: locales.BotsNewBot(cx), Keywords: kwBotNew, Group: actions, Icon: lucide.Bot()},
 		base.CommandItem{ID: "action:demo-workspace", Label: locales.PaletteStartDemo(cx), Keywords: kwDemo, Group: actions, Icon: lucide.Sparkles()},
 		base.CommandItem{ID: "action:search-chats", Label: locales.SearchChatsTitle(cx), Group: actions, Icon: lucide.Search()},
+		base.CommandItem{ID: "action:archived-chats", Label: locales.SearchChatsArchived(cx), Group: actions, Icon: lucide.Archive()},
 		base.CommandItem{ID: "action:search-content", Label: locales.ContentSearchTitle(cx), Keywords: kwSearchContent, Group: actions, Icon: lucide.TextSearch()},
 		base.CommandItem{ID: "action:model-browser", Label: locales.ModelBrowserTitle(cx), Group: actions, Icon: lucide.Cpu()},
 		base.CommandItem{ID: "action:import-session", Label: locales.ImportSessionTitle(cx), Group: actions, Icon: lucide.ClockFading()},
