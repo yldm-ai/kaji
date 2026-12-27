@@ -250,11 +250,15 @@ func TestMuseChoiceAndModes(t *testing.T) {
 		name               string
 		choices            []msp.Choice
 		once, always, deny string
+		single             bool
 	}{
-		{"all", []msp.Choice{saved, session, once, abort}, "a1", "a1", "ab"},
-		{"no once", []msp.Choice{saved, session, abort}, "as", "as", "ab"},
-		{"only saved", []msp.Choice{saved, abort}, "", "ap", "ab"},
+		{"all", []msp.Choice{saved, session, once, abort}, "a1", "a1", "ab", true},
+		{"no once", []msp.Choice{saved, session, abort}, "as", "as", "ab", false},
+		{"only saved", []msp.Choice{saved, abort}, "", "ap", "ab", true},
 	} {
+		if museSingle(c.choices) != c.single {
+			t.Errorf("%s: a chat can allow exactly this once = %v", c.name, !c.single)
+		}
 		for d, want := range map[protocol.PermissionDecision]string{protocol.PermissionAllowOnce: c.once, protocol.PermissionAllowAlways: c.always, protocol.PermissionDeny: c.deny} {
 			if got, ok := museChoice(c.choices, d); ok != (want != "") || got != want {
 				t.Errorf("%s: museChoice(%s) = %q, want %q", c.name, d, got, want)
