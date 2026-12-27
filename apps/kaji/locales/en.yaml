@@ -998,9 +998,9 @@ settingsEnterToSendDetail:
 settingsEnterToSendOffDetail:
   message: "Return starts a new line; {key} sends"
 settingsLaunchAtLogin:
-  message: "Start Kaji when you log in"
+  message: "Start when you log in"
 settingsLaunchAtLoginRefused:
-  message: "Your system keeps this off. Turn Kaji on in the system's login items."
+  message: "Your system keeps this off. Turn the app on in the system's login items."
 settingsPrivacy:
   message: "Privacy"
 settingsCrashReports:
@@ -1214,7 +1214,7 @@ settingsUpdatesTitle:
 settingsCheckUpdates:
   message: Check for updates
 settingsUpToDate:
-  message: "Running Kaji {version}"
+  message: "Running {name} {version}"
 usageTitle:
   message: Usage & Quotas
 usageSubtitle:

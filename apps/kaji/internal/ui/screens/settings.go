@@ -677,9 +677,9 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 				settingItem(cx, app, "updates.check", motion.FormRow{
 					TitleFunc: func() string {
 						if app.LocalRevision() != "" {
-							return "Kaji · " + appVersion(cx, app)
+							return core.App().Name + " · " + appVersion(cx, app)
 						}
-						return locales.SettingsUpToDate(cx, appVersion(cx, app))
+						return locales.SettingsUpToDate(cx, core.App().Name, appVersion(cx, app))
 					},
 					Control: motion.Action{
 						TestID:   "settings-check-updates",

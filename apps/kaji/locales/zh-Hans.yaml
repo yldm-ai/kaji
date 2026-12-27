@@ -961,9 +961,9 @@ settingsEnterToSendDetail:
 settingsEnterToSendOffDetail:
   message: "回车换行，{key} 发送"
 settingsLaunchAtLogin:
-  message: "登录时启动 Kaji"
+  message: "登录时启动"
 settingsLaunchAtLoginRefused:
-  message: "系统没有允许。请在系统的登录项中打开 Kaji。"
+  message: "系统没有允许。请在系统的登录项中打开本应用。"
 settingsPrivacy:
   message: "隐私"
 settingsCrashReports:
@@ -1177,7 +1177,7 @@ settingsUpdatesTitle:
 settingsCheckUpdates:
   message: 检查更新
 settingsUpToDate:
-  message: "当前版本 Kaji {version}"
+  message: "当前版本 {name} {version}"
 usageTitle:
   message: 用量与配额
 usageSubtitle:
