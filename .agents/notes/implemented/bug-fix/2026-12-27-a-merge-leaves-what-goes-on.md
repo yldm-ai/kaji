@@ -34,4 +34,4 @@ These protections hold for every cleanup that runs by itself. A user who picks w
 
 ## Verification
 
-`TestMergeLeavesWhatGoesOnThere`, `TestMergeLeavesABranchWithAnotherOpenPullRequest`, `TestMergeOfUnknownCommits`, `TestWorkspaceMadeAfterTheMergeStays` and `TestWorkspaceTakenBackStaysAfterTheMerge` merge into a real remote with a stand-in for `gh`. The faults were found by reading the code.
+`TestMergeLeavesWhatGoesOnThere`, `TestMergeLeavesABranchWithAnotherOpenPullRequest`, `TestMergeOfUnknownCommits`, `TestWorkspaceMadeAfterTheMergeStays` and `TestWorkspaceTakenBackStaysAfterTheMerge` merge into a real remote with a stand-in for `gh`. Each of them fails on the code before. `TestSessionsThatGoOnByThemselves` covers what counts as going on.
