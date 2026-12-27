@@ -10,6 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -18,7 +19,10 @@ import (
 
 // sideChatSheet is a side chat on a phone, over the conversation it is about.
 func sideChatSheet(cx *core.Scope, app *state.AppState) core.Node {
-	open := func() bool { return app.SplitPane.Get() == state.PaneSideChat && app.SideChatID.Get() != "" }
+	// It gives way to the page of a step and is back after it.
+	open := func() bool {
+		return app.SplitPane.Get() == state.PaneSideChat && app.SideChatID.Get() != "" && navigation.Of(app.Shell).PhoneTop().Page == navigation.PhoneThread
+	}
 	conv, draft := chat.NewConversationState(cx), core.NewSignal(cx, "")
 	// The side chat stays while the sheet slides out, so its content does not vanish before it.
 	shown := core.NewSignal(cx, "")
@@ -74,7 +78,7 @@ func sideChatSheet(cx *core.Scope, app *state.AppState) core.Node {
 					}},
 					core.EachFunc(steps, func(s chatview.Step) string { return s.Key }, reviewui.EqualStep, func(cx *core.Scope, step func() chatview.Step, _ func() int) core.Node {
 						if core.Untracked(cx, step).Row().Item.Type != protocol.TimelineUserMessage {
-							return reviewui.SubagentStep(cx, app, step)
+							return reviewui.SubagentStep(cx, app, step, "")
 						}
 						return core.View{Style: core.Style{AlignItems: core.AlignEnd, Padding: core.Edges{Top: 10, Bottom: 10, Left: 60, Right: phone.Inset}}, Children: []core.Node{
 							phoneBubble(cx, func() string { return step().Row().Item.Text }, func(*core.Scope) core.Node { return core.Group(nil) }),
