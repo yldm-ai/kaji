@@ -1,11 +1,14 @@
 package state
 
 import (
+	"errors"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
 // dictationDraft is the composer draft one recording writes into. The user may go on editing it meanwhile: their version wins, and what is recognized after that goes behind it.
@@ -154,4 +157,16 @@ func joinDictated(prefix, words string) string {
 // unspaced reports whether r belongs to a script written without spaces between words, Chinese and Japanese with their punctuation and full-width forms.
 func unspaced(r rune) bool {
 	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Bopomofo) || r >= 0x3000 && r <= 0x30ff || r >= 0xff00 && r <= 0xffef
+}
+
+// NotifySpeechError tells why the system's speech recognition ended without its text. A refused microphone or recognizer is only given back in the system's settings, which the message opens.
+func (s *AppState) NotifySpeechError(err error) {
+	switch {
+	case errors.Is(err, core.SpeechNotAllowed):
+		s.Toasts.Show(ui.ToastContent{Title: locales.SpeechRefused(s.Scope), Type: ui.ToastError, Action: locales.PhNotifyOpenSettings(s.Scope), OnAction: func() { s.Scope.OpenPermissionSettings(core.PermissionMicrophone, nil) }})
+	case errors.Is(err, core.SpeechNoSpeech):
+		s.NotifyInfo(locales.SpeechNotHeard(s.Scope))
+	default:
+		s.NotifyError(locales.SpeechFailed(s.Scope))
+	}
 }

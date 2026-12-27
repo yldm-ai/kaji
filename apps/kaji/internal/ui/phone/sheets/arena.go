@@ -11,23 +11,10 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
-	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ArenaForm is what the arena launcher and its phone sheet share.
-type ArenaForm struct {
-	Base, Prompt, Check *core.Signal[string]
-	Checks              func() bool
-	Slots               func() []formdata.ArenaSlotDraft
-	Workspaces          func() []protocol.Workspace
-	Providers           func() []protocol.ProviderSnapshotEntry
-	SetProvider         func(slotID string, p protocol.ProviderSnapshotEntry)
-	Add, Launch         func()
-	Remove              func(slotID string)
-}
-
 // ArenaSheet is arenaLauncherDialog on a phone.
-func ArenaSheet(cx *core.Scope, app *state.AppState, f ArenaForm) core.Node {
+func ArenaSheet(cx *core.Scope, app *state.AppState, f formdata.ArenaForm) core.Node {
 	bases := func() []ui.Option[string] {
 		var out []ui.Option[string]
 		for _, w := range f.Workspaces() {

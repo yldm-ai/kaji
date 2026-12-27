@@ -137,11 +137,12 @@ type Options struct {
 
 // Daemon is the full Paseo-compatible local/remote session orchestration server.
 type Daemon struct {
-	cfgMgr    *config.Manager
-	store     *store.Store
-	git       *git.Service
-	files     *files.Service
-	providers *providers.Registry
+	cfgMgr *config.Manager
+	store  *store.Store
+	git    *git.Service
+	files  *files.Service
+	// registry has the providers. A change of the config puts another one in its place while requests and checks run, so it is read through providers() and is complete before it is stored.
+	registry atomic.Pointer[providers.Registry]
 	// agentWorkers runs sessions in processes that outlive the daemon; nil where they are not available.
 	agentWorkers  *agentworker.Host
 	workerUpdates workerUpdates
@@ -230,7 +231,7 @@ type Daemon struct {
 	attnDispatch sync.WaitGroup
 
 	lifecycle worktreeLifecycle
-	// replaceProvidersMu orders the replacements of the provider registry (replaceProviders).
+	// replaceProvidersMu orders the changes of the provider registry (replaceProviders, syncPluginProviders).
 	replaceProvidersMu sync.Mutex
 	// worktreeOwnersMu guards the record of worktree manager plugins (recordWorktreeOwner).
 	worktreeOwnersMu sync.Mutex
@@ -416,7 +417,6 @@ func Start(opts Options) (*Daemon, error) {
 		store:            st,
 		git:              git.NewService(),
 		files:            files.NewService(),
-		providers:        opts.providerRegistry(cfgMgr.Config(), cfgMgr.HomeDir(), workers),
 		plugins:          plugins.NewManager(st),
 		profiles:         profiles.NewManager(st),
 		usage:            usage.NewService(st),
@@ -434,6 +434,7 @@ func Start(opts Options) (*Daemon, error) {
 		startedAt:        time.Now().UTC(),
 		instanceLock:     lock,
 	}
+	d.registry.Store(opts.providerRegistry(cfgMgr.Config(), cfgMgr.HomeDir(), workers))
 	d.gitHost = githost.New(githost.Options{
 		Workspace: d.gitHostWorkspace,
 		Refuse: func() error {
@@ -475,15 +476,15 @@ func Start(opts Options) (*Daemon, error) {
 	// Refresh installed orchestration skills to this daemon's bundle; never installs fresh or deletes.
 	go func() { _, _ = d.skills.AutoUpdate() }()
 	d.plugins.SeedBuiltins()
-	d.plugins.SyncProviders(d.providers, cfgMgr.Config())
-	d.registerOptionProviders(d.providers)
+	d.plugins.SyncProviders(d.providers(), cfgMgr.Config())
+	d.registerOptionProviders(d.providers())
 	d.usage.SetPluginFilter(d.plugins.IsEnabled)
 	if settings, err := d.plugins.GetSettings("cloudflared-tunnel"); err == nil {
 		if bp, _ := settings["binaryPath"].(string); bp != "" {
 			d.tunnels.SetBinaryPath("cloudflared", bp)
 		}
 	}
-	am, err := session.NewManager(st, d.providers)
+	am, err := session.NewManager(st, d.providers())
 	if err != nil {
 		_ = st.Close()
 		lock.Release()
@@ -496,6 +497,8 @@ func Start(opts Options) (*Daemon, error) {
 	am.SetSecretSource(sessionSecrets{d: d})
 	am.SetPictureDir(filepath.Join(cfgMgr.HomeDir(), "session-pictures"))
 	am.SetWorktreeEnv(d.sessionWorktreeEnv)
+	am.SetWorkspaceFolders(d.workspaceFolders)
+	d.files.SetExtraDirs(d.extraDirsOf)
 	am.SetSharedMcpServers(d.sharedMcpServers)
 	am.SetWorktreeLister(d.git.ListWorktrees)
 	am.SetHandoffTokenBudget(func() int { return d.cfgMgr.Config().EffectiveHandoffTokenBudget() })
@@ -598,6 +601,7 @@ func Start(opts Options) (*Daemon, error) {
 		if existingWS, err := st.ListWorkspaces(false); err == nil {
 			for _, ws := range existingWS {
 				d.watcher.Watch(ws.Cwd)
+				d.watchExtraDirs(ws)
 			}
 		}
 	}
@@ -866,8 +870,8 @@ func (d *Daemon) Close() {
 		d.agentWorkers.Detach()
 	}
 	// After running turns were marked for resume: stopping the providers kills their helper processes (Claude sessions), which ends those turns.
-	if d.providers != nil {
-		d.providers.Close()
+	if d.providers() != nil {
+		d.providers().Close()
 	}
 	d.stopMirrors()
 	if d.cloud != nil {
@@ -1454,6 +1458,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			IdempotentSteer:          true,
 			FileQuotes:               true,
 			TerminalQuotes:           true,
+			WorkspaceFolders:         true,
 			ImprovePrompts:           true,
 			TranslateReplies:         true,
 			SuggestReplies:           true,
@@ -2848,11 +2853,11 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Cwd string `json:"cwd"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		list := d.providers.ListAllSessions(ctx, req.Cwd)
+		list := d.providers().ListAllSessions(ctx, req.Cwd)
 		d.sendSessionReply(client, protocol.MsgFetchProviderSessionsResp, sm.RequestID, list, nil)
 
 	case protocol.MsgProvidersListReq:
-		list := d.providers.Snapshots(ctx)
+		list := d.providers().Snapshots(ctx)
 		d.sendSessionReply(client, protocol.MsgProvidersListResp, sm.RequestID, list, nil)
 
 	case protocol.MsgListCommandsReq:
@@ -2906,6 +2911,11 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req protocol.FolderRepositoriesRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		repositories, err := d.git.FolderRepositories(ctx, req.Cwd, req.Fresh)
+		if dirs := d.extraDirsOf(req.Cwd); err == nil && len(dirs) > 0 {
+			var incomplete bool
+			repositories.Further, incomplete = d.git.RepositoriesOf(ctx, dirs, req.Fresh)
+			repositories.Incomplete = repositories.Incomplete || incomplete
+		}
 		d.sendSessionReply(client, protocol.MsgFolderRepositoriesResp, sm.RequestID, repositories, err)
 
 	case protocol.MsgCheckoutSwitchReq:
@@ -3327,7 +3337,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		_ = json.Unmarshal(sm.Data, &req)
 		p, err := d.plugins.SetEnabled(req.PluginID, req.Enabled)
 		if err == nil {
-			d.plugins.SyncProviders(d.providers, d.cfgMgr.Config())
+			d.syncPluginProviders()
 		}
 		d.sendSessionReply(client, protocol.MsgPluginToggleResp, sm.RequestID, p, err)
 

@@ -111,7 +111,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 	case protocol.MsgProviderCheckUpdatesReq:
 		var req protocol.ProviderTargetRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		snaps := d.providers.CheckUpdates(ctx, req.Force)
+		snaps := d.providers().CheckUpdates(ctx, req.Force)
 		d.sendSessionReply(client, protocol.MsgProviderCheckUpdatesResp, sm.RequestID, snaps, nil)
 		return true
 
@@ -120,7 +120,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			Provider string `json:"provider"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		out, err := d.providers.InstallProvider(ctx, req.Provider)
+		out, err := d.providers().InstallProvider(ctx, req.Provider)
 		d.sendSessionReply(client, protocol.MsgProviderInstallResp, sm.RequestID, map[string]any{
 			"provider": req.Provider,
 			"output":   out,

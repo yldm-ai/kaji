@@ -294,8 +294,8 @@ func TestSnoozePresets(t *testing.T) {
 	if got := ids(SnoozePresets(time.Date(2026, 12, 2, 18, 0, 0, 0, loc))); slices.Contains(got, SnoozeTonight) {
 		t.Fatalf("tonight after 18:00: %v", got)
 	}
-	// Next week is always the following Monday: tomorrow from a Sunday, a week ahead from a Monday.
-	if got := until(SnoozePresets(time.Date(2026, 12, 6, 20, 0, 0, 0, loc)), SnoozeNextWeek); !got.Equal(time.Date(2026, 12, 7, 9, 0, 0, 0, loc)) {
+	// Next week is always the following Monday: left out on a Sunday, when that is tomorrow, and a week ahead from a Monday.
+	if got := ids(SnoozePresets(time.Date(2026, 12, 6, 10, 0, 0, 0, loc))); !reflect.DeepEqual(got, []string{SnoozeOneHour, SnoozeThreeHours, SnoozeTonight, SnoozeTomorrow}) {
 		t.Fatalf("from Sunday: %v", got)
 	}
 	if got := until(SnoozePresets(time.Date(2026, 12, 7, 8, 0, 0, 0, loc)), SnoozeNextWeek); !got.Equal(time.Date(2026, 12, 14, 9, 0, 0, 0, loc)) {

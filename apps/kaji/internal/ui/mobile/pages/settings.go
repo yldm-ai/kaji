@@ -29,7 +29,7 @@ func PhoneSettingsPage(cx *core.Scope, app *state.AppState, _ string) core.Node 
 	})
 }
 
-// PhoneSection is one of the computer's own pages: its projects, its automations or the fleet. While ShellUIState.MoreDetailOpen it shows one of them in the list's place.
+// PhoneSection is one of the computer's own pages: its projects, its automations or the fleet. While ShellUIState.DetailOpen it shows one of them in the list's place.
 func PhoneSection(cx *core.Scope, app *state.AppState, nav state.NavSection) core.Node {
 	if nav == state.NavProjects {
 		return phone.ListPage(cx, func(cx *core.Scope) core.Node {
@@ -45,7 +45,7 @@ func PhoneSection(cx *core.Scope, app *state.AppState, nav state.NavSection) cor
 	})
 }
 
-// PhoneSettingsDetail is a page a settings page opens, with ShellUIState.OpenPhoneDetail(state.PhoneSettingsDetail, id). Every id it knows has its case here.
+// PhoneSettingsDetail is a page a settings page opens, with ShellUIState.OpenPhoneDetail(navigation.PhoneSettingsDetail, id). Every id it knows has its case here.
 func PhoneSettingsDetail(cx *core.Scope, app *state.AppState, id string) core.Node {
 	return phone.ListPage(cx, func(cx *core.Scope) core.Node {
 		if choice, ok := strings.CutPrefix(id, settingsChoicePage); ok {

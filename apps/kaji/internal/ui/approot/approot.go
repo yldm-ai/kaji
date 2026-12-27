@@ -49,6 +49,7 @@ func OpenNotifications(cx *core.Scope, app *state.AppState, owner bool, front, r
 			return
 		}
 		front()
+		app.LeaveForLink()
 		// The studio's orders open where the player is, also on the map.
 		if strings.HasPrefix(id, "studio:") {
 			app.Cloudflare.Leave(func() { app.OpenNotificationTarget(id, reveal) })
@@ -86,6 +87,7 @@ func openLink(cx *core.Scope, app *state.AppState, u string) {
 		app.OpenComposeLink(dictate)
 		return
 	}
+	app.LeaveForLink()
 	// Prompt links (kaji://new?prompt=…, a session link with ?prompt=) open a draft and never send it.
 	if link, err := state.ParsePromptLink(u); err != nil {
 		app.NotifyError(state.PromptLinkErrorText(cx, err))

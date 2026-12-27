@@ -10,6 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/hostview"
 	mobilepages "github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile/pages"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -20,7 +21,7 @@ func hostsTab(cx *core.Scope, app *state.AppState) core.Node {
 	// A page over the tab hides it, and so does the compose page.
 	app.Nodes.Watch(cx, func() bool {
 		sh := app.Shell
-		return sh.MobileTab() == state.MobileTabHosts && (len(sh.PhoneRoutes()) == 0 || sh.PhoneColumns.Get()) && !sh.ComposeOpen.Get()
+		return navigation.Of(sh).MobileTab() == navigation.MobileTabHosts && (len(navigation.Of(sh).PhoneRoutes()) == 0 || navigation.Of(sh).PhoneColumns.Get()) && !navigation.Of(sh).ComposeOpen.Get()
 	})
 	nodes := core.NewMemoFunc(cx, func() []state.Node { return hostOrder(app.Nodes.List(), app.ActiveHostID.Get()) }, nil).Get
 	some := core.NewMemo(cx, func() bool { return len(nodes()) > 0 }).Get
@@ -162,7 +163,7 @@ func hostCard(cx *core.Scope, app *state.AppState, item func() state.Node) core.
 			phone.Facts(cx, phone.Fact{Icon: lucide.MessagesSquare, Text: sessions}, phone.Fact{Icon: lucide.HardDrive, Text: disk}, phone.Fact{Icon: lucide.Route, Text: placement}),
 		},
 		Current: func() bool { return item().ID == app.ActiveHostID.Get() },
-		OnPress: func() { app.Shell.OpenPhoneDetail(state.PhoneHost, core.Untracked(cx, item).ID) },
+		OnPress: func() { navigation.Of(app.Shell).OpenPhoneDetail(navigation.PhoneHost, core.Untracked(cx, item).ID) },
 		Label: func() string {
 			parts := []string{name(), words(), place(), trouble()}
 			if load() {

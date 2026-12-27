@@ -35,7 +35,7 @@ func startBindings(t *testing.T, idiom core.Idiom, compact bool) (*nsgotest.App,
 		got = core.Untracked(cx, func() core.Idiom { return cx.Env().Idiom() })
 		app = &state.AppState{
 			Shell:               shortcutShell(cx),
-			CompactLayout:       core.NewSignal(cx, compact),
+			SinglePane:          core.NewSignal(cx, compact),
 			ActiveNav:           core.NewSignal(cx, state.NavWorkspace),
 			ActivePane:          core.NewSignal(cx, state.PaneChat),
 			SelectedWorkspaceID: core.NewSignal(cx, "ws-1"),
@@ -63,7 +63,7 @@ func TestHistoryBindingsFollowAvailability(t *testing.T) {
 	app.Shell.CanGoBack.Set(true)
 	ui.Settle()
 	ui.Key("mod+alt+left")
-	app.CompactLayout.Set(true)
+	app.SinglePane.Set(true)
 	ui.Settle()
 	ui.Key("mod+alt+left")
 	if !slices.Equal(*ran, []string{"nav.back"}) {
@@ -93,14 +93,14 @@ func TestBackNeverInterruptsOnPhones(t *testing.T) { backRunsNothing(t, core.Idi
 
 func TestBackNeverInterruptsOnTablets(t *testing.T) { backRunsNothing(t, core.IdiomTablet) }
 
-func TestBackFollowsTheCompactLayout(t *testing.T) {
+func TestBackFollowsTheSinglePane(t *testing.T) {
 	ui, app, ran := startBindings(t, core.IdiomDesktop, true)
 	ui.Back()
 	if len(*ran) != 0 {
 		t.Fatalf("compact back ran %v, want none", *ran)
 	}
 	// Widening the window binds the interrupt again at once.
-	ui.Post(func() { app.CompactLayout.Set(false) })
+	ui.Post(func() { app.SinglePane.Set(false) })
 	ui.Settle()
 	ui.Back()
 	if !slices.Equal(*ran, []string{"session.interrupt"}) {
@@ -132,7 +132,7 @@ func TestSplitCloseKeyBindsOnlyWhileASplitShows(t *testing.T) {
 	}
 	// A compact window keeps the split but does not show it, so the key goes back to the menu.
 	*ran = nil
-	ui.Post(func() { app.CompactLayout.Set(true) })
+	ui.Post(func() { app.SinglePane.Set(true) })
 	ui.Settle()
 	ui.Key("mod+w")
 	if len(*ran) != 0 {
@@ -159,7 +159,7 @@ func TestFindKeysAreTheAppsOutsideTextInputs(t *testing.T) {
 	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		app := &state.AppState{
 			Shell:               shortcutShell(cx),
-			CompactLayout:       core.NewSignal(cx, false),
+			SinglePane:          core.NewSignal(cx, false),
 			ActiveNav:           core.NewSignal(cx, state.NavWorkspace),
 			ActivePane:          core.NewSignal(cx, state.PaneChat),
 			SelectedWorkspaceID: core.NewSignal(cx, "ws-1"),

@@ -27,7 +27,7 @@ func TestNarrowWindowStaysTheDesktop(t *testing.T) {
 	for _, width := range []core.Points{1280, 420} {
 		app.Resize(width, 800)
 		app.Settle()
-		if s.CompactLayout.GetUntracked() {
+		if s.SinglePane.GetUntracked() {
 			t.Errorf("%v points turned the phone's navigation on", width)
 		}
 		for _, id := range []string{"tab-bar", "tab-spaces"} {
@@ -38,7 +38,7 @@ func TestNarrowWindowStaysTheDesktop(t *testing.T) {
 	}
 	app.Post(func() { s.ActiveNav.Set(state.NavSettings) })
 	app.Settle()
-	if got := s.Shell.PhoneRoutes(); len(got) != 0 {
+	if got := s.Shell.Pages; got != nil {
 		t.Errorf("the desktop pushes pages: %v", got)
 	}
 	if app.Exists("id:settings-list") || !app.Exists("id:settings-constellation") {

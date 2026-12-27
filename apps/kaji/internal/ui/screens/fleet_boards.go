@@ -2,6 +2,11 @@ package screens
 
 import (
 	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
@@ -9,14 +14,10 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
-	"maps"
-	"slices"
-	"strconv"
-	"strings"
+
 	// Kanban boards that dispatch work (Alma's boards with session chats): the Fleet board's columns hold the current board's cards first and the workspaces not started from one of them after. A card dragged onto In progress, or started, gets its own worktree and session; its finished session puts it in review with its last words, where it is sent back or accepted. Arrow buttons move cards and workspaces for keyboard and touch.
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 )
@@ -818,8 +819,8 @@ func BoardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 	sendingBack := core.NewSignal(cx, false)
 	openingIssue := core.NewSignal(cx, false)
 	card, titleSize, textSize := core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Gap: 6}, core.Points(13), core.Points(11.5)
-	if motion.Look.Use(cx) != nil {
-		card, titleSize, textSize = core.Style{Padding: core.Edges{Top: 6, Left: 16, Right: 6, Bottom: 6}, BorderWidth: 1, Gap: 4}.Merge(phone.Rounded(phone.RadiusCard)), 16, 13
+	if layout := Pages.Use(cx); layout != nil && motion.Look.Use(cx) != nil {
+		card, titleSize, textSize = core.Style{Padding: core.Edges{Top: 6, Left: 16, Right: 6, Bottom: 6}, BorderWidth: 1, Gap: 4}.Merge(layout.BoardCard), 16, 13
 	}
 	message := core.NewSignal(cx, "")
 	cardSession := func() (protocol.SessionSnapshot, bool) {

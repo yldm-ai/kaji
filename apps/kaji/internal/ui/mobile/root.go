@@ -7,8 +7,16 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/changelog"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/approot"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile/pages"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals"
+	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
+	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
+	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/pictures"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -28,29 +36,34 @@ type Root struct {
 
 func (r Root) Render(cx *core.Scope) core.Node {
 	app, colors := r.App, ui.ColorsOf(cx)
-	app.CompactLayout.Set(true)
+	stack := navigation.Mount(app)
+	pages.UseDestinations(cx)
+	workspace.FindBar.Provide(cx, func(f workspace.FindControls) core.Node { return phone.Find(f) })
+	pictures.TouchButton.Provide(cx, func(b motion.IconButton) core.Node {
+		return phone.IconButton{TestID: b.TestID, Icon: b.Icon, Label: b.LabelFunc, Disabled: b.Disabled, OnPress: b.OnPress}
+	})
 	// These two are panels on the desktop. Here SidebarOpen is the Spaces tab, and the explorer is a page.
 	app.SidebarOpen.Set(false)
 	app.ExplorerOpen.Set(false)
 	app.DiffUnified.Set(true)
 	// The page the last launch ended on is not where the next one starts: what waits for the user is.
-	app.Shell.SelectMobileTab(state.MobileTabControl)
+	stack.SelectMobileTab(navigation.MobileTabControl)
 	motion.Flat.Provide(cx, func() bool { return true })
-	approot.FollowPreferences(cx, app, theme.PhoneTheme)
+	approot.FollowPreferences(cx, app, palette.PhoneTheme)
 
 	welcome(cx, app)
 	// Every page the app opens is pushed over the one that shows, so there is nothing to bring to the front.
 	approot.OpenNotifications(cx, app, true, func() {}, func() {})
 	approot.WatchLinks(cx, app)
 	approot.OpenLinks(cx, app, func() {})
-	app.WatchReturn(cx)
+	stack.WatchReturn(cx)
 
 	run := func(id string) bool { return approot.RunAction(cx, app, id) }
 	// A tablet keeps the dialogs, for which it has the room.
-	var sheets *modals.Sheets
+	var sheets *formdata.Sheets
 	if core.Untracked(cx, cx.Env().Idiom) != core.IdiomTablet {
-		sheets = modals.PhoneSheets()
-		workspace.UseSheets(cx)
+		sheets = sheetui.New()
+		workspace.RuleView.Provide(cx, reviewui.RuleSheet)
 	}
 	return core.View{
 		TestID: "kaji-root",
@@ -69,8 +82,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			screens.RemoteDesktopView(cx, app),
 			screens.CloudflareView(cx, app),
 			shortcuts.Bindings(app, run),
-			// Toasts stay above the tab bar. The system's back closes one before it leaves the page: https://github.com/nsgo-dev/nsgo/issues/5393
-			ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Inset: 64, Polite: true},
+			phone.Toasts(app),
 		}}},
 	}
 }
@@ -103,6 +115,6 @@ func openDesk(app *state.AppState, nav state.NavSection) {
 	case state.NavWorkspace:
 		app.ActiveNav.Set(state.NavWorkspace)
 	default:
-		app.Shell.SelectMobileTab(state.MobileTabControl)
+		navigation.Of(app.Shell).SelectMobileTab(navigation.MobileTabControl)
 	}
 }

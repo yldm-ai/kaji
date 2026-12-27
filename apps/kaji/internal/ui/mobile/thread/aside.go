@@ -1,7 +1,6 @@
 package thread
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -12,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -76,7 +76,7 @@ func (t *phoneThread) earlierWork(cx *core.Scope) core.Node {
 						return locales.PhThreadAcceptedYesterday(cx)
 					}
 					return locales.PhThreadAcceptedOn(cx, fmt.Sprintf("%d/%d", int(at.Local().Month()), at.Local().Day()))
-				}, func() { app.Shell.OpenStudioOrder(id) })
+				}, func() { navigation.Of(app.Shell).OpenStudioOrder(id) })
 			}),
 		}}
 	}}
@@ -187,7 +187,7 @@ func (t *phoneThread) scheduled(cx *core.Scope) core.Node {
 func attachmentNames(all []protocol.SessionAttachment) []string {
 	out := make([]string, len(all))
 	for i, a := range all {
-		out[i] = cmp.Or(a.Name, state.ContextAttachmentLabel(a))
+		out[i] = state.AttachmentName(a)
 	}
 	return out
 }

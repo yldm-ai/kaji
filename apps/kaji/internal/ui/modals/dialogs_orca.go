@@ -12,7 +12,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -249,8 +248,8 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return out
 	}
 
-	if s := phoneSheets.Use(cx); s != nil {
-		return s.arena(cx, app, sheetui.ArenaForm{
+	if s := sheetViews.Use(cx); s != nil {
+		return s.Arena(cx, app, formdata.ArenaForm{
 			Base: selectedWSID, Prompt: prompt, Check: check, Checks: checks, Slots: slots.Get, Workspaces: activeWorkspaces, Providers: availableProviders,
 			SetProvider: func(slotID string, p protocol.ProviderSnapshotEntry) {
 				switchSlotProvider(slotID, func(string) protocol.ProviderSnapshotEntry { return p })

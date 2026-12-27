@@ -1,13 +1,11 @@
 import apple from "@yldm-ai/ai-logo-static-svg/icons/apple.svg?raw";
 import linux from "@yldm-ai/ai-logo-static-svg/icons/linux.svg?raw";
-import microsoft from "@yldm-ai/ai-logo-static-svg/icons/microsoft.svg?raw";
 import { memo, useId } from "react";
 
 export const PLATFORM_SVGS: Record<string, string> = {
   apple,
   macos: apple,
   ios: apple,
-  windows: microsoft,
   linux,
 };
 

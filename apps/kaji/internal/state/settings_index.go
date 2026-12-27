@@ -354,7 +354,7 @@ func (s *AppState) OpenSetting(id string) {
 			s.SettingsSection.Set(section)
 			s.highlightSetting(setting)
 			if s.Shell != nil {
-				s.Shell.MoreDetailOpen.Set(true)
+				s.Shell.DetailOpen.Set(true)
 			}
 		}
 		s.ActiveNav.Set(NavSettings)

@@ -80,8 +80,8 @@ func (s *AppState) OpenWorkspacePane(id string, k PaneKind) {
 		} else {
 			s.ActiveNav.Set(NavWorkspace)
 		}
-		if s.CompactLayout.GetUntracked() {
-			s.Shell.leaveOverlays()
+		if pages := s.Shell.Pages; pages != nil {
+			pages.LeaveOverlays()
 		}
 		if s.SplitPane.GetUntracked() == k {
 			s.CloseSplit()

@@ -19,7 +19,7 @@ import (
 func TestHeaderLeavesTheRequestToItsCard(t *testing.T) {
 	s, host := startLive(t, nil, deskworkspace.DesktopHeader)
 	app := s.state
-	app.CompactLayout.Set(false)
+	app.SinglePane.Set(false)
 	app.ActivePane.Set(state.PaneDiff)
 	app.CheckoutStatus.Set(&protocol.CheckoutStatus{Cwd: "/work", IsGitRepo: true, Branch: "fix", Dirty: true})
 	turn := func(status protocol.SessionStatus, permissions []protocol.SessionPermissionRequest, questions []protocol.SessionQuestionRequest) {

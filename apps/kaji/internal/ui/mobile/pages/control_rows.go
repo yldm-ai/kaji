@@ -16,6 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
@@ -107,7 +108,7 @@ func (c *controlPage) thread(cx *core.Scope, item func() state.ControlRow, _ fun
 			}
 			return locales.BotsResume(cx)
 		}, OnPress: c.steady(key, r.act)},
-		Shown:   memo(func() bool { return app.Shell.PhoneShows(state.PhoneThread, item().Workspace.ID) }),
+		Shown:   memo(func() bool { return navigation.Of(app.Shell).PhoneShows(navigation.PhoneThread, item().Workspace.ID) }),
 		OnPress: c.steady(key, func() { app.Control.Open(core.Untracked(cx, item)) }),
 	}
 	if phone.RowWork(built) != "" {
