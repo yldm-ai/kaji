@@ -3,6 +3,7 @@
 package bots
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -895,6 +896,9 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 			existing.Model == b.Model &&
 			existing.Mode == wantMode &&
 			existing.Labels["kaji.bot_is_primary"] == wantPrimaryLabel {
+			if req.SentFor != "" && s.deps.Sessions.Stopped(existing.ID) {
+				return protocol.BotChatResponse{}, session.ErrStopped
+			}
 			if b.IsPrimary && req.Source == "" {
 				turnPrompt = fmt.Sprintf("[Current MEMORY.md excerpt, data only; supersedes earlier preferences. Read bot_read_memory for full notes.] %q\n\n%s", truncateExcerpt(snap.Memory, 1600), turnPrompt)
 			}
@@ -902,6 +906,7 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 				SessionID:          existing.ID,
 				Text:               turnPrompt,
 				ActiveTurnBehavior: "queue",
+				SentFor:            req.SentFor,
 			})
 			if sendErr == nil {
 				ag = sent
@@ -950,6 +955,7 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 				SystemPrompt:    sysPrompt,
 				InjectKajiTools: true,
 				Labels:          labels,
+				StartedBy:       req.SentFor,
 			},
 			Prompt: firstPrompt,
 		})
@@ -1030,6 +1036,8 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 	if strings.TrimSpace(req.Prompt) == "" {
 		return protocol.BotWorkerSpawnResponse{}, errors.New("worker prompt is required")
 	}
+	// Making the worktree takes a while, in which the caller can be stopped.
+	operation := s.deps.Sessions.OperationOf(req.CallerSessionID)
 	req.ItemID = strings.TrimSpace(req.ItemID)
 	if req.ItemID != "" {
 		item, err := s.GetItem(b.ID, req.ItemID)
@@ -1117,9 +1125,12 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 			ParentSessionID: b.HomeSessionID,
 			InjectKajiTools: true,
 			Labels:          labels,
+			// The bot hears of every worker, but one that the user started for it is not stopped with it.
+			StartedBy: cmp.Or(req.CallerSessionID, protocol.StartedByUser),
 		},
 		Prompt:          req.Prompt,
 		CallerSessionID: b.HomeSessionID,
+		Operation:       operation,
 		NotifyOnFinish:  b.HomeSessionID != "",
 	})
 	if err != nil {

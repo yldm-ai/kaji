@@ -3,6 +3,7 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -336,6 +338,9 @@ func (s *Server) registerSessionTools(c *catalog) {
 			Prompt: prompt,
 			Budget: in.Budget.budget(),
 		}
+		if in.ServerID == serverAuto || !s.remote.isLocal(in.ServerID) {
+			createReq.Config.Mode = am.RemoteChildMode(c.caller, mode)
+		}
 		if in.ServerID == serverAuto {
 			return s.placeSession(ctx, c, createReq)
 		}
@@ -345,8 +350,21 @@ func (s *Server) registerSessionTools(c *catalog) {
 				return nil, nil, errors.New("remote session creation needs workspaceId and provider on the destination host")
 			}
 			createReq.Config.Labels = withDispatcher(in.Labels, c.caller)
+			if c.caller == "" {
+				res, _, err := s.remote.forward(ctx, in.ServerID, protocol.MsgCreateSessionReq, createReq)
+				return res, nil, err
+			}
+			createReq.SessionID, createReq.Config.StartedBy = "se-"+uuid.NewString()[:8], am.SelfRef(c.caller)
+			sub := s.remote.subagent(in.ServerID, createReq.SessionID, c.caller, am.OperationOf(c.caller), cmp.Or(in.Title, protocol.DeriveSessionTitle(prompt)), prompt)
+			if err := am.StartElsewhere(sub); err != nil {
+				return nil, nil, err
+			}
 			res, _, err := s.remote.forward(ctx, in.ServerID, protocol.MsgCreateSessionReq, createReq)
-			return res, nil, err
+			serverID, _ := s.remote.host(in.ServerID)
+			if err := am.StartedElsewhere(sub, serverID, err); err != nil {
+				return nil, nil, err
+			}
+			return res, nil, nil
 		}
 		if c.caller == "" && workspaceID == "" && strings.TrimSpace(in.Cwd) == "" {
 			return nil, nil, errors.New("cwd or workspaceId is required")
@@ -409,8 +427,18 @@ func (s *Server) registerSessionTools(c *catalog) {
 			}
 			return deliverGroup(am, c.caller, in.SessionID, protocol.SendSessionMessageRequest{Text: in.Text, SourceSessionID: c.caller, NotifyOnFinish: true})
 		}
-		if res, ok, err := s.remote.forward(ctx, in.ServerID, protocol.MsgSendSessionMsgReq, protocol.SendSessionMessageRequest{SessionID: in.SessionID, Text: in.Text}); ok {
-			return res, nil, err
+		if !s.remote.isLocal(in.ServerID) {
+			serverID, _ := s.remote.host(in.ServerID)
+			ref := protocol.SessionRef(serverID, in.SessionID)
+			var res *sdkmcp.CallToolResult
+			err := am.SpeakElsewhere(ctx, c.caller, ref, in.Text, func(ctx context.Context, sentFor string) (err error) {
+				res, _, err = s.remote.forward(ctx, in.ServerID, protocol.MsgSendSessionMsgReq, protocol.SendSessionMessageRequest{SessionID: in.SessionID, Text: in.Text, SentFor: sentFor})
+				return err
+			})
+			if err != nil {
+				return nil, nil, err
+			}
+			return res, nil, nil
 		}
 		if err := c.checkSessionMode(am, in.SessionID); err != nil {
 			return nil, nil, err
@@ -501,10 +529,10 @@ func (s *Server) registerSessionTools(c *catalog) {
 			return jsonTextResult(map[string]any{"canceled": true, "sessionId": in.SessionID}), nil, nil
 		})
 	}
-	cancelTool("cancel_session", "Abort a session's current run but keep the session alive")
+	cancelTool("cancel_session", "Abort a session's current run and the subagents it started, but keep the session alive")
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "stop_session",
-		Description: "Abort the currently running turn of a session (same as cancel_session)",
+		Description: "Abort the currently running turn of a session and the subagents it started (same as cancel_session)",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in stopSessionInput) (*sdkmcp.CallToolResult, any, error) {
 		if !s.remote.isLocal(in.ServerID) {
 			// As with a session here, the caller needs no message about the end it causes.
@@ -749,8 +777,10 @@ func (s *Server) placeSession(ctx context.Context, c *catalog, req protocol.Crea
 		ws.ProjectID, ws.Cwd = w.ProjectID, w.Cwd
 	}
 	if c.caller != "" {
-		req.Config.Labels = withDispatcher(req.Config.Labels, c.caller)
+		req.Config.Labels, req.Config.StartedBy = withDispatcher(req.Config.Labels, c.caller), s.sessions.SelfRef(c.caller)
 	}
+	// Placing it can take longer than the caller works on this.
+	operation := s.sessions.OperationOf(c.caller)
 	resp, err := place(ctx, ws)
 	if err != nil {
 		return nil, nil, err
@@ -764,6 +794,12 @@ func (s *Server) placeSession(ctx context.Context, c *catalog, req protocol.Crea
 	}
 	if resp.Host != nil {
 		out["host"], out["server_id"] = resp.Host.Name, resp.Host.ServerID
+		if resp.Session != nil && c.caller != "" {
+			sub := s.remote.subagent(cmp.Or(resp.Host.ServerID, resp.Host.ID), resp.Session.ID, c.caller, operation, resp.Session.Title, req.Prompt)
+			if err := s.sessions.StartedElsewhere(sub, sub.ServerID, nil); err != nil {
+				return nil, nil, err
+			}
+		}
 	}
 	return jsonTextResult(out), nil, nil
 }

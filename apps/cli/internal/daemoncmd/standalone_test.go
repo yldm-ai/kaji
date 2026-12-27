@@ -217,17 +217,22 @@ func (s *standaloneTest) goesOn(version string) {
 	if s.inst.Version != version {
 		s.Fatalf("%s runs, want %s", s.inst.Version, version)
 	}
-	tail := ""
-	for i := range 2 {
+	written := func() string {
+		s.Helper()
 		list, _, err := s.cl.ListScripts(s.ctx, s.ws, s.cwd)
 		if err != nil || len(list) != 1 || !list[0].Running || list[0].PID != s.script.PID {
 			s.Fatalf("scripts of %s: %+v, %v, want PID %d", version, list, err, s.script.PID)
 		}
-		if i == 1 && list[0].OutputTail == tail {
+		return list[0].OutputTail
+	}
+	first := written()
+	tail := written()
+	// A busy computer can keep the script from its next line for a while.
+	for deadline := time.Now().Add(10 * time.Second); tail == first; tail = written() {
+		if time.Now().After(deadline) {
 			s.Fatalf("the script writes no more: %q", tail)
 		}
-		tail = list[0].OutputTail
-		time.Sleep(300 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 	}
 	// Every line arrived, also those written while no daemon read.
 	last := 0

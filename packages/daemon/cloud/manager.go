@@ -105,6 +105,10 @@ type Options struct {
 	Tokens Tokens
 	// DeployKeys gives each node access to its GitHub repositories; without it nodes get none.
 	DeployKeys DeployKeys
+	// GitHubTokens lets nodes open pull requests, when cloud_pool.github_app names an app; it may be nil.
+	GitHubTokens GitHubTokens
+	// GitIdentity returns the author of commits on nodes; it may be nil.
+	GitIdentity func(ctx context.Context) (name, email string)
 	// Ledger keeps the record of what nodes were given; it may be nil.
 	Ledger Ledger
 	// Pool returns the settings in force.
@@ -154,8 +158,14 @@ type node struct {
 	stop context.CancelFunc
 	// quiet serializes the checks that end in a destruction, since each of them holds and releases the node's work.
 	quiet sync.Mutex
-	// prepare serializes what is installed for the work of other projects.
+	// prepare serializes what is installed for the work of other projects. It guards the fields below.
 	prepare sync.Mutex
+	// gitHub is the last token the node got, gitHubFor the repositories it was asked for, and gitHubLacks those of them that it does not open.
+	gitHub      GitHubToken
+	gitHubFor   string
+	gitHubLacks []string
+	identified  bool
+	accessRetry time.Time
 }
 
 var errDestroying = errors.New("the node is being destroyed")
@@ -883,6 +893,12 @@ func (m *Manager) bringUp(n *node) error {
 	if !rec.Prepared {
 		lacks("open the repositories", m.openRepos(ctx, n, target, pool, repos)...)
 	}
+	n.prepare.Lock()
+	m.equip(ctx, n, target)
+	n.prepare.Unlock()
+	if note := m.record(n).AccessNote; note != "" && ctx.Err() == nil {
+		m.event(protocol.HookCloudStepFailed, rec.Node, protocol.HookCloud{Step: "give access to GitHub", Error: note})
+	}
 	if !rec.SetupDone {
 		if err := m.setup(ctx, n, target); err != nil {
 			return failedStep("run the setup script", fmt.Errorf("the setup script failed: %w", err))
@@ -904,7 +920,7 @@ func (m *Manager) bringUp(n *node) error {
 	if rec.Prepared {
 		// It has its projects, and work that exists nowhere else, which a provider that is out of order is no reason to destroy.
 		repos, want = nil, nil
-		if old := rec.Node.Missing; old != "" && !strings.HasPrefix(old, signedOut) {
+		if old := m.record(n).Node.Missing; old != "" && !strings.HasPrefix(old, signedOut) {
 			notes = append(notes, old)
 		}
 	}
@@ -923,6 +939,9 @@ func (m *Manager) bringUp(n *node) error {
 	err = m.change(n, func(rec *store.CloudNodeRecord) {
 		now := time.Now().UTC()
 		rec.Prepared, rec.Node.Missing = true, strings.Join(notes, " ")
+		if !strings.Contains(rec.Node.Missing, rec.AccessNote) {
+			rec.Node.Missing = joinNotes(rec.Node.Missing, rec.AccessNote)
+		}
 		rec.Node.Phase, rec.Node.Detail, rec.Node.ReadyAt, rec.Node.IdleSince, rec.CheckedAt = protocol.CloudNodeReady, "", &now, &now, now
 	})
 	if err == nil {
@@ -1307,6 +1326,7 @@ func (m *Manager) watch(n *node) {
 				return
 			}
 		}
+		m.keepAccess(n)
 		m.observe(n, a)
 	}
 }

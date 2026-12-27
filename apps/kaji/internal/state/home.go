@@ -84,14 +84,6 @@ func LandingNav(saved string) (NavSection, func(*AppState)) {
 	return nav, open
 }
 
-// defaultLanguage is the language preference of a client that has picked none: the system's on a phone and a tablet, which have no wizard to ask in, and Simplified Chinese elsewhere.
-func defaultLanguage(cx *core.Scope) string {
-	if idiom := cx.Env().Idiom(); idiom == core.IdiomPhone || idiom == core.IdiomTablet {
-		return ""
-	}
-	return "zh-Hans"
-}
-
 // The dedicated company launcher takes priority over a saved map or dialog.
 func (opts BootOptions) landing(saved string) (NavSection, func(*AppState)) {
 	if opts.LaunchStudio && opts.LaunchSession == nil {
@@ -1024,7 +1016,7 @@ func (h *HomeState) waitingCount() int {
 	return n + len(h.WaitingTerminals())
 }
 
-// WaitingCount returns the number of workspaces and terminals waiting on the user across reachable hosts, without materializing or sorting RankedWorkspace slices, and of the active host's workflow runs that wait for an approval (tracked).
+// WaitingCount returns the number of workspaces and terminals waiting on the user across reachable hosts, without materializing or sorting RankedWorkspace slices, and of the workflow runs on them that wait for an approval (tracked).
 func (h *HomeState) WaitingCount() int { return h.waitingCount() + h.app.automationsWaiting() }
 
 // HasWaiting reports whether at least one workspace on any reachable host, or a terminal, waits on the user (tracked).

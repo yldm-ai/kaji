@@ -154,7 +154,7 @@ func TestNodeWithoutAnImageGetsItsTools(t *testing.T) {
 		}
 		pass(time.Second)
 		onlyNode(t, m, protocol.CloudNodeReady)
-		if len(w.scripts) != 3 || !strings.Contains(w.scripts[1], ` install base go </dev/null`) || !strings.Contains(w.scripts[1], `sudo KAJI_SEED="$HOME"`) {
+		if len(w.scripts) != 4 || !strings.Contains(w.scripts[1], ` install base go </dev/null`) || !strings.Contains(w.scripts[1], `sudo KAJI_SEED="$HOME"`) {
 			t.Fatalf("%d scripts: %.200q", len(w.scripts), w.scripts)
 		}
 		if got := w.tokens[tokenName(n.ID)]; got != testAddress+" 50" {
@@ -249,7 +249,7 @@ func TestTokenProblems(t *testing.T) {
 			}
 			pass(time.Second)
 			onlyNode(t, m, protocol.CloudNodeReady)
-			if len(w.tokens) != 0 || len(w.scripts) != 2 {
+			if len(w.tokens) != 0 || len(w.scripts) != 3 {
 				t.Fatalf("tokens %v, %d scripts", w.tokens, len(w.scripts))
 			}
 		})

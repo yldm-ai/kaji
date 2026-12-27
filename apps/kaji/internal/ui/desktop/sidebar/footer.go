@@ -30,9 +30,6 @@ func sidebarFooter(cx *core.Scope, app *state.AppState, onDismiss func(), withSt
 		}
 	}
 	studioMark, studioTitle := studioIcon(app), func() string { return locales.NavStudio(cx) }
-	if app.Workbench() {
-		studioMark, studioTitle = lucide.ArrowUpRight, func() string { return "Kaji Studio" }
-	}
 	selectNav := func(sec state.NavSection) func() {
 		return func() {
 			app.ActiveNav.Set(sec)
@@ -62,21 +59,17 @@ func sidebarFooter(cx *core.Scope, app *state.AppState, onDismiss func(), withSt
 						return core.Style{Direction: core.Column}
 					},
 					Children: []core.Node{
-						core.Show{When: func() bool { return !app.Workbench() }, Then: func(cx *core.Scope) core.Node {
-							return core.Group{
-								shownTool(app, string(state.NavFleet), navItem(cx, app, narrow, "nav-fleet", lucide.LayoutGrid, func() string { return locales.NavFleet(cx) }, "nav.fleet",
-									func() bool { return app.ActiveNav.Get() == state.NavFleet }, selectNav(state.NavFleet))),
-								shownTool(app, string(state.NavAutomations), navItem(cx, app, narrow, "nav-automations", lucide.Timer, func() string { return locales.NavAutomations(cx) }, "",
-									func() bool { return app.ActiveNav.Get() == state.NavAutomations }, selectNav(state.NavAutomations))),
-							}
-						}},
+						shownTool(app, string(state.NavFleet), navItem(cx, app, narrow, "nav-fleet", lucide.LayoutGrid, func() string { return locales.NavFleet(cx) }, "nav.fleet",
+							func() bool { return app.ActiveNav.Get() == state.NavFleet }, selectNav(state.NavFleet))),
+						shownTool(app, string(state.NavAutomations), navItem(cx, app, narrow, "nav-automations", lucide.Timer, func() string { return locales.NavAutomations(cx) }, "",
+							func() bool { return app.ActiveNav.Get() == state.NavAutomations }, selectNav(state.NavAutomations))),
 						core.Show{When: app.OffersStudio, Then: func(cx *core.Scope) core.Node {
 							return shownTool(app, string(state.NavStudio), navItem(cx, app, narrow, "nav-studio", studioMark, studioTitle, "",
 								func() bool { return app.ActiveNav.Get() == state.NavStudio }, func() { app.OpenStudio(); dismiss() }))
 						}},
 						navItem(cx, app, narrow, "nav-settings", lucide.Settings, func() string { return locales.NavSettings(cx) }, "settings.open",
 							func() bool { return app.ActiveNav.Get() == state.NavSettings }, selectNav(state.NavSettings)),
-						moreMenu(cx, app, narrow, dismiss, app.Workbench()),
+						moreMenu(cx, app, narrow, dismiss, false),
 					},
 				}
 			}},
@@ -102,22 +95,31 @@ func navItem(cx *core.Scope, app *state.AppState, narrow func() bool, testID str
 	if shortcut != "" {
 		tip = shortcuts.Tooltip(cx, app, shortcut)
 	}
+	size := core.Points(15)
+	if app.Workbench() {
+		size = 18
+	}
 	button := motion.Button{
 		TestID:    testID,
 		LabelFunc: label,
 		OnPress:   func(core.PressEvent) { onPress() },
 		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(5, 8), CornerRadius: 7, MinWidth: core.Pt(0)},
 		StyleFunc: func() core.Style {
+			if app.Workbench() {
+				s := core.Style{Height: core.Pt(38), Width: core.Pt(38), CornerRadius: 10, JustifyContent: core.JustifyCenter, Color: colors.Muted(), Hover: &core.Style{Background: colors.Hover(), Color: colors.Text()}}
+				if selected() {
+					s.Background = colors.Now().Selection
+					s.Color = colors.Accent()
+				}
+				return s
+			}
 			if selected() {
 				return core.Style{Background: colors.Now().Selection, Color: colors.Text()}
-			}
-			if app.Workbench() {
-				return core.Style{Color: colors.Muted(), MinHeight: core.Pt(31)}
 			}
 			return core.Style{Color: colors.Muted()}
 		},
 		Children: []core.Node{
-			theme.Icon(icon, 15, theme.Inherited),
+			theme.Icon(icon, size, theme.Inherited),
 			core.Show{
 				When: func() bool { return !narrow() },
 				Then: func(cx *core.Scope) core.Node {

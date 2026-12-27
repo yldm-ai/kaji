@@ -239,20 +239,6 @@ func unbroken(command string) string {
 
 func isSpace(r rune) bool { return r == ' ' || r == '\t' || r == '\n' || r == '\r' }
 
-// containsCommaOption reports whether label appears as an exact element of the ", "-delimited string csv without allocating.
-func containsCommaOption(csv, label string) bool {
-	for {
-		idx := strings.Index(csv, ", ")
-		if idx < 0 {
-			return csv == label
-		}
-		if csv[:idx] == label {
-			return true
-		}
-		csv = csv[idx+2:]
-	}
-}
-
 // requestCard is a mounted RequestCard.
 type requestCard struct {
 	RequestCard
@@ -662,7 +648,7 @@ func (c *requestCard) question() []core.Node {
 		var rows []core.Node
 		for j, o := range item.Options {
 			on := func() bool {
-				return options == nil && containsCommaOption(c.App.QuestionAnswerOf(q).Picked[key], o.Label)
+				return options == nil && state.OptionPicked(item, c.App.QuestionAnswerOf(q).Picked[key], o.Label)
 			}
 			rows = append(rows, c.choice(fmt.Sprintf("%s-option-%d-%d", c.TestID, i, j), o, on, c.guarded(func() {
 				if options != nil {

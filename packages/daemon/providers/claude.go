@@ -227,6 +227,11 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 // claudeRootHint names the ways past Claude Code's refusal to skip permissions as root. Kaji does not set IS_SANDBOX itself: only the user knows whether the machine is disposable.
 const claudeRootHint = "Run the daemon as a non-root user or, in a disposable VM only, set IS_SANDBOX=1: `kaji run --env IS_SANDBOX=1` for one session, or `env` under `providers.claude` in config.yaml and `kaji daemon reload` for all."
 
+// claudeRefusesFullAccess reports whether Claude Code would refuse to skip permissions here, as it does for root outside a sandbox. env is what the provider's configuration adds.
+func claudeRefusesFullAccess(env map[string]string) bool {
+	return os.Geteuid() == 0 && cmp.Or(env["IS_SANDBOX"], os.Getenv("IS_SANDBOX")) == ""
+}
+
 // claudeExitError reports a Claude process that ended with msg, adding what to do when it refused full access because it runs as root. A refused --resume is a SessionLostError.
 func claudeExitError(msg string) error {
 	if strings.Contains(msg, claudeSessionMissing) {
@@ -449,8 +454,15 @@ func (c *ClaudeProvider) ListProviderSessions(ctx context.Context, cwd string) (
 
 // sessionTitle shortens the first prompt of a session to a title.
 func sessionTitle(prompt string) string {
-	if r := []rune(prompt); len(r) > 72 {
-		return string(r[:72]) + "…"
+	if len(prompt) <= 72 {
+		return prompt
+	}
+	count := 0
+	for idx := range prompt {
+		if count == 72 {
+			return prompt[:idx] + "…"
+		}
+		count++
 	}
 	return prompt
 }

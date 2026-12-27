@@ -15,9 +15,16 @@ func (c *controlPage) alert(cx *core.Scope, alert func() state.AutomationAlert, 
 	app := c.app
 	key, kind := alert().Key(), alert().Kind
 	tint := c.colors.Danger
+	offline := func() bool { return alert().Offline }
+	host := func() string {
+		if len(app.RemoteHosts()) == 0 {
+			return ""
+		}
+		return phone.HostLine(cx, app, alert().HostID, "", offline())
+	}
 	var end core.Node
 	if kind == state.AttentionFailed {
-		end = phone.IconButton{TestID: "control-alert-done-" + key, Icon: lucide.Check, Size: 20, Label: func() string { return locales.InboxMarkDone(cx) }, OnPress: func() { app.DismissAutomationAlert(core.Untracked(cx, alert)) }}
+		end = phone.IconButton{TestID: "control-alert-done-" + key, Icon: lucide.Check, Size: 20, Label: func() string { return locales.InboxMarkDone(cx) }, Disabled: offline, OnPress: func() { app.DismissAutomationAlert(core.Untracked(cx, alert)) }}
 	} else {
 		tint = c.colors.Waiting
 	}
@@ -28,9 +35,11 @@ func (c *controlPage) alert(cx *core.Scope, alert func() state.AutomationAlert, 
 			phone.Label(func() string { return alert().Text }, phone.TypeBody, c.colors.Muted, 3),
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween}, Children: []core.Node{
 				phone.Label(func() string {
-					return phone.Spoken(theme.AttentionLabel(cx, kind), uiworkspace.MessageWhen(cx, alert().At))
-				}, phone.TypeMeta, c.colors.Faint, 1),
-				phone.TextAction(cx, "control-alert-open-"+key, func() string { return locales.ShellOpen(cx) }, func() { app.OpenAutomationAlert(core.Untracked(cx, alert)) }),
+					return phone.Spoken(theme.AttentionLabel(cx, kind), uiworkspace.MessageWhen(cx, alert().At), host())
+				}, phone.TypeMeta.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), c.colors.Faint, 1),
+				core.Show{When: func() bool { return !offline() }, Then: func(cx *core.Scope) core.Node {
+					return phone.TextAction(cx, "control-alert-open-"+key, func() string { return locales.ShellOpen(cx) }, func() { app.OpenAutomationAlert(core.Untracked(cx, alert)) })
+				}},
 			}},
 		},
 	}

@@ -613,10 +613,14 @@ func (s *claudeSession) terminate(waitErr error) {
 	s.published = nil
 	reporter := s.reporter
 	var events []SubagentEvent
+	ended := protocol.ProviderSubagentFailed
+	if closing {
+		ended = protocol.ProviderSubagentCanceled
+	}
 	for id, st := range s.subagents {
 		if st.status == protocol.ProviderSubagentRunning {
-			st.status = protocol.ProviderSubagentFailed
-			events = append(events, SubagentEvent{Type: SubagentUpsert, ID: id, Status: protocol.ProviderSubagentFailed})
+			st.status = ended
+			events = append(events, SubagentEvent{Type: SubagentUpsert, ID: id, Status: ended})
 		}
 	}
 	close(s.bgChanged)

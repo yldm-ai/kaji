@@ -416,7 +416,7 @@ func (m *Manager) PauseSwarmTask(ctx context.Context, sub store.FinishSubscripti
 			return false
 		}
 		// After an error nobody knows whether the host heard it. The watcher sees the turn end, or forgets the pause when it goes on.
-		_ = hosts.Call(ctx, r.ServerID, protocol.MsgAbortSessionReq, map[string]string{"sessionId": r.SessionID}, nil)
+		_ = hosts.Call(ctx, r.ServerID, protocol.MsgAbortSessionReq, protocol.SessionAbortRequest{SessionID: r.SessionID, TurnOnly: true}, nil)
 		return true
 	}
 	la, ok := m.lookup(sub.ChildSessionID)

@@ -4,6 +4,7 @@ package session
 
 import (
 	"context"
+	"log"
 	"slices"
 	"time"
 
@@ -248,7 +249,7 @@ func (m *Manager) EndSwarm(swarmID string) error {
 				go func() {
 					ctx, cancel := context.WithTimeout(context.Background(), remoteWait)
 					defer cancel()
-					_ = hosts.Call(ctx, r.ServerID, protocol.MsgAbortSessionReq, map[string]string{"sessionId": r.SessionID}, nil)
+					_ = hosts.Call(ctx, r.ServerID, protocol.MsgAbortSessionReq, protocol.SessionAbortRequest{SessionID: r.SessionID}, nil)
 				}()
 			}
 		}
@@ -300,7 +301,7 @@ func (m *Manager) dropForBudget(sub store.FinishSubscription, stop *protocol.Tur
 	}()
 }
 
-// stopSwarmWorker stops the turn of a worker of this daemon, whose end then ends its task. A worker between two turns, which waits for a lock or for subagents of its own, ends at once.
+// stopSwarmWorker stops a worker of this daemon with everything it started, as its host does with one elsewhere. The end of its turn then ends its task. A worker between two turns, which waits for a lock or for subagents of its own, ends at once.
 func (m *Manager) stopSwarmWorker(sub store.FinishSubscription, stop protocol.TurnLimit, at time.Time) {
 	la, ok := m.lookup(sub.ChildSessionID)
 	if !ok {
@@ -309,6 +310,10 @@ func (m *Manager) stopSwarmWorker(sub store.FinishSubscription, stop protocol.Tu
 	la.mu.Lock()
 	snap, between := la.snap, la.handover != nil
 	la.mu.Unlock()
+	m.holdStopped(snap.ID, nil)
+	if _, err := m.stopStarted(snap.ID, snap.ID, "", map[string]bool{snap.ID: true}); err != nil {
+		log.Printf("session %s: stop what it started for its swarm: %v", snap.ID, err)
+	}
 	if snap.ActiveTurnID != "" && stop.Kind == protocol.LimitSwarmEnded {
 		// The same as if the user had stopped each worker, which leaves no limit in its conversation.
 		_ = m.Abort(snap.ID)
