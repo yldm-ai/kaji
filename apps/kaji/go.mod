@@ -17,7 +17,7 @@ require (
 	github.com/kardianos/xls v0.1.0
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261227092902-1fc0a9fe462f
+	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261227091132-92011e41aa5b // carries nsgo-dev/nsgo#6534, which studioapp needs on macOS and NSGo's main does not have yet
 	github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261227074329-3865bde18295
 	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261226231535-c1a4f41f8e6b
 	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227091926-92de2ac18764
