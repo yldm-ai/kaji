@@ -193,11 +193,11 @@ func hashRowLanes(r *protocol.TimelineRow) (uint64, uint64) {
 	}
 	rare := uint64(len(it.Title)) | uint64(len(it.VisualID)) | uint64(len(it.ErrorCode)) | uint64(len(it.Interrupted)) |
 		uint64(uintptr(unsafe.Pointer(it.Goal))) | uint64(uintptr(unsafe.Pointer(it.Compaction))) | uint64(uintptr(unsafe.Pointer(it.Restack))) |
-		uint64(uintptr(unsafe.Pointer(it.Handover))) | uint64(uintptr(unsafe.Pointer(it.Retry))) | uint64(uintptr(unsafe.Pointer(it.Limit))) | uint64(uintptr(unsafe.Pointer(it.Repeat)))
+		uint64(uintptr(unsafe.Pointer(it.Handover))) | uint64(uintptr(unsafe.Pointer(it.Retry))) | uint64(uintptr(unsafe.Pointer(it.Limit))) | uint64(uintptr(unsafe.Pointer(it.Repeat))) | uint64(uintptr(unsafe.Pointer(it.Asked)))
 	if rare != 0 {
 		y ^= strSig(it.Title) ^ (strSig(it.VisualID) << 5) ^ (strSig(it.ErrorCode) << 17) ^ (strSig(it.Interrupted) << 29)
 		y ^= uint64(uintptr(unsafe.Pointer(it.Goal))) ^ uint64(uintptr(unsafe.Pointer(it.Compaction))) ^ uint64(uintptr(unsafe.Pointer(it.Restack)))
-		y ^= uint64(uintptr(unsafe.Pointer(it.Handover))) ^ uint64(uintptr(unsafe.Pointer(it.Retry))) ^ uint64(uintptr(unsafe.Pointer(it.Limit))) ^ uint64(uintptr(unsafe.Pointer(it.Repeat)))
+		y ^= uint64(uintptr(unsafe.Pointer(it.Handover))) ^ uint64(uintptr(unsafe.Pointer(it.Retry))) ^ uint64(uintptr(unsafe.Pointer(it.Limit))) ^ uint64(uintptr(unsafe.Pointer(it.Repeat))) ^ uint64(uintptr(unsafe.Pointer(it.Asked)))
 	}
 	return x, y
 }

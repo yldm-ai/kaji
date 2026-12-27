@@ -62,21 +62,29 @@ func (m *Manager) coversLocked(pool protocol.CloudPool, spec protocol.CloudNodeS
 	return b.admitsNode(pool, spec, price), nil
 }
 
-// poolStatus needs m.mu.
+// poolStatus needs m.mu (read or write).
 func (m *Manager) poolStatus() protocol.CloudPoolStatus {
 	pool := m.o.Pool()
+	now := time.Now()
+	if !pool.Enabled {
+		return protocol.CloudPoolStatus{Enabled: pool.Enabled, Provider: pool.Provider, DailyAlertUSD: pool.DailyAlertUSD, HourlyCapUSD: pool.HourlyCapUSD}
+	}
+	b, err := m.budgetLocked(pool.Provider, now)
+	return m.poolStatusWithBudget(pool, b, err, now)
+}
+
+func (m *Manager) poolStatusWithBudget(pool protocol.CloudPool, b budget, spendErr error, now time.Time) protocol.CloudPoolStatus {
 	st := protocol.CloudPoolStatus{Enabled: pool.Enabled, Provider: pool.Provider, DailyAlertUSD: pool.DailyAlertUSD, HourlyCapUSD: pool.HourlyCapUSD}
 	if !pool.Enabled {
 		return st
 	}
-	b, err := m.budgetLocked(pool.Provider, time.Now())
-	if err != nil {
-		st.Blocked = err.Error()
+	if spendErr != nil {
+		st.Blocked = spendErr.Error()
 		return st
 	}
 	spec := protocol.CloudNodeSpec{Provider: pool.Provider, DiskGB: pool.DiskGB}
 	price := protocol.CloudPrice{Known: true, Hourly: pool.Types[pool.DefaultType], Currency: usd}
-	if st.Blocked = b.admitsNode(pool, spec, price); st.Blocked == "" && time.Now().Before(m.growAfter) {
+	if st.Blocked = b.admitsNode(pool, spec, price); st.Blocked == "" && now.Before(m.growAfter) {
 		st.Blocked = m.growWhy
 	}
 	return st

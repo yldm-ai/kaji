@@ -61,7 +61,7 @@ func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node 
 				TestID: "screen-usage",
 				Style:  core.Style{Gap: 16, Width: core.Pct(100)},
 				Children: []core.Node{
-					shellkit.MissionHeading("resource-ledger", lucide.Gauge, func() string { return locales.CampusEnergy(cx) }, func() string {
+					shellkit.Heading(cx, app, "resource-ledger", lucide.Gauge, func() string { return locales.CampusEnergy(cx) }, func() string {
 						label := locales.UsageTabQuotas(cx)
 						switch tab.Get() {
 						case state.UsageTabResources:

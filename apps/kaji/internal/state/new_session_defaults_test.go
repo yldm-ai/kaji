@@ -92,6 +92,28 @@ func TestOnboardingAgentPreferences(t *testing.T) {
 	}
 }
 
+// "Default" on Home leaves the model to the agent, for the sessions after it too, and a model takes its own thinking level along.
+func TestHomeGoesBackToTheDefaultModel(t *testing.T) {
+	s := newComposerTestState(mapBackend{})
+	h := &HomeState{app: s, Config: core.NewSignalFunc(s.Scope, protocol.SessionConfig{}, nil)}
+	s.Chat.remember("codex", "small", "plan", "low")
+	s.Chat.remember("codex", "large", "plan", "high")
+	h.SetProvider("codex")
+	h.SetModel("small")
+	if got := h.Config.Get(); got.Model != "small" || got.ThinkingOption != "low" {
+		t.Fatalf("the model comes with %+v", got)
+	}
+	if got := s.NewSessionConfig("codex").Model; got != "large" {
+		t.Fatalf("looking at a model changed the saved one to %q", got)
+	}
+	h.SetModel("")
+	for name, got := range map[string]protocol.SessionConfig{"this session": h.Config.Get(), "the next one": s.NewSessionConfig("codex")} {
+		if got.Model != "" || got.ThinkingOption != "" || got.Mode != "plan" {
+			t.Errorf("%s has %+v", name, got)
+		}
+	}
+}
+
 func TestProjectWorktreePreference(t *testing.T) {
 	backend := mapBackend{}
 	s := newComposerTestState(backend)

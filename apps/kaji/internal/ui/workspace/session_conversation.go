@@ -58,6 +58,51 @@ func (h heldTurns) holds(id string, host, last int64) bool {
 	return h.session != "" && h.session == id && (host > h.last || h.running && last >= h.last)
 }
 
+// findPause is how long the reader stops typing before find reads older pages for what they typed.
+const findPause = 400 * time.Millisecond
+
+// findFurther reads older pages of the history while find has a query that nothing loaded matches, until something does or the history ends. A page that did not arrive is not asked for again until the query changes.
+func (c *SessionConversation) findFurther(cx *core.Scope) {
+	search := c.Conv.Search()
+	var stop func() bool
+	var last, asked string
+	cx.Effect(func() {
+		id, query, v := c.SessionID(), strings.TrimSpace(search.Query()), c.View.Get()
+		none := query != "" && c.Conv.SearchOpen() && search.Count() == 0 && v != nil && v.HasOlder.Get() && !v.LoadingOlder.Get()
+		rows := c.Timeline.Get()
+		if stop != nil {
+			stop()
+			stop = nil
+		}
+		if !none || len(rows) == 0 {
+			return
+		}
+		// What asked says of the last page: the session, the query and where the history began.
+		now := id + "/" + strconv.FormatInt(rows[0].Sequence, 10) + "/" + query
+		if now == asked {
+			return
+		}
+		// The rows of the page before have to show first, as find counts what shows.
+		wait := 50 * time.Millisecond
+		if query != last {
+			wait = findPause
+		}
+		stop = cx.AfterFunc(wait, func() {
+			if search.Count() > 0 {
+				return
+			}
+			last, asked = query, now
+			c.App.LoadOlderTimeline(id)
+		})
+	})
+}
+
+// FindingFurther reports whether find is reading older pages for its query (tracked).
+func (c *SessionConversation) FindingFurther() bool {
+	v := c.View.Get()
+	return v != nil && c.Conv.Search().Count() == 0 && v.LoadingOlder.Get()
+}
+
 func NewSessionConversation(cx *core.Scope, app *state.AppState, sessionID func() string, conv *chat.ConversationState) *SessionConversation {
 	c := &SessionConversation{
 		App:           app,
@@ -136,6 +181,7 @@ func NewSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 		c.held.Set(held)
 	})
 	c.Reading = newReadingPlace(cx, c)
+	c.findFurther(cx)
 	var (
 		prevPrompts       []protocol.TimelineRow
 		prevPromptSession string

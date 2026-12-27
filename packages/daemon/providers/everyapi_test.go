@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -26,6 +27,9 @@ case $tool in
 claude) exec claude "$@";;
 codex) exec codex --profile everyapi-codex-1 --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust "$@";;
 antigravity) exec agy --model m --dangerously-skip-permissions "$@";;
+pi)
+  for a in "$@"; do [ "$a" = --model ] && { echo "Error: cannot be selected through pi's native flags" >&2; exit 1; }; done
+  exec pi "$@";;
 esac
 `
 
@@ -151,6 +155,9 @@ func TestEveryAPIRegistrationAndReadiness(t *testing.T) {
 	pp, _ := r.profile(protocol.EveryAPIClaudeProviderID)
 	if list, err := pp.ListProviderSessions(context.Background(), ""); err != nil || list != nil {
 		t.Errorf("sessions = %v, %v", list, err)
+	}
+	if got := r.SessionLister(protocol.EveryAPIClaudeProviderID); got != "claude" {
+		t.Errorf("its sessions are listed by %q", got)
 	}
 	if bin, prefix, ok := pp.resolvedBinary(); !ok || prefix != nil || bin != filepath.Join(dir, "claude") {
 		t.Errorf("update target = %s %v", bin, prefix)
@@ -279,6 +286,7 @@ func TestEveryAPILauncherFailureIsReported(t *testing.T) {
 	fakeTool(t, dir, "claude", "claude")
 	fakeTool(t, dir, "codex", "codex-app-server")
 	fakeTool(t, dir, "agy", "acp")
+	fakeTool(t, dir, "pi", "pi")
 	t.Setenv("FAKE_SIGNED_OUT", "1")
 	r := everyAPIRegistry(t, nil)
 	for _, e := range everyAPIProfiles {
@@ -304,6 +312,53 @@ func TestEveryAPIAntigravityAuthenticates(t *testing.T) {
 	sink := newRecordingSink()
 	if _, err := pp.RunTurn(context.Background(), TurnRequest{Cwd: t.TempDir(), Prompt: "hi"}, sink); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestEveryAPIPiTurn(t *testing.T) {
+	dir := useEveryAPI(t, true)
+	sessions := t.TempDir()
+	t.Setenv("PI_CODING_AGENT_SESSION_DIR", sessions)
+	helper := writeHelperWrapper(t, "pi")
+	out := filepath.Join(dir, "pi.args")
+	writeScript(t, filepath.Join(dir, "pi"), "#!/bin/sh\nprintf '%s\\n' \"model=$EVERYAPI_PI_MODEL\" \"$@\" > '"+out+"'\nexec '"+helper+"' \"$@\"\n")
+	p, _ := everyAPIRegistry(t, nil).Get(protocol.EveryAPIPiProviderID)
+	for model, want := range map[string]string{"": "", "default": "", "deepseek-v4.1-flash": "deepseek-v4.1-flash", "everyapi/deepseek-v4.1-flash": "deepseek-v4.1-flash"} {
+		sink := newRecordingSink()
+		res, err := p.RunTurn(context.Background(), TurnRequest{Cwd: t.TempDir(), Prompt: "hi", Model: model}, sink)
+		if err != nil {
+			t.Fatalf("%q: %v", model, err)
+		}
+		if res.Persistence == nil || res.Persistence.Provider != protocol.EveryAPIPiProviderID || strings.Contains(sink.assistant, "Launching") {
+			t.Errorf("%q: persistence=%+v text=%q", model, res.Persistence, sink.assistant)
+		}
+		if got := readArgs(t, out); !slices.Equal(got, []string{"model=" + want, "--mode", "rpc", "--session-dir", sessions}) {
+			t.Errorf("%q: pi got %q", model, got)
+		}
+	}
+	gone := &protocol.SessionPersistenceHandle{ProviderSessionID: filepath.Join(sessions, "gone.jsonl")}
+	var lost *SessionLostError
+	if _, err := p.RunTurn(context.Background(), TurnRequest{Cwd: t.TempDir(), Prompt: "hi", Resume: gone}, newRecordingSink()); !errors.As(err, &lost) {
+		t.Errorf("a missing session file: %v", err)
+	}
+}
+
+// Pi finds the keys of other services in the environment; a session through EveryAPI must not be offered their models.
+func TestEveryAPIPiCatalogHasOnlyItsOwnModels(t *testing.T) {
+	dir := useEveryAPI(t, true)
+	writeScript(t, filepath.Join(dir, "pi"), `#!/bin/sh
+while read -r line; do
+  id=$(printf '%s' "$line" | sed 's/.*"id":"\([^"]*\)".*/\1/')
+  case $line in
+  *get_available_models*) echo '{"id":"'$id'","type":"response","success":true,"data":{"models":[{"provider":"anthropic","id":"claude-opus-5-5"},{"provider":"everyapi","id":"deepseek-v4-flash"},{"provider":"everyapi","id":"deepseek-v4.1-flash"}]}}';;
+  *get_state*) echo '{"id":"'$id'","type":"response","success":true,"data":{"model":{"provider":"everyapi","id":"deepseek-v4.1-flash"}}}';;
+  esac
+done
+`)
+	pp, _ := everyAPIRegistry(t, nil).profile(protocol.EveryAPIPiProviderID)
+	cat, err := pp.base.(CatalogProvider).FetchCatalog(context.Background(), pp.launch)
+	if err != nil || len(cat.Models) != 2 || cat.Models[0].ID != "deepseek-v4-flash" || cat.Models[1].ID != "deepseek-v4.1-flash" || !cat.Models[1].IsDefault {
+		t.Fatalf("catalog = %+v, %v", cat.Models, err)
 	}
 }
 
@@ -341,6 +396,7 @@ func TestEveryAPIToolDetection(t *testing.T) {
 		"/opt/bin/everyapi use --group codex claude --":    "claude",
 		"everyapi --account work use codex --model gpt --": "codex",
 		"everyapi.exe use --transparent=false agy -- acp":  "antigravity",
+		"everyapi use pi --":                               "pi",
 		"everyapi use hermes":                              "",
 		"everyapi use -- claude":                           "",
 		"everyapi docs":                                    "",
@@ -379,5 +435,53 @@ func TestEveryAPIShimScript(t *testing.T) {
 	name, body = everyAPIShimScript("windows", []string{`C:\Kaji App\kaji.exe`, EveryAPIShimCommand, `C:\shims`, "agy"})
 	if name != "agy.cmd" || body != "@\"C:\\Kaji App\\kaji.exe\" \"_everyapi-shim\" \"C:\\shims\" \"agy\" %*\r\n" {
 		t.Errorf("%s: %q", name, body)
+	}
+}
+
+// otherCodex is a program called codex that is not the Codex CLI and refuses whatever it is asked.
+const otherCodex = "#!/bin/sh\necho 'Error: OPENAI_API_KEY environment variable not set'\nexit 1\n"
+
+// preparingEveryAPI reads the models of Codex before it starts it, as the real CLI does, and hides what went wrong there.
+const preparingEveryAPI = `#!/bin/sh
+shift 3
+codex debug models --bundled >/dev/null 2>&1 || { echo "Error: prepare codex: read bundled Codex model metadata: exit status $?" >&2; exit 1; }
+exec codex --profile everyapi-codex-1 "$@"
+`
+
+func TestEveryAPIStartsTheCodexThatIsCodex(t *testing.T) {
+	dir := useEveryAPI(t, false)
+	other := t.TempDir()
+	t.Setenv("PATH", other+string(os.PathListSeparator)+os.Getenv("PATH"))
+	writeScript(t, filepath.Join(dir, "everyapi"), preparingEveryAPI)
+	writeScript(t, filepath.Join(other, "codex"), otherCodex)
+	r := everyAPIRegistry(t, nil)
+	p, _ := r.Get(protocol.EveryAPICodexProviderID)
+	turn := func() (string, error) {
+		sink := newRecordingSink()
+		_, err := p.RunTurn(context.Background(), TurnRequest{
+			Cwd: t.TempDir(), Prompt: "hi",
+			AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+				return protocol.PermissionAllowAlways, nil
+			},
+			AskQuestion: func(_ context.Context, req protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+				return protocol.QuestionAnswerRequest{QuestionID: req.ID, Approved: true, Answers: map[string]string{"Target": "Staging"}}, nil
+			},
+		}, sink)
+		return sink.assistant, err
+	}
+
+	_, err := turn()
+	if err == nil || !strings.Contains(err.Error(), "prepare codex:") || !strings.Contains(err.Error(), filepath.Join(other, "codex")) || !strings.Contains(err.Error(), "OPENAI_API_KEY") {
+		t.Fatalf("with the other program alone: %v", err)
+	}
+
+	helper := writeHelperWrapper(t, "codex-app-server")
+	writeScript(t, filepath.Join(dir, "codex"), "#!/bin/sh\ncase $1 in\n--version) echo codex-cli 0.180.0;;\ndebug) echo '{}';;\n*) exec '"+helper+"' \"$@\";;\nesac\n")
+	if text, err := turn(); err != nil || !strings.HasPrefix(text, "codex-app-ok") {
+		t.Fatalf("with Codex behind the other program: %q, %v", text, err)
+	}
+	pp, _ := r.profile(protocol.EveryAPICodexProviderID)
+	if bin, _, ok := pp.resolvedBinary(); !ok || bin != filepath.Join(dir, "codex") {
+		t.Errorf("update target = %s", bin)
 	}
 }

@@ -75,6 +75,7 @@ func getCanvas(width, height int) (*image.RGBA, *[]byte) {
 		bp = &s
 	} else {
 		*bp = (*bp)[:need]
+		clear(*bp) // frames of different sizes leave parts uncovered, which would show the capture before this one
 	}
 	return &image.RGBA{
 		Pix:    *bp,
@@ -121,6 +122,7 @@ func getCanvasNRGBA(width, height int) (*image.NRGBA, *[]byte) {
 		bp = &s
 	} else {
 		*bp = (*bp)[:need]
+		clear(*bp) // frames of different sizes leave parts uncovered, which would show the capture before this one
 	}
 	return &image.NRGBA{
 		Pix:    *bp,

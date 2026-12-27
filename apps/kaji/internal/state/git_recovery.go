@@ -41,6 +41,8 @@ type GitFailure struct {
 	ConflictFiles   []string
 	// Paused marks conflicts git is still stopped on in the checkout (from the checkout status); otherwise Kaji aborted the merge and the session redoes it.
 	Paused bool
+	// sent marks a failure handed to a session: the card hides it, and shows it again when the message is refused.
+	sent bool
 }
 
 // GitRecoveryState holds, per checkout, the failure the recovery card offers to a session and the checkout operations in flight, plus the user's extra instruction and target.
@@ -159,7 +161,10 @@ func (g *GitRecoveryState) Active() *GitFailure {
 	if hasConflict && st.Cwd == ws.Cwd {
 		return &GitFailure{Kind: GitRecoveryConflict, WorkspaceID: ws.ID, Cwd: ws.Cwd, Branch: st.Branch, Operation: st.Operation, ConflictFiles: st.ConflictFiles, Paused: true}
 	}
-	return failures[g.app.CheckoutID()]
+	if f := failures[g.app.CheckoutID()]; f != nil && !f.sent {
+		return f
+	}
+	return nil
 }
 
 // CanSend reports whether the active failure can go to a session now: no checkout operation is running and, for conflicts, unresolved files remain.
@@ -212,7 +217,7 @@ func (g *GitRecoveryState) EffectiveTarget() string {
 	return GitRecoveryNewSession
 }
 
-// Send hands the active failure to the target session, or to a new session of the workspace, and switches to the chat.
+// Send hands the active failure to the target session, or to a new session of the workspace, and switches to the chat. When the message is refused, the card has the failure and the instruction again.
 func (g *GitRecoveryState) Send() {
 	if !core.Untracked(g.app.Scope, g.CanSend) {
 		return
@@ -220,18 +225,30 @@ func (g *GitRecoveryState) Send() {
 	f := core.Untracked(g.app.Scope, g.Active)
 	target := core.Untracked(g.app.Scope, g.EffectiveTarget)
 	checkout := core.Untracked(g.app.Scope, g.app.CheckoutID)
-	prompt := BuildGitRecoveryPrompt(*f, g.Instruction.GetUntracked())
+	instruction := g.Instruction.GetUntracked()
+	prompt := BuildGitRecoveryPrompt(*f, instruction)
 	if target == GitRecoveryNewSession {
 		g.app.StartNewSessionDraft()
 	} else if target != g.app.SelectedSessionID.GetUntracked() {
 		g.app.SelectSession(target)
 	}
 	g.app.ActivePane.Set(PaneChat)
-	g.app.dispatchPrompt(prompt, nil, false, sendForeground)
+	sent := *f
+	sent.sent = true
 	if !f.Paused {
-		g.setFailure(checkout, nil)
+		g.setFailure(checkout, &sent)
 	}
 	g.Instruction.Set("")
+	g.app.dispatchPromptOr(prompt, nil, false, sendForeground, func() {
+		// A commit, push or merge started since has replaced the failure with its own outcome.
+		if !f.Paused && g.failures.GetUntracked()[checkout] == &sent {
+			g.setFailure(checkout, f)
+		}
+		// The instruction belongs to the card on screen, which is another checkout's once the user moved on.
+		if core.Untracked(g.app.Scope, g.app.CheckoutID) == checkout && g.Instruction.GetUntracked() == "" {
+			g.Instruction.Set(instruction)
+		}
+	})
 }
 
 // ---- prompt templates ----

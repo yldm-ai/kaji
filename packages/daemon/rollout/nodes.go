@@ -146,7 +146,7 @@ func (n sshNode) Roll(ctx context.Context, b Build, retry bool) Result {
 	return res
 }
 
-// undelivered is the result for a node that could not be told to roll, or whose answer got lost. The daemon there is healthy or being brought back by its load balancer, and the next try finds out which version runs.
+// undelivered is the result for a node that could not be told to roll, or whose answer got lost. The daemon there is healthy or being brought back by its service manager, and the next try finds out which version runs.
 func undelivered(err error) Result {
 	var be *sshtunnel.BootstrapError
 	if errors.As(err, &be) && be.Code == sshtunnel.ErrUnsupportedPlatform {

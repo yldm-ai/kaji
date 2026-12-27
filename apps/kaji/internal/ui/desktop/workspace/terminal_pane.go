@@ -119,7 +119,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, dockOwner string) core.No
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			// Terminal tabs toolbar
-			equipment(cx, state.PaneTerminal, instrumentOpen, toggleInstrument, core.View{
+			equipment(cx, app, state.PaneTerminal, instrumentOpen, toggleInstrument, core.View{
 				Style: core.Style{
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,

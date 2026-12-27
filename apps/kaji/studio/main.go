@@ -31,9 +31,10 @@ func main() {
 	if runtime.GOOS == "js" && debug.SetMemoryLimit(-1) > limit {
 		debug.SetMemoryLimit(limit)
 	}
+	importFromKaji()
 	nsgo.Run(func(app *core.Scope) {
 		uiserver.Start(app)
 		desktop.SetMainWindowFrame(app, state.SavedWindowFrame(app))
 		nsgo.SetMainView(app, Root)
-	}, nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.WindowTitleBar(core.TitleBarHidden, 0), nsgo.WindowConstraints(ade.WindowLimits))
+	}, nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.WindowTitleBar(core.TitleBarHidden, 0), nsgo.WindowConstraints(ade.StudioWindowLimits))
 }

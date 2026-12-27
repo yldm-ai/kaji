@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -69,18 +70,31 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 		}
 		return opts.ScopeID()
 	}
-	reload := func() { app.ListMcpServers(opts.Scope, scopeID(), listed.Set) }
+	// place is the computer and scope the section shows. The form and the answers of one do not belong to the next, and outlive a refresh of their own.
+	place := ""
+	reload := func() {
+		asked := place
+		app.ListMcpServers(opts.Scope, scopeID(), func(list []protocol.SharedMcpServer) {
+			if place == asked {
+				listed.Set(list)
+			}
+		})
+	}
 	cx.Effect(func() {
 		id := scopeID()
 		_ = app.ServerInfo.Get()
+		now := app.ActiveHostID.Get() + "/" + id
 		cx.Untrack(func() {
-			listed.Set(nil)
-			results.Set(map[string]state.McpOutcome{})
-			editing.Set(nil)
-			finding.Set(false)
-			find.reset()
+			if now != place {
+				place = now
+				listed.Set(nil)
+				results.Set(map[string]state.McpOutcome{})
+				editing.Set(nil)
+				finding.Set(false)
+				find.reset()
+			}
 			if opts.Scope == protocol.SecretScopeDaemon || id != "" {
-				app.ListMcpServers(opts.Scope, id, listed.Set)
+				reload()
 			}
 		})
 	})
@@ -94,7 +108,12 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 	}
 	test := func(srv protocol.SharedMcpServer) {
 		note(srv.Name, state.McpOutcome{})
-		app.TestMcpServer(srv, func(o state.McpOutcome) { note(srv.Name, o) })
+		asked := place
+		app.TestMcpServer(srv, func(o state.McpOutcome) {
+			if place == asked {
+				note(srv.Name, o)
+			}
+		})
 	}
 	// The browser of a phone cannot return to an address of the app.
 	phone := func() bool {
@@ -105,7 +124,11 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 	signIn := func(srv protocol.SharedMcpServer) {
 		// The browser may have been closed, so another press starts again.
 		giveUp()
+		asked := place
 		giveUp = app.SignInMcpServer(srv, func(o state.McpOutcome) {
+			if place != asked {
+				return
+			}
 			note(srv.Name, o)
 			reload()
 		})
@@ -132,6 +155,8 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 						return resultEntry{McpOutcome: r, tested: ok}
 					}, resultEntry.equal).Get
 					open := core.NewSignal(cx, false)
+					// deleting asks before the server and its sign-in are gone.
+					deleting := core.NewSignal(cx, false)
 					return motion.FormRow{
 						TestID:     opts.TestID + "-row-" + name,
 						Icon:       lucide.Cable,
@@ -140,6 +165,8 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 						DetailFunc: func() string {
 							e := outcome()
 							switch {
+							case !e.tested && item().Problem != "":
+								return problemText(cx, item())
 							case !e.tested:
 								return state.McpTarget(item().Config)
 							case e.Text == "":
@@ -178,7 +205,7 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 											},
 										},
 										core.Show{
-											When: func() bool { e := outcome(); return e.tested && e.Text != "" },
+											When: func() bool { e := outcome(); return e.tested && e.Text != "" || !e.tested && item().Problem != "" },
 											Then: func(cx *core.Scope) core.Node {
 												return theme.Icon(func() *core.SVG {
 													if !outcome().OK {
@@ -194,7 +221,10 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 											},
 										},
 										core.Show{
-											When: func() bool { return outcome().NeedsSignIn && !phone() },
+											When: func() bool {
+												e := outcome()
+												return (e.NeedsSignIn || !e.tested && item().SignInOver) && !phone()
+											},
 											Then: func(cx *core.Scope) core.Node {
 												return motion.Action{
 													TestID:   opts.TestID + "-sign-in-" + name,
@@ -222,8 +252,11 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 													Size:      24,
 													LabelFunc: func() string { return locales.McpSignOut(cx) },
 													OnPress: func() {
-														srv := item()
+														srv, asked := item(), place
 														app.SignOutMcpServer(srv, func() {
+															if place != asked {
+																return
+															}
 															reload()
 															test(srv)
 														})
@@ -238,12 +271,35 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 											LabelFunc: func() string { return locales.McpEdit(cx) },
 											OnPress:   func() { editing.Set(&draft{srv: item()}) },
 										},
-										motion.IconButton{
-											TestID:    opts.TestID + "-delete-" + name,
-											Icon:      lucide.Trash,
-											Size:      24,
-											LabelFunc: func() string { return locales.ActionDelete(cx) },
-											OnPress:   func() { app.DeleteMcpServer(item(), reload) },
+										core.Show{
+											When: deleting.Get,
+											Then: func(cx *core.Scope) core.Node {
+												return core.Group{
+													motion.Action{
+														TestID:   opts.TestID + "-delete-confirm-" + name,
+														TextFunc: func() string { return locales.StudioConfirmDelete(cx) },
+														Variant:  ui.ButtonDanger,
+														Size:     ui.SizeSmall,
+														OnPress:  func() { app.DeleteMcpServer(item(), reload) },
+													},
+													motion.IconButton{
+														TestID:    opts.TestID + "-delete-cancel-" + name,
+														Icon:      lucide.X,
+														Size:      24,
+														LabelFunc: func() string { return locales.ActionCancel(cx) },
+														OnPress:   func() { deleting.Set(false) },
+													},
+												}
+											},
+											Else: func(cx *core.Scope) core.Node {
+												return motion.IconButton{
+													TestID:    opts.TestID + "-delete-" + name,
+													Icon:      lucide.Trash,
+													Size:      24,
+													LabelFunc: func() string { return locales.ActionDelete(cx) },
+													OnPress:   func() { deleting.Set(true) },
+												}
+											},
 										},
 										motion.Switch{
 											TestID:    opts.TestID + "-on-" + name,
@@ -262,7 +318,11 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 					}
 				}),
 			core.Dynamic(func(cx *core.Scope) core.Node {
+				sent := place
 				saved := func(s protocol.SharedMcpServer) {
+					if place != sent {
+						return
+					}
 					editing.Set(nil)
 					finding.Set(false)
 					find.reset()
@@ -272,8 +332,10 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 					}
 				}
 				if d := editing.Get(); d != nil {
-					return form(cx, opts.TestID, *d, func() { editing.Set(nil) }, func(s protocol.SharedMcpServer) {
-						app.SaveMcpServer(s, func() { saved(s) })
+					return form(cx, opts.TestID, *d, func() { editing.Set(nil) }, func(list ...protocol.SharedMcpServer) {
+						for _, s := range list {
+							app.SaveMcpServer(s, func() { saved(s) })
+						}
 					}, func(s protocol.SharedMcpServer, text state.McpDraft, values map[string]string) error {
 						return app.AddMcpServer(s, text, *d.setup, values, saved)
 					})
@@ -315,14 +377,22 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 	}
 }
 
+// problemText is why sessions get no tools from s, in the app's language where the daemon's answer has a name for it.
+func problemText(cx *core.Scope, s protocol.SharedMcpServer) string {
+	if s.SignInOver {
+		return locales.McpSignInOver(cx)
+	}
+	return s.Problem
+}
+
 // draft is what the form works on. setup is set while it adds a server of the directory.
 type draft struct {
 	srv   protocol.SharedMcpServer
 	setup *state.McpSetup
 }
 
-// form adds a server or changes one, whose name then stays: the command or URL on one line, its variables or headers below. For a server of the directory it also says who published it and asks for the values it needs, and add saves it.
-func form(cx *core.Scope, testID string, d draft, cancel func(), save func(protocol.SharedMcpServer), add func(protocol.SharedMcpServer, state.McpDraft, map[string]string) error) core.Node {
+// form adds a server or changes one, whose name then stays: the command or URL on one line, its variables or headers below. For a server of the directory it also says who published it and asks for the values it needs, and add saves it. The servers of a pasted mcpServers object fill the form, or are saved together when there are several.
+func form(cx *core.Scope, testID string, d draft, cancel func(), save func(...protocol.SharedMcpServer), add func(protocol.SharedMcpServer, state.McpDraft, map[string]string) error) core.Node {
 	colors := ui.ColorsOf(cx)
 	srv, setup := d.srv, d.setup
 	adding := setup != nil || srv.Name == ""
@@ -341,8 +411,55 @@ func form(cx *core.Scope, testID string, d draft, cancel func(), save func(proto
 	changed := func(s *core.Signal[string]) func(string) {
 		return func(v string) { s.Set(v); problem.Set("") }
 	}
+	// pasted are the servers of an mcpServers object in the target field when it has several.
+	pasted := core.NewSignalFunc(cx, map[string]protocol.McpServerConfig(nil), nil)
+	setTarget := func(v string) {
+		changed(target)(v)
+		if len(pasted.GetUntracked()) > 0 {
+			name.Set("")
+			pasted.Set(nil)
+		}
+		if !adding || setup != nil || !strings.HasPrefix(strings.TrimSpace(v), "{") {
+			return
+		}
+		servers, ok, err := protocol.ParseMcpServers([]byte(v))
+		if !ok {
+			return
+		}
+		if err != nil {
+			problem.Set(err.Error())
+			return
+		}
+		names := slices.Sorted(maps.Keys(servers))
+		switch len(names) {
+		case 0:
+		case 1:
+			srv.Config = servers[names[0]]
+			text := state.McpDraftOf(srv.Config)
+			name.Set(names[0])
+			target.Set(text.Target)
+			values.Set(text.Values)
+		default:
+			name.Set(strings.Join(names, ", "))
+			pasted.Set(servers)
+		}
+	}
 	isURL := core.NewMemo(cx, func() bool { return state.McpDraft{Target: target.Get()}.IsURL() }).Get
 	submit := func() {
+		if servers := pasted.GetUntracked(); len(servers) > 0 {
+			var list []protocol.SharedMcpServer
+			for _, n := range slices.Sorted(maps.Keys(servers)) {
+				if !protocol.ValidMcpServerName(n) {
+					problem.Set(n + ": " + locales.McpNameHint(cx))
+					return
+				}
+				next := srv
+				next.Name, next.Config = n, servers[n]
+				list = append(list, next)
+			}
+			save(list...)
+			return
+		}
 		n := name.GetUntracked()
 		if !protocol.ValidMcpServerName(n) {
 			problem.Set(locales.McpNameHint(cx))
@@ -380,6 +497,12 @@ func form(cx *core.Scope, testID string, d draft, cancel func(), save func(proto
 			Children: []core.Node{theme.Textf(title, 12, ui.Medium, colors.Muted), control},
 		}
 	}
+	targetTitle := func() string {
+		if adding && setup == nil {
+			return locales.McpTargetOrJSON(cx)
+		}
+		return locales.McpTarget(cx)
+	}
 	valuesTitle := func() string {
 		if isURL() {
 			return locales.McpHeaders(cx)
@@ -408,24 +531,24 @@ func form(cx *core.Scope, testID string, d draft, cancel func(), save func(proto
 				TestID:         testID + "-name",
 				Value:          name.Get,
 				OnChange:       changed(name),
-				Disabled:       func() bool { return !adding },
+				Disabled:       func() bool { return !adding || len(pasted.Get()) > 0 },
 				AutoFocus:      adding,
 				NoAutoCorrect:  true,
 				AutoCapitalize: core.AutoCapitalizeNone,
 				Placeholder:    "docs",
 				LabelFunc:      func() string { return locales.McpName(cx) },
 			}),
-			field(func() string { return locales.McpTarget(cx) }, motion.Input{
+			field(targetTitle, motion.Input{
 				TestID:         testID + "-target",
 				Value:          target.Get,
-				OnChange:       changed(target),
+				OnChange:       setTarget,
 				OnSubmit:       func(string) { submit() },
 				AutoFocus:      !adding,
 				NoAutoCorrect:  true,
 				AutoCapitalize: core.AutoCapitalizeNone,
 				Style:          core.Style{FontFamily: ui.Mono},
 				Placeholder:    "https://example.com/mcp",
-				LabelFunc:      func() string { return locales.McpTarget(cx) },
+				LabelFunc:      targetTitle,
 			}),
 			field(valuesTitle, motion.Input{
 				TestID:         testID + "-values",

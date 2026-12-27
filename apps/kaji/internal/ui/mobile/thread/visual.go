@@ -14,9 +14,15 @@ import (
 )
 
 // visual is visualTimelineCard on a phone: the page under its title, which opens it in a sheet with the actions.
-func (t *phoneThread) visual(cx *core.Scope, item protocol.TimelineItem) core.Node {
-	colors, v := t.colors, workspace.NewVisual(cx, t.App, item)
+func (t *phoneThread) visual(cx *core.Scope, row protocol.TimelineRow) core.Node {
+	item := row.Item
+	colors, v := t.colors, workspace.NewVisual(cx, t.App, row)
 	expanded := core.NewSignal(cx, false)
+	posted := func(data string) {
+		if v.Posted(data) {
+			expanded.Set(false)
+		}
+	}
 	id, title := item.VisualID, func() string { return item.Title }
 	return core.Group{
 		core.View{TestID: "timeline-visual-" + id, Style: core.Style{Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: theme.Filled(colors.Surface), Children: []core.Node{
@@ -27,7 +33,7 @@ func (t *phoneThread) visual(cx *core.Scope, item protocol.TimelineItem) core.No
 					core.Show{When: v.Shows, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Maximize2, 18, colors.Faint) }},
 				}},
 			core.Show{When: v.Shows, Then: func(cx *core.Scope) core.Node {
-				return workspace.VisualWebView(cx, "visual-webview-"+id, v.Page.Get, func() core.Style { return core.Style{Width: core.Pct(100), Height: core.Pt(v.Height)} }, v.OpenLink)
+				return workspace.VisualWebView(cx, "visual-webview-"+id, v.Page.Get, func() core.Style { return core.Style{Width: core.Pct(100), Height: core.Pt(v.Height)} }, posted)
 			}, Else: func(cx *core.Scope) core.Node {
 				return core.Show{When: func() bool { return v.Away() != "" }, Then: func(cx *core.Scope) core.Node {
 					return core.View{TestID: "visual-unavailable-" + id, Style: core.Style{Padding: core.Edges{Bottom: 12, Left: 46, Right: 14}}, Children: []core.Node{phone.Label(v.Away, phone.TypeBody, colors.Muted, 0)}}
@@ -43,7 +49,7 @@ func (t *phoneThread) visual(cx *core.Scope, item protocol.TimelineItem) core.No
 				phone.IconButton{TestID: "visual-save-" + id, Icon: lucide.Download, Size: 20, Label: reviewdata.Saying(cx, locales.VisualSaveAs), OnPress: v.Save},
 			}},
 			Children: []core.Node{core.Show{When: v.Shows, Then: func(cx *core.Scope) core.Node {
-				return workspace.VisualWebView(cx, "visual-expanded-webview-"+id, v.Page.Get, func() core.Style { return phone.Fill }, v.OpenLink)
+				return workspace.VisualWebView(cx, "visual-expanded-webview-"+id, v.Page.Get, func() core.Style { return phone.Fill }, posted)
 			}}}},
 		ui.AlertDialog{TestID: "visual-link-dialog-" + id, Open: func() bool { return v.Link.Get() != "" }, TitleFunc: reviewdata.Saying(cx, locales.VisualOpenLinkTitle), DescriptionFunc: v.Link.Get, OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
