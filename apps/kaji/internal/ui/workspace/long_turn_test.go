@@ -80,17 +80,17 @@ func TestALongTurnShowsWhatChangesLate(t *testing.T) {
 	set(func() { rows[3] = step(3, protocol.ToolCallFailed, "check package 3.") })
 	says("after a result that came late", group, "1 failed", "")
 
-	s.Click(group)
+	s.Press(group)
 	piece()
 	set(func() { rows[5] = step(5, protocol.ToolCallCompleted, "check the edited package.") })
 	says("after a step was edited", transcript, "check the edited package.", "check package 5.")
 
-	s.Click(group)
+	s.Press(group)
 	s.Settle()
 	set(func() { rows[7] = step(7, protocol.ToolCallFailed, "check the folded package.") })
 	piece()
 	says("after a folded step changed", group, "2 failed", "")
-	s.Click(group)
+	s.Press(group)
 	s.Settle()
 	says("once the steps are open again", transcript, "check the folded package.", "check package 7.")
 

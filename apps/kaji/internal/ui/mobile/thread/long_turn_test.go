@@ -106,32 +106,48 @@ func BenchmarkLongTurnIdleFrame(b *testing.B) {
 
 // The phone lists the steps of the turn that runs from rows it keeps. The result of a step that comes after later steps and a step that is edited still reach the open list.
 func TestTheOpenStepsOfALongTurnShowWhatChangesLate(t *testing.T) {
+	const sheet = "id:thread-steps-sheet >> "
+	s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: 390, Height: 2000}, nil, PhoneView)
 	rows := longTurn(12, 0, true)
-	app, piece := startLongTurn(t, rows, "collapseTurns")
-	app.Click("id:thread-working")
-	app.Settle()
-	piece(1)
-	if !app.Exists("id:thread-steps-sheet >> text:go test ./pkg4") {
-		t.Fatalf("the steps are not listed: %q", app.Texts())
+	for i := range rows {
+		rows[i].SessionID = "a"
 	}
-	app.Post(func() {
+	pieces := 0
+	// The app changes rows in place and sets the same list again.
+	piece := func(change func()) {
+		t.Helper()
+		pieces++
+		s.Post(func() {
+			change()
+			stream(rows, pieces)
+			s.state.TimelineSignal("a").Set(rows)
+		})
+		s.Settle()
+	}
+	s.Post(func() {
+		s.state.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "w", Provider: "claude", Status: protocol.SessionStatusRunning}})
+	})
+	piece(func() {})
+	s.Press("id:thread-working")
+	s.Settle()
+	piece(func() {})
+	if !s.Exists(sheet + "text:go test ./pkg4") {
+		t.Fatalf("the steps are not listed: %q", s.Texts())
+	}
+	piece(func() {
 		edited := *rows[5].Item.Detail
 		edited.Command = "go test ./edited"
 		rows[5].Item.Detail = &edited
 	})
-	piece(2)
-	if !app.Exists("id:thread-steps-sheet >> text:go test ./edited") || app.Exists("id:thread-steps-sheet >> text:go test ./pkg4") {
-		t.Errorf("the edited step is not shown: %q", app.Texts())
+	if !s.Exists(sheet+"text:go test ./edited") || s.Exists(sheet+"text:go test ./pkg4") {
+		t.Errorf("the edited step is not shown: %q", s.Texts())
 	}
-	before := strings.Join(app.Texts(), "\n")
-	app.Post(func() {
-		exit := 3
+	piece(func() {
 		failed := *rows[7].Item.Detail
-		failed.ExitCode = &exit
+		failed.Output = "it failed late"
 		rows[7].Item.ToolStatus, rows[7].Item.Detail = protocol.ToolCallFailed, &failed
 	})
-	piece(2)
-	if after := strings.Join(app.Texts(), "\n"); after == before {
-		t.Errorf("the failed step looks as before: %q", after)
+	if !s.Exists(sheet + "id:thread-step-output >> text:it failed late") {
+		t.Errorf("the late result is not shown: %q", s.Texts())
 	}
 }
