@@ -552,6 +552,7 @@ func TestKajiStudioProject(t *testing.T)      { navigation.StudioProject(t) }
 func TestKajiMobileControlRoom(t *testing.T)  { mobile.MobileControlRoom(t) }
 func TestKajiStudioMobile(t *testing.T)       { mobile.StudioMobile(t) }
 func TestKajiMobileWork(t *testing.T)         { mobile.MobileWork(t) }
+func TestKajiApprovedActions(t *testing.T)    { mobile.ApprovedActions(t) }
 func TestKajiMobileDemo(t *testing.T)         { mobile.MobileDemo(t) }
 func TestKajiMobileComesBack(t *testing.T)    { mobile.MobileComesBack(t) }
 func TestKajiMobileNotify(t *testing.T)       { mobile.MobileNotificationsPage(t) }
