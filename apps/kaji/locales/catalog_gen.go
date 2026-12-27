@@ -232,6 +232,7 @@ var Parameters = map[string][]string{
 	"SessionTurnRepeatedCall":           {"tool", "calls"},
 	"TurnRetrySeconds":                  {"seconds", "attempt", "limit"},
 	"TurnRetryMinutes":                  {"minutes", "attempt", "limit"},
+	"TurnRetryOver":                     {"attempt", "limit"},
 	"TurnLimitTimeNotice":               {"left", "limit"},
 	"TurnLimitCostNotice":               {"left", "limit"},
 	"TurnLimitTimeStopped":              {"minutes"},
@@ -925,6 +926,7 @@ type Translation struct {
 	SessionTurnRepeatedCall           func(tool string, calls string) string
 	TurnRetrySeconds                  func(seconds string, attempt string, limit string) string
 	TurnRetryMinutes                  func(minutes string, attempt string, limit string) string
+	TurnRetryOver                     func(attempt string, limit string) string
 	TurnLimitTimeNotice               func(left string, limit string) string
 	TurnLimitCostNotice               func(left string, limit string) string
 	TurnLimitTimeStopped              func(minutes string) string
@@ -2188,6 +2190,9 @@ const (
 	textRewindFileRestored
 	textRewindFilesNoCheckpoint
 	textRewindFilesInsideTurn
+	textRewindFilesUnknown
+	textRewindEarlier
+	textRewindLater
 	textRewindDoneConversation
 	textRewindDoneFiles
 	textRewindDoneBoth
@@ -6315,6 +6320,9 @@ var keyOfText = [numTexts]string{
 	"rewindFileRestored",
 	"rewindFilesNoCheckpoint",
 	"rewindFilesInsideTurn",
+	"rewindFilesUnknown",
+	"rewindEarlier",
+	"rewindLater",
 	"rewindDoneConversation",
 	"rewindDoneFiles",
 	"rewindDoneBoth",
@@ -10440,6 +10448,9 @@ No file changes
 comes back
 The files stay: there is no checkpoint for this message
 The files stay: this message was sent into a running turn
+Kaji could not find out what would happen to the files
+Earlier message
+Later message
 Rewound the conversation
 Rewound the files
 Rewound the conversation and files
@@ -14565,6 +14576,9 @@ Kaji を終了
 復元
 ファイルは戻せません: このメッセージのチェックポイントがありません
 ファイルは戻せません: 実行中のターンに送られたメッセージです
+ファイルがどうなるか確認できませんでした
+前のメッセージ
+次のメッセージ
 会話を巻き戻しました
 ファイルを巻き戻しました
 会話とファイルを巻き戻しました
@@ -18690,6 +18704,9 @@ commit: 需要提交尾注（commit trailers），目前不会筛选任何内容
 恢复
 文件无法还原：这条消息没有检查点
 文件无法还原：这条消息是在运行中的轮次里发送的
+无法确定文件会有什么变化
+上一条消息
+下一条消息
 已回退对话
 已回退文件
 已回退对话与文件
@@ -22315,6 +22332,7 @@ func init() {
 		i18n.MessageSpec{Key: "sessionTurnRepeatedCall", Params: []i18n.Param{{Name: "tool", Kind: i18n.ParamString}, {Name: "calls", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnRetrySeconds", Params: []i18n.Param{{Name: "seconds", Kind: i18n.ParamString}, {Name: "attempt", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnRetryMinutes", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}, {Name: "attempt", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "turnRetryOver", Params: []i18n.Param{{Name: "attempt", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnLimitTimeNotice", Params: []i18n.Param{{Name: "left", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnLimitCostNotice", Params: []i18n.Param{{Name: "left", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnLimitTimeStopped", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
@@ -23148,6 +23166,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.TurnRetryMinutes != nil {
 		s.TurnRetryMinutes = t.TurnRetryMinutes
+	}
+	if t.TurnRetryOver != nil {
+		s.TurnRetryOver = t.TurnRetryOver
 	}
 	if t.TurnLimitTimeNotice != nil {
 		s.TurnLimitTimeNotice = t.TurnLimitTimeNotice
@@ -29128,6 +29149,55 @@ func (msgs Messages) TurnRetryMinutes(minutes string, attempt string, limit stri
 			return "モデルに接続できませんでした。" + minutes + " 分後に再試行します（" + attempt + "/" + limit + " 回目）"
 		case "zh-Hans":
 			return "暂时连不上模型，" + minutes + " 分钟后重试（第 " + attempt + "/" + limit + " 次）"
+		}
+	}
+}
+
+// TurnRetryOver says "The model could not be reached (retry {attempt} of {limit})"
+// in the language the app shows under cx.
+//
+// The same notice as turnRetrySeconds once the wait is over.
+func TurnRetryOver(cx *core.Scope, attempt string, limit string) string {
+	return For(cx).TurnRetryOver(attempt, limit)
+}
+
+// TurnRetryOver is the package's TurnRetryOver in the language of msgs.
+func (msgs Messages) TurnRetryOver(attempt string, limit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnRetryOver(attempt, limit))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "turnRetryOver", attempt, limit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TurnRetryOver; f != nil {
+					return f(attempt, limit)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "turnRetryOver", attempt, limit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TurnRetryOver; f != nil {
+					return f(attempt, limit)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The model could not be reached (retry " + msgs.arg(attempt) + " of " + msgs.arg(limit) + ")"
+		case "ja":
+			return "モデルに接続できませんでした（再試行 " + attempt + " / " + limit + "）"
+		case "zh-Hans":
+			return "无法连接模型（重试 " + attempt + "/" + limit + "）"
 		}
 	}
 }
@@ -36455,6 +36525,27 @@ func RewindFilesInsideTurn(cx *core.Scope) string { return textFor(cx, textRewin
 
 // RewindFilesInsideTurn is the package's RewindFilesInsideTurn in the language of msgs.
 func (msgs Messages) RewindFilesInsideTurn() string { return msgs.text(textRewindFilesInsideTurn) }
+
+// RewindFilesUnknown says "Kaji could not find out what would happen to the files"
+// in the language the app shows under cx.
+func RewindFilesUnknown(cx *core.Scope) string { return textFor(cx, textRewindFilesUnknown) }
+
+// RewindFilesUnknown is the package's RewindFilesUnknown in the language of msgs.
+func (msgs Messages) RewindFilesUnknown() string { return msgs.text(textRewindFilesUnknown) }
+
+// RewindEarlier says "Earlier message"
+// in the language the app shows under cx.
+func RewindEarlier(cx *core.Scope) string { return textFor(cx, textRewindEarlier) }
+
+// RewindEarlier is the package's RewindEarlier in the language of msgs.
+func (msgs Messages) RewindEarlier() string { return msgs.text(textRewindEarlier) }
+
+// RewindLater says "Later message"
+// in the language the app shows under cx.
+func RewindLater(cx *core.Scope) string { return textFor(cx, textRewindLater) }
+
+// RewindLater is the package's RewindLater in the language of msgs.
+func (msgs Messages) RewindLater() string { return msgs.text(textRewindLater) }
 
 // RewindDoneConversation says "Rewound the conversation"
 // in the language the app shows under cx.
