@@ -12,7 +12,7 @@ func (s *AppState) RepositoryPaneAvailable() bool {
 	if s.ActiveRepository() != "" {
 		return false
 	}
-	if !repositoryPaneBuilt || s.CompactLayout.Get() || s.SelectedWorkspaceID.Get() == "" {
+	if !repositoryPaneBuilt || s.SinglePane.Get() || s.SelectedWorkspaceID.Get() == "" {
 		return false
 	}
 	info := s.ServerInfo.Get()

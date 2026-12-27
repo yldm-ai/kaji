@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	mobileui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -185,7 +186,7 @@ func MobilePairingAnswers(t *testing.T) {
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{SkipFirstRun: true})
-		return fixture.RootOf(cx, st)
+		return mobileui.Root{App: st}
 	}, nsgotest.Idiom(core.IdiomPhone), nsgotest.Size(390, 844), fixture.EnglishStorage(nil))
 	app.WaitFor("id:campus-pair", 3*time.Second)
 	app.Settle()

@@ -5,18 +5,9 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
-
-// SettingsPlain is a text that explains the control beside it, which only a wide page has room to say.
-func SettingsPlain(cx *core.Scope, text core.Node) core.Node {
-	if motion.Look.Use(cx) != nil {
-		return core.Group{}
-	}
-	return text
-}
 
 // SettingsLine is a row of a settings card. Its title takes as many lines as it needs, as the phone's own settings do, and what stands at its end keeps to its half.
 type SettingsLine struct {

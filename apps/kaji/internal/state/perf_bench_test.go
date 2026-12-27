@@ -1140,7 +1140,7 @@ func BenchmarkRemoteHosts_20Hosts(b *testing.B) {
 func BenchmarkControlStateHotReads_200WS_500Sessions(b *testing.B) {
 	s, _ := newBenchAppState(b)
 	_, workspaces, sessions := makeBenchFleet(10, 200, 500)
-	s.CompactLayout.Set(true)
+	s.SinglePane.Set(true)
 	s.Workspaces.Set(workspaces)
 	s.Sessions.Set(sessions)
 	s.SelectedWorkspaceID.Set("ws-150")
@@ -1401,7 +1401,7 @@ func TestPass7StateParity(t *testing.T) {
 	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
 	t.Cleanup(cx.Dispose)
 	s := NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1/ws", SkipFirstRun: true})
-	s.CompactLayout.Set(true)
+	s.SinglePane.Set(true)
 	s.Projects.Set([]protocol.Project{{ID: "p1", Name: "Alpha"}, {ID: "p2", Name: "Beta"}})
 	s.Workspaces.Set([]protocol.Workspace{{ID: "w1", ProjectID: "p1", Title: "One"}, {ID: "w2", ProjectID: "p2", Title: "Two"}})
 	s.Sessions.Set([]protocol.SessionSnapshot{

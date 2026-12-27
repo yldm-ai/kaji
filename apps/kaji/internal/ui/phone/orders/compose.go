@@ -13,6 +13,8 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -48,7 +50,7 @@ func (t WorkTo) Order() bool { return t.Provider == "" && t.Key != "" && t.Key !
 // WorkCompose is the page that starts work, whoever does it. A session's task is Home's dispatch, with its draft for each project; a mission is the office's own order form; what goes to everyone has a text of its own.
 type WorkCompose struct {
 	App  *state.AppState
-	Form OrderForm
+	Form companydata.OrderForm
 	Desk *ControlPhone
 
 	To      *core.Signal[WorkTo]
@@ -67,10 +69,10 @@ type WorkCompose struct {
 	whole phone.WholeDraft
 }
 
-func (w *WorkCompose) Close() { w.App.Shell.ComposeOpen.Set(false) }
+func (w *WorkCompose) Close() { navigation.Of(w.App.Shell).ComposeOpen.Set(false) }
 
 // begin fills the page in as it opens: who target names, else who still has a text, else who was written to last.
-func (w *WorkCompose) Begin(cx *core.Scope, target state.ComposeTarget) {
+func (w *WorkCompose) Begin(cx *core.Scope, target navigation.ComposeTarget) {
 	h := w.App.Home
 	ordering := w.Form.Ordering.Get()
 	if ordering || target.Staff != "" || target.Provider != "" {
@@ -214,9 +216,9 @@ func (w *WorkCompose) name(cx *core.Scope, t WorkTo) string {
 // WorkFace is the portrait of e, whom the company employs or whose bot works for it.
 func WorkFace(e companydata.ControlEmployee) string {
 	if e.StaffRecord != nil {
-		return phone.Face(*e.StaffRecord)
+		return portraits.Face(*e.StaffRecord)
 	}
-	return phone.LeadFace(e.Room, e.Name)
+	return portraits.LeadFace(e.Room, e.Name)
 }
 
 func (w *WorkCompose) item(cx *core.Scope, t WorkTo) phone.StripItem {
@@ -271,7 +273,7 @@ func (w *WorkCompose) strip(cx *core.Scope) []phone.StripItem {
 func (w *WorkCompose) Read(t WorkTo) string {
 	switch {
 	case t.Order():
-		return w.Form.Brief.get()
+		return w.Form.Brief.Get()
 	case t.Key == WorkAll:
 		return w.All.Get()
 	}
@@ -281,7 +283,7 @@ func (w *WorkCompose) Read(t WorkTo) string {
 func (w *WorkCompose) Write(t WorkTo, text string) {
 	switch {
 	case t.Order():
-		w.Form.Brief.set(text)
+		w.Form.Brief.Set(text)
 	case t.Key == WorkAll:
 		w.All.Set(text)
 	default:
@@ -398,19 +400,19 @@ func (w *WorkCompose) aim(t WorkTo, id string) {
 
 // fill takes the verification command from the project's last mission that had one.
 func (w *WorkCompose) fill() {
-	if !w.To.Get().Order() || w.Form.Continuing() || w.Form.Check.get() != "" {
+	if !w.To.Get().Order() || w.Form.Continuing() || w.Form.Check.Get() != "" {
 		return
 	}
 	if checks := w.checks(); len(checks) > 0 {
 		w.filled = checks[0]
-		w.Form.Check.set(w.filled)
+		w.Form.Check.Set(w.filled)
 	}
 }
 
 // unfill takes back a command the page filled in, which is no draft of the user's.
 func (w *WorkCompose) Unfill() {
-	if w.filled != "" && w.Form.Check.get() == w.filled {
-		w.Form.Check.set("")
+	if w.filled != "" && w.Form.Check.Get() == w.filled {
+		w.Form.Check.Set("")
 	}
 	w.filled = ""
 }
@@ -633,7 +635,7 @@ func (w *WorkCompose) chips(cx *core.Scope) core.Node {
 		p := w.App.Home.Project()
 		return w.To.Get().Provider != "" && p != nil && p.IsGitRepo
 	}
-	unchecked := func() bool { return w.needsCheck() && strings.TrimSpace(w.Form.Check.get()) == "" }
+	unchecked := func() bool { return w.needsCheck() && strings.TrimSpace(w.Form.Check.Get()) == "" }
 	unless := func(bad func() bool) func() core.Color {
 		return func() core.Color {
 			if bad() {
@@ -654,8 +656,8 @@ func (w *WorkCompose) chips(cx *core.Scope) core.Node {
 			}},
 			core.Show{When: func() bool { return w.To.Get().Order() && w.Form.Project.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 				icon := lucide.CircleCheck
-				return core.Show{When: func() bool { return strings.TrimSpace(w.Form.Check.get()) != "" }, Then: func(cx *core.Scope) core.Node {
-					return chip("compose-check", func() string { return locales.StudioCheck(cx) + ", " + w.Form.Check.get() }, func() { w.Checking.Set(true) }, theme.Icon(icon, 16, colors.Text), phone.Label(w.Form.Check.get, phone.TypeMono.Merge(core.Style{FontSize: 13.5, MaxWidth: core.Pt(190)}), colors.Text, 1))
+				return core.Show{When: func() bool { return strings.TrimSpace(w.Form.Check.Get()) != "" }, Then: func(cx *core.Scope) core.Node {
+					return chip("compose-check", func() string { return locales.StudioCheck(cx) + ", " + w.Form.Check.Get() }, func() { w.Checking.Set(true) }, theme.Icon(icon, 16, colors.Text), phone.Label(w.Form.Check.Get, phone.TypeMono.Merge(core.Style{FontSize: 13.5, MaxWidth: core.Pt(190)}), colors.Text, 1))
 				}, Else: func(cx *core.Scope) core.Node {
 					label := func() string { return locales.StudioCheck(cx) }
 					return chip("compose-check", label, func() { w.Checking.Set(true) }, theme.Icon(icon, 16, unless(unchecked)), phone.Label(label, small, unless(unchecked), 1))

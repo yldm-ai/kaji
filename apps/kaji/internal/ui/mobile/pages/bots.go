@@ -1,16 +1,21 @@
 package pages
 
 import (
+	"strconv"
+	"strings"
+
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
-	"strconv"
-	"strings"
+
 	// The phone's pages of a bot and of a group: who it is and the actions under ⋯ in the header, the tabs as a segmented control, and the message field at the foot. The Team tab lists them.
 	prefsui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/preferences"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
@@ -32,8 +37,8 @@ func PhoneBot(cx *core.Scope, app *state.AppState, id string) core.Node {
 			phone.PushHeader{
 				Title:   func() string { return bot().Name },
 				Detail:  func() string { return botAbout(cx, app, bot()) },
-				Avatar:  phone.FaceAvatar{Size: phone.AvatarThread, Face: func() string { return phone.BotFace(app, bot()) }, Badge: func() phone.Badge { return botBadge(app, bot()) }},
-				TitleID: "bot-about", OnTitle: func() { app.Shell.OpenContact(id) },
+				Avatar:  phone.FaceAvatar{Size: phone.AvatarThread, Face: func() string { return portraits.BotFace(app, bot()) }, Badge: func() phone.Badge { return botBadge(app, bot()) }},
+				TitleID: "bot-about", OnTitle: func() { navigation.Of(app.Shell).OpenContact(id) },
 				Lined: true, Trailing: botPhoneMenu(cx, app, confirms), Back: phone.Back(cx, app),
 			},
 			core.Show{When: func() bool { return bot().Name != "" }, Then: func(cx *core.Scope) core.Node { return botPhonePage(cx, app, bot, confirms) }, Else: func(cx *core.Scope) core.Node {

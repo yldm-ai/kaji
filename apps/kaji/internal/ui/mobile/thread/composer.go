@@ -16,6 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
@@ -185,8 +186,9 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 	plus := func(cx *core.Scope) core.Node {
 		return phone.IconButton{TestID: "composer-add", Icon: lucide.Plus, Size: 24, Tint: colors.Text, Label: func() string { return locales.ComposerAttach(cx) }, OnPress: func() { c.adding.Set(true) }}
 	}
-	cx.Cleanup(func() { app.ComposerHeight.Set(0) })
-	return core.View{TestID: "session-composer", OnLayout: func(b core.Bounds) { c.width.Set(b.Size.Width); app.ComposerHeight.Set(b.Size.Height) }, OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
+	height := navigation.Of(app.Shell).ComposerHeight
+	cx.Cleanup(func() { height.Set(0) })
+	return core.View{TestID: "session-composer", OnLayout: func(b core.Bounds) { c.width.Set(b.Size.Width); height.Set(b.Size.Height) }, OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
 		Style: core.Style{FlexShrink: core.NoShrink, AlignItems: core.AlignCenter}, StyleFunc: func() core.Style {
 			st := core.Style{Padding: core.Edges{Top: 6, Right: 8, Bottom: 8, Left: 8}, PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}, Background: colors.Background()}
 			if cx.Env().KeyboardHeight() > 0 {

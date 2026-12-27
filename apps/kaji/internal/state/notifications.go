@@ -355,7 +355,7 @@ func (s *AppState) offerPermissionActions(ev protocol.SessionAttentionEvent, n *
 		}
 		return
 	}
-	if s.CompactLayout.GetUntracked() {
+	if s.SinglePane.GetUntracked() {
 		// 手机的控制室和首页本来就把等待授权的员工排在最前面，标签栏上也有圆点，再弹一条只会挡住它们。
 		return
 	}

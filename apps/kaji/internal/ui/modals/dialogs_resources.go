@@ -32,8 +32,8 @@ func resourceEndDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return locales.ResourcesEndSession(cx)
 	}
-	if s := phoneSheets.Use(cx); s != nil {
-		return s.resourceEnd(cx, app, title, description)
+	if s := sheetViews.Use(cx); s != nil {
+		return s.ResourceEnd(cx, app, title, description)
 	}
 	return motion.AlertDialog{
 		TestID:          "resource-end-dialog",

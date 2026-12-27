@@ -10,6 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -19,7 +20,7 @@ func startHostPage(t *testing.T, hosts []state.HostEntry, page func(*core.Scope,
 	var s *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s = state.NewAppState(cx, state.BootOptions{SkipFirstRun: true})
-		s.CompactLayout.Set(true)
+		navigation.Mount(s)
 		s.Hosts.Set(hosts)
 		return core.View{Style: phone.Fill, Children: []core.Node{page(cx, s)}}
 	}, nsgotest.Size(320, 700), nsgotest.Idiom(core.IdiomPhone), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
@@ -96,7 +97,7 @@ func TestHostPageOfRemovedHost(t *testing.T) {
 	app, s := startHostPage(t, []state.HostEntry{{ID: "a", Name: "studio", URL: "ws://192.168.1.20:6767/ws"}}, func(cx *core.Scope, s *state.AppState) core.Node {
 		return hostPage(cx, s, "a")
 	})
-	app.Post(func() { s.Shell.OpenPhoneDetail(state.PhoneHost, "a") })
+	app.Post(func() { navigation.Of(s.Shell).OpenPhoneDetail(navigation.PhoneHost, "a") })
 	app.Settle()
 	if !app.Exists("id:host-switch") || !app.Exists("id:host-settings") {
 		t.Fatal("the page of another paired computer does not offer to go to it")

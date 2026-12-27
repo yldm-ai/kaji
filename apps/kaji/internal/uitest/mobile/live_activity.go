@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	mobileui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
@@ -19,7 +20,7 @@ func MobileLiveActivitySettings(t *testing.T) {
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true, InitialAppearance: "light"})
-		return fixture.RootOf(cx, st)
+		return mobileui.Root{App: st}
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(nil), nsgotest.LiveActivities(true))
 	fixture.PressMobileTab(app, "tab-settings")
 	fixture.SelectSettingsSection(app, state.SettingsNotifications)

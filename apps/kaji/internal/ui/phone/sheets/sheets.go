@@ -1,0 +1,45 @@
+package sheets
+
+import (
+	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
+)
+
+func New() *formdata.Sheets {
+	return &formdata.Sheets{
+		AddHost:         AddHostSheet,
+		AddProject:      AddProjectSheet,
+		ArchiveConfirm:  ArchiveConfirmSheet,
+		Arena:           ArenaSheet,
+		BulkArchive:     BulkArchiveSheet,
+		Changelog:       ChangelogSheet,
+		ChatSearch:      ChatSearchSheet,
+		Commit:          CommitSheet,
+		ContentSearch:   ContentSearchSheet,
+		ContextWindow:   ContextWindowSheet,
+		Diagnostics:     DiagnosticsSheet,
+		DirtyClose:      DirtyCloseSheet,
+		ImportSession:   ImportSessionSheet,
+		LabelManager:    LabelManagerSheet,
+		Loop:            LoopSheet,
+		ModelBrowser:    ModelBrowserSheet,
+		NewBot:          NewBotSheet,
+		NewBotGroup:     NewBotGroupSheet,
+		NewWorkspace:    NewWorkspaceSheet,
+		Onboarding:      OnboardingSheet,
+		PairDevice:      PairDeviceSheet,
+		PromptDelete:    PromptDeleteSheet,
+		PromptEditor:    PromptEditorSheet,
+		PromptForm:      PromptFormSheet,
+		ReplaceDraft:    ReplaceDraftSheet,
+		ResourceEnd:     ResourceEndSheet,
+		Rewind:          RewindSheet,
+		SessionFiles:    SessionFilesSheet,
+		SessionMove:     SessionMoveSheet,
+		ShareTarget:     ShareTargetSheet,
+		Storage:         StorageSheet,
+		Time:            TimeSheet,
+		TitleRegenerate: TitleRegenerateSheet,
+		WorkspaceMirror: WorkspaceMirrorSheet,
+		WorkspaceRename: WorkspaceRenameSheet,
+	}
+}

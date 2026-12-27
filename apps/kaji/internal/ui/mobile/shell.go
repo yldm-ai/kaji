@@ -10,12 +10,13 @@ import (
 	spaceui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile/spaces"
 	threadui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile/thread"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	orderui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/orders"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// Shell is the compact layout of the active host: four root tabs, the pages pushed over them (state.PhoneRoute) and what opens over any page. It never mounts the 3D world, whatever the size or orientation. Every page keeps clear of the safe area and the keyboard itself (phone.TabPage, phone.PushPage).
+// Shell is the compact layout of the active host: four root tabs, the pages pushed over them (navigation.PhoneRoute) and what opens over any page. It never mounts the 3D world, whatever the size or orientation. Every page keeps clear of the safe area and the keyboard itself (phone.TabPage, phone.PushPage).
 func Shell(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{When: func() bool { return app.ActiveHostID.Get() == "" }, Then: func(cx *core.Scope) core.Node { return mobilepages.PhoneNoHost(cx, app) }, Else: func(cx *core.Scope) core.Node {
 		return core.Dynamic(func(cx *core.Scope) core.Node {
@@ -26,22 +27,24 @@ func Shell(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 func hostShell(cx *core.Scope, app *state.AppState) core.Node {
-	sh, colors := app.Shell, phone.ColorsOf(cx)
+	sh, colors := navigation.Of(app.Shell), phone.ColorsOf(cx)
 	columns := core.NewMemo(cx, func() bool { return twoColumns(cx.Env()) }).Get
 	sh.PhoneColumns.Set(core.Untracked(cx, columns))
 	cx.Effect(func() { sh.PhoneColumns.Set(columns()) })
 	offsets := map[string]core.Point{}
 	company := mobilepages.NewPhoneStudio(cx, app)
 	// The zero route is the root.
-	routes := func() []state.PhoneRoute { return append([]state.PhoneRoute{{}}, sh.PhoneRoutes()...) }
+	routes := func() []navigation.PhoneRoute {
+		return append([]navigation.PhoneRoute{{}}, sh.PhoneRoutes()...)
+	}
 	nav := base.NewNav(cx, core.Untracked(cx, routes)...)
 	cx.Effect(func() {
 		to := routes()
-		cx.Untrack(func() { nav.SetRoutesKeeping(state.PhoneRoute.Same, to...) })
+		cx.Untrack(func() { nav.SetRoutesKeeping(navigation.PhoneRoute.Same, to...) })
 	})
 
 	// Back closes what the tab has open in its own place, then goes from another tab to Control, where it is the system's. The pages over a tab are the stack's to pop.
-	levels := map[state.MobileTab]*phone.Levels{}
+	levels := map[navigation.MobileTab]*phone.Levels{}
 	open := func() bool {
 		l := levels[sh.MobileTab()]
 		return l != nil && l.Open()
@@ -52,10 +55,12 @@ func hostShell(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return sh.MobileBack()
 	}, core.BackOptions{Takes: func() bool {
-		return core.Untracked(cx, func() bool { return len(sh.PhoneRoutes()) == 0 && (open() || sh.MobileBackTakes()) })
+		return core.Untracked(cx, func() bool {
+			return len(sh.PhoneRoutes()) == 0 && (open() || sh.MobileBackTakes())
+		})
 	}})
 
-	tab := func(id state.MobileTab, content func(*core.Scope) core.Node) core.Node {
+	tab := func(id navigation.MobileTab, content func(*core.Scope) core.Node) core.Node {
 		// A page keeps its scroll and input state while another tab shows.
 		active, seen := func() bool { return sh.MobileTab() == id }, false
 		return core.View{Style: phone.Fill, StyleFunc: func() core.Style {
@@ -71,14 +76,14 @@ func hostShell(cx *core.Scope, app *state.AppState) core.Node {
 	root := func(cx *core.Scope) core.Node {
 		phone.ProvideOffsets(cx, offsets)
 		return core.View{TestID: "tabbar", Style: phone.Fill, Children: []core.Node{
-			tab(state.MobileTabControl, func(cx *core.Scope) core.Node { return mobilepages.PhoneControl(cx, app, company) }),
-			tab(state.MobileTabSpaces, func(cx *core.Scope) core.Node { return spaceui.PhoneSpaces(cx, app) }),
-			tab(state.MobileTabHosts, func(cx *core.Scope) core.Node { return hostsTab(cx, app) }),
-			tab(state.MobileTabTeam, func(cx *core.Scope) core.Node { return mobilepages.PhoneTeam(cx, app, company) }),
+			tab(navigation.MobileTabControl, func(cx *core.Scope) core.Node { return mobilepages.PhoneControl(cx, app, company) }),
+			tab(navigation.MobileTabSpaces, func(cx *core.Scope) core.Node { return spaceui.PhoneSpaces(cx, app) }),
+			tab(navigation.MobileTabHosts, func(cx *core.Scope) core.Node { return hostsTab(cx, app) }),
+			tab(navigation.MobileTabTeam, func(cx *core.Scope) core.Node { return mobilepages.PhoneTeam(cx, app, company) }),
 			core.Show{When: func() bool { return cx.Env().KeyboardHeight() == 0 }, Then: func(cx *core.Scope) core.Node { return tabBar(cx, app) }},
 		}}
 	}
-	pages := nav.Stack(phone.Fill, func(cx *core.Scope, r state.PhoneRoute, _ func() int) base.NavPage {
+	pages := nav.Stack(phone.Fill, func(cx *core.Scope, r navigation.PhoneRoute, _ func() int) base.NavPage {
 		p := base.NavPage{HeaderHidden: true, Style: phone.Fill, StyleFunc: theme.Filled(colors.Background)}
 		if r.Page == "" {
 			// The tabs are under the pages, or beside them. Going from one to the other builds the tabs anew and leaves every page as it is, with its draft and its place.
@@ -91,7 +96,7 @@ func hostShell(cx *core.Scope, app *state.AppState) core.Node {
 			return columns() && len(over) > 0 && over[0].Same(r)
 		}).Get)
 		// A page of one of the computer's sections shows a detail in its list's place, which goes first too.
-		held := func() bool { return l.Open() || r.Page == state.PhoneSection && sh.PhonePartOpen() }
+		held := func() bool { return l.Open() || r.Page == navigation.PhoneSection && sh.PhonePartOpen() }
 		p.NoPopOnBackFunc, p.NoPopOnSwipeFunc = held, held
 		// The stack asks NoPopOnBackFunc after this has run, so the level closes once the press is over: https://github.com/nsgo-dev/nsgo/issues/5478
 		p.OnBackPress = func() {
@@ -140,37 +145,37 @@ func noPage(cx *core.Scope) core.Node {
 }
 
 // page is the page of route r. Each brings its header and its insets.
-func page(cx *core.Scope, app *state.AppState, company *orderui.PhoneStudio, r state.PhoneRoute) core.Node {
+func page(cx *core.Scope, app *state.AppState, company *orderui.PhoneStudio, r navigation.PhoneRoute) core.Node {
 	switch r.Page {
-	case state.PhoneThread:
+	case navigation.PhoneThread:
 		return threadui.PhoneView(cx, app)
-	case state.PhonePane:
+	case navigation.PhonePane:
 		return threadui.PhonePane(cx, app, state.PaneKind(r.ID))
-	case state.PhoneThreadDetail:
+	case navigation.PhoneThreadDetail:
 		return threadui.PhoneThreadDetail(cx, app, r.ID)
-	case state.PhoneContact:
+	case navigation.PhoneContact:
 		return mobilepages.PhoneContact(cx, app, company, r.ID)
-	case state.PhoneOrders:
+	case navigation.PhoneOrders:
 		return mobilepages.PhoneOrders(cx, app, company)
-	case state.PhoneOrder:
+	case navigation.PhoneOrder:
 		return mobilepages.PhoneOrder(cx, app, company, r.ID)
-	case state.PhoneBot:
+	case navigation.PhoneBot:
 		return mobilepages.PhoneBot(cx, app, r.ID)
-	case state.PhoneGroup:
+	case navigation.PhoneGroup:
 		return mobilepages.PhoneGroup(cx, app, r.ID)
-	case state.PhoneTeamDetail:
+	case navigation.PhoneTeamDetail:
 		return mobilepages.PhoneTeamDetail(cx, app, company, r.ID)
-	case state.PhoneSettings:
+	case navigation.PhoneSettings:
 		return mobilepages.PhoneSettings(cx, app)
-	case state.PhoneSettingsPage:
+	case navigation.PhoneSettingsPage:
 		return mobilepages.PhoneSettingsPage(cx, app, r.ID)
-	case state.PhoneSection:
+	case navigation.PhoneSection:
 		return mobilepages.PhoneSection(cx, app, state.NavSection(r.ID))
-	case state.PhoneHost:
+	case navigation.PhoneHost:
 		return hostPage(cx, app, r.ID)
-	case state.PhoneNotifications:
+	case navigation.PhoneNotifications:
 		return notificationsPage(cx, app)
-	case state.PhoneSettingsDetail:
+	case navigation.PhoneSettingsDetail:
 		return mobilepages.PhoneSettingsDetail(cx, app, r.ID)
 	}
 	return mobilepages.PhoneUsage(cx, app)
@@ -178,13 +183,13 @@ func page(cx *core.Scope, app *state.AppState, company *orderui.PhoneStudio, r s
 
 // tabBar is the root pages and the compose key.
 func tabBar(cx *core.Scope, app *state.AppState) core.Node {
-	sh := app.Shell
-	tab := func(id string, icon phone.Icon, text func(*core.Scope) string, of state.MobileTab) phone.Tab {
+	sh := navigation.Of(app.Shell)
+	tab := func(id string, icon phone.Icon, text func(*core.Scope) string, of navigation.MobileTab) phone.Tab {
 		return phone.Tab{TestID: id, Icon: icon, Text: func() string { return text(cx) }, Selected: func() bool { return sh.MobileTab() == of }, OnPress: func() { sh.SelectMobileTab(of) }}
 	}
-	control := tab("tab-control", lucide.MessagesSquare, locales.TabControl, state.MobileTabControl)
+	control := tab("tab-control", lucide.MessagesSquare, locales.TabControl, navigation.MobileTabControl)
 	control.Waits = app.Control.Waiting
-	hosts := tab("tab-hosts", lucide.Server, locales.SettingsHosts, state.MobileTabHosts)
+	hosts := tab("tab-hosts", lucide.Server, locales.SettingsHosts, navigation.MobileTabHosts)
 	hosts.Waits = func() int {
 		if app.Resources.Notice() != nil {
 			return 1
@@ -192,10 +197,10 @@ func tabBar(cx *core.Scope, app *state.AppState) core.Node {
 		return 0
 	}
 	return phone.TabBar(cx,
-		phone.IconButton{TestID: "compose-key", Label: func() string { return locales.PhoneNewConversation(cx) }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { sh.OpenCompose(state.ComposeTarget{}) }},
+		phone.IconButton{TestID: "compose-key", Label: func() string { return locales.PhoneNewConversation(cx) }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { sh.OpenCompose(navigation.ComposeTarget{}) }},
 		control,
-		tab("tab-spaces", lucide.Layers, locales.NavSpaces, state.MobileTabSpaces),
+		tab("tab-spaces", lucide.Layers, locales.NavSpaces, navigation.MobileTabSpaces),
 		hosts,
-		tab("tab-team", lucide.UsersRound, locales.PhoneTeam, state.MobileTabTeam),
+		tab("tab-team", lucide.UsersRound, locales.PhoneTeam, navigation.MobileTabTeam),
 	)
 }
