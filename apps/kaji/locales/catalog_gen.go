@@ -533,6 +533,15 @@ var Parameters = map[string][]string{
 	"ClusterUpdateError":                {"reason"},
 	"ClusterDrainScriptsText":           {"count"},
 	"ClusterRollBackTitle":              {"version"},
+	"DataFileExported":                  {"file"},
+	"DataFileMade":                      {"date", "version"},
+	"DataFileStopped":                   {"list"},
+	"DataFileSchedules":                 {"count"},
+	"DataFileBots":                      {"count"},
+	"DataFileBoards":                    {"count"},
+	"DataFileGoals":                     {"count"},
+	"DataFileWorkflows":                 {"count"},
+	"DataFileMessages":                  {"count"},
 	"StorageAtLeast":                    {"size"},
 	"StorageTidy":                       {"size"},
 	"StorageTidied":                     {"size"},
@@ -1231,6 +1240,15 @@ type Translation struct {
 	ClusterUpdateError                func(reason string) string
 	ClusterDrainScriptsText           func(count int) string
 	ClusterRollBackTitle              func(version string) string
+	DataFileExported                  func(file string) string
+	DataFileMade                      func(date string, version string) string
+	DataFileStopped                   func(list string) string
+	DataFileSchedules                 func(count int) string
+	DataFileBots                      func(count int) string
+	DataFileBoards                    func(count int) string
+	DataFileGoals                     func(count int) string
+	DataFileWorkflows                 func(count int) string
+	DataFileMessages                  func(count int) string
 	StorageAtLeast                    func(size string) string
 	StorageTidy                       func(size string) string
 	StorageTidied                     func(size string) string
@@ -3614,6 +3632,26 @@ const (
 	textClusterRollBackText
 	textDaemonStorage
 	textDaemonStorageShow
+	textDataFileTitle
+	textDataFileDetail
+	textDataFileElsewhere
+	textDataFileExport
+	textDataFileImport
+	textDataFileExportHint
+	textDataFilePassword
+	textDataFileAgain
+	textDataFileChoose
+	textDataFileOpen
+	textDataFileReplaces
+	textDataFileMoved
+	textDataFileMovedDetail
+	textDataFileBusy
+	textDataFileReplace
+	textDataFileImported
+	textDataFileUndone
+	textDataFileMissing
+	textDataFileExportShort
+	textDataFileImportShort
 	textStorageConversations
 	textStorageSearch
 	textStorageDatabase
@@ -7785,6 +7823,26 @@ var keyOfText = [numTexts]string{
 	"clusterRollBackText",
 	"daemonStorage",
 	"daemonStorageShow",
+	"dataFileTitle",
+	"dataFileDetail",
+	"dataFileElsewhere",
+	"dataFileExport",
+	"dataFileImport",
+	"dataFileExportHint",
+	"dataFilePassword",
+	"dataFileAgain",
+	"dataFileChoose",
+	"dataFileOpen",
+	"dataFileReplaces",
+	"dataFileMoved",
+	"dataFileMovedDetail",
+	"dataFileBusy",
+	"dataFileReplace",
+	"dataFileImported",
+	"dataFileUndone",
+	"dataFileMissing",
+	"dataFileExportShort",
+	"dataFileImportShort",
 	"storageConversations",
 	"storageSearch",
 	"storageDatabase",
@@ -11954,6 +12012,26 @@ The load balancer moves all work to a fresh daemon of the same version. Sessions
 The load balancer moves all work to the previous version, and automatic updates skip the current one. Sessions, terminals and scripts go on, but your database stays as the newer version left it.
 Storage
 Show usage
+All data
+Projects, conversations, settings and saved keys in one encrypted file
+This daemon was not started by Kaji. Import with kaji daemon import.
+Export data
+Import data
+Choose a password of at least 8 characters. Without it nobody can open the file, not even you.
+Password
+Password again
+Choose where…
+Open
+It replaces the projects, conversations, settings and saved keys on this computer. They are kept, and you can undo the import.
+The other computer no longer runs Kaji
+Schedules, bots and waiting messages go on here
+Something is still running here. Let it finish or stop it first.
+Replace
+The data is here.
+The data from before the import is back.
+Folders of projects that this computer does not have:
+Export…
+Import…
 Conversations
 Search index
 Rest of the database
@@ -16123,6 +16201,26 @@ launchd または systemd がログイン時にデーモンを起動し、クラ
 ロードバランサーがすべての作業を前のバージョンへ移し、自動更新は現在のバージョンをスキップします。セッション、ターミナル、スクリプトは動き続けますが、データベースは新しいバージョンが変更した状態のままです。
 ストレージ
 使用量を表示
+すべてのデータ
+プロジェクト、会話、設定、保存した鍵を暗号化した 1 つのファイルに
+このデーモンは Kaji が起動したものではありません。kaji daemon import で読み込んでください。
+データを書き出す
+データを読み込む
+8 文字以上のパスワードを決めてください。パスワードがないと、本人でもファイルを開けません。
+パスワード
+パスワード（もう一度）
+保存先を選ぶ…
+開く
+このコンピュータのプロジェクト、会話、設定、保存した鍵を置き換えます。元のデータは残り、取り消せます。
+もう一方のコンピュータでは Kaji を使わない
+スケジュール、ボット、待機中のメッセージはこちらで続きます
+まだ動いている作業があります。終わるのを待つか、先に止めてください。
+置き換える
+データを読み込みました。
+読み込む前のデータに戻しました。
+このコンピュータにないプロジェクトのフォルダ:
+書き出す…
+読み込む…
 会話
 検索インデックス
 データベースのその他
@@ -20292,6 +20390,26 @@ Kaji 主目录
 负载均衡器会把所有工作转到上一版本，自动更新会跳过当前版本。会话、终端和脚本继续运行，但数据库保持新版本修改后的状态。
 存储空间
 查看占用
+全部数据
+项目、对话、设置和保存的密钥，放在一个加密文件里
+这个守护进程不是由 Kaji 启动的，请用 kaji daemon import 导入。
+导出数据
+导入数据
+请设置至少 8 个字符的密码。没有密码，任何人都打不开这个文件，你自己也不行。
+密码
+再次输入密码
+选择位置…
+打开
+它会替换这台电脑上的项目、对话、设置和保存的密钥。原来的数据会保留，可以撤销。
+另一台电脑不再运行 Kaji
+定时任务、机器人和等待发送的消息会在这里继续
+这里还有任务在运行，请等它结束或先停止它。
+替换
+数据已导入。
+已恢复导入前的数据。
+这台电脑上没有的项目文件夹：
+导出…
+导入…
 对话
 搜索索引
 数据库其余部分
@@ -22846,6 +22964,15 @@ func init() {
 		i18n.MessageSpec{Key: "clusterUpdateError", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "clusterDrainScriptsText", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "clusterRollBackTitle", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "dataFileExported", Params: []i18n.Param{{Name: "file", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "dataFileMade", Params: []i18n.Param{{Name: "date", Kind: i18n.ParamString}, {Name: "version", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "dataFileStopped", Params: []i18n.Param{{Name: "list", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "dataFileSchedules", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "dataFileBots", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "dataFileBoards", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "dataFileGoals", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "dataFileWorkflows", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "dataFileMessages", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "storageAtLeast", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "storageTidy", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "storageTidied", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}}},
@@ -24286,6 +24413,33 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ClusterRollBackTitle != nil {
 		s.ClusterRollBackTitle = t.ClusterRollBackTitle
+	}
+	if t.DataFileExported != nil {
+		s.DataFileExported = t.DataFileExported
+	}
+	if t.DataFileMade != nil {
+		s.DataFileMade = t.DataFileMade
+	}
+	if t.DataFileStopped != nil {
+		s.DataFileStopped = t.DataFileStopped
+	}
+	if t.DataFileSchedules != nil {
+		s.DataFileSchedules = t.DataFileSchedules
+	}
+	if t.DataFileBots != nil {
+		s.DataFileBots = t.DataFileBots
+	}
+	if t.DataFileBoards != nil {
+		s.DataFileBoards = t.DataFileBoards
+	}
+	if t.DataFileGoals != nil {
+		s.DataFileGoals = t.DataFileGoals
+	}
+	if t.DataFileWorkflows != nil {
+		s.DataFileWorkflows = t.DataFileWorkflows
+	}
+	if t.DataFileMessages != nil {
+		s.DataFileMessages = t.DataFileMessages
 	}
 	if t.StorageAtLeast != nil {
 		s.StorageAtLeast = t.StorageAtLeast
@@ -58718,6 +58872,607 @@ func DaemonStorageShow(cx *core.Scope) string { return textFor(cx, textDaemonSto
 
 // DaemonStorageShow is the package's DaemonStorageShow in the language of msgs.
 func (msgs Messages) DaemonStorageShow() string { return msgs.text(textDaemonStorageShow) }
+
+// DataFileTitle says "All data"
+// in the language the app shows under cx.
+func DataFileTitle(cx *core.Scope) string { return textFor(cx, textDataFileTitle) }
+
+// DataFileTitle is the package's DataFileTitle in the language of msgs.
+func (msgs Messages) DataFileTitle() string { return msgs.text(textDataFileTitle) }
+
+// DataFileDetail says "Projects, conversations, settings and saved keys in one encrypted file"
+// in the language the app shows under cx.
+func DataFileDetail(cx *core.Scope) string { return textFor(cx, textDataFileDetail) }
+
+// DataFileDetail is the package's DataFileDetail in the language of msgs.
+func (msgs Messages) DataFileDetail() string { return msgs.text(textDataFileDetail) }
+
+// DataFileElsewhere says "This daemon was not started by Kaji. Import with kaji daemon import."
+// in the language the app shows under cx.
+func DataFileElsewhere(cx *core.Scope) string { return textFor(cx, textDataFileElsewhere) }
+
+// DataFileElsewhere is the package's DataFileElsewhere in the language of msgs.
+func (msgs Messages) DataFileElsewhere() string { return msgs.text(textDataFileElsewhere) }
+
+// DataFileExport says "Export data"
+// in the language the app shows under cx.
+func DataFileExport(cx *core.Scope) string { return textFor(cx, textDataFileExport) }
+
+// DataFileExport is the package's DataFileExport in the language of msgs.
+func (msgs Messages) DataFileExport() string { return msgs.text(textDataFileExport) }
+
+// DataFileImport says "Import data"
+// in the language the app shows under cx.
+func DataFileImport(cx *core.Scope) string { return textFor(cx, textDataFileImport) }
+
+// DataFileImport is the package's DataFileImport in the language of msgs.
+func (msgs Messages) DataFileImport() string { return msgs.text(textDataFileImport) }
+
+// DataFileExportHint says "Choose a password of at least 8 characters. Without it nobody can open the file, not even you."
+// in the language the app shows under cx.
+func DataFileExportHint(cx *core.Scope) string { return textFor(cx, textDataFileExportHint) }
+
+// DataFileExportHint is the package's DataFileExportHint in the language of msgs.
+func (msgs Messages) DataFileExportHint() string { return msgs.text(textDataFileExportHint) }
+
+// DataFilePassword says "Password"
+// in the language the app shows under cx.
+func DataFilePassword(cx *core.Scope) string { return textFor(cx, textDataFilePassword) }
+
+// DataFilePassword is the package's DataFilePassword in the language of msgs.
+func (msgs Messages) DataFilePassword() string { return msgs.text(textDataFilePassword) }
+
+// DataFileAgain says "Password again"
+// in the language the app shows under cx.
+func DataFileAgain(cx *core.Scope) string { return textFor(cx, textDataFileAgain) }
+
+// DataFileAgain is the package's DataFileAgain in the language of msgs.
+func (msgs Messages) DataFileAgain() string { return msgs.text(textDataFileAgain) }
+
+// DataFileChoose says "Choose where…"
+// in the language the app shows under cx.
+func DataFileChoose(cx *core.Scope) string { return textFor(cx, textDataFileChoose) }
+
+// DataFileChoose is the package's DataFileChoose in the language of msgs.
+func (msgs Messages) DataFileChoose() string { return msgs.text(textDataFileChoose) }
+
+// DataFileOpen says "Open"
+// in the language the app shows under cx.
+func DataFileOpen(cx *core.Scope) string { return textFor(cx, textDataFileOpen) }
+
+// DataFileOpen is the package's DataFileOpen in the language of msgs.
+func (msgs Messages) DataFileOpen() string { return msgs.text(textDataFileOpen) }
+
+// DataFileExported says "Wrote {file}. Keep the password."
+// in the language the app shows under cx.
+func DataFileExported(cx *core.Scope, file string) string { return For(cx).DataFileExported(file) }
+
+// DataFileExported is the package's DataFileExported in the language of msgs.
+func (msgs Messages) DataFileExported(file string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DataFileExported(file))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "dataFileExported", file); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DataFileExported; f != nil {
+					return f(file)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "dataFileExported", file); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DataFileExported; f != nil {
+					return f(file)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Wrote " + msgs.arg(file) + ". Keep the password."
+		case "ja":
+			return file + " を書き出しました。パスワードは保管してください。"
+		case "zh-Hans":
+			return "已写入 " + file + "。请保管好密码。"
+		}
+	}
+}
+
+// DataFileMade says "Made on {date} by Kaji {version}"
+// in the language the app shows under cx.
+func DataFileMade(cx *core.Scope, date string, version string) string {
+	return For(cx).DataFileMade(date, version)
+}
+
+// DataFileMade is the package's DataFileMade in the language of msgs.
+func (msgs Messages) DataFileMade(date string, version string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DataFileMade(date, version))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "dataFileMade", date, version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DataFileMade; f != nil {
+					return f(date, version)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "dataFileMade", date, version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DataFileMade; f != nil {
+					return f(date, version)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Made on " + msgs.arg(date) + " by Kaji " + msgs.arg(version)
+		case "ja":
+			return date + " に Kaji " + version + " で作成"
+		case "zh-Hans":
+			return "由 Kaji " + version + " 于 " + date + " 生成"
+		}
+	}
+}
+
+// DataFileReplaces says "It replaces the projects, conversations, settings and saved keys on this computer. They are kept, and you can undo the import."
+// in the language the app shows under cx.
+func DataFileReplaces(cx *core.Scope) string { return textFor(cx, textDataFileReplaces) }
+
+// DataFileReplaces is the package's DataFileReplaces in the language of msgs.
+func (msgs Messages) DataFileReplaces() string { return msgs.text(textDataFileReplaces) }
+
+// DataFileMoved says "The other computer no longer runs Kaji"
+// in the language the app shows under cx.
+func DataFileMoved(cx *core.Scope) string { return textFor(cx, textDataFileMoved) }
+
+// DataFileMoved is the package's DataFileMoved in the language of msgs.
+func (msgs Messages) DataFileMoved() string { return msgs.text(textDataFileMoved) }
+
+// DataFileMovedDetail says "Schedules, bots and waiting messages go on here"
+// in the language the app shows under cx.
+func DataFileMovedDetail(cx *core.Scope) string { return textFor(cx, textDataFileMovedDetail) }
+
+// DataFileMovedDetail is the package's DataFileMovedDetail in the language of msgs.
+func (msgs Messages) DataFileMovedDetail() string { return msgs.text(textDataFileMovedDetail) }
+
+// DataFileBusy says "Something is still running here. Let it finish or stop it first."
+// in the language the app shows under cx.
+func DataFileBusy(cx *core.Scope) string { return textFor(cx, textDataFileBusy) }
+
+// DataFileBusy is the package's DataFileBusy in the language of msgs.
+func (msgs Messages) DataFileBusy() string { return msgs.text(textDataFileBusy) }
+
+// DataFileReplace says "Replace"
+// in the language the app shows under cx.
+func DataFileReplace(cx *core.Scope) string { return textFor(cx, textDataFileReplace) }
+
+// DataFileReplace is the package's DataFileReplace in the language of msgs.
+func (msgs Messages) DataFileReplace() string { return msgs.text(textDataFileReplace) }
+
+// DataFileImported says "The data is here."
+// in the language the app shows under cx.
+func DataFileImported(cx *core.Scope) string { return textFor(cx, textDataFileImported) }
+
+// DataFileImported is the package's DataFileImported in the language of msgs.
+func (msgs Messages) DataFileImported() string { return msgs.text(textDataFileImported) }
+
+// DataFileUndone says "The data from before the import is back."
+// in the language the app shows under cx.
+func DataFileUndone(cx *core.Scope) string { return textFor(cx, textDataFileUndone) }
+
+// DataFileUndone is the package's DataFileUndone in the language of msgs.
+func (msgs Messages) DataFileUndone() string { return msgs.text(textDataFileUndone) }
+
+// DataFileStopped says "So that nothing runs twice, these are paused or left out: {list}"
+// in the language the app shows under cx.
+func DataFileStopped(cx *core.Scope, list string) string { return For(cx).DataFileStopped(list) }
+
+// DataFileStopped is the package's DataFileStopped in the language of msgs.
+func (msgs Messages) DataFileStopped(list string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DataFileStopped(list))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "dataFileStopped", list); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DataFileStopped; f != nil {
+					return f(list)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "dataFileStopped", list); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DataFileStopped; f != nil {
+					return f(list)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "So that nothing runs twice, these are paused or left out: " + msgs.arg(list)
+		case "ja":
+			return "二重に動かないよう、次のものを一時停止または除外しました: " + list
+		case "zh-Hans":
+			return "为避免重复运行，以下内容已暂停或略去：" + list
+		}
+	}
+}
+
+// DataFileMissing says "Folders of projects that this computer does not have:"
+// in the language the app shows under cx.
+func DataFileMissing(cx *core.Scope) string { return textFor(cx, textDataFileMissing) }
+
+// DataFileMissing is the package's DataFileMissing in the language of msgs.
+func (msgs Messages) DataFileMissing() string { return msgs.text(textDataFileMissing) }
+
+// DataFileSchedules says "{count, plural, one {# schedule} other {# schedules}}"
+// in the language the app shows under cx.
+func DataFileSchedules(cx *core.Scope, count int) string { return For(cx).DataFileSchedules(count) }
+
+// DataFileSchedules is the package's DataFileSchedules in the language of msgs.
+func (msgs Messages) DataFileSchedules(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DataFileSchedules(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "dataFileSchedules", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DataFileSchedules; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "dataFileSchedules", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DataFileSchedules; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" schedule")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" schedules")
+			}
+			return b.String()
+		case "ja":
+			return "スケジュール " + i18n.FormatNumber("ja", float64(count)) + " 件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个定时任务"
+		}
+	}
+}
+
+// DataFileBots says "{count, plural, one {# bot} other {# bots}}"
+// in the language the app shows under cx.
+func DataFileBots(cx *core.Scope, count int) string { return For(cx).DataFileBots(count) }
+
+// DataFileBots is the package's DataFileBots in the language of msgs.
+func (msgs Messages) DataFileBots(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DataFileBots(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "dataFileBots", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DataFileBots; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "dataFileBots", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DataFileBots; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" bot")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" bots")
+			}
+			return b.String()
+		case "ja":
+			return "ボット " + i18n.FormatNumber("ja", float64(count)) + " 件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个机器人"
+		}
+	}
+}
+
+// DataFileBoards says "{count, plural, one {# board} other {# boards}}"
+// in the language the app shows under cx.
+func DataFileBoards(cx *core.Scope, count int) string { return For(cx).DataFileBoards(count) }
+
+// DataFileBoards is the package's DataFileBoards in the language of msgs.
+func (msgs Messages) DataFileBoards(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DataFileBoards(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "dataFileBoards", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DataFileBoards; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "dataFileBoards", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DataFileBoards; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" board")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" boards")
+			}
+			return b.String()
+		case "ja":
+			return "ボード " + i18n.FormatNumber("ja", float64(count)) + " 件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个看板"
+		}
+	}
+}
+
+// DataFileGoals says "{count, plural, one {# goal} other {# goals}}"
+// in the language the app shows under cx.
+func DataFileGoals(cx *core.Scope, count int) string { return For(cx).DataFileGoals(count) }
+
+// DataFileGoals is the package's DataFileGoals in the language of msgs.
+func (msgs Messages) DataFileGoals(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DataFileGoals(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "dataFileGoals", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DataFileGoals; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "dataFileGoals", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DataFileGoals; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" goal")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" goals")
+			}
+			return b.String()
+		case "ja":
+			return "目標 " + i18n.FormatNumber("ja", float64(count)) + " 件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个目标"
+		}
+	}
+}
+
+// DataFileWorkflows says "{count, plural, one {# workflow run} other {# workflow runs}}"
+// in the language the app shows under cx.
+func DataFileWorkflows(cx *core.Scope, count int) string { return For(cx).DataFileWorkflows(count) }
+
+// DataFileWorkflows is the package's DataFileWorkflows in the language of msgs.
+func (msgs Messages) DataFileWorkflows(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DataFileWorkflows(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "dataFileWorkflows", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DataFileWorkflows; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "dataFileWorkflows", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DataFileWorkflows; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" workflow run")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" workflow runs")
+			}
+			return b.String()
+		case "ja":
+			return "ワークフロー実行 " + i18n.FormatNumber("ja", float64(count)) + " 件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 次工作流运行"
+		}
+	}
+}
+
+// DataFileMessages says "{count, plural, one {# waiting message} other {# waiting messages}}"
+// in the language the app shows under cx.
+func DataFileMessages(cx *core.Scope, count int) string { return For(cx).DataFileMessages(count) }
+
+// DataFileMessages is the package's DataFileMessages in the language of msgs.
+func (msgs Messages) DataFileMessages(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DataFileMessages(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "dataFileMessages", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DataFileMessages; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "dataFileMessages", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DataFileMessages; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" waiting message")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" waiting messages")
+			}
+			return b.String()
+		case "ja":
+			return "待機中のメッセージ " + i18n.FormatNumber("ja", float64(count)) + " 件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 条等待发送的消息"
+		}
+	}
+}
+
+// DataFileExportShort says "Export…"
+// in the language the app shows under cx.
+func DataFileExportShort(cx *core.Scope) string { return textFor(cx, textDataFileExportShort) }
+
+// DataFileExportShort is the package's DataFileExportShort in the language of msgs.
+func (msgs Messages) DataFileExportShort() string { return msgs.text(textDataFileExportShort) }
+
+// DataFileImportShort says "Import…"
+// in the language the app shows under cx.
+func DataFileImportShort(cx *core.Scope) string { return textFor(cx, textDataFileImportShort) }
+
+// DataFileImportShort is the package's DataFileImportShort in the language of msgs.
+func (msgs Messages) DataFileImportShort() string { return msgs.text(textDataFileImportShort) }
 
 // StorageConversations says "Conversations"
 // in the language the app shows under cx.

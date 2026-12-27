@@ -4805,6 +4805,64 @@ daemonStorage:
   message: "ストレージ"
 daemonStorageShow:
   message: "使用量を表示"
+dataFileTitle:
+  message: "すべてのデータ"
+dataFileDetail:
+  message: "プロジェクト、会話、設定、保存した鍵を暗号化した 1 つのファイルに"
+dataFileElsewhere:
+  message: "このデーモンは Kaji が起動したものではありません。kaji daemon import で読み込んでください。"
+dataFileExport:
+  message: "データを書き出す"
+dataFileImport:
+  message: "データを読み込む"
+dataFileExportHint:
+  message: "8 文字以上のパスワードを決めてください。パスワードがないと、本人でもファイルを開けません。"
+dataFilePassword:
+  message: "パスワード"
+dataFileAgain:
+  message: "パスワード（もう一度）"
+dataFileChoose:
+  message: "保存先を選ぶ…"
+dataFileOpen:
+  message: "開く"
+dataFileExported:
+  message: "{file} を書き出しました。パスワードは保管してください。"
+dataFileMade:
+  message: "{date} に Kaji {version} で作成"
+dataFileReplaces:
+  message: "このコンピュータのプロジェクト、会話、設定、保存した鍵を置き換えます。元のデータは残り、取り消せます。"
+dataFileMoved:
+  message: "もう一方のコンピュータでは Kaji を使わない"
+dataFileMovedDetail:
+  message: "スケジュール、ボット、待機中のメッセージはこちらで続きます"
+dataFileBusy:
+  message: "まだ動いている作業があります。終わるのを待つか、先に止めてください。"
+dataFileReplace:
+  message: "置き換える"
+dataFileImported:
+  message: "データを読み込みました。"
+dataFileUndone:
+  message: "読み込む前のデータに戻しました。"
+dataFileStopped:
+  message: "二重に動かないよう、次のものを一時停止または除外しました: {list}"
+dataFileMissing:
+  message: "このコンピュータにないプロジェクトのフォルダ:"
+dataFileSchedules:
+  message: "スケジュール {count} 件"
+dataFileBots:
+  message: "ボット {count} 件"
+dataFileBoards:
+  message: "ボード {count} 件"
+dataFileGoals:
+  message: "目標 {count} 件"
+dataFileWorkflows:
+  message: "ワークフロー実行 {count} 件"
+dataFileMessages:
+  message: "待機中のメッセージ {count} 件"
+dataFileExportShort:
+  message: "書き出す…"
+dataFileImportShort:
+  message: "読み込む…"
 storageConversations:
   message: "会話"
 storageSearch:
