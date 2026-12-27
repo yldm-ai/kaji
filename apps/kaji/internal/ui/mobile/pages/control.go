@@ -557,7 +557,7 @@ func (c *controlPage) list(cx *core.Scope) core.Node {
 		core.Show{When: func() bool { return c.view().Pressure > 0 }, Then: func(cx *core.Scope) core.Node { return PhonePressure(cx, app) }},
 		core.EachFunc(func() []state.HomeDispatch { return c.view().Tasks }, func(t state.HomeDispatch) string { return t.Key }, companydata.EqualHomeDispatch, c.taskRow),
 		core.View{TestID: "control-threads", Children: []core.Node{
-			core.EachFunc(func() []state.ControlRow { return c.view().Rows }, func(r state.ControlRow) string { return r.Key }, screens.EqualControlRow, c.thread),
+			motion.Near[state.ControlRow, string]{Items: func() []state.ControlRow { return c.view().Rows }, Key: func(r state.ControlRow) string { return r.Key }, Equal: screens.EqualControlRow, Height: 72, Row: c.thread},
 		}},
 		core.Show{When: func() bool { return c.view().More > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{AlignItems: core.AlignCenter, Padding: core.Symmetric(6, phone.Inset)}, Children: []core.Node{

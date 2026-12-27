@@ -71,7 +71,7 @@ func (r controlRowState) completes() bool {
 }
 
 // thread is one conversation of the list.
-func (c *controlPage) thread(cx *core.Scope, item func() state.ControlRow, _ func() int) core.Node {
+func (c *controlPage) thread(cx *core.Scope, item func() state.ControlRow) core.Node {
 	built := core.Untracked(cx, item)
 	key, app := built.Key, c.app
 	r := controlRowState{controlPage: c, cx: cx, row: item}
