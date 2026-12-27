@@ -516,7 +516,8 @@ func TestGaugeReservationIDsUnique(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for range perWorker {
-				id, _ := g.Reserve(idle(), cfg)
+				// A reading of a machine would allow only as many reservations at once as fit on it.
+				id, _ := g.Reserve(Reading{}, cfg)
 				if id == "" {
 					t.Errorf("expected reservation ID")
 					return

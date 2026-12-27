@@ -56,3 +56,18 @@ func TestJumpReadsBackToTheMessage(t *testing.T) {
 		})
 	}
 }
+
+// A jump to a message of a chat that was never opened, as from the search, waits for the chat's latest turns and goes on from there.
+func TestJumpWaitsForTheFirstPage(t *testing.T) {
+	s, d, q := newPromptTestState(t)
+	s.tsync, s.timelines = newTimelineSync(), map[string]*core.Signal[[]protocol.TimelineRow]{}
+	s.JumpToTimelinePrompt("se-1", 6)
+	s.installTimelineTail(s.Client(), "se-1", protocol.FetchTimelineResponse{SessionID: "se-1", Epoch: 1, Rows: seqRows(11, 12), HasOlder: true, EndCursor: &protocol.TimelineCursor{Epoch: 1, Seq: 12}})
+	var asked protocol.FetchTimelineRequest
+	req := d.next(t, &asked)
+	if asked.Direction != protocol.TimelineDirectionBefore || asked.Cursor == nil || asked.Cursor.Seq != 11 {
+		t.Fatalf("asked %+v", asked)
+	}
+	d.answerWith(req, protocol.FetchTimelineResponse{SessionID: "se-1", Epoch: 1, Rows: seqRows(5, 6, 10)})
+	q.drainUntil(t, "the message", func() bool { return s.TimelineView("se-1").RevealSeq.GetUntracked() == 6 })
+}

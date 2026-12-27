@@ -80,6 +80,17 @@ func daemonLogsDialog(cx *core.Scope, app *state.AppState) core.Node {
 											app.NotifyInfo(locales.DaemonLogsCopied(cx))
 										},
 									},
+									core.Show{When: app.OwnsDaemonLog, Then: func(cx *core.Scope) core.Node {
+										return motion.Action{
+											TestID:   "daemon-logs-reveal",
+											TextFunc: func() string { return locales.ShellRevealInFiles(cx) },
+											Icon:     lucide.FolderOpen,
+											Variant:  ui.ButtonSecondary,
+											Size:     ui.SizeSmall,
+											Disabled: func() bool { return len(lc.LogLines.Get()) == 0 },
+											OnPress:  app.RevealDaemonLog,
+										}
+									}},
 								},
 							},
 							motion.Action{

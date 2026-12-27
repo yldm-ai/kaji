@@ -114,3 +114,70 @@ func TestUpdateHostErrors(t *testing.T) {
 		t.Errorf("unknown host: %v", err)
 	}
 }
+
+// probeAnswer probes a host whose saved identity is pinned and whose daemon answers with answer.
+func probeAnswer(t *testing.T, pinned string, answer http.HandlerFunc) (protocol.ConnectedHost, *Manager) {
+	t.Helper()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	srv := httptest.NewServer(answer)
+	t.Cleanup(srv.Close)
+	m := NewManager(st)
+	if _, err := m.AddHost(protocol.ConnectedHost{ID: "h1", URL: srv.URL, ServerID: pinned, Version: "1.0.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.ProbeHosts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return savedHosts(t, m)[0], m
+}
+
+func TestProbeReportsAnotherIdentity(t *testing.T) {
+	answer := "another"
+	h, m := probeAnswer(t, "pinned", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"ok","serverId":"` + answer + `","version":"9.9.9"}`))
+	})
+	if h.Status != LinkError || !strings.Contains(h.Error, "identity changed") || h.Version != "1.0.0" || h.LastSeenAt != nil || h.ServerID != "pinned" {
+		t.Errorf("host after another daemon answered: %+v", h)
+	}
+	answer = "pinned"
+	if _, err := m.ProbeHosts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if h := savedHosts(t, m)[0]; h.Status != LinkOnline || h.Error != "" || h.Version != "9.9.9" || h.LastSeenAt == nil {
+		t.Errorf("host after its own daemon answered: %+v", h)
+	}
+}
+
+// The link learns the identity of a new host when it connects, which is also when the host joins the fleet.
+func TestProbeLeavesTheIdentityToTheLink(t *testing.T) {
+	h, _ := probeAnswer(t, "", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"ok","serverId":"first","version":"9.9.9"}`))
+	})
+	if h.ServerID != "" || h.Status != LinkOnline {
+		t.Errorf("new host after a probe: %+v", h)
+	}
+}
+
+func TestProbeReadsAShortAnswer(t *testing.T) {
+	const size = 64 << 20
+	sent := make(chan int, 1)
+	probeAnswer(t, "pinned", func(w http.ResponseWriter, _ *http.Request) {
+		n, _ := w.Write([]byte(`{"status":"`))
+		chunk := []byte(strings.Repeat("a", 64<<10))
+		for n < size {
+			c, err := w.Write(chunk)
+			n += c
+			if err != nil {
+				break
+			}
+		}
+		sent <- n
+	})
+	if n := <-sent; n >= size {
+		t.Errorf("read the whole answer of %d bytes", n)
+	}
+}

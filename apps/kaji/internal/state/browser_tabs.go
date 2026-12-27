@@ -81,6 +81,8 @@ type BrowserState struct {
 	profiles  *core.Persisted[[]BrowserProfile]
 	// recent are the pages the user was at, the last one first.
 	recent *core.Persisted[[]RecentPage]
+	// saved are the tabs as they come back after a restart.
+	saved *core.Persisted[[]savedTab]
 	// closed are the pages of the tabs the user closed, the last one at the end, for ReopenTab.
 	closed *core.Signal[[]closedTab]
 	// Console maps a tab ID to what its page says about its console.
@@ -137,6 +139,7 @@ func newBrowserState(s *AppState) *BrowserState {
 		Active:     core.NewSignalFunc(s.Scope, map[string]string{}, nil),
 		profiles:   core.NewPersisted(s.Scope, "kaji.browserProfiles", []BrowserProfile{}, core.PersistOptions{}),
 		recent:     newRecentPages(s.Scope),
+		saved:      newSavedTabs(s.Scope),
 		Downloads:  core.NewSignalFunc(s.Scope, []BrowserDownload{}, nil),
 		Console:    core.NewSignalFunc(s.Scope, map[string]BrowserConsole{}, nil),
 		awake:      core.NewSignalFunc(s.Scope, map[string]bool{}, nil),
@@ -155,6 +158,7 @@ func newBrowserState(s *AppState) *BrowserState {
 		_ = os.RemoveAll(b.ownDownloads())
 	}
 	b.eraseLeftProfiles()
+	b.restoreTabs()
 	return b
 }
 

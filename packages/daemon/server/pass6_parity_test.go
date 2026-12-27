@@ -73,8 +73,8 @@ func TestPass6ServerFastCodecsFieldByFieldParity(t *testing.T) {
 
 	t.Run("SessionSnapshot_AllFields", func(t *testing.T) {
 		st := reflect.TypeFor[protocol.SessionSnapshot]()
-		if st.NumField() != 59 {
-			t.Fatalf("expected 59 fields, got %d", st.NumField())
+		if st.NumField() != 60 {
+			t.Fatalf("expected 60 fields, got %d", st.NumField())
 		}
 		for i := 0; i < st.NumField(); i++ {
 			f := st.Field(i)
@@ -163,10 +163,10 @@ func TestPass6ServerFastCodecsFieldByFieldParity(t *testing.T) {
 		}
 	})
 
-	t.Run("FetchTimelineResponse_All13Fields", func(t *testing.T) {
+	t.Run("FetchTimelineResponse_All14Fields", func(t *testing.T) {
 		ft := reflect.TypeFor[protocol.FetchTimelineResponse]()
-		if ft.NumField() != 13 {
-			t.Fatalf("expected 13 fields, got %d", ft.NumField())
+		if ft.NumField() != 14 {
+			t.Fatalf("expected 14 fields, got %d", ft.NumField())
 		}
 		for i := 0; i < ft.NumField(); i++ {
 			f := ft.Field(i)
@@ -195,6 +195,7 @@ func TestPass6ServerFastCodecsFieldByFieldParity(t *testing.T) {
 			LastSequence:     10,
 			Direction:        protocol.TimelineDirectionAfter,
 			RetiredSequences: []int64{2, 5, 9},
+			FoundSequence:    7,
 		}
 		fastOut, usedFast := appendFetchTimelineResponseJSONFast(nil, &resp)
 		if !usedFast {

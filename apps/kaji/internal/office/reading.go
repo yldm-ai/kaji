@@ -76,7 +76,7 @@ func (b *workbook) fillResults(ctx context.Context) (bool, error) {
 		} else if r.text == "TRUE" || r.text == "FALSE" {
 			err = b.file.SetCellBool(r.sheet, r.cell, r.text == "TRUE")
 		} else {
-			err = b.file.SetCellStr(r.sheet, r.cell, r.text)
+			err = b.setText(r.sheet, r.cell, r.text)
 		}
 		if err != nil {
 			return false, err
