@@ -292,6 +292,30 @@ func (m *Manager) noteCompactionRow(la *liveSession, row protocol.TimelineRow) p
 	return snap
 }
 
+// OnCompaction implements providers.CompactionSink: a compaction the agent did by itself shows in its turn.
+func (s *managerSink) OnCompaction(d protocol.CompactionDetail) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.passOnTextLocked(true)
+	row, err := s.addRowLocked(protocol.TimelineItem{Type: protocol.TimelineCompaction, ID: "cmp-" + uuid.NewString()[:8], TurnID: s.turnID, Compaction: &d})
+	if err != nil {
+		return
+	}
+	s.la.mu.Lock()
+	// A turn that is taken up after a restart reports again what it did before.
+	fresh := row.Sequence > s.la.snap.LastSequence
+	if fresh {
+		s.la.snap.LastSequence = row.Sequence
+		s.la.snap.CompactionCount++
+	}
+	snap := s.la.snap
+	s.la.mu.Unlock()
+	s.mgr.broadcastStream(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, SessionID: s.sessionID, TurnID: s.turnID, Row: &row, Timestamp: row.Timestamp})
+	if fresh {
+		s.mgr.broadcastUpdate(snap)
+	}
+}
+
 // executeCompaction asks the session's provider to compact its session and settles the compaction.
 func (m *Manager) executeCompaction(ctx context.Context, la *liveSession, turnID string, row protocol.TimelineRow) {
 	la.mu.Lock()

@@ -78,6 +78,11 @@ func (m *Manager) ReorderQueue(req protocol.QueueReorderRequest) (protocol.Sessi
 
 // PromoteQueuedMessageNow removes a queued message, aborts any active turn, and sends it immediately.
 func (m *Manager) PromoteQueuedMessageNow(sessionID, messageID string) (protocol.SessionSnapshot, error) {
+	return m.promoteQueued(sessionID, "", messageID)
+}
+
+// promoteQueued is PromoteQueuedMessageNow for the session callerID, "" for the user.
+func (m *Manager) promoteQueued(sessionID, callerID, messageID string) (protocol.SessionSnapshot, error) {
 	m.mu.RLock()
 	la, ok := m.sessions[sessionID]
 	m.mu.RUnlock()
@@ -107,7 +112,11 @@ func (m *Manager) PromoteQueuedMessageNow(sessionID, messageID string) (protocol
 		la.mu.Unlock()
 		return protocol.SessionSnapshot{}, fmt.Errorf("queued message %q not found", messageID)
 	}
-	// Sending it now is the user's word, like a new message.
+	if m.stops.has(callerID) {
+		la.mu.Unlock()
+		return protocol.SessionSnapshot{}, errSenderStopped
+	}
+	// Sending it now counts like a new message.
 	m.liftStopLocked(la)
 	// Put promoted message at the front so aborting the current turn dispatches it next if running.
 	la.snap.QueuedMessages = append([]protocol.QueuedMessage{*target}, next...)

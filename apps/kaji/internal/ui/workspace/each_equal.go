@@ -34,7 +34,7 @@ func equalChatEntry(a, b chatview.Entry) bool {
 		a.Live != b.Live ||
 		a.FirstReply != b.FirstReply ||
 		a.LastReply != b.LastReply ||
-		!reviewdata.EqualTimelineRow(a.Row, b.Row) {
+		!reviewdata.EqualShownRow(a.Row, b.Row) {
 		return false
 	}
 	if len(a.Calls) != len(b.Calls) {
@@ -43,7 +43,7 @@ func equalChatEntry(a, b chatview.Entry) bool {
 	if len(a.Calls) == 0 || unsafe.SliceData(a.Calls) == unsafe.SliceData(b.Calls) {
 		return true
 	}
-	return slices.EqualFunc(a.Calls, b.Calls, reviewdata.EqualTimelineRow)
+	return slices.EqualFunc(a.Calls, b.Calls, reviewdata.EqualShownRow)
 }
 
 func EqualQueuedMessage(a, b protocol.QueuedMessage) bool {

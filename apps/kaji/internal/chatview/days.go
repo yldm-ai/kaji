@@ -9,9 +9,12 @@ func DayBreaks(entries []Entry, loc *time.Location) map[string]time.Time {
 	var from, to time.Time
 	for i := range entries {
 		e := &entries[i]
-		at := e.Row.Timestamp
-		if len(e.Calls) > 0 {
+		var at time.Time
+		switch {
+		case len(e.Calls) > 0:
 			at = e.Calls[0].Timestamp
+		case e.Row != nil:
+			at = e.Row.Timestamp
 		}
 		if at.IsZero() || !at.Before(from) && at.Before(to) {
 			continue

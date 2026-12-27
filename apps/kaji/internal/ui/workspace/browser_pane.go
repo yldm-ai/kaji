@@ -163,7 +163,7 @@ return 'design-mode-disabled';
 		var envelope struct {
 			Type string `json:"type"`
 		}
-		if json.Unmarshal([]byte(raw), &envelope) != nil || envelope.Type != "kaji-design-pick" {
+		if json.Unmarshal([]byte(raw), &envelope) != nil || envelope.Type != "kaji-design-pick" || !app.BrowserDesignMode.GetUntracked() {
 			return
 		}
 		var pick state.BrowserElementPick
@@ -181,13 +181,31 @@ return 'design-mode-disabled';
 	toggleDesignMode := func() {
 		next := !app.BrowserDesignMode.GetUntracked()
 		app.BrowserDesignMode.Set(next)
-		if next {
-			evalActive(designModeEnableJS, func(_ string, _ error) {})
-		} else {
+		if !next {
 			app.BrowserPickedElement.Set(nil)
-			evalActive(designModeDisableJS, func(_ string, _ error) {})
 		}
 	}
+	// Design mode takes every click of its page, so only the shown tab has it: another tab and the end of the mode, which sending a pick is too, give the page back.
+	designTab := ""
+	cx.Effect(func() {
+		tab := ""
+		if app.BrowserDesignMode.Get() {
+			tab = activeID()
+		}
+		if tab == designTab {
+			return
+		}
+		cx.Untrack(func() {
+			run := func(id, script string) {
+				if ref := br.WebViewRef(id); ref != nil {
+					ref.Evaluate(script, func(string, error) {})
+				}
+			}
+			run(designTab, designModeDisableJS)
+			run(tab, designModeEnableJS)
+			designTab = tab
+		})
+	})
 
 	captureActiveElement := func() {
 		var done atomic.Bool

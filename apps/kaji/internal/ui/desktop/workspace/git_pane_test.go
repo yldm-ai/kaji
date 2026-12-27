@@ -3,12 +3,14 @@
 package workspace
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -150,5 +152,52 @@ func TestScriptsPaneKeepsToItsWorkspace(t *testing.T) {
 	s.WaitFor("id:ws-env-key-input", 3*time.Second)
 	if key, val := s.Find("id:ws-env-key-input").Text, s.Find("id:ws-env-val-input").Text; key != "" || val != "" {
 		t.Errorf("the second workspace is about to get %s=%s", key, val)
+	}
+}
+
+// TestReviewsStayWithTheirPullRequest opens the reviews of one pull request, whose answer comes after another branch was switched to, and those of the other.
+func TestReviewsStayWithTheirPullRequest(t *testing.T) {
+	s, host := startLive(t, gitPage)
+	show := func(n int) {
+		s.state.CheckoutStatus.Set(&protocol.CheckoutStatus{IsGitRepo: true, Branch: "fix", PullRequest: &protocol.PullRequestInfo{Number: n, Title: "Fix the login", State: "open"}})
+		s.Settle()
+	}
+	review := func(author string) protocol.PullRequestTimelineResponse {
+		return protocol.PullRequestTimelineResponse{Items: []protocol.PullRequestTimelineItem{{Kind: "review", Author: author, Body: "Looks good"}}}
+	}
+	host.hold(protocol.MsgPullRequestTimelineReq)
+	show(7)
+	s.Press("id:git-pr-reviews-btn")
+	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgPullRequestTimelineReq) == 1 })
+	show(8)
+	host.release(protocol.MsgPullRequestTimelineReq, 0, review("ana"))
+	s.afterAnswers(t)
+	if s.Exists("text:ana") {
+		t.Error("the reviews of pull request 7 are shown under pull request 8")
+	}
+	s.Press("id:git-pr-reviews-btn")
+	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgPullRequestTimelineReq) == 2 })
+	host.release(protocol.MsgPullRequestTimelineReq, 1, review("ben"))
+	s.WaitFor("text:ben", 3*time.Second)
+	show(7)
+	s.Advance(time.Second)
+	if s.Exists("text:ben") {
+		t.Error("the reviews of pull request 8 are shown under pull request 7")
+	}
+}
+
+// TestEveryFailedCheckCanBeFixed has checks that failed in the ways a forge names, none of which still runs.
+func TestEveryFailedCheckCanBeFixed(t *testing.T) {
+	s, _ := startLive(t, gitPage)
+	for _, conclusion := range []string{"failure", "cancelled", "timed_out", "action_required", "startup_failure"} {
+		pr := protocol.PullRequestInfo{Number: 7, Title: "Fix the login", State: "open", Checks: []protocol.CICheck{{Name: "lint", Status: "completed", Conclusion: conclusion}}}
+		s.state.CheckoutStatus.Set(&protocol.CheckoutStatus{IsGitRepo: true, Branch: "fix", PullRequest: &pr})
+		s.Settle()
+		if !s.Exists("text:Checks: 1 failed") {
+			t.Errorf("%s: the check is not counted as failed", conclusion)
+		}
+		if prompt := workspace.FailedChecksPrompt(pr); !strings.Contains(prompt, "- lint ("+conclusion+")") {
+			t.Errorf("%s: the session is not told which check failed: %q", conclusion, prompt)
+		}
 	}
 }

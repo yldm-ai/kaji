@@ -784,6 +784,13 @@ func (t *museTurn) emit(it msp.Item, patch string) {
 			t.sink.OnNotice("info", "Muse: compacting context…")
 		}
 		if museCompactionSettled(it) {
+			t.mu.Lock()
+			settled := t.started[it.ItemID+" settled"]
+			t.started[it.ItemID+" settled"] = true
+			t.mu.Unlock()
+			if !settled && !t.compactRequested() && museCompactionErr(it) == nil {
+				reportCompaction(t.sink, museCompactionDetail(it))
+			}
 			select {
 			case t.compactions <- it:
 			default:

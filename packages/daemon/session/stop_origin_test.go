@@ -3,6 +3,7 @@
 package session
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -262,4 +263,58 @@ func TestASwarmEndsWhatItsWorkersStarted(t *testing.T) {
 		waitFor(t, kind+" to stop both", stopped(m, worker, below))
 		neverStarts(t, m, sp, worker, 1)
 	}
+}
+
+// The message that was taken from the queue last has no turn yet, so the session reads as idle. A stop at this moment ends work all the same.
+func TestAStopBetweenTwoTurnsHolds(t *testing.T) {
+	m, sp, _ := newOrchestrationManager(t)
+	s := createChild(t, m, "", "Between")
+	la, _ := m.lookup(s.ID)
+	la.mu.Lock()
+	delivered := la.beginHandoverLocked()
+	la.mu.Unlock()
+	if err := m.Stop(s.ID); err != nil {
+		t.Fatal(err)
+	}
+	delivered()
+	if !m.Stopped(s.ID) {
+		t.Error("the stop holds nothing")
+	}
+	if err := m.NotifyLock(s.ID, protocol.SessionNotificationFinished, "build", "the lock is yours"); err != nil {
+		t.Fatal(err)
+	}
+	neverStarts(t, m, sp, s.ID, 0)
+}
+
+// The last tool calls of a stopped lead can still be on their way. None of them wakes a subagent that was stopped with it.
+func TestAStoppedLeadFreesNobody(t *testing.T) {
+	m, sp, _ := newOrchestrationManager(t)
+	lead := createChild(t, m, "", "Lead")
+	startLead(t, m, sp, lead.ID)
+	sub := startWorker(t, m, sp, lead.ID, "Alpha")
+	r, err := m.Deliver(protocol.SendSessionMessageRequest{SessionID: sub, Text: "and the folders", SourceSessionID: lead.ID})
+	if err != nil || r.QueuedMessageID == "" {
+		t.Fatalf("Deliver = %+v, %v", r, err)
+	}
+	if err := m.Stop(lead.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "both to stop", stopped(m, lead.ID, sub))
+	if _, err := m.SendQueuedNow(sub, lead.ID, r.QueuedMessageID); !errors.Is(err, errSenderStopped) {
+		t.Errorf("SendQueuedNow = %v", err)
+	}
+	five := 5.0
+	if _, err := m.SetLimits(protocol.SessionLimitsSetRequest{SessionID: sub, MaxCostUSD: &five}, lead.ID); !errors.Is(err, errSenderStopped) {
+		t.Errorf("SetLimits = %v", err)
+	}
+	if err := m.resumeAfterLimit(sub, lead.ID, true); !errors.Is(err, errSenderStopped) {
+		t.Errorf("resumeAfterLimit = %v", err)
+	}
+	neverStarts(t, m, sp, sub, 1)
+	sp.release(sub)
+	sp.release(lead.ID)
+	if _, err := m.PromoteQueuedMessageNow(sub, r.QueuedMessageID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the message the user sent on", func() bool { return len(sp.requestsFor(sub)) == 2 })
 }

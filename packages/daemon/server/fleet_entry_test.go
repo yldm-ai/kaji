@@ -309,3 +309,87 @@ func TestEveryComputerOpensACloudNode(t *testing.T) {
 		t.Error("work of a worker may not go to the node")
 	}
 }
+
+// The control computer loses the way to the entry. Without its control center it leaves that one out, and with it tells what it last knew, which has no archived sessions.
+func TestAnEntryListsItsOwnSessions(t *testing.T) {
+	t.Run("left out", func(t *testing.T) { testEntryListsItsOwnSessions(t, false) })
+	t.Run("as last known", func(t *testing.T) { testEntryListsItsOwnSessions(t, true) })
+}
+
+func testEntryListsItsOwnSessions(t *testing.T, center bool) {
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	control, a, _ := newControlledHosts(t, ctx)
+	if center {
+		if _, err := control.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.ControlCenter.Enabled = true }); err != nil {
+			t.Fatal(err)
+		}
+		control.control.tick(time.Now())
+	}
+	start := func(h *placedHost) string {
+		t.Helper()
+		req := h.request("Hello")
+		req.Placement = nil
+		resp, err := h.cl.CreateWorkspace(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.Session.ID
+	}
+	there, open, archived := start(control), start(a), start(a)
+	if _, err := a.cl.ArchiveSession(ctx, archived, true); err != nil {
+		t.Fatal(err)
+	}
+	// expect waits until a answers with exactly the sessions in want.
+	expect := func(when string, req protocol.ControlSessionsRequest, want ...string) {
+		t.Helper()
+		slices.Sort(want)
+		waitFor(t, 20*time.Second, when, func() bool {
+			res, err := a.cl.ControlSessions(ctx, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := make([]string, len(res.Sessions))
+			for i, s := range res.Sessions {
+				if got[i] = s.SessionID; s.HostOffline {
+					return false
+				}
+			}
+			slices.Sort(got)
+			return slices.Equal(got, want)
+		})
+	}
+	all := protocol.ControlSessionsRequest{Archived: true, Brief: true}
+	expect("all sessions while the control computer reaches both", all, there, open, archived)
+
+	// remembered reports whether the control computer lists the open session of a as last known.
+	remembered := func() bool {
+		res, err := control.cl.ControlSessions(ctx, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(res.Sessions, func(r protocol.ControlSessionReport) bool {
+			return r.SessionID == open && (r.HostOffline || r.Incomplete != "")
+		})
+	}
+
+	h, ok := control.conn.links.Resolve(a.ServerID())
+	if !ok {
+		t.Fatal("the control computer does not know a")
+	}
+	h.URL = "ws://127.0.0.1:1/ws"
+	if _, err := control.store.SaveConnectedHost(h); err != nil {
+		t.Fatal(err)
+	}
+	control.conn.links.Sync()
+	waitFor(t, 20*time.Second, "the control computer to lose a", func() bool { _, _, err := control.conn.links.Client(h.ID); return err != nil })
+	if center {
+		waitFor(t, 20*time.Second, "the control computer to tell what it last knew of a", remembered)
+	}
+	expect("all sessions with a out of reach", all, there, open, archived)
+	expect("the sessions that are not archived", protocol.ControlSessionsRequest{Brief: true}, there, open)
+	expect("the ones asked for", protocol.ControlSessionsRequest{Brief: true, SessionIDs: []string{there}}, there)
+	if center {
+		expect("the ones of a by the name it has at the control computer", protocol.ControlSessionsRequest{Archived: true, Brief: true, Host: h.Name}, open, archived)
+	}
+}

@@ -199,7 +199,7 @@ func (m *Manager) stopTree(sessionID, root string, seen map[string]bool) (worked
 	// First of all, so that nothing that ends or begins from here on starts a turn.
 	m.holdStopped(sessionID, nil)
 	atWork, between := m.workOf(sessionID)
-	worked = atWork
+	worked = atWork || between
 	err = m.Abort(sessionID)
 	if la, ok := m.lookup(sessionID); ok {
 		la.mu.Lock()
@@ -344,17 +344,24 @@ func (m *Manager) holdStopped(sessionID string, with []string) {
 }
 
 // LiftStop lets a stopped session start turns again, as a message of the user does.
-func (m *Manager) LiftStop(sessionID string) {
+func (m *Manager) LiftStop(sessionID string) { _ = m.liftStopFor(sessionID, "") }
+
+// liftStopFor is LiftStop on behalf of the session callerID, whose last tool calls can still be on their way after its own stop. A stop holds the caller before the sessions it started, so either it is seen here or it holds this one afterwards.
+func (m *Manager) liftStopFor(sessionID, callerID string) error {
 	la, ok := m.lookup(sessionID)
 	if !ok || !m.stops.has(sessionID) {
-		return
+		return nil
 	}
 	la.mu.Lock()
 	defer la.mu.Unlock()
+	if m.stops.has(callerID) {
+		return errSenderStopped
+	}
 	m.liftStopLocked(la)
 	if saved, err := m.saveLocked(la); err == nil {
 		la.snap = saved
 	}
+	return nil
 }
 
 // liftStopLocked is LiftStop for whoever holds la.mu and saves la.snap.

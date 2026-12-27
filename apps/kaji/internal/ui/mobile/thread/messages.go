@@ -257,7 +257,7 @@ func (t *phoneThread) entry(cx *core.Scope, item func() chatview.PhoneEntry) cor
 	if cx.Now().Sub(first.Row.Timestamp) < freshFor {
 		style.Animated = arriving(cx)
 	}
-	return core.View{Ref: ref, Style: style, Children: []core.Node{t.message(cx, func() protocol.TimelineRow { return item().Row })}}
+	return core.View{Ref: ref, Style: style, Children: []core.Node{t.message(cx, func() protocol.TimelineRow { return *item().Row })}}
 }
 
 // arriving lets a new message rise into its place.
@@ -492,7 +492,7 @@ func sentAttachment(cx *core.Scope, app *state.AppState, sessionID string, att p
 	colors := phone.ColorsOf(cx)
 	if state.IsPicture(att) {
 		return base.Button{TestID: "thread-image", LabelFunc: func() string { return workspace.PictureName(cx, att) }, OnPress: func(core.PressEvent) { workspace.OpenSentPicture(app, sessionID, att) }, StyleFunc: phone.Pressed(cx),
-			Children: []core.Node{workspace.HostImage(cx, app, att, core.Style{Width: core.Pct(100), MinWidth: core.Pt(200), Height: core.Pt(150)}.Merge(phone.Rounded(phone.RadiusBox)), core.Cover)}}
+			Children: []core.Node{workspace.HostImage(cx, app, sessionID, att, core.Style{Width: core.Pct(100), MinWidth: core.Pt(200), Height: core.Pt(150)}.Merge(phone.Rounded(phone.RadiusBox)), core.Cover)}}
 	}
 	icon, label, open := phone.Icon(lucide.Paperclip), cmp.Or(att.Name, path.Base(att.Path)), func() { app.OpenFileLink(att.Path) }
 	switch {
@@ -591,7 +591,7 @@ func (t *phoneThread) work(cx *core.Scope, item func() chatview.PhoneEntry) core
 				}},
 			}}}}
 	}, Else: func(cx *core.Scope) core.Node {
-		summary := core.NewMemo(cx, func() chatview.Summary { return chatview.Summarize(item().Steps) }).Get
+		summary := core.NewMemo(cx, func() chatview.Summary { return item().Summary() }).Get
 		text := func() string { return phoneWorkLabel(cx, summary()) }
 		value := func() string {
 			failed, span := phoneWorkFailedCount(cx, summary().Failed), phoneSpan(cx, item().Elapsed)

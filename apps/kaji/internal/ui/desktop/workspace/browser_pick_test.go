@@ -72,3 +72,57 @@ func TestPickButtonShowsOnlyWhatThePageAnswered(t *testing.T) {
 		})
 	}
 }
+
+// TestDesignModeGivesThePagesBack leaves a tab in design mode, comes back to it, and sends an element, after each of which no hidden page and no page outside design mode may still take the clicks.
+func TestDesignModeGivesThePagesBack(t *testing.T) {
+	var s *state.AppState
+	var first, second string
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{SkipFirstRun: true})
+		s.Projects.Set([]protocol.Project{{ID: "p", Name: "orders"}})
+		s.Workspaces.Set([]protocol.Workspace{{ID: "w", ProjectID: "p", Title: "Orders", Cwd: "/work", CreatedAt: cx.WallTime()}})
+		s.SelectedWorkspaceID.Set("w")
+		s.ActiveNav.Set(state.NavWorkspace)
+		s.ActivePane.Set(state.PaneBrowser)
+		second = s.Browser.OpenTab("w", "http://localhost:3000/cart", true, false).ID
+		first = s.Browser.OpenTab("w", "http://localhost:3000/", true, false).ID
+		return BrowserPane(cx, s)
+	}, nsgotest.Size(900, 700), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Locale: "en", HasWebView: true}))
+	app.Settle()
+	// takesClicks tells from what the page was asked last whether it is in design mode.
+	takesClicks := func(id string) bool {
+		on := false
+		for _, c := range app.FindMounted("id:browser-webview-" + id).WebCommands {
+			switch {
+			case strings.Contains(c.Value, "__kajiDesignOn=true"):
+				on = true
+			case strings.Contains(c.Value, "__kajiDesignOn=false"):
+				on = false
+			}
+		}
+		return on
+	}
+	check := func(when string, inFirst, inSecond bool) {
+		t.Helper()
+		app.Settle()
+		if a, b := takesClicks(first), takesClicks(second); a != inFirst || b != inSecond {
+			t.Errorf("%s: design mode is in the first page %v and in the second %v, want %v and %v", when, a, b, inFirst, inSecond)
+		}
+	}
+	app.Press("id:btn-browser-design-mode")
+	check("turned on", true, false)
+	app.Post(func() { s.Browser.Activate("w", second) })
+	check("the second tab is chosen", false, true)
+	app.Press("id:btn-browser-design-mode")
+	check("turned off", false, false)
+
+	app.Press("id:btn-browser-design-mode")
+	check("turned on again", false, true)
+	app.Post(func() { s.SendDesignPickToSession(state.BrowserElementPick{Tag: "button", Selector: "#pay"}, "") })
+	check("an element was sent", false, false)
+	app.PostMessage("id:browser-webview-"+second, `{"type":"kaji-design-pick","tag":"a","selector":"#late"}`)
+	app.Settle()
+	if s.BrowserPickedElement.GetUntracked() != nil {
+		t.Error("an element is picked outside design mode")
+	}
+}
