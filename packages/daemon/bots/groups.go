@@ -437,11 +437,8 @@ func readGroupMemorySnapshot(g protocol.BotGroup) protocol.BotGroupMemorySnapsho
 		dir:    statFingerprint(dir),
 		shared: statFingerprint(sharedPath),
 	}
-	if entry.shared.exists {
-		if raw, err := os.ReadFile(sharedPath); err == nil {
-			snap.SharedMemory = string(raw)
-		}
-	}
+	shared, sharedErr := readIfExists(sharedPath)
+	snap.SharedMemory = string(shared)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return snap
@@ -479,6 +476,10 @@ func readGroupMemorySnapshot(g protocol.BotGroup) protocol.BotGroupMemorySnapsho
 	})
 	snap.Files = files
 
+	// What could not be read just now is there the next time.
+	if sharedErr != nil {
+		return snap
+	}
 	cachedSnap := snap
 	cachedSnap.GroupID = ""
 	entry.snap = cachedSnap
@@ -529,7 +530,11 @@ func (s *Service) SetGroupMemory(req protocol.BotGroupMemoryUpdateRequest) (prot
 	defer s.memoryMu.Unlock()
 	if strings.EqualFold(strings.TrimSpace(req.Mode), "append") {
 		trimmed := strings.TrimSpace(content)
-		if existingRaw, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(existingRaw)) != "" {
+		existingRaw, err := readIfExists(path)
+		if err != nil {
+			return protocol.BotGroupMemorySnapshot{}, err
+		}
+		if strings.TrimSpace(string(existingRaw)) != "" {
 			content = appendNote(string(existingRaw), trimmed)
 		} else if trimmed != "" {
 			if !strings.HasPrefix(trimmed, "#") && !strings.HasPrefix(trimmed, "- ") {

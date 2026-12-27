@@ -206,16 +206,16 @@ func ReadMemorySnapshot(botID, dir string) (protocol.BotMemorySnapshot, error) {
 		skillsDir: statFingerprint(skillsDirPath),
 	}
 
-	if entry.soul.exists {
-		if b, err := os.ReadFile(soulPath); err == nil {
-			snap.Soul = string(b)
-		}
+	// A file that is there and cannot be read is not empty: what a caller adds to the memory would replace it.
+	soul, err := readIfExists(soulPath)
+	if err != nil {
+		return protocol.BotMemorySnapshot{}, err
 	}
-	if entry.memory.exists {
-		if b, err := os.ReadFile(memPath); err == nil {
-			snap.Memory = string(b)
-		}
+	memory, err := readIfExists(memPath)
+	if err != nil {
+		return protocol.BotMemorySnapshot{}, err
 	}
+	snap.Soul, snap.Memory = string(soul), string(memory)
 	if entry.prev.exists && !entry.prev.isDirectory() {
 		snap.CanUndoMemory = true
 		t := entry.prev.modTimeUTC()
@@ -298,6 +298,15 @@ func ReadMemorySnapshot(botID, dir string) (protocol.BotMemorySnapshot, error) {
 	return cloneMemorySnapshot(snap, botID), nil
 }
 
+// readIfExists returns what the file at path holds, and nothing for a file that does not exist.
+func readIfExists(path string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	return data, err
+}
+
 // WriteSoul overwrites SOUL.md inside the bot folder.
 func WriteSoul(dir, content string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -314,10 +323,11 @@ func WriteMemory(dir, content string, saveBackup bool) (string, error) {
 		return "", err
 	}
 	memPath := filepath.Join(dir, memoryFileName)
-	var prev string
-	if b, err := os.ReadFile(memPath); err == nil {
-		prev = string(b)
+	old, err := readIfExists(memPath)
+	if err != nil {
+		return "", err
 	}
+	prev := string(old)
 	diffSummary := computeLineDiffSummary(prev, content)
 	if saveBackup && prev != content {
 		if err := config.WriteFileAtomic(filepath.Join(dir, memoryPrevFileName), []byte(prev), 0o600); err != nil {
