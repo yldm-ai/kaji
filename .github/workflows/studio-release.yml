@@ -90,8 +90,8 @@ jobs:
           NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
         run: |
           set -euo pipefail
-          "$RUNNER_TEMP/nsgo" build -channel direct -version "$STUDIO_VERSION" -sign "$IDENTITY" -target macos_arm64 -ldflags "$KAJI_LDFLAGS" apps/kaji/studio
-          "$RUNNER_TEMP/nsgo" publish preflight updates -target macos_arm64 -channel direct -version "$STUDIO_VERSION" apps/kaji/studio
+          "$RUNNER_TEMP/nsgo" build -channel direct -version "$STUDIO_VERSION" -sign "$IDENTITY" -target macos_arm64,linux_x64,linux_arm64 -ldflags "$KAJI_LDFLAGS" apps/kaji/studio
+          "$RUNNER_TEMP/nsgo" publish preflight updates -target macos_arm64,linux_x64,linux_arm64 -channel direct -version "$STUDIO_VERSION" apps/kaji/studio
       - name: Verify the app and publish only to the Studio feed
         working-directory: apps/kaji/studio/dist
         env:
@@ -107,6 +107,13 @@ jobs:
           [[ ${#installers[@]} == 1 ]]
           xcrun stapler validate "${installers[0]}"
           spctl --assess --type open --context context:primary-signature --verbose=2 "${installers[0]}"
+          for arch in x64 arm64; do
+            for kind in deb pkg.tar.gz AppImage; do
+              packages=(*-linux-"$arch.$kind")
+              test -s "${packages[0]}"
+              installers+=("${packages[0]}")
+            done
+          done
           test -s nsgo-update.yaml
           tag="studio-v$STUDIO_VERSION"
           # A stable, separate asset URL keeps GitHub's latest release and the Desktop updater untouched.

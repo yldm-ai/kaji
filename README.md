@@ -21,7 +21,7 @@ Kaji lets you run AI coding agents on your computer or a remote host. Follow the
 
 ## Install Kaji
 
-Kaji supports Linux, macOS and iOS. Linux runs the daemon and the CLI, macOS also has the desktop app, and an iPhone or iPad connects to a computer that runs Kaji, see [Pair a phone](#pair-a-phone).
+Kaji supports Linux, macOS and iOS. macOS and Linux have the desktop app, the daemon and the CLI, and an iPhone or iPad connects to a computer that runs Kaji, see [Pair a phone](#pair-a-phone).
 
 The desktop app includes the CLI and manages a local daemon for you. Choose the standalone CLI only if you want to run Kaji from a terminal without installing the app.
 
@@ -29,8 +29,8 @@ The desktop app includes the CLI and manages a local daemon for you. Choose the 
 | --- | --- | --- |
 | macOS · Apple silicon | [DMG](https://kaji.yldm.ai/download) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-darwin-arm64) |
 | macOS · Intel | None | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-darwin-amd64) |
-| Linux · x64 | None, [run the daemon](#linux) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-linux-amd64) |
-| Linux · arm64 | None, [run the daemon](#linux) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-linux-arm64) |
+| Linux · x64 | [Install script, .deb, Arch package or AppImage](#linux) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-linux-amd64) |
+| Linux · arm64 | [Install script, .deb, Arch package or AppImage](#linux) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-linux-arm64) |
 
 On macOS, open the signed and notarized DMG and drag Kaji to Applications.
 
@@ -38,7 +38,13 @@ To check a standalone CLI download, run `chmod +x kaji-cli && ./kaji-cli version
 
 ### Linux
 
-Kaji has no desktop app for Linux. A Linux computer runs the daemon and your sessions, and you work with it from Kaji on a Mac. The easiest way is to install it [over SSH](#another-computer-over-ssh) from there. To install it on the Linux computer itself, put `kaji-cli` in `~/.local/bin`, make it executable and run `kaji-cli daemon service install`. `kaji-cli daemon pair` then prints a link that connects another computer.
+```sh
+curl -fsSL https://github.com/yldm-ai/kaji/releases/latest/download/install.sh | sh
+```
+
+On a computer with a desktop the script installs the app: the `.deb` with apt or the Arch package with pacman. It needs GTK 4.14 or newer, as in Ubuntu 24.04 and Debian 13. For other distributions the [latest release](https://github.com/yldm-ai/kaji/releases/latest) has an AppImage. The app updates itself, whichever of them you use.
+
+On a server the script puts only `kaji-cli` into `~/.local/bin`. Run `~/.local/bin/kaji-cli daemon service install` to start the daemon, which runs your sessions, and `~/.local/bin/kaji-cli daemon pair` for a link that connects another computer. You can also install it [over SSH](#another-computer-over-ssh) from Kaji on your computer. `KAJI_INSTALL=app` or `KAJI_INSTALL=cli` before `sh` chooses for the script.
 
 The daemon updates itself, see [Updates](#standalone-daemons).
 
@@ -839,14 +845,14 @@ New versions reach daemons in one of two ways, and somebody starts both:
 
   It tags the newest commit of `main` and starts `backend-release.yml` on the tag to build, sign, notarize and publish it. Releases are published one at a time and in order. Standalone daemons that run an official release [replace themselves](#standalone-daemons) with the new version.
 
-A release builds the `kaji-cli` commands for macOS and Linux. With the repository variable `KAJI_DESKTOP_TARGETS` it builds the macOS app as well, and installed apps then offer the new version:
+A release builds the `kaji-cli` commands for macOS and Linux. With the repository variable `KAJI_DESKTOP_TARGETS` it builds the desktop app for macOS and Linux as well, and installed apps then offer the new version:
 
 ```sh
-gh variable set KAJI_DESKTOP_TARGETS --body macos_arm64   # the macOS app
-gh variable delete KAJI_DESKTOP_TARGETS                   # none
+gh variable set KAJI_DESKTOP_TARGETS --body macos_arm64,linux_x64,linux_arm64   # all desktop apps
+gh variable delete KAJI_DESKTOP_TARGETS                                      # none
 ```
 
-When the macOS app is not built, the installer of the release before is attached to the new release again, so downloads and the update check of installed apps go on working.
+It is all of them or none, because the signed list of a release names the packages of all. When they are not built, the installers of the release before are attached to the new release again, so downloads and the update check of installed apps go on working.
 
 When a release fails, nothing is published and all daemons stay as they are. If the cause needs a fix, merge it and run `gh workflow run release-on-main.yml` again. To start a failed release of an existing tag again, use `gh run rerun <run> --failed`. To take back a bad release, revert it on `main` and release again: daemons only move to higher versions.
 

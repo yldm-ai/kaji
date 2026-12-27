@@ -123,7 +123,9 @@ func releaseTarget(t *testing.T, s *releases) (*Release, string) {
 	gh := `#!/bin/sh
 [ "$GITHUB_REPOSITORY" = o/r ] || exit 1
 cd "$(dirname "$0")" && echo desktop > desktop
-for f in kaji-0.2.0.7-macos-arm64.dmg appcast-macos_arm64.xml install.sh kaji-0.2.0.8-windows-x64-setup.exe appcast-windows_x64.xml install.ps1 kaji-cli-windows-amd64.exe nsgo-update.yaml; do echo "$f file://$PWD/desktop e1eb72e080d8498fb7988921455ab4e66cc25cefd4b1a802446ed9e798e18b8b"; done
+printf 'targets:\n  linux_x64:\n    - url: kaji-0.2.0.7-linux-x64.deb\n      sha256: "e1eb72e080d8498fb7988921455ab4e66cc25cefd4b1a802446ed9e798e18b8b"\n' > list
+echo "nsgo-update.yaml file://$PWD/list 03611f6f7215ab51e2843f19b113c2b20b1bb5d2908639fd114bab23148d1f37"
+for f in kaji-0.2.0.7-linux-x64.deb kaji-0.2.0.7-linux-x64.AppImage kaji-0.2.0.7-macos-arm64.dmg appcast-macos_arm64.xml install.sh kaji-0.2.0.8-windows-x64-setup.exe appcast-windows_x64.xml install.ps1 kaji-cli-windows-amd64.exe; do echo "$f file://$PWD/desktop e1eb72e080d8498fb7988921455ab4e66cc25cefd4b1a802446ed9e798e18b8b"; done
 `
 	if err := errors.Join(os.MkdirAll(scripts, 0o755), os.WriteFile(filepath.Join(scripts, "carry-desktop.sh"), carry, 0o644), os.WriteFile(filepath.Join(bin, "gh"), []byte(gh), 0o700)); err != nil {
 		t.Fatal(err)
@@ -191,11 +193,11 @@ func TestRelease(t *testing.T) {
 		names = append(names, a.GetName())
 	}
 	slices.Sort(names)
-	want := []string{"appcast-macos_arm64.xml", "install.sh", "kaji-0.2.0.7-macos-arm64.dmg", "kaji-backend.yaml", "kaji-cli-darwin-amd64", "kaji-cli-darwin-arm64", "kaji-cli-linux-amd64", "kaji-cli-linux-arm64", "nsgo-update.yaml"}
+	want := []string{"appcast-macos_arm64.xml", "install.sh", "kaji-0.2.0.7-linux-x64.AppImage", "kaji-0.2.0.7-linux-x64.deb", "kaji-0.2.0.7-macos-arm64.dmg", "kaji-backend.yaml", "kaji-cli-darwin-amd64", "kaji-cli-darwin-arm64", "kaji-cli-linux-amd64", "kaji-cli-linux-arm64", "nsgo-update.yaml"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("files %v, want %v", names, want)
 	}
-	if !strings.Contains(rel.GetBody(), "macOS 0.2.0.7.") {
+	if !strings.Contains(rel.GetBody(), "macOS 0.2.0.7, Linux 0.2.0.7.") {
 		t.Fatalf("notes %q", rel.GetBody())
 	}
 	if out, err := download(t, target, b); err != nil || !strings.HasSuffix(out, "linux/amd64 apply\n") {
@@ -244,7 +246,7 @@ func TestUnsignedReleaseBecomesTheLatest(t *testing.T) {
 	if !strings.Contains(rel.GetBody(), "not signed for automatic updates") {
 		t.Fatalf("notes %q", rel.GetBody())
 	}
-	if len(rel.Assets) != len(protocol.RolloutPlatforms)+4 || slices.ContainsFunc(rel.Assets, func(a *github.ReleaseAsset) bool { return a.GetName() == backendrelease.Index }) {
+	if len(rel.Assets) != len(protocol.RolloutPlatforms)+6 || slices.ContainsFunc(rel.Assets, func(a *github.ReleaseAsset) bool { return a.GetName() == backendrelease.Index }) {
 		t.Fatalf("files %v", rel.Assets)
 	}
 }

@@ -54,6 +54,8 @@ apple:
       NSAllowsLocalNetworking: true
 
 linux:
+  # AppImageUpdate would look in the latest release of the repository, which is Kaji's. The app itself reads the feed above.
+  appimage_update: ""
   summary: See your coding agents at work in a 3D office
   license: LicenseRef-proprietary
   categories: [Development]
