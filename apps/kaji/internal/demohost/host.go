@@ -2,6 +2,7 @@
 package demohost
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -497,6 +498,29 @@ func (h *Host) answer(kind string, data json.RawMessage) (any, error) {
 		var in protocol.CheckoutDiffSubscribeRequest
 		read(&in)
 		return protocol.CheckoutDiffSubscribeResponse{SubscriptionID: in.SubscriptionID, Diff: diff(in.Cwd, in.Mode)}, nil
+	case protocol.MsgFileListReq, protocol.MsgFileReadReq, protocol.MsgFileVersionReq, protocol.MsgFileSearchReq, protocol.MsgFileSubscribeReq:
+		var in struct {
+			Cwd            string `json:"cwd"`
+			Path           string `json:"path"`
+			Query          string `json:"query"`
+			SubscriptionID string `json:"subscriptionId"`
+		}
+		read(&in)
+		switch kind {
+		case protocol.MsgFileReadReq:
+			f, ok := h.read(in.Cwd, in.Path)
+			if !ok {
+				return nil, refusal("not found")
+			}
+			return f, nil
+		case protocol.MsgFileVersionReq:
+			return h.version(in.Cwd, in.Path), nil
+		case protocol.MsgFileSubscribeReq:
+			return protocol.FileSubscribeResponse{SubscriptionID: cmp.Or(in.SubscriptionID, "demo-file"), Initial: h.version(in.Cwd, in.Path)}, nil
+		}
+		return h.list(in.Cwd, in.Query), nil
+	case protocol.MsgFileUnsubscribeReq:
+		return nil, nil
 	case protocol.MsgDaemonStatusReq:
 		return protocol.DaemonStatus{ServerID: ID, StartedAt: h.started, UptimeSec: int64(time.Since(h.started).Seconds()), Sessions: len(h.sessions), RunningSessions: h.running()}, nil
 	default:

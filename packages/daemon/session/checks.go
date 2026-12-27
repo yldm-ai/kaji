@@ -31,7 +31,7 @@ func (m *Manager) ReadyForChecks(sessionID string) bool {
 	limits := m.limitConfig()
 	la.mu.Lock()
 	defer la.mu.Unlock()
-	return la.checksReadyLocked() && !m.turnsHeldLocked(la) && la.limitHoldLocked(limits) == nil
+	return la.checksReadyLocked() && !m.stops.has(sessionID) && !m.turnsHeldLocked(la) && la.limitHoldLocked(limits) == nil
 }
 
 func checksSource(event, name string) *protocol.SessionMessageSource {

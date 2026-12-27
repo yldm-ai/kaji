@@ -60,6 +60,9 @@ func fitsTimelineBudgetFast(item *TimelineItem, budget int) bool {
 	if l := item.Limit; l != nil {
 		strLen += len(l.StopID) + len(l.Kind) + len(l.Measure) + len(l.TurnID)
 	}
+	if r := item.SubagentStop(); r != nil {
+		strLen += len(r.ServerID) + len(r.HostName) + len(r.SessionID) + len(r.Title) + len(r.State)
+	}
 	if r := item.Retry; r != nil {
 		strLen += len(r.Error)
 	}
@@ -380,6 +383,15 @@ func (m *directMeasure) measureItem(item *TimelineItem) {
 		m.addScalar(5, true) // "limit"
 		m.addScalar(4, true) // "used"
 		m.addStr(6, l.TurnID, false)
+	}
+	if r := item.SubagentStop(); r != nil {
+		m.hasComplex = true
+		m.nodeCost += 10 + boundNodeCost // "remoteStop": {...}
+		m.addStr(8, r.ServerID, true)
+		m.addStr(8, r.HostName, true)
+		m.addStr(9, r.SessionID, true)
+		m.addStr(5, r.Title, false)
+		m.addStr(5, r.State, true)
 	}
 	if r := item.Retry; r != nil {
 		m.hasComplex = true

@@ -27,12 +27,16 @@ func StatusLabel(cx *core.Scope, status string) string {
 
 // RowHost is the host of r's session (tracked), with a word when it is away, as r's status is the last known one then.
 func RowHost(cx *core.Scope, app *state.AppState, r state.ControlRow) string {
-	name, away := r.HostName, r.Offline
+	return HostLine(cx, app, r.HostID, r.HostName, r.Offline)
+}
+
+// HostLine is the host with ID id, "" for the active one, called name where that is known (tracked), with a word when it is away.
+func HostLine(cx *core.Scope, app *state.AppState, id, name string, away bool) string {
 	switch {
-	case r.HostID == "":
+	case id == "":
 		name, away = app.ActiveHostName(), !Online(app)
 	case name == "":
-		name = app.RemoteHostName(r.HostID)
+		name = app.RemoteHostName(id)
 	}
 	if away {
 		return name + " · " + locales.HomeHostOffline(cx)

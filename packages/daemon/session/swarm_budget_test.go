@@ -229,9 +229,10 @@ func TestWorkerThatWaitsToTryAgainEndsWithItsBudget(t *testing.T) {
 
 // budgetHost has one worker that works until it is told to stop.
 type budgetHost struct {
-	mu            sync.Mutex
-	cost          float64
-	deaf, stopped bool
+	mu                     sync.Mutex
+	cost                   float64
+	deaf, stopped, refuses bool
+	refused                int
 }
 
 func (h *budgetHost) IsLocal(id string) bool { return id == "" }
@@ -242,6 +243,9 @@ func (h *budgetHost) Call(_ context.Context, _, msg string, _, out any) error {
 	switch {
 	case h.deaf:
 		return errors.New("connected host is not online")
+	case msg == protocol.MsgAbortSessionReq && h.refuses:
+		h.refused++
+		return errors.New("permission denied: " + msg + " requires workspace.write")
 	case msg == protocol.MsgAbortSessionReq:
 		h.stopped = true
 	case msg == protocol.MsgWaitForFinishReq:
@@ -252,6 +256,30 @@ func (h *budgetHost) Call(_ context.Context, _, msg string, _, out any) error {
 		*out.(*protocol.WaitForFinishResponse) = protocol.WaitForFinishResponse{TimedOut: !h.stopped, Canceled: h.stopped, LastMessage: "half done", Session: snap}
 	}
 	return nil
+}
+
+// A link that may start workers there does not always have the right to stop one.
+func TestASwarmEndsWithoutAWorkerItMayNotStop(t *testing.T) {
+	m, sp, _ := newOrchestrationManager(t)
+	m.orch.remotePoll = time.Millisecond
+	host := &budgetHost{refuses: true}
+	m.SetRemoteSessions(host)
+	lead := createChild(t, m, "", "Lead")
+	swarmID, _ := oneWorker(t, m, lead.ID, "kaji-far/se-far", &store.RemoteChild{ServerID: "kaji-far", HostName: "far", SessionID: "se-far", Title: "Far"})
+	if err := m.EndSwarm(swarmID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the report", func() bool { return len(sp.requestsFor(lead.ID)) == 1 })
+	if got := sp.requestsFor(lead.ID)[0].Prompt; !strings.Contains(got, "not allowed to stop it on far, so it goes on there") {
+		t.Errorf("the lead hears %q", got)
+	}
+	time.Sleep(20 * time.Millisecond)
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	// Once when the user ends it, and once by whoever follows the worker.
+	if said := remoteStops(t, m, lead.ID); said != protocol.RemoteStopRefused || host.refused > 2 {
+		t.Errorf("the conversation says %q, and the host was asked %d times", said, host.refused)
+	}
 }
 
 func TestBudgetStopsAWorkerOnAnotherHost(t *testing.T) {

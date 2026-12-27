@@ -23,7 +23,7 @@ require (
 	github.com/mewkiz/pkg v0.0.0-20250417130911-3f050ff8c56d // indirect
 	github.com/mewpkg/term v0.0.0-20241026122259-37a80af23985 // indirect
 	github.com/nsgo-dev/headless-kiln/apps/kiln v0.0.0-20261225202141-90e163662d8c // indirect
-	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227091926-92de2ac18764 // indirect
+	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227115249-1909e5eeaedc // indirect
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261226231511-d73002638a6d // indirect
 	github.com/stretchr/objx v0.5.3 // indirect
 	github.com/thesyncim/gopus v0.2.11 // indirect

@@ -271,8 +271,19 @@ func (s *AppState) loadTimelineTail(cl *client.Client, sessionID string) {
 		s.scheduleTimelineRetry(cl, sessionID)
 		return
 	}
-	s.tsync.resetRetry(sessionID)
-	s.Scope.Post(func() { s.installTimelineTail(cl, sessionID, resp) })
+	t := s.tsync
+	t.resetRetry(sessionID)
+	s.Scope.Post(func() {
+		t.mu.Lock()
+		_, hasWindow := t.windows[sessionID]
+		t.mu.Unlock()
+		if hasWindow {
+			// The chat was asked for twice, and the other answer came first. What it has read since, such as the history back to a match of the search, stays.
+			go s.catchUpTimeline(cl, sessionID, false, TimelineSynced)
+			return
+		}
+		s.installTimelineTail(cl, sessionID, resp)
+	})
 }
 
 // catchUpTimeline pages forward from the held range until the daemon reports nothing newer. settled starts at the first row that may have changed in place while the client was away. One catch-up runs per session; a request during it runs again afterwards.

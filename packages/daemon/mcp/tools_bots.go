@@ -452,6 +452,8 @@ func (s *Server) registerBotTools(c *catalog) {
 			Branch:    strings.TrimSpace(in.Branch),
 			Prompt:    in.Prompt,
 			ItemID:    strings.TrimSpace(in.ItemID),
+
+			CallerSessionID: c.caller,
 		})
 		if err != nil {
 			return nil, nil, err

@@ -5,6 +5,7 @@ package agentworker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"sync"
@@ -74,7 +75,11 @@ type client struct {
 	activity  activity
 	idleSince time.Time
 	startedAt time.Time
-	gone      chan struct{}
+	// cgroup counts the processes of the worker, and kills how many of them the kernel had ended for want of memory when the worker was attached. outOfMemory is set before gone is closed.
+	cgroup      cgroup
+	kills       uint64
+	outOfMemory bool
+	gone        chan struct{}
 	// applied is closed once run applied the last event it can.
 	applied chan struct{}
 }
@@ -122,6 +127,13 @@ func (c *client) begin() {
 	}()
 }
 
+func (c *client) countIn(g cgroup) {
+	kills := g.kills()
+	c.mu.Lock()
+	c.cgroup, c.kills = g, kills
+	c.mu.Unlock()
+}
+
 func (c *client) receive(r *stdiorpc.Request) {
 	if r.Method != methodEvents {
 		_ = r.Reply(nil, stdiorpc.MethodNotFound("unknown method "+r.Method))
@@ -148,6 +160,8 @@ func (c *client) end() {
 		return
 	}
 	c.over = true
+	// The cgroup goes with the last program of the worker, so this cannot wait.
+	c.outOfMemory = c.cgroup.kills() > c.kills
 	detached := c.detached
 	c.cond.Broadcast()
 	c.mu.Unlock()
@@ -355,6 +369,9 @@ func (c *client) wait(ctx context.Context, t *clientTurn) (providers.TurnResult,
 				case ctx.Err() != nil:
 					return providers.TurnResult{Undelivered: undelivered()}, ctx.Err()
 				}
+				if c.outOfMemory {
+					return providers.TurnResult{Undelivered: undelivered()}, fmt.Errorf("%w: %w", errWorkerGone, errOutOfMemory)
+				}
 				return providers.TurnResult{Undelivered: undelivered()}, c.host.workerGone(c.sessionID)
 			}
 		}
@@ -416,7 +433,7 @@ func (c *client) resume(req providers.TurnRequest, drained func()) {
 // isOutputEntry reports whether e only forwards turn output to turn.sink without changing client state or sending an ack.
 func isOutputEntry(e *entry) bool {
 	switch e.Kind {
-	case kindReasoning, kindAssistant, kindToolStart, kindToolEnd, kindTodos, kindNotice, kindUsage, kindObserved, kindInfo, kindCompaction:
+	case kindReasoning, kindAssistant, kindToolStart, kindToolEnd, kindTodos, kindNotice, kindUsage, kindObserved, kindInfo, kindCompacting, kindCompaction:
 		return true
 	}
 	return false
@@ -661,6 +678,10 @@ func applyOutput(sink providers.EventSink, e *entry) {
 	case kindObserved:
 		if s, ok := sink.(providers.UsageObserverSink); ok {
 			s.OnUsageObserved(*e.observed())
+		}
+	case kindCompacting:
+		if s, ok := sink.(providers.CompactionSink); ok {
+			s.OnCompactionStart()
 		}
 	case kindCompaction:
 		if s, ok := sink.(providers.CompactionSink); ok {

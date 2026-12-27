@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -498,6 +499,7 @@ func (d *Daemon) createGroupedWorkspace(ctx context.Context, client *wsClient, r
 	intent.Subscribe = false
 	intent.Reservation = ""
 	prompt := strings.TrimSpace(req.InitialPrompt)
+	operation := d.sessions.OperationOf(req.CallerSessionID)
 	hasSession := req.InitialSession != nil || prompt != ""
 	in := creationInput{
 		kind:            protocol.CreationKindWorkspace,
@@ -529,15 +531,17 @@ func (d *Daemon) createGroupedWorkspace(ctx context.Context, client *wsClient, r
 			if req.InitialSession != nil {
 				cfg = *req.InitialSession
 			}
+			cfg.StartedBy = cmp.Or(cfg.StartedBy, req.CallerSessionID)
 			return d.sessions.Create(protocol.CreateSessionRequest{
 				SessionID:   sessionID,
 				WorkspaceID: ws.ID,
 				Cwd:         ws.Cwd,
 				Config:      cfg,
+				Operation:   operation,
 			})
 		},
 		sendPrompt: func(ag protocol.SessionSnapshot, messageID string) (protocol.SessionSnapshot, error) {
-			return d.sessions.SendMessage(protocol.SendSessionMessageRequest{
+			return d.sessions.SendFirstPrompt(protocol.SendSessionMessageRequest{
 				SessionID: ag.ID,
 				Text:      req.InitialPrompt, Attachments: req.InitialAttachments,
 				ClientMessageID: messageID,
@@ -585,7 +589,7 @@ func (d *Daemon) createSessionKeyed(ctx context.Context, client *wsClient, req p
 			return d.sessions.Create(create)
 		},
 		sendPrompt: func(ag protocol.SessionSnapshot, messageID string) (protocol.SessionSnapshot, error) {
-			return d.sessions.SendMessage(protocol.SendSessionMessageRequest{
+			return d.sessions.SendFirstPrompt(protocol.SendSessionMessageRequest{
 				SessionID:       ag.ID,
 				Text:            req.Prompt,
 				Attachments:     req.Attachments,

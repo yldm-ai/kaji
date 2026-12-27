@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"math"
@@ -333,6 +334,67 @@ type AutomationAttentionEvent struct {
 type AutomationSeenRequest struct {
 	ScheduleID string `json:"scheduleId,omitempty"`
 	WorkflowID string `json:"workflowId,omitempty"`
+}
+
+// AutomationAlert is a schedule or a workflow that failed while nobody looked, or that waits for an approval. No session of a workspace shows it.
+type AutomationAlert struct {
+	// Automation is AutomationSchedule or AutomationWorkflow, and ID its ID.
+	Automation string `json:"automation"`
+	ID         string `json:"id"`
+	RunID      string `json:"runId,omitempty"`
+	Name       string `json:"name"`
+	Reason     string `json:"reason"` // AttentionError | AttentionPermission
+	// Text is what is asked, or the error.
+	Text string    `json:"text,omitempty"`
+	At   time.Time `json:"at"`
+}
+
+// AutomationAlerts are what the schedules and the runs of the workflows need the user for: what waits first, then the failures, the newest first. A workflow that failed several times is one alert.
+func AutomationAlerts(schedules []Schedule, runs []WorkflowRun) []AutomationAlert {
+	var out []AutomationAlert
+	for i := range schedules {
+		sc := &schedules[i]
+		if t := sc.Trouble; t != nil {
+			out = append(out, AutomationAlert{Automation: AutomationSchedule, ID: sc.ID, RunID: t.RunID, Name: cmp.Or(sc.Name, sc.ID), Reason: AttentionError, Text: t.Error, At: t.At})
+		}
+	}
+	failed := map[string]int{}
+	for i := range runs {
+		r := &runs[i]
+		a := AutomationAlert{Automation: AutomationWorkflow, ID: r.WorkflowID, RunID: r.ID, Name: cmp.Or(r.Name, r.WorkflowID), At: r.StartedAt}
+		switch {
+		case r.Status == "waiting_gate":
+			a.Reason = AttentionPermission
+			if r.PendingGate != nil {
+				a.Text = r.PendingGate.Prompt
+			}
+			out = append(out, a)
+		case r.Unseen:
+			a.Reason, a.Text = AttentionError, r.Error
+			if r.FinishedAt != nil {
+				a.At = *r.FinishedAt
+			}
+			if at, ok := failed[a.ID]; !ok {
+				failed[a.ID] = len(out)
+				out = append(out, a)
+			} else if a.At.After(out[at].At) {
+				out[at] = a
+			}
+		}
+	}
+	slices.SortStableFunc(out, CompareAutomationAlerts)
+	return out
+}
+
+// CompareAutomationAlerts orders two alerts as AutomationAlerts lists them.
+func CompareAutomationAlerts(a, b AutomationAlert) int {
+	if waits := a.Reason == AttentionPermission; waits != (b.Reason == AttentionPermission) {
+		if waits {
+			return -1
+		}
+		return 1
+	}
+	return b.At.Compare(a.At)
 }
 
 // --- Notification preferences ---

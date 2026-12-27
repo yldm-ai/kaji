@@ -112,7 +112,7 @@ func newControlStatusCmd() *cobra.Command {
 						}
 						hosts = append(hosts, sum)
 					}
-					printControl(hosts, st.Tasks, st.NeedsInput)
+					printControl(hosts, st.Tasks, st.NeedsInput, st.Inbox)
 					printLedger(st.TaskLedger)
 					printHostDetails(hosts)
 					if len(kept) > 0 {
@@ -144,7 +144,7 @@ func newControlDigestCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "digest",
 		Short: "Show the digest as it would be sent now, or send it",
-		Long:  "Show the digest of the registered tasks, the task ledger (kaji tasks), hosts, sessions, swarms and cloud nodes as it would be sent to the webhook now. With --send it is sent too; the periodic digest stays on its schedule, which control_center.digest_interval sets, and is left out when it would say nothing new.",
+		Long:  "Show the digest of the registered tasks, the task ledger (kaji tasks), hosts, sessions, swarms and cloud nodes as it would be sent to the webhook now. With --send it is sent too; the periodic digest stays on its schedule, which control_center.digest_interval sets, and is left out when it would say nothing new. Beside the sessions that need input it counts the inbox of the control page, which also has failures, failed checks, overdue and nearly due tasks and sessions that go on only when someone says so, and leaves out offline hosts. What a browser has snoozed is missing only from the count in that browser.",
 		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			return withControlCenter(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -153,7 +153,7 @@ func newControlDigestCmd() *cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(digest, func() {
-					printControl(digest.Hosts, digest.Tasks, digest.NeedsInput)
+					printControl(digest.Hosts, digest.Tasks, digest.NeedsInput, digest.Inbox)
 					printLedger(digest.TaskLedger)
 					printHostDetails(digest.Hosts)
 					fmt.Println()
@@ -280,12 +280,9 @@ func newControlRegisterCmd() *cobra.Command {
 					cfg.Provider, cfg.Model = cmdutil.SplitProviderModel(provider)
 					cfg.Model = cmp.Or(model, cfg.Model)
 					if profile != "" {
-						// As for kaji run, the defaults of these flags stand for a session without a profile.
+						// As for kaji run, the default provider stands for a session without a profile.
 						if !cmd.Flags().Changed("provider") {
 							cfg.Provider = ""
-						}
-						if !cmd.Flags().Changed("mode") {
-							cfg.Mode = ""
 						}
 					}
 					if cfg.Labels, err = parseKeyValues("--label", labels); err != nil {
@@ -321,7 +318,7 @@ func newControlRegisterCmd() *cobra.Command {
 	placement.bind(f)
 	f.StringVar(&provider, "provider", "demo", "Session provider, or provider/model")
 	f.StringVar(&model, "model", "", "Model ID")
-	f.StringVar(&mode, "mode", "default", "Session mode")
+	f.StringVar(&mode, "mode", "", "Session mode (default: the provider's)")
 	f.StringVar(&thinking, "thinking", "", "Thinking option")
 	f.StringVar(&profile, "profile", "", "Session profile")
 	f.StringArrayVar(&options, "option", nil, "Provider option as key=value (repeatable)")
@@ -375,7 +372,7 @@ func printRollout(r *protocol.HookRollout) {
 	}
 }
 
-func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTask, waiting []protocol.ControlNeedsInput) {
+func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTask, waiting []protocol.ControlNeedsInput, inbox *protocol.ControlInbox) {
 	rows := make([][]string, 0, len(hosts))
 	for _, h := range hosts {
 		state, load := "online", "-"
@@ -420,6 +417,10 @@ func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTa
 		cmdutil.PrintTable([]string{"NEEDS INPUT FOR", "TITLE", "SESSION", "HOST", "TASK"}, rows)
 		fmt.Println()
 	}
+	if inbox != nil {
+		fmt.Println(inboxText(inbox, len(waiting)))
+		fmt.Println()
+	}
 	if len(tasks) == 0 {
 		fmt.Println("No tasks are registered under a key (kaji control register).")
 		return
@@ -436,6 +437,30 @@ func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTa
 		rows = append(rows, []string{t.Key, cmdutil.OrDash(cmdutil.OneLine(t.Title, 40)), controlState(t), cmdutil.OrDash(t.SessionID), cmdutil.OrDash(t.HostName), eta})
 	}
 	cmdutil.PrintTable([]string{"TASK", "TITLE", "STATE", "SESSION", "HOST", "ETA"}, rows)
+}
+
+// inboxReasonWords says the reasons of the inbox in plain words.
+var inboxReasonWords = map[string]string{
+	protocol.InboxApproval: "to approve", protocol.InboxWait: "waiting", protocol.InboxOverdue: "overdue",
+	protocol.InboxFailure: "failed", protocol.InboxChecks: "with failed checks", protocol.InboxDue: "due within an hour",
+}
+
+// inboxText puts the number that the control page shows beside the number of sessions that wait for an answer.
+func inboxText(in *protocol.ControlInbox, waiting int) string {
+	out := fmt.Sprintf("Needs input: %d. Inbox of the control page: %d, of which %d need input and %d are there for other reasons.", waiting, in.Total, in.NeedsInput, in.Total-in.NeedsInput)
+	if n := waiting - in.NeedsInput; n > 0 {
+		out += fmt.Sprintf(" The inbox leaves out %d on offline hosts.", n)
+	}
+	var counts []string
+	for _, r := range protocol.InboxReasons {
+		if n := in.Reasons[r]; n > 0 {
+			counts = append(counts, fmt.Sprintf("%d %s", n, inboxReasonWords[r]))
+		}
+	}
+	if len(counts) > 0 {
+		out += "\nInbox by reason (an item can have several): " + strings.Join(counts, ", ") + "."
+	}
+	return out
 }
 
 // printLedger prints the tasks of all hosts, whether they are registered or not.

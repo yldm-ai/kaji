@@ -65,6 +65,8 @@ report() {
 	seen="$seen|$1 $2|"
 	echo __KAJI_PROBE_HOME__
 	printf '%s\n' "$2"
+	echo __KAJI_PROBE_COMMAND__
+	printf '%s\n' "$1"
 	echo __KAJI_PROBE_UNAME__
 	uname -sm
 	echo __KAJI_PROBE_VERSION__

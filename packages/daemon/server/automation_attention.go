@@ -63,6 +63,23 @@ func (d *Daemon) noteScheduleTrouble(sc protocol.Schedule) {
 	})
 }
 
+// automationAlerts are the schedules and workflows that need the user.
+func (d *Daemon) automationAlerts() ([]protocol.AutomationAlert, error) {
+	schedules, err := d.store.ListSchedules()
+	if err != nil {
+		return nil, err
+	}
+	open, err := d.store.ListUnfinishedWorkflowRuns("")
+	if err != nil {
+		return nil, err
+	}
+	unseen, err := d.store.ListUnseenWorkflowRuns("")
+	if err != nil {
+		return nil, err
+	}
+	return protocol.AutomationAlerts(schedules, append(open, unseen...)), nil
+}
+
 // markAutomationSeen ends what a schedule or a workflow has to tell about its last runs.
 func (d *Daemon) markAutomationSeen(req protocol.AutomationSeenRequest) error {
 	switch {
@@ -99,9 +116,26 @@ func (d *Daemon) dispatchAutomationAttention(workspaceID string, ev protocol.Aut
 			_, _ = d.hub.SendAttentionPush(ctx, protocol.AttentionNotification{Title: ev.Title, Body: ev.Body, Data: data}, kind)
 		})
 	}
+	if len(aud) == 0 {
+		return
+	}
+	var frameNotify, frameSilent []byte
+	needNotify := plan.inAppRecipient >= 0 && plan.inAppRecipient < len(aud)
+	needSilent := len(aud) > 1 || !needNotify
+	if needNotify {
+		ev.ShouldNotify = true
+		frameNotify, _ = marshalSessionEvent(protocol.MsgAutomationAttentionEvent, &ev)
+	}
+	if needSilent {
+		ev.ShouldNotify = false
+		frameSilent, _ = marshalSessionEvent(protocol.MsgAutomationAttentionEvent, &ev)
+	}
 	for i := range aud {
-		ev.ShouldNotify = plan.inAppRecipient == i
-		if frame, err := marshalSessionEvent(protocol.MsgAutomationAttentionEvent, &ev); err == nil {
+		frame := frameSilent
+		if i == plan.inAppRecipient {
+			frame = frameNotify
+		}
+		if len(frame) > 0 {
 			aud[i].client.enqueue(websocket.MessageText, frame)
 		}
 	}

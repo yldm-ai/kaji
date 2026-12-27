@@ -27,7 +27,7 @@ func StrategyAction(cx *core.Scope, action string) string {
 	}
 }
 
-func studioStrategy(cx *core.Scope, game *state.StudioState, it protocol.BotItem, look companydata.MissionLook, budget func(string) float64, back func(), open func(protocol.BotItem)) core.Node {
+func studioStrategy(cx *core.Scope, game *state.StudioState, it protocol.BotItem, look companydata.MissionLook, budget func(string) float64, typed func(string) *core.Signal[string], back func(), open func(protocol.BotItem)) core.Node {
 	m := it.Studio
 	goal, next := m.Mandate, m.Strategy
 	colors := ui.ColorsOf(cx)
@@ -55,8 +55,7 @@ func studioStrategy(cx *core.Scope, game *state.StudioState, it protocol.BotItem
 		if m.NextCycle != "" {
 			nodes = append(nodes, look.Say(func() string { return locales.StudioRoundStarted(cx) }, 14, ui.Semibold, colors.Accent))
 		} else if !m.OwnerReview && it.Status == protocol.BotItemNeedsYou && m.Phase == "review" {
-			value := core.NewSignal(cx, "")
-			turnsText := core.NewSignal(cx, "")
+			value, turnsText := typed("next-budget/"+it.ID), typed("next-turns/"+it.ID)
 			// -1 marks invalid input; blank means no ceiling.
 			turns := func() int {
 				raw := strings.TrimSpace(turnsText.Get())

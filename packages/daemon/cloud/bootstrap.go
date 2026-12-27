@@ -232,12 +232,13 @@ func (m *Manager) removeDeployKeys(n *node) error {
 	// A Prepare that is under way may be adding a key. It stops with n.step, and its key has to be there before this looks for it.
 	n.prepare.Lock()
 	defer n.prepare.Unlock()
+	ctx, cancel := context.WithTimeout(m.ctx, keysTimeout)
+	defer cancel()
+	m.endGitHubToken(ctx, n)
 	rec := m.record(n)
 	if rec.DeployRepos == "" || m.o.DeployKeys == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(m.ctx, keysTimeout)
-	defer cancel()
 	var failed []string
 	var err error
 	for _, repo := range strings.Fields(rec.DeployRepos) {
@@ -311,7 +312,7 @@ func (m *Manager) Prepare(ctx context.Context, host, repo string, say func(strin
 			m.o.Logger.Warn("cloud node without access to a repository", "node", rec.Node.ID, "repo", name, "error", err)
 			note = noAccess(name, err)
 		}
-		return m.change(n, func(rec *store.CloudNodeRecord) {
+		if err := m.change(n, func(rec *store.CloudNodeRecord) {
 			missing := rec.Node.Missing
 			if old := accessNote(*rec, name); old != "" {
 				before, after, _ := strings.Cut(missing, old)
@@ -319,7 +320,11 @@ func (m *Manager) Prepare(ctx context.Context, host, repo string, say func(strin
 			}
 			rec.Node.Missing = strings.TrimSpace(strings.TrimSpace(missing) + " " + note)
 			setAccessNote(rec, name, note)
-		})
+		}); err != nil {
+			return err
+		}
+		n.accessRetry = time.Time{}
+		m.equip(ctx, n, target)
 	}
 	return nil
 }

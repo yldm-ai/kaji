@@ -20,6 +20,7 @@ import (
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -220,6 +221,12 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 	type assignmentDraft struct {
 		brief, criteria, check, designCheck, qualityCheck *core.Signal[string]
 		planID                                            string
+		// keptBrief and keptCriteria are what this window last read or stored of the two, which another window may have changed since.
+		keptBrief, keptCriteria string
+	}
+	// orderKey names a field of the order for k among the texts that are kept until they are sent.
+	orderKey := func(k draftKey, field string) string {
+		return fmt.Sprintf("order:%s:%s:%s:%d:%s", k.workspace, k.project, k.room, k.floor, field)
 	}
 	plans := core.NewPersisted(cx, "kaji.studio.plans."+app.ActiveHostID.Get(), []companydata.StudioPlan{}, core.PersistOptions{})
 	storePlans := func(list []companydata.StudioPlan) bool {
@@ -332,6 +339,8 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 	wingRoom := core.NewSignal(cx, 0)
 	wingMember := core.NewSignal(cx, -1)
 	wings := core.NewMemoFunc(cx, func() []swarmWing { return swarmWings(current().Studio, company().Hires) }, func(a, b []swarmWing) bool { return reflect.DeepEqual(a, b) }).Get
+	// wingOf is the mission whose wing is open.
+	wingOf := ""
 	inWing := func() bool { return wingIndex.Get() >= 0 && wingIndex.Get() < len(wings()) }
 	enterWing := func(index int) {
 		if index < 0 || index >= len(wings()) {
@@ -340,9 +349,16 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 		overview.Set(len(wings()[index]) > 4)
 		wingRoom.Set(wings()[index][0].room)
 		wingMember.Set(-1)
+		wingOf = milestone.Get()
 		wingIndex.Set(index)
 		menu.Set(false)
 	}
+	// Another mission closes the wing, which would open by itself with the next swarm otherwise.
+	cx.Effect(func() {
+		if id := milestone.Get(); wingIndex.Get() >= 0 && id != wingOf {
+			cx.Untrack(func() { wingIndex.Set(-1) })
+		}
+	})
 	leaveWing := func() {
 		wingIndex.Set(-1)
 		selected.Set(0)
@@ -381,10 +397,28 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 	draft := func() *assignmentDraft {
 		key := draftKey{find(baseID.Get()).WorkspaceID, project.Get(), currentRoom().ID, floorIndex.Get()}
 		if drafts[key] == nil {
-			drafts[key] = &assignmentDraft{qualityCheck: core.NewSignal(cx, ""), designCheck: core.NewSignal(cx, ""), check: core.NewSignal(cx, ""), brief: core.NewSignal(cx, ""), criteria: core.NewSignal(cx, "")}
+			brief, criteria := app.Chat.StoredText(orderKey(key, "brief")), app.Chat.StoredText(orderKey(key, "criteria"))
+			drafts[key] = &assignmentDraft{qualityCheck: core.NewSignal(cx, ""), designCheck: core.NewSignal(cx, ""), check: core.NewSignal(cx, ""), brief: core.NewSignal(cx, brief), criteria: core.NewSignal(cx, criteria), keptBrief: brief, keptCriteria: criteria}
 		}
 		return drafts[key]
 	}
+	cx.Effect(func() {
+		// The draft on screen is one of them from here on.
+		draft()
+		for k, d := range drafts {
+			brief, criteria := d.brief.Get(), d.criteria.Get()
+			cx.Untrack(func() {
+				if brief != d.keptBrief {
+					d.keptBrief = brief
+					app.Chat.StoreText(orderKey(k, "brief"), brief)
+				}
+				if criteria != d.keptCriteria {
+					d.keptCriteria = criteria
+					app.Chat.StoreText(orderKey(k, "criteria"), criteria)
+				}
+			})
+		}
+	})
 	brief := func() string { return draft().brief.Get() }
 	criteria := func() string { return draft().criteria.Get() }
 	check := func() string { return draft().check.Get() }
@@ -1081,10 +1115,17 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 	})
 	filter := core.NewSignal(cx, 0)
 	todayOnly := core.NewSignal(cx, false)
+	// The figures of the day follow the calendar while nothing happens in the company.
+	clock := usageview.MinuteClock(cx)
+	today := core.NewMemo(cx, func() time.Time {
+		clock.Get()
+		y, m, d := cx.WallTime().Date()
+		return time.Date(y, m, d, 0, 0, 0, 0, cx.WallTime().Location())
+	})
 	historyItems := func() []protocol.BotItem {
 		list := companydata.OfficeItems(items(), "")
 		if todayOnly.Get() {
-			now := time.Now()
+			now := today.Get()
 			list = slices.DeleteFunc(list, func(it protocol.BotItem) bool { return !acceptedToday(it, now) })
 		}
 		return list
@@ -1114,11 +1155,20 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 					}, 12, ui.Regular, colors.Muted)}}
 		}),
 	}}
+	// notesFor and rerunFor keep what is typed about a mission while its page is drawn again.
 	notesFor := func(id string) *core.Signal[string] {
 		if feedback[id] == nil {
 			feedback[id] = core.NewSignal(cx, "")
 		}
 		return feedback[id]
+	}
+	// rerunFor is the check to run again: the mission's own until something else is typed.
+	rerunFor := func(id, check string) *core.Signal[string] {
+		key := "rerun/" + id + "/" + check
+		if feedback[key] == nil {
+			feedback[key] = core.NewSignal(cx, check)
+		}
+		return feedback[key]
 	}
 	decision := func(it protocol.BotItem, diff core.Node) core.Node {
 		if it.Studio.Phase != "review" || it.Status != protocol.BotItemNeedsYou {
@@ -1232,12 +1282,17 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 					lines = append(lines, look.Line(pause, priority, control("cancel-queued", cancel)))
 				}
 				if it.Status == protocol.BotItemPlanned {
-					text := core.NewSignal(cx, "")
+					text := notesFor("queued/" + it.ID)
 					lines = append(lines, look.Field(motion.Input{TestID: "studio-handoff-note", PlaceholderFunc: func() string { return locales.StudioPoolNote(cx) }, Value: text.Get, OnChange: func(v string) { text.Set(v) }, LabelFunc: func() string { return locales.StudioPoolNote(cx) }}),
 						look.Run(motion.Action{TestID: "studio-send-note", Icon: lucide.Send, TextFunc: func() string { return locales.StudioPoolNote(cx) }, Disabled: func() bool {
 							return strings.TrimSpace(text.Get()) == "" || game.Busy.Get()
 						}, OnPress: func() {
-							game.ControlMission(it, protocol.StudioControl{Action: "note", Assignment: strings.TrimSpace(text.Get())})
+							note := strings.TrimSpace(text.Get())
+							game.ControlMission(it, protocol.StudioControl{Action: "note", Assignment: note}, func(ok bool) {
+								if ok && strings.TrimSpace(text.Get()) == note {
+									text.Set("")
+								}
+							})
 						}}))
 				}
 				if m.AutoResume {
@@ -1251,7 +1306,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 			if terminal {
 				back = nil // the page's header goes back
 			}
-			return studioStrategy(cx, game, it, look, budget, back, func(next protocol.BotItem) {
+			return studioStrategy(cx, game, it, look, budget, notesFor, back, func(next protocol.BotItem) {
 				if milestone.Get() == it.ID {
 					reveal(next)
 				}
@@ -1475,9 +1530,12 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 				return label
 			}, 13, ui.Medium, colors.Text))
 			if m.Phase == "stopped" && m.BudgetReached() {
-				context = append(context, look.Field(motion.Input{TestID: "studio-raise", Value: raiseText.Get, OnChange: raiseText.Set, LabelFunc: func() string { return locales.StudioBudgetUSD(cx) }}), look.Field(motion.Input{TestID: "studio-raise-turns", Value: raiseTurns.Get, OnChange: raiseTurns.Set, LabelFunc: func() string { return locales.StudioTurnCeiling(cx) }}), look.Act("studio-fund", lucide.RefreshCw, func() string { return locales.StudioRaiseBudget(cx) }, func() {
-					game.ControlMission(it, protocol.StudioControl{Action: "resume", BudgetUSD: budget(raiseText.Get()), MaxTurns: max(0, count(raiseTurns.Get(), protocol.MaxStudioTurns))})
-				}))
+				context = append(context, look.Field(motion.Input{TestID: "studio-raise", Value: raiseText.Get, OnChange: raiseText.Set, LabelFunc: func() string { return locales.StudioBudgetUSD(cx) }}), look.Field(motion.Input{TestID: "studio-raise-turns", Value: raiseTurns.Get, OnChange: raiseTurns.Set, LabelFunc: func() string { return locales.StudioTurnCeiling(cx) }}), look.Run(motion.Action{TestID: "studio-fund", Icon: lucide.RefreshCw, Busy: game.Busy.Get, TextFunc: func() string { return locales.StudioRaiseBudget(cx) }, Disabled: func() bool {
+					v, n := budget(raiseText.Get()), count(raiseTurns.Get(), protocol.MaxStudioTurns)
+					return game.Busy.Get() || !protocol.ValidStudioBudget(v) || n < 0 || v <= 0 && n <= 0
+				}, OnPress: func() {
+					game.ControlMission(it, protocol.StudioControl{Action: "resume", BudgetUSD: budget(raiseText.Get()), MaxTurns: count(raiseTurns.Get(), protocol.MaxStudioTurns)}, nil)
+				}}))
 			}
 		}
 		if m.Fallback != "" && it.Status != protocol.BotItemClosed {
@@ -1648,7 +1706,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 				evidence = append(evidence, look.Prose(core.Text{Content: detail, MaxLines: 6, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Text)}))
 			}
 			if it.Status == protocol.BotItemNeedsYou && m.Phase == "review" {
-				cmd := core.NewSignal(cx, m.Check)
+				cmd := rerunFor(it.ID, m.Check)
 				command := look.Field(motion.Input{TestID: "studio-rerun-command", Value: cmd.Get, OnChange: func(v string) { cmd.Set(v) }, LabelFunc: func() string { return locales.StudioCheck(cx) }})
 				recheck := look.Act("studio-recheck", lucide.RefreshCw, func() string { return locales.StudioRecheck(cx) }, func() { game.Control(it, "recheck", cmd.Get()) })
 				if terminal {
@@ -1692,10 +1750,10 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 								return
 							}
 							confirmEdit.Set("")
-							game.ControlMission(it, protocol.StudioControl{Action: "run-action", ActionID: a.ID})
+							game.ControlMission(it, protocol.StudioControl{Action: "run-action", ActionID: a.ID}, nil)
 						}),
 						look.Act("studio-action-dismiss-"+a.ID, lucide.Ban, func() string { return locales.StudioActionDismiss(cx) }, func() {
-							game.ControlMission(it, protocol.StudioControl{Action: "dismiss-action", ActionID: a.ID})
+							game.ControlMission(it, protocol.StudioControl{Action: "dismiss-action", ActionID: a.ID}, nil)
 						}),
 					))
 				}
@@ -1855,8 +1913,12 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 								req.DependsOn = append(req.DependsOn, dep)
 							}
 						}
-						game.ControlMission(it, req)
-						manageKey.Set("")
+						game.ControlMission(it, req, func(ok bool) {
+							// What the host did not take stays in the form.
+							if ok && manageKey.Get() == key {
+								manageKey.Set("")
+							}
+						})
 					})
 				}
 				fields := []core.Node{field("group", locales.StudioGroupName, editGroup.Get, editGroup.Set), field("role", locales.StudioRole, editRole.Get, editRole.Set), field("title", locales.StudioAssignment, editTitle.Get, editTitle.Set)}
@@ -2851,7 +2913,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 		return list
 	}
 	total := func() officeSummary {
-		data := summarizeOffice(items(), roster(), time.Now())
+		data := summarizeOffice(items(), roster(), today.Get())
 		known := map[string]bool{}
 		for _, p := range officeRoster(items(), roster()) {
 			known[p.key] = true
