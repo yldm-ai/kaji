@@ -1138,7 +1138,11 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 	out = append(out,
 		base.CommandItem{ID: "nav:projects", Label: locales.NavProjects(cx), Group: navGroup, Icon: lucide.FolderGit2()},
 		base.CommandItem{ID: "nav:bots", Label: locales.BotsSectionTitle(cx), Keywords: kwNavBots, Group: navGroup, Icon: lucide.Bot()},
-		base.CommandItem{ID: "nav:studio", Label: locales.NavStudio(cx), Group: navGroup, Icon: lucide.Gamepad2()},
+	)
+	if app.OffersStudio() {
+		out = append(out, base.CommandItem{ID: "nav:studio", Label: locales.NavStudio(cx), Group: navGroup, Icon: lucide.Gamepad2()})
+	}
+	out = append(out,
 		base.CommandItem{ID: "nav:automations", Label: navAutoKW[0], Group: navGroup, Icon: lucide.Timer()},
 		base.CommandItem{ID: "nav:schedules", Label: locales.NavSchedules(cx), Keywords: navAutoKW, Group: navGroup, Icon: lucide.Clock()},
 		base.CommandItem{ID: "nav:workflows", Label: locales.NavWorkflows(cx), Keywords: navAutoKW, Group: navGroup, Icon: lucide.Workflow()},
@@ -1779,6 +1783,9 @@ func settingItems(cx *core.Scope, has func(id string) bool) []base.CommandItem {
 	sections := make(map[string]where, len(state.SettingsSections))
 	var out []base.CommandItem
 	for _, sec := range state.SettingsSections {
+		if !has(sec.ID) {
+			continue
+		}
 		label, sectionGroup, icon := screens.SettingsSectionInfo(cx, sec)
 		path := label
 		if sectionGroup != "" && sectionGroup != label {
