@@ -374,6 +374,25 @@ func TestTurningItOffClearsTheNode(t *testing.T) {
 	}
 }
 
+// A tool's credential whose file is gone from the node ends when the next one comes, also while the node still has its EveryAPI key.
+func TestALostToolCredentialIsRevoked(t *testing.T) {
+	w := newWorld(t)
+	w.settings.Tools = []protocol.NodeToolCredential{{Name: "npm", Issue: "issue", Revoke: "revoke", File: ".npmrc"}}
+	w.round()
+	path := filepath.Join(w.home, ".npmrc")
+	old, _ := os.ReadFile(path)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	w.round()
+	if b, _ := os.ReadFile(path); len(b) == 0 || string(b) == string(old) {
+		t.Fatalf(".npmrc = %q after %q", b, old)
+	}
+	if len(w.tokens) != 2 || len(w.live()) != 3 {
+		t.Fatalf("the lost one is still there: %v %+v", w.tokens, w.live())
+	}
+}
+
 func TestAFileOfTheUserIsNotReplaced(t *testing.T) {
 	w := newWorld(t)
 	w.settings.Tools = []protocol.NodeToolCredential{{Name: "npm", Issue: "issue", Revoke: "revoke", File: ".npmrc"}}

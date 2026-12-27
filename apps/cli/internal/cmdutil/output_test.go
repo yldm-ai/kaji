@@ -54,7 +54,7 @@ func TestWriteTableMatchesTabwriter(t *testing.T) {
 	}{
 		{"basic", false, []string{"ID", "STATUS", "TITLE"}, [][]string{{"ag-1", "idle", "Hello"}, {"ag-1000", "running", "Longer title"}}},
 		{"noHeaders", true, []string{"ID", "NAME"}, [][]string{{"a", "1"}, {"longer", "22"}}},
-		{"unicode", false, []string{"ID", "名前", "NOTE"}, [][]string{{"1", "日本語", "ok"}, {"22", "ab", "test"}}},
+		{"accents", false, []string{"ID", "Prénom", "NOTE"}, [][]string{{"1", "Zoé", "ok"}, {"22", "ab", "test"}}},
 		{"emptyRows", false, []string{"A", "B"}, nil},
 		{"singleCol", false, []string{"ONLY"}, [][]string{{"x"}, {"yyyy"}}},
 		{"raggedFallback", false, []string{"A", "B", "C"}, [][]string{{"1", "2"}, {"3", "4", "5"}}},
@@ -109,5 +109,19 @@ func TestQuietEmptyListPrintsNothing(t *testing.T) {
 	writeOutput(&buf, []protocol.FileEntry{}, func() { t.Error("--quiet printed the table of an empty list") })
 	if buf.Len() != 0 {
 		t.Fatalf("printed %q", buf.String())
+	}
+}
+
+// Chinese, Japanese and Korean characters take two terminal columns, so a title in them must not push the next column out of line.
+func TestWriteTableAlignsWideText(t *testing.T) {
+	var buf bytes.Buffer
+	writeTable(&buf, []string{"ID", "TITLE", "STATE"}, [][]string{{"se-1", "修复登录", "idle"}, {"se-2", "Fix login", "running"}, {"se-3", "ログイン", "idle"}})
+	want := `ID    TITLE      STATE
+se-1  修复登录   idle
+se-2  Fix login  running
+se-3  ログイン   idle
+`
+	if buf.String() != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", buf.String(), want)
 	}
 }

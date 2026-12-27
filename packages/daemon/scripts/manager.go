@@ -65,8 +65,11 @@ type runningScript struct {
 	groupGone bool          // no process of an ended script is left, so its process ID may name another program
 	failures  int
 	startedAt time.Time
-	// adopted marks a script another daemon started and waits for (see Adopt).
-	adopted bool
+	// out is the read end of the script's output, and read is closed once nothing reads it any more.
+	out  *os.File
+	read chan struct{}
+	// ended is closed once the end was reported, which the next daemon does for a script that was handed over.
+	ended chan struct{}
 }
 
 func (rs *runningScript) appendOutputLocked(p []byte) {
@@ -188,7 +191,7 @@ type Manager struct {
 	redactor func(workspaceID string) *secrets.Redactor
 	// workspaceDir finds a workspace's directory, "" when there is none.
 	workspaceDir func(workspaceID string) string
-	// handedOver stops updates and redaction: another daemon shows the scripts now, and the store behind both is closed.
+	// handedOver stops updates and redaction: the next daemon shows the scripts, and the store behind both is closed.
 	handedOver atomic.Bool
 }
 
@@ -634,8 +637,6 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 		cmd = exec.Command("sh", "-c", target.Command)
 	}
 	setProcessGroup(cmd)
-	// Bound the wait for stdout/stderr when a detached grandchild keeps the pipes open after the group is gone.
-	cmd.WaitDelay = stopForceTimeout
 	cmd.Dir = cwd
 	if target.Cwd != "" {
 		cmd.Dir = filepath.Join(cwd, target.Cwd)
@@ -662,6 +663,8 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 		config:    *target,
 		exited:    make(chan struct{}),
 		stopped:   make(chan struct{}),
+		read:      make(chan struct{}),
+		ended:     make(chan struct{}),
 		startedAt: now,
 		plain:     workspaceID == "",
 		status: protocol.ScriptStatus{
@@ -678,11 +681,16 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 	if IsService(*target) && port > 0 {
 		rs.status.Health = protocol.ScriptHealthPending
 	}
-	writer := &scriptLogWriter{m: m, rs: rs}
-	cmd.Stdout = writer
-	cmd.Stderr = writer
-
-	if err := cmd.Start(); err != nil {
+	// A pipe of its own, not one of exec.Cmd, so that it can be handed over (see HandOver).
+	out, in, err := os.Pipe()
+	if err != nil {
+		return protocol.ScriptStatus{}, err
+	}
+	rs.out, cmd.Stdout, cmd.Stderr = out, in, in
+	err = cmd.Start()
+	_ = in.Close()
+	if err != nil {
+		_ = out.Close()
 		return protocol.ScriptStatus{}, err
 	}
 	rs.status.PID = cmd.Process.Pid
@@ -698,31 +706,16 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 		m.monitorOnce.Do(func() { go m.monitor() })
 	}
 
-	go func() {
-		err := cmd.Wait()
+	go m.follow(rs, func() *int {
 		code := 0
-		// A process that the script left in the background may hold its output for as long as it lives, which is not the script's failure.
-		if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
+		if err := cmd.Wait(); err != nil {
+			code = 1
 			if ee, ok := err.(*exec.ExitError); ok {
 				code = ee.ExitCode()
-			} else {
-				code = 1
 			}
 		}
-		close(rs.exited)
-		groupGone := !groupAlive(cmd.Process.Pid)
-		rs.mu.Lock()
-		rs.groupGone = groupGone
-		rs.status.Running = false
-		rs.status.Healthy = false
-		rs.status.Health = ""
-		rs.status.ExitCode = &code
-		rs.status.OutputTail = m.outputTail(rs)
-		st := rs.status
-		rs.mu.Unlock()
-		m.notify(st)
-		rs.watchGroup()
-	}()
+		return &code
+	})
 
 	rs.mu.Lock()
 	st := rs.status
@@ -1087,24 +1080,13 @@ func (m *Manager) planServicePort(workspaceID, cwd, scriptID string, configs []p
 }
 
 // StopAll terminates every running script and waits for their process groups to exit.
-func (m *Manager) StopAll() { m.stopMatching(func(*runningScript) bool { return true }) }
-
-// StopOwn is StopAll for the scripts this manager started, leaving adopted ones to the daemon that adopted them next.
-func (m *Manager) StopOwn() { m.stopMatching(func(rs *runningScript) bool { return !rs.adopted }) }
-
-func (m *Manager) stopMatching(match func(*runningScript) bool) {
+func (m *Manager) StopAll() {
 	m.mu.RLock()
-	list := make([]*runningScript, 0, len(m.running))
+	waits := make([]<-chan struct{}, 0, len(m.running))
 	for _, rs := range m.running {
-		if match(rs) {
-			list = append(list, rs)
-		}
-	}
-	m.mu.RUnlock()
-	waits := make([]<-chan struct{}, 0, len(list))
-	for _, rs := range list {
 		waits = append(waits, rs.terminate())
 	}
+	m.mu.RUnlock()
 	for _, w := range waits {
 		<-w
 	}

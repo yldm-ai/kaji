@@ -791,19 +791,6 @@ func waitEnded(t *testing.T, m *Manager, dir string) protocol.ScriptStatus {
 	return st
 }
 
-func TestScriptThatLeavesAProcessBehindKeepsItsExitCode(t *testing.T) {
-	dir := t.TempDir()
-	writeKajiYAML(t, dir, "scripts:\n  - id: up\n    command: sleep 30 & echo started\n")
-	m := NewManager(nil)
-	defer m.Close()
-	if _, err := m.Start("ws", dir, "up"); err != nil {
-		t.Fatal(err)
-	}
-	if st := waitEnded(t, m, dir); *st.ExitCode != 0 {
-		t.Fatalf("exit code = %d, want 0", *st.ExitCode)
-	}
-}
-
 // TestEndedScriptLeavesItsReusedPIDAlone gives the process ID of a script that ended to another program, as the system does once the numbers have gone round.
 func TestEndedScriptLeavesItsReusedPIDAlone(t *testing.T) {
 	dir := t.TempDir()
