@@ -1,6 +1,6 @@
 //go:build !js && !ios && !android
 
-// Package rollout follows a branch and rolls the daemon of every new commit out to all nodes: it waits until the merges pause, builds the CLI on this computer for the platforms of the nodes, uploads it when a Target is set, brings it to one node after the other and lets the load balancer there (package cluster) replace the daemon. It needs git and Go, but no CI. The build can become an official release on the way (see RolloutRelease in package protocol).
+// Package rollout follows a branch and rolls the daemon of every new commit out to all nodes: it waits until the merges pause, builds the CLI on this computer for the platforms of the nodes, uploads it when a Target is set, brings it to one node after the other and lets the daemon there replace itself (package selfupdate). It needs git and Go, but no CI. The build can become an official release on the way (see RolloutRelease in package protocol).
 package rollout
 
 import (
