@@ -99,14 +99,22 @@ func copyName(suffix string) string {
 	return "kaji-" + time.Now().UTC().Format(copyTime) + suffix
 }
 
-// dropOldCopies removes all but the newest keep of the copies whose name fits.
+// dropOldCopies removes all but the newest keep of the copies whose name fits. Those dated later than now were made while the clock was ahead, so they count as older than the others.
 func dropOldCopies(homeDir string, fits func(name string) bool, keep int) {
-	var list []string
+	now := time.Now()
+	var ahead, list []string
 	for _, path := range databaseCopies(homeDir) {
-		if fits(filepath.Base(path)) {
+		name := filepath.Base(path)
+		if !fits(name) {
+			continue
+		}
+		if at, _, ok := parseCopyName(name); ok && at.After(now) {
+			ahead = append(ahead, path)
+		} else {
 			list = append(list, path)
 		}
 	}
+	list = append(ahead, list...)
 	for _, old := range list[:max(0, len(list)-keep)] {
 		if err := os.Remove(old); err != nil {
 			log.Printf("store: remove an old copy of the database: %v", err)

@@ -95,6 +95,38 @@ func TestDailyCopies(t *testing.T) {
 	}
 }
 
+// Copies made while the clock was ahead neither keep the next ones from being made nor push them out.
+func TestDailyCopiesAfterTheClockWasAhead(t *testing.T) {
+	home := t.TempDir()
+	st := openVersion(t, home, "1.0")
+	defer st.Close()
+	room := func(int64) bool { return true }
+	for i := range dailyCopiesKept {
+		ageCopies(t, home, 25*time.Hour)
+		saveTestProject(t, st, "p"+string(rune('a'+i)))
+		if made, err := CopyDaily(home, room); err != nil || !made {
+			t.Fatalf("made = %v, %v", made, err)
+		}
+	}
+	ageCopies(t, home, -365*24*time.Hour)
+	for range 2 {
+		saveTestProject(t, st, "now")
+		if _, err := CopyDaily(home, room); err != nil {
+			t.Fatal(err)
+		}
+	}
+	today := 0
+	list := Copies(home)
+	for _, c := range list {
+		if age := time.Since(c.At); age >= 0 && age < time.Hour {
+			today++
+		}
+	}
+	if len(list) != dailyCopiesKept || today != 1 {
+		t.Fatalf("copies = %+v, want one of today among %d", list, dailyCopiesKept)
+	}
+}
+
 func TestRestore(t *testing.T) {
 	home := t.TempDir()
 	st := openVersion(t, home, "1.0")
