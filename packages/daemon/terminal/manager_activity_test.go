@@ -216,7 +216,8 @@ func TestManagerCaptureAndSnapshot(t *testing.T) {
 	if err := m.WriteInput(info.ID, []byte("printf '\\033[31mred\\033[0m line\\n'; echo SECOND\n")); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "the output", func() bool { return strings.Contains(captureText(t, m, info.ID), "SECOND") })
+	// The shell echoes the command first, which has the word SECOND too.
+	waitUntil(t, "the output", func() bool { return strings.Contains(captureText(t, m, info.ID), "red line") })
 	time.Sleep(100 * time.Millisecond)
 
 	res, err := m.CaptureLines(protocol.TerminalCaptureRequest{TerminalID: info.ID})
