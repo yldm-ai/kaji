@@ -11,7 +11,7 @@ const (
 	MaxTurnRepeatCalls = 1000
 )
 
-// ErrorCodeTurnRepeated marks the timeline error row of a turn that was stopped because it repeated one tool call.
+// ErrorCodeTurnRepeated marks the timeline error row of a turn that was stopped because it repeated one tool call or, without a TimelineItem.Repeat, itself while thinking.
 const ErrorCodeTurnRepeated = "turn_repeated"
 
 // TurnRepeat describes a turn that was stopped because it repeated one tool call. It is not a TurnLimit, since clients read a TurnLimit of a kind they do not know as a used-up budget; they show the English text of this row instead.

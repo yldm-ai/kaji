@@ -1,0 +1,148 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { controlModel, groups, lookupCommand, pullRequestURL, relatedWork } from "../control-model.js";
+import { words } from "../words.js";
+
+const online = { serverId: "a", name: "Build", online: true, placement: { load: { slots: 3, running: 1 } } };
+const offline = { ...online, serverId: "b", name: "Away", online: false };
+const session = (id, state) => ({ id, title: id, state, provider: "Codex" });
+const wait = (serverId, id, ageSeconds) => ({ serverId, session: { id }, ageSeconds, stuck: true });
+const titles = list => list.map(row => row.title);
+
+test("priority is per host, includes requests from running sessions and never repeats a session", () => {
+  const data = {
+    hosts: [
+      { ...online, sessions: [session("failed", "failed"), session("short", "needs_input"), session("long", "running")] },
+      { ...offline, sessions: [session("short", "needs_input"), session("previous", "running")] },
+    ],
+    tasks: [{ key: "KAJ-57", serverId: "a", sessionId: "short" }],
+    needsInput: [wait("a", "short", 15), wait("a", "long", 300), wait("b", "short", 500)],
+  };
+  const { sessions, summary } = controlModel(data, words.en, "en");
+  assert.deepEqual(summary, { online: 1, hosts: 2, slots: 3, running: 1, attention: ["failed", "short", "long"] });
+  const { urgent, current, past } = groups(sessions, null, "");
+  assert.deepEqual(titles(groups(sessions, null, "", "needs_input").urgent), ["long", "short"]);
+  assert.deepEqual(titles(urgent), ["long", "short", "failed"]);
+  assert.match(urgent[1].info, /KAJ-57/);
+  assert.match(urgent[1].alert, /15s/);
+  assert.deepEqual(titles(current), ["short", "previous"]);
+  assert.match(current[0].info, /last known/);
+  assert.doesNotMatch(current[0].info, /KAJ-57/);
+  assert.ok(!current[0].alert && !past.length);
+});
+
+test("search looks inside finished work, within a host, without indexing private fields", () => {
+  const done = { ...session("abc", "done"), title: "Check build", kept: { cause: "open_pr", pullRequest: 42 } };
+  const { sessions } = controlModel({ hosts: [{ ...online, sessions: [done] }, { ...offline, sessions: [done] }] }, words.en, "en");
+  assert.equal(groups(sessions, null, "").past.length, 2);
+  const match = groups(sessions, "a", " ABC  CoDex  #42 ");
+  assert.equal(match.past.length, 0);
+  assert.deepEqual(titles(match.current), ["Check build"]);
+  assert.deepEqual(groups(sessions, "b", "KAJ-57").current, []);
+  const { ledger } = controlModel({ ledger: [{ id: "t", status: "failed", failure: "sensitive", prompt: "sensitive" }] }, words.en, "en");
+  assert.doesNotMatch(JSON.stringify(ledger), /sensitive/);
+});
+
+test("limits, task deadlines and ledger outcomes survive filtering and translation", () => {
+  const data = {
+    hosts: [{ ...online, placement: { reason: "cpu", load: { slots: 7, cpuPercent: 97, caps: { maxCpuPercent: 90 } } },
+      load: { level: "severe", pressure: { kind: "cpu" } } }],
+    tasks: [{ key: "T1", pending: true, overdue: true }],
+    ledger: [
+      { id: "a", status: "running", progress: { done: 2, total: 5 }, branch: "feature", pullRequests: [{ number: 3, state: "merged", rollout: { version: "v2" } }] },
+      { id: "b", status: "archived", outcome: "failed", acceptance: { status: "rejected" } },
+    ],
+  };
+  for (const [language, t] of Object.entries(words)) {
+    const { hosts, tasks, ledger, summary } = controlModel(data, t, language);
+    assert.equal(summary.slots, 0);
+    assert.match(hosts[0].capacity, /97%.*90%/);
+    assert.equal(hosts[0].action, t.work.relief.cpu);
+    assert.equal(tasks[0].label, t.work.pending);
+    assert.equal(tasks[0].alert, t.work.overdue);
+    const { current, past } = groups(ledger, null, "");
+    assert.match(current[0].info, /2\/5.*feature.*#3.*v2/);
+    assert.ok(past[0].label.includes(t.work.states.failed));
+    assert.ok(past[0].info.includes(t.work.rejected));
+  }
+});
+
+test("a host with no slot gets the same explanation as on Status", () => {
+  const placement = { reason: "no_slot", load: { running: 1 } };
+  const { hosts } = controlModel({ hosts: [{ ...online, placement }] }, words.zh, "zh");
+  assert.equal(hosts[0].capacity, words.zh.work.noRoom + words.zh.reasons.no_slot);
+});
+
+test("state filters reveal finished work and exclude stale activity", () => {
+  const sessions = [session("active", "running"), session("closed", "closed")];
+  const m = controlModel({ hosts: [{ ...online, sessions }, { ...offline, sessions }] }, words.en, "en");
+  assert.deepEqual(titles(groups(m.sessions, null, "", "running").current), ["active"]);
+  assert.deepEqual(titles(groups(m.sessions, "a", "", "finished").current), ["closed"]);
+});
+
+test("related work follows a session on one server, even if IDs repeat on another", () => {
+  const data = {
+    hosts: [online, offline].map(h => ({ ...h, sessions: [session("se-1", "running")] })),
+    tasks: [{ serverId: "a", sessionId: "se-1", key: "issue" }, { key: "pending" }],
+    ledger: ["a", "b"].map(serverId => ({ serverId, id: "tk-1", sessionId: "se-1", status: "running" })),
+  };
+  const m = controlModel(data, words.en, "en");
+  assert.deepEqual(relatedWork(m, m.sessions[0]), [m.tasks[0], m.ledger[0]]);
+  assert.deepEqual(relatedWork(m, m.ledger[1]), [m.sessions[1]]);
+  assert.deepEqual(relatedWork(m, m.tasks[1]), []);
+});
+
+test("progress prefers a reported zero, falls back to steps or todos and keeps only test counts", () => {
+  const sessions = [
+    { percent: 0, step: 1, steps: 2, tests: { passed: 4, failed: 2, summary: "sensitive" }, phase: "testing" },
+    { step: 1, steps: 4 }, { todo: { done: 2, total: 3 } }, { todo: { total: 0 } },
+  ].map((progress, i) => ({ ...session("s" + i, "running"), progress }));
+  const m = controlModel({ hosts: [{ ...online, sessions }] }, words.zh, "zh");
+  assert.deepEqual(m.sessions.map(r => r.percent), [0, 25, 67, null]);
+  assert.deepEqual(m.sessions[0].tests, { passed: 4, failed: 2, skipped: 0 });
+  assert.doesNotMatch(JSON.stringify(m), /sensitive/);
+  assert.equal(groups(m.sessions, null, "测试中").current.length, 1);
+});
+
+test("pinned work stays visible and recent order uses the reported time", () => {
+  const sessions = ["running", "done", "running"].map((state, i) =>
+    ({ ...session("s" + i, state), progressAt: "2026-12-26T12:00:0" + i + "Z" }));
+  const m = controlModel({ hosts: [{ ...online, sessions }] }, words.en, "en");
+  const pins = new Set([m.sessions[1].key]);
+  assert.deepEqual(titles(groups(m.sessions, null, "", "all", true, pins).current), ["s1", "s2", "s0"]);
+  assert.deepEqual(titles(groups(m.sessions, null, "", "pinned", false, pins).current), ["s1"]);
+});
+
+test("only a plain ID can enter a command and only a GitHub pull request becomes a link", () => {
+  assert.equal(lookupCommand({ session: "se-1" }), "kaji-cli control sessions se-1");
+  assert.equal(lookupCommand({ record: "tk-1", session: "se-1" }), "kaji-cli tasks show tk-1");
+  for (const session of ["-flag", "name with spaces", "x;echo", "$(echo)", "id\ncmd"]) assert.equal(lookupCommand({ session }), "");
+  const url = "https://github.com/team/kaji/pull/12";
+  assert.equal(pullRequestURL(url), url);
+  for (const value of ["javascript:alert(1)", url + "?x", "https://github.com.example/team/kaji/pull/12"]) assert.equal(pullRequestURL(value), "");
+});
+
+test("capacity uses the same estimate for older hosts and excludes offline hosts", () => {
+  const placement = { load: { running: 2, caps: { maxSessions: 6 } } };
+  const m = controlModel({ hosts: [{ ...online, placement }, { ...offline, placement }] }, words.en, "en");
+  assert.equal(m.summary.slots, 4);
+  assert.equal(m.hosts[0].capacity, words.en.room(4));
+});
+
+test("a reader can find requests by kind without indexing what was asked", () => {
+  const needs = [{ kind: "approval", text: "sensitive" }, { kind: "approval" }, { kind: "sensitive" }];
+  const m = controlModel({ hosts: [{ ...online, sessions: [session("a", "running")] }],
+    needsInput: [{ ...wait("a", "a", 310), needs }] }, words.zh, "zh");
+  assert.equal(groups(m.sessions, null, "审批", "stuck").urgent.length, 1);
+  assert.equal(m.sessions[0].waitingFor, "审批");
+  assert.doesNotMatch(JSON.stringify(m), /sensitive/);
+});
+
+test("an overdue task brings its session to the front on its own host", () => {
+  const hosts = ["a", "b"].map(serverId => ({ ...online, serverId, sessions: [session("same", "running")] }));
+  const tasks = [{ serverId: "b", sessionId: "same", key: "late", state: "running", overdue: true }];
+  const m = controlModel({ hosts, tasks }, words.en, "en");
+  assert.deepEqual(groups(m.sessions, null, "").urgent, [m.sessions[1]]);
+  assert.equal(m.sessions[1].alert, words.en.panel.late);
+  assert.equal(groups(m.tasks, null, "", "late").urgent.length, 1);
+});

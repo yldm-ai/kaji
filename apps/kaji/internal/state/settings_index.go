@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -115,6 +116,7 @@ var SettingsIndex = []SettingEntry{
 	{"general.browser-tools", SettingsGeneral, locales.Messages.SettingsBrowserTools, []string{"browser", "mcp"}},
 	{"general.remote-desktop", SettingsGeneral, locales.Messages.SettingsRemoteDesktop, []string{"remote desktop", "screen", "control", "vnc"}},
 	{"general.session-computer-use", SettingsGeneral, locales.Messages.SettingsSessionComputerUse, []string{"computer use", "sessions", "bots", "mouse", "keyboard", "screenshot"}},
+	{"general.computer-use-asks", SettingsGeneral, locales.Messages.SettingsComputerUseAsks, []string{"computer use", "apps", "allow", "permission"}},
 	{"general.failed-checks", SettingsGeneral, locales.Messages.SettingsFailedChecks, []string{"ci", "checks", "pull request", "pipeline"}},
 	{"general.usage-limit-auto-resume", SettingsGeneral, locales.Messages.SettingsUsageLimitAutoResume, []string{"usage limit", "resume", "quota"}},
 	{"general.review-auto-send", SettingsGeneral, locales.Messages.SettingsReviewAutoSend, []string{"review", "findings"}},
@@ -197,6 +199,7 @@ var SettingsIndex = []SettingEntry{
 	{"rules", SettingsProfiles, locales.Messages.TaskRuleManage, []string{"rules", "memory", "instructions"}},
 
 	{"session-tools.enabled", SettingsSessionTools, locales.Messages.SettingsKajiTools, []string{"mcp", "tools", "orchestration"}},
+	{"session-tools.search", SettingsSessionTools, locales.Messages.SettingsToolSearch, []string{"mcp", "tool search", "context", "deferred", "tokens"}},
 	{"session-tools.group-" + protocol.KajiToolGroupOrchestration, SettingsSessionTools, locales.Messages.SettingsToolGroupOrchestration, []string{"mcp", "subagents", "queues"}},
 	{"session-tools.group-" + protocol.KajiToolGroupWorkspace, SettingsSessionTools, locales.Messages.SettingsToolGroupWorkspace, []string{"mcp", "scripts", "terminals"}},
 	{"session-tools.group-" + protocol.KajiToolGroupSchedules, SettingsSessionTools, locales.Messages.SettingsToolGroupSchedules, []string{"mcp", "schedules"}},
@@ -271,6 +274,7 @@ var SettingsIndex = []SettingEntry{
 	{"daemon.running-work", SettingsDaemon, locales.Messages.DaemonRunningWork, []string{"daemon", "update", "busy"}},
 	{"daemon.update-restarts", SettingsDaemon, locales.Messages.DaemonUpdateRestartsPerDay, []string{"daemon", "update", "restart"}},
 	{"daemon.proxy", SettingsDaemon, locales.Messages.SettingsProxy, []string{"proxy", "network", "http", "https", "socks", "vpn", "firewall"}},
+	{"daemon.agent-idle", SettingsDaemon, locales.Messages.SettingsAgentIdle, []string{"idle", "memory", "process", "claude code", "timeout"}},
 	{"daemon.resource-warnings", SettingsDaemon, locales.Messages.SettingsHostPressure, []string{"memory", "disk", "cpu"}},
 	{"daemon.placement", SettingsDaemon, locales.Messages.SettingsPlacementAccept, []string{"automatic", "load", "balance", "tasks"}},
 	{"daemon.placement-sessions", SettingsDaemon, locales.Messages.SettingsPlacementSessions, []string{"limit", "cap", "concurrent"}},
@@ -290,7 +294,7 @@ var SettingsIndex = []SettingEntry{
 	{"about.version", SettingsAbout, locales.Messages.SettingsVersion, []string{"version", "build"}},
 	{"about.local-update", SettingsAbout, locales.Messages.LocalUpdate, []string{"upgrade", "rollback", "build", "source", "本地更新", "构建", "回退"}},
 	{"about.whats-new", SettingsAbout, locales.Messages.ShellWhatsNew, []string{"changelog", "release notes"}},
-	{"about.onboarding", SettingsAbout, locales.Messages.ShellOnboardWelcome, []string{"onboarding", "tour"}},
+	{"about.onboarding", SettingsAbout, func(m locales.Messages) string { return m.ShellOnboardWelcome(core.App().Name) }, []string{"onboarding", "tour"}},
 	{"about.licenses", SettingsAbout, locales.Messages.SettingsLicenses, []string{"license", "open source", "notices"}},
 }
 

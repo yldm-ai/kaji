@@ -18,7 +18,9 @@ import (
 type ComputerTools interface {
 	Displays(a remotedesktop.Controller) ([]protocol.RemoteDisplay, error)
 	Screenshot(a remotedesktop.Controller, displayID int) (remotedesktop.SessionShot, error)
-	Input(a remotedesktop.Controller, displayID int, in protocol.RemoteDesktopInput) error
+	Input(a remotedesktop.Controller, displayID int, ins ...protocol.RemoteDesktopInput) error
+	// AskForApps runs step, and again after the user allowed the app that step needs, while it fails for want of one.
+	AskForApps(ctx context.Context, a remotedesktop.Controller, step func() error) error
 	// CanReadControls reports whether this computer has the tools below.
 	CanReadControls() bool
 	Controls(a remotedesktop.Controller, app, search string, menus bool) (remotedesktop.ControlList, error)
@@ -94,7 +96,7 @@ func (s *Server) registerComputerTools(c *catalog) {
 		return &sdkmcp.CallToolResult{Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: text}}}, nil, nil
 	}
 	const screenshotFollowup = " Take a computer_screenshot to see the result."
-	input := func(req *sdkmcp.CallToolRequest, displayID int, done string, ins ...protocol.RemoteDesktopInput) (*sdkmcp.CallToolResult, any, error) {
+	input := func(ctx context.Context, req *sdkmcp.CallToolRequest, displayID int, done string, ins ...protocol.RemoteDesktopInput) (*sdkmcp.CallToolResult, any, error) {
 		if ct == nil {
 			return fail(remotedesktop.ErrSessionsDisabled)
 		}
@@ -102,10 +104,8 @@ func (s *Server) registerComputerTools(c *catalog) {
 		if err != nil {
 			return fail(err)
 		}
-		for _, in := range ins {
-			if err := ct.Input(a, displayID, in); err != nil {
-				return fail(err)
-			}
+		if err := ct.AskForApps(ctx, a, func() error { return ct.Input(a, displayID, ins...) }); err != nil {
+			return fail(err)
 		}
 		return ok(done)
 	}
@@ -218,7 +218,7 @@ func (s *Server) registerComputerTools(c *catalog) {
 		p = strconv.AppendFloat(p, in.Y, 'g', -1, 64)
 		p = append(p, ")."...)
 		p = append(p, screenshotFollowup...)
-		return input(req, in.DisplayID, string(p),
+		return input(ctx, req, in.DisplayID, string(p),
 			protocol.RemoteDesktopInput{Kind: protocol.RemoteInputClick, X: in.X, Y: in.Y, Button: in.Button, Clicks: max(in.Clicks, 1)})
 	})
 
@@ -233,7 +233,7 @@ func (s *Server) registerComputerTools(c *catalog) {
 		p = strconv.AppendFloat(p, in.Y, 'g', -1, 64)
 		p = append(p, ")."...)
 		p = append(p, screenshotFollowup...)
-		return input(req, in.DisplayID, string(p),
+		return input(ctx, req, in.DisplayID, string(p),
 			protocol.RemoteDesktopInput{Kind: protocol.RemoteInputMove, X: in.X, Y: in.Y})
 	})
 
@@ -252,7 +252,7 @@ func (s *Server) registerComputerTools(c *catalog) {
 		p = strconv.AppendFloat(p, in.ToY, 'g', -1, 64)
 		p = append(p, ")."...)
 		p = append(p, screenshotFollowup...)
-		return input(req, in.DisplayID, string(p),
+		return input(ctx, req, in.DisplayID, string(p),
 			protocol.RemoteDesktopInput{Kind: protocol.RemoteInputDown, X: in.FromX, Y: in.FromY, Button: protocol.RemoteButtonLeft},
 			protocol.RemoteDesktopInput{Kind: protocol.RemoteInputMove, X: in.ToX, Y: in.ToY},
 			protocol.RemoteDesktopInput{Kind: protocol.RemoteInputUp, X: in.ToX, Y: in.ToY, Button: protocol.RemoteButtonLeft})
@@ -273,7 +273,7 @@ func (s *Server) registerComputerTools(c *catalog) {
 		p = strconv.AppendFloat(p, in.Y, 'g', -1, 64)
 		p = append(p, ")."...)
 		p = append(p, screenshotFollowup...)
-		return input(req, in.DisplayID, string(p),
+		return input(ctx, req, in.DisplayID, string(p),
 			protocol.RemoteDesktopInput{Kind: protocol.RemoteInputScroll, X: in.X, Y: in.Y, DX: in.DX, DY: in.DY})
 	})
 
@@ -286,7 +286,7 @@ func (s *Server) registerComputerTools(c *catalog) {
 		p = strconv.AppendInt(p, int64(utf8.RuneCountInString(in.Text)), 10)
 		p = append(p, " characters."...)
 		p = append(p, screenshotFollowup...)
-		return input(req, in.DisplayID, string(p),
+		return input(ctx, req, in.DisplayID, string(p),
 			protocol.RemoteDesktopInput{Kind: protocol.RemoteInputText, Text: in.Text})
 	})
 
@@ -303,7 +303,7 @@ func (s *Server) registerComputerTools(c *catalog) {
 		p = append(p, in.Key...)
 		p = append(p, '.')
 		p = append(p, screenshotFollowup...)
-		return input(req, in.DisplayID, string(p),
+		return input(ctx, req, in.DisplayID, string(p),
 			protocol.RemoteDesktopInput{Kind: protocol.RemoteInputKey, Key: in.Key, Modifiers: in.Modifiers})
 	})
 

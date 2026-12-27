@@ -3,6 +3,8 @@ package state
 import (
 	"context"
 	"fmt"
+	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -89,6 +91,27 @@ func (s *AppState) CurrentForge() *protocol.ForgeInfo {
 		return st.Forge
 	}
 	return nil
+}
+
+// RecheckForge asks the host whether the forge's CLI is installed and has an account, and calls changed when that is no longer as shown.
+func (s *AppState) RecheckForge(changed func()) {
+	cl, ws := s.Client(), s.GitWorkspace()
+	if cl == nil || ws == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		st, err := cl.CheckoutStatus(ctx, ws.Cwd, ws.BaseBranch)
+		if err != nil {
+			return
+		}
+		s.Scope.Post(func() {
+			if cur := s.CheckoutStatus.GetUntracked(); cur != nil && filepath.Clean(cur.Cwd) == filepath.Clean(st.Cwd) && !reflect.DeepEqual(cur.Forge, st.Forge) {
+				changed()
+			}
+		})
+	}()
 }
 
 // AttachForgeItem adds an issue or change request to the pending prompt attachments, once.

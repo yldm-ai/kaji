@@ -8,24 +8,41 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// When a user last added each daemon to the fleet and removed it, in Unix milliseconds. Every daemon keeps the highest times it hears of, so all end with the same answer in whatever order they hear them. Rows of removed daemons stay: without them, a daemon that was offline would bring the removed one back.
+// When a user last added each daemon to the fleet, removed it and made it the control computer, in Unix milliseconds. Every daemon keeps the highest times it hears of, so all end with the same answer in whatever order they hear them. Rows of removed daemons stay: without them, a daemon that was offline would bring the removed one back.
 const fleetMembersSchema = `
 CREATE TABLE IF NOT EXISTS fleet_members (
 	server_id TEXT PRIMARY KEY,
 	name TEXT NOT NULL DEFAULT '',
 	joined_at INTEGER NOT NULL DEFAULT 0,
-	removed_at INTEGER NOT NULL DEFAULT 0
+	removed_at INTEGER NOT NULL DEFAULT 0,
+	control_at INTEGER NOT NULL DEFAULT 0,
+	entry_addresses TEXT NOT NULL DEFAULT '',
+	entry_key TEXT NOT NULL DEFAULT '',
+	entry_at INTEGER NOT NULL DEFAULT 0
 );
 `
 
 func (s *Store) migrateFleetMembers() error {
-	_, err := s.db.Exec(fleetMembersSchema)
-	return err
+	if _, err := s.db.Exec(fleetMembersSchema); err != nil {
+		return err
+	}
+	for _, c := range [][2]string{{"control_at", "INTEGER NOT NULL DEFAULT 0"}, {"entry_addresses", "TEXT NOT NULL DEFAULT ''"}, {"entry_key", "TEXT NOT NULL DEFAULT ''"}, {"entry_at", "INTEGER NOT NULL DEFAULT 0"}} {
+		var has bool
+		if err := s.db.QueryRow(`SELECT count(*) > 0 FROM pragma_table_info('fleet_members') WHERE name = ?`, c[0]).Scan(&has); err != nil {
+			return err
+		}
+		if !has {
+			if _, err := s.db.Exec(`ALTER TABLE fleet_members ADD COLUMN ` + c[0] + ` ` + c[1]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // FleetMembers returns every daemon that is or was in the fleet, by serverId, without addresses.
 func (s *Store) FleetMembers() (map[string]protocol.FleetMember, error) {
-	rows, err := s.roDB().Query(`SELECT server_id, name, joined_at, removed_at FROM fleet_members`)
+	rows, err := s.roDB().Query(`SELECT server_id, name, joined_at, removed_at, control_at, entry_addresses, entry_key, entry_at FROM fleet_members`)
 	if err != nil {
 		return nil, err
 	}
@@ -33,7 +50,7 @@ func (s *Store) FleetMembers() (map[string]protocol.FleetMember, error) {
 	out := map[string]protocol.FleetMember{}
 	for rows.Next() {
 		var m protocol.FleetMember
-		if err := rows.Scan(&m.ServerID, &m.Name, &m.JoinedAt, &m.RemovedAt); err != nil {
+		if err := rows.Scan(&m.ServerID, &m.Name, &m.JoinedAt, &m.RemovedAt, &m.ControlAt, &m.EntryAddresses, &m.EntryKey, &m.EntryAt); err != nil {
 			return nil, err
 		}
 		out[m.ServerID] = m
@@ -46,12 +63,16 @@ func (s *Store) MergeFleetMember(m protocol.FleetMember) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.db.Exec(`
-		INSERT INTO fleet_members(server_id, name, joined_at, removed_at) VALUES (?, ?, ?, ?)
+		INSERT INTO fleet_members(server_id, name, joined_at, removed_at, control_at, entry_addresses, entry_key, entry_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(server_id) DO UPDATE SET
 			name = CASE WHEN name = '' THEN excluded.name ELSE name END,
 			joined_at = max(joined_at, excluded.joined_at),
-			removed_at = max(removed_at, excluded.removed_at)
-	`, m.ServerID, m.Name, m.JoinedAt, m.RemovedAt)
+			removed_at = max(removed_at, excluded.removed_at),
+			control_at = max(control_at, excluded.control_at),
+			entry_addresses = CASE WHEN excluded.entry_at > entry_at THEN excluded.entry_addresses ELSE entry_addresses END,
+			entry_key = CASE WHEN excluded.entry_at > entry_at THEN excluded.entry_key ELSE entry_key END,
+			entry_at = max(entry_at, excluded.entry_at)
+	`, m.ServerID, m.Name, m.JoinedAt, m.RemovedAt, m.ControlAt, m.EntryAddresses, m.EntryKey, m.EntryAt)
 	return err
 }
 
@@ -62,6 +83,18 @@ func (s *Store) JoinFleet(serverID string) error {
 	_, err := s.db.Exec(`
 		INSERT INTO fleet_members(server_id, joined_at) VALUES (?, ?)
 		ON CONFLICT(server_id) DO UPDATE SET joined_at = max(joined_at, excluded.joined_at, removed_at + 1)
+	`, serverID, time.Now().UnixMilli())
+	return err
+}
+
+// SetFleetControl makes a daemon the control computer from now on. It outdates the last choice even if the clock that dated it was ahead.
+func (s *Store) SetFleetControl(serverID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`
+		INSERT INTO fleet_members(server_id, control_at) SELECT ?, max(?, 1 + (SELECT coalesce(max(control_at), 0) FROM fleet_members))
+		WHERE true
+		ON CONFLICT(server_id) DO UPDATE SET control_at = excluded.control_at
 	`, serverID, time.Now().UnixMilli())
 	return err
 }

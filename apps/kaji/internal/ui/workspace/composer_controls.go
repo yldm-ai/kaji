@@ -117,6 +117,10 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 	// The chip cuts its end first where it is narrow: the mode goes before the thinking effort, and the model stays longest.
 	summary := func() string {
 		parts := []string{providerLabel(), modelLabel()}
+		if app.Workbench() && app.SplitPane.Get() != "" && modelLabel() != "" && provider() != nil && model() != nil {
+			// With half a pane, lead with the model and keep the provider's name in the accessible label.
+			parts[0], parts[1] = parts[1], parts[0]
+		}
 		if options := thinking(); len(options) > 1 {
 			cur := app.ComposerThinking.Get()
 			if i := slices.IndexFunc(options, func(o protocol.AgentSelectOption) bool { return o.ID == cur }); i >= 0 {
@@ -134,6 +138,9 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 			TestID: "composer-config-face",
 			Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(4, 8), CornerRadius: 6, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100), Overflow: core.Hidden},
 			StyleFunc: func() core.Style {
+				if app.Workbench() {
+					return core.Style{Background: colors.Inset(), BorderWidth: 1, BorderColor: colors.Line(), Hover: &core.Style{Background: colors.Hover()}}
+				}
 				return core.Style{Hover: &core.Style{Background: colors.Hover()}}
 			},
 			Children: []core.Node{
@@ -169,8 +176,13 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 		}
 	}
 	return motion.Menu{
-		TestID:       "composer-config",
-		LabelFunc:    func() string { return locales.ComposerSessionConfig(cx) },
+		TestID: "composer-config",
+		LabelFunc: func() string {
+			if app.Workbench() {
+				return locales.ComposerSessionConfig(cx) + ", " + summary()
+			}
+			return locales.ComposerSessionConfig(cx)
+		},
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		Placement:    core.PlaceTop,

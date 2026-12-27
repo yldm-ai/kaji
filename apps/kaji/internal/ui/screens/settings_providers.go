@@ -235,7 +235,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 					// Adding a service leads from one form to the next, so each has its own.
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						if id := kajiAgentID.Get(); id != "" {
-							return kajiAgentServiceForm(cx, app, id, busy, report)
+							return KajiAgentServiceForm(cx, app, id, busy, report)
 						}
 						return core.Group{}
 					}),
@@ -246,7 +246,10 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 						},
 					},
 					core.Show{
-						When: func() bool { p := entry(); return p != nil && p.AccountDir != "" },
+						When: func() bool {
+							p := entry()
+							return p != nil && (p.AccountDir != "" || p.BinaryPath != "" && signsIn(p.Provider))
+						},
 						Then: func(cx *core.Scope) core.Node {
 							return agentAccount(cx, app, *app.ProviderByID(providerID.GetUntracked()), busy, begin, report)
 						},

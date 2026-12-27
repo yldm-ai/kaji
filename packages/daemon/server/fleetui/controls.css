@@ -1,96 +1,157 @@
-/* The look of the header, the filters, the sign-in and the notices. Colours come from style.css. */
-[hidden] { display: none !important; }
-#app {
-  max-width: 1360px; margin: 0 auto; --control: 36px;
-  padding: max(20px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(32px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
-}
-#app :focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
-#app .ui-main:focus { outline: none; }
-.ui-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-/* What was read before the connection broke stays readable, but without the colours that say how things are now. */
-.ui-stale > .overview, .ui-stale > .grid, .ui-stale .ui-count { filter: grayscale(1); }
+#app { --gutter: clamp(24px,3vw,56px); --control: 36px; }
+.ui-header { background: var(--surface); border-bottom: 1px solid var(--line); padding-top: env(safe-area-inset-top); }
+.ui-main, .ui-bar { max-width: calc(1760px + 2 * var(--gutter)); margin: auto; padding-left: max(var(--gutter),env(safe-area-inset-left)); padding-right: max(var(--gutter),env(safe-area-inset-right)); }
+.ui-bar, .ui-heading, .ui-title, .brand, .ui-nav, .ui-actions, .readonly, .ui-nav a, .ui-live { display: flex; align-items: center; }
+.ui-bar { gap: 48px; min-height: 60px; }
+.brand { gap: 10px; font-size: 22px; font-weight: 680; letter-spacing: -.04em; }
+.logo { width: 32px; height: 32px; background: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%22100 100 824 824%22%3E %3Cdefs%3E %3ClinearGradient id=%22bg%22 x1=%220%22 y1=%220%22 x2=%221%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%2320242D%22/%3E%3Cstop offset=%221%22 stop-color=%22%2312151B%22/%3E%3C/linearGradient%3E %3ClinearGradient id=%22arc%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%238AB4FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%235B8DF8%22/%3E%3C/linearGradient%3E %3C/defs%3E %3Crect x=%22100%22 y=%22100%22 width=%22824%22 height=%22824%22 rx=%22185%22 fill=%22url%28%23bg%29%22/%3E %3Cg fill=%22none%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22 transform=%22translate%28-63 0%29%22%3E %3Cpath d=%22M633 300 A240 240 0 0 1 633 724%22 stroke=%22url%28%23arc%29%22 stroke-width=%2244%22/%3E %3Cline x1=%22760%22 y1=%22512%22 x2=%22826%22 y2=%22512%22 stroke=%22%2373A0FC%22 stroke-width=%2244%22/%3E %3Cline x1=%22360%22 y1=%22296%22 x2=%22360%22 y2=%22728%22 stroke=%22%23EEF2FA%22 stroke-width=%2280%22/%3E %3Cpath d=%22M360 512 L633 300 M360 512 L633 724%22 stroke=%22%23EEF2FA%22 stroke-width=%2268%22/%3E %3Ccircle cx=%22633%22 cy=%22300%22 r=%2246%22 fill=%22%235B8DF8%22 stroke=%22none%22/%3E %3Ccircle cx=%22633%22 cy=%22724%22 r=%2246%22 fill=%22%235B8DF8%22 stroke=%22none%22/%3E %3Ccircle cx=%22360%22 cy=%22512%22 r=%2258%22 fill=%22%235B8DF8%22 stroke=%22none%22/%3E %3C/g%3E %3C/svg%3E") center/cover; }
+.ui-nav { align-items: stretch; gap: 30px; align-self: stretch; }
+.ui-nav a { position: relative; gap: 8px; text-decoration: none; color: var(--muted); font-weight: 550; }
+.ui-nav a:hover, .ui-nav a[aria-current] { color: var(--info); }
+.ui-nav a[aria-current]::after { content: ""; position: absolute; inset: auto 0 -1px; height: 3px; border-radius: 4px 4px 0 0; background: var(--blue); }
+.ui-actions { gap: 8px; }
+.ui-bar .ui-actions { margin-left: auto; }
+.ui-main { padding-top: 22px; padding-bottom: max(48px, env(safe-area-inset-bottom)); }
+.ui-main:focus { outline: none; }
+.ui-heading { gap: 16px; margin-bottom: 18px; }
+.ui-title { gap: 12px; }
+.ui-title h1 { font-size: 24px; letter-spacing: -.025em; line-height: 1.25; }
+.readonly { color: var(--faint); font-size: 12px; gap: 4px; }
+.readonly .ui-icon { width: 14px; }
+.ui-live { gap: 9px; color: var(--muted); font-size: 13px; }
+.ui-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 4px color-mix(in srgb,var(--green) 12%,transparent); }
+.ui-old .ui-dot, [data-phase=paused] .ui-dot { background: var(--faint); box-shadow: none; }
+[data-phase=lost] .ui-dot { background: var(--failed); box-shadow: none; }
+.ui-stale :is(.dashboard, .scope, .sheet) { filter: grayscale(1); }
 .ui-unseen { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-
-.ui-header { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 44px; margin-bottom: 28px; }
-.ui-title { min-width: 0; }
-.ui-title h1 { margin: 0; font-size: 20px; line-height: 26px; font-weight: 700; }
-.ui-live { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--faint); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }
-.ui-title h1, .ui-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ui-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
-.ui-live.ui-old .ui-dot { background: var(--muted); }
-.ui-live[data-phase="paused"] { color: var(--text); }
-.ui-live[data-phase="paused"] .ui-dot { background: none; border: 2px solid var(--muted); }
-.ui-live[data-phase="lost"] { color: var(--failed); }
-.ui-live[data-phase="lost"] .ui-dot { width: 10px; height: 10px; border-radius: 0; background: var(--failed); clip-path: polygon(20% 0, 50% 30%, 80% 0, 100% 20%, 70% 50%, 100% 80%, 80% 100%, 50% 70%, 20% 100%, 0 80%, 30% 50%, 0 20%); }
-.ui-actions { flex: none; display: flex; gap: 8px; }
-
 .ui-icon { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.ui-button, .ui-chip, .ui-primary, .ui-pick select, .ui-search input, .ui-signin input { font: inherit; color: inherit; margin: 0; }
-.ui-button, .ui-chip, .ui-primary, .ui-pick select { cursor: pointer; }
-.ui-button, .ui-pick select, .ui-search input { height: var(--control); border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-.ui-button { color: var(--text); display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; font-weight: 500; white-space: nowrap; }
-.ui-button:hover, .ui-pick:hover select { border-color: var(--border); }
-[aria-busy="true"]:is(button) { opacity: .6; }
-
-.ui-pick { position: relative; display: inline-flex; align-items: center; }
+.ui-button, .ui-pick select, .ui-search input { height: var(--control); border: 1px solid var(--line); border-radius: 9px; background: var(--surface); font-size: 13px; box-shadow: var(--shadow); }
+.ui-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 13px; font-weight: 550; white-space: nowrap; }
+.sync { width: var(--control); padding: 0; }
+.ui-button:hover, .ui-pick:hover select, .ui-search input:hover { border-color: var(--border); background: var(--soft); }
+.ui-pick { position: relative; display: inline-flex; align-items: center; color: var(--muted); }
 .ui-pick .ui-icon { position: absolute; left: 11px; pointer-events: none; }
-.ui-pick select { appearance: none; padding: 0 28px 0 36px; }
+.ui-pick select { field-sizing: content; appearance: none; padding: 0 28px 0 36px; }
 .ui-pick option { background: var(--surface); color: var(--text); }
 .ui-pick::after { content: ""; position: absolute; right: 13px; width: 6px; height: 6px; margin-top: -3px; border: solid var(--faint); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); pointer-events: none; }
-
-.ui-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-/* The padding leaves room for the focus ring, which a scrolling box would cut. */
-.ui-chips { flex: 1 1 0; min-width: 0; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding: 4px; margin: -4px; }
-.ui-chips::-webkit-scrollbar { display: none; }
-.ui-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: var(--control); padding: 0 13px; border: 1px solid transparent; border-radius: 22px; background: none; color: var(--muted); font-weight: 500; white-space: nowrap; }
-.ui-chip:hover { color: var(--text); }
-.ui-chip[aria-pressed="true"] { border-color: var(--border); background: var(--surface); color: var(--text); }
-.ui-count { font-size: 13px; color: var(--faint); font-variant-numeric: tabular-nums; }
-.ui-count.ui-waits { color: var(--waiting); font-weight: 600; }
-.ui-search { position: relative; flex: 0 1 240px; display: flex; align-items: center; }
-.ui-search .ui-icon { position: absolute; left: 11px; color: var(--faint); pointer-events: none; }
-.ui-search input { width: 100%; min-width: 0; padding: 0 10px 0 36px; appearance: none; }
+.ui-bar select { border-color: transparent; box-shadow: none; field-sizing: content; }
+.ui-toolbar { margin-top: 5px; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.ui-chips { display: flex; margin-right: auto; gap: 4px; align-items: stretch; }
+.ui-chip { display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-height: var(--control); padding: 0 13px; border-radius: 7px; color: var(--muted); font-weight: 550; font-size: 14px; }
+.ui-chip:hover { color: var(--text); background: var(--track); }
+.ui-chip[aria-pressed=true] { background: var(--tint); color: var(--info); }
+.ui-count { padding: 0 6px; border-radius: 5px; font-size: 12px; background: color-mix(in srgb,currentColor 10%,transparent); }
+.ui-chip[aria-pressed=false] .ui-waits { color: var(--waiting); }
+.ui-search { position: relative; width: 220px; display: flex; align-items: center; }
+.ui-search .ui-icon { position: absolute; left: 12px; color: var(--faint); pointer-events: none; }
+.ui-search input { width: 100%; min-width: 0; padding: 0 10px 0 38px; appearance: none; }
 .ui-search input::placeholder { color: var(--faint); opacity: 1; }
-
-.ui-lost { position: sticky; top: max(8px, env(safe-area-inset-top)); z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 16px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface2); }
-.ui-lost p, .ui-empty p { margin: 0; }
-.ui-lost .ui-button { flex: none; }
-.ui-empty { display: grid; justify-items: center; gap: 12px; padding: 56px 16px; color: var(--muted); }
-.ui-loading { margin: 0; padding: 56px 16px; text-align: center; color: var(--muted); }
-
-.ui-signin { display: grid; gap: 10px; width: 100%; max-width: 380px; margin: min(12vh, 96px) auto 0; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
-.ui-signin label { font-weight: 600; font-size: 15px; }
-.ui-signin input { width: 100%; height: 46px; padding: 0 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--ground); font-size: 16px; }
-.ui-primary { height: 46px; border: 0; border-radius: 12px; background: var(--ink); color: var(--on-ink); font-size: 16px; font-weight: 600; }
-.ui-error { margin: 0; color: var(--failed); overflow-wrap: anywhere; }
+.ui-lost { position: sticky; top: 8px; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 12px 10px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--failed); margin-bottom: 18px; }
+.ui-lost button { color: var(--text); }
+.ui-empty, .ui-loading { display: grid; justify-items: center; gap: 12px; padding: 56px 16px; color: var(--muted); }
+.ui-signin { display: grid; gap: 16px; max-width: 400px; margin: min(10vh,84px) auto 0; padding: 26px; }
+.ui-signin label { font-weight: 550; font-size: 16px; }
+.ui-signin input { width: 100%; height: 46px; padding: 0 12px; border: 1px solid var(--border); border-radius: 9px; font-size: 16px; }
+.ui-primary { height: 44px; border-radius: 9px; background: var(--ink); color: var(--on-ink); font-size: 15px; font-weight: 600; }
+.ui-error { color: var(--failed); overflow-wrap: anywhere; }
 .ui-error:empty { display: none; }
-.ui-foot { margin-top: 12px; }
-.ui-foot a { display: inline-flex; align-items: center; min-height: 44px; color: var(--muted); text-decoration: none; }
-.ui-foot a:hover { color: var(--text); text-decoration: underline; }
-
-@media (max-width: 640px), (pointer: coarse) {
-  #app { --control: 44px; }
-  .ui-pick select, .ui-search input { font-size: 16px; }
+@media (prefers-reduced-motion: no-preference) {
+  .sync[aria-busy=true] svg { animation: spin 1s .2s infinite linear; }
+  @keyframes spin { to { transform: rotate(360deg); } }
 }
-@media (max-width: 640px) {
-  #app { padding-top: max(10px, env(safe-area-inset-top)); padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
-  .ui-header { gap: 8px; margin-bottom: 18px; }
-  .ui-title h1 { font-size: 17px; line-height: 22px; }
-  .ui-actions { gap: 0; margin-right: -11px; }
-  .ui-main { gap: 12px; }
-  /* The icon stands for the control; the select lies over it, unseen, and still opens the system's own menu. */
-  .ui-header .ui-button, .ui-pick { width: 44px; height: 44px; padding: 0; border-color: transparent; background: none; justify-content: center; border-radius: 12px; }
-  .ui-header .ui-button { position: relative; gap: 0; }
-  .ui-header .ui-button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .ui-icon, .ui-pick .ui-icon { position: static; width: 20px; height: 20px; }
-  .ui-search .ui-icon { position: absolute; }
+@media (max-width: 1330px) {
+  #app { --gutter: 22px; }
+  .ui-toolbar .ui-search { flex: 1 1 145px; max-width: 245px; }
+  .ui-chip { padding: 0 9px; font-size: 13px; gap: 5px; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  #app { --control: 44px; }
+  .ui-search input, .ui-pick select { font-size: 16px; }
+}
+@media (max-width: 760px) {
+  #app { --gutter: 16px; }
+  .ui-bar { min-height: 58px; gap: 24px; }
+  .ui-nav { gap: 18px; }
+  .brand { font-size: 19px; gap: 7px; }
+  .logo { width: 28px; height: 28px; }
+  .ui-bar .ui-actions { gap: 0; margin-right: -10px; }
+  .ui-pick { width: 44px; height: 44px; justify-content: center; }
+  .ui-pick .ui-icon { position: static; width: 20px; height: 20px; }
   .ui-pick::after { display: none; }
   .ui-pick select { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; opacity: 0; }
-  #app .ui-pick:has(:focus-visible) { outline: 2px solid var(--info); outline-offset: -2px; }
-  .ui-toolbar .ui-pick { margin-right: -11px; }
-  /* The fade says that there is more to scroll to; the padding keeps the last filter out of it. */
-  .ui-chips { gap: 2px; padding-right: 20px; mask-image: linear-gradient(to left, transparent, #000 20px); }
-  .ui-toolbar:has(.ui-search:not([hidden])) .ui-chips { flex-basis: 100%; }
-  .ui-chip { padding: 0 11px; }
-  .ui-search { flex: 1 1 0; }
+  .ui-pick:has(:focus-visible) { outline: 2px solid var(--info); outline-offset: -2px; border-radius: 8px; }
+  .ui-main { padding-top: 22px; }
+  .ui-heading { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin-bottom: 18px; }
+  .ui-title { flex-wrap: wrap; gap: 5px 9px; }
+  .ui-title h1 { font-size: 23px; }
+
+  .ui-heading .ui-button { width: 44px; padding: 0; }
+  .ui-button span { position: absolute; clip-path: inset(50%); }
+  .ui-live { font-size: 12px; margin-left: 4px; }
+  .ui-toolbar { gap: 8px; }
+  .ui-toolbar .ui-search { max-width: none; }
+  .ui-toolbar .ui-pick { background: var(--surface); border: 1px solid var(--line); border-radius: 9px; }
+  .ui-chips { width: 100%; justify-content: space-between; }
+  .ui-chip { padding: 4px 8px; line-height: 1.25; }
+}
+@media (max-width: 480px) {
+  .ui-nav svg { display: none; }
+  .ui-bar { gap: 20px; }
+  .ui-nav { gap: 16px; }
+  .ui-chip { padding: 4px 6px; font-size: 13px; }
+  .ui-count { padding: 1px 4px; }
+}
+@media (max-width: 359px) {
+  #app { --gutter: 12px; }
+  .brand { font-size: 0; gap: 0; }
+  .ui-chip { padding: 4px; }
+  .ui-title h1 { font-size: 21px; }
+}
+.ui-empty > svg.ui-icon { width: 30px; height: 30px; stroke-width: 1.4; color: var(--faint); }
+.ui-toolbar .ui-pick.filtered { color: var(--info); }
+.ui-toolbar .filtered select { border-color: var(--info); }
+@media (max-width: 760px) {
+  .ui-toolbar .ui-pick.filtered { border-color: var(--info); }
+}
+
+.scope { margin-right: auto; min-width: 0; }
+.host-picker { display: flex; position: relative; align-items: center; color: var(--muted); }
+.host-picker svg { position: absolute; left: 11px; pointer-events: none; }
+.host-picker svg:last-child { left: auto; right: 10px; width: 15px; }
+.host-picker select { field-sizing: content; max-width: min(26vw,340px); appearance: none; min-width: 0; text-overflow: ellipsis; background: var(--surface); border-radius: 8px; border: 1px solid var(--line); height: var(--control); padding: 0 32px 0 37px; font-size: 13px; }
+.fullscreen, .expand { padding: 0; width: var(--control); color: var(--muted); }
+.fullscreen { background: none; border-color: transparent; }
+@media (max-width: 760px) {
+  .scope { margin: 0; justify-self: start; max-width: 100%; }
+  .ui-heading { grid-template-columns: auto minmax(0,1fr) auto; gap: 6px 12px; margin-bottom: 14px; }
+  .ui-title { grid-area: 1/1; }
+  .ui-heading .ui-actions { grid-area: 1/3/3; gap: 5px; }
+  .ui-live { grid-area: 2/1/3/3; }
+  .host-picker select { padding: 0 22px 0 5px; width: 100%; max-width: 150px; background: none; border: none; height: 32px; }
+  .host-picker svg:first-child { display: none; }
+  .host-picker svg:last-child { right: 2px; }
+  .readonly span { display: none; }
+  .ui-title h1 { font-size: 21px; }
+  .ui-title { gap: 5px; }
+  .ui-main { padding-top: 14px; }
+}
+@media (max-width: 500px) {
+  .ui-heading { gap: 4px 6px; }
+  .ui-actions .fullscreen { width: 34px; }
+  .ui-nav { gap: 12px; }
+  .ui-bar { gap: 14px; }
+  .ui-title h1 { font-size: 19px; }
+  .ui-heading .ui-button { width: 38px; height: 40px; }
+  .ui-live { font-size: 11px; }
+  .host-picker select { font-size: 12px; }
+}
+@media (max-width: 374px) {
+  .scope:not(:has(.host-picker[hidden])) { grid-area: 3/1/4/-1; }
+  .host-picker select { width: auto; max-width: 250px; }
+  .readonly span { display: inline; }
+}
+@media (max-width: 375px) {
+  .stat { padding: 9px; }
+  .stat-title .ui-icon { display: none; }
+  .ui-toolbar .ui-search { flex-basis: 120px; }
 }
