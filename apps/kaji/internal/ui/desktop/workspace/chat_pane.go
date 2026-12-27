@@ -352,8 +352,12 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 
 // composerAccessories are the composer's left controls: attach files, and the session configuration chip.
 func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
+	room := core.NewSignal(cx, core.Points(0))
+	// Less than this leaves the chip no letter of the model's name.
+	narrow := core.NewMemo(cx, func() bool { return room.Get() > 0 && room.Get() < 96 })
 	return core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+		OnLayout: func(b core.Bounds) { room.Set(b.Size.Width) },
+		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			// Attach files and images (uploaded as binary file transfers).
 			motion.IconButton{
@@ -374,7 +378,7 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 					})
 				},
 			},
-			workspace.ComposerConfigMenu(cx, app, nil),
+			workspace.ComposerConfigMenu(cx, app, narrow.Get, nil),
 		},
 	}
 }

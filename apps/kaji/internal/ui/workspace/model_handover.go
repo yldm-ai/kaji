@@ -20,10 +20,10 @@ func modelHandoverRow(cx *core.Scope, app *state.AppState, it protocol.TimelineI
 	warning := func() core.Color { return theme.StatusWarning(cx.Dark()) }
 	h := *it.Handover
 	children := []core.Node{core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MaxWidth: core.Pct(100)},
 		Children: []core.Node{
 			theme.Icon(lucide.ArrowRightLeft, 13, warning),
-			theme.Textf(func() string { return ModelHandoverText(cx, app, it) }, 11.5, ui.Regular, warning),
+			noticeText(func() string { return ModelHandoverText(cx, app, it) }, warning),
 		},
 	}}
 	if h.Error != "" {
