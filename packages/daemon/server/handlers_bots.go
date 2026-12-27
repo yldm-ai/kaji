@@ -55,6 +55,14 @@ func (d *Daemon) newBotsService() *bots.Service {
 		Transcribe: func(ctx context.Context, audio []byte, mimeType string) (string, error) {
 			return d.speech.TranscribeMessage(ctx, audio, mimeType)
 		},
+		Models: func(ctx context.Context, provider string) []protocol.AgentModelDefinition {
+			for _, p := range d.providers().Snapshots(ctx) {
+				if p.Provider == provider {
+					return p.Models
+				}
+			}
+			return nil
+		},
 		PluginChats: d.plugins.Chats,
 		Admit:       func(key string) bool { return d.webhookAdmission == nil || d.webhookAdmission.Allow(key) },
 		OnBotChanged: func(ev protocol.BotChangedEvent) {

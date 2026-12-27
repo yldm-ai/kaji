@@ -321,6 +321,9 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 		delete(run.flooded, m.Chat)
 	}
 	s.chats.mu.Unlock()
+	home := chatAddress(connID, chatHome(conn.Kind, m.Address))
+	command, rest, _ := strings.Cut(m.Text, " ")
+	rest = strings.TrimSpace(rest)
 	switch say := func(text string) { s.sendChat(run, connID, m.Address, text) }; {
 	case flooded && told:
 	case flooded:
@@ -336,6 +339,12 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 		} else {
 			say("Nothing is running.")
 		}
+	case command == "/model":
+		say(s.chooseModel(run.ctx, conn, who, conversation, home, rest))
+	case m.Text == "/threads":
+		say(s.listThreads(conversation))
+	case command == "/continue" && len(strings.Fields(rest)) < 2:
+		say(s.continueThread(conn, conversation, home, rest))
 	case m.Text == "" && len(m.Files) == 0:
 		say("This kind of message cannot be read here.")
 	default:
@@ -375,7 +384,7 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 			Source:         string(conn.Kind) + ":" + outsideName(m.Chat),
 			AskedBy:        name,
 			UntrustedInput: true,
-		}, &outsideMessage{conversation: conversation, ref: ref, service: service, files: files})
+		}, &outsideMessage{conversation: conversation, chat: home, topic: cmp.Or(chatTopic(m.Text), "(only files)"), ref: ref, service: service, files: files})
 		if err != nil {
 			slog.Warn("bots: a chat message could not be given to the bot", "connector", connID, "error", err)
 			done()
@@ -482,10 +491,10 @@ func (s *Service) forgetRefused(rule protocol.BotAccessRule) {
 	}
 }
 
-// outsideMessage is a message from a chat service: the conversation it belongs to, whose session it continues, its own reference, which becomes the ID of the session's message, and its files.
+// outsideMessage is a message from a chat service: the conversation it belongs to, whose session it continues, the chat whose settings it has, how it begins, its own reference, which becomes the ID of the session's message, and its files.
 type outsideMessage struct {
-	conversation, ref, service string
-	files                      []protocol.SessionAttachment
+	conversation, chat, topic, ref, service string
+	files                                   []protocol.SessionAttachment
 }
 
 // chatPart keeps an ID with a colon in one piece where IDs are joined with colons.
@@ -548,7 +557,7 @@ func (s *Service) endChat(conversation string) {
 		if !ok {
 			return
 		}
-		if _, err := s.deps.Sessions.Update(protocol.UpdateSessionRequest{SessionID: a.ID, Labels: map[string]string{chatLabel: ""}}); err != nil {
+		if _, err := s.deps.Sessions.Update(protocol.UpdateSessionRequest{SessionID: a.ID, Labels: map[string]string{chatLabel: "", chatPastLabel: conversation}}); err != nil {
 			return
 		}
 	}
@@ -558,6 +567,9 @@ func (s *Service) endChat(conversation string) {
 var chatCommands = []struct{ name, does string }{
 	{"/new", "starts a new conversation."},
 	{"/stop", "stops what is running."},
+	{"/threads", "lists the conversations before."},
+	{"/continue", "goes back to the last one, or to one by its number."},
+	{"/model", "lists the models and changes the one in use."},
 }
 
 func chatHelp() string {
