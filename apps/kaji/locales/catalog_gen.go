@@ -174,6 +174,7 @@ func For(cx *core.Scope) Messages {
 // its method, for code that calls the messages by name, such as a
 // binding that declares them to another language.
 var Parameters = map[string][]string{
+	"GitMissingOn":                      {"computer"},
 	"HostSwitched":                      {"name"},
 	"HostRemoveTitle":                   {"name"},
 	"MachineLoad":                       {"value"},
@@ -902,6 +903,7 @@ var Parameters = map[string][]string{
 // catalog.
 type Translation struct {
 	Texts                             map[string]string
+	GitMissingOn                      func(computer string) string
 	HostSwitched                      func(name string) string
 	HostRemoveTitle                   func(name string) string
 	MachineLoad                       func(value string) string
@@ -1661,6 +1663,8 @@ const (
 	textSidebarArchived
 	textSidebarToggle
 	textExplorerToggle
+	textGitMissingHere
+	textGitInstall
 	textHostLocal
 	textHostConnected
 	textHostConnecting
@@ -5893,6 +5897,8 @@ var keyOfText = [numTexts]string{
 	"sidebarArchived",
 	"sidebarToggle",
 	"explorerToggle",
+	"gitMissingHere",
+	"gitInstall",
 	"hostLocal",
 	"hostConnected",
 	"hostConnecting",
@@ -10123,6 +10129,8 @@ Active
 Archived
 Toggle sidebar
 Toggle explorer
+Git is not installed on this computer.
+Install Git
 Local
 Connected
 Connecting...
@@ -14353,6 +14361,8 @@ var textsJa = i18n.NewTextLines(`
 アーカイブ済み
 サイドバー切替
 エクスプローラー切替
+このコンピューターには Git がインストールされていません。
+Git をインストール
 ローカル
 接続済み
 接続中...
@@ -18583,6 +18593,8 @@ var textsZhHans = i18n.NewTextLines(`
 已归档
 切换侧边栏
 切换资源管理器
+这台电脑没有安装 Git。
+安装 Git
 本机
 已连接
 连接中...
@@ -22852,6 +22864,7 @@ func textFor(cx *core.Scope, i int) string {
 // Register the catalog's message schema for runtime partial merges.
 func init() {
 	Catalog.Define(keyOfText[:],
+		i18n.MessageSpec{Key: "gitMissingOn", Params: []i18n.Param{{Name: "computer", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "hostSwitched", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "hostRemoveTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "machineLoad", Params: []i18n.Param{{Name: "value", Kind: i18n.ParamString}}},
@@ -23605,6 +23618,9 @@ func Supply(lang string, t Translation) {
 		maps.Copy(next, *old)
 	}
 	s := next[lang]
+	if t.GitMissingOn != nil {
+		s.GitMissingOn = t.GitMissingOn
+	}
 	if t.HostSwitched != nil {
 		s.HostSwitched = t.HostSwitched
 	}
@@ -26037,6 +26053,65 @@ func ExplorerToggle(cx *core.Scope) string { return textFor(cx, textExplorerTogg
 
 // ExplorerToggle is the package's ExplorerToggle in the language of msgs.
 func (msgs Messages) ExplorerToggle() string { return msgs.text(textExplorerToggle) }
+
+// GitMissingHere says "Git is not installed on this computer."
+// in the language the app shows under cx.
+func GitMissingHere(cx *core.Scope) string { return textFor(cx, textGitMissingHere) }
+
+// GitMissingHere is the package's GitMissingHere in the language of msgs.
+func (msgs Messages) GitMissingHere() string { return msgs.text(textGitMissingHere) }
+
+// GitMissingOn says "Git is not installed on {computer}."
+// in the language the app shows under cx.
+func GitMissingOn(cx *core.Scope, computer string) string { return For(cx).GitMissingOn(computer) }
+
+// GitMissingOn is the package's GitMissingOn in the language of msgs.
+func (msgs Messages) GitMissingOn(computer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitMissingOn(computer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "gitMissingOn", computer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].GitMissingOn; f != nil {
+					return f(computer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "gitMissingOn", computer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].GitMissingOn; f != nil {
+					return f(computer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Git is not installed on " + msgs.arg(computer) + "."
+		case "ja":
+			return computer + " には Git がインストールされていません。"
+		case "zh-Hans":
+			return computer + " 没有安装 Git。"
+		}
+	}
+}
+
+// GitInstall says "Install Git"
+// in the language the app shows under cx.
+func GitInstall(cx *core.Scope) string { return textFor(cx, textGitInstall) }
+
+// GitInstall is the package's GitInstall in the language of msgs.
+func (msgs Messages) GitInstall() string { return msgs.text(textGitInstall) }
 
 // HostLocal says "Local"
 // in the language the app shows under cx.
