@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -561,6 +562,22 @@ func (capacity staffCapacity) expand(doc *sceneformat.SceneDoc) error {
 		return nil
 	}
 	return fmt.Errorf("missing office staff layer")
+}
+
+// keepStage leaves out the models that this stage never shows: the office's rooms, furniture and staff on the campus, and the campus districts in the office. Their objects stay as empty nodes, which officeNodes and sceneMode go through.
+func keepStage(doc *sceneformat.SceneDoc, office bool) {
+	doc.Layers = slices.DeleteFunc(doc.Layers, func(l sceneformat.LayerDoc) bool { return l.Name == "staff" && !office })
+	for i := range doc.Layers {
+		layer := &doc.Layers[i]
+		if layer.Name != "office" && layer.Name != "campus" || layer.Name == "office" == office {
+			continue
+		}
+		for j := range layer.Objects {
+			if o := &layer.Objects[j]; o.ID != "star" && o.ID != "spirit" {
+				o.Model, o.Children = "", nil
+			}
+		}
+	}
 }
 
 // staffID is the scene object of the n-th instance of a staff model.
