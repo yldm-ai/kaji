@@ -367,7 +367,7 @@ func (e *Engine) Save(wf protocol.WorkflowSpec) (protocol.WorkflowSpec, error) {
 func (e *Engine) Delete(id string) error {
 	// Under the lock that startNextQueued claims under, so no run both starts and counts as canceled.
 	e.mu.Lock()
-	runs, err := e.store.ListWorkflowRuns(id, 200)
+	runs, err := e.store.ListUnfinishedWorkflowRuns(id)
 	if err == nil {
 		err = e.store.DeleteWorkflow(id)
 	}
