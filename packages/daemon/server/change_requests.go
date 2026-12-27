@@ -429,10 +429,15 @@ func (d *Daemon) trustWorkspace(ctx context.Context, workspaceID string) (protoc
 		if ws.UntrustedSource == nil || (ws.ID != workspaceID && !sameCheckout(ws.Cwd, target.Cwd)) {
 			continue
 		}
-		ws.UntrustedSource = nil
-		saved, err := d.store.SaveWorkspace(ws)
+		saved, ok, err := d.store.UpdateWorkspace(ws.ID, func(cur *protocol.Workspace) bool {
+			cur.UntrustedSource = nil
+			return true
+		})
 		if err != nil {
 			return protocol.Workspace{}, err
+		}
+		if !ok {
+			continue
 		}
 		d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 		if saved.ID == workspaceID {
@@ -449,7 +454,7 @@ func (d *Daemon) trustWorkspace(ctx context.Context, workspaceID string) (protoc
 	return out, nil
 }
 
-// archiveWorktree removes a worktree directory (keeping its branch) and archives the workspaces that pointed at it. A refusal over local files at risk is a result with ErrorCode set, so clients get the files as data.
+// archiveWorktree removes a worktree directory (keeping its branch) and archives the workspaces that pointed at it, which stops what runs in them. A refusal over local files at risk is a result with ErrorCode set, so clients get the files as data.
 func (d *Daemon) archiveWorktree(ctx context.Context, req protocol.WorktreeArchiveRequest) (protocol.WorktreeArchiveResult, error) {
 	res, err := d.git.ArchiveWorktree(ctx, req.RepoRoot, req.Name, req.Force)
 	var atRisk *protocol.AtRiskLocalFilesError
@@ -469,13 +474,8 @@ func (d *Daemon) archiveWorktree(ctx context.Context, req protocol.WorktreeArchi
 		if ws.Archived || !sameCheckoutPath(ws.Cwd, res.Path) {
 			continue
 		}
-		now := time.Now().UTC()
-		ws.Archived = true
-		ws.ArchivedAt = &now
-		ws.SnoozedUntil = nil
-		if saved, err := d.store.SaveWorkspace(ws); err == nil {
+		if saved, err := d.archiveWorkspace(ws, false, false); err == nil {
 			res.ArchivedWorkspaces = append(res.ArchivedWorkspaces, saved.ID)
-			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 		}
 	}
 	return res, nil

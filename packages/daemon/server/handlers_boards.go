@@ -203,8 +203,11 @@ func (o boardOps) StartWorkspace(ctx context.Context, b protocol.Board, c protoc
 	if err != nil {
 		return err
 	}
-	ws.BoardCardID, ws.BoardStatus = c.ID, protocol.BoardInProgress
-	if saved, err := o.d.store.SaveWorkspace(ws); err == nil {
+	// The setup of the worktree has started and may have written to the record.
+	if saved, ok, err := o.d.store.UpdateWorkspace(ws.ID, func(cur *protocol.Workspace) bool {
+		cur.BoardCardID, cur.BoardStatus = c.ID, protocol.BoardInProgress
+		return true
+	}); err == nil && ok {
 		ws = saved
 		o.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	}

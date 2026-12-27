@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -216,5 +217,53 @@ func TestSavingAProjectFromAnOldCopyKeepsWhatTheDaemonRecorded(t *testing.T) {
 	}
 	if _, err := cl.UpdateProject(ctx, edited); err == nil {
 		t.Fatal("saving a removed project brought it back")
+	}
+}
+
+func TestArchivingAWorktreeStopsWhatRunsInIt(t *testing.T) {
+	_, d, ws := editsFixture(t)
+	ag, err := d.sessions.Create(protocol.CreateSessionRequest{WorkspaceID: ws.ID, Cwd: ws.Cwd, Config: protocol.SessionConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.terminals.Create(protocol.CreateTerminalRequest{WorkspaceID: ws.ID, Cwd: ws.Cwd, Rows: 24, Cols: 80}, nil); err != nil {
+		t.Fatal(err)
+	}
+	res, err := d.archiveWorktree(context.Background(), protocol.WorktreeArchiveRequest{RepoRoot: ws.OriginalWorkDir, Name: "feat/cart"})
+	if err != nil || !res.RemovedDirectory || !slices.Equal(res.ArchivedWorkspaces, []string{ws.ID}) {
+		t.Fatalf("archive: %+v, %v", res, err)
+	}
+	if snap, ok := d.sessions.Get(ag.ID); !ok || !snap.Archived {
+		t.Errorf("the session goes on in a removed folder: found %v, archived %v", ok, snap.Archived)
+	}
+	if got, _, err := d.store.GetWorkspace(ws.ID); err != nil || !got.Archived || !slices.Contains(got.ArchivedSessionIDs, ag.ID) {
+		t.Errorf("archived %v with sessions %v, %v", got.Archived, got.ArchivedSessionIDs, err)
+	}
+	waitFor(t, 15*time.Second, "the terminal to end", func() bool { return len(d.terminals.List(ws.ID)) == 0 })
+}
+
+func TestRecordingARenamedBranchKeepsWhatChangedMeanwhile(t *testing.T) {
+	_, d, ws := editsFixture(t)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := range 300 {
+			d.syncWorkspaceBranch(ws.Cwd, "feat/cart-"+strconv.Itoa(i))
+		}
+	}()
+	for i := 0; ; i++ {
+		select {
+		case <-done:
+			return
+		default:
+		}
+		comment := strconv.Itoa(i)
+		if _, err := d.changeWorkspace(ws.ID, func(cur *protocol.Workspace) { cur.Comment = comment }); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+		if got, _, err := d.store.GetWorkspace(ws.ID); err != nil || got.Comment != comment {
+			t.Fatalf("comment %q, want %q, %v", got.Comment, comment, err)
+		}
 	}
 }
