@@ -23,6 +23,9 @@ func TestDesktopWorkspaceList(t *testing.T) {
 		rows[i].Title = rows[i].Branch
 	}
 	projects[0].Name = "Workbench"
+	for i, title := range []string{"Update dependencies", "Restore the draft", "Fix the export", "Review the report", "Check the layout", "Save the filters"} {
+		sessions[5*(i+1)].Title = title
+	}
 	rows[1].TitleSource = protocol.TitleSourceUser
 	sessions[0].Title = "Review the new sidebar"
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
@@ -46,7 +49,7 @@ func TestDesktopWorkspaceList(t *testing.T) {
 		t.Error("a user title matching the branch should appear exactly once")
 	}
 	list := app.Find("id:sidebar-list").WindowFrame()
-	app.ScrollTo("id:sidebar-scroll", core.Point{Y: 480})
+	app.Scroll("id:sidebar-scroll", 480)
 	app.Settle()
 	app.Screenshot("sidebar/scrolled")
 	if app.Find("id:sidebar-list").WindowFrame().Origin.Y >= list.Origin.Y {
