@@ -67,7 +67,7 @@ func startAttentionRankApp(t *testing.T) attentionRankFixture {
 	f.app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		f.st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true, InitialAppearance: "light"})
 		return fixture.RootOf(cx, f.st)
-	}, nsgotest.Size(1280, 820), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), fixture.EnglishStorage(nil))
+	}, nsgotest.Size(1280, 820), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), fixture.ByStatus())
 	for _, id := range []string{f.idle, f.ready, f.asking} {
 		f.app.WaitFor("id:ws-row-"+id, 5*time.Second)
 	}
@@ -181,7 +181,7 @@ func AttentionRank(t *testing.T) {
 		app.WaitFor("id:ws-row-"+w.Workspace.ID, 3*time.Second)
 	}
 	app.Focus("id:ws-row-" + f.ready)
-	holdsBack("Focus held", func() { app.Focus("id:sidebar-search") })
+	holdsBack("Focus held", func() { app.Focus("id:sidebar-new") })
 	app.KeyDown("mod")
 	holdsBack("Mod held", func() { app.KeyUp("mod") })
 }

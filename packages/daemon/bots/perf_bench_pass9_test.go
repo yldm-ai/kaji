@@ -14,7 +14,7 @@ func BenchmarkPass9ChatUploads_NoLinks(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		out, names := chatUploads(dir, text)
+		out, names := chatUploads(dir, "", text)
 		if len(out) == 0 || len(names) != 0 {
 			b.Fatalf("unexpected: len=%d names=%v", len(out), names)
 		}
@@ -28,7 +28,7 @@ func BenchmarkPass9ChatUploads_WithLinks(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_, names := chatUploads(dir, text)
+		_, names := chatUploads(dir, "", text)
 		if len(names) != 2 {
 			b.Fatalf("expected 2 names, got %v", names)
 		}
@@ -48,14 +48,14 @@ func BenchmarkPass9ChatFileName(b *testing.B) {
 }
 
 func TestPass9ChatUploadsAndFileNameParity(t *testing.T) {
-	text, names := chatUploads("/tmp/bot", "See ![img](outbox/a.png), [doc](outbox/b.pdf), [dup](outbox/a.png), and [ext](https://example.com)!")
+	text, names := chatUploads("/tmp/bot", "", "See ![img](outbox/a.png), [doc](outbox/b.pdf), [dup](outbox/a.png), and [ext](https://example.com)!")
 	if text != "See , doc, dup, and [ext](https://example.com)!" {
 		t.Fatalf("unexpected text: %q", text)
 	}
 	if len(names) != 2 || names[0] != "a.png" || names[1] != "b.pdf" {
 		t.Fatalf("unexpected names: %v", names)
 	}
-	clean, names := chatUploads("/tmp/bot", "  hello world  ")
+	clean, names := chatUploads("/tmp/bot", "", "  hello world  ")
 	if clean != "hello world" || len(names) != 0 {
 		t.Fatalf("unexpected clean: %q %v", clean, names)
 	}

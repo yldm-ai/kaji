@@ -253,7 +253,7 @@ return 'design-mode-disabled';
 	lastURL := app.BrowserURL.GetUntracked()
 
 	navigate := func(raw string) {
-		u := state.BrowserAddress(raw)
+		u := state.BrowserAddress(raw, app.BrowserSearch.GetUntracked())
 		if u == "" {
 			return
 		}

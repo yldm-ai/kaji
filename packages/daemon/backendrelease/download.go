@@ -44,36 +44,50 @@ func Check(ctx context.Context, key updatekey.PublicKey, version string) (Releas
 }
 
 func check(ctx context.Context, key updatekey.PublicKey, version, platform string) (Release, error) {
-	tag := Version("v" + version)
-	if tag == "" {
-		return Release{}, errors.New("invalid release version")
+	data, tag, err := signedList(ctx, version, Index)
+	if err != nil {
+		return Release{}, err
+	}
+	return verify(data, tag, platform, key)
+}
+
+// notPublished is the error for a file that release version does not have, normally because the release is not out yet.
+type notPublished struct{ version string }
+
+func (e notPublished) Error() string {
+	return fmt.Sprintf("kaji %s is not a published release", e.version)
+}
+
+// signedList downloads the list name of release version, which is not verified yet, and returns the release's tag with it.
+func signedList(ctx context.Context, version, name string) (data []byte, tag string, err error) {
+	if tag = Version("v" + version); tag == "" {
+		return nil, "", errors.New("invalid release version")
 	}
 	ctx, cancel := context.WithTimeout(ctx, latestHTTP.Timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, download+tag+"/"+Index, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, download+tag+"/"+name, nil)
 	if err != nil {
-		return Release{}, err
+		return nil, "", err
 	}
 	resp, err := releaseHTTP.Do(req)
 	if err != nil {
-		return Release{}, err
+		return nil, "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
-		return Release{}, fmt.Errorf("kaji %s is not a published release", version)
+		return nil, "", notPublished{version}
 	}
 	if resp.StatusCode != http.StatusOK {
-		return Release{}, fmt.Errorf("backend metadata: %s", resp.Status)
+		return nil, "", fmt.Errorf("backend metadata: %s", resp.Status)
 	}
 	const limit = 64 << 10
-	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil {
-		return Release{}, err
+	if data, err = io.ReadAll(io.LimitReader(resp.Body, limit+1)); err != nil {
+		return nil, "", err
 	}
 	if len(data) > limit {
-		return Release{}, errors.New("oversized backend metadata")
+		return nil, "", errors.New("oversized backend metadata")
 	}
-	return verify(data, tag, platform, key)
+	return data, tag, nil
 }
 
 // targets maps GOOS/GOARCH to the NSGo targets a release signs a CLI for (see backend-release.yml and Sign).

@@ -20,6 +20,26 @@ func TestCodeFamily(t *testing.T) {
 	}
 }
 
+func TestInterfaceFamily(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{Storage: core.NewStore(mapBackend{}), Post: func(func()) {}})
+	s := &AppState{Scope: cx, InterfaceFont: core.NewPersisted(cx, "kaji.interfaceFont", "", core.PersistOptions{})}
+	if got := s.InterfaceFamily(); got != "" {
+		t.Errorf("without a chosen font the interface is shown in %q", got)
+	}
+	_ = s.InterfaceFont.Set(`Atkinson "Hyperlegible"`)
+	if got, want := s.InterfaceFamily(), `"Atkinson Hyperlegible", system-ui`; got != want {
+		t.Errorf("InterfaceFamily() = %q, want %q", got, want)
+	}
+	old := SystemFonts
+	t.Cleanup(func() { SystemFonts = old })
+	SystemFonts = func() []core.SystemFontFamily {
+		return []core.SystemFontFamily{{Name: ".AppleSystemUIFont", Latin: true}, {Name: "Helvetica", Latin: true}, {Name: "Menlo", Monospace: true, Latin: true}, {Name: "Noto Color Emoji", Monospace: true}}
+	}
+	if got, want := InterfaceFonts(), []string{"Helvetica", "Menlo"}; !slices.Equal(got, want) {
+		t.Errorf("InterfaceFonts() = %q, want %q", got, want)
+	}
+}
+
 func TestMonospacedFonts(t *testing.T) {
 	old := SystemFonts
 	t.Cleanup(func() { SystemFonts = old })

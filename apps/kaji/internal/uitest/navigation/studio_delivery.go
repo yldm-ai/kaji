@@ -164,6 +164,7 @@ func (p deliveryProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 }
 
 func StudioProject(t *testing.T) {
+	fixture.InStudio(t)
 	provider := deliveryProvider{MockProvider: providers.NewMockProvider(), rendezvous: make(chan struct{})}
 	dir := filepath.Join(t.TempDir(), "Calendar")
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{provider}})
@@ -373,6 +374,7 @@ func StudioProject(t *testing.T) {
 }
 
 func StudioDelivery(t *testing.T) {
+	fixture.InStudio(t)
 	provider := deliveryProvider{MockProvider: providers.NewMockProvider()}
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{provider}})
 	if err != nil {
@@ -549,6 +551,7 @@ func StudioDelivery(t *testing.T) {
 
 // StudioRecovery restarts the daemon with a specialist mid-turn. A completed stage must not overwrite a manual edit on resume.
 func StudioRecovery(t *testing.T) {
+	fixture.InStudio(t)
 	home := t.TempDir()
 	start := func() *server.Daemon {
 		d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{deliveryProvider{MockProvider: providers.NewMockProvider()}}})
@@ -631,6 +634,7 @@ func StudioRecovery(t *testing.T) {
 
 // StudioLiveCodex is opt-in because it consumes real model quota. The temporary repository has no remote.
 func StudioLiveCodex(t *testing.T) {
+	fixture.InStudio(t)
 	if os.Getenv("KAJI_STUDIO_LIVE_CODEX") != "1" {
 		t.Skip("set KAJI_STUDIO_LIVE_CODEX=1 to run a live project delivery")
 	}

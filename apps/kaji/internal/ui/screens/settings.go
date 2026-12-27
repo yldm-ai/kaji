@@ -555,6 +555,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						OnChange: func(v bool) { _ = app.TranslateReplies.Set(v) },
 					},
 				}),
+				browserSearchRow(cx, app),
 				settingsAtComputer(cx, settingItem(cx, app, "general.enter-to-send", motion.FormRow{
 					TitleFunc: func() string { return locales.SettingsEnterToSend(cx) },
 					DetailFunc: func() string {
@@ -737,6 +738,17 @@ func settingsAbout(cx *core.Scope, app *state.AppState) core.Node {
 					OnPress:  func() { app.Shell.ChangelogOpen.Set(true) },
 				},
 			}),
+			settingItem(cx, app, "about.report", motion.FormRow{
+				TitleFunc: func() string { return locales.ReportProblem(cx) },
+				Control: motion.Action{
+					TestID:   "settings-report-problem",
+					TextFunc: func() string { return locales.ReportProblemOpen(cx) },
+					Icon:     lucide.ExternalLink,
+					Variant:  ui.ButtonOutline,
+					Size:     ui.SizeSmall,
+					OnPress:  app.ReportProblem,
+				},
+			}),
 			settingItem(cx, app, "about.onboarding", motion.FormRow{
 				TitleFunc: func() string { return locales.ShellOnboardWelcome(cx, core.App().Name) },
 				Control: motion.Action{
@@ -882,6 +894,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			}),
+			interfaceFontRow(cx, app),
 			codeFontRow(cx, app),
 			settingsBesideList(cx, settingItem(cx, app, "appearance.chat-width", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsChatWidth(cx) },
@@ -1005,8 +1018,8 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 							return settingItem(cx, app, state.HostSettingID(state.SettingsHosts, h.ID), Pages.Use(cx).Host(cx, app, hostIdx, item))
 						}
 						return settingItem(cx, app, state.HostSettingID(state.SettingsHosts, h.ID), motion.FormRow{
-							Title:  h.Name,
-							Detail: h.Address(),
+							TitleFunc:  func() string { return item().Name },
+							DetailFunc: func() string { return item().Address() },
 							Control: core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 								Children: []core.Node{
@@ -1030,12 +1043,15 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 												TextFunc: func() string { return locales.HostConnect(cx) },
 												Variant:  ui.ButtonOutline,
 												Size:     ui.SizeSmall,
-												OnPress:  func() { go app.ConnectHost(h) },
+												OnPress: func() {
+													h := item()
+													go app.ConnectHost(h)
+												},
 											}
 										},
 									},
 									core.Show{
-										When: func() bool { return h.Transport == state.HostTransportSSH },
+										When: func() bool { return item().Transport == state.HostTransportSSH },
 										Then: func(cx *core.Scope) core.Node {
 											return motion.IconButton{
 												TestID:    "host-ssh-setup-" + h.ID,
@@ -1047,7 +1063,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 										},
 									},
 									core.Show{
-										When: func() bool { return !h.IsLocal },
+										When: func() bool { return !item().IsLocal },
 										Then: func(cx *core.Scope) core.Node {
 											return motion.IconButton{
 												TestID:    "host-remove-" + h.ID,

@@ -65,12 +65,12 @@ func homeTestApp(t *testing.T, width, height core.Points, storage map[string]str
 		}
 		storage["kaji.home.dispatch"] = string(raw)
 	}
-	view := func(cx *core.Scope) core.Node {
-		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
-	}
 	idiom := core.IdiomDesktop
 	if width < 600 {
 		idiom = core.IdiomPhone
+	}
+	view := func(cx *core.Scope) core.Node {
+		return fixture.RootFor(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true}, idiom)
 	}
 	return view, []nsgotest.Option{nsgotest.Size(width, height), nsgotest.Idiom(idiom), fixture.FocusingViews(), fixture.EnglishStorage(storage)}, cl, repo
 }
@@ -219,6 +219,8 @@ func HomeTriage(t *testing.T) {
 	release()
 	app.WaitFor("id:home-section-ready >> id:home-row-"+perm.Workspace.ID, 5*time.Second)
 	app.Press("id:home-select-" + perm.Workspace.ID)
+	// The list takes the keys once the press has moved the focus there.
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:home-list").Focused })
 	app.Key("e")
 	app.WaitForGone("id:home-row-"+perm.Workspace.ID, 5*time.Second)
 	if workspaceByTitle("Deploy").Archived {
@@ -231,6 +233,7 @@ func HomeTriage(t *testing.T) {
 
 	// r on the list moves to the detail pane's reply box.
 	app.Press("id:home-select-" + ask.Workspace.ID)
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:home-list").Focused })
 	app.Key("r")
 	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:home-reply").Focused })
 

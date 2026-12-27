@@ -77,6 +77,11 @@ const browserDemoPage = `<!doctype html><html><head><title>Demo</title></head><b
 <select id="plan" aria-label="Plan"><option value="free">Free</option><option value="pro">Pro</option></select>
 <button id="go" onclick="console.log('clicked'); alert('Signing in'); document.getElementById('out').textContent = 'Signed in as ' + document.getElementById('email').value + ' on ' + document.getElementById('plan').value;">Sign in</button>
 <p id="out"></p>
+<nav><a href="/elsewhere">Elsewhere</a></nav>
+<button id="remove" onclick="document.getElementById('asked').textContent = confirm('Remove it?') ? 'Removed by ' + prompt('Your name?', 'nobody') : 'Kept';">Remove</button>
+<p id="asked"></p>
+<p>See <a href="second">the second page</a>.</p><p style="display:none">Not shown</p>
+<table><tr><th>Name</th><th>Size</th></tr><tr><td>one</td><td>1</td></tr></table>
 </body></html>`
 
 func BrowserAutomationLivePage(t *testing.T) {
@@ -191,6 +196,33 @@ func BrowserAutomationLivePage(t *testing.T) {
 	if len(logs.Console) == 0 || logs.Console[len(logs.Console)-1].Message != "clicked" || len(logs.Network) == 0 {
 		t.Fatalf("logs missing the click or the page load: %+v", logs)
 	}
+	read := must(exec(protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdRead, BrowserID: tab}))
+	for _, want := range []string{"# Welcome", "[the second page](" + page.URL + "/second)", "| Name | Size |", "Signed in as demo@example.com on pro"} {
+		if !strings.Contains(read.Markdown, want) {
+			t.Fatalf("the page as Markdown lacks %q:\n%s", want, read.Markdown)
+		}
+	}
+	if strings.Contains(read.Markdown, "Elsewhere") || strings.Contains(read.Markdown, "Not shown") {
+		t.Fatalf("the page as Markdown has its navigation or hidden text:\n%s", read.Markdown)
+	}
+	if whole := must(exec(protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdRead, BrowserID: tab, Whole: true})); !strings.Contains(whole.Markdown, "Elsewhere") {
+		t.Fatalf("the whole page lacks its navigation:\n%s", whole.Markdown)
+	}
+
+	// A question is dismissed unless its answer was given before, and each answer holds for one question.
+	remove := protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdClick, BrowserID: tab, Ref: refFor(`- button "Remove"`)}
+	asked := exec(remove)
+	must(asked)
+	if len(asked.Dialogs) != 1 || asked.Dialogs[0].Action != "dismissed" {
+		t.Fatalf("a question without an answer should be dismissed: %+v", asked.Dialogs)
+	}
+	must(exec(protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdDialog, BrowserID: tab, Accept: true}))
+	asked = exec(remove)
+	must(asked)
+	if len(asked.Dialogs) != 2 || asked.Dialogs[0].Action != "accepted" || asked.Dialogs[1].Action != "dismissed" {
+		t.Fatalf("the answer should hold for the first question only: %+v", asked.Dialogs)
+	}
+
 	stale := exec(protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdClick, BrowserID: tab, Ref: "@e99"})
 	if stale.OK || stale.Error.Code != protocol.BrowserErrStaleRef {
 		t.Fatalf("unknown ref should be stale: %+v", stale)
