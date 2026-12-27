@@ -7,6 +7,7 @@ import (
 	"flag"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -186,4 +187,44 @@ func TestKillEndsATerminalWhoseProgramReadsNoInput(t *testing.T) {
 			t.Fatal("the program goes on running after its terminal was closed")
 		}
 	}
+}
+
+// TestRestoredTerminalsKeepSlotsApart restores terminals that say they have the same slot, as an earlier version could leave them behind.
+func TestRestoredTerminalsKeepSlotsApart(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stateDir := t.TempDir()
+	t.Setenv("KAJI_PTY_WORKER_TEST_HELPER", "1")
+	launch := func() *Manager {
+		mgr := NewManager(nil)
+		mgr.SetWorkerLauncher(exe, []string{"-test.run=TestPTYWorkerHelperProcess", "--"}, stateDir)
+		return mgr
+	}
+	create := func(mgr *Manager) {
+		t.Helper()
+		if _, err := mgr.Create(protocol.CreateTerminalRequest{Cwd: t.TempDir(), Rows: 24, Cols: 80}, &protocol.TerminalProfile{Shell: "/bin/sh"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := launch()
+	create(first)
+	create(first)
+	first.DetachAll()
+	metas, err := filepath.Glob(filepath.Join(stateDir, "terminals", "*.json"))
+	if err != nil || len(metas) != 2 {
+		t.Fatalf("metadata = %v, %v", metas, err)
+	}
+	for _, meta := range metas {
+		updateWorkerMeta(meta, func(m *workerMeta) { m.Info.Slot = 255 })
+	}
+
+	second := launch()
+	t.Cleanup(second.CloseAll)
+	if n := second.RestoreDetached(); n != 2 {
+		t.Fatalf("restored %d terminals, want 2", n)
+	}
+	create(second)
+	assertDistinctSlots(t, second)
 }

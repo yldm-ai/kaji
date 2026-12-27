@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strings"
 	"sync"
@@ -192,6 +193,19 @@ func (m *Manager) applyPendingTitle(s *session) {
 	}
 }
 
+// takeSlotLocked returns the first slot from want on that no open terminal has, since the frames of a terminal name it by its slot alone. The caller holds m.mu.
+func (m *Manager) takeSlotLocked(want uint8) (uint8, error) {
+	for range math.MaxUint8 {
+		want = max(want, 1) // 0 is no slot
+		if m.slots[want] == nil {
+			m.nextSlot = want + 1
+			return want, nil
+		}
+		want++
+	}
+	return 0, errors.New("too many terminals are open; close one first")
+}
+
 func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.TerminalProfile) (protocol.TerminalInfo, error) {
 	if req.Cwd != "" {
 		// Starting the shell there would fail as if the shell were missing.
@@ -218,10 +232,10 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 		}
 	}
 	m.mu.Lock()
-	slot := m.nextSlot
-	m.nextSlot++
-	if m.nextSlot == 0 {
-		m.nextSlot = 1
+	slot, err := m.takeSlotLocked(m.nextSlot)
+	if err != nil {
+		m.mu.Unlock()
+		return protocol.TerminalInfo{}, err
 	}
 	workerBin, workerLink := m.workerBin, m.workerLink
 	workerArgs := append([]string(nil), m.workerBaseArgs...)
@@ -267,10 +281,7 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 		ProfileID:   req.ProfileID,
 	}
 
-	var (
-		proc *ptyProcess
-		err  error
-	)
+	var proc *ptyProcess
 	if workerBin != "" && stateDir != "" {
 		proc, err = spawnDetachedWorker(workerLink, workerBin, workerArgs, stateDir, info, args, env, workerState{Token: token, ManualTitle: named})
 	}
