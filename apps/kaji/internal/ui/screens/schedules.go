@@ -376,9 +376,10 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		showForm.Set(true)
 	}
 
+	saving := core.NewSignal(cx, false)
 	submit := func() {
 		cl := app.Client()
-		if cl == nil {
+		if cl == nil || saving.GetUntracked() {
 			return
 		}
 		editingID := form.editingID.GetUntracked()
@@ -417,6 +418,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		if sc.Webhook != nil && protocol.WebhookSenderSecret(sc.Webhook.Preset) {
 			senderSecret = strings.TrimSpace(form.senderSecret.GetUntracked())
 		}
+		saving.Set(true)
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -427,7 +429,10 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				saved, err = cl.CreateSchedule(ctx, sc)
 			}
 			if err != nil {
-				app.Scope.Post(func() { app.NotifyError(err.Error()) })
+				app.Scope.Post(func() {
+					saving.Set(false)
+					app.NotifyError(err.Error())
+				})
 				return
 			}
 			var secretErr error
@@ -435,6 +440,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				secretErr = cl.SetWebhookSecret(ctx, saved.Webhook.EndpointID, senderSecret)
 			}
 			app.Scope.Post(func() {
+				saving.Set(false)
 				if secretErr != nil {
 					app.NotifyError(secretErr.Error())
 				}
@@ -852,6 +858,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 							},
 							Variant: ui.ButtonPrimary,
 							Size:    ui.SizeSmall,
+							Busy:    saving.Get,
 							OnPress: submit,
 						},
 					},

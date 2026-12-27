@@ -245,6 +245,20 @@ func (sh *ShellUIState) restoreWorkspaceSession(wsID string) {
 	}
 }
 
+// keepUnsavedFiles adds tabs with unsaved text to what workspace wsID, which is not on screen, shows when the user is back.
+func (sh *ShellUIState) keepUnsavedFiles(wsID string, tabs []OpenFileTab) {
+	sess := sh.sessions[wsID]
+	if sess == nil {
+		return
+	}
+	for _, t := range tabs {
+		if !slices.ContainsFunc(sess.openFiles, func(o OpenFileTab) bool { return o.Path == t.Path }) {
+			t.SubscriptionID = ""
+			sess.openFiles = append(slices.Clone(sess.openFiles), t)
+		}
+	}
+}
+
 func (sh *ShellUIState) applyPanes(l WorkspaceLayout) {
 	// A layout saved before tool panes were tracked has them only as the shown panes.
 	// Restore only supported documents, retaining the first occurrence of each tab.
@@ -273,6 +287,13 @@ func (sh *ShellUIState) applyPanes(l WorkspaceLayout) {
 		sh.app.LoadTimeline(l.SplitSession)
 	} else {
 		sh.app.SplitSessionID.Set("")
+	}
+	// A window saved while it was narrow, or by Kaji Studio, may have a tool in the conversation's place.
+	if sh.app.workbench && ToolPane(active) {
+		if split == "" && active != PaneTerminal {
+			split = active
+		}
+		active = PaneChat
 	}
 	nextTools := withShownToolPanes(tools, active, split)
 	// Publish the three signals together so the previous workspace’s split can never be reopened in this one.
@@ -439,6 +460,9 @@ func (sh *ShellUIState) TogglePane(k PaneKind) bool {
 	app := sh.app
 	if app.SelectedWorkspaceID.GetUntracked() == "" {
 		return false
+	}
+	if app.workbench && ToolPane(k) {
+		return app.toggleBeside(k)
 	}
 	cur := app.ActivePane.GetUntracked()
 	if app.ActiveNav.GetUntracked() != NavWorkspace || cur != k {

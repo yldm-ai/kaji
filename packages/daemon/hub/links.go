@@ -345,14 +345,18 @@ func (m *LinkManager) connect(ctx context.Context, h protocol.ConnectedHost, onD
 // keepCredential replaces the pairing invitation a host was added with by the credential the host issued for it, because an invitation works once and the link has to come back.
 func (m *LinkManager) keepCredential(l *hostLink, credential string) {
 	cfg := l.config()
-	h, ok := m.storedHost(cfg.ID)
-	if !ok || h.AuthToken != cfg.AuthToken {
+	// Saved first: should Sync run in between, it starts the link again with the credential and not with the used invitation.
+	_, updated, err := m.store.UpdateConnectedHost(cfg.ID, func(h *protocol.ConnectedHost) bool {
+		if h.AuthToken != cfg.AuthToken {
+			return false
+		}
+		h.AuthToken = credential
+		return true
+	})
+	if err == nil && !updated {
 		// The host was removed or got another credential while the link dialed.
 		return
 	}
-	h.AuthToken = credential
-	// Saved first: should Sync run in between, it starts the link again with the credential and not with the used invitation.
-	_, err := m.store.SaveConnectedHost(h)
 	l.mu.Lock()
 	l.cfg.AuthToken = credential
 	l.mu.Unlock()
@@ -406,22 +410,30 @@ func (m *LinkManager) checkIdentity(l *hostLink, info protocol.ServerInfoPayload
 	}
 	if pinned == "" {
 		// Pin onto the stored record, not the copy the link started with, so name edits made while dialing survive and a host removed meanwhile is not saved back.
-		if h, ok := m.storedHost(cfg.ID); ok {
+		pins := func(h protocol.ConnectedHost) bool {
+			// A host that connects elsewhere by now gets its identity from the link that replaces this one.
+			return h.URL == cfg.URL && (h.ServerID == "" || h.ServerID == info.ServerID)
+		}
+		if h, ok := m.storedHost(cfg.ID); ok && pins(h) && !h.FromFleet && !ownedByOneDaemon(h) {
+			// A user added this host just now, which also makes this daemon a member again if it was removed before.
+			_ = m.store.JoinFleet(info.ServerID)
+			_ = m.store.JoinFleet(m.localServerID)
+		}
+		saved, updated, err := m.store.UpdateConnectedHost(cfg.ID, func(h *protocol.ConnectedHost) bool {
+			if !pins(*h) {
+				return false
+			}
 			h.ServerID = info.ServerID
 			h.Version = info.Version
 			h.Error = ""
-			if !h.FromFleet && !ownedByOneDaemon(h) {
-				// A user added this host just now, which also makes this daemon a member again if it was removed before.
-				_ = m.store.JoinFleet(info.ServerID)
-				_ = m.store.JoinFleet(m.localServerID)
+			return true
+		})
+		if updated {
+			cfg = saved
+			if hosts, err := m.store.ListConnectedHosts(); err == nil {
+				m.index.Store(buildHostIndex(hosts))
 			}
-			if saved, err := m.store.SaveConnectedHost(h); err == nil {
-				cfg = saved
-				if hosts, err := m.store.ListConnectedHosts(); err == nil {
-					m.index.Store(buildHostIndex(hosts))
-				}
-			}
-		} else {
+		} else if err == nil {
 			cfg.ServerID = info.ServerID
 		}
 	}

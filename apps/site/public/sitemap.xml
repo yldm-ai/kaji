@@ -90,4 +90,22 @@
     <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://kaji.yldm.ai/zh/download"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://kaji.yldm.ai/ja/download"/>
   </url>
+  <url>
+    <loc>https://kaji.yldm.ai/privacy</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://kaji.yldm.ai/privacy"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://kaji.yldm.ai/zh/privacy"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://kaji.yldm.ai/ja/privacy"/>
+  </url>
+  <url>
+    <loc>https://kaji.yldm.ai/zh/privacy</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://kaji.yldm.ai/privacy"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://kaji.yldm.ai/zh/privacy"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://kaji.yldm.ai/ja/privacy"/>
+  </url>
+  <url>
+    <loc>https://kaji.yldm.ai/ja/privacy</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://kaji.yldm.ai/privacy"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://kaji.yldm.ai/zh/privacy"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://kaji.yldm.ai/ja/privacy"/>
+  </url>
 </urlset>

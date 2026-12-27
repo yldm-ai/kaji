@@ -24,8 +24,8 @@ import (
 const swapHelperEnv = "SWAP_TEST_HELPER_DAEMON"
 
 func TestMain(m *testing.M) {
-	if os.Getenv(clusterHelperEnv) == "1" && len(os.Args) > 2 {
-		os.Exit(runClusterHelper(os.Args[1:]))
+	if os.Getenv(standaloneHelperEnv) == "1" && len(os.Args) > 2 {
+		os.Exit(runStandaloneHelper(os.Args[1:]))
 	}
 	if filepath.Base(os.Args[0]) == "launchctl" && len(os.Args) > 1 {
 		os.Exit(runFakeLaunchctl(os.Args[1:]))

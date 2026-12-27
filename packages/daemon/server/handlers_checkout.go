@@ -253,8 +253,11 @@ func (d *Daemon) syncWorkspaceBranch(cwd, branch string) {
 		if absRoot(ws.Cwd) != target || ws.Branch == branch {
 			continue
 		}
-		ws.Branch = branch
-		if saved, err := d.store.SaveWorkspace(ws); err == nil {
+		saved, ok, err := d.store.UpdateWorkspace(ws.ID, func(cur *protocol.Workspace) bool {
+			cur.Branch = branch
+			return true
+		})
+		if err == nil && ok {
 			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 		}
 	}

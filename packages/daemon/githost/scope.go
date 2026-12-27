@@ -488,7 +488,7 @@ func (s *scope) newWorktree(dir, path string) error {
 	return fmt.Errorf("a new worktree goes beside the repository's others, and %s is elsewhere", path)
 }
 
-// remoteEnv is what a command that talks to a remote needs in addition so that it fails where ssh would ask for a password or a host key. On Windows the question would go to a hidden console and wait there for good. Elsewhere commands have no terminal to ask on, see stopWithChildren.
+// remoteEnv is what a command that talks to a remote needs in addition so that it fails where ssh would ask for a password or a host key. On Windows the question would go to a hidden console and wait there for good. Elsewhere commands have no terminal to ask on, see procgroup.StopSession.
 func remoteEnv(ctx context.Context, goos, dir string) []string {
 	if goos != "windows" {
 		return nil

@@ -53,6 +53,54 @@ func TestLostSessionGoesOnWithTheHistory(t *testing.T) {
 	}
 }
 
+// An agent that cannot reopen a conversation gets the history with every message, and the chat says so once.
+func TestAgentThatNeverReopensGetsTheHistoryEachTurn(t *testing.T) {
+	mgr, p := newRetryManager(t, 0, retryTry{say: "It was the cache.", forgets: true}, retryTry{say: "Fixed.", forgets: true}, retryTry{say: "Tested.", forgets: true})
+	ag := createLimitSession(t, mgr, protocol.CreateSessionRequest{Prompt: "why is it slow"})
+	sendAndWait(t, mgr, ag.ID, "then fix it")
+	sendAndWait(t, mgr, ag.ID, "and test it")
+
+	reqs := p.requests()
+	if len(reqs) != 3 {
+		t.Fatalf("%d runs, want one for each message", len(reqs))
+	}
+	for i, want := range [][]string{{"why is it slow", "It was the cache."}, {"why is it slow", "It was the cache.", "then fix it", "Fixed."}} {
+		req, own := reqs[i+1], []string{"then fix it", "and test it"}[i]
+		if req.Resume != nil {
+			t.Errorf("message %d resumed %+v", i+2, req.Resume)
+		}
+		for _, w := range append(want, lostHistory) {
+			if strings.Count(req.Prompt, w) != 1 {
+				t.Errorf("message %d must have %q once: %q", i+2, w, req.Prompt)
+			}
+		}
+		if !strings.HasSuffix(req.Prompt, own) || strings.Count(req.Prompt, own) != 1 {
+			t.Errorf("message %d must come once, after the history: %q", i+2, req.Prompt)
+		}
+	}
+	if c := compactionRows(activeRows(t, mgr, ag.ID)); len(c) != 1 || c[0].Compaction.NeverReopens != "limit-test" || c[0].TurnID != reqs[1].TurnID {
+		t.Errorf("the chat must say it once, with the second message: %+v", c)
+	}
+	if snap, _ := mgr.Get(ag.ID); snap.LastError != "" || snap.Labels[handoffPendingLabel] != "" {
+		t.Errorf("session: error %q, labels %v", snap.LastError, snap.Labels)
+	}
+}
+
+func TestAgentThatNeverReopensIsTriedAgain(t *testing.T) {
+	mgr, p := newRetryManager(t, 5, retryTry{err: errOverloaded, forgets: true}, retryTry{say: "Half of it", err: errOverloaded, forgets: true}, retryTry{say: "Done.", forgets: true})
+	createLimitSession(t, mgr, protocol.CreateSessionRequest{Prompt: "fix it"})
+	reqs := p.requests()
+	if len(reqs) != 3 {
+		t.Fatalf("%d tries", len(reqs))
+	}
+	if reqs[1].Resume != nil || reqs[1].Prompt != "fix it" {
+		t.Errorf("before anything was said there is only the prompt: %q in %+v", reqs[1].Prompt, reqs[1].Resume)
+	}
+	if got := reqs[2].Prompt; reqs[2].Resume != nil || !strings.Contains(got, "fix it") || !strings.Contains(got, "Half of it") || !strings.HasSuffix(got, turnRetryPrompt) {
+		t.Errorf("prompt = %q in %+v", got, reqs[2].Resume)
+	}
+}
+
 // The turn's own work is part of the history when the conversation is gone by the time a failed turn is tried again.
 func TestSessionLostBetweenTwoTries(t *testing.T) {
 	mgr, p := newRetryManager(t, 5, retryTry{say: "Half of it", err: errOverloaded}, retryTry{err: errLost}, retryTry{say: "Done."})

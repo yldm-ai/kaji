@@ -151,14 +151,14 @@ func FormatElapsed(d time.Duration) string {
 func SubagentTranscriptDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	viewer := app.SubagentViewer()
-	descriptor := func() (protocol.ProviderSubagent, bool) { return reviewdata.SubagentAt(app, viewer.Get()) }
-	rows := func() []protocol.TimelineRow {
-		ref := viewer.Get()
-		if ref.SubagentID == "" {
-			return nil
+	// The transcript stays while the dialog fades out.
+	shown := core.NewSignalFunc(cx, state.SubagentRef{}, nil)
+	cx.Effect(func() {
+		if ref := viewer.Get(); ref.SubagentID != "" {
+			shown.Set(ref)
 		}
-		return app.SubagentTimelineSignal(ref.ParentSessionID, ref.SubagentID).Get()
-	}
+	})
+	descriptor := func() (protocol.ProviderSubagent, bool) { return reviewdata.SubagentAt(app, shown.Get()) }
 	return motion.Dialog{
 		TestID: "subagent-transcript-dialog",
 		Open:   func() bool { return viewer.Get().SubagentID != "" },
@@ -187,6 +187,13 @@ func SubagentTranscriptDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 						Children: []core.Node{
+							core.Show{When: func() bool { _, ok := reviewdata.OuterSubagent(app, shown.Get()); return ok }, Then: func(cx *core.Scope) core.Node {
+								return motion.IconButton{TestID: "subagent-transcript-back", Icon: lucide.ArrowLeft, Size: 24, LabelFunc: func() string { return locales.ShellBack(cx) }, OnPress: func() {
+									if outer, ok := reviewdata.OuterSubagent(app, shown.GetUntracked()); ok {
+										app.OpenSubagentTranscript(outer.ParentSessionID, outer.SubagentID)
+									}
+								}}
+							}},
 							motion.Badge{
 								TextFunc:    func() string { s, _ := descriptor(); return reviewdata.SubagentStatusLabel(cx, s.Status) },
 								VariantFunc: func() ui.BadgeVariant { s, _ := descriptor(); return SubagentStatusVariant(s.Status) },
@@ -206,36 +213,54 @@ func SubagentTranscriptDialog(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
-					core.Show{
-						When: func() bool { return len(rows()) == 0 },
-						Then: func(cx *core.Scope) core.Node {
-							return theme.Textf(func() string { return locales.SubagentTranscriptEmpty(cx) }, 12.5, ui.Regular, colors.Muted)
-						},
-						Else: func(cx *core.Scope) core.Node {
-							return core.Scroll{
-								TestID: "subagent-transcript",
-								Style:  core.Style{MaxHeight: core.Pt(440)},
-								Children: []core.Node{
-									core.View{
-										Style: core.Style{Gap: 10, Padding: core.Edges{Right: 6}},
-										Children: []core.Node{
-											core.EachFunc(rows, func(r protocol.TimelineRow) int64 { return r.Sequence }, reviewdata.EqualTimelineRow,
-												func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
-													return SubagentTimelineRow(cx, app, item)
-												}),
-										},
-									},
-								},
-							}
-						},
-					},
+					// Another transcript gets rows of its own, as both number theirs from one.
+					core.Each(func() []state.SubagentRef { return []state.SubagentRef{shown.Get()} }, func(ref state.SubagentRef) state.SubagentRef { return ref },
+						func(cx *core.Scope, ref func() state.SubagentRef, _ func() int) core.Node {
+							return subagentTranscript(cx, app, core.Untracked(cx, ref))
+						}),
 				},
 			},
 		},
 	}
 }
 
-// SubagentTimelineRow renders one entry of a subagent transcript without the parent-only actions (fork, rewind) of the main timeline.
+func subagentTranscript(cx *core.Scope, app *state.AppState, ref state.SubagentRef) core.Node {
+	rows := app.SubagentTimelineSignal(ref.ParentSessionID, ref.SubagentID).Get
+	return core.Show{
+		When: func() bool { return len(rows()) == 0 },
+		Then: func(cx *core.Scope) core.Node {
+			return theme.Textf(func() string { return locales.SubagentTranscriptEmpty(cx) }, 12.5, ui.Regular, ui.ColorsOf(cx).Muted)
+		},
+		Else: func(cx *core.Scope) core.Node {
+			return core.Scroll{
+				TestID: "subagent-transcript",
+				Style:  core.Style{MaxHeight: core.Pt(440)},
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{Gap: 10, Padding: core.Edges{Right: 6}},
+						Children: []core.Node{
+							core.EachFunc(rows, func(r protocol.TimelineRow) int64 { return r.Sequence }, reviewdata.EqualTimelineRow,
+								func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
+									return SubagentTimelineRow(cx, app, item)
+								}),
+						},
+					},
+				},
+			}
+		},
+	}
+}
+
+// openTranscriptCall shows the whole of a tool call in a transcript: the timeline of the subagent it started, or its details.
+func openTranscriptCall(app *state.AppState, row protocol.TimelineRow) {
+	if id := reviewdata.ProviderSubagentFor(app, row); id != "" {
+		app.OpenSubagentTranscript(row.SessionID, id)
+		return
+	}
+	app.InspectedToolRow.Set(&row)
+}
+
+// SubagentTimelineRow renders one entry of a subagent transcript or a side chat without the actions of the main timeline (fork, rewind). A tool call opens what it did.
 func SubagentTimelineRow(cx *core.Scope, app *state.AppState, item func() protocol.TimelineRow) core.Node {
 	colors := ui.ColorsOf(cx)
 	switch item().Item.Type {
@@ -248,17 +273,28 @@ func SubagentTimelineRow(cx *core.Scope, app *state.AppState, item func() protoc
 			},
 		}
 	case protocol.TimelineToolCall:
-		return core.View{
+		return motion.Button{
+			TestID: "subagent-transcript-call",
+			LabelFunc: func() string {
+				if status := theme.ToolStatusLabel(cx, item().Item); status != "" {
+					return item().Item.ToolName + ", " + status
+				}
+				return item().Item.ToolName
+			},
+			OnPress:   func(core.PressEvent) { openTranscriptCall(app, core.Untracked(cx, item)) },
 			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 10), CornerRadius: 8, BorderWidth: 1},
 			StyleFunc: func() core.Style { return core.Style{Background: colors.Surface(), BorderColor: colors.Border()} },
 			Children: []core.Node{
 				theme.Icon(reviewdata.ToolIcon(item().Item.Detail), 13, colors.Muted),
-				core.Text{ContentFunc: func() string { return item().Item.ToolName }, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightMedium}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
+				core.Text{ContentFunc: func() string { return protocol.ToolLabel(item().Item.ToolName) }, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightMedium}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 				core.Text{ContentFunc: func() string { return reviewdata.ToolSummary(item().Item.Detail) }, MaxLines: 1, Style: core.Style{FontSize: 11.5, FontFamily: ui.Mono, FlexGrow: 1, FlexShrink: core.Shrink(1)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},
 				theme.ToolStatusMark(cx, func() protocol.TimelineItem { return item().Item }),
 			},
 		}
-	default:
+	case protocol.TimelineAssistantMessage, protocol.TimelineUserMessage:
 		return reading.Text(cx, app, ui.TextView{MarkdownFunc: func() string { return item().Item.Text }, Selectable: true})
+	default:
+		// Errors, task lists and notices look as they do in the main timeline.
+		return TimelineRowNode(cx, app, func() string { return item().SessionID }, item, nil, nil)
 	}
 }

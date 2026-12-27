@@ -15,9 +15,12 @@ func RewindSheet(cx *core.Scope, app *state.AppState, mode *core.Signal[string])
 		return phone.ActionRow{TestID: "rewind-mode-" + id, Icon: icon, Text: func() string { return label(cx) }, Checked: func() bool { return app.Rewind.Mode(mode.Get()) == id }, Disabled: func() bool { return id != "conversation" && app.Rewind.FilesStay() }, OnPress: func() { mode.Set(id) }}
 	}
 	return phone.Sheet{TestID: "rewind-modal-dialog", Open: func() bool { return app.RewindTargetRow.Get() != nil }, OnClose: func() { app.RewindTargetRow.Set(nil) }, Title: func() string { return locales.PhThreadRewindAsk(cx) }, Children: []core.Node{
+		core.Show{When: func() bool { r := app.RewindTargetRow.Get(); return r != nil && r.Item.Text != "" }, Then: func(cx *core.Scope) core.Node {
+			return sheetPart(workspace.RewindPrompt(cx, app, phone.SummarySize(cx)))
+		}},
 		phone.Actions(cx, choice("conversation", lucide.MessagesSquare, locales.RewindModeConversation), choice("files", lucide.Files, locales.RewindModeFiles), choice("both", lucide.RotateCcw, locales.RewindModeBoth)),
 		core.Show{When: func() bool {
-			return app.Rewind.Result.Get() != nil && (mode.Get() != "conversation" || app.Rewind.FilesStay())
+			return app.Rewind.Told() && (mode.Get() != "conversation" || app.Rewind.FilesStay())
 		}, Then: func(cx *core.Scope) core.Node {
 			return sheetPart(workspace.RewindFiles(cx, app, phone.SummarySize(cx)))
 		}},

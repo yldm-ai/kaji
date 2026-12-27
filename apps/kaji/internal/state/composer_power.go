@@ -229,6 +229,16 @@ func (s *AppState) SelectedSessionRunning() bool {
 	return a != nil && (a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing)
 }
 
+// SelectedSessionSteers reports whether a message can join the running turn of the session on screen (tracked). One sent into any other goes first among those that wait for the turn's end.
+func (s *AppState) SelectedSessionSteers() bool {
+	a := s.SelectedSession()
+	if a == nil {
+		return false
+	}
+	p := s.ProviderByID(a.Provider)
+	return p != nil && p.Steers
+}
+
 // dispatchComposer sends the composer's prompt as how says.
 func (s *AppState) dispatchComposer(text string, attachments []protocol.SessionAttachment, how sendMode) {
 	switch how {
@@ -388,6 +398,33 @@ func (s *AppState) AttachResponseQuote(sessionID, itemID, text string) {
 	if clipped {
 		s.NotifyInfo(locales.ComposerQuoteClipped(s.Scope, strconv.Itoa(protocol.ResponseQuoteMaxChars)))
 	}
+}
+
+// suggestedPromptMax bounds the words a visual can put into the composer.
+const suggestedPromptMax = 4000
+
+// SuggestPrompt puts words that a visual in the conversation sessionID has for the agent into that conversation's composer, below what is written there. The user sends them: a page a model wrote must not start a turn by itself. It reports whether the words are there.
+func (s *AppState) SuggestPrompt(sessionID, words string) bool {
+	words = clipRunes(strings.TrimSpace(words), suggestedPromptMax)
+	if words == "" || sessionID == "" {
+		return false
+	}
+	key := s.Chat.SessionDraftKey(sessionID)
+	draft, _ := s.Chat.live(key)
+	if draft == nil {
+		return false
+	}
+	// Pressing twice does not write it twice.
+	if text := draft.GetUntracked(); !strings.Contains(text, words) {
+		if strings.TrimSpace(text) != "" {
+			words = strings.TrimRight(text, "\n") + "\n\n" + words
+		}
+		draft.Set(words)
+	}
+	if sessionID == s.SelectedSessionID.GetUntracked() {
+		s.Shell.FocusComposer.Set(true)
+	}
+	return true
 }
 
 // ResponseQuoteLabel is a quoted excerpt's chip text, without the signs of its Markdown.

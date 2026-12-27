@@ -202,6 +202,11 @@ func readOnlyMayCall(tool string) bool {
 	return toolPermissions[tool] == protocol.PermWorkspaceRead || tool == "render_visual"
 }
 
+// Reads reports whether the named tool only reads what Kaji knows. A browser is left out: a page in it can be one the user is signed in to.
+func Reads(tool string) bool {
+	return toolPermissions[tool] == protocol.PermWorkspaceRead && !strings.HasPrefix(tool, "browser_")
+}
+
 // callerReadOnly reports whether the calling session is held to reading now; the user may change that while it is connected.
 func (c *catalog) callerReadOnly() bool {
 	if c.owner == nil {
