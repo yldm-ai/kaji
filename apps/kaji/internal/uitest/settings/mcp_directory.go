@@ -75,6 +75,7 @@ func McpDirectory(t *testing.T) {
 	// The daemon of this process finds the server at example.com, for which its certificate is.
 	before := http.DefaultTransport
 	there := before.(*http.Transport).Clone()
+	there.Proxy = nil // The proxy of this computer would reach the real example.com.
 	dial := there.DialContext
 	there.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if addr == "example.com:443" {

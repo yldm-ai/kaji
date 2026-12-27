@@ -4,6 +4,7 @@ package daemoncmd
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -138,6 +139,16 @@ func startStandalone(t *testing.T, binary string) *standaloneTest {
 		}
 		if len(left) > 0 {
 			t.Errorf("terminals outlive the test: %v", left)
+		}
+		// A worker ends with its shell. After a failed test it would otherwise run on this computer for good.
+		for _, socket := range left {
+			var worker struct {
+				ShellPID int `json:"shellPid"`
+			}
+			data, err := os.ReadFile(strings.TrimSuffix(socket, ".sock") + ".json")
+			if err == nil && json.Unmarshal(data, &worker) == nil && worker.ShellPID > 0 {
+				_ = syscall.Kill(worker.ShellPID, syscall.SIGKILL)
+			}
 		}
 		_ = os.RemoveAll(home)
 	})
