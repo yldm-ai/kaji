@@ -179,7 +179,7 @@ export function createOverview(control, select) {
     el: root, route,
     update(s, t, active) {
       const labels = { online: t.hostsOnline, running: t.runningSessions, slots: t.freeNow,
-        attention: control ? t.panel.attention : t.attentionLabel, stuck: t.panel.stuck, late: t.panel.late };
+        attention: control ? t.history.inbox : t.attentionLabel, stuck: t.panel.stuck, late: t.panel.late };
       for (const { key, item, label, value, secondary } of items) {
         const n = key === "attention" ? s.attention.length : s[key];
         text(label, labels[key]);
