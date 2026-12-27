@@ -135,7 +135,12 @@ func (s *Service) askCodex(ctx context.Context, failed reading, agg localAgg, fo
 		r.Plan = "Codex"
 	}
 	r.UsedPercent, r.ResetAt = obs.Windows[0].UsedPercent, obs.Windows[0].ResetAt
-	r.Metrics = append(obs.Windows, obs.Balances...)
+	r.Metrics = obs.Windows
+	for _, b := range obs.Balances {
+		if b.Used > 0 {
+			r.Metrics = append(r.Metrics, b)
+		}
+	}
 	return r
 }
 
