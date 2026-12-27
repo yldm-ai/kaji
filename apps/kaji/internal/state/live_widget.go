@@ -152,8 +152,9 @@ func (l *LiveState) widgetSmall(v liveView, list []liveSession, asOf string, sta
 	}
 	a := list[0]
 	views := []widget.View{
-		widget.Row{Style: widget.Style{Gap: 6}, Children: []widget.View{liveDot(a.Kind, stale), liveCaption(liveStateWord(v.words, a.Kind), widget.Secondary)}},
-		widget.Text{Content: a.Title, Style: widget.Style{TextStyle: widget.Headline, MaxLines: 3}},
+		widget.Row{Style: widget.Style{Gap: 6}, Children: []widget.View{liveDot(a.Kind, stale), widget.Text{Content: a.Title, Style: widget.Style{TextStyle: widget.Headline, MaxLines: 3}}}},
+		// The state has the whole width: beside the dot "Waiting for approval" was cut.
+		widget.Text{Content: liveStateWord(v.words, a.Kind), Style: widget.Style{TextStyle: widget.Caption, Color: widget.Secondary, MaxLines: 2}},
 		widget.Spacer{},
 	}
 	if n := len(list) - 1; n > 0 {

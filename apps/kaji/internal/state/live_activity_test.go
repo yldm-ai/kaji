@@ -100,6 +100,21 @@ func TestMediumWidgetInLargeText(t *testing.T) {
 	}
 }
 
+// The state stands on its own line in a small widget, whose width it needs.
+func TestSmallWidgetGivesTheStateItsLine(t *testing.T) {
+	v := liveView{words: locales.In("en"), now: liveNow}
+	small, ok := (&LiveState{}).widgetSmall(v, []liveSession{{ID: "a", Title: "Fix login 401", Kind: AttentionPermission}}, "as of 06:34", false).(widget.Column)
+	if !ok {
+		t.Fatal("the small widget is no column")
+	}
+	for _, view := range small.Children {
+		if text, ok := view.(widget.Text); ok && text.Content == "Waiting for approval" {
+			return
+		}
+	}
+	t.Errorf("the state shares its line: %+v", small)
+}
+
 func TestLiveSessionsSince(t *testing.T) {
 	began := liveNow.Add(-40 * time.Minute)
 	since := func(a protocol.SessionSnapshot) time.Time {
