@@ -40,6 +40,8 @@ type StartOptions struct {
 	Env []string
 	// Timeout bounds the wait for readiness; zero means DefaultStartTimeout.
 	Timeout time.Duration
+	// EndLate ends a daemon that is not ready within Timeout, for a caller that has no use for one that comes up later. Otherwise it goes on starting.
+	EndLate bool
 }
 
 // StartResult reports what Start did.
@@ -197,6 +199,10 @@ func Start(opts StartOptions) (StartResult, error) {
 			}
 		}
 		timer.Reset(delay)
+	}
+	if opts.EndLate {
+		_ = cmd.Process.Kill()
+		<-exited
 	}
 	return StartResult{}, fmt.Errorf("daemon (pid %d) was not ready within %s; see %s", pid, timeout, logPath)
 }

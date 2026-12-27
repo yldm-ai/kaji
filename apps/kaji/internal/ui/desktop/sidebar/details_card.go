@@ -115,7 +115,7 @@ func detailsContent(cx *core.Scope, app *state.AppState, item func() protocol.Wo
 func detailsStatus(cx *core.Scope, app *state.AppState, w protocol.Workspace, st sidebar.WsSessionSummary, kind state.AttentionKind, now time.Time) string {
 	what := cmp.Or(rowActivityFromSummary(cx, st, kind), theme.AttentionLabel(cx, kind))
 	aged := false
-	when := sidebar.RowStatusTextFromSummary(cx, app, w, st, kind, now, func(d time.Duration) string {
+	when := sidebar.RowTimeTextFromSummary(cx, app, w, st, kind, now, func(d time.Duration) string {
 		aged = true
 		return shellkit.ShortDuration(d)
 	})

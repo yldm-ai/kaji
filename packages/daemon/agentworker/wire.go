@@ -54,6 +54,7 @@ const (
 	kindObserved
 	kindInfo
 	kindCommands
+	kindCompacting
 	kindCompaction
 	kindDone
 	// Prompts; they stay in the log until they are answered. An ask without a turn belongs to work that outlived its turn.
@@ -80,6 +81,7 @@ var entryKindNames = [...]string{
 	kindObserved:   "usageObserved",
 	kindInfo:       "sessionInfo",
 	kindCommands:   "commands",
+	kindCompacting: "compacting",
 	kindCompaction: "compaction",
 	kindDone:       "done",
 	kindPermission: "permission",
@@ -122,6 +124,8 @@ func parseEntryKind(s string) entryKind {
 		return kindInfo
 	case "commands":
 		return kindCommands
+	case "compacting":
+		return kindCompacting
 	case "compaction":
 		return kindCompaction
 	case "done":
