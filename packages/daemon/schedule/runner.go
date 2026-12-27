@@ -1146,7 +1146,7 @@ func runPrompt(sc protocol.Schedule, run protocol.ScheduleRun) string {
 }
 
 // deliveryInstruction tells a run that people outside Kaji read its answer.
-const deliveryInstruction = "\n\n---\n[Delivery]\nYour final answer is also sent to a chat outside Kaji, as plain text. Write it so that it can be read there on its own. To send a file with it, save the file in outbox/ in your working directory and link it in the answer: ![chart](outbox/chart.png) or [report](outbox/report.pdf)."
+const deliveryInstruction = "\n\n---\n[Delivery]\nYour final answer is also sent to a chat outside Kaji, as plain text. Write it so that it can be read there on its own. To send a file with it, save the file in outbox/ in your working directory and put a Markdown link to outbox/ and its name into the answer."
 
 // silentRunInstruction is the per-run suffix of a silent schedule's prompt (Cindy's buildSilentRunInstruction): the session learns that a successful run stays quiet and how to ask for the user.
 const silentRunInstruction = "\n\n---\n[Silent scheduled run]\nSuccessful runs do not notify the user. Your progress and results stay visible in this chat. If this run needs the user's attention, call the Kaji `schedule_notify` tool with a short message saying what they should look at."
