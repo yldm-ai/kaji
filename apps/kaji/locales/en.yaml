@@ -1996,6 +1996,20 @@ studioAppOffer:
   message: "The 3D world is an app of its own now, Kaji Studio."
 studioAppPage:
   message: "Download page"
+studioAppDownload:
+  message: "Download"
+studioAppProgress:
+  message: "{loaded} of {total}"
+studioAppDrag:
+  message: "Drag Kaji Studio into Applications."
+studioAppOpen:
+  message: "Open Kaji Studio"
+studioAppNone:
+  message: "There is no Kaji Studio for this computer yet."
+studioAppFailed:
+  message: "Could not get Kaji Studio: {reason}"
+studioAppNoInstaller:
+  message: "no app opens this kind of file"
 studioPageFailed:
   message: "Could not open {address}."
 navStudio:
