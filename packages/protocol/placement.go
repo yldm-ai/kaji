@@ -21,6 +21,9 @@ const (
 	// MsgPlacementPlaceReq has the control computer choose a host for work that another daemon was asked for, and start it there.
 	MsgPlacementPlaceReq  = "placement.place.request"
 	MsgPlacementPlaceResp = "placement.place.response"
+	// MsgPlacementGiveUpReq ends the wait of a MsgPlacementPlaceReq whose sender does not wait any more, as the loss of its connection would.
+	MsgPlacementGiveUpReq  = "placement.give_up.request"
+	MsgPlacementGiveUpResp = "placement.give_up.response"
 )
 
 // Defaults of PlacementConfig.
@@ -311,6 +314,12 @@ type PlacementPlaceRequest struct {
 	Hosts []string `json:"hosts,omitempty"`
 	// Pushed says that the base commit is on the remote, so that a clone has it.
 	Pushed bool `json:"pushed,omitempty"`
+}
+
+// PlacementGiveUpRequest names a PlacementPlaceRequest by its sender and the idempotency key of its workspace.
+type PlacementGiveUpRequest struct {
+	ServerID       string `json:"serverId"`
+	IdempotencyKey string `json:"idempotencyKey"`
 }
 
 // PlacementPlaceResponse is the workspace that was created. With Here, none was: the daemon that asked has to create it itself, with Reservation.

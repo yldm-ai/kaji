@@ -411,6 +411,7 @@ var Parameters = map[string][]string{
 	"AgentUpdatesBusy":                  {"names"},
 	"ProviderUpdateAvailable":           {"version"},
 	"ProviderBasedOn":                   {"name"},
+	"ProviderModelRemove":               {"name"},
 	"TrackTasksProgress":                {"completed", "total"},
 	"BackgroundWorkPill":                {"count"},
 	"SubagentsPill":                     {"count"},
@@ -1140,6 +1141,7 @@ type Translation struct {
 	AgentUpdatesBusy                  func(names string) string
 	ProviderUpdateAvailable           func(version string) string
 	ProviderBasedOn                   func(name string) string
+	ProviderModelRemove               func(name string) string
 	TrackTasksProgress                func(completed string, total string) string
 	BackgroundWorkPill                func(count int) string
 	SubagentsPill                     func(count int) string
@@ -3157,6 +3159,8 @@ const (
 	textProviderCheckUpdate
 	textProviderDiagnostic
 	textProviderRemove
+	textProviderModelAdd
+	textProviderModelId
 	textProviderShownModels
 	textActionCopy
 	textAcpCatalogTitle
@@ -5749,6 +5753,9 @@ const (
 	textKajiAgentServiceKey
 	textKajiAgentServiceKeyKept
 	textKajiAgentServiceKeyAgain
+	textKajiAgentServiceHeaders
+	textKajiAgentServiceHeadersForm
+	textKajiAgentServiceHeadersWrong
 	textShellAgentNoService
 	textNsgoBotConnection
 	textNsgoBotAddress
@@ -7395,6 +7402,8 @@ var keyOfText = [numTexts]string{
 	"providerCheckUpdate",
 	"providerDiagnostic",
 	"providerRemove",
+	"providerModelAdd",
+	"providerModelId",
 	"providerShownModels",
 	"actionCopy",
 	"acpCatalogTitle",
@@ -9987,6 +9996,9 @@ var keyOfText = [numTexts]string{
 	"kajiAgentServiceKey",
 	"kajiAgentServiceKeyKept",
 	"kajiAgentServiceKeyAgain",
+	"kajiAgentServiceHeaders",
+	"kajiAgentServiceHeadersForm",
+	"kajiAgentServiceHeadersWrong",
 	"shellAgentNoService",
 	"nsgoBotConnection",
 	"nsgoBotAddress",
@@ -11631,6 +11643,8 @@ Refresh models
 Check for updates
 Diagnostics
 Remove
+Add a model
+Model ID
 Models shown in pickers
 Copy
 ACP agents
@@ -14223,6 +14237,9 @@ Service URL
 API key
 Leave empty to keep the saved key
 Enter the key for this service
+Request headers
+Name: value
+Write each request header on a line of its own, as Name: value.
 Set up a model service in Provider settings, then refresh.
 Connection
 Address
@@ -15867,6 +15884,8 @@ Kaji が起動したセッションがサブエージェントを作成し、ワ
 アップデートを確認
 診断
 削除
+モデルを追加
+モデル ID
 ピッカーに表示するモデル
 コピー
 ACP エージェント
@@ -18459,6 +18478,9 @@ API の種類
 API キー
 空欄なら保存済みのキーを使います
 このサービスのキーを入力してください
+リクエストヘッダー
+名前: 値
+リクエストヘッダーは 1 行に 1 つ、「名前: 値」の形で入力してください。
 プロバイダー設定でモデルサービスを設定してから更新してください。
 接続
 アドレス
@@ -20103,6 +20125,8 @@ Pull Request
 检查更新
 诊断
 移除
+添加模型
+模型 ID
 在选择器中显示的模型
 复制
 ACP 智能体
@@ -22695,6 +22719,9 @@ Token
 API key
 留空则沿用已保存的 key
 请输入这个服务的 key
+请求头
+名称: 值
+每行写一个请求头，格式为 名称: 值。
 请先在提供商设置里配置模型服务，然后刷新。
 连接
 地址
@@ -23121,6 +23148,7 @@ func init() {
 		i18n.MessageSpec{Key: "agentUpdatesBusy", Params: []i18n.Param{{Name: "names", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerUpdateAvailable", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerBasedOn", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "providerModelRemove", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "trackTasksProgress", Params: []i18n.Param{{Name: "completed", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "backgroundWorkPill", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "subagentsPill", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -24348,6 +24376,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ProviderBasedOn != nil {
 		s.ProviderBasedOn = t.ProviderBasedOn
+	}
+	if t.ProviderModelRemove != nil {
+		s.ProviderModelRemove = t.ProviderModelRemove
 	}
 	if t.TrackTasksProgress != nil {
 		s.TrackTasksProgress = t.TrackTasksProgress
@@ -49140,6 +49171,67 @@ func ProviderRemove(cx *core.Scope) string { return textFor(cx, textProviderRemo
 
 // ProviderRemove is the package's ProviderRemove in the language of msgs.
 func (msgs Messages) ProviderRemove() string { return msgs.text(textProviderRemove) }
+
+// ProviderModelAdd says "Add a model"
+// in the language the app shows under cx.
+func ProviderModelAdd(cx *core.Scope) string { return textFor(cx, textProviderModelAdd) }
+
+// ProviderModelAdd is the package's ProviderModelAdd in the language of msgs.
+func (msgs Messages) ProviderModelAdd() string { return msgs.text(textProviderModelAdd) }
+
+// ProviderModelId says "Model ID"
+// in the language the app shows under cx.
+func ProviderModelId(cx *core.Scope) string { return textFor(cx, textProviderModelId) }
+
+// ProviderModelId is the package's ProviderModelId in the language of msgs.
+func (msgs Messages) ProviderModelId() string { return msgs.text(textProviderModelId) }
+
+// ProviderModelRemove says "Remove {name}"
+// in the language the app shows under cx.
+func ProviderModelRemove(cx *core.Scope, name string) string {
+	return For(cx).ProviderModelRemove(name)
+}
+
+// ProviderModelRemove is the package's ProviderModelRemove in the language of msgs.
+func (msgs Messages) ProviderModelRemove(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderModelRemove(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "providerModelRemove", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProviderModelRemove; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "providerModelRemove", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProviderModelRemove; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Remove " + msgs.arg(name)
+		case "ja":
+			return name + " を削除"
+		case "zh-Hans":
+			return "移除 " + name
+		}
+	}
+}
 
 // ProviderShownModels says "Models shown in pickers"
 // in the language the app shows under cx.
@@ -90986,6 +91078,35 @@ func KajiAgentServiceKeyAgain(cx *core.Scope) string {
 // KajiAgentServiceKeyAgain is the package's KajiAgentServiceKeyAgain in the language of msgs.
 func (msgs Messages) KajiAgentServiceKeyAgain() string {
 	return msgs.text(textKajiAgentServiceKeyAgain)
+}
+
+// KajiAgentServiceHeaders says "Request headers"
+// in the language the app shows under cx.
+func KajiAgentServiceHeaders(cx *core.Scope) string { return textFor(cx, textKajiAgentServiceHeaders) }
+
+// KajiAgentServiceHeaders is the package's KajiAgentServiceHeaders in the language of msgs.
+func (msgs Messages) KajiAgentServiceHeaders() string { return msgs.text(textKajiAgentServiceHeaders) }
+
+// KajiAgentServiceHeadersForm says "Name: value"
+// in the language the app shows under cx.
+func KajiAgentServiceHeadersForm(cx *core.Scope) string {
+	return textFor(cx, textKajiAgentServiceHeadersForm)
+}
+
+// KajiAgentServiceHeadersForm is the package's KajiAgentServiceHeadersForm in the language of msgs.
+func (msgs Messages) KajiAgentServiceHeadersForm() string {
+	return msgs.text(textKajiAgentServiceHeadersForm)
+}
+
+// KajiAgentServiceHeadersWrong says "Write each request header on a line of its own, as Name: value."
+// in the language the app shows under cx.
+func KajiAgentServiceHeadersWrong(cx *core.Scope) string {
+	return textFor(cx, textKajiAgentServiceHeadersWrong)
+}
+
+// KajiAgentServiceHeadersWrong is the package's KajiAgentServiceHeadersWrong in the language of msgs.
+func (msgs Messages) KajiAgentServiceHeadersWrong() string {
+	return msgs.text(textKajiAgentServiceHeadersWrong)
 }
 
 // ShellAgentNoService says "Set up a model service in Provider settings, then refresh."

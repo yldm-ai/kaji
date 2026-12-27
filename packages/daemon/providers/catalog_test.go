@@ -77,7 +77,7 @@ func runFakeRichACPServer() {
 				notify(map[string]any{"sessionUpdate": "current_mode_update", "currentModeId": "plan"})
 				notify(map[string]any{"sessionUpdate": "session_info_update", "title": "Rich session"})
 				notify(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": fmt.Sprintf("rich-ok calls=%s terminal=%s", strings.Join(calls, ","), termOutput)}})
-				send(map[string]any{"jsonrpc": "2.0", "id": promptID, "result": map[string]any{"stopReason": "end_turn", "usage": map[string]any{"inputTokens": 40, "outputTokens": 9, "cachedReadTokens": 3}}})
+				send(map[string]any{"jsonrpc": "2.0", "id": promptID, "result": map[string]any{"stopReason": "end_turn", "usage": map[string]any{"inputTokens": 40, "outputTokens": 9, "cachedReadTokens": 3, "totalTokens": 49}}})
 			}
 			continue
 		}
@@ -143,7 +143,7 @@ func TestACPProviderSessionStateTerminalsAndUpdates(t *testing.T) {
 	if !strings.Contains(sink.assistant, want) {
 		t.Fatalf("assistant = %q, want %q", sink.assistant, want)
 	}
-	if res.Usage == nil || res.Usage.InputTokens != 40 || res.Usage.CachedInputTokens != 3 || res.Usage.ContextWindowMaxTokens != 200000 || res.Usage.ContextWindowUsed != 1200 {
+	if res.Usage == nil || res.Usage.InputTokens != 37 || res.Usage.CachedInputTokens != 3 || res.Usage.ContextWindowMaxTokens != 200000 || res.Usage.ContextWindowUsed != 1200 {
 		t.Fatalf("usage = %+v", res.Usage)
 	}
 	sink.mu.Lock()

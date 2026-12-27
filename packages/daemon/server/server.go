@@ -1516,6 +1516,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			FleetSync:                d.sharesHosts(),
 			FleetEntry:               true,
 			NodeCredentials:          !d.opts.StudioPractice,
+			ModelHeaders:             true,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),
@@ -2630,8 +2631,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		servers, _ := d.store.ListMcpServers(protocol.SecretScopeProject, req.ProjectID)
-		err := d.store.DeleteProject(req.ProjectID)
+		schedules, err := d.projectSchedules(req.ProjectID)
 		if err == nil {
+			err = d.store.DeleteProject(req.ProjectID)
+		}
+		if err == nil {
+			err = d.pauseSchedules(schedules)
 			for _, srv := range servers {
 				err = errors.Join(err, d.endMcpSignIn(ctx, srv))
 			}

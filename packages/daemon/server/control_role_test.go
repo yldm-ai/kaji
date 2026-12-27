@@ -137,6 +137,56 @@ func TestWorkStaysWhereTheAskingComputerCanFollow(t *testing.T) {
 	}
 }
 
+// While no host has room, the work waits at the control computer, but only as long as somebody waits for it.
+func TestWaitingWorkEndsWithWhoAskedForIt(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	control, a, b := newControlledHosts(t, ctx)
+	all := []*placedHost{control, a, b}
+	for _, h := range all {
+		h.cpu.Store(95)
+	}
+	control.conn.placer.Refresh(ctx)
+	waiting := func() (n int) {
+		control.conn.asks.mu.Lock()
+		defer control.conn.asks.mu.Unlock()
+		return len(control.conn.asks.ends)
+	}
+	ask := func(ctx context.Context, key string) chan error {
+		req, done := a.request("Hello"), make(chan error, 1)
+		req.IdempotencyKey = key
+		go func() { _, err := a.placeWorkspace(ctx, nil, req); done <- err }()
+		waitFor(t, 20*time.Second, key+" to wait", func() bool { return waiting() == 1 })
+		return done
+	}
+	gone, leave := context.WithCancel(ctx)
+	left := ask(gone, "left")
+	leave()
+	if err := <-left; err == nil {
+		t.Fatal("work was started without room for it")
+	}
+	waitFor(t, 5*time.Second, "the control computer to stop waiting", func() bool { return waiting() == 0 })
+
+	stayed := ask(ctx, "stayed")
+	for _, h := range all {
+		h.cpu.Store(5)
+	}
+	if err := <-stayed; err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, h := range all {
+		list, err := h.store.ListWorkspaces(true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		count += len(list)
+	}
+	if count != 1 {
+		t.Errorf("%d workspaces were made, want the one that somebody waited for", count)
+	}
+}
+
 func TestWorkGoesOnWithoutTheControlComputer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
