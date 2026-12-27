@@ -92,3 +92,18 @@ func TestIsURL(t *testing.T) {
 		}
 	}
 }
+
+func TestWithoutLogin(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://mona:secret@github.com/acme/shop.git": "https://github.com/acme/shop.git",
+		"ssh://git:secret@example.com/acme/shop":       "ssh://git@example.com/acme/shop",
+		"git@github.com:acme/shop.git":                 "git@github.com:acme/shop.git",
+		"/srv/git/shop.git":                            "/srv/git/shop.git",
+		"https://mona:50%off@example.com/acme/shop":    "https://example.com/acme/shop",
+		"https://example.com/@acme/shop":               "https://example.com/@acme/shop",
+	} {
+		if got := WithoutLogin(in); got != want {
+			t.Errorf("WithoutLogin(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

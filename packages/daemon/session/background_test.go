@@ -106,11 +106,20 @@ func TestProviderSubagentUpsertIsStickyAndTimelineReplacesByID(t *testing.T) {
 	r.OnSubagent(providers.SubagentEvent{Type: providers.SubagentUpsert, ID: "toolu_1", Title: "Explore", Description: "Map the repo", Status: protocol.ProviderSubagentRunning, ToolCallID: "toolu_1"})
 	// A presentation-only upsert must neither blank fields nor revert the status.
 	r.OnSubagent(providers.SubagentEvent{Type: providers.SubagentUpsert, ID: "toolu_1", Subtitle: "sonnet"})
-	call := protocol.TimelineItem{Type: protocol.TimelineToolCall, ID: "c1", CallID: "c1", ToolName: "Bash", ToolStatus: protocol.ToolCallRunning}
+	doing := func(want protocol.ActivityKind) {
+		t.Helper()
+		if snap, _ := mgr.Get(ag.ID); len(snap.ProviderSubagents) != 1 || snap.ProviderSubagents[0].Activity != want {
+			t.Fatalf("subagents = %+v, want the activity %q", snap.ProviderSubagents, want)
+		}
+	}
+	call := protocol.TimelineItem{Type: protocol.TimelineToolCall, ID: "c1", CallID: "c1", ToolName: "Bash", ToolStatus: protocol.ToolCallRunning, Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Command: "go test ./..."}}
 	r.OnSubagent(providers.SubagentEvent{Type: providers.SubagentTimeline, ID: "toolu_1", Item: &call})
+	doing(protocol.ActivityTesting)
 	call.ToolStatus = protocol.ToolCallCompleted
 	r.OnSubagent(providers.SubagentEvent{Type: providers.SubagentTimeline, ID: "toolu_1", Item: &call})
+	doing(protocol.ActivityTesting)
 	r.OnSubagent(providers.SubagentEvent{Type: providers.SubagentTimeline, ID: "toolu_1", Item: &protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, ID: "m1", Text: "done"}})
+	doing("")
 	r.OnSubagent(providers.SubagentEvent{Type: providers.SubagentUpsert, ID: "toolu_1", Status: protocol.ProviderSubagentCompleted})
 
 	subs, err := mgr.ListProviderSubagents(protocol.ProviderSubagentListRequest{ParentSessionID: ag.ID})

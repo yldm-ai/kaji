@@ -62,6 +62,24 @@ func TestCommandStoppedAtItsTimeLimit(t *testing.T) {
 	}
 }
 
+// What a script started ends with it at its time limit.
+func TestCommandAtItsTimeLimitEndsWhatItStarted(t *testing.T) {
+	mgr, dir := shellPlugin(t, "(sleep 4; echo > went-on) >/dev/null 2>&1 &\necho > started\nwait\n")
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	start := time.Now()
+	if _, err := mgr.ExecuteCommand(ctx, "broken", "", dir); err == nil {
+		t.Fatal("the command ended before its time limit")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "started")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Until(start.Add(6 * time.Second)))
+	if _, err := os.Stat(filepath.Join(dir, "went-on")); err == nil {
+		t.Fatal("what the script started went on after its time limit")
+	}
+}
+
 func TestCallingADisabledPluginSaysSo(t *testing.T) {
 	mgr, _ := shellPlugin(t, "exit 0\n")
 	for _, tc := range []struct {

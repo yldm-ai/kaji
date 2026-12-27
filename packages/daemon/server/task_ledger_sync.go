@@ -54,10 +54,14 @@ func (l *taskLedger) hostsChanged() {
 	if l.stopped.Err() != nil {
 		return
 	}
-	list, err := l.d.listHosts()
-	if err != nil {
-		l.d.logger().Warn("task ledger: list hosts", "error", err)
-		return
+	var list []protocol.ConnectedHost
+	// Only the control computer copies. The others ask it.
+	if l.d.isControl() {
+		var err error
+		if list, err = l.d.listHosts(); err != nil {
+			l.d.logger().Warn("task ledger: list hosts", "error", err)
+			return
+		}
 	}
 	// The same daemon may be saved under several addresses; the one that is connected counts.
 	slices.SortStableFunc(list, func(a, b protocol.ConnectedHost) int { return cmp.Compare(offlineRank(a), offlineRank(b)) })
@@ -472,8 +476,8 @@ func (l *taskLedger) get(ref string) (protocol.TaskRecord, error) {
 	return protocol.TaskRecord{}, errTaskNotFound(ref)
 }
 
-// accept records an acceptance check with the daemon that has the record, so that every copy gets it. links says whether the caller may use this daemon's links.
-func (l *taskLedger) accept(ctx context.Context, req protocol.TaskAcceptRequest, links bool) (protocol.TaskRecord, error) {
+// accept records an acceptance check with the daemon that has the record, so that every copy gets it.
+func (l *taskLedger) accept(ctx context.Context, req protocol.TaskAcceptRequest) (protocol.TaskRecord, error) {
 	if err := req.Normalize(); err != nil {
 		return protocol.TaskRecord{}, err
 	}
@@ -511,10 +515,7 @@ func (l *taskLedger) accept(ctx context.Context, req protocol.TaskAcceptRequest,
 		r.UpdatedAt = now
 		return r, l.d.store.ReplaceTaskCopy(r)
 	}
-	switch {
-	case !links:
-		return r, errors.New("recording a check for a task of another host needs the daemon.manage permission")
-	case !hosts[i].Online:
+	if !hosts[i].Online {
 		return r, fmt.Errorf("the task belongs to %s, which is offline; try again once it is back", hosts[i].Name)
 	}
 	name, offline := r.HostName, r.HostOffline
@@ -533,6 +534,13 @@ func (d *Daemon) handleTaskRPC(ctx context.Context, client *wsClient, sm protoco
 	var err error
 	if sm.Type != protocol.MsgTaskSyncReq && !client.permissions().has(protocol.PermWorkspaceRead) {
 		err = errors.New("the task ledger needs the workspace.read permission")
+	}
+	switch {
+	case err != nil:
+	case sm.Type == protocol.MsgTaskListReq && d.passToControl(ctx, client, sm, protocol.MsgTaskListResp),
+		sm.Type == protocol.MsgTaskGetReq && d.passToControl(ctx, client, sm, protocol.MsgTaskGetResp),
+		sm.Type == protocol.MsgTaskAcceptReq && d.passToControl(ctx, client, sm, protocol.MsgTaskAcceptResp):
+		return true
 	}
 	switch sm.Type {
 	case protocol.MsgTaskListReq:
@@ -553,7 +561,7 @@ func (d *Daemon) handleTaskRPC(ctx context.Context, client *wsClient, sm protoco
 		var req protocol.TaskAcceptRequest
 		var res protocol.TaskRecord
 		if err = cmp.Or(err, json.Unmarshal(sm.Data, &req)); err == nil {
-			res, err = d.tasks.accept(ctx, req, client.permissions().has(protocol.PermDaemonManage))
+			res, err = d.tasks.accept(ctx, req)
 		}
 		d.sendSessionReply(client, protocol.MsgTaskAcceptResp, sm.RequestID, res, err)
 	case protocol.MsgTaskSyncReq:

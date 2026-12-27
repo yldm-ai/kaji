@@ -8,7 +8,7 @@ A cloud node came with an EveryAPI token and deploy keys, while a computer added
 
 ## Decision
 
-- **One daemon issues for the fleet.** `kaji host credentials enable` is the one approval, on the computer that is signed in to EveryAPI and `gh`. `packages/daemon/nodecreds` holds both halves: `Manager` on the issuer, `Node` on every daemon. A node takes credentials from one issuer.
+- **One daemon issues for the fleet.** `kaji host credentials enable` is the one approval, on the computer that is signed in to EveryAPI and `gh`. `packages/daemon/nodecreds` holds both halves: `Manager` on the issuer, `Node` on every daemon. A node takes credentials from one issuer. That is the [control computer](../architecture/2026-12-27-one-control-computer.md), and a node lets a new one take the place of the former.
 - **State decides, not events.** Each minute, and after a change of the hosts, the manager compares hosts, settings and record, then issues what is missing and revokes what has no owner. A restart, a failed call or a removal on another computer therefore needs no case of its own.
 - **The record comes first.** A row in `node_credentials` is saved before the credential exists and kept after it ends, without its value. When creating fails and cannot be undone, the row stays until revoking works.
 - **EveryAPI:** a token per node with a quota, 50 USD unless set, for 30 days. It lasts 37 days, so sessions that started with it can end after the next one arrived. It has no address limit, unlike that of a cloud node, since the address of a home computer changes.

@@ -33,6 +33,8 @@ type Options struct {
 	Platform          string // optional platform reported in hello clientInfo
 	// Dialer, when set, replaces the WebSocket dial (used for routed sessions through another daemon and for Tailscale hosts).
 	Dialer func(ctx context.Context) (relay.Transport, error)
+	// Permissions, when set, limits the session to these (protocol.Envelope.Permissions).
+	Permissions []protocol.DaemonPermission
 }
 
 // EventHandlers receives asynchronous server push events.
@@ -930,6 +932,13 @@ func encodeSessionFrameID(msgType string, reqID uint64, data any) ([]byte, error
 	return out, err
 }
 
+// Idle reports whether no call waits for an answer.
+func (c *Client) Idle() bool {
+	c.pendingMu.Lock()
+	defer c.pendingMu.Unlock()
+	return len(c.pending) == 0
+}
+
 type pendingFileStream struct {
 	ch chan protocol.FileTransferFrame
 }
@@ -1030,6 +1039,7 @@ func (c *Client) Connect(ctx context.Context) error {
 		AppVersion:         c.opts.AppVersion,
 		AuthToken:          c.opts.AuthToken,
 		ClientInfo:         c.helloClientInfo(),
+		Permissions:        c.opts.Permissions,
 		Capabilities: &protocol.ClientCapabilities{
 			OwnedSubscriptions: !c.opts.BroadcastDelivery,
 			BinaryTerminal:     true,

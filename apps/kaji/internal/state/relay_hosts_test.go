@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"testing"
-
-	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestSavedRelayHostsAreNeverDialed(t *testing.T) {
@@ -28,10 +26,6 @@ func TestSavedRelayHostsAreNeverDialed(t *testing.T) {
 		if url, err := s.resolveDialURL(hosts[i]); err != nil || url != want {
 			t.Errorf("%s resolved to %q, %v", hosts[i].ID, url, err)
 		}
-	}
-	// A hub host saved with only a relay address reaches the app without a URL.
-	if h := hubHostEntry(protocol.ConnectedHost{ID: "h", Name: "Hub"}); h.URL != "" {
-		t.Fatalf("hub host URL = %q", h.URL)
 	}
 }
 

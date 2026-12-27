@@ -160,6 +160,29 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 }
 
 func replySpeaker(cx *core.Scope, app *state.AppState, sessionID func() string) core.Node {
+	if app.Workbench() {
+		// The session tab already names the conversation. Identify the agent that owns it here.
+		colors := ui.ColorsOf(cx)
+		provider := core.NewMemo(cx, func() string {
+			if a := app.Session(sessionID()); a != nil {
+				return a.Provider
+			}
+			return ""
+		})
+		return core.View{TestID: "reply-speaker", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 0)}, Children: []core.Node{
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				id := provider.Get()
+				return theme.ProviderMark{Provider: id, Extends: app.ProviderExtends(id), Size: 18}
+			}),
+			core.Text{ContentFunc: func() string {
+				id := provider.Get()
+				if p := app.ProviderByID(id); p != nil && p.Label != "" {
+					return p.Label
+				}
+				return id
+			}, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Text)},
+		}}
+	}
 	speaker := func() string {
 		if a := app.Session(sessionID()); a != nil {
 			return reviewdata.NonEmpty(a.Title, a.Provider)

@@ -67,6 +67,12 @@ sidebarToggle:
   message: Toggle sidebar
 explorerToggle:
   message: Toggle explorer
+gitMissingHere:
+  message: "Git is not installed on this computer."
+gitMissingOn:
+  message: "Git is not installed on {computer}."
+gitInstall:
+  message: "Install Git"
 hostLocal:
   message: Local
 hostConnected:
@@ -81,6 +87,8 @@ hostPairedFromLink:
   message: "Paired a new host from the link"
 hostSwitched:
   message: "Switched to host {name}"
+hostEnteredElsewhere:
+  message: "{away} does not answer. Connected through {name}."
 hostError:
   message: Connection error
 hostAdd:
@@ -1008,9 +1016,9 @@ settingsEnterToSendDetail:
 settingsEnterToSendOffDetail:
   message: "Return starts a new line; {key} sends"
 settingsLaunchAtLogin:
-  message: "Start Kaji when you log in"
+  message: "Start when you log in"
 settingsLaunchAtLoginRefused:
-  message: "Your system keeps this off. Turn Kaji on in the system's login items."
+  message: "Your system keeps this off. Turn the app on in the system's login items."
 settingsPrivacy:
   message: "Privacy"
 settingsCrashReports:
@@ -1228,7 +1236,7 @@ settingsUpdatesTitle:
 settingsCheckUpdates:
   message: Check for updates
 settingsUpToDate:
-  message: "Running Kaji {version}"
+  message: "Running {name} {version}"
 usageTitle:
   message: Usage & Quotas
 usageSubtitle:
@@ -1363,6 +1371,12 @@ skillsTitle:
   message: Discovered Skills
 skillsSubtitle:
   message: SKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and built-ins.
+skillsFromProject:
+  message: "Project"
+skillsFromUser:
+  message: "Yours"
+skillsFromKaji:
+  message: "Kaji"
 skillsEmpty:
   message: No skills discovered for this workspace.
 voiceTitle:
@@ -1516,9 +1530,9 @@ editorReplace:
 editorReplaceAll:
   message: Replace All
 trayShowWindow:
-  message: Show Kaji
+  message: "Show {name}"
 trayQuit:
-  message: Quit Kaji
+  message: "Quit {name}"
 profilePickerLabel:
   message: Profile
 questionSubmit:
@@ -2265,6 +2279,8 @@ studioClosedItem:
   message: "Closed"
 studioMap:
   message: "Floor map"
+studioPreparingView:
+  message: "Preparing the 3D view…"
 studioBoard:
   message: "Project board"
 studioCEO:
@@ -3640,6 +3656,10 @@ backgroundWorkHeartbeat:
   message: "Heartbeat"
 backgroundWorkOther:
   message: "Background"
+backgroundWorkNoOutput:
+  message: "Nothing written yet"
+backgroundWorkOutput:
+  message: "Show the output"
 backgroundWorkStop:
   message: "Stop"
 backgroundWorkStopping:
@@ -5963,7 +5983,7 @@ shellFolderCreated:
 shellClonedInto:
   message: "Cloned into {path}"
 shellAboutKaji:
-  message: "About Kaji"
+  message: "About {name}"
 shellAddProject:
   message: "Add project"
 shellAddSelected:
@@ -6189,7 +6209,7 @@ shellOnboardReviewDraft:
 shellOnboardDefaultAgent:
   message: "Default agent"
 shellOnboardWelcome:
-  message: "Welcome to Kaji"
+  message: "Welcome to {name}"
 shellOpen:
   message: "Open"
 shellOpenInNewWindow:
@@ -9787,6 +9807,8 @@ canvasFailed:
   message: "The canvas could not be loaded."
 nodesTitle:
   message: "Nodes"
+nodeControl:
+  message: "Control computer"
 nodeActive:
   message: "Active"
 nodeDraining:
@@ -10055,3 +10077,9 @@ callMicOn:
   message: "Unmute microphone"
 callHasMicrophone:
   message: "The voice call is using the microphone"
+phoneDemoStart:
+  message: "Try it without a computer"
+phoneDemo:
+  message: "This is a demo"
+phoneDemoLeave:
+  message: "Leave"
