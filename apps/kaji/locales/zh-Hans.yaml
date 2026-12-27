@@ -9005,11 +9005,11 @@ phoneNewConversation:
 phControlAll:
   message: "全部"
 phControlWaiting:
-  message: "等你"
+  message: "等待输入"
 phControlRunning:
   message: "进行中"
-phControlNew:
-  message: "新结果"
+phControlFinished:
+  message: "已完成"
 phControlFailed:
   message: "失败"
 phControlSnoozed:

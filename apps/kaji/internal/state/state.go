@@ -245,6 +245,7 @@ type AppState struct {
 	// RefusedHostID is the computer that answered the last dial and did not take the credential, which pairing it again replaces.
 	RefusedHostID *core.Signal[string]
 	dialed        *core.Signal[HostEntry] // DialedHost
+	pairedByLink  string                  // the computer of a pairing link that was opened, until it answers (OpenPairingLink)
 	ConnHelp      *core.Signal[string]    // what the user has to do before the host can answer, or "" while waiting or reconnecting is enough
 	ServerInfo    *core.Signal[protocol.ServerInfoPayload]
 	DaemonConfig  *core.Signal[protocol.DaemonConfig]
@@ -1503,6 +1504,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			help := cmp.Or(s.protocolHelp(host, err), s.sshHelp(host, cause), s.anyTLSHelp(host, cause))
 			s.connFailed(seq, help, dialReason(cause), attempt, !stop)
 			s.RefusedHostID.Set(refusedID)
+			if refusedID != "" {
+				s.pairedByLink = ""
+			}
 			s.sshJoinFailed(host, help, err, cause)
 			s.offerSSHSetup(host)
 			if saved, ok := s.savedHost(host.ID); restore && ok && saved != host {
@@ -1548,6 +1552,10 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		s.ConnError.Set("")
 		s.ConnHelp.Set("")
 		s.RefusedHostID.Set("")
+		if s.pairedByLink == host.ID {
+			s.pairedByLink = ""
+			s.NotifyInfo(locales.HostPairedFromLink(s.Scope))
+		}
 		s.ConnGen.Set(s.ConnGen.GetUntracked() + 1)
 		s.sshJoinConnected(host.ID)
 		s.resubscribeOpenFiles()
