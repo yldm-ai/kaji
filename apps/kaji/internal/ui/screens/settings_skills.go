@@ -42,7 +42,7 @@ func skillWhere(app *state.AppState, sk protocol.AgentSkill) string {
 	if sk.Path == "" {
 		return where
 	}
-	folder := tildePath(strings.TrimSuffix(strings.TrimSuffix(sk.Path, "SKILL.md"), "/"))
+	folder := tildePath(strings.TrimRight(strings.TrimSuffix(sk.Path, "SKILL.md"), "/\\"))
 	if where == "" {
 		return folder
 	}
