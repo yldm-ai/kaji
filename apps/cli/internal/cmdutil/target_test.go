@@ -4,7 +4,9 @@ package cmdutil
 
 import (
 	"errors"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
@@ -103,6 +105,37 @@ func TestTargetOverSSH(t *testing.T) {
 		t.Setenv("KAJI_HOST", host)
 		if got := targetsRemoteHost(); got != remote {
 			t.Errorf("targetsRemoteHost with %s = %v", host, got)
+		}
+	}
+}
+
+func TestTerminalQRFitsStandardTerminal(t *testing.T) {
+	link, err := relay.EncodePairingURL(protocol.PairingOffer{
+		Version:         1,
+		ServerID:        "kaji-1a2b3c4d5e6f",
+		Hostname:        "studio-workstation",
+		DirectURL:       "ws://192.168.1.10:6767/ws",
+		DaemonPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		AuthToken:       "kji_inv_0123456789abcdefghijklmnopqrstuvwxyzABCDEFG",
+		Addresses:       "192.168.1.10:6767 100.64.0.2:6767",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	qr, err := TerminalQR(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.ContainsAny(qr, "▀▄█") {
+		t.Fatalf("expected half-block QR characters, got:\n%s", qr)
+	}
+	lines := strings.Split(strings.TrimRight(qr, "\n"), "\n")
+	if len(lines) < 10 {
+		t.Fatalf("expected multi-line QR, got %d lines", len(lines))
+	}
+	for i, line := range lines {
+		if w := utf8.RuneCountInString(line); w > 80 {
+			t.Fatalf("QR line %d is %d columns wide (> 80) for %d-char pairing link", i, w, len(link))
 		}
 	}
 }

@@ -95,29 +95,33 @@ func NewDaemonAccessCmds() []*cobra.Command {
 
 	clientsCmd.Flags().BoolVar(&clientsAll, "all", false, "Include CLI and MCP sessions")
 
-	var invPreset, invLabel string
+	var invPreset, invLabel, invAnyTLS string
 	var invPerms []string
 	var invTTL time.Duration
 	inviteCmd := &cobra.Command{
 		Use:   "invite",
-		Short: "Create a single-use pairing invitation with scoped permissions",
+		Short: "Create a single-use fleet pairing invitation with scoped permissions and terminal QR code",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			perms, err := parsePermissionFlags(invPreset, invPerms)
 			if err != nil {
 				return err
 			}
+			resolvedAnyTLS, err := readAnyTLSFlag(cmd.InOrStdin(), invAnyTLS)
+			if err != nil {
+				return err
+			}
 			return withDaemon(func(ctx context.Context, cl *client.Client) error {
-				res, err := cl.CreateInvitation(ctx, protocol.CreateInvitationRequest{
+				pairing, err := CreateFleetPairing(ctx, cl, PairOptions{
 					Label:       invLabel,
 					Permissions: perms,
-					TTLSeconds:  int(invTTL.Seconds()),
+					TTL:         invTTL,
+					AnyTLS:      resolvedAnyTLS,
 				})
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(res, func() {
-					fmt.Printf("Invitation %s (%s), expires %s\n", res.Invitation.ID, formatPermissions(res.Invitation.Permissions), res.Invitation.ExpiresAt.Local().Format(time.RFC3339))
-					fmt.Println(res.Link)
+				cmdutil.PrintOutputIDs(pairing.invitationResponse(), []string{pairing.Link}, func() {
+					PrintFleetPairing(pairing, true)
 				})
 				return nil
 			})
@@ -127,6 +131,7 @@ func NewDaemonAccessCmds() []*cobra.Command {
 	inviteCmd.Flags().StringSliceVar(&invPerms, "permissions", nil, "Explicit permissions (overrides --preset), e.g. workspace.read,workspace.write")
 	inviteCmd.Flags().StringVar(&invLabel, "label", "", "Name for the device that redeems the invitation")
 	inviteCmd.Flags().DurationVar(&invTTL, "ttl", 15*time.Minute, "Invitation lifetime (max 168h)")
+	inviteCmd.Flags().StringVar(&invAnyTLS, "anytls", "", "Lead the paired device through an AnyTLS server: anytls://password@server:port/?daemon=<this computer's LAN address>, or - to read the link from standard input")
 
 	invitationsCmd := &cobra.Command{
 		Use:   "invitations",

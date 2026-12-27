@@ -44,7 +44,7 @@ curl -fsSL https://github.com/yldm-ai/kaji/releases/latest/download/install.sh |
 
 On a computer with a desktop the script installs the app: the `.deb` on Debian and Ubuntu, elsewhere the AppImage, in `~/Applications` and in the menu. Both are also in the [latest release](https://github.com/yldm-ai/kaji/releases/latest). The app needs GTK 4.14 or newer, as in Ubuntu 24.04, Debian 13, Fedora and Arch, and it updates itself.
 
-On a server the script puts only `kaji-cli` into `~/.local/bin`. Run `~/.local/bin/kaji-cli daemon service install` to start the daemon, which runs your sessions, and `~/.local/bin/kaji-cli daemon pair` for a link that connects another computer. You can also install it [over SSH](#another-computer-over-ssh) from Kaji on your computer. `KAJI_INSTALL=app` or `KAJI_INSTALL=cli` before `sh` chooses for the script.
+On a server the script puts only `kaji-cli` into `~/.local/bin`. Run `~/.local/bin/kaji-cli daemon service install` to start the daemon, which runs your sessions, and `~/.local/bin/kaji-cli pair` (or `kaji-cli onboard`) for a terminal QR code and link that connects your phone or another computer to the whole fleet. You can also install it [over SSH](#another-computer-over-ssh) from Kaji on your computer. `KAJI_INSTALL=app` or `KAJI_INSTALL=cli` before `sh` chooses for the script.
 
 The daemon updates itself, see [Updates](#standalone-daemons).
 

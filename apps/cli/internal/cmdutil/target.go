@@ -203,9 +203,9 @@ func dialTarget(ctx context.Context, opts client.Options, handlers client.EventH
 	return cl, nil
 }
 
-// TerminalQR renders a pairing link as a compact QR code made of half-block characters.
+// TerminalQR renders a pairing link as a compact QR code made of half-block characters. Low error correction keeps multi-address pairing links within an 80-column terminal without wrapping.
 func TerminalQR(link string) (string, error) {
-	qr, err := qrcode.New(link, qrcode.Medium)
+	qr, err := qrcode.New(link, qrcode.Low)
 	if err != nil {
 		return "", err
 	}

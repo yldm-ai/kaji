@@ -295,12 +295,24 @@ func NewHubCmd() *cobra.Command {
 }
 
 func NewOnboardCmd() *cobra.Command {
-	var listen string
+	var listen, anyTLSLink, preset, label string
+	var perms []string
+	var ttl time.Duration
 	var startDaemon bool
 	cmd := &cobra.Command{
 		Use:   "onboard",
-		Short: "Configure Kaji daemon settings and display pairing link",
+		Short: "Configure Kaji daemon settings and display a terminal QR code for fleet phone pairing",
+		Long: "Configure the local Kaji daemon, start it when needed, and display a terminal QR code and pairing link for the Kaji phone app. " +
+			"Scanning the code connects the phone to the whole fleet through a reachable fleet computer rather than a single isolated host.",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			parsedPerms, err := parsePermissionFlags(preset, perms)
+			if err != nil {
+				return err
+			}
+			resolvedAnyTLS, err := readAnyTLSFlag(cmd.InOrStdin(), anyTLSLink)
+			if err != nil {
+				return err
+			}
 			mgr, err := OpenLocalConfig("onboard")
 			if err != nil {
 				return err
@@ -336,22 +348,38 @@ func NewOnboardCmd() *cobra.Command {
 					out["restartRequiredPaths"] = restart
 				}
 			}
-			var link string
+			var pairing *FleetPairing
 			if started != nil {
 				ctx, cancel := context.WithTimeout(cmd.Context(), cmdutil.RequestTimeout)
 				defer cancel()
-				target := "ws://" + started.Instance.ListenAddr + "/ws"
+				target := "ws://" + dialLocalAddr(started.Instance.ListenAddr) + "/ws"
 				cl := client.New(client.Options{URL: target, AuthToken: config.ReadLocalCredentialForTarget(mgr.HomeDir(), target), ClientType: protocol.ClientCLI}, client.EventHandlers{})
 				if err := cl.Connect(ctx); err != nil {
 					return err
 				}
 				defer cl.Close()
-				inv, err := cl.CreateInvitation(ctx, protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
+				res, err := CreateFleetPairing(ctx, cl, PairOptions{
+					Label:       label,
+					Permissions: parsedPerms,
+					TTL:         ttl,
+					AnyTLS:      resolvedAnyTLS,
+				})
 				if err != nil {
 					return err
 				}
-				link = inv.Link
-				out["pairingUrl"] = link
+				pairing = &res
+				out["pairingUrl"] = res.Link
+				out["offer"] = res.Offer
+				out["invitation"] = res.Invitation
+				out["fleet"] = map[string]any{
+					"entryHost":     res.EntryHost,
+					"entryServerId": res.EntryID,
+					"delegated":     res.Delegated,
+					"reachable":     res.Reachable,
+					"fleetEntry":    res.FleetEntry,
+					"hosts":         res.FleetHosts,
+					"privateHosts":  res.Private,
+				}
 			}
 			cmdutil.PrintOutput(out, func() {
 				fmt.Printf("Kaji configured at %s\n", mgr.HomeDir())
@@ -359,21 +387,23 @@ func NewOnboardCmd() *cobra.Command {
 				if len(restart) > 0 {
 					fmt.Printf("The running daemon needs a restart for: %s (run: kaji daemon restart)\n", strings.Join(restart, ", "))
 				}
-				if link == "" {
-					return
-				}
-				if qr, err := cmdutil.TerminalQR(link); err == nil {
-					fmt.Print(qr)
-				}
 				if started != nil {
 					fmt.Printf("Daemon running: PID %d (logs: %s)\n", started.Instance.PID, started.LogPath)
 				}
-				fmt.Printf("Pairing URL:\n%s\n", link)
+				if pairing == nil {
+					return
+				}
+				PrintFleetPairing(*pairing, false)
 			})
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&listen, "listen", "", "Daemon listen address")
 	cmd.Flags().BoolVar(&startDaemon, "start", true, "Start the daemon in the background when it is not running")
+	cmd.Flags().StringVar(&anyTLSLink, "anytls", "", "Lead the paired device through an AnyTLS server: anytls://password@server:port/?daemon=<this computer's LAN address>, or - to read the link from standard input")
+	cmd.Flags().StringVar(&preset, "preset", string(protocol.PresetOperator), "Permission preset: owner, operator, or viewer")
+	cmd.Flags().StringSliceVar(&perms, "permissions", nil, "Explicit permissions (overrides --preset), e.g. workspace.read,workspace.write")
+	cmd.Flags().StringVar(&label, "label", "", "Name for the device that redeems the invitation")
+	cmd.Flags().DurationVar(&ttl, "ttl", 15*time.Minute, "Invitation lifetime (max 168h)")
 	return cmd
 }

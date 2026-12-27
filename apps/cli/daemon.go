@@ -3,22 +3,15 @@
 package main
 
 import (
-	"bufio"
-	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/toolcmd"
-	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/selfupdate"
-	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func newDaemonCmd() *cobra.Command {
@@ -52,47 +45,7 @@ func newDaemonCmd() *cobra.Command {
 	runCmd.Flags().BoolVar(&webUI, "web-ui", false, "Serve the bundled web UI at the daemon's HTTP origin ($KAJI_WEB_UI_ENABLED)")
 	runCmd.Flags().StringVar(&webUIDir, "web-ui-dir", "", "Serve the web UI from this `nsgo build -target web` directory ($KAJI_WEB_UI_DIR)")
 
-	var anyTLSLink string
-	pairCmd := &cobra.Command{
-		Use:   "pair",
-		Short: "Print a pairing link for mobile or remote clients",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if anyTLSLink == "-" {
-				line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
-				if err != nil && (err != io.EOF || line == "") {
-					return err
-				}
-				anyTLSLink = strings.TrimSpace(line)
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
-			if err != nil {
-				return err
-			}
-			defer cl.Close()
-			inv, err := cl.CreateInvitation(ctx, protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
-			if err != nil {
-				return err
-			}
-			offer, link := inv.Offer, inv.Link
-			if anyTLSLink != "" {
-				if offer, link, err = daemoncmd.OfferThroughAnyTLS(offer, anyTLSLink); err != nil {
-					return err
-				}
-			}
-			cmdutil.PrintOutput(map[string]any{"offer": offer, "url": link}, func() {
-				if qr, err := cmdutil.TerminalQR(link); err == nil {
-					fmt.Print(qr)
-				}
-				fmt.Println("Pairing link:")
-				fmt.Println(link)
-			})
-			return nil
-		},
-	}
-
-	pairCmd.Flags().StringVar(&anyTLSLink, "anytls", "", "Lead the paired device through an AnyTLS server: anytls://password@server:port/?daemon=<this computer's LAN address>, or - to read the link from standard input. The pairing link then holds the AnyTLS password")
+	pairCmd := daemoncmd.NewDaemonPairCmd()
 
 	setPassCmd := &cobra.Command{
 		Use:   "set-password [password]",
