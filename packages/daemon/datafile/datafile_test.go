@@ -282,6 +282,16 @@ func TestRefusedFiles(t *testing.T) {
 			_ = f.Close()
 		}
 		leftovers(t, to.HomeDir())
+		// Whether the content is whole shows only when it is unpacked.
+		if name == "wrong password" || name == "other file" || name == "newer Kaji" {
+			if _, err := Check(t.Context(), bytes.NewReader(c.data), "1.2.3.4", c.password); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("check %s: %v, want %q", name, err, c.want)
+			}
+		}
+	}
+	m, err := Check(t.Context(), bytes.NewReader(good), "1.2.3.4", password)
+	if err != nil || m.ServerID != from.ServerID() || m.Version != "1.2.3.4" || m.MadeAt.IsZero() {
+		t.Errorf("check = %+v, %v", m, err)
 	}
 	if _, err := Export(t.Context(), &bytes.Buffer{}, from, "1.2.3.4", "short"); err == nil {
 		t.Error("a short password was taken")

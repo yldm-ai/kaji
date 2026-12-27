@@ -106,10 +106,10 @@ func TestPass6ServerFastCodecsFieldByFieldParity(t *testing.T) {
 		}
 	})
 
-	t.Run("TimelineItem_All38Fields", func(t *testing.T) {
+	t.Run("TimelineItem_All39Fields", func(t *testing.T) {
 		tt := reflect.TypeFor[protocol.TimelineItem]()
-		if tt.NumField() != 38 {
-			t.Fatalf("expected 38 fields, got %d", tt.NumField())
+		if tt.NumField() != 39 {
+			t.Fatalf("expected 39 fields, got %d", tt.NumField())
 		}
 		now := time.Date(2026, 12, 26, 10, 30, 0, 0, time.UTC)
 		for i := 0; i < tt.NumField(); i++ {

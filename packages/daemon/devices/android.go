@@ -54,20 +54,22 @@ type adb struct {
 func newADB() *adb { return &adb{path: findADB, run: runADB, known: map[string]*android{}} }
 
 // findADB looks on the PATH and then where Android Studio puts the SDK; the PATH of a daemon started from the desktop often lacks it.
-func findADB() string {
-	if p, err := exec.LookPath("adb"); err == nil {
+func findADB() string { return findInSDK("platform-tools", "adb") }
+
+// findInSDK finds program name, which is in folder of the SDK.
+func findInSDK(folder, name string) string {
+	if p, err := exec.LookPath(name); err == nil {
 		return p
 	}
-	name := "adb"
 	if runtime.GOOS == "windows" {
-		name = "adb.exe"
+		name += ".exe"
 	}
 	home, _ := os.UserHomeDir()
 	for _, sdk := range []string{os.Getenv("ANDROID_HOME"), os.Getenv("ANDROID_SDK_ROOT"), filepath.Join(home, "Library", "Android", "sdk"), filepath.Join(home, "Android", "Sdk"), filepath.Join(os.Getenv("LOCALAPPDATA"), "Android", "Sdk")} {
 		if !filepath.IsAbs(sdk) {
 			continue
 		}
-		p := filepath.Join(sdk, "platform-tools", name)
+		p := filepath.Join(sdk, folder, name)
 		if info, err := os.Stat(p); err == nil && !info.IsDir() {
 			return p
 		}
@@ -118,7 +120,7 @@ func (a *adb) devices() []device {
 				continue
 			}
 		}
-		d.model = at.model
+		d.setName(at.model)
 		known[at.serial] = d
 		list = append(list, d)
 	}
@@ -225,20 +227,32 @@ type android struct {
 	adb     *adb
 	path    string
 	serial  string
+	shownMu sync.Mutex // model, w and h
 	model   string
-	sizeMu  sync.Mutex
 	w, h    int
 	inputMu sync.Mutex
 	down    *protocol.RemoteDesktopInput
 	downAt  time.Time
 }
 
-func (d *android) key() string  { return "adb:" + d.serial }
-func (d *android) name() string { return d.model }
+func (d *android) key() string { return "adb:" + d.serial }
+
+func (d *android) name() string {
+	d.shownMu.Lock()
+	defer d.shownMu.Unlock()
+	return d.model
+}
+
+// setName follows the other devices: one of the same model adds the serial numbers to both.
+func (d *android) setName(name string) {
+	d.shownMu.Lock()
+	defer d.shownMu.Unlock()
+	d.model = name
+}
 
 func (d *android) size() (int, int) {
-	d.sizeMu.Lock()
-	defer d.sizeMu.Unlock()
+	d.shownMu.Lock()
+	defer d.shownMu.Unlock()
 	return d.w, d.h
 }
 
@@ -326,9 +340,9 @@ func (d *android) Capture() (*image.RGBA, error) {
 	if err != nil {
 		return nil, err
 	}
-	d.sizeMu.Lock()
+	d.shownMu.Lock()
 	d.w, d.h = img.Bounds().Dx(), img.Bounds().Dy()
-	d.sizeMu.Unlock()
+	d.shownMu.Unlock()
 	return img, nil
 }
 
@@ -515,6 +529,25 @@ func (d *android) pressKey(key string, modifiers []string) error {
 		return d.shell(args...)
 	}
 	return d.shell("input", "keyevent", code)
+}
+
+// Press presses a button on the side of the device. An emulator can also be turned.
+func (d *android) Press(button string) error {
+	switch button {
+	case protocol.RemoteDeviceVolumeUp:
+		return d.shell("input", "keyevent", "KEYCODE_VOLUME_UP")
+	case protocol.RemoteDeviceVolumeDown:
+		return d.shell("input", "keyevent", "KEYCODE_VOLUME_DOWN")
+	case protocol.RemoteDeviceTurn:
+		if !strings.HasPrefix(d.serial, "emulator-") {
+			return errors.New("a real device cannot be turned from here")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), adbTimeout)
+		defer cancel()
+		_, err := d.command(ctx, "emu", "rotate")
+		return err
+	}
+	return fmt.Errorf("an Android device has no button %q", button)
 }
 
 func isKeyChar(c byte) bool {
