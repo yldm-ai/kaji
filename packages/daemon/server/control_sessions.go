@@ -81,12 +81,12 @@ func (c *controlCenter) sessions(ctx context.Context, req protocol.ControlSessio
 		g.Go(func() error {
 			switch {
 			case s.host == c.local:
-				s.reports, s.answered = c.d.sessionReports(ctx), true
+				s.reports, s.answered = c.d.sessionReports(ctx, req.Archived, req.Brief), true
 			case s.cli != nil && s.err == "":
 				ctx, cancel := context.WithTimeout(ctx, controlSessionsTimeout)
 				defer cancel()
 				var res protocol.ControlSessionsResponse
-				err := s.cli.Call(ctx, protocol.MsgControlSessionsReq, protocol.ControlSessionsRequest{Local: true}, &res)
+				err := s.cli.Call(ctx, protocol.MsgControlSessionsReq, protocol.ControlSessionsRequest{Local: true, Archived: req.Archived, Brief: req.Brief}, &res)
 				if err != nil {
 					s.err = "The host did not answer: " + err.Error()
 				} else {
@@ -193,9 +193,9 @@ func baseReport(s protocol.ControlSession) protocol.ControlSessionReport {
 	return r
 }
 
-// sessionReports reports on this daemon's own sessions that are not archived. Host, task and what follows from the time are for the caller to fill in.
-func (d *Daemon) sessionReports(ctx context.Context) []protocol.ControlSessionReport {
-	snaps := d.sessions.List("", false)
+// sessionReports reports on this daemon's own sessions, the archived ones only if asked for, and without what git says when brief. Host, task and what follows from the time are for the caller to fill in.
+func (d *Daemon) sessionReports(ctx context.Context, archived, brief bool) []protocol.ControlSessionReport {
+	snaps := d.sessions.List("", archived)
 	// The sessions at work are the first to ask git for, which may run out of time.
 	slices.SortStableFunc(snaps, func(a, b protocol.SessionSnapshot) int {
 		return cmp.Or(quietRank(a)-quietRank(b), b.UpdatedAt.Compare(a.UpdatedAt))
@@ -208,6 +208,9 @@ func (d *Daemon) sessionReports(ctx context.Context) []protocol.ControlSessionRe
 	for i, snap := range snaps {
 		var ws protocol.Workspace
 		out[i], ws = d.sessionReport(snap)
+		if brief || snap.Archived {
+			continue
+		}
 		g.Go(func() error {
 			d.readBranch(ctx, &out[i], snap, ws)
 			return nil
@@ -228,7 +231,8 @@ func quietRank(a protocol.SessionSnapshot) int {
 func (d *Daemon) sessionReport(snap protocol.SessionSnapshot) (protocol.ControlSessionReport, protocol.Workspace) {
 	r := baseReport(d.controlSession(snap))
 	r.Error, r.WaitingFor = snap.LastError, waitingFor(snap)
-	last := snap.UpdatedAt
+	last, updated := snap.UpdatedAt, snap.UpdatedAt
+	r.UpdatedAt = &updated
 	if at, ok := d.sessions.LastProgressAt(snap.ID); ok {
 		last = at
 	}
