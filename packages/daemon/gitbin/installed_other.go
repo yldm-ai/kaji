@@ -2,9 +2,5 @@
 
 package gitbin
 
-import "os/exec"
-
-func installed() bool {
-	_, err := exec.LookPath("git")
-	return err == nil
-}
+// A git that is there works.
+func usable(string) bool { return true }

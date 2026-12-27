@@ -76,7 +76,6 @@ func MissingGit(t *testing.T) {
 
 	// 3. The user installs git in another window and comes back.
 	t.Setenv("PATH", path)
-	time.Sleep(2100 * time.Millisecond) // how long the daemon takes its last look for granted
 	back := func() {
 		env := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Lifecycle: core.LifecycleInactive}
 		app.SetEnvironment(env)

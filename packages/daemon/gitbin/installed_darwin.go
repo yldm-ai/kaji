@@ -12,11 +12,7 @@ import (
 // appleGit is on every Mac. Without the Command Line Tools or Xcode it only opens Apple's dialog that offers to install them.
 const appleGit = "/usr/bin/git"
 
-func installed() bool {
-	path, err := exec.LookPath("git")
-	if err != nil {
-		return false
-	}
+func usable(path string) bool {
 	return path != appleGit || developerGit(developerDir())
 }
 

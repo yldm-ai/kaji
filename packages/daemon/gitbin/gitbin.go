@@ -14,28 +14,32 @@ import (
 // ErrMissing is why a command of Command fails on a computer without git.
 var ErrMissing = errors.New("git is not installed on this computer")
 
-// lookAgain is how long git counts as missing before the next look, so that a page full of questions about a repository looks once.
+// lookAgain is how long a git that does not work counts as missing before the next look, so that a page full of questions about a repository looks once.
 const lookAgain = 2 * time.Second
 
 var (
-	found   atomic.Bool
-	missing atomic.Int64 // when git was last looked for in vain, in Unix nanoseconds
-	look    = installed
+	working atomic.Value // the path of the git that was found to work
+	broken  atomic.Int64 // when a git was last found not to work, in Unix nanoseconds
+	works   = usable
 )
 
 // Missing reports whether this computer has no git. It never starts git itself.
 func Missing() bool {
-	if found.Load() {
-		return false
-	}
-	if at := missing.Load(); at != 0 && time.Since(time.Unix(0, at)) < lookAgain {
+	path, err := exec.LookPath("git")
+	if err != nil {
 		return true
 	}
-	if look() {
-		found.Store(true)
+	if known, _ := working.Load().(string); known == path {
 		return false
 	}
-	missing.Store(time.Now().UnixNano())
+	if at := broken.Load(); at != 0 && time.Since(time.Unix(0, at)) < lookAgain {
+		return true
+	}
+	if works(path) {
+		working.Store(path)
+		return false
+	}
+	broken.Store(time.Now().UnixNano())
 	return true
 }
 
