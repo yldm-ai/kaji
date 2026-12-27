@@ -69,6 +69,7 @@
 
 ### Chat
 
+- A session shows its ID under its title on the phone, where a tap copies it, and the session menus on the phone and the desktop show and copy it too.
 - Several messages sent into a running turn of an agent that takes none, such as Claude Code, now run in the order you sent them.
 - An OPENAI_API_KEY alone no longer makes OpenAI read replies aloud or speak in voice mode, so set the text to speech address in the voice settings if you want that; on a device without speech recognition of its own, dictation now uses whisper.cpp or the voice service set up on the host, or tells you where to choose one.
 - A press on a Mermaid diagram opens it large everywhere, and one that cannot be drawn shows its source from the left, as code does.
@@ -137,6 +138,8 @@
 - Undo keeps working in the message box after Kaji itself changed its text.
 
 ### Workspaces and projects
+
+- Kaji Desktop opens the ADE console directly, and the Studio button launches Kaji Studio, where the same console is available inside the 3D world.
 
 - After a merge the worktree stays while something goes on in it or is planned there, such as subagents in the background, a message for later, a schedule or a second open pull request, and a workspace that you take back stays too.
 - Labels, projects, automations and waiting messages no longer disappear for a while when they change at the moment the app reads its lists again.
@@ -376,6 +379,7 @@
 - On a Mac, `kaji ui screenshot` needs no Screen Recording permission any more, also over SSH and after updates, and the other `kaji ui` commands ask once for Kaji itself instead of for the command.
 - `kaji rollout` brings a merge to your computers minutes sooner: it builds only for the platforms your computers have, or those in `rollout.platforms`, runs the tests at the same time, skips them when a merge changes nothing they reach, and logs how long each took.
 - `kaji demo` always starts with its sample work; it sometimes showed none.
+- `kaji demo` no longer reads or shows the usage of the accounts signed in on your computer.
 - On macOS and Linux, the `kaji` command in `~/.local/bin` becomes the daemon's version each time the daemon is updated or starts, `kaji --version` works, and when the versions still differ one line says which command makes them the same.
 - `kaji` without a command welcomes you with KAJI in big colorful letters, the state of the daemon, how busy each of your computers is, which agents are ready and the commands to start with, and never hangs; commands say in plain words when the daemon does not answer instead of waiting forever, and the settings of earlier versions are taken over by themselves.
 - `kaji run --on auto` says what the work waits for, and goes on when an update replaces the daemon in the meantime instead of ending without a word.

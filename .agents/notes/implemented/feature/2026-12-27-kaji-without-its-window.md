@@ -8,7 +8,7 @@ Closing the main window ended the app, also on macOS. With it went the notificat
 
 ## Decision
 
-`keepWithoutWindow` (`ui/shell/without_window.go`) cancels the close of the main window and hides it as long as the user has a way back: always on macOS, where the Dock has one, and on Windows and Linux while `Tray.Visible` says that the desktop shows the icon. Without that the close ends the app as before.
+`keepWithoutWindow` (`ui/desktop/without_window.go`) cancels the close of the main window and hides it as long as the user has a way back: always on macOS, where the Dock has one, and on Windows and Linux while `Tray.Visible` says that the desktop shows the icon. Without that the close ends the app as before.
 
 - **Way back**: the Dock, a second launch, "Show Kaji", every menu item that shows something in the window, a link, an opened folder, a press on a notification and the pet show the window again (`bringBack`). So does the question the quit guard asks, which nobody would see otherwise.
 - **The tray icon goes away** while the window is hidden: the window comes back after ten seconds. The wait covers a desktop that is still starting and a panel that restarts.

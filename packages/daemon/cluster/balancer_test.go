@@ -209,6 +209,9 @@ func startBalancer(t *testing.T) *fixture {
 		_ = os.RemoveAll(dir)
 	})
 	f.expect("1")
+	// The daemon answers a moment before its start is over, and until then a replacement is refused as busy.
+	f.change.Lock()
+	defer f.change.Unlock()
 	return f
 }
 

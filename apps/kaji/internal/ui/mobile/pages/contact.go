@@ -185,6 +185,7 @@ func (c workContact) page(cx *core.Scope) core.Node {
 				portrait,
 				core.Text{TestID: "contact-name", Role: core.RoleHeader, ContentFunc: c.name, MaxLines: 3, Style: phone.TypePerson.Merge(core.Style{FontSize: 24, LineHeight: 30, FontWeight: ui.Bold, TextAlign: core.TextAlignCenter, Margin: core.Edges{Top: 12}}), StyleFunc: theme.Colored(colors.Text)},
 				phone.Label(func() string { return c.place(cx) }, phone.TypeBody.Merge(core.Style{TextAlign: core.TextAlignCenter}), colors.Muted, 2),
+				phone.SessionID(cx, app, "contact-session-id", func() string { return c.own().ID }),
 			}},
 			c.actions(cx),
 			core.Show{When: func() bool { return c.row().Mission.Studio != nil || c.row().Workspace.ID != "" }, Then: func(cx *core.Scope) core.Node { return gap(c.current(cx)) }},
