@@ -98,7 +98,7 @@ func TestShipAndRestackDaemonFlows(t *testing.T) {
 	t.Setenv("GIT_COMMITTER_EMAIL", "test@kaji.dev")
 	d := startTestDaemon(t, t.TempDir())
 	prov := &shipScriptProvider{}
-	d.providers.Register(prov)
+	d.providers().Register(prov)
 	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

@@ -684,14 +684,17 @@ func (d *Daemon) recordWorktreeRemoval(ws protocol.Workspace, force bool, err er
 	}
 }
 
-// worktreeUsedByOtherWorkspace reports whether another active workspace still uses ws's directory, in which case archiving ws keeps the worktree on disk. After an error nobody knows, and the worktree stays too.
+// worktreeUsedByOtherWorkspace reports whether another active workspace still uses ws's directory, as its own or as a further folder, in which case archiving ws keeps the worktree on disk. After an error nobody knows, and the worktree stays too.
 func (d *Daemon) worktreeUsedByOtherWorkspace(ws protocol.Workspace) (bool, error) {
 	active, unreadable, err := d.store.ScanWorkspaces(false)
 	if err != nil {
 		return false, fmt.Errorf("could not tell whether another workspace uses %s: %w", ws.Cwd, err)
 	}
 	for _, other := range active {
-		if other.ID != ws.ID && usesFolder(other.Cwd, ws) {
+		if other.ID == ws.ID {
+			continue
+		}
+		if usesFolder(other.Cwd, ws) || slices.ContainsFunc(other.ExtraDirs, func(dir string) bool { return usesFolder(dir, ws) }) {
 			return true, nil
 		}
 	}
@@ -866,6 +869,10 @@ func (d *Daemon) unarchiveWorkspaceRecord(ws protocol.Workspace) (protocol.Works
 		cur.ArchivedSessionIDs = nil
 		cur.SnoozedUntil = nil
 		cur.WorktreeRemovalError = nil
+		// While it was archived nobody followed its pull request, so what is known of it can be old.
+		if pr := cleanupStoredPR(*cur); pr != nil && pr.URL != "" {
+			cur.AutoArchivedPRURL = pr.URL
+		}
 		return true
 	})
 	if err != nil {

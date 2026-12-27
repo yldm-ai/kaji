@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -199,8 +200,8 @@ func (p *notifyPage) lines(title, detail func() string) core.Node {
 func (p *notifyPage) openSettings() {
 	p.cx.Batch(func() {
 		p.app.SettingsSection.Set(state.SettingsNotifications)
-		p.app.Shell.OpenMoreDestination(state.NavSettings)
-		p.app.Shell.MoreDetailOpen.Set(true)
+		navigation.Of(p.app.Shell).OpenMoreDestination(state.NavSettings)
+		p.app.Shell.DetailOpen.Set(true)
 	})
 }
 

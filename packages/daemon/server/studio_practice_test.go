@@ -82,15 +82,15 @@ func TestPracticeOpening(t *testing.T) {
 				t.Fatal("unexpected project scope")
 			}
 		}
-		if _, ok := d.providers.Get("codex"); ok {
+		if _, ok := d.providers().Get("codex"); ok {
 			t.Fatal("paid adapter available")
 		}
-		if _, ok := d.providers.Get("demo"); !ok {
+		if _, ok := d.providers().Get("demo"); !ok {
 			t.Fatal("missing practice provider")
 		}
 	}
 	check()
-	d.providers.Unregister("demo")
+	d.providers().Unregister("demo")
 	check()
 	d.replaceProviders()
 	check()

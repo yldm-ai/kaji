@@ -781,8 +781,8 @@ func (s *AppState) NewWorkspaceOnHost(id string) {
 		if s.ActiveHostID.GetUntracked() != id || s.ConnStatus.GetUntracked() != "connected" {
 			return false
 		}
-		if s.CompactLayout.GetUntracked() {
-			s.Shell.OpenCompose(ComposeTarget{})
+		if pages := s.Shell.Pages; pages != nil {
+			pages.Compose(false)
 		} else {
 			s.NewWorkspaceOpen.Set(true)
 		}
@@ -806,7 +806,9 @@ func (s *AppState) switchHost(host HostEntry, arrive func() bool) {
 	if host.ID != s.ActiveHostID.GetUntracked() {
 		s.Scope.Batch(func() {
 			s.leaveWorkspace()
-			s.Shell.leaveHostPages()
+			if pages := s.Shell.Pages; pages != nil {
+				pages.LeaveHostPages()
+			}
 		})
 	}
 	// Leaving the current view while the host connects cancels the pending selection, so a late hydration never pulls the user back. The view is read once the pages left above have closed, which is not the user leaving.

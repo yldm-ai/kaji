@@ -5,26 +5,14 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// NewWorkspaceForm is what the new workspace dialog and its phone sheet share.
-type NewWorkspaceForm struct {
-	Path, Title, Branch, Prompt *core.Signal[string]
-	Worktree                    func() bool
-	SetWorktree                 func(bool)
-	Launches, Providers         func() []ui.Option[string]
-	Launch, Provider            func() string
-	SetLaunch, SetProvider      func(string)
-	Submit                      func()
-}
-
 // NewWorkspaceSheet is newWorkspaceDialog on a phone.
-func NewWorkspaceSheet(cx *core.Scope, app *state.AppState, f NewWorkspaceForm) core.Node {
+func NewWorkspaceSheet(cx *core.Scope, app *state.AppState, f formdata.NewWorkspaceForm) core.Node {
 	return phone.Sheet{TestID: "new-workspace-dialog", Open: app.NewWorkspaceOpen.Get, OnClose: func() { app.NewWorkspaceOpen.Set(false) }, Title: func() string { return locales.NewWorkspace(cx) }, Children: []core.Node{
 		sheetPath{App: app, TestID: "new-ws-path", Label: func() string { return locales.ProjectsPath(cx) }, Value: f.Path},
 		sheetPart(phone.Field{TestID: "new-ws-title", Value: f.Title.Get, OnChange: f.Title.Set, Placeholder: func() string { return locales.NewWsTitlePlaceholder(cx) }}),

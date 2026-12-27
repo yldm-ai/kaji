@@ -12,6 +12,15 @@ Copying a folder to a connected computer, a session that moves itself, and the i
 - The project of a cloud node follows the same rule.
 - Filters that only show something, such as `kaji tasks list --host`, go on matching every computer of that name.
 
+## Alternatives considered
+
+- **Take the one that is online**: which computer that is changes from one moment to the next, so the same command could reach another one later.
+- **Forbid equal names**: computers bring their own names, and two of the same model often have the same one.
+
+## Consequences
+
+- A script that uses a shared name stops with an error until it uses an ID. IDs and names that only one has work as before.
+
 ## Verification
 
 - `TestFindConnectedHost` and `TestCloudProjectByName`.

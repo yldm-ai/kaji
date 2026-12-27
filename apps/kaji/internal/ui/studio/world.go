@@ -136,6 +136,8 @@ type Crew struct {
 type vec = math3d.Vec3
 type world struct {
 	level int
+	// settled ends the frugal memory use of the last setup, once its first frame is drawn.
+	settled func()
 	// hires is Floor.Hires for the floor in view, which storey furnishes the plan for.
 	hires      int
 	wing       int

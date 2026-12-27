@@ -18,8 +18,8 @@ import (
 
 // contentSearchDialog searches the text of every file in the selected workspace (T3 Code ProjectContentSearchDialog): case, whole-word and regular expression toggles beside the query, matching lines grouped under their files with the matches highlighted, Up and Down to move and Return to open the file at the line.
 func contentSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
-	if s := phoneSheets.Use(cx); s != nil {
-		return s.contentSearch(cx, app)
+	if s := sheetViews.Use(cx); s != nil {
+		return s.ContentSearch(cx, app)
 	}
 	cs := app.ContentSearch
 	colors := ui.ColorsOf(cx)

@@ -20,7 +20,6 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	_ "golang.org/x/image/bmp"
@@ -240,7 +239,7 @@ func File(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			return inRoom(cx, func(cx *core.Scope, room core.Size) core.Node { return pinchable(cx, got, name, room) },
 				core.View{Style: core.Style{Position: core.Absolute, Right: core.Pt(4), Bottom: core.Pt(4)}, Children: []core.Node{
-					phone.IconButton{TestID: "picture-expand", Icon: lucide.Maximize2, Label: label, OnPress: open},
+					touchButton(cx, motion.IconButton{TestID: "picture-expand", Icon: lucide.Maximize2, LabelFunc: label, OnPress: open}),
 				}})
 		})
 	})

@@ -40,7 +40,7 @@ const (
 var PullRequestEventTypes = []string{HookPROpened, HookPRMerged, HookPRClosed, HookPRReviewRequested, HookPRChecksFailed, HookPRChecksPassed, HookPRConflict, HookPRConflictSolved, HookPRReady, HookPRReviewComment, HookPRBehind}
 
 // EventWebhookTypes lists every event type of the outbound webhook.
-var EventWebhookTypes = slices.Concat([]string{HookSessionCreated, HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookSessionPhase, HookSessionProgress, HookSessionPermission, HookSessionPromptCut, HookSessionArchived, HookHostPressure, HookHostGC, HookWorktreeCleanup}, PullRequestEventTypes, RolloutEventTypes, FleetEventTypes)
+var EventWebhookTypes = slices.Concat([]string{HookSessionCreated, HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookSessionPhase, HookSessionProgress, HookSessionPermission, HookSessionAnswered, HookSessionPromptCut, HookSessionArchived, HookHostPressure, HookHostGC, HookWorktreeCleanup}, PullRequestEventTypes, RolloutEventTypes, FleetEventTypes)
 
 // Session states of session.state events. Unlike the state buckets of the sidebar they do not depend on what the user has read.
 const (
@@ -232,8 +232,10 @@ type HookEvent struct {
 	PreviousState string `json:"previousState,omitempty"`
 	// NeedsInputSince is when the oldest open request was made. It is set with the state needs_input.
 	NeedsInputSince *time.Time `json:"needsInputSince,omitempty"`
-	// Needs is what the session waits for, with the age of each. It is set with the state needs_input, on session.question and session.stuck, and on session.permission_requested, which has that request alone.
+	// Needs is what the session waits for, with the age of each. It is set with the state needs_input, on session.question and session.stuck, on session.permission_requested, which has that request alone, and on session.auto_answered, which has what was answered.
 	Needs []ControlNeed `json:"needs,omitempty"`
+	// Answer is what the session was told, on session.auto_answered.
+	Answer string `json:"answer,omitempty"`
 	// PreviousPhase is the phase before the one in Progress, on session.phase.
 	PreviousPhase string `json:"previousPhase,omitempty"`
 	// Progress is what the session last said about its work. It is set with State when the session said anything.
@@ -300,8 +302,10 @@ type HookSession struct {
 	WorkspaceID string `json:"workspaceId,omitempty"`
 	// ParentSessionID is the session that started this one as its worker.
 	ParentSessionID string `json:"parentSessionId,omitempty"`
-	Provider        string `json:"provider"`
-	Model           string `json:"model,omitempty"`
+	// Dispatched says that the session was given its work by another session, a script, a board, a schedule or a control center (SessionDispatched).
+	Dispatched bool   `json:"dispatched,omitempty"`
+	Provider   string `json:"provider"`
+	Model      string `json:"model,omitempty"`
 	// Repository is the GitHub repository of the session's project as owner/name, and Branch what is checked out in its workspace.
 	Repository string `json:"repository,omitempty"`
 	Branch     string `json:"branch,omitempty"`

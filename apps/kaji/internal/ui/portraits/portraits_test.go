@@ -1,4 +1,4 @@
-package phone
+package portraits
 
 import (
 	"bytes"
@@ -16,7 +16,7 @@ func TestEveryFaceHasAPortrait(t *testing.T) {
 	}
 	seen := map[string]string{}
 	for _, name := range names {
-		data := portrait(name).Data
+		data := Image(name).Data
 		cfg, err := png.DecodeConfig(bytes.NewReader(data))
 		if err != nil || cfg.Width != cfg.Height || cfg.Width < 300 {
 			t.Errorf("%s: %+v, %v", name, cfg, err)

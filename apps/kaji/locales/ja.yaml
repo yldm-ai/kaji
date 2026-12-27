@@ -2563,6 +2563,8 @@ cleanupKeepSetupRunning:
   message: セットアップを実行中
 cleanupKeepScheduleRunning:
   message: スケジュール実行中
+cleanupKeepPlanned:
+  message: ここで予定されている作業があります
 cleanupKeepSharedWorktree:
   message: 別のワークスペースがこのフォルダを使用中
 cleanupKeepOpenPR:
@@ -9638,6 +9640,10 @@ explorerMoveTo:
   message: "{folder} へ移動"
 explorerMoveToTop:
   message: "最上位へ移動"
+explorerAddFolder:
+  message: "ワークスペースにフォルダを追加"
+explorerRemoveFolder:
+  message: "ワークスペースから外す"
 explorerAddPreparing:
   message: "ファイルを準備しています…"
 explorerAddProgress:

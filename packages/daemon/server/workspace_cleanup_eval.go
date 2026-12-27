@@ -20,6 +20,10 @@ type cleanupInput struct {
 	sessionRunning  bool
 	terminalRunning bool
 	setupRunning    bool
+	// goesOn is true when a session there is between two turns and continues by itself.
+	goesOn bool
+	// planned is true when something is to happen there later.
+	planned bool
 	// shared is true when another active workspace uses the same directory.
 	shared bool
 	// scheduleRun is the status of the schedule run that created the workspace, empty when no run did.
@@ -34,7 +38,7 @@ type cleanupInput struct {
 	localFiles *protocol.AtRiskLocalFiles
 	// nested is nil until the worktree was searched for other repositories.
 	nested *protocol.NestedRepositories
-	// processRunning is true when a program that Kaji did not start works in the worktree, or when that could not be found out.
+	// processRunning is true when a program works in the worktree that Kaji did not start or that a session left running, or when that could not be found out.
 	processRunning bool
 }
 
@@ -91,6 +95,10 @@ func evaluateCleanup(in cleanupInput, rules protocol.WorkspaceCleanupRules, sour
 	switch {
 	case in.sessionRunning:
 		return keep(protocol.KeepSessionRunning)
+	case !mode.manual && in.goesOn:
+		return keep(protocol.KeepSessionRunning)
+	case !mode.manual && in.planned:
+		return keep(protocol.KeepPlanned)
 	case in.terminalRunning:
 		return keep(protocol.KeepTerminalRunning)
 	case in.setupRunning:
@@ -163,9 +171,17 @@ func matchCleanupRule(in cleanupInput, rules protocol.WorkspaceCleanupRules, now
 	return cleanupVerdict{action: action, reason: protocol.CleanupReasonInactive}
 }
 
-// mergedMatches reports whether the pull request of the workspace was merged. A workspace that the user brought back after that stays.
+// mergedMatches reports whether the pull request of the workspace was merged. A workspace that the user brought back after that stays, and so does one that was made after it, to look at what was merged or because the branch got a second life.
 func mergedMatches(in cleanupInput) bool {
-	return in.git.PRState == "merged" && (in.ws.Archived || in.ws.AutoArchivedPRURL == "" || in.ws.AutoArchivedPRURL != in.git.PRURL)
+	if in.git.PRState != "merged" {
+		return false
+	}
+	if in.ws.Archived {
+		return true
+	}
+	pr := cleanupStoredPR(in.ws)
+	before := pr != nil && pr.MergedAt != nil && pr.MergedAt.Before(in.ws.CreatedAt)
+	return !before && (in.ws.AutoArchivedPRURL == "" || in.ws.AutoArchivedPRURL != in.git.PRURL)
 }
 
 // matchGC is the rule of garbage collection: the pull request was merged, or the workspace was archived days ago.

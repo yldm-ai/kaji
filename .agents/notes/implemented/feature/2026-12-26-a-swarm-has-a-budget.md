@@ -29,7 +29,7 @@ Status: implemented
 - A provider that reports no cost is limited by time only.
 - The cost of the lead and of sessions that workers start themselves is not counted, and those sessions are not stopped.
 - The limit holds for one swarm. A limit for each provider and day is not part of this.
-- A crash loses up to a minute of the counted time.
+- A crash loses up to a minute of the counted time. A daemon that is stopped or replaced saves it first, since an update may do that several times during one swarm.
 
 ## Verification
 
