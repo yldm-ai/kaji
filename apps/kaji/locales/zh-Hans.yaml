@@ -9556,6 +9556,8 @@ placementMemory:
   message: "不接收自动任务：内存在上限 {limit} 内已无余量"
 placementDisk:
   message: "不接收自动任务：磁盘空间不足，需保留 {size}"
+placementNoSlot:
+  message: "不接收自动任务：目前没有余量再运行一个会话"
 placementTainted:
   message: "仅接收容忍污点 {taints} 的任务"
 placementNoLabel:
