@@ -176,3 +176,30 @@ func TestAndroidInput(t *testing.T) {
 		t.Errorf("sent %q for inputs it refused", got)
 	}
 }
+
+func TestAndroidButtons(t *testing.T) {
+	f := &fakeADB{listing: "List of devices attached\n8AXY device model:Pixel_3_XL transport_id:1\nemulator-5554 device model:sdk transport_id:2\n", w: 1080, h: 2400}
+	at := attach(f)
+	list := at.Displays()
+	if len(list) != 2 {
+		t.Fatalf("displays = %+v", list)
+	}
+	phone, emulator := at.Screen(list[0].ID), at.Screen(list[1].ID)
+	f.took()
+	for _, button := range []string{protocol.RemoteDeviceVolumeUp, protocol.RemoteDeviceVolumeDown} {
+		if err := phone.Press(button); err != nil {
+			t.Fatalf("%s: %v", button, err)
+		}
+	}
+	if err := emulator.Press(protocol.RemoteDeviceTurn); err != nil {
+		t.Fatal(err)
+	}
+	for _, button := range []string{protocol.RemoteDeviceTurn, "eject"} {
+		if err := phone.Press(button); err == nil {
+			t.Errorf("a real phone took %q", button)
+		}
+	}
+	if got, want := f.took(), []string{"keyevent KEYCODE_VOLUME_UP", "keyevent KEYCODE_VOLUME_DOWN", "-s emulator-5554 emu rotate"}; !slices.Equal(got, want) {
+		t.Errorf("%q, want %q", got, want)
+	}
+}

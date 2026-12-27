@@ -19,3 +19,15 @@ func (c *Client) SetRemoteSimulator(ctx context.Context, req protocol.RemoteSimu
 	err := c.Call(ctx, protocol.MsgRemoteSimulatorSetReq, req, &out)
 	return out.Simulators, err
 }
+
+// PressRemoteDevice presses a button of a device display, such as protocol.RemoteDeviceVolumeUp.
+func (c *Client) PressRemoteDevice(ctx context.Context, displayID int, button string) error {
+	return c.Call(ctx, protocol.MsgRemoteDevicePressReq, protocol.RemoteDevicePressRequest{DisplayID: displayID, Button: button}, nil)
+}
+
+// RemoteDeviceShot takes a picture of a device display in its full size.
+func (c *Client) RemoteDeviceShot(ctx context.Context, displayID int) (protocol.RemoteDeviceShot, error) {
+	var out protocol.RemoteDeviceShot
+	err := c.Call(ctx, protocol.MsgRemoteDeviceShotReq, protocol.RemoteDeviceShotRequest{DisplayID: displayID}, &out)
+	return out, err
+}
