@@ -32,7 +32,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 	}, nil)
 	cx.Effect(func() {
 		app.SideChatID.Get()
-		draft.Set("")
+		draft.Set(app.TakeSideChatOpening())
 	})
 	title := func() string {
 		if side := app.SideChat(); side != nil {
@@ -48,6 +48,9 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 		side := app.SideChat()
 		return side != nil && len(side.PendingQuestions) > 0
 	}
+	files := func() []protocol.SessionAttachment { return app.SideChatFiles(app.SideChatID.Get()) }
+	hasFiles := func() bool { return len(files()) > 0 }
+	attach := func(files []core.File) { app.AttachSideChatFiles(app.SideChatID.GetUntracked(), files) }
 	send := func() {
 		text := draft.GetUntracked()
 		draft.Set("")
@@ -177,7 +180,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 						When: composerFocused.Get,
 						Then: func(cx *core.Scope) core.Node {
 							cx.OnKeyWith("mod+enter", core.KeyOptions{When: core.KeyAlways}, func() {
-								if strings.TrimSpace(draft.GetUntracked()) != "" {
+								if strings.TrimSpace(draft.GetUntracked()) != "" || core.Untracked(cx, hasFiles) {
 									send()
 								}
 							})
@@ -200,7 +203,36 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 						OnSend:             send,
 						OnStop:             func() { app.StopSideChat(app.SideChatID.GetUntracked()) },
 						AutoFocus:          true,
-						Accessory:          func(cx *core.Scope) core.Node { return allowChanges(cx, app, app.SideChat) },
+						Accessory: func(cx *core.Scope) core.Node {
+							return core.Group{
+								motion.IconButton{TestID: "side-chat-attach", Icon: lucide.Paperclip, Size: 26, LabelFunc: func() string { return locales.QuestionAttach(cx) }, OnPress: func() {
+									cx.PickFiles(core.PickFilesOptions{Multiple: true, Title: locales.QuestionAttach(cx)}, func(files []core.File, err error) {
+										if err == nil {
+											attach(files)
+										}
+									})
+								}},
+								allowChanges(cx, app, app.SideChat),
+							}
+						},
+						OnPaste: func(p core.PasteEvent) { app.AttachSideChatPasted(app.SideChatID.GetUntracked(), p) },
+						OnDropFiles: func(uris []string) {
+							var dropped []core.File
+							for _, uri := range uris {
+								if f, err := core.FileFromURL(uri); err == nil && f.Path != "" {
+									dropped = append(dropped, f)
+								}
+							}
+							attach(dropped)
+						},
+						HasAttachments: hasFiles,
+						Attachments: func(cx *core.Scope) core.Node {
+							return core.View{TestID: "side-chat-files", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: []core.Node{
+								core.Each(files, state.AttachmentKey, func(cx *core.Scope, att func() protocol.SessionAttachment, _ func() int) core.Node {
+									return questionAttachmentChip(cx, att(), func() { app.RemoveSideChatFile(app.SideChatID.GetUntracked(), att().Path) })
+								}),
+							}}
+						},
 					},
 				},
 			},
@@ -232,9 +264,21 @@ func sideChatRow(cx *core.Scope, app *state.AppState, item func() protocol.Timel
 	if item().Item.Type != protocol.TimelineUserMessage {
 		return workspace.SubagentTimelineRow(cx, app, item)
 	}
+	fileNames := func() string {
+		var names []string
+		for _, a := range item().Item.Attachments {
+			names = append(names, a.Name)
+		}
+		return strings.Join(names, ", ")
+	}
 	return chat.Message{
 		Outgoing: true,
 		Children: []core.Node{
+			core.Show{When: func() bool { return fileNames() != "" }, Then: func(cx *core.Scope) core.Node {
+				return core.View{TestID: "side-chat-sent-files", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5}, Children: []core.Node{
+					theme.Icon(lucide.Paperclip, 12, ui.ColorsOf(cx).Muted), theme.Textf(fileNames, 12, ui.Regular, ui.ColorsOf(cx).Muted),
+				}}
+			}},
 			chat.Bubble{
 				Children: []core.Node{
 					ui.TextView{

@@ -17,7 +17,7 @@ Kaji lets you run AI coding agents on your computer or a remote host. Follow the
 - **What sessions know.** Rules, skills from a repository and MCP servers are set once and reach every session they are meant for, whatever its agent.
 - **Accounts and quotas.** Claude Code and Codex can use several accounts side by side. Backup models go on with a turn when its own model stops.
 - **Other computers.** Connect them, let Kaji choose where work runs, move a session, control a desktop from afar, or run work on [cloud nodes](#cloud-nodes).
-- **Your data.** Deleted files go to the trash with an Undo. The daemon copies its database once a day while it changes, and `kaji daemon export` writes everything to one encrypted file for another computer.
+- **Your data.** Deleted files go to the trash with an Undo. The daemon copies its database once a day while it changes, and Settings > Daemon or `kaji daemon export` writes everything to one encrypted file for another computer.
 
 ## Install Kaji
 
