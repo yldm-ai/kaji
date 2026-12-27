@@ -3,12 +3,14 @@ package studio
 
 import (
 	"fmt"
-	"github.com/yldm-ai/kaji/packages/protocol"
 	"io/fs"
 	"math"
 	"runtime/debug"
 	"sync"
 	"time"
+
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
+	"github.com/yldm-ai/kaji/packages/protocol"
 
 	"github.com/nsgo-dev/nsgo-game/pkg/gameloop"
 	"github.com/nsgo-dev/nsgo-game/pkg/input"
@@ -91,15 +93,7 @@ const (
 	SeatCelebrating = "celebrating"
 )
 
-// CommandBeam describes an animated 3D dispatch or transfer arc shown on the office floor.
-type CommandBeam struct {
-	ID       uint64
-	FromRoom string  // "" or "@ceo" starts from the central executive hub
-	ToRoom   string  // target room ID
-	ToSeat   int     // -1 targets room center; 0..3 targets a specific seat
-	Kind     string  // "command" | "dispatch" | "reassign" | "broadcast" | "approve"
-	Duration float32 // seconds; <= 0 defaults to 3.0
-}
+type CommandBeam = company.CommandBeam
 
 // NewCommandBeams returns a comparable pointer for Floor.CommandBeams.
 func NewCommandBeams(beams ...CommandBeam) *[]CommandBeam {
