@@ -26,6 +26,9 @@ const initialPadding = `stop=8
 // maxPiece bounds the sizes a server can ask for: one frame carries at most 64 KiB.
 const maxPiece = 1<<16 - 1
 
+// maxPackets bounds the packets a scheme is kept for; later ones are sent as they are. A scheme pads the first few packets of a session.
+const maxPackets = 1 << 10
+
 // piece is one step of a packet's schedule: a write of min to max bytes, or, when check is set, the point to stop at once no data is left.
 type piece struct {
 	min, max int
@@ -67,7 +70,7 @@ func parsePadding(text string) (*padding, error) {
 			continue
 		}
 		packet, err := strconv.Atoi(key)
-		if err != nil || packet < 0 {
+		if err != nil || packet < 0 || packet >= maxPackets {
 			continue
 		}
 		var steps []piece
