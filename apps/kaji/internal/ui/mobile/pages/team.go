@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/office"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -448,7 +450,7 @@ func (t workTeam) hire(cx *core.Scope) core.Node {
 	level, room := core.NewSignal(cx, d.FloorIndex.GetUntracked()), core.NewSignal(cx, "product")
 	look := core.NewSignal(cx, 0)
 	name, skill, provider, model := core.NewSignal(cx, ""), core.NewSignal(cx, ""), core.NewSignal(cx, ""), core.NewSignal(cx, "")
-	colleagues := func() []protocol.StudioEmployee { return screens.FloorStaff(d.Game.Staff.Get(), level.Get()) }
+	colleagues := func() []protocol.StudioEmployee { return office.FloorStaff(d.Game.Staff.Get(), level.Get()) }
 	core.Untracked(cx, func() bool { look.Set(protocol.DefaultStudioHireLook(room.Get(), colleagues())); return true })
 	choosing := core.NewSignal(cx, false)
 	off := func() bool {
