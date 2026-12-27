@@ -289,7 +289,7 @@ func TestTelegramStop(t *testing.T) {
 		}
 	}
 	tg.write(7, 7, "/help")
-	says("Write what you want to ask.\n/new starts a new conversation.\n/stop stops what is running.")
+	says("Write what you want to ask.\n/new starts a new conversation.\n/stop stops what is running.\n/threads lists the conversations before.\n/continue goes back to the last one, or to one by its number.\n/model lists the models and changes the one in use.")
 	tg.write(7, 7, "/stop")
 	says("Nothing is running.")
 
