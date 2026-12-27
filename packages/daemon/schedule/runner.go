@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -61,6 +63,8 @@ type Runner struct {
 	expiry       map[string]*time.Timer
 	// inflight holds the run of each schedule that has one; every in-flight run holds one of the run slots (see runner_slots.go).
 	inflight map[string]*inflightRun
+	// unsaved holds, by schedule, how to save the end of a run that the database did not take.
+	unsaved map[string]func()
 	// waiting lists the schedules whose due run waits for a free slot, in the order they came due.
 	waiting []string
 	// userInput records when someone last sent each session a message, so a heartbeat does not cut into a conversation.
@@ -110,6 +114,7 @@ func NewRunner(st *store.Store, am *session.Manager, onUpdate func(protocol.Sche
 		nextBySched: make(map[string]time.Time),
 		expiry:      make(map[string]*time.Timer),
 		inflight:    make(map[string]*inflightRun),
+		unsaved:     make(map[string]func()),
 		userInput:   make(map[string]time.Time),
 		deferred:    make(map[string]struct{}),
 		onUpdate:    onUpdate,
@@ -1036,9 +1041,13 @@ func (r *Runner) start(sc protocol.Schedule, manual, takeEvent bool) (protocol.S
 	// A schedule whose own run is in flight skips the overlapping fire: its session is busy with that run, which is no reason to defer another one.
 	r.mu.Lock()
 	overlapping := r.inflight[sc.ID] != nil
+	_, unsaved := r.unsaved[sc.ID]
 	r.mu.Unlock()
 	if overlapping {
 		return protocol.ScheduleRun{}, fmt.Errorf("schedule %q already has a running run", sc.ID)
+	}
+	if unsaved {
+		return protocol.ScheduleRun{}, fmt.Errorf("the end of the last run of schedule %q could not be saved yet", sc.ID)
 	}
 	if takeEvent && sc.EventOnly() {
 		if has, err := r.store.HasScheduleTriggers(sc.ID); err != nil || !has {
@@ -1095,7 +1104,9 @@ func (r *Runner) start(sc protocol.Schedule, manual, takeEvent bool) (protocol.S
 	}
 	sc = silentIfNotifiable(sc, notifiable, r.sessions)
 	run.Silent = sc.Silent
-	_ = r.store.SaveScheduleRun(run)
+	if err := r.store.SaveScheduleRun(run); err != nil {
+		return protocol.ScheduleRun{}, r.unrecorded(sc.ID, run, err)
+	}
 	r.reportRunActivity(run.ID, true)
 
 	if sc.PreRun != nil {
@@ -1104,6 +1115,22 @@ func (r *Runner) start(sc protocol.Schedule, manual, takeEvent bool) (protocol.S
 		return run, nil
 	}
 	return r.dispatch(sc, run, ops), nil
+}
+
+// unrecorded gives up a run that the database, on a full disk for example, does not take: nobody would know later that it ran, and it would run again. A scheduled one waits for the next look at the clock.
+func (r *Runner) unrecorded(scheduleID string, run protocol.ScheduleRun, err error) error {
+	if run.Trigger != nil {
+		_, _ = r.store.EnqueueScheduleTrigger(scheduleID, *run.Trigger, maxQueuedTriggers+1)
+	}
+	log.Printf("schedule %s: the run is not started, since it cannot be saved: %v", scheduleID, err)
+	r.mu.Lock()
+	delete(r.inflight, scheduleID)
+	if !run.Manual && !slices.Contains(r.waiting, scheduleID) {
+		r.waiting = append(r.waiting, scheduleID)
+	}
+	r.mu.Unlock()
+	r.pushRuntime()
+	return fmt.Errorf("the run cannot be saved: %w", err)
 }
 
 // dispatch starts the run's session (or prompts the heartbeat target) and awaits its turn in the background.
@@ -1397,7 +1424,9 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 	run.Status = status
 	run.Summary = summary
 	run.Error = errText
-	run.FinishedAt = &fin
+	if run.FinishedAt == nil {
+		run.FinishedAt = &fin
+	}
 
 	r.reportRunActivity(run.ID, false)
 
@@ -1406,8 +1435,9 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 	if cur, ok, err := r.store.GetScheduleRun(run.ID); err == nil && ok && cur.Notified {
 		run.Notified = true
 	}
-	_ = r.store.SaveScheduleRun(run)
+	saveErr := r.store.SaveScheduleRun(run)
 	delete(r.inflight, scheduleID)
+	delete(r.unsaved, scheduleID)
 	sc, ok, err := r.load(scheduleID)
 	if err != nil || !ok {
 		// Deleted while the run was in flight.
@@ -1433,14 +1463,21 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 		r.unregisterLocked(sc.ID)
 		r.dropWaitingLocked(sc.ID)
 	}
-	saved, err := r.store.SaveSchedule(sc)
+	saved, err := sc, saveErr
 	if err == nil {
-		r.fillNextRunLocked(&saved)
+		saved, err = r.store.SaveSchedule(sc)
 	}
+	if err != nil {
+		// Without the end of the run the schedule would seem to have it still ahead. It is saved again with the next look at the clock, and nothing of this schedule starts until then.
+		r.unsaved[scheduleID] = func() { r.finish(scheduleID, run, status, summary, errText, targetGone) }
+		r.mu.Unlock()
+		log.Printf("schedule %s: save the end of its run: %v", scheduleID, err)
+		r.releaseSlot()
+		return run
+	}
+	r.fillNextRunLocked(&saved)
 	r.mu.Unlock()
-	if err == nil {
-		r.notify(saved)
-	}
+	r.notify(saved)
 	r.releaseSlot()
 	// The next queued event, if any, starts now that the run's slot is free.
 	go r.drain(scheduleID)
