@@ -9,7 +9,10 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -127,4 +130,33 @@ func TestGmailConfirmation(t *testing.T) {
 	if _, err := draft.encode(); !errors.Is(err, ErrInput) {
 		t.Fatal("invalid header accepted")
 	}
+}
+
+// TestMailIsSentOnce confirms the same draft again while Gmail is still sending it, as after a lost connection.
+func TestMailIsSentOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var sends atomic.Int32
+		s := Service{Email: "author@example.org", Access: Access{Mail: true}, Client: &http.Client{Transport: trace(func(r *http.Request) string {
+			if strings.HasSuffix(r.URL.Path, "/drafts/send") {
+				sends.Add(1)
+				time.Sleep(time.Minute)
+				return `{"id":"sent"}`
+			}
+			return `{"id":"d","message":{"id":"first"}}`
+		})}}
+		d := Draft{ID: "d", Version: "first", Account: s.Email, To: "team@example.org", Subject: "Progress", Body: "Done"}
+		var wg sync.WaitGroup
+		for range 2 {
+			wg.Go(func() {
+				if err := s.SendConfirmed(t.Context(), d); err != nil {
+					t.Error(err)
+				}
+			})
+			time.Sleep(time.Second)
+		}
+		wg.Wait()
+		if n := sends.Load(); n != 1 {
+			t.Errorf("Gmail was asked to send the draft %d times", n)
+		}
+	})
 }

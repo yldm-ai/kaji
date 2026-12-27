@@ -99,10 +99,10 @@ func otherHost(cx *core.Scope, app *state.AppState, item func() state.HostGroup,
 				},
 			},
 			core.Show{When: func() bool { return !folded() }, Then: func(cx *core.Scope) core.Node {
-				return core.EachFunc(func() []state.HostWorkspace { return item().Workspaces }, func(hw state.HostWorkspace) string { return hw.Workspace.ID }, sidebar.EqualHostWorkspace,
-					func(cx *core.Scope, hw func() state.HostWorkspace, _ func() int) core.Node {
+				return motion.Near[state.HostWorkspace, string]{Items: func() []state.HostWorkspace { return item().Workspaces }, Key: func(hw state.HostWorkspace) string { return hw.Workspace.ID }, Equal: sidebar.EqualHostWorkspace, Height: rowHeight, Gap: 2,
+					Row: func(cx *core.Scope, hw func() state.HostWorkspace) core.Node {
 						return otherHostRow(cx, app, hw, onDismiss)
-					})
+					}}
 			}},
 		},
 	}

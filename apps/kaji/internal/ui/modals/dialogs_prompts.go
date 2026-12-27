@@ -521,6 +521,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 													Value:       model.Get,
 													OnChange:    setModel,
 													OptionsFunc: modelOptions,
+													Searchable:  true,
 												},
 											},
 											motion.FormRow{

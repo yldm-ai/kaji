@@ -16,6 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	_ "golang.org/x/image/bmp"
 	_ "golang.org/x/image/webp"
@@ -75,27 +76,26 @@ func DiffImages(cx *core.Scope, app *state.AppState, file func() protocol.Checko
 			err           error
 		}
 		loaded := core.NewSignalFunc(cx, (*result)(nil), nil)
-		cl, ws := app.Client(), core.Untracked(cx, app.GitWorkspace)
-		if cl == nil || ws == nil {
+		ws := core.Untracked(cx, app.GitWorkspace)
+		if ws == nil {
 			return nil
 		}
-		parent := cx.Context()
-		go func() {
-			ctx, cancel := context.WithTimeout(parent, diffImageTimeout)
-			defer cancel()
-			var r result
+		reviewdata.FromHost(cx, app, diffImageTimeout, func(ctx context.Context, cl *client.Client) (r result, err error) {
 			load := func(path, blob string) imageVersion {
-				if blob == "" || r.err != nil {
+				if blob == "" || err != nil {
 					return imageVersion{}
 				}
 				var data []byte
-				data, r.err = cl.DownloadFileVersion(ctx, ws.Cwd, path, blob)
+				data, err = cl.DownloadFileVersion(ctx, ws.Cwd, path, blob)
 				return newImageVersion(data)
 			}
 			r.before = load(v.oldPath, v.oldBlob)
 			r.after = load(v.path, v.newBlob)
-			cx.Post(func() { loaded.Set(&r) })
-		}()
+			return r, err
+		}, func(r result, err error) {
+			r.err = err
+			loaded.Set(&r)
+		})
 		colors := ui.ColorsOf(cx)
 		return core.View{
 			TestID: "diff-images",
