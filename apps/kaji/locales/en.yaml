@@ -1872,6 +1872,14 @@ chatExportMarkdown:
   message: Copy conversation as Markdown
 chatSaveFile:
   message: Save conversation as a file…
+chatSaveTitle:
+  message: Save conversation
+chatSaveMessages:
+  message: Messages
+chatSaveWhole:
+  message: With thinking and tools
+chatSaveJSON:
+  message: Everything as JSON
 chatExportedToast:
   message: Conversation Markdown copied to clipboard
 visualExpand:

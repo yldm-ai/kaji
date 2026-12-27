@@ -1828,6 +1828,14 @@ chatExportMarkdown:
   message: 会話を Markdown でコピー
 chatSaveFile:
   message: 会話をファイルに保存…
+chatSaveTitle:
+  message: 会話を保存
+chatSaveMessages:
+  message: メッセージ
+chatSaveWhole:
+  message: 思考とツールも含める
+chatSaveJSON:
+  message: すべてを JSON で
 chatExportedToast:
   message: 会話の Markdown をクリップボードにコピーしました
 visualExpand:

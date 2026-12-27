@@ -135,6 +135,10 @@ func TimelineHistoryWindow(t *testing.T) {
 		app.SaveFile = func(nsgotest.FileSave) string { return saved }
 		app.Press("id:chat-more")
 		app.Press("id:chat-more-save")
+		app.WaitFor("id:save-conversation-dialog", 3*time.Second)
+		app.Settle()
+		app.Screenshot("save-conversation/desktop")
+		app.Press("id:save-conversation-messages")
 		app.WaitFor("text:/^Saved .+\\.md$/", 10*time.Second)
 		if len(app.Saves) != 1 || !strings.HasSuffix(app.Saves[0].Name, ".md") {
 			t.Fatalf("the app asked where to save with %v", app.Saves)
