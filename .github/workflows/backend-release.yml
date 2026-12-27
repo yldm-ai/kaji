@@ -1,7 +1,7 @@
 name: Publish desktop release
 # release-on-main.yml, which is started by hand, tags main and starts this workflow on the tag. A pushed tag does not start it, so a GitHub release made by hand stays as it is. For a tag that exists: `gh workflow run backend-release.yml --ref <tag>`.
 #
-# The repository variable KAJI_DESKTOP_TARGETS lists the desktop apps a release builds. It is macos_arm64,linux_x64,linux_arm64, all at once, see .github/scripts/carry-desktop.sh. Without it a release builds only the commands for macOS and Linux and carries over the desktop files of the release before it.
+# The repository variable KAJI_DESKTOP_TARGETS lists the desktop apps a release builds. It is macos_arm64,linux_x64,linux_arm64, all at once, see .github/scripts/carry-desktop.sh. The web app, which a daemon serves to a browser, is built with them. Without it a release builds only the commands for macOS and Linux and carries over the desktop files and the web app of the release before it.
 on:
   workflow_dispatch:
 
@@ -164,6 +164,15 @@ jobs:
           set -euo pipefail
           commands=(macos_arm64:binary=kaji-cli-darwin-arm64 macos_x64:binary=kaji-cli-darwin-amd64 linux_x64:binary=kaji-cli-linux-amd64 linux_arm64:binary=kaji-cli-linux-arm64)
           "$RUNNER_TEMP/nsgo" sign updates -o kaji-backend.yaml -app "dev.yldm.kaji.cli.p$KAJI_PROTOCOL" -version "${GITHUB_REF_NAME#v}" "${commands[@]}"
+      - name: Build and sign the web app with NSGo
+        if: env.DESKTOP_TARGETS != ''
+        env:
+          NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
+          "$RUNNER_TEMP/nsgo" build -target web -installers=false -version "$version" -ldflags "$KAJI_LDFLAGS" -output "$RUNNER_TEMP/web" apps/kaji
+          .github/scripts/pack-web.sh "$RUNNER_TEMP/nsgo" "$version" "$KAJI_PROTOCOL" "$RUNNER_TEMP/web/Kaji-$version-web" apps/kaji/dist/releases
       - name: Check the signed update manifest
         if: env.DESKTOP_TARGETS != ''
         run: '"$RUNNER_TEMP/nsgo" publish preflight updates -target "$DESKTOP_TARGETS" -channel direct -version "${GITHUB_REF_NAME#v}" apps/kaji'
