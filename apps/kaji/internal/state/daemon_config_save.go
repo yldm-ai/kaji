@@ -30,7 +30,19 @@ type daemonConfigSave struct {
 // ConfigKnown reports whether DaemonConfig holds what the active host's daemon keeps, rather than nothing yet or the config of the host the app left (tracked).
 func (s *AppState) ConfigKnown() bool {
 	host := s.ActiveHostID.Get()
-	return host != "" && s.cfgReadHost.Get() == host
+	return host != "" && s.cfgReadHost != nil && s.cfgReadHost.Get() == host
+}
+
+// ConfigSaving reports whether an edit to the active host's DaemonConfig is still being saved to the daemon (tracked).
+func (s *AppState) ConfigSaving() bool {
+	host := s.ActiveHostID.Get()
+	return host != "" && s.cfgSavingHost != nil && s.cfgSavingHost.Get() == host
+}
+
+func (s *AppState) setCfgSaving(host string) {
+	if s.cfgSavingHost != nil {
+		s.cfgSavingHost.Set(host)
+	}
 }
 
 // UpdateDaemonConfig edits the active daemon's config and saves it; after, when not nil, runs on the UI thread with the daemon's reply once a save carrying this edit succeeded. Call it on the UI thread.
@@ -62,10 +74,12 @@ func (s *AppState) UpdateDaemonConfigLabeled(errLabel string, edit func(*protoco
 	q := &s.cfgSave
 	if q.busy && q.host != host {
 		*q = daemonConfigSave{}
+		s.setCfgSaving("")
 	}
 	cfg := s.DaemonConfig.GetUntracked()
 	if !q.busy {
 		*q = daemonConfigSave{busy: true, host: host, confirmed: cfg}
+		s.setCfgSaving(host)
 	}
 	edit(&cfg)
 	s.DaemonConfig.Set(cfg)
@@ -118,6 +132,7 @@ func (s *AppState) sendDaemonConfig() {
 	cl := s.Client()
 	if cl == nil || s.ActiveHostID.GetUntracked() != q.host {
 		*q = daemonConfigSave{}
+		s.setCfgSaving("")
 		return
 	}
 	cfg := s.DaemonConfig.GetUntracked()
@@ -143,6 +158,7 @@ func (s *AppState) daemonConfigSaved(seq uint64, saved protocol.DaemonConfig, er
 	if s.ActiveHostID.GetUntracked() != q.host {
 		// The active host changed while the save was out; the local config is the new host's now.
 		*q = daemonConfigSave{}
+		s.setCfgSaving("")
 		return
 	}
 	q.inFlight = false
@@ -164,6 +180,7 @@ func (s *AppState) daemonConfigSaved(seq uint64, saved protocol.DaemonConfig, er
 	} else {
 		s.DaemonConfig.Set(q.confirmed)
 		*q = daemonConfigSave{}
+		s.setCfgSaving("")
 	}
 	if err == nil {
 		for _, after := range afters {
@@ -191,6 +208,7 @@ func (s *AppState) applyDaemonConfigRead(cfg protocol.DaemonConfig) {
 		q.confirmed = cfg
 	} else {
 		*q = daemonConfigSave{}
+		s.setCfgSaving("")
 		s.DaemonConfig.Set(cfg)
 	}
 	s.cfgReadHost.Set(s.ActiveHostID.GetUntracked())

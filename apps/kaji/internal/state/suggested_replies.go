@@ -46,9 +46,15 @@ func newSuggestedRepliesState(cx *core.Scope, s *AppState) *SuggestedRepliesStat
 			// Without an answer there is nothing to offer, which is not worth a notice.
 			replies, err := cl.SuggestReplies(ctx, id)
 			cx.Post(func() {
-				if err == nil && r.asked == turn {
-					r.got.Set(suggestedReplies{turn, replies})
+				if r.asked != turn {
+					return
 				}
+				if err != nil {
+					// Clear so reconnecting or revisiting the turn can try again; a daemon-side failure returns no error and an empty list.
+					r.asked = ""
+					return
+				}
+				r.got.Set(suggestedReplies{turn, replies})
 			})
 		}()
 	})
@@ -62,20 +68,24 @@ func (r *SuggestedRepliesState) Available() bool {
 }
 
 func (r *SuggestedRepliesState) finishedTurn() string {
-	if !r.app.DaemonConfig.Get().MetadataGeneration.SuggestReplies || !r.Available() || r.app.ConnStatus.Get() != "connected" {
+	if !r.app.ConfigKnown() || r.app.ConfigSaving() || !r.app.DaemonConfig.Get().MetadataGeneration.SuggestReplies || !r.Available() || r.app.ConnStatus.Get() != "connected" {
 		return ""
 	}
 	a := r.app.SelectedSession()
-	if a == nil || a.Status != protocol.SessionStatusIdle || a.ActiveTurnID != "" || len(a.PendingPermissions) > 0 || len(a.PendingQuestions) > 0 || len(a.QueuedMessages) > 0 {
+	if a == nil || a.Archived || a.SideChatOf != "" || a.Provider == "demo" || a.Status != protocol.SessionStatusIdle || a.ActiveTurnID != "" || a.LastSequence == 0 || len(a.PendingPermissions) > 0 || len(a.PendingQuestions) > 0 || len(a.QueuedMessages) > 0 || a.WaitingOn != nil {
 		return ""
 	}
 	return r.app.ActiveHostID.Get() + "/" + a.ID + "/" + strconv.Itoa(a.Epoch) + "/" + strconv.FormatInt(a.LastSequence, 10)
 }
 
+func (r *SuggestedRepliesState) composerOccupied() bool {
+	return strings.TrimSpace(r.app.ComposerDraft.Get()) != "" || len(r.app.PendingAttachments.Get()) > 0 || (r.app.Chat != nil && len(r.app.Chat.Uploads()) > 0)
+}
+
 // List is what the message box offers, nothing once it holds a text or an attachment (tracked).
 func (r *SuggestedRepliesState) List() []string {
 	got := r.got.Get()
-	if len(got.replies) == 0 || got.turn != r.turn() || strings.TrimSpace(r.app.ComposerDraft.Get()) != "" || len(r.app.PendingAttachments.Get()) > 0 {
+	if len(got.replies) == 0 || got.turn != r.turn() || r.composerOccupied() {
 		return nil
 	}
 	return got.replies
@@ -84,7 +94,7 @@ func (r *SuggestedRepliesState) List() []string {
 // Offered is what a computer offers over the message box: to go on, after a turn that ended before it was done, and then what the model suggests (tracked). A phone has the first among the quick replies over its box.
 func (r *SuggestedRepliesState) Offered() []string {
 	list := r.List()
-	if !r.cutShort() || strings.TrimSpace(r.app.ComposerDraft.Get()) != "" || len(r.app.PendingAttachments.Get()) > 0 {
+	if !r.cutShort() || r.composerOccupied() {
 		return list
 	}
 	next := locales.QuickReplyContinue(r.app.Scope)
