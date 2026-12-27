@@ -1,4 +1,6 @@
-# A pairing link says "paired" once it is
+# Agent Note: A pairing link says "paired" once it is
+
+Status: implemented
 
 ## Problem
 

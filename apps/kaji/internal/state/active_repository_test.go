@@ -289,6 +289,7 @@ func TestGitRequestsUseGitWorkspace(t *testing.T) {
 	allowed := map[string]string{
 		"refreshWorkspaceSurface": "it reads the files of the workspace and git in the chosen repository",
 		"newTurnFiles":            "a turn's checkpoints are taken in the session's folder",
+		"StartRepository":         "a folder without git has no chosen repository; it becomes one",
 	}
 	fset := token.NewFileSet()
 	parse := func(dir string, visit func(name string, fn *ast.FuncDecl)) {

@@ -328,21 +328,23 @@ func (m *Manager) ClearGoal(sessionID string) (protocol.SessionSnapshot, error) 
 		la.mu.Unlock()
 		return snap, nil
 	}
-	stopTurn := g.RunID != "" && g.RunID == la.snap.ActiveTurnID
 	if g.Status == protocol.GoalUsageLimited {
 		la.cancelUsageResumeLocked()
 	}
 	la.snap.Goal = nil
 	snap, err := m.saveGoalLocked(la)
+	// The turn is marked under the lock and stopped by its own cancel: once the lock is free it may end by itself and another one may run.
+	var stopTurn context.CancelFunc
+	if err == nil && g.RunID != "" && g.RunID == la.snap.ActiveTurnID {
+		stopTurn = m.markStoppedLocked(la)
+	}
 	la.mu.Unlock()
 	if err != nil {
 		return protocol.SessionSnapshot{}, err
 	}
 	m.broadcastUpdate(snap)
-	if stopTurn {
-		if err := m.Abort(sessionID); err != nil {
-			return protocol.SessionSnapshot{}, err
-		}
+	if stopTurn != nil {
+		stopTurn()
 		snap, _ = m.Get(sessionID)
 	}
 	return snap, nil
