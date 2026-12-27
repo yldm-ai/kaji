@@ -218,7 +218,7 @@ func (*KajiProvider) DescribeModel(id string) (protocol.AgentModelDefinition, bo
 	if spec, ok := builtin.LookupModelSpec("", id); ok {
 		def.ContextWindowMaxTokens = int(spec.ContextWindow)
 	}
-	for _, e := range builtin.DefaultEfforts {
+	for _, e := range append([]string{"off"}, builtin.DefaultEfforts...) {
 		def.ThinkingOptions = append(def.ThinkingOptions, protocol.AgentSelectOption{ID: e, Label: strings.ToUpper(e[:1]) + e[1:], IsDefault: e == "medium"})
 	}
 	return def, true
@@ -272,6 +272,9 @@ func (p *KajiProvider) sessionsDir() (string, error) {
 	return filepath.Join(home, "agent-sessions"), nil
 }
 
+// kajiAgentEnds is what the agent is told about ending a task. A capable model otherwise goes on checking and improving after the work is done.
+const kajiAgentEnds = "Size the work to the request: a small question takes a few steps. Stop once what was asked for is done and checked. Do not go on to improve, explore or verify what nobody asked about; mention it in the final reply instead."
+
 func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
 	svc := newKajiService(req.Launch.Env, req.Options)
 	if err := svc.check(); err != nil {
@@ -309,7 +312,7 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	turn := &kajiTurn{req: req, sink: sink, stop: cancel, tools: make(map[string]*protocol.ToolCallDetail), settled: make(chan bool, 1)}
+	turn := &kajiTurn{req: req, model: model, sink: sink, stop: cancel, tools: make(map[string]*protocol.ToolCallDetail), settled: make(chan bool, 1)}
 
 	// Variables the user or Kaji set for this agent reach its commands; secrets the daemon happened to inherit do not.
 	given := make(map[string]string)
@@ -321,9 +324,13 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	maps.Copy(given, req.Env)
 	maps.Copy(given, req.LaunchEnv)
 	config := svc.model(model)
-	ollama, window, err := ollamaFor(ctx, svc, model)
+	ollama, window, isOllama, err := ollamaFor(ctx, svc, model)
 	if err != nil {
 		return TurnResult{}, err
+	}
+	if isOllama {
+		// It is told how much to think in one way for all models, and not in the way of the service that made the model.
+		config.Provider = "ollama"
 	}
 	// Known, the agent sums the conversation up before it is full.
 	config.ContextWindow = window
@@ -342,7 +349,7 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	sess, info, err := driver.Start(agent.StartOptions{
 		Dir:          req.Cwd,
 		Cursor:       cursor,
-		SystemPrompt: joinPrompt(projectRules(req.Cwd), req.SystemPrompt),
+		SystemPrompt: joinPrompt(kajiAgentEnds, projectRules(req.Cwd), req.SystemPrompt),
 		MCPServers:   kajiMcpServers(req.McpServers, sink),
 		Env:          given,
 		Settings:     agent.Settings{Model: model, Effort: req.ThinkingOption},
@@ -352,6 +359,9 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	}
 	defer sess.Close(kajiAbortTimeout)
 	turn.window = int(info.ContextWindow)
+	if req.Resume != nil {
+		turn.heard = req.Resume.Metadata[refusedKey] == "off"
+	}
 
 	prompt := kajiPrompt(req.Cwd, req.Prompt, req.Attachments)
 	for {
@@ -379,6 +389,7 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 // kajiTurn carries one turn's events from the agent to Kaji.
 type kajiTurn struct {
 	req     TurnRequest
+	model   string
 	sink    EventSink
 	stop    context.CancelFunc
 	settled chan bool // whether the run was aborted
@@ -394,6 +405,8 @@ type kajiTurn struct {
 	changed  string // the tool and input an answer asked for in place of a call, allowed once without asking again
 	usage    protocol.SessionUsage
 	window   int
+	// thought says that the model thought although the session has its thinking off, and heard that the turn before told so.
+	thought, heard bool
 }
 
 // wait returns once the agent settles. late holds messages that came too late for the run.
@@ -443,8 +456,12 @@ func (t *kajiTurn) result(cursor string) TurnResult {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	usage := t.usage
+	handle := &protocol.SessionPersistenceHandle{Provider: protocol.KajiAgentProviderID, ProviderSessionID: cursor}
+	if t.thought {
+		handle.Metadata = map[string]any{refusedKey: "off"}
+	}
 	return TurnResult{
-		Persistence: &protocol.SessionPersistenceHandle{Provider: protocol.KajiAgentProviderID, ProviderSessionID: cursor},
+		Persistence: handle,
 		Usage:       &usage,
 		LastText:    t.lastText,
 		Undelivered: t.undelivered,
@@ -464,6 +481,13 @@ func (t *kajiTurn) event(ev agent.Event) {
 		t.mu.Unlock()
 		t.sink.OnAssistantDelta(ev.Text)
 	case agent.ThinkingDelta:
+		t.mu.Lock()
+		tell := t.req.ThinkingOption == "off" && !t.thought && !t.heard
+		t.thought = t.thought || t.req.ThinkingOption == "off"
+		t.mu.Unlock()
+		if tell {
+			t.sink.OnNotice("warning", fmt.Sprintf("Kaji: %s thinks although its thinking is off: the model or its service does not turn it off", t.model))
+		}
 		t.sink.OnReasoningDelta(ev.Text)
 	case agent.ToolStart:
 		detail := normalizeToolDetail(ev.Tool, nil)
