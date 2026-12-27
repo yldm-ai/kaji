@@ -5509,6 +5509,10 @@ skillsRepoProblemTooLarge:
   message: "ファイルが多すぎるか、大きすぎます"
 sessionIsArchived:
   message: この会話はアーカイブ済みです
+sessionDeleteTitle:
+  message: "「{title}」を完全に削除しますか？"
+sessionDeleteDetail:
+  message: "メッセージ、チェックポイント、画像が削除されます。変更されたファイルはそのまま残ります。"
 sessionRestore:
   message: 復元
 sessionArchivedToast:
