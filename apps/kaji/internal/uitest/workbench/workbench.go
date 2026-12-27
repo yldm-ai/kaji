@@ -65,10 +65,10 @@ func chatInTheMiddle(t *testing.T, app *nsgotest.App, st *state.AppState, beside
 // Workbench walks the window as a user of an editor does: the projects at the left, a conversation, a file and a diff beside it, a terminal below, and closes each again.
 func Workbench(t *testing.T) {
 	app, d, st := start(t, 1440, 900)
+	app.WaitFor("id:welcome-import-session", 10*time.Second)
 	app.Settle()
 	app.Screenshot("workbench/01-empty")
 	app.Find("id:workbench-navigation >> id:nav-projects")
-	app.Find("id:welcome-import-session")
 	if app.Exists("id:sidebar-empty-new") || app.Exists("id:sidebar-empty-demo") {
 		t.Fatal("the sidebar repeats the start actions")
 	}
