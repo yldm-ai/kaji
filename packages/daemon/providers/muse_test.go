@@ -112,7 +112,7 @@ func runFakeMuseServe() {
 			if resumed {
 				prompt = 200
 			}
-			note("session/tokenUsage", map[string]any{"sessionId": "muse-s1", "cumulative": map[string]any{"promptTokens": prompt, "outputTokens": 40, "cost": map[string]any{"usd": 0.02, "partial": false}}})
+			note("session/tokenUsage", map[string]any{"sessionId": "muse-s1", "cumulative": map[string]any{"promptTokens": prompt, "outputTokens": 40, "cost": map[string]any{"usd": 0.02, "partial": false}}, "usage": map[string]any{"inputTokens": 80, "cachedTokens": 50, "outputTokens": 40}})
 			note("session/contextUsage", map[string]any{"sessionId": "muse-s1", "usedTokens": 160, "windowTokens": 200000})
 			note("item/completed", item("m1", "agentMessage", "completed", 3, map[string]any{"text": "muse-ok" + strings.TrimSpace(" ") + " answer=" + answer}))
 			note("turn/completed", map[string]any{"sessionId": "muse-s1", "turnId": "t1", "terminal": "completed"})
@@ -177,7 +177,7 @@ func TestMuseProviderTurnOverMSP(t *testing.T) {
 	if len(sink.todos) != 2 || sink.todos[1].Status != "in_progress" || sink.todos[1].Content != "Shipping" {
 		t.Fatalf("todos = %+v", sink.todos)
 	}
-	if res.Usage == nil || res.Usage.InputTokens != 120 || res.Usage.TotalCostUSD != 0.02 || res.Usage.ContextWindowMaxTokens != 200000 {
+	if res.Usage == nil || res.Usage.InputTokens != 70 || res.Usage.CachedInputTokens != 50 || res.Usage.TotalCostUSD != 0.02 || res.Usage.ContextWindowMaxTokens != 200000 {
 		t.Fatalf("usage = %+v", res.Usage)
 	}
 	if res.Persistence == nil || res.Persistence.ProviderSessionID != "muse-s1" || res.Persistence.Metadata["model"] != "muse-large" {
@@ -208,7 +208,7 @@ func TestMuseProviderTurnOverMSP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resumed RunTurn: %v", err)
 	}
-	if res.Usage.InputTokens != 80 || res.Usage.OutputTokens != 0 {
+	if res.Usage.InputTokens != 30 || res.Usage.CachedInputTokens != 50 || res.Usage.OutputTokens != 0 {
 		t.Fatalf("usage of the second turn = %+v, want only what it added", res.Usage)
 	}
 	if resumeSink.assistant != "muse-ok sys=false resumed" {

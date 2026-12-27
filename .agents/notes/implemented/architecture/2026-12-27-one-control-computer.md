@@ -32,7 +32,7 @@ Nothing that runs depends on it. A worker starts new work itself and says so in 
 ## Consequences
 
 - A host that the control computer cannot reach gets no work from others. A worker that reaches it still lists it as online, keeps its own link and can move sessions there.
-- Work goes only to hosts that the asking daemon can reach too, because whoever asked follows it from there. Cloud nodes, and hosts whose password only the control computer has, therefore take work that is asked for on the control computer. A trial with real daemons showed this: the work ran on a host its caller could not find.
+- Work goes only to hosts that the asking daemon can reach too, because whoever asked follows it from there. It reaches cloud nodes, and hosts whose password only the control computer has, through that one ([every computer opens the whole fleet](2026-12-27-every-computer-opens-the-fleet.md)). A new cloud node is only created for work that was asked for on the control computer, as it costs money.
 - A host with a password known to one worker only gets no automatic work.
 - Placement of work that a worker was asked for takes one more round trip.
 - A daemon of an earlier version never has the role and places work as before. While a fleet is updated, `control_center.enabled` gives the role to its computer as soon as that one has the new version, also when another took it a moment earlier.

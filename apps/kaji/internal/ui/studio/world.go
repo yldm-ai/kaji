@@ -39,6 +39,9 @@ type activeBeam struct {
 type vec = math3d.Vec3
 type world struct {
 	level int
+	// uploads brings the scene to the graphics card, a part with each frame, and is nil once it has arrived. uploaded are the drawables it brings.
+	uploads  *render3d.Uploader
+	uploaded []*scenemodel.Drawable
 	// settled ends the frugal memory use of the last setup, once its first frame is drawn.
 	settled func()
 	// hires is Floor.Hires for the floor in view, which storey furnishes the plan for.
@@ -455,6 +458,9 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 	return built, nil
 }
 
+// uploadPerFrame is how much of a scene goes to the graphics card with each frame.
+const uploadPerFrame = 24 << 20
+
 func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) error {
 	if w.settled != nil {
 		w.settled()
@@ -481,11 +487,10 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) 
 			return err
 		}
 	}
+	w.uploads = render3d.NewUploader(cx, dev, render3d.UploaderOptions{BytesPerFrame: uploadPerFrame, MaxDecodedBytes: 4 * uploadPerFrame})
+	opts.SceneUploader = w.uploads
 	w.renderer, err = scenemodel.NewRenderer(cx, dev, w.built, opts)
-	if err == nil {
-		// The graphics card has its own copy now. Picking needs the positions, which stay, and the screens that show reports are not part of these drawables.
-		w.built.DropUploadedData()
-	}
+	w.uploaded = w.built.Drawables
 	w.built.Drawables = all
 	if err != nil {
 		return err
@@ -498,6 +503,25 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) 
 	}
 	w.setupOffice()
 	return nil
+}
+
+// receive uploads the next part of the scene and reports whether all of it has arrived on the graphics card, before which the renderer draws none of its objects. It is called once a frame, so that the window goes on while hundreds of megabytes are on their way.
+func (w *world) receive() (bool, error) {
+	if w.uploads == nil {
+		return true, nil
+	}
+	w.uploads.Step()
+	if ok, err := w.renderer.SceneReady(); !ok || err != nil {
+		return false, err
+	}
+	_ = w.uploads.Close()
+	w.uploads = nil
+	// The graphics card has its own copy now. Picking needs the positions, which stay, and the screens that show reports are not part of these drawables.
+	all := w.built.Drawables
+	w.built.Drawables = w.uploaded
+	w.built.DropUploadedData()
+	w.built.Drawables, w.uploaded = all, nil
+	return true, nil
 }
 
 func sin(v float32) float32 { return float32(math.Sin(float64(v))) }
@@ -1398,6 +1422,14 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 					}
 					fw, fh := fr.Size()
 					if fw <= 0 || fh <= 0 || w.renderer == nil {
+						return
+					}
+					if ok, err := w.receive(); err != nil {
+						fmt.Printf("Skyport renderer: %v\n", err)
+						w.renderer = nil
+						fallback()
+						return
+					} else if !ok {
 						return
 					}
 					if dev := first; dev != nil {

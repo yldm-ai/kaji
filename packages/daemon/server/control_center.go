@@ -1146,7 +1146,7 @@ func (c *controlCenter) digest(ctx context.Context) protocol.ControlDigest {
 	pulls := c.d.pulls.watcher.Recent()
 	placement := c.placements(ctx)
 	details := c.details(ctx)
-	sessions, earlier := digestSessions(c.sessions(ctx, protocol.ControlSessionsRequest{}).Sessions, time.Now())
+	sessions, earlier := digestSessions(c.sessions(ctx, nil, protocol.ControlSessionsRequest{}).Sessions, time.Now())
 	ledger := c.d.tasks.summary(time.Now())
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -1179,11 +1179,11 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		return nil
 	}
-	// These are about all hosts. Who may not use the links of this daemon does not get an answer over one either.
+	// These are about all hosts.
 	if resp := map[string]string{
 		protocol.MsgControlStatusReq: protocol.MsgControlStatusResp, protocol.MsgControlTaskRegisterReq: protocol.MsgControlTaskRegisterResp,
 		protocol.MsgControlDigestReq: protocol.MsgControlDigestResp, protocol.MsgControlTestReq: protocol.MsgControlTestResp,
-	}[sm.Type]; resp != "" && client.permissions().has(protocol.PermDaemonManage) && d.passToControl(ctx, client, sm, resp) {
+	}[sm.Type]; resp != "" && d.passToControl(ctx, client, sm, resp) {
 		return true
 	}
 	switch sm.Type {
@@ -1215,11 +1215,11 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 		var req protocol.ControlSessionsRequest
 		var res protocol.ControlSessionsResponse
 		err := json.Unmarshal(sm.Data, &req)
-		if err == nil && !req.Local && client.permissions().has(protocol.PermDaemonManage) && d.passToControl(ctx, client, sm, protocol.MsgControlSessionsResp) {
+		if err == nil && !req.Local && d.passToControl(ctx, client, sm, protocol.MsgControlSessionsResp) {
 			return true
 		}
 		if err == nil {
-			res = d.control.sessions(ctx, req)
+			res = d.control.sessions(ctx, client, req)
 		}
 		d.sendSessionReply(client, protocol.MsgControlSessionsResp, sm.RequestID, res, err)
 	case protocol.MsgControlTaskRegisterReq:

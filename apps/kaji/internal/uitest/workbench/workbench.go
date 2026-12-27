@@ -154,6 +154,9 @@ func Workbench(t *testing.T) {
 	app.Press("id:nav-settings")
 	app.WaitForGone("id:left-sidebar", 3*time.Second)
 	app.Settle()
+	if app.Exists("id:btn-toggle-sidebar") {
+		t.Fatal("settings still offers to toggle the hidden workspace list")
+	}
 	list, page := app.Find("id:settings-column").WindowFrame(), app.Find("id:settings-detail-host").WindowFrame()
 	if page.Origin.X < list.Origin.X+list.Size.Width || app.Exists("id:settings-constellation") {
 		t.Fatalf("the settings %+v are not beside their list %+v", page, list)

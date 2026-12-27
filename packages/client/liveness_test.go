@@ -179,7 +179,7 @@ func TestProbeWaitsForASlowLink(t *testing.T) {
 	const limit = 5 * time.Second
 	l := &liveness{drop: func(error) {}}
 	l.setReading(true)
-	if !l.startProbe(7) || l.startProbe(8) {
+	if l.startProbe(7) == nil || l.startProbe(8) != nil {
 		t.Fatal("two checks at once")
 	}
 	// The rest of an upload that runs goes out ahead of the ping, which waits for its turn.

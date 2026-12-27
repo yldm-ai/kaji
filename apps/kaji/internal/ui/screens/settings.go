@@ -306,7 +306,13 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 			Then: func(cx *core.Scope) core.Node {
 				return core.View{TestID: "settings-page-" + id, Style: core.Style{Gap: 16}, Children: []core.Node{
 					core.Show{When: func() bool { return layout == nil }, Then: func(cx *core.Scope) core.Node {
-						label, group, _ := SettingsSectionInfo(cx, sec)
+						label := func() string { return SettingsSectionViews[id].Label(cx) }
+						group := func() string {
+							if sec.Group == "" {
+								return ""
+							}
+							return settingsGroupLabel(cx, sec.Group)
+						}
 						title := colors.Accent
 						if app.Workbench() {
 							title = colors.Text
@@ -314,7 +320,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 						return core.View{TestID: "sigil-" + id, Style: core.Style{Direction: core.Row, Gap: 12, AlignItems: core.AlignCenter}, Children: []core.Node{
 							core.Show{When: func() bool { return !app.Workbench() }, Then: func(*core.Scope) core.Node { return motion.Miniature(stationInstrument(id), 84, 74) }},
 							core.View{Style: core.Style{FlexGrow: 1, Gap: 2}, Children: []core.Node{
-								core.Show{When: func() bool { return group != "" && group != label }, Then: func(*core.Scope) core.Node { return theme.Text(group, 11, ui.Medium, colors.Muted) }}, theme.Text(label, 18, ui.Semibold, title),
+								core.Show{When: func() bool { return group() != "" && group() != label() }, Then: func(*core.Scope) core.Node { return theme.Textf(group, 11, ui.Medium, colors.Muted) }}, theme.Textf(label, 18, ui.Semibold, title),
 							}},
 							core.Show{When: wide, Then: func(cx *core.Scope) core.Node {
 								return motion.Action{TestID: "relay-return", Icon: lucide.Radio, TextFunc: func() string { return locales.CampusRelay(cx) }, Variant: ui.ButtonOutline, OnPress: func() { pageOpen.Set(false) }}
@@ -575,11 +581,15 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 			},
 			Children: []core.Node{
 				settingsOptions(cx, app, "settings-automation", lucide.Workflow, locales.SettingsSessionAutomation,
-					[]string{"general.terminal-hooks", "general.usage-limit-auto-resume", "general.failed-checks", "general.review-auto-send"},
+					[]string{"general.terminal-hooks", "general.usage-limit-auto-resume", "general.failed-checks", "general.review-auto-send", "general.archive-finished"},
 					func(cfg protocol.DaemonConfig) []bool {
 						on := []bool{cfg.EnableTerminalAgentHooks, cfg.UsageLimitAutoResume, cfg.Review.AutoSend}
 						if app.ServerInfo.Get().Features.SendFailedChecks {
 							on = append(on, cfg.SendFailedChecks)
+						}
+						if app.ServerInfo.Get().Features.ArchiveFinished {
+							delay, _ := cfg.ArchiveFinishedDelay()
+							on = append(on, delay > 0)
 						}
 						return on
 					},
@@ -643,6 +653,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 									},
 								},
 							}),
+							core.Show{When: func() bool { return app.ServerInfo.Get().Features.ArchiveFinished }, Then: func(cx *core.Scope) core.Node { return archiveFinished(cx, app) }},
 						}
 					}),
 				settingsOptions(cx, app, "settings-control", lucide.ShieldCheck, locales.SettingsComputerAccess,
@@ -1162,7 +1173,8 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 	editingProv := core.NewSignal(cx, "")
 	binOverride := core.NewSignal(cx, "")
 	installLog := core.NewSignal(cx, "")
-	detailProv := core.NewSignal(cx, "")
+	detailProv := app.ProviderDetails
+	cx.Cleanup(func() { detailProv.Set("") })
 	compact := compactMemo(cx)
 	inventory := func() bool { return relayInventory.Use(cx) }
 	acpCatalogOpen := core.NewSignal(cx, false)

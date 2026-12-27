@@ -106,8 +106,14 @@ func TestDeadConnectionsAreReplacedAfterWake(t *testing.T) {
 	shown.sleep()
 	other.sleep()
 	a, b := shown.dials.Load(), other.dials.Load()
+	woke := time.Now()
 	app.SimulateSystemWake()
 	app.WaitUntil(15*time.Second, func() bool { return shown.dials.Load() > a && other.dials.Load() > b && connected() })
+	took := time.Since(woke)
+	t.Logf("back after %v", took.Round(time.Millisecond))
+	if took > probeLimit {
+		t.Errorf("the next connections waited for the end of the check: %v", took)
+	}
 }
 
 // Computers that wait for their next try are dialed at once.

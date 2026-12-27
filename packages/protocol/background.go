@@ -15,6 +15,8 @@ type BackgroundWorkItem struct {
 	StopToken string `json:"stopToken,omitempty"`
 	// Idle marks daemon-owned work (e.g. heartbeats) that does not keep the session busy.
 	Idle bool `json:"idle,omitempty"`
+	// HasOutput means that BackgroundWorkOutputRequest reads what the work has written so far.
+	HasOutput bool `json:"hasOutput,omitempty"`
 }
 
 // ProviderSubagentStatus is the lifecycle of a provider-native subagent.
@@ -59,6 +61,8 @@ const (
 	MsgBackgroundWorkListResp          = "session.background_work.list.response"
 	MsgBackgroundWorkStopReq           = "session.background_work.stop.request"
 	MsgBackgroundWorkStopResp          = "session.background_work.stop.response"
+	MsgBackgroundWorkOutputReq         = "session.background_work.output.request"
+	MsgBackgroundWorkOutputResp        = "session.background_work.output.response"
 	MsgProviderSubagentsListReq        = "session.provider_subagents.list.request"
 	MsgProviderSubagentsListResp       = "session.provider_subagents.list.response"
 	MsgProviderSubagentTimelineReq     = "session.provider_subagents.timeline.get.request"
@@ -102,6 +106,18 @@ type BackgroundWorkStopResponse struct {
 	SessionID string `json:"sessionId"`
 	ItemID    string `json:"itemId"`
 	Stopped   bool   `json:"stopped"`
+}
+
+// BackgroundWorkOutputRequest reads the end of what a background work item has written so far.
+type BackgroundWorkOutputRequest struct {
+	SessionID string `json:"sessionId"`
+	ItemID    string `json:"itemId"`
+}
+
+// BackgroundWorkOutputResponse is the end of an item's output as plain text. Cut says that there is more before it.
+type BackgroundWorkOutputResponse struct {
+	Output string `json:"output"`
+	Cut    bool   `json:"cut,omitempty"`
 }
 
 // ProviderSubagentListRequest lists provider-native subagents under a parent session.

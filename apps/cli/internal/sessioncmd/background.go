@@ -3,6 +3,7 @@ package sessioncmd
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,7 +26,7 @@ func withDaemonClient(timeout time.Duration, fn func(ctx context.Context, cl *cl
 }
 
 func newSessionBackgroundCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "background", Aliases: []string{"bg"}, Short: "Inspect and stop a session's background work"}
+	cmd := &cobra.Command{Use: "background", Aliases: []string{"bg"}, Short: "Inspect, read and stop a session's background work"}
 	lsCmd := &cobra.Command{
 		Use:   "ls <session-id>",
 		Short: "List a session's background shells, monitors and heartbeats",
@@ -96,7 +97,37 @@ func newSessionBackgroundCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.AddCommand(lsCmd, stopCmd)
+	outputCmd := &cobra.Command{
+		Use:   "output <session-id> <item-id>",
+		Short: "Print the end of what a background work item has written so far",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withDaemonClient(10*time.Second, func(ctx context.Context, cl *client.Client) error {
+				a, err := cmdutil.ResolveSession(ctx, cl, args[0])
+				if err != nil {
+					return err
+				}
+				res, err := cl.ListBackgroundWork(ctx, a.ID)
+				if err != nil {
+					return err
+				}
+				i := slices.IndexFunc(res.Items, func(it protocol.BackgroundWorkItem) bool { return it.ID == args[1] })
+				switch {
+				case i < 0:
+					return fmt.Errorf("session %s has no background work %q", a.ID, args[1])
+				case !res.Items[i].HasOutput:
+					return fmt.Errorf("background work %q has no output to read", args[1])
+				}
+				out, err := cl.BackgroundWorkOutput(ctx, a.ID, args[1])
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(out, func() { fmt.Print(out.Output) })
+				return nil
+			})
+		},
+	}
+	cmd.AddCommand(lsCmd, outputCmd, stopCmd)
 	return cmd
 }
 

@@ -521,55 +521,48 @@ func (s *TunnelConn) terminate(err error) {
 }
 
 func (s *TunnelConn) waitReadLocked() error {
-	deadline := s.rDeadline
-	if !deadline.IsZero() {
-		d := time.Until(deadline)
-		if d <= 0 {
-			return os.ErrDeadlineExceeded
-		}
-		timer := time.AfterFunc(d, func() {
-			s.nt.mu.Lock()
-			s.nt.cond.Broadcast()
-			s.nt.mu.Unlock()
-		})
-		defer timer.Stop()
-	}
-	nt := s.nt
-	for s.unread == 0 && !s.remoteEOF && s.err == nil && !nt.closed {
-		if !deadline.IsZero() && !time.Now().Before(deadline) {
-			return os.ErrDeadlineExceeded
-		}
-		nt.waiters++
-		nt.cond.Wait()
-		nt.waiters--
-	}
-	return nil
+	return s.waitLocked(&s.rDeadline, func() bool {
+		return s.unread == 0 && !s.remoteEOF && s.err == nil && !s.nt.closed
+	})
 }
 
 func (s *TunnelConn) waitWriteLocked() error {
-	deadline := s.wDeadline
-	if !deadline.IsZero() {
-		d := time.Until(deadline)
-		if d <= 0 {
+	return s.waitLocked(&s.wDeadline, func() bool {
+		return s.err == nil && !s.closed && !s.localEOF && !s.nt.closed && (s.credit <= 0 || s.nt.connCredit <= 0)
+	})
+}
+
+// waitLocked waits while blocked holds, until deadline, which may be set, moved or cleared meanwhile; callers hold nt.mu.
+func (s *TunnelConn) waitLocked(deadline *time.Time, blocked func() bool) error {
+	var timer *time.Timer
+	var armed time.Time
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
+	for {
+		if !deadline.IsZero() && !time.Now().Before(*deadline) {
 			return os.ErrDeadlineExceeded
 		}
-		timer := time.AfterFunc(d, func() {
-			s.nt.mu.Lock()
-			s.nt.cond.Broadcast()
-			s.nt.mu.Unlock()
-		})
-		defer timer.Stop()
-	}
-	nt := s.nt
-	for s.err == nil && !s.closed && !s.localEOF && !nt.closed && (s.credit <= 0 || nt.connCredit <= 0) {
-		if !deadline.IsZero() && !time.Now().Before(deadline) {
-			return os.ErrDeadlineExceeded
+		if !blocked() {
+			return nil
 		}
-		nt.waiters++
-		nt.cond.Wait()
-		nt.waiters--
+		if !deadline.IsZero() && !deadline.Equal(armed) {
+			if timer != nil {
+				timer.Stop()
+			}
+			armed = *deadline
+			timer = time.AfterFunc(time.Until(armed), func() {
+				s.nt.mu.Lock()
+				s.nt.cond.Broadcast()
+				s.nt.mu.Unlock()
+			})
+		}
+		s.nt.waiters++
+		s.nt.cond.Wait()
+		s.nt.waiters--
 	}
-	return nil
 }
 
 func (s *TunnelConn) Read(p []byte) (int, error) {
