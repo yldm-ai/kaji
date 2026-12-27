@@ -2456,6 +2456,7 @@ func (s *AppState) handleSlashCommand(text string) bool {
 			if ws := s.SelectedWorkspace(); ws != nil {
 				cwd = ws.Cwd
 			}
+			sessionID, draft := s.SelectedSessionID.GetUntracked(), s.Chat.ActiveDraftKey()
 			go func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 				defer cancel()
@@ -2470,7 +2471,7 @@ func (s *AppState) handleSlashCommand(text string) bool {
 						return
 					}
 					if strings.TrimSpace(res.Prompt) != "" {
-						s.SendRawPrompt(res.Prompt)
+						s.sendPluginPrompt(sessionID, draft, res.Prompt)
 					} else if strings.TrimSpace(res.Stdout) != "" {
 						s.NotifyInfo(res.Stdout)
 					} else {
@@ -2502,6 +2503,23 @@ func (s *AppState) handleSlashCommand(text string) bool {
 		return true
 	}
 	return false
+}
+
+// sendPluginPrompt sends the prompt a plugin command wrote to the composer the command was given in, which the user may have left since: a session gets it all the same, and a draft of a new one keeps it for when the user is back.
+func (s *AppState) sendPluginPrompt(sessionID, draft, prompt string) {
+	switch {
+	case draft == s.Chat.ActiveDraftKey():
+		s.SendRawPrompt(prompt)
+	case sessionID == "":
+		s.Chat.RestoreDraft(draft, prompt, nil)
+	default:
+		go s.sendSessionMessage(sessionID, prompt, nil, newClientMessageID(), func(err error) {
+			s.Scope.Post(func() {
+				s.NotifyError(err.Error())
+				s.Chat.RestoreDraft(draft, prompt, nil)
+			})
+		})
+	}
 }
 
 // SendRawPrompt sends text directly to the active session without slash-command interception.
@@ -2641,9 +2659,17 @@ func (s *AppState) UpdateActiveSession(req protocol.UpdateSessionRequest) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		ag, err := cl.UpdateSession(ctx, req)
-		if err == nil {
-			s.Scope.Post(func() { s.upsertSession(ag) })
-		}
+		s.Scope.Post(func() {
+			if err == nil {
+				s.upsertSession(ag)
+				return
+			}
+			s.NotifyError(s.failureReason(err))
+			// The composer already shows the choice, so it goes back to what the session works with.
+			if kept := s.sessionUntracked(req.SessionID); kept != nil && s.SelectedSessionID.GetUntracked() == req.SessionID {
+				s.composeLike(*kept)
+			}
+		})
 	}()
 }
 
@@ -3090,6 +3116,9 @@ func (s *AppState) OpenFile(relPath string) {
 		res, err := cl.ReadFile(ctx, cwd, relPath)
 		if err != nil {
 			s.Scope.Post(func() {
+				if !s.workspaceSelected(cwd) {
+					return
+				}
 				if outboxRetryable(err) {
 					s.openOfflineCopy(host, cwd, relPath, err)
 					return
@@ -3104,7 +3133,8 @@ func (s *AppState) OpenFile(relPath string) {
 		}
 		s.Scope.Post(func() {
 			s.ViewedFiles.PutRead(host, cwd, res)
-			if s.showOpenFileTab(openFileTabFrom(res)) {
+			// The tab is one of the files of the workspace on screen, and saving it writes there.
+			if s.workspaceSelected(cwd) && s.showOpenFileTab(openFileTabFrom(res)) {
 				s.subscribeOpenFile(cl, cwd, res.Path)
 			}
 		})
