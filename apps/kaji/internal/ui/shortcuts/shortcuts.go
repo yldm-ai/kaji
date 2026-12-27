@@ -206,6 +206,20 @@ func Label(cx *core.Scope, id string) string {
 		return locales.ComposerSendSteer(cx)
 	case "composer.paste.text":
 		return locales.ComposerPasteAsText(cx)
+	case state.ActionFocusComposer:
+		return locales.ShortcutFocusComposer(cx)
+	case state.ActionDictate:
+		return locales.ComposerVoice(cx)
+	case state.ActionSideChat:
+		return locales.SideChatAsk(cx)
+	case state.ActionNewTitle:
+		return locales.TitleRegenerate(cx)
+	case state.ActionUsage:
+		return locales.NavUsage(cx)
+	case state.ActionExternalEditor:
+		return locales.WorkspaceOpenExternal(cx)
+	case state.ActionBranches:
+		return locales.ShortcutBranches(cx)
 	case "session.config":
 		return locales.ComposerSessionConfig(cx)
 	}

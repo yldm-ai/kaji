@@ -10209,6 +10209,10 @@ officeCellPlaceholder:
   message: "Value or =formula"
 officeEditText:
   message: "Edit text"
+shortcutFocusComposer:
+  message: Write a message
+shortcutBranches:
+  message: Switch branch
 browserEditAddress:
   message: Edit Address
 browserReloadPage:

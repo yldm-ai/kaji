@@ -10005,6 +10005,10 @@ officeCellPlaceholder:
   message: "値または =数式"
 officeEditText:
   message: "テキストを編集"
+shortcutFocusComposer:
+  message: メッセージを書く
+shortcutBranches:
+  message: ブランチを切り替え
 browserEditAddress:
   message: アドレスを編集
 browserReloadPage:
