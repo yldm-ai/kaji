@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -528,4 +529,55 @@ func TestSpokenMessagesTellOnlyTheAgent(t *testing.T) {
 	if reqs := sp.requestsFor(id); !strings.HasPrefix(reqs[len(reqs)-1].Prompt, "and run it\n\n<kaji-voice-call>") || strings.Count(reqs[len(reqs)-1].Prompt, "<kaji-voice-call>") != 1 {
 		t.Fatalf("prompt after the turn: %q", reqs[len(reqs)-1].Prompt)
 	}
+}
+
+// slowStopper is a steerableProvider whose canceled turns end only once finish is closed, as an agent that still has to stop its commands.
+type slowStopper struct {
+	*steerableProvider
+	stopping chan struct{}
+	finish   chan struct{}
+	running  atomic.Int32
+	overlap  atomic.Bool
+	joined   atomic.Int32 // messages that reached a turn that was being stopped
+}
+
+func (p *slowStopper) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	if p.running.Add(1) > 1 {
+		p.overlap.Store(true)
+	}
+	defer p.running.Add(-1)
+	res, err := p.steerableProvider.RunTurn(ctx, req, sink)
+	if ctx.Err() != nil {
+		close(p.stopping)
+		<-p.finish
+		p.joined.Add(int32(len(req.SteerCh)))
+	}
+	return res, err
+}
+
+// A message sent with a stop waits until the agent has stopped, however long that takes, and never joins the turn it ends.
+func TestInterruptWaitsForTheStop(t *testing.T) {
+	mgr, sp, _ := newOrchestrationManager(t)
+	slow := &slowStopper{steerableProvider: &steerableProvider{scriptedProvider: sp}, stopping: make(chan struct{}), finish: make(chan struct{})}
+	mgr.getRegistry().Register(slow)
+	id := startGated(t, mgr, sp, "steerable")
+	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: id, Text: "instead", ActiveTurnBehavior: protocol.ActiveTurnInterrupt}); err != nil {
+		t.Fatal(err)
+	}
+	<-slow.stopping
+	time.Sleep(100 * time.Millisecond)
+	snap, _ := mgr.Get(id)
+	if n := len(sp.requestsFor(id)); n != 1 || snap.Status != protocol.SessionStatusRunning || !slices.Equal(queuedTexts(snap), []string{"instead"}) {
+		t.Fatalf("while the agent stops: %d turns, %s, queue %q", n, snap.Status, queuedTexts(snap))
+	}
+	close(slow.finish)
+	waitStarted(t, sp, id)
+	if reqs := sp.requestsFor(id); len(reqs) != 2 || reqs[1].Prompt != "instead" {
+		t.Fatalf("turns = %+v", reqs)
+	}
+	if slow.overlap.Load() || slow.joined.Load() != 0 {
+		t.Fatalf("two turns at once: %v, messages in the stopped turn: %d", slow.overlap.Load(), slow.joined.Load())
+	}
+	sp.release(id)
+	waitSettled(t, mgr, id)
 }

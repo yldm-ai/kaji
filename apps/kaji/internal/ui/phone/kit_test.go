@@ -4,13 +4,14 @@ package phone
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
 )
 
 func contrast(a, b core.Color) float64 {
@@ -33,7 +34,7 @@ func TestPhoneKitContrast(t *testing.T) {
 	for _, look := range []core.Appearance{core.AppearanceLight, core.AppearanceDark} {
 		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 			cx.SetAppearance(look)
-			cx.SetTheme(theme.PhoneTheme(""))
+			cx.SetTheme(palette.PhoneTheme(""))
 			same := func(s string) string { return s }
 			return core.View{Style: Fill, Children: []core.Node{
 				PushHeader{Back: func() {}, Waiting: func() int { return 3 }}.Render(cx),
@@ -68,6 +69,22 @@ func TestActionRowReadsItsValue(t *testing.T) {
 		if got := app.Find("id:" + id).Props.Label; got != want {
 			t.Errorf("%s reads %q, want %q", id, got, want)
 		}
+	}
+}
+
+// A time beside a long text stays whole, and the text is cut.
+func TestActionRowKeepsItsTime(t *testing.T) {
+	long := strings.Repeat("Make the total bold and keep the coupon field in one line. ", 4)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{Style: core.Style{Width: core.Pt(320)}, Children: []core.Node{
+			ActionRow{TestID: "short", Text: func() string { return "Hi" }, Value: func() string { return "Today 06:34" }, ValueWhole: true, OnPress: func() {}},
+			ActionRow{TestID: "long", Text: func() string { return long }, Value: func() string { return "Today 06:34" }, ValueWhole: true, OnPress: func() {}},
+		}}
+	}, nsgotest.Size(320, 844))
+	want := app.Find("id:short >> text:Today 06:34").WindowFrame()
+	got := app.Find("id:long >> text:Today 06:34").WindowFrame()
+	if got.Size.Width < want.Size.Width || got.Origin.X+got.Size.Width > 320 {
+		t.Errorf("beside a long text the time is at %v, beside a short one at %v", got, want)
 	}
 }
 

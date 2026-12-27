@@ -92,7 +92,7 @@ func (h reviewHost) MarkReviewNotesSent(workspaceID string, ids []string) error 
 }
 
 func (h reviewHost) ProviderModes(ctx context.Context, provider string) []protocol.SessionMode {
-	p, ok := h.d.providers.Get(provider)
+	p, ok := h.d.providers().Get(provider)
 	if !ok {
 		return nil
 	}

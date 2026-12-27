@@ -7,14 +7,14 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
 )
 
 // TestComposerSendsTheWordBeingComposed presses Send while the keyboard still composes the last word, as an input method and most phone keyboards do until the next space.
 func TestComposerSendsTheWordBeingComposed(t *testing.T) {
 	var sent []string
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		cx.SetTheme(theme.PhoneTheme(""))
+		cx.SetTheme(palette.PhoneTheme(""))
 		draft := core.NewSignal(cx, "")
 		word := func(s string) func() string { return func() string { return s } }
 		return Composer{TestID: "field", SendID: "send", Value: draft.Get, OnChange: draft.Set, Placeholder: word("Message"), SendLabel: word("Send"), OnSend: func() {

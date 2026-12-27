@@ -76,6 +76,22 @@ func TestViewerOnTheDesktop(t *testing.T) {
 	}
 }
 
+// On a phone the keyboard would stay over the lower half of the picture.
+func TestViewerPutsTheKeyboardAway(t *testing.T) {
+	var st *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		return core.View{Children: []core.Node{core.Input{TestID: "message"}, Viewer(cx, st)}}
+	}, nsgotest.Environment(core.Environment{Idiom: core.IdiomPhone, Locale: "en"}))
+	app.Focus("id:message")
+	st.OpenPictures([]state.Picture{{Name: "one.png", Data: pngOf(t, 40, 30)}}, 0)
+	app.Settle()
+	app.Find("id:picture-viewer")
+	if app.Find("id:message").Focused {
+		t.Error("the keyboard stays open over the picture")
+	}
+}
+
 func TestViewerOnAPhone(t *testing.T) {
 	app, st := startViewer(t, core.Environment{Idiom: core.IdiomPhone, Locale: "en"})
 	st.OpenPictures([]state.Picture{{Name: "one.png", Data: pngOf(t, 1200, 2600)}, {Name: "two.png", Data: pngOf(t, 2600, 1200)}}, 1)

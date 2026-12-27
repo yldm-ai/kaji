@@ -52,7 +52,6 @@ func newHandlerBenchDaemon(b *testing.B) *Daemon {
 		store:      st,
 		git:        git.NewService(),
 		files:      files.NewService(),
-		providers:  prov,
 		plugins:    plugins.NewManager(st),
 		sessions:   am,
 		terminals:  tm,
@@ -63,6 +62,7 @@ func newHandlerBenchDaemon(b *testing.B) *Daemon {
 		clients:    make(map[string]*wsClient),
 		startedAt:  time.Now().UTC(),
 	}
+	d.registry.Store(prov)
 	d.bots = bots.NewService(bots.Deps{
 		HomeDir: home,
 		Store:   st,
@@ -198,7 +198,7 @@ func BenchmarkHandleSessionRPC_DeepDispatch(b *testing.B) {
 				UpdatedAt:   time.Now().UTC(),
 			})
 		}
-		am, err := session.NewManager(d.store, d.providers)
+		am, err := session.NewManager(d.store, d.providers())
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -346,7 +346,7 @@ func BenchmarkWorkspaceSessionSelection(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
-	am, err := session.NewManager(d.store, d.providers)
+	am, err := session.NewManager(d.store, d.providers())
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -398,7 +398,7 @@ func BenchmarkCleanupContextAndEvidence(b *testing.B) {
 			UpdatedAt:   now,
 		})
 	}
-	am, err := session.NewManager(d.store, d.providers)
+	am, err := session.NewManager(d.store, d.providers())
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -536,7 +536,7 @@ func BenchmarkListProjectSuggestions_MultiRepo(b *testing.B) {
 			UpdatedAt:         now.Add(-time.Duration(i) * time.Minute),
 		})
 	}
-	d.providers.Register(benchSessionProvider{id: "bench-prov", sessions: sessions})
+	d.providers().Register(benchSessionProvider{id: "bench-prov", sessions: sessions})
 	ctx := context.Background()
 	req := protocol.ProjectSuggestionsRequest{Providers: []string{"bench-prov"}, Limit: 20}
 	b.ReportAllocs()

@@ -11,12 +11,14 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/office"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -107,7 +109,7 @@ func (c *controlPage) thread(cx *core.Scope, item func() state.ControlRow, _ fun
 			}
 			return locales.BotsResume(cx)
 		}, OnPress: c.steady(key, r.act)},
-		Shown:   memo(func() bool { return app.Shell.PhoneShows(state.PhoneThread, item().Workspace.ID) }),
+		Shown:   memo(func() bool { return navigation.Of(app.Shell).PhoneShows(navigation.PhoneThread, item().Workspace.ID) }),
 		OnPress: c.steady(key, func() { app.Control.Open(core.Untracked(cx, item)) }),
 	}
 	if phone.RowWork(built) != "" {
@@ -300,7 +302,7 @@ func (r controlRowState) preview() string {
 	switch r.tone() {
 	case phone.ToneWaiting:
 		if len(row.Requests) == 0 {
-			return cmp.Or(screens.ControlWaitText(cx, row.Mission.WaitReason), theme.AttentionLabel(cx, row.Kind))
+			return cmp.Or(office.ControlWaitText(cx, row.Mission.WaitReason), theme.AttentionLabel(cx, row.Kind))
 		}
 		req := row.Requests[0]
 		if q := req.Card.Question.Questions; req.Kind == state.ControlQuestion && len(q) == 1 && q[0].Question != "" {
@@ -311,7 +313,7 @@ func (r controlRowState) preview() string {
 		return locales.PhControlToSend(cx, protocol.PreviewText(r.unsent(r.row())))
 	case phone.ToneFailed:
 		if r.openMission() {
-			return protocol.PreviewText(cmp.Or(screens.ControlWaitText(cx, row.Mission.WaitReason), state.ErrorText(cx, row.Session.LastError), companydata.StudioPhase(cx, row.Mission)))
+			return protocol.PreviewText(cmp.Or(office.ControlWaitText(cx, row.Mission.WaitReason), state.ErrorText(cx, row.Session.LastError), companydata.StudioPhase(cx, row.Mission)))
 		}
 		return protocol.PreviewText(cmp.Or(state.ErrorText(cx, row.Session.LastError), theme.AttentionLabel(cx, row.Kind)))
 	}
@@ -353,9 +355,9 @@ func controlDecided(cx *core.Scope, m protocol.BotItem) string {
 	next := m.Studio.Strategy
 	text := protocol.PlainMarkdown(cmp.Or(next.Brief, next.Reason))
 	if text == "" {
-		return screens.StrategyAction(cx, next.Action)
+		return office.StrategyAction(cx, next.Action)
 	}
-	return screens.StrategyAction(cx, next.Action) + " · " + text
+	return office.StrategyAction(cx, next.Action) + " · " + text
 }
 
 // controlDoing says what the session of rows does, the tool it called last, and what it did last once its host is gone. It is empty while the session thinks or writes.

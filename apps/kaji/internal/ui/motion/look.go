@@ -9,6 +9,7 @@ import (
 
 // FormLook draws the controls of a page's forms another way. The phone's settings pages provide one with Look; everything else draws them as it always did. A nil part keeps the control's own look.
 type FormLook struct {
+	Swatch     func(appearance, variant string) []core.Node
 	Section    func(cx *core.Scope, s FormSection) core.Node
 	Row        func(cx *core.Scope, r FormRow) core.Node
 	Switch     func(cx *core.Scope, s Switch) core.Node

@@ -3,7 +3,6 @@ package thread
 import (
 	"context"
 	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -305,7 +304,7 @@ func (f *phoneFiles) about(e protocol.FileEntry) {
 func (f *phoneFiles) attach(cx *core.Scope, e protocol.FileEntry) {
 	app, full := f.app, e.Path
 	if ws := core.Untracked(cx, app.SelectedWorkspace); ws != nil {
-		full = filepath.Join(ws.Cwd, filepath.FromSlash(e.Path))
+		full = state.FullPath(*ws, e.Path)
 	}
 	app.PendingAttachments.Update(func(prev []protocol.SessionAttachment) []protocol.SessionAttachment {
 		return append(slices.Clone(prev), protocol.SessionAttachment{Type: "file", Name: path.Base(e.Path), Path: full})

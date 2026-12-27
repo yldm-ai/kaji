@@ -58,7 +58,7 @@ func mediaIcon(kind string) func() *core.SVG {
 }
 
 // editorMedia shows the active PDF, video, sound or archive. What it needs of the file comes from the host as it is needed, so a large one is never held whole, except for a PDF, whose viewer needs all of it.
-func editorMedia(cx *core.Scope, app *state.AppState, onPhone bool) core.Node {
+func editorMedia(cx *core.Scope, app *state.AppState, reading bool) core.Node {
 	type source struct {
 		client              *client.Client
 		cwd, path, revision string
@@ -105,7 +105,7 @@ func editorMedia(cx *core.Scope, app *state.AppState, onPhone bool) core.Node {
 			OnPress:  func() { attempt.Update(func(n int) int { return n + 1 }) },
 		}
 		if kind == state.MediaPDF {
-			return documentView(cx, app, src.path, func(ctx context.Context) (io.ReadCloser, error) { return f.Reader(ctx), nil }, onPhone, retry)
+			return documentView(cx, app, src.path, func(ctx context.Context) (io.ReadCloser, error) { return f.Reader(ctx), nil }, reading, retry)
 		}
 		in, err := stream.Open(context.Background(), stream.Source{Name: path.Base(src.path), OpenReader: func(ctx context.Context) (io.ReadSeekCloser, error) { return f.Reader(ctx), nil }})
 		if err != nil {

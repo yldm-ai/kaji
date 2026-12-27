@@ -16,7 +16,7 @@ require (
 	github.com/jackmordaunt/icns/v3 v3.0.1
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226172736-dc562d39eb3f
+	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226232224-06aaa171e966
 	github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261226095549-32c782675888
 	github.com/nsgo-dev/nsgo-deployer v0.2.0
 	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261226212338-bb4ad00d6eb5
@@ -33,7 +33,7 @@ require (
 	github.com/xuri/excelize/v2 v2.11.1
 	github.com/xuri/nfp v0.0.2-0.20250530014748-2ddeb826f9a9
 	github.com/yldm-ai/ai-logo/nsgo v1.24.0
-	github.com/yldm-ai/kaji-assets/runtime v0.1.3-0.20261226025838-68911436f206
+	github.com/yldm-ai/kaji-assets/runtime v0.1.3-0.20261227000726-2e3c02f35efa
 	github.com/yldm-ai/kaji/packages/client v0.0.0
 	github.com/yldm-ai/kaji/packages/daemon v0.0.0
 	github.com/yldm-ai/kaji/packages/protocol v0.0.0

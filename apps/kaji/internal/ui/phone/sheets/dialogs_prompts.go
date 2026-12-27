@@ -14,17 +14,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// PromptForm is what the dialog that fills in a saved prompt and its phone sheet share.
-type PromptForm struct {
-	Values      func() map[string]string
-	Set         func(name, value string)
-	Missing     func() []string
-	Submit      func()
-	SubmitLabel func() string
-}
-
 // PromptFormSheet is promptFormDialog on a phone.
-func PromptFormSheet(cx *core.Scope, app *state.AppState, f PromptForm) core.Node {
+func PromptFormSheet(cx *core.Scope, app *state.AppState, f formdata.PromptForm) core.Node {
 	form := app.Prompts.Form
 	open := func() bool { return form.Get() != nil }
 	prompt := whileOpen(cx, open, func() protocol.SavedPrompt {
@@ -65,27 +56,8 @@ func promptFieldRow(cx *core.Scope, f protocol.PromptField, value func() string,
 	return sheetPart(phone.OrderField{TestID: id, Label: text, Value: value, OnChange: set, Multiline: f.EffectiveType() == protocol.PromptFieldMultiline, Number: f.EffectiveType() == protocol.PromptFieldNumber})
 }
 
-// PromptEditorForm is what the prompt editor and its phone sheet share.
-type PromptEditorForm struct {
-	Name, Title, Desc, Body, Provider, Model, Mode, Thinking *core.Signal[string]
-
-	Heading, Problem      func() string
-	Variables             []string
-	Rows                  func() []formdata.PromptEditorRow
-	UpdateRow             func(key string, edit func(*protocol.PromptField))
-	AddField              func() (key string)
-	RemoveField           func(key string)
-	FieldTypes            func() []ui.Option[protocol.PromptFieldType]
-	SetProvider, SetModel func(string)
-
-	Providers, Models, Modes, Thinkings func() []ui.Option[string]
-	// known is whether the provider is one the host has, and thinks whether its model has thinking levels.
-	Known, Thinks, Saving, Valid func() bool
-	Save                         func()
-}
-
 // PromptEditorSheet is promptEditorDialog on a phone. The fields of the prompt are rows, each of which opens to be changed.
-func PromptEditorSheet(cx *core.Scope, app *state.AppState, f PromptEditorForm) core.Node {
+func PromptEditorSheet(cx *core.Scope, app *state.AppState, f formdata.PromptEditorForm) core.Node {
 	open := func() bool { return app.Prompts.Editor.Get() != nil }
 	field := core.NewSignal(cx, "")
 	isNew := whileOpen(cx, open, app.Prompts.EditorNew.Get)
@@ -148,7 +120,7 @@ func PromptEditorSheet(cx *core.Scope, app *state.AppState, f PromptEditorForm) 
 }
 
 // promptFieldSheet changes the field of the prompt whose key is open. Its changes are the editor's at once, which saves them with the rest.
-func promptFieldSheet(cx *core.Scope, f PromptEditorForm, key *core.Signal[string]) core.Node {
+func promptFieldSheet(cx *core.Scope, f formdata.PromptEditorForm, key *core.Signal[string]) core.Node {
 	open := func() bool { return key.Get() != "" }
 	field := whileOpen(cx, open, func() protocol.PromptField {
 		for _, r := range f.Rows() {

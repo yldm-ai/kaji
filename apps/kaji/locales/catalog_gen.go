@@ -662,6 +662,7 @@ var Parameters = map[string][]string{
 	"ShellUnpushedCommits":              {"count"},
 	"ShellLocalFilesAtRisk":             {"count", "paths"},
 	"ShellUseProfile":                   {"name"},
+	"SessionIdCopy":                     {"id"},
 	"BotsLookAroundDone":                {"new_", "open"},
 	"BotsChatOpen":                      {"service"},
 	"BotsChatHint":                      {"name", "service"},
@@ -1355,6 +1356,7 @@ type Translation struct {
 	ShellUnpushedCommits              func(count int) string
 	ShellLocalFilesAtRisk             func(count int, paths string) string
 	ShellUseProfile                   func(name string) string
+	SessionIdCopy                     func(id string) string
 	BotsLookAroundDone                func(new_ string, open string) string
 	BotsChatOpen                      func(service string) string
 	BotsChatHint                      func(name string, service string) string
@@ -2211,6 +2213,9 @@ const (
 	textVoiceOverlayTitle
 	textVoiceStateListening
 	textVoiceListeningToast
+	textSpeechRefused
+	textSpeechNotHeard
+	textSpeechFailed
 	textVoiceDictationFallback
 	textVoiceStateThinking
 	textVoiceStateSpeaking
@@ -2322,12 +2327,15 @@ const (
 	textDiagnosticsCopied
 	textExplorerAttachChat
 	textExplorerCopyPath
+	textExplorerCopyFullPath
+	textExplorerCollapseFolders
 	textExplorerRename
 	textExplorerRevealFinder
 	textExplorerSaveToComputer
 	textExplorerSaveToDevice
 	textChatDropFilesTitle
 	textChatDropFilesHint
+	textStudioLaunchFailed
 	textNavStudio
 	textStudioEndShift
 	textStudioResumeShift
@@ -2666,6 +2674,7 @@ const (
 	textCleanupKeepProcessRunning
 	textCleanupKeepSetupRunning
 	textCleanupKeepScheduleRunning
+	textCleanupKeepPlanned
 	textCleanupKeepSharedWorktree
 	textCleanupKeepOpenPR
 	textCleanupKeepUnpushed
@@ -2739,6 +2748,8 @@ const (
 	textSidebarShowFilter
 	textSidebarManageLabels
 	textSidebarNested
+	textSidebarCollapseProjects
+	textSidebarExpandProjects
 	textSidebarProjectHint
 	textSidebarStatusApproval
 	textSidebarStatusQuestion
@@ -4093,6 +4104,7 @@ const (
 	textShellKeepLegacyKeys
 	textComposerSessionLinkCopied
 	textComposerCopySessionLink
+	textSessionIdCopied
 	textComposerSessionRefArchived
 	textComposerSuggestMentions
 	textComposerSuggestCommands
@@ -5657,6 +5669,8 @@ const (
 	textReferenceCopy
 	textExplorerAddFiles
 	textExplorerMoveToTop
+	textExplorerAddFolder
+	textExplorerRemoveFolder
 	textExplorerAddPreparing
 	textExplorerAddStop
 	textExplorerAddRetry
@@ -6332,6 +6346,9 @@ var keyOfText = [numTexts]string{
 	"voiceOverlayTitle",
 	"voiceStateListening",
 	"voiceListeningToast",
+	"speechRefused",
+	"speechNotHeard",
+	"speechFailed",
 	"voiceDictationFallback",
 	"voiceStateThinking",
 	"voiceStateSpeaking",
@@ -6443,12 +6460,15 @@ var keyOfText = [numTexts]string{
 	"diagnosticsCopied",
 	"explorerAttachChat",
 	"explorerCopyPath",
+	"explorerCopyFullPath",
+	"explorerCollapseFolders",
 	"explorerRename",
 	"explorerRevealFinder",
 	"explorerSaveToComputer",
 	"explorerSaveToDevice",
 	"chatDropFilesTitle",
 	"chatDropFilesHint",
+	"studioLaunchFailed",
 	"navStudio",
 	"studioEndShift",
 	"studioResumeShift",
@@ -6787,6 +6807,7 @@ var keyOfText = [numTexts]string{
 	"cleanupKeepProcessRunning",
 	"cleanupKeepSetupRunning",
 	"cleanupKeepScheduleRunning",
+	"cleanupKeepPlanned",
 	"cleanupKeepSharedWorktree",
 	"cleanupKeepOpenPR",
 	"cleanupKeepUnpushed",
@@ -6860,6 +6881,8 @@ var keyOfText = [numTexts]string{
 	"sidebarShowFilter",
 	"sidebarManageLabels",
 	"sidebarNested",
+	"sidebarCollapseProjects",
+	"sidebarExpandProjects",
 	"sidebarProjectHint",
 	"sidebarStatusApproval",
 	"sidebarStatusQuestion",
@@ -8214,6 +8237,7 @@ var keyOfText = [numTexts]string{
 	"shellKeepLegacyKeys",
 	"composerSessionLinkCopied",
 	"composerCopySessionLink",
+	"sessionIdCopied",
 	"composerSessionRefArchived",
 	"composerSuggestMentions",
 	"composerSuggestCommands",
@@ -9778,6 +9802,8 @@ var keyOfText = [numTexts]string{
 	"referenceCopy",
 	"explorerAddFiles",
 	"explorerMoveToTop",
+	"explorerAddFolder",
+	"explorerRemoveFolder",
 	"explorerAddPreparing",
 	"explorerAddStop",
 	"explorerAddRetry",
@@ -10451,6 +10477,9 @@ Filter sessions by title, provider, or path…
 Realtime Voice Session
 Listening…
 Listening… speak into your microphone
+Kaji may not use the microphone or speech recognition.
+Nothing was heard.
+Speech recognition stopped working. Try again.
 Speech recognition can't start on this device. Choose “Server (Whisper)” or set a speech to text address in Settings > Voice.
 Thinking…
 Speaking…
@@ -10562,12 +10591,15 @@ Copy diagnostics JSON
 Diagnostics report copied to clipboard
 Attach to chat
 Copy relative path
+Copy absolute path
+Collapse all folders
 Rename…
 Reveal in file manager
 Save to this computer…
 Save to this device…
 Drop files to attach
 Images and source files will be uploaded to the active session
+Could not open Kaji Studio. Make sure it is installed.
 CEO Studio
 End shift
 Return to desk
@@ -10906,6 +10938,7 @@ Terminal running a command
 A program is running in the folder
 Setup running
 Schedule run in progress
+Something is planned here
 Another workspace uses this folder
 Pull request open
 Unpushed commits
@@ -10979,6 +11012,8 @@ Source
 Filter by title
 Manage labels…
 Nest child workspaces
+Collapse all projects
+Expand all projects
 Group by project?
 Approval
 Question
@@ -12333,6 +12368,7 @@ Home (was Bots)
 Keep previous shortcuts
 Session link copied
 Copy session link
+Session ID copied
 Archived
 Mentions
 Commands and prompts
@@ -13897,6 +13933,8 @@ Withdraw message
 Copy as reference
 Add files…
 Move to top level
+Add folder to workspace
+Remove from workspace
 Getting the files ready…
 Stop
 Try again
@@ -14570,6 +14608,9 @@ Arena…
 リアルタイム音声セッション
 聞き取り中…
 聞き取り中…マイクに向かって話してください
+Kajiにはマイクまたは音声認識の使用が許可されていません。
+何も聞き取れませんでした。
+音声認識が止まりました。もう一度お試しください。
 このデバイスでは音声認識を開始できません。「設定 > 音声」で「サーバー（Whisper）」を選ぶか、文字起こしの接続先を設定してください。
 思考中…
 読み上げ中…
@@ -14681,12 +14722,15 @@ HTML をコピー
 診断レポートをクリップボードにコピーしました
 チャットに添付
 相対パスをコピー
+絶対パスをコピー
+すべてのフォルダを折りたたむ
 名前を変更…
 ファイルマネージャーで表示
 このコンピュータに保存…
 このデバイスに保存…
 ファイルをドロップして添付
 画像やソースファイルがアクティブなセッションに添付されます
+Kaji Studio を開けません。インストールされているか確認してください。
 CEO スタジオ
 退勤
 席に戻る
@@ -15025,6 +15069,7 @@ PR がマージ済み
 フォルダーでプログラムが実行中
 セットアップを実行中
 スケジュール実行中
+ここで予定されている作業があります
 別のワークスペースがこのフォルダを使用中
 プルリクエストがオープン
 未プッシュのコミットあり
@@ -15098,6 +15143,8 @@ CLI で作成されたものを隠す
 タイトルで絞り込む
 ラベルを管理…
 子ワークスペースを入れ子にする
+すべてのプロジェクトを折りたたむ
+すべてのプロジェクトを展開
 プロジェクト別に表示しますか？
 承認待ち
 質問
@@ -16452,6 +16499,7 @@ Ghostty
 以前のショートカットを使う
 セッションのリンクをコピーしました
 セッションのリンクをコピー
+セッションIDをコピーしました
 アーカイブ済み
 メンション
 コマンドとプロンプト
@@ -18016,6 +18064,8 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 参照としてコピー
 ファイルを追加…
 最上位へ移動
+ワークスペースにフォルダを追加
+ワークスペースから外す
 ファイルを準備しています…
 停止
 再試行
@@ -18689,6 +18739,9 @@ Arena…
 实时语音对话
 正在聆听…
 正在聆听…请对着麦克风说话
+Kaji 没有麦克风或语音识别的权限。
+没有听到声音。
+语音识别中断了，请再试一次。
 此设备无法启动语音识别。请在“设置 > 语音”中选择“服务端（Whisper）”，或设置语音转文字接口地址。
 思考中…
 正在播报回复…
@@ -18800,12 +18853,15 @@ Arena…
 已复制诊断报告到剪贴板
 附加到对话
 复制相对路径
+复制绝对路径
+折叠所有文件夹
 重命名…
 在访达 / 文件管理器中显示
 存到这台电脑…
 存到此设备…
 松开即可附加文件
 图片与源码文件将自动上传并附加到当前会话
+无法打开 Kaji Studio，请确认已安装。
 CEO 工作室
 下班
 返回工位
@@ -19144,6 +19200,7 @@ PR 已合并
 有程序在文件夹中运行
 初始化运行中
 定时任务进行中
+这里还有计划中的任务
 另一个工作区正在使用此目录
 PR 尚未合并
 有未推送的提交
@@ -19217,6 +19274,8 @@ GitHub 项目
 按标题筛选
 管理标签…
 嵌套子工作区
+折叠所有项目
+展开所有项目
 按项目分组？
 待批准
 有提问
@@ -20571,6 +20630,7 @@ Ghostty
 保留旧快捷键
 已复制会话链接
 复制会话链接
+已复制会话 ID
 已归档
 提及
 命令和提示词
@@ -22135,6 +22195,8 @@ CPU 上限
 复制为引用
 添加文件…
 移到最上层
+将文件夹加入工作区
+从工作区移除
 正在准备文件…
 停止
 重试
@@ -22715,6 +22777,7 @@ func init() {
 		i18n.MessageSpec{Key: "shellUnpushedCommits", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellLocalFilesAtRisk", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}, {Name: "paths", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellUseProfile", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionIdCopy", Params: []i18n.Param{{Name: "id", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsLookAroundDone", Params: []i18n.Param{{Name: "new", Kind: i18n.ParamString}, {Name: "open", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatOpen", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatHint", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "service", Kind: i18n.ParamString}}},
@@ -24408,6 +24471,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ShellUseProfile != nil {
 		s.ShellUseProfile = t.ShellUseProfile
+	}
+	if t.SessionIdCopy != nil {
+		s.SessionIdCopy = t.SessionIdCopy
 	}
 	if t.BotsLookAroundDone != nil {
 		s.BotsLookAroundDone = t.BotsLookAroundDone
@@ -36732,6 +36798,27 @@ func VoiceListeningToast(cx *core.Scope) string { return textFor(cx, textVoiceLi
 // VoiceListeningToast is the package's VoiceListeningToast in the language of msgs.
 func (msgs Messages) VoiceListeningToast() string { return msgs.text(textVoiceListeningToast) }
 
+// SpeechRefused says "Kaji may not use the microphone or speech recognition."
+// in the language the app shows under cx.
+func SpeechRefused(cx *core.Scope) string { return textFor(cx, textSpeechRefused) }
+
+// SpeechRefused is the package's SpeechRefused in the language of msgs.
+func (msgs Messages) SpeechRefused() string { return msgs.text(textSpeechRefused) }
+
+// SpeechNotHeard says "Nothing was heard."
+// in the language the app shows under cx.
+func SpeechNotHeard(cx *core.Scope) string { return textFor(cx, textSpeechNotHeard) }
+
+// SpeechNotHeard is the package's SpeechNotHeard in the language of msgs.
+func (msgs Messages) SpeechNotHeard() string { return msgs.text(textSpeechNotHeard) }
+
+// SpeechFailed says "Speech recognition stopped working. Try again."
+// in the language the app shows under cx.
+func SpeechFailed(cx *core.Scope) string { return textFor(cx, textSpeechFailed) }
+
+// SpeechFailed is the package's SpeechFailed in the language of msgs.
+func (msgs Messages) SpeechFailed() string { return msgs.text(textSpeechFailed) }
+
 // VoiceDictationFallback says "Speech recognition can't start on this device. Choose “Server (Whisper)” or set a speech to text address in Settings > Voice."
 // in the language the app shows under cx.
 func VoiceDictationFallback(cx *core.Scope) string { return textFor(cx, textVoiceDictationFallback) }
@@ -38749,6 +38836,20 @@ func ExplorerCopyPath(cx *core.Scope) string { return textFor(cx, textExplorerCo
 // ExplorerCopyPath is the package's ExplorerCopyPath in the language of msgs.
 func (msgs Messages) ExplorerCopyPath() string { return msgs.text(textExplorerCopyPath) }
 
+// ExplorerCopyFullPath says "Copy absolute path"
+// in the language the app shows under cx.
+func ExplorerCopyFullPath(cx *core.Scope) string { return textFor(cx, textExplorerCopyFullPath) }
+
+// ExplorerCopyFullPath is the package's ExplorerCopyFullPath in the language of msgs.
+func (msgs Messages) ExplorerCopyFullPath() string { return msgs.text(textExplorerCopyFullPath) }
+
+// ExplorerCollapseFolders says "Collapse all folders"
+// in the language the app shows under cx.
+func ExplorerCollapseFolders(cx *core.Scope) string { return textFor(cx, textExplorerCollapseFolders) }
+
+// ExplorerCollapseFolders is the package's ExplorerCollapseFolders in the language of msgs.
+func (msgs Messages) ExplorerCollapseFolders() string { return msgs.text(textExplorerCollapseFolders) }
+
 // ExplorerRename says "Rename…"
 // in the language the app shows under cx.
 func ExplorerRename(cx *core.Scope) string { return textFor(cx, textExplorerRename) }
@@ -39047,6 +39148,13 @@ func ChatDropFilesHint(cx *core.Scope) string { return textFor(cx, textChatDropF
 
 // ChatDropFilesHint is the package's ChatDropFilesHint in the language of msgs.
 func (msgs Messages) ChatDropFilesHint() string { return msgs.text(textChatDropFilesHint) }
+
+// StudioLaunchFailed says "Could not open Kaji Studio. Make sure it is installed."
+// in the language the app shows under cx.
+func StudioLaunchFailed(cx *core.Scope) string { return textFor(cx, textStudioLaunchFailed) }
+
+// StudioLaunchFailed is the package's StudioLaunchFailed in the language of msgs.
+func (msgs Messages) StudioLaunchFailed() string { return msgs.text(textStudioLaunchFailed) }
 
 // NavStudio says "CEO Studio"
 // in the language the app shows under cx.
@@ -41941,6 +42049,13 @@ func (msgs Messages) CleanupKeepScheduleRunning() string {
 	return msgs.text(textCleanupKeepScheduleRunning)
 }
 
+// CleanupKeepPlanned says "Something is planned here"
+// in the language the app shows under cx.
+func CleanupKeepPlanned(cx *core.Scope) string { return textFor(cx, textCleanupKeepPlanned) }
+
+// CleanupKeepPlanned is the package's CleanupKeepPlanned in the language of msgs.
+func (msgs Messages) CleanupKeepPlanned() string { return msgs.text(textCleanupKeepPlanned) }
+
 // CleanupKeepSharedWorktree says "Another workspace uses this folder"
 // in the language the app shows under cx.
 func CleanupKeepSharedWorktree(cx *core.Scope) string {
@@ -43329,6 +43444,20 @@ func SidebarNested(cx *core.Scope) string { return textFor(cx, textSidebarNested
 
 // SidebarNested is the package's SidebarNested in the language of msgs.
 func (msgs Messages) SidebarNested() string { return msgs.text(textSidebarNested) }
+
+// SidebarCollapseProjects says "Collapse all projects"
+// in the language the app shows under cx.
+func SidebarCollapseProjects(cx *core.Scope) string { return textFor(cx, textSidebarCollapseProjects) }
+
+// SidebarCollapseProjects is the package's SidebarCollapseProjects in the language of msgs.
+func (msgs Messages) SidebarCollapseProjects() string { return msgs.text(textSidebarCollapseProjects) }
+
+// SidebarExpandProjects says "Expand all projects"
+// in the language the app shows under cx.
+func SidebarExpandProjects(cx *core.Scope) string { return textFor(cx, textSidebarExpandProjects) }
+
+// SidebarExpandProjects is the package's SidebarExpandProjects in the language of msgs.
+func (msgs Messages) SidebarExpandProjects() string { return msgs.text(textSidebarExpandProjects) }
 
 // SidebarProjectHint says "Group by project?"
 // in the language the app shows under cx.
@@ -68642,6 +68771,58 @@ func ComposerCopySessionLink(cx *core.Scope) string { return textFor(cx, textCom
 // ComposerCopySessionLink is the package's ComposerCopySessionLink in the language of msgs.
 func (msgs Messages) ComposerCopySessionLink() string { return msgs.text(textComposerCopySessionLink) }
 
+// SessionIdCopied says "Session ID copied"
+// in the language the app shows under cx.
+func SessionIdCopied(cx *core.Scope) string { return textFor(cx, textSessionIdCopied) }
+
+// SessionIdCopied is the package's SessionIdCopied in the language of msgs.
+func (msgs Messages) SessionIdCopied() string { return msgs.text(textSessionIdCopied) }
+
+// SessionIdCopy says "Copy session ID {id}"
+// in the language the app shows under cx.
+func SessionIdCopy(cx *core.Scope, id string) string { return For(cx).SessionIdCopy(id) }
+
+// SessionIdCopy is the package's SessionIdCopy in the language of msgs.
+func (msgs Messages) SessionIdCopy(id string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionIdCopy(id))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionIdCopy", id); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SessionIdCopy; f != nil {
+					return f(id)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionIdCopy", id); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SessionIdCopy; f != nil {
+					return f(id)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Copy session ID " + msgs.arg(id)
+		case "ja":
+			return "セッションID " + id + " をコピー"
+		case "zh-Hans":
+			return "复制会话 ID " + id
+		}
+	}
+}
+
 // ComposerSessionRefArchived says "Archived"
 // in the language the app shows under cx.
 func ComposerSessionRefArchived(cx *core.Scope) string {
@@ -90031,6 +90212,20 @@ func ExplorerMoveToTop(cx *core.Scope) string { return textFor(cx, textExplorerM
 
 // ExplorerMoveToTop is the package's ExplorerMoveToTop in the language of msgs.
 func (msgs Messages) ExplorerMoveToTop() string { return msgs.text(textExplorerMoveToTop) }
+
+// ExplorerAddFolder says "Add folder to workspace"
+// in the language the app shows under cx.
+func ExplorerAddFolder(cx *core.Scope) string { return textFor(cx, textExplorerAddFolder) }
+
+// ExplorerAddFolder is the package's ExplorerAddFolder in the language of msgs.
+func (msgs Messages) ExplorerAddFolder() string { return msgs.text(textExplorerAddFolder) }
+
+// ExplorerRemoveFolder says "Remove from workspace"
+// in the language the app shows under cx.
+func ExplorerRemoveFolder(cx *core.Scope) string { return textFor(cx, textExplorerRemoveFolder) }
+
+// ExplorerRemoveFolder is the package's ExplorerRemoveFolder in the language of msgs.
+func (msgs Messages) ExplorerRemoveFolder() string { return msgs.text(textExplorerRemoveFolder) }
 
 // ExplorerAddPreparing says "Getting the files ready…"
 // in the language the app shows under cx.

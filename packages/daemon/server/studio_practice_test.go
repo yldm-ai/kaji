@@ -69,6 +69,11 @@ func TestPracticeOpening(t *testing.T) {
 				t.Fatal("non-practice bot")
 			}
 		}
+		for _, u := range d.usage.Snapshot(t.Context(), true) {
+			if u.Provider != "demo" {
+				t.Fatalf("the rehearsal reads the usage of %s", u.Provider)
+			}
+		}
 		staff, err := d.bots.StudioStaff()
 		if err != nil || len(staff) != 2*len(protocol.StudioCycle) {
 			t.Fatalf("staff: %d %v", len(staff), err)
@@ -82,15 +87,15 @@ func TestPracticeOpening(t *testing.T) {
 				t.Fatal("unexpected project scope")
 			}
 		}
-		if _, ok := d.providers.Get("codex"); ok {
+		if _, ok := d.providers().Get("codex"); ok {
 			t.Fatal("paid adapter available")
 		}
-		if _, ok := d.providers.Get("demo"); !ok {
+		if _, ok := d.providers().Get("demo"); !ok {
 			t.Fatal("missing practice provider")
 		}
 	}
 	check()
-	d.providers.Unregister("demo")
+	d.providers().Unregister("demo")
 	check()
 	d.replaceProviders()
 	check()

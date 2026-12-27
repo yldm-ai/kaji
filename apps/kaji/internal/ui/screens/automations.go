@@ -6,7 +6,6 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -48,11 +47,7 @@ func AutomationsScreen(cx *core.Scope, app *state.AppState) core.Node {
 // screenTabs is the row of a destination's tabs under its header, with trailing (nil for none) at its end, or on its own line on a phone.
 func screenTabs(cx *core.Scope, testID string, options func() []ui.Option[string], tab *core.Signal[string], trailing core.Node) core.Node {
 	if core.Untracked(cx, compactMemo(cx).Get) {
-		children := []core.Node{phone.TabStrip(cx, testID, options, tab.Get, tab.Set)}
-		if trailing != nil {
-			children = append(children, core.View{Style: core.Style{AlignItems: core.AlignStart}, Children: []core.Node{trailing}})
-		}
-		return core.View{Style: core.Style{Gap: 12, Padding: core.Symmetric(8, phone.Inset), FlexShrink: core.NoShrink}, Children: children}
+		return Pages.Use(cx).Tabs(cx, testID, options, tab, trailing)
 	}
 	children := []core.Node{
 		motion.Tabs[string]{TestID: testID, OptionsFunc: options, Value: tab.Get, OnChange: tab.Set, TabStyle: core.Style{MinHeight: core.Pt(38), Padding: core.Symmetric(6, 12)}},

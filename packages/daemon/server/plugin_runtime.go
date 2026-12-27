@@ -62,8 +62,8 @@ func (h pluginHost) PluginSetWorkspaceLabels(req protocol.WorkspaceLabelsEditReq
 }
 
 func (h pluginHost) PluginContributionsChanged() {
-	if h.d.providers != nil && h.d.sessions != nil {
-		h.d.plugins.SyncProviders(h.d.providers, h.d.cfgMgr.Config())
+	if h.d.providers() != nil && h.d.sessions != nil {
+		h.d.syncPluginProviders()
 	}
 	if list, err := h.d.plugins.List(); err == nil {
 		h.d.broadcastSessionEvent(protocol.MsgPluginListChangedEvent, list)

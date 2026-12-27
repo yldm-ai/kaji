@@ -115,7 +115,7 @@ func TestPhoneBackToABotLoadsItAgain(t *testing.T) {
 	app, s, d := startSurfaceApp(t)
 	s.Bots.Bots.Set([]protocol.Bot{{ID: "luna"}, {ID: "otto"}})
 	s.Bots.Groups.Set([]protocol.BotGroup{{ID: "docs"}, {ID: "ops"}})
-	s.CompactLayout.Set(true)
+	pages := MountTestPages(s)
 	loaded := func(kind string, n int) {
 		t.Helper()
 		app.WaitUntil(5*time.Second, func() bool { return d.times(kind) == n })
@@ -125,7 +125,9 @@ func TestPhoneBackToABotLoadsItAgain(t *testing.T) {
 	loaded(protocol.MsgBotMemoryGetReq, 1)
 	s.Bots.SelectBot("otto")
 	loaded(protocol.MsgBotMemoryGetReq, 2)
-	back(t, s)
+	if !pages.Back() {
+		t.Fatal("back should have gone somewhere")
+	}
 	if got := s.Bots.SelectedBotID.GetUntracked(); got != "luna" {
 		t.Fatalf("back shows %q", got)
 	}
@@ -136,7 +138,9 @@ func TestPhoneBackToABotLoadsItAgain(t *testing.T) {
 	s.Bots.SelectGroup("ops")
 	loaded(protocol.MsgBotGroupMemoryGetReq, 2)
 	s.Bots.ActiveGroupTab.Set(BotGroupTabMemory)
-	back(t, s)
+	if !pages.Back() {
+		t.Fatal("back should have gone somewhere")
+	}
 	if got := s.Bots.SelectedGroupID.GetUntracked(); got != "docs" {
 		t.Fatalf("back shows %q", got)
 	}

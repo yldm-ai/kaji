@@ -26,18 +26,15 @@ const otherHostsWait = 15 * time.Second
 // whereabouts is what the user sees and writes, which changes when they go somewhere themselves.
 type whereabouts struct {
 	host, workspace, session, draft string
-	compact                         bool
-	// The compact layout's tab and page, or the wide one's section and Home's interactions.
-	tab         MobileTab
-	page        PhoneRoute
-	nav         NavSection
-	interaction uint64
+	position                        PagePosition
+	nav                             NavSection
+	interaction                     uint64
 }
 
 func (s *AppState) whereabouts() whereabouts {
-	w := whereabouts{host: s.ActiveHostID.Get(), workspace: s.SelectedWorkspaceID.Get(), session: s.SelectedSessionID.Get(), draft: s.ComposerDraft.Get(), compact: s.CompactLayout.Get()}
-	if w.compact {
-		w.tab, w.page = s.Shell.phoneTab.Get(), s.Shell.PhoneTop()
+	w := whereabouts{host: s.ActiveHostID.Get(), workspace: s.SelectedWorkspaceID.Get(), session: s.SelectedSessionID.Get(), draft: s.ComposerDraft.Get()}
+	if s.SinglePane.Get() && s.Shell.Pages != nil {
+		w.position = s.Shell.Pages.Position()
 	} else {
 		w.nav, w.interaction = s.ActiveNav.Get(), s.Home.interaction
 	}

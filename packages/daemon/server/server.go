@@ -44,6 +44,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/mcpdirectory"
 	"github.com/yldm-ai/kaji/packages/daemon/metadata"
 	"github.com/yldm-ai/kaji/packages/daemon/nettunnel"
+	"github.com/yldm-ai/kaji/packages/daemon/nodecreds"
 	"github.com/yldm-ai/kaji/packages/daemon/placement"
 	"github.com/yldm-ai/kaji/packages/daemon/plugins"
 	"github.com/yldm-ai/kaji/packages/daemon/power"
@@ -113,6 +114,8 @@ type Options struct {
 	SleepAssertion power.AcquireFunc
 	// Cloud replaces the clouds and machines of cloud nodes (tests).
 	Cloud *CloudOptions
+	// NodeCredentials replaces the accounts that issue credentials and the home folder they go to (tests).
+	NodeCredentials *NodeCredentialOptions
 	// Fleet replaces the addresses that daemons tell each other (tests).
 	Fleet *FleetOptions
 	// RemoteDesktopBackend replaces the OS screen capture and input backend (tests).
@@ -137,11 +140,12 @@ type Options struct {
 
 // Daemon is the full Paseo-compatible local/remote session orchestration server.
 type Daemon struct {
-	cfgMgr    *config.Manager
-	store     *store.Store
-	git       *git.Service
-	files     *files.Service
-	providers *providers.Registry
+	cfgMgr *config.Manager
+	store  *store.Store
+	git    *git.Service
+	files  *files.Service
+	// registry has the providers. A change of the config puts another one in its place while requests and checks run, so it is read through providers() and is complete before it is stored.
+	registry atomic.Pointer[providers.Registry]
 	// agentWorkers runs sessions in processes that outlive the daemon; nil where they are not available.
 	agentWorkers  *agentworker.Host
 	workerUpdates workerUpdates
@@ -161,10 +165,13 @@ type Daemon struct {
 	tunnels   *tunnels.Manager
 	hub       *hub.Manager
 	// cloud owns the machines that this daemon created in public clouds (see cloud.go).
-	cloud   *cloud.Manager
-	speech  *speech.Service
-	mcp     *mcp.Server
-	prompts *prompts.Library
+	cloud *cloud.Manager
+	// nodeCreds issues credentials to the connected hosts, and credNode keeps those this computer got from another daemon.
+	nodeCreds *nodecreds.Manager
+	credNode  *nodecreds.Node
+	speech    *speech.Service
+	mcp       *mcp.Server
+	prompts   *prompts.Library
 	// reviews runs the review session (see handlers_review.go).
 	reviews   *review.Runner
 	watcher   *workspaceWatcher
@@ -230,7 +237,7 @@ type Daemon struct {
 	attnDispatch sync.WaitGroup
 
 	lifecycle worktreeLifecycle
-	// replaceProvidersMu orders the replacements of the provider registry (replaceProviders).
+	// replaceProvidersMu orders the changes of the provider registry (replaceProviders, syncPluginProviders).
 	replaceProvidersMu sync.Mutex
 	// worktreeOwnersMu guards the record of worktree manager plugins (recordWorktreeOwner).
 	worktreeOwnersMu sync.Mutex
@@ -416,7 +423,6 @@ func Start(opts Options) (*Daemon, error) {
 		store:            st,
 		git:              git.NewService(),
 		files:            files.NewService(),
-		providers:        opts.providerRegistry(cfgMgr.Config(), cfgMgr.HomeDir(), workers),
 		plugins:          plugins.NewManager(st),
 		profiles:         profiles.NewManager(st),
 		usage:            usage.NewService(st),
@@ -434,6 +440,7 @@ func Start(opts Options) (*Daemon, error) {
 		startedAt:        time.Now().UTC(),
 		instanceLock:     lock,
 	}
+	d.registry.Store(opts.providerRegistry(cfgMgr.Config(), cfgMgr.HomeDir(), workers))
 	d.gitHost = githost.New(githost.Options{
 		Workspace: d.gitHostWorkspace,
 		Refuse: func() error {
@@ -475,15 +482,16 @@ func Start(opts Options) (*Daemon, error) {
 	// Refresh installed orchestration skills to this daemon's bundle; never installs fresh or deletes.
 	go func() { _, _ = d.skills.AutoUpdate() }()
 	d.plugins.SeedBuiltins()
-	d.plugins.SyncProviders(d.providers, cfgMgr.Config())
-	d.registerOptionProviders(d.providers)
-	d.usage.SetPluginFilter(d.plugins.IsEnabled)
+	d.plugins.SyncProviders(d.providers(), cfgMgr.Config())
+	d.registerOptionProviders(d.providers())
+	// A rehearsal or a demo runs only the built-in demo provider, so it reads the usage of no account signed in on this computer.
+	d.usage.SetPluginFilter(func(id string) bool { return !opts.StudioPractice && d.plugins.IsEnabled(id) })
 	if settings, err := d.plugins.GetSettings("cloudflared-tunnel"); err == nil {
 		if bp, _ := settings["binaryPath"].(string); bp != "" {
 			d.tunnels.SetBinaryPath("cloudflared", bp)
 		}
 	}
-	am, err := session.NewManager(st, d.providers)
+	am, err := session.NewManager(st, d.providers())
 	if err != nil {
 		_ = st.Close()
 		lock.Release()
@@ -496,6 +504,8 @@ func Start(opts Options) (*Daemon, error) {
 	am.SetSecretSource(sessionSecrets{d: d})
 	am.SetPictureDir(filepath.Join(cfgMgr.HomeDir(), "session-pictures"))
 	am.SetWorktreeEnv(d.sessionWorktreeEnv)
+	am.SetWorkspaceFolders(d.workspaceFolders)
+	d.files.SetExtraDirs(d.extraDirsOf)
 	am.SetSharedMcpServers(d.sharedMcpServers)
 	am.SetWorktreeLister(d.git.ListWorktrees)
 	am.SetHandoffTokenBudget(func() int { return d.cfgMgr.Config().EffectiveHandoffTokenBudget() })
@@ -598,6 +608,7 @@ func Start(opts Options) (*Daemon, error) {
 		if existingWS, err := st.ListWorkspaces(false); err == nil {
 			for _, ws := range existingWS {
 				d.watcher.Watch(ws.Cwd)
+				d.watchExtraDirs(ws)
 			}
 		}
 	}
@@ -697,11 +708,14 @@ func Start(opts Options) (*Daemon, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", d.handleWS)
 	d.pages = newControlPagesServer(d)
+	// Connected hosts wake it, and cloud nodes write to its record.
+	d.nodeCreds = d.newNodeCredentials()
 	d.startConnectedHosts()
 	// Placement asks it which hosts take work.
 	if err := d.startCloud(); err != nil {
 		d.logger().Error("read cloud nodes; their machines are not watched", "error", err)
 	}
+	d.nodeCreds.Start()
 	d.startPlacement()
 	d.hostEvents.start()
 	mux.HandleFunc("/health", d.handleHealth)
@@ -866,12 +880,15 @@ func (d *Daemon) Close() {
 		d.agentWorkers.Detach()
 	}
 	// After running turns were marked for resume: stopping the providers kills their helper processes (Claude sessions), which ends those turns.
-	if d.providers != nil {
-		d.providers.Close()
+	if d.providers() != nil {
+		d.providers().Close()
 	}
 	d.stopMirrors()
 	if d.cloud != nil {
 		d.cloud.Close()
+	}
+	if d.nodeCreds != nil {
+		d.nodeCreds.Close()
 	}
 	d.stopConnectedHosts()
 	d.kiln.cancelAll()
@@ -976,6 +993,7 @@ func (d *Daemon) Close() {
 	d.attnDispatch.Wait()
 	if d.sessions != nil {
 		d.sessions.SaveText()
+		d.sessions.SaveSwarmTime()
 		d.sessions.CloseCheckpoints()
 	}
 	if d.store != nil {
@@ -1454,12 +1472,14 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			IdempotentSteer:          true,
 			FileQuotes:               true,
 			TerminalQuotes:           true,
+			WorkspaceFolders:         true,
 			ImprovePrompts:           true,
 			TranslateReplies:         true,
 			SuggestReplies:           true,
 			SwarmStatus:              true,
 			McpDirectory:             true,
 			FleetSync:                d.sharesHosts(),
+			NodeCredentials:          !d.opts.StudioPractice,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),
@@ -2848,11 +2868,11 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Cwd string `json:"cwd"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		list := d.providers.ListAllSessions(ctx, req.Cwd)
+		list := d.providers().ListAllSessions(ctx, req.Cwd)
 		d.sendSessionReply(client, protocol.MsgFetchProviderSessionsResp, sm.RequestID, list, nil)
 
 	case protocol.MsgProvidersListReq:
-		list := d.providers.Snapshots(ctx)
+		list := d.providers().Snapshots(ctx)
 		d.sendSessionReply(client, protocol.MsgProvidersListResp, sm.RequestID, list, nil)
 
 	case protocol.MsgListCommandsReq:
@@ -2906,6 +2926,11 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req protocol.FolderRepositoriesRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		repositories, err := d.git.FolderRepositories(ctx, req.Cwd, req.Fresh)
+		if dirs := d.extraDirsOf(req.Cwd); err == nil && len(dirs) > 0 {
+			var incomplete bool
+			repositories.Further, incomplete = d.git.RepositoriesOf(ctx, dirs, req.Fresh)
+			repositories.Incomplete = repositories.Incomplete || incomplete
+		}
 		d.sendSessionReply(client, protocol.MsgFolderRepositoriesResp, sm.RequestID, repositories, err)
 
 	case protocol.MsgCheckoutSwitchReq:
@@ -3327,7 +3352,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		_ = json.Unmarshal(sm.Data, &req)
 		p, err := d.plugins.SetEnabled(req.PluginID, req.Enabled)
 		if err == nil {
-			d.plugins.SyncProviders(d.providers, d.cfgMgr.Config())
+			d.syncPluginProviders()
 		}
 		d.sendSessionReply(client, protocol.MsgPluginToggleResp, sm.RequestID, p, err)
 

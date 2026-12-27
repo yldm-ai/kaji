@@ -142,7 +142,7 @@ Name the base as a branch (`--base main`), not `origin/main`: Kaji then fetches 
 
 ## Progress
 
-Report with `report_progress` when you start, at each new phase or finished step, at least every 15 minutes of longer work, when you open a pull request, after a test run, and before you end your turn. Send only what changed.
+Report with `report_progress` when you start, at each new phase or finished step, at least every 15 minutes of longer work, when you open a pull request, after a test run, and before you end your turn. Send only what changed. If the work was given to you by a session, a script, a board or a schedule, push your branch and open a ready pull request without asking, and never merge it; report a need only for a real decision, such as product scope, spending, something destructive or sending something outside.
 
 - `phase` is `investigating`, `implementing`, `testing`, `waiting` (for something that ends by itself, such as CI), `blocked` (you cannot go on until somebody helps) or `done` (everything asked for is finished).
 - `activity` is one plain line about what you do now. Give `step` and `steps`, or `percent`, only when you know them.

@@ -13,8 +13,8 @@ import (
 // loopDialog asks what ends the loop that /loop starts in a session.
 func loopDialog(cx *core.Scope, app *state.AppState) core.Node {
 	form := formdata.NewLoopForm(cx, app)
-	if s := phoneSheets.Use(cx); s != nil {
-		return s.loop(cx, form)
+	if s := sheetViews.Use(cx); s != nil {
+		return s.Loop(cx, form)
 	}
 	field := func(id string, label func() string, value *core.Signal[string], placeholder func() string, valid func() bool) core.Node {
 		in := motion.Input{TestID: id, Value: value.Get, OnChange: value.Set, LabelFunc: label, PlaceholderFunc: placeholder, OnSubmit: func(string) {

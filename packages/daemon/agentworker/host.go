@@ -162,26 +162,42 @@ func noAnswer(err error) bool {
 
 // endWorker ends a worker the daemon cannot reach and reports whether it was still running. Left alone it would go on changing files with nobody to see it or stop it.
 func endWorker(meta workerMeta) bool {
-	p, err := process.NewProcess(int32(meta.PID))
-	if err != nil {
+	if !meta.running() {
 		return false
 	}
-	// The PID may belong to another process by now; a worker names its own socket on its command line.
-	running := func() bool {
-		args, err := p.CmdlineSlice()
-		return err == nil && slices.Contains(args, meta.SocketPath)
+	if p, err := process.NewProcess(int32(meta.PID)); err == nil {
+		_ = p.Terminate()
 	}
-	if !running() {
-		return false
-	}
-	_ = p.Terminate()
 	for deadline := time.Now().Add(exitTimeout); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		if !running() {
+		if !meta.running() {
 			return true
 		}
 	}
 	killGroup(meta.PID)
 	return true
+}
+
+// running reports whether the worker's process is there. Its PID may belong to another process by now; a worker names its own socket on its command line.
+func (m workerMeta) running() bool {
+	p, err := process.NewProcess(int32(m.PID))
+	if err != nil {
+		return false
+	}
+	args, err := p.CmdlineSlice()
+	return err == nil && slices.Contains(args, m.SocketPath)
+}
+
+// Working returns the sessions whose workers in dir run while no daemon does. One without work ends by itself within idleExit.
+func Working(dir string) []string {
+	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+	var ids []string
+	for _, file := range files {
+		var meta workerMeta
+		if b, err := os.ReadFile(file); err == nil && json.Unmarshal(b, &meta) == nil && meta.SessionID != "" && meta.running() {
+			ids = append(ids, meta.SessionID)
+		}
+	}
+	return ids
 }
 
 // Detach lets go of every worker without ending its work; running RunTurn calls return providers.ErrTurnDetached. Call it when the daemon closes.

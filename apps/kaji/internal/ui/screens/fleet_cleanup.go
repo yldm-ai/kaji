@@ -165,7 +165,7 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Borders: core.Edges{Bottom: 1}},
 		StyleFunc: func() core.Style {
 			if compact.Get() {
-				return phoneLine(cx, 8)
+				return Pages.Use(cx).Line(cx, 8)
 			}
 			return core.Style{Padding: core.Symmetric(8, 14), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 		},
@@ -297,7 +297,7 @@ func cleanupRow(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Borders: core.Edges{Bottom: 1}},
 		StyleFunc: func() core.Style {
 			if compact() {
-				return phoneLine(cx, 10)
+				return Pages.Use(cx).Line(cx, 10)
 			}
 			return core.Style{Padding: core.Symmetric(9, 14), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 		},
@@ -485,6 +485,8 @@ func cleanupKeepText(cx *core.Scope, k protocol.WorkspaceCleanupKeepCause, daysL
 		return locales.CleanupKeepSetupRunning(cx)
 	case protocol.KeepScheduleRunning:
 		return locales.CleanupKeepScheduleRunning(cx)
+	case protocol.KeepPlanned:
+		return locales.CleanupKeepPlanned(cx)
 	case protocol.KeepSharedWorktree:
 		return locales.CleanupKeepSharedWorktree(cx)
 	case protocol.KeepOpenPR:

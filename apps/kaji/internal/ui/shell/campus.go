@@ -5,6 +5,8 @@ import (
 	"math"
 	"slices"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -219,7 +221,7 @@ func (j *journey) desk(nav state.NavSection) {
 	}
 	if nav == state.NavSettings {
 		// Entering from the map starts at the relay. A pinned section calls OpenSetting immediately afterwards.
-		j.app.Shell.MoreDetailOpen.Set(false)
+		j.app.Shell.DetailOpen.Set(false)
 	}
 	j.app.ActiveNav.Set(nav)
 	j.here.Set(nav)
@@ -229,7 +231,7 @@ func (j *journey) desk(nav state.NavSection) {
 // icon is a district's crest. The Studio shows a gamepad for a game studio and an office building for the host's other company types, matching the sidebar stripe; reading the profile tracks it, so a memo or Dynamic that builds the crest redraws it when the profile loads.
 func (j *journey) icon(d location) func() *core.SVG {
 	if d.nav == state.NavStudio {
-		return studio.KindIcon(j.app.StudioCompany.Profile.Get().Kind)
+		return company.KindIcon(j.app.StudioCompany.Profile.Get().Kind)
 	}
 	return d.icon
 }

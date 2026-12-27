@@ -110,7 +110,9 @@ func (t *phoneThread) sheets(cx *core.Scope) core.Node {
 			}
 			return core.Group{
 				phone.Actions(cx, mode("conversation", lucide.MessagesSquare, locales.RewindModeConversation), mode("files", lucide.Files, locales.RewindModeFiles), mode("both", lucide.RotateCcw, locales.RewindModeBoth)),
-				core.Show{When: func() bool { return app.Rewind.Result.Get() != nil }, Then: func(cx *core.Scope) core.Node { return phone.Pad(0, workspace.RewindFiles(cx, app)) }},
+				core.Show{When: func() bool { return app.Rewind.Result.Get() != nil }, Then: func(cx *core.Scope) core.Node {
+					return phone.Pad(0, workspace.RewindFiles(cx, app, phone.SummarySize(cx)))
+				}},
 			}
 		})}},
 		phoneConfirm(cx, "thread-fork", t.forking.open, locales.PhThreadForkAsk, locales.PhThreadForkHere, func() {

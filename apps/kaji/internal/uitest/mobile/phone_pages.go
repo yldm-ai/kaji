@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	mobileui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -76,7 +77,19 @@ func MobileSpacesViews(t *testing.T) {
 	app.Back()
 	app.WaitFor("id:ws-row-fix", 3*time.Second)
 
-	// 4. The sheet arranges the list and starts choosing rows.
+	// 4. The sheet folds the projects, arranges the list and starts choosing rows.
+	for _, shown := range []bool{false, true} {
+		app.Press("id:sidebar-options")
+		app.WaitFor("id:spaces-arrange", 3*time.Second)
+		app.ScrollIntoView("id:sidebar-fold-projects")
+		app.Press("id:sidebar-fold-projects")
+		app.WaitForGone("id:spaces-arrange", 3*time.Second)
+		if shown {
+			app.WaitFor("id:ws-row-search-ui", 3*time.Second)
+		} else {
+			app.WaitForGone("id:ws-row-search-ui", 3*time.Second)
+		}
+	}
 	app.Press("id:sidebar-options")
 	app.WaitFor("id:spaces-arrange", 3*time.Second)
 	app.Settle()
@@ -185,7 +198,7 @@ func MobilePairingAnswers(t *testing.T) {
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{SkipFirstRun: true})
-		return fixture.RootOf(cx, st)
+		return mobileui.Root{App: st}
 	}, nsgotest.Idiom(core.IdiomPhone), nsgotest.Size(390, 844), fixture.EnglishStorage(nil))
 	app.WaitFor("id:campus-pair", 3*time.Second)
 	app.Settle()

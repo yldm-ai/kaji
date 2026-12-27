@@ -235,6 +235,17 @@ func TestLargePasteIsSuppressedAndSessionMentionsAttach(t *testing.T) {
 	}
 }
 
+// What is quoted is named by its words, without the signs of Markdown, and never by the conversation it comes from.
+func TestQuoteNames(t *testing.T) {
+	quote := protocol.SessionAttachment{Type: protocol.AttachmentResponseQuote, Name: "Summarize the checkout page", Data: "### Analysis for `storefront`\n\n- **Two** entries"}
+	if got, want := AttachmentName(quote), "“Analysis for storefront Two entries”"; got != want {
+		t.Errorf("the quote is called %q, want %q", got, want)
+	}
+	if got := LaterPreview(protocol.LaterMessage{Attachments: []protocol.SessionAttachment{quote, {Type: "image", Name: "IMG_0004.jpg"}}}); got != "“Analysis for storefront Two entries” · IMG_0004.jpg" {
+		t.Errorf("a waiting message with a quote is called %q", got)
+	}
+}
+
 func TestAttachResponseQuoteClipsAndDedupes(t *testing.T) {
 	s := newComposerTestState(mapBackend{})
 	s.SelectedSessionID.Set("se-1")

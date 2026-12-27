@@ -73,7 +73,8 @@ func VariantLabel(cx *core.Scope, name string) string {
 
 // ThemePicker is a grid of swatches for light, dark, system and the dark variants.
 func ThemePicker(cx *core.Scope, app *state.AppState) core.Node {
-	colors, compact := ui.ColorsOf(cx), motion.Look.Use(cx) != nil
+	colors, look := ui.ColorsOf(cx), motion.Look.Use(cx)
+	compact := look != nil && look.Swatch != nil
 	size := core.Style{Width: core.Pt(88)}
 	if compact {
 		size = core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}
@@ -81,7 +82,7 @@ func ThemePicker(cx *core.Scope, app *state.AppState) core.Node {
 	swatch := func(ch themeChoice) core.Node {
 		frame := core.Style{Width: core.Pct(100), Height: core.Pt(34), CornerRadius: 6, BorderWidth: 1}
 		if compact {
-			return core.View{Style: frame.Merge(core.Style{Direction: core.Row, Overflow: core.Hidden}), StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Border()} }, Children: phoneSwatch(ch)}
+			return core.View{Style: frame.Merge(core.Style{Direction: core.Row, Overflow: core.Hidden}), StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Border()} }, Children: look.Swatch(ch.appearance, ch.variant)}
 		}
 		return core.View{Style: frame, StyleFunc: func() core.Style { return core.Style{Background: ch.swatch, BorderColor: colors.Border()} }}
 	}
@@ -131,24 +132,6 @@ func ThemePicker(cx *core.Scope, app *state.AppState) core.Node {
 		return core.View{TestID: "theme-picker", Style: core.Style{Gap: 8}, Children: rows}
 	}
 	return core.View{TestID: "theme-picker", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: nodes}
-}
-
-// phoneSwatch shows a phone's theme as it looks, its page with a card and its accent on it; the system's choice is half light and half dark.
-func phoneSwatch(ch themeChoice) []core.Node {
-	look := theme.PhoneTheme(ch.variant)
-	half := func(p core.Palette) core.Node {
-		return core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 6, Background: p.Background}, Children: []core.Node{
-			core.View{Style: core.Style{Width: core.Pt(26), Height: core.Pt(12), CornerRadius: 4, Background: p.Surface}},
-			core.View{Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), CornerRadius: 6, Background: p.Accent}},
-		}}
-	}
-	switch ch.appearance {
-	case "light":
-		return []core.Node{half(look.Light)}
-	case "system":
-		return []core.Node{half(look.Light), half(look.Dark)}
-	}
-	return []core.Node{half(look.Dark)}
 }
 
 // --- Debounced host lookups ---

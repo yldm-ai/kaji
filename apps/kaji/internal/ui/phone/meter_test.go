@@ -9,7 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
 )
 
 func say(v string) func() string { return func() string { return v } }
@@ -60,7 +60,7 @@ func TestLoadColors(t *testing.T) {
 	for _, look := range []core.Appearance{core.AppearanceLight, core.AppearanceDark} {
 		nsgotest.Start(t, func(cx *core.Scope) core.Node {
 			cx.SetAppearance(look)
-			cx.SetTheme(theme.PhoneTheme(""))
+			cx.SetTheme(palette.PhoneTheme(""))
 			return core.Func(func(cx *core.Scope) core.Node {
 				for _, tone := range []LoadTone{LoadCalm, LoadHigh, LoadCritical} {
 					if got := contrast(LoadColor(cx, tone), ColorsOf(cx).Surface()); got < 4.5 {
@@ -99,7 +99,7 @@ func TestLoadPoints(t *testing.T) {
 func TestFourTabsOnANarrowPhone(t *testing.T) {
 	for _, names := range [][]string{{"Control", "Spaces", "Hosts", "Team"}, {"管制室", "スペース", "ホスト", "チーム"}, {"控制室", "空间", "主机", "团队"}} {
 		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-			cx.SetTheme(theme.PhoneTheme(""))
+			cx.SetTheme(palette.PhoneTheme(""))
 			var tabs []Tab
 			for i, name := range names {
 				tabs = append(tabs, Tab{TestID: "tab-" + name, Icon: lucide.Server, Text: say(name), Selected: func() bool { return i == 1 }, OnPress: func() {}})

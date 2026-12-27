@@ -1568,6 +1568,12 @@ voiceStateListening:
   message: 正在聆听…
 voiceListeningToast:
   message: "正在聆听…请对着麦克风说话"
+speechRefused:
+  message: "Kaji 没有麦克风或语音识别的权限。"
+speechNotHeard:
+  message: "没有听到声音。"
+speechFailed:
+  message: "语音识别中断了，请再试一次。"
 voiceDictationFallback:
   message: "此设备无法启动语音识别。请在“设置 > 语音”中选择“服务端（Whisper）”，或设置语音转文字接口地址。"
 voiceAudioInvalid:
@@ -1840,6 +1846,10 @@ explorerAttachChat:
   message: 附加到对话
 explorerCopyPath:
   message: 复制相对路径
+explorerCopyFullPath:
+  message: 复制绝对路径
+explorerCollapseFolders:
+  message: 折叠所有文件夹
 explorerRename:
   message: 重命名…
 explorerRevealFinder:
@@ -1862,6 +1872,8 @@ chatFilesAttached:
   message: "{count, plural, other {已添加 # 个附件}}"
 chatDropFilesHint:
   message: 图片与源码文件将自动上传并附加到当前会话
+studioLaunchFailed:
+  message: "无法打开 Kaji Studio，请确认已安装。"
 navStudio:
   message: "CEO 工作室"
 studioEndShift:
@@ -2557,6 +2569,8 @@ cleanupKeepSetupRunning:
   message: 初始化运行中
 cleanupKeepScheduleRunning:
   message: 定时任务进行中
+cleanupKeepPlanned:
+  message: 这里还有计划中的任务
 cleanupKeepSharedWorktree:
   message: 另一个工作区正在使用此目录
 cleanupKeepOpenPR:
@@ -2733,6 +2747,10 @@ sidebarManageLabels:
   message: "管理标签…"
 sidebarNested:
   message: "嵌套子工作区"
+sidebarCollapseProjects:
+  message: "折叠所有项目"
+sidebarExpandProjects:
+  message: "展开所有项目"
 sidebarProjectHint:
   message: "按项目分组？"
 sidebarStatusApproval:
@@ -6043,6 +6061,12 @@ composerSessionLinkCopied:
 
 composerCopySessionLink:
   message: 复制会话链接
+
+sessionIdCopied:
+  message: 已复制会话 ID
+
+sessionIdCopy:
+  message: "复制会话 ID {id}"
 
 composerSessionRefArchived:
   message: 已归档
@@ -9547,6 +9571,10 @@ explorerMoveTo:
   message: "移到 {folder}"
 explorerMoveToTop:
   message: "移到最上层"
+explorerAddFolder:
+  message: "将文件夹加入工作区"
+explorerRemoveFolder:
+  message: "从工作区移除"
 explorerAddPreparing:
   message: "正在准备文件…"
 explorerAddProgress:

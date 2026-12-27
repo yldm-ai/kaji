@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"filippo.io/age"
+	"github.com/yldm-ai/kaji/packages/daemon/agentworker"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/secrets"
@@ -394,8 +395,19 @@ func (f *File) Apply(mgr *config.Manager, goOn bool) (Result, error) {
 	if err = errors.Join(err, st.Close()); err != nil {
 		return res, err
 	}
+	if err := noAgents(f.home); err != nil {
+		return res, err
+	}
 	res.Kept, err = swap(f.home, f.dir)
 	return res, err
+}
+
+// noAgents refuses while an agent goes on without its daemon. What it says is for the present data, and the daemon ends an agent whose session it does not know.
+func noAgents(home string) error {
+	if n := len(agentworker.Working(filepath.Join(home, "agent-workers"))); n > 0 {
+		return fmt.Errorf("%d of the agents here have not ended yet: start Kaji and let them finish or stop them, then stop it and wait a minute", n)
+	}
+	return nil
 }
 
 func (f *File) prepare(st *store.Store, mgr *config.Manager, goOn bool, res *Result) error {
@@ -497,6 +509,9 @@ func (f *File) takeHostSecrets(st *store.Store) error {
 
 // Undo brings the data back that the last import replaced, and keeps the present data in its place. The caller holds the home directory's instance lock.
 func Undo(home string) (kept string, err error) {
+	if err := noAgents(home); err != nil {
+		return "", err
+	}
 	entries, err := os.ReadDir(filepath.Join(home, "backups"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
@@ -507,9 +522,9 @@ func Undo(home string) (kept string, err error) {
 			continue
 		}
 		if kept, err = swap(home, dir); err != nil {
-			return kept, err
+			return "", err
 		}
-		return kept, os.Remove(dir)
+		return kept, os.RemoveAll(dir)
 	}
 	return "", errors.New("there is no import to undo")
 }
@@ -523,30 +538,12 @@ func swap(home, from string) (kept string, err error) {
 	name := keptPrefix + time.Now().UTC().Format(keptTime)
 	for i := 2; ; i++ {
 		kept = filepath.Join(backups, name)
-		if err := os.Mkdir(kept, 0o700); err == nil {
+		if _, err := os.Lstat(kept); errors.Is(err, fs.ErrNotExist) {
 			break
-		} else if !errors.Is(err, fs.ErrExist) {
+		} else if err != nil {
 			return "", err
 		}
 		name = fmt.Sprintf("%s%s-%d", keptPrefix, time.Now().UTC().Format(keptTime), i)
 	}
-	type step struct{ from, to string }
-	var done []step
-	for _, dirs := range [][2]string{{home, kept}, {from, home}} {
-		for _, name := range moved {
-			s := step{filepath.Join(dirs[0], name), filepath.Join(dirs[1], name)}
-			err := os.Rename(s.from, s.to)
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			if err != nil {
-				for _, d := range slices.Backward(done) {
-					err = errors.Join(err, os.Rename(d.to, d.from))
-				}
-				return "", errors.Join(err, os.Remove(kept))
-			}
-			done = append(done, s)
-		}
-	}
-	return kept, nil
+	return kept, config.SwapData(home, from, kept, moved)
 }
