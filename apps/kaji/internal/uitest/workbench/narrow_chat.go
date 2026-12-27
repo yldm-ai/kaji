@@ -74,7 +74,33 @@ func ChatBesideTools(t *testing.T) {
 	for _, id := range []string{"permission-card", "session-composer", "composer-tray", "session-conversation"} {
 		insideTheChat(t, app, id)
 	}
+	// The chip has no room for a name there, so it shows only the mark of the provider.
+	if app.Exists("id:composer-config >> text:/./") {
+		t.Errorf("the chip of the smallest window says %q", app.Find("id:composer-config >> text:/./").Text)
+	}
 	if pane := fixture.ReadState(app, st.ActivePane.GetUntracked); pane != state.PaneChat {
 		t.Fatalf("%s took the conversation's place", pane)
+	}
+
+	// A tool that opens takes room from the tabs: the one of the conversation stays in sight.
+	app.Resize(1280, 820)
+	app.Press("id:workbench-tools-close")
+	app.WaitForGone("id:workbench-tools", 3*time.Second)
+	workspace := fixture.ReadState(app, st.SelectedWorkspace)
+	second, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: workspace.ID, Cwd: workspace.Cwd, Config: protocol.SessionConfig{Provider: "demo", Title: "Look at the notes of the release"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tab := "id:session-tab-" + second.ID
+	app.WaitFor(tab, 5*time.Second)
+	app.Press(tab)
+	app.Settle()
+	app.Press("id:workbench-review")
+	app.WaitFor("id:workbench-tools >> id:tab-diff", 5*time.Second)
+	app.Settle()
+	app.Screenshot("chat-beside-tools/04-tabs")
+	shown, next := app.Find(tab).WindowFrame(), app.Find("id:ws-new-tab").WindowFrame()
+	if shown.Origin.X+shown.Size.Width > next.Origin.X {
+		t.Errorf("the tab of the conversation at %+v goes on under the button at %+v", shown, next)
 	}
 }

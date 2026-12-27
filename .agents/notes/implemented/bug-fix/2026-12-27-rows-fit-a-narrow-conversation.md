@@ -11,6 +11,9 @@ Kaji Desktop keeps the conversation beside the file, the review or the browser t
 - **What a row says wraps, what names something shortens.** Notices, to-dos, the goal and the numbers under a reply go on in the next line; the title of a tool, the speaker and the line of a folded turn end with an ellipsis.
 - **Only code scrolls sideways**, as before.
 - **The buttons of a card wrap**, and one whose text is wider than the conversation ends with an ellipsis. What "always allow" covers then stands in its tip.
+- **What a tool works on gives way before its name**, so a row never says "Se…" beside a path.
+- **The chip of the composer shows only the mark of the provider** once there is no room for a letter of the model.
+- **The tab of the shown conversation stays in sight** when a tool that opens takes room from the strip, and the strips over a second conversation and a side chat are as high as the tabs beside them.
 - **One test holds every kind of row, another every card**: they give each one long texts at a width of 250 points, in Kaji Desktop and the rows in Kaji Studio too, and look for anything that reaches over the edge. A new kind of row or card belongs into these lists.
 
 ## Alternatives considered
