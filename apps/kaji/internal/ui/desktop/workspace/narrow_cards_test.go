@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -61,7 +62,7 @@ func fits(t *testing.T, width core.Points, session protocol.SessionSnapshot, nod
 		app := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 		app.UseWorkbench()
 		app.Sessions.Set([]protocol.SessionSnapshot{session})
-		return core.View{TestID: "card", Children: []core.Node{node(cx, app)}}
+		return core.View{TestID: "card", Children: []core.Node{dragdrop.Area{Children: []core.Node{node(cx, app)}}}}
 	}, nsgotest.Size(width, 1600), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}))
 	app.Settle()
 	var walk func(v *nsgotest.View)

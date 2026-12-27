@@ -186,6 +186,12 @@ func slotHeader(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// cardTitle has a line at the head of a card go on in the next one where the conversation is narrow.
+func cardTitle(t core.Text) core.Text {
+	t.Style.FlexShrink, t.Style.MinWidth = core.Shrink(1), core.Pt(0)
+	return t
+}
+
 // AttentionCard is card c as the attention slot shows it, for Home's detail pane, which decides the selected row's card with the same buttons.
 func AttentionCard(cx *core.Scope, app *state.AppState, c state.SlotCard) core.Node {
 	return slotCardBody(cx, app, c, func() bool { return false })
@@ -249,6 +255,7 @@ func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focus
 			},
 			Variant: ui.ButtonSecondary,
 			Size:    ui.SizeSmall,
+			Style:   core.Style{MaxWidth: core.Pct(100)},
 			OnPress: decide(protocol.PermissionAllowAlways),
 		}
 	}
@@ -270,7 +277,7 @@ func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focus
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
 					theme.Icon(lucide.ShieldAlert, 16, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
-					theme.Textf(func() string { return locales.PermissionTitle(cx) + " · " + protocol.ToolLabel(p.ToolName) }, 13, ui.Medium, colors.Text),
+					cardTitle(theme.Textf(func() string { return locales.PermissionTitle(cx) + " · " + protocol.ToolLabel(p.ToolName) }, 13, ui.Medium, colors.Text)),
 				},
 			},
 			asked,
@@ -285,12 +292,18 @@ func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focus
 						Size:     ui.SizeSmall,
 						OnPress:  decide(protocol.PermissionAllowOnce),
 					}),
-					slotKeyed(cx, app, focused, "attention.approve_always", motion.Action{
-						TestID:   "perm-allow-always",
+					// In a narrow conversation the button cuts what it covers, which the tip says in full.
+					slotKeyed(cx, app, focused, "attention.approve_always", ui.Tooltip{
 						TextFunc: func() string { return alwaysAllowText(cx, p) },
-						Variant:  ui.ButtonSecondary,
-						Size:     ui.SizeSmall,
-						OnPress:  func() { app.AlwaysAllowCard(c) },
+						Style:    core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+						Trigger: motion.Action{
+							TestID:   "perm-allow-always",
+							TextFunc: func() string { return alwaysAllowText(cx, p) },
+							Variant:  ui.ButtonSecondary,
+							Size:     ui.SizeSmall,
+							Style:    core.Style{MaxWidth: core.Pct(100)},
+							OnPress:  func() { app.AlwaysAllowCard(c) },
+						},
 					}),
 					toolWide,
 					slotKeyed(cx, app, focused, "attention.deny", motion.Action{
@@ -366,7 +379,7 @@ func slotKeyed(cx *core.Scope, app *state.AppState, focused func() bool, id stri
 	colors := ui.ColorsOf(cx)
 	key := func() string { return shortcuts.Display(cx, app.Shell.ShortcutCombo(id)) }
 	return core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MaxWidth: core.Pct(100)},
 		Children: []core.Node{
 			core.Show{
 				When: func() bool { return focused() && key() != "" },
