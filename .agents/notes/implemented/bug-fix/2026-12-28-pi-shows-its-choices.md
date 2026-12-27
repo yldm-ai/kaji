@@ -21,6 +21,11 @@ A message that somebody forwards in Feishu, Lark or DingTalk looks like one that
 - Allow and deny as before, with the first option that says "once" or "deny": the words are up to each extension.
 - Turning approvals off for Feishu and DingTalk: the forwarding person still has to be the permitted one and to know the code, so the owner can weigh it.
 
+## Consequences
+
+- In full access a guard of an extension that offers choices now waits for the user.
+- Requests of a provider that does not set `Open` are answered in Kaji only.
+
 ## Verification
 
 - `packages/daemon/providers/pi_choice_test.go`: every way to pick and not to pick. It fails with the code before.
