@@ -9,7 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
+
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -133,7 +133,7 @@ func options(cx *core.Scope, w *WorkCompose) core.Node {
 	)
 	return core.View{TestID: "studio-order-form", Style: core.Style{Padding: core.Edges{Bottom: 12}}, Children: []core.Node{
 		phone.Actions(cx,
-			phone.OrderAction{TestID: "studio-department", Icon: func() *core.SVG { return studio.StationIcon(f.Company().Kind, f.Room().ID, f.Floor.Get())() }, Text: say(locales.PhWorkDepartment), Value: func() string { return w.Desk.Place(f.Room().ID, f.Floor.Get()) }, Push: true, OnPress: func() { sheet.Set(departments) }},
+			phone.OrderAction{TestID: "studio-department", Icon: func() *core.SVG { return companydata.StationIcon(f.Company().Kind, f.Room().ID, f.Floor.Get())() }, Text: say(locales.PhWorkDepartment), Value: func() string { return w.Desk.Place(f.Room().ID, f.Floor.Get()) }, Push: true, OnPress: func() { sheet.Set(departments) }},
 			phone.OrderAction{TestID: "studio-lead", Icon: lucide.UserRound, Text: say(locales.StudioTeamLeader), Value: func() string {
 				if f.Swarm() {
 					return locales.StudioSwarm(cx)
@@ -216,7 +216,7 @@ func (w *WorkCompose) sheets(cx *core.Scope, sheet *core.Signal[int], department
 	for i, r := range companydata.Rooms {
 		if r.Assignable() {
 			named := func() companydata.StudioRoom { return companydata.StudioFloorRoom(f.Company().Kind, r, f.Floor.Get()) }
-			rows = append(rows, choice("studio-room-"+r.ID, func() *core.SVG { return studio.StationIcon(f.Company().Kind, r.ID, f.Floor.Get())() }, func() string { return named().Title(cx) }, func() string { return f.RoomLead(named()) }, func() bool { return f.Room().ID == r.ID }, func() { f.PickRoom(i); w.moved() }))
+			rows = append(rows, choice("studio-room-"+r.ID, func() *core.SVG { return companydata.StationIcon(f.Company().Kind, r.ID, f.Floor.Get())() }, func() string { return named().Title(cx) }, func() string { return f.RoomLead(named()) }, func() bool { return f.Room().ID == r.ID }, func() { f.PickRoom(i); w.moved() }))
 		}
 	}
 	return core.Group{

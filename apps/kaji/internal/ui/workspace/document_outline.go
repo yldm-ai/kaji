@@ -128,6 +128,14 @@ func (o *DocumentOutline) beside(cx *core.Scope, document core.Node) core.Node {
 		Children: []core.Node{
 			document,
 			core.Show{When: func() bool { return o.shown.Get() && width.Get() >= outlineMinPane && o.Available() }, Then: func(cx *core.Scope) core.Node {
+				isReading := core.NewSelector(cx, o.Current.Get)
+				topLevel := core.NewMemo(cx, func() int {
+					top := 6
+					for _, x := range o.Headings.All() {
+						top = min(top, x.Level)
+					}
+					return top
+				}).Get
 				return core.Scroll{
 					TestID: "editor-outline",
 					Style:  core.Style{Width: core.Pt(outlineWidth), FlexShrink: core.NoShrink, MinHeight: core.Pt(0), Borders: core.Edges{Left: 1}},
@@ -136,7 +144,7 @@ func (o *DocumentOutline) beside(cx *core.Scope, document core.Node) core.Node {
 					},
 					Children: []core.Node{core.View{Role: core.RoleNavigation, LabelFunc: func() string { return locales.DocumentOutline(cx) }, Style: core.Style{Padding: core.Symmetric(12, 8)}, Children: []core.Node{
 						core.Each(o.Headings.All, func(h textview.Heading) string { return h.Anchor }, func(cx *core.Scope, h func() textview.Heading, _ func() int) core.Node {
-							return o.row(cx, h)
+							return o.row(cx, h, isReading, topLevel)
 						}),
 					}}},
 				}
@@ -145,11 +153,11 @@ func (o *DocumentOutline) beside(cx *core.Scope, document core.Node) core.Node {
 	}
 }
 
-func (o *DocumentOutline) row(cx *core.Scope, h func() textview.Heading) core.Node {
+func (o *DocumentOutline) row(cx *core.Scope, h func() textview.Heading, isReading func(string) bool, topLevel func() int) core.Node {
 	colors := ui.ColorsOf(cx)
 	anchor := core.Untracked(cx, h).Anchor
 	text := func() string { return textview.PlainText(h().Content) }
-	reading := func() bool { return o.Current.Get() == anchor }
+	reading := func() bool { return isReading(anchor) }
 	row := &core.Ref{}
 	// The outline of a long document follows the reader.
 	cx.Effect(func() {
@@ -165,7 +173,7 @@ func (o *DocumentOutline) row(cx *core.Scope, h func() textview.Heading) core.No
 		OnPress:   func(core.PressEvent) { o.Open(anchor) },
 		Style:     core.Style{CornerRadius: 6, MinHeight: core.Pt(26), JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink},
 		StyleFunc: func() core.Style {
-			s := core.Style{Padding: core.Edges{Left: 8 + 12*core.Points(OutlineLevel(o.Headings.All(), h())), Right: 8, Top: 3, Bottom: 3}, FocusVisible: ui.FocusRing(-2)}
+			s := core.Style{Padding: core.Edges{Left: 8 + 12*core.Points(h().Level-topLevel()), Right: 8, Top: 3, Bottom: 3}, FocusVisible: ui.FocusRing(-2)}
 			if reading() {
 				s.Background = colors.Inset()
 			}
