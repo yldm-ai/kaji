@@ -107,7 +107,7 @@ func SwarmPanel(t *testing.T) {
 	app.WaitFor("id:track-panel-swarm >> id:swarm-"+sw.ID, 3*time.Second)
 	app.WaitFor("id:track-panel-swarm >> text:Starts when another worker is done >> nth=0", 5*time.Second)
 	app.WaitFor("id:track-panel-swarm >> text:Running >> nth=0", 5*time.Second)
-	app.WaitFor("id:swarm-budget >> text:of $10.00", 3*time.Second)
+	app.WaitFor("id:track-panel-swarm >> text:/of \\$10\\.00/", 3*time.Second)
 	app.Settle()
 	app.Screenshot("swarm-panel/01-queue")
 
