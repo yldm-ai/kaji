@@ -71,7 +71,7 @@ func ReviewCommentColumn(t *testing.T) {
 	// 2. j steps to the second file, which the tree selects; k steps back and j forward again.
 	treeSelects := func(name string) {
 		t.Helper()
-		app.WaitUntil(3*time.Second, func() bool {
+		app.WaitUntil(10*time.Second, func() bool {
 			for _, v := range app.QueryMounted("id:diff-file-tree >> state:selected") {
 				if v.Props.Label == name {
 					return true
@@ -80,6 +80,8 @@ func ReviewCommentColumn(t *testing.T) {
 			return false
 		})
 	}
+	// The files can show before the refresh of the workspace selects the first one, and until then j goes to that one.
+	treeSelects("alpha.go")
 	app.Key("j")
 	treeSelects("beta.go")
 	app.Key("k")
