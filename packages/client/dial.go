@@ -11,14 +11,17 @@ import (
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
+const readLimit = 16 * 1024 * 1024
+
 // DialTransport opens a WebSocket to a daemon. An ssh:// URL (sshtunnel.ParseURI) reaches the daemon through the system ssh client, an anytls:// URL (anytls.ParseURI) through an AnyTLS server.
 func DialTransport(ctx context.Context, rawURL string) (relay.Transport, error) {
 	dialURL := rawURL
 	var opts *websocket.DialOptions
 	var err error
+	viaSSH := strings.HasPrefix(strings.TrimSpace(rawURL), "ssh://")
 	switch {
-	case strings.HasPrefix(strings.TrimSpace(rawURL), "ssh://"):
-		dialURL, opts, err = sshDialOptions(rawURL)
+	case viaSSH:
+		dialURL, opts, err = sshDialOptions(ctx, rawURL)
 	case anytls.IsURI(rawURL):
 		dialURL, opts, err = anyTLSDialOptions(rawURL)
 	default:
@@ -26,6 +29,14 @@ func DialTransport(ctx context.Context, rawURL string) (relay.Transport, error) 
 	}
 	if err != nil {
 		return nil, err
+	}
+	if viaSSH {
+		conn, _, err := websocket.Dial(ctx, dialURL, opts)
+		if err != nil {
+			return nil, sshDialError(rawURL, err)
+		}
+		conn.SetReadLimit(readLimit)
+		return relay.RawTransport{Conn: conn}, nil
 	}
 	return dialWebSocket(ctx, dialURL, "", opts)
 }
@@ -36,7 +47,7 @@ func dialWebSocket(ctx context.Context, dialURL, daemonKey string, opts *websock
 	if err != nil {
 		return nil, fmt.Errorf("dial %s: %w", protocol.URLWithoutPassword(dialURL), err)
 	}
-	conn.SetReadLimit(16 * 1024 * 1024)
+	conn.SetReadLimit(readLimit)
 	if daemonKey == "" {
 		return relay.RawTransport{Conn: conn}, nil
 	}

@@ -15,7 +15,7 @@ import (
 
 // DialContext opens one stdio-forwarded `ssh -W` connection to the target's daemon port, for callers that speak HTTP or WebSocket over a net.Conn (the daemon hub's links to SSH hosts).
 func DialContext(ctx context.Context, t Target) (net.Conn, error) {
-	args, err := t.Args()
+	args, err := t.forwardArgs(connectSeconds(ctx))
 	if err != nil {
 		return nil, err
 	}
