@@ -54,7 +54,7 @@ func TestQuestionPassesAnEventWithoutAnswer(t *testing.T) {
 	url, path, stuck := hangingReceiver(t)
 	f := openFollower(t, path)
 	s := testSender(t, protocol.EventWebhookConfig{URL: url}, io.Discard, 100)
-	s.Emit(protocol.HookEvent{ID: "stuck", Type: protocol.HookSessionFailed, Time: time.Now()})
+	s.Emit(protocol.HookEvent{ID: "stuck", Type: protocol.HookSessionStarted, Time: time.Now()})
 	waitUntil(t, func() bool { return stuck() == 1 })
 	s.Emit(protocol.HookEvent{ID: "later", Type: protocol.HookSessionIdle, Time: time.Now()})
 	s.Emit(question("question", time.Now()))
@@ -74,7 +74,7 @@ func TestEventWithoutAnswerLetsOthersBy(t *testing.T) {
 	f := openFollower(t, path)
 	s := testSender(t, protocol.EventWebhookConfig{URL: url}, io.Discard, 100)
 	s.client.Timeout = 50 * time.Millisecond
-	s.Emit(protocol.HookEvent{ID: "stuck", Type: protocol.HookSessionFailed, Time: time.Now()})
+	s.Emit(protocol.HookEvent{ID: "stuck", Type: protocol.HookSessionStarted, Time: time.Now()})
 	var ids []string
 	for i := range maxTries + 1 {
 		n := stuck()

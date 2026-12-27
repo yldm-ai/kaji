@@ -15,8 +15,8 @@ Tests reproduce both. The computer of the manager in the report was out of reach
 
 - **What asks for somebody has a lane of its own** (`HookEvent.Asks`): `session.question`, `session.permission_requested`, `session.stuck` and `session.state` with `needs_input`, and `session.resolved`, which must not arrive before the question it ends. The lane is a second sender with its own queue file (`*-queue-asking.json`), and tries again after at most 2 seconds while the receiver cannot be reached.
 - **The lane has its own `stream`.** A receiver leaves out an event whose number and time are not newer than the last of its stream, so two lanes with common numbers would lose events at receivers that are installed already.
-- **An event without an answer lets the others by.** It gets a new number when it is tried again, for the same reason, and keeps its `id`. It is given up only after the receiver took other events after five of its attempts: then it is this event, and not the receiver.
-- **The reader chooses one event at a time**, a question first, and judges the age at that moment. The cursor file lists what was handed on before older events (`ahead`), so a restart neither repeats nor loses any.
+- **An event without an answer lets the others by.** It gets a new number when it is tried again, for the same reason, and keeps its `id`. Below warning it is given up only after the receiver took other events after five of its attempts: then it is this event, and not the receiver.
+- **The reader chooses one event at a time**, by [severity](../feature/2026-12-27-events-have-a-severity.md), and judges the age at that moment. The cursor file lists what was handed on before older events (`ahead`), so a restart neither repeats nor loses any.
 
 ## Alternatives considered
 

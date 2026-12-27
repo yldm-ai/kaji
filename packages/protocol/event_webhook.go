@@ -213,6 +213,8 @@ type HookEvent struct {
 	ID   string    `json:"id"`
 	Type string    `json:"type"`
 	Time time.Time `json:"time"`
+	// Severity is one of Severities. An older Kaji leaves it out.
+	Severity string `json:"severity,omitempty"`
 	// ServerID is the daemon the event is about.
 	ServerID string `json:"serverId"`
 	// HostName is that daemon's name. Only the control center sets it.

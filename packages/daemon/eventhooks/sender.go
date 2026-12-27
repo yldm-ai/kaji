@@ -32,7 +32,7 @@ import (
 )
 
 const (
-	// queueSize bounds the events that wait for a slow or unreachable receiver; further ones are dropped.
+	// queueSize bounds the events that wait for a slow or unreachable receiver; what is not important goes into one summary when there are more.
 	queueSize      = 1024
 	attemptTimeout = 10 * time.Second
 	// maxTries is for a receiver that answers with an error. One that does not answer is tried until the event is maxAge old.
@@ -40,8 +40,10 @@ const (
 	maxAge   = 24 * time.Hour
 	// maxRetryDelay is also about how long the events wait after an unreachable receiver is back.
 	maxRetryDelay = 15 * time.Second
-	// maxAskingDelay is maxRetryDelay for the events that ask for somebody.
-	maxAskingDelay = 2 * time.Second
+	// maxUrgentDelay is maxRetryDelay for important events and those that ask for somebody.
+	maxUrgentDelay = 2 * time.Second
+	// maxRefusedDelay is the longest wait before an important event is tried again that the receiver refused.
+	maxRefusedDelay = 5 * time.Minute
 	// backlogSettle is how long a new summary of old events waits for more of them: a host whose link is back sends what it has at once.
 	backlogSettle = time.Second
 	// latencySamples is how many deliveries the latency is taken from.
@@ -66,20 +68,12 @@ type passedBy struct {
 	tries, refused, accepted int
 }
 
-// order is 1 for an event that others have passed and 0 for the rest.
-func (p *passedBy) order() int {
-	if p == nil {
-		return 0
-	}
-	return 1
-}
-
 type cachedUnixSec struct {
 	sec int64
 	str string
 }
 
-// Sender posts events one at a time, in the order they were emitted, and those that ask for somebody (protocol.HookEvent.Asks) beside them in a lane of their own, with numbers of their own. An event that fails is retried before the next one of its lane is sent, but one that the receiver took without an answer lets the others by. What is not delivered when the daemon stops waits in a file for its next start. What gets older than protocol.StaleEventAge is counted in one summary instead, unless it is a failure.
+// Sender posts events in three lanes that do not wait for each other: what asks for somebody (protocol.HookEvent.Asks), what else is important (protocol.HookEvent.Important), and the rest. Each lane has numbers of its own and sends one event at a time, the most severe of those that wait first (mostUrgent). An event that fails is retried before the next one of its lane is sent, but one that is important, or that the receiver took without an answer, lets the others by. What is not delivered when the daemon stops waits in a file for its next start. What is not important is counted in one summary when it gets older than protocol.StaleEventAge or too much waits. Important events are given up only after maxAge.
 type Sender struct {
 	serverID string
 	config   func() protocol.EventWebhookConfig
@@ -88,8 +82,8 @@ type Sender struct {
 	// retryDelay is the first wait after a failed attempt, and maxDelay the longest while the receiver cannot be reached.
 	retryDelay, maxDelay time.Duration
 	size                 int
-	// asking is the lane of the events that ask for somebody; nil in that lane itself.
-	asking *Sender
+	// asking and urgent are the lanes of the events that ask for somebody and of the other important ones; nil in those lanes themselves.
+	asking, urgent *Sender
 	// file keeps the waiting events; empty keeps them in memory only.
 	file string
 
@@ -145,12 +139,14 @@ type postRequest struct {
 	req  http.Request
 	body bytesReadCloser
 	hdr  http.Header
-	vals [4]string
+	vals [5]string
 }
 
 type delivery struct {
-	id, eventType string
-	body          []byte
+	id, eventType, severity string
+	body                    []byte
+	// important says to return after the first refusal, since others go first then.
+	important bool
 	// at is when the event happened; an unreachable receiver is tried until it is too long ago.
 	at time.Time
 	// outdated reports whether the event should no longer be sent as it is; nil never does.
@@ -164,7 +160,8 @@ func New(serverID, file string, read func() protocol.EventWebhookConfig, log *sl
 
 func newSender(serverID, file string, read func() protocol.EventWebhookConfig, log *slog.Logger, size int, retryDelay time.Duration) *Sender {
 	s := newLane(serverID, file, read, log, size, retryDelay, maxRetryDelay)
-	s.asking = newLane(serverID, besideFile(file, "-asking"), read, log, size, retryDelay, maxAskingDelay)
+	s.asking = newLane(serverID, besideFile(file, "-asking"), read, log, size, retryDelay, maxUrgentDelay)
+	s.urgent = newLane(serverID, besideFile(file, "-urgent"), read, log, size, retryDelay, maxUrgentDelay)
 	return s
 }
 
@@ -182,7 +179,7 @@ func newLane(serverID, file string, read func() protocol.EventWebhookConfig, log
 	return s
 }
 
-// load takes up the events that the last run did not deliver, with their IDs and numbers. Those of a version whose numbers did not last get new ones, and so do all after a crash: others may have passed them, and a receiver takes an event with an older number than the last for a repeated one.
+// load takes up the events that the last run did not deliver, with their IDs.
 func (s *Sender) load() {
 	if s.file == "" {
 		return
@@ -199,11 +196,8 @@ func (s *Sender) load() {
 		s.queue = nil
 	}
 	for i := range s.queue {
-		if s.queue[i].Stream != s.numbers.Stream || !s.numbers.Exact {
-			s.numbers.next(&s.queue[i])
-		}
+		s.queue[i].Severity = s.queue[i].Level()
 	}
-	s.saveNumbersLocked()
 	s.onDisk = true
 }
 
@@ -250,24 +244,41 @@ func (s *Sender) saveLocked() {
 // Wants reports whether an event of this type would be sent, for callers whose events take work to build.
 func (s *Sender) Wants(eventType string) bool { return s.config().Wants(eventType) }
 
-// Sequence is how many events were queued so far, over the restarts.
-func (s *Sender) Sequence() int64 {
-	s.mu.Lock()
-	n := s.numbers.Sequence
-	s.mu.Unlock()
-	if s.asking != nil {
-		n += s.asking.Sequence()
+// lanes lists s and the lanes beside it.
+func (s *Sender) lanes() []*Sender {
+	if s.asking == nil {
+		return []*Sender{s}
+	}
+	return []*Sender{s, s.asking, s.urgent}
+}
+
+// Sequence is how many events were queued so far, over the restarts, without those that a summary took in.
+func (s *Sender) Sequence() (n int64) {
+	for _, l := range s.lanes() {
+		l.mu.Lock()
+		n += l.numbers.Sequence
+		for i := range l.queue {
+			if l.queue[i].Sequence == 0 {
+				n++
+			}
+		}
+		l.mu.Unlock()
 	}
 	return n
 }
 
-// Emit queues ev and numbers it. It fills in the ID, the time and the server unless ev has them, as an event of another daemon does. It never blocks.
+// Emit queues ev, which gets its numbers when it is sent. It fills in the severity, and the ID, the time and the server unless ev has them, as an event of another daemon does. It never blocks.
 func (s *Sender) Emit(ev protocol.HookEvent) {
 	if !s.Wants(ev.Type) {
 		return
 	}
-	if s.asking != nil && ev.Asks() {
+	switch {
+	case s.asking == nil:
+	case ev.Asks():
 		s.asking.Emit(ev)
+		return
+	case ev.Important():
+		s.urgent.Emit(ev)
 		return
 	}
 	if ev.ID == "" {
@@ -281,21 +292,11 @@ func (s *Sender) Emit(ev protocol.HookEvent) {
 	if s.closed {
 		return
 	}
-	s.numbers.next(&ev)
-	s.saveNumbersLocked()
-	ev.Summary = ev.Describe()
-	waiting := len(s.queue)
-	if s.sending {
-		waiting--
-	}
-	if waiting >= s.size && s.sweepLocked(time.Now()) {
-		waiting = len(s.queue)
-	}
-	if waiting >= s.size {
-		s.log.Warn("event webhook: event dropped, too many are waiting", "event", ev.Type, "id", ev.ID)
-		return
-	}
+	ev.Severity, ev.Summary, ev.Sequence = ev.Level(), ev.Describe(), 0
 	s.queue = append(s.queue, ev)
+	if len(s.queue) > s.size+1 {
+		s.sweepLocked(time.Now(), true)
+	}
 	if s.onDisk {
 		s.saveLocked()
 	}
@@ -306,14 +307,14 @@ func (s *Sender) Emit(ev protocol.HookEvent) {
 }
 
 // Delivery tells how the deliveries go.
-func (s *Sender) Delivery() protocol.WebhookDelivery {
-	out, took := s.delivery()
-	if s.asking != nil {
-		asking, more := s.asking.delivery()
-		out.Waiting += asking.Waiting
-		out.Error = cmp.Or(out.Error, asking.Error)
-		if at := asking.DeliveredAt; at != nil && (out.DeliveredAt == nil || at.After(*out.DeliveredAt)) {
-			out.DeliveredAt = at
+func (s *Sender) Delivery() (out protocol.WebhookDelivery) {
+	var took []time.Duration
+	for _, l := range s.lanes() {
+		d, more := l.delivery()
+		out.Waiting += d.Waiting
+		out.Error = cmp.Or(out.Error, d.Error)
+		if d.DeliveredAt != nil && (out.DeliveredAt == nil || d.DeliveredAt.After(*out.DeliveredAt)) {
+			out.DeliveredAt = d.DeliveredAt
 		}
 		took = append(took, more...)
 	}
@@ -338,12 +339,12 @@ func (s *Sender) Test(ctx context.Context, ev protocol.HookEvent) (protocol.Hook
 	if ev.ServerID == "" {
 		ev.ServerID = s.serverID
 	}
-	ev.Summary = ev.Describe()
+	ev.Severity, ev.Summary = ev.Level(), ev.Describe()
 	body, err := json.Marshal(ev)
 	if err != nil {
 		return ev, 0, err
 	}
-	code, err := s.send(ctx, s.config(), delivery{id: ev.ID, eventType: ev.Type, body: body})
+	code, err := s.send(ctx, s.config(), delivery{id: ev.ID, eventType: ev.Type, severity: ev.Severity, body: body})
 	if perm, ok := errors.AsType[*backoff.PermanentError](err); ok {
 		err = perm.Err
 	}
@@ -353,9 +354,10 @@ func (s *Sender) Test(ctx context.Context, ev protocol.HookEvent) (protocol.Hook
 // Close takes no more events and gives the queued ones grace to go out. The rest is kept for the next start.
 func (s *Sender) Close(grace time.Duration) {
 	if s.asking != nil {
-		// Both lanes get the same time.
+		// All lanes get the same time.
 		var wg sync.WaitGroup
 		wg.Go(func() { s.asking.Close(grace) })
+		wg.Go(func() { s.urgent.Close(grace) })
 		defer wg.Wait()
 	}
 	s.mu.Lock()
@@ -370,19 +372,22 @@ func (s *Sender) Close(grace time.Duration) {
 	s.cancel()
 }
 
-// sweepLocked replaces the waiting events that are too old with one summary at the end of the queue, which takes in an earlier one, and reports whether there were any. The event being sent stays.
-func (s *Sender) sweepLocked(now time.Time) bool {
+// sweepLocked replaces the waiting events that are too old, or with full all that are not important, with one summary at the end of the queue, which takes in an earlier one, and reports whether there were any. The event being sent stays.
+func (s *Sender) sweepLocked(now time.Time, full bool) bool {
+	out := func(ev protocol.HookEvent) bool {
+		return ev.Stale(now) || full && ev.Backlog == nil && !ev.Important()
+	}
 	first := 0
 	if s.sending {
 		first = 1
 	}
-	if !slices.ContainsFunc(s.queue[first:], func(ev protocol.HookEvent) bool { return ev.Stale(now) }) {
+	if !slices.ContainsFunc(s.queue[first:], out) {
 		return false
 	}
 	backlog, summarized := &protocol.HookBacklog{}, false
 	queue := slices.Clone(s.queue[:first])
 	for _, ev := range s.queue[first:] {
-		if ev.Backlog == nil && !ev.Stale(now) {
+		if ev.Backlog == nil && !out(ev) {
 			queue = append(queue, ev)
 			continue
 		}
@@ -390,11 +395,9 @@ func (s *Sender) sweepLocked(now time.Time) bool {
 		backlog.Add(&ev)
 		delete(s.passed, ev.ID)
 	}
-	// A new ID and number each time: the receiver may have an earlier summary although its answer got lost.
+	// A new ID each time: the receiver may have an earlier summary although its answer got lost.
 	sum := protocol.HookEvent{ID: uuid.NewString(), Type: protocol.HookEventsBacklog, Time: now.UTC(), ServerID: s.serverID, Backlog: backlog}
-	s.numbers.next(&sum)
-	s.saveNumbersLocked()
-	sum.Summary = sum.Describe()
+	sum.Severity, sum.Summary = sum.Level(), sum.Describe()
 	s.queue = append(queue, sum)
 	if !summarized {
 		s.settled = now.Add(backlogSettle)
@@ -416,9 +419,14 @@ func (s *Sender) outdated(ev protocol.HookEvent) bool {
 	return slices.ContainsFunc(s.queue, func(ev protocol.HookEvent) bool { return ev.Stale(now) })
 }
 
-// dueLocked moves the event to send next to the front of the queue, or returns how long it takes until there is one. Those that let the others by come last, so that the new numbers they get are the highest in use.
+// dueLocked moves the event to send next to the front of the queue, or returns how long it takes until there is one. Those that let the others by come last.
 func (s *Sender) dueLocked(now time.Time) time.Duration {
-	at := slices.IndexFunc(s.queue, func(ev protocol.HookEvent) bool { return s.passed[ev.ID] == nil })
+	at := mostUrgent(len(s.queue), func(i int) *protocol.HookEvent {
+		if s.passed[s.queue[i].ID] != nil {
+			return nil
+		}
+		return &s.queue[i]
+	})
 	if at < 0 {
 		at = 0
 		for i := range s.queue {
@@ -429,8 +437,6 @@ func (s *Sender) dueLocked(now time.Time) time.Duration {
 		if wait := s.passed[s.queue[at].ID].due.Sub(now); wait > 0 {
 			return wait
 		}
-		s.numbers.next(&s.queue[at])
-		s.saveNumbersLocked()
 	}
 	ev := s.queue[at]
 	copy(s.queue[1:at+1], s.queue[:at])
@@ -438,7 +444,15 @@ func (s *Sender) dueLocked(now time.Time) time.Duration {
 	return 0
 }
 
-// passBy lets the others by the event being sent, which got no answer. It returns false for one to give up: the receiver took others after maxTries of its attempts, or it is too old.
+// numberLocked gives the first event its numbers just before it is sent, so that they rise in the order in which the receiver gets the events. One that has them from an earlier attempt keeps them if no other was sent since; otherwise the receiver would take it for a repeated one.
+func (s *Sender) numberLocked() {
+	if ev := &s.queue[0]; ev.Stream != s.numbers.Stream || ev.Sequence < s.numbers.Sequence || ev.Sequence == 0 {
+		s.numbers.next(ev)
+		s.saveNumbersLocked()
+	}
+}
+
+// passBy lets the others by the event being sent, which got no answer or, when it is important, was refused. It returns false for one to give up: it is too old, or it is not important and the receiver took others after maxTries of its attempts.
 func (s *Sender) passBy(err error) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -447,15 +461,19 @@ func (s *Sender) passBy(err error) bool {
 	if p == nil {
 		p = &passedBy{accepted: s.accepted}
 		s.passed[ev.ID] = p
-		s.log.Info("event webhook: the receiver did not answer, so others go first", "event", ev.Type, "id", ev.ID, "error", err)
+		s.log.Info("event webhook: the receiver did not take an event, so others go first", "event", ev.Type, "id", ev.ID, "severity", ev.Severity, "error", err)
 	}
 	if s.accepted > p.accepted {
 		p.refused++
 	}
-	if p.refused >= maxTries || time.Since(ev.Time) > maxAge {
+	if time.Since(ev.Time) > maxAge || p.refused >= maxTries && !ev.Important() {
 		return false
 	}
-	p.due, p.accepted = time.Now().Add(min(s.retryDelay<<min(p.tries, 10), maxRetryDelay)), s.accepted
+	longest := maxRetryDelay
+	if _, unanswered := errors.AsType[unansweredError](err); !unanswered {
+		longest = maxRefusedDelay
+	}
+	p.due, p.accepted = time.Now().Add(min(s.retryDelay<<min(p.tries, 10), longest)), s.accepted
 	p.tries++
 	s.sending = false
 	s.saveLocked()
@@ -468,7 +486,7 @@ func (s *Sender) next() (protocol.HookEvent, bool) {
 		s.mu.Lock()
 		closed := s.closed
 		if len(s.queue) > 0 {
-			s.sweepLocked(time.Now())
+			s.sweepLocked(time.Now(), false)
 			if wait := s.dueLocked(time.Now()); wait > 0 {
 				s.mu.Unlock()
 				if closed {
@@ -492,7 +510,8 @@ func (s *Sender) next() (protocol.HookEvent, bool) {
 				}
 				continue
 			}
-			s.sending = true
+			s.numberLocked()
+			ev, s.sending = s.queue[0], true
 			s.mu.Unlock()
 			return ev, s.ctx.Err() == nil
 		}
@@ -515,9 +534,10 @@ func (s *Sender) run() {
 		if !ok {
 			return
 		}
+		important := ev.Important()
 		body, err := json.Marshal(ev)
 		if err == nil {
-			err = s.deliver(delivery{id: ev.ID, eventType: ev.Type, body: body, at: ev.Time, outdated: func() bool { return s.outdated(ev) }})
+			err = s.deliver(delivery{id: ev.ID, eventType: ev.Type, severity: ev.Severity, body: body, important: important, at: ev.Time, outdated: func() bool { return s.outdated(ev) }})
 		}
 		if errors.Is(err, errOutdated) {
 			s.mu.Lock()
@@ -528,11 +548,15 @@ func (s *Sender) run() {
 		if err != nil && (errors.Is(err, errClosing) || s.ctx.Err() != nil) {
 			return
 		}
-		if _, ok := errors.AsType[unansweredError](err); ok && s.passBy(err) {
+		if _, unanswered := errors.AsType[unansweredError](err); err != nil && body != nil && (unanswered || important) && s.passBy(err) {
 			continue
 		}
 		if err != nil {
-			s.log.Warn("event webhook: event not delivered", "event", ev.Type, "id", ev.ID, "error", err)
+			level := slog.LevelWarn
+			if important {
+				level = slog.LevelError
+			}
+			s.log.Log(context.Background(), level, "event webhook: event not delivered", "event", ev.Type, "id", ev.ID, "error", err)
 		}
 		s.mu.Lock()
 		if err == nil {
@@ -565,15 +589,6 @@ func (s *Sender) measure(d time.Duration) {
 func (s *Sender) keep() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// The next start does not know which events others have passed, so these go last with new numbers now.
-	slices.SortStableFunc(s.queue, func(a, b protocol.HookEvent) int {
-		return cmp.Compare(s.passed[a.ID].order(), s.passed[b.ID].order())
-	})
-	for i := range s.queue {
-		if s.passed[s.queue[i].ID] != nil {
-			s.numbers.next(&s.queue[i])
-		}
-	}
 	if err := s.numbers.save(s.numbersFile(), true); err != nil {
 		s.log.Warn("event webhook: save the numbers of the events", "error", err)
 	}
@@ -610,7 +625,7 @@ func (s *Sender) deliver(d delivery) error {
 		if code != 0 {
 			answers++
 		}
-		if answers >= maxTries || code == 0 && time.Since(d.at) > maxAge {
+		if answers >= maxTries || code != 0 && d.important || code == 0 && time.Since(d.at) > maxAge {
 			return err
 		}
 		if wait == nil {
@@ -684,7 +699,7 @@ func (s *Sender) send(ctx context.Context, cfg protocol.EventWebhookConfig, d de
 	}
 	var reached atomic.Bool
 	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { reached.Store(true) }})
-	sc := &postRequest{hdr: make(http.Header, 6)}
+	sc := &postRequest{hdr: make(http.Header, 7)}
 	sc.req = *tmpl.WithContext(ctx)
 	sc.body.Reset(d.body)
 	sc.req.Body = &sc.body
@@ -696,6 +711,10 @@ func (s *Sender) send(ctx context.Context, cfg protocol.EventWebhookConfig, d de
 	// The names are those that the generic HMAC preset of Kaji's own webhooks reads.
 	sc.vals[2], sc.vals[3] = d.id, d.eventType
 	hdr["X-Webhook-Id"], hdr["X-Webhook-Event"] = sc.vals[2:3:3], sc.vals[3:4:4]
+	if d.severity != "" {
+		sc.vals[4] = d.severity
+		hdr["X-Webhook-Severity"] = sc.vals[4:5:5]
+	}
 	if cfg.Secret != "" {
 		const preset = protocol.WebhookPresetGenericHMAC
 		ts := time.Now().Unix()

@@ -298,7 +298,7 @@ func TestControlEventsReachTheReceiverOnce(t *testing.T) {
 		return ev.Type == protocol.HookSessionIdle && ev.Session.ID == last
 	})
 
-	// What asks for somebody has a stream of its own.
+	// What asks for somebody and what else is important have streams of their own.
 	type numbers struct {
 		sequence int64
 		hosts    map[string]int64
@@ -324,8 +324,8 @@ func TestControlEventsReachTheReceiverOnce(t *testing.T) {
 		}
 		ids[ev.ID], last.sequence, last.hosts[ev.ServerID] = true, ev.Sequence, ev.HostSequence
 	}
-	if len(streams) != 2 {
-		t.Errorf("%d streams, want one of the questions and one of the rest", len(streams))
+	if len(streams) != 3 {
+		t.Errorf("%d streams, want one of the questions, one of the other important events and one of the rest", len(streams))
 	}
 }
 

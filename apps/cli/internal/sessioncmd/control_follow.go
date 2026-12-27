@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -28,7 +29,7 @@ func newControlFollowCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "follow",
 		Short: "Print each event that kaji control receive keeps, once and over restarts",
-		Long:  "Print the events from the file of kaji control receive as they arrive, one line each: how long it took from the event to this line, its type and its summary, or with --json the whole event. A cursor file remembers the last printed event, so that a restart goes on after it and repeats nothing; the first start begins with what arrives from then on. An event that says that a session waits for somebody comes before older ones that are still to print. Events that are over 30 minutes old when their turn comes are counted in one line of the type events.backlog, except failures, which are always printed. At the end the latency of the printed events goes to stderr.",
+		Long:  "Print the events from the file of kaji control receive as they arrive, one line each: how long it took from the event to this line, its severity, its type and its summary, or with --json the whole event. A cursor file remembers the last printed event, so that a restart goes on after it and repeats nothing; the first start begins with what arrives from then on. The most severe event comes first, also before older ones that are still to print: critical, error, warning, info, debug. Events that are over 30 minutes old when their turn comes are counted in one line of the type events.backlog, except warnings and worse, which are always printed. At the end the latency of the printed events goes to stderr.",
 		Example: "  kaji control follow --file ~/events.jsonl\n" +
 			"  kaji control follow --file ~/events.jsonl --cursor ~/manager.cursor --json",
 		Args: cobra.NoArgs,
@@ -83,7 +84,7 @@ func followEvents(ctx context.Context, path, cursor string, asJSON bool, out, lo
 				_, err := fmt.Fprintf(out, "%s\n", e.Body)
 				return err
 			}
-			_, err := fmt.Fprintf(out, "%s  +%s  %s  %s\n", e.Event.Time.Local().Format("2006-01-02 15:04:05"), d.Round(time.Millisecond), e.Event.Type, cmdutil.OneLine(e.Event.Summary, 1000))
+			_, err := fmt.Fprintf(out, "%s  +%s  %-8s  %s  %s\n", e.Event.Time.Local().Format("2006-01-02 15:04:05"), d.Round(time.Millisecond), strings.ToUpper(e.Event.Severity), e.Event.Type, cmdutil.OneLine(e.Event.Summary, 1000))
 			return err
 		})
 		if ctx.Err() != nil {

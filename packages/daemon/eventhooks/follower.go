@@ -17,7 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Follower reads the file of a Receiver and hands each event on once, also over restarts: a second file, the cursor, has the last event that was handed on. Events older than protocol.StaleEventAge come as one summary, unless they are failures, and those that ask for somebody come first.
+// Follower reads the file of a Receiver and hands each event on once, also over restarts: a second file, the cursor, has the last event that was handed on. Events older than protocol.StaleEventAge come as one summary, unless they are important, and the most severe come first (mostUrgent).
 type Follower struct {
 	path, cursor string
 	lock         *config.InstanceLock
@@ -197,7 +197,7 @@ func (f *Follower) readOn() (out []followedLine, err error) {
 	}
 }
 
-// Poll hands on what arrived since the last call and while it runs: first what asks for somebody, then a summary of what is too old, then the rest in order. The age of an event counts when its turn comes, as emit can take long. The cursor moves on after each event that emit took; an error of emit ends the follower, whose next start repeats that event.
+// Poll hands on what arrived since the last call and while it runs: the most severe first, and a summary of what is too old after all that is important. The age of an event counts when its turn comes, as emit can take long. The cursor moves on after each event that emit took; an error of emit ends the follower, whose next start repeats that event.
 func (f *Follower) Poll(now time.Time, emit func(FollowedEvent) error) error {
 	began := time.Now()
 	for {
@@ -244,6 +244,10 @@ func (f *Follower) take() (bool, error) {
 			if err := json.Unmarshal([]byte(l.body), &ev); err != nil {
 				// A newer Kaji may give a field another form. What every event has is enough to hand it on.
 				ev = protocol.HookEvent{ID: l.head.ID, Type: l.head.Type, Time: l.head.Time, ServerID: l.head.ServerID}
+				_ = json.Unmarshal([]byte(l.body), &struct{ Severity *string }{&ev.Severity})
+			}
+			if ev.Severity == "" {
+				ev.Severity = ev.Level()
 			}
 			w.ev = FollowedEvent{ev, []byte(l.body)}
 		}
@@ -266,20 +270,16 @@ func (f *Follower) settle() {
 // choose returns what to hand on next and which of waiting that is.
 func (f *Follower) choose(now time.Time) (FollowedEvent, []int, error) {
 	var old []int
-	next := -1
-	for i := range f.waiting {
+	next := mostUrgent(len(f.waiting), func(i int) *protocol.HookEvent {
 		w := &f.waiting[i]
-		switch {
-		case w.done:
-		case w.ev.Event.Stale(now):
+		if !w.done && w.ev.Event.Stale(now) {
 			old = append(old, i)
-		case w.ev.Event.Asks():
-			return w.ev, []int{i}, nil
-		case next < 0:
-			next = i
+		} else if !w.done {
+			return &w.ev.Event
 		}
-	}
-	if len(old) == 0 {
+		return nil
+	})
+	if len(old) == 0 || next >= 0 && f.waiting[next].ev.Event.Important() {
 		return f.waiting[next].ev, []int{next}, nil
 	}
 	backlog := &protocol.HookBacklog{}
@@ -287,7 +287,7 @@ func (f *Follower) choose(now time.Time) (FollowedEvent, []int, error) {
 		backlog.Add(&f.waiting[i].ev.Event)
 	}
 	ev := protocol.HookEvent{ID: uuid.NewString(), Type: protocol.HookEventsBacklog, Time: now.UTC(), Backlog: backlog}
-	ev.Summary = ev.Describe()
+	ev.Severity, ev.Summary = ev.Level(), ev.Describe()
 	body, err := json.Marshal(ev)
 	return FollowedEvent{ev, body}, old, err
 }

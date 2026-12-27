@@ -67,16 +67,17 @@ func (b *filterBench) check(now time.Time) {
 	b.c.pressureLocked(b.h, cfg, now)
 }
 
-// want compares the events sent since the last call. The sequence tells how many there are, so none has to be waited for in vain. What asks for somebody goes beside the rest, so only the order within each of the two is certain, and the events are returned in that of want.
+// want compares the events sent since the last call. The sequence tells how many there are, so none has to be waited for in vain. What asks for somebody and what else is important go beside the rest, and the more severe of those that wait goes first. So only the order of events of one lane and severity is certain, and that of events about the same condition. The events are returned in that of want.
 func (b *filterBench) want(what string, want ...string) []protocol.HookEvent {
 	b.t.Helper()
 	n := b.c.sender.Sequence()
 	type sent struct {
 		name string
 		ev   protocol.HookEvent
+		at   int
 	}
 	var got []string
-	var lanes [2][]sent
+	lanes := map[string][]sent{}
 	for ; b.sent < n; b.sent++ {
 		select {
 		case ev := <-b.got:
@@ -87,22 +88,37 @@ func (b *filterBench) want(what string, want ...string) []protocol.HookEvent {
 			case ev.Host != nil:
 				s += " " + ev.Host.Level
 			}
-			lane := 0
-			if ev.Asks() {
-				lane = 1
+			lane := "rest " + ev.Severity
+			switch {
+			case ev.Asks():
+				lane = "asking " + ev.Severity
+			case ev.Important():
+				lane = "urgent " + ev.Severity
 			}
-			got, lanes[lane] = append(got, s), append(lanes[lane], sent{s, ev})
+			got, lanes[lane] = append(got, s), append(lanes[lane], sent{s, ev, len(got)})
 		case <-time.After(10 * time.Second):
 			b.t.Fatalf("%s: an event did not arrive after %v", what, got)
 		}
 	}
 	var evs []protocol.HookEvent
+	conditions := map[string]int{}
 	for _, name := range want {
-		for i := range lanes {
-			if len(lanes[i]) > 0 && lanes[i][0].name == name {
-				evs, lanes[i] = append(evs, lanes[i][0].ev), lanes[i][1:]
-				break
+		lane := ""
+		for i, evs := range lanes {
+			if len(evs) > 0 && evs[0].name == name && (lane == "" || evs[0].at < lanes[lane][0].at) {
+				lane = i
 			}
+		}
+		if lane == "" {
+			break
+		}
+		next := lanes[lane][0]
+		evs, lanes[lane] = append(evs, next.ev), lanes[lane][1:]
+		if c := next.ev.Condition(); c != "" {
+			if at, ok := conditions[c]; ok && next.at < at {
+				b.t.Fatalf("%s: events %q, want %q", what, got, want)
+			}
+			conditions[c] = next.at
 		}
 	}
 	if len(got) != len(want) || len(evs) != len(want) {
