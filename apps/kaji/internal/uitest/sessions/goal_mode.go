@@ -152,7 +152,9 @@ func GoalModeChip(t *testing.T) {
 	app.Press("id:tray-goal")
 	app.WaitUntil(10*time.Second, func() bool { return status() == "Goal limit reached" })
 	app.Press("id:goal-resume")
-	app.WaitFor("id:goal-so-far >> text:/^Turn 1\\/1/", 3*time.Second)
+	app.WaitUntil(3*time.Second, func() bool {
+		return app.Exists("id:goal-so-far") && strings.HasPrefix(app.Find("id:goal-so-far").Text, "Turn 1/1")
+	})
 	if got := app.Find("id:goal-start").Text; got != "Save and resume" {
 		t.Fatalf("the button says %q", got)
 	}
