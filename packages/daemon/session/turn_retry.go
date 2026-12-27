@@ -72,6 +72,10 @@ func (m *Manager) runProviderTurn(ctx context.Context, la *liveSession, prov pro
 	for {
 		sink.tryOutput.Store(false)
 		sink.tryProgress.Store(false)
+		if providers.NeverReopens(req.Resume) && !m.startOver(la, sink, &req, said) {
+			// Nothing was said before this turn.
+			req.Resume = nil
+		}
 		res, err := prov.RunTurn(ctx, req, sink)
 		output := sink.tryOutput.Load()
 		if output || err == nil {

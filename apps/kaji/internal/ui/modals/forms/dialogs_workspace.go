@@ -201,18 +201,29 @@ func FilterSessions(sessions []protocol.ProviderSessionSummary, q string) []prot
 	return out
 }
 
-// importSession goes on with s in the workspace the list was opened for and shows its conversation. done runs once the host has answered.
+// ImportProviderSession goes on with s in the workspace of its folder, which it opens when there is none, and shows its conversation. A folder that is gone leaves the workspace the list was opened for. done runs once the host has answered.
 func ImportProviderSession(app *state.AppState, s protocol.ProviderSessionSummary, done func()) {
 	cl := app.Client()
 	if cl == nil {
 		done()
 		return
 	}
-	target := app.ImportSessionInto.GetUntracked()
-	wsID := cmp.Or(target, app.SelectedWorkspaceID.GetUntracked())
+	wsID := cmp.Or(app.ImportSessionInto.GetUntracked(), app.SelectedWorkspaceID.GetUntracked())
+	folder := func(dir string) string { return strings.TrimRight(dir, `/\`) }
+	known := s.Cwd == ""
+	for _, w := range app.Workspaces.GetUntracked() {
+		if s.Cwd != "" && !w.Archived && folder(w.Cwd) == folder(s.Cwd) && (!known || w.ID == app.SelectedWorkspaceID.GetUntracked()) {
+			wsID, known = w.ID, true
+		}
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
+		if !known {
+			if made, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: s.Cwd}); err == nil {
+				wsID = made.Workspace.ID
+			}
+		}
 		ag, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{
 			WorkspaceID: wsID,
 			Cwd:         s.Cwd,
@@ -226,8 +237,13 @@ func ImportProviderSession(app *state.AppState, s protocol.ProviderSessionSummar
 				return
 			}
 			app.ImportSessionOpen.Set(false)
-			if target != "" {
-				app.SelectWorkspace(target)
+			app.ProviderSessions.Update(func(list []protocol.ProviderSessionSummary) []protocol.ProviderSessionSummary {
+				return slices.DeleteFunc(slices.Clone(list), func(o protocol.ProviderSessionSummary) bool {
+					return o.Provider == s.Provider && o.ProviderSessionID == s.ProviderSessionID
+				})
+			})
+			if wsID != "" {
+				app.SelectWorkspace(wsID)
 			}
 			app.SelectSession(ag.ID)
 			app.ActiveNav.Set(state.NavWorkspace)

@@ -191,6 +191,7 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 			hostValues{app, []core.Node{keepAwakeRow(cx, app)}},
 		)
 		rows = append(rows, daemonUpdateRows(cx, app)...)
+		rows = append(rows, dataFileRow(cx, app))
 	}
 	rows = append(rows,
 		hostValues{app, []core.Node{settingItem(cx, app, "daemon.resource-warnings", motion.FormRow{
@@ -285,6 +286,38 @@ func daemonHomeRow(cx *core.Scope, app *state.AppState) core.Node {
 				}
 			},
 		},
+	})
+}
+
+// dataFileRow writes all data of the local daemon to a file, and brings in such a file. An import needs a daemon that the app can stop.
+func dataFileRow(cx *core.Scope, app *state.AppState) core.Node {
+	button := func(id string, label func() string, disabled func() bool, press func()) core.Node {
+		return motion.Action{TestID: id, TextFunc: label, Variant: ui.ButtonOutline, Size: ui.SizeSmall, Disabled: func() bool {
+			return app.Lifecycle.Busy.Get() != "" || localdaemon.BundledCLI() == "" || disabled()
+		}, OnPress: press}
+	}
+	local := func() bool { return app.ActiveHostID.Get() == "local" }
+	return settingItem(cx, app, "daemon.data-file", motion.FormRow{
+		TitleFunc: func() string { return locales.DataFileTitle(cx) },
+		DetailFunc: func() string {
+			if local() && app.Lifecycle.Mode.Get() != "" && !app.DataImportPossible() {
+				return locales.DataFileElsewhere(cx)
+			}
+			return locales.DataFileDetail(cx)
+		},
+		Control: core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: []core.Node{
+			button("settings-data-export", func() string { return locales.DataFileExportShort(cx) }, func() bool { return !local() }, app.OpenDataExport),
+			button("settings-data-import", func() string { return locales.DataFileImportShort(cx) }, func() bool { return !app.DataImportPossible() }, func() {
+				cx.PickFiles(core.PickFilesOptions{Title: locales.DataFileImport(cx)}, func(files []core.File, err error) {
+					switch {
+					case err != nil:
+						app.NotifyError(err.Error())
+					case len(files) == 1:
+						app.OpenDataImport(files[0].Path)
+					}
+				})
+			}),
+		}},
 	})
 }
 

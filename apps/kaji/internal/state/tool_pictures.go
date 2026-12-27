@@ -16,7 +16,7 @@ func ToolPictures(row protocol.TimelineRow) []Picture {
 	}
 	out := make([]Picture, 0, len(d.Pictures))
 	for _, p := range d.Pictures {
-		out = append(out, Picture{Name: cmp.Or(d.Description, row.Item.ToolName), SessionID: row.SessionID, ID: p.ID})
+		out = append(out, Picture{Name: cmp.Or(d.Description, protocol.ToolLabel(row.Item.ToolName)), SessionID: row.SessionID, ID: p.ID})
 	}
 	return out
 }

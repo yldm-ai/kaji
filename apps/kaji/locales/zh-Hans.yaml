@@ -1,5 +1,3 @@
-appName:
-  message: Kaji
 NSCameraUsageDescription:
   message: 扫描电脑上显示的二维码来配对。
 NSMicrophoneUsageDescription:
@@ -436,6 +434,8 @@ turnRetrySeconds:
   message: "暂时连不上模型，{seconds} 秒后重试（第 {attempt}/{limit} 次）"
 turnRetryMinutes:
   message: "暂时连不上模型，{minutes} 分钟后重试（第 {attempt}/{limit} 次）"
+turnRetryOver:
+  message: "无法连接模型（重试 {attempt}/{limit}）"
 turnLimitTimeNotice:
   message: "单轮时长上限：还剩 {left} 分钟（共 {limit} 分钟）"
 turnLimitCostNotice:
@@ -1474,6 +1474,26 @@ questionSubmit:
   message: 提交回答
 questionOtherPlaceholder:
   message: 自定义补充说明（可选）…
+questionDecline:
+  message: 不回答
+questionLater:
+  message: 稍后
+questionTakeUp:
+  message: 回答
+askedApproved:
+  message: 已批准计划
+askedRevised:
+  message: 已退回计划
+askedDeclined:
+  message: 未作回答
+askedUnanswered:
+  message: 本轮结束前没有回答
+askedSecret:
+  message: 已回答，内容不保存
+askedNone:
+  message: 未选任何选项
+phoneDeclined:
+  message: 未作回答
 questionAttach:
   message: "添加附件"
 questionRemoveAttachment:
@@ -1520,6 +1540,12 @@ rewindFilesNoCheckpoint:
   message: "文件无法还原：这条消息没有检查点"
 rewindFilesInsideTurn:
   message: "文件无法还原：这条消息是在运行中的轮次里发送的"
+rewindFilesUnknown:
+  message: "无法确定文件会有什么变化"
+rewindEarlier:
+  message: "上一条消息"
+rewindLater:
+  message: "下一条消息"
 rewindDoneConversation:
   message: "已回退对话"
 rewindDoneFiles:
@@ -1818,6 +1844,8 @@ compactionHandoff:
   message: 已用对话记录开始新会话
 compactionSessionLost:
   message: 智能体那边已没有这段对话的记录。
+compactionNeverReopens:
+  message: 此智能体无法重新打开对话，因此每条消息都会附上聊天记录。
 compactUnsupportedTitle:
   message: 此提供商不支持原生压缩
 compactUnsupportedMessage:
@@ -1876,8 +1904,12 @@ chatFilesAttached:
   message: "{count, plural, other {已添加 # 个附件}}"
 chatDropFilesHint:
   message: 图片与源码文件将自动上传并附加到当前会话
-studioLaunchFailed:
-  message: "无法打开 Kaji Studio，请确认已安装。"
+studioAppOffer:
+  message: "3D 世界现在是一个独立的应用：Kaji Studio。"
+studioAppPage:
+  message: "下载页面"
+studioPageFailed:
+  message: "无法打开 {address}。"
 navStudio:
   message: "CEO 工作室"
 studioEndShift:
@@ -2843,6 +2875,8 @@ mcpName:
   message: "名称"
 mcpTarget:
   message: "命令或 URL"
+mcpTargetOrJSON:
+  message: "命令、URL 或 mcpServers JSON"
 mcpVariables:
   message: "环境变量，每行一个"
 mcpHeaders:
@@ -2861,6 +2895,8 @@ mcpSignOut:
   message: "退出登录"
 mcpNeedsSignIn:
   message: "需要登录"
+mcpSignInOver:
+  message: "登录已失效"
 mcpSigningIn:
   message: "请在浏览器打开的页面上登录"
 mcpTesting:
@@ -4771,6 +4807,64 @@ daemonStorage:
   message: "存储空间"
 daemonStorageShow:
   message: "查看占用"
+dataFileTitle:
+  message: "全部数据"
+dataFileDetail:
+  message: "项目、对话、设置和保存的密钥，放在一个加密文件里"
+dataFileElsewhere:
+  message: "这个守护进程不是由 Kaji 启动的，请用 kaji daemon import 导入。"
+dataFileExport:
+  message: "导出数据"
+dataFileImport:
+  message: "导入数据"
+dataFileExportHint:
+  message: "请设置至少 8 个字符的密码。没有密码，任何人都打不开这个文件，你自己也不行。"
+dataFilePassword:
+  message: "密码"
+dataFileAgain:
+  message: "再次输入密码"
+dataFileChoose:
+  message: "选择位置…"
+dataFileOpen:
+  message: "打开"
+dataFileExported:
+  message: "已写入 {file}。请保管好密码。"
+dataFileMade:
+  message: "由 Kaji {version} 于 {date} 生成"
+dataFileReplaces:
+  message: "它会替换这台电脑上的项目、对话、设置和保存的密钥。原来的数据会保留，可以撤销。"
+dataFileMoved:
+  message: "另一台电脑不再运行 Kaji"
+dataFileMovedDetail:
+  message: "定时任务、机器人和等待发送的消息会在这里继续"
+dataFileBusy:
+  message: "这里还有任务在运行，请等它结束或先停止它。"
+dataFileReplace:
+  message: "替换"
+dataFileImported:
+  message: "数据已导入。"
+dataFileUndone:
+  message: "已恢复导入前的数据。"
+dataFileStopped:
+  message: "为避免重复运行，以下内容已暂停或略去：{list}"
+dataFileMissing:
+  message: "这台电脑上没有的项目文件夹："
+dataFileSchedules:
+  message: "{count} 个定时任务"
+dataFileBots:
+  message: "{count} 个机器人"
+dataFileBoards:
+  message: "{count} 个看板"
+dataFileGoals:
+  message: "{count} 个目标"
+dataFileWorkflows:
+  message: "{count} 次工作流运行"
+dataFileMessages:
+  message: "{count} 条等待发送的消息"
+dataFileExportShort:
+  message: "导出…"
+dataFileImportShort:
+  message: "导入…"
 storageConversations:
   message: "对话"
 storageSearch:
@@ -5325,6 +5419,10 @@ composerSendAndNew:
   message: 发送并新建会话
 composerSendSteer:
   message: 引导进行中的回合
+composerSendNext:
+  message: "本回合结束后立即执行"
+composerSteerWaits:
+  message: "此智能体在回合进行中不接收消息，将在本回合结束后立即执行"
 sessionSteered:
   message: "消息已发送"
 composerSteerQueued:
@@ -6299,7 +6397,7 @@ botsChatTokenRefused:
 botsChatAppRefused:
   message: "{service} 拒绝了 App ID 或密钥。"
 botsFeishuNeeds:
-  message: "在开发者后台，应用需要：启用机器人，发布版本，开通权限 im:message.p2p_msg:readonly、im:message.group_at_msg:readonly、im:message:send_as_bot，并用长连接订阅事件 im.message.receive_v1。"
+  message: "在开发者后台，应用需要：启用机器人，发布版本，开通权限 im:message.p2p_msg:readonly、im:message.group_at_msg:readonly、im:message:send_as_bot，并用长连接订阅事件 im.message.receive_v1。收发文件还需要 im:message:readonly 和 im:resource。"
 botsDingtalkNeeds:
   message: "在开发者后台，应用需要：Stream 模式的机器人，并发布版本。"
 botsChatTaken:
@@ -6766,6 +6864,22 @@ remoteDesktopPrivateLifted:
   message: "有人在那台电脑前取消了遮挡。"
 remoteDesktopVisibleAgain:
   message: "那台电脑的屏幕已恢复显示。"
+remoteDesktopSimulators:
+  message: "模拟器"
+remoteSimulatorShutDown:
+  message: "关机"
+remoteSimulatorForeign:
+  message: "它不是由 Kaji 启动的，可能正被其他程序使用。"
+remoteDeviceMenu:
+  message: "设备"
+remoteDeviceShot:
+  message: "保存截图"
+remoteDeviceTurn:
+  message: "向左旋转"
+remoteDeviceVolumeUp:
+  message: "调高音量"
+remoteDeviceVolumeDown:
+  message: "调低音量"
 remoteDesktopFit:
   message: "让最前面的窗口适应这块屏幕"
 remoteDesktopKeyboard:
@@ -8982,6 +9096,29 @@ phControlDate:
   message: "{month}月{day}日"
 phControlDiscard:
   message: "丢弃这个任务？"
+# Phone, the list of all sessions (phSessions*)
+phSessionsAll:
+  message: "所有会话"
+phSessionsNeedsInput:
+  message: "需要输入"
+phSessionsDone:
+  message: "已完成"
+phSessionsWaiting:
+  message: "等待中"
+phSessionsWaitingReset:
+  message: "等待额度重置"
+phSessionsAsks:
+  message: "等待答复"
+phSessionsForYou:
+  message: "等待你的消息"
+phSessionsCopy:
+  message: "复制会话 ID {id}"
+phSessionsCopied:
+  message: "已复制会话 ID"
+phSessionsMissing:
+  message: "{hosts} 的会话可能不完整"
+phSessionsAway:
+  message: "现在无法连接这台电脑"
 # Phone, a conversation and its pages (phThread*)
 phThreadMessage:
   message: "发消息"

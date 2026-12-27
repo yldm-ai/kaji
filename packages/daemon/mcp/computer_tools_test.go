@@ -95,6 +95,8 @@ func (s phoneScreen) Input(in protocol.RemoteDesktopInput) error {
 	return s.f.rec(fmt.Sprintf("%s %.2f,%.2f %s%s", in.Kind, in.X, in.Y, in.Key, in.Text))
 }
 
+func (s phoneScreen) Press(button string) error { return s.f.rec("press " + button) }
+
 type computerRig struct {
 	phone   *fakePhone
 	srv     *Server

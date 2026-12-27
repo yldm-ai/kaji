@@ -296,7 +296,7 @@ func (d *Dispatcher) linkProject(boardID string, link *protocol.BoardProject) (p
 				continue
 			}
 			c.Item = nil
-			saved, err := d.store.SaveBoardCard(c)
+			saved, err := d.saveBoardCardLocked(c)
 			if err != nil {
 				return b, changed, err
 			}
@@ -467,12 +467,16 @@ func (d *Dispatcher) applyProject(ctx context.Context, b protocol.Board, p git.G
 	if err != nil {
 		return err
 	}
+	d.mu.Lock()
 	cards, err := d.store.ListBoardCards(b.ID)
+	cache := &syncCardCache{projectID: b.ProjectID, boardID: b.ID, gen: d.cardGen}
+	d.mu.Unlock()
 	if err != nil {
 		return err
 	}
 	byItem := make(map[string]protocol.BoardCard, len(cards))
 	for i := range cards {
+		cache.recordCardOrder(cards[i])
 		if cards[i].Item != nil {
 			byItem[cards[i].Item.ID] = cards[i]
 		}
@@ -506,7 +510,7 @@ func (d *Dispatcher) applyProject(ctx context.Context, b protocol.Board, p git.G
 			}
 		}
 		if !ok {
-			err = d.addItemCard(ctx, b, statuses, item, skipSet)
+			err = d.addItemCard(ctx, b, statuses, item, skipSet, cache)
 		} else {
 			err = d.reconcile(ctx, b, p, statuses, c, item, newlyMatched)
 		}
@@ -540,7 +544,7 @@ func (d *Dispatcher) applyProject(ctx context.Context, b protocol.Board, p git.G
 }
 
 // addItemCard makes a card of an item that is in one of the board's columns and not done. Issues that another board of the project has a card for get none.
-func (d *Dispatcher) addItemCard(ctx context.Context, b protocol.Board, statuses projectStatuses, item git.GitHubProjectItem, skipSet map[string]struct{}) error {
+func (d *Dispatcher) addItemCard(ctx context.Context, b protocol.Board, statuses projectStatuses, item git.GitHubProjectItem, skipSet map[string]struct{}, cache *syncCardCache) error {
 	column := statuses.column(item.Status)
 	if column == "" || column == protocol.BoardDone || item.Issue != nil && item.Issue.State == "closed" {
 		return nil
@@ -565,15 +569,18 @@ func (d *Dispatcher) addItemCard(ctx context.Context, b protocol.Board, statuses
 		return err
 	}
 	if c.Issue != nil {
-		if _, ok, err := d.issueCard(b.ProjectID, *c.Issue); err != nil || ok {
+		if ok, ierr := cache.hasIssueLocked(d, *c.Issue); ierr != nil || ok {
 			d.mu.Unlock()
-			return err
+			return ierr
 		}
 	}
 	c.ID, c.Status = newCardID(), column
 	c.Item = &protocol.BoardCardItem{ID: item.ID, Status: item.Status, Column: column}
-	if c.Order, err = d.lastOrder(b.ID, column, ""); err == nil {
-		c, err = d.store.SaveBoardCard(c)
+	if c.Order, err = cache.nextOrderLocked(d, column); err == nil {
+		c, err = d.saveBoardCardLocked(c)
+		if err == nil {
+			cache.recordSavedLocked(d, c)
+		}
 	}
 	d.mu.Unlock()
 	if err == nil {
@@ -680,7 +687,7 @@ func (d *Dispatcher) changeCard(cardID string, change func(*protocol.BoardCard) 
 		d.mu.Unlock()
 		return err
 	}
-	saved, err := d.store.SaveBoardCard(c)
+	saved, err := d.saveBoardCardLocked(c)
 	d.mu.Unlock()
 	if err == nil {
 		d.synced(saved)

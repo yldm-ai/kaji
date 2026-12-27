@@ -92,6 +92,8 @@ func describeOp(op iossim.Op) string {
 		return fmt.Sprintf("%s %.2f,%.2f", way, op.X, op.Y)
 	case iossim.OpKey:
 		return fmt.Sprintf("%s %#x", way, op.Usage)
+	case iossim.OpConsumer:
+		return fmt.Sprintf("button %#x", op.Usage)
 	case iossim.OpRotate:
 		return fmt.Sprintf("turn %d", op.Orientation)
 	}
@@ -195,6 +197,23 @@ func TestSimulatorInput(t *testing.T) {
 	}
 	if got := f.took(); got[0] != "down 0.50,0.50" || got[len(got)-1] != "up 0.50,0.08" {
 		t.Errorf("a scroll: %q", got)
+	}
+}
+
+func TestSimulatorButtons(t *testing.T) {
+	f := &fakeXcode{}
+	at := attachSims(f)
+	screen := at.Screen(at.Displays()[0].ID)
+	for _, button := range []string{protocol.RemoteDeviceVolumeUp, protocol.RemoteDeviceVolumeDown, protocol.RemoteDeviceTurn, protocol.RemoteDeviceTurn} {
+		if err := screen.Press(button); err != nil {
+			t.Fatalf("%s: %v", button, err)
+		}
+	}
+	if err := screen.Press("eject"); err == nil {
+		t.Error("pressed a button that is not there")
+	}
+	if got, want := f.took(), []string{"button 0xe9", "button 0xea", "turn 3", "turn 2"}; !slices.Equal(got, want) {
+		t.Errorf("%q, want %q", got, want)
 	}
 }
 

@@ -424,6 +424,30 @@ func TestClaudeModelName(t *testing.T) {
 	}
 }
 
+// A subagent's Task call names the subagent that it starts, so its row opens that one's transcript, and that one says who started it.
+func TestSubagentStartedByASubagent(t *testing.T) {
+	s := &claudeSession{subagents: map[string]*claudeSubagentState{}, parentInputs: map[string]map[string]any{}, parentAgents: map[string]string{}}
+	frame := func(block map[string]any) map[string]any {
+		return map[string]any{"message": map[string]any{"content": []any{block}}}
+	}
+	for _, step := range []struct {
+		typ   string
+		block map[string]any
+	}{
+		{"assistant", map[string]any{"type": "tool_use", "id": "inner", "name": "Task", "input": map[string]any{"description": "Read the store", "subagent_type": "Explore"}}},
+		{"user", map[string]any{"type": "tool_result", "tool_use_id": "inner", "content": "done"}},
+	} {
+		events := s.handleSidechain("outer", step.typ, frame(step.block))
+		if last := events[len(events)-1]; last.Item == nil || last.Item.Detail == nil || last.Item.Detail.SubAgentID != "inner" {
+			t.Errorf("%s: the call does not name its subagent: %+v", step.typ, last.Item)
+		}
+	}
+	first := s.handleSidechain("inner", "assistant", frame(map[string]any{"type": "text", "text": "reading"}))[0]
+	if first.ID != "inner" || first.ParentSubagentID != "outer" || first.Title != "Explore" || first.Description != "Read the store" {
+		t.Errorf("the inner subagent is %+v", first)
+	}
+}
+
 func TestSubagentModelFollowsItsAnswers(t *testing.T) {
 	s := &claudeSession{subagents: map[string]*claudeSubagentState{}, parentInputs: map[string]map[string]any{"t": {"subagent_type": "Explore", "model": "opus"}}}
 	models := func(model, typ string) []string {
