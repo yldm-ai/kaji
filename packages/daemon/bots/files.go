@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -342,19 +343,56 @@ func WriteMemory(dir, content string, saveBackup bool) (string, error) {
 	return diffSummary, nil
 }
 
-// appendNote returns memory with note as its last list item, or unchanged when one of its items already says exactly that.
-func appendNote(memory, note string) string {
+// notedOn is the day a note was taken down, at the end of its line or on the line after a note of several lines.
+var notedOn = regexp.MustCompile(`[ \t]*\(noted \d{4}-\d{2}-\d{2}\)$`)
+
+// notesCountFrom tells a model how to read the days of the notes in memory, "" when none has one.
+func notesCountFrom(memory string) string {
+	if !strings.Contains(memory, "(noted ") {
+		return ""
+	}
+	return "A note ends with the day it was taken down. Its \"today\", \"tomorrow\" or \"next week\" count from that day. Keep that day when you rewrite the notes.\n"
+}
+
+// appendNote returns memory with note as its last list item, which ends with day. An item that says exactly that already stays in its place and gets the new day.
+func appendNote(memory, note string, day time.Time) string {
 	memory = strings.TrimRight(memory, "\n")
-	note = strings.TrimSpace(note)
+	note = strings.TrimRight(notedOn.ReplaceAllString(strings.TrimSpace(note), ""), " \t\n")
+	if note == "" {
+		return memory + "\n"
+	}
 	entry := note
 	if !strings.HasPrefix(entry, "- ") && !strings.HasPrefix(entry, "* ") && !strings.HasPrefix(entry, "#") {
 		entry = "- " + entry
 	}
-	lines := "\n" + memory + "\n"
-	if note == "" || strings.Contains(lines, "\n"+note+"\n") || strings.Contains(lines, "\n"+entry+"\n") {
-		return memory + "\n"
+	stamp := "(noted " + day.Format(time.DateOnly) + ")"
+	var lines, bare []string
+	if memory != "" {
+		lines = strings.Split(memory, "\n")
 	}
-	return memory + "\n" + entry + "\n"
+	for _, l := range lines {
+		bare = append(bare, notedOn.ReplaceAllString(l, ""))
+	}
+	at, n := -1, strings.Count(entry, "\n")+1
+	for i := 0; i+n <= len(bare) && at < 0; i++ {
+		if said := strings.Join(bare[i:i+n], "\n"); said == note || said == entry {
+			at = i
+		}
+	}
+	if at < 0 {
+		at = len(lines)
+		lines = append(lines, strings.Split(entry, "\n")...)
+	}
+	// The last line of a longer note may end a table or a code block, which takes nothing after it.
+	switch end := at + n; {
+	case n == 1:
+		lines[at] = notedOn.ReplaceAllString(lines[at], "") + " " + stamp
+	case end < len(lines) && lines[end] != "" && bare[end] == "":
+		lines[end] = stamp
+	default:
+		lines = slices.Insert(lines, end, stamp)
+	}
+	return strings.Join(lines, "\n") + "\n"
 }
 
 // UndoMemory restores MEMORY.prev.md back to MEMORY.md and clears the backup slot.

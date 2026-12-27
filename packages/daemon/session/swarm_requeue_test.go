@@ -83,8 +83,15 @@ func TestFailedWorkerWaitsLongerEveryTime(t *testing.T) {
 	_, id := oneWorker(t, m, lead.ID, w.ID, nil)
 	sp.failWith(w.ID, errors.New("connection reset"))
 	deliver(t, m, w.ID, "do a")
+	var earlier store.FinishSubscription
 	for i, want := range []time.Duration{30 * time.Second, time.Minute} {
 		waitFor(t, "the pause", waitsToGoOn(m, id))
+		if i > 0 {
+			// Who still looks at the pause before does not cut this one short.
+			if err := m.ResumeSwarmTask(context.Background(), earlier); err != nil || !waitsToGoOn(m, id)() {
+				t.Fatalf("an earlier attempt let the worker go on: %v", err)
+			}
+		}
 		sub := m.taskNow(id)
 		if left := time.Until(*sub.Queued.NotBefore); sub.Retries != i+1 || left > want || left < want-20*time.Second {
 			t.Fatalf("retry %d in %s", sub.Retries, left)
@@ -96,6 +103,7 @@ func TestFailedWorkerWaitsLongerEveryTime(t *testing.T) {
 		if err := m.ResumeSwarmTask(context.Background(), sub); err != nil {
 			t.Fatal(err)
 		}
+		earlier = sub
 	}
 	waitFor(t, "the end", func() bool { return m.taskNow(id).Done })
 	waitFor(t, "the notice", func() bool { return len(sp.requestsFor(lead.ID)) == 1 })
