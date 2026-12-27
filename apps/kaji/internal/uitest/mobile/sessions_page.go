@@ -20,7 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// MobileSessions lists the sessions of every computer on a phone whose own computer is not the control center: the center it links to tells of one more, which only the center reaches. An archived session is listed, the ID of one is copied, and one of the center opens and leads back to the list.
+// MobileSessions lists the sessions of every computer on a phone whose own computer is not the control center: the center it links to tells of one more, which only the center reaches. An archived session is listed, the ID of one is copied, and one of each computer opens and leads back to the list.
 func MobileSessions(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -87,17 +87,22 @@ func MobileSessions(t *testing.T) {
 	app.Press("id:sessions-copy-" + beyond)
 	app.WaitUntil(3*time.Second, func() bool { return app.Clipboard == beyond })
 
-	// The phone has no way to the far computer, which it says and stays.
+	// The phone has no way of its own to the far computer: its own computer passes on to the center, which reaches it.
 	fixture.ExpireToasts(app)
 	app.Press("id:sessions-row-" + beyond)
-	app.WaitFor("text:This computer cannot be reached now", 3*time.Second)
-	fixture.ExpireToasts(app)
-
-	app.Press("id:sessions-row-" + own)
+	app.WaitUntil(20*time.Second, func() bool { return st.SelectedSessionID.GetUntracked() == beyond })
 	app.WaitFor("id:mobile-workspace-header", 10*time.Second)
 	fixture.ExpireToasts(app)
 	app.Back()
 	app.WaitFor("id:sessions-page", 5*time.Second)
+
+	app.Press("id:sessions-row-" + own)
+	app.WaitUntil(20*time.Second, func() bool { return st.SelectedSessionID.GetUntracked() == own })
+	app.WaitFor("id:mobile-workspace-header", 10*time.Second)
+	fixture.ExpireToasts(app)
+	app.Back()
+	app.WaitFor("id:sessions-page", 5*time.Second)
+	app.WaitUntil(20*time.Second, func() bool { return app.Exists("id:sessions-row-" + there) })
 	app.Press("id:sessions-row-" + there)
 	app.WaitUntil(20*time.Second, func() bool { return st.SelectedSessionID.GetUntracked() == there })
 	app.WaitFor("id:mobile-workspace-header", 10*time.Second)
