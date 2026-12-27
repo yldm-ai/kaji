@@ -148,6 +148,7 @@
 
 ### Workspaces and projects
 
+- On a Mac, Kaji Studio starts with the floors, the progress and the look you had in Kaji.
 
 - After a merge the worktree stays while something goes on in it or is planned there, such as subagents in the background, a message for later, a schedule or a second open pull request, and a workspace that you take back stays too.
 - Labels, projects, automations and waiting messages no longer disappear for a while when they change at the moment the app reads its lists again.
