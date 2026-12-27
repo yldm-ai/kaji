@@ -155,6 +155,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 								},
 							},
 							core.Show{When: func() bool { return !v.WithStripe }, Then: func(cx *core.Scope) core.Node { return homeRow(cx, app, v.OnDismiss) }},
+							core.Show{When: app.Workbench, Then: func(cx *core.Scope) core.Node {
+								return workbenchDestinations(cx, app)
+							}},
 							botsSidebarSection(cx, app, v.OnDismiss),
 							core.Show{
 								When: isEmpty,
@@ -269,16 +272,33 @@ func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal
 // workbenchHeader starts Kaji Desktop's list with a new task. The search is in the window's title bar.
 func workbenchHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal[bool]) core.Node {
 	colors := ui.ColorsOf(cx)
-	label := theme.Textf(func() string { return locales.NewWorkspace(cx) }, 13, ui.Medium, colors.Text)
+	ink := func() core.Color { return colors.Now().AccentText }
+	label := theme.Textf(func() string { return locales.NewWorkspace(cx) }, 13, ui.Semibold, ink)
 	label.MaxLines, label.Style.FlexShrink, label.Style.MinWidth = 1, core.Shrink(1), core.Pt(0)
 	return core.View{TestID: "sidebar-header",
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Edges{Top: 10, Right: 10, Bottom: 6, Left: 10}, FlexShrink: core.NoShrink},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Edges{Top: 14, Right: 12, Bottom: 10, Left: 12}, FlexShrink: core.NoShrink},
 		Children: []core.Node{
 			motion.Button{TestID: "sidebar-new", LabelFunc: func() string { return locales.NewWorkspace(cx) }, Tooltip: core.Text{ContentFunc: shortcuts.Tooltip(cx, app, "workspace.new")}, OnPress: func(core.PressEvent) { app.Home.Show(true) },
-				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 7, Height: core.Pt(30), FlexGrow: 1, MinWidth: core.Pt(0), CornerRadius: 7, BorderWidth: 1},
-				StyleFunc: func() core.Style { return core.Style{Background: colors.Surface(), BorderColor: colors.Line()} },
-				Children:  []core.Node{theme.Icon(lucide.Plus, 15, colors.Text), label}},
+				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 7, Height: core.Pt(34), FlexGrow: 1, MinWidth: core.Pt(0), CornerRadius: 8},
+				StyleFunc: theme.Filled(colors.Accent),
+				Children:  []core.Node{theme.Icon(lucide.Plus, 16, ink), label}},
 			ui.Tooltip{TextFunc: func() string { return locales.ShellSidebarView(cx) }, Trigger: listOptions(cx, app, filterShown)},
+		}}
+}
+
+// Keep navigation beside Home. Only the workspace groups below the divider depend on the list filters.
+func workbenchDestinations(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	row := func(id string, icon func() *core.SVG, label func(*core.Scope) string, shortcut string, section state.NavSection) core.Node {
+		return navItem(cx, app, func() bool { return false }, id, icon, func() string { return label(cx) }, shortcut,
+			func() bool { return app.ActiveNav.Get() == section }, func() { app.ActiveNav.Set(section) })
+	}
+	return core.View{TestID: "workbench-navigation", Style: core.Style{Gap: 2, Padding: core.Edges{Bottom: 12}, Margin: core.Edges{Bottom: 8}, Borders: core.Edges{Bottom: 1}},
+		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
+		Children: []core.Node{
+			row("nav-projects", lucide.FolderGit2, locales.NavProjects, "", state.NavProjects),
+			row("nav-fleet", lucide.LayoutGrid, locales.NavFleet, "nav.fleet", state.NavFleet),
+			row("nav-automations", lucide.Timer, locales.NavAutomations, "", state.NavAutomations),
 		}}
 }
 
@@ -286,6 +306,10 @@ func workbenchHeader(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 func homeRow(cx *core.Scope, app *state.AppState, onDismiss func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	count := func() int { return app.Home.WaitingCount() }
+	var mark core.Node = theme.KajiMark{Size: 16, TestID: "sidebar-brand-mark"}
+	if app.Workbench() {
+		mark = theme.Icon(lucide.House, 16, colors.Text)
+	}
 	return motion.Button{
 		TestID: "nav-home",
 		LabelFunc: func() string {
@@ -308,7 +332,7 @@ func homeRow(cx *core.Scope, app *state.AppState, onDismiss func()) core.Node {
 			return core.Style{}
 		},
 		Children: []core.Node{
-			theme.KajiMark{Size: 16, TestID: "sidebar-brand-mark"},
+			mark,
 			core.Text{
 				ContentFunc: func() string { return locales.NavHome(cx) },
 				MaxLines:    1,
@@ -335,6 +359,12 @@ func homeRow(cx *core.Scope, app *state.AppState, onDismiss func()) core.Node {
 // emptyList is the list before any workspace exists: start a task, or try the demo.
 func emptyList(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
+	if app.Workbench() {
+		return core.View{Style: core.Style{Padding: core.Symmetric(12, 8), Gap: 6}, Children: []core.Node{
+			theme.Textf(func() string { return locales.NavWorkspaces(cx) }, 12, ui.Semibold, colors.Muted),
+			theme.Textf(func() string { return locales.SidebarNoWorkspaces(cx) }, 12, ui.Regular, colors.Faint),
+		}}
+	}
 	return core.View{
 		Style: core.Style{
 			Padding:      core.All(12),
@@ -714,12 +744,16 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 	if id := item().ProjectID; item().Kind == "project" && id != "" {
 		mark = shellkit.ProjectMark(cx, app, "sidebar", id, func() string { return item().Name })
 	}
+	top, bottom, fontSize := core.Points(8), core.Points(3), core.Points(11)
+	if app.Workbench() {
+		top, bottom, fontSize = 10, 6, 12
+	}
 	header := motion.Button{
 		TestID:    "sidebar-section-" + item().Key,
 		LabelFunc: func() string { return sidebar.SectionTitle(cx, item()) },
 		Expanded:  func() bool { return !collapsed() },
 		OnPress:   func(core.PressEvent) { sh.ToggleSection(item().Key) },
-		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Edges{Top: 8, Right: 6, Bottom: 3, Left: 6}},
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Edges{Top: top, Right: 6, Bottom: bottom, Left: 6}},
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				icon := lucide.ChevronDown
@@ -732,7 +766,7 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 			core.Text{
 				ContentFunc: func() string { return sidebar.SectionTitle(cx, item()) },
 				MaxLines:    1,
-				Style:       core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1)},
+				Style:       core.Style{FontSize: fontSize, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 				StyleFunc:   theme.Colored(colors.Muted),
 			},
 			core.Text{

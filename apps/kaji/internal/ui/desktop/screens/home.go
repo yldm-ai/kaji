@@ -81,17 +81,55 @@ func homePaneActions(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// homeEmpty is Home before the first project: the Kaji mark, what Kaji is, and the two ways to start.
+// desktopStart keeps the three entry points together and leaves the workspace list available for navigation.
+func desktopStart(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	action := func(id string, icon func() *core.SVG, label func(*core.Scope) string, run func()) core.Node {
+		title := theme.Textf(func() string { return label(cx) }, 14, ui.Medium, colors.Text)
+		title.MaxLines, title.Style.FlexGrow, title.Style.FlexShrink, title.Style.MinWidth = 1, 1, core.Shrink(1), core.Pt(0)
+		return motion.Button{
+			TestID: id, LabelFunc: title.ContentFunc,
+			OnPress: func(core.PressEvent) { run() },
+			Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 14, Padding: core.Symmetric(11, 14), CornerRadius: 10, MinWidth: core.Pt(0)},
+			Children: []core.Node{
+				core.View{Style: core.Style{Padding: core.All(8), CornerRadius: 8, FlexShrink: core.NoShrink}, StyleFunc: theme.Filled(func() core.Color { return colors.Now().Selection }), Children: []core.Node{theme.Icon(icon, 18, colors.Accent)}},
+				title,
+				theme.Icon(lucide.ArrowRight, 16, colors.Faint),
+			},
+		}
+	}
+	line := func() core.Node {
+		return core.View{Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Left: 62, Right: 14}}, StyleFunc: theme.Filled(colors.Line)}
+	}
+	return core.View{TestID: "home-empty",
+		Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.Symmetric(16, 24)},
+		Children: []core.Node{
+			core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(456), Gap: 24}, Children: []core.Node{
+				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 14}, Children: []core.Node{
+					theme.KajiMark{Size: 43, TestID: "home-brand-mark"},
+					core.Text{ContentFunc: func() string { return locales.WelcomeTitle(cx) }, Style: core.Style{FontSize: 28, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Text)},
+				}},
+				core.View{TestID: "workbench-start", Style: core.Style{Padding: core.All(5), BorderWidth: 1, CornerRadius: 15}, StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Surface(), BorderColor: colors.Line()}
+				}, Children: []core.Node{
+					action("welcome-open-project", lucide.FolderOpen, locales.ShellAddProject, func() { app.NewWorkspaceOpen.Set(true) }),
+					line(),
+					action("welcome-import-session", lucide.ClockFading, locales.ImportSessionTitle, func() { app.ImportSessionOpen.Set(true) }),
+					line(),
+					action("welcome-start-demo", lucide.Sparkles, locales.HomeTryDemo, app.CreateDemoWorkspace),
+				}},
+			}},
+		},
+	}
+}
+
 func homeEmpty(cx *core.Scope, app *state.AppState) core.Node {
+	if app.Workbench() {
+		return desktopStart(cx, app)
+	}
 	heading, text := func() core.Color { return core.RGB(0xfff6df) }, func() core.Color { return core.RGB(0xe4edff) }
 	var harbor, mark core.Node = motion.Backdrop("harbor", core.RGBA(0x0c1831, .18), core.RGBA(0x0c1831, .77), core.RGBA(0x0c1831, .82), core.RGBA(0x0c1831, .28)),
 		core.View{Style: core.Style{Padding: core.All(17), CornerRadius: 52, BorderWidth: 2, BorderColor: motion.Gilt(), Background: motion.Deep()}, Children: []core.Node{theme.KajiMark{Size: 52, TestID: "home-brand-mark"}}}
-	if app.Workbench() {
-		// Kaji Desktop has the page's own colours, without the world behind them.
-		colors := ui.ColorsOf(cx)
-		heading, text = colors.Text, colors.Muted
-		harbor, mark = core.Group{}, theme.KajiMark{Size: 52, TestID: "home-brand-mark"}
-	}
 	return core.View{
 		TestID: "home-empty",
 		Style:  core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(32), Gap: 14},

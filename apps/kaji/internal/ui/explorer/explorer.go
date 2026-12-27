@@ -555,6 +555,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 		OnFileDragLeave: dragLeave,
 		OnFileDrop:      dropFiles,
 		StyleFunc: func() core.Style {
+			if app.Workbench() {
+				return core.Style{Background: colors.Inset()}
+			}
 			if v.FullWidth {
 				return core.Style{Background: colors.Surface()}
 			}
@@ -565,7 +568,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		},
 		Children: []core.Node{
 			motion.QuietSky(colors.Accent),
-			// A single title identifies the active desktop tool. Only the phone sheet needs inline tabs.
+			// The standalone window keeps Files and Ports in the panel. Studio has a separate tool stripe.
 			core.View{
 				Style: core.Style{
 					Direction:      core.Row,
@@ -576,10 +579,16 @@ func (v View) Render(cx *core.Scope) core.Node {
 					FlexShrink:     core.NoShrink,
 				},
 				StyleFunc: func() core.Style {
+					if app.Workbench() {
+						return core.Style{MinHeight: core.Pt(42), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+					}
 					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 				},
 				Children: []core.Node{
 					core.Dynamic(func(cx *core.Scope) core.Node {
+						if app.Workbench() {
+							return core.Group{}
+						}
 						model := "pane-editor"
 						if app.ExplorerTab.Get() == "ports" {
 							model = "relay"

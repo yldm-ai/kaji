@@ -1673,8 +1673,8 @@ func settingsColumn(cx *core.Scope, app *state.AppState) core.Node {
 	for _, sec := range state.SettingsSections {
 		v := SettingsSectionViews[sec.ID]
 		if sec.Group != previous && sec.Group != "" {
-			heading := theme.Textf(func() string { return settingsGroupLabel(cx, sec.Group) }, 11, ui.Semibold, colors.Muted)
-			heading.Style.Margin = core.Edges{Top: 14, Bottom: 4, Left: 8}
+			heading := theme.Textf(func() string { return settingsGroupLabel(cx, sec.Group) }, 12, ui.Semibold, colors.Muted)
+			heading.Style.Margin = core.Edges{Top: 18, Bottom: 6, Left: 10}
 			rows = append(rows, heading)
 		} else if sec.Group != previous {
 			rows = append(rows, core.View{Style: core.Style{Height: core.Pt(14)}})
@@ -1685,7 +1685,7 @@ func settingsColumn(cx *core.Scope, app *state.AppState) core.Node {
 		name := theme.Textf(label, 13, ui.Regular, colors.Text)
 		name.MaxLines, name.Style.FlexShrink, name.Style.MinWidth = 1, core.Shrink(1), core.Pt(0)
 		rows = append(rows, motion.Button{TestID: "settings-nav-" + sec.ID, LabelFunc: label, Selected: selected, OnPress: func(core.PressEvent) { app.SettingsSection.Set(sec.ID) },
-			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Height: core.Pt(29), Padding: core.Symmetric(0, 8), CornerRadius: 6, FlexShrink: core.NoShrink},
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Height: core.Pt(33), Padding: core.Symmetric(0, 8), CornerRadius: 6, FlexShrink: core.NoShrink},
 			StyleFunc: func() core.Style {
 				if selected() {
 					return core.Style{Background: colors.Now().Selection}
@@ -1695,14 +1695,14 @@ func settingsColumn(cx *core.Scope, app *state.AppState) core.Node {
 			Children: []core.Node{theme.Icon(v.Icon, 15, colors.Muted), name}})
 	}
 	return core.View{TestID: "settings-column",
-		Style: core.Style{Width: core.Pt(232), FlexShrink: core.NoShrink, MinHeight: core.Pt(0), Borders: core.Edges{Right: 1}},
+		Style: core.Style{Width: core.Pt(248), FlexShrink: core.NoShrink, MinHeight: core.Pt(0), Borders: core.Edges{Right: 1}},
 		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Right: colors.Line()}}
+			return core.Style{Background: theme.SidebarSurface(cx), BorderColors: core.EdgeColors{Right: colors.Line()}}
 		},
 		Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(44), FlexShrink: core.NoShrink, Padding: core.Symmetric(0, 8)}, Children: []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(48), FlexShrink: core.NoShrink, Padding: core.Symmetric(0, 8)}, Children: []core.Node{
 				motion.IconButton{TestID: "btn-settings-back", Icon: lucide.ChevronLeft, Size: 28, LabelFunc: func() string { return locales.ShellBack(cx) }, OnPress: app.LeaveSettings},
-				theme.Textf(func() string { return locales.NavSettings(cx) }, 13, ui.Semibold, colors.Text),
+				theme.Textf(func() string { return locales.NavSettings(cx) }, 15, ui.Semibold, colors.Text),
 			}},
 			// With several hosts the pages that set up a daemon say whose.
 			core.Show{When: app.MultiHost, Then: func(cx *core.Scope) core.Node {

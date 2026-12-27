@@ -48,12 +48,22 @@ func DesktopHeader(cx *core.Scope, app *state.AppState) core.Node {
 			}},
 		}
 	}
+	height := core.Points(40)
+	space := core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn}, Style: core.Style{FlexGrow: 1, Height: core.Pct(100)}}
+	var before, after core.Node = core.Group{}, space
+	if app.Workbench() {
+		height = 46
+		before, after = space, core.Group{}
+	}
 	return core.View{
 		TestID:   "ws-header",
 		Desktop:  core.DesktopViewProps{WindowDrag: core.WindowDragOff},
 		OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) },
-		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(0, 10), Height: core.Pt(40), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
+		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(0, 10), Height: core.Pt(height), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
 		StyleFunc: func() core.Style {
+			if app.Workbench() {
+				return core.Style{Background: colors.Background(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+			}
 			return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Border()}}
 		},
 		Children: []core.Node{
@@ -63,13 +73,14 @@ func DesktopHeader(cx *core.Scope, app *state.AppState) core.Node {
 				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(52), FlexShrink: core.Shrink(1), MaxWidth: core.Pt(280)},
 				Children: []core.Node{headerBreadcrumbs(cx, app, shortPath), headerStatusGlyph(cx, app)},
 			},
+			before,
 			headerRun(cx, app),
 			headerAutomations(cx, app),
 			divider(),
 			repositoriesButton(cx, app),
 			branchMenu(cx, app),
 			shipControls(cx, app, shipToolbar),
-			core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn}, Style: core.Style{FlexGrow: 1, Height: core.Pct(100)}},
+			after,
 		},
 	}
 }

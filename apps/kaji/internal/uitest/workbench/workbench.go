@@ -34,8 +34,8 @@ func start(t *testing.T, w, h core.Points, extra ...nsgotest.Option) (*nsgotest.
 // openDemo opens the demo workspace with a change in its files, and returns its folder.
 func openDemo(t *testing.T, app *nsgotest.App, d *server.Daemon) string {
 	t.Helper()
-	app.WaitFor("id:sidebar-empty-demo", 5*time.Second)
-	app.Press("id:sidebar-empty-demo")
+	app.WaitFor("id:welcome-start-demo", 5*time.Second)
+	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 10*time.Second)
 	cwd := fixture.DemoWorkspaceCwd(t, d)
@@ -63,10 +63,22 @@ func Workbench(t *testing.T) {
 	app, d, st := start(t, 1440, 900)
 	app.Settle()
 	app.Screenshot("workbench/01-empty")
+	app.Find("id:workbench-navigation >> id:nav-projects")
+	app.Find("id:welcome-import-session")
+	if app.Exists("id:sidebar-empty-new") || app.Exists("id:sidebar-empty-demo") {
+		t.Fatal("the sidebar repeats the start actions")
+	}
 	openDemo(t, app, d)
 	app.Settle()
 	chatInTheMiddle(t, app, st, "desktop-explorer-panel")
 	app.Screenshot("workbench/02-conversation")
+	if app.Exists("id:right-tool-stripe") {
+		t.Fatal("the separate tool rail takes space from the conversation")
+	}
+	app.Press("id:right-explorer >> id:explorer-tab-ports")
+	app.WaitFor("id:explorer-ports-panel", 5*time.Second)
+	app.Press("id:right-explorer >> id:explorer-tab-files")
+	app.WaitFor("id:explorer-file-main.go", 5*time.Second)
 	if g := fixture.ReadState(app, st.Shell.GroupingNow); g != state.SidebarGroupProject {
 		t.Fatalf("the sidebar groups by %q", g)
 	}
@@ -201,6 +213,10 @@ func NarrowWindow(t *testing.T) {
 	app.Screenshot("workbench/12-narrow")
 	if !app.Exists("id:ade-console") || !app.Exists("id:primary-pane-host") {
 		t.Fatal("the conversation is gone from a narrow window")
+	}
+	config, mic := app.Find("id:composer-config-face").WindowFrame(), app.Find("id:composer-mic").WindowFrame()
+	if config.Size.Width <= 0 || mic.Size.Width <= 0 || config.Origin.X+config.Size.Width > mic.Origin.X+1 {
+		t.Fatalf("composer controls at minimum width: config %+v, microphone %+v", config, mic)
 	}
 	app.Resize(1440, 900)
 	app.Settle()

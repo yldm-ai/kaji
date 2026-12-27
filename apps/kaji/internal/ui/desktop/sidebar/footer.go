@@ -29,6 +29,10 @@ func sidebarFooter(cx *core.Scope, app *state.AppState, onDismiss func(), withSt
 			onDismiss()
 		}
 	}
+	studioMark, studioTitle := studioIcon(app), func() string { return locales.NavStudio(cx) }
+	if app.Workbench() {
+		studioMark, studioTitle = lucide.ArrowUpRight, func() string { return "Kaji Studio" }
+	}
 	selectNav := func(sec state.NavSection) func() {
 		return func() {
 			app.ActiveNav.Set(sec)
@@ -58,15 +62,19 @@ func sidebarFooter(cx *core.Scope, app *state.AppState, onDismiss func(), withSt
 						return core.Style{Direction: core.Column}
 					},
 					Children: []core.Node{
-						navItem(cx, app, narrow, "nav-fleet", lucide.LayoutGrid, func() string { return locales.NavFleet(cx) }, "nav.fleet",
-							func() bool { return app.ActiveNav.Get() == state.NavFleet }, selectNav(state.NavFleet)),
-						navItem(cx, app, narrow, "nav-automations", lucide.Timer, func() string { return locales.NavAutomations(cx) }, "",
-							func() bool { return app.ActiveNav.Get() == state.NavAutomations }, selectNav(state.NavAutomations)),
-						navItem(cx, app, narrow, "nav-studio", studioIcon(app), func() string { return locales.NavStudio(cx) }, "",
+						core.Show{When: func() bool { return !app.Workbench() }, Then: func(cx *core.Scope) core.Node {
+							return core.Group{
+								navItem(cx, app, narrow, "nav-fleet", lucide.LayoutGrid, func() string { return locales.NavFleet(cx) }, "nav.fleet",
+									func() bool { return app.ActiveNav.Get() == state.NavFleet }, selectNav(state.NavFleet)),
+								navItem(cx, app, narrow, "nav-automations", lucide.Timer, func() string { return locales.NavAutomations(cx) }, "",
+									func() bool { return app.ActiveNav.Get() == state.NavAutomations }, selectNav(state.NavAutomations)),
+							}
+						}},
+						navItem(cx, app, narrow, "nav-studio", studioMark, studioTitle, "",
 							func() bool { return app.ActiveNav.Get() == state.NavStudio }, func() { app.OpenStudio(); dismiss() }),
 						navItem(cx, app, narrow, "nav-settings", lucide.Settings, func() string { return locales.NavSettings(cx) }, "settings.open",
 							func() bool { return app.ActiveNav.Get() == state.NavSettings }, selectNav(state.NavSettings)),
-						moreMenu(cx, app, narrow, dismiss, false),
+						moreMenu(cx, app, narrow, dismiss, app.Workbench()),
 					},
 				}
 			}},
@@ -100,6 +108,9 @@ func navItem(cx *core.Scope, app *state.AppState, narrow func() bool, testID str
 		StyleFunc: func() core.Style {
 			if selected() {
 				return core.Style{Background: colors.Now().Selection, Color: colors.Text()}
+			}
+			if app.Workbench() {
+				return core.Style{Color: colors.Muted(), MinHeight: core.Pt(31)}
 			}
 			return core.Style{Color: colors.Muted()}
 		},
@@ -157,16 +168,19 @@ func moreMenu(cx *core.Scope, app *state.AppState, narrow func() bool, dismiss f
 			},
 		},
 		Children: []core.Node{
-			item("nav-projects", lucide.FolderGit2, func() string { return locales.NavProjects(cx) }, func() {
-				app.ActiveNav.Set(state.NavProjects)
-				dismiss()
-			}),
 			item("nav-import-session", lucide.ClockFading, func() string { return locales.ImportSessionTitle(cx) }, func() { app.ImportSessionOpen.Set(true) }),
 			ui.MenuSeparator{},
 			item("nav-more-pair", lucide.QrCode, func() string { return locales.HostPair(cx) }, func() { app.PairDialogOpen.Set(true) }),
 			item("nav-more-add-host", lucide.Server, func() string { return locales.HostAdd(cx) }, app.OpenAddHost),
 			item("nav-more-remote-desktop", lucide.Monitor, func() string { return locales.NavRemoteDesktop(cx) }, app.RemoteDesktop.Show),
 		},
+	}
+	if !app.Workbench() {
+		project := item("nav-projects", lucide.FolderGit2, func() string { return locales.NavProjects(cx) }, func() {
+			app.ActiveNav.Set(state.NavProjects)
+			dismiss()
+		})
+		menu.Children = append([]core.Node{project}, menu.Children...)
 	}
 	if app.Cloudflare != nil {
 		menu.Children = append(menu.Children, item("nav-more-cloudflare", lucide.Cloud, func() string { return "Cloudflare" }, app.Cloudflare.Show))
