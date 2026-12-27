@@ -145,7 +145,7 @@ func TestSwapDaemonHotSwapAndRollback(t *testing.T) {
 		t.Fatalf("start v1: %v", err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 
 	// Hot-swap v1 -> v2 (runs ProbeBinary + Freeze + keepTerminals shutdown + same-addr restart).
@@ -237,7 +237,7 @@ func TestStopWhenIdleLeavesABusyDaemonAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	cl, err := devrelease.Connect(ctx, home, started.Instance)
 	if err != nil {

@@ -204,6 +204,80 @@ func TestAlone(t *testing.T) {
 	}
 }
 
+func TestCheckReusesUnchangedTestBinaries(t *testing.T) {
+	origin, run := newOrigin(t)
+	commit := func(files map[string]string) string {
+		t.Helper()
+		for name, content := range files {
+			p := filepath.Join(origin, name)
+			if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, []byte(content), 0o644)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		run("add", ".")
+		run("commit", "--quiet", "-m", "update")
+		return run("rev-parse", "HEAD")
+	}
+	counter := filepath.Join(t.TempDir(), "runs")
+	c1 := commit(map[string]string{
+		"go.work":                         "go 1.27\n\nuse (\n\t./apps/cli\n\t./apps/kaji\n\t./packages/daemon\n)\n",
+		"packages/daemon/go.mod":          "module github.com/yldm-ai/kaji/packages/daemon\n\ngo 1.27\n",
+		"packages/daemon/a/embed.txt":     "v1",
+		"packages/daemon/a/a.go":          "package a\n\nimport _ \"embed\"\n\n//go:embed embed.txt\nvar Text string\n",
+		"packages/daemon/a/a_test.go":     fmt.Sprintf("package a\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestA(t *testing.T) {\n\tf, err := os.OpenFile(%q, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)\n\tif err != nil { t.Fatal(err) }\n\t_, _ = f.WriteString(\"a\")\n\t_ = f.Close()\n\tif Text == \"\" { t.Fatal(\"empty\") }\n}\n", counter),
+		"packages/daemon/b/b_test.go":     "package b\n\nimport (\n\t\"testing\"\n\t\"github.com/yldm-ai/kaji/packages/daemon/a\"\n)\n\nfunc TestB(t *testing.T) {\n\tif a.Text != \"v1\" && a.Text != \"v2\" { t.Fatalf(\"got %q\", a.Text) }\n}\n",
+		"packages/daemon/c/c_test.go":     "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) {}\n",
+	})
+	c2 := commit(map[string]string{
+		"packages/daemon/c/c_test.go": "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) { _ = 1 }\n",
+	})
+	c3 := commit(map[string]string{
+		"packages/daemon/a/embed.txt": "v2",
+	})
+
+	var logged string
+	s := Source{
+		URL: origin, Branch: "main", Dir: filepath.Join(t.TempDir(), "rollouts"),
+		Log: func(format string, args ...any) { logged += fmt.Sprintf(format, args...) + "\n" },
+	}
+	if _, err := s.Head(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Fetch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	// First check compiles all 3 packages.
+	if err := s.Check(t.Context(), c1); err != nil {
+		t.Fatalf("c1: %v", err)
+	}
+	if !strings.Contains(logged, "3 test programs (3 compiled, 0 cached)") {
+		t.Errorf("c1 log: %q", logged)
+	}
+	// Second check changes only package c: a and b reuse cached binaries, and a's test still runs.
+	logged = ""
+	if err := s.Check(t.Context(), c2); err != nil {
+		t.Fatalf("c2: %v", err)
+	}
+	if !strings.Contains(logged, "3 test programs (1 compiled, 2 cached)") {
+		t.Errorf("c2 log: %q", logged)
+	}
+	if ran, err := os.ReadFile(counter); err != nil || string(ran) != "aa" {
+		t.Errorf("cached test binary did not execute: got %q, %v", ran, err)
+	}
+	// Third check changes embedded file in a: both a and transitive dependent b recompile, c stays cached, stale entries are pruned.
+	logged = ""
+	if err := s.Check(t.Context(), c3); err != nil {
+		t.Fatalf("c3: %v", err)
+	}
+	if !strings.Contains(logged, "3 test programs (2 compiled, 1 cached)") {
+		t.Errorf("c3 log: %q", logged)
+	}
+	if entries, err := os.ReadDir(filepath.Join(s.Dir, "test-bins")); err != nil || len(entries) != 3 {
+		t.Errorf("test-bins entries = %d, %v, want 3", len(entries), err)
+	}
+}
+
 // A check that ran out of memory is no verdict about the commit. Here the test program is killed, and killed again when it is repeated alone.
 func TestKilledCheckRunsOnceMore(t *testing.T) {
 	origin, run := newOrigin(t)

@@ -26,11 +26,6 @@ import (
 
 const password = "a long password"
 
-func init() {
-	// Keep production scrypt at age's default while avoiding ~1.5s/256MB per export in unit tests.
-	scryptWorkFactor = 10
-}
-
 // home is a daemon's home directory with one project, one session that has work ahead, and settings of its own, all named after name.
 func home(t *testing.T, name string) *config.Manager {
 	t.Helper()

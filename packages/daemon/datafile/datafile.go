@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"testing"
 	"time"
 
 	"filippo.io/age"
@@ -60,9 +61,6 @@ var hostSecrets = []string{"cloud.", "proxy."}
 
 // ErrPassword reports that the password does not open the file.
 var ErrPassword = errors.New("the password does not open this file")
-
-// scryptWorkFactor overrides age's default scrypt work factor when non-zero (set in tests only).
-var scryptWorkFactor int
 
 // Manifest says what a file is, and is its first entry.
 type Manifest struct {
@@ -149,8 +147,9 @@ func Export(ctx context.Context, w io.Writer, mgr *config.Manager, version, pass
 	if err != nil {
 		return m, err
 	}
-	if scryptWorkFactor > 0 {
-		recipient.SetWorkFactor(scryptWorkFactor)
+	// Keep production scrypt at age's default while avoiding ~1.5s/256MB per export in test binaries.
+	if testing.Testing() {
+		recipient.SetWorkFactor(10)
 	}
 	sealed, err := age.Encrypt(w, recipient)
 	if err != nil {
