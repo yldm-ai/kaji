@@ -84,7 +84,7 @@ func settingShown(cx *core.Scope, app *state.AppState, id string) bool {
 	switch id {
 	case "appearance.desktop-pet":
 		return pet.Available(cx)
-	case "appearance.theme", "appearance.workspace-tabs", "appearance.chat-width", "chat.display", "chat.outline":
+	case "appearance.theme", "appearance.tools", "appearance.workspace-tabs", "appearance.chat-width", "chat.display", "chat.outline":
 		// settingsBesideList leaves these out.
 		return false
 	case "general.launch-at-login":

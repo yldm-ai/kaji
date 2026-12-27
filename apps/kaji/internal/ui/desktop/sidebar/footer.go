@@ -58,10 +58,10 @@ func sidebarFooter(cx *core.Scope, app *state.AppState, onDismiss func(), withSt
 						return core.Style{Direction: core.Column}
 					},
 					Children: []core.Node{
-						navItem(cx, app, narrow, "nav-fleet", lucide.LayoutGrid, func() string { return locales.NavFleet(cx) }, "nav.fleet",
-							func() bool { return app.ActiveNav.Get() == state.NavFleet }, selectNav(state.NavFleet)),
-						navItem(cx, app, narrow, "nav-automations", lucide.Timer, func() string { return locales.NavAutomations(cx) }, "",
-							func() bool { return app.ActiveNav.Get() == state.NavAutomations }, selectNav(state.NavAutomations)),
+						shownTool(app, string(state.NavFleet), navItem(cx, app, narrow, "nav-fleet", lucide.LayoutGrid, func() string { return locales.NavFleet(cx) }, "nav.fleet",
+							func() bool { return app.ActiveNav.Get() == state.NavFleet }, selectNav(state.NavFleet))),
+						shownTool(app, string(state.NavAutomations), navItem(cx, app, narrow, "nav-automations", lucide.Timer, func() string { return locales.NavAutomations(cx) }, "",
+							func() bool { return app.ActiveNav.Get() == state.NavAutomations }, selectNav(state.NavAutomations))),
 						navItem(cx, app, narrow, "nav-settings", lucide.Settings, func() string { return locales.NavSettings(cx) }, "settings.open",
 							func() bool { return app.ActiveNav.Get() == state.NavSettings }, selectNav(state.NavSettings)),
 						moreMenu(cx, app, narrow, dismiss, false),
@@ -119,6 +119,11 @@ func navItem(cx *core.Scope, app *state.AppState, narrow func() bool, testID str
 	})
 }
 
+// shownTool is node while the user has not hidden tool.
+func shownTool(app *state.AppState, tool string, node core.Node) core.Node {
+	return core.Show{When: func() bool { return app.Shell.ToolShown(tool) }, Then: func(*core.Scope) core.Node { return node }}
+}
+
 // moreMenu is the footer's More: the destinations and host actions used less often.
 func moreMenu(cx *core.Scope, app *state.AppState, narrow func() bool, dismiss func(), hasProjectsButton bool) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -155,19 +160,21 @@ func moreMenu(cx *core.Scope, app *state.AppState, narrow func() bool, dismiss f
 			},
 		},
 		Children: []core.Node{
-			item("nav-projects", lucide.FolderGit2, func() string { return locales.NavProjects(cx) }, func() {
+			shownTool(app, string(state.NavProjects), item("nav-projects", lucide.FolderGit2, func() string { return locales.NavProjects(cx) }, func() {
 				app.ActiveNav.Set(state.NavProjects)
 				dismiss()
-			}),
-			item("nav-import-session", lucide.ClockFading, func() string { return locales.ImportSessionTitle(cx) }, func() { app.ImportSessionOpen.Set(true) }),
-			ui.MenuSeparator{},
+			})),
+			shownTool(app, state.ToolImportSession, item("nav-import-session", lucide.ClockFading, func() string { return locales.ImportSessionTitle(cx) }, func() { app.ImportSessionOpen.Set(true) })),
+			core.Show{When: func() bool {
+				return app.Shell.ToolShown(string(state.NavProjects)) || app.Shell.ToolShown(state.ToolImportSession)
+			}, Then: func(*core.Scope) core.Node { return ui.MenuSeparator{} }},
 			item("nav-more-pair", lucide.QrCode, func() string { return locales.HostPair(cx) }, func() { app.PairDialogOpen.Set(true) }),
 			item("nav-more-add-host", lucide.Server, func() string { return locales.HostAdd(cx) }, app.OpenAddHost),
-			item("nav-more-remote-desktop", lucide.Monitor, func() string { return locales.NavRemoteDesktop(cx) }, app.RemoteDesktop.Show),
+			shownTool(app, state.ToolRemoteDesktop, item("nav-more-remote-desktop", lucide.Monitor, func() string { return locales.NavRemoteDesktop(cx) }, app.RemoteDesktop.Show)),
 		},
 	}
 	if app.Cloudflare != nil {
-		menu.Children = append(menu.Children, item("nav-more-cloudflare", lucide.Cloud, func() string { return "Cloudflare" }, app.Cloudflare.Show))
+		menu.Children = append(menu.Children, shownTool(app, state.ToolCloudflare, item("nav-more-cloudflare", lucide.Cloud, func() string { return "Cloudflare" }, app.Cloudflare.Show)))
 	}
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		if narrow() {

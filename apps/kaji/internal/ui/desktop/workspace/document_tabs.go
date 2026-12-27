@@ -122,22 +122,29 @@ func newDocumentMenu(cx *core.Scope, app *state.AppState) core.Node {
 	items = append(items, core.Show{When: func() bool { return app.ActivePane.Get() != state.PaneChat }, Then: func(cx *core.Scope) core.Node {
 		return motion.MenuItem{TestID: "ws-more-pane-chat", TextFunc: func() string { return locales.PaneChat(cx) }, Icon: lucide.MessageSquare, Shortcut: app.Shell.ShortcutCombo("pane.chat"), OnSelect: func() { open.Set(false); app.OpenPane(state.PaneChat) }}
 	}})
+	shown := func(k state.PaneKind) func() bool {
+		return func() bool { return app.Shell.ToolShown(state.PaneTool(k)) }
+	}
 	for _, k := range []state.PaneKind{state.PaneDesign, state.PaneDiff, state.PaneGit, state.PaneEditor, state.PaneTerminal, state.PaneBrowser, state.PaneScripts} {
 		if k == state.PaneEditor {
-			items = append(items, ui.MenuSeparator{})
+			items = append(items, core.Show{When: func() bool {
+				return shown(state.PaneEditor)() || shown(state.PaneTerminal)() || shown(state.PaneBrowser)() || shown(state.PaneScripts)() || shown(state.PaneRepository)() || shown(state.PaneDeploy)()
+			}, Then: func(*core.Scope) core.Node { return ui.MenuSeparator{} }})
 		}
 		icon, _ := shellkit.PaneMeta(cx, k)
-		items = append(items, motion.MenuItem{
-			TestID: "ws-more-pane-" + string(k), TextFunc: documentLabel(cx, app, k), Icon: icon,
-			Shortcut: app.Shell.ShortcutCombo("pane." + string(k)), Checked: func() bool { return app.ActivePane.Get() == k },
-			OnSelect: func() { open.Set(false); app.OpenPane(k) },
-		})
+		items = append(items, core.Show{When: shown(k), Then: func(cx *core.Scope) core.Node {
+			return motion.MenuItem{
+				TestID: "ws-more-pane-" + string(k), TextFunc: documentLabel(cx, app, k), Icon: icon,
+				Shortcut: app.Shell.ShortcutCombo("pane." + string(k)), Checked: func() bool { return app.ActivePane.Get() == k },
+				OnSelect: func() { open.Set(false); app.OpenPane(k) },
+			}
+		}})
 	}
-	items = append(items, core.Show{When: app.RepositoryPaneAvailable, Then: func(cx *core.Scope) core.Node {
+	items = append(items, core.Show{When: func() bool { return shown(state.PaneRepository)() && app.RepositoryPaneAvailable() }, Then: func(cx *core.Scope) core.Node {
 		icon, label := shellkit.PaneMeta(cx, state.PaneRepository)
 		return motion.MenuItem{TestID: "ws-more-pane-repository", TextFunc: label, Icon: icon, Shortcut: app.Shell.ShortcutCombo("pane.repository"), Checked: func() bool { return app.ActivePane.Get() == state.PaneRepository }, OnSelect: func() { open.Set(false); app.OpenPane(state.PaneRepository) }}
 	}})
-	items = append(items, core.Show{When: app.DeployPaneAvailable, Then: func(cx *core.Scope) core.Node {
+	items = append(items, core.Show{When: func() bool { return shown(state.PaneDeploy)() && app.DeployPaneAvailable() }, Then: func(cx *core.Scope) core.Node {
 		icon, label := shellkit.PaneMeta(cx, state.PaneDeploy)
 		return motion.MenuItem{TestID: "ws-more-pane-deploy", TextFunc: label, Icon: icon, Shortcut: app.Shell.ShortcutCombo("pane.deploy"), Checked: func() bool { return app.ActivePane.Get() == state.PaneDeploy }, OnSelect: func() { open.Set(false); app.OpenPane(state.PaneDeploy) }}
 	}})

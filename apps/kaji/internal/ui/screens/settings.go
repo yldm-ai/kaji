@@ -878,6 +878,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 			core.Show{When: func() bool { return pet.Available(cx) }, Then: func(cx *core.Scope) core.Node {
 				return settingItem(cx, app, "appearance.desktop-pet", petSetting(cx, app))
 			}},
+			settingsBesideList(cx, settingItem(cx, app, "appearance.tools", toolsSetting(cx, app))),
 			settingsBesideList(cx, settingItem(cx, app, "appearance.workspace-tabs", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsShowWorkspaceTabs(cx) },
 				Control: motion.Switch{

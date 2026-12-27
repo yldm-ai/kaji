@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -48,6 +49,10 @@ func ToolStripe(cx *core.Scope, app *state.AppState) core.Node {
 			}},
 		},
 	}
+	// A hidden tool that is open shows where the user is, until it is left.
+	unless := func(tool string, open func() bool, node core.Node) core.Node {
+		return core.Show{When: func() bool { return sh.ToolShown(tool) || open() }, Then: func(*core.Scope) core.Node { return node }}
+	}
 	destination := func(id string, icon func() *core.SVG, name func(*core.Scope) string, nav state.NavSection, shortcut string) core.Node {
 		label := func() string { return name(cx) }
 		tip := label
@@ -76,9 +81,12 @@ func ToolStripe(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return lucide.Gamepad2()
 	}
-	return core.View{
+	place := func(id string, icon func() *core.SVG, name func(*core.Scope) string, nav state.NavSection, shortcut string) core.Node {
+		return unless(string(nav), func() bool { return app.ActiveNav.Get() == nav }, destination(id, icon, name, nav, shortcut))
+	}
+	stripe := core.View{
 		TestID: "tool-stripe",
-		Style:  core.Style{Width: core.Pt(45), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 0), Borders: core.Edges{Right: 1}, Gap: 4},
+		Style:  core.Style{Width: core.Pt(45), FlexGrow: 1, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 0), Borders: core.Edges{Right: 1}, Gap: 4},
 		StyleFunc: func() core.Style {
 			return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Right: colors.Border()}}
 		},
@@ -94,26 +102,27 @@ func ToolStripe(cx *core.Scope, app *state.AppState) core.Node {
 								OnPress: func() { app.CommandOpen.Set(true) },
 							},
 							core.View{Style: core.Style{Width: core.Pt(23), Height: core.Pt(1), Margin: core.Symmetric(4, 0)}, StyleFunc: func() core.Style { return core.Style{Background: colors.Line()} }},
-							destination("rail-projects", lucide.BookOpen, locales.NavProjects, state.NavProjects, ""),
-							destination("nav-studio", studioIcon, locales.NavStudio, state.NavStudio, ""),
-							destination("nav-fleet", lucide.Telescope, locales.NavFleet, state.NavFleet, "nav.fleet"),
-							destination("rail-bots", lucide.Crown, locales.BotsSectionTitle, state.NavBotHub, ""),
-							destination("nav-automations", lucide.Timer, locales.NavAutomations, state.NavAutomations, ""),
+							place("rail-projects", lucide.BookOpen, locales.NavProjects, state.NavProjects, ""),
+							place("nav-studio", studioIcon, locales.NavStudio, state.NavStudio, ""),
+							place("nav-fleet", lucide.Telescope, locales.NavFleet, state.NavFleet, "nav.fleet"),
+							place("rail-bots", lucide.Crown, locales.BotsSectionTitle, state.NavBotHub, ""),
+							place("nav-automations", lucide.Timer, locales.NavAutomations, state.NavAutomations, ""),
 							moreMenu(cx, app, func() bool { return true }, func() {}, true),
 						}},
 				}},
-			core.Show{When: app.DockAvailable, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: func() bool { return app.DockAvailable() && (sh.ToolShown(state.ToolTerminalDock) || app.DockVisible()) }, Then: func(cx *core.Scope) core.Node {
 				return motion.IconButton{
 					TestID: "rail-terminal", Icon: lucide.SquareTerminal, Size: 34, IconSize: 18,
 					LabelFunc: func() string { return locales.TerminalToolWindow(cx) }, Tooltip: shortcuts.Tooltip(cx, app, "terminal.dock"), Selected: app.DockVisible,
 					OnPress: func() { sh.ToggleTerminalDock() },
 				}
 			}},
-			motion.IconButton{
+			unless(state.ToolFocusMode, sh.FocusMode.Get, motion.IconButton{
 				TestID: "rail-focus", Icon: lucide.Maximize, Size: 34, IconSize: 18,
 				LabelFunc: func() string { return locales.ShellFocusMode(cx) }, Tooltip: shortcuts.Tooltip(cx, app, "view.toggle.focus"),
 				Selected: sh.FocusMode.Get, OnPress: sh.ToggleFocusMode,
-			},
+			}),
 			destination("nav-settings", lucide.Radio, locales.NavSettings, state.NavSettings, "settings.open"),
 		}}
+	return ui.ContextMenu{TestID: "tool-stripe-menu", Style: core.Style{FlexShrink: core.NoShrink}, Trigger: stripe, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node { return core.Group(shellkit.ToolChecks(cx, app)) })}}
 }

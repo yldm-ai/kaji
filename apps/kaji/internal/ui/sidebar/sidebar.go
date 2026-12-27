@@ -140,7 +140,7 @@ func RowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 		core.Show{When: active, Then: func(cx *core.Scope) core.Node {
 			var panes []core.Node
 			for _, k := range shellkit.WorkspacePanes {
-				if !app.HasPane(k) {
+				if !app.HasPane(k) || !sh.ToolShown(state.PaneTool(k)) {
 					continue
 				}
 				icon, label := shellkit.PaneMeta(cx, k)

@@ -276,6 +276,7 @@ var Parameters = map[string][]string{
 	"SidebarUnmerged":                   {"count", "base"},
 	"TerminalImported":                  {"app"},
 	"TerminalImportFailed":              {"app", "error_"},
+	"SettingsToolsHidden":               {"count"},
 	"SettingsEnterToSendOffDetail":      {"key"},
 	"SettingsProviderCustomInvalid":     {"error_"},
 	"SettingsProviderPathSaved":         {"name"},
@@ -969,6 +970,7 @@ type Translation struct {
 	SidebarUnmerged                   func(count int, base string) string
 	TerminalImported                  func(app string) string
 	TerminalImportFailed              func(app string, error_ string) string
+	SettingsToolsHidden               func(count string) string
 	SettingsEnterToSendOffDetail      func(key string) string
 	SettingsProviderCustomInvalid     func(error_ string) string
 	SettingsProviderPathSaved         func(name string) string
@@ -1931,6 +1933,8 @@ const (
 	textTerminalContrastOff
 	textTerminalImport
 	textTerminalImportDetail
+	textSettingsTools
+	textSettingsToolsAll
 	textSettingsShowWorkspaceTabs
 	textSettingsTranslateReplies
 	textSettingsTranslateRepliesDetail
@@ -6063,6 +6067,8 @@ var keyOfText = [numTexts]string{
 	"terminalContrastOff",
 	"terminalImport",
 	"terminalImportDetail",
+	"settingsTools",
+	"settingsToolsAll",
 	"settingsShowWorkspaceTabs",
 	"settingsTranslateReplies",
 	"settingsTranslateRepliesDetail",
@@ -10193,6 +10199,8 @@ Minimum contrast
 As programs choose
 Import from another terminal
 Takes its font, cursor and, from Ghostty, its theme
+Tools to show
+All
 Workspace tabs
 Translate replies
 The reply that ends a turn shows in the language of the app, the original one press away. Each translation uses the metadata model.
@@ -14323,6 +14331,8 @@ Kaji
 プログラムのまま
 ほかのターミナルから読み込む
 フォントとカーソル、Ghostty ではテーマも読み込みます
+表示するツール
+すべて
 ワークスペースのタブ
 返信を翻訳
 ターンを締めくくる返信をアプリの言語で表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。
@@ -18453,6 +18463,8 @@ Kaji
 保持程序的颜色
 从其他终端导入
 导入字体和光标；Ghostty 还会导入配色
+显示的工具
+全部
 工作区标签行
 翻译回复
 每轮结束时的回复以应用的语言显示，点一下即可查看原文。每次翻译都会使用元数据生成的模型。
@@ -22384,6 +22396,7 @@ func init() {
 		i18n.MessageSpec{Key: "sidebarUnmerged", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}, {Name: "base", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "terminalImported", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "terminalImportFailed", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "settingsToolsHidden", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsEnterToSendOffDetail", Params: []i18n.Param{{Name: "key", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsProviderCustomInvalid", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsProviderPathSaved", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -23305,6 +23318,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.TerminalImportFailed != nil {
 		s.TerminalImportFailed = t.TerminalImportFailed
+	}
+	if t.SettingsToolsHidden != nil {
+		s.SettingsToolsHidden = t.SettingsToolsHidden
 	}
 	if t.SettingsEnterToSendOffDetail != nil {
 		s.SettingsEnterToSendOffDetail = t.SettingsEnterToSendOffDetail
@@ -33034,6 +33050,67 @@ func (msgs Messages) TerminalImportFailed(app string, error_ string) string {
 			return app + " から読み込めませんでした: " + error_
 		case "zh-Hans":
 			return "无法从 " + app + " 导入：" + error_
+		}
+	}
+}
+
+// SettingsTools says "Tools to show"
+// in the language the app shows under cx.
+func SettingsTools(cx *core.Scope) string { return textFor(cx, textSettingsTools) }
+
+// SettingsTools is the package's SettingsTools in the language of msgs.
+func (msgs Messages) SettingsTools() string { return msgs.text(textSettingsTools) }
+
+// SettingsToolsAll says "All"
+// in the language the app shows under cx.
+func SettingsToolsAll(cx *core.Scope) string { return textFor(cx, textSettingsToolsAll) }
+
+// SettingsToolsAll is the package's SettingsToolsAll in the language of msgs.
+func (msgs Messages) SettingsToolsAll() string { return msgs.text(textSettingsToolsAll) }
+
+// SettingsToolsHidden says "{count} hidden"
+// in the language the app shows under cx.
+func SettingsToolsHidden(cx *core.Scope, count string) string {
+	return For(cx).SettingsToolsHidden(count)
+}
+
+// SettingsToolsHidden is the package's SettingsToolsHidden in the language of msgs.
+func (msgs Messages) SettingsToolsHidden(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsToolsHidden(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsToolsHidden", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SettingsToolsHidden; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsToolsHidden", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SettingsToolsHidden; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " hidden"
+		case "ja":
+			return count + " 件を非表示"
+		case "zh-Hans":
+			return "已隐藏 " + count + " 项"
 		}
 	}
 }

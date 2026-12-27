@@ -317,6 +317,7 @@ func TestKajiQuickTask(t *testing.T)                    { navigation.QuickTask(t
 func TestKajiWindowPicture(t *testing.T)                { navigation.WindowPicture(t) }
 func TestKajiHomeCompact(t *testing.T)                  { navigation.HomeCompact(t) }
 func TestKajiNavConsolidation(t *testing.T)             { navigation.NavConsolidation(t) }
+func TestKajiHideTools(t *testing.T)                    { navigation.HideTools(t) }
 func TestKajiOpenAttention(t *testing.T)                { navigation.OpenAttention(t) }
 func TestKajiBackGestureKeepsSessionRunningOnPhone(t *testing.T) {
 	navigation.BackGestureKeepsSessionRunningOnPhone(t)

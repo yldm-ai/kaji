@@ -981,6 +981,12 @@ terminalImported:
   message: "Imported the look of {app}"
 terminalImportFailed:
   message: "Could not import from {app}: {error}"
+settingsTools:
+  message: "Tools to show"
+settingsToolsAll:
+  message: "All"
+settingsToolsHidden:
+  message: "{count} hidden"
 settingsShowWorkspaceTabs:
   message: "Workspace tabs"
 settingsTranslateReplies:
