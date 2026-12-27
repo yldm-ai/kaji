@@ -19,7 +19,7 @@ chmod +x "$dir/bin/gh"
 mac=(kaji-0.1.1.20-macos-arm64.dmg kaji-0.1.1.20-macos-arm64.dmg.sha256 appcast-macos_arm64.xml appcast-macos_arm64.xml.sha256 install.sh)
 windows=(kaji-0.1.1.20-windows-x64-setup.exe kaji-0.1.1.20-windows-x64-setup.exe.sha256 appcast-windows_x64.xml appcast-windows_x64.xml.sha256 install.ps1 kaji-cli-windows-amd64.exe)
 list=(nsgo-update.yaml nsgo-update.yaml.sha256)
-for file in "${mac[@]}" "${windows[@]}" "${list[@]}" kaji-backend.yaml kaji-cli-darwin-arm64 kaji-cli-linux-amd64; do echo old > "$LATEST/$file"; done
+for file in "${mac[@]}" "${windows[@]}" "${list[@]}" kaji-studio-0.1.0.100-macos-arm64.dmg kaji-backend.yaml kaji-cli-darwin-arm64 kaji-cli-linux-amd64; do echo old > "$LATEST/$file"; done
 
 # expect NAME TARGETS OUTPUT FILE...: with a list built now, the folder gets exactly these files.
 expect() {
@@ -41,7 +41,8 @@ fi
 
 # With a cache, files that did not change are not downloaded again, those that did are, and old ones go.
 export CARRY_CACHE="$dir/cache"
-for file in "$LATEST"/kaji-*; do echo "$file" > "$file"; done
+# Each file has contents of its own, since the cache keeps equal ones once.
+for file in "$LATEST"/*; do echo "$file" > "$file"; done
 "$script" '' "$dir/first" >/dev/null
 count=$(ls "$CARRY_CACHE" | wc -l)
 SOURCE=/nowhere "$script" '' "$dir/second" >/dev/null

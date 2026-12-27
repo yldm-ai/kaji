@@ -26,7 +26,7 @@ func NewControlCmd() *cobra.Command {
 		Short: "Follow the sessions of all connected hosts from one control center",
 		Long:  "A control center is a daemon that follows the sessions and the machines of its connected hosts (kaji hub), keeps a register of the tasks given out, and reports to a webhook: what matters at once, and a digest from time to time. Make a daemon one with kaji daemon config set control_center.enabled true and control_center.webhook_url. Hosts need no configuration, and where work runs stays as it is.",
 	}
-	cmd.AddCommand(newControlStatusCmd(), newControlSessionsCmd(), newControlRegisterCmd(), newControlDigestCmd(), newControlTestCmd(), newControlLinkCmd())
+	cmd.AddCommand(newControlStatusCmd(), newControlSessionsCmd(), newControlRegisterCmd(), newControlDigestCmd(), newControlTestCmd(), newControlReceiveCmd(), newControlLinkCmd())
 	return cmd
 }
 

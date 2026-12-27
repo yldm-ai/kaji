@@ -1,8 +1,11 @@
 package state
 
 import (
+	"slices"
 	"testing"
+	"unsafe"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -50,4 +53,70 @@ func TestAnchorReviewNotesFollowsShownDiff(t *testing.T) {
 	if notes[0].StartLine != 0 || notes[2].Outdated {
 		t.Fatal("input notes changed")
 	}
+}
+
+func TestReviewNotesStateAnchoredIncrementalParity(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	defer cx.Dispose()
+	s := NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1/ws", SkipFirstRun: true})
+	s.SelectedWorkspaceID.Set("ws-1")
+	notes := []protocol.ReviewNote{
+		{ID: "n1", WorkspaceID: "ws-1", File: "a.go", StartLine: 0, EndLine: 0, AnchorText: "func alpha()"},
+		{ID: "n2", WorkspaceID: "ws-1", File: "b.go", StartLine: 1, EndLine: 1, AnchorText: "func beta()"},
+		{ID: "n3", WorkspaceID: "ws-1", File: "a.go", StartLine: 0, EndLine: 0, Side: protocol.ReviewNoteSideOld, AnchorText: "func oldAlpha()"},
+		{ID: "n4", WorkspaceID: "ws-1", File: "c.go", StartLine: 4, EndLine: 4, AnchorText: "func gamma()"},
+	}
+	s.ReviewNotes.apply(protocol.ReviewNotesUpdate{WorkspaceID: "ws-1", Notes: notes})
+
+	assertMatches := func(step string, files []protocol.CheckoutDiffFile) []protocol.ReviewNote {
+		t.Helper()
+		s.DiffFiles.Set(files)
+		got := s.ReviewNotes.Anchored()
+		want := AnchorReviewNotes(notes, files)
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s:\ngot  %+v\nwant %+v", step, got, want)
+		}
+		return got
+	}
+
+	// Step 1: initial anchor across a.go and b.go (c.go absent).
+	files1 := []protocol.CheckoutDiffFile{
+		{Path: "a.go", OldContent: "pkg\nfunc oldAlpha()\n", NewContent: "pkg\nfunc alpha()\n"},
+		{Path: "b.go", NewContent: "pkg\nfunc beta()\n"},
+	}
+	a1 := assertMatches("initial", files1)
+
+	// Step 2: edit a.go in a way that does NOT move anchors -> must reuse slice with zero new allocation.
+	files2 := []protocol.CheckoutDiffFile{
+		{Path: "a.go", OldContent: "pkg\nfunc oldAlpha()\n", NewContent: "pkg\nfunc alpha()\n// trailing comment\n"},
+		{Path: "b.go", NewContent: "pkg\nfunc beta()\n"},
+	}
+	a2 := assertMatches("content-change-same-lines", files2)
+	if unsafe.SliceData(a1) != unsafe.SliceData(a2) {
+		t.Fatalf("expected prevAnchored slice reuse when re-anchored notes are unchanged")
+	}
+
+	// Step 3: edit only a.go to shift alpha() down by 2 lines while b.go stays untouched.
+	files3 := []protocol.CheckoutDiffFile{
+		{Path: "a.go", OldContent: "pkg\nfunc oldAlpha()\n", NewContent: "pkg\n\n\nfunc alpha()\n"},
+		{Path: "b.go", NewContent: "pkg\nfunc beta()\n"},
+	}
+	a3 := assertMatches("single-file-shift", files3)
+	if a3[0].StartLine != 3 || a3[1].StartLine != 1 {
+		t.Fatalf("unexpected lines after shift: %+v", a3)
+	}
+
+	// Step 4: a.go becomes deferred and c.go appears with gamma() on line 2.
+	files4 := []protocol.CheckoutDiffFile{
+		{Path: "a.go", Deferred: true},
+		{Path: "b.go", NewContent: "pkg\nfunc beta()\n"},
+		{Path: "c.go", NewContent: "pkg\n\nfunc gamma()\n"},
+	}
+	assertMatches("deferred-and-added-file", files4)
+
+	// Step 5: b.go disappears from diff -> reverts to daemon line.
+	files5 := []protocol.CheckoutDiffFile{
+		{Path: "c.go", NewContent: "pkg\n\nfunc gamma()\n"},
+	}
+	assertMatches("removed-file", files5)
 }

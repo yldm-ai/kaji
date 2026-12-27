@@ -4,6 +4,7 @@ package autoreview
 
 import (
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -75,6 +76,9 @@ type shellCheck struct {
 	verdict   Verdict
 	// readsOnly leaves out the commands that write in the workspace or run its code (see Reads).
 	readsOnly bool
+	// lowRisk also allows what only fetches, and testRoot the tests of the project in it, when it is not empty (see LowRisk).
+	lowRisk  bool
+	testRoot string
 	// naming collects what the commands do in names and reads instead of judging the programs (see CommandRules); everything around them is judged all the same.
 	naming       bool
 	names, reads []string
@@ -163,6 +167,9 @@ func (c *shellCheck) script(command string) {
 	if err != nil {
 		c.review(reasonUnparsed)
 		return
+	}
+	if c.lowRisk {
+		literalStatus(f)
 	}
 	if hasExpansion(f) {
 		c.review(reasonExpansion)
@@ -326,6 +333,7 @@ func (c *shellCheck) callArgs(args []string) {
 		c.cd(args[1:])
 	case name == "git":
 		c.git(args[1:])
+	case c.lowRisk && c.looks(name, args[1:]):
 	case c.readsOnly:
 		c.review(reasonNotAllowlisted)
 	case workspaceWriteBins[name]:
@@ -412,6 +420,9 @@ func (c *shellCheck) git(args []string) {
 			// A bare `git stash` stashes the working tree.
 			c.review(reasonGitWrite)
 		}
+		return
+	}
+	if c.lowRisk && gitFetches(sub, rest) {
 		return
 	}
 	c.review(reasonGitWrite)
@@ -554,8 +565,10 @@ func unsafeOption(name string, args []string) bool {
 		return hasAnyFlag(args, "-o")
 	case "date":
 		return hasAnyFlag(args, "-s", "--set")
+	case "jq":
+		return slices.ContainsFunc(args, readsEnviron)
 	case "yq":
-		return hasAnyFlag(args, "-i", "--inplace")
+		return hasAnyFlag(args, "-i", "--inplace") || slices.ContainsFunc(args, readsEnviron)
 	case "base64":
 		return hasAnyFlag(args, "-o", "--output")
 	case "uniq":
@@ -564,6 +577,9 @@ func unsafeOption(name string, args []string) bool {
 	}
 	return false
 }
+
+// readsEnviron reports a jq or yq program that may print the environment, API keys included.
+func readsEnviron(program string) bool { return strings.Contains(strings.ToLower(program), "env") }
 
 // stripWrappers removes leading commands that only run the rest of the line (time, command, nice, timeout), so the wrapped command is what gets classified.
 func stripWrappers(args []string) []string {

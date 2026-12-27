@@ -13,6 +13,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/daemon/cloud"
 	"github.com/yldm-ai/kaji/packages/daemon/nodecreds"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // credentialAccounts are the EveryAPI and GitHub accounts of the issuing daemon.
@@ -52,6 +53,7 @@ func (a *credentialAccounts) RemoveKey(_ context.Context, repo, title string) er
 func TestJoiningTheFleetBringsCredentialsAndLeavingEndsThem(t *testing.T) {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	accounts := &credentialAccounts{have: map[string]string{}}
+	recv := newReceiverBench(t)
 	homes := map[*fleetDaemon]string{}
 	all := make([]*fleetDaemon, 3)
 	for i := range all {
@@ -64,7 +66,7 @@ func TestJoiningTheFleetBringsCredentialsAndLeavingEndsThem(t *testing.T) {
 		}}
 		if i == 0 {
 			o.Tokens, o.DeployKeys = accounts, accounts
-			if err := os.WriteFile(filepath.Join(f.home, "config.yaml"), []byte("node_credentials:\n  enabled: true\n  repos: [acme/app]\n"), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(f.home, "config.yaml"), []byte("node_credentials:\n  enabled: true\n  repos: [acme/app]\ncontrol_center:\n  enabled: true\n  webhook_url: "+recv.url+"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -92,6 +94,19 @@ func TestJoiningTheFleetBringsCredentialsAndLeavingEndsThem(t *testing.T) {
 		}
 		return err == nil && list.Enabled && installed == 4
 	})
+	// told waits for the events about both credentials of the computer that joins.
+	told := func(typ string) {
+		t.Helper()
+		for _, what := range []string{"the EveryAPI token", "the deploy key for acme/app"} {
+			ev := recv.wait(typ+" for "+what, func(ev protocol.HookEvent) bool {
+				return ev.Type == typ && strings.HasPrefix(ev.Auth.Name, what+" of ") && strings.Contains(ev.Auth.ID, strings.TrimPrefix(joins.ServerID(), "kaji-"))
+			})
+			if ev.Auth.Kind != protocol.AuthNode || strings.Contains(strings.Join(recv.bodies(), ""), "sk-everyapi-") {
+				t.Errorf("event %+v", ev.Auth)
+			}
+		}
+	}
+	told(protocol.HookAuthIssued)
 	h, ok := member.host(t, joins)
 	if !ok {
 		t.Fatal("the member does not know the new computer")
@@ -100,6 +115,7 @@ func TestJoiningTheFleetBringsCredentialsAndLeavingEndsThem(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, 30*time.Second, "the end of the removed computer's credentials", func() bool { return accounts.count() == 2 })
+	told(protocol.HookAuthRevoked)
 	list, err := issuer.cl.NodeCredentials(t.Context())
 	if err != nil {
 		t.Fatal(err)
