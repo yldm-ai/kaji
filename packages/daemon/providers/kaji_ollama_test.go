@@ -3,6 +3,7 @@
 package providers
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo-agio/agent/builtin"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -205,7 +207,7 @@ func TestOllamaRefusalsReachTheAgent(t *testing.T) {
 // A turn that fills the context sums its own beginning up. What the summary covers stays away from the model in the rest of the turn, in the next turn and after a restart of the daemon, so no turn has to sum the same messages up again.
 func TestKajiAgentKeepsACompactionInsideATurn(t *testing.T) {
 	skipKajiShell(t)
-	const steps = 14
+	const steps = 8
 	var f *fakeOllama
 	summaries, step := 0, 0
 	f = newFakeOllama(t, 4096, 1<<20, 0, func(n int) []string {
@@ -218,7 +220,7 @@ func TestKajiAgentKeepsACompactionInsideATurn(t *testing.T) {
 		answer := map[string]any{"role": "assistant", "content": "Ready."}
 		if step < steps {
 			step++
-			command := fmt.Sprintf("echo step-%02d; head -c 9000 /dev/zero | tr '\\0' x", step)
+			command := fmt.Sprintf("echo step-%02d; head -c 16000 /dev/zero | tr '\\0' x", step)
 			answer = map[string]any{"role": "assistant", "content": "", "tool_calls": []any{map[string]any{"id": fmt.Sprintf("call_%d", step), "function": map[string]any{"index": 0, "name": "bash", "arguments": map[string]any{"command": command, "description": "Do a step"}}}}}
 		}
 		said, _ := json.Marshal(map[string]any{"model": "qwen3:8b", "message": answer, "done": false})
@@ -235,11 +237,13 @@ func TestKajiAgentKeepsACompactionInsideATurn(t *testing.T) {
 	}
 
 	home, cwd := t.TempDir(), t.TempDir()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
 	turn := func(prompt string, resume *protocol.SessionPersistenceHandle) *protocol.SessionPersistenceHandle {
 		t.Helper()
 		// Each turn has an agent of its own, as after a restart, that knows only what is on the disk.
 		p := NewKajiProvider(protocol.ProviderUserConf{Options: map[string]any{protocol.KajiAgentOptionBaseURL: f.URL + "/v1"}}, home)
-		res, err := p.RunTurn(kajiTestContext(t), TurnRequest{Cwd: cwd, Prompt: prompt, Model: "qwen3:8b", Mode: "full-access", Resume: resume, Background: noBackground{}, Options: p.conf.Options}, newRecordingSink())
+		res, err := p.RunTurn(ctx, TurnRequest{Cwd: cwd, Prompt: prompt, Model: "qwen3:8b", Mode: "full-access", Resume: resume, Background: noBackground{}, Options: p.conf.Options}, newRecordingSink())
 		if err != nil || res.LastText != "Ready." {
 			t.Fatalf("the turn ended with %q, %v", res.LastText, err)
 		}
