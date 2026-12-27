@@ -429,9 +429,26 @@ func AcceptBots(t *testing.T) {
 		c, ok := findHook(ctx)
 		return ok && c.Enabled != hook.Enabled
 	})
+	addCtx, addCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ana, err := cl.AddBotAccessRule(addCtx, protocol.BotAccessRule{BotID: prBot.ID, Source: protocol.BotConnectorTelegram, Principal: "7", DisplayName: "Ana"})
+	addCancel()
+	if err != nil {
+		t.Fatal(err)
+	}
 	app.Type("id:bot-access-principal", "U-TEAM-1")
 	app.Press("id:bot-access-add-btn")
 	app.WaitFor("id:bot-who-can-ask-section >> text:/U-TEAM-1/", 5*time.Second)
+	// Only a person with an ID of the chat service can get the switch.
+	if app.Find("id:bot-access-rule-decides-" + ana.ID).Props.Checked {
+		t.Fatal("a person can approve in chats from the start")
+	}
+	app.Press("id:bot-access-rule-decides-" + ana.ID)
+	acceptBotsWait(t, app, "Ana can approve in chats", func(ctx context.Context) bool {
+		rules, err := cl.ListBotAccessRules(ctx, prBot.ID)
+		return err == nil && len(rules) == 2 && !slices.ContainsFunc(rules, func(r protocol.BotAccessRule) bool {
+			return r.MayDecide != (r.ID == ana.ID) || app.Exists("id:bot-access-rule-decides-"+r.ID) != (r.ID == ana.ID)
+		})
+	})
 	app.Settle()
 	app.Screenshot("accept-bots/11-bot-access")
 	app.Press("id:bot-connector-delete-" + hook.ID)

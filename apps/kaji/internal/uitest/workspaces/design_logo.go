@@ -13,6 +13,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/desktop"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
@@ -105,11 +106,11 @@ func designLogo(t *testing.T, appearance string) {
 	app.WaitFor("id:logo-concept-Horizon", 3*time.Second)
 
 	// The pane fits a narrow window.
-	app.Resize(600, 900)
+	app.Resize(desktop.WindowLimits.MinWidth, 900)
 	app.WaitFor("text:Not exported: Android", 10*time.Second)
 	app.Settle()
 	for _, id := range []string{"logo-concept-Horizon", "logo-issues", "logo-place-sizes", "logo-place-dock", "logo-place-taskbar", "logo-place-android", "design-export", "design-implement"} {
-		if f := app.Find("id:" + id).WindowFrame(); f.Origin.X < 0 || f.Origin.X+f.Size.Width > 600 || f.Size.Width <= 0 {
+		if f := app.Find("id:" + id).WindowFrame(); f.Origin.X < 0 || f.Origin.X+f.Size.Width > desktop.WindowLimits.MinWidth || f.Size.Width <= 0 {
 			t.Errorf("%s leaves the window: %+v", id, f)
 		}
 	}

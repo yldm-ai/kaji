@@ -15,7 +15,7 @@ import (
 
 // SwarmCanvas watches a demo swarm paint: the canvas opens from the lead's chat while it works, shows its painters and leads to their chats.
 func SwarmCanvas(t *testing.T) {
-	app, d := fixture.StartTestApp(t, 1280, 820)
+	app, d := fixture.StartTestApp(t, 1920, 820)
 	app.WaitFor("id:welcome-start-demo", 10*time.Second)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
@@ -48,8 +48,8 @@ func SwarmCanvas(t *testing.T) {
 	app.WaitFor("id:ws-row-"+res.Workspace.ID, 15*time.Second)
 	app.Press("id:ws-row-" + res.Workspace.ID)
 	app.WaitFor("id:session-conversation", 5*time.Second)
-	app.WaitFor("id:station-canvas", 15*time.Second)
-	app.Press("id:station-canvas")
+	app.WaitFor("id:btn-canvas", 15*time.Second)
+	app.Press("id:btn-canvas")
 	app.WaitFor("id:canvas-picture", 5*time.Second)
 	app.WaitFor("id:canvas-painters", 10*time.Second)
 	time.Sleep(2500 * time.Millisecond)

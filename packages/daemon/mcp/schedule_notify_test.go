@@ -72,3 +72,26 @@ func TestScheduleToolsPreRunAndSilent(t *testing.T) {
 		t.Fatal("a pre-run timeout without a command should fail")
 	}
 }
+
+// Models and thinking levels belong to a provider, so another one starts on its own.
+func TestUpdateScheduleProvider(t *testing.T) {
+	srv, am, ops := newTestServer(t, protocol.DaemonConfig{})
+	ag, err := am.Create(protocol.CreateSessionRequest{WorkspaceID: "ws-1", Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := connect(t, srv, ag.ID)
+	for _, tc := range []struct{ provider, wantProvider, wantModel, wantThinking string }{
+		{"claude", "claude", "opus", "max"},
+		{"claude/haiku", "claude", "haiku", "max"},
+		{"codex", "codex", "", ""},
+		{"codex/gpt-5", "codex", "gpt-5", ""},
+	} {
+		ops.schedules = []protocol.Schedule{{ID: "sched-1", Prompt: "Report", Provider: "claude", Model: "opus", ThinkingOption: "max", EveryMs: 3600000}}
+		var got protocol.Schedule
+		call(t, cs, "update_schedule", map[string]any{"id": "sched-1", "provider": tc.provider}, &got)
+		if got.Provider != tc.wantProvider || got.Model != tc.wantModel || got.ThinkingOption != tc.wantThinking {
+			t.Errorf("%s: the schedule runs %q %q at %q", tc.provider, got.Provider, got.Model, got.ThinkingOption)
+		}
+	}
+}

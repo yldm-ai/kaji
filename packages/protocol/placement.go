@@ -1,7 +1,9 @@
 package protocol
 
 import (
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -24,6 +26,9 @@ const (
 	// MsgPlacementGiveUpReq ends the wait of a MsgPlacementPlaceReq whose sender does not wait any more, as the loss of its connection would.
 	MsgPlacementGiveUpReq  = "placement.give_up.request"
 	MsgPlacementGiveUpResp = "placement.give_up.response"
+	// MsgPlacementSetReq changes parts of the PlacementConfig of the daemon that answers with a PlacementChange, and returns the config after it.
+	MsgPlacementSetReq  = "placement.set.request"
+	MsgPlacementSetResp = "placement.set.response"
 )
 
 // Defaults of PlacementConfig.
@@ -59,6 +64,79 @@ type PlacementConfig struct {
 	Labels map[string]string `json:"labels" yaml:"labels,omitempty"`
 	// Taints, each key or key=value, keep off all placed work that does not tolerate them. Work a user starts here by choosing the host ignores them.
 	Taints []string `json:"taints" yaml:"taints,omitempty"`
+	// Role is what the machine does in its fleet: HostRoleControl, HostRoleWorker, or empty for both. It is sent when it is empty too, like Labels.
+	Role string `json:"role" yaml:"role,omitempty"`
+	// Standby has the machine take over as the control computer when that is gone and most of the fleet agrees.
+	Standby bool `json:"standby" yaml:"standby,omitempty"`
+}
+
+// Roles of a host. Which host is the control computer at the moment is a matter of the fleet, see FleetControl.
+const (
+	// HostRoleControl keeps all placed work off the host, whatever it tolerates.
+	HostRoleControl = "control"
+	// HostRoleWorker keeps the host from becoming the control computer by promotion or as a standby.
+	HostRoleWorker = "worker"
+)
+
+// ValidateHostRole checks the role and whether the host can be a standby with it.
+func ValidateHostRole(role string, standby bool) error {
+	switch role {
+	case "", HostRoleControl:
+	case HostRoleWorker:
+		if standby {
+			return errors.New("a host with the role worker cannot be a standby for the control computer")
+		}
+	default:
+		return fmt.Errorf("unknown role %q: use %s, %s or nothing for both", role, HostRoleControl, HostRoleWorker)
+	}
+	return nil
+}
+
+// PlacementChange changes parts of a PlacementConfig. What is nil or empty stays as it is.
+type PlacementChange struct {
+	Role *string `json:"role,omitempty"`
+	// Cordon is PlacementConfig.Disabled.
+	Cordon  *bool `json:"cordon,omitempty"`
+	Standby *bool `json:"standby,omitempty"`
+	// SetLabels adds labels or gives them another value, after RemoveLabels took away the ones with these keys.
+	SetLabels    map[string]string `json:"setLabels,omitempty"`
+	RemoveLabels []string          `json:"removeLabels,omitempty"`
+	// AddTaints come after RemoveTaints, which takes away a taint by "key=value", or all with a key by "key".
+	AddTaints    []string `json:"addTaints,omitempty"`
+	RemoveTaints []string `json:"removeTaints,omitempty"`
+}
+
+// Apply returns c with the change. The labels and taints of c are not written to.
+func (p PlacementChange) Apply(c PlacementConfig) (PlacementConfig, error) {
+	if p.Role != nil {
+		c.Role = *p.Role
+	}
+	if p.Cordon != nil {
+		c.Disabled = *p.Cordon
+	}
+	if p.Standby != nil {
+		c.Standby = *p.Standby
+	}
+	labels := maps.Clone(c.Labels)
+	for _, k := range p.RemoveLabels {
+		delete(labels, k)
+	}
+	if labels == nil && len(p.SetLabels) > 0 {
+		labels = map[string]string{}
+	}
+	maps.Copy(labels, p.SetLabels)
+	c.Labels = labels
+	taints := slices.DeleteFunc(slices.Clone(c.Taints), func(t string) bool {
+		key, _, _ := strings.Cut(t, "=")
+		return slices.Contains(p.RemoveTaints, t) || slices.Contains(p.RemoveTaints, key)
+	})
+	for _, t := range p.AddTaints {
+		if !slices.Contains(taints, t) {
+			taints = append(taints, t)
+		}
+	}
+	c.Taints = taints
+	return c, errors.Join(ValidateHostRole(c.Role, c.Standby), ValidateHostLabels(c.Labels), ValidateHostTaints(c.Taints))
 }
 
 // Effective is the config with its defaults filled in and its caps in range, for a machine with that many cores and bytes of memory.
@@ -176,18 +254,20 @@ func ParseHostTaints(list string) (taints []string, err error) {
 
 // Reasons why a host takes no automatically placed work.
 const (
-	PlacementOff      = "off"      // PlacementConfig.Disabled
-	PlacementDraining = "draining" // the daemon is about to be replaced
-	PlacementSessions = "sessions"
-	PlacementCPU      = "cpu"
-	PlacementMemory   = "memory"
-	PlacementDisk     = "disk"
-	PlacementNoSlot   = "no_slot" // below every cap, but one more session does not fit
-	PlacementOffline  = "offline"
-	PlacementOutdated = "outdated" // the daemon predates placement
-	PlacementNoAnswer = "no_answer"
-	PlacementNoAgents = "no_agents" // no provider is ready
-	PlacementNoGit    = "no_git"    // without git the host can neither clone a project nor make a worktree
+	PlacementOff = "off" // PlacementConfig.Disabled
+	// PlacementControlOnly is a host with HostRoleControl.
+	PlacementControlOnly = "control_only"
+	PlacementDraining    = "draining" // the daemon is about to be replaced
+	PlacementSessions    = "sessions"
+	PlacementCPU         = "cpu"
+	PlacementMemory      = "memory"
+	PlacementDisk        = "disk"
+	PlacementNoSlot      = "no_slot" // below every cap, but one more session does not fit
+	PlacementOffline     = "offline"
+	PlacementOutdated    = "outdated" // the daemon predates placement
+	PlacementNoAnswer    = "no_answer"
+	PlacementNoAgents    = "no_agents" // no provider is ready
+	PlacementNoGit       = "no_git"    // without git the host can neither clone a project nor make a worktree
 	// These depend on the work, so no host has them for all of it.
 	PlacementNoProject  = "no_project"
 	PlacementNoProvider = "no_provider"
@@ -196,6 +276,11 @@ const (
 	PlacementLabels     = "labels" // the host lacks a label the work needs
 	PlacementTaint      = "taint"  // the work does not tolerate a taint of the host
 )
+
+// PlacementClosed reports whether a user closed the host to placed work, which does not pass by itself.
+func PlacementClosed(reason string) bool {
+	return reason == PlacementOff || reason == PlacementControlOnly
+}
 
 // HostLoad is how busy a machine is, measured against its caps.
 type HostLoad struct {
@@ -352,6 +437,8 @@ func PlacementReasonText(reason string, load *HostLoad, rules HostRules) string 
 		return "has the taint " + detail + ", which the work does not tolerate"
 	case PlacementOff:
 		return "takes no automatic work (placement.disabled)"
+	case PlacementControlOnly:
+		return "is a control host and takes no placed work (placement.role)"
 	case PlacementDraining:
 		return "its daemon is being replaced"
 	case PlacementSessions:
@@ -430,7 +517,9 @@ func PlacementCapacity(hosts []PlacementHost) (running, slots, limit int) {
 			continue
 		}
 		running += h.Load.Running + h.Load.Reserved
-		limit += h.Load.Caps.MaxSessions
+		if !PlacementClosed(h.Reason) {
+			limit += h.Load.Caps.MaxSessions
+		}
 		if h.Reason == "" && h.Load.Slots != nil {
 			slots += *h.Load.Slots
 		}

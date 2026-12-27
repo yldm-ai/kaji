@@ -292,11 +292,12 @@ func (m *Manager) resumeAfterUsageLimit(sessionID, runID string, now bool) error
 	if lim := la.snap.UsageLimit; lim != nil && lim.RunID == runID {
 		mode = lim.Mode
 	}
+	stallMinutes := la.snap.TurnStallMinutes
 	la.mu.Unlock()
 	if mode == "" {
 		return fmt.Errorf("the usage limit of run %s is no longer current", runID)
 	}
-	req := protocol.SendSessionMessageRequest{SessionID: sessionID, Text: usageResumeContinuePrompt}
+	req := protocol.SendSessionMessageRequest{SessionID: sessionID, Text: usageResumeContinuePrompt, TurnStallMinutes: stallMinutes}
 	if mode == protocol.UsageResumeResend {
 		if text, attachments, ok := m.turnPrompt(sessionID, runID); ok {
 			req.Text, req.Attachments = text, attachments
