@@ -66,8 +66,17 @@ func (c *wsClient) viaLink() bool {
 
 // passToControl has the control computer answer sm and reports whether it did. Otherwise this daemon answers for itself.
 func (d *Daemon) passToControl(ctx context.Context, c *wsClient, sm protocol.SessionMessage, respType string) bool {
+	out, asked, err := d.askControl(ctx, c, sm)
+	if asked {
+		d.sendSessionReply(c, respType, sm.RequestID, out, err)
+	}
+	return asked
+}
+
+// askControl returns what the control computer answers sm, unless this daemon answers for itself.
+func (d *Daemon) askControl(ctx context.Context, c *wsClient, sm protocol.SessionMessage) (out json.RawMessage, asked bool, err error) {
 	if d.isControl() || c.viaLink() {
-		return false
+		return nil, false, nil
 	}
 	cli, h, err := d.controlLink()
 	if perms := c.permissions(); err == nil && !perms.isOwner() {
@@ -75,16 +84,14 @@ func (d *Daemon) passToControl(ctx context.Context, c *wsClient, sm protocol.Ses
 		cli, err = d.limitedSession(ctx, h, perms)
 	}
 	if err != nil {
-		return false
+		return nil, false, nil
 	}
 	var data any
 	if len(sm.Data) > 0 {
 		data = sm.Data
 	}
-	var out json.RawMessage
 	err = cli.Call(ctx, sm.Type, data, &out)
-	d.sendSessionReply(c, respType, sm.RequestID, out, err)
-	return true
+	return out, true, err
 }
 
 // errNotControl refuses what only the control computer does.
