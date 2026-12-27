@@ -4,6 +4,7 @@ import (
 	"image"
 	"math"
 	"math/rand"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,7 +27,7 @@ func surfaceMap(kind string) *scenemodel.Texture {
 }
 
 func buildSurfaceMap(kind string) *scenemodel.Texture {
-	const size = 512
+	const size = 256
 	img := image.NewRGBA(image.Rect(0, 0, size, size))
 	pix := img.Pix
 	stride := img.Stride
@@ -54,22 +55,22 @@ func buildSurfaceMap(kind string) *scenemodel.Texture {
 	case "woven":
 		for y := range size {
 			row := pix[y*stride:]
-			dy := absf(float32(y%128) - 64)
+			dy := absf(float32(y%64) - 32)
 			for x := range size {
 				_ = rng.Intn(10)
 				warp := x
-				if x/16%2 != 0 {
+				if x/8%2 != 0 {
 					warp = -x
 				}
 				value := 218 + rng.Intn(17)
 				if (y+warp)&3 < 2 {
 					value += 15
 				}
-				diamond := absf(float32(x%128)-64) + dy
-				if diamond < 44 || diamond > 84 {
+				diamond := absf(float32(x%64)-32) + dy
+				if diamond < 22 || diamond > 42 {
 					value -= 9
 				}
-				if absf(diamond-64) < 2 {
+				if absf(diamond-32) < 1.2 {
 					value -= 15
 				}
 				c := uint8(min(255, value))
@@ -82,17 +83,17 @@ func buildSurfaceMap(kind string) *scenemodel.Texture {
 			row := pix[y*stride:]
 			for x := range size {
 				_ = rng.Intn(10)
-				lane, u := x/128, x%128
+				lane, u := x/64, x%64
 				if lane%2 == 1 {
-					u = 127 - u
+					u = 63 - u
 				}
-				v := (y + 512 - u) % 512
-				board := float64(lane*16 + v/32)
-				grain := float64(v%32)*.97 + 3*math.Sin(float64(u)*.049+board) + 1.7*math.Sin(float64(u)*.13+board)
+				v := (y + 256 - u) % 256
+				board := float64(lane*16 + v/16)
+				grain := float64(v%16)*1.94 + 3*math.Sin(float64(u)*.098+board) + 1.7*math.Sin(float64(u)*.26+board)
 				value := 218 + int(12*math.Sin(board*7.7)+5*math.Sin(grain)+3*math.Sin(grain*2.5)) + rng.Intn(9)
-				if v%32 == 0 || u == 0 {
+				if v%16 == 0 || u == 0 {
 					value -= 45
-				} else if v%32 == 1 || u == 127 {
+				} else if v%16 == 1 || u == 63 {
 					value += 18
 				}
 				c := uint8(min(255, value))
@@ -103,14 +104,14 @@ func buildSurfaceMap(kind string) *scenemodel.Texture {
 	case "oak":
 		var sinX [size]float64
 		for x := range size {
-			sinX[x] = 2 * math.Sin(float64(x)*math.Pi/128)
+			sinX[x] = 2 * math.Sin(float64(x)*math.Pi/64)
 		}
 		for y := range size {
 			row := pix[y*stride:]
-			yTerm := float64(y) * .64
+			yTerm := float64(y) * 1.28
 			for x := range size {
 				_ = rng.Intn(10)
-				grain := yTerm + sinX[x] + math.Sin(float64(x+y)*math.Pi/32)
+				grain := yTerm + sinX[x] + math.Sin(float64(x+y)*math.Pi/16)
 				value := 225 + int(12*math.Sin(grain)+6*math.Sin(3*grain)) + rng.Intn(12)
 				c := uint8(min(255, value))
 				off := x * 4
@@ -120,21 +121,21 @@ func buildSurfaceMap(kind string) *scenemodel.Texture {
 	case "stone":
 		for y := range size {
 			row := pix[y*stride:]
-			v := float64(y) * math.Pi / 256
+			v := float64(y) * math.Pi / 128
 			sin4v := 3 * math.Sin(4*v)
-			yEdge := y % 256
+			yEdge := y % 128
 			for x := range size {
 				_ = rng.Intn(10)
-				u := float64(x) * math.Pi / 256
+				u := float64(x) * math.Pi / 128
 				seam := math.Sin(2*u + 3*v + .45*math.Sin(7*u-v) + .14*math.Sin(24*v+3*u))
 				value := 236 + rng.Intn(12) + int(5*math.Cos(u-2*v)+sin4v)
 				if math.Abs(seam) < .038 {
 					value -= 12
 				}
-				xEdge := x % 256
-				if xEdge < 2 || yEdge < 2 {
+				xEdge := x % 128
+				if xEdge == 0 || yEdge == 0 {
 					value = 197
-				} else if xEdge == 2 || yEdge == 2 {
+				} else if xEdge == 1 || yEdge == 1 {
 					value = 255
 				}
 				c := uint8(min(255, value))
@@ -160,32 +161,145 @@ func buildSurfaceMap(kind string) *scenemodel.Texture {
 	return tex
 }
 
-// finishSurfaces textures the office surfaces and programs its screens for a company type (companyLook), returning the display program cache that the station panels share.
-func finishSurfaces(scene *scenemodel.Built, company string) func(string) *scenemodel.Texture {
+// canonicalDisplayContent maps screen slots that render identical programs, status rows, and live feed scopes onto one shared texture.
+func canonicalDisplayContent(content string) string {
+	switch content {
+	case "ops", "security":
+		return "engineering"
+	case "support":
+		return "wall1"
+	case "product":
+		return "wall2"
+	}
+	return content
+}
+
+// finishSurfaces textures the office surfaces and programs its screens for a company type (companyLook), returning the display program cache and a parallel prewarmer for station panels.
+func finishSurfaces(scene *scenemodel.Built, company string) (func(string) *scenemodel.Texture, func([]string)) {
 	maps := map[string]*scenemodel.Texture{}
 	art := map[string]image.Image{}
-	for _, d := range scene.Drawables {
-		if (d.Object == "room_lobby" || d.Object == "room_marketing") && (strings.HasPrefix(d.Node.Name, "guide-") || strings.HasPrefix(d.Node.Name, "party-") || d.Node.Name == "harbor") {
-			for _, p := range d.Parts {
-				if t := p.Material.BaseColorTexture; t != nil && t.Image != nil {
-					art[d.Node.Name] = t.Image
-					if packed, ok := t.Image.(*render3d.EncodedImage); ok {
-						// The screens draw it many times.
-						if img, err := packed.Decode(); err == nil {
-							art[d.Node.Name] = img
-						}
+	if gameKind(company) {
+		type artJob struct {
+			name   string
+			img    image.Image
+			packed *render3d.EncodedImage
+		}
+		var jobs []artJob
+		seenArt := map[string]bool{}
+		for _, d := range scene.Drawables {
+			if (d.Object == "room_lobby" || d.Object == "room_marketing") && (strings.HasPrefix(d.Node.Name, "guide-") || strings.HasPrefix(d.Node.Name, "party-") || d.Node.Name == "harbor") {
+				for _, p := range d.Parts {
+					if t := p.Material.BaseColorTexture; t != nil && t.Image != nil && !seenArt[d.Node.Name] {
+						seenArt[d.Node.Name] = true
+						packed, _ := t.Image.(*render3d.EncodedImage)
+						jobs = append(jobs, artJob{name: d.Node.Name, img: t.Image, packed: packed})
 					}
 				}
 			}
 		}
+		if len(jobs) > 1 {
+			workers := min(len(jobs), runtime.GOMAXPROCS(0))
+			work := make(chan int, len(jobs))
+			for i := range jobs {
+				work <- i
+			}
+			close(work)
+			var wg sync.WaitGroup
+			wg.Add(workers)
+			for range workers {
+				go func() {
+					defer wg.Done()
+					for idx := range work {
+						if jobs[idx].packed != nil {
+							if img, err := jobs[idx].packed.Decode(); err == nil {
+								jobs[idx].img = img
+							}
+						}
+					}
+				}()
+			}
+			wg.Wait()
+		} else if len(jobs) == 1 && jobs[0].packed != nil {
+			if img, err := jobs[0].packed.Decode(); err == nil {
+				jobs[0].img = img
+			}
+		}
+		for _, j := range jobs {
+			art[j.name] = j.img
+		}
 	}
+
+	prewarmDisplays := func(contents []string) {
+		var missing []string
+		seen := map[string]bool{}
+		for _, raw := range contents {
+			c := canonicalDisplayContent(raw)
+			key := "display-" + c
+			if maps[key] != nil || seen[c] {
+				continue
+			}
+			seen[c] = true
+			missing = append(missing, c)
+		}
+		if len(missing) == 0 {
+			return
+		}
+		results := make([]*scenemodel.Texture, len(missing))
+		workers := min(len(missing), runtime.GOMAXPROCS(0))
+		if workers <= 1 {
+			for i, c := range missing {
+				results[i] = workstationDisplay(company, c, art)
+			}
+		} else {
+			work := make(chan int, len(missing))
+			for i := range missing {
+				work <- i
+			}
+			close(work)
+			var wg sync.WaitGroup
+			wg.Add(workers)
+			for range workers {
+				go func() {
+					defer wg.Done()
+					for idx := range work {
+						results[idx] = workstationDisplay(company, missing[idx], art)
+					}
+				}()
+			}
+			wg.Wait()
+		}
+		for i, c := range missing {
+			maps["display-"+c] = results[i]
+		}
+	}
+
 	display := func(content string) *scenemodel.Texture {
+		content = canonicalDisplayContent(content)
 		key := "display-" + content
 		if maps[key] == nil {
 			maps[key] = workstationDisplay(company, content, art)
 		}
 		return maps[key]
 	}
+
+	type pendingDisplay struct {
+		part    *scenemodel.Part
+		content string
+	}
+	type pendingPoster struct {
+		part *scenemodel.Part
+		key  string
+		room string
+		node string
+	}
+	type screenMesh struct {
+		meshID uint32
+		uvs    []math3d.Vec2
+	}
+	var pendingDisplays []pendingDisplay
+	var pendingDisplayContents []string
+	var pendingPosters []pendingPoster
+	screenMeshes := make(map[uint32]screenMesh, 16)
 	wallPanels := map[string]int{}
 	const (
 		flagChecked uint8 = 1 << iota
@@ -285,34 +399,40 @@ func finishSurfaces(scene *scenemodel.Built, company string) func(string) *scene
 					content = "device"
 				}
 			}
-			// Monitors share glTF geometry across rooms but each program owns its material and UVs.
-			splitSurface(scene, p)
-			kind = "display-" + content
-			display(content)
-
+			content = canonicalDisplayContent(content)
+			// Screen meshes can be atlas-mapped or unwrapped at different rotations.
+			// Identical monitor geometries across rooms share one UV-remapped GPU mesh slot while keeping independent materials.
+			origMeshID := p.MeshID
+			if cached, ok := screenMeshes[origMeshID]; ok {
+				splitMaterialWithMesh(scene, p, cached.meshID)
+				p.Mesh.UVs = cached.uvs
+			} else {
+				if board {
+					screenBounds = p.Mesh.Bounds()
+				}
+				span := screenBounds.Size()
+				if span.X <= 0 || span.Y <= 0 {
+					return
+				}
+				uvs := make([]math3d.Vec2, len(p.Mesh.Positions))
+				for j, pos := range p.Mesh.Positions {
+					uvs[j] = math3d.Vec2{X: (pos.X - screenBounds.Min.X) / span.X, Y: 1 - (pos.Y-screenBounds.Min.Y)/span.Y}
+				}
+				splitSurface(scene, p)
+				p.Mesh.UVs = uvs
+				screenMeshes[origMeshID] = screenMesh{meshID: p.MeshID, uvs: uvs}
+			}
 			m.BaseColor = linearTint(0xffffff)
 			m.Emissive = vec{}
 			m.Unlit = true
-			// Screen meshes can be atlas-mapped or unwrapped at different rotations.
-			if board {
-				screenBounds = p.Mesh.Bounds()
-			}
-			span := screenBounds.Size()
-			if span.X <= 0 || span.Y <= 0 {
-				return
-			}
-			p.Mesh.UVs = make([]math3d.Vec2, len(p.Mesh.Positions))
-			for j, pos := range p.Mesh.Positions {
-				p.Mesh.UVs[j] = math3d.Vec2{X: (pos.X - screenBounds.Min.X) / span.X, Y: 1 - (pos.Y-screenBounds.Min.Y)/span.Y}
-			}
+			pendingDisplays = append(pendingDisplays, pendingDisplay{part: p, content: content})
+			pendingDisplayContents = append(pendingDisplayContents, content)
+			return
 		case !gameKind(company) && strings.HasPrefix(d.Object, "room_") && characterArt(d.Node.Name) && m.BaseColorTexture != nil:
 			// Another company type hangs its own posters in the game studio's character art frames, keeping each frame's shape.
-			splitSurface(scene, p)
+			splitMaterial(scene, p)
 			key := "poster-" + room + "-" + d.Node.Name
-			if maps[key] == nil {
-				maps[key] = companyPoster(company, room, d.Node.Name)
-			}
-			m.BaseColorTexture = maps[key]
+			pendingPosters = append(pendingPosters, pendingPoster{part: p, key: key, room: room, node: d.Node.Name})
 			return
 		case m.BaseColorTexture != nil:
 			return
@@ -332,7 +452,8 @@ func finishSurfaces(scene *scenemodel.Built, company string) func(string) *scene
 		if kind == "" {
 			return
 		}
-		if len(p.Mesh.UVs) == 0 {
+		synthesizedUV := len(p.Mesh.UVs) == 0
+		if synthesizedUV {
 			p.Mesh.UVs = make([]math3d.Vec2, len(p.Mesh.Positions))
 			for k, v := range p.Mesh.Positions {
 				normal := p.Mesh.Normals[k]
@@ -348,7 +469,11 @@ func finishSurfaces(scene *scenemodel.Built, company string) func(string) *scene
 		// Each floor plane has unit UVs regardless of room dimensions. Specify repeat counts in metres, independently from the display atlas transforms.
 		switch kind {
 		case "stone", "parquet", "woven":
-			splitSurface(scene, p)
+			if synthesizedUV {
+				splitSurface(scene, p)
+			} else {
+				splitMaterial(scene, p)
+			}
 			span := float32(2.4)
 			if kind == "woven" {
 				span = 1.6
@@ -359,11 +484,63 @@ func finishSurfaces(scene *scenemodel.Built, company string) func(string) *scene
 			maps[kind] = surfaceMap(kind)
 		}
 		m.BaseColorTexture = maps[kind]
-		if strings.HasPrefix(kind, "display-") && !strings.HasPrefix(m.BaseColorTexture.Name, "studio-print-") {
+	})
+
+	prewarmDisplays(pendingDisplayContents)
+	for _, pd := range pendingDisplays {
+		m := &pd.part.Material
+		m.BaseColorTexture = maps["display-"+pd.content]
+		if !strings.HasPrefix(m.BaseColorTexture.Name, "studio-print-") {
 			setDisplayFrame(m, 0, 0)
 		}
-	})
-	return display
+	}
+
+	if len(pendingPosters) > 0 {
+		type posterJob struct {
+			key, room, node string
+			tex             *scenemodel.Texture
+		}
+		var jobs []posterJob
+		seen := map[string]bool{}
+		for _, pp := range pendingPosters {
+			if seen[pp.key] {
+				continue
+			}
+			seen[pp.key] = true
+			jobs = append(jobs, posterJob{key: pp.key, room: pp.room, node: pp.node})
+		}
+		workers := min(len(jobs), runtime.GOMAXPROCS(0))
+		if workers <= 1 {
+			for i := range jobs {
+				jobs[i].tex = companyPoster(company, jobs[i].room, jobs[i].node)
+			}
+		} else {
+			work := make(chan int, len(jobs))
+			for i := range jobs {
+				work <- i
+			}
+			close(work)
+			var wg sync.WaitGroup
+			wg.Add(workers)
+			for range workers {
+				go func() {
+					defer wg.Done()
+					for idx := range work {
+						jobs[idx].tex = companyPoster(company, jobs[idx].room, jobs[idx].node)
+					}
+				}()
+			}
+			wg.Wait()
+		}
+		for _, j := range jobs {
+			maps[j.key] = j.tex
+		}
+		for _, pp := range pendingPosters {
+			pp.part.Material.BaseColorTexture = maps[pp.key]
+		}
+	}
+
+	return display, prewarmDisplays
 }
 
 // A copied glTF part retains its private instancing keys. Give displays, lift panels and floor finishes independent UVs and bindings.
@@ -371,4 +548,16 @@ func splitSurface(scene *scenemodel.Built, p *scenemodel.Part) {
 	*p = scenemodel.Part{Mesh: p.Mesh, Material: p.Material, MeshID: uint32(scene.Meshes), MaterialID: uint32(scene.Materials), VertexColors: p.VertexColors}
 	scene.Materials++
 	scene.Meshes++
+}
+
+// splitMaterial gives p an independent MaterialID while keeping its existing MeshID so identical geometry still shares one GPU buffer.
+func splitMaterial(scene *scenemodel.Built, p *scenemodel.Part) {
+	*p = scenemodel.Part{Mesh: p.Mesh, Material: p.Material, MeshID: p.MeshID, MaterialID: uint32(scene.Materials), VertexColors: p.VertexColors}
+	scene.Materials++
+}
+
+// splitMaterialWithMesh gives p an independent MaterialID and binds it to an existing shared MeshID.
+func splitMaterialWithMesh(scene *scenemodel.Built, p *scenemodel.Part, meshID uint32) {
+	*p = scenemodel.Part{Mesh: p.Mesh, Material: p.Material, MeshID: meshID, MaterialID: uint32(scene.Materials), VertexColors: p.VertexColors}
+	scene.Materials++
 }

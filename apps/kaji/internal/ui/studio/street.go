@@ -2,13 +2,15 @@ package studio
 
 import (
 	"fmt"
+	"io/fs"
+	"math"
+	"sync"
+
 	"github.com/nsgo-dev/nsgo-game/pkg/math3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/scene3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/sceneformat"
 	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/city"
-	"io/fs"
-	"math"
 )
 
 // The north end of the square meets the western end of the shopping street. Turn its +X axis toward campus north (-Z).
@@ -23,18 +25,55 @@ func (s streetFiles) Open(name string) (fs.File, error) {
 	return s.FS.Open(name)
 }
 
+var (
+	campusDayEnvOnce sync.Once
+	campusDayEnv     scenemodel.Environment
+	campusDayEnvErr  error
+)
+
+// applyCampusDayEnv attaches the pre-baked daylight sky and IBL cubemaps (< 1 MB) so warm Campus loads skip re-decoding the HDR panorama and re-running spherical harmonic + GGX prefilter convolutions.
+func applyCampusDayEnv(scene *scenemodel.Built) error {
+	campusDayEnvOnce.Do(func() {
+		envDoc := &sceneformat.EnvironmentDoc{
+			AmbientColor:     "#f1f4fa",
+			AmbientIntensity: sceneformat.Float32(.38),
+			IBLIntensity:     sceneformat.Float32(1.08),
+			Sky:              &sceneformat.SkyDoc{Kind: "hdr", HDR: city.DaySky, RadianceSize: 64},
+			Fog:              &sceneformat.FogDoc{Mode: "linear", Start: 40, End: 137, Color: "#aec8d9"},
+		}
+		envBuilt, err := scenemodel.Build(&sceneformat.SceneDoc{
+			Version:     sceneformat.CurrentVersion,
+			Environment: envDoc,
+		}, scene3d.NewScene().Root(), scenemodel.NewAssets(city.StreetFiles()))
+		if err != nil {
+			campusDayEnvErr = err
+			return
+		}
+		if err := city.SetDaySky(envBuilt); err != nil {
+			campusDayEnvErr = err
+			return
+		}
+		campusDayEnv = envBuilt.Environment
+	})
+	if campusDayEnvErr != nil {
+		return campusDayEnvErr
+	}
+	scene.Environment = campusDayEnv
+	return nil
+}
+
 func campusStreet(doc *sceneformat.SceneDoc, files fs.FS) fs.FS {
 	for i := range doc.Layers {
 		for j := range doc.Layers[i].Objects {
 			o := &doc.Layers[i].Objects[j]
-			if o.ID == "horizon" || o.ID == "bay" || o.ID == "garden" || campusIndex(o.ID) >= 0 {
-				// Preserve the scene anchors used by the pose and visibility passes, without loading the island meshes.
+			if o.ID == "horizon" || o.ID == "bay" || o.ID == "garden" || o.ID == "hall" || leaders[o.ID] != "" {
+				// Preserve the scene anchors used by the pose and visibility passes, without loading the unused island or legacy room meshes.
 				o.Model = ""
 			}
 		}
 	}
-	// Match the waterfront reflections across the gate without adding another lighting pass.
-	doc.Environment.Sky = &sceneformat.SkyDoc{Kind: "hdr", HDR: city.DaySky, RadianceSize: 64}
+	// Daylight sky and IBL are pre-baked once in applyCampusDayEnv so warm Campus loads skip HDR convolution.
+	doc.Environment.Sky = nil
 	doc.Environment.Fog = &sceneformat.FogDoc{Mode: "linear", Start: 40, End: 137, Color: "#aec8d9"}
 	doc.Layers = append(doc.Layers, sceneformat.LayerDoc{Name: "street", Objects: []sceneformat.ObjectDoc{
 		{ID: "waterfront", Model: city.StreetModel, PosZ: -streetDepth, RotY: math.Pi / 2},
@@ -42,8 +81,24 @@ func campusStreet(doc *sceneformat.SceneDoc, files fs.FS) fs.FS {
 	return streetFiles{files}
 }
 
+func indexWaterfrontDrawables(scene *scenemodel.Built) map[string]*scenemodel.Drawable {
+	byName := make(map[string]*scenemodel.Drawable, 64)
+	for _, src := range scene.Drawables {
+		if src.Object == "waterfront" {
+			if _, exists := byName[src.Node.Name]; !exists {
+				byName[src.Node.Name] = src
+			}
+		}
+	}
+	return byName
+}
+
 // Instance the street's static meshes, sharing their imported materials, textures and geometry. Each frontage moves with its own district.
 func streetFronts(scene *scenemodel.Built, parent *scene3d.Node, id string, index int) error {
+	return streetFrontsWith(scene, indexWaterfrontDrawables(scene), parent, id, index)
+}
+
+func streetFrontsWith(scene *scenemodel.Built, waterfrontByName map[string]*scenemodel.Drawable, parent *scene3d.Node, id string, index int) error {
 	root := scene.Objects["waterfront"]
 	if id == "plaza" {
 		for i := range 5 {
@@ -63,24 +118,22 @@ func streetFronts(scene *scenemodel.Built, parent *scene3d.Node, id string, inde
 		}
 	}
 	place := func(model string, x, z, yaw, scale, height float32) error {
-		for _, src := range scene.Drawables {
-			if src.Object != "waterfront" || src.Node.Name != model+"_mesh" {
-				continue
-			}
-			n := scene3d.NewNode(model)
-			n.SetPosition(vec{X: x, Z: z - district.origin.Z})
-			n.SetRotation(math3d.QuatFromEuler(0, yaw, 0))
-			n.SetScale(vec{X: scale, Y: height, Z: scale})
-			n.SetLocalBounds(src.Node.LocalBounds)
-			if err := parent.AddChild(n); err != nil {
-				return err
-			}
-			copy := *src
-			copy.Object, copy.Node = id, n
-			scene.Drawables = append(scene.Drawables, &copy)
-			return nil
+		src := waterfrontByName[model+"_mesh"]
+		if src == nil {
+			return fmt.Errorf("missing street mesh %s", model)
 		}
-		return fmt.Errorf("missing street mesh %s", model)
+		n := scene3d.NewNode(model)
+		n.SetPosition(vec{X: x, Z: z - district.origin.Z})
+		n.SetRotation(math3d.QuatFromEuler(0, yaw, 0))
+		n.SetScale(vec{X: scale, Y: height, Z: scale})
+		n.SetLocalBounds(src.Node.LocalBounds)
+		if err := parent.AddChild(n); err != nil {
+			return err
+		}
+		copy := *src
+		copy.Object, copy.Node = id, n
+		scene.Drawables = append(scene.Drawables, &copy)
+		return nil
 	}
 	if err := place("terrace", 0, 4.4, 0, 1, 1); err != nil {
 		return err
@@ -247,6 +300,7 @@ func ConnectPlaza(scene *scenemodel.Built) error {
 	if err != nil {
 		return err
 	}
+	wf := indexWaterfrontDrawables(scene)
 	for offset := -1; offset <= 1; offset++ {
 		i := campusIndex("plaza") + offset
 		id := promenade[i]
@@ -256,7 +310,7 @@ func ConnectPlaza(scene *scenemodel.Built) error {
 		if err := scene.Objects["waterfront"].AddChild(n); err != nil {
 			return err
 		}
-		if err := b.fitSquare(scene, n, id, i); err != nil {
+		if err := b.fitSquareWith(scene, wf, n, id, i); err != nil {
 			return err
 		}
 	}
