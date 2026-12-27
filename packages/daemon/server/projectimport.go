@@ -289,9 +289,12 @@ func (d *Daemon) syncProject(ctx context.Context, req protocol.ProjectSyncReques
 	return resp, nil
 }
 
-// importProjectOn has a connected host make the repository at remote a project of its own, which clones it unless the host has it. The host uses its own access: a login in the address does not go there.
+// importProjectOn has a connected host, or this one for "", make the repository at remote a project of its own, which clones it unless the host has it. The host uses its own access: a login in the address does not go there.
 func (d *Daemon) importProjectOn(ctx context.Context, hostID, remote string) (protocol.ProjectImportResponse, error) {
-	cli, _, err := d.conn.links.Client(hostID)
+	if hostID == "" {
+		return d.importProject(ctx, protocol.ProjectImportRequest{Repo: withoutLogin(remote)})
+	}
+	cli, _, err := d.conn.links.Dial(ctx, hostID)
 	if err != nil {
 		return protocol.ProjectImportResponse{}, err
 	}

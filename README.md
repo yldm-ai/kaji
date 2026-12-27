@@ -108,7 +108,7 @@ A build without a GitHub app of its own needs `--client-id` once, with the clien
 
 ### Credentials for connected hosts
 
-One command gives every connected host credentials of its own, now and whenever one joins. Run it once, on the computer that is signed in with `everyapi auth login` and `gh auth login`:
+One command gives every connected host credentials of its own, now and whenever one joins. Run it once, on the [control computer](#the-control-computer), signed in there with `everyapi auth login` and `gh auth login`:
 
 ```sh
 kaji host credentials enable --quota 50 --repo owner/repo
@@ -201,9 +201,21 @@ kaji daemon config set cloud.gcp.images '{go: "my-go-{arch}", cuda: projects/sha
 
 At AWS an image is an ID or a value of the tag `kaji-image`. At Google Cloud it is a family in your project or `projects/PROJECT/global/images/[family/]NAME`. An image of your own has to be made from Ubuntu with cloud-init. Run `cloud-init clean` before you save it, and leave credentials out. The daemon's AWS credentials need `ec2:DescribeImages`.
 
+### The control computer
+
+One computer of a fleet is the control computer. It places new work, runs the [control center](#control-center), issues credentials and keeps a link to every host. The others run sessions, report to it and pass your questions on, so `kaji cluster load`, `kaji tasks` and `kaji control status` give the same answer everywhere.
+
+The first computer on which you add a host has the role. `kaji cluster load` names it, and one command moves it:
+
+```bash
+kaji control promote     # on the computer that is to have the role
+```
+
+If the control computer is gone, sessions go on and every other computer starts new work itself until you run that command on one of them. The former control computer steps down when it is back. The webhook, node credentials, cloud pools and `kaji rollout watch` are settings of one computer: set them up on the new one too.
+
 ### Automatic placement
 
-`kaji run --on auto` starts a session in a new worktree on the least loaded of this host and its connected ones. Labels say what a host is, and taints keep work off it that was not meant for it:
+`kaji run --on auto` starts a session in a new worktree on the least loaded host of the fleet, which the control computer chooses. Labels say what a host is, and taints keep work off it that was not meant for it:
 
 ```bash
 kaji daemon config set placement.labels gpu=yes,zone=home   # on the host; os and arch are always there
@@ -302,7 +314,7 @@ Events arrive one at a time and in order. While the receiver cannot be reached t
 
 ### Control center
 
-Whoever gives out work to several computers, a person or a manager agent, can follow all of it in one place. Any daemon can be the control center: it follows its connected hosts (`kaji-cli hub`) over the links it already has, so the hosts need no configuration, only a Kaji that knows the feature. Where work runs does not change.
+Whoever gives out work to several computers, a person or a manager agent, can follow all of it in one place. The [control computer](#the-control-computer) follows its connected hosts over the links it already has, so the hosts need no configuration. Turning the setting on makes a computer the control computer.
 
 ```bash
 kaji-cli daemon config set control_center.enabled true
@@ -488,7 +500,7 @@ A need stays open until somebody writes to the session or it reports that it is 
 
 #### Task ledger
 
-Every daemon keeps a record of each task that one of its sessions was given, with or without a key, and copies the records of its connected hosts. So each of them can tell what became of a task, also after its session was archived or deleted, after a restart, and while its host is away. A record has the task's ID, title and the beginning of its prompt, who gave it out, its host, provider, model, session, branch and worktree, its status with phase, progress and open questions, its pull requests with their merge commits, the outcome of its acceptance check, its times, why it failed and its history. Sessions from before the ledger are taken in when the daemon starts.
+Every daemon keeps a record of each task that one of its sessions was given, with or without a key, and the control computer copies the records of all hosts. Every daemon asks it, so each can tell what became of a task, also after its session was archived or deleted, after a restart, and while its host is away. A record has the task's ID, title and the beginning of its prompt, who gave it out, its host, provider, model, session, branch and worktree, its status with phase, progress and open questions, its pull requests with their merge commits, the outcome of its acceptance check, its times, why it failed and its history. Sessions from before the ledger are taken in when the daemon starts.
 
 ```bash
 kaji-cli tasks list --status running,needs-input        # queued, running, needs-input, done, failed or archived
