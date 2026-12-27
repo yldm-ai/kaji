@@ -115,17 +115,16 @@ func settingsDiscoveredSkills(cx *core.Scope, app *state.AppState) core.Node {
 					Else: func(cx *core.Scope) core.Node {
 						return core.Each(shown, func(sk protocol.AgentSkill) string { return sk.ID },
 							func(cx *core.Scope, item func() protocol.AgentSkill, _ func() int) core.Node {
-								sk := item()
 								return motion.FormRow{
-									Title:  sk.Name,
-									Detail: sk.Description,
-									Below: core.Show{When: func() bool { return skillWhere(app, sk) != "" }, Then: func(cx *core.Scope) core.Node {
-										return theme.Textf(func() string { return skillWhere(app, sk) }, 11.5, ui.Regular, colors.Muted)
+									TitleFunc:  func() string { return item().Name },
+									DetailFunc: func() string { return item().Description },
+									Below: core.Show{When: func() bool { return skillWhere(app, item()) != "" }, Then: func(cx *core.Scope) core.Node {
+										return theme.Textf(func() string { return skillWhere(app, item()) }, 11.5, ui.Regular, colors.Muted)
 									}},
 									Control: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-										motion.Badge{TextFunc: func() string { return skillSource(cx, sk.Source) }},
+										motion.Badge{TextFunc: func() string { return skillSource(cx, item().Source) }},
 										core.Show{When: func() bool { return skillText(item().Content) != "" }, Then: func(cx *core.Scope) core.Node {
-											return motion.IconButton{TestID: "skill-read-" + sk.ID, Icon: lucide.BookOpen, Size: 24, LabelFunc: func() string { return locales.SkillsRead(cx, sk.Name) }, OnPress: func() {
+											return motion.IconButton{TestID: "skill-read-" + core.Untracked(cx, item).ID, Icon: lucide.BookOpen, Size: 24, LabelFunc: func() string { return locales.SkillsRead(cx, item().Name) }, OnPress: func() {
 												now := core.Untracked(cx, item)
 												opened.Set(&now)
 											}}
