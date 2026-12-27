@@ -25,6 +25,8 @@ type fleetDaemon struct {
 	cl         *client.Client
 	// first is an address the daemon announces before its real one.
 	first string
+	// credentials are its accounts and home folder, if it has a part in issuing credentials.
+	credentials *NodeCredentialOptions
 }
 
 func newFleetDaemon(t *testing.T) *fleetDaemon {
@@ -40,7 +42,7 @@ func newFleetDaemon(t *testing.T) *fleetDaemon {
 func (f *fleetDaemon) start(t *testing.T) *fleetDaemon {
 	t.Helper()
 	url := "ws://" + f.addr + "/ws"
-	d, err := Start(Options{HomeDir: f.home, ListenAddr: f.addr, Fleet: &FleetOptions{
+	d, err := Start(Options{HomeDir: f.home, ListenAddr: f.addr, NodeCredentials: f.credentials, Fleet: &FleetOptions{
 		SelfAddresses: func(protocol.ConnectedHost) []string {
 			if f.first != "" {
 				return []string{f.first, url}

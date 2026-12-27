@@ -99,6 +99,7 @@ func (d *Daemon) startConnectedHosts() {
 		d.control.hostsChanged()
 		d.tasks.hostsChanged()
 		d.conn.fleet.Wake()
+		d.nodeCreds.Wake()
 	})
 	d.conn.fleet = d.newFleet()
 	d.startMirrors()

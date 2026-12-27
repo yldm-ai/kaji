@@ -78,7 +78,14 @@ type Hosts interface {
 	Call(ctx context.Context, id, msgType string, req, out any) error
 }
 
-// Options are what the manager works with; every field but Tokens and DeployKeys is needed.
+// Ledger is the record of the credentials of all nodes.
+type Ledger interface {
+	// CloudIssued is called before a credential is created, and again when that is repeated.
+	CloudIssued(c protocol.NodeCredential) error
+	CloudRevoked(node, kind, scope string) error
+}
+
+// Options are what the manager works with; every field but Tokens, DeployKeys and Ledger is needed.
 type Options struct {
 	Store   Store
 	Secrets Secrets
@@ -98,6 +105,8 @@ type Options struct {
 	Tokens Tokens
 	// DeployKeys gives each node access to its GitHub repositories; without it nodes get none.
 	DeployKeys DeployKeys
+	// Ledger keeps the record of what nodes were given; it may be nil.
+	Ledger Ledger
 	// Pool returns the settings in force.
 	Pool func() protocol.CloudPool
 	// Project returns the folder of the daemon's project that a node is for: the one that project names, or else the one of a repository. It is "" when there is none for the repository.
@@ -1070,6 +1079,9 @@ func (m *Manager) signIn(ctx context.Context, n *node, target sshtunnel.Target) 
 	if err := m.change(n, func(rec *store.CloudNodeRecord) { rec.TokenRequested = true }); err != nil {
 		return err
 	}
+	if err := m.issued(rec, protocol.NodeCredential{Kind: protocol.NodeCredentialEveryAPI, LimitUSD: rec.TokenQuotaUSD, ExpiresAt: time.Now().UTC().Add(tokenTTL)}); err != nil {
+		return err
+	}
 	token, err := m.o.Tokens.Issue(ctx, tokenName(rec.Node.ID), rec.Node.Address, rec.TokenQuotaUSD)
 	if err != nil {
 		return err
@@ -1085,6 +1097,25 @@ func (m *Manager) signIn(ctx context.Context, n *node, target sshtunnel.Target) 
 	return m.change(n, func(rec *store.CloudNodeRecord) { rec.TokenDone = true })
 }
 
+// issued records a credential of a node before it is created.
+func (m *Manager) issued(rec store.CloudNodeRecord, c protocol.NodeCredential) error {
+	if m.o.Ledger == nil {
+		return nil
+	}
+	now := time.Now().UTC()
+	c.Node, c.NodeName, c.Name, c.InstalledAt = hostID(rec.Node.ID), displayName(rec.Node), tokenName(rec.Node.ID), &now
+	return m.o.Ledger.CloudIssued(c)
+}
+
+func (m *Manager) revoked(id, kind, scope string) {
+	if m.o.Ledger == nil {
+		return
+	}
+	if err := m.o.Ledger.CloudRevoked(hostID(id), kind, scope); err != nil {
+		m.o.Logger.Warn("record the end of a cloud node's credential", "node", id, "error", err)
+	}
+}
+
 // revokeToken ends the EveryAPI token of a node that is to be destroyed.
 func (m *Manager) revokeToken(n *node) error {
 	rec := m.record(n)
@@ -1096,6 +1127,7 @@ func (m *Manager) revokeToken(n *node) error {
 	if err := m.o.Tokens.Revoke(ctx, tokenName(rec.Node.ID)); err != nil {
 		return fmt.Errorf("the EveryAPI token %s could not be revoked: %w", tokenName(rec.Node.ID), err)
 	}
+	m.revoked(rec.Node.ID, protocol.NodeCredentialEveryAPI, "")
 	return m.save(n, func(rec *store.CloudNodeRecord) error {
 		rec.TokenRequested = false
 		return nil

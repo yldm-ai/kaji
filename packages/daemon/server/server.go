@@ -44,6 +44,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/mcpdirectory"
 	"github.com/yldm-ai/kaji/packages/daemon/metadata"
 	"github.com/yldm-ai/kaji/packages/daemon/nettunnel"
+	"github.com/yldm-ai/kaji/packages/daemon/nodecreds"
 	"github.com/yldm-ai/kaji/packages/daemon/placement"
 	"github.com/yldm-ai/kaji/packages/daemon/plugins"
 	"github.com/yldm-ai/kaji/packages/daemon/power"
@@ -113,6 +114,8 @@ type Options struct {
 	SleepAssertion power.AcquireFunc
 	// Cloud replaces the clouds and machines of cloud nodes (tests).
 	Cloud *CloudOptions
+	// NodeCredentials replaces the accounts that issue credentials and the home folder they go to (tests).
+	NodeCredentials *NodeCredentialOptions
 	// Fleet replaces the addresses that daemons tell each other (tests).
 	Fleet *FleetOptions
 	// RemoteDesktopBackend replaces the OS screen capture and input backend (tests).
@@ -162,10 +165,13 @@ type Daemon struct {
 	tunnels   *tunnels.Manager
 	hub       *hub.Manager
 	// cloud owns the machines that this daemon created in public clouds (see cloud.go).
-	cloud   *cloud.Manager
-	speech  *speech.Service
-	mcp     *mcp.Server
-	prompts *prompts.Library
+	cloud *cloud.Manager
+	// nodeCreds issues credentials to the connected hosts, and credNode keeps those this computer got from another daemon.
+	nodeCreds *nodecreds.Manager
+	credNode  *nodecreds.Node
+	speech    *speech.Service
+	mcp       *mcp.Server
+	prompts   *prompts.Library
 	// reviews runs the review session (see handlers_review.go).
 	reviews   *review.Runner
 	watcher   *workspaceWatcher
@@ -701,11 +707,14 @@ func Start(opts Options) (*Daemon, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", d.handleWS)
 	d.pages = newControlPagesServer(d)
+	// Connected hosts wake it, and cloud nodes write to its record.
+	d.nodeCreds = d.newNodeCredentials()
 	d.startConnectedHosts()
 	// Placement asks it which hosts take work.
 	if err := d.startCloud(); err != nil {
 		d.logger().Error("read cloud nodes; their machines are not watched", "error", err)
 	}
+	d.nodeCreds.Start()
 	d.startPlacement()
 	d.hostEvents.start()
 	mux.HandleFunc("/health", d.handleHealth)
@@ -876,6 +885,9 @@ func (d *Daemon) Close() {
 	d.stopMirrors()
 	if d.cloud != nil {
 		d.cloud.Close()
+	}
+	if d.nodeCreds != nil {
+		d.nodeCreds.Close()
 	}
 	d.stopConnectedHosts()
 	d.kiln.cancelAll()
@@ -1465,6 +1477,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			SwarmStatus:              true,
 			McpDirectory:             true,
 			FleetSync:                d.sharesHosts(),
+			NodeCredentials:          !d.opts.StudioPractice,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),
