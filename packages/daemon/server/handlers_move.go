@@ -667,7 +667,7 @@ func (d *Daemon) findMoveProject(ctx context.Context, remoteURL string) (*protoc
 
 func (d *Daemon) importPreflight(ctx context.Context, req protocol.SessionImportPreflightRequest) (protocol.SessionImportPreflightResponse, error) {
 	var res protocol.SessionImportPreflightResponse
-	if _, ok := d.providers.Get(req.Provider); !ok {
+	if _, ok := d.providers().Get(req.Provider); !ok {
 		res.Blockers = append(res.Blockers, protocol.SessionMoveBlocker{Code: protocol.SessionMoveBlockProviderMissing, Detail: req.Provider})
 	}
 	proj, err := d.findMoveProject(ctx, req.RemoteURL)
@@ -744,7 +744,7 @@ func (d *Daemon) runSessionImport(ctx context.Context, req protocol.SessionImpor
 	if err := json.Unmarshal(raw, &items); err != nil {
 		return protocol.SessionImportResult{}, err
 	}
-	if _, ok := d.providers.Get(req.Session.Provider); !ok {
+	if _, ok := d.providers().Get(req.Session.Provider); !ok {
 		return protocol.SessionImportResult{}, fmt.Errorf("provider %q is not available on this host", req.Session.Provider)
 	}
 	subdir := path.Clean("/" + req.Git.Subdir)[1:]

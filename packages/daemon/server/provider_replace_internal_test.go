@@ -32,9 +32,35 @@ func TestProvidersFollowParallelConfigChanges(t *testing.T) {
 		}
 		wg.Wait()
 		for _, id := range group {
-			if _, ok := d.providers.Get(id); !ok {
+			if _, ok := d.providers().Get(id); !ok {
 				t.Fatalf("%s is in the config, but the daemon runs without it", id)
 			}
 		}
 	}
+}
+
+// The daemon looks at its providers by itself, also while a change of the config replaces them. Whoever looks finds all of them.
+func TestProvidersStayCompleteWhileTheyAreReplaced(t *testing.T) {
+	d := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	mock := d.opts.Providers[0]
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			if p, ok := d.providers().Get(mock.ID()); !ok || p != mock {
+				t.Errorf("found %T instead of the provider of the options", p)
+				return
+			}
+		}
+	})
+	for range 20 {
+		d.replaceProviders()
+	}
+	close(stop)
+	wg.Wait()
 }
