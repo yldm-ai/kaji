@@ -168,5 +168,6 @@ func NewSkillCmd() *cobra.Command {
 	cmd.AddCommand(lsCmd)
 	cmd.AddCommand(skillInstallCommands()...)
 	cmd.AddCommand(repositorySkillCommands()...)
+	cmd.AddCommand(proposedSkillCommands()...)
 	return cmd
 }

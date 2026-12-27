@@ -11,12 +11,14 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func Connect(ctx context.Context, inst control.Instance) (*client.Client, error) {
-	cl := client.New(client.Options{URL: "ws://" + inst.ListenAddr + "/ws", ClientType: protocol.ClientDesktop}, client.EventHandlers{})
+// Connect signs in to inst, the daemon of home, as its owner. One that has a password or listens on every address admits nobody without a credential.
+func Connect(ctx context.Context, home string, inst control.Instance) (*client.Client, error) {
+	cl := client.New(client.Options{URL: "ws://" + inst.ListenAddr + "/ws", AuthToken: config.ReadLocalCredentialForTarget(home, inst.ListenAddr), ClientType: protocol.ClientDesktop}, client.EventHandlers{})
 	if err := cl.Connect(ctx); err != nil {
 		return nil, err
 	}
@@ -29,7 +31,7 @@ func Connect(ctx context.Context, inst control.Instance) (*client.Client, error)
 
 func Shutdown(home string, keep bool) error {
 	_, err := control.Stop(home, control.StopOptions{Timeout: 12 * time.Second, RequestShutdown: func(ctx context.Context, inst control.Instance) error {
-		cl, err := Connect(ctx, inst)
+		cl, err := Connect(ctx, home, inst)
 		if err != nil {
 			return err
 		}
@@ -76,7 +78,7 @@ func (l Store) Probe(ctx context.Context, id string) (err error) {
 	if err != nil {
 		return err
 	}
-	cl, err := Connect(ctx, res.Instance)
+	cl, err := Connect(ctx, home, res.Instance)
 	if err != nil {
 		return err
 	}
@@ -148,7 +150,7 @@ func probeBinaryIn(ctx context.Context, parentDir, binary, expectedSHA string) (
 	if err != nil {
 		return protocol.ServerInfoPayload{}, err
 	}
-	cl, err := Connect(ctx, res.Instance)
+	cl, err := Connect(ctx, home, res.Instance)
 	if err != nil {
 		return protocol.ServerInfoPayload{}, err
 	}

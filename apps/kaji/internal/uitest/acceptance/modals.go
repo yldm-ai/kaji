@@ -323,7 +323,14 @@ func AcceptModals(t *testing.T) {
 	app.WaitForGone("id:add-project-dialog", 3*time.Second)
 
 	// 11. Onboarding: Next and Back move between steps; Skip closes.
-	fixture.RunPaletteCommand(app, "Welcome to Kaji")
+	// The greeting names the app that runs, and headless tests have no name for it.
+	app.Key("mod+k")
+	app.WaitFor("id:command-center-palette", 3*time.Second)
+	app.Type("id:command-center-palette >> role:textbox", "Welcome to")
+	onboarding := "id:command-center-palette >> role:option >> text:/^Welcome to/"
+	app.WaitFor(onboarding, 3*time.Second)
+	app.Press(onboarding)
+	app.WaitForGone("id:command-center-palette", 3*time.Second)
 	app.WaitFor("id:onboarding-dialog", 3*time.Second)
 	app.WaitFor("text:Step 1 of 4", 3*time.Second)
 	app.Settle()

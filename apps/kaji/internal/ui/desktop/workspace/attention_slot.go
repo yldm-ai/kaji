@@ -212,6 +212,8 @@ func slotCardBody(cx *core.Scope, app *state.AppState, c state.SlotCard, focused
 		return sessionMovedCard(cx, app, c.Session.ID)
 	case state.SlotRuleProposal:
 		return ruleProposalCard(cx, app, c.Session.ID, strings.TrimPrefix(c.Key, "rule:"))
+	case state.SlotSkillProposal:
+		return skillProposalCard(cx, app, c.Session.ID, strings.TrimPrefix(c.Key, "skill:"))
 	}
 	return core.Group{}
 }
@@ -250,6 +252,16 @@ func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focus
 			OnPress: decide(protocol.PermissionAllowAlways),
 		}
 	}
+	asked := core.Node(core.Text{
+		Content:   reviewdata.NonEmpty(p.Command, p.Description),
+		Style:     core.Style{FontFamily: ui.Mono, FontSize: 12},
+		StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+	})
+	once := locales.PermissionAllowOnce
+	if p.App != nil {
+		asked = theme.Textf(func() string { return locales.ComputerAppUse(cx, p.App.Name) }, 13, ui.Regular, colors.Muted)
+		once = locales.ComputerAppAllowSession
+	}
 	return core.View{
 		TestID: "permission-card",
 		Style:  core.Style{Gap: 8},
@@ -261,18 +273,14 @@ func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focus
 					theme.Textf(func() string { return locales.PermissionTitle(cx) + " · " + protocol.ToolLabel(p.ToolName) }, 13, ui.Medium, colors.Text),
 				},
 			},
-			core.Text{
-				Content:   reviewdata.NonEmpty(p.Command, p.Description),
-				Style:     core.Style{FontFamily: ui.Mono, FontSize: 12},
-				StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
-			},
+			asked,
 			autoReviewNoteRow(cx, p.AutoReview),
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8},
 				Children: []core.Node{
 					slotKeyed(cx, app, focused, "attention.approve", motion.Action{
 						TestID:   "perm-allow-once",
-						TextFunc: func() string { return locales.PermissionAllowOnce(cx) },
+						TextFunc: func() string { return once(cx) },
 						Variant:  ui.ButtonPrimary,
 						Size:     ui.SizeSmall,
 						OnPress:  decide(protocol.PermissionAllowOnce),
@@ -301,6 +309,8 @@ func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focus
 // alwaysAllowText names what "always allow" covers from then on, so the user sees it before pressing.
 func alwaysAllowText(cx *core.Scope, p protocol.SessionPermissionRequest) string {
 	switch {
+	case p.App != nil:
+		return locales.PhoneAlwaysAllow(cx, workspace.ClipLabel(p.App.Name, 40))
 	case len(p.AlwaysRules) == 0:
 		return locales.PermissionAllowAlways(cx)
 	case p.AlwaysRules[0].Exact:

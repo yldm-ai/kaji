@@ -29,6 +29,8 @@ func TimelineErrorText(cx *core.Scope, app *state.AppState, item protocol.Timeli
 			return locales.TurnNoCredit(cx, agent)
 		}
 		return locales.TurnSignIn(cx, agent)
+	case item.ErrorCode == protocol.ErrorCodeTurnRepeated:
+		return locales.SessionTurnThoughtInCircles(cx)
 	}
 	return item.Text
 }

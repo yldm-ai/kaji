@@ -184,8 +184,12 @@ func (m *Manager) ResumeRecoveredSessions(resumePrompt string) int {
 	}
 	m.mu.RUnlock()
 
+	failed := map[string]error{}
 	for id, turnID := range cutTurns {
 		req := protocol.SendSessionMessageRequest{SessionID: id, Text: resumePrompt}
+		if directive, ok := m.goOnWithGoalTurn(id, turnID); ok && directive != "" {
+			req.Text = directive
+		}
 		if row, ok := m.unansweredPrompt(id, turnID); ok {
 			if row.Item.Type == protocol.TimelineUserMessage {
 				if m.store.RetireTimelineRow(id, row.Sequence) == nil {
@@ -205,10 +209,32 @@ func (m *Manager) ResumeRecoveredSessions(resumePrompt string) int {
 		// Ahead of the prompts that waited behind the interrupted turn.
 		if _, err := m.deliverPrompt(req, "", nil, true); err != nil {
 			log.Printf("session %s: continue after the restart: %v", id, err)
+			failed[id] = err
 		}
 	}
+	m.releaseContinuations(failed)
 	m.reportCutChildren()
 	return len(cutTurns)
+}
+
+// goOnWithGoalTurn makes the session's next prompt go on with its goal turn turnID, which a restart cut, and reports whether that is one. directive is the prompt of a turn in which the agent did nothing yet.
+func (m *Manager) goOnWithGoalTurn(sessionID, turnID string) (directive string, ok bool) {
+	la, found := m.lookup(sessionID)
+	if !found || turnID == "" {
+		return "", false
+	}
+	la.mu.Lock()
+	g := la.snap.Goal
+	ok = g != nil && g.Status == protocol.GoalActive && g.RunID == turnID
+	la.goal.goesOn = ok
+	la.mu.Unlock()
+	if !ok {
+		return "", false
+	}
+	if rows, err := m.store.TurnRows(sessionID, turnID); err == nil && len(rows) == 1 && rows[0].Item.Type == protocol.TimelineGoalTurn {
+		directive = rows[0].Item.Text
+	}
+	return directive, true
 }
 
 // unansweredPrompt returns the row of the prompt of turnID, which the previous daemon left before the agent did anything in it; ok is false when the turn had begun, or had no prompt of a user or another session.

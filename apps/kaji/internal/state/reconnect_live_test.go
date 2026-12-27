@@ -156,6 +156,12 @@ func testLiveReconnect(t *testing.T, published bool) {
 	t.Setenv("KAJI_CLI_PATH", v1)
 	t.Setenv("KAJI_DISABLE_LOCAL_UPDATE", "1")
 	if published {
+		// The race detector makes the test binary, which stands in for the release, larger than a release may be.
+		if info, err := os.Stat(v2); err != nil {
+			t.Fatal(err)
+		} else if info.Size() > backendrelease.MaxSize {
+			t.Skipf("the test binary has %d bytes, more than a release may have", info.Size())
+		}
 		t.Setenv("KAJI_CLI_PATH", "")
 		t.Setenv("KAJI_DISABLE_LOCAL_UPDATE", "")
 	}
@@ -174,11 +180,16 @@ func testLiveReconnect(t *testing.T, published bool) {
 
 	// Drive a dedicated UI goroutine for Scope.Post, just like NSGo's runtime loop.
 	posts := make(chan func(), 256)
-	doneUI := make(chan struct{})
+	stopUI, doneUI := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(doneUI)
-		for fn := range posts {
-			fn()
+		for {
+			select {
+			case fn := <-posts:
+				fn()
+			case <-stopUI:
+				return
+			}
 		}
 	}()
 	runOnUI := func(fn func()) {
@@ -197,7 +208,12 @@ func testLiveReconnect(t *testing.T, published bool) {
 			select {
 			case posts <- fn:
 			default:
-				go func() { posts <- fn }()
+				go func() {
+					select {
+					case posts <- fn:
+					case <-stopUI:
+					}
+				}()
 			}
 		}})
 		tree := core.NewTree(cx, nil)
@@ -209,7 +225,8 @@ func testLiveReconnect(t *testing.T, published bool) {
 	})
 	t.Cleanup(func() {
 		runOnUI(func() { cx.Dispose() })
-		close(posts)
+		// An answer that is still on its way may post after this, so the queue itself stays open.
+		close(stopUI)
 		<-doneUI
 	})
 

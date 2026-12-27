@@ -108,7 +108,7 @@ const (
 	ScheduleTriggerPR      = "pr"
 )
 
-// ScheduleRunTrigger is the flat metadata of the event that started a run. Request bodies are never stored: the run's session fetches details itself.
+// ScheduleRunTrigger is the flat metadata of the event that started a run. The history of the runs keeps no request bodies: the run's session fetches details itself, or its prompt asks for them.
 type ScheduleRunTrigger struct {
 	Source     string    `json:"source"` // ScheduleTriggerWebhook | ScheduleTriggerPR
 	Event      string    `json:"event,omitempty"`
@@ -120,6 +120,8 @@ type ScheduleRunTrigger struct {
 	HeadSha    string    `json:"headSha,omitempty"`
 	URL        string    `json:"url,omitempty"`
 	ReceivedAt time.Time `json:"receivedAt"`
+	// Payload has what the placeholders of the schedule's prompt ask for of the request body, by path ("" is all of it). It waits with the event in the queue and is dropped from the run once that has started.
+	Payload map[string]string `json:"payload,omitempty"`
 }
 
 // Name is the event as filters name it: "event" or "event.action".

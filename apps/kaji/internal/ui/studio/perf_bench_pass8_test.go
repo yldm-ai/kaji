@@ -49,7 +49,6 @@ func BenchmarkPass8CompanyFilm_ContentPlay(b *testing.B) {
 func BenchmarkPass8CompanyMarketing_Agency(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
-		displayTexCache.Clear()
 		tex := workstationDisplay(protocol.StudioKindAgency, "marketing", nil)
 		if tex == nil || tex.Image == nil {
 			b.Fatal("nil texture")

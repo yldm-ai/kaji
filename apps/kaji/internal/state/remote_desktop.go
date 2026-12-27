@@ -297,6 +297,35 @@ func (r *RemoteDesktopState) SetSessionsEnabled(on bool) {
 	r.app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.SessionComputerUse = on }, func(protocol.DaemonConfig) { r.RefreshStatus() })
 }
 
+// AsksForAppsShown reports whether the switch that has sessions ask for each app does something on the active host.
+func (r *RemoteDesktopState) AsksForAppsShown() bool {
+	cfg, st := r.app.DaemonConfig.Get(), r.Status.Get()
+	return cfg.SessionComputerUse && (cfg.ComputerUseAsks || st != nil && st.KnowsApps)
+}
+
+// SetAsksForApps turns on or off whether sessions on the active host ask before they use an app.
+func (r *RemoteDesktopState) SetAsksForApps(on bool) {
+	if r.app.Client() == nil {
+		return
+	}
+	r.app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.ComputerUseAsks = on }, func(protocol.DaemonConfig) { r.RefreshStatus() })
+}
+
+// AllowedApps are the apps every session on the active host may use without asking.
+func (r *RemoteDesktopState) AllowedApps() []protocol.ComputerApp {
+	if st := r.Status.Get(); st != nil && r.app.DaemonConfig.Get().ComputerUseAsks {
+		return st.Apps
+	}
+	return nil
+}
+
+// ForgetApp has sessions on the active host ask again before they use the app id.
+func (r *RemoteDesktopState) ForgetApp(id string) {
+	r.loadStatus(func(ctx context.Context, cl *client.Client) (protocol.RemoteDesktopStatus, error) {
+		return cl.ForgetComputerApp(ctx, id)
+	})
+}
+
 // Show opens the view and starts streaming the chosen display.
 func (r *RemoteDesktopState) Show() {
 	r.Open.Set(true)

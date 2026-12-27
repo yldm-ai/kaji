@@ -601,6 +601,11 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgSessionRuleProposalResolveReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleSkillProposalRPC(c, sm)
+	},
+		protocol.MsgSessionSkillProposalResolveReq,
+	)
+	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleStoredRulesRPC(c, sm)
 	},
 		protocol.MsgRuleListReq,
@@ -696,6 +701,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	},
 		protocol.MsgRemoteDesktopStatusReq,
 		protocol.MsgRemoteDesktopPermissionsReq,
+		protocol.MsgRemoteDesktopForgetAppReq,
 		protocol.MsgRemoteDesktopStartReq,
 		protocol.MsgRemoteDesktopVideoReq,
 		protocol.MsgRemoteDesktopStopReq,

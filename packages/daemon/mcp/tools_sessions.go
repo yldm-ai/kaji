@@ -617,6 +617,10 @@ func (s *Server) registerSessionTools(c *catalog) {
 			res, _, err := s.remote.forward(ctx, serverID, protocol.MsgPermissionRespReq, answer)
 			return res, nil, err
 		}
+		// Which apps of the computer a session uses is the user's to say.
+		if slices.ContainsFunc(am.PendingPermissions(), func(p session.PendingPermission) bool { return p.Request.ID == in.RequestID && p.Request.App != nil }) {
+			return nil, nil, errors.New("only the user can answer this request")
+		}
 		if err := am.ResolvePermission(answer); err != nil {
 			return nil, nil, err
 		}

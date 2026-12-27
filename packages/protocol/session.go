@@ -261,6 +261,8 @@ type SessionPermissionRequest struct {
 	AutoReview *AutoReview `json:"autoReview,omitempty"`
 	// AlwaysRules are what an allow_always answer with PermissionScopeCommand adds to the session's PermissionRules.
 	AlwaysRules []PermissionRule `json:"alwaysRules,omitempty"`
+	// App is set when the session asks to use an app of the computer. An allow_once answer then counts for this session and an allow_always one for every session; ToolName is the name of the app.
+	App *ComputerApp `json:"app,omitempty"`
 }
 
 // SessionQuestionOption represents a selectable choice in a structured session question.
@@ -416,6 +418,8 @@ type SessionSnapshot struct {
 	MoveProposal *SessionMoveProposal `json:"moveProposal,omitempty"`
 	// RuleProposals are rules for the project's later sessions that the session offers, waiting on the user, oldest first.
 	RuleProposals []RuleProposal `json:"ruleProposals,omitempty"`
+	// SkillProposal is a skill for later sessions that the session offers, waiting on the user.
+	SkillProposal *SkillProposal `json:"skillProposal,omitempty"`
 	// AutoCompact overrides the daemon's auto-compact default for this session; nil follows it.
 	AutoCompact *AutoCompactSetting `json:"autoCompact,omitempty"`
 	// PermissionRules are what the user allowed for the rest of the session.
