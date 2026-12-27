@@ -1105,16 +1105,23 @@ func (c *CodexProvider) ListProviderSessions(ctx context.Context, cwd string) ([
 		return nil, err
 	}
 	var out []protocol.ProviderSessionSummary
+	seen := map[string]bool{}
 	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(d.Name(), ".jsonl") {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		// While Codex packs or unpacks a file, both can be there.
+		name, ok := codexRolloutName(d.Name())
+		if !ok || seen[name] {
 			return nil
 		}
 		info, err := d.Info()
 		if err != nil {
 			return nil
 		}
-		sid := codexThreadID(strings.TrimSuffix(d.Name(), ".jsonl"))
-		sessCwd := readCodexSessionCwd(path)
+		seen[name] = true
+		sid := codexThreadID(name)
+		sessCwd := withoutExtendedPrefix(readCodexSessionCwd(path))
 		if cwd != "" && sessCwd != "" && filepath.Clean(sessCwd) != filepath.Clean(cwd) {
 			return nil
 		}
@@ -1136,8 +1143,16 @@ func (c *CodexProvider) ListProviderSessions(ctx context.Context, cwd string) ([
 	return out, nil
 }
 
+// withoutExtendedPrefix drops the prefix \\?\ with which Codex can write a folder on Windows, so that it is the same folder as the workspace's.
+func withoutExtendedPrefix(dir string) string {
+	if share, ok := strings.CutPrefix(dir, `\\?\UNC\`); ok {
+		return `\\` + share
+	}
+	return strings.TrimPrefix(dir, `\\?\`)
+}
+
 func readCodexSessionCwd(path string) string {
-	f, err := os.Open(path)
+	f, err := openCodexRollout(path)
 	if err != nil {
 		return ""
 	}

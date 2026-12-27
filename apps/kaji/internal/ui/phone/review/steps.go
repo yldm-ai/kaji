@@ -12,6 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -262,7 +263,7 @@ func openStep(app *state.AppState, s chatview.Step) {
 	for i, r := range s.Rows {
 		seqs[i] = strconv.FormatInt(r.Sequence, 10)
 	}
-	app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "output:"+r.SessionID+":"+strings.Join(seqs, ","))
+	navigation.Of(app.Shell).OpenPhoneDetail(navigation.PhoneThreadDetail, "output:"+r.SessionID+":"+strings.Join(seqs, ","))
 }
 
 // TailLines returns at most the last n newline-separated lines of s without allocating.

@@ -28,9 +28,6 @@ func (j *journey) objective(d location) string {
 	switch d.nav {
 	case state.NavWorkspace:
 	case state.NavSettings:
-		if a.Shell.MoreOpen.Get() {
-			return a.ActiveHostName()
-		}
 		for _, sec := range state.SettingsSections {
 			if sec.ID == a.SettingsSection.Get() {
 				label, group, _ := screens.SettingsSectionInfo(cx, sec)

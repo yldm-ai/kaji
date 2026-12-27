@@ -14,8 +14,6 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
-	orderui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/orders"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
@@ -59,7 +57,7 @@ func stationIcon(r companydata.StudioRoom, kind func() string, level func() int,
 }
 
 // StudioGame is the company's office. With out it builds no scene: it fills out with what the phone's pages of the company read and do.
-func StudioGame(cx *core.Scope, app *state.AppState, out *orderui.PhoneStudio, leave func()) core.Node {
+func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews, leave func()) core.Node {
 	terminal := out != nil
 	var game *state.StudioState
 	if terminal {
@@ -120,7 +118,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *orderui.PhoneStudio, l
 	controlSelectedID := core.NewSignal(cx, "")
 	if terminal {
 		// The phone opens an employee as a page, which back closes.
-		controlSelectedID = app.Shell.StaffID
+		controlSelectedID = out.Staff
 	}
 	controlFocusRoom := core.NewSignal(cx, "")
 	controlFocusSeat := core.NewSignal(cx, -1)
@@ -463,7 +461,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *orderui.PhoneStudio, l
 			}
 			show(item)
 			ordering.Set(false)
-			app.Shell.OpenStudioOrder(item.ID)
+			out.Open(item.ID)
 		}
 		compose = func() { startBrief(); ordering.Set(true) }
 	}
@@ -494,7 +492,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *orderui.PhoneStudio, l
 				return
 			}
 			// An open page of the phone's orders stays put when another client orders something.
-			if terminal && (ordering.Get() || app.Shell.StudioOrder.Get() != "") {
+			if terminal && (ordering.Get() || out.Current() != "") {
 				return
 			}
 			if (restore || terminal || (!menu.Get() && recent.WorkspaceID == find(baseID.Get()).WorkspaceID)) && !hasDraft() && revising.Get() == "" && !game.Busy.Get() {
@@ -885,7 +883,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *orderui.PhoneStudio, l
 	// A mission's detail is the same on a phone, drawn with the parts of its pages.
 	look := officeLook(row, colors.Inset, small)
 	if terminal {
-		look = orderui.PhoneLook(cx, app, game)
+		look = out.Look(cx, app, game)
 		small = look.Small
 	}
 	savePlan := func() {
@@ -1120,7 +1118,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *orderui.PhoneStudio, l
 			if revising.Get() != it.ID {
 				blocked := !companydata.Acceptable(it)
 				if terminal {
-					return orderui.PhoneDecision(cx, app, game, it, blocked, func() { revising.Set(it.ID) })
+					return out.Decision(cx, app, game, it, blocked, func() { revising.Set(it.ID) })
 				}
 				buttons := []core.Node{
 					motion.Action{TestID: "studio-accept", Icon: lucide.CheckCheck, Size: ui.SizeSmall, Disabled: func() bool { return blocked || game.Busy.Get() }, TextFunc: func() string {
@@ -1152,7 +1150,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *orderui.PhoneStudio, l
 				})
 			}
 			if terminal {
-				return orderui.PhoneRevision(cx, app, game, note, send, func() { revising.Set("") })
+				return out.Revision(cx, app, game, note, send, func() { revising.Set("") })
 			}
 			return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
 				look.Field(motion.Input{TestID: "studio-feedback", Value: note.Get, OnChange: func(v string) { note.Set(v) }, LabelFunc: func() string { return locales.StudioFeedback(cx) }, PlaceholderFunc: func() string { return locales.StudioFeedbackHint(cx) }}),
@@ -1200,7 +1198,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *orderui.PhoneStudio, l
 				control := func(a string, label func(*core.Scope) string) core.Node {
 					icon := lucide.ArrowRight
 					if terminal {
-						icon = orderui.PhoneQueueIcon(a)
+						icon = out.QueueIcon(a)
 					}
 					return look.Act("studio-"+a, icon, func() string { return label(cx) }, func() { game.Control(it, a, "") })
 				}
@@ -1792,9 +1790,9 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *orderui.PhoneStudio, l
 			switch {
 			case verdict != nil:
 			case m.Phase == "stopped":
-				verdict = orderui.PhoneStopped(cx, app, game, it, retry, resume)
+				verdict = out.Stopped(cx, app, game, it, retry, resume)
 			case it.Status == protocol.BotItemNeedsYou && m.Phase != "queue-error" && m.ActiveID != "":
-				verdict = orderui.PhoneAsked(cx, app, it)
+				verdict = out.Asked(cx, app, it)
 			}
 		} else if verdict != nil {
 			context = append(context, verdict)
@@ -1977,7 +1975,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *orderui.PhoneStudio, l
 						theme.Icon(lucide.ChevronRight, 16, colors.Muted),
 					}}
 					if terminal {
-						children = []core.Node{phone.OrderBleed(phone.OrderPress(cx, id+"-open", func() string { return task.Title }, core.Style{Padding: core.Symmetric(10, phone.Inset)}, toggle, line))}
+						children = []core.Node{out.Task(cx, id+"-open", func() string { return task.Title }, toggle, line)}
 					} else {
 						children = []core.Node{motion.Button{TestID: id + "-open", LabelFunc: func() string { return task.Title }, Style: core.Style{Gap: 6, Padding: core.Symmetric(6, 4)}, OnPress: func(core.PressEvent) { toggle() }, Children: []core.Node{line}}}
 					}
@@ -2038,7 +2036,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *orderui.PhoneStudio, l
 				case "team":
 					detail = []core.Node{look.Line(team...), look.Line(tools...)}
 					if terminal {
-						detail = []core.Node{orderui.MissionTeam(cx, game, it, names, idx, selected.Set, story, tools)}
+						detail = []core.Node{out.MissionTeam(cx, game, it, names, idx, selected.Set, story, tools)}
 					}
 				case "handoffs":
 					detail = handoffs
@@ -2052,7 +2050,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *orderui.PhoneStudio, l
 			}
 			link := func(id string, icon func() *core.SVG, label func(*core.Scope) string, value string) {
 				if terminal {
-					links = append(links, phone.OrderAction{TestID: "studio-view-" + id, Icon: icon, Text: func() string { return label(cx) }, Value: func() string { return value }, Push: true, OnPress: func() { taskOpen.Set(""); section.Set(id) }})
+					links = append(links, out.Link("studio-view-"+id, icon, func() string { return label(cx) }, func() string { return value }, func() { taskOpen.Set(""); section.Set(id) }))
 					return
 				}
 				links = append(links, motion.Button{TestID: "studio-view-" + id, LabelFunc: func() string { return label(cx) }, OnPress: func(core.PressEvent) { taskOpen.Set(""); section.Set(id) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(14, 6), Gap: 12, CornerRadius: 9, Hover: &core.Style{Background: core.RGBA(0xffffff, .06)}}, Children: []core.Node{
@@ -2091,7 +2089,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *orderui.PhoneStudio, l
 			links = append(links, next)
 		}
 		if terminal {
-			return orderui.PhoneMission(cx, orderui.MissionParts{Story: story, Facts: context, Verdict: verdict, Shipping: shipping, Links: links, Tools: append(tools, actions...), Stop: stop})
+			return out.Mission(cx, companydata.MissionParts{Story: story, Facts: context, Verdict: verdict, Shipping: shipping, Links: links, Tools: append(tools, actions...), Stop: stop})
 		}
 		return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
 			look.Line(team...),
@@ -2521,25 +2519,9 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *orderui.PhoneStudio, l
 		}
 		return work
 	})
-	// Orders from the phone's control room go to the project picked there, Home's until then. The desktop's go to the office's own.
-	phoneProject := core.NewSignal(cx, "")
 	controlProject, controlFloor := project.Get, floorIndex
 	if terminal {
-		// The orders page moves its floor to each new commission; the floor picked in the control room stays.
-		controlFloor = core.NewSignal(cx, 0)
-		controlProject = func() string {
-			switch id := phoneProject.Get(); id {
-			case orderui.PracticeProject:
-				return ""
-			case "":
-				if p := app.Home.Project(); p != nil {
-					return p.ID
-				}
-				return ""
-			default:
-				return id
-			}
-		}
+		controlProject, controlFloor = out.Project, out.Floor
 	}
 	controlDeps := companydata.ControlRoomDeps{
 		App:         app,
@@ -2618,15 +2600,15 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *orderui.PhoneStudio, l
 			carry(func() { chooseRoom(i); startBrief() })
 			native.Set(swarm && !swarmSelected())
 		}
-		text := orderui.SignalText
-		written := func(read func() string, of func(*assignmentDraft) *core.Signal[string]) orderui.FormText {
-			return orderui.NewFormText(read, func(v string) { of(draft()).Set(v) })
+		text := companydata.SignalText
+		written := func(read func() string, of func(*assignmentDraft) *core.Signal[string]) companydata.FormText {
+			return companydata.NewFormText(read, func(v string) { of(draft()).Set(v) })
 		}
-		page := orderui.OrdersPage{
+		page := companydata.Orders{
 			App: app, Game: game, Items: items, Find: find, Current: current, Show: show, Reveal: reveal,
 			Department:   func(it protocol.BotItem) string { return roomName(it.Studio.Room, house.Get().LevelFor(it)) },
 			ProjectLabel: projectLabel, Section: section, Revising: revising, Desk: desk,
-			Complete: func() bool { return find(app.Shell.StudioOrder.Get()).Status == protocol.BotItemClosed && pipeline() },
+			Complete: func() bool { return find(out.Current()).Status == protocol.BotItemClosed && pipeline() },
 			NewOrder: func() {
 				if fresh(project.Get()); !currentRoom().Assignable() {
 					chooseRoom(stage)
@@ -2634,9 +2616,9 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *orderui.PhoneStudio, l
 				compose()
 			},
 			Operations: func(cx *core.Scope, back func()) core.Node {
-				return orderui.CompanyOperationsPhone(cx, app, game, roomName, find, reveal, scanned, saveFinding, back)
+				return out.CompanyOperations(cx, app, game, roomName, find, reveal, scanned, saveFinding, back)
 			},
-			Form: orderui.OrderForm{
+			Form: companydata.OrderForm{
 				App: app, Game: game, Company: company, Floors: floors, Floor: floorIndex, Room: currentRoom, PickRoom: pickRoom, Ordering: ordering, Aim: aim,
 				PickFloor: func(level int) {
 					carry(func() {
@@ -2682,9 +2664,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *orderui.PhoneStudio, l
 				},
 			},
 		}
-		page.BindRoutes(cx)
-		out.Orders = page
-		out.Control = orderui.NewControlPhone(cx, controlDeps, phoneProject)
+		out.Bind(cx, page, controlDeps)
 		return nil
 	}
 	open := func(i int) {

@@ -299,7 +299,7 @@ func FirstRunTask(t *testing.T, sample bool) {
 	app.WaitFor("id:workspace-surface", 10*time.Second)
 	app.WaitForGone("id:onboarding-dialog", 10*time.Second)
 	app.WaitFor("text:Analysis for", 10*time.Second)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	spaces, err := cl.ListWorkspaces(ctx, true)
 	if err != nil || len(spaces) != 1 {

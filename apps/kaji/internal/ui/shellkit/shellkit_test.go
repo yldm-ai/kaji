@@ -9,11 +9,31 @@ import (
 	"testing"
 	"time"
 
+	_ "github.com/nsgo-dev/nsgo" // Link the native test host.
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
+
+func TestMain(m *testing.M) { nsgotest.Main(m) }
+
+// A narrow window keeps desktop swatches unless its shell supplies a page layout.
+func TestDesktopThemePickerKeepsItsSwatches(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s := &state.AppState{
+			AppearancePref: core.NewPersisted(cx, "kaji.appearance", "dark", core.PersistOptions{}),
+			Shell:          &state.ShellUIState{ThemeVariant: core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{})},
+		}
+		return ThemePicker(cx, s)
+	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomDesktop))
+	app.Settle()
+	for _, id := range []string{"theme-choice-light", "theme-choice-dark", "theme-choice-system"} {
+		if w := app.Find("id:" + id).WindowFrame().Size.Width; w < 87 || w > 89 {
+			t.Errorf("%s spans %v points in the desktop picker, want 88", id, w)
+		}
+	}
+}
 
 // goroutine names the goroutine it runs on.
 func goroutine() string {

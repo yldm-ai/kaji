@@ -11,7 +11,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -164,8 +163,8 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 
-	if s := phoneSheets.Use(cx); s != nil {
-		return s.newBot(cx, app, sheetui.NewBotForm{
+	if s := sheetViews.Use(cx); s != nil {
+		return s.NewBot(cx, app, formdata.NewBotForm{
 			Name: nameVal, Handle: handleVal, Purpose: purposeVal, Provider: providerVal, Permission: permVal,
 			Category: catFilter, ImportDir: importDir, ImportReply: importReply,
 			Templates: filteredTemplates.Get, Providers: providers, Permissions: permissions,
@@ -576,8 +575,8 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 		selectedIDs.Set(nil)
 	}
 
-	if s := phoneSheets.Use(cx); s != nil {
-		return s.newBotGroup(cx, app, sheetui.NewBotGroupForm{
+	if s := sheetViews.Use(cx); s != nil {
+		return s.NewBotGroup(cx, app, formdata.NewBotGroupForm{
 			Name: nameVal, Purpose: descVal, Routing: routingVal, Lead: leadVal, Members: selectedIDs.Get,
 			Toggle: toggleMember, Routings: routings, LeadOptions: leadOptions, Leads: leads, Create: create,
 		})

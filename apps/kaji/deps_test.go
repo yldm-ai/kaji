@@ -14,25 +14,37 @@ func TestNoPlatformSDK(t *testing.T) {
 	for _, build := range []string{". darwin/arm64", ". windows/amd64", ". linux/amd64", ". js/wasm", "./mobile ios/arm64", "./mobile android/arm64", "./mobile js/wasm"} {
 		app, target, _ := strings.Cut(build, " ")
 		system, arch, _ := strings.Cut(target, "/")
-		cmd := exec.Command("go", "list", "-deps", app)
-		cmd.Env = append(os.Environ(), "GOOS="+system, "GOARCH="+arch, "CGO_ENABLED=1")
-		var problem strings.Builder
-		cmd.Stderr = &problem
-		out, err := cmd.Output()
-		if err != nil {
-			t.Errorf("%s: %v\n%s", build, err, &problem)
-			continue
+		project := "desktop"
+		if app == "./mobile" {
+			project = "mobile"
 		}
-		for pkg := range strings.FieldsSeq(string(out)) {
-			for _, sdk := range []string{"k8s.io/", "github.com/moby/", "github.com/superfly/"} {
-				if strings.HasPrefix(pkg, sdk) {
-					t.Errorf("%s depends on %s", build, pkg)
+		t.Run(project+"-"+system+"-"+arch, func(t *testing.T) {
+			cmd := exec.Command("go", "list", "-deps", app)
+			cmd.Env = append(os.Environ(), "GOOS="+system, "GOARCH="+arch, "CGO_ENABLED=1")
+			var problem strings.Builder
+			cmd.Stderr = &problem
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("%s: %v\n%s", build, err, &problem)
+			}
+			for pkg := range strings.FieldsSeq(string(out)) {
+				for _, sdk := range []string{"k8s.io/", "github.com/moby/", "github.com/superfly/"} {
+					if strings.HasPrefix(pkg, sdk) {
+						t.Errorf("%s depends on %s", build, pkg)
+					}
+				}
+				// The phone's shell and the desktop's are never in one app.
+				root := "github.com/yldm-ai/kaji/apps/kaji/internal/ui/"
+				other := []string{"mobile", "phone"}
+				if app == "./mobile" {
+					other = []string{"shell", "desktop"}
+				}
+				for _, name := range other {
+					if pkg == root+name || strings.HasPrefix(pkg, root+name+"/") {
+						t.Errorf("%s depends on %s", build, pkg)
+					}
 				}
 			}
-			// The phone's shell and the desktop's are never in one app.
-			if other := map[string]string{".": "mobile", "./mobile": "shell"}[app]; pkg == "github.com/yldm-ai/kaji/apps/kaji/internal/ui/"+other {
-				t.Errorf("%s depends on %s", build, pkg)
-			}
-		}
+		})
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
@@ -165,7 +166,7 @@ func phoneOffers(app *state.AppState) bool {
 // openRequest shows a request in full: a finished mission is a page of its own, and everything else is here.
 func (t *phoneThread) openRequest(req state.ControlRequest) {
 	if req.Kind == state.ControlAccept {
-		t.App.Shell.OpenStudioOrder(req.Mission.ID)
+		navigation.Of(t.App.Shell).OpenStudioOrder(req.Mission.ID)
 		return
 	}
 	t.showRequest()
@@ -663,7 +664,9 @@ func (t *phoneThread) rules(cx *core.Scope) core.Node {
 			}
 			return ""
 		},
-			OnPress: func() { t.App.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "rules:"+core.Untracked(cx, t.SessionID)) }}
+			OnPress: func() {
+				navigation.Of(t.App.Shell).OpenPhoneDetail(navigation.PhoneThreadDetail, "rules:"+core.Untracked(cx, t.SessionID))
+			}}
 	}}
 }
 

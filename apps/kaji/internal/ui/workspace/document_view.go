@@ -22,7 +22,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -39,18 +38,18 @@ const (
 	documentZoom = 1.25
 )
 
-// documentView shows the pages of the document at file, whose name gives its format, with the controls that the format has something for. onPhone leaves out what the phone layout has no room for. retry stands below the reason when the document does not open, nil for none.
-func documentView(cx *core.Scope, app *state.AppState, file string, open documentSource, onPhone bool, retry core.Node) core.Node {
+// documentView shows the pages of the document at file, whose name gives its format, with the controls that the format has something for. reading leaves out what the phone layout has no room for. retry stands below the reason when the document does not open, nil for none.
+func documentView(cx *core.Scope, app *state.AppState, file string, open documentSource, reading bool, retry core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	fill := core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
 	doc, pages := documentPages(cx, app, file, viewer.Reader(open))
 	outlined := core.NewSignal(cx, false)
 	children := []core.Node{}
 	if finder, ok := doc.(viewer.Finder); ok {
-		children = append(children, documentFind(cx, app, doc, finder, onPhone))
+		children = append(children, documentFind(cx, app, doc, finder, reading))
 	}
 	children = append(children,
-		documentBar(cx, doc, outlined, onPhone),
+		documentBar(cx, doc, outlined, reading),
 		core.View{
 			Style:     fill.Merge(core.Style{Direction: core.Row}),
 			StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} },
@@ -88,12 +87,12 @@ func documentPages(cx *core.Scope, app *state.AppState, file string, src *viewer
 }
 
 // documentBar tells the page and holds the outline's switch and the zoom. A phone zooms with two fingers and has no room for an outline beside the pages.
-func documentBar(cx *core.Scope, doc viewer.State, outlined *core.Signal[bool], onPhone bool) core.Node {
+func documentBar(cx *core.Scope, doc viewer.State, outlined *core.Signal[bool], reading bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	_, workbook := doc.(*xlsx.State)
 	ready := func() bool { return doc.Status() == viewer.Ready }
 	var children []core.Node
-	if outliner, ok := doc.(viewer.Outliner); ok && !onPhone {
+	if outliner, ok := doc.(viewer.Outliner); ok && !reading {
 		children = append(children, motion.IconButton{
 			TestID:    "document-outline-toggle",
 			Icon:      lucide.ListTree,
@@ -119,7 +118,7 @@ func documentBar(cx *core.Scope, doc viewer.State, outlined *core.Signal[bool], 
 		failed.TestID = "document-page-error"
 		return failed
 	}}, core.View{Style: core.Style{FlexGrow: 1}})
-	if !onPhone {
+	if !reading {
 		zoom := func(id string, icon func() *core.SVG, label func(*core.Scope) string, by float32) core.Node {
 			return motion.IconButton{TestID: id, Icon: icon, Size: 24, LabelFunc: func() string { return label(cx) }, Disabled: func() bool {
 				least, most := doc.ZoomLimits()
@@ -141,7 +140,7 @@ func documentBar(cx *core.Scope, doc viewer.State, outlined *core.Signal[bool], 
 			})
 		}
 	}
-	return core.Show{When: func() bool { return ready() && !(onPhone && workbook) }, Then: func(*core.Scope) core.Node {
+	return core.Show{When: func() bool { return ready() && !(reading && workbook) }, Then: func(*core.Scope) core.Node {
 		return core.View{
 			TestID:    "document-bar",
 			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(4, 10), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
@@ -152,7 +151,7 @@ func documentBar(cx *core.Scope, doc viewer.State, outlined *core.Signal[bool], 
 }
 
 // documentFind is the pane's find bar over the pages. The viewer searches, the bar drives it.
-func documentFind(cx *core.Scope, app *state.AppState, doc viewer.State, finder viewer.Finder, onPhone bool) core.Node {
+func documentFind(cx *core.Scope, app *state.AppState, doc viewer.State, finder viewer.Finder, reading bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	open := func() bool { return app.PaneFindOpen.Get() && doc.Status() == viewer.Ready }
 	cx.Effect(func() {
@@ -173,8 +172,8 @@ func documentFind(cx *core.Scope, app *state.AppState, doc viewer.State, finder 
 	hide := func() { app.PaneFindOpen.Set(false) }
 	return core.Show{When: open, Then: func(cx *core.Scope) core.Node {
 		placeholder := func() string { return locales.EditorFindPlaceholder(cx) }
-		if onPhone {
-			return phone.Find{ID: "editor-find", Value: app.PaneFindQuery.Get, OnChange: app.PaneFindQuery.Set, Placeholder: placeholder, At: at, None: none, Prev: finder.FindPrevious, Next: finder.FindNext, Close: hide}
+		if draw := FindBar.Use(cx); reading && draw != nil {
+			return draw(FindControls{ID: "editor-find", Value: app.PaneFindQuery.Get, OnChange: app.PaneFindQuery.Set, Placeholder: placeholder, At: at, None: none, Prev: finder.FindPrevious, Next: finder.FindNext, Close: hide})
 		}
 		bar, field := &core.Ref{}, &core.Ref{}
 		cx.OnKeyWith("shift+enter", core.KeyOptions{When: core.KeyAlways, FocusWithin: field}, finder.FindPrevious)

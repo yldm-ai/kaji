@@ -8,6 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -179,7 +180,7 @@ func BenchmarkWhoLookups_200WS_500Sessions(b *testing.B) {
 	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
 	b.Cleanup(cx.Dispose)
 	s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1/ws", SkipFirstRun: true})
-	s.CompactLayout.Set(true)
+	navigation.Mount(s)
 	projects := make([]protocol.Project, 20)
 	for i := range projects {
 		projects[i] = protocol.Project{ID: fmt.Sprintf("proj-%02d", i), Name: fmt.Sprintf("Project %d", i)}

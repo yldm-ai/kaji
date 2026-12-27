@@ -122,7 +122,7 @@ func TestReviewSplitAndCloseSplit(t *testing.T) {
 	}
 	// A compact window shows no split.
 	s.SplitPane.Set(PaneDiff)
-	s.CompactLayout.Set(true)
+	s.SinglePane.Set(true)
 	if core.Untracked(s.Scope, s.SplitOpen) {
 		t.Fatal("SplitOpen in a compact window")
 	}
