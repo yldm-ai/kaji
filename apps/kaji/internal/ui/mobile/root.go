@@ -38,7 +38,9 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	app, colors := r.App, ui.ColorsOf(cx)
 	stack := navigation.Mount(app)
 	pages.UseDestinations(cx)
-	workspace.FindBar.Provide(cx, func(f workspace.FindControls) core.Node { return phone.Find(f) })
+	workspace.FindBar.Provide(cx, func(f workspace.FindControls) core.Node {
+		return phone.Find{ID: f.ID, Value: f.Value, OnChange: f.OnChange, Placeholder: f.Placeholder, At: f.At, None: f.None, Prev: f.Prev, Next: f.Next, Close: f.Close}
+	})
 	pictures.TouchButton.Provide(cx, func(b motion.IconButton) core.Node {
 		return phone.IconButton{TestID: b.TestID, Icon: b.Icon, Label: b.LabelFunc, Disabled: b.Disabled, OnPress: b.OnPress}
 	})
