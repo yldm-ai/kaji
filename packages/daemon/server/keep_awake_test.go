@@ -127,7 +127,7 @@ func TestAgentsInTerminalsKeepTheComputerAwake(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
 	if err := cl.Connect(ctx); err != nil {
@@ -139,16 +139,20 @@ func TestAgentsInTerminalsKeepTheComputerAwake(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := filepath.Join(t.TempDir(), "env")
-	if err := cl.SendTerminalInput(ctx, info.ID, "printf '%s %s ' \"$KAJI_ACTIVITY_TOKEN\" \"$KAJI_TERMINAL_ACTIVITY_URL\" > '"+env+"'\r"); err != nil {
-		t.Fatal(err)
-	}
 	var token, url string
-	for url == "" {
+	for try := 0; url == ""; try++ {
+		// A shell that is slow to start can drop what was typed before its first prompt.
+		if try%100 == 0 {
+			if err := cl.SendTerminalInput(ctx, info.ID, "printf '%s %s ' \"$KAJI_ACTIVITY_TOKEN\" \"$KAJI_TERMINAL_ACTIVITY_URL\" > '"+env+"'\r"); err != nil {
+				t.Fatal(err)
+			}
+		}
 		b, _ := os.ReadFile(env)
 		if fields := strings.Fields(string(b)); len(fields) == 2 && strings.HasSuffix(string(b), " ") {
 			token, url = fields[0], fields[1]
 		} else if ctx.Err() != nil {
-			t.Fatalf("the terminal did not write its environment: %q", b)
+			screen, err := cl.CaptureTerminalLines(t.Context(), protocol.TerminalCaptureRequest{TerminalID: info.ID})
+			t.Fatalf("the terminal did not write its environment: %q; screen %q, %v", b, screen.Output, err)
 		} else {
 			time.Sleep(30 * time.Millisecond)
 		}
