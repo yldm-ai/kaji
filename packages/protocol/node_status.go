@@ -15,4 +15,6 @@ type DaemonStatus struct {
 	Workers *int `json:"workers,omitempty"`
 	// Draining is set while the daemon holds new work to settle before a restart.
 	Draining bool `json:"draining,omitempty"`
+	// DesktopManaged is set for a daemon that the Kaji app on its computer started and updates.
+	DesktopManaged bool `json:"desktopManaged,omitempty"`
 }

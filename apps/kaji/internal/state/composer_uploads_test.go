@@ -3,6 +3,7 @@ package state
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -174,5 +175,59 @@ func TestStashWaitsForTheUpload(t *testing.T) {
 	}
 	if e := s.Chat.stashUntracked(); len(e) != 1 || len(e[0].Attachments) != 1 {
 		t.Fatalf("stashed %+v", e)
+	}
+}
+
+// attachHeld attaches a file and returns its upload, which answer ends.
+func (d *promptDaemon) attachHeld(t *testing.T, s *AppState, name string) (answer func(refusal string)) {
+	t.Helper()
+	s.AttachBytes(name, "text/plain", []byte(name))
+	select {
+	case id := <-d.uploads:
+		return func(refusal string) {
+			d.uploads <- id
+			d.upload(t, refusal)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("%s was not uploaded", name)
+		return nil
+	}
+}
+
+func TestAttachmentsKeepTheOrderTheyWereAttachedIn(t *testing.T) {
+	for name, first := range map[string]struct {
+		end  func(s *AppState, answer func(string))
+		want []string
+	}{
+		"arrives later": {func(_ *AppState, answer func(string)) { answer("") }, []string{"a.txt", "b.txt", "c.txt"}},
+		"fails":         {func(_ *AppState, answer func(string)) { answer("disk full") }, []string{"b.txt", "c.txt"}},
+		"is taken back": {func(s *AppState, _ func(string)) { s.Chat.CancelUpload(s.Chat.Uploads()[0].ID) }, []string{"b.txt", "c.txt"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, d, q := newPromptTestState(t)
+			s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Cwd: "/work"}})
+			a, b, c := d.attachHeld(t, s, "a.txt"), d.attachHeld(t, s, "b.txt"), d.attachHeld(t, s, "c.txt")
+			c("")
+			b("")
+			q.drainUntil(t, "the two later files", func() bool {
+				up := s.Chat.Uploads()
+				return len(up) == 3 && up[1].arrived != nil && up[2].arrived != nil
+			})
+			if n := len(s.PendingAttachments.GetUntracked()); n != 0 {
+				t.Fatalf("%d files passed the one before them", n)
+			}
+			first.end(s, a)
+			var got []string
+			q.drainUntil(t, "the files", func() bool {
+				got = nil
+				for _, att := range s.PendingAttachments.GetUntracked() {
+					got = append(got, att.Name)
+				}
+				return len(got) == len(first.want)
+			})
+			if !slices.Equal(got, first.want) {
+				t.Fatalf("attached %v, want %v", got, first.want)
+			}
+		})
 	}
 }

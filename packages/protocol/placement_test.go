@@ -77,7 +77,7 @@ func TestPlacementReasonTextHasTheNumbers(t *testing.T) {
 	cpu, free := 85.0, uint64(3)<<30
 	load := &HostLoad{CPUPercent: &cpu, DiskFree: &free, Caps: PlacementConfig{MaxSessions: 8, MaxCPUPercent: 80, MinFreeDiskGB: 5}}
 	for reason, want := range map[string]string{
-		PlacementCPU: "80", PlacementDisk: "3 GB of disk space is free, and 5 GB", PlacementSessions: "8 sessions", PlacementNoAgents: "sign in", PlacementNoAnswer: "did not answer",
+		PlacementCPU: "80", PlacementDisk: "3 GB of disk space is free, and 5 GB", PlacementSessions: "8 sessions", PlacementNoAgents: "sign in", PlacementNoAnswer: "did not answer", PlacementNoSlot: "CPU 85% of 80%",
 	} {
 		if got := PlacementReasonText(reason, load, HostRules{}); !strings.Contains(got, want) {
 			t.Errorf("%s = %q, want %q in it", reason, got, want)
