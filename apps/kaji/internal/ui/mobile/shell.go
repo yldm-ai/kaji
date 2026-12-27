@@ -175,6 +175,8 @@ func page(cx *core.Scope, app *state.AppState, company *orderui.PhoneStudio, r n
 		return hostPage(cx, app, r.ID)
 	case navigation.PhoneNotifications:
 		return notificationsPage(cx, app)
+	case navigation.PhoneSessions:
+		return mobilepages.PhoneSessions(cx, app)
 	case navigation.PhoneSettingsDetail:
 		return mobilepages.PhoneSettingsDetail(cx, app, r.ID)
 	}

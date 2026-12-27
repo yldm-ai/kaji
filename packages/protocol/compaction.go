@@ -104,6 +104,8 @@ type CompactionDetail struct {
 	Canceled bool   `json:"canceled,omitempty"`
 	// SessionLost says that a CompactionHandoff happened because the agent no longer had the conversation.
 	SessionLost bool `json:"sessionLost,omitempty"`
+	// NeverReopens names the provider when the conversation was lost because its agent cannot reopen any: each message then starts a new session with the chat history, and only the first of them has such a row.
+	NeverReopens string `json:"neverReopens,omitempty"`
 }
 
 // SessionCompactRequest compacts a session's provider context with optional instructions. A running session compacts once its turn ends. Handoff instead starts a fresh provider session seeded with the conversation's chat history, for providers that cannot compact natively.
@@ -133,6 +135,8 @@ type SessionAutoCompactSetResponse struct {
 // Summary describes a compaction row in one line for text views such as the CLI log and session activity, e.g. "Compacted · 182k → 31k tokens · 12s".
 func (d CompactionDetail) Summary(streaming bool) string {
 	switch {
+	case d.NeverReopens != "":
+		return "The agent cannot reopen a conversation, so each message starts a fresh session with the chat history"
 	case d.SessionLost:
 		return "The agent no longer had this conversation, so it started a fresh session with the chat history"
 	case d.Trigger == CompactionHandoff:
