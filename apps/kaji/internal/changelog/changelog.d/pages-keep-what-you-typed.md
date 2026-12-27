@@ -1,6 +1,6 @@
 ### Workspaces and projects
 
-- A message that sends a board card back stays in its field until the host has it, and the board shows the branch a workspace is on now.
+- A board card you write and a message that sends a card back stay in their fields until the host has them, and the board shows the branch a workspace is on now.
 
 ### Bots and automation
 

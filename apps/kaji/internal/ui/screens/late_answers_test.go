@@ -27,19 +27,37 @@ func refuseOnce(h *fakehost.Host, kind string, v any) {
 	})
 }
 
-// TestBoardKeepsTheMessageTheHostRefused sends a card back with a message that the host does not take at first.
-func TestBoardKeepsTheMessageTheHostRefused(t *testing.T) {
+// TestBoardKeepsWhatTheHostRefused writes a card and a message that sends a card back, and the host takes neither at first.
+func TestBoardKeepsWhatTheHostRefused(t *testing.T) {
 	started := time.Now()
 	card := protocol.BoardCard{ID: "c1", BoardID: "b1", Title: "Login", Status: protocol.BoardInReview, SessionID: "s1", WorkspaceID: "w1", StartedAt: &started, LastMessage: "Done"}
 	r := fakehost.Start(t, func(h *fakehost.Host) {
 		h.Always(protocol.MsgBoardListReq, protocol.BoardListResponse{Boards: []protocol.Board{{ID: "b1", ProjectID: "kaji", Name: "Board"}}})
 		h.Always(protocol.MsgBoardCardListReq, protocol.BoardCardListResponse{Board: protocol.Board{ID: "b1", ProjectID: "kaji"}, Cards: []protocol.BoardCard{card}})
+		refuseOnce(h, protocol.MsgBoardCardUpsertReq, protocol.BoardCard{ID: "c2", BoardID: "b1"})
 		refuseOnce(h, protocol.MsgBoardCardSendBackReq, card)
 	}, func(cx *core.Scope, s *state.AppState) core.Node {
 		return fleetKanbanBoard(cx, s, func() []protocol.Workspace { return nil }, func() map[string]fleetWSStats { return nil }, func() bool { return false })
 	})
 	r.State.Boards.Load("kaji")
 	r.WaitFor("id:board-card-send-back-c1", 5*time.Second)
+
+	r.Press("id:board-add-card")
+	r.WaitFor("id:board-card-title", 5*time.Second)
+	r.Type("id:board-card-title", "Sign in with a key")
+	r.Press("id:board-card-save")
+	r.WaitFor("text:the disk is full", 5*time.Second)
+	r.Settle()
+	if !r.Exists("id:board-card-form") {
+		t.Error("the card the host refused is gone")
+	} else {
+		r.Press("id:board-card-save")
+		r.WaitForGone("id:board-card-form", 5*time.Second)
+		if got := r.Host.Got(protocol.MsgBoardCardUpsertReq); len(got) != 2 || !strings.Contains(string(got[1]), "Sign in with a key") {
+			t.Errorf("sent %s", got)
+		}
+	}
+
 	r.Press("id:board-card-send-back-c1")
 	r.WaitFor("id:board-card-send-back-input-c1", 5*time.Second)
 	r.Type("id:board-card-send-back-input-c1", "Also on the phone")

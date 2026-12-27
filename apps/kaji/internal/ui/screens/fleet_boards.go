@@ -230,10 +230,7 @@ func fleetBoardColumnView(cx *core.Scope, app *state.AppState, c FleetBoardColum
 						motion.Reveal{
 							When: adding.Get,
 							Then: func(cx *core.Scope) core.Node {
-								return BoardCardForm(cx, app, protocol.BoardCard{}, func(card protocol.BoardCard) {
-									app.Boards.AddCard(card)
-									adding.Set(false)
-								}, func() { adding.Set(false) })
+								return BoardCardForm(cx, app, protocol.BoardCard{}, app.Boards.AddCard, func() { adding.Set(false) })
 							},
 						},
 						core.EachFunc(cards, func(card protocol.BoardCard) string { return card.ID }, EqualBoardCard,
@@ -836,14 +833,18 @@ func boardSessionPickers(cx *core.Scope, app *state.AppState, idPrefix string, s
 	}
 }
 
-// BoardCardForm writes a new card or edits one: title, prompt, attached files and an optional provider, model and mode.
-func BoardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard, save func(protocol.BoardCard), cancel func()) core.Node {
+// BoardCardForm writes a new card or edits one: title, prompt, attached files and an optional provider, model and mode. It stays open until save says that the daemon has the card.
+func BoardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard, save func(card protocol.BoardCard, done func(ok bool)), closeForm func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	title := core.NewSignal(cx, card.Title)
 	prompt := core.NewSignal(cx, card.Prompt)
 	session := boardSession{provider: core.NewSignal(cx, card.Provider), model: core.NewSignal(cx, card.Model), mode: core.NewSignal(cx, card.ModeID)}
 	attachments := core.NewSignalFunc(cx, slices.Clone(card.Attachments), nil)
 	uploading := core.NewSignal(cx, 0)
+	saving := core.NewSignal(cx, false)
+	// The answer for a form that was closed meanwhile must not close the next one.
+	closed := false
+	cx.Cleanup(func() { closed = true })
 	return core.View{
 		TestID: "board-card-form",
 		Style:  core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Gap: 8},
@@ -899,19 +900,28 @@ func BoardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard,
 			core.View{
 				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 6},
 				Children: []core.Node{
-					motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: cancel},
+					motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: closeForm},
 					motion.Action{
 						TestID:   "board-card-save",
 						TextFunc: func() string { return locales.ActionSave(cx) },
 						Variant:  ui.ButtonPrimary,
 						Size:     ui.SizeSmall,
-						Disabled: func() bool { return strings.TrimSpace(title.Get()) == "" || uploading.Get() > 0 },
+						Disabled: func() bool { return strings.TrimSpace(title.Get()) == "" || uploading.Get() > 0 || saving.Get() },
 						OnPress: func() {
 							next := card
 							next.Title, next.Prompt = title.GetUntracked(), prompt.GetUntracked()
 							next.Provider, next.Model, next.ModeID = session.provider.GetUntracked(), session.model.GetUntracked(), session.mode.GetUntracked()
 							next.Attachments = attachments.GetUntracked()
-							save(next)
+							saving.Set(true)
+							save(next, func(ok bool) {
+								if closed {
+									return
+								}
+								saving.Set(false)
+								if ok {
+									closeForm()
+								}
+							})
 						},
 					},
 				},
@@ -969,10 +979,7 @@ func BoardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 	return motion.Reveal{
 		When: editing.Get,
 		Then: func(cx *core.Scope) core.Node {
-			return BoardCardForm(cx, app, item(), func(c protocol.BoardCard) {
-				app.Boards.EditCard(c)
-				editing.Set(false)
-			}, func() { editing.Set(false) })
+			return BoardCardForm(cx, app, item(), app.Boards.EditCard, func() { editing.Set(false) })
 		},
 		Else: func(cx *core.Scope) core.Node {
 			return dragdrop.Source{

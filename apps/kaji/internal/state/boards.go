@@ -356,17 +356,15 @@ func (b *BoardsState) ask(timeout time.Duration, op func(ctx context.Context, cl
 	}()
 }
 
-// AddCard adds a card to the bottom of the current board's To do column.
-func (b *BoardsState) AddCard(card protocol.BoardCard) {
+// AddCard adds a card to the bottom of the current board's To do column. done learns on the graph goroutine whether the daemon has it.
+func (b *BoardsState) AddCard(card protocol.BoardCard, done func(ok bool)) {
 	bd, ok := b.currentUntracked()
 	if !ok {
+		done(false)
 		return
 	}
 	card.BoardID = bd.ID
-	b.do(10*time.Second, func(ctx context.Context, cl *client.Client) error {
-		_, err := cl.UpsertBoardCard(ctx, card)
-		return err
-	})
+	b.EditCard(card, done)
 }
 
 // TakesIssues reports whether the selected workspace belongs to a project whose boards can hold issues (tracked).
@@ -433,12 +431,12 @@ func (b *BoardsState) Show(card protocol.BoardCard) {
 	})
 }
 
-// EditCard saves a card's title, prompt, attachments and session overrides.
-func (b *BoardsState) EditCard(card protocol.BoardCard) {
-	b.do(10*time.Second, func(ctx context.Context, cl *client.Client) error {
+// EditCard saves a card's title, prompt, attachments and session overrides. done learns on the graph goroutine whether the daemon has them.
+func (b *BoardsState) EditCard(card protocol.BoardCard, done func(ok bool)) {
+	b.ask(10*time.Second, func(ctx context.Context, cl *client.Client) error {
 		_, err := cl.UpsertBoardCard(ctx, card)
 		return err
-	})
+	}, done)
 }
 
 // DeleteCard deletes a card; its workspace and session stay.
