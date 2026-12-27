@@ -221,7 +221,7 @@ func restackTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() prot
 						Icon:     lucide.GitCommitVertical,
 						Variant:  ui.ButtonGhost,
 						Size:     ui.SizeSmall,
-						OnPress:  func() { app.ActivePane.Set(state.PaneGit) },
+						OnPress:  func() { app.ShowPane(state.PaneGit) },
 					},
 				},
 			},

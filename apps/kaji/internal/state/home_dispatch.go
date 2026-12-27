@@ -135,7 +135,7 @@ func (h *HomeState) takeDispatch() (HomeDispatch, bool) {
 	key := homeKey(host, p)
 	b := h.dispatches.GetUntracked().copy()
 	text := b.Drafts[key]
-	if strings.TrimSpace(text) == "" || h.uploading.GetUntracked()[key] > 0 {
+	if strings.TrimSpace(text) == "" || s.Chat.waitsForUpload(homeUploadKey(key)) {
 		return HomeDispatch{}, false
 	}
 	cfg := h.Config.GetUntracked()
@@ -190,6 +190,14 @@ func (h *HomeState) Dispatches() []HomeDispatch {
 func (h *HomeState) AllDispatches() []HomeDispatch { return h.dispatches.Get().Records }
 
 func (h *HomeState) Running(key string) bool { return h.running.Get()[key] }
+
+// DispatchStatus is the status of a conversation whose workspace is not there yet, one of the protocol.Task constants: it is being made, or could not be.
+func (h *HomeState) DispatchStatus(r HomeDispatch) string {
+	if h.Running(r.Key) {
+		return protocol.TaskRunning
+	}
+	return protocol.TaskFailed
+}
 
 func (h *HomeState) CanDispatch(r HomeDispatch) bool {
 	p := h.Project()

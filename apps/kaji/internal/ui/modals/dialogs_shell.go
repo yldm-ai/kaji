@@ -649,8 +649,12 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 							if n < 2 {
 								return core.Group{}
 							}
-							heading := shellkit.MissionHeading("onboarding-route", lucide.Compass, func() string { return locales.CampusMap(cx) + "  ◆  " + stepTitle() }, func() string {
-								return locales.ShellStepOf(cx, strconv.Itoa(sh.OnboardingPosition()+1), strconv.Itoa(steps()))
+							heading := shellkit.Heading(cx, app, "onboarding-route", lucide.Compass, func() string { return locales.CampusMap(cx) + "  ◆  " + stepTitle() }, func() string {
+								of := locales.ShellStepOf(cx, strconv.Itoa(sh.OnboardingPosition()+1), strconv.Itoa(steps()))
+								if app.Workbench() {
+									return stepTitle() + "  ·  " + of
+								}
+								return of
 							})
 							var segments []core.Node
 							for i := 0; i < n; i++ {
