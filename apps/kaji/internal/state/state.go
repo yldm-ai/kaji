@@ -1345,7 +1345,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		URL:        dialURL,
 		ClientType: protocol.ClientDesktop,
 		AuthToken:  s.authTokenFor(host, dialURL),
-		Dialer:     s.hostDialer(host, noLAN),
+		Dialer:     s.dialerFor(host, noLAN),
 		ClientName: deviceName(),
 		Platform:   runtime.GOOS,
 	}, client.EventHandlers{
