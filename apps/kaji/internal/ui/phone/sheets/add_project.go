@@ -15,25 +15,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// AddProjectForm is what the add project dialog and its phone sheet share.
-type AddProjectForm struct {
-	Folder, Repo, CloneDir, Parent, Name *core.Signal[string]
-	Github                               *formdata.GitHubImport
-	Err                                  func() string
-	Busy                                 func() bool
-	Tabs                                 func() []ui.Option[string]
-	SetTab                               func(string)
-	// tab is what shows on one of the tabs.
-	Tab         func(id string, build func(cx *core.Scope) core.Node) core.Node
-	Submit      func()
-	SubmitLabel func() string
-	Close       func()
-	// added runs once suggested folders have become projects.
-	Added func()
-}
-
 // AddProjectSheet is addProjectDialog on a phone.
-func AddProjectSheet(cx *core.Scope, app *state.AppState, f AddProjectForm) core.Node {
+func AddProjectSheet(cx *core.Scope, app *state.AppState, f formdata.AddProjectForm) core.Node {
 	sh := app.Shell
 	blank := func(s *core.Signal[string]) bool { return strings.TrimSpace(s.Get()) == "" }
 	submit := func(cx *core.Scope) core.Node {

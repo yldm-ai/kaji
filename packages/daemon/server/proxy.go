@@ -128,7 +128,7 @@ func (d *Daemon) testProxy(ctx context.Context) (protocol.ProxyTestResponse, err
 		return protocol.ProxyTestResponse{}, errors.New("no proxy is set")
 	}
 	page := ""
-	for _, p := range d.providers.Snapshots(ctx) {
+	for _, p := range d.providers().Snapshots(ctx) {
 		if p.Enabled && p.Status == protocol.ProviderStatusReady {
 			page = cmp.Or(page, proxyTestPages[p.Provider])
 		}

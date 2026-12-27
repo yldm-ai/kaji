@@ -8,7 +8,6 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -27,7 +26,7 @@ func nodeDaemons(cx *core.Scope, app *state.AppState, id string, item func() sta
 		r := status().Rollout
 		return app.Nodes.Sending(item().ID) || r != nil && r.State == protocol.RolloutRunning
 	}
-	action := func(id string, text func(*core.Scope) string, icon phone.Icon, disabled func() bool, req func() protocol.ClusterActionRequest) core.Node {
+	action := func(id string, text func(*core.Scope) string, icon func() *core.SVG, disabled func() bool, req func() protocol.ClusterActionRequest) core.Node {
 		return motion.Action{
 			TestID:   id,
 			TextFunc: func() string { return text(cx) },

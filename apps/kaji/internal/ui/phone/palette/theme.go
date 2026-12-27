@@ -1,9 +1,11 @@
-package theme
+// Package palette supplies the color roles and themes used by the phone shell.
+package palette
 
 import (
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 // The compact layout's roles past the ones NSGo's components read. DESIGN.md at the repository root describes the language and package phone holds its parts.
@@ -95,7 +97,7 @@ func (k phoneTokens) fill(p *core.Palette) {
 	p.SetColor("track", core.RGB(k.surface3))
 	p.SetColor("knob", core.RGB(k.knob))
 	p.SetColor("down", core.RGB(k.failed))
-	p.SetColor(sidebarRole, core.RGB(k.ground))
+	p.SetColor(theme.SidebarRole, core.RGB(k.ground))
 	p.SetColor(PhoneAccentText, core.RGB(k.text))
 	p.SetColor(PhoneWaiting, core.RGB(k.waiting))
 	p.SetColor(PhoneWaitingFill, core.RGB(k.waitingFill))
@@ -127,7 +129,7 @@ var (
 )
 
 func buildPhoneBase() *core.Theme {
-	t := baseDefaultTheme().Clone()
+	t := core.DefaultTheme().Clone()
 	t.Radius = 12
 	phoneLight.fill(&t.Light)
 	phoneDark.fill(&t.Dark)
@@ -138,11 +140,11 @@ func buildPhoneBase() *core.Theme {
 func PhoneTheme(variant string) *core.Theme {
 	phoneThemesOnce.Do(func() {
 		phoneBaseTheme = buildPhoneBase()
-		phoneCache = make(map[string]*core.Theme, len(DarkVariants))
-		for i := range DarkVariants {
-			name := DarkVariants[i].Name
+		phoneCache = make(map[string]*core.Theme, len(theme.DarkVariants))
+		for i := range theme.DarkVariants {
+			name := theme.DarkVariants[i].Name
 			t := phoneBaseTheme.Clone()
-			t.Dark = VariantTheme(name).Dark
+			t.Dark = theme.VariantTheme(name).Dark
 			phoneCache[name] = t
 		}
 	})
@@ -150,4 +152,22 @@ func PhoneTheme(variant string) *core.Theme {
 		return t
 	}
 	return phoneBaseTheme
+}
+
+// Swatch shows a phone's theme as it looks, its page with a card and its accent on it; the system's choice is half light and half dark.
+func Swatch(appearance, variant string) []core.Node {
+	look := PhoneTheme(variant)
+	half := func(p core.Palette) core.Node {
+		return core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 6, Background: p.Background}, Children: []core.Node{
+			core.View{Style: core.Style{Width: core.Pt(26), Height: core.Pt(12), CornerRadius: 4, Background: p.Surface}},
+			core.View{Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), CornerRadius: 6, Background: p.Accent}},
+		}}
+	}
+	switch appearance {
+	case "light":
+		return []core.Node{half(look.Light)}
+	case "system":
+		return []core.Node{half(look.Light), half(look.Dark)}
+	}
+	return []core.Node{half(look.Dark)}
 }

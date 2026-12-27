@@ -18,7 +18,9 @@ func RewindSheet(cx *core.Scope, app *state.AppState, mode *core.Signal[string])
 		phone.Actions(cx, choice("conversation", lucide.MessagesSquare, locales.RewindModeConversation), choice("files", lucide.Files, locales.RewindModeFiles), choice("both", lucide.RotateCcw, locales.RewindModeBoth)),
 		core.Show{When: func() bool {
 			return app.Rewind.Result.Get() != nil && (mode.Get() != "conversation" || app.Rewind.FilesStay())
-		}, Then: func(cx *core.Scope) core.Node { return sheetPart(workspace.RewindFiles(cx, app)) }},
+		}, Then: func(cx *core.Scope) core.Node {
+			return sheetPart(workspace.RewindFiles(cx, app, phone.SummarySize(cx)))
+		}},
 		sheetEnd(phone.Button{TestID: "rewind-confirm-btn", Kind: phone.Primary, Text: func() string { return locales.RewindConfirmBtn(cx) }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() {
 			row, session := app.RewindTargetRow.GetUntracked(), core.Untracked(cx, app.SelectedSession)
 			if row != nil && session != nil {

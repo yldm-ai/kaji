@@ -153,8 +153,8 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 
-	if s := phoneSheets.Use(cx); s != nil {
-		return s.commit(cx, app, formdata.CommitForm{Files: files, Message: message, Loading: loading, Generating: generating, Included: func(path string) bool { return !excluded.Get()[path] }, Include: include, Chosen: chosen, Generate: generate, Commit: commit})
+	if s := sheetViews.Use(cx); s != nil {
+		return s.Commit(cx, app, formdata.CommitForm{Files: files, Message: message, Loading: loading, Generating: generating, Included: func(path string) bool { return !excluded.Get()[path] }, Include: include, Chosen: chosen, Generate: generate, Commit: commit})
 	}
 	return motion.Dialog{
 		TestID:    "ship-commit-dialog",

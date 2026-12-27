@@ -163,6 +163,8 @@ type Manager struct {
 	secrets atomic.Pointer[SecretSource]
 	// worktreeEnv supplies the port and paths of a workspace's worktree for provider env (see SetWorktreeEnv).
 	worktreeEnv atomic.Pointer[func(workspaceID string) map[string]string]
+	// workspaceFolders names the further folders of a workspace (see SetWorkspaceFolders).
+	workspaceFolders atomic.Pointer[func(workspaceID string) []string]
 	// sharedMcp supplies the MCP servers all sessions of a workspace get (see SetSharedMcpServers).
 	sharedMcp atomic.Pointer[func(workspaceID, sessionID string) map[string]protocol.McpServerConfig]
 	// worktrees lists the worktrees of a repository (see work_folder.go).
@@ -669,6 +671,10 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	if src != nil && src.Kind == protocol.SessionMessageKindChecks && (!la.checksReadyLocked() || m.turnsHeldLocked(la) || la.limitHoldLocked(limitCfg) != nil) {
 		la.mu.Unlock()
 		return protocol.SessionSnapshot{}, errChecksNotReady
+	}
+	if src != nil && src.Kind == protocol.SessionMessageKindPolicy && (!la.routineOnlyLocked() || m.turnsHeldLocked(la) || la.limitHoldLocked(limitCfg) != nil) {
+		la.mu.Unlock()
+		return protocol.SessionSnapshot{}, errNothingRoutine
 	}
 	la.continueGuard.observe(src)
 	held := m.turnsHeldLocked(la)
@@ -1211,10 +1217,15 @@ func (m *Manager) endTurn(la *liveSession, snap protocol.SessionSnapshot, sink *
 
 // turnRequest builds the provider request of turn turnID from the session's settings, with permission and question prompts routed through sink; the caller adds the prompt.
 func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sysPrompt string, sessionEnv map[string]string, turnID string, sink *managerSink) providers.TurnRequest {
+	dirs := m.foldersOf(snap)
+	if folders := protocol.WorkspaceFoldersPrompt(dirs); folders != "" {
+		sysPrompt = strings.TrimSpace(sysPrompt + "\n\n" + folders)
+	}
 	req := providers.TurnRequest{
 		SessionID:      snap.ID,
 		TurnID:         turnID,
 		Cwd:            snap.Cwd,
+		ExtraDirs:      dirs,
 		Model:          snap.Model,
 		Mode:           snap.Mode,
 		ThinkingOption: snap.ThinkingOption,
@@ -1379,6 +1390,7 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 	auto := la.snap.Mode == protocol.SessionModeAuto
 	rules, cwd := la.snap.PermissionRules, la.snap.Cwd
 	readOnly, mode := la.snap.ReadOnly, la.snap.Mode
+	snap := la.snap
 	la.mu.Unlock()
 	if readOnly {
 		if resp, done := readOnlyDecision(req, mode, cwd); done {
@@ -1399,6 +1411,9 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 	if err := ctx.Err(); err != nil {
 		// The turn ended while plugins answered; nobody is left to review the request or answer a card.
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, err
+	}
+	if m.needsNoQuestion(snap, req) {
+		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionAllowOnce}, nil
 	}
 	if auto {
 		// Auto mode classifies before "allow always" applies, so one allow-always on a shell tool cannot switch off review of every later command.

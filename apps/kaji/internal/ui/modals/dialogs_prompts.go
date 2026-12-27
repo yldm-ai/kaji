@@ -1,6 +1,11 @@
 package modals
 
 import (
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -11,13 +16,9 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
-	"maps"
-	"slices"
-	"strconv"
-	"strings"
+
 	// Saved prompt dialogs: the form sheet that collects a prompt's fields before it is inserted or run, the editor of the daemon's prompts, and the confirmation before one is deleted or reset.
 	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
-	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 )
 
 // promptFormDialog collects a saved prompt's field values, then inserts the rendered prompt into the composer or runs it.
@@ -56,8 +57,8 @@ func promptFormDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return locales.SavedPromptInsert(cx)
 	}
-	if s := phoneSheets.Use(cx); s != nil {
-		return s.promptForm(cx, app, sheetui.PromptForm{Values: values.Get, Set: setValue, Missing: missing, Submit: submit, SubmitLabel: submitLabel})
+	if s := sheetViews.Use(cx); s != nil {
+		return s.PromptForm(cx, app, formdata.PromptForm{Values: values.Get, Set: setValue, Missing: missing, Submit: submit, SubmitLabel: submitLabel})
 	}
 	return motion.Dialog{
 		TestID:    "prompt-form-dialog",
@@ -344,8 +345,8 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return out
 	}
 
-	if s := phoneSheets.Use(cx); s != nil {
-		return s.promptEditor(cx, app, sheetui.PromptEditorForm{
+	if s := sheetViews.Use(cx); s != nil {
+		return s.PromptEditor(cx, app, formdata.PromptEditorForm{
 			Name: name, Title: title, Desc: desc, Body: body, Provider: provider, Model: model, Mode: mode, Thinking: thinking,
 			Heading: editorTitle, Problem: problem, Variables: variables, Rows: rows.Get, UpdateRow: updateRow, AddField: addField, RemoveField: removeField, FieldTypes: fieldTypeOptions,
 			SetProvider: setProvider, SetModel: setModel, Providers: providerOptions, Models: modelOptions, Modes: modeOptions, Thinkings: thinkingOptions,
@@ -611,8 +612,8 @@ func promptDeleteDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return locales.ActionDelete(cx)
 	}
-	if s := phoneSheets.Use(cx); s != nil {
-		return s.promptDelete(cx, app, title, description, confirm)
+	if s := sheetViews.Use(cx); s != nil {
+		return s.PromptDelete(cx, app, title, description, confirm)
 	}
 	return motion.AlertDialog{
 		TestID:          "prompt-delete-dialog",

@@ -99,7 +99,7 @@ func newControlState(cx *core.Scope, s *AppState) *ControlState {
 		clock:  NewTurnClock(),
 	}
 	c.Rows = core.NewMemoFunc(cx, func() []ControlRow {
-		if !s.CompactLayout.Get() {
+		if !s.SinglePane.Get() {
 			return nil
 		}
 		in := ControlInput{
@@ -378,7 +378,11 @@ func (c *ControlState) Open(r ControlRow) {
 	case r.Workspace.ID != "":
 		s.SelectWorkspace(r.Workspace.ID)
 	case r.Owner == ControlMission:
-		s.Shell.OpenStudioOrder(r.Mission.ID)
+		if pages := s.Shell.Pages; pages != nil {
+			pages.OpenStudioOrder(r.Mission.ID)
+		} else {
+			s.ActiveNav.Set(NavStudio)
+		}
 	}
 }
 
@@ -401,3 +405,12 @@ func (sh *ShellUIState) StudioFor(cx *core.Scope) *StudioState {
 	})
 	return s
 }
+
+// workspaceContactPrefix marks the contact ID of a workspace without an employee of its own.
+const workspaceContactPrefix = "workspace:"
+
+// WorkspaceContact is the contact ID of workspace wsID, for OpenContact.
+func WorkspaceContact(wsID string) string { return workspaceContactPrefix + wsID }
+
+// ContactWorkspace is the workspace contact ID id stands for, false when it is an employee's.
+func ContactWorkspace(id string) (string, bool) { return strings.CutPrefix(id, workspaceContactPrefix) }

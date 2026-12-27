@@ -295,6 +295,9 @@ func (h *eventHooks) turnSettled(ev session.TurnSettled) {
 		typ, turn.Outcome, turn.Error = protocol.HookSessionFailed, protocol.HookTurnFailed, ev.Session.LastError
 	case ev.Canceled:
 		turn.Outcome = protocol.HookTurnCanceled
+	case !ev.Continues:
+		// Within eventHookIdleDelay, so that the session is not reported as done first.
+		h.d.sessions.NoteTrailingAsk(ev.Session.ID, ev.TurnID)
 	}
 	h.publish(protocol.HookEvent{Type: typ, Session: new(h.d.hookSession(ev.Session)), Turn: turn})
 }

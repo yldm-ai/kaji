@@ -377,6 +377,65 @@ func (l *taskLedger) list(req protocol.TaskListRequest) (protocol.TaskListRespon
 	return res, nil
 }
 
+// summary is the ledger for the digest and the status of the control center. It takes the lock of the control center.
+func (l *taskLedger) summary(now time.Time) *protocol.ControlLedger {
+	records, hosts, err := l.all()
+	if err != nil {
+		l.d.logger().Warn("task ledger: read records", "error", err)
+		return nil
+	}
+	out := &protocol.ControlLedger{Tasks: []protocol.TaskRecord{}, Counts: map[string]int{}, Total: len(records), Hosts: hosts}
+	var ended []protocol.TaskRecord
+	for _, r := range records {
+		out.Counts[r.Status]++
+		r.History = nil
+		switch {
+		case !protocol.TaskStatusEnded(r.Status):
+			out.Tasks = append(out.Tasks, r)
+		case r.FinishedAt != nil && now.Sub(*r.FinishedAt) <= controlFinishedFor:
+			ended = append(ended, r)
+		}
+	}
+	out.Tasks = append(out.Tasks, ended...)
+	out.Tasks = out.Tasks[:min(len(out.Tasks), protocol.MaxControlLedgerTasks)]
+	withoutTaskContent(out.Tasks)
+	return out
+}
+
+// ledgerNews keeps of the ledger what makes a digest worth sending: which tasks have not ended, and where each is. One that ended is missing from them.
+func ledgerNews(l *protocol.ControlLedger) *protocol.ControlLedger {
+	if l == nil {
+		return nil
+	}
+	out := &protocol.ControlLedger{}
+	for _, r := range l.Tasks {
+		if !protocol.TaskStatusEnded(r.Status) {
+			out.Tasks = append(out.Tasks, protocol.TaskRecord{ID: r.ID, ServerID: r.ServerID, Status: r.Status})
+		}
+	}
+	slices.SortFunc(out.Tasks, func(a, b protocol.TaskRecord) int {
+		return cmp.Or(cmp.Compare(a.ID, b.ID), cmp.Compare(a.ServerID, b.ServerID))
+	})
+	return out
+}
+
+// withoutTaskContent takes out what a session was told and where it works: the control page and the webhook carry the records over the network.
+func withoutTaskContent(records []protocol.TaskRecord) {
+	for i := range records {
+		r := &records[i]
+		r.Prompt, r.Worktree, r.Failure, r.Checkpoint = "", "", "", ""
+		if r.Progress != nil {
+			r.Progress.Step = ""
+		}
+		if r.Acceptance != nil {
+			r.Acceptance.Note = ""
+		}
+		for n := range r.Needs {
+			r.Needs[n].Text = ""
+		}
+	}
+}
+
 // get finds a task by its ID, its key, its session or the beginning of its ID.
 func (l *taskLedger) get(ref string) (protocol.TaskRecord, error) {
 	ref = strings.TrimSpace(ref)
