@@ -265,6 +265,8 @@ type SessionPermissionRequest struct {
 	AlwaysRules []PermissionRule `json:"alwaysRules,omitempty"`
 	// App is set when the session asks to use an app of the computer. An allow_once answer then counts for this session and an allow_always one for every session; ToolName is the name of the app.
 	App *ComputerApp `json:"app,omitempty"`
+	// Whole is set by a provider that knows this kind of request in full: Command, FilePath and Input tell all that an allow_once answer allows, and it allows it only once. A chat service, where only the request itself is shown, decides nothing else. It never leaves the daemon.
+	Whole bool `json:"-"`
 }
 
 // SessionQuestionOption represents a selectable choice in a structured session question.

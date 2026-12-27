@@ -1297,6 +1297,10 @@ usageHistoryProjects:
   message: "Projects"
 usageHistoryDays:
   message: "{count, plural, one {# day} other {# days}}"
+usageHistoryYear:
+  message: "1 year"
+usageHistoryAll:
+  message: "All time"
 usageHistoryEmpty:
   message: "No turn ended in these days."
 usageHistoryNoProject:
@@ -1403,6 +1407,12 @@ skillsFromUser:
   message: "Yours"
 skillsFromKaji:
   message: "Kaji"
+skillsSearch:
+  message: Search skills
+skillsNoMatch:
+  message: No skill matches.
+skillsRead:
+  message: "Read {name}"
 skillsEmpty:
   message: No skills discovered for this workspace.
 voiceTitle:
@@ -1872,6 +1882,14 @@ chatExportMarkdown:
   message: Copy conversation as Markdown
 chatSaveFile:
   message: Save conversation as a file…
+chatSaveTitle:
+  message: Save conversation
+chatSaveMessages:
+  message: Messages
+chatSaveWhole:
+  message: With thinking and tools
+chatSaveJSON:
+  message: Everything as JSON
 chatExportedToast:
   message: Conversation Markdown copied to clipboard
 visualExpand:
@@ -4584,6 +4602,12 @@ terminalFindNext:
   message: Next match
 terminalFindPrevious:
   message: Previous match
+terminalProfiles:
+  message: "Terminal profiles"
+terminalProfilesHint:
+  message: "One per line, as name: command. The menu beside New terminal starts them."
+terminalProfilesWrong:
+  message: "A line needs a name and a command: {line}"
 terminalNewFromProfile:
   message: New terminal from profile
 newWsLaunch:
@@ -4896,6 +4920,12 @@ settingsProxyPasswordSaved:
   message: "The host keeps the password."
 settingsProxyBypass:
   message: "Hosts reached directly"
+settingsCertificates:
+  message: "Extra certificates"
+settingsCertificatesDetail:
+  message: "PEM file on this host, for networks that inspect encrypted connections."
+settingsCertificatesPending:
+  message: "Programs started from now on trust it. Restart the daemon for its own connections."
 settingsProxyConnection:
   message: "Connection"
 settingsProxyWorks:

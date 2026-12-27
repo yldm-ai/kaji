@@ -46,6 +46,8 @@ type Message struct {
 	Text string
 	// Files came with the message. A message may have only files.
 	Files []File
+	// Relayed is set when From sent on words that somebody else or another bot wrote. Only Telegram tells it; forwarded messages of Discord have no text.
+	Relayed bool
 }
 
 // Account is the bot in the chat service.

@@ -9,7 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// proxySection is the proxy of the active host, and the hosts reached without it once there is one.
+// proxySection is the proxy of the active host with the hosts reached without it once there is one, and the certificates trusted besides those of the system.
 func proxySection(cx *core.Scope, app *state.AppState) core.Node {
 	// tested is what the last test said, nil before the first one. A running test has no text yet.
 	tested := core.NewSignal[*state.ProxyOutcome](cx, nil)
@@ -95,6 +95,21 @@ func proxySection(cx *core.Scope, app *state.AppState) core.Node {
 									})
 								},
 							},
+						})
+					},
+				},
+				core.Show{
+					When: func() bool { return app.ServerInfo.Get().Features.OwnCertificates },
+					Then: func(cx *core.Scope) core.Node {
+						return settingItem(cx, app, "daemon.certificates", motion.FormRow{
+							TitleFunc: func() string { return locales.SettingsCertificates(cx) },
+							DetailFunc: func() string {
+								if app.DaemonConfig.Get().Proxy.CAPending {
+									return locales.SettingsCertificatesPending(cx)
+								}
+								return locales.SettingsCertificatesDetail(cx)
+							},
+							Control: field(cx, "settings-certificates", func(c *protocol.ProxyConfig) *string { return &c.CAFile }, locales.SettingsCertificates, "/etc/ssl/company.pem"),
 						})
 					},
 				},
