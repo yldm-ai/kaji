@@ -77,7 +77,7 @@ func (d *Daemon) attachRemoteVideo(socket *wsClient, env protocol.Envelope) {
 	d.mu.Lock()
 	owner := d.clients[ticket.Client]
 	d.mu.Unlock()
-	if !ok || owner == nil || d.remoteVideo == nil {
+	if !ok || owner == nil || !owner.permissions().has(protocol.PermDaemonManage) || d.remoteVideo == nil {
 		_ = socket.transport.Close(websocket.StatusPolicyViolation, "remote desktop ticket is invalid, expired, or already used")
 		return
 	}
@@ -85,11 +85,11 @@ func (d *Daemon) attachRemoteVideo(socket *wsClient, env protocol.Envelope) {
 	stream := relay.NewStream(socket.transport)
 	defer stream.Close()
 	err := d.remoteDesktop.Video(remotedesktop.Owner{ClientID: owner.id, Name: owner.remoteDesktopName(), Send: owner.enqueueBinary}, ticket.Stream, func(ctx context.Context) error {
-		// A client that left before its stream was listed was not there to stop it.
+		// Nothing stopped the stream of a client that left, or lost its grant, before the stream was listed.
 		d.mu.Lock()
 		connected := d.clients[owner.id] == owner
 		d.mu.Unlock()
-		if !connected {
+		if !connected || !owner.permissions().has(protocol.PermDaemonManage) {
 			return nil
 		}
 		return d.remoteVideo(ctx, stream)

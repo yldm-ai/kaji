@@ -275,6 +275,7 @@ var Parameters = map[string][]string{
 	"ScriptsOpenBrowser":                {"address"},
 	"SidebarScriptsRunning":             {"names"},
 	"SidebarUnmerged":                   {"count", "base"},
+	"ProjectsRemoveTitle":               {"name"},
 	"TerminalImported":                  {"app"},
 	"TerminalImportFailed":              {"app", "error_"},
 	"SettingsEnterToSendOffDetail":      {"key"},
@@ -520,9 +521,6 @@ var Parameters = map[string][]string{
 	"DaemonHomeOwnDetail":               {"home"},
 	"DaemonElsewhereDetail":             {"home", "current"},
 	"ClusterUptime":                     {"time_"},
-	"ClusterWorkers":                    {"count"},
-	"ClusterTerminals":                  {"count"},
-	"ClusterScripts":                    {"count"},
 	"ClusterRolloutRunning":             {"from", "to"},
 	"ClusterRolloutWaiting":             {"to", "reason"},
 	"ClusterRolloutFailed":              {"to", "reason"},
@@ -531,7 +529,6 @@ var Parameters = map[string][]string{
 	"ClusterUpdateWaiting":              {"version"},
 	"ClusterUpdateSkipped":              {"version"},
 	"ClusterUpdateError":                {"reason"},
-	"ClusterDrainScriptsText":           {"count"},
 	"ClusterRollBackTitle":              {"version"},
 	"DataFileExported":                  {"file"},
 	"DataFileMade":                      {"date", "version"},
@@ -541,6 +538,7 @@ var Parameters = map[string][]string{
 	"DataFileBoards":                    {"count"},
 	"DataFileGoals":                     {"count"},
 	"DataFileWorkflows":                 {"count"},
+	"DataFileTimedWorkflows":            {"count"},
 	"DataFileMessages":                  {"count"},
 	"StorageAtLeast":                    {"size"},
 	"StorageTidy":                       {"size"},
@@ -847,7 +845,6 @@ var Parameters = map[string][]string{
 	"PlacementSlots":                    {"count"},
 	"PlacementQueued":                   {"count"},
 	"PlacementLimits":                   {"cpu", "memory", "disk"},
-	"NodeDrainTitle":                    {"pid", "host"},
 	"NodeRollBackTitle":                 {"host", "version"},
 	"NodeUpdateTitle":                   {"host"},
 	"OfficeTooLarge":                    {"limit"},
@@ -982,6 +979,7 @@ type Translation struct {
 	ScriptsOpenBrowser                func(address string) string
 	SidebarScriptsRunning             func(names string) string
 	SidebarUnmerged                   func(count int, base string) string
+	ProjectsRemoveTitle               func(name string) string
 	TerminalImported                  func(app string) string
 	TerminalImportFailed              func(app string, error_ string) string
 	SettingsEnterToSendOffDetail      func(key string) string
@@ -1227,9 +1225,6 @@ type Translation struct {
 	DaemonHomeOwnDetail               func(home string) string
 	DaemonElsewhereDetail             func(home string, current string) string
 	ClusterUptime                     func(time_ string) string
-	ClusterWorkers                    func(count int) string
-	ClusterTerminals                  func(count int) string
-	ClusterScripts                    func(count int) string
 	ClusterRolloutRunning             func(from string, to string) string
 	ClusterRolloutWaiting             func(to string, reason string) string
 	ClusterRolloutFailed              func(to string, reason string) string
@@ -1238,7 +1233,6 @@ type Translation struct {
 	ClusterUpdateWaiting              func(version string) string
 	ClusterUpdateSkipped              func(version string) string
 	ClusterUpdateError                func(reason string) string
-	ClusterDrainScriptsText           func(count int) string
 	ClusterRollBackTitle              func(version string) string
 	DataFileExported                  func(file string) string
 	DataFileMade                      func(date string, version string) string
@@ -1248,6 +1242,7 @@ type Translation struct {
 	DataFileBoards                    func(count int) string
 	DataFileGoals                     func(count int) string
 	DataFileWorkflows                 func(count int) string
+	DataFileTimedWorkflows            func(count int) string
 	DataFileMessages                  func(count int) string
 	StorageAtLeast                    func(size string) string
 	StorageTidy                       func(size string) string
@@ -1554,7 +1549,6 @@ type Translation struct {
 	PlacementSlots                    func(count string) string
 	PlacementQueued                   func(count string) string
 	PlacementLimits                   func(cpu string, memory string, disk string) string
-	NodeDrainTitle                    func(pid string, host string) string
 	NodeRollBackTitle                 func(host string, version string) string
 	NodeUpdateTitle                   func(host string) string
 	OfficeTooLarge                    func(limit string) string
@@ -1911,6 +1905,7 @@ const (
 	textProjectsShipCustom
 	textProjectsShipPrompt
 	textProjectsRemove
+	textProjectsRemoveDetail
 	textProjectsSaved
 	textSchedulesEmpty
 	textSchedulesCreate
@@ -3602,17 +3597,9 @@ const (
 	textDaemonRunAsService
 	textDaemonRunAsServiceDetail
 	textClusterTitle
-	textClusterBalancer
-	textClusterBalancerDetail
-	textClusterAlone
-	textClusterActive
-	textClusterDraining
 	textClusterUpdating
 	textClusterWaiting
 	textClusterFailed
-	textClusterNewWork
-	textClusterDrainingDetail
-	textClusterStandbyDetail
 	textClusterLastChange
 	textClusterUpdates
 	textClusterUnmanaged
@@ -3623,11 +3610,7 @@ const (
 	textClusterUpdatePinned
 	textClusterUpdateSoon
 	textClusterUpdateNow
-	textClusterDrain
 	textClusterRollBack
-	textClusterStopScripts
-	textClusterDrainTitle
-	textClusterDrainActiveText
 	textClusterRollBackText
 	textDaemonStorage
 	textDaemonStorageShow
@@ -5669,6 +5652,8 @@ const (
 	textNsgoBotAccess
 	textNsgoBotAccessKept
 	textAgentAccount
+	textKajiAgentServiceAnother
+	textKajiAgentServiceAnotherHint
 	textAgentAccountAnother
 	textAgentAccountName
 	textAgentAccountHint
@@ -6100,6 +6085,7 @@ var keyOfText = [numTexts]string{
 	"projectsShipCustom",
 	"projectsShipPrompt",
 	"projectsRemove",
+	"projectsRemoveDetail",
 	"projectsSaved",
 	"schedulesEmpty",
 	"schedulesCreate",
@@ -7791,17 +7777,9 @@ var keyOfText = [numTexts]string{
 	"daemonRunAsService",
 	"daemonRunAsServiceDetail",
 	"clusterTitle",
-	"clusterBalancer",
-	"clusterBalancerDetail",
-	"clusterAlone",
-	"clusterActive",
-	"clusterDraining",
 	"clusterUpdating",
 	"clusterWaiting",
 	"clusterFailed",
-	"clusterNewWork",
-	"clusterDrainingDetail",
-	"clusterStandbyDetail",
 	"clusterLastChange",
 	"clusterUpdates",
 	"clusterUnmanaged",
@@ -7812,11 +7790,7 @@ var keyOfText = [numTexts]string{
 	"clusterUpdatePinned",
 	"clusterUpdateSoon",
 	"clusterUpdateNow",
-	"clusterDrain",
 	"clusterRollBack",
-	"clusterStopScripts",
-	"clusterDrainTitle",
-	"clusterDrainActiveText",
 	"clusterRollBackText",
 	"daemonStorage",
 	"daemonStorageShow",
@@ -9858,6 +9832,8 @@ var keyOfText = [numTexts]string{
 	"nsgoBotAccess",
 	"nsgoBotAccessKept",
 	"agentAccount",
+	"kajiAgentServiceAnother",
+	"kajiAgentServiceAnotherHint",
 	"agentAccountAnother",
 	"agentAccountName",
 	"agentAccountHint",
@@ -10287,6 +10263,7 @@ Push to trunk
 Custom prompt
 Ship prompt
 Remove project
+Its settings, secrets and MCP servers are deleted for good, while its files stay on disk.
 Project saved
 No schedules yet
 New schedule
@@ -11977,18 +11954,10 @@ This app shows another daemon
 Switch
 Run as a login service
 Starts the daemon at login with launchd or systemd and restarts it after a crash, without the app
-Running daemons
-Load balancer
-Clients and workers connect only to it, and it picks the daemon for each of them
-Does all work, without a load balancer
-Active
-Draining
+Version
 Updating
 Waiting
 Failed
-The load balancer sends all work here
-The load balancer sends no work here; leaves when its scripts end
-Starting; the load balancer sends work here once it is ready
 Last change
 Daemon updates
 This daemon is updated by the app that started it
@@ -11999,12 +11968,8 @@ Automatic updates are off
 A local build is selected and stays
 The first check runs soon
 Update now
-Drain
 Roll back
-Stop scripts
-Drain this daemon?
-The load balancer moves all work to a fresh daemon of the same version. Sessions, terminals and scripts go on, and open connections reconnect.
-The load balancer moves all work to the previous version, and automatic updates skip the current one. Sessions, terminals and scripts go on, but your database stays as the newer version left it.
+The daemon goes back to the previous version, and automatic updates skip the current one. Sessions, terminals and scripts go on, but your database stays as the newer version left it.
 Storage
 Show usage
 All data
@@ -13142,7 +13107,7 @@ Export MP4 with Stage
 Show MP4 in folder
 NSGo Stage · Video cover
 Video cover
-Install the desktop edition with kaji-stage to render videos.
+Install Kaji Studio, which brings the renderer, to make videos.
 Start from a template
 Orbit arcade
 Character
@@ -14045,6 +14010,8 @@ Address
 Access code
 Leave empty to keep the saved code
 Account
+Add another model service
+It has its own URL, key and models.
 Add another account
 Name
 It signs in on its own, with its own settings and conversations.
@@ -14081,7 +14048,7 @@ No automatic tasks: no agent is ready; install one or sign in
 No automatic tasks: git is not installed
 No automatic tasks: its daemon needs an update
 No automatic tasks: not linked to the current computer
-Kaji looks for the newest release, and the load balancer moves all work to it. Sessions, terminals and scripts go on, and open connections reconnect.
+Kaji looks for the newest release and installs it. Sessions, terminals and scripts go on, and open connections reconnect.
 Automatic tasks
 Accept automatic tasks
 Kaji starts tasks on the least busy computer. These limits keep room for the other work on this one.
@@ -14474,6 +14441,7 @@ Worktree セットアップコマンド
 カスタムプロンプト
 シッププロンプト
 プロジェクトを削除
+設定、シークレット、MCP サーバーは完全に削除されますが、ファイルはディスクに残ります。
 プロジェクトを保存しました
 スケジュールがありません
 新規スケジュール
@@ -16164,18 +16132,10 @@ Kaji ホーム
 切り替える
 ログインサービスとして実行
 launchd または systemd がログイン時にデーモンを起動し、クラッシュ後に再起動します。アプリは不要です
-稼働中のデーモン
-ロードバランサー
-クライアントとワーカーはロードバランサーだけに接続し、どのデーモンにつなぐかはロードバランサーが決めます
-ロードバランサーなしで、すべての作業を行います
-稼働中
-終了待ち
+バージョン
 更新中
 待機中
 失敗
-ロードバランサーがすべての作業をここへ送ります
-ロードバランサーは作業を送りません。スクリプトが終わると停止します
-起動中。準備ができるとロードバランサーが作業を送ります
 直近の切り替え
 デーモンの更新
 このデーモンは、起動したアプリが更新します
@@ -16186,12 +16146,8 @@ launchd または systemd がログイン時にデーモンを起動し、クラ
 ローカルビルドが選択されているため、そのまま使います
 まもなく最初の確認を行います
 今すぐ更新
-入れ替える
 元に戻す
-スクリプトを停止
-このデーモンを入れ替えますか？
-ロードバランサーがすべての作業を同じバージョンの新しいデーモンへ移します。セッション、ターミナル、スクリプトは動き続け、接続はつなぎ直されます。
-ロードバランサーがすべての作業を前のバージョンへ移し、自動更新は現在のバージョンをスキップします。セッション、ターミナル、スクリプトは動き続けますが、データベースは新しいバージョンが変更した状態のままです。
+デーモンは前のバージョンへ戻り、自動更新は現在のバージョンをスキップします。セッション、ターミナル、スクリプトは動き続けますが、データベースは新しいバージョンが変更した状態のままです。
 ストレージ
 使用量を表示
 すべてのデータ
@@ -17329,7 +17285,7 @@ Stage で MP4 書き出し
 MP4 をフォルダで表示
 NSGo Stage · カバー
 カバー
-kaji-stage を含むデスクトップ版をインストールしてください。
+動画を作るには、レンダラーが付属する Kaji Studio をインストールしてください。
 テンプレートから作成
 Orbit アーケード
 キャラクター
@@ -18232,6 +18188,8 @@ API キー
 アクセスコード
 空欄なら保存済みのコードを使います
 アカウント
+別のモデルサービスを追加
+URL、キー、モデルは別になります。
 別のアカウントを追加
 名前
 別にサインインし、設定と会話も別になります。
@@ -18268,7 +18226,7 @@ CPU
 自動タスクなし：git が未インストール
 自動タスクなし：デーモンの更新が必要
 自動タスクなし：現在のコンピュータと未接続
-Kaji が最新のリリースを確認し、ロードバランサーがすべての作業をそこへ移します。セッション、ターミナル、スクリプトは動き続け、接続はつなぎ直されます。
+Kaji が最新のリリースを確認してインストールします。セッション、ターミナル、スクリプトは動き続け、接続はつなぎ直されます。
 自動タスク
 自動タスクを受け入れる
 Kaji は最も空いているコンピュータでタスクを開始します。この上限で、このコンピュータのほかの作業の余裕を確保します。
@@ -18661,6 +18619,7 @@ Worktree 初始化命令
 自定义提示词
 交付提示词
 移除项目
+它的设置、密钥和 MCP 服务器会被永久删除，磁盘上的文件保留。
 项目已保存
 暂无定时任务
 新建定时任务
@@ -20351,18 +20310,10 @@ Kaji 主目录
 切换
 作为登录服务运行
 由 launchd 或 systemd 在登录时启动守护进程，崩溃后自动重启，无需打开应用
-运行中的守护进程
-负载均衡器
-客户端和工作进程只连接负载均衡器，由它为每个连接选择守护进程
-承担所有工作，没有负载均衡器
-活动
-排空中
+版本
 更新中
 等待中
 失败
-负载均衡器把所有工作分配到这里
-负载均衡器不再分配工作到这里，脚本结束后退出
-正在启动，就绪后负载均衡器会把工作分配到这里
 最近一次更换
 守护进程更新
 此守护进程由启动它的应用更新
@@ -20373,12 +20324,8 @@ Kaji 主目录
 已选择本地构建，将保持不变
 即将进行首次检查
 立即更新
-排空
 回退
-停止脚本
-要排空此守护进程吗？
-负载均衡器会把所有工作转到同版本的新守护进程。会话、终端和脚本继续运行，已有连接会重新连接。
-负载均衡器会把所有工作转到上一版本，自动更新会跳过当前版本。会话、终端和脚本继续运行，但数据库保持新版本修改后的状态。
+守护进程会回到上一版本，自动更新会跳过当前版本。会话、终端和脚本继续运行，但数据库保持新版本修改后的状态。
 存储空间
 查看占用
 全部数据
@@ -21516,7 +21463,7 @@ Stage 导出 MP4
 在文件夹中查看 MP4
 NSGo Stage · 影片封面
 影片封面
-未找到渲染器，请安装包含 kaji-stage 的桌面版。
+要生成视频，请安装自带渲染器的 Kaji Studio。
 从模板新建
 星环街机
 角色
@@ -22419,6 +22366,8 @@ API key
 访问码
 留空则沿用已保存的访问码
 账号
+再添加一个模型服务
+网址、密钥和模型各自分开。
 再添加一个账号
 名称
 单独登录，设置和对话也各自分开。
@@ -22455,7 +22404,7 @@ CPU
 不接收自动任务：未安装 git
 不接收自动任务：守护进程需要更新
 不接收自动任务：未与当前电脑连接
-Kaji 会查找最新版本，负载均衡器会把所有工作转到该版本。会话、终端和脚本继续运行，已有连接会重新连接。
+Kaji 会查找并安装最新版本。会话、终端和脚本继续运行，已有连接会重新连接。
 自动任务
 接收自动任务
 Kaji 会在最空闲的电脑上开始任务。这些上限为本机的其他工作保留余量。
@@ -22696,6 +22645,7 @@ func init() {
 		i18n.MessageSpec{Key: "scriptsOpenBrowser", Params: []i18n.Param{{Name: "address", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sidebarScriptsRunning", Params: []i18n.Param{{Name: "names", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sidebarUnmerged", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}, {Name: "base", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "projectsRemoveTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "terminalImported", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "terminalImportFailed", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsEnterToSendOffDetail", Params: []i18n.Param{{Name: "key", Kind: i18n.ParamString}}},
@@ -22941,9 +22891,6 @@ func init() {
 		i18n.MessageSpec{Key: "daemonHomeOwnDetail", Params: []i18n.Param{{Name: "home", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "daemonElsewhereDetail", Params: []i18n.Param{{Name: "home", Kind: i18n.ParamString}, {Name: "current", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "clusterUptime", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "clusterWorkers", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "clusterTerminals", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "clusterScripts", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "clusterRolloutRunning", Params: []i18n.Param{{Name: "from", Kind: i18n.ParamString}, {Name: "to", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "clusterRolloutWaiting", Params: []i18n.Param{{Name: "to", Kind: i18n.ParamString}, {Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "clusterRolloutFailed", Params: []i18n.Param{{Name: "to", Kind: i18n.ParamString}, {Name: "reason", Kind: i18n.ParamString}}},
@@ -22952,7 +22899,6 @@ func init() {
 		i18n.MessageSpec{Key: "clusterUpdateWaiting", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "clusterUpdateSkipped", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "clusterUpdateError", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "clusterDrainScriptsText", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "clusterRollBackTitle", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "dataFileExported", Params: []i18n.Param{{Name: "file", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "dataFileMade", Params: []i18n.Param{{Name: "date", Kind: i18n.ParamString}, {Name: "version", Kind: i18n.ParamString}}},
@@ -22962,6 +22908,7 @@ func init() {
 		i18n.MessageSpec{Key: "dataFileBoards", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "dataFileGoals", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "dataFileWorkflows", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "dataFileTimedWorkflows", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "dataFileMessages", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "storageAtLeast", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "storageTidy", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}}},
@@ -23268,7 +23215,6 @@ func init() {
 		i18n.MessageSpec{Key: "placementSlots", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "placementQueued", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "placementLimits", Params: []i18n.Param{{Name: "cpu", Kind: i18n.ParamString}, {Name: "memory", Kind: i18n.ParamString}, {Name: "disk", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "nodeDrainTitle", Params: []i18n.Param{{Name: "pid", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "nodeRollBackTitle", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}, {Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "nodeUpdateTitle", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "officeTooLarge", Params: []i18n.Param{{Name: "limit", Kind: i18n.ParamString}}},
@@ -23629,6 +23575,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SidebarUnmerged != nil {
 		s.SidebarUnmerged = t.SidebarUnmerged
+	}
+	if t.ProjectsRemoveTitle != nil {
+		s.ProjectsRemoveTitle = t.ProjectsRemoveTitle
 	}
 	if t.TerminalImported != nil {
 		s.TerminalImported = t.TerminalImported
@@ -24365,15 +24314,6 @@ func Supply(lang string, t Translation) {
 	if t.ClusterUptime != nil {
 		s.ClusterUptime = t.ClusterUptime
 	}
-	if t.ClusterWorkers != nil {
-		s.ClusterWorkers = t.ClusterWorkers
-	}
-	if t.ClusterTerminals != nil {
-		s.ClusterTerminals = t.ClusterTerminals
-	}
-	if t.ClusterScripts != nil {
-		s.ClusterScripts = t.ClusterScripts
-	}
 	if t.ClusterRolloutRunning != nil {
 		s.ClusterRolloutRunning = t.ClusterRolloutRunning
 	}
@@ -24397,9 +24337,6 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ClusterUpdateError != nil {
 		s.ClusterUpdateError = t.ClusterUpdateError
-	}
-	if t.ClusterDrainScriptsText != nil {
-		s.ClusterDrainScriptsText = t.ClusterDrainScriptsText
 	}
 	if t.ClusterRollBackTitle != nil {
 		s.ClusterRollBackTitle = t.ClusterRollBackTitle
@@ -24427,6 +24364,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.DataFileWorkflows != nil {
 		s.DataFileWorkflows = t.DataFileWorkflows
+	}
+	if t.DataFileTimedWorkflows != nil {
+		s.DataFileTimedWorkflows = t.DataFileTimedWorkflows
 	}
 	if t.DataFileMessages != nil {
 		s.DataFileMessages = t.DataFileMessages
@@ -25345,9 +25285,6 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PlacementLimits != nil {
 		s.PlacementLimits = t.PlacementLimits
-	}
-	if t.NodeDrainTitle != nil {
-		s.NodeDrainTitle = t.NodeDrainTitle
 	}
 	if t.NodeRollBackTitle != nil {
 		s.NodeRollBackTitle = t.NodeRollBackTitle
@@ -33021,6 +32958,60 @@ func ProjectsRemove(cx *core.Scope) string { return textFor(cx, textProjectsRemo
 
 // ProjectsRemove is the package's ProjectsRemove in the language of msgs.
 func (msgs Messages) ProjectsRemove() string { return msgs.text(textProjectsRemove) }
+
+// ProjectsRemoveTitle says "Remove {name}?"
+// in the language the app shows under cx.
+func ProjectsRemoveTitle(cx *core.Scope, name string) string {
+	return For(cx).ProjectsRemoveTitle(name)
+}
+
+// ProjectsRemoveTitle is the package's ProjectsRemoveTitle in the language of msgs.
+func (msgs Messages) ProjectsRemoveTitle(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProjectsRemoveTitle(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "projectsRemoveTitle", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProjectsRemoveTitle; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "projectsRemoveTitle", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProjectsRemoveTitle; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Remove " + msgs.arg(name) + "?"
+		case "ja":
+			return name + " を削除しますか？"
+		case "zh-Hans":
+			return "移除 " + name + "？"
+		}
+	}
+}
+
+// ProjectsRemoveDetail says "Its settings, secrets and MCP servers are deleted for good, while its files stay on disk."
+// in the language the app shows under cx.
+func ProjectsRemoveDetail(cx *core.Scope) string { return textFor(cx, textProjectsRemoveDetail) }
+
+// ProjectsRemoveDetail is the package's ProjectsRemoveDetail in the language of msgs.
+func (msgs Messages) ProjectsRemoveDetail() string { return msgs.text(textProjectsRemoveDetail) }
 
 // ProjectsSaved says "Project saved"
 // in the language the app shows under cx.
@@ -57956,47 +57947,12 @@ func (msgs Messages) DaemonRunAsServiceDetail() string {
 	return msgs.text(textDaemonRunAsServiceDetail)
 }
 
-// ClusterTitle says "Running daemons"
+// ClusterTitle says "Version"
 // in the language the app shows under cx.
 func ClusterTitle(cx *core.Scope) string { return textFor(cx, textClusterTitle) }
 
 // ClusterTitle is the package's ClusterTitle in the language of msgs.
 func (msgs Messages) ClusterTitle() string { return msgs.text(textClusterTitle) }
-
-// ClusterBalancer says "Load balancer"
-// in the language the app shows under cx.
-func ClusterBalancer(cx *core.Scope) string { return textFor(cx, textClusterBalancer) }
-
-// ClusterBalancer is the package's ClusterBalancer in the language of msgs.
-func (msgs Messages) ClusterBalancer() string { return msgs.text(textClusterBalancer) }
-
-// ClusterBalancerDetail says "Clients and workers connect only to it, and it picks the daemon for each of them"
-// in the language the app shows under cx.
-func ClusterBalancerDetail(cx *core.Scope) string { return textFor(cx, textClusterBalancerDetail) }
-
-// ClusterBalancerDetail is the package's ClusterBalancerDetail in the language of msgs.
-func (msgs Messages) ClusterBalancerDetail() string { return msgs.text(textClusterBalancerDetail) }
-
-// ClusterAlone says "Does all work, without a load balancer"
-// in the language the app shows under cx.
-func ClusterAlone(cx *core.Scope) string { return textFor(cx, textClusterAlone) }
-
-// ClusterAlone is the package's ClusterAlone in the language of msgs.
-func (msgs Messages) ClusterAlone() string { return msgs.text(textClusterAlone) }
-
-// ClusterActive says "Active"
-// in the language the app shows under cx.
-func ClusterActive(cx *core.Scope) string { return textFor(cx, textClusterActive) }
-
-// ClusterActive is the package's ClusterActive in the language of msgs.
-func (msgs Messages) ClusterActive() string { return msgs.text(textClusterActive) }
-
-// ClusterDraining says "Draining"
-// in the language the app shows under cx.
-func ClusterDraining(cx *core.Scope) string { return textFor(cx, textClusterDraining) }
-
-// ClusterDraining is the package's ClusterDraining in the language of msgs.
-func (msgs Messages) ClusterDraining() string { return msgs.text(textClusterDraining) }
 
 // ClusterUpdating says "Updating"
 // in the language the app shows under cx.
@@ -58018,27 +57974,6 @@ func ClusterFailed(cx *core.Scope) string { return textFor(cx, textClusterFailed
 
 // ClusterFailed is the package's ClusterFailed in the language of msgs.
 func (msgs Messages) ClusterFailed() string { return msgs.text(textClusterFailed) }
-
-// ClusterNewWork says "The load balancer sends all work here"
-// in the language the app shows under cx.
-func ClusterNewWork(cx *core.Scope) string { return textFor(cx, textClusterNewWork) }
-
-// ClusterNewWork is the package's ClusterNewWork in the language of msgs.
-func (msgs Messages) ClusterNewWork() string { return msgs.text(textClusterNewWork) }
-
-// ClusterDrainingDetail says "The load balancer sends no work here; leaves when its scripts end"
-// in the language the app shows under cx.
-func ClusterDrainingDetail(cx *core.Scope) string { return textFor(cx, textClusterDrainingDetail) }
-
-// ClusterDrainingDetail is the package's ClusterDrainingDetail in the language of msgs.
-func (msgs Messages) ClusterDrainingDetail() string { return msgs.text(textClusterDrainingDetail) }
-
-// ClusterStandbyDetail says "Starting; the load balancer sends work here once it is ready"
-// in the language the app shows under cx.
-func ClusterStandbyDetail(cx *core.Scope) string { return textFor(cx, textClusterStandbyDetail) }
-
-// ClusterStandbyDetail is the package's ClusterStandbyDetail in the language of msgs.
-func (msgs Messages) ClusterStandbyDetail() string { return msgs.text(textClusterStandbyDetail) }
 
 // ClusterUptime says "up {time}"
 // in the language the app shows under cx.
@@ -58085,168 +58020,6 @@ func (msgs Messages) ClusterUptime(time_ string) string {
 	}
 }
 
-// ClusterWorkers says "{count, plural, one {# worker} other {# workers}}"
-// in the language the app shows under cx.
-func ClusterWorkers(cx *core.Scope, count int) string { return For(cx).ClusterWorkers(count) }
-
-// ClusterWorkers is the package's ClusterWorkers in the language of msgs.
-func (msgs Messages) ClusterWorkers(count int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ClusterWorkers(count))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "clusterWorkers", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].ClusterWorkers; f != nil {
-					return f(count)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "clusterWorkers", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].ClusterWorkers; f != nil {
-					return f(count)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			var b strings.Builder
-			switch i18n.Cardinal("en", float64(count)) {
-			case i18n.One:
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" worker")
-			default:
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" workers")
-			}
-			return b.String()
-		case "ja":
-			return "ワーカー " + i18n.FormatNumber("ja", float64(count)) + " 個"
-		case "zh-Hans":
-			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个工作进程"
-		}
-	}
-}
-
-// ClusterTerminals says "{count, plural, one {# terminal} other {# terminals}}"
-// in the language the app shows under cx.
-func ClusterTerminals(cx *core.Scope, count int) string { return For(cx).ClusterTerminals(count) }
-
-// ClusterTerminals is the package's ClusterTerminals in the language of msgs.
-func (msgs Messages) ClusterTerminals(count int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ClusterTerminals(count))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "clusterTerminals", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].ClusterTerminals; f != nil {
-					return f(count)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "clusterTerminals", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].ClusterTerminals; f != nil {
-					return f(count)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			var b strings.Builder
-			switch i18n.Cardinal("en", float64(count)) {
-			case i18n.One:
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" terminal")
-			default:
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" terminals")
-			}
-			return b.String()
-		case "ja":
-			return "ターミナル " + i18n.FormatNumber("ja", float64(count)) + " 個"
-		case "zh-Hans":
-			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个终端"
-		}
-	}
-}
-
-// ClusterScripts says "{count, plural, one {# script} other {# scripts}}"
-// in the language the app shows under cx.
-func ClusterScripts(cx *core.Scope, count int) string { return For(cx).ClusterScripts(count) }
-
-// ClusterScripts is the package's ClusterScripts in the language of msgs.
-func (msgs Messages) ClusterScripts(count int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ClusterScripts(count))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "clusterScripts", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].ClusterScripts; f != nil {
-					return f(count)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "clusterScripts", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].ClusterScripts; f != nil {
-					return f(count)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			var b strings.Builder
-			switch i18n.Cardinal("en", float64(count)) {
-			case i18n.One:
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" script")
-			default:
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" scripts")
-			}
-			return b.String()
-		case "ja":
-			return "スクリプト " + i18n.FormatNumber("ja", float64(count)) + " 個"
-		case "zh-Hans":
-			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个脚本"
-		}
-	}
-}
-
 // ClusterLastChange says "Last change"
 // in the language the app shows under cx.
 func ClusterLastChange(cx *core.Scope) string { return textFor(cx, textClusterLastChange) }
@@ -58254,7 +58027,7 @@ func ClusterLastChange(cx *core.Scope) string { return textFor(cx, textClusterLa
 // ClusterLastChange is the package's ClusterLastChange in the language of msgs.
 func (msgs Messages) ClusterLastChange() string { return msgs.text(textClusterLastChange) }
 
-// ClusterRolloutRunning says "The load balancer is moving work from v{from} to v{to}"
+// ClusterRolloutRunning says "Changing from v{from} to v{to}"
 // in the language the app shows under cx.
 func ClusterRolloutRunning(cx *core.Scope, from string, to string) string {
 	return For(cx).ClusterRolloutRunning(from, to)
@@ -58292,16 +58065,16 @@ func (msgs Messages) ClusterRolloutRunning(from string, to string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "The load balancer is moving work from v" + msgs.arg(from) + " to v" + msgs.arg(to)
+			return "Changing from v" + msgs.arg(from) + " to v" + msgs.arg(to)
 		case "ja":
-			return "ロードバランサーが作業を v" + from + " から v" + to + " へ移しています"
+			return "v" + from + " から v" + to + " へ変更しています"
 		case "zh-Hans":
-			return "负载均衡器正在把工作从 v" + from + " 转到 v" + to
+			return "正在从 v" + from + " 更换到 v" + to
 		}
 	}
 }
 
-// ClusterRolloutWaiting says "The load balancer moves work to v{to} once the daemon is free ({reason})"
+// ClusterRolloutWaiting says "Changes to v{to} once the daemon is free ({reason})"
 // in the language the app shows under cx.
 func ClusterRolloutWaiting(cx *core.Scope, to string, reason string) string {
 	return For(cx).ClusterRolloutWaiting(to, reason)
@@ -58339,16 +58112,16 @@ func (msgs Messages) ClusterRolloutWaiting(to string, reason string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "The load balancer moves work to v" + msgs.arg(to) + " once the daemon is free (" + msgs.arg(reason) + ")"
+			return "Changes to v" + msgs.arg(to) + " once the daemon is free (" + msgs.arg(reason) + ")"
 		case "ja":
-			return "デーモンの手が空きしだい、ロードバランサーが作業を v" + to + " へ移します（" + reason + "）"
+			return "デーモンの手が空きしだい、v" + to + " へ変更します（" + reason + "）"
 		case "zh-Hans":
-			return "守护进程空闲后，负载均衡器会把工作转到 v" + to + "（" + reason + "）"
+			return "守护进程空闲后会更换到 v" + to + "（" + reason + "）"
 		}
 	}
 }
 
-// ClusterRolloutFailed says "The load balancer did not move work to v{to}: {reason}"
+// ClusterRolloutFailed says "Did not change to v{to}: {reason}"
 // in the language the app shows under cx.
 func ClusterRolloutFailed(cx *core.Scope, to string, reason string) string {
 	return For(cx).ClusterRolloutFailed(to, reason)
@@ -58386,16 +58159,16 @@ func (msgs Messages) ClusterRolloutFailed(to string, reason string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "The load balancer did not move work to v" + msgs.arg(to) + ": " + msgs.arg(reason)
+			return "Did not change to v" + msgs.arg(to) + ": " + msgs.arg(reason)
 		case "ja":
-			return "ロードバランサーは作業を v" + to + " へ移せませんでした: " + reason
+			return "v" + to + " へ変更できませんでした: " + reason
 		case "zh-Hans":
-			return "负载均衡器未能把工作转到 v" + to + "：" + reason
+			return "未能更换到 v" + to + "：" + reason
 		}
 	}
 }
 
-// ClusterRolloutDone says "The load balancer moved work from v{from} to v{to}"
+// ClusterRolloutDone says "Changed from v{from} to v{to}"
 // in the language the app shows under cx.
 func ClusterRolloutDone(cx *core.Scope, from string, to string) string {
 	return For(cx).ClusterRolloutDone(from, to)
@@ -58433,11 +58206,11 @@ func (msgs Messages) ClusterRolloutDone(from string, to string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "The load balancer moved work from v" + msgs.arg(from) + " to v" + msgs.arg(to)
+			return "Changed from v" + msgs.arg(from) + " to v" + msgs.arg(to)
 		case "ja":
-			return "ロードバランサーが作業を v" + from + " から v" + to + " へ移しました"
+			return "v" + from + " から v" + to + " へ変更しました"
 		case "zh-Hans":
-			return "负载均衡器已把工作从 v" + from + " 转到 v" + to
+			return "已从 v" + from + " 更换到 v" + to
 		}
 	}
 }
@@ -58693,98 +58466,12 @@ func ClusterUpdateNow(cx *core.Scope) string { return textFor(cx, textClusterUpd
 // ClusterUpdateNow is the package's ClusterUpdateNow in the language of msgs.
 func (msgs Messages) ClusterUpdateNow() string { return msgs.text(textClusterUpdateNow) }
 
-// ClusterDrain says "Drain"
-// in the language the app shows under cx.
-func ClusterDrain(cx *core.Scope) string { return textFor(cx, textClusterDrain) }
-
-// ClusterDrain is the package's ClusterDrain in the language of msgs.
-func (msgs Messages) ClusterDrain() string { return msgs.text(textClusterDrain) }
-
 // ClusterRollBack says "Roll back"
 // in the language the app shows under cx.
 func ClusterRollBack(cx *core.Scope) string { return textFor(cx, textClusterRollBack) }
 
 // ClusterRollBack is the package's ClusterRollBack in the language of msgs.
 func (msgs Messages) ClusterRollBack() string { return msgs.text(textClusterRollBack) }
-
-// ClusterStopScripts says "Stop scripts"
-// in the language the app shows under cx.
-func ClusterStopScripts(cx *core.Scope) string { return textFor(cx, textClusterStopScripts) }
-
-// ClusterStopScripts is the package's ClusterStopScripts in the language of msgs.
-func (msgs Messages) ClusterStopScripts() string { return msgs.text(textClusterStopScripts) }
-
-// ClusterDrainTitle says "Drain this daemon?"
-// in the language the app shows under cx.
-func ClusterDrainTitle(cx *core.Scope) string { return textFor(cx, textClusterDrainTitle) }
-
-// ClusterDrainTitle is the package's ClusterDrainTitle in the language of msgs.
-func (msgs Messages) ClusterDrainTitle() string { return msgs.text(textClusterDrainTitle) }
-
-// ClusterDrainActiveText says "The load balancer moves all work to a fresh daemon of the same version. Sessions, terminals and scripts go on, and open connections reconnect."
-// in the language the app shows under cx.
-func ClusterDrainActiveText(cx *core.Scope) string { return textFor(cx, textClusterDrainActiveText) }
-
-// ClusterDrainActiveText is the package's ClusterDrainActiveText in the language of msgs.
-func (msgs Messages) ClusterDrainActiveText() string { return msgs.text(textClusterDrainActiveText) }
-
-// ClusterDrainScriptsText says "{count, plural, one {This stops the # script it still runs, and the daemon leaves.} other {This stops the # scripts it still runs, and the daemon leaves.}}"
-// in the language the app shows under cx.
-func ClusterDrainScriptsText(cx *core.Scope, count int) string {
-	return For(cx).ClusterDrainScriptsText(count)
-}
-
-// ClusterDrainScriptsText is the package's ClusterDrainScriptsText in the language of msgs.
-func (msgs Messages) ClusterDrainScriptsText(count int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ClusterDrainScriptsText(count))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "clusterDrainScriptsText", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].ClusterDrainScriptsText; f != nil {
-					return f(count)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "clusterDrainScriptsText", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].ClusterDrainScriptsText; f != nil {
-					return f(count)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			var b strings.Builder
-			switch i18n.Cardinal("en", float64(count)) {
-			case i18n.One:
-				b.WriteString("This stops the ")
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" script it still runs, and the daemon leaves.")
-			default:
-				b.WriteString("This stops the ")
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" scripts it still runs, and the daemon leaves.")
-			}
-			return b.String()
-		case "ja":
-			return "まだ動いているスクリプト " + i18n.FormatNumber("ja", float64(count)) + " 個を停止し、デーモンを終了します。"
-		case "zh-Hans":
-			return "这会停止它仍在运行的 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 个脚本，然后守护进程退出。"
-		}
-	}
-}
 
 // ClusterRollBackTitle says "Roll back to v{version}?"
 // in the language the app shows under cx.
@@ -58833,7 +58520,7 @@ func (msgs Messages) ClusterRollBackTitle(version string) string {
 	}
 }
 
-// ClusterRollBackText says "The load balancer moves all work to the previous version, and automatic updates skip the current one. Sessions, terminals and scripts go on, but your database stays as the newer version left it."
+// ClusterRollBackText says "The daemon goes back to the previous version, and automatic updates skip the current one. Sessions, terminals and scripts go on, but your database stays as the newer version left it."
 // in the language the app shows under cx.
 func ClusterRollBackText(cx *core.Scope) string { return textFor(cx, textClusterRollBackText) }
 
@@ -59383,6 +59070,62 @@ func (msgs Messages) DataFileWorkflows(count int) string {
 			return "ワークフロー実行 " + i18n.FormatNumber("ja", float64(count)) + " 件"
 		case "zh-Hans":
 			return i18n.FormatNumber("zh-Hans", float64(count)) + " 次工作流运行"
+		}
+	}
+}
+
+// DataFileTimedWorkflows says "{count, plural, one {# workflow with fixed times} other {# workflows with fixed times}}"
+// in the language the app shows under cx.
+func DataFileTimedWorkflows(cx *core.Scope, count int) string {
+	return For(cx).DataFileTimedWorkflows(count)
+}
+
+// DataFileTimedWorkflows is the package's DataFileTimedWorkflows in the language of msgs.
+func (msgs Messages) DataFileTimedWorkflows(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DataFileTimedWorkflows(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "dataFileTimedWorkflows", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DataFileTimedWorkflows; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "dataFileTimedWorkflows", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DataFileTimedWorkflows; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" workflow with fixed times")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" workflows with fixed times")
+			}
+			return b.String()
+		case "ja":
+			return "定時ワークフロー " + i18n.FormatNumber("ja", float64(count)) + " 件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个定时工作流"
 		}
 	}
 }
@@ -77151,7 +76894,7 @@ func StageCover(cx *core.Scope) string { return textFor(cx, textStageCover) }
 // StageCover is the package's StageCover in the language of msgs.
 func (msgs Messages) StageCover() string { return msgs.text(textStageCover) }
 
-// StageMissing says "Install the desktop edition with kaji-stage to render videos."
+// StageMissing says "Install Kaji Studio, which brings the renderer, to make videos."
 // in the language the app shows under cx.
 func StageMissing(cx *core.Scope) string { return textFor(cx, textStageMissing) }
 
@@ -89383,6 +89126,24 @@ func AgentAccount(cx *core.Scope) string { return textFor(cx, textAgentAccount) 
 // AgentAccount is the package's AgentAccount in the language of msgs.
 func (msgs Messages) AgentAccount() string { return msgs.text(textAgentAccount) }
 
+// KajiAgentServiceAnother says "Add another model service"
+// in the language the app shows under cx.
+func KajiAgentServiceAnother(cx *core.Scope) string { return textFor(cx, textKajiAgentServiceAnother) }
+
+// KajiAgentServiceAnother is the package's KajiAgentServiceAnother in the language of msgs.
+func (msgs Messages) KajiAgentServiceAnother() string { return msgs.text(textKajiAgentServiceAnother) }
+
+// KajiAgentServiceAnotherHint says "It has its own URL, key and models."
+// in the language the app shows under cx.
+func KajiAgentServiceAnotherHint(cx *core.Scope) string {
+	return textFor(cx, textKajiAgentServiceAnotherHint)
+}
+
+// KajiAgentServiceAnotherHint is the package's KajiAgentServiceAnotherHint in the language of msgs.
+func (msgs Messages) KajiAgentServiceAnotherHint() string {
+	return msgs.text(textKajiAgentServiceAnotherHint)
+}
+
 // AgentAccountAnother says "Add another account"
 // in the language the app shows under cx.
 func AgentAccountAnother(cx *core.Scope) string { return textFor(cx, textAgentAccountAnother) }
@@ -90760,53 +90521,6 @@ func (msgs Messages) PlacementLimits(cpu string, memory string, disk string) str
 	}
 }
 
-// NodeDrainTitle says "Drain the daemon with PID {pid} on {host}?"
-// in the language the app shows under cx.
-func NodeDrainTitle(cx *core.Scope, pid string, host string) string {
-	return For(cx).NodeDrainTitle(pid, host)
-}
-
-// NodeDrainTitle is the package's NodeDrainTitle in the language of msgs.
-func (msgs Messages) NodeDrainTitle(pid string, host string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.NodeDrainTitle(pid, host))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "nodeDrainTitle", pid, host); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].NodeDrainTitle; f != nil {
-					return f(pid, host)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "nodeDrainTitle", pid, host); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].NodeDrainTitle; f != nil {
-					return f(pid, host)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return "Drain the daemon with PID " + msgs.arg(pid) + " on " + msgs.arg(host) + "?"
-		case "ja":
-			return host + " のデーモン（PID " + pid + "）を入れ替えますか？"
-		case "zh-Hans":
-			return "要排空 " + host + " 上 PID 为 " + pid + " 的守护进程吗？"
-		}
-	}
-}
-
 // NodeRollBackTitle says "Roll back {host} to v{version}?"
 // in the language the app shows under cx.
 func NodeRollBackTitle(cx *core.Scope, host string, version string) string {
@@ -90899,7 +90613,7 @@ func (msgs Messages) NodeUpdateTitle(host string) string {
 	}
 }
 
-// NodeUpdateText says "Kaji looks for the newest release, and the load balancer moves all work to it. Sessions, terminals and scripts go on, and open connections reconnect."
+// NodeUpdateText says "Kaji looks for the newest release and installs it. Sessions, terminals and scripts go on, and open connections reconnect."
 // in the language the app shows under cx.
 func NodeUpdateText(cx *core.Scope) string { return textFor(cx, textNodeUpdateText) }
 

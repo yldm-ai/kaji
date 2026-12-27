@@ -213,6 +213,7 @@
 - In a short window the Review tab keeps its room for the diff: the comments fold to one line under it, which opens them.
 - The daemon's process number shows as a whole number, and a folder with several repositories no longer offers a Push that does nothing.
 - A change of thousands of files opens, scrolls and hides its tests at once, on the desktop and on the phone, without the long wait of before.
+- The keys for the next and the previous change stop at every change again in a review of more than 12 files, where they could pass over files that were off the screen.
 - An open file or diff keeps its place when you change the code size, and the demo workspace opens on a busy computer too.
 - Files open in a workspace are up to date when you return to it, and one with unsaved edits says that it changed on disk.
 - The panel under the commit graph is always about the commit you picked: it no longer shows the files of the one before, and offers to try again when a commit cannot be read.
@@ -314,6 +315,7 @@
 ### Connected computers
 
 - Settings > Daemon writes all projects, conversations, settings and saved keys to one encrypted file and brings such a file in on another computer; before it replaces anything it says when and by which Kaji the file was made, and the import can be undone.
+- A daemon is one process again and updates itself in place, so running scripts now also go on with their output during an update; `kaji daemon update` and `kaji daemon rollback` replace the commands of `kaji cluster`.
 - Kaji no longer comes for Windows: new releases have the desktop app for macOS and the command line for macOS and Linux.
 - After one `kaji host credentials enable`, every computer that joins gets an EveryAPI token with a limit and deploy keys for its repositories by itself, and loses them when you remove it; `kaji host credentials` lists who has what.
 - Phones, browsers and other computers connect to Kaji over the network once they are paired or with its password, so pair a device again if it is refused; `kaji host add` now takes the sign-in from a pairing link.
@@ -326,7 +328,7 @@
 - Every daemon serves a web page at `/status` that shows the live state of itself and all computers it is connected to.
 - The `/status` page charts the last half hour of each computer, says with numbers why one gets no automatic tasks, and can be filtered, sorted and searched in light and dark, on a phone too.
 - A computer with a CPU or memory limit of 10% or less takes automatic tasks again after it once reached that limit.
-- Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
+- Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back its daemon.
 - A new window opens on the computer you are looking at also when that needs a token or SSH.
 - Adding an SSH host keeps the dialog open until the host is connected, says why it is not, and installs Kaji there when it is missing.
 - Automatic placement no longer takes idle computers for busy after a burst of work, and a task waits up to five minutes for a computer whose CPU is busy instead of failing after 30 seconds.
@@ -362,6 +364,7 @@
 
 - Sessions that were given their work read, fetch and run tests without waiting for you, unless `auto_approve` is off; everything else is sent to the control center's webhook at once with the exact request and the commands that allow or deny it.
 - Sessions that were given their work push their branch and open a pull request without asking; when one still asks only that, the control center answers and records it, and real decisions wait for you as before.
+- `kaji control follow` prints each event of a control center once, also after a restart; events over 30 minutes old arrive as one summary instead of one by one, except failures, and `kaji control status` shows how long events take to arrive.
 - `kaji control receive install` keeps the events of a control center in a file, each one once and over restarts of either side, and the events now say what came out of a finished session, what fills a disk that runs low, what a cloud node has cost, and when access was given or taken back.
 - The control center and the event webhook also push when a pull request gets a conflict and when a `kaji rollout` is done or failed, report a low disk at once and a pull request within seconds of the end of the turn that changed it, keep events for a receiver that is away and over a restart of the daemon, and `kaji control test` sends a sample to check the receiver.
 - The control center and the event webhook also push when a pull request can be merged again after a conflict, falls behind its base branch, leaves draft or gets a review with its comments, and when a restart cut off the prompt of a session, and a low disk comes with the space that is left.
@@ -403,6 +406,7 @@
 ### Command line
 
 - On a Mac, `kaji ui screenshot` needs no Screen Recording permission any more, also over SSH and after updates, and the other `kaji ui` commands ask once for Kaji itself instead of for the command.
+- `kaji ui tree` and `kaji ui wait` also work while the screen of the Mac is locked, and the commands that cannot work then say so.
 - `kaji rollout` brings a merge to your computers minutes sooner: it builds only for the platforms your computers have, or those in `rollout.platforms`, runs the tests at the same time, skips them when a merge changes nothing they reach, and logs how long each took.
 - `kaji demo` always starts with its sample work; it sometimes showed none.
 - `kaji demo` no longer reads or shows the usage of the accounts signed in on your computer.

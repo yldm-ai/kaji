@@ -1693,7 +1693,8 @@ func NewImportCmd() *cobra.Command {
 			if title == "" {
 				if sessions, err := cl.ListProviderSessions(ctx, cwd); err == nil {
 					for _, s := range sessions {
-						if s.Provider == provider && s.ProviderSessionID == providerSessionID {
+						// A provider that shares the sessions of another, as everyapi-claude those of claude, does not list them itself.
+						if s.ProviderSessionID == providerSessionID {
 							title = s.Title
 							break
 						}
