@@ -3,6 +3,7 @@
 package localdaemon
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,7 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// bundledCommands are the programs beside the app's executable that go on after the app quits, or are started by one that does.
+// bundledCommands are the programs beside the app's executable that go on after the app quits, or are started by one that does. Only Kaji Studio brings the second one.
 var bundledCommands = []string{"kaji-cli", "kaji-stage"}
 
 // inAppImage reports whether dir lies in the mount of the AppImage the app runs from. What an app starts inherits the variables, so they alone do not tell.
@@ -58,8 +59,12 @@ func keepCommands(root, dir, version string) (string, error) {
 			return "", err
 		}
 		defer os.RemoveAll(part)
-		for _, command := range bundledCommands {
-			if err := copyCommand(filepath.Join(part, command), filepath.Join(dir, command)); err != nil {
+		for i, command := range bundledCommands {
+			err := copyCommand(filepath.Join(part, command), filepath.Join(dir, command))
+			if i > 0 && errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
 				return "", err
 			}
 		}

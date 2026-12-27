@@ -97,6 +97,15 @@ func TestCommandsOfAnAppImageOutliveIt(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "current", "kaji-stage")); err != nil {
 		t.Error(err)
 	}
+
+	// Kaji itself brings no renderer of films.
+	put(time.Unix(1_800_000_200, 0))
+	if err := os.Remove(filepath.Join(mount, "kaji-stage")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(keep("0.2.1.3"), "kaji-stage")); !os.IsNotExist(err) {
+		t.Errorf("a renderer nobody brought: %v", err)
+	}
 }
 
 func TestInAppImage(t *testing.T) {
