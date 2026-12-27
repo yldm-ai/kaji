@@ -261,8 +261,8 @@ func (l *taskLedger) pageTasks() ([]protocol.TaskRecord, error) {
 
 // controlStatus is the state of the control center for the page.
 func (s *controlPagesServer) controlStatus(ctx context.Context) (controlPageData, error) {
-	if !s.d.control.config().Enabled {
-		return controlPageData{}, errNoControlCenter
+	if !s.d.control.on() {
+		return controlPageData{}, s.d.errNotControl()
 	}
 	s.dataMu.Lock()
 	defer s.dataMu.Unlock()

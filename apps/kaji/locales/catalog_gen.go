@@ -174,7 +174,9 @@ func For(cx *core.Scope) Messages {
 // its method, for code that calls the messages by name, such as a
 // binding that declares them to another language.
 var Parameters = map[string][]string{
+	"GitMissingOn":                      {"computer"},
 	"HostSwitched":                      {"name"},
+	"HostEnteredElsewhere":              {"away", "name"},
 	"HostRemoveTitle":                   {"name"},
 	"MachineLoad":                       {"value"},
 	"MachineCPU":                        {"value"},
@@ -900,7 +902,9 @@ var Parameters = map[string][]string{
 // catalog.
 type Translation struct {
 	Texts                             map[string]string
+	GitMissingOn                      func(computer string) string
 	HostSwitched                      func(name string) string
+	HostEnteredElsewhere              func(away string, name string) string
 	HostRemoveTitle                   func(name string) string
 	MachineLoad                       func(value string) string
 	MachineCPU                        func(value string) string
@@ -1657,6 +1661,8 @@ const (
 	textSidebarArchived
 	textSidebarToggle
 	textExplorerToggle
+	textGitMissingHere
+	textGitInstall
 	textHostLocal
 	textHostConnected
 	textHostConnecting
@@ -2168,6 +2174,9 @@ const (
 	textProfilesApply
 	textSkillsTitle
 	textSkillsSubtitle
+	textSkillsFromProject
+	textSkillsFromUser
+	textSkillsFromKaji
 	textSkillsEmpty
 	textVoiceTitle
 	textVoiceSettingsSaved
@@ -2567,6 +2576,7 @@ const (
 	textStudioSyncing
 	textStudioClosedItem
 	textStudioMap
+	textStudioPreparingView
 	textStudioBoard
 	textStudioCEO
 	textStudioRecruit
@@ -3119,6 +3129,8 @@ const (
 	textSettingsSessionTools
 	textSettingsKajiTools
 	textSettingsKajiToolsDesc
+	textSettingsToolSearch
+	textSettingsToolSearchDesc
 	textSettingsToolGroupOrchestration
 	textSettingsToolGroupOrchestrationDesc
 	textSettingsToolGroupWorkspace
@@ -3164,6 +3176,8 @@ const (
 	textBackgroundWorkMonitor
 	textBackgroundWorkHeartbeat
 	textBackgroundWorkOther
+	textBackgroundWorkNoOutput
+	textBackgroundWorkOutput
 	textBackgroundWorkStop
 	textBackgroundWorkStopping
 	textSubagentsArchiveFinished
@@ -3634,6 +3648,9 @@ const (
 	textDaemonKeepAwakeActive
 	textDaemonKeepAwakePartial
 	textDaemonKeepAwakePartialNotice
+	textSettingsAgentIdle
+	textSettingsAgentIdleDesc
+	textSettingsAgentIdleNever
 	textDaemonRunningWork
 	textDaemonRunningWorkDetail
 	textDaemonBusyIdle
@@ -5753,6 +5770,7 @@ const (
 	textCanvasNone
 	textCanvasFailed
 	textNodesTitle
+	textNodeControl
 	textNodeActive
 	textNodeDraining
 	textNodeUpdating
@@ -5841,6 +5859,9 @@ const (
 	textCallMicOff
 	textCallMicOn
 	textCallHasMicrophone
+	textPhoneDemoStart
+	textPhoneDemo
+	textPhoneDemoLeave
 	numTexts
 )
 
@@ -5878,6 +5899,8 @@ var keyOfText = [numTexts]string{
 	"sidebarArchived",
 	"sidebarToggle",
 	"explorerToggle",
+	"gitMissingHere",
+	"gitInstall",
 	"hostLocal",
 	"hostConnected",
 	"hostConnecting",
@@ -6389,6 +6412,9 @@ var keyOfText = [numTexts]string{
 	"profilesApply",
 	"skillsTitle",
 	"skillsSubtitle",
+	"skillsFromProject",
+	"skillsFromUser",
+	"skillsFromKaji",
 	"skillsEmpty",
 	"voiceTitle",
 	"voiceSettingsSaved",
@@ -6788,6 +6814,7 @@ var keyOfText = [numTexts]string{
 	"studioSyncing",
 	"studioClosedItem",
 	"studioMap",
+	"studioPreparingView",
 	"studioBoard",
 	"studioCEO",
 	"studioRecruit",
@@ -7340,6 +7367,8 @@ var keyOfText = [numTexts]string{
 	"settingsSessionTools",
 	"settingsKajiTools",
 	"settingsKajiToolsDesc",
+	"settingsToolSearch",
+	"settingsToolSearchDesc",
 	"settingsToolGroupOrchestration",
 	"settingsToolGroupOrchestrationDesc",
 	"settingsToolGroupWorkspace",
@@ -7385,6 +7414,8 @@ var keyOfText = [numTexts]string{
 	"backgroundWorkMonitor",
 	"backgroundWorkHeartbeat",
 	"backgroundWorkOther",
+	"backgroundWorkNoOutput",
+	"backgroundWorkOutput",
 	"backgroundWorkStop",
 	"backgroundWorkStopping",
 	"subagentsArchiveFinished",
@@ -7855,6 +7886,9 @@ var keyOfText = [numTexts]string{
 	"daemonKeepAwakeActive",
 	"daemonKeepAwakePartial",
 	"daemonKeepAwakePartialNotice",
+	"settingsAgentIdle",
+	"settingsAgentIdleDesc",
+	"settingsAgentIdleNever",
 	"daemonRunningWork",
 	"daemonRunningWorkDetail",
 	"daemonBusyIdle",
@@ -9974,6 +10008,7 @@ var keyOfText = [numTexts]string{
 	"canvasNone",
 	"canvasFailed",
 	"nodesTitle",
+	"nodeControl",
 	"nodeActive",
 	"nodeDraining",
 	"nodeUpdating",
@@ -10062,6 +10097,9 @@ var keyOfText = [numTexts]string{
 	"callMicOff",
 	"callMicOn",
 	"callHasMicrophone",
+	"phoneDemoStart",
+	"phoneDemo",
+	"phoneDemoLeave",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -10097,6 +10135,8 @@ Active
 Archived
 Toggle sidebar
 Toggle explorer
+Git is not installed on this computer.
+Install Git
 Local
 Connected
 Connecting...
@@ -10608,6 +10648,9 @@ System prompt instructions…
 Apply
 Discovered Skills
 SKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and built-ins.
+Project
+Yours
+Kaji
 No skills discovered for this workspace.
 Voice, Dictation & Two-Way Speech
 Voice settings saved
@@ -11007,6 +11050,7 @@ Live
 Syncing
 Closed
 Floor map
+Preparing the 3D view…
 Project board
 CEO office
 Hire a specialist
@@ -11559,6 +11603,8 @@ No sessions running
 Session tools
 Kaji tools for sessions
 Sessions launched by Kaji can create subagents and manage workspaces, terminals and schedules. Takes effect on the next turn.
+Find tools when needed
+Sessions start with the tools for subagents and load the other groups once they look for them, which leaves more of the context free.
 Orchestration
 Sessions, queues and providers
 Workspaces
@@ -11604,6 +11650,8 @@ Shell
 Monitor
 Heartbeat
 Background
+Nothing written yet
+Show the output
 Stop
 Stopping…
 Archive finished
@@ -12074,6 +12122,9 @@ While sessions run
 Keeping the computer awake
 Keeping the computer awake, unless a desktop on it puts it to sleep
 Partly keeping the computer awake
+Release quiet agents after
+Frees the memory of a Claude Code that has nothing to do. The next message starts it again where it was.
+Never
 Running work
 An update restarts the daemon only after this work ends. Terminals stay open across the restart.
 Idle
@@ -14193,6 +14244,7 @@ Show names
 No swarm has a canvas in this workspace.
 The canvas could not be loaded.
 Nodes
+Control computer
 Active
 Draining
 Updating
@@ -14281,6 +14333,9 @@ Turn speaker on
 Mute microphone
 Unmute microphone
 The voice call is using the microphone
+Try it without a computer
+This is a demo
+Leave
 `)
 
 // textsJa are the messages without arguments in ja, one a line.
@@ -14316,6 +14371,8 @@ var textsJa = i18n.NewTextLines(`
 アーカイブ済み
 サイドバー切替
 エクスプローラー切替
+このコンピューターには Git がインストールされていません。
+Git をインストール
 ローカル
 接続済み
 接続中...
@@ -14827,6 +14884,9 @@ YAML を保存
 適用
 検出済みスキル
 ワークスペース・~/.claude/skills・~/.codex/skills・組み込みから読み込まれた SKILL.md。
+プロジェクト
+自分用
+Kaji
 このワークスペースでスキルが見つかりませんでした。
 音声・ディクテーション・双方向会話
 音声設定を保存しました
@@ -15226,6 +15286,7 @@ Go ヒープ
 読み込み中
 完了
 フロアマップ
+3D 画面を準備中…
 プロジェクトボード
 社長室
 専門職を採用
@@ -15778,6 +15839,8 @@ Kaji 実行中のみ
 セッションツール
 セッションに Kaji ツールを提供
 Kaji が起動したセッションがサブエージェントを作成し、ワークスペース・ターミナル・スケジュールを管理できます。次のターンから反映されます。
+必要なツールだけ読み込む
+セッションはサブエージェント用のツールで始まり、ほかのグループは検索したときに読み込みます。その分、コンテキストに空きができます。
 オーケストレーション
 セッション、キュー、プロバイダー
 ワークスペース
@@ -15823,6 +15886,8 @@ MCP サーバー（JSON）
 モニター
 ハートビート
 バックグラウンド
+まだ出力はありません
+出力を表示
 停止
 停止中…
 完了分をアーカイブ
@@ -16293,6 +16358,9 @@ Kaji を閉じてもセッションが動き続けます
 スリープを防止しています
 スリープを防止していますが、デスクトップ環境がスリープさせることがあります
 スリープを一部防止しています
+待機中のエージェントを終了するまで
+することのない Claude Code のメモリを解放します。次のメッセージで続きから再開します。
+終了しない
 実行中の作業
 更新によるデーモンの再起動は、この作業が終わるまで待ちます。ターミナルは再起動後も開いたままです。
 アイドル
@@ -18412,6 +18480,7 @@ URL、キー、モデルは別になります。
 このワークスペースにはスウォームのキャンバスがありません。
 キャンバスを読み込めませんでした。
 ノード
+管理用コンピューター
 稼働中
 停止準備中
 アップデート中
@@ -18500,6 +18569,9 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 マイクをミュート
 マイクのミュートを解除
 音声通話がマイクを使用中です
+コンピューターなしで試す
+これはデモです
+終了
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -18535,6 +18607,8 @@ var textsZhHans = i18n.NewTextLines(`
 已归档
 切换侧边栏
 切换资源管理器
+这台电脑没有安装 Git。
+安装 Git
 本机
 已连接
 连接中...
@@ -19046,6 +19120,9 @@ YAML 工作流编辑器
 应用
 已发现技能
 从当前工作区、~/.claude/skills、~/.codex/skills 及内置目录加载的 SKILL.md 技能。
+项目
+你的
+Kaji
 当前工作区未发现技能。
 语音、听写与双工对话
 语音设置已保存
@@ -19445,6 +19522,7 @@ Go 堆内存
 同步中
 已关闭
 楼层地图
+正在准备 3D 画面…
 项目看板
 总裁办公室
 招聘员工
@@ -19997,6 +20075,8 @@ Kaji 运行时有效
 会话工具
 为会话提供 Kaji 工具
 由 Kaji 启动的会话可以创建子智能体，并管理工作区、终端和定时任务。下一轮对话起生效。
+按需加载工具
+会话开始时只带子智能体工具，其他分组在搜索到时才加载，为上下文留出更多空间。
 编排
 会话、消息队列和提供商
 工作区
@@ -20042,6 +20122,8 @@ Shell
 监视
 心跳
 后台
+还没有输出
+显示输出
 停止
 正在停止…
 归档已完成
@@ -20512,6 +20594,9 @@ Pull Request
 正在保持电脑唤醒
 正在保持电脑唤醒，但电脑上的桌面环境仍可能让它睡眠
 正在部分保持电脑唤醒
+释放空闲智能体的时间
+释放无事可做的 Claude Code 占用的内存，下一条消息会让它接着原来的对话重新启动。
+从不
 运行中的工作
 更新只会在这些工作结束后重启守护进程。终端在重启后保持打开。
 空闲
@@ -22631,6 +22716,7 @@ API key
 此工作区中没有蜂群的画布。
 无法加载画布。
 节点
+控制电脑
 运行中
 排空中
 更新中
@@ -22719,6 +22805,9 @@ CPU 上限
 麦克风静音
 取消麦克风静音
 语音通话正在使用麦克风
+不连接电脑，先试一试
+这是演示
+退出
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -22793,7 +22882,9 @@ func textFor(cx *core.Scope, i int) string {
 // Register the catalog's message schema for runtime partial merges.
 func init() {
 	Catalog.Define(keyOfText[:],
+		i18n.MessageSpec{Key: "gitMissingOn", Params: []i18n.Param{{Name: "computer", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "hostSwitched", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "hostEnteredElsewhere", Params: []i18n.Param{{Name: "away", Kind: i18n.ParamString}, {Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "hostRemoveTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "machineLoad", Params: []i18n.Param{{Name: "value", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "machineCPU", Params: []i18n.Param{{Name: "value", Kind: i18n.ParamString}}},
@@ -23544,8 +23635,14 @@ func Supply(lang string, t Translation) {
 		maps.Copy(next, *old)
 	}
 	s := next[lang]
+	if t.GitMissingOn != nil {
+		s.GitMissingOn = t.GitMissingOn
+	}
 	if t.HostSwitched != nil {
 		s.HostSwitched = t.HostSwitched
+	}
+	if t.HostEnteredElsewhere != nil {
+		s.HostEnteredElsewhere = t.HostEnteredElsewhere
 	}
 	if t.HostRemoveTitle != nil {
 		s.HostRemoveTitle = t.HostRemoveTitle
@@ -25971,6 +26068,65 @@ func ExplorerToggle(cx *core.Scope) string { return textFor(cx, textExplorerTogg
 // ExplorerToggle is the package's ExplorerToggle in the language of msgs.
 func (msgs Messages) ExplorerToggle() string { return msgs.text(textExplorerToggle) }
 
+// GitMissingHere says "Git is not installed on this computer."
+// in the language the app shows under cx.
+func GitMissingHere(cx *core.Scope) string { return textFor(cx, textGitMissingHere) }
+
+// GitMissingHere is the package's GitMissingHere in the language of msgs.
+func (msgs Messages) GitMissingHere() string { return msgs.text(textGitMissingHere) }
+
+// GitMissingOn says "Git is not installed on {computer}."
+// in the language the app shows under cx.
+func GitMissingOn(cx *core.Scope, computer string) string { return For(cx).GitMissingOn(computer) }
+
+// GitMissingOn is the package's GitMissingOn in the language of msgs.
+func (msgs Messages) GitMissingOn(computer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitMissingOn(computer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "gitMissingOn", computer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].GitMissingOn; f != nil {
+					return f(computer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "gitMissingOn", computer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].GitMissingOn; f != nil {
+					return f(computer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Git is not installed on " + msgs.arg(computer) + "."
+		case "ja":
+			return computer + " には Git がインストールされていません。"
+		case "zh-Hans":
+			return computer + " 没有安装 Git。"
+		}
+	}
+}
+
+// GitInstall says "Install Git"
+// in the language the app shows under cx.
+func GitInstall(cx *core.Scope) string { return textFor(cx, textGitInstall) }
+
+// GitInstall is the package's GitInstall in the language of msgs.
+func (msgs Messages) GitInstall() string { return msgs.text(textGitInstall) }
+
 // HostLocal says "Local"
 // in the language the app shows under cx.
 func HostLocal(cx *core.Scope) string { return textFor(cx, textHostLocal) }
@@ -26054,6 +26210,53 @@ func (msgs Messages) HostSwitched(name string) string {
 			return "ホスト " + name + " に切り替えました"
 		case "zh-Hans":
 			return "已切换到主机 " + name
+		}
+	}
+}
+
+// HostEnteredElsewhere says "{away} does not answer. Connected through {name}."
+// in the language the app shows under cx.
+func HostEnteredElsewhere(cx *core.Scope, away string, name string) string {
+	return For(cx).HostEnteredElsewhere(away, name)
+}
+
+// HostEnteredElsewhere is the package's HostEnteredElsewhere in the language of msgs.
+func (msgs Messages) HostEnteredElsewhere(away string, name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HostEnteredElsewhere(away, name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "hostEnteredElsewhere", away, name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].HostEnteredElsewhere; f != nil {
+					return f(away, name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "hostEnteredElsewhere", away, name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].HostEnteredElsewhere; f != nil {
+					return f(away, name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(away) + " does not answer. Connected through " + msgs.arg(name) + "."
+		case "ja":
+			return away + " が応答しないため、" + name + " 経由で接続しました。"
+		case "zh-Hans":
+			return away + " 没有响应，已通过 " + name + " 连接。"
 		}
 	}
 }
@@ -36117,6 +36320,27 @@ func SkillsSubtitle(cx *core.Scope) string { return textFor(cx, textSkillsSubtit
 // SkillsSubtitle is the package's SkillsSubtitle in the language of msgs.
 func (msgs Messages) SkillsSubtitle() string { return msgs.text(textSkillsSubtitle) }
 
+// SkillsFromProject says "Project"
+// in the language the app shows under cx.
+func SkillsFromProject(cx *core.Scope) string { return textFor(cx, textSkillsFromProject) }
+
+// SkillsFromProject is the package's SkillsFromProject in the language of msgs.
+func (msgs Messages) SkillsFromProject() string { return msgs.text(textSkillsFromProject) }
+
+// SkillsFromUser says "Yours"
+// in the language the app shows under cx.
+func SkillsFromUser(cx *core.Scope) string { return textFor(cx, textSkillsFromUser) }
+
+// SkillsFromUser is the package's SkillsFromUser in the language of msgs.
+func (msgs Messages) SkillsFromUser() string { return msgs.text(textSkillsFromUser) }
+
+// SkillsFromKaji says "Kaji"
+// in the language the app shows under cx.
+func SkillsFromKaji(cx *core.Scope) string { return textFor(cx, textSkillsFromKaji) }
+
+// SkillsFromKaji is the package's SkillsFromKaji in the language of msgs.
+func (msgs Messages) SkillsFromKaji() string { return msgs.text(textSkillsFromKaji) }
+
 // SkillsEmpty says "No skills discovered for this workspace."
 // in the language the app shows under cx.
 func SkillsEmpty(cx *core.Scope) string { return textFor(cx, textSkillsEmpty) }
@@ -41481,6 +41705,13 @@ func StudioMap(cx *core.Scope) string { return textFor(cx, textStudioMap) }
 
 // StudioMap is the package's StudioMap in the language of msgs.
 func (msgs Messages) StudioMap() string { return msgs.text(textStudioMap) }
+
+// StudioPreparingView says "Preparing the 3D view…"
+// in the language the app shows under cx.
+func StudioPreparingView(cx *core.Scope) string { return textFor(cx, textStudioPreparingView) }
+
+// StudioPreparingView is the package's StudioPreparingView in the language of msgs.
+func (msgs Messages) StudioPreparingView() string { return msgs.text(textStudioPreparingView) }
 
 // StudioBoard says "Project board"
 // in the language the app shows under cx.
@@ -48242,6 +48473,20 @@ func SettingsKajiToolsDesc(cx *core.Scope) string { return textFor(cx, textSetti
 // SettingsKajiToolsDesc is the package's SettingsKajiToolsDesc in the language of msgs.
 func (msgs Messages) SettingsKajiToolsDesc() string { return msgs.text(textSettingsKajiToolsDesc) }
 
+// SettingsToolSearch says "Find tools when needed"
+// in the language the app shows under cx.
+func SettingsToolSearch(cx *core.Scope) string { return textFor(cx, textSettingsToolSearch) }
+
+// SettingsToolSearch is the package's SettingsToolSearch in the language of msgs.
+func (msgs Messages) SettingsToolSearch() string { return msgs.text(textSettingsToolSearch) }
+
+// SettingsToolSearchDesc says "Sessions start with the tools for subagents and load the other groups once they look for them, which leaves more of the context free."
+// in the language the app shows under cx.
+func SettingsToolSearchDesc(cx *core.Scope) string { return textFor(cx, textSettingsToolSearchDesc) }
+
+// SettingsToolSearchDesc is the package's SettingsToolSearchDesc in the language of msgs.
+func (msgs Messages) SettingsToolSearchDesc() string { return msgs.text(textSettingsToolSearchDesc) }
+
 // SettingsToolGroupOrchestration says "Orchestration"
 // in the language the app shows under cx.
 func SettingsToolGroupOrchestration(cx *core.Scope) string {
@@ -49090,6 +49335,20 @@ func BackgroundWorkOther(cx *core.Scope) string { return textFor(cx, textBackgro
 
 // BackgroundWorkOther is the package's BackgroundWorkOther in the language of msgs.
 func (msgs Messages) BackgroundWorkOther() string { return msgs.text(textBackgroundWorkOther) }
+
+// BackgroundWorkNoOutput says "Nothing written yet"
+// in the language the app shows under cx.
+func BackgroundWorkNoOutput(cx *core.Scope) string { return textFor(cx, textBackgroundWorkNoOutput) }
+
+// BackgroundWorkNoOutput is the package's BackgroundWorkNoOutput in the language of msgs.
+func (msgs Messages) BackgroundWorkNoOutput() string { return msgs.text(textBackgroundWorkNoOutput) }
+
+// BackgroundWorkOutput says "Show the output"
+// in the language the app shows under cx.
+func BackgroundWorkOutput(cx *core.Scope) string { return textFor(cx, textBackgroundWorkOutput) }
+
+// BackgroundWorkOutput is the package's BackgroundWorkOutput in the language of msgs.
+func (msgs Messages) BackgroundWorkOutput() string { return msgs.text(textBackgroundWorkOutput) }
 
 // BackgroundWorkStop says "Stop"
 // in the language the app shows under cx.
@@ -57393,6 +57652,27 @@ func (msgs Messages) DaemonKeepAwakeFailed(reason string) string {
 		}
 	}
 }
+
+// SettingsAgentIdle says "Release quiet agents after"
+// in the language the app shows under cx.
+func SettingsAgentIdle(cx *core.Scope) string { return textFor(cx, textSettingsAgentIdle) }
+
+// SettingsAgentIdle is the package's SettingsAgentIdle in the language of msgs.
+func (msgs Messages) SettingsAgentIdle() string { return msgs.text(textSettingsAgentIdle) }
+
+// SettingsAgentIdleDesc says "Frees the memory of a Claude Code that has nothing to do. The next message starts it again where it was."
+// in the language the app shows under cx.
+func SettingsAgentIdleDesc(cx *core.Scope) string { return textFor(cx, textSettingsAgentIdleDesc) }
+
+// SettingsAgentIdleDesc is the package's SettingsAgentIdleDesc in the language of msgs.
+func (msgs Messages) SettingsAgentIdleDesc() string { return msgs.text(textSettingsAgentIdleDesc) }
+
+// SettingsAgentIdleNever says "Never"
+// in the language the app shows under cx.
+func SettingsAgentIdleNever(cx *core.Scope) string { return textFor(cx, textSettingsAgentIdleNever) }
+
+// SettingsAgentIdleNever is the package's SettingsAgentIdleNever in the language of msgs.
+func (msgs Messages) SettingsAgentIdleNever() string { return msgs.text(textSettingsAgentIdleNever) }
 
 // DaemonRunningWork says "Running work"
 // in the language the app shows under cx.
@@ -91093,6 +91373,13 @@ func NodesTitle(cx *core.Scope) string { return textFor(cx, textNodesTitle) }
 // NodesTitle is the package's NodesTitle in the language of msgs.
 func (msgs Messages) NodesTitle() string { return msgs.text(textNodesTitle) }
 
+// NodeControl says "Control computer"
+// in the language the app shows under cx.
+func NodeControl(cx *core.Scope) string { return textFor(cx, textNodeControl) }
+
+// NodeControl is the package's NodeControl in the language of msgs.
+func (msgs Messages) NodeControl() string { return msgs.text(textNodeControl) }
+
 // NodeActive says "Active"
 // in the language the app shows under cx.
 func NodeActive(cx *core.Scope) string { return textFor(cx, textNodeActive) }
@@ -93994,6 +94281,27 @@ func CallHasMicrophone(cx *core.Scope) string { return textFor(cx, textCallHasMi
 
 // CallHasMicrophone is the package's CallHasMicrophone in the language of msgs.
 func (msgs Messages) CallHasMicrophone() string { return msgs.text(textCallHasMicrophone) }
+
+// PhoneDemoStart says "Try it without a computer"
+// in the language the app shows under cx.
+func PhoneDemoStart(cx *core.Scope) string { return textFor(cx, textPhoneDemoStart) }
+
+// PhoneDemoStart is the package's PhoneDemoStart in the language of msgs.
+func (msgs Messages) PhoneDemoStart() string { return msgs.text(textPhoneDemoStart) }
+
+// PhoneDemo says "This is a demo"
+// in the language the app shows under cx.
+func PhoneDemo(cx *core.Scope) string { return textFor(cx, textPhoneDemo) }
+
+// PhoneDemo is the package's PhoneDemo in the language of msgs.
+func (msgs Messages) PhoneDemo() string { return msgs.text(textPhoneDemo) }
+
+// PhoneDemoLeave says "Leave"
+// in the language the app shows under cx.
+func PhoneDemoLeave(cx *core.Scope) string { return textFor(cx, textPhoneDemoLeave) }
+
+// PhoneDemoLeave is the package's PhoneDemoLeave in the language of msgs.
+func (msgs Messages) PhoneDemoLeave() string { return msgs.text(textPhoneDemoLeave) }
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {
