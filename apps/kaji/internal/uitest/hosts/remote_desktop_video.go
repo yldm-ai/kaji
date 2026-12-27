@@ -237,12 +237,12 @@ func RemoteDesktopVideoFromPhone(t *testing.T) {
 	// The session starts out as the user left the switch, off at first, and turning it on tells the host in the same session.
 	ui.Press("id:remote-desktop-options")
 	ui.WaitFor("id:remote-desktop-sharp", 3*time.Second)
-	if app.RemoteDesktop.Sharp.GetUntracked() {
+	if fixture.ReadState(ui, app.RemoteDesktop.Sharp.GetUntracked) {
 		t.Fatal("the picture stays sharp before anyone asked for it")
 	}
 	ui.Press("id:remote-desktop-sharp")
 	ui.Settle()
-	if !app.RemoteDesktop.Sharp.GetUntracked() {
+	if !fixture.ReadState(ui, app.RemoteDesktop.Sharp.GetUntracked) {
 		t.Fatal("the switch does nothing")
 	}
 
@@ -250,7 +250,7 @@ func RemoteDesktopVideoFromPhone(t *testing.T) {
 	ui.Press("id:remote-desktop-saving")
 	ui.WaitUntil(10*time.Second, func() bool {
 		ui.Advance(100 * time.Millisecond)
-		fps := app.RemoteDesktop.VideoStats.GetUntracked().FPS
+		fps := fixture.ReadState(ui, app.RemoteDesktop.VideoStats.GetUntracked).FPS
 		return fps > 0 && fps <= 21
 	})
 	ui.Press("id:remote-desktop-saving")
@@ -258,13 +258,13 @@ func RemoteDesktopVideoFromPhone(t *testing.T) {
 	// The host keeps its own displays dark while the user asks for it, until somebody there wants them back.
 	privacy := func(want state.RemotePrivacy) {
 		t.Helper()
-		ui.WaitUntil(5*time.Second, func() bool { return app.RemoteDesktop.PrivateState.GetUntracked() == want })
+		fixture.WaitState(t, ui, 5*time.Second, func() bool { return app.RemoteDesktop.PrivateState.GetUntracked() == want })
 		if up := cover.up.Load(); up != (want == state.RemoteCovered) {
 			t.Fatalf("the host's displays are dark: %v, and the phone was told %v", up, want)
 		}
 		ui.Settle()
 	}
-	if cover.up.Load() || app.RemoteDesktop.Private.GetUntracked() {
+	if cover.up.Load() || fixture.ReadState(ui, app.RemoteDesktop.Private.GetUntracked) {
 		t.Fatal("the host's displays are dark before anyone asked for it")
 	}
 	ui.Press("id:remote-desktop-private")
@@ -276,7 +276,7 @@ func RemoteDesktopVideoFromPhone(t *testing.T) {
 	ui.Press("id:remote-desktop-private")
 	privacy(state.RemoteCannotCover)
 	ui.WaitFor("id:remote-desktop-private-error", 3*time.Second)
-	if !app.RemoteDesktop.Private.GetUntracked() {
+	if !fixture.ReadState(ui, app.RemoteDesktop.Private.GetUntracked) {
 		t.Fatal("a failed switch cannot be switched off")
 	}
 	ui.Screenshot("remote-desktop-private-failed-phone")
@@ -288,7 +288,7 @@ func RemoteDesktopVideoFromPhone(t *testing.T) {
 	privacy(state.RemoteCovered)
 	cover.up.Store(false)
 	(*cover.ended.Load())(nil)
-	ui.WaitUntil(5*time.Second, func() bool { return !app.RemoteDesktop.Private.GetUntracked() })
+	fixture.WaitState(t, ui, 5*time.Second, func() bool { return !app.RemoteDesktop.Private.GetUntracked() })
 	privacy(state.RemoteVisible)
 	ui.WaitFor(locales.RemoteDesktopPrivateLifted(app.Scope), 3*time.Second)
 	ui.Key("escape")
