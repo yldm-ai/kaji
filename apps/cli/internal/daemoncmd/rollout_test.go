@@ -4,6 +4,7 @@ package daemoncmd
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,12 +25,25 @@ func TestRolloutAppliesABuild(t *testing.T) {
 	t.Setenv(standaloneHelperEnv, "1")
 	// Each version has bytes of its own, by which a node tells whether it has the build.
 	release := func(version string) string {
-		data, err := os.ReadFile(other)
+		path := filepath.Join(filepath.Dir(base), "kaji-"+version)
+		src, err := os.Open(other)
 		if err != nil {
 			t.Fatal(err)
 		}
-		path := filepath.Join(filepath.Dir(base), "kaji-"+version)
-		if err := os.WriteFile(path, append(data, version...), 0o755); err != nil {
+		defer src.Close()
+		dst, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.Copy(dst, src); err != nil {
+			_ = dst.Close()
+			t.Fatal(err)
+		}
+		if _, err := dst.WriteString(version); err != nil {
+			_ = dst.Close()
+			t.Fatal(err)
+		}
+		if err := dst.Close(); err != nil {
 			t.Fatal(err)
 		}
 		return path
@@ -120,7 +134,7 @@ func TestRolloutAppliesABuild(t *testing.T) {
 
 	// A daemon that hangs does not crash, so Apply ends it.
 	hanging := options(release("0.5.0.0"), "0.5.0.0")
-	hanging.Soak = 5 * time.Second
+	hanging.Soak = 2 * time.Second
 	if got := during(hanging, syscall.SIGSTOP, func(control.Instance) {}); got.Outcome != rollout.Failed || got.Version != "0.4.0.0" || !strings.Contains(got.Detail, "went back to 0.4.0.0") {
 		t.Fatalf("a hanging daemon: %+v", got)
 	}

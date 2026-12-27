@@ -119,7 +119,15 @@ func makeSwapTestBinaries(t *testing.T) (v1, v2, broken string) {
 	t.Setenv(swapHelperEnv, "1")
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	t.Setenv("KAJI_METADATA_GENERATION", "manual")
-	return copyBin("kaji-0.1.0"), copyBin("kaji-0.2.0"), copyBin("kaji-broken")
+	v1 = filepath.Join(dir, "kaji-0.1.0")
+	if err := os.Link(self, v1); err != nil {
+		v1 = copyBin("kaji-0.1.0")
+	}
+	broken = filepath.Join(dir, "kaji-broken")
+	if err := os.WriteFile(broken, []byte("#!/bin/sh\nexit 3\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return v1, copyBin("kaji-0.2.0"), broken
 }
 
 func TestSwapDaemonHotSwapAndRollback(t *testing.T) {

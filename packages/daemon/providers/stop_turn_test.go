@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -105,6 +106,7 @@ await never
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			stopped := filepath.Join(t.TempDir(), "stopped")
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -157,6 +159,7 @@ func TestStoppedTurnKillsAnAgentThatIgnoresIt(t *testing.T) {
 		"pi":  {fakePiProvider, fakePiHandshake + fakePiSpeaks},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			sink := &speechSink{recordingSink: newRecordingSink(), spoke: cancel}
@@ -188,6 +191,7 @@ echo '{"id":"kaji-4","type":"response","command":"get_session_stats","success":t
 	} {
 		for end, last := range map[string]string{"agent": "exec sleep 30\n", "command": "sleep 30 &\nexit 0\n"} {
 			t.Run(name+"/"+end, func(t *testing.T) {
+				t.Parallel()
 				start := time.Now()
 				res, err := tc.make(scriptedAgent(t, tc.body+last)).RunTurn(t.Context(), TurnRequest{SessionID: "a", Cwd: t.TempDir(), Prompt: "hi"}, newRecordingSink())
 				if err != nil || res.LastText != "working" {
@@ -293,6 +297,7 @@ echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"no such model"}}
 `},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			bin := scriptedAgent(t, "sleep 20 &\n"+tc.body+"await never\n")
 			start := time.Now()
 			_, err := tc.make(bin).RunTurn(t.Context(), TurnRequest{SessionID: "a", Cwd: t.TempDir(), Prompt: "hi"}, newRecordingSink())
@@ -309,19 +314,37 @@ echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"no such model"}}
 // Stopping a turn that is one process also stops the agent behind a launcher, which else goes on and keeps the output open.
 func TestStoppedOneShotTurnStopsTheAgentBehindItsLauncher(t *testing.T) {
 	t.Setenv("KAJI_CODEX_TRANSPORT", "exec")
-	for name, p := range map[string]func(string) Provider{
-		"claude": func(bin string) Provider { return NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin}) },
-		"codex":  func(bin string) Provider { return NewCodexProvider(protocol.ProviderUserConf{BinaryPath: bin}) },
-		"plain": func(bin string) Provider {
+	cases := []struct {
+		name string
+		make func(string) Provider
+	}{
+		{"claude", func(bin string) Provider { return NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin}) }},
+		{"codex", func(bin string) Provider { return NewCodexProvider(protocol.ProviderUserConf{BinaryPath: bin}) }},
+		{"plain", func(bin string) Provider {
 			return NewACPProvider(ACPProviderSpec{ID: "fake", Label: "Fake", Command: "fake"}, protocol.ProviderUserConf{BinaryPath: bin})
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			started, went := filepath.Join(dir, "started"), filepath.Join(dir, "went-on")
-			bin := scriptedAgent(t, `(echo > "$STARTED"; sleep 6; echo > "$WENT"; sleep 14) &
+		}},
+	}
+	type prepared struct {
+		name, dir, bin string
+		make           func(string) Provider
+	}
+	var runs []prepared
+	for _, c := range cases {
+		runs = append(runs, prepared{
+			name: c.name,
+			dir:  t.TempDir(),
+			bin: scriptedAgent(t, `(echo > "$STARTED"; sleep 6; echo > "$WENT"; sleep 14) &
 wait
-`)
+`),
+			make: c.make,
+		})
+	}
+	var wg sync.WaitGroup
+	for _, r := range runs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			started, went := filepath.Join(r.dir, "started"), filepath.Join(r.dir, "went-on")
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			go func() {
@@ -333,17 +356,19 @@ wait
 				}
 			}()
 			start := time.Now()
-			_, err := p(bin).RunTurn(ctx, TurnRequest{SessionID: "a", Cwd: dir, Prompt: "hi", Env: map[string]string{"STARTED": started, "WENT": went}}, newRecordingSink())
+			_, err := r.make(r.bin).RunTurn(ctx, TurnRequest{SessionID: "a", Cwd: r.dir, Prompt: "hi", Env: map[string]string{"STARTED": started, "WENT": went}}, newRecordingSink())
 			if err == nil {
-				t.Fatal("the stopped turn succeeded")
+				t.Errorf("%s: the stopped turn succeeded", r.name)
+				return
 			}
 			if took := time.Since(start); took > 15*time.Second {
-				t.Errorf("the stopped turn went on for %s", took)
+				t.Errorf("%s: the stopped turn went on for %s", r.name, took)
 			}
 			time.Sleep(time.Until(start.Add(8 * time.Second)))
 			if _, err := os.Stat(went); err == nil {
-				t.Error("the agent went on after the turn was stopped")
+				t.Errorf("%s: the agent went on after the turn was stopped", r.name)
 			}
-		})
+		}()
 	}
+	wg.Wait()
 }

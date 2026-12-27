@@ -158,6 +158,7 @@ func likeJSON[T any](t *testing.T, raw []byte, fast func([]byte, *T) bool) bool 
 func readsLikeJSON[T any](t *testing.T, fast func([]byte, *T) bool) {
 	typ := reflect.TypeFor[T]()
 	t.Run(typ.Name(), func(t *testing.T) {
+		t.Parallel()
 		// Each field on its own, also the ones that only encoding/json reads.
 		for i := range typ.NumField() {
 			usual := jsonDocs{rand.New(rand.NewPCG(1, uint64(i))), 1 << 30}

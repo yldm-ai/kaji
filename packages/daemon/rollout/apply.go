@@ -226,10 +226,14 @@ func gaveUp(r *protocol.DaemonRollout, version string) string {
 	return fmt.Sprintf("%s: %s", errWentBack, r.Error)
 }
 
-// soak watches the daemon that replaced before for o.Soak. A daemon that misses a check has until the end to answer again, and then busyTimeout.
+// soak watches the daemon that replaced before for o.Soak. A daemon that misses a check has until the end to answer again, and then up to busyTimeout (bounded by o.Soak when a short soak was requested).
 func soak(ctx context.Context, home string, before control.Instance, o ApplyOptions) error {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
+	wait := busyTimeout
+	if o.Soak > 0 && o.Soak < wait {
+		wait = max(5*time.Second, o.Soak)
+	}
 	for end := time.Now().Add(o.Soak); ; {
 		inst, ok, err := control.Find(home)
 		if err == nil && !ok && !before.ServiceManaged {
@@ -244,7 +248,7 @@ func soak(ctx context.Context, home string, before control.Instance, o ApplyOpti
 		}
 		if !time.Now().Before(end) {
 			// One check gives up after a second, which a healthy daemon can need on a computer that is very busy.
-			if healthy || (err == nil && ok && inst.Version == o.Version && inst.Answers(busyTimeout)) {
+			if healthy || (err == nil && ok && inst.Version == o.Version && inst.Answers(wait)) {
 				return nil
 			}
 			return fmt.Errorf("%s stopped answering health checks", o.Version)
