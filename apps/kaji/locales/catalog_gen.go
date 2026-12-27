@@ -758,6 +758,7 @@ var Parameters = map[string][]string{
 	"StudioCheckMinutesHint":            {"minutes"},
 	"ShellOnboardHeadcount":             {"count"},
 	"SettingsStudioRepairRounds":        {"count"},
+	"AgentSignedOut":                    {"agent"},
 	"PhoneNextPerson":                   {"name"},
 	"PhoneMessage":                      {"name"},
 	"PhoneOffline":                      {"host"},
@@ -1485,6 +1486,7 @@ type Translation struct {
 	StudioCheckMinutesHint            func(minutes string) string
 	ShellOnboardHeadcount             func(count int) string
 	SettingsStudioRepairRounds        func(count int) string
+	AgentSignedOut                    func(agent string) string
 	PhoneNextPerson                   func(name string) string
 	PhoneMessage                      func(name string) string
 	PhoneOffline                      func(host string) string
@@ -23459,6 +23461,7 @@ func init() {
 		i18n.MessageSpec{Key: "studioCheckMinutesHint", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellOnboardHeadcount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "settingsStudioRepairRounds", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "agentSignedOut", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneNextPerson", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneMessage", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneOffline", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
@@ -25378,6 +25381,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SettingsStudioRepairRounds != nil {
 		s.SettingsStudioRepairRounds = t.SettingsStudioRepairRounds
+	}
+	if t.AgentSignedOut != nil {
+		s.AgentSignedOut = t.AgentSignedOut
 	}
 	if t.PhoneNextPerson != nil {
 		s.PhoneNextPerson = t.PhoneNextPerson
@@ -84892,6 +84898,53 @@ func ShellAgentSignedIn(cx *core.Scope) string { return textFor(cx, textShellAge
 
 // ShellAgentSignedIn is the package's ShellAgentSignedIn in the language of msgs.
 func (msgs Messages) ShellAgentSignedIn() string { return msgs.text(textShellAgentSignedIn) }
+
+// AgentSignedOut says "{agent} is not signed in."
+// in the language the app shows under cx.
+//
+// The agent's own command said so. A button to sign in follows.
+func AgentSignedOut(cx *core.Scope, agent string) string { return For(cx).AgentSignedOut(agent) }
+
+// AgentSignedOut is the package's AgentSignedOut in the language of msgs.
+func (msgs Messages) AgentSignedOut(agent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentSignedOut(agent))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentSignedOut", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].AgentSignedOut; f != nil {
+					return f(agent)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentSignedOut", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].AgentSignedOut; f != nil {
+					return f(agent)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(agent) + " is not signed in."
+		case "ja":
+			return agent + " にログインしていません。"
+		case "zh-Hans":
+			return agent + " 尚未登录。"
+		}
+	}
+}
 
 // ShellAgentNotSignedIn says "Sign-in could not be confirmed. Sign in again or test the connection."
 // in the language the app shows under cx.
