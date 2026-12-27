@@ -203,6 +203,7 @@
 - CSV and TSV files open as a table, with their text one press away under Source.
 - Files and folders dropped on the file list are copied into the folder under the pointer, also on another computer; nothing there is replaced, and what did not arrive can be tried again.
 - The find bar of an open file marks the matches and goes from one to the next with Return and Shift+Return, Replace changes the one you are at, and undo takes it back.
+- A branch name, file name, commit message or pull request you are writing stays with its workspace, and is still there when Git or the host refuses it.
 - An open file comes back at the lines where you left it, and undo no longer takes back in one file what you typed in another.
 - Files shows PDFs, plays videos and sounds, and lists what a zip archive holds, also for large files on another computer.
 - A Markdown file with several headings shows its outline beside the text, or from its menu on a phone, and links to a heading of the same file go there.
