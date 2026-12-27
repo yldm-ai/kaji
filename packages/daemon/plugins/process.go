@@ -136,8 +136,9 @@ type pluginProcess struct {
 	stdin    io.WriteCloser
 	logs     *logRing
 
-	writeMu sync.Mutex
-	reqSeq  atomic.Uint64
+	// writeSlot is held by the message that is being written to stdin.
+	writeSlot chan struct{}
+	reqSeq    atomic.Uint64
 
 	mu       sync.Mutex
 	status   string
@@ -215,16 +216,17 @@ func startPluginProcess(mgr *Manager, p protocol.PluginManifest, logs *logRing) 
 	// A child that outlives the server and holds its output must not hide that the server is gone.
 	cmd.WaitDelay = toolExitGrace
 	proc := &pluginProcess{
-		pluginID: p.ID,
-		mgr:      mgr,
-		cmd:      cmd,
-		stdin:    stdin,
-		logs:     logs,
-		status:   protocol.PluginStatusStarting,
-		pending:  make(map[string]chan processReply),
-		tunnels:  make(map[string]chan tunnelEvent),
-		ready:    make(chan struct{}),
-		done:     make(chan struct{}),
+		pluginID:  p.ID,
+		mgr:       mgr,
+		cmd:       cmd,
+		stdin:     stdin,
+		logs:      logs,
+		writeSlot: make(chan struct{}, 1),
+		status:    protocol.PluginStatusStarting,
+		pending:   make(map[string]chan processReply),
+		tunnels:   make(map[string]chan tunnelEvent),
+		ready:     make(chan struct{}),
+		done:      make(chan struct{}),
 	}
 	logs.add("kaji", "loading: "+strings.Join(argv, " "))
 	if err := cmd.Start(); err != nil {
@@ -491,14 +493,29 @@ func (pe *pooledPluginEncoder) writeAnyMap(m map[string]any) error {
 	return nil
 }
 
+func (pe *pooledPluginEncoder) release() {
+	if cap(pe.raw) <= 64*1024 && pe.buf.Cap() <= 64*1024 {
+		pe.raw = pe.raw[:0]
+		pe.buf.Reset()
+		pluginSendEncPool.Put(pe)
+	}
+}
+
+// send writes a message that no caller waits on.
 func (p *pluginProcess) send(msg map[string]any) error {
+	ctx, cancel := context.WithTimeout(context.Background(), pluginRequestTimeout)
+	defer cancel()
+	return p.sendContext(ctx, msg)
+}
+
+// sendContext writes a message to the plugin, and gives up when ctx ends: a plugin that does not read its input blocks the write once the pipe is full. A write that has begun goes on, because half a message would spoil the next one.
+func (p *pluginProcess) sendContext(ctx context.Context, msg map[string]any) error {
 	pe := pluginSendEncPool.Get().(*pooledPluginEncoder)
 	pe.raw = pe.raw[:0]
+	handedOver := false
 	defer func() {
-		if cap(pe.raw) <= 64*1024 && pe.buf.Cap() <= 64*1024 {
-			pe.raw = pe.raw[:0]
-			pe.buf.Reset()
-			pluginSendEncPool.Put(pe)
+		if !handedOver {
+			pe.release()
 		}
 	}()
 	var payload []byte
@@ -515,13 +532,29 @@ func (p *pluginProcess) send(msg map[string]any) error {
 		}
 		payload = pe.buf.Bytes()
 	}
-	p.writeMu.Lock()
-	defer p.writeMu.Unlock()
+	select {
+	case p.writeSlot <- struct{}{}:
+	case <-ctx.Done():
+		return fmt.Errorf("plugin %s does not read its input: %w", p.pluginID, ctx.Err())
+	}
 	if !p.alive() {
+		<-p.writeSlot
 		return fmt.Errorf("plugin %s is not running", p.pluginID)
 	}
-	_, err := p.stdin.Write(payload)
-	return err
+	handedOver = true
+	written := make(chan error, 1)
+	go func() {
+		_, err := p.stdin.Write(payload)
+		pe.release()
+		<-p.writeSlot
+		written <- err
+	}()
+	select {
+	case err := <-written:
+		return err
+	case <-ctx.Done():
+		return fmt.Errorf("plugin %s does not read its input: %w", p.pluginID, ctx.Err())
+	}
 }
 
 // call sends a correlated request and waits for its result or error message.
@@ -540,13 +573,13 @@ func (p *pluginProcess) call(ctx context.Context, msg map[string]any) (json.RawM
 		delete(p.pending, reqID)
 		p.mu.Unlock()
 	}()
-	if err := p.send(msg); err != nil {
-		return nil, err
-	}
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, pluginRequestTimeout)
 		defer cancel()
+	}
+	if err := p.sendContext(ctx, msg); err != nil {
+		return nil, err
 	}
 	select {
 	case r := <-ch:
@@ -978,7 +1011,7 @@ func (p *pluginProcess) openTunnel(ctx context.Context, providerID, exposureID, 
 	p.mu.Lock()
 	p.tunnels[exposureID] = ch
 	p.mu.Unlock()
-	if err := p.send(map[string]any{
+	if err := p.sendContext(ctx, map[string]any{
 		"type":       "tunnel.open",
 		"exposureId": exposureID,
 		"providerId": providerID,
@@ -1043,13 +1076,18 @@ func (p *pluginProcess) stop() {
 	p.stopping = true
 	p.mu.Unlock()
 	p.logs.add("kaji", "stopping")
-	_ = p.send(map[string]any{"type": "shutdown"})
-	p.writeMu.Lock()
-	_ = p.stdin.Close()
-	p.writeMu.Unlock()
+	grace, cancel := context.WithTimeout(context.Background(), pluginStopGrace)
+	defer cancel()
+	_ = p.sendContext(grace, map[string]any{"type": "shutdown"})
+	select {
+	case p.writeSlot <- struct{}{}:
+		_ = p.stdin.Close()
+		<-p.writeSlot
+	case <-grace.Done():
+	}
 	select {
 	case <-p.done:
-	case <-time.After(pluginStopGrace):
+	case <-grace.Done():
 		killProcessGroup(p.cmd)
 		<-p.done
 	}

@@ -4,6 +4,7 @@ package plugins
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -161,5 +162,103 @@ func TestExitOfAPluginServerIsSeenWhileItsChildRuns(t *testing.T) {
 	}
 	if status, reason := proc.currentStatus(); status != protocol.PluginStatusFailed || !strings.Contains(reason, "exit status 3") {
 		t.Fatalf("status = %q, %q", status, reason)
+	}
+}
+
+// A plugin installed from a branch is updated from that branch, not moved to the repository's default one.
+func TestUpdateFollowsTheInstalledRef(t *testing.T) {
+	mgr, _ := newTestManager(t)
+	repo, release := pluginRepo(t)
+	release("1.0.0")
+	gitRun(t, repo, "checkout", "-q", "-b", "beta")
+	release("2.0.0-beta.1")
+	remote := "file://" + repo
+	st, err := mgr.stageGit(t.Context(), remote, "beta", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.activate(st, "review", &protocol.PluginInstallation{Kind: "git", Spec: remote, Remote: remote, Ref: "beta"}, true); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, repo, "checkout", "-q", "main")
+	release("1.0.1")
+
+	req := protocol.PluginUpdatePreviewRequest{PluginID: "review"}
+	if previews, err := mgr.PreviewUpdates(t.Context(), req); err != nil || previews[0].Outcome != "up_to_date" {
+		t.Fatalf("preview while the branch stands still = %+v, err=%v", previews, err)
+	}
+	gitRun(t, repo, "checkout", "-q", "beta")
+	commit := release("2.0.0-beta.2")
+	gitRun(t, repo, "checkout", "-q", "main")
+	if p := update(t, mgr, req); p.Installation.Revision != commit || p.Installation.Ref != "beta" {
+		t.Fatalf("updated to %s (%s) from %q, want %s from beta", p.Version, p.Installation.Revision, p.Installation.Ref, commit)
+	}
+}
+
+// A plugin server that no longer reads its input fills the pipe, which must hold up neither a caller past its deadline nor the end of the plugin.
+func TestPluginThatStopsReadingHoldsNobodyUp(t *testing.T) {
+	mgr, _ := newTestManager(t)
+	mgr.SetGlobalEnabled(true)
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"kaji-plugin.yaml": "id: deaf\nname: Deaf\nversion: 1.0.0\nserver:\n  command: [\"sh\", \"server.sh\"]\n",
+		"server.sh":        "read -r init\necho '{\"type\":\"ready\"}'\nexec sleep 60\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := mgr.InstallFromDirectory(dir); err != nil {
+		t.Fatal(err)
+	}
+	proc := mgr.process("deaf")
+	if proc == nil {
+		t.Fatal("the plugin server is not running")
+	}
+	t.Cleanup(func() { killProcessGroup(proc.cmd) })
+
+	for range 2 {
+		called := make(chan error, 1)
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		defer cancel()
+		go func() {
+			_, err := proc.call(ctx, map[string]any{"type": "hook", "input": strings.Repeat("x", 1<<20)})
+			called <- err
+		}()
+		select {
+		case err := <-called:
+			if err == nil {
+				t.Fatal("a call that was never read succeeded")
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("the call outlived its deadline")
+		}
+	}
+
+	stopped := make(chan struct{})
+	go func() { mgr.stopPlugin("deaf"); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-time.After(pluginStopGrace + 10*time.Second):
+		t.Fatal("the plugin could not be stopped")
+	}
+}
+
+// A plugin writes the input schemas of its tools itself: one that leaves the type out works, and one that MCP refuses is an error of the plugin.
+func TestToolSchemasOfAPlugin(t *testing.T) {
+	mgr, _ := newTestManager(t)
+	mgr.SetToolsBaseURL("http://127.0.0.1:1")
+	for schema, ok := range map[string]bool{
+		``:                                       true,
+		`null`:                                   true,
+		`{}`:                                     true,
+		`{"properties":{"a":{"type":"string"}}}`: true,
+		`{"type":"string"}`:                      false,
+		`[]`:                                     false,
+	} {
+		_, err := mgr.tools.attach("p", toolSession{ID: "se-1"}, []ToolContribution{{Name: "add", InputSchema: json.RawMessage(schema)}})
+		if (err == nil) != ok || err != nil && !strings.Contains(err.Error(), "add") {
+			t.Errorf("schema %q: err = %v", schema, err)
+		}
 	}
 }

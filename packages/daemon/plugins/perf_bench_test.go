@@ -169,13 +169,14 @@ func (discardWriteCloser) Close() error { return nil }
 
 func BenchmarkPluginProcessSendAndDecode(b *testing.B) {
 	proc := &pluginProcess{
-		pluginID: "bench",
-		stdin:    discardWriteCloser{Writer: io.Discard},
-		logs:     &logRing{},
-		pending:  make(map[string]chan processReply),
-		tunnels:  make(map[string]chan tunnelEvent),
-		ready:    make(chan struct{}),
-		done:     make(chan struct{}),
+		pluginID:  "bench",
+		stdin:     discardWriteCloser{Writer: io.Discard},
+		logs:      &logRing{},
+		writeSlot: make(chan struct{}, 1),
+		pending:   make(map[string]chan processReply),
+		tunnels:   make(map[string]chan tunnelEvent),
+		ready:     make(chan struct{}),
+		done:      make(chan struct{}),
 	}
 	msg := map[string]any{
 		"type":      "hook",
@@ -237,13 +238,14 @@ func TestSlashCommandsCacheIsolationAndGlobalToggle(t *testing.T) {
 func TestPluginProcessSendAndFastReadParity(t *testing.T) {
 	var gotBuf bytes.Buffer
 	proc := &pluginProcess{
-		pluginID: "parity",
-		stdin:    discardWriteCloser{Writer: &gotBuf},
-		logs:     &logRing{},
-		pending:  make(map[string]chan processReply),
-		tunnels:  make(map[string]chan tunnelEvent),
-		ready:    make(chan struct{}),
-		done:     make(chan struct{}),
+		pluginID:  "parity",
+		stdin:     discardWriteCloser{Writer: &gotBuf},
+		logs:      &logRing{},
+		writeSlot: make(chan struct{}, 1),
+		pending:   make(map[string]chan processReply),
+		tunnels:   make(map[string]chan tunnelEvent),
+		ready:     make(chan struct{}),
+		done:      make(chan struct{}),
 	}
 
 	messages := []map[string]any{

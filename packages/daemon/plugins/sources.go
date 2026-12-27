@@ -429,6 +429,8 @@ func (m *Manager) previewOne(ctx context.Context, p protocol.PluginManifest, ref
 	var err error
 	switch inst.Kind {
 	case "git":
+		// Without a choice of its own the update follows the branch or tag the plugin was installed from.
+		ref = nonEmpty(ref, inst.Ref)
 		target, err = gitRemoteRevision(ctx, gitCheckoutDir(inst.Root), inst.Remote, ref)
 	case "npm":
 		spec := inst.Package + "@" + nonEmpty(version, "latest")
