@@ -6866,6 +6866,16 @@ remoteSimulatorShutDown:
   message: "終了"
 remoteSimulatorForeign:
   message: "Kaji が起動したものではないため、ほかで使用中かもしれません。"
+remoteDeviceMenu:
+  message: "デバイス"
+remoteDeviceShot:
+  message: "スクリーンショットを保存"
+remoteDeviceTurn:
+  message: "左に回転"
+remoteDeviceVolumeUp:
+  message: "音量を上げる"
+remoteDeviceVolumeDown:
+  message: "音量を下げる"
 remoteDesktopFit:
   message: "手前のウインドウをこの画面に合わせる"
 remoteDesktopKeyboard:

@@ -7019,6 +7019,16 @@ remoteSimulatorShutDown:
   message: "Shut down"
 remoteSimulatorForeign:
   message: "Kaji didn't start this one, so something else may be using it."
+remoteDeviceMenu:
+  message: "Device"
+remoteDeviceShot:
+  message: "Save a screenshot"
+remoteDeviceTurn:
+  message: "Turn left"
+remoteDeviceVolumeUp:
+  message: "Volume up"
+remoteDeviceVolumeDown:
+  message: "Volume down"
 remoteDesktopFit:
   message: "Fit the window in front to this screen"
 remoteDesktopKeyboard:
