@@ -1472,6 +1472,26 @@ questionSubmit:
   message: 提交回答
 questionOtherPlaceholder:
   message: 自定义补充说明（可选）…
+questionDecline:
+  message: 不回答
+questionLater:
+  message: 稍后
+questionTakeUp:
+  message: 回答
+askedApproved:
+  message: 已批准计划
+askedRevised:
+  message: 已退回计划
+askedDeclined:
+  message: 未作回答
+askedUnanswered:
+  message: 本轮结束前没有回答
+askedSecret:
+  message: 已回答，内容不保存
+askedNone:
+  message: 未选任何选项
+phoneDeclined:
+  message: 未作回答
 questionAttach:
   message: "添加附件"
 questionRemoveAttachment:
@@ -5329,6 +5349,10 @@ composerSendAndNew:
   message: 发送并新建会话
 composerSendSteer:
   message: 引导进行中的回合
+composerSendNext:
+  message: "本回合结束后立即执行"
+composerSteerWaits:
+  message: "此智能体在回合进行中不接收消息，将在本回合结束后立即执行"
 sessionSteered:
   message: "消息已发送"
 composerSteerQueued:
@@ -8986,6 +9010,29 @@ phControlDate:
   message: "{month}月{day}日"
 phControlDiscard:
   message: "丢弃这个任务？"
+# Phone, the list of all sessions (phSessions*)
+phSessionsAll:
+  message: "所有会话"
+phSessionsNeedsInput:
+  message: "需要输入"
+phSessionsDone:
+  message: "已完成"
+phSessionsWaiting:
+  message: "等待中"
+phSessionsWaitingReset:
+  message: "等待额度重置"
+phSessionsAsks:
+  message: "等待答复"
+phSessionsForYou:
+  message: "等待你的消息"
+phSessionsCopy:
+  message: "复制会话 ID {id}"
+phSessionsCopied:
+  message: "已复制会话 ID"
+phSessionsMissing:
+  message: "{hosts} 的会话可能不完整"
+phSessionsAway:
+  message: "现在无法连接这台电脑"
 # Phone, a conversation and its pages (phThread*)
 phThreadMessage:
   message: "发消息"
