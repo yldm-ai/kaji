@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"math"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -1534,7 +1535,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 						settled := w.settled
 						go func() {
 							dev.WaitIdle()
-							giveMemoryBack()
+							debug.FreeOSMemory()
 							settled()
 						}()
 					}
