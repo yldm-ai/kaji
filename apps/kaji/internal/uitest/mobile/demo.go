@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -87,8 +88,17 @@ func MobileDemo(t *testing.T) {
 		if pane == state.PaneDiff {
 			app.WaitFor("id:diff-viewer >> text:/func \\(m \\*Sessions\\) Use/", 5*time.Second)
 		}
+		if pane == state.PaneEditor {
+			app.WaitFor("id:explorer-entry-session.go", 5*time.Second)
+		}
 		quiet("pane-" + string(pane))
 		app.Screenshot("demo/pane-" + string(pane))
+		if pane == state.PaneEditor {
+			app.Press("id:explorer-entry-session.go")
+			app.WaitUntil(5*time.Second, func() bool { return strings.Contains(st.OpenFileContent.GetUntracked(), "const idle = time.Hour") })
+			quiet("an open file")
+			app.Screenshot("demo/file")
+		}
 		app.Post(func() { navigation.Of(st.Shell).LeaveOverlays() })
 		app.Settle()
 	}

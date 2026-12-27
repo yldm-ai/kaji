@@ -373,6 +373,8 @@ var Parameters = map[string][]string{
 	"CleanupDeleteBranches":             {"count"},
 	"BoardCardOpenIssue":                {"ref"},
 	"BoardPausedUntil":                  {"time_"},
+	"BoardDeleteTitle":                  {"name"},
+	"BoardDeleteCards":                  {"count"},
 	"BoardGithubProjectOpen":            {"project"},
 	"BoardGithubProjectFailed":          {"error_"},
 	"BoardIssuesFailed":                 {"error_"},
@@ -1112,6 +1114,8 @@ type Translation struct {
 	CleanupDeleteBranches             func(count int) string
 	BoardCardOpenIssue                func(ref string) string
 	BoardPausedUntil                  func(time_ string) string
+	BoardDeleteTitle                  func(name string) string
+	BoardDeleteCards                  func(count int) string
 	BoardGithubProjectOpen            func(project string) string
 	BoardGithubProjectFailed          func(error_ string) string
 	BoardIssuesFailed                 func(error_ string) string
@@ -2845,6 +2849,8 @@ const (
 	textBoardBaseBranch
 	textBoardPause
 	textBoardStopped
+	textBoardDelete
+	textBoardDeleteGithub
 	textBoardArchiveOnAccept
 	textBoardGithubProject
 	textBoardGithubProjectOther
@@ -3525,6 +3531,7 @@ const (
 	textExplorerToTrash
 	textExplorerFilterFiles
 	textExplorerReadFailed
+	textExplorerEmptyFolder
 	textExplorerNoMatches
 	textExplorerGitAdded
 	textExplorerGitModified
@@ -7117,6 +7124,8 @@ var keyOfText = [numTexts]string{
 	"boardBaseBranch",
 	"boardPause",
 	"boardStopped",
+	"boardDelete",
+	"boardDeleteGithub",
 	"boardArchiveOnAccept",
 	"boardGithubProject",
 	"boardGithubProjectOther",
@@ -7797,6 +7806,7 @@ var keyOfText = [numTexts]string{
 	"explorerToTrash",
 	"explorerFilterFiles",
 	"explorerReadFailed",
+	"explorerEmptyFolder",
 	"explorerNoMatches",
 	"explorerGitAdded",
 	"explorerGitModified",
@@ -11387,6 +11397,8 @@ Model
 Base branch
 No automatic starts between
 stopped after two failures
+Delete board
+Nothing changes on GitHub.
 Archive the workspace when a card is accepted
 GitHub project
 Another project…
@@ -12067,6 +12079,7 @@ Duplicate
 It goes to the trash.
 Filter files...
 Couldn't read this folder
+This folder is empty
 No matching files
 Added
 Modified
@@ -15657,6 +15670,8 @@ Git の状態が不明
 ベースブランチ
 自動で開始しない時間帯
 2 件続けて失敗したため停止中
+ボードを削除
+GitHub 側は変わりません。
 カードの承認時にワークスペースをアーカイブ
 GitHub プロジェクト
 別のプロジェクト…
@@ -16337,6 +16352,7 @@ Kaji の安全ルールだけでは承認できないとき、自動モードの
 ゴミ箱に移動します。
 ファイルを絞り込み...
 このフォルダを読み込めませんでした
+このフォルダは空です
 一致するファイルはありません
 追加
 変更
@@ -19927,6 +19943,8 @@ Git 保留了这些分支，因为它们尚未合并。删除后，仅存在于�
 基准分支
 不自动开始的时段
 连续两张失败，已停止
+删除看板
+GitHub 上不会有任何变化。
 卡片通过时归档其工作区
 GitHub 项目
 其他项目…
@@ -20607,6 +20625,7 @@ Kaji 会选择一个可用的快速模型
 会移到废纸篓。
 筛选文件...
 无法读取此文件夹
+这个文件夹是空的
 没有匹配的文件
 已新增
 已修改
@@ -23273,6 +23292,8 @@ func init() {
 		i18n.MessageSpec{Key: "cleanupDeleteBranches", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "boardCardOpenIssue", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "boardPausedUntil", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "boardDeleteTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "boardDeleteCards", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "boardGithubProjectOpen", Params: []i18n.Param{{Name: "project", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "boardGithubProjectFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "boardIssuesFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
@@ -24434,6 +24455,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BoardPausedUntil != nil {
 		s.BoardPausedUntil = t.BoardPausedUntil
+	}
+	if t.BoardDeleteTitle != nil {
+		s.BoardDeleteTitle = t.BoardDeleteTitle
+	}
+	if t.BoardDeleteCards != nil {
+		s.BoardDeleteCards = t.BoardDeleteCards
 	}
 	if t.BoardGithubProjectOpen != nil {
 		s.BoardGithubProjectOpen = t.BoardGithubProjectOpen
@@ -44958,6 +44985,151 @@ func BoardStopped(cx *core.Scope) string { return textFor(cx, textBoardStopped) 
 // BoardStopped is the package's BoardStopped in the language of msgs.
 func (msgs Messages) BoardStopped() string { return msgs.text(textBoardStopped) }
 
+// BoardDelete says "Delete board"
+// in the language the app shows under cx.
+func BoardDelete(cx *core.Scope) string { return textFor(cx, textBoardDelete) }
+
+// BoardDelete is the package's BoardDelete in the language of msgs.
+func (msgs Messages) BoardDelete() string { return msgs.text(textBoardDelete) }
+
+// BoardDeleteTitle says "Delete the board {name}?"
+// in the language the app shows under cx.
+func BoardDeleteTitle(cx *core.Scope, name string) string { return For(cx).BoardDeleteTitle(name) }
+
+// BoardDeleteTitle is the package's BoardDeleteTitle in the language of msgs.
+func (msgs Messages) BoardDeleteTitle(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BoardDeleteTitle(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "boardDeleteTitle", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BoardDeleteTitle; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "boardDeleteTitle", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BoardDeleteTitle; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Delete the board " + msgs.arg(name) + "?"
+		case "ja":
+			return "ボード「" + name + "」を削除しますか?"
+		case "zh-Hans":
+			return "删除看板“" + name + "”？"
+		}
+	}
+}
+
+// BoardDeleteCards says "{count, plural, =0 {It has no cards.} one {# card goes with it. Its workspace and its conversation stay.} other {# cards go with it. Their workspaces and conversations stay.}}"
+// in the language the app shows under cx.
+//
+// Under the question whether to delete a board: what goes with it and what stays.
+func BoardDeleteCards(cx *core.Scope, count int) string { return For(cx).BoardDeleteCards(count) }
+
+// BoardDeleteCards is the package's BoardDeleteCards in the language of msgs.
+func (msgs Messages) BoardDeleteCards(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BoardDeleteCards(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "boardDeleteCards", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BoardDeleteCards; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "boardDeleteCards", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BoardDeleteCards; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch {
+			case count == 0:
+				b.WriteString("It has no cards.")
+			default:
+				switch i18n.Cardinal("en", float64(count)) {
+				case i18n.One:
+					b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+					b.WriteString(" card goes with it. Its workspace and its conversation stay.")
+				default:
+					b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+					b.WriteString(" cards go with it. Their workspaces and conversations stay.")
+				}
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch {
+			case count == 0:
+				b.WriteString("カードはありません。")
+			default:
+				switch i18n.Cardinal("ja", float64(count)) {
+				default:
+					b.WriteString("カード ")
+					b.WriteString(i18n.FormatNumber("ja", float64(count)))
+					b.WriteString(" 枚も削除されます。ワークスペースと会話は残ります。")
+				}
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch {
+			case count == 0:
+				b.WriteString("看板里没有卡片。")
+			default:
+				switch i18n.Cardinal("zh-Hans", float64(count)) {
+				default:
+					b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+					b.WriteString(" 张卡片会一起删除，它们的工作区和对话会保留。")
+				}
+			}
+			return b.String()
+		}
+	}
+}
+
+// BoardDeleteGithub says "Nothing changes on GitHub."
+// in the language the app shows under cx.
+//
+// Follows when the board is in step with a GitHub project or follows issues.
+func BoardDeleteGithub(cx *core.Scope) string { return textFor(cx, textBoardDeleteGithub) }
+
+// BoardDeleteGithub is the package's BoardDeleteGithub in the language of msgs.
+func (msgs Messages) BoardDeleteGithub() string { return msgs.text(textBoardDeleteGithub) }
+
 // BoardArchiveOnAccept says "Archive the workspace when a card is accepted"
 // in the language the app shows under cx.
 func BoardArchiveOnAccept(cx *core.Scope) string { return textFor(cx, textBoardArchiveOnAccept) }
@@ -56125,6 +56297,13 @@ func ExplorerReadFailed(cx *core.Scope) string { return textFor(cx, textExplorer
 
 // ExplorerReadFailed is the package's ExplorerReadFailed in the language of msgs.
 func (msgs Messages) ExplorerReadFailed() string { return msgs.text(textExplorerReadFailed) }
+
+// ExplorerEmptyFolder says "This folder is empty"
+// in the language the app shows under cx.
+func ExplorerEmptyFolder(cx *core.Scope) string { return textFor(cx, textExplorerEmptyFolder) }
+
+// ExplorerEmptyFolder is the package's ExplorerEmptyFolder in the language of msgs.
+func (msgs Messages) ExplorerEmptyFolder() string { return msgs.text(textExplorerEmptyFolder) }
 
 // ExplorerNoMatches says "No matching files"
 // in the language the app shows under cx.

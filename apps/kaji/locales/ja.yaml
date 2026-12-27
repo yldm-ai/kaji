@@ -2783,6 +2783,14 @@ boardPausedUntil:
   message: "{time} まで停止中"
 boardStopped:
   message: "2 件続けて失敗したため停止中"
+boardDelete:
+  message: "ボードを削除"
+boardDeleteTitle:
+  message: "ボード「{name}」を削除しますか?"
+boardDeleteCards:
+  message: "{count, plural, =0 {カードはありません。} other {カード # 枚も削除されます。ワークスペースと会話は残ります。}}"
+boardDeleteGithub:
+  message: "GitHub 側は変わりません。"
 boardArchiveOnAccept:
   message: カードの承認時にワークスペースをアーカイブ
 boardGithubProject:
@@ -4385,6 +4393,8 @@ explorerFilterFiles:
   message: ファイルを絞り込み...
 explorerReadFailed:
   message: "このフォルダを読み込めませんでした"
+explorerEmptyFolder:
+  message: "このフォルダは空です"
 explorerNoMatches:
   message: 一致するファイルはありません
 explorerGitAdded:
