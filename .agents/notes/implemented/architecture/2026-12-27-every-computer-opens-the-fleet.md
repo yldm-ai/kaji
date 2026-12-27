@@ -28,7 +28,7 @@ Every daemon is an entry to the fleet (`packages/daemon/server/fleet_entry.go`).
 
 - To give a device rights on one computer is to give it these on the fleet. A device for one computer only is not possible while that computer is in a fleet.
 - Traffic of a session on another host crosses the entry, as Base64 within its connection. Large files take a third more.
-- When the entry is offline, an app that is paired with nothing else has no way in. Knowing other entries is a decision of its own.
+- When the entry is offline, an app that is paired with nothing else has no way in. [Other entries](2026-12-27-the-fleet-outlives-its-entry.md) are a decision of their own.
 - An operator of the fleet cannot be passed on to a host with an earlier version until that is updated.
 
 ## Verification

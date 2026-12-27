@@ -176,6 +176,7 @@ func For(cx *core.Scope) Messages {
 var Parameters = map[string][]string{
 	"GitMissingOn":                      {"computer"},
 	"HostSwitched":                      {"name"},
+	"HostEnteredElsewhere":              {"away", "name"},
 	"HostRemoveTitle":                   {"name"},
 	"MachineLoad":                       {"value"},
 	"MachineCPU":                        {"value"},
@@ -900,6 +901,7 @@ type Translation struct {
 	Texts                             map[string]string
 	GitMissingOn                      func(computer string) string
 	HostSwitched                      func(name string) string
+	HostEnteredElsewhere              func(away string, name string) string
 	HostRemoveTitle                   func(name string) string
 	MachineLoad                       func(value string) string
 	MachineCPU                        func(value string) string
@@ -22826,6 +22828,7 @@ func init() {
 	Catalog.Define(keyOfText[:],
 		i18n.MessageSpec{Key: "gitMissingOn", Params: []i18n.Param{{Name: "computer", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "hostSwitched", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "hostEnteredElsewhere", Params: []i18n.Param{{Name: "away", Kind: i18n.ParamString}, {Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "hostRemoveTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "machineLoad", Params: []i18n.Param{{Name: "value", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "machineCPU", Params: []i18n.Param{{Name: "value", Kind: i18n.ParamString}}},
@@ -23578,6 +23581,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.HostSwitched != nil {
 		s.HostSwitched = t.HostSwitched
+	}
+	if t.HostEnteredElsewhere != nil {
+		s.HostEnteredElsewhere = t.HostEnteredElsewhere
 	}
 	if t.HostRemoveTitle != nil {
 		s.HostRemoveTitle = t.HostRemoveTitle
@@ -26136,6 +26142,53 @@ func (msgs Messages) HostSwitched(name string) string {
 			return "ホスト " + name + " に切り替えました"
 		case "zh-Hans":
 			return "已切换到主机 " + name
+		}
+	}
+}
+
+// HostEnteredElsewhere says "{away} does not answer. Connected through {name}."
+// in the language the app shows under cx.
+func HostEnteredElsewhere(cx *core.Scope, away string, name string) string {
+	return For(cx).HostEnteredElsewhere(away, name)
+}
+
+// HostEnteredElsewhere is the package's HostEnteredElsewhere in the language of msgs.
+func (msgs Messages) HostEnteredElsewhere(away string, name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HostEnteredElsewhere(away, name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "hostEnteredElsewhere", away, name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].HostEnteredElsewhere; f != nil {
+					return f(away, name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "hostEnteredElsewhere", away, name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].HostEnteredElsewhere; f != nil {
+					return f(away, name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(away) + " does not answer. Connected through " + msgs.arg(name) + "."
+		case "ja":
+			return away + " が応答しないため、" + name + " 経由で接続しました。"
+		case "zh-Hans":
+			return away + " 没有响应，已通过 " + name + " 连接。"
 		}
 	}
 }

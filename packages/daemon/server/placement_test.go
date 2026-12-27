@@ -89,6 +89,7 @@ func startPlacedHosts(t *testing.T, ctx context.Context, maxSessions int, names 
 		d, err := Start(Options{HomeDir: f.home, ListenAddr: f.addr, MachineLoad: h.load, Fleet: &FleetOptions{
 			SelfAddresses: func(protocol.ConnectedHost) []string { return []string{url} },
 			ShareAddress:  func(h protocol.ConnectedHost) string { return h.URL },
+			SelfEntry:     func() string { return f.addr },
 		}})
 		if err != nil {
 			t.Fatal(err)

@@ -117,21 +117,7 @@ func (d *Daemon) startConnectedHosts() {
 		d.logger().Error("read which computer is the control computer", "error", err)
 	}
 	d.conn.links.Sync()
-	d.conn.fleet.Start()
-	d.control.start()
-	d.tasks.hostsChanged()
-	d.tasks.start()
-	d.mcp.SetRemoteHosts(mcpRemoteHosts{d: d})
-	d.sessions.SetBranchFetcher(d.fetchSwarmBranch)
-	d.mcp.SetPlacer(func(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
-		req.CreatedBy = protocol.ProvenanceMCPSession
-		return d.placeWorkspace(ctx, nil, req)
-	})
-	d.sessions.SetRemoteSessions(mcpRemoteHosts{d: d})
-	d.mcp.ResumeSwarms()
-	d.tunnels.OnChange(func(e protocol.TunnelExposure) {
-		d.broadcastSessionEvent(protocol.MsgTunnelExposureChanged, e)
-	})
+	// Before the fleet starts, which tells the others where this node is.
 	if !d.opts.StudioPractice {
 		// Never serve the daemon's ordinary HTTP mux or passwordless WebSocket over the private network. The control pages ask everyone on it for a token.
 		mux := http.NewServeMux()
@@ -147,6 +133,21 @@ func (d *Daemon) startConnectedHosts() {
 			}
 		}()
 	}
+	d.conn.fleet.Start()
+	d.control.start()
+	d.tasks.hostsChanged()
+	d.tasks.start()
+	d.mcp.SetRemoteHosts(mcpRemoteHosts{d: d})
+	d.sessions.SetBranchFetcher(d.fetchSwarmBranch)
+	d.mcp.SetPlacer(func(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
+		req.CreatedBy = protocol.ProvenanceMCPSession
+		return d.placeWorkspace(ctx, nil, req)
+	})
+	d.sessions.SetRemoteSessions(mcpRemoteHosts{d: d})
+	d.mcp.ResumeSwarms()
+	d.tunnels.OnChange(func(e protocol.TunnelExposure) {
+		d.broadcastSessionEvent(protocol.MsgTunnelExposureChanged, e)
+	})
 }
 
 // mcpRemoteHosts adapts host links to the MCP orchestration tools.
@@ -864,7 +865,7 @@ func (d *Daemon) handleConnectedHostsRPC(ctx context.Context, client *wsClient, 
 		err := json.Unmarshal(sm.Data, &req)
 		var res protocol.FleetSync
 		if err == nil {
-			res, err = d.conn.fleet.Receive(ctx, req)
+			res, err = d.conn.fleet.Receive(ctx, req, client.permissions().isOwner())
 		}
 		d.sendSessionReply(client, protocol.MsgHubFleetSyncResp, sm.RequestID, res, err)
 		return true

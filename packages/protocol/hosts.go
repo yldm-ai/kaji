@@ -94,6 +94,10 @@ type FleetMember struct {
 	RemovedAt int64 `json:"removedAt,omitempty"`
 	// ControlAt is the last time that the daemon was made the control computer of the fleet. The highest one of the members counts, see FleetControl.
 	ControlAt int64 `json:"controlAt,omitempty"`
+	// EntryAddresses are where a paired device can enter the fleet by the daemon, written like PairingOffer.Addresses, and EntryKey is the public key it answers with there. The latest EntryAt, in Unix milliseconds, counts.
+	EntryAddresses string `json:"entryAddresses,omitempty"`
+	EntryKey       string `json:"entryKey,omitempty"`
+	EntryAt        int64  `json:"entryAt,omitempty"`
 	// Online and Version are how the control computer sees the daemon. They mean nothing in what others send.
 	Online  bool   `json:"online,omitempty"`
 	Version string `json:"version,omitempty"`
@@ -122,6 +126,24 @@ type FleetSync struct {
 	Members  []FleetMember `json:"members"`
 	// Others are the hosts that only the sender reaches, such as its cloud nodes. The control computer names them, so that every entry lists the same hosts.
 	Others []FleetMember `json:"others,omitempty"`
+	// Devices are the devices paired with the fleet, only in a request. A daemon takes them from who is its owner there, and so could pair them itself.
+	Devices []FleetDevice `json:"devices,omitempty"`
+}
+
+// FleetDevice is a paired device as the daemons of a fleet tell each other, so that it can enter by any of them.
+type FleetDevice struct {
+	ID string `json:"id"`
+	// TokenHash is the digest of its credential, which no daemon keeps itself.
+	TokenHash   string             `json:"tokenHash,omitempty"`
+	Name        string             `json:"name,omitempty"`
+	Permissions []DaemonPermission `json:"permissions,omitempty"`
+	ClientType  ClientType         `json:"clientType,omitempty"`
+	CreatedAt   time.Time          `json:"createdAt,omitzero"`
+	ExpiresAt   *time.Time         `json:"expiresAt,omitempty"`
+	// ChangedAt, in Unix milliseconds, is when a user last changed its name or rights. The latest counts.
+	ChangedAt int64 `json:"changedAt,omitempty"`
+	// Revoked devices keep nothing but their ID, and never come back.
+	Revoked bool `json:"revoked,omitempty"`
 }
 
 // HostRouteOpenRequest opens an isolated virtual session to a connected host through this daemon.
