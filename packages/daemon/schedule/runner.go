@@ -448,6 +448,16 @@ func (r *Runner) validate(sc *protocol.Schedule, kept protocol.Schedule) error {
 		}
 		sc.ProfileID = p.ID
 	}
+	if sc.BotID != "" && sc.BotID != kept.BotID {
+		bot, ok, err := r.store.GetBot(sc.BotID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fmt.Errorf("bot %q not found", sc.BotID)
+		}
+		sc.BotID = bot.ID
+	}
 	if sc.TargetsSession() {
 		snap, ok := r.sessions.Get(sc.TargetSessionID)
 		if sc.TargetSessionID != kept.TargetSessionID {
@@ -767,8 +777,8 @@ func (r *Runner) RunOnce(scheduleID string) (protocol.ScheduleRun, error) {
 	return r.start(sc, true, false)
 }
 
-// TriggerWebhook offers a verified webhook delivery to the schedule its endpoint dispatches to and returns the protocol.WebhookResult* outcome: deliveries for a schedule without a webhook trigger, or one that is paused or completed, are ignored, and events outside its filters are filtered.
-func (r *Runner) TriggerWebhook(scheduleID string, ev protocol.ScheduleRunTrigger) (string, error) {
+// TriggerWebhook offers a verified webhook delivery, with the request body for the placeholders of the prompt, to the schedule its endpoint dispatches to and returns the protocol.WebhookResult* outcome: deliveries for a schedule without a webhook trigger, or one that is paused or completed, are ignored, and events outside its filters are filtered.
+func (r *Runner) TriggerWebhook(scheduleID string, ev protocol.ScheduleRunTrigger, body []byte) (string, error) {
 	sc, ok, err := r.load(scheduleID)
 	if err != nil {
 		return "", err
@@ -779,6 +789,7 @@ func (r *Runner) TriggerWebhook(scheduleID string, ev protocol.ScheduleRunTrigge
 	if !protocol.WebhookEventMatches(sc.Webhook.Events, ev.Event, ev.Action) {
 		return protocol.WebhookResultFiltered, nil
 	}
+	ev.Payload = webhookBodyValues(sc.Prompt, body)
 	queued, err := r.Trigger(scheduleID, ev)
 	if err != nil {
 		return "", err
@@ -1005,8 +1016,12 @@ func buildFireBody(sc protocol.Schedule, run protocol.ScheduleRun) string {
 // runPrompt is the prompt a run's session receives: the schedule's prompt, the framed event that started the run (if a trigger did), and the silent-run instruction.
 func runPrompt(sc protocol.Schedule, run protocol.ScheduleRun) string {
 	prompt := sc.Prompt
+	tag := eventTag()
+	if sc.Webhook != nil {
+		prompt = fillPayload(prompt, run.Trigger, tag)
+	}
 	if run.Trigger != nil {
-		prompt += "\n\n" + FrameTrigger(*run.Trigger)
+		prompt += "\n\n" + frameTrigger(*run.Trigger, tag)
 	}
 	return withSilentInstruction(sc, prompt+untilInstruction(sc))
 }
@@ -1141,6 +1156,9 @@ func (r *Runner) dispatch(sc protocol.Schedule, run protocol.ScheduleRun, ops Wo
 	var sessionID string
 	var err error
 	if sc.BotID != "" && botChat != nil {
+		if _, ok, lookup := r.store.GetBot(sc.BotID); lookup == nil && !ok {
+			return r.finish(sc.ID, run, protocol.ScheduleRunFailed, "", "the bot of this schedule was deleted", true)
+		}
 		sessionID, err = botChat(r.ctx, sc.BotID, runPrompt(sc, run), "schedule:"+sc.ID)
 	} else if sc.TargetsSession() {
 		sessionID, err = r.promptTargetSession(sc, run)
