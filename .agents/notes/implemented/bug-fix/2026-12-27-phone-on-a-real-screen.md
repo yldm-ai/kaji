@@ -14,6 +14,7 @@ The phone features of the last days were proved by headless tests only. Used in 
 - Send later goes to the latest message first, where the waiting one appears.
 - "Next week" is left out while it is tomorrow.
 - The icon menu, the widget and the Live Activity take the names of the lists. Only several sessions of one workspace keep their own titles there.
+- The small widget gives the state its own line, which "Waiting for approval" needs.
 - The medium widget shows 3, 2 or 1 rows, by the text size of the phone.
 - A link or a pressed notification closes the compose page and the picture viewer. The draft stays.
 - The picture viewer puts the keyboard away on a phone and a tablet.
@@ -28,8 +29,8 @@ The phone features of the last days were proved by headless tests only. Used in 
 
 ## Consequences
 
-What is centered or scrolls inside a zoomed view, the room of the keyboard in sheets, and notifications while the system's service hangs are repaired in NSGo (#6493, #5634, #6494).
+What is centered or scrolls inside a zoomed view, the room of the keyboard in sheets, and notifications while the system's service hangs are matters of NSGo (#6493, #5634, #6494).
 
 ## Verification required
 
-`TestQuoteNames`, `TestLiveSessionsAreNamedAsInTheApp`, `TestMediumWidgetInLargeText`, `TestActionRowKeepsItsTime`, `TestRequestCardButtonsAreEquallyHigh`, `TestViewerPutsTheKeyboardAway`, `TestToastsStandAboveTheComposer`, `TestRefusedDictation`, `TestPhoneSpacesWords`, `TestKajiMobileAppIconMenu`. The drawing and the launch ground only show on a device.
+`TestQuoteNames`, `TestLiveSessionsAreNamedAsInTheApp`, `TestMediumWidgetInLargeText`, `TestSmallWidgetGivesTheStateItsLine`, `TestActionRowKeepsItsTime`, `TestRequestCardButtonsAreEquallyHigh`, `TestViewerPutsTheKeyboardAway`, `TestToastsStandAboveTheComposer`, `TestRefusedDictation`, `TestPhoneSpacesWords`, `TestKajiMobileAppIconMenu`. The drawing and the launch ground only show on a device.
