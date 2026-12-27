@@ -9351,6 +9351,8 @@ phThreadSearched:
   message: "搜索 {count} 次"
 phThreadUsed:
   message: "用了 {count} 次工具"
+phThreadAllowed:
+  message: "自动批准了 {count} 个操作"
 phThreadSteps:
   message: "{count} 步"
 phThreadEarlier:

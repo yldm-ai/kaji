@@ -9351,6 +9351,8 @@ phThreadSearched:
   message: "{count}回検索"
 phThreadUsed:
   message: "ツールを{count}回使用"
+phThreadAllowed:
+  message: "{count}件の操作を自動で承認"
 phThreadSteps:
   message: "{count}ステップ"
 phThreadEarlier:

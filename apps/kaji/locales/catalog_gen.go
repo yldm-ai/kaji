@@ -810,6 +810,7 @@ var Parameters = map[string][]string{
 	"PhThreadEdited":                    {"count"},
 	"PhThreadSearched":                  {"count"},
 	"PhThreadUsed":                      {"count"},
+	"PhThreadAllowed":                   {"count"},
 	"PhThreadSteps":                     {"count"},
 	"PhThreadEarlier":                   {"count"},
 	"PhThreadAllFiles":                  {"count"},
@@ -1551,6 +1552,7 @@ type Translation struct {
 	PhThreadEdited                    func(count int) string
 	PhThreadSearched                  func(count int) string
 	PhThreadUsed                      func(count int) string
+	PhThreadAllowed                   func(count int) string
 	PhThreadSteps                     func(count int) string
 	PhThreadEarlier                   func(count int) string
 	PhThreadAllFiles                  func(count int) string
@@ -23724,6 +23726,7 @@ func init() {
 		i18n.MessageSpec{Key: "phThreadEdited", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadSearched", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadUsed", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "phThreadAllowed", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadSteps", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadEarlier", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadAllFiles", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -25761,6 +25764,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhThreadUsed != nil {
 		s.PhThreadUsed = t.PhThreadUsed
+	}
+	if t.PhThreadAllowed != nil {
+		s.PhThreadAllowed = t.PhThreadAllowed
 	}
 	if t.PhThreadSteps != nil {
 		s.PhThreadSteps = t.PhThreadSteps
@@ -88985,6 +88991,61 @@ func (msgs Messages) PhThreadUsed(count int) string {
 			return "ツールを" + i18n.FormatNumber("ja", float64(count)) + "回使用"
 		case "zh-Hans":
 			return "用了 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 次工具"
+		}
+	}
+}
+
+// PhThreadAllowed says "{count, plural, one {# action} other {# actions}} approved automatically"
+// in the language the app shows under cx.
+func PhThreadAllowed(cx *core.Scope, count int) string { return For(cx).PhThreadAllowed(count) }
+
+// PhThreadAllowed is the package's PhThreadAllowed in the language of msgs.
+func (msgs Messages) PhThreadAllowed(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhThreadAllowed(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phThreadAllowed", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhThreadAllowed; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phThreadAllowed", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhThreadAllowed; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" action")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" actions")
+			}
+			b.WriteString(" approved automatically")
+			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(count)) + "件の操作を自動で承認"
+		case "zh-Hans":
+			return "自动批准了 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 个操作"
 		}
 	}
 }
