@@ -10,11 +10,11 @@ Status: implemented
 
 Kaji Desktop arranges the pages it shares with Studio in a window of its own.
 
-- **`desktop.standalone` lays out the window and `desktop.Console` lays out Studio's desk.** Both fill themselves with the same `pages`, so a fix to a pane reaches both. Kaji Desktop has a title bar in the row of the window's own buttons, with the sidebar, the history, the command center and the switches of the review, the terminal and the files.
+- **`desktop.standalone` lays out the window and `desktop.Console` lays out Studio's desk.** Both fill themselves with the same `pages`, so a fix to a pane reaches both. Kaji Desktop puts the workspace menu, branch and ship controls in the window title bar alongside history, search and the panel buttons. The workspace page adds its own header only in Studio. The call panel counts the title bar once and clears the document tabs below it.
 - **State asks for a pane, the client decides its place.** `AppState.ShowPane` replaces setting `ActivePane` to a tool. Studio shows the tool in the place of the conversation, as before. In Kaji Desktop it opens in the split beside the conversation, with a tab for each open tool, and terminals open in the dock below. A layout that Studio saved with a tool in the conversation's place is moved beside it when Kaji Desktop restores it.
 - **The root says which client it is, not a boot option.** `desktop.Root` calls `AppState.UseWorkbench` when it has no Studio layout, before anything shows. Further windows and tests that build a `Root` get the right layout without passing it on.
 - **Shared pages ask `AppState.Workbench` where the world shows through them.** Settings list their pages at the left, headers and toolbars are flat, and Home, the fleet, the bots and the first run have no artwork. Desktop uses its own light and dark palettes. A dark variant replaces only the dark palette. Studio keeps the colours of its world.
-- **The narrowest Desktop window is 808 points wide.** The project list takes 248 and the conversation and an open file each need 280. Files and Ports share the header of the right panel. At widths that cannot fit that panel the same tabs appear in a sheet. Only Studio reserves a separate strip for the tools and keeps its 600-point minimum.
+- **The narrowest Desktop window is 808 points wide.** The left column takes 22% of the window, bounded between 248 and 316 points. Its first 50 points hold the destinations, which stay in place as tasks scroll. The conversation and an open file each need 280 points. Files and Ports share the header of the right panel. At widths that cannot fit that panel the same tabs appear in a sheet. Only Studio reserves a separate strip for the tools and keeps its 600-point minimum.
 
 ## Alternatives considered
 
@@ -32,4 +32,4 @@ Kaji Desktop arranges the pages it shares with Studio in a window of its own.
 
 ## Verification
 
-`TestWorkbenchOpensToolsBesideTheConversation` and `TestStudioShowsToolsInTheConversationsPlace` cover where a pane goes. The scenarios `TestKajiDesktopWorkbench`, `TestKajiDesktopHasNoWorld`, `TestKajiDesktopNarrowWindow` and `TestKajiDesktopLight` start the root of Kaji Desktop on a daemon and measure where the panes lie. The other desktop scenarios run in Studio's window and keep that unchanged.
+`TestWorkbenchOpensToolsBesideTheConversation` and `TestStudioShowsToolsInTheConversationsPlace` cover where a pane goes. The scenarios `TestKajiDesktopWorkbench`, `TestKajiDesktopHasNoWorld`, `TestKajiDesktopNarrowWindow` and `TestKajiDesktopLight` start the root of Kaji Desktop on a daemon and measure where the panes lie. They check that the workspace actions appear only in the title bar and fit between search and review at minimum width. The other desktop scenarios run in Studio's window and keep that unchanged.

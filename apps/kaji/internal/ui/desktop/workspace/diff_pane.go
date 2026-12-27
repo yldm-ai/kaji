@@ -192,9 +192,9 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,
 					JustifyContent: core.JustifySpaceBetween,
-					Padding:        core.Symmetric(6, 12),
+					Padding:        core.Symmetric(5, 10),
 					Borders:        core.Edges{Bottom: 1},
-					Gap:            8,
+					Gap:            5,
 					Wrap:           core.Wrap,
 					FlexShrink:     core.NoShrink,
 				},
@@ -206,46 +206,45 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						Children: []core.Node{
 							diffScopeSelect(cx, app, refreshDiff),
-							motion.Checkbox{
-								TestID:  "diff-ignore-whitespace",
-								Checked: app.DiffIgnoreWhitespace.Get,
-								OnChange: func(v bool) {
-									app.DiffIgnoreWhitespace.Set(v)
-									refreshDiff()
-								},
-								TextFunc: func() string { return locales.DiffIgnoreWhitespace(cx) },
-							},
-							motion.Checkbox{
-								TestID:   "diff-hide-tests",
-								Checked:  app.DiffReview.HideTests.Get,
-								OnChange: func(v bool) { _ = app.DiffReview.HideTests.Set(v) },
-								TextFunc: func() string { return locales.DiffHideTests(cx) },
-							},
-							motion.Action{
-								TestID: "diff-toggle-unified",
-								TextFunc: func() string {
-									if app.DiffUnified.Get() {
-										return locales.DiffUnified(cx)
-									}
-									return locales.DiffSplit(cx)
-								},
-								Variant: ui.ButtonOutline,
-								Size:    ui.SizeSmall,
-								OnPress: func() { app.DiffUnified.Update(func(v bool) bool { return !v }) },
-							},
 							diffOrderSelect(cx, app),
 							diffApplyOrderButton(cx, app, app.DiffFiles.Get, stackHooks),
 						},
 					},
 					core.View{
-						// Shrinkable like the row above, so the actions wrap inside a narrow pane instead of running past its edge.
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 3, Wrap: core.Wrap, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						Children: []core.Node{
-							motion.Action{
-								TestID:   "diff-stage-all",
-								TextFunc: func() string { return locales.DiffStageAll(cx) },
-								Variant:  ui.ButtonOutline,
-								Size:     ui.SizeSmall,
+							motion.IconButton{
+								TestID: "diff-ignore-whitespace", Icon: lucide.Space,
+								LabelFunc: func() string { return locales.DiffIgnoreWhitespace(cx) },
+								Selected:  app.DiffIgnoreWhitespace.Get,
+								OnPress:   func() { app.DiffIgnoreWhitespace.Update(func(v bool) bool { return !v }); refreshDiff() },
+							},
+							motion.IconButton{
+								TestID: "diff-hide-tests", Icon: lucide.TestTube,
+								LabelFunc: func() string { return locales.DiffHideTests(cx) },
+								Selected:  app.DiffReview.HideTests.Get,
+								OnPress:   func() { _ = app.DiffReview.HideTests.Set(!app.DiffReview.HideTests.Get()) },
+							},
+							motion.IconButton{
+								TestID: "diff-toggle-unified",
+								Icon: func() *core.SVG {
+									if app.DiffUnified.Get() {
+										return lucide.Rows2()
+									}
+									return lucide.Columns2()
+								},
+								LabelFunc: func() string {
+									if app.DiffUnified.Get() {
+										return locales.DiffSplit(cx)
+									}
+									return locales.DiffUnified(cx)
+								},
+								OnPress: func() { app.DiffUnified.Update(func(v bool) bool { return !v }) },
+							},
+							core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pt(16), Margin: core.Symmetric(0, 3)}, StyleFunc: theme.Filled(colors.Line)},
+							motion.IconButton{
+								TestID: "diff-stage-all", Icon: lucide.SquarePlus,
+								LabelFunc: func() string { return locales.DiffStageAll(cx) },
 								OnPress: func() {
 									cl := app.Client()
 									if cl == nil {
@@ -254,11 +253,9 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 									runGitOp(func(ctx context.Context, cwd string) error { return cl.StageFiles(ctx, cwd, nil) }, locales.DiffStageAll(cx))
 								},
 							},
-							motion.Action{
-								TestID:   "diff-unstage-all",
-								TextFunc: func() string { return locales.DiffUnstageAll(cx) },
-								Variant:  ui.ButtonOutline,
-								Size:     ui.SizeSmall,
+							motion.IconButton{
+								TestID: "diff-unstage-all", Icon: lucide.SquareMinus,
+								LabelFunc: func() string { return locales.DiffUnstageAll(cx) },
 								OnPress: func() {
 									cl := app.Client()
 									if cl == nil {
@@ -267,14 +264,11 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 									runGitOp(func(ctx context.Context, cwd string) error { return cl.UnstageFiles(ctx, cwd, nil) }, locales.DiffUnstageAll(cx))
 								},
 							},
-							motion.Action{
-								TestID:   "btn-diff-add-comment",
-								TextFunc: func() string { return locales.DiffReviewComment(cx) },
-								Icon:     lucide.MessageSquarePlus,
-								Variant:  ui.ButtonOutline,
-								Size:     ui.SizeSmall,
-								Disabled: func() bool { return !hasVisibleFiles() },
-								OnPress:  addNoteHere,
+							motion.IconButton{
+								TestID: "btn-diff-add-comment", Icon: lucide.MessageSquarePlus,
+								LabelFunc: func() string { return locales.DiffReviewComment(cx) },
+								Disabled:  func() bool { return !hasVisibleFiles() },
+								OnPress:   addNoteHere,
 							},
 							reviewSessionMenu(cx, app),
 							wrapLinesButton(cx, app, "diff-wrap-lines", nil),

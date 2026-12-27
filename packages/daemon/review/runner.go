@@ -697,10 +697,10 @@ func (r *Runner) completeLocked(run protocol.ReviewRun) protocol.ReviewRun {
 	return saved
 }
 
-// trySendLocked sends a run's pending findings when the reviewed session is idle; a busy session gets them when its turn ends.
+// trySendLocked sends a run's pending findings when the reviewed session is idle; a busy session gets them when its turn ends, and one the user stopped after the next turn the user starts.
 func (r *Runner) trySendLocked(run protocol.ReviewRun) protocol.ReviewRun {
 	target, ok := r.sessions.Get(run.SessionID)
-	if ok && sessionBusy(target) {
+	if ok && (sessionBusy(target) || r.sessions.Stopped(run.SessionID)) {
 		return run
 	}
 	sent, err := r.sendLocked(run)

@@ -110,6 +110,7 @@ func (d *Daemon) startConnectedHosts() {
 		d.tasks.hostsChanged()
 		d.conn.fleet.Wake()
 		d.nodeCreds.Wake()
+		d.sessions.HostsOnline(d.conn.links.Online())
 	})
 	d.conn.fleet = d.newFleet()
 	d.role.Store(d.conn.fleet)
@@ -140,6 +141,7 @@ func (d *Daemon) startConnectedHosts() {
 	d.tasks.hostsChanged()
 	d.tasks.start()
 	d.mcp.SetRemoteHosts(mcpRemoteHosts{d: d})
+	d.sessions.SetHostID(d.cfgMgr.ServerID())
 	d.sessions.SetBranchFetcher(d.fetchSwarmBranch)
 	d.mcp.SetPlacer(func(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
 		req.CreatedBy = protocol.ProvenanceMCPSession

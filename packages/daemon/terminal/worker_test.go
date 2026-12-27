@@ -37,10 +37,39 @@ func TestPTYWorkerHelperProcess(t *testing.T) {
 	fs.IntVar(&opts.Rows, "rows", 24, "")
 	fs.IntVar(&opts.Cols, "cols", 80, "")
 	_ = fs.Parse(rawArgs)
+	if os.Getenv("KAJI_PTY_TEST_DELAY") == "1" {
+		time.Sleep(3200 * time.Millisecond)
+	}
 	if err := RunWorker(opts); err != nil {
 		os.Exit(1)
 	}
 	os.Exit(0)
+}
+
+func TestSlowWorkerAcceptsBurstInput(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KAJI_PTY_WORKER_TEST_HELPER", "1")
+	t.Setenv("KAJI_PTY_TEST_DELAY", "1")
+	m := NewManager(nil)
+	m.SetWorkerLauncher(exe, []string{"-test.run=TestPTYWorkerHelperProcess", "--"}, t.TempDir())
+	defer m.CloseAll()
+	info, err := m.Create(protocol.CreateTerminalRequest{WorkspaceID: "slow", Cwd: t.TempDir(), Rows: 24, Cols: 80}, &protocol.TerminalProfile{Shell: "/bin/sh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := m.Capture(info.ID); err != nil || strings.Contains(got, "ends when Kaji") {
+		t.Fatalf("worker did not stay detached: %q, %v", got, err)
+	}
+	// Split a command across input frames, including a multi-byte character. A terminal echo alone must not satisfy the assertion.
+	for _, b := range []byte("printf 'result:%s:%s\\n' '汉字' '0123456789'\r") {
+		if err := m.WriteInputBySlot(info.Slot, "desktop", []byte{b}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitForCapture(t, m, info.ID, "result:汉字:0123456789", 5*time.Second)
 }
 
 func TestDetachedPTYWorkerSurvivesManagerRestart(t *testing.T) {

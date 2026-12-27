@@ -142,6 +142,14 @@ func findModelDef(p protocol.ProviderSnapshotEntry, id string) *protocol.AgentMo
 	return def
 }
 
+// ThinkingLevels are the thinking levels of a provider's model, or of its default model when model is empty or not in its list.
+func ThinkingLevels(p protocol.ProviderSnapshotEntry, model string) []protocol.AgentSelectOption {
+	if m := findModelDef(p, model); m != nil {
+		return m.ThinkingOptions
+	}
+	return nil
+}
+
 // VisibleModels returns a provider's models in pickers: its shown-model curation when set (always keeping current), otherwise every model. A curation whose models are all gone from the catalog counts as unset.
 func VisibleModels(p protocol.ProviderSnapshotEntry, current string) []protocol.AgentModelDefinition {
 	if len(p.ShownModels) == 0 {

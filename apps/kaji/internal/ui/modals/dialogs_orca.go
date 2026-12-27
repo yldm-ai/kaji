@@ -102,7 +102,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 		all := app.Providers.GetUntracked()
 		var out []protocol.ProviderSnapshotEntry
 		for _, p := range all {
-			if p.Status == protocol.ProviderStatusReady || p.Provider == "demo" {
+			if p.Enabled && (p.Status == protocol.ProviderStatusReady || p.Provider == "demo") {
 				out = append(out, p)
 			}
 		}
@@ -132,7 +132,8 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 					} else {
 						out[i].Model = ""
 					}
-					out[i].Label = fmt.Sprintf("Lane %c · %s", 'A'+i, nextP.Provider)
+					lane, _, _ := strings.Cut(out[i].Label, " · ")
+					out[i].Label = lane + " · " + nextP.Provider
 					break
 				}
 			}
@@ -163,11 +164,18 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 			model = p.Models[slotSeq%len(p.Models)].ID
 		}
 		slots.Update(func(list []formdata.ArenaSlotDraft) []formdata.ArenaSlotDraft {
+			// A lane removed before leaves its letter free, and the workspaces of two lanes of one name could not be told apart.
+			letter := 'A'
+			for slices.ContainsFunc(list, func(s formdata.ArenaSlotDraft) bool {
+				return strings.HasPrefix(s.Label, fmt.Sprintf("Lane %c · ", letter))
+			}) {
+				letter++
+			}
 			return append(append([]formdata.ArenaSlotDraft(nil), list...), formdata.ArenaSlotDraft{
 				ID:       fmt.Sprintf("slot-%d", slotSeq),
 				Provider: p.Provider,
 				Model:    model,
-				Label:    fmt.Sprintf("Lane %c · %s", 'A'+len(list), p.Provider),
+				Label:    fmt.Sprintf("Lane %c · %s", letter, p.Provider),
 			})
 		})
 	}
@@ -382,8 +390,10 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 												Children: []core.Node{
 													theme.Icon(lucide.GitBranch, 13, colors.Accent),
 													theme.Textf(func() string { return item().Label }, 12.5, ui.Medium, colors.Text),
-													theme.ProviderMark{Provider: item().Provider, Extends: app.ProviderExtends(item().Provider), Size: 14},
-													motion.Badge{Text: item().Provider + " · " + item().Model},
+													core.Dynamic(func(*core.Scope) core.Node {
+														return theme.ProviderMark{Provider: item().Provider, Extends: app.ProviderExtends(item().Provider), Size: 14}
+													}),
+													motion.Badge{TextFunc: func() string { return item().Provider + " · " + item().Model }},
 													core.Show{
 														When: func() bool { _, ok := app.ArenaStanding(item().Provider, item().Model); return ok },
 														Then: func(cx *core.Scope) core.Node {
