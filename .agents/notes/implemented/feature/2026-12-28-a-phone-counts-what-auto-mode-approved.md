@@ -19,7 +19,7 @@ On a phone the steps of a finished turn are one line, but every action that auto
 
 ## Consequences
 
-The approvals no longer show between the texts of an unfolded turn. Each decision still names its command, so it can be matched with the steps.
+The approvals no longer show between the texts of an unfolded turn. Each decision names its tool and reason as it does on a computer, and the commands themselves are in the sheet of the work line.
 
 ## Verification required
 
