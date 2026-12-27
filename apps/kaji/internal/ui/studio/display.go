@@ -8,7 +8,6 @@ import (
 	"image/draw"
 	"math"
 	"strings"
-	"sync"
 
 	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 	"github.com/nsgo-dev/nsgo/core"
@@ -597,15 +596,6 @@ func blendRGBARect(img *image.RGBA, x, y, w, h int, c color.RGBA) {
 	}
 }
 
-type displayCacheKey struct {
-	company string
-	kind    string
-	version string
-	hasArt  bool
-}
-
-var displayTexCache sync.Map // map[displayCacheKey]*scenemodel.Texture
-
 // buildAudioSheet builds the 120-frame audio mixing sheet by pre-scaling the static base tile once
 // and updating only the VU meter and playhead dirty regions per frame.
 func buildAudioSheet() *image.RGBA {
@@ -798,17 +788,6 @@ func buildCompanyMarketingSheet(company string) *image.RGBA {
 
 // workstationDisplay is the texture of one screen program for a company type. The texture keeps the slot's name and layout (movie sheet, panned image or status rows) for every type, so setDisplayFrame and the live feeds animate it the same way.
 func workstationDisplay(company, kind string, art map[string]image.Image) *scenemodel.Texture {
-	cacheable := activeAssets.Load() == nil
-	var version string
-	if kind == "build" {
-		version = core.App().Version
-	}
-	key := displayCacheKey{company: company, kind: kind, version: version, hasArt: len(art) > 0}
-	if cacheable {
-		if cached, ok := displayTexCache.Load(key); ok {
-			return cached.(*scenemodel.Texture)
-		}
-	}
 	tex := &scenemodel.Texture{Name: "studio-" + kind, Mipmaps: true}
 	switch kind {
 	case "lobby", "play", "wall4":
@@ -834,10 +813,6 @@ func workstationDisplay(company, kind string, art map[string]image.Image) *scene
 			img = img.SubImage(image.Rect(0, 0, 284, 432)).(*image.RGBA)
 		}
 		tex.Image = img
-	}
-	if cacheable {
-		actual, _ := displayTexCache.LoadOrStore(key, tex)
-		return actual.(*scenemodel.Texture)
 	}
 	return tex
 }
