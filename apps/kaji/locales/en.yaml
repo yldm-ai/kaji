@@ -1910,6 +1910,8 @@ chatFilesAttached:
   message: "{count, plural, one {Attached # file} other {Attached # files}}"
 chatDropFilesHint:
   message: Images and source files will be uploaded to the active session
+studioLaunchFailed:
+  message: "Could not open Kaji Studio. Make sure it is installed."
 navStudio:
   message: "CEO Studio"
 studioEndShift:
@@ -6205,6 +6207,12 @@ composerSessionLinkCopied:
 composerCopySessionLink:
   message: Copy session link
 
+sessionIdCopied:
+  message: Session ID copied
+
+sessionIdCopy:
+  message: "Copy session ID {id}"
+
 composerSessionRefArchived:
   message: Archived
 
@@ -9400,6 +9408,8 @@ phWorkFailedAt:
   message: "{work} failed"
 phWorkUnpushed:
   message: "Not pushed"
+phWorkUnmerged:
+  message: "Not merged"
 phWorkUncommitted:
   message: "Not committed"
 phWorkModel:

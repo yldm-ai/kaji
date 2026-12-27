@@ -133,6 +133,8 @@ type controlHost struct {
 	// underPressure is what host.pressure said last, and pressureChanged since when load says otherwise; zero while they agree.
 	underPressure   bool
 	pressureChanged time.Time
+	// severe says that a severe shortage of CPU or memory was sent during the shortage.
+	severe bool
 }
 
 func (h *controlHost) setSessions(sessions []protocol.ControlSession) {
@@ -416,6 +418,12 @@ func (c *controlCenter) pressureLocked(h *controlHost, cfg protocol.ControlCente
 		c.sendLocked(h, protocol.HookEvent{Type: protocol.HookHostPressure, Host: load})
 		return
 	}
+	if load.Level == protocol.PressureSevere && !h.severe && disk == "" && cfg.PressureAfter == "" {
+		// Sessions suffer already. How long it lasts only decides when it counts as over.
+		h.severe, h.underPressure, h.pressureChanged = true, true, time.Time{}
+		c.sendLocked(h, protocol.HookEvent{Type: protocol.HookHostPressure, Host: load})
+		return
+	}
 	under := disk != "" || cfg.ReportsPressure(load.Level)
 	if under == h.underPressure {
 		h.pressureChanged = time.Time{}
@@ -427,7 +435,7 @@ func (c *controlCenter) pressureLocked(h *controlHost, cfg protocol.ControlCente
 	if after, _ := cfg.PressureSustain(); now.Sub(h.pressureChanged) >= after {
 		h.underPressure, h.pressureChanged = under, time.Time{}
 		if !under {
-			h.diskLow = ""
+			h.diskLow, h.severe = "", false
 		}
 		c.sendLocked(h, protocol.HookEvent{Type: protocol.HookHostPressure, Host: load})
 	}
@@ -668,6 +676,11 @@ func (c *controlCenter) sendLocked(h *controlHost, ev protocol.HookEvent) {
 	}
 	if ev.Session != nil {
 		ev.TaskKey = c.taskOfLocked(h.serverID, ev.Session.ID)
+		on := ""
+		if h != c.local {
+			on = " --on " + h.id
+		}
+		ev.Needs = protocol.WithCommands(ev.Needs, ev.Session.ID, on)
 	}
 	ev.Needs = protocol.WithAges(ev.Needs, time.Now())
 	c.sender.Emit(ev)
@@ -699,6 +712,14 @@ func (c *controlCenter) localEvent(ev protocol.HookEvent) {
 		c.rollouts.hear(c.local.serverID, ev)
 	default:
 		c.emitLocked(c.local, ev)
+		c.stoppedAtOnceLocked(c.local, ev)
+	}
+}
+
+// stoppedAtOnceLocked has stoppedLocked send ev without its wait when the daemon of h has been followed for long enough, so that it is not taking up its sessions after a start.
+func (c *controlCenter) stoppedAtOnceLocked(h *controlHost, ev protocol.HookEvent) {
+	if ev.Type == protocol.HookSessionState && ev.State == protocol.HookStateWaitingInput && time.Since(h.followedSince) >= controlResumeAfter {
+		c.stoppedLocked(h, time.Now().Add(controlResumeAfter))
 	}
 }
 
@@ -990,6 +1011,7 @@ func (c *controlCenter) applyLocked(h *controlHost, ce protocol.ControlEvent) {
 		return
 	}
 	c.emitLocked(h, ev)
+	c.stoppedAtOnceLocked(h, ev)
 }
 
 // takeMerges hands the merges that hosts reported to the watcher, which takes its lock before c.mu.
@@ -1098,7 +1120,7 @@ func (c *controlCenter) needsInputLocked(now time.Time) []protocol.ControlNeedsI
 			age := max(0, now.Sub(since))
 			out = append(out, protocol.ControlNeedsInput{
 				Session: s.HookSession, HostID: h.id, ServerID: h.serverID, HostName: h.name, HostOffline: !h.online,
-				TaskKey: c.taskOfLocked(h.serverID, s.ID), Since: since, AgeSeconds: int64(age / time.Second), Needs: protocol.WithAges(s.AllNeeds(), now), Stuck: after > 0 && age >= after,
+				TaskKey: c.taskOfLocked(h.serverID, s.ID), Since: since, AgeSeconds: int64(age / time.Second), Needs: protocol.WithAges(protocol.BriefNeeds(s.AllNeeds()), now), Stuck: after > 0 && age >= after,
 			})
 		}
 	}

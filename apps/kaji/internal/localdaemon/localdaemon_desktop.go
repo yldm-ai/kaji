@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localbuild"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -35,6 +35,7 @@ const defaultListen = "127.0.0.1:6767"
 
 // LaunchOptions configures Launch.
 type LaunchOptions struct {
+	Studio bool
 	Home   string
 	Listen string // empty: adopt this home's daemon, else 127.0.0.1:6767 with an ephemeral-port fallback
 	// OwnHome keeps an app whose environment names a home on the daemon of that home. Otherwise Launch prefers this computer's daemon (service.HostHome) whenever one runs. Home always keeps the app.
@@ -57,6 +58,39 @@ func Launch(opts LaunchOptions) (*Handle, error) {
 	if opts.OwnHome && opts.Environment != nil {
 		opts.Environment()
 	}
+	if opts.Listen != "" || opts.ConnectOnly {
+		return launch(opts)
+	}
+	home, err := config.ResolveHomeDir(opts.Home)
+	if err != nil {
+		return nil, err
+	}
+	if err = os.MkdirAll(home, 0700); err != nil {
+		return nil, err
+	}
+	// Two products launched together must not both decide to start a daemon.
+	guard, err := config.LockFile(filepath.Join(home, "clients.lock"), time.Minute)
+	if err != nil {
+		return nil, err
+	}
+	defer guard.Release()
+	h, err := launch(opts)
+	if err != nil || h.Mode() != ModeManaged {
+		return h, err
+	}
+	// The environment may have named another home by now.
+	if home, err = config.ResolveHomeDir(opts.Home); err != nil {
+		return nil, err
+	}
+	h.clients = joinClients(home, opts.Studio)
+	if h.clients.otherActive() {
+		// Do not replace a running peer's backend just because the two products bundle different builds.
+		h.pending = nil
+	}
+	return h, nil
+}
+
+func launch(opts LaunchOptions) (*Handle, error) {
 	if h := attach(opts); h != nil {
 		return h, nil
 	}
@@ -169,9 +203,10 @@ func isAddrInUseErr(err error) bool {
 
 // Handle wraps the desktop app's local Kaji daemon running as a kaji-cli process.
 type Handle struct {
-	mu   sync.Mutex
-	mode Mode
-	home string
+	clients *clients
+	mu      sync.Mutex
+	mode    Mode
+	home    string
 	// foreign marks this computer's daemon in a home that is not the app's: the app never stops, updates or replaces it.
 	foreign     bool
 	addr        string
@@ -219,7 +254,7 @@ func ActiveCLI(home string) string {
 		}
 		return ""
 	}
-	path, _ := selectedCLI(home, core.App().Version, bundledSiblingCLI())
+	path, _ := selectedCLI(home, BundledVersion(), bundledSiblingCLI())
 	return path
 }
 
@@ -228,7 +263,7 @@ func ActiveVersion(home string) string {
 	if strings.TrimSpace(os.Getenv("KAJI_CLI_PATH")) != "" {
 		return ""
 	}
-	path, version := selectedCLI(home, core.App().Version, bundledSiblingCLI())
+	path, version := selectedCLI(home, BundledVersion(), bundledSiblingCLI())
 	if path == "" {
 		return ""
 	}
@@ -418,6 +453,19 @@ func (h *Handle) PreserveForUpdate() {
 	h.mu.Unlock()
 }
 
+// Detach gives up this client's lock without stopping the daemon when switching hosts or installing a service.
+func (h *Handle) Detach() {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.clients != nil {
+		h.clients.own.Release()
+		h.clients = nil
+	}
+}
+
 // Close releases the daemon as the app quits: a managed daemon is stopped unless keep-running is set.
 func (h *Handle) Close() {
 	if h == nil {
@@ -425,9 +473,20 @@ func (h *Handle) Close() {
 	}
 	h.mu.Lock()
 	mode, keep, update := h.mode, h.keepRunning, h.forUpdate
+	clients := h.clients
+	h.clients = nil
 	h.mu.Unlock()
 	if mode != ModeManaged {
 		return
+	}
+	if clients != nil {
+		guard, err := config.LockFile(filepath.Join(clients.home, "clients.lock"), time.Minute)
+		defer guard.Release()
+		defer clients.own.Release()
+		// An unowned handle cannot decide to shut down the service. It can still discover upgrades.
+		if err != nil || clients.own == nil || clients.otherActive() {
+			return
+		}
 	}
 	if update {
 		_ = h.stop(true)
@@ -438,6 +497,7 @@ func (h *Handle) Close() {
 
 // Stop shuts the daemon down and closes its terminals, over the shutdown RPC first and by signal otherwise.
 func (h *Handle) Stop() error {
+	defer h.Detach()
 	return h.stop(false)
 }
 

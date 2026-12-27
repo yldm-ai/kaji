@@ -17,6 +17,7 @@ const (
 
 // LaunchOptions configures Launch.
 type LaunchOptions struct {
+	Studio        bool
 	Home          string
 	Listen        string
 	PreferManaged bool
@@ -49,6 +50,7 @@ func (h *Handle) Addr() string                    { return "" }
 func (h *Handle) Refresh() error                  { return errUnsupported }
 func (h *Handle) SetKeepRunning(bool)             {}
 func (h *Handle) PreserveForUpdate()              {}
+func (h *Handle) Detach()                         {}
 func (h *Handle) Close()                          {}
 func (h *Handle) Stop() error                     { return nil }
 func (h *Handle) PendingUpdate() *PendingUpdate   { return nil }
