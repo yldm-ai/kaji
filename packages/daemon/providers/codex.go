@@ -947,7 +947,8 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 	if req.ThinkingOption != "" {
 		args = append(args, "-c", fmt.Sprintf("model_reasoning_effort=%q", req.ThinkingOption))
 	}
-	args = append(args, codexMcpConfigArgs(req.McpServers)...)
+	mcpArgs, mcpEnv := codexMcpConfigArgs(req.McpServers)
+	args = append(args, mcpArgs...)
 	switch req.heldMode() {
 	case "plan":
 		args = append(args, "--sandbox", "read-only")
@@ -977,6 +978,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 	cmd.Dir = req.Cwd
 	req.Launch.apply(cmd)
 	applyTurnEnv(cmd, req.Env)
+	applyTurnEnv(cmd, mcpEnv)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return TurnResult{}, err

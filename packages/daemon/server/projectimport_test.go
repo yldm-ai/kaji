@@ -235,7 +235,7 @@ func TestSyncedProjectTakesPlacedWork(t *testing.T) {
 	defer cancel()
 	gh := githubtest.New(t)
 	gh.AddGitRepo(t, "acme/shop", "")
-	here, there := newImportHost(t, ctx, gh, 70), newImportHost(t, ctx, gh, 5)
+	here, there := newImportHost(t, ctx, gh, 40), newImportHost(t, ctx, gh, 5)
 	here.signIn(t, ctx, gh)
 	imported, err := here.cl.ImportProject(ctx, protocol.ProjectImportRequest{Repo: gh.URL + "/acme/shop"})
 	if err != nil {
