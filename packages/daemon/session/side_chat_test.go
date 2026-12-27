@@ -13,7 +13,7 @@ func TestSideChatSeedsBoundedContextAndSendsPrompt(t *testing.T) {
 	prov := &recordingProvider{id: "plain"}
 	mgr, _ := newRewindTestManager(t, prov)
 	var prompts []string
-	for i := range 6 {
+	for i := range 14 {
 		prompts = append(prompts, "step "+string(rune('a'+i))+" "+strings.Repeat("detail ", 400))
 	}
 	parent := runTurns(t, mgr, "plain", prompts...)
@@ -39,7 +39,7 @@ func TestSideChatSeedsBoundedContextAndSendsPrompt(t *testing.T) {
 	if n := len(strings.TrimRight(seed, "\n")); n > protocol.SideChatContextMaxChars {
 		t.Fatalf("seed is %d bytes, over the %d cap", n, protocol.SideChatContextMaxChars)
 	}
-	for _, want := range []string{"You are in a side chat", "Main session: Demo agent", "[Omitted ", "[User] step f"} {
+	for _, want := range []string{"You are in a side chat", "Main session: Demo agent", "[Omitted ", "[User] step n"} {
 		if !strings.Contains(seed, want) {
 			t.Fatalf("seed lacks %q:\n%s", want, seed)
 		}

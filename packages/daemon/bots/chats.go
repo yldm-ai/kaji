@@ -262,7 +262,7 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 	if err != nil || !fresh {
 		return
 	}
-	conversation := strings.Join([]string{connID, m.Chat, m.Thread}, ":")
+	conversation := connID + ":" + m.Chat + ":" + m.Thread
 	switch say := func(text string) { s.sendChat(run, connID, m.Address, text) }; {
 	case s.deps.Admit != nil && !s.deps.Admit("bot:"+connID):
 		say("Too many messages at once. Try again in a minute.")
@@ -372,16 +372,27 @@ func (s *Service) forgetRefused(rule protocol.BotAccessRule) {
 type outsideMessage struct{ conversation, ref string }
 
 func chatRef(connID string, a chatapp.Address) string {
-	return chatPrefix + strings.Join([]string{connID, a.Chat, a.Thread, a.Message}, ":")
+	return chatPrefix + connID + ":" + a.Chat + ":" + a.Thread + ":" + a.Message
 }
 
 func parseChatRef(ref string) (connID string, to chatapp.Address, ok bool) {
 	rest, ok := strings.CutPrefix(ref, chatPrefix)
-	p := strings.Split(rest, ":")
-	if !ok || len(p) != 4 {
+	if !ok {
 		return "", chatapp.Address{}, false
 	}
-	return p[0], chatapp.Address{Chat: p[1], Thread: p[2], Message: p[3]}, true
+	connID, rest, ok = strings.Cut(rest, ":")
+	if !ok {
+		return "", chatapp.Address{}, false
+	}
+	chat, rest, ok := strings.Cut(rest, ":")
+	if !ok {
+		return "", chatapp.Address{}, false
+	}
+	thread, msg, ok := strings.Cut(rest, ":")
+	if !ok || strings.IndexByte(msg, ':') >= 0 {
+		return "", chatapp.Address{}, false
+	}
+	return connID, chatapp.Address{Chat: chat, Thread: thread, Message: msg}, true
 }
 
 // chatSession finds the session that continues a conversation with the bot as it is set now.

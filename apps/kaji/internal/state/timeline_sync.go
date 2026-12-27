@@ -683,7 +683,7 @@ func conversationFileName(title string) string {
 	return name + ".md"
 }
 
-// ExportActiveConversation formats the selected session's whole conversation into Markdown and passes it to then on the UI thread. A chat holding only its latest turns reads the older history first, without mounting it in the chat.
+// ExportActiveConversation formats the selected session's whole conversation into Markdown and passes it to then on the UI thread. A chat holding only its latest turns, or none yet, reads what is missing first, without mounting it in the chat.
 func (s *AppState) ExportActiveConversation(then func(md string)) {
 	ag := s.SelectedSession()
 	if ag == nil {
@@ -697,20 +697,23 @@ func (s *AppState) ExportActiveConversation(then func(md string)) {
 	w := s.tsync.windows[snap.ID]
 	s.tsync.mu.Unlock()
 	cl := s.Client()
-	if cl == nil || w == nil || len(rows) == 0 || !view.HasOlder.GetUntracked() {
+	req := protocol.FetchTimelineRequest{SessionID: snap.ID, Direction: protocol.TimelineDirectionTail, Limit: 1000}
+	switch {
+	case cl == nil || len(rows) > 0 && (w == nil || !view.HasOlder.GetUntracked()):
 		then(protocol.ConversationMarkdown(snap, rows))
 		return
+	case len(rows) > 0:
+		req.Direction, req.Cursor = protocol.TimelineDirectionBefore, &protocol.TimelineCursor{Epoch: w.epoch, Seq: rows[0].Sequence}
 	}
-	cursor := protocol.TimelineCursor{Epoch: w.epoch, Seq: rows[0].Sequence}
 	go func() {
 		var older []protocol.TimelineRow
 		var err error
 		for {
 			ctx, cancel := context.WithTimeout(context.Background(), timelineRequestTimeout)
 			var resp protocol.FetchTimelineResponse
-			resp, err = cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: snap.ID, Direction: protocol.TimelineDirectionBefore, Cursor: &cursor, Limit: 1000})
+			resp, err = cl.FetchTimeline(ctx, req)
 			cancel()
-			if err == nil && resp.Reset {
+			if err == nil && resp.Reset && req.Cursor != nil {
 				err = errors.New("the conversation was rewound while it was exported; export it again")
 			}
 			if err != nil {
@@ -720,7 +723,7 @@ func (s *AppState) ExportActiveConversation(then func(md string)) {
 			if !resp.HasOlder || resp.StartCursor == nil {
 				break
 			}
-			cursor = *resp.StartCursor
+			req.Direction, req.Cursor = protocol.TimelineDirectionBefore, resp.StartCursor
 		}
 		s.Scope.Post(func() {
 			if err != nil {
