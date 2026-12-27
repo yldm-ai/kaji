@@ -445,9 +445,14 @@ func (p *profileProvider) RunTurn(ctx context.Context, req TurnRequest, sink Eve
 	return res, err
 }
 
+// sharesSessions reports whether the sessions of p are in the store of the provider it derives from. Each bot has a conversation of its own, and so does each account.
+func (p *profileProvider) sharesSessions() bool {
+	return p.routed || p.isCustom() && p.kind != "acp" && p.kind != protocol.NSGoBotProviderID && accountDir(p.kind, p.conf.Env) == ""
+}
+
 func (p *profileProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
-	// A derived profile shares its base provider's session store; listing it again would duplicate every session. Each bot has a conversation of its own, and so does each account.
-	if p.routed || p.isCustom() && p.kind != "acp" && p.kind != protocol.NSGoBotProviderID && accountDir(p.kind, p.conf.Env) == "" {
+	if p.sharesSessions() {
+		// Listing them again would duplicate every session.
 		return nil, nil
 	}
 	list, err := p.base.ListProviderSessions(ctx, cwd)

@@ -152,6 +152,9 @@ func TestEveryAPIRegistrationAndReadiness(t *testing.T) {
 	if list, err := pp.ListProviderSessions(context.Background(), ""); err != nil || list != nil {
 		t.Errorf("sessions = %v, %v", list, err)
 	}
+	if got := r.SessionLister(protocol.EveryAPIClaudeProviderID); got != "claude" {
+		t.Errorf("its sessions are listed by %q", got)
+	}
 	if bin, prefix, ok := pp.resolvedBinary(); !ok || prefix != nil || bin != filepath.Join(dir, "claude") {
 		t.Errorf("update target = %s %v", bin, prefix)
 	}

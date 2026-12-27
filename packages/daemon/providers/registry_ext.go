@@ -25,6 +25,14 @@ func (r *Registry) profile(id string) (*profileProvider, bool) {
 	return pp, ok
 }
 
+// SessionLister is the provider that lists the sessions of id: the one it derives from when both keep them in the same store, otherwise id itself.
+func (r *Registry) SessionLister(id string) string {
+	if pp, ok := r.profile(id); ok && pp.sharesSessions() {
+		return pp.kind
+	}
+	return id
+}
+
 // CodexUsage asks Codex what is left of the plan of the account the provider uses.
 func (r *Registry) CodexUsage(ctx context.Context, providerID string) (usage.Observation, error) {
 	pp, ok := r.profile(providerID)
