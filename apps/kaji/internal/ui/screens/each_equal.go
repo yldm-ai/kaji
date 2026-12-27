@@ -657,6 +657,7 @@ func EqualTimelineItem(a, b protocol.TimelineItem) bool {
 		companydata.EqualPtr(a.Limit, b.Limit) &&
 		companydata.EqualPtr(a.Retry, b.Retry) &&
 		companydata.EqualPtr(a.RemoteStop, b.RemoteStop) &&
+		companydata.EqualPtr(a.RemoteRuns, b.RemoteRuns) &&
 		a.Severity == b.Severity &&
 		a.FromProvider == b.FromProvider &&
 		a.ToProvider == b.ToProvider &&

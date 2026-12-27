@@ -81,7 +81,12 @@ func (o *updateOrder) sendLocked(u *sessionUpdates, send func()) {
 			}
 		}
 	}()
-	o.unlocked(send)
+	if u.head < len(u.waiting) {
+		// A listener that panicked left these, which are older than send.
+		u.waiting = append(u.waiting, send)
+	} else {
+		o.unlocked(send)
+	}
 	for u.head < len(u.waiting) {
 		next := u.waiting[u.head]
 		u.waiting[u.head] = nil

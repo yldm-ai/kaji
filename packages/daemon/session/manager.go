@@ -52,7 +52,9 @@ type liveSession struct {
 	steerCh             chan string
 	permWaiters         map[string]chan protocol.PermissionResponseRequest
 	questionWaiters     map[string]chan protocol.QuestionAnswerRequest
-	finishChans         []chan struct{}
+	// askedBefore is when the requests were made that waited when the last daemon stopped, by ID. A turn that goes on asks them again.
+	askedBefore map[string]time.Time
+	finishChans []chan struct{}
 	// settling is open while the turn that ended last is still written down: the session no longer reads as running, but a tool of that turn can, and its error is not in the conversation yet. Waiters hold on until it closes.
 	settling chan struct{}
 	// handover is open while a message taken from the queue has not started its turn yet: the session already reads as idle although that work is still to come. Waiters hold on until it closes.
@@ -260,7 +262,9 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			}
 		}
 		// Any session left "running" or "initializing" before a daemon restart settles to idle, unless its turn goes on in a worker.
+		var askedBefore map[string]time.Time
 		if resumes {
+			askedBefore = askedAt(a)
 			a.PendingPermissions = nil
 			a.PendingQuestions = nil
 			a, _ = st.SaveSession(a)
@@ -292,6 +296,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			cutTurnID:       cutTurnID,
 			permWaiters:     make(map[string]chan protocol.PermissionResponseRequest),
 			questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
+			askedBefore:     askedBefore,
 			scheduleRun:     a.Labels[protocol.LabelScheduleRun],
 			reattaching:     live,
 		}
@@ -1361,16 +1366,38 @@ func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sy
 		return req
 	}
 	req.AskPermission = func(pctx context.Context, permReq protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
-		resp, err := m.requestPermission(pctx, la, sink, permReq)
+		resp, err := m.requestPermission(pctx, la, sink, snap.Mode, permReq)
 		return resp.Decision, err
 	}
 	req.AskPermissionResponse = func(pctx context.Context, permReq protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
-		return m.requestPermission(pctx, la, sink, permReq)
+		return m.requestPermission(pctx, la, sink, snap.Mode, permReq)
 	}
 	req.AskQuestion = func(qctx context.Context, qReq protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
 		return m.requestQuestion(qctx, la, sink, qReq)
 	}
 	return req
+}
+
+// askedAt is when the requests a session waits for were made, by their ID.
+func askedAt(a protocol.SessionSnapshot) map[string]time.Time {
+	at := make(map[string]time.Time, len(a.PendingPermissions)+len(a.PendingQuestions))
+	for _, p := range a.PendingPermissions {
+		at[p.ID] = p.CreatedAt
+	}
+	for _, q := range a.PendingQuestions {
+		at[q.ID] = q.CreatedAt
+	}
+	return at
+}
+
+// askTime is when the request id was made: now, or when it was first shown if a daemon before this one showed it.
+func (la *liveSession) askTime(id string) time.Time {
+	la.mu.Lock()
+	defer la.mu.Unlock()
+	if at := la.askedBefore[id]; !at.IsZero() {
+		return at
+	}
+	return time.Now().UTC()
 }
 
 func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, sink *managerSink, req protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
@@ -1381,7 +1408,7 @@ func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, sink *ma
 		req.SessionID = la.snap.ID
 	}
 	if req.CreatedAt.IsZero() {
-		req.CreatedAt = time.Now().UTC()
+		req.CreatedAt = la.askTime(req.ID)
 	}
 	row := sink.asked(req)
 	la.mu.Lock()
@@ -1412,7 +1439,10 @@ func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, sink *ma
 
 	select {
 	case <-ctx.Done():
-		m.clearPendingQuestion(la, req.ID)
+		// The request of a closing daemon stays with the session, so the next one knows when it was made.
+		if !m.closing.Load() {
+			m.clearPendingQuestion(la, req.ID)
+		}
 		row.left()
 		return protocol.QuestionAnswerRequest{}, ctx.Err()
 	case ans := <-ch:
@@ -1480,7 +1510,8 @@ func (m *Manager) ResolveQuestion(req protocol.QuestionAnswerRequest) error {
 	return nil
 }
 
-func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *managerSink, req protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
+// requestPermission answers a request of a turn that began in the mode began.
+func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *managerSink, began string, req protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
 	if req.ID == "" {
 		req.ID = "perm-" + uuid.NewString()[:8]
 	}
@@ -1488,7 +1519,7 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 		req.SessionID = la.snap.ID
 	}
 	if req.CreatedAt.IsZero() {
-		req.CreatedAt = time.Now().UTC()
+		req.CreatedAt = la.askTime(req.ID)
 	}
 	sink.passOnText(true)
 	// The provider keeps its own copy of the call; the card, the push, the stored snapshot and the auto reviewer get it with secrets masked.
@@ -1503,6 +1534,10 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 		if resp, done := readOnlyDecision(req, mode, cwd); done {
 			return resp, nil
 		}
+	}
+	if mode == protocol.SessionModeFullAccess && began != mode && began != protocol.SessionModePlan {
+		// The user chose full access while the turn runs. Its agent still has the mode the turn began in and goes on asking.
+		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionAllowOnce}, nil
 	}
 	grant := grantOf(rules, req, cwd)
 	if !auto && grant == commandGranted {
@@ -1573,7 +1608,10 @@ func (m *Manager) askPermission(ctx context.Context, la *liveSession, req protoc
 
 	select {
 	case <-ctx.Done():
-		m.clearPendingPermission(la, req.ID, "canceled")
+		// See requestQuestion.
+		if !m.closing.Load() {
+			m.clearPendingPermission(la, req.ID, "canceled")
+		}
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, ctx.Err()
 	case resp := <-ch:
 		return resp, nil

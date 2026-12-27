@@ -360,7 +360,8 @@ func (s *Server) registerSessionTools(c *catalog) {
 				return nil, nil, err
 			}
 			res, _, err := s.remote.forward(ctx, in.ServerID, protocol.MsgCreateSessionReq, createReq)
-			if err := am.StartedElsewhere(sub, err); err != nil {
+			serverID, _ := s.remote.host(in.ServerID)
+			if err := am.StartedElsewhere(sub, serverID, err); err != nil {
 				return nil, nil, err
 			}
 			return res, nil, nil
@@ -429,15 +430,15 @@ func (s *Server) registerSessionTools(c *catalog) {
 		if !s.remote.isLocal(in.ServerID) {
 			serverID, _ := s.remote.host(in.ServerID)
 			ref := protocol.SessionRef(serverID, in.SessionID)
-			sentFor, err := am.SpeakElsewhere(ctx, c.caller, ref)
+			var res *sdkmcp.CallToolResult
+			err := am.SpeakElsewhere(ctx, c.caller, ref, in.Text, func(ctx context.Context, sentFor string) (err error) {
+				res, _, err = s.remote.forward(ctx, in.ServerID, protocol.MsgSendSessionMsgReq, protocol.SendSessionMessageRequest{SessionID: in.SessionID, Text: in.Text, SentFor: sentFor})
+				return err
+			})
 			if err != nil {
 				return nil, nil, err
 			}
-			res, _, err := s.remote.forward(ctx, in.ServerID, protocol.MsgSendSessionMsgReq, protocol.SendSessionMessageRequest{SessionID: in.SessionID, Text: in.Text, SentFor: sentFor})
-			if err == nil && c.caller != "" {
-				am.SpokeElsewhere(c.caller, ref, in.Text)
-			}
-			return res, nil, err
+			return res, nil, nil
 		}
 		if err := c.checkSessionMode(am, in.SessionID); err != nil {
 			return nil, nil, err
@@ -795,7 +796,7 @@ func (s *Server) placeSession(ctx context.Context, c *catalog, req protocol.Crea
 		out["host"], out["server_id"] = resp.Host.Name, resp.Host.ServerID
 		if resp.Session != nil && c.caller != "" {
 			sub := s.remote.subagent(cmp.Or(resp.Host.ServerID, resp.Host.ID), resp.Session.ID, c.caller, operation, resp.Session.Title, req.Prompt)
-			if err := s.sessions.StartedElsewhere(sub, nil); err != nil {
+			if err := s.sessions.StartedElsewhere(sub, sub.ServerID, nil); err != nil {
 				return nil, nil, err
 			}
 		}

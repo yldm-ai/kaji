@@ -4,17 +4,19 @@ package screens
 
 import (
 	"encoding/json"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fakehost"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // startBotPages mounts the bots screen on a host with two bots and two groups. The first group's shared memory is what notes holds, and the second has none.
-func startBotPages(t *testing.T) (r *fakehost.App, notes *atomic.Value) {
+func startBotPages(t *testing.T, opts ...nsgotest.Option) (r *fakehost.App, notes *atomic.Value) {
 	t.Helper()
 	notes = &atomic.Value{}
 	notes.Store("Ship on Fridays")
@@ -43,7 +45,7 @@ func startBotPages(t *testing.T) (r *fakehost.App, notes *atomic.Value) {
 			}
 			return protocol.BotMemorySnapshot{BotID: req.BotID, Soul: "I am " + req.BotID}, ""
 		})
-	}, BotsScreen)
+	}, BotsScreen, opts...)
 	r.WaitUntil(5*time.Second, func() bool {
 		return len(r.State.Bots.Bots.GetUntracked()) == 2 && len(r.State.Bots.Groups.GetUntracked()) == 2
 	})
@@ -128,6 +130,41 @@ func TestDraftsStayWithTheirBotAndGroup(t *testing.T) {
 	r.Type(slug, "travel")
 	openBot("otto", state.BotTabMemory)
 	expect("the other bot's topics", slug, "")
+}
+
+// TestUnsentTextsOutliveTheApp writes a message to a bot, one to a group and a task for a worker, and closes the app before sending.
+func TestUnsentTextsOutliveTheApp(t *testing.T) {
+	const chat, group, toggle, worker = "id:bot-chat-input", "id:bot-group-composer", "id:bot-worker-toggle-btn", "id:bot-worker-prompt"
+	home := func(r *fakehost.App, id string) {
+		r.State.Bots.SelectBot(id)
+		r.State.Bots.ActiveTab.Set(state.BotTabHome)
+		r.WaitFor(chat, 5*time.Second)
+		r.Press(toggle)
+		r.WaitFor(worker, 5*time.Second)
+	}
+	r, _ := startBotPages(t)
+	home(r, "luna")
+	r.Type(chat, "Read my mail")
+	r.Type(worker, "Sort the photos")
+	openGroup(t, r, "docs", state.BotGroupTabChat)
+	r.Type(group, "Publish the page")
+	kept := ""
+	r.WaitUntil(5*time.Second, func() bool {
+		kept, _ = r.Storage().GetItem("kaji.composerDrafts")
+		return strings.Contains(kept, "Publish the page") && strings.Contains(kept, "Sort the photos") && strings.Contains(kept, "Read my mail")
+	})
+
+	r, _ = startBotPages(t, nsgotest.Storage(map[string]string{"kaji.composerDrafts": kept}))
+	for id, want := range map[string][2]string{"luna": {"Read my mail", "Sort the photos"}, "otto": {}} {
+		home(r, id)
+		if got := [2]string{r.Find(chat).Text, r.Find(worker).Text}; got != want {
+			t.Errorf("%s's page reads %q, want %q", id, got, want)
+		}
+	}
+	openGroup(t, r, "docs", state.BotGroupTabChat)
+	if got := r.Find(group).Text; got != "Publish the page" {
+		t.Errorf("the group's page reads %q", got)
+	}
 }
 
 // TestRefusedMessageGoesBackToItsPage has the host refuse a message while the page of another bot or group is open, whose empty field must not take it when its own page opens.

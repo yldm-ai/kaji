@@ -479,6 +479,9 @@ var Parameters = map[string][]string{
 	"RemoteStopWaiting":                 {"name", "host"},
 	"RemoteStopStopped":                 {"name", "host"},
 	"RemoteStopLeft":                    {"name", "host"},
+	"RemoteStopOff":                     {"name", "host"},
+	"RemoteStopRefused":                 {"name", "host"},
+	"RemoteStopGone":                    {"name", "host"},
 	"ModelHandover":                     {"from", "to"},
 	"SettingsLimitsSwarmTaskCount":      {"count"},
 	"SettingsLimitsSwarmWorkerCount":    {"count"},
@@ -1223,6 +1226,9 @@ type Translation struct {
 	RemoteStopWaiting                 func(name string, host string) string
 	RemoteStopStopped                 func(name string, host string) string
 	RemoteStopLeft                    func(name string, host string) string
+	RemoteStopOff                     func(name string, host string) string
+	RemoteStopRefused                 func(name string, host string) string
+	RemoteStopGone                    func(name string, host string) string
 	ModelHandover                     func(from string, to string) string
 	SettingsLimitsSwarmTaskCount      func(count int) string
 	SettingsLimitsSwarmWorkerCount    func(count int) string
@@ -23404,6 +23410,9 @@ func init() {
 		i18n.MessageSpec{Key: "remoteStopWaiting", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteStopStopped", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteStopLeft", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteStopOff", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteStopRefused", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteStopGone", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "modelHandover", Params: []i18n.Param{{Name: "from", Kind: i18n.ParamString}, {Name: "to", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsLimitsSwarmTaskCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "settingsLimitsSwarmWorkerCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -24782,6 +24791,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RemoteStopLeft != nil {
 		s.RemoteStopLeft = t.RemoteStopLeft
+	}
+	if t.RemoteStopOff != nil {
+		s.RemoteStopOff = t.RemoteStopOff
+	}
+	if t.RemoteStopRefused != nil {
+		s.RemoteStopRefused = t.RemoteStopRefused
+	}
+	if t.RemoteStopGone != nil {
+		s.RemoteStopGone = t.RemoteStopGone
 	}
 	if t.ModelHandover != nil {
 		s.ModelHandover = t.ModelHandover
@@ -54942,7 +54960,7 @@ func (msgs Messages) RemoteStopStopped(name string, host string) string {
 // RemoteStopLeft says "{name} on {host} was not stopped, because it has been given other work there."
 // in the language the app shows under cx.
 //
-// Conversation notice that follows remoteStopWaiting when somebody else has gone on with the subagent meanwhile.
+// Conversation notice after the user stopped a session, when somebody else has gone on with its subagent {name} on another computer, {host}.
 func RemoteStopLeft(cx *core.Scope, name string, host string) string {
 	return For(cx).RemoteStopLeft(name, host)
 }
@@ -54984,6 +55002,153 @@ func (msgs Messages) RemoteStopLeft(name string, host string) string {
 			return host + " の「" + name + "」は別の作業を受けているため、停止しませんでした。"
 		case "zh-Hans":
 			return host + " 上的「" + name + "」已接到别的任务，没有停止。"
+		}
+	}
+}
+
+// RemoteStopOff says "{name} is still running on {host}. It will be stopped once the connection to that computer is turned on again."
+// in the language the app shows under cx.
+//
+// Conversation notice like remoteStopWaiting, when the user has turned off the connection to the computer {host} in Kaji.
+func RemoteStopOff(cx *core.Scope, name string, host string) string {
+	return For(cx).RemoteStopOff(name, host)
+}
+
+// RemoteStopOff is the package's RemoteStopOff in the language of msgs.
+func (msgs Messages) RemoteStopOff(name string, host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteStopOff(name, host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteStopOff", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteStopOff; f != nil {
+					return f(name, host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteStopOff", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteStopOff; f != nil {
+					return f(name, host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " is still running on " + msgs.arg(host) + ". It will be stopped once the connection to that computer is turned on again."
+		case "ja":
+			return "「" + name + "」は " + host + " でまだ実行中です。" + host + " への接続をオンに戻すと停止します。"
+		case "zh-Hans":
+			return "「" + name + "」仍在 " + host + " 上运行。与那台电脑的连接已关闭，重新打开后会停止。"
+		}
+	}
+}
+
+// RemoteStopRefused says "{name} keeps running on {host}, because this computer is not allowed to stop it there."
+// in the language the app shows under cx.
+//
+// Conversation notice after the user stopped a session whose subagent {name} runs on another computer, {host}, that does not let this one stop it. Nothing more is tried.
+func RemoteStopRefused(cx *core.Scope, name string, host string) string {
+	return For(cx).RemoteStopRefused(name, host)
+}
+
+// RemoteStopRefused is the package's RemoteStopRefused in the language of msgs.
+func (msgs Messages) RemoteStopRefused(name string, host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteStopRefused(name, host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteStopRefused", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteStopRefused; f != nil {
+					return f(name, host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteStopRefused", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteStopRefused; f != nil {
+					return f(name, host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " keeps running on " + msgs.arg(host) + ", because this computer is not allowed to stop it there."
+		case "ja":
+			return "「" + name + "」は " + host + " で実行を続けます。このコンピュータには停止する権限がありません。"
+		case "zh-Hans":
+			return "「" + name + "」会继续在 " + host + " 上运行，这台电脑没有权限停止它。"
+		}
+	}
+}
+
+// RemoteStopGone says "{name} may still be running on {host}, which is no longer one of the connected computers."
+// in the language the app shows under cx.
+//
+// Conversation notice after the user stopped a session whose subagent {name} runs on another computer, {host}, that the user has removed from Kaji. Nothing more is tried.
+func RemoteStopGone(cx *core.Scope, name string, host string) string {
+	return For(cx).RemoteStopGone(name, host)
+}
+
+// RemoteStopGone is the package's RemoteStopGone in the language of msgs.
+func (msgs Messages) RemoteStopGone(name string, host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteStopGone(name, host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteStopGone", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteStopGone; f != nil {
+					return f(name, host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteStopGone", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteStopGone; f != nil {
+					return f(name, host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " may still be running on " + msgs.arg(host) + ", which is no longer one of the connected computers."
+		case "ja":
+			return "「" + name + "」は " + host + " でまだ実行中の可能性があります。" + host + " は接続先から削除されています。"
+		case "zh-Hans":
+			return "「" + name + "」可能仍在 " + host + " 上运行，那台电脑已不在连接列表中。"
 		}
 	}
 }

@@ -130,7 +130,10 @@ func (p *Provider) Installed(o Options) bool {
 	if err != nil {
 		return false
 	}
-	hooks, _ := parseObject(root.get("hooks"))
+	hooks, err := parseObject(root.get("hooks"))
+	if err != nil {
+		return false
+	}
 	for _, event := range p.Events {
 		found := false
 		for _, group := range parseArray(hooks.get(event)) {

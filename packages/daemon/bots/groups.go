@@ -168,11 +168,18 @@ func (s *Service) UpsertGroup(g protocol.BotGroup) (protocol.BotGroup, error) {
 
 	// Normalize routing mode and lead bot.
 	g.RoutingMode = g.EffectiveRoutingMode()
-	if strings.TrimSpace(g.LeadBotID) != "" {
-		if lb, err := s.GetBot(g.LeadBotID); err == nil && seenIDs[lb.ID] {
+	if ref := strings.TrimSpace(g.LeadBotID); ref != "" {
+		lb, err := s.GetBot(ref)
+		switch {
+		case err == nil && seenIDs[lb.ID]:
 			g.LeadBotID = lb.ID
-		} else {
+		case existing != nil && existing.LeadBotID == ref:
+			// The lead has just left the group, which goes on without one.
 			g.LeadBotID = ""
+		case err != nil:
+			return protocol.BotGroup{}, err
+		default:
+			return protocol.BotGroup{}, fmt.Errorf("bot %q cannot lead the group, since it is not one of its members", ref)
 		}
 	}
 	if g.MaxAutoHops < 0 {
@@ -535,10 +542,10 @@ func (s *Service) SetGroupMemory(req protocol.BotGroupMemoryUpdateRequest) (prot
 			return protocol.BotGroupMemorySnapshot{}, err
 		}
 		if strings.TrimSpace(string(existingRaw)) != "" {
-			content = appendNote(string(existingRaw), trimmed)
+			content = appendNote(string(existingRaw), trimmed, time.Now())
 		} else if trimmed != "" {
-			if !strings.HasPrefix(trimmed, "#") && !strings.HasPrefix(trimmed, "- ") {
-				content = "# Shared Group Memory\n\n- " + trimmed + "\n"
+			if !strings.HasPrefix(trimmed, "#") {
+				content = "# Shared Group Memory\n\n" + appendNote("", trimmed, time.Now())
 			}
 		}
 	}

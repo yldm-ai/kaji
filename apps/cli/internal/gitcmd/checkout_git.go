@@ -79,7 +79,7 @@ func newCheckoutStatusCmd(cwd *string) *cobra.Command {
 					return err
 				}
 				if !st.IsGitRepo {
-					return notARepo(*cwd)
+					return notARepo(st, *cwd)
 				}
 				cmdutil.PrintOutput(st, func() { printCheckoutStatus(st) })
 				return nil
@@ -93,7 +93,22 @@ func newCheckoutStatusCmd(cwd *string) *cobra.Command {
 
 const fetchedRecently = "Not fetched: the last fetch is less than five minutes old"
 
-func notARepo(dir string) error { return fmt.Errorf("%s is not a git repository", dir) }
+// notARepo says why st, the status of dir, is not that of a repository.
+func notARepo(st protocol.CheckoutStatus, dir string) error {
+	if st.GitMissing {
+		return errors.New("git is not installed on the daemon's computer")
+	}
+	return fmt.Errorf("%s is not a git repository", dir)
+}
+
+// whyNoRepo is notARepo for an answer that only says that dir is in no repository.
+func whyNoRepo(ctx context.Context, cl *client.Client, dir string) error {
+	st, err := cl.CheckoutStatus(ctx, dir, "")
+	if err != nil {
+		return err
+	}
+	return notARepo(st, dir)
+}
 
 func printCheckoutStatus(st protocol.CheckoutStatus) {
 	fmt.Printf("Branch:    %s (base %s)\n", st.Branch, cmdutil.OrDash(st.BaseBranch))
@@ -145,7 +160,7 @@ func newCheckoutLogCmd(cwd *string) *cobra.Command {
 				}
 				if len(commits) == 0 && skip == 0 {
 					// The daemon answers a directory outside git with no commits too.
-					return notARepo(*cwd)
+					return whyNoRepo(ctx, cl, *cwd)
 				}
 				cmdutil.PrintOutput(commits, func() {
 					rows := make([][]string, len(commits))
@@ -459,7 +474,7 @@ func newCheckoutFetchCmd(cwd *string) *cobra.Command {
 					return err
 				}
 				if res.Skipped == protocol.FetchSkippedNotGitRepo {
-					return notARepo(*cwd)
+					return whyNoRepo(ctx, cl, *cwd)
 				}
 				cmdutil.PrintOutput(res, func() {
 					switch {

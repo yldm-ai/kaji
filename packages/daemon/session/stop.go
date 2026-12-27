@@ -253,7 +253,8 @@ func (m *Manager) stopStarted(sessionID, root, operation string, seen map[string
 		}
 	}
 	for _, sub := range m.elsewhere.of(sessionID) {
-		if operation != "" && sub.Operation != operation {
+		if operation != "" && sub.Operation != operation || sub.Outcome == protocol.RemoteStopDone || sub.Outcome == protocol.RemoteStopLeft {
+			// Since the last stop it has nothing to do for this session.
 			continue
 		}
 		if !m.endedElsewhere(sub) {
@@ -473,7 +474,7 @@ func (m *Manager) takeWorkLocked(la *liveSession, turnID string, src *protocol.S
 	}
 	if with := la.snap.Labels[stoppedWithLabel]; with != "" && !m.stops.has(la.snap.ID) {
 		labels[stoppedWithLabel] = ""
-		note = "Your last turn was stopped, and with it these sessions you had started: " + strings.ReplaceAll(with, ",", ", ") + ". Their work so far is kept as they left it. Do not go on with it, by yourself or through them, unless you are asked to." + m.stillElsewhere(la.snap.ID)
+		note = m.stoppedWithNote(la.snap.ID, strings.Split(with, ","))
 	}
 	if note != "" || labels[operationLabel] != was {
 		la.snap.Labels = mergeLabels(la.snap.Labels, labels)

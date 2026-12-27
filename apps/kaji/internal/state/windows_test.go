@@ -44,6 +44,42 @@ func TestWindowsKeepEachOthersDrafts(t *testing.T) {
 	}
 }
 
+// A field keeps what is written under its key and shows the text of another key when that changes, also in the next run of the app.
+func TestKeepDraft(t *testing.T) {
+	store, q := core.NewStore(mapBackend{}), &postQueue{}
+	field := func() (s *AppState, key, text *core.Signal[string]) {
+		s = newComposerTestWindow(store, q.post)
+		key, text = core.NewSignal(s.Scope, ""), core.NewSignal(s.Scope, "")
+		s.Chat.KeepDraft(s.Scope, key.Get, text)
+		return s, key, text
+	}
+	s, key, text := field()
+	text.Set("for nobody")
+	key.Set("bot:luna")
+	if got := text.GetUntracked(); got != "" {
+		t.Fatalf("Luna's field starts with %q", got)
+	}
+	text.Set("water the plants")
+	key.Set("bot:otto")
+	if got := text.GetUntracked(); got != "" {
+		t.Fatalf("Otto's field shows %q", got)
+	}
+	q.drainUntil(t, "the text is stored", func() bool { return !s.Chat.persistPending })
+
+	s, key, text = field()
+	key.Set("bot:luna")
+	if got := text.GetUntracked(); got != "water the plants" {
+		t.Fatalf("the next run shows %q", got)
+	}
+	text.Set("")
+	q.drainUntil(t, "the sent text is gone", func() bool { return !s.Chat.persistPending })
+	_, key, text = field()
+	key.Set("bot:luna")
+	if got := text.GetUntracked(); got != "" {
+		t.Fatalf("a sent text is back: %q", got)
+	}
+}
+
 func TestWindowsKeepEachOthersReadMarks(t *testing.T) {
 	store, q := core.NewStore(mapBackend{}), &postQueue{}
 	one, two := newComposerTestWindow(store, q.post), newComposerTestWindow(store, q.post)

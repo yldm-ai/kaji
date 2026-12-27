@@ -5,39 +5,27 @@ const key = "kaji-control-snoozed";
 const reasons = ["approval", "wait", "overdue", "failure", "checks", "due"];
 const delay = 15 * 60000;
 
-// One session can have a registered task and several ledger records. Keep
-// one entry per host and session with every reason, including those reported
-// only by a related record. Do not group unrelated rows without a session ID.
-export function inboxRows(model, now, t) {
+// The daemon decides what is in the inbox and why, so that the digest counts
+// the same. Here each of its items gets the first live row that belongs to it,
+// and the search terms of all of them.
+export function inboxRows(model, t) {
   const entries = new Map();
   for (const row of [...model.sessions, ...model.tasks, ...model.ledger]) {
     if (row.old || row.finished) continue;
     const id = row.session ? JSON.stringify([row.host, row.session]) : row.key;
-    if (!entries.has(id)) entries.set(id, { row, causes: new Set(), terms: [], age: 0 });
+    const reasons = model.inbox.get(id);
+    if (!reasons) continue;
+    if (!entries.has(id)) entries.set(id, { row, tags: reasons, terms: [], age: 0 });
     const entry = entries.get(id);
     entry.terms.push(row.search);
     entry.age = Math.max(entry.age, row.age || 0);
-    const causes = entry.causes;
-    if (row.requests?.includes("approval") || row.requests?.includes("permission")) causes.add("approval");
-    else if (row.needsAnswer || row.wait || ["needs_input", "waiting_input"].includes(row.state)) causes.add("wait");
-    if (row.state === "failed") causes.add("failure");
-    if (row.tests?.failed > 0 || row.prs?.some(pr => pr.checks === "failed" && !["closed", "merged"].includes(pr.state))) causes.add("checks");
-    if (row.late || row.overdueTask) causes.add("overdue");
-    const due = Date.parse(row.eta) - now;
-    if (Number.isFinite(due) && (!entry.eta || Date.parse(row.eta) < Date.parse(entry.eta))) entry.eta = row.eta;
-    if (!row.late && due >= 0 && due <= 3600000) causes.add("due");
+    if (Number.isFinite(Date.parse(row.eta)) && (!entry.eta || Date.parse(row.eta) < Date.parse(entry.eta))) entry.eta = row.eta;
   }
-  const rows = [];
-  for (const [id, { row, causes, terms, age, eta }] of entries) {
-    if (!causes.size) continue;
-    if (causes.has("approval")) causes.delete("wait");
-    if (causes.has("overdue")) causes.delete("due");
-    const tags = reasons.filter(r => causes.has(r));
+  return [...entries].map(([id, { row, tags, terms, age, eta }]) => {
     const description = tags.map(r => t.history[r]).join(" · ");
-    rows.push({ ...row, eta, inbox: { id, tags, description }, age, attention: true,
-      search: [...terms, description].join(" ").toLowerCase() });
-  }
-  return rows;
+    return { ...row, eta, inbox: { id, tags, description }, age, attention: true,
+      search: [...terms, description].join(" ").toLowerCase() };
+  });
 }
 
 export function splitInbox(rows, deferred, now) {
@@ -78,7 +66,7 @@ export function createInbox(redraw) {
       const now = Date.now();
       t = texts;
       const size = deferred.size;
-      split = splitInbox(inboxRows(model, now, t), deferred, now);
+      split = splitInbox(inboxRows(model, t), deferred, now);
       if (deferred.size !== size) save();
       return split.active;
     },
