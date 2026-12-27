@@ -1254,6 +1254,8 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	w.keys.Bind("zoomout", input.Key("-"), input.Key("_"))
 	w.keys.WatchKeys(cx)
 	frame := core.NewSignal(cx, 0)
+	// standing is where the player is and looks, {X, Z, yaw}. The map follows it rather than every frame.
+	standing := core.NewSignal(cx, [3]float32{w.player.X, w.player.Z, w.yaw})
 	chart := core.NewSignal(cx, true)
 	opening := core.NewSignal(cx, w.office)
 	// late says that the first picture takes long enough to tell the user why.
@@ -1296,6 +1298,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 		loop.Rate = limit(w.pace(float32(dt.Seconds()), f))
 		w.settle(float32(dt.Seconds()), f)
 		w.steps++
+		standing.Set([3]float32{w.player.X, w.player.Z, w.yaw})
 		frame.Set(frame.GetUntracked() + 1)
 	}}
 	limit = motion.StopWhileAway(cx, loop)
@@ -1517,9 +1520,9 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 				return floor().MapTitle
 			}
 			return core.Dynamic(func(cx *core.Scope) core.Node {
-				l := floor().storey()
+				l := level.Get()
 				nodes := []core.Node{
-					core.Canvas{Style: core.Style{Width: core.Pt(MinimapWidth), Height: core.Pt(MinimapHeight), PointerEvents: core.PointerEventsNone}, Draw: func(d *core.Drawing, size core.Size) { _ = frame.Get(); w.drawMinimap(d, floor()) }},
+					core.Canvas{Style: core.Style{Width: core.Pt(MinimapWidth), Height: core.Pt(MinimapHeight), PointerEvents: core.PointerEventsNone}, Draw: func(d *core.Drawing, size core.Size) { _ = standing.Get(); w.drawMinimap(d, floor()) }},
 					core.View{OnPress: func(core.PressEvent) { talk(ToggleAtlas) }, Style: core.Style{Position: core.Absolute, Top: core.Pt(35), Bottom: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0)}},
 					motion.Button{TestID: "studio-map", LabelFunc: func() string { return floor().MapTitle }, OnPress: func(core.PressEvent) { talk(ToggleAtlas) }, Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Height: core.Pt(35), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(0, 14)}, Children: []core.Node{theme.Icon(lucide.Map, 16, gold), theme.Textf(title, 14, ui.Semibold, gold), core.View{Style: core.Style{FlexGrow: 1}}, theme.Text("M", 12, ui.Semibold, gold), theme.Icon(lucide.ChevronRight, 14, gold)}},
 				}
