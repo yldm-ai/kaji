@@ -3811,6 +3811,8 @@ const (
 	textComposerSendBackground
 	textComposerSendAndNew
 	textComposerSendSteer
+	textComposerSendNext
+	textComposerSteerWaits
 	textSessionSteered
 	textComposerSteerQueued
 	textComposerRestorePrompt
@@ -7938,6 +7940,8 @@ var keyOfText = [numTexts]string{
 	"composerSendBackground",
 	"composerSendAndNew",
 	"composerSendSteer",
+	"composerSendNext",
+	"composerSteerWaits",
 	"sessionSteered",
 	"composerSteerQueued",
 	"composerRestorePrompt",
@@ -12063,6 +12067,8 @@ More chat actions
 Start in background
 Send and start new session
 Steer running turn
+Run right after this turn
+This agent takes no messages during a turn, so yours runs right after it
 Message sent
 Attachments cannot join a running turn, so the message was queued
 Restore prompt
@@ -16188,6 +16194,8 @@ Kaji に共有
 バックグラウンドで開始
 送信して新しいセッションを開始
 実行中のターンに指示
+このターンの直後に実行
+このエージェントはターンの途中でメッセージを受け取れないため、直後に実行します
 メッセージを送信しました
 添付は実行中のターンに加えられないため、メッセージをキューに追加しました
 プロンプトを戻す
@@ -20313,6 +20321,8 @@ Kaji 自带同名技能
 在后台启动
 发送并新建会话
 引导进行中的回合
+本回合结束后立即执行
+此智能体在回合进行中不接收消息，将在本回合结束后立即执行
 消息已发送
 附件无法加入进行中的回合，消息已排队
 恢复提示词
@@ -62266,6 +62276,22 @@ func ComposerSendSteer(cx *core.Scope) string { return textFor(cx, textComposerS
 
 // ComposerSendSteer is the package's ComposerSendSteer in the language of msgs.
 func (msgs Messages) ComposerSendSteer() string { return msgs.text(textComposerSendSteer) }
+
+// ComposerSendNext says "Run right after this turn"
+// in the language the app shows under cx.
+//
+// Send menu and phone, in place of steering, for an agent that takes no message into a running turn: the message goes before the others that wait.
+func ComposerSendNext(cx *core.Scope) string { return textFor(cx, textComposerSendNext) }
+
+// ComposerSendNext is the package's ComposerSendNext in the language of msgs.
+func (msgs Messages) ComposerSendNext() string { return msgs.text(textComposerSendNext) }
+
+// ComposerSteerWaits says "This agent takes no messages during a turn, so yours runs right after it"
+// in the language the app shows under cx.
+func ComposerSteerWaits(cx *core.Scope) string { return textFor(cx, textComposerSteerWaits) }
+
+// ComposerSteerWaits is the package's ComposerSteerWaits in the language of msgs.
+func (msgs Messages) ComposerSteerWaits() string { return msgs.text(textComposerSteerWaits) }
 
 // SessionSteered says "Message sent"
 // in the language the app shows under cx.
