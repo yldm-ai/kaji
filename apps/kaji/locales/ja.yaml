@@ -1936,6 +1936,14 @@ explorerSaveToComputer:
   message: このコンピュータに保存…
 explorerSaveToDevice:
   message: このデバイスに保存…
+explorerShare:
+  message: "共有…"
+explorerShareSelected:
+  message: "{count, plural, other {# 件を共有}}"
+explorerShareDownloading:
+  message: "{count, plural, other {# 件のファイルを取得中…}}"
+explorerShareFailed:
+  message: "{name} を共有できませんでした: {error}"
 explorerSaveDownloading:
   message: "{name} をダウンロードしています…"
 explorerSaveFailed:
@@ -9367,6 +9375,8 @@ phThreadUsed:
   message: "ツールを{count}回使用"
 phThreadAllowed:
   message: "{count}件の操作を自動で承認"
+phThreadNew:
+  message: "新着{count}件"
 phThreadSteps:
   message: "{count}ステップ"
 phThreadEarlier:
@@ -9409,6 +9419,8 @@ phThreadPhoto:
   message: "写真"
 phThreadCamera:
   message: "カメラ"
+phThreadVideo:
+  message: "動画"
 phThreadFile:
   message: "ファイル"
 phThreadProjectFile:

@@ -695,6 +695,17 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 			c.editor.InsertText(trigger)
 		})
 	}
+	attachFiles := func(files []core.File, err error) {
+		if err != nil {
+			app.NotifyError(err.Error())
+			return
+		}
+		for _, f := range files {
+			if f.Path != "" {
+				app.AttachLocalFile(f.Path)
+			}
+		}
+	}
 	empty := func() bool { return !c.filled() }
 	return core.Group{
 		phone.Sheet{TestID: "composer-add-sheet", Open: c.adding.Get, OnClose: func() { c.adding.Set(false) }, Title: words(locales.ComposerAttach), NoTitle: true, Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
@@ -712,18 +723,11 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 					})
 				})})
 			}
+			rows = append(rows, phone.ActionRow{TestID: "composer-add-video", Icon: lucide.Video, Text: words(locales.PhThreadVideo), OnPress: leave(c.adding, func() {
+				cx.PickMedia(core.PickMediaOptions{Multiple: true, Kind: core.MediaVideos}, attachFiles)
+			})})
 			rows = append(rows, phone.ActionRow{TestID: "btn-attach-file", Icon: lucide.Paperclip, Text: words(locales.PhThreadFile), OnPress: leave(c.adding, func() {
-				cx.PickFiles(core.PickFilesOptions{Multiple: true, Title: locales.ComposerAttach(cx)}, func(files []core.File, err error) {
-					if err != nil {
-						app.NotifyError(err.Error())
-						return
-					}
-					for _, f := range files {
-						if f.Path != "" {
-							app.AttachLocalFile(f.Path)
-						}
-					}
-				})
+				cx.PickFiles(core.PickFilesOptions{Multiple: true, Title: locales.ComposerAttach(cx)}, attachFiles)
 			})},
 				phone.ActionRow{TestID: "composer-add-mention", Icon: lucide.AtSign, Text: words(locales.PhThreadProjectFile), OnPress: insert("@")},
 			)

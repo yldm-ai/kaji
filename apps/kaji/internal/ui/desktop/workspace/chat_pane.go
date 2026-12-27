@@ -31,15 +31,7 @@ func chatPane(cx *core.Scope, app *state.AppState, conversation *workspace.Sessi
 		},
 		OnFileDrop: func(uris []string) {
 			dropActive.Set(false)
-			attached := 0
-			for _, u := range uris {
-				f, err := core.FileFromURL(u)
-				if err == nil && f.Path != "" {
-					app.AttachLocalFile(f.Path)
-					attached++
-				}
-			}
-			if attached > 0 {
+			if attached := app.AttachDropped(uris); attached > 0 {
 				app.NotifyInfo(locales.ChatFilesAttached(cx, attached))
 			}
 		},

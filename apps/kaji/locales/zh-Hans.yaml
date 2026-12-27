@@ -1936,6 +1936,14 @@ explorerSaveToComputer:
   message: 存到这台电脑…
 explorerSaveToDevice:
   message: 存到此设备…
+explorerShare:
+  message: "分享…"
+explorerShareSelected:
+  message: "{count, plural, other {分享 # 个文件}}"
+explorerShareDownloading:
+  message: "{count, plural, other {正在获取 # 个文件…}}"
+explorerShareFailed:
+  message: "无法分享 {name}：{error}"
 explorerSaveDownloading:
   message: "正在下载 {name}…"
 explorerSaveFailed:
@@ -9367,6 +9375,8 @@ phThreadUsed:
   message: "用了 {count} 次工具"
 phThreadAllowed:
   message: "自动批准了 {count} 个操作"
+phThreadNew:
+  message: "{count} 条新消息"
 phThreadSteps:
   message: "{count} 步"
 phThreadEarlier:
@@ -9409,6 +9419,8 @@ phThreadPhoto:
   message: "照片"
 phThreadCamera:
   message: "拍照"
+phThreadVideo:
+  message: "视频"
 phThreadFile:
   message: "文件"
 phThreadProjectFile:

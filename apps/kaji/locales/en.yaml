@@ -1980,6 +1980,14 @@ explorerSaveToComputer:
   message: Save to this computer…
 explorerSaveToDevice:
   message: Save to this device…
+explorerShare:
+  message: "Share…"
+explorerShareSelected:
+  message: "{count, plural, one {Share # file} other {Share # files}}"
+explorerShareDownloading:
+  message: "{count, plural, one {Fetching # file…} other {Fetching # files…}}"
+explorerShareFailed:
+  message: "Could not share {name}: {error}"
 explorerSaveDownloading:
   message: "Downloading {name}…"
 explorerSaveFailed:
@@ -9564,6 +9572,9 @@ phThreadUsed:
   message: "{count, plural, one {used # tool} other {used # tools}}"
 phThreadAllowed:
   message: "{count, plural, one {# action} other {# actions}} approved automatically"
+phThreadNew:
+  message: "{count, plural, one {# new} other {# new}}"
+  description: "A button in a conversation: how many messages arrived out of sight."
 phThreadSteps:
   message: "{count, plural, one {# step} other {# steps}}"
 phThreadEarlier:
@@ -9606,6 +9617,9 @@ phThreadPhoto:
   message: "Photo"
 phThreadCamera:
   message: "Camera"
+phThreadVideo:
+  message: "Video"
+  description: "Adds a video from the photo library to a message."
 phThreadFile:
   message: "File"
 phThreadProjectFile:

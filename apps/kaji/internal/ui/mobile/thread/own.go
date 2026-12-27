@@ -68,17 +68,21 @@ func (t *phoneThread) ownSheet(cx *core.Scope) core.Node {
 
 // back is what leads through the conversation once the user has scrolled off its end: to a message of their own, and to the latest.
 func (t *phoneThread) back(cx *core.Scope) core.Node {
-	round := func(id string, icon phone.Icon, label func(*core.Scope) string, press func()) core.Node {
-		return base.Button{TestID: id, LabelFunc: func() string { return label(cx) }, OnPress: func(core.PressEvent) { press() },
-			Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), CornerRadius: phone.Target / 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-			StyleFunc: func() core.Style {
-				return phone.Pressed(cx)().Merge(core.Style{Background: t.colors.Surface2(), BorderWidth: 1, BorderColor: t.colors.Line()})
-			}, Children: []core.Node{theme.Icon(icon, 20, t.colors.Text)}}
+	arrived := func() string {
+		if n := t.arrivals.below.Get().Messages; n > 0 {
+			return locales.PhThreadNew(cx, n)
+		}
+		return ""
 	}
-	return core.View{PointerEvents: core.PointerEventsBoxNone, Style: core.Style{Position: core.Absolute, Right: core.Pt(phone.DeckInset), Bottom: core.Pt(8), Gap: 8}, Children: []core.Node{
-		core.Show{When: func() bool { return len(t.own()) > 1 }, Then: func(*core.Scope) core.Node {
-			return round("thread-own-open", lucide.ListTree, locales.PhThreadYourMessages, func() { t.owned.Set(true) })
+	return core.View{PointerEvents: core.PointerEventsBoxNone, Style: core.Style{Position: core.Absolute, Right: core.Pt(phone.DeckInset), Bottom: core.Pt(8), AlignItems: core.AlignEnd, Gap: 8}, Children: []core.Node{
+		core.Show{When: func() bool { return len(t.own()) > 1 }, Then: func(cx *core.Scope) core.Node {
+			return t.floating(cx, "thread-own-open", lucide.ListTree, func() string { return locales.PhThreadYourMessages(cx) }, nil, func() { t.owned.Set(true) })
 		}},
-		round("thread-latest", lucide.ArrowDown, locales.ChatJumpToLatest, t.Conv.JumpToLatest),
+		t.floating(cx, "thread-latest", lucide.ArrowDown, func() string {
+			if n := arrived(); n != "" {
+				return locales.ChatJumpToLatest(cx) + ", " + n
+			}
+			return locales.ChatJumpToLatest(cx)
+		}, arrived, t.Conv.JumpToLatest),
 	}}
 }
