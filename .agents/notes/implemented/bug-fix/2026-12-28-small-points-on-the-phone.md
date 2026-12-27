@@ -15,7 +15,7 @@ A round through the phone and tablet app in the simulator left five points that 
 ## Decision
 
 - **One line on Control and Spaces, the whole on Hosts.** `PhonePressureLine` has the title, a chevron and the way to hide it. It opens Hosts, where `PhonePressure` names the processes with a Stop for each.
-- **In two columns the computer stands under the title.** `TabHeader` asks `PhoneColumns`. The line takes 26 points and its target reaches past it to 44.
+- **In two columns the computer stands under the title.** `TabHeader` asks `PhoneColumns`. It takes a line of 28 points under the title and its buttons, and its target reaches past it to 44.
 - **The demo has no address and no version.** Its host sends none, and the page of a computer leaves the address out for `HostTransportDemo`.
 - **The app says its language when it connects** (`HelloClientInfo.Language`). The rehearsal is written in the company's work language, else in that of the app that connected last, else, after a restart, in that of the rehearsal before. The first one waits for an app. An app that says no language, or one there is no script in, gets English.
 - **The sheet takes the keyboard away in NSGo** (nsgo-dev/nsgo#6681), since every app with a sheet over a field has it. Kaji does nothing about it.

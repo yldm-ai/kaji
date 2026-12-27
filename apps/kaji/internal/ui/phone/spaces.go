@@ -61,15 +61,18 @@ func (n Notice) Render(cx *core.Scope) core.Node {
 	}
 	if n.OnPress != nil {
 		head = []core.Node{base.Button{TestID: n.TestID + "-open", LabelFunc: n.Title, OnPress: func(core.PressEvent) { n.OnPress() }, Style: Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12}), StyleFunc: Pressed(cx),
-			Children: append(head, theme.Icon(lucide.ChevronRight, 18, colors.Faint))}}
+			Children: append(head, core.View{Style: core.Style{Margin: core.Edges{Left: -8}}, Children: []core.Node{theme.Icon(lucide.ChevronRight, 16, colors.Faint)}})}}
 	}
-	right := Inset
+	right, gap := Inset, core.Points(12)
 	if n.End != nil {
 		// The close icon's target reaches past the margin its icon stands on.
 		right, head = 4, append(head, n.End)
+		if n.OnPress != nil {
+			gap = 0
+		}
 	}
 	return core.View{TestID: n.TestID, Style: core.Style{Padding: core.Edges{Bottom: 8}}, Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.Edges{Left: Inset, Right: right}}, Children: head},
+		core.View{Style: core.Style{Direction: core.Row, Gap: gap, Padding: core.Edges{Left: Inset, Right: right}}, Children: head},
 		core.View{Style: core.Style{Padding: core.Edges{Left: TextEdge, Right: Inset}}, Children: n.Children},
 	}}
 }
