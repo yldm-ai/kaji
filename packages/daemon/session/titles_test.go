@@ -60,15 +60,17 @@ func sessionTitle(mgr *Manager, id string) (string, protocol.TitleSource) {
 }
 
 func TestSessionTitleGeneratedAfterFirstTurn(t *testing.T) {
-	gen := &fakeTitles{titles: []string{"Fix flaky retry test"}}
+	gen := &fakeTitles{titles: []string{"Fix flaky retry test"}, release: make(chan struct{})}
 	mgr := newTitleTestManager(t, gen)
 	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "plain", Model: "small"}, Prompt: "the retry test fails sometimes\nplease look"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The generated title waits for this, as the first turn may already be over.
 	if ag.Title != "the retry test fails sometimes" || ag.TitleSource != protocol.TitleSourceAuto {
 		t.Fatalf("new session title = %q (%s)", ag.Title, ag.TitleSource)
 	}
+	close(gen.release)
 	waitTurnFinished(t, mgr, ag.ID)
 	waitFor(t, "the generated title", func() bool { title, _ := sessionTitle(mgr, ag.ID); return title == "Fix flaky retry test" })
 	if _, src := sessionTitle(mgr, ag.ID); src != protocol.TitleSourceAuto {

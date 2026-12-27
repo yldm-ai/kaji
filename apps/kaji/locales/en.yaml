@@ -2271,6 +2271,8 @@ studioClosedItem:
   message: "Closed"
 studioMap:
   message: "Floor map"
+studioPreparingView:
+  message: "Preparing the 3D view…"
 studioBoard:
   message: "Project board"
 studioCEO:
@@ -9793,6 +9795,8 @@ canvasFailed:
   message: "The canvas could not be loaded."
 nodesTitle:
   message: "Nodes"
+nodeControl:
+  message: "Control computer"
 nodeActive:
   message: "Active"
 nodeDraining:
@@ -10061,3 +10065,9 @@ callMicOn:
   message: "Unmute microphone"
 callHasMicrophone:
   message: "The voice call is using the microphone"
+phoneDemoStart:
+  message: "Try it without a computer"
+phoneDemo:
+  message: "This is a demo"
+phoneDemoLeave:
+  message: "Leave"

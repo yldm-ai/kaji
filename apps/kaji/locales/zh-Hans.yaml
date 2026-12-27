@@ -2230,6 +2230,8 @@ studioClosedItem:
   message: "已关闭"
 studioMap:
   message: "楼层地图"
+studioPreparingView:
+  message: "正在准备 3D 画面…"
 studioBoard:
   message: "项目看板"
 studioCEO:
@@ -9613,6 +9615,8 @@ canvasFailed:
   message: "无法加载画布。"
 nodesTitle:
   message: "节点"
+nodeControl:
+  message: "控制电脑"
 nodeActive:
   message: "运行中"
 nodeDraining:
@@ -9879,3 +9883,9 @@ callMicOn:
   message: "取消麦克风静音"
 callHasMicrophone:
   message: "语音通话正在使用麦克风"
+phoneDemoStart:
+  message: "不连接电脑，先试一试"
+phoneDemo:
+  message: "这是演示"
+phoneDemoLeave:
+  message: "退出"

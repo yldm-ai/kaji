@@ -2564,6 +2564,7 @@ const (
 	textStudioSyncing
 	textStudioClosedItem
 	textStudioMap
+	textStudioPreparingView
 	textStudioBoard
 	textStudioCEO
 	textStudioRecruit
@@ -5749,6 +5750,7 @@ const (
 	textCanvasNone
 	textCanvasFailed
 	textNodesTitle
+	textNodeControl
 	textNodeActive
 	textNodeDraining
 	textNodeUpdating
@@ -5837,6 +5839,9 @@ const (
 	textCallMicOff
 	textCallMicOn
 	textCallHasMicrophone
+	textPhoneDemoStart
+	textPhoneDemo
+	textPhoneDemoLeave
 	numTexts
 )
 
@@ -6785,6 +6790,7 @@ var keyOfText = [numTexts]string{
 	"studioSyncing",
 	"studioClosedItem",
 	"studioMap",
+	"studioPreparingView",
 	"studioBoard",
 	"studioCEO",
 	"studioRecruit",
@@ -9970,6 +9976,7 @@ var keyOfText = [numTexts]string{
 	"canvasNone",
 	"canvasFailed",
 	"nodesTitle",
+	"nodeControl",
 	"nodeActive",
 	"nodeDraining",
 	"nodeUpdating",
@@ -10058,6 +10065,9 @@ var keyOfText = [numTexts]string{
 	"callMicOff",
 	"callMicOn",
 	"callHasMicrophone",
+	"phoneDemoStart",
+	"phoneDemo",
+	"phoneDemoLeave",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -11004,6 +11014,7 @@ Live
 Syncing
 Closed
 Floor map
+Preparing the 3D view…
 Project board
 CEO office
 Hire a specialist
@@ -14189,6 +14200,7 @@ Show names
 No swarm has a canvas in this workspace.
 The canvas could not be loaded.
 Nodes
+Control computer
 Active
 Draining
 Updating
@@ -14277,6 +14289,9 @@ Turn speaker on
 Mute microphone
 Unmute microphone
 The voice call is using the microphone
+Try it without a computer
+This is a demo
+Leave
 `)
 
 // textsJa are the messages without arguments in ja, one a line.
@@ -15223,6 +15238,7 @@ Go ヒープ
 読み込み中
 完了
 フロアマップ
+3D 画面を準備中…
 プロジェクトボード
 社長室
 専門職を採用
@@ -18408,6 +18424,7 @@ URL、キー、モデルは別になります。
 このワークスペースにはスウォームのキャンバスがありません。
 キャンバスを読み込めませんでした。
 ノード
+管理用コンピューター
 稼働中
 停止準備中
 アップデート中
@@ -18496,6 +18513,9 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 マイクをミュート
 マイクのミュートを解除
 音声通話がマイクを使用中です
+コンピューターなしで試す
+これはデモです
+終了
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -19442,6 +19462,7 @@ Go 堆内存
 同步中
 已关闭
 楼层地图
+正在准备 3D 画面…
 项目看板
 总裁办公室
 招聘员工
@@ -22627,6 +22648,7 @@ API key
 此工作区中没有蜂群的画布。
 无法加载画布。
 节点
+控制电脑
 运行中
 排空中
 更新中
@@ -22715,6 +22737,9 @@ CPU 上限
 麦克风静音
 取消麦克风静音
 语音通话正在使用麦克风
+不连接电脑，先试一试
+这是演示
+退出
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -41425,6 +41450,13 @@ func StudioMap(cx *core.Scope) string { return textFor(cx, textStudioMap) }
 
 // StudioMap is the package's StudioMap in the language of msgs.
 func (msgs Messages) StudioMap() string { return msgs.text(textStudioMap) }
+
+// StudioPreparingView says "Preparing the 3D view…"
+// in the language the app shows under cx.
+func StudioPreparingView(cx *core.Scope) string { return textFor(cx, textStudioPreparingView) }
+
+// StudioPreparingView is the package's StudioPreparingView in the language of msgs.
+func (msgs Messages) StudioPreparingView() string { return msgs.text(textStudioPreparingView) }
 
 // StudioBoard says "Project board"
 // in the language the app shows under cx.
@@ -90983,6 +91015,13 @@ func NodesTitle(cx *core.Scope) string { return textFor(cx, textNodesTitle) }
 // NodesTitle is the package's NodesTitle in the language of msgs.
 func (msgs Messages) NodesTitle() string { return msgs.text(textNodesTitle) }
 
+// NodeControl says "Control computer"
+// in the language the app shows under cx.
+func NodeControl(cx *core.Scope) string { return textFor(cx, textNodeControl) }
+
+// NodeControl is the package's NodeControl in the language of msgs.
+func (msgs Messages) NodeControl() string { return msgs.text(textNodeControl) }
+
 // NodeActive says "Active"
 // in the language the app shows under cx.
 func NodeActive(cx *core.Scope) string { return textFor(cx, textNodeActive) }
@@ -93884,6 +93923,27 @@ func CallHasMicrophone(cx *core.Scope) string { return textFor(cx, textCallHasMi
 
 // CallHasMicrophone is the package's CallHasMicrophone in the language of msgs.
 func (msgs Messages) CallHasMicrophone() string { return msgs.text(textCallHasMicrophone) }
+
+// PhoneDemoStart says "Try it without a computer"
+// in the language the app shows under cx.
+func PhoneDemoStart(cx *core.Scope) string { return textFor(cx, textPhoneDemoStart) }
+
+// PhoneDemoStart is the package's PhoneDemoStart in the language of msgs.
+func (msgs Messages) PhoneDemoStart() string { return msgs.text(textPhoneDemoStart) }
+
+// PhoneDemo says "This is a demo"
+// in the language the app shows under cx.
+func PhoneDemo(cx *core.Scope) string { return textFor(cx, textPhoneDemo) }
+
+// PhoneDemo is the package's PhoneDemo in the language of msgs.
+func (msgs Messages) PhoneDemo() string { return msgs.text(textPhoneDemo) }
+
+// PhoneDemoLeave says "Leave"
+// in the language the app shows under cx.
+func PhoneDemoLeave(cx *core.Scope) string { return textFor(cx, textPhoneDemoLeave) }
+
+// PhoneDemoLeave is the package's PhoneDemoLeave in the language of msgs.
+func (msgs Messages) PhoneDemoLeave() string { return msgs.text(textPhoneDemoLeave) }
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {

@@ -2230,6 +2230,8 @@ studioClosedItem:
   message: "完了"
 studioMap:
   message: "フロアマップ"
+studioPreparingView:
+  message: "3D 画面を準備中…"
 studioBoard:
   message: "プロジェクトボード"
 studioCEO:
@@ -9613,6 +9615,8 @@ canvasFailed:
   message: "キャンバスを読み込めませんでした。"
 nodesTitle:
   message: "ノード"
+nodeControl:
+  message: "管理用コンピューター"
 nodeActive:
   message: "稼働中"
 nodeDraining:
@@ -9964,3 +9968,9 @@ callMicOn:
   message: "マイクのミュートを解除"
 callHasMicrophone:
   message: "音声通話がマイクを使用中です"
+phoneDemoStart:
+  message: "コンピューターなしで試す"
+phoneDemo:
+  message: "これはデモです"
+phoneDemoLeave:
+  message: "終了"

@@ -224,6 +224,7 @@ func equalProviderSubagent(a, b protocol.ProviderSubagent) bool {
 		a.Subtitle == b.Subtitle &&
 		a.Dismissed == b.Dismissed &&
 		a.Background == b.Background &&
+		a.Activity == b.Activity &&
 		companydata.EqualTime(a.CreatedAt, b.CreatedAt) &&
 		companydata.EqualTime(a.UpdatedAt, b.UpdatedAt)
 }
