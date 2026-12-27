@@ -36,7 +36,7 @@ A manager that relies on the webhook of the [control center](../feature/2026-12-
 ## Consequences
 
 - A receiver can get an event twice, with the same `id`, after a crash or when its answer was lost.
-- Events that wait over a restart get new numbers in `sequence`, which starts at 1 again.
+- Events that wait over a restart keep their numbers, which [go on](../feature/2026-12-27-a-receiver-that-keeps-each-event-once.md).
 - The queue holds 1024 events; further ones are dropped with a warning in the log.
 - `control_center.events` that lists events does not get the new ones until they are added.
 

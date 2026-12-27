@@ -16,7 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
+
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -229,7 +229,7 @@ func (w *WorkCompose) item(cx *core.Scope, t WorkTo) phone.StripItem {
 	case t.Staff != "":
 		out.Face = WorkFace(w.Desk.ByID()[t.Staff])
 	case t.Room != "":
-		out.Icon = studio.StationIcon(w.Desk.Deps.Kind(), t.Room, t.Level)
+		out.Icon = companydata.StationIcon(w.Desk.Deps.Kind(), t.Room, t.Level)
 	case t.Key == workAuto:
 		out.Icon = lucide.Sparkles
 	default:

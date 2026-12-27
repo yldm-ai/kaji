@@ -110,7 +110,7 @@ func DispatchForm(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus,
 								// The chips wrap rather than run under Send in a narrow window.
 								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 4, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 								Children: []core.Node{
-									homeConfigMenu(cx, app),
+									HomeConfigMenu(cx, app),
 									homeWorktreeSwitch(cx, app),
 									homeCountMenu(cx, app),
 								},
@@ -256,7 +256,7 @@ func FirstTask(cx *core.Scope, app *state.AppState, busy func() bool, runDemo, f
 						LabelFunc:       func() string { return locales.ShellOnboardFirstTask(cx) },
 						PlaceholderFunc: func() string { return locales.HomeDispatchPlaceholder(cx) }},
 					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 6}, Children: []core.Node{
-						homeConfigMenu(cx, app),
+						HomeConfigMenu(cx, app),
 						core.Show{When: func() bool { p := h.Project(); return p != nil && p.IsGitRepo }, Then: func(cx *core.Scope) core.Node { return homeWorktreeSwitch(cx, app) }},
 					}},
 					core.Show{When: func() bool { return h.Config.Get().Provider != "demo" }, Then: func(cx *core.Scope) core.Node {
@@ -279,8 +279,8 @@ func FirstTask(cx *core.Scope, app *state.AppState, busy func() bool, runDemo, f
 	}
 }
 
-// homeConfigMenu picks the new session's provider, and in submenus its model and mode.
-func homeConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
+// HomeConfigMenu picks the new session's provider, and in submenus its model and mode.
+func HomeConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
 	return companydata.HomeConfigPicker(cx, app, func(icon func() *core.SVG, session, model func() string) core.Node {
 		return HomeChip(cx, "home-config-face", icon, func() string { return session() + " · " + model() })
 	})

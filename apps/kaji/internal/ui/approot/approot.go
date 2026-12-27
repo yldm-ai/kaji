@@ -66,7 +66,7 @@ func WatchLinks(cx *core.Scope, app *state.AppState) {
 	app.WatchPendingPromptLinks(cx)
 }
 
-// OpenLinks handles kaji://pair?..., kaji://session/<id> and kaji://terminal/<workspace>/<id> deep links (paseo:// too), session links (kaji://h/<serverId>/session/<sessionId>) and prompt links, and takes what other apps share. desktop.OnOpenLinks and mobile.OnOpenLinks register into the same handler list, which hands every link to each handler: one registration serves both, where two opened each link twice.
+// OpenLinks handles kaji://pair?..., kaji://session/<id> and kaji://terminal/<workspace>/<id> deep links (paseo:// too), session links (kaji://h/<serverId>/session/<sessionId>), prompt links and the links of the app icon's menu, and takes what other apps share. desktop.OnOpenLinks and mobile.OnOpenLinks register into the same handler list, which hands every link to each handler: one registration serves both, where two opened each link twice.
 func OpenLinks(cx *core.Scope, app *state.AppState) {
 	desktop.OnOpenLinks(cx, func(links []string) {
 		app.Cloudflare.Leave(func() {
