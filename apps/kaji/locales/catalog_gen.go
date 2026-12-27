@@ -351,6 +351,8 @@ var Parameters = map[string][]string{
 	"ExplorerSaveTooLarge":              {"name", "size", "limit"},
 	"ExplorerRevealFailed":              {"name", "error_"},
 	"ChatFilesAttached":                 {"count"},
+	"StudioAppProgress":                 {"loaded", "total"},
+	"StudioAppFailed":                   {"reason"},
 	"StudioPageFailed":                  {"address"},
 	"FleetArenaLaneCount":               {"count"},
 	"CleanupScanning":                   {"done", "total"},
@@ -1086,6 +1088,8 @@ type Translation struct {
 	ExplorerSaveTooLarge              func(name string, size string, limit string) string
 	ExplorerRevealFailed              func(name string, error_ string) string
 	ChatFilesAttached                 func(count int) string
+	StudioAppProgress                 func(loaded string, total string) string
+	StudioAppFailed                   func(reason string) string
 	StudioPageFailed                  func(address string) string
 	FleetArenaLaneCount               func(count int) string
 	CleanupScanning                   func(done string, total string) string
@@ -2445,6 +2449,11 @@ const (
 	textChatDropFilesHint
 	textStudioAppOffer
 	textStudioAppPage
+	textStudioAppDownload
+	textStudioAppDrag
+	textStudioAppOpen
+	textStudioAppNone
+	textStudioAppNoInstaller
 	textNavStudio
 	textStudioEndShift
 	textStudioResumeShift
@@ -3112,6 +3121,8 @@ const (
 	textNotifySessionErrorDetail
 	textNotifyTitleSessionError
 	textNotifyTitleSessionFinished
+	textNotifyTitleAutomationFailed
+	textNotifyTitleAutomationApproval
 	textNotifyTitleSnoozeOver
 	textNotifySessionFinishedDetail
 	textNotifyTitleTerminalNeedsInput
@@ -6706,6 +6717,11 @@ var keyOfText = [numTexts]string{
 	"chatDropFilesHint",
 	"studioAppOffer",
 	"studioAppPage",
+	"studioAppDownload",
+	"studioAppDrag",
+	"studioAppOpen",
+	"studioAppNone",
+	"studioAppNoInstaller",
 	"navStudio",
 	"studioEndShift",
 	"studioResumeShift",
@@ -7373,6 +7389,8 @@ var keyOfText = [numTexts]string{
 	"notifySessionErrorDetail",
 	"notifyTitleSessionError",
 	"notifyTitleSessionFinished",
+	"notifyTitleAutomationFailed",
+	"notifyTitleAutomationApproval",
 	"notifyTitleSnoozeOver",
 	"notifySessionFinishedDetail",
 	"notifyTitleTerminalNeedsInput",
@@ -10965,6 +10983,11 @@ Drop files to attach
 Images and source files will be uploaded to the active session
 The 3D world is an app of its own now, Kaji Studio.
 Download page
+Download
+Drag Kaji Studio into Applications.
+Open Kaji Studio
+There is no Kaji Studio for this computer yet.
+no app opens this kind of file
 CEO Studio
 End shift
 Return to desk
@@ -11632,6 +11655,8 @@ Session errored
 When a session stops with an error
 Session needs attention
 Session finished
+Automation failed
+Automation needs approval
 Back from snooze
 When a session completes a turn
 Terminal needs input
@@ -15224,6 +15249,11 @@ HTML をコピー
 画像やソースファイルがアクティブなセッションに添付されます
 3D の世界は、独立したアプリ Kaji Studio になりました。
 ダウンロードページ
+ダウンロード
+Kaji Studio を「アプリケーション」にドラッグしてください。
+Kaji Studio を開く
+このコンピュータ用の Kaji Studio はまだありません。
+この種類のファイルを開くアプリがありません
 CEO スタジオ
 退勤
 席に戻る
@@ -15891,6 +15921,8 @@ Kaji の通知は有効です
 セッションがエラーで停止したとき
 セッションの対応が必要
 セッションが完了
+自動化が失敗しました
+自動化が承認を待っています
 スヌーズが終了
 セッションがターンを完了したとき
 ターミナルが入力を待機
@@ -19483,6 +19515,11 @@ Kaji 没有麦克风或语音识别的权限。
 图片与源码文件将自动上传并附加到当前会话
 3D 世界现在是一个独立的应用：Kaji Studio。
 下载页面
+下载
+把 Kaji Studio 拖到“应用程序”里。
+打开 Kaji Studio
+这台电脑还没有可用的 Kaji Studio。
+没有应用能打开这种文件
 CEO 工作室
 下班
 返回工位
@@ -20150,6 +20187,8 @@ Kaji 通知已开启
 当会话因错误停止时
 会话需要处理
 会话已完成
+自动化失败了
+自动化在等你批准
 稍后处理的时间到了
 当会话完成一轮回复时
 终端等待输入
@@ -23188,6 +23227,8 @@ func init() {
 		i18n.MessageSpec{Key: "explorerSaveTooLarge", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "size", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerRevealFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "chatFilesAttached", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "studioAppProgress", Params: []i18n.Param{{Name: "loaded", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "studioAppFailed", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "studioPageFailed", Params: []i18n.Param{{Name: "address", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "fleetArenaLaneCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "cleanupScanning", Params: []i18n.Param{{Name: "done", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
@@ -24301,6 +24342,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ChatFilesAttached != nil {
 		s.ChatFilesAttached = t.ChatFilesAttached
+	}
+	if t.StudioAppProgress != nil {
+		s.StudioAppProgress = t.StudioAppProgress
+	}
+	if t.StudioAppFailed != nil {
+		s.StudioAppFailed = t.StudioAppFailed
 	}
 	if t.StudioPageFailed != nil {
 		s.StudioPageFailed = t.StudioPageFailed
@@ -40848,6 +40895,133 @@ func StudioAppPage(cx *core.Scope) string { return textFor(cx, textStudioAppPage
 // StudioAppPage is the package's StudioAppPage in the language of msgs.
 func (msgs Messages) StudioAppPage() string { return msgs.text(textStudioAppPage) }
 
+// StudioAppDownload says "Download"
+// in the language the app shows under cx.
+func StudioAppDownload(cx *core.Scope) string { return textFor(cx, textStudioAppDownload) }
+
+// StudioAppDownload is the package's StudioAppDownload in the language of msgs.
+func (msgs Messages) StudioAppDownload() string { return msgs.text(textStudioAppDownload) }
+
+// StudioAppProgress says "{loaded} of {total}"
+// in the language the app shows under cx.
+func StudioAppProgress(cx *core.Scope, loaded string, total string) string {
+	return For(cx).StudioAppProgress(loaded, total)
+}
+
+// StudioAppProgress is the package's StudioAppProgress in the language of msgs.
+func (msgs Messages) StudioAppProgress(loaded string, total string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StudioAppProgress(loaded, total))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "studioAppProgress", loaded, total); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].StudioAppProgress; f != nil {
+					return f(loaded, total)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "studioAppProgress", loaded, total); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].StudioAppProgress; f != nil {
+					return f(loaded, total)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(loaded) + " of " + msgs.arg(total)
+		case "ja":
+			return loaded + " / " + total
+		case "zh-Hans":
+			return loaded + " / " + total
+		}
+	}
+}
+
+// StudioAppDrag says "Drag Kaji Studio into Applications."
+// in the language the app shows under cx.
+func StudioAppDrag(cx *core.Scope) string { return textFor(cx, textStudioAppDrag) }
+
+// StudioAppDrag is the package's StudioAppDrag in the language of msgs.
+func (msgs Messages) StudioAppDrag() string { return msgs.text(textStudioAppDrag) }
+
+// StudioAppOpen says "Open Kaji Studio"
+// in the language the app shows under cx.
+func StudioAppOpen(cx *core.Scope) string { return textFor(cx, textStudioAppOpen) }
+
+// StudioAppOpen is the package's StudioAppOpen in the language of msgs.
+func (msgs Messages) StudioAppOpen() string { return msgs.text(textStudioAppOpen) }
+
+// StudioAppNone says "There is no Kaji Studio for this computer yet."
+// in the language the app shows under cx.
+func StudioAppNone(cx *core.Scope) string { return textFor(cx, textStudioAppNone) }
+
+// StudioAppNone is the package's StudioAppNone in the language of msgs.
+func (msgs Messages) StudioAppNone() string { return msgs.text(textStudioAppNone) }
+
+// StudioAppFailed says "Could not get Kaji Studio: {reason}"
+// in the language the app shows under cx.
+func StudioAppFailed(cx *core.Scope, reason string) string { return For(cx).StudioAppFailed(reason) }
+
+// StudioAppFailed is the package's StudioAppFailed in the language of msgs.
+func (msgs Messages) StudioAppFailed(reason string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StudioAppFailed(reason))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "studioAppFailed", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].StudioAppFailed; f != nil {
+					return f(reason)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "studioAppFailed", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].StudioAppFailed; f != nil {
+					return f(reason)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Could not get Kaji Studio: " + msgs.arg(reason)
+		case "ja":
+			return "Kaji Studio を入手できませんでした: " + reason
+		case "zh-Hans":
+			return "无法获取 Kaji Studio：" + reason
+		}
+	}
+}
+
+// StudioAppNoInstaller says "no app opens this kind of file"
+// in the language the app shows under cx.
+func StudioAppNoInstaller(cx *core.Scope) string { return textFor(cx, textStudioAppNoInstaller) }
+
+// StudioAppNoInstaller is the package's StudioAppNoInstaller in the language of msgs.
+func (msgs Messages) StudioAppNoInstaller() string { return msgs.text(textStudioAppNoInstaller) }
+
 // StudioPageFailed says "Could not open {address}."
 // in the language the app shows under cx.
 func StudioPageFailed(cx *core.Scope, address string) string {
@@ -48263,6 +48437,28 @@ func NotifyTitleSessionFinished(cx *core.Scope) string {
 // NotifyTitleSessionFinished is the package's NotifyTitleSessionFinished in the language of msgs.
 func (msgs Messages) NotifyTitleSessionFinished() string {
 	return msgs.text(textNotifyTitleSessionFinished)
+}
+
+// NotifyTitleAutomationFailed says "Automation failed"
+// in the language the app shows under cx.
+func NotifyTitleAutomationFailed(cx *core.Scope) string {
+	return textFor(cx, textNotifyTitleAutomationFailed)
+}
+
+// NotifyTitleAutomationFailed is the package's NotifyTitleAutomationFailed in the language of msgs.
+func (msgs Messages) NotifyTitleAutomationFailed() string {
+	return msgs.text(textNotifyTitleAutomationFailed)
+}
+
+// NotifyTitleAutomationApproval says "Automation needs approval"
+// in the language the app shows under cx.
+func NotifyTitleAutomationApproval(cx *core.Scope) string {
+	return textFor(cx, textNotifyTitleAutomationApproval)
+}
+
+// NotifyTitleAutomationApproval is the package's NotifyTitleAutomationApproval in the language of msgs.
+func (msgs Messages) NotifyTitleAutomationApproval() string {
+	return msgs.text(textNotifyTitleAutomationApproval)
 }
 
 // NotifyTitleSnoozeOver says "Back from snooze"

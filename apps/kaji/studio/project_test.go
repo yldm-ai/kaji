@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/studioapp"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"go.yaml.in/yaml/v3"
 )
@@ -35,9 +35,9 @@ func TestStudioProject(t *testing.T) {
 	if cfg.Name != "Kaji Studio" || cfg.ID != protocol.StudioAppID || cfg.Version == "" || cfg.Release.Prefix != "studio-v" || !strings.HasSuffix(cfg.Updates.Feed, "/studio-feed/") {
 		t.Fatalf("Studio lost its own identity or updates: %+v", cfg)
 	}
-	target, err := url.Parse(state.StudioURL)
+	target, err := url.Parse(studioapp.URL)
 	if err != nil || len(cfg.Schemes) != 1 || target.Scheme != cfg.Schemes[0] || target.Host != "open" {
-		t.Fatalf("Desktop opens %q but Studio handles %v", state.StudioURL, cfg.Schemes)
+		t.Fatalf("Desktop opens %q but Studio handles %v", studioapp.URL, cfg.Schemes)
 	}
 	// Kaji and Studio share the catalogs. A message appName there would name both of them alike in Finder, the Dock and the menus of Linux.
 	catalogs, err := filepath.Glob("../locales/*.yaml")
