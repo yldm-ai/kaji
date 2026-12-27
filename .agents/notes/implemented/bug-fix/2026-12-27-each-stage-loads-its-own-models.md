@@ -12,7 +12,7 @@ The campus and the office are two stages built from the same scene file. Each of
 
 The star and the spirit are in the campus layer but follow the player on both stages, so they keep their models.
 
-The campus is now also built off the UI goroutine, as the office was when it opened. It used to stop the window while it was built. The plan of the floor stays on the screen until the first frame is ready.
+The campus is now also read and assembled off the UI goroutine, as the office was when it opened. The plan of the floor stays on the screen until the first frame is ready. Handing the assembled scene to the GPU still happens on the UI goroutine, because the device can be used only there: 1.7 to 2 seconds on an Apple silicon Mac under load, before and after this change.
 
 Each stage always built a scene of its own, so going from the campus to the office loaded the office before this change too. Nothing of the other stage was ever shown: `sceneMode` hid it in every frame.
 
@@ -31,4 +31,13 @@ Each stage always built a scene of its own, so going from the campus to the offi
 
 ## Verification
 
-TABLE
+Memory of the scene on the GPU, on an Apple silicon Mac:
+
+| Stage | Textures before | after | Buffers before | after |
+| --- | --- | --- | --- | --- |
+| Campus | 452 MB | 259 MB | 376 MB | 249 MB |
+| Office | 695 MB | 684 MB | 584 MB | 572 MB |
+
+Three rooms of each stage and the seven portraits of the guides were drawn before and after, and every picture is the same byte for byte.
+
+Going between campus and office ten times each does not grow: after every leave nothing is left on the GPU, and the heap stays at 973 MB after the campus and 1000 MB after the office (1190 and 1200 MB before). What stays are the decoded models, which the next visit uses again.
