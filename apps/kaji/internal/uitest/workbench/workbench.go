@@ -172,6 +172,21 @@ func Workbench(t *testing.T) {
 // HasNoWorld opens every section: none shows a piece of Studio's world, and the office is not one of them.
 func HasNoWorld(t *testing.T) {
 	app, _, st := start(t, 1280, 820)
+	toggleTools := func() {
+		for _, tool := range []string{string(state.NavProjects), string(state.NavFleet), string(state.NavAutomations), string(state.NavStudio), state.ToolImportSession} {
+			st.Shell.ToggleTool(tool)
+		}
+	}
+	app.Post(toggleTools)
+	app.Settle()
+	for _, id := range []string{"nav-projects", "nav-fleet", "nav-automations", "nav-studio", "welcome-import-session"} {
+		if app.Exists("id:" + id) {
+			t.Errorf("hidden tool %s is visible", id)
+		}
+	}
+	app.Post(toggleTools)
+	app.WaitFor("id:welcome-import-session", 3*time.Second)
+	app.WaitFor("id:nav-studio", 3*time.Second)
 	world := []string{"id:campus-journal", "id:campus-desk", "id:campus-ribbon", "id:campus-explore", "id:atelier-belt", "id:journal-guide-art", "id:sky-compass", "id:studio-surface", "id:observatory-telescope", "id:relay-chart", "id:settings-constellation"}
 	for _, nav := range []state.NavSection{state.NavHome, state.NavProjects, state.NavFleet, state.NavBotHub, state.NavAutomations, state.NavSettings, state.NavStudio} {
 		switch nav {

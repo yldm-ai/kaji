@@ -1140,6 +1140,7 @@ type sessionInspect struct {
 	CompactionCount    int                                 `json:"compactionCount,omitempty"`
 	MoveProposal       *protocol.SessionMoveProposal       `json:"moveProposal,omitempty"`
 	RuleProposals      []protocol.RuleProposal             `json:"ruleProposals,omitempty"`
+	SkillProposal      *protocol.SkillProposal             `json:"skillProposal,omitempty"`
 	ProviderOptions    map[string]any                      `json:"providerOptions,omitempty"`
 	Goal               *protocol.SessionGoal               `json:"goal,omitempty"`
 	UsageLimit         *protocol.SessionUsageLimit         `json:"usageLimit,omitempty"`
@@ -1243,7 +1244,7 @@ func NewInspectCmd() *cobra.Command {
 				LastError: a.LastError, Usage: a.Usage, PendingPermissions: a.PendingPermissions,
 				QueuedMessages: len(a.QueuedMessages), Persistence: a.Persistence,
 				ProfileName: a.ProfileName, SideChatOf: a.SideChatOf, ReadOnly: a.ReadOnly, TurnStartedAt: a.TurnStartedAt, Activity: protocol.SessionActivity(a), WaitingOn: a.WaitingOn, AttentionReason: a.AttentionReason,
-				AutoCompact: a.AutoCompact, CompactionCount: a.CompactionCount, MoveProposal: a.MoveProposal, RuleProposals: a.RuleProposals,
+				AutoCompact: a.AutoCompact, CompactionCount: a.CompactionCount, MoveProposal: a.MoveProposal, RuleProposals: a.RuleProposals, SkillProposal: a.SkillProposal,
 				ProviderOptions: a.ProviderOptions, Goal: a.Goal, UsageLimit: a.UsageLimit, BackgroundWork: a.BackgroundWork,
 				CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
 			}
@@ -1289,6 +1290,9 @@ func NewInspectCmd() *cobra.Command {
 				}
 				for _, p := range info.RuleProposals {
 					rows = append(rows, []string{"ProposesRule", cmdutil.OneLine(p.Text, 200)})
+				}
+				if p := info.SkillProposal; p != nil {
+					rows = append(rows, []string{"ProposesSkill", cmdutil.OneLine(p.Name+": "+p.Description, 200)})
 				}
 				for _, w := range info.BackgroundWork {
 					rows = append(rows, []string{"Background", strings.TrimSpace(w.ID + " " + w.Kind + " " + cmdutil.OneLine(cmdutil.FirstNonEmpty(w.Description, w.Command), 120))})

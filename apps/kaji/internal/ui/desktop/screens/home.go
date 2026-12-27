@@ -113,8 +113,9 @@ func desktopStart(cx *core.Scope, app *state.AppState) core.Node {
 					return core.Style{Background: colors.Surface(), BorderColor: colors.Line()}
 				}, Children: []core.Node{
 					action("welcome-open-project", lucide.FolderOpen, locales.ShellAddProject, func() { app.NewWorkspaceOpen.Set(true) }),
-					line(),
-					action("welcome-import-session", lucide.ClockFading, locales.ImportSessionTitle, func() { app.ImportSessionOpen.Set(true) }),
+					core.Show{When: func() bool { return app.Shell.ToolShown(state.ToolImportSession) }, Then: func(*core.Scope) core.Node {
+						return core.Group{line(), action("welcome-import-session", lucide.ClockFading, locales.ImportSessionTitle, func() { app.ImportSessionOpen.Set(true) })}
+					}},
 					line(),
 					action("welcome-start-demo", lucide.Sparkles, locales.HomeTryDemo, app.CreateDemoWorkspace),
 				}},

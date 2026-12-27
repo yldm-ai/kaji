@@ -289,8 +289,8 @@ func workbenchHeader(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 func workbenchDestinations(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	row := func(id string, icon func() *core.SVG, label func(*core.Scope) string, shortcut string, section state.NavSection) core.Node {
-		return navItem(cx, app, func() bool { return false }, id, icon, func() string { return label(cx) }, shortcut,
-			func() bool { return app.ActiveNav.Get() == section }, func() { app.ActiveNav.Set(section) })
+		return shownTool(app, string(section), navItem(cx, app, func() bool { return false }, id, icon, func() string { return label(cx) }, shortcut,
+			func() bool { return app.ActiveNav.Get() == section }, func() { app.ActiveNav.Set(section) }))
 	}
 	return core.View{TestID: "workbench-navigation", Style: core.Style{Gap: 2, Padding: core.Edges{Bottom: 12}, Margin: core.Edges{Bottom: 8}, Borders: core.Edges{Bottom: 1}},
 		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },

@@ -114,6 +114,17 @@ type CheckoutCommitsRequest struct {
 	AllBranches bool   `json:"allBranches,omitempty"`
 }
 
+// Requests about starting a repository.
+const (
+	MsgCheckoutInitReq  = "checkout.init.request"
+	MsgCheckoutInitResp = "checkout.init.response"
+)
+
+// CheckoutInitRequest asks for a git repository in Cwd, a folder that is in none. Nothing is committed. The answer is the CheckoutStatus of the new repository. ServerFeatures.StartRepository says that a daemon knows it.
+type CheckoutInitRequest struct {
+	Cwd string `json:"cwd"`
+}
+
 // CheckoutFetchUpstreamRequest asks for a fetch of the branch that Cwd's branch pulls from.
 type CheckoutFetchUpstreamRequest struct {
 	Cwd string `json:"cwd"`
