@@ -84,6 +84,7 @@
   body:has(.sheet[open]) { overflow: hidden; }
 }
 @media (max-width: 650px) {
+  .host-health summary { padding-inline: 12px; font-size: 12px; gap: 7px; }
   .sheet { margin: auto auto 0; border-radius: 18px 18px 0 0; }
   .inspect-body { padding-bottom: max(20px,env(safe-area-inset-bottom)); }
   .work-action { grid-template-columns: auto minmax(0,1fr) auto; padding: 14px; gap: 6px 10px; }

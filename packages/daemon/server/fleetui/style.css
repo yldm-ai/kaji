@@ -310,4 +310,12 @@ details[open] > summary svg:last-child, .expanded .disclose svg { transform: rot
   .period button { font-size: 11px; padding-inline: 4px; }
   .incident { grid-template-columns: auto minmax(0,1fr) auto; padding-inline: 10px; }
   .trend-toggle { min-height: 34px; }
+  .alerts-list { grid-template-columns: 1fr; max-height: 176px; }
+  .incident { min-height: 44px; padding-block: 6px; }
+  .incident:nth-child(even) { border-left: 0; }
+  .incident > span { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: center; }
+  .incident span span { max-width: 112px; }
+}
+@media (max-width: 374px) {
+  .period { order: 4; width: 100%; }
 }
