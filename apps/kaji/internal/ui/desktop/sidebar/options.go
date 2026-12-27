@@ -193,7 +193,7 @@ func workbenchGroups(cx *core.Scope, app *state.AppState) core.Node {
 		return motion.Button{
 			TestID: "workbench-group-" + mode, Selected: selected, LabelFunc: name, Tooltip: core.Text{ContentFunc: name},
 			OnPress: func(core.PressEvent) { setGrouping(app, mode) },
-			Style:   core.Style{Height: core.Pt(28), FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), CornerRadius: 14, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+			Style:   core.Style{Height: core.Pt(28), FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), CornerRadius: 14, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 			StyleFunc: func() core.Style {
 				if selected() {
 					return core.Style{Background: colors.Now().Selection, Color: colors.Accent()}

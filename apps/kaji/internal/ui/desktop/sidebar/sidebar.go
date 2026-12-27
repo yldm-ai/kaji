@@ -101,6 +101,9 @@ func (v View) list(cx *core.Scope) core.Node {
 				return false
 			}
 		}
+		if app.Workbench() && app.SidebarFilter.Get() != "" && !app.ShowArchived.Get() {
+			return len(app.OtherHosts(app.SidebarFilter.Get())) == 0
+		}
 		return true
 	}
 	// Holding mod holds the list's layout as well, and closing the sidebar releases every hold it made.
@@ -287,7 +290,7 @@ func workbenchHeader(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 	return core.View{TestID: "sidebar-header",
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Edges{Top: 10, Right: 9, Bottom: 8, Left: 14}, FlexShrink: core.NoShrink},
 		Children: []core.Node{
-			core.Text{ContentFunc: func() string { return locales.NavWorkspaces(cx) }, MaxLines: 1, Style: core.Style{FontSize: 17, FontWeight: ui.Semibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
+			core.Text{ContentFunc: func() string { return locales.NavWorkspaces(cx) }, MaxLines: 1, Style: core.Style{FontSize: 16, FontWeight: ui.Semibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
 			ui.Tooltip{TextFunc: func() string { return locales.ShellSidebarView(cx) }, Trigger: listOptions(cx, app, filterShown)},
 			motion.Button{TestID: "sidebar-new", LabelFunc: func() string { return locales.NewWorkspace(cx) }, Tooltip: core.Text{ContentFunc: shortcuts.Tooltip(cx, app, "workspace.new")}, OnPress: func(core.PressEvent) { app.Home.Show(true) },
 				Style:     core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Height: core.Pt(30), Width: core.Pt(30), FlexShrink: core.NoShrink, CornerRadius: 8},
