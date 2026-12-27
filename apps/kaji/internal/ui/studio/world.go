@@ -537,12 +537,13 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 	}
 	if office {
 		furnishLounge(doc, company)
+		if err := capacity.expand(doc); err != nil {
+			return nil, err
+		}
 	} else {
 		files = campusStreet(doc, files)
 	}
-	if err := capacity.expand(doc); err != nil {
-		return nil, err
-	}
+	keepStage(doc, office)
 	var stageAssets *scenemodel.Assets
 	if embedded {
 		if office {
