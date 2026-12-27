@@ -190,6 +190,14 @@ func (h *HomeState) AllDispatches() []HomeDispatch { return h.dispatches.Get().R
 
 func (h *HomeState) Running(key string) bool { return h.running.Get()[key] }
 
+// DispatchStatus is the status of a conversation whose workspace is not there yet, one of the protocol.Task constants: it is being made, or could not be.
+func (h *HomeState) DispatchStatus(r HomeDispatch) string {
+	if h.Running(r.Key) {
+		return protocol.TaskRunning
+	}
+	return protocol.TaskFailed
+}
+
 func (h *HomeState) CanDispatch(r HomeDispatch) bool {
 	p := h.Project()
 	return !h.Running(r.Key) && r.HostID == h.app.ActiveHostID.Get() && p != nil && p.ID == r.ProjectID && p.Path == r.Path

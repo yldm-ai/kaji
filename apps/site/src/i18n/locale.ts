@@ -17,7 +17,7 @@ export const LOCALES: LocaleInfo[] = [
   { code: "ja", prefix: "ja", name: "日本語", og: "ja_JP" },
 ];
 
-export const PAGES = ["/", "/agents", "/skyport", "/cli", "/download"] as const;
+export const PAGES = ["/", "/agents", "/skyport", "/cli", "/download", "/privacy"] as const;
 export type PagePath = (typeof PAGES)[number];
 
 export function isLocalePrefix(value: string | undefined): value is LocalePrefix {

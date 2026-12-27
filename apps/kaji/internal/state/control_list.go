@@ -65,6 +65,10 @@ type ControlRow struct {
 	// Staff is the person who does the work, the zero one when it is nobody of the company.
 	Staff protocol.StudioEmployee
 	Kind  AttentionKind
+	// Status is the row's status in the words of the task ledger: protocol.TaskRunning, TaskNeedsInput, TaskDone, TaskFailed or TaskArchived. Every row has exactly one, also a snoozed one and one of a host that is away, whose status is the last known.
+	Status string
+	// HostName names the host of an archived row, which can be one the app does not list.
+	HostName string
 	// Requests are what the row asks, the oldest first. A row can wait without one: a mission stopped for its owner, or a session whose request has not arrived. A snoozed row keeps them, as its conversation can still answer, but neither waits nor has a card in the deck.
 	Requests []ControlRequest
 	// At is when the row's last turn event was: it asked, finished, failed or started, or the user wrote.
@@ -764,10 +768,32 @@ func (r *ControlRow) settleIndexed(in ControlInput, h RemoteHost, head int, next
 			slices.SortStableFunc(r.Requests, func(a, b ControlRequest) int { return a.Since.Compare(b.Since) })
 		}
 	}
+	r.Status = r.taskStatus(open)
 	if r.Workspace.IsSnoozed(in.Now) {
 		r.Kind = AttentionSnoozed
 	}
 	return reqSlab, true
+}
+
+// taskStatus is the status of a row whose Kind and Session are settled, open for a mission that is not closed. The kind decides where it says something, so that a row's status and its badge never differ. A row that is settled and read has the status of the session it shows.
+func (r *ControlRow) taskStatus(open bool) string {
+	switch r.Kind {
+	case AttentionPermission, AttentionQuestion:
+		return protocol.TaskNeedsInput
+	case AttentionFailed:
+		return protocol.TaskFailed
+	case AttentionWorking, AttentionUsageLimited:
+		// A turn that a usage limit stopped goes on by itself.
+		return protocol.TaskRunning
+	}
+	switch {
+	case open:
+		// A mission that waits for its turn starts by itself.
+		return protocol.TaskRunning
+	case r.Owner == ControlMission && r.Kind == AttentionIdle:
+		return protocol.TaskDone
+	}
+	return protocol.TaskStatusOf(protocol.SessionHookState(r.Session))
 }
 
 // controlMissions are the missions that own a row, the latest first: a retry stands for the attempt it replaces, and one called off stands for nothing.
@@ -848,75 +874,51 @@ func MissionOfSession(missions []protocol.BotItem, id string, staff []protocol.S
 type ControlFilter string
 
 const (
-	ControlAll     ControlFilter = ""
-	ControlWaiting ControlFilter = "waiting"
-	ControlRunning ControlFilter = "running"
-	ControlNew     ControlFilter = "new"
-	ControlFailed  ControlFilter = "failed"
-	ControlSnoozed ControlFilter = "snoozed"
+	ControlAll      ControlFilter = ""
+	ControlWaiting  ControlFilter = "waiting"
+	ControlRunning  ControlFilter = "running"
+	ControlDone     ControlFilter = "done"
+	ControlFailed   ControlFilter = "failed"
+	ControlArchived ControlFilter = "archived"
+	ControlSnoozed  ControlFilter = "snoozed"
 )
 
-// ControlFilters lists the chips in the order they show.
-var ControlFilters = []ControlFilter{ControlAll, ControlWaiting, ControlRunning, ControlNew, ControlFailed, ControlSnoozed}
+// ControlStatuses lists the filters by status in the order they show. Every row under ControlAll is under exactly one of them, so their counts add up to its count.
+var ControlStatuses = []ControlFilter{ControlRunning, ControlWaiting, ControlDone, ControlFailed, ControlArchived}
 
-// In reports whether row r shows under filter f. A snoozed row shows only under its own.
+// ControlStatus is the filter that shows the rows with status, one of the protocol.Task constants.
+func ControlStatus(status string) ControlFilter {
+	switch status {
+	case protocol.TaskNeedsInput:
+		return ControlWaiting
+	case protocol.TaskDone:
+		return ControlDone
+	case protocol.TaskFailed:
+		return ControlFailed
+	case protocol.TaskArchived:
+		return ControlArchived
+	}
+	return ControlRunning
+}
+
+// In reports whether row r shows under filter f. A snoozed row was put away for now and shows only under ControlSnoozed.
 func (r ControlRow) In(f ControlFilter) bool {
-	switch r.Kind {
-	case AttentionPermission, AttentionQuestion:
-		return f == ControlAll || f == ControlWaiting
-	case AttentionWorking:
-		return f == ControlAll || f == ControlRunning
-	case AttentionReady:
-		return f == ControlAll || f == ControlNew
-	case AttentionFailed, AttentionUsageLimited:
-		return f == ControlAll || f == ControlFailed
-	case AttentionSnoozed:
+	if r.Kind == AttentionSnoozed {
 		return f == ControlSnoozed
 	}
-	return f == ControlAll
+	return f == ControlAll || f == ControlStatus(r.Status)
 }
 
 // CountControl is how many rows show under each filter.
 func CountControl(rows []ControlRow) map[ControlFilter]int {
-	var all, waiting, running, ready, failed, snoozed int
+	out := make(map[ControlFilter]int, len(ControlStatuses)+2)
 	for i := range rows {
-		switch rows[i].Kind {
-		case AttentionPermission, AttentionQuestion:
-			all++
-			waiting++
-		case AttentionWorking:
-			all++
-			running++
-		case AttentionReady:
-			all++
-			ready++
-		case AttentionFailed, AttentionUsageLimited:
-			all++
-			failed++
-		case AttentionSnoozed:
-			snoozed++
-		default:
-			all++
+		if rows[i].Kind == AttentionSnoozed {
+			out[ControlSnoozed]++
+			continue
 		}
-	}
-	out := make(map[ControlFilter]int, len(ControlFilters))
-	if all > 0 {
-		out[ControlAll] = all
-	}
-	if waiting > 0 {
-		out[ControlWaiting] = waiting
-	}
-	if running > 0 {
-		out[ControlRunning] = running
-	}
-	if ready > 0 {
-		out[ControlNew] = ready
-	}
-	if failed > 0 {
-		out[ControlFailed] = failed
-	}
-	if snoozed > 0 {
-		out[ControlSnoozed] = snoozed
+		out[ControlAll]++
+		out[ControlStatus(rows[i].Status)]++
 	}
 	return out
 }

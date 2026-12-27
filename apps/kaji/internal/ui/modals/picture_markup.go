@@ -8,6 +8,7 @@ import (
 	"image/draw"
 	"image/jpeg"
 	"image/png"
+	"slices"
 	"strconv"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -17,6 +18,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/markup"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -26,8 +28,19 @@ const markupMaxEdge = 4096
 
 // pictureMarkupDialog draws boxes, arrows, strokes and numbered notes over a picture before it is sent.
 func pictureMarkupDialog(cx *core.Scope, app *state.AppState) core.Node {
-	width := func() core.Points { return min(cx.Env().Window().Width-40, 920) }
 	busy := core.NewSignal(cx, false)
+	leave := func() {
+		if !busy.GetUntracked() {
+			app.Markup.Set(nil)
+		}
+	}
+	if ui.Touch(cx) {
+		return pictureMarkupPage(cx, app, busy, leave)
+	}
+	width := func() core.Points { return min(cx.Env().Window().Width-40, 920) }
+	room := func() core.Size {
+		return core.Size{Width: width() - 48, Height: max(cx.Env().Window().Height-360, 160)}
+	}
 	return motion.Dialog{
 		TestID:                 "picture-markup",
 		Open:                   func() bool { return app.Markup.Get() != nil },
@@ -35,20 +48,85 @@ func pictureMarkupDialog(cx *core.Scope, app *state.AppState) core.Node {
 		NoCloseOnBackdropPress: true,
 		StyleFunc:              func() core.Style { return core.Style{Width: core.Pt(width())} },
 		OnOpenChange: func(open bool, _ base.Reason) {
-			if !open && !busy.GetUntracked() {
-				app.Markup.Set(nil)
+			if !open {
+				leave()
 			}
 		},
 		Children: []core.Node{core.Show{
 			When: func() bool { return app.Markup.Get() != nil },
 			Then: func(cx *core.Scope) core.Node {
-				return pictureMarkupBody(cx, app, core.Untracked(cx, app.Markup.Get), width, busy)
+				p := pictureMarkupParts(cx, app, core.Untracked(cx, app.Markup.Get), room, busy)
+				return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
+					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: slices.Concat(p.tools, []core.Node{core.View{Style: core.Style{FlexGrow: 1}}}, p.steps)},
+					p.picture,
+					p.notes,
+					core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8}, Children: []core.Node{
+						motion.Action{
+							TextFunc: func() string { return locales.ActionCancel(cx) },
+							Variant:  ui.ButtonGhost,
+							Size:     ui.SizeSmall,
+							Disabled: busy.Get,
+							OnPress:  func() { app.Markup.Set(nil) },
+						},
+						p.save,
+					}},
+				}}
 			},
 		}},
 	}
 }
 
-func pictureMarkupBody(cx *core.Scope, app *state.AppState, m *state.PictureMarkup, width func() core.Points, busy *core.Signal[bool]) core.Node {
+// pictureMarkupPage is pictureMarkupDialog on a phone or a tablet: the picture gets the whole screen, with the tools under it, where a thumb reaches them.
+func pictureMarkupPage(cx *core.Scope, app *state.AppState, busy *core.Signal[bool], leave func()) core.Node {
+	return core.Show{When: func() bool { return app.Markup.Get() != nil }, Then: func(cx *core.Scope) core.Node {
+		colors, room := ui.ColorsOf(cx), core.NewSignal(cx, core.Size{})
+		cx.DismissKeyboard()
+		return core.Modal{
+			TestID: "picture-markup", Presentation: core.ModalFullScreen, Animation: core.ModalFade,
+			LabelFunc:      func() string { return locales.MarkupTitle(cx) },
+			OnRequestClose: func(string) { leave() },
+			Style:          core.Style{FlexGrow: 1}, StyleFunc: theme.Filled(colors.Background),
+			Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+				p := pictureMarkupParts(cx, app, core.Untracked(cx, app.Markup.Get), room.Get, busy)
+				row := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink, Padding: core.Symmetric(4, 8)}
+				return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, StyleFunc: func() core.Style {
+					room := core.EnvEdges{Top: core.EnvSafeArea, Left: core.EnvSafeArea, Right: core.EnvSafeArea, Bottom: core.EnvSafeArea}
+					if cx.Env().KeyboardHeight() > 0 {
+						room.Bottom = core.EnvKeyboard
+					}
+					return core.Style{PaddingEnv: room}
+				}, Children: []core.Node{
+					core.View{Style: row, Children: slices.Concat([]core.Node{
+						markupButton(cx, motion.IconButton{TestID: "markup-close", Icon: lucide.X, LabelFunc: func() string { return locales.ActionCancel(cx) }, Disabled: busy.Get, OnPress: leave}),
+						core.View{Style: core.Style{FlexGrow: 1}},
+					}, p.steps, []core.Node{core.View{Style: core.Style{Width: core.Pt(8)}}, p.save})},
+					core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinHeight: core.Pt(0), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, OnLayout: func(b core.Bounds) {
+						room.Set(core.Size{Width: b.Size.Width - 16, Height: b.Size.Height - 8})
+					}, Children: []core.Node{core.Show{When: func() bool { return room.Get().Height > 0 }, Then: func(*core.Scope) core.Node { return p.picture }}}},
+					core.View{Style: core.Style{Padding: core.Symmetric(0, 12), FlexShrink: core.NoShrink}, Children: []core.Node{p.notes}},
+					core.View{Style: row.Merge(core.Style{JustifyContent: core.JustifyCenter, Gap: 12}), Children: p.tools},
+				}}
+			})},
+		}
+	}}
+}
+
+// markupButton is a button of the page that draws on a picture, as large as a finger needs on touch.
+func markupButton(cx *core.Scope, b motion.IconButton) core.Node {
+	if ui.Touch(cx) {
+		b.Size, b.IconSize = 44, 21
+	}
+	return b
+}
+
+// markupParts are what the dialog and the page that draw on a picture lay out: its tools, undo and redo, the picture itself, the texts of its notes and the button that puts it into the message.
+type markupParts struct {
+	tools, steps         []core.Node
+	picture, notes, save core.Node
+}
+
+// pictureMarkupParts reads m's picture and makes what draws on it. room is what the picture has on the screen.
+func pictureMarkupParts(cx *core.Scope, app *state.AppState, m *state.PictureMarkup, room func() core.Size, busy *core.Signal[bool]) markupParts {
 	colors := ui.ColorsOf(cx)
 	picture := core.NewSignal[*image.RGBA](cx, nil)
 	unreadable := core.NewSignal(cx, false)
@@ -110,110 +188,97 @@ func pictureMarkupBody(cx *core.Scope, app *state.AppState, m *state.PictureMark
 		})
 	}
 	step := func(id string, icon func() *core.SVG, label func(*core.Scope) string, shortcut string, can func(markup.Sheet) bool, run func()) core.Node {
-		return motion.IconButton{TestID: "markup-" + id, Icon: icon, LabelFunc: func() string { return label(cx) }, Shortcut: shortcut,
+		return markupButton(cx, motion.IconButton{TestID: "markup-" + id, Icon: icon, LabelFunc: func() string { return label(cx) }, Shortcut: shortcut,
 			Disabled: func() bool { return busy.Get() || !can(sheet.Get()) },
-			OnPress:  run}
+			OnPress:  run})
 	}
-	tools := make([]core.Node, 0, len(markup.Tools)+3)
-	for _, t := range markup.Tools {
-		tools = append(tools, motion.IconButton{TestID: "markup-" + string(t), Icon: markupIcon(t), LabelFunc: func() string { return markupLabel(cx, t) },
-			Selected: func() bool { return tool.Get() == t },
-			OnPress:  func() { tool.Set(t) }})
-	}
-	tools = append(tools, core.View{Style: core.Style{FlexGrow: 1}},
+	p := markupParts{steps: []core.Node{
 		step("undo", lucide.Undo2, locales.MarkupUndo, "mod+z", markup.Sheet.CanUndo, undo),
-		step("redo", lucide.Redo2, locales.MarkupRedo, "mod+shift+z", markup.Sheet.CanRedo, redo))
-
-	return core.View{
-		Style: core.Style{Gap: 12},
-		Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: tools},
-			core.Show{
-				When: func() bool { return picture.Get() != nil },
-				Then: func(cx *core.Scope) core.Node {
-					return markupPicture(cx, m.Attachment.Name, core.Untracked(cx, picture.Get), core.Untracked(cx, pixels), width, tool, sheet, busy)
-				},
-				Else: func(cx *core.Scope) core.Node {
-					return core.View{
-						Style: core.Style{Height: core.Pt(320), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-						Children: []core.Node{core.Show{
-							When: unreadable.Get,
-							Then: func(cx *core.Scope) core.Node {
-								return core.Text{ContentFunc: func() string { return locales.MarkupUnreadable(cx) }, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }}
-							},
-							Else: func(*core.Scope) core.Node { return ui.Spinner{} },
-						}},
-					}
-				},
-			},
-			core.Show{
-				When: func() bool { return len(sheet.Get().Notes()) > 0 },
-				Then: func(cx *core.Scope) core.Node {
-					return core.Scroll{
-						Style: core.Style{MaxHeight: core.Pt(132), FlexShrink: core.NoShrink},
-						Children: []core.Node{core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
-							core.Each(func() []markup.Mark { return sheet.Get().Notes() }, func(n markup.Mark) int { return n.ID }, func(cx *core.Scope, item func() markup.Mark, index func() int) core.Node {
-								id := item().ID
-								number := func() string { return strconv.Itoa(index() + 1) }
-								return core.View{
-									Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-									Children: []core.Node{
-										motion.Input{
-											TestID:          "markup-note-text",
-											Value:           func() string { return sheet.Get().Text(id) },
-											OnChange:        func(text string) { sheet.Set(sheet.GetUntracked().SetText(id, text)) },
-											PlaceholderFunc: func() string { return locales.MarkupNoteText(cx, number()) },
-											LabelFunc:       func() string { return locales.MarkupNoteText(cx, number()) },
-											AutoFocus:       true,
-											Disabled:        busy.Get,
-											Style:           core.Style{FlexGrow: 1},
-										},
-										motion.IconButton{
-											TestID:    "markup-note-remove",
-											Icon:      lucide.X,
-											LabelFunc: func() string { return locales.MarkupNoteRemove(cx, number()) },
-											Disabled:  busy.Get,
-											OnPress:   func() { sheet.Set(sheet.GetUntracked().Remove(id)) },
-										},
-									},
-								}
-							}),
-						}}},
-					}
-				},
-			},
-			core.View{
-				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
-				Children: []core.Node{
-					motion.Action{
-						TextFunc: func() string { return locales.ActionCancel(cx) },
-						Variant:  ui.ButtonGhost,
-						Size:     ui.SizeSmall,
-						Disabled: busy.Get,
-						OnPress:  func() { app.Markup.Set(nil) },
+		step("redo", lucide.Redo2, locales.MarkupRedo, "mod+shift+z", markup.Sheet.CanRedo, redo),
+	}}
+	for _, t := range markup.Tools {
+		p.tools = append(p.tools, markupButton(cx, motion.IconButton{TestID: "markup-" + string(t), Icon: markupIcon(t), LabelFunc: func() string { return markupLabel(cx, t) },
+			Selected: func() bool { return tool.Get() == t },
+			OnPress:  func() { tool.Set(t) }}))
+	}
+	p.picture = core.Show{
+		When: func() bool { return picture.Get() != nil },
+		Then: func(cx *core.Scope) core.Node {
+			return markupPicture(cx, m.Attachment.Name, core.Untracked(cx, picture.Get), core.Untracked(cx, pixels), room, tool, sheet, busy)
+		},
+		Else: func(cx *core.Scope) core.Node {
+			return core.View{
+				Style: core.Style{Height: core.Pt(320), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+				Children: []core.Node{core.Show{
+					When: unreadable.Get,
+					Then: func(cx *core.Scope) core.Node {
+						return core.Text{ContentFunc: func() string { return locales.MarkupUnreadable(cx) }, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }}
 					},
-					motion.Action{
-						TestID:   "markup-save",
-						TextFunc: func() string { return locales.MarkupSave(cx) },
-						Variant:  ui.ButtonPrimary,
-						Size:     ui.SizeSmall,
-						Busy:     busy.Get,
-						Disabled: func() bool { return busy.Get() || sheet.Get().Empty() },
-						OnPress:  save,
-					},
-				},
-			},
+					Else: func(*core.Scope) core.Node { return ui.Spinner{} },
+				}},
+			}
 		},
 	}
+	p.notes = core.Show{
+		When: func() bool { return len(sheet.Get().Notes()) > 0 },
+		Then: func(cx *core.Scope) core.Node {
+			return core.Scroll{
+				Style: core.Style{MaxHeight: core.Pt(132), FlexShrink: core.NoShrink},
+				Children: []core.Node{core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
+					core.Each(func() []markup.Mark { return sheet.Get().Notes() }, func(n markup.Mark) int { return n.ID }, func(cx *core.Scope, item func() markup.Mark, index func() int) core.Node {
+						id := item().ID
+						number := func() string { return strconv.Itoa(index() + 1) }
+						return core.View{
+							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+							Children: []core.Node{
+								motion.Input{
+									TestID:          "markup-note-text",
+									Value:           func() string { return sheet.Get().Text(id) },
+									OnChange:        func(text string) { sheet.Set(sheet.GetUntracked().SetText(id, text)) },
+									PlaceholderFunc: func() string { return locales.MarkupNoteText(cx, number()) },
+									LabelFunc:       func() string { return locales.MarkupNoteText(cx, number()) },
+									AutoFocus:       true,
+									Disabled:        busy.Get,
+									Style:           core.Style{FlexGrow: 1},
+								},
+								motion.IconButton{
+									TestID:    "markup-note-remove",
+									Icon:      lucide.X,
+									LabelFunc: func() string { return locales.MarkupNoteRemove(cx, number()) },
+									Disabled:  busy.Get,
+									OnPress:   func() { sheet.Set(sheet.GetUntracked().Remove(id)) },
+								},
+							},
+						}
+					}),
+				}}},
+			}
+		},
+	}
+	size := ui.SizeSmall
+	if ui.Touch(cx) {
+		size = ui.SizeDefault
+	}
+	p.save = motion.Action{
+		TestID:   "markup-save",
+		TextFunc: func() string { return locales.MarkupSave(cx) },
+		Variant:  ui.ButtonPrimary,
+		Size:     size,
+		Busy:     busy.Get,
+		Disabled: func() bool { return busy.Get() || sheet.Get().Empty() },
+		OnPress:  save,
+	}
+	return p
 }
 
-// markupPicture is the picture as large as the window allows, taking the drags that draw on it.
-func markupPicture(cx *core.Scope, name string, pic *image.RGBA, size core.Size, width func() core.Points, tool *core.Signal[markup.Tool], sheet *core.Signal[markup.Sheet], busy *core.Signal[bool]) core.Node {
+// markupPicture is the picture as large as room allows, taking the drags that draw on it.
+func markupPicture(cx *core.Scope, name string, pic *image.RGBA, size core.Size, room func() core.Size, tool *core.Signal[markup.Tool], sheet *core.Signal[markup.Sheet], busy *core.Signal[bool]) core.Node {
 	unit := markup.Unit(size)
 	// drawing is the mark under the pointer until it is let go.
 	drawing := core.NewSignalFunc(cx, markup.Mark{}, nil)
 	scale := func() core.Points {
-		return max(min((width()-48)/size.Width, max(cx.Env().Window().Height-360, 160)/size.Height, 2), .01)
+		r := room()
+		return max(min(r.Width/size.Width, r.Height/size.Height, 2), .01)
 	}
 	at := func(p core.Point) core.Point {
 		k := core.Untracked(cx, scale)

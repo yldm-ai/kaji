@@ -103,7 +103,7 @@ func (s *Store) migrateSearchIndex() error {
 // searchEntry is the kind and raw text a timeline item contributes to the index; kind is "" for items that are not searched. A message still streaming is indexed once it settles.
 func searchEntry(item protocol.TimelineItem) (kind, text string) {
 	switch item.Type {
-	case protocol.TimelineUserMessage, protocol.TimelineAssistantMessage:
+	case protocol.TimelineUserMessage, protocol.TimelineAssistantMessage, protocol.TimelineQuestion:
 		if item.Streaming {
 			return "", ""
 		}

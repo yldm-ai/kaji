@@ -12,6 +12,7 @@ const KEYS = {
   "/skyport": "skyport",
   "/cli": "cli",
   "/download": "download",
+  "/privacy": "privacy",
 } as const satisfies Record<PagePath, string>;
 
 export function absoluteUrl(path: string): string {

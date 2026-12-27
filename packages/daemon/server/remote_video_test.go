@@ -161,6 +161,45 @@ func TestRemoteDesktopVideoEndsWithItsClient(t *testing.T) {
 	}
 }
 
+func TestRemoteDesktopVideoEndsWithItsGrant(t *testing.T) {
+	d, c := startVideoDaemon(t, echo)
+	setRemoteDesktop(t, c, true)
+	inv, err := d.CreateInvitation(protocol.CreateInvitationRequest{Permissions: protocol.AllDaemonPermissions})
+	if err != nil {
+		t.Fatal(err)
+	}
+	device := client.New(client.Options{URL: d.WSURL(), AuthToken: inv.Offer.AuthToken}, client.EventHandlers{})
+	if err := device.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { device.Close() })
+	if _, err := device.OpenRemoteDesktopVideo(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	remoteSessions(t, c, 1)
+	var late protocol.RemoteDesktopVideoTicket
+	if err := device.Call(t.Context(), protocol.MsgRemoteDesktopVideoReq, protocol.RemoteDesktopVideoRequest{StreamID: 900}, &late); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.UpdatePrincipal(t.Context(), protocol.UpdatePrincipalRequest{PrincipalID: device.ServerInfo().Access.PrincipalID, Permissions: []protocol.DaemonPermission{protocol.PermDaemonRead}}); err != nil {
+		t.Fatal(err)
+	}
+	remoteSessions(t, c, 0)
+	conn, err := client.DialTransport(t.Context(), d.WSURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(websocket.StatusNormalClosure, "")
+	payload, _ := json.Marshal(protocol.RemoteDesktopVideoHello{Ticket: late.Ticket})
+	hello, _ := json.Marshal(protocol.Envelope{Type: protocol.EnvelopeRemoteDesktopVideoHello, Payload: payload})
+	if err := conn.Write(t.Context(), websocket.MessageText, hello); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := conn.Read(t.Context()); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+		t.Fatalf("a ticket from before opened a session: %v", err)
+	}
+}
+
 func TestRemoteDesktopVideoTicketWorksOnce(t *testing.T) {
 	d, c := startVideoDaemon(t, echo)
 	setRemoteDesktop(t, c, true)

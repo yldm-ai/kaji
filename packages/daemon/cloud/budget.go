@@ -17,9 +17,9 @@ const (
 	usd = "USD"
 )
 
-// configured returns a provider with the daemon's configuration in place of its built-in defaults.
-func (m *Manager) configured(e catalogEntry) (catalogEntry, protocol.CloudProviderConfig) {
-	c := m.o.Config()[e.ID]
+// configuredWith returns a provider with cfg in place of its built-in defaults.
+func configuredWith(e catalogEntry, cfg map[string]protocol.CloudProviderConfig) (catalogEntry, protocol.CloudProviderConfig) {
+	c := cfg[e.ID]
 	if c.Region != "" {
 		e.Region = c.Region
 	}
@@ -30,6 +30,11 @@ func (m *Manager) configured(e catalogEntry) (catalogEntry, protocol.CloudProvid
 		e.AllowedTypes = c.AllowedTypes
 	}
 	return e, c
+}
+
+// configured returns a provider with the daemon's configuration in place of its built-in defaults.
+func (m *Manager) configured(e catalogEntry) (catalogEntry, protocol.CloudProviderConfig) {
+	return configuredWith(e, m.o.Config())
 }
 
 // allows checks a machine type against the list of the provider; without a list every type may be created.
@@ -121,6 +126,66 @@ func (m *Manager) budgetLocked(provider string, now time.Time) (budget, error) {
 	return b, nil
 }
 
+// allBudgetsLocked computes today's budget for every provider in catalog with a single ListCloudSpend query
+// and a single pass over spend spans and nodes. Caller holds m.mu (read or write).
+func (m *Manager) allBudgetsLocked(pool protocol.CloudPool, now time.Time) ([]budget, error) {
+	today := now.UTC().Truncate(day)
+	ends := today.Add(day)
+	rest := ends.Sub(now)
+	out := make([]budget, len(catalog))
+	for i := range out {
+		out[i].ends = ends
+		out[i].rest = rest
+	}
+	spans, err := m.o.Store.ListCloudSpend(today)
+	if err != nil {
+		return nil, fmt.Errorf("what the cloud nodes have cost could not be read, so the budget is unknown: %w", err)
+	}
+	for _, s := range spans {
+		idx, ok := catalogIdxByID[s.Provider]
+		if !ok {
+			continue
+		}
+		start, end := s.Start, s.End
+		if start.Before(today) {
+			start = today
+		}
+		if end.IsZero() {
+			end = now
+		}
+		out[idx].spent += max(end.Sub(start), 0).Hours() * s.HourlyUSD
+	}
+	for _, n := range m.nodes {
+		node := n.rec.Node
+		idx, ok := catalogIdxByID[node.Spec.Provider]
+		if !ok {
+			continue
+		}
+		b := &out[idx]
+		if node.Phase != protocol.CloudNodeFailed && !priced(node.Price) {
+			b.uncounted++
+		}
+		hourly := rate(pool, n.rec)
+		if node.Phase == protocol.CloudNodeCreating {
+			hourly = nodeHourly(pool, node.Spec, node.Price)
+		}
+		if disk := pool.DiskHourly(node.Spec.DiskGB); node.Pool && hourly > 0 {
+			b.fixed, b.pool = b.fixed+disk, b.pool+hourly-disk
+		} else {
+			b.fixed += hourly
+		}
+	}
+	return out, nil
+}
+
+func budgetToStatus(b budget, c protocol.CloudProviderConfig) *protocol.CloudBudget {
+	limit := c.DailyBudget()
+	reserved := b.spent + b.fixed*b.rest.Hours()
+	st := &protocol.CloudBudget{DailyUSD: limit, SpentUSD: b.spent, HourlyUSD: b.fixed + b.pool, Uncounted: b.uncounted, ResetsAt: b.ends}
+	st.ReservedUSD = max(reserved, min(reserved+b.pool*b.rest.Hours(), limit))
+	return st
+}
+
 // budgetStatus describes the budget of one provider, or returns nil when what was spent could not be read: a sum without it would be too low. It needs m.mu.
 func (m *Manager) budgetStatus(provider string, c protocol.CloudProviderConfig, now time.Time) *protocol.CloudBudget {
 	b, err := m.budgetLocked(provider, now)
@@ -128,11 +193,7 @@ func (m *Manager) budgetStatus(provider string, c protocol.CloudProviderConfig, 
 		m.o.Logger.Warn("read cloud spend", "error", err)
 		return nil
 	}
-	limit := c.DailyBudget()
-	reserved := b.spent + b.fixed*b.rest.Hours()
-	st := &protocol.CloudBudget{DailyUSD: limit, SpentUSD: b.spent, HourlyUSD: b.fixed + b.pool, Uncounted: b.uncounted, ResetsAt: b.ends}
-	st.ReservedUSD = max(reserved, min(reserved+b.pool*b.rest.Hours(), limit))
-	return st
+	return budgetToStatus(b, c)
 }
 
 // admit checks that a machine the user approves fits into its provider's budget today and on every later day, even if nobody destroys it. The nodes of the pool make room for it, so only what they have cost already counts. It needs m.mu.
@@ -158,13 +219,20 @@ func (m *Manager) admit(n protocol.CloudNode, e catalogEntry, c protocol.CloudPr
 
 // Budgets returns the budgets of the providers that have machines, or had some today.
 func (m *Manager) Budgets(now time.Time) []protocol.HookCloud {
+	cfg := m.o.Config()
+	pool := m.o.Pool()
+	m.mu.RLock()
+	budgets, err := m.allBudgetsLocked(pool, now)
+	m.mu.RUnlock()
+	if err != nil {
+		m.o.Logger.Warn("read cloud spend", "error", err)
+		return nil
+	}
 	var out []protocol.HookCloud
-	for _, e := range catalog {
-		e, c := m.configured(e)
-		m.mu.Lock()
-		b := m.budgetStatus(e.ID, c, now)
-		m.mu.Unlock()
-		if b != nil && (b.SpentUSD > 0 || b.ReservedUSD > 0 || b.Uncounted > 0) {
+	for i, e := range catalog {
+		_, c := configuredWith(e, cfg)
+		b := budgetToStatus(budgets[i], c)
+		if b.SpentUSD > 0 || b.ReservedUSD > 0 || b.Uncounted > 0 {
 			out = append(out, protocol.HookCloud{Provider: e.ID, Budget: b})
 		}
 	}

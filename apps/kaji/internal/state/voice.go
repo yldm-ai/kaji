@@ -327,13 +327,18 @@ func wrapSpokenInput(text string) string {
 	return "<spoken-input>\n" + text + "\n</spoken-input>\n<instruction>This message was spoken by the user. Reply in concise plain language because your reply is read aloud.</instruction>"
 }
 
-// SendVoiceUtterance routes a voice-mode utterance to the workspace's hidden voice assistant session, creating it on first use.
+// SendVoiceUtterance routes a voice-mode utterance to the workspace's hidden voice assistant session, creating it on first use. Words that could not be sent go into the composer on screen when they were spoken.
 func (s *AppState) SendVoiceUtterance(text string) {
 	cl := s.Client()
 	ws := s.SelectedWorkspace()
-	if cl == nil || ws == nil {
-		s.NotifyError(locales.DaemonNotConnected(s.Scope))
+	draft := s.Chat.ActiveDraftKey()
+	failed := func(reason string) {
+		s.NotifyError(reason)
+		s.Chat.RestoreDraft(draft, text, nil)
 		s.finishUtteranceUI()
+	}
+	if cl == nil || ws == nil {
+		failed(locales.DaemonNotConnected(s.Scope))
 		return
 	}
 	req := protocol.VoiceSessionEnsureRequest{WorkspaceID: ws.ID, Cwd: ws.Cwd}
@@ -348,10 +353,7 @@ func (s *AppState) SendVoiceUtterance(text string) {
 			_, err = cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: wrapSpokenInput(text), Queue: true})
 		}
 		if err != nil {
-			s.Scope.Post(func() {
-				s.NotifyError(err.Error())
-				s.finishUtteranceUI()
-			})
+			s.Scope.Post(func() { failed(err.Error()) })
 		}
 	}()
 }

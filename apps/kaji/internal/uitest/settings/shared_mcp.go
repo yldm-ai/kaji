@@ -17,7 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// SharedMcpServers adds an MCP server in Settings whose header names a secret, sees the test that follows saving list its tools and a session get it, adds a command that does not exist, signs in to one that asks for it, and turns the first server off.
+// SharedMcpServers adds an MCP server in Settings whose header names a secret, sees the test that follows saving list its tools and a session get it, adds a command that does not exist, signs in to one that asks for it, turns the first server off, pastes an mcpServers object and deletes a server of it after a question.
 func SharedMcpServers(t *testing.T) {
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "docs", Version: "1"}, nil)
 	for _, name := range []string{"search_docs", "read_page"} {
@@ -130,4 +130,30 @@ func SharedMcpServers(t *testing.T) {
 	}
 	app.Press("id:settings-mcp-on-docs")
 	app.WaitUntil(5*time.Second, func() bool { return !servers() })
+
+	// One pasted server fills the form, several are saved together, and one that lacks its secret says so before any test.
+	app.Press("id:settings-mcp-add")
+	app.Type("id:settings-mcp-target", `{"mcpServers": {"tickets": {"command": "tickets-mcp", "args": ["--stdio"], "env": {"TICKETS_TOKEN": "${TICKETS_TOKEN}"}}}}`)
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:settings-mcp-target").Text == "tickets-mcp --stdio" })
+	app.Clear("id:settings-mcp-target")
+	app.Type("id:settings-mcp-target", `{"mcpServers": {"tickets": {"command": "tickets-mcp", "env": {"TICKETS_TOKEN": "${TICKETS_TOKEN}"}}, "map": {"command": "map-mcp"}}}`)
+	app.Settle()
+	app.Screenshot("shared-mcp/pasted")
+	app.Press("id:settings-mcp-save")
+	app.WaitFor("id:settings-mcp-row-map", 10*time.Second)
+	app.WaitFor("id:settings-mcp-row-tickets", 10*time.Second)
+	app.Press("id:nav-home")
+	app.Press("id:nav-settings")
+	fixture.SelectSettingsSection(app, "mcp")
+	app.WaitFor("id:settings-mcp-row-tickets >> text:/TICKETS_TOKEN/", 10*time.Second)
+	app.ScrollIntoView("id:settings-mcp-row-tickets")
+	app.Press("id:settings-mcp-delete-map")
+	app.WaitFor("id:settings-mcp-delete-confirm-map", 3*time.Second)
+	app.Settle()
+	app.Screenshot("shared-mcp/delete")
+	app.Press("id:settings-mcp-delete-cancel-map")
+	app.WaitForGone("id:settings-mcp-delete-confirm-map", 3*time.Second)
+	app.Press("id:settings-mcp-delete-map")
+	app.Press("id:settings-mcp-delete-confirm-map")
+	app.WaitForGone("id:settings-mcp-row-map", 10*time.Second)
 }

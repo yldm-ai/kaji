@@ -4,13 +4,16 @@ package chatapp
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +24,8 @@ import (
 
 const (
 	dingtalkHome = "https://api.dingtalk.com"
+	// dingtalkStore takes the files of messages.
+	dingtalkStore = "https://oapi.dingtalk.com"
 	// dingtalkLimit stays below the 20,000 bytes that DingTalk takes in one message, also for Chinese.
 	dingtalkLimit   = 5000
 	dingtalkTimeout = 30 * time.Second
@@ -70,6 +75,7 @@ func (d *dingtalk) Listen(ctx context.Context, ready func(Account), got func(Mes
 	)
 	stream.RegisterChatBotCallbackRouter(func(_ context.Context, in *chatbot.BotCallbackDataModel) ([]byte, error) {
 		if m, ok := dingtalkMessage(in); ok {
+			m.Files = d.files(in)
 			d.keepReply(m.Chat, in.SessionWebhook, time.UnixMilli(in.SessionWebhookExpiredTime))
 			take(m)
 		}
@@ -115,6 +121,125 @@ func dingtalkMessage(in *chatbot.BotCallbackDataModel) (Message, bool) {
 		out.Text = dingtalkRichText(in.Content)
 	}
 	return out, true
+}
+
+// files are the files of a message, which DingTalk gives for a code.
+func (d *dingtalk) files(in *chatbot.BotCallbackDataModel) []File {
+	raw, err := json.Marshal(in.Content)
+	if err != nil {
+		return nil
+	}
+	type part struct {
+		Type         string `json:"type"`
+		DownloadCode string `json:"downloadCode"`
+	}
+	var body struct {
+		part
+		FileName    string `json:"fileName"`
+		Recognition string `json:"recognition"`
+		RichText    []part `json:"richText"`
+	}
+	_ = json.Unmarshal(raw, &body)
+	file := func(code, name, mimeType string) File {
+		return File{Name: name, MimeType: mimeType, open: func(ctx context.Context) (io.ReadCloser, error) { return d.openFile(ctx, code) }}
+	}
+	var out []File
+	switch in.Msgtype {
+	case "picture":
+		out = append(out, file(body.DownloadCode, "photo", ""))
+	case "audio":
+		voice := file(body.DownloadCode, "voice", "")
+		voice.Voice, voice.Text = true, strings.TrimSpace(body.Recognition)
+		out = append(out, voice)
+	case "video":
+		out = append(out, file(body.DownloadCode, "video.mp4", "video/mp4"))
+	case "file":
+		out = append(out, file(body.DownloadCode, body.FileName, ""))
+	case "richText":
+		for _, p := range body.RichText {
+			if p.Type == "picture" && p.DownloadCode != "" {
+				out = append(out, file(p.DownloadCode, "photo", ""))
+			}
+		}
+	}
+	return out
+}
+
+func (d *dingtalk) openFile(ctx context.Context, code string) (io.ReadCloser, error) {
+	token, err := d.accessToken(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out struct {
+		URL string `json:"downloadUrl"`
+	}
+	if err := d.call(ctx, d.server+"/v1.0/robot/messageFiles/download", token, map[string]string{"downloadCode": code, "robotCode": d.id}, &out); err != nil {
+		return nil, err
+	}
+	u, err := url.Parse(out.URL)
+	if err != nil || u.Scheme != "https" && !d.trusted(u) {
+		return nil, errors.New("the service gave no address for the file")
+	}
+	return openAddress(ctx, out.URL)
+}
+
+// SendFile puts the file into DingTalk's store and sends it as the robot, because the address for answers takes only text.
+func (d *dingtalk) SendFile(ctx context.Context, to Address, file Upload) error {
+	return withRetry(ctx, func() error {
+		kind, key := "file", "sampleFile"
+		if file.picture() {
+			kind, key = "image", "sampleImageMsg"
+		}
+		id, err := d.upload(ctx, kind, file)
+		if err != nil {
+			return err
+		}
+		param := map[string]string{"photoURL": id}
+		if kind == "file" {
+			ext := strings.TrimPrefix(strings.ToLower(path.Ext(file.Name)), ".")
+			param = map[string]string{"mediaId": id, "fileName": file.Name, "fileType": cmp.Or(ext, "file")}
+		}
+		return d.sendAsRobot(ctx, to, key, param)
+	}, dingtalkAgain)
+}
+
+func (d *dingtalk) upload(ctx context.Context, kind string, file Upload) (string, error) {
+	token, err := d.accessToken(ctx)
+	if err != nil {
+		return "", err
+	}
+	var form bytes.Buffer
+	w := multipart.NewWriter(&form)
+	part, err := w.CreateFormFile("media", file.Name)
+	if err != nil {
+		return "", err
+	}
+	if _, err := part.Write(file.Data); err != nil {
+		return "", err
+	}
+	if err := w.Close(); err != nil {
+		return "", err
+	}
+	store := d.server
+	if store == dingtalkHome {
+		store = dingtalkStore
+	}
+	address := store + "/media/upload?" + url.Values{"access_token": {token}, "type": {kind}}.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, address, &form)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	var out struct {
+		ID string `json:"media_id"`
+	}
+	if err := d.do(req, &out); err != nil {
+		return "", err
+	}
+	if out.ID == "" {
+		return "", errors.New("the service did not take the file")
+	}
+	return out.ID, nil
 }
 
 func dingtalkRichText(content any) string {
@@ -181,21 +306,25 @@ func (d *dingtalk) send(ctx context.Context, to Address, text string) error {
 	if address := d.replyURL(to.Chat); address != "" {
 		return d.call(ctx, address, "", map[string]any{"msgtype": "text", "text": map[string]string{"content": text}}, nil)
 	}
+	return d.sendAsRobot(ctx, to, "sampleText", map[string]string{"content": text})
+}
+
+func (d *dingtalk) sendAsRobot(ctx context.Context, to Address, key string, param map[string]string) error {
 	token, err := d.accessToken(ctx)
 	if err != nil {
 		return err
 	}
-	param, err := json.Marshal(map[string]string{"content": text})
+	values, err := json.Marshal(param)
 	if err != nil {
 		return err
 	}
-	path, body := "/v1.0/robot/groupMessages/send", map[string]any{"robotCode": d.id, "msgKey": "sampleText", "msgParam": string(param)}
+	call, body := "/v1.0/robot/groupMessages/send", map[string]any{"robotCode": d.id, "msgKey": key, "msgParam": string(values)}
 	if to.Thread != "" {
-		path, body["userIds"] = "/v1.0/robot/oToMessages/batchSend", []string{to.Thread}
+		call, body["userIds"] = "/v1.0/robot/oToMessages/batchSend", []string{to.Thread}
 	} else {
 		body["openConversationId"] = to.Chat
 	}
-	return d.call(ctx, d.server+path, token, body, nil)
+	return d.call(ctx, d.server+call, token, body, nil)
 }
 
 // accessToken is the token for calls, which holds for two hours.
@@ -244,13 +373,14 @@ func (d *dingtalk) call(ctx context.Context, address, token string, body, out an
 	if token != "" {
 		req.Header.Set("x-acs-dingtalk-access-token", token)
 	}
+	return d.do(req, out)
+}
+
+func (d *dingtalk) do(req *http.Request, out any) error {
 	resp, err := d.http.Do(req)
 	if err != nil {
 		// The address of an answer holds a key and is part of the error.
-		if failed, ok := errors.AsType[*url.Error](err); ok {
-			err = failed.Err
-		}
-		return err
+		return withoutAddress(err)
 	}
 	defer resp.Body.Close()
 	answer, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
