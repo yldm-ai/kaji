@@ -203,8 +203,12 @@ func formatOptTime(t *time.Time) string {
 	return t.Local().Format("2006-01-02 15:04")
 }
 
-func printScheduleRow(sc protocol.Schedule) {
-	fmt.Printf("%-16s %-10s %-24s %-22s %-17s %s\n", sc.ID, scheduleStatus(sc), sc.CadenceLabel(), scheduleTarget(sc), formatOptTime(sc.NextRunAt), sc.Name)
+func printSchedules(list []protocol.Schedule) {
+	rows := make([][]string, len(list))
+	for i, sc := range list {
+		rows[i] = []string{sc.ID, scheduleStatus(sc), sc.CadenceLabel(), scheduleTarget(sc), formatOptTime(sc.NextRunAt), sc.Name}
+	}
+	cmdutil.PrintTable([]string{"ID", "STATUS", "CADENCE", "TARGET", "NEXT RUN", "NAME"}, rows)
 }
 
 func withScheduleClient(fn func(ctx context.Context, cl *client.Client) error) error {
@@ -415,10 +419,7 @@ func newScheduleLsCmd() *cobra.Command {
 						fmt.Println("No schedules configured.")
 						return
 					}
-					fmt.Printf("%-16s %-10s %-24s %-22s %-17s %s\n", "ID", "STATUS", "CADENCE", "TARGET", "NEXT RUN", "NAME")
-					for _, sc := range out {
-						printScheduleRow(sc)
-					}
+					printSchedules(out)
 				})
 				return nil
 			})

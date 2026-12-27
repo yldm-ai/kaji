@@ -148,9 +148,7 @@ func NewHeartbeatCmd() *cobra.Command {
 						fmt.Println("No heartbeats configured.")
 						return
 					}
-					for _, s := range out {
-						printScheduleRow(s)
-					}
+					printSchedules(out)
 				})
 				return nil
 			})

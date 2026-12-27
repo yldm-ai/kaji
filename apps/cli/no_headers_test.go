@@ -19,6 +19,8 @@ func TestNoHeadersAppliesToEveryTable(t *testing.T) {
 		protocol.MsgProviderCommandsReq:    []protocol.SlashCommand{{Name: "review", ArgsHint: "[pr]", Description: "Review a change"}},
 		protocol.MsgSubagentDefinitionsReq: []protocol.SubagentDefinition{{Mention: "@reviewer", Source: "project", Description: "Reviews a change"}},
 		protocol.MsgUsageHistoryReq:        protocol.UsageHistory{Since: new(time.Now()), Rows: []protocol.UsageHistoryRow{{Start: time.Now(), Provider: "claude", Turns: 1}}},
+		protocol.MsgScheduleListReq:        []protocol.Schedule{{ID: "sch-1", Name: "Nightly", Cron: "0 3 * * *"}},
+		protocol.MsgScheduleHooksReq:       []protocol.WebhookEndpoint{{ID: "wh-1", TargetName: "Nightly", Preset: "github"}},
 	})
 	for header, args := range map[string][]string{
 		"MODEL":     {"provider", "models", "claude"},
@@ -27,6 +29,8 @@ func TestNoHeadersAppliesToEveryTable(t *testing.T) {
 		"ARGUMENTS": {"provider", "commands", "claude"},
 		"SOURCE":    {"provider", "agents", "claude", "--cwd", t.TempDir()},
 		"TURNS":     {"usage", "history", "--by", "provider"},
+		"CADENCE":   {"schedule", "ls"},
+		"ENDPOINT":  {"schedule", "hooks"},
 	} {
 		if out, err := runCLI(t, append([]string{"--host", addr, "-o", "table"}, args...)...); err != nil || !strings.Contains(out, header) {
 			t.Errorf("kaji %v = %q, %v", args, out, err)
