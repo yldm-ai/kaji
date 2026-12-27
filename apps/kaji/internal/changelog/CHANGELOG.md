@@ -70,6 +70,7 @@
 
 ### Chat
 
+- What a sub-agent did opens from its transcript, also a sub-agent that it started itself, on the desktop and the phone, and an open transcript no longer misses what happened while the connection was away.
 - A permission request that arrives while you are about to answer a question waits behind it and no longer takes its place over the message box.
 - A session shows its ID under its title on the phone, where a tap copies it, and the session menus on the phone and the desktop show and copy it too.
 - Several messages sent into a running turn of an agent that takes none, such as Claude Code, now run in the order you sent them.
