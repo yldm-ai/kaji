@@ -1,15 +1,18 @@
 package state
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/relay"
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
@@ -100,6 +103,9 @@ func (s *AppState) retryStopped(cx *core.Scope) {
 // probeLimit is how long a computer may take to answer once this one woke up or changed its network.
 const probeLimit = 5 * time.Second
 
+// probeHeadStart is how long the connection there is may take to answer before another one is dialed beside it. A living one hardly ever needs that long.
+const probeHeadStart = 500 * time.Millisecond
+
 // checkAfterWake checks the connections whenever this computer wakes up or changes its network, and when the app comes back from the background, where a phone suspends it. A connection that died meanwhile would otherwise count as connected for up to 40 seconds.
 func (s *AppState) checkAfterWake(cx *core.Scope) {
 	check := func() {
@@ -121,30 +127,130 @@ func (s *AppState) checkAfterWake(cx *core.Scope) {
 	})
 }
 
-// checkConnections asks the connected computers for an answer, so that a dead connection is dialed again, and dials those at once that wait for their next try. A running dial goes on, and a host that needs the user is left alone.
+// checkConnections asks the connected computers for an answer, so that a dead connection is replaced, and dials those at once that wait for their next try. A running dial goes on, and a host that needs the user is left alone.
 func (s *AppState) checkConnections() {
 	s.mu.Lock()
-	cl, local := s.client, s.clientHostID == localHostID
+	cl, id := s.client, s.clientHostID
 	waiting := s.retrySeq != 0 && s.retrySeq == s.reconnectSeq
 	// The next check, which can follow at once, leaves the dial alone that this one starts.
 	s.retrySeq = 0
 	s.mu.Unlock()
 	if waiting {
 		s.redial(1)
-	} else if cl != nil && !local {
-		cl.Probe(probeLimit)
+	} else if cl != nil && id != localHostID {
+		s.checkConnection(cl, s.dialed.GetUntracked(), func() {
+			s.Scope.Post(func() {
+				s.mu.Lock()
+				stays := s.client != cl && s.client != nil || s.clientHostID != id
+				s.mu.Unlock()
+				if !stays {
+					s.redial(1)
+				}
+			})
+		})
 	}
 	s.hostExt.mu.Lock()
 	defer s.hostExt.mu.Unlock()
 	for id, b := range s.hostExt.bg {
-		switch {
-		case b.cli == nil:
+		next := func() {
 			select {
 			case b.wake <- struct{}{}:
 			default:
 			}
+		}
+		switch {
+		case b.cli == nil:
+			next()
 		case id != localHostID:
-			b.cli.Probe(probeLimit)
+			cl := b.cli
+			s.checkConnection(cl, b.host, func() {
+				next()
+				cl.Drop()
+			})
 		}
 	}
+}
+
+// checkConnection asks host for an answer over cl. When none comes at once, it dials beside the check, and whichever is ready first is the connection to go on with: replace runs with a new one waiting for the next dial (dialerFor).
+func (s *AppState) checkConnection(cl *client.Client, host HostEntry, replace func()) {
+	answered := cl.Probe(probeLimit)
+	if answered == nil || host.Transport == HostTransportSSH {
+		return
+	}
+	go func() {
+		select {
+		case <-answered:
+			return
+		case <-time.After(probeHeadStart):
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		go func() {
+			select {
+			case <-answered:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+		transport, err := s.dialBeside(ctx, host)
+		if err != nil {
+			return
+		}
+		select {
+		case <-answered:
+			_ = transport.Close(websocket.StatusNormalClosure, "not needed")
+		default:
+			s.hostExt.keepReady(host.ID, transport)
+			replace()
+		}
+	}()
+}
+
+func (s *AppState) dialBeside(ctx context.Context, host HostEntry) (relay.Transport, error) {
+	url, err := s.resolveDialURL(host)
+	if err != nil {
+		return nil, err
+	}
+	if dial := s.hostDialer(host, false); dial != nil {
+		return dial(ctx)
+	}
+	return client.DialTransport(ctx, url)
+}
+
+// keepReady keeps a connection to hostID for the next dial, which follows at once.
+func (x *hostExtState) keepReady(hostID string, transport relay.Transport) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.ready == nil {
+		x.ready = map[string]relay.Transport{}
+	}
+	if old := x.ready[hostID]; old != nil {
+		_ = old.Close(websocket.StatusNormalClosure, "not needed")
+	}
+	x.ready[hostID] = transport
+	time.AfterFunc(probeLimit, func() {
+		if x.takeReady(hostID, transport) != nil {
+			_ = transport.Close(websocket.StatusNormalClosure, "not needed")
+		}
+	})
+}
+
+// takeReady gives the connection to hostID away that waits for a dial, if it is only one or any.
+func (x *hostExtState) takeReady(hostID string, only relay.Transport) relay.Transport {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	transport := x.ready[hostID]
+	if transport == nil || only != nil && only != transport {
+		return nil
+	}
+	delete(x.ready, hostID)
+	return transport
+}
+
+// dialerFor is hostDialer, or takes the connection that checkConnection made.
+func (s *AppState) dialerFor(host HostEntry, noLAN bool) func(context.Context) (relay.Transport, error) {
+	if transport := s.hostExt.takeReady(host.ID, nil); transport != nil {
+		return func(context.Context) (relay.Transport, error) { return transport, nil }
+	}
+	return s.hostDialer(host, noLAN)
 }

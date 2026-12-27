@@ -21,12 +21,26 @@ func ShortRev(rev string) string {
 // Ask prints prompt on stderr and reads the line a person answers with.
 func Ask(prompt string) string {
 	fmt.Fprint(os.Stderr, prompt+" ")
-	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	return readAnswer(os.Stdin)
+}
+
+func readAnswer(in *os.File) string {
+	line, _ := bufio.NewReader(in).ReadString('\n')
 	return strings.TrimSpace(line)
 }
 
-func Confirm(prompt string) bool {
-	switch strings.ToLower(Ask(prompt + " [y/N]")) {
+func Confirm(prompt string) bool { return isYes(Ask(prompt + " [y/N]")) }
+
+// ConfirmLater asks like Confirm and returns where the answer arrives, for a caller that may stop waiting for it. Only the reading is left to run on by itself then.
+func ConfirmLater(prompt string) <-chan bool {
+	fmt.Fprint(os.Stderr, prompt+" [y/N] ")
+	in, answer := os.Stdin, make(chan bool, 1)
+	go func() { answer <- isYes(readAnswer(in)) }()
+	return answer
+}
+
+func isYes(answer string) bool {
+	switch strings.ToLower(answer) {
 	case "y", "yes":
 		return true
 	}

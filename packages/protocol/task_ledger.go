@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 )
 
 // Task ledger: every daemon keeps a durable record of each task that one of its sessions works on, or that it still looks for a host for, and copies those of its connected hosts. Any of them can therefore answer for the whole fleet, also about a host that is away, a session that was archived or deleted, and a time before a restart.
@@ -306,14 +304,12 @@ func TaskSummary(text string) string { return clipLine(text, maxTaskSummary) }
 
 func clipLine(text string, limit int) string {
 	// Only the beginning counts, and a prompt can be megabytes long.
-	if len(text) > limit*16 {
-		text = strings.ToValidUTF8(text[:limit*16], "")
+	dropInvalid := false
+	if maxBytes := limit * 16; len(text) > maxBytes {
+		text = text[:maxBytes]
+		dropInvalid = true
 	}
-	text = strings.Join(strings.FieldsFunc(text, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
-	if utf8.RuneCountInString(text) <= limit {
-		return text
-	}
-	return strings.TrimSpace(string([]rune(text)[:limit-1])) + "…"
+	return collapseLine(text, limit, true, dropInvalid)
 }
 
 // TaskListRequest filters the ledger; empty fields do not.

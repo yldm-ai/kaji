@@ -144,6 +144,10 @@ func (c *arenaChecks) set(workspaceID string, seq uint64, change func(check *pro
 }
 
 func (c *arenaChecks) outdate(workspaceID string) {
+	// Fast path: non-arena workspaces have no ArenaCheck; skip goroutine + write-lock overhead.
+	if ws, ok, err := c.d.store.GetWorkspace(workspaceID); err == nil && (!ok || ws.ArenaCheck == nil) {
+		return
+	}
 	_, seq := c.next(workspaceID)
 	if seq == 0 {
 		return
@@ -155,6 +159,10 @@ func (c *arenaChecks) outdate(workspaceID string) {
 }
 
 func (c *arenaChecks) start(workspaceID string) {
+	// Fast path: non-arena or archived workspaces need no check run.
+	if ws, ok, err := c.d.store.GetWorkspace(workspaceID); err == nil && (!ok || ws.ArenaCheck == nil || ws.Archived) {
+		return
+	}
 	ctx, seq := c.next(workspaceID)
 	if seq == 0 {
 		return

@@ -496,7 +496,7 @@ func (s *AppState) OpenNotificationTarget(id string, opened func()) {
 		if pages := s.Shell.Pages; pages != nil {
 			pages.OpenStudioOrders()
 		} else {
-			s.OpenStudio()
+			s.OpenMission(strings.TrimPrefix(id, "studio:"))
 		}
 	case strings.HasPrefix(id, "session:"):
 		s.openPressed(&pressedTarget{session: strings.TrimPrefix(id, "session:"), opened: opened})
@@ -525,6 +525,7 @@ func (s *AppState) OpenSession(sessionID string) bool {
 	list := s.Sessions.GetUntracked()
 	if idx := s.sessionIdx.findSession(list, sessionID); idx >= 0 {
 		a := list[idx]
+		s.leaveTerminal()
 		s.SelectWorkspace(a.WorkspaceID)
 		s.SelectSession(a.ID)
 		s.ActivePane.Set(PaneChat)

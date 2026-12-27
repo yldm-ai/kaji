@@ -12,7 +12,7 @@ The find bar of the desktop editor said how many matches a file has and nothing 
 - **The count stays ours.** The editor counts long files in the background and stops at 10,000 matches. `countCaseInsensitiveMatches` is exact at once and follows the same rule: literal, ignoring case, without the spaces around the query (`findQuery`).
 - **Typing goes to the first match** from where the editor is, so there is a current match to replace. Without one, such as after a click in the text, Replace only shows the next match. It never changes text that is not selected on screen.
 - **Opening the bar** takes a selection of one line as the query and gives the field the keyboard. Closing it, also with Escape, gives the keyboard back to the editor. This hangs on `PaneFindOpen` changing, not on the bar appearing, because the bar also comes back when the user returns from a preview.
-- **Only the source has a find bar.** Previews, tables, pictures and Office documents have no matches to show.
+- **Replace stays in the source.** Kaji Desktop searches the rendered Markdown with the text view’s search, so formatting marks do not count and the visible matches are highlighted. Office and PDF viewers search their own pages. They share the read-only controls with Markdown. Pictures have no find bar.
 - A match is no selection of the user, so it offers no quote.
 
 ## Alternatives considered
@@ -28,4 +28,4 @@ The find bar of the desktop editor said how many matches a file has and nothing 
 
 ## Verification
 
-`editor_find_test.go` covers stepping, wrapping, replacing, undo, the keyboard, the selection as query, previews and line endings. `TestKajiFileFind` finds, replaces and saves in the app.
+`editor_find_test.go` covers stepping, wrapping, replacing, undo, the keyboard, the selection as query, previews and line endings. `TestDesktopFindInMarkdown` steps through plain and bold matches without leaving the preview. `TestKajiFileFind` finds, replaces and saves in the app.

@@ -37,7 +37,8 @@ func (d *Daemon) newBotsService() *bots.Service {
 			}
 			return "http://127.0.0.1:6767"
 		},
-		CreateWorkspace: ops.CreateWorkspace,
+		CreateWorkspace:  ops.CreateWorkspace,
+		ArchiveWorkspace: ops.ArchiveWorkspace,
 		OpenChangeRequest: func(ctx context.Context, cwd, title, body string) (string, error) {
 			if err := d.git.Push(ctx, cwd); err != nil {
 				return "", err

@@ -49,6 +49,8 @@ type connectedHostsState struct {
 
 	// placeNews takes what the control computer says about work it places for this daemon: a func(string, ...any) by idempotency key.
 	placeNews sync.Map
+	// asks is the work that this daemon, as the control computer, places for others.
+	asks placeAsks
 
 	routesMu sync.Mutex
 	routes   map[string]*hostRoute

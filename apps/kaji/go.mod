@@ -20,9 +20,9 @@ require (
 	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226232224-06aaa171e966
 	github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261226095549-32c782675888
 	github.com/nsgo-dev/nsgo-deployer v0.2.0
-	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227054819-b73ce6d338d1
+	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227091033-3624b156aff7
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261224062050-c77c7bc403e0
-	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261224213006-ed1ffe2e1735
+	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261227090954-095140850168
 	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261225175745-74ad2cdd66b0
 	github.com/nsgo-dev/nsgo-remote v0.0.0-20261226172922-b05b6e1579b3
 	github.com/nsgo-dev/nsgo-rich v0.0.0-20261223043626-e039798f9d03
@@ -229,7 +229,7 @@ require (
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646 // indirect
-	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924 // indirect
+	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227081532-fa8abc716ec1 // indirect
 	github.com/ollama/ollama v0.40.26 // indirect
 	github.com/open-dingtalk/dingtalk-stream-sdk-go v0.9.2-beta.1 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect

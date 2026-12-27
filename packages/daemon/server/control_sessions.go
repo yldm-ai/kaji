@@ -250,7 +250,16 @@ func quietRank(a protocol.SessionSnapshot) int {
 
 // sessionReport is the report on snap without what git says.
 func (d *Daemon) sessionReport(snap protocol.SessionSnapshot) (protocol.ControlSessionReport, protocol.Workspace) {
-	r := baseReport(d.controlSession(snap))
+	hs, ws, refs := d.hookSessionParts(snap)
+	cs := protocol.ControlSession{
+		HookSession:     hs,
+		State:           protocol.SessionHookState(snap),
+		NeedsInputSince: protocol.SessionHookNeedsInputSince(snap),
+		Requests:        d.askedNeeds(snap),
+		Progress:        snap.Progress,
+		ProgressAt:      sessionProgressAt(snap),
+	}
+	r := baseReport(cs)
 	r.Error, r.WaitingFor = snap.LastError, waitingFor(snap)
 	last, updated := snap.UpdatedAt, snap.UpdatedAt
 	r.UpdatedAt = &updated
@@ -262,17 +271,12 @@ func (d *Daemon) sessionReport(snap protocol.SessionSnapshot) (protocol.ControlS
 		r.Phase = observedPhase(snap)
 	}
 
-	ws, ok, err := d.store.GetWorkspace(snap.WorkspaceID)
-	if err != nil || !ok {
-		ws = protocol.Workspace{}
-	}
 	r.BaseBranch = ws.BaseBranch
 	r.Directory, r.Worktree = snap.Cwd, ws.Kind == protocol.WorkspaceKindWorktree
 	if snap.WorkFolder != "" {
 		r.Directory, r.Worktree = snap.WorkFolder, true
 	}
 
-	refs, _ := d.store.ListSessionPRRefs(snap.ID)
 	for i := range r.PullRequests {
 		p := &r.PullRequests[i]
 		if j := slices.IndexFunc(refs, func(ref protocol.SessionPRRef) bool { return ref.URL == p.URL }); j >= 0 {
@@ -456,9 +460,11 @@ func (d *Daemon) readBranch(ctx context.Context, r *protocol.ControlSessionRepor
 			if reads.m == nil {
 				reads.m = map[string]branchRead{}
 			}
-			for k, old := range reads.m {
-				if time.Since(old.git.ReadAt) > controlFinishedFor {
-					delete(reads.m, k)
+			if len(reads.m) > 64 {
+				for k, old := range reads.m {
+					if time.Since(old.git.ReadAt) > controlFinishedFor {
+						delete(reads.m, k)
+					}
 				}
 			}
 			reads.m[key] = last
@@ -486,37 +492,45 @@ func (k knownPulls) add(list []repowatch.Known) {
 }
 
 func (k knownPulls) fill(r *protocol.ControlSessionReport) {
+	extra := k.bySession[[2]string{r.ServerID, r.SessionID}]
+	if len(r.PullRequests) == 0 && len(extra) == 0 {
+		return
+	}
 	r.PullRequests = slices.Clone(r.PullRequests)
-	for _, p := range k.bySession[[2]string{r.ServerID, r.SessionID}] {
+	for _, p := range extra {
 		if !slices.ContainsFunc(r.PullRequests, func(have protocol.ControlSessionPullRequest) bool { return have.URL == p.URL }) {
 			r.PullRequests = append(r.PullRequests, protocol.ControlSessionPullRequest{Number: p.Number, URL: p.URL})
 		}
 	}
-	for i := range r.PullRequests {
-		p := &r.PullRequests[i]
-		known, ok := k.byURL[p.URL]
-		if !ok {
-			continue
-		}
-		p.Title, p.Draft = cmp.Or(known.Title, p.Title), known.Draft
-		if p.CheckedAt != nil && !known.ReadAt.After(*p.CheckedAt) {
-			continue
-		}
-		p.State, p.CheckedAt, p.BehindBase = cmp.Or(known.State, p.State), &known.ReadAt, known.Behind
-		if known.Mergeable != nil {
-			p.Conflict = !*known.Mergeable
-		}
-		switch {
-		case !known.ChecksKnown:
-		case len(known.Failed) > 0:
-			p.Checks, p.FailedChecks = protocol.ChecksFailed, known.Failed
-		case !known.Settled:
-			p.Checks, p.FailedChecks = protocol.ChecksPending, nil
-		case p.Checks != protocol.ChecksNone:
-			p.Checks, p.FailedChecks = protocol.ChecksPassing, nil
+	if len(k.byURL) > 0 {
+		for i := range r.PullRequests {
+			p := &r.PullRequests[i]
+			known, ok := k.byURL[p.URL]
+			if !ok {
+				continue
+			}
+			p.Title, p.Draft = cmp.Or(known.Title, p.Title), known.Draft
+			if p.CheckedAt != nil && !known.ReadAt.After(*p.CheckedAt) {
+				continue
+			}
+			p.State, p.CheckedAt, p.BehindBase = cmp.Or(known.State, p.State), &known.ReadAt, known.Behind
+			if known.Mergeable != nil {
+				p.Conflict = !*known.Mergeable
+			}
+			switch {
+			case !known.ChecksKnown:
+			case len(known.Failed) > 0:
+				p.Checks, p.FailedChecks = protocol.ChecksFailed, known.Failed
+			case !known.Settled:
+				p.Checks, p.FailedChecks = protocol.ChecksPending, nil
+			case p.Checks != protocol.ChecksNone:
+				p.Checks, p.FailedChecks = protocol.ChecksPassing, nil
+			}
 		}
 	}
-	slices.SortStableFunc(r.PullRequests, func(a, b protocol.ControlSessionPullRequest) int { return cmp.Compare(b.Number, a.Number) })
+	if len(r.PullRequests) > 1 {
+		slices.SortStableFunc(r.PullRequests, func(a, b protocol.ControlSessionPullRequest) int { return cmp.Compare(b.Number, a.Number) })
+	}
 }
 
 // digestSessions leaves out the sessions that finished long ago, and counts them.
