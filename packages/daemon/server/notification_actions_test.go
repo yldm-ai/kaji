@@ -104,6 +104,11 @@ func TestWithNotificationActionShowsTheFullOperation(t *testing.T) {
 	if n.Data["notificationId"] != "session:a1" {
 		t.Fatalf("notification data names the notification: %+v", n.Data)
 	}
+	ag.PendingPermissions[0] = protocol.SessionPermissionRequest{ID: "p2", ToolName: "mcp__files__delete_file", FilePath: "notes.md"}
+	n = withNotificationAction(protocol.BuildSessionAttentionNotification("srv", ag, protocol.AttentionPermission, ""), ag, protocol.AttentionPermission)
+	if n.Body != "Delete file · files - notes.md" {
+		t.Fatalf("the notification of an MCP tool says %q", n.Body)
+	}
 }
 
 // TestAttentionPushCarriesActionAndIsRetired checks the push a waiting session sends while no client is present: it carries the permission's action and category, and once the permission is answered a data-only dismissal for the same notification follows.
