@@ -778,7 +778,7 @@ func runGH(ctx context.Context, cwd string, args ...string) ([]byte, error) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := runForgeCommand(cmd); err != nil {
+	if err := runForgeCommand(ctx, cmd); err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = strings.TrimSpace(stdout.String())

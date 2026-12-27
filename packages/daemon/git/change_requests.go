@@ -76,7 +76,7 @@ func runGHTimeout(ctx context.Context, cwd string, timeout time.Duration, args .
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := runForgeCommand(cmd); err != nil {
+	if err := runForgeCommand(tctx, cmd); err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = err.Error()

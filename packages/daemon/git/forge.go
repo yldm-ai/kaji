@@ -3,6 +3,7 @@
 package git
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -186,8 +187,9 @@ func (s *Service) ListGitHubPRs(ctx context.Context, cwd, state string) ([]proto
 	cmd := forgeCommand(tctx, "gh", "pr", "list", "--state", state, "--limit", "30",
 		"--json", "number,title,body,state,url,isDraft,headRefName,baseRefName,author,updatedAt,statusCheckRollup")
 	cmd.Dir = cwd
-	out, err := cmd.Output()
-	if err != nil {
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+	if err := runForgeCommand(tctx, cmd); err != nil {
 		return nil, fmt.Errorf("gh pr list: %w", err)
 	}
 	var raw []struct {
@@ -205,7 +207,7 @@ func (s *Service) ListGitHubPRs(ctx context.Context, cwd, state string) ([]proto
 		} `json:"author"`
 		StatusCheckRollup ghStatusRollup `json:"statusCheckRollup"`
 	}
-	if err := json.Unmarshal(out, &raw); err != nil {
+	if err := json.Unmarshal(stdout.Bytes(), &raw); err != nil {
 		return nil, err
 	}
 	res := make([]protocol.PullRequestInfo, 0, len(raw))

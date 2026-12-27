@@ -98,11 +98,15 @@ func forgeCommand(ctx context.Context, path string, args ...string) *exec.Cmd {
 }
 
 // runForgeCommand runs cmd. ErrWaitDelay is a CLI that succeeded, while something it left in the background still holds the output.
-func runForgeCommand(cmd *exec.Cmd) error {
-	if err := cmd.Run(); !errors.Is(err, exec.ErrWaitDelay) {
-		return err
+func runForgeCommand(ctx context.Context, cmd *exec.Cmd) error {
+	err := cmd.Run()
+	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
+		return nil
 	}
-	return nil
+	if ctx.Err() != nil {
+		procgroup.KillSession(cmd)
+	}
+	return err
 }
 
 func runForgeCLIInput(ctx context.Context, cwd, bin string, stdin []byte, args ...string) (string, error) {
@@ -124,7 +128,7 @@ func runForgeCLIInput(ctx context.Context, cwd, bin string, stdin []byte, args .
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := runForgeCommand(cmd); err != nil {
+	if err := runForgeCommand(ctx, cmd); err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = strings.TrimSpace(stdout.String())

@@ -114,3 +114,30 @@ func TestForgeCommandEndsWithItsDeadline(t *testing.T) {
 		})
 	}
 }
+
+// The credential cache of git, for one, goes on after gh pr create and keeps its output open.
+func TestForgeCommandThatLeavesSomethingRunningSucceeds(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell script")
+	}
+	setDuration(t, &gitGrace, 200*time.Millisecond)
+	bin, dir := t.TempDir(), t.TempDir()
+	script := "#!/bin/sh\nsleep 20 &\ncase \"$2\" in\ncreate) echo https://github.com/acme/rocket/pull/7 ;;\nview) exit 1 ;;\n*) echo '[]' ;;\nesac\n"
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	start := time.Now()
+	if pr, err := NewService().CreatePR(t.Context(), dir, "Title", "", "", false); err != nil || pr.Number != 7 {
+		t.Errorf("the new pull request is %+v, %v", pr, err)
+	}
+	if _, err := NewService().ListGitHubIssues(t.Context(), dir, "open", 5); err != nil {
+		t.Errorf("issues: %v", err)
+	}
+	if out, err := runGH(t.Context(), dir, "pr", "list"); err != nil || strings.TrimSpace(string(out)) != "[]" {
+		t.Errorf("a list is %q, %v", out, err)
+	}
+	if took := time.Since(start); took > 15*time.Second {
+		t.Errorf("it took %s", took)
+	}
+}

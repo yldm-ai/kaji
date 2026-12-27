@@ -1573,14 +1573,15 @@ func (s *Service) CreatePR(ctx context.Context, cwd, title, body, base string, d
 	}
 	cmd := forgeCommand(ctx, "gh", args...)
 	cmd.Dir = cwd
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return nil, fmt.Errorf("gh pr create: %s", strings.TrimSpace(string(out)))
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := runForgeCommand(ctx, cmd); err != nil {
+		return nil, fmt.Errorf("gh pr create: %s", strings.TrimSpace(out.String()))
 	}
 	if pr, err := s.lookupGitHubPR(ctx, cwd); err == nil && pr != nil {
 		return pr, nil
 	}
-	m := githubPRURL.FindStringSubmatch(string(out))
+	m := githubPRURL.FindStringSubmatch(out.String())
 	if m == nil {
 		return nil, errors.New("gh reported a created pull request but returned no URL")
 	}
@@ -1636,9 +1637,10 @@ func (s *Service) ListGitHubIssues(ctx context.Context, cwd, state string, limit
 		"--json", "number,title,body,state,url,author,labels,updatedAt",
 	)
 	cmd.Dir = cwd
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return nil, fmt.Errorf("gh issue list: %s", strings.TrimSpace(string(out)))
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := runForgeCommand(tctx, cmd); err != nil {
+		return nil, fmt.Errorf("gh issue list: %s", strings.TrimSpace(out.String()))
 	}
 	var raw []struct {
 		Number    int       `json:"number"`
@@ -1654,7 +1656,7 @@ func (s *Service) ListGitHubIssues(ctx context.Context, cwd, state string, limit
 			Name string `json:"name"`
 		} `json:"labels"`
 	}
-	if err := json.Unmarshal(out, &raw); err != nil {
+	if err := json.Unmarshal(out.Bytes(), &raw); err != nil {
 		return nil, err
 	}
 	res := make([]protocol.ForgeIssue, 0, len(raw))
