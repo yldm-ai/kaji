@@ -82,6 +82,11 @@ func MobileChangesMessages(t *testing.T) {
 	})
 	app.WaitUntil(20*time.Second, idle)
 
+	// What was being written before the change is back after it went out.
+	if got := app.Find(input).Text; got != "And the cookie?" {
+		t.Fatalf("after the changed message the composer has %q", got)
+	}
+	app.Clear(input)
 	img := image.NewRGBA(image.Rect(0, 0, 900, 600))
 	draw.Draw(img, img.Bounds(), image.NewUniform(color.RGBA{0xf4, 0xf5, 0xf7, 255}), image.Point{}, draw.Src)
 	draw.Draw(img, image.Rect(60, 420, 360, 500), image.NewUniform(color.RGBA{0x25, 0x63, 0xeb, 255}), image.Point{}, draw.Src)

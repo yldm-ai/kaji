@@ -3,6 +3,7 @@
 package thread
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -64,8 +65,14 @@ func TestPhoneBackClosesTheFindBarOfAFile(t *testing.T) {
 
 // TestPhoneQuotesFromAFile selects in a file, of code and of a document, and quotes it in the next message, by its lines.
 func TestPhoneQuotesFromAFile(t *testing.T) {
-	s, host := startLive(t, nil, pushed(phoneFilesPage))
+	var shown *core.Signal[bool]
+	s, host := startLive(t, nil, pushed(func(cx *core.Scope, app *state.AppState) core.Node {
+		shown = core.NewSignal(cx, false)
+		return core.Show{When: shown.Get, Then: func(cx *core.Scope) core.Node { return phoneFilesPage(cx, app) }}
+	}))
 	host.answer(protocol.MsgFileListReq, []protocol.FileEntry{{Name: "a.go", Path: "a.go"}, {Name: "plan.md", Path: "plan.md"}})
+	shown.Set(true)
+	s.Settle()
 	open := func(name, content string) {
 		t.Helper()
 		host.answer(protocol.MsgFileReadReq, protocol.FileReadResponse{Path: name, Content: content})
@@ -73,32 +80,40 @@ func TestPhoneQuotesFromAFile(t *testing.T) {
 		s.Press("id:explorer-entry-" + name)
 		s.WaitFor("id:editor-more", 5*time.Second)
 	}
-	quoted := func(name, text string) {
-		t.Helper()
-		s.WaitFor("id:quote-selection", 3*time.Second)
-		s.Press("id:quote-selection")
-		s.WaitForGone("id:quote-selection", 3*time.Second)
-		all := s.state.PendingAttachments.GetUntracked()
-		if len(all) == 0 || !strings.HasPrefix(all[len(all)-1].Name, name) || all[len(all)-1].Data != text {
-			t.Fatalf("the message has %+v, want %q of %s", all, text, name)
-		}
-	}
-	open("a.go", "one\ntwo\nthree\n")
+	lines := []string{"alpha", "beta", "gamma", "delta", "epsilon"}
+	open("a.go", strings.Join(lines, "\n")+"\n")
 	s.WaitFor("id:code-editor", 5*time.Second)
 	if s.Exists("id:quote-selection") {
 		t.Fatal("a quote is offered while nothing is selected")
 	}
-	s.Focus("id:code-editor")
-	s.Key("down")
-	s.Key("shift+end")
-	quoted("a.go:2", "two")
+	// A finger held on a word selects it.
+	s.LongPressAt("id:code-editor >> id:editor-text", core.Point{X: 20, Y: 30})
+	at := s.quote(t)
+	if n, err := strconv.Atoi(strings.TrimPrefix(at.Name, "a.go:")); err != nil || n < 1 || n > len(lines) || at.Data != lines[n-1] {
+		t.Fatalf("quoted %q as %q", at.Data, at.Name)
+	}
 
 	s.Press("id:editor-open-files")
 	open("plan.md", "# Sign-in\n\nThe token is read once.\n")
 	line := "text:/The token is read once/"
 	s.WaitFor(line, 5*time.Second)
 	s.SelectTextRange("id:editor-markdown-text", line, 4, line, 9)
-	quoted("plan.md:3", "token")
+	if at := s.quote(t); at.Name != "plan.md:3" || at.Data != "token" {
+		t.Fatalf("quoted %q as %q", at.Data, at.Name)
+	}
+}
+
+// quote presses the button that quotes the selection and returns what the message has of it.
+func (s phoneScene) quote(t *testing.T) protocol.SessionAttachment {
+	t.Helper()
+	s.WaitFor("id:quote-selection", 3*time.Second)
+	s.Press("id:quote-selection")
+	s.WaitForGone("id:quote-selection", 3*time.Second)
+	all := s.state.PendingAttachments.GetUntracked()
+	if len(all) == 0 {
+		t.Fatal("nothing was quoted")
+	}
+	return all[len(all)-1]
 }
 
 // spoken fails unless assistive technology reads want for id, whose button is read by its label alone.
