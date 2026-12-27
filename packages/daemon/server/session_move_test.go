@@ -71,8 +71,8 @@ func newMoveFixture(t *testing.T, ctx context.Context, dstHasProject bool) moveF
 	gitT(t, f.srcRepo, "add", ".")
 	gitT(t, f.srcRepo, "commit", "--quiet", "-m", "retry failed invoices")
 
-	f.src = startTestDaemon(t, t.TempDir())
-	f.dst = startTestDaemon(t, t.TempDir())
+	f.src = startSwarmDaemon(t, t.TempDir())
+	f.dst = startSwarmDaemon(t, t.TempDir())
 	f.srcCli = dialTestClient(t, ctx, client.Options{URL: f.src.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
 	dstCli := dialTestClient(t, ctx, client.Options{URL: f.dst.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
 	if dstHasProject {
