@@ -476,8 +476,8 @@ func (l *taskLedger) get(ref string) (protocol.TaskRecord, error) {
 	return protocol.TaskRecord{}, errTaskNotFound(ref)
 }
 
-// accept records an acceptance check with the daemon that has the record, so that every copy gets it. links says whether the caller may use this daemon's links.
-func (l *taskLedger) accept(ctx context.Context, req protocol.TaskAcceptRequest, links bool) (protocol.TaskRecord, error) {
+// accept records an acceptance check with the daemon that has the record, so that every copy gets it.
+func (l *taskLedger) accept(ctx context.Context, req protocol.TaskAcceptRequest) (protocol.TaskRecord, error) {
 	if err := req.Normalize(); err != nil {
 		return protocol.TaskRecord{}, err
 	}
@@ -515,10 +515,7 @@ func (l *taskLedger) accept(ctx context.Context, req protocol.TaskAcceptRequest,
 		r.UpdatedAt = now
 		return r, l.d.store.ReplaceTaskCopy(r)
 	}
-	switch {
-	case !links:
-		return r, errors.New("recording a check for a task of another host needs the daemon.manage permission")
-	case !hosts[i].Online:
+	if !hosts[i].Online {
 		return r, fmt.Errorf("the task belongs to %s, which is offline; try again once it is back", hosts[i].Name)
 	}
 	name, offline := r.HostName, r.HostOffline
@@ -542,7 +539,7 @@ func (d *Daemon) handleTaskRPC(ctx context.Context, client *wsClient, sm protoco
 	case err != nil:
 	case sm.Type == protocol.MsgTaskListReq && d.passToControl(ctx, client, sm, protocol.MsgTaskListResp),
 		sm.Type == protocol.MsgTaskGetReq && d.passToControl(ctx, client, sm, protocol.MsgTaskGetResp),
-		sm.Type == protocol.MsgTaskAcceptReq && client.permissions().has(protocol.PermDaemonManage) && d.passToControl(ctx, client, sm, protocol.MsgTaskAcceptResp):
+		sm.Type == protocol.MsgTaskAcceptReq && d.passToControl(ctx, client, sm, protocol.MsgTaskAcceptResp):
 		return true
 	}
 	switch sm.Type {
@@ -564,7 +561,7 @@ func (d *Daemon) handleTaskRPC(ctx context.Context, client *wsClient, sm protoco
 		var req protocol.TaskAcceptRequest
 		var res protocol.TaskRecord
 		if err = cmp.Or(err, json.Unmarshal(sm.Data, &req)); err == nil {
-			res, err = d.tasks.accept(ctx, req, client.permissions().has(protocol.PermDaemonManage))
+			res, err = d.tasks.accept(ctx, req)
 		}
 		d.sendSessionReply(client, protocol.MsgTaskAcceptResp, sm.RequestID, res, err)
 	case protocol.MsgTaskSyncReq:

@@ -315,13 +315,13 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgHubAddHostReq:   reqTunnelManage,
 	protocol.MsgHubRemoveReq:    reqTunnelManage,
 	protocol.MsgHubProbeReq:     reqTunnelManage,
-	// Routes act on a linked daemon with this daemon's link credential, so they need daemon.manage.
+	// Whoever may see the hosts may use them, with the rights that they have here: the host checks those (fleet_entry.go).
 	protocol.MsgHubUpdateHostReq:       reqTunnelManage,
 	protocol.MsgHubFleetSyncReq:        reqTunnelManage,
-	protocol.MsgHubRouteOpenReq:        reqDaemonManage,
-	protocol.MsgHubRouteFrame:          reqDaemonManage,
-	protocol.MsgHubRouteCloseReq:       reqDaemonManage,
-	protocol.MsgHubRouteCallReq:        reqDaemonManage,
+	protocol.MsgHubRouteOpenReq:        reqDaemonRead,
+	protocol.MsgHubRouteFrame:          reqDaemonRead,
+	protocol.MsgHubRouteCloseReq:       reqDaemonRead,
+	protocol.MsgHubRouteCallReq:        reqDaemonRead,
 	protocol.MsgTunnelProvidersReq:     reqTunnelRead,
 	protocol.MsgTunnelExposuresReq:     reqTunnelRead,
 	protocol.MsgTunnelExposureOpenReq:  reqTunnelManage,

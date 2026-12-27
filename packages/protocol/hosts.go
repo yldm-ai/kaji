@@ -120,11 +120,15 @@ func FleetControl(members map[string]FleetMember) string {
 type FleetSync struct {
 	ServerID string        `json:"serverId"` // of the daemon that sends it
 	Members  []FleetMember `json:"members"`
+	// Others are the hosts that only the sender reaches, such as its cloud nodes. The control computer names them, so that every entry lists the same hosts.
+	Others []FleetMember `json:"others,omitempty"`
 }
 
 // HostRouteOpenRequest opens an isolated virtual session to a connected host through this daemon.
 type HostRouteOpenRequest struct {
 	HostID string `json:"hostId"`
+	// Limited says that the hello will limit the session (Envelope.Permissions), so a host that does not know such a limit is refused.
+	Limited bool `json:"limited,omitempty"`
 }
 
 // HostRouteOpenResponse identifies the opened route.

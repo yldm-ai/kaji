@@ -99,8 +99,11 @@ func (s *AppState) waysTo(host HostEntry, noLAN bool) []client.Road {
 
 // hostDialer connects to a host that has more than the one address its URL names, or whose URL needs more than a plain connection. It is nil for the others.
 func (s *AppState) hostDialer(host HostEntry, noLAN bool) func(context.Context) (relay.Transport, error) {
-	if host.Transport == HostTransportDemo {
+	switch host.Transport {
+	case HostTransportDemo:
 		return s.demoDialer(host)
+	case protocol.SessionTransportVia:
+		return s.viaDialer(host)
 	}
 	if !host.sealed() || s.onlyPairedWay(host) {
 		return s.tailnetDialer(host)
