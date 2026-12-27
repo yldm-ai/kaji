@@ -608,7 +608,7 @@ func Start(opts Options) (*Daemon, error) {
 	}); werr == nil {
 		d.watcher = w
 		d.watcher.SetBaseOf(d.storedBaseRef)
-		d.watcher.SetOnDirty(d.files.InvalidateGitStatus)
+		d.watcher.SetOnDirty(d.checkoutChanged)
 		d.watcher.SetOnTouch(func(root string) {
 			d.touchWorkspaceMirrors(root)
 			d.refreshCheckoutDiffs(root)
@@ -2970,7 +2970,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.git.SwitchBranch(ctx, req.Cwd, req.Branch, req.Create)
-		d.files.InvalidateGitStatus(req.Cwd)
+		d.checkoutChanged(req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutSwitchResp, sm.RequestID, rawJSONOKTrue, err)
 
 	case protocol.MsgCheckoutStageReq:
@@ -2980,7 +2980,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.git.Stage(ctx, req.Cwd, req.Paths)
-		d.files.InvalidateGitStatus(req.Cwd)
+		d.checkoutChanged(req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutStageResp, sm.RequestID, rawJSONOKTrue, err)
 
 	case protocol.MsgCheckoutUnstageReq:
@@ -2990,7 +2990,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.git.Unstage(ctx, req.Cwd, req.Paths)
-		d.files.InvalidateGitStatus(req.Cwd)
+		d.checkoutChanged(req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutUnstageResp, sm.RequestID, rawJSONOKTrue, err)
 
 	case protocol.MsgCheckoutDiscardReq:
@@ -3000,7 +3000,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.git.Discard(ctx, req.Cwd, req.Paths)
-		d.files.InvalidateGitStatus(req.Cwd)
+		d.checkoutChanged(req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutDiscardResp, sm.RequestID, rawJSONOKTrue, err)
 
 	case protocol.MsgCheckoutCommitReq:
@@ -3023,7 +3023,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			req.Message = msg
 		}
 		err := d.git.Commit(ctx, req.Cwd, req.Message)
-		d.files.InvalidateGitStatus(req.Cwd)
+		d.checkoutChanged(req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutCommitResp, sm.RequestID, rawJSONOKTrue, err)
 
 	case protocol.MsgCheckoutPushReq:
@@ -3054,7 +3054,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		} else {
 			err = d.git.Pull(ctx, req.Cwd)
 		}
-		d.files.InvalidateGitStatus(req.Cwd)
+		d.checkoutChanged(req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutPullResp, sm.RequestID, rawJSONOKTrue, err)
 
 	case protocol.MsgCheckoutStashReq:
@@ -3065,7 +3065,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		out, err := d.git.Stash(ctx, req.Cwd, req.Action, req.Message)
-		d.files.InvalidateGitStatus(req.Cwd)
+		d.checkoutChanged(req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutStashResp, sm.RequestID, struct {
 			Output string `json:"output"`
 		}{Output: out}, err)
