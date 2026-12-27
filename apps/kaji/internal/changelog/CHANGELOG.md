@@ -74,7 +74,6 @@
 
 ### Chat
 
-- When an agent is not signed in or cannot reach its model, the error in the chat says so and has the button that helps: sign in to that agent, or send the same message again.
 - A side chat starts with four times as much of the conversation beside it, so it can answer about more than the last turn, and text selected in a reply can be asked about in one, on the phone too. On the desktop its messages take files.
 - The model menu on Home has "Default", which leaves the model to the agent, and no longer lists the models you hid in Settings.
 - "@" in the message box finds files and folders anywhere in the workspace, where it knew only those in its top folder.
