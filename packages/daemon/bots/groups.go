@@ -295,7 +295,7 @@ func (s *Service) StopGroup(groupID string) (int, error) {
 			}
 			if ag, exists := s.deps.Sessions.Get(agID); exists &&
 				(ag.Status == protocol.SessionStatusRunning || ag.Status == protocol.SessionStatusInitializing || len(ag.PendingPermissions) > 0) {
-				if err := s.deps.Sessions.Abort(agID); err == nil {
+				if err := s.deps.Sessions.Stop(agID); err == nil {
 					stopped++
 				}
 			}
@@ -1250,7 +1250,7 @@ func (s *Service) sendGroupTurn(sessionID string, tr *groupTurnTracker) (protoco
 	}
 	if s.currentGroupRunGen(tr.groupID) != tr.runGen {
 		// The group was stopped while the prompt was on its way, too late for the stop to see the turn.
-		_ = s.deps.Sessions.Abort(sessionID)
+		_ = s.deps.Sessions.Stop(sessionID)
 		return sent, errGroupStopped
 	}
 	return sent, nil

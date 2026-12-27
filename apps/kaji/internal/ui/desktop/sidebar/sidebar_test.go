@@ -48,6 +48,11 @@ func TestDesktopWorkspaceList(t *testing.T) {
 	if !app.Exists("id:ws-row-ws-0001 >> text:feat/task-0001") || app.Exists("id:ws-branch-ws-0001") {
 		t.Error("a user title matching the branch should appear exactly once")
 	}
+	status := app.Find("id:ws-state-ws-0005").WindowFrame()
+	counts := app.Find("id:ws-line-counts-ws-0005").WindowFrame()
+	if counts.Origin.Y < status.Origin.Y+status.Size.Height || counts.Origin.X+counts.Size.Width < status.Origin.X {
+		t.Errorf("line counts %+v must sit below the time %+v", counts, status)
+	}
 	list := app.Find("id:sidebar-list").WindowFrame()
 	app.Scroll("id:sidebar-scroll", 480)
 	app.Settle()

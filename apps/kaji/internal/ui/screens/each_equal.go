@@ -143,7 +143,8 @@ func equalQueuedMessage(a, b protocol.QueuedMessage) bool {
 		a.ClientMessageID == b.ClientMessageID &&
 		companydata.EqualPtr(a.Source, b.Source) &&
 		companydata.EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes) &&
-		a.Spoken == b.Spoken
+		a.Spoken == b.Spoken &&
+		a.SentFor == b.SentFor
 }
 
 func equalLaterMessage(a, b protocol.LaterMessage) bool {
@@ -641,6 +642,7 @@ func EqualTimelineItem(a, b protocol.TimelineItem) bool {
 		companydata.EqualPtr(a.Repeat, b.Repeat) &&
 		companydata.EqualPtr(a.Limit, b.Limit) &&
 		companydata.EqualPtr(a.Retry, b.Retry) &&
+		companydata.EqualPtr(a.RemoteStop, b.RemoteStop) &&
 		a.Severity == b.Severity &&
 		a.FromProvider == b.FromProvider &&
 		a.ToProvider == b.ToProvider &&

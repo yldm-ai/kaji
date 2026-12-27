@@ -121,6 +121,10 @@ func (m *Manager) reattach(la *liveSession, host providers.SessionHost) {
 	}
 	if active != "" {
 		m.resumeTurn(la, snap, sysPrompt, env, active, host)
+		if m.stops.has(snap.ID) {
+			// The daemon ended before the stop reached the worker.
+			_ = m.Abort(snap.ID)
+		}
 	}
 	// Work that outlived its turn asks for permissions through a request of its own.
 	host.ResumeSession(m.turnRequest(la, snap, sysPrompt, env, "", m.newSink(la, snap, "")), func() { m.reattached(la) })

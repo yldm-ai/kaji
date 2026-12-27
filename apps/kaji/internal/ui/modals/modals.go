@@ -170,6 +170,10 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		out := make([]ui.Option[string], 0, len(provs))
 		for _, p := range provs {
+			// The host refuses the first message to an agent that is switched off.
+			if !p.Enabled {
+				continue
+			}
 			lbl := p.Label
 			if lbl == "" {
 				lbl = p.Provider

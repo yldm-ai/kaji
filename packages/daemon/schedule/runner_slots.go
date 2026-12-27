@@ -45,6 +45,8 @@ func (e errBusy) Error() string {
 		return fmt.Sprintf("session %s is waiting for its usage limit to reset", e.sessionID)
 	case protocol.ScheduleDeferUserActive:
 		return fmt.Sprintf("session %s was messaged within the last minute", e.sessionID)
+	case protocol.ScheduleDeferStopped:
+		return fmt.Sprintf("session %s was stopped and waits for the user", e.sessionID)
 	}
 	return fmt.Sprintf("session %s is busy with another turn", e.sessionID)
 }
@@ -131,6 +133,9 @@ func (r *Runner) busyReason(sc protocol.Schedule, manual bool) string {
 	}
 	if reason := r.sessionBusy(snap); reason != "" || manual {
 		return reason
+	}
+	if r.sessions.Stopped(snap.ID) {
+		return protocol.ScheduleDeferStopped
 	}
 	r.mu.Lock()
 	at, ok := r.userInput[snap.ID]

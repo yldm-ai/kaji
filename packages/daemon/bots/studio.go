@@ -719,7 +719,7 @@ func (r *studioRun) turn(id, prompt string, attachments ...protocol.SessionAttac
 	}
 	select {
 	case <-ctx.Done():
-		_ = m.Abort(id)
+		_ = m.Stop(id)
 		// The stopped turn cost something too, which the provider says as it ends.
 		ev := session.TurnSettled{Canceled: true}
 		select {
@@ -730,7 +730,7 @@ func (r *studioRun) turn(id, prompt string, attachments ...protocol.SessionAttac
 		_ = charge(ev)
 		return "", ctx.Err()
 	case <-r.s.stopCh:
-		_ = m.Abort(id)
+		_ = m.Stop(id)
 		return "", errors.New("studio closed")
 	case ev := <-finished:
 		if ev.Session.ID == id {

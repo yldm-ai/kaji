@@ -99,6 +99,8 @@ type liveSession struct {
 	lastTurnCanceled bool
 	// stoppedTurnID is the turn Abort was called on, and cutTurnID the latest turn that ended before it was done (see turn_end.go).
 	stoppedTurnID, cutTurnID string
+	// spokenAfterTurnID is the turn that still ended when somebody spoke to the session after its stop (see goesOnLocked in stop.go).
+	spokenAfterTurnID string
 	// abortedTurnID is the turn Abort was called on; stoppedTurnID may also be one the scheduler paused.
 	abortedTurnID string
 	// promptSpoken says how the running turn's prompt was sent, for when the daemon sends it again, as SessionSnapshot.TurnStallMinutes does.
@@ -145,6 +147,8 @@ type Manager struct {
 	listenerSnap atomic.Pointer[listenerSnapshot]
 	updates      updateOrder
 	receipts     *messageReceipts
+	stops        stoppedSessions
+	elsewhere    elsewhere
 	orch         *orchestration
 	profiles     *profiles.Manager
 	pictureDir   string
@@ -289,6 +293,9 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
 			scheduleRun:     a.Labels[protocol.LabelScheduleRun],
 			reattaching:     live,
+		}
+		if a.Labels[stoppedLabel] != "" {
+			m.stops.set(a.ID, true)
 		}
 		if !a.Archived && a.Labels[resumeOnStartupLabel] == "true" && a.Labels["kaji.bot_role"] != "studio" {
 			la.continues = &continuation{done: make(chan struct{})}
@@ -481,6 +488,10 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 	if err != nil {
 		return protocol.SessionSnapshot{}, err
 	}
+	startedBy, operation, err := m.starterOf(req)
+	if err != nil {
+		return protocol.SessionSnapshot{}, err
+	}
 	profile, err := m.applyProfile(&req)
 	if err != nil {
 		return protocol.SessionSnapshot{}, err
@@ -525,7 +536,7 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 	}
 	mode := req.Config.Mode
 	if mode == "" {
-		mode = "default"
+		mode = m.startMode(providerID, req.CallerSessionID)
 	}
 	sessionID := strings.TrimSpace(req.SessionID)
 	if sessionID == "" {
@@ -551,7 +562,7 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 		Status:          protocol.SessionStatusIdle,
 		ParentSessionID: req.Config.ParentSessionID,
 		Persistence:     req.ResumeFrom,
-		Labels:          req.Config.Labels,
+		Labels:          mergeLabels(req.Config.Labels, map[string]string{startedByLabel: startedBy, startedForLabel: operation, operationLabel: "", stoppedLabel: "", stoppedWithLabel: ""}),
 		Rules:           append([]protocol.AppliedRule(nil), req.Config.Rules...),
 		ProfileID:       profile.ID,
 		ProfileName:     profile.Name,
@@ -581,7 +592,15 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 	m.mu.Lock()
 	m.sessions[saved.ID] = la
 	m.updates.created(saved.ID)
+	// A stop from here on finds the session.
+	stopped := startedBy != "" && m.starterStopped(startedBy, operation)
 	m.mu.Unlock()
+	if stopped {
+		if err := m.Delete(saved.ID); err != nil {
+			log.Printf("session %s: remove it unused: %v", saved.ID, err)
+		}
+		return protocol.SessionSnapshot{}, errSenderStopped
+	}
 
 	// When importing/resuming a historical provider session, hydrate its full disk transcript
 	// into the session's SQLite timeline so users immediately see past messages & tool calls.
@@ -627,7 +646,7 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 	}
 
 	if strings.TrimSpace(req.Prompt) != "" {
-		if _, err := m.SendMessage(protocol.SendSessionMessageRequest{
+		if _, err := m.SendFirstPrompt(protocol.SendSessionMessageRequest{
 			SessionID:        saved.ID,
 			Text:             req.Prompt,
 			Attachments:      req.Attachments,
@@ -670,6 +689,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		}
 	}
 	limitCfg := m.limitConfig()
+	about := m.operationBehind(src)
 	defer m.beginStart()()
 
 	la.mu.Lock()
@@ -703,6 +723,10 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 			return protocol.SessionSnapshot{}, fmt.Errorf("plugin %s cannot continue the session: %s", src.Title, reason)
 		}
 	}
+	if m.stops.has(req.SessionID) && src != nil && (src.Kind == protocol.SessionMessageKindChecks || src.Kind == protocol.SessionMessageKindPolicy || src.Kind == protocol.SessionMessageKindPlugin) {
+		la.mu.Unlock()
+		return protocol.SessionSnapshot{}, ErrStopped
+	}
 	if src != nil && src.Kind == protocol.SessionMessageKindChecks && (!la.checksReadyLocked() || m.turnsHeldLocked(la) || la.limitHoldLocked(limitCfg) != nil) {
 		la.mu.Unlock()
 		return protocol.SessionSnapshot{}, errChecksNotReady
@@ -710,6 +734,13 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	if src != nil && src.Kind == protocol.SessionMessageKindPolicy && (!la.routineOnlyLocked() || m.turnsHeldLocked(la) || la.limitHoldLocked(limitCfg) != nil) {
 		la.mu.Unlock()
 		return protocol.SessionSnapshot{}, errNothingRoutine
+	}
+	if !queued {
+		if m.senderStoppedLocked(la, src, req.SentFor) {
+			la.mu.Unlock()
+			return protocol.SessionSnapshot{}, errSenderStopped
+		}
+		m.arriveLocked(la, src, req.SentFor, about)
 	}
 	la.continueGuard.observe(src)
 	held := m.turnsHeldLocked(la)
@@ -747,7 +778,8 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	}
 	// A prompt sent while a rewind is in progress waits in the queue, so it runs against the rewound session; so does one sent while a restart hold is in effect, or to a session held at its cost cap or budget until the limit is raised.
 	busy := la.rewinding || la.snap.Status == protocol.SessionStatusRunning || la.snap.Status == protocol.SessionStatusInitializing
-	if held || busy || limitHold != nil {
+	// So does whatever would start a session that the user stopped, until somebody speaks to it.
+	if held || busy || limitHold != nil || m.waitsForUserLocked(la, src, queued) {
 		if held && !busy {
 			// Only a prompt the hold kept from starting is recorded; one queued behind a running turn or a rewind is recorded when that ends under the hold (finishTurn, endRewind).
 			m.noteHeldLocked(la)
@@ -761,6 +793,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 			Source:           src,
 			TurnStallMinutes: req.TurnStallMinutes,
 			Spoken:           req.Spoken,
+			SentFor:          req.SentFor,
 		}
 		if isCompactionSource(src) {
 			// A compaction runs right after the running turn, ahead of queued prompts, and once however often it is asked for; one already running answers the request.
@@ -810,6 +843,10 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		la.backup = backupState{}
 	}
 	budgetNote, waive := la.beginTurnLimitsLocked()
+	stopNote := ""
+	if !stopped {
+		stopNote = m.takeWorkLocked(la, turnID, src, req.SentFor, about)
+	}
 	source := la.turnSourceLocked(src, queued)
 	la.beginTurnUsageLocked()
 	goalRow := la.beginGoalTurnLocked(turnID, src)
@@ -876,6 +913,9 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		// The note reaches the model only; the conversation shows the prompt as sent.
 		in.text += "\n\n" + budgetNote
 	}
+	if stopNote != "" {
+		in.text += "\n\n" + stopNote
+	}
 	userRow, err := m.store.AppendTimelineRow(snap.ID, snap.Epoch, item)
 	if err == nil {
 		m.notePromptRow(la, userRow)
@@ -919,6 +959,7 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 	if !ok {
 		return protocol.SessionSnapshot{}, fmt.Errorf("session %q not found", sessionID)
 	}
+	about := m.operationBehind(src)
 	la.steerRowMu.Lock()
 	la.mu.Lock()
 	if la.deleted || la.snap.Status != protocol.SessionStatusRunning && la.snap.Status != protocol.SessionStatusInitializing {
@@ -928,10 +969,15 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 		return m.deliverMessage(req, messageID, src)
 	}
 	defer la.steerRowMu.Unlock()
+	if m.senderStoppedLocked(la, src, req.SentFor) {
+		la.mu.Unlock()
+		return protocol.SessionSnapshot{}, errSenderStopped
+	}
 
 	m.followMessage(req, src)
 	la.snap.MoveProposal = nil
 	la.resumeProgressLocked(src, text)
+	m.arriveLocked(la, src, req.SentFor, about)
 	msg := protocol.QueuedMessage{
 		ID:               "q-" + uuid.NewString()[:8],
 		Text:             text,
@@ -941,6 +987,7 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 		Source:           src,
 		TurnStallMinutes: req.TurnStallMinutes,
 		Spoken:           req.Spoken,
+		SentFor:          req.SentFor,
 	}
 	if la.steerCh == nil || len(la.steerCh) == cap(la.steerCh) || len(req.Attachments) > 0 {
 		la.queueSteerLocked(msg)
@@ -1586,7 +1633,7 @@ func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) erro
 	default:
 	}
 	if req.Interrupt && req.Decision == protocol.PermissionDeny {
-		return m.Abort(req.SessionID)
+		return m.Stop(req.SessionID)
 	}
 	return nil
 }
@@ -1678,7 +1725,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		if stopped {
 			la.dropResumeMarkLocked()
 		}
-		if la.dispatchAfterCancel && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
+		if (la.dispatchAfterCancel || m.goesOnLocked(la, turnID)) && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
 			if held {
 				m.noteHeldLocked(la)
 			} else {
@@ -1707,7 +1754,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		if !handedOver && !stoppedLate && compactIn.autoCompactLocked(la) {
 			la.snap.QueuedMessages = append([]protocol.QueuedMessage{compactionQueued(la.snap.ID, protocol.CompactionAuto, compactIn.def.Instructions)}, la.snap.QueuedMessages...)
 		}
-		if !la.rewinding && !stoppedLate && len(la.snap.QueuedMessages) > 0 {
+		if !la.rewinding && (!stoppedLate || m.goesOnLocked(la, turnID)) && len(la.snap.QueuedMessages) > 0 {
 			if held {
 				m.noteHeldLocked(la)
 			} else {
@@ -1865,6 +1912,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			Attachments:      nextQueued.Attachments,
 			TurnStallMinutes: nextQueued.TurnStallMinutes,
 			Spoken:           nextQueued.Spoken,
+			SentFor:          nextQueued.SentFor,
 		}, nextQueued.ClientMessageID, nextQueued.Source, true)
 		delivered()
 	}
@@ -2085,6 +2133,7 @@ func (m *Manager) Delete(sessionID string) error {
 	if la, ok := m.lookup(sessionID); ok {
 		la.mu.Lock()
 		la.deleted = true
+		m.stops.set(sessionID, false)
 		// A turn that is still ending finds nothing to go on with.
 		la.snap.QueuedMessages = nil
 		pauseGoalLocked(&la.snap)

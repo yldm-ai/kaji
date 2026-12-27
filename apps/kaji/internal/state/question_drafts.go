@@ -226,6 +226,32 @@ func (s *AppState) updateQuestionAnswer(q protocol.SessionQuestionRequest, edit 
 	})
 }
 
+// pickedOptions are the picks of item in picked, which joins those of a multiple choice with commas. An option's own label may have a comma too, so the longest label that fits is taken.
+func pickedOptions(item protocol.SessionQuestionItem, picked string) []string {
+	if !item.MultiSelect {
+		return []string{picked}
+	}
+	var parts []string
+	for picked != "" {
+		part, _, _ := strings.Cut(picked, ", ")
+		for _, o := range item.Options {
+			if len(o.Label) > len(part) && (picked == o.Label || strings.HasPrefix(picked, o.Label+", ")) {
+				part = o.Label
+			}
+		}
+		picked = strings.TrimPrefix(picked[len(part):], ", ")
+		if part = strings.TrimSpace(part); part != "" {
+			parts = append(parts, part)
+		}
+	}
+	return parts
+}
+
+// OptionPicked reports whether option label of item is among its picks in picked, the item's entry in QuestionAnswer.Picked.
+func OptionPicked(item protocol.SessionQuestionItem, picked, label string) bool {
+	return slices.Contains(pickedOptions(item, picked), label)
+}
+
 // PickQuestionOption picks option label of q's question index: a single choice replaces the pick and moves the digit keys on to the next question, a multiple choice toggles it.
 func (s *AppState) PickQuestionOption(q protocol.SessionQuestionRequest, index int, label string) {
 	if index < 0 || index >= len(q.Questions) {
@@ -242,18 +268,10 @@ func (s *AppState) PickQuestionOption(q protocol.SessionQuestionRequest, index i
 			}
 			return
 		}
-		var parts []string
-		found := false
-		for _, p := range strings.Split(a.Picked[key], ", ") {
-			switch p = strings.TrimSpace(p); {
-			case p == "":
-			case p == label:
-				found = true
-			default:
-				parts = append(parts, p)
-			}
-		}
-		if !found {
+		parts := pickedOptions(item, a.Picked[key])
+		if i := slices.Index(parts, label); i >= 0 {
+			parts = slices.Delete(parts, i, i+1)
+		} else {
 			parts = append(parts, label)
 		}
 		a.Picked[key] = strings.Join(parts, ", ")
