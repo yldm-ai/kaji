@@ -7289,6 +7289,24 @@ remoteDesktopSwitchApp:
   message: "Switch app"
 remoteDesktopSearch:
   message: "Search"
+remoteDesktopWindows:
+  message: "Show all windows"
+  description: "A key of the remote desktop: Mission Control on a Mac, Task View on Windows."
+remoteDesktopScreenshot:
+  message: "Take a screenshot"
+  description: "A key of the remote desktop that takes a picture on the other computer."
+remoteDesktopCloseWindow:
+  message: "Close the window"
+  description: "A key of the remote desktop."
+remoteDesktopLock:
+  message: "Lock the computer"
+  description: "A key of the remote desktop."
+remoteDesktopSpeak:
+  message: "Speak"
+  description: "A button of the remote desktop: what is said is typed on the other computer."
+remoteDesktopSpeakEnd:
+  message: "Type what was said"
+  description: "The same button while it listens."
 remoteDesktopDismiss:
   message: "Dismiss"
 remoteDesktopConnecting:

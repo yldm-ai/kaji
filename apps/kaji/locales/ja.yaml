@@ -7111,6 +7111,18 @@ remoteDesktopSwitchApp:
   message: "アプリを切り替える"
 remoteDesktopSearch:
   message: "検索"
+remoteDesktopWindows:
+  message: "すべてのウインドウを表示"
+remoteDesktopScreenshot:
+  message: "スクリーンショットを撮る"
+remoteDesktopCloseWindow:
+  message: "ウインドウを閉じる"
+remoteDesktopLock:
+  message: "コンピュータをロック"
+remoteDesktopSpeak:
+  message: "音声で入力"
+remoteDesktopSpeakEnd:
+  message: "話した内容を入力"
 remoteDesktopDismiss:
   message: "閉じる"
 remoteDesktopConnecting:

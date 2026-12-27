@@ -7111,6 +7111,18 @@ remoteDesktopSwitchApp:
   message: "切换应用"
 remoteDesktopSearch:
   message: "搜索"
+remoteDesktopWindows:
+  message: "显示所有窗口"
+remoteDesktopScreenshot:
+  message: "截屏"
+remoteDesktopCloseWindow:
+  message: "关闭窗口"
+remoteDesktopLock:
+  message: "锁定电脑"
+remoteDesktopSpeak:
+  message: "语音输入"
+remoteDesktopSpeakEnd:
+  message: "输入所说的内容"
 remoteDesktopDismiss:
   message: "关闭提示"
 remoteDesktopConnecting:

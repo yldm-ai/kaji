@@ -4646,6 +4646,12 @@ const (
 	textRemoteDesktopSelectAll
 	textRemoteDesktopSwitchApp
 	textRemoteDesktopSearch
+	textRemoteDesktopWindows
+	textRemoteDesktopScreenshot
+	textRemoteDesktopCloseWindow
+	textRemoteDesktopLock
+	textRemoteDesktopSpeak
+	textRemoteDesktopSpeakEnd
 	textRemoteDesktopDismiss
 	textRemoteDesktopConnecting
 	textRemoteDesktopReconnecting
@@ -8925,6 +8931,12 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopSelectAll",
 	"remoteDesktopSwitchApp",
 	"remoteDesktopSearch",
+	"remoteDesktopWindows",
+	"remoteDesktopScreenshot",
+	"remoteDesktopCloseWindow",
+	"remoteDesktopLock",
+	"remoteDesktopSpeak",
+	"remoteDesktopSpeakEnd",
 	"remoteDesktopDismiss",
 	"remoteDesktopConnecting",
 	"remoteDesktopReconnecting",
@@ -13202,6 +13214,12 @@ Paste
 Select all
 Switch app
 Search
+Show all windows
+Take a screenshot
+Close the window
+Lock the computer
+Speak
+Type what was said
 Dismiss
 Connecting…
 Reconnecting…
@@ -17479,6 +17497,12 @@ Kaji が起動したものではないため、ほかで使用中かもしれま
 すべて選択
 アプリを切り替える
 検索
+すべてのウインドウを表示
+スクリーンショットを撮る
+ウインドウを閉じる
+コンピュータをロック
+音声で入力
+話した内容を入力
 閉じる
 接続中…
 再接続中…
@@ -21756,6 +21780,12 @@ Webhook 地址
 全选
 切换应用
 搜索
+显示所有窗口
+截屏
+关闭窗口
+锁定电脑
+语音输入
+输入所说的内容
 关闭提示
 正在连接…
 正在重新连接…
@@ -77585,6 +77615,64 @@ func RemoteDesktopSearch(cx *core.Scope) string { return textFor(cx, textRemoteD
 
 // RemoteDesktopSearch is the package's RemoteDesktopSearch in the language of msgs.
 func (msgs Messages) RemoteDesktopSearch() string { return msgs.text(textRemoteDesktopSearch) }
+
+// RemoteDesktopWindows says "Show all windows"
+// in the language the app shows under cx.
+//
+// A key of the remote desktop: Mission Control on a Mac, Task View on Windows.
+func RemoteDesktopWindows(cx *core.Scope) string { return textFor(cx, textRemoteDesktopWindows) }
+
+// RemoteDesktopWindows is the package's RemoteDesktopWindows in the language of msgs.
+func (msgs Messages) RemoteDesktopWindows() string { return msgs.text(textRemoteDesktopWindows) }
+
+// RemoteDesktopScreenshot says "Take a screenshot"
+// in the language the app shows under cx.
+//
+// A key of the remote desktop that takes a picture on the other computer.
+func RemoteDesktopScreenshot(cx *core.Scope) string { return textFor(cx, textRemoteDesktopScreenshot) }
+
+// RemoteDesktopScreenshot is the package's RemoteDesktopScreenshot in the language of msgs.
+func (msgs Messages) RemoteDesktopScreenshot() string { return msgs.text(textRemoteDesktopScreenshot) }
+
+// RemoteDesktopCloseWindow says "Close the window"
+// in the language the app shows under cx.
+//
+// A key of the remote desktop.
+func RemoteDesktopCloseWindow(cx *core.Scope) string {
+	return textFor(cx, textRemoteDesktopCloseWindow)
+}
+
+// RemoteDesktopCloseWindow is the package's RemoteDesktopCloseWindow in the language of msgs.
+func (msgs Messages) RemoteDesktopCloseWindow() string {
+	return msgs.text(textRemoteDesktopCloseWindow)
+}
+
+// RemoteDesktopLock says "Lock the computer"
+// in the language the app shows under cx.
+//
+// A key of the remote desktop.
+func RemoteDesktopLock(cx *core.Scope) string { return textFor(cx, textRemoteDesktopLock) }
+
+// RemoteDesktopLock is the package's RemoteDesktopLock in the language of msgs.
+func (msgs Messages) RemoteDesktopLock() string { return msgs.text(textRemoteDesktopLock) }
+
+// RemoteDesktopSpeak says "Speak"
+// in the language the app shows under cx.
+//
+// A button of the remote desktop: what is said is typed on the other computer.
+func RemoteDesktopSpeak(cx *core.Scope) string { return textFor(cx, textRemoteDesktopSpeak) }
+
+// RemoteDesktopSpeak is the package's RemoteDesktopSpeak in the language of msgs.
+func (msgs Messages) RemoteDesktopSpeak() string { return msgs.text(textRemoteDesktopSpeak) }
+
+// RemoteDesktopSpeakEnd says "Type what was said"
+// in the language the app shows under cx.
+//
+// The same button while it listens.
+func RemoteDesktopSpeakEnd(cx *core.Scope) string { return textFor(cx, textRemoteDesktopSpeakEnd) }
+
+// RemoteDesktopSpeakEnd is the package's RemoteDesktopSpeakEnd in the language of msgs.
+func (msgs Messages) RemoteDesktopSpeakEnd() string { return msgs.text(textRemoteDesktopSpeakEnd) }
 
 // RemoteDesktopDismiss says "Dismiss"
 // in the language the app shows under cx.
