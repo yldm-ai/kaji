@@ -158,6 +158,7 @@ func TestCLIAddsAnotherModelService(t *testing.T) {
 		t.Errorf("the new service shows %q", out)
 	}
 	runCLICapture(t, d.Addr(), "provider", "add-model", "kaji-at-home", "hidden", "--name", "Hidden one")
+	runCLICapture(t, d.Addr(), "provider", "refresh", "kaji-at-home")
 	if out := runCLICapture(t, d.Addr(), "provider", "models", "kaji-at-home", "--thinking"); !strings.Contains(out, "Hidden one") || !strings.Contains(out, "local") || !strings.Contains(out, "high") {
 		t.Errorf("the models are %q", out)
 	}
