@@ -4,6 +4,7 @@ package state
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -14,32 +15,36 @@ func TestHeldMessage(t *testing.T) {
 	for _, tt := range []struct {
 		name  string
 		end   func(s *AppState)
-		draft string
-		sent  int
+		words string
+		edit  bool
 	}{
-		{name: "sent", end: func(s *AppState) { s.Talk.Release(s.Scope, false) }, draft: "Draft run the tests", sent: 1},
-		{name: "edited", end: func(s *AppState) { s.Talk.Release(s.Scope, true) }, draft: "Draft run the tests"},
-		{name: "canceled", end: func(s *AppState) { s.Talk.Cancel() }, draft: "Draft"},
-		{name: "composer closed", end: (*AppState).EndDictation, draft: "Draft"},
+		{name: "sent", end: func(s *AppState) { s.Talk.Release(s.Scope, false) }, words: "run the tests"},
+		{name: "edited", end: func(s *AppState) { s.Talk.Release(s.Scope, true) }, words: "run the tests", edit: true},
+		{name: "canceled", end: func(s *AppState) { s.Talk.Cancel() }},
+		{name: "composer closed", end: (*AppState).EndDictation},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			app, s := startDictationApp(t)
 			s.VoiceModeEnabled.Set(true)
-			sent := 0
-			if !s.Talk.Begin(s.Scope, func() { sent++ }) || s.Talk.Begin(s.Scope, nil) {
+			var got string
+			taken, edit := 0, false
+			if !s.Talk.Begin(s.Scope, func(words string, e bool) { got, edit = words, e; taken++ }) || s.Talk.Begin(s.Scope, nil) {
 				t.Fatal("it does not listen once")
 			}
 			app.Settle()
 			app.HearSpeech("run the", false)
 			app.Settle()
-			if got, words := s.ComposerDraft.GetUntracked(), s.Talk.Words.GetUntracked(); got != "Draft" || words != "run the" {
-				t.Fatalf("while the microphone is held the draft is %q and the words are %q", got, words)
+			if words := s.Talk.Words.GetUntracked(); words != "run the" {
+				t.Fatalf("while the microphone is held the words are %q", words)
 			}
 			app.HearSpeech("run the tests", false)
 			tt.end(s)
 			app.Settle()
-			if got := s.ComposerDraft.GetUntracked(); got != tt.draft || sent != tt.sent {
-				t.Errorf("the draft is %q and was sent %d times, want %q and %d", got, sent, tt.draft, tt.sent)
+			if got != tt.words || edit != tt.edit || taken > 1 {
+				t.Errorf("%q was handed over %d times, to edit %v, want %q and %v", got, taken, edit, tt.words, tt.edit)
+			}
+			if draft := s.ComposerDraft.GetUntracked(); draft != "Draft" {
+				t.Errorf("the draft became %q", draft)
 			}
 			if s.Talk.Phase.GetUntracked() != "" || s.VoiceRecording.GetUntracked() || app.Speech != nil {
 				t.Error("the microphone is still on")
@@ -51,45 +56,45 @@ func TestHeldMessage(t *testing.T) {
 // TestHeldMessageGoesOnListening has the engine stop by itself while the microphone is held.
 func TestHeldMessageGoesOnListening(t *testing.T) {
 	app, s := startDictationApp(t)
-	sent := 0
-	s.Talk.Begin(s.Scope, func() { sent++ })
+	var got []string
+	s.Talk.Begin(s.Scope, func(words string, _ bool) { got = append(got, words) })
 	app.Settle()
 	app.HearSpeech("run the tests", true)
 	app.Settle()
-	if app.Speech == nil || s.Talk.Phase.GetUntracked() != TalkHeld || sent != 0 {
-		t.Fatalf("listening %v, phase %q, sent %d", app.Speech != nil, s.Talk.Phase.GetUntracked(), sent)
+	if app.Speech == nil || s.Talk.Phase.GetUntracked() != TalkHeld || len(got) != 0 {
+		t.Fatalf("listening %v, phase %q, handed over %q", app.Speech != nil, s.Talk.Phase.GetUntracked(), got)
 	}
 	app.HearSpeech("and commit", false)
 	s.Talk.Release(s.Scope, false)
 	app.Settle()
-	if got := s.ComposerDraft.GetUntracked(); got != "Draft run the tests and commit" || sent != 1 {
-		t.Fatalf("sent %q %d times", got, sent)
+	if !slices.Equal(got, []string{"run the tests and commit"}) {
+		t.Fatalf("handed over %q", got)
 	}
 }
 
-// TestHeldMessageFromTheHost takes the last words from the daemon after the microphone was let go. One it could not finish waits in the draft.
+// TestHeldMessageFromTheHost takes the last words from the daemon after the microphone was let go. One it could not finish is to be edited.
 func TestHeldMessageFromTheHost(t *testing.T) {
 	for _, tt := range []struct {
 		name  string
 		err   error
-		draft string
-		sent  int
+		words string
 	}{
-		{name: "sent", draft: "Draft run the tests", sent: 1},
-		{name: "broke off", err: errors.New("lost"), draft: "Draft run the"},
+		{name: "sent", words: "run the tests"},
+		{name: "broke off", err: errors.New("lost"), words: "run the"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			app, s := startDictationApp(t)
-			sent := 0
+			var got string
+			var edit bool
 			s.Talk.Phase.Set(TalkHeld)
-			s.Talk.send = func() { sent++ }
+			s.Talk.take = func(words string, e bool) { got, edit = words, e }
 			draft := s.newDictationDraft()
 			s.partialTranscript(draft, "run the")
 			s.Talk.Phase.Set(TalkEnding)
 			s.finishTranscript(draft, "run the tests", tt.err)
 			app.Settle()
-			if got := s.ComposerDraft.GetUntracked(); got != tt.draft || sent != tt.sent || s.Talk.Phase.GetUntracked() != "" {
-				t.Fatalf("the draft is %q and was sent %d times, want %q and %d", got, sent, tt.draft, tt.sent)
+			if got != tt.words || edit != (tt.err != nil) || s.Talk.Phase.GetUntracked() != "" {
+				t.Fatalf("handed over %q, to edit %v, want %q", got, edit, tt.words)
 			}
 		})
 	}
@@ -100,7 +105,7 @@ func TestHeldMessageWithoutARecognizer(t *testing.T) {
 	app, s := startDictationApp(t)
 	app.SetEnvironment(core.Environment{Idiom: core.IdiomPhone})
 	app.Settle()
-	if s.Talk.Begin(s.Scope, func() { t.Error("sent") }) {
+	if s.Talk.Begin(s.Scope, func(string, bool) { t.Error("handed over") }) {
 		t.Fatal("it says that it listens")
 	}
 	if s.Talk.Phase.GetUntracked() != "" {

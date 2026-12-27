@@ -17,30 +17,30 @@ const (
 // errNoRecognizer ends a message that nothing recognizes, which the user has been told.
 var errNoRecognizer = errors.New("nothing recognizes speech")
 
-// HoldTalk is a message said while the microphone is held. Its words stay out of the draft until the user lets go. Then they are sent, go into the draft to be edited, or are dropped. It listens with the engine dictation uses.
+// HoldTalk is something said while the microphone is held. Its words stay out of the draft until the user lets go, and then whoever began it takes them, or they are dropped. It listens with the engine dictation uses.
 type HoldTalk struct {
 	app *AppState
 	// Phase is TalkHeld or TalkEnding, "" while nobody talks, and Words what was heard so far.
 	Phase, Words *core.Signal[string]
 	// said is what recordings heard that ended while the microphone was still held.
 	said string
-	// edit keeps the words in the draft, as the user asked or because the recognition broke off.
+	// edit says that the words are not to go as they are, as the user asked or because the recognition broke off.
 	edit bool
-	send func()
+	take func(words string, edit bool)
 }
 
 func newHoldTalk(cx *core.Scope, app *AppState) *HoldTalk {
 	return &HoldTalk{app: app, Phase: core.NewSignal(cx, ""), Words: core.NewSignal(cx, "")}
 }
 
-// Begin listens until Release or Cancel and reports whether it does. send sends the draft once the words are in it. A held message ends a voice conversation that still has the microphone's mode.
-func (t *HoldTalk) Begin(cx *core.Scope, send func()) bool {
+// Begin listens until Release or Cancel and reports whether it does. take gets the words, if any were heard, and whether the user wants to edit them first. The microphone leaves the mode of a voice conversation for it.
+func (t *HoldTalk) Begin(cx *core.Scope, take func(words string, edit bool)) bool {
 	s := t.app
 	if t.Phase.GetUntracked() != "" || s.VoiceRecording.GetUntracked() {
 		return false
 	}
 	s.VoiceModeEnabled.Set(false)
-	t.said, t.edit, t.send = "", false, send
+	t.said, t.edit, t.take = "", false, take
 	t.Words.Set("")
 	t.Phase.Set(TalkHeld)
 	s.ToggleVoiceDictation(cx)
@@ -51,7 +51,7 @@ func (t *HoldTalk) Begin(cx *core.Scope, send func()) bool {
 	return true
 }
 
-// Release ends the message: it is sent once its last words are recognized, or waits in the draft with edit.
+// Release lets go of the microphone. The words are handed over once the last of them are recognized.
 func (t *HoldTalk) Release(cx *core.Scope, edit bool) {
 	if t.Phase.GetUntracked() != TalkHeld {
 		return
@@ -65,7 +65,7 @@ func (t *HoldTalk) Release(cx *core.Scope, edit bool) {
 	t.finish()
 }
 
-// Cancel drops the message.
+// Cancel drops what was said.
 func (t *HoldTalk) Cancel() {
 	if t.Phase.GetUntracked() != "" {
 		t.app.cancelRecording()
@@ -73,7 +73,7 @@ func (t *HoldTalk) Cancel() {
 }
 
 func (t *HoldTalk) reset() {
-	t.said, t.send = "", nil
+	t.said, t.take = "", nil
 	t.Phase.Set("")
 	t.Words.Set("")
 }
@@ -105,17 +105,16 @@ func (t *HoldTalk) ended(err error) {
 	}
 }
 
-// finish puts the words behind the draft and sends it, or hands it the keyboard.
+// finish hands the words over.
 func (t *HoldTalk) finish() {
-	words, edit, send := strings.TrimSpace(t.Words.GetUntracked()), t.edit, t.send
+	words, edit, take := strings.TrimSpace(t.Words.GetUntracked()), t.edit, t.take
 	t.reset()
-	if words == "" {
-		return
+	if words != "" && take != nil {
+		take(words, edit)
 	}
-	t.app.UpdateComposerDraft(joinDictated(t.app.ComposerDraft.GetUntracked(), words))
-	if edit || send == nil {
-		t.app.Shell.FocusComposer.Set(true)
-		return
-	}
-	send()
+}
+
+// AppendDictated puts words behind the draft of the composer on screen.
+func (s *AppState) AppendDictated(words string) {
+	s.UpdateComposerDraft(joinDictated(s.ComposerDraft.GetUntracked(), words))
 }

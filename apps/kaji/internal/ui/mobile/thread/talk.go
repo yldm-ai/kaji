@@ -26,14 +26,16 @@ const talkReach core.Points = 14
 // talk starts a held message, unless something else has the microphone.
 func (c *phoneComposer) talk(cx *core.Scope) {
 	c.zone.Set(talkSend)
-	send := func() {
-		if core.Untracked(cx, c.holds) {
-			c.editor.Focus()
+	app := c.t.App
+	take := func(words string, edit bool) {
+		app.AppendDictated(words)
+		if edit || core.Untracked(cx, c.holds) {
+			app.Shell.FocusComposer.Set(true)
 			return
 		}
 		c.send(cx)
 	}
-	if c.t.App.Talk.Begin(cx, send) {
+	if app.Talk.Begin(cx, take) {
 		cx.PlayHaptic(core.HapticMedium)
 	}
 }
