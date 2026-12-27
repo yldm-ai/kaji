@@ -369,6 +369,7 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 				OnPress: func() {
 					cx.PickFiles(core.PickFilesOptions{Multiple: true, Title: locales.ComposerAttach(cx)}, func(files []core.File, err error) {
 						if err != nil {
+							app.NotifyError(err.Error())
 							return
 						}
 						for _, f := range files {

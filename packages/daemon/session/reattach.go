@@ -3,6 +3,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -106,6 +107,8 @@ func (m *Manager) reattach(la *liveSession, host providers.SessionHost) {
 	sysPrompt := la.systemPrompt
 	env := la.env
 	la.mu.Unlock()
+	// What the agent asks for is answered by the mode it works in and the one the session has now (see requestPermission).
+	snap.Mode = cmp.Or(host.ModeOf(snap.ID), snap.Mode)
 	turns, _ := host.LiveTurns(snap.ID)
 	active := ""
 	for _, t := range turns {
@@ -165,7 +168,7 @@ func (m *Manager) resumeTurn(la *liveSession, snap protocol.SessionSnapshot, sys
 			}
 		}
 	}
-	m.watchTurn(la, snap.ID, turnID, nil)
+	m.watchTurn(la, snap.ID, turnID, snap.TurnStallMinutes)
 	m.watchTurnLimits(la, snap, turnID, "", m.limitConfig())
 	steerCh, stopSteering := m.openSteering(la, snap.Provider, rows)
 	req.SteerCh = steerCh

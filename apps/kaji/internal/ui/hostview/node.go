@@ -220,7 +220,7 @@ func PlacementWords(cx *core.Scope, p protocol.PlacementHost) string {
 		return locales.PlacementNotLinked(cx)
 	case protocol.PlacementOutdated:
 		return locales.PlacementOutdated(cx)
-	case protocol.PlacementOff:
+	case protocol.PlacementOff, protocol.PlacementControlOnly:
 		return locales.PlacementOff(cx)
 	case protocol.PlacementDraining:
 		return locales.PlacementRestarting(cx)

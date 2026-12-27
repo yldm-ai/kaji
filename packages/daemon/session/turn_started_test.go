@@ -46,6 +46,7 @@ func (h survivingTurn) Wrap(p providers.Provider, _ providers.Adapter) providers
 func (h survivingTurn) LiveTurns(string) ([]providers.LiveTurn, bool) {
 	return []providers.LiveTurn{{ID: h.turnID}}, true
 }
+func (h survivingTurn) ModeOf(string) string                                  { return "" }
 func (h survivingTurn) HoldsTurn(_, turnID string) bool                       { return turnID == h.turnID }
 func (h survivingTurn) ResumeSession(_ providers.TurnRequest, drained func()) { drained() }
 func (h survivingTurn) ResumeTurn(context.Context, providers.TurnRequest, providers.EventSink) (providers.TurnResult, error) {

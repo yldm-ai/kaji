@@ -111,6 +111,7 @@ var SettingsIndex = []SettingEntry{
 	{"general.language", SettingsGeneral, locales.Messages.Language, []string{"locale", "english", "chinese", "japanese"}},
 	{"general.translate-replies", SettingsGeneral, locales.Messages.SettingsTranslateReplies, []string{"language", "translation", "translate", "automatic"}},
 	{"general.enter-to-send", SettingsGeneral, locales.Messages.SettingsEnterToSend, []string{"return", "newline", "composer"}},
+	{"general.browser-search", SettingsGeneral, locales.Messages.SettingsBrowserSearch, []string{"browser", "address bar", "google", "bing", "duckduckgo", "brave", "baidu"}},
 	{"general.launch-at-login", SettingsGeneral, locales.Messages.SettingsLaunchAtLogin, []string{"login item", "startup", "autostart", "boot"}},
 	{"general.start-hidden", SettingsGeneral, locales.Messages.SettingsStartHidden, []string{"login item", "startup", "autostart", "background", "tray", "minimized", "hidden"}},
 	{"general.terminal-hooks", SettingsGeneral, locales.Messages.SettingsTerminalHooks, []string{"claude code", "codex", "opencode", "terminal"}},
@@ -131,6 +132,7 @@ var SettingsIndex = []SettingEntry{
 	{"appearance.plugin-theme", SettingsAppearance, locales.Messages.PluginsColorTheme, []string{"theme", "plugin"}},
 	{"appearance.interface-size", SettingsAppearance, locales.Messages.SettingsInterfaceSize, []string{"font", "zoom", "size"}},
 	{"appearance.code-size", SettingsAppearance, locales.Messages.SettingsCodeSize, []string{"font", "editor", "size"}},
+	{"appearance.interface-font", SettingsAppearance, locales.Messages.SettingsInterfaceFont, []string{"font", "family", "typeface"}},
 	{"appearance.code-font", SettingsAppearance, locales.Messages.SettingsCodeFont, []string{"font", "family", "editor", "monospace"}},
 	{"appearance.chat-width", SettingsAppearance, locales.Messages.SettingsChatWidth, []string{"chat", "conversation", "wide", "width"}},
 	{"appearance.desktop-pet", SettingsAppearance, locales.Messages.PetTitle, []string{"companion", "character", "mascot", "floating"}},
@@ -297,6 +299,7 @@ var SettingsIndex = []SettingEntry{
 	{"about.version", SettingsAbout, locales.Messages.SettingsVersion, []string{"version", "build"}},
 	{"about.local-update", SettingsAbout, locales.Messages.LocalUpdate, []string{"upgrade", "rollback", "build", "source", "本地更新", "构建", "回退"}},
 	{"about.whats-new", SettingsAbout, locales.Messages.ShellWhatsNew, []string{"changelog", "release notes"}},
+	{"about.report", SettingsAbout, locales.Messages.ReportProblem, []string{"bug", "issue", "feedback", "github", "support"}},
 	{"about.onboarding", SettingsAbout, func(m locales.Messages) string { return m.ShellOnboardWelcome(core.App().Name) }, []string{"onboarding", "tour"}},
 	{"about.licenses", SettingsAbout, locales.Messages.SettingsLicenses, []string{"license", "open source", "notices"}},
 }

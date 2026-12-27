@@ -20,6 +20,8 @@ func TimelineErrorText(cx *core.Scope, app *state.AppState, item protocol.Timeli
 		return locales.SessionTurnRepeated(cx)
 	case item.ErrorCode == protocol.ErrorCodeTurnServiceAway:
 		return locales.TurnServiceAway(cx)
+	case item.ErrorCode == protocol.ErrorCodeTurnFolderHeld:
+		return locales.TurnFolderHeld(cx)
 	case aboutAgent(item):
 		agent := item.FromProvider
 		if p := app.ProviderByID(agent); p != nil {
@@ -46,7 +48,7 @@ func TimelineErrorDetail(cx *core.Scope, item protocol.TimelineItem) string {
 		return locales.SessionTurnStalledTools(cx, strings.Join(tools, ", "))
 	case item.ErrorCode == protocol.ErrorCodeTurnRepeated && item.Repeat != nil:
 		return locales.SessionTurnRepeatedCall(cx, protocol.ToolLabel(item.Repeat.Tool), strconv.Itoa(item.Repeat.Calls))
-	case item.ErrorCode == protocol.ErrorCodeTurnServiceAway, aboutAgent(item):
+	case item.ErrorCode == protocol.ErrorCodeTurnServiceAway, item.ErrorCode == protocol.ErrorCodeTurnFolderHeld, aboutAgent(item):
 		return item.Text
 	}
 	return ""

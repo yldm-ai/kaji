@@ -14,7 +14,7 @@ import (
 
 // AttentionInboxSnooze drives the sidebar grouped by status: unread finishes under Ready, snoozing from the row menu and the custom dialog into the collapsed Snoozed group, Done opening the next row that waits on the user, and the quiet all-clear state of Needs you.
 func AttentionInboxSnooze(t *testing.T) {
-	app, d := fixture.StartTestApp(t, 1280, 820)
+	app, d := fixture.StartTestApp(t, 1280, 820, fixture.ByStatus())
 	cl := fixture.DialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

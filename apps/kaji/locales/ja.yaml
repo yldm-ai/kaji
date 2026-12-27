@@ -438,6 +438,8 @@ sessionTurnRepeatedCall:
   message: "{tool} が同じ入力と結果で {calls} 回続けて実行されました"
 turnServiceAway:
   message: "モデルに接続できませんでした。"
+turnFolderHeld:
+  message: "プロジェクトのフォルダーを開けませんでした。コンピューターに Kaji のアクセス許可を求める画面が出ていれば、そこで答えてからもう一度お試しください。"
 turnSignIn:
   message: "{agent} にサインインしていないか、キーが拒否されました。"
 turnNoCredit:
@@ -796,6 +798,16 @@ browserMobileToggle:
   message: モバイル表示
 browserUrlPlaceholder:
   message: URL を入力 (例 http://localhost:3000)
+browserSearchPlaceholder:
+  message: "検索または URL を入力"
+settingsBrowserSearch:
+  message: "アドレスバーから検索"
+settingsBrowserSearchOff:
+  message: "オフ"
+settingsBrowserSearchOwn:
+  message: "自分のサービス"
+settingsBrowserSearchAddress:
+  message: "アドレス"
 browserGo:
   message: 移動
 scriptsRun:
@@ -918,6 +930,8 @@ settingsInterfaceSize:
   message: インターフェースサイズ
 settingsCodeSize:
   message: コードサイズ
+settingsInterfaceFont:
+  message: "インターフェイスのフォント"
 settingsCodeFont:
   message: コードフォント
 settingsChatWidth:
@@ -4275,6 +4289,12 @@ remoteStopWaiting:
   message: "「{name}」は {host} でまだ実行中です。接続でき次第、停止します。"
 remoteStopStopped:
   message: "{host} の「{name}」を停止しました。"
+chatAnswerAllowed:
+  message: "{who} が {service} で一度だけ許可しました: {subject}"
+chatAnswerDenied:
+  message: "{who} が {service} で拒否しました: {subject}"
+chatAnswerAnswered:
+  message: "{who} が {service} で回答しました: {subject} {answer}"
 remoteStopLeft:
   message: "{host} の「{name}」は別の作業を受けているため、停止しませんでした。"
 remoteStopOff:
@@ -6512,6 +6532,12 @@ botsWhoCanAskEmpty:
   message: あなただけがこのボットに質問できます。
 botsWhoCanAskAdd:
   message: 許可を追加
+botsChatEdit:
+  message: 編集
+botsChatPrompt:
+  message: このチャットへの指示
+botsMayDecide:
+  message: チャットで承認できる
 botsKeepOnlyMe:
   message: 自分のみに制限
 botsGroupMembers:
@@ -6833,6 +6859,12 @@ menuCut:
   message: 切り取り
 menuPaste:
   message: ペースト
+menuHelp:
+  message: ヘルプ
+reportProblem:
+  message: 問題を報告
+reportProblemOpen:
+  message: GitHub を開く
 menuView:
   message: 表示
 menuToggleFullScreen:

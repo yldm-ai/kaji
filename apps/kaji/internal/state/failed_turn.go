@@ -8,10 +8,15 @@ import (
 
 // FailedTurnRepair is the page that gets somebody past a failed turn's error, whose text is reason, "" when none does. A daemon that named the kind of the failure decides over the words.
 func FailedTurnRepair(item protocol.TimelineItem, reason string) string {
-	if item.ErrorCode == protocol.ErrorCodeTurnServiceAway {
+	if MayWorkAgain(item) {
 		return ""
 	}
 	return RepairSetting(reason, "")
+}
+
+// MayWorkAgain reports whether the turn that failed with item only waits for something outside Kaji, so that its message can be sent again as it is.
+func MayWorkAgain(item protocol.TimelineItem) bool {
+	return item.ErrorCode == protocol.ErrorCodeTurnServiceAway || item.ErrorCode == protocol.ErrorCodeTurnFolderHeld
 }
 
 // OpenProviderDetails shows the details of the agent id in Settings, where it signs in.

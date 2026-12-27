@@ -3,6 +3,7 @@ package browsertools
 import (
 	"encoding/json"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -225,6 +226,46 @@ func summarizeSuccess(r *protocol.BrowserAutomationResult) string {
 		var b strings.Builder
 		writeSnapshotSummary(&b, r, 0)
 		return b.String()
+	case protocol.BrowserCmdRead:
+		var b strings.Builder
+		b.Grow(160 + len(r.Title) + len(r.URL) + len(r.Markdown))
+		b.WriteString("Title: ")
+		b.WriteString(r.Title)
+		b.WriteString("\nURL: ")
+		b.WriteString(r.URL)
+		if r.Offset > 0 || r.Next > 0 {
+			end := r.Next
+			if end == 0 {
+				end = r.Length
+			}
+			b.WriteString("\nCharacters ")
+			writeInt(&b, r.Offset)
+			b.WriteString(" to ")
+			writeInt(&b, end)
+			b.WriteString(" of ")
+			writeInt(&b, r.Length)
+			b.WriteByte('.')
+			if r.Next > 0 {
+				b.WriteString(" Call browser_read with offset ")
+				writeInt(&b, r.Next)
+				b.WriteString(" for the next part.")
+			}
+		}
+		if r.Truncated {
+			b.WriteString("\nThe page is too large to read to its end.")
+		}
+		b.WriteString("\n\n")
+		if r.Markdown == "" {
+			b.WriteString("There is no text here.")
+		}
+		b.WriteString(r.Markdown)
+		return b.String()
+	case protocol.BrowserCmdDialog:
+		answer := "dismissed"
+		if r.Accept {
+			answer = "accepted"
+		}
+		return "The next confirm or prompt of this page will be " + answer + ". Now run the action that opens it."
 	case protocol.BrowserCmdWait:
 		return "Browser wait matched " + r.Matched + "."
 	}
@@ -414,6 +455,9 @@ func writeDialogs(b *strings.Builder, dialogs []protocol.BrowserDialogEvent) {
 		writeJSONString(b, d.Message)
 	}
 	b.WriteByte('.')
+	if slices.ContainsFunc(dialogs, func(d protocol.BrowserDialogEvent) bool { return d.Action == "dismissed" }) {
+		b.WriteString(" To accept such a dialog, call browser_dialog first and then repeat the action.")
+	}
 }
 
 func writeHost(b *strings.Builder, h protocol.BrowserHostTarget) {

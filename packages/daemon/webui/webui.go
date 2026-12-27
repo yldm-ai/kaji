@@ -3,6 +3,7 @@ package webui
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -113,6 +114,7 @@ type cachedAssetMeta struct {
 	cacheControlVal []string
 	hasBr           bool
 	hasGz           bool
+	gzOnly          bool // the file itself is not there, only its .gz
 	raw             cachedVariant
 	br              cachedVariant
 	gz              cachedVariant
@@ -127,7 +129,7 @@ type assetServer struct {
 	mu sync.Mutex
 }
 
-// Handler serves a web build. index.html carries the same-origin connection hint and is never cached; content-hashed assets are cached for a year; precompressed .br and .gz siblings are served to clients that accept them. Paths without an extension fall back to index.html so app links load the app. Static files need no daemon authentication: the API and WebSocket still do.
+// Handler serves a web build. index.html carries the same-origin connection hint and is never cached; content-hashed assets are cached for a year; precompressed .br and .gz siblings are served to clients that accept them, and a file may be there as .gz only. Paths without an extension fall back to index.html so app links load the app. Static files need no daemon authentication: the API and WebSocket still do.
 func Handler(assets fs.FS) http.Handler {
 	srv := &assetServer{
 		assets: assets,
@@ -337,6 +339,12 @@ func (s *assetServer) lookupMeta(name string) *cachedAssetMeta {
 	}
 	var meta *cachedAssetMeta
 	info, err := fs.Stat(s.assets, name)
+	gzOnly := false
+	if errors.Is(err, fs.ErrNotExist) {
+		if gz, gzErr := fs.Stat(s.assets, name+".gz"); gzErr == nil && !gz.IsDir() {
+			info, err, gzOnly = gz, nil, true
+		}
+	}
 	if err != nil || info.IsDir() {
 		meta = &cachedAssetMeta{exists: err == nil, isDir: err == nil && info.IsDir()}
 	} else {
@@ -349,7 +357,10 @@ func (s *assetServer) lookupMeta(name string) *cachedAssetMeta {
 			exists:          true,
 			contentTypeVal:  []string{contentType(name)},
 			cacheControlVal: ccVal,
-			raw:             s.buildVariant(name, info, "", hashed),
+			gzOnly:          gzOnly,
+		}
+		if !gzOnly {
+			meta.raw = s.buildVariant(name, info, "", hashed)
 		}
 		if brInfo, err := fs.Stat(s.assets, name+".br"); err == nil && !brInfo.IsDir() {
 			meta.hasBr = true
@@ -405,6 +416,10 @@ func (s *assetServer) serveAsset(w http.ResponseWriter, h http.Header, r *http.R
 				v = &meta.gz
 			}
 		}
+	}
+	if meta.gzOnly && v == &meta.raw {
+		s.serveUnpacked(w, r, name+".gz")
+		return
 	}
 	if v.etag != "" {
 		h["Etag"] = v.etagVal
@@ -462,6 +477,25 @@ func (s *assetServer) serveAsset(w http.ResponseWriter, h http.Header, r *http.R
 	}
 	defer f.Close()
 	serveFile(w, r, name, v.modTime, f)
+}
+
+// serveUnpacked answers a client that takes no gzip with a file of which only the gzip copy is kept.
+func (s *assetServer) serveUnpacked(w http.ResponseWriter, r *http.Request, target string) {
+	f, err := s.assets.Open(target)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	unpacked, err := gzip.NewReader(f)
+	if err != nil {
+		http.Error(w, "read failed", http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = io.Copy(w, unpacked)
+	}
 }
 
 // preferredEncoding returns 1 for br, 2 for gzip, or 0 for identity in a single scan of Accept-Encoding.

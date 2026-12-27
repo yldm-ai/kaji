@@ -92,7 +92,8 @@ func DesktopFullWorkflow(t *testing.T) {
 	fixture.ToggleReviewSplit(app)
 	app.WaitForGone("id:split-pane-host", 2*time.Second)
 
-	// 7. Open Command Center via shortcut and navigate to Settings.
+	// 7. Open Command Center via shortcut and navigate to Settings. A terminal with the keyboard keeps Control+K for itself on Linux and Windows.
+	app.Press("id:session-composer-input")
 	app.Key("mod+k")
 	app.WaitFor("id:command-center-palette", 3*time.Second)
 	app.Screenshot("09-desktop-command-center")
@@ -186,9 +187,7 @@ func PhaseADVisualAcceptance(t *testing.T) {
 	app.WaitForGone("id:label-manager-dialog", 2*time.Second)
 
 	// 3. Editor In-Pane Find & Replace bar + Multi-tab Browser
-	// The journal opens with the file explorer folded away; the desk's Files toggle shows it.
-	app.Press("id:atelier-files")
-	app.WaitFor("id:desktop-explorer-panel", 3*time.Second)
+	fixture.ShowFiles(app)
 	app.Press("id:explorer-file-main.go")
 	app.WaitFor("id:code-editor", 5*time.Second)
 	app.Press("id:editor-find-toggle")

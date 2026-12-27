@@ -3,6 +3,7 @@ package resources
 import (
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -62,5 +63,38 @@ func TestAttributeMergesRootsOfOneOwner(t *testing.T) {
 	}
 	if u := res.usage[0]; u.MemoryBytes != 175 || u.Processes != 3 || u.PID != 20 {
 		t.Fatalf("merged usage = %+v, want both trees under the oldest root 20", u)
+	}
+}
+
+// clocksApart returns now moved by wall on the wall clock and by mono on the monotonic one.
+func clocksApart(now time.Time, wall, mono time.Duration) time.Time {
+	now = now.Add(wall)
+	(*struct {
+		wall uint64
+		ext  int64
+	})(unsafe.Pointer(&now)).ext += int64(mono - wall)
+	return now
+}
+
+// The monotonic clock stands still while the computer sleeps, and the wall clock moves when it is set, so a start recorded before that agrees with only one of the two.
+func TestAttributeKeepsAnOwnerAcrossSleepAndClockChange(t *testing.T) {
+	now := time.Now()
+	procs := []procInfo{{PID: 10, PPID: 1, RSS: 100, Elapsed: time.Hour}}
+	owner := func(started time.Time) []Owner {
+		return []Owner{{Kind: protocol.ResourceKindSession, ID: "a", PID: 10, StartedAt: started}}
+	}
+	for name, started := range map[string]time.Time{
+		"recorded by another process":  now.Add(-time.Hour).Round(0),
+		"slept for half of the hour":   clocksApart(now, -time.Hour, -30*time.Minute),
+		"the clock was set by one day": clocksApart(now, -25*time.Hour, -time.Hour),
+	} {
+		res := attribute(procs, owner(started), now, func(procInfo) float64 { return 0 })
+		if len(res.usage) != 1 || len(res.gone) != 0 {
+			t.Errorf("%s: usage = %+v, gone = %+v, want the session kept", name, res.usage, res.gone)
+		}
+	}
+	res := attribute(procs, owner(now.Add(-2*time.Hour)), now, func(procInfo) float64 { return 0 })
+	if len(res.gone) != 1 {
+		t.Errorf("a process that started an hour later was taken for the session's: %+v", res)
 	}
 }

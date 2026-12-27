@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -20,7 +21,7 @@ import (
 // restart replaces the closed daemon of h with a new one on the same home and address, as a rollout does.
 func (h *placedHost) restart(t *testing.T) {
 	t.Helper()
-	d, err := Start(Options{HomeDir: h.cfgMgr.HomeDir(), ListenAddr: h.Addr(), MachineLoad: h.load})
+	d, err := Start(Options{HomeDir: h.cfgMgr.HomeDir(), ListenAddr: h.Addr(), MachineLoad: h.load, Fleet: h.fleetOptions})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +36,11 @@ type placementLog struct {
 }
 
 func (l *placementLog) handlers() client.EventHandlers {
-	return client.EventHandlers{OnPlacementUpdate: func(up protocol.PlacementUpdate) {
+	return client.EventHandlers{OnCreationUpdate: func(snap protocol.CreationSnapshot) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.said = append(l.said, "creation "+string(snap.Phase))
+	}, OnPlacementUpdate: func(up protocol.PlacementUpdate) {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		l.said = append(l.said, up.Message)
@@ -81,7 +86,7 @@ func TestQueuedWorkSurvivesADaemonRestart(t *testing.T) {
 	if err != nil || resp.Session == nil {
 		t.Fatalf("the request sent again: %+v, %v", resp, err)
 	}
-	if !log.has("Starting on ") {
+	if !log.has("Starting on ") || resp.Host == nil && !log.has("creation "+string(protocol.CreationCompleted)) {
 		t.Errorf("said %q", log.said)
 	}
 	a, _ := here.store.ListWorkspaces(true)
@@ -91,6 +96,63 @@ func TestQueuedWorkSurvivesADaemonRestart(t *testing.T) {
 	}
 	if records, err := here.store.OwnTaskRecords(here.ServerID()); err != nil || len(records) != 1 || records[0].Status == protocol.TaskFailed {
 		t.Errorf("task records %+v, %v, want one that did not fail", records, err)
+	}
+}
+
+// Queued work whose client is gone goes on in the next daemon. What came with an environment is not written to disk, so the record says that it was lost.
+func TestQueuedWorkSurvivesARestartWithoutItsClient(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	here, there, _ := newPlacedHosts(t, ctx, 8)
+	here.cpu.Store(95)
+	there.cpu.Store(95)
+	here.conn.placer.Refresh(ctx)
+	leave := func(prompt string, env map[string]string) {
+		t.Helper()
+		req := here.request(prompt)
+		req.InitialSession.Env = env
+		rctx, drop := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() {
+			_, err := here.placeWorkspace(rctx, nil, req)
+			done <- err
+		}()
+		waitFor(t, 20*time.Second, prompt+" to be recorded", func() bool {
+			list, _ := here.store.OwnTaskRecords(here.ServerID())
+			return slices.ContainsFunc(list, func(r protocol.TaskRecord) bool { return r.Prompt == prompt && r.Status == protocol.TaskQueued })
+		})
+		drop()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Fatalf("the caller that left got %v", err)
+		}
+	}
+	leave("Hello", nil)
+	leave("Hello with a secret", map[string]string{"TOKEN": "s3cret"})
+	if list, err := here.store.ListQueuedPlacements(); err != nil || len(list) != 1 || list[0].Request.InitialPrompt != "Hello" {
+		t.Fatalf("stored %+v, %v", list, err)
+	}
+
+	here.Close()
+	here.cpu.Store(5)
+	here.restart(t)
+	record := func(prompt string) (r protocol.TaskRecord) {
+		list, _ := here.store.OwnTaskRecords(here.ServerID())
+		for _, r = range list {
+			if r.Prompt == prompt {
+				return r
+			}
+		}
+		return protocol.TaskRecord{}
+	}
+	waitFor(t, 30*time.Second, "the work to start", func() bool { return record("Hello").SessionID != "" })
+	waitFor(t, 10*time.Second, "the lost work to be reported", func() bool { return record("Hello with a secret").Status == protocol.TaskFailed })
+	a, _ := here.store.ListWorkspaces(true)
+	b, _ := there.store.ListWorkspaces(true)
+	if len(a)+len(b) != 1 {
+		t.Errorf("%d workspaces here and %d there, want one", len(a), len(b))
+	}
+	if r := record("Hello"); slices.Contains(taskEvents(r), protocol.TaskEventDispatched+":"+protocol.TaskFailed) {
+		t.Errorf("the restart counted as a failure: %+v", r.History)
 	}
 }
 
