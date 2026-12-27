@@ -27,7 +27,11 @@ type BoardsState struct {
 	BoardID   *core.Signal[string]
 	// Column is the one column a compact window shows.
 	Column *core.Signal[protocol.WorkspaceBoardStatus]
+	// loads are the boards being loaded, each with the changes that arrived since it began.
+	loads []*boardLoad
 }
+
+type boardLoad struct{ changes []protocol.BoardChanged }
 
 func newBoardsState(cx *core.Scope, s *AppState) *BoardsState {
 	b := &BoardsState{
@@ -168,39 +172,61 @@ func (b *BoardsState) Load(projectID string) {
 	if cl == nil || projectID == "" {
 		return
 	}
+	load := &boardLoad{}
+	b.loads = append(b.loads, load)
+	done := func() { b.loads = slices.DeleteFunc(b.loads, func(l *boardLoad) bool { return l == load }) }
+	failed := func(err error) {
+		b.app.Scope.Post(func() {
+			done()
+			b.app.NotifyError(err.Error())
+		})
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		boards, err := cl.ListBoards(ctx, projectID)
 		if err != nil {
-			b.app.Scope.Post(func() { b.app.NotifyError(err.Error()) })
+			failed(err)
 			return
 		}
 		cards := make(map[string][]protocol.BoardCard, len(boards))
 		for _, bd := range boards {
 			res, err := cl.ListBoardCards(ctx, bd.ID)
 			if err != nil {
-				b.app.Scope.Post(func() { b.app.NotifyError(err.Error()) })
+				failed(err)
 				return
 			}
 			cards[bd.ID] = res.Cards
 		}
 		b.app.Scope.Post(func() {
+			done()
 			b.app.Scope.Batch(func() {
 				b.setBoards(projectID, boards)
 				for id, list := range cards {
 					b.setCards(id, list)
+				}
+				// The boards are read one after the other, so a change can be newer than what was read.
+				for _, ev := range load.changes {
+					b.show(ev)
 				}
 			})
 		})
 	}()
 }
 
-// apply shows a board.changed event: the board's new settings, its changed and deleted cards, or the board gone.
+// apply shows a board.changed event, now and again after the boards that are being loaded.
 func (b *BoardsState) apply(ev protocol.BoardChanged) {
 	if ev.BoardID == "" {
 		return
 	}
+	for _, l := range b.loads {
+		l.changes = append(l.changes, ev)
+	}
+	b.show(ev)
+}
+
+// show puts a change on the boards: the board's new settings, its changed and deleted cards, or the board gone.
+func (b *BoardsState) show(ev protocol.BoardChanged) {
 	if ev.Deleted {
 		for projectID, list := range b.byProject.GetUntracked() {
 			if i := slices.IndexFunc(list, func(bd protocol.Board) bool { return bd.ID == ev.BoardID }); i >= 0 {

@@ -178,3 +178,19 @@ func TestGroupMemoryIsNotSavedBeforeItIsLoaded(t *testing.T) {
 		return snap != nil && snap.SharedMemory == "ours"
 	})
 }
+
+// Boards are read one after the other. A card that changed meanwhile keeps its change when the older list arrives.
+func TestCardChangedWhileTheBoardsLoadStaysChanged(t *testing.T) {
+	app, s, d := startSurfaceApp(t)
+	d.reply(protocol.MsgBoardListReq, protocol.BoardListResponse{Boards: []protocol.Board{{ID: "one", ProjectID: "p"}}})
+	d.reply(protocol.MsgBoardCardListReq, protocol.BoardCardListResponse{Cards: []protocol.BoardCard{{ID: "kept", Title: "old"}, {ID: "gone", Title: "old"}}})
+	answerAfter(app, d, protocol.MsgBoardCardListReq, func() { s.Boards.Load("p") }, func() {
+		s.Boards.apply(protocol.BoardChanged{BoardID: "one", Cards: []protocol.BoardCard{{ID: "kept", Title: "new"}}, DeletedCardIDs: []string{"gone"}})
+	})
+	if cards := s.Boards.byBoard.GetUntracked()["one"]; len(cards) != 1 || cards[0].Title != "new" {
+		t.Fatalf("the board shows %+v", cards)
+	}
+	if n := len(s.Boards.loads); n != 0 {
+		t.Fatalf("%d boards still load", n)
+	}
+}
