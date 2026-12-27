@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"code.dny.dev/ssrf"
 	readability "codeberg.org/readeck/go-readability/v2"
@@ -214,6 +215,12 @@ func (w kajiWeb) fetch(ctx context.Context, address string) (string, error) {
 	cut := len(body) > kajiPageLimit
 	if cut {
 		body = body[:kajiPageLimit]
+		for range utf8.UTFMax - 1 {
+			if r, n := utf8.DecodeLastRune(body); r != utf8.RuneError || n != 1 {
+				break
+			}
+			body = body[:len(body)-1]
+		}
 	}
 	text, err := pageText(body, res.Header.Get("Content-Type"), res.Request.URL)
 	if err != nil {
@@ -319,15 +326,16 @@ func pageText(body []byte, contentType string, address *url.URL) (string, error)
 		!slices.Contains([]string{"application/json", "application/xml", "application/javascript", "application/yaml", "application/x-yaml", "application/toml", "application/x-ndjson"}, kind) {
 		return "", fmt.Errorf("the address leads to a file of the type %s, not to text", kind)
 	}
-	decoded, err := charset.NewReader(bytes.NewReader(body), contentType)
-	if err != nil {
-		return "", err
+	// Neither the server nor the page may say what the text is encoded in, and the library then takes it to be Windows-1252.
+	if encoding, name, certain := charset.DetermineEncoding(body, contentType); certain || name != "windows-1252" || !utf8.Valid(body) {
+		if body, err = encoding.NewDecoder().Bytes(body); err != nil {
+			return "", err
+		}
 	}
 	if !page {
-		text, err := io.ReadAll(decoded)
-		return strings.TrimSpace(string(text)), err
+		return strings.TrimSpace(string(body)), nil
 	}
-	doc, err := html.Parse(decoded)
+	doc, err := html.Parse(bytes.NewReader(body))
 	if err != nil {
 		return "", err
 	}

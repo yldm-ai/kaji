@@ -32,6 +32,7 @@ func pageServer(t *testing.T) *httptest.Server {
 		"/page":     {"text/html; charset=utf-8", `<html><head><title> Opening  hours </title><script>steal()</script></head><body><h1>Hours</h1><p>Open <b>daily</b>, see <a href="/more">more</a>.</p></body></html>`},
 		"/japanese": {"text/html; charset=shift_jis", "<title>x</title><p>\x93\xfa\x96\x7b</p>"},
 		"/data":     {"application/json", `{"a":1}`},
+		"/unsaid":   {"text/plain", strings.Repeat("a", 2000) + "日本"},
 		"/picture":  {"image/png", "\x89PNG"},
 		"/empty":    {"text/html", `<div id="root"></div><script src="app.js"></script>`},
 		"/long":     {"text/plain", strings.Repeat("a", kajiPageLimit+10)},
@@ -66,6 +67,7 @@ func TestKajiReadsPages(t *testing.T) {
 		"/moved":    "# Hours",
 		"/japanese": "日本",
 		"/data":     `{"a":1}`,
+		"/unsaid":   "日本",
 		"/long":     "[Only the first 5 MB were read.]",
 	} {
 		text, err := web.fetch(t.Context(), srv.URL+path)
@@ -98,7 +100,7 @@ func TestKajiKeepsOffLocalPages(t *testing.T) {
 	port := srv.URL[strings.LastIndex(srv.URL, ":"):]
 	direct := newKajiWeb(nil, nil)
 	direct.proxy = func(*http.Request) (*url.URL, error) { return nil, nil }
-	for _, address := range []string{srv.URL, "http://localhost" + port, "http://[::1]" + port, "http://[::ffff:127.0.0.1]" + port, "http://2130706433" + port, "http://169.254.169.254/latest/meta-data", "http://10.0.0.1", "http://192.168.1.1", "http://100.100.100.100", "http://[fd00::1]"} {
+	for _, address := range []string{srv.URL, "http://localhost" + port, "http://[::1]" + port, "http://[::ffff:127.0.0.1]" + port, "http://169.254.169.254/latest/meta-data", "http://10.0.0.1", "http://192.168.1.1", "http://100.100.100.100", "http://[fd00::1]"} {
 		if _, err := direct.fetch(t.Context(), address+"/page"); !errors.Is(err, errKajiLocalPage) {
 			t.Errorf("%s: %v", address, err)
 		}

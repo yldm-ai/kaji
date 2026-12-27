@@ -288,7 +288,7 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 		MCPDiscovery: "lazy",
 		ApproveTool:  turn.approve,
 		// What the user set, not what a session was started with: another agent can start one.
-		Tools:        turn.hostTools(newKajiWeb(req.Launch.Env, p.conf.Options)),
+		Tools: turn.hostTools(newKajiWeb(req.Launch.Env, p.conf.Options)),
 	}
 	if ollama != nil {
 		driver.Client = &http.Client{Transport: ollama}
