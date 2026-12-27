@@ -73,6 +73,9 @@ func (g *gate) set(open bool) {
 	}
 }
 
+// hangs keeps the demo agent at work until it is stopped. A question for permission would not: what is low in risk is approved for sessions that another one gave their work.
+const hangs = "hang forever"
+
 // farHosts are a daemon with a lead at work and another one, to which it is linked through a gate.
 type farHosts struct {
 	here, there     *Daemon
@@ -111,7 +114,7 @@ func startFarHosts(t *testing.T) *farHosts {
 		t.Fatal(err)
 	}
 	f.workspace = ws.Workspace.ID
-	lead, err := f.here.sessions.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo", Mode: "default"}, Prompt: waitsForever})
+	lead, err := f.here.sessions.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo", Mode: "default"}, Prompt: hangs})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +140,7 @@ func (f *farHosts) call(t *testing.T, tool string, args map[string]any) (string,
 // startSubagent has the lead start a subagent on the other host, which works until it is stopped.
 func (f *farHosts) startSubagent(t *testing.T, title string) string {
 	t.Helper()
-	text, ok := f.call(t, "create_session", map[string]any{"server_id": f.host, "workspaceId": f.workspace, "provider": "demo", "modeId": "default", "title": title, "initialPrompt": waitsForever})
+	text, ok := f.call(t, "create_session", map[string]any{"server_id": f.host, "workspaceId": f.workspace, "provider": "demo", "modeId": "default", "title": title, "initialPrompt": hangs})
 	var made protocol.SessionSnapshot
 	if err := json.Unmarshal([]byte(text), &made); !ok || err != nil || made.ID == "" {
 		t.Fatalf("create_session: %s (%v)", text, err)
@@ -153,9 +156,19 @@ func (f *farHosts) works(id string) bool {
 
 func (f *farHosts) waitWorks(t *testing.T, id string) {
 	t.Helper()
-	waitFor(t, 10*time.Second, "the subagent to work", func() bool {
+	waitFor(t, 10*time.Second, "the subagent to work", func() bool { return f.works(id) })
+}
+
+// takeOver has the user go on with a subagent on its own computer.
+func (f *farHosts) takeOver(t *testing.T, id string) {
+	t.Helper()
+	const text = "I go on with this: hang forever"
+	if _, err := f.thereCl.SendMessage(t.Context(), protocol.SendSessionMessageRequest{SessionID: id, Text: text, ActiveTurnBehavior: protocol.ActiveTurnInterrupt}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, "the user's turn", func() bool {
 		snap, _ := f.there.sessions.Get(id)
-		return len(snap.PendingPermissions) > 0
+		return snap.ActiveTurnID != "" && snap.LastUserText == text && len(snap.QueuedMessages) == 0
 	})
 }
 
@@ -179,17 +192,11 @@ func TestStopReachesASubagentOnAnotherComputer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	sub, taken := f.startSubagent(t, "Alpha"), f.startSubagent(t, "Taken")
-	own, err := f.thereCl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: f.workspace, Config: protocol.SessionConfig{Provider: "demo", Mode: "default"}, Prompt: waitsForever})
+	own, err := f.thereCl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: f.workspace, Config: protocol.SessionConfig{Provider: "demo", Mode: "default"}, Prompt: hangs})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.thereCl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: taken, Text: waitsForever, ActiveTurnBehavior: protocol.ActiveTurnInterrupt}); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, 10*time.Second, "the user's turn", func() bool {
-		snap, _ := f.there.sessions.Get(taken)
-		return len(snap.PendingPermissions) > 0 && len(snap.QueuedMessages) == 0
-	})
+	f.takeOver(t, taken)
 	f.waitWorks(t, own.ID)
 
 	if err := f.hereCl.AbortSession(ctx, f.lead); err != nil {
@@ -225,9 +232,7 @@ func TestStopWaitsForAComputerThatIsAway(t *testing.T) {
 	if !f.works(sub) {
 		t.Fatal("the subagent stopped by itself")
 	}
-	if _, err := f.thereCl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: taken, Text: waitsForever, ActiveTurnBehavior: protocol.ActiveTurnInterrupt}); err != nil {
-		t.Fatal(err)
-	}
+	f.takeOver(t, taken)
 	f.gate.set(true)
 	waitFor(t, 40*time.Second, "the subagent to stop once its computer is back", func() bool { return !f.works(sub) })
 	waitFor(t, 10*time.Second, "the conversation to say so", func() bool { return len(f.said(t)) == 4 })
@@ -247,7 +252,7 @@ func TestAFollowUpKeepsTheSubagentItsLeads(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, 10*time.Second, "its first turn to end", func() bool { return !f.works(sub) })
-	if text, ok := f.call(t, "send_session_message", map[string]any{"server_id": f.host, "sessionId": sub, "text": waitsForever}); !ok {
+	if text, ok := f.call(t, "send_session_message", map[string]any{"server_id": f.host, "sessionId": sub, "text": hangs}); !ok {
 		t.Fatal(text)
 	}
 	f.waitWorks(t, sub)
@@ -255,7 +260,7 @@ func TestAFollowUpKeepsTheSubagentItsLeads(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, 10*time.Second, "the subagent to stop", func() bool { return !f.works(sub) })
-	if text, ok := f.call(t, "send_session_message", map[string]any{"server_id": f.host, "sessionId": sub, "text": waitsForever}); ok || !strings.Contains(text, "the user stopped this session") {
+	if text, ok := f.call(t, "send_session_message", map[string]any{"server_id": f.host, "sessionId": sub, "text": hangs}); ok || !strings.Contains(text, "the user stopped this session") {
 		t.Errorf("a stopped lead sent more work: %s", text)
 	}
 }
@@ -270,7 +275,7 @@ func TestStopReachesAPlacedSubagent(t *testing.T) {
 		there.cpu.Store(70)
 		h.cpu.Store(5)
 		here.conn.placer.Refresh(ctx)
-		lead, err := here.sessions.Create(protocol.CreateSessionRequest{Cwd: here.repo, Config: protocol.SessionConfig{Provider: "demo", Mode: "default"}, Prompt: waitsForever})
+		lead, err := here.sessions.Create(protocol.CreateSessionRequest{Cwd: here.repo, Config: protocol.SessionConfig{Provider: "demo", Mode: "default"}, Prompt: hangs})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -278,7 +283,7 @@ func TestStopReachesAPlacedSubagent(t *testing.T) {
 		if f.mcp, err = connectSessionMCP(ctx, "http://"+here.Addr()+"/mcp/sessions?callerSessionId="+lead.ID, here.sessions.SessionToken(lead.ID)); err != nil {
 			t.Fatal(err)
 		}
-		text, ok := f.call(t, "create_session", map[string]any{"server_id": "auto", "modeId": "default", "initialPrompt": waitsForever})
+		text, ok := f.call(t, "create_session", map[string]any{"server_id": "auto", "modeId": "default", "initialPrompt": hangs})
 		var made struct {
 			SessionID string `json:"sessionId"`
 		}
