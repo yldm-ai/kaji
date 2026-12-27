@@ -1,5 +1,3 @@
-appName:
-  message: Kaji
 NSCameraUsageDescription:
   message: パソコンに表示されたコードを読み取ってペアリングします。
 NSMicrophoneUsageDescription:
@@ -6862,6 +6860,22 @@ remoteDesktopPrivateLifted:
   message: "コンピュータの前にいる人が画面を再び表示しました。"
 remoteDesktopVisibleAgain:
   message: "相手のコンピュータの画面が再び見えるようになりました。"
+remoteDesktopSimulators:
+  message: "シミュレータ"
+remoteSimulatorShutDown:
+  message: "終了"
+remoteSimulatorForeign:
+  message: "Kaji が起動したものではないため、ほかで使用中かもしれません。"
+remoteDeviceMenu:
+  message: "デバイス"
+remoteDeviceShot:
+  message: "スクリーンショットを保存"
+remoteDeviceTurn:
+  message: "左に回転"
+remoteDeviceVolumeUp:
+  message: "音量を上げる"
+remoteDeviceVolumeDown:
+  message: "音量を下げる"
 remoteDesktopFit:
   message: "手前のウインドウをこの画面に合わせる"
 remoteDesktopKeyboard:

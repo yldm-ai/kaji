@@ -1588,8 +1588,7 @@ var supplied atomic.Pointer[map[string]Translation]
 
 // The indexes of the messages without arguments in the tables.
 const (
-	textAppName = iota
-	textNSCameraUsageDescription
+	textNSCameraUsageDescription = iota
 	textNSMicrophoneUsageDescription
 	textNSSpeechRecognitionUsageDescription
 	textNSLocalNetworkUsageDescription
@@ -4472,6 +4471,14 @@ const (
 	textRemoteDesktopPrivateFailed
 	textRemoteDesktopPrivateLifted
 	textRemoteDesktopVisibleAgain
+	textRemoteDesktopSimulators
+	textRemoteSimulatorShutDown
+	textRemoteSimulatorForeign
+	textRemoteDeviceMenu
+	textRemoteDeviceShot
+	textRemoteDeviceTurn
+	textRemoteDeviceVolumeUp
+	textRemoteDeviceVolumeDown
 	textRemoteDesktopFit
 	textRemoteDesktopKeyboard
 	textRemoteDesktopUndo
@@ -5770,7 +5777,6 @@ const (
 // keyOfText is the key of the message without arguments at each
 // index, by which Supply reads a Translation's Texts.
 var keyOfText = [numTexts]string{
-	"appName",
 	"NSCameraUsageDescription",
 	"NSMicrophoneUsageDescription",
 	"NSSpeechRecognitionUsageDescription",
@@ -8654,6 +8660,14 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopPrivateFailed",
 	"remoteDesktopPrivateLifted",
 	"remoteDesktopVisibleAgain",
+	"remoteDesktopSimulators",
+	"remoteSimulatorShutDown",
+	"remoteSimulatorForeign",
+	"remoteDeviceMenu",
+	"remoteDeviceShot",
+	"remoteDeviceTurn",
+	"remoteDeviceVolumeUp",
+	"remoteDeviceVolumeDown",
 	"remoteDesktopFit",
 	"remoteDesktopKeyboard",
 	"remoteDesktopUndo",
@@ -9950,7 +9964,6 @@ var keyOfText = [numTexts]string{
 
 // textsEn are the messages without arguments in en, one a line.
 var textsEn = i18n.NewTextLines(`
-Kaji
 Scan the code your computer shows to pair with it.
 Dictate messages and talk in your sessions.
 Turn what you say into text.
@@ -12834,6 +12847,14 @@ Hide the screen at the computer
 That computer can't hide its screen.
 Someone at the computer made its screen visible again.
 The computer's screen is visible again.
+Simulators
+Shut down
+Kaji didn't start this one, so something else may be using it.
+Device
+Save a screenshot
+Turn left
+Volume up
+Volume down
 Fit the window in front to this screen
 Keyboard
 Undo
@@ -14130,7 +14151,6 @@ The voice call is using the microphone
 
 // textsJa are the messages without arguments in ja, one a line.
 var textsJa = i18n.NewTextLines(`
-Kaji
 パソコンに表示されたコードを読み取ってペアリングします。
 メッセージの音声入力とセッションとの会話に使います。
 話した内容を文字にします。
@@ -17014,6 +17034,14 @@ URL をコピー
 相手のコンピュータは画面を隠せません。
 コンピュータの前にいる人が画面を再び表示しました。
 相手のコンピュータの画面が再び見えるようになりました。
+シミュレータ
+終了
+Kaji が起動したものではないため、ほかで使用中かもしれません。
+デバイス
+スクリーンショットを保存
+左に回転
+音量を上げる
+音量を下げる
 手前のウインドウをこの画面に合わせる
 キーボード
 取り消す
@@ -18310,7 +18338,6 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
 var textsZhHans = i18n.NewTextLines(`
-Kaji
 扫描电脑上显示的二维码来配对。
 用于语音输入消息，以及在会话中对话。
 把你说的话转成文字。
@@ -21194,6 +21221,14 @@ Webhook 地址
 那台电脑无法遮住自己的屏幕。
 有人在那台电脑前取消了遮挡。
 那台电脑的屏幕已恢复显示。
+模拟器
+关机
+它不是由 Kaji 启动的，可能正被其他程序使用。
+设备
+保存截图
+向左旋转
+调高音量
+调低音量
 让最前面的窗口适应这块屏幕
 键盘
 撤销
@@ -25402,15 +25437,6 @@ func (msgs Messages) arg(s string) string {
 	}
 	return s
 }
-
-// AppName says "Kaji"
-// in the language the app shows under cx.
-//
-// The application name.
-func AppName(cx *core.Scope) string { return textFor(cx, textAppName) }
-
-// AppName is the package's AppName in the language of msgs.
-func (msgs Messages) AppName() string { return msgs.text(textAppName) }
 
 // NSCameraUsageDescription says "Scan the code your computer shows to pair with it."
 // in the language the app shows under cx.
@@ -74237,6 +74263,62 @@ func RemoteDesktopVisibleAgain(cx *core.Scope) string {
 func (msgs Messages) RemoteDesktopVisibleAgain() string {
 	return msgs.text(textRemoteDesktopVisibleAgain)
 }
+
+// RemoteDesktopSimulators says "Simulators"
+// in the language the app shows under cx.
+func RemoteDesktopSimulators(cx *core.Scope) string { return textFor(cx, textRemoteDesktopSimulators) }
+
+// RemoteDesktopSimulators is the package's RemoteDesktopSimulators in the language of msgs.
+func (msgs Messages) RemoteDesktopSimulators() string { return msgs.text(textRemoteDesktopSimulators) }
+
+// RemoteSimulatorShutDown says "Shut down"
+// in the language the app shows under cx.
+func RemoteSimulatorShutDown(cx *core.Scope) string { return textFor(cx, textRemoteSimulatorShutDown) }
+
+// RemoteSimulatorShutDown is the package's RemoteSimulatorShutDown in the language of msgs.
+func (msgs Messages) RemoteSimulatorShutDown() string { return msgs.text(textRemoteSimulatorShutDown) }
+
+// RemoteSimulatorForeign says "Kaji didn't start this one, so something else may be using it."
+// in the language the app shows under cx.
+func RemoteSimulatorForeign(cx *core.Scope) string { return textFor(cx, textRemoteSimulatorForeign) }
+
+// RemoteSimulatorForeign is the package's RemoteSimulatorForeign in the language of msgs.
+func (msgs Messages) RemoteSimulatorForeign() string { return msgs.text(textRemoteSimulatorForeign) }
+
+// RemoteDeviceMenu says "Device"
+// in the language the app shows under cx.
+func RemoteDeviceMenu(cx *core.Scope) string { return textFor(cx, textRemoteDeviceMenu) }
+
+// RemoteDeviceMenu is the package's RemoteDeviceMenu in the language of msgs.
+func (msgs Messages) RemoteDeviceMenu() string { return msgs.text(textRemoteDeviceMenu) }
+
+// RemoteDeviceShot says "Save a screenshot"
+// in the language the app shows under cx.
+func RemoteDeviceShot(cx *core.Scope) string { return textFor(cx, textRemoteDeviceShot) }
+
+// RemoteDeviceShot is the package's RemoteDeviceShot in the language of msgs.
+func (msgs Messages) RemoteDeviceShot() string { return msgs.text(textRemoteDeviceShot) }
+
+// RemoteDeviceTurn says "Turn left"
+// in the language the app shows under cx.
+func RemoteDeviceTurn(cx *core.Scope) string { return textFor(cx, textRemoteDeviceTurn) }
+
+// RemoteDeviceTurn is the package's RemoteDeviceTurn in the language of msgs.
+func (msgs Messages) RemoteDeviceTurn() string { return msgs.text(textRemoteDeviceTurn) }
+
+// RemoteDeviceVolumeUp says "Volume up"
+// in the language the app shows under cx.
+func RemoteDeviceVolumeUp(cx *core.Scope) string { return textFor(cx, textRemoteDeviceVolumeUp) }
+
+// RemoteDeviceVolumeUp is the package's RemoteDeviceVolumeUp in the language of msgs.
+func (msgs Messages) RemoteDeviceVolumeUp() string { return msgs.text(textRemoteDeviceVolumeUp) }
+
+// RemoteDeviceVolumeDown says "Volume down"
+// in the language the app shows under cx.
+func RemoteDeviceVolumeDown(cx *core.Scope) string { return textFor(cx, textRemoteDeviceVolumeDown) }
+
+// RemoteDeviceVolumeDown is the package's RemoteDeviceVolumeDown in the language of msgs.
+func (msgs Messages) RemoteDeviceVolumeDown() string { return msgs.text(textRemoteDeviceVolumeDown) }
 
 // RemoteDesktopFit says "Fit the window in front to this screen"
 // in the language the app shows under cx.

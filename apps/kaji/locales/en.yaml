@@ -1,6 +1,3 @@
-appName:
-  message: Kaji
-  description: The application name.
 NSCameraUsageDescription:
   message: Scan the code your computer shows to pair with it.
   description: Why the system asks for this permission (iOS and macOS).
@@ -7016,6 +7013,22 @@ remoteDesktopPrivateLifted:
   message: "Someone at the computer made its screen visible again."
 remoteDesktopVisibleAgain:
   message: "The computer's screen is visible again."
+remoteDesktopSimulators:
+  message: "Simulators"
+remoteSimulatorShutDown:
+  message: "Shut down"
+remoteSimulatorForeign:
+  message: "Kaji didn't start this one, so something else may be using it."
+remoteDeviceMenu:
+  message: "Device"
+remoteDeviceShot:
+  message: "Save a screenshot"
+remoteDeviceTurn:
+  message: "Turn left"
+remoteDeviceVolumeUp:
+  message: "Volume up"
+remoteDeviceVolumeDown:
+  message: "Volume down"
 remoteDesktopFit:
   message: "Fit the window in front to this screen"
 remoteDesktopKeyboard:
