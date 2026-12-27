@@ -22,6 +22,7 @@ const maxCommitPage = 500
 // addCheckoutGitCommands adds the everyday git steps of the app's Git pane to `kaji checkout`.
 func addCheckoutGitCommands(cmd *cobra.Command, cwd *string) {
 	cmd.AddCommand(
+		newCheckoutInitCmd(cwd),
 		newCheckoutStatusCmd(cwd),
 		newCheckoutLogCmd(cwd),
 		newCheckoutBranchesCmd(cwd),
@@ -37,6 +38,23 @@ func addCheckoutGitCommands(cmd *cobra.Command, cwd *string) {
 		newCheckoutFetchCmd(cwd),
 		newCheckoutStashCmd(cwd),
 	)
+}
+
+func newCheckoutInitCmd(cwd *string) *cobra.Command {
+	return &cobra.Command{
+		Use:   "init",
+		Short: "Make a git repository of a folder that is in none, without committing anything",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withCheckoutClient(cwd, time.Minute, func(ctx context.Context, cl *client.Client) error {
+				st, err := cl.InitRepository(ctx, *cwd)
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(st, func() { fmt.Printf("Created a git repository in %s on branch %s\n", st.Cwd, st.Branch) })
+				return nil
+			})
+		},
+	}
 }
 
 func newCheckoutStatusCmd(cwd *string) *cobra.Command {

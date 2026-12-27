@@ -2,6 +2,7 @@ package state
 
 import (
 	"errors"
+	"log/slog"
 	"net"
 	"time"
 
@@ -67,6 +68,10 @@ func (s *AppState) hostNameHelp(err error) string {
 func (s *AppState) connFailed(seq uint64, help, detail string, attempt int, again bool) {
 	if s.shownDial != seq {
 		return
+	}
+	// The app dials again and again, and one line for each reason is enough.
+	if detail != s.ConnError.GetUntracked() {
+		slog.Warn("No connection", "host", s.ActiveHostID.GetUntracked(), "err", detail)
 	}
 	s.ConnHelp.Set(help)
 	s.ConnError.Set(detail)

@@ -154,6 +154,14 @@ func HostSwitcher(cx *core.Scope, app *state.AppState, testID string, trigger ui
 								run()
 							}),
 						},
+						core.Show{When: app.OwnsDaemonLog, Then: func(cx *core.Scope) core.Node {
+							return motion.MenuItem{
+								TestID:   "host-menu-logs",
+								TextFunc: func() string { return locales.DaemonViewLogs(cx) },
+								Icon:     lucide.ScrollText,
+								OnSelect: closeThen(app.OpenDaemonLogs),
+							}
+						}},
 					}
 				},
 			},
