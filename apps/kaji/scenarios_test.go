@@ -364,6 +364,7 @@ func TestKajiMcpDirectory(t *testing.T)             { settings.McpDirectory(t) }
 func TestKajiDarkModeVisualAcceptance(t *testing.T) { settings.DarkModeVisualAcceptance(t) }
 func TestKajiReadableColors(t *testing.T)           { settings.ReadableColors(t) }
 func TestKajiCodeFont(t *testing.T)                 { settings.CodeFont(t) }
+func TestKajiTerminalProfiles(t *testing.T)         { settings.TerminalProfiles(t) }
 func TestKajiProviderCatalogVisualAcceptance(t *testing.T) {
 	settings.ProviderCatalogVisualAcceptance(t)
 }

@@ -27,6 +27,42 @@ func TestHistoryBars(t *testing.T) {
 	}
 }
 
+func TestHistoryCalendar(t *testing.T) {
+	// 28 December 2026 is a Monday.
+	days := protocol.UsageHistoryDays(time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC), historyYear)
+	view := &state.UsageHistoryView{Starts: days, History: protocol.UsageHistory{Rows: []protocol.UsageHistoryRow{
+		{Start: days[0], Turns: 1, InputTokens: 10},
+		{Start: days[364], Turns: 1, InputTokens: 100},
+	}}}
+	if !isHistoryYear(view) || isHistoryYear(&state.UsageHistoryView{Starts: days[:90]}) || isHistoryYear(nil) {
+		t.Fatal("only a year shows as a calendar")
+	}
+	for firstDay, want := range map[int]struct{ weeks, firstRow, lastRow int }{0: {53, 1, 1}, 1: {53, 0, 0}, 7: {53, 1, 1}} {
+		weeks := historyWeeks(historyBars(view), firstDay)
+		if len(weeks) != want.weeks || weeks[0][want.firstRow].dateKey != "2025-12-29" || weeks[len(weeks)-1][want.lastRow].dateKey != "2026-12-28" {
+			t.Fatalf("weeks from day %d: %d, first %+v, last %+v", firstDay, len(weeks), weeks[0], weeks[len(weeks)-1])
+		}
+		held, columns := 0, 0
+		for _, w := range weeks {
+			for _, b := range w {
+				if b.dateKey != "" {
+					held++
+				}
+			}
+		}
+		for _, m := range historyMonths(weeks) {
+			columns += m.Weeks
+		}
+		if held != len(days) || columns != len(weeks) {
+			t.Fatalf("weeks from day %d hold %d days, their months %d columns", firstDay, held, columns)
+		}
+	}
+	bars := historyBars(view)
+	if a, b, c := historyLevel(bars[0]), historyLevel(bars[1]), historyLevel(bars[364]); a != 1 || b != 0 || c != 4 {
+		t.Fatalf("levels = %d, %d, %d", a, b, c)
+	}
+}
+
 func TestHistoryTotalsMatchesProtocol(t *testing.T) {
 	v := buildBenchHistoryView(30)
 	for _, tc := range []struct {
