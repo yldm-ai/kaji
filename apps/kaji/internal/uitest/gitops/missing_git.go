@@ -99,4 +99,23 @@ func MissingGit(t *testing.T) {
 	back()
 	app.WaitFor("id:pane-git >> id:git-branch-select", 10*time.Second)
 	app.WaitFor("id:ship-primary", 10*time.Second)
+
+	// 4. A folder without a repository says so and offers no delivery step.
+	notes := filepath.Join(root, "notes")
+	if err := os.Mkdir(notes, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: notes, Name: "notes"}); err != nil {
+		t.Fatal(err)
+	}
+	plain, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: notes, Title: "Notes", InitialSession: &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}, InitialPrompt: "Summarize the files"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.RevealRow(app, plain.Workspace.ID)
+	app.Press("id:ws-row-" + plain.Workspace.ID)
+	if v := app.WaitFor("id:ship-reason", 10*time.Second); v.Text != "Not a git repository" {
+		t.Errorf("the header of a plain folder says %q", v.Text)
+	}
+	app.WaitForGone("id:ship-primary", 3*time.Second)
 }
