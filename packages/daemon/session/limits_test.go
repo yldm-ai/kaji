@@ -332,7 +332,7 @@ func TestRaisingTurnLimitContinuesStoppedTurn(t *testing.T) {
 	prov := &turnLimitProvider{}
 	mgr := newLimitTestManager(t, prov, protocol.DaemonConfig{TurnMaxMinutes: 1})
 	ag := createLimitSession(t, mgr, protocol.CreateSessionRequest{})
-	send(t, mgr, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "hang"})
+	send(t, mgr, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "hang", TurnStallMinutes: new(300)})
 	waitTurnFinished(t, mgr, ag.ID)
 	snap, _ := mgr.Get(ag.ID)
 	stop := snap.Limits.Stop
@@ -350,6 +350,9 @@ func TestRaisingTurnLimitContinuesStoppedTurn(t *testing.T) {
 	snap, _ = mgr.Get(ag.ID)
 	if prov.lastPrompt() != limitContinuePrompt || snap.Status != protocol.SessionStatusIdle || snap.Limits.TurnMinutes(protocol.DaemonConfig{}) != 30 {
 		t.Fatalf("last prompt %q, status %s, limits %+v", prov.lastPrompt(), snap.Status, snap.Limits)
+	}
+	if snap.TurnStallMinutes == nil || *snap.TurnStallMinutes != 300 {
+		t.Errorf("the continued turn may stay silent for %v minutes, want 300", snap.TurnStallMinutes)
 	}
 }
 
