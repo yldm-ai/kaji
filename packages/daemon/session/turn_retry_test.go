@@ -48,13 +48,17 @@ func (p *retryProvider) RunTurn(ctx context.Context, req providers.TurnRequest, 
 	if try.say != "" {
 		sink.OnAssistantDelta(try.say)
 	}
+	usage := protocol.SessionUsage{InputTokens: 100, OutputTokens: 10, TotalCostUSD: req.CostSoFar + try.cost}
+	if try.cost > 0 {
+		sink.OnUsage(usage)
+	}
 	handle := &protocol.SessionPersistenceHandle{Provider: "limit-test", ProviderSessionID: "native-1"}
 	if try.forgets {
 		handle.Metadata = map[string]any{"neverReopens": true}
 	}
 	return providers.TurnResult{
 		Persistence: handle,
-		Usage:       &protocol.SessionUsage{InputTokens: 100, OutputTokens: 10, TotalCostUSD: req.CostSoFar + try.cost},
+		Usage:       &usage,
 		Undelivered: try.undelivered,
 	}, try.err
 }

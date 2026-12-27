@@ -44,7 +44,10 @@ func ownAgentService(t *testing.T, listed string) (url string, asked *atomic.Int
 		for _, m := range req.Messages {
 			switch m.Role {
 			case "user":
-				steps, work = 0, strings.Contains(fmt.Sprint(m.Content), "work")
+				// The agent adds messages of its own, which are neither.
+				if text := fmt.Sprint(m.Content); strings.Contains(text, "work") || strings.Contains(text, "talk") {
+					steps, work = 0, strings.Contains(text, "work")
+				}
 			case "tool":
 				steps++
 			}

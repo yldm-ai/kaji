@@ -143,6 +143,15 @@ func KajiAgentSetup(t *testing.T) {
 	app.Press("id:provider-model-remove-studio-preview")
 	app.WaitForGone("id:provider-model-studio-preview", 10*time.Second)
 
+	// A change of the settings makes the host forget the list of the service, which it does not read by itself in this test.
+	refresh := func() {
+		t.Helper()
+		app.ScrollIntoView("id:provider-refresh-btn")
+		app.Press("id:provider-refresh-btn")
+		app.WaitFor("id:provider-model-studio-large", 10*time.Second)
+	}
+	refresh()
+
 	// The price of a model that its service does not tell, without which a cost limit does not hold.
 	app.WaitFor("id:provider-detail-dialog >> text:studio-large · price not known", 5*time.Second)
 	app.ScrollIntoView("id:provider-model-facts-studio-large")
@@ -157,6 +166,8 @@ func KajiAgentSetup(t *testing.T) {
 	app.Settle()
 	app.Screenshot("kaji-agent/price")
 	app.Press("id:model-facts-save")
+	app.WaitUntil(10*time.Second, func() bool { return len(d.Config().Providers["kaji"].ModelFacts) == 1 })
+	refresh()
 	app.WaitFor("id:provider-detail-dialog >> text:studio-large · 128k context · $2 in, $8 out per 1M tokens", 10*time.Second)
 	app.WaitForGone("id:model-facts", 3*time.Second)
 	app.Settle()
