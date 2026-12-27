@@ -431,8 +431,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 	attention := settleAttention(&la.snap, failed, next != nil || goalNext || waits.on != nil, time.Now().UTC())
 	saved, _ := m.saveLocked(la)
 	la.snap = saved
-	waiters := la.finishChans
-	la.finishChans = nil
+	writtenDown := la.beginSettlingLocked()
 	followers := m.subsForChild(saved.ID)
 	settles := la.compact.settles
 	la.compact.settles = nil
@@ -456,9 +455,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 	if attention != "" {
 		m.broadcastAttention(AttentionSignal{Session: saved, Reason: attention, UnreadSince: saved.AttentionTimestamp})
 	}
-	for _, ch := range waiters {
-		close(ch)
-	}
+	writtenDown()
 	m.notifyFinishSettled(saved, followers, turnID, compactErr, next != nil || goalNext)
 	if settles != nil && next == nil && !goalNext {
 		ev := *settles
