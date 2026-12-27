@@ -105,10 +105,11 @@ func newDaemonLifecycle(cx *core.Scope) *DaemonLifecycle {
 	return lc
 }
 
-// launchLocalDaemon resolves the login-shell environment (once) and starts or adopts the local daemon, returning its WebSocket URL. It runs off the engine goroutine.
+// launchLocalDaemon adopts or starts the local daemon, returning its WebSocket URL. With resolveEnv it also reads the login-shell environment, which takes as long as the user's shell needs to start: a daemon that is started waits for it, one that runs already is connected to at once. It runs off the engine goroutine.
 func (s *AppState) launchLocalDaemon(resolveEnv bool) (string, error) {
+	var env func()
 	if resolveEnv && shellenv.NeedsResolve() {
-		shellenv.Apply(slog.Default())
+		env = sync.OnceFunc(func() { shellenv.Apply(slog.Default()) })
 	}
 	lc := s.Lifecycle
 	keep, manage, own := lc.prefs()
@@ -119,7 +120,11 @@ func (s *AppState) launchLocalDaemon(resolveEnv bool) (string, error) {
 		OwnHome:       own,
 		ConnectOnly:   !manage,
 		AppVersion:    core.App().Version,
+		Environment:   env,
 	})
+	if env != nil {
+		go env()
+	}
 	if err != nil {
 		return "", err
 	}

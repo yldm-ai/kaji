@@ -181,6 +181,29 @@ func TestLaunchAdoptsDaemonOfAnotherVersionAndReplacesIt(t *testing.T) {
 	}
 }
 
+// Reading the environment of the login shell takes seconds, which only a daemon that is started needs.
+func TestLaunchReadsTheEnvironmentOnlyToStartADaemon(t *testing.T) {
+	previous, current, _ := fakeCLIs(t)
+	t.Setenv("KAJI_CLI_PATH", current)
+	home, _ := startPrevious(t, previous)
+	read := 0
+	h, err := Launch(LaunchOptions{Home: home, AppVersion: "1.0.0", StartTimeout: 20 * time.Second, Environment: func() { read++ }})
+	if err != nil || read != 0 {
+		t.Fatalf("attaching to a running daemon read the environment %d times: %v", read, err)
+	}
+	if _, err := h.Replace(); err != nil || read != 1 {
+		t.Fatalf("replacing it read the environment %d times: %v", read, err)
+	}
+
+	// The environment names the CLI to start here.
+	t.Setenv("KAJI_CLI_PATH", filepath.Join(t.TempDir(), "none"))
+	fresh := t.TempDir()
+	t.Cleanup(func() { _, _ = control.Stop(fresh, control.StopOptions{Timeout: 3 * time.Second, Force: true}) })
+	if _, err := Launch(LaunchOptions{Home: fresh, StartTimeout: 20 * time.Second, Environment: func() { t.Setenv("KAJI_CLI_PATH", current) }}); err != nil {
+		t.Fatalf("starting one did not wait for the environment: %v", err)
+	}
+}
+
 func TestReplaceRollsBackWhenTheNewVersionDoesNotStart(t *testing.T) {
 	previous, _, broken := fakeCLIs(t)
 	t.Setenv("KAJI_CLI_PATH", broken)

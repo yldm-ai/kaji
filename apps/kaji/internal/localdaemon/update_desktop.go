@@ -55,7 +55,7 @@ func (h *Handle) ReplaceWith(binary, targetVersion string) (ReplaceResult, error
 	h.mu.Lock()
 	home := h.home
 	addr := h.addr
-	timeout := h.startTimeout
+	timeout, environment := h.startTimeout, h.environment
 	var pending *PendingUpdate
 	if h.pending != nil {
 		p := *h.pending
@@ -72,6 +72,9 @@ func (h *Handle) ReplaceWith(binary, targetVersion string) (ReplaceResult, error
 	}
 	if err := store.CheckReadable(mgr.HomeDir()); err != nil {
 		return ReplaceResult{}, err
+	}
+	if environment != nil {
+		environment()
 	}
 	logPath := mgr.LogPath()
 
