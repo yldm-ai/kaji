@@ -662,6 +662,7 @@ var Parameters = map[string][]string{
 	"ShellUnpushedCommits":              {"count"},
 	"ShellLocalFilesAtRisk":             {"count", "paths"},
 	"ShellUseProfile":                   {"name"},
+	"SessionIdCopy":                     {"id"},
 	"BotsLookAroundDone":                {"new_", "open"},
 	"BotsChatOpen":                      {"service"},
 	"BotsChatHint":                      {"name", "service"},
@@ -1355,6 +1356,7 @@ type Translation struct {
 	ShellUnpushedCommits              func(count int) string
 	ShellLocalFilesAtRisk             func(count int, paths string) string
 	ShellUseProfile                   func(name string) string
+	SessionIdCopy                     func(id string) string
 	BotsLookAroundDone                func(new_ string, open string) string
 	BotsChatOpen                      func(service string) string
 	BotsChatHint                      func(name string, service string) string
@@ -4102,6 +4104,7 @@ const (
 	textShellKeepLegacyKeys
 	textComposerSessionLinkCopied
 	textComposerCopySessionLink
+	textSessionIdCopied
 	textComposerSessionRefArchived
 	textComposerSuggestMentions
 	textComposerSuggestCommands
@@ -8234,6 +8237,7 @@ var keyOfText = [numTexts]string{
 	"shellKeepLegacyKeys",
 	"composerSessionLinkCopied",
 	"composerCopySessionLink",
+	"sessionIdCopied",
 	"composerSessionRefArchived",
 	"composerSuggestMentions",
 	"composerSuggestCommands",
@@ -12364,6 +12368,7 @@ Home (was Bots)
 Keep previous shortcuts
 Session link copied
 Copy session link
+Session ID copied
 Archived
 Mentions
 Commands and prompts
@@ -16494,6 +16499,7 @@ Ghostty
 以前のショートカットを使う
 セッションのリンクをコピーしました
 セッションのリンクをコピー
+セッションIDをコピーしました
 アーカイブ済み
 メンション
 コマンドとプロンプト
@@ -20624,6 +20630,7 @@ Ghostty
 保留旧快捷键
 已复制会话链接
 复制会话链接
+已复制会话 ID
 已归档
 提及
 命令和提示词
@@ -22770,6 +22777,7 @@ func init() {
 		i18n.MessageSpec{Key: "shellUnpushedCommits", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellLocalFilesAtRisk", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}, {Name: "paths", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellUseProfile", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionIdCopy", Params: []i18n.Param{{Name: "id", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsLookAroundDone", Params: []i18n.Param{{Name: "new", Kind: i18n.ParamString}, {Name: "open", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatOpen", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatHint", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "service", Kind: i18n.ParamString}}},
@@ -24463,6 +24471,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ShellUseProfile != nil {
 		s.ShellUseProfile = t.ShellUseProfile
+	}
+	if t.SessionIdCopy != nil {
+		s.SessionIdCopy = t.SessionIdCopy
 	}
 	if t.BotsLookAroundDone != nil {
 		s.BotsLookAroundDone = t.BotsLookAroundDone
@@ -68759,6 +68770,58 @@ func ComposerCopySessionLink(cx *core.Scope) string { return textFor(cx, textCom
 
 // ComposerCopySessionLink is the package's ComposerCopySessionLink in the language of msgs.
 func (msgs Messages) ComposerCopySessionLink() string { return msgs.text(textComposerCopySessionLink) }
+
+// SessionIdCopied says "Session ID copied"
+// in the language the app shows under cx.
+func SessionIdCopied(cx *core.Scope) string { return textFor(cx, textSessionIdCopied) }
+
+// SessionIdCopied is the package's SessionIdCopied in the language of msgs.
+func (msgs Messages) SessionIdCopied() string { return msgs.text(textSessionIdCopied) }
+
+// SessionIdCopy says "Copy session ID {id}"
+// in the language the app shows under cx.
+func SessionIdCopy(cx *core.Scope, id string) string { return For(cx).SessionIdCopy(id) }
+
+// SessionIdCopy is the package's SessionIdCopy in the language of msgs.
+func (msgs Messages) SessionIdCopy(id string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionIdCopy(id))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionIdCopy", id); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SessionIdCopy; f != nil {
+					return f(id)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionIdCopy", id); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SessionIdCopy; f != nil {
+					return f(id)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Copy session ID " + msgs.arg(id)
+		case "ja":
+			return "セッションID " + id + " をコピー"
+		case "zh-Hans":
+			return "复制会话 ID " + id
+		}
+	}
+}
 
 // ComposerSessionRefArchived says "Archived"
 // in the language the app shows under cx.

@@ -202,4 +202,12 @@ func TestControlCenterReportsStoppedSessions(t *testing.T) {
 	}
 	later(time.Hour)
 	b.want("reported once")
+
+	// A daemon that has run for a while is not taking up anything.
+	b.h.followedSince = time.Now().Add(-time.Minute)
+	b.state("a", protocol.HookStateRunning, nil)
+	b.state("a", protocol.HookStateWaitingInput, nil)
+	b.want("stopped later on", "session.question a")
+	later(time.Hour)
+	b.want("reported once too")
 }

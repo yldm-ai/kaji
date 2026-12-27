@@ -157,6 +157,10 @@ func (h *eventHooks) record(ev protocol.HookEvent, webhook bool) {
 		return
 	}
 	h.seq++
+	if ev.Session != nil {
+		// A control center replaces the commands with those that work from its computer.
+		ev.Needs = protocol.WithCommands(ev.Needs, ev.Session.ID, "")
+	}
 	if ev.ID == "" {
 		ev.ID, ev.Time = uuid.NewString(), time.Now().UTC()
 	}
