@@ -138,6 +138,19 @@ type browserEvaluateInput struct {
 	Ref       string `json:"ref,omitempty" jsonschema:"Element ref passed to the function as its first argument"`
 }
 
+type browserReadInput struct {
+	BrowserID string `json:"browserId" jsonschema:"Tab ID from browser_new_tab or browser_list_tabs"`
+	Ref       string `json:"ref,omitempty" jsonschema:"Element ref to read; the main content of the page when omitted"`
+	Whole     bool   `json:"whole,omitempty" jsonschema:"Read the whole page with its navigation, sidebars and footer instead of the main content"`
+	Offset    int    `json:"offset,omitempty" jsonschema:"Character to start at, from the previous part of a long page"`
+}
+
+type browserDialogInput struct {
+	BrowserID string `json:"browserId" jsonschema:"Tab ID from browser_new_tab or browser_list_tabs"`
+	Accept    bool   `json:"accept" jsonschema:"true presses OK, false presses Cancel"`
+	Text      string `json:"text,omitempty" jsonschema:"Text to enter into a prompt; its default text when omitted"`
+}
+
 const browserIDHint = " Use browserId from browser_new_tab or browser_list_tabs."
 const browserRefHint = " Refs come from the latest browser_snapshot of the same tab and expire when the page changes."
 
@@ -221,6 +234,13 @@ func registerBrowserTools(c *catalog, am *session.Manager, bt BrowserTools) {
 		Description: "Return a model-readable accessibility snapshot of a Kaji browser tab with element refs." + browserIDHint + browserRefHint,
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in browserTabInput) (*sdkmcp.CallToolResult, any, error) {
 		return run(ctx, req, protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdSnapshot, BrowserID: in.BrowserID}, nil)
+	})
+
+	addTool(c, protocol.KajiToolGroupBrowser, &sdkmcp.Tool{
+		Name:        "browser_read",
+		Description: "Read a tab's page as Markdown with its headings, lists, tables, code and links, as the page stands now after its scripts ran. Use it for the text of a page, and browser_snapshot to find elements to act on." + browserIDHint,
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in browserReadInput) (*sdkmcp.CallToolResult, any, error) {
+		return run(ctx, req, protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdRead, BrowserID: in.BrowserID, Ref: in.Ref, Whole: in.Whole, Offset: in.Offset}, nil)
 	})
 
 	addTool(c, protocol.KajiToolGroupBrowser, &sdkmcp.Tool{
@@ -351,6 +371,13 @@ func registerBrowserTools(c *catalog, am *session.Manager, bt BrowserTools) {
 				return run(ctx, req, protocol.BrowserAutomationCommand{Command: command, BrowserID: in.BrowserID}, nil)
 			})
 	}
+
+	addTool(c, protocol.KajiToolGroupBrowser, &sdkmcp.Tool{
+		Name:        "browser_dialog",
+		Description: "Decide how the next JavaScript confirm or prompt of a tab's page is answered, before the action that opens it. Without this call, confirms and prompts are dismissed while a browser tool runs. It holds for one dialog and is gone when another page loads." + browserIDHint,
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in browserDialogInput) (*sdkmcp.CallToolResult, any, error) {
+		return run(ctx, req, protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdDialog, BrowserID: in.BrowserID, Accept: in.Accept, Text: in.Text}, nil)
+	})
 
 	addTool(c, protocol.KajiToolGroupBrowser, &sdkmcp.Tool{
 		Name:        "browser_evaluate",

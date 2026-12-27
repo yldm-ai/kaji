@@ -53,6 +53,8 @@ type chats struct {
 	plugins map[string]string
 	// answered is per session the last turn whose answer went out: a turn is reported once more after a compaction.
 	answered map[string]string
+	// asks are per session the request that its chat can answer.
+	asks map[string]*chatAsk
 	// halted are the sessions whose turn a chat stopped. The command was answered, so the turn's end is not reported to the chat as well.
 	halted map[string]bool
 	done   sync.WaitGroup
@@ -307,7 +309,7 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 		return
 	}
 	s.rememberChat(conn, m, who)
-	conversation := connID + ":" + chatPart.Replace(m.Chat) + ":" + chatPart.Replace(m.Thread)
+	conversation := chatConversation(connID, m.Address)
 	limit := "bot:" + connID
 	if conn.Kind == protocol.BotConnectorPlugin {
 		limit += ":" + m.Chat
@@ -341,6 +343,8 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 		}
 	case command == "/model":
 		say(s.chooseModel(run.ctx, conn, who, conversation, home, rest))
+	case command == "/approve", command == "/deny", command == "/answer":
+		say(s.decideInChat(conn, m.From, conversation, command, rest))
 	case m.Text == "/threads":
 		say(s.listThreads(conversation))
 	case command == "/continue" && len(strings.Fields(rest)) < 2:
@@ -369,8 +373,13 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 				done()
 				return
 			}
+			setup, err := s.chatSetup(home, b)
+			if err != nil {
+				done()
+				return
+			}
 			var problem string
-			if text, files, problem = s.readChatFiles(run.ctx, connID, b.Dir, m); problem != "" {
+			if text, files, problem = s.readChatFiles(run.ctx, connID, setup, m); problem != "" {
 				say(problem)
 			}
 			if text == "" && len(files) == 0 {
@@ -678,10 +687,10 @@ func (s *Service) answerChat(ev session.TurnSettled) {
 	}
 	var files []string
 	if !ev.Canceled && !ev.Failed {
-		text, files = chatUploads(ev.Session.Cwd, text)
+		text, files = chatUploads(ev.Session.Cwd, chatFolder(ev.Session), text)
 	}
 	if s.deps.RedactOutput != nil {
-		text = s.deps.RedactOutput(ev.Session.WorkspaceID, text)
+		text = s.deps.RedactOutput(s.secretsOf(ev.Session), text)
 	}
 	if ref == due {
 		_, _ = s.deps.Sessions.Update(protocol.UpdateSessionRequest{SessionID: ev.Session.ID, Labels: map[string]string{chatDueLabel: ""}})
@@ -694,7 +703,7 @@ func (s *Service) answerChat(ev session.TurnSettled) {
 		if text != "" {
 			s.sendChat(run, connID, to, text)
 		}
-		s.sendChatFiles(run, connID, to, ev.Session.WorkspaceID, ev.Session.Cwd, files)
+		s.sendChatFiles(run, connID, to, ev.Session, files)
 	}
 }
 
@@ -715,20 +724,6 @@ func (s *Service) mayStillAsk(connID string, who chatapp.Person) bool {
 	}
 	allowed, err := s.chatCallerAllowed(conn, who)
 	return err == nil && allowed
-}
-
-// askInKaji tells the person who asked that the work waits for the owner.
-func (s *Service) askInKaji(sig session.AttentionSignal) {
-	connID, to, ok := parseChatRef(sig.Session.Labels[chatDueLabel])
-	if !ok || sig.Reason != protocol.AttentionPermission {
-		return
-	}
-	s.chats.mu.Lock()
-	run := s.chats.runs[connID]
-	s.chats.mu.Unlock()
-	if run != nil {
-		s.sendChat(run, connID, to, "This waits for an approval in Kaji.")
-	}
 }
 
 func (s *Service) sendChat(run *chatRun, connID string, to chatapp.Address, text string) {

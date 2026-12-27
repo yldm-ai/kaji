@@ -1979,9 +1979,8 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 											},
 										},
 									},
-									screens.ChatConnectorState(cx, app, item, func(id string, text func() string, press func()) core.Node {
-										return motion.Action{TestID: id, TextFunc: text, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: press}
-									}),
+									screens.ChatConnectorState(cx, app, item, connectorAction),
+									screens.ConnectorChats(cx, app, item, core.Style{Width: core.Pct(100)}, connectorAction),
 									core.Show{
 										When: func() bool { return item().WebhookURL != "" },
 										Then: func(cx *core.Scope) core.Node {
@@ -2127,9 +2126,10 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 															}
 															return fmt.Sprintf("%s · %s", r.Source, r.Principal)
 														},
-														Style:     core.Style{FontSize: 12.5},
+														Style:     core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 														StyleFunc: theme.Colored(colors.Text),
 													},
+													screens.MayDecide(cx, app, item, nil),
 													motion.IconButton{
 														TestID:    "bot-access-rule-delete-" + r.ID,
 														Icon:      lucide.Trash,
@@ -2150,4 +2150,8 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 	}
+}
+
+func connectorAction(id string, text func() string, press func()) core.Node {
+	return motion.Action{TestID: id, TextFunc: text, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: press}
 }

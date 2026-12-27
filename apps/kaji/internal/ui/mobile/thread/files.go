@@ -41,14 +41,19 @@ type phoneFiles struct {
 	// tools is the open file's menu, and outlined shows the outline of the document in it.
 	tools, outlined *core.Signal[bool]
 	outline         *workspace.DocumentOutline
+	// places are where the lists of the folders were left, that of the files found under foundPlace.
+	places map[string]core.Point
 }
+
+// foundPlace is no folder's path, which has no slash at its end.
+const foundPlace = "found/"
 
 func phoneFilesPage(cx *core.Scope, app *state.AppState) core.Node {
 	flag := func(on bool) *core.Signal[bool] { return core.NewSignal(cx, on) }
 	text := func() *core.Signal[string] { return core.NewSignal(cx, "") }
 	f := &phoneFiles{app: app, colors: phone.ColorsOf(cx), listing: flag(app.OpenFilePath.GetUntracked() == ""), listed: flag(false), dir: text(),
 		entries: core.NewSignalFunc(cx, map[string][]protocol.FileEntry{}, nil), searching: flag(false), query: text(), found: core.NewSignalFunc(cx, []protocol.FileEntry(nil), nil), answered: text(),
-		at: core.NewSignal(cx, protocol.FileEntry{}), menu: flag(false), tools: flag(false), outlined: flag(false), outline: workspace.NewDocumentOutline(cx, app)}
+		at: core.NewSignal(cx, protocol.FileEntry{}), menu: flag(false), tools: flag(false), outlined: flag(false), outline: workspace.NewDocumentOutline(cx, app), places: map[string]core.Point{}}
 	f.outline.Separate = cx.Env().Idiom() == core.IdiomPhone
 	f.follow(cx)
 	workspace.QuoteBar.Provide(cx, func(selected func() bool, quote func()) core.Node {
@@ -85,6 +90,7 @@ func (f *phoneFiles) follow(cx *core.Scope) {
 		app.SelectedWorkspaceID.Get()
 		cx.Untrack(func() {
 			f.dir.Set("")
+			clear(f.places)
 			f.entries.Set(map[string][]protocol.FileEntry{})
 			f.endSearch()
 		})
@@ -103,6 +109,7 @@ func (f *phoneFiles) follow(cx *core.Scope) {
 	})
 	cx.Effect(func() {
 		q := strings.TrimSpace(f.query.Get())
+		delete(f.places, foundPlace)
 		if q == "" {
 			f.found.Set(nil)
 			f.answered.Set("")
@@ -237,21 +244,36 @@ func (f *phoneFiles) folder(cx *core.Scope) core.Node {
 		core.Show{When: f.searching.Get, Then: func(cx *core.Scope) core.Node {
 			return phone.FilterField(cx, "explorer-filter-input", f.query.Get, f.query.Set, reviewdata.Saying(cx, locales.ExplorerFilterFiles), f.endSearch)
 		}},
-		phone.Column("explorer-files",
-			core.EachFunc(list, func(e protocol.FileEntry) string { return e.Path }, workspace.EqualFileEntry, func(cx *core.Scope, e func() protocol.FileEntry, _ func() int) core.Node { return f.row(cx, e) }),
-			core.Show{When: func() bool {
-				q := strings.TrimSpace(f.query.Get())
-				return q != "" && f.answered.Get() == q && len(f.found.Get()) == 0
-			}, Then: func(cx *core.Scope) core.Node {
-				return phone.EmptyList(cx, lucide.FileSearch, reviewdata.Saying(cx, locales.ExplorerNoMatches))
-			}},
-			core.Show{When: func() bool {
-				list, answered := f.entries.Get()[f.dir.Get()]
-				return f.query.Get() == "" && answered && len(list) == 0
-			}, Then: func(cx *core.Scope) core.Node {
-				return phone.EmptyList(cx, lucide.FolderOpen, reviewdata.Saying(cx, locales.ExplorerEmptyFolder))
-			}},
-		),
+		core.Each(func() []string {
+			if f.query.Get() != "" {
+				return []string{foundPlace}
+			}
+			return []string{f.dir.Get()}
+		}, func(place string) string { return place }, func(cx *core.Scope, place func() string, _ func() int) core.Node {
+			at := core.Untracked(cx, place)
+			files := phone.Column("explorer-files",
+				core.EachFunc(list, func(e protocol.FileEntry) string { return e.Path }, workspace.EqualFileEntry, func(cx *core.Scope, e func() protocol.FileEntry, _ func() int) core.Node { return f.row(cx, e) }),
+				core.Show{When: func() bool {
+					q := strings.TrimSpace(f.query.Get())
+					return q != "" && f.answered.Get() == q && len(f.found.Get()) == 0
+				}, Then: func(cx *core.Scope) core.Node {
+					return phone.EmptyList(cx, lucide.FileSearch, reviewdata.Saying(cx, locales.ExplorerNoMatches))
+				}},
+				core.Show{When: func() bool {
+					list, answered := f.entries.Get()[f.dir.Get()]
+					return f.query.Get() == "" && answered && len(list) == 0
+				}, Then: func(cx *core.Scope) core.Node {
+					return phone.EmptyList(cx, lucide.FolderOpen, reviewdata.Saying(cx, locales.ExplorerEmptyFolder))
+				}},
+			)
+			files.ContentOffset = f.places[at]
+			files.OnScroll = func(e core.ScrollEvent) {
+				if !e.Stale {
+					f.places[at] = core.Point{Y: max(e.Offset.Y, 0)}
+				}
+			}
+			return files
+		}),
 	}}
 }
 

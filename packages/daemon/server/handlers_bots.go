@@ -530,6 +530,12 @@ func (d *Daemon) handleBotsRPC(ctx context.Context, client *wsClient, sm protoco
 		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
 			out, err = rawJSONOKTrue, d.bots.WriteChat(ctx, req)
 		}
+	case protocol.MsgBotChatSetReq:
+		respType = protocol.MsgBotChatSetResp
+		var req protocol.BotChatSetRequest
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.SetChat(req)
+		}
 
 	case protocol.MsgBotImportScanReq:
 		respType = protocol.MsgBotImportScanResp
