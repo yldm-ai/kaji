@@ -195,6 +195,9 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 	log := func(format string, args ...any) {
 		fmt.Fprintf(os.Stderr, "%s  %s\n", time.Now().Format(time.DateTime), fmt.Sprintf(format, args...))
 	}
+	if err := rollout.Sweep(dir); err != nil {
+		log("what an earlier rollout left could not be removed: %v", err)
+	}
 	src := rollout.Source{URL: url, Branch: f.branch, Dir: dir, Log: log}
 	listHosts := func() (hosts []protocol.ConnectedHost, err error) {
 		err = cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
