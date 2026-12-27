@@ -1415,7 +1415,7 @@ func NewDeleteSessionCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "Delete all sessions")
-	cmd.Flags().StringVar(&cwd, "cwd", "", "Delete all sessions in this directory or below")
+	cmdutil.NamedVar(cmd.Flags(), &cwd, "cwd", "Delete all sessions in this directory or below")
 	return cmd
 }
 
