@@ -4,11 +4,16 @@ package providers
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/klauspost/compress/zstd"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -19,6 +24,52 @@ func codexSessionsDir(env map[string]string) (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, "sessions"), nil
+}
+
+// codexRolloutExt ends the name of a rollout file, and codexPackedExt what Codex adds to the name when it packs one that was quiet for about twelve days. Resuming the thread unpacks it again.
+const (
+	codexRolloutExt = ".jsonl"
+	codexPackedExt  = ".zst"
+)
+
+// codexRolloutName is the name of a rollout file without its extensions, or false for another file.
+func codexRolloutName(file string) (string, bool) {
+	return strings.CutSuffix(strings.TrimSuffix(file, codexPackedExt), codexRolloutExt)
+}
+
+// openCodexRollout reads the rollout file at path, which names it packed or not. Codex can pack or unpack it at any time, so the file is also looked for under its other name.
+func openCodexRollout(path string) (io.ReadCloser, error) {
+	plain := strings.TrimSuffix(path, codexPackedExt)
+	f, err := os.Open(plain)
+	if err == nil {
+		return f, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	f, err = os.Open(plain + codexPackedExt)
+	if errors.Is(err, fs.ErrNotExist) {
+		return os.Open(plain)
+	}
+	if err != nil {
+		return nil, err
+	}
+	z, err := zstd.NewReader(f, zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true))
+	if err != nil {
+		return nil, errors.Join(err, f.Close())
+	}
+	return packedRollout{z, f}, nil
+}
+
+// packedRollout reads a packed rollout file. Nothing is unpacked on disk.
+type packedRollout struct {
+	*zstd.Decoder
+	file *os.File
+}
+
+func (p packedRollout) Close() error {
+	p.Decoder.Close()
+	return p.file.Close()
 }
 
 // codexThreadID is the thread a stored session id means. Codex resumes a thread by its UUID and names the thread's file rollout-<time>-<UUID>; Kaji used to store that name for imported sessions.
