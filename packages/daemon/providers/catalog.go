@@ -3,6 +3,7 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -58,6 +59,15 @@ type SubagentLister interface {
 type SessionInfo struct {
 	ModeID string
 	Title  string
+	// McpFailed says, by name, why the agent could not use an MCP server Kaji gave it.
+	McpFailed map[string]string `json:",omitempty"`
+}
+
+// reportMcpFailure passes on that the agent could not use server, unless it is one of the agent's own.
+func reportMcpFailure(sink EventSink, req TurnRequest, server, why string) {
+	if _, ours := req.McpServers[server]; ours {
+		reportSessionInfo(sink, SessionInfo{McpFailed: map[string]string{server: cmp.Or(strings.TrimSpace(why), "the agent could not start it")}})
+	}
 }
 
 // SessionInfoSink is optionally implemented by an EventSink to receive SessionInfo updates.

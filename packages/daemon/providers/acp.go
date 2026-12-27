@@ -309,13 +309,15 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 			break
 		}
 		replaying.Store(false)
-		// An agent that cannot reopen sessions at all starts a new one below.
-		if providerSessionID == "" && refused != nil && acpCanReload(initRaw) {
-			err := exitError(refused)
-			stop()
-			if acpLostSession(refused) {
-				err = &SessionLostError{Message: refused.Error()}
+		if providerSessionID == "" {
+			var err error = &SessionLostError{Message: p.spec.Label + " cannot reopen a conversation."}
+			if refused != nil && acpCanReload(initRaw) {
+				err = exitError(refused)
+				if acpLostSession(refused) {
+					err = &SessionLostError{Message: refused.Error()}
+				}
 			}
+			stop()
 			return result, err
 		}
 	}
@@ -340,6 +342,9 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	}
 	if providerSessionID != "" {
 		result.Persistence = &protocol.SessionPersistenceHandle{Provider: p.spec.ID, ProviderSessionID: providerSessionID}
+		if !acpCanReload(initRaw) {
+			result.Persistence.Metadata = map[string]any{neverReopensKey: true}
+		}
 	}
 
 	// Apply mode, model and thinking level through the session's own modes, models and config options.
