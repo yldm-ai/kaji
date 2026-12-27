@@ -42,7 +42,7 @@ var (
 	errNoControlWebhook = errors.New("the control center has no webhook; set control_center.webhook_url in its config.yaml")
 )
 
-// controlCenter merges the events of this daemon and of its connected hosts, keeps the state they add up to and the register of tasks (control_tasks.go), and posts to the configured webhook. It only reads from the hosts, and changes nothing about where work goes. While the role is off it follows this daemon only, which costs nothing and sends nothing.
+// controlCenter merges the events of this daemon and of its connected hosts, keeps the state they add up to and the register of tasks (control_tasks.go), and posts to the configured webhook. It changes nothing about where work goes, and all it does to a session is to have its daemon answer routine asks (control_answers.go). While the role is off it follows this daemon only, which costs nothing and sends nothing.
 type controlCenter struct {
 	d       *Daemon
 	sender  *eventhooks.Sender
@@ -117,6 +117,8 @@ type controlHost struct {
 	stopped map[string]time.Time
 	// escalated holds, by session, the request that session.stuck was sent for.
 	escalated map[string]time.Time
+	// answers holds, by session, the routine asks it had answered.
+	answers map[string]*routineAnswers
 	// diskLow is the worst level that was sent for the disk during the shortage.
 	diskLow string
 	// reportsProgress says that the daemon tells of the progress of its sessions. stalled holds, by session, the last progress that session.stuck was sent for, and followedSince is from when on a lack of progress counts: the center may just have started, or the computer have slept.
@@ -250,6 +252,7 @@ func (c *controlCenter) tick(now time.Time) {
 	c.resumeLocalLocked(now)
 	for _, h := range c.hostsLocked() {
 		c.stoppedLocked(h, now)
+		c.answerLocked(h, cfg, now)
 		c.escalateLocked(h, cfg, now)
 		c.stallLocked(h, cfg, now)
 		c.progressDueLocked(h, now)
@@ -499,6 +502,11 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 		if last.State != protocol.HookStateNeedsInput && next.WaitingSince() != nil && newNeed(last.Progress, next.Progress) {
 			ev.Type, ev.ID, ev.State, ev.NeedsInputSince = protocol.HookSessionQuestion, uuid.NewString(), last.State, next.WaitingSince()
 			ev.Needs = next.AllNeeds()
+			stops := next
+			stops.State, stops.NeedsInputSince = protocol.HookStateNeedsInput, next.WaitingSince()
+			if c.answersLocked(h, c.config(), stops, time.Now()) {
+				return
+			}
 			c.sendLocked(h, ev)
 		}
 		return
@@ -573,7 +581,7 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 		c.sendLocked(h, ev)
 		return
 	}
-	if ev.Type == protocol.HookSessionState && ev.State == protocol.HookStateNeedsInput && !asked && !c.asksPermission(ev) {
+	if ev.Type == protocol.HookSessionState && ev.State == protocol.HookStateNeedsInput && !asked && !c.asksPermission(ev) && !c.answersLocked(h, c.config(), h.sessions[ev.Session.ID], time.Now()) {
 		ev.Type, ev.ID = protocol.HookSessionQuestion, uuid.NewString()
 		c.sendLocked(h, ev)
 	}

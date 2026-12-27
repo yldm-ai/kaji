@@ -55,6 +55,9 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 		case protocol.HookSessionPermission:
 			ev.State, ev.NeedsInputSince = protocol.HookStateNeedsInput, &now
 			ev.Needs = []protocol.ControlNeed{{SessionNeed: protocol.SessionNeed{Kind: protocol.NeedApproval, Text: "a sample command", Since: now}, RequestID: "request-sample"}}
+		case protocol.HookSessionAnswered:
+			ev.State, ev.Answer = protocol.HookStateNeedsInput, protocol.RoutineAnswer
+			ev.Needs = []protocol.ControlNeed{{SessionNeed: protocol.SessionNeed{Kind: protocol.NeedApproval, Text: "Should I push the branch and open a pull request?", Since: now, Routine: true}}}
 		case protocol.HookSessionPromptCut:
 			ev.State, ev.Cut = protocol.HookStateWaitingInput, &protocol.HookPromptCut{At: now, Queued: 1}
 		case protocol.HookSessionCreated:
