@@ -157,7 +157,7 @@ func (d *dingtalk) files(in *chatbot.BotCallbackDataModel) []File {
 		out = append(out, file(body.DownloadCode, body.FileName, ""))
 	case "richText":
 		for _, p := range body.RichText {
-			if p.Type == "picture" {
+			if p.Type == "picture" && p.DownloadCode != "" {
 				out = append(out, file(p.DownloadCode, "photo", ""))
 			}
 		}

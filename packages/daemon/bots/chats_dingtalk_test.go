@@ -29,6 +29,8 @@ type dingtalkSent struct {
 	Users    []string
 	Chat     string
 	RobotKey string
+	// Media is the picture or file it shows.
+	Media string
 }
 
 // fakeDingTalk is the part of the DingTalk Open Platform that Kaji uses.
@@ -99,16 +101,34 @@ func newFakeDingTalk(t *testing.T) *fakeDingTalk {
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		var param struct {
 			Content string `json:"content"`
+			Photo   string `json:"photoURL"`
+			Media   string `json:"mediaId"`
+			Name    string `json:"fileName"`
+			Type    string `json:"fileType"`
 		}
 		_ = json.Unmarshal([]byte(in.MsgParam), &param)
-		if r.Header.Get("x-acs-dingtalk-access-token") != "t-test" || in.MsgKey != "sampleText" {
+		if r.Header.Get("x-acs-dingtalk-access-token") != "t-test" || (in.MsgKey == "sampleText") != (param.Content != "") {
 			reply(w, http.StatusUnauthorized, map[string]any{"code": "InvalidAuthentication"})
 			return
 		}
-		f.sent <- dingtalkSent{Path: r.URL.Path, Text: param.Content, Users: in.Users, Chat: in.Chat, RobotKey: in.RobotCode}
+		f.sent <- dingtalkSent{Path: r.URL.Path, Text: param.Content, Users: in.Users, Chat: in.Chat, RobotKey: in.RobotCode, Media: strings.TrimSpace(strings.Join([]string{param.Photo + param.Media, param.Name, param.Type}, " "))}
 		reply(w, http.StatusOK, map[string]any{"processQueryKey": "k"})
 	}
 	mux.HandleFunc("POST /v1.0/robot/oToMessages/batchSend", send)
+	mux.HandleFunc("POST /v1.0/robot/messageFiles/download", func(w http.ResponseWriter, r *http.Request) {
+		var in map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		reply(w, http.StatusOK, map[string]string{"downloadUrl": f.URL + "/files/" + in["downloadCode"] + in["robotCode"]})
+	})
+	mux.HandleFunc("GET /files/{name}", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, r.PathValue("name")) })
+	mux.HandleFunc("POST /media/upload", func(w http.ResponseWriter, r *http.Request) {
+		_, file, err := r.FormFile("media")
+		if err != nil || r.URL.Query().Get("access_token") != "t-test" {
+			reply(w, http.StatusOK, map[string]any{"errcode": 40014, "errmsg": "refused"})
+			return
+		}
+		reply(w, http.StatusOK, map[string]any{"errcode": 0, "media_id": "@" + r.URL.Query().Get("type") + "-" + file.Filename})
+	})
 	mux.HandleFunc("POST /v1.0/robot/groupMessages/send", send)
 	f.Server = httptest.NewServer(mux)
 	t.Cleanup(func() { stop(); f.Close() })
