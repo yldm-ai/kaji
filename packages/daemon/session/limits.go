@@ -431,6 +431,10 @@ func (m *Manager) SetLimits(req protocol.SessionLimitsSetRequest, callerSessionI
 	}
 	cfg := m.limitConfig()
 	la.mu.Lock()
+	if m.stops.has(callerSessionID) {
+		la.mu.Unlock()
+		return protocol.SessionSnapshot{}, errSenderStopped
+	}
 	next := protocol.SessionLimits{}
 	if la.snap.Limits != nil {
 		next = *la.snap.Limits
@@ -475,7 +479,7 @@ func (m *Manager) SetLimits(req protocol.SessionLimitsSetRequest, callerSessionI
 	m.broadcastUpdate(saved)
 	if resume {
 		// A held session's last turn ended on its own, so lifting its hold runs what waits for it (the queue or a goal) and never invents a prompt; with nothing waiting, "Continue once" lets the next message through.
-		if err := m.resumeAfterLimit(saved.ID, !stop.Holds()); err != nil {
+		if err := m.resumeAfterLimit(saved.ID, callerSessionID, !stop.Holds()); err != nil {
 			return protocol.SessionSnapshot{}, err
 		}
 		saved, _ = m.Get(saved.ID)
@@ -528,8 +532,8 @@ func limitRaised(stop protocol.TurnLimit, l *protocol.SessionLimits, cfg protoco
 	return limit == 0 || limit > stop.Limit
 }
 
-// resumeAfterLimit continues a session whose stop was lifted: its next queued message runs, else, when continueTurn is set (a turn limit stopped the turn), the stopped work continues with a prompt, else a waiting goal takes its next turn.
-func (m *Manager) resumeAfterLimit(sessionID string, continueTurn bool) error {
+// resumeAfterLimit continues a session whose stop was lifted: its next queued message runs, else, when continueTurn is set (a turn limit stopped the turn), the stopped work continues with a prompt, else a waiting goal takes its next turn. callerID is that of SetLimits.
+func (m *Manager) resumeAfterLimit(sessionID, callerID string, continueTurn bool) error {
 	snap, ok := m.Get(sessionID)
 	if !ok {
 		return fmt.Errorf("session %q not found", sessionID)
@@ -538,9 +542,11 @@ func (m *Manager) resumeAfterLimit(sessionID string, continueTurn bool) error {
 		return nil
 	}
 	// Who lets it go on past its limit speaks to it.
-	m.LiftStop(sessionID)
+	if err := m.liftStopFor(sessionID, callerID); err != nil {
+		return err
+	}
 	if len(snap.QueuedMessages) > 0 {
-		_, err := m.PromoteQueuedMessageNow(sessionID, snap.QueuedMessages[0].ID)
+		_, err := m.promoteQueued(sessionID, callerID, snap.QueuedMessages[0].ID)
 		return err
 	}
 	if continueTurn {

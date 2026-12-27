@@ -1533,7 +1533,7 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 		t := time.AfterFunc(max(0, limit-r.now().Sub(run.StartedAt)), func() {
 			if r.ctx.Err() == nil {
 				stopped.Store(true)
-				// What the user does in the session, or started there, goes on.
+				// The user's own turns in the session, and what they started, go on.
 				r.sessions.StopOperation(run.SessionID, protocol.ScheduleRunSource(run.ID))
 			}
 		})
