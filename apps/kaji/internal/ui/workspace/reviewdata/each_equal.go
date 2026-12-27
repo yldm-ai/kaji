@@ -159,3 +159,8 @@ func EqualTimelineRow(a, b protocol.TimelineRow) bool {
 		EqualTime(a.Timestamp, b.Timestamp) &&
 		EqualTimelineItem(a.Item, b.Item)
 }
+
+// EqualShownRow is EqualTimelineRow for the rows the chat shows, which most often are the same ones as before. An entry that shows no row has nil.
+func EqualShownRow(a, b *protocol.TimelineRow) bool {
+	return a == b || a != nil && b != nil && EqualTimelineRow(*a, *b)
+}

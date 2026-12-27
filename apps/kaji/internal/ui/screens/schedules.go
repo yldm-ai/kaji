@@ -67,6 +67,8 @@ type scheduleForm struct {
 	maxRuns  *core.Signal[string]
 	// until is the condition the schedule ends on; empty means none.
 	until *core.Signal[string]
+	// deliverTo is the address of the chat that gets the answers; empty means none.
+	deliverTo *core.Signal[string]
 	// timeLimit is a duration such as 45m; empty means no limit.
 	timeLimit *core.Signal[string]
 	isolation *core.Signal[string]
@@ -100,6 +102,7 @@ func newScheduleForm(cx *core.Scope) *scheduleForm {
 		thinking:  core.NewSignal(cx, ""),
 		maxRuns:   core.NewSignal(cx, ""),
 		until:     core.NewSignal(cx, ""),
+		deliverTo: core.NewSignal(cx, ""),
 		timeLimit: core.NewSignal(cx, ""),
 		isolation: core.NewSignal(cx, protocol.ScheduleIsolationNone),
 		archive:   core.NewSignal(cx, false),
@@ -142,6 +145,7 @@ func (f *scheduleForm) reset(defaultProvider string) {
 	f.thinking.Set("")
 	f.maxRuns.Set("")
 	f.until.Set("")
+	f.deliverTo.Set("")
 	f.timeLimit.Set("")
 	f.isolation.Set(protocol.ScheduleIsolationNone)
 	f.archive.Set(false)
@@ -210,6 +214,7 @@ func (f *scheduleForm) load(sc protocol.Schedule) {
 		f.maxRuns.Set("")
 	}
 	f.until.Set(sc.Until)
+	f.deliverTo.Set(sc.DeliverTo)
 	f.timeLimit.Set("")
 	if sc.TimeLimitMinutes > 0 {
 		f.timeLimit.Set(protocol.FormatEveryDuration(sc.TimeLimit()))
@@ -311,6 +316,9 @@ func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, timeLimitLabe
 	if !once {
 		sc.Until = strings.TrimSpace(f.until.GetUntracked())
 	}
+	if sc.DeliverTo = f.deliverTo.GetUntracked(); sc.DeliverTo == "" && base.DeliverTo != "" {
+		sc.DeliverTo = protocol.ScheduleDeliverNone
+	}
 	sc.TimeLimitMinutes = 0
 	if raw := strings.TrimSpace(f.timeLimit.GetUntracked()); raw != "" {
 		minutes, err := protocol.ParseTimeLimit(raw)
@@ -378,6 +386,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		if host == app.StudioScheduleHost {
 			studioDraft = draft
 			form.load(*draft)
+			app.Bots.LoadChats()
 			showForm.Set(true)
 		}
 	}
@@ -386,6 +395,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		studioDraft = nil
 		form.reset(defaultScheduleProvider(app))
 		app.Bots.Refresh()
+		app.Bots.LoadChats()
 		showForm.Set(true)
 	}
 	openEdit := func(sc protocol.Schedule) {
@@ -393,6 +403,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		form.load(sc)
 		form.loadEndpoint(app, sc)
 		app.Bots.Refresh()
+		app.Bots.LoadChats()
 		showForm.Set(true)
 	}
 
@@ -785,6 +796,35 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 					Control:   formControl(motion.Input{TestID: "sched-until", Value: form.until.Get, OnChange: form.until.Set, PlaceholderFunc: func() string { return locales.LoopUntilExample(cx) }, LabelFunc: func() string { return locales.SchedulesUntil(cx) }}),
 				}
 			},
+			"deliverTo": func(cx *core.Scope) core.Node {
+				return motion.FormRow{
+					TitleFunc: func() string { return locales.SchedulesDeliverTo(cx) },
+					Control: formControl(motion.Select[string]{
+						TestID: "sched-deliver-to",
+						OptionsFunc: func() []ui.Option[string] {
+							var out []ui.Option[string]
+							for _, c := range app.Bots.Chats.Get() {
+								service := ConnectorName(c.Kind)
+								if c.Kind == protocol.BotConnectorPlugin {
+									service = c.AccountLabel
+								}
+								out = append(out, ui.Option[string]{Value: c.Address, Label: c.Name + " (" + service + ", " + c.BotName + ")"})
+							}
+							// The one that is chosen may be gone, or not be there yet.
+							if chosen := form.deliverTo.Get(); chosen != "" && !slices.ContainsFunc(out, func(o ui.Option[string]) bool { return o.Value == chosen }) {
+								out = append(out, ui.Option[string]{Value: chosen, Label: locales.SchedulesDeliverUnknown(cx)})
+							}
+							return out
+						},
+						Value:      form.deliverTo.Get,
+						OnChange:   form.deliverTo.Set,
+						OnClear:    func() { form.deliverTo.Set("") },
+						Searchable: true,
+						LabelFunc:  func() string { return locales.SchedulesDeliverTo(cx) },
+						Style:      core.Style{Width: core.Pct(100)},
+					}),
+				}
+			},
 			"preRun": func(cx *core.Scope) core.Node {
 				return motion.FormRow{
 					TitleFunc:  func() string { return locales.SchedulesPreRun(cx) },
@@ -875,6 +915,9 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			if app.ServerInfo.Get().Features.ScheduleOnce {
 				keys = append(keys, "timeLimit")
 			}
+			if form.deliverTo.Get() != "" || len(app.Bots.Chats.Get()) > 0 {
+				keys = append(keys, "deliverTo")
+			}
 			keys = append(keys, "preRun")
 			if strings.TrimSpace(form.preRun.Get()) != "" {
 				keys = append(keys, "preRunTimeout")
@@ -883,7 +926,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		}
 		rowOrder := []string{"name", "target", targetSession, targetBot, "cadence", "cron", "interval", "at", "timezone",
 			"webhook", "webhookEvents", "webhookMaxRuns", "webhookURL", "webhookSecret", "webhookSenderSecret", "webhookDeliveries", "prURL", "prChange",
-			"profile", "provider", "model", "mode", "thinking", "isolation", "archive", "maxRuns", "until", "timeLimit", "preRun", "preRunTimeout", "silent", "prompt"}
+			"profile", "provider", "model", "mode", "thinking", "isolation", "archive", "maxRuns", "until", "timeLimit", "deliverTo", "preRun", "preRunTimeout", "silent", "prompt"}
 		rows := make([]core.Node, 0, len(rowOrder)+1)
 		for _, k := range rowOrder {
 			rows = append(rows, core.Show{When: func() bool { return slices.Contains(visibleRows(), k) }, Then: rowNodes[k]})
@@ -989,6 +1032,9 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																					detail := r.Error
 																					if r.Status == protocol.ScheduleRunSkipped {
 																						detail = r.Summary
+																					}
+																					if r.DeliveryError != "" {
+																						detail = locales.SchedulesNotDelivered(cx, r.DeliveryError)
 																					}
 																					if r.Trigger != nil {
 																						return strings.TrimSuffix(r.Trigger.Label()+" · "+detail, " · ")

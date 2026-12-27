@@ -38,7 +38,13 @@ func HomeScreen(cx *core.Scope, app *state.AppState, dispatchOpen bool) core.Nod
 					return len(app.Projects.Get()) > 0 || len(app.Workspaces.Get()) > 0 || len(app.AutomationAlerts()) > 0
 				},
 				Then: func(cx *core.Scope) core.Node { return homeBody(cx, app, dispatchOpen) },
-				Else: func(cx *core.Scope) core.Node { return homeEmpty(cx, app) },
+				Else: func(cx *core.Scope) core.Node {
+					return core.Show{
+						When: app.Home.Starting,
+						Then: func(cx *core.Scope) core.Node { return homeStarting(cx, app) },
+						Else: func(cx *core.Scope) core.Node { return homeEmpty(cx, app) },
+					}
+				},
 			},
 		},
 	}
@@ -81,6 +87,43 @@ func homePaneActions(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 	}
+}
+
+// startNoticeAfter is how long the app may take to start before Home says that it does. Most starts are shorter, and a line that flashes only disturbs.
+const startNoticeAfter = 400 * time.Millisecond
+
+// homeStarting is Home until the host's lists are known: the Kaji mark alone, without anything to press that the right page would take away again.
+func homeStarting(cx *core.Scope, app *state.AppState) core.Node {
+	harbor, mark, _, text := homeLook(cx, app)
+	slow := core.NewSignal(cx, false)
+	cx.AfterFunc(startNoticeAfter, func() { slow.Set(true) })
+	return core.View{
+		TestID: "home-starting",
+		Style:  core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(32), Gap: 14},
+		Children: []core.Node{
+			harbor,
+			mark,
+			// The line keeps its place while it is hidden, so that the mark does not move.
+			core.View{Style: core.Style{MinHeight: core.Pt(24)}, Children: []core.Node{
+				core.Show{When: slow.Get, Then: func(cx *core.Scope) core.Node {
+					return shellkit.Starting(cx, app, text)
+				}},
+			}},
+		},
+	}
+}
+
+// homeLook is what stands around Home's first words: what is behind the page, the Kaji mark, and the colours of a heading and of a text.
+func homeLook(cx *core.Scope, app *state.AppState) (harbor, mark core.Node, heading, text func() core.Color) {
+	mark = theme.KajiMark{Size: 52, TestID: "home-brand-mark"}
+	if app.Workbench() {
+		// Kaji Desktop has the page's own colours, without the world behind them.
+		colors := ui.ColorsOf(cx)
+		return core.Group{}, mark, colors.Text, colors.Muted
+	}
+	harbor = motion.Backdrop("harbor", core.RGBA(0x0c1831, .18), core.RGBA(0x0c1831, .77), core.RGBA(0x0c1831, .82), core.RGBA(0x0c1831, .28))
+	mark = core.View{Style: core.Style{Padding: core.All(17), CornerRadius: 52, BorderWidth: 2, BorderColor: motion.Gilt(), Background: motion.Deep()}, Children: []core.Node{mark}}
+	return harbor, mark, func() core.Color { return core.RGB(0xfff6df) }, func() core.Color { return core.RGB(0xe4edff) }
 }
 
 // desktopStart keeps the three entry points together and leaves the workspace list available for navigation.
@@ -130,9 +173,7 @@ func homeEmpty(cx *core.Scope, app *state.AppState) core.Node {
 	if app.Workbench() {
 		return desktopStart(cx, app)
 	}
-	heading, text := func() core.Color { return core.RGB(0xfff6df) }, func() core.Color { return core.RGB(0xe4edff) }
-	var harbor, mark core.Node = motion.Backdrop("harbor", core.RGBA(0x0c1831, .18), core.RGBA(0x0c1831, .77), core.RGBA(0x0c1831, .82), core.RGBA(0x0c1831, .28)),
-		core.View{Style: core.Style{Padding: core.All(17), CornerRadius: 52, BorderWidth: 2, BorderColor: motion.Gilt(), Background: motion.Deep()}, Children: []core.Node{theme.KajiMark{Size: 52, TestID: "home-brand-mark"}}}
+	harbor, mark, heading, text := homeLook(cx, app)
 	return core.View{
 		TestID: "home-empty",
 		Style:  core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(32), Gap: 14},

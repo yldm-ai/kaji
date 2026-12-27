@@ -36,22 +36,29 @@ func ruleBasis(cx *core.Scope, app *state.AppState, id func() string) core.Node 
 				return locales.TaskRuleBasis(cx)
 			}, OnPress: func() { open.Set(!open.GetUntracked()) }},
 			core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
-				parts, note := BriefParts(cx, app, id())
-				all := func() []BriefPart { return slices.Concat(RuleParts(cx, app, rules()), parts()) }
-				return core.View{TestID: "task-basis-content", Style: core.Style{Gap: 10}, Children: []core.Node{
-					core.Each(all, func(p BriefPart) string { return p.Key }, func(cx *core.Scope, get func() BriefPart, _ func() int) core.Node {
-						return core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
-							theme.Textf(func() string { return get().Title }, 12, ui.Medium, ui.ColorsOf(cx).Muted),
-							reading.Text(cx, app, ui.TextView{MarkdownFunc: func() string { return get().Body }, Selectable: true}),
-						}}
-					}),
-					core.Show{When: func() bool { return note() != "" }, Then: func(cx *core.Scope) core.Node {
-						return theme.Textf(note, 12, ui.Regular, ui.ColorsOf(cx).Muted)
-					}},
-				}}
+				return briefOf(cx, app, id, rules)
 			}},
 		}}
 	}}
+}
+
+// briefOf is what the session id names was told, read anew for each session.
+func briefOf(cx *core.Scope, app *state.AppState, id func() string, rules func() []protocol.AppliedRule) core.Node {
+	return core.Each(func() []string { return []string{id()} }, func(id string) string { return id }, func(cx *core.Scope, session func() string, _ func() int) core.Node {
+		parts, note := BriefParts(cx, app, session())
+		all := func() []BriefPart { return slices.Concat(RuleParts(cx, app, rules()), parts()) }
+		return core.View{TestID: "task-basis-content", Style: core.Style{Gap: 10}, Children: []core.Node{
+			core.Each(all, func(p BriefPart) string { return p.Key }, func(cx *core.Scope, get func() BriefPart, _ func() int) core.Node {
+				return core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
+					theme.Textf(func() string { return get().Title }, 12, ui.Medium, ui.ColorsOf(cx).Muted),
+					reading.Text(cx, app, ui.TextView{MarkdownFunc: func() string { return get().Body }, Selectable: true}),
+				}}
+			}),
+			core.Show{When: func() bool { return note() != "" }, Then: func(cx *core.Scope) core.Node {
+				return theme.Textf(note, 12, ui.Regular, ui.ColorsOf(cx).Muted)
+			}},
+		}}
+	})
 }
 
 // BriefPart is one titled text of what a session was told at its start.

@@ -165,9 +165,9 @@ func toolGroupNode(cx *core.Scope, app *state.AppState, sessionID func() string,
 					return nestedRows(cx, core.View{
 						Style: core.Style{Gap: 8},
 						Children: []core.Node{
-							core.EachFunc(func() []protocol.TimelineRow { return item().Calls }, func(r protocol.TimelineRow) int64 { return r.Sequence }, reviewdata.EqualTimelineRow,
-								func(cx *core.Scope, row func() protocol.TimelineRow, _ func() int) core.Node {
-									return TimelineRowNode(cx, app, sessionID, row, conv, refs)
+							core.EachFunc(func() []*protocol.TimelineRow { return item().Calls }, func(r *protocol.TimelineRow) int64 { return r.Sequence }, reviewdata.EqualShownRow,
+								func(cx *core.Scope, row func() *protocol.TimelineRow, _ func() int) core.Node {
+									return TimelineRowNode(cx, app, sessionID, func() protocol.TimelineRow { return *row() }, conv, refs)
 								}),
 						},
 					})
@@ -331,5 +331,5 @@ func documentImage(cx *core.Scope, app *state.AppState, doc string, img textview
 	if remote == "" {
 		rel = chatview.ClassifyDocumentLink(img.Src, doc, root).Path
 	}
-	return reviewdata.LinkedImage(cx, app, img, remote, rel)
+	return reviewdata.LinkedImage(cx, app, img, remote, root, rel)
 }

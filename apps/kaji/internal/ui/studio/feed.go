@@ -244,6 +244,11 @@ func (w *world) syncReports(f Floor) error {
 				feed.live, feed.handle, feed.last, feed.phase = next, h, report, phase
 			}
 		}
+		// The room's light changes the colors of the templates, and the copies have to follow.
+		for i, d := range feed.live.Drawables {
+			m, lit := &d.Parts[0].Material, &feed.templates[i].Parts[0].Material
+			m.BaseColor, m.Emissive = lit.BaseColor, lit.Emissive
+		}
 		if !isSpecial && feed.last == (ScreenReport{}) {
 			for i, d := range feed.live.Drawables {
 				d.Parts[0].Material.UVTransform = feed.templates[i].Parts[0].Material.UVTransform

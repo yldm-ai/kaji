@@ -172,6 +172,38 @@ func (c *controlCenter) sessions(ctx context.Context, client *wsClient, req prot
 	return out
 }
 
+// controlSessions answers sm, whose data is req, with the reports of the control computer when there is another one. That one may not know this daemon, or only what it last knew before it lost the way to it, without the archived sessions. Then this daemon reports on its own.
+func (d *Daemon) controlSessions(ctx context.Context, client *wsClient, sm protocol.SessionMessage, req protocol.ControlSessionsRequest) (res protocol.ControlSessionsResponse, err error) {
+	if req.Local {
+		return d.control.sessions(ctx, client, req), nil
+	}
+	out, asked, err := d.askControl(ctx, client, sm)
+	if !asked {
+		return d.control.sessions(ctx, client, req), nil
+	}
+	if err == nil {
+		err = json.Unmarshal(out, &res)
+	}
+	if err != nil {
+		return res, err
+	}
+	id := d.cfgMgr.ServerID()
+	mine := func(r protocol.ControlSessionReport) bool { return r.ServerID == id }
+	if slices.ContainsFunc(res.Sessions, mine) {
+		if !slices.ContainsFunc(res.Sessions, func(r protocol.ControlSessionReport) bool { return mine(r) && (r.HostOffline || r.Incomplete != "") }) {
+			return res, nil
+		}
+		// The control computer chose this one by the name it has there, which this one need not know.
+		req.Host = ""
+		res.Sessions = slices.DeleteFunc(res.Sessions, mine)
+	}
+	if own := d.control.sessions(ctx, nil, req).Sessions; len(own) > 0 {
+		res.Sessions = append(res.Sessions, own...)
+		protocol.SortControlSessions(res.Sessions)
+	}
+	return res, nil
+}
+
 func chosen(r *protocol.ControlSessionReport, req protocol.ControlSessionsRequest) bool {
 	switch {
 	case len(req.SessionIDs) > 0 && !slices.ContainsFunc(req.SessionIDs, func(id string) bool { return id != "" && strings.HasPrefix(r.SessionID, id) }),

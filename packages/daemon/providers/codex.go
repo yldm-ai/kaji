@@ -167,6 +167,14 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	var turnID string
 	var tokens codexTurnTokens
 	seenTools := make(map[string]bool)
+	// The app-server can report one compaction by its item and by thread/compacted; the way the first one came in counts.
+	compactedBy := ""
+	ownCompaction := func(by string) {
+		compactedBy = cmp.Or(compactedBy, by)
+		if by == compactedBy {
+			reportCompaction(sink, &protocol.CompactionDetail{})
+		}
+	}
 	// fileChanges holds the files of the file changes that may still ask for approval, by item.
 	fileChanges := make(map[string][]string)
 	// streamed is set once the message being written has sent text; only the read loop uses it.
@@ -493,8 +501,12 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			switch itype {
 			case "contextcompaction":
 				// A compaction settles when its item completes; some Codex builds report it only through thread/compacted.
-				if compact != nil && msg.Method == "item/completed" {
-					signalDone(nil)
+				if msg.Method == "item/completed" {
+					if compact != nil {
+						signalDone(nil)
+					} else {
+						ownCompaction(itype)
+					}
 				}
 			case "agentmessage", "agent_message":
 				if msg.Method == "item/completed" {
@@ -538,6 +550,8 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		case "thread/compacted":
 			if compact != nil {
 				signalDone(nil)
+			} else {
+				ownCompaction(msg.Method)
 			}
 		case "thread/tokenUsage/updated":
 			resMu.Lock()
