@@ -64,6 +64,7 @@ func TestGlobalKeysLeaveTheFocusedTerminalItsKeys(t *testing.T) {
 			FocusedChatPane:     core.NewSignal(cx, state.ChatPaneMain),
 			SplitPane:           core.NewSignal(cx, state.PaneKind("")),
 			ServerInfo:          core.NewSignal(cx, protocol.ServerInfoPayload{}),
+			CheckoutStatus:      core.NewSignal[*protocol.CheckoutStatus](cx, nil),
 			FocusedTerminalID:   core.NewSignal(cx, ""),
 		}
 		return core.View{Style: core.Style{Width: core.Pt(600), Height: core.Pt(400)}, Children: []core.Node{

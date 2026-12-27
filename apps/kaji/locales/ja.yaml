@@ -798,6 +798,16 @@ browserMobileToggle:
   message: モバイル表示
 browserUrlPlaceholder:
   message: URL を入力 (例 http://localhost:3000)
+browserSearchPlaceholder:
+  message: "検索または URL を入力"
+settingsBrowserSearch:
+  message: "アドレスバーから検索"
+settingsBrowserSearchOff:
+  message: "オフ"
+settingsBrowserSearchOwn:
+  message: "自分のサービス"
+settingsBrowserSearchAddress:
+  message: "アドレス"
 browserGo:
   message: 移動
 scriptsRun:
@@ -920,6 +930,8 @@ settingsInterfaceSize:
   message: インターフェースサイズ
 settingsCodeSize:
   message: コードサイズ
+settingsInterfaceFont:
+  message: "インターフェイスのフォント"
 settingsCodeFont:
   message: コードフォント
 settingsChatWidth:
@@ -981,7 +993,7 @@ settingsShowWorkspaceTabs:
 settingsTranslateReplies:
   message: "返信を翻訳"
 settingsTranslateRepliesDetail:
-  message: "ターンを締めくくる返信をアプリの言語で表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。"
+  message: "ターンを締めくくる返信を翻訳して表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。"
 settingsEnterToSend:
   message: Enter で送信
 settingsEnterToSendDetail:
@@ -1246,6 +1258,10 @@ usageHistoryProjects:
   message: "プロジェクト"
 usageHistoryDays:
   message: "{count}日"
+usageHistoryYear:
+  message: "1年"
+usageHistoryAll:
+  message: "全期間"
 usageHistoryEmpty:
   message: "この期間に終わったターンはありません。"
 usageHistoryNoProject:
@@ -1352,6 +1368,12 @@ skillsFromUser:
   message: "自分用"
 skillsFromKaji:
   message: "Kaji"
+skillsSearch:
+  message: スキルを検索
+skillsNoMatch:
+  message: 一致するスキルはありません。
+skillsRead:
+  message: "{name} を読む"
 skillsEmpty:
   message: このワークスペースでスキルが見つかりませんでした。
 voiceTitle:
@@ -1818,6 +1840,14 @@ chatExportMarkdown:
   message: 会話を Markdown でコピー
 chatSaveFile:
   message: 会話をファイルに保存…
+chatSaveTitle:
+  message: 会話を保存
+chatSaveMessages:
+  message: メッセージ
+chatSaveWhole:
+  message: 思考とツールも含める
+chatSaveJSON:
+  message: すべてを JSON で
 chatExportedToast:
   message: 会話の Markdown をクリップボードにコピーしました
 visualExpand:
@@ -4259,6 +4289,12 @@ remoteStopWaiting:
   message: "「{name}」は {host} でまだ実行中です。接続でき次第、停止します。"
 remoteStopStopped:
   message: "{host} の「{name}」を停止しました。"
+chatAnswerAllowed:
+  message: "{who} が {service} で一度だけ許可しました: {subject}"
+chatAnswerDenied:
+  message: "{who} が {service} で拒否しました: {subject}"
+chatAnswerAnswered:
+  message: "{who} が {service} で回答しました: {subject} {answer}"
 remoteStopLeft:
   message: "{host} の「{name}」は別の作業を受けているため、停止しませんでした。"
 remoteStopOff:
@@ -4447,6 +4483,12 @@ terminalFindNext:
   message: 次の一致
 terminalFindPrevious:
   message: 前の一致
+terminalProfiles:
+  message: "ターミナルのプロファイル"
+terminalProfilesHint:
+  message: "1 行に 1 つ、「名前: コマンド」の形で入力します。新規ターミナルの横のメニューから起動できます。"
+terminalProfilesWrong:
+  message: "名前とコマンドが必要です: {line}"
 terminalNewFromProfile:
   message: プロファイルから新規ターミナル
 newWsLaunch:
@@ -4759,6 +4801,12 @@ settingsProxyPasswordSaved:
   message: "パスワードはホストに保存されています。"
 settingsProxyBypass:
   message: "直接接続するホスト"
+settingsCertificates:
+  message: "追加の証明書"
+settingsCertificatesDetail:
+  message: "暗号化された通信を検査するネットワーク向けの、このホスト上の PEM ファイル。"
+settingsCertificatesPending:
+  message: "これから起動するプログラムが信頼します。デーモン自身の接続は再起動後に反映されます。"
 settingsProxyConnection:
   message: "接続"
 settingsProxyWorks:
@@ -5463,6 +5511,10 @@ skillsRepoProblemTooLarge:
   message: "ファイルが多すぎるか、大きすぎます"
 sessionIsArchived:
   message: この会話はアーカイブ済みです
+sessionDeleteTitle:
+  message: "「{title}」を完全に削除しますか？"
+sessionDeleteDetail:
+  message: "メッセージ、チェックポイント、画像が削除されます。変更されたファイルはそのまま残ります。"
 sessionRestore:
   message: 復元
 sessionArchivedToast:
@@ -6011,6 +6063,12 @@ shellCopyResume:
   message: "再開コマンドをコピー"
 shellCustomize:
   message: "カスタマイズ"
+shellTextLarger:
+  message: "文字を大きく"
+shellTextSmaller:
+  message: "文字を小さく"
+shellTextDefault:
+  message: "標準の文字サイズ"
 shellCycleTheme:
   message: "テーマを切り替え"
 shellDiscard:
@@ -6486,6 +6544,12 @@ botsWhoCanAskEmpty:
   message: あなただけがこのボットに質問できます。
 botsWhoCanAskAdd:
   message: 許可を追加
+botsChatEdit:
+  message: 編集
+botsChatPrompt:
+  message: このチャットへの指示
+botsMayDecide:
+  message: チャットで承認できる
 botsKeepOnlyMe:
   message: 自分のみに制限
 botsGroupMembers:
@@ -6807,6 +6871,12 @@ menuCut:
   message: 切り取り
 menuPaste:
   message: ペースト
+menuHelp:
+  message: ヘルプ
+reportProblem:
+  message: 問題を報告
+reportProblemOpen:
+  message: GitHub を開く
 menuView:
   message: 表示
 menuToggleFullScreen:
@@ -6901,6 +6971,18 @@ readAloudNothing:
   message: 読み上げる内容がありません
 readAloudNoVoice:
   message: このデバイスにはこの言語の音声がありません
+settingsTranslateInto:
+  message: "翻訳先の言語"
+settingsTranslateIntoApp:
+  message: "アプリの言語"
+settingsTranslateBoth:
+  message: "原文も表示"
+translatePassageTitle:
+  message: "翻訳"
+translatePassageFailed:
+  message: "このテキストを翻訳できませんでした: {error}"
+translatePassageNothing:
+  message: "このテキストはすでにあなたの言語です。"
 translateReply:
   message: "翻訳"
 translateShowOriginal:
@@ -9691,6 +9773,14 @@ settingsProviderNotSetUp:
   message: "未設定"
 kajiAgentService:
   message: "モデルサービス"
+kajiAgentServiceName:
+  message: "サービス"
+kajiAgentServiceOther:
+  message: "その他"
+kajiAgentServiceMainland:
+  message: "{name}（中国本土）"
+kajiAgentServiceGetKey:
+  message: "キーを取得"
 kajiAgentServiceApi:
   message: "API の種類"
 kajiAgentServiceApiByModel:
@@ -9929,6 +10019,10 @@ officeCellPlaceholder:
   message: "値または =数式"
 officeEditText:
   message: "テキストを編集"
+shortcutFocusComposer:
+  message: メッセージを書く
+shortcutBranches:
+  message: ブランチを切り替え
 browserEditAddress:
   message: アドレスを編集
 browserReloadPage:

@@ -433,6 +433,11 @@ func Start(opts Options) (*Daemon, error) {
 		lock.Release()
 		return nil, err
 	}
+	// Before anything here makes a request of its own.
+	_, certificatesErr := trustCertificates(cfgMgr)
+	if certificatesErr == nil {
+		certificatesErr = proxyenv.UseTrusted()
+	}
 	workerBin := opts.WorkerBinary
 	if workerBin == "" {
 		workerBin = resolvePTYWorkerBinary()
@@ -489,6 +494,9 @@ func Start(opts Options) (*Daemon, error) {
 		Target:  opts.DeployTarget,
 	})
 	d.openLog()
+	if certificatesErr != nil {
+		d.logger().Warn("the certificates of the settings are not in use", "err", certificatesErr)
+	}
 	if err := d.useProxy(nil); err != nil {
 		d.logger().Warn("the proxy is not in use", "err", err)
 	}
@@ -1018,6 +1026,7 @@ func (d *Daemon) Close() {
 		d.awake.Close()
 	}
 	proxyenv.Set(nil, nil)
+	_, _ = proxyenv.Trust("", "")
 	if d.screenOn != nil {
 		d.screenOn.Close()
 	}
@@ -1506,6 +1515,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			HostRoles:                true,
 			Proxy:                    true,
 			ProxyTest:                true,
+			OwnCertificates:          true,
 			WorktreeFolder:           true,
 			ArchiveFinished:          true,
 			GitDefaults:              true,
@@ -1534,6 +1544,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Loops:                    true,
 			ScheduleProfile:          true,
 			BotChats:                 true,
+			BotChatSettings:          true,
 			SessionBrief:             true,
 			StoredRules:              true,
 			SaveFileData:             true,
@@ -3307,6 +3318,11 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			for _, p := range d.cfgMgr.Config().TerminalProfiles {
 				if p.ID == req.ProfileID {
 					cp := p
+					// The app writes ~ for the home directory of this host, which it does not know.
+					cp.Shell, cp.Args = expandHome(p.Shell), slices.Clone(p.Args)
+					for i, arg := range cp.Args {
+						cp.Args[i] = expandHome(arg)
+					}
 					profile = &cp
 					break
 				}
@@ -3558,6 +3574,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if err == nil {
 			proxy, err = takeProxyPassword(&next.Proxy)
 		}
+		if err == nil {
+			err = checkCertificates(&next.Proxy, current.Proxy)
+		}
 		if err == nil && next.Worktrees != current.Worktrees {
 			err = d.checkWorktrees(ctx, &next.Worktrees, current.Worktrees)
 		}
@@ -3580,6 +3599,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		if err == nil {
 			err = d.useProxy(proxy)
+			if e := d.useCertificates(); e != nil {
+				if saved.Proxy.CAFile != current.Proxy.CAFile {
+					err = errors.Join(err, e)
+				} else {
+					d.logger().Warn("the certificates of the settings are not in use", "err", e)
+				}
+			}
 			d.replaceProviders()
 			d.plugins.SetGlobalEnabled(saved.PluginsEnabled)
 			d.awake.SetMode(saved.KeepAwakeMode())
@@ -3616,7 +3642,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			if d.baseBranch() != base {
 				go d.followBaseBranch(context.WithoutCancel(ctx))
 			}
-			err = d.useProxy(nil)
+			err = errors.Join(d.useProxy(nil), d.useCertificates())
 			d.replaceProviders()
 			d.plugins.SetGlobalEnabled(cfg.PluginsEnabled)
 			d.awake.SetMode(cfg.KeepAwakeMode())

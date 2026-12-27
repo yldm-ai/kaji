@@ -201,6 +201,12 @@ func MobileSpaces(t *testing.T) {
 		}
 	}
 	app.Screenshot("spaces/selecting")
+	app.Press("id:btn-selection-more")
+	app.WaitFor("id:selection-label-backend", 3*time.Second)
+	app.Settle()
+	app.Screenshot("spaces/selecting-menu")
+	app.Key("escape")
+	app.WaitForGone("id:selection-label-backend", 3*time.Second)
 	app.Press("id:btn-selection-clear")
 	app.WaitForGone("id:sidebar-selection-bar", 3*time.Second)
 	if app.Find(row("fix")).Props.Selected {

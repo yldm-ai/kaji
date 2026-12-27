@@ -131,6 +131,8 @@ type ServerFeatures struct {
 	Proxy bool `json:"proxy,omitempty"`
 	// ProxyTest advertises proxy.test.request.
 	ProxyTest bool `json:"proxyTest,omitempty"`
+	// OwnCertificates means the daemon follows ProxyConfig.CAFile.
+	OwnCertificates bool `json:"ownCertificates,omitempty"`
 	// ArchiveFinished means the daemon archives finished sessions after DaemonConfig.ArchiveFinishedAfter.
 	ArchiveFinished bool `json:"archiveFinished,omitempty"`
 	// WorktreeFolder means the daemon keeps and follows DaemonConfig.Worktrees.
@@ -187,6 +189,8 @@ type ServerFeatures struct {
 	ScheduleProfile bool `json:"scheduleProfile,omitempty"`
 	// BotChats advertises the bot.chat.* requests and schedules that send their answers to a chat (Schedule.DeliverTo).
 	BotChats bool `json:"botChats,omitempty"`
+	// BotChatSettings advertises bot.chat.set.request.
+	BotChatSettings bool `json:"botChatSettings,omitempty"`
 	// SessionBrief advertises session.brief.request.
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// StoredRules advertises the rule.* requests: the daemon keeps the rules and gives them to every session it starts.

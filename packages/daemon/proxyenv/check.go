@@ -4,6 +4,7 @@ package proxyenv
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"net/http"
@@ -34,6 +35,19 @@ func Test(ctx context.Context, proxy *url.URL, target string) (time.Duration, Ex
 	transport := &http.Transport{}
 	if t, ok := http.DefaultTransport.(*http.Transport); ok {
 		transport = t.Clone()
+	}
+	// What the test says holds for the certificates as they are set now.
+	trustMu.Lock()
+	pool, err := trustedPool()
+	trustMu.Unlock()
+	if err != nil {
+		return 0, Exit{}, err
+	}
+	if pool != nil {
+		if transport.TLSClientConfig == nil {
+			transport.TLSClientConfig = &tls.Config{}
+		}
+		transport.TLSClientConfig.RootCAs = pool
 	}
 	// A connection of its own, so the time includes signing in to the proxy.
 	transport.Proxy, transport.DisableKeepAlives = http.ProxyURL(proxy), true

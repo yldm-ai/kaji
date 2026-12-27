@@ -41,6 +41,7 @@ var settingsQuiet = map[string]bool{
 // settingsOpens are the buttons that open something, whose whole row does it on a phone.
 var settingsOpens = map[string]bool{
 	"settings-whats-new":        true,
+	"settings-report-problem":   true,
 	"settings-onboarding":       true,
 	"settings-licenses":         true,
 	"settings-daemon-logs":      true,

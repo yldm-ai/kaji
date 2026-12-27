@@ -24,7 +24,7 @@ type translationKey struct {
 	itemID    string
 }
 
-// TranslationsState gives replies in the language of the app, on request or, with AppState.TranslateReplies, as they arrive. A translation belongs to this window: the conversation, the session and other devices keep the original.
+// TranslationsState gives replies in the language the user reads (Language), on request or, with AppState.TranslateReplies, as they arrive. A translation belongs to this window: the conversation, the session and other devices keep the original.
 type TranslationsState struct {
 	app *AppState
 	// replies is keyed by session and item.
@@ -34,6 +34,14 @@ type TranslationsState struct {
 	tried map[translationKey]string
 	// failure is the last reason an automatic translation gave, which is not repeated for every reply after it.
 	failure string
+	// passage is the selected text that is being translated or shows its translation, nil for none.
+	passage *core.Signal[*Passage]
+}
+
+// Passage is a text the reader selected and its translation, empty while that is on its way.
+type Passage struct {
+	Source, Text string
+	cancel       context.CancelFunc
 }
 
 // translation is what is known of one reply in one language.
@@ -50,8 +58,11 @@ type translation struct {
 }
 
 func newTranslationsState(cx *core.Scope, s *AppState) *TranslationsState {
-	t := &TranslationsState{app: s, replies: core.NewSignalFunc(cx, map[translationKey]translation{}, nil), tried: map[translationKey]string{}}
+	t := &TranslationsState{app: s, replies: core.NewSignalFunc(cx, map[translationKey]translation{}, nil), tried: map[translationKey]string{}, passage: core.NewSignal[*Passage](cx, nil)}
 	cx.Cleanup(func() {
+		if p := t.passage.GetUntracked(); p != nil {
+			p.cancel()
+		}
 		for _, r := range t.replies.GetUntracked() {
 			if r.cancel != nil {
 				r.cancel()
@@ -72,25 +83,37 @@ func (t *TranslationsState) Available() bool {
 	return info.Features.TranslateReplies && info.Access.Allows(protocol.PermWorkspaceWrite)
 }
 
-// of is the translation of source, a zero one when there is none in the language of the app (tracked).
+// Language is the BCP 47 tag of the language replies are translated into: the one chosen in Settings, or that of the app (tracked).
+func (t *TranslationsState) Language() string {
+	if chosen := t.app.TranslateInto.Get(); chosen != "" {
+		return chosen
+	}
+	return i18n.Language(t.app.Scope)
+}
+
+// of is the translation of source, a zero one when there is none in Language (tracked).
 func (t *TranslationsState) of(sessionID, itemID, source string) translation {
 	replies := t.replies.Get()
 	if len(replies) == 0 {
 		return translation{}
 	}
 	r, ok := replies[translationKey{sessionID: sessionID, itemID: itemID}]
-	if !ok || r.source != source || r.language != i18n.Language(t.app.Scope) {
+	if !ok || r.source != source || r.language != t.Language() {
 		return translation{}
 	}
 	return r
 }
 
-// Text is what shows of a reply whose text is source: its translation while that is on, otherwise source (tracked).
+// Text is what shows of a reply whose text is source: its translation while that is on, after source and a line when Settings asks for both, otherwise source (tracked).
 func (t *TranslationsState) Text(sessionID, itemID, source string) string {
-	if r := t.of(sessionID, itemID, source); r.shown {
-		return r.text
+	r := t.of(sessionID, itemID, source)
+	switch {
+	case !r.shown:
+		return source
+	case t.app.TranslateBoth.Get():
+		return strings.TrimRight(source, "\n") + "\n\n---\n\n" + r.text
 	}
-	return source
+	return r.text
 }
 
 // Shown reports whether a reply shows its translation, and Running whether one is on its way (tracked).
@@ -146,7 +169,7 @@ func (t *TranslationsState) Toggle(sessionID, itemID, source string) {
 // Arrived translates a reply that ended its turn, once and without a press. One that shows its translation, or whose reader went back to the original, stays as it is.
 func (t *TranslationsState) Arrived(sessionID, itemID, source string) {
 	r := core.Untracked(t.app.Scope, func() translation { return t.of(sessionID, itemID, source) })
-	key, what := translationKey{sessionID: sessionID, itemID: itemID}, i18n.Language(t.app.Scope)+"\x00"+source
+	key, what := translationKey{sessionID: sessionID, itemID: itemID}, t.Language()+"\x00"+source
 	if r.asked != 0 || r.text != "" || t.tried[key] == what || !t.ask(sessionID, itemID, source, true) {
 		return
 	}
@@ -165,7 +188,7 @@ func (t *TranslationsState) ask(sessionID, itemID, source string, automatic bool
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), translateTimeout)
 	t.seq++
-	asked := translation{source: source, language: i18n.Language(t.app.Scope), asked: t.seq, cancel: cancel, quiet: automatic}
+	asked := translation{source: source, language: t.Language(), asked: t.seq, cancel: cancel, quiet: automatic}
 	t.set(key, asked)
 	if automatic {
 		t.app.Scope.Run(func() {
@@ -203,4 +226,74 @@ func (t *TranslationsState) ask(sessionID, itemID, source string, automatic bool
 		})
 	}()
 	return true
+}
+
+// Passage is the selected text whose translation shows, nil for none (tracked).
+func (t *TranslationsState) Passage() *Passage { return t.passage.Get() }
+
+// TranslatePassage translates a text the reader selected and shows it beside the original.
+func (t *TranslationsState) TranslatePassage(sessionID, source string) {
+	cl := t.app.Client()
+	if source = strings.TrimSpace(source); cl == nil || source == "" {
+		return
+	}
+	t.ClosePassage()
+	ctx, cancel := context.WithTimeout(context.Background(), translateTimeout)
+	asked := &Passage{Source: source, cancel: cancel}
+	t.passage.Set(asked)
+	language := core.Untracked(t.app.Scope, t.Language)
+	go func() {
+		defer cancel()
+		text, err := cl.TranslateReply(ctx, protocol.MetadataTranslateRequest{SessionID: sessionID, Text: source, Language: language})
+		t.app.Scope.Post(func() {
+			if t.passage.GetUntracked() != asked {
+				return
+			}
+			switch {
+			case err != nil:
+				t.passage.Set(nil)
+				t.app.NotifyError(locales.TranslatePassageFailed(t.app.Scope, err.Error()))
+			case strings.TrimSpace(text) == source:
+				t.passage.Set(nil)
+				t.app.NotifyInfo(locales.TranslatePassageNothing(t.app.Scope))
+			default:
+				t.passage.Set(&Passage{Source: source, Text: text, cancel: cancel})
+			}
+		})
+	}()
+}
+
+// ClosePassage puts the translation of a selected text away, or stops it.
+func (t *TranslationsState) ClosePassage() {
+	if p := t.passage.GetUntracked(); p != nil {
+		p.cancel()
+		t.passage.Set(nil)
+	}
+}
+
+// TranslationLanguage is a language replies can be translated into, under its own name.
+type TranslationLanguage struct{ Tag, Name string }
+
+// TranslationLanguages are the languages Settings offers besides that of the app.
+var TranslationLanguages = []TranslationLanguage{
+	{"en", "English"},
+	{"zh-Hans", "简体中文"},
+	{"zh-Hant", "繁體中文"},
+	{"ja", "日本語"},
+	{"ko", "한국어"},
+	{"es", "Español"},
+	{"fr", "Français"},
+	{"de", "Deutsch"},
+	{"it", "Italiano"},
+	{"pt-BR", "Português (Brasil)"},
+	{"ru", "Русский"},
+	{"uk", "Українська"},
+	{"pl", "Polski"},
+	{"nl", "Nederlands"},
+	{"tr", "Türkçe"},
+	{"vi", "Tiếng Việt"},
+	{"id", "Bahasa Indonesia"},
+	{"th", "ไทย"},
+	{"hi", "हिन्दी"},
+	{"ar", "العربية"},
 }

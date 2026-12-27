@@ -96,10 +96,9 @@ func phoneDraft(cx *core.Scope, title func() string, editor phone.Editor, action
 }
 
 // botPhoneMemory is what a bot reads before every task: its soul, its memory, topics and skills.
-func botPhoneMemory(cx *core.Scope, app *state.AppState, open func() protocol.Bot) core.Node {
+func botPhoneMemory(cx *core.Scope, app *state.AppState, open func() protocol.Bot, soul, memory *core.Signal[string]) core.Node {
 	colors := phone.ColorsOf(cx)
 	saved := func() *protocol.BotMemorySnapshot { return app.Bots.MemoryOf(open().ID) }
-	soul, memory := screens.BotMemoryDrafts(cx, saved)
 	id := func() string {
 		if b := app.Bots.SelectedBot(); b != nil {
 			return b.ID
@@ -215,7 +214,7 @@ func botPhoneAccess(cx *core.Scope, app *state.AppState) core.Node {
 							return screens.ConnectorName(item().Source)
 						}, phone.TypeMeta.Merge(core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pct(50)}), colors.Faint, 1),
 						phone.IconButton{TestID: "bot-access-rule-delete-" + id, Icon: lucide.Trash, Size: 20, Label: func() string { return locales.ActionDelete(cx) + ", " + item().Principal }, Disabled: offline, OnPress: func() { r := item(); app.Bots.RemoveAccessRule(r.BotID, r.ID) }},
-					}}, phone.Hairline(cx, 50)}
+					}}, core.View{Style: core.Style{Padding: core.Edges{Left: 50, Right: phone.Inset}}, Children: []core.Node{screens.MayDecide(cx, app, item, offline)}}, phone.Hairline(cx, 50)}
 				}),
 				phone.ActionRow{TestID: "bot-access-add-row", Icon: lucide.UserRoundPlus, Text: func() string { return locales.BotsWhoCanAskAdd(cx) }, Disabled: offline, OnPress: func() { addRule.Set(true) }},
 				core.Show{When: func() bool { return len(app.Bots.AccessRules.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
@@ -262,6 +261,9 @@ func botPhoneConnector(cx *core.Scope, app *state.AppState, item func() protocol
 	id := item().ID
 	offline := func() bool { return !phone.Online(app) }
 	checked, pressed, failed := screens.PressedSwitch(cx, func() bool { return item().Enabled })
+	button := func(id string, text func() string, press func()) core.Node {
+		return phone.Button{TestID: id, Text: text, Disabled: offline, OnPress: press}
+	}
 	return core.Group{core.View{TestID: "bot-connector-row-" + id, Style: core.Style{Padding: core.Edges{Top: 8, Bottom: 8, Left: phone.Inset, Right: 4}}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
 			core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
@@ -282,9 +284,8 @@ func botPhoneConnector(cx *core.Scope, app *state.AppState, item func() protocol
 			}},
 			phone.IconButton{TestID: "bot-connector-delete-" + id, Icon: lucide.Trash, Size: 20, Label: func() string { return locales.ActionDelete(cx) + ", " + screens.ConnectorName(item().Kind) }, Disabled: offline, OnPress: func() { c := item(); app.Bots.DeleteConnector(c.BotID, c.ID) }},
 		}},
-		screens.ChatConnectorState(cx, app, item, func(id string, text func() string, press func()) core.Node {
-			return phone.Button{TestID: id, Text: text, Disabled: offline, OnPress: press}
-		}),
+		screens.ChatConnectorState(cx, app, item, button),
+		core.View{Style: core.Style{Padding: core.Edges{Right: 12}}, Children: []core.Node{screens.ConnectorChats(cx, app, item, phoneSelect, button)}},
 		core.Show{When: func() bool { return item().WebhookURL != "" }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Top: 6, Right: 12}}, Children: []core.Node{
 				phone.Label(func() string {
