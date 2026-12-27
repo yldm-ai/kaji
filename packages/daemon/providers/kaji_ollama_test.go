@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -197,5 +199,67 @@ func TestOllamaRefusalsReachTheAgent(t *testing.T) {
 	f.mu.Unlock()
 	if code, body := ask(); code != http.StatusInternalServerError || !strings.Contains(body, `"error":{"message":"model requires more system memory`) {
 		t.Errorf("a refusal came as %d %s", code, body)
+	}
+}
+
+// A turn that fills the context sums its own beginning up. What the summary covers stays away from the model in the rest of the turn, in the next turn and after a restart of the daemon, so no turn has to sum the same messages up again.
+func TestKajiAgentKeepsACompactionInsideATurn(t *testing.T) {
+	skipKajiShell(t)
+	const steps = 14
+	var f *fakeOllama
+	summaries, step := 0, 0
+	f = newFakeOllama(t, 4096, 1<<20, 0, func(n int) []string {
+		chat := f.chats[n-1]
+		if tools, _ := chat["tools"].([]any); len(tools) == 0 {
+			summaries++
+			return ollamaSays(fmt.Sprintf("checkpoint-%d", summaries))
+		}
+		raw, _ := json.Marshal(chat["messages"])
+		answer := map[string]any{"role": "assistant", "content": "Ready."}
+		if step < steps {
+			step++
+			command := fmt.Sprintf("echo step-%02d; head -c 9000 /dev/zero | tr '\\0' x", step)
+			answer = map[string]any{"role": "assistant", "content": "", "tool_calls": []any{map[string]any{"id": fmt.Sprintf("call_%d", step), "function": map[string]any{"index": 0, "name": "bash", "arguments": map[string]any{"command": command, "description": "Do a step"}}}}}
+		}
+		said, _ := json.Marshal(map[string]any{"model": "qwen3:8b", "message": answer, "done": false})
+		// The model counts what it was sent, about four characters a token.
+		return []string{string(said), fmt.Sprintf(`{"model":"qwen3:8b","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","prompt_eval_count":%d,"eval_count":20}`, len(raw)/4)}
+	})
+	// seen are the steps and the summaries that a request holds.
+	mark := regexp.MustCompile(`step-\d\d|checkpoint-\d`)
+	seen := func(chat map[string]any) string {
+		raw, _ := json.Marshal(chat["messages"])
+		found := mark.FindAllString(string(raw), -1)
+		slices.Sort(found)
+		return strings.Join(slices.Compact(found), " ")
+	}
+
+	home, cwd := t.TempDir(), t.TempDir()
+	turn := func(prompt string, resume *protocol.SessionPersistenceHandle) *protocol.SessionPersistenceHandle {
+		t.Helper()
+		// Each turn has an agent of its own, as after a restart, that knows only what is on the disk.
+		p := NewKajiProvider(protocol.ProviderUserConf{Options: map[string]any{protocol.KajiAgentOptionBaseURL: f.URL + "/v1"}}, home)
+		res, err := p.RunTurn(kajiTestContext(t), TurnRequest{Cwd: cwd, Prompt: prompt, Model: "qwen3:8b", Mode: "full-access", Resume: resume, Background: noBackground{}, Options: p.conf.Options}, newRecordingSink())
+		if err != nil || res.LastText != "Ready." {
+			t.Fatalf("the turn ended with %q, %v", res.LastText, err)
+		}
+		return res.Persistence
+	}
+	handle := turn("Do all steps", nil)
+	if summaries == 0 {
+		t.Fatal("the turn never summed anything up")
+	}
+	after, asked, held := summaries, len(f.chats), seen(f.chats[len(f.chats)-1])
+	if strings.Contains(held, "step-01") || !strings.Contains(held, fmt.Sprintf("step-%02d", steps)) || !strings.Contains(held, fmt.Sprintf("checkpoint-%d", after)) {
+		t.Fatalf("the end of the turn held %q", held)
+	}
+	for _, prompt := range []string{"And now?", "Still there?"} {
+		handle = turn(prompt, handle)
+		if got := seen(f.chats[len(f.chats)-1]); got != held {
+			t.Errorf("%q was sent with %q, want %q as at the end of the long turn", prompt, got, held)
+		}
+	}
+	if summaries != after || len(f.chats) != asked+2 {
+		t.Errorf("two short turns took %d requests and %d more summaries", len(f.chats)-asked, summaries-after)
 	}
 }
