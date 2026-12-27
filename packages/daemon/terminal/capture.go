@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/charmbracelet/x/ansi/parser"
+	"github.com/mattn/go-runewidth"
 )
 
 const (
@@ -232,6 +233,20 @@ func stripANSIBytes(src, dst []byte) []byte {
 	return stripANSIFrom(src, i, out)
 }
 
+// cellWidth measures like the emulator: a character of unsure width takes one cell.
+var cellWidth = &runewidth.Condition{StrictEmojiNeutral: true}
+
+// eraseCells returns the length of b without the characters in its last cells, as backspaces take them back. They stop at the start of the line, and two of them go over one wide character.
+func eraseCells(b []byte, cells int) int {
+	w := len(b)
+	for cells > 0 && w > 0 && b[w-1] != '\n' {
+		r, sz := utf8.DecodeLastRune(b[:w])
+		w -= sz
+		cells -= cellWidth.RuneWidth(r)
+	}
+	return w
+}
+
 func stripANSIFrom(s []byte, i int, out []byte) []byte {
 	// Stripping ANSI/CR/BS never produces more bytes than len(s), so sizing dst to len(s) up front
 	// allows direct indexed writes without append/growslice checks in the hot loop.
@@ -276,11 +291,12 @@ func stripANSIFrom(s []byte, i int, out []byte) []byte {
 				i++
 				continue
 			case '\b':
-				if w > 0 {
-					_, sz := utf8.DecodeLastRune(dst[:w])
-					w -= sz
+				run := 1
+				for i+run < n && s[i+run] == '\b' {
+					run++
 				}
-				i++
+				w = eraseCells(dst[:w], run)
+				i += run
 				continue
 			case 0x1b:
 				if i+1 < n {
@@ -370,10 +386,7 @@ func stripANSIFrom(s []byte, i int, out []byte) []byte {
 			switch b {
 			case '\r':
 			case '\b':
-				if w > 0 {
-					_, sz := utf8.DecodeLastRune(dst[:w])
-					w -= sz
-				}
+				w = eraseCells(dst[:w], 1)
 			default:
 				dst[w] = b
 				w++
