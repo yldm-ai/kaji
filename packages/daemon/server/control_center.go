@@ -605,8 +605,8 @@ func (c *controlCenter) digestKeyLocked(digest protocol.ControlDigest) string {
 	digest.Hosts = slices.Clone(digest.Hosts)
 	for i := range digest.Hosts {
 		d := &digest.Hosts[i]
-		// What changes in the details is an event of its own.
-		d.Load, d.GC, d.Details = nil, nil, nil
+		// What changes in the details is an event of its own. The placement has a reading of the load, and gives it as the reason why a host takes no work.
+		d.Load, d.Placement, d.GC, d.Details = nil, nil, nil, nil
 		if !d.Online {
 			d.Error = ""
 		}
