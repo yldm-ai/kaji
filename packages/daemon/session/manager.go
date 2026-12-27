@@ -231,6 +231,10 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 	for _, a := range unreadable {
 		m.unreadable[a.ID] = a.ParentID
 	}
+	held, err := st.RestartHeldSessions()
+	if err != nil {
+		return nil, err
+	}
 	for _, a := range existing {
 		if a.Finish == nil && a.LastSequence > 0 && !a.Archived && protocol.SessionStateFinished(protocol.SessionHookState(a)) {
 			// The daemon that saved it did not note when it finished; its last change is the closest there is.
@@ -261,8 +265,9 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		if settleRecoveredRuntime(&a, live) {
 			a, _ = st.SaveSession(a)
 		}
-		// The restart cut the goal's turn short without a verdict, so the goal waits for the user to resume it; a goal waiting for its usage limit keeps waiting.
-		if !resumes && a.Goal != nil && a.Goal.Status == protocol.GoalActive && pauseGoalLocked(&a) {
+		// Nobody goes on with the goal's turn, which ended without a verdict, so the goal waits for the user to resume it. After an update the turn goes on, or the next one was only held; a goal waiting for its usage limit keeps waiting.
+		goesOn := resumes || a.Labels[resumeOnStartupLabel] == "true" || slices.Contains(held, a.ID)
+		if !goesOn && a.Goal != nil && a.Goal.Status == protocol.GoalActive && pauseGoalLocked(&a) {
 			a, _ = st.SaveSession(a)
 		}
 		// A permission request ends with the daemon that asked it, and a turn that goes on asks again.
