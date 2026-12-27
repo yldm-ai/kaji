@@ -6866,6 +6866,16 @@ remoteSimulatorShutDown:
   message: "关机"
 remoteSimulatorForeign:
   message: "它不是由 Kaji 启动的，可能正被其他程序使用。"
+remoteDeviceMenu:
+  message: "设备"
+remoteDeviceShot:
+  message: "保存截图"
+remoteDeviceTurn:
+  message: "向左旋转"
+remoteDeviceVolumeUp:
+  message: "调高音量"
+remoteDeviceVolumeDown:
+  message: "调低音量"
 remoteDesktopFit:
   message: "让最前面的窗口适应这块屏幕"
 remoteDesktopKeyboard:
