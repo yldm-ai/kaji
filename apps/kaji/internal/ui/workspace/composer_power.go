@@ -123,7 +123,7 @@ func selectionPrompts(cx *core.Scope, app *state.AppState, selection, menu *core
 	}
 	label := func() string { return locales.SavedPromptsSection(cx) }
 	return motion.Menu{
-		TestID:    "selection-prompts-menu",
+		TestID:    "selection-prompts",
 		LabelFunc: label,
 		Open:      func() bool { return menu.Get().Bounds.Size.Height > 0 },
 		OnOpenChange: func(open bool, _ base.Reason) {
@@ -134,7 +134,7 @@ func selectionPrompts(cx *core.Scope, app *state.AppState, selection, menu *core
 				done()
 			}
 		},
-		Trigger: ui.Button{TestID: "selection-prompts", LabelFunc: label, Icon: lucide.ChevronDown, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, Style: core.Style{CornerRadius: ui.RadiusControl}},
+		Trigger: ui.Button{LabelFunc: label, Icon: lucide.ChevronDown, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, Style: core.Style{CornerRadius: ui.RadiusControl}},
 		Children: []core.Node{
 			core.Each(app.Prompts.OnSelection, func(sp protocol.SavedPrompt) string { return sp.Name }, func(cx *core.Scope, item func() protocol.SavedPrompt, _ func() int) core.Node {
 				name := item().Name
