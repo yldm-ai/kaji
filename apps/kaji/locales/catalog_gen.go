@@ -302,6 +302,7 @@ var Parameters = map[string][]string{
 	"ProfileApplied":                    {"name"},
 	"ProfileAppliedToSession":           {"name"},
 	"PushTestSent":                      {"count"},
+	"SearchChatsUnasked":                {"computers"},
 	"SearchChatsWarnUnknownField":       {"token"},
 	"SearchChatsWarnInvalid":            {"token"},
 	"SessionFilesOlder":                 {"count"},
@@ -1031,6 +1032,7 @@ type Translation struct {
 	ProfileApplied                    func(name string) string
 	ProfileAppliedToSession           func(name string) string
 	PushTestSent                      func(count int) string
+	SearchChatsUnasked                func(computers string) string
 	SearchChatsWarnUnknownField       func(token string) string
 	SearchChatsWarnInvalid            func(token string) string
 	SessionFilesOlder                 func(count string) string
@@ -23037,6 +23039,7 @@ func init() {
 		i18n.MessageSpec{Key: "profileApplied", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "profileAppliedToSession", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pushTestSent", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "searchChatsUnasked", Params: []i18n.Param{{Name: "computers", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "searchChatsWarnUnknownField", Params: []i18n.Param{{Name: "token", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "searchChatsWarnInvalid", Params: []i18n.Param{{Name: "token", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionFilesOlder", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
@@ -24046,6 +24049,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PushTestSent != nil {
 		s.PushTestSent = t.PushTestSent
+	}
+	if t.SearchChatsUnasked != nil {
+		s.SearchChatsUnasked = t.SearchChatsUnasked
 	}
 	if t.SearchChatsWarnUnknownField != nil {
 		s.SearchChatsWarnUnknownField = t.SearchChatsWarnUnknownField
@@ -36749,6 +36755,53 @@ func SearchChatsNoMatches(cx *core.Scope) string { return textFor(cx, textSearch
 
 // SearchChatsNoMatches is the package's SearchChatsNoMatches in the language of msgs.
 func (msgs Messages) SearchChatsNoMatches() string { return msgs.text(textSearchChatsNoMatches) }
+
+// SearchChatsUnasked says "Not searched: {computers}"
+// in the language the app shows under cx.
+func SearchChatsUnasked(cx *core.Scope, computers string) string {
+	return For(cx).SearchChatsUnasked(computers)
+}
+
+// SearchChatsUnasked is the package's SearchChatsUnasked in the language of msgs.
+func (msgs Messages) SearchChatsUnasked(computers string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SearchChatsUnasked(computers))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "searchChatsUnasked", computers); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SearchChatsUnasked; f != nil {
+					return f(computers)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "searchChatsUnasked", computers); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SearchChatsUnasked; f != nil {
+					return f(computers)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Not searched: " + msgs.arg(computers)
+		case "ja":
+			return "検索できなかったコンピューター: " + computers
+		case "zh-Hans":
+			return "未能搜索：" + computers
+		}
+	}
+}
 
 // SearchChatsKindTitle says "Title"
 // in the language the app shows under cx.
