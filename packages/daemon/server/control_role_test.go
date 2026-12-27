@@ -261,6 +261,26 @@ func TestThereIsOneControlComputer(t *testing.T) {
 	follow(d[1], d[0], d[2], d[3])
 }
 
+// Promoting a computer turns its control center on. That is no second choice, which would take the role back from one that was promoted right after it.
+func TestAPromotedComputerLeavesTheRoleToTheNext(t *testing.T) {
+	d := startFleet(t, 2)
+	d[0].add(t, "b", d[1])
+	wantMesh(t, d...)
+	waitFor(t, 10*time.Second, "the role", func() bool { return d[0].isControl() && !d[1].isControl() })
+	for _, promoted := range []*fleetDaemon{d[1], d[0]} {
+		if _, err := promoted.cl.ControlPromote(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, 20*time.Second, "both to follow", func() bool {
+			return d[0].conn.fleet.Control() == promoted.ServerID() && d[1].conn.fleet.Control() == promoted.ServerID()
+		})
+	}
+	d[1].control.tick(time.Now())
+	if d[1].isControl() || !d[0].isControl() {
+		t.Error("the computer that was promoted first took the role back")
+	}
+}
+
 // A link that another daemon opened gets this daemon's own answer, so that two daemons that disagree about the role do not ask each other.
 func TestALinkIsNotPassedOn(t *testing.T) {
 	d := startFleet(t, 2)
