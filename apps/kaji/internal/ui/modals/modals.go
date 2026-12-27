@@ -63,6 +63,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		attachmentLightboxDialog(cx, r.App),
 		pictures.Viewer(cx, r.App),
 		pictureMarkupDialog(cx, r.App),
+		chatPictureDialog(cx, r.App),
 		modelBrowserDialog(cx, r.App),
 		importSessionDialog(cx, r.App),
 		realtimeVoiceOverlay(cx, r.App),

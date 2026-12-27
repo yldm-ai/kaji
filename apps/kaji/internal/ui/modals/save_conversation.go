@@ -15,11 +15,15 @@ func saveConversationDialog(cx *core.Scope, app *state.AppState) core.Node {
 	if s := sheetViews.Use(cx); s != nil {
 		return s.SaveChat(cx, app)
 	}
+	choice := func(kind state.ConversationFile) core.Node {
+		look := formdata.ConversationFileLook(kind)
+		return motion.Action{TestID: look.TestID, TextFunc: func() string { return look.Text(cx) }, Icon: look.Icon, Variant: ui.ButtonOutline, OnPress: func() { app.SaveConversation(kind) }}
+	}
 	var choices []core.Node
 	for _, kind := range state.ConversationFiles {
-		look := formdata.ConversationFileLook(kind)
-		choices = append(choices, motion.Action{TestID: look.TestID, TextFunc: func() string { return look.Text(cx) }, Icon: look.Icon, Variant: ui.ButtonOutline, OnPress: func() { app.SaveConversation(kind) }})
+		choices = append(choices, choice(kind))
 	}
+	choices = append(choices, core.Show{When: app.ChatPicture.Available, Then: func(*core.Scope) core.Node { return choice(state.ConversationPicture) }})
 	return motion.Dialog{
 		TestID:       "save-conversation-dialog",
 		Open:         app.Chat.SaveChoice.Get,

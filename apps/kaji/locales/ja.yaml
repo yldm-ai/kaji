@@ -1840,6 +1840,14 @@ chatSaveWhole:
   message: 思考とツールも含める
 chatSaveJSON:
   message: すべてを JSON で
+chatSavePicture:
+  message: 画像…
+chatPicture:
+  message: 会話の画像
+chatPictureAll:
+  message: すべてのメッセージ
+chatPictureCopied:
+  message: 画像をコピーしました
 chatExportedToast:
   message: 会話の Markdown をクリップボードにコピーしました
 visualExpand:

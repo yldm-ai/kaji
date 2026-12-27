@@ -2434,6 +2434,10 @@ const (
 	textChatSaveMessages
 	textChatSaveWhole
 	textChatSaveJSON
+	textChatSavePicture
+	textChatPicture
+	textChatPictureAll
+	textChatPictureCopied
 	textChatExportedToast
 	textVisualExpand
 	textVisualCopyHtml
@@ -6730,6 +6734,10 @@ var keyOfText = [numTexts]string{
 	"chatSaveMessages",
 	"chatSaveWhole",
 	"chatSaveJSON",
+	"chatSavePicture",
+	"chatPicture",
+	"chatPictureAll",
+	"chatPictureCopied",
 	"chatExportedToast",
 	"visualExpand",
 	"visualCopyHtml",
@@ -11024,6 +11032,10 @@ Save conversation
 Messages
 With thinking and tools
 Everything as JSON
+Picture…
+Conversation as a picture
+All messages
+Picture copied
 Conversation Markdown copied to clipboard
 Expand
 Copy HTML
@@ -15318,6 +15330,10 @@ DOM を検査
 メッセージ
 思考とツールも含める
 すべてを JSON で
+画像…
+会話の画像
+すべてのメッセージ
+画像をコピーしました
 会話の Markdown をクリップボードにコピーしました
 拡大
 HTML をコピー
@@ -19612,6 +19628,10 @@ Kaji 没有麦克风或语音识别的权限。
 仅消息
 包含思考和工具内容
 全部内容（JSON）
+图片…
+对话图片
+全部消息
+图片已复制
 已复制对话 Markdown 到剪贴板
 展开
 复制 HTML
@@ -40215,6 +40235,34 @@ func ChatSaveJSON(cx *core.Scope) string { return textFor(cx, textChatSaveJSON) 
 
 // ChatSaveJSON is the package's ChatSaveJSON in the language of msgs.
 func (msgs Messages) ChatSaveJSON() string { return msgs.text(textChatSaveJSON) }
+
+// ChatSavePicture says "Picture…"
+// in the language the app shows under cx.
+func ChatSavePicture(cx *core.Scope) string { return textFor(cx, textChatSavePicture) }
+
+// ChatSavePicture is the package's ChatSavePicture in the language of msgs.
+func (msgs Messages) ChatSavePicture() string { return msgs.text(textChatSavePicture) }
+
+// ChatPicture says "Conversation as a picture"
+// in the language the app shows under cx.
+func ChatPicture(cx *core.Scope) string { return textFor(cx, textChatPicture) }
+
+// ChatPicture is the package's ChatPicture in the language of msgs.
+func (msgs Messages) ChatPicture() string { return msgs.text(textChatPicture) }
+
+// ChatPictureAll says "All messages"
+// in the language the app shows under cx.
+func ChatPictureAll(cx *core.Scope) string { return textFor(cx, textChatPictureAll) }
+
+// ChatPictureAll is the package's ChatPictureAll in the language of msgs.
+func (msgs Messages) ChatPictureAll() string { return msgs.text(textChatPictureAll) }
+
+// ChatPictureCopied says "Picture copied"
+// in the language the app shows under cx.
+func ChatPictureCopied(cx *core.Scope) string { return textFor(cx, textChatPictureCopied) }
+
+// ChatPictureCopied is the package's ChatPictureCopied in the language of msgs.
+func (msgs Messages) ChatPictureCopied() string { return msgs.text(textChatPictureCopied) }
 
 // ChatExportedToast says "Conversation Markdown copied to clipboard"
 // in the language the app shows under cx.
