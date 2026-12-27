@@ -798,6 +798,16 @@ browserMobileToggle:
   message: モバイル表示
 browserUrlPlaceholder:
   message: URL を入力 (例 http://localhost:3000)
+browserSearchPlaceholder:
+  message: "検索または URL を入力"
+settingsBrowserSearch:
+  message: "アドレスバーから検索"
+settingsBrowserSearchOff:
+  message: "オフ"
+settingsBrowserSearchOwn:
+  message: "自分のサービス"
+settingsBrowserSearchAddress:
+  message: "アドレス"
 browserGo:
   message: 移動
 scriptsRun:

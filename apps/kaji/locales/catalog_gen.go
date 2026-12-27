@@ -1976,6 +1976,11 @@ const (
 	textBrowserReload
 	textBrowserMobileToggle
 	textBrowserUrlPlaceholder
+	textBrowserSearchPlaceholder
+	textSettingsBrowserSearch
+	textSettingsBrowserSearchOff
+	textSettingsBrowserSearchOwn
+	textSettingsBrowserSearchAddress
 	textBrowserGo
 	textScriptsRun
 	textScriptsStop
@@ -6258,6 +6263,11 @@ var keyOfText = [numTexts]string{
 	"browserReload",
 	"browserMobileToggle",
 	"browserUrlPlaceholder",
+	"browserSearchPlaceholder",
+	"settingsBrowserSearch",
+	"settingsBrowserSearchOff",
+	"settingsBrowserSearchOwn",
+	"settingsBrowserSearchAddress",
 	"browserGo",
 	"scriptsRun",
 	"scriptsStop",
@@ -10538,6 +10548,11 @@ Forward
 Reload
 Mobile view
 Enter URL (e.g. http://localhost:3000)
+Search or enter URL
+Search from the address bar
+Off
+Own service
+Address
 Go
 Run
 Stop
@@ -14818,6 +14833,11 @@ PR
 再読み込み
 モバイル表示
 URL を入力 (例 http://localhost:3000)
+検索または URL を入力
+アドレスバーから検索
+オフ
+自分のサービス
+アドレス
 移動
 実行
 停止
@@ -19098,6 +19118,11 @@ Pull Request
 刷新
 移动端视图
 输入网址（例如 http://localhost:3000）
+搜索或输入网址
+从地址栏搜索
+关闭
+自己的服务
+地址
 前往
 运行
 停止
@@ -33512,6 +33537,57 @@ func BrowserUrlPlaceholder(cx *core.Scope) string { return textFor(cx, textBrows
 
 // BrowserUrlPlaceholder is the package's BrowserUrlPlaceholder in the language of msgs.
 func (msgs Messages) BrowserUrlPlaceholder() string { return msgs.text(textBrowserUrlPlaceholder) }
+
+// BrowserSearchPlaceholder says "Search or enter URL"
+// in the language the app shows under cx.
+func BrowserSearchPlaceholder(cx *core.Scope) string {
+	return textFor(cx, textBrowserSearchPlaceholder)
+}
+
+// BrowserSearchPlaceholder is the package's BrowserSearchPlaceholder in the language of msgs.
+func (msgs Messages) BrowserSearchPlaceholder() string {
+	return msgs.text(textBrowserSearchPlaceholder)
+}
+
+// SettingsBrowserSearch says "Search from the address bar"
+// in the language the app shows under cx.
+func SettingsBrowserSearch(cx *core.Scope) string { return textFor(cx, textSettingsBrowserSearch) }
+
+// SettingsBrowserSearch is the package's SettingsBrowserSearch in the language of msgs.
+func (msgs Messages) SettingsBrowserSearch() string { return msgs.text(textSettingsBrowserSearch) }
+
+// SettingsBrowserSearchOff says "Off"
+// in the language the app shows under cx.
+func SettingsBrowserSearchOff(cx *core.Scope) string {
+	return textFor(cx, textSettingsBrowserSearchOff)
+}
+
+// SettingsBrowserSearchOff is the package's SettingsBrowserSearchOff in the language of msgs.
+func (msgs Messages) SettingsBrowserSearchOff() string {
+	return msgs.text(textSettingsBrowserSearchOff)
+}
+
+// SettingsBrowserSearchOwn says "Own service"
+// in the language the app shows under cx.
+func SettingsBrowserSearchOwn(cx *core.Scope) string {
+	return textFor(cx, textSettingsBrowserSearchOwn)
+}
+
+// SettingsBrowserSearchOwn is the package's SettingsBrowserSearchOwn in the language of msgs.
+func (msgs Messages) SettingsBrowserSearchOwn() string {
+	return msgs.text(textSettingsBrowserSearchOwn)
+}
+
+// SettingsBrowserSearchAddress says "Address"
+// in the language the app shows under cx.
+func SettingsBrowserSearchAddress(cx *core.Scope) string {
+	return textFor(cx, textSettingsBrowserSearchAddress)
+}
+
+// SettingsBrowserSearchAddress is the package's SettingsBrowserSearchAddress in the language of msgs.
+func (msgs Messages) SettingsBrowserSearchAddress() string {
+	return msgs.text(textSettingsBrowserSearchAddress)
+}
 
 // BrowserGo says "Go"
 // in the language the app shows under cx.

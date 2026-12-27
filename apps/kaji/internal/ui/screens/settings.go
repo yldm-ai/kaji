@@ -555,6 +555,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						OnChange: func(v bool) { _ = app.TranslateReplies.Set(v) },
 					},
 				}),
+				browserSearchRow(cx, app),
 				settingsAtComputer(cx, settingItem(cx, app, "general.enter-to-send", motion.FormRow{
 					TitleFunc: func() string { return locales.SettingsEnterToSend(cx) },
 					DetailFunc: func() string {
