@@ -158,6 +158,7 @@ func (d *Daemon) redeemInvitation(token string, clientType protocol.ClientType) 
 	if err != nil {
 		return admission{}, fmt.Errorf("redeem invitation: %w", err)
 	}
+	d.accessEvent(protocol.HookAuthIssued, p)
 	return admission{principalID: p.ID, principalName: p.Name, permissions: p.Permissions, issued: credential}, nil
 }
 
@@ -277,6 +278,8 @@ func (d *Daemon) handleAccessSessionRPC(client *wsClient, sm protocol.SessionMes
 		var req protocol.AccessIDRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		d.accessMu.Lock()
+		// Its name is gone with it.
+		revoked, _, _ := d.store.GetPrincipal(req.ID)
 		ok, err := d.store.RevokePrincipal(req.ID)
 		if err == nil && !ok {
 			err = errors.New("principal not found")
@@ -285,6 +288,10 @@ func (d *Daemon) handleAccessSessionRPC(client *wsClient, sm protocol.SessionMes
 			d.closePrincipalSessions(req.ID, "credential revoked")
 		}
 		d.accessMu.Unlock()
+		if err == nil {
+			revoked.ID = req.ID
+			d.accessEvent(protocol.HookAuthRevoked, revoked)
+		}
 		d.sendSessionReply(client, protocol.MsgAccessPrincipalRevokeResp, sm.RequestID, map[string]bool{"revoked": err == nil}, err)
 
 	case protocol.MsgAccessInvitesListReq:

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo"
@@ -60,6 +62,11 @@ func main() {
 	}
 	if localbuild.Forward() {
 		return
+	}
+	// Collect temporary scene data before the first WebGPU frame exhausts wasm32's 4 GiB address space.
+	const webMemoryLimit = 2800 << 20
+	if runtime.GOOS == "js" && debug.SetMemoryLimit(-1) > webMemoryLimit {
+		debug.SetMemoryLimit(webMemoryLimit)
 	}
 	nsgo.Run(appMain(Root), nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.WindowTitleBar(core.TitleBarHidden, 0), nsgo.WindowConstraints(shell.WindowLimits), nsgo.LaunchFiles(launchProjectPaths))
 }

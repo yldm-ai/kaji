@@ -75,6 +75,18 @@ func (g GitHub) RemoveKey(ctx context.Context, repo, title string) error {
 
 var gitHubName = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
+// GitHubRepo is gitHubRepo for other packages.
+func GitHubRepo(address string) string { return gitHubRepo(address) }
+
+// SpelledRepo is gitHubRepo in the letters of the address. Git compares addresses letter by letter.
+func SpelledRepo(address string) string {
+	repo := gitHubRepo(address)
+	if i := strings.LastIndex(strings.ToLower(address), repo); repo != "" && i >= 0 {
+		return address[i : i+len(repo)]
+	}
+	return repo
+}
+
 // gitHubRepo returns the owner/repo of a GitHub address, which may also be written that short, or "" for any other.
 func gitHubRepo(address string) string {
 	owner, repo := "", ""

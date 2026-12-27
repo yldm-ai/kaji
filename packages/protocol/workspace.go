@@ -696,6 +696,8 @@ type DaemonConfig struct {
 	PullRequestEvents PullRequestEventsConfig `json:"-" yaml:"pull_request_events,omitempty"`
 	// CloudPool is what every cloud node gets, and lets the daemon create nodes by itself within a budget. It is only set in config.yaml: it spends money.
 	CloudPool CloudPoolConfig `json:"-" yaml:"cloud_pool,omitempty"`
+	// NodeCredentials gives every connected host credentials of its own.
+	NodeCredentials NodeCredentialsConfig `json:"-" yaml:"node_credentials,omitempty"`
 	// Rollout is where `kaji rollout` puts its builds. It is only set in config.yaml: only the command on this computer reads it.
 	Rollout RolloutConfig `json:"-" yaml:"rollout,omitempty"`
 	// Cloud holds the defaults, limits and images of the cloud providers, by their ID. It is only set in config.yaml, so that no client can raise a budget; clients see what applies in CloudStatus.
