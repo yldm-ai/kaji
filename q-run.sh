@@ -1,4 +1,0 @@
-cd apps/kaji; go tool nsgo i18n > /tmp/i18n.log 2>&1; echo "i18n $?"
-go vet ./internal/state ./internal/ui/mobile/... ./internal/ui/desktop/workspace ./internal/ui/workspace ./internal/chatview ./internal/ui/screens ./internal/ui/phone/... ./internal/ui/modals ./internal/uitest/... .; echo "vet $?"
-go test -count=1 -run 'Phone|Dictat|Voice|Held|Unread|Speech|Toast|Find|Catalog|Shortcuts|Gather|Attention|Notif|Settings|Widget|Live|ConnLog|Finishes|LockScreen|Diagnostics|Lost' ./internal/state ./internal/ui/mobile/thread ./internal/ui/desktop/workspace ./internal/ui/workspace ./internal/chatview ./internal/ui/screens ./internal/ui/phone/... ./internal/ui/modals ./internal/changelog 2>&1 | cut -c1-300 | grep -vE '^\s*$' | tail -80
-go test -count=1 -timeout 25m -run 'TestRemoteDesktopFromPhone|TestKajiComposer|TestKajiMobileLayout|TestKajiMobileWork' . 2>&1 | cut -c1-300 | grep -v 'no test files' | tail -40
