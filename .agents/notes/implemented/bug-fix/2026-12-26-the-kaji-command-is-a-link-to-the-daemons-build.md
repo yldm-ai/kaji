@@ -8,7 +8,7 @@ After a rollout, `~/.local/bin/kaji` went on naming the build it was once linked
 
 ## Decision
 
-A daemon that takes over a home points `~/.local/bin/kaji` at the binary it runs. `followDaemon` in `apps/cli/internal/daemoncmd/clilink.go` does it in `RunDaemonMember`. Rollouts, updates, `kaji daemon swap`, rollbacks and restarts all start a daemon there, so they need nothing of their own, and a stale link heals at the next start. It must stay in the daemon: the load balancer, which outlives updates, may be of a version that does not know it.
+A daemon that takes over a home points `~/.local/bin/kaji` at the binary it runs. `followDaemon` in `apps/cli/internal/daemoncmd/clilink.go` does it when a standalone daemon has started. Rollouts, updates, `kaji daemon swap`, rollbacks and restarts all start a daemon there, so they need nothing of their own, and a stale link heals at the next start.
 
 - **Which daemon**: the one that runs as the user service, the one of the default home, or the one in whose `daemon-builds` the link already points. Others, such as trial daemons, never touch it. Neither does a test binary, which its build info gives away.
 - **What is replaced**: a link or a file that is a kaji CLI, by the main package in its Go build info, which is read without running it; and a dangling link to a file named `kaji` or `kaji-cli`. Everything else stays, and the log says so. A command that is not there is not created. The new link is renamed into place.

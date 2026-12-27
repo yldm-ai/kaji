@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copies the desktop files a release does not build from the latest release into its folder, and prints the desktop version they are of.
+# Copies the desktop files a release does not build from the latest release into its folder, and prints the desktop version they are of. It also takes the hint for Windows out of the install script, built or copied.
 #
 #   carry-desktop.sh TARGETS FOLDER
 #
@@ -8,7 +8,16 @@
 set -euo pipefail
 targets=$1
 folder=$2
-[[ "$targets" != macos_arm64 ]] || exit 0
+
+# NSGo's install script sends Windows to install.ps1, which no release has. A copy carried from an earlier release says so too.
+unname_windows() {
+  local file="$folder/install.sh"
+  [[ -f "$file" ]] || return 0
+  sed 's/; on Windows run: [^"]*"/"/' "$file" > "$file.new"
+  mv "$file.new" "$file"
+}
+
+if [[ "$targets" == macos_arm64 ]]; then unname_windows; exit 0; fi
 if [[ -n "$targets" ]]; then echo "\"$targets\" is not a desktop target of Kaji. Use macos_arm64 or \"\"." >&2; exit 1; fi
 
 # The app reads its installers from the signed list nsgo-update.yaml.
@@ -52,6 +61,8 @@ done <<< "$assets"
 if [[ -n "$cache" ]]; then
   for kept in "$cache"/*; do [[ "$used" == *" ${kept##*/} "* ]] || rm -f "$kept"; done
 fi
+
+unname_windows
 
 # A missing file would break downloads and updates for everybody, so the release stops here.
 for pattern in "${patterns[@]}"; do

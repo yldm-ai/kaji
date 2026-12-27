@@ -48,6 +48,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 	creatingParent := core.NewSignal(cx, "")
 	newEntryName := core.NewSignal(cx, "")
 	addingFolder := core.NewSignal(cx, false)
+	creating := core.NewSignal(cx, false)
 	renamingPath := core.NewSignal(cx, "")
 	renameDraft := core.NewSignal(cx, "")
 	renameError := core.NewSignal(cx, "")
@@ -179,7 +180,10 @@ func (v View) Render(cx *core.Scope) core.Node {
 		}
 	})
 
-	// A new workspace starts with a collapsed tree.
+	// onScreen reports whether the workspace an answer is for is still the one shown. Another one may have files of the same paths.
+	onScreen := func(ws *protocol.Workspace) bool { return app.SelectedWorkspaceID.GetUntracked() == ws.ID }
+
+	// A new workspace starts with a collapsed tree and no name being typed for an entry of the last one.
 	cx.Effect(func() {
 		app.SelectedWorkspaceID.Get()
 		cx.Untrack(func() {
@@ -190,6 +194,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 			renamingPath.Set("")
 			addingFolder.Set(false)
 			cut.Set("")
+			creatingKind.Set("")
+			newEntryName.Set("")
+			creating.Set(false)
 		})
 	})
 
@@ -317,27 +324,38 @@ func (v View) Render(cx *core.Scope) core.Node {
 		parent := creatingParent.GetUntracked()
 		cl := app.Client()
 		ws := app.SelectedWorkspace()
-		if name == "" || kind == "" || cl == nil || ws == nil {
+		if name == "" || kind == "" || cl == nil || ws == nil || creating.GetUntracked() {
 			return
 		}
-		newEntryName.Set("")
-		creatingKind.Set("")
+		creating.Set(true)
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			rel, err := cl.CreateFileEntry(ctx, ws.Cwd, parent, name, kind)
-			if err != nil {
-				app.Scope.Post(func() { app.NotifyError(err.Error()) })
-				return
-			}
 			app.Scope.Post(func() {
+				if err != nil {
+					// The name stays to be corrected.
+					app.NotifyError(err.Error())
+				}
+				if !onScreen(ws) {
+					return
+				}
+				creating.Set(false)
+				if err != nil {
+					return
+				}
+				if creatingKind.GetUntracked() == kind && creatingParent.GetUntracked() == parent {
+					creatingKind.Set("")
+				}
 				loadDir(parent)
 				if kind == "file" {
 					app.OpenFile(rel)
 				}
 				revealTarget.Set(rel)
 			})
-			app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+			if err == nil {
+				app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+			}
 		}()
 	}
 
@@ -356,12 +374,15 @@ func (v View) Render(cx *core.Scope) core.Node {
 				return
 			}
 			app.Scope.Post(func() {
+				app.NotifyInfo(locales.ExplorerDuplicated(cx, rel))
+				if !onScreen(ws) {
+					return
+				}
 				loadDir(parentDir(e.Path))
 				// The copy splits a row that merges folders, and shows inside the ones above it.
 				dirs := rowDirs(e)
 				setExpanded(true, dirs[:len(dirs)-1]...)
 				revealTarget.Set(rel)
-				app.NotifyInfo(locales.ExplorerDuplicated(cx, rel))
 			})
 			app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 		}()
@@ -386,8 +407,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			err := cl.RenameFile(ctx, ws.Cwd, oldRel, newRel)
 			app.Scope.Post(func() {
 				renameBusy = false
-				// Another workspace may be on screen by now, with a file of the same path.
-				here := app.SelectedWorkspaceID.GetUntracked() == ws.ID
+				here := onScreen(ws)
 				asking := here && renamingPath.GetUntracked() == oldRel
 				if err != nil {
 					// The name stays to be corrected, unless the field is gone.
@@ -734,6 +754,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 															TextFunc: func() string { return locales.ActionCreate(cx) },
 															Variant:  ui.ButtonPrimary,
 															Size:     ui.SizeSmall,
+															Busy:     creating.Get,
 															OnPress:  createEntry,
 														},
 														motion.IconButton{

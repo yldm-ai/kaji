@@ -25,6 +25,10 @@ export const zhHans: Messages = {
       title: "下载 Kaji：macOS 和 Linux",
       description: "下载最新版 Kaji：macOS 桌面应用、Linux 后台服务，以及独立命令行工具。",
     },
+    privacy: {
+      title: "iPhone 和 iPad 版 Kaji 的隐私说明",
+      description: "iPhone 和 iPad 版 Kaji 保存什么、对话发到哪里，以及每项权限的用途。",
+    },
   },
   nav: {
     main: "主导航",
@@ -51,6 +55,7 @@ export const zhHans: Messages = {
     releases: "更新日志",
     issues: "反馈问题",
     models: "3D 模型库",
+    privacy: "隐私",
   },
   home: {
     hero: {
@@ -283,5 +288,33 @@ export const zhHans: Messages = {
     phone: "手机",
     phoneText: "目前还没有 iPhone 或 Android 版本。",
     updates: "Kaji 会自动更新。后台服务重启时智能体和终端会继续运行。",
+  },
+  privacy: {
+    title: "iPhone 和 iPad 版 Kaji 的隐私说明",
+    lead: "Kaji 用来查看和控制在你自己电脑上运行的编程智能体。你的数据不会经过或存放在我们的服务器上，也没有 Kaji 账号。",
+    sections: [
+      {
+        title: "我们收集什么",
+        text: "什么都不收集。应用里没有统计、广告和跟踪，也不会把崩溃报告发给我们。如果你在设备设置里允许，Apple 可能会向我们提供崩溃报告和使用数据。",
+      },
+      {
+        title: "数据发到哪里",
+        text: "消息、文件、图片和听写的文字从你的设备发到你配对的电脑。只有使用下面列出的服务或权限时，才会发到别处。连接在你的网络内直接建立，或者经过你自己设置的中继或 Tailscale 网络。用配对码配对后，经过中继的内容是端到端加密的，中继读不到。在电脑上，你选择的智能体会用你的账号、按你与其厂商的条款，把请求发给该厂商。",
+      },
+      {
+        title: "留在设备上的内容",
+        text: "电脑列表、设置、草稿、等待发送的消息、最近打开的文件的副本，以及应用内浏览器保存的 Cookie 等内容。连接电脑用的密钥和密码保存在钥匙串里。删除应用会从设备上删除这些内容，钥匙串里的除外。在应用里移除一台电脑，会删除它的密钥。",
+      },
+      {
+        title: "权限",
+        text: "每一项 iOS 都会先询问。相机用来扫描配对码。麦克风用于听写和在会话中说话。语音识别把语音转成文字，录音可能由 Apple 的服务器处理。本地网络用来连接同一网络里的电脑。保存图片时，Kaji 只会把它添加到照片，看不到其他照片。",
+      },
+      {
+        title: "你自己开启的服务",
+        text: "有些功能需要你选择的服务，数据会按该服务的条款发给它：用来从别处连接电脑的 Tailscale、你填写了地址和密钥的语音服务、你填写了令牌的 Cloudflare，以及你在应用内浏览器里打开的网页。Tailscale 的软件还会把连接相关的技术日志发给 Tailscale。",
+      },
+      { title: "联系我们", text: "请在 GitHub 上项目的 Issues 里留言。那里是公开的，请不要写个人信息。" },
+    ],
+    updated: "最后更新于 2026 年 12 月 27 日。Kaji 由 YLDM Co., Ltd. 开发。",
   },
 };
