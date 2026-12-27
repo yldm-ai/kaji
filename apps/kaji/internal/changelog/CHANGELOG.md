@@ -70,6 +70,7 @@
 
 ### Chat
 
+- For an agent that takes no messages during a turn, such as Claude Code, the menu beside Send and the phone now say that your message runs right after the turn, where they promised to steer or interrupt it.
 - A form with the questions of an agent starts with nothing chosen, on the computer and the phone, so what you type goes out alone and no option goes along that you did not pick.
 - A question of an agent can be declined, with a reason if you like, or put aside until later, and the conversation keeps what was asked and what you answered.
 - A tool of an MCP server is named in words with its server beside it, such as "Take screenshot · browser", in chats, approvals and notifications.

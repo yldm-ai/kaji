@@ -5341,6 +5341,10 @@ composerSendAndNew:
   message: 送信して新しいセッションを開始
 composerSendSteer:
   message: 実行中のターンに指示
+composerSendNext:
+  message: "このターンの直後に実行"
+composerSteerWaits:
+  message: "このエージェントはターンの途中でメッセージを受け取れないため、直後に実行します"
 sessionSteered:
   message: "メッセージを送信しました"
 composerSteerQueued:
