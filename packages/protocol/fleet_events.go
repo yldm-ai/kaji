@@ -598,7 +598,11 @@ func (d *ControlDigest) describe() string {
 			counts[state] += n
 		}
 	}
-	return fmt.Sprintf("%d of %d hosts are online, %d sessions work, %d wait for an answer, %d failed.", online, len(d.Hosts), counts[HookStateRunning]+counts[HookStateWaiting], len(d.NeedsInput), counts[HookStateFailed])
+	out := fmt.Sprintf("%d of %d hosts are online, %d sessions work, %d wait for an answer, %d failed.", online, len(d.Hosts), counts[HookStateRunning]+counts[HookStateWaiting], len(d.NeedsInput), counts[HookStateFailed])
+	if l := d.TaskLedger; l != nil && l.Total > 0 {
+		out += fmt.Sprintf(" %d of %d tasks in the task ledger have not ended.", l.Open(), l.Total)
+	}
+	return out
 }
 
 // AllNeeds is everything that the session waits for, the oldest first: its open requests, and what it said that it needs.

@@ -450,7 +450,7 @@ func (c *controlCenter) emitDigest(digest protocol.ControlDigest) {
 // digestKeyLocked is what a digest says apart from pull requests, which are news each time, and from what changes all the time: the load, of which only a reported pressure counts, freed disk space, the wording of a connection error, how long a session has waited and what it does at the moment. How far a session is counts.
 func (c *controlCenter) digestKeyLocked(digest protocol.ControlDigest) string {
 	digest.NeedsInput, digest.PullRequests, digest.FinishedEarlier = nil, nil, 0
-	digest.Sessions = sessionsNews(digest.Sessions)
+	digest.Sessions, digest.TaskLedger = sessionsNews(digest.Sessions), ledgerNews(digest.TaskLedger)
 	if r := digest.Rollout; r != nil {
 		// Whether a host is away at the moment is no news about a rollout.
 		key := protocol.HookRollout{Version: r.Version, Commit: r.Commit}
@@ -1113,9 +1113,10 @@ func (c *controlCenter) digest(ctx context.Context) protocol.ControlDigest {
 	placement := c.placements(ctx)
 	details := c.details(ctx)
 	sessions, earlier := digestSessions(c.sessions(ctx, protocol.ControlSessionsRequest{}).Sessions, time.Now())
+	ledger := c.d.tasks.summary(time.Now())
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	out := protocol.ControlDigest{Tasks: c.taskListLocked(), NeedsInput: c.needsInputLocked(time.Now()), Sessions: sessions, FinishedEarlier: earlier, Rollout: c.rollouts.current()}
+	out := protocol.ControlDigest{Tasks: c.taskListLocked(), TaskLedger: ledger, NeedsInput: c.needsInputLocked(time.Now()), Sessions: sessions, FinishedEarlier: earlier, Rollout: c.rollouts.current()}
 	for _, h := range c.hostsLocked() {
 		sum := protocol.ControlDigestHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Version: h.version, Error: h.err, Load: h.load, Placement: placement(h), GC: h.gc, Details: details[h.id], Sessions: map[string]int{}}
 		for _, s := range h.sessions {
@@ -1160,6 +1161,7 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 		err := center()
 		if err == nil {
 			res = d.control.status(ctx)
+			res.TaskLedger = d.tasks.summary(time.Now())
 			details := d.control.details(ctx)
 			for i := range res.Hosts {
 				res.Hosts[i].Details = details[res.Hosts[i].HostID]
