@@ -255,7 +255,8 @@ func TestOfficeKeepsAnUnsentOrder(t *testing.T) {
 	storage := map[string]string{}
 	open := func() *officeApp {
 		o := startOffice(t, deskMission("m", 0, protocol.BotItemInProgress, protocol.StudioMission{Phase: "building"}), nil, nsgotest.Storage(maps.Clone(storage)))
-		o.openDesk()
+		// The mission sits in another room, so the meeting room has a form for a new order.
+		o.Post(func() { o.talk(officefloor.MeetingTable) })
 		o.WaitFor("id:studio-brief", 5*time.Second)
 		return o
 	}
