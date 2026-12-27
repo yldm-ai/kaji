@@ -331,10 +331,8 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 				continue
 			}
 		}
-		i := 1
-		if split[info.importPath] > 0 {
-			i = 0
-		}
+		// Pack non-colliding package basenames into the same go test -c invocation so shared dependencies compile once and link in parallel.
+		i := 0
 		folder := func() string { return filepath.Join(dir, "bin", strconv.Itoa(i)) }
 		file := path.Base(info.importPath) + testExt
 		for named[filepath.Join(folder(), file)] {
@@ -389,10 +387,23 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 		})
 	})
 
+	// When test programs need compiling, wait for BuildPlatforms to finish populating GOCACHE so both commands do not compile the same changed packages twice in parallel and go test -c can use all lanes.
+	if len(groups) > 0 {
+		select {
+		case <-buildDone:
+		case <-ctx.Done():
+			fail(context.Cause(ctx))
+		}
+	}
+
 	// Compile all uncached test programs before starting test runs so linking and heavy tests do not thrash the same CPUs.
 	began, compiledCount := time.Now(), 0
-	allCompiled := true
+	allCompiled := ctx.Err() == nil
 	for _, group := range groups {
+		if ctx.Err() != nil {
+			allCompiled = false
+			break
+		}
 		if len(group) == 0 {
 			continue
 		}

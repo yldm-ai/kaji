@@ -32,6 +32,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
+// daemonExecutable returns the path to the running daemon executable; overridden in tests that invoke the test binary through a lightweight wrapper script.
+var daemonExecutable = os.Executable
+
 // RunDaemon runs a standalone daemon, which replaces itself by other versions, until SIGINT/SIGTERM or a shutdown RPC.
 func RunDaemon(listen string, serviceManaged bool, webHandler http.Handler) error {
 	inherited, replaced, err := selfupdate.Inherit()
@@ -39,7 +42,7 @@ func RunDaemon(listen string, serviceManaged bool, webHandler http.Handler) erro
 		slog.Warn("take over from the previous daemon", "err", err)
 	}
 	prepareDaemonEnv()
-	exe, err := os.Executable()
+	exe, err := daemonExecutable()
 	if err != nil {
 		return err
 	}

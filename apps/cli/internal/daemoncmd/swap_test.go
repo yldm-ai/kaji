@@ -5,11 +5,13 @@ package daemoncmd
 import (
 	"context"
 	"flag"
+	"fmt"
 	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -21,7 +23,10 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-const swapHelperEnv = "SWAP_TEST_HELPER_DAEMON"
+const (
+	swapHelperEnv       = "SWAP_TEST_HELPER_DAEMON"
+	swapHelperScriptEnv = "SWAP_TEST_HELPER_SCRIPT"
+)
 
 func TestMain(m *testing.M) {
 	if os.Getenv(standaloneHelperEnv) == "1" && len(os.Args) > 2 {
@@ -43,7 +48,14 @@ func TestMain(m *testing.M) {
 }
 
 func runSwapHelperDaemon(args []string) int {
-	ver := strings.TrimPrefix(filepath.Base(os.Args[0]), "kaji-")
+	exe := os.Args[0]
+	if script := os.Getenv(swapHelperScriptEnv); script != "" {
+		exe = script
+		server.ExecutableSHA256 = sync.OnceValues(func() (string, error) {
+			return devrelease.Digest(script)
+		})
+	}
+	ver := strings.TrimPrefix(filepath.Base(exe), "kaji-")
 	if ver == "broken" {
 		return 3
 	}
@@ -86,52 +98,59 @@ func runSwapHelperDaemon(args []string) int {
 	return 0
 }
 
-func makeSwapTestBinaries(t *testing.T) (v1, v2, broken string) {
+// writeTestHelperScript writes a tiny executable wrapper around the test binary so each version has distinct bytes and SHA-256 without copying the 130+ MB test binary.
+func writeTestHelperScript(t *testing.T, dir, name string) string {
 	t.Helper()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
-	copyBin := func(name string) string {
-		dstPath := filepath.Join(dir, name)
-		src, err := os.Open(self)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer src.Close()
-		dst, err := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY, 0o755)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := io.Copy(dst, src); err != nil {
-			t.Fatal(err)
-		}
-		// Distinct bytes give every version its own build hash.
-		if _, err := dst.WriteString(name); err != nil {
-			t.Fatal(err)
-		}
-		if err := dst.Close(); err != nil {
-			t.Fatal(err)
-		}
-		return dstPath
+	dstPath := filepath.Join(dir, name)
+	quotedSelf := "'" + strings.ReplaceAll(self, "'", `'\''`) + "'"
+	script := fmt.Sprintf("#!/bin/sh\n# %s\nexport %s=\"$0\"\nexec %s \"$@\"\n", name, swapHelperScriptEnv, quotedSelf)
+	if err := os.WriteFile(dstPath, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
 	}
+	return dstPath
+}
+
+func makeSwapTestBinaries(t *testing.T) (v1, v2, broken string) {
+	t.Helper()
+	dir := t.TempDir()
 	t.Setenv(swapHelperEnv, "1")
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	t.Setenv("KAJI_METADATA_GENERATION", "manual")
-	v1 = filepath.Join(dir, "kaji-0.1.0")
-	if err := os.Link(self, v1); err != nil {
-		v1 = copyBin("kaji-0.1.0")
-	}
+	v1 = writeTestHelperScript(t, dir, "kaji-0.1.0")
+	v2 = writeTestHelperScript(t, dir, "kaji-0.2.0")
 	broken = filepath.Join(dir, "kaji-broken")
 	if err := os.WriteFile(broken, []byte("#!/bin/sh\nexit 3\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return v1, copyBin("kaji-0.2.0"), broken
+	return v1, v2, broken
 }
 
 func TestSwapDaemonHotSwapAndRollback(t *testing.T) {
 	v1, v2, broken := makeSwapTestBinaries(t)
+	// SwapDaemon rollback restarts inst.Executable (read from /proc/<pid>/exe), so v2 must be a direct link (or copy across filesystems) to the test binary rather than a shell wrapper; v1 stays a wrapper so the two have distinct hashes with zero copies on the same filesystem.
+	if self, err := os.Executable(); err == nil {
+		_ = os.Remove(v2)
+		if err := os.Link(self, v2); err != nil {
+			src, openErr := os.Open(self)
+			if openErr != nil {
+				t.Fatal(openErr)
+			}
+			dst, createErr := os.OpenFile(v2, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+			if createErr != nil {
+				_ = src.Close()
+				t.Fatal(createErr)
+			}
+			_, copyErr := io.Copy(dst, src)
+			_ = src.Close()
+			if closeErr := dst.Close(); copyErr != nil || closeErr != nil {
+				t.Fatalf("copy v2: %v / %v", copyErr, closeErr)
+			}
+		}
+	}
 	home := t.TempDir()
 	t.Cleanup(func() { _, _ = control.Stop(home, control.StopOptions{Timeout: 5 * time.Second, Force: true}) })
 

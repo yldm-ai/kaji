@@ -300,7 +300,6 @@ func (s Source) buildAndCheck(ctx context.Context, commit, dir, release string) 
 	procs := runtime.GOMAXPROCS(0)
 	buildDone := make(chan struct{})
 	if release != "" {
-		procs = max(1, procs/2)
 		g.Go(func() error {
 			if err := s.check(ctx, commit, buildDone); err != nil {
 				return fmt.Errorf("check the commit: %w", err)

@@ -4,7 +4,6 @@ package daemoncmd
 
 import (
 	"context"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,32 +20,11 @@ import (
 )
 
 func TestRolloutAppliesABuild(t *testing.T) {
-	base, other, broken := makeSwapTestBinaries(t)
+	base, _, broken := makeSwapTestBinaries(t)
 	t.Setenv(standaloneHelperEnv, "1")
 	// Each version has bytes of its own, by which a node tells whether it has the build.
 	release := func(version string) string {
-		path := filepath.Join(filepath.Dir(base), "kaji-"+version)
-		src, err := os.Open(other)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer src.Close()
-		dst, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := io.Copy(dst, src); err != nil {
-			_ = dst.Close()
-			t.Fatal(err)
-		}
-		if _, err := dst.WriteString(version); err != nil {
-			_ = dst.Close()
-			t.Fatal(err)
-		}
-		if err := dst.Close(); err != nil {
-			t.Fatal(err)
-		}
-		return path
+		return writeTestHelperScript(t, filepath.Dir(base), "kaji-"+version)
 	}
 	home, err := os.MkdirTemp("/tmp", "kaji-home-")
 	if err != nil {
