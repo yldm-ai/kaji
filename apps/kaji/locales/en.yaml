@@ -4365,6 +4365,14 @@ settingsWorktreeFolder:
   message: Folder for new worktrees
 settingsWorktreeFolderDefault:
   message: Beside the repository
+settingsBranchPrefix:
+  message: Prefix of new branches
+settingsBaseBranch:
+  message: Base branch
+settingsBaseBranchDefault:
+  message: The default branch of each repository
+settingsPushAfterCommit:
+  message: Push after each commit
 settingsCleanupTitle:
   message: Workspace cleanup
 settingsCleanupMerged:

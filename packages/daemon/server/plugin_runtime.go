@@ -242,7 +242,7 @@ func (d *Daemon) applyGlobalPluginSwitch(enabled bool) (protocol.DaemonConfig, e
 // createWorktreeWithPlugins runs worktree.create.before, a plugin worktree manager or git, then worktree.create.after (which aborts and removes the worktree on failure).
 func (d *Daemon) createWorktreeWithPlugins(ctx context.Context, repoRoot, branch, baseBranch, targetDir string) (string, string, error) {
 	if branch == "" {
-		branch = git.AutoBranchName("workspace")
+		branch = d.git.AutoBranchName("workspace")
 	}
 	if targetDir == "" {
 		targetDir = d.git.WorktreeDir(repoRoot, branch)

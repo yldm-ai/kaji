@@ -4265,6 +4265,14 @@ settingsWorktreeFolder:
   message: 新しいワークツリーの保存先
 settingsWorktreeFolderDefault:
   message: リポジトリの隣
+settingsBranchPrefix:
+  message: 新しいブランチの接頭辞
+settingsBaseBranch:
+  message: ベースブランチ
+settingsBaseBranchDefault:
+  message: 各リポジトリのデフォルトブランチ
+settingsPushAfterCommit:
+  message: コミットのたびにプッシュ
 settingsCleanupTitle:
   message: ワークスペースのクリーンアップ
 settingsCleanupMerged:

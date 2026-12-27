@@ -4,6 +4,7 @@ import (
 	"strconv"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -17,6 +18,16 @@ type CommitForm struct {
 	Include          func(path string, on bool)
 	Chosen           func() int
 	Generate, Commit func()
+	// Pushes reports that Commit pushes the commit too.
+	Pushes func() bool
+}
+
+// CommitLabel is what the button that commits says.
+func CommitLabel(cx *core.Scope, pushes bool) string {
+	if pushes {
+		return locales.ShipCommitPush(cx)
+	}
+	return locales.DiffCommit(cx)
 }
 
 // CommitFileStat is a file's line counts, "+12 −3".

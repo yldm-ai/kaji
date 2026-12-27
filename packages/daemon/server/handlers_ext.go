@@ -207,6 +207,9 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		if (req.Action == "" || req.Action == protocol.WorktreeActionBranchOff) && req.CheckoutSource == nil && strings.TrimSpace(req.RefName) == "" {
 			// A plain branch-off goes through the plugin worktree lifecycle (worktree.create.before/after, worktree managers).
 			var wtDir, branch string
+			if req.BaseBranch == "" {
+				req.BaseBranch = d.git.ChosenBase(ctx, req.RepoRoot)
+			}
 			wtDir, branch, err = d.createWorktreeWithPlugins(ctx, req.RepoRoot, req.Branch, req.BaseBranch, req.TargetDir)
 			res = protocol.WorktreeCreateResult{Path: wtDir, Branch: branch, BaseBranch: req.BaseBranch}
 		} else {

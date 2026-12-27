@@ -4265,6 +4265,14 @@ settingsWorktreeFolder:
   message: 新 worktree 的存放位置
 settingsWorktreeFolderDefault:
   message: 仓库旁边
+settingsBranchPrefix:
+  message: 新分支的前缀
+settingsBaseBranch:
+  message: 基准分支
+settingsBaseBranchDefault:
+  message: 各仓库的默认分支
+settingsPushAfterCommit:
+  message: 每次提交后推送
 settingsCleanupTitle:
   message: 工作区清理
 settingsCleanupMerged:

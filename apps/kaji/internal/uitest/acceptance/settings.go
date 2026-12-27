@@ -329,6 +329,19 @@ func AcceptSettings(t *testing.T) {
 	app.Clear("id:settings-worktree-folder")
 	app.Submit("id:settings-worktree-folder")
 	waitCfg("worktrees beside the repository", func(c protocol.DaemonConfig) bool { return c.Worktrees.Root == "" })
+	// What new branches begin with, where they start and whether a commit is pushed.
+	app.Type("id:settings-branch-prefix", "my work/")
+	app.Submit("id:settings-branch-prefix")
+	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:settings-branch-prefix").Text == "" })
+	app.Type("id:settings-branch-prefix", "evan/")
+	app.Submit("id:settings-branch-prefix")
+	app.Type("id:settings-base-branch", "develop")
+	app.Submit("id:settings-base-branch")
+	app.Press("id:settings-push-after-commit")
+	waitCfg("git defaults", func(c protocol.DaemonConfig) bool {
+		return c.Worktrees == protocol.WorktreesConfig{BranchPrefix: "evan/", Base: "develop", PushAfterCommit: true}
+	})
+	shot("24-git-defaults")
 	merged := cfg().WorkspaceCleanupRules().Merged
 	app.Press("id:settings-cleanup-merged")
 	waitCfg("cleanup merged", func(c protocol.DaemonConfig) bool { return c.WorkspaceCleanupRules().Merged != merged })

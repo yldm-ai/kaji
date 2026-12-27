@@ -167,6 +167,16 @@ func (sh *ShipState) hasRemote(ws *protocol.Workspace, st *protocol.CheckoutStat
 	return false
 }
 
+// PushesAfterCommit reports that a commit made in the Commit… window goes to the remote at once: the user wants that, and the branch is neither the one the work goes back to, where a push asks first, nor one without a remote.
+func (sh *ShipState) PushesAfterCommit() bool {
+	ws, st := sh.app.GitWorkspace(), sh.app.CheckoutStatus.Get()
+	if !sh.app.DaemonConfig.Get().Worktrees.PushAfterCommit || ws == nil || st == nil || st.Cwd != ws.Cwd {
+		return false
+	}
+	g := NewGitState(st, sh.hasRemote(ws, st), false)
+	return g.IsRepo && g.HasRemote && !g.OnDefault()
+}
+
 // Pending is what the selected session of the selected workspace waits on the user for.
 func (sh *ShipState) Pending() PendingKind {
 	ws := sh.app.SelectedWorkspace()

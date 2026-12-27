@@ -764,7 +764,7 @@ func (d *Daemon) runSessionImport(ctx context.Context, req protocol.SessionImpor
 	}
 
 	suffix := copyIDSuffix(req.CopyID)
-	branch, err := d.git.PrepareMoveBranch(ctx, proj.Path, req.Git, files[protocol.SessionMovePartBundle], git.AutoBranchName(req.Session.Title))
+	branch, err := d.git.PrepareMoveBranch(ctx, proj.Path, req.Git, files[protocol.SessionMovePartBundle], d.git.AutoBranchName(req.Session.Title))
 	if err != nil {
 		return protocol.SessionImportResult{}, err
 	}

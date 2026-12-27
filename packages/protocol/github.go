@@ -103,11 +103,24 @@ func (c ProjectsConfig) Validate() error {
 	return validateFolder("imported projects", c.Root)
 }
 
-// WorktreesConfig is about worktrees the caller names no folder for.
+// WorktreesConfig is what new worktrees and their branches start with when the caller does not say. Every field is sent when it is empty too: a config that leaves one out comes from a client that does not know it and must not clear it.
 type WorktreesConfig struct {
-	// Root is the folder new worktrees go to, as <repository>-wt-<branch>. Without one each goes beside its repository. It is sent when it is empty too: a config that leaves it out comes from a client that does not know it and must not clear it.
+	// Root is the folder new worktrees go to, as <repository>-wt-<branch>. Without one each goes beside its repository.
 	Root string `json:"root" yaml:"root,omitempty"`
+	// BranchPrefix begins the names Kaji gives to new branches, such as "evan/". Without one a name begins with DefaultBranchPrefix until the model has found a better name.
+	BranchPrefix string `json:"branchPrefix" yaml:"branch_prefix,omitempty"`
+	// Base is the branch new work starts from and goes back to, in every repository that has it. The others use their own default branch.
+	Base string `json:"base" yaml:"base,omitempty"`
+	// PushAfterCommit has the app push a commit made in its commit window, unless it is on the branch the work goes back to.
+	PushAfterCommit bool `json:"pushAfterCommit" yaml:"push_after_commit,omitempty"`
 }
+
+const (
+	// DefaultBranchPrefix begins the branch names Kaji makes up when no other prefix is chosen.
+	DefaultBranchPrefix = "kaji/"
+	// MaxBranchPrefix is how long WorktreesConfig.BranchPrefix can be, in bytes. A longer one would leave no room for the part that tells two branches apart in the name of a worktree's folder.
+	MaxBranchPrefix = 30
+)
 
 // Validate refuses a folder that would depend on where the daemon was started.
 func (c WorktreesConfig) Validate() error {

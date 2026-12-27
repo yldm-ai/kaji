@@ -3,6 +3,7 @@
 package git
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"path/filepath"
@@ -93,10 +94,16 @@ func TestGitServiceStatusDiffCommitsWorktree(t *testing.T) {
 
 func TestAutoBranchNamesDoNotCollide(t *testing.T) {
 	svc := NewService()
-	for _, title := range []string{"Lead", "A long task title that does not fit into a directory name"} {
-		a, b := AutoBranchName(title), AutoBranchName(title)
-		if a == b || svc.WorktreeDir("/repo", a) == svc.WorktreeDir("/repo", b) {
-			t.Errorf("two tasks named %q share a branch or directory: %s and %s", title, a, b)
+	for _, prefix := range []string{"", "evan/", "team-payments/people/evan-h/", strings.Repeat("a", protocol.MaxBranchPrefix)} {
+		svc.BranchPrefix = func() string { return prefix }
+		for _, title := range []string{"Lead", "A long task title that does not fit into a directory name"} {
+			a, b := svc.AutoBranchName(title), svc.AutoBranchName(title)
+			if a == b || svc.WorktreeDir("/repo", a) == svc.WorktreeDir("/repo", b) {
+				t.Errorf("two tasks named %q share a branch or directory: %s and %s", title, a, b)
+			}
+			if !strings.HasPrefix(a, cmp.Or(prefix, protocol.DefaultBranchPrefix)) {
+				t.Errorf("%s does not begin with %q", a, prefix)
+			}
 		}
 	}
 }

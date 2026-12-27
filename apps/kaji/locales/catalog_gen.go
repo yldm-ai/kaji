@@ -3396,6 +3396,10 @@ const (
 	textSettingsTerminalHooksDetail
 	textSettingsWorktreeFolder
 	textSettingsWorktreeFolderDefault
+	textSettingsBranchPrefix
+	textSettingsBaseBranch
+	textSettingsBaseBranchDefault
+	textSettingsPushAfterCommit
 	textSettingsCleanupTitle
 	textSettingsCleanupMerged
 	textSettingsCleanupMergedDetail
@@ -7527,6 +7531,10 @@ var keyOfText = [numTexts]string{
 	"settingsTerminalHooksDetail",
 	"settingsWorktreeFolder",
 	"settingsWorktreeFolderDefault",
+	"settingsBranchPrefix",
+	"settingsBaseBranch",
+	"settingsBaseBranchDefault",
+	"settingsPushAfterCommit",
 	"settingsCleanupTitle",
 	"settingsCleanupMerged",
 	"settingsCleanupMergedDetail",
@@ -11656,6 +11664,10 @@ Terminal agent hooks
 Status and notifications from Claude Code, Codex and OpenCode running in terminals. Installs hooks in their config files.
 Folder for new worktrees
 Beside the repository
+Prefix of new branches
+Base branch
+The default branch of each repository
+Push after each commit
 Workspace cleanup
 Merged pull requests
 Delete a worktree as soon as its pull request merges
@@ -15785,6 +15797,10 @@ Kaji の安全ルールだけでは承認できないとき、自動モードの
 ターミナルで動く Claude Code・Codex・OpenCode の状態と通知を表示します。各設定ファイルにフックをインストールします。
 新しいワークツリーの保存先
 リポジトリの隣
+新しいブランチの接頭辞
+ベースブランチ
+各リポジトリのデフォルトブランチ
+コミットのたびにプッシュ
 ワークスペースのクリーンアップ
 マージ済みのプルリクエスト
 プルリクエストがマージされたらすぐに worktree を削除
@@ -19914,6 +19930,10 @@ Kaji 会选择一个可用的快速模型
 显示终端中运行的 Claude Code、Codex 和 OpenCode 的状态并发送通知。会在它们的配置文件中安装钩子。
 新 worktree 的存放位置
 仓库旁边
+新分支的前缀
+基准分支
+各仓库的默认分支
+每次提交后推送
 工作区清理
 已合并的 PR
 PR 合并后立即删除对应的 worktree
@@ -53789,6 +53809,38 @@ func SettingsWorktreeFolderDefault(cx *core.Scope) string {
 func (msgs Messages) SettingsWorktreeFolderDefault() string {
 	return msgs.text(textSettingsWorktreeFolderDefault)
 }
+
+// SettingsBranchPrefix says "Prefix of new branches"
+// in the language the app shows under cx.
+func SettingsBranchPrefix(cx *core.Scope) string { return textFor(cx, textSettingsBranchPrefix) }
+
+// SettingsBranchPrefix is the package's SettingsBranchPrefix in the language of msgs.
+func (msgs Messages) SettingsBranchPrefix() string { return msgs.text(textSettingsBranchPrefix) }
+
+// SettingsBaseBranch says "Base branch"
+// in the language the app shows under cx.
+func SettingsBaseBranch(cx *core.Scope) string { return textFor(cx, textSettingsBaseBranch) }
+
+// SettingsBaseBranch is the package's SettingsBaseBranch in the language of msgs.
+func (msgs Messages) SettingsBaseBranch() string { return msgs.text(textSettingsBaseBranch) }
+
+// SettingsBaseBranchDefault says "The default branch of each repository"
+// in the language the app shows under cx.
+func SettingsBaseBranchDefault(cx *core.Scope) string {
+	return textFor(cx, textSettingsBaseBranchDefault)
+}
+
+// SettingsBaseBranchDefault is the package's SettingsBaseBranchDefault in the language of msgs.
+func (msgs Messages) SettingsBaseBranchDefault() string {
+	return msgs.text(textSettingsBaseBranchDefault)
+}
+
+// SettingsPushAfterCommit says "Push after each commit"
+// in the language the app shows under cx.
+func SettingsPushAfterCommit(cx *core.Scope) string { return textFor(cx, textSettingsPushAfterCommit) }
+
+// SettingsPushAfterCommit is the package's SettingsPushAfterCommit in the language of msgs.
+func (msgs Messages) SettingsPushAfterCommit() string { return msgs.text(textSettingsPushAfterCommit) }
 
 // SettingsCleanupTitle says "Workspace cleanup"
 // in the language the app shows under cx.

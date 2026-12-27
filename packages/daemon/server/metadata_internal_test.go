@@ -59,7 +59,7 @@ func (metadataFakeProvider) RunTurn(_ context.Context, req providers.TurnRequest
 	return providers.TurnResult{LastText: reply}, nil
 }
 
-// A renamed branch whose status git could not read keeps the status the workspace had, rather than one that says nothing changed.
+// A renamed branch whose status git could not read keeps the status the workspace had, rather than one that says nothing changed. The name the model finds goes behind the prefix the user chose.
 func TestAutoNameKeepsTheStatusGitCouldNotRead(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the failing git is a shell script")
@@ -85,6 +85,7 @@ func TestAutoNameKeepsTheStatusGitCouldNotRead(t *testing.T) {
 	d.providers().Register(metadataFakeProvider{})
 	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 		c.MetadataGeneration.Providers = []protocol.MetadataGenerationProvider{{Provider: "fakemeta"}}
+		c.Worktrees.BranchPrefix = "evan/"
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +99,7 @@ func TestAutoNameKeepsTheStatusGitCouldNotRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ws.Branch != "feat/greeting-helper" || ws.CheckoutStatus == nil || !ws.CheckoutStatus.Dirty {
+	if ws.Branch != "evan/feat/greeting-helper" || ws.CheckoutStatus == nil || !ws.CheckoutStatus.Dirty {
 		t.Fatalf("branch %q, status %+v", ws.Branch, ws.CheckoutStatus)
 	}
 }

@@ -121,6 +121,8 @@ type ServerFeatures struct {
 	ProxyTest bool `json:"proxyTest,omitempty"`
 	// WorktreeFolder means the daemon keeps and follows DaemonConfig.Worktrees.
 	WorktreeFolder bool `json:"worktreeFolder,omitempty"`
+	// GitDefaults means WorktreesConfig has a branch prefix, a base branch and PushAfterCommit.
+	GitDefaults bool `json:"gitDefaults,omitempty"`
 	// CloudNodes advertises the cloud.* requests.
 	CloudNodes bool `json:"cloudNodes,omitempty"`
 	// ControlCenter advertises the control.* requests.

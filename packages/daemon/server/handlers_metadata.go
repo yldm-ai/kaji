@@ -248,6 +248,7 @@ func (d *Daemon) renamePlaceholderBranch(ctx context.Context, cwd, placeholder, 
 	if err := validateGeneratedBranch(generated, placeholder); err != nil {
 		return "", err
 	}
+	generated = d.git.PrefixedBranchName(generated)
 	if d.git.CurrentBranch(ctx, cwd) != placeholder {
 		return "", fmt.Errorf("branch is no longer %s", placeholder)
 	}

@@ -787,6 +787,8 @@ func newDaemonConfigCmd() *cobra.Command {
 		Example: "  kaji daemon config set swarm_max_workers 4\n" +
 			"  kaji daemon config set proxy.url http://127.0.0.1:7890\n" +
 			"  kaji daemon config set worktrees.root ~/worktrees\n" +
+			"  kaji daemon config set worktrees.branch_prefix evan/\n" +
+			"  kaji daemon config set worktrees.base develop\n" +
 			"  kaji daemon config set placement.labels gpu=yes,zone=home\n" +
 			"  kaji daemon config set placement.taints ci,team=web",
 		Args: cobra.ExactArgs(2),

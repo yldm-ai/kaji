@@ -41,6 +41,9 @@ type Service struct {
 	GitHubURL string
 	// WorktreeRoot returns the folder new worktrees go to, "" for beside their repository (see WorktreeDir).
 	WorktreeRoot func() string
+	// BranchPrefix and Base return the user's protocol.WorktreesConfig.BranchPrefix and Base, "" for none (see AutoBranchName and BaseBranch).
+	BranchPrefix func() string
+	Base         func() string
 
 	fetches singleflight.Group
 	// fetchedAt is when FetchUpstream last brought each remote-tracking branch up to date.
@@ -1219,7 +1222,7 @@ func (s *Service) WorktreeStartCommit(ctx context.Context, repoRoot, baseBranch 
 // AddWorktree creates a new git worktree on branch, which starts from the revision start (HEAD when empty) unless it exists already. flags are more options for git worktree add.
 func (s *Service) AddWorktree(ctx context.Context, repoRoot, branch, start, targetDir string, flags ...string) (string, error) {
 	if branch == "" {
-		branch = AutoBranchName("workspace")
+		branch = s.AutoBranchName("workspace")
 	}
 	if targetDir == "" {
 		targetDir = s.WorktreeDir(repoRoot, branch)
@@ -1417,12 +1420,15 @@ func (s *Service) refuseLosingWork(ctx context.Context, worktreeDir string) erro
 
 var nonSlugRe = regexp.MustCompile(`[^a-z0-9]+`)
 
+// maxSlug is how long the part of a worktree directory's name that comes from its branch can be.
+const maxSlug = 40
+
 func sanitizeSlug(input string) string {
 	s := strings.ToLower(strings.TrimSpace(input))
 	s = nonSlugRe.ReplaceAllString(s, "-")
 	s = strings.Trim(s, "-")
-	if len(s) > 40 {
-		s = strings.TrimRight(s[:40], "-")
+	if len(s) > maxSlug {
+		s = strings.TrimRight(s[:maxSlug], "-")
 	}
 	if s == "" {
 		return "task"
@@ -1430,13 +1436,58 @@ func sanitizeSlug(input string) string {
 	return s
 }
 
-// AutoBranchName derives a clean kaji/<slug> branch name from a task title or prompt. Tasks with the same title get different names, and the name is short enough that sanitizeSlug keeps its random end when it names the worktree directory.
-func AutoBranchName(prompt string) string {
-	slug := sanitizeSlug(prompt)
-	if len(slug) > 26 {
-		slug = strings.TrimRight(slug[:26], "-")
+// AutoBranchName derives a clean branch name from a task title or prompt, behind the prefix the user chose or kaji/. Tasks with the same title get different names, and the name is short enough that sanitizeSlug keeps its random end when it names the worktree directory.
+func (s *Service) AutoBranchName(prompt string) string {
+	prefix, id := s.chosenBranchPrefix(), uuid.NewString()[:8]
+	if prefix == "" {
+		prefix = protocol.DefaultBranchPrefix
 	}
-	return "kaji/" + slug + "-" + uuid.NewString()[:8]
+	slug, room := sanitizeSlug(prompt), maxSlug-len(id)-1-len(prefix)
+	if len(slug) > room {
+		slug = strings.TrimRight(slug[:max(room, 0)], "-")
+	}
+	if slug == "" {
+		return prefix + id
+	}
+	return prefix + slug + "-" + id
+}
+
+// PrefixedBranchName is name behind the prefix the user chose, and name itself without one.
+func (s *Service) PrefixedBranchName(name string) string {
+	prefix := s.chosenBranchPrefix()
+	return prefix + strings.TrimPrefix(name, prefix)
+}
+
+func (s *Service) chosenBranchPrefix() string {
+	if s.BranchPrefix == nil {
+		return ""
+	}
+	return s.BranchPrefix()
+}
+
+// BaseBranch is the branch new work in repo starts from when nobody names one: the one the user chose when repo has it, else the repository's default branch.
+func (s *Service) BaseBranch(ctx context.Context, repo string) string {
+	if base := s.ChosenBase(ctx, repo); base != "" {
+		return base
+	}
+	return s.DefaultBranch(ctx, repo)
+}
+
+// ChosenBase is the branch the user chose for new work when repo has it, else "".
+func (s *Service) ChosenBase(ctx context.Context, repo string) string {
+	if s.Base == nil {
+		return ""
+	}
+	base := s.Base()
+	if base == "" || !s.HasBranch(ctx, repo, base) {
+		return ""
+	}
+	return base
+}
+
+// CheckBranchName refuses a name git does not take for a branch.
+func (s *Service) CheckBranchName(ctx context.Context, name string) error {
+	return validateBranchName(ctx, "", name)
 }
 
 // lookupGitHubPR reads the pull request of the branch checked out at cwd, and returns nil without an error when gh says that there is none.

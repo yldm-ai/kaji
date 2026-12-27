@@ -90,6 +90,8 @@ func commitMessage(cx *core.Scope, app *state.AppState, f formdata.CommitForm) c
 				return phone.IconButton{TestID: "ship-commit-generate", Icon: lucide.Sparkles, Tint: colors.AccentText, Label: func() string { return locales.MetadataGenerateCommit(cx) }, Disabled: off, OnPress: f.Generate}
 			}},
 		}},
-		phone.Button{TestID: "ship-commit-submit", Kind: phone.Primary, Text: func() string { return locales.DiffCommit(cx) + " · " + locales.GitCommitFiles(cx, f.Chosen()) }, Disabled: off, OnPress: f.Commit},
+		phone.Button{TestID: "ship-commit-submit", Kind: phone.Primary, Text: func() string {
+			return formdata.CommitLabel(cx, f.Pushes()) + " · " + locales.GitCommitFiles(cx, f.Chosen())
+		}, Disabled: off, OnPress: f.Commit},
 	}}
 }

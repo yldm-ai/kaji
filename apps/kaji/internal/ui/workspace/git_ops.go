@@ -187,8 +187,8 @@ func (g *GitOps) run(cx *core.Scope, timeout time.Duration, op func(ctx context.
 // ShipTimeout bounds a Ship run: a commit whose message the daemon generates, a push whose pre-push hooks may run a test suite, and change request text generated from the branch.
 const ShipTimeout = 2*MetadataRequestTimeout + 3*time.Minute
 
-// shipPush pushes the current branch, returning how many commits went up when the branch already had an upstream to count against (0 for a first push).
-func shipPush(ctx context.Context, cl *client.Client, ws protocol.Workspace) (int, error) {
+// ShipPush pushes the current branch, returning how many commits went up when the branch already had an upstream to count against (0 for a first push).
+func ShipPush(ctx context.Context, cl *client.Client, ws protocol.Workspace) (int, error) {
 	pushed := 0
 	if st, err := cl.CheckoutStatus(ctx, ws.Cwd, ws.BaseBranch); err == nil && st.Upstream != "" {
 		pushed = st.Ahead
@@ -224,7 +224,7 @@ func shipDeliverOp(commit, push, openPR bool, sessionID string) state.ShipOp {
 		if push {
 			stage(state.ShipStagePush)
 			res.Stage = state.ShipStagePush
-			n, err := shipPush(ctx, cl, ws)
+			n, err := ShipPush(ctx, cl, ws)
 			if err != nil {
 				return res, err
 			}

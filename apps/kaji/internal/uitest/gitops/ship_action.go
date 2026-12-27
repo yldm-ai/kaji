@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -43,7 +44,7 @@ esac
 	return created
 }
 
-// ShipPrimaryAction covers the Ship primary action of the PR pane: on a feature branch with changes it commits, pushes and opens a PR in one press, showing its progress and then the PR in place; on the default branch it asks in a layer anchored on the button and runs only on Enter; ▾ → Commit… commits the chosen files and leaves the rest.
+// ShipPrimaryAction covers the Ship primary action of the PR pane: on a feature branch with changes it commits, pushes and opens a PR in one press, showing its progress and then the PR in place; on the default branch it asks in a layer anchored on the button and runs only on Enter; ▾ → Commit… commits the chosen files and leaves the rest, and pushes them when the user chose that.
 func ShipPrimaryAction(t *testing.T) {
 	created := fakeShipGitHubCLI(t)
 	app, d := fixture.StartTestApp(t, 1280, 820)
@@ -203,5 +204,35 @@ func ShipPrimaryAction(t *testing.T) {
 	}
 	if got := fixture.ShipGitOutput(t, cwd, "status", "--porcelain"); got != "?? later.txt" {
 		t.Fatalf("status after the commit = %q", got)
+	}
+
+	// 5. With "Push after each commit" the window pushes too, except on the default branch.
+	fixture.OpenSettingsSection(app, state.SettingsWorktrees)
+	app.Press("id:settings-push-after-commit")
+	app.WaitUntil(5*time.Second, func() bool { return d.Config().Worktrees.PushAfterCommit })
+	app.Press("id:btn-settings-back")
+	openCommit := func(says string) {
+		t.Helper()
+		fixture.ShowDocument(app, "diff")
+		fixture.ShowDocument(app, "git")
+		app.WaitFor("id:ship-primary >> text:Commit & push", 15*time.Second)
+		app.Press("id:ship-menu")
+		app.WaitFor("id:ship-menu-commit", 3*time.Second)
+		app.Press("id:ship-menu-commit")
+		app.WaitFor("id:ship-commit-file-later.txt", 8*time.Second)
+		app.WaitFor("id:ship-commit-submit >> text:"+says+" · 1 file", 5*time.Second)
+	}
+	openCommit("Commit")
+	app.Key("escape")
+	app.WaitForGone("id:ship-commit-dialog", 3*time.Second)
+	fixture.RunGitT(t, cwd, "checkout", "-q", "-b", "feat/later")
+	openCommit("Commit & push")
+	app.Type("id:ship-commit-msg", "docs: add the rest")
+	app.Settle()
+	app.Screenshot("ship/after-commit-and-push")
+	app.Press("id:ship-commit-submit")
+	app.WaitFor("id:ship-result >> text:Pushed", 20*time.Second)
+	if got, want := fixture.ShipGitOutput(t, cwd, "rev-parse", "origin/feat/later"), fixture.ShipGitOutput(t, cwd, "rev-parse", "HEAD"); got != want || fixture.ShipGitOutput(t, cwd, "log", "-1", "--format=%s") != "docs: add the rest" {
+		t.Fatalf("origin/feat/later = %s, HEAD = %s", got, want)
 	}
 }

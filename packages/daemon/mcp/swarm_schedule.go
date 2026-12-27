@@ -14,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -790,7 +789,7 @@ func (r *swarmRound) makeWorkspace(ctx context.Context, t store.SwarmTask, host 
 		ProjectID:      projectID,
 		Title:          out.Title,
 		CreateWorktree: true,
-		BranchName:     git.AutoBranchName(out.Title),
+		BranchName:     r.s.git.AutoBranchName(out.Title),
 		BaseBranch:     r.sw.BaseSHA,
 	}
 	var resp protocol.CreateWorkspaceResponse

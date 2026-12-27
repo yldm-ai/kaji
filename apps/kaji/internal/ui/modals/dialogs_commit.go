@@ -13,6 +13,7 @@ import (
 	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -146,15 +147,24 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 			return
 		}
 		sel, msg := selection(), strings.TrimSpace(message.GetUntracked())
+		kind, push := state.ShipCommitDialog, core.Untracked(cx, app.Ship.PushesAfterCommit)
+		if push {
+			kind = state.ShipCommitPush
+		}
 		open.Set(false)
-		app.Ship.RunIn(at, state.ShipCommitDialog, commitRequestTimeout, func(ctx context.Context, cl *client.Client, ws protocol.Workspace, stage func(state.ShipStage)) (state.ShipResult, error) {
+		app.Ship.RunIn(at, kind, commitRequestTimeout, func(ctx context.Context, cl *client.Client, ws protocol.Workspace, stage func(state.ShipStage)) (state.ShipResult, error) {
 			stage(state.ShipStageCommit)
-			return state.ShipResult{Stage: state.ShipStageCommit, CommitMessage: msg}, state.CommitChanges(ctx, cl, ws.Cwd, sel, msg)
+			if err := state.CommitChanges(ctx, cl, ws.Cwd, sel, msg); err != nil || !push {
+				return state.ShipResult{Stage: state.ShipStageCommit, CommitMessage: msg}, err
+			}
+			stage(state.ShipStagePush)
+			n, err := workspace.ShipPush(ctx, cl, ws)
+			return state.ShipResult{Stage: state.ShipStagePush, Pushed: n}, err
 		})
 	}
 
 	if s := sheetViews.Use(cx); s != nil {
-		return s.Commit(cx, app, formdata.CommitForm{Files: files, Message: message, Loading: loading, Generating: generating, Included: func(path string) bool { return !excluded.Get()[path] }, Include: include, Chosen: chosen, Generate: generate, Commit: commit})
+		return s.Commit(cx, app, formdata.CommitForm{Files: files, Message: message, Loading: loading, Generating: generating, Included: func(path string) bool { return !excluded.Get()[path] }, Include: include, Chosen: chosen, Generate: generate, Commit: commit, Pushes: app.Ship.PushesAfterCommit})
 	}
 	return motion.Dialog{
 		TestID:    "ship-commit-dialog",
@@ -246,8 +256,10 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 		Footer: []core.Node{
 			motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, OnPress: func() { open.Set(false) }},
 			motion.Action{
-				TestID:   "ship-commit-submit",
-				TextFunc: func() string { return locales.DiffCommit(cx) + " · " + locales.GitCommitFiles(cx, chosen()) },
+				TestID: "ship-commit-submit",
+				TextFunc: func() string {
+					return formdata.CommitLabel(cx, app.Ship.PushesAfterCommit()) + " · " + locales.GitCommitFiles(cx, chosen())
+				},
 				Icon:     lucide.GitCommitHorizontal,
 				Variant:  ui.ButtonPrimary,
 				Disabled: func() bool { return chosen() == 0 || generating.Get() },
