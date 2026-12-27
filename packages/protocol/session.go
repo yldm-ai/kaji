@@ -359,6 +359,8 @@ type QueuedMessage struct {
 	Spoken bool `json:"spoken,omitempty"`
 	// SentFor is SendSessionMessageRequest.SentFor.
 	SentFor string `json:"sentFor,omitempty"`
+	// Automation is SendSessionMessageRequest.Automation.
+	Automation string `json:"automation,omitempty"`
 }
 
 // SessionSnapshot is the daemon's authoritative view of a managed session.

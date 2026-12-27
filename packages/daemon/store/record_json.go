@@ -25,7 +25,7 @@ var (
 		reflect.TypeOf(protocol.SessionTodoProgress{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionLimits{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.ChildBudget{}).NumField() == 6 &&
-		reflect.TypeOf(protocol.TurnLimit{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.TurnLimit{}).NumField() == 7 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.SessionWaitingOn{}).NumField() == 3 &&
@@ -1593,6 +1593,12 @@ func appendSessionLimitsJSONFast(dst []byte, l *protocol.SessionLimits) ([]byte,
 			dst = append(dst, `,"turnId":`...)
 			dst = appendJSONString(dst, st.TurnID)
 		}
+		if !st.Until.IsZero() {
+			dst = append(dst, `,"until":`...)
+			if dst, ok = appendJSONTime(dst, st.Until); !ok {
+				return dst, false
+			}
+		}
 		dst = append(dst, '}')
 	}
 	return append(dst, '}'), true
@@ -2327,6 +2333,15 @@ func parseTurnLimitFast(s string, i int, st *protocol.TurnLimit) (int, bool) {
 			}
 			if !isNull {
 				st.TurnID = v
+			}
+			i = n
+		case "until":
+			v, isNull, n, ok := parseJSONTimeValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				st.Until = v
 			}
 			i = n
 		default:

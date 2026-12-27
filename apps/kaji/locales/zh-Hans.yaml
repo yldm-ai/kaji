@@ -460,6 +460,8 @@ turnLimitCostStopped:
   message: "已达到单轮费用上限（{amount}），本轮已停止"
 turnLimitCostCap:
   message: "已达到费用上限：{amount}"
+turnLimitDay:
+  message: "自动化已用完今天的预算：{used} / {limit}"
 turnLimitSwarmCost:
   message: "已达到蜂群费用上限：{used} / {limit}"
 turnLimitSwarmTime:
@@ -474,6 +476,10 @@ turnLimitBudgetCost:
   message: "预算已用完：{amount}"
 turnLimitHeldDetail:
   message: 新消息会留在队列中，直到上限被调高。
+turnLimitDayDetail:
+  message: "{time} 自动继续。你发的消息会立即开始。"
+turnLimitDayRaise:
+  message: 调整预算
 turnLimitRaise:
   message: 调高上限
 turnLimitContinueOnce:
@@ -2823,6 +2829,8 @@ boardPause:
   message: "不自动开始的时段"
 boardPausedUntil:
   message: "暂停至 {time}"
+boardBudgetUntil:
+  message: "今天的预算已用完，{time} 继续"
 boardStopped:
   message: "连续两张失败，已停止"
 boardDelete:
@@ -3459,6 +3467,10 @@ notifyTitleAutomationFailed:
   message: "自动化失败了"
 notifyTitleAutomationApproval:
   message: "自动化在等你批准"
+notifyTitleAutomationBudget:
+  message: "自动化已用完今天的预算"
+notifyBodyAutomationBudget:
+  message: "已花费 {spent}，预算 {limit}。正在进行的会做完，其余的明天继续。"
 notifyTitleSnoozeOver:
   message: 稍后处理的时间到了
 notifySessionFinishedDetail:
@@ -4345,6 +4357,10 @@ settingsLimitsSessionCost:
   message: 每个会话的费用上限
 settingsLimitsSessionCostDetail:
   message: 达到后暂停该会话的下一轮，直到你调高上限
+settingsLimitsAutomationDay:
+  message: 自动化每天的预算
+settingsLimitsAutomationDayDetail:
+  message: 定时任务、工作流、看板和机器人共用。用完后，到第二天之前不会再自动开始新的工作。
 settingsLimitsChildTurns:
   message: 子智能体轮数预算
 settingsLimitsChildDetail:
@@ -4779,10 +4795,20 @@ schedulesDeferredUserActive:
   message: "会话正在对话，{time} 重试"
 schedulesDeferredUsageLimit:
   message: "已达用量上限，{time} 重试"
+schedulesDeferredDayBudget:
+  message: "今天的预算已用完，{time} 运行"
 schedulesDeferredDaemonRestart:
   message: "守护进程正在为更新重启，{time} 重试"
 schedulesDeferredStopped:
   message: "已随停止暂停，给会话发消息后继续"
+automationSpendToday:
+  message: "今天已花费 {spent}"
+automationSpendOf:
+  message: "今天已花费 {spent}，预算 {limit}"
+automationSpendStopped:
+  message: "今天的预算已用完：{spent} / {limit}。自动化 {time} 继续。"
+automationSpendUnknown:
+  message: "{count} 轮的费用未知：{providers}"
 scriptsHealthPending:
   message: "启动中"
 scriptsHealthHealthy:

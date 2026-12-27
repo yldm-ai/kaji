@@ -557,7 +557,7 @@ func (m *Manager) interruptWith(req protocol.SendSessionMessageRequest, messageI
 	if !ok {
 		return protocol.SessionSnapshot{}, fmt.Errorf("session %q not found", req.SessionID)
 	}
-	about := m.operationBehind(src)
+	about, behind := m.operationBehind(src), m.automationBehind(src)
 	la.mu.Lock()
 	cancel := la.cancelTurn
 	if cancel == nil {
@@ -580,6 +580,7 @@ func (m *Manager) interruptWith(req protocol.SendSessionMessageRequest, messageI
 		TurnStallMinutes: req.TurnStallMinutes,
 		Spoken:           req.Spoken,
 		SentFor:          req.SentFor,
+		Automation:       la.automationOfLocked(src, req.SentFor, req.Automation, behind),
 	}
 	la.snap.QueuedMessages = append([]protocol.QueuedMessage{msg}, la.snap.QueuedMessages...)
 	la.dispatchAfterCancel = true
@@ -1058,6 +1059,13 @@ func (m *Manager) notifyFinishSettled(child protocol.SessionSnapshot, followers 
 			// The child stopped for its cost cap or budget; its next turn waits until the limit is raised.
 			held := heldAt(child, turnID)
 			m.endSubscription(sub, child, finishNotice{reason: heldReason(held), event: protocol.SessionNotificationFinished, held: held}, turnID)
+		case waitsForDay(child):
+			// The rest of its work goes on by itself tomorrow, and its real end is the news.
+			m.startFollowing(sub)
+			if sub.GroupID == "" {
+				at := child.Limits.Stop.Until.In(time.Local).Format("Jan 2 15:04")
+				m.deliverTurnNotice(sub, child, finishNotice{reason: "waits, because the budget of the day for automations is used up, and goes on by itself at " + at, turnID: turnID, event: protocol.SessionNotificationFinished, resumes: true})
+			}
 		case pendingWork:
 			m.startFollowing(sub)
 			if sub.GroupID == "" {
@@ -1146,9 +1154,14 @@ func heldReason(held *protocol.TurnLimit) string {
 	return "stopped: it used up its budget"
 }
 
-// heldAt returns the cost cap or budget that the child's turn turnID ended in, or nil.
+// waitsForDay reports whether the session's next prompt waits for the budget of the next day, so that it goes on by itself.
+func waitsForDay(snap protocol.SessionSnapshot) bool {
+	return snap.Limits != nil && snap.Limits.Stop != nil && snap.Limits.Stop.Kind == protocol.LimitDay
+}
+
+// heldAt returns the cost cap or budget that the child's turn turnID ended in, or nil. The budget of the day ends no work, see waitsForDay.
 func heldAt(child protocol.SessionSnapshot, turnID string) *protocol.TurnLimit {
-	if child.Limits == nil || !child.Limits.Stop.Holds() || child.Limits.Stop.TurnID != turnID {
+	if child.Limits == nil || !child.Limits.Stop.Holds() || waitsForDay(child) || child.Limits.Stop.TurnID != turnID {
 		return nil
 	}
 	return child.Limits.Stop
@@ -1329,8 +1342,8 @@ func (m *Manager) followLimitReached(subID string) {
 		m.dropSubscription(subID)
 		return
 	}
-	if child.UsageLimit.WaitingForReset() {
-		// The limit of a week can take longer. Its reset is known, so look again later.
+	if child.UsageLimit.WaitingForReset() || waitsForDay(child) {
+		// The limit of a week can take longer. Its end is known, so look again later.
 		m.orch.mu.Lock()
 		m.orch.timers[subID] = time.AfterFunc(m.orch.followLimit, func() { m.followLimitReached(subID) })
 		m.orch.mu.Unlock()

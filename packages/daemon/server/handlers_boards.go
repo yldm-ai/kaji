@@ -185,7 +185,7 @@ func (o boardOps) ProjectExists(projectID string) bool {
 }
 
 // StartWorkspace creates the card's workspace the way workspace.create does, as a worktree of the board's project when it is a git repository, then its session with the card's prompt and attachments. A workspace whose session cannot start is archived again, keeping its worktree.
-func (o boardOps) StartWorkspace(ctx context.Context, b protocol.Board, c protocol.BoardCard) error {
+func (o boardOps) StartWorkspace(ctx context.Context, b protocol.Board, c protocol.BoardCard, auto bool) error {
 	proj, ok, err := o.d.store.GetProject(b.ProjectID)
 	if err != nil {
 		return err
@@ -212,6 +212,9 @@ func (o boardOps) StartWorkspace(ctx context.Context, b protocol.Board, c protoc
 		o.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	}
 	cfg := protocol.BoardCardSessionConfig(b, c, o.DefaultProvider())
+	if auto {
+		cfg.Labels = map[string]string{protocol.LabelAutomation: protocol.AutomationByBoard}
+	}
 	if _, err := o.d.sessions.Create(protocol.CreateSessionRequest{
 		SessionID:   c.SessionID,
 		WorkspaceID: ws.ID,
@@ -376,6 +379,8 @@ func (o boardOps) ScheduleCapReached() bool {
 	rt := o.d.schedules.Runtime()
 	return rt.MaxConcurrentRuns > 0 && rt.SlotsInUse >= rt.MaxConcurrentRuns
 }
+
+func (o boardOps) AutomationsStoppedUntil() time.Time { return o.d.sessions.AutomationsStoppedUntil() }
 
 func (o boardOps) Changed(ev protocol.BoardChanged) {
 	o.d.broadcastSessionEvent(protocol.MsgBoardChangedEvent, ev)

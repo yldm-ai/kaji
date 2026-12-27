@@ -16,7 +16,7 @@ import (
 type boardToolOps struct{}
 
 func (boardToolOps) ProjectExists(string) bool { return true }
-func (boardToolOps) StartWorkspace(context.Context, protocol.Board, protocol.BoardCard) error {
+func (boardToolOps) StartWorkspace(context.Context, protocol.Board, protocol.BoardCard, bool) error {
 	return nil
 }
 func (boardToolOps) Session(string) (protocol.SessionSnapshot, bool) {
@@ -34,6 +34,7 @@ func (boardToolOps) IssuePrompt(_ context.Context, _ protocol.Board, issue proto
 func (boardToolOps) MirrorWorkspaceStatus(string, string, protocol.WorkspaceBoardStatus) {}
 func (boardToolOps) DefaultProvider() string                                             { return "" }
 func (boardToolOps) ProviderModes(string) []protocol.SessionMode                         { return nil }
+func (boardToolOps) AutomationsStoppedUntil() time.Time                                  { return time.Time{} }
 func (boardToolOps) ScheduleCapReached() bool                                            { return false }
 func (boardToolOps) ParseProject(context.Context, protocol.Board, string) (protocol.BoardProject, error) {
 	return protocol.BoardProject{}, nil

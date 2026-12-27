@@ -460,6 +460,8 @@ turnLimitCostStopped:
   message: "ターンの費用上限（{amount}）に達したため停止しました"
 turnLimitCostCap:
   message: "費用上限に達しました：{amount}"
+turnLimitDay:
+  message: "自動化が今日の予算を使い切りました：{used} / {limit}"
 turnLimitSwarmCost:
   message: "スウォームの費用上限に達しました：{used} / {limit}"
 turnLimitSwarmTime:
@@ -474,6 +476,10 @@ turnLimitBudgetCost:
   message: "予算を使い切りました：{amount}"
 turnLimitHeldDetail:
   message: 上限が引き上げられるまで、新しいメッセージはキューで待機します。
+turnLimitDayDetail:
+  message: "{time} に自動で再開します。あなたが送るメッセージはすぐに始まります。"
+turnLimitDayRaise:
+  message: 予算を変更
 turnLimitRaise:
   message: 上限を引き上げる
 turnLimitContinueOnce:
@@ -2823,6 +2829,8 @@ boardPause:
   message: "自動で開始しない時間帯"
 boardPausedUntil:
   message: "{time} まで停止中"
+boardBudgetUntil:
+  message: "今日の予算を使い切りました。{time} に再開"
 boardStopped:
   message: "2 件続けて失敗したため停止中"
 boardDelete:
@@ -3459,6 +3467,10 @@ notifyTitleAutomationFailed:
   message: "自動化が失敗しました"
 notifyTitleAutomationApproval:
   message: "自動化が承認を待っています"
+notifyTitleAutomationBudget:
+  message: "自動化が今日の予算を使い切りました"
+notifyBodyAutomationBudget:
+  message: "{limit} のうち {spent} を使いました。作業中のものは最後まで進み、残りは明日再開します。"
 notifyTitleSnoozeOver:
   message: スヌーズが終了
 notifySessionFinishedDetail:
@@ -4345,6 +4357,10 @@ settingsLimitsSessionCost:
   message: セッションごとの費用上限
 settingsLimitsSessionCostDetail:
   message: 上限を引き上げるまで次のターンを保留します
+settingsLimitsAutomationDay:
+  message: 自動化の 1 日の予算
+settingsLimitsAutomationDayDetail:
+  message: スケジュール、ワークフロー、ボード、ボットで共有します。使い切ると、翌日まで新しい作業は自動では始まりません。
 settingsLimitsChildTurns:
   message: サブエージェントのターン予算
 settingsLimitsChildDetail:
@@ -4779,10 +4795,20 @@ schedulesDeferredUserActive:
   message: "セッションが会話中、{time} に再試行"
 schedulesDeferredUsageLimit:
   message: "使用量の上限、{time} に再試行"
+schedulesDeferredDayBudget:
+  message: "今日の予算を使い切りました。{time} に実行"
 schedulesDeferredDaemonRestart:
   message: "デーモンが更新のため再起動中、{time} に再試行"
 schedulesDeferredStopped:
   message: "停止により一時停止中。セッションに送信すると再開します"
+automationSpendToday:
+  message: "今日の費用 {spent}"
+automationSpendOf:
+  message: "今日の費用 {spent}（予算 {limit}）"
+automationSpendStopped:
+  message: "今日の予算を使い切りました：{spent} / {limit}。自動化は {time} に再開します。"
+automationSpendUnknown:
+  message: "費用が不明なターン {count} 件：{providers}"
 scriptsHealthPending:
   message: "起動中"
 scriptsHealthHealthy:
