@@ -109,6 +109,7 @@ func TestStripANSIBackspacesGoOverCells(t *testing.T) {
 		"a本\x1b[1D\x1b[0m\bb":        "ab",
 		"cafe\u0301\bx":              "cafx",
 		"\x1b[1mab\x1b[0m\b\bcd\r\n": "cd\n",
+		"ab\t\bc":                    "abc",
 	} {
 		if got := stripANSI(in); got != want {
 			t.Errorf("%q becomes %q, want %q", in, got, want)

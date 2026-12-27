@@ -242,7 +242,9 @@ func eraseCells(b []byte, cells int) int {
 	for cells > 0 && w > 0 && b[w-1] != '\n' {
 		r, sz := utf8.DecodeLastRune(b[:w])
 		w -= sz
-		cells -= cellWidth.RuneWidth(r)
+		if !unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf) {
+			cells -= max(1, cellWidth.RuneWidth(r))
+		}
 	}
 	return w
 }
