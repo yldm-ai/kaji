@@ -330,8 +330,7 @@ func botPhoneItems(cx *core.Scope, app *state.AppState) core.Node {
 		if b == nil || core.Untracked(cx, off) {
 			return
 		}
-		app.Bots.UpsertItem(protocol.BotItem{BotID: b.ID, Title: strings.TrimSpace(title.GetUntracked()), Status: protocol.BotItemStatus(status.GetUntracked())})
-		title.Set("")
+		app.Bots.UpsertItem(protocol.BotItem{BotID: b.ID, Title: strings.TrimSpace(title.GetUntracked()), Status: protocol.BotItemStatus(status.GetUntracked())}, screens.TakeDraft(title))
 	}
 	return core.Group{
 		core.Show{When: func() bool { return len(app.Bots.Items.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
@@ -567,7 +566,7 @@ func botItemDetail(cx *core.Scope, app *state.AppState, item func() protocol.Bot
 				return phone.ActionRow{TestID: prefix + "close-" + id, Icon: lucide.Check, Text: func() string { return locales.BotsCloseItem(cx) }, Disabled: offline, OnPress: act(func() {
 					it := core.Untracked(cx, item)
 					it.Status = protocol.BotItemClosed
-					app.Bots.UpsertItem(it)
+					app.Bots.UpsertItem(it, nil)
 				})}
 			}},
 			remove,

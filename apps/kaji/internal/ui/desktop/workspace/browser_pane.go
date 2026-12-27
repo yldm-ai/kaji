@@ -299,13 +299,12 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 									return core.Show{
 										When: func() bool { return item().Running && item().Port > 0 },
 										Then: func(cx *core.Scope) core.Node {
-											sc := item()
-											target := fmt.Sprintf("http://127.0.0.1:%d", sc.Port)
 											return motion.Action{
-												Text:    fmt.Sprintf("%s :%d", sc.Name, sc.Port),
-												Variant: ui.ButtonOutline,
-												Size:    ui.SizeSmall,
-												OnPress: func() { navigate(target) },
+												TestID:   "browser-local-" + core.Untracked(cx, item).ScriptID,
+												TextFunc: func() string { return fmt.Sprintf("%s :%d", item().Name, item().Port) },
+												Variant:  ui.ButtonOutline,
+												Size:     ui.SizeSmall,
+												OnPress:  func() { navigate(fmt.Sprintf("http://127.0.0.1:%d", core.Untracked(cx, item).Port)) },
 											}
 										},
 									}

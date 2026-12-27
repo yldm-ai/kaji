@@ -24,9 +24,10 @@ import (
 // gitPane renders the Ship primary action, branch switching, pull, pull request status & CI checks, open PR list, and NSGo's commitgraph.View.
 func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	prTitle := core.NewSignal(cx, "")
-	prBody := core.NewSignal(cx, "")
-	prDraft := core.NewSignal(cx, false)
+	// What is written for a new pull request waits for its checkout while another pane or workspace is on screen.
+	prTitle := func() state.KeptText { return app.Kept.Of("pr-title") }
+	prBody := func() state.KeptText { return app.Kept.Of("pr-body") }
+	prDraft := func() state.KeptText { return app.Kept.Of("pr-draft") }
 	generatingPR := core.NewSignal(cx, false)
 	creatingPR := core.NewSignal(cx, false)
 	showPRForm := app.Ship.PRFormOpen
@@ -556,11 +557,17 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 									return core.View{
 										Style: core.Style{Gap: 8},
 										Children: []core.Node{
-											motion.Input{TestID: "git-pr-title", Value: prTitle.Get, OnChange: prTitle.Set, PlaceholderFunc: func() string { return locales.MetadataPRTitlePlaceholder(cx) }, LabelFunc: func() string { return locales.GitPRTitleLabel(cx) }},
-											motion.Input{TestID: "git-pr-body", Value: prBody.Get, OnChange: prBody.Set, Multiline: true, PlaceholderFunc: func() string { return locales.MetadataPRBodyPlaceholder(cx) }, LabelFunc: func() string { return locales.GitPRBodyLabel(cx) }},
+											motion.Input{TestID: "git-pr-title", Value: func() string { return prTitle().Get() }, OnChange: func(text string) { core.Untracked(cx, prTitle).Set(text) }, PlaceholderFunc: func() string { return locales.MetadataPRTitlePlaceholder(cx) }, LabelFunc: func() string { return locales.GitPRTitleLabel(cx) }},
+											motion.Input{TestID: "git-pr-body", Value: func() string { return prBody().Get() }, OnChange: func(text string) { core.Untracked(cx, prBody).Set(text) }, Multiline: true, PlaceholderFunc: func() string { return locales.MetadataPRBodyPlaceholder(cx) }, LabelFunc: func() string { return locales.GitPRBodyLabel(cx) }},
 											motion.Checkbox{
-												Checked:   prDraft.Get,
-												OnChange:  prDraft.Set,
+												Checked: func() bool { return prDraft().Get() != "" },
+												OnChange: func(on bool) {
+													keep := ""
+													if on {
+														keep = "yes"
+													}
+													core.Untracked(cx, prDraft).Set(keep)
+												},
 												LabelFunc: func() string { return locales.GitPRDraftLabel(cx) },
 											},
 											core.View{
@@ -580,9 +587,10 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																return
 															}
 															// Blank title or body is drafted by the daemon from the branch diff.
-															title := strings.TrimSpace(prTitle.GetUntracked())
-															body := prBody.GetUntracked()
-															draft, session := prDraft.GetUntracked(), app.SelectedSessionID.GetUntracked()
+															titleField, bodyField, draftField := core.Untracked(cx, prTitle), core.Untracked(cx, prBody), core.Untracked(cx, prDraft)
+															title := strings.TrimSpace(titleField.GetUntracked())
+															body := bodyField.GetUntracked()
+															draft, session := draftField.GetUntracked() != "", app.SelectedSessionID.GetUntracked()
 															creatingPR.Set(true)
 															go func() {
 																ctx, cancel := context.WithTimeout(context.Background(), workspace.MetadataRequestTimeout)
@@ -594,10 +602,11 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																	return
 																}
 																app.Scope.Post(func() {
+																	titleField.Set("")
+																	bodyField.Set("")
+																	draftField.Set("")
 																	if app.InCheckout(*ws) {
 																		showPRForm.Set(false)
-																		prTitle.Set("")
-																		prBody.Set("")
 																	}
 																	app.NotifyInfo(locales.GitPRCreated(cx))
 																})
@@ -620,6 +629,8 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 															if cl == nil || ws == nil {
 																return
 															}
+															titleField, bodyField := core.Untracked(cx, prTitle), core.Untracked(cx, prBody)
+															title, body := titleField.GetUntracked(), bodyField.GetUntracked()
 															generatingPR.Set(true)
 															go func() {
 																ctx, cancel := context.WithTimeout(context.Background(), workspace.MetadataRequestTimeout)
@@ -631,9 +642,12 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																		app.NotifyError(err.Error())
 																		return
 																	}
-																	if app.InCheckout(*ws) {
-																		prTitle.Set(pr.Title)
-																		prBody.Set(pr.Body)
+																	// What was typed while the model wrote stays.
+																	if titleField.GetUntracked() == title {
+																		titleField.Set(pr.Title)
+																	}
+																	if bodyField.GetUntracked() == body {
+																		bodyField.Set(pr.Body)
 																	}
 																})
 															}()
@@ -705,7 +719,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 												Children: []core.Node{
 													core.Each(openPRs.Get, func(p protocol.PullRequestInfo) string { return fmt.Sprintf("#%d", p.Number) },
 														func(cx *core.Scope, pFn func() protocol.PullRequestInfo, _ func() int) core.Node {
-															p := pFn()
+															number := core.Untracked(cx, pFn).Number
 															return core.View{
 																Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Edges{Right: 6}, CornerRadius: 6},
 																StyleFunc: func() core.Style {
@@ -713,25 +727,28 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																},
 																Children: []core.Node{
 																	motion.Button{
-																		Label: p.Title,
+																		LabelFunc: func() string { return pFn().Title },
 																		OnPress: func(core.PressEvent) {
-																			if p.URL != "" {
-																				cx.OpenURL(p.URL, nil)
+																			if url := core.Untracked(cx, pFn).URL; url != "" {
+																				cx.OpenURL(url, nil)
 																			}
 																		},
 																		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8, Padding: core.Symmetric(4, 8), FlexGrow: 1, FlexShrink: core.Shrink(1)},
 																		Children: []core.Node{
-																			theme.Text(protocol.LookupForgeDefinition(p.Forge).ChangeRequestPrefix+strconv.Itoa(p.Number)+" "+p.Title, 12, ui.Medium, colors.Text),
-																			motion.Badge{Text: p.HeadBranch},
+																			theme.Textf(func() string {
+																				p := pFn()
+																				return protocol.LookupForgeDefinition(p.Forge).ChangeRequestPrefix + strconv.Itoa(p.Number) + " " + p.Title
+																			}, 12, ui.Medium, colors.Text),
+																			motion.Badge{TextFunc: func() string { return pFn().HeadBranch }},
 																		},
 																	},
 																	motion.Action{
-																		TestID:   fmt.Sprintf("btn-pr-checkout-%d", p.Number),
+																		TestID:   fmt.Sprintf("btn-pr-checkout-%d", number),
 																		TextFunc: func() string { return locales.GitPRCheckout(cx) },
 																		Icon:     lucide.GitPullRequestArrow,
 																		Variant:  ui.ButtonGhost,
 																		Size:     ui.SizeSmall,
-																		OnPress:  func() { app.StartWorkspaceFromPR(p) },
+																		OnPress:  func() { app.StartWorkspaceFromPR(core.Untracked(cx, pFn)) },
 																	},
 																},
 															}
@@ -806,7 +823,6 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 														return fmt.Sprintf("#%d", is.Number)
 													},
 														func(cx *core.Scope, item func() protocol.ForgeIssue, _ func() int) core.Node {
-															is := item()
 															return core.View{
 																Style: core.Style{
 																	Direction:      core.Row,
@@ -819,19 +835,19 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																StyleFunc: func() core.Style { return core.Style{Background: colors.Surface()} },
 																Children: []core.Node{
 																	core.Text{
-																		Content:   fmt.Sprintf("%s %s", workspace.NonEmptyIssueID(is), is.Title),
-																		MaxLines:  1,
-																		Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1)},
-																		StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
+																		ContentFunc: func() string { return workspace.NonEmptyIssueID(item()) + " " + item().Title },
+																		MaxLines:    1,
+																		Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1)},
+																		StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 																	},
-																	issueBoardAction(cx, app, is),
+																	issueBoardAction(cx, app, item),
 																	motion.Action{
-																		TestID:   "btn-issue-start-" + workspace.NonEmptyIssueID(is),
+																		TestID:   "btn-issue-start-" + workspace.NonEmptyIssueID(core.Untracked(cx, item)),
 																		TextFunc: func() string { return locales.GitIssueStartWorktree(cx) },
 																		Icon:     lucide.GitFork,
 																		Variant:  ui.ButtonSecondary,
 																		Size:     ui.SizeSmall,
-																		OnPress:  func() { app.StartWorkspaceFromIssue(is) },
+																		OnPress:  func() { app.StartWorkspaceFromIssue(core.Untracked(cx, item)) },
 																	},
 																},
 															}

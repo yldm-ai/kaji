@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -111,13 +112,6 @@ func (s *AppState) AskAboutInSideChat(excerpt string) {
 	s.startSideChat(parent, "", nil, excerpt)
 }
 
-// TakeSideChatOpening is what the field of the side chat that just opened starts with, once.
-func (s *AppState) TakeSideChatOpening() string {
-	text := s.sideChatOpening
-	s.sideChatOpening = ""
-	return text
-}
-
 // StartSideChat creates a side chat beside parentID, sending prompt when it is not empty, and opens it in the side pane while that conversation is still on screen. A question that fails to start goes back into the parent's composer as a /side command, ready to send again.
 func (s *AppState) StartSideChat(parentID, prompt string, attachments []protocol.SessionAttachment) {
 	s.startSideChat(parentID, prompt, attachments, "")
@@ -147,9 +141,11 @@ func (s *AppState) startSideChat(parentID, prompt string, attachments []protocol
 				return
 			}
 			s.upsertSession(side)
+			if opening != "" {
+				s.SetSideChatText(side.ID, opening)
+			}
 			// Starting one can take a while, and the user may read another conversation by now.
 			if s.sideChatParent() == parentID {
-				s.sideChatOpening = opening
 				s.OpenSideChat(side.ID)
 			}
 		})
@@ -224,8 +220,27 @@ func (s *AppState) deleteSideChat(id string) {
 	}()
 }
 
-// sideChatDraftKey is where the files for side chat id wait, among those for the answers to questions.
+// sideChatDraftKey is where the next message to side chat id waits, among the answers to questions.
 func sideChatDraftKey(id string) string { return "side-chat:" + id }
+
+// SideChatText is what is written for the next message to side chat id (tracked). It stays while another one is open or the pane is closed.
+func (s *AppState) SideChatText(id string) string {
+	return s.QuestionAnswers.Get()[sideChatDraftKey(id)].Notes
+}
+
+// SetSideChatText keeps text as what is written for the next message to side chat id.
+func (s *AppState) SetSideChatText(id, text string) {
+	next := maps.Clone(s.QuestionAnswers.GetUntracked())
+	if next == nil {
+		next = map[string]QuestionAnswer{}
+	}
+	if text == "" {
+		delete(next, sideChatDraftKey(id))
+	} else {
+		next[sideChatDraftKey(id)] = QuestionAnswer{Notes: text}
+	}
+	s.QuestionAnswers.Set(next)
+}
 
 // SideChatFiles are the files that go with the next message to side chat id (tracked).
 func (s *AppState) SideChatFiles(id string) []protocol.SessionAttachment {
@@ -247,9 +262,9 @@ func (s *AppState) RemoveSideChatFile(id, path string) {
 	s.RemoveQuestionAttachment(sideChatDraftKey(id), "", path)
 }
 
-// SendSideChatPrompt sends a follow-up with its files to side chat id; restore gets the text back when it does not arrive.
-func (s *AppState) SendSideChatPrompt(id, text string, restore func(string)) {
-	text = strings.TrimSpace(text)
+// SendSideChatPrompt sends what is written for side chat id with its files. Both come back when they do not arrive.
+func (s *AppState) SendSideChatPrompt(id string) {
+	text := strings.TrimSpace(s.QuestionAnswers.GetUntracked()[sideChatDraftKey(id)].Notes)
 	files := s.QuestionDraftAttachments(sideChatDraftKey(id))[""]
 	if id == "" || text == "" && len(files) == 0 {
 		return
@@ -257,11 +272,10 @@ func (s *AppState) SendSideChatPrompt(id, text string, restore func(string)) {
 	cl := s.Client()
 	if cl == nil {
 		s.NotifyError(locales.DaemonNotConnected(s.Scope))
-		restore(text)
 		return
 	}
 	req := protocol.SendSessionMessageRequest{SessionID: id, Text: text, Attachments: files, ClientMessageID: newClientMessageID()}
-	restoreFiles := s.takeQuestionDraft(sideChatDraftKey(id))
+	restore := s.takeQuestionDraft(sideChatDraftKey(id))
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -269,8 +283,7 @@ func (s *AppState) SendSideChatPrompt(id, text string, restore func(string)) {
 		s.Scope.Post(func() {
 			if err != nil {
 				s.NotifyError(err.Error())
-				restore(text)
-				restoreFiles()
+				restore()
 				return
 			}
 			s.upsertSession(ag)

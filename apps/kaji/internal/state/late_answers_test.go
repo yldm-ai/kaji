@@ -26,7 +26,7 @@ func TestAnswersAboutTheWorkspaceLeftAreNotTheNextOnes(t *testing.T) {
 	d.reply(protocol.MsgWorkspaceEnvSetReq, protocol.WorkspaceEnvResponse{Env: map[string]string{"TOKEN": "of a"}, DotEnvPath: "/a/.env"})
 	s.SelectWorkspace("a")
 	value := "of a"
-	answerAfter(app, d, protocol.MsgWorkspaceEnvSetReq, func() { s.SaveWorkspaceEnv(protocol.Workspace{ID: "a", Cwd: "/a"}, "TOKEN", &value, false) }, func() { s.SelectWorkspace("b") })
+	answerAfter(app, d, protocol.MsgWorkspaceEnvSetReq, func() { s.SaveWorkspaceEnv(protocol.Workspace{ID: "a", Cwd: "/a"}, "TOKEN", &value, false, nil) }, func() { s.SelectWorkspace("b") })
 	if env, path := s.WorkspaceEnv.GetUntracked(), s.WorkspaceEnvPath.GetUntracked(); len(env) != 0 || path != "" {
 		t.Errorf("b shows the variables %v of %q", env, path)
 	}

@@ -34,9 +34,9 @@ func keepWithoutWindow(cx *core.Scope, app *state.AppState, window *desktop.Wind
 	})
 }
 
-// bringBack shows the main window again after closing it hid it.
+// bringBack shows the main window in front: after closing it hid it, and also from the Dock and from behind other windows, where it still counts as visible.
 func bringBack(window *desktop.Window) {
-	if window != nil && !window.Visible() {
+	if window != nil {
 		window.Focus()
 	}
 }

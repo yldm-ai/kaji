@@ -155,7 +155,7 @@ type ShellUIState struct {
 	cursorIndex       int
 	SidebarSnoozeMenu *core.Signal[string]
 
-	// Inbox (Cindy task inbox): the PR watches that keep workspaces Working and the workspace whose custom snooze dialog is open.
+	// Inbox (Cindy task inbox): the PR watches that keep workspaces Working, and the workspaces whose custom snooze dialog is open, one ID per line, "" while it is closed.
 	ChangeRequestWatches *core.Signal[[]protocol.ChangeRequestWatch]
 	SnoozeCustomWS       *core.Signal[string]
 	// SendLaterSession is the session whose composer's message gets a custom time in the open dialog, "" while it is closed.

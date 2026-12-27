@@ -17,8 +17,10 @@ import (
 
 // otherHostWorkspaces lists the workspaces of every other saved host under its name, which folds them and starts another one there; choosing a workspace switches hosts and opens it.
 func otherHostWorkspaces(cx *core.Scope, app *state.AppState, onDismiss func()) core.Node {
+	// Grouped by status, the list shows the archived workspaces under Done and does not ask ShowArchived.
+	archived := func() bool { return app.ShowArchived.Get() && app.Shell.GroupingNow() != state.SidebarGroupStatus }
 	return core.Show{
-		When: func() bool { return len(app.OtherHosts(app.SidebarFilter.Get())) > 0 && !app.ShowArchived.Get() },
+		When: func() bool { return len(app.OtherHosts(app.SidebarFilter.Get())) > 0 && !archived() },
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
 				TestID: "sidebar-other-hosts",

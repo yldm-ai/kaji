@@ -415,7 +415,7 @@ func toolbarShipMenu(cx *core.Scope, menu motion.Menu, synced func() bool) core.
 }
 
 // The layer is a core.Overlay anchored on the primary button rather than a ui.Popover, because a Popover's trigger ignores its OnPress and Disabled (nsgo ui/popover.go:19) and the button must stay disabled with a reason and run directly when no confirmation is needed.
-// shipConfirmLayer asks before a step that publishes to the default branch, merges, or rewrites the remote: it names the target and, for a merge, the method Tab steps through. Enter confirms and Escape cancels.
+// shipConfirmLayer asks before a step that publishes to the default branch, merges, or rewrites the remote: it names the target and, for a merge, the method Tab steps through. Enter confirms, as the focus starts on that button, and Escape cancels.
 func shipConfirmLayer(cx *core.Scope, app *state.AppState, anchor *core.Ref, confirming *core.Signal[*state.ShipStep], method *core.Signal[string], confirm func(), cr func() string) core.Node {
 	colors := ui.ColorsOf(cx)
 	step := func() state.ShipStep {
@@ -432,8 +432,8 @@ func shipConfirmLayer(cx *core.Scope, app *state.AppState, anchor *core.Ref, con
 		return workspace.ShipStepLabel(cx, app, step(), cr())
 	}
 	cancel := func() { confirming.Set(nil) }
-	keys := core.KeyOptions{When: core.KeyNotEditing}
-	cx.OnKeyWith("enter", keys, confirm)
+	// Return belongs to the button that has the focus: on Cancel it cancels.
+	cx.OnKey("enter", confirm)
 	nextMethod := func() {
 		cur := method.GetUntracked()
 		for i, m := range workspace.ShipMergeMethods {
@@ -492,7 +492,7 @@ func shipConfirmLayer(cx *core.Scope, app *state.AppState, anchor *core.Ref, con
 						When: isMerge,
 						Then: func(cx *core.Scope) core.Node {
 							// Tab steps the merge method only while there is one to pick; other confirmations keep Tab for moving the focus.
-							cx.OnKeyWith("tab", keys, nextMethod)
+							cx.OnKeyWith("tab", core.KeyOptions{When: core.KeyNotEditing}, nextMethod)
 							return core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 								Children: []core.Node{

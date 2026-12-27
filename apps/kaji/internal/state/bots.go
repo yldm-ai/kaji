@@ -1043,10 +1043,11 @@ func (b *BotsState) UndoMemory(botID string) {
 	}()
 }
 
-// UpsertItem creates or updates a bot work item.
-func (b *BotsState) UpsertItem(item protocol.BotItem) {
+// UpsertItem creates or updates a bot work item. failed, when set, runs if that did not work.
+func (b *BotsState) UpsertItem(item protocol.BotItem, failed func()) {
 	cl := b.app.Client()
 	if cl == nil {
+		b.refused(locales.DaemonNotConnected(b.app.Scope), failed)
 		return
 	}
 	go func() {
@@ -1059,7 +1060,7 @@ func (b *BotsState) UpsertItem(item protocol.BotItem) {
 		saved, err := cl.UpsertBotItem(ctx, item)
 		b.app.Scope.Post(func() {
 			if err != nil {
-				b.app.NotifyError(err.Error())
+				b.refused(err.Error(), failed)
 				return
 			}
 			b.ApplyItemChanged(saved)

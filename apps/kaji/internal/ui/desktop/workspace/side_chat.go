@@ -21,7 +21,7 @@ import (
 func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	convState := chat.NewConversationState(cx)
-	draft := core.NewSignal(cx, "")
+	draft := func() string { return app.SideChatText(app.SideChatID.Get()) }
 	composerFocused := core.NewSignal(cx, false)
 	dock := &core.Ref{}
 	reserve := reserveToastRoom(cx, app, "side", dock, nil)
@@ -32,10 +32,6 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return nil
 	}, nil)
-	cx.Effect(func() {
-		app.SideChatID.Get()
-		draft.Set(app.TakeSideChatOpening())
-	})
 	title := func() string {
 		if side := app.SideChat(); side != nil {
 			return side.Title
@@ -53,15 +49,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 	files := func() []protocol.SessionAttachment { return app.SideChatFiles(app.SideChatID.Get()) }
 	hasFiles := func() bool { return len(files()) > 0 }
 	attach := func(files []core.File) { app.AttachSideChatFiles(app.SideChatID.GetUntracked(), files) }
-	send := func() {
-		text := draft.GetUntracked()
-		draft.Set("")
-		app.SendSideChatPrompt(app.SideChatID.GetUntracked(), text, func(text string) {
-			if strings.TrimSpace(draft.GetUntracked()) == "" {
-				draft.Set(text)
-			}
-		})
-	}
+	send := func() { app.SendSideChatPrompt(app.SideChatID.GetUntracked()) }
 
 	return core.View{
 		TestID: "pane-side-chat",
@@ -185,7 +173,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 						When: composerFocused.Get,
 						Then: func(cx *core.Scope) core.Node {
 							cx.OnKeyWith("mod+enter", core.KeyOptions{When: core.KeyAlways}, func() {
-								if strings.TrimSpace(draft.GetUntracked()) != "" || core.Untracked(cx, hasFiles) {
+								if strings.TrimSpace(core.Untracked(cx, draft)) != "" || core.Untracked(cx, hasFiles) {
 									send()
 								}
 							})
@@ -197,8 +185,8 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 						OnFocus:            func() { composerFocused.Set(true) },
 						OnBlur:             func() { composerFocused.Set(false) },
 						State:              convState,
-						Draft:              draft.Get,
-						OnDraftChange:      draft.Set,
+						Draft:              draft,
+						OnDraftChange:      func(text string) { app.SetSideChatText(app.SideChatID.GetUntracked(), text) },
 						ContinueLists:      true,
 						SubmitBehaviorFunc: workspace.ReturnKey(cx, app),
 						LabelFunc:          func() string { return locales.SideChatPlaceholder(cx) },

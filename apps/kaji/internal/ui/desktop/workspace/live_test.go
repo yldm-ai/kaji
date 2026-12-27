@@ -31,6 +31,9 @@ type recordingHost struct {
 	held    map[string][]func(answer any)
 }
 
+// refusal is the late answer that refuses a held request.
+type refusal struct{}
+
 // downloads is where a recordingHost writes down the files it is asked for, as requests of a type.
 const downloads = "download"
 
@@ -83,8 +86,13 @@ func newRecordingHost(t *testing.T) *recordingHost {
 				h.calls[sm.Type] = append(h.calls[sm.Type], sm.Data)
 				if h.holding[sm.Type] {
 					h.held[sm.Type] = append(h.held[sm.Type], func(answer any) {
-						data, _ := json.Marshal(answer)
-						payload, _ := json.Marshal(protocol.SessionMessage{Type: "answer", RequestID: sm.RequestID, Data: data})
+						late := protocol.SessionMessage{Type: "answer", RequestID: sm.RequestID}
+						if _, no := answer.(refusal); no {
+							late.Type, late.Error = protocol.MsgRPCError, "refused"
+						} else {
+							late.Data, _ = json.Marshal(answer)
+						}
+						payload, _ := json.Marshal(late)
 						b, _ := json.Marshal(protocol.Envelope{Type: protocol.EnvelopeSession, Payload: payload})
 						_ = conn.Write(r.Context(), websocket.MessageText, b)
 					})
@@ -137,6 +145,9 @@ func (h *recordingHost) release(kind string, i int, with any) {
 	h.mu.Unlock()
 	reply(with)
 }
+
+// refuse refuses the held request number i of a type, counted from 0.
+func (h *recordingHost) refuse(kind string, i int) { h.release(kind, i, refusal{}) }
 
 func (h *recordingHost) count(kind string) int {
 	h.mu.Lock()
