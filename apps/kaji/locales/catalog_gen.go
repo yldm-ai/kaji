@@ -2837,6 +2837,7 @@ const (
 	textBrowserDesignMode
 	textBrowserDesignHint
 	textBrowserDesignCaptureSample
+	textBrowserDesignNothing
 	textBrowserDesignInstruction
 	textBrowserDesignSend
 	textExplorerPorts
@@ -7047,6 +7048,7 @@ var keyOfText = [numTexts]string{
 	"browserDesignMode",
 	"browserDesignHint",
 	"browserDesignCaptureSample",
+	"browserDesignNothing",
 	"browserDesignInstruction",
 	"browserDesignSend",
 	"explorerPorts",
@@ -11255,6 +11257,7 @@ Saved workspace environment
 Design Mode
 Click any element in the page to capture its selector, HTML, and computed CSS for your session.
 Pick active element
+No element could be picked. Click one in the page.
 Describe the visual tweak you want…
 Send to Session
 Ports
@@ -15463,6 +15466,7 @@ CLI で作成されたものを隠す
 デザインモード
 ページ上の任意の要素をクリックするとセレクタ・HTML・CSSを取得してセッションに送れます。
 要素を取得
+要素を選択できませんでした。ページ内の要素をクリックしてください。
 修正したいUIの詳細を入力…
 セッションに送信
 ポート
@@ -19671,6 +19675,7 @@ GitHub 项目
 设计模式
 点击页面任意元素即可捕获其选择器、HTML 与计算样式并发送给会话。
 捕获当前元素
+未能选取元素，请在页面中点击一个元素。
 输入希望会话修改的视觉或交互细节…
 发送给会话
 端口
@@ -44737,6 +44742,13 @@ func BrowserDesignCaptureSample(cx *core.Scope) string {
 func (msgs Messages) BrowserDesignCaptureSample() string {
 	return msgs.text(textBrowserDesignCaptureSample)
 }
+
+// BrowserDesignNothing says "No element could be picked. Click one in the page."
+// in the language the app shows under cx.
+func BrowserDesignNothing(cx *core.Scope) string { return textFor(cx, textBrowserDesignNothing) }
+
+// BrowserDesignNothing is the package's BrowserDesignNothing in the language of msgs.
+func (msgs Messages) BrowserDesignNothing() string { return msgs.text(textBrowserDesignNothing) }
 
 // BrowserDesignInstruction says "Describe the visual tweak you want…"
 // in the language the app shows under cx.

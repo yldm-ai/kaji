@@ -2913,6 +2913,8 @@ browserDesignHint:
   message: Click any element in the page to capture its selector, HTML, and computed CSS for your session.
 browserDesignCaptureSample:
   message: Pick active element
+browserDesignNothing:
+  message: "No element could be picked. Click one in the page."
 browserDesignInstruction:
   message: Describe the visual tweak you want…
 browserDesignSend:
