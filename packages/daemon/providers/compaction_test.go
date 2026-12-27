@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -133,8 +134,16 @@ func TestAgentsOwnCompactionIsReported(t *testing.T) {
 		done := msp.Item{Kind: "compaction", ItemID: "b", Status: "completed", Outcome: "compacted", TokensBefore: &before, TokensAfter: &after}
 		turn.emit(done, "")
 		turn.emit(done, "")
-		if want := (protocol.CompactionDetail{Trigger: protocol.CompactionAuto, BeforeTokens: 182000, AfterTokens: 31000}); len(sink.compacted) != 1 || sink.compacted[0] != want {
-			t.Fatalf("compactions = %+v, want %+v alone", sink.compacted, want)
+		turn.emit(msp.Item{Kind: "compaction", ItemID: "c", Status: "completed", Outcome: "noop"}, "")
+		turn.emit(msp.Item{Kind: "compaction", ItemID: "d", Status: "inProgress"}, "")
+		turn.emit(msp.Item{Kind: "compaction", ItemID: "d", Status: "cancelled"}, "")
+		want := []protocol.CompactionDetail{
+			{Trigger: protocol.CompactionAuto, Error: "Muse could not compact the conversation: overloaded"},
+			{Trigger: protocol.CompactionAuto, BeforeTokens: 182000, AfterTokens: 31000},
+			{Trigger: protocol.CompactionAuto, Canceled: true},
+		}
+		if sink.compacting != 2 || !slices.Equal(sink.compacted, want) || len(sink.notices) != 0 {
+			t.Fatalf("%d compactions began and ended as %+v, want %+v without the notices %q", sink.compacting, sink.compacted, want, sink.notices)
 		}
 	})
 	const item = `{"method":"item/completed","params":{"threadId":"th","turnId":"tu","item":{"type":"contextCompaction","id":"c"}}}`
@@ -172,7 +181,10 @@ func TestPiCompactSendsCompactCommand(t *testing.T) {
 		t.Fatalf("usage after compaction = %+v", res.Usage)
 	}
 	if len(sink.notices) != 0 {
-		t.Fatalf("a requested compaction must not add Pi's compacting notices: %v", sink.notices)
+		t.Fatalf("a requested compaction must not add notices: %v", sink.notices)
+	}
+	if sink.compacting != 0 {
+		t.Fatal("a requested compaction has its row already")
 	}
 	if _, err := p.Compact(context.Background(), CompactRequest{TurnRequest: TurnRequest{Cwd: t.TempDir()}}, sink); err == nil {
 		t.Fatal("a session without a provider session has nothing to compact")

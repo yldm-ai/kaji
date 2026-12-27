@@ -482,26 +482,28 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 			case "extension_ui_request":
 				go p.handleExtensionUIRequest(ctx, raw, req, sendJSON)
 			case "compaction_start":
-				// A requested compaction shows as its own timeline row; only Pi's automatic ones are noted.
+				// A requested compaction already has its row.
 				if compact == nil {
-					sink.OnNotice("info", p.spec.Label+": compacting context…")
+					startCompaction(sink)
 				}
 			case "compaction_end":
 				if compact != nil {
 					continue
 				}
+				done := &protocol.CompactionDetail{}
 				if errMsg, _ := raw["errorMessage"].(string); errMsg != "" {
-					sink.OnNotice("warning", p.spec.Label+": compaction failed: "+errMsg)
-				} else if result, ok := raw["result"].(map[string]any); ok { // one that was stopped has none
-					done := &protocol.CompactionDetail{}
+					done.Error = errMsg
+				} else if result, ok := raw["result"].(map[string]any); ok {
 					if before, ok := finiteNumber(result["tokensBefore"]); ok && before > 0 {
 						done.BeforeTokens = int(before)
 					}
 					if after, ok := finiteNumber(result["estimatedTokensAfter"]); ok && after > 0 {
 						done.AfterTokens = int(after)
 					}
-					reportCompaction(sink, done)
+				} else {
+					done.Canceled = true
 				}
+				reportCompaction(sink, done)
 			case "agent_end":
 				ended = piRunError(raw)
 				if willRetry, _ := raw["willRetry"].(bool); willRetry || settles {
