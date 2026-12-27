@@ -343,9 +343,13 @@ func (s *Service) localStatus(ctx context.Context, cwd string, baseBranch string
 		Cwd:       cwd,
 		UpdatedAt: time.Now().UTC(),
 	}
+	// The layout of a repository stays known after git was removed, and would make it one without changes.
+	if gitbin.Missing() {
+		st.GitMissing = true
+		return st, ctx.Err()
+	}
 	layout, ok := s.repoLayout(ctx, cwd)
 	if !ok {
-		st.GitMissing = gitbin.Missing()
 		return st, ctx.Err()
 	}
 	if ctx.Err() != nil {
