@@ -41,7 +41,8 @@ fi
 
 # With a cache, files that did not change are not downloaded again, those that did are, and old ones go.
 export CARRY_CACHE="$dir/cache"
-for file in "$LATEST"/kaji-*; do echo "$file" > "$file"; done
+# Each file has contents of its own, since the cache keeps equal ones once.
+for file in "$LATEST"/*; do echo "$file" > "$file"; done
 "$script" '' "$dir/first" >/dev/null
 count=$(ls "$CARRY_CACHE" | wc -l)
 SOURCE=/nowhere "$script" '' "$dir/second" >/dev/null

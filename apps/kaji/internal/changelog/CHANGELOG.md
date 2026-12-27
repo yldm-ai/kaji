@@ -6,7 +6,7 @@
 - This version cannot open the data of earlier versions: start with a new Kaji folder and pair your devices again.
 - Update the desktop app, the command line, remote computers and the phone together, since they cannot connect to earlier versions.
 - Kaji no longer comes for Windows: new releases have the desktop app for macOS and the command line for macOS and Linux.
-- On phones, Kaji is an app of its own for following sessions, approving, starting work and notifications: terminals, scripts, browser profiles and editing files are now only on the computer, where a narrow window keeps the desktop layout.
+- On iPhone and iPad, Kaji is an app of its own for following sessions, approving, starting work and notifications: terminals, scripts, browser profiles and editing files are now only on the computer, where a narrow window keeps the desktop layout, as the page in any browser does, on a phone too.
 - You can call the agent of a session: the phone button above the conversation opens a voice call in which your words reach the agent as you say them and its replies are spoken, with keys for the speaker, the microphone and hanging up; the speech goes through the EveryAPI account of the computer that runs the session.
 - Claude Code and Codex can use several accounts side by side: add one under the agent in Settings > Providers, and it signs in and keeps its settings and conversations on its own.
 - A bot can answer in Telegram and Discord: give it the token of a bot made there, in the bot’s settings or with `kaji bots connector add`, and only the people you allow get an answer.
