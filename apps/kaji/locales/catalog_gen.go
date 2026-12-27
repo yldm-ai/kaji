@@ -478,6 +478,9 @@ var Parameters = map[string][]string{
 	"SessionRecapAsk":                   {"ask"},
 	"RemoteStopWaiting":                 {"name", "host"},
 	"RemoteStopStopped":                 {"name", "host"},
+	"ChatAnswerAllowed":                 {"who", "service", "subject"},
+	"ChatAnswerDenied":                  {"who", "service", "subject"},
+	"ChatAnswerAnswered":                {"who", "service", "subject", "answer"},
 	"RemoteStopLeft":                    {"name", "host"},
 	"RemoteStopOff":                     {"name", "host"},
 	"RemoteStopRefused":                 {"name", "host"},
@@ -502,6 +505,7 @@ var Parameters = map[string][]string{
 	"ExplorerToTrashOf":                 {"host"},
 	"ExplorerNoTrash":                   {"reason"},
 	"ExplorerRenamed":                   {"path"},
+	"TerminalProfilesWrong":             {"line"},
 	"SettingsTerminalHooksFailed":       {"reason"},
 	"SettingsCleanupInactiveDays":       {"days"},
 	"SchedulesOnceAt":                   {"time_"},
@@ -1226,6 +1230,9 @@ type Translation struct {
 	SessionRecapAsk                   func(ask string) string
 	RemoteStopWaiting                 func(name string, host string) string
 	RemoteStopStopped                 func(name string, host string) string
+	ChatAnswerAllowed                 func(who string, service string, subject string) string
+	ChatAnswerDenied                  func(who string, service string, subject string) string
+	ChatAnswerAnswered                func(who string, service string, subject string, answer string) string
 	RemoteStopLeft                    func(name string, host string) string
 	RemoteStopOff                     func(name string, host string) string
 	RemoteStopRefused                 func(name string, host string) string
@@ -1250,6 +1257,7 @@ type Translation struct {
 	ExplorerToTrashOf                 func(host string) string
 	ExplorerNoTrash                   func(reason string) string
 	ExplorerRenamed                   func(path string) string
+	TerminalProfilesWrong             func(line string) string
 	SettingsTerminalHooksFailed       func(reason string) string
 	SettingsCleanupInactiveDays       func(days int) string
 	SchedulesOnceAt                   func(time_ string) string
@@ -1970,6 +1978,11 @@ const (
 	textBrowserReload
 	textBrowserMobileToggle
 	textBrowserUrlPlaceholder
+	textBrowserSearchPlaceholder
+	textSettingsBrowserSearch
+	textSettingsBrowserSearchOff
+	textSettingsBrowserSearchOwn
+	textSettingsBrowserSearchAddress
 	textBrowserGo
 	textScriptsRun
 	textScriptsStop
@@ -2025,6 +2038,7 @@ const (
 	textSettingsThemeDark
 	textSettingsInterfaceSize
 	textSettingsCodeSize
+	textSettingsInterfaceFont
 	textSettingsCodeFont
 	textSettingsChatWidth
 	textSettingsChatWidthStandard
@@ -2414,6 +2428,10 @@ const (
 	textChatFindPlaceholder
 	textChatExportMarkdown
 	textChatSaveFile
+	textChatSaveTitle
+	textChatSaveMessages
+	textChatSaveWhole
+	textChatSaveJSON
 	textChatExportedToast
 	textVisualExpand
 	textVisualCopyHtml
@@ -3565,6 +3583,8 @@ const (
 	textTerminalFindNoMatches
 	textTerminalFindNext
 	textTerminalFindPrevious
+	textTerminalProfiles
+	textTerminalProfilesHint
 	textTerminalNewFromProfile
 	textNewWsLaunch
 	textNewWsLaunchChat
@@ -4374,6 +4394,9 @@ const (
 	textBotsWhoCanAskTitle
 	textBotsWhoCanAskEmpty
 	textBotsWhoCanAskAdd
+	textBotsChatEdit
+	textBotsChatPrompt
+	textBotsMayDecide
 	textBotsKeepOnlyMe
 	textBotsGroupMembers
 	textBotsGroupComposerPlaceholder
@@ -4510,6 +4533,9 @@ const (
 	textMenuRedo
 	textMenuCut
 	textMenuPaste
+	textMenuHelp
+	textReportProblem
+	textReportProblemOpen
 	textMenuView
 	textMenuToggleFullScreen
 	textBotsGroupSettings
@@ -6246,6 +6272,11 @@ var keyOfText = [numTexts]string{
 	"browserReload",
 	"browserMobileToggle",
 	"browserUrlPlaceholder",
+	"browserSearchPlaceholder",
+	"settingsBrowserSearch",
+	"settingsBrowserSearchOff",
+	"settingsBrowserSearchOwn",
+	"settingsBrowserSearchAddress",
 	"browserGo",
 	"scriptsRun",
 	"scriptsStop",
@@ -6301,6 +6332,7 @@ var keyOfText = [numTexts]string{
 	"settingsThemeDark",
 	"settingsInterfaceSize",
 	"settingsCodeSize",
+	"settingsInterfaceFont",
 	"settingsCodeFont",
 	"settingsChatWidth",
 	"settingsChatWidthStandard",
@@ -6690,6 +6722,10 @@ var keyOfText = [numTexts]string{
 	"chatFindPlaceholder",
 	"chatExportMarkdown",
 	"chatSaveFile",
+	"chatSaveTitle",
+	"chatSaveMessages",
+	"chatSaveWhole",
+	"chatSaveJSON",
 	"chatExportedToast",
 	"visualExpand",
 	"visualCopyHtml",
@@ -7841,6 +7877,8 @@ var keyOfText = [numTexts]string{
 	"terminalFindNoMatches",
 	"terminalFindNext",
 	"terminalFindPrevious",
+	"terminalProfiles",
+	"terminalProfilesHint",
 	"terminalNewFromProfile",
 	"newWsLaunch",
 	"newWsLaunchChat",
@@ -8650,6 +8688,9 @@ var keyOfText = [numTexts]string{
 	"botsWhoCanAskTitle",
 	"botsWhoCanAskEmpty",
 	"botsWhoCanAskAdd",
+	"botsChatEdit",
+	"botsChatPrompt",
+	"botsMayDecide",
 	"botsKeepOnlyMe",
 	"botsGroupMembers",
 	"botsGroupComposerPlaceholder",
@@ -8786,6 +8827,9 @@ var keyOfText = [numTexts]string{
 	"menuRedo",
 	"menuCut",
 	"menuPaste",
+	"menuHelp",
+	"reportProblem",
+	"reportProblemOpen",
 	"menuView",
 	"menuToggleFullScreen",
 	"botsGroupSettings",
@@ -10520,6 +10564,11 @@ Forward
 Reload
 Mobile view
 Enter URL (e.g. http://localhost:3000)
+Search or enter URL
+Search from the address bar
+Off
+Own service
+Address
 Go
 Run
 Stop
@@ -10575,6 +10624,7 @@ Light
 Dark
 Interface size
 Code size
+Interface font
 Code font
 Chat width
 Standard
@@ -10964,6 +11014,10 @@ Some of its files may already be gone.
 Find in conversation…
 Copy conversation as Markdown
 Save conversation as a file…
+Save conversation
+Messages
+With thinking and tools
+Everything as JSON
 Conversation Markdown copied to clipboard
 Expand
 Copy HTML
@@ -12115,6 +12169,8 @@ Find
 No matches
 Next match
 Previous match
+Terminal profiles
+One per line, as name: command. The menu beside New terminal starts them.
 New terminal from profile
 Launch
 Chat session
@@ -12924,6 +12980,9 @@ New webhook signing secret (shown once)
 Who can ask
 Only you can ask this bot.
 Allow requester
+Edit
+Instructions for this chat
+Can approve in chats
 Keep only me
 Members
 Message group, or type @ for bots / @all...
@@ -13060,6 +13119,9 @@ Edit
 Redo
 Cut
 Paste
+Help
+Report a problem
+Open GitHub
 View
 Toggle Full Screen
 Group settings
@@ -14794,6 +14856,11 @@ PR
 再読み込み
 モバイル表示
 URL を入力 (例 http://localhost:3000)
+検索または URL を入力
+アドレスバーから検索
+オフ
+自分のサービス
+アドレス
 移動
 実行
 停止
@@ -14849,6 +14916,7 @@ Cron 式
 ダーク
 インターフェースサイズ
 コードサイズ
+インターフェイスのフォント
 コードフォント
 チャットの幅
 標準
@@ -15238,6 +15306,10 @@ DOM を検査
 会話内を検索…
 会話を Markdown でコピー
 会話をファイルに保存…
+会話を保存
+メッセージ
+思考とツールも含める
+すべてを JSON で
 会話の Markdown をクリップボードにコピーしました
 拡大
 HTML をコピー
@@ -16389,6 +16461,8 @@ Kaji の安全ルールだけでは承認できないとき、自動モードの
 一致なし
 次の一致
 前の一致
+ターミナルのプロファイル
+1 行に 1 つ、「名前: コマンド」の形で入力します。新規ターミナルの横のメニューから起動できます。
 プロファイルから新規ターミナル
 起動
 チャットセッション
@@ -17198,6 +17272,9 @@ Soul (SOUL.md)
 質問できるユーザー
 あなただけがこのボットに質問できます。
 許可を追加
+編集
+このチャットへの指示
+チャットで承認できる
 自分のみに制限
 メンバー
 送信、@ でボットや @all を指定...
@@ -17334,6 +17411,9 @@ Webhook URL
 やり直す
 切り取り
 ペースト
+ヘルプ
+問題を報告
+GitHub を開く
 表示
 フルスクリーン切替
 グループ設定
@@ -19068,6 +19148,11 @@ Pull Request
 刷新
 移动端视图
 输入网址（例如 http://localhost:3000）
+搜索或输入网址
+从地址栏搜索
+关闭
+自己的服务
+地址
 前往
 运行
 停止
@@ -19123,6 +19208,7 @@ Cron 表达式
 深色
 界面字号
 代码字号
+界面字体
 代码字体
 聊天宽度
 标准
@@ -19512,6 +19598,10 @@ Kaji 没有麦克风或语音识别的权限。
 在当前对话中查找…
 复制对话为 Markdown
 保存对话为文件…
+保存对话
+仅消息
+包含思考和工具内容
+全部内容（JSON）
 已复制对话 Markdown 到剪贴板
 展开
 复制 HTML
@@ -20663,6 +20753,8 @@ Kaji 会选择一个可用的快速模型
 无匹配
 下一个匹配
 上一个匹配
+终端配置
+每行一个，格式为“名称: 命令”。可从新建终端旁边的菜单启动。
 从配置新建终端
 启动
 聊天会话
@@ -21472,6 +21564,9 @@ Issue 和 Pull Request
 谁可以提问
 仅你可以向此机器人提问。
 允许访问
+编辑
+此聊天的指令
+可在聊天中批准
 仅限本人
 成员
 发消息，输入 @ 提及机器人或 @all...
@@ -21608,6 +21703,9 @@ Webhook 地址
 重做
 剪切
 粘贴
+帮助
+报告问题
+打开 GitHub
 视图
 切换全屏
 群聊设置
@@ -23416,6 +23514,9 @@ func init() {
 		i18n.MessageSpec{Key: "sessionRecapAsk", Params: []i18n.Param{{Name: "ask", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteStopWaiting", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteStopStopped", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "chatAnswerAllowed", Params: []i18n.Param{{Name: "who", Kind: i18n.ParamString}, {Name: "service", Kind: i18n.ParamString}, {Name: "subject", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "chatAnswerDenied", Params: []i18n.Param{{Name: "who", Kind: i18n.ParamString}, {Name: "service", Kind: i18n.ParamString}, {Name: "subject", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "chatAnswerAnswered", Params: []i18n.Param{{Name: "who", Kind: i18n.ParamString}, {Name: "service", Kind: i18n.ParamString}, {Name: "subject", Kind: i18n.ParamString}, {Name: "answer", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteStopLeft", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteStopOff", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteStopRefused", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
@@ -23440,6 +23541,7 @@ func init() {
 		i18n.MessageSpec{Key: "explorerToTrashOf", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerNoTrash", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerRenamed", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "terminalProfilesWrong", Params: []i18n.Param{{Name: "line", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsTerminalHooksFailed", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsCleanupInactiveDays", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "schedulesOnceAt", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
@@ -24797,6 +24899,15 @@ func Supply(lang string, t Translation) {
 	if t.RemoteStopStopped != nil {
 		s.RemoteStopStopped = t.RemoteStopStopped
 	}
+	if t.ChatAnswerAllowed != nil {
+		s.ChatAnswerAllowed = t.ChatAnswerAllowed
+	}
+	if t.ChatAnswerDenied != nil {
+		s.ChatAnswerDenied = t.ChatAnswerDenied
+	}
+	if t.ChatAnswerAnswered != nil {
+		s.ChatAnswerAnswered = t.ChatAnswerAnswered
+	}
 	if t.RemoteStopLeft != nil {
 		s.RemoteStopLeft = t.RemoteStopLeft
 	}
@@ -24868,6 +24979,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ExplorerRenamed != nil {
 		s.ExplorerRenamed = t.ExplorerRenamed
+	}
+	if t.TerminalProfilesWrong != nil {
+		s.TerminalProfilesWrong = t.TerminalProfilesWrong
 	}
 	if t.SettingsTerminalHooksFailed != nil {
 		s.SettingsTerminalHooksFailed = t.SettingsTerminalHooksFailed
@@ -33465,6 +33579,57 @@ func BrowserUrlPlaceholder(cx *core.Scope) string { return textFor(cx, textBrows
 // BrowserUrlPlaceholder is the package's BrowserUrlPlaceholder in the language of msgs.
 func (msgs Messages) BrowserUrlPlaceholder() string { return msgs.text(textBrowserUrlPlaceholder) }
 
+// BrowserSearchPlaceholder says "Search or enter URL"
+// in the language the app shows under cx.
+func BrowserSearchPlaceholder(cx *core.Scope) string {
+	return textFor(cx, textBrowserSearchPlaceholder)
+}
+
+// BrowserSearchPlaceholder is the package's BrowserSearchPlaceholder in the language of msgs.
+func (msgs Messages) BrowserSearchPlaceholder() string {
+	return msgs.text(textBrowserSearchPlaceholder)
+}
+
+// SettingsBrowserSearch says "Search from the address bar"
+// in the language the app shows under cx.
+func SettingsBrowserSearch(cx *core.Scope) string { return textFor(cx, textSettingsBrowserSearch) }
+
+// SettingsBrowserSearch is the package's SettingsBrowserSearch in the language of msgs.
+func (msgs Messages) SettingsBrowserSearch() string { return msgs.text(textSettingsBrowserSearch) }
+
+// SettingsBrowserSearchOff says "Off"
+// in the language the app shows under cx.
+func SettingsBrowserSearchOff(cx *core.Scope) string {
+	return textFor(cx, textSettingsBrowserSearchOff)
+}
+
+// SettingsBrowserSearchOff is the package's SettingsBrowserSearchOff in the language of msgs.
+func (msgs Messages) SettingsBrowserSearchOff() string {
+	return msgs.text(textSettingsBrowserSearchOff)
+}
+
+// SettingsBrowserSearchOwn says "Own service"
+// in the language the app shows under cx.
+func SettingsBrowserSearchOwn(cx *core.Scope) string {
+	return textFor(cx, textSettingsBrowserSearchOwn)
+}
+
+// SettingsBrowserSearchOwn is the package's SettingsBrowserSearchOwn in the language of msgs.
+func (msgs Messages) SettingsBrowserSearchOwn() string {
+	return msgs.text(textSettingsBrowserSearchOwn)
+}
+
+// SettingsBrowserSearchAddress says "Address"
+// in the language the app shows under cx.
+func SettingsBrowserSearchAddress(cx *core.Scope) string {
+	return textFor(cx, textSettingsBrowserSearchAddress)
+}
+
+// SettingsBrowserSearchAddress is the package's SettingsBrowserSearchAddress in the language of msgs.
+func (msgs Messages) SettingsBrowserSearchAddress() string {
+	return msgs.text(textSettingsBrowserSearchAddress)
+}
+
 // BrowserGo says "Go"
 // in the language the app shows under cx.
 func BrowserGo(cx *core.Scope) string { return textFor(cx, textBrowserGo) }
@@ -34167,6 +34332,13 @@ func SettingsCodeSize(cx *core.Scope) string { return textFor(cx, textSettingsCo
 
 // SettingsCodeSize is the package's SettingsCodeSize in the language of msgs.
 func (msgs Messages) SettingsCodeSize() string { return msgs.text(textSettingsCodeSize) }
+
+// SettingsInterfaceFont says "Interface font"
+// in the language the app shows under cx.
+func SettingsInterfaceFont(cx *core.Scope) string { return textFor(cx, textSettingsInterfaceFont) }
+
+// SettingsInterfaceFont is the package's SettingsInterfaceFont in the language of msgs.
+func (msgs Messages) SettingsInterfaceFont() string { return msgs.text(textSettingsInterfaceFont) }
 
 // SettingsCodeFont says "Code font"
 // in the language the app shows under cx.
@@ -39991,6 +40163,34 @@ func ChatSaveFile(cx *core.Scope) string { return textFor(cx, textChatSaveFile) 
 
 // ChatSaveFile is the package's ChatSaveFile in the language of msgs.
 func (msgs Messages) ChatSaveFile() string { return msgs.text(textChatSaveFile) }
+
+// ChatSaveTitle says "Save conversation"
+// in the language the app shows under cx.
+func ChatSaveTitle(cx *core.Scope) string { return textFor(cx, textChatSaveTitle) }
+
+// ChatSaveTitle is the package's ChatSaveTitle in the language of msgs.
+func (msgs Messages) ChatSaveTitle() string { return msgs.text(textChatSaveTitle) }
+
+// ChatSaveMessages says "Messages"
+// in the language the app shows under cx.
+func ChatSaveMessages(cx *core.Scope) string { return textFor(cx, textChatSaveMessages) }
+
+// ChatSaveMessages is the package's ChatSaveMessages in the language of msgs.
+func (msgs Messages) ChatSaveMessages() string { return msgs.text(textChatSaveMessages) }
+
+// ChatSaveWhole says "With thinking and tools"
+// in the language the app shows under cx.
+func ChatSaveWhole(cx *core.Scope) string { return textFor(cx, textChatSaveWhole) }
+
+// ChatSaveWhole is the package's ChatSaveWhole in the language of msgs.
+func (msgs Messages) ChatSaveWhole() string { return msgs.text(textChatSaveWhole) }
+
+// ChatSaveJSON says "Everything as JSON"
+// in the language the app shows under cx.
+func ChatSaveJSON(cx *core.Scope) string { return textFor(cx, textChatSaveJSON) }
+
+// ChatSaveJSON is the package's ChatSaveJSON in the language of msgs.
+func (msgs Messages) ChatSaveJSON() string { return msgs.text(textChatSaveJSON) }
 
 // ChatExportedToast says "Conversation Markdown copied to clipboard"
 // in the language the app shows under cx.
@@ -54977,6 +55177,153 @@ func (msgs Messages) RemoteStopStopped(name string, host string) string {
 	}
 }
 
+// ChatAnswerAllowed says "{who} allowed this once in {service}: {subject}"
+// in the language the app shows under cx.
+//
+// Conversation notice: somebody approved a request of the session in a chat service such as Telegram. {subject} is the command.
+func ChatAnswerAllowed(cx *core.Scope, who string, service string, subject string) string {
+	return For(cx).ChatAnswerAllowed(who, service, subject)
+}
+
+// ChatAnswerAllowed is the package's ChatAnswerAllowed in the language of msgs.
+func (msgs Messages) ChatAnswerAllowed(who string, service string, subject string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatAnswerAllowed(who, service, subject))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "chatAnswerAllowed", who, service, subject); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ChatAnswerAllowed; f != nil {
+					return f(who, service, subject)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "chatAnswerAllowed", who, service, subject); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ChatAnswerAllowed; f != nil {
+					return f(who, service, subject)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(who) + " allowed this once in " + msgs.arg(service) + ": " + msgs.arg(subject)
+		case "ja":
+			return who + " が " + service + " で一度だけ許可しました: " + subject
+		case "zh-Hans":
+			return who + " 在 " + service + " 中允许了这一次：" + subject
+		}
+	}
+}
+
+// ChatAnswerDenied says "{who} refused this in {service}: {subject}"
+// in the language the app shows under cx.
+//
+// The same for a refusal.
+func ChatAnswerDenied(cx *core.Scope, who string, service string, subject string) string {
+	return For(cx).ChatAnswerDenied(who, service, subject)
+}
+
+// ChatAnswerDenied is the package's ChatAnswerDenied in the language of msgs.
+func (msgs Messages) ChatAnswerDenied(who string, service string, subject string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatAnswerDenied(who, service, subject))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "chatAnswerDenied", who, service, subject); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ChatAnswerDenied; f != nil {
+					return f(who, service, subject)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "chatAnswerDenied", who, service, subject); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ChatAnswerDenied; f != nil {
+					return f(who, service, subject)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(who) + " refused this in " + msgs.arg(service) + ": " + msgs.arg(subject)
+		case "ja":
+			return who + " が " + service + " で拒否しました: " + subject
+		case "zh-Hans":
+			return who + " 在 " + service + " 中拒绝了：" + subject
+		}
+	}
+}
+
+// ChatAnswerAnswered says "{who} answered in {service}: {subject} {answer}"
+// in the language the app shows under cx.
+//
+// The same for a question: {subject} is the question.
+func ChatAnswerAnswered(cx *core.Scope, who string, service string, subject string, answer string) string {
+	return For(cx).ChatAnswerAnswered(who, service, subject, answer)
+}
+
+// ChatAnswerAnswered is the package's ChatAnswerAnswered in the language of msgs.
+func (msgs Messages) ChatAnswerAnswered(who string, service string, subject string, answer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatAnswerAnswered(who, service, subject, answer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "chatAnswerAnswered", who, service, subject, answer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ChatAnswerAnswered; f != nil {
+					return f(who, service, subject, answer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "chatAnswerAnswered", who, service, subject, answer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ChatAnswerAnswered; f != nil {
+					return f(who, service, subject, answer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(who) + " answered in " + msgs.arg(service) + ": " + msgs.arg(subject) + " " + msgs.arg(answer)
+		case "ja":
+			return who + " が " + service + " で回答しました: " + subject + " " + answer
+		case "zh-Hans":
+			return who + " 在 " + service + " 中回答了：" + subject + " " + answer
+		}
+	}
+}
+
 // RemoteStopLeft says "{name} on {host} was not stopped, because it has been given other work there."
 // in the language the app shows under cx.
 //
@@ -56792,6 +57139,67 @@ func TerminalFindPrevious(cx *core.Scope) string { return textFor(cx, textTermin
 
 // TerminalFindPrevious is the package's TerminalFindPrevious in the language of msgs.
 func (msgs Messages) TerminalFindPrevious() string { return msgs.text(textTerminalFindPrevious) }
+
+// TerminalProfiles says "Terminal profiles"
+// in the language the app shows under cx.
+func TerminalProfiles(cx *core.Scope) string { return textFor(cx, textTerminalProfiles) }
+
+// TerminalProfiles is the package's TerminalProfiles in the language of msgs.
+func (msgs Messages) TerminalProfiles() string { return msgs.text(textTerminalProfiles) }
+
+// TerminalProfilesHint says "One per line, as name: command. The menu beside New terminal starts them."
+// in the language the app shows under cx.
+func TerminalProfilesHint(cx *core.Scope) string { return textFor(cx, textTerminalProfilesHint) }
+
+// TerminalProfilesHint is the package's TerminalProfilesHint in the language of msgs.
+func (msgs Messages) TerminalProfilesHint() string { return msgs.text(textTerminalProfilesHint) }
+
+// TerminalProfilesWrong says "A line needs a name and a command: {line}"
+// in the language the app shows under cx.
+func TerminalProfilesWrong(cx *core.Scope, line string) string {
+	return For(cx).TerminalProfilesWrong(line)
+}
+
+// TerminalProfilesWrong is the package's TerminalProfilesWrong in the language of msgs.
+func (msgs Messages) TerminalProfilesWrong(line string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TerminalProfilesWrong(line))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "terminalProfilesWrong", line); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TerminalProfilesWrong; f != nil {
+					return f(line)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "terminalProfilesWrong", line); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TerminalProfilesWrong; f != nil {
+					return f(line)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "A line needs a name and a command: " + msgs.arg(line)
+		case "ja":
+			return "名前とコマンドが必要です: " + line
+		case "zh-Hans":
+			return "这一行需要名称和命令: " + line
+		}
+	}
+}
 
 // TerminalNewFromProfile says "New terminal from profile"
 // in the language the app shows under cx.
@@ -73192,6 +73600,33 @@ func BotsWhoCanAskAdd(cx *core.Scope) string { return textFor(cx, textBotsWhoCan
 // BotsWhoCanAskAdd is the package's BotsWhoCanAskAdd in the language of msgs.
 func (msgs Messages) BotsWhoCanAskAdd() string { return msgs.text(textBotsWhoCanAskAdd) }
 
+// BotsChatEdit says "Edit"
+// in the language the app shows under cx.
+//
+// Button beside a chat of a bot: opens its project and instructions.
+func BotsChatEdit(cx *core.Scope) string { return textFor(cx, textBotsChatEdit) }
+
+// BotsChatEdit is the package's BotsChatEdit in the language of msgs.
+func (msgs Messages) BotsChatEdit() string { return msgs.text(textBotsChatEdit) }
+
+// BotsChatPrompt says "Instructions for this chat"
+// in the language the app shows under cx.
+//
+// Placeholder of the field with what the owner tells the bot for one chat only.
+func BotsChatPrompt(cx *core.Scope) string { return textFor(cx, textBotsChatPrompt) }
+
+// BotsChatPrompt is the package's BotsChatPrompt in the language of msgs.
+func (msgs Messages) BotsChatPrompt() string { return msgs.text(textBotsChatPrompt) }
+
+// BotsMayDecide says "Can approve in chats"
+// in the language the app shows under cx.
+//
+// Switch beside a person under Who can ask: they may answer approvals and questions of the bot in its chat.
+func BotsMayDecide(cx *core.Scope) string { return textFor(cx, textBotsMayDecide) }
+
+// BotsMayDecide is the package's BotsMayDecide in the language of msgs.
+func (msgs Messages) BotsMayDecide() string { return msgs.text(textBotsMayDecide) }
+
 // BotsKeepOnlyMe says "Keep only me"
 // in the language the app shows under cx.
 func BotsKeepOnlyMe(cx *core.Scope) string { return textFor(cx, textBotsKeepOnlyMe) }
@@ -75375,6 +75810,27 @@ func MenuPaste(cx *core.Scope) string { return textFor(cx, textMenuPaste) }
 
 // MenuPaste is the package's MenuPaste in the language of msgs.
 func (msgs Messages) MenuPaste() string { return msgs.text(textMenuPaste) }
+
+// MenuHelp says "Help"
+// in the language the app shows under cx.
+func MenuHelp(cx *core.Scope) string { return textFor(cx, textMenuHelp) }
+
+// MenuHelp is the package's MenuHelp in the language of msgs.
+func (msgs Messages) MenuHelp() string { return msgs.text(textMenuHelp) }
+
+// ReportProblem says "Report a problem"
+// in the language the app shows under cx.
+func ReportProblem(cx *core.Scope) string { return textFor(cx, textReportProblem) }
+
+// ReportProblem is the package's ReportProblem in the language of msgs.
+func (msgs Messages) ReportProblem() string { return msgs.text(textReportProblem) }
+
+// ReportProblemOpen says "Open GitHub"
+// in the language the app shows under cx.
+func ReportProblemOpen(cx *core.Scope) string { return textFor(cx, textReportProblemOpen) }
+
+// ReportProblemOpen is the package's ReportProblemOpen in the language of msgs.
+func (msgs Messages) ReportProblemOpen() string { return msgs.text(textReportProblemOpen) }
 
 // MenuView says "View"
 // in the language the app shows under cx.

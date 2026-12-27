@@ -31,7 +31,7 @@ import (
 )
 
 // RunDaemonForeground runs a daemon that listens itself until SIGINT/SIGTERM or a shutdown RPC, and replaces the process on a restart RPC. The desktop app's daemon runs like this, because the app replaces it, and so does every daemon on Windows; see RunDaemon for the others.
-func RunDaemonForeground(listen string, desktopManaged, serviceManaged bool, webHandler http.Handler, practice bool) error {
+func RunDaemonForeground(listen string, desktopManaged, serviceManaged bool, webHandler http.Handler, fetchWebApp, practice bool) error {
 	prepareDaemonEnv()
 	intents := make(chan server.LifecycleIntent, 1)
 	exe, _ := os.Executable()
@@ -42,6 +42,7 @@ func RunDaemonForeground(listen string, desktopManaged, serviceManaged bool, web
 		ServiceManaged: serviceManaged,
 		WorkerBinary:   exe,
 		WebUIHandler:   webHandler,
+		WebUI:          fetchWebApp,
 		StudioPractice: practice,
 		OnLifecycle: func(in server.LifecycleIntent) {
 			select {
@@ -91,6 +92,7 @@ func NewDaemonLifecycleCmds(bundledCLI func(home string) (string, error)) []*cob
 		newDaemonDiagnosticsCmd(),
 		newDaemonProxyTestCmd(),
 		newDaemonConfigCmd(),
+		newDaemonWebUICmd(),
 		newDaemonAwakeCmd(), newDaemonComputerAppsCmd(),
 		newDaemonBusyCmd(),
 		newDaemonServiceCmd(),
@@ -246,6 +248,9 @@ func NewDaemonStatusCmd() *cobra.Command {
 					fmt.Printf("RPC:      online · serverId=%v · sessions=%v · terminals=%v · uptime=%.0fs\n", st["serverId"], st["sessions"], st["terminals"], st["uptimeSec"])
 				} else {
 					fmt.Printf("RPC:      unreachable (%v)\n", rpcErr)
+				}
+				if web := webUIStatus(st); web.State != "" {
+					fmt.Println("Web UI:   " + webUILine(web, fmt.Sprint(st["listenAddr"])))
 				}
 				if line := gcLine(st["gc"]); line != "" {
 					fmt.Println("Cleanup:  " + line)

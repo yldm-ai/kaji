@@ -89,7 +89,7 @@ func settingShown(cx *core.Scope, app *state.AppState, id string) bool {
 		return false
 	case "general.launch-at-login", "general.start-hidden":
 		return screens.StartsAtLogin(cx)
-	case "appearance.code-font":
+	case "appearance.code-font", "appearance.interface-font":
 		return screens.HasCodeFonts(cx)
 	case "general.enter-to-send", "updates.check", "updates.mode", "updates.channel", "hosts.pair", "hosts.directory-sync", "hub.directory-sync":
 		return !screens.SettingsOnTouch(cx)

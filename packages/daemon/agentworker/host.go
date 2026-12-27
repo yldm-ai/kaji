@@ -437,6 +437,15 @@ func (h *Host) LiveTurns(sessionID string) ([]providers.LiveTurn, bool) {
 	return turns, true
 }
 
+// ModeOf implements providers.SessionHost.
+func (h *Host) ModeOf(sessionID string) string {
+	c := h.client(sessionID)
+	if c == nil {
+		return ""
+	}
+	return c.state.Mode
+}
+
 // HoldsTurn implements providers.SessionHost.
 func (h *Host) HoldsTurn(sessionID, turnID string) bool {
 	c := h.client(sessionID)

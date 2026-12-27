@@ -622,6 +622,8 @@ type DaemonConfig struct {
 	Speech           SpeechConfig                `json:"speech,omitempty" yaml:"speech,omitempty"`
 	ServeWebUI       bool                        `json:"serveWebUi" yaml:"serve_web_ui"`
 	InjectKajiTools  bool                        `json:"injectKajiTools" yaml:"inject_kaji_tools"`
+	// WebUI is about the web app a daemon serves at its own address. ServeWebUI, which is on by default, has never had an effect.
+	WebUI WebUIConfig `json:"-" yaml:"web_ui,omitempty"`
 	// AutoArchiveMerge is the workspace cleanup merged rule, kept under its original key; read the rule set through WorkspaceCleanupRules.
 	AutoArchiveMerge bool `json:"autoArchiveOnMerge" yaml:"auto_archive_on_merge"`
 	// MergedCleanupVersion is 1 once the merged rule was switched on for a config from before it was the default (MigrateMergedCleanup). The daemon owns it.
