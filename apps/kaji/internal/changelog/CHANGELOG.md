@@ -202,6 +202,7 @@
 - Files and folders move within the file tree: drag one onto a folder, or use Cut and Paste in its menu; open files stay open with what you typed, and Undo brings them back.
 - Undo after deleting a file takes back exactly that deletion, also when another one came after it, and brings back what you had typed and not saved.
 - The header switches Changes and Git to the repository of a further folder of the workspace, and back.
+- All folders of the file tree and all projects of the sidebar can be collapsed at once, and the menu of a file also copies its absolute path.
 
 ### Terminal
 
