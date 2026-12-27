@@ -10,7 +10,7 @@ Since [a merge removes the worktree](../feature/2026-12-27-a-merge-removes-the-w
 
 - **A session that continues by itself counts as at work** (`session_running`): running subagents, a wait for another session or a lock, queued messages, an active goal, a usage limit that it waits out. Commands that it left running count as programs in the folder (`process_running`). So does a session of another workspace that is at work in this worktree.
 - **What is planned keeps the worktree** (`planned`): a message for later, a schedule that is not completed and runs in the folder or in one of its sessions, a workflow run that is not finished, a snoozed workspace. It is reported, as a recurring schedule does not end by itself.
-- **An open pull request of the branch outweighs a merged one** with the same commit.
+- **An open pull request of the branch outweighs a merged one** with the same commit. Without an answer from the forge the last known one counts.
 - **A merge from before the workspace was made does not count for it.** The forges tell the time (`mergedAt`).
 - **A workspace that is taken back remembers its pull request**, also when it is not known to be merged, as nobody follows it while the workspace is archived. The mark goes once the pull request is seen open.
 - **Without the merged commit the base branch has to have everything.**
@@ -29,6 +29,7 @@ These protections hold for every cleanup that runs by itself. A user who picks w
 - The worktree of a merged pull request stays while a session has a development server running in it. The status says so.
 - A schedule that was forgotten keeps its worktree until it is deleted.
 - When schedules or workflow runs cannot be read, nothing is cleaned up.
+- The daemon log names every cause once, also those that pass by themselves and are not worth an event.
 - Older apps list such a worktree without the cause.
 
 ## Verification
