@@ -14,16 +14,20 @@ const (
 	UsageByProject = "project"
 )
 
-// UsageHistoryView is what the History tab last read: the usage of the days that begin at Starts.
+// UsageAllTime is the period of the History tab that begins with the first recorded turn.
+const UsageAllTime = 0
+
+// UsageHistoryView is what the History tab last read: the usage of the days that begin at Starts, or of the months.
 type UsageHistoryView struct {
 	Starts  []time.Time
+	Months  bool
 	History protocol.UsageHistory
 }
 
 // UsageHistoryState holds the History tab of the Usage window for the active host.
 type UsageHistoryState struct {
 	app *AppState
-	// Days is the length of the period, today included, and By what its rows stand for.
+	// Days is the length of the period, today included, or UsageAllTime, and By what its rows stand for.
 	Days *core.Signal[int]
 	By   *core.Signal[string]
 	// View is nil until the first answer. Err says why the last read failed; NeedsUpdate that the host's daemon keeps no history yet.
@@ -52,7 +56,14 @@ func (u *UsageHistoryState) Refresh() {
 		return
 	}
 	u.asked++
-	asked, starts := u.asked, protocol.UsageHistoryDays(time.Now(), u.Days.GetUntracked())
+	asked, days := u.asked, u.Days.GetUntracked()
+	months := days == UsageAllTime
+	var starts []time.Time
+	if months {
+		starts = protocol.UsageHistoryMonths(time.Now())
+	} else {
+		starts = protocol.UsageHistoryDays(time.Now(), days)
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -69,13 +80,25 @@ func (u *UsageHistoryState) Refresh() {
 				u.Err.Set(err.Error())
 			default:
 				u.Err.Set("")
-				u.View.Set(&UsageHistoryView{Starts: starts, History: history})
+				if months {
+					starts = monthsSince(starts, history.Since)
+				}
+				u.View.Set(&UsageHistoryView{Starts: starts, Months: months, History: history})
 			}
 		})
 	}()
 }
 
-// SetDays shows the last n days.
+// monthsSince leaves out the months that ended before the first recorded turn.
+func monthsSince(starts []time.Time, since *time.Time) []time.Time {
+	first := len(starts) - 1
+	for since != nil && first > 0 && starts[first].After(*since) {
+		first--
+	}
+	return starts[first:]
+}
+
+// SetDays shows the last n days, or everything for UsageAllTime.
 func (u *UsageHistoryState) SetDays(n int) {
 	u.Days.Set(n)
 	u.Refresh()

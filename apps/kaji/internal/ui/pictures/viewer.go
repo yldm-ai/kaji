@@ -4,6 +4,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
@@ -109,12 +110,16 @@ func (v *viewer) header(cx *core.Scope) []core.Node {
 	copying := v.tool(cx, "picture-copy", lucide.Copy, locales.ActionCopy, ready, func(done func()) { v.copy(cx, done) })
 	saving := v.tool(cx, "picture-save", lucide.Download, locales.ActionSave, ready, func(done func()) { v.save(cx, done) })
 	marking := core.Show{
-		When: func() bool { return v.current().Attachment != nil && cx.Env().CanRenderDrawings() },
+		When: func() bool { return cx.Env().CanRenderDrawings() && (v.current().Attachment != nil || v.markable()) },
 		Then: func(cx *core.Scope) core.Node {
 			return v.tool(cx, "lightbox-markup", lucide.Pencil, locales.MarkupTitle, func() bool { return true }, func(func()) {
-				att := *core.Untracked(cx, v.current).Attachment
+				att, f := core.Untracked(cx, v.current).Attachment, v.shown()
 				v.close()
-				v.app.MarkUpComposerPicture(att)
+				if att != nil {
+					v.app.MarkUpComposerPicture(*att)
+				} else {
+					v.app.MarkUpFoundPicture(f.Name, f.MIME, f.Data)
+				}
 			})
 		},
 	}
@@ -123,6 +128,12 @@ func (v *viewer) header(cx *core.Scope) []core.Node {
 		return []core.Node{closing, words, marking, copying, file(saving), file(sharing)}
 	}
 	return []core.Node{words, marking, copying, file(saving), closing}
+}
+
+// markable reports whether a picture that no message carries can be drawn on: one of a reply, a tool or a file, once it is read, where a composer can take the marked copy (tracked).
+func (v *viewer) markable() bool {
+	data := v.content(v.at.Get()).Get().data
+	return len(data) > 0 && strings.HasPrefix(http.DetectContentType(data), "image/") && v.app.SelectedWorkspace() != nil
 }
 
 // tool is a button of the bar. It shows a check for a moment once run says it is done.

@@ -114,6 +114,8 @@ type ShellUIState struct {
 	// SidebarShowBranch and SidebarShowSource add a row's branch and where it came from under its title.
 	SidebarShowBranch *core.Persisted[bool]
 	SidebarShowSource *core.Persisted[bool]
+	// LastEditor is the external editor a workspace was last opened in (PreferredEditor).
+	LastEditor *core.Persisted[string]
 	// SidebarMigrated records that the list and inbox modes were folded into SidebarGrouping (migrateSidebarModes); SidebarProjectHint offers a list-mode user grouping by project until the user answers it.
 	SidebarMigrated    *core.Persisted[bool]
 	SidebarProjectHint *core.Persisted[bool]
@@ -172,6 +174,8 @@ type ShellUIState struct {
 	FocusAttentionSlot *core.Signal[bool]
 	// FocusComposer is raised when the attention slot hands the keyboard back to the composer (attention.composer); the composer takes focus and lowers it.
 	FocusComposer *core.Signal[bool]
+	// BranchMenuOpen shows the workspace header's list of branches.
+	BranchMenuOpen *core.Signal[bool]
 	// ComposerRooms is the room from the bottom of the window to the top of each composer that stands where the desktop shows its toasts, by chat pane.
 	ComposerRooms *core.Signal[map[string]core.Points]
 	// StepPrompt is raised to go to another prompt of a conversation (chat.prompt.previous and .next); the conversation goes there and clears it.
@@ -245,6 +249,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		SidebarNested:             core.NewPersisted(cx, "kaji.sidebarNested", true, core.PersistOptions{}),
 		SidebarShowBranch:         core.NewPersisted(cx, "kaji.sidebarShowBranch", true, core.PersistOptions{}),
 		SidebarShowSource:         core.NewPersisted(cx, "kaji.sidebarShowSource", false, core.PersistOptions{}),
+		LastEditor:                core.NewPersisted(cx, "kaji.lastEditor", "", core.PersistOptions{}),
 		SidebarMigrated:           core.NewPersisted(cx, "kaji.sidebarMigrated", false, core.PersistOptions{}),
 		SidebarProjectHint:        core.NewPersisted(cx, "kaji.sidebarProjectHint", false, core.PersistOptions{}),
 		CollapsedSections:         core.NewPersisted(cx, "kaji.sidebarCollapsed", []string(nil), core.PersistOptions{}),
@@ -276,6 +281,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		GoalDraft:                 core.NewSignal(cx, GoalDraft{}),
 		FocusAttentionSlot:        core.NewSignal(cx, false),
 		FocusComposer:             core.NewSignal(cx, false),
+		BranchMenuOpen:            core.NewSignal(cx, false),
 		ComposerRooms:             core.NewSignalFunc(cx, map[string]core.Points(nil), maps.Equal),
 		StepPrompt:                core.NewSignal(cx, PromptStep{}),
 		DetailOpen:                core.NewSignal(cx, false),

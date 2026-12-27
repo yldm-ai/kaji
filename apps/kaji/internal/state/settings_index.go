@@ -110,6 +110,8 @@ func literalTitle(title string) func(locales.Messages) string {
 var SettingsIndex = []SettingEntry{
 	{"general.language", SettingsGeneral, locales.Messages.Language, []string{"locale", "english", "chinese", "japanese"}},
 	{"general.translate-replies", SettingsGeneral, locales.Messages.SettingsTranslateReplies, []string{"language", "translation", "translate", "automatic"}},
+	{"general.translate-into", SettingsGeneral, locales.Messages.SettingsTranslateInto, []string{"language", "translation", "translate"}},
+	{"general.translate-both", SettingsGeneral, locales.Messages.SettingsTranslateBoth, []string{"language", "translation", "translate", "original", "bilingual"}},
 	{"general.enter-to-send", SettingsGeneral, locales.Messages.SettingsEnterToSend, []string{"return", "newline", "composer"}},
 	{"general.browser-search", SettingsGeneral, locales.Messages.SettingsBrowserSearch, []string{"browser", "address bar", "google", "bing", "duckduckgo", "brave", "baidu"}},
 	{"general.launch-at-login", SettingsGeneral, locales.Messages.SettingsLaunchAtLogin, []string{"login item", "startup", "autostart", "boot"}},
@@ -279,6 +281,7 @@ var SettingsIndex = []SettingEntry{
 	{"daemon.running-work", SettingsDaemon, locales.Messages.DaemonRunningWork, []string{"daemon", "update", "busy"}},
 	{"daemon.update-restarts", SettingsDaemon, locales.Messages.DaemonUpdateRestartsPerDay, []string{"daemon", "update", "restart"}},
 	{"daemon.proxy", SettingsDaemon, locales.Messages.SettingsProxy, []string{"proxy", "network", "http", "https", "socks", "vpn", "firewall"}},
+	{"daemon.certificates", SettingsDaemon, locales.Messages.SettingsCertificates, []string{"certificate", "ca", "tls", "ssl", "pem", "proxy", "network"}},
 	{"daemon.agent-idle", SettingsDaemon, locales.Messages.SettingsAgentIdle, []string{"idle", "memory", "process", "claude code", "timeout"}},
 	{"daemon.resource-warnings", SettingsDaemon, locales.Messages.SettingsHostPressure, []string{"memory", "disk", "cpu"}},
 	{"daemon.placement", SettingsDaemon, locales.Messages.SettingsPlacementAccept, []string{"automatic", "load", "balance", "tasks"}},

@@ -301,6 +301,7 @@ var Parameters = map[string][]string{
 	"ResourcesEndTitle":                 {"name"},
 	"ProfileApplied":                    {"name"},
 	"ProfileAppliedToSession":           {"name"},
+	"SkillsRead":                        {"name"},
 	"PushTestSent":                      {"count"},
 	"SearchChatsUnasked":                {"computers"},
 	"SearchChatsWarnUnknownField":       {"token"},
@@ -612,6 +613,7 @@ var Parameters = map[string][]string{
 	"SkillsRepoChanges":                 {"files"},
 	"SkillsRepoOmitted":                 {"size"},
 	"SkillsRepoRemoveTitle":             {"name"},
+	"SessionDeleteTitle":                {"title"},
 	"SessionArchivedToast":              {"title"},
 	"TrayOutboxCount":                   {"count"},
 	"OutboxAttachmentCount":             {"count"},
@@ -737,6 +739,7 @@ var Parameters = map[string][]string{
 	"BrowserForwardFailed":              {"port", "host", "error_"},
 	"MenuAbout":                         {"name"},
 	"MenuHide":                          {"name"},
+	"TranslatePassageFailed":            {"error_"},
 	"TranslateFailed":                   {"error_"},
 	"EventSessionFinished":              {"name"},
 	"EventSessionErrored":               {"name"},
@@ -870,6 +873,7 @@ var Parameters = map[string][]string{
 	"PhSettingsJoining":                 {"name"},
 	"PhSettingsRefused":                 {"name"},
 	"PhSettingsNoAnswer":                {"name"},
+	"KajiAgentServiceMainland":          {"name"},
 	"NsgoBotAccessHint":                 {"command"},
 	"ForgeCliNotInstalled":              {"cli"},
 	"ForgeNotSignedIn":                  {"cli", "host"},
@@ -1055,6 +1059,7 @@ type Translation struct {
 	ResourcesEndTitle                 func(name string) string
 	ProfileApplied                    func(name string) string
 	ProfileAppliedToSession           func(name string) string
+	SkillsRead                        func(name string) string
 	PushTestSent                      func(count int) string
 	SearchChatsUnasked                func(computers string) string
 	SearchChatsWarnUnknownField       func(token string) string
@@ -1366,6 +1371,7 @@ type Translation struct {
 	SkillsRepoChanges                 func(files string) string
 	SkillsRepoOmitted                 func(size string) string
 	SkillsRepoRemoveTitle             func(name string) string
+	SessionDeleteTitle                func(title string) string
 	SessionArchivedToast              func(title string) string
 	TrayOutboxCount                   func(count int) string
 	OutboxAttachmentCount             func(count int) string
@@ -1491,6 +1497,7 @@ type Translation struct {
 	BrowserForwardFailed              func(port string, host string, error_ string) string
 	MenuAbout                         func(name string) string
 	MenuHide                          func(name string) string
+	TranslatePassageFailed            func(error_ string) string
 	TranslateFailed                   func(error_ string) string
 	EventSessionFinished              func(name string) string
 	EventSessionErrored               func(name string) string
@@ -1624,6 +1631,7 @@ type Translation struct {
 	PhSettingsJoining                 func(name string) string
 	PhSettingsRefused                 func(name string) string
 	PhSettingsNoAnswer                func(name string) string
+	KajiAgentServiceMainland          func(name string) string
 	NsgoBotAccessHint                 func(command string) string
 	ForgeCliNotInstalled              func(cli string) string
 	ForgeNotSignedIn                  func(cli string, host string) string
@@ -2189,6 +2197,8 @@ const (
 	textUsageHistorySpend
 	textUsageHistoryModels
 	textUsageHistoryProjects
+	textUsageHistoryYear
+	textUsageHistoryAll
 	textUsageHistoryEmpty
 	textUsageHistoryNoProject
 	textUsageHistoryDefaultModel
@@ -2237,6 +2247,8 @@ const (
 	textSkillsFromProject
 	textSkillsFromUser
 	textSkillsFromKaji
+	textSkillsSearch
+	textSkillsNoMatch
 	textSkillsEmpty
 	textVoiceTitle
 	textVoiceSettingsSaved
@@ -3726,6 +3738,9 @@ const (
 	textSettingsProxyDetail
 	textSettingsProxyPasswordSaved
 	textSettingsProxyBypass
+	textSettingsCertificates
+	textSettingsCertificatesDetail
+	textSettingsCertificatesPending
 	textSettingsProxyConnection
 	textSettingsHostPressure
 	textSettingsHostPressureDetail
@@ -3991,6 +4006,7 @@ const (
 	textSkillsRepoProblemTwice
 	textSkillsRepoProblemTooLarge
 	textSessionIsArchived
+	textSessionDeleteDetail
 	textSessionRestore
 	textSessionNothingToArchive
 	textQueueOrder
@@ -4190,6 +4206,9 @@ const (
 	textShellCopyFilePath
 	textShellCopyResume
 	textShellCustomize
+	textShellTextLarger
+	textShellTextSmaller
+	textShellTextDefault
 	textShellCycleTheme
 	textShellDiscard
 	textShellDiscardTitle
@@ -4594,6 +4613,11 @@ const (
 	textChatReadAloudStop
 	textReadAloudNothing
 	textReadAloudNoVoice
+	textSettingsTranslateInto
+	textSettingsTranslateIntoApp
+	textSettingsTranslateBoth
+	textTranslatePassageTitle
+	textTranslatePassageNothing
 	textTranslateReply
 	textTranslateShowOriginal
 	textTranslateStop
@@ -5853,6 +5877,9 @@ const (
 	textPhSettingsRemove
 	textSettingsProviderNotSetUp
 	textKajiAgentService
+	textKajiAgentServiceName
+	textKajiAgentServiceOther
+	textKajiAgentServiceGetKey
 	textKajiAgentServiceApi
 	textKajiAgentServiceApiByModel
 	textKajiAgentServiceUrl
@@ -5941,6 +5968,8 @@ const (
 	textOfficeSheets
 	textOfficeCellPlaceholder
 	textOfficeEditText
+	textShortcutFocusComposer
+	textShortcutBranches
 	textBrowserEditAddress
 	textBrowserReloadPage
 	textBrowserReopenTab
@@ -6490,6 +6519,8 @@ var keyOfText = [numTexts]string{
 	"usageHistorySpend",
 	"usageHistoryModels",
 	"usageHistoryProjects",
+	"usageHistoryYear",
+	"usageHistoryAll",
 	"usageHistoryEmpty",
 	"usageHistoryNoProject",
 	"usageHistoryDefaultModel",
@@ -6538,6 +6569,8 @@ var keyOfText = [numTexts]string{
 	"skillsFromProject",
 	"skillsFromUser",
 	"skillsFromKaji",
+	"skillsSearch",
+	"skillsNoMatch",
 	"skillsEmpty",
 	"voiceTitle",
 	"voiceSettingsSaved",
@@ -8027,6 +8060,9 @@ var keyOfText = [numTexts]string{
 	"settingsProxyDetail",
 	"settingsProxyPasswordSaved",
 	"settingsProxyBypass",
+	"settingsCertificates",
+	"settingsCertificatesDetail",
+	"settingsCertificatesPending",
 	"settingsProxyConnection",
 	"settingsHostPressure",
 	"settingsHostPressureDetail",
@@ -8292,6 +8328,7 @@ var keyOfText = [numTexts]string{
 	"skillsRepoProblemTwice",
 	"skillsRepoProblemTooLarge",
 	"sessionIsArchived",
+	"sessionDeleteDetail",
 	"sessionRestore",
 	"sessionNothingToArchive",
 	"queueOrder",
@@ -8491,6 +8528,9 @@ var keyOfText = [numTexts]string{
 	"shellCopyFilePath",
 	"shellCopyResume",
 	"shellCustomize",
+	"shellTextLarger",
+	"shellTextSmaller",
+	"shellTextDefault",
 	"shellCycleTheme",
 	"shellDiscard",
 	"shellDiscardTitle",
@@ -8895,6 +8935,11 @@ var keyOfText = [numTexts]string{
 	"chatReadAloudStop",
 	"readAloudNothing",
 	"readAloudNoVoice",
+	"settingsTranslateInto",
+	"settingsTranslateIntoApp",
+	"settingsTranslateBoth",
+	"translatePassageTitle",
+	"translatePassageNothing",
 	"translateReply",
 	"translateShowOriginal",
 	"translateStop",
@@ -10154,6 +10199,9 @@ var keyOfText = [numTexts]string{
 	"phSettingsRemove",
 	"settingsProviderNotSetUp",
 	"kajiAgentService",
+	"kajiAgentServiceName",
+	"kajiAgentServiceOther",
+	"kajiAgentServiceGetKey",
 	"kajiAgentServiceApi",
 	"kajiAgentServiceApiByModel",
 	"kajiAgentServiceUrl",
@@ -10242,6 +10290,8 @@ var keyOfText = [numTexts]string{
 	"officeSheets",
 	"officeCellPlaceholder",
 	"officeEditText",
+	"shortcutFocusComposer",
+	"shortcutBranches",
 	"browserEditAddress",
 	"browserReloadPage",
 	"browserReopenTab",
@@ -10669,7 +10719,7 @@ All
 Other addresses for pairing
 Workspace tabs
 Translate replies
-The reply that ends a turn shows in the language of the app, the original one press away. Each translation uses the metadata model.
+The reply that ends a turn shows translated, the original one press away. Each translation uses the metadata model.
 Press Enter to send
 Send messages on Return; use Shift+Return for a newline
 Start when you log in
@@ -10789,6 +10839,8 @@ Turns
 Spend
 Models
 Projects
+1 year
+All time
 No turn ended in these days.
 No project
 Default model
@@ -10837,6 +10889,8 @@ SKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and bu
 Project
 Yours
 Kaji
+Search skills
+No skill matches.
 No skills discovered for this workspace.
 Voice, Dictation & Two-Way Speech
 Voice settings saved
@@ -12326,6 +12380,9 @@ Proxy
 Sessions, terminals and Kaji on this host reach the internet through it.
 The host keeps the password.
 Hosts reached directly
+Extra certificates
+PEM file on this host, for networks that inspect encrypted connections.
+Programs started from now on trust it. Restart the daemon for its own connections.
 Connection
 Resource warnings
 Warn in the sidebar when memory, disk or CPU runs short.
@@ -12591,6 +12648,7 @@ Changed on this host; remove it first to install it again
 Another skill of the repository has the same name
 It has too many or too large files
 This conversation is archived
+Its messages, checkpoints and pictures go. The files it changed stay as they are.
 Restore
 No session to archive
 Reorder message
@@ -12790,6 +12848,9 @@ Close tab
 Copy file path
 Copy resume command
 Customize
+Larger text
+Smaller text
+Default text size
 Cycle theme
 Discard
 Discard unsaved changes?
@@ -13194,6 +13255,11 @@ Read aloud
 Stop reading
 There is nothing to read aloud
 This device has no voice for this language
+Translate into
+The app's language
+Show the original with it
+Translation
+This text is in your language already.
 Translate
 Show original
 Stop translating
@@ -14453,6 +14519,9 @@ Address
 Remove computer
 Not set up
 Model service
+Service
+Other
+Get a key
 API type
 Match the model
 Service URL
@@ -14541,6 +14610,8 @@ This sheet can’t be shown.
 Sheets
 Value or =formula
 Edit text
+Write a message
+Switch branch
 Edit Address
 Reload Page
 Reopen Closed Browser Tab
@@ -14968,7 +15039,7 @@ Kaji
 ペアリング用のほかのアドレス
 ワークスペースのタブ
 返信を翻訳
-ターンを締めくくる返信をアプリの言語で表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。
+ターンを締めくくる返信を翻訳して表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。
 Enter で送信
 Return で送信、Shift+Return で改行します
 ログイン時に起動
@@ -15088,6 +15159,8 @@ Kaji が管理するローカルサービスが必要です。
 費用
 モデル
 プロジェクト
+1年
+全期間
 この期間に終わったターンはありません。
 プロジェクトなし
 既定のモデル
@@ -15136,6 +15209,8 @@ YAML を保存
 プロジェクト
 自分用
 Kaji
+スキルを検索
+一致するスキルはありません。
 このワークスペースでスキルが見つかりませんでした。
 音声・ディクテーション・双方向会話
 音声設定を保存しました
@@ -16625,6 +16700,9 @@ Kaji を閉じてもセッションが動き続けます
 このホストのセッション、ターミナル、Kaji はこのプロキシを通してインターネットに接続します。
 パスワードはホストに保存されています。
 直接接続するホスト
+追加の証明書
+暗号化された通信を検査するネットワーク向けの、このホスト上の PEM ファイル。
+これから起動するプログラムが信頼します。デーモン自身の接続は再起動後に反映されます。
 接続
 リソース警告
 メモリ、ディスク、CPU が不足したときにサイドバーで警告します。
@@ -16890,6 +16968,7 @@ owner/repo またはアドレス
 リポジトリ内に同じ名前のスキルがもう一つあります
 ファイルが多すぎるか、大きすぎます
 この会話はアーカイブ済みです
+メッセージ、チェックポイント、画像が削除されます。変更されたファイルはそのまま残ります。
 復元
 アーカイブするセッションがありません
 メッセージを並べ替える
@@ -17089,6 +17168,9 @@ Kaji が予期せず終了したため、このターンは完了していませ
 ファイルパスをコピー
 再開コマンドをコピー
 カスタマイズ
+文字を大きく
+文字を小さく
+標準の文字サイズ
 テーマを切り替え
 破棄
 保存していない変更を破棄しますか？
@@ -17493,6 +17575,11 @@ notes.md
 読み上げを停止
 読み上げる内容がありません
 このデバイスにはこの言語の音声がありません
+翻訳先の言語
+アプリの言語
+原文も表示
+翻訳
+このテキストはすでにあなたの言語です。
 翻訳
 原文を表示
 翻訳を中止
@@ -18752,6 +18839,9 @@ LAN
 コンピューターを削除
 未設定
 モデルサービス
+サービス
+その他
+キーを取得
 API の種類
 モデルに合わせて選択
 サービス URL
@@ -18840,6 +18930,8 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 シート
 値または =数式
 テキストを編集
+メッセージを書く
+ブランチを切り替え
 アドレスを編集
 ページを再読み込み
 閉じたブラウザタブを開き直す
@@ -19267,7 +19359,7 @@ Kaji
 配对用的其他地址
 工作区标签行
 翻译回复
-每轮结束时的回复以应用的语言显示，点一下即可查看原文。每次翻译都会使用元数据生成的模型。
+每轮结束时的回复显示为译文，点一下即可查看原文。每次翻译都会使用元数据生成的模型。
 按 Enter 发送
 按回车发送消息，Shift+回车换行
 登录时启动
@@ -19387,6 +19479,8 @@ Token
 费用
 模型
 项目
+1 年
+全部时间
 这段时间没有结束的轮次。
 无项目
 默认模型
@@ -19435,6 +19529,8 @@ YAML 工作流编辑器
 项目
 你的
 Kaji
+搜索技能
+没有匹配的技能。
 当前工作区未发现技能。
 语音、听写与双工对话
 语音设置已保存
@@ -20924,6 +21020,9 @@ Pull Request
 此主机上的会话、终端和 Kaji 都通过它访问互联网。
 密码已保存在主机上。
 直接访问的主机
+额外的证书
+这台主机上的 PEM 文件，用于会检查加密连接的网络。
+之后启动的程序会信任它。守护进程自身的连接要重启后才生效。
 连接
 资源警告
 内存、磁盘或 CPU 不足时在侧边栏提醒。
@@ -21189,6 +21288,7 @@ Kaji 自带同名技能
 仓库中有另一个同名技能
 文件过多或过大
 此对话已归档
+它的消息、检查点和图片会被删除，它改过的文件保持不变。
 恢复
 没有可归档的会话
 调整消息顺序
@@ -21388,6 +21488,9 @@ token 上限
 复制文件路径
 复制恢复命令
 自定义
+放大文字
+缩小文字
+默认文字大小
 切换主题
 放弃
 放弃未保存的更改？
@@ -21792,6 +21895,11 @@ Webhook 地址
 停止朗读
 没有可朗读的内容
 此设备没有这种语言的语音
+翻译为
+应用的语言
+同时显示原文
+译文
+这段文字已经是你的语言了。
 翻译
 显示原文
 停止翻译
@@ -23051,6 +23159,9 @@ Token
 移除电脑
 未设置
 模型服务
+服务
+其他
+获取 key
 接口类型
 按模型自动选择
 服务地址
@@ -23139,6 +23250,8 @@ CPU 上限
 工作表
 值或 =公式
 编辑文本
+写消息
+切换分支
 编辑地址
 重新加载页面
 重新打开关闭的浏览器标签页
@@ -23376,6 +23489,7 @@ func init() {
 		i18n.MessageSpec{Key: "resourcesEndTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "profileApplied", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "profileAppliedToSession", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "skillsRead", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pushTestSent", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "searchChatsUnasked", Params: []i18n.Param{{Name: "computers", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "searchChatsWarnUnknownField", Params: []i18n.Param{{Name: "token", Kind: i18n.ParamString}}},
@@ -23687,6 +23801,7 @@ func init() {
 		i18n.MessageSpec{Key: "skillsRepoChanges", Params: []i18n.Param{{Name: "files", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "skillsRepoOmitted", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "skillsRepoRemoveTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionDeleteTitle", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionArchivedToast", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "trayOutboxCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "outboxAttachmentCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -23812,6 +23927,7 @@ func init() {
 		i18n.MessageSpec{Key: "browserForwardFailed", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "menuAbout", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "menuHide", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "translatePassageFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "translateFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "eventSessionFinished", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "eventSessionErrored", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -23945,6 +24061,7 @@ func init() {
 		i18n.MessageSpec{Key: "phSettingsJoining", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phSettingsRefused", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phSettingsNoAnswer", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "kajiAgentServiceMainland", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "nsgoBotAccessHint", Params: []i18n.Param{{Name: "command", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "forgeCliNotInstalled", Params: []i18n.Param{{Name: "cli", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "forgeNotSignedIn", Params: []i18n.Param{{Name: "cli", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
@@ -24408,6 +24525,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ProfileAppliedToSession != nil {
 		s.ProfileAppliedToSession = t.ProfileAppliedToSession
+	}
+	if t.SkillsRead != nil {
+		s.SkillsRead = t.SkillsRead
 	}
 	if t.PushTestSent != nil {
 		s.PushTestSent = t.PushTestSent
@@ -25342,6 +25462,9 @@ func Supply(lang string, t Translation) {
 	if t.SkillsRepoRemoveTitle != nil {
 		s.SkillsRepoRemoveTitle = t.SkillsRepoRemoveTitle
 	}
+	if t.SessionDeleteTitle != nil {
+		s.SessionDeleteTitle = t.SessionDeleteTitle
+	}
 	if t.SessionArchivedToast != nil {
 		s.SessionArchivedToast = t.SessionArchivedToast
 	}
@@ -25716,6 +25839,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.MenuHide != nil {
 		s.MenuHide = t.MenuHide
+	}
+	if t.TranslatePassageFailed != nil {
+		s.TranslatePassageFailed = t.TranslatePassageFailed
 	}
 	if t.TranslateFailed != nil {
 		s.TranslateFailed = t.TranslateFailed
@@ -26115,6 +26241,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhSettingsNoAnswer != nil {
 		s.PhSettingsNoAnswer = t.PhSettingsNoAnswer
+	}
+	if t.KajiAgentServiceMainland != nil {
+		s.KajiAgentServiceMainland = t.KajiAgentServiceMainland
 	}
 	if t.NsgoBotAccessHint != nil {
 		s.NsgoBotAccessHint = t.NsgoBotAccessHint
@@ -34720,7 +34849,7 @@ func (msgs Messages) SettingsTranslateReplies() string {
 	return msgs.text(textSettingsTranslateReplies)
 }
 
-// SettingsTranslateRepliesDetail says "The reply that ends a turn shows in the language of the app, the original one press away. Each translation uses the metadata model."
+// SettingsTranslateRepliesDetail says "The reply that ends a turn shows translated, the original one press away. Each translation uses the metadata model."
 // in the language the app shows under cx.
 func SettingsTranslateRepliesDetail(cx *core.Scope) string {
 	return textFor(cx, textSettingsTranslateRepliesDetail)
@@ -36306,6 +36435,20 @@ func (msgs Messages) UsageHistoryDays(count int) string {
 	}
 }
 
+// UsageHistoryYear says "1 year"
+// in the language the app shows under cx.
+func UsageHistoryYear(cx *core.Scope) string { return textFor(cx, textUsageHistoryYear) }
+
+// UsageHistoryYear is the package's UsageHistoryYear in the language of msgs.
+func (msgs Messages) UsageHistoryYear() string { return msgs.text(textUsageHistoryYear) }
+
+// UsageHistoryAll says "All time"
+// in the language the app shows under cx.
+func UsageHistoryAll(cx *core.Scope) string { return textFor(cx, textUsageHistoryAll) }
+
+// UsageHistoryAll is the package's UsageHistoryAll in the language of msgs.
+func (msgs Messages) UsageHistoryAll() string { return msgs.text(textUsageHistoryAll) }
+
 // UsageHistoryEmpty says "No turn ended in these days."
 // in the language the app shows under cx.
 func UsageHistoryEmpty(cx *core.Scope) string { return textFor(cx, textUsageHistoryEmpty) }
@@ -36885,6 +37028,65 @@ func SkillsFromKaji(cx *core.Scope) string { return textFor(cx, textSkillsFromKa
 
 // SkillsFromKaji is the package's SkillsFromKaji in the language of msgs.
 func (msgs Messages) SkillsFromKaji() string { return msgs.text(textSkillsFromKaji) }
+
+// SkillsSearch says "Search skills"
+// in the language the app shows under cx.
+func SkillsSearch(cx *core.Scope) string { return textFor(cx, textSkillsSearch) }
+
+// SkillsSearch is the package's SkillsSearch in the language of msgs.
+func (msgs Messages) SkillsSearch() string { return msgs.text(textSkillsSearch) }
+
+// SkillsNoMatch says "No skill matches."
+// in the language the app shows under cx.
+func SkillsNoMatch(cx *core.Scope) string { return textFor(cx, textSkillsNoMatch) }
+
+// SkillsNoMatch is the package's SkillsNoMatch in the language of msgs.
+func (msgs Messages) SkillsNoMatch() string { return msgs.text(textSkillsNoMatch) }
+
+// SkillsRead says "Read {name}"
+// in the language the app shows under cx.
+func SkillsRead(cx *core.Scope, name string) string { return For(cx).SkillsRead(name) }
+
+// SkillsRead is the package's SkillsRead in the language of msgs.
+func (msgs Messages) SkillsRead(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SkillsRead(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "skillsRead", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SkillsRead; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "skillsRead", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SkillsRead; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Read " + msgs.arg(name)
+		case "ja":
+			return name + " を読む"
+		case "zh-Hans":
+			return "阅读 " + name
+		}
+	}
+}
 
 // SkillsEmpty says "No skills discovered for this workspace."
 // in the language the app shows under cx.
@@ -59293,6 +59495,35 @@ func SettingsProxyBypass(cx *core.Scope) string { return textFor(cx, textSetting
 // SettingsProxyBypass is the package's SettingsProxyBypass in the language of msgs.
 func (msgs Messages) SettingsProxyBypass() string { return msgs.text(textSettingsProxyBypass) }
 
+// SettingsCertificates says "Extra certificates"
+// in the language the app shows under cx.
+func SettingsCertificates(cx *core.Scope) string { return textFor(cx, textSettingsCertificates) }
+
+// SettingsCertificates is the package's SettingsCertificates in the language of msgs.
+func (msgs Messages) SettingsCertificates() string { return msgs.text(textSettingsCertificates) }
+
+// SettingsCertificatesDetail says "PEM file on this host, for networks that inspect encrypted connections."
+// in the language the app shows under cx.
+func SettingsCertificatesDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsCertificatesDetail)
+}
+
+// SettingsCertificatesDetail is the package's SettingsCertificatesDetail in the language of msgs.
+func (msgs Messages) SettingsCertificatesDetail() string {
+	return msgs.text(textSettingsCertificatesDetail)
+}
+
+// SettingsCertificatesPending says "Programs started from now on trust it. Restart the daemon for its own connections."
+// in the language the app shows under cx.
+func SettingsCertificatesPending(cx *core.Scope) string {
+	return textFor(cx, textSettingsCertificatesPending)
+}
+
+// SettingsCertificatesPending is the package's SettingsCertificatesPending in the language of msgs.
+func (msgs Messages) SettingsCertificatesPending() string {
+	return msgs.text(textSettingsCertificatesPending)
+}
+
 // SettingsProxyConnection says "Connection"
 // in the language the app shows under cx.
 func SettingsProxyConnection(cx *core.Scope) string { return textFor(cx, textSettingsProxyConnection) }
@@ -65538,6 +65769,60 @@ func SessionIsArchived(cx *core.Scope) string { return textFor(cx, textSessionIs
 // SessionIsArchived is the package's SessionIsArchived in the language of msgs.
 func (msgs Messages) SessionIsArchived() string { return msgs.text(textSessionIsArchived) }
 
+// SessionDeleteTitle says "Delete \"{title}\" for good?"
+// in the language the app shows under cx.
+func SessionDeleteTitle(cx *core.Scope, title string) string {
+	return For(cx).SessionDeleteTitle(title)
+}
+
+// SessionDeleteTitle is the package's SessionDeleteTitle in the language of msgs.
+func (msgs Messages) SessionDeleteTitle(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionDeleteTitle(title))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionDeleteTitle", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SessionDeleteTitle; f != nil {
+					return f(title)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionDeleteTitle", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SessionDeleteTitle; f != nil {
+					return f(title)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Delete \"" + msgs.arg(title) + "\" for good?"
+		case "ja":
+			return "「" + title + "」を完全に削除しますか？"
+		case "zh-Hans":
+			return "彻底删除“" + title + "”？"
+		}
+	}
+}
+
+// SessionDeleteDetail says "Its messages, checkpoints and pictures go. The files it changed stay as they are."
+// in the language the app shows under cx.
+func SessionDeleteDetail(cx *core.Scope) string { return textFor(cx, textSessionDeleteDetail) }
+
+// SessionDeleteDetail is the package's SessionDeleteDetail in the language of msgs.
+func (msgs Messages) SessionDeleteDetail() string { return msgs.text(textSessionDeleteDetail) }
+
 // SessionRestore says "Restore"
 // in the language the app shows under cx.
 func SessionRestore(cx *core.Scope) string { return textFor(cx, textSessionRestore) }
@@ -70818,6 +71103,27 @@ func ShellCustomize(cx *core.Scope) string { return textFor(cx, textShellCustomi
 
 // ShellCustomize is the package's ShellCustomize in the language of msgs.
 func (msgs Messages) ShellCustomize() string { return msgs.text(textShellCustomize) }
+
+// ShellTextLarger says "Larger text"
+// in the language the app shows under cx.
+func ShellTextLarger(cx *core.Scope) string { return textFor(cx, textShellTextLarger) }
+
+// ShellTextLarger is the package's ShellTextLarger in the language of msgs.
+func (msgs Messages) ShellTextLarger() string { return msgs.text(textShellTextLarger) }
+
+// ShellTextSmaller says "Smaller text"
+// in the language the app shows under cx.
+func ShellTextSmaller(cx *core.Scope) string { return textFor(cx, textShellTextSmaller) }
+
+// ShellTextSmaller is the package's ShellTextSmaller in the language of msgs.
+func (msgs Messages) ShellTextSmaller() string { return msgs.text(textShellTextSmaller) }
+
+// ShellTextDefault says "Default text size"
+// in the language the app shows under cx.
+func ShellTextDefault(cx *core.Scope) string { return textFor(cx, textShellTextDefault) }
+
+// ShellTextDefault is the package's ShellTextDefault in the language of msgs.
+func (msgs Messages) ShellTextDefault() string { return msgs.text(textShellTextDefault) }
 
 // ShellCycleTheme says "Cycle theme"
 // in the language the app shows under cx.
@@ -76374,6 +76680,92 @@ func ReadAloudNoVoice(cx *core.Scope) string { return textFor(cx, textReadAloudN
 
 // ReadAloudNoVoice is the package's ReadAloudNoVoice in the language of msgs.
 func (msgs Messages) ReadAloudNoVoice() string { return msgs.text(textReadAloudNoVoice) }
+
+// SettingsTranslateInto says "Translate into"
+// in the language the app shows under cx.
+func SettingsTranslateInto(cx *core.Scope) string { return textFor(cx, textSettingsTranslateInto) }
+
+// SettingsTranslateInto is the package's SettingsTranslateInto in the language of msgs.
+func (msgs Messages) SettingsTranslateInto() string { return msgs.text(textSettingsTranslateInto) }
+
+// SettingsTranslateIntoApp says "The app's language"
+// in the language the app shows under cx.
+func SettingsTranslateIntoApp(cx *core.Scope) string {
+	return textFor(cx, textSettingsTranslateIntoApp)
+}
+
+// SettingsTranslateIntoApp is the package's SettingsTranslateIntoApp in the language of msgs.
+func (msgs Messages) SettingsTranslateIntoApp() string {
+	return msgs.text(textSettingsTranslateIntoApp)
+}
+
+// SettingsTranslateBoth says "Show the original with it"
+// in the language the app shows under cx.
+func SettingsTranslateBoth(cx *core.Scope) string { return textFor(cx, textSettingsTranslateBoth) }
+
+// SettingsTranslateBoth is the package's SettingsTranslateBoth in the language of msgs.
+func (msgs Messages) SettingsTranslateBoth() string { return msgs.text(textSettingsTranslateBoth) }
+
+// TranslatePassageTitle says "Translation"
+// in the language the app shows under cx.
+func TranslatePassageTitle(cx *core.Scope) string { return textFor(cx, textTranslatePassageTitle) }
+
+// TranslatePassageTitle is the package's TranslatePassageTitle in the language of msgs.
+func (msgs Messages) TranslatePassageTitle() string { return msgs.text(textTranslatePassageTitle) }
+
+// TranslatePassageFailed says "This text could not be translated: {error}"
+// in the language the app shows under cx.
+func TranslatePassageFailed(cx *core.Scope, error_ string) string {
+	return For(cx).TranslatePassageFailed(error_)
+}
+
+// TranslatePassageFailed is the package's TranslatePassageFailed in the language of msgs.
+func (msgs Messages) TranslatePassageFailed(error_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TranslatePassageFailed(error_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "translatePassageFailed", error_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TranslatePassageFailed; f != nil {
+					return f(error_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "translatePassageFailed", error_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TranslatePassageFailed; f != nil {
+					return f(error_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "This text could not be translated: " + msgs.arg(error_)
+		case "ja":
+			return "このテキストを翻訳できませんでした: " + error_
+		case "zh-Hans":
+			return "无法翻译这段文字：" + error_
+		}
+	}
+}
+
+// TranslatePassageNothing says "This text is in your language already."
+// in the language the app shows under cx.
+func TranslatePassageNothing(cx *core.Scope) string { return textFor(cx, textTranslatePassageNothing) }
+
+// TranslatePassageNothing is the package's TranslatePassageNothing in the language of msgs.
+func (msgs Messages) TranslatePassageNothing() string { return msgs.text(textTranslatePassageNothing) }
 
 // TranslateReply says "Translate"
 // in the language the app shows under cx.
@@ -93124,6 +93516,74 @@ func KajiAgentService(cx *core.Scope) string { return textFor(cx, textKajiAgentS
 // KajiAgentService is the package's KajiAgentService in the language of msgs.
 func (msgs Messages) KajiAgentService() string { return msgs.text(textKajiAgentService) }
 
+// KajiAgentServiceName says "Service"
+// in the language the app shows under cx.
+func KajiAgentServiceName(cx *core.Scope) string { return textFor(cx, textKajiAgentServiceName) }
+
+// KajiAgentServiceName is the package's KajiAgentServiceName in the language of msgs.
+func (msgs Messages) KajiAgentServiceName() string { return msgs.text(textKajiAgentServiceName) }
+
+// KajiAgentServiceOther says "Other"
+// in the language the app shows under cx.
+func KajiAgentServiceOther(cx *core.Scope) string { return textFor(cx, textKajiAgentServiceOther) }
+
+// KajiAgentServiceOther is the package's KajiAgentServiceOther in the language of msgs.
+func (msgs Messages) KajiAgentServiceOther() string { return msgs.text(textKajiAgentServiceOther) }
+
+// KajiAgentServiceMainland says "{name} (mainland China)"
+// in the language the app shows under cx.
+func KajiAgentServiceMainland(cx *core.Scope, name string) string {
+	return For(cx).KajiAgentServiceMainland(name)
+}
+
+// KajiAgentServiceMainland is the package's KajiAgentServiceMainland in the language of msgs.
+func (msgs Messages) KajiAgentServiceMainland(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.KajiAgentServiceMainland(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "kajiAgentServiceMainland", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].KajiAgentServiceMainland; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "kajiAgentServiceMainland", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].KajiAgentServiceMainland; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " (mainland China)"
+		case "ja":
+			return name + "（中国本土）"
+		case "zh-Hans":
+			return name + "（中国大陆）"
+		}
+	}
+}
+
+// KajiAgentServiceGetKey says "Get a key"
+// in the language the app shows under cx.
+func KajiAgentServiceGetKey(cx *core.Scope) string { return textFor(cx, textKajiAgentServiceGetKey) }
+
+// KajiAgentServiceGetKey is the package's KajiAgentServiceGetKey in the language of msgs.
+func (msgs Messages) KajiAgentServiceGetKey() string { return msgs.text(textKajiAgentServiceGetKey) }
+
 // KajiAgentServiceApi says "API type"
 // in the language the app shows under cx.
 func KajiAgentServiceApi(cx *core.Scope) string { return textFor(cx, textKajiAgentServiceApi) }
@@ -95268,6 +95728,20 @@ func OfficeEditText(cx *core.Scope) string { return textFor(cx, textOfficeEditTe
 
 // OfficeEditText is the package's OfficeEditText in the language of msgs.
 func (msgs Messages) OfficeEditText() string { return msgs.text(textOfficeEditText) }
+
+// ShortcutFocusComposer says "Write a message"
+// in the language the app shows under cx.
+func ShortcutFocusComposer(cx *core.Scope) string { return textFor(cx, textShortcutFocusComposer) }
+
+// ShortcutFocusComposer is the package's ShortcutFocusComposer in the language of msgs.
+func (msgs Messages) ShortcutFocusComposer() string { return msgs.text(textShortcutFocusComposer) }
+
+// ShortcutBranches says "Switch branch"
+// in the language the app shows under cx.
+func ShortcutBranches(cx *core.Scope) string { return textFor(cx, textShortcutBranches) }
+
+// ShortcutBranches is the package's ShortcutBranches in the language of msgs.
+func (msgs Messages) ShortcutBranches() string { return msgs.text(textShortcutBranches) }
 
 // BrowserEditAddress says "Edit Address"
 // in the language the app shows under cx.
