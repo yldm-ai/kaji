@@ -64,6 +64,9 @@ func (s *AppState) composerKeepsSession(req protocol.UpdateSessionRequest) {
 		if req.ThinkingOption != "" && s.ComposerThinking.GetUntracked() == req.ThinkingOption {
 			s.ComposerThinking.Set(a.ThinkingOption)
 		}
+		if req.Provider != "" || req.Model != "" {
+			s.SelectedProfileID.Set(s.knownProfile(a.ProfileID))
+		}
 		options := s.ComposerOptions.GetUntracked()
 		for key, value := range req.ProviderOptions {
 			if reflect.DeepEqual(options[key], value) {

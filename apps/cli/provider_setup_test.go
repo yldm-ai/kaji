@@ -131,3 +131,21 @@ func TestCLIProviderConfigureAndVerify(t *testing.T) {
 		t.Fatalf("the removed key was not mentioned: %q", text)
 	}
 }
+
+func TestCLIAddsAnotherModelService(t *testing.T) {
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{"data":[{"id":"local"}]}`) }))
+	t.Cleanup(service.Close)
+	d := startCLIDaemon(t)
+	runCLICapture(t, d.Addr(), "provider", "add", "kaji", "At home")
+	runCLICapture(t, d.Addr(), "provider", "configure", "kaji-at-home", "--url", service.URL+"/v1")
+	if out := runCLICapture(t, d.Addr(), "provider", "configure", "kaji-at-home"); !strings.Contains(out, service.URL+"/v1") {
+		t.Errorf("the new service shows %q", out)
+	}
+	if out := runCLICapture(t, d.Addr(), "provider", "configure", "kaji"); strings.Contains(out, service.URL+"/v1") {
+		t.Errorf("the first service changed too: %q", out)
+	}
+	if err := runCLIError(d.Addr(), "provider", "add", "gemini", "Work"); err == nil {
+		t.Error("an agent with one account only took another")
+	}
+}

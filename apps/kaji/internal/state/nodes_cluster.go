@@ -3,7 +3,6 @@ package state
 import (
 	"context"
 	"maps"
-	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -13,21 +12,21 @@ import (
 // NodeNotLinked is the reason of a daemon that the active one places no work on, as it has no link to it. It stands beside the protocol's placement reasons.
 const NodeNotLinked = "not_linked"
 
-// nodeCluster is what a daemon says of the daemons behind its address and, when the active daemon does not know it, of its load.
+// nodeCluster is what a daemon says of its version and, when the active daemon does not know it, of its load.
 type nodeCluster struct {
-	status *protocol.ClusterStatus
+	status *protocol.DaemonVersions
 	load   *protocol.HostLoad
 }
 
-// NodeAction is an action on the daemons of a node that waits for the user's yes.
+// NodeAction is an action on the daemon of a node that waits for the user's yes.
 type NodeAction struct {
 	NodeID string
 	// Name is the node's name when the user chose the action.
 	Name string
-	Req  protocol.ClusterActionRequest
+	Req  protocol.DaemonVersionAction
 }
 
-// nodeClusters reads and changes the daemons behind the load balancer of every node.
+// nodeClusters reads and changes the version of the daemon of every node.
 type nodeClusters struct {
 	answers *core.Signal[map[string]nodeCluster]
 	// confirm is the action that waits for the user's yes.
@@ -51,7 +50,7 @@ func newNodeClusters(cx *core.Scope) nodeClusters {
 func (n *NodesState) Confirming() *NodeAction { return n.clusters.confirm.Get() }
 
 // Ask has the user confirm an action on node.
-func (n *NodesState) Ask(node Node, req protocol.ClusterActionRequest) {
+func (n *NodesState) Ask(node Node, req protocol.DaemonVersionAction) {
 	n.clusters.confirm.Set(&NodeAction{NodeID: node.ID, Name: node.Name, Req: req})
 }
 
@@ -61,23 +60,17 @@ func (n *NodesState) Dismiss() { n.clusters.confirm.Set(nil) }
 // Sending reports whether an action is on its way to node id (tracked).
 func (n *NodesState) Sending(id string) bool { return n.clusters.sending.Get()[id] }
 
-// Cluster is the last answer of node id about its daemons, zero without one (tracked).
-func (n *NodesState) Cluster(id string) protocol.ClusterStatus {
+// Cluster is the last answer of node id about its version, zero without one (tracked).
+func (n *NodesState) Cluster(id string) protocol.DaemonVersions {
 	if st := n.clusters.answers.Get()[id].status; st != nil {
 		return *st
 	}
-	return protocol.ClusterStatus{}
+	return protocol.DaemonVersions{}
 }
 
 // clusterActionApplies reports whether st still has what the action is about.
-func clusterActionApplies(st protocol.ClusterStatus, req protocol.ClusterActionRequest) bool {
-	switch req.Action {
-	case protocol.ClusterDrain:
-		return slices.ContainsFunc(st.Members, func(m protocol.ClusterMember) bool { return m.PID == req.PID })
-	case protocol.ClusterRollBack:
-		return st.Previous != ""
-	}
-	return st.BalancerPID != 0
+func clusterActionApplies(st protocol.DaemonVersions, req protocol.DaemonVersionAction) bool {
+	return !st.Managed && (req.Action != protocol.DaemonRollBack || st.Previous != "")
 }
 
 // refreshClusters asks the nodes whose last question is clusterRefresh old. reached has the nodes in reach.
@@ -106,14 +99,14 @@ func (n *NodesState) refreshClusters(nodes []Node, reached map[string]bool) {
 	}
 }
 
-// clusterAsk marks the questions about a node's daemons in inFlight, beside the IDs of the nodes.
+// clusterAsk marks the questions about the version of a node's daemon in inFlight, beside the IDs of the nodes.
 const clusterAsk = "\x00cluster:"
 
 func (n *NodesState) readCluster(id string, call nodeCall, withLoad bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), nodesTimeout)
 	defer cancel()
-	var st protocol.ClusterStatus
-	err := call(ctx, protocol.MsgClusterStatusReq, nil, &st)
+	var st protocol.DaemonVersions
+	err := call(ctx, protocol.MsgDaemonVersionStatusReq, nil, &st)
 	var load *protocol.HostLoad
 	if withLoad {
 		var l protocol.HostLoad
@@ -125,7 +118,7 @@ func (n *NodesState) readCluster(id string, call nodeCall, withLoad bool) {
 		delete(n.inFlight, clusterAsk+id)
 		next := maps.Clone(n.clusters.answers.GetUntracked())
 		answer := nodeCluster{status: next[id].status, load: load}
-		// One daemon that takes over from another may owe an answer; what is known stays until the next one.
+		// A daemon that is being replaced may owe an answer; what is known stays until the next one.
 		if err == nil {
 			answer.status = &st
 		} else if protocol.IsUnsupportedRPCError(err) {
@@ -160,7 +153,7 @@ func (n *NodesState) RunConfirmed() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), clusterActionTimeout)
 		defer cancel()
-		err := call(ctx, protocol.MsgClusterActionReq, a.Req, nil)
+		err := call(ctx, protocol.MsgDaemonVersionActionReq, a.Req, nil)
 		s.Scope.Post(func() {
 			n.setSending(a.NodeID, false)
 			if err != nil {

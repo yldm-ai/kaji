@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"log"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -182,6 +183,147 @@ func TestUnreadableRowLeavesTheOtherSchedulesBoardsAndPluginsListed(t *testing.T
 		if n := strings.Count(logged.String(), "left out "+table+" bad,"); n != 1 {
 			t.Errorf("%s: logged %d times", table, n)
 		}
+		var raw string
+		if err := st.db.QueryRow(`SELECT data FROM ` + table + ` WHERE id = 'bad'`).Scan(&raw); err != nil || raw != broken {
+			t.Errorf("the damaged row in %s became %q, %v", table, raw, err)
+		}
+	}
+}
+
+// A rule that cannot be removed goes on letting its person in.
+func TestDamagedAccessRuleDoesNotKeepTheOthers(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	// The rule "good" was added again by an earlier version, which left its row the first ID.
+	for i, row := range [][2]string{{"bad", `{"id":"bad","botId":"bo`}, {"first", `{"id":"good","botId":"bot"}`}, {"other", `{"id":"other","botId":"bot"}`}} {
+		if _, err := st.db.Exec(`INSERT INTO bot_access_rules(id, bot_id, source, principal, data, added_at) VALUES (?, 'bot', 'slack', ?, ?, ?)`, row[0], row[0], row[1], i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, step := range []struct {
+		remove string
+		left   []string
+	}{{"good", []string{"bad", "other"}}, {"other", []string{"bad"}}, {"bad", nil}} {
+		if err := st.DeleteBotAccessRule(step.remove); err != nil {
+			t.Errorf("remove %s: %v", step.remove, err)
+		}
+		if ids := idsIn(t, st, "bot_access_rules"); !slices.Equal(ids, step.left) {
+			t.Errorf("rules left without %s: %v, want %v", step.remove, ids, step.left)
+		}
+	}
+	if err := st.DeleteBotAccessRule("bad"); err == nil {
+		t.Error("removing a rule that is gone reported nothing")
+	}
+}
+
+func TestDamagedReviewRunLeavesTheOthersListed(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	for _, status := range []protocol.ReviewStatus{protocol.ReviewStatusDone, protocol.ReviewStatusRunning} {
+		for _, id := range []string{"bad-", "good-"} {
+			if _, err := st.SaveReviewRun(protocol.ReviewRun{ID: id + string(status), WorkspaceID: "ws", Status: status, SendPending: status == protocol.ReviewStatusDone}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := st.db.Exec(`UPDATE review_runs SET data = '{"sendPending":true,"id":"ba' WHERE id LIKE 'bad-%'`); err != nil {
+		t.Fatal(err)
+	}
+	check := func(what string, want []string, runs []protocol.ReviewRun, err error) {
+		t.Helper()
+		var ids []string
+		for _, r := range runs {
+			ids = append(ids, r.ID)
+		}
+		if slices.Sort(ids); err != nil || !slices.Equal(ids, want) {
+			t.Errorf("%s = %v, %v; want %v", what, ids, err, want)
+		}
+	}
+	runs, err := st.ListPendingReviewSends()
+	check("runs waiting to send", []string{"good-done"}, runs, err)
+	runs, err = st.ListRunningReviewRuns()
+	check("running runs", []string{"good-running"}, runs, err)
+	runs, err = st.ListReviewRuns("ws", 10)
+	check("runs of the workspace", []string{"good-done", "good-running"}, runs, err)
+}
+
+// A fork asks for both, and goes on without its checkpoints and its history when the answer is an error.
+func TestDamagedTimelineItemLeavesTheOthersToAFork(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.SaveSession(protocol.SessionSnapshot{ID: "s", WorkspaceID: "ws", Epoch: 1}); err != nil {
+		t.Fatal(err)
+	}
+	for _, turn := range []string{"bad", "good"} {
+		if _, err := st.AppendTimelineRow("s", 1, protocol.TimelineItem{Type: protocol.TimelineUserMessage, TurnID: turn, Text: "Go on", CheckpointRef: "ref-" + turn}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.db.Exec(`UPDATE timeline_rows SET item_json = '{"type":"user_message","checkpointRef":"ref-b' WHERE turn_id = 'bad'`); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := st.ListTimelineCheckpoints("s"); err != nil || len(list) != 1 || list[0].TurnID != "good" || list[0].CheckpointRef != "ref-good" {
+		t.Errorf("checkpoints = %+v, %v", list, err)
+	}
+	if ok, err := st.HasHandoffableTimelineRow("s"); err != nil || !ok {
+		t.Errorf("a session with a message has nothing to hand over: %v, %v", ok, err)
+	}
+	if _, err := st.db.Exec(`DELETE FROM timeline_rows WHERE turn_id = 'good'`); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := st.HasHandoffableTimelineRow("s"); err != nil || ok {
+		t.Errorf("a session with only a damaged message has something to hand over: %v, %v", ok, err)
+	}
+}
+
+// A damaged record cannot run, so it keeps neither an import from stopping the rest nor a start from taking up the runs that were under way.
+func TestDamagedRecordsDoNotKeepTheOthersFromStopping(t *testing.T) {
+	st, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	must := func(_ any, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"good", "bad"} {
+		must(st.SaveSchedule(protocol.Schedule{ID: id, Name: id, Cron: "0 3 * * *"}))
+		must(st.SaveBot(protocol.Bot{ID: id, Handle: id, Name: id}))
+		must(st.SaveBotItem(protocol.BotItem{ID: id, BotID: id, Status: protocol.BotItemPlanned}))
+		must(st.SaveBoard(protocol.Board{ID: id, Name: id, AutoRun: protocol.BoardAutoRun{Enabled: true}}))
+		must(st.SaveSession(protocol.SessionSnapshot{ID: id, Cwd: "/work", QueuedMessages: []protocol.QueuedMessage{{ID: "q", Text: "queued"}}, Goal: &protocol.SessionGoal{Objective: "finish", Status: protocol.GoalActive}}))
+		must(st.SaveWorkflow(protocol.WorkflowSpec{ID: id, Name: id, Trigger: "cron:0 3 * * *"}))
+		must(nil, st.SaveWorkflowRun(protocol.WorkflowRun{ID: id, WorkflowID: id, Status: "running"}))
+	}
+	tables := []string{"schedules", "bots", "bot_items", "boards", "sessions", "workflows", "workflow_runs"}
+	const broken = `{"id":"bad","title":"cut o`
+	for _, table := range tables {
+		must(st.db.Exec(`UPDATE `+table+` SET data = ? WHERE id = 'bad'`, broken))
+	}
+
+	if runs, err := st.ListUnfinishedWorkflowRuns(""); err != nil || len(runs) != 1 || runs[0].ID != "good" {
+		t.Errorf("unfinished runs = %+v, %v", runs, err)
+	}
+	stopped, err := st.StopOwnWork()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Stopped{Schedules: 1, Bots: 1, Boards: 1, Goals: 1, Messages: 1, WorkflowRuns: 1, Workflows: 1}); stopped != want {
+		t.Errorf("stopped = %+v, want %+v", stopped, want)
+	}
+	for _, table := range tables {
 		var raw string
 		if err := st.db.QueryRow(`SELECT data FROM ` + table + ` WHERE id = 'bad'`).Scan(&raw); err != nil || raw != broken {
 			t.Errorf("the damaged row in %s became %q, %v", table, raw, err)

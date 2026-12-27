@@ -25,8 +25,9 @@ type word struct {
 	*prose
 	links  map[string]link
 	styles map[string]wordStyle
-	// formats are the marker formats of a list's levels by (numID, level), and counts the numbers given so far.
+	// formats are the marker formats of a list's levels by (numID, level), starts their first numbers, and counts the numbers given so far.
 	formats map[listKey]string
+	starts  map[listKey]int
 	numIDs  map[string]string
 	counts  map[listKey]int
 }
@@ -131,7 +132,7 @@ func (w *word) readStyles() {
 }
 
 func (w *word) readLists() {
-	w.formats = map[listKey]string{}
+	w.formats, w.starts = map[listKey]string{}, map[listKey]int{}
 	numPart := w.doc.pkg.linked(w.part, "numbering")
 	if numPart == "" {
 		return
@@ -142,11 +143,12 @@ func (w *word) readLists() {
 	}
 	defer releaseZipBuf(bp)
 	type lvlFmt struct {
-		lvl int
-		fmt string
+		lvl, start int
+		fmt        string
 	}
 	type numRef struct {
 		numID, abstractID string
+		starts            [][2]int // the levels that start over at a number of this list's own
 	}
 	kinds := map[string][]lvlFmt{}
 	var nums []numRef
@@ -154,7 +156,8 @@ func (w *word) readLists() {
 	depth := 0
 	var curAbsID, curNumID, curNumAbs string
 	var curLvls []lvlFmt
-	curLvl := -1
+	var curStarts [][2]int
+	curLvl, curStart := -1, 1
 	inAbs, inNum := false, false
 	for {
 		kind, name, attrs, _ := sc.next()
@@ -175,17 +178,27 @@ func (w *word) readLists() {
 					inNum = true
 					curNumID = xmlAttr(attrs, "numId")
 					curNumAbs = ""
+					curStarts = nil
 				}
 			case 3:
 				if inAbs && string(name) == "lvl" {
 					lvl, _ := xmlAttrInt(attrs, "ilvl")
-					curLvl = lvl
+					curLvl, curStart = lvl, 1
+				} else if inNum && string(name) == "lvlOverride" {
+					curLvl, _ = xmlAttrInt(attrs, "ilvl")
 				} else if inNum && string(name) == "abstractNumId" {
 					curNumAbs = xmlAttr(attrs, "val")
 				}
 			case 4:
-				if inAbs && curLvl >= 0 && string(name) == "numFmt" {
-					curLvls = append(curLvls, lvlFmt{lvl: curLvl, fmt: xmlAttr(attrs, "val")})
+				switch {
+				case curLvl < 0:
+				case inAbs && string(name) == "start":
+					curStart, _ = xmlAttrInt(attrs, "val")
+				case inAbs && string(name) == "numFmt":
+					curLvls = append(curLvls, lvlFmt{lvl: curLvl, start: curStart, fmt: xmlAttr(attrs, "val")})
+				case inNum && string(name) == "startOverride":
+					n, _ := xmlAttrInt(attrs, "val")
+					curStarts = append(curStarts, [2]int{curLvl, n})
 				}
 			}
 		case xmlEnd:
@@ -196,7 +209,7 @@ func (w *word) readLists() {
 					inAbs = false
 				} else if inNum {
 					if curNumAbs != "" {
-						nums = append(nums, numRef{numID: curNumID, abstractID: curNumAbs})
+						nums = append(nums, numRef{numID: curNumID, abstractID: curNumAbs, starts: curStarts})
 					}
 					inNum = false
 				}
@@ -211,6 +224,10 @@ func (w *word) readLists() {
 		w.numIDs[nr.numID] = nr.numID
 		for _, lf := range kinds[nr.abstractID] {
 			w.formats[listKey{nr.numID, lf.lvl}] = lf.fmt
+			w.starts[listKey{nr.numID, lf.lvl}] = lf.start
+		}
+		for _, st := range nr.starts {
+			w.starts[listKey{nr.numID, st[0]}] = st[1]
 		}
 	}
 }
@@ -335,7 +352,11 @@ func (w *word) describeFast(p *Paragraph, align, numID string, lvl int, hasLvl b
 		p.Marker = "•"
 		return
 	}
-	w.counts[key]++
+	if n, counting := w.counts[key]; counting {
+		w.counts[key] = n + 1
+	} else {
+		w.counts[key] = listStart(w.starts[key])
+	}
 	p.Marker = number(w.counts[key], format) + "."
 }
 
@@ -344,8 +365,14 @@ var romanNumerals = [...]struct {
 	text  string
 }{{1000, "m"}, {900, "cm"}, {500, "d"}, {400, "cd"}, {100, "c"}, {90, "xc"}, {50, "l"}, {40, "xl"}, {10, "x"}, {9, "ix"}, {5, "v"}, {4, "iv"}, {1, "i"}}
 
-// number writes n in a list's number format; formats without a case here show as decimals.
+// listStart keeps the number a file starts a list at within what Office allows, so a damaged file cannot ask for a marker of any length.
+func listStart(n int) int { return min(max(n, 0), 32767) }
+
+// number writes n in a list's number format; formats without a case here, and numbers below one, show as decimals.
 func number(n int, format string) string {
+	if n < 1 {
+		return strconv.Itoa(n)
+	}
 	switch format {
 	case "lowerLetter", "upperLetter":
 		letters := strings.Repeat(string(rune('a'+(n-1)%26)), (n-1)/26+1)

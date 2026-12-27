@@ -198,6 +198,9 @@ func wantedProviders(rec store.CloudNodeRecord, pool protocol.CloudPool) []strin
 
 // removeDeployKeys takes back the access to repositories that a node was given.
 func (m *Manager) removeDeployKeys(n *node) error {
+	// A Prepare that is under way may be adding a key. It stops with n.step, and its key has to be there before this looks for it.
+	n.prepare.Lock()
+	defer n.prepare.Unlock()
 	rec := m.record(n)
 	if rec.DeployRepos == "" || m.o.DeployKeys == nil {
 		return nil
@@ -240,6 +243,9 @@ func (m *Manager) Prepare(ctx context.Context, host, repo string, say func(strin
 	}
 	n.prepare.Lock()
 	defer n.prepare.Unlock()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(n.step, cancel)()
 	rec := m.record(n)
 	if rec.Node.Phase != protocol.CloudNodeReady {
 		return errors.New("the node is not ready")
