@@ -1,4 +1,5 @@
 import { el, button, icon, keyed, put, say } from "./dom.js";
+import { createReview } from "./review.js";
 
 const down = h => h.state === "failed" || h.state === "offline";
 const id = h => h.serverId || h.key;
@@ -11,11 +12,22 @@ function problems(h) {
   return reasons;
 }
 
+// Keep only the measurements visible at the change. Live series roll over
+// and the last sample can disappear on the very next poll.
+function snapshot(h, at) {
+  return (h.metrics || []).map(m => ({
+    key: m.key, value: down(h) || !m.known ? null : m.value,
+    limit: m.limitText && m.limitText !== "–" ? m.limit : null,
+    series: (m.series || []).filter(p => p.at >= at - 300000 && p.at <= at && !(down(h) && p.at === at))
+      .slice(-32).map(({ at, value }) => ({ at, value })),
+  }));
+}
+
 // Record transitions observed in this page only. Do not infer that a host
 // recovered from its disappearance, or from gaps in the polling history.
 export function alertHistory() {
   let previous = new Map(), events = [], sequence = 0, last = null;
-  return (hosts, at) => {
+  function observe(hosts, at) {
     if (last === at) return events;
     if (last !== null && at < last) {
       previous.clear();
@@ -25,15 +37,23 @@ export function alertHistory() {
     const current = new Map(), changes = [];
     for (const h of hosts) {
       const host = id(h), before = previous.get(host), now = problems(h);
-      if (now.length) current.set(host, now);
-      if ((!before && !now.length) || before?.join() === now.join()) continue;
+      if (!before && !now.length) continue;
+      if (before && before.reasons.join() === now.join()) {
+        current.set(host, before);
+        continue;
+      }
       const kind = !before ? "detected" : now.length ? "changed" : "cleared";
-      changes.push({ key: ++sequence, host, name: h.name, at, kind, reasons: now.length ? now : before });
+      const event = { key: ++sequence, host, name: h.name, at, kind,
+        reasons: now.length ? now : before.reasons, metrics: snapshot(h, at) };
+      if (now.length) current.set(host, event);
+      changes.push(event);
     }
     previous = current;
     events = [...changes, ...events].slice(0, 50);
     return events;
-  };
+  }
+  observe.active = host => previous.get(host);
+  return observe;
 }
 
 function describe(reasons, t) {
@@ -77,6 +97,7 @@ function createLimit(open) {
 
 // Active alerts always cover the whole fleet, including filtered-out hosts.
 export function createAlerts(open) {
+  const review = createReview(open, describe);
   const record = alertHistory(), parts = new Map(), logParts = new Map();
   const label = el("span"), count = el("b"), toggleLabel = el("span");
   const list = el("div", "alerts-list"), log = el("div", "alert-log"), note = el("span");
@@ -88,13 +109,23 @@ export function createAlerts(open) {
   let past = false, t, active, events, hosts, clock;
   function create() {
     let current;
+    const stamp = el("span");
+    const inspect = button("review-action", () => review.show(record.active(id(current))), icon("pulse").el, stamp);
     const name = el("b"), state = el("span"), value = el("span"), limit = el("small");
     const item = button("incident", () => open(current), el("i"), el("span", "", name, state),
-      el("strong", "", value, limit), icon("arrow").el);
+      el("strong", "", value, limit));
     return {
-      el: item,
+      el: el("div", "incident-row", item, inspect),
       update(h) {
         current = h;
+        const event = record.active(id(h));
+        inspect.hidden = !event;
+        if (event) {
+          const time = clock.format(event.at);
+          say(stamp, time);
+          put(inspect, "title", [t.panel.review, h.name, time].join(" · "));
+          put(inspect, "aria-label", inspect.title);
+        }
         const metric = h.metrics.find(m => m.key === h.placement?.reason);
         item.classList.toggle("critical", down(h) || h.rollout?.state === "failed");
         say(name, h.name);
@@ -106,14 +137,14 @@ export function createAlerts(open) {
     };
   }
   function createEvent() {
-    let target;
+    let event;
     const time = el("time"), name = el("b"), description = el("span");
-    const item = button("event", () => open(target), time, el("span", "", name, description));
+    const item = button("event", () => review.show(event), time, el("span", "", name, description), icon("arrow").el);
     return {
       el: item,
       update(e) {
-        target = hosts.get(e.host);
-        item.disabled = !target;
+        event = e;
+        put(item, "title", t.panel.review);
         item.dataset.kind = e.kind;
         time.dateTime = new Date(e.at).toISOString();
         put(time, "title", new Date(e.at).toLocaleString(document.documentElement.lang));
@@ -145,13 +176,14 @@ export function createAlerts(open) {
     if (past) keyed(log, logParts, events, createEvent, (part, e) => part.update(e));
   }
   return {
-    el: root,
+    el: root, dialog: review.dialog, warn: review.warn,
     update(fleet, texts) {
       t = texts;
       clock = new Intl.DateTimeFormat(document.documentElement.lang, { timeStyle: "medium", hourCycle: "h23" });
       hosts = new Map(fleet.hosts.map(h => [id(h), h]));
       active = fleet.hosts.filter(h => h.attention).sort((a, b) => Number(down(b)) - Number(down(a)));
       events = record(fleet.hosts, fleet.collectedAt);
+      review.update(events, hosts, t, record.active);
       if (!events.length) past = false;
       draw();
     },

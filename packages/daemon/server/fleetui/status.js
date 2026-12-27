@@ -68,7 +68,7 @@ export function createStatus(prefs, choose) {
     part.el.scrollIntoView({ block: "start" });
   });
   const monitor = el("div", "monitor", trends.el, incidents.el);
-  const root = el("div", "dashboard fleet", overview.el, monitor, overview.route, toolbar.el, grid, noMatch.el);
+  const root = el("div", "dashboard fleet", overview.el, monitor, overview.route, toolbar.el, grid, noMatch.el, incidents.dialog);
   grid.addEventListener("pointerenter", () => { pointerInside = true; });
   grid.addEventListener("pointerleave", () => { pointerInside = false; });
 
@@ -108,7 +108,7 @@ export function createStatus(prefs, choose) {
     for (const h of list) attempt(() => cards.get(h.key).update(h, t));
     shown = list.map(h => h.key);
     updateExpand();
-    noMatch.update(hosts.length ? t.noMatch : t.noHosts, hosts.length ? t.showAll : "");
+    noMatch.update(host !== null && !scoped.length ? t.panel.missingHost : hosts.length ? t.noMatch : t.noHosts, hosts.length || host !== null ? t.showAll : "");
     noMatch.el.hidden = list.length > 0;
   }
 
@@ -130,7 +130,9 @@ export function createStatus(prefs, choose) {
   }
 
   return {
-    el: root, scope: scope.el, focusSearch: toolbar.focusSearch,
+    el: root, scope: scope.el, warn: incidents.warn,
+    focusSearch: () => !incidents.dialog.open && toolbar.focusSearch(),
+    dispose() { incidents.dialog.close(); },
     update(data, texts, hold) {
       t = texts;
       fleet = fleetModel(data, t);
