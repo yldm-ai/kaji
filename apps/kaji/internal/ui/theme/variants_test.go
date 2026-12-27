@@ -15,30 +15,17 @@ import (
 // readable is the least contrast WCAG AA asks of text this small.
 const readable = 4.5
 
-// contrast is the WCAG contrast ratio of two opaque colors.
-func contrast(a, b core.Color) float64 {
-	luminance := func(c core.Color) float64 {
-		channel := func(v uint8) float64 {
-			s := float64(v) / 255
-			if s <= 0.04045 {
-				return s / 12.92
-			}
-			return math.Pow((s+0.055)/1.055, 2.4)
-		}
-		return 0.2126*channel(uint8(c>>24)) + 0.7152*channel(uint8(c>>16)) + 0.0722*channel(uint8(c>>8))
-	}
-	la, lb := luminance(a), luminance(b)
-	return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
-}
-
-// everyPalette covers each app's light, default dark and custom dark themes.
+// everyPalette covers each app's light and dark themes with every scheme.
 func everyPalette() map[string]core.Palette {
 	palettes := map[string]core.Palette{}
 	for name, makeTheme := range map[string]func(string) *core.Theme{"desktop": theme.DesktopTheme, "studio": theme.CampusTheme, "phone": palette.PhoneTheme} {
 		base := makeTheme("")
 		palettes[name+" light"], palettes[name+" dark"] = base.Light, base.Dark
-		for _, v := range theme.DarkVariants {
-			palettes[name+" "+v.Name] = makeTheme(v.Name).Dark
+		for _, dark := range theme.DarkNames() {
+			palettes[name+" "+dark] = makeTheme(dark).Dark
+		}
+		for _, light := range theme.SchemeChoices(false) {
+			palettes[name+" "+light.Name+" light"] = theme.WithLight(base, light.Name).Light
 		}
 	}
 	return palettes
@@ -46,7 +33,7 @@ func everyPalette() map[string]core.Palette {
 
 // TestAccentTextIsReadable covers what NSGo's primary button, a badge, a checkbox and the send button draw: the accent's text on each of the accent's fills.
 func TestAccentTextIsReadable(t *testing.T) {
-	if got := contrast(core.RGB(0x000000), core.RGB(0xffffff)); math.Abs(got-21) > 0.01 {
+	if got := theme.Contrast(core.RGB(0x000000), core.RGB(0xffffff)); math.Abs(got-21) > 0.01 {
 		t.Fatalf("black on white is %.2f, want 21", got)
 	}
 	for name, p := range everyPalette() {
@@ -55,7 +42,7 @@ func TestAccentTextIsReadable(t *testing.T) {
 			t.Fatalf("%s has no accent fill", name)
 		}
 		for on, c := range map[string]core.Color{"accent": p.Accent, "hovered accent": p.AccentHover, "pressed accent": p.AccentPressed, "accent fill": fill} {
-			if got := contrast(p.AccentText, c); got < readable {
+			if got := theme.Contrast(p.AccentText, c); got < readable {
 				t.Errorf("%s: text on the %s is %.2f, want %.1f", name, on, got, readable)
 			}
 		}
@@ -82,7 +69,7 @@ func TestStatusTextIsReadable(t *testing.T) {
 		}
 		for what, c := range colors {
 			for on, surface := range surfaces {
-				if got := contrast(c, surface); got < readable {
+				if got := theme.Contrast(c, surface); got < readable {
 					t.Errorf("%s: %s on the %s is %.2f, want %.1f", name, what, on, got, readable)
 				}
 			}
@@ -97,17 +84,47 @@ func TestQuietTextIsReadableOnTheOpenRow(t *testing.T) {
 			continue
 		}
 		sidebar, _ := p.Color(theme.SidebarRole)
-		if got := contrast(p.TextMuted, over(p.Selection, sidebar)); got < readable {
+		if got := theme.Contrast(p.TextMuted, theme.Over(p.Selection, sidebar)); got < readable {
 			t.Errorf("%s: muted text on the open row is %.2f, want %.1f", name, got, readable)
 		}
 	}
 }
 
-// over is what c looks like on the opaque color under it.
-func over(c, under core.Color) core.Color {
-	alpha := float64(c&0xff) / 255
-	mix := func(shift int) uint32 {
-		return uint32(math.Round(float64(uint8(c>>shift))*alpha + float64(uint8(under>>shift))*(1-alpha)))
+// TestSchemesAreReadable covers what a known scheme's own colors leave too weak for the app's small text: quiet text, links, and what a button of danger says.
+func TestSchemesAreReadable(t *testing.T) {
+	check := func(name string, p core.Palette) {
+		sidebar, _ := p.Color(theme.SidebarRole)
+		faint, _ := p.Color("faint")
+		for on, surface := range map[string]core.Color{"background": p.Background, "sidebar": sidebar} {
+			for what, least := range map[string]struct {
+				color core.Color
+				ratio float64
+			}{"text": {p.Text, 7}, "muted text": {p.TextMuted, readable}, "a link": {p.Accent, readable}, "faint text": {faint, 3.5}} {
+				if got := theme.Contrast(least.color, surface); got < least.ratio {
+					t.Errorf("%s: %s on the %s is %.2f, want %.1f", name, what, on, got, least.ratio)
+				}
+			}
+		}
+		if got := theme.Contrast(p.Danger, p.Background); got < readable {
+			t.Errorf("%s: danger is %.2f, want %.1f", name, got, readable)
+		}
 	}
-	return core.RGB(mix(24)<<16 | mix(16)<<8 | mix(8))
+	for _, s := range theme.SchemeChoices(true) {
+		check(s.Label, theme.DesktopTheme(s.Name).Dark)
+	}
+	for _, s := range theme.SchemeChoices(false) {
+		check(s.Label, theme.WithLight(theme.DesktopTheme(""), s.Name).Light)
+	}
+}
+
+// TestALightSchemeLeavesTheDarkOne covers one choice each for light and dark: a light scheme changes nothing of the dark look, an unknown one changes nothing at all, and a window that asks again gets the same theme and draws nothing anew.
+func TestALightSchemeLeavesTheDarkOne(t *testing.T) {
+	base := theme.DesktopTheme("nord")
+	both := theme.WithLight(base, "gruvbox-light")
+	if both.Dark.Background != base.Dark.Background || both.Light.Background != core.RGB(0xfbf1c7) || base.Light.Background == both.Light.Background {
+		t.Fatalf("Gruvbox Light over Nord has the backgrounds %#x and %#x", both.Light.Background, both.Dark.Background)
+	}
+	if theme.WithLight(base, "gruvbox-light") != both || theme.WithLight(base, "nord") != base || theme.WithLight(base, "") != base {
+		t.Error("the same choice makes another theme")
+	}
 }

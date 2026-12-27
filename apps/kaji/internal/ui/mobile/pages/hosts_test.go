@@ -306,16 +306,18 @@ func TestPhoneThemesFillTwoColumns(t *testing.T) {
 	app, s := startSettings(t, state.SettingsAppearance)
 	_ = s.AppearancePref.Set("dark")
 	app.Settle()
-	picker := app.Find("id:theme-picker").WindowFrame()
-	cards := app.Query("id:theme-picker >> role:button")
-	if len(cards) < 4 || picker.Size.Width < 250 {
-		t.Fatalf("%d cards in %v points", len(cards), picker.Size.Width)
-	}
-	for i, c := range cards {
-		f := c.WindowFrame()
-		at := picker.Origin.X + core.Points(i%2)*(picker.Size.Width+8)/2
-		if want := (picker.Size.Width - 8) / 2; f.Size.Width < want-1 || f.Size.Width > want+1 || f.Origin.X < at-1 || f.Origin.X > at+1 {
-			t.Errorf("%s is %v wide at %v, want %v at %v", c.Props.TestID, f.Size.Width, f.Origin.X, want, at)
+	for _, group := range []string{"theme-modes", "theme-schemes-light", "theme-schemes-dark"} {
+		picker := app.Find("id:" + group).WindowFrame()
+		cards := app.Query("id:" + group + " >> role:button")
+		if len(cards) < 3 || picker.Size.Width < 250 {
+			t.Fatalf("%s: %d cards in %v points", group, len(cards), picker.Size.Width)
+		}
+		for i, c := range cards {
+			f := c.WindowFrame()
+			at := picker.Origin.X + core.Points(i%2)*(picker.Size.Width+8)/2
+			if want := (picker.Size.Width - 8) / 2; f.Size.Width < want-1 || f.Size.Width > want+1 || f.Origin.X < at-1 || f.Origin.X > at+1 {
+				t.Errorf("%s is %v wide at %v, want %v at %v", c.Props.TestID, f.Size.Width, f.Origin.X, want, at)
+			}
 		}
 	}
 	chosen, plain := app.Find("id:theme-choice-dark").Style, app.Find("id:theme-choice-light").Style
