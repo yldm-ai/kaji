@@ -1461,9 +1461,9 @@ editorReplace:
 editorReplaceAll:
   message: 全部替换
 trayShowWindow:
-  message: 显示 Kaji 主窗口
+  message: "显示 {name} 主窗口"
 trayQuit:
-  message: 退出 Kaji
+  message: "退出 {name}"
 profilePickerLabel:
   message: 配置
 questionSubmit:
@@ -5746,7 +5746,7 @@ shellFolderCreated:
 shellClonedInto:
   message: "已克隆到 {path}"
 shellAboutKaji:
-  message: "关于 Kaji"
+  message: "关于 {name}"
 shellAddProject:
   message: "添加项目"
 shellAddSelected:
@@ -5960,7 +5960,7 @@ shellOnboardReviewDraft:
 shellOnboardDefaultAgent:
   message: "默认智能体"
 shellOnboardWelcome:
-  message: "欢迎使用 Kaji"
+  message: "欢迎使用 {name}"
 shellOpen:
   message: "打开"
 shellOpenInNewWindow:
