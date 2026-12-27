@@ -40,6 +40,17 @@ func TestStudioIsOfferedOnMacOSOnly(t *testing.T) {
 			view.Press("id:settings-tools")
 			view.Settle()
 			shows("the list of tools", "id:tool-check-studio")
+			shows("Settings", "id:settings-nav-"+state.SettingsStudio)
+			view.Post(func() { a.OpenSetting("studio.seats") })
+			view.Settle()
+			shows("a link to a setting", "id:settings-page-"+state.SettingsStudio)
+			view.Post(func() { a.CommandOpen.Set(true) })
+			view.WaitFor("id:command-center-palette", 3*time.Second)
+			view.Type("id:command-center-palette >> role:textbox", ",Swarm members")
+			view.Settle()
+			shows("the search in Settings", "id:command-center-palette >> role:option >> text:Swarm members")
+			view.Post(func() { a.CommandOpen.Set(false) })
+			view.Settle()
 
 			mission := protocol.BotItem{ID: "m1", BotID: "lead", Studio: &protocol.StudioMission{}}
 			for what, open := range map[string]func(){

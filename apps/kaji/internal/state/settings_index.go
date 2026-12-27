@@ -304,8 +304,12 @@ func HostSettingID(section, host string) string {
 	return section + ".target-" + host
 }
 
-// HasSetting reports whether this device shows the setting with ID id of SettingsIndex.
+// HasSetting reports whether this device shows id, a section of SettingsSections or a setting of SettingsIndex (tracked).
 func (s *AppState) HasSetting(id string) bool {
+	if id == SettingsStudio || strings.HasPrefix(id, SettingsStudio+".") {
+		// All of it is about the office in Kaji Studio and the work ordered there.
+		return s.OffersStudio()
+	}
 	switch id {
 	case "about.local-update":
 		return s.LocalUpdate != nil
@@ -358,6 +362,9 @@ func (s *AppState) OpenSetting(id string) {
 	s.Scope.Batch(func() {
 		if id != "" {
 			section, setting := ResolveSetting(id)
+			if !core.Untracked(s.Scope, func() bool { return s.HasSetting(section) }) {
+				section, setting = SettingsGeneral, ""
+			}
 			s.SettingsSection.Set(section)
 			s.highlightSetting(setting)
 			if s.Shell != nil {

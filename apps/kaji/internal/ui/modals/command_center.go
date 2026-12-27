@@ -1780,6 +1780,9 @@ func settingItems(cx *core.Scope, has func(id string) bool) []base.CommandItem {
 	sections := make(map[string]where, len(state.SettingsSections))
 	var out []base.CommandItem
 	for _, sec := range state.SettingsSections {
+		if !has(sec.ID) {
+			continue
+		}
 		label, sectionGroup, icon := screens.SettingsSectionInfo(cx, sec)
 		path := label
 		if sectionGroup != "" && sectionGroup != label {

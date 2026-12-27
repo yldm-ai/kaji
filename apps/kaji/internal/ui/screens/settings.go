@@ -1678,6 +1678,9 @@ func settingsColumn(cx *core.Scope, app *state.AppState) core.Node {
 	rows := []core.Node{}
 	var previous state.SettingsGroup
 	for _, sec := range state.SettingsSections {
+		if !app.HasSetting(sec.ID) {
+			continue
+		}
 		v := SettingsSectionViews[sec.ID]
 		if sec.Group != previous && sec.Group != "" {
 			heading := theme.Textf(func() string { return settingsGroupLabel(cx, sec.Group) }, 12, ui.Semibold, colors.Muted)
