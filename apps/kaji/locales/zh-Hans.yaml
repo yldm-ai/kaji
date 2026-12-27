@@ -1952,6 +1952,20 @@ studioAppOffer:
   message: "3D 世界现在是一个独立的应用：Kaji Studio。"
 studioAppPage:
   message: "下载页面"
+studioAppDownload:
+  message: "下载"
+studioAppProgress:
+  message: "{loaded} / {total}"
+studioAppDrag:
+  message: "把 Kaji Studio 拖到“应用程序”里。"
+studioAppOpen:
+  message: "打开 Kaji Studio"
+studioAppNone:
+  message: "这台电脑还没有可用的 Kaji Studio。"
+studioAppFailed:
+  message: "无法获取 Kaji Studio：{reason}"
+studioAppNoInstaller:
+  message: "没有应用能打开这种文件"
 studioPageFailed:
   message: "无法打开 {address}。"
 navStudio:
