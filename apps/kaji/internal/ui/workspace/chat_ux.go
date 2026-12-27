@@ -331,5 +331,5 @@ func documentImage(cx *core.Scope, app *state.AppState, doc string, img textview
 	if remote == "" {
 		rel = chatview.ClassifyDocumentLink(img.Src, doc, root).Path
 	}
-	return reviewdata.LinkedImage(cx, app, img, remote, rel)
+	return reviewdata.LinkedImage(cx, app, img, remote, root, rel)
 }

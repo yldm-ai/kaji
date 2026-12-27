@@ -105,10 +105,13 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 		if !protocol.ValidSecretName(n) || len(v) < protocol.MinSecretValueLen {
 			return
 		}
-		sent := place
+		sent, form := place, editing.GetUntracked()
 		app.SaveSecret(protocol.SecretSetRequest{Scope: opts.Scope, ScopeID: scopeID(), Name: n, Value: v}, func() {
 			if place == sent {
-				closeForm()
+				// The user may have cancelled this form and be typing the next secret.
+				if editing.GetUntracked() == form {
+					closeForm()
+				}
 				reload()
 			}
 		})
