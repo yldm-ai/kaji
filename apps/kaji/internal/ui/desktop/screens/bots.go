@@ -527,7 +527,7 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 	chatPrompt := screens.BotChatDraft(cx, app, bot)
 	pendingNewChat := core.NewSignal(cx, false)
 	workerOpen := core.NewSignal(cx, false)
-	workerPrompt := core.NewSignal(cx, "")
+	workerPrompt := screens.BotWorkerDraft(cx, app)
 	workerProject := core.NewSignal(cx, "")
 
 	cx.Effect(func() {
