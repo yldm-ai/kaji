@@ -21,7 +21,7 @@ import (
 // CacheGrace keeps the cache entries that a build may be using. Go marks an entry as used at most once an hour, so one in use can look an hour old when a build begins with it, which leaves that build another hour. A longer grace does not hold a limit on a busy computer: one had used 47 GB within four hours.
 const CacheGrace = 2 * time.Hour
 
-// BuildCaches returns the build and test caches of this user that exist: that of Go, and that of golangci-lint, which has the same layout.
+// BuildCaches returns the build and test caches of this user that exist: that of Go, also where it was before GOCACHE moved it, and that of golangci-lint, which has the same layout.
 func BuildCaches(ctx context.Context) []string {
 	var dirs []string
 	add := func(dir string) {
@@ -34,7 +34,10 @@ func BuildCaches(ctx context.Context) []string {
 		}
 	}
 	user, _ := os.UserCacheDir()
-	add(goCache(ctx, user))
+	add(goCache(ctx))
+	if user != "" {
+		add(filepath.Join(user, "go-build"))
+	}
 	if dir := os.Getenv("GOLANGCI_LINT_CACHE"); dir != "" {
 		add(dir)
 	} else if user != "" {
@@ -43,7 +46,8 @@ func BuildCaches(ctx context.Context) []string {
 	return dirs
 }
 
-func goCache(ctx context.Context, user string) string {
+// goCache returns where GOCACHE puts the cache, "" when nothing does.
+func goCache(ctx context.Context) string {
 	if dir := os.Getenv("GOCACHE"); dir != "" {
 		return dir
 	}
@@ -53,10 +57,27 @@ func goCache(ctx context.Context, user string) string {
 	if out, err := exec.CommandContext(ctx, "go", "env", "GOCACHE").Output(); err == nil {
 		return strings.TrimSpace(string(out))
 	}
-	if user == "" {
-		return ""
+	return goEnvFile("GOCACHE")
+}
+
+// goEnvFile returns what `go env -w` set for name. A daemon started by the system may not find the go command, while the builds it runs do.
+func goEnvFile(name string) string {
+	path := os.Getenv("GOENV")
+	if path == "" {
+		config, err := os.UserConfigDir()
+		if err != nil {
+			return ""
+		}
+		path = filepath.Join(config, "go", "env")
 	}
-	return filepath.Join(user, "go-build")
+	// GOENV=off is no file either.
+	data, _ := os.ReadFile(path)
+	for line := range strings.Lines(string(data)) {
+		if value, ok := strings.CutPrefix(strings.TrimSpace(line), name+"="); ok {
+			return value
+		}
+	}
+	return ""
 }
 
 // CacheResult is what PruneCache removed, or would remove.

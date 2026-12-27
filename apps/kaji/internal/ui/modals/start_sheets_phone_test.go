@@ -256,7 +256,7 @@ func TestStartSheetsFitNarrowPhone(t *testing.T) {
 		{"replace-draft-dialog", "replace-draft-confirm", func() { st.Chat.PendingReplacement.Set(&state.DraftReplacement{Key: "home"}) }},
 		{"prompt-form-dialog", "prompt-form-submit", func() { st.Prompts.Form.Set(&state.PromptForm{Prompt: prompt}) }},
 		{"prompt-editor-dialog", "prompt-editor-save", func() { st.Prompts.OpenEditor(prompt) }},
-		{"changelog-dialog", "changelog-release-" + changelog.Latest(), func() { sh.ChangelogOpen.Set(true) }},
+		{"changelog-dialog", "changelog-release-" + changelog.Latest() + " >> id:changelog-group-0", func() { sh.ChangelogOpen.Set(true) }},
 		{"pair-device-dialog", "pair-device-copy", func() { st.PairDialogOpen.Set(true) }},
 	} {
 		app.Post(c.open)

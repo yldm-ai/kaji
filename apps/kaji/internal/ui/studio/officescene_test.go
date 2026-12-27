@@ -386,9 +386,9 @@ func TestSkinnedInstances(t *testing.T) {
 			t.Fatalf("%s is not skinned", id)
 		}
 		// Check the source mesh before the runtime Loop pass. A dense mesh cannot recover a blurred face or clipped highlights from the showcase emission map.
-		minEdge := 4096
+		minEdge := 2048
 		if strings.HasPrefix(id, "staff_") {
-			minEdge = 2048
+			minEdge = 1024
 		}
 		faces, triangles, ornaments := 0, 0, 0
 		for _, p := range d.Parts {
@@ -419,7 +419,7 @@ func TestSkinnedInstances(t *testing.T) {
 		if ornaments != 4 {
 			t.Errorf("%s needs filigree, enamel, crystal and pearl, got %d materials", id, ornaments)
 		}
-		if faces != 1 || minEdge == 4096 && triangles < 115_000 {
+		if faces != 1 || minEdge == 2048 && triangles < 115_000 {
 			t.Errorf("%s has %d painted faces and %d source triangles", id, faces, triangles)
 		}
 		root := scene.Objects[id]

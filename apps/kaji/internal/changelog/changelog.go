@@ -17,6 +17,17 @@ type Section struct {
 	Body  string
 }
 
+// Entries counts the list items of the section.
+func (s Section) Entries() int {
+	n := 0
+	for line := range strings.SplitSeq(s.Body, "\n") {
+		if strings.HasPrefix(line, "- ") {
+			n++
+		}
+	}
+	return n
+}
+
 // Release is a "##" heading: its version, the date after it, the markdown before its first section and its sections.
 type Release struct {
 	Version    string

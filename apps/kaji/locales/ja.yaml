@@ -1568,6 +1568,12 @@ voiceStateListening:
   message: 聞き取り中…
 voiceListeningToast:
   message: "聞き取り中…マイクに向かって話してください"
+speechRefused:
+  message: "Kajiにはマイクまたは音声認識の使用が許可されていません。"
+speechNotHeard:
+  message: "何も聞き取れませんでした。"
+speechFailed:
+  message: "音声認識が止まりました。もう一度お試しください。"
 voiceDictationFallback:
   message: "このデバイスでは音声認識を開始できません。「設定 > 音声」で「サーバー（Whisper）」を選ぶか、文字起こしの接続先を設定してください。"
 voiceAudioInvalid:
@@ -2557,6 +2563,8 @@ cleanupKeepSetupRunning:
   message: セットアップを実行中
 cleanupKeepScheduleRunning:
   message: スケジュール実行中
+cleanupKeepPlanned:
+  message: ここで予定されている作業があります
 cleanupKeepSharedWorktree:
   message: 別のワークスペースがこのフォルダを使用中
 cleanupKeepOpenPR:

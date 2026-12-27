@@ -136,6 +136,9 @@ func Open(homeDir string) (*Manager, error) {
 	if err := os.MkdirAll(resolved, 0o700); err != nil {
 		return nil, fmt.Errorf("create home dir: %w", err)
 	}
+	if err := recoverSwap(resolved); err != nil {
+		return nil, err
+	}
 	m := &Manager{
 		homeDir: resolved,
 		cfgPath: filepath.Join(resolved, "config.yaml"),
