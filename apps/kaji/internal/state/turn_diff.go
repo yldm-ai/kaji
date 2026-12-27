@@ -400,7 +400,7 @@ func (d *DiffReviewState) OpenTurn(turnID string) {
 	d.app.DiffMode.Set(protocol.DiffModeTurn)
 	d.app.SelectedDiffPath.Set("")
 	if d.app.SplitPane.GetUntracked() != PaneDiff {
-		d.app.ActivePane.Set(PaneDiff)
+		d.app.ShowPane(PaneDiff)
 	}
 }
 

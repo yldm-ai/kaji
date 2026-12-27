@@ -1,0 +1,34 @@
+# Agent Note: Kaji Desktop is laid out as an editor
+
+Status: implemented
+
+## Problem
+
+[Kaji Desktop and Kaji Studio are two apps](2026-12-26-the-phone-is-a-project-of-its-own.md), but Kaji Desktop showed the console of Studio's desk as it was: the round stripe of stations, the constellation in Settings, the world's colours, and each tool in the place of the conversation. People who come from an editor look for their projects at the left, the conversation in the middle, files and diffs beside it and a terminal below. Studio must stay as it is.
+
+## Decision
+
+Kaji Desktop arranges the pages it shares with Studio in a window of its own.
+
+- **`desktop.standalone` lays out the window and `desktop.Console` lays out Studio's desk.** Both fill themselves with the same `pages`, so a fix to a pane reaches both. Kaji Desktop has a title bar in the row of the window's own buttons, with the sidebar, the history, the command center and the switches of the review, the terminal and the files.
+- **State asks for a pane, the client decides its place.** `AppState.ShowPane` replaces setting `ActivePane` to a tool. Studio shows the tool in the place of the conversation, as before. In Kaji Desktop it opens in the split beside the conversation, with a tab for each open tool, and terminals open in the dock below. A layout that Studio saved with a tool in the conversation's place is moved beside it when Kaji Desktop restores it.
+- **The root says which client it is, not a boot option.** `desktop.Root` calls `AppState.UseWorkbench` when it has no Studio layout, before anything shows. Further windows and tests that build a `Root` get the right layout without passing it on.
+- **Shared pages ask `AppState.Workbench` where the world shows through them.** Settings list their pages at the left, headers and toolbars are flat, and Home, the fleet, the bots and the first run have no artwork. The colours are NSGo's neutral ones unless the user chose a variant.
+- **A window is at least 864 points wide**: the sidebar, the rail of tools and 280 points for each side of a split. Studio keeps 600.
+
+## Alternatives considered
+
+- **Restyle `Console` for both**: one layout to maintain. Studio's desk would change too, and a tool could still take the place of the conversation.
+- **A setting that switches the layout**: every user of either app would have to find it, and both layouts would have to work in both windows.
+- **Copies of the pages for Kaji Desktop**: no question for `Workbench` in shared code. Every fix to a pane or to Settings would then be made twice.
+- **Keep the 600 points of Studio**: a narrower window. With a file open the send button lay over the message box.
+
+## Consequences
+
+- Code that opens a tool must call `ShowPane`. Setting `ActivePane` to a tool puts it in the place of the conversation in Kaji Desktop too.
+- Both clients share the stored layout of a workspace, and each shows it in its own way.
+- The office stays reachable from the sidebar, which starts Kaji Studio. A link to the office in Kaji Desktop leaves its page as it is.
+
+## Verification
+
+`TestWorkbenchOpensToolsBesideTheConversation` and `TestStudioShowsToolsInTheConversationsPlace` cover where a pane goes. The scenarios `TestKajiDesktopWorkbench`, `TestKajiDesktopHasNoWorld`, `TestKajiDesktopNarrowWindow` and `TestKajiDesktopLight` start the root of Kaji Desktop on a daemon and measure where the panes lie. The other desktop scenarios run in Studio's window and keep that unchanged.

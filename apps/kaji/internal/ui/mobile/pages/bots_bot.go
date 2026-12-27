@@ -31,7 +31,7 @@ func botPhonePage(cx *core.Scope, app *state.AppState, bot func() protocol.Bot, 
 		botPhoneTabs(cx, app, bot),
 		tab(state.BotTabHome, func(cx *core.Scope) core.Node { return botPhoneHome(cx, app, bot, confirms) }),
 		tab(state.BotTabItems, func(cx *core.Scope) core.Node { return botPhoneItems(cx, app) }),
-		tab(state.BotTabMemory, func(cx *core.Scope) core.Node { return botPhoneMemory(cx, app) }),
+		tab(state.BotTabMemory, func(cx *core.Scope) core.Node { return botPhoneMemory(cx, app, bot) }),
 		tab(state.BotTabAccess, func(cx *core.Scope) core.Node { return botPhoneAccess(cx, app) }),
 		botWorkerSheet(cx, app, confirms.Worker),
 	}}
@@ -302,9 +302,7 @@ func botWorkerSheet(cx *core.Scope, app *state.AppState, open *core.Signal[bool]
 			if b == nil {
 				return
 			}
-			app.Bots.SpawnWorker(protocol.BotWorkerSpawnRequest{BotID: b.ID, ProjectID: project.GetUntracked(), Prompt: strings.TrimSpace(prompt.GetUntracked())})
-			prompt.Set("")
-			open.Set(false)
+			app.Bots.SpawnWorker(protocol.BotWorkerSpawnRequest{BotID: b.ID, ProjectID: project.GetUntracked(), Prompt: strings.TrimSpace(prompt.GetUntracked())}, reopen(open, screens.TakeDraft(prompt)))
 		}},
 	)}}
 }
