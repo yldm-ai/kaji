@@ -5,6 +5,7 @@ package settings
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -14,10 +15,20 @@ import (
 
 // AgentAccount: a second account of Claude Code is added from its settings, which then open on the new account, with its folder and how to sign in to it. Removing it leaves the folder. Kaji's own agent gets another model service the same way, whose form starts empty.
 func AgentAccount(t *testing.T) {
-	home := t.TempDir()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires POSIX executables")
+	}
+	home, bin := t.TempDir(), t.TempDir()
+	// The first account has a sign-in of its own, which has to make way for the one of the second.
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\necho '2.1.358 (Claude Code)'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	t.Setenv("HOME", home)
+	path := bin + ":" + os.Getenv("PATH")
+	t.Setenv("PATH", path)
 	d := fixture.StartTestDaemon(t)
+	t.Setenv("PATH", path)
 	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true, InitialAppearance: "light"})
 	fixture.OpenSettingsSection(app, "providers")
 	app.WaitFor("id:provider-detail-claude", 5*time.Second)
@@ -31,6 +42,7 @@ func AgentAccount(t *testing.T) {
 
 	app.Press("id:provider-detail-claude")
 	app.WaitFor("id:agent-account-name", 5*time.Second)
+	app.WaitFor("id:provider-detail-dialog >> text:claude auth login", 5*time.Second)
 	if app.Enabled("id:agent-account-add") {
 		t.Fatal("an account without a name can be added")
 	}
