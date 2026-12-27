@@ -115,7 +115,7 @@ func PluginChats(t *testing.T) {
 	app.WaitFor("id:schedule-edit-"+sc.ID, 10*time.Second)
 	app.Press("id:schedule-edit-" + sc.ID)
 	app.WaitFor("id:sched-deliver-to", 10*time.Second)
-	pickSelectOption(t, app, "sched-deliver-to", "Ann (QQ Bridge, Helper)")
+	pickSelectOption(t, app, "sched-deliver-to", "Team (QQ Bridge, Helper)")
 	app.Settle()
 	app.Screenshot("plugin-chats/schedule")
 	app.Press("id:sched-create-submit")
