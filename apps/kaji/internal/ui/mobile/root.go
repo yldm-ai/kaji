@@ -9,6 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/approot"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -69,8 +70,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			screens.RemoteDesktopView(cx, app),
 			screens.CloudflareView(cx, app),
 			shortcuts.Bindings(app, run),
-			// Toasts stay above the tab bar. The system's back closes one before it leaves the page: https://github.com/nsgo-dev/nsgo/issues/5393
-			ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Inset: 64, Polite: true},
+			phone.Toasts(app),
 		}}},
 	}
 }

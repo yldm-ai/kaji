@@ -152,6 +152,22 @@ func writeRollout(t *testing.T, body string) {
 	}
 }
 
+// Codex can write a folder on Windows with the prefix \\?\, which is still the workspace's folder.
+func TestCodexSessionsOfAWindowsFolder(t *testing.T) {
+	for written, folder := range map[string]string{
+		`\\\\?\\C:\\work\\demo`:           `C:\work\demo`,
+		`\\\\?\\UNC\\server\\share\\demo`: `\\server\share\demo`,
+		`C:\\work\\demo`:                  `C:\work\demo`,
+		`/work/demo`:                      `/work/demo`,
+	} {
+		writeRollout(t, `{"type":"session_meta","payload":{"id":"`+codexTestThread+`","cwd":"`+written+`"}}`+"\n")
+		list, err := NewCodexProvider(protocol.ProviderUserConf{}).ListProviderSessions(t.Context(), folder)
+		if err != nil || len(list) != 1 || list[0].Cwd != folder {
+			t.Errorf("sessions of %s: %+v, %v", folder, list, err)
+		}
+	}
+}
+
 // Codex knows a session by its thread id, which its file name only ends with.
 func TestCodexSessionsAreListedByThread(t *testing.T) {
 	writeRollout(t, `{"type":"session_meta","payload":{"id":"`+codexTestThread+`","cwd":"/w"}}

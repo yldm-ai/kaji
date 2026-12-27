@@ -48,6 +48,20 @@ func TestRequestCardShortCommand(t *testing.T) {
 	}
 }
 
+// With large text the longer of two labels takes two lines, and both buttons are as high.
+func TestRequestCardButtonsAreEquallyHigh(t *testing.T) {
+	app, _ := startCard(t, InDeck, askToRun("go test ./..."))
+	app.SetEnvironment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, FontScale: 2})
+	app.Settle()
+	deny, allow := app.Find("id:request-deny").WindowFrame(), app.Find("id:request-allow").WindowFrame()
+	if allow.Size.Height <= 60 {
+		t.Fatalf("the label takes one line at %v, so this shows nothing", allow)
+	}
+	if deny.Size.Height != allow.Size.Height {
+		t.Errorf("Deny is %v high and Allow %v", deny.Size.Height, allow.Size.Height)
+	}
+}
+
 func TestRequestCardLongCommandIsNeverAllowedUnseen(t *testing.T) {
 	long := strings.Repeat("echo one two three four five six seven\n", 14) + "rm -rf build"
 	for _, place := range []RequestPlace{InDeck, InDock} {

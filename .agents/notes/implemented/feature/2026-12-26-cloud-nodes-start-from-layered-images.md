@@ -15,6 +15,7 @@ A cloud node on plain Ubuntu has no agent CLI, no EveryAPI and no compiler, so p
 - **No image ID is in the source.** The default is a name, `kaji-<layer>-<arch>`: a family at Google Cloud, the newest image with the tag `kaji-image` in the node's region at AWS. `cloud.<provider>.images` replaces it, for one region with a key such as `go@ap-northeast-1`.
 - **A missing image of Kaji's own layers means plain Ubuntu plus the script.** A configured image that is missing refuses the quote, as before, because only the user knows what was in it.
 - **Each node has an EveryAPI token of its own.** The daemon creates `kaji-node-<id>` with the everyapi CLI of its computer, limited to a quota (50 USD unless `everyapi_quota_usd` says otherwise), to the node's address and to 90 days. It goes over SSH once, after the first boot, and is revoked before the machine is destroyed. The node gets the relay key and not the account's access token, so it can use models and cannot manage the account.
+- **At AWS the workflow signs in with a role from `images/aws-role.yaml`.** Someone who may manage IAM deploys this CloudFormation template once and puts the ARN into the variable `KAJI_IMAGES_AWS_ROLE`; without it the workflow skips AWS and still succeeds. Only `main` of this repository may take the role, by the subject with numeric IDs that GitHub sends for it. The role starts only the machine types of `build.sh`, and stops, tags or deletes only what carries a name of `kaji.pkr.hcl`, since other machines can run in the account. A new machine type, name or region therefore changes the template too.
 - **`seal` ends every image build.** It removes the keys, history and identity of the building machine, and fails the build when a home folder has a file in which one of the tools keeps credentials.
 
 ## Alternatives considered
@@ -26,6 +27,8 @@ A cloud node on plain Ubuntu has no agent CLI, no EveryAPI and no compiler, so p
 - **Node.js in the base, for the npm packages of the agents**: it is the documented way to install them. The packages contain native programs, which run without it, and a project would find a Node.js that it did not ask for.
 - **Copying the account's EveryAPI sign-in to the nodes**: nothing to create or revoke. A leaked one opens the whole account and cannot be ended for one node.
 - **The token in the user data**: no further connection is needed. Programs on the machine can read the user data at any time, and the provider keeps it.
+- **The permissions that Packer's documentation lists, for the image role**: known to be enough. They allow terminating every machine and deleting every image of the account.
+- **An access key as a repository secret**: no identity provider to set up. It never expires, and every workflow of the repository could read it.
 
 ## Consequences
 
@@ -42,4 +45,5 @@ A cloud node on plain Ubuntu has no agent CLI, no EveryAPI and no compiler, so p
 - `packages/daemon/cloud/images/build_test.sh` runs `build.sh` against a cloud that exists only in the test.
 - In fresh Ubuntu 24.04 containers, `provision.sh` installed every layer for amd64, and base, Go, Node, Rust and Python for arm64. A new account on the sealed base and Go layers built the CLI with `GOFLAGS=-p=2`, and the daemon of that build reported `everyapi-claude`, `everyapi-codex` and `everyapi-antigravity` as ready, which means installed and not signed in. The installation without an image, as a user with sudo, was run for Rust.
 - `packer validate` accepts the template for both clouds.
-- Not run: a build or a node at a real cloud, and a real token with its limit to an address.
+- `cfn-lint` accepts `aws-role.yaml`. Its permissions follow the calls in the source of the Packer plugin and have not been used at AWS.
+- Not run: a build at AWS, a node at a real cloud, and a real token with its limit to an address.

@@ -42,7 +42,7 @@ Without a rollout, a merge reaches standalone daemons only as a signed release: 
 - What the `github` target publishes is visible to everyone who sees the repository, and GitHub tells those who watch its releases; `rollout.github.repo` puts development builds elsewhere.
 - A rolled-out build is a development build unless it was published as a release, so auto-update is off on that node, and `kaji cluster rollback` does not offer its predecessor. The node follows the rollout until someone installs a release.
 - A service binary from before this change does not know the `kaji-rollout` selection. After a restart it runs its release until the watch rolls the build in again, within 5 minutes.
-- Desktop apps, Windows daemons and hosts without SSH are not covered.
+- Desktop apps and hosts without SSH are not covered.
 
 ## Verification
 

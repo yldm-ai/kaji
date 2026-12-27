@@ -1114,7 +1114,7 @@ func (c *CodexProvider) ListProviderSessions(ctx context.Context, cwd string) ([
 			return nil
 		}
 		sid := codexThreadID(strings.TrimSuffix(d.Name(), ".jsonl"))
-		sessCwd := readCodexSessionCwd(path)
+		sessCwd := withoutExtendedPrefix(readCodexSessionCwd(path))
 		if cwd != "" && sessCwd != "" && filepath.Clean(sessCwd) != filepath.Clean(cwd) {
 			return nil
 		}
@@ -1134,6 +1134,14 @@ func (c *CodexProvider) ListProviderSessions(ctx context.Context, cwd string) ([
 		out = out[:30]
 	}
 	return out, nil
+}
+
+// withoutExtendedPrefix drops the prefix \\?\ with which Codex can write a folder on Windows, so that it is the same folder as the workspace's.
+func withoutExtendedPrefix(dir string) string {
+	if share, ok := strings.CutPrefix(dir, `\\?\UNC\`); ok {
+		return `\\` + share
+	}
+	return strings.TrimPrefix(dir, `\\?\`)
 }
 
 func readCodexSessionCwd(path string) string {

@@ -96,9 +96,6 @@ func BuildPlatforms(ctx context.Context, repo, rev, out string, o PlatformBuild)
 				return fmt.Errorf("%q is not a platform such as linux/amd64", platform)
 			}
 			path := filepath.Join(out, goos+"-"+arch, "kaji-cli")
-			if goos == "windows" {
-				path += ".exe"
-			}
 			if _, err := runIn(ctx, src, append(env[:len(env):len(env)], "GOOS="+goos, "GOARCH="+arch), "go", "build", limit, "-buildvcs=false", "-trimpath", "-ldflags", ld, "-o", path, "./apps/cli"); err != nil {
 				return fmt.Errorf("build for %s: %w", platform, err)
 			}

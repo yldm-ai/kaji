@@ -20,7 +20,7 @@ const (
 // RolloutTargets lists every rollout target.
 var RolloutTargets = []string{RolloutSSH, RolloutR2, RolloutGitHub, RolloutRelease}
 
-// RolloutPlatforms are the platforms `kaji rollout` can build the CLI for. Windows is none of them: no host with Windows takes a build, and the Windows CLI of a release belongs to the Windows app, which only CI builds.
+// RolloutPlatforms are the platforms `kaji rollout` can build the CLI for.
 var RolloutPlatforms = []string{"darwin/arm64", "darwin/amd64", "linux/amd64", "linux/arm64"}
 
 // RolloutConfig says what `kaji rollout` builds and where it puts it. It holds no credentials.

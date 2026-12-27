@@ -116,6 +116,33 @@ func TestDottedConfigEdits(t *testing.T) {
 	}
 }
 
+// The config.yaml of an installation from before garbage collection has no gc section, which does not switch it off.
+func TestUnsetSettingsHaveTheirDefaults(t *testing.T) {
+	home := t.TempDir()
+	mgr, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.UnsetConfigValue("gc"); err != nil {
+		t.Fatal(err)
+	}
+	if mgr, err = Open(home); err != nil {
+		t.Fatal(err)
+	}
+	if got := mgr.Config().GC; got != protocol.DefaultGCConfig() || !got.Auto || got.BuildCacheMaxGB == 0 {
+		t.Fatalf("gc = %+v", got)
+	}
+	if v, ok, err := mgr.GetConfigValue("gc"); err != nil || ok {
+		t.Fatalf("gc is set to %v, %v", v, err)
+	}
+	if v, ok, err := mgr.DefaultConfigValue("gc.auto"); err != nil || !ok || v != true {
+		t.Fatalf("default of gc.auto = %v, %v, %v", v, ok, err)
+	}
+	if v, ok, err := mgr.DefaultConfigValue("gc.no_such_setting"); err != nil || ok {
+		t.Fatalf("default of an unknown setting = %v, %v", v, err)
+	}
+}
+
 func TestConfigRedaction(t *testing.T) {
 	if !IsSensitiveKey("password_hash") || !IsSensitiveKey("speech.api_key") || IsSensitiveKey("listen_addr") {
 		t.Fatal("sensitive key detection is wrong")
