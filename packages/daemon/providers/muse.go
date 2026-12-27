@@ -1003,9 +1003,10 @@ func (t *museTurn) question(q msp.Question) {
 		}
 		qr.Questions = append(qr.Questions, qi)
 	}
+	qr.Questions = answeredApart(qr.Questions)
 	ans, err := t.req.AskQuestion(t.ctx, qr)
 	if err != nil || !ans.Approved {
-		reason := ans.Feedback
+		reason := declinedAnswer(ans)
 		if err != nil {
 			reason = err.Error()
 		}

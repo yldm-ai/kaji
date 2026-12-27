@@ -4,6 +4,8 @@ package providers
 
 import (
 	"context"
+	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -379,10 +381,50 @@ func TestSessionTitlesStayReadable(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"type":"user","cwd":"/w","message":{"role":"user","content":"`+prompt+`"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, title := readClaudeSessionMeta(path); title != want {
+	if _, title, _ := readClaudeSessionMeta(path); title != want {
 		t.Errorf("claude title = %q", title)
 	}
 	if _, title := readPiSessionMeta(path); title != want {
 		t.Errorf("pi title = %q", title)
+	}
+}
+
+type mcpSink struct {
+	*recordingSink
+	failed map[string]string
+}
+
+func (s *mcpSink) OnSessionInfo(info SessionInfo) { maps.Copy(s.failed, info.McpFailed) }
+
+// Only the servers Kaji gave the agent count: what is wrong with the agent's own ones is the agent's to say.
+func TestAgentsTellWhichMcpServersFailed(t *testing.T) {
+	servers := map[string]protocol.McpServerConfig{"docs": {Type: "stdio", Command: "docs"}, "wiki": {Type: "http", URL: "https://example.com"}, "good": {Type: "stdio", Command: "good"}}
+	codex := NewCodexProvider(protocol.ProviderUserConf{BinaryPath: exitAfter(t, []string{
+		`{"jsonrpc":"2.0","id":"1","result":{}}`,
+		`{"method":"mcpServer/startupStatus/updated","params":{"name":"docs","status":"failed","error":"no such file"}}
+{"method":"mcpServer/startupStatus/updated","params":{"threadId":"th","name":"good","status":"ready"}}
+{"method":"mcpServer/startupStatus/updated","params":{"threadId":"th","name":"theirs","status":"failed","error":"offline"}}
+{"jsonrpc":"2.0","id":"2","result":{"thread":{"id":"th"}}}`,
+		`{"jsonrpc":"2.0","id":"3","result":{"turn":{"id":"tu"}}}
+{"method":"turn/completed","params":{"threadId":"th","turn":{"id":"tu","status":"completed"}}}`,
+	}, "", 0)})
+	sink := &mcpSink{newRecordingSink(), map[string]string{}}
+	if _, err := codex.RunTurn(t.Context(), TurnRequest{SessionID: "a", Cwd: t.TempDir(), Prompt: "hi", McpServers: servers}, sink); err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(sink.failed, map[string]string{"docs": "no such file"}) {
+		t.Errorf("Codex: %v", sink.failed)
+	}
+
+	sink = &mcpSink{newRecordingSink(), map[string]string{}}
+	s := &claudeSession{}
+	s.turn = &claudeTurn{sink: sink, req: TurnRequest{McpServers: servers}}
+	var ev map[string]any
+	if err := json.Unmarshal([]byte(`{"type":"system","subtype":"init","mcp_servers":[{"name":"docs","status":"failed"},{"name":"wiki","status":"needs-auth"},{"name":"good","status":"connected"},{"name":"theirs","status":"failed"}]}`), &ev); err != nil {
+		t.Fatal(err)
+	}
+	s.handleSystem(ev)
+	if len(sink.failed) != 2 || sink.failed["docs"] == "" || !strings.Contains(sink.failed["wiki"], "kaji mcp login") {
+		t.Errorf("Claude Code: %v", sink.failed)
 	}
 }

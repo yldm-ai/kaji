@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 
 	"mvdan.cc/sh/v3/syntax"
 )
@@ -29,10 +30,138 @@ const (
 type shellSlot struct {
 	at        int
 	name      string
+	envPrefix string
+	renderRef string
+	prefix    string
 	part      *templatePart
-	value     string
 	place     shellPlace
 	delimiter string
+}
+
+type compiledShellTemplate struct {
+	passthrough      bool
+	hasQuotedHeredoc bool
+	hasDynamicCheck  bool // true if any slot is placeName, placeArithmetic, or placeQuotedHeredoc
+	staticRendered   string
+	tail             string
+	slots            []shellSlot
+	envCount         int
+}
+
+var (
+	shellTplCacheMu sync.RWMutex
+	shellTplCache   = make(map[string]*compiledShellTemplate)
+)
+
+func getCompiledShellTemplate(command string) (*compiledShellTemplate, error) {
+	shellTplCacheMu.RLock()
+	st, ok := shellTplCache[command]
+	shellTplCacheMu.RUnlock()
+	if ok {
+		return st, nil
+	}
+
+	ct := getCompiledTemplate(command)
+	if len(ct.parts) == 0 {
+		st = &compiledShellTemplate{passthrough: true}
+		shellTplCacheMu.Lock()
+		if len(shellTplCache) >= maxCompiledCacheEntries {
+			clear(shellTplCache)
+		}
+		shellTplCache[command] = st
+		shellTplCacheMu.Unlock()
+		return st, nil
+	}
+
+	var script strings.Builder
+	script.Grow(len(command) + len(ct.parts)*16)
+	slots := make([]shellSlot, 0, len(ct.parts)/2+1)
+	for i := range ct.parts {
+		p := &ct.parts[i]
+		if !p.isExpr {
+			script.WriteString(p.literal)
+			continue
+		}
+		name := shellVarPrefix + strconv.Itoa(len(slots)+1)
+		slots = append(slots, shellSlot{
+			at:        script.Len(),
+			name:      name,
+			envPrefix: name + "=",
+			part:      p,
+		})
+		script.WriteString(name)
+	}
+	src := script.String()
+	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(src), "")
+	if err != nil {
+		return nil, fmt.Errorf("the command of the step cannot be read: %w", err)
+	}
+	placeSlots(file, slots)
+
+	st = &compiledShellTemplate{slots: slots}
+	var out strings.Builder
+	last := 0
+	for i := range slots {
+		s := &slots[i]
+		s.prefix = src[last:s.at]
+		last = s.at + len(s.name)
+		ref := "${" + s.name + "}"
+		switch s.place {
+		case placeName:
+			st.hasDynamicCheck = true
+		case placeArithmetic:
+			st.hasDynamicCheck = true
+			s.renderRef = ref
+			st.envCount++
+		case placeQuotedHeredoc:
+			st.hasQuotedHeredoc = true
+			st.hasDynamicCheck = true
+		case placeSingle:
+			s.renderRef = `'"` + ref + `"'`
+			st.envCount++
+		case placeDollarSingle:
+			s.renderRef = `'"` + ref + `"$'`
+			st.envCount++
+		case placeDouble:
+			s.renderRef = ref
+			st.envCount++
+		default:
+			if strings.Contains(s.part.rawKey, "webhook") {
+				s.renderRef = `"` + ref + `"`
+			} else {
+				s.renderRef = ref
+			}
+			st.envCount++
+		}
+	}
+	st.tail = src[last:]
+	if !st.hasQuotedHeredoc {
+		out.Grow(len(src) + len(slots)*8)
+		for i := range slots {
+			out.WriteString(slots[i].prefix)
+			out.WriteString(slots[i].renderRef)
+		}
+		out.WriteString(st.tail)
+		st.staticRendered = out.String()
+	}
+
+	shellTplCacheMu.Lock()
+	if len(shellTplCache) >= maxCompiledCacheEntries {
+		clear(shellTplCache)
+	}
+	shellTplCache[command] = st
+	shellTplCacheMu.Unlock()
+	return st, nil
+}
+
+func evalShellSlotValue(p *templatePart, c *evalContext, buf *strings.Builder) string {
+	buf.Reset()
+	p.write(buf, c)
+	v := buf.String()
+	if strings.IndexByte(v, 0) >= 0 {
+		v = strings.ReplaceAll(v, "\x00", "")
+	}
+	return v
 }
 
 // renderShell makes the command of a shell step. The value of a template may come from outside, so it never becomes text of the command: the command names an environment variable in its place and env sets it. Quotes around a template keep their meaning, and a value without quotes is still split into words, except for one of a webhook, which stays one argument.
@@ -40,80 +169,99 @@ func renderShell(command string, c *evalContext) (rendered string, env []string,
 	if !strings.Contains(command, "{{") {
 		return command, nil, nil
 	}
-	ct := getCompiledTemplate(command)
-	if len(ct.parts) == 0 {
+	st, err := getCompiledShellTemplate(command)
+	if err != nil {
+		return "", nil, err
+	}
+	if st.passthrough {
 		return command, nil, nil
 	}
-	var script strings.Builder
-	var slots []shellSlot
-	for i := range ct.parts {
-		p := &ct.parts[i]
-		if !p.isExpr {
-			script.WriteString(p.literal)
-			continue
+
+	var valBuf strings.Builder
+	if !st.hasDynamicCheck {
+		if st.envCount > 0 {
+			env = make([]string, st.envCount)
+			for i := range st.slots {
+				s := &st.slots[i]
+				val := evalShellSlotValue(s.part, c, &valBuf)
+				env[i] = s.envPrefix + val
+			}
 		}
-		var value strings.Builder
-		p.write(&value, c)
-		s := shellSlot{at: script.Len(), name: shellVarPrefix + strconv.Itoa(len(slots)+1), part: p, value: strings.ReplaceAll(value.String(), "\x00", "")}
-		script.WriteString(s.name)
-		slots = append(slots, s)
+		return st.staticRendered, env, nil
 	}
-	src := script.String()
-	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(src), "")
-	if err != nil {
-		return "", nil, fmt.Errorf("the command of the step cannot be read: %w", err)
+
+	if st.envCount > 0 {
+		env = make([]string, 0, st.envCount)
 	}
-	placeSlots(file, slots)
+	if !st.hasQuotedHeredoc {
+		for i := range st.slots {
+			s := &st.slots[i]
+			switch s.place {
+			case placeName:
+				return "", nil, fmt.Errorf("{{%s}} stands where the shell needs a name; use it as a word of the command", s.part.rawKey)
+			case placeArithmetic:
+				val := evalShellSlotValue(s.part, c, &valBuf)
+				// The shell evaluates what a variable holds here once more.
+				if n := strings.TrimSpace(val); n != "" {
+					if _, err := strconv.ParseInt(n, 10, 64); err != nil {
+						return "", nil, fmt.Errorf("{{%s}} stands in a calculation but is not a whole number", s.part.rawKey)
+					}
+				}
+				env = append(env, s.envPrefix+val)
+			default:
+				val := evalShellSlotValue(s.part, c, &valBuf)
+				env = append(env, s.envPrefix+val)
+			}
+		}
+		return st.staticRendered, env, nil
+	}
 
 	var out strings.Builder
-	last := 0
-	for _, s := range slots {
-		out.WriteString(src[last:s.at])
-		last = s.at + len(s.name)
-		ref := "${" + s.name + "}"
+	out.Grow(len(command) + len(st.slots)*16)
+	for i := range st.slots {
+		s := &st.slots[i]
+		out.WriteString(s.prefix)
 		switch s.place {
 		case placeName:
 			return "", nil, fmt.Errorf("{{%s}} stands where the shell needs a name; use it as a word of the command", s.part.rawKey)
 		case placeArithmetic:
-			// The shell evaluates what a variable holds here once more.
-			if n := strings.TrimSpace(s.value); n != "" {
+			val := evalShellSlotValue(s.part, c, &valBuf)
+			if n := strings.TrimSpace(val); n != "" {
 				if _, err := strconv.ParseInt(n, 10, 64); err != nil {
 					return "", nil, fmt.Errorf("{{%s}} stands in a calculation but is not a whole number", s.part.rawKey)
 				}
 			}
-			out.WriteString(ref)
+			out.WriteString(s.renderRef)
+			env = append(env, s.envPrefix+val)
 		case placeQuotedHeredoc:
+			val := evalShellSlotValue(s.part, c, &valBuf)
 			// Nothing is expanded here, so the value itself has to stand here. It is text for the command, unless it ends the text.
-			for line := range strings.Lines(s.value) {
+			for line := range strings.Lines(val) {
 				if strings.TrimSpace(line) == s.delimiter {
 					return "", nil, fmt.Errorf("the value of {{%s}} has the line %q, which ends the text it stands in", s.part.rawKey, s.delimiter)
 				}
 			}
-			out.WriteString(s.value)
-			continue
-		case placeSingle:
-			out.WriteString(`'"` + ref + `"'`)
-		case placeDollarSingle:
-			out.WriteString(`'"` + ref + `"$'`)
-		case placeDouble:
-			out.WriteString(ref)
+			out.WriteString(val)
 		default:
-			if strings.Contains(s.part.rawKey, "webhook") {
-				ref = `"` + ref + `"`
-			}
-			out.WriteString(ref)
+			val := evalShellSlotValue(s.part, c, &valBuf)
+			out.WriteString(s.renderRef)
+			env = append(env, s.envPrefix+val)
 		}
-		env = append(env, s.name+"="+s.value)
 	}
-	out.WriteString(src[last:])
+	out.WriteString(st.tail)
 	return out.String(), env, nil
 }
 
 // placeSlots finds the innermost part of the command around each slot.
 func placeSlots(file *syntax.File, slots []shellSlot) {
 	set := func(from, to syntax.Pos, place shellPlace, delimiter string) {
+		lo, hi := int(from.Offset()), int(to.Offset())
 		for i := range slots {
-			if s := &slots[i]; int(from.Offset()) <= s.at && s.at < int(to.Offset()) {
+			s := &slots[i]
+			if s.at >= hi {
+				break
+			}
+			if lo <= s.at {
 				// Quotes do not keep the shell from evaluating what stands in a calculation.
 				if s.place == placeArithmetic && (place == placeSingle || place == placeDollarSingle || place == placeDouble) {
 					continue
@@ -154,10 +302,11 @@ func placeSlots(file *syntax.File, slots []shellSlot) {
 				set(n.Index.Pos(), n.Index.End(), placeArithmetic, "")
 			}
 			if n.Slice != nil {
-				for _, x := range []syntax.ArithmExpr{n.Slice.Offset, n.Slice.Length} {
-					if x != nil {
-						set(x.Pos(), x.End(), placeArithmetic, "")
-					}
+				if x := n.Slice.Offset; x != nil {
+					set(x.Pos(), x.End(), placeArithmetic, "")
+				}
+				if x := n.Slice.Length; x != nil {
+					set(x.Pos(), x.End(), placeArithmetic, "")
 				}
 			}
 		case *syntax.Assign:

@@ -101,7 +101,7 @@ jobs:
           apps=(*-macos_arm64/*.app)
           [[ ${#apps[@]} == 1 ]]
           codesign --verify --deep --strict --verbose=2 "${apps[0]}"
-          [[ $(plutil -extract CFBundleIdentifier raw "${apps[0]}/Contents/Info.plist") == dev.yldm.kaji.studio ]]
+          [[ $(plutil -extract CFBundleIdentifier raw "${apps[0]}/Contents/Info.plist") == ai.yldm.kaji.studio ]]
           cd releases
           installers=(*-macos-arm64.dmg)
           [[ ${#installers[@]} == 1 ]]

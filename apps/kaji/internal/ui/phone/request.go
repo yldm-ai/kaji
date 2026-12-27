@@ -68,7 +68,7 @@ func RequestKind(cx *core.Scope, req state.ControlRequest) string {
 		case p.FilePath != "" && editsFiles(p.ToolName):
 			return locales.PhoneAsksEdit(cx)
 		}
-		return locales.PhoneAsksUse(cx, p.ToolName)
+		return locales.PhoneAsksUse(cx, protocol.ToolLabel(p.ToolName))
 	case state.ControlPlan:
 		return locales.PhoneAsksPlan(cx)
 	case state.ControlAccept:
@@ -155,7 +155,7 @@ func permissionText(p protocol.SessionPermissionRequest) (text string, mono bool
 		return t, false
 	}
 	if t := strings.TrimSpace(p.Title); t != "" {
-		return t, false
+		return protocol.ToolLabel(t), false
 	}
 	return "", false
 }
@@ -493,13 +493,13 @@ func (c *requestCard) always(cx *core.Scope, allow func(func() bool) func()) []c
 		}
 	}
 	tool := func() bool { return c.App.DecidePermission(card, protocol.PermissionAllowAlways, "") }
-	ask := func() string { return locales.PhoneAlwaysAllowAsk(cx, p.ToolName) }
-	scope := func() string { return locales.PhoneAlwaysAllowScope(cx, p.ToolName) }
+	ask := func() string { return locales.PhoneAlwaysAllowAsk(cx, protocol.ToolLabel(p.ToolName)) }
+	scope := func() string { return locales.PhoneAlwaysAllowScope(cx, protocol.ToolLabel(p.ToolName)) }
 	if len(p.AlwaysRules) == 0 {
 		if p.ToolName == "" {
 			return nil
 		}
-		return []core.Node{button(c.TestID+"-always", func() string { return locales.PhoneAlwaysAllow(cx, p.ToolName) }, ask, scope, tool)}
+		return []core.Node{button(c.TestID+"-always", func() string { return locales.PhoneAlwaysAllow(cx, protocol.ToolLabel(p.ToolName)) }, ask, scope, tool)}
 	}
 	command := protocol.PermissionRulesText(p.AlwaysRules)
 	only := func() bool { return c.App.AlwaysAllowCard(card) }
@@ -510,7 +510,7 @@ func (c *requestCard) always(cx *core.Scope, allow func(func() bool) func()) []c
 		out = append(out, button(c.TestID+"-always", func() string { return locales.PermissionAllowAlwaysCommand(cx, command) }, func() string { return locales.PhoneAlwaysAllowAsk(cx, command) }, func() string { return locales.PhoneAlwaysAllowCommandScope(cx, command) }, only))
 	}
 	if p.ToolName != "" && !strings.Contains(p.ToolName, " ") {
-		out = append(out, button(c.TestID+"-always-tool", func() string { return locales.PermissionAllowAlwaysAny(cx, p.ToolName) }, ask, scope, tool))
+		out = append(out, button(c.TestID+"-always-tool", func() string { return locales.PermissionAllowAlwaysAny(cx, protocol.ToolLabel(p.ToolName)) }, ask, scope, tool))
 	}
 	return out
 }
@@ -621,9 +621,8 @@ func (c *requestCard) question() []core.Node {
 	}
 	typed := func(i int) string { return c.App.QuestionAnswerOf(q).Picked[state.QuestionAnswerKey(q.Questions[i])] }
 	notes := func() string { return c.App.QuestionAnswerOf(q).Notes }
-	// What has no options needs words.
 	missing := func() bool {
-		return len(q.Questions) == 0 && strings.TrimSpace(notes()) == "" || slices.ContainsFunc(open, func(i int) bool { return strings.TrimSpace(typed(i)) == "" })
+		return len(q.Questions) == 0 && strings.TrimSpace(notes()) == "" || !c.App.QuestionAnswered(q)
 	}
 	send := c.guarded(func() {
 		if !core.Untracked(cx, missing) {
@@ -657,7 +656,7 @@ func (c *requestCard) question() []core.Node {
 					c.pick(q, o.Label)
 					return
 				}
-				c.App.PickQuestionOption(q, i, o.Label)
+				c.App.ToggleQuestionOption(q, i, o.Label)
 			})), Hairline(cx, 12))
 		}
 		form = append(form, c.box(rows...))
@@ -677,7 +676,7 @@ func (c *requestCard) question() []core.Node {
 	switch {
 	case options != nil && wordless:
 	case options != nil:
-		// None of the options may fit. The words stay apart from the pick, which starts at the first option.
+		// None of the options may fit. The words stay apart from the pick until they are sent.
 		own := core.NewSignal(cx, "")
 		words := func() string { return strings.TrimSpace(own.Get()) }
 		form = append(form, reply(own.Get, own.Set, func() bool { return c.off() || words() == "" }, c.guarded(func() {
@@ -692,6 +691,11 @@ func (c *requestCard) question() []core.Node {
 		form = append(form, reply(func() string { return typed(0) }, func(v string) { c.App.SetQuestionAnswer(q, 0, v) }, off, send))
 	default:
 		form = append(form, reply(notes, func(v string) { c.App.SetQuestionNotes(q, v) }, off, send))
+	}
+	if len(q.Questions) > 0 {
+		form = append(form, Button{TestID: c.TestID + "-decline", Kind: Plain, Text: func() string { return locales.QuestionDecline(cx) }, Disabled: c.off, OnPress: c.guarded(func() {
+			c.answer(locales.PhoneDeclined(cx), false, func() bool { return c.App.DenyCard(c.Request.Card) })
+		})})
 	}
 	return append(asked, c.answers(core.View{Style: core.Style{Gap: 10}, Children: form}))
 }
