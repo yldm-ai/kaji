@@ -149,6 +149,7 @@ type Manager struct {
 	updates      updateOrder
 	receipts     *messageReceipts
 	stops        stoppedSessions
+	elsewhere    elsewhere
 	orch         *orchestration
 	profiles     *profiles.Manager
 	pictureDir   string

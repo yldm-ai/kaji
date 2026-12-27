@@ -199,6 +199,9 @@ func (m *Manager) loadOrchestration() error {
 			m.sendGathered(id, callerCut)
 		})
 	}
+	if err := m.loadElsewhere(); err != nil {
+		return err
+	}
 	return m.loadParentQuestions()
 }
 
@@ -1258,6 +1261,7 @@ func (m *Manager) releaseOrchestration(sessionID string) {
 		m.notifyFinishClosed(child)
 	}
 	m.closeParentQuestions(sessionID)
+	m.forgetElsewhere(sessionID)
 	for _, sub := range m.FinishSubscriptions(sessionID) {
 		m.forgetSubscription(sub.ID)
 		m.forgetSwarm(sub.GroupID)

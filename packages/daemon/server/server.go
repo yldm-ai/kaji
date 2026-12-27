@@ -2860,6 +2860,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		err := stop(req.SessionID)
 		d.sendSessionReply(client, protocol.MsgAbortSessionResp, sm.RequestID, rawJSONAbortedTrue, err)
 
+	case protocol.MsgStopStartedReq:
+		var req protocol.StopStartedRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		left, err := d.sessions.StopStarted(req.SessionID, req.StartedBy)
+		d.sendSessionReply(client, protocol.MsgStopStartedResp, sm.RequestID, protocol.StopStartedResponse{Left: left}, err)
+
 	case protocol.MsgUpdateSessionReq:
 		var req protocol.UpdateSessionRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {

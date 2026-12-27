@@ -311,7 +311,7 @@ func (m *Manager) stopSwarmWorker(sub store.FinishSubscription, stop protocol.Tu
 	snap, between := la.snap, la.handover != nil
 	la.mu.Unlock()
 	m.holdStopped(snap.ID, nil)
-	if _, err := m.stopStarted(snap.ID, "", map[string]bool{snap.ID: true}); err != nil {
+	if _, err := m.stopStarted(snap.ID, snap.ID, "", map[string]bool{snap.ID: true}); err != nil {
 		log.Printf("session %s: stop what it started for its swarm: %v", snap.ID, err)
 	}
 	if snap.ActiveTurnID != "" && stop.Kind == protocol.LimitSwarmEnded {

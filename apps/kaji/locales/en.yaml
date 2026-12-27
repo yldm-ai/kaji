@@ -4358,6 +4358,15 @@ backupModelsHint:
   message: "When a model stops for good, such as with a used-up quota, a refused login or a service that stays down, the turn goes on with the first model here that works. A model of another agent gets the chat history."
 backupModelsAdd:
   message: "Add a model"
+remoteStopWaiting:
+  message: "{name} is still running on {host}. It will be stopped as soon as that computer can be reached."
+  description: "Conversation notice after the user stopped a session whose subagent {name} runs on another computer, {host}, that does not answer."
+remoteStopStopped:
+  message: "{name} on {host} has been stopped."
+  description: "Conversation notice that follows remoteStopWaiting once the computer has stopped the subagent."
+remoteStopLeft:
+  message: "{name} on {host} was not stopped, because it has been given other work there."
+  description: "Conversation notice that follows remoteStopWaiting when somebody else has gone on with the subagent meanwhile."
 modelHandover:
   message: "{from} stopped. {to} goes on."
   description: Conversation notice of a turn that a backup model goes on with. Both placeholders name an agent and its model, such as "Codex · GPT-5.5".
