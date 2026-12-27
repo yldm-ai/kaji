@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -99,6 +100,137 @@ func state(t *testing.T, dir string) State {
 
 func rolled() *fakeNode {
 	return &fakeNode{id: "a", results: []Result{{Outcome: Rolled, From: "old", Version: "new"}, {Outcome: Current, Version: "new"}}}
+}
+
+type parallelNode struct {
+	id     string
+	active *atomic.Int32
+	max    *atomic.Int32
+	gate   <-chan struct{}
+}
+
+func (n *parallelNode) ID() string   { return n.id }
+func (n *parallelNode) Name() string { return n.id }
+func (n *parallelNode) Roll(ctx context.Context, b Build, _ bool) Result {
+	active := n.active.Add(1)
+	for {
+		max := n.max.Load()
+		if active <= max || n.max.CompareAndSwap(max, active) {
+			break
+		}
+	}
+	defer n.active.Add(-1)
+	select {
+	case <-n.gate:
+	case <-ctx.Done():
+		return Result{Outcome: Waiting}
+	}
+	return Result{Outcome: Rolled, Version: b.Version}
+}
+
+// slowNode runs roll before it answers.
+type slowNode struct {
+	fakeNode
+	roll func()
+}
+
+func (n *slowNode) Roll(_ context.Context, b Build, _ bool) Result {
+	n.roll()
+	return Result{Outcome: Rolled, Version: b.Version}
+}
+
+// What is merged during a rollout is built beside it. The rollout after it waits for that build and does not start another one in the same directory.
+func TestTheNextBuildRunsBesideARollout(t *testing.T) {
+	for _, fails := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			dir := t.TempDir()
+			f := &fixture{head: "c0"}
+			f.nodes = []Node{&slowNode{fakeNode: fakeNode{id: "a"}, roll: func() { pause(5 * time.Minute) }}}
+			r := f.runner(t, dir)
+			var building, both atomic.Int32
+			var builds []string
+			r.Build = func(_ context.Context, commit string) (Build, error) {
+				if building.Add(1) > 1 {
+					both.Add(1)
+				}
+				defer building.Add(-1)
+				builds = append(builds, commit)
+				if commit == "c2" {
+					// It is not done when the nodes have c1.
+					pause(6 * time.Minute)
+					if fails {
+						return Build{}, errors.New("does not compile")
+					}
+				}
+				return Build{Commit: commit, Version: "v-" + commit}, nil
+			}
+			r.Check = 24 * time.Hour
+			watchWith(t, r, func() {
+				pause(time.Second)
+				f.head = "c1"
+				pause(2*time.Minute + 30*time.Second)
+				f.head = "c2"
+				pause(time.Hour)
+			})
+			if fmt.Sprint(builds) != "[c1 c2]" || both.Load() != 0 {
+				t.Fatalf("built %v, %d at the same time", builds, both.Load())
+			}
+			ro, want := state(t, dir).Rollout, PhaseDone
+			if fails {
+				want = PhaseFailed
+			}
+			if ro.Commit != "c2" || ro.Phase != want {
+				t.Fatalf("rollout %+v", ro)
+			}
+		})
+	}
+}
+
+func TestRollUsesBoundedParallelism(t *testing.T) {
+	gate := make(chan struct{})
+	var active, maximum atomic.Int32
+	nodes := make([]Node, 9)
+	for i := range nodes {
+		nodes[i] = &parallelNode{id: fmt.Sprint(i), active: &active, max: &maximum, gate: gate}
+	}
+	// The first node gets the build before any other.
+	nodes[0] = &slowNode{roll: func() {
+		time.Sleep(20 * time.Millisecond)
+		if n := maximum.Load(); n != 0 {
+			t.Errorf("%d nodes rolled beside the first one", n)
+		}
+	}}
+	f := &fixture{head: "c1", nodes: nodes}
+	r := f.runner(t, t.TempDir())
+	finished := make(chan Rollout, 1)
+	go func() {
+		ro, err := r.Now(t.Context())
+		if err != nil {
+			t.Errorf("Now: %v", err)
+		}
+		finished <- ro
+	}()
+	deadline := time.After(time.Second)
+	for maximum.Load() < rolloutParallelism {
+		select {
+		case <-deadline:
+			t.Fatal("rollout did not start the concurrency cap")
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if got := active.Load(); got > rolloutParallelism {
+		t.Fatalf("active nodes = %d, cap = %d", got, rolloutParallelism)
+	}
+	close(gate)
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("rollout did not finish")
+	}
+	if got := maximum.Load(); got != rolloutParallelism {
+		t.Fatalf("maximum active nodes = %d, cap = %d", got, rolloutParallelism)
+	}
 }
 
 func TestWatchWaitsUntilMergesPause(t *testing.T) {

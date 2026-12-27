@@ -109,7 +109,7 @@ func TestProjectCacheInvalidationAndAccuracy(t *testing.T) {
 func TestPhoneTurnsCacheInvalidationAndAccuracy(t *testing.T) {
 	rows := makeBenchChatRows(10, 20)
 	uncached := func(r []protocol.TimelineRow, open, working bool, unf func(int64) bool) []PhoneEntry {
-		visible := filterVisible(r)
+		visible := viewRows(r)
 		if len(visible) == 0 {
 			return nil
 		}
@@ -120,7 +120,7 @@ func TestPhoneTurnsCacheInvalidationAndAccuracy(t *testing.T) {
 	check := func(label string, r []protocol.TimelineRow, open, working bool, unf func(int64) bool) {
 		t.Helper()
 		got := PhoneTurns(r, open, working, unf)
-		visible := filterVisible(r)
+		visible := viewRows(r)
 		var zeroTime = r[0].Timestamp
 		zeroTime = zeroTime.Add(-zeroTime.Sub(zeroTime))
 		// Use genuine zero time.Time{} for uncached reference.

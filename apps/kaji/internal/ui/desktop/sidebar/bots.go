@@ -20,7 +20,8 @@ func botsSidebarSection(cx *core.Scope, app *state.AppState, onDismiss func()) c
 
 	return core.Show{
 		When: func() bool {
-			return app.Bots.Enabled()
+			// Kaji Studio has a button for the bots beside this list, and hides that.
+			return app.Bots.Enabled() && (!app.Workbench() || app.Shell.ToolShown(string(state.NavBotHub)) || app.ActiveNav.Get() == state.NavBotHub)
 		},
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{

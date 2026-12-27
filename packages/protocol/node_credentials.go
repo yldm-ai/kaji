@@ -131,6 +131,8 @@ const (
 	NodeCredentialEveryAPI = "everyapi"
 	NodeCredentialGitHub   = "github"
 	NodeCredentialTool     = "tool"
+	// NodeCredentialGitHubToken lets a cloud node open pull requests. It is one token after another, each for an hour, as long as the node exists.
+	NodeCredentialGitHubToken = "github_token"
 )
 
 // NodeCredential is one credential a node was given, without its value. It stays listed after its end.
@@ -142,7 +144,7 @@ type NodeCredential struct {
 	Kind     string `json:"kind"`
 	// Name is what the service that issued it calls it: the name of the token or the title of the deploy key.
 	Name string `json:"name"`
-	// Scope is the repository of a deploy key or the name of a tool.
+	// Scope is the repository of a deploy key or GitHub token, or the name of a tool.
 	Scope string `json:"scope,omitempty"`
 	// LimitUSD is what a token may spend.
 	LimitUSD float64   `json:"limitUsd,omitempty"`

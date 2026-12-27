@@ -257,7 +257,7 @@ func (t *phoneThread) entry(cx *core.Scope, item func() chatview.PhoneEntry) cor
 	if cx.Now().Sub(first.Row.Timestamp) < freshFor {
 		style.Animated = arriving(cx)
 	}
-	return core.View{Ref: ref, Style: style, Children: []core.Node{t.message(cx, func() protocol.TimelineRow { return item().Row })}}
+	return core.View{Ref: ref, Style: style, Children: []core.Node{t.message(cx, func() protocol.TimelineRow { return *item().Row })}}
 }
 
 // arriving lets a new message rise into its place.
@@ -280,6 +280,13 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 	if r := first.Item.Retry; r != nil {
 		text := workspace.TurnRetryText(cx, app, first)
 		return core.View{TestID: "turn-retry-notice", Children: []core.Node{phoneNote(cx, lucide.RefreshCw, colors.Waiting, func() string { return withReason(text(), r.Error) })}}
+	}
+	if s := first.Item.RemoteStop; s != nil {
+		icon, color := workspace.RemoteStopIcon(*s), colors.Faint
+		if s.State == protocol.RemoteStopWaiting {
+			color = colors.Waiting
+		}
+		return core.View{TestID: "remote-stop-row", Children: []core.Node{phoneNote(cx, icon, color, func() string { return workspace.RemoteStopText(cx, *s) })}}
 	}
 	if h := first.Item.Handover; h != nil {
 		return core.View{TestID: "model-handover-row", Children: []core.Node{phoneNote(cx, lucide.ArrowRightLeft, colors.Waiting, func() string { return withReason(workspace.ModelHandoverText(cx, app, first.Item), h.Error) })}}
@@ -584,7 +591,7 @@ func (t *phoneThread) work(cx *core.Scope, item func() chatview.PhoneEntry) core
 				}},
 			}}}}
 	}, Else: func(cx *core.Scope) core.Node {
-		summary := core.NewMemo(cx, func() chatview.Summary { return chatview.Summarize(item().Steps) }).Get
+		summary := core.NewMemo(cx, func() chatview.Summary { return item().Summary() }).Get
 		text := func() string { return phoneWorkLabel(cx, summary()) }
 		value := func() string {
 			failed, span := phoneWorkFailedCount(cx, summary().Failed), phoneSpan(cx, item().Elapsed)

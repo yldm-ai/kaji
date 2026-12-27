@@ -335,7 +335,7 @@ func TestPastedMcpServersKeepWhatWasRefused(t *testing.T) {
 	r.Type("id:mcp-target", pasted)
 	r.Press("id:mcp-save")
 	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgMcpServerSetReq)) == 3 })
-	r.WaitUntil(5*time.Second, func() bool { return r.Exists("text:docs: the disk is full") && r.Exists("text:wiki: the disk is full") })
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Query("text:/the disk is full/")) == 2 })
 	if !r.Exists("id:mcp-name") {
 		t.Fatal("the servers the host refused are gone")
 	}

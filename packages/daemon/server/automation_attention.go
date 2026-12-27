@@ -63,6 +63,23 @@ func (d *Daemon) noteScheduleTrouble(sc protocol.Schedule) {
 	})
 }
 
+// automationAlerts are the schedules and workflows that need the user.
+func (d *Daemon) automationAlerts() ([]protocol.AutomationAlert, error) {
+	schedules, err := d.store.ListSchedules()
+	if err != nil {
+		return nil, err
+	}
+	open, err := d.store.ListUnfinishedWorkflowRuns("")
+	if err != nil {
+		return nil, err
+	}
+	unseen, err := d.store.ListUnseenWorkflowRuns("")
+	if err != nil {
+		return nil, err
+	}
+	return protocol.AutomationAlerts(schedules, append(open, unseen...)), nil
+}
+
 // markAutomationSeen ends what a schedule or a workflow has to tell about its last runs.
 func (d *Daemon) markAutomationSeen(req protocol.AutomationSeenRequest) error {
 	switch {

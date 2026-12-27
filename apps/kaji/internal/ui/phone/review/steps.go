@@ -56,6 +56,9 @@ func stepIcon(s chatview.Step) phone.Icon {
 	return reviewdata.ToolIcon(r.Item.Detail)
 }
 
+// fileName is the last part of a path on the session's computer, which may be a Windows one.
+func fileName(p string) string { return path.Base(strings.ReplaceAll(p, `\`, "/")) }
+
 // StepTitle says in words what a step did.
 func StepTitle(cx *core.Scope, s chatview.Step) string {
 	r := s.Row()
@@ -77,7 +80,7 @@ func StepTitle(cx *core.Scope, s chatview.Step) string {
 	if d == nil {
 		return protocol.ToolLabel(r.Item.ToolName)
 	}
-	file := path.Base(d.FilePath)
+	file := fileName(d.FilePath)
 	switch d.Type {
 	case protocol.ToolDetailRead:
 		if len(s.Rows) > 1 {
@@ -112,7 +115,7 @@ func StepDetail(s chatview.Step) (text string, mono bool) {
 	if len(s.Rows) > 1 {
 		names := make([]string, len(s.Rows))
 		for i, r := range s.Rows {
-			names[i] = path.Base(r.Item.Detail.FilePath)
+			names[i] = fileName(r.Item.Detail.FilePath)
 		}
 		return strings.Join(names, ", "), true
 	}

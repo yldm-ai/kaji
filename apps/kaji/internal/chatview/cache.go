@@ -193,11 +193,11 @@ func hashRowLanes(r *protocol.TimelineRow) (uint64, uint64) {
 	}
 	rare := uint64(len(it.Title)) | uint64(len(it.VisualID)) | uint64(len(it.ErrorCode)) | uint64(len(it.Interrupted)) |
 		uint64(uintptr(unsafe.Pointer(it.Goal))) | uint64(uintptr(unsafe.Pointer(it.Compaction))) | uint64(uintptr(unsafe.Pointer(it.Restack))) |
-		uint64(uintptr(unsafe.Pointer(it.Handover))) | uint64(uintptr(unsafe.Pointer(it.Retry))) | uint64(uintptr(unsafe.Pointer(it.Limit))) | uint64(uintptr(unsafe.Pointer(it.Repeat))) | uint64(uintptr(unsafe.Pointer(it.Asked)))
+		uint64(uintptr(unsafe.Pointer(it.Handover))) | uint64(uintptr(unsafe.Pointer(it.Retry))) | uint64(uintptr(unsafe.Pointer(it.Limit))) | uint64(uintptr(unsafe.Pointer(it.Repeat))) | uint64(uintptr(unsafe.Pointer(it.Asked))) | uint64(uintptr(unsafe.Pointer(it.RemoteStop)))
 	if rare != 0 {
 		y ^= strSig(it.Title) ^ (strSig(it.VisualID) << 5) ^ (strSig(it.ErrorCode) << 17) ^ (strSig(it.Interrupted) << 29)
 		y ^= uint64(uintptr(unsafe.Pointer(it.Goal))) ^ uint64(uintptr(unsafe.Pointer(it.Compaction))) ^ uint64(uintptr(unsafe.Pointer(it.Restack)))
-		y ^= uint64(uintptr(unsafe.Pointer(it.Handover))) ^ uint64(uintptr(unsafe.Pointer(it.Retry))) ^ uint64(uintptr(unsafe.Pointer(it.Limit))) ^ uint64(uintptr(unsafe.Pointer(it.Repeat))) ^ uint64(uintptr(unsafe.Pointer(it.Asked)))
+		y ^= uint64(uintptr(unsafe.Pointer(it.Handover))) ^ uint64(uintptr(unsafe.Pointer(it.Retry))) ^ uint64(uintptr(unsafe.Pointer(it.Limit))) ^ uint64(uintptr(unsafe.Pointer(it.Repeat))) ^ uint64(uintptr(unsafe.Pointer(it.Asked))) ^ uint64(uintptr(unsafe.Pointer(it.RemoteStop)))
 	}
 	return x, y
 }
@@ -341,13 +341,13 @@ func projectReadingCached(rows []protocol.TimelineRow, display Display, latestTu
 
 	if hit == nil && fallback != nil && fallback.matchesSettledCallbacks(expanded, pinned, held) {
 		tailRows := rows[fallback.settledLen:]
-		tailVisible := filterVisible(tailRows)
-		boundaryOK := len(tailVisible) == 0 || isTurnBoundary(&rows[fallback.settledLen-1], &tailVisible[0])
+		first := firstVisible(tailRows)
+		boundaryOK := first == nil || isTurnBoundary(&rows[fallback.settledLen-1], first)
 		if boundaryOK {
 			h1, h2 := hashRowsSlice(rows[:fallback.settledLen])
 			if h1 == fallback.settledRawHash && h2 == fallback.settledDetHash {
 				th1, th2 := hashRowsSlice(tailRows)
-				out, tailTurns, tailPinned := buildCombinedProj(fallback.settledEntries, tailVisible, display, latestTurnOpen, expanded, pinned, held)
+				out, tailTurns, tailPinned := buildCombinedProj(fallback.settledEntries, keepVisible(tailRows), display, latestTurnOpen, expanded, pinned, held)
 				cloned := &projCacheEntry{
 					ptr:            ptr,
 					display:        display,
@@ -393,20 +393,19 @@ func projectReadingCached(rows []protocol.TimelineRow, display Display, latestTu
 				}
 				// Settled prefix matched, only the tail changed (streaming token update!).
 				tailRows := rows[hit.settledLen:]
-				tailVisible := filterVisible(tailRows)
-				if len(tailVisible) == 0 || isTurnBoundary(&rows[hit.settledLen-1], &tailVisible[0]) {
-					return finishSettledHit(hit, rows, tailVisible, th1, th2, display, latestTurnOpen, expanded, pinned, held), true
+				if first := firstVisible(tailRows); first == nil || isTurnBoundary(&rows[hit.settledLen-1], first) {
+					return finishSettledHit(hit, rows, keepVisible(tailRows), th1, th2, display, latestTurnOpen, expanded, pinned, held), true
 				}
 			}
 		} else {
 			tailRows := rows[hit.settledLen:]
-			tailVisible := filterVisible(tailRows)
-			boundaryOK := len(tailVisible) == 0 || isTurnBoundary(&rows[hit.settledLen-1], &tailVisible[0])
+			first := firstVisible(tailRows)
+			boundaryOK := first == nil || isTurnBoundary(&rows[hit.settledLen-1], first)
 			if boundaryOK {
 				h1, h2 := hashRowsSlice(rows[:hit.settledLen])
 				if h1 == hit.settledRawHash && h2 == hit.settledDetHash {
 					th1, th2 := hashRowsSlice(tailRows)
-					return finishSettledHit(hit, rows, tailVisible, th1, th2, display, latestTurnOpen, expanded, pinned, held), true
+					return finishSettledHit(hit, rows, keepVisible(tailRows), th1, th2, display, latestTurnOpen, expanded, pinned, held), true
 				}
 			}
 		}
@@ -440,10 +439,11 @@ func projectReadingCached(rows []protocol.TimelineRow, display Display, latestTu
 
 	var settledEntries []Entry
 	if display == DisplayCollapseTurns {
-		settledEntries, turnChecks = projectCollapseTurnsRecording(settledRows, false, expanded, recPinned, held)
+		settledEntries, turnChecks = projectCollapseTurnsRecording(viewRows(settledRows), false, expanded, recPinned, held)
 	} else {
-		settledEntries = groupToolCalls(settledRows, recPinned)
+		settledEntries = groupToolCalls(viewRows(settledRows), recPinned)
 	}
+	ownEntries(settledEntries)
 	markReplies(settledEntries)
 
 	h1, h2 := hashRowsSlice(settledRows)
@@ -475,7 +475,7 @@ func projectReadingCached(rows []protocol.TimelineRow, display Display, latestTu
 	}
 
 	tailRows := rows[settledLen:]
-	tailVisible := filterVisible(tailRows)
+	tailVisible := keepVisible(tailRows)
 	th1, th2 := hashRowsSlice(tailRows)
 	out, tailTurns, tailPinned := buildCombinedProj(cachedSettled, tailVisible, display, latestTurnOpen, expanded, pinned, held)
 
@@ -506,7 +506,7 @@ func projectReadingCached(rows []protocol.TimelineRow, display Display, latestTu
 	return out[:len(out):len(out)], true
 }
 
-func buildCombinedProj(settled []Entry, tailVisible []protocol.TimelineRow, display Display, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool, held func(int64, int64) bool) ([]Entry, []cachedTurnCheck, []cachedPinnedCheck) {
+func buildCombinedProj(settled []Entry, tailVisible []*protocol.TimelineRow, display Display, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool, held func(int64, int64) bool) ([]Entry, []cachedTurnCheck, []cachedPinnedCheck) {
 	if len(tailVisible) == 0 {
 		out := make([]Entry, len(settled))
 		copy(out, settled)
@@ -525,7 +525,7 @@ func buildCombinedProj(settled []Entry, tailVisible []protocol.TimelineRow, disp
 	return out, tailTurns, tailPinned
 }
 
-func finishSettledHit(hit *projCacheEntry, rows, tailVisible []protocol.TimelineRow, th1, th2 uint64, display Display, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool, held func(int64, int64) bool) []Entry {
+func finishSettledHit(hit *projCacheEntry, rows []protocol.TimelineRow, tailVisible []*protocol.TimelineRow, th1, th2 uint64, display Display, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool, held func(int64, int64) bool) []Entry {
 	out, tailTurns, tailPinned := buildCombinedProj(hit.settledEntries, tailVisible, display, latestTurnOpen, expanded, pinned, held)
 	hit.tail.Store(&projTailSnapshot{
 		fullLen:         len(rows),
@@ -539,7 +539,7 @@ func finishSettledHit(hit *projCacheEntry, rows, tailVisible []protocol.Timeline
 	return out[:len(out):len(out)]
 }
 
-func projectTailRecordingInto(buf []Entry, tailVisible []protocol.TimelineRow, display Display, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool, held func(int64, int64) bool) ([]Entry, []cachedTurnCheck, []cachedPinnedCheck) {
+func projectTailRecordingInto(buf []Entry, tailVisible []*protocol.TimelineRow, display Display, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool, held func(int64, int64) bool) ([]Entry, []cachedTurnCheck, []cachedPinnedCheck) {
 	var tailPinned []cachedPinnedCheck
 	var recPinned func(string) bool
 	if pinned != nil {
@@ -563,7 +563,7 @@ func projectTailRecordingInto(buf []Entry, tailVisible []protocol.TimelineRow, d
 	return tailEntries, tailTurns, tailPinned
 }
 
-func projectCollapseTurnsRecording(visible []protocol.TimelineRow, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool, held func(hostSeq, lastSeq int64) bool) ([]Entry, []cachedTurnCheck) {
+func projectCollapseTurnsRecording(visible []*protocol.TimelineRow, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool, held func(hostSeq, lastSeq int64) bool) ([]Entry, []cachedTurnCheck) {
 	initCap := len(visible) / 4
 	if initCap < 16 {
 		initCap = len(visible)
@@ -571,7 +571,7 @@ func projectCollapseTurnsRecording(visible []protocol.TimelineRow, latestTurnOpe
 	return projectCollapseTurnsRecordingInto(make([]Entry, 0, initCap), visible, latestTurnOpen, expanded, pinned, held)
 }
 
-func projectCollapseTurnsRecordingInto(out []Entry, visible []protocol.TimelineRow, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool, held func(hostSeq, lastSeq int64) bool) ([]Entry, []cachedTurnCheck) {
+func projectCollapseTurnsRecordingInto(out []Entry, visible []*protocol.TimelineRow, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool, held func(hostSeq, lastSeq int64) bool) ([]Entry, []cachedTurnCheck) {
 	var scratch []Entry
 	var turns []cachedTurnCheck
 	if !latestTurnOpen || len(visible) >= 32 {
@@ -580,10 +580,10 @@ func projectCollapseTurnsRecordingInto(out []Entry, visible []protocol.TimelineR
 
 	for start := 0; start < len(visible); {
 		end := start + 1
-		for end < len(visible) && !isTurnBoundary(&visible[end-1], &visible[end]) {
+		for end < len(visible) && !isTurnBoundary(visible[end-1], visible[end]) {
 			end++
 		}
-		hasHost := start > 0 || isTurnTriggerPtr(&visible[start])
+		hasHost := start > 0 || isTurnTriggerPtr(visible[start])
 		if !hasHost {
 			out = groupToolCallsInto(out, visible[start:end], pinned)
 			if latestTurnOpen && end == len(visible) && len(out) > 0 && out[len(out)-1].Kind == EntryToolGroup {
@@ -592,7 +592,7 @@ func projectCollapseTurnsRecordingInto(out []Entry, visible []protocol.TimelineR
 			start = end
 			continue
 		}
-		host := &visible[start]
+		host := visible[start]
 		if isGroupablePtr(host) {
 			scratch = groupToolCallsInto(scratch[:0], visible[start:end], pinned)
 			if latestTurnOpen && end == len(visible) && len(scratch) > 0 && scratch[len(scratch)-1].Kind == EntryToolGroup {
@@ -602,7 +602,7 @@ func projectCollapseTurnsRecordingInto(out []Entry, visible []protocol.TimelineR
 			start = end
 			continue
 		}
-		out = append(out, Entry{Kind: EntryRow, Key: rowKey(host.Sequence), Row: *host})
+		out = append(out, Entry{Kind: EntryRow, Key: rowKey(host.Sequence), Row: host})
 		bodyStart := start + 1
 		if bodyStart >= end {
 			start = end
@@ -652,9 +652,8 @@ func projectCollapseTurnsRecordingInto(out []Entry, visible []protocol.TimelineR
 		out = append(out, Entry{Kind: EntryTurnSummary, Key: turnSummaryKey(hostSeq), HostSeq: hostSeq, Expanded: open, Summary: sum})
 		if open {
 			if pinned == nil {
-				for i := range foldedRows {
-					r := &foldedRows[i]
-					out = append(out, Entry{Kind: EntryRow, Key: rowKey(r.Sequence), Row: *r, Nested: true})
+				for _, r := range foldedRows {
+					out = append(out, Entry{Kind: EntryRow, Key: rowKey(r.Sequence), Row: r, Nested: true})
 				}
 			} else {
 				scratch = groupToolCallsInto(scratch[:0], foldedRows, pinned)
@@ -667,10 +666,9 @@ func projectCollapseTurnsRecordingInto(out []Entry, visible []protocol.TimelineR
 				}
 			}
 		} else {
-			for i := range foldedRows {
-				r := &foldedRows[i]
+			for _, r := range foldedRows {
 				if rowStaysVisibleWhenCollapsed(r) {
-					out = append(out, Entry{Kind: EntryRow, Key: rowKey(r.Sequence), Row: *r})
+					out = append(out, Entry{Kind: EntryRow, Key: rowKey(r.Sequence), Row: r})
 				}
 			}
 		}
@@ -736,13 +734,13 @@ func phoneTurnsCached(rows []protocol.TimelineRow, open, working bool, unfolded 
 
 	if hit == nil && fallback != nil && phoneChecksMatch(fallback.turns, unfolded) {
 		tailRows := rows[fallback.settledLen:]
-		tailVisible := filterVisible(tailRows)
-		boundaryOK := len(tailVisible) == 0 || isTurnTriggerPtr(&tailVisible[0]) || !continuesTurnPtr(&rows[fallback.settledLen-1], &tailVisible[0])
+		first := firstVisible(tailRows)
+		boundaryOK := first == nil || isTurnTriggerPtr(first) || !continuesTurnPtr(&rows[fallback.settledLen-1], first)
 		if boundaryOK {
 			h1, h2 := hashRowsSlice(rows[:fallback.settledLen])
 			if h1 == fallback.settledRawHash && h2 == fallback.settledDetHash {
 				th1, th2 := hashRowsSlice(tailRows)
-				out, tailTurns := buildCombinedPhone(fallback.settledEntries, fallback.lastTime, tailVisible, open, working, unfolded)
+				out, tailTurns := buildCombinedPhone(fallback.settledEntries, fallback.lastTime, keepVisible(tailRows), open, working, unfolded)
 				cloned := &phoneCacheEntry{
 					ptr:            ptr,
 					settledLen:     fallback.settledLen,
@@ -783,20 +781,19 @@ func phoneTurnsCached(rows []protocol.TimelineRow, open, working bool, unfolded 
 					return snap.fullEntries[:len(snap.fullEntries):len(snap.fullEntries)], true
 				}
 				tailRows := rows[hit.settledLen:]
-				tailVisible := filterVisible(tailRows)
-				if len(tailVisible) == 0 || isTurnTriggerPtr(&tailVisible[0]) || !continuesTurnPtr(&rows[hit.settledLen-1], &tailVisible[0]) {
-					return finishPhoneSettledHit(hit, rows, tailVisible, th1, th2, open, working, unfolded), true
+				if first := firstVisible(tailRows); first == nil || isTurnTriggerPtr(first) || !continuesTurnPtr(&rows[hit.settledLen-1], first) {
+					return finishPhoneSettledHit(hit, rows, keepVisible(tailRows), th1, th2, open, working, unfolded), true
 				}
 			}
 		} else {
 			tailRows := rows[hit.settledLen:]
-			tailVisible := filterVisible(tailRows)
-			boundaryOK := len(tailVisible) == 0 || isTurnTriggerPtr(&tailVisible[0]) || !continuesTurnPtr(&rows[hit.settledLen-1], &tailVisible[0])
+			first := firstVisible(tailRows)
+			boundaryOK := first == nil || isTurnTriggerPtr(first) || !continuesTurnPtr(&rows[hit.settledLen-1], first)
 			if boundaryOK {
 				h1, h2 := hashRowsSlice(rows[:hit.settledLen])
 				if h1 == hit.settledRawHash && h2 == hit.settledDetHash {
 					th1, th2 := hashRowsSlice(tailRows)
-					return finishPhoneSettledHit(hit, rows, tailVisible, th1, th2, open, working, unfolded), true
+					return finishPhoneSettledHit(hit, rows, keepVisible(tailRows), th1, th2, open, working, unfolded), true
 				}
 			}
 		}
@@ -829,13 +826,14 @@ func phoneTurnsCached(rows []protocol.TimelineRow, open, working bool, unfolded 
 		turnChecks = append(turnChecks, phoneTurnCheck{turn: turn, unfolded: v})
 		return v
 	}
-	for start := 0; start < len(settledRows); {
+	settledView := viewRows(settledRows)
+	for start := 0; start < len(settledView); {
 		end := start + 1
-		for end < len(settledRows) && !isTurnTriggerPtr(&settledRows[end]) && continuesTurnPtr(&settledRows[end-1], &settledRows[end]) {
+		for end < len(settledView) && !isTurnTriggerPtr(settledView[end]) && continuesTurnPtr(settledView[end-1], settledView[end]) {
 			end++
 		}
-		turn := settledRows[start:end]
-		if first := &turn[0]; !first.Timestamp.IsZero() && first.Timestamp.Sub(last) >= timeGap {
+		turn := settledView[start:end]
+		if first := turn[0]; !first.Timestamp.IsZero() && first.Timestamp.Sub(last) >= timeGap {
 			settledEntries = append(settledEntries, PhoneEntry{Kind: PhoneTime, Key: atKey(first.Sequence), At: first.Timestamp})
 		}
 		settledEntries, restScratch = appendPhoneTurn(settledEntries, restScratch[:0], turn, false, false, recUnfolded)
@@ -844,6 +842,7 @@ func phoneTurnsCached(rows []protocol.TimelineRow, open, working bool, unfolded 
 	}
 
 	h1, h2 := hashRowsSlice(settledRows)
+	ownPhoneEntries(settledEntries)
 	cachedSettled := make([]PhoneEntry, len(settledEntries))
 	copy(cachedSettled, settledEntries)
 
@@ -870,7 +869,7 @@ func phoneTurnsCached(rows []protocol.TimelineRow, open, working bool, unfolded 
 	}
 
 	tailRows := rows[settledLen:]
-	tailVisible := filterVisible(tailRows)
+	tailVisible := keepVisible(tailRows)
 	th1, th2 := hashRowsSlice(tailRows)
 	out, tailTurns := buildCombinedPhone(cachedSettled, last, tailVisible, open, working, unfolded)
 
@@ -898,7 +897,7 @@ func phoneTurnsCached(rows []protocol.TimelineRow, open, working bool, unfolded 
 	return out[:len(out):len(out)], true
 }
 
-func buildCombinedPhone(settled []PhoneEntry, last time.Time, tailVisible []protocol.TimelineRow, open, working bool, unfolded func(int64) bool) ([]PhoneEntry, []phoneTurnCheck) {
+func buildCombinedPhone(settled []PhoneEntry, last time.Time, tailVisible []*protocol.TimelineRow, open, working bool, unfolded func(int64) bool) ([]PhoneEntry, []phoneTurnCheck) {
 	if len(tailVisible) == 0 {
 		out := make([]PhoneEntry, len(settled))
 		copy(out, settled)
@@ -928,7 +927,7 @@ func buildCombinedPhone(settled []PhoneEntry, last time.Time, tailVisible []prot
 	return out, tailTurns
 }
 
-func finishPhoneSettledHit(hit *phoneCacheEntry, rows, tailVisible []protocol.TimelineRow, th1, th2 uint64, open, working bool, unfolded func(int64) bool) []PhoneEntry {
+func finishPhoneSettledHit(hit *phoneCacheEntry, rows []protocol.TimelineRow, tailVisible []*protocol.TimelineRow, th1, th2 uint64, open, working bool, unfolded func(int64) bool) []PhoneEntry {
 	out, tailTurns := buildCombinedPhone(hit.settledEntries, hit.lastTime, tailVisible, open, working, unfolded)
 	hit.tail.Store(&phoneTailSnapshot{
 		fullLen:         len(rows),
@@ -942,14 +941,14 @@ func finishPhoneSettledHit(hit *phoneCacheEntry, rows, tailVisible []protocol.Ti
 	return out[:len(out):len(out)]
 }
 
-func appendPhoneTurnsSlice(out, restScratch []PhoneEntry, visible []protocol.TimelineRow, last time.Time, open, working bool, unfolded func(int64) bool) []PhoneEntry {
+func appendPhoneTurnsSlice(out, restScratch []PhoneEntry, visible []*protocol.TimelineRow, last time.Time, open, working bool, unfolded func(int64) bool) []PhoneEntry {
 	for start := 0; start < len(visible); {
 		end := start + 1
-		for end < len(visible) && !isTurnTriggerPtr(&visible[end]) && continuesTurnPtr(&visible[end-1], &visible[end]) {
+		for end < len(visible) && !isTurnTriggerPtr(visible[end]) && continuesTurnPtr(visible[end-1], visible[end]) {
 			end++
 		}
 		turn := visible[start:end]
-		if first := &turn[0]; !first.Timestamp.IsZero() && first.Timestamp.Sub(last) >= timeGap {
+		if first := turn[0]; !first.Timestamp.IsZero() && first.Timestamp.Sub(last) >= timeGap {
 			out = append(out, PhoneEntry{Kind: PhoneTime, Key: atKey(first.Sequence), At: first.Timestamp})
 		}
 		latest := end == len(visible)

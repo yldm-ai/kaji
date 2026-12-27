@@ -37,8 +37,16 @@ type CloudPoolConfig struct {
 	Projects *[]string `yaml:"projects,omitempty"`
 	// GitHub is deploy_key, which gives each node a key of its own for each of its repositories, or off.
 	GitHub string `yaml:"github,omitempty"`
+	// GitHubApp is an app of the user, installed on the repositories of the nodes. With it a node also gets a token to open pull requests.
+	GitHubApp CloudGitHubApp `yaml:"github_app,omitempty"`
 	// SetupFile is a shell script on the daemon's computer that runs on every new node before it takes work.
 	SetupFile string `yaml:"setup_file,omitempty"`
+}
+
+// CloudGitHubApp names a GitHub App with the permissions Pull requests: write and Contents: read. KeyFile is its private key on the daemon's computer.
+type CloudGitHubApp struct {
+	ID      int64  `yaml:"id,omitempty"`
+	KeyFile string `yaml:"key_file,omitempty"`
 }
 
 // Values of cloud_pool.github.
@@ -66,6 +74,7 @@ type CloudPool struct {
 	Providers       []string
 	Projects        []string
 	GitHub          string
+	GitHubApp       CloudGitHubApp
 	SetupFile       string
 }
 
@@ -199,6 +208,15 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 	if p.GitHub != CloudGitHubDeployKey && p.GitHub != CloudGitHubOff {
 		err = errors.Join(err, fmt.Errorf("cloud_pool.github must be %s or %s", CloudGitHubDeployKey, CloudGitHubOff))
 	}
+	p.GitHubApp = c.GitHubApp
+	app := "none"
+	if c.GitHubApp != (CloudGitHubApp{}) {
+		app = strconv.FormatInt(c.GitHubApp.ID, 10) + ", key in " + c.GitHubApp.KeyFile
+		if c.GitHubApp.ID <= 0 || c.GitHubApp.KeyFile == "" {
+			err = errors.Join(err, errors.New("cloud_pool.github_app needs both id, the App ID, and key_file, its private key"))
+		}
+	}
+	add("github_app", c.GitHubApp != (CloudGitHubApp{}), app)
 	text("setup_file", c.SetupFile, &p.SetupFile)
 	return p, settings, err
 }

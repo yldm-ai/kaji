@@ -327,7 +327,7 @@ func (m *Manager) SendQueuedNow(sessionID, callerID, messageID string) (protocol
 	if _, err := checkQueued(snap, callerID, messageID); err != nil {
 		return protocol.SessionSnapshot{}, err
 	}
-	out, err := m.PromoteQueuedMessageNow(sessionID, messageID)
+	out, err := m.promoteQueued(sessionID, callerID, messageID)
 	if err != nil {
 		// The message left the queue between the check and the promotion.
 		if cur, ok := m.Get(sessionID); ok && queueIndex(cur.QueuedMessages, messageID) < 0 {

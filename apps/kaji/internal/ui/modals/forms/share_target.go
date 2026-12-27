@@ -28,6 +28,10 @@ func ShareWorkspaces(app *state.AppState) []ui.Option[string] {
 func ShareProviders(app *state.AppState) []ui.Option[string] {
 	var opts []ui.Option[string]
 	for _, p := range app.Providers.Get() {
+		// The host refuses the first message to an agent that is switched off.
+		if !p.Enabled {
+			continue
+		}
 		label := p.Label
 		if label == "" {
 			label = p.Provider

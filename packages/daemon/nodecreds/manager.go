@@ -321,6 +321,8 @@ func (m *Manager) end(ctx context.Context, c protocol.NodeCredential) error {
 			return errors.New("this daemon has no GitHub account")
 		}
 		return m.o.DeployKeys.RemoveKey(ctx, c.Scope, c.Name)
+	case protocol.NodeCredentialGitHubToken:
+		return nil // nobody renews it any more, so it ends within the hour
 	}
 	for _, t := range m.o.Settings().Tools {
 		if t.Name == c.Scope {

@@ -2783,6 +2783,14 @@ boardPausedUntil:
   message: "暂停至 {time}"
 boardStopped:
   message: "连续两张失败，已停止"
+boardDelete:
+  message: "删除看板"
+boardDeleteTitle:
+  message: "删除看板“{name}”？"
+boardDeleteCards:
+  message: "{count, plural, =0 {看板里没有卡片。} other {# 张卡片会一起删除，它们的工作区和对话会保留。}}"
+boardDeleteGithub:
+  message: "GitHub 上不会有任何变化。"
 boardArchiveOnAccept:
   message: 卡片通过时归档其工作区
 boardGithubProject:
@@ -4243,6 +4251,12 @@ backupModelsHint:
   message: "模型因额度用完、登录被拒或服务持续中断而停下时，由这里第一个可用的模型接着完成这一轮。换到其他代理的模型时，会把聊天记录交给它。"
 backupModelsAdd:
   message: "添加模型"
+remoteStopWaiting:
+  message: "「{name}」仍在 {host} 上运行，连上那台电脑后会立即停止。"
+remoteStopStopped:
+  message: "已停止 {host} 上的「{name}」。"
+remoteStopLeft:
+  message: "{host} 上的「{name}」已接到别的任务，没有停止。"
 modelHandover:
   message: "{from} 已停止，由 {to} 继续。"
 settingsLimitsTitle:
@@ -4385,6 +4399,8 @@ explorerFilterFiles:
   message: 筛选文件...
 explorerReadFailed:
   message: "无法读取此文件夹"
+explorerEmptyFolder:
+  message: "这个文件夹是空的"
 explorerNoMatches:
   message: 没有匹配的文件
 explorerGitAdded:
@@ -4689,6 +4705,8 @@ schedulesDeferredUsageLimit:
   message: "已达用量上限，{time} 重试"
 schedulesDeferredDaemonRestart:
   message: "守护进程正在为更新重启，{time} 重试"
+schedulesDeferredStopped:
+  message: "已随停止暂停，给会话发消息后继续"
 scriptsHealthPending:
   message: "启动中"
 scriptsHealthHealthy:

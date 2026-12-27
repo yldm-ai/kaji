@@ -42,11 +42,11 @@ func ContextAttachmentIcon(a protocol.SessionAttachment) func() *core.SVG {
 func sentQuoteChip(cx *core.Scope, att protocol.SessionAttachment) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{
-		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(4, 9), CornerRadius: 6, BorderWidth: 1},
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(4, 9), CornerRadius: 6, BorderWidth: 1, MaxWidth: core.Pct(100)},
 		StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Border()} },
 		Children: []core.Node{
 			theme.Icon(ContextAttachmentIcon(att), 12, colors.Muted),
-			core.Text{Content: state.ContextAttachmentLabel(att), MaxLines: 1, Style: core.Style{FontSize: 12, MaxWidth: core.Pt(320)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
+			core.Text{Content: state.ContextAttachmentLabel(att), MaxLines: 1, Style: core.Style{FontSize: 12, MaxWidth: core.Pt(320), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 		},
 	}
 }
