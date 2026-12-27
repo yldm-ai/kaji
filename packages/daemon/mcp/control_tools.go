@@ -50,7 +50,11 @@ func (s *Server) registerControlTools(c *catalog, sessionOf computerCaller, fail
 		if err != nil {
 			return fail(err)
 		}
-		list, err := ct.Controls(a, in.App, in.Search, in.Menus)
+		var list remotedesktop.ControlList
+		err = ct.AskForApps(ctx, a, func() (err error) {
+			list, err = ct.Controls(a, in.App, in.Search, in.Menus)
+			return err
+		})
 		if err != nil {
 			return fail(err)
 		}
@@ -67,7 +71,7 @@ func (s *Server) registerControlTools(c *catalog, sessionOf computerCaller, fail
 			return fail(err)
 		}
 		action := cmp.Or(strings.ToLower(strings.TrimSpace(in.Action)), "press")
-		if err := ct.ControlDo(a, in.Control, action); err != nil {
+		if err := ct.AskForApps(ctx, a, func() error { return ct.ControlDo(a, in.Control, action) }); err != nil {
 			return fail(err)
 		}
 		return ok(fmt.Sprintf("Did %q on control %d.%s", action, in.Control, followup))
@@ -81,7 +85,7 @@ func (s *Server) registerControlTools(c *catalog, sessionOf computerCaller, fail
 		if err != nil {
 			return fail(err)
 		}
-		if err := ct.ControlText(a, in.Control, in.Text); err != nil {
+		if err := ct.AskForApps(ctx, a, func() error { return ct.ControlText(a, in.Control, in.Text) }); err != nil {
 			return fail(err)
 		}
 		return ok(fmt.Sprintf("Set the text of control %d.%s", in.Control, followup))

@@ -98,14 +98,21 @@ func deleteCronWakeState(c *cron.Cron) {
 // wallNow strips the monotonic reading, so elapsed time includes any system sleep.
 func wallNow() time.Time { return time.Now().Round(0) }
 
-// Slept reports whether a tick read at now, after the one read at prev, spanned a system sleep.
-func Slept(prev, now time.Time) bool { return now.Sub(prev) > Tick+SuspendGap }
+// clockBack is how far the clock must be set back to count. After a smaller correction what already ran must not run again.
+const clockBack = time.Hour
 
-// Watch calls reconcile with the wall-clock time every Tick until ctx ends, with whether the host slept since the previous tick.
+// Slept reports whether a tick read at now, after the one read at prev, spanned a system sleep. A clock that was set back far counts too: the cron waits for times by the old clock.
+func Slept(prev, now time.Time) bool {
+	d := now.Sub(prev)
+	return d > Tick+SuspendGap || d < -clockBack
+}
+
+// Watch calls reconcile with the wall-clock time every Tick until ctx ends, with whether the host slept since the previous tick, or was set to another time zone.
 func Watch(ctx context.Context, reconcile func(now time.Time, slept bool)) {
 	t := time.NewTicker(Tick)
 	defer t.Stop()
-	prev := wallNow()
+	lookAtZone()
+	prev, zone := wallNow(), Zone()
 	for {
 		select {
 		case <-ctx.Done():
@@ -113,8 +120,10 @@ func Watch(ctx context.Context, reconcile func(now time.Time, slept bool)) {
 		case <-t.C:
 		}
 		now := wallNow()
-		reconcile(now, Slept(prev, now))
-		prev = now
+		lookAtZone()
+		here := Zone()
+		reconcile(now, Slept(prev, now) || here != zone)
+		prev, zone = now, here
 	}
 }
 

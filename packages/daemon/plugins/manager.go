@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"go.yaml.in/yaml/v3"
@@ -756,6 +757,7 @@ func runPluginScript(ctx context.Context, p protocol.PluginManifest, relScript, 
 	} else {
 		cmd.Dir = root
 	}
+	procgroup.KillOnCancel(cmd)
 	cmd.Env = append(os.Environ(),
 		"KAJI_PLUGIN_ID="+p.ID,
 		"KAJI_PLUGIN_DIR="+root,
@@ -771,7 +773,7 @@ func runPluginScript(ctx context.Context, p protocol.PluginManifest, relScript, 
 	var outBuf, errBuf bytes.Buffer
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &errBuf
-	// A script killed at its deadline may leave children holding its output pipes; stop waiting for them shortly after, so a hook's timeout holds.
+	// A child in a process group of its own may hold the output pipes after the deadline; stop waiting for it shortly after, so a hook's timeout holds.
 	cmd.WaitDelay = time.Second
 	err = cmd.Run()
 	exitCode := 0

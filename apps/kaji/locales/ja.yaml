@@ -424,6 +424,8 @@ sessionTurnStalledTools:
   message: "実行中だったツール：{tools}"
 sessionTurnRepeated:
   message: "同じ呼び出しを繰り返していたため、このターンを停止しました"
+sessionTurnThoughtInCircles:
+  message: "モデルが思考中に同じ内容を繰り返していたため、このターンを停止しました"
 sessionTurnRepeatedCall:
   message: "{tool} が同じ入力と結果で {calls} 回続けて実行されました"
 turnRetrySeconds:
@@ -2685,6 +2687,8 @@ boardCardAttach:
   message: ファイルを添付
 boardCardStart:
   message: 開始
+boardCardStartAgain:
+  message: もう一度開始
 boardCardOpenChat:
   message: チャットを開く
 boardCardSendBack:
@@ -2735,6 +2739,8 @@ boardPause:
   message: "自動で開始しない時間帯"
 boardPausedUntil:
   message: "{time} まで停止中"
+boardStopped:
+  message: "2 件続けて失敗したため停止中"
 boardArchiveOnAccept:
   message: カードの承認時にワークスペースをアーカイブ
 boardGithubProject:
@@ -2855,6 +2861,8 @@ browserDesignHint:
   message: ページ上の任意の要素をクリックするとセレクタ・HTML・CSSを取得してセッションに送れます。
 browserDesignCaptureSample:
   message: 要素を取得
+browserDesignNothing:
+  message: "要素を選択できませんでした。ページ内の要素をクリックしてください。"
 browserDesignInstruction:
   message: 修正したいUIの詳細を入力…
 browserDesignSend:
@@ -3351,6 +3359,8 @@ notifyTitleSessionError:
   message: セッションの対応が必要
 notifyTitleSessionFinished:
   message: セッションが完了
+notifyTitleSnoozeOver:
+  message: スヌーズが終了
 notifySessionFinishedDetail:
   message: セッションがターンを完了したとき
 notifyTitleTerminalNeedsInput:
@@ -4219,6 +4229,12 @@ editorRevealInFiles:
   message: ファイルで表示
 editorBinaryFile:
   message: バイナリファイルのため表示できません。
+editorLargeFile:
+  message: このテキストは大きすぎるため編集できません。
+editorShowAnyway:
+  message: それでも表示
+editorFileTooLarge:
+  message: このテキストは大きすぎるため表示できません。
 editorTableEmpty:
   message: このファイルは空です。
 mediaUnavailable:
@@ -4413,6 +4429,10 @@ schedulesTargetNewSession:
   message: "毎回新しいセッション"
 schedulesTargetExistingSession:
   message: "既存のセッション（ハートビート）"
+schedulesTargetBot:
+  message: "ボット"
+schedulesBotRequired:
+  message: "ボットを選んでください"
 schedulesSession:
   message: "セッション"
 schedulesSessionRequired:
@@ -6829,6 +6849,8 @@ labelsDelete:
   message: ラベルを削除
 schedulesNamePlaceholder:
   message: 毎日のセキュリティレビュー
+schedulesPromptPayload:
+  message: "{body} はリクエスト本文、{field} はその中の項目です"
 schedulesPromptPlaceholder:
   message: テストを実行して回帰を報告する
 botsGroupMemoryPlaceholder:
@@ -7013,6 +7035,16 @@ settingsSessionComputerUse:
   message: "セッションにこのコンピュータの操作を許可"
 settingsSessionComputerUseDetail:
   message: "セッションとボットが画面を見てマウスとキーボードを操作できます。操作中は画面上部にドットが表示されます"
+settingsComputerUseAsks:
+  message: "セッションがアプリを使う前に確認"
+computerAppUse:
+  message: "このコンピュータで {app} を使う"
+computerAppAllowSession:
+  message: "このセッションで許可"
+computerAppAllowed:
+  message: "このセッションで許可しました"
+computerAppAlwaysScope:
+  message: "今後どのセッションも、このコンピュータで {app} を使う前に確認しません。許可したアプリは設定に表示されます。"
 settingsRemoteDesktopScreen:
   message: "画面収録"
 settingsRemoteDesktopInput:

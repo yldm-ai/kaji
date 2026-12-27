@@ -478,6 +478,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgResourcesEndReq:                 reqWorkspaceWrite,
 	protocol.MsgRemoteDesktopStatusReq:          reqDaemonRead,
 	protocol.MsgRemoteDesktopPermissionsReq:     reqDaemonManage,
+	protocol.MsgRemoteDesktopForgetAppReq:       reqDaemonManage,
 	protocol.MsgRemoteDesktopStartReq:           reqDaemonManage,
 	protocol.MsgRemoteDesktopStopReq:            reqDaemonManage,
 	protocol.MsgRemoteDesktopInput:              reqDaemonManage,

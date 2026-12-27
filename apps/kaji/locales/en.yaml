@@ -437,6 +437,8 @@ sessionTurnStalledTools:
 sessionTurnRepeated:
   message: "Stuck repeating the same call — turn stopped"
   description: Error shown when a running turn was stopped because it made one tool call over and over.
+sessionTurnThoughtInCircles:
+  message: "The model kept repeating itself while thinking — turn stopped"
 sessionTurnRepeatedCall:
   message: "{tool} ran {calls} times in a row with the same input and result"
   description: Names the tool call a stopped turn kept repeating.
@@ -2726,6 +2728,8 @@ boardCardAttach:
   message: Attach files
 boardCardStart:
   message: Start
+boardCardStartAgain:
+  message: Start again
 boardCardOpenChat:
   message: Open chat
 boardCardSendBack:
@@ -2778,6 +2782,9 @@ boardPause:
 boardPausedUntil:
   message: "paused until {time}"
   description: "Beside the auto-run switch while the board is in such hours; time is when they end."
+boardStopped:
+  message: "stopped after two failures"
+  description: "Beside the auto-run switch once the last cards failed one after the other, until the user starts one or sets auto-run again."
 boardArchiveOnAccept:
   message: Archive the workspace when a card is accepted
 boardGithubProject:
@@ -2913,6 +2920,8 @@ browserDesignHint:
   message: Click any element in the page to capture its selector, HTML, and computed CSS for your session.
 browserDesignCaptureSample:
   message: Pick active element
+browserDesignNothing:
+  message: "No element could be picked. Click one in the page."
 browserDesignInstruction:
   message: Describe the visual tweak you want…
 browserDesignSend:
@@ -3437,6 +3446,8 @@ notifyTitleSessionError:
   message: Session needs attention
 notifyTitleSessionFinished:
   message: Session finished
+notifyTitleSnoozeOver:
+  message: Back from snooze
 notifySessionFinishedDetail:
   message: When a session completes a turn
 notifyTitleTerminalNeedsInput:
@@ -4319,6 +4330,12 @@ editorRevealInFiles:
   message: Reveal in files
 editorBinaryFile:
   message: This file is binary and cannot be shown.
+editorLargeFile:
+  message: This text is too large to edit.
+editorShowAnyway:
+  message: Show anyway
+editorFileTooLarge:
+  message: This text is too large to show.
 editorTableEmpty:
   message: This file is empty.
 mediaUnavailable:
@@ -4516,6 +4533,10 @@ schedulesTargetNewSession:
   message: "New session each run"
 schedulesTargetExistingSession:
   message: "Existing session (heartbeat)"
+schedulesTargetBot:
+  message: "Bot"
+schedulesBotRequired:
+  message: "Choose a bot"
 schedulesSession:
   message: "Session"
 schedulesSessionRequired:
@@ -6990,6 +7011,8 @@ labelsDelete:
   message: Delete label
 schedulesNamePlaceholder:
   message: Daily security review
+schedulesPromptPayload:
+  message: "{body} is the request body, {field} one of its fields"
 schedulesPromptPlaceholder:
   message: Run tests and report regressions
 botsGroupMemoryPlaceholder:
@@ -7175,6 +7198,16 @@ settingsSessionComputerUse:
   message: "Let sessions control this computer"
 settingsSessionComputerUseDetail:
   message: "Sessions and bots can see the screen and use the mouse and keyboard; a dot at the top of the screen shows while one does"
+settingsComputerUseAsks:
+  message: "Ask before a session uses an app"
+computerAppUse:
+  message: "Use {app} on this computer"
+computerAppAllowSession:
+  message: "Allow in this session"
+computerAppAllowed:
+  message: "Allowed in this session"
+computerAppAlwaysScope:
+  message: "No session will ask again before it uses {app} on this computer. Settings lists the allowed apps."
 settingsRemoteDesktopScreen:
   message: "Screen recording"
 settingsRemoteDesktopInput:

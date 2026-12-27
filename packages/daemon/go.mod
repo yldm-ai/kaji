@@ -59,6 +59,7 @@ require (
 	github.com/sourcegraph/jsonrpc2 v0.2.5
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.230
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm v1.3.230
+	github.com/thlib/go-timezone-local v0.1.0
 	github.com/tklauser/go-sysconf v0.4.0
 	github.com/volcengine/volcengine-go-sdk v1.2.77
 	github.com/yldm-ai/kaji/packages/client v0.0.0

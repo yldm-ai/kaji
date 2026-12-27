@@ -74,6 +74,7 @@ func EqualPermissionRequest(a, b protocol.SessionPermissionRequest) bool {
 		a.Resolved == b.Resolved &&
 		a.Decision == b.Decision &&
 		slices.Equal(a.AlwaysRules, b.AlwaysRules) &&
+		reviewdata.EqualPtr(a.App, b.App) &&
 		reviewdata.EqualPtr(a.AutoReview, b.AutoReview)
 }
 
@@ -279,6 +280,7 @@ func EqualOpenFileTab(a, b state.OpenFileTab) bool {
 		a.Revision == b.Revision &&
 		a.Kind == b.Kind &&
 		a.Binary == b.Binary &&
+		a.Whole == b.Whole &&
 		bytes.Equal(a.Data, b.Data) &&
 		a.DataError == b.DataError &&
 		a.SubscriptionID == b.SubscriptionID &&
