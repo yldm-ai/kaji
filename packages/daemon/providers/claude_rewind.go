@@ -3,7 +3,6 @@
 package providers
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -48,10 +47,8 @@ func forkClaudeTranscript(transcriptPath string, dropTurns int, targetText strin
 	}
 	var entries []entry
 	var prompts []int
-	sc := bufio.NewScanner(bytes.NewReader(raw))
-	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	for sc.Scan() {
-		line := bytes.TrimSpace(sc.Bytes())
+	for line := range bytes.Lines(raw) {
+		line = bytes.TrimSpace(line)
 		if len(line) == 0 {
 			continue
 		}
@@ -63,9 +60,6 @@ func forkClaudeTranscript(transcriptPath string, dropTurns int, targetText strin
 			}
 		}
 		entries = append(entries, e)
-	}
-	if err := sc.Err(); err != nil {
-		return "", err
 	}
 	if dropTurns > len(prompts) {
 		return "", fmt.Errorf("claude session has %d prompts, cannot drop %d", len(prompts), dropTurns)

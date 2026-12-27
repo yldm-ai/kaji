@@ -272,21 +272,22 @@ func (s *AppState) ApplyProfile(p protocol.SessionProfile) {
 	if p.ProviderOptions != nil {
 		s.ComposerOptions.Set(p.ProviderOptions)
 	}
+	applied := func(protocol.SessionSnapshot) { s.NotifyInfo(locales.ProfileApplied(s.Scope, p.Name)) }
 	if ag != nil {
-		s.UpdateActiveSession(protocol.UpdateSessionRequest{
+		if p.SystemPrompt != "" || len(p.McpServers) > 0 {
+			applied = func(protocol.SessionSnapshot) { s.NotifyInfo(locales.ProfileAppliedToSession(s.Scope, p.Name)) }
+		}
+		s.changeSession(protocol.UpdateSessionRequest{
 			SessionID:       ag.ID,
 			Provider:        p.Provider,
 			Model:           p.Model,
 			Mode:            p.Mode,
 			ThinkingOption:  p.ThinkingOption,
 			ProviderOptions: p.ProviderOptions,
-		})
-		if p.SystemPrompt != "" || len(p.McpServers) > 0 {
-			s.NotifyInfo(locales.ProfileAppliedToSession(s.Scope, p.Name))
-			return
-		}
+		}, applied)
+		return
 	}
-	s.NotifyInfo(locales.ProfileApplied(s.Scope, p.Name))
+	applied(protocol.SessionSnapshot{})
 }
 
 // RefreshUsage fetches provider quota, token, and spend usage across all sources.
@@ -391,6 +392,8 @@ func (s *AppState) refreshTunnelsAndHub() {
 	}
 	skillsCwd := s.selectedWorkspaceCwdUntracked()
 	hostPushes := s.hubHostPushes
+	s.hubRefreshes++
+	refresh := s.hubRefreshes
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -405,6 +408,11 @@ func (s *AppState) refreshTunnelsAndHub() {
 			if s.Client() != cl {
 				return
 			}
+			// A refresh that began later has read what changed since, such as a push address that was removed.
+			if refresh < s.hubRefreshed {
+				return
+			}
+			s.hubRefreshed = refresh
 			if tunsErr == nil {
 				s.Tunnels.Set(tuns)
 			}

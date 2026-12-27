@@ -3,6 +3,7 @@
 package automationcmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -1253,7 +1254,7 @@ func newBotAccessCmd() *cobra.Command {
 			})
 		},
 	}
-	addCmd.Flags().StringVar(&source, "source", "slack", "Connector source: slack, github, linear, google, webhook, mcp, telegram, discord (for the last two a user ID or @name)")
+	addCmd.Flags().StringVar(&source, "source", "slack", "Connector source: slack, github, linear, google, webhook, mcp, telegram, discord (for the last two a user ID or @name), plugin (<plugin ID>:<chat ID>)")
 	addCmd.Flags().StringVar(&displayName, "name", "", "Display name for attribution")
 
 	removeCmd := &cobra.Command{
@@ -1338,10 +1339,20 @@ func newBotConnectorCmd() *cobra.Command {
 							state = "token refused"
 						case c.Enabled && c.Problem == protocol.BotConnectorProblemTaken:
 							state = "used elsewhere"
+						case c.Problem == protocol.BotConnectorProblemPluginGone:
+							state = "plugin not installed"
+						case c.Enabled && c.Problem == protocol.BotConnectorProblemPluginOff:
+							state = "plugin off"
+						case c.Enabled && c.Problem == protocol.BotConnectorProblemPluginChats:
+							state = "plugin without chats"
 						case c.Enabled:
 							state = "on"
 						}
-						rows[i] = []string{c.ID, string(c.Kind), state, cmdutil.OrDash(c.ChannelOrRepo), cmdutil.OrDash(c.HowToAsk), cmdutil.OrDash(c.WebhookURL)}
+						kind := string(c.Kind)
+						if c.Kind == protocol.BotConnectorPlugin {
+							kind += " " + c.AppID
+						}
+						rows[i] = []string{c.ID, kind, state, cmdutil.OrDash(c.ChannelOrRepo), cmdutil.OrDash(c.HowToAsk), cmdutil.OrDash(c.WebhookURL)}
 					}
 					cmdutil.PrintTable([]string{"CONNECTOR ID", "KIND", "STATE", "TARGET", "HOW TO ASK", "WEBHOOK URL"}, rows)
 					for _, c := range list {
@@ -1349,7 +1360,12 @@ func newBotConnectorCmd() *cobra.Command {
 							fmt.Printf("%s: open it at %s\n", c.ID, c.OpenURL)
 						}
 						for _, who := range c.Refused {
-							fmt.Printf("%s was not answered. Let them ask with: kaji bots access add %s %s --source %s\n", who.Name, args[0], who.ID, c.Kind)
+							name, id := who.Name, who.ID
+							if _, chat, ok := protocol.CutPluginChat(who.ID); ok && c.Kind == protocol.BotConnectorPlugin {
+								name = fmt.Sprintf("%s (chat %s of the plugin %s)", who.Name, chat, cmp.Or(c.AccountLabel, c.AppID))
+								id = "'" + strings.ReplaceAll(who.ID, "'", `'\''`) + "'"
+							}
+							fmt.Printf("%s was not answered. Let them ask with: kaji bots access add %s %s --source %s\n", name, args[0], id, c.Kind)
 						}
 					}
 				})
@@ -1358,17 +1374,21 @@ func newBotConnectorCmd() *cobra.Command {
 		},
 	}
 
-	var account, target, appID, tokenFile string
+	var account, target, appID, tokenFile, pluginID string
 	var disabled bool
 	addCmd := &cobra.Command{
 		Use:   "add <bot-id-or-handle> <kind>",
-		Short: "Add a connector (slack, github, linear, google, webhook, mcp, telegram, discord, feishu, lark, dingtalk)",
-		Long:  "Add a connector (slack, github, linear, google, webhook, mcp, telegram, discord, feishu, lark, dingtalk).\n\nA telegram, discord, feishu, lark or dingtalk connector makes the bot answer in that service. Make a bot with @BotFather in Telegram or in the Discord Developer Portal, and give its token with --token-file. For Feishu, Lark and DingTalk make an app in the developer console, and give its App ID or Client ID with --app-id and its secret with --token-file. A Feishu or Lark app needs the bot, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, the event im.message.receive_v1 over a persistent connection, and a published version, and for files also im:message:readonly and im:resource. A DingTalk app needs a robot in Stream mode. This computer fetches the messages, so it needs no public address. Only the people you allow get an answer: kaji bots access add <bot> <user ID or @name> --source telegram. kaji bots connector list shows the page that opens the bot or adds it to a Discord server.",
+		Short: "Add a connector (slack, github, linear, google, webhook, mcp, telegram, discord, feishu, lark, dingtalk, plugin)",
+		Long:  "Add a connector (slack, github, linear, google, webhook, mcp, telegram, discord, feishu, lark, dingtalk, plugin).\n\nA telegram, discord, feishu, lark or dingtalk connector makes the bot answer in that service. Make a bot with @BotFather in Telegram or in the Discord Developer Portal, and give its token with --token-file. For Feishu, Lark and DingTalk make an app in the developer console, and give its App ID or Client ID with --app-id and its secret with --token-file. A Feishu or Lark app needs the bot, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, the event im.message.receive_v1 over a persistent connection, and a published version, and for files also im:message:readonly and im:resource. A DingTalk app needs a robot in Stream mode. This computer fetches the messages, so it needs no public address. Only the people you allow get an answer: kaji bots access add <bot> <user ID or @name> --source telegram. kaji bots connector list shows the page that opens the bot or adds it to a Discord server.\n\nA plugin connector makes the bot answer in the chat service of an installed plugin, named with --plugin. No chat gets an answer until you allow it. kaji bots connector list shows the chats that wrote, and the command that allows each of them.",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			kind := protocol.BotConnectorKind(strings.ToLower(strings.TrimSpace(args[1])))
 			token := ""
 			switch {
+			case kind == protocol.BotConnectorPlugin:
+				if appID = pluginID; strings.TrimSpace(appID) == "" {
+					return errors.New("a plugin connector needs --plugin with the ID of an installed plugin that brings chat messages")
+				}
 			case kind.NeedsApp() && (tokenFile == "" || strings.TrimSpace(appID) == ""):
 				return fmt.Errorf("a %s connector needs an app: pass --app-id, and its secret with --token-file, - for standard input", kind)
 			case kind.ChatService() && tokenFile == "":
@@ -1381,7 +1401,7 @@ func newBotConnectorCmd() *cobra.Command {
 				token = b
 			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
-				if f := cl.ServerInfo().Features; kind.ChatService() && !f.ChatBots || kind.NeedsApp() && !f.ChatApps {
+				if f := cl.ServerInfo().Features; kind.ChatService() && !f.ChatBots || kind.NeedsApp() && !f.ChatApps || kind == protocol.BotConnectorPlugin && !f.PluginChats {
 					return fmt.Errorf("the daemon is too old for %s connectors: update Kaji there first", kind)
 				}
 				c, err := cl.UpsertBotConnector(ctx, protocol.BotConnector{
@@ -1409,6 +1429,7 @@ func newBotConnectorCmd() *cobra.Command {
 	addCmd.Flags().StringVar(&account, "account", "", "Account or workspace label")
 	addCmd.Flags().StringVar(&target, "target", "", "Channel, repo, or team name; for a chat service the ID of the only chat to answer in")
 	addCmd.Flags().StringVar(&appID, "app-id", "", "App ID or Client ID of the app (feishu, lark, dingtalk)")
+	addCmd.Flags().StringVar(&pluginID, "plugin", "", "ID of the plugin whose chats the bot answers in (plugin)")
 	addCmd.Flags().StringVar(&tokenFile, "token-file", "", "File with the bot's token or the app's secret, - for standard input (telegram, discord, feishu, lark, dingtalk)")
 	addCmd.Flags().BoolVar(&disabled, "disabled", false, "Create connector in paused state")
 

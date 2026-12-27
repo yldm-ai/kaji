@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -26,7 +27,7 @@ type ModelBrowserEntry struct {
 	Model           protocol.AgentModelDefinition
 }
 
-// ModelBrowserEntries are the models of every provider that answer query (tracked).
+// ModelBrowserEntries are the models of every provider that answer query (tracked): those with the query in their name, else those with each of its words in it however the name is spelled.
 func ModelBrowserEntries(app *state.AppState, query string) []ModelBrowserEntry {
 	q := ToLowerFast(strings.TrimSpace(query))
 	providers := app.Providers.Get()
@@ -74,6 +75,17 @@ func ModelBrowserEntries(app *state.AppState, query string) []ModelBrowserEntry 
 			keyBytes += len(p.Provider) + 1 + len(m.ID)
 		}
 	}
+	if words := modelWords(q); len(pairs) == 0 && len(words) > 0 {
+		for pi := range providers {
+			p := &providers[pi]
+			for mi := range p.Models {
+				if m := &p.Models[mi]; namesModel(words, cmp.Or(p.Label, p.Provider), m) {
+					pairs = append(pairs, idxPair{pi, mi})
+					keyBytes += len(p.Provider) + 1 + len(m.ID)
+				}
+			}
+		}
+	}
 	if len(pairs) == 0 {
 		return nil
 	}
@@ -106,6 +118,37 @@ func ModelBrowserEntries(app *state.AppState, query string) []ModelBrowserEntry 
 		off = end
 	}
 	return out
+}
+
+// modelWords are the words of a lowercase query with only their letters and digits, so that "opus55" and "opus 5.5" ask for the same model.
+func modelWords(q string) []string {
+	var words []string
+	for _, w := range strings.Fields(q) {
+		if w = lettersAndDigits(w); w != "" {
+			words = append(words, w)
+		}
+	}
+	return words
+}
+
+// namesModel reports whether every word is part of the provider's name or of the model's name or ID, whatever separates their letters and digits.
+func namesModel(words []string, provider string, m *protocol.AgentModelDefinition) bool {
+	names := [...]string{lettersAndDigits(provider), lettersAndDigits(m.Label), lettersAndDigits(m.ID)}
+	for _, w := range words {
+		if !slices.ContainsFunc(names[:], func(name string) bool { return strings.Contains(name, w) }) {
+			return false
+		}
+	}
+	return true
+}
+
+func lettersAndDigits(s string) string {
+	return strings.Map(func(r rune) rune {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			return -1
+		}
+		return unicode.ToLower(r)
+	}, s)
 }
 
 // ChooseBrowsedModel puts the composer and the open session on e and closes the browser.

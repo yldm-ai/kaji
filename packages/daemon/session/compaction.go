@@ -101,11 +101,13 @@ func (m *Manager) queueOverflowCompactionLocked(la *liveSession, in compactionIn
 			return false
 		}
 		retry = &protocol.QueuedMessage{
-			ID:          "q-" + uuid.NewString()[:8],
-			Text:        text,
-			Attachments: attachments,
-			CreatedAt:   time.Now().UTC(),
-			Source:      &protocol.SessionMessageSource{Kind: protocol.SessionMessageKindCompactRetry, SessionID: la.snap.ID},
+			ID:               "q-" + uuid.NewString()[:8],
+			Text:             text,
+			Attachments:      attachments,
+			CreatedAt:        time.Now().UTC(),
+			Source:           &protocol.SessionMessageSource{Kind: protocol.SessionMessageKindCompactRetry, SessionID: la.snap.ID},
+			TurnStallMinutes: la.promptStallMinutes,
+			Spoken:           la.promptSpoken,
 		}
 	}
 	queue := la.snap.QueuedMessages
@@ -227,8 +229,8 @@ func (m *Manager) startFreshWithHandoff(la *liveSession, sessionID string) (prot
 	return saved, nil
 }
 
-// startCompactionLocked starts the compaction a dispatched /compact asked for in the session's turn slot. Caller holds la.mu, which it releases.
-func (m *Manager) startCompactionLocked(la *liveSession, text, trigger string) (protocol.SessionSnapshot, error) {
+// startCompactionLocked starts the compaction a dispatched /compact asked for in the session's turn slot. stopped cancels it at once, for a session stopped before it began. Caller holds la.mu, which it releases.
+func (m *Manager) startCompactionLocked(la *liveSession, text, trigger string, stopped bool) (protocol.SessionSnapshot, error) {
 	if trigger == "" {
 		trigger = protocol.CompactionManual
 	}
@@ -247,6 +249,10 @@ func (m *Manager) startCompactionLocked(la *liveSession, text, trigger string) (
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	la.cancelTurn = cancel
+	if stopped {
+		m.markStoppedLocked(la)
+		cancel()
+	}
 	before := 0
 	if la.snap.Usage != nil {
 		before = la.snap.Usage.ContextWindowUsed

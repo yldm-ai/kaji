@@ -12,7 +12,7 @@ Automatic placement refused work with "CPU is over its cap of 80%" on every host
 
 ## Decision
 
-- **The cap is measured against the busy share of the cores.** The load average counts for the cap only where the busy share is unknown. It still [puts an overloaded host behind the others](2026-12-26-placement-counts-the-load-now.md).
+- **The cap is measured against the busy share of the cores.** The load average counts for the cap only where the busy share is unknown. One above the number of cores [leaves no free slot, and the work waits](2026-12-27-placed-work-waits-for-a-free-slot.md).
 - **Placement has a CPU baseline of its own** (`Monitor.loadCPU`), so each reading covers the time since its previous one. The gauge smooths it with a time constant of 20 seconds. From 40%, a full load of 15 seconds does not reach the cap of 80%, and an ended load falls from 100% to the 70% where the host reopens within about 10 seconds.
 - **A busy CPU queues the work.** While a host that can do the work is held back by its CPU, the creation waits up to 5 minutes (`placementBusyWait`). Other shortages keep 30 seconds, because sessions, memory and disk are rarely freed by waiting a little.
 - **Each round of the wait forgets the refusals that may pass**, so the final error names what is short now.
@@ -24,11 +24,11 @@ Automatic placement refused work with "CPU is over its cap of 80%" on every host
 
 ## Consequences
 
-- A host whose processes mostly wait for a disk accepts work, up to its cap of sessions.
+- A host whose processes mostly wait for a disk is not at its CPU cap, but its load average can leave it without a free slot.
 - A host that is busy for good refuses work after 5 minutes instead of 30 seconds.
 - Each host measures itself, so a connected host reports the old number until its daemon is updated.
 - Swarms have their own load rule, which still counts the load average. They queue their tasks anyway; see [swarms](../feature/2026-12-26-swarms-are-scheduled-like-a-cluster.md).
 
 ## Verification
 
-`TestLoadAverageDoesNotCloseAnIdleHost`, `TestLoadCoversTheTimeSinceThePreviousLoad`, `TestGaugeRidesOutAShortBuild` and `TestPlacementQueuesUntilTheCPUIsFree`.
+`TestLoadAverageIsNotTheCPU`, `TestLoadCoversTheTimeSinceThePreviousLoad`, `TestGaugeRidesOutAShortBuild` and `TestPlacementQueuesUntilTheCPUIsFree`.

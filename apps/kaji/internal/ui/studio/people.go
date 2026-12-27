@@ -9,12 +9,8 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// SeatLabels are the localized names of the seat states. The screen fills them because the scene has no locale.
-type SeatLabels struct {
-	Idle, Working, Thinking, Attention, Error, Celebrating string
-}
-
-func (l SeatLabels) of(status string) string {
+// seatLabel is the name of a seat state in the language of the screen.
+func seatLabel(l SeatLabels, status string) string {
 	switch status {
 	case SeatWorking:
 		return l.Working
@@ -77,7 +73,7 @@ func (w *world) people(cam *scene3d.Camera, width, height float32, f Floor) []pe
 		if c.Room == f.Room {
 			c.Names = f.Names
 		}
-		c.vacate(r.seatsFor(hires))
+		vacate(&c, r.seatsFor(hires))
 		buf, n := w.livePeopleBuf(r, c, c.Names)
 		for pi := range n {
 			p := buf[pi]
@@ -97,7 +93,7 @@ func (w *world) people(cam *scene3d.Camera, width, height float32, f Floor) []pe
 			if f.ControlRoom {
 				reach = max(16, reach)
 			}
-			out = append(out, personHit{room: c.Room, title: c.Title, name: p.name, status: c.resolvedSeatStatus(p.seat), seat: p.seat, head: top, depth: depth,
+			out = append(out, personHit{room: c.Room, title: c.Title, name: p.name, status: resolvedSeatStatus(c, p.seat), seat: p.seat, head: top, depth: depth,
 				x0: head.X - reach, y0: head.Y - 15, x1: head.X + reach, y1: foot.Y + 5})
 		}
 	}
@@ -334,7 +330,7 @@ func (w *world) personNodes(nodes []core.CanvasNode, width, height float32, f Fl
 		y0 := core.Points(math.Round(float64(max(0, p.y0))))
 		x1 := core.Points(math.Round(float64(min(width, p.x1))))
 		y1 := core.Points(math.Round(float64(min(height, p.y1))))
-		label := w.personLabelCached(p.name, f.SeatLabels.of(p.status))
+		label := w.personLabelCached(p.name, seatLabel(f.SeatLabels, p.status))
 		nodes = append(nodes, core.CanvasNode{ID: p.id(), Role: core.RoleButton, Label: label, ValueText: p.title,
 			Bounds: core.Bounds{Origin: core.Point{X: x0, Y: y0}, Size: core.Size{Width: x1 - x0, Height: y1 - y0}}})
 	}
