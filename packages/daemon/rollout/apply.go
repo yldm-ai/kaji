@@ -181,6 +181,9 @@ var errHangs = errors.New("the new daemon stopped answering")
 // answerTimeout is how long a new daemon has, beyond the time it is watched, to say that it took over.
 const answerTimeout = 10 * time.Second
 
+// busyTimeout is how long the last health check of a new daemon waits for its answer.
+const busyTimeout = 30 * time.Second
+
 // outcome waits until the replacement of the daemon inst that started after before has ended, across the change of daemons.
 func outcome(ctx context.Context, home string, inst control.Instance, before *protocol.DaemonRollout, o ApplyOptions) (protocol.DaemonRollout, error) {
 	ctx, cancel := context.WithTimeout(ctx, takeoverTimeout)
@@ -223,7 +226,7 @@ func gaveUp(r *protocol.DaemonRollout, version string) string {
 	return fmt.Sprintf("%s: %s", errWentBack, r.Error)
 }
 
-// soak watches the daemon that replaced before for o.Soak. A daemon that misses a check has until the end to answer again.
+// soak watches the daemon that replaced before for o.Soak. A daemon that misses a check has until the end to answer again, and then busyTimeout.
 func soak(ctx context.Context, home string, before control.Instance, o ApplyOptions) error {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -240,7 +243,8 @@ func soak(ctx context.Context, home string, before control.Instance, o ApplyOpti
 			healthy = false
 		}
 		if !time.Now().Before(end) {
-			if healthy {
+			// One check gives up after a second, which a healthy daemon can need on a computer that is very busy.
+			if healthy || (err == nil && ok && inst.Version == o.Version && inst.Answers(busyTimeout)) {
 				return nil
 			}
 			return fmt.Errorf("%s stopped answering health checks", o.Version)
