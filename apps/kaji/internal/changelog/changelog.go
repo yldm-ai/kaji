@@ -2,14 +2,14 @@
 package changelog
 
 import (
-	_ "embed"
+	"embed"
 	"slices"
 	"strings"
 	"sync"
 )
 
-//go:embed CHANGELOG.md
-var source string
+//go:embed CHANGELOG.md changelog.d
+var files embed.FS
 
 // Section is a "###" heading and the markdown under it.
 type Section struct {
@@ -44,6 +44,10 @@ var (
 
 func loadEmbedded() {
 	embeddedOnce.Do(func() {
+		source, err := Collect(files)
+		if err != nil {
+			panic(err) // the files are part of the program
+		}
 		embeddedReleases = Parse(source)
 		if len(embeddedReleases) > 0 {
 			embeddedLatest = embeddedReleases[0].Version

@@ -27,9 +27,12 @@ const (
 	pixelsBGRA = 'B'<<24 | 'G'<<16 | 'R'<<8 | 'A'
 
 	// The parts of a simulator that take input, as Indigo names them.
-	targetTouch  = 0x32
-	targetButton = 0x33
-	buttonHome   = 0x0
+	targetTouch    = 0x32
+	targetButton   = 0x33
+	targetKeyboard = 0x64
+	buttonHome     = 0x0
+	// pageConsumer is the USB HID page with the volume buttons.
+	pageConsumer = 0x0c
 
 	mouseDown = 1
 	mouseUp   = 2
@@ -62,8 +65,10 @@ type simulator struct {
 	touch  func(at, second *point, target uint32, event uintptr, width, height float64, edge uint32) uintptr
 	button func(source, state, target uint32) uintptr
 	key    func(usage, state uint32) uintptr
-	queue  func(priority, flags uintptr) uintptr
-	mach   func(msg unsafe.Pointer, option int32, sendSize, receiveSize, receiveName, timeout, notify uint32) int32
+	// usage is a key of any HID page, nil where the Xcode has no such message.
+	usage func(target, page, usage, state uint32) uintptr
+	queue func(priority, flags uintptr) uintptr
+	mach  func(msg unsafe.Pointer, option int32, sendSize, receiveSize, receiveName, timeout, notify uint32) int32
 
 	lock, unlock       func(surface uintptr, options uint32, seed unsafe.Pointer) int32
 	base               func(surface uintptr) unsafe.Pointer
@@ -126,6 +131,10 @@ func open(developer, udid string) (*simulator, error) {
 			return nil, fmt.Errorf("this Xcode's simulators work differently: %s is missing", f.name)
 		}
 		purego.RegisterFunc(f.fn, addr)
+	}
+	// Without it only the volume buttons are missing.
+	if addr, err := purego.Dlsym(kit, "IndigoHIDMessageForHIDArbitrary"); err == nil {
+		purego.RegisterFunc(&s.usage, addr)
 	}
 	defer pool()()
 	if s.device, err = findDevice(developer, udid); err != nil {
@@ -250,6 +259,15 @@ func (s *simulator) do(op Op) (*image.RGBA, error) {
 			state = released
 		}
 		return nil, s.send(s.key(op.Usage, state))
+	case OpConsumer:
+		if s.usage == nil {
+			return nil, errors.New("this Xcode's simulators have no such button")
+		}
+		if err := s.send(s.usage(targetKeyboard, pageConsumer, op.Usage, pressed)); err != nil {
+			return nil, err
+		}
+		time.Sleep(80 * time.Millisecond)
+		return nil, s.send(s.usage(targetKeyboard, pageConsumer, op.Usage, released))
 	case OpRotate:
 		return nil, s.rotate(op.Orientation)
 	}
