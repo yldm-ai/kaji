@@ -139,6 +139,7 @@ type BootOptions struct {
 	StudioApp         bool // The independent Studio client shares the daemon but has its own release stream.
 	LocalRevision     string
 	LaunchSession     *SessionDeepLink
+	FurtherWindow     bool   // another window of the app is open, which keeps the browser tabs that come back after a restart
 	DaemonURL         string // if set, connects directly without spawning an embedded daemon
 	AutoStartLocal    bool   // if true on desktop and DaemonURL=="", starts an embedded daemon
 	LocalHomeDir      string
