@@ -1,3 +1,4 @@
+import { csv, downloadCSV } from "./csv.js";
 import { svg } from "./charts.js";
 import { button, el, icon, keyed, put, say } from "./dom.js";
 
@@ -41,10 +42,9 @@ export function readingAt(series, at) {
 export function samplesCSV(rows, metric) {
   const records = [["host", "time", metric]];
   for (const row of rows) {
-    const name = /^[\s=+@-]/.test(row.name) ? "'" + row.name : row.name;
-    for (const p of row.series) records.push([name, new Date(p.at).toISOString(), p.value ?? ""]);
+    for (const p of row.series) records.push([row.name, new Date(p.at).toISOString(), p.value ?? ""]);
   }
-  return records.map(record => record.map(v => '"' + String(v).replaceAll('"', '""') + '"').join(",")).join("\r\n");
+  return csv(records);
 }
 
 export function createTrends() {
@@ -65,10 +65,7 @@ export function createTrends() {
   }, icon("cycle").el);
   const resume = button("resume-live", () => { locked = cursor = null; read(); }, icon("pulse").el, el("span"));
   const download = button("export", () => {
-    const url = URL.createObjectURL(new Blob([samplesCSV(rows, metric)], { type: "text/csv;charset=utf-8" }));
-    const a = Object.assign(el("a"), { href: url, download: `kaji-${metric}-${minutes}m.csv` });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadCSV(samplesCSV(rows, metric), `kaji-${metric}-${minutes}m.csv`);
   }, icon("download").el);
   const fold = button("trend-toggle", () => {
     const collapsed = root.classList.toggle("folded");

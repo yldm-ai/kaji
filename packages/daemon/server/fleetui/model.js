@@ -185,7 +185,7 @@ function host(n, now, t) {
     attention: isDown(n) || Boolean(p?.wrong) || n.versions?.rollout?.state === "failed",
     version: version(n.version), uptime: s ? duration(s.uptimeSec, t) : "",
     problem: isDown(n) ? t.problems[n.state] : "", action: isDown(n) ? t.actions[n.state] : "", error: n.error || "",
-    metrics: metrics(n, now, t), facts, placement: p, rollout: rollout(n.versions?.rollout, t),
+    placementHistory: list(n.placementHistory), metrics: metrics(n, now, t), facts, placement: p, rollout: rollout(n.versions?.rollout, t),
     search: [name, n.serverId, n.version, label].filter(Boolean).join(" ").toLowerCase(),
   };
 }

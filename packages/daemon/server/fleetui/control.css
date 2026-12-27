@@ -148,3 +148,32 @@
 .unavailable p { color: var(--muted); }
 .unavailable .ui-icon { color: var(--info); width: 32px; height: 32px; }
 .unavailable code { background: var(--ground); padding: 14px; border-radius: 8px; user-select: all; max-width: 100%; }
+
+/* Inbox items combine the reasons attached to one session. */
+.inbox-bar, .inbox-bar button, .inbox-tags, .defer-box, .defer-work { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.inbox-bar { padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.inbox-bar button, .defer-work { padding: 6px 9px; border-radius: 7px; font-size: 12px; color: var(--muted); }
+.inbox-bar button[aria-pressed=true], .inbox-bar button:hover, .defer-work:hover { color: var(--info); background: var(--tint); }
+.inbox-bar b { color: var(--text); }
+.inbox-tags span { font-size: 12px; color: var(--waiting); padding: 2px 7px; border-radius: 5px; background: color-mix(in srgb,currentColor 9%,transparent); }
+.inbox-tags :is([data-cause=checks],[data-cause=failure],[data-cause=overdue]) { color: var(--failed); }
+.inbox-tags [data-cause=due] { color: var(--info); }
+.defer-box { padding: 12px; margin: 0 0 16px; background: var(--soft); border: 1px solid var(--line); border-radius: 8px; justify-content: space-between; }
+.defer-box b { font-weight: 500; color: var(--waiting); }
+.defer-work { color: var(--info); border: 1px solid var(--line); }
+.defer-work svg { width: 15px; }
+.control .ui-chip.inbox svg { width: 16px; color: var(--waiting); }
+@media (max-width: 1050px) {
+  .control .ui-chips { width: 100%; }
+  .control .ui-toolbar .ui-search { max-width: none; }
+}
+@media (max-width: 650px) {
+  .inbox-bar { gap: 4px; padding: 8px; }
+  .inbox-bar button, .defer-work { min-height: 36px; }
+  .control .ui-chip.inbox span:first-of-type, .control .ui-chip.watch span:first-of-type { display: none; }
+  .control .ui-chip { font-size: 12px; padding-inline: 4px; gap: 4px; }
+}
+@media (max-width: 374px) {
+  .control .ui-chips { flex-wrap: wrap; }
+  .control .ui-chip { padding-inline: 3px; gap: 2px; }
+}

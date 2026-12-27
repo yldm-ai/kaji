@@ -1,6 +1,22 @@
 // The texts of the page. Every language has the same keys. The states, placement and rollout texts follow the node*, placement* and clusterRollout* keys of apps/kaji/locales. "reached" is said of a reading at or over its limit, "reopens" of one that is below it but not yet by enough.
 export const words = {
   en: {
+    history: {
+      open: "24h history", title: "Placement history", incidents: "Incidents",
+      ready: "Available", offline: "Unreachable", cpu: "CPU",
+      memory: "Memory", sessions: "Sessions", disk: "Disk",
+      other: "Other", idle: "Other restrictions", gap: "No data",
+      ongoing: "Ongoing", ended: "Ended", interrupted: "Gap",
+      affected: "Affected time", observed: "Observed", recent: "Latest first",
+      longest: "Longest first", cause: "Reason", interval: "Observed interval",
+      initial: "First reading / limit", export: "Export incidents", more: "Show more",
+      clean: "No matching incidents", note: "Select a host or cause to filter. Hatched areas have no readings. Durations cover only the selected window.", inbox: "Inbox",
+      wait: "Needs an answer", overdue: "Overdue", checks: "Failed checks",
+      failure: "Failed", due: "Due soon", impact: "Affected hosts",
+      empty: "No pending items", all: "All", approval: "Approval",
+      snooze: "Snooze 15 min", restore: "Resume", deferred: "Snoozed",
+      deferHint: "Until",
+    },
     panel: {
       review: "Alert review", observed: "At observation",
       thenLimit: "Limit", prior: "Previous 5 min",
@@ -78,6 +94,22 @@ export const words = {
     units: { day: n => `${n}d`, hour: n => `${n}h`, minute: n => `${n}m`, second: n => `${n}s` }, unitSpace: " ",
   },
   zh: {
+    history: {
+      open: "24 小时回看", title: "调度状态时间线", incidents: "异常记录",
+      ready: "可调度", offline: "连接异常", cpu: "CPU",
+      memory: "内存", sessions: "会话", disk: "磁盘",
+      other: "其他异常", idle: "调度受限", gap: "无采样",
+      ongoing: "持续中", ended: "已结束", interrupted: "采样中断",
+      affected: "异常时长", observed: "采样时长", recent: "最新优先",
+      longest: "最长优先", cause: "原因", interval: "观测时段",
+      initial: "首次读数 / 阈值", export: "导出异常记录", more: "显示更多",
+      clean: "没有符合条件的异常", note: "点击主机或原因筛选。斜纹表示没有采样，异常时长仅统计所选范围内的记录。", inbox: "待办",
+      wait: "待答复", overdue: "已逾期", checks: "检查失败",
+      failure: "执行失败", due: "即将到期", impact: "异常主机",
+      empty: "暂无待办", all: "全部", approval: "待审批",
+      snooze: "稍后处理 15 分钟", restore: "移回待办", deferred: "已稍后处理",
+      deferHint: "重新显示",
+    },
     panel: {
       review: "告警回看", observed: "记录时",
       thenLimit: "当时上限", prior: "此前 5 分钟",
@@ -155,6 +187,22 @@ export const words = {
     units: { day: n => `${n}天`, hour: n => `${n}小时`, minute: n => `${n}分钟`, second: n => `${n}秒` }, unitSpace: "",
   },
   ja: {
+    history: {
+      open: "24時間の履歴", title: "配置の履歴", incidents: "異常記録",
+      ready: "配置可能", offline: "接続異常", cpu: "CPU",
+      memory: "メモリ", sessions: "セッション", disk: "ディスク",
+      other: "その他の異常", idle: "配置制限", gap: "記録なし",
+      ongoing: "継続中", ended: "終了", interrupted: "記録中断",
+      affected: "異常時間", observed: "観測時間", recent: "新しい順",
+      longest: "長い順", cause: "原因", interval: "観測期間",
+      initial: "開始時の値 / 上限", export: "異常記録を書き出す", more: "さらに表示",
+      clean: "該当する異常はありません", note: "ホストか原因を選んで絞り込めます。斜線は記録なし。異常時間は選択した期間内のみです。", inbox: "要対応",
+      wait: "回答待ち", overdue: "期限超過", checks: "チェック失敗",
+      failure: "実行失敗", due: "期限間近", impact: "異常ホスト",
+      empty: "要対応の項目なし", all: "すべて", approval: "承認待ち",
+      snooze: "15分後に再表示", restore: "再表示", deferred: "保留中",
+      deferHint: "再表示時刻",
+    },
     panel: {
       review: "アラートの詳細", observed: "記録時",
       thenLimit: "当時の上限", prior: "直前の5分間",

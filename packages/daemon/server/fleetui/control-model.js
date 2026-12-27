@@ -200,7 +200,7 @@ export function pullRequestURL(value) {
   return /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\/?$/.test(value) ? value : "";
 }
 
-// A watch baseline is local to the page. Never retain titles, requests,
+// A watch baseline is local to this tab. Never retain titles, requests,
 // identifiers from other rows or the free text that grows with the wait age.
 function checkpoint(row) {
   return {
@@ -210,17 +210,26 @@ function checkpoint(row) {
   };
 }
 
-export function watchChanges() {
+export function watchChanges(saved, persist = () => {}) {
   const seen = new Map();
+  try {
+    for (const [key, value] of JSON.parse(saved || "[]")) {
+      if (typeof key === "string" && value && typeof value === "object" &&
+          Object.values(value).every(v => ["boolean", "number", "string"].includes(typeof v))) seen.set(key, value);
+    }
+  } catch { seen.clear(); }
+  const save = () => persist(seen.size ? JSON.stringify([...seen]) : "");
   function mark(rows) {
     for (const row of rows) seen.set(row.key, checkpoint(row));
+    save();
   }
   function compare(rows, pins, t) {
-    for (const key of seen.keys()) if (!pins.has(key)) seen.delete(key);
+    let dirty = false;
+    for (const key of seen.keys()) if (!pins.has(key)) dirty = seen.delete(key);
     const changes = new Map();
     for (const row of rows) {
       const before = seen.get(row.key);
-      if (!before) { mark([row]); continue; }
+      if (!before) { seen.set(row.key, checkpoint(row)); dirty = true; continue; }
       const now = checkpoint(row), parts = [];
       const delta = (key, format, prefix = "") => {
         if (before[key] === now[key]) return;
@@ -240,6 +249,7 @@ export function watchChanges() {
       }
       if (parts.length) changes.set(row.key, parts.join(" · "));
     }
+    if (dirty) save();
     return changes;
   }
   return { mark, compare };
