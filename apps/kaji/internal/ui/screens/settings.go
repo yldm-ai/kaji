@@ -676,9 +676,9 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 				settingItem(cx, app, "updates.check", motion.FormRow{
 					TitleFunc: func() string {
 						if app.LocalRevision() != "" {
-							return "Kaji · " + appVersion(cx, app)
+							return core.App().Name + " · " + appVersion(cx, app)
 						}
-						return locales.SettingsUpToDate(cx, appVersion(cx, app))
+						return locales.SettingsUpToDate(cx, core.App().Name, appVersion(cx, app))
 					},
 					Control: motion.Action{
 						TestID:   "settings-check-updates",
@@ -701,7 +701,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 func settingsAbout(cx *core.Scope, app *state.AppState) core.Node {
 	noticesOpen := core.NewSignal(cx, false)
 	return core.Group{motion.FormSection{
-		TitleFunc: func() string { return locales.ShellAboutKaji(cx) },
+		TitleFunc: func() string { return locales.ShellAboutKaji(cx, core.App().Name) },
 		Children: []core.Node{
 			settingItem(cx, app, "about.version", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsVersion(cx) },
@@ -719,7 +719,7 @@ func settingsAbout(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			}),
 			settingItem(cx, app, "about.onboarding", motion.FormRow{
-				TitleFunc: func() string { return locales.ShellOnboardWelcome(cx) },
+				TitleFunc: func() string { return locales.ShellOnboardWelcome(cx, core.App().Name) },
 				Control: motion.Action{
 					TestID:   "settings-onboarding",
 					TextFunc: func() string { return locales.ShellOpen(cx) },
@@ -1056,6 +1056,9 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 					DetailFunc: func() string { return locales.HostPairSubtitle(cx) },
 					OnPress:    func() { app.PairDialogOpen.Set(true) },
 				})),
+				core.Show{When: func() bool { return app.ServerInfo.Get().Features.Addresses }, Then: func(cx *core.Scope) core.Node {
+					return hostValues{app, []core.Node{settingItem(cx, app, "hosts.addresses", addressesRow(cx, app))}}
+				}},
 			},
 		},
 		settingsAsk(cx, "host-remove-ask", removing),

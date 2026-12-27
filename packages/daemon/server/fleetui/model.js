@@ -102,16 +102,17 @@ function blockedBy(reason, l, t) {
     const least = caps.minFreeDiskGb * GB, reopen = least * 1.2;
     if (l.diskFree < reopen) detail = t.reached.disk(free(l.diskFree), needed(l.diskFree < least ? least : reopen));
   }
+  if (reason === "no_slot" && l) detail = room(l, t).detail;
   if (reason === "taint" && caps.taints?.length) detail = t.reached.taint(caps.taints.join(", "));
   return detail || word(t.reasons, reason);
 }
 
 const isDown = n => n.state === "offline" || n.state === "failed";
 
-// A host that is about to restart, or was turned off or tainted on purpose, takes no tasks, but nothing is wrong with it.
-const calmReasons = new Set(["off", "draining", "taint"]);
+// A host that is about to restart, was turned off or tainted on purpose, or has no free slot for the moment takes no tasks, but nothing is wrong with it.
+const calmReasons = new Set(["off", "draining", "taint", "no_slot"]);
 
-// room says how many more sessions fit now and which limit is closest. A session limit alone promises slots that a busy machine does not have, so the share of the closest limit that is left counts for the sessions too. It is an estimate: nobody knows what the next session will need. A daemon that counts its slots itself (freeSlots of packages/daemon/placement/gauge.go) is taken at its word, which can be none while it still takes tasks. One that does not has room for one at least.
+// room says how many more sessions fit now and which limit is closest. A session limit alone promises slots that a busy machine does not have, so the share of the closest limit that is left counts for the sessions too. It is an estimate: nobody knows what the next session will need. A daemon that counts its slots itself (freeSlots of packages/daemon/placement/gauge.go) is taken at its word. One that does not has room for one at least.
 function room(l, t) {
   const caps = l?.caps ?? {}, max = caps.maxSessions, taken = running(l ?? {}) + (number(l?.queued) ?? 0), limits = [];
   const limit = (value, cap, text) => number(value) !== null && cap > 0 && limits.push({ share: value / cap, text });
@@ -143,7 +144,7 @@ function placement(n, now, t) {
     const last = list(n.history).at(-1)?.at;
     detail = since(last, now, t) ? t.oldReading(since(last, now, t)) : t.noReadingYet;
   }
-  return { kind: "blocked", wrong: !calm, reason, title: calm ? t.blocked : unread ? t.unknownLoad : t.full, detail, action: Object.hasOwn(t.actions, reason) ? t.actions[reason] : "", slots: unread ? null : 0, used: unread ? null : used };
+  return { kind: "blocked", wrong: !calm, reason, title: calm && reason !== "no_slot" ? t.blocked : unread ? t.unknownLoad : t.full, detail, action: Object.hasOwn(t.actions, reason) ? t.actions[reason] : "", slots: unread ? null : 0, used: unread ? null : used };
 }
 
 // badge is the state of a host in a word. A daemon that runs but takes no tasks because something is wrong is not simply online.

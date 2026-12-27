@@ -985,6 +985,8 @@ terminalImported:
   message: "Imported the look of {app}"
 terminalImportFailed:
   message: "Could not import from {app}: {error}"
+settingsAddresses:
+  message: "Other addresses for pairing"
 settingsShowWorkspaceTabs:
   message: "Workspace tabs"
 settingsTranslateReplies:
@@ -998,9 +1000,9 @@ settingsEnterToSendDetail:
 settingsEnterToSendOffDetail:
   message: "Return starts a new line; {key} sends"
 settingsLaunchAtLogin:
-  message: "Start Kaji when you log in"
+  message: "Start when you log in"
 settingsLaunchAtLoginRefused:
-  message: "Your system keeps this off. Turn Kaji on in the system's login items."
+  message: "Your system keeps this off. Turn the app on in the system's login items."
 settingsStartHidden:
   message: "Start without a window at login"
 settingsPrivacy:
@@ -1216,7 +1218,7 @@ settingsUpdatesTitle:
 settingsCheckUpdates:
   message: Check for updates
 settingsUpToDate:
-  message: "Running Kaji {version}"
+  message: "Running {name} {version}"
 usageTitle:
   message: Usage & Quotas
 usageSubtitle:
@@ -1504,9 +1506,9 @@ editorReplace:
 editorReplaceAll:
   message: Replace All
 trayShowWindow:
-  message: Show Kaji
+  message: "Show {name}"
 trayQuit:
-  message: Quit Kaji
+  message: "Quit {name}"
 profilePickerLabel:
   message: Profile
 questionSubmit:
@@ -1623,6 +1625,15 @@ chatNothingToExport:
   message: "No conversation to export"
 composerFreshConversation:
   message: "Started a fresh conversation"
+sessionNotChanged:
+  message: "The session was not changed: {reason}"
+  description: The host refused a change of a session's agent, model, mode or options, or could not be asked. reason is its own words.
+composerNoSuchMode:
+  message: "There is no mode \"{name}\" here. It has: {modes}"
+  description: After /mode with a name the agent does not have.
+composerNoSuchAgent:
+  message: "There is no agent \"{name}\" ready. Ready are: {agents}"
+  description: After /handoff with a name no ready agent has.
 composerHandedOff:
   message: "Handed off to {provider}"
 composerModeSet:
@@ -3690,6 +3701,8 @@ connAnyTLSRefused:
   message: "The AnyTLS server hung up. Check the AnyTLS password."
 connAnyTLSCertificate:
   message: "The AnyTLS server's certificate is not trusted. If it is your server's own, add the computer again with this fingerprint: {fingerprint}"
+connHostName:
+  message: "The computer answers, but does not know itself as {name}. Use its IP address, or add the name there in Settings > Hosts > Other addresses for pairing."
 connLocalNetworkDenied:
   message: "Kaji can't reach {host} without Local Network access. Turn it on in Settings > Privacy & Security > Local Network."
 sideChatAllowChanges:
@@ -5884,7 +5897,7 @@ shellFolderCreated:
 shellClonedInto:
   message: "Cloned into {path}"
 shellAboutKaji:
-  message: "About Kaji"
+  message: "About {name}"
 shellAddProject:
   message: "Add project"
 shellAddSelected:
@@ -6110,7 +6123,7 @@ shellOnboardReviewDraft:
 shellOnboardDefaultAgent:
   message: "Default agent"
 shellOnboardWelcome:
-  message: "Welcome to Kaji"
+  message: "Welcome to {name}"
 shellOpen:
   message: "Open"
 shellOpenInNewWindow:
@@ -9681,6 +9694,8 @@ nodeUptime:
   message: "Up {duration}"
 nodeSessions:
   message: "{count, plural, one {# session} other {# sessions}}"
+nodeAppBehind:
+  message: "v{version} is out. Update the Kaji app on that computer."
 nodeWorkers:
   message: "{count, plural, one {# worker} other {# workers}}"
 nodesActive:
@@ -9723,6 +9738,8 @@ placementMemory:
   message: "No automatic tasks: no memory left below {limit}"
 placementDisk:
   message: "No automatic tasks: too little disk space, {size} must stay free"
+placementNoSlot:
+  message: "No automatic tasks: no room for one more session now"
 placementTainted:
   message: "Only tasks that tolerate the taints {taints}"
 placementNoLabel:

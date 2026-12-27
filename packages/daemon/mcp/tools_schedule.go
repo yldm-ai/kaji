@@ -417,6 +417,9 @@ func (s *Server) registerScheduleTools(c *catalog) {
 		if err != nil {
 			return nil, nil, err
 		}
+		if err := c.checkSessionMode(s.sessions, target); err != nil {
+			return nil, nil, err
+		}
 		sc := protocol.Schedule{Name: strings.TrimSpace(in.Name), Prompt: in.Prompt, TargetSessionID: target, MaxRuns: in.MaxRuns, Until: in.Until}
 		if sc.Name == "" {
 			sc.Name = "Heartbeat"

@@ -948,6 +948,8 @@ terminalImported:
   message: "{app} の見た目を読み込みました"
 terminalImportFailed:
   message: "{app} から読み込めませんでした: {error}"
+settingsAddresses:
+  message: "ペアリング用のほかのアドレス"
 settingsShowWorkspaceTabs:
   message: "ワークスペースのタブ"
 settingsTranslateReplies:
@@ -961,9 +963,9 @@ settingsEnterToSendDetail:
 settingsEnterToSendOffDetail:
   message: "Return で改行、{key} で送信します"
 settingsLaunchAtLogin:
-  message: "ログイン時に Kaji を起動"
+  message: "ログイン時に起動"
 settingsLaunchAtLoginRefused:
-  message: "システムがオフのままにしています。システムのログイン項目で Kaji をオンにしてください。"
+  message: "システムがオフのままにしています。システムのログイン項目でアプリをオンにしてください。"
 settingsStartHidden:
   message: "ログイン時はウインドウを開かずに起動"
 settingsPrivacy:
@@ -1179,7 +1181,7 @@ settingsUpdatesTitle:
 settingsCheckUpdates:
   message: アップデートを確認
 settingsUpToDate:
-  message: "Kaji {version} を実行中"
+  message: "{name} {version} を実行中"
 usageTitle:
   message: 使用量とクォータ
 usageSubtitle:
@@ -1467,9 +1469,9 @@ editorReplace:
 editorReplaceAll:
   message: すべて置換
 trayShowWindow:
-  message: Kaji を表示
+  message: "{name} を表示"
 trayQuit:
-  message: Kaji を終了
+  message: "{name} を終了"
 profilePickerLabel:
   message: プロファイル
 questionSubmit:
@@ -1586,6 +1588,12 @@ chatNothingToExport:
   message: "書き出せる会話がありません"
 composerFreshConversation:
   message: "新しい会話を始めました"
+sessionNotChanged:
+  message: "セッションを変更できませんでした：{reason}"
+composerNoSuchMode:
+  message: "モード「{name}」はありません。使えるモード：{modes}"
+composerNoSuchAgent:
+  message: "使えるエージェントに「{name}」はありません。使えるエージェント：{agents}"
 composerHandedOff:
   message: "{provider} に引き継ぎました"
 composerModeSet:
@@ -3595,6 +3603,8 @@ connAnyTLSRefused:
   message: "AnyTLS サーバーが接続を切断しました。AnyTLS パスワードを確認してください。"
 connAnyTLSCertificate:
   message: "AnyTLS サーバーの証明書は信頼されていません。自分のサーバーの証明書であれば、このフィンガープリントでパソコンを追加し直してください：{fingerprint}"
+connHostName:
+  message: "コンピューターは応答しましたが、{name} という名前を受け付けません。IP アドレスを使うか、そのコンピューターの「設定 > ホスト > ペアリング用のほかのアドレス」に名前を追加してください。"
 connLocalNetworkDenied:
   message: "ローカルネットワークへのアクセスがないため {host} に接続できません。「設定 > プライバシーとセキュリティ > ローカルネットワーク」で Kaji をオンにしてください。"
 sideChatAllowChanges:
@@ -5754,7 +5764,7 @@ shellFolderCreated:
 shellClonedInto:
   message: "{path} にクローンしました"
 shellAboutKaji:
-  message: "Kaji について"
+  message: "{name} について"
 shellAddProject:
   message: "プロジェクトを追加"
 shellAddSelected:
@@ -5968,7 +5978,7 @@ shellOnboardReviewDraft:
 shellOnboardDefaultAgent:
   message: "既定のエージェント"
 shellOnboardWelcome:
-  message: "Kaji へようこそ"
+  message: "{name} へようこそ"
 shellOpen:
   message: "開く"
 shellOpenInNewWindow:
@@ -9510,6 +9520,8 @@ nodeUptime:
   message: "稼働 {duration}"
 nodeSessions:
   message: "セッション {count} 件"
+nodeAppBehind:
+  message: "v{version} が出ています。そのコンピューターで Kaji アプリをアップデートしてください。"
 nodeWorkers:
   message: "ワーカー {count} 件"
 nodesActive:
@@ -9552,6 +9564,8 @@ placementMemory:
   message: "自動タスクなし：メモリに上限 {limit} までの余裕なし"
 placementDisk:
   message: "自動タスクなし：ディスクの空き不足（{size} を確保）"
+placementNoSlot:
+  message: "自動タスクなし：今はセッションを追加する余裕なし"
 placementTainted:
   message: "テイント {taints} を許容するタスクのみ"
 placementNoLabel:

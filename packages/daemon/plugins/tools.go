@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -102,16 +103,21 @@ func (r *toolRegistry) attach(pluginID string, session toolSession, tools []Tool
 	}
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "kaji-plugin-" + pluginID, Version: "1.0.0"}, &sdkmcp.ServerOptions{SchemaCache: pluginToolsSchemaCache})
 	for _, def := range tools {
-		var schema any = map[string]any{"type": "object"}
+		schema := map[string]any{}
 		if len(def.InputSchema) > 0 {
-			var parsed map[string]any
-			if err := json.Unmarshal(def.InputSchema, &parsed); err != nil {
+			if err := json.Unmarshal(def.InputSchema, &schema); err != nil {
 				return protocol.McpServerConfig{}, errors.New("tool " + def.Name + " has an invalid input schema")
 			}
-			schema = parsed
+		}
+		if schema == nil {
+			schema = map[string]any{}
+		}
+		// MCP wants the type spelled out; a schema that leaves it out still describes an object.
+		if _, ok := schema["type"]; !ok {
+			schema["type"] = "object"
 		}
 		name := def.Name
-		srv.AddTool(&sdkmcp.Tool{Name: def.Name, Description: def.Description, InputSchema: schema}, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+		err := addTool(srv, &sdkmcp.Tool{Name: def.Name, Description: def.Description, InputSchema: schema}, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
 			var input any = map[string]any{}
 			if req.Params != nil && len(req.Params.Arguments) > 0 {
 				input = req.Params.Arguments
@@ -122,6 +128,9 @@ func (r *toolRegistry) attach(pluginID string, session toolSession, tools []Tool
 			}
 			return toolResult(out), nil
 		})
+		if err != nil {
+			return protocol.McpServerConfig{}, err
+		}
 	}
 	key := session.ID + "\x00" + pluginID
 	r.mu.Lock()
@@ -132,6 +141,17 @@ func (r *toolRegistry) attach(pluginID string, session toolSession, tools []Tool
 	r.byToken[token] = &toolAttachment{pluginID: pluginID, session: session, tools: tools, server: srv}
 	r.mu.Unlock()
 	return protocol.McpServerConfig{Type: "http", URL: base + ToolsPathPrefix + token}, nil
+}
+
+// addTool adds a tool that a plugin declared. The SDK panics on a definition it refuses, which must fail the plugin's tool and not the daemon.
+func addTool(srv *sdkmcp.Server, tool *sdkmcp.Tool, handler sdkmcp.ToolHandler) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("the tool was refused: %v", r)
+		}
+	}()
+	srv.AddTool(tool, handler)
+	return nil
 }
 
 // toolResult converts a plugin tool output ({text, structuredContent, isError} or any JSON value) into an MCP result.

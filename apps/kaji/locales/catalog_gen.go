@@ -289,7 +289,7 @@ var Parameters = map[string][]string{
 	"FolderRepositoryGone":              {"name"},
 	"SettingsEnabledCount":              {"count"},
 	"SettingsVersionDevelopment":        {"version"},
-	"SettingsUpToDate":                  {"version"},
+	"SettingsUpToDate":                  {"name", "version"},
 	"UsageHistoryDays":                  {"count"},
 	"UsageHistorySince":                 {"date"},
 	"ResourcesProcesses":                {"count"},
@@ -302,11 +302,16 @@ var Parameters = map[string][]string{
 	"SessionFilesOlder":                 {"count"},
 	"ContentSearchSummary":              {"results", "files"},
 	"ContentSearchSummaryTruncated":     {"results", "files"},
+	"TrayShowWindow":                    {"name"},
+	"TrayQuit":                          {"name"},
 	"QuestionRemoveAttachment":          {"name"},
 	"QuestionAttachmentLimit":           {"count"},
 	"RewindFilesChange":                 {"count"},
 	"RewindFilesKept":                   {"count"},
 	"RewindFilesMore":                   {"count"},
+	"SessionNotChanged":                 {"reason"},
+	"ComposerNoSuchMode":                {"name", "modes"},
+	"ComposerNoSuchAgent":               {"name", "agents"},
 	"ComposerHandedOff":                 {"provider"},
 	"ComposerModeSet":                   {"mode"},
 	"SlashCommandRan":                   {"command"},
@@ -410,6 +415,7 @@ var Parameters = map[string][]string{
 	"SideChatsPill":                     {"count"},
 	"ConnRelayRemoved":                  {"host"},
 	"ConnAnyTLSCertificate":             {"fingerprint"},
+	"ConnHostName":                      {"name"},
 	"ConnLocalNetworkDenied":            {"host"},
 	"GitMergeIntoBase":                  {"base"},
 	"GitSquashIntoBase":                 {"base"},
@@ -645,6 +651,7 @@ var Parameters = map[string][]string{
 	"ShellProjectsAdded":                {"count"},
 	"ShellFolderCreated":                {"path"},
 	"ShellClonedInto":                   {"path"},
+	"ShellAboutKaji":                    {"name"},
 	"ShellAddSelected":                  {"count"},
 	"ShellArchiveCountTitle":            {"count"},
 	"ShellArchiveSelected":              {"count"},
@@ -656,6 +663,7 @@ var Parameters = map[string][]string{
 	"HomeSessionCount":                  {"count"},
 	"HomeMoreSessions":                  {"count"},
 	"HomeWakes":                         {"time_"},
+	"ShellOnboardWelcome":               {"name"},
 	"ShellSelectedCount":                {"count"},
 	"ShellSessionCount":                 {"count"},
 	"ShellShortcutTaken":                {"key", "action"},
@@ -828,6 +836,7 @@ var Parameters = map[string][]string{
 	"CanvasLeft":                        {"count"},
 	"NodeUptime":                        {"duration"},
 	"NodeSessions":                      {"count"},
+	"NodeAppBehind":                     {"version"},
 	"NodeWorkers":                       {"count"},
 	"NodesActive":                       {"active", "total"},
 	"NodeCores":                         {"count"},
@@ -993,7 +1002,7 @@ type Translation struct {
 	FolderRepositoryGone              func(name string) string
 	SettingsEnabledCount              func(count string) string
 	SettingsVersionDevelopment        func(version string) string
-	SettingsUpToDate                  func(version string) string
+	SettingsUpToDate                  func(name string, version string) string
 	UsageHistoryDays                  func(count int) string
 	UsageHistorySince                 func(date string) string
 	ResourcesProcesses                func(count int) string
@@ -1006,11 +1015,16 @@ type Translation struct {
 	SessionFilesOlder                 func(count string) string
 	ContentSearchSummary              func(results int, files int) string
 	ContentSearchSummaryTruncated     func(results int, files int) string
+	TrayShowWindow                    func(name string) string
+	TrayQuit                          func(name string) string
 	QuestionRemoveAttachment          func(name string) string
 	QuestionAttachmentLimit           func(count string) string
 	RewindFilesChange                 func(count int) string
 	RewindFilesKept                   func(count int) string
 	RewindFilesMore                   func(count string) string
+	SessionNotChanged                 func(reason string) string
+	ComposerNoSuchMode                func(name string, modes string) string
+	ComposerNoSuchAgent               func(name string, agents string) string
 	ComposerHandedOff                 func(provider string) string
 	ComposerModeSet                   func(mode string) string
 	SlashCommandRan                   func(command string) string
@@ -1114,6 +1128,7 @@ type Translation struct {
 	SideChatsPill                     func(count int) string
 	ConnRelayRemoved                  func(host string) string
 	ConnAnyTLSCertificate             func(fingerprint string) string
+	ConnHostName                      func(name string) string
 	ConnLocalNetworkDenied            func(host string) string
 	GitMergeIntoBase                  func(base string) string
 	GitSquashIntoBase                 func(base string) string
@@ -1349,6 +1364,7 @@ type Translation struct {
 	ShellProjectsAdded                func(count int) string
 	ShellFolderCreated                func(path string) string
 	ShellClonedInto                   func(path string) string
+	ShellAboutKaji                    func(name string) string
 	ShellAddSelected                  func(count int) string
 	ShellArchiveCountTitle            func(count int) string
 	ShellArchiveSelected              func(count int) string
@@ -1360,6 +1376,7 @@ type Translation struct {
 	HomeSessionCount                  func(count int) string
 	HomeMoreSessions                  func(count int) string
 	HomeWakes                         func(time_ string) string
+	ShellOnboardWelcome               func(name string) string
 	ShellSelectedCount                func(count int) string
 	ShellSessionCount                 func(count int) string
 	ShellShortcutTaken                func(key string, action string) string
@@ -1532,6 +1549,7 @@ type Translation struct {
 	CanvasLeft                        func(count int) string
 	NodeUptime                        func(duration string) string
 	NodeSessions                      func(count int) string
+	NodeAppBehind                     func(version string) string
 	NodeWorkers                       func(count int) string
 	NodesActive                       func(active string, total string) string
 	NodeCores                         func(count int) string
@@ -1953,6 +1971,7 @@ const (
 	textTerminalContrastOff
 	textTerminalImport
 	textTerminalImportDetail
+	textSettingsAddresses
 	textSettingsShowWorkspaceTabs
 	textSettingsTranslateReplies
 	textSettingsTranslateRepliesDetail
@@ -2188,8 +2207,6 @@ const (
 	textEditorReplacePlaceholder
 	textEditorReplace
 	textEditorReplaceAll
-	textTrayShowWindow
-	textTrayQuit
 	textProfilePickerLabel
 	textQuestionSubmit
 	textQuestionOtherPlaceholder
@@ -3988,7 +4005,6 @@ const (
 	textHomeStartInPlace
 	textGoalCommandUsage
 	textShellUndo
-	textShellAboutKaji
 	textShellAddProject
 	textShellSession
 	textShellArchiveProject
@@ -4084,7 +4100,6 @@ const (
 	textShellOnboardCharges
 	textShellOnboardReviewDraft
 	textShellOnboardDefaultAgent
-	textShellOnboardWelcome
 	textShellOpen
 	textShellOpenInNewWindow
 	textShellPanes
@@ -5685,6 +5700,7 @@ const (
 	textPlacementReady
 	textPlacementOff
 	textPlacementRestarting
+	textPlacementNoSlot
 	textPlacementNoLabel
 	textPlacementSilent
 	textPlacementNoAgents
@@ -6134,6 +6150,7 @@ var keyOfText = [numTexts]string{
 	"terminalContrastOff",
 	"terminalImport",
 	"terminalImportDetail",
+	"settingsAddresses",
 	"settingsShowWorkspaceTabs",
 	"settingsTranslateReplies",
 	"settingsTranslateRepliesDetail",
@@ -6369,8 +6386,6 @@ var keyOfText = [numTexts]string{
 	"editorReplacePlaceholder",
 	"editorReplace",
 	"editorReplaceAll",
-	"trayShowWindow",
-	"trayQuit",
 	"profilePickerLabel",
 	"questionSubmit",
 	"questionOtherPlaceholder",
@@ -8169,7 +8184,6 @@ var keyOfText = [numTexts]string{
 	"homeStartInPlace",
 	"goalCommandUsage",
 	"shellUndo",
-	"shellAboutKaji",
 	"shellAddProject",
 	"shellSession",
 	"shellArchiveProject",
@@ -8265,7 +8279,6 @@ var keyOfText = [numTexts]string{
 	"shellOnboardCharges",
 	"shellOnboardReviewDraft",
 	"shellOnboardDefaultAgent",
-	"shellOnboardWelcome",
 	"shellOpen",
 	"shellOpenInNewWindow",
 	"shellPanes",
@@ -9866,6 +9879,7 @@ var keyOfText = [numTexts]string{
 	"placementReady",
 	"placementOff",
 	"placementRestarting",
+	"placementNoSlot",
 	"placementNoLabel",
 	"placementSilent",
 	"placementNoAgents",
@@ -10313,13 +10327,14 @@ Minimum contrast
 As programs choose
 Import from another terminal
 Takes its font, cursor and, from Ghostty, its theme
+Other addresses for pairing
 Workspace tabs
 Translate replies
 The reply that ends a turn shows in the language of the app, the original one press away. Each translation uses the metadata model.
 Press Enter to send
 Send messages on Return; use Shift+Return for a newline
-Start Kaji when you log in
-Your system keeps this off. Turn Kaji on in the system's login items.
+Start when you log in
+Your system keeps this off. Turn the app on in the system's login items.
 Start without a window at login
 Privacy
 Send crash reports
@@ -10548,8 +10563,6 @@ Find in file…
 Replace with…
 Replace
 Replace All
-Show Kaji
-Quit Kaji
 Profile
 Submit Answer
 Custom answer (optional)…
@@ -12348,7 +12361,6 @@ Until
 Start without a worktree
 /goal <objective> sets a goal; /goal pause, resume or clear controls it
 Undo
-About Kaji
 Add project
 Session
 Archive project workspaces
@@ -12444,7 +12456,6 @@ Summarize this project and explain how to run it. Do not edit any files.
 This task uses your provider account and may incur charges.
 Finish setup to review attachments or multiple sessions on Home before sending.
 Default agent
-Welcome to Kaji
 Open
 Open in new window
 Panes
@@ -14045,6 +14056,7 @@ Next task goes here
 Has room for tasks
 No automatic tasks: turned off
 No automatic tasks: restarting
+No automatic tasks: no room for one more session now
 No automatic tasks: lacks a label the task needs
 No automatic tasks: no answer
 No automatic tasks: no agent is ready; install one or sign in
@@ -14492,13 +14504,14 @@ Kaji
 プログラムのまま
 ほかのターミナルから読み込む
 フォントとカーソル、Ghostty ではテーマも読み込みます
+ペアリング用のほかのアドレス
 ワークスペースのタブ
 返信を翻訳
 ターンを締めくくる返信をアプリの言語で表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。
 Enter で送信
 Return で送信、Shift+Return で改行します
-ログイン時に Kaji を起動
-システムがオフのままにしています。システムのログイン項目で Kaji をオンにしてください。
+ログイン時に起動
+システムがオフのままにしています。システムのログイン項目でアプリをオンにしてください。
 ログイン時はウインドウを開かずに起動
 プライバシー
 クラッシュレポートを送信
@@ -14727,8 +14740,6 @@ PR を更新
 置換後の文字列…
 置換
 すべて置換
-Kaji を表示
-Kaji を終了
 プロファイル
 回答を送信
 カスタム回答（任意）…
@@ -16527,7 +16538,6 @@ Kaji が予期せず終了したため、このターンは完了していませ
 ワークツリーなしで開始
 /goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します
 元に戻す
-Kaji について
 プロジェクトを追加
 セッション
 プロジェクトのワークスペースをアーカイブ
@@ -16623,7 +16633,6 @@ Kaji Demo Agent がこのホストに一時プロジェクトを作成し、内�
 プロバイダーのアカウントを使用します。料金が発生する場合があります。
 設定を完了し、ホームで添付ファイルやセッション数を確認してから送信してください。
 既定のエージェント
-Kaji へようこそ
 開く
 新しいウインドウで開く
 ペイン
@@ -18224,6 +18233,7 @@ CPU
 タスクの空きあり
 自動タスクなし：オフ
 自動タスクなし：再起動中
+自動タスクなし：今はセッションを追加する余裕なし
 自動タスクなし：タスクに必要なラベルがありません
 自動タスクなし：応答なし
 自動タスクなし：使えるエージェントなし。インストールかログインが必要
@@ -18671,13 +18681,14 @@ Kaji
 保持程序的颜色
 从其他终端导入
 导入字体和光标；Ghostty 还会导入配色
+配对用的其他地址
 工作区标签行
 翻译回复
 每轮结束时的回复以应用的语言显示，点一下即可查看原文。每次翻译都会使用元数据生成的模型。
 按 Enter 发送
 按回车发送消息，Shift+回车换行
-登录时启动 Kaji
-系统没有允许。请在系统的登录项中打开 Kaji。
+登录时启动
+系统没有允许。请在系统的登录项中打开本应用。
 登录时启动后不打开窗口
 隐私
 发送崩溃报告
@@ -18906,8 +18917,6 @@ commit: 需要提交尾注（commit trailers），目前不会筛选任何内容
 替换为…
 替换
 全部替换
-显示 Kaji 主窗口
-退出 Kaji
 配置
 提交回答
 自定义补充说明（可选）…
@@ -20706,7 +20715,6 @@ Kaji 意外退出，这一轮没有做完
 不用 worktree 启动
 /goal <目标> 设置目标；/goal pause、resume 或 clear 控制目标
 撤销
-关于 Kaji
 添加项目
 会话
 归档该项目的工作区
@@ -20802,7 +20810,6 @@ Kaji 演示智能体会在这台主机上创建并总结一个临时项目，无
 此任务会使用你的提供商账号，可能产生费用。
 请先完成设置，在首页确认附件或会话数量后再发送。
 默认智能体
-欢迎使用 Kaji
 打开
 在新窗口中打开
 面板
@@ -22403,6 +22410,7 @@ CPU
 可以接收任务
 不接收自动任务：已关闭
 不接收自动任务：正在重启
+不接收自动任务：目前没有余量再运行一个会话
 不接收自动任务：缺少任务需要的标签
 不接收自动任务：没有响应
 不接收自动任务：没有可用的智能体，请安装或登录
@@ -22664,7 +22672,7 @@ func init() {
 		i18n.MessageSpec{Key: "folderRepositoryGone", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsEnabledCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsVersionDevelopment", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "settingsUpToDate", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "settingsUpToDate", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "usageHistoryDays", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "usageHistorySince", Params: []i18n.Param{{Name: "date", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "resourcesProcesses", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -22677,11 +22685,16 @@ func init() {
 		i18n.MessageSpec{Key: "sessionFilesOlder", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "contentSearchSummary", Params: []i18n.Param{{Name: "results", Kind: i18n.ParamInt}, {Name: "files", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "contentSearchSummaryTruncated", Params: []i18n.Param{{Name: "results", Kind: i18n.ParamInt}, {Name: "files", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "trayShowWindow", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "trayQuit", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "questionRemoveAttachment", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "questionAttachmentLimit", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "rewindFilesChange", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "rewindFilesKept", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "rewindFilesMore", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionNotChanged", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "composerNoSuchMode", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "modes", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "composerNoSuchAgent", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "agents", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerHandedOff", Params: []i18n.Param{{Name: "provider", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerModeSet", Params: []i18n.Param{{Name: "mode", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "slashCommandRan", Params: []i18n.Param{{Name: "command", Kind: i18n.ParamString}}},
@@ -22785,6 +22798,7 @@ func init() {
 		i18n.MessageSpec{Key: "sideChatsPill", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "connRelayRemoved", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "connAnyTLSCertificate", Params: []i18n.Param{{Name: "fingerprint", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "connHostName", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "connLocalNetworkDenied", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "gitMergeIntoBase", Params: []i18n.Param{{Name: "base", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "gitSquashIntoBase", Params: []i18n.Param{{Name: "base", Kind: i18n.ParamString}}},
@@ -23020,6 +23034,7 @@ func init() {
 		i18n.MessageSpec{Key: "shellProjectsAdded", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellFolderCreated", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellClonedInto", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "shellAboutKaji", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellAddSelected", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellArchiveCountTitle", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellArchiveSelected", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -23031,6 +23046,7 @@ func init() {
 		i18n.MessageSpec{Key: "homeSessionCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "homeMoreSessions", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "homeWakes", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "shellOnboardWelcome", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellSelectedCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellSessionCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellShortcutTaken", Params: []i18n.Param{{Name: "key", Kind: i18n.ParamString}, {Name: "action", Kind: i18n.ParamString}}},
@@ -23203,6 +23219,7 @@ func init() {
 		i18n.MessageSpec{Key: "canvasLeft", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "nodeUptime", Params: []i18n.Param{{Name: "duration", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "nodeSessions", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "nodeAppBehind", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "nodeWorkers", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "nodesActive", Params: []i18n.Param{{Name: "active", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "nodeCores", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -23662,6 +23679,12 @@ func Supply(lang string, t Translation) {
 	if t.ContentSearchSummaryTruncated != nil {
 		s.ContentSearchSummaryTruncated = t.ContentSearchSummaryTruncated
 	}
+	if t.TrayShowWindow != nil {
+		s.TrayShowWindow = t.TrayShowWindow
+	}
+	if t.TrayQuit != nil {
+		s.TrayQuit = t.TrayQuit
+	}
 	if t.QuestionRemoveAttachment != nil {
 		s.QuestionRemoveAttachment = t.QuestionRemoveAttachment
 	}
@@ -23676,6 +23699,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RewindFilesMore != nil {
 		s.RewindFilesMore = t.RewindFilesMore
+	}
+	if t.SessionNotChanged != nil {
+		s.SessionNotChanged = t.SessionNotChanged
+	}
+	if t.ComposerNoSuchMode != nil {
+		s.ComposerNoSuchMode = t.ComposerNoSuchMode
+	}
+	if t.ComposerNoSuchAgent != nil {
+		s.ComposerNoSuchAgent = t.ComposerNoSuchAgent
 	}
 	if t.ComposerHandedOff != nil {
 		s.ComposerHandedOff = t.ComposerHandedOff
@@ -23985,6 +24017,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ConnAnyTLSCertificate != nil {
 		s.ConnAnyTLSCertificate = t.ConnAnyTLSCertificate
+	}
+	if t.ConnHostName != nil {
+		s.ConnHostName = t.ConnHostName
 	}
 	if t.ConnLocalNetworkDenied != nil {
 		s.ConnLocalNetworkDenied = t.ConnLocalNetworkDenied
@@ -24691,6 +24726,9 @@ func Supply(lang string, t Translation) {
 	if t.ShellClonedInto != nil {
 		s.ShellClonedInto = t.ShellClonedInto
 	}
+	if t.ShellAboutKaji != nil {
+		s.ShellAboutKaji = t.ShellAboutKaji
+	}
 	if t.ShellAddSelected != nil {
 		s.ShellAddSelected = t.ShellAddSelected
 	}
@@ -24723,6 +24761,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.HomeWakes != nil {
 		s.HomeWakes = t.HomeWakes
+	}
+	if t.ShellOnboardWelcome != nil {
+		s.ShellOnboardWelcome = t.ShellOnboardWelcome
 	}
 	if t.ShellSelectedCount != nil {
 		s.ShellSelectedCount = t.ShellSelectedCount
@@ -25239,6 +25280,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.NodeSessions != nil {
 		s.NodeSessions = t.NodeSessions
+	}
+	if t.NodeAppBehind != nil {
+		s.NodeAppBehind = t.NodeAppBehind
 	}
 	if t.NodeWorkers != nil {
 		s.NodeWorkers = t.NodeWorkers
@@ -33443,6 +33487,13 @@ func (msgs Messages) TerminalImportFailed(app string, error_ string) string {
 	}
 }
 
+// SettingsAddresses says "Other addresses for pairing"
+// in the language the app shows under cx.
+func SettingsAddresses(cx *core.Scope) string { return textFor(cx, textSettingsAddresses) }
+
+// SettingsAddresses is the package's SettingsAddresses in the language of msgs.
+func (msgs Messages) SettingsAddresses() string { return msgs.text(textSettingsAddresses) }
+
 // SettingsShowWorkspaceTabs says "Workspace tabs"
 // in the language the app shows under cx.
 func SettingsShowWorkspaceTabs(cx *core.Scope) string {
@@ -33541,14 +33592,14 @@ func (msgs Messages) SettingsEnterToSendOffDetail(key string) string {
 	}
 }
 
-// SettingsLaunchAtLogin says "Start Kaji when you log in"
+// SettingsLaunchAtLogin says "Start when you log in"
 // in the language the app shows under cx.
 func SettingsLaunchAtLogin(cx *core.Scope) string { return textFor(cx, textSettingsLaunchAtLogin) }
 
 // SettingsLaunchAtLogin is the package's SettingsLaunchAtLogin in the language of msgs.
 func (msgs Messages) SettingsLaunchAtLogin() string { return msgs.text(textSettingsLaunchAtLogin) }
 
-// SettingsLaunchAtLoginRefused says "Your system keeps this off. Turn Kaji on in the system's login items."
+// SettingsLaunchAtLoginRefused says "Your system keeps this off. Turn the app on in the system's login items."
 // in the language the app shows under cx.
 func SettingsLaunchAtLoginRefused(cx *core.Scope) string {
 	return textFor(cx, textSettingsLaunchAtLoginRefused)
@@ -34824,49 +34875,49 @@ func SettingsCheckUpdates(cx *core.Scope) string { return textFor(cx, textSettin
 // SettingsCheckUpdates is the package's SettingsCheckUpdates in the language of msgs.
 func (msgs Messages) SettingsCheckUpdates() string { return msgs.text(textSettingsCheckUpdates) }
 
-// SettingsUpToDate says "Running Kaji {version}"
+// SettingsUpToDate says "Running {name} {version}"
 // in the language the app shows under cx.
-func SettingsUpToDate(cx *core.Scope, version string) string {
-	return For(cx).SettingsUpToDate(version)
+func SettingsUpToDate(cx *core.Scope, name string, version string) string {
+	return For(cx).SettingsUpToDate(name, version)
 }
 
 // SettingsUpToDate is the package's SettingsUpToDate in the language of msgs.
-func (msgs Messages) SettingsUpToDate(version string) string {
+func (msgs Messages) SettingsUpToDate(name string, version string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsUpToDate(version))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsUpToDate(name, version))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsUpToDate", version); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsUpToDate", name, version); ok {
 					return t
 				}
 			}
 			if s != nil {
 				if f := (*s)[lang].SettingsUpToDate; f != nil {
-					return f(version)
+					return f(name, version)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsUpToDate", version); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsUpToDate", name, version); ok {
 					return t
 				}
 			}
 			if s != nil {
 				if f := (*s)[Source].SettingsUpToDate; f != nil {
-					return f(version)
+					return f(name, version)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return "Running Kaji " + msgs.arg(version)
+			return "Running " + msgs.arg(name) + " " + msgs.arg(version)
 		case "ja":
-			return "Kaji " + version + " を実行中"
+			return name + " " + version + " を実行中"
 		case "zh-Hans":
-			return "当前版本 Kaji " + version
+			return "当前版本 " + name + " " + version
 		}
 	}
 }
@@ -36455,19 +36506,95 @@ func EditorReplaceAll(cx *core.Scope) string { return textFor(cx, textEditorRepl
 // EditorReplaceAll is the package's EditorReplaceAll in the language of msgs.
 func (msgs Messages) EditorReplaceAll() string { return msgs.text(textEditorReplaceAll) }
 
-// TrayShowWindow says "Show Kaji"
+// TrayShowWindow says "Show {name}"
 // in the language the app shows under cx.
-func TrayShowWindow(cx *core.Scope) string { return textFor(cx, textTrayShowWindow) }
+func TrayShowWindow(cx *core.Scope, name string) string { return For(cx).TrayShowWindow(name) }
 
 // TrayShowWindow is the package's TrayShowWindow in the language of msgs.
-func (msgs Messages) TrayShowWindow() string { return msgs.text(textTrayShowWindow) }
+func (msgs Messages) TrayShowWindow(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TrayShowWindow(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "trayShowWindow", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TrayShowWindow; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "trayShowWindow", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TrayShowWindow; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Show " + msgs.arg(name)
+		case "ja":
+			return name + " を表示"
+		case "zh-Hans":
+			return "显示 " + name + " 主窗口"
+		}
+	}
+}
 
-// TrayQuit says "Quit Kaji"
+// TrayQuit says "Quit {name}"
 // in the language the app shows under cx.
-func TrayQuit(cx *core.Scope) string { return textFor(cx, textTrayQuit) }
+func TrayQuit(cx *core.Scope, name string) string { return For(cx).TrayQuit(name) }
 
 // TrayQuit is the package's TrayQuit in the language of msgs.
-func (msgs Messages) TrayQuit() string { return msgs.text(textTrayQuit) }
+func (msgs Messages) TrayQuit(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TrayQuit(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "trayQuit", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TrayQuit; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "trayQuit", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TrayQuit; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Quit " + msgs.arg(name)
+		case "ja":
+			return name + " を終了"
+		case "zh-Hans":
+			return "退出 " + name
+		}
+	}
+}
 
 // ProfilePickerLabel says "Profile"
 // in the language the app shows under cx.
@@ -37119,6 +37246,153 @@ func ComposerFreshConversation(cx *core.Scope) string {
 // ComposerFreshConversation is the package's ComposerFreshConversation in the language of msgs.
 func (msgs Messages) ComposerFreshConversation() string {
 	return msgs.text(textComposerFreshConversation)
+}
+
+// SessionNotChanged says "The session was not changed: {reason}"
+// in the language the app shows under cx.
+//
+// The host refused a change of a session's agent, model, mode or options, or could not be asked. reason is its own words.
+func SessionNotChanged(cx *core.Scope, reason string) string {
+	return For(cx).SessionNotChanged(reason)
+}
+
+// SessionNotChanged is the package's SessionNotChanged in the language of msgs.
+func (msgs Messages) SessionNotChanged(reason string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionNotChanged(reason))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionNotChanged", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SessionNotChanged; f != nil {
+					return f(reason)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionNotChanged", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SessionNotChanged; f != nil {
+					return f(reason)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The session was not changed: " + msgs.arg(reason)
+		case "ja":
+			return "セッションを変更できませんでした：" + reason
+		case "zh-Hans":
+			return "会话未更改：" + reason
+		}
+	}
+}
+
+// ComposerNoSuchMode says "There is no mode \"{name}\" here. It has: {modes}"
+// in the language the app shows under cx.
+//
+// After /mode with a name the agent does not have.
+func ComposerNoSuchMode(cx *core.Scope, name string, modes string) string {
+	return For(cx).ComposerNoSuchMode(name, modes)
+}
+
+// ComposerNoSuchMode is the package's ComposerNoSuchMode in the language of msgs.
+func (msgs Messages) ComposerNoSuchMode(name string, modes string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerNoSuchMode(name, modes))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "composerNoSuchMode", name, modes); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ComposerNoSuchMode; f != nil {
+					return f(name, modes)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "composerNoSuchMode", name, modes); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ComposerNoSuchMode; f != nil {
+					return f(name, modes)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "There is no mode \"" + msgs.arg(name) + "\" here. It has: " + msgs.arg(modes)
+		case "ja":
+			return "モード「" + name + "」はありません。使えるモード：" + modes
+		case "zh-Hans":
+			return "没有名为“" + name + "”的模式。可用的模式：" + modes
+		}
+	}
+}
+
+// ComposerNoSuchAgent says "There is no agent \"{name}\" ready. Ready are: {agents}"
+// in the language the app shows under cx.
+//
+// After /handoff with a name no ready agent has.
+func ComposerNoSuchAgent(cx *core.Scope, name string, agents string) string {
+	return For(cx).ComposerNoSuchAgent(name, agents)
+}
+
+// ComposerNoSuchAgent is the package's ComposerNoSuchAgent in the language of msgs.
+func (msgs Messages) ComposerNoSuchAgent(name string, agents string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerNoSuchAgent(name, agents))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "composerNoSuchAgent", name, agents); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ComposerNoSuchAgent; f != nil {
+					return f(name, agents)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "composerNoSuchAgent", name, agents); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ComposerNoSuchAgent; f != nil {
+					return f(name, agents)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "There is no agent \"" + msgs.arg(name) + "\" ready. Ready are: " + msgs.arg(agents)
+		case "ja":
+			return "使えるエージェントに「" + name + "」はありません。使えるエージェント：" + agents
+		case "zh-Hans":
+			return "没有可用的智能体“" + name + "”。可用的有：" + agents
+		}
+	}
 }
 
 // ComposerHandedOff says "Handed off to {provider}"
@@ -48933,6 +49207,51 @@ func (msgs Messages) ConnAnyTLSCertificate(fingerprint string) string {
 			return "AnyTLS サーバーの証明書は信頼されていません。自分のサーバーの証明書であれば、このフィンガープリントでパソコンを追加し直してください：" + fingerprint
 		case "zh-Hans":
 			return "AnyTLS 服务器的证书不受信任。如果这是你自己服务器的证书，请用这个指纹重新添加电脑：" + fingerprint
+		}
+	}
+}
+
+// ConnHostName says "The computer answers, but does not know itself as {name}. Use its IP address, or add the name there in Settings > Hosts > Other addresses for pairing."
+// in the language the app shows under cx.
+func ConnHostName(cx *core.Scope, name string) string { return For(cx).ConnHostName(name) }
+
+// ConnHostName is the package's ConnHostName in the language of msgs.
+func (msgs Messages) ConnHostName(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ConnHostName(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "connHostName", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ConnHostName; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "connHostName", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ConnHostName; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The computer answers, but does not know itself as " + msgs.arg(name) + ". Use its IP address, or add the name there in Settings > Hosts > Other addresses for pairing."
+		case "ja":
+			return "コンピューターは応答しましたが、" + name + " という名前を受け付けません。IP アドレスを使うか、そのコンピューターの「設定 > ホスト > ペアリング用のほかのアドレス」に名前を追加してください。"
+		case "zh-Hans":
+			return "电脑有响应，但不接受 " + name + " 这个名称。请改用它的 IP 地址，或在那台电脑的“设置 > 主机 > 配对用的其他地址”中添加这个名称。"
 		}
 	}
 }
@@ -67024,12 +67343,50 @@ func (msgs Messages) ShellClonedInto(path string) string {
 	}
 }
 
-// ShellAboutKaji says "About Kaji"
+// ShellAboutKaji says "About {name}"
 // in the language the app shows under cx.
-func ShellAboutKaji(cx *core.Scope) string { return textFor(cx, textShellAboutKaji) }
+func ShellAboutKaji(cx *core.Scope, name string) string { return For(cx).ShellAboutKaji(name) }
 
 // ShellAboutKaji is the package's ShellAboutKaji in the language of msgs.
-func (msgs Messages) ShellAboutKaji() string { return msgs.text(textShellAboutKaji) }
+func (msgs Messages) ShellAboutKaji(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellAboutKaji(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "shellAboutKaji", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ShellAboutKaji; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "shellAboutKaji", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ShellAboutKaji; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "About " + msgs.arg(name)
+		case "ja":
+			return name + " について"
+		case "zh-Hans":
+			return "关于 " + name
+		}
+	}
+}
 
 // ShellAddProject says "Add project"
 // in the language the app shows under cx.
@@ -68427,12 +68784,52 @@ func (msgs Messages) ShellOnboardDefaultAgent() string {
 	return msgs.text(textShellOnboardDefaultAgent)
 }
 
-// ShellOnboardWelcome says "Welcome to Kaji"
+// ShellOnboardWelcome says "Welcome to {name}"
 // in the language the app shows under cx.
-func ShellOnboardWelcome(cx *core.Scope) string { return textFor(cx, textShellOnboardWelcome) }
+func ShellOnboardWelcome(cx *core.Scope, name string) string {
+	return For(cx).ShellOnboardWelcome(name)
+}
 
 // ShellOnboardWelcome is the package's ShellOnboardWelcome in the language of msgs.
-func (msgs Messages) ShellOnboardWelcome() string { return msgs.text(textShellOnboardWelcome) }
+func (msgs Messages) ShellOnboardWelcome(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellOnboardWelcome(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "shellOnboardWelcome", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ShellOnboardWelcome; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "shellOnboardWelcome", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ShellOnboardWelcome; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Welcome to " + msgs.arg(name)
+		case "ja":
+			return name + " へようこそ"
+		case "zh-Hans":
+			return "欢迎使用 " + name
+		}
+	}
+}
 
 // ShellOpen says "Open"
 // in the language the app shows under cx.
@@ -89621,6 +90018,51 @@ func (msgs Messages) NodeSessions(count int) string {
 	}
 }
 
+// NodeAppBehind says "v{version} is out. Update the Kaji app on that computer."
+// in the language the app shows under cx.
+func NodeAppBehind(cx *core.Scope, version string) string { return For(cx).NodeAppBehind(version) }
+
+// NodeAppBehind is the package's NodeAppBehind in the language of msgs.
+func (msgs Messages) NodeAppBehind(version string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.NodeAppBehind(version))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "nodeAppBehind", version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].NodeAppBehind; f != nil {
+					return f(version)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "nodeAppBehind", version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].NodeAppBehind; f != nil {
+					return f(version)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "v" + msgs.arg(version) + " is out. Update the Kaji app on that computer."
+		case "ja":
+			return "v" + version + " が出ています。そのコンピューターで Kaji アプリをアップデートしてください。"
+		case "zh-Hans":
+			return "已有 v" + version + "。请在那台电脑上更新 Kaji 应用。"
+		}
+	}
+}
+
 // NodeWorkers says "{count, plural, one {# worker} other {# workers}}"
 // in the language the app shows under cx.
 func NodeWorkers(cx *core.Scope, count int) string { return For(cx).NodeWorkers(count) }
@@ -90216,6 +90658,13 @@ func (msgs Messages) PlacementDisk(size string) string {
 		}
 	}
 }
+
+// PlacementNoSlot says "No automatic tasks: no room for one more session now"
+// in the language the app shows under cx.
+func PlacementNoSlot(cx *core.Scope) string { return textFor(cx, textPlacementNoSlot) }
+
+// PlacementNoSlot is the package's PlacementNoSlot in the language of msgs.
+func (msgs Messages) PlacementNoSlot() string { return msgs.text(textPlacementNoSlot) }
 
 // PlacementTainted says "Only tasks that tolerate the taints {taints}"
 // in the language the app shows under cx.
