@@ -73,8 +73,8 @@ func Launch(opts LaunchOptions) (*Handle, error) {
 		return h, err
 	}
 	h.clients = joinClients(home, opts.Studio)
-	if opts.Studio && h.clients.otherActive() {
-		// Do not replace Desktop's running backend just because Studio bundles a different build.
+	if h.clients.otherActive() {
+		// Do not replace a running peer's backend just because the two products bundle different builds.
 		h.pending = nil
 	}
 	return h, nil
@@ -425,6 +425,19 @@ func (h *Handle) PreserveForUpdate() {
 	h.mu.Unlock()
 }
 
+// Detach gives up this client's lock without stopping the daemon when switching hosts or installing a service.
+func (h *Handle) Detach() {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.clients != nil {
+		h.clients.own.Release()
+		h.clients = nil
+	}
+}
+
 // Close releases the daemon as the app quits: a managed daemon is stopped unless keep-running is set.
 func (h *Handle) Close() {
 	if h == nil {
@@ -433,6 +446,7 @@ func (h *Handle) Close() {
 	h.mu.Lock()
 	mode, keep, update := h.mode, h.keepRunning, h.forUpdate
 	clients := h.clients
+	h.clients = nil
 	h.mu.Unlock()
 	if mode != ModeManaged {
 		return
@@ -441,7 +455,8 @@ func (h *Handle) Close() {
 		guard, err := config.LockFile(filepath.Join(clients.home, "clients.lock"), time.Minute)
 		defer guard.Release()
 		defer clients.own.Release()
-		if err != nil || clients.otherActive() {
+		// An unowned handle cannot decide to shut down the service. It can still discover upgrades.
+		if err != nil || clients.own == nil || clients.otherActive() {
 			return
 		}
 	}
@@ -454,6 +469,7 @@ func (h *Handle) Close() {
 
 // Stop shuts the daemon down and closes its terminals, over the shutdown RPC first and by signal otherwise.
 func (h *Handle) Stop() error {
+	defer h.Detach()
 	return h.stop(false)
 }
 

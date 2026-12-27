@@ -8,7 +8,6 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/changelog"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -23,7 +22,10 @@ func installNewWindow(cx *core.Scope, app *state.AppState, studio StudioLayout) 
 	app.Shell.OpenWindowWithWS = func(wsID string) {
 		opts := windowOptions(app)
 		opts.StudioApp = studio != nil
-		title := locales.AppName(cx)
+		title := "Kaji Desktop"
+		if studio != nil {
+			title = "Kaji Studio"
+		}
 		key := ""
 		if wsID != "" {
 			for _, w := range app.Workspaces.GetUntracked() {
@@ -127,7 +129,7 @@ func rememberWindowFrame(cx *core.Scope, app *state.AppState) {
 	})
 }
 
-// showFirstRunSheets opens onboarding on a fresh client as soon as the host connects, the company setup alone for a client that finished onboarding before or switches to another host when that host has no company yet, and the what's-new sheet after an update or a change of the default keys once the tools are open and no wizard covers them (Paseo onboarding and changelog hosts). A client that may set up the company waits for the host's profile, so the wizard knows whether to include that step.
+// Both clients start with language and tool setup. Only Studio offers company setup and only Desktop announces Desktop releases.
 func showFirstRunSheets(cx *core.Scope, app *state.AppState, tools func() bool, studio bool) {
 	if app.SkipFirstRun() {
 		return
@@ -140,14 +142,14 @@ func showFirstRunSheets(cx *core.Scope, app *state.AppState, tools func() bool, 
 			return
 		}
 		if host := app.ActiveHostID.Get(); first || host != asked {
-			if company.CanEdit() && !company.Settled.Get() {
+			if studio && company.CanEdit() && !company.Settled.Get() {
 				return
 			}
 			asked = host
 			cx.Untrack(func() {
 				switch {
-				case first && !studio && !sh.OnboardingCompleted.Get():
-					sh.StartOnboarding(state.OnboardingFirstRunSteps(false))
+				case first && !sh.OnboardingCompleted.Get():
+					sh.StartOnboarding(state.OnboardingFirstRunSteps(studio && company.SetupDue()))
 					access := app.ServerInfo.Get().Access
 					if access.Allows(protocol.PermWorkspaceManage) && access.Allows(protocol.PermWorkspaceRead) {
 						sh.RefreshProjectSuggestions()

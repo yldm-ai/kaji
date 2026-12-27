@@ -27,29 +27,34 @@ func TestNoPlatformSDK(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: %v\n%s", build, err, &problem)
 			}
+			const root = "github.com/yldm-ai/kaji/apps/kaji/internal/ui/"
+			other := []string{"mobile", "phone"}
+			switch app {
+			case ".":
+				other = append(other, "shell", "office", "studio", "city", "beach")
+			case "./mobile":
+				other = []string{"shell", "desktop"}
+			}
+			var console, world bool
 			for pkg := range strings.FieldsSeq(string(out)) {
 				for _, sdk := range []string{"k8s.io/", "github.com/moby/", "github.com/superfly/"} {
 					if strings.HasPrefix(pkg, sdk) {
 						t.Errorf("%s depends on %s", build, pkg)
 					}
 				}
-				// Studio embeds the desktop console. The console never pulls in the world or its assets.
-				root := "github.com/yldm-ai/kaji/apps/kaji/internal/ui/"
-				other := []string{"mobile", "phone"}
-				if app == "." {
-					other = append(other, "shell", "office", "studio", "city", "beach")
-					if pkg == "github.com/yldm-ai/kaji-assets/runtime/studio" || pkg == "github.com/yldm-ai/kaji-assets/runtime/city" {
-						t.Errorf("Desktop bundles %s", pkg)
-					}
+				if app == "." && (pkg == "github.com/yldm-ai/kaji-assets/runtime/studio" || pkg == "github.com/yldm-ai/kaji-assets/runtime/city") {
+					t.Errorf("Desktop bundles %s", pkg)
 				}
-				if app == "./mobile" {
-					other = []string{"shell", "desktop"}
-				}
+				console = console || pkg == root+"desktop"
+				world = world || pkg == root+"shell"
 				for _, name := range other {
 					if pkg == root+name || strings.HasPrefix(pkg, root+name+"/") {
 						t.Errorf("%s depends on %s", build, pkg)
 					}
 				}
+			}
+			if console != (app != "./mobile") || world != (app == "./studio") {
+				t.Errorf("%s: console=%t world=%t", build, console, world)
 			}
 		})
 	}

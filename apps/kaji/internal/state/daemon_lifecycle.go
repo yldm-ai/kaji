@@ -129,8 +129,15 @@ func (s *AppState) launchLocalDaemon(resolveEnv bool) (string, error) {
 		localdaemon.PublishShown(ld)
 	}
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		ld.Close()
+		return "", context.Canceled
+	}
+	previous := s.localDaemon
 	s.localDaemon = ld
 	s.mu.Unlock()
+	previous.Detach()
 	mode, pid, pending := string(ld.Mode()), ld.PID(), ld.PendingUpdate()
 	s.Scope.Post(func() {
 		lc.Home.Set(ld.Home())

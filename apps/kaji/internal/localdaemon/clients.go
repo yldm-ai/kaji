@@ -24,10 +24,6 @@ func joinClients(home string, studio bool) *clients {
 }
 
 func (c *clients) otherActive() bool {
-	// If another instance has our lock or the directory cannot be locked, leave the daemon running.
-	if c.own == nil {
-		return true
-	}
 	lock, err := config.LockFile(c.other, 0)
 	if err != nil {
 		return true

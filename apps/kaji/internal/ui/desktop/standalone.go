@@ -7,6 +7,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
+// StudioURL only activates the independent application. It carries no workspace or credentials.
 const StudioURL = "kaji-studio://open"
 
 func standalone(cx *core.Scope, app *state.AppState) Surface {

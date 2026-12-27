@@ -4,13 +4,13 @@ package main
 
 import (
 	"bytes"
-	ade "github.com/yldm-ai/kaji/apps/kaji/internal/ui/desktop"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	ade "github.com/yldm-ai/kaji/apps/kaji/internal/ui/desktop"
 	"go.yaml.in/yaml/v3"
 )
 

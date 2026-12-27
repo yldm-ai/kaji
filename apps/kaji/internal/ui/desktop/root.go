@@ -89,7 +89,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			}
 		}
 		cx.Untrack(func() {
-			title := locales.AppName(cx)
+			title := "Kaji Desktop"
 			if r.Studio != nil {
 				title = "Kaji Studio"
 			}
