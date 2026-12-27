@@ -241,6 +241,7 @@ func TestFailedTurnNamesItsKind(t *testing.T) {
 		{"no network", protocol.ErrorCodeTurnServiceAway, errors.New("API Error: Connection error.")},
 		{"wrong key", protocol.ErrorCodeTurnSignIn, errors.New("Invalid API key · Please run /login")},
 		{"named by the agent", protocol.ErrorCodeTurnSignIn, &providers.SignInError{Message: "API Error: 403 Your organization has been disabled."}},
+		{"named by the agent with passing words", protocol.ErrorCodeTurnSignIn, &providers.SignInError{Message: "stream disconnected"}},
 		{"no credit", protocol.ErrorCodeTurnNoCredit, errors.New("Credit balance is too low")},
 		{"a file about an author", "", errors.New("authors.txt: no space left on device")},
 	} {
@@ -263,5 +264,32 @@ func TestFailedTurnNamesItsKind(t *testing.T) {
 				t.Fatalf("the error is about %q, want %q", last.FromProvider, want)
 			}
 		})
+	}
+}
+
+func TestSignInErrorIsNotRetriedAsPassingFailure(t *testing.T) {
+	signInErr := &providers.SignInError{Message: "stream disconnected"}
+	mgr, prov := newRetryManager(t, 2, retryTry{err: signInErr}, retryTry{say: "should not run"})
+	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "limit-test"}, Prompt: "fix it"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var last protocol.TimelineItem
+	for deadline := time.Now().Add(10 * time.Second); last.Type != protocol.TimelineError && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if rows := activeRows(t, mgr, ag.ID); len(rows) > 0 {
+			last = rows[len(rows)-1].Item
+		}
+	}
+	if last.Type != protocol.TimelineError || last.ErrorCode != protocol.ErrorCodeTurnSignIn || last.FromProvider != "limit-test" {
+		t.Fatalf("the turn ends with %s %q from %q", last.Type, last.ErrorCode, last.FromProvider)
+	}
+	if calls := len(prov.requests()); calls != 1 {
+		t.Fatalf("SignInError was tried %d times, want 1", calls)
+	}
+	if !modelFailed(&providers.SignInError{Message: "stream closed"}) {
+		t.Error("a SignInError with a short message is not handed over to a backup model")
+	}
+	if retryable(protocol.SessionSnapshot{}, &providers.SignInError{Message: "stream closed"}) {
+		t.Error("a swarm worker with a SignInError is retried")
 	}
 }

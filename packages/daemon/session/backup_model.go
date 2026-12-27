@@ -135,7 +135,7 @@ func modelFailed(err error) bool {
 	if _, limited := classifyUsageLimit(err, nil, time.Now()); limited || isBillingDepletionText(text) {
 		return true
 	}
-	return providers.IsPassingError(text) || providers.IsRefusedError(text)
+	return providers.IsPassingError(text) || providers.IsRefusedError(text) || providers.IsSignInError(err)
 }
 
 // handOverLocked moves the session to plan.to and queues the work of the failed turn turnID as its next turn. from is the provider the session left, or "" when only the model changed. ok is false when the turn's prompt is not known, and nothing changed then. Caller holds la.mu and has applied the turn's result.
