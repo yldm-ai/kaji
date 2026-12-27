@@ -54,3 +54,4 @@ func TestKajiDesktopWorkbench(t *testing.T)    { workbench.Workbench(t) }
 func TestKajiDesktopHasNoWorld(t *testing.T)   { workbench.HasNoWorld(t) }
 func TestKajiDesktopNarrowWindow(t *testing.T) { workbench.NarrowWindow(t) }
 func TestKajiDesktopLight(t *testing.T)        { workbench.Light(t) }
+func TestKajiChatBesideTools(t *testing.T)     { workbench.ChatBesideTools(t) }
