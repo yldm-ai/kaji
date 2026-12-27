@@ -598,7 +598,7 @@ func RemoteDesktopFromPhone(t *testing.T) {
 	if cx, cy := lastMove(); cx != x || cy != y {
 		t.Fatalf("a tap clicked at %d,%d, away from the pointer at %d,%d", cx, cy, x, y)
 	}
-	if app.RemoteDesktop.Touch.GetUntracked() != state.RemoteTouchPad {
+	if fixture.ReadState(ui, app.RemoteDesktop.Touch.GetUntracked) != state.RemoteTouchPad {
 		t.Fatal("the trackpad is not chosen")
 	}
 

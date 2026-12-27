@@ -1569,7 +1569,7 @@ voiceStateListening:
 voiceListeningToast:
   message: "正在聆听…请对着麦克风说话"
 voiceDictationFallback:
-  message: "语音听写已开启，但此设备不支持系统语音识别"
+  message: "此设备无法启动语音识别。请在“设置 > 语音”中选择“服务端（Whisper）”，或设置语音转文字接口地址。"
 voiceAudioInvalid:
   message: "收到的语音音频无效：{error}"
 voicePlaybackFailed:
@@ -2563,6 +2563,8 @@ cleanupKeepOpenPR:
   message: PR 尚未合并
 cleanupKeepUnpushed:
   message: 有未推送的提交
+cleanupKeepUnmerged:
+  message: 有未合并的提交
 cleanupKeepLocalFiles:
   message: 有主检出目录中没有的本地文件
 cleanupKeepNestedRepository:
@@ -9463,6 +9465,20 @@ settingsPlacementTaintsDetail:
   message: "只有容忍全部这些污点的自动任务才会在这里开始。用逗号分隔。"
 settingsPlacementDefault:
   message: "默认"
+editorViewEdit:
+  message: "编辑"
+documentFitWidth:
+  message: "适合宽度"
+documentPageFailed:
+  message: "无法显示此页面。"
+documentNeedsPassword:
+  message: "打开此文档需要密码。"
+documentWrongPassword:
+  message: "密码错误，请重试。"
+documentDamaged:
+  message: "此文档已损坏。"
+documentTooLarge:
+  message: "此文档过大，无法显示。"
 officeLoading:
   message: "正在打开文档…"
 officeProtected:

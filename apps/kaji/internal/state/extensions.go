@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -459,7 +460,7 @@ func (s *AppState) ToggleVoiceDictation(cx *core.Scope) {
 	hasMic := s.micStream != nil
 	s.mu.Unlock()
 	if hasMic {
-		s.ToggleServerMicDictation()
+		s.ToggleServerMicDictation(false)
 		return
 	}
 
@@ -482,7 +483,7 @@ func (s *AppState) ToggleVoiceDictation(cx *core.Scope) {
 
 	switch s.DictationEngine.GetUntracked() {
 	case DictationServer:
-		s.ToggleServerMicDictation()
+		s.ToggleServerMicDictation(false)
 		return
 	case DictationLocal:
 		if s.Speech.startLocal != nil {
@@ -490,6 +491,10 @@ func (s *AppState) ToggleVoiceDictation(cx *core.Scope) {
 		} else {
 			s.NotifyError(locales.VoiceLocalUnavailable(cx))
 		}
+		return
+	}
+	if !core.Untracked(s.Scope, s.Scope.Env().CanRecognizeSpeech) {
+		s.listenOnHost()
 		return
 	}
 	draft := s.newDictationDraft()
@@ -512,20 +517,16 @@ func (s *AppState) ToggleVoiceDictation(cx *core.Scope) {
 		OnEnd: func(text string, err error) {
 			s.VoiceRecording.Set(false)
 			s.VoiceLiveTranscript.Set("")
-			if err != nil {
+			switch {
+			case text == "" && draft.live() && (errors.Is(err, core.SpeechUnavailable) || errors.Is(err, core.SpeechLanguageUnsupported)):
+				s.listenOnHost()
+			case err != nil:
 				s.NotifyError(err.Error())
 			}
 		},
 	})
 	if err != nil {
-		// Fall back to microphone capture + server Whisper STT if configured.
-		sp := s.SpeechStatus.GetUntracked()
-		if sp.STTProvider == "openai" || sp.STTProvider == "whisper-cli" {
-			s.ToggleServerMicDictation()
-			return
-		}
-		s.VoiceRecording.Set(true)
-		s.NotifyInfo(locales.VoiceDictationFallback(s.Scope))
+		s.listenOnHost()
 		return
 	}
 	s.mu.Lock()
@@ -533,6 +534,15 @@ func (s *AppState) ToggleVoiceDictation(cx *core.Scope) {
 	s.mu.Unlock()
 	s.VoiceRecording.Set(true)
 	s.NotifyInfo(locales.VoiceListeningToast(s.Scope))
+}
+
+// listenOnHost has the host listen because this device's own recognition cannot start, if the host has a program of its own or the user set a service up for speech there, and says what to choose otherwise.
+func (s *AppState) listenOnHost() {
+	if s.standInSite() == "" {
+		s.NotifyError(locales.VoiceDictationFallback(s.Scope))
+		return
+	}
+	s.ToggleServerMicDictation(true)
 }
 
 // OpenFileLink opens the file a message or a step names, at the line it names after the path.

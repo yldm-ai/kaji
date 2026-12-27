@@ -261,24 +261,33 @@ func ReadyProviders(app *state.AppState) (ready, all int) {
 	return ready, len(list)
 }
 
+// ConnReason is why the computer does not answer, with what the user can do about it where the app knows, or "" while it does.
+func ConnReason(app *state.AppState) string {
+	if app.ConnStatus.Get() == "connected" {
+		return ""
+	}
+	return cmp.Or(app.ConnHelp.Get(), app.ConnError.Get())
+}
+
 // CopyDiagnostics puts the client's side of the diagnostics on the clipboard as JSON.
 func CopyDiagnostics(cx *core.Scope, app *state.AppState) {
 	var ready, all int
 	cx.Untrack(func() { ready, all = ReadyProviders(app) })
 	srv := app.ServerInfo.GetUntracked()
 	b, _ := json.MarshalIndent(map[string]any{
-		"appVersion":     core.App().Version,
-		"goVersion":      runtime.Version(),
-		"platform":       runtime.GOOS + "/" + runtime.GOARCH,
-		"goroutines":     runtime.NumGoroutine(),
-		"connection":     app.ConnStatus.GetUntracked(),
-		"serverId":       srv.ServerID,
-		"daemonVersion":  srv.Version,
-		"providersReady": ready,
-		"providersTotal": all,
-		"workspaces":     len(app.Workspaces.GetUntracked()),
-		"sessions":       len(app.Sessions.GetUntracked()),
-		"hubHosts":       len(app.HubHosts.GetUntracked()),
+		"appVersion":      core.App().Version,
+		"goVersion":       runtime.Version(),
+		"platform":        runtime.GOOS + "/" + runtime.GOARCH,
+		"goroutines":      runtime.NumGoroutine(),
+		"connection":      app.ConnStatus.GetUntracked(),
+		"connectionError": app.ConnError.GetUntracked(),
+		"serverId":        srv.ServerID,
+		"daemonVersion":   srv.Version,
+		"providersReady":  ready,
+		"providersTotal":  all,
+		"workspaces":      len(app.Workspaces.GetUntracked()),
+		"sessions":        len(app.Sessions.GetUntracked()),
+		"hubHosts":        len(app.HubHosts.GetUntracked()),
 	}, "", "  ")
 	cx.SetClipboard(string(b))
 	app.NotifyInfo(locales.DiagnosticsCopied(cx))

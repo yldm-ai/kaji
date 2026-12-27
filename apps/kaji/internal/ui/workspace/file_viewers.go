@@ -34,7 +34,8 @@ const (
 	viewTable    = "table"
 	viewModel    = "model"
 	viewBinary   = "binary"
-	viewOffice   = "office"
+	viewOffice   = "office"   // the editor of an Office document
+	viewDocument = "document" // its pages
 	viewMedia    = "media"
 )
 
@@ -56,6 +57,9 @@ func activeView(app *state.AppState) string {
 		return viewImage
 	}
 	if t.Office() {
+		if documentViews && app.FileViewer(t.Path, t.Kind) == state.FileViewerPreview {
+			return viewDocument
+		}
 		return viewOffice
 	}
 	if state.MediaKind(t.Path) != "" {
@@ -69,6 +73,23 @@ func activeView(app *state.AppState) string {
 		return pk
 	}
 	return viewSource
+}
+
+// DocumentOpen reports whether the pages of a PDF or an Office document show, which have a search of their own (tracked).
+func DocumentOpen(app *state.AppState) bool {
+	if !documentViews {
+		return false
+	}
+	view := activeView(app)
+	return view == viewDocument || view == viewMedia && state.MediaKind(app.OpenFilePath.Get()) == state.MediaPDF
+}
+
+// TwoViewers reports whether t can be shown rendered and as its source, or for an Office document as pages and in its editor.
+func TwoViewers(t state.OpenFileTab) bool {
+	if t.Office() {
+		return documentViews
+	}
+	return !t.Binary && !RasterImage(t) && state.PreviewKind(t.Path, t.Kind) != ""
 }
 
 // OfflineCopyTime names when an offline copy was fetched: a clock time today, else its date and time.
@@ -143,11 +164,13 @@ func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline
 		case viewModel:
 			return editorModel(cx, app)
 		case viewOffice:
-			return editorOffice(cx, app, edits)
+			return editorOffice(cx, app, false, edits)
+		case viewDocument:
+			return editorOffice(cx, app, true, edits)
 		case viewTable:
 			return editorTable(cx, app)
 		case viewMedia:
-			return editorMedia(cx, app)
+			return editorMedia(cx, app, !edits)
 		case viewMarkdown:
 			var selected func(core.TextSelection)
 			var quote core.Node = core.Group{}
