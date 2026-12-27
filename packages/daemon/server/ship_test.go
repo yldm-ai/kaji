@@ -198,6 +198,17 @@ func TestShipAndRestackDaemonFlows(t *testing.T) {
 	if _, err := cl.RestackWorkspace(ctx, protocol.WorkspaceRestackRequest{WorkspaceID: wsID}); err == nil || !strings.Contains(err.Error(), "still working") {
 		t.Fatalf("restack during a turn: err = %v", err)
 	}
+	// Taking a queued ship prompt back ends the ship.
+	queued, err := cl.ShipWorkspace(ctx, protocol.WorkspaceShipRequest{WorkspaceID: wsID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(queued.Session.QueuedMessages) != 1 || queued.Session.Labels[protocol.LabelShip] != queued.Session.QueuedMessages[0].ID {
+		t.Fatalf("queued ship: labels %v, queue %+v", queued.Session.Labels, queued.Session.QueuedMessages)
+	}
+	if withdrawn, err := cl.RemoveQueuedMessage(ctx, ag.ID, queued.Session.QueuedMessages[0].ID); err != nil || withdrawn.Labels[protocol.LabelShip] != "" {
+		t.Fatalf("the session still ships after its prompt was taken back: labels %v, %v", withdrawn.Labels, err)
+	}
 	close(release)
 	waitShip(t, "the session to idle", func() bool {
 		a, ok := d.sessions.Get(ag.ID)
