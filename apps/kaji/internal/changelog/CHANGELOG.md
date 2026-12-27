@@ -134,6 +134,7 @@
 - What you type into a question form now also reaches Codex, Muse and OMP.
 - The quick replies of the message box are your own list, in Settings > Prompts, and the same on the computer and the phone, where the pencil after the last one opens the list.
 - Going back to a message keeps the files as they were before: Undo files in the message that follows, or `kaji session rewind <id> --undo` later, brings back what you or another session had changed since.
+- Undo keeps working in the message box after Kaji itself changed its text.
 
 ### Workspaces and projects
 
@@ -211,6 +212,7 @@
 - Terminals show the pictures of programs that print them as Sixel or for iTerm2, such as `chafa`, `img2sixel` and `imgcat`.
 - A terminal that prints faster than the connection can carry no longer cuts off the computer: it catches up with its current screen, while chat and Git go on.
 - Terminals can keep faint text readable: Settings > Appearance > Terminal has a minimum contrast, which is off at first and also comes along when you import the look of Ghostty.
+- Lines and pictures that programs draw in a terminal show in one piece, without a grid of seams.
 
 ### Browser
 
@@ -231,6 +233,7 @@
 - When an app closes or loses its connection, a dictation it was just starting ends too, and sessions are no longer offered the browser of an app that is gone.
 - Text selected in a page of the browser can be quoted in your message with the Quote button; the session learns which page it is from.
 - A tap on "Go" in the browser opens the address you typed on a touch screen as well, instead of the page that was open.
+- On Linux a page of the browser also loads while it is out of sight.
 
 ### Phone
 
