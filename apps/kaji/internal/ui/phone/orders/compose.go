@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -69,10 +71,10 @@ type WorkCompose struct {
 	whole phone.WholeDraft
 }
 
-func (w *WorkCompose) Close() { w.App.Shell.ComposeOpen.Set(false) }
+func (w *WorkCompose) Close() { navigation.Of(w.App.Shell).ComposeOpen.Set(false) }
 
 // begin fills the page in as it opens: who target names, else who still has a text, else who was written to last.
-func (w *WorkCompose) Begin(cx *core.Scope, target state.ComposeTarget) {
+func (w *WorkCompose) Begin(cx *core.Scope, target navigation.ComposeTarget) {
 	h := w.App.Home
 	ordering := w.Form.Ordering.Get()
 	if ordering || target.Staff != "" || target.Provider != "" {

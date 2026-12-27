@@ -102,6 +102,11 @@ const PracticeProject = "-"
 
 // OrderViews draws a company's orders without mounting a 3D office.
 type OrderViews struct {
+	Project           func() string
+	Floor             *core.Signal[int]
+	Staff             *core.Signal[string]
+	Current           func() string
+	Open              func(string)
 	Look              func(cx *core.Scope, app *state.AppState, game *state.StudioState) MissionLook
 	Decision          func(cx *core.Scope, app *state.AppState, game *state.StudioState, it protocol.BotItem, blocked bool, revise func()) core.Node
 	Revision          func(cx *core.Scope, app *state.AppState, game *state.StudioState, note *core.Signal[string], send, cancel func()) core.Node
@@ -113,5 +118,5 @@ type OrderViews struct {
 	CompanyOperations func(cx *core.Scope, app *state.AppState, game *state.StudioState, roomName func(string, int) string, find func(string) protocol.BotItem, show func(protocol.BotItem), selected func() protocol.Project, saveDraft func(protocol.StudioFinding) bool, back func()) core.Node
 	Task              func(cx *core.Scope, id string, title func() string, toggle func(), line core.Node) core.Node
 	Link              func(id string, icon func() *core.SVG, text, value func() string, press func()) core.Node
-	Bind              func(*core.Scope, Orders, ControlRoomDeps, *core.Signal[string])
+	Bind              func(*core.Scope, Orders, ControlRoomDeps)
 }

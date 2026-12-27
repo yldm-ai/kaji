@@ -293,8 +293,8 @@ type AppState struct {
 	// SplitDraft and SplitAttachments are the split composer's draft, stored per session as the main composer's (see ChatUXState).
 	SplitDraft       *core.Signal[string]
 	SplitAttachments *core.Signal[[]protocol.SessionAttachment]
-	// CompactLayout is on in the phone's app, which has its own navigation (mobile_shell.go) and no split pane. That app sets it as it starts; the desktop never does, however narrow its window.
-	CompactLayout *core.Signal[bool]
+	// SinglePane disables split views, persistent side panels and desktop navigation history.
+	SinglePane *core.Signal[bool]
 	// recentSessions are the sessions shown in the main view, most recent first, for the split toggle.
 	recentSessions     []string
 	lastSelected       string
@@ -740,7 +740,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		FocusedChatPane:      core.NewSignal(cx, ChatPaneMain),
 		SplitDraft:           core.NewSignal(cx, ""),
 		SplitAttachments:     core.NewSignalFunc(cx, []protocol.SessionAttachment(nil), nil),
-		CompactLayout:        core.NewSignal(cx, false),
+		SinglePane:           core.NewSignal(cx, false),
 		ComposerDraft:        core.NewSignal(cx, ""),
 		ComposerProvider:     core.NewSignal(cx, "demo"),
 		ComposerModel:        core.NewSignal(cx, ""),
@@ -1902,9 +1902,10 @@ func (s *AppState) SelectWorkspace(wsID string) {
 	var foundSession string
 
 	s.Scope.Batch(func() {
-		if s.Shell != nil && s.CompactLayout.GetUntracked() {
-			// A phone opens the conversation, whatever lay over it or was open beside it.
-			s.Shell.leaveOverlays()
+		if s.Shell != nil && s.SinglePane.GetUntracked() {
+			if pages := s.Shell.Pages; pages != nil {
+				pages.LeaveOverlays()
+			}
 			s.ActivePane.Set(PaneChat)
 		}
 		s.SelectedWorkspaceID.Set(wsID)
@@ -3762,8 +3763,10 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 	}
 	s.voiceTurnEnded(ev)
 	s.Call.follow(ev)
-	if h := s.turnHaptic(ev); h != 0 {
-		s.Scope.PlayHaptic(h)
+	if s.Shell != nil && s.Shell.Pages != nil {
+		if h := s.Shell.Pages.TurnHaptic(ev); h != 0 {
+			s.Scope.PlayHaptic(h)
+		}
 	}
 	if ev.Type == protocol.StreamTurnCompleted {
 		if ws := s.SelectedWorkspace(); ws != nil {

@@ -6,16 +6,17 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestTaskIconFollowsTheTask(t *testing.T) {
 	var todos *core.Signal[[]protocol.TodoItem]
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		cx.SetTheme(theme.PhoneTheme(""))
+		cx.SetTheme(palette.PhoneTheme(""))
 		todos = core.NewSignalFunc(cx, []protocol.TodoItem{{ID: "1", Content: "Run the tests", Status: "pending"}}, nil)
 		return taskListPanel(cx, todos.Get)
 	})

@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -27,7 +29,7 @@ func startPhone(t *testing.T, page func(*core.Scope, *state.AppState) core.Node,
 			}
 		})
 		ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto})
-		s.CompactLayout.Set(true)
+		navigation.Mount(s)
 		s.Hosts.Set([]state.HostEntry{{ID: s.ActiveHostID.Get(), Name: "Mac Studio", URL: "ws://127.0.0.1:1"}})
 		s.PushDevices.Set([]protocol.PushDevice{{Token: "webhook-aa", Platform: "webhook", DeviceName: "Family ntfy", EndpointURL: "https://ntfy.sh/kaji-secret"}})
 		return core.View{Style: phone.Fill, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node { return page(cx, s) })}}
@@ -234,7 +236,7 @@ func TestControlBellAndPressure(t *testing.T) {
 	}
 
 	app.Press("id:control-notifications")
-	if top := s.Shell.PhoneTop(); top.Page != state.PhoneNotifications {
+	if top := navigation.Of(s.Shell).PhoneTop(); top.Page != navigation.PhoneNotifications {
 		t.Fatalf("the bell opened %q", top.Page)
 	}
 }

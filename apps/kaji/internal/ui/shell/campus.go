@@ -219,7 +219,7 @@ func (j *journey) desk(nav state.NavSection) {
 	}
 	if nav == state.NavSettings {
 		// Entering from the map starts at the relay. A pinned section calls OpenSetting immediately afterwards.
-		j.app.Shell.MoreDetailOpen.Set(false)
+		j.app.Shell.DetailOpen.Set(false)
 	}
 	j.app.ActiveNav.Set(nav)
 	j.here.Set(nav)

@@ -176,15 +176,16 @@ func options(cx *core.Scope, w *WorkCompose) core.Node {
 		core.Show{When: func() bool { return len(f.Plans()) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "studio-plans", Children: []core.Node{
 				phone.SectionHeader(cx, say(locales.StudioPlans), func() string { return strconv.Itoa(len(f.Plans())) }),
-				core.View{Children: []core.Node{core.Each(f.Plans, func(p companydata.StudioPlan) string { return p.ID }, f.plan(w))}},
+				core.View{Children: []core.Node{core.Each(f.Plans, func(p companydata.StudioPlan) string { return p.ID }, w.plan())}},
 			}}
 		}},
-		f.sheets(cx, w, sheet, departments, leads),
+		w.sheets(cx, sheet, departments, leads),
 	}}
 }
 
 // plan is an order saved for later: a press brings it back into the form, and deleting it takes a second press.
-func (f OrderForm) plan(w *WorkCompose) func(*core.Scope, func() companydata.StudioPlan, func() int) core.Node {
+func (w *WorkCompose) plan() func(*core.Scope, func() companydata.StudioPlan, func() int) core.Node {
+	f := w.Form
 	return func(cx *core.Scope, item func() companydata.StudioPlan, _ func() int) core.Node {
 		id, confirm := item().ID, core.NewSignal(cx, false)
 		return core.Group{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: []core.Node{
@@ -202,7 +203,8 @@ func (f OrderForm) plan(w *WorkCompose) func(*core.Scope, func() companydata.Stu
 }
 
 // sheets are the options' lists: a department on one of the company's floors, and a lead.
-func (f OrderForm) sheets(cx *core.Scope, w *WorkCompose, sheet *core.Signal[int], departments, leads int) core.Node {
+func (w *WorkCompose) sheets(cx *core.Scope, sheet *core.Signal[int], departments, leads int) core.Node {
+	f := w.Form
 	shut := func() { sheet.Set(0) }
 	of := func(kind int, title func(*core.Scope) string, children ...core.Node) core.Node {
 		return phone.Sheet{TestID: fmt.Sprintf("studio-sheet-%d", kind), Open: func() bool { return sheet.Get() == kind }, OnClose: shut, Title: func() string { return title(cx) }, Children: children}

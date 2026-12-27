@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -39,8 +41,8 @@ func startControl(t *testing.T, sessions []protocol.SessionSnapshot, opts ...nsg
 			}
 		})
 		ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto})
-		s.CompactLayout.Set(true)
-		s.Shell.SelectMobileTab(state.MobileTabControl)
+		navigation.Mount(s)
+		navigation.Of(s.Shell).SelectMobileTab(navigation.MobileTabControl)
 		s.Projects.Set([]protocol.Project{{ID: "kaji", Name: "kaji"}})
 		r.put(sessions)
 		return core.View{Style: phone.Fill, Children: []core.Node{PhoneControl(cx, s, nil)}}
@@ -92,7 +94,7 @@ func (r *controlRig) wantOrder(what string, want ...string) {
 func (r *controlRig) wantOpened(what, id string) {
 	r.t.Helper()
 	got := ""
-	if top := r.s.Shell.PhoneTop(); top.Page != "" {
+	if top := navigation.Of(r.s.Shell).PhoneTop(); top.Page != "" {
 		got = r.s.SelectedWorkspaceID.Get()
 	}
 	if got != id {
@@ -375,7 +377,7 @@ func TestControlTabAgainScrollsToTheTop(t *testing.T) {
 	r := startControl(t, sessions)
 	r.Advance(time.Second)
 	r.ScrollTo("id:control-list", core.Point{Y: 400})
-	r.set(func() { r.s.Shell.SelectMobileTab(state.MobileTabControl) })
+	r.set(func() { navigation.Of(r.s.Shell).SelectMobileTab(navigation.MobileTabControl) })
 	r.Advance(time.Second)
 	if y := r.Find("id:control-list").Offset.Y; y > 1 {
 		t.Fatalf("the list stands at %v after its tab was chosen again", y)
@@ -393,7 +395,7 @@ func TestControlSwipeAndMenu(t *testing.T) {
 	}
 	r.Press("id:control-menu-open-workspace:b")
 	r.wantOpened("Open", "b")
-	r.set(func() { r.s.Shell.SelectMobileTab(state.MobileTabControl) })
+	r.set(func() { navigation.Of(r.s.Shell).SelectMobileTab(navigation.MobileTabControl) })
 	r.Advance(time.Second)
 	r.SwipeAction("id:control-row-workspace:a", "control-snooze-workspace:a")
 	r.Advance(time.Second)

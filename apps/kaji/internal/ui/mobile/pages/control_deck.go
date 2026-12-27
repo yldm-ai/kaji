@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -68,7 +70,7 @@ func (c *controlPage) card(cx *core.Scope, item func() state.ControlRequest, _ f
 		}},
 		OnOpen: func() {
 			if req.Kind == state.ControlAccept {
-				c.app.Shell.OpenStudioOrder(req.Mission.ID)
+				navigation.Of(c.app.Shell).OpenStudioOrder(req.Mission.ID)
 				return
 			}
 			c.app.Control.Open(core.Untracked(cx, row))

@@ -241,7 +241,7 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 							core.View{Style: core.Style{Gap: 6}, Children: btns},
-							core.Show{When: func() bool { return mode.Get() != "conversation" || app.Rewind.FilesStay() }, Then: func(cx *core.Scope) core.Node { return workspace.RewindFiles(cx, app) }},
+							core.Show{When: func() bool { return mode.Get() != "conversation" || app.Rewind.FilesStay() }, Then: func(cx *core.Scope) core.Node { return workspace.RewindFiles(cx, app, 12) }},
 							core.View{
 								Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
 								Children: []core.Node{

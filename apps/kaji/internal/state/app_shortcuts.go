@@ -28,11 +28,8 @@ func ParseComposeLink(raw string) (dictate, ok bool) {
 
 // OpenComposeLink opens the page of a new conversation, which starts listening with dictate. A wide window has Home's composer instead.
 func (s *AppState) OpenComposeLink(dictate bool) {
-	if s.CompactLayout.GetUntracked() {
-		s.Scope.Batch(func() {
-			s.Shell.OpenCompose(ComposeTarget{})
-			s.Shell.ComposeDictate.Set(dictate)
-		})
+	if pages := s.Shell.Pages; pages != nil {
+		pages.Compose(dictate)
 		return
 	}
 	s.ActiveNav.Set(NavHome)

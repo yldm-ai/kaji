@@ -4,6 +4,10 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
+
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -49,6 +53,7 @@ var settingsOpens = map[string]bool{
 // settingsLook draws the forms of the settings pages as the phone's own: cards of rows with the kit's switch, and a page of check marks behind a choice.
 func settingsLook(app *state.AppState) *motion.FormLook {
 	return &motion.FormLook{
+		Swatch:     palette.Swatch,
 		Section:    settingsFormSection,
 		Row:        func(cx *core.Scope, r motion.FormRow) core.Node { return settingsFormRow(cx, app, r) },
 		Switch:     settingsFormSwitch,
@@ -407,7 +412,7 @@ func settingsOpenChoice(cx *core.Scope, app *state.AppState, c motion.Choice) fu
 	cx.Cleanup(func() { settingsChoices.Delete(key) })
 	return func() {
 		settingsChoices.Store(key, c)
-		app.Shell.OpenPhoneDetail(state.PhoneSettingsDetail, settingsChoicePage+c.TestID)
+		navigation.Of(app.Shell).OpenPhoneDetail(navigation.PhoneSettingsDetail, settingsChoicePage+c.TestID)
 	}
 }
 

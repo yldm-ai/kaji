@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -25,7 +27,8 @@ func startHosts(t *testing.T, hosts []state.HostEntry, page func(*core.Scope, *s
 	var s *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s = state.NewAppState(cx, state.BootOptions{SkipFirstRun: true})
-		s.CompactLayout.Set(true)
+		navigation.Mount(s)
+		UseDestinations(cx)
 		s.Hosts.Set(hosts)
 		return core.View{Style: phone.Fill, Children: []core.Node{page(cx, s)}}
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
@@ -82,7 +85,7 @@ func TestPhoneSettingsLeaveOutDesktopTools(t *testing.T) {
 	section := func(id string) *nsgotest.App {
 		app, _ := startHosts(t, []state.HostEntry{{ID: "a", Name: "studio", URL: "ws://192.168.1.20:6767/ws"}}, func(cx *core.Scope, s *state.AppState) core.Node {
 			s.SettingsSection.Set(id)
-			s.Shell.MoreDetailOpen.Set(true)
+			s.Shell.DetailOpen.Set(true)
 			return PhoneSettingsPage(cx, s, id)
 		})
 		if !app.Exists("id:settings-page-" + id) {
@@ -169,7 +172,8 @@ func TestPhoneSearchLeavesOutTheComputersOwnSettings(t *testing.T) {
 	}
 	narrow := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
-		s.CompactLayout.Set(true)
+		navigation.Mount(s)
+		UseDestinations(cx)
 		return core.View{Style: phone.Fill, Children: []core.Node{MoreScreen(cx, s)}}
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	narrow.Settle()
@@ -221,7 +225,7 @@ func TestPhoneSearchFindsOnlyWhatItsPagesShow(t *testing.T) {
 	for _, sec := range state.SettingsSections {
 		app, s := startHosts(t, nil, func(cx *core.Scope, s *state.AppState) core.Node {
 			s.SettingsSection.Set(sec.ID)
-			s.Shell.MoreDetailOpen.Set(true)
+			s.Shell.DetailOpen.Set(true)
 			return PhoneSettingsPage(cx, s, sec.ID)
 		})
 		for _, e := range state.SettingsIndex {
@@ -282,7 +286,7 @@ func startSettings(t *testing.T, section string) (*nsgotest.App, *state.AppState
 	t.Helper()
 	app, s := startHosts(t, nil, func(cx *core.Scope, s *state.AppState) core.Node {
 		s.SettingsSection.Set(section)
-		s.Shell.MoreDetailOpen.Set(true)
+		s.Shell.DetailOpen.Set(true)
 		return PhoneSettingsPage(cx, s, section)
 	})
 	app.Resize(320, 720)

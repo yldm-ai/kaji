@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -125,9 +127,9 @@ func workMic(cx *core.Scope, w *WorkCompose) core.Node {
 	})
 	// A page opened to be dictated to listens as soon as it knows who the text goes to.
 	cx.Effect(func() {
-		if w.App.Shell.ComposeDictate.Get() && w.To.Get().Key != "" {
+		if navigation.Of(w.App.Shell).ComposeDictate.Get() && w.To.Get().Key != "" {
 			cx.Untrack(func() {
-				w.App.Shell.ComposeDictate.Set(false)
+				navigation.Of(w.App.Shell).ComposeDictate.Set(false)
 				if !listening.Get() {
 					// Under the page: what this effect starts would stop as it runs again.
 					cx.Run(press)
@@ -291,7 +293,7 @@ func (w *WorkCompose) sessionOptions(cx *core.Scope) core.Node {
 			line(lucide.Copy, locales.PhWorkCopies, companydata.HomeCountPicker(cx, app, phone.PickerFace(cx, nil, func() string { return strconv.Itoa(h.Count.Get()) }, core.Style{}))),
 			phone.ActionRow{TestID: "home-dispatch-host", Icon: lucide.Monitor, Text: func() string { return locales.HomeHost(cx) }, Value: func() string { return phone.HostName(app) }, Push: true, OnPress: func() {
 				w.Close()
-				app.Shell.HostsOpen.Set(true)
+				navigation.Of(app.Shell).HostsOpen.Set(true)
 			}},
 		),
 		phoneDispatchRecords(cx, h),

@@ -36,7 +36,7 @@ func startSavedPhone(t *testing.T, last string, hosts ...HostEntry) (*AppState, 
 	var s *AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s = NewAppState(cx, BootOptions{SkipFirstRun: true})
-		s.CompactLayout.Set(true)
+		MountTestPages(s)
 		return core.View{}
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), nsgotest.Secrets(map[string]string{}),
 		nsgotest.Storage(map[string]string{"kaji.remoteHosts": stored(string(list)), "kaji.lastHost": stored(last)}))
@@ -123,7 +123,7 @@ func TestSwitchingHostsTakesTheListsAlong(t *testing.T) {
 	app.WaitUntil(20*time.Second, func() bool { return s.ConnStatus.GetUntracked() == "connected" && listed() })
 	app.Post(func() { s.SelectWorkspace(ws) })
 	app.WaitUntil(5*time.Second, func() bool {
-		return s.SelectedSessionID.GetUntracked() == ag && core.Untracked(s.Scope, s.Shell.PhoneTop).Page == PhoneThread
+		return s.SelectedSessionID.GetUntracked() == ag && core.Untracked(s.Scope, s.Shell.Pages.Position).Page == "thread"
 	})
 
 	var leaked, forgotten atomic.Bool
@@ -141,7 +141,7 @@ func TestSwitchingHostsTakesTheListsAlong(t *testing.T) {
 	app.Settle()
 	go s.ConnectHost(away)
 	app.WaitUntil(20*time.Second, func() bool { return s.ActiveHostID.GetUntracked() == "away" })
-	if top := core.Untracked(s.Scope, s.Shell.PhoneTop); top.Page != "" {
+	if top := core.Untracked(s.Scope, s.Shell.Pages.Position); top.Page != "" {
 		t.Fatalf("%q of the last computer is still open", top.Page)
 	}
 	if got := rowHosts(); !slices.Equal(got, []string{"there"}) {
@@ -272,12 +272,12 @@ func openAnotherHostsConversation(t *testing.T, overBot bool) {
 	}
 	app.Post(func() { s.SelectWorkspace(first) })
 	app.Settle()
-	if routes := core.Untracked(s.Scope, s.Shell.PhoneRoutes); overBot && (len(routes) != 2 || routes[0].Page != PhoneBot) {
+	if routes := core.Untracked(s.Scope, MountTestPages(s).Names); overBot && (len(routes) != 2 || routes[0] != "bot") {
 		t.Fatalf("the conversation lies over %+v", routes)
 	}
 	app.Post(func() { s.OpenRemoteAttention("b", second) })
 	app.WaitUntil(20*time.Second, func() bool {
-		return s.SelectedWorkspaceID.GetUntracked() == second && core.Untracked(s.Scope, s.Shell.PhoneTop).Page == PhoneThread
+		return s.SelectedWorkspaceID.GetUntracked() == second && core.Untracked(s.Scope, s.Shell.Pages.Position).Page == "thread"
 	})
 	if host := s.ActiveHostID.GetUntracked(); host != "b" {
 		t.Fatalf("it opened on %q", host)

@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/i18n"
@@ -519,7 +521,7 @@ func phoneHead(cx *core.Scope, app *state.AppState, item func() state.SidebarSec
 	}}
 	if project && item().ProjectID != "" && !app.ShowArchived.GetUntracked() {
 		id := item().ProjectID
-		kids = append(kids, phone.IconButton{TestID: "spaces-new-" + id, Icon: lucide.Plus, Label: func() string { return locales.PhWorkNewSession(cx) + ", " + title() }, Tint: colors.Muted, OnPress: func() { app.Shell.OpenCompose(state.ComposeTarget{Project: id}) }})
+		kids = append(kids, phone.IconButton{TestID: "spaces-new-" + id, Icon: lucide.Plus, Label: func() string { return locales.PhWorkNewSession(cx) + ", " + title() }, Tint: colors.Muted, OnPress: func() { navigation.Of(app.Shell).OpenCompose(navigation.ComposeTarget{Project: id}) }})
 	}
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Margin: core.Edges{Top: 6}, Padding: core.Edges{Right: 4}}, Children: kids}
 }
@@ -573,7 +575,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 	working := func() bool {
 		return kind() == state.AttentionWorking && !item().Archived && !sh.IsCompleted(id)
 	}
-	shown := core.NewMemo(cx, func() bool { return sh.PhoneShows(state.PhoneThread, id) }).Get
+	shown := core.NewMemo(cx, func() bool { return navigation.Of(sh).PhoneShows(navigation.PhoneThread, id) }).Get
 	stateWord := core.NewMemo(cx, func() string {
 		if working() {
 			return cmp.Or(sidebar.WorkingLabelFromSummary(cx, summary()), theme.AttentionLabel(cx, state.AttentionWorking))
@@ -931,7 +933,7 @@ func phoneEmpty(cx *core.Scope, app *state.AppState) core.Node {
 	}, Else: func(cx *core.Scope) core.Node {
 		return core.Show{When: func() bool { return phone.Online(app) }, Then: func(cx *core.Scope) core.Node {
 			return phone.EmptyList(cx, lucide.Layers, func() string { return locales.SidebarNoWorkspaces(cx) },
-				phone.Button{TestID: "sidebar-empty-new", Text: func() string { return locales.NewWorkspace(cx) }, OnPress: func() { app.Shell.ComposeOpen.Set(true) }},
+				phone.Button{TestID: "sidebar-empty-new", Text: func() string { return locales.NewWorkspace(cx) }, OnPress: func() { navigation.Of(app.Shell).ComposeOpen.Set(true) }},
 				phone.Button{TestID: "sidebar-empty-demo", Kind: phone.Plain, Text: func() string { return locales.WelcomeStartDemo(cx) }, OnPress: app.CreateDemoWorkspace},
 			)
 		}, Else: func(cx *core.Scope) core.Node { return phone.Unreached(cx, app) }}

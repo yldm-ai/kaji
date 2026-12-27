@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -223,13 +225,15 @@ type OrdersPage companydata.Orders
 func (p *OrdersPage) BindRoutes(cx *core.Scope) {
 	// The missions stay out of the way of what lies over them: a revision left with its page is dropped, and a mission that opens becomes the current one.
 	cx.Effect(func() {
-		if slices.ContainsFunc(p.App.Shell.PhoneRoutes(), func(r state.PhoneRoute) bool { return r.Page == state.PhoneOrders || r.Page == state.PhoneOrder }) {
+		if slices.ContainsFunc(navigation.Of(p.App.Shell).PhoneRoutes(), func(r navigation.PhoneRoute) bool {
+			return r.Page == navigation.PhoneOrders || r.Page == navigation.PhoneOrder
+		}) {
 			return
 		}
 		cx.Untrack(func() { p.Revising.Set("") })
 	})
 	cx.Effect(func() {
-		id := p.App.Shell.StudioOrder.Get()
+		id := navigation.Of(p.App.Shell).StudioOrder.Get()
 		// An order being written over the mission's page has the form until it is sent or left.
 		if p.Form.Ordering.Get() || id == "" || !p.Game.Ready.Get() {
 			return
@@ -238,7 +242,7 @@ func (p *OrdersPage) BindRoutes(cx *core.Scope) {
 		cx.Untrack(func() {
 			switch {
 			case it.Studio == nil:
-				p.App.Shell.StudioOrder.Set("")
+				navigation.Of(p.App.Shell).StudioOrder.Set("")
 			case p.Current().ID != id:
 				p.Show(it)
 			}

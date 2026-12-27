@@ -11,6 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
+
 	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -18,7 +22,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/changelog"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -43,9 +46,9 @@ func startPhone(t *testing.T, size core.Size, scale float32) (*nsgotest.App, *st
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		sheetViews.Provide(cx, sheetui.New())
-		cx.SetTheme(theme.PhoneTheme(""))
+		cx.SetTheme(palette.PhoneTheme(""))
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		st.CompactLayout.Set(true)
+		navigation.Mount(st)
 		return core.View{Style: phone.Fill, Children: []core.Node{
 			newWorkspaceDialog(cx, st), addProjectDialog(cx, st), newBotDialog(cx, st), newBotGroupDialog(cx, st), shareTargetDialog(cx, st), arenaLauncherDialog(cx, st), rewindModalDialog(cx, st), replaceDraftDialog(cx, st),
 			promptFormDialog(cx, st), promptEditorDialog(cx, st), promptDeleteDialog(cx, st), pairDeviceDialog(cx, st), changelogDialog(cx, st), onboardingDialog(cx, st, func(state.NavSection) {}),

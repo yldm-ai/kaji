@@ -7,13 +7,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
+
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
 	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -37,7 +40,7 @@ func startPhoneOn(t *testing.T, url string, env core.Environment, size core.Size
 	s := phoneScene{conn: &conn}
 	env.OS, env.Idiom = core.OSIOS, core.IdiomPhone
 	s.App = nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		cx.SetTheme(theme.PhoneTheme(""))
+		cx.SetTheme(palette.PhoneTheme(""))
 		app := state.NewAppState(cx, state.BootOptions{DaemonURL: url, SkipFirstRun: true})
 		s.state = app
 		cx.Effect(func() {
@@ -45,7 +48,7 @@ func startPhoneOn(t *testing.T, url string, env core.Environment, size core.Size
 				cx.Untrack(func() { app.ConnStatus.Set(conn) })
 			}
 		})
-		app.CompactLayout.Set(true)
+		navigation.Mount(app)
 		workspace.RuleView.Provide(cx, reviewui.RuleSheet)
 		app.Workspaces.Set([]protocol.Workspace{{ID: "w", Title: "Fix the login on phones", Cwd: "/work", CreatedAt: cx.WallTime()}})
 		app.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "w", Cwd: "/work", Title: "Fix the login on phones", Provider: "claude", Status: protocol.SessionStatusIdle, CreatedAt: cx.WallTime(), UpdatedAt: cx.WallTime()}})

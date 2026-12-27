@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -76,7 +78,7 @@ func (t *phoneThread) earlierWork(cx *core.Scope) core.Node {
 						return locales.PhThreadAcceptedYesterday(cx)
 					}
 					return locales.PhThreadAcceptedOn(cx, fmt.Sprintf("%d/%d", int(at.Local().Month()), at.Local().Day()))
-				}, func() { app.Shell.OpenStudioOrder(id) })
+				}, func() { navigation.Of(app.Shell).OpenStudioOrder(id) })
 			}),
 		}}
 	}}

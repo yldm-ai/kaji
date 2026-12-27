@@ -35,12 +35,7 @@ func HostImage(cx *core.Scope, app *state.AppState, att protocol.SessionAttachme
 	return core.Show{When: func() bool { return len(data.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 		return core.Image{SourceFunc: func() core.ImageSource { return core.ImageSource{Data: data.Get()} }, ResizeMode: fit, Style: style, LabelFunc: func() string { return PictureName(cx, att) }}
 	}, Else: func(*core.Scope) core.Node {
-		return core.View{Style: style.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}), StyleFunc: theme.Filled(func() core.Color {
-			if color, ok := cx.Palette().Colors[theme.PhoneSurface2]; ok {
-				return color
-			}
-			return colors.Inset()
-		}), Children: []core.Node{theme.Icon(lucide.Image, 22, colors.Faint)}}
+		return core.View{Style: style.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}), StyleFunc: theme.Filled(colors.Inset), Children: []core.Node{theme.Icon(lucide.Image, 22, colors.Faint)}}
 	}}
 }
 

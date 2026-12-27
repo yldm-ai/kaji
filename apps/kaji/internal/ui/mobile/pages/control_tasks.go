@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -85,7 +87,7 @@ func (c *controlPage) taskSheet(cx *core.Scope) core.Node {
 					}, OnPress: func() {
 						if h.RestoreDispatch(key()) {
 							leave()
-							app.Shell.OpenCompose(state.ComposeTarget{})
+							navigation.Of(app.Shell).OpenCompose(navigation.ComposeTarget{})
 						}
 					}},
 					core.Show{When: func() bool { return task().RepairTarget() != "" }, Then: func(cx *core.Scope) core.Node {

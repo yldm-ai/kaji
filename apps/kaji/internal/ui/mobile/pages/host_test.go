@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
 	"github.com/coder/websocket"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -137,7 +139,7 @@ func startPhoneHost(t *testing.T, sessions []protocol.SessionSnapshot, ready fun
 	r.App = nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		r.s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws", SkipFirstRun: true})
 		ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto})
-		r.s.CompactLayout.Set(true)
+		navigation.Mount(r.s)
 		return core.View{Style: phone.Fill, Children: []core.Node{page(cx, r.s, NewPhoneStudio(cx, r.s))}}
 	}, append([]nsgotest.Option{nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{Locale: "en"})}, opts...)...)
 	r.WaitUntil(10*time.Second, func() bool {
@@ -149,7 +151,7 @@ func startPhoneHost(t *testing.T, sessions []protocol.SessionSnapshot, ready fun
 }
 
 func phoneControlPage(cx *core.Scope, s *state.AppState, studio *orderui.PhoneStudio) core.Node {
-	s.Shell.SelectMobileTab(state.MobileTabControl)
+	navigation.Of(s.Shell).SelectMobileTab(navigation.MobileTabControl)
 	return PhoneControl(cx, s, studio)
 }
 
@@ -271,18 +273,18 @@ func TestLeadsPageChangesTheirOwnSession(t *testing.T) {
 	}
 }
 
-func startCompose(t *testing.T, to state.ComposeTarget) *phoneHostRig {
+func startCompose(t *testing.T, to navigation.ComposeTarget) *phoneHostRig {
 	t.Helper()
 	sessions, ready := phoneCompany()
 	r := startPhoneHost(t, sessions, ready, PhoneCompose)
-	r.s.Shell.OpenCompose(to)
+	navigation.Of(r.s.Shell).OpenCompose(to)
 	r.Settle()
 	r.Advance(time.Second)
 	return r
 }
 
 func TestComposeRingsWhoStarts(t *testing.T) {
-	r := startCompose(t, state.ComposeTarget{Provider: "codex"})
+	r := startCompose(t, navigation.ComposeTarget{Provider: "codex"})
 	want := func(what, provider string) {
 		t.Helper()
 		r.Settle()
@@ -307,7 +309,7 @@ func TestComposeRingsWhoStarts(t *testing.T) {
 
 func TestComposeNamesWhoGetsTheOrder(t *testing.T) {
 	for staff, own := range map[string]bool{"ken": true, "mia": false} {
-		r := startCompose(t, state.ComposeTarget{Staff: staff, Project: "kaji"})
+		r := startCompose(t, navigation.ComposeTarget{Staff: staff, Project: "kaji"})
 		label := r.Find("id:home-dispatch-send").Props.Label
 		if got := strings.Contains(strings.ToLower(label), staff); got != own {
 			t.Errorf("work for %s: the button says %q", staff, label)
@@ -337,7 +339,7 @@ func TestComposeLinesUpWhoArrivesLate(t *testing.T) {
 	}
 	r.s.Providers.Set(phoneHostProviders[:1])
 	r.Settle()
-	r.s.Shell.OpenCompose(state.ComposeTarget{Provider: "codex"})
+	navigation.Of(r.s.Shell).OpenCompose(navigation.ComposeTarget{Provider: "codex"})
 	want("as it opens", "session-codex", "everyone")
 	studio := r.s.Shell.Studio.GetUntracked()
 	studio.Staff.Set([]protocol.StudioEmployee{{ID: "ken", Name: "Ken", Room: "engineering"}})

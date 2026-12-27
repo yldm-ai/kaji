@@ -10,13 +10,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
+
 	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -63,9 +66,9 @@ func TestSearchSheetsOnPhone(t *testing.T) {
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		sheetViews.Provide(cx, sheetui.New())
-		cx.SetTheme(theme.PhoneTheme(""))
+		cx.SetTheme(palette.PhoneTheme(""))
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		st.CompactLayout.Set(true)
+		navigation.Mount(st)
 		return core.View{Style: phone.Fill, Children: []core.Node{
 			chatSearchDialog(cx, st), contentSearchDialog(cx, st), modelBrowserDialog(cx, st), importSessionDialog(cx, st), contextWindowDetailsDialog(cx, st), diagnosticsDialog(cx, st),
 		}}

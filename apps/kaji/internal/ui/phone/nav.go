@@ -3,6 +3,8 @@ package phone
 import (
 	"slices"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 )
@@ -74,7 +76,7 @@ func Back(cx *core.Scope, app *state.AppState) func() {
 	l := levelsKey.Use(cx)
 	return func() {
 		if l == nil || !l.Back(cx) {
-			app.Shell.MobileBack()
+			navigation.Of(app.Shell).MobileBack()
 		}
 	}
 }

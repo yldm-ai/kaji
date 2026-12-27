@@ -1018,7 +1018,7 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 		Style:  core.Style{Gap: 8},
 		StyleFunc: func() core.Style {
 			if compact.Get() {
-				return phoneLine(cx, 12)
+				return Pages.Use(cx).Line(cx, 12)
 			}
 			return core.Style{Padding: core.All(14), CornerRadius: 10, BorderWidth: 1, Background: colors.Surface(), BorderColor: colors.Border()}
 		},

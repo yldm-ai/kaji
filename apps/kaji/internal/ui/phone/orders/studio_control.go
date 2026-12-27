@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"reflect"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
@@ -46,7 +48,7 @@ func NewControlPhone(cx *core.Scope, deps companydata.ControlRoomDeps, project *
 	}, func(a, b map[string]companydata.ControlEmployee) bool { return false }).Get
 
 	// An employee who left the roster closes their page.
-	staff := c.app.Shell.StaffID
+	staff := navigation.Of(c.app.Shell).StaffID
 	cx.Effect(func() {
 		id := staff.Get()
 		if _, workspace := state.ContactWorkspace(id); id != "" && !workspace && deps.Game.Ready.Get() && deps.Game.StaffRead.Get() {

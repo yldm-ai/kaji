@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -50,7 +52,7 @@ func TestBotPageSaysThatItsTurnWasCutShort(t *testing.T) {
 				if !c.phone {
 					return deskscreens.BotHomeTab(cx, s)
 				}
-				s.CompactLayout.Set(true)
+				navigation.Mount(s)
 				return botPhoneHome(cx, s, func() protocol.Bot { return bot }, screens.BotsConfirms{NewChat: core.NewSignal(cx, false)})
 			}, nsgotest.Size(700, 900), nsgotest.Environment(core.Environment{Locale: c.locale}))
 			app.WaitFor("id:bot-home-messages >> text:"+c.want+" >> nth=0", 3*time.Second)

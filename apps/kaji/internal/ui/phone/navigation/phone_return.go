@@ -1,7 +1,9 @@
-package state
+package navigation
 
 import (
 	"time"
+
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 
 	"github.com/nsgo-dev/nsgo/core"
 )
@@ -22,7 +24,8 @@ type leftConversation struct {
 }
 
 // WatchReturn leads the compact layout of a phone or tablet back to the conversation it showed when the system ended the app in the background, as phones do for want of memory. An app that ended in front starts on its first page, so that a page which breaks it is not opened again. Whatever else brought the app up, and whatever the user does first, wins.
-func (s *AppState) WatchReturn(cx *core.Scope) {
+func (sh *Stack) WatchReturn(cx *core.Scope) {
+	s := sh.app
 	if idiom := cx.Env().Idiom(); idiom != core.IdiomPhone && idiom != core.IdiomTablet {
 		return
 	}
@@ -36,22 +39,22 @@ func (s *AppState) WatchReturn(cx *core.Scope) {
 				if place.Get() != (leftConversation{}) {
 					_ = place.Set(leftConversation{})
 				}
-			case s.CompactLayout.Get() && s.Shell.PhoneTop().Page == PhoneThread && s.SelectedSessionID.Get() != "":
+			case s.SinglePane.Get() && sh.PhoneTop().Page == PhoneThread && s.SelectedSessionID.Get() != "":
 				_ = place.Set(leftConversation{Server: s.ServerInfo.Get().ServerID, Session: s.SelectedSessionID.Get(), At: cx.WallTime().Unix()})
 			}
 		})
 	})
-	if age := cx.WallTime().Sub(time.Unix(left.At, 0)); left.Session == "" || age < 0 || age > returnWithin || s.opts.LaunchSession != nil {
+	if age := cx.WallTime().Sub(time.Unix(left.At, 0)); left.Session == "" || age < 0 || age > returnWithin || s.HasLaunchSession() {
 		return
 	}
-	target, tab := SessionDeepLink{ServerID: left.Server, SessionID: left.Session}, s.Shell.phoneTab.GetUntracked()
+	target, tab := state.SessionDeepLink{ServerID: left.Server, SessionID: left.Session}, sh.phoneTab.GetUntracked()
 	waiting := true
 	cx.AfterFunc(returnWait, func() { waiting = false })
 	cx.Effect(func() {
-		if !waiting || !s.CompactLayout.Get() {
+		if !waiting || !s.SinglePane.Get() {
 			return
 		}
-		if s.Shell.PhoneTop().Page != "" || s.Shell.phoneTab.Get() != tab || s.Lifecycle.pendingSessionLink.Get() != nil || s.Lifecycle.pressed.Get() != nil || len(s.Shares.Pending.Get()) > 0 {
+		if sh.PhoneTop().Page != "" || sh.phoneTab.Get() != tab || s.HasPendingDestination() {
 			waiting = false
 			return
 		}

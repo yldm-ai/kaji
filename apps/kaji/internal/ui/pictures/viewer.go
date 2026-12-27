@@ -112,7 +112,7 @@ func (v *viewer) header(cx *core.Scope) []core.Node {
 	}
 	marking := core.Show{
 		When: func() bool {
-			return v.current().Attachment != nil && !v.app.CompactLayout.Get() && cx.Env().CanRenderDrawings()
+			return v.current().Attachment != nil && !v.app.SinglePane.Get() && cx.Env().CanRenderDrawings()
 		},
 		Then: func(cx *core.Scope) core.Node {
 			return motion.IconButton{TestID: "lightbox-markup", Icon: lucide.Pencil, LabelFunc: func() string { return locales.MarkupTitle(cx) }, OnPress: func() {

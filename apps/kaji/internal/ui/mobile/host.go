@@ -3,6 +3,8 @@ package mobile
 import (
 	"strconv"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -15,8 +17,10 @@ import (
 
 // hostPage is the load of the state.Node id and what can be done with it.
 func hostPage(cx *core.Scope, app *state.AppState, id string) core.Node {
-	top := func() bool { return app.Shell.PhoneTop().Same(state.PhoneRoute{Page: state.PhoneHost, ID: id}) }
-	app.Nodes.Watch(cx, func() bool { return top() && !app.Shell.ComposeOpen.Get() })
+	top := func() bool {
+		return navigation.Of(app.Shell).PhoneTop().Same(navigation.PhoneRoute{Page: navigation.PhoneHost, ID: id})
+	}
+	app.Nodes.Watch(cx, func() bool { return top() && !navigation.Of(app.Shell).ComposeOpen.Get() })
 	// The page keeps what it last said of a computer that is gone, as it still slides away then.
 	last := state.Node{ID: id, Name: id}
 	listed := false
@@ -42,7 +46,7 @@ func hostPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 				_, saved := savedHost(app, id)
 				return saved
 			}, Then: func(cx *core.Scope) core.Node {
-				return phone.IconButton{TestID: "host-settings", Icon: lucide.Settings, Label: func() string { return locales.PhHostSettings(cx) }, OnPress: func() { app.Shell.OpenPhoneDetail(state.PhoneSettingsDetail, "host:"+id) }}
+				return phone.IconButton{TestID: "host-settings", Icon: lucide.Settings, Label: func() string { return locales.PhHostSettings(cx) }, OnPress: func() { navigation.Of(app.Shell).OpenPhoneDetail(navigation.PhoneSettingsDetail, "host:"+id) }}
 			}}},
 			core.Show{When: gone, Then: func(cx *core.Scope) core.Node {
 				return phone.Empty(cx, "host-gone", lucide.ServerOff, func() string { return locales.PhHostGone(cx) }, func() string { return locales.PhHostGoneDetail(cx) })
@@ -113,7 +117,7 @@ func hostAction(cx *core.Scope, app *state.AppState, node func() state.Node) cor
 	}
 	return core.Show{When: current, Then: func(cx *core.Scope) core.Node {
 		return core.Show{When: func() bool { return phone.Online(app) }, Then: func(cx *core.Scope) core.Node {
-			return button(phone.Button{TestID: "host-start", Kind: phone.Primary, Icon: lucide.SquarePen, Text: func() string { return locales.PhHostStart(cx) }, OnPress: func() { app.Shell.OpenCompose(state.ComposeTarget{}) }})
+			return button(phone.Button{TestID: "host-start", Kind: phone.Primary, Icon: lucide.SquarePen, Text: func() string { return locales.PhHostStart(cx) }, OnPress: func() { navigation.Of(app.Shell).OpenCompose(navigation.ComposeTarget{}) }})
 		}, Else: func(cx *core.Scope) core.Node {
 			return core.Show{When: app.ActiveHostNeedsPairing, Then: func(cx *core.Scope) core.Node {
 				return button(phone.Button{TestID: "host-pair", Kind: phone.Primary, Icon: lucide.Link, Text: func() string { return locales.PhonePairAgain(cx) }, OnPress: app.OpenAddHost})

@@ -71,8 +71,8 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 	})
 
 	isCompact := core.NewMemo(cx, func() bool { return Pages.Use(cx) != nil })
-	// On a phone the projects are a list and a project's details open in its place (state.ShellUIState.MoreDetailOpen), with back to the list.
-	detailOpen := app.Shell.MoreDetailOpen
+	// On a phone the projects are a list and a project's details open in its place (state.ShellUIState.DetailOpen), with back to the list.
+	detailOpen := app.Shell.DetailOpen
 	listLevel := func() bool { return !isCompact.Get() || !detailOpen.Get() }
 	editing := core.NewSignal(cx, editOnOpen)
 	detailShown := func() bool {

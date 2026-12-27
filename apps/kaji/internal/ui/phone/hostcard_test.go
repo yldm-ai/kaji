@@ -6,10 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 // The whole card opens the computer. Its three meters are as wide as each other whatever they read, and leave with the readings.
@@ -17,7 +18,7 @@ func TestLoadCard(t *testing.T) {
 	var online *core.Signal[bool]
 	opened := 0
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		cx.SetTheme(theme.PhoneTheme(""))
+		cx.SetTheme(palette.PhoneTheme(""))
 		online = core.NewSignal(cx, true)
 		meter := func(id, value string) core.Node {
 			return Meter{TestID: id, Label: say("Memory"), Value: say(value), Note: say("31.2 GB"), Share: func() float64 { return 1 }, Tone: func() LoadTone { return LoadHigh }}
@@ -56,7 +57,7 @@ func TestLoadCard(t *testing.T) {
 // Large text keeps the card inside the narrowest phone and its numbers whole.
 func TestLoadCardWithLargeText(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		cx.SetTheme(theme.PhoneTheme(""))
+		cx.SetTheme(palette.PhoneTheme(""))
 		meter := func(id, value string) core.Node {
 			return Meter{TestID: id, Label: say("Memory"), Value: say(value), Share: func() float64 { return 1 }, Tone: func() LoadTone { return LoadHigh }}
 		}

@@ -118,7 +118,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews
 	controlSelectedID := core.NewSignal(cx, "")
 	if terminal {
 		// The phone opens an employee as a page, which back closes.
-		controlSelectedID = app.Shell.StaffID
+		controlSelectedID = out.Staff
 	}
 	controlFocusRoom := core.NewSignal(cx, "")
 	controlFocusSeat := core.NewSignal(cx, -1)
@@ -461,7 +461,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews
 			}
 			show(item)
 			ordering.Set(false)
-			app.Shell.OpenStudioOrder(item.ID)
+			out.Open(item.ID)
 		}
 		compose = func() { startBrief(); ordering.Set(true) }
 	}
@@ -492,7 +492,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews
 				return
 			}
 			// An open page of the phone's orders stays put when another client orders something.
-			if terminal && (ordering.Get() || app.Shell.StudioOrder.Get() != "") {
+			if terminal && (ordering.Get() || out.Current() != "") {
 				return
 			}
 			if (restore || terminal || (!menu.Get() && recent.WorkspaceID == find(baseID.Get()).WorkspaceID)) && !hasDraft() && revising.Get() == "" && !game.Busy.Get() {
@@ -2519,25 +2519,9 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews
 		}
 		return work
 	})
-	// Orders from the phone's control room go to the project picked there, Home's until then. The desktop's go to the office's own.
-	phoneProject := core.NewSignal(cx, "")
 	controlProject, controlFloor := project.Get, floorIndex
 	if terminal {
-		// The orders page moves its floor to each new commission; the floor picked in the control room stays.
-		controlFloor = core.NewSignal(cx, 0)
-		controlProject = func() string {
-			switch id := phoneProject.Get(); id {
-			case companydata.PracticeProject:
-				return ""
-			case "":
-				if p := app.Home.Project(); p != nil {
-					return p.ID
-				}
-				return ""
-			default:
-				return id
-			}
-		}
+		controlProject, controlFloor = out.Project, out.Floor
 	}
 	controlDeps := companydata.ControlRoomDeps{
 		App:         app,
@@ -2624,7 +2608,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews
 			App: app, Game: game, Items: items, Find: find, Current: current, Show: show, Reveal: reveal,
 			Department:   func(it protocol.BotItem) string { return roomName(it.Studio.Room, house.Get().LevelFor(it)) },
 			ProjectLabel: projectLabel, Section: section, Revising: revising, Desk: desk,
-			Complete: func() bool { return find(app.Shell.StudioOrder.Get()).Status == protocol.BotItemClosed && pipeline() },
+			Complete: func() bool { return find(out.Current()).Status == protocol.BotItemClosed && pipeline() },
 			NewOrder: func() {
 				if fresh(project.Get()); !currentRoom().Assignable() {
 					chooseRoom(stage)
@@ -2680,7 +2664,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews
 				},
 			},
 		}
-		out.Bind(cx, page, controlDeps, phoneProject)
+		out.Bind(cx, page, controlDeps)
 		return nil
 	}
 	open := func(i int) {

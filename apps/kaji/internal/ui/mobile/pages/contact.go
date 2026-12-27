@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -170,8 +172,8 @@ func (c workContact) page(cx *core.Scope) core.Node {
 		w := c.row().Workspace
 		if w.ID == was.ID && w.Archived && !was.Archived && !c.person() && c.bot().ID == "" {
 			cx.Untrack(func() {
-				for top := app.Shell.PhoneTop().Page; top == state.PhoneContact || top == state.PhoneThread; top = app.Shell.PhoneTop().Page {
-					app.Shell.MobileBack()
+				for top := navigation.Of(app.Shell).PhoneTop().Page; top == navigation.PhoneContact || top == navigation.PhoneThread; top = navigation.Of(app.Shell).PhoneTop().Page {
+					navigation.Of(app.Shell).MobileBack()
 				}
 			})
 		}
@@ -267,17 +269,17 @@ func (c workContact) actions(cx *core.Scope) core.Node {
 	return core.View{Style: core.Style{Direction: core.Row, Gap: 8, Padding: core.Edges{Top: 18, Left: phone.Inset, Right: phone.Inset, Bottom: 6}}, Children: []core.Node{
 		button("contact-new-task", lucide.SquarePen, locales.PhWorkNewTask, colors.Text, away, func() {
 			cx.Untrack(func() {
-				to := state.ComposeTarget{Staff: c.emp().ID, Project: c.row().Workspace.ProjectID}
+				to := navigation.ComposeTarget{Staff: c.emp().ID, Project: c.row().Workspace.ProjectID}
 				if to.Staff == "" {
 					to.Provider = c.row().Session.Provider
 				}
-				app.Shell.OpenCompose(to)
+				navigation.Of(app.Shell).OpenCompose(to)
 			})
 		}),
 		core.Show{When: func() bool { return c.own().ID != "" }, Then: func(cx *core.Scope) core.Node {
 			return button("contact-find", lucide.Search, locales.PhWorkFindIn, colors.Text, away, func() {
 				if app.OpenSession(core.Untracked(cx, c.own).ID) {
-					app.Shell.FindInThread.Set(true)
+					navigation.Of(app.Shell).FindInThread.Set(true)
 				}
 			})
 		}},
@@ -360,7 +362,7 @@ func (c workContact) current(cx *core.Scope) core.Node {
 	return base.Button{TestID: id, LabelFunc: func() string { return title() + ", " + progress() }, OnPress: func(core.PressEvent) {
 		cx.Untrack(func() {
 			if ordered() {
-				c.app.Shell.OpenStudioOrder(mission().ID)
+				navigation.Of(c.app.Shell).OpenStudioOrder(mission().ID)
 			} else {
 				c.app.Control.Open(c.row())
 			}
@@ -561,7 +563,7 @@ func (c workContact) earlier(cx *core.Scope) core.Node {
 			phone.CardTitle(cx, func() string { return locales.PhWorkEarlier(cx) }),
 			phone.Card(cx, "contact-earlier", core.EachFunc(list, func(it protocol.BotItem) string { return it.ID }, screens.EqualBotItem, func(cx *core.Scope, it func() protocol.BotItem, _ func() int) core.Node {
 				id := it().ID
-				return phone.ActionRow{TestID: "contact-order-" + id, Icon: lucide.ClipboardList, Text: func() string { return it().Title }, Value: func() string { return it().UpdatedAt.Local().Format("01/02") }, Push: true, OnPress: func() { c.app.Shell.OpenStudioOrder(id) }}
+				return phone.ActionRow{TestID: "contact-order-" + id, Icon: lucide.ClipboardList, Text: func() string { return it().Title }, Value: func() string { return it().UpdatedAt.Local().Format("01/02") }, Push: true, OnPress: func() { navigation.Of(c.app.Shell).OpenStudioOrder(id) }}
 			})),
 		}
 	}}

@@ -3,6 +3,8 @@ package thread
 import (
 	"strings"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
@@ -18,12 +20,12 @@ func PhonePane(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.No
 			return core.View{TestID: "phone-pane-" + string(kind), Style: phone.Fill, Children: []core.Node{
 				core.Func(func(cx *core.Scope) core.Node { return phoneTool(cx, app, kind) }),
 				core.Show{When: func() bool {
-					top := app.Shell.PhoneTop()
-					return top.Page == state.PhonePane && top.ID == string(kind) && phoneOffers(app)
+					top := navigation.Of(app.Shell).PhoneTop()
+					return top.Page == navigation.PhonePane && top.ID == string(kind) && phoneOffers(app)
 				}, Then: func(cx *core.Scope) core.Node {
 					return core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Top: 8, Left: phone.DeckInset, Right: phone.DeckInset, Bottom: 8}, FlexShrink: core.NoShrink}, Children: []core.Node{phone.Requests(cx, app, phone.InDock, nil, func(req state.ControlRequest) {
 						if req.Kind == state.ControlAccept {
-							app.Shell.OpenStudioOrder(req.Mission.ID)
+							navigation.Of(app.Shell).OpenStudioOrder(req.Mission.ID)
 							return
 						}
 						app.ActivePane.Set(state.PaneChat)
@@ -34,7 +36,7 @@ func PhonePane(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.No
 	})
 }
 
-// phoneTool is the page of kind, one of the panes state.PhonePaneKind knows.
+// phoneTool is the page of kind, one of the panes navigation.PhonePaneKind knows.
 func phoneTool(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.Node {
 	switch kind {
 	case state.PaneDiff:
@@ -74,7 +76,7 @@ func toolHeader(cx *core.Scope, app *state.AppState, kind state.PaneKind, traili
 		Trailing: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, Children: trailing}}
 }
 
-// PhoneThreadDetail is a page the conversation or one of its tools opens, with ShellUIState.OpenPhoneDetail(state.PhoneThreadDetail, id). Every id it knows has its case here.
+// PhoneThreadDetail is a page the conversation or one of its tools opens, with ShellUIState.OpenPhoneDetail(navigation.PhoneThreadDetail, id). Every id it knows has its case here.
 func PhoneThreadDetail(cx *core.Scope, app *state.AppState, id string) core.Node {
 	kind, arg, _ := strings.Cut(id, ":")
 	return phone.PushPage(cx, func(cx *core.Scope) core.Node {

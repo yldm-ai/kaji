@@ -11,11 +11,18 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/settingsdata"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 var destinationLook = screens.PageLook{
+	Compact: func(cx *core.Scope) bool { w := cx.Env().Window().Width; return w > 0 && w < theme.CompactBreakpoint },
+	Touch: func(cx *core.Scope) bool {
+		idiom := cx.Env().Idiom()
+		return idiom == core.IdiomPhone || idiom == core.IdiomTablet
+	},
+	Line:   phoneLine,
 	Pushed: phone.Pushed, Push: phone.PushPage, Header: phone.PageHeader, Back: phone.Back,
 	Section: phone.TypeSection, Inset: phone.Inset, Radius: phone.RadiusCard,
 	BoardCard: phone.Rounded(phone.RadiusCard),
@@ -42,7 +49,7 @@ var destinationLook = screens.PageLook{
 		})
 	},
 	Projects: func(cx *core.Scope, app *state.AppState) core.Node {
-		detailOpen := app.Shell.MoreDetailOpen
+		detailOpen := app.Shell.DetailOpen
 		return phone.Column("archive-shelf", core.EachFunc(app.Projects.Get, func(p protocol.Project) string { return p.ID }, companydata.EqualProject, func(cx *core.Scope, item func() protocol.Project, _ func() int) core.Node {
 			return phone.Lined(cx, phone.Row{
 				TestID: "projects-row-" + item().ID,
@@ -103,3 +110,8 @@ var destinationLook = screens.PageLook{
 
 // UseDestinations installs the navigation and controls for pages opened by this shell.
 func UseDestinations(cx *core.Scope) { screens.Pages.Provide(cx, &destinationLook) }
+
+// phoneLine is a row of a phone's list inside a page's side padding, whose hairline runs to the page's edge.
+func phoneLine(cx *core.Scope, pad core.Points) core.Style {
+	return core.Style{Margin: core.Edges{Right: -16}, Padding: core.Edges{Top: pad, Right: 16, Bottom: pad}, Borders: core.Edges{Bottom: 1}, BorderColors: core.EdgeColors{Bottom: ui.ColorsOf(cx).Line()}}
+}

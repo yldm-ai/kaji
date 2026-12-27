@@ -10,6 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
+
 	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -76,11 +80,11 @@ func startSlowWorkspace(t *testing.T, idiom core.Idiom) *slowWorkspaceRig {
 	r.App = nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		cx.SetTheme(theme.CampusTheme(""))
 		if idiom == core.IdiomPhone {
-			cx.SetTheme(theme.PhoneTheme(""))
+			cx.SetTheme(palette.PhoneTheme(""))
 		}
 		r.st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		r.st.CompactLayout.Set(idiom == core.IdiomPhone)
 		if idiom == core.IdiomPhone {
+			navigation.Mount(r.st)
 			sheetViews.Provide(cx, sheetui.New())
 		}
 		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{newWorkspaceDialog(cx, r.st), ui.Toasts{Toaster: r.st.Toasts}}}

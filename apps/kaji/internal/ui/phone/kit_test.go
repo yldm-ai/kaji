@@ -7,10 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 func contrast(a, b core.Color) float64 {
@@ -33,7 +34,7 @@ func TestPhoneKitContrast(t *testing.T) {
 	for _, look := range []core.Appearance{core.AppearanceLight, core.AppearanceDark} {
 		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 			cx.SetAppearance(look)
-			cx.SetTheme(theme.PhoneTheme(""))
+			cx.SetTheme(palette.PhoneTheme(""))
 			same := func(s string) string { return s }
 			return core.View{Style: Fill, Children: []core.Node{
 				PushHeader{Back: func() {}, Waiting: func() int { return 3 }}.Render(cx),

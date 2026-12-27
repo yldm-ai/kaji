@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
 	"github.com/nsgo-dev/nsgo/base"
 	basediff "github.com/nsgo-dev/nsgo/base/diff"
 	"github.com/nsgo-dev/nsgo/core"
@@ -265,7 +267,7 @@ func (g *phoneGit) commits(cx *core.Scope) core.Node {
 					return strings.Join(names, "  ")
 				}
 				return core.Group{base.Button{TestID: "git-commit-" + core.Untracked(cx, c).ShortHash, LabelFunc: func() string { return c().Subject }, OnPress: func(core.PressEvent) {
-					app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, commitPrefix+hash)
+					navigation.Of(app.Shell).OpenPhoneDetail(navigation.PhoneThreadDetail, commitPrefix+hash)
 				}, Style: core.Style{Gap: 2, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(9, phone.Inset)}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
 					phone.Label(func() string { return c().Subject }, phone.TypeLabel, colors.Text, 2),
 					phone.Label(func() string {

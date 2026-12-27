@@ -5,6 +5,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -80,7 +82,7 @@ func Rounded(r core.Points) core.Style {
 	return core.Style{CornerRadius: r, BorderCurve: core.BorderCurveContinuous}
 }
 
-// Colors are the compact layout's colors: ui.Colors and the roles of theme.PhoneTheme, each of which falls back to the closest color of a theme that does not name it.
+// Colors are the compact layout's colors: ui.Colors and the roles of palette.PhoneTheme, each of which falls back to the closest color of a theme that does not name it.
 type Colors struct {
 	ui.Colors
 	cx *core.Scope
@@ -97,50 +99,50 @@ func (c Colors) role(name string, fallback func() core.Color) core.Color {
 }
 
 // AccentText is a text action, a caret and a check mark.
-func (c Colors) AccentText() core.Color { return c.role(theme.PhoneAccentText, c.Accent) }
+func (c Colors) AccentText() core.Color { return c.role(palette.PhoneAccentText, c.Accent) }
 
 // Waiting is orange text and WaitingFill the fill of a dot or a count.
-func (c Colors) Waiting() core.Color     { return c.role(theme.PhoneWaiting, c.Warn) }
-func (c Colors) WaitingFill() core.Color { return c.role(theme.PhoneWaitingFill, c.Warn) }
+func (c Colors) Waiting() core.Color     { return c.role(palette.PhoneWaiting, c.Warn) }
+func (c Colors) WaitingFill() core.Color { return c.role(palette.PhoneWaitingFill, c.Warn) }
 
 // Unread is a new result's dot and time.
-func (c Colors) Unread() core.Color { return c.role(theme.PhoneUnread, c.Info) }
+func (c Colors) Unread() core.Color { return c.role(palette.PhoneUnread, c.Info) }
 
 // Disabled is a disabled control's label.
-func (c Colors) Disabled() core.Color { return c.role(theme.PhoneDisabled, c.Faint) }
+func (c Colors) Disabled() core.Color { return c.role(palette.PhoneDisabled, c.Faint) }
 
 // Surface2 is inline code, a choice's chip, the offline bar and a comment, and Surface3 a progress track. Surface is a card's and a sheet's fill, Raised a secondary button's.
-func (c Colors) Surface2() core.Color { return c.role(theme.PhoneSurface2, c.Inset) }
-func (c Colors) Surface3() core.Color { return c.role(theme.PhoneSurface3, c.Track) }
+func (c Colors) Surface2() core.Color { return c.role(palette.PhoneSurface2, c.Inset) }
+func (c Colors) Surface3() core.Color { return c.role(palette.PhoneSurface3, c.Track) }
 
 // CodeFill is what a diff and a code block lie on, and CommandFill the box of a command in a card.
-func (c Colors) CodeFill() core.Color    { return c.role(theme.PhoneCode, c.Inset) }
-func (c Colors) CommandFill() core.Color { return c.role(theme.PhoneCommand, c.Inset) }
+func (c Colors) CodeFill() core.Color    { return c.role(palette.PhoneCode, c.Inset) }
+func (c Colors) CommandFill() core.Color { return c.role(palette.PhoneCommand, c.Inset) }
 
 // ChipFill is the selected filter chip, TabFill the selected tab and BarFill the bar it floats in.
-func (c Colors) ChipFill() core.Color { return c.role(theme.PhoneChip, c.Raised) }
-func (c Colors) TabFill() core.Color  { return c.role(theme.PhoneTab, c.Raised) }
-func (c Colors) BarFill() core.Color  { return c.role(theme.PhoneBar, c.Surface) }
+func (c Colors) ChipFill() core.Color { return c.role(palette.PhoneChip, c.Raised) }
+func (c Colors) TabFill() core.Color  { return c.role(palette.PhoneTab, c.Raised) }
+func (c Colors) BarFill() core.Color  { return c.role(palette.PhoneBar, c.Surface) }
 
 // Mine is the user's own bubble and OnMine its text.
-func (c Colors) Mine() core.Color   { return c.role(theme.PhoneMine, c.AccentFill) }
-func (c Colors) OnMine() core.Color { return c.role(theme.PhoneOnMine, c.OnAccent) }
+func (c Colors) Mine() core.Color   { return c.role(palette.PhoneMine, c.AccentFill) }
+func (c Colors) OnMine() core.Color { return c.role(palette.PhoneOnMine, c.OnAccent) }
 
 // AddFill, AddText, DelFill and DelText are a diff's lines and counts.
 func (c Colors) AddFill() core.Color {
-	return c.role(theme.PhoneAddFill, func() core.Color { return c.Up().Faded(.15) })
+	return c.role(palette.PhoneAddFill, func() core.Color { return c.Up().Faded(.15) })
 }
-func (c Colors) AddText() core.Color { return c.role(theme.PhoneAddText, c.Up) }
+func (c Colors) AddText() core.Color { return c.role(palette.PhoneAddText, c.Up) }
 func (c Colors) DelFill() core.Color {
-	return c.role(theme.PhoneDelFill, func() core.Color { return c.Danger().Faded(.15) })
+	return c.role(palette.PhoneDelFill, func() core.Color { return c.Danger().Faded(.15) })
 }
-func (c Colors) DelText() core.Color { return c.role(theme.PhoneDelText, c.Danger) }
+func (c Colors) DelText() core.Color { return c.role(palette.PhoneDelText, c.Danger) }
 
 // Keyword, Literal, Comment and Function are the words of code.
-func (c Colors) Keyword() core.Color  { return c.role(theme.PhoneKeyword, c.Text) }
-func (c Colors) Literal() core.Color  { return c.role(theme.PhoneString, c.Text) }
-func (c Colors) Comment() core.Color  { return c.role(theme.PhoneComment, c.Faint) }
-func (c Colors) Function() core.Color { return c.role(theme.PhoneFunction, c.Text) }
+func (c Colors) Keyword() core.Color  { return c.role(palette.PhoneKeyword, c.Text) }
+func (c Colors) Literal() core.Color  { return c.role(palette.PhoneString, c.Text) }
+func (c Colors) Comment() core.Color  { return c.role(palette.PhoneComment, c.Faint) }
+func (c Colors) Function() core.Color { return c.role(palette.PhoneFunction, c.Text) }
 
 // Label is a text that follows its content and color, cut after lines unless lines is 0.
 func Label(text func() string, style core.Style, tint func() core.Color, lines int) core.Text {
@@ -210,4 +212,12 @@ func Initial(name string) string {
 		return string(up)
 	}
 	return ""
+}
+
+// SummarySize is the type size of a file rewind preview.
+func SummarySize(cx *core.Scope) core.Points {
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return 14
+	}
+	return 12
 }

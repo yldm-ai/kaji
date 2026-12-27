@@ -12,6 +12,8 @@ import (
 	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
 	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
 	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/pictures"
@@ -34,7 +36,7 @@ type Root struct {
 
 func (r Root) Render(cx *core.Scope) core.Node {
 	app, colors := r.App, ui.ColorsOf(cx)
-	app.CompactLayout.Set(true)
+	stack := navigation.Mount(app)
 	pages.UseDestinations(cx)
 	workspace.FindBar.Provide(cx, func(f workspace.FindControls) core.Node { return phone.Find(f) })
 	pictures.TouchButton.Provide(cx, func(b motion.IconButton) core.Node {
@@ -45,16 +47,16 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	app.ExplorerOpen.Set(false)
 	app.DiffUnified.Set(true)
 	// The page the last launch ended on is not where the next one starts: what waits for the user is.
-	app.Shell.SelectMobileTab(state.MobileTabControl)
+	stack.SelectMobileTab(navigation.MobileTabControl)
 	motion.Flat.Provide(cx, func() bool { return true })
-	approot.FollowPreferences(cx, app, theme.PhoneTheme)
+	approot.FollowPreferences(cx, app, palette.PhoneTheme)
 
 	welcome(cx, app)
 	// Every page the app opens is pushed over the one that shows, so there is nothing to bring to the front.
 	approot.OpenNotifications(cx, app, true, func() {})
 	approot.WatchLinks(cx, app)
 	approot.OpenLinks(cx, app)
-	app.WatchReturn(cx)
+	stack.WatchReturn(cx)
 
 	run := func(id string) bool { return approot.RunAction(cx, app, id) }
 	// A tablet keeps the dialogs, for which it has the room.
@@ -114,6 +116,6 @@ func openDesk(app *state.AppState, nav state.NavSection) {
 	case state.NavWorkspace:
 		app.ActiveNav.Set(state.NavWorkspace)
 	default:
-		app.Shell.SelectMobileTab(state.MobileTabControl)
+		navigation.Of(app.Shell).SelectMobileTab(navigation.MobileTabControl)
 	}
 }

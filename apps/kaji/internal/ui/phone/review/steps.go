@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -262,7 +264,7 @@ func openStep(app *state.AppState, s chatview.Step) {
 	for i, r := range s.Rows {
 		seqs[i] = strconv.FormatInt(r.Sequence, 10)
 	}
-	app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "output:"+r.SessionID+":"+strings.Join(seqs, ","))
+	navigation.Of(app.Shell).OpenPhoneDetail(navigation.PhoneThreadDetail, "output:"+r.SessionID+":"+strings.Join(seqs, ","))
 }
 
 // TailLines returns at most the last n newline-separated lines of s without allocating.

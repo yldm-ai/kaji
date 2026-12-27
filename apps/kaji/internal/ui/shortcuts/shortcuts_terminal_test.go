@@ -55,7 +55,7 @@ func TestGlobalKeysLeaveTheFocusedTerminalItsKeys(t *testing.T) {
 		app = &state.AppState{
 			Shell:               shortcutShell(cx),
 			ScriptRuns:          core.NewMemoFunc(cx, func() []protocol.ScriptStatus { return nil }, nil),
-			CompactLayout:       core.NewSignal(cx, false),
+			SinglePane:          core.NewSignal(cx, false),
 			ActiveNav:           core.NewSignal(cx, state.NavWorkspace),
 			ActivePane:          core.NewSignal(cx, state.PaneChat),
 			SelectedWorkspaceID: core.NewSignal(cx, "ws-1"),

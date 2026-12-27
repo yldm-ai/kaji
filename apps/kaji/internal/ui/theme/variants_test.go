@@ -1,10 +1,13 @@
-package theme
+package theme_test
 
 import (
 	"fmt"
 	"math"
 	"strings"
 	"testing"
+
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -31,10 +34,10 @@ func contrast(a, b core.Color) float64 {
 
 // everyPalette is each palette the app can show: the desktop's and the phone's, light, default dark and every dark variant.
 func everyPalette() map[string]core.Palette {
-	desktop, phone := CampusTheme(""), PhoneTheme("")
+	desktop, phone := theme.CampusTheme(""), palette.PhoneTheme("")
 	palettes := map[string]core.Palette{"desktop light": desktop.Light, "desktop dark": desktop.Dark, "phone light": phone.Light, "phone dark": phone.Dark}
-	for _, v := range DarkVariants {
-		palettes["desktop "+v.Name], palettes["phone "+v.Name] = CampusTheme(v.Name).Dark, PhoneTheme(v.Name).Dark
+	for _, v := range theme.DarkVariants {
+		palettes["desktop "+v.Name], palettes["phone "+v.Name] = theme.CampusTheme(v.Name).Dark, palette.PhoneTheme(v.Name).Dark
 	}
 	return palettes
 }
@@ -62,14 +65,14 @@ func TestStatusTextIsReadable(t *testing.T) {
 	quiet := core.RGB(0x123456)
 	for name, p := range everyPalette() {
 		dark := !strings.HasSuffix(name, " light")
-		colors := map[string]core.Color{"added lines": TextSuccess(dark), "removed lines": TextDanger(dark)}
+		colors := map[string]core.Color{"added lines": theme.TextSuccess(dark), "removed lines": theme.TextDanger(dark)}
 		for _, k := range state.AttentionKinds {
-			if c := AttentionColor(k, dark, quiet); c != quiet {
+			if c := theme.AttentionColor(k, dark, quiet); c != quiet {
 				colors[fmt.Sprintf("attention kind %d", k)] = c
 			}
 		}
 		surfaces := map[string]core.Color{"background": p.Background, "surface": p.Surface}
-		for _, role := range []string{sidebarRole, "inset"} {
+		for _, role := range []string{theme.SidebarRole, "inset"} {
 			surfaces[role], _ = p.Color(role)
 		}
 		if !dark && p.Selection&0xff == 0xff {
@@ -91,7 +94,7 @@ func TestQuietTextIsReadableOnTheOpenRow(t *testing.T) {
 		if strings.HasPrefix(name, "phone ") {
 			continue
 		}
-		sidebar, _ := p.Color(sidebarRole)
+		sidebar, _ := p.Color(theme.SidebarRole)
 		if got := contrast(p.TextMuted, over(p.Selection, sidebar)); got < readable {
 			t.Errorf("%s: muted text on the open row is %.2f, want %.1f", name, got, readable)
 		}

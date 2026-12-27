@@ -10,6 +10,9 @@ import (
 
 // PageLook supplies the parts of a destination that change when it is pushed onto a navigation stack. Its absence keeps the desktop presentation.
 type PageLook struct {
+	Compact       func(*core.Scope) bool
+	Touch         func(*core.Scope) bool
+	Line          func(*core.Scope, core.Points) core.Style
 	Pushed        func(*core.Scope) bool
 	Header        func(cx *core.Scope, title func() string, back func(), trailing core.Node) core.Node
 	Back          func(cx *core.Scope, app *state.AppState) func()

@@ -228,7 +228,7 @@ var relayInventory = core.NewKey[bool]("kaji.relayInventory", false)
 func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node {
 	// A phone's page of one section is pushed over the list (PhoneSettingsPage).
 	layout := Pages.Use(cx)
-	pageOpen, pushed := app.Shell.MoreDetailOpen, layout != nil && layout.Pushed(cx)
+	pageOpen, pushed := app.Shell.DetailOpen, layout != nil && layout.Pushed(cx)
 	wide := core.NewMemo(cx, func() bool {
 		win := cx.Env().Window()
 		return fromMap && layout == nil && win.Width >= 920 && win.Height >= 700 && !app.SidebarOpen.Get()
@@ -278,7 +278,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 				Children: []core.Node{motion.Crest(v.Icon, 30, selected), theme.Textf(label, 13, ui.Medium, colors.Text)}}
 		}})
 	}
-	// The phone's app shows Settings the way the phone's own settings do: the sections as a grouped list, each opening its page in the list's place (state.ShellUIState.MoreDetailOpen), with back to the list.
+	// The phone's app shows Settings the way the phone's own settings do: the sections as a grouped list, each opening its page in the list's place (state.ShellUIState.DetailOpen), with back to the list.
 
 	listShown := func() bool { return layout != nil && !pushed && !pageOpen.Get() }
 	// Pages are built as their section shows, each one's setting rows scrolled to and highlighted from here (settingItem).
@@ -909,8 +909,8 @@ func settingsBesideList(cx *core.Scope, node core.Node) core.Node {
 
 // SettingsOnTouch reports whether the app runs on a phone or tablet (tracked).
 func SettingsOnTouch(cx *core.Scope) bool {
-	idiom := cx.Env().Idiom()
-	return idiom == core.IdiomPhone || idiom == core.IdiomTablet
+	layout := Pages.Use(cx)
+	return layout != nil && layout.Touch(cx)
 }
 
 // settingsAtComputer is node, or nothing on a phone or tablet: pairing another device and copying folders between typed paths are done at the computer, and Return on a touch keyboard always starts a new line.

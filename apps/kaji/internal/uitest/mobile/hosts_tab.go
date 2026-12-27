@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -148,10 +150,10 @@ func MobileHostsTab(t *testing.T) {
 			app.ScrollTo("id:host-page-list", core.Point{})
 			app.Settle()
 			app.Press("id:host-start")
-			app.WaitUntil(5*time.Second, func() bool { return core.Untracked(st.Scope, st.Shell.ComposeOpen.Get) })
+			app.WaitUntil(5*time.Second, func() bool { return core.Untracked(st.Scope, navigation.Of(st.Shell).ComposeOpen.Get) })
 			app.Settle()
 			app.Back()
-			app.WaitUntil(5*time.Second, func() bool { return !core.Untracked(st.Scope, st.Shell.ComposeOpen.Get) })
+			app.WaitUntil(5*time.Second, func() bool { return !core.Untracked(st.Scope, navigation.Of(st.Shell).ComposeOpen.Get) })
 
 			// 3. The gear opens how it is connected, and back leads through the page to the tab.
 			app.Press("id:host-settings")

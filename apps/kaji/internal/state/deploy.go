@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/nsgo-dev/nsgo-deployer"
+	deployer "github.com/nsgo-dev/nsgo-deployer"
 	"github.com/nsgo-dev/nsgo-deployer/deployview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -197,7 +197,7 @@ func (d *DeployState) wants(v *DeployView) bool {
 // showing reports whether v is on screen (tracked).
 func (d *DeployState) showing(v *DeployView) bool {
 	app := d.app
-	return d.wants(v) && app.ActiveNav.Get() == NavWorkspace && (app.ActivePane.Get() == PaneDeploy || app.SplitPane.Get() == PaneDeploy && !app.CompactLayout.Get())
+	return d.wants(v) && app.ActiveNav.Get() == NavWorkspace && (app.ActivePane.Get() == PaneDeploy || app.SplitPane.Get() == PaneDeploy && !app.SinglePane.Get())
 }
 
 // keep connects the target picked in the selected workspace while its tab is open, and ends the other views: at once, or once their apply is over and its outcome was seen.
