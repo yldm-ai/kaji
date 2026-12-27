@@ -310,7 +310,7 @@ func (s *managerSink) OnCompactionStart() {
 
 // OnCompaction implements providers.CompactionSink: it ends the row of the compaction the agent began, or records one that the agent only tells of now.
 func (s *managerSink) OnCompaction(d protocol.CompactionDetail) {
-	d.Error = s.red.Redact(d.Error)
+	d.Kept, d.Error = s.red.Redact(d.Kept), s.red.Redact(d.Error)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.passOnTextLocked(true)
@@ -443,7 +443,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 			if c.BeforeTokens > 0 {
 				detail.BeforeTokens = c.BeforeTokens
 			}
-			detail.AfterTokens = c.AfterTokens
+			detail.AfterTokens, detail.Kept = c.AfterTokens, m.redactorFor(la.snap.WorkspaceID).Redact(c.Kept)
 		}
 		usage = res.Usage
 	}
