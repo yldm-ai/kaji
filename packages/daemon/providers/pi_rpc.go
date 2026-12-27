@@ -534,18 +534,24 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	}
 
 	// 2. Apply explicit model / thinking level if requested.
+	var refused []string
 	if !routed && req.Model != "" && req.Model != "default" && strings.Contains(req.Model, "/") {
 		parts := strings.SplitN(req.Model, "/", 2)
-		_, _ = call("set_model", map[string]any{
+		if resp, _ := call("set_model", map[string]any{
 			"provider": parts[0],
 			"modelId":  parts[1],
-		})
+		}); resp.Error != "" {
+			refused = append(refused, fmt.Sprintf("%s did not take the model %s: %s", p.spec.Label, req.Model, resp.Error))
+		}
 	}
 	if req.ThinkingOption != "" {
-		_, _ = call("set_thinking_level", map[string]any{
-			"level": req.ThinkingOption,
-		})
+		if why := p.setThinkingLevel(call, req.ThinkingOption); why != "" {
+			refused = append(refused, why)
+		}
 	}
+	resMu.Lock()
+	tellPiRefusals(sink, req.Resume, result.Persistence, refused)
+	resMu.Unlock()
 
 	var runErr error
 	if compact != nil {
