@@ -24,9 +24,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// callPanelInset is the height of a workspace's toolbar and session tabs, which the panel of a voice call stays below.
-const callPanelInset core.Points = 76
-
 // RootWithOptions builds the adapted app root for both the executable and UI tests.
 func RootWithOptions(cx *core.Scope, opts state.BootOptions) core.Node {
 	// Touch screens get finger-sized controls and narrow windows get sheets for dialogs and menus; NSGo adapts neither unless the app asks.
@@ -193,7 +190,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 					items = append(items, desktop.MenuItem{Label: locales.TrayStopRemoteControl(cx), OnSelect: app.RemoteDesktop.StopAll}, desktop.MenuItem{Separator: true})
 				}
 				items = append(items, []desktop.MenuItem{
-					{Label: locales.TrayShowWindow(cx), OnSelect: func() {
+					{Label: locales.TrayShowWindow(cx, core.App().Name), OnSelect: func() {
 						if w := desktop.CurrentWindow(cx); w != nil {
 							w.Show()
 						}
@@ -208,7 +205,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 					{Label: locales.NavSettings(cx), OnSelect: showing(func() { app.ActiveNav.Set(state.NavSettings) })},
 					{Label: locales.SettingsCheckUpdates(cx), OnSelect: func() { updater.Check(cx) }},
 					{Separator: true},
-					{Label: locales.TrayQuit(cx), Role: desktop.MenuQuit},
+					{Label: locales.TrayQuit(cx, core.App().Name), Role: desktop.MenuQuit},
 				}...)
 			},
 		})
@@ -234,7 +231,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 						{Label: locales.ShellWhatsNew(cx), OnSelect: func() { app.Shell.ChangelogOpen.Set(true) }},
 						{Label: locales.NavSettings(cx), Shortcut: key("settings.open"), OnSelect: showing(func() { app.ActiveNav.Set(state.NavSettings) })},
 						{Separator: true},
-						{Label: locales.TrayQuit(cx), Role: core.MenuQuit, Shortcut: "mod+q"},
+						{Label: locales.TrayQuit(cx, core.App().Name), Role: core.MenuQuit, Shortcut: "mod+q"},
 					},
 				},
 				{
@@ -356,7 +353,9 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			// Global modals, dialogs & Command Center
 			modals.Root{App: app, RunAction: dispatchAction, OpenDesk: surface.OpenDesk},
 			// A call goes on whatever the user looks at.
-			deskworkspace.CallPanel(cx, app, func() core.Points { return desktop.TitleBar(cx).Top + surface.BannerHeight() + callPanelInset }),
+			deskworkspace.CallPanel(cx, app, func() core.Points {
+				return desktop.TitleBar(cx).Top + surface.BannerHeight() + deskworkspace.BarsHeight(app)
+			}),
 			// Usage shows as a dialog over whatever destination shows.
 			screens.UsageDialog(cx, app),
 			// Remote desktop covers the app while it shows the active host's screen.

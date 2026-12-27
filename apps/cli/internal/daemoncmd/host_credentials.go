@@ -60,6 +60,9 @@ This is the one approval for all hosts. Run it on the computer that is signed in
 			if os.Getenv("KAJI_SESSION_ID") != "" {
 				return errors.New("a session cannot approve credentials for other computers; ask the user to run this command")
 			}
+			if c := otherControl(); c != nil {
+				return fmt.Errorf("%s is the control computer and issues the credentials; run this command there, or run `kaji control promote` here first", c.Name)
+			}
 			return editConfigAndApply(func(mgr *config.Manager) error {
 				next := mgr.Config().NodeCredentials
 				values := []struct {
@@ -106,6 +109,18 @@ This is the one approval for all hosts. Run it on the computer that is signed in
 	}
 	cmd.AddCommand(enable, disable)
 	return cmd
+}
+
+// otherControl returns the control computer of the local daemon's fleet, or nil when that is the daemon itself or none answers.
+func otherControl() (c *protocol.PlacementControl) {
+	_ = cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+		st, err := cl.PlacementStatus(ctx)
+		if err == nil && st.Control != nil && st.Control.ServerID != cl.ServerInfo().ServerID {
+			c = st.Control
+		}
+		return err
+	})
+	return c
 }
 
 func quotaLine(s protocol.NodeCredentials) string {

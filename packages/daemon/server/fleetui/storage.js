@@ -1,4 +1,4 @@
-// What the browser keeps for the page, and which token the reader signs in with. The control page (../page.js) uses the same keys, so one link opens both.
+// Both pages use the same credentials so one link opens both.
 
 // Storage can be blocked, full or hold anything. The page then works with what it has in memory.
 export const stored = {

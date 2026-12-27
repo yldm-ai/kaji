@@ -119,11 +119,11 @@ func TestWebhookEventsQueueBehindRunningRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res, err := f.runner.TriggerWebhook(sc.ID, webhookEvent("d0", "pull_request", "closed")); err != nil || res != protocol.WebhookResultFiltered {
+	if res, err := f.runner.TriggerWebhook(sc.ID, webhookEvent("d0", "pull_request", "closed"), nil); err != nil || res != protocol.WebhookResultFiltered {
 		t.Fatalf("filtered event: %q %v", res, err)
 	}
 	for _, d := range []string{"d1", "d2"} {
-		if res, err := f.runner.TriggerWebhook(sc.ID, webhookEvent(d, "pull_request", "opened")); err != nil || res != protocol.WebhookResultQueued {
+		if res, err := f.runner.TriggerWebhook(sc.ID, webhookEvent(d, "pull_request", "opened"), nil); err != nil || res != protocol.WebhookResultQueued {
 			t.Fatalf("event %s: %q %v", d, res, err)
 		}
 	}
@@ -213,7 +213,7 @@ func TestQueuedEventWaitsForRunSlot(t *testing.T) {
 	if _, err := f.runner.RunOnce(hold.ID); err != nil {
 		t.Fatal(err)
 	}
-	if res, err := f.runner.TriggerWebhook(sc.ID, webhookEvent("d1", "push", "")); err != nil || res != protocol.WebhookResultQueued {
+	if res, err := f.runner.TriggerWebhook(sc.ID, webhookEvent("d1", "push", ""), nil); err != nil || res != protocol.WebhookResultQueued {
 		t.Fatalf("event: %q %v", res, err)
 	}
 	// The event's run waits for the only slot, and the event stays queued until the run holds it.
@@ -251,7 +251,7 @@ func TestWebhookMaxRunsPausesSchedule(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, d := range []string{"a", "b"} {
-		if res, err := f.runner.TriggerWebhook(sc.ID, webhookEvent(d, "push", "")); err != nil || res != protocol.WebhookResultQueued {
+		if res, err := f.runner.TriggerWebhook(sc.ID, webhookEvent(d, "push", ""), nil); err != nil || res != protocol.WebhookResultQueued {
 			t.Fatalf("event %s: %q %v", d, res, err)
 		}
 		f.waitRuns(t, sc.ID, i+1)
@@ -260,7 +260,7 @@ func TestWebhookMaxRunsPausesSchedule(t *testing.T) {
 	if !got.Paused || got.Webhook.Dispatched != 2 || got.NextRunAt != nil {
 		t.Fatalf("breaker did not pause: %+v %+v", got, got.Webhook)
 	}
-	if res, err := f.runner.TriggerWebhook(sc.ID, webhookEvent("c", "push", "")); err != nil || res != protocol.WebhookResultIgnored {
+	if res, err := f.runner.TriggerWebhook(sc.ID, webhookEvent("c", "push", ""), nil); err != nil || res != protocol.WebhookResultIgnored {
 		t.Fatalf("paused schedule took an event: %q %v", res, err)
 	}
 	got, err = f.runner.SetPaused(sc.ID, false)

@@ -40,6 +40,8 @@ type Envelope struct {
 	Payload            json.RawMessage     `json:"payload,omitempty"`
 	Recording          bool                `json:"recording,omitempty"`
 	ClientInfo         *HelloClientInfo    `json:"clientInfo,omitempty"`
+	// Permissions limits the session of a hello to these, whatever its credential would give it. No later hello on the connection widens it again.
+	Permissions []DaemonPermission `json:"permissions,omitempty"`
 }
 
 // ClientCapabilities advertises optional features supported by a connected socket.
@@ -74,6 +76,10 @@ type ServerFeatures struct {
 	BackupModels bool `json:"backupModels,omitempty"`
 	// QuickReplies means the daemon keeps DaemonConfig.QuickReplies.
 	QuickReplies bool `json:"quickReplies,omitempty"`
+	// KajiToolSearch means the daemon keeps DaemonConfig.KajiToolSearch.
+	KajiToolSearch bool `json:"kajiToolSearch,omitempty"`
+	// AgentIdle means the daemon follows DaemonConfig.AgentIdleMinutes.
+	AgentIdle bool `json:"agentIdle,omitempty"`
 	// SendFailedChecks means the daemon follows DaemonConfig.SendFailedChecks.
 	SendFailedChecks    bool `json:"sendFailedChecks,omitempty"`
 	DispatchAttachments bool `json:"dispatchAttachments,omitempty"`
@@ -101,6 +107,8 @@ type ServerFeatures struct {
 	StudioProfile bool `json:"studioProfile,omitempty"`
 	// WebhookLog means webhook endpoints keep a delivery log, take a test delivery, and know senders that make their own secret (WebhookSenderSecret).
 	WebhookLog bool `json:"webhookLog,omitempty"`
+	// WebhookPayload means a schedule's prompt can take the request body of its webhook with {{payload}} (ScheduleRunTrigger.Payload).
+	WebhookPayload bool `json:"webhookPayload,omitempty"`
 	// DaemonLifecycle advertises restart_server_request, shutdown_server_request, diagnostics.request and daemon.logs.request.
 	DaemonLifecycle bool `json:"daemonLifecycle,omitempty"`
 	// TerminalsSurviveRestart means terminals run in detached PTY workers that outlive a daemon restart.
@@ -165,6 +173,8 @@ type ServerFeatures struct {
 	BoardProjects bool `json:"boardProjects,omitempty"`
 	// BoardPause means a board can have hours in which it starts nothing (BoardAutoRunSetRequest.Pause).
 	BoardPause bool `json:"boardPause,omitempty"`
+	// BoardRestart means a card that has started can be started over (BoardCardStartRequest).
+	BoardRestart bool `json:"boardRestart,omitempty"`
 	// BoardIssues advertises the board.issues.* requests and board.issue.open.request.
 	BoardIssues bool `json:"boardIssues,omitempty"`
 	// Loops advertises the schedule.loop.* requests and schedules that end on a condition (Schedule.Until).
@@ -209,6 +219,8 @@ type ServerFeatures struct {
 	McpDirectory bool `json:"mcpDirectory,omitempty"`
 	// Addresses advertises SealedPath and DaemonConfig.Addresses.
 	Addresses bool `json:"addresses,omitempty"`
+	// FleetEntry means that the daemon passes every device on to the hosts of the fleet, with the rights that the device has here, and that it follows Envelope.Permissions.
+	FleetEntry bool `json:"fleetEntry,omitempty"`
 	// FleetSync advertises hub.fleet.sync.request.
 	FleetSync bool `json:"fleetSync,omitempty"`
 	// NodeCredentials advertises node.credentials.prepare.request.

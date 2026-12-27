@@ -17,10 +17,29 @@ import (
 // maxRefusalWords bounds what a host's own error adds to the line about a placement.
 const maxRefusalWords = 200
 
-// placementStatus is the state of all hosts, with the reason for the next one and the last decision.
+// placementStatus is the state of all hosts, with the reason for the next one and the last decision. The control computer knows it.
 func (d *Daemon) placementStatus(ctx context.Context) protocol.PlacementStatus {
+	if d.isControl() {
+		return d.ownPlacementStatus(ctx)
+	}
+	st, err := d.controlPlacement(ctx)
+	if err != nil {
+		st = d.ownPlacementStatus(ctx)
+		st.Why = st.Control.Name + ", which places new work, does not answer, so it starts here: " + st.Why
+	}
+	return st
+}
+
+// ownPlacementStatus is placementStatus without a question to the control computer.
+func (d *Daemon) ownPlacementStatus(ctx context.Context) protocol.PlacementStatus {
 	st := d.conn.placer.Status(ctx)
 	st.Why, st.Last = whyNext(st), d.conn.lastPlaced.Load()
+	if !d.isControl() {
+		_, h, err := d.controlLink()
+		st.Control = &protocol.PlacementControl{ServerID: d.conn.fleet.Control(), Name: h.Name, Online: err == nil}
+	} else if len(st.Hosts) > 1 {
+		st.Control = &protocol.PlacementControl{ServerID: d.cfgMgr.ServerID(), Name: st.Hosts[0].Name, Online: true}
+	}
 	return st
 }
 

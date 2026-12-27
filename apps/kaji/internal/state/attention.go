@@ -426,6 +426,8 @@ func (s *AppState) handleSessionAttention(ev protocol.SessionAttentionEvent) {
 		title = locales.NotifyTitleSessionPermission(cx)
 	case protocol.AttentionError:
 		title = locales.NotifyTitleSessionError(cx)
+	case protocol.AttentionBack:
+		title = locales.NotifyTitleSnoozeOver(cx)
 	default:
 		title = locales.NotifyTitleSessionFinished(cx)
 	}
@@ -434,6 +436,15 @@ func (s *AppState) handleSessionAttention(ev protocol.SessionAttentionEvent) {
 		if a.ID == ev.SessionID {
 			sessionTitle = a.Title
 			break
+		}
+	}
+	if ev.Reason == protocol.AttentionBack {
+		// The workspace was snoozed, not the session.
+		for _, w := range s.Workspaces.GetUntracked() {
+			if w.ID == ev.WorkspaceID && strings.TrimSpace(w.Title) != "" {
+				sessionTitle = w.Title
+				break
+			}
 		}
 	}
 	if strings.TrimSpace(sessionTitle) != "" {

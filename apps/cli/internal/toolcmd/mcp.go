@@ -220,15 +220,22 @@ func newMcpImportCmd() *cobra.Command {
 			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 				names := slices.Sorted(maps.Keys(servers))
-				saved := make([]protocol.SharedMcpServer, len(names))
+				var saved []protocol.SharedMcpServer
+				var failed error
 				for i, name := range names {
-					var err error
-					if saved[i], err = cl.SaveMcpServer(ctx, protocol.SharedMcpServer{Name: name, Scope: scope.scope(), ScopeID: scope.project, Config: servers[name]}); err != nil {
-						return fmt.Errorf("%s: %w", name, err)
+					srv, err := cl.SaveMcpServer(ctx, protocol.SharedMcpServer{Name: name, Scope: scope.scope(), ScopeID: scope.project, Config: servers[name]})
+					if err != nil {
+						failed = cmdutil.StoppedAt(name, err, len(names)-i-1)
+						break
 					}
+					saved = append(saved, srv)
 				}
+				if len(saved) == 0 {
+					return failed
+				}
+				names = names[:len(saved)]
 				cmdutil.PrintOutputIDs(saved, names, func() { fmt.Println("Saved MCP servers " + strings.Join(names, ", ")) })
-				return nil
+				return failed
 			})
 		},
 	}

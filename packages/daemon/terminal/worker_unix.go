@@ -333,12 +333,13 @@ func dialWorkerProcess(socketPath, metaPath, shell string) (*ptyProcess, error) 
 	}
 
 	go func() {
+		// A connection that ends without an exit code, because the worker died, says nothing about how the program ended: like for a program that a signal ended, that is -1.
+		defer wc.finishExit(-1)
 		defer pw.Close()
 		br := bufio.NewReaderSize(conn, 32*1024)
 		for {
 			kind, payload, rerr := readFrame(br)
 			if rerr != nil {
-				wc.finishExit(0)
 				return
 			}
 			switch kind {
@@ -465,14 +466,24 @@ func spawnDetachedWorker(workerBin string, workerBaseArgs []string, stateDir str
 		return nil, err
 	}
 	// Reap child asynchronously if it exits while we're alive, never blocking Create.
-	go func() { _ = cmd.Wait() }()
+	exited := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(exited)
+	}()
 
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		if proc, err := dialWorkerProcess(sockPath, metaPath, info.Shell); err == nil {
 			return proc, nil
 		}
-		time.Sleep(25 * time.Millisecond)
+		select {
+		case <-exited:
+			_ = os.Remove(metaPath)
+			_ = os.Remove(sockPath)
+			return nil, fmt.Errorf("the detached PTY worker ended before it could be reached: %s", cmd.ProcessState)
+		case <-time.After(25 * time.Millisecond):
+		}
 	}
 	_ = cmd.Process.Kill()
 	_ = os.Remove(metaPath)

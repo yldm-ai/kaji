@@ -60,6 +60,12 @@ sidebarToggle:
   message: サイドバー切替
 explorerToggle:
   message: エクスプローラー切替
+gitMissingHere:
+  message: "このコンピューターには Git がインストールされていません。"
+gitMissingOn:
+  message: "{computer} には Git がインストールされていません。"
+gitInstall:
+  message: "Git をインストール"
 hostLocal:
   message: ローカル
 hostConnected:
@@ -74,6 +80,8 @@ hostPairedFromLink:
   message: "リンクから新しいホストをペアリングしました"
 hostSwitched:
   message: "ホスト {name} に切り替えました"
+hostEnteredElsewhere:
+  message: "{away} が応答しないため、{name} 経由で接続しました。"
 hostError:
   message: 接続エラー
 hostAdd:
@@ -424,8 +432,16 @@ sessionTurnStalledTools:
   message: "実行中だったツール：{tools}"
 sessionTurnRepeated:
   message: "同じ呼び出しを繰り返していたため、このターンを停止しました"
+sessionTurnThoughtInCircles:
+  message: "モデルが思考中に同じ内容を繰り返していたため、このターンを停止しました"
 sessionTurnRepeatedCall:
   message: "{tool} が同じ入力と結果で {calls} 回続けて実行されました"
+turnServiceAway:
+  message: "モデルに接続できませんでした。"
+turnSignIn:
+  message: "{agent} にサインインしていないか、キーが拒否されました。"
+turnNoCredit:
+  message: "{agent} のアカウントの残高がありません。"
 turnRetrySeconds:
   message: "モデルに接続できませんでした。{seconds} 秒後に再試行します（{attempt}/{limit} 回目）"
 turnRetryMinutes:
@@ -969,9 +985,9 @@ settingsEnterToSendDetail:
 settingsEnterToSendOffDetail:
   message: "Return で改行、{key} で送信します"
 settingsLaunchAtLogin:
-  message: "ログイン時に Kaji を起動"
+  message: "ログイン時に起動"
 settingsLaunchAtLoginRefused:
-  message: "システムがオフのままにしています。システムのログイン項目で Kaji をオンにしてください。"
+  message: "システムがオフのままにしています。システムのログイン項目でアプリをオンにしてください。"
 settingsPrivacy:
   message: "プライバシー"
 settingsCrashReports:
@@ -1189,7 +1205,7 @@ settingsUpdatesTitle:
 settingsCheckUpdates:
   message: アップデートを確認
 settingsUpToDate:
-  message: "Kaji {version} を実行中"
+  message: "{name} {version} を実行中"
 usageTitle:
   message: 使用量とクォータ
 usageSubtitle:
@@ -1324,6 +1340,12 @@ skillsTitle:
   message: 検出済みスキル
 skillsSubtitle:
   message: ワークスペース・~/.claude/skills・~/.codex/skills・組み込みから読み込まれた SKILL.md。
+skillsFromProject:
+  message: "プロジェクト"
+skillsFromUser:
+  message: "自分用"
+skillsFromKaji:
+  message: "Kaji"
 skillsEmpty:
   message: このワークスペースでスキルが見つかりませんでした。
 voiceTitle:
@@ -1477,9 +1499,9 @@ editorReplace:
 editorReplaceAll:
   message: すべて置換
 trayShowWindow:
-  message: Kaji を表示
+  message: "{name} を表示"
 trayQuit:
-  message: Kaji を終了
+  message: "{name} を終了"
 profilePickerLabel:
   message: プロファイル
 questionSubmit:
@@ -2222,6 +2244,8 @@ studioClosedItem:
   message: "完了"
 studioMap:
   message: "フロアマップ"
+studioPreparingView:
+  message: "3D 画面を準備中…"
 studioBoard:
   message: "プロジェクトボード"
 studioCEO:
@@ -2685,6 +2709,8 @@ boardCardAttach:
   message: ファイルを添付
 boardCardStart:
   message: 開始
+boardCardStartAgain:
+  message: もう一度開始
 boardCardOpenChat:
   message: チャットを開く
 boardCardSendBack:
@@ -2735,6 +2761,8 @@ boardPause:
   message: "自動で開始しない時間帯"
 boardPausedUntil:
   message: "{time} まで停止中"
+boardStopped:
+  message: "2 件続けて失敗したため停止中"
 boardArchiveOnAccept:
   message: カードの承認時にワークスペースをアーカイブ
 boardGithubProject:
@@ -3353,6 +3381,8 @@ notifyTitleSessionError:
   message: セッションの対応が必要
 notifyTitleSessionFinished:
   message: セッションが完了
+notifyTitleSnoozeOver:
+  message: スヌーズが終了
 notifySessionFinishedDetail:
   message: セッションがターンを完了したとき
 notifyTitleTerminalNeedsInput:
@@ -3423,6 +3453,10 @@ settingsKajiTools:
   message: セッションに Kaji ツールを提供
 settingsKajiToolsDesc:
   message: Kaji が起動したセッションがサブエージェントを作成し、ワークスペース・ターミナル・スケジュールを管理できます。次のターンから反映されます。
+settingsToolSearch:
+  message: 必要なツールだけ読み込む
+settingsToolSearchDesc:
+  message: セッションはサブエージェント用のツールで始まり、ほかのグループは検索したときに読み込みます。その分、コンテキストに空きができます。
 settingsToolGroupOrchestration:
   message: オーケストレーション
 settingsToolGroupOrchestrationDesc:
@@ -3533,6 +3567,10 @@ backgroundWorkHeartbeat:
   message: "ハートビート"
 backgroundWorkOther:
   message: "バックグラウンド"
+backgroundWorkNoOutput:
+  message: "まだ出力はありません"
+backgroundWorkOutput:
+  message: "出力を表示"
 backgroundWorkStop:
   message: "停止"
 backgroundWorkStopping:
@@ -4421,6 +4459,10 @@ schedulesTargetNewSession:
   message: "毎回新しいセッション"
 schedulesTargetExistingSession:
   message: "既存のセッション（ハートビート）"
+schedulesTargetBot:
+  message: "ボット"
+schedulesBotRequired:
+  message: "ボットを選んでください"
 schedulesSession:
   message: "セッション"
 schedulesSessionRequired:
@@ -4657,6 +4699,12 @@ daemonKeepAwakePartialNotice:
   message: "スリープを一部防止しています"
 daemonKeepAwakeFailed:
   message: "スリープを防止できません: {reason}"
+settingsAgentIdle:
+  message: 待機中のエージェントを終了するまで
+settingsAgentIdleDesc:
+  message: することのない Claude Code のメモリを解放します。次のメッセージで続きから再開します。
+settingsAgentIdleNever:
+  message: 終了しない
 daemonRunningWork:
   message: "実行中の作業"
 daemonRunningWorkDetail:
@@ -5812,7 +5860,7 @@ shellFolderCreated:
 shellClonedInto:
   message: "{path} にクローンしました"
 shellAboutKaji:
-  message: "Kaji について"
+  message: "{name} について"
 shellAddProject:
   message: "プロジェクトを追加"
 shellAddSelected:
@@ -6026,7 +6074,7 @@ shellOnboardReviewDraft:
 shellOnboardDefaultAgent:
   message: "既定のエージェント"
 shellOnboardWelcome:
-  message: "Kaji へようこそ"
+  message: "{name} へようこそ"
 shellOpen:
   message: "開く"
 shellOpenInNewWindow:
@@ -6837,6 +6885,8 @@ labelsDelete:
   message: ラベルを削除
 schedulesNamePlaceholder:
   message: 毎日のセキュリティレビュー
+schedulesPromptPayload:
+  message: "{body} はリクエスト本文、{field} はその中の項目です"
 schedulesPromptPlaceholder:
   message: テストを実行して回帰を報告する
 botsGroupMemoryPlaceholder:
@@ -7021,6 +7071,16 @@ settingsSessionComputerUse:
   message: "セッションにこのコンピュータの操作を許可"
 settingsSessionComputerUseDetail:
   message: "セッションとボットが画面を見てマウスとキーボードを操作できます。操作中は画面上部にドットが表示されます"
+settingsComputerUseAsks:
+  message: "セッションがアプリを使う前に確認"
+computerAppUse:
+  message: "このコンピュータで {app} を使う"
+computerAppAllowSession:
+  message: "このセッションで許可"
+computerAppAllowed:
+  message: "このセッションで許可しました"
+computerAppAlwaysScope:
+  message: "今後どのセッションも、このコンピュータで {app} を使う前に確認しません。許可したアプリは設定に表示されます。"
 settingsRemoteDesktopScreen:
   message: "画面収録"
 settingsRemoteDesktopInput:
@@ -8829,6 +8889,10 @@ shellAgentCheckLogin:
   message: "ログイン状態を確認"
 shellAgentSignedIn:
   message: "ログイン済み"
+agentSetUp:
+  message: "エージェントを設定"
+agentSignedOut:
+  message: "{agent} にログインしていません。"
 shellAgentNotSignedIn:
   message: "ログインを確認できません。再ログインするか接続をテストしてください。"
 shellAgentLoginDone:
@@ -9589,6 +9653,8 @@ canvasFailed:
   message: "キャンバスを読み込めませんでした。"
 nodesTitle:
   message: "ノード"
+nodeControl:
+  message: "管理用コンピューター"
 nodeActive:
   message: "稼働中"
 nodeDraining:
@@ -9940,3 +10006,9 @@ callMicOn:
   message: "マイクのミュートを解除"
 callHasMicrophone:
   message: "音声通話がマイクを使用中です"
+phoneDemoStart:
+  message: "コンピューターなしで試す"
+phoneDemo:
+  message: "これはデモです"
+phoneDemoLeave:
+  message: "終了"

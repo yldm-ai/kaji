@@ -13,6 +13,8 @@ const (
 	MsgRemoteDesktopStatusResp      = "remote_desktop.status.response"
 	MsgRemoteDesktopPermissionsReq  = "remote_desktop.permissions.request"
 	MsgRemoteDesktopPermissionsResp = "remote_desktop.permissions.response"
+	MsgRemoteDesktopForgetAppReq    = "remote_desktop.forget_app.request"
+	MsgRemoteDesktopForgetAppResp   = "remote_desktop.forget_app.response"
 	MsgRemoteDesktopStartReq        = "remote_desktop.start.request"
 	MsgRemoteDesktopStartResp       = "remote_desktop.start.response"
 	MsgRemoteDesktopStopReq         = "remote_desktop.stop.request"
@@ -104,6 +106,17 @@ type RemoteDesktopStatus struct {
 	InputPermission  string                 `json:"inputPermission"`
 	Displays         []RemoteDisplay        `json:"displays,omitempty"`
 	Sessions         []RemoteDesktopSession `json:"sessions,omitempty"`
+	// KnowsApps is set where the daemon can tell which app a session would act in, which DaemonConfig.ComputerUseAsks needs.
+	KnowsApps bool `json:"knowsApps,omitempty"`
+	// Apps are DaemonConfig.ComputerUseApps.
+	Apps []ComputerApp `json:"apps,omitempty"`
+}
+
+// ComputerApp is an app that sessions may use on a computer.
+type ComputerApp struct {
+	// ID is the bundle ID, or the name of a program without one.
+	ID   string `json:"id" yaml:"id"`
+	Name string `json:"name" yaml:"name"`
 }
 
 // The OS grants a client can ask for, one at a time.
@@ -116,6 +129,11 @@ const (
 type RemoteDesktopPermissionsRequest struct {
 	// Grant is RemoteDesktopGrantScreen or RemoteDesktopGrantInput; empty is every missing one.
 	Grant string `json:"grant,omitempty"`
+}
+
+// RemoteDesktopForgetAppRequest takes an app off DaemonConfig.ComputerUseApps. The answer is the RemoteDesktopStatus.
+type RemoteDesktopForgetAppRequest struct {
+	ID string `json:"id"`
 }
 
 // RemoteDesktopStartRequest asks for a stream of displayID's screen, scaled to fit MaxWidth by MaxHeight pixels.

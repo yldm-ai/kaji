@@ -17,7 +17,7 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
-// fleetFiles is the page: index.html at protocol.FleetPath and the files it loads below it.
+// fleetFiles serves the shared shell at /status and /control, with assets under /status/.
 // A pattern does not reach into directories, so the tests and their data stay out.
 //
 //go:embed fleetui/index.html fleetui/*.css fleetui/*.js
@@ -63,7 +63,15 @@ func (d *Daemon) fleetStatus(ctx context.Context) (protocol.FleetStatus, error) 
 		if st, ok := d.fleet.fresh(); ok {
 			return st, nil
 		}
-		st := d.collectFleetStatus()
+		st, err := protocol.FleetStatus{}, error(nil)
+		if !d.isControl() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*fleetTimeout)
+			st, err = d.controlFleet(ctx)
+			cancel()
+		}
+		if d.isControl() || err != nil {
+			st = d.collectFleetStatus()
+		}
 		d.fleet.mu.Lock()
 		d.fleet.last = st
 		d.fleet.mu.Unlock()
@@ -86,7 +94,7 @@ func (d *Daemon) collectFleetStatus() protocol.FleetStatus {
 		}
 	}
 	// The answer is for everyone who waits, so it does not end with the request that asked first. The placer bounds its own questions.
-	status := d.placementStatus(context.Background())
+	status := d.ownPlacementStatus(context.Background())
 	placed := status.Hosts
 	ctx, cancel := context.WithTimeout(context.Background(), fleetTimeout)
 	defer cancel()
@@ -95,7 +103,7 @@ func (d *Daemon) collectFleetStatus() protocol.FleetStatus {
 	for i, p := range placed {
 		wg.Go(func() {
 			h := known[p.ID]
-			n := protocol.FleetNode{ID: p.ID, ServerID: p.ServerID, Name: p.Name, Version: h.Version, Load: p.Load, History: d.conn.placer.History(p.ID), Reason: p.Reason, Next: p.Next}
+			n := protocol.FleetNode{ID: p.ID, ServerID: p.ServerID, Name: p.Name, Version: h.Version, Load: p.Load, History: d.conn.placer.History(p.ID), Reason: p.Reason, Next: p.Next, Control: status.Control != nil && status.Control.ServerID == p.ServerID}
 			var s fleetHostStatus
 			var err error
 			switch {

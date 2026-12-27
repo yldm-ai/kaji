@@ -153,6 +153,8 @@ type Manager struct {
 	usageObserver usageObserverFunc
 	// handoffBudget reads the configured chat-history handoff budget (see provider_switch.go). It is atomic because it is read while session locks are held.
 	handoffBudget atomic.Pointer[func() int]
+	// agentIdle reads how long a quiet agent process stays (DaemonConfig.AgentIdleRelease).
+	agentIdle atomic.Pointer[func() time.Duration]
 	// stall aborts running turns that stop making progress (see stall.go).
 	stall turnStallWatch
 	// limits stops turns at their time and cost limits and holds sessions at their cost cap or budget (see limits.go).
@@ -160,6 +162,8 @@ type Manager struct {
 	// usageWindows and autoResumeDefault feed usage-limit recovery (see usage_limit.go).
 	usageWindows      func(provider string) []protocol.UsageMetric
 	autoResumeDefault func() bool
+	// resumeGate is asked before a session continues at the reset of its usage limit (see SetResumeGate).
+	resumeGate atomic.Pointer[func(sessionID, runID string) bool]
 	// autoReviewer is the model reviewer of the auto permission mode (see auto_review.go). It is atomic because it is read while a turn waits on a permission.
 	autoReviewer atomic.Pointer[autoreview.Generator]
 	// titleGen writes session titles after the first turn and on regenerate (see titles.go).
@@ -1216,6 +1220,7 @@ func (m *Manager) requeueLateSteers(la *liveSession, undelivered []string) {
 
 // newSink returns the sink that stores and streams the output of turn turnID.
 func (m *Manager) newSink(la *liveSession, snap protocol.SessionSnapshot, turnID string) *managerSink {
+	calls := m.limitConfig().TurnRepeatCalls
 	s := &managerSink{
 		mgr:       m,
 		la:        la,
@@ -1224,7 +1229,8 @@ func (m *Manager) newSink(la *liveSession, snap protocol.SessionSnapshot, turnID
 		turnID:    turnID,
 		tools:     make(map[string]*protocol.TimelineRow),
 		red:       m.redactorFor(snap.WorkspaceID),
-		repeat:    repeatGuard{max: m.limitConfig().TurnRepeatCalls},
+		repeat:    repeatGuard{max: calls},
+		thinking:  thinkingGuard{off: calls <= 0},
 	}
 	if turnID != "" {
 		la.mu.Lock()
@@ -1259,6 +1265,9 @@ func (m *Manager) endTurn(la *liveSession, snap protocol.SessionSnapshot, sink *
 	m.releaseArchived(la)
 }
 
+// SetAgentIdleRelease sets where the time is read from that an agent's process may stay without work; each turn takes the value of its start along.
+func (m *Manager) SetAgentIdleRelease(fn func() time.Duration) { m.agentIdle.Store(&fn) }
+
 // turnRequest builds the provider request of turn turnID from the session's settings, with permission and question prompts routed through sink; the caller adds the prompt.
 func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sysPrompt string, sessionEnv map[string]string, turnID string, sink *managerSink) providers.TurnRequest {
 	dirs := m.foldersOf(snap)
@@ -1283,6 +1292,9 @@ func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sy
 		// Studio stops its assignments when the daemon restarts, so their turns must not go on without it.
 		Detachable: snap.Labels["kaji.bot_role"] != "studio",
 		ReadOnly:   snap.ReadOnly,
+	}
+	if fn := m.agentIdle.Load(); fn != nil {
+		req.IdleRelease = (*fn)()
 	}
 	if snap.ReadOnly {
 		req.SystemPrompt = strings.TrimSpace(readOnlyInstructions + "\n\n" + sysPrompt)
@@ -1477,6 +1489,15 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 		req.AutoReview = review
 	}
 	req.AlwaysRules = autoreview.CommandRules(req, cwd)
+	resp, err := m.askPermission(ctx, la, req)
+	if err == nil && resp.Decision == protocol.PermissionAllowAlways {
+		resp.Decision = m.addPermissionRules(la, req, resp.Scope)
+	}
+	return resp, err
+}
+
+// askPermission shows req to the user and waits for the answer.
+func (m *Manager) askPermission(ctx context.Context, la *liveSession, req protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
 	la.mu.Lock()
 	ch := make(chan protocol.PermissionResponseRequest, 1)
 	la.permWaiters[req.ID] = ch
@@ -1506,9 +1527,6 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 		m.clearPendingPermission(la, req.ID, "canceled")
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, ctx.Err()
 	case resp := <-ch:
-		if resp.Decision == protocol.PermissionAllowAlways {
-			resp.Decision = m.addPermissionRules(la, req, resp.Scope)
-		}
 		return resp, nil
 	}
 }
@@ -1765,6 +1783,12 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	if turnErr != nil && !errors.Is(turnErr, context.Canceled) {
 		red := m.redactorFor(saved.WorkspaceID)
 		errItem := turnErrorItem(turnID, turnErr)
+		if errItem.ErrorCode == "" {
+			errItem.ErrorCode = m.failureCode(la, turnErr)
+		}
+		if errItem.ErrorCode == protocol.ErrorCodeTurnSignIn || errItem.ErrorCode == protocol.ErrorCodeTurnNoCredit {
+			errItem.FromProvider = saved.Provider
+		}
 		errItem.Text = red.Redact(errItem.Text)
 		errRow, err := m.store.AppendTimelineRow(saved.ID, saved.Epoch, errItem)
 		if err == nil {
@@ -1821,7 +1845,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 
 	m.broadcastUpdate(saved)
 	if attention != "" {
-		m.broadcastAttention(AttentionSignal{Session: saved, Reason: attention, UnreadSince: saved.AttentionTimestamp})
+		m.broadcastAttention(AttentionSignal{Session: saved, TurnID: turnID, Reason: attention, UnreadSince: saved.AttentionTimestamp})
 	}
 	for _, ch := range waiters {
 		close(ch)
@@ -2272,6 +2296,31 @@ func (m *Manager) LastReply(sessionID string) string {
 	return b.String()
 }
 
+// TurnReply is the reply that turn turnID ended with, "" when the agent said nothing in it, so that nobody takes the words of an earlier turn for its result. Without a turn it is LastReply.
+func (m *Manager) TurnReply(sessionID, turnID string) string {
+	if turnID == "" {
+		return m.LastReply(sessionID)
+	}
+	rows, err := m.store.TurnRows(sessionID, turnID)
+	if err != nil {
+		return ""
+	}
+	said := func(r protocol.TimelineRow) bool { return r.Item.Type == protocol.TimelineAssistantMessage }
+	end := len(rows)
+	for end > 0 && !said(rows[end-1]) {
+		end--
+	}
+	start := end
+	for start > 0 && said(rows[start-1]) {
+		start--
+	}
+	var b strings.Builder
+	for _, r := range rows[start:end] {
+		b.WriteString(r.Item.Text)
+	}
+	return b.String()
+}
+
 func (m *Manager) FetchTimeline(req protocol.FetchTimelineRequest) (protocol.FetchTimelineResponse, error) {
 	m.saveText(req.SessionID)
 	if req.Direction != "" {
@@ -2319,6 +2368,8 @@ type managerSink struct {
 	lingerTimer *time.Timer
 	// repeat finds a turn stuck on one tool call.
 	repeat repeatGuard
+	// thinking finds one stuck on one thought.
+	thinking thinkingGuard
 	// earlier holds the rows a turn taken up again after a daemon restart already has, indexed for O(1) FIFO matching (see reattach.go).
 	earlier *earlierRows
 	// shownLen is the byte length of the text those rows had, by sequence.
@@ -2345,6 +2396,10 @@ func (s *managerSink) updateLastSeq(seq int64) {
 func (s *managerSink) OnReasoningDelta(text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.turnID != "" && s.thinking.add(text) {
+		// Stopping waits for the provider, which calls this from its own stream.
+		go s.mgr.stopRepeatingTurn(s.la, s.sessionID, s.turnID, protocol.TurnRepeat{})
+	}
 	if s.red != nil {
 		text = s.reasoning().Write(text)
 	}
@@ -2402,6 +2457,7 @@ func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.Tool
 	}
 	s.tools[callID] = &row
 	s.repeat.started(callID, detail, time.Now())
+	s.thinking.calledTool()
 	s.updateLastSeq(row.Sequence)
 	rowCopy := row
 	s.mgr.broadcastStream(protocol.SessionStreamEvent{
