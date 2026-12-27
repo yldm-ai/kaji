@@ -3,6 +3,7 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -439,6 +440,7 @@ func (p *profileProvider) RunTurn(ctx context.Context, req TurnRequest, sink Eve
 	req.Launch = p.launch
 	req.Options = MergeProviderOptions(p.conf.Options, req.Options)
 	res, err := p.turns.RunTurn(ctx, req, sink)
+	err = p.explainCodexLaunch(err, cmp.Or(req.LaunchEnv["PATH"], req.Env["PATH"], p.launch.Env["PATH"]))
 	if res.Persistence != nil {
 		res.Persistence.Provider = p.id
 	}

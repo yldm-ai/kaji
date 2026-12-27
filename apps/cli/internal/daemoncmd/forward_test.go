@@ -34,7 +34,7 @@ func forwardRoot() *cobra.Command {
 	}
 	root.AddCommand(
 		group("run"), group("_pty-worker"),
-		group("daemon", group("run"), group("status"), group("service", group("install"))),
+		group("daemon", group("run"), group("rehearse"), group("status"), group("service", group("install"))),
 		group("rollout", group("apply"), group("status")),
 	)
 	return root
@@ -153,7 +153,7 @@ func TestForwardedCommandLines(t *testing.T) {
 		{[]string{"run", "daemon run"}, true},
 		{[]string{"command-of-a-newer-build", "--flag"}, true},
 		{[]string{"rollout", "status"}, true},
-		{[]string{"daemon", "run", "--cluster-member", "x"}, false},
+		{[]string{"daemon", "rehearse", "--home", "x"}, false},
 		{[]string{"--home", "/h", "--json", "daemon", "run"}, false},
 		{[]string{"daemon", "service", "install", "--listen", "127.0.0.1:0"}, false},
 		{[]string{"rollout", "apply"}, false},

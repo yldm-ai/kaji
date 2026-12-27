@@ -248,6 +248,30 @@ func (ds *DictationStream) handle(ev protocol.DictationStreamEvent) (terminal bo
 	return false
 }
 
+// takeDictationsLocked empties the list of running dictations when the connection goes; c.mu is held.
+func (c *Client) takeDictationsLocked() []*DictationStream {
+	out := make([]*DictationStream, 0, len(c.dictations))
+	for id, ds := range c.dictations {
+		out = append(out, ds)
+		delete(c.dictations, id)
+	}
+	return out
+}
+
+// failDictations ends streams whose transcript can no longer arrive.
+func failDictations(streams []*DictationStream, err error) {
+	for _, ds := range streams {
+		ds.mu.Lock()
+		select {
+		case <-ds.done:
+		default:
+			ds.err = err
+			close(ds.done)
+		}
+		ds.mu.Unlock()
+	}
+}
+
 func (c *Client) dropDictation(id string) {
 	c.mu.Lock()
 	delete(c.dictations, id)

@@ -18,12 +18,13 @@ func newCompactionState(cx *core.Scope) *CompactionState {
 	return &CompactionState{HandoffOffer: core.NewSignal(cx, "")}
 }
 
-// CompactSession asks the daemon to compact the session's provider context with optional instructions; a busy session compacts once its turn ends. A provider that cannot compact natively opens the handoff offer instead.
+// CompactSession asks the daemon to compact the session's provider context with optional instructions; a busy session compacts once its turn ends. A provider that cannot compact natively opens the handoff offer instead. Instructions of a refused request go back into the session's composer as a /compact command.
 func (s *AppState) CompactSession(sessionID, instructions string) {
 	cl := s.Client()
 	if cl == nil || sessionID == "" {
 		return
 	}
+	draft := s.Chat.SessionDraftKey(sessionID)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -32,6 +33,9 @@ func (s *AppState) CompactSession(sessionID, instructions string) {
 			switch {
 			case err != nil:
 				s.NotifyError(err.Error())
+				if instructions != "" {
+					s.Chat.RestoreDraft(draft, "/compact "+instructions, nil)
+				}
 			case resp.Unsupported:
 				s.Compaction.HandoffOffer.Set(sessionID)
 			default:

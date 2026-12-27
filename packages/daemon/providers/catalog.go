@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -106,11 +107,7 @@ func startStdioRPC(ctx context.Context, bin string, args []string, dir string, e
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
 	cmd.Env = env
-	isolateProcessGroup(cmd)
-	cmd.Cancel = func() error {
-		killProcessGroup(cmd)
-		return nil
-	}
+	procgroup.KillOnCancel(cmd)
 	c := &stdioRPC{cmd: cmd}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -183,7 +180,7 @@ func (c *stdioRPC) Close() {
 	case <-c.conn.Drained():
 	case <-time.After(500 * time.Millisecond):
 	}
-	killProcessGroup(c.cmd)
+	procgroup.Kill(c.cmd)
 	_ = c.cmd.Wait()
 }
 

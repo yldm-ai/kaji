@@ -200,6 +200,7 @@ func (r *Registry) Diagnostic(ctx context.Context, providerID string) (protocol.
 		cat, err := cp.FetchCatalog(pctx, pp.launch)
 		cancel()
 		elapsed := time.Since(started).Round(time.Millisecond)
+		err = pp.explainCodexLaunch(err, pp.launch.Env["PATH"])
 		if err != nil {
 			add("Catalog probe", fmt.Sprintf("failed after %s: %s", elapsed, err.Error()), "danger")
 		} else {
