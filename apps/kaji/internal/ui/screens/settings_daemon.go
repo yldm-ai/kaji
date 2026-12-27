@@ -225,11 +225,8 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 				Icon:     lucide.ScrollText,
 				Variant:  ui.ButtonOutline,
 				Size:     ui.SizeSmall,
-				Disabled: func() bool { return app.ConnStatus.Get() != "connected" },
-				OnPress: func() {
-					lc.LogsOpen.Set(true)
-					app.LoadDaemonLogs()
-				},
+				Disabled: func() bool { return !app.CanReadDaemonLogs() },
+				OnPress:  app.OpenDaemonLogs,
 			},
 		}),
 		settingItem(cx, app, "daemon.diagnostics", motion.FormRow{

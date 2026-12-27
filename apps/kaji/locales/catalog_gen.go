@@ -569,6 +569,7 @@ var Parameters = map[string][]string{
 	"BrowserDownloadFailed":             {"name", "error_"},
 	"BrowserDownloadsHeld":              {"address"},
 	"BrowserProfileOf":                  {"name"},
+	"BrowserProfileThrough":             {"name"},
 	"BrowserProfileSignOutTitle":        {"name"},
 	"BrowserProfileSignedOut":           {"name"},
 	"BrowserProfileSignOutFailed":       {"name", "error_"},
@@ -1288,6 +1289,7 @@ type Translation struct {
 	BrowserDownloadFailed             func(name string, error_ string) string
 	BrowserDownloadsHeld              func(address string) string
 	BrowserProfileOf                  func(name string) string
+	BrowserProfileThrough             func(name string) string
 	BrowserProfileSignOutTitle        func(name string) string
 	BrowserProfileSignedOut           func(name string) string
 	BrowserProfileSignOutFailed       func(name string, error_ string) string
@@ -4012,6 +4014,16 @@ const (
 	textGoalPause
 	textGoalResume
 	textGoalClear
+	textGoalSet
+	textGoalChange
+	textGoalObjective
+	textGoalObjectiveExample
+	textGoalMaxTurns
+	textGoalMaxTokens
+	textGoalNoLimit
+	textGoalNoLimitHint
+	textGoalStart
+	textGoalSaveAndResume
 	textGoalNeedsSession
 	textGoalNoAttachments
 	textLoopTitle
@@ -4023,7 +4035,6 @@ const (
 	textLoopNoAttachments
 	textSchedulesUntil
 	textHomeStartInPlace
-	textGoalCommandUsage
 	textShellUndo
 	textShellAddProject
 	textShellSession
@@ -8207,6 +8218,16 @@ var keyOfText = [numTexts]string{
 	"goalPause",
 	"goalResume",
 	"goalClear",
+	"goalSet",
+	"goalChange",
+	"goalObjective",
+	"goalObjectiveExample",
+	"goalMaxTurns",
+	"goalMaxTokens",
+	"goalNoLimit",
+	"goalNoLimitHint",
+	"goalStart",
+	"goalSaveAndResume",
 	"goalNeedsSession",
 	"goalNoAttachments",
 	"loopTitle",
@@ -8218,7 +8239,6 @@ var keyOfText = [numTexts]string{
 	"loopNoAttachments",
 	"schedulesUntil",
 	"homeStartInPlace",
-	"goalCommandUsage",
 	"shellUndo",
 	"shellAddProject",
 	"shellSession",
@@ -12400,6 +12420,16 @@ Token budget reached. Raise it to resume.
 Pause
 Resume
 Clear goal
+Set a goal…
+Change goal…
+Work until
+The tests pass and the linter is clean
+Stop after turns
+Stop after tokens
+No limit
+Empty means no limit
+Start
+Save and resume
 Select a session to give it a goal
 /goal does not take attachments
 Repeat a prompt
@@ -12411,7 +12441,6 @@ Select a session to repeat a prompt in it
 /loop does not take attachments
 Until
 Start without a worktree
-/goal <objective> sets a goal; /goal pause, resume or clear controls it
 Undo
 Add project
 Session
@@ -16593,6 +16622,16 @@ Kaji が予期せず終了したため、このターンは完了していませ
 一時停止
 再開
 ゴールを解除
+ゴールを設定…
+ゴールを変更…
+達成するまで続ける条件
+テストが通り、リンターの警告がない
+停止するターン数
+停止するトークン数
+制限なし
+空欄は制限なし
+開始
+保存して再開
 ゴールを設定するセッションを選択してください
 /goal には添付ファイルを付けられません
 プロンプトを繰り返す
@@ -16604,7 +16643,6 @@ Kaji が予期せず終了したため、このターンは完了していませ
 /loop には添付ファイルを付けられません
 終了条件
 ワークツリーなしで開始
-/goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します
 元に戻す
 プロジェクトを追加
 セッション
@@ -20786,6 +20824,16 @@ Kaji 意外退出，这一轮没有做完
 暂停
 继续
 清除目标
+设置目标…
+修改目标…
+持续工作直到
+测试全部通过，并且没有 lint 警告
+回合上限
+token 上限
+不限
+留空表示不限
+开始
+保存并继续
 先选择一个会话再设置目标
 /goal 不能带附件
 重复提示词
@@ -20797,7 +20845,6 @@ Kaji 意外退出，这一轮没有做完
 /loop 不能带附件
 结束条件
 不用 worktree 启动
-/goal <目标> 设置目标；/goal pause、resume 或 clear 控制目标
 撤销
 添加项目
 会话
@@ -23044,6 +23091,7 @@ func init() {
 		i18n.MessageSpec{Key: "browserDownloadFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserDownloadsHeld", Params: []i18n.Param{{Name: "address", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserProfileOf", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "browserProfileThrough", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserProfileSignOutTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserProfileSignedOut", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserProfileSignOutFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
@@ -24577,6 +24625,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BrowserProfileOf != nil {
 		s.BrowserProfileOf = t.BrowserProfileOf
+	}
+	if t.BrowserProfileThrough != nil {
+		s.BrowserProfileThrough = t.BrowserProfileThrough
 	}
 	if t.BrowserProfileSignOutTitle != nil {
 		s.BrowserProfileSignOutTitle = t.BrowserProfileSignOutTitle
@@ -61655,6 +61706,55 @@ func BrowserProfileDefault(cx *core.Scope) string { return textFor(cx, textBrows
 // BrowserProfileDefault is the package's BrowserProfileDefault in the language of msgs.
 func (msgs Messages) BrowserProfileDefault() string { return msgs.text(textBrowserProfileDefault) }
 
+// BrowserProfileThrough says "Through {name}"
+// in the language the app shows under cx.
+//
+// A browser profile whose pages load through the computer {name}, from its network.
+func BrowserProfileThrough(cx *core.Scope, name string) string {
+	return For(cx).BrowserProfileThrough(name)
+}
+
+// BrowserProfileThrough is the package's BrowserProfileThrough in the language of msgs.
+func (msgs Messages) BrowserProfileThrough(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BrowserProfileThrough(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "browserProfileThrough", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BrowserProfileThrough; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "browserProfileThrough", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BrowserProfileThrough; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Through " + msgs.arg(name)
+		case "ja":
+			return name + " 経由"
+		case "zh-Hans":
+			return "经由 " + name
+		}
+	}
+}
+
 // BrowserProfileNew says "New profile"
 // in the language the app shows under cx.
 func BrowserProfileNew(cx *core.Scope) string { return textFor(cx, textBrowserProfileNew) }
@@ -66751,6 +66851,84 @@ func (msgs Messages) GoalAchieved(count int, duration string) string {
 	}
 }
 
+// GoalSet says "Set a goal…"
+// in the language the app shows under cx.
+//
+// Send menu and phone: opens the dialog that gives the session a goal it keeps working toward.
+func GoalSet(cx *core.Scope) string { return textFor(cx, textGoalSet) }
+
+// GoalSet is the package's GoalSet in the language of msgs.
+func (msgs Messages) GoalSet() string { return msgs.text(textGoalSet) }
+
+// GoalChange says "Change goal…"
+// in the language the app shows under cx.
+func GoalChange(cx *core.Scope) string { return textFor(cx, textGoalChange) }
+
+// GoalChange is the package's GoalChange in the language of msgs.
+func (msgs Messages) GoalChange() string { return msgs.text(textGoalChange) }
+
+// GoalObjective says "Work until"
+// in the language the app shows under cx.
+//
+// Field of the goal dialog: the condition the session works toward, turn after turn.
+func GoalObjective(cx *core.Scope) string { return textFor(cx, textGoalObjective) }
+
+// GoalObjective is the package's GoalObjective in the language of msgs.
+func (msgs Messages) GoalObjective() string { return msgs.text(textGoalObjective) }
+
+// GoalObjectiveExample says "The tests pass and the linter is clean"
+// in the language the app shows under cx.
+//
+// Example of a condition in an empty field.
+func GoalObjectiveExample(cx *core.Scope) string { return textFor(cx, textGoalObjectiveExample) }
+
+// GoalObjectiveExample is the package's GoalObjectiveExample in the language of msgs.
+func (msgs Messages) GoalObjectiveExample() string { return msgs.text(textGoalObjectiveExample) }
+
+// GoalMaxTurns says "Stop after turns"
+// in the language the app shows under cx.
+func GoalMaxTurns(cx *core.Scope) string { return textFor(cx, textGoalMaxTurns) }
+
+// GoalMaxTurns is the package's GoalMaxTurns in the language of msgs.
+func (msgs Messages) GoalMaxTurns() string { return msgs.text(textGoalMaxTurns) }
+
+// GoalMaxTokens says "Stop after tokens"
+// in the language the app shows under cx.
+func GoalMaxTokens(cx *core.Scope) string { return textFor(cx, textGoalMaxTokens) }
+
+// GoalMaxTokens is the package's GoalMaxTokens in the language of msgs.
+func (msgs Messages) GoalMaxTokens() string { return msgs.text(textGoalMaxTokens) }
+
+// GoalNoLimit says "No limit"
+// in the language the app shows under cx.
+func GoalNoLimit(cx *core.Scope) string { return textFor(cx, textGoalNoLimit) }
+
+// GoalNoLimit is the package's GoalNoLimit in the language of msgs.
+func (msgs Messages) GoalNoLimit() string { return msgs.text(textGoalNoLimit) }
+
+// GoalNoLimitHint says "Empty means no limit"
+// in the language the app shows under cx.
+func GoalNoLimitHint(cx *core.Scope) string { return textFor(cx, textGoalNoLimitHint) }
+
+// GoalNoLimitHint is the package's GoalNoLimitHint in the language of msgs.
+func (msgs Messages) GoalNoLimitHint() string { return msgs.text(textGoalNoLimitHint) }
+
+// GoalStart says "Start"
+// in the language the app shows under cx.
+func GoalStart(cx *core.Scope) string { return textFor(cx, textGoalStart) }
+
+// GoalStart is the package's GoalStart in the language of msgs.
+func (msgs Messages) GoalStart() string { return msgs.text(textGoalStart) }
+
+// GoalSaveAndResume says "Save and resume"
+// in the language the app shows under cx.
+//
+// Button of the goal dialog for a goal that stopped at its limit.
+func GoalSaveAndResume(cx *core.Scope) string { return textFor(cx, textGoalSaveAndResume) }
+
+// GoalSaveAndResume is the package's GoalSaveAndResume in the language of msgs.
+func (msgs Messages) GoalSaveAndResume() string { return msgs.text(textGoalSaveAndResume) }
+
 // GoalNeedsSession says "Select a session to give it a goal"
 // in the language the app shows under cx.
 func GoalNeedsSession(cx *core.Scope) string { return textFor(cx, textGoalNeedsSession) }
@@ -67092,13 +67270,6 @@ func HomeStartInPlace(cx *core.Scope) string { return textFor(cx, textHomeStartI
 
 // HomeStartInPlace is the package's HomeStartInPlace in the language of msgs.
 func (msgs Messages) HomeStartInPlace() string { return msgs.text(textHomeStartInPlace) }
-
-// GoalCommandUsage says "/goal <objective> sets a goal; /goal pause, resume or clear controls it"
-// in the language the app shows under cx.
-func GoalCommandUsage(cx *core.Scope) string { return textFor(cx, textGoalCommandUsage) }
-
-// GoalCommandUsage is the package's GoalCommandUsage in the language of msgs.
-func (msgs Messages) GoalCommandUsage() string { return msgs.text(textGoalCommandUsage) }
 
 // UsageDurationDaysHours says "{days}d {hours}h"
 // in the language the app shows under cx.
