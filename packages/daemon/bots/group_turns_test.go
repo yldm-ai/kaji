@@ -62,7 +62,13 @@ type groupFixture struct {
 // newGroupFixture runs groups on a real session manager. The replies of the bots arrive on messages, and each turn end on settled.
 func newGroupFixture(t *testing.T, reply func(ctx context.Context, prompt string) string) *groupFixture {
 	t.Helper()
-	st, err := store.Open(":memory:")
+	return newGroupFixtureAt(t, ":memory:", reply)
+}
+
+// newGroupFixtureAt is newGroupFixture with its database in home.
+func newGroupFixtureAt(t *testing.T, home string, reply func(ctx context.Context, prompt string) string) *groupFixture {
+	t.Helper()
+	st, err := store.Open(home)
 	if err != nil {
 		t.Fatal(err)
 	}

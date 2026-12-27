@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -39,6 +40,8 @@ type Deps struct {
 	WorkspaceEnv    func(workspaceID, cwd string) map[string]string
 	RedactOutput    func(workspaceID, text string) string
 	CreateWorkspace func(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error)
+	// ArchiveWorkspace archives a workspace. With removeWorktree its worktree goes too, and the call is refused when work would be lost with it.
+	ArchiveWorkspace func(ctx context.Context, workspaceID string, removeWorktree bool) (protocol.Workspace, error)
 	// OpenChangeRequest pushes the checkout's branch and opens a draft change request, returning its URL.
 	OpenChangeRequest func(ctx context.Context, cwd, title, body string) (string, error)
 	CreateSchedule    func(sc protocol.Schedule) (protocol.Schedule, error)
@@ -1043,6 +1046,15 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 	}
 
 	var ws protocol.Workspace
+	// A worker that does not start has done no work, so the workspace made for it goes. One that holds changes, as from the setup of the project, is refused and stays.
+	giveBack := func() {
+		if ws.ID == "" || s.deps.ArchiveWorkspace == nil {
+			return
+		}
+		if _, err := s.deps.ArchiveWorkspace(context.WithoutCancel(ctx), ws.ID, true); err != nil {
+			slog.Warn("bots: the workspace of a worker that did not start stays", "workspace", ws.ID, "error", err)
+		}
+	}
 	cwd := strings.TrimSpace(req.Cwd)
 	if req.ProjectID != "" || cwd != "" {
 		if s.deps.CreateWorkspace == nil {
@@ -1061,6 +1073,7 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 		ws = wsResp.Workspace
 		cwd = ws.Cwd
 		if ws.Kind != protocol.WorkspaceKindWorktree || strings.TrimSpace(cwd) == "" {
+			giveBack()
 			return protocol.BotWorkerSpawnResponse{}, errors.New("worker requires an isolated Git worktree")
 		}
 	}
@@ -1081,6 +1094,7 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 	workerID := "se-" + uuid.NewString()[:8]
 	item, err := s.linkWorker(b, req, title, ws.ID, workerID)
 	if err != nil {
+		giveBack()
 		return protocol.BotWorkerSpawnResponse{}, err
 	}
 	labels := map[string]string{
@@ -1110,6 +1124,7 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 	})
 	if err != nil {
 		s.finishWorker(item.ID, b.ID, workerID, "Worker could not start", s.workerText(ws.ID, err.Error()))
+		giveBack()
 		return protocol.BotWorkerSpawnResponse{}, err
 	}
 

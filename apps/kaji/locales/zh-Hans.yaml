@@ -3972,7 +3972,7 @@ gitReviews:
 gitReviewsEmpty:
   message: 暂无评审或评论
 diffAllChanges:
-  message: 分支 vs base
+  message: 分支全部更改
 diffIgnoreWhitespace:
   message: 隐藏空白更改
 diffBinaryFile:
