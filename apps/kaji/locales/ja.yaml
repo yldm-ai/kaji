@@ -6488,6 +6488,10 @@ botsWhoCanAskEmpty:
   message: あなただけがこのボットに質問できます。
 botsWhoCanAskAdd:
   message: 許可を追加
+botsChatEdit:
+  message: 編集
+botsChatPrompt:
+  message: このチャットへの指示
 botsMayDecide:
   message: チャットで承認できる
 botsKeepOnlyMe:

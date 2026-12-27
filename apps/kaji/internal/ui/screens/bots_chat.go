@@ -233,6 +233,95 @@ func ChatConnectorState(cx *core.Scope, app *state.AppState, item func() protoco
 	}
 }
 
+// ConnectorChats are the chats of a connector, each with the project and the instructions that the owner gives the bot there. field sizes the two in the form.
+func ConnectorChats(cx *core.Scope, app *state.AppState, item func() protocol.BotConnector, field core.Style, button func(id string, text func() string, press func()) core.Node) core.Node {
+	colors := ui.ColorsOf(cx)
+	chats := func() []protocol.BotChat {
+		if !app.Bots.HasChatSettings() || !item().Kind.ChatService() {
+			return nil
+		}
+		return slices.DeleteFunc(slices.Clone(app.Bots.Chats.Get()), func(c protocol.BotChat) bool { return !strings.HasPrefix(c.Address, item().ID+":") })
+	}
+	return core.EachFunc(chats, func(c protocol.BotChat) string { return c.Address }, func(a, b protocol.BotChat) bool { return a == b },
+		func(cx *core.Scope, chat func() protocol.BotChat, _ func() int) core.Node {
+			id := chat().Address
+			open, project, prompt := core.NewSignal(cx, false), core.NewSignal(cx, ""), core.NewSignal(cx, "")
+			projectName := func(id string) string {
+				list := app.Projects.Get()
+				if i := slices.IndexFunc(list, func(p protocol.Project) bool { return p.ID == id }); i >= 0 {
+					return list[i].Name
+				}
+				return ""
+			}
+			return core.View{
+				TestID: "bot-chat-" + id,
+				Style:  core.Style{Gap: 6},
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+						Children: []core.Node{
+							core.Text{
+								ContentFunc: func() string {
+									if p := projectName(chat().ProjectID); p != "" {
+										return chat().Name + " · " + p
+									}
+									return chat().Name
+								},
+								MaxLines: 1,
+								Style:    core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Muted),
+							},
+							button("bot-chat-edit-"+id, func() string {
+								if open.Get() {
+									return locales.ActionCancel(cx)
+								}
+								return locales.BotsChatEdit(cx)
+							}, func() {
+								if !open.GetUntracked() {
+									c := chat()
+									project.Set(c.ProjectID)
+									prompt.Set(c.Prompt)
+								}
+								open.Set(!open.GetUntracked())
+							}),
+						},
+					},
+					core.Show{
+						When: open.Get,
+						Then: func(cx *core.Scope) core.Node {
+							label := func() string { return locales.BotsChatPrompt(cx) }
+							return core.View{
+								Style: core.Style{Gap: 8, Padding: core.Edges{Bottom: 6}},
+								Children: []core.Node{
+									motion.Select[string]{
+										TestID: "bot-chat-project-" + id, LabelFunc: func() string { return locales.HomeProject(cx) }, PlaceholderFunc: func() string { return locales.HomeProject(cx) },
+										Value: project.Get, OnChange: project.Set, OnClear: func() { project.Set("") }, Searchable: true, Style: field,
+										OptionsFunc: func() []ui.Option[string] {
+											var out []ui.Option[string]
+											for _, p := range app.Projects.Get() {
+												out = append(out, ui.Option[string]{Value: p.ID, Label: p.Name})
+											}
+											return out
+										},
+									},
+									motion.Input{TestID: "bot-chat-prompt-" + id, Value: prompt.Get, OnChange: prompt.Set, Multiline: true, PlaceholderFunc: label, LabelFunc: label},
+									core.View{
+										Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
+										Children: []core.Node{
+											button("bot-chat-save-"+id, func() string { return locales.ActionSave(cx) }, func() {
+												open.Set(false)
+												app.Bots.SetChat(protocol.BotChatSetRequest{Address: id, ProjectID: project.GetUntracked(), Prompt: prompt.GetUntracked()}, func() { open.Set(true) })
+											}),
+										},
+									},
+								},
+							}
+						},
+					},
+				},
+			}
+		})
+}
+
 // MayDecide is the switch that lets a person answer in chats what the bot asks its owner. Rules that do not name a person by ID have none.
 func MayDecide(cx *core.Scope, app *state.AppState, rule func() protocol.BotAccessRule, disabled func() bool) core.Node {
 	checked, pressed, failed := PressedSwitch(cx, func() bool { return rule().MayDecide })
