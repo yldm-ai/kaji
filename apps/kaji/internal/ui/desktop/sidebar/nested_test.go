@@ -5,6 +5,7 @@ package sidebar
 import (
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -24,7 +25,7 @@ func TestNestedSwitchActsOnTheRowsThatShow(t *testing.T) {
 		if err := s.Shell.SidebarNested.Set(false); err != nil {
 			t.Fatal(err)
 		}
-		return View{App: s}
+		return dragdrop.Area{Children: []core.Node{View{App: s}}}
 	}, nsgotest.Size(300, 900), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{Locale: "en"}))
 	left := func(id string) core.Points { return app.Find("id:ws-row-" + id).WindowFrame().Origin.X }
 	for _, nested := range []bool{false, true, false} {
