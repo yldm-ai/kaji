@@ -99,9 +99,26 @@ func (d *Daemon) dispatchAutomationAttention(workspaceID string, ev protocol.Aut
 			_, _ = d.hub.SendAttentionPush(ctx, protocol.AttentionNotification{Title: ev.Title, Body: ev.Body, Data: data}, kind)
 		})
 	}
+	if len(aud) == 0 {
+		return
+	}
+	var frameNotify, frameSilent []byte
+	needNotify := plan.inAppRecipient >= 0 && plan.inAppRecipient < len(aud)
+	needSilent := len(aud) > 1 || !needNotify
+	if needNotify {
+		ev.ShouldNotify = true
+		frameNotify, _ = marshalSessionEvent(protocol.MsgAutomationAttentionEvent, &ev)
+	}
+	if needSilent {
+		ev.ShouldNotify = false
+		frameSilent, _ = marshalSessionEvent(protocol.MsgAutomationAttentionEvent, &ev)
+	}
 	for i := range aud {
-		ev.ShouldNotify = plan.inAppRecipient == i
-		if frame, err := marshalSessionEvent(protocol.MsgAutomationAttentionEvent, &ev); err == nil {
+		frame := frameSilent
+		if i == plan.inAppRecipient {
+			frame = frameNotify
+		}
+		if len(frame) > 0 {
 			aud[i].client.enqueue(websocket.MessageText, frame)
 		}
 	}

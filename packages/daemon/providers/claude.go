@@ -449,8 +449,15 @@ func (c *ClaudeProvider) ListProviderSessions(ctx context.Context, cwd string) (
 
 // sessionTitle shortens the first prompt of a session to a title.
 func sessionTitle(prompt string) string {
-	if r := []rune(prompt); len(r) > 72 {
-		return string(r[:72]) + "…"
+	if len(prompt) <= 72 {
+		return prompt
+	}
+	count := 0
+	for idx := range prompt {
+		if count == 72 {
+			return prompt[:idx] + "…"
+		}
+		count++
 	}
 	return prompt
 }
