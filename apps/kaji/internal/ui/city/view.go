@@ -73,7 +73,7 @@ func View(cx *core.Scope, host string, back func(*core.Scope) string, leave func
 	near := core.NewSignal(cx, cafe)
 	w := walker{pos: vec{X: -5.4, Z: 5.45}, yaw: .39, tilt: .13, goal: street}
 	if campus != nil && campus.Arrival != nil {
-		w = campus.Arrival.walker()
+		w = arriving(*campus.Arrival)
 	}
 	view := core.NewSignal(cx, cameraView{})
 	refresh := func() {

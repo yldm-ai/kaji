@@ -413,6 +413,7 @@ var Parameters = map[string][]string{
 	"SideChatsPill":                     {"count"},
 	"ConnRelayRemoved":                  {"host"},
 	"ConnAnyTLSCertificate":             {"fingerprint"},
+	"ConnHostName":                      {"name"},
 	"ConnLocalNetworkDenied":            {"host"},
 	"GitMergeIntoBase":                  {"base"},
 	"GitSquashIntoBase":                 {"base"},
@@ -557,6 +558,7 @@ var Parameters = map[string][]string{
 	"ConnDaemonOutdated":                {"host"},
 	"ConnAppOutdated":                   {"host"},
 	"DevicesConnectedFor":               {"transport", "duration"},
+	"PluginsChat":                       {"service"},
 	"PluginsHookPriority":               {"priority"},
 	"BrowserMiniOpen":                   {"page"},
 	"BrowserWindowHeld":                 {"address"},
@@ -682,6 +684,10 @@ var Parameters = map[string][]string{
 	"BotsConnectorRefused":              {"name"},
 	"BotsChatTokenRefused":              {"service"},
 	"BotsChatAppRefused":                {"service"},
+	"BotsPluginHint":                    {"name"},
+	"BotsPluginGone":                    {"name"},
+	"BotsPluginOff":                     {"name"},
+	"BotsPluginNoChats":                 {"name"},
 	"BotsDeleteTitle":                   {"name"},
 	"BotsGroupClearDetail":              {"name"},
 	"DirSyncDone":                       {"copied", "updated"},
@@ -831,6 +837,7 @@ var Parameters = map[string][]string{
 	"CanvasLeft":                        {"count"},
 	"NodeUptime":                        {"duration"},
 	"NodeSessions":                      {"count"},
+	"NodeAppBehind":                     {"version"},
 	"NodeWorkers":                       {"count"},
 	"NodesActive":                       {"active", "total"},
 	"NodeCores":                         {"count"},
@@ -1120,6 +1127,7 @@ type Translation struct {
 	SideChatsPill                     func(count int) string
 	ConnRelayRemoved                  func(host string) string
 	ConnAnyTLSCertificate             func(fingerprint string) string
+	ConnHostName                      func(name string) string
 	ConnLocalNetworkDenied            func(host string) string
 	GitMergeIntoBase                  func(base string) string
 	GitSquashIntoBase                 func(base string) string
@@ -1264,6 +1272,7 @@ type Translation struct {
 	ConnDaemonOutdated                func(host string) string
 	ConnAppOutdated                   func(host string) string
 	DevicesConnectedFor               func(transport string, duration string) string
+	PluginsChat                       func(service string) string
 	PluginsHookPriority               func(priority string) string
 	BrowserMiniOpen                   func(page string) string
 	BrowserWindowHeld                 func(address string) string
@@ -1389,6 +1398,10 @@ type Translation struct {
 	BotsConnectorRefused              func(name string) string
 	BotsChatTokenRefused              func(service string) string
 	BotsChatAppRefused                func(service string) string
+	BotsPluginHint                    func(name string) string
+	BotsPluginGone                    func(name string) string
+	BotsPluginOff                     func(name string) string
+	BotsPluginNoChats                 func(name string) string
 	BotsDeleteTitle                   func(name string) string
 	BotsGroupClearDetail              func(name string) string
 	DirSyncDone                       func(copied string, updated string) string
@@ -1538,6 +1551,7 @@ type Translation struct {
 	CanvasLeft                        func(count int) string
 	NodeUptime                        func(duration string) string
 	NodeSessions                      func(count int) string
+	NodeAppBehind                     func(version string) string
 	NodeWorkers                       func(count int) string
 	NodesActive                       func(active string, total string) string
 	NodeCores                         func(count int) string
@@ -1959,6 +1973,7 @@ const (
 	textTerminalContrastOff
 	textTerminalImport
 	textTerminalImportDetail
+	textSettingsAddresses
 	textSettingsShowWorkspaceTabs
 	textSettingsTranslateReplies
 	textSettingsTranslateRepliesDetail
@@ -2017,6 +2032,8 @@ const (
 	textHostConnect
 	textHostPairSubtitle
 	textFolderRepositoriesIncomplete
+	textGitNoRepository
+	textGitStartRepository
 	textFolderRepositoriesAll
 	textFolderRepositoryLimits
 	textFolderRepositoryLimitsPhone
@@ -3731,6 +3748,7 @@ const (
 	textPluginsDetails
 	textPluginsReload
 	textPluginsReloaded
+	textPluginsChatTitle
 	textPluginsInstalledToast
 	textPluginsLogs
 	textPluginsLogsEmpty
@@ -4263,6 +4281,8 @@ const (
 	textBotsConnectorAllow
 	textBotsFeishuNeeds
 	textBotsDingtalkNeeds
+	textBotsPluginPick
+	textBotsPluginNone
 	textBotsChatTaken
 	textBotsAccessPrincipalPlaceholder
 	textBotsAccessNamePlaceholder
@@ -5690,6 +5710,7 @@ const (
 	textPlacementReady
 	textPlacementOff
 	textPlacementRestarting
+	textPlacementNoSlot
 	textPlacementNoLabel
 	textPlacementSilent
 	textPlacementNoAgents
@@ -6139,6 +6160,7 @@ var keyOfText = [numTexts]string{
 	"terminalContrastOff",
 	"terminalImport",
 	"terminalImportDetail",
+	"settingsAddresses",
 	"settingsShowWorkspaceTabs",
 	"settingsTranslateReplies",
 	"settingsTranslateRepliesDetail",
@@ -6197,6 +6219,8 @@ var keyOfText = [numTexts]string{
 	"hostConnect",
 	"hostPairSubtitle",
 	"folderRepositoriesIncomplete",
+	"gitNoRepository",
+	"gitStartRepository",
 	"folderRepositoriesAll",
 	"folderRepositoryLimits",
 	"folderRepositoryLimitsPhone",
@@ -7911,6 +7935,7 @@ var keyOfText = [numTexts]string{
 	"pluginsDetails",
 	"pluginsReload",
 	"pluginsReloaded",
+	"pluginsChatTitle",
 	"pluginsInstalledToast",
 	"pluginsLogs",
 	"pluginsLogsEmpty",
@@ -8443,6 +8468,8 @@ var keyOfText = [numTexts]string{
 	"botsConnectorAllow",
 	"botsFeishuNeeds",
 	"botsDingtalkNeeds",
+	"botsPluginPick",
+	"botsPluginNone",
 	"botsChatTaken",
 	"botsAccessPrincipalPlaceholder",
 	"botsAccessNamePlaceholder",
@@ -9870,6 +9897,7 @@ var keyOfText = [numTexts]string{
 	"placementReady",
 	"placementOff",
 	"placementRestarting",
+	"placementNoSlot",
 	"placementNoLabel",
 	"placementSilent",
 	"placementNoAgents",
@@ -10317,6 +10345,7 @@ Minimum contrast
 As programs choose
 Import from another terminal
 Takes its font, cursor and, from Ghostty, its theme
+Other addresses for pairing
 Workspace tabs
 Translate replies
 The reply that ends a turn shows in the language of the app, the original one press away. Each translation uses the metadata model.
@@ -10375,6 +10404,8 @@ Try interactive demo workspace
 Connect
 Show QR code and E2EE pairing link for mobile clients
 This folder is large and may hold more repositories.
+This folder has no Git repository.
+Create Repository
 All repositories
 Ship, Restack, another base branch and the repository view need a workspace of its own.
 Ship, Restack and other bases are off here.
@@ -12089,6 +12120,7 @@ Off
 Details
 Reload
 Plugin reloaded
+Chats
 Plugin installed
 Recent output
 No output yet
@@ -12621,6 +12653,8 @@ Chat ID, to answer in one chat only
 Allow
 In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection. For files it also needs im:message:readonly and im:resource.
 In its developer console the app needs a robot in Stream mode, and a published version.
+Choose a plugin
+No installed plugin connects a chat service.
 Another program already receives the messages of this bot.
 U12345 or @username
 Display name
@@ -14048,6 +14082,7 @@ Next task goes here
 Has room for tasks
 No automatic tasks: turned off
 No automatic tasks: restarting
+No automatic tasks: no room for one more session now
 No automatic tasks: lacks a label the task needs
 No automatic tasks: no answer
 No automatic tasks: no agent is ready; install one or sign in
@@ -14495,6 +14530,7 @@ Kaji
 プログラムのまま
 ほかのターミナルから読み込む
 フォントとカーソル、Ghostty ではテーマも読み込みます
+ペアリング用のほかのアドレス
 ワークスペースのタブ
 返信を翻訳
 ターンを締めくくる返信をアプリの言語で表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。
@@ -14553,6 +14589,8 @@ Claude Code、Codex、OpenCode、Cursor、Kimi、Pi、ACP エージェントを�
 接続
 モバイル端末用の QR コードと E2EE ペアリングリンクを表示
 フォルダーが大きいため、ほかにもリポジトリがある可能性があります。
+このフォルダーには Git リポジトリがありません。
+リポジトリを作成
 すべてのリポジトリ
 シップ、コミットの整理、ベースブランチの変更、リポジトリビューは、専用のワークスペースで使えます。
 シップ、整理、ベース変更はここでは使えません。
@@ -16267,6 +16305,7 @@ Kaji のセットアップに失敗しました
 詳細
 再読み込み
 プラグインを再読み込みしました
+チャット
 プラグインをインストールしました
 最近の出力
 まだ出力はありません
@@ -16799,6 +16838,8 @@ Discord Developer Portal の Bot トークン
 許可
 開発者コンソールでアプリに必要なもの：ボット、公開済みのバージョン、権限 im:message.p2p_msg:readonly・im:message.group_at_msg:readonly・im:message:send_as_bot、長時間接続で受け取るイベント im.message.receive_v1。ファイルには im:message:readonly と im:resource も必要です。
 開発者コンソールでアプリに必要なもの：Stream モードのロボットと公開済みのバージョン。
+プラグインを選択
+チャットサービスに接続するプラグインはインストールされていません。
 別のプログラムがこのボットのメッセージを受信しています。
 U12345 または @ユーザー名
 表示名
@@ -18226,6 +18267,7 @@ CPU
 タスクの空きあり
 自動タスクなし：オフ
 自動タスクなし：再起動中
+自動タスクなし：今はセッションを追加する余裕なし
 自動タスクなし：タスクに必要なラベルがありません
 自動タスクなし：応答なし
 自動タスクなし：使えるエージェントなし。インストールかログインが必要
@@ -18673,6 +18715,7 @@ Kaji
 保持程序的颜色
 从其他终端导入
 导入字体和光标；Ghostty 还会导入配色
+配对用的其他地址
 工作区标签行
 翻译回复
 每轮结束时的回复以应用的语言显示，点一下即可查看原文。每次翻译都会使用元数据生成的模型。
@@ -18731,6 +18774,8 @@ Tailscale 未连接
 连接
 显示二维码与端到端加密配对链接，供移动端扫码连接
 此文件夹较大，可能还有其他仓库。
+此文件夹中没有 Git 仓库。
+创建仓库
 所有仓库
 交付、重整提交、更换基准分支和仓库视图需要单独的工作区。
 此处不能交付、重整提交或更换基准。
@@ -20445,6 +20490,7 @@ SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置
 详情
 重新加载
 插件已重新加载
+聊天
 插件已安装
 最近输出
 暂无输出
@@ -20977,6 +21023,8 @@ Discord Developer Portal 中的机器人令牌
 允许
 在开发者后台，应用需要：启用机器人，发布版本，开通权限 im:message.p2p_msg:readonly、im:message.group_at_msg:readonly、im:message:send_as_bot，并用长连接订阅事件 im.message.receive_v1。收发文件还需要 im:message:readonly 和 im:resource。
 在开发者后台，应用需要：Stream 模式的机器人，并发布版本。
+选择插件
+没有已安装的插件连接聊天服务。
 另一个程序已在接收此机器人的消息。
 U12345 或 @用户名
 显示名称
@@ -22404,6 +22452,7 @@ CPU
 可以接收任务
 不接收自动任务：已关闭
 不接收自动任务：正在重启
+不接收自动任务：目前没有余量再运行一个会话
 不接收自动任务：缺少任务需要的标签
 不接收自动任务：没有响应
 不接收自动任务：没有可用的智能体，请安装或登录
@@ -22789,6 +22838,7 @@ func init() {
 		i18n.MessageSpec{Key: "sideChatsPill", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "connRelayRemoved", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "connAnyTLSCertificate", Params: []i18n.Param{{Name: "fingerprint", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "connHostName", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "connLocalNetworkDenied", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "gitMergeIntoBase", Params: []i18n.Param{{Name: "base", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "gitSquashIntoBase", Params: []i18n.Param{{Name: "base", Kind: i18n.ParamString}}},
@@ -22933,6 +22983,7 @@ func init() {
 		i18n.MessageSpec{Key: "connDaemonOutdated", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "connAppOutdated", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "devicesConnectedFor", Params: []i18n.Param{{Name: "transport", Kind: i18n.ParamString}, {Name: "duration", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "pluginsChat", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pluginsHookPriority", Params: []i18n.Param{{Name: "priority", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserMiniOpen", Params: []i18n.Param{{Name: "page", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserWindowHeld", Params: []i18n.Param{{Name: "address", Kind: i18n.ParamString}}},
@@ -23058,6 +23109,10 @@ func init() {
 		i18n.MessageSpec{Key: "botsConnectorRefused", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatTokenRefused", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatAppRefused", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsPluginHint", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsPluginGone", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsPluginOff", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsPluginNoChats", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsDeleteTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsGroupClearDetail", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "dirSyncDone", Params: []i18n.Param{{Name: "copied", Kind: i18n.ParamString}, {Name: "updated", Kind: i18n.ParamString}}},
@@ -23207,6 +23262,7 @@ func init() {
 		i18n.MessageSpec{Key: "canvasLeft", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "nodeUptime", Params: []i18n.Param{{Name: "duration", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "nodeSessions", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "nodeAppBehind", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "nodeWorkers", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "nodesActive", Params: []i18n.Param{{Name: "active", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "nodeCores", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -23999,6 +24055,9 @@ func Supply(lang string, t Translation) {
 	if t.ConnAnyTLSCertificate != nil {
 		s.ConnAnyTLSCertificate = t.ConnAnyTLSCertificate
 	}
+	if t.ConnHostName != nil {
+		s.ConnHostName = t.ConnHostName
+	}
 	if t.ConnLocalNetworkDenied != nil {
 		s.ConnLocalNetworkDenied = t.ConnLocalNetworkDenied
 	}
@@ -24431,6 +24490,9 @@ func Supply(lang string, t Translation) {
 	if t.DevicesConnectedFor != nil {
 		s.DevicesConnectedFor = t.DevicesConnectedFor
 	}
+	if t.PluginsChat != nil {
+		s.PluginsChat = t.PluginsChat
+	}
 	if t.PluginsHookPriority != nil {
 		s.PluginsHookPriority = t.PluginsHookPriority
 	}
@@ -24805,6 +24867,18 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BotsChatAppRefused != nil {
 		s.BotsChatAppRefused = t.BotsChatAppRefused
+	}
+	if t.BotsPluginHint != nil {
+		s.BotsPluginHint = t.BotsPluginHint
+	}
+	if t.BotsPluginGone != nil {
+		s.BotsPluginGone = t.BotsPluginGone
+	}
+	if t.BotsPluginOff != nil {
+		s.BotsPluginOff = t.BotsPluginOff
+	}
+	if t.BotsPluginNoChats != nil {
+		s.BotsPluginNoChats = t.BotsPluginNoChats
 	}
 	if t.BotsDeleteTitle != nil {
 		s.BotsDeleteTitle = t.BotsDeleteTitle
@@ -25252,6 +25326,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.NodeSessions != nil {
 		s.NodeSessions = t.NodeSessions
+	}
+	if t.NodeAppBehind != nil {
+		s.NodeAppBehind = t.NodeAppBehind
 	}
 	if t.NodeWorkers != nil {
 		s.NodeWorkers = t.NodeWorkers
@@ -33456,6 +33533,13 @@ func (msgs Messages) TerminalImportFailed(app string, error_ string) string {
 	}
 }
 
+// SettingsAddresses says "Other addresses for pairing"
+// in the language the app shows under cx.
+func SettingsAddresses(cx *core.Scope) string { return textFor(cx, textSettingsAddresses) }
+
+// SettingsAddresses is the package's SettingsAddresses in the language of msgs.
+func (msgs Messages) SettingsAddresses() string { return msgs.text(textSettingsAddresses) }
+
 // SettingsShowWorkspaceTabs says "Workspace tabs"
 // in the language the app shows under cx.
 func SettingsShowWorkspaceTabs(cx *core.Scope) string {
@@ -34408,6 +34492,20 @@ func (msgs Messages) FolderRepositoryGone(name string) string {
 		}
 	}
 }
+
+// GitNoRepository says "This folder has no Git repository."
+// in the language the app shows under cx.
+func GitNoRepository(cx *core.Scope) string { return textFor(cx, textGitNoRepository) }
+
+// GitNoRepository is the package's GitNoRepository in the language of msgs.
+func (msgs Messages) GitNoRepository() string { return msgs.text(textGitNoRepository) }
+
+// GitStartRepository says "Create Repository"
+// in the language the app shows under cx.
+func GitStartRepository(cx *core.Scope) string { return textFor(cx, textGitStartRepository) }
+
+// GitStartRepository is the package's GitStartRepository in the language of msgs.
+func (msgs Messages) GitStartRepository() string { return msgs.text(textGitStartRepository) }
 
 // FolderRepositoriesAll says "All repositories"
 // in the language the app shows under cx.
@@ -49090,6 +49188,51 @@ func (msgs Messages) ConnAnyTLSCertificate(fingerprint string) string {
 	}
 }
 
+// ConnHostName says "The computer answers, but does not know itself as {name}. Use its IP address, or add the name there in Settings > Hosts > Other addresses for pairing."
+// in the language the app shows under cx.
+func ConnHostName(cx *core.Scope, name string) string { return For(cx).ConnHostName(name) }
+
+// ConnHostName is the package's ConnHostName in the language of msgs.
+func (msgs Messages) ConnHostName(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ConnHostName(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "connHostName", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ConnHostName; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "connHostName", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ConnHostName; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The computer answers, but does not know itself as " + msgs.arg(name) + ". Use its IP address, or add the name there in Settings > Hosts > Other addresses for pairing."
+		case "ja":
+			return "コンピューターは応答しましたが、" + name + " という名前を受け付けません。IP アドレスを使うか、そのコンピューターの「設定 > ホスト > ペアリング用のほかのアドレス」に名前を追加してください。"
+		case "zh-Hans":
+			return "电脑有响应，但不接受 " + name + " 这个名称。请改用它的 IP 地址，或在那台电脑的“设置 > 主机 > 配对用的其他地址”中添加这个名称。"
+		}
+	}
+}
+
 // ConnLocalNetworkDenied says "Kaji can't reach {host} without Local Network access. Turn it on in Settings > Privacy & Security > Local Network."
 // in the language the app shows under cx.
 func ConnLocalNetworkDenied(cx *core.Scope, host string) string {
@@ -60648,6 +60791,58 @@ func PluginsReloaded(cx *core.Scope) string { return textFor(cx, textPluginsRelo
 // PluginsReloaded is the package's PluginsReloaded in the language of msgs.
 func (msgs Messages) PluginsReloaded() string { return msgs.text(textPluginsReloaded) }
 
+// PluginsChatTitle says "Chats"
+// in the language the app shows under cx.
+func PluginsChatTitle(cx *core.Scope) string { return textFor(cx, textPluginsChatTitle) }
+
+// PluginsChatTitle is the package's PluginsChatTitle in the language of msgs.
+func (msgs Messages) PluginsChatTitle() string { return msgs.text(textPluginsChatTitle) }
+
+// PluginsChat says "It can bring messages from {service} to your bots. No chat gets an answer until you allow it."
+// in the language the app shows under cx.
+func PluginsChat(cx *core.Scope, service string) string { return For(cx).PluginsChat(service) }
+
+// PluginsChat is the package's PluginsChat in the language of msgs.
+func (msgs Messages) PluginsChat(service string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PluginsChat(service))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pluginsChat", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PluginsChat; f != nil {
+					return f(service)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pluginsChat", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PluginsChat; f != nil {
+					return f(service)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "It can bring messages from " + msgs.arg(service) + " to your bots. No chat gets an answer until you allow it."
+		case "ja":
+			return service + " のメッセージをボットに届けられます。許可するまで、どのチャットにも答えません。"
+		case "zh-Hans":
+			return "它可以把 " + service + " 的消息带给你的机器人。在你允许之前，任何聊天都得不到回答。"
+		}
+	}
+}
+
 // PluginsInstalledToast says "Plugin installed"
 // in the language the app shows under cx.
 func PluginsInstalledToast(cx *core.Scope) string { return textFor(cx, textPluginsInstalledToast) }
@@ -71017,6 +71212,200 @@ func BotsDingtalkNeeds(cx *core.Scope) string { return textFor(cx, textBotsDingt
 
 // BotsDingtalkNeeds is the package's BotsDingtalkNeeds in the language of msgs.
 func (msgs Messages) BotsDingtalkNeeds() string { return msgs.text(textBotsDingtalkNeeds) }
+
+// BotsPluginPick says "Choose a plugin"
+// in the language the app shows under cx.
+func BotsPluginPick(cx *core.Scope) string { return textFor(cx, textBotsPluginPick) }
+
+// BotsPluginPick is the package's BotsPluginPick in the language of msgs.
+func (msgs Messages) BotsPluginPick() string { return msgs.text(textBotsPluginPick) }
+
+// BotsPluginNone says "No installed plugin connects a chat service."
+// in the language the app shows under cx.
+func BotsPluginNone(cx *core.Scope) string { return textFor(cx, textBotsPluginNone) }
+
+// BotsPluginNone is the package's BotsPluginNone in the language of msgs.
+func (msgs Messages) BotsPluginNone() string { return msgs.text(textBotsPluginNone) }
+
+// BotsPluginHint says "Answers in the chats of {name} that you allow"
+// in the language the app shows under cx.
+func BotsPluginHint(cx *core.Scope, name string) string { return For(cx).BotsPluginHint(name) }
+
+// BotsPluginHint is the package's BotsPluginHint in the language of msgs.
+func (msgs Messages) BotsPluginHint(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsPluginHint(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsPluginHint", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsPluginHint; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsPluginHint", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsPluginHint; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Answers in the chats of " + msgs.arg(name) + " that you allow"
+		case "ja":
+			return name + " のチャットのうち、許可したものに答えます"
+		case "zh-Hans":
+			return "在 " + name + " 中你允许的聊天里回答"
+		}
+	}
+}
+
+// BotsPluginGone says "The plugin {name} is not installed any more."
+// in the language the app shows under cx.
+func BotsPluginGone(cx *core.Scope, name string) string { return For(cx).BotsPluginGone(name) }
+
+// BotsPluginGone is the package's BotsPluginGone in the language of msgs.
+func (msgs Messages) BotsPluginGone(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsPluginGone(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsPluginGone", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsPluginGone; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsPluginGone", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsPluginGone; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The plugin " + msgs.arg(name) + " is not installed any more."
+		case "ja":
+			return "プラグイン " + name + " はもうインストールされていません。"
+		case "zh-Hans":
+			return "插件 " + name + " 已不再安装。"
+		}
+	}
+}
+
+// BotsPluginOff says "The plugin {name} is switched off."
+// in the language the app shows under cx.
+func BotsPluginOff(cx *core.Scope, name string) string { return For(cx).BotsPluginOff(name) }
+
+// BotsPluginOff is the package's BotsPluginOff in the language of msgs.
+func (msgs Messages) BotsPluginOff(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsPluginOff(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsPluginOff", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsPluginOff; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsPluginOff", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsPluginOff; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The plugin " + msgs.arg(name) + " is switched off."
+		case "ja":
+			return "プラグイン " + name + " はオフです。"
+		case "zh-Hans":
+			return "插件 " + name + " 已关闭。"
+		}
+	}
+}
+
+// BotsPluginNoChats says "The plugin {name} brings no chat messages."
+// in the language the app shows under cx.
+func BotsPluginNoChats(cx *core.Scope, name string) string { return For(cx).BotsPluginNoChats(name) }
+
+// BotsPluginNoChats is the package's BotsPluginNoChats in the language of msgs.
+func (msgs Messages) BotsPluginNoChats(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsPluginNoChats(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsPluginNoChats", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsPluginNoChats; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsPluginNoChats", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsPluginNoChats; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The plugin " + msgs.arg(name) + " brings no chat messages."
+		case "ja":
+			return "プラグイン " + name + " はチャットのメッセージを届けません。"
+		case "zh-Hans":
+			return "插件 " + name + " 不提供聊天消息。"
+		}
+	}
+}
 
 // BotsChatTaken says "Another program already receives the messages of this bot."
 // in the language the app shows under cx.
@@ -89774,6 +90163,51 @@ func (msgs Messages) NodeSessions(count int) string {
 	}
 }
 
+// NodeAppBehind says "v{version} is out. Update the Kaji app on that computer."
+// in the language the app shows under cx.
+func NodeAppBehind(cx *core.Scope, version string) string { return For(cx).NodeAppBehind(version) }
+
+// NodeAppBehind is the package's NodeAppBehind in the language of msgs.
+func (msgs Messages) NodeAppBehind(version string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.NodeAppBehind(version))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "nodeAppBehind", version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].NodeAppBehind; f != nil {
+					return f(version)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "nodeAppBehind", version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].NodeAppBehind; f != nil {
+					return f(version)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "v" + msgs.arg(version) + " is out. Update the Kaji app on that computer."
+		case "ja":
+			return "v" + version + " が出ています。そのコンピューターで Kaji アプリをアップデートしてください。"
+		case "zh-Hans":
+			return "已有 v" + version + "。请在那台电脑上更新 Kaji 应用。"
+		}
+	}
+}
+
 // NodeWorkers says "{count, plural, one {# worker} other {# workers}}"
 // in the language the app shows under cx.
 func NodeWorkers(cx *core.Scope, count int) string { return For(cx).NodeWorkers(count) }
@@ -90369,6 +90803,13 @@ func (msgs Messages) PlacementDisk(size string) string {
 		}
 	}
 }
+
+// PlacementNoSlot says "No automatic tasks: no room for one more session now"
+// in the language the app shows under cx.
+func PlacementNoSlot(cx *core.Scope) string { return textFor(cx, textPlacementNoSlot) }
+
+// PlacementNoSlot is the package's PlacementNoSlot in the language of msgs.
+func (msgs Messages) PlacementNoSlot() string { return msgs.text(textPlacementNoSlot) }
 
 // PlacementTainted says "Only tasks that tolerate the taints {taints}"
 // in the language the app shows under cx.

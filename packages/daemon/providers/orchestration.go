@@ -3,8 +3,11 @@
 package providers
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -70,6 +73,10 @@ func codexMcpServer(server protocol.McpServerConfig) map[string]any {
 
 // codexMcpConfig builds the app-server `config` override for thread/start and thread/resume. It emits per-server dotted keys (`mcp_servers.<name>`) so user-level overrides survive, and falls back to one whole `mcp_servers` table when a server name contains a dot that Codex cannot address as a single path segment.
 func codexMcpConfig(servers map[string]protocol.McpServerConfig) map[string]any {
+	return codexMcpTables(servers, codexMcpServer)
+}
+
+func codexMcpTables(servers map[string]protocol.McpServerConfig, table func(protocol.McpServerConfig) map[string]any) map[string]any {
 	if len(servers) == 0 {
 		return nil
 	}
@@ -89,33 +96,81 @@ func codexMcpConfig(servers map[string]protocol.McpServerConfig) map[string]any 
 	if dotted {
 		whole := map[string]any{}
 		for _, n := range names {
-			whole[n] = codexMcpServer(servers[n])
+			whole[n] = table(servers[n])
 		}
 		out["mcp_servers"] = whole
 		return out
 	}
 	for _, n := range names {
-		out["mcp_servers."+n] = codexMcpServer(servers[n])
+		out["mcp_servers."+n] = table(servers[n])
 	}
 	return out
 }
 
-// codexMcpConfigArgs renders the same overrides as `-c key=<toml>` flags for `codex exec`.
-func codexMcpConfigArgs(servers map[string]protocol.McpServerConfig) []string {
-	cfg := codexMcpConfig(servers)
+// codexMcpConfigArgs renders the same overrides as `-c key=<toml>` flags for `codex exec`. The flags name the variables that hold the values of headers and of a server's environment, and env has those variables for the Codex process.
+func codexMcpConfigArgs(servers map[string]protocol.McpServerConfig) (args []string, env map[string]string) {
+	env = map[string]string{}
+	variable := func(value string) string {
+		name := fmt.Sprintf("KAJI_MCP_TOKEN_%d", len(env)+1)
+		env[name] = value
+		return name
+	}
+	cfg := codexMcpTables(servers, func(server protocol.McpServerConfig) map[string]any {
+		table := codexMcpServer(server)
+		if _, ok := table["http_headers"]; ok {
+			delete(table, "http_headers")
+			headers := map[string]string{}
+			for _, k := range sortedKeys(server.Headers) {
+				headers[k] = variable(server.Headers[k])
+			}
+			table["env_http_headers"] = headers
+		}
+		if _, ok := table["env"]; ok && runtime.GOOS != "windows" {
+			codexServerEnv(table, server, variable)
+		}
+		return table
+	})
 	if cfg == nil {
-		return nil
+		return nil, nil
 	}
 	keys := make([]string, 0, len(cfg))
 	for k := range cfg {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	var args []string
 	for _, k := range keys {
 		if v, ok := tomlValue(cfg[k]); ok {
 			args = append(args, "-c", k+"="+v)
 		}
 	}
-	return args
+	return args, env
+}
+
+// shellName matches the variables that a shell can set.
+var shellName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// codexServerEnv lets a shell give a stdio server its environment. Codex hands variables on under their own names only (env_vars), and one meant for a server, such as OPENAI_API_KEY, would change Codex too.
+func codexServerEnv(table map[string]any, server protocol.McpServerConfig, variable func(string) string) {
+	var script strings.Builder
+	var names []string
+	rest := map[string]string{}
+	for _, k := range sortedKeys(server.Env) {
+		if !shellName.MatchString(k) {
+			rest[k] = server.Env[k]
+			continue
+		}
+		name := variable(server.Env[k])
+		names = append(names, name)
+		fmt.Fprintf(&script, `export %s="$%s"; unset %s; `, k, name, name)
+	}
+	delete(table, "env")
+	if len(rest) > 0 {
+		table["env"] = rest
+	}
+	if len(names) == 0 {
+		return
+	}
+	table["env_vars"] = names
+	table["command"] = "/bin/sh"
+	table["args"] = append([]string{"-c", script.String() + `exec "$0" "$@"`, server.Command}, server.Args...)
 }

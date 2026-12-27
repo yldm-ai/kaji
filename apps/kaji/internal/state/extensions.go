@@ -362,6 +362,8 @@ func (s *AppState) refreshTunnelsAndHub() {
 	}
 	skillsCwd := s.selectedWorkspaceCwdUntracked()
 	hostPushes := s.hubHostPushes
+	s.hubRefreshes++
+	refresh := s.hubRefreshes
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -376,6 +378,11 @@ func (s *AppState) refreshTunnelsAndHub() {
 			if s.Client() != cl {
 				return
 			}
+			// A refresh that began later has read what changed since, such as a push address that was removed.
+			if refresh < s.hubRefreshed {
+				return
+			}
+			s.hubRefreshed = refresh
 			if tunsErr == nil {
 				s.Tunnels.Set(tuns)
 			}

@@ -52,6 +52,8 @@ func TestGaugeRefusesAtEveryCap(t *testing.T) {
 		{"own cpu cap", func(r *Reading, c *protocol.PlacementConfig) { r.CPUPercent, c.MaxCPUPercent = ptr(45.0), 40 }, protocol.PlacementCPU},
 		{"memory", func(r *Reading, _ *protocol.PlacementConfig) { r.MemoryPercent = ptr(90.0) }, protocol.PlacementMemory},
 		{"disk", func(r *Reading, _ *protocol.PlacementConfig) { r.DiskFree = ptr(uint64(1 << 30)) }, protocol.PlacementDisk},
+		{"no slot below the caps", func(r *Reading, _ *protocol.PlacementConfig) { r.CPUPercent = ptr(75.0) }, protocol.PlacementNoSlot},
+		{"a queue for the cores", func(r *Reading, _ *protocol.PlacementConfig) { r.Load1 = ptr(38.0) }, protocol.PlacementNoSlot},
 		{"unknown readings", func(r *Reading, _ *protocol.PlacementConfig) { *r = Reading{Cores: 2} }, ""},
 	} {
 		r, cfg := idle(), protocol.PlacementConfig{}
@@ -65,8 +67,9 @@ func TestGaugeRefusesAtEveryCap(t *testing.T) {
 func TestGaugeReopensOnlyClearlyBelowTheCap(t *testing.T) {
 	g := NewGauge()
 	step := func(memory float64) bool {
+		// So much memory that a percent of it is room for a session.
 		r := idle()
-		r.MemoryPercent = &memory
+		r.MemoryTotal, r.MemoryPercent = 512<<30, &memory
 		return g.Load(r, protocol.PlacementConfig{}).Accepting
 	}
 	for i, s := range []struct {
@@ -118,7 +121,7 @@ func TestGaugeRidesOutAShortBuild(t *testing.T) {
 	g := NewGauge()
 	g.now = c.now
 	r := idle()
-	r.CPUPercent = ptr(40.0)
+	r.Cores, r.CPUPercent = 16, ptr(40.0)
 	g.Load(r, protocol.PlacementConfig{})
 	r.CPUPercent = ptr(100.0)
 	for range 5 {
@@ -245,6 +248,14 @@ func TestPlacerFollowsTheLoad(t *testing.T) {
 	if got := next(); got != "none" {
 		t.Errorf("work goes to %q while all are full", got)
 	}
+	// A daemon from before PlacementNoSlot accepts work without a free slot.
+	f.loads["a"] = protocol.HostLoad{Score: 4.76, Accepting: true, Slots: new(0)}
+	if got := next(); got != "none" {
+		t.Errorf("work goes to %q, which has no free slot", got)
+	}
+	if h := p.Status(t.Context()).Hosts[1]; h.Reason != protocol.PlacementNoSlot {
+		t.Errorf("the reason of a host without a free slot is %q", h.Reason)
+	}
 }
 
 func TestCompareBreaksTies(t *testing.T) {
@@ -297,6 +308,8 @@ func TestFreeSlotsComeFromTheLoadNow(t *testing.T) {
 		{"turned off", machine(20, 128, 5, 10, 1, 0), protocol.PlacementConfig{Disabled: true}, 0},
 		{"heavier sessions by the config", machine(8, 32, 5, 20, .2, 0), protocol.PlacementConfig{SessionMemoryGB: 10}, 2},
 		{"lighter sessions by the config", machine(4, 24, 0, 17, .2, 0), protocol.PlacementConfig{SessionCores: .5, MaxSessions: 9}, 6},
+		{"one idle core", machine(1, 2, 5, 40, .1, 0), protocol.PlacementConfig{}, 1},
+		{"two cores, at half of the CPU limit", machine(2, 4, 40, 40, 1, 0), protocol.PlacementConfig{}, 1},
 		{"unknown readings leave the cap", Reading{Cores: 4, Running: 1}, protocol.PlacementConfig{}, 3},
 	} {
 		if l := NewGauge().Load(tc.r, tc.cfg); l.Slots == nil || *l.Slots != tc.slots {
@@ -318,6 +331,9 @@ func TestFreeSlotsComeFromTheLoadNow(t *testing.T) {
 	if l := g.Load(machine(4, 24, 3, 17, .2, 0), protocol.PlacementConfig{}); *l.Slots != 0 {
 		t.Errorf("%d slots beside three reservations", *l.Slots)
 	}
+	if id, l := g.Reserve(machine(4, 24, 3, 17, .2, 0), protocol.PlacementConfig{}); id != "" || l.Reason != protocol.PlacementNoSlot {
+		t.Errorf("a fourth reservation %q for three slots, %+v", id, l)
+	}
 }
 
 func TestIdleHostWinsOverBusyLaptops(t *testing.T) {
@@ -334,7 +350,7 @@ func TestIdleHostWinsOverBusyLaptops(t *testing.T) {
 	for _, h := range p.Order(t.Context(), anyWork) {
 		got = append(got, h.ID)
 	}
-	if !slices.Equal(got, []string{"oracle", "air", "", "pve3"}) {
+	if !slices.Equal(got, []string{"oracle", "air", ""}) {
 		t.Errorf("order %q", got)
 	}
 }

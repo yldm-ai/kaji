@@ -150,6 +150,7 @@ func AttachmentsSentAlone(t *testing.T) {
 		t.Helper()
 		app.Paste("id:session-composer-input", core.PasteEvent{Files: []core.PastedFile{{Name: name, MIME: "text/plain", Data: []byte("exit status 1\n")}}})
 		app.WaitFor("id:session-composer >> text:"+name, 5*time.Second)
+		app.WaitForGone("id:composer-upload", 10*time.Second)
 	}
 	paste := func(name string) {
 		t.Helper()

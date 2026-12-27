@@ -3,6 +3,7 @@
 package navigation
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -10,8 +11,9 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
-// searchMatch waits for a match in session id and returns its selector: the title is at 0, the prompt at 1.
+// searchMatch waits for a match in session id and returns its selector: the title is at 0, the prompt at 1. The other computers are asked once the typing has paused, which the clock of a test does not do by itself.
 func searchMatch(app *nsgotest.App, id string) string {
+	app.Advance(350 * time.Millisecond)
 	var match string
 	app.WaitUntil(10*time.Second, func() bool {
 		for _, at := range []string{"-0", "-1"} {
@@ -41,6 +43,7 @@ func CrossHostSearch(t *testing.T) {
 	}
 
 	// 2. One of the build server names that computer and opens there.
+	app.Clear("id:chat-search-input")
 	app.Type("id:chat-search-input", "shell verification")
 	match := searchMatch(app, s.deploy.Session.ID)
 	app.WaitFor("id:chat-search-host >> text:Build Server", 3*time.Second)
@@ -60,6 +63,10 @@ func CrossHostSearch(t *testing.T) {
 	fixture.ExpireToasts(app)
 	app.Key("mod+shift+f")
 	app.WaitFor("id:chat-search-dialog", 3*time.Second)
+	app.Clear("id:chat-search-input")
 	app.Type("id:chat-search-input", "shell")
-	app.WaitFor("id:chat-search-unasked >> text:/Build Server/", 20*time.Second)
+	app.Advance(350 * time.Millisecond)
+	if v := app.WaitFor("id:chat-search-unasked", 20*time.Second); !strings.Contains(v.Text, "Build Server") {
+		t.Fatalf("the search says %q", v.Text)
+	}
 }

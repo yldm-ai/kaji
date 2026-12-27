@@ -43,6 +43,7 @@ type PlacementConfig struct {
 	// MinFreeDiskGB is the free space that must be left on every volume with workspaces and on the one new worktrees go to.
 	MinFreeDiskGB int `json:"minFreeDiskGb,omitempty" yaml:"min_free_disk_gb,omitempty"`
 	// SessionCores, SessionMemoryGB and SessionDiskGB are what one more session is expected to take. Divided into the room that is left below the caps, they give the number of sessions that can start now.
+	// 0 is the default, or half of what the caps allow on a machine too small for that.
 	// They are sent when they are 0 too, for the reason that Labels are.
 	SessionCores    float64 `json:"sessionCores" yaml:"session_cores,omitempty"`
 	SessionMemoryGB float64 `json:"sessionMemoryGb" yaml:"session_memory_gb,omitempty"`
@@ -79,8 +80,16 @@ func (c PlacementConfig) Effective(cores int, memoryTotal uint64) PlacementConfi
 		}
 		return def
 	}
-	c.SessionCores = estimate(c.SessionCores, DefaultPlacementSessionCores)
-	c.SessionMemoryGB = estimate(c.SessionMemoryGB, DefaultPlacementSessionMemoryGB)
+	// A small machine would have no room for a session of the default size even while it is idle.
+	sessionCores, sessionMemoryGB := DefaultPlacementSessionCores, DefaultPlacementSessionMemoryGB
+	if cores > 0 {
+		sessionCores = min(sessionCores, float64(cores)*float64(c.MaxCPUPercent)/100/2)
+	}
+	if memoryTotal > 0 {
+		sessionMemoryGB = min(sessionMemoryGB, float64(memoryTotal)/(1<<30)*float64(c.MaxMemoryPercent)/100/2)
+	}
+	c.SessionCores = estimate(c.SessionCores, sessionCores)
+	c.SessionMemoryGB = estimate(c.SessionMemoryGB, sessionMemoryGB)
 	c.SessionDiskGB = estimate(c.SessionDiskGB, DefaultPlacementSessionDiskGB)
 	return c
 }
@@ -167,6 +176,7 @@ const (
 	PlacementCPU      = "cpu"
 	PlacementMemory   = "memory"
 	PlacementDisk     = "disk"
+	PlacementNoSlot   = "no_slot" // below every cap, but one more session does not fit
 	PlacementOffline  = "offline"
 	PlacementOutdated = "outdated" // the daemon predates placement
 	PlacementNoAnswer = "no_answer"
@@ -314,6 +324,8 @@ func PlacementReasonText(reason string, load *HostLoad, rules HostRules) string 
 			return "too little disk space is free"
 		}
 		return fmt.Sprintf("%d GB of disk space is free, and %d GB must stay free", *l.DiskFree>>30, caps.MinFreeDiskGB)
+	case PlacementNoSlot:
+		return "has no free slot" + slotShortage(&l)
 	case PlacementOffline:
 		return "offline"
 	case PlacementOutdated:
@@ -330,6 +342,30 @@ func PlacementReasonText(reason string, load *HostLoad, rules HostRules) string 
 		return "the base branch is at another commit there, for example because commits were not pushed"
 	}
 	return "did not answer"
+}
+
+// slotShortage names the readings that leave no room for one more session, "" without any.
+func slotShortage(l *HostLoad) string {
+	if l.LoadPerCore() > 1 {
+		return fmt.Sprintf(": its load average is %.0f on %d cores", *l.Load1, l.Cores)
+	}
+	var used []string
+	if l.CPUPercent != nil {
+		used = append(used, fmt.Sprintf("CPU %.0f%% of %d%%", *l.CPUPercent, l.Caps.MaxCPUPercent))
+	}
+	if l.MemoryPercent != nil {
+		used = append(used, fmt.Sprintf("memory %.0f%% of %d%%", *l.MemoryPercent, l.Caps.MaxMemoryPercent))
+	}
+	if l.DiskFree != nil {
+		used = append(used, fmt.Sprintf("%d GB of disk space free, of which %d GB must stay free", *l.DiskFree>>30, l.Caps.MinFreeDiskGB))
+	}
+	if l.Reserved > 0 {
+		used = append(used, fmt.Sprintf("%d about to start", l.Reserved))
+	}
+	if len(used) == 0 {
+		return ""
+	}
+	return ": what is left below its caps is too little for one more session (" + strings.Join(used, ", ") + ")"
 }
 
 // overCap names a reading that reached its cap. The host stays closed until the reading is clearly below it, so it may be under the cap again.

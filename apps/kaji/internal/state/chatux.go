@@ -356,6 +356,8 @@ type ComposerUpload struct {
 	// Error says why the file did not arrive, "" while it is on its way.
 	Error string
 	key   string
+	// arrived puts the file into the draft. It is set once the file is in the workspace, where it waits for the files attached before it.
+	arrived func()
 	// again uploads the file once more.
 	again func()
 }
@@ -396,7 +398,30 @@ func (u *ChatUXState) CancelUpload(id string) bool {
 		return false
 	}
 	u.uploads.Set(next)
+	u.takeArrived(cur[slices.IndexFunc(cur, func(up ComposerUpload) bool { return up.ID == id })].key)
 	return true
+}
+
+// takeArrived puts the files that arrived into draft key in the order they were attached in, so a small file waits for a larger one before it. One that failed holds none back.
+func (u *ChatUXState) takeArrived(key string) {
+	var left []ComposerUpload
+	var arrived []func()
+	waits := false
+	for _, up := range u.uploads.GetUntracked() {
+		if up.key == key && up.arrived != nil && !waits {
+			arrived = append(arrived, up.arrived)
+			continue
+		}
+		waits = waits || up.key == key && up.arrived == nil && up.Error == ""
+		left = append(left, up)
+	}
+	if len(arrived) == 0 {
+		return
+	}
+	u.uploads.Set(left)
+	for _, put := range arrived {
+		put()
+	}
 }
 
 // RetryUpload sends a file that did not arrive once more.
@@ -984,7 +1009,7 @@ func (s *AppState) uploadAttachment(key, cwd, name, mimeType string, data []byte
 	})
 }
 
-// trackUpload sends a file with what open returns, and hands it to arrived. Until then it stands in the draft of composer key, also after it failed, to be sent again or removed.
+// trackUpload sends a file with what open returns, and hands it to arrived, in the order the files of a composer were attached in. Until then it stands in the draft of composer key, also after it failed, to be sent again or removed.
 func (s *AppState) trackUpload(key, name, mimeType string, data []byte, local string, open func() (func([]byte) error, error), arrived func([]byte)) {
 	up := ComposerUpload{ID: uuid.NewString(), Name: name, key: key}
 	if strings.HasPrefix(mimeType, "image/") && len(data) > 0 {
@@ -1016,11 +1041,11 @@ func (s *AppState) trackUpload(key, name, mimeType string, data []byte, local st
 				if err != nil {
 					up.Error = err.Error()
 					s.NotifyError(locales.ComposerAttachmentFailed(s.Scope, name, up.Error))
-					s.Chat.putUpload(up)
-					return
+				} else {
+					up.arrived = func() { arrived(sent) }
 				}
-				s.Chat.CancelUpload(up.ID)
-				arrived(sent)
+				s.Chat.putUpload(up)
+				s.Chat.takeArrived(key)
 			})
 		}()
 	}
