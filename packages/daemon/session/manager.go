@@ -1439,7 +1439,10 @@ func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, sink *ma
 
 	select {
 	case <-ctx.Done():
-		m.clearPendingQuestion(la, req.ID)
+		// The request of a closing daemon stays with the session, so the next one knows when it was made.
+		if !m.closing.Load() {
+			m.clearPendingQuestion(la, req.ID)
+		}
 		row.left()
 		return protocol.QuestionAnswerRequest{}, ctx.Err()
 	case ans := <-ch:
@@ -1600,7 +1603,10 @@ func (m *Manager) askPermission(ctx context.Context, la *liveSession, req protoc
 
 	select {
 	case <-ctx.Done():
-		m.clearPendingPermission(la, req.ID, "canceled")
+		// See requestQuestion.
+		if !m.closing.Load() {
+			m.clearPendingPermission(la, req.ID, "canceled")
+		}
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, ctx.Err()
 	case resp := <-ch:
 		return resp, nil

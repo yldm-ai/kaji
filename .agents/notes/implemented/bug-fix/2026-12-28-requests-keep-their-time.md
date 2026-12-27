@@ -8,7 +8,7 @@ A turn that waits for an approval goes on in its worker while the daemon is repl
 
 ## Decision
 
-**The session manager remembers when the waiting requests were made.** When it loads a session whose turn goes on, it clears the pending requests, because the turn asks them again, and keeps their times by ID in `liveSession.askedBefore`. `requestPermission` and `requestQuestion` take that time for a request with the same ID.
+**The session manager remembers when the waiting requests were made.** When it loads a session whose turn goes on, it clears the pending requests, because the turn asks them again, and keeps their times by ID in `liveSession.askedBefore`. `requestPermission` and `requestQuestion` take that time for a request with the same ID. A daemon that closes leaves the pending requests in the saved session; before, it withdrew them one by one, and their times were gone.
 
 ## Alternatives considered
 
