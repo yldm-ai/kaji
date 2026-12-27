@@ -77,7 +77,19 @@ func MobileSpacesViews(t *testing.T) {
 	app.Back()
 	app.WaitFor("id:ws-row-fix", 3*time.Second)
 
-	// 4. The sheet arranges the list and starts choosing rows.
+	// 4. The sheet folds the projects, arranges the list and starts choosing rows.
+	for _, shown := range []bool{false, true} {
+		app.Press("id:sidebar-options")
+		app.WaitFor("id:spaces-arrange", 3*time.Second)
+		app.ScrollIntoView("id:sidebar-fold-projects")
+		app.Press("id:sidebar-fold-projects")
+		app.WaitForGone("id:spaces-arrange", 3*time.Second)
+		if shown {
+			app.WaitFor("id:ws-row-search-ui", 3*time.Second)
+		} else {
+			app.WaitForGone("id:ws-row-search-ui", 3*time.Second)
+		}
+	}
 	app.Press("id:sidebar-options")
 	app.WaitFor("id:spaces-arrange", 3*time.Second)
 	app.Settle()

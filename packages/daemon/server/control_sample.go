@@ -25,6 +25,9 @@ func (c *controlCenter) test(ctx context.Context, eventType string) (protocol.Co
 	}
 	ev := sampleEvent(eventType, time.Now().UTC())
 	ev.HostName = c.local.name
+	if ev.Session != nil {
+		ev.Needs = protocol.WithCommands(ev.Needs, ev.Session.ID, "")
+	}
 	start := time.Now()
 	sent, code, err := c.sender.Test(ctx, ev)
 	res := protocol.ControlTestResponse{Event: sent, Status: code, DurationMillis: time.Since(start).Milliseconds(), LeftOut: eventType != protocol.HookControlTest && !c.sender.Wants(eventType)}
@@ -54,7 +57,7 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 			ev.Needs = []protocol.ControlNeed{{SessionNeed: protocol.SessionNeed{Kind: protocol.NeedInput, Text: "A sample question?", Since: now}}}
 		case protocol.HookSessionPermission:
 			ev.State, ev.NeedsInputSince = protocol.HookStateNeedsInput, &now
-			ev.Needs = []protocol.ControlNeed{{SessionNeed: protocol.SessionNeed{Kind: protocol.NeedApproval, Text: "a sample command", Since: now}, RequestID: "request-sample"}}
+			ev.Needs = []protocol.ControlNeed{{SessionNeed: protocol.SessionNeed{Kind: protocol.NeedApproval, Text: "Bash: a sample command", Since: now}, RequestID: "request-sample", Request: &protocol.ControlRequest{Tool: "Bash", Description: "A sample request", Command: "a sample command", Directory: "/sample/app"}}}
 		case protocol.HookSessionAnswered:
 			ev.State, ev.Answer = protocol.HookStateNeedsInput, protocol.RoutineAnswer
 			ev.Needs = []protocol.ControlNeed{{SessionNeed: protocol.SessionNeed{Kind: protocol.NeedApproval, Text: "Should I push the branch and open a pull request?", Since: now, Routine: true}}}
@@ -71,6 +74,7 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 			ev.State, ev.Progress = protocol.HookStateRunning, &protocol.SessionProgress{Phase: protocol.PhaseTesting, Activity: "A sample activity", Step: 1, Steps: 2, ReportedAt: &now}
 		default:
 			ev.State, ev.PreviousState = protocol.HookStateDone, protocol.HookStateRunning
+			ev.Result = &protocol.HookResult{Summary: "A sample result", PullRequests: []string{"https://github.com/example/app/pull/1"}}
 		}
 	case "host":
 		switch eventType {
@@ -83,7 +87,7 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 		case protocol.HookHostGC:
 			ev.GC = &protocol.GCSummary{Trigger: protocol.GCTriggerManual, At: now, FreedBytes: 2e9, Freed: map[protocol.GCKind]int64{}, DiskFree: 50e9}
 		case protocol.HookHostPressure:
-			ev.Host = &protocol.HookHost{Level: protocol.PressureWarning, Pressure: &protocol.HostPressure{Kind: protocol.PressureDisk, Severity: protocol.PressureWarning, Since: now}, Machine: protocol.MachineStatus{Disks: []protocol.DiskStatus{{Role: protocol.DiskRoleHome, Path: "/", Free: 4e9, Total: 500e9}}}}
+			ev.Host = &protocol.HookHost{Level: protocol.PressureWarning, Pressure: &protocol.HostPressure{Kind: protocol.PressureDisk, Severity: protocol.PressureWarning, Since: now}, Machine: protocol.MachineStatus{Disks: []protocol.DiskStatus{{Role: protocol.DiskRoleHome, Path: "/", Free: 4e9, Total: 500e9}}}, DiskUse: []protocol.HookDiskUse{{Kind: protocol.DiskUseCache, Path: "/sample/go-build", Bytes: 120e9}}}
 		}
 	case "worktree":
 		ev.Cleanup = &protocol.HookCleanup{WorkspaceID: session.WorkspaceID, Title: session.Title, Path: "/sample/app-feat-sample", Branch: session.Branch, PullRequest: "https://github.com/example/app/pull/1", Outcome: protocol.CleanupKept, Keep: protocol.KeepUncommitted, Why: protocol.KeepUncommitted.Text()}
@@ -141,6 +145,9 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 		if eventType == protocol.HookCloudStepFailed || eventType == protocol.HookCloudDestroyFailed {
 			ev.Cloud.Error = "a sample error"
 		}
+		if eventType == protocol.HookCloudPaused || eventType == protocol.HookCloudDestroyed || eventType == protocol.HookCloudDestroyFailed {
+			ev.Cloud.CostUSD = new(1.25)
+		}
 	case "daemon":
 		ev.Daemon = &protocol.HookDaemon{Version: "0.0.0.1"}
 		switch eventType {
@@ -153,7 +160,7 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 		}
 	case "auth":
 		ev.Auth = &protocol.HookAuth{Kind: protocol.AuthDevice, ID: "sample", Name: "the access of a sample device", ExpiresAt: &now}
-		if eventType == protocol.HookAuthExpiring {
+		if eventType == protocol.HookAuthExpiring || eventType == protocol.HookAuthIssued {
 			ev.Auth.ExpiresAt = new(now.Add(72 * time.Hour))
 		}
 	case "rollout":
