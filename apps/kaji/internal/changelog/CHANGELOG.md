@@ -4,8 +4,11 @@
 
 Agents you manage are now called sessions.
 
-- The desktop web app can open the plaza without running out of memory during startup.
+- After a merge the worktree stays while something goes on in it or is planned there, such as subagents in the background, a message for later, a schedule or a second open pull request, and a workspace that you take back stays too.
+- On a phone, drawings of an agent are readable, notes no longer cover the text field, a refused microphone says so in words, and the home screen names your conversations as the app does.
 - Kaji no longer comes for Windows: new releases have the desktop app for macOS and the command line for macOS and Linux.
+- The 3D campus and office need far less memory: the pictures on the figures and the furniture are as large as the camera can show, not larger.
+- The desktop web app can open the plaza without running out of memory during startup.
 - Several messages sent into a running turn of an agent that takes none, such as Claude Code, now run in the order you sent them.
 - An OPENAI_API_KEY alone no longer makes OpenAI read replies aloud or speak in voice mode, so set the text to speech address in the voice settings if you want that; on a device without speech recognition of its own, dictation now uses whisper.cpp or the voice service set up on the host, or tells you where to choose one.
 - A press on a Mermaid diagram opens it large everywhere, and one that cannot be drawn shows its source from the left, as code does.
@@ -363,6 +366,7 @@ Agents you manage are now called sessions.
 - A bot that chooses to stay silent no longer posts "[PASS]" or "NO_REPLY" into a group or a chat, alone or beside its answer.
 - Passwords, tokens and keys go only to the computer or MCP server you saved them for, also when it leads to another address, and testing an MCP server leaves no process running.
 - Stopping `kaji daemon import` or `export` no longer leaves an unpacked copy of your data and keys behind, and the scripts of a bot stay executable on the other computer.
+- An import with `kaji daemon import` that is cut short, as by a power failure, is taken back at the next start, and it waits until no agent works any more.
 - Undo after deleting a file takes back exactly that deletion, also when another one came after it, and brings back what you had typed and not saved.
 - Going back to a message keeps the files as they were before: Undo files in the message that follows, or `kaji session rewind <id> --undo` later, brings back what you or another session had changed since.
 - The cleaning by itself also keeps a worktree in which a program still runs, one that another workspace uses, changes that Git was told not to show, and a branch whose commits are nowhere else.
@@ -374,6 +378,7 @@ Agents you manage are now called sessions.
 - An archived chat can be brought back with Undo for a few seconds, with what you had written in it, and on a phone a swipe past half of a row archives the workspace or marks it done at once.
 - Diagnostics show why a computer does not answer, and the copied report has the reason as well.
 - When two computers or projects have the same name, `kaji hub sync`, `kaji cloud` and a session that moves ask for the ID instead of taking the first one.
+- Sessions that may control a Mac can press buttons, choose menu items and fill in fields by name instead of guessing from a picture, without moving your pointer; password apps, System Settings and Kaji itself stay off limits.
 
 ## 0.1.1 - 2026-12-25
 

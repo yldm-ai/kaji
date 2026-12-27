@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -114,8 +115,9 @@ func gitlabProjectPath(full string) string {
 
 func (mr gitlabMR) toPR() *protocol.PullRequestInfo {
 	state := mapGitLabMRState(mr.State)
+	var mergedAt *time.Time
 	if mr.MergedAt != nil && *mr.MergedAt != "" {
-		state = "merged"
+		state, mergedAt = "merged", forgeTime(*mr.MergedAt)
 	}
 	return &protocol.PullRequestInfo{
 		Number:           mr.IID,
@@ -126,6 +128,7 @@ func (mr gitlabMR) toPR() *protocol.PullRequestInfo {
 		Author:           mr.Author.Username,
 		HeadBranch:       mr.SourceBranch,
 		HeadSHA:          mr.SHA,
+		MergedAt:         mergedAt,
 		BaseBranch:       mr.TargetBranch,
 		Draft:            mr.Draft || mr.WorkInProgress,
 		Mergeable:        gitlabMergeable(mr),

@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"sync"
@@ -32,8 +33,11 @@ const liveTitleRunes = 48
 type liveSession struct {
 	// ServerID and ID name the conversation a tap opens.
 	ServerID, ID string
-	Title        string
-	Kind         AttentionKind
+	// Title names the conversation as the app's own lists do, and a session under it that asks by its own title.
+	Title string
+	// WorkspaceID is where the conversation is.
+	WorkspaceID string
+	Kind        AttentionKind
 	// Since is when the state began: the request was asked, or the turn started. It is zero when the computer does not say.
 	Since time.Time
 	// Confirmed is when the session's computer last told that this is so.
@@ -195,27 +199,56 @@ func liveSessionsOf(serverID string, workspaces []protocol.Workspace, sessions [
 		if idx, listed := at[top.ID]; !listed {
 			at[top.ID] = len(out)
 			out = append(out, liveSession{
-				ServerID: serverID,
-				ID:       top.ID,
-				Title:    liveTitleWithKind(a, top, kind),
-				Kind:     kind,
-				Since:    since,
-				Muted:    flags&wsFlagMuted != 0 || a.IsMuted(now) || (top.ID != a.ID && top.IsMuted(now)),
-				Asker:    *a,
+				ServerID:    serverID,
+				ID:          top.ID,
+				WorkspaceID: top.WorkspaceID,
+				Title:       liveTitleWithKind(a, top, kind),
+				Kind:        kind,
+				Since:       since,
+				Muted:       flags&wsFlagMuted != 0 || a.IsMuted(now) || (top.ID != a.ID && top.IsMuted(now)),
+				Asker:       *a,
 			})
 		} else if kind < out[idx].Kind || kind == out[idx].Kind && a.ID == top.ID {
 			out[idx] = liveSession{
-				ServerID: serverID,
-				ID:       top.ID,
-				Title:    liveTitleWithKind(a, top, kind),
-				Kind:     kind,
-				Since:    since,
-				Muted:    flags&wsFlagMuted != 0 || a.IsMuted(now) || (top.ID != a.ID && top.IsMuted(now)),
-				Asker:    *a,
+				ServerID:    serverID,
+				ID:          top.ID,
+				WorkspaceID: top.WorkspaceID,
+				Title:       liveTitleWithKind(a, top, kind),
+				Kind:        kind,
+				Since:       since,
+				Muted:       flags&wsFlagMuted != 0 || a.IsMuted(now) || (top.ID != a.ID && top.IsMuted(now)),
+				Asker:       *a,
 			}
 		}
 	}
+	nameByWork(out, workspaces)
 	return out
+}
+
+// nameByWork gives each conversation the name it has in the app's own lists, its workspace's. Several of one workspace keep their titles, which tell them apart, and so does a session under one that asks.
+func nameByWork(list []liveSession, workspaces []protocol.Workspace) {
+	for i := range list {
+		a := &list[i]
+		if a.Asker.ID != a.ID && a.Kind.NeedsUser() || slices.ContainsFunc(list, func(b liveSession) bool { return b.ID != a.ID && b.WorkspaceID == a.WorkspaceID }) {
+			continue
+		}
+		for j := range workspaces {
+			if w := &workspaces[j]; w.ID == a.WorkspaceID {
+				if t := strings.TrimSpace(WorkTitle(*w, a.Title)); t != "" {
+					a.Title = clipRunes(t, liveTitleRunes)
+				}
+				break
+			}
+		}
+	}
+}
+
+// WorkTitle names what is worked on in w: its title, or session, its session's, while w still has the branch or folder it opened with as its title, which every conversation on that branch shares.
+func WorkTitle(w protocol.Workspace, session string) string {
+	if !w.UserTitled() && w.Title == protocol.WorkspacePlaceholderTitle(w.Branch, w.Cwd) && !protocol.IsDefaultSessionTitle(session) {
+		return cmp.Or(session, w.Title)
+	}
+	return cmp.Or(w.Title, session)
 }
 
 // liveTitle names the session that asks, or the conversation when a child of it only works.
