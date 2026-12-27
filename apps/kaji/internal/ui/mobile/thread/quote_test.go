@@ -34,6 +34,9 @@ func TestPhoneSwipeQuotesAReply(t *testing.T) {
 	s.Pan("id:assistant-message", core.Point{X: -22}, core.Point{X: -90})
 	quoted("a pull")
 	s.WaitUntil(3*time.Second, func() bool { return s.Find("id:session-composer-input").Focused })
+	if !s.Exists("id:composer-attachment >> text:/Found it/") || s.Exists("id:composer-attachment >> text:/Found it/ >> nth=1") {
+		t.Error("the quote does not say what it quotes once")
+	}
 
 	s.Post(func() { s.state.PendingAttachments.Set(nil) })
 	s.LongPress("id:assistant-message")

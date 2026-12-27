@@ -1,7 +1,6 @@
 package thread
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -188,7 +187,7 @@ func (t *phoneThread) scheduled(cx *core.Scope) core.Node {
 func attachmentNames(all []protocol.SessionAttachment) []string {
 	out := make([]string, len(all))
 	for i, a := range all {
-		out[i] = cmp.Or(a.Name, state.ContextAttachmentLabel(a))
+		out[i] = state.AttachmentName(a)
 	}
 	return out
 }

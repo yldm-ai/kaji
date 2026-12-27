@@ -1568,6 +1568,12 @@ voiceStateListening:
   message: 正在聆听…
 voiceListeningToast:
   message: "正在聆听…请对着麦克风说话"
+speechRefused:
+  message: "Kaji 没有麦克风或语音识别的权限。"
+speechNotHeard:
+  message: "没有听到声音。"
+speechFailed:
+  message: "语音识别中断了，请再试一次。"
 voiceDictationFallback:
   message: "此设备无法启动语音识别。请在“设置 > 语音”中选择“服务端（Whisper）”，或设置语音转文字接口地址。"
 voiceAudioInvalid:
@@ -2557,6 +2563,8 @@ cleanupKeepSetupRunning:
   message: 初始化运行中
 cleanupKeepScheduleRunning:
   message: 定时任务进行中
+cleanupKeepPlanned:
+  message: 这里还有计划中的任务
 cleanupKeepSharedWorktree:
   message: 另一个工作区正在使用此目录
 cleanupKeepOpenPR:

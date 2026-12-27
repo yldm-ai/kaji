@@ -12,6 +12,7 @@ type PageNavigation interface {
 	HasWorkspace() bool
 	HomeSections([]SidebarSection, []string) ([]SidebarSection, []string)
 	Compose(dictate bool)
+	CloseCompose()
 	OpenStudioOrders()
 	OpenStudioOrder(string)
 	LeaveOverlays()

@@ -18,6 +18,8 @@ type Stack struct {
 	HostsOpen   *core.Signal[bool]
 	ComposeOpen *core.Signal[bool]
 	ComposeTo   *core.Signal[ComposeTarget]
+	// ComposerHeight keeps notices above the visible conversation input.
+	ComposerHeight *core.Signal[core.Points]
 	// ComposeDictate has that page start listening once it is known who the text goes to.
 	ComposeDictate *core.Signal[bool]
 	// StaffID is the contact whose page shows under NavStudio in the compact layout (OpenContact), "" for none.
@@ -43,6 +45,7 @@ func Mount(app *state.AppState) *Stack {
 		MoreOpen:       core.NewSignal(cx, false),
 		StudioOrder:    core.NewSignal(cx, ""),
 		HostsOpen:      core.NewSignal(cx, false),
+		ComposerHeight: core.NewSignal(cx, core.Points(0)),
 		ComposeOpen:    core.NewSignal(cx, false),
 		StaffID:        core.NewSignal(cx, ""),
 		ComposeTo:      core.NewSignal(cx, ComposeTarget{}),
@@ -70,6 +73,8 @@ func (sh *Stack) Position() state.PagePosition {
 func (sh *Stack) HasWorkspace() bool {
 	return slices.ContainsFunc(sh.PhoneRoutes(), PhoneRoute.ofWorkspace)
 }
+
+func (sh *Stack) CloseCompose() { sh.ComposeOpen.Set(false) }
 
 func (sh *Stack) Compose(dictate bool) {
 	sh.app.Scope.Batch(func() {

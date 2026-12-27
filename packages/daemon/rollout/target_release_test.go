@@ -103,7 +103,7 @@ func TestGitHubTargetPublishesReleasesOfKaji(t *testing.T) {
 	}
 }
 
-// releaseTarget returns a Release for s whose latest release holds the desktop files, with a stand-in for gh that lists them.
+// releaseTarget returns a Release for s whose latest release holds the desktop files, also those for Windows that releases had once, with a stand-in for gh that lists them.
 func releaseTarget(t *testing.T, s *releases) (*Release, string) {
 	t.Helper()
 	srv := httptest.NewServer(s)
@@ -191,11 +191,11 @@ func TestRelease(t *testing.T) {
 		names = append(names, a.GetName())
 	}
 	slices.Sort(names)
-	want := []string{"appcast-macos_arm64.xml", "appcast-windows_x64.xml", "install.ps1", "install.sh", "kaji-0.2.0.7-macos-arm64.dmg", "kaji-0.2.0.8-windows-x64-setup.exe", "kaji-backend.yaml", "kaji-cli-darwin-amd64", "kaji-cli-darwin-arm64", "kaji-cli-linux-amd64", "kaji-cli-linux-arm64", "kaji-cli-windows-amd64.exe", "nsgo-update.yaml"}
+	want := []string{"appcast-macos_arm64.xml", "install.sh", "kaji-0.2.0.7-macos-arm64.dmg", "kaji-backend.yaml", "kaji-cli-darwin-amd64", "kaji-cli-darwin-arm64", "kaji-cli-linux-amd64", "kaji-cli-linux-arm64", "nsgo-update.yaml"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("files %v, want %v", names, want)
 	}
-	if !strings.Contains(rel.GetBody(), "macOS 0.2.0.7, Windows 0.2.0.8") {
+	if !strings.Contains(rel.GetBody(), "macOS 0.2.0.7.") {
 		t.Fatalf("notes %q", rel.GetBody())
 	}
 	if out, err := download(t, target, b); err != nil || !strings.HasSuffix(out, "linux/amd64 apply\n") {
@@ -244,7 +244,7 @@ func TestUnsignedReleaseBecomesTheLatest(t *testing.T) {
 	if !strings.Contains(rel.GetBody(), "not signed for automatic updates") {
 		t.Fatalf("notes %q", rel.GetBody())
 	}
-	if len(rel.Assets) != len(protocol.RolloutPlatforms)+8 || slices.ContainsFunc(rel.Assets, func(a *github.ReleaseAsset) bool { return a.GetName() == backendrelease.Index }) {
+	if len(rel.Assets) != len(protocol.RolloutPlatforms)+4 || slices.ContainsFunc(rel.Assets, func(a *github.ReleaseAsset) bool { return a.GetName() == backendrelease.Index }) {
 		t.Fatalf("files %v", rel.Assets)
 	}
 }

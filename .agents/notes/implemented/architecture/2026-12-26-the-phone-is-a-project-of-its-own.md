@@ -8,7 +8,7 @@ A phone is for looking at sessions, approving, dispatching work and hearing abou
 
 ## Decision
 
-`apps/kaji` is the app for macOS, Windows, Linux and the browser of a computer. `apps/kaji/mobile` is the app for iOS, Android and the browser of a phone. Both are NSGo projects in one Go module and share the business state, data models and common controls under `internal/`.
+`apps/kaji` is the app for macOS, Linux and the browser of a computer. `apps/kaji/mobile` is the app for iOS, Android and the browser of a phone. Both are NSGo projects in one Go module and share the business state, data models and common controls under `internal/`.
 
 - **Each project mounts one shell.** `apps/kaji` mounts `ui/shell`, `apps/kaji/mobile` mounts `ui/mobile`, and neither may depend on the other's. `TestNoPlatformSDK` and `TestImportBoundaries` enforce it. What both do around their shell (the tray, sounds, links that open the app) is in `ui/approot`.
 - **A narrow desktop window is still the desktop.** Its shell has no phone layout at any width, and `shell.WindowLimits` keeps windows at 600 points or more, the width from which the desktop layout has always been used.
@@ -36,4 +36,4 @@ A phone is for looking at sessions, approving, dispatching work and hearing abou
 
 ## Verification
 
-`TestImportBoundaries` checks source imports across build tags. `TestNoPlatformSDK` checks the full dependency graph of each executable, including the two web builds that share a target platform. The scenarios of `apps/kaji` start the root of the device they imitate, so the phone's run on the mobile root. `TestNarrowWindowStaysTheDesktop`, `TestPhoneShowsTheConversationForADesktopTool` and `TestKajiPhoneFilesAreReadOnly` cover the changed behavior, and CI compiles the phone's project for Android and the web. It was looked at in the web builds, and has not run on an iOS or Android device.
+`TestImportBoundaries` checks source imports across build tags. `TestNoPlatformSDK` checks the full dependency graph of each executable, including the two web builds that share a target platform. Phone scenarios start the mobile root directly. NSGo applies `nsgotest.Idiom` only to headless tests, so a native test window on a Mac would otherwise start the desktop app. `TestNarrowWindowStaysTheDesktop`, `TestPhoneShowsTheConversationForADesktopTool` and `TestKajiPhoneFilesAreReadOnly` cover the changed behavior, and CI compiles the phone's project for Android and the web. It was looked at in the web builds, and has not run on an iOS or Android device.

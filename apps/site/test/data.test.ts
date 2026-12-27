@@ -99,8 +99,6 @@ describe("downloads", () => {
     "kaji-cli-linux-arm64",
     "kaji-0.1.0.1-macos-arm64.dmg.sha256",
     "kaji-0.1.0.1-macos-arm64.dmg",
-    "kaji-0.1.0.1-windows-x64-setup.exe.sha256",
-    "kaji-0.1.0.1-windows-x64-setup.exe",
   ];
   const release = ReleaseSchema.parse({
     tag_name: "v0.1.0.1",
@@ -110,7 +108,6 @@ describe("downloads", () => {
 
   it.each<[Platform, Parameters<typeof findFile>[2], string]>([
     ["macos", "dmg", "kaji-0.1.0.1-macos-arm64.dmg"],
-    ["windows", "exe", "kaji-0.1.0.1-windows-x64-setup.exe"],
     ["linux", "x64", "kaji-cli-linux-amd64"],
     ["linux", "arm64", "kaji-cli-linux-arm64"],
   ])("finds the %s %s package, not its checksum", (platform, format, name) => {
@@ -134,7 +131,6 @@ describe("downloads", () => {
       "kaji-cli-darwin-amd64",
       "kaji-cli-linux-amd64",
       "kaji-cli-linux-arm64",
-      "kaji-cli-windows-amd64.exe",
     ]);
   });
 
@@ -167,7 +163,7 @@ describe("downloads", () => {
     const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)";
     expect(detectPlatform(mac)).toBe("macos");
     expect(detectPlatform(mac, 5)).toBeUndefined();
-    expect(detectPlatform("Mozilla/5.0 (Windows NT 10.0; Win64; x64)")).toBe("windows");
+    expect(detectPlatform("Mozilla/5.0 (Windows NT 10.0; Win64; x64)")).toBeUndefined();
     expect(detectPlatform("Mozilla/5.0 (X11; Linux x86_64)")).toBe("linux");
     expect(detectPlatform("Mozilla/5.0 (Linux; Android 15; Pixel 9)")).toBeUndefined();
     expect(detectPlatform("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)")).toBeUndefined();

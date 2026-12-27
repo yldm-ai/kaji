@@ -632,6 +632,15 @@ func currentBranchAndHead(ctx context.Context, cwd string) (string, string, erro
 	return cmp.Or(currentBranch(ctx, cwd), "HEAD"), strings.TrimSpace(head), nil
 }
 
+// forgeTime is parseForgeTime for a time that may be missing.
+func forgeTime(v string) *time.Time {
+	t := parseForgeTime(v)
+	if t.IsZero() {
+		return nil
+	}
+	return &t
+}
+
 func parseForgeTime(v string) time.Time {
 	if v == "" {
 		return time.Time{}

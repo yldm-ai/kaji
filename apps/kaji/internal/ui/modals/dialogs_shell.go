@@ -1164,10 +1164,22 @@ func changelogDialog(cx *core.Scope, app *state.AppState) core.Node {
 									if r.Highlights != "" {
 										children = append(children, ui.TextView{Markdown: r.Highlights, Selectable: true})
 									}
-									for _, s := range r.Sections {
-										children = append(children,
-											theme.Textf(func() string { return s.Title }, 13, ui.Semibold, colors.Text),
-											ui.TextView{Markdown: s.Body, Selectable: true})
+									if len(r.Sections) > 0 {
+										groups := make([]core.Node, len(r.Sections))
+										for i, s := range r.Sections {
+											open := core.NewSignal(cx, false)
+											count := strconv.Itoa(s.Entries())
+											groups[i] = ui.Collapsible{
+												TestID: "changelog-group-" + strconv.Itoa(i), Open: open.Get, OnOpenChange: open.Set,
+												Variant: ui.CollapsibleArrowLeft, Text: s.Title + ", " + count,
+												Trigger: []core.Node{
+													theme.Textf(func() string { return s.Title }, 13, ui.Semibold, colors.Text),
+													theme.Textf(func() string { return count }, 12, ui.Regular, colors.Muted),
+												},
+												Content: ui.TextView{Markdown: s.Body, Selectable: true},
+											}
+										}
+										children = append(children, core.View{Style: core.Style{Gap: 2, Padding: core.Edges{Left: 3}}, Children: groups}) // room for the focus ring, which the scroll view cuts
 									}
 									return core.View{TestID: "changelog-release-" + r.Version, Style: core.Style{Gap: 8}, Children: children}
 								}),

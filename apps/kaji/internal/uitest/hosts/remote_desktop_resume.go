@@ -130,7 +130,7 @@ func RemoteDesktopResumes(t *testing.T, video bool) {
 
 	line.set(true)
 	ui.WaitFor("id:remote-desktop-still", 10*time.Second)
-	if app.RemoteDesktop.Still.GetUntracked().Pixels == nil {
+	if fixture.ReadState(ui, app.RemoteDesktop.Still.GetUntracked).Pixels == nil {
 		t.Fatal("the last picture is gone")
 	}
 	ui.WaitFor("id:remote-desktop-still >> text:Reconnecting", 3*time.Second)
@@ -141,7 +141,11 @@ func RemoteDesktopResumes(t *testing.T, video bool) {
 	}
 	shotBothThemes(t, ui, app, ui, name)
 	line.set(false)
-	ui.WaitForGone("id:remote-desktop-still", 40*time.Second)
+	// The pause before the next try is on the app's clock, which stands still in a real window unless it is moved.
+	ui.WaitUntil(40*time.Second, func() bool {
+		ui.Advance(100 * time.Millisecond)
+		return !ui.Exists("id:remote-desktop-still")
+	})
 	clicks()
 	switch n := sessions.Load(); {
 	case video && n != 2:
@@ -154,7 +158,7 @@ func RemoteDesktopResumes(t *testing.T, video bool) {
 	ui.WaitFor("id:remote-desktop-retry", 10*time.Second)
 	ui.WaitFor("text:remote control was ended on this computer", 5*time.Second)
 	ui.Advance(3 * time.Second)
-	if app.RemoteDesktop.Resuming.GetUntracked() || app.RemoteDesktop.Phase.GetUntracked() != state.RemoteDesktopEnded {
+	if fixture.ReadState(ui, app.RemoteDesktop.Resuming.GetUntracked) || fixture.ReadState(ui, app.RemoteDesktop.Phase.GetUntracked) != state.RemoteDesktopEnded {
 		t.Fatal("the view starts again although the control was ended at the computer")
 	}
 }

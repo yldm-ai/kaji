@@ -485,6 +485,8 @@ func cleanupKeepText(cx *core.Scope, k protocol.WorkspaceCleanupKeepCause, daysL
 		return locales.CleanupKeepSetupRunning(cx)
 	case protocol.KeepScheduleRunning:
 		return locales.CleanupKeepScheduleRunning(cx)
+	case protocol.KeepPlanned:
+		return locales.CleanupKeepPlanned(cx)
 	case protocol.KeepSharedWorktree:
 		return locales.CleanupKeepSharedWorktree(cx)
 	case protocol.KeepOpenPR:

@@ -78,14 +78,14 @@ func (s *AppState) WithdrawLater(sessionID string, msg protocol.LaterMessage) {
 	})
 }
 
-// LaterPreview is a waiting message on one line: its text, or its files' names when it has none.
+// LaterPreview is a waiting message on one line: its text, or what it carries when it has none.
 func LaterPreview(msg protocol.LaterMessage) string {
 	if text := strings.Join(strings.Fields(msg.Text), " "); text != "" {
 		return text
 	}
 	names := make([]string, 0, len(msg.Attachments))
 	for _, a := range msg.Attachments {
-		names = append(names, a.Name)
+		names = append(names, AttachmentName(a))
 	}
 	return strings.Join(names, " · ")
 }
