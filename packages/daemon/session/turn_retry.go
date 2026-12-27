@@ -5,6 +5,8 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -97,8 +99,11 @@ func (m *Manager) runProviderTurn(ctx context.Context, la *liveSession, prov pro
 			res.Settled()
 			continue
 		}
-		if err == nil || ctx.Err() != nil || attempt >= retries || total >= retries*turnRetryTotal || !m.passingFailure(la, err) {
+		if err == nil || ctx.Err() != nil || !m.passingFailure(la, err) {
 			return res, err
+		}
+		if attempt >= retries || total >= retries*turnRetryTotal {
+			return res, m.nameUnlistedModel(ctx, la, prov, err)
 		}
 		if attempt >= backupAfterRetries {
 			if next := m.planBackup(la, req.TurnID, err); next != nil && !next.back {
@@ -126,6 +131,25 @@ func (m *Manager) runProviderTurn(ctx context.Context, la *liveSession, prov pro
 			return res, context.Canceled
 		}
 	}
+}
+
+// nameUnlistedModel adds to the error of a turn whose tries are used up that the provider does not list the session's model. A service can answer a model that it does not have as if it were only busy, and then no later try helps either.
+func (m *Manager) nameUnlistedModel(ctx context.Context, la *liveSession, prov providers.Provider, err error) error {
+	la.mu.Lock()
+	model := la.snap.Model
+	la.mu.Unlock()
+	if model == "" || model == "default" {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, contextWindowLookupTimeout)
+	defer cancel()
+	entry := prov.Snapshot(ctx)
+	if entry.CatalogPending || len(entry.Models) == 0 || slices.ContainsFunc(entry.Models, func(md protocol.AgentModelDefinition) bool {
+		return md.ID == model || slices.Contains(md.Aliases, model)
+	}) {
+		return err
+	}
+	return fmt.Errorf("%w (%s does not list the model %s; if this goes on, choose another one)", err, prov.ID(), model)
 }
 
 // addMissed puts steered messages a try did not take behind the prompt of the next one.
