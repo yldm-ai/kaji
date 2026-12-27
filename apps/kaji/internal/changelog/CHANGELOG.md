@@ -430,7 +430,6 @@
 
 ### Settings and speed
 
-- Tools you do not use can be hidden: right-click the tool bar, or use Settings > Appearance > Tools to show. The command center and the shortcuts still open them.
 - What's new begins with a few highlights and folds everything else under headings with their number of entries.
 - The 3D campus and office need far less memory: the pictures on the figures and the furniture are as large as the camera can show, not larger.
 - The 3D campus no longer keeps the furniture and the staff of the office in memory while you are outside.
