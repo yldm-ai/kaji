@@ -6207,6 +6207,12 @@ composerSessionLinkCopied:
 composerCopySessionLink:
   message: Copy session link
 
+sessionIdCopied:
+  message: Session ID copied
+
+sessionIdCopy:
+  message: "Copy session ID {id}"
+
 composerSessionRefArchived:
   message: Archived
 

@@ -6062,6 +6062,12 @@ composerSessionLinkCopied:
 composerCopySessionLink:
   message: 复制会话链接
 
+sessionIdCopied:
+  message: 已复制会话 ID
+
+sessionIdCopy:
+  message: "复制会话 ID {id}"
+
 composerSessionRefArchived:
   message: 已归档
 
