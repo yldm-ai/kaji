@@ -1588,8 +1588,7 @@ var supplied atomic.Pointer[map[string]Translation]
 
 // The indexes of the messages without arguments in the tables.
 const (
-	textAppName = iota
-	textNSCameraUsageDescription
+	textNSCameraUsageDescription = iota
 	textNSMicrophoneUsageDescription
 	textNSSpeechRecognitionUsageDescription
 	textNSLocalNetworkUsageDescription
@@ -4472,6 +4471,9 @@ const (
 	textRemoteDesktopPrivateFailed
 	textRemoteDesktopPrivateLifted
 	textRemoteDesktopVisibleAgain
+	textRemoteDesktopSimulators
+	textRemoteSimulatorShutDown
+	textRemoteSimulatorForeign
 	textRemoteDesktopFit
 	textRemoteDesktopKeyboard
 	textRemoteDesktopUndo
@@ -5770,7 +5772,6 @@ const (
 // keyOfText is the key of the message without arguments at each
 // index, by which Supply reads a Translation's Texts.
 var keyOfText = [numTexts]string{
-	"appName",
 	"NSCameraUsageDescription",
 	"NSMicrophoneUsageDescription",
 	"NSSpeechRecognitionUsageDescription",
@@ -8654,6 +8655,9 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopPrivateFailed",
 	"remoteDesktopPrivateLifted",
 	"remoteDesktopVisibleAgain",
+	"remoteDesktopSimulators",
+	"remoteSimulatorShutDown",
+	"remoteSimulatorForeign",
 	"remoteDesktopFit",
 	"remoteDesktopKeyboard",
 	"remoteDesktopUndo",
@@ -9950,7 +9954,6 @@ var keyOfText = [numTexts]string{
 
 // textsEn are the messages without arguments in en, one a line.
 var textsEn = i18n.NewTextLines(`
-Kaji
 Scan the code your computer shows to pair with it.
 Dictate messages and talk in your sessions.
 Turn what you say into text.
@@ -12635,7 +12638,7 @@ Token from @BotFather
 Bot token from the Discord Developer Portal
 Chat ID, to answer in one chat only
 Allow
-In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection.
+In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection. For files it also needs im:message:readonly and im:resource.
 In its developer console the app needs a robot in Stream mode, and a published version.
 Another program already receives the messages of this bot.
 U12345 or @username
@@ -12834,6 +12837,9 @@ Hide the screen at the computer
 That computer can't hide its screen.
 Someone at the computer made its screen visible again.
 The computer's screen is visible again.
+Simulators
+Shut down
+Kaji didn't start this one, so something else may be using it.
 Fit the window in front to this screen
 Keyboard
 Undo
@@ -14130,7 +14136,6 @@ The voice call is using the microphone
 
 // textsJa are the messages without arguments in ja, one a line.
 var textsJa = i18n.NewTextLines(`
-Kaji
 パソコンに表示されたコードを読み取ってペアリングします。
 メッセージの音声入力とセッションとの会話に使います。
 話した内容を文字にします。
@@ -16815,7 +16820,7 @@ Markdown メモ...
 Discord Developer Portal の Bot トークン
 チャット ID（1 つのチャットだけで答える場合）
 許可
-開発者コンソールでアプリに必要なもの：ボット、公開済みのバージョン、権限 im:message.p2p_msg:readonly・im:message.group_at_msg:readonly・im:message:send_as_bot、長時間接続で受け取るイベント im.message.receive_v1。
+開発者コンソールでアプリに必要なもの：ボット、公開済みのバージョン、権限 im:message.p2p_msg:readonly・im:message.group_at_msg:readonly・im:message:send_as_bot、長時間接続で受け取るイベント im.message.receive_v1。ファイルには im:message:readonly と im:resource も必要です。
 開発者コンソールでアプリに必要なもの：Stream モードのロボットと公開済みのバージョン。
 別のプログラムがこのボットのメッセージを受信しています。
 U12345 または @ユーザー名
@@ -17014,6 +17019,9 @@ URL をコピー
 相手のコンピュータは画面を隠せません。
 コンピュータの前にいる人が画面を再び表示しました。
 相手のコンピュータの画面が再び見えるようになりました。
+シミュレータ
+終了
+Kaji が起動したものではないため、ほかで使用中かもしれません。
 手前のウインドウをこの画面に合わせる
 キーボード
 取り消す
@@ -18310,7 +18318,6 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
 var textsZhHans = i18n.NewTextLines(`
-Kaji
 扫描电脑上显示的二维码来配对。
 用于语音输入消息，以及在会话中对话。
 把你说的话转成文字。
@@ -20995,7 +21002,7 @@ Markdown 笔记内容...
 Discord Developer Portal 中的机器人令牌
 聊天 ID（只在一个聊天中回答时填写）
 允许
-在开发者后台，应用需要：启用机器人，发布版本，开通权限 im:message.p2p_msg:readonly、im:message.group_at_msg:readonly、im:message:send_as_bot，并用长连接订阅事件 im.message.receive_v1。
+在开发者后台，应用需要：启用机器人，发布版本，开通权限 im:message.p2p_msg:readonly、im:message.group_at_msg:readonly、im:message:send_as_bot，并用长连接订阅事件 im.message.receive_v1。收发文件还需要 im:message:readonly 和 im:resource。
 在开发者后台，应用需要：Stream 模式的机器人，并发布版本。
 另一个程序已在接收此机器人的消息。
 U12345 或 @用户名
@@ -21194,6 +21201,9 @@ Webhook 地址
 那台电脑无法遮住自己的屏幕。
 有人在那台电脑前取消了遮挡。
 那台电脑的屏幕已恢复显示。
+模拟器
+关机
+它不是由 Kaji 启动的，可能正被其他程序使用。
 让最前面的窗口适应这块屏幕
 键盘
 撤销
@@ -25402,15 +25412,6 @@ func (msgs Messages) arg(s string) string {
 	}
 	return s
 }
-
-// AppName says "Kaji"
-// in the language the app shows under cx.
-//
-// The application name.
-func AppName(cx *core.Scope) string { return textFor(cx, textAppName) }
-
-// AppName is the package's AppName in the language of msgs.
-func (msgs Messages) AppName() string { return msgs.text(textAppName) }
 
 // NSCameraUsageDescription says "Scan the code your computer shows to pair with it."
 // in the language the app shows under cx.
@@ -71070,7 +71071,7 @@ func (msgs Messages) BotsChatAppRefused(service string) string {
 	}
 }
 
-// BotsFeishuNeeds says "In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection."
+// BotsFeishuNeeds says "In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection. For files it also needs im:message:readonly and im:resource."
 // in the language the app shows under cx.
 func BotsFeishuNeeds(cx *core.Scope) string { return textFor(cx, textBotsFeishuNeeds) }
 
@@ -74237,6 +74238,27 @@ func RemoteDesktopVisibleAgain(cx *core.Scope) string {
 func (msgs Messages) RemoteDesktopVisibleAgain() string {
 	return msgs.text(textRemoteDesktopVisibleAgain)
 }
+
+// RemoteDesktopSimulators says "Simulators"
+// in the language the app shows under cx.
+func RemoteDesktopSimulators(cx *core.Scope) string { return textFor(cx, textRemoteDesktopSimulators) }
+
+// RemoteDesktopSimulators is the package's RemoteDesktopSimulators in the language of msgs.
+func (msgs Messages) RemoteDesktopSimulators() string { return msgs.text(textRemoteDesktopSimulators) }
+
+// RemoteSimulatorShutDown says "Shut down"
+// in the language the app shows under cx.
+func RemoteSimulatorShutDown(cx *core.Scope) string { return textFor(cx, textRemoteSimulatorShutDown) }
+
+// RemoteSimulatorShutDown is the package's RemoteSimulatorShutDown in the language of msgs.
+func (msgs Messages) RemoteSimulatorShutDown() string { return msgs.text(textRemoteSimulatorShutDown) }
+
+// RemoteSimulatorForeign says "Kaji didn't start this one, so something else may be using it."
+// in the language the app shows under cx.
+func RemoteSimulatorForeign(cx *core.Scope) string { return textFor(cx, textRemoteSimulatorForeign) }
+
+// RemoteSimulatorForeign is the package's RemoteSimulatorForeign in the language of msgs.
+func (msgs Messages) RemoteSimulatorForeign() string { return msgs.text(textRemoteSimulatorForeign) }
 
 // RemoteDesktopFit says "Fit the window in front to this screen"
 // in the language the app shows under cx.

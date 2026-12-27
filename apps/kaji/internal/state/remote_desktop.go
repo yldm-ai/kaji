@@ -73,6 +73,8 @@ type RemoteDesktopState struct {
 	// Resuming says that the stream broke off and the view connects again by itself, and Still is the last picture before that, until there is a new one.
 	Resuming *core.Signal[bool]
 	Still    *core.Signal[core.ImageSource]
+	// Simulators are the installed ones of the active host.
+	Simulators *SimulatorsState
 	// Sessions are the clients controlling the active host now.
 	Sessions *core.Signal[[]protocol.RemoteDesktopSession]
 
@@ -134,7 +136,7 @@ type RemoteDesktopState struct {
 }
 
 func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
-	return &RemoteDesktopState{
+	r := &RemoteDesktopState{
 		app:        app,
 		Open:       core.NewSignal(cx, false),
 		Status:     core.NewSignal(cx, (*protocol.RemoteDesktopStatus)(nil)),
@@ -173,6 +175,8 @@ func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
 		PrivateState:  core.NewSignal(cx, RemoteVisible),
 		CanPrivate:    core.NewSignal(cx, false),
 	}
+	r.Simulators = newSimulatorsState(cx, r)
+	return r
 }
 
 // Supported reports whether the active host's daemon has remote desktop.
