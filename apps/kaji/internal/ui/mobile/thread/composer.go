@@ -652,7 +652,7 @@ func (c *phoneComposer) picture(cx *core.Scope, att protocol.SessionAttachment, 
 				}
 			}
 			app.OpenPictures(all, at)
-		}, StyleFunc: phone.Pressed(cx), Children: []core.Node{workspace.HostImage(cx, app, att, core.Style{Width: core.Pt(composerThumb), Height: core.Pt(composerThumb)}, core.Cover)}},
+		}, StyleFunc: phone.Pressed(cx), Children: []core.Node{workspace.HostImage(cx, app, app.SelectedSessionID.GetUntracked(), att, core.Style{Width: core.Pt(composerThumb), Height: core.Pt(composerThumb)}, core.Cover)}},
 		base.Button{TestID: "composer-attachment", LabelFunc: label, OnPress: remove, StyleFunc: phone.Pressed(cx), Style: core.Style{Width: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(lucide.X, 15, colors.Muted)}},
 	}}
 }

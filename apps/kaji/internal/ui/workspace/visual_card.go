@@ -16,6 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -39,12 +40,11 @@ type visual struct {
 func NewVisual(cx *core.Scope, app *state.AppState, row protocol.TimelineRow) visual {
 	item := row.Item
 	v := visual{cx: cx, app: app, item: item, session: row.SessionID, Height: core.Points(protocol.ClampVisualHeight(item.VisualHeight)), Page: core.NewSignal(cx, ""), failed: core.NewSignal(cx, false), Link: core.NewSignal(cx, "")}
-	ws, cl := core.Untracked(cx, app.SelectedWorkspace), app.Client()
-	if cl == nil || ws == nil || item.VisualID == "" {
+	cwd, cl := core.Untracked(cx, func() string { return reviewdata.SessionRoot(app, row.SessionID) }), app.Client()
+	if cl == nil || cwd == "" || item.VisualID == "" {
 		v.failed.Set(true)
 		return v
 	}
-	cwd := ws.Cwd
 	// The read is the card's: unmounting it cancels the transfer and drops the result.
 	parent := cx.Context()
 	go func() {

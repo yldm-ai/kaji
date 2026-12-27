@@ -161,3 +161,17 @@ func TestEditingKeepsWindowsLineEndings(t *testing.T) {
 		t.Errorf("the file holds %q", got)
 	}
 }
+
+func TestEmptiedFileKeepsWindowsLineEndings(t *testing.T) {
+	app, st := startEditor(t, state.OpenFileTab{Path: "notes.txt", Content: "one\r\ntwo\r\n"})
+	app.WaitFor("id:code-editor >> text:one", 3*time.Second)
+	app.Focus("id:code-editor")
+	app.Key("cmd+a")
+	app.Key("backspace")
+	app.WaitUntil(3*time.Second, func() bool { return st.OpenFileContent.GetUntracked() == "" })
+	app.Key("cmd+z")
+	app.WaitUntil(3*time.Second, func() bool { return st.OpenFileContent.GetUntracked() != "" })
+	if got := st.OpenFileContent.GetUntracked(); got != "one\r\ntwo\r\n" {
+		t.Errorf("the file holds %q after the text was taken away and put back", got)
+	}
+}
