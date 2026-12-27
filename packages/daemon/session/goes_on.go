@@ -78,14 +78,13 @@ func (m *Manager) WaitForWork(ctx context.Context, sessionID string) (protocol.W
 	}
 }
 
-// StopWork ends the work of a session: its turn, or its wait for a usage limit to reset.
+// StopWork ends the work of a session and what the session started: its turn, or its wait for a usage limit to reset.
 func (m *Manager) StopWork(sessionID string) {
 	if _, waiting := m.PendingResume(sessionID); waiting {
 		off := false
 		_, _ = m.SetUsageLimit(protocol.SessionUsageLimitSetRequest{SessionID: sessionID, AutoResume: &off})
-		return
 	}
-	_ = m.Abort(sessionID)
+	_ = m.Stop(sessionID)
 }
 
 // releaseContinuations lets everybody go on who waits for a session of the previous daemon. failed has the sessions whose next turn could not start.

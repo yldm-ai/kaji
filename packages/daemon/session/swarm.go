@@ -444,7 +444,7 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 		if stop != nil && before.Queued == nil {
 			// Asked again on every round, since the host may not have heard it or the worker may just have begun another turn.
 			ctx, cancel := context.WithTimeout(context.Background(), remoteWait)
-			_ = m.remoteSessions().Call(ctx, r.ServerID, protocol.MsgAbortSessionReq, map[string]string{"sessionId": r.SessionID}, nil)
+			_ = m.remoteSessions().Call(ctx, r.ServerID, protocol.MsgAbortSessionReq, protocol.SessionAbortRequest{SessionID: r.SessionID}, nil)
 			cancel()
 		}
 		var res protocol.WaitForFinishResponse

@@ -59,6 +59,8 @@ type liveSession struct {
 	handover chan struct{}
 	// stopHandover is set when the session was stopped while handover is open: the turn that message starts is stopped at once.
 	stopHandover bool
+	// firstPrompt is set while the prompt that a session was created with by another session has not started its turn yet.
+	firstPrompt bool
 	// withdrawn holds, by ID, a channel for every queued message that was withdrawn or whose sender waits for it; withdrawing the message closes it.
 	withdrawn map[string]chan struct{}
 	env       map[string]string
@@ -146,6 +148,7 @@ type Manager struct {
 	listenerSnap atomic.Pointer[listenerSnapshot]
 	updates      updateOrder
 	receipts     *messageReceipts
+	stops        stoppedSessions
 	orch         *orchestration
 	profiles     *profiles.Manager
 	pictureDir   string
@@ -290,6 +293,9 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
 			scheduleRun:     a.Labels[protocol.LabelScheduleRun],
 			reattaching:     live,
+		}
+		if a.Labels[stoppedLabel] != "" {
+			m.stops.set(a.ID, true)
 		}
 		if !a.Archived && a.Labels[resumeOnStartupLabel] == "true" && a.Labels["kaji.bot_role"] != "studio" {
 			la.continues = &continuation{done: make(chan struct{})}
@@ -482,6 +488,10 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 	if err != nil {
 		return protocol.SessionSnapshot{}, err
 	}
+	startedBy, err := m.starterOf(req)
+	if err != nil {
+		return protocol.SessionSnapshot{}, err
+	}
 	profile, err := m.applyProfile(&req)
 	if err != nil {
 		return protocol.SessionSnapshot{}, err
@@ -552,7 +562,7 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 		Status:          protocol.SessionStatusIdle,
 		ParentSessionID: req.Config.ParentSessionID,
 		Persistence:     req.ResumeFrom,
-		Labels:          req.Config.Labels,
+		Labels:          mergeLabels(req.Config.Labels, map[string]string{startedByLabel: startedBy}),
 		Rules:           append([]protocol.AppliedRule(nil), req.Config.Rules...),
 		ProfileID:       profile.ID,
 		ProfileName:     profile.Name,
@@ -578,6 +588,7 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 		permWaiters:     make(map[string]chan protocol.PermissionResponseRequest),
 		questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
 		createEnv:       createEnv,
+		firstPrompt:     startedBy != "" && strings.TrimSpace(req.Prompt) != "",
 	}
 	m.mu.Lock()
 	m.sessions[saved.ID] = la
@@ -712,6 +723,10 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		la.mu.Unlock()
 		return protocol.SessionSnapshot{}, errNothingRoutine
 	}
+	if !queued && m.senderStoppedLocked(la, src) {
+		la.mu.Unlock()
+		return protocol.SessionSnapshot{}, errSenderStopped
+	}
 	la.continueGuard.observe(src)
 	held := m.turnsHeldLocked(la)
 	if held && src != nil && src.Kind == protocol.SessionMessageKindGoal {
@@ -748,7 +763,8 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	}
 	// A prompt sent while a rewind is in progress waits in the queue, so it runs against the rewound session; so does one sent while a restart hold is in effect, or to a session held at its cost cap or budget until the limit is raised.
 	busy := la.rewinding || la.snap.Status == protocol.SessionStatusRunning || la.snap.Status == protocol.SessionStatusInitializing
-	if held || busy || limitHold != nil {
+	// So does news about work that the user stopped.
+	if held || busy || limitHold != nil || m.waitsForUserLocked(la, src) {
 		if held && !busy {
 			// Only a prompt the hold kept from starting is recorded; one queued behind a running turn or a rewind is recorded when that ends under the hold (finishTurn, endRewind).
 			m.noteHeldLocked(la)
@@ -811,6 +827,10 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		la.backup = backupState{}
 	}
 	budgetNote, waive := la.beginTurnLimitsLocked()
+	stopNote := ""
+	if !stopped {
+		stopNote = m.takeWorkLocked(la, src)
+	}
 	source := la.turnSourceLocked(src, queued)
 	la.beginTurnUsageLocked()
 	goalRow := la.beginGoalTurnLocked(turnID, src)
@@ -876,6 +896,9 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	if budgetNote != "" {
 		// The note reaches the model only; the conversation shows the prompt as sent.
 		in.text += "\n\n" + budgetNote
+	}
+	if stopNote != "" {
+		in.text += "\n\n" + stopNote
 	}
 	userRow, err := m.store.AppendTimelineRow(snap.ID, snap.Epoch, item)
 	if err == nil {
@@ -2086,6 +2109,7 @@ func (m *Manager) Delete(sessionID string) error {
 	if la, ok := m.lookup(sessionID); ok {
 		la.mu.Lock()
 		la.deleted = true
+		m.stops.set(sessionID, false)
 		// A turn that is still ending finds nothing to go on with.
 		la.snap.QueuedMessages = nil
 		pauseGoalLocked(&la.snap)

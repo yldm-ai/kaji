@@ -2846,11 +2846,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.handleCreationSubscribe(ctx, client, sm)
 
 	case protocol.MsgAbortSessionReq:
-		var req struct {
-			SessionID string `json:"sessionId"`
-		}
+		var req protocol.SessionAbortRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		err := d.sessions.Abort(req.SessionID)
+		stop := d.sessions.Stop
+		if req.TurnOnly {
+			stop = d.sessions.Abort
+		}
+		err := stop(req.SessionID)
 		d.sendSessionReply(client, protocol.MsgAbortSessionResp, sm.RequestID, rawJSONAbortedTrue, err)
 
 	case protocol.MsgUpdateSessionReq:

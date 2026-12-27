@@ -501,10 +501,10 @@ func (s *Server) registerSessionTools(c *catalog) {
 			return jsonTextResult(map[string]any{"canceled": true, "sessionId": in.SessionID}), nil, nil
 		})
 	}
-	cancelTool("cancel_session", "Abort a session's current run but keep the session alive")
+	cancelTool("cancel_session", "Abort a session's current run and the subagents it started, but keep the session alive")
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "stop_session",
-		Description: "Abort the currently running turn of a session (same as cancel_session)",
+		Description: "Abort the currently running turn of a session and the subagents it started (same as cancel_session)",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in stopSessionInput) (*sdkmcp.CallToolResult, any, error) {
 		if !s.remote.isLocal(in.ServerID) {
 			// As with a session here, the caller needs no message about the end it causes.

@@ -248,7 +248,7 @@ func (m *Manager) EndSwarm(swarmID string) error {
 				go func() {
 					ctx, cancel := context.WithTimeout(context.Background(), remoteWait)
 					defer cancel()
-					_ = hosts.Call(ctx, r.ServerID, protocol.MsgAbortSessionReq, map[string]string{"sessionId": r.SessionID}, nil)
+					_ = hosts.Call(ctx, r.ServerID, protocol.MsgAbortSessionReq, protocol.SessionAbortRequest{SessionID: r.SessionID}, nil)
 				}()
 			}
 		}

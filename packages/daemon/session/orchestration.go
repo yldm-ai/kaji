@@ -901,13 +901,16 @@ func (m *Manager) UnsubscribeFinish(callerID, childID string) {
 	}
 }
 
-// AbortFor is Abort on behalf of callerID, which needs no message about the end it causes. Stopping a session between two turns does not end its work, so the caller keeps following that one.
+// AbortFor is Stop on behalf of callerID, which needs no message about the end it causes. Stopping a session that waits between two turns with nobody at work for it does not end its work, so the caller keeps following that one.
 func (m *Manager) AbortFor(callerID, sessionID string) error {
 	waits := slices.ContainsFunc(m.subsForChild(sessionID), func(s store.FinishSubscription) bool { return s.Queued != nil })
-	if snap, ok := m.Get(sessionID); ok && callerID != "" && (snap.ActiveTurnID != "" || waits) {
+	if snap, ok := m.Get(sessionID); ok && callerID != "" && !m.startedWorkGoesOn(sessionID, map[string]bool{}) && snap.ActiveTurnID == "" && !waits {
+		return m.Abort(sessionID)
+	}
+	if callerID != "" {
 		m.UnsubscribeFinish(callerID, sessionID)
 	}
-	return m.Abort(sessionID)
+	return m.Stop(sessionID)
 }
 
 // WaitForSession is WaitForFinish on behalf of callerID, which is not told again about the end it waited for, even if the message about it is already queued. A caller that stopped waiting before the end, or whose turn is over, never saw the result and still gets the message.
