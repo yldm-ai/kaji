@@ -16,8 +16,10 @@ A daemon with `control_center.enabled` follows its connected hosts, keeps a regi
 - **`event_webhook` is separate.** It reports on its own daemon, with all events by default. The center has its own sender and sends only `DefaultControlEvents` by default. The digest is switched by `digest_interval` alone. What the center holds back, and how it reports a session nobody answers, is in [its filter](2026-12-26-control-center-reports-what-matters.md).
 - **A task key has at most one session that nobody archived.** Registering it again answers with that session whatever its state, also while its host cannot be asked. Only `override` starts another, and it leaves the first one alone. A session that the daemon archived because it was finished keeps its key, see [finished sessions leave the list](2026-12-26-finished-sessions-leave-the-list.md).
 - **The creation is stored before it runs**, with its idempotency key. One that failed halfway, or whose outcome is unknown, stays pending, and registering the key again replays the stored request, not the new one. A creation known to have left nothing frees the key.
+- **The digest and the status carry the task ledger beside the register.** `tasks` has the tasks with a key, because only those have an ETA and hold a key. `taskLedger` has the counts of all records of the [task ledger](../architecture/2026-12-26-task-ledger.md), and lists those that have not ended or ended within a day. Most work is given out without a key, so the register alone reads as if there were none. The records come without the texts that the control page leaves out too, since the digest goes to a webhook.
+- **Of the ledger, only which tasks have not ended and their status are news** for a digest. Phases and times change all the time, and an ended task that gets older than a day is no reason to send one.
 - **Tasks name a host by `serverId`**, so they survive a host that is removed and added again. They follow `LabelMovedTo` when a session moves.
-- **Placement stays flat.** A task that asks for `--on auto` goes through `placeWorkspace` like every other request. The center never chooses a host and changes nothing on one.
+- **Placement stays flat.** A task that asks for `--on auto` goes through `placeWorkspace` like every other request. The center never chooses a host, and changes nothing on one except that it has [routine asks answered](2026-12-27-routine-asks-are-answered-by-policy.md).
 
 What each session does, and the query for it, is in [the progress of sessions](2026-12-26-session-progress.md). How a new version of Kaji gets to the hosts is in [rollout events](2026-12-27-rollout-events.md). What happens to pull requests is in [pull request events](2026-12-26-pull-request-events.md). The page that shows this state on a phone, and who may open it, is in [the control pages](2026-12-26-control-pages-on-the-network.md).
 
@@ -30,6 +32,7 @@ A client needs `daemon.read` for the status and the digest, `workspace.manage` t
 - **A task lives in a session label**: no table. A label is on the host, so whether a key is taken could not be answered while that host is away, which is when a duplicate is most likely.
 - **A finished session frees its key**: a retry after the work is done would then do it again. Somebody who archives the session says that it is done with.
 - **Digests on a cron schedule**: could be sent at 9:00. An interval is one value and needs no time zone; the manager can ask for a digest whenever it wants with `control digest --send`.
+- **List the ledger's records in `tasks`**: one list for a receiver to read. Most of them have no key, ETA or registration, and a receiver that reads `tasks` as the keys that are taken would find tasks it never registered.
 
 ## Consequences
 
@@ -40,5 +43,7 @@ A client needs `daemon.read` for the status and the digest, `workspace.manage` t
 - A start that failed halfway, for example for a provider that is not installed, has to be overridden to change what it asks for.
 
 ## Verification
+
+`control_ledger_test.go` in `packages/daemon/server` compares the digest, the webhook and the status with the task list, for work on two daemons that nobody registered, and covers what is listed and what is news.
 
 `control_center_test.go` in `packages/daemon/server` runs a center with two hosts through a lost link, an outage and a restart, and covers the question, the digest schedule and the role being switched off. `control_tasks_test.go` covers concurrent registration, override, failed and lost creations, a moved session, a host that is away and the permissions. `TestCLIControlCenter` covers the commands with `--on auto`.

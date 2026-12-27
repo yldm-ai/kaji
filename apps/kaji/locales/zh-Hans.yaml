@@ -1846,6 +1846,10 @@ explorerAttachChat:
   message: 附加到对话
 explorerCopyPath:
   message: 复制相对路径
+explorerCopyFullPath:
+  message: 复制绝对路径
+explorerCollapseFolders:
+  message: 折叠所有文件夹
 explorerRename:
   message: 重命名…
 explorerRevealFinder:
@@ -1868,6 +1872,8 @@ chatFilesAttached:
   message: "{count, plural, other {已添加 # 个附件}}"
 chatDropFilesHint:
   message: 图片与源码文件将自动上传并附加到当前会话
+studioLaunchFailed:
+  message: "无法打开 Kaji Studio，请确认已安装。"
 navStudio:
   message: "CEO 工作室"
 studioEndShift:
@@ -2741,6 +2747,10 @@ sidebarManageLabels:
   message: "管理标签…"
 sidebarNested:
   message: "嵌套子工作区"
+sidebarCollapseProjects:
+  message: "折叠所有项目"
+sidebarExpandProjects:
+  message: "展开所有项目"
 sidebarProjectHint:
   message: "按项目分组？"
 sidebarStatusApproval:
@@ -6052,6 +6062,12 @@ composerSessionLinkCopied:
 composerCopySessionLink:
   message: 复制会话链接
 
+sessionIdCopied:
+  message: 已复制会话 ID
+
+sessionIdCopy:
+  message: "复制会话 ID {id}"
+
 composerSessionRefArchived:
   message: 已归档
 
@@ -8962,6 +8978,29 @@ phControlDate:
   message: "{month}月{day}日"
 phControlDiscard:
   message: "丢弃这个任务？"
+# Phone, the list of all sessions (phSessions*)
+phSessionsAll:
+  message: "所有会话"
+phSessionsNeedsInput:
+  message: "需要输入"
+phSessionsDone:
+  message: "已完成"
+phSessionsWaiting:
+  message: "等待中"
+phSessionsWaitingReset:
+  message: "等待额度重置"
+phSessionsAsks:
+  message: "等待答复"
+phSessionsForYou:
+  message: "等待你的消息"
+phSessionsCopy:
+  message: "复制会话 ID {id}"
+phSessionsCopied:
+  message: "已复制会话 ID"
+phSessionsMissing:
+  message: "{hosts} 的会话可能不完整"
+phSessionsAway:
+  message: "现在无法连接这台电脑"
 # Phone, a conversation and its pages (phThread*)
 phThreadMessage:
   message: "发消息"
@@ -9222,6 +9261,8 @@ phWorkFailedAt:
   message: "{work} 失败"
 phWorkUnpushed:
   message: "未推送"
+phWorkUnmerged:
+  message: "未合并"
 phWorkUncommitted:
   message: "未提交"
 phWorkModel:

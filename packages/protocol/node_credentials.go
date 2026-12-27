@@ -1,0 +1,233 @@
+package protocol
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+const (
+	// MsgNodeCredentialsListReq lists every credential this daemon ever issued to a node. No message returns one.
+	MsgNodeCredentialsListReq  = "node.credentials.list.request"
+	MsgNodeCredentialsListResp = "node.credentials.list.response"
+	// MsgNodeCredentialsPrepareReq asks a node what it lacks. It makes a key pair for each repository named and returns the public halves.
+	MsgNodeCredentialsPrepareReq  = "node.credentials.prepare.request"
+	MsgNodeCredentialsPrepareResp = "node.credentials.prepare.response"
+	// MsgNodeCredentialsInstallReq hands credentials to the node they were issued for.
+	MsgNodeCredentialsInstallReq  = "node.credentials.install.request"
+	MsgNodeCredentialsInstallResp = "node.credentials.install.response"
+	// MsgNodeCredentialsClearReq makes a node delete what an issuer gave it.
+	MsgNodeCredentialsClearReq  = "node.credentials.clear.request"
+	MsgNodeCredentialsClearResp = "node.credentials.clear.response"
+)
+
+// NodeCredentialsConfig makes this daemon issue credentials of their own to all its connected hosts. It is only set in config.yaml: it spends money and gives access to repositories.
+type NodeCredentialsConfig struct {
+	// Enabled is the one approval for all nodes, those that join later included. Turning it off revokes what was issued.
+	Enabled bool `yaml:"enabled,omitempty"`
+	// EveryAPIQuotaUSD is what one node may spend in 30 days; 0 gives nodes no token. Without it the amount is 50.
+	EveryAPIQuotaUSD *float64 `yaml:"everyapi_quota_usd,omitempty"`
+	// GitHub is deploy_key, the default, or off.
+	GitHub string `yaml:"github,omitempty"`
+	// Repos are GitHub repositories, as owner/repo, that every node may read and push to. A node also gets access to the projects it shares with this daemon.
+	Repos []string `yaml:"repos,omitempty"`
+	// InstallAgents installs the EveryAPI CLI and Claude Code on a node that lacks them and gets a token. It is on unless set to false.
+	InstallAgents *bool `yaml:"install_agents,omitempty"`
+	// Tools issue the credentials of anything else.
+	Tools []NodeToolCredential `yaml:"tools,omitempty"`
+}
+
+// NodeToolCredential issues a credential with commands on the issuing daemon's computer. Both get KAJI_CREDENTIAL_NAME, which is new for each credential, KAJI_NODE_NAME and KAJI_EXPIRES_AT, in Unix seconds.
+type NodeToolCredential struct {
+	Name string `yaml:"name"`
+	// Issue prints what goes into File on the node.
+	Issue string `yaml:"issue"`
+	// Revoke ends the credential. It has to succeed when there is none.
+	Revoke string `yaml:"revoke"`
+	// File is below the home folder of the node, such as .npmrc. A file that Kaji did not write stays.
+	File string `yaml:"file"`
+}
+
+// NodeCredentials are the settings in force.
+type NodeCredentials struct {
+	Enabled       bool
+	QuotaUSD      float64
+	DeployKeys    bool
+	Repos         []string
+	InstallAgents bool
+	Tools         []NodeToolCredential
+}
+
+const (
+	// NodeCredentialRenew is how long a node uses an EveryAPI token before it gets the next one, with a new quota.
+	NodeCredentialRenew = 30 * 24 * time.Hour
+	// NodeCredentialTTL is how long a credential lasts. The rest after NodeCredentialRenew lets running sessions end with the token they started with.
+	NodeCredentialTTL = 37 * 24 * time.Hour
+
+	defaultNodeQuotaUSD = 50
+)
+
+var (
+	gitHubRepoName = regexp.MustCompile(`^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`)
+	nodeToolName   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,19}$`)
+)
+
+// Resolve checks the settings and fills in the defaults.
+func (c NodeCredentialsConfig) Resolve() (NodeCredentials, error) {
+	out := NodeCredentials{Enabled: c.Enabled, QuotaUSD: defaultNodeQuotaUSD, DeployKeys: c.GitHub != CloudGitHubOff, InstallAgents: c.InstallAgents == nil || *c.InstallAgents, Tools: c.Tools}
+	var err error
+	if c.EveryAPIQuotaUSD != nil {
+		out.QuotaUSD = *c.EveryAPIQuotaUSD
+	}
+	if !(out.QuotaUSD >= 0) || math.IsInf(out.QuotaUSD, 0) {
+		err = errors.New("node_credentials.everyapi_quota_usd must be an amount in US dollars")
+	}
+	if c.GitHub != "" && c.GitHub != CloudGitHubDeployKey && c.GitHub != CloudGitHubOff {
+		err = errors.Join(err, fmt.Errorf("node_credentials.github must be %s or %s", CloudGitHubDeployKey, CloudGitHubOff))
+	}
+	for _, repo := range c.Repos {
+		if !gitHubRepoName.MatchString(repo) {
+			err = errors.Join(err, fmt.Errorf("node_credentials.repos: %q is not a GitHub repository as owner/repo", repo))
+			continue
+		}
+		if !slices.ContainsFunc(out.Repos, func(r string) bool { return strings.EqualFold(r, repo) }) {
+			out.Repos = append(out.Repos, repo)
+		}
+	}
+	names, files := map[string]bool{}, map[string]bool{}
+	for _, t := range c.Tools {
+		switch {
+		case !nodeToolName.MatchString(t.Name) || names[t.Name]:
+			err = errors.Join(err, fmt.Errorf("node_credentials.tools: %q needs a name of its own in lower case letters, digits and -, up to 20", t.Name))
+		case strings.TrimSpace(t.Issue) == "" || strings.TrimSpace(t.Revoke) == "":
+			err = errors.Join(err, fmt.Errorf("node_credentials.tools: %s needs a command for issue and one for revoke", t.Name))
+		case !ValidNodeFile(t.File) || files[t.File]:
+			err = errors.Join(err, fmt.Errorf("node_credentials.tools: %s needs a file of its own below the home folder, such as .npmrc", t.Name))
+		}
+		names[t.Name], files[t.File] = true, true
+	}
+	return out, err
+}
+
+// ValidNodeFile reports whether path names a file below a home folder. Slashes separate its parts on every system.
+func ValidNodeFile(path string) bool {
+	if path == "" || strings.ContainsAny(path, "\\:\x00\r\n") {
+		return false
+	}
+	for part := range strings.SplitSeq(path, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// Kinds of a NodeCredential.
+const (
+	NodeCredentialEveryAPI = "everyapi"
+	NodeCredentialGitHub   = "github"
+	NodeCredentialTool     = "tool"
+)
+
+// NodeCredential is one credential a node was given, without its value. It stays listed after its end.
+type NodeCredential struct {
+	ID string `json:"id"`
+	// Node is the serverId of the node, or the host ID of a cloud node.
+	Node     string `json:"node"`
+	NodeName string `json:"nodeName,omitempty"`
+	Kind     string `json:"kind"`
+	// Name is what the service that issued it calls it: the name of the token or the title of the deploy key.
+	Name string `json:"name"`
+	// Scope is the repository of a deploy key or the name of a tool.
+	Scope string `json:"scope,omitempty"`
+	// LimitUSD is what a token may spend.
+	LimitUSD float64   `json:"limitUsd,omitempty"`
+	IssuedAt time.Time `json:"issuedAt"`
+	// ExpiresAt is when it ends unless it is renewed. The deploy key of a cloud node has none, as it ends with the machine.
+	ExpiresAt time.Time `json:"expiresAt,omitzero"`
+	// InstalledAt is when the node had it. One without is revoked and issued again.
+	InstalledAt *time.Time `json:"installedAt,omitempty"`
+	// Replaced means that the node has a newer one, and this one lasts for what still runs with it.
+	Replaced  bool       `json:"replaced,omitempty"`
+	RevokedAt *time.Time `json:"revokedAt,omitempty"`
+	// Reason says why it was revoked, and Error why that failed so far.
+	Reason string `json:"reason,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+// Live reports whether the credential may still work.
+func (c NodeCredential) Live() bool { return c.RevokedAt == nil }
+
+// NodeCredentialState is what the issuing daemon found at a node.
+type NodeCredentialState struct {
+	Node string `json:"node"`
+	Name string `json:"name,omitempty"`
+	// Own lists what the node has from its user and Kaji leaves alone: everyapi or github.
+	Own []string `json:"own,omitempty"`
+	// Missing says what the node could not be given and why.
+	Missing   []string  `json:"missing,omitempty"`
+	CheckedAt time.Time `json:"checkedAt"`
+}
+
+// NodeCredentialList is the answer to MsgNodeCredentialsListReq, the newest credential first.
+type NodeCredentialList struct {
+	Enabled     bool                  `json:"enabled"`
+	Nodes       []NodeCredentialState `json:"nodes"`
+	Credentials []NodeCredential      `json:"credentials"`
+}
+
+// NodePrepareRequest is what an issuer means to give a node.
+type NodePrepareRequest struct {
+	// Issuer is the serverId of the issuing daemon. A node takes credentials from one.
+	Issuer   string   `json:"issuer"`
+	EveryAPI bool     `json:"everyapi,omitempty"`
+	Agents   bool     `json:"agents,omitempty"`
+	Repos    []string `json:"repos,omitempty"`
+}
+
+// NodePrepareResponse says what the node has.
+type NodePrepareResponse struct {
+	// OwnEveryAPI and OwnGitHub mean that its user signed in there.
+	OwnEveryAPI bool `json:"ownEveryapi,omitempty"`
+	OwnGitHub   bool `json:"ownGithub,omitempty"`
+	// HasEveryAPI, HasRepos and HasFiles are what the issuer gave the node and is still there.
+	HasEveryAPI bool     `json:"hasEveryapi,omitempty"`
+	HasRepos    []string `json:"hasRepos,omitempty"`
+	HasFiles    []string `json:"hasFiles,omitempty"`
+	// Projects are the addresses of the node's repositories.
+	Projects []string `json:"projects,omitempty"`
+	// Keys are the public keys of the repositories asked for.
+	Keys map[string]string `json:"keys,omitempty"`
+	// Missing says what could not be installed.
+	Missing []string `json:"missing,omitempty"`
+}
+
+// NodeInstallRequest carries secrets. It only goes over a link that nobody can read.
+type NodeInstallRequest struct {
+	Issuer   string           `json:"issuer"`
+	EveryAPI *NodeEveryAPIKey `json:"everyapi,omitempty"`
+	// Repos lists repositories whose deploy key works now.
+	Repos []string   `json:"repos,omitempty"`
+	Files []NodeFile `json:"files,omitempty"`
+}
+
+// NodeEveryAPIKey is a token and the gateway that takes it.
+type NodeEveryAPIKey struct {
+	Gateway string `json:"gateway"`
+	Key     string `json:"key"`
+}
+
+// NodeFile is a file below the node's home folder.
+type NodeFile struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
+}
+
+// NodeClearRequest names the issuer whose credentials the node deletes.
+type NodeClearRequest struct {
+	Issuer string `json:"issuer"`
+}
