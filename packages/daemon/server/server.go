@@ -1261,6 +1261,8 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 					continue
 				}
 			}
+			// Read before they are checked, so that serveRequest notices every later change.
+			admitted := client.permissions()
 			if d.rejectInbound(client, sm) {
 				continue
 			}
@@ -1279,7 +1281,7 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 				d.enqueueRouteFrame(client, sm)
 				continue
 			}
-			go d.handleSessionRPC(ctx, client, sm)
+			go d.serveRequest(ctx, client, sm, admitted)
 		}
 	}
 }

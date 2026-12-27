@@ -48,6 +48,8 @@ type Engine struct {
 	// missedStarts queues the cron starts that came while no daemon ran, oldest first. Only the watch of the clock takes from it.
 	missedStarts []missedStart
 	closing      atomic.Bool
+	// waits holds what ends each wait for a time, for reconcileCron.
+	waits map[chan struct{}]time.Time
 	// startedAt tells the runs of an earlier daemon from this engine's own.
 	startedAt time.Time
 	// holdOver is closed when the restart hold ends; nil while there is none. parked holds the runs waiting for it, and onParked hears each of them.
@@ -67,6 +69,7 @@ func NewEngine(st *store.Store, am *session.Manager, onUpdate func(protocol.Work
 		gates:     make(map[string]*pendingGate),
 		subjects:  make(map[string]string),
 		parked:    make(map[string]bool),
+		waits:     make(map[chan struct{}]time.Time),
 		startedAt: time.Now(),
 		cron:      cron.New(),
 		cronJobs:  make(map[string]cron.EntryID),
@@ -144,7 +147,29 @@ func (e *Engine) RecoverWaitingGates() {
 	}
 }
 
-// reconcileCron runs each cron trigger missed while the host slept once, and re-arms the triggers after a sleep.
+// waitUntil waits for a time by the wall clock, or returns the error of ctx. A Go timer stands still while the host sleeps, so reconcileCron ends a wait whose time passed meanwhile.
+func (e *Engine) waitUntil(ctx context.Context, at time.Time) error {
+	over := make(chan struct{})
+	e.mu.Lock()
+	e.waits[over] = at
+	e.mu.Unlock()
+	defer func() {
+		e.mu.Lock()
+		delete(e.waits, over)
+		e.mu.Unlock()
+	}()
+	timer := time.NewTimer(time.Until(at))
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+	case <-over:
+	}
+	return nil
+}
+
+// reconcileCron runs each cron trigger missed while the host slept once, re-arms the triggers after a sleep, and ends the waits that are over.
 func (e *Engine) reconcileCron(now time.Time, slept bool) {
 	e.mu.Lock()
 	if e.closing.Load() {
@@ -152,6 +177,12 @@ func (e *Engine) reconcileCron(now time.Time, slept bool) {
 		return
 	}
 	missed := cronwake.Reconcile(e.cron, e.cronJobs, now, slept)
+	for over, at := range e.waits {
+		if !at.After(now) {
+			delete(e.waits, over)
+			close(over)
+		}
+	}
 	e.mu.Unlock()
 	for _, job := range missed {
 		go job.Run()
@@ -1158,13 +1189,11 @@ func (e *Engine) runStep(
 		if secs <= 0 {
 			secs = 1
 		}
-		select {
-		case <-stepCtx.Done():
-			return finish("failed", stepCtx.Err())
-		case <-time.After(time.Duration(secs) * time.Second):
-			sr.Output = fmt.Sprintf("waited %ds", secs)
-			return finish("completed", nil)
+		if err := e.waitUntil(stepCtx, time.Now().Add(time.Duration(secs)*time.Second)); err != nil {
+			return finish("failed", err)
 		}
+		sr.Output = fmt.Sprintf("waited %ds", secs)
+		return finish("completed", nil)
 
 	default:
 		return finish("failed", fmt.Errorf("unsupported workflow step kind %q", step.Kind))

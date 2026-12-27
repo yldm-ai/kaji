@@ -174,9 +174,16 @@ func (w *workspaceWatcher) Watch(cwd string) {
 		w.mu.Unlock()
 		return
 	}
-	if _, ok := w.roots[abs]; ok {
-		w.mu.Unlock()
-		return
+	if old := w.roots[abs]; old != nil {
+		_, watched := old.dirs[abs]
+		if _, err := os.Stat(abs); watched || !old.ready || old.degraded || err != nil {
+			w.mu.Unlock()
+			return
+		}
+		// The folder was deleted, which ended its watches, and is back.
+		for dir := range old.dirs {
+			w.releaseLocked(old, dir)
+		}
 	}
 	wr := &watchedRoot{root: abs, dirs: make(map[string]int), nextRefresh: time.Now().Add(watchHealthyRescan)}
 	w.roots[abs] = wr

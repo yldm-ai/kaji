@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -163,4 +164,55 @@ func TestTunnelCommandThatFails(t *testing.T) {
 	if st, err := m.Start("tailscale", "http://127.0.0.1:6767"); err == nil {
 		t.Fatalf("Start = %+v, want an error", st)
 	}
+}
+
+// The daemon closes its tunnels while a request may still be starting one. The command of that one would go on without the daemon.
+func TestCloseAllRefusesATunnelThatComesLater(t *testing.T) {
+	m := NewManager()
+	begun, goOn := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	if err := m.RegisterProvider(Provider{ID: "fake", Binary: "sh", Args: func(string, protocol.TunnelExposureTarget) []string {
+		once.Do(func() { close(begun) })
+		<-goOn
+		return []string{"-c", "echo https://web.example.test; exec sleep 30"}
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	wg.Go(func() { _, _ = m.Expose(protocol.TunnelExposureOpenRequest{ProviderID: "fake", Port: 3000}) })
+	<-begun
+	wg.Go(m.CloseAll)
+	time.Sleep(100 * time.Millisecond)
+	close(goOn)
+	wg.Wait()
+	if list := m.List(); len(list) != 0 {
+		m.Close(list[0].ID)
+		t.Errorf("a tunnel that was being started goes on: %+v", list)
+	}
+	if e, err := m.Expose(protocol.TunnelExposureOpenRequest{ProviderID: "fake", Port: 3000}); err == nil {
+		m.Close(e.ID)
+		t.Error("a tunnel was started after all were closed")
+	}
+}
+
+// Run with -race: a tunnel may be closed while its command still prints.
+func TestCloseWhileTheCommandPrints(t *testing.T) {
+	m := tailscaleSays(t, "trap '' TERM; echo https://mac.example.ts.net/; while :; do echo https://login.tailscale.com/f/funnel; done")
+	for range 20 {
+		e, err := m.Expose(protocol.TunnelExposureOpenRequest{ProviderID: "tailscale", Port: 3000})
+		if err == nil {
+			m.Close(e.ID)
+		}
+	}
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() { _, _ = m.Expose(protocol.TunnelExposureOpenRequest{ProviderID: "tailscale", Port: 3000}) })
+		wg.Go(func() {
+			for range 50 {
+				m.Close(ExposureID("tailscale", "127.0.0.1", 3000))
+				time.Sleep(time.Millisecond)
+			}
+		})
+	}
+	wg.Wait()
 }
