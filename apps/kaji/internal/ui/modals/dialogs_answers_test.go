@@ -23,6 +23,12 @@ import (
 // startRefusing mounts a dialog in its form for idiom, on a host that refuses requests of type kind once release has a value for each. asked counts them. listed are the sessions of other apps that the host offers for import.
 func startRefusing(t *testing.T, idiom core.Idiom, kind string, dialog func(*core.Scope, *state.AppState) core.Node, listed ...protocol.ProviderSessionSummary) (app *nsgotest.App, st *state.AppState, release chan struct{}, asked *atomic.Int32) {
 	t.Helper()
+	return startAnswering(t, idiom, kind, protocol.SessionMessage{Type: protocol.MsgRPCError, Error: "the host says no"}, dialog, listed...)
+}
+
+// startAnswering is startRefusing on a host that gives those requests answer.
+func startAnswering(t *testing.T, idiom core.Idiom, kind string, answer protocol.SessionMessage, dialog func(*core.Scope, *state.AppState) core.Node, listed ...protocol.ProviderSessionSummary) (app *nsgotest.App, st *state.AppState, release chan struct{}, asked *atomic.Int32) {
+	t.Helper()
 	release, asked = make(chan struct{}, 8), new(atomic.Int32)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
@@ -64,7 +70,9 @@ func startRefusing(t *testing.T, idiom core.Idiom, kind string, dialog func(*cor
 				go func() {
 					select {
 					case <-release:
-						send(protocol.EnvelopeSession, protocol.SessionMessage{Type: protocol.MsgRPCError, RequestID: req.RequestID, Error: "the host says no"})
+						reply := answer
+						reply.RequestID = req.RequestID
+						send(protocol.EnvelopeSession, reply)
 					case <-r.Context().Done():
 					}
 				}()

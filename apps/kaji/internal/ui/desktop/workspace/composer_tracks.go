@@ -363,40 +363,47 @@ func taskListPanel(cx *core.Scope, todos func() []protocol.TodoItem) core.Node {
 		Style:  core.Style{Gap: 6},
 		Children: []core.Node{
 			panelHeader(cx, func() string { return locales.TrackTasksTitle(cx) }),
-			core.Each(todos, func(t protocol.TodoItem) string { return t.ID + t.Content },
-				func(cx *core.Scope, item func() protocol.TodoItem, _ func() int) core.Node {
-					return core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
-						Children: []core.Node{
-							theme.Icon(func() *core.SVG {
-								switch item().Status {
-								case "completed":
-									return lucide.CircleCheck()
-								case "in_progress":
-									return lucide.CircleDot()
-								default:
-									return lucide.Circle()
-								}
-							}, 13, func() core.Color {
-								if item().Status == "in_progress" {
-									return colors.Accent()
-								}
-								return colors.Muted()
-							}),
-							core.Text{
-								ContentFunc: func() string { return item().Content },
-								MaxLines:    2,
-								Style:       core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)},
-								StyleFunc: func() core.Style {
-									if item().Status == "completed" {
-										return core.Style{Color: colors.Muted()}
-									}
-									return core.Style{Color: colors.Text()}
+			// An agent may write a hundred tasks, and the composer below keeps its place.
+			core.Scroll{
+				TestID: "track-tasks-list",
+				Style:  core.Style{MaxHeight: core.Pt(240)},
+				Children: []core.Node{core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
+					core.Each(todos, func(t protocol.TodoItem) string { return t.ID + t.Content },
+						func(cx *core.Scope, item func() protocol.TodoItem, _ func() int) core.Node {
+							return core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+								Children: []core.Node{
+									theme.Icon(func() *core.SVG {
+										switch item().Status {
+										case "completed":
+											return lucide.CircleCheck()
+										case "in_progress":
+											return lucide.CircleDot()
+										default:
+											return lucide.Circle()
+										}
+									}, 13, func() core.Color {
+										if item().Status == "in_progress" {
+											return colors.Accent()
+										}
+										return colors.Muted()
+									}),
+									core.Text{
+										ContentFunc: func() string { return item().Content },
+										MaxLines:    2,
+										Style:       core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)},
+										StyleFunc: func() core.Style {
+											if item().Status == "completed" {
+												return core.Style{Color: colors.Muted()}
+											}
+											return core.Style{Color: colors.Text()}
+										},
+									},
 								},
-							},
-						},
-					}
-				}),
+							}
+						}),
+				}}},
+			},
 		},
 	}
 }

@@ -530,10 +530,12 @@ func (s *AppState) OpenFileLink(rawPath string) {
 	}
 }
 
-// CreateOrUpdateLabel creates or updates a colored workspace label on the daemon.
-func (s *AppState) CreateOrUpdateLabel(id, name, color string) {
+// CreateOrUpdateLabel creates or updates a colored workspace label on the daemon, and tells answered whether the daemon has it now.
+func (s *AppState) CreateOrUpdateLabel(id, name, color string, answered func(saved bool)) {
 	cl := s.Client()
-	if cl == nil || strings.TrimSpace(name) == "" {
+	if cl == nil {
+		s.NotifyError(locales.DaemonNotConnected(s.Scope))
+		answered(false)
 		return
 	}
 	go func() {
@@ -543,9 +545,10 @@ func (s *AppState) CreateOrUpdateLabel(id, name, color string) {
 		s.Scope.Post(func() {
 			if err != nil {
 				s.NotifyError(err.Error())
-				return
+			} else {
+				s.upsertLabel(lbl)
 			}
-			s.upsertLabel(lbl)
+			answered(err == nil)
 		})
 	}()
 }
