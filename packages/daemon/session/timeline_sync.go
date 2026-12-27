@@ -236,7 +236,7 @@ func timelineRowMaxJSONBytes(r *protocol.TimelineRow) (int, bool) {
 			len(ar.Target) + len(ar.Reason) + len(ar.PluginID)
 	}
 	if cp := it.Compaction; cp != nil {
-		strBytes += len(cp.Trigger) + len(cp.Instructions) + len(cp.Error)
+		strBytes += len(cp.Trigger) + len(cp.Instructions) + len(cp.Kept) + len(cp.Error)
 	}
 	if cn := it.Cancel; cn != nil {
 		strBytes += len(cn.Reason)

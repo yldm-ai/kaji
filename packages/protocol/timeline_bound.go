@@ -70,7 +70,7 @@ func fitsTimelineBudgetFast(item *TimelineItem, budget int) bool {
 		strLen += len(h.FromModel) + len(h.ToModel) + len(h.Error)
 	}
 	if c := item.Compaction; c != nil {
-		strLen += len(c.Trigger) + len(c.Instructions) + len(c.Error)
+		strLen += len(c.Trigger) + len(c.Instructions) + len(c.Kept) + len(c.Error)
 	}
 	if c := item.Cancel; c != nil {
 		strLen += len(c.Reason)
@@ -469,6 +469,7 @@ func (m *directMeasure) measureItem(item *TimelineItem) {
 		m.nodeCost += 10 + boundNodeCost // "compaction": {...}
 		m.addStr(7, c.Trigger, true)
 		m.addStr(12, c.Instructions, false)
+		m.addStr(4, c.Kept, false)
 		m.addScalar(12, c.BeforeTokens != 0)
 		m.addScalar(11, c.AfterTokens != 0)
 		m.addScalar(10, c.DurationMs != 0)

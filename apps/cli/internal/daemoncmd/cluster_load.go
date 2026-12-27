@@ -66,11 +66,12 @@ func newClusterLoadCmd() *cobra.Command {
 }
 
 func printHostLoads(st protocol.PlacementStatus) {
-	labeled, tainted := false, false
+	labeled, tainted, roles := false, false, false
 	for _, h := range st.Hosts {
 		if h.Load != nil {
 			labeled = labeled || ownLabels(h.Load.Caps.Labels) != ""
 			tainted = tainted || len(h.Load.Caps.Taints) > 0
+			roles = roles || h.Load.Caps.Role != "" || h.Load.Caps.Standby
 		}
 	}
 	head := []string{"HOST", "ID", "NEW WORK", "FREE SLOTS", "LOAD", "CPU / CAP", "MEMORY / CAP", "SESSIONS / CAP", "WORKERS", "QUEUED", "DISK FREE / MIN"}
@@ -79,6 +80,9 @@ func printHostLoads(st protocol.PlacementStatus) {
 	}
 	if tainted {
 		head = append(head, "TAINTS")
+	}
+	if roles {
+		head = append(head, "ROLE")
 	}
 	rows := make([][]string, 0, len(st.Hosts))
 	for _, h := range st.Hosts {
@@ -113,6 +117,13 @@ func printHostLoads(st protocol.PlacementStatus) {
 		}
 		if tainted {
 			row = append(row, cmdutil.OrDash(strings.Join(caps.Taints, ",")))
+		}
+		if roles {
+			role := cmp.Or(caps.Role, "any")
+			if caps.Standby {
+				role += ", standby"
+			}
+			row = append(row, role)
 		}
 		rows = append(rows, row)
 	}

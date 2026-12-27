@@ -42,8 +42,9 @@ func TypingGoesToTheComposer(t *testing.T) {
 		t.Fatalf("the message is %q, focused %v; want what was typed", got, focused)
 	}
 
-	// Review has letters for keys of its own.
+	// Review has letters for keys of its own. The composer beside it keeps the keyboard until it goes elsewhere.
 	show("diff")
+	app.Focus("id:tab-diff")
 	app.Key("x")
 	if got, focused := typed("session-composer"); got != "hi" || focused {
 		t.Fatalf("typing beside Review made the message %q, focused %v", got, focused)
@@ -51,7 +52,7 @@ func TypingGoesToTheComposer(t *testing.T) {
 
 	fixture.ShowDocument(app, "terminal")
 	app.WaitFor("id:terminal-active", 10*time.Second)
-	app.Press("id:terminal-active")
+	app.Press("id:terminal-active-screen")
 	app.Key("x")
 	if got, focused := typed("session-composer"); got != "hi" || focused {
 		t.Fatalf("typing in a terminal made the message %q, focused %v", got, focused)

@@ -30,7 +30,7 @@ func commands(p *Providers) [][2]string {
 	return [][2]string{
 		{"kaji run --provider " + provider + ` "fix the bug"`, "Give an agent a task"},
 		{"kaji ls", "See your sessions"},
-		{"kaji attach <session>", "Follow it live"},
+		{"kaji attach <session>", "Chat with it here"},
 		{"kaji control status", "See what needs you"},
 		{"kaji --help", "Show all commands"},
 	}

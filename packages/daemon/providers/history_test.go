@@ -3,8 +3,11 @@
 package providers
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -58,4 +61,63 @@ func TestProviderSessionHistoryParsing(t *testing.T) {
 	if cxItems[2].Detail == nil || cxItems[2].Detail.Output != "PASS" {
 		t.Fatalf("expected paired function_call_output on Codex tool call, got %+v", cxItems[2].Detail)
 	}
+}
+
+// A conversation that its agent compacted shows a line there, which keeps what the agent wrote down to go on from, and no reply or message of that text.
+func TestHistoryOfACompactedConversation(t *testing.T) {
+	const kept = "## Where we are\n\nThe helper is renamed.\n\nDone."
+	said := func(role, text string) string {
+		return `{"type":"response_item","payload":{"type":"message","role":"` + role + `","content":[{"type":"output_text","text":` + strconv.Quote(text) + `}]}}` + "\n"
+	}
+	const codexHead = "Another language model started to solve this problem and produced a summary of its thinking process:\n"
+	user := protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: "rename the helper"}
+	reply := func(text string) protocol.TimelineItem {
+		return protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: text}
+	}
+	line := func(d protocol.CompactionDetail) protocol.TimelineItem {
+		return protocol.TimelineItem{Type: protocol.TimelineCompaction, Compaction: &d}
+	}
+	for name, c := range map[string]struct {
+		parse func(string) ([]protocol.TimelineItem, error)
+		file  string
+		want  []protocol.TimelineItem
+	}{
+		"Codex on this computer": {parseCodexJSONLFile,
+			said("user", user.Text) + said("assistant", kept) + `{"type":"event_msg","payload":{"type":"token_count"}}` + "\n" + `{"type":"compacted","payload":{"message":` + strconv.Quote(codexHead+kept) + `}}` + "\n" + said("assistant", "All callers are changed."),
+			[]protocol.TimelineItem{user, line(protocol.CompactionDetail{Trigger: protocol.CompactionAuto, Kept: kept}), reply("All callers are changed.")}},
+		"Codex, with a reply before that ends like the summary": {parseCodexJSONLFile,
+			said("user", user.Text) + said("assistant", "Done.") + `{"type":"compacted","payload":{"message":` + strconv.Quote(codexHead+kept) + `}}` + "\n",
+			[]protocol.TimelineItem{user, reply("Done."), line(protocol.CompactionDetail{Trigger: protocol.CompactionAuto, Kept: kept})}},
+		"Codex at its service": {parseCodexJSONLFile,
+			said("user", user.Text) + said("assistant", "Done.") + `{"type":"compacted","payload":{"message":"","replacement_history":[]}}` + "\n",
+			[]protocol.TimelineItem{user, reply("Done."), line(protocol.CompactionDetail{Trigger: protocol.CompactionAuto})}},
+		"Claude Code": {parseClaudeJSONLFile,
+			`{"type":"user","message":{"role":"user","content":"rename the helper"}}` + "\n" + `{"type":"system","subtype":"compact_boundary","content":"Conversation compacted","isSidechain":false,"compactMetadata":{"trigger":"auto","preTokens":167000,"postTokens":9000,"durationMs":42000}}` + "\n" + `{"type":"user","isCompactSummary":true,"message":{"role":"user","content":` + strconv.Quote(kept) + `}}` + "\n",
+			[]protocol.TimelineItem{user, line(protocol.CompactionDetail{Trigger: protocol.CompactionAuto, BeforeTokens: 167000, AfterTokens: 9000, DurationMs: 42000, Kept: kept})}},
+		"Claude Code without the boundary": {parseClaudeJSONLFile,
+			`{"type":"user","message":{"role":"user","content":"rename the helper"}}` + "\n" + `{"type":"user","isCompactSummary":true,"message":{"role":"user","content":` + strconv.Quote(kept) + `}}` + "\n",
+			[]protocol.TimelineItem{user, line(protocol.CompactionDetail{Trigger: protocol.CompactionManual, Kept: kept})}},
+		"Pi": {parsePiJSONLFile,
+			`{"type":"message","message":{"role":"user","content":"rename the helper"}}` + "\n" + `{"type":"compaction","id":"c1","summary":` + strconv.Quote(kept) + `,"firstKeptEntryId":"e1","tokensBefore":120000}` + "\n",
+			[]protocol.TimelineItem{user, line(protocol.CompactionDetail{Trigger: protocol.CompactionAuto, BeforeTokens: 120000, Kept: kept})}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "conversation.jsonl")
+			if err := os.WriteFile(path, []byte(c.file), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := c.parse(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, c.want) {
+				t.Fatalf("got %s\nwant %s", describeItems(got), describeItems(c.want))
+			}
+		})
+	}
+}
+
+func describeItems(items []protocol.TimelineItem) string {
+	b, _ := json.Marshal(items)
+	return string(b)
 }

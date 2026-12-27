@@ -35,15 +35,23 @@ func TestResourcesSnapshotAttributesTerminalAndEndsIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap, err := cl.ResourcesSnapshot(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// A shell that has only just started has no memory in the first snapshots.
+	var snap protocol.ResourcesSnapshot
 	var term *protocol.ResourceUsage
-	for i, u := range snap.Usage {
-		if u.Kind == protocol.ResourceKindTerminal && u.ID == info.ID {
-			term = &snap.Usage[i]
+	for {
+		if snap, err = cl.ResourcesSnapshot(ctx); err != nil {
+			t.Fatal(err)
 		}
+		term = nil
+		for i, u := range snap.Usage {
+			if u.Kind == protocol.ResourceKindTerminal && u.ID == info.ID {
+				term = &snap.Usage[i]
+			}
+		}
+		if term == nil || term.MemoryBytes > 0 || ctx.Err() != nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 	if term == nil {
 		t.Fatalf("snapshot usage = %+v, want the terminal", snap.Usage)

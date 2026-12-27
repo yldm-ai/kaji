@@ -430,8 +430,6 @@ func AllScreensVisualAcceptance(t *testing.T) {
 
 	// 7. New Workspace Dialog (localized zh-Hans fields)
 	app.Press("id:nav-home")
-	app.WaitFor("id:plaza-letter", 5*time.Second)
-	app.Press("id:plaza-letter")
 	app.WaitFor("id:home-project", 5*time.Second)
 	app.Press("id:home-project")
 	app.WaitFor("id:home-project-other", 5*time.Second)
@@ -465,7 +463,7 @@ func AllScreensVisualAcceptance(t *testing.T) {
 
 	// 9. Command Center (works across macOS Cmd+K and headless/Linux Ctrl+K)
 	fixture.LeaveSettings(app)
-	app.Press("id:sidebar-search")
+	app.Press("id:workbench-command")
 	app.WaitFor("id:command-center-dialog", 5*time.Second)
 	app.Settle()
 	app.Screenshot("all-screens/07-command-center")
@@ -535,11 +533,11 @@ func OrcaBotsJapaneseAndMobileVisual(t *testing.T) {
 
 	// 2. Compact mobile phone layout (390x844) in dark zh-Hans
 	mob := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return fixture.Root(cx, state.BootOptions{
+		return fixture.RootFor(cx, state.BootOptions{
 			DaemonURL:      d.WSURL(),
 			AutoStartLocal: false,
 			SkipFirstRun:   true,
-		})
+		}, core.IdiomPhone)
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), nsgotest.Storage(map[string]string{
 		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
 		"kaji.appearance": `{"version":0,"value":"dark"}`,

@@ -125,6 +125,8 @@ type ServerFeatures struct {
 	Placement bool `json:"placement,omitempty"`
 	// HostRules means the daemon keeps labels and taints in its placement config and follows the HostRules of a PlacementRequest, which an older daemon would ignore.
 	HostRules bool `json:"hostRules,omitempty"`
+	// HostRoles means the daemon keeps a role and a standby in its placement config and advertises placement.set.request and control.seen.request.
+	HostRoles bool `json:"hostRoles,omitempty"`
 	// Proxy means the daemon follows DaemonConfig.Proxy.
 	Proxy bool `json:"proxy,omitempty"`
 	// ProxyTest advertises proxy.test.request.
@@ -187,6 +189,8 @@ type ServerFeatures struct {
 	ScheduleProfile bool `json:"scheduleProfile,omitempty"`
 	// BotChats advertises the bot.chat.* requests and schedules that send their answers to a chat (Schedule.DeliverTo).
 	BotChats bool `json:"botChats,omitempty"`
+	// BotChatSettings advertises bot.chat.set.request.
+	BotChatSettings bool `json:"botChatSettings,omitempty"`
 	// SessionBrief advertises session.brief.request.
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// StoredRules advertises the rule.* requests: the daemon keeps the rules and gives them to every session it starts.

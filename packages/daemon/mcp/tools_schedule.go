@@ -527,7 +527,14 @@ func (s *Server) registerScheduleTools(c *catalog) {
 			sc.Prompt = *in.Prompt
 		}
 		if in.Provider != nil {
-			sc.Provider, sc.Model = splitProviderModel(*in.Provider, "")
+			provider, model := splitProviderModel(*in.Provider, "")
+			if provider != sc.Provider {
+				// Models and thinking levels belong to a provider.
+				sc.Provider, sc.Model, sc.ThinkingOption = provider, "", ""
+			}
+			if model != "" {
+				sc.Model = model
+			}
 		}
 		if in.Model != nil {
 			sc.Model = *in.Model

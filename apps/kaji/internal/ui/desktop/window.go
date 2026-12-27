@@ -25,9 +25,9 @@ func installNewWindow(cx *core.Scope, app *state.AppState, studio StudioLayout) 
 	app.Shell.OpenWindowWithWS = func(wsID string) {
 		opts := windowOptions(app)
 		opts.StudioApp = studio != nil
-		title, limits := "Kaji Desktop", WindowLimits
+		title, limits, bar := "Kaji Desktop", WindowLimits, TitleBarHeight
 		if studio != nil {
-			title, limits = "Kaji Studio", StudioWindowLimits
+			title, limits, bar = "Kaji Studio", StudioWindowLimits, 0
 		}
 		key := ""
 		if wsID != "" {
@@ -39,7 +39,7 @@ func installNewWindow(cx *core.Scope, app *state.AppState, studio StudioLayout) 
 			key = "workspace:" + wsID
 		}
 		frame := desktop.Frame(cx)
-		desktop.OpenWindow(cx, desktop.WindowOptions{Title: title, Key: key, Width: frame.Width, Height: frame.Height, TitleBar: desktop.TitleBarHidden, Constraints: limits}, func(wcx *core.Scope) core.Node {
+		desktop.OpenWindow(cx, desktop.WindowOptions{Title: title, Key: key, Width: frame.Width, Height: frame.Height, TitleBar: desktop.TitleBarHidden, TitleBarHeight: bar, Constraints: limits}, func(wcx *core.Scope) core.Node {
 			return Root{Studio: studio, App: state.NewAppState(wcx, opts), Secondary: true, InitialWorkspaceID: wsID}
 		})
 	}
