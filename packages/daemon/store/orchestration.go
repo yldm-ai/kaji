@@ -126,7 +126,7 @@ type RemoteSubagent struct {
 	LeadSessionID string `json:"leadSessionId"`
 	// Operation is what the lead works on with it.
 	Operation string `json:"operation,omitempty"`
-	Title         string `json:"title,omitempty"`
+	Title     string `json:"title,omitempty"`
 	// LastPrompt previews the last text that the lead sent it. An older host shows by it whether somebody else wrote to it since.
 	LastPrompt string    `json:"lastPrompt,omitempty"`
 	CreatedAt  time.Time `json:"createdAt"`
@@ -136,6 +136,8 @@ type RemoteSubagent struct {
 	StopWantedAt *time.Time `json:"stopWantedAt,omitempty"`
 	StopAskedIn  string     `json:"stopAskedIn,omitempty"`
 	Told         bool       `json:"told,omitempty"`
+	// Outcome is what became of the last stop, a state of protocol.RemoteStop, until the lead writes to it again.
+	Outcome string `json:"outcome,omitempty"`
 }
 
 // Ref is the reference to its session.

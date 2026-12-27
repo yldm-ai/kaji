@@ -20,12 +20,13 @@ func TestPhoneSessionNotes(t *testing.T) {
 			protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, ID: "r", Severity: "warning", Text: r.Text(), Retry: &r},
 			protocol.TimelineItem{Type: protocol.TimelineModelBackup, ID: "h", Text: "written by the daemon", FromProvider: "claude", ToProvider: "codex", Handover: &protocol.ModelHandover{FromModel: "opus", ToModel: "gpt-5", Error: overloaded}},
 			protocol.TimelineItem{Type: protocol.TimelineNotification, ID: "s", Severity: "warning", Text: "written by the daemon", RemoteStop: &protocol.RemoteStop{HostName: "Studio", SessionID: "se-1", Title: "Alpha", State: protocol.RemoteStopWaiting}},
+			protocol.TimelineItem{Type: protocol.TimelineNotification, ID: "s2", Severity: "warning", Text: "written by the daemon", RemoteRuns: &protocol.RemoteStop{HostName: "Studio", SessionID: "se-2", Title: "Beta", State: protocol.RemoteStopRefused}},
 		)
 	}
 	for lang, want := range map[string][]string{
-		"en":      {"\\(retry 1 of 3\\)", "goes on", "Alpha is still running on Studio", "Trying again in 1\\d\\d min"},
-		"ja":      {"再試行 1 / 3", "続けます", "「Alpha」は Studio でまだ実行中", "1\\d\\d 分後"},
-		"zh-Hans": {"重试 1/3", "继续", "「Alpha」仍在 Studio 上运行", "1\\d\\d 分钟后"},
+		"en":      {"\\(retry 1 of 3\\)", "goes on", "Alpha is still running on Studio", "Trying again in 1\\d\\d min", "Beta keeps running on Studio"},
+		"ja":      {"再試行 1 / 3", "続けます", "「Alpha」は Studio でまだ実行中", "1\\d\\d 分後", "「Beta」は Studio で実行を続けます"},
+		"zh-Hans": {"重试 1/3", "继续", "「Alpha」仍在 Studio 上运行", "1\\d\\d 分钟后", "「Beta」会继续在 Studio 上运行"},
 	} {
 		t.Run(lang, func(t *testing.T) {
 			env, size := core.Environment{Locale: lang, FontScale: 1.3}, core.Size{Width: 320, Height: 640}
@@ -34,7 +35,9 @@ func TestPhoneSessionNotes(t *testing.T) {
 			for i, id := range []string{"turn-retry-notice", "model-handover-row"} {
 				s.WaitFor("id:"+id+" >> text:/(?s)"+want[i]+".*"+overloaded+"/", 3*time.Second)
 			}
-			s.WaitFor("id:remote-stop-row >> text:/"+want[2]+"/", 3*time.Second)
+			for _, text := range []string{want[2], want[4]} {
+				s.WaitFor("id:remote-stop-row >> text:/"+text+"/", 3*time.Second)
+			}
 			if s.Exists("id:session-recap") || s.Exists("id:rule-proposal") {
 				t.Error("a session without a recap or a rule shows one")
 			}
