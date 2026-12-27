@@ -948,6 +948,12 @@ terminalImported:
   message: "已导入 {app} 的外观"
 terminalImportFailed:
   message: "无法从 {app} 导入：{error}"
+settingsTools:
+  message: "显示的工具"
+settingsToolsAll:
+  message: "全部"
+settingsToolsHidden:
+  message: "已隐藏 {count} 项"
 settingsAddresses:
   message: "配对用的其他地址"
 settingsShowWorkspaceTabs:
