@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
+	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 )
 
 // TestDiagnosticsSayWhyTheComputerIsAway opens the diagnostics while nothing listens at the computer's address: the view and the copied report both have what the system said about it.
@@ -25,6 +26,9 @@ func TestDiagnosticsSayWhyTheComputerIsAway(t *testing.T) {
 	for _, idiom := range []core.Idiom{core.IdiomPhone, core.IdiomDesktop} {
 		var st *state.AppState
 		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			if idiom == core.IdiomPhone {
+				sheetViews.Provide(cx, sheetui.New())
+			}
 			cx.SetTheme(palette.PhoneTheme(""))
 			st = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://" + addr + "/ws", SkipFirstRun: true})
 			return diagnosticsDialog(cx, st)
