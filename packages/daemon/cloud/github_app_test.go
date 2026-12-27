@@ -82,7 +82,7 @@ func TestNodeSaysWhyItCannotOpenPullRequests(t *testing.T) {
 	bubble(t, func(t *testing.T, w *world, m *Manager) {
 		w.set(func() {
 			w.pool.GitHubApp = protocol.CloudGitHubApp{ID: 7, KeyFile: "/key.pem"}
-			w.appErr, w.identity = errors.New("no such app"), [2]string{}
+			w.appErr, w.identity = errors.New("no such\n  app"), [2]string{}
 			w.unready[protocol.EveryAPICodexProviderID] = "off"
 		})
 		order(t, m, protocol.CloudNodeSpec{Repo: testRepo, Image: "base", IdleMinutes: protocol.CloudIdleNever}, "")

@@ -225,7 +225,8 @@ func (m *Manager) equip(ctx context.Context, n *node, target sshtunnel.Target) {
 	if len(n.gitHubLacks) > 0 {
 		notes = append(notes, "The node cannot open pull requests in "+strings.Join(n.gitHubLacks, ", ")+": the GitHub App is not installed there, or for another account than its first repository.")
 	}
-	note := strings.Join(notes, " ")
+	// As joinNotes writes it into Node.Missing, or it would not be found there again.
+	note := joinNotes(notes...)
 	if ctx.Err() != nil && n.step.Err() != nil || m.record(n).AccessNote == note {
 		return
 	}
