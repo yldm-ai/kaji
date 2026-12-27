@@ -58,7 +58,7 @@ func QuickTask(cx *core.Scope, app *state.AppState, reveal func(show func())) {
 					StyleFunc: func() core.Style {
 						s := core.Style{Background: colors.Background()}
 						if answering.Get() {
-							s.FlexGrow, s.FlexBasis, s.MinHeight, s.Clip = 1, core.Pt(0), core.Pt(0), true
+							s.FlexGrow, s.FlexBasis, s.MinHeight, s.Overflow = 1, core.Pt(0), core.Pt(0), core.Hidden
 						}
 						return s
 					},
