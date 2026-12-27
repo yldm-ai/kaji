@@ -435,6 +435,7 @@
 - The 3D campus no longer keeps the furniture and the staff of the office in memory while you are outside.
 - The shadows of the 3D office take 100 MB less graphics memory and look the same.
 - Opening the 3D campus or office takes much less memory for a moment, and Kaji gives back all that it no longer needs.
+- The first start after an installation no longer shows an empty page for many seconds: the plan of the floor stays until the 3D view is there, and a line says that it is being prepared.
 - The desktop web app can open the plaza without running out of memory during startup.
 - Kaji frees disk space by itself, every few hours and when the disk runs low: old versions of its daemon, worktrees of workspaces archived a week ago without unsaved work, build caches over 20 GB and leftover temporary files; `kaji gc --dry-run` shows what would go.
 - Old versions of the daemon and build caches over their limit now go within half an hour also on a busy computer, and a cleaning that an update interrupts is done again instead of being put off for hours.

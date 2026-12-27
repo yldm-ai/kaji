@@ -2263,6 +2263,8 @@ studioClosedItem:
   message: "Closed"
 studioMap:
   message: "Floor map"
+studioPreparingView:
+  message: "Preparing the 3D view…"
 studioBoard:
   message: "Project board"
 studioCEO:
