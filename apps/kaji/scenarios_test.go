@@ -371,6 +371,7 @@ func TestKajiCloudflareLeaving(t *testing.T)              { settings.CloudflareL
 func TestKajiCloudflareUnsaved(t *testing.T)              { settings.CloudflareUnsaved(t) }
 func TestKajiCloudflarePhone(t *testing.T)                { settings.CloudflarePhone(t) }
 func TestKajiLocalUpdate(t *testing.T)                    { settings.LocalUpdate(t) }
+func TestKajiDataFile(t *testing.T)                       { settings.DataFile(t) }
 func TestKajiSettingsRegroup(t *testing.T)                { settings.SettingsRegroup(t) }
 func TestKajiSettingsRegroupOpenSettingScrolls(t *testing.T) {
 	settings.SettingsRegroupOpenSettingScrolls(t)
