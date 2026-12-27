@@ -92,6 +92,13 @@ type Runner struct {
 	restartHold bool
 	// resumed holds the runs of the previous daemon whose session's turn goes on, until ResumeRuns waits for them.
 	resumed []resumedRun
+	// missed queues the fires that came while no daemon ran, oldest first, and madeUp is the schedule whose missed run started last (see missed.go).
+	missed []missedFire
+	madeUp string
+	seenAt time.Time
+	// runSessions maps the session of each run in flight to its schedule.
+	runSessions sync.Map
+	unsubscribe func()
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -127,9 +134,14 @@ func NewRunner(st *store.Store, am *session.Manager, onUpdate func(protocol.Sche
 		cancel()
 		return nil, err
 	}
+	seen, err := st.SchedulesSeen()
+	if err != nil {
+		log.Printf("schedules: read the time of the last daemon: %v", err)
+	}
 	r.mu.Lock()
-	for _, sc := range list {
-		sc = r.recoverLocked(sc)
+	for _, stored := range list {
+		sc := r.recoverLocked(stored)
+		r.noteMissedLocked(sc, stored, seen)
 		if sc.Paused || sc.Completed {
 			continue
 		}
@@ -139,7 +151,10 @@ func NewRunner(st *store.Store, am *session.Manager, onUpdate func(protocol.Sche
 		}
 		_ = r.registerLocked(sc)
 	}
+	r.sortMissedLocked()
 	r.mu.Unlock()
+	r.unsubscribe = am.Subscribe("schedules", session.Listener{OnSessionUpdate: r.sessionChanged})
+	am.SetResumeGate(r.mayResume)
 	r.cron.Start()
 	go cronwake.Watch(ctx, r.reconcile)
 	return r, nil
@@ -154,6 +169,7 @@ func (r *Runner) ResumeRuns() {
 	r.mu.Unlock()
 	for _, s := range resumed {
 		r.reportRunActivity(s.run.ID, true)
+		r.lookAtSession(s.sc.ID, s.run.SessionID)
 		go r.await(s.sc, s.run, ops)
 	}
 }
@@ -238,6 +254,11 @@ func (r *Runner) Close() {
 	}
 	r.mu.Unlock()
 	<-ctx.Done()
+	if r.unsubscribe != nil {
+		r.unsubscribe()
+	}
+	r.keepWaiting()
+	r.markSeen(r.now(), true)
 }
 
 // recoverLocked keeps the runs whose session goes on with its work (see ResumeRuns): its turn outlived the previous daemon or is continued by this one, or it waits for its usage limit to reset. It marks the other runs that were left running as interrupted and completes schedules whose target or limits are gone.
@@ -251,6 +272,7 @@ func (r *Runner) recoverLocked(sc protocol.Schedule) protocol.Schedule {
 			}
 			if r.inflight[sc.ID] == nil && r.sessions.GoesOn(run.SessionID) {
 				r.inflight[sc.ID] = &inflightRun{runID: run.ID, sessionID: run.SessionID, phase: protocol.ScheduleRunPhaseRunning, startedAt: run.StartedAt}
+				r.runSessions.Store(run.SessionID, sc.ID)
 				resumed := sc
 				resumed.Silent = run.Silent
 				r.resumed = append(r.resumed, resumedRun{sc: resumed, run: run})
@@ -1447,6 +1469,7 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 	}
 
 	r.reportRunActivity(run.ID, false)
+	r.runSessions.CompareAndDelete(run.SessionID, scheduleID)
 
 	r.mu.Lock()
 	// Notify may have flagged the run while it was in flight; the lock keeps that flag from being overwritten.
