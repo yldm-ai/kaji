@@ -421,6 +421,8 @@
 - `kaji daemon export` writes everything Kaji keeps, with your keys, to one file encrypted with a password, and `kaji daemon import` brings it in on another computer; the replaced data is kept and `--undo` brings it back.
 - Stopping `kaji daemon import` or `export` no longer leaves an unpacked copy of your data and keys behind, and the scripts of a bot stay executable on the other computer.
 - An import with `kaji daemon import` that is cut short, as by a power failure, is taken back at the next start, and it waits until no agent works any more.
+- `kaji` commands act on nothing you did not name: an empty `--cwd`, `--permissions` or terminal ID is refused, and so is a title that is also the start of another session's ID, or `kaji cloud pool enable` for another computer.
+- `--format yaml` and `--output-schema` print large whole numbers exactly.
 
 ### Settings and speed
 

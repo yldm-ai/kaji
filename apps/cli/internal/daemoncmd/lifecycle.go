@@ -856,7 +856,7 @@ func OpenLocalConfig(command string) (*config.Manager, error) {
 	return config.Open(cmdutil.FlagHome)
 }
 
-// refuseRemoteHost rejects the named command, which acts on this computer, when --host or $KAJI_HOST names the daemon to use.
+// refuseRemoteHost rejects the named command, which acts on this computer, when --host or $KAJI_HOST names the daemon to use or --on a connected host.
 func refuseRemoteHost(command string) error {
 	host, err := cmdutil.RemoteHost()
 	if err != nil {
@@ -864,6 +864,9 @@ func refuseRemoteHost(command string) error {
 	}
 	if host != "" {
 		return fmt.Errorf("%s only works on a local daemon (choose it with --home instead of --host or $KAJI_HOST)", command)
+	}
+	if cmdutil.FlagOn != "" {
+		return fmt.Errorf("%s only works on the computer it runs on, not with --on: run it on %s", command, cmdutil.FlagOn)
 	}
 	return nil
 }

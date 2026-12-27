@@ -131,10 +131,38 @@ func ToYAML(v any) ([]byte, error) {
 		return nil, err
 	}
 	var generic any
-	if err := json.Unmarshal(raw, &generic); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&generic); err != nil {
 		return nil, err
 	}
-	return yaml.Marshal(generic)
+	return yaml.Marshal(yamlNumbers(generic))
+}
+
+// yamlNumbers replaces the numbers of a decoded JSON value by Go ones, whole numbers as integers: as a float64, 1234567 would print as 1.234567e+06 and a large one change.
+func yamlNumbers(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		for k, e := range v {
+			v[k] = yamlNumbers(e)
+		}
+	case []any:
+		for i, e := range v {
+			v[i] = yamlNumbers(e)
+		}
+	case json.Number:
+		if n, err := v.Int64(); err == nil {
+			return n
+		}
+		if n, err := strconv.ParseUint(v.String(), 10, 64); err == nil {
+			return n
+		}
+		if f, err := v.Float64(); err == nil {
+			return f
+		}
+		return v.String()
+	}
+	return v
 }
 
 // quietKeys are the fields that identify a result, the most specific first: a script's ID names it, its workspace only says where it runs.

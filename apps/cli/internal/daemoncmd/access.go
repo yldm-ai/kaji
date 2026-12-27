@@ -4,6 +4,7 @@ package daemoncmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -14,9 +15,15 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// parsePermissionFlags reads --permissions, nil when it was left out, or else --preset.
 func parsePermissionFlags(preset string, perms []string) ([]protocol.DaemonPermission, error) {
-	if len(perms) > 0 {
-		return protocol.ParseDaemonPermissions(perms)
+	if perms != nil {
+		out, err := protocol.ParseDaemonPermissions(perms)
+		if err == nil && len(out) == 0 {
+			// An unset shell variable must not grant what the preset does.
+			err = errors.New("--permissions names no permission")
+		}
+		return out, err
 	}
 	if preset == "" {
 		return nil, nil
