@@ -62,6 +62,8 @@ func sidebarFooter(cx *core.Scope, app *state.AppState, onDismiss func(), withSt
 							func() bool { return app.ActiveNav.Get() == state.NavFleet }, selectNav(state.NavFleet))),
 						shownTool(app, string(state.NavAutomations), navItem(cx, app, narrow, "nav-automations", lucide.Timer, func() string { return locales.NavAutomations(cx) }, "",
 							func() bool { return app.ActiveNav.Get() == state.NavAutomations }, selectNav(state.NavAutomations))),
+						shownTool(app, string(state.NavStudio), navItem(cx, app, narrow, "nav-studio", studioIcon(app), func() string { return locales.NavStudio(cx) }, "",
+							func() bool { return app.ActiveNav.Get() == state.NavStudio }, func() { app.OpenStudio(); dismiss() })),
 						navItem(cx, app, narrow, "nav-settings", lucide.Settings, func() string { return locales.NavSettings(cx) }, "settings.open",
 							func() bool { return app.ActiveNav.Get() == state.NavSettings }, selectNav(state.NavSettings)),
 						moreMenu(cx, app, narrow, dismiss, false),

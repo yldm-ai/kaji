@@ -39,6 +39,9 @@ func compactionCard(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Nod
 		if failed() {
 			return d.Error
 		}
+		if d.NeverReopens != "" {
+			return locales.CompactionNeverReopens(cx)
+		}
 		if d.SessionLost {
 			return locales.CompactionSessionLost(cx)
 		}

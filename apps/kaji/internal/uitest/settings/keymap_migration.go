@@ -17,7 +17,7 @@ import (
 func KeymapMigrationWhatsNew(t *testing.T) {
 	d := fixture.StartTestDaemon(t)
 	fixture.SetUpCompany(t, d)
-	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{}, fixture.FocusingViews(), fixture.EnglishStorage(map[string]string{
+	app := fixture.StartDesktopTestAppOn(t, d, state.BootOptions{}, fixture.FocusingViews(), fixture.EnglishStorage(map[string]string{
 		"kaji.onboardingCompleted": `{"version":0,"value":true}`,
 		"kaji.lastSeenRelease":     `{"version":0,"value":"` + changelog.Latest() + `"}`,
 	}))

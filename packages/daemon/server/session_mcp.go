@@ -51,6 +51,11 @@ func (d *Daemon) configureSessionTools() {
 		AskTimeout: func() time.Duration {
 			return time.Duration(d.cfgMgr.Config().AskParentTimeoutMinutes) * time.Minute
 		},
+		Reads: mcp.Reads,
+		ApprovesLowRisk: func() bool {
+			on, err := d.cfgMgr.Config().ApprovesLowRisk()
+			return on && err == nil
+		},
 	})
 }
 

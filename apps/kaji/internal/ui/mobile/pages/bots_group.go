@@ -323,8 +323,8 @@ func botGroupPhoneMemory(cx *core.Scope, app *state.AppState, g screens.BotGroup
 		return protocol.BotGroupMemorySnapshot{}
 	}
 	return phone.Column("bot-group-memory-tab",
-		phoneDraft(cx, func() string { return locales.BotsGroupSharedMemoryTitle(cx) }, phone.Editor{TestID: "bot-group-memory-editor", Value: g.MemDraft.Get, OnChange: g.MemDraft.Set, Placeholder: func() string { return locales.BotsGroupMemoryPlaceholder(cx) }},
-			phone.Button{TestID: "bot-group-memory-save", Text: func() string { return locales.ActionSave(cx) }, Disabled: func() bool { return !phone.Online(app) || g.MemDraft.Get() == snapshot().SharedMemory }, OnPress: func() { app.Bots.SaveGroupMemory(group(), g.MemDraft.GetUntracked()) }}),
+		phoneDraft(cx, func() string { return locales.BotsGroupSharedMemoryTitle(cx) }, phone.Editor{TestID: "bot-group-memory-editor", Value: g.MemDraft.Get, OnChange: g.MemDraft.Set, Placeholder: func() string { return locales.BotsGroupMemoryPlaceholder(cx) }, Disabled: func() bool { return !g.MemReady() }},
+			phone.Button{TestID: "bot-group-memory-save", Text: func() string { return locales.ActionSave(cx) }, Disabled: func() bool { return !phone.Online(app) || !g.MemReady() || g.MemDraft.Get() == snapshot().SharedMemory }, OnPress: func() { app.Bots.SaveGroupMemory(group(), g.MemDraft.GetUntracked()) }}),
 		phoneFiles{
 			title: "bot-group-files", name: "bot-group-file-name", body: "bot-group-file-content", save: "bot-group-file-save", add: "bot-group-file-add",
 			edit: func(n string) string { return "bot-group-file-" + n }, remove: func(n string) string { return "bot-group-file-del-" + n },
@@ -337,7 +337,7 @@ func botGroupPhoneMemory(cx *core.Scope, app *state.AppState, g screens.BotGroup
 				}
 				return out
 			},
-			write: func(n, body string) { app.Bots.WriteGroupFile(group(), n, body) }, delete: func(n string) { app.Bots.DeleteGroupFile(group(), n) },
+			write: func(n, body string, failed func()) { app.Bots.WriteGroupFile(group(), n, body, failed) }, delete: func(n string) { app.Bots.DeleteGroupFile(group(), n) },
 		}.Render(cx, app),
 	)
 }

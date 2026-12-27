@@ -195,6 +195,7 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 	filter := core.NewSignal(cx, "")
 
 	filtered := core.NewMemoFunc(cx, func() []protocol.ProviderSessionSummary { return importableSessions(app, filter.Get()) }, nil)
+	importing := core.NewSignal(cx, "")
 
 	return motion.Dialog{
 		TestID:    "import-session-dialog",
@@ -213,7 +214,7 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				StyleFunc: responsiveBodyStyle(cx, 10, core.Pt(440), core.Pt(620)),
 				Children: []core.Node{
-					shellkit.MissionHeading("session-archive", lucide.ClockFading, func() string { return locales.CampusSession(cx) }, func() string {
+					shellkit.Heading(cx, app, "session-archive", lucide.ClockFading, func() string { return locales.CampusSession(cx) }, func() string {
 						return fmt.Sprintf("%s  ·  %d / %d", app.ActiveHostName(), len(filtered.Get()), len(app.ProviderSessions.Get()))
 					}),
 					core.View{
@@ -258,6 +259,7 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 											core.Each(filtered.Get, func(s protocol.ProviderSessionSummary) string { return s.Provider + ":" + s.ProviderSessionID },
 												func(cx *core.Scope, item func() protocol.ProviderSessionSummary, _ func() int) core.Node {
 													s := item()
+													key := s.Provider + ":" + s.ProviderSessionID
 													return core.View{
 														Style: core.Style{
 															Direction:      core.Row,
@@ -277,14 +279,20 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 																Style: core.Style{Gap: 2, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 																Children: []core.Node{
 																	theme.Text(s.Title, 12.5, ui.Semibold, colors.Text),
-																	theme.Text(s.Provider+" · "+s.UpdatedAt.Format("2006-01-02 15:04")+" · "+s.Cwd, 11, ui.Regular, colors.Muted),
+																	theme.Text(s.Provider+" · "+s.UpdatedAt.Local().Format("2006-01-02 15:04")+" · "+s.Cwd, 11, ui.Regular, colors.Muted),
 																},
 															},
 															motion.Action{
+																TestID:   "import-session-" + key,
 																TextFunc: func() string { return locales.SessionsImport(cx) },
 																Variant:  ui.ButtonPrimary,
 																Size:     ui.SizeSmall,
-																OnPress:  func() { formdata.ImportProviderSession(app, s, func() {}) },
+																Busy:     func() bool { return importing.Get() == key },
+																Disabled: func() bool { return importing.Get() != "" },
+																OnPress: func() {
+																	importing.Set(key)
+																	formdata.ImportProviderSession(app, s, func() { importing.Set("") })
+																},
 															},
 														},
 													}

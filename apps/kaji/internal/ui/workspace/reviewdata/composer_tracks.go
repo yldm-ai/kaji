@@ -54,6 +54,13 @@ func SubagentAt(app *state.AppState, ref state.SubagentRef) (protocol.ProviderSu
 	return protocol.ProviderSubagent{}, false
 }
 
+// OuterSubagent is the provider subagent that started the one ref names (tracked), false for one that its session started itself.
+func OuterSubagent(app *state.AppState, ref state.SubagentRef) (state.SubagentRef, bool) {
+	inner, _ := SubagentAt(app, ref)
+	outer, ok := SubagentAt(app, state.SubagentRef{ParentSessionID: ref.ParentSessionID, SubagentID: inner.ParentSubagentID})
+	return state.SubagentRef{ParentSessionID: ref.ParentSessionID, SubagentID: outer.ID}, ok
+}
+
 // ProviderSubagentFor returns the provider subagent a sub_agent tool card launched, when the parent tracks it.
 func ProviderSubagentFor(app *state.AppState, row protocol.TimelineRow) string {
 	d := row.Item.Detail
