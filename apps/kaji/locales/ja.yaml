@@ -944,6 +944,8 @@ terminalLightTheme:
   message: "ライト時の配色"
 terminalThemeKaji:
   message: "Kaji"
+terminalThemeApp:
+  message: "アプリと同じ"
 terminalCursor:
   message: "カーソル"
 terminalCursorBlock:

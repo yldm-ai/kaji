@@ -944,6 +944,8 @@ terminalLightTheme:
   message: "浅色配色"
 terminalThemeKaji:
   message: "Kaji"
+terminalThemeApp:
+  message: "与应用相同"
 terminalCursor:
   message: "光标"
 terminalCursorBlock:

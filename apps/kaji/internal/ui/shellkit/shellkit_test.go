@@ -32,8 +32,8 @@ func TestDesktopThemePickerKeepsItsSwatches(t *testing.T) {
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomDesktop))
 	app.Settle()
 	for _, id := range []string{"theme-choice-light", "theme-choice-dark", "theme-choice-system"} {
-		if w := app.Find("id:" + id).WindowFrame().Size.Width; w < 103 || w > 105 {
-			t.Errorf("%s spans %v points in the desktop picker, want 104", id, w)
+		if w := app.Find("id:" + id).WindowFrame().Size.Width; w < 131 || w > 133 {
+			t.Errorf("%s spans %v points in the desktop picker, want 132", id, w)
 		}
 	}
 }

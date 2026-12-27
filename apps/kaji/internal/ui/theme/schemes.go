@@ -73,7 +73,7 @@ func (s *scheme) palette(base core.Palette, dark bool) core.Palette {
 	t := &core.Theme{Light: base}
 	p := &t.Clone().Light
 	ground, side, text := core.RGB(s.ground), core.RGB(s.side), core.RGB(s.text)
-	onAccent, field, knob, tint := core.RGB(0xffffff), ground, core.RGB(0xffffff), 0.12
+	onAccent, field, knob, tint := core.RGB(0xffffff), ground, core.RGB(0xffffff), 0.1
 	if dark {
 		onAccent, field, knob, tint = ground, side, text, 0.2
 	}

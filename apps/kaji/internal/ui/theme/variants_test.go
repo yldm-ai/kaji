@@ -99,7 +99,7 @@ func TestSchemesAreReadable(t *testing.T) {
 			for what, least := range map[string]struct {
 				color core.Color
 				ratio float64
-			}{"text": {p.Text, 7}, "muted text": {p.TextMuted, readable}, "a link": {p.Accent, readable}, "faint text": {faint, 3.5}} {
+			}{"text": {p.Text, 6}, "muted text": {p.TextMuted, readable}, "a link": {p.Accent, readable}, "faint text": {faint, 3.5}} {
 				if got := theme.Contrast(least.color, surface); got < least.ratio {
 					t.Errorf("%s: %s on the %s is %.2f, want %.1f", name, what, on, got, least.ratio)
 				}

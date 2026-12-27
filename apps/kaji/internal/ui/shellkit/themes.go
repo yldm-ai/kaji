@@ -108,7 +108,7 @@ func ThemePicker(cx *core.Scope, app *state.AppState) core.Node {
 func themeCards(cx *core.Scope, app *state.AppState, testID string, cards []func() themeCard) core.Node {
 	colors, look := ui.ColorsOf(cx), motion.Look.Use(cx)
 	compact := look != nil && look.Theme != nil
-	page, size := theme.CampusTheme, core.Style{Width: core.Pt(104)}
+	page, size := theme.CampusTheme, core.Style{Width: core.Pt(132)}
 	if core.Untracked(cx, app.Workbench) {
 		page = theme.DesktopTheme
 	}
@@ -139,9 +139,9 @@ func themeCards(cx *core.Scope, app *state.AppState, testID string, cards []func
 		})
 	}
 	if compact {
-		// An odd card at the end stays as wide as the others.
+		// An odd card at the end stays as wide as the others, whose padding and border count on top of their share.
 		if len(nodes)%2 == 1 {
-			nodes = append(nodes, core.View{Style: size})
+			nodes = append(nodes, core.View{Style: core.Style{Padding: core.All(7.5)}.Merge(size)})
 		}
 		var rows []core.Node
 		for pair := range slices.Chunk(nodes, 2) {

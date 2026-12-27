@@ -4,6 +4,7 @@ package shellkit
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
