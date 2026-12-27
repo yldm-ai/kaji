@@ -249,7 +249,7 @@ func (m *Manager) usageLimitInputs() usageLimitInputs {
 func (in usageLimitInputs) classifyLocked(la *liveSession, turnID string, turnErr error, now time.Time) *protocol.SessionUsageLimit {
 	var windows []protocol.UsageMetric
 	if in.windows != nil {
-		windows = in.windows(la.snap.Provider)
+		windows = windowsOfModel(in.windows(la.snap.Provider), la.snap.Model)
 	}
 	resetAt, limited := classifyUsageLimit(turnErr, mergeUsageWindows(windows, la.usage.windows), now)
 	if !limited {
@@ -369,6 +369,17 @@ func (s *managerSink) observeUsageWindows(windows []protocol.UsageMetric) {
 	s.la.mu.Lock()
 	s.la.usage.windows = mergeUsageWindows(s.la.usage.windows, windows)
 	s.la.mu.Unlock()
+}
+
+// windowsOfModel leaves out the windows that count another model alone, since they do not limit a session on model.
+func windowsOfModel(windows []protocol.UsageMetric, model string) []protocol.UsageMetric {
+	var out []protocol.UsageMetric
+	for _, w := range windows {
+		if w.Model == "" || strings.Contains(strings.ToLower(model), w.Model) {
+			out = append(out, w)
+		}
+	}
+	return out
 }
 
 // mergeUsageWindows overlays newer windows onto base by window ID.

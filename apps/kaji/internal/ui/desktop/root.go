@@ -162,7 +162,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		screens.QuickTask(cx, app)
 		screens.WindowPicture(cx, app)
 		desktop.NewTray(cx, desktop.TrayOptions{
-			Tooltip: locales.AppName(cx),
+			Tooltip: core.App().Name,
 			Width:   28,
 			View: func(tcx *core.Scope) core.Node {
 				return core.View{
@@ -223,7 +223,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			}
 			desktop.SetApplicationMenu(cx, []desktop.MenuItem{
 				{
-					Label: locales.AppName(cx),
+					Label: core.App().Name,
 					Items: []desktop.MenuItem{
 						{Label: locales.SettingsCheckUpdates(cx), OnSelect: func() { updater.Check(cx) }},
 						{Label: locales.ShellWhatsNew(cx), OnSelect: func() { app.Shell.ChangelogOpen.Set(true) }},
