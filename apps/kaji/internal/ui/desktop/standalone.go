@@ -55,9 +55,12 @@ const sidebarWidth core.Points = 248
 func workbench(cx *core.Scope, app *state.AppState, visible func() bool) core.Node {
 	// Settings has the list of its pages in the sidebar's place (screens.settingsColumn).
 	sidebarShown := core.NewMemo(cx, func() bool {
-		return app.DesktopTasksShown() && !app.Shell.FocusMode.Get() && app.ActiveNav.Get() != state.NavSettings
+		return !app.Shell.FocusMode.Get() && app.ActiveNav.Get() != state.NavSettings
 	})
 	listWidth := func() core.Points {
+		if !app.DesktopTasksShown() {
+			return sidebar.NavigationWidth
+		}
 		return min(316, max(sidebarWidth, cx.Env().Window().Width*0.22))
 	}
 	sheet := explorerSheet(cx, app, func() core.Points {
@@ -66,7 +69,10 @@ func workbench(cx *core.Scope, app *state.AppState, visible func() bool) core.No
 		}
 		return 0
 	})
-	motion.Reflow(cx, func() { sidebarShown.Get() })
+	motion.Reflow(cx, func() {
+		sidebarShown.Get()
+		app.DesktopTasksShown()
+	})
 	stretch := core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0)}
 	return core.View{TestID: "ade-console", Style: stretch, StyleFunc: theme.Filled(ui.ColorsOf(cx).Background), Children: []core.Node{
 		titleBar(cx, app),
