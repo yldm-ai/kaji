@@ -24,6 +24,10 @@ func startEditor(t *testing.T, files ...state.OpenFileTab) (*nsgotest.App, *stat
 func startEditorIn(t *testing.T, workbench bool, files ...state.OpenFileTab) (*nsgotest.App, *state.AppState) {
 	t.Helper()
 	var st *state.AppState
+	opts := []nsgotest.Option{nsgotest.Size(1000, 420), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"})}
+	if workbench && nsgotest.Target() == "" {
+		opts = append(opts, nsgotest.ViewPacing())
+	}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 		if workbench {
@@ -35,7 +39,7 @@ func startEditorIn(t *testing.T, workbench bool, files ...state.OpenFileTab) (*n
 		st.OpenFiles.Set(files)
 		st.SwitchOpenFile(files[0].Path)
 		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{editorPane(cx, st)}}
-	}, nsgotest.Size(1000, 420), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}))
+	}, opts...)
 	app.WaitFor("id:pane-editor", 5*time.Second)
 	return app, st
 }
@@ -104,7 +108,7 @@ func TestFindStartsWithTheSelection(t *testing.T) {
 }
 
 func TestDesktopFindInMarkdown(t *testing.T) {
-	app, _ := startEditorIn(t, true, state.OpenFileTab{Path: "plan.md", Content: "# Release notes\n\nCheck the **build**. Publish the build.\n"})
+	app, _ := startEditorIn(t, true, state.OpenFileTab{Path: "plan.md", Content: "# Release notes\n\nCheck the **build**.\n\n" + strings.Repeat("Read on.\n\n", 90) + "Publish the build.\n"})
 	app.WaitFor("id:editor-markdown-preview", 5*time.Second)
 	app.Settle()
 	app.Screenshot("editor/markdown-preview")
@@ -114,8 +118,17 @@ func TestDesktopFindInMarkdown(t *testing.T) {
 	app.WaitFor("id:editor-find-bar >> text:1/2", 3*time.Second)
 	app.Press("id:editor-find-next")
 	app.WaitFor("id:editor-find-bar >> text:2/2", 3*time.Second)
+	app.Settle()
+	app.Screenshot("editor/last-match")
+	if preview := app.Find("id:editor-markdown-preview"); preview.Offset.Y <= preview.WindowFrame().Size.Height {
+		t.Error("the last match is still below the viewport")
+	}
 	app.Press("id:editor-find-prev")
 	app.WaitFor("id:editor-find-bar >> text:1/2", 3*time.Second)
+	app.Settle()
+	if preview := app.Find("id:editor-markdown-preview"); preview.Offset.Y >= preview.WindowFrame().Size.Height {
+		t.Error("the first match was not revealed again")
+	}
 	app.Screenshot("editor/markdown-find")
 	app.Focus("id:editor-find-input")
 	app.Key("escape")
