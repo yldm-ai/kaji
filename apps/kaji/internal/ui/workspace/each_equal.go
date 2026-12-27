@@ -357,14 +357,62 @@ func EqualTurnDiff(a, b state.TurnDiff) bool {
 		reviewdata.EqualPtr(a.Stat, b.Stat)
 }
 
+func equalReviewNote(a, b protocol.ReviewNote) bool {
+	return a.ID == b.ID &&
+		a.WorkspaceID == b.WorkspaceID &&
+		a.File == b.File &&
+		a.StartLine == b.StartLine &&
+		a.EndLine == b.EndLine &&
+		a.Side == b.Side &&
+		a.Body == b.Body &&
+		a.Resolved == b.Resolved &&
+		reviewdata.EqualTime(a.SentAt, b.SentAt) &&
+		a.AnchorText == b.AnchorText &&
+		a.Outdated == b.Outdated &&
+		reviewdata.EqualTime(a.CreatedAt, b.CreatedAt) &&
+		reviewdata.EqualTime(a.UpdatedAt, b.UpdatedAt) &&
+		a.ReviewID == b.ReviewID &&
+		a.AuthorSessionID == b.AuthorSessionID &&
+		a.SessionID == b.SessionID &&
+		a.Severity == b.Severity &&
+		a.Check == b.Check
+}
+
+func equalPRTimelineItem(a, b protocol.PRTimelineItem) bool {
+	return a.ID == b.ID &&
+		a.Kind == b.Kind &&
+		a.Author == b.Author &&
+		a.Body == b.Body &&
+		a.URL == b.URL &&
+		reviewdata.EqualTime(a.CreatedAt, b.CreatedAt) &&
+		a.ReviewState == b.ReviewState &&
+		a.ReviewID == b.ReviewID &&
+		a.ThreadID == b.ThreadID &&
+		a.Path == b.Path &&
+		a.Line == b.Line &&
+		a.StartLine == b.StartLine &&
+		a.IsResolved == b.IsResolved &&
+		a.IsOutdated == b.IsOutdated
+}
+
+func equalPRThread(a, b protocol.PRThread) bool {
+	return a.ID == b.ID &&
+		a.Path == b.Path &&
+		a.Line == b.Line &&
+		a.StartLine == b.StartLine &&
+		a.IsResolved == b.IsResolved &&
+		a.IsOutdated == b.IsOutdated &&
+		slices.EqualFunc(a.Comments, b.Comments, equalPRTimelineItem)
+}
+
 func EqualReviewComment(a, b state.ReviewComment) bool {
 	if a.Note != b.Note {
-		if a.Note == nil || b.Note == nil || !reflect.DeepEqual(a.Note, b.Note) {
+		if a.Note == nil || b.Note == nil || !equalReviewNote(*a.Note, *b.Note) {
 			return false
 		}
 	}
 	if a.Thread != b.Thread {
-		if a.Thread == nil || b.Thread == nil || !reflect.DeepEqual(a.Thread, b.Thread) {
+		if a.Thread == nil || b.Thread == nil || !equalPRThread(*a.Thread, *b.Thread) {
 			return false
 		}
 	}

@@ -119,27 +119,89 @@ func newReviewNotesState(cx *core.Scope, s *AppState) *ReviewNotesState {
 					lastIdx[slot] = i
 				}
 			}
-			unchanged := true
+			var changedBuf [32]bool
+			var changed []bool
+			if len(prevFiles) <= len(changedBuf) {
+				changed = changedBuf[:len(prevFiles)]
+			} else {
+				changed = make([]bool, len(prevFiles))
+			}
+			anyChanged := false
 			for slot := range prevFiles {
 				st := &prevFiles[slot]
 				fi := lastIdx[slot]
 				if fi < 0 {
 					if st.present {
-						unchanged = false
-						break
+						changed[slot] = true
+						anyChanged = true
 					}
 					continue
 				}
 				f := &files[fi]
 				if !st.present || f.Binary != st.binary || f.TooLarge != st.tooLarge || f.Deferred != st.deferred ||
 					f.OldContent != st.oldContent || f.NewContent != st.newContent {
-					unchanged = false
-					break
+					changed[slot] = true
+					anyChanged = true
 				}
 			}
-			if unchanged {
+			if !anyChanged {
 				return prevAnchored
 			}
+			// Incrementally re-anchor only notes whose referenced file changed, keeping unchanged notes from prevAnchored.
+			for slot := range prevFiles {
+				if !changed[slot] {
+					continue
+				}
+				fi := lastIdx[slot]
+				if fi < 0 {
+					prevFiles[slot] = anchoredFileStamp{path: prevFiles[slot].path}
+				} else {
+					f := &files[fi]
+					prevFiles[slot] = anchoredFileStamp{
+						path:       f.Path,
+						present:    true,
+						binary:     f.Binary,
+						tooLarge:   f.TooLarge,
+						deferred:   f.Deferred,
+						oldContent: f.OldContent,
+						newContent: f.NewContent,
+					}
+				}
+			}
+			var out []protocol.ReviewNote
+			for i := range sel {
+				slot := prevFileIdx[sel[i].File]
+				if !changed[slot] {
+					if out != nil {
+						out[i] = prevAnchored[i]
+					}
+					continue
+				}
+				reanchored := sel[i]
+				if fi := lastIdx[slot]; fi >= 0 {
+					f := &files[fi]
+					if !f.Binary && !f.TooLarge && !f.Deferred {
+						content := f.NewContent
+						if reanchored.OnOldSide() {
+							content = f.OldContent
+						}
+						reanchored = protocol.ReanchorReviewNote(reanchored, content)
+					}
+				}
+				if out == nil {
+					if reanchored == prevAnchored[i] {
+						continue
+					}
+					out = make([]protocol.ReviewNote, len(sel))
+					copy(out[:i], prevAnchored[:i])
+				}
+				out[i] = reanchored
+			}
+			if out == nil {
+				return prevAnchored
+			}
+			prevAnchored = out
+			return out
 		}
 		out := AnchorReviewNotes(sel, files)
 		prevSelPtr = selPtr
