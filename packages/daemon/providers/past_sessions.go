@@ -3,13 +3,13 @@
 package providers
 
 import (
-	"bufio"
 	"encoding/json"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -53,9 +53,11 @@ func readCodexSessionMeta(path string) (cwd, title string, byKaji bool) {
 		return "", "", false
 	}
 	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 32*1024), 512*1024)
-	for i := 0; i < pastSessionHeadLines && sc.Scan() && (cwd == "" || title == ""); i++ {
+	lines := 0
+	for line := range stdiorpc.NewLineReader(f).Lines() {
+		if lines++; lines > pastSessionHeadLines || cwd != "" && title != "" {
+			break
+		}
 		var row struct {
 			Cwd     string `json:"cwd"`
 			Payload struct {
@@ -68,7 +70,7 @@ func readCodexSessionMeta(path string) (cwd, title string, byKaji bool) {
 				Source     json.RawMessage `json:"source"`
 			} `json:"payload"`
 		}
-		if json.Unmarshal(sc.Bytes(), &row) != nil {
+		if json.Unmarshal(line, &row) != nil {
 			continue
 		}
 		p := row.Payload

@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"math/bits"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -2310,7 +2309,7 @@ func chooseACPPermissionOption(options []acpPermissionOption, d protocol.Permiss
 func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, args, env []string, req TurnRequest, sink EventSink) (TurnResult, error) {
 	args = append(append([]string(nil), args...), appendAttachmentsToPrompt(req.Prompt, req.Attachments))
 
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := oneShotCommand(ctx, bin, args...)
 	cmd.Dir = req.Cwd
 	cmd.Env = env
 	applyTurnEnv(cmd, req.Env)
@@ -2357,7 +2356,7 @@ func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, args,
 		_ = cmd.Wait()
 		return result, fmt.Errorf("reading %s output: %w", p.spec.Label, readErr)
 	}
-	if err := cmd.Wait(); err != nil {
+	if err := waitHarness(cmd); err != nil {
 		msg := strings.TrimSpace(stderrBuf.String())
 		if msg == "" {
 			msg = err.Error()

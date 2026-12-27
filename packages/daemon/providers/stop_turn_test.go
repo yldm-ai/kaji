@@ -305,3 +305,45 @@ echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"no such model"}}
 		})
 	}
 }
+
+// Stopping a turn that is one process also stops the agent behind a launcher, which else goes on and keeps the output open.
+func TestStoppedOneShotTurnStopsTheAgentBehindItsLauncher(t *testing.T) {
+	t.Setenv("KAJI_CODEX_TRANSPORT", "exec")
+	for name, p := range map[string]func(string) Provider{
+		"claude": func(bin string) Provider { return NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin}) },
+		"codex":  func(bin string) Provider { return NewCodexProvider(protocol.ProviderUserConf{BinaryPath: bin}) },
+		"plain": func(bin string) Provider {
+			return NewACPProvider(ACPProviderSpec{ID: "fake", Label: "Fake", Command: "fake"}, protocol.ProviderUserConf{BinaryPath: bin})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			started, went := filepath.Join(dir, "started"), filepath.Join(dir, "went-on")
+			bin := scriptedAgent(t, `(echo > "$STARTED"; sleep 6; echo > "$WENT"; sleep 14) &
+wait
+`)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			go func() {
+				for ctx.Err() == nil {
+					if _, err := os.Stat(started); err == nil {
+						cancel()
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+			}()
+			start := time.Now()
+			_, err := p(bin).RunTurn(ctx, TurnRequest{SessionID: "a", Cwd: dir, Prompt: "hi", Env: map[string]string{"STARTED": started, "WENT": went}}, newRecordingSink())
+			if err == nil {
+				t.Fatal("the stopped turn succeeded")
+			}
+			if took := time.Since(start); took > 15*time.Second {
+				t.Errorf("the stopped turn went on for %s", took)
+			}
+			time.Sleep(time.Until(start.Add(8 * time.Second)))
+			if _, err := os.Stat(went); err == nil {
+				t.Error("the agent went on after the turn was stopped")
+			}
+		})
+	}
+}

@@ -24,6 +24,18 @@ func harnessCommand(ctx context.Context, bin string, args ...string) (cmd *exec.
 	return cmd, end
 }
 
+// oneShotCommand is the command of a turn that is one process, which ends with ctx together with what it started: the agent itself may be a child of a launcher such as npx, and would go on and keep the output open.
+func oneShotCommand(ctx context.Context, bin string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, bin, args...)
+	isolateProcessGroup(cmd)
+	cmd.Cancel = func() error {
+		killProcessGroup(cmd)
+		return nil
+	}
+	cmd.WaitDelay = harnessExitGrace
+	return cmd
+}
+
 // waitHarness is cmd.Wait for a process whose children may outlive it: with cmd.WaitDelay set, one that still holds stderr does not make a clean exit a failure.
 func waitHarness(cmd *exec.Cmd) error {
 	err := cmd.Wait()

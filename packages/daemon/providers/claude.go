@@ -3,7 +3,6 @@
 package providers
 
 import (
-	"bufio"
 	"bytes"
 	"cmp"
 	"context"
@@ -11,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -120,7 +118,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 	}
 	args = append(args, claudeModeArgs(req)...)
 
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := oneShotCommand(ctx, bin, args...)
 	cmd.Dir = req.Cwd
 	req.Launch.apply(cmd)
 	applyTurnEnv(cmd, req.Env)
@@ -216,7 +214,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 	}
 
 	result.LastText = lastText.String()
-	if err := cmd.Wait(); err != nil {
+	if err := waitHarness(cmd); err != nil {
 		msg := cmp.Or(strings.TrimSpace(stderrBuf.String()), strings.TrimSpace(failure), err.Error())
 		return result, claudeExitError(msg)
 	}
@@ -464,16 +462,18 @@ func readClaudeSessionMeta(path string) (cwd, title string, byProgram bool) {
 		return "", "", false
 	}
 	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 32*1024), 512*1024)
-	for lines := 0; lines < pastSessionHeadLines && sc.Scan() && (cwd == "" || title == ""); lines++ {
+	lines := 0
+	for line := range stdiorpc.NewLineReader(f).Lines() {
+		if lines++; lines > pastSessionHeadLines || cwd != "" && title != "" {
+			break
+		}
 		var row struct {
 			claudeHistoryRow
 			Cwd         string `json:"cwd"`
 			Entrypoint  string `json:"entrypoint"`
 			CustomTitle string `json:"customTitle"`
 		}
-		if json.Unmarshal(sc.Bytes(), &row) != nil {
+		if json.Unmarshal(line, &row) != nil {
 			continue
 		}
 		if strings.HasPrefix(row.Entrypoint, "sdk-") {

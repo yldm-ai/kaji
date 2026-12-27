@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -68,6 +69,36 @@ func TestPastSessionsAreTheUsersOwn(t *testing.T) {
 		}
 		if err != nil || fmt.Sprint(got) != fmt.Sprint(c.want) {
 			t.Errorf("%s lists %q, %v; want %q", name, got, err, c.want)
+		}
+	}
+}
+
+// A picture in the first message makes its line long, which hides neither the folder nor what was asked.
+func TestPastSessionsThatBeganWithAPicture(t *testing.T) {
+	picture := strings.Repeat("A", 1<<20)
+	for name, c := range map[string]struct {
+		body string
+		read func(string) (string, string)
+	}{
+		"Claude Code": {`{"type":"user","cwd":"/my-app","message":{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"` + picture + `"}},{"type":"text","text":"Fix the layout"}]}}`, func(path string) (string, string) {
+			cwd, title, _ := readClaudeSessionMeta(path)
+			return cwd, title
+		}},
+		"Codex": {`{"type":"session_meta","payload":{"id":"x","cwd":"/my-app","originator":"codex-tui"}}
+{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,` + picture + `"},{"type":"input_text","text":"Fix the layout"}]}}`, func(path string) (string, string) {
+			cwd, title, _ := readCodexSessionMeta(path)
+			return cwd, title
+		}},
+		"Pi": {`{"type":"session","cwd":"/my-app"}
+{"type":"message","message":{"role":"user","content":[{"type":"image","data":"` + picture + `"}]}}
+{"type":"session_info","name":"Fix the layout"}`, readPiSessionMeta},
+	} {
+		path := filepath.Join(t.TempDir(), "rollout-x.jsonl")
+		if err := os.WriteFile(path, []byte(c.body+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if cwd, title := c.read(path); cwd != "/my-app" || title != "Fix the layout" {
+			t.Errorf("%s: folder %q, title %.80q", name, cwd, title)
 		}
 	}
 }

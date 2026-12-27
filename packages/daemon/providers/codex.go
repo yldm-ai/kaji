@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -974,7 +973,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 		args = append(args, prompt)
 	}
 
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := oneShotCommand(ctx, bin, args...)
 	cmd.Dir = req.Cwd
 	req.Launch.apply(cmd)
 	applyTurnEnv(cmd, req.Env)
@@ -1096,7 +1095,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 		_ = cmd.Wait()
 		return result, fmt.Errorf("reading codex output: %w", readErr)
 	}
-	waitErr := cmd.Wait()
+	waitErr := waitHarness(cmd)
 	if failure != "" && ctx.Err() == nil {
 		return result, errors.New(failure)
 	}
