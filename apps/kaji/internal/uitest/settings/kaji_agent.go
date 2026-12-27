@@ -96,7 +96,9 @@ func KajiAgentSetup(t *testing.T) {
 	app.WaitFor("id:provider-detail-dialog >> text:Name: value.", 3*time.Second)
 	app.Type("id:kaji-agent-headers", ": secret-team")
 	app.Press("id:kaji-agent-save")
-	app.WaitFor("id:kaji-agent-headers >> text:X-Team: "+protocol.KeptHeaderValue, 10*time.Second)
+	app.WaitUntil(10*time.Second, func() bool {
+		return app.Find("id:kaji-agent-headers").Text == "X-Team: "+protocol.KeptHeaderValue
+	})
 	app.WaitFor("id:provider-model-studio-small", 10*time.Second)
 	app.Settle()
 	app.Screenshot("kaji-agent/headers")
