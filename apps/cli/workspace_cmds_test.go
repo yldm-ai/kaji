@@ -43,7 +43,10 @@ func startCLIDaemonWith(t *testing.T, opts server.Options) cliDaemon {
 	t.Helper()
 	t.Setenv("KAJI_HOST", "")
 	t.Setenv("KAJI_HOME", "")
-	opts.HomeDir, opts.ListenAddr = t.TempDir(), "127.0.0.1:0"
+	if opts.HomeDir == "" {
+		opts.HomeDir = t.TempDir()
+	}
+	opts.ListenAddr = "127.0.0.1:0"
 	d, err := server.Start(opts)
 	if err != nil {
 		t.Fatal(err)
@@ -765,7 +768,7 @@ func TestCLIHostWaiting(t *testing.T) {
 	h := linkHost(t, d, remote, "Build Server")
 	addr := d.Addr()
 	runCLICapture(t, addr, "run", "--provider", "demo", "--cwd", t.TempDir(), "say hello")
-	runCLICapture(t, remote.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "please run shell check with permission")
+	runCLICapture(t, remote.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "please publish with permission")
 
 	type wait struct{ WorkspaceID, SessionID, Reason string }
 	type host struct {

@@ -1850,6 +1850,10 @@ explorerAttachChat:
   message: チャットに添付
 explorerCopyPath:
   message: 相対パスをコピー
+explorerCopyFullPath:
+  message: 絶対パスをコピー
+explorerCollapseFolders:
+  message: すべてのフォルダを折りたたむ
 explorerRename:
   message: 名前を変更…
 explorerRevealFinder:
@@ -1872,6 +1876,8 @@ chatFilesAttached:
   message: "{count, plural, other {# 件のファイルを添付しました}}"
 chatDropFilesHint:
   message: 画像やソースファイルがアクティブなセッションに添付されます
+studioLaunchFailed:
+  message: "Kaji Studio を開けません。インストールされているか確認してください。"
 navStudio:
   message: "CEO スタジオ"
 studioEndShift:
@@ -2745,6 +2751,10 @@ sidebarManageLabels:
   message: "ラベルを管理…"
 sidebarNested:
   message: "子ワークスペースを入れ子にする"
+sidebarCollapseProjects:
+  message: "すべてのプロジェクトを折りたたむ"
+sidebarExpandProjects:
+  message: "すべてのプロジェクトを展開"
 sidebarProjectHint:
   message: "プロジェクト別に表示しますか？"
 sidebarStatusApproval:
@@ -6064,6 +6074,12 @@ composerSessionLinkCopied:
 composerCopySessionLink:
   message: セッションのリンクをコピー
 
+sessionIdCopied:
+  message: セッションIDをコピーしました
+
+sessionIdCopy:
+  message: "セッションID {id} をコピー"
+
 composerSessionRefArchived:
   message: アーカイブ済み
 
@@ -9234,6 +9250,8 @@ phWorkFailedAt:
   message: "{work} が失敗"
 phWorkUnpushed:
   message: "未プッシュ"
+phWorkUnmerged:
+  message: "未マージ"
 phWorkUncommitted:
   message: "未コミット"
 phWorkModel:

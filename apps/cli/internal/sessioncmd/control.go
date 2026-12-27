@@ -26,7 +26,7 @@ func NewControlCmd() *cobra.Command {
 		Short: "Follow the sessions of all connected hosts from one control center",
 		Long:  "A control center is a daemon that follows the sessions and the machines of its connected hosts (kaji hub), keeps a register of the tasks given out, and reports to a webhook: what matters at once, and a digest from time to time. Make a daemon one with kaji daemon config set control_center.enabled true and control_center.webhook_url. Hosts need no configuration, and where work runs stays as it is.",
 	}
-	cmd.AddCommand(newControlStatusCmd(), newControlSessionsCmd(), newControlRegisterCmd(), newControlDigestCmd(), newControlTestCmd(), newControlLinkCmd())
+	cmd.AddCommand(newControlStatusCmd(), newControlSessionsCmd(), newControlRegisterCmd(), newControlDigestCmd(), newControlTestCmd(), newControlReceiveCmd(), newControlLinkCmd())
 	return cmd
 }
 
@@ -49,8 +49,8 @@ type controlStatus struct {
 func newControlStatusCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
-		Short: "Show the hosts and the registered tasks",
-		Long:  "Show the hosts, the sessions that wait for an answer and for how long, and the registered tasks as the control center knows them, and what else goes on at the hosts: agents that cannot be used, new work that waits for a host, swarms, cloud nodes and what they cost today, updates, errors in config.yaml and sign-ins that end. With --json the sessions of every host are listed too. An offline host is shown with its last known state.",
+		Short: "Show the hosts and the tasks",
+		Long:  "Show the hosts, the sessions that wait for an answer and for how long, the tasks registered with kaji control register and those of the task ledger (kaji tasks) that have not ended or ended within a day, and what else goes on at the hosts: agents that cannot be used, new work that waits for a host, swarms, cloud nodes and what they cost today, updates, errors in config.yaml and sign-ins that end. With --json the sessions of every host are listed too. An offline host is shown with its last known state.",
 		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			return withControlCenter(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -75,6 +75,7 @@ func newControlStatusCmd() *cobra.Command {
 						hosts = append(hosts, sum)
 					}
 					printControl(hosts, st.Tasks, st.NeedsInput)
+					printLedger(st.TaskLedger)
 					printHostDetails(hosts)
 					if len(kept) > 0 {
 						fmt.Println("\nFinished sessions that are kept:")
@@ -105,7 +106,7 @@ func newControlDigestCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "digest",
 		Short: "Show the digest as it would be sent now, or send it",
-		Long:  "Show the digest of the tasks, hosts, sessions, swarms and cloud nodes as it would be sent to the webhook now. With --send it is sent too; the periodic digest stays on its schedule, which control_center.digest_interval sets, and is left out when it would say nothing new.",
+		Long:  "Show the digest of the registered tasks, the task ledger (kaji tasks), hosts, sessions, swarms and cloud nodes as it would be sent to the webhook now. With --send it is sent too; the periodic digest stays on its schedule, which control_center.digest_interval sets, and is left out when it would say nothing new.",
 		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			return withControlCenter(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -115,6 +116,7 @@ func newControlDigestCmd() *cobra.Command {
 				}
 				cmdutil.PrintOutput(digest, func() {
 					printControl(digest.Hosts, digest.Tasks, digest.NeedsInput)
+					printLedger(digest.TaskLedger)
 					printHostDetails(digest.Hosts)
 					fmt.Println()
 					printSessionReports(digest.Sessions)
@@ -381,7 +383,7 @@ func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTa
 		fmt.Println()
 	}
 	if len(tasks) == 0 {
-		fmt.Println("No tasks are registered.")
+		fmt.Println("No tasks are registered under a key (kaji control register).")
 		return
 	}
 	rows = rows[:0]
@@ -396,6 +398,37 @@ func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTa
 		rows = append(rows, []string{t.Key, cmdutil.OrDash(cmdutil.OneLine(t.Title, 40)), controlState(t), cmdutil.OrDash(t.SessionID), cmdutil.OrDash(t.HostName), eta})
 	}
 	cmdutil.PrintTable([]string{"TASK", "TITLE", "STATE", "SESSION", "HOST", "ETA"}, rows)
+}
+
+// printLedger prints the tasks of all hosts, whether they are registered or not.
+func printLedger(l *protocol.ControlLedger) {
+	fmt.Println()
+	if l == nil {
+		fmt.Println("The task ledger is not part of this answer; kaji tasks list shows it.")
+		return
+	}
+	fmt.Println(ledgerLine(l))
+	if len(l.Tasks) > 0 {
+		printTasks(l.Tasks)
+	}
+	if n := l.Total - len(l.Tasks); n > 0 {
+		fmt.Printf("%d more tasks: kaji tasks list\n", n)
+	}
+	warnTaskHosts(l.Hosts)
+}
+
+// ledgerLine counts the tasks by status in the order of the lifecycle.
+func ledgerLine(l *protocol.ControlLedger) string {
+	if l.Total == 0 {
+		return "The task ledger has no tasks."
+	}
+	var counts []string
+	for _, s := range protocol.TaskStatuses {
+		if n := l.Counts[s]; n > 0 {
+			counts = append(counts, fmt.Sprintf("%d %s", n, s))
+		}
+	}
+	return fmt.Sprintf("Task ledger, %d in all: %s", l.Total, strings.Join(counts, ", "))
 }
 
 // printHostDetails lists what goes on at the hosts besides their sessions, as far as it is worth a look.

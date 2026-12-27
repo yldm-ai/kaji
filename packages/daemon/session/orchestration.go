@@ -54,6 +54,9 @@ type RuntimeTools struct {
 	Enabled func(providerID string, sessionOptIn bool) bool
 	// AskTimeout returns how long an ask_parent question waits for a reply; nil or a non-positive duration waits indefinitely.
 	AskTimeout func() time.Duration
+	// Reads reports which of the daemon's own tools only read, and ApprovesLowRisk whether auto_approve is on; without them nothing is approved by policy.
+	Reads           func(tool string) bool
+	ApprovesLowRisk func() bool
 }
 
 // DeliveryReceipt describes what happened to a message delivered to a session.
@@ -632,6 +635,8 @@ func daemonSourceAttr(src *protocol.SessionMessageSource) string {
 		return "lock"
 	case protocol.SessionMessageKindChecks:
 		return "change-request"
+	case protocol.SessionMessageKindPolicy:
+		return "policy"
 	}
 	return ""
 }

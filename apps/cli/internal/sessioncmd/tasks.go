@@ -101,11 +101,7 @@ func newTasksListCmd() *cobra.Command {
 				if n := res.Total - len(res.Tasks); n > 0 {
 					fmt.Fprintf(os.Stderr, "%d more tasks match; raise --limit or narrow the filters.\n", n)
 				}
-				for _, h := range res.Hosts {
-					if h.Error != "" || !h.Online {
-						fmt.Fprintf(os.Stderr, "Records of %s may be missing or out of date: %s\n", h.Name, cmp.Or(cmdutil.OneLine(h.Error, 200), "it is offline"))
-					}
-				}
+				warnTaskHosts(res.Hosts)
 				return nil
 			})
 		},
@@ -190,6 +186,15 @@ func newTasksCheckCmd(name, status, short string) *cobra.Command {
 	cmd.Flags().StringVar(&by, "by", "", "Who did the check (default: the calling session, else the user of this computer)")
 	cmd.Flags().StringVar(&note, "note", "", "What was checked or found")
 	return cmd
+}
+
+// warnTaskHosts names the hosts whose records may be missing.
+func warnTaskHosts(hosts []protocol.TaskHost) {
+	for _, h := range hosts {
+		if h.Error != "" || !h.Online {
+			fmt.Fprintf(os.Stderr, "Records of %s may be missing or out of date: %s\n", h.Name, cmp.Or(cmdutil.OneLine(h.Error, 200), "it is offline"))
+		}
+	}
 }
 
 func printTasks(tasks []protocol.TaskRecord) {

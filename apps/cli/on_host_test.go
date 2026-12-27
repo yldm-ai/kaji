@@ -26,7 +26,7 @@ func TestCLIAnswersSessionOnConnectedHost(t *testing.T) {
 		Waiting []struct{ SessionID, Reason, Command string }
 	}
 	for _, c := range []struct{ prompt, status, list, hint, want string }{
-		{"please run shell check with permission", "permission", "permit", "kaji permit allow ", "permission"},
+		{"please publish with permission", "permission", "permit", "kaji permit allow ", "permission"},
 		{"please ask a question", "question", "question", "kaji question answer ", "PostgreSQL"},
 		{"write a plan", "question", "question", "kaji question approve ", "Plan approved"},
 	} {
@@ -64,7 +64,7 @@ func TestCLIAnswersSessionOnConnectedHost(t *testing.T) {
 		}
 	}
 
-	runCLICapture(t, d.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "please run shell check with permission")
+	runCLICapture(t, d.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "please publish with permission")
 	if hosts := cliJSON[[]host](t, addr, "host", "waiting"); len(hosts[0].Waiting) != 1 || strings.Contains(hosts[0].Waiting[0].Command, "--on") {
 		t.Fatalf("host waiting for the daemon itself = %+v", hosts)
 	}
@@ -132,7 +132,7 @@ func TestCLISessionsOnConnectedHost(t *testing.T) {
 	if list := cliJSON[[]protocol.SessionSnapshot](t, addr, onBuildServer("ls", "--cwd", work)...); len(list) != 0 {
 		t.Fatalf("ls of another directory = %+v", list)
 	}
-	if res := cliJSON[sessioncmd.WaitResult](t, addr, onBuildServer("send", prefix, "please run shell check with permission")...); res.Status != "permission" {
+	if res := cliJSON[sessioncmd.WaitResult](t, addr, onBuildServer("send", prefix, "please publish with permission")...); res.Status != "permission" {
 		t.Fatalf("send = %+v", res)
 	}
 	runCLICapture(t, addr, onBuildServer("stop", prefix)...)
