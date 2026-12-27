@@ -1435,11 +1435,16 @@ func (h *HomeState) SetProvider(id string) {
 // ConfigChosen reports whether the user picked the new session's settings, so that they no longer follow the host's defaults.
 func (h *HomeState) ConfigChosen() bool { return h.configChosen }
 
-// SetModel picks the new session's model.
+// SetModel picks the new session's model, with the thinking level last used with it, or leaves the choice to the agent with "". That also forgets the model last used, which would come back with the next session.
 func (h *HomeState) SetModel(id string) {
 	h.configChosen = true
+	provider := h.Config.GetUntracked().Provider
+	if id == "" && provider != "" {
+		h.app.Chat.changePreferences(protocol.SessionPreferenceChange{Provider: provider, Model: &id})
+	}
+	thinking := h.app.Chat.Preferences.GetUntracked().ProviderPreferences[provider].ThinkingByModel[id]
 	h.Config.Update(func(c protocol.SessionConfig) protocol.SessionConfig {
-		c.Model = id
+		c.Model, c.ThinkingOption = id, thinking
 		return c
 	})
 }
