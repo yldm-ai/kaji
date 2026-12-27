@@ -9031,11 +9031,11 @@ phoneNewConversation:
 phControlAll:
   message: "すべて"
 phControlWaiting:
-  message: "あなた待ち"
+  message: "入力待ち"
 phControlRunning:
   message: "実行中"
-phControlNew:
-  message: "新着"
+phControlFinished:
+  message: "完了"
 phControlFailed:
   message: "失敗"
 phControlSnoozed:

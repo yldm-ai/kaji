@@ -5514,7 +5514,7 @@ const (
 	textPhControlAll
 	textPhControlWaiting
 	textPhControlRunning
-	textPhControlNew
+	textPhControlFinished
 	textPhControlFailed
 	textPhControlSnoozed
 	textPhControlDone
@@ -9705,7 +9705,7 @@ var keyOfText = [numTexts]string{
 	"phControlAll",
 	"phControlWaiting",
 	"phControlRunning",
-	"phControlNew",
+	"phControlFinished",
 	"phControlFailed",
 	"phControlSnoozed",
 	"phControlDone",
@@ -13892,9 +13892,9 @@ This host is no longer here
 It was removed, or the current host no longer links to it.
 New conversation
 All
-Needs you
+Needs input
 Running
-New
+Done
 Failed
 Snoozed
 Done
@@ -18081,9 +18081,9 @@ https:// または http:// で始まるアドレスを入力してください
 削除されたか、現在のホストからのリンクがなくなりました。
 新しい会話
 すべて
-あなた待ち
+入力待ち
 実行中
-新着
+完了
 失敗
 延期中
 完了
@@ -22270,9 +22270,9 @@ Kaji 运行时，会话需要你就会在此设备上通知。
 它已被移除，或当前主机不再连接它。
 新对话
 全部
-等你
+等待输入
 进行中
-新结果
+已完成
 失败
 已延后
 完成
@@ -85119,7 +85119,7 @@ func PhControlAll(cx *core.Scope) string { return textFor(cx, textPhControlAll) 
 // PhControlAll is the package's PhControlAll in the language of msgs.
 func (msgs Messages) PhControlAll() string { return msgs.text(textPhControlAll) }
 
-// PhControlWaiting says "Needs you"
+// PhControlWaiting says "Needs input"
 // in the language the app shows under cx.
 func PhControlWaiting(cx *core.Scope) string { return textFor(cx, textPhControlWaiting) }
 
@@ -85133,12 +85133,12 @@ func PhControlRunning(cx *core.Scope) string { return textFor(cx, textPhControlR
 // PhControlRunning is the package's PhControlRunning in the language of msgs.
 func (msgs Messages) PhControlRunning() string { return msgs.text(textPhControlRunning) }
 
-// PhControlNew says "New"
+// PhControlFinished says "Done"
 // in the language the app shows under cx.
-func PhControlNew(cx *core.Scope) string { return textFor(cx, textPhControlNew) }
+func PhControlFinished(cx *core.Scope) string { return textFor(cx, textPhControlFinished) }
 
-// PhControlNew is the package's PhControlNew in the language of msgs.
-func (msgs Messages) PhControlNew() string { return msgs.text(textPhControlNew) }
+// PhControlFinished is the package's PhControlFinished in the language of msgs.
+func (msgs Messages) PhControlFinished() string { return msgs.text(textPhControlFinished) }
 
 // PhControlFailed says "Failed"
 // in the language the app shows under cx.
