@@ -133,6 +133,8 @@ type TimelineItem struct {
 	Retry *TurnRetry `json:"retry,omitempty"`
 	// RemoteStop details a notification row about a subagent on another host that is to stop.
 	RemoteStop *RemoteStop `json:"remoteStop,omitempty"`
+	// RemoteRuns takes the place of RemoteStop when the subagent goes on for a reason that apps from before this field do not know. They show Text.
+	RemoteRuns *RemoteStop `json:"remoteRuns,omitempty"`
 	Severity   string      `json:"severity,omitempty"` // "info" | "warning" | "error"
 	// Handover details a TimelineModelBackup row.
 	Handover *ModelHandover `json:"handover,omitempty"`

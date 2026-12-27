@@ -9,10 +9,10 @@ Without git every question about a repository simply failed, and Kaji took that 
 ## Decision
 
 - The daemon starts git through `gitbin.Command`, which fails with one clear error before anything runs when the computer has none. On macOS `/usr/bin/git` counts only when `xcode-select -p`, which opens nothing, names tools that hold a git.
-- `CheckoutStatus.gitMissing` says that nobody can tell whether the folder is a repository. It is a fact of the computer the daemon runs on, so the text names that computer.
+- `CheckoutStatus.gitMissing` says that nobody can tell whether the folder is a repository. It is a fact of the computer the daemon runs on, so the text names that computer. It is also said of a repository that was known before git was removed, and `kaji checkout` says it in place of "not a git repository".
 - The Git and Changes panes, on the desktop and the phone, then hold that sentence and one button to git's own installation page. On Home it stands in the place of the worktree switch.
 - The app looks again when a workspace or project is opened and when the user comes back to the window. There is no timer.
-- A status request corrects the project of its folder: it becomes a repository, or stops being one, with its default branch and remote. A daemon without git changes nothing.
+- A status request corrects the project of its folder: it becomes a repository, with its default branch and remote, once it has a commit. It does not stop being one when its `.git` goes away. A daemon without git changes nothing.
 
 ## Alternatives considered
 
@@ -25,5 +25,5 @@ Without git every question about a repository simply failed, and Kaji took that 
 
 ## Verification
 
-- `TestGitIsFoundOnceItIsInstalled`, `TestAppleGitNeedsTheDeveloperTools` in `packages/daemon/gitbin`, `TestProjectBecomesARepository` in the server.
+- `TestGitIsFoundOnceItIsInstalled`, `TestAppleGitNeedsTheDeveloperTools` in `packages/daemon/gitbin`, `TestStatusSaysThatGitWasRemoved` in `packages/daemon/git`, `TestNotARepoSaysWhenGitIsMissing` in the CLI, `TestProjectBecomesARepository` in the server.
 - The scenario `TestKajiMissingGit`.

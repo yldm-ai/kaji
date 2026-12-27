@@ -64,8 +64,8 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 	if row.Item.Retry != nil {
 		return turnRetryNotice(cx, app, row)
 	}
-	if row.Item.RemoteStop != nil {
-		return remoteStopRow(cx, *row.Item.RemoteStop)
+	if s := row.Item.SubagentStop(); s != nil {
+		return remoteStopRow(cx, *s)
 	}
 	if row.Item.Handover != nil {
 		return modelHandoverRow(cx, app, row.Item)

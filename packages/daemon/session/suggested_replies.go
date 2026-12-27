@@ -9,6 +9,7 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -126,9 +127,16 @@ func lastExchange(rows []protocol.TimelineRow) (prompt string, reply *protocol.T
 // lastRunes is the end of s, with a mark in place of what is left out.
 func lastRunes(s string, limit int) string {
 	s = strings.TrimSpace(s)
-	r := []rune(s)
-	if len(r) <= limit {
+	if len(s) <= limit {
 		return s
 	}
-	return "…" + string(r[len(r)-limit:])
+	idx := len(s)
+	for count := 0; idx > 0 && count < limit; count++ {
+		_, size := utf8.DecodeLastRuneInString(s[:idx])
+		idx -= size
+	}
+	if idx == 0 {
+		return s
+	}
+	return "…" + s[idx:]
 }

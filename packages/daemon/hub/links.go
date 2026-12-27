@@ -762,7 +762,7 @@ func (m *LinkManager) Dial(ctx context.Context, ref string) (*client.Client, pro
 func (m *LinkManager) dial(ctx context.Context, ref string) (cli *client.Client, h protocol.ConnectedHost, again bool, err error) {
 	h, ok := m.Resolve(ref)
 	if !ok {
-		return nil, h, false, fmt.Errorf("connected host %q not found", ref)
+		return nil, h, false, fmt.Errorf("connected host %q %w", ref, protocol.ErrHostNotFound)
 	}
 	m.mu.Lock()
 	l, opened := m.links[h.ID], false
@@ -796,14 +796,14 @@ func (m *LinkManager) dial(ctx context.Context, ref string) (cli *client.Client,
 func (m *LinkManager) Client(ref string) (*client.Client, protocol.ConnectedHost, error) {
 	h, ok := m.Resolve(ref)
 	if !ok {
-		return nil, protocol.ConnectedHost{}, fmt.Errorf("connected host %q not found", ref)
+		return nil, protocol.ConnectedHost{}, fmt.Errorf("connected host %q %w", ref, protocol.ErrHostNotFound)
 	}
 	m.mu.Lock()
 	l := m.links[h.ID]
 	m.mu.Unlock()
 	if l == nil {
 		if h.Disabled {
-			return nil, h, fmt.Errorf("%w: %s is disabled", ErrHostNotConnected, h.Name)
+			return nil, h, fmt.Errorf("%w: %s %w", ErrHostNotConnected, h.Name, protocol.ErrHostDisabled)
 		}
 		return nil, h, fmt.Errorf("%w: %s", ErrHostNotConnected, h.Name)
 	}

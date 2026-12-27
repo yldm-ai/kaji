@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -44,6 +45,7 @@ func BuildBotSystemPrompt(bot protocol.Bot, snap protocol.BotMemorySnapshot) str
 	}
 	if mem != "" {
 		b.WriteString("## Bot Memory (MEMORY.md)\n")
+		b.WriteString(notesCountFrom(mem))
 		b.WriteString(mem)
 		b.WriteString("\n\n")
 	}
@@ -52,7 +54,13 @@ func BuildBotSystemPrompt(bot protocol.Bot, snap protocol.BotMemorySnapshot) str
 		for i := range snap.Topics {
 			b.WriteString("- memory/")
 			b.WriteString(snap.Topics[i].Slug)
-			b.WriteString(".md\n")
+			b.WriteString(".md")
+			if at := snap.Topics[i].UpdatedAt; !at.IsZero() {
+				b.WriteString(" (written ")
+				b.WriteString(at.Local().Format(time.DateOnly))
+				b.WriteString(")")
+			}
+			b.WriteString("\n")
 		}
 		b.WriteString("\n")
 	}
@@ -472,6 +480,7 @@ func BuildBotGroupSystemPrompt(g protocol.BotGroup, self protocol.Bot, members [
 
 	if mem != "" {
 		b.WriteString("\n### Shared Group Memory (SHARED_MEMORY.md)\n")
+		b.WriteString(notesCountFrom(mem))
 		b.WriteString(mem)
 		b.WriteByte('\n')
 	}
