@@ -46,6 +46,7 @@ func NewBotCmd() *cobra.Command {
 		newBotConnectorCmd(),
 		newBotChatsCmd(),
 		newBotWriteCmd(),
+		newBotChatSetCmd(),
 		newBotImportCmd(),
 	)
 	return cmd

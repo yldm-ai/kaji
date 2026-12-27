@@ -603,6 +603,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgBotConnectorDeleteReq:    reqAutomation,
 	protocol.MsgBotChatListReq:           reqAutomation,
 	protocol.MsgBotChatSendReq:           reqAutomation,
+	protocol.MsgBotChatSetReq:            reqAccessManage,
 	protocol.MsgBotImportScanReq:         reqWorkspaceRead,
 	protocol.MsgBotImportApplyReq:        reqWorkspaceManage,
 

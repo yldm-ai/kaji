@@ -211,7 +211,7 @@ func TestDingTalkFiles(t *testing.T) {
 
 func TestSaveChatFile(t *testing.T) {
 	dir := t.TempDir()
-	first, err := saveChatFile(dir, chatapp.File{Name: "photo"}, []byte(pngData))
+	first, err := saveChatFile(dir, "", chatapp.File{Name: "photo"}, []byte(pngData))
 	if err != nil || first.Name != "photo.png" || first.MimeType != "image/png" {
 		t.Fatalf("saved = %+v, %v", first, err)
 	}
@@ -219,7 +219,7 @@ func TestSaveChatFile(t *testing.T) {
 	if err := os.Chtimes(filepath.Join(dir, first.Path), old, old); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := saveChatFile(dir, chatapp.File{Name: strings.Repeat("long", 60) + ".txt"}, []byte("words")); err != nil {
+	if _, err := saveChatFile(dir, "", chatapp.File{Name: strings.Repeat("long", 60) + ".txt"}, []byte("words")); err != nil {
 		t.Fatal(err)
 	}
 	if entries, err := os.ReadDir(filepath.Join(dir, chatInbox)); err != nil || len(entries) != 1 || len(entries[0].Name()) > 120 {

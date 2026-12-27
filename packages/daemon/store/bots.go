@@ -1112,6 +1112,9 @@ type BotChatSettings struct {
 	// Model is the model that somebody chose in the chat, while the bot has the provider and model of ModelInsteadOf.
 	Model          string `json:"model,omitempty"`
 	ModelInsteadOf string `json:"modelInsteadOf,omitempty"`
+	// ProjectID and Prompt are those of protocol.BotChat.
+	ProjectID string `json:"projectId,omitempty"`
+	Prompt    string `json:"prompt,omitempty"`
 }
 
 // SaveBotChat notes who wrote in a chat last. Its settings stay as they are.

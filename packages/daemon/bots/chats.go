@@ -373,8 +373,13 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 				done()
 				return
 			}
+			setup, err := s.chatSetup(home, b)
+			if err != nil {
+				done()
+				return
+			}
 			var problem string
-			if text, files, problem = s.readChatFiles(run.ctx, connID, b.Dir, m); problem != "" {
+			if text, files, problem = s.readChatFiles(run.ctx, connID, setup, m); problem != "" {
 				say(problem)
 			}
 			if text == "" && len(files) == 0 {
@@ -682,10 +687,10 @@ func (s *Service) answerChat(ev session.TurnSettled) {
 	}
 	var files []string
 	if !ev.Canceled && !ev.Failed {
-		text, files = chatUploads(ev.Session.Cwd, text)
+		text, files = chatUploads(ev.Session.Cwd, chatFolder(ev.Session), text)
 	}
 	if s.deps.RedactOutput != nil {
-		text = s.deps.RedactOutput(ev.Session.WorkspaceID, text)
+		text = s.deps.RedactOutput(s.secretsOf(ev.Session), text)
 	}
 	if ref == due {
 		_, _ = s.deps.Sessions.Update(protocol.UpdateSessionRequest{SessionID: ev.Session.ID, Labels: map[string]string{chatDueLabel: ""}})
@@ -698,7 +703,7 @@ func (s *Service) answerChat(ev session.TurnSettled) {
 		if text != "" {
 			s.sendChat(run, connID, to, text)
 		}
-		s.sendChatFiles(run, connID, to, ev.Session.WorkspaceID, ev.Session.Cwd, files)
+		s.sendChatFiles(run, connID, to, ev.Session, files)
 	}
 }
 

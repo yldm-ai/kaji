@@ -112,6 +112,8 @@ const (
 	MsgBotChatListResp           = "bot.chat.list.response"
 	MsgBotChatSendReq            = "bot.chat.send.request"
 	MsgBotChatSendResp           = "bot.chat.send.response"
+	MsgBotChatSetReq             = "bot.chat.set.request"
+	MsgBotChatSetResp            = "bot.chat.set.response"
 
 	MsgBotImportScanReq   = "bot.import.scan.request"
 	MsgBotImportScanResp  = "bot.import.scan.response"
@@ -824,6 +826,19 @@ type BotChat struct {
 	Group bool   `json:"group,omitempty"`
 	// Problem says why nothing can be sent there now: one of the BotConnectorProblem values.
 	Problem string `json:"problem,omitempty"`
+	// ProjectID is the project in whose folder the bot answers there, and Prompt what the owner tells it for this chat only.
+	ProjectID string `json:"projectId,omitempty"`
+	Prompt    string `json:"prompt,omitempty"`
+}
+
+// MaxBotChatPrompt is how many characters BotChat.Prompt may have.
+const MaxBotChatPrompt = 8000
+
+// BotChatSetRequest replaces what the owner set for a chat. The daemon answers with the BotChat. It needs a daemon with ServerFeatures.BotChatSettings.
+type BotChatSetRequest struct {
+	Address   string `json:"address"`
+	ProjectID string `json:"projectId,omitempty"`
+	Prompt    string `json:"prompt,omitempty"`
 }
 
 // MaxBotChatFileBytes is how much all files of a BotChatSendRequest may hold together.

@@ -3,11 +3,13 @@
 package automationcmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -16,7 +18,10 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-var errBotChatsNeedUpdate = errors.New("writing to chats needs a newer daemon; update it first")
+var (
+	errBotChatsNeedUpdate   = errors.New("writing to chats needs a newer daemon; update it first")
+	errBotChatSetNeedUpdate = errors.New("a project and instructions for a chat need a newer daemon; update it first")
+)
 
 func newBotChatsCmd() *cobra.Command {
 	return &cobra.Command{
@@ -32,6 +37,16 @@ func newBotChatsCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
+				names := map[string]string{}
+				if slices.ContainsFunc(list, func(c protocol.BotChat) bool { return c.ProjectID != "" }) {
+					projects, err := cl.ListProjects(ctx)
+					if err != nil {
+						return err
+					}
+					for _, p := range projects {
+						names[p.ID] = p.Name
+					}
+				}
 				cmdutil.PrintOutput(list, func() {
 					if len(list) == 0 {
 						fmt.Println("No chats yet. A chat is listed once somebody whom the bot answers has written there.")
@@ -43,14 +58,86 @@ func newBotChatsCmd() *cobra.Command {
 						if c.Problem != "" {
 							state = "not connected"
 						}
-						rows[i] = []string{c.Address, c.BotName, string(c.Kind), c.Name, state}
+						rows[i] = []string{c.Address, c.BotName, string(c.Kind), c.Name, cmp.Or(names[c.ProjectID], c.ProjectID, "-"), state}
 					}
-					cmdutil.PrintTable([]string{"CHAT", "BOT", "SERVICE", "NAME", "STATE"}, rows)
+					cmdutil.PrintTable([]string{"CHAT", "BOT", "SERVICE", "NAME", "PROJECT", "STATE"}, rows)
 				})
 				return nil
 			})
 		},
 	}
+}
+
+func newBotChatSetCmd() *cobra.Command {
+	var project, prompt string
+	c := &cobra.Command{
+		Use:   "chat-set <chat>",
+		Short: "Tie a chat to a project, or give its bot instructions for this chat only (see kaji bot chats)",
+		Long:  "Tie a chat to a project, or give its bot instructions for this chat only. The bot then answers there in the folder of the project. What is not given stays as it is, and an empty value removes it. The next message in the chat begins a new conversation.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !cmd.Flags().Changed("project") && !cmd.Flags().Changed("prompt") {
+				return errors.New("give a --project, a --prompt or both")
+			}
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				if !cl.ServerInfo().Features.BotChatSettings {
+					return errBotChatSetNeedUpdate
+				}
+				list, err := cl.ListBotChats(ctx, "")
+				if err != nil {
+					return err
+				}
+				i := slices.IndexFunc(list, func(c protocol.BotChat) bool { return c.Address == args[0] })
+				if i < 0 {
+					return fmt.Errorf("chat not found: %s", args[0])
+				}
+				req := protocol.BotChatSetRequest{Address: args[0], ProjectID: list[i].ProjectID, Prompt: list[i].Prompt}
+				if cmd.Flags().Changed("prompt") {
+					req.Prompt = prompt
+				}
+				if cmd.Flags().Changed("project") {
+					if req.ProjectID, err = chatProjectID(ctx, cl, project); err != nil {
+						return err
+					}
+				}
+				saved, err := cl.SetBotChat(ctx, req)
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(saved, func() { fmt.Println("Saved.") })
+				return nil
+			})
+		},
+	}
+	c.Flags().StringVar(&project, "project", "", "Project ID, name or path")
+	c.Flags().StringVar(&prompt, "prompt", "", "Instructions for this chat")
+	return c
+}
+
+func chatProjectID(ctx context.Context, cl *client.Client, name string) (string, error) {
+	if name == "" {
+		return "", nil
+	}
+	list, err := cl.ListProjects(ctx)
+	if err != nil {
+		return "", err
+	}
+	found := ""
+	for _, p := range list {
+		if p.ID == name || p.Path == name {
+			return p.ID, nil
+		}
+		if strings.EqualFold(p.Name, name) {
+			if found != "" {
+				return "", fmt.Errorf("several projects are called %s: give the ID or path", name)
+			}
+			found = p.ID
+		}
+	}
+	if found == "" {
+		return "", fmt.Errorf("project not found: %s", name)
+	}
+	return found, nil
 }
 
 func newBotWriteCmd() *cobra.Command {

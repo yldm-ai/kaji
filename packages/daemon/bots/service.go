@@ -874,8 +874,12 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 		return protocol.BotChatResponse{}, err
 	}
 	sysPrompt := BuildBotSystemPrompt(b, snap)
+	setup := chatSetup{dir: b.Dir}
 	if outside != nil {
-		sysPrompt += "\n\n" + chatFilesPrompt(outside.service)
+		if setup, err = s.chatSetup(outside.chat, b); err != nil {
+			return protocol.BotChatResponse{}, err
+		}
+		sysPrompt += "\n\n" + chatFilesPrompt(outside.service, setup.folder()) + setup.instructions()
 	}
 	work, err := s.workContext(b, req)
 	if err != nil {
@@ -925,12 +929,13 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 	if outside != nil {
 		model = s.chatModel(outside.chat, b)
 		existing, ok := s.chatSession(outside.conversation, func(a protocol.SessionSnapshot) bool {
-			return a.Provider == b.Provider && a.Model == model && a.Mode == wantMode
+			return a.Provider == b.Provider && a.Model == model && a.Mode == wantMode && a.Labels[chatSetupLabel] == setup.mark
 		})
 		if ok {
 			sent, err := s.askSession(existing.ID, turnPrompt, outside)
 			return protocol.BotChatResponse{Bot: b, Session: sent}, err
 		}
+		s.endChat(outside.conversation)
 	}
 
 	if !reused {
@@ -950,11 +955,12 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 		if outside != nil {
 			labels[chatLabel], labels[chatPastLabel] = outside.conversation, outside.conversation
 			labels[chatTopicLabel] = outside.topic
+			setup.label(labels)
 			// Only a message sent to a session can have the ID that its answer is found by.
 			firstPrompt = ""
 		}
 		created, createErr := s.deps.Sessions.Create(protocol.CreateSessionRequest{
-			Cwd: b.Dir,
+			Cwd: setup.dir,
 			Config: protocol.SessionConfig{
 				Provider:        b.Provider,
 				Model:           model,

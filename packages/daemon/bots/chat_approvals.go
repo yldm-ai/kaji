@@ -85,7 +85,7 @@ func (s *Service) askInChat(a protocol.SessionSnapshot, first bool) {
 	s.chats.asks[a.ID] = ask
 	s.chats.mu.Unlock()
 	if s.deps.RedactOutput != nil {
-		text = s.deps.RedactOutput(a.WorkspaceID, text)
+		text = s.deps.RedactOutput(s.secretsOf(a), text)
 	}
 	s.sendChat(run, connID, to, text)
 }
@@ -343,7 +343,7 @@ func (s *Service) decideInChat(conn protocol.BotConnector, from chatapp.Person, 
 func (s *Service) noteDecision(sessionID string, a protocol.ChatAnswer) {
 	if s.deps.RedactOutput != nil {
 		if snap, ok := s.deps.Sessions.Get(sessionID); ok {
-			a.Answer = s.deps.RedactOutput(snap.WorkspaceID, a.Answer)
+			a.Answer = s.deps.RedactOutput(s.secretsOf(snap), a.Answer)
 		}
 	}
 	if err := s.deps.Sessions.Note(sessionID, protocol.TimelineItem{Severity: "info", Text: a.Text(), ChatAnswer: &a}); err != nil {
