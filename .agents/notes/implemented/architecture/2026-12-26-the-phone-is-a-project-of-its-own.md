@@ -16,7 +16,7 @@ The Go module now builds three NSGo projects. Kaji Desktop (`apps/kaji`) opens t
 - **The phone has no IDE tools.** Terminal, scripts, environment and secrets, design, browser profiles and developer tools, and every way to change a file by hand are on the desktop only. `phonePanes` in `internal/ui/phone/navigation/stack.go` lists the tools a phone has, and `HasPane` is the only question to ask. Whatever opens another tool on a phone shows the conversation of its workspace.
 - **Files are read-only on a phone.** It can read, search, attach and save them. Changes to files come from a session.
 - **The root chooses how a screen opens.** The mobile root supplies `screens.PageLook` for pages and `forms.Sheets` for dialogs. Tablets keep the shared dialogs. A change of width can resize a page without changing which app owns it.
-- **Desktop and Mobile have the same ID and version**, since they replace one app. A test compares them.
+- **Desktop and Mobile have the same version, but not the same ID.** They are released together, and a test compares their versions. The phone is `ai.yldm.kaji` in the App Store, as the other apps of its owner are. The desktop keeps `dev.yldm.kaji`, since installed copies refuse an update of another ID. The test expects both IDs by name, because neither can change once people have the app.
 - **iOS is the only target.** The phone's app has no web page: a daemon serves one page, the desktop's, to every browser. Android is not built or checked for now. Its settings in `mobile/nsgo.yaml` and the shared code stay, so building it again takes one target.
 
 ## Alternatives considered

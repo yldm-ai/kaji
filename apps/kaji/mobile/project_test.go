@@ -6,13 +6,13 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"reflect"
+	"slices"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
 )
 
-// The phone's app and the desktop's are one app to the stores, the links and the user, although NSGo builds each from a project of its own.
+// The phone's app and the desktop's are one app to the links and the user, although NSGo builds each from a project of its own, and each keeps the ID it is installed or in the store with.
 func TestProjectMatchesTheDesktop(t *testing.T) {
 	read := func(path string) (project struct {
 		Name, ID, Version string
@@ -27,7 +27,11 @@ func TestProjectMatchesTheDesktop(t *testing.T) {
 		}
 		return project
 	}
-	if phone, desktop := read("nsgo.yaml"), read("../nsgo.yaml"); desktop.Version == "" || !reflect.DeepEqual(phone, desktop) {
+	phone, desktop := read("nsgo.yaml"), read("../nsgo.yaml")
+	if phone.ID != "ai.yldm.kaji" || desktop.ID != "dev.yldm.kaji" {
+		t.Errorf("the phone's ID is %s and the desktop's %s, which their updates cannot follow", phone.ID, desktop.ID)
+	}
+	if desktop.Version == "" || phone.Version != desktop.Version || phone.Name != desktop.Name || !slices.Equal(phone.URLSchemes, []string{"kaji"}) || !slices.Contains(desktop.URLSchemes, "kaji") {
 		t.Errorf("mobile/nsgo.yaml has %+v, nsgo.yaml %+v", phone, desktop)
 	}
 

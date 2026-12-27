@@ -1,6 +1,7 @@
 name: Kaji
-id: dev.yldm.kaji
-# The version of ../nsgo.yaml, which a test compares: the two are one app on different devices.
+# The App Store has it under this ID, which can never change. The desktop keeps dev.yldm.kaji, as its installed copies take no update of another ID.
+id: ai.yldm.kaji
+# The version of ../nsgo.yaml, which a test compares: the two are released together.
 version: 0.2.0.0
 
 # iOS rounds Icon.png itself and shows transparent corners black, so it is full bleed (../assets/wings/ice-ios.svg). Android's layers come from ice-android.svg and ice-android-mono.svg.
@@ -25,7 +26,8 @@ i18n:
   source: en
   coverage: off
 
-url_schemes: [kaji, paseo]
+# Links of the older paseo:// form are understood when they are pasted. The scheme itself belongs to an app of the App Store.
+url_schemes: [kaji]
 
 apple:
   info:
@@ -40,7 +42,7 @@ apple:
   # Links, text, screenshots and files shared from other apps open the share sheet (../internal/ui/modals/share_target.go).
   share_types: [public.plain-text, public.url, public.image, public.movie, public.data]
 
-# The iPhone and Android Home Screen widget and the Live Activity (../internal/state/live_*.go). An iOS device build needs the app group group.dev.yldm.kaji and a profile for dev.yldm.kaji.widgets.
+# The iPhone and Android Home Screen widget and the Live Activity (../internal/state/live_*.go). An iOS device build needs the app group group.ai.yldm.kaji and a profile for ai.yldm.kaji.widgets.
 widgets:
   - kind: sessions
     platforms: [ios, android]
