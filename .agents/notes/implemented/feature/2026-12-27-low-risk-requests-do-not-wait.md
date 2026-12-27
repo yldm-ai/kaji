@@ -8,7 +8,7 @@ A manager agent behind the control center had to look into sessions to find out 
 
 ## Decision
 
-- **Low-risk requests are approved by the host before anybody is asked** (`Manager.approvesLowRisk`): reading files that are no credentials, commands that only look, `git fetch` and `git ls-remote` from a configured remote, the reading subcommands of `gh`, the project's own tests and linters, and the tools of Kaji's own server that only read.
+- **Low-risk requests are approved by the host before anybody is asked** (`Manager.approvesLowRisk`): reading files that are no credentials, commands that only look, in another folder with `git -C` too, `git fetch` and `git ls-remote` from a configured remote, the reading subcommands of `gh`, the project's own tests and linters, and the tools of Kaji's own server that only read.
 - **Only for sessions that were given their work** (`SessionDispatched`), as with [routine asks](2026-12-27-routine-asks-are-answered-by-policy.md). Whoever starts a session in the app sits in front of it and has chosen to be asked.
 - **`auto_approve` in `config.yaml` is on unless it is `off`**, on each host. No client can change it, since it loosens a protection.
 - **It is a list of what may run, judged by the shell parser of the auto mode.** A script passes only when every command in it does. Expansions, redirections into files, environment assignments, unknown programs and unknown options wait for an answer.
@@ -16,7 +16,7 @@ A manager agent behind the control center had to look into sessions to find out 
 - **Tests run only in the folder of the session and not in the plan mode**, because they run code.
 - **Everything else is pushed at once with all of it.** `needs[].request` has the tool, the command, the input and the folder, or the form with its options, or the plan. `needs[].commands` has the command lines that answer it from the computer whose webhook sent the event, with `--on` for another host.
 - **Texts are cut at 8,000 characters and input at 32 kB**, and `shortened` says so. Known secrets are masked as in every event.
-- **The details are only in events**, not in the digest, the reports and the pages, which can be open to a network.
+- **The details are only in events.** The digest has one line for each request, see [waiting sessions get their answers](../bug-fix/2026-12-27-waiting-sessions-get-their-answers.md). The pages, which can be open to a network, leave requests out.
 - **A severe shortage is sent at once** when `pressure_after` is not set, and once until it has been over for five minutes. A session that came to a stop is sent at once too, except in the 15 seconds after its daemon started.
 
 ## Alternatives considered

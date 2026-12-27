@@ -40,7 +40,7 @@ func (s *AppState) ListSecrets(scope protocol.SecretScope, scopeID string, done 
 
 // SaveSecret adds a secret or replaces its value, warns when the value is short, refreshes the selected workspace's secret names and calls done on success.
 func (s *AppState) SaveSecret(req protocol.SecretSetRequest, done func()) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}
@@ -66,7 +66,7 @@ func (s *AppState) SaveSecret(req protocol.SecretSetRequest, done func()) {
 
 // DeleteSecret removes a secret, refreshes the selected workspace's secret names and calls done on success.
 func (s *AppState) DeleteSecret(scope protocol.SecretScope, scopeID, name string, done func()) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}

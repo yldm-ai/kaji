@@ -95,6 +95,21 @@ func (s *AppState) applyCreationUpdate(snap protocol.CreationSnapshot) {
 	s.WorkspaceCreation.Set(&snap)
 }
 
+// userPlace is where the user is: the page and, in a workspace, its conversation.
+type userPlace struct {
+	nav                NavSection
+	workspace, session string
+}
+
+func (s *AppState) place() userPlace {
+	return userPlace{nav: s.ActiveNav.GetUntracked(), workspace: s.SelectedWorkspaceID.GetUntracked(), session: s.SelectedSessionID.GetUntracked()}
+}
+
+// leaves reports whether the user went from place from to p. A conversation that shows where there was none came by itself.
+func (p userPlace) leaves(from userPlace) bool {
+	return p.nav != from.nav || p.workspace != from.workspace || from.session != "" && p.session != "" && p.session != from.session
+}
+
 // finishWorkspaceCreation clears the in-flight creation if it is still the one keyed by key.
 func (s *AppState) finishWorkspaceCreation(key string) {
 	if cur := s.WorkspaceCreation.GetUntracked(); cur != nil && cur.IdempotencyKey == key {
