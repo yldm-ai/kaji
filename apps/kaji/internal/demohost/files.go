@@ -1,10 +1,13 @@
 package demohost
 
 import (
+	"encoding/json"
 	"path"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
