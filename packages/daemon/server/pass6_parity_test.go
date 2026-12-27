@@ -163,10 +163,10 @@ func TestPass6ServerFastCodecsFieldByFieldParity(t *testing.T) {
 		}
 	})
 
-	t.Run("FetchTimelineResponse_All13Fields", func(t *testing.T) {
+	t.Run("FetchTimelineResponse_All14Fields", func(t *testing.T) {
 		ft := reflect.TypeFor[protocol.FetchTimelineResponse]()
-		if ft.NumField() != 13 {
-			t.Fatalf("expected 13 fields, got %d", ft.NumField())
+		if ft.NumField() != 14 {
+			t.Fatalf("expected 14 fields, got %d", ft.NumField())
 		}
 		for i := 0; i < ft.NumField(); i++ {
 			f := ft.Field(i)
