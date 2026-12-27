@@ -41,6 +41,7 @@ func (c *ClaudeProvider) ReadSessionHistory(ctx context.Context, providerSession
 
 var (
 	claudeMessageKeyBytes = []byte(`"message"`)
+	claudeCompactBytes    = []byte(`"compact_boundary"`)
 	unicodeEscapeBytes    = []byte(`\u`)
 )
 
@@ -63,6 +64,7 @@ type claudeHistoryMessage struct {
 
 type claudeHistoryRow struct {
 	Type             string                `json:"type"`
+	Subtype          string                `json:"subtype"`
 	IsMeta           bool                  `json:"isMeta"`
 	IsSidechain      bool                  `json:"isSidechain"`
 	IsCompactSummary bool                  `json:"isCompactSummary"`
@@ -140,6 +142,21 @@ func extractCodexMessageContentRaw(raw json.RawMessage) string {
 	return ""
 }
 
+// claudeCompaction is the line a compaction leaves in the conversation, read from the compact_boundary row that Claude Code wrote about it.
+func claudeCompaction(row []byte) protocol.TimelineItem {
+	var ev map[string]any
+	_ = json.Unmarshal(row, &ev)
+	d := readClaudeCompactBoundary(ev)
+	meta, _ := ev["compactMetadata"].(map[string]any)
+	if firstString(meta, "trigger") == "auto" {
+		d.Trigger = protocol.CompactionAuto
+	}
+	if ms, ok := finiteNumber(meta["durationMs"]); ok && ms > 0 {
+		d.DurationMs = int64(ms)
+	}
+	return protocol.TimelineItem{Type: protocol.TimelineCompaction, Compaction: d}
+}
+
 func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -156,18 +173,30 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 		if len(line) == 0 {
 			continue
 		}
-		if !bytes.Contains(line, claudeMessageKeyBytes) && !bytes.Contains(line, unicodeEscapeBytes) {
+		if !bytes.Contains(line, claudeMessageKeyBytes) && !bytes.Contains(line, claudeCompactBytes) && !bytes.Contains(line, unicodeEscapeBytes) {
 			continue
 		}
 		var row claudeHistoryRow
 		if json.Unmarshal(line, &row) != nil {
 			continue
 		}
+		if row.Type == "system" && row.Subtype == "compact_boundary" && !row.IsSidechain {
+			items = append(items, claudeCompaction(line))
+			continue
+		}
 		// Newer versions also keep the messages they sent to the model, in rows of the type api-request-blob.
 		if row.Type != "" && row.Type != "user" && row.Type != "assistant" {
 			continue
 		}
-		if row.Message == nil || row.IsMeta || row.IsSidechain || row.IsCompactSummary {
+		if row.Message == nil || row.IsMeta || row.IsSidechain {
+			continue
+		}
+		if row.IsCompactSummary {
+			// Older versions wrote the summary without the boundary before it.
+			if n := len(items); n == 0 || items[n-1].Type != protocol.TimelineCompaction || items[n-1].Compaction.Kept != "" {
+				items = append(items, claudeCompaction(nil))
+			}
+			items[len(items)-1].Compaction.Kept = strings.TrimSpace(extractBlockTextRaw(row.Message.Content))
 			continue
 		}
 		role := row.Message.Role
@@ -320,6 +349,7 @@ var (
 	codexResponseItemBytes  = []byte(`"response_item"`)
 	codexEventMsgBytes      = []byte(`"event_msg"`)
 	codexItemCompletedBytes = []byte(`"item.completed"`)
+	codexCompactedBytes     = []byte(`"compacted"`)
 )
 
 type codexHistoryRow struct {
@@ -348,6 +378,14 @@ type codexHistoryItem struct {
 	Text        string          `json:"text"`
 	Content     json.RawMessage `json:"content"`
 	SummaryText []string        `json:"summary_text"`
+}
+
+// codexKept is the summary in the message of a compacted row, without the sentence that Codex puts over it for the next model. It is empty when the service compacted, which hands back no text.
+func codexKept(message string) string {
+	if head, rest, ok := strings.Cut(message, "\n"); ok && strings.HasPrefix(head, "Another language model ") {
+		message = rest
+	}
+	return strings.TrimSpace(message)
 }
 
 // parseCodexJSONLFile reads a rollout file. Codex writes what the model was sent and answered (response_item) and, next to it, what the user sees (event_msg), so most messages are there twice, and the model's copy also has the project's instructions and the environment as user messages. Which kinds of events a file has depends on the version that wrote it: it shows the events, and from the model's copy only the kinds of messages without any event and the tool calls without one of their own.
@@ -394,6 +432,7 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 		if !bytes.Contains(line, codexResponseItemBytes) &&
 			!bytes.Contains(line, codexEventMsgBytes) &&
 			!bytes.Contains(line, codexItemCompletedBytes) &&
+			!bytes.Contains(line, codexCompactedBytes) &&
 			!bytes.Contains(line, unicodeEscapeBytes) {
 			continue
 		}
@@ -402,6 +441,17 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 			continue
 		}
 		switch row.Type {
+		case "compacted":
+			if row.Payload == nil {
+				continue
+			}
+			kept := codexKept(row.Payload.Message)
+			// The model wrote the summary as a reply, which the file has right before this row.
+			if n := len(items); kept != "" && n > 0 && fromModel[n-1] && items[n-1].Type == protocol.TimelineAssistantMessage && items[n-1].Text == kept {
+				items, fromModel = items[:n-1], fromModel[:n-1]
+			}
+			items = append(items, protocol.TimelineItem{Type: protocol.TimelineCompaction, Compaction: &protocol.CompactionDetail{Trigger: protocol.CompactionAuto, Kept: kept}})
+			fromModel = append(fromModel, false)
 		case "response_item":
 			payload := row.Payload
 			if payload == nil {
@@ -552,6 +602,8 @@ func (p *PiRPCProvider) ReadSessionHistory(ctx context.Context, providerSessionI
 	return parsePiJSONLFile(path)
 }
 
+var piCompactionBytes = []byte(`"compaction"`)
+
 type piHistoryRow struct {
 	Type    string                `json:"type"`
 	Message *claudeHistoryMessage `json:"message"`
@@ -569,6 +621,13 @@ func parsePiJSONLFile(path string) ([]protocol.TimelineItem, error) {
 		line := bytes.TrimSpace(raw)
 		if len(line) == 0 {
 			continue
+		}
+		if bytes.Contains(line, piCompactionBytes) {
+			var row map[string]any
+			if json.Unmarshal(line, &row) == nil && firstString(row, "type") == "compaction" {
+				items = append(items, protocol.TimelineItem{Type: protocol.TimelineCompaction, Compaction: piCompaction(row)})
+				continue
+			}
 		}
 		if !bytes.Contains(line, claudeMessageKeyBytes) && !bytes.Contains(line, unicodeEscapeBytes) {
 			continue

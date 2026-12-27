@@ -60,7 +60,8 @@ func RuleEditor(cx *core.Scope, app *state.AppState, edit *core.Signal[*state.Sc
 		if app.WriteRule(r) {
 			edit.Set(nil)
 		} else {
-			stale.Set(true)
+			// A rule that could not be stored has said so itself.
+			stale.Set(app.RuleMoved(r))
 		}
 	}
 	label := func(text func(*core.Scope) string) core.Node {

@@ -22,7 +22,7 @@ func readOnBattery(context.Context) (bool, bool) {
 	}
 	supplies := make([]powerSupply, 0, len(dirs))
 	for _, dir := range dirs {
-		supplies = append(supplies, powerSupply{Type: read(dir, "type"), Online: read(dir, "online"), Status: read(dir, "status")})
+		supplies = append(supplies, powerSupply{Scope: read(dir, "scope"), Type: read(dir, "type"), Online: read(dir, "online"), Status: read(dir, "status")})
 	}
 	return onBatteryFromSupplies(supplies), true
 }

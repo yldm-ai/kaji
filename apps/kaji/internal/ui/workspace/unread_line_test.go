@@ -249,4 +249,13 @@ func TestConversationShowsWhereADayBegins(t *testing.T) {
 	if want := []string{locales.In("en").PhThreadYesterday("12:34"), "12:34"}; !slices.Equal(times, want) {
 		t.Errorf("the replies came at %q, want %q", times, want)
 	}
+	// Past midnight, today's day is yesterday.
+	y, m, d := s.Clock.WallTime().Local().Date()
+	s.Clock.SetWallTime(time.Date(y, m, d+1, 0, 0, 30, 0, time.Local))
+	s.Advance(2 * time.Minute)
+	views = s.Query(transcript + " >> id:reply-time")
+	slices.SortFunc(views, func(a, b *nsgotest.View) int { return cmp.Compare(a.WindowFrame().Origin.Y, b.WindowFrame().Origin.Y) })
+	if want := locales.In("en").PhThreadYesterday("12:34"); len(views) != 2 || views[1].Text != want {
+		t.Errorf("after midnight the last reply came at %q, want %q", views[len(views)-1].Text, want)
+	}
 }

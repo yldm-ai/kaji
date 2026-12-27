@@ -77,8 +77,8 @@ func TestCloudPoolHonorsAWSAllowedTypesForDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := p.Accounts[0].DefaultType; got != "t3.small" {
-		t.Fatalf("default type = %q, want t3.small", got)
+	if p.Accounts[0].DefaultType != "t3.small" {
+		t.Fatalf("default type = %q, want t3.small", p.Accounts[0].DefaultType)
 	}
 }
 

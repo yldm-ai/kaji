@@ -54,9 +54,13 @@ func AcceptI18nApp(t *testing.T, lang string, w, h core.Points, idiom core.Idiom
 	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("# i18n\n\nLocalised everywhere.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	device := nsgotest.Idiom(idiom)
+	if idiom == core.IdiomDesktop {
+		device = OnMac()
+	}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return rootFor(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true}, idiom)
-	}, nsgotest.Size(w, h), nsgotest.Idiom(idiom), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"` + lang + `"}`}))
+		return RootFor(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true}, idiom)
+	}, nsgotest.Size(w, h), device, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"` + lang + `"}`}))
 	if idiom == core.IdiomDesktop {
 		OpenJournal(app)
 	} else {

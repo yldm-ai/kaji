@@ -48,7 +48,7 @@ func HostResourcesVisualAcceptance(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
 	t.Setenv("KAJI_DEVICE_NAME", "Studio Desktop")
 	app, d := startPressuredApp(t, 1280, 860)
-	app.WaitFor("id:home-surface", 3*time.Second)
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 

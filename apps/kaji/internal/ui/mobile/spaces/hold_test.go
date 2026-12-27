@@ -3,6 +3,8 @@
 package spaces
 
 import (
+	"cmp"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -46,18 +48,18 @@ func TestPhoneSpacesHoldStillUnderAFinger(t *testing.T) {
 		app.Settle()
 	}
 	order := func() []string {
-		var out []string
+		at := map[string]core.Points{}
 		var walk func(v *nsgotest.View)
 		walk = func(v *nsgotest.View) {
-			if id, ok := strings.CutPrefix(v.Props.TestID, "ws-row-"); ok && len(id) == 1 && !slices.Contains(out, id) {
-				out = append(out, id)
+			if id, ok := strings.CutPrefix(v.Props.TestID, "ws-row-"); ok && len(id) == 1 {
+				at[id] = v.WindowFrame().Origin.Y
 			}
 			for _, c := range v.Children {
 				walk(c)
 			}
 		}
 		walk(app.Find("id:sidebar-list"))
-		return out
+		return slices.SortedFunc(maps.Keys(at), func(a, b string) int { return cmp.Compare(at[a], at[b]) })
 	}
 	first := func(what, want string) {
 		t.Helper()

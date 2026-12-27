@@ -22,7 +22,7 @@ func SettingsStudio(t *testing.T) {
 	if _, err := fixture.DialTestDaemon(t, d).Employ(ctx, protocol.StudioEmployee{Level: 2, Room: "engineering", Name: "Kai", Skill: "Release testing", Seat: 1}); err != nil {
 		t.Fatal(err)
 	}
-	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true})
+	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, fixture.OnMac())
 	app.WaitFor("id:home-surface", 8*time.Second)
 	fixture.OpenSettingsSection(app, state.SettingsStudio)
 	app.WaitFor("id:settings-page-studio >> id:settings-studio", 3*time.Second)
@@ -96,7 +96,7 @@ func SettingsStudio(t *testing.T) {
 // SettingsStudioFollowsHost: a company another client saves shows in Settings → Studio without reopening it.
 func SettingsStudioFollowsHost(t *testing.T) {
 	d := fixture.StartTestDaemon(t)
-	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, nsgotest.Size(1280, 820))
+	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, nsgotest.Size(1280, 820), fixture.OnMac())
 	app.WaitFor("id:home-surface", 8*time.Second)
 	fixture.OpenSettingsSection(app, state.SettingsStudio)
 	app.WaitFor("id:settings-item-studio.floors", 3*time.Second)

@@ -288,9 +288,11 @@ func TestWorkspaceCreationSurvivesADaemonRestart(t *testing.T) {
 	if err := <-failed; !errors.Is(err, client.ErrConnectionLost) {
 		t.Fatalf("error = %v, want the lost connection that makes the client send the request again", err)
 	}
-	if entries, err := os.ReadDir(filepath.Dir(repo)); err != nil || len(entries) != 1 {
-		t.Fatalf("the creation the daemon stopped left %v (%v)", entries, err)
-	}
+	// The daemon waits a few seconds for the clean-up, which on a busy computer goes on a little longer.
+	waitFor(t, "the stopped creation to be cleaned up", func() bool {
+		entries, err := os.ReadDir(filepath.Dir(repo))
+		return err == nil && len(entries) == 1
+	})
 
 	if err := os.Remove(filepath.Join(hooks, "post-checkout")); err != nil {
 		t.Fatal(err)

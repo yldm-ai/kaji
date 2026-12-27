@@ -94,6 +94,7 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 							LabelFunc:       func() string { return locales.MetadataModel(cx) },
 							PlaceholderFunc: func() string { return locales.MetadataModelPlaceholder(cx) },
 							Value:           selectedModel,
+							Searchable:      true,
 							OptionsFunc:     func() []ui.Option[string] { return readyModelOptions(app) },
 							OnChange: func(v string) {
 								provider, model, ok := strings.Cut(v, metadataModelSep)

@@ -399,7 +399,8 @@ func BotProfileSection(cx *core.Scope, app *state.AppState) core.Node {
 			motion.FormRow{
 				TitleFunc: func() string { return locales.ComposerModel(cx) },
 				Control: motion.Select[string]{
-					TestID: "bot-model-select",
+					TestID:     "bot-model-select",
+					Searchable: true,
 					Value: func() string {
 						if b := app.Bots.SelectedBot(); b != nil {
 							return b.Model
@@ -487,13 +488,11 @@ func BotProfileSection(cx *core.Scope, app *state.AppState) core.Node {
 						}
 					},
 					OptionsFunc: func() []ui.Option[string] {
-						return []ui.Option[string]{
-							{Value: "0", Label: locales.BotsUpkeepOff(cx)},
-							{Value: "2", Label: "2h"},
-							{Value: "4", Label: "4h"},
-							{Value: "8", Label: "8h"},
-							{Value: "12", Label: "12h"},
+						current := 0
+						if b := app.Bots.SelectedBot(); b != nil && b.LookAroundEnabled {
+							current = max(0, b.LookAroundHours)
 						}
+						return lookAroundOptions(cx, "0", current)
 					},
 				},
 			},

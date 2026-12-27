@@ -249,7 +249,7 @@ The first computer on which you add a host has the role. `kaji cluster load` nam
 kaji control promote     # on the computer that is to have the role
 ```
 
-If the control computer is gone, sessions go on and every other computer starts new work itself until you run that command on one of them. The former control computer steps down when it is back. The webhook, node credentials, cloud pools and `kaji rollout watch` are settings of one computer: set them up on the new one too.
+If the control computer is gone, sessions go on and every other computer starts new work itself until you run that command on one of them or a [standby](#roles-cordon-and-drain) takes over. The former control computer steps down when it is back. The webhook, node credentials, cloud pools and `kaji rollout watch` are settings of one computer: set them up on the new one too.
 
 Every computer opens the whole fleet. An app or phone that is connected to one of them lists the sessions, approvals and hosts of all, and opens and answers them through that one, so it needs no way of its own to the others. It has the same rights on all of them: a device that may only look on the computer it is paired with may only look everywhere.
 
@@ -267,12 +267,42 @@ kaji run --on auto --toleration ci "Run the slow tests"
 kaji cluster load                                           # load and free slots of every host, and why the next one is next
 ```
 
+- While no host has room, the work is queued on the daemon. `kaji tasks` lists it as `queued`, and it starts by itself once a host is ready, even if the command was stopped. Runs with `--image` or `--file` need the command until a host is chosen.
 - A host gets work only if it has every label the work selects, with the same value, and if the work tolerates each of its taints. `--toleration team` accepts the taint `team` with any value, and `--toleration '*'` accepts every taint.
 - Work that no host can match fails at once and says which label or taint is in the way. When a host that matches is only busy, the work waits for it for up to 30 seconds, up to 5 minutes while a host is held back by its CPU or has no free slot, or up to 30 minutes while a new [cloud node](#cloud-nodes) starts.
 - While work waits, the command says for what. If the daemon is replaced by an update meanwhile, the command goes on with the new one.
 - Taints do not limit what you start on a host by choosing it yourself.
 - How many sessions a host can start is worked out from what is free now, whatever uses the rest, and what one session is expected to take: `placement.session_cores`, `placement.session_memory_gb` and `placement.session_disk_gb`. A host without a free slot gets no work, also when all others are full. A load average above the number of cores leaves none.
 - A host without the project clones it first, with its own access to the repository. If it cannot, the work goes to the next host.
+
+### Roles, cordon and drain
+
+By default every host does both: it can be the control computer and it takes work. These commands change that for any host of the fleet, from any other one:
+
+```bash
+kaji cluster role server control               # takes no placed work at all, whatever the work tolerates
+kaji cluster role gpu-box worker              # never takes over as the control computer
+kaji cluster role server any                   # both again
+kaji cluster label gpu-box gpu=yes zone-      # add or change a label, remove zone
+kaji cluster taint gpu-box ci team=web slow-  # add taints, remove slow
+kaji cluster cordon nas                       # no new placed work; what runs there goes on
+kaji cluster drain nas                        # cordon, then wait until nothing runs there
+kaji cluster drain nas --move                 # also move idle sessions to other hosts
+kaji cluster uncordon nas
+```
+
+- To change another computer, the one you ask needs owner access to it. Without that, run the command on the computer itself.
+- The role and the cordon are separate: `uncordon` does not make a control host take work.
+- A swarm does not use a control host even if one of its tasks names it. What you start on a host by choosing it yourself still runs there.
+- `drain` never stops a session. With `--move`, sessions that cannot move, for example without a Git remote, are listed and stay.
+
+A standby takes over when the control computer is gone:
+
+```bash
+kaji cluster standby nas            # --off to end it
+```
+
+It does so after 3 minutes, and only if more than half of the computers of the fleet have lost the control computer and none of them still reaches it. That takes at least three computers; with two, use `kaji control promote`. The former control computer steps down when it is back. The settings of one computer named above do not move, so set them up on the standby too.
 
 ### Disk space
 
@@ -445,7 +475,7 @@ The key is free again once somebody archives its session; the daemon archiving a
 
 A session that was given its work, by another session, `kaji-cli`, a board, a schedule or a registered task, does not wait for you before it
 
-- reads files, apart from credentials, or runs commands that only look, such as `git status`, `git log`, `git diff`, `rg` or `gh pr view`;
+- reads files, apart from credentials, or runs commands that only look, such as `git status`, `git log`, `git diff`, `rg`, `ps aux` or `gh pr view`;
 - runs `git fetch` from a remote of the repository;
 - runs the project's tests and linters in its own folder: `go test`, `go vet`, `cargo test`, `npm test`, `npm run lint`, `pytest`;
 - lists or reads something with Kaji's own tools, reports its progress, or paints on a canvas.
@@ -477,7 +507,7 @@ Run the commands on the control center's computer. For a form, `request.question
 
 A session that was given its work, by another session, `kaji-cli`, a board, a schedule or a registered task, is told to push its branch and open a pull request that is ready for review once the work is done, without asking and without merging it. When it asks anyway, the control center has its host answer yes, and `session.auto_answered` and the history of its task (`kaji-cli tasks`) record that.
 
-Only a question about pushing, opening a pull request or going on with the next step counts. Everything else waits for you and is sent as `session.question`, and as `session.stuck` after `needs_input_after`: a choice about the product, money, deleting or force-pushing, a merge, a deployment, a permission request that is [not low-risk](#requests-that-wait-for-you), and any question that Kaji does not fully understand. So is a session that was answered three times within an hour. A question that such a session writes at the end of its reply counts too, and the session is `needs_input` then instead of `done`. Sessions that you start in the app are never answered for you.
+Only a question about pushing, opening a pull request or going on with the next step counts. Everything else waits for you and is sent as `session.question`, and as `session.stuck` after `needs_input_after`: a choice about the product, money, deleting or force-pushing, a merge, a deployment, a permission request that is [not low-risk](#requests-that-wait-for-you), and any question that Kaji does not fully understand. So is a session that was answered three times within an hour. A question that such a session writes at the end of its reply counts too, and the session is `needs_input` then instead of `done`. The digest repeats every session that waits, with its question and how long it has waited. Sessions that you start in the app are never answered for you.
 
 #### Events of hosts, swarms and cloud nodes
 
