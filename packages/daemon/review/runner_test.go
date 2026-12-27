@@ -400,6 +400,34 @@ func TestFindingsDoNotStartAStoppedSession(t *testing.T) {
 	f.waitRun(t, res.Run.ID, func(r protocol.ReviewRun) bool { return !r.SentAt.IsZero() })
 }
 
+// The findings of a reviewer the user stopped do not go out by themselves, but the user can send them.
+func TestSendFindingsOfAStoppedReviewer(t *testing.T) {
+	f := newReviewFixture(t, false)
+	ctx := context.Background()
+	res, err := f.runner.Request(ctx, protocol.ReviewRunRequest{SessionID: f.target.ID, Focus: "hang forever"}, RequestOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.runner.AddNote(ctx, NoteInput{ReviewID: res.Run.ID, Path: "a.go", StartLine: 4, Body: "Return the sum of xs."}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.runner.Finish(res.Run.ID, "", "One finding.", protocol.ReviewVerdictChangesRequested); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.am.Stop(res.Run.ReviewerSessionID); err != nil {
+		t.Fatal(err)
+	}
+	if run := f.waitRun(t, res.Run.ID, nil); !run.SentAt.IsZero() || !f.am.Stopped(res.Run.ReviewerSessionID) {
+		t.Fatalf("stopped reviewer: %+v", run)
+	}
+	if run, err := f.runner.Send(ctx, res.Run.ID); err != nil || run.SentAt.IsZero() {
+		t.Fatalf("Send = %+v, %v", run, err)
+	}
+	if msg := sessionMessage(t, f.st, f.target.ID); !strings.Contains(msg, "Return the sum of xs.") {
+		t.Fatalf("sent findings:\n%s", msg)
+	}
+}
+
 func TestReviewTurnScope(t *testing.T) {
 	f := newReviewFixture(t, false)
 	if _, err := f.runner.Request(context.Background(), protocol.ReviewRunRequest{SessionID: f.target.ID, Scope: protocol.ReviewTurnScope("turn-missing")}, RequestOptions{}); err == nil || !strings.Contains(err.Error(), "no checkpoint") {

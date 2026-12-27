@@ -50,18 +50,16 @@ type BotsState struct {
 	ActiveTab       *core.Signal[BotTab]
 	ActiveGroupTab  *core.Signal[BotGroupTab]
 
-	Items         *core.Signal[[]protocol.BotItem]
-	Suggestions   *core.Signal[[]protocol.BotSuggestion]
-	Memory        *core.Signal[*protocol.BotMemorySnapshot]
-	AccessRules   *core.Signal[[]protocol.BotAccessRule]
-	Connectors    *core.Signal[[]protocol.BotConnector]
+	Items       *core.Signal[[]protocol.BotItem]
+	Suggestions *core.Signal[[]protocol.BotSuggestion]
+	Memory      *core.Signal[*protocol.BotMemorySnapshot]
+	AccessRules *core.Signal[[]protocol.BotAccessRule]
+	Connectors  *core.Signal[[]protocol.BotConnector]
 	// Chats are the chats that the bots may write to, as LoadChats found them.
 	Chats         *core.Signal[[]protocol.BotChat]
 	GroupMessages *core.Signal[[]protocol.BotGroupMessage]
 	GroupItems    *core.Signal[[]protocol.BotItem]
 	GroupMemory   *core.Signal[*protocol.BotGroupMemorySnapshot]
-	// ChatDrafts are the messages being written, by the bot or group they are for.
-	ChatDrafts map[string]string
 
 	NewBotOpen           *core.Signal[bool]
 	NewBotTab            *core.Signal[string] // "scratch" | "templates" | "import"
@@ -160,7 +158,6 @@ func newBotsState(cx *core.Scope, app *AppState) *BotsState {
 		Templates:            core.NewSignalFunc(cx, []protocol.BotTemplate(nil), nil),
 		SelectedBotID:        core.NewSignal(cx, ""),
 		SelectedGroupID:      core.NewSignal(cx, ""),
-		ChatDrafts:           map[string]string{},
 		ActiveTab:            core.NewSignal(cx, BotTabHome),
 		ActiveGroupTab:       core.NewSignal(cx, BotGroupTabChat),
 		Items:                core.NewSignalFunc(cx, []protocol.BotItem(nil), nil),

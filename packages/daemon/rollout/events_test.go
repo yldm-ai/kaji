@@ -121,6 +121,27 @@ func TestRolloutTellsHowItGoes(t *testing.T) {
 	})
 }
 
+// The nodes of a batch end together, and what is told about one of them still names the others.
+func TestAHostOfABatchIsToldWithAllHosts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fixture{head: "c0"}
+		for _, id := range []string{"a", "b", "c", "d"} {
+			f.nodes = append(f.nodes, &fakeNode{id: id, results: []Result{{Outcome: Rolled, From: "old", Version: "v-c1"}, {Outcome: Current, Version: "v-c1"}}})
+		}
+		told := &toldEvents{}
+		watchWith(t, told.runner(f.runner(t, t.TempDir())), func() {
+			pause(time.Second)
+			f.head = "c1"
+			pause(time.Hour)
+			for i, ev := range told.want(t, "all of them", protocol.HookRolloutBuildStarted, protocol.HookRolloutHostRolled, protocol.HookRolloutHostRolled, protocol.HookRolloutHostRolled, protocol.HookRolloutHostRolled, protocol.HookRolloutDone)[1:5] {
+				if len(ev.Hosts) != 4 || ev.Host.Name != f.nodes[i].Name() {
+					t.Errorf("event %d of %s names %+v", i, ev.Host.Name, ev.Hosts)
+				}
+			}
+		})
+	})
+}
+
 // A node that keeps a version of its own may lack what was rolled out, so the next rollout still brings it.
 func TestANodeWithAnotherVersionDoesNotCountAsReached(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

@@ -646,6 +646,9 @@ func (d *ControlDigest) describe() string {
 		}
 	}
 	out := fmt.Sprintf("%d of %d hosts are online, %d sessions work, %d wait for an answer, %d failed.", online, len(d.Hosts), counts[HookStateRunning]+counts[HookStateWaiting], len(d.NeedsInput), counts[HookStateFailed])
+	if in := d.Inbox; in != nil {
+		out += fmt.Sprintf(" The inbox of the control page has %d: %d of those that wait for an answer and %d for other reasons.", in.Total, in.NeedsInput, in.Total-in.NeedsInput)
+	}
 	if l := d.TaskLedger; l != nil && l.Total > 0 {
 		out += fmt.Sprintf(" %d of %d tasks in the task ledger have not ended.", l.Open(), l.Total)
 	}

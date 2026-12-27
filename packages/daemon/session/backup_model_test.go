@@ -21,9 +21,11 @@ type backupProvider struct {
 	turnLimitProvider
 	id    string
 	modes []string
-	fail  map[string]error
-	say   map[string]string
-	calls int
+	// defaultMode is the mode new sessions start in, none when empty.
+	defaultMode string
+	fail        map[string]error
+	say         map[string]string
+	calls       int
 
 	mu   sync.Mutex
 	reqs []providers.TurnRequest
@@ -32,7 +34,7 @@ type backupProvider struct {
 func (p *backupProvider) ID() string { return p.id }
 
 func (p *backupProvider) Snapshot(context.Context) protocol.ProviderSnapshotEntry {
-	entry := protocol.ProviderSnapshotEntry{Provider: p.id, Status: protocol.ProviderStatusReady, Enabled: true, ModelsComplete: true, Models: []protocol.AgentModelDefinition{
+	entry := protocol.ProviderSnapshotEntry{Provider: p.id, Status: protocol.ProviderStatusReady, Enabled: true, ModelsComplete: true, DefaultModeID: p.defaultMode, Models: []protocol.AgentModelDefinition{
 		{Provider: p.id, ID: "big", IsDefault: true, ThinkingOptions: []protocol.AgentSelectOption{{ID: "high"}}},
 		{Provider: p.id, ID: "small"},
 	}}

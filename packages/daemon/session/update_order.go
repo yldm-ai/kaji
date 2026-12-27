@@ -12,6 +12,7 @@ type updateOrder struct {
 
 type sessionUpdates struct {
 	waiting []func()
+	head    int
 	// sending is set while one goroutine works off waiting. What others announce meanwhile is sent by it.
 	sending bool
 	// newest is the highest Sequence announced. A change that is not saved, such as what a session is doing, keeps the number of the last save.
@@ -64,18 +65,34 @@ func (o *updateOrder) created(id string) {
 
 // sendLocked adds send to what waits and works that off, unless another goroutine does. The caller holds o.mu, which is free while a listener runs.
 func (o *updateOrder) sendLocked(u *sessionUpdates, send func()) {
-	u.waiting = append(u.waiting, send)
 	if u.sending {
+		u.waiting = append(u.waiting, send)
 		return
 	}
 	u.sending = true
-	defer func() { u.sending = false }()
-	for len(u.waiting) > 0 {
-		next := u.waiting[0]
-		u.waiting = u.waiting[1:]
+	defer func() {
+		u.sending = false
+		if u.head >= len(u.waiting) {
+			u.head = 0
+			if cap(u.waiting) > 16 {
+				u.waiting = nil
+			} else {
+				u.waiting = u.waiting[:0]
+			}
+		}
+	}()
+	if u.head < len(u.waiting) {
+		// A listener that panicked left these, which are older than send.
+		u.waiting = append(u.waiting, send)
+	} else {
+		o.unlocked(send)
+	}
+	for u.head < len(u.waiting) {
+		next := u.waiting[u.head]
+		u.waiting[u.head] = nil
+		u.head++
 		o.unlocked(next)
 	}
-	u.waiting = nil
 }
 
 func (o *updateOrder) unlocked(fn func()) {

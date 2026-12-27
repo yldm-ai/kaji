@@ -219,7 +219,7 @@ func timelineRowMaxJSONBytes(r *protocol.TimelineRow) (int, bool) {
 	if lm := it.Limit; lm != nil {
 		strBytes += len(lm.StopID) + len(lm.Kind) + len(lm.Measure) + len(lm.TurnID)
 	}
-	if rs := it.RemoteStop; rs != nil {
+	if rs := it.SubagentStop(); rs != nil {
 		strBytes += len(rs.ServerID) + len(rs.HostName) + len(rs.SessionID) + len(rs.Title) + len(rs.State)
 	}
 	if rt := it.Retry; rt != nil {

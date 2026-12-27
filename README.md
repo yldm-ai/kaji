@@ -48,6 +48,8 @@ On a server the script puts only `kaji-cli` into `~/.local/bin`. Run `~/.local/b
 
 The daemon updates itself, see [Updates](#standalone-daemons).
 
+Where other programs need the memory too, limit what the agents and their builds may take together. With systemd they run in `kaji-agents.slice`, apart from the daemon: `systemctl --user set-property kaji-agents.slice MemoryHigh=12G MemoryMax=16G`.
+
 Run the daemon as a normal user. Claude Code refuses `full-access` mode as root unless `IS_SANDBOX=1` is set. Set it only in a VM or container you can throw away, since the session then runs any command as root without asking: `kaji-cli run --provider claude --mode full-access --env IS_SANDBOX=1 "<task>"` sets it for one session until the daemon restarts. For all Claude agents, permanently, add it to `config.yaml` in the Kaji home (`~/.kaji` by default) and run `kaji-cli daemon reload`:
 
 ```yaml
@@ -83,7 +85,7 @@ If the [EveryAPI](https://docs.everyapi.ai/) CLI is installed on the host and si
 kaji-cli run --provider everyapi-claude --model opus "<task>"
 ```
 
-EveryAPI starts the agent program installed on the host, so `claude`, `codex`, `agy` or `pi` has to be there too; a provider is unavailable while either is missing, and `kaji-cli provider diagnostic everyapi-codex` says which. Codex and Pi list the models your EveryAPI key can use, so a small task can go to a cheap one (`--provider everyapi-pi --model deepseek-v4.1-flash`), and Antigravity those of `agy`. The permission mode chosen in Kaji applies even when EveryAPI's own dangerous mode is on.
+EveryAPI starts the agent program installed on the host, so `claude`, `codex`, `agy` or `pi` has to be there too; a provider is unavailable while either is missing, and `kaji-cli provider diagnostic everyapi-codex` says which. Codex and Pi list the models your EveryAPI key can use, so a small task can go to a cheap one (`--provider everyapi-pi --model deepseek-v4.1-flash`), and Antigravity those of `agy`. Like EveryAPI's own launches, these sessions skip approvals: they start in the mode `full-access` unless you choose another. The mode chosen in Kaji always applies. To be asked by default, set `default_mode_id: default` for the provider in `config.yaml`, or run `everyapi settings set dangerous_mode false`. Claude Code refuses to skip approvals as root, so it asks there.
 
 To pass options to EveryAPI, such as a routing group, set the whole command in `config.yaml`. A command set there always wins, for these providers and for `claude` or `codex` themselves:
 
@@ -483,6 +485,8 @@ A manager agent can run everything from these events and never has to ask at an 
 ```bash
 kaji-cli control digest --json    # sessions, tasks, hosts, pull requests and the rollout in one answer
 ```
+
+`needsInput` lists the sessions that wait for an answer, also those of an offline host with their last known state. `inbox` is what the inbox of the control page counts and is usually more: `total` has the failures, failed checks, overdue and nearly due tasks and sessions that go on only when someone says so too, and leaves out offline hosts. Its `needsInput` says how many of them are in the first list, `reasons` counts them by reason, and `items` names each. What a browser has snoozed is missing only from the count in that browser.
 
 `hosts[].details` has the state behind the events above, read from each host at that moment: the `providers` and whether they are ready, `cloudNodes` and `cloudBudgets`, the `queue` of work without a host, the `swarms` with what they have used, the `update`, the `configError`, and the sign-ins in `auth` that end. For a host that is away it is the last known state. `kaji-cli control status` shows the same as text.
 

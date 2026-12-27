@@ -25,12 +25,14 @@ func MobileComesBack(t *testing.T) {
 		t.Fatalf("create workspace: %v", err)
 	}
 	env := core.Environment{Locale: "en"}
+	// Each start is a moment after the app before it ended, whose clock ran ahead while the test waited.
+	now := time.Now()
 	start := func(entry string) *nsgotest.App {
 		entries := map[string]string{}
 		if entry != "" {
 			entries[kept] = entry
 		}
-		return startPhoneOn(t, d, nsgotest.Environment(env), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(entries))
+		return startPhoneOn(t, d, nsgotest.Environment(env), nsgotest.WallTime(now), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(entries))
 	}
 
 	app := start("")
@@ -55,6 +57,7 @@ func MobileComesBack(t *testing.T) {
 		t.Fatal("an app in front still has a conversation to come back to")
 	}
 
+	now = app.Clock.WallTime()
 	again := start(entry)
 	again.WaitFor("id:session-conversation >> id:user-message >> text:Explain the login flow", 10*time.Second)
 
@@ -88,7 +91,8 @@ func MobileComesBack(t *testing.T) {
 	again.WaitForGone("id:session-conversation", 5*time.Second)
 	again.WaitFor("id:tab-bar", 5*time.Second)
 
-	long := `{"version":0,"value":{"server":` + strconv.Quote(d.ServerID()) + `,"session":` + strconv.Quote(res.Session.ID) + `,"at":` + strconv.FormatInt(time.Now().Add(-2*time.Hour).Unix(), 10) + `}}`
+	now = again.Clock.WallTime()
+	long := `{"version":0,"value":{"server":` + strconv.Quote(d.ServerID()) + `,"session":` + strconv.Quote(res.Session.ID) + `,"at":` + strconv.FormatInt(now.Add(-2*time.Hour).Unix(), 10) + `}}`
 	later := start(long)
 	// Control lists the session, so the app knows it.
 	later.WaitUntil(10*time.Second, func() bool { return later.Exists("text:Login") })

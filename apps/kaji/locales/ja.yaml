@@ -4257,6 +4257,12 @@ remoteStopStopped:
   message: "{host} の「{name}」を停止しました。"
 remoteStopLeft:
   message: "{host} の「{name}」は別の作業を受けているため、停止しませんでした。"
+remoteStopOff:
+  message: "「{name}」は {host} でまだ実行中です。{host} への接続をオンに戻すと停止します。"
+remoteStopRefused:
+  message: "「{name}」は {host} で実行を続けます。このコンピュータには停止する権限がありません。"
+remoteStopGone:
+  message: "「{name}」は {host} でまだ実行中の可能性があります。{host} は接続先から削除されています。"
 modelHandover:
   message: "{from} が止まったため、{to} が続けます。"
 settingsLimitsTitle:

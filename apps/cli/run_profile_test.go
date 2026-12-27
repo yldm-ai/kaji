@@ -4,6 +4,8 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,6 +14,32 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+// A run without --mode leaves the mode to the provider, whose default the user can set.
+func TestCLIRunLeavesTheModeToTheProvider(t *testing.T) {
+	t.Setenv("KAJI_HOST", "")
+	t.Setenv("KAJI_HOME", "")
+	t.Setenv("KAJI_SESSION_ID", "")
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("providers:\n  demo:\n    default_mode_id: full-access\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	for want, args := range map[string][]string{protocol.SessionModeFullAccess: nil, protocol.SessionModeDefault: {"--mode", "default"}} {
+		out, err := runCLI(t, append([]string{"--host", d.WSURL(), "-o", "json", "run", "--provider", "demo", "--cwd", t.TempDir(), "--wait-timeout", "30s", "hello"}, args...)...)
+		var res sessioncmd.RunResult
+		if err != nil || json.Unmarshal([]byte(out), &res) != nil || res.SessionID == "" {
+			t.Fatalf("run %v: %v %s", args, err, out)
+		}
+		if out, err = runCLI(t, "--host", d.WSURL(), "-o", "json", "inspect", res.SessionID); err != nil || !strings.Contains(out, `"mode": "`+want+`"`) {
+			t.Errorf("run %v is not in %s: %v %s", args, want, err, out)
+		}
+	}
+}
 
 func TestCLIRunWithProfile(t *testing.T) {
 	t.Setenv("KAJI_HOST", "")

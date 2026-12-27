@@ -169,3 +169,31 @@ func TestProjectWorktreePreference(t *testing.T) {
 		t.Fatal("a project on another host took this host's choice")
 	}
 }
+
+// The composer follows the default mode of its provider until the user chooses a mode.
+func TestComposerTakesTheDefaultModeOfItsProvider(t *testing.T) {
+	modes := []protocol.SessionMode{{ID: "default"}, {ID: "plan"}, {ID: "full-access"}}
+	list := []protocol.ProviderSnapshotEntry{
+		{Provider: "claude", DefaultModeID: "default", Modes: modes},
+		{Provider: "everyapi-claude", DefaultModeID: "full-access", Modes: modes},
+		{Provider: "everyapi-codex", DefaultModeID: "full-access", Modes: modes},
+	}
+	s := newComposerTestState(mapBackend{})
+	mode := func(what, want string) {
+		t.Helper()
+		if got := s.ComposerMode.GetUntracked(); got != want {
+			t.Errorf("%s: the composer is in %q, want %q", what, got, want)
+		}
+	}
+	s.ComposerProvider.Set("everyapi-claude")
+	s.ComposerMode.Set("default") // as the app starts
+	s.setProviders(list, 0)
+	mode("the list came after the provider was chosen", "full-access")
+	s.selectComposerProvider("claude", "")
+	mode("a provider that asks", "default")
+	s.SelectComposerMode("plan")
+	s.selectComposerProvider("everyapi-codex", "")
+	mode("a mode the user chose", "plan")
+	s.setProviders(list, 0)
+	mode("the list came again", "plan")
+}

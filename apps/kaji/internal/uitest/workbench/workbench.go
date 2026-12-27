@@ -65,10 +65,10 @@ func chatInTheMiddle(t *testing.T, app *nsgotest.App, st *state.AppState, beside
 // Workbench walks the window as a user of an editor does: the projects at the left, a conversation, a file and a diff beside it, a terminal below, and closes each again.
 func Workbench(t *testing.T) {
 	app, d, st := start(t, 1440, 900)
+	app.WaitFor("id:welcome-import-session", 10*time.Second)
 	app.Settle()
 	app.Screenshot("workbench/01-empty")
 	app.Find("id:workbench-navigation >> id:nav-projects")
-	app.Find("id:welcome-import-session")
 	if app.Exists("id:sidebar-empty-new") || app.Exists("id:sidebar-empty-demo") {
 		t.Fatal("the sidebar repeats the start actions")
 	}
@@ -95,6 +95,22 @@ func Workbench(t *testing.T) {
 	if g := fixture.ReadState(app, st.Shell.GroupingNow); g != state.SidebarGroupProject {
 		t.Fatalf("the sidebar groups by %q", g)
 	}
+
+	workspace := "id:ws-row-" + fixture.ReadState(app, st.SelectedWorkspaceID.GetUntracked)
+	app.WaitFor(workspace, 3*time.Second)
+	app.Type("id:sidebar-filter", "unmatched-workspace-7641")
+	app.WaitForGone(workspace, 3*time.Second)
+	app.WaitFor("id:sidebar-no-results", 3*time.Second)
+	app.Key("escape")
+	app.WaitFor(workspace, 3*time.Second)
+	app.Type("id:sidebar-filter", "unmatched-workspace-7641")
+	app.Press("id:sidebar-filter-clear")
+	app.WaitFor(workspace, 3*time.Second)
+	for _, group := range []string{state.SidebarGroupStatus, state.SidebarGroupTimeline, state.SidebarGroupProject} {
+		app.Press("id:workbench-group-" + group)
+		fixture.WaitState(t, app, 3*time.Second, func() bool { return st.Shell.GroupingNow() == group })
+	}
+	app.WaitFor(workspace, 3*time.Second)
 
 	// The panel of a voice call leaves the bars at the top free.
 	app.Post(func() { st.Call.SessionID.Set(st.SelectedSessionID.GetUntracked()) })
@@ -154,6 +170,9 @@ func Workbench(t *testing.T) {
 	// Both side panels go away and come back.
 	app.Press("id:btn-toggle-sidebar")
 	app.WaitForGone("id:left-sidebar", 3*time.Second)
+	app.Find("id:workbench-navigation >> id:nav-projects")
+	app.Settle()
+	app.Screenshot("workbench/13-compact-navigation")
 	app.Press("id:workbench-files")
 	fixture.WaitState(t, app, 3*time.Second, func() bool { return !st.ExplorerOpen.GetUntracked() })
 	app.Press("id:btn-toggle-sidebar")

@@ -284,7 +284,7 @@ func botWorkingLine(cx *core.Scope, text func() string, stopID string, stop func
 
 // botWorkerSheet gives a task to a worker of the open bot, in a worktree of its own.
 func botWorkerSheet(cx *core.Scope, app *state.AppState, open *core.Signal[bool]) core.Node {
-	prompt, project := core.NewSignal(cx, ""), core.NewSignal(cx, "")
+	prompt, project := screens.BotWorkerDraft(cx, app), core.NewSignal(cx, "")
 	off := func() bool { return !phone.Online(app) || strings.TrimSpace(prompt.Get()) == "" }
 	return phone.Sheet{TestID: "bot-worker-panel", Open: open.Get, OnClose: func() { open.Set(false) }, Title: func() string { return locales.BotsSpawnWorker(cx) }, Children: []core.Node{phone.Pad(10,
 		core.Show{When: func() bool { return len(app.Projects.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {

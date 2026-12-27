@@ -159,12 +159,9 @@ func NewRunCmd() *cobra.Command {
 			}
 			mode := o.mode
 			if o.profile != "" {
-				// The default provider and mode stand for a run without a profile; with one the profile supplies them.
+				// The default provider stands for a run without a profile; with one the profile supplies it.
 				if !cmd.Flags().Changed("provider") {
 					provider = ""
-				}
-				if !cmd.Flags().Changed("mode") {
-					mode = ""
 				}
 			}
 			labels, err := parseKeyValues("--label", o.labels)
@@ -409,7 +406,7 @@ func NewRunCmd() *cobra.Command {
 	f.StringVar(&o.profile, "profile", "", "Session profile to start from, by name or ID (see kaji profile ls); other flags override it")
 	f.StringVar(&o.provider, "provider", "demo", "Provider or provider/model (e.g. claude/opus, codex, demo); inside a session the default is that session's own")
 	f.StringVar(&o.model, "model", "", "Model ID")
-	f.StringVar(&o.mode, "mode", "default", "Execution mode (default, plan, full-access)")
+	f.StringVar(&o.mode, "mode", "", "Execution mode: default (asks first), plan, auto or full-access (default: the provider's)")
 	f.StringVar(&o.thinking, "thinking", "", "Thinking option ID for this run")
 	f.StringArrayVar(&o.options, "option", nil, "Provider option key=value, on or off for a toggle (repeatable; see kaji provider models --options)")
 	f.StringVar(&o.title, "title", "", "Session title")
