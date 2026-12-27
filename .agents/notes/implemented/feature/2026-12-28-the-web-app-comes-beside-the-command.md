@@ -11,7 +11,7 @@ The daemon can serve the app to a browser, but only the Docker image has the web
 - The web app is a file of its own in a release, `kaji-web.yaml` names it, signed with the key of the updates. `backendrelease.Web` checks the list and `packages/daemon/webapp` fetches the archive, keeps it in `web-app` below the Kaji home and serves it.
 - `web_ui.enabled` turns it on, off by default. `kaji daemon web-ui on|off` sets it and says what came of it, and it applies while the daemon runs. `--web-ui` does the same for one start. A web build given with `--web-ui-dir` or built in goes first.
 - Nothing changes about the address or who may connect: the files are served where the daemon already listens, under its host name and origin rules, and the connection behind them signs in as before.
-- The app ID in the signed list ends with the protocol version the app speaks. The daemon takes an app whose version lies between its own oldest and newest.
+- The app ID in the signed list ends with the protocol version the app speaks. The daemon takes an app whose version lies between its own oldest and newest. An older app never replaces a newer one that fits.
 - The archive holds a large file only as its gzip copy, which NSGo's loader asks for by name and most browsers take in place of the file. The daemon keeps it like that and unpacks it for the client that takes no gzip.
 - When the daemon's release has none that fits, `kaji daemon web-ui`, `kaji daemon status` and the page at the daemon's address say so. An app that was fetched before and still fits is served on. The daemon looks again after a minute, and then less and less often up to once an hour.
 
@@ -29,4 +29,4 @@ The daemon can serve the app to a browser, but only the Docker image has the web
 
 ## Verification
 
-`packages/daemon/webapp`: fetched once, replaced by the next, kept when the next release has none or one that does not fit, tried again after an error, nothing written outside its folder. `TestSignedWebApp` signs with the release command and refuses another signer, a changed list and another protocol. `TestWebAppIsOffUntilAsked` turns it on in a running daemon.
+`packages/daemon/webapp`: fetched once, replaced by the next and by no older one, kept when the next release has none or one that does not fit, tried again after an error, nothing written outside its folder. `TestSignedWebApp` signs with the release command and refuses another signer, a changed list and another protocol. `TestWebAppIsOffUntilAsked` turns it on in a running daemon.
