@@ -40,6 +40,7 @@
 - "Allow once" and "Always allow" no longer make agents such as Gemini CLI, Qwen Code and goose save a permission for the whole project or for good.
 - A session whose model service is overloaded or whose connection drops waits a moment and goes on by itself instead of stopping with an error.
 - A session whose agent has deleted or lost its copy of the conversation goes on in a new one that starts with the chat history, instead of failing or forgetting everything.
+- A session no longer stops answering after a turn that ended while a question of its agent was still open.
 - A Claude Code turn whose login, model or credit is refused now ends as failed, with the reason, instead of looking finished.
 - The list of subagents names the model that really answers for each of Claude's subagents, next to its type.
 - A turn that makes the same call 20 times in a row with the same result is stopped instead of running on; `turn_repeat_calls` in the daemon's settings changes the number, and 0 turns it off.

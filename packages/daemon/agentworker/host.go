@@ -45,6 +45,8 @@ type HostOptions struct {
 	Version string
 	// AttachTimeout overrides how long Restore waits for a worker to answer; zero keeps the default.
 	AttachTimeout time.Duration
+	// CallTimeout overrides how long a worker has to answer a request; zero keeps the default.
+	CallTimeout time.Duration
 	// Link connects to the workers.
 	Link workerlink.Dialer
 }
@@ -85,6 +87,9 @@ func NewHost(opts HostOptions) (*Host, error) {
 	}
 	if opts.AttachTimeout <= 0 {
 		opts.AttachTimeout = attachTimeout
+	}
+	if opts.CallTimeout <= 0 {
+		opts.CallTimeout = callTimeout
 	}
 	return &Host{opts: opts, build: buildID(opts.Version, opts.Command[0]), clients: make(map[string]*client), starting: make(map[string]*sync.Mutex)}, nil
 }
@@ -560,6 +565,11 @@ func (p *hosted) run(ctx context.Context, params startParams, req providers.Turn
 				c.exit()
 				p.host.forget(c)
 				continue
+			}
+			if errors.Is(err, context.DeadlineExceeded) {
+				// The worker may still take the turn. It would run there without anyone, and its output would hold up everything the worker says about later turns.
+				c.exit()
+				p.host.forget(c)
 			}
 			return providers.TurnResult{}, true, err
 		}

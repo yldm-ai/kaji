@@ -38,6 +38,11 @@ func fakeWorker(t *testing.T, handle func(conn *stdiorpc.Conn, r *stdiorpc.Reque
 
 func fakeWorkerVia(t *testing.T, link workerlink.Dialer, handle func(conn *stdiorpc.Conn, r *stdiorpc.Request)) *agentworker.Host {
 	t.Helper()
+	return fakeWorkerWith(t, agentworker.HostOptions{Link: link}, handle)
+}
+
+func fakeWorkerWith(t *testing.T, opts agentworker.HostOptions, handle func(conn *stdiorpc.Conn, r *stdiorpc.Request)) *agentworker.Host {
+	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "kaji-old-")
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +71,8 @@ func fakeWorkerVia(t *testing.T, link workerlink.Dialer, handle func(conn *stdio
 	if err := os.WriteFile(filepath.Join(dir, "a.json"), meta, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	host, err := agentworker.NewHost(agentworker.HostOptions{Command: []string{"/usr/bin/false"}, Dir: dir, Link: link})
+	opts.Command, opts.Dir = []string{"/usr/bin/false"}, dir
+	host, err := agentworker.NewHost(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,5 +173,67 @@ func TestTurnStoppedWhileItStartsIsStoppedInTheWorker(t *testing.T) {
 	res, err := claude.RunTurn(ctx, providers.TurnRequest{SessionID: "a", TurnID: "turn-2", Detachable: true}, sink)
 	if err != nil || res.LastText != "second" {
 		t.Fatalf("next turn: %+v, %v", res, err)
+	}
+}
+
+// A prompt that is still open when its turn ends is taken back after the outcome was reported, when nobody receives that turn any more.
+func TestPromptTakenBackAfterItsTurnHoldsNothingUp(t *testing.T) {
+	host := fakeWorker(t, func(conn *stdiorpc.Conn, r *stdiorpc.Request) {
+		switch r.Method {
+		case "attach":
+			_ = r.Reply(busyAttach, nil)
+			return
+		case "turn.start":
+			var p struct{ Request struct{ TurnID string } }
+			_ = json.Unmarshal(r.Params, &p)
+			id := p.Request.TurnID
+			_ = conn.Notify("events", []obj{{"seq": 1, "kind": "question", "turnId": id, "askId": "ask-" + id, "question": obj{"id": "q-1"}}})
+			_ = conn.Notify("events", []obj{{"seq": 2, "kind": "done", "turnId": id, "result": obj{"LastText": id}}})
+		case "turn.settle":
+			_ = conn.Notify("events", []obj{{"seq": 3, "kind": "askCancel", "turnId": "turn-1", "askId": "ask-turn-1"}})
+		}
+		_ = r.Reply(obj{}, nil)
+	})
+	claude := host.Wrap(&inDaemon{}, providers.Adapter{Kind: "claude"})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for _, id := range []string{"turn-1", "turn-2"} {
+		req := detachable(id)
+		req.AskQuestion = func(ctx context.Context, _ protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+			<-ctx.Done()
+			return protocol.QuestionAnswerRequest{}, ctx.Err()
+		}
+		res, err := claude.RunTurn(ctx, req, textSink{})
+		if err != nil || res.LastText != id {
+			t.Fatalf("%s: %+v, %v", id, res, err)
+		}
+		res.Settled()
+	}
+}
+
+// A worker too busy to answer may take the turn later, when the daemon has given up on it.
+func TestWorkerThatDoesNotAnswerAStartIsEnded(t *testing.T) {
+	exited := make(chan struct{}, 1)
+	host := fakeWorkerWith(t, agentworker.HostOptions{CallTimeout: 200 * time.Millisecond}, func(_ *stdiorpc.Conn, r *stdiorpc.Request) {
+		switch r.Method {
+		case "attach":
+			_ = r.Reply(busyAttach, nil)
+		case "exit":
+			_ = r.Reply(obj{}, nil)
+			exited <- struct{}{}
+		}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if _, err := host.Wrap(&inDaemon{}, providers.Adapter{Kind: "claude"}).RunTurn(ctx, detachable("turn-1"), textSink{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("start: %v", err)
+	}
+	select {
+	case <-exited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the worker was left with the turn")
+	}
+	if host.Count() != 0 {
+		t.Fatal("the next turn must get a worker of its own")
 	}
 }
