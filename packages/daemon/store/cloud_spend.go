@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS cloud_spend (
 );
 `
 
+// The column provider holds the account, as protocol.CloudAccountRef names it: rows of the default account look as they did before there were named ones.
+
 // cloudSpendKept is how long ended spans are kept; the budget needs only those of the day.
 const cloudSpendKept = 90 * 24 * time.Hour
 
@@ -45,14 +47,15 @@ func (s *Store) importCloudCharges() error {
 
 // CloudSpend is a span during which a node cost the same. End is zero while it goes on.
 type CloudSpend struct {
-	NodeID     string
-	Provider   string
+	NodeID string
+	// Account names the account that pays, as protocol.CloudAccountRef does.
+	Account    string
 	Start, End time.Time
 	HourlyUSD  float64
 }
 
-// SetCloudRate records that a node costs hourly US dollars from at on; 0 means that it costs nothing any more. The rate it already has changes nothing.
-func (s *Store) SetCloudRate(node, provider string, at time.Time, hourly float64) error {
+// SetCloudRate records that a node costs an account hourly US dollars from at on; 0 means that it costs nothing any more. The rate it already has changes nothing.
+func (s *Store) SetCloudRate(node, account string, at time.Time, hourly float64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.db.Begin()
@@ -75,7 +78,7 @@ func (s *Store) SetCloudRate(node, provider string, at time.Time, hourly float64
 	}
 	if hourly > 0 {
 		if _, err := tx.Exec(`INSERT INTO cloud_spend(node_id, provider, started_at, hourly_usd) VALUES (?, ?, ?, ?)
-			ON CONFLICT(node_id, started_at) DO UPDATE SET ended_at = 0, hourly_usd = excluded.hourly_usd`, node, provider, now, hourly); err != nil {
+			ON CONFLICT(node_id, started_at) DO UPDATE SET ended_at = 0, hourly_usd = excluded.hourly_usd`, node, account, now, hourly); err != nil {
 			return err
 		}
 	}
@@ -96,7 +99,7 @@ func (s *Store) ListCloudSpend(since time.Time) ([]CloudSpend, error) {
 	for rows.Next() {
 		var c CloudSpend
 		var start, end int64
-		if err := rows.Scan(&c.NodeID, &c.Provider, &start, &end, &c.HourlyUSD); err != nil {
+		if err := rows.Scan(&c.NodeID, &c.Account, &start, &end, &c.HourlyUSD); err != nil {
 			return nil, err
 		}
 		c.Start = time.Unix(0, start).UTC()

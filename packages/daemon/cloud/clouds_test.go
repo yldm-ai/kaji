@@ -549,7 +549,55 @@ func TestAWSPause(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := Request{NodeID: testNode, Spec: protocol.CloudNodeSpec{Region: "us-east-1"}}
+	stopAndStart(t, p, protocol.CloudNodeSpec{Region: "us-east-1"})
+}
+
+// TestGCPStopsAndStarts: a machine that is stopped has no address, and a start without capacity fails only with its operation.
+func TestGCPStopsAndStarts(t *testing.T) {
+	fake := &fakeCloud{t: t}
+	status, full := "RUNNING", false
+	const machine = "/compute/v1/projects/acme/zones/us-central1-a/instances/kaji-node-" + testNode
+	fake.handle = func(action string, r *http.Request, body string) (int, string) {
+		switch {
+		case r.URL.Host == "oauth2.googleapis.com":
+			return 200, `{"access_token":"t","token_type":"Bearer","expires_in":3600}`
+		case action == "GET "+machine:
+			return 200, jsonOf(obj{"status": status, "labels": obj{"kaji-node": testNode}, "networkInterfaces": []obj{{"accessConfigs": []obj{{"natIP": testAddress}}}}})
+		case action == "POST "+machine+"/stop":
+			status = "TERMINATED"
+			return 200, `{"name":"op","status":"RUNNING"}`
+		case action == "POST "+machine+"/start":
+			if !full {
+				status = "RUNNING"
+			}
+			return 200, `{"name":"op","status":"RUNNING"}`
+		case strings.HasSuffix(action, "/operations/op/wait"):
+			if full {
+				return 200, `{"name":"op","status":"DONE","error":{"errors":[{"code":"ZONE_RESOURCE_POOL_EXHAUSTED","message":"no capacity"}]}}`
+			}
+			return 200, `{"name":"op","status":"DONE"}`
+		}
+		return fake.unexpected(action, body)
+	}
+	p, err := newGCP(map[string]string{"serviceAccount": gcpKey(t)}, &http.Client{Transport: fake})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := protocol.CloudNodeSpec{Region: "us-central1", Zone: "us-central1-a"}
+	stopAndStart(t, p, spec)
+	status, full = "TERMINATED", true
+	r := Request{NodeID: testNode, Spec: spec}
+	if m, err := p.Find(t.Context(), r); err != nil || m.Address != "" {
+		t.Fatalf("a stopped machine = %+v %v", m, err)
+	}
+	if err := p.(Pauser).Start(t.Context(), r); err == nil || !strings.Contains(err.Error(), "no capacity") {
+		t.Fatalf("a start without capacity: %v", err)
+	}
+}
+
+func stopAndStart(t *testing.T, p Provider, spec protocol.CloudNodeSpec) {
+	t.Helper()
+	r := Request{NodeID: testNode, Spec: spec}
 	for _, step := range []struct {
 		do      func(context.Context, Request) error
 		stopped bool

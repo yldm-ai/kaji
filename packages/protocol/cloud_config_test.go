@@ -49,3 +49,41 @@ func TestValidateCloudConfig(t *testing.T) {
 		t.Errorf("a budget of 0 became %v", b)
 	}
 }
+
+func TestCloudAccounts(t *testing.T) {
+	account := func(name string, a CloudProviderConfig) map[string]CloudProviderConfig {
+		return map[string]CloudProviderConfig{"gcp": {Images: map[string]string{"cuda": "x"}, Accounts: map[string]CloudProviderConfig{name: a}}}
+	}
+	for name, c := range map[string]struct {
+		cfg map[string]CloudProviderConfig
+		ok  bool
+	}{
+		"empty":                   {account("work-2", CloudProviderConfig{}), true},
+		"image of the provider":   {account("work", CloudProviderConfig{Image: "cuda"}), true},
+		"negative budget":         {account("work", CloudProviderConfig{DailyBudgetUSD: new(-1.0)}), false},
+		"name with a dot":         {account("acme.com", CloudProviderConfig{}), false},
+		"upper case":              {account("Work", CloudProviderConfig{}), false},
+		"the name of the default": {account("default", CloudProviderConfig{}), false},
+		"accounts of an account":  {account("work", CloudProviderConfig{Accounts: map[string]CloudProviderConfig{"x": {}}}), false},
+	} {
+		if err := ValidateCloudConfig(c.cfg); (err == nil) != c.ok {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	clouds := map[string]CloudProviderConfig{"aws": {Region: "us-east-1", DailyBudgetUSD: new(10.0), EveryAPIQuotaUSD: new(5.0), Accounts: map[string]CloudProviderConfig{"work": {Region: "eu-west-1", EveryAPIQuotaUSD: new(0.0)}, "free": {DailyBudgetUSD: new(0.0)}}}}
+	c, known := CloudAccountConfig(clouds, "aws", "work")
+	if !known || c.Region != "eu-west-1" || c.DailyBudget() != 10 || c.EveryAPIQuota() != 0 || c.Accounts != nil {
+		t.Errorf("work = %+v, %v", c, known)
+	}
+	if c, _ := CloudAccountConfig(clouds, "aws", "free"); c.Region != "us-east-1" || c.DailyBudget() != 0 {
+		t.Errorf("free = %+v", c)
+	}
+	if c, known := CloudAccountConfig(clouds, "aws", "gone"); known || c.DailyBudget() != 0 {
+		t.Errorf("an account that is not configured = %+v, %v", c, known)
+	}
+	for ref, want := range map[string][2]string{"aws": {"aws", ""}, "gcp/work": {"gcp", "work"}} {
+		if p, a, err := SplitCloudAccount(ref); err != nil || p != want[0] || a != want[1] || CloudAccountRef(p, a) != ref {
+			t.Errorf("%s = %q %q %v", ref, p, a, err)
+		}
+	}
+}

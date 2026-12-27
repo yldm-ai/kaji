@@ -545,11 +545,11 @@ func hostDetailRows(hosts []protocol.ControlDigestHost) (rows [][]string) {
 			if why := cmp.Or(n.Error, n.Missing, n.Detail); why != "" {
 				state += ": " + why
 			}
-			add("cloud node "+cmp.Or(n.Spec.Name, n.ID)+" at "+n.Spec.Provider, state)
+			add("cloud node "+cmp.Or(n.Spec.Name, n.ID)+" at "+n.Spec.AccountRef(), state)
 		}
 		for _, b := range d.CloudBudgets {
 			if b.Budget != nil {
-				add("cloud budget of "+b.Provider, fmt.Sprintf("%.2f of %.2f USD used today", b.Budget.SpentUSD, b.Budget.DailyUSD))
+				add("cloud budget of "+b.Ref(), fmt.Sprintf("%.2f of %.2f USD used today", b.Budget.SpentUSD, b.Budget.DailyUSD))
 			}
 		}
 	}
