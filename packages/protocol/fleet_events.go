@@ -212,12 +212,17 @@ func (ev *HookEvent) HasPayload() bool {
 
 // Describe says the event in one plain line.
 func (ev *HookEvent) Describe() string {
+	if ev.Digest != nil {
+		return oneLine(ev.describe(), maxDigestSummary)
+	}
 	return oneLine(ev.describe(), maxEventSummary)
 }
 
 const (
 	maxEventSummary = 1000
-	maxEventError   = 300
+	// maxDigestSummary has room for what dozens of sessions wait for.
+	maxDigestSummary = 16000
+	maxEventError    = 300
 )
 
 func (ev *HookEvent) describe() string {
@@ -649,7 +654,37 @@ func (d *ControlDigest) describe() string {
 	if l := d.TaskLedger; l != nil && l.Total > 0 {
 		out += fmt.Sprintf(" %d of %d tasks in the task ledger have not ended.", l.Open(), l.Total)
 	}
-	return out + d.failures()
+	return out + d.waiting() + d.failures()
+}
+
+// waiting says what each session waits for that needs an answer, the one that has waited longest first.
+func (d *ControlDigest) waiting() string {
+	all := slices.Clone(d.NeedsInput)
+	slices.SortStableFunc(all, func(a, b ControlNeedsInput) int { return a.Since.Compare(b.Since) })
+	out := ""
+	for _, w := range all {
+		who := fmt.Sprintf("%q", cmp.Or(oneLine(w.Session.Title, 60), w.Session.ID))
+		if w.Session.Title != "" {
+			who += " (" + w.Session.ID + ")"
+		}
+		if w.HostName != "" {
+			who += " on " + w.HostName
+		}
+		out += fmt.Sprintf(" %s has waited %s: %s.", who, PlainAge(time.Duration(w.AgeSeconds)*time.Second), strings.TrimRight(oneLine(w.WaitsFor(), maxEventError), "."))
+	}
+	return out
+}
+
+// WaitsFor is everything the session waits for in one line, each with what kind of answer it takes.
+func (w ControlNeedsInput) WaitsFor() string {
+	if len(w.Needs) == 0 {
+		return "its computer does not tell what for; update Kaji there"
+	}
+	out := make([]string, len(w.Needs))
+	for i, n := range w.Needs {
+		out[i] = needWords(n.Kind) + ": " + n.Text
+	}
+	return strings.Join(out, "; ")
 }
 
 // maxDigestFailures is how many failed sessions the summary of a digest names.

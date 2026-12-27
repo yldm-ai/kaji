@@ -3,8 +3,11 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -202,6 +205,10 @@ type Server struct {
 	sessionMu      sync.RWMutex
 	sessionCache   map[sessionCacheKey]*sdkmcp.Server
 	toolNamesCache map[sessionCacheKey][]string
+
+	// mcpSessions are the IDs of the MCP sessions that sessions of this daemon opened with it, and resumeMu orders the return of those from before (see resumeMCPSession).
+	mcpSessions sync.Map
+	resumeMu    sync.Mutex
 }
 
 type callerKey struct{}
@@ -227,7 +234,11 @@ func NewServer(st *store.Store, am *session.Manager, gitSvc *git.Service, ext ..
 		if p := PrincipalFrom(r.Context()); p != nil {
 			return s.PrincipalSessionServer(*p)
 		}
-		return s.SessionServer(CallerFrom(r.Context()))
+		caller := CallerFrom(r.Context())
+		if caller == "" {
+			return s.SessionServer("")
+		}
+		return s.callerServer(caller, resumedMCPSession(r.Context()))
 	}, nil)
 	return s
 }
@@ -253,6 +264,7 @@ func (s *Server) ResumeSwarms() {
 func (s *Server) Close() { s.stopOnce.Do(func() { close(s.done) }) }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.resumeMCPSession(r)
 	s.handler.ServeHTTP(w, r)
 }
 
@@ -470,8 +482,7 @@ func (s *Server) SessionServer(callerID string) *sdkmcp.Server {
 	if callerID == "" {
 		return s.cachedOrBuildSession(nil)
 	}
-	srv, _ := s.buildSession(callerID, nil, false)
-	return srv
+	return s.callerServer(callerID, "")
 }
 
 // PrincipalSessionServer builds the MCP server for an outside client that authenticated as p: it lists only the tools p's permissions allow.
@@ -539,11 +550,26 @@ func (s *Server) PrincipalToolNames(p protocol.AccessPrincipal) []string {
 	return s.cachedOrBuildToolNames(&p)
 }
 
-func (s *Server) buildSession(callerID string, principal *protocol.AccessPrincipal, namesOnly bool) (*sdkmcp.Server, []string) {
-	return s.buildSessionWithConfig(callerID, principal, s.config(), namesOnly)
+// callerServer builds the MCP server of a session of this daemon. resumed is the ID of the MCP session that it goes on with after a restart, empty for a new one.
+func (s *Server) callerServer(callerID, resumed string) *sdkmcp.Server {
+	c := s.buildCatalog(callerID, nil, s.config(), false, func() string {
+		id := cmp.Or(resumed, rand.Text())
+		s.mcpSessions.Store(id, struct{}{})
+		return id
+	})
+	if resumed != "" && c.hasDeferred {
+		// Which groups the session had loaded is not known any more, and it may call any of them.
+		c.loadGroups(slices.Collect(maps.Keys(c.deferredByGrp)))
+	}
+	return c.srv
 }
 
 func (s *Server) buildSessionWithConfig(callerID string, principal *protocol.AccessPrincipal, cfg protocol.DaemonConfig, namesOnly bool) (*sdkmcp.Server, []string) {
+	c := s.buildCatalog(callerID, principal, cfg, namesOnly, nil)
+	return c.srv, c.names
+}
+
+func (s *Server) buildCatalog(callerID string, principal *protocol.AccessPrincipal, cfg protocol.DaemonConfig, namesOnly bool, sessionID func() string) *catalog {
 	var principalCopy *protocol.AccessPrincipal
 	if principal != nil {
 		cp := *principal
@@ -588,6 +614,7 @@ func (s *Server) buildSessionWithConfig(callerID string, principal *protocol.Acc
 		}, &sdkmcp.ServerOptions{
 			SchemaCache:  sharedSchemaCache,
 			Instructions: sessionInstructions(c),
+			GetSessionID: sessionID,
 		})
 		c.loaded = make(map[string]bool)
 	}
@@ -633,7 +660,7 @@ func (s *Server) buildSessionWithConfig(callerID string, principal *protocol.Acc
 	}
 	s.registerForgeTools(c)
 	registerToolSearch(c)
-	return c.srv, c.names
+	return c
 }
 
 func waitTimeout(ms int, def time.Duration) time.Duration {

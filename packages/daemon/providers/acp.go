@@ -2243,6 +2243,7 @@ func (p *ACPProvider) handleACPPermission(ctx context.Context, r *stdiorpc.Reque
 		ToolCall struct {
 			ToolCallID string         `json:"toolCallId"`
 			Title      string         `json:"title"`
+			Kind       string         `json:"kind"`
 			RawInput   map[string]any `json:"rawInput"`
 		} `json:"toolCall"`
 		Options []acpPermissionOption `json:"options"`
@@ -2250,11 +2251,15 @@ func (p *ACPProvider) handleACPPermission(ctx context.Context, r *stdiorpc.Reque
 	_ = json.Unmarshal(r.Params, &params)
 	decision := protocol.PermissionAllowOnce
 	if req.AskPermission != nil {
-		d, err := req.AskPermission(ctx, protocol.SessionPermissionRequest{
+		ask := protocol.SessionPermissionRequest{
 			ToolName:    params.ToolCall.Title,
 			Description: params.ToolCall.Title,
 			Input:       params.ToolCall.RawInput,
-		})
+		}
+		if p.vendor.permission != nil {
+			p.vendor.permission(params.ToolCall.Kind, req.Cwd, &ask)
+		}
+		d, err := req.AskPermission(ctx, ask)
 		if err == nil {
 			decision = d
 		} else {

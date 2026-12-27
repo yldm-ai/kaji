@@ -54,11 +54,18 @@ var (
 		push pushing pushed commit committing commits committed open opening opened create creating raise raising
 		pr prs pull request requests branch branches remote origin github gitlab repo repository change changes code diff fix work draft review reviewed reviewing look against targeting
 		continue continuing proceed proceeding go going ahead on keep resume move forward next step steps phase part rest remaining task tasks
-		leave wait hold off stop here local locally later instead recommended only`)
+		leave wait hold off stop here local locally later instead recommended only
+		have has yet once say word go-ahead start starting begin beginning implement implementing implementation run running test tests suite`)
 	// routineRefusals are the words by which an option says that the session should not go on.
 	routineRefusals = wordSet("no not don't leave wait hold off stop later local locally draft first before only instead review reviewing look")
 	pushWords       = wordSet("push pushing pr prs commit committing")
-	goOnWords       = wordSet("continue continuing proceed proceeding resume")
+	goOnWords       = wordSet("continue continuing proceed proceeding resume implement implementing")
+	// beginWords go on only with what the task has left, see routineTokens.
+	beginWords = wordSet("start starting begin beginning")
+	restWords  = wordSet("next step steps phase part rest remaining implementation task tasks")
+
+	// othersOpen is what is left to somebody else, who opens the pull request once the branch is there: "so that Alex can open the PR", "or leave it to Alex".
+	othersOpen = regexp.MustCompile(`\b(so( that)? [\w-]+ can (open|create|raise|review) (it|(the|a) (pr|pull request))|(or|and) (leave|hand) (it|that|this) (to|over to) [\w-]+)\b`)
 
 	workBranch   = regexp.MustCompile(`^(feat|feature|fix|bugfix|hotfix|chore|docs|refactor|perf|test|ci|kaji)/[\w./-]+$`)
 	plainNumber  = regexp.MustCompile(`^#?\d+$`)
@@ -69,7 +76,7 @@ var (
 	listItem     = regexp.MustCompile(`^\s*([-*+•]|\d+[.)]|[a-z][.)])\s+\S`)
 
 	// askPhrase starts a request that has no question mark.
-	askPhrase = regexp.MustCompile(`\b(let me know|tell me|please (confirm|approve|decide|choose|advise)|(waiting for|awaiting|need) your|confirm whether|your call|up to you)\b`)
+	askPhrase = regexp.MustCompile(`\b(let me know|tell me|please (confirm|approve|decide|choose|advise)|(waiting for|awaiting|need|ready for) your|say the word|confirm whether|your call|up to you)\b`)
 	// courtesy closes a finished reply and asks for nothing.
 	courtesy = regexp.MustCompile(`\blet me know if (you|there|anything|something)\b`)
 
@@ -112,7 +119,9 @@ func asks(sentence string) bool {
 func routineTokens(s string) (pushes, goesOn, known bool) {
 	s = pullRequests.ReplaceAllString(strings.ToLower(strings.ReplaceAll(s, "’", "'")), "pull request")
 	s = baseBranch.ReplaceAllString(s, "against branch")
+	s = othersOpen.ReplaceAllString(s, "")
 	words := strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(`,;:.?!()"`, r) })
+	begins, rest := false, false
 	for i, w := range words {
 		w = strings.Trim(w, "`*'–—-")
 		if w == "" || plainNumber.MatchString(w) || workBranch.MatchString(w) {
@@ -126,8 +135,10 @@ func routineTokens(s string) (pushes, goesOn, known bool) {
 			after = words[i+1]
 		}
 		pushes = pushes || pushWords[w] || w == "pull" && strings.HasPrefix(after, "request")
-		goesOn = goesOn || goOnWords[w] || w == "go" && (after == "ahead" || after == "on") || w == "move" && (after == "on" || after == "forward")
+		begins, rest = begins || beginWords[w], rest || restWords[w]
+		goesOn = goesOn || goOnWords[w] || w == "go-ahead" || w == "keep" && after == "going" || w == "go" && (after == "ahead" || after == "on") || w == "move" && (after == "on" || after == "forward")
 	}
+	goesOn = goesOn || begins && rest
 	return pushes, goesOn, pushes || goesOn
 }
 

@@ -38,7 +38,9 @@ type Listener struct {
 }
 
 type liveSession struct {
-	mu              sync.Mutex
+	mu sync.Mutex
+	// askedAt has when the requests that were open at the last restart were made. The worker asks them again under the same ID.
+	askedAt         map[string]time.Time
 	snap            protocol.SessionSnapshot
 	systemPrompt    string
 	pendingHandoff  string
@@ -256,7 +258,9 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			}
 		}
 		// Any session left "running" or "initializing" before a daemon restart settles to idle, unless its turn goes on in a worker.
+		var askedAt map[string]time.Time
 		if resumes {
+			askedAt = requestTimes(a)
 			a.PendingPermissions = nil
 			a.PendingQuestions = nil
 			a, _ = st.SaveSession(a)
@@ -290,6 +294,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
 			scheduleRun:     a.Labels[protocol.LabelScheduleRun],
 			reattaching:     live,
+			askedAt:         askedAt,
 		}
 		if !a.Archived && a.Labels[resumeOnStartupLabel] == "true" && a.Labels["kaji.bot_role"] != "studio" {
 			la.continues = &continuation{done: make(chan struct{})}
@@ -1334,7 +1339,7 @@ func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, sink *ma
 		req.SessionID = la.snap.ID
 	}
 	if req.CreatedAt.IsZero() {
-		req.CreatedAt = time.Now().UTC()
+		req.CreatedAt = la.firstAsked(req.ID)
 	}
 	row := sink.asked(req)
 	la.mu.Lock()
@@ -1365,7 +1370,9 @@ func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, sink *ma
 
 	select {
 	case <-ctx.Done():
-		m.clearPendingQuestion(la, req.ID)
+		if !m.closing.Load() {
+			m.clearPendingQuestion(la, req.ID)
+		}
 		row.left()
 		return protocol.QuestionAnswerRequest{}, ctx.Err()
 	case ans := <-ch:
@@ -1441,7 +1448,7 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 		req.SessionID = la.snap.ID
 	}
 	if req.CreatedAt.IsZero() {
-		req.CreatedAt = time.Now().UTC()
+		req.CreatedAt = la.firstAsked(req.ID)
 	}
 	sink.passOnText(true)
 	// The provider keeps its own copy of the call; the card, the push, the stored snapshot and the auto reviewer get it with secrets masked.
@@ -1526,7 +1533,12 @@ func (m *Manager) askPermission(ctx context.Context, la *liveSession, req protoc
 
 	select {
 	case <-ctx.Done():
-		m.clearPendingPermission(la, req.ID, "canceled")
+		if m.closing.Load() {
+			// The next daemon reads from the record since when the session waits (see firstAsked), and clears it.
+			m.withdrawPermissionNotice(req.SessionID, req.ID)
+		} else {
+			m.clearPendingPermission(la, req.ID, "canceled")
+		}
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, ctx.Err()
 	case resp := <-ch:
 		return resp, nil

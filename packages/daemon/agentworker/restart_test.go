@@ -401,6 +401,9 @@ func TestPermissionRequestSurvivesARestart(t *testing.T) {
 	first := f.await(id, "the permission request", pending).PendingPermissions[0]
 	f.restart()
 	again := f.await(id, "the permission request after the restart", pending).PendingPermissions[0]
+	if !again.CreatedAt.Equal(first.CreatedAt) {
+		t.Errorf("the request was made at %v, and after the restart at %v", first.CreatedAt, again.CreatedAt)
+	}
 	if again.ID != first.ID || again.Command != "make" {
 		t.Fatalf("the same request must be shown again: %+v then %+v", first, again)
 	}

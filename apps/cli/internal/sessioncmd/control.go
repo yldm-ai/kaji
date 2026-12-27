@@ -415,9 +415,9 @@ func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTa
 			if w.HostOffline {
 				host += " (offline)"
 			}
-			rows = append(rows, []string{waitedFor(w), cmdutil.OrDash(cmdutil.OneLine(w.Session.Title, 40)), w.Session.ID, host, cmdutil.OrDash(w.TaskKey)})
+			rows = append(rows, []string{waitedFor(w), cmdutil.OrDash(cmdutil.OneLine(w.Session.Title, 40)), w.Session.ID, host, cmdutil.OrDash(w.TaskKey), cmdutil.OneLine(w.WaitsFor(), 200)})
 		}
-		cmdutil.PrintTable([]string{"NEEDS INPUT FOR", "TITLE", "SESSION", "HOST", "TASK"}, rows)
+		cmdutil.PrintTable([]string{"NEEDS INPUT FOR", "TITLE", "SESSION", "HOST", "TASK", "WAITS FOR"}, rows)
 		fmt.Println()
 	}
 	if len(tasks) == 0 {
