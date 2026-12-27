@@ -72,15 +72,17 @@ func TestCloudPoolTypesDecide(t *testing.T) {
 
 func TestCloudPoolRefusesWhatItCannotUse(t *testing.T) {
 	for doc, want := range map[string]string{
-		"github: token":        "deploy_key or off",
-		"projects: ['']":       "projects",
-		"hourly_cap_usd: .nan": "hourly_cap_usd",
-		"types: {t3.small: 0}": "price per hour",
-		"idle_destroy: 1m":     "idle_destroy",
-		"idle_destroy: soon":   "idle_destroy",
-		"sessions_per_node: 0": "sessions_per_node",
-		"disk_gb: 5":           "disk_gb",
-		"provider: gcp":        "aws only",
+		"github: token":                      "deploy_key or off",
+		"github_app: {id: 7}":                "both id",
+		"github_app: {id: -1, key_file: /k}": "both id",
+		"projects: ['']":                     "projects",
+		"hourly_cap_usd: .nan":               "hourly_cap_usd",
+		"types: {t3.small: 0}":               "price per hour",
+		"idle_destroy: 1m":                   "idle_destroy",
+		"idle_destroy: soon":                 "idle_destroy",
+		"sessions_per_node: 0":               "sessions_per_node",
+		"disk_gb: 5":                         "disk_gb",
+		"provider: gcp":                      "aws only",
 	} {
 		if err := readCloudPool(t, doc).Validate(); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", doc, err, want)
