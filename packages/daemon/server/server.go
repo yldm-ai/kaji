@@ -1411,6 +1411,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ScriptRunTarget:          true,
 			ChatBots:                 true,
 			ChatApps:                 true,
+			PluginChats:              true,
 			Storage:                  true,
 			RunningScripts:           true,
 			ScriptOutput:             true,
