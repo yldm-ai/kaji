@@ -48,6 +48,8 @@ On a server the script puts only `kaji-cli` into `~/.local/bin`. Run `~/.local/b
 
 The daemon updates itself, see [Updates](#standalone-daemons).
 
+Where other programs need the memory too, limit what the agents and their builds may take together. With systemd they run in `kaji-agents.slice`, apart from the daemon: `systemctl --user set-property kaji-agents.slice MemoryHigh=12G MemoryMax=16G`.
+
 Run the daemon as a normal user. Claude Code refuses `full-access` mode as root unless `IS_SANDBOX=1` is set. Set it only in a VM or container you can throw away, since the session then runs any command as root without asking: `kaji-cli run --provider claude --mode full-access --env IS_SANDBOX=1 "<task>"` sets it for one session until the daemon restarts. For all Claude agents, permanently, add it to `config.yaml` in the Kaji home (`~/.kaji` by default) and run `kaji-cli daemon reload`:
 
 ```yaml
