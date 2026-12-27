@@ -44,7 +44,6 @@ func ScriptsConfig(t *testing.T) {
 
 	// A script that ends with an error goes to a session with the end of its output.
 	write("scripts:\n  - id: check\n    command: \"echo missing module && exit 3\"\n")
-	app.Press("id:scripts-reload")
 	app.WaitFor("id:script-run-check", 8*time.Second)
 	if app.Exists("id:script-fix-check") {
 		t.Fatal("a script that never ran is to be fixed")
