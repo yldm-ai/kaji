@@ -16,6 +16,10 @@ func TestOwnSliceHoldsAWorkerAndItsPrograms(t *testing.T) {
 	if !userSystemd() {
 		t.Skip("no systemd manages this user's programs")
 	}
+	// An agent of Kaji that runs this test has a scope already. The program would stay in it, and the limit below would end the agent with everything it runs.
+	if group := ownCgroup(); group != "" {
+		t.Skipf("this test runs in the scope of an agent, %s", group)
+	}
 	// A limit of its own on the address space keeps tail small should the one of the scope not hold.
 	cmd := exec.Command("sh", "-c", `sleep 60 & echo $!; read -r go; (ulimit -v 600000; exec tail /dev/zero); echo ended; read -r go`)
 	detach(cmd)

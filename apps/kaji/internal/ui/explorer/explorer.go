@@ -243,6 +243,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 	var searchSeq atomic.Uint64
 	cx.Effect(func() {
 		q := strings.TrimSpace(filterQuery.Get())
+		// What was typed without a connection is searched for once there is one.
+		app.ConnGen.Get()
 		cx.Untrack(func() {
 			seq := searchSeq.Add(1)
 			if q == "" {

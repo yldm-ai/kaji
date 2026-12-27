@@ -38,4 +38,4 @@ The builds also wrote their temporary files to `/tmp`, which is in memory on man
 
 ## Verification
 
-`TestOwnSliceHoldsAWorkerAndItsPrograms` moves a program with its child to a scope with a real systemd, has the kernel end another child at a limit of 64 MB, and checks that the first one goes on and that the kill is counted. `TestCgroupCountsOnlyItsOwnKills` reads made-up files.
+`TestOwnSliceHoldsAWorkerAndItsPrograms` moves a program with its child to a scope with a real systemd, has the kernel end another child at a limit of 64 MB, and checks that the first one goes on and that the kill is counted. `TestCgroupCountsOnlyItsOwnKills` reads made-up files. An agent that works on Kaji and runs these tests has a scope already, in which the program would stay: the first test skips itself there, because its limit would end that agent and every build it runs.

@@ -150,16 +150,23 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	nameIn := core.NewSignal(cx, "")
 	colorIn := core.NewSignal(cx, "indigo")
+	saving := core.NewSignal(cx, false)
 	create := func() {
-		n := strings.TrimSpace(nameIn.GetUntracked())
-		if n == "" {
+		typed := nameIn.GetUntracked()
+		if strings.TrimSpace(typed) == "" || saving.GetUntracked() {
 			return
 		}
-		app.CreateOrUpdateLabel("", n, colorIn.GetUntracked())
-		nameIn.Set("")
+		saving.Set(true)
+		app.CreateOrUpdateLabel("", typed, colorIn.GetUntracked(), func(saved bool) {
+			saving.Set(false)
+			// A name the host did not take stays, and so does one written meanwhile.
+			if saved && nameIn.GetUntracked() == typed {
+				nameIn.Set("")
+			}
+		})
 	}
 	if s := sheetViews.Use(cx); s != nil {
-		return s.LabelManager(cx, app, nameIn, colorIn, create)
+		return s.LabelManager(cx, app, nameIn, colorIn, saving.Get, create)
 	}
 
 	colorBtns := make([]core.Node, 0, len(formdata.LabelPalette))
@@ -215,6 +222,7 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 								TextFunc: func() string { return locales.ActionCreate(cx) },
 								Variant:  ui.ButtonPrimary,
 								Size:     ui.SizeSmall,
+								Busy:     saving.Get,
 								OnPress:  create,
 							},
 						},

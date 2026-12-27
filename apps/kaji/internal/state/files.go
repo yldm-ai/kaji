@@ -330,8 +330,8 @@ func (s *AppState) resubscribeOpenFiles() {
 	for _, t := range s.OpenFiles.GetUntracked() {
 		s.updateOpenTab(t.Path, func(t *OpenFileTab) { t.SubscriptionID = "" })
 		s.subscribeOpenFile(cl, ws.Cwd, t.Path)
-		// A tab opened from the offline cache reads the file again now that the host is back.
-		if !t.OfflineAt.IsZero() {
+		// A tab opened from the offline cache, or whose picture did not arrive, reads the file again now that the host is back.
+		if !t.OfflineAt.IsZero() || t.DataError != "" {
 			s.reloadOpenFile(t.Path, true)
 		}
 	}

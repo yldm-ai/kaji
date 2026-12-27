@@ -38,6 +38,8 @@ type joinRun struct {
 	fresh    bool
 	previous string
 	gen      uint64
+	// open is on until the computer has taken the code or refused it, also once the sheet is closed.
+	open bool
 	// dialed is on once a dial of this run has begun, so that the end of an earlier one is not taken for its own.
 	dialed bool
 }
@@ -84,7 +86,7 @@ func AddHostSheet(cx *core.Scope, app *state.AppState, f formdata.AddHostForm) c
 	}
 	*f.Added = func() {
 		host := core.Untracked(cx, app.DialedHost)
-		*run = joinRun{host: host, fresh: !slices.Contains(known, host.ID), previous: previous, gen: app.ConnGen.GetUntracked(), dialed: previous != host.ID}
+		*run = joinRun{host: host, fresh: !slices.Contains(known, host.ID), previous: previous, open: true, gen: app.ConnGen.GetUntracked(), dialed: previous != host.ID}
 		name.Set(host.Name)
 		help.Set("")
 		f.Forget()
@@ -111,26 +113,34 @@ func AddHostSheet(cx *core.Scope, app *state.AppState, f formdata.AddHostForm) c
 	}
 	cx.Effect(func() {
 		current, status, gen, refused, hint := app.ActiveHostID.Get(), app.ConnStatus.Get(), app.ConnGen.Get(), app.RefusedHostID.Get() == run.host.ID, app.ConnHelp.Get()
-		if at := phase.Get(); at == joinNone || at == joinRefused || current != run.host.ID {
+		at := phase.Get()
+		if !run.open || current != run.host.ID {
 			return
 		}
 		cx.Untrack(func() {
 			switch {
 			case status == "connected" && gen > run.gen:
-				phase.Set(joinNone)
-				if app.AddHostOpen.GetUntracked() {
+				run.open = false
+				// A sheet that shows the link again is for another computer.
+				if at != joinNone {
+					phase.Set(joinNone)
 					cx.PlayHaptic(core.HapticSuccess)
 					close()
 				}
 			case status == "connecting":
 				run.dialed = true
-			case status != "error" || !run.dialed || phase.GetUntracked() != joinDialing:
+			case status != "error" || !run.dialed:
 			case hint == "" && refused:
-				phase.Set(joinRefused)
+				run.open = false
+				if at == joinNone {
+					app.NotifyError(locales.PhSettingsRefused(cx, run.host.Name))
+				} else {
+					phase.Set(joinRefused)
+				}
 				if run.fresh {
 					drop()
 				}
-			default:
+			case at == joinDialing:
 				help.Set(hint)
 				phase.Set(joinUnreached)
 			}
