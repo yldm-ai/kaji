@@ -233,11 +233,10 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 						},
 						HasAttachments: hasFiles,
 						Attachments: func(cx *core.Scope) core.Node {
-							return core.View{TestID: "side-chat-files", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: []core.Node{
+							return workspace.ComposerAttachments(cx, "side-chat-files", func() int { return len(files()) },
 								core.Each(files, state.AttachmentKey, func(cx *core.Scope, att func() protocol.SessionAttachment, _ func() int) core.Node {
 									return questionAttachmentChip(cx, att(), func() { app.RemoveSideChatFile(app.SideChatID.GetUntracked(), att().Path) })
-								}),
-							}}
+								}))
 						},
 					},
 				},
