@@ -1105,15 +1105,22 @@ func (c *CodexProvider) ListProviderSessions(ctx context.Context, cwd string) ([
 		return nil, err
 	}
 	var out []protocol.ProviderSessionSummary
+	seen := map[string]bool{}
 	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(d.Name(), ".jsonl") {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		// While Codex packs or unpacks a file, both can be there.
+		name, ok := codexRolloutName(d.Name())
+		if !ok || seen[name] {
 			return nil
 		}
 		info, err := d.Info()
 		if err != nil {
 			return nil
 		}
-		sid := codexThreadID(strings.TrimSuffix(d.Name(), ".jsonl"))
+		seen[name] = true
+		sid := codexThreadID(name)
 		sessCwd := withoutExtendedPrefix(readCodexSessionCwd(path))
 		if cwd != "" && sessCwd != "" && filepath.Clean(sessCwd) != filepath.Clean(cwd) {
 			return nil
@@ -1145,7 +1152,7 @@ func withoutExtendedPrefix(dir string) string {
 }
 
 func readCodexSessionCwd(path string) string {
-	f, err := os.Open(path)
+	f, err := openCodexRollout(path)
 	if err != nil {
 		return ""
 	}
