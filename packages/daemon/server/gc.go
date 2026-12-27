@@ -26,6 +26,10 @@ const (
 	gcTick = time.Minute
 	// gcLowDiskRetry spaces the collections of a disk that stays low, since what one left behind the next one mostly leaves too.
 	gcLowDiskRetry = 30 * time.Minute
+	// gcUpkeepInterval is how often old daemon builds and build caches are looked at. A busy host installs a build with every merge and fills a cache with tens of gigabytes an hour, which gc.interval_hours is too long for.
+	gcUpkeepInterval = 30 * time.Minute
+	// gcLowDiskUpkeep replaces it while a disk is low: builds that run fill the space that a collection freed within half an hour.
+	gcLowDiskUpkeep = 10 * time.Minute
 )
 
 var errGCRunning = errors.New("a garbage collection is already in progress")
@@ -44,10 +48,15 @@ type collector struct {
 	// started is when StartGC began, zero when nothing collects by itself.
 	started time.Time
 	record  gcRecord
+	// caches are the build caches of the last collection, whose disks can be others than that of the home.
+	caches []string
 }
 
 type gcRecord struct {
-	LastRunAt       *time.Time          `json:"lastRunAt,omitempty"`
+	LastRunAt *time.Time `json:"lastRunAt,omitempty"`
+	// UpkeepAt is when daemon builds and caches were last collected, by whichever collection, and Version the daemon that did it.
+	UpkeepAt        *time.Time          `json:"upkeepAt,omitempty"`
+	Version         string              `json:"version,omitempty"`
 	Errors          []string            `json:"errors,omitempty"`
 	LastFreed       *protocol.GCSummary `json:"lastFreed,omitempty"`
 	TotalFreedBytes int64               `json:"totalFreedBytes"`
@@ -82,7 +91,11 @@ func (d *Daemon) gcStatus() protocol.GCStatus {
 	defer g.mu.Unlock()
 	st := protocol.GCStatus{Auto: cfg.Auto, Running: g.running, LastRunAt: g.record.LastRunAt, Errors: g.record.Errors, LastFreed: g.record.LastFreed, TotalFreedBytes: g.record.TotalFreedBytes}
 	if cfg.Auto && !g.started.IsZero() {
-		next := g.dueLocked(cfg).UTC()
+		next := g.dueLocked(cfg)
+		if upkeep := g.upkeepDueLocked(); upkeep.Before(next) {
+			next = upkeep
+		}
+		next = next.UTC()
 		st.NextRunAt = &next
 	}
 	for _, k := range g.record.Merged {
@@ -92,14 +105,14 @@ func (d *Daemon) gcStatus() protocol.GCStatus {
 	return st
 }
 
-// StartGC collects by itself until ctx or the daemon ends: every gc.interval_hours, and at once when a disk has less than gc.low_disk_gb left. The process that serves a home calls it; a daemon that is only started, as in tests, leaves the caches of the computer alone.
+// StartGC collects by itself until ctx or the daemon ends: every gc.interval_hours, and at once when a disk has less than gc.low_disk_gb left. In between, and after a new version took over, it only looks at daemon builds and caches. The process that serves a home calls it; a daemon that is only started, as in tests, leaves the caches of the computer alone.
 func (d *Daemon) StartGC(ctx context.Context) {
 	started := time.Now()
 	d.gc.mu.Lock()
 	d.gc.started = started
 	d.gc.mu.Unlock()
 	go func() {
-		var lastLow, lastMerged time.Time
+		var lastLow, lastMerged, last time.Time
 		tick := time.NewTicker(gcTick)
 		defer tick.Stop()
 		for {
@@ -121,20 +134,32 @@ func (d *Daemon) StartGC(ctx context.Context) {
 			if !cfg.Auto {
 				continue
 			}
-			trigger := ""
-			switch {
-			case now.Sub(lastLow) >= gcLowDiskRetry && d.gcDiskLow(cfg):
-				trigger, lastLow = protocol.GCTriggerLowDisk, now
-			case !now.Before(d.gc.due(cfg)):
-				trigger = protocol.GCTriggerScheduled
-			default:
+			trigger := d.gc.trigger(cfg, now, last, lastLow, d.gcDiskLow(cfg))
+			if trigger == "" {
 				continue
+			}
+			last = now
+			if trigger == protocol.GCTriggerLowDisk {
+				lastLow = now
 			}
 			if _, err := d.collectGarbage(ctx, trigger, false); err != nil && ctx.Err() == nil && !errors.Is(err, errGCRunning) {
 				d.logger().Warn("garbage collection", "trigger", trigger, "err", err)
 			}
 		}
 	}()
+}
+
+// trigger says which collection to start now, "" for none. last is when this process started the last one, and lastLow the last one for a low disk.
+func (g *collector) trigger(cfg protocol.GCConfig, now, last, lastLow time.Time, low bool) string {
+	switch {
+	case low && now.Sub(lastLow) >= gcLowDiskRetry:
+		return protocol.GCTriggerLowDisk
+	case !now.Before(g.due(cfg)):
+		return protocol.GCTriggerScheduled
+	case !now.Before(g.upkeepDue()), low && now.Sub(last) >= gcLowDiskUpkeep:
+		return protocol.GCTriggerUpkeep
+	}
+	return ""
 }
 
 // due is when the next scheduled collection is: an interval after the last one, also when the daemon restarted since.
@@ -148,6 +173,22 @@ func (g *collector) dueLocked(cfg protocol.GCConfig) time.Time {
 	next, interval := g.started.Add(gcStartupDelay), time.Duration(cfg.IntervalHours)*time.Hour
 	if last := g.record.LastRunAt; last != nil && last.Add(interval).After(next) && !last.After(time.Now()) {
 		next = last.Add(interval)
+	}
+	return next
+}
+
+// upkeepDue is when daemon builds and caches are looked at next.
+func (g *collector) upkeepDue() time.Time {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.upkeepDueLocked()
+}
+
+func (g *collector) upkeepDueLocked() time.Time {
+	next := g.started.Add(gcStartupDelay)
+	// A new version leaves the build before the previous one behind, so it does not wait.
+	if last := g.record.UpkeepAt; last != nil && g.record.Version == Version && last.Add(gcUpkeepInterval).After(next) && !last.After(time.Now()) {
+		next = last.Add(gcUpkeepInterval)
 	}
 	return next
 }
@@ -176,6 +217,9 @@ func (d *Daemon) gcDiskLow(cfg protocol.GCConfig) bool {
 	if cache, err := os.UserCacheDir(); err == nil {
 		dirs = append(dirs, cache)
 	}
+	d.gc.mu.Lock()
+	dirs = append(dirs, d.gc.caches...)
+	d.gc.mu.Unlock()
 	for _, dir := range dirs {
 		if free, ok := d.gcDiskFree(dir); ok && free < uint64(cfg.LowDiskGB)<<30 {
 			return true
@@ -184,7 +228,7 @@ func (d *Daemon) gcDiskLow(cfg protocol.GCConfig) bool {
 	return false
 }
 
-// collectGarbage removes what nothing needs any more, or with dryRun only finds it. Each kind is collected on its own, so what fails for one is reported and the others go on.
+// collectGarbage removes what nothing needs any more, or with dryRun only finds it. With protocol.GCTriggerUpkeep it leaves worktrees and temporary files alone. Each kind is collected on its own, so what fails for one is reported and the others go on.
 func (d *Daemon) collectGarbage(ctx context.Context, trigger string, dryRun bool) (protocol.GCReport, error) {
 	g := d.gc
 	g.mu.Lock()
@@ -215,15 +259,23 @@ func (d *Daemon) collectGarbage(ctx context.Context, trigger string, dryRun bool
 			rep.Errors = append(rep.Errors, err.Error())
 		}
 	}
+	upkeep := trigger == protocol.GCTriggerUpkeep
+	if upkeep {
+		cfg.TempHours = 0
+	}
 	add(collectFiles(ctx, home, cfg, dryRun))
-	if ctx.Err() == nil {
+	if !upkeep && ctx.Err() == nil {
 		items, kept, err := d.collectWorktrees(ctx, cfg.ArchivedWorktreeDays, dryRun)
 		rep.Kept = kept
 		add(items, err)
 	}
 	// The caches come last: on a low disk they only give what the rest did not.
 	if cfg.BuildCacheMaxGB > 0 {
-		for _, dir := range d.gcBuildCaches(ctx) {
+		caches := d.gcBuildCaches(ctx)
+		g.mu.Lock()
+		g.caches = caches
+		g.mu.Unlock()
+		for _, dir := range caches {
 			if ctx.Err() != nil {
 				break
 			}
@@ -240,11 +292,12 @@ func (d *Daemon) collectGarbage(ctx context.Context, trigger string, dryRun bool
 	}
 	rep.DiskFree, _ = d.gcDiskFree(home)
 	rep.FinishedAt = time.Now().UTC()
-	if err := ctx.Err(); err != nil {
+	complete := ctx.Err() == nil
+	if !complete {
 		rep.Errors = append(rep.Errors, "stopped before it was done")
 	}
 	if !dryRun {
-		d.gcDone(rep)
+		d.gcDone(rep, complete)
 	}
 	return rep, nil
 }
@@ -257,11 +310,19 @@ func (g *collector) saveLocked() error {
 	return config.WriteFileAtomic(g.path, data, 0o600)
 }
 
-// gcDone records a collection, logs it and reports freed space as an event.
-func (d *Daemon) gcDone(rep protocol.GCReport) {
+// gcDone records a collection, logs it and reports freed space as an event. One that was not complete, because an update replaced the daemon meanwhile, stays due for the next daemon.
+func (d *Daemon) gcDone(rep protocol.GCReport, complete bool) {
 	g := d.gc
 	g.mu.Lock()
-	g.record.LastRunAt, g.record.Errors = &rep.FinishedAt, rep.Errors
+	if complete {
+		g.record.UpkeepAt, g.record.Version = &rep.FinishedAt, Version
+		if rep.Trigger != protocol.GCTriggerUpkeep {
+			g.record.LastRunAt, g.record.Errors = &rep.FinishedAt, rep.Errors
+		} else if len(rep.Errors) > 0 {
+			// Without any, those about what it does not look at stay.
+			g.record.Errors = rep.Errors
+		}
+	}
 	var freed *protocol.GCSummary
 	if rep.FreedBytes > 0 {
 		sum := rep.Summary()

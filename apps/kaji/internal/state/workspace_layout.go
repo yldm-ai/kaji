@@ -251,7 +251,7 @@ func (sh *ShellUIState) applyPanes(l WorkspaceLayout) {
 	tools := withShownToolPanes(nil, l.ToolPanes...)
 
 	active := l.ActivePane
-	if active == "" || sh.app.CompactLayout.GetUntracked() {
+	if active == "" || sh.app.SinglePane.GetUntracked() {
 		active = PaneChat
 	}
 

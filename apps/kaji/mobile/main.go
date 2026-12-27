@@ -1,4 +1,4 @@
-// Command mobile is Kaji for iPhone, iPad and Android: a shell of its own over the core that the desktop app in the parent directory uses too.
+// Command mobile is Kaji for iPhone and iPad: a shell of its own over the core that the desktop app in the parent directory uses too.
 package main
 
 import (

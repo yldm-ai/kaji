@@ -1568,8 +1568,14 @@ voiceStateListening:
   message: 正在聆听…
 voiceListeningToast:
   message: "正在聆听…请对着麦克风说话"
+speechRefused:
+  message: "Kaji 没有麦克风或语音识别的权限。"
+speechNotHeard:
+  message: "没有听到声音。"
+speechFailed:
+  message: "语音识别中断了，请再试一次。"
 voiceDictationFallback:
-  message: "语音听写已开启，但此设备不支持系统语音识别"
+  message: "此设备无法启动语音识别。请在“设置 > 语音”中选择“服务端（Whisper）”，或设置语音转文字接口地址。"
 voiceAudioInvalid:
   message: "收到的语音音频无效：{error}"
 voicePlaybackFailed:
@@ -1840,6 +1846,10 @@ explorerAttachChat:
   message: 附加到对话
 explorerCopyPath:
   message: 复制相对路径
+explorerCopyFullPath:
+  message: 复制绝对路径
+explorerCollapseFolders:
+  message: 折叠所有文件夹
 explorerRename:
   message: 重命名…
 explorerRevealFinder:
@@ -2557,6 +2567,8 @@ cleanupKeepSetupRunning:
   message: 初始化运行中
 cleanupKeepScheduleRunning:
   message: 定时任务进行中
+cleanupKeepPlanned:
+  message: 这里还有计划中的任务
 cleanupKeepSharedWorktree:
   message: 另一个工作区正在使用此目录
 cleanupKeepOpenPR:
@@ -2733,6 +2745,10 @@ sidebarManageLabels:
   message: "管理标签…"
 sidebarNested:
   message: "嵌套子工作区"
+sidebarCollapseProjects:
+  message: "折叠所有项目"
+sidebarExpandProjects:
+  message: "展开所有项目"
 sidebarProjectHint:
   message: "按项目分组？"
 sidebarStatusApproval:
@@ -9465,6 +9481,20 @@ settingsPlacementTaintsDetail:
   message: "只有容忍全部这些污点的自动任务才会在这里开始。用逗号分隔。"
 settingsPlacementDefault:
   message: "默认"
+editorViewEdit:
+  message: "编辑"
+documentFitWidth:
+  message: "适合宽度"
+documentPageFailed:
+  message: "无法显示此页面。"
+documentNeedsPassword:
+  message: "打开此文档需要密码。"
+documentWrongPassword:
+  message: "密码错误，请重试。"
+documentDamaged:
+  message: "此文档已损坏。"
+documentTooLarge:
+  message: "此文档过大，无法显示。"
 officeLoading:
   message: "正在打开文档…"
 officeProtected:
@@ -9533,6 +9563,10 @@ explorerMoveTo:
   message: "移到 {folder}"
 explorerMoveToTop:
   message: "移到最上层"
+explorerAddFolder:
+  message: "将文件夹加入工作区"
+explorerRemoveFolder:
+  message: "从工作区移除"
 explorerAddPreparing:
   message: "正在准备文件…"
 explorerAddProgress:

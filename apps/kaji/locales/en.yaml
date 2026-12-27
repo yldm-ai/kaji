@@ -1605,8 +1605,14 @@ voiceStateListening:
   message: Listening…
 voiceListeningToast:
   message: "Listening… speak into your microphone"
+speechRefused:
+  message: "Kaji may not use the microphone or speech recognition."
+speechNotHeard:
+  message: "Nothing was heard."
+speechFailed:
+  message: "Speech recognition stopped working. Try again."
 voiceDictationFallback:
-  message: "Voice dictation is on, but native speech recognition isn't available here"
+  message: "Speech recognition can't start on this device. Choose “Server (Whisper)” or set a speech to text address in Settings > Voice."
 voiceAudioInvalid:
   message: "Received invalid speech audio: {error}"
 voicePlaybackFailed:
@@ -1878,6 +1884,10 @@ explorerAttachChat:
   message: Attach to chat
 explorerCopyPath:
   message: Copy relative path
+explorerCopyFullPath:
+  message: Copy absolute path
+explorerCollapseFolders:
+  message: Collapse all folders
 explorerRename:
   message: Rename…
 explorerRevealFinder:
@@ -2595,6 +2605,8 @@ cleanupKeepSetupRunning:
   message: Setup running
 cleanupKeepScheduleRunning:
   message: Schedule run in progress
+cleanupKeepPlanned:
+  message: Something is planned here
 cleanupKeepSharedWorktree:
   message: Another workspace uses this folder
 cleanupKeepOpenPR:
@@ -2785,6 +2797,10 @@ sidebarManageLabels:
   message: "Manage labels…"
 sidebarNested:
   message: "Nest child workspaces"
+sidebarCollapseProjects:
+  message: "Collapse all projects"
+sidebarExpandProjects:
+  message: "Expand all projects"
 sidebarProjectHint:
   message: "Group by project?"
 sidebarStatusApproval:
@@ -9635,6 +9651,20 @@ settingsPlacementTaintsDetail:
   message: "Only automatic tasks that tolerate all of these come here. Separate them with commas."
 settingsPlacementDefault:
   message: "Default"
+editorViewEdit:
+  message: "Edit"
+documentFitWidth:
+  message: "Fit width"
+documentPageFailed:
+  message: "This page can’t be shown."
+documentNeedsPassword:
+  message: "This document needs a password."
+documentWrongPassword:
+  message: "Wrong password. Try again."
+documentDamaged:
+  message: "This document is damaged."
+documentTooLarge:
+  message: "This document is too large to show."
 officeLoading:
   message: "Opening document…"
 officeProtected:
@@ -9703,6 +9733,10 @@ explorerMoveTo:
   message: "Move to {folder}"
 explorerMoveToTop:
   message: "Move to top level"
+explorerAddFolder:
+  message: "Add folder to workspace"
+explorerRemoveFolder:
+  message: "Remove from workspace"
 explorerAddPreparing:
   message: "Getting the files ready…"
 explorerAddProgress:

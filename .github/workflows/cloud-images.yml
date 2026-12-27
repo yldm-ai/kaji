@@ -2,7 +2,7 @@ name: Cloud node images
 # Makes the images that cloud nodes start from again when one of their tools, Ubuntu or the scripts have changed; packages/daemon/cloud/images/build.sh decides. Start it by hand for a first build: `gh workflow run cloud-images.yml`.
 #
 # It signs in without stored keys, through the identity of the workflow. A cloud is skipped until its repository variables are set:
-#   KAJI_IMAGES_AWS_ROLE                                       role that this repository may assume
+#   KAJI_IMAGES_AWS_ROLE                                       role that this repository may assume; packages/daemon/cloud/images/aws-role.yaml makes it and says how
 #   KAJI_IMAGES_GCP_PROJECT, KAJI_IMAGES_GCP_IDENTITY_PROVIDER, KAJI_IMAGES_GCP_SERVICE_ACCOUNT
 # KAJI_IMAGES_AWS_REGION and KAJI_IMAGES_GCP_REGION change the region from Tokyo.
 on:

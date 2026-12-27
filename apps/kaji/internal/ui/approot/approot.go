@@ -48,6 +48,7 @@ func OpenNotifications(cx *core.Scope, app *state.AppState, owner bool, reveal f
 		if !owner {
 			return
 		}
+		app.LeaveForLink()
 		// The studio's orders open where the player is, also on the map.
 		if strings.HasPrefix(id, "studio:") {
 			app.Cloudflare.Leave(func() { app.OpenNotificationTarget(id, reveal) })
@@ -65,7 +66,7 @@ func WatchLinks(cx *core.Scope, app *state.AppState) {
 	app.WatchPendingPromptLinks(cx)
 }
 
-// OpenLinks handles kaji://pair?..., kaji://session/<id> and kaji://terminal/<workspace>/<id> deep links (paseo:// too), session links (kaji://h/<serverId>/session/<sessionId>) and prompt links, and takes what other apps share. desktop.OnOpenLinks and mobile.OnOpenLinks register into the same handler list, which hands every link to each handler: one registration serves both, where two opened each link twice.
+// OpenLinks handles kaji://pair?..., kaji://session/<id> and kaji://terminal/<workspace>/<id> deep links (paseo:// too), session links (kaji://h/<serverId>/session/<sessionId>), prompt links and the links of the app icon's menu, and takes what other apps share. desktop.OnOpenLinks and mobile.OnOpenLinks register into the same handler list, which hands every link to each handler: one registration serves both, where two opened each link twice.
 func OpenLinks(cx *core.Scope, app *state.AppState) {
 	desktop.OnOpenLinks(cx, func(links []string) {
 		app.Cloudflare.Leave(func() {
@@ -84,6 +85,7 @@ func openLink(cx *core.Scope, app *state.AppState, u string) {
 		app.OpenComposeLink(dictate)
 		return
 	}
+	app.LeaveForLink()
 	// Prompt links (kaji://new?prompt=…, a session link with ?prompt=) open a draft and never send it.
 	if link, err := state.ParsePromptLink(u); err != nil {
 		app.NotifyError(state.PromptLinkErrorText(cx, err))

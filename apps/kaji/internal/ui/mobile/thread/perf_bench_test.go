@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
@@ -64,6 +65,7 @@ func BenchmarkPhoneThreadStreaming200Rows(b *testing.B) {
 	var s *state.AppState
 	app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
 		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		navigation.Mount(s)
 		s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Title: "Main"}})
 		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "se-1", WorkspaceID: "ws-1", Provider: "claude", Status: protocol.SessionStatusRunning}})
 		s.SelectedWorkspaceID.Set("ws-1")

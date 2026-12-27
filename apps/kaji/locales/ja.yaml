@@ -1568,8 +1568,14 @@ voiceStateListening:
   message: 聞き取り中…
 voiceListeningToast:
   message: "聞き取り中…マイクに向かって話してください"
+speechRefused:
+  message: "Kajiにはマイクまたは音声認識の使用が許可されていません。"
+speechNotHeard:
+  message: "何も聞き取れませんでした。"
+speechFailed:
+  message: "音声認識が止まりました。もう一度お試しください。"
 voiceDictationFallback:
-  message: "音声入力をオンにしましたが、この環境ではネイティブの音声認識を使えません"
+  message: "このデバイスでは音声認識を開始できません。「設定 > 音声」で「サーバー（Whisper）」を選ぶか、文字起こしの接続先を設定してください。"
 voiceAudioInvalid:
   message: "受信した音声データが無効です: {error}"
 voicePlaybackFailed:
@@ -1840,6 +1846,10 @@ explorerAttachChat:
   message: チャットに添付
 explorerCopyPath:
   message: 相対パスをコピー
+explorerCopyFullPath:
+  message: 絶対パスをコピー
+explorerCollapseFolders:
+  message: すべてのフォルダを折りたたむ
 explorerRename:
   message: 名前を変更…
 explorerRevealFinder:
@@ -2557,6 +2567,8 @@ cleanupKeepSetupRunning:
   message: セットアップを実行中
 cleanupKeepScheduleRunning:
   message: スケジュール実行中
+cleanupKeepPlanned:
+  message: ここで予定されている作業があります
 cleanupKeepSharedWorktree:
   message: 別のワークスペースがこのフォルダを使用中
 cleanupKeepOpenPR:
@@ -2733,6 +2745,10 @@ sidebarManageLabels:
   message: "ラベルを管理…"
 sidebarNested:
   message: "子ワークスペースを入れ子にする"
+sidebarCollapseProjects:
+  message: "すべてのプロジェクトを折りたたむ"
+sidebarExpandProjects:
+  message: "すべてのプロジェクトを展開"
 sidebarProjectHint:
   message: "プロジェクト別に表示しますか？"
 sidebarStatusApproval:
@@ -9465,6 +9481,20 @@ settingsPlacementTaintsDetail:
   message: "これらをすべて許容する自動タスクだけがここで開始されます。カンマで区切ります。"
 settingsPlacementDefault:
   message: "既定"
+editorViewEdit:
+  message: "編集"
+documentFitWidth:
+  message: "幅に合わせる"
+documentPageFailed:
+  message: "このページは表示できません。"
+documentNeedsPassword:
+  message: "この文書を開くにはパスワードが必要です。"
+documentWrongPassword:
+  message: "パスワードが違います。もう一度お試しください。"
+documentDamaged:
+  message: "この文書は破損しています。"
+documentTooLarge:
+  message: "この文書は大きすぎて表示できません。"
 officeLoading:
   message: "文書を開いています…"
 officeProtected:
@@ -9618,6 +9648,10 @@ explorerMoveTo:
   message: "{folder} へ移動"
 explorerMoveToTop:
   message: "最上位へ移動"
+explorerAddFolder:
+  message: "ワークスペースにフォルダを追加"
+explorerRemoveFolder:
+  message: "ワークスペースから外す"
 explorerAddPreparing:
   message: "ファイルを準備しています…"
 explorerAddProgress:

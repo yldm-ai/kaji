@@ -82,7 +82,7 @@ func TestAutoNameKeepsTheStatusGitCouldNotRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	d.providers.Register(metadataFakeProvider{})
+	d.providers().Register(metadataFakeProvider{})
 	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 		c.MetadataGeneration.Providers = []protocol.MetadataGenerationProvider{{Provider: "fakemeta"}}
 	}); err != nil {
@@ -114,7 +114,7 @@ func TestMetadataGenerationDaemonFlows(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	d.providers.Register(metadataFakeProvider{})
+	d.providers().Register(metadataFakeProvider{})
 	setProviders := func(list ...protocol.MetadataGenerationProvider) {
 		t.Helper()
 		if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.MetadataGeneration.Providers = list }); err != nil {

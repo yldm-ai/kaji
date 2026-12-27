@@ -195,6 +195,7 @@ func TestKajiGitPaneTrueNumbers(t *testing.T)             { gitops.GitPaneTrueNu
 func TestKajiCommitHistory(t *testing.T)                  { gitops.CommitHistory(t) }
 func TestKajiCommitFiles(t *testing.T)                    { gitops.CommitFiles(t) }
 func TestKajiFolderRepositories(t *testing.T)             { gitops.FolderRepositories(t) }
+func TestKajiFurtherRepositories(t *testing.T)            { gitops.FurtherRepositories(t) }
 func TestKajiFolderWorktrees(t *testing.T)                { gitops.FolderWorktrees(t) }
 func TestKajiSwitchRepository(t *testing.T)               { gitops.SwitchRepository(t) }
 
@@ -364,6 +365,7 @@ func TestKajiFirstRunReadOnlyDevice(t *testing.T)         { settings.FirstRunRea
 func TestKajiKeymapMigrationWhatsNew(t *testing.T)        { settings.KeymapMigrationWhatsNew(t) }
 func TestKajiKeymapMigrationNewUser(t *testing.T)         { settings.KeymapMigrationNewUser(t) }
 func TestKajiKeymapMigrationNotOnPhones(t *testing.T)     { settings.KeymapMigrationNotOnPhones(t) }
+func TestKajiWhatsNew(t *testing.T)                       { settings.WhatsNew(t) }
 func TestKajiCloudflare(t *testing.T)                     { settings.Cloudflare(t) }
 func TestKajiCloudflareLeaving(t *testing.T)              { settings.CloudflareLeaving(t) }
 func TestKajiCloudflareUnsaved(t *testing.T)              { settings.CloudflareUnsaved(t) }
@@ -406,6 +408,7 @@ func TestKajiExplorerTreeMarksAndMergedFolders(t *testing.T) {
 }
 func TestKajiExplorerDropFiles(t *testing.T)             { workspaces.ExplorerDropFiles(t) }
 func TestKajiExplorerMoveFiles(t *testing.T)             { workspaces.ExplorerMoveFiles(t) }
+func TestKajiExplorerFolders(t *testing.T)               { workspaces.ExplorerFolders(t) }
 func TestKajiOfficeDocuments(t *testing.T)               { workspaces.OfficeDocuments(t) }
 func TestKajiOfficeDocumentAfterRestart(t *testing.T)    { workspaces.OfficeDocumentAfterRestart(t) }
 func TestKajiPhoneOfficeDocument(t *testing.T)           { workspaces.PhoneOfficeDocument(t) }
@@ -413,6 +416,7 @@ func TestKajiTableFiles(t *testing.T)                    { workspaces.TableFiles
 func TestKajiPhoneTableFile(t *testing.T)                { workspaces.PhoneTableFile(t) }
 func TestKajiMediaFiles(t *testing.T)                    { workspaces.MediaFiles(t) }
 func TestKajiMediaFilesPhone(t *testing.T)               { workspaces.MediaFilesPhone(t) }
+func TestKajiPDFPhone(t *testing.T)                      { workspaces.PDFPhone(t) }
 func TestKajiPhoneFilesAreReadOnly(t *testing.T)         { workspaces.PhoneFilesAreReadOnly(t) }
 func TestKajiPhoneFilesMergedFolders(t *testing.T)       { workspaces.PhoneFilesMergedFolders(t) }
 func TestKajiExplorerRenameKeepsTakenNames(t *testing.T) { workspaces.ExplorerRenameKeepsTakenNames(t) }

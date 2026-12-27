@@ -10,7 +10,7 @@ endif
 endif
 endif
 
-# The NSGo target of this machine, such as macos_arm64 or linux_x64; override with TARGET=windows_x64 or a comma-separated list.
+# The NSGo target of this machine, such as macos_arm64 or linux_x64; override with TARGET=web or a comma-separated list.
 TARGET ?= $(subst darwin,macos,$(shell go env GOOS))_$(subst amd64,x64,$(shell go env GOARCH))
 
 # Local builds carry a version after the newest release, the same in the app and its CLI: the app replaces a running daemon of another version.
@@ -23,9 +23,9 @@ dev: cli
 dev-web:
 	go tool nsgo dev -target web apps/kaji
 
-# The phone's app in a browser, or with TARGET=ios or TARGET=android_arm64 on a simulator or device.
+# The phone's app on an iOS simulator or device, which needs Xcode.
 dev-phone:
-	go tool nsgo dev -target $(if $(filter command line environment,$(origin TARGET)),$(TARGET),web) apps/kaji/mobile
+	go tool nsgo dev -target ios apps/kaji/mobile
 
 test:
 	go test ./packages/protocol/...
@@ -47,9 +47,8 @@ check:
 build:
 	go tool nsgo build -target $(TARGET) -sign - -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION) -X $(SERVER).Commit=$$(git rev-parse HEAD)" apps/kaji
 
-# The phone's app: TARGET=ios needs Xcode, android_arm64 the Android SDK.
 build-phone:
-	go tool nsgo build -target $(if $(filter command line environment,$(origin TARGET)),$(TARGET),ios) -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" apps/kaji/mobile
+	go tool nsgo build -target ios -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" apps/kaji/mobile
 
 cli:
 	go build -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" -o bin/kaji ./apps/cli

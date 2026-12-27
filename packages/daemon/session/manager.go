@@ -116,6 +116,8 @@ type liveSession struct {
 	sink *managerSink
 	// steered are the messages put into steerCh, which is nil while the running turn takes none.
 	steered []steeredMessage
+	// waitingSteers are the IDs of the queued messages that were meant for a running turn, which wait in the order they were sent.
+	waitingSteers []string
 	// steerRowMu is held while a steered message is sent to the clients, so its row cannot be taken back before they have it. It is locked before mu.
 	steerRowMu sync.Mutex
 }
@@ -161,6 +163,8 @@ type Manager struct {
 	secrets atomic.Pointer[SecretSource]
 	// worktreeEnv supplies the port and paths of a workspace's worktree for provider env (see SetWorktreeEnv).
 	worktreeEnv atomic.Pointer[func(workspaceID string) map[string]string]
+	// workspaceFolders names the further folders of a workspace (see SetWorkspaceFolders).
+	workspaceFolders atomic.Pointer[func(workspaceID string) []string]
 	// sharedMcp supplies the MCP servers all sessions of a workspace get (see SetSharedMcpServers).
 	sharedMcp atomic.Pointer[func(workspaceID, sessionID string) map[string]protocol.McpServerConfig]
 	// worktrees lists the worktrees of a repository (see work_folder.go).
@@ -668,6 +672,10 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		la.mu.Unlock()
 		return protocol.SessionSnapshot{}, errChecksNotReady
 	}
+	if src != nil && src.Kind == protocol.SessionMessageKindPolicy && (!la.routineOnlyLocked() || m.turnsHeldLocked(la) || la.limitHoldLocked(limitCfg) != nil) {
+		la.mu.Unlock()
+		return protocol.SessionSnapshot{}, errNothingRoutine
+	}
 	la.continueGuard.observe(src)
 	held := m.turnsHeldLocked(la)
 	if held && src != nil && src.Kind == protocol.SessionMessageKindGoal {
@@ -891,7 +899,7 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 		Spoken:           req.Spoken,
 	}
 	if la.steerCh == nil || len(la.steerCh) == cap(la.steerCh) || len(req.Attachments) > 0 {
-		la.queueFirstLocked(msg)
+		la.queueSteerLocked(msg)
 		saved, _ := m.store.SaveSession(la.snap)
 		la.snap = saved
 		la.mu.Unlock()
@@ -1066,6 +1074,22 @@ type steeredMessage struct {
 
 // queueFirstLocked puts msgs ahead of the queued prompts, but behind a compaction with the prompt it sends again, and behind the message the turn was interrupted for. Caller holds la.mu.
 func (la *liveSession) queueFirstLocked(msgs ...protocol.QueuedMessage) {
+	q, at := la.snap.QueuedMessages, la.firstInLineLocked()
+	la.snap.QueuedMessages = slices.Concat(q[:at], msgs, q[at:])
+}
+
+// queueSteerLocked puts msg, which was meant for the running turn, where queueFirstLocked does, but behind the messages before it that were meant for a turn too. Caller holds la.mu.
+func (la *liveSession) queueSteerLocked(msg protocol.QueuedMessage) {
+	q, at := la.snap.QueuedMessages, la.firstInLineLocked()
+	for at < len(q) && slices.Contains(la.waitingSteers, q[at].ID) {
+		at++
+	}
+	la.snap.QueuedMessages = slices.Concat(q[:at], []protocol.QueuedMessage{msg}, q[at:])
+	la.waitingSteers = append(slices.DeleteFunc(la.waitingSteers, func(id string) bool { return queueIndex(q, id) < 0 }), msg.ID)
+}
+
+// firstInLineLocked is the place queueFirstLocked puts messages at. Caller holds la.mu.
+func (la *liveSession) firstInLineLocked() int {
 	q := la.snap.QueuedMessages
 	at := 0
 	for at < len(q) && q[at].Source != nil && (q[at].Source.Kind == protocol.SessionMessageKindCompaction || q[at].Source.Kind == protocol.SessionMessageKindCompactRetry || q[at].Source.Kind == protocol.SessionMessageKindModelBackup) {
@@ -1074,7 +1098,7 @@ func (la *liveSession) queueFirstLocked(msgs ...protocol.QueuedMessage) {
 	if at == 0 && len(q) > 0 && la.dispatchAfterCancel {
 		at = 1
 	}
-	la.snap.QueuedMessages = slices.Concat(q[:at], msgs, q[at:])
+	return at
 }
 
 // closeSteeringLocked ends the steering of the running turn and returns the messages nobody read. Caller holds la.mu.
@@ -1193,10 +1217,15 @@ func (m *Manager) endTurn(la *liveSession, snap protocol.SessionSnapshot, sink *
 
 // turnRequest builds the provider request of turn turnID from the session's settings, with permission and question prompts routed through sink; the caller adds the prompt.
 func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sysPrompt string, sessionEnv map[string]string, turnID string, sink *managerSink) providers.TurnRequest {
+	dirs := m.foldersOf(snap)
+	if folders := protocol.WorkspaceFoldersPrompt(dirs); folders != "" {
+		sysPrompt = strings.TrimSpace(sysPrompt + "\n\n" + folders)
+	}
 	req := providers.TurnRequest{
 		SessionID:      snap.ID,
 		TurnID:         turnID,
 		Cwd:            snap.Cwd,
+		ExtraDirs:      dirs,
 		Model:          snap.Model,
 		Mode:           snap.Mode,
 		ThinkingOption: snap.ThinkingOption,
@@ -1361,6 +1390,7 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 	auto := la.snap.Mode == protocol.SessionModeAuto
 	rules, cwd := la.snap.PermissionRules, la.snap.Cwd
 	readOnly, mode := la.snap.ReadOnly, la.snap.Mode
+	snap := la.snap
 	la.mu.Unlock()
 	if readOnly {
 		if resp, done := readOnlyDecision(req, mode, cwd); done {
@@ -1381,6 +1411,9 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 	if err := ctx.Err(); err != nil {
 		// The turn ended while plugins answered; nobody is left to review the request or answer a card.
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, err
+	}
+	if m.needsNoQuestion(snap, req) {
+		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionAllowOnce}, nil
 	}
 	if auto {
 		// Auto mode classifies before "allow always" applies, so one allow-always on a shell tool cannot switch off review of every later command.

@@ -11,7 +11,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -22,10 +21,10 @@ func settingsNodes(cx *core.Scope, app *state.AppState) core.Node {
 	app.Nodes.Watch(cx, func() bool { return true })
 	cx.Cleanup(app.Nodes.Dismiss)
 	colors := ui.ColorsOf(cx)
-	compact := motion.Look.Use(cx) != nil
+	compact := Pages.Use(cx) != nil && motion.Look.Use(cx) != nil
 	side, heading := core.Points(12), core.Style{FontSize: 12, LineHeight: 16, FontWeight: ui.Medium}
 	if compact {
-		side, heading = phone.Inset, phone.TypeSection
+		side, heading = Pages.Use(cx).Inset, Pages.Use(cx).Section
 	}
 	summary := func() string {
 		nodes, active := app.Nodes.List(), 0
@@ -58,7 +57,7 @@ func nodeCard(cx *core.Scope, app *state.AppState, item func() state.Node, compa
 	id := "settings-node-" + core.Untracked(cx, item).ID
 	style := core.Style{Gap: 12, Padding: core.All(14), CornerRadius: 12, BorderWidth: 1}
 	if compact {
-		style.CornerRadius, style.BorderWidth = phone.RadiusCard, 0
+		style.CornerRadius, style.BorderWidth = Pages.Use(cx).Radius, 0
 	}
 	phase := func() core.Color { return hostview.PhaseColor(cx, item().Phase) }
 	return core.View{TestID: id, Style: style, StyleFunc: func() core.Style {
@@ -129,7 +128,7 @@ func nodePlacement(cx *core.Scope, id string, item func() state.Node) core.Node 
 		return protocol.PlacementHost{}
 	}
 	// A daemon that has not told its load has no counts.
-	count := func(icon phone.Icon, text func(l protocol.HostLoad) string) core.Node {
+	count := func(icon func() *core.SVG, text func(l protocol.HostLoad) string) core.Node {
 		return nodeCount(cx, icon, func() string {
 			if l := place().Load; l != nil {
 				return text(*l)
@@ -173,7 +172,7 @@ func nodeText(text func() string, color func() core.Color, lines int, height cor
 }
 
 // nodeCount is one thing the daemon has, with its icon; nothing while text is empty.
-func nodeCount(cx *core.Scope, icon phone.Icon, text func() string) core.Node {
+func nodeCount(cx *core.Scope, icon func() *core.SVG, text func() string) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{When: func() bool { return text() != "" }, Then: func(*core.Scope) core.Node {
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{

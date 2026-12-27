@@ -246,31 +246,16 @@ func (s *controlPagesServer) tailnetHandler() http.Handler {
 	})
 }
 
-// controlPageTasks is how many records of the task ledger the page shows.
-const controlPageTasks = 100
-
 // controlPageData is what the control page shows.
 type controlPageData struct {
 	protocol.ControlStatus
 	Ledger []protocol.TaskRecord `json:"ledger"`
 }
 
-// pageTasks are the last changed records of the task ledger, without what a session was told and where it works: that stays off the network.
+// pageTasks are the last changed records of the task ledger.
 func (l *taskLedger) pageTasks() ([]protocol.TaskRecord, error) {
-	res, err := l.list(protocol.TaskListRequest{Limit: controlPageTasks})
-	for i := range res.Tasks {
-		r := &res.Tasks[i]
-		r.Prompt, r.Worktree, r.Failure, r.Checkpoint = "", "", "", ""
-		if r.Progress != nil {
-			r.Progress.Step = ""
-		}
-		if r.Acceptance != nil {
-			r.Acceptance.Note = ""
-		}
-		for n := range r.Needs {
-			r.Needs[n].Text = ""
-		}
-	}
+	res, err := l.list(protocol.TaskListRequest{Limit: protocol.MaxControlLedgerTasks})
+	withoutTaskContent(res.Tasks)
 	return res.Tasks, err
 }
 
@@ -289,9 +274,9 @@ func (s *controlPagesServer) controlStatus(ctx context.Context) (controlPageData
 		}
 		s.data = controlPageData{s.d.control.status(context.WithoutCancel(ctx)), ledger}
 		for i, h := range s.data.Hosts {
-			// The page needs to know what is short and how much; the processes and disks behind it stay off the network.
+			// The page needs to know what is short and how much; the processes and disks behind it stay off the network, and so does what a session replied.
 			for n := range h.Sessions {
-				h.Sessions[n].Requests = nil
+				h.Sessions[n].Requests, h.Sessions[n].Result = nil, nil
 			}
 			if h.Load != nil {
 				load := &protocol.HookHost{Level: h.Load.Level}
@@ -370,6 +355,7 @@ func (d *Daemon) createControlLink(ctx context.Context, issuerPerms sessionPermi
 	if err := d.store.CreatePrincipal(p, token); err != nil {
 		return res, err
 	}
+	d.accessEvent(protocol.HookAuthIssued, p)
 	return protocol.CreateControlLinkResponse{Principal: p, Token: token, Pages: d.controlPages(ctx)}, nil
 }
 

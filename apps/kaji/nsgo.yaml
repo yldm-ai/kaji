@@ -1,7 +1,7 @@
 # The desktop app and the web build for a computer. The app for phones is a project of its own in mobile/.
 name: Kaji
 id: dev.yldm.kaji
-# MAJOR.MINOR.PATCH.BUILD. A release, started by hand with release-on-main.yml, takes the next BUILD, counted from 100, which is not written back here. Raise one of the others here, with BUILD 0, for a release with its own changelog entry.
+# MAJOR.MINOR.PATCH.BUILD. Releases raise MINOR, PATCH and BUILD by themselves, by the rules in .github/scripts/next-version.sh, and do not write them back here. Raise a number here, with 0 for those after it, only for a version that no rule gives: a new MAJOR, or a release that older apps cannot connect to.
 version: 0.2.0.0
 
 release:
@@ -15,22 +15,20 @@ updates:
   automatic: true
   automatic_downloads: true
 
-# Every icon shows the wing mark of assets/wings/ice.svg: macOS, Windows and Linux use it as it is, on its inset rounded tile, and Icon.png (the web) comes from ice-ios.svg. Dev builds pick up assets/AppIcon-dev.icns (sunset.svg) and assets/Icon-dev.png (sunset-ios.svg) on their own, so that their warm colors tell them from a release.
+# Every icon shows the wing mark of assets/wings/ice.svg: macOS and Linux use it as it is, on its inset rounded tile, and Icon.png (the web) comes from ice-ios.svg. Dev builds pick up assets/AppIcon-dev.icns (sunset.svg) and assets/Icon-dev.png (sunset-ios.svg) on their own, so that their warm colors tell them from a release.
 icon:
   apple: assets/AppIcon.icns
   png: assets/Icon.png
-  windows: assets/IconDesktop.png
   linux: assets/IconDesktop.png
 
 dev:
   target: native
   icon:
-    windows: assets/IconDesktop-dev.png
     linux: assets/IconDesktop-dev.png
 
 build:
   output: dist
-  targets: [macos_arm64, windows_x64, web]
+  targets: [macos_arm64, web]
 
 i18n:
   dir: locales

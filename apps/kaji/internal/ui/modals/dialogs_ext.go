@@ -18,8 +18,8 @@ import (
 )
 
 func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
-	if s := phoneSheets.Use(cx); s != nil {
-		return s.chatSearch(cx, app)
+	if s := sheetViews.Use(cx); s != nil {
+		return s.ChatSearch(cx, app)
 	}
 	colors := ui.ColorsOf(cx)
 	return motion.Dialog{
@@ -139,8 +139,8 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 		app.CreateOrUpdateLabel("", n, colorIn.GetUntracked())
 		nameIn.Set("")
 	}
-	if s := phoneSheets.Use(cx); s != nil {
-		return s.labelManager(cx, app, nameIn, colorIn, create)
+	if s := sheetViews.Use(cx); s != nil {
+		return s.LabelManager(cx, app, nameIn, colorIn, create)
 	}
 
 	colorBtns := make([]core.Node, 0, len(formdata.LabelPalette))

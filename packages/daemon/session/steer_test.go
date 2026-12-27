@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -91,21 +92,25 @@ func TestSteerWaitsFirstInLineWhenTheTurnCannotTakeIt(t *testing.T) {
 	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: id, Text: "later"}); err != nil {
 		t.Fatal(err)
 	}
-	snap, err := mgr.Steer(protocol.SteerSessionRequest{SessionID: id, Text: "now"})
-	if err != nil {
-		t.Fatal(err)
+	var snap protocol.SessionSnapshot
+	for _, text := range []string{"now", "and this"} {
+		var err error
+		if snap, err = mgr.Steer(protocol.SteerSessionRequest{SessionID: id, Text: text}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if got := queuedTexts(snap); !slices.Equal(got, []string{"now", "later"}) {
-		t.Fatalf("queue after the steer: %q", got)
+	if got := queuedTexts(snap); !slices.Equal(got, []string{"now", "and this", "later"}) {
+		t.Fatalf("queue after the steers: %q", got)
 	}
 	if got := userTexts(t, mgr, id); !slices.Equal(got, []string{"task"}) {
 		t.Fatalf("a message nobody took must not show as delivered: %q", got)
 	}
 	sp.release(id)
-	waitStarted(t, sp, id)
-	waitStarted(t, sp, id)
+	for range 3 {
+		waitStarted(t, sp, id)
+	}
 	waitSettled(t, mgr, id)
-	if got := userTexts(t, mgr, id); !slices.Equal(got, []string{"task", "now", "later"}) {
+	if got := userTexts(t, mgr, id); !slices.Equal(got, []string{"task", "now", "and this", "later"}) {
 		t.Fatalf("messages sent: %q", got)
 	}
 }
@@ -118,7 +123,7 @@ func TestSteersTheTurnNeverReadAreSentAfterIt(t *testing.T) {
 			mgr.getRegistry().Register(&steerableProvider{scriptedProvider: sp, take: take})
 			id := startGated(t, mgr, sp, "steerable")
 			want := []string{"task"}
-			for i := range 9 {
+			for i := range 10 {
 				text := fmt.Sprintf("steer %d", i)
 				want = append(want, text)
 				if _, err := mgr.Steer(protocol.SteerSessionRequest{SessionID: id, Text: text}); err != nil {
@@ -126,14 +131,14 @@ func TestSteersTheTurnNeverReadAreSentAfterIt(t *testing.T) {
 				}
 			}
 			snap, _ := mgr.Get(id)
-			if got := queuedTexts(snap); !slices.Equal(got, []string{"steer 8"}) {
-				t.Fatalf("only the message that does not fit waits: %q", got)
+			if got := queuedTexts(snap); !slices.Equal(got, []string{"steer 8", "steer 9"}) {
+				t.Fatalf("only the messages that do not fit wait: %q", got)
 			}
 			if got := userTexts(t, mgr, id); len(got) != 9 || got[8] != "[Steer] steer 7" {
 				t.Fatalf("messages handed to the turn: %q", got)
 			}
 			sp.release(id)
-			for range 9 {
+			for range 10 {
 				waitStarted(t, sp, id)
 			}
 			waitSettled(t, mgr, id)
@@ -524,4 +529,55 @@ func TestSpokenMessagesTellOnlyTheAgent(t *testing.T) {
 	if reqs := sp.requestsFor(id); !strings.HasPrefix(reqs[len(reqs)-1].Prompt, "and run it\n\n<kaji-voice-call>") || strings.Count(reqs[len(reqs)-1].Prompt, "<kaji-voice-call>") != 1 {
 		t.Fatalf("prompt after the turn: %q", reqs[len(reqs)-1].Prompt)
 	}
+}
+
+// slowStopper is a steerableProvider whose canceled turns end only once finish is closed, as an agent that still has to stop its commands.
+type slowStopper struct {
+	*steerableProvider
+	stopping chan struct{}
+	finish   chan struct{}
+	running  atomic.Int32
+	overlap  atomic.Bool
+	joined   atomic.Int32 // messages that reached a turn that was being stopped
+}
+
+func (p *slowStopper) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	if p.running.Add(1) > 1 {
+		p.overlap.Store(true)
+	}
+	defer p.running.Add(-1)
+	res, err := p.steerableProvider.RunTurn(ctx, req, sink)
+	if ctx.Err() != nil {
+		close(p.stopping)
+		<-p.finish
+		p.joined.Add(int32(len(req.SteerCh)))
+	}
+	return res, err
+}
+
+// A message sent with a stop waits until the agent has stopped, however long that takes, and never joins the turn it ends.
+func TestInterruptWaitsForTheStop(t *testing.T) {
+	mgr, sp, _ := newOrchestrationManager(t)
+	slow := &slowStopper{steerableProvider: &steerableProvider{scriptedProvider: sp}, stopping: make(chan struct{}), finish: make(chan struct{})}
+	mgr.getRegistry().Register(slow)
+	id := startGated(t, mgr, sp, "steerable")
+	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: id, Text: "instead", ActiveTurnBehavior: protocol.ActiveTurnInterrupt}); err != nil {
+		t.Fatal(err)
+	}
+	<-slow.stopping
+	time.Sleep(100 * time.Millisecond)
+	snap, _ := mgr.Get(id)
+	if n := len(sp.requestsFor(id)); n != 1 || snap.Status != protocol.SessionStatusRunning || !slices.Equal(queuedTexts(snap), []string{"instead"}) {
+		t.Fatalf("while the agent stops: %d turns, %s, queue %q", n, snap.Status, queuedTexts(snap))
+	}
+	close(slow.finish)
+	waitStarted(t, sp, id)
+	if reqs := sp.requestsFor(id); len(reqs) != 2 || reqs[1].Prompt != "instead" {
+		t.Fatalf("turns = %+v", reqs)
+	}
+	if slow.overlap.Load() || slow.joined.Load() != 0 {
+		t.Fatalf("two turns at once: %v, messages in the stopped turn: %d", slow.overlap.Load(), slow.joined.Load())
+	}
+	sp.release(id)
+	waitSettled(t, mgr, id)
 }

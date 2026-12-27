@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"slices"
 	"strings"
 	"time"
 
@@ -36,11 +35,10 @@ func (s *AppState) ToggleReadAloud(key, text string) {
 		s.StopAudioPlayback()
 		return
 	}
-	engine, site := readingEngine(s.SpeechStatus.GetUntracked())
-	s.readAloud(key, text, engine, site)
+	s.readAloud(key, text)
 }
 
-// readingEngine returns what makes the sound on the host when a reply is read aloud, and the site to ask for it, which is empty when the host must not be asked. The voice service is it only where the user set one up for speech.
+// readingEngine returns what makes the sound on the host when a text is read aloud, and the site to ask for it, which is empty when the host must not be asked. The voice service is it only where the user set one up for speech.
 func readingEngine(st protocol.SpeechStatus) (engine, site string) {
 	if st.ReadAloud != nil {
 		return st.ReadAloud.TTSProvider, protocol.SpeechSiteReadAloud
@@ -52,13 +50,11 @@ func readingEngine(st protocol.SpeechStatus) (engine, site string) {
 	return st.TTSProvider, protocol.SpeechSiteVoiceMode
 }
 
-// SpeakText says the Markdown text in the voice of voice mode, in place of what is being read.
-func (s *AppState) SpeakText(text string) {
-	s.readAloud(spokenElse, text, s.SpeechStatus.GetUntracked().TTSProvider, protocol.SpeechSiteVoiceMode)
-}
+// SpeakText reads the Markdown text aloud in place of what is being read.
+func (s *AppState) SpeakText(text string) { s.readAloud(spokenElse, text) }
 
-// readAloud speaks text on the device the app runs on, part by part: in the voice of the service that engine names on the host, asked for as site, or else in the device's own voice, which keeps the text on the device.
-func (s *AppState) readAloud(key, text, engine, site string) {
+// readAloud speaks text on the device the app runs on, part by part: in the voice of the service the user set up on the host, or else in the device's own voice, which keeps the text on the device.
+func (s *AppState) readAloud(key, text string) {
 	if s.Call.active() {
 		// The call would take what it hears for the user's words.
 		s.NotifyInfo(locales.CallHasMicrophone(s.Scope))
@@ -77,6 +73,7 @@ func (s *AppState) readAloud(key, text, engine, site string) {
 	s.ReadingAloud.Set(key)
 	s.VoiceSpeaking.Set(true)
 	cl := s.Client()
+	engine, site := readingEngine(s.SpeechStatus.GetUntracked())
 	switch {
 	case cl != nil && engine == hostSpeechProvider:
 		s.playParts(ctx, hostSpeech(ctx, cl, site, parts))
@@ -104,8 +101,8 @@ func (s *AppState) conversationOpen(id string) bool {
 	if a := s.Session(id); a == nil || a.Archived {
 		return false
 	}
-	if s.CompactLayout.Get() {
-		return s.SelectedSessionID.Get() == id && slices.ContainsFunc(s.Shell.PhoneRoutes(), PhoneRoute.ofWorkspace)
+	if s.SinglePane.Get() {
+		return s.SelectedSessionID.Get() == id && s.Shell.Pages != nil && s.Shell.Pages.HasWorkspace()
 	}
 	return s.ActiveNav.Get() == NavWorkspace && (s.SelectedSessionID.Get() == id || s.SessionSplitVisible() && s.SplitSessionID.Get() == id)
 }

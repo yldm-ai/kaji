@@ -336,6 +336,23 @@ func TestListSaysTheState(t *testing.T) {
 	}
 }
 
+func TestConfigGetShowsTheDefault(t *testing.T) {
+	home := t.TempDir()
+	if _, err := runCLI(t, "--home", home, "daemon", "config", "unset", "gc"); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(home, "config.yaml")); err != nil || strings.Contains(string(b), "gc:") {
+		t.Fatalf("config.yaml = %s, %v", b, err)
+	}
+	out, err := runCLI(t, "--home", home, "daemon", "config", "get", "gc")
+	if err != nil || !strings.Contains(out, "auto: true") || !strings.Contains(out, "build_cache_max_gb: 20") {
+		t.Fatalf("get gc = %q, %v", out, err)
+	}
+	if out, err = runCLI(t, "--home", home, "daemon", "config", "get", "no_such_setting"); err != nil || !strings.Contains(out, "is not set") {
+		t.Fatalf("get no_such_setting = %q, %v", out, err)
+	}
+}
+
 func TestConfigSetArchiveFinishedAfter(t *testing.T) {
 	home := t.TempDir()
 	set := func(value string) error {

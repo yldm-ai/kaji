@@ -2211,6 +2211,9 @@ const (
 	textVoiceOverlayTitle
 	textVoiceStateListening
 	textVoiceListeningToast
+	textSpeechRefused
+	textSpeechNotHeard
+	textSpeechFailed
 	textVoiceDictationFallback
 	textVoiceStateThinking
 	textVoiceStateSpeaking
@@ -2322,6 +2325,8 @@ const (
 	textDiagnosticsCopied
 	textExplorerAttachChat
 	textExplorerCopyPath
+	textExplorerCopyFullPath
+	textExplorerCollapseFolders
 	textExplorerRename
 	textExplorerRevealFinder
 	textExplorerSaveToComputer
@@ -2666,6 +2671,7 @@ const (
 	textCleanupKeepProcessRunning
 	textCleanupKeepSetupRunning
 	textCleanupKeepScheduleRunning
+	textCleanupKeepPlanned
 	textCleanupKeepSharedWorktree
 	textCleanupKeepOpenPR
 	textCleanupKeepUnpushed
@@ -2739,6 +2745,8 @@ const (
 	textSidebarShowFilter
 	textSidebarManageLabels
 	textSidebarNested
+	textSidebarCollapseProjects
+	textSidebarExpandProjects
 	textSidebarProjectHint
 	textSidebarStatusApproval
 	textSidebarStatusQuestion
@@ -5624,6 +5632,13 @@ const (
 	textSettingsPlacementTaints
 	textSettingsPlacementTaintsDetail
 	textSettingsPlacementDefault
+	textEditorViewEdit
+	textDocumentFitWidth
+	textDocumentPageFailed
+	textDocumentNeedsPassword
+	textDocumentWrongPassword
+	textDocumentDamaged
+	textDocumentTooLarge
 	textOfficeLoading
 	textOfficeProtected
 	textOfficeOffline
@@ -5650,6 +5665,8 @@ const (
 	textReferenceCopy
 	textExplorerAddFiles
 	textExplorerMoveToTop
+	textExplorerAddFolder
+	textExplorerRemoveFolder
 	textExplorerAddPreparing
 	textExplorerAddStop
 	textExplorerAddRetry
@@ -6325,6 +6342,9 @@ var keyOfText = [numTexts]string{
 	"voiceOverlayTitle",
 	"voiceStateListening",
 	"voiceListeningToast",
+	"speechRefused",
+	"speechNotHeard",
+	"speechFailed",
 	"voiceDictationFallback",
 	"voiceStateThinking",
 	"voiceStateSpeaking",
@@ -6436,6 +6456,8 @@ var keyOfText = [numTexts]string{
 	"diagnosticsCopied",
 	"explorerAttachChat",
 	"explorerCopyPath",
+	"explorerCopyFullPath",
+	"explorerCollapseFolders",
 	"explorerRename",
 	"explorerRevealFinder",
 	"explorerSaveToComputer",
@@ -6780,6 +6802,7 @@ var keyOfText = [numTexts]string{
 	"cleanupKeepProcessRunning",
 	"cleanupKeepSetupRunning",
 	"cleanupKeepScheduleRunning",
+	"cleanupKeepPlanned",
 	"cleanupKeepSharedWorktree",
 	"cleanupKeepOpenPR",
 	"cleanupKeepUnpushed",
@@ -6853,6 +6876,8 @@ var keyOfText = [numTexts]string{
 	"sidebarShowFilter",
 	"sidebarManageLabels",
 	"sidebarNested",
+	"sidebarCollapseProjects",
+	"sidebarExpandProjects",
 	"sidebarProjectHint",
 	"sidebarStatusApproval",
 	"sidebarStatusQuestion",
@@ -9738,6 +9763,13 @@ var keyOfText = [numTexts]string{
 	"settingsPlacementTaints",
 	"settingsPlacementTaintsDetail",
 	"settingsPlacementDefault",
+	"editorViewEdit",
+	"documentFitWidth",
+	"documentPageFailed",
+	"documentNeedsPassword",
+	"documentWrongPassword",
+	"documentDamaged",
+	"documentTooLarge",
 	"officeLoading",
 	"officeProtected",
 	"officeOffline",
@@ -9764,6 +9796,8 @@ var keyOfText = [numTexts]string{
 	"referenceCopy",
 	"explorerAddFiles",
 	"explorerMoveToTop",
+	"explorerAddFolder",
+	"explorerRemoveFolder",
 	"explorerAddPreparing",
 	"explorerAddStop",
 	"explorerAddRetry",
@@ -10437,7 +10471,10 @@ Filter sessions by title, provider, or path…
 Realtime Voice Session
 Listening…
 Listening… speak into your microphone
-Voice dictation is on, but native speech recognition isn't available here
+Kaji may not use the microphone or speech recognition.
+Nothing was heard.
+Speech recognition stopped working. Try again.
+Speech recognition can't start on this device. Choose “Server (Whisper)” or set a speech to text address in Settings > Voice.
 Thinking…
 Speaking…
 End Voice
@@ -10548,6 +10585,8 @@ Copy diagnostics JSON
 Diagnostics report copied to clipboard
 Attach to chat
 Copy relative path
+Copy absolute path
+Collapse all folders
 Rename…
 Reveal in file manager
 Save to this computer…
@@ -10892,6 +10931,7 @@ Terminal running a command
 A program is running in the folder
 Setup running
 Schedule run in progress
+Something is planned here
 Another workspace uses this folder
 Pull request open
 Unpushed commits
@@ -10965,6 +11005,8 @@ Source
 Filter by title
 Manage labels…
 Nest child workspaces
+Collapse all projects
+Expand all projects
 Group by project?
 Approval
 Question
@@ -13850,6 +13892,13 @@ Tasks that need a certain computer look for these, such as gpu=yes. Separate the
 Taints
 Only automatic tasks that tolerate all of these come here. Separate them with commas.
 Default
+Edit
+Fit width
+This page can’t be shown.
+This document needs a password.
+Wrong password. Try again.
+This document is damaged.
+This document is too large to show.
 Opening document…
 This document is password-protected or in an older Office format, so it can’t be shown.
 This document has no offline copy.
@@ -13876,6 +13925,8 @@ Withdraw message
 Copy as reference
 Add files…
 Move to top level
+Add folder to workspace
+Remove from workspace
 Getting the files ready…
 Stop
 Try again
@@ -14549,7 +14600,10 @@ Arena…
 リアルタイム音声セッション
 聞き取り中…
 聞き取り中…マイクに向かって話してください
-音声入力をオンにしましたが、この環境ではネイティブの音声認識を使えません
+Kajiにはマイクまたは音声認識の使用が許可されていません。
+何も聞き取れませんでした。
+音声認識が止まりました。もう一度お試しください。
+このデバイスでは音声認識を開始できません。「設定 > 音声」で「サーバー（Whisper）」を選ぶか、文字起こしの接続先を設定してください。
 思考中…
 読み上げ中…
 音声を終了
@@ -14660,6 +14714,8 @@ HTML をコピー
 診断レポートをクリップボードにコピーしました
 チャットに添付
 相対パスをコピー
+絶対パスをコピー
+すべてのフォルダを折りたたむ
 名前を変更…
 ファイルマネージャーで表示
 このコンピュータに保存…
@@ -15004,6 +15060,7 @@ PR がマージ済み
 フォルダーでプログラムが実行中
 セットアップを実行中
 スケジュール実行中
+ここで予定されている作業があります
 別のワークスペースがこのフォルダを使用中
 プルリクエストがオープン
 未プッシュのコミットあり
@@ -15077,6 +15134,8 @@ CLI で作成されたものを隠す
 タイトルで絞り込む
 ラベルを管理…
 子ワークスペースを入れ子にする
+すべてのプロジェクトを折りたたむ
+すべてのプロジェクトを展開
 プロジェクト別に表示しますか？
 承認待ち
 質問
@@ -17962,6 +18021,13 @@ CPU の上限
 テイント
 これらをすべて許容する自動タスクだけがここで開始されます。カンマで区切ります。
 既定
+編集
+幅に合わせる
+このページは表示できません。
+この文書を開くにはパスワードが必要です。
+パスワードが違います。もう一度お試しください。
+この文書は破損しています。
+この文書は大きすぎて表示できません。
 文書を開いています…
 この文書はパスワードで保護されているか、古い Office 形式のため表示できません。
 この文書のオフラインコピーはありません。
@@ -17988,6 +18054,8 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 参照としてコピー
 ファイルを追加…
 最上位へ移動
+ワークスペースにフォルダを追加
+ワークスペースから外す
 ファイルを準備しています…
 停止
 再試行
@@ -18661,7 +18729,10 @@ Arena…
 实时语音对话
 正在聆听…
 正在聆听…请对着麦克风说话
-语音听写已开启，但此设备不支持系统语音识别
+Kaji 没有麦克风或语音识别的权限。
+没有听到声音。
+语音识别中断了，请再试一次。
+此设备无法启动语音识别。请在“设置 > 语音”中选择“服务端（Whisper）”，或设置语音转文字接口地址。
 思考中…
 正在播报回复…
 结束语音
@@ -18772,6 +18843,8 @@ Arena…
 已复制诊断报告到剪贴板
 附加到对话
 复制相对路径
+复制绝对路径
+折叠所有文件夹
 重命名…
 在访达 / 文件管理器中显示
 存到这台电脑…
@@ -19116,6 +19189,7 @@ PR 已合并
 有程序在文件夹中运行
 初始化运行中
 定时任务进行中
+这里还有计划中的任务
 另一个工作区正在使用此目录
 PR 尚未合并
 有未推送的提交
@@ -19189,6 +19263,8 @@ GitHub 项目
 按标题筛选
 管理标签…
 嵌套子工作区
+折叠所有项目
+展开所有项目
 按项目分组？
 待批准
 有提问
@@ -22074,6 +22150,13 @@ CPU 上限
 污点
 只有容忍全部这些污点的自动任务才会在这里开始。用逗号分隔。
 默认
+编辑
+适合宽度
+无法显示此页面。
+打开此文档需要密码。
+密码错误，请重试。
+此文档已损坏。
+此文档过大，无法显示。
 正在打开文档…
 此文档受密码保护或为旧版 Office 格式，无法显示。
 此文档没有离线副本。
@@ -22100,6 +22183,8 @@ CPU 上限
 复制为引用
 添加文件…
 移到最上层
+将文件夹加入工作区
+从工作区移除
 正在准备文件…
 停止
 重试
@@ -36697,7 +36782,28 @@ func VoiceListeningToast(cx *core.Scope) string { return textFor(cx, textVoiceLi
 // VoiceListeningToast is the package's VoiceListeningToast in the language of msgs.
 func (msgs Messages) VoiceListeningToast() string { return msgs.text(textVoiceListeningToast) }
 
-// VoiceDictationFallback says "Voice dictation is on, but native speech recognition isn't available here"
+// SpeechRefused says "Kaji may not use the microphone or speech recognition."
+// in the language the app shows under cx.
+func SpeechRefused(cx *core.Scope) string { return textFor(cx, textSpeechRefused) }
+
+// SpeechRefused is the package's SpeechRefused in the language of msgs.
+func (msgs Messages) SpeechRefused() string { return msgs.text(textSpeechRefused) }
+
+// SpeechNotHeard says "Nothing was heard."
+// in the language the app shows under cx.
+func SpeechNotHeard(cx *core.Scope) string { return textFor(cx, textSpeechNotHeard) }
+
+// SpeechNotHeard is the package's SpeechNotHeard in the language of msgs.
+func (msgs Messages) SpeechNotHeard() string { return msgs.text(textSpeechNotHeard) }
+
+// SpeechFailed says "Speech recognition stopped working. Try again."
+// in the language the app shows under cx.
+func SpeechFailed(cx *core.Scope) string { return textFor(cx, textSpeechFailed) }
+
+// SpeechFailed is the package's SpeechFailed in the language of msgs.
+func (msgs Messages) SpeechFailed() string { return msgs.text(textSpeechFailed) }
+
+// VoiceDictationFallback says "Speech recognition can't start on this device. Choose “Server (Whisper)” or set a speech to text address in Settings > Voice."
 // in the language the app shows under cx.
 func VoiceDictationFallback(cx *core.Scope) string { return textFor(cx, textVoiceDictationFallback) }
 
@@ -38713,6 +38819,20 @@ func ExplorerCopyPath(cx *core.Scope) string { return textFor(cx, textExplorerCo
 
 // ExplorerCopyPath is the package's ExplorerCopyPath in the language of msgs.
 func (msgs Messages) ExplorerCopyPath() string { return msgs.text(textExplorerCopyPath) }
+
+// ExplorerCopyFullPath says "Copy absolute path"
+// in the language the app shows under cx.
+func ExplorerCopyFullPath(cx *core.Scope) string { return textFor(cx, textExplorerCopyFullPath) }
+
+// ExplorerCopyFullPath is the package's ExplorerCopyFullPath in the language of msgs.
+func (msgs Messages) ExplorerCopyFullPath() string { return msgs.text(textExplorerCopyFullPath) }
+
+// ExplorerCollapseFolders says "Collapse all folders"
+// in the language the app shows under cx.
+func ExplorerCollapseFolders(cx *core.Scope) string { return textFor(cx, textExplorerCollapseFolders) }
+
+// ExplorerCollapseFolders is the package's ExplorerCollapseFolders in the language of msgs.
+func (msgs Messages) ExplorerCollapseFolders() string { return msgs.text(textExplorerCollapseFolders) }
 
 // ExplorerRename says "Rename…"
 // in the language the app shows under cx.
@@ -41906,6 +42026,13 @@ func (msgs Messages) CleanupKeepScheduleRunning() string {
 	return msgs.text(textCleanupKeepScheduleRunning)
 }
 
+// CleanupKeepPlanned says "Something is planned here"
+// in the language the app shows under cx.
+func CleanupKeepPlanned(cx *core.Scope) string { return textFor(cx, textCleanupKeepPlanned) }
+
+// CleanupKeepPlanned is the package's CleanupKeepPlanned in the language of msgs.
+func (msgs Messages) CleanupKeepPlanned() string { return msgs.text(textCleanupKeepPlanned) }
+
 // CleanupKeepSharedWorktree says "Another workspace uses this folder"
 // in the language the app shows under cx.
 func CleanupKeepSharedWorktree(cx *core.Scope) string {
@@ -43294,6 +43421,20 @@ func SidebarNested(cx *core.Scope) string { return textFor(cx, textSidebarNested
 
 // SidebarNested is the package's SidebarNested in the language of msgs.
 func (msgs Messages) SidebarNested() string { return msgs.text(textSidebarNested) }
+
+// SidebarCollapseProjects says "Collapse all projects"
+// in the language the app shows under cx.
+func SidebarCollapseProjects(cx *core.Scope) string { return textFor(cx, textSidebarCollapseProjects) }
+
+// SidebarCollapseProjects is the package's SidebarCollapseProjects in the language of msgs.
+func (msgs Messages) SidebarCollapseProjects() string { return msgs.text(textSidebarCollapseProjects) }
+
+// SidebarExpandProjects says "Expand all projects"
+// in the language the app shows under cx.
+func SidebarExpandProjects(cx *core.Scope) string { return textFor(cx, textSidebarExpandProjects) }
+
+// SidebarExpandProjects is the package's SidebarExpandProjects in the language of msgs.
+func (msgs Messages) SidebarExpandProjects() string { return msgs.text(textSidebarExpandProjects) }
 
 // SidebarProjectHint says "Group by project?"
 // in the language the app shows under cx.
@@ -89397,6 +89538,55 @@ func (msgs Messages) SettingsPlacementDefault() string {
 	return msgs.text(textSettingsPlacementDefault)
 }
 
+// EditorViewEdit says "Edit"
+// in the language the app shows under cx.
+func EditorViewEdit(cx *core.Scope) string { return textFor(cx, textEditorViewEdit) }
+
+// EditorViewEdit is the package's EditorViewEdit in the language of msgs.
+func (msgs Messages) EditorViewEdit() string { return msgs.text(textEditorViewEdit) }
+
+// DocumentFitWidth says "Fit width"
+// in the language the app shows under cx.
+func DocumentFitWidth(cx *core.Scope) string { return textFor(cx, textDocumentFitWidth) }
+
+// DocumentFitWidth is the package's DocumentFitWidth in the language of msgs.
+func (msgs Messages) DocumentFitWidth() string { return msgs.text(textDocumentFitWidth) }
+
+// DocumentPageFailed says "This page can’t be shown."
+// in the language the app shows under cx.
+func DocumentPageFailed(cx *core.Scope) string { return textFor(cx, textDocumentPageFailed) }
+
+// DocumentPageFailed is the package's DocumentPageFailed in the language of msgs.
+func (msgs Messages) DocumentPageFailed() string { return msgs.text(textDocumentPageFailed) }
+
+// DocumentNeedsPassword says "This document needs a password."
+// in the language the app shows under cx.
+func DocumentNeedsPassword(cx *core.Scope) string { return textFor(cx, textDocumentNeedsPassword) }
+
+// DocumentNeedsPassword is the package's DocumentNeedsPassword in the language of msgs.
+func (msgs Messages) DocumentNeedsPassword() string { return msgs.text(textDocumentNeedsPassword) }
+
+// DocumentWrongPassword says "Wrong password. Try again."
+// in the language the app shows under cx.
+func DocumentWrongPassword(cx *core.Scope) string { return textFor(cx, textDocumentWrongPassword) }
+
+// DocumentWrongPassword is the package's DocumentWrongPassword in the language of msgs.
+func (msgs Messages) DocumentWrongPassword() string { return msgs.text(textDocumentWrongPassword) }
+
+// DocumentDamaged says "This document is damaged."
+// in the language the app shows under cx.
+func DocumentDamaged(cx *core.Scope) string { return textFor(cx, textDocumentDamaged) }
+
+// DocumentDamaged is the package's DocumentDamaged in the language of msgs.
+func (msgs Messages) DocumentDamaged() string { return msgs.text(textDocumentDamaged) }
+
+// DocumentTooLarge says "This document is too large to show."
+// in the language the app shows under cx.
+func DocumentTooLarge(cx *core.Scope) string { return textFor(cx, textDocumentTooLarge) }
+
+// DocumentTooLarge is the package's DocumentTooLarge in the language of msgs.
+func (msgs Messages) DocumentTooLarge() string { return msgs.text(textDocumentTooLarge) }
+
 // OfficeLoading says "Opening document…"
 // in the language the app shows under cx.
 func OfficeLoading(cx *core.Scope) string { return textFor(cx, textOfficeLoading) }
@@ -89947,6 +90137,20 @@ func ExplorerMoveToTop(cx *core.Scope) string { return textFor(cx, textExplorerM
 
 // ExplorerMoveToTop is the package's ExplorerMoveToTop in the language of msgs.
 func (msgs Messages) ExplorerMoveToTop() string { return msgs.text(textExplorerMoveToTop) }
+
+// ExplorerAddFolder says "Add folder to workspace"
+// in the language the app shows under cx.
+func ExplorerAddFolder(cx *core.Scope) string { return textFor(cx, textExplorerAddFolder) }
+
+// ExplorerAddFolder is the package's ExplorerAddFolder in the language of msgs.
+func (msgs Messages) ExplorerAddFolder() string { return msgs.text(textExplorerAddFolder) }
+
+// ExplorerRemoveFolder says "Remove from workspace"
+// in the language the app shows under cx.
+func ExplorerRemoveFolder(cx *core.Scope) string { return textFor(cx, textExplorerRemoveFolder) }
+
+// ExplorerRemoveFolder is the package's ExplorerRemoveFolder in the language of msgs.
+func (msgs Messages) ExplorerRemoveFolder() string { return msgs.text(textExplorerRemoveFolder) }
 
 // ExplorerAddPreparing says "Getting the files ready…"
 // in the language the app shows under cx.

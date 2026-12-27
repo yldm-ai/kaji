@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -164,7 +165,7 @@ func eventError(text string) string {
 // providers lists the agents that are switched on. known is false for one whose state is still being looked up.
 func (f *hostEvents) providers(ctx context.Context) (list []protocol.HookProvider, known []bool) {
 	list = []protocol.HookProvider{}
-	for _, p := range f.d.providers.Snapshots(ctx) {
+	for _, p := range f.d.providers().Snapshots(ctx) {
 		if !p.Enabled {
 			continue
 		}
@@ -239,7 +240,7 @@ func (f *hostEvents) checkConfig(now time.Time) {
 	problem := invalid
 	if problem == "" {
 		// The daemon runs without them.
-		problem = strings.Join(f.d.providers.InvalidProfiles(), "; ")
+		problem = strings.Join(f.d.providers().InvalidProfiles(), "; ")
 	}
 	problem = eventError(problem)
 	f.mu.Lock()
@@ -293,8 +294,9 @@ func (f *hostEvents) checkAuth(now time.Time) {
 		return
 	}
 	for _, p := range principals {
-		if p.ExpiresAt != nil {
-			list = append(list, access{protocol.HookAuth{Kind: protocol.AuthDevice, ID: p.ID, Name: "the access of " + p.Name, ExpiresAt: p.ExpiresAt}, p.CreatedAt})
+		// One that ended long ago is no news, and stays in the list of devices until somebody removes it.
+		if p.ExpiresAt != nil && now.Sub(*p.ExpiresAt) < authNotice {
+			list = append(list, access{*deviceAuth(p), p.CreatedAt})
 		}
 	}
 	expires, refused := f.d.pulls.signIn()
@@ -335,6 +337,40 @@ func (f *hostEvents) checkAuth(now time.Time) {
 	for _, ev := range news {
 		f.publish(ev)
 	}
+}
+
+// accessEvent publishes that somebody was given access to this daemon, or lost it.
+func (d *Daemon) accessEvent(eventType string, p protocol.AccessPrincipal) {
+	d.hostEvents.publish(protocol.HookEvent{Type: eventType, Auth: deviceAuth(p)})
+}
+
+func deviceAuth(p protocol.AccessPrincipal) *protocol.HookAuth {
+	return &protocol.HookAuth{Kind: protocol.AuthDevice, ID: p.ID, Name: "the access of " + cmp.Or(p.Name, p.ID), ExpiresAt: p.ExpiresAt}
+}
+
+// nodeCredential publishes that a node got a credential, or that it was taken back.
+func (f *hostEvents) nodeCredential(issued bool, c protocol.NodeCredential) {
+	what := "the EveryAPI token"
+	switch c.Kind {
+	case protocol.NodeCredentialGitHub:
+		what = "the deploy key for " + c.Scope
+	case protocol.NodeCredentialTool:
+		what = "the credential for " + c.Scope
+	}
+	of := " of "
+	if strings.HasPrefix(c.Node, "cloud-") {
+		of = " of the cloud node "
+	}
+	auth := &protocol.HookAuth{Kind: protocol.AuthNode, ID: c.Name, Name: what + of + cmp.Or(c.NodeName, c.Node)}
+	typ := protocol.HookAuthRevoked
+	if issued {
+		typ = protocol.HookAuthIssued
+		// The end of a deploy key moves on while its node shows up.
+		if c.Kind != protocol.NodeCredentialGitHub && !c.ExpiresAt.IsZero() {
+			auth.ExpiresAt = &c.ExpiresAt
+		}
+	}
+	f.publish(protocol.HookEvent{Type: typ, Auth: auth})
 }
 
 // AutoUpdateChanged hears from the updater of this daemon what it does.

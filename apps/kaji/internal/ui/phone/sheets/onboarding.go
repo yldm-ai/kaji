@@ -7,21 +7,15 @@ import (
 	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// OnboardingForm is what the wizard and its phone sheet share.
-type OnboardingForm struct {
-	Title, Failure, NextLabel  func() string
-	Busy                       func() bool
-	Next, Back, RunDemo, Close func()
-}
-
 // OnboardingSheet is onboardingDialog on a phone. A phone joins a computer that is set up already, so it only ever shows the tour Settings replays: the theme, the default agent, the project and what was chosen.
-func OnboardingSheet(cx *core.Scope, app *state.AppState, f OnboardingForm) core.Node {
+func OnboardingSheet(cx *core.Scope, app *state.AppState, f formdata.OnboardingForm) core.Node {
 	sh := app.Shell
 	step := whileOpen(cx, sh.OnboardingOpen.Get, sh.OnboardingStep.Get)
 	position := whileOpen(cx, sh.OnboardingOpen.Get, sh.OnboardingPosition)
@@ -31,7 +25,7 @@ func OnboardingSheet(cx *core.Scope, app *state.AppState, f OnboardingForm) core
 	return phone.Sheet{TestID: "onboarding-dialog", Open: sh.OnboardingOpen.Get, OnClose: f.Close, Title: whileOpen(cx, sh.OnboardingOpen.Get, f.Title), Children: []core.Node{
 		page(state.OnboardingAppearance, func(cx *core.Scope) core.Node {
 			// With any look the picker lays its cards out as on the phone's settings page.
-			motion.Look.Provide(cx, &motion.FormLook{})
+			motion.Look.Provide(cx, &motion.FormLook{Swatch: palette.Swatch})
 			return sheetPart(shellkit.ThemePicker(cx, app))
 		}),
 		page(state.OnboardingProviders, func(cx *core.Scope) core.Node { return onboardingAgents(cx, app, f.Close) }),
@@ -105,7 +99,7 @@ func onboardingProject(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 // onboardingReview shows what was chosen, and leads to a sample task and to pairing another device. The first task is written where the wizard ends, in the phone's own composer.
-func onboardingReview(cx *core.Scope, app *state.AppState, f OnboardingForm) core.Node {
+func onboardingReview(cx *core.Scope, app *state.AppState, f formdata.OnboardingForm) core.Node {
 	allows := func(p protocol.DaemonPermission) func() bool {
 		return func() bool { return phone.Online(app) && app.ServerInfo.Get().Access.Allows(p) }
 	}

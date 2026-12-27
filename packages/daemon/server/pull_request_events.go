@@ -59,6 +59,7 @@ func (d *Daemon) startPullRequestEvents() {
 		Refused:  p.refused,
 		Owners:   p.owners,
 		Emit:     p.emit,
+		Redact:   func(text string) string { return redactDiagnostic(text) },
 		Logf:     func(format string, args ...any) { d.logger().Warn(fmt.Sprintf(format, args...)) },
 		Interval: d.opts.ChangeRequestPollInterval,
 		Settle:   d.opts.ChangeRequestPollInterval,
@@ -341,6 +342,7 @@ func (d *Daemon) hookSession(a protocol.SessionSnapshot) protocol.HookSession {
 			}
 		}
 	}
+	out.Dispatched = protocol.SessionDispatched(a, protocol.Workspace{})
 	if a.WorkspaceID == "" {
 		return out
 	}
@@ -348,6 +350,7 @@ func (d *Daemon) hookSession(a protocol.SessionSnapshot) protocol.HookSession {
 	if err != nil || !ok {
 		return out
 	}
+	out.Dispatched = protocol.SessionDispatched(a, ws)
 	out.Branch = ws.Branch
 	if st := ws.CheckoutStatus; st != nil && st.Branch != "" {
 		out.Branch = st.Branch

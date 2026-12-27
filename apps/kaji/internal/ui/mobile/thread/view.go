@@ -14,6 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
@@ -144,7 +145,7 @@ func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
 	})
 	// Asked for on the contact's page, find opens once the conversation is back on top.
 	cx.Effect(func() {
-		if find := app.Shell.FindInThread; find.Get() && t.onTop() {
+		if find := navigation.Of(app.Shell).FindInThread; find.Get() && t.onTop() {
 			cx.Untrack(func() {
 				find.Set(false)
 				t.Conv.OpenSearch()
@@ -155,7 +156,9 @@ func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
 }
 
 // onTop reports whether the conversation is the page that shows, and not one it opened over itself (tracked).
-func (t *phoneThread) onTop() bool { return t.App.Shell.PhoneTop().Page == state.PhoneThread }
+func (t *phoneThread) onTop() bool {
+	return navigation.Of(t.App.Shell).PhoneTop().Page == navigation.PhoneThread
+}
 
 // threadRow is the row of the Control list the conversation belongs to, which names it (tracked). A mission's row carries who leads the latest mission of its workspace, and here the mission the conversation is about and whoever of its team it is with.
 func threadRow(app *state.AppState) state.ControlRow {
@@ -192,7 +195,7 @@ func (t *phoneThread) header(cx *core.Scope) core.Node {
 				return cmp.Or(phone.RowWork(r), phone.RowPlace(app, r))
 			},
 			Avatar:   phone.RowAvatar(cx, app, row, phone.AvatarThread, t.colors.Background),
-			OnTitle:  func() { app.Shell.OpenContact(core.Untracked(cx, row).Contact()) },
+			OnTitle:  func() { navigation.Of(app.Shell).OpenContact(core.Untracked(cx, row).Contact()) },
 			TitleID:  "thread-contact",
 			Waiting:  app.Control.WaitingElsewhere,
 			Lined:    true,
@@ -235,40 +238,10 @@ func (t *phoneThread) diffButton(cx *core.Scope) core.Node {
 	}}
 }
 
-// phoneFind is a bar that looks for a word in what the page shows. While it is open, back closes it and not the page. id starts the test ids of its parts.
-type phoneFind struct {
-	ID          string
-	Value       func() string
-	OnChange    func(string)
-	Placeholder func() string
-	// At is where among how many matches the page stands, and None whether there is nothing to step through.
-	At         func() string
-	None       func() bool
-	Prev, Next func()
-	Close      func()
-}
-
-func (f phoneFind) Render(cx *core.Scope) core.Node {
-	colors, field := phone.ColorsOf(cx), &core.Ref{}
-	cx.Post(field.Focus)
-	phone.InPage(cx, func() bool { return true }, f.Close)
-	return core.View{TestID: f.ID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Edges{Left: phone.Inset, Right: 4, Top: 6, Bottom: 6}, FlexShrink: core.NoShrink}, StyleFunc: theme.Filled(colors.Background), Children: []core.Node{
-		ui.Input{TestID: f.ID + "-input", Ref: field, Value: f.Value, OnChange: f.OnChange, OnSubmit: func(string) { f.Next() }, PlaceholderFunc: f.Placeholder, LabelFunc: f.Placeholder, Style: phone.Grow.Merge(core.Style{MinHeight: core.Pt(phone.Target), FontSize: 16}).Merge(phone.Rounded(phone.RadiusButton))},
-		core.Show{When: func() bool { return f.Value() != "" }, Then: func(*core.Scope) core.Node {
-			at := phone.Label(f.At, phone.TypeMeta.Merge(core.Style{Padding: core.Edges{Left: 8}, FlexShrink: core.NoShrink}), colors.Muted, 1)
-			at.TestID = f.ID + "-count"
-			return at
-		}},
-		phone.IconButton{TestID: f.ID + "-prev", Icon: lucide.ChevronUp, Label: func() string { return locales.PhThreadFindPrev(cx) }, Disabled: f.None, OnPress: f.Prev},
-		phone.IconButton{TestID: f.ID + "-next", Icon: lucide.ChevronDown, Label: func() string { return locales.PhThreadFindNext(cx) }, Disabled: f.None, OnPress: f.Next},
-		phone.IconButton{TestID: f.ID + "-close", Icon: lucide.X, Label: func() string { return locales.ActionClose(cx) }, OnPress: f.Close},
-	}}
-}
-
 // findBar looks for a word in the conversation.
 func (t *phoneThread) findBar(cx *core.Scope) core.Node {
 	search := t.Conv.Search()
-	return phoneFind{ID: "thread-find", Value: search.Query, OnChange: search.SetQuery, Placeholder: func() string { return locales.ChatFindPlaceholder(cx) },
+	return phone.Find{ID: "thread-find", Value: search.Query, OnChange: search.SetQuery, Placeholder: func() string { return locales.ChatFindPlaceholder(cx) },
 		At: func() string { return workspace.MatchAt(search.Selected(), search.Count()) }, None: func() bool { return search.Count() == 0 }, Prev: search.Previous, Next: search.Next, Close: t.Conv.CloseSearch}
 }
 
@@ -408,7 +381,7 @@ func phoneStatusNotice(cx *core.Scope, app *state.AppState, n workspace.Workspac
 				return locales.SetupRun(cx)
 			}
 			return locales.SetupRunAgain(cx)
-		}, Run: selected(app.RunWorkspaceSetup), OnPress: func() { app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "setup") }}
+		}, Run: selected(app.RunWorkspaceSetup), OnPress: func() { navigation.Of(app.Shell).OpenPhoneDetail(navigation.PhoneThreadDetail, "setup") }}
 	case workspace.NoticeMirror:
 		mirror := func() protocol.MirrorSnapshot {
 			if ws := app.SelectedWorkspace(); ws != nil {

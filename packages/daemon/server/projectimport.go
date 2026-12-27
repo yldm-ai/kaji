@@ -299,6 +299,10 @@ func (d *Daemon) importProjectOn(ctx context.Context, hostID, remote string) (pr
 	if !cli.ServerInfo().Features.ProjectImport {
 		return protocol.ProjectImportResponse{}, errors.New("its Kaji is too old to import a project: update it there first")
 	}
+	if err := d.nodeCreds.Prepare(ctx, hostID, remote); err != nil {
+		// The repository may be public, so a clone can still work.
+		d.logger().Warn("a host could not get access to a repository", "host", hostID, "err", err)
+	}
 	// The host ends a clone after GitCloneTimeout and then says so.
 	ctx, cancel := context.WithTimeout(ctx, protocol.GitCloneTimeout+time.Minute)
 	defer cancel()
