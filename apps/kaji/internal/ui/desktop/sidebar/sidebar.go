@@ -670,16 +670,12 @@ func rowUnmergedGlyph(cx *core.Scope, item func() protocol.Workspace, quiet func
 	}}
 }
 
-// rowActivityFromSummary says what the sessions of a working workspace do, or "" when that is not known or the row's last place already says what they wait for.
+// rowActivityFromSummary says what the sessions of a working workspace do or wait for, or "" when that is not known.
 func rowActivityFromSummary(cx *core.Scope, st sidebar.WsSessionSummary, kind state.AttentionKind) string {
 	if kind != state.AttentionWorking {
 		return ""
 	}
-	doing := sidebar.WorkingLabelFromSummary(cx, st)
-	if doing == sidebar.WaitingLabelFromSummary(cx, st) {
-		return ""
-	}
-	return doing
+	return sidebar.WorkingLabelFromSummary(cx, st)
 }
 
 // rowDetails is the line under a row's title with what its sessions do, its branch and where it came from, the last two while the list's Display options show them. The activity stands here and not beside the time, where it would take the title's room.
@@ -768,12 +764,12 @@ func rowLineCounts(cx *core.Scope, item func() protocol.Workspace) core.Node {
 	}
 }
 
-// rowStatus is a row's last place: what the workspace waits on while it waits on the user, on other sessions or on a lock, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active.
+// rowStatus is a row's last place: what the workspace waits on while it waits on the user, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active.
 func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() sidebar.WsSessionSummary, isSelected func() bool, quiet func() core.Color, now func() time.Time) core.Node {
 	colors := ui.ColorsOf(cx)
 	wsID := core.Untracked(cx, item).ID
 	text := core.NewMemo(cx, func() string {
-		return sidebar.RowStatusTextFromSummary(cx, app, item(), summary(), kind(), now(), shellkit.ShortDuration)
+		return sidebar.RowTimeTextFromSummary(cx, app, item(), summary(), kind(), now(), shellkit.ShortDuration)
 	})
 	return core.Text{
 		TestID:      "ws-state-" + wsID,
