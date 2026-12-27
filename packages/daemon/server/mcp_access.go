@@ -243,6 +243,7 @@ func (d *Daemon) issueMCPClient(issuerPerms sessionPermissions, issuer string, r
 	if err := d.store.CreatePrincipal(p, token); err != nil {
 		return protocol.CreateMCPClientResponse{}, err
 	}
+	d.accessEvent(protocol.HookAuthIssued, p)
 	endpoint, source := d.mcpEndpointURL()
 	return protocol.CreateMCPClientResponse{
 		PrincipalID: p.ID,
