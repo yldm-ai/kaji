@@ -43,7 +43,10 @@ func startCLIDaemonWith(t *testing.T, opts server.Options) cliDaemon {
 	t.Helper()
 	t.Setenv("KAJI_HOST", "")
 	t.Setenv("KAJI_HOME", "")
-	opts.HomeDir, opts.ListenAddr = t.TempDir(), "127.0.0.1:0"
+	if opts.HomeDir == "" {
+		opts.HomeDir = t.TempDir()
+	}
+	opts.ListenAddr = "127.0.0.1:0"
 	d, err := server.Start(opts)
 	if err != nil {
 		t.Fatal(err)

@@ -3,7 +3,9 @@
 package session
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/session/prwatch"
@@ -80,11 +82,74 @@ func (la *liveSession) resumeProgressLocked(src *protocol.SessionMessageSource, 
 		answered = !prwatch.IsDigest(text)
 	} else {
 		switch src.Kind {
-		case protocol.SessionMessageKindMessage, protocol.SessionMessageKindReply:
+		case protocol.SessionMessageKindMessage, protocol.SessionMessageKindReply, protocol.SessionMessageKindPolicy:
 			answered = true
 		case protocol.SessionMessageKindGoal, protocol.SessionMessageKindUsageResume, protocol.SessionMessageKindModelBackup, protocol.SessionMessageKindCompactRetry, protocol.SessionMessageKindCompaction:
 			return
 		}
 	}
 	la.snap.Progress = la.snap.Progress.Resumed(answered)
+}
+
+var errNothingRoutine = errors.New("the session does not wait for a routine answer only")
+
+// Dispatched reports whether the session was given its work rather than started by a person who follows it (protocol.SessionDispatched).
+func (m *Manager) Dispatched(snap protocol.SessionSnapshot) bool {
+	ws, ok, err := m.store.GetWorkspace(snap.WorkspaceID)
+	if err != nil || !ok {
+		ws = protocol.Workspace{}
+	}
+	return protocol.SessionDispatched(snap, ws)
+}
+
+// NoteTrailingAsk has a session that was given its work wait for an answer when turn turnID ended with a question in plain text: nobody reads its reply, and without this the session would count as done. A session that says it is done, or that has a session above it which reads the reply, waits only when the ask is routine.
+func (m *Manager) NoteTrailingAsk(sessionID, turnID string) {
+	la, ok := m.lookup(sessionID)
+	if !ok {
+		return
+	}
+	snap, ok := m.Get(sessionID)
+	if !ok || !m.Dispatched(snap) || !m.ReadyForChecks(sessionID) {
+		return
+	}
+	if m.lastTurnReply(sessionID, turnID) == "" {
+		return
+	}
+	// All of the reply counts, which a provider may have streamed in several rows.
+	ask, routine := protocol.TrailingAsk(m.LastReply(sessionID))
+	if ask == "" {
+		return
+	}
+	la.mu.Lock()
+	p := la.snap.Progress
+	if la.lastTurnID != turnID || !la.checksReadyLocked() || la.snap.WaitingOn != nil || len(la.snap.LaterMessages) > 0 || p.NeedsSince() != nil ||
+		!routine && (snap.ParentSessionID != "" || p != nil && p.Phase == protocol.PhaseDone) {
+		la.mu.Unlock()
+		return
+	}
+	changed := la.snap
+	changed.Progress = p.Asked(m.redactorFor(la.snap.WorkspaceID).Redact(ask), routine, time.Now().UTC())
+	saved, err := m.store.SaveSession(changed)
+	if err != nil {
+		la.mu.Unlock()
+		return
+	}
+	la.snap = saved
+	la.mu.Unlock()
+	m.broadcastUpdate(saved)
+}
+
+// routineOnlyLocked reports whether the session is at rest and needs nothing but answers to routine asks. Caller holds la.mu.
+func (la *liveSession) routineOnlyLocked() bool {
+	p := la.snap.Progress
+	return p.NeedsSince() != nil && la.checksReadyLocked() && !slices.ContainsFunc(p.Needs, func(n protocol.SessionNeed) bool { return !n.Routine })
+}
+
+// SendRoutineAnswer tells a session that stopped with nothing but routine asks to go on. deliverPrompt refuses it when the session has gone on, or needs something else, meanwhile.
+func (m *Manager) SendRoutineAnswer(sessionID string) error {
+	if !m.ReadyForChecks(sessionID) {
+		return errNothingRoutine
+	}
+	_, err := m.sendMessage(protocol.SendSessionMessageRequest{SessionID: sessionID, Text: protocol.RoutineAnswer}, &protocol.SessionMessageSource{Kind: protocol.SessionMessageKindPolicy, Title: "Standing policy"})
+	return err
 }

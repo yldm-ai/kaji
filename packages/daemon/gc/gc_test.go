@@ -96,6 +96,65 @@ func TestPruneCacheRemovesTheLeastRecentlyUsed(t *testing.T) {
 	}
 }
 
+// Two hours of grace once left a cache of 78 GB whole while the disk filled up, and 78 of 84 GB on a host with a limit of 20.
+func TestPruneCacheGrace(t *testing.T) {
+	now, ctx := time.Now(), context.Background()
+	const block = 4096
+	for _, c := range []struct {
+		name        string
+		limit, free int64
+		// goes is how many of the oldest entries are removed.
+		goes  int
+		short int64
+	}{
+		{"over the limit", block, 0, 2, 3 * block},
+		{"low disk", 100 * block, 3 * block, 3, 0},
+		{"low disk that is short of everything", 100 * block, 100 * block, 4, 96 * block},
+		{"both, with the disk satisfied", block, block, 2, 3 * block},
+	} {
+		dir := t.TempDir()
+		var entries []string
+		for i, minutes := range []int{119, 92, 88, 32, 28, 0} {
+			entries = append(entries, write(t, entry(dir, i, "-d"), 100, now.Add(-time.Duration(minutes)*time.Minute)))
+		}
+		plan, err := PruneCache(ctx, dir, c.limit, c.free, now, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := PruneCache(ctx, dir, c.limit, c.free, now, false)
+		if err != nil || res != plan || res.Files != c.goes || res.Short != c.short {
+			t.Errorf("%s: %+v, %v; the dry run said %+v", c.name, res, err, plan)
+		}
+		for i, path := range entries {
+			if gone(path) != (i < c.goes) {
+				t.Errorf("%s: entry %d gone = %v", c.name, i, gone(path))
+			}
+		}
+	}
+}
+
+// An executable that root put there with sudo cannot be removed, now or later, so it is no error.
+func TestPruneCachePassesOverWhatIsNotOurs(t *testing.T) {
+	if os.Geteuid() <= 0 {
+		t.Skip("needs a user whom permissions stop")
+	}
+	now := time.Now()
+	old := now.Add(-100 * time.Hour)
+	dir := t.TempDir()
+	program := entry(dir, 1, "-d")
+	write(t, filepath.Join(program, "tool"), 10, old)
+	touch(t, program, old)
+	if err := os.Chmod(program, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(program, 0o700) })
+	ours := write(t, entry(dir, 2, "-d"), 10, old)
+	res, err := PruneCache(context.Background(), dir, 1, 0, now, false)
+	if err != nil || res.Files != 1 || !gone(ours) || gone(program) {
+		t.Fatalf("%+v, %v", res, err)
+	}
+}
+
 // A daemon that the system started may not find the go command. The cache is then where `go env -w` moved it, such as beside the checkouts of a build machine, and the one from before it moved still takes space.
 func TestBuildCachesWithoutTheGoCommand(t *testing.T) {
 	home, err := filepath.EvalSymlinks(t.TempDir())
