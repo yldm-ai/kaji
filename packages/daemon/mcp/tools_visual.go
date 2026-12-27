@@ -34,7 +34,7 @@ func (s *Server) registerVisualTools(c *catalog) {
 	}
 	addTool(c, protocol.KajiToolGroupVisuals, &sdkmcp.Tool{
 		Name:        "render_visual",
-		Description: "Show a self-contained HTML visual (chart, table, diagram, comparison, mockup) in your chat above your reply. It renders sandboxed and should style itself with the CSS variables --kaji-bg, --kaji-surface, --kaji-text, --kaji-muted, --kaji-accent and --kaji-border, or [data-theme=dark] selectors, to follow the user's theme",
+		Description: "Show a self-contained HTML visual (chart, table, diagram, comparison, mockup) in your chat above your reply. It renders sandboxed and should style itself with the CSS variables --kaji-bg, --kaji-surface, --kaji-text, --kaji-muted, --kaji-accent and --kaji-border, or [data-theme=dark] selectors, to follow the user's theme. An element with onclick=\"kaji.prompt('...')\" offers a follow-up: pressing it puts those words into the user's message box, for the user to send",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in renderVisualInput) (*sdkmcp.CallToolResult, any, error) {
 		snap, ok := s.callerSnapshot(c)
 		if !ok {

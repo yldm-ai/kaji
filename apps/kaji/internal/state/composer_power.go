@@ -390,6 +390,33 @@ func (s *AppState) AttachResponseQuote(sessionID, itemID, text string) {
 	}
 }
 
+// suggestedPromptMax bounds the words a visual can put into the composer.
+const suggestedPromptMax = 4000
+
+// SuggestPrompt puts words that a visual in the conversation sessionID has for the agent into that conversation's composer, below what is written there. The user sends them: a page a model wrote must not start a turn by itself. It reports whether the words are there.
+func (s *AppState) SuggestPrompt(sessionID, words string) bool {
+	words = clipRunes(strings.TrimSpace(words), suggestedPromptMax)
+	if words == "" || sessionID == "" {
+		return false
+	}
+	key := s.Chat.SessionDraftKey(sessionID)
+	draft, _ := s.Chat.live(key)
+	if draft == nil {
+		return false
+	}
+	// Pressing twice does not write it twice.
+	if text := draft.GetUntracked(); !strings.Contains(text, words) {
+		if strings.TrimSpace(text) != "" {
+			words = strings.TrimRight(text, "\n") + "\n\n" + words
+		}
+		draft.Set(words)
+	}
+	if sessionID == s.SelectedSessionID.GetUntracked() {
+		s.Shell.FocusComposer.Set(true)
+	}
+	return true
+}
+
 // ResponseQuoteLabel is a quoted excerpt's chip text, without the signs of its Markdown.
 func ResponseQuoteLabel(a protocol.SessionAttachment) string {
 	return "“" + clipRunes(cmp.Or(protocol.PlainMarkdown(a.Data), strings.Join(strings.Fields(a.Data), " ")), 48) + "”"

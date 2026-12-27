@@ -339,7 +339,7 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 	case protocol.TimelineTurnInterrupted:
 		return PhoneTurnInterrupted(cx, item)
 	case protocol.TimelineVisual:
-		return t.visual(cx, first.Item)
+		return t.visual(cx, first)
 	case protocol.TimelineRestack:
 		return t.restack(cx, row)
 	case protocol.TimelinePlugin:
