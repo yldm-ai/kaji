@@ -327,6 +327,7 @@
 
 ### Control center
 
+- Sessions that were given their work push their branch and open a pull request without asking; when one still asks only that, the control center answers and records it, and real decisions wait for you as before.
 - The control center and the event webhook also push when a pull request gets a conflict and when a `kaji rollout` is done or failed, report a low disk at once and a pull request within seconds of the end of the turn that changed it, keep events for a receiver that is away and over a restart of the daemon, and `kaji control test` sends a sample to check the receiver.
 - The control center and the event webhook also push when a pull request can be merged again after a conflict, falls behind its base branch, leaves draft or gets a review with its comments, and when a restart cut off the prompt of a session, and a low disk comes with the space that is left.
 - The control center pushes a pull request that was opened or merged to its webhook within seconds, also without a webhook at GitHub.

@@ -672,6 +672,10 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		la.mu.Unlock()
 		return protocol.SessionSnapshot{}, errChecksNotReady
 	}
+	if src != nil && src.Kind == protocol.SessionMessageKindPolicy && (!la.routineOnlyLocked() || m.turnsHeldLocked(la) || la.limitHoldLocked(limitCfg) != nil) {
+		la.mu.Unlock()
+		return protocol.SessionSnapshot{}, errNothingRoutine
+	}
 	la.continueGuard.observe(src)
 	held := m.turnsHeldLocked(la)
 	if held && src != nil && src.Kind == protocol.SessionMessageKindGoal {

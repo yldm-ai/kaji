@@ -261,6 +261,7 @@ kaji-cli daemon config set event_webhook.events '[session.idle, session.failed]'
 | `session.idle` | the session has nothing left to do, with no queued message and nothing it waits for |
 | `session.state` | the session's `state` changes: `running`, `needs_input`, `waiting`, `waiting_reset`, `failed`, `waiting_input`, `done`, `closed` or `archived` ([what they mean](#finished-sessions)); `session.kept` says why a finished session is not archived. With `needs_input`, `needsInputSince` says when the oldest open request was made |
 | `session.permission_requested` | the session asks for a permission; `needs` has the request with its `text`, `since`, `ageSeconds` and the `requestId` to answer it with |
+| `session.auto_answered` | a session asked only whether to push, to open a pull request or to go on, and the [standing policy](#routine-questions) told it to; `needs` has what it asked and `answer` what it was told |
 | `session.prompt_cut` | a restart of the daemon, such as after a crash, cut the prompt off that a session worked on, and nothing goes on with it by itself; `cut.queued` counts the prompts that wait behind it. A message to the session makes it go on. Turns that the daemon takes up again by itself send nothing |
 | `session.phase` | the session reports that its work is in another phase; `progress.phase` has it, `previousPhase` the one before |
 | `session.progress` | a session reports how its work goes, or its to-do list moves on; `progress` has all of it |
@@ -285,6 +286,7 @@ kaji-cli daemon config set control_center.webhook_url http://127.0.0.1:9000/mana
 kaji-cli daemon config set control_center.secret "$SECRET"            # optional: signs each delivery
 kaji-cli daemon config set control_center.digest_interval 30m         # optional: 1h without it, off for none
 kaji-cli daemon config set control_center.needs_input_after 15m       # optional: 10m without it, off for no session.stuck
+kaji-cli daemon config set control_center.auto_answer off             # optional: on without it, see Routine questions
 kaji-cli daemon config set control_center.no_progress_after 1h        # optional: 30m without it, at least 5m, off for never
 kaji-cli daemon config set control_center.pressure_after 10m          # optional: 5m without it, 0 for at once
 kaji-cli daemon config set control_center.pressure_level warning      # optional: severe without it
@@ -314,6 +316,7 @@ The webhook works as the [event webhook](#event-webhook) does, which stays separ
 | `session.idle` | a session is done; its `state` is `done` |
 | `session.failed` | a turn failed and nothing follows it by itself |
 | `session.permission_requested` | a session asks for a permission |
+| `session.auto_answered` | a session asked only whether to push, to open a pull request or to go on, and the [standing policy](#routine-questions) told it to; `needs` has what it asked and `answer` what it was told |
 | `session.prompt_cut` | a restart of the daemon, such as after a crash, cut the prompt off that a session worked on, and nothing goes on with it by itself; `cut.queued` counts the prompts that wait behind it. A message to the session makes it go on. Turns that the daemon takes up again by itself send nothing |
 | `session.question` | a session waits for an answer (`state` is `needs_input`), or for a permission if the event above is not sent, [reports](#progress-of-sessions) that it needs something, or came to a stop, for example at a limit, and has waited for you for 15 seconds (`waiting_input`). `needs` has each thing it waits for with its `ageSeconds` |
 | `session.stuck` | a session gets nowhere; `stuck.reason` is `no_answer` (it has waited for the same answer for `needs_input_after`), `no_progress` (it works, but no progress was seen for `no_progress_after`) or `stopped` (it ended its turn that long ago in the middle of a phase it had reported). Sent once each time, whatever `control_center.events` lists |
@@ -339,6 +342,12 @@ kaji-cli control digest --send                                                  
 ```
 
 The key is free again once somebody archives its session; the daemon archiving a finished one keeps it. A task follows its session when that moves to another host.
+
+#### Routine questions
+
+A session that was given its work, by another session, `kaji-cli`, a board, a schedule or a registered task, is told to push its branch and open a pull request that is ready for review once the work is done, without asking and without merging it. When it asks anyway, the control center has its host answer yes, and `session.auto_answered` and the history of its task (`kaji-cli tasks`) record that.
+
+Only a question about pushing, opening a pull request or going on with the next step counts. Everything else waits for you and is sent as `session.question`, and as `session.stuck` after `needs_input_after`: a choice about the product, money, deleting or force-pushing, a merge, a deployment, a permission request, and any question that Kaji does not fully understand. So is a session that was answered three times within an hour. A question that such a session writes at the end of its reply counts too, and the session is `needs_input` then instead of `done`. Sessions that you start in the app are never answered for you.
 
 #### Events of hosts, swarms and cloud nodes
 

@@ -15,6 +15,7 @@ const (
 	HookSessionPermission = "session.permission_requested" // the session asks for a permission
 	HookSessionPromptCut  = "session.prompt_cut"           // a restart of the daemon cut the prompt off that the session worked on, and nothing goes on by itself
 	HookSessionArchived   = "session.archived"             // the session was archived or deleted
+	HookSessionAnswered   = "session.auto_answered"        // the standing policy answered a session that only asked whether to push, to open a pull request or to go on
 
 	HookSwarmWorkerSpawned  = "swarm.worker_spawned"  // a task of a swarm got a worker
 	HookSwarmWorkerFinished = "swarm.worker_finished" // a task of a swarm ended, whichever way
@@ -346,6 +347,12 @@ func (ev *HookEvent) describeSession() string {
 		return who + " reports: " + phaseWord(ev.Progress) + ev.progressWords() + "."
 	case HookSessionPermission:
 		return who + " asks for a permission." + needs
+	case HookSessionAnswered:
+		asked := ""
+		for _, n := range ev.Needs {
+			asked += fmt.Sprintf(" It asked: %q.", oneLine(n.Text, maxEventError))
+		}
+		return who + " was told to go on by the standing policy." + asked
 	case HookSessionQuestion:
 		if ev.State == HookStateWaitingInput {
 			return who + " stopped and goes on only when somebody says so."
