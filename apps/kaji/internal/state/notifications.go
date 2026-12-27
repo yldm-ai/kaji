@@ -94,7 +94,7 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 					prev := liveSessions[delta.id]
 					if prev.kind != "" && prev.kind != delta.newRetireKind {
 						id := protocol.SessionNotificationID(delta.id)
-						cx.CloseNotification(id)
+						s.retireNotification(id)
 						s.Toasts.Dismiss(id)
 					}
 					liveSessions[delta.id] = liveEntry{kind: delta.newRetireKind, gen: gen}
@@ -153,7 +153,7 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 				sort.Strings(retired)
 			}
 			for _, id := range retired {
-				cx.CloseNotification(id)
+				s.retireNotification(id)
 				s.Toasts.Dismiss(id)
 			}
 		})
@@ -181,7 +181,8 @@ func (s *AppState) showNotification(n core.Notification, done func(shown bool)) 
 	cx := s.Scope
 	prefs := s.NotificationPreferences()
 	sound := core.Untracked(cx, s.NotificationSound.Get)
-	ownSound := sound && core.Untracked(cx, func() bool { return s.AppPlaysNotificationSound(prefs.Sound) })
+	// The app may not run when a later one shows, so that plays the system's sound instead of a file of the user's.
+	ownSound := sound && n.At.IsZero() && core.Untracked(cx, func() bool { return s.AppPlaysNotificationSound(prefs.Sound) })
 	n.Silent = !sound || ownSound
 	if sound && !ownSound && protocol.NotificationSoundIsBuiltin(prefs.Sound) {
 		n.Sound = core.NotificationSound{File: notificationSoundFile(prefs.Sound)}

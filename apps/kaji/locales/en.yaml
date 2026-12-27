@@ -3531,6 +3531,21 @@ notifyMutedUrgent:
   message: "Prompts from muted workspaces"
 notifyMutedUrgentDetail:
   message: "Permission requests and questions still notify when a workspace or session is muted"
+notifyFinishedEvery:
+  message: "Gather what finished"
+  description: "A setting: how often notifications about finished sessions and terminals come."
+notifyFinishedEveryDetail:
+  message: "Finished sessions and terminals come together in one notification. What needs you still comes at once."
+notifyAtOnce:
+  message: "At once"
+  description: "A choice of the setting notifyFinishedEvery."
+notifyEveryMinutes:
+  message: "{count, plural, one {Every # minute} other {Every # minutes}}"
+notifyHourly:
+  message: "Every hour"
+notifyGathered:
+  message: "{count, plural, one {# finished} other {# finished}}"
+  description: "The title of one notification about several finished sessions and terminals."
 notifyPermission:
   message: System permission
 notifyPermissionGranted:
@@ -5182,6 +5197,18 @@ diagnosticsCopyDaemon:
   message: "Copy daemon report"
 diagnosticsDaemonCopied:
   message: "Daemon report copied"
+phConnLog:
+  message: "Connection log"
+  description: "Heading over what this device's own connection went through."
+phConnLogMinutes:
+  message: "{count, plural, one {Last # minute} other {Last # minutes}}"
+phConnLogHour:
+  message: "Last hour"
+phConnLogAll:
+  message: "All"
+  description: "All entries of the connection log."
+phConnLogShare:
+  message: "Share log"
 cliToolTitle:
   message: "Command-line tool"
 cliInstalledAt:

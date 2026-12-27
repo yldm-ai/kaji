@@ -159,6 +159,7 @@ var SettingsIndex = []SettingEntry{
 	{"notifications.event-session-permission", SettingsNotifications, locales.Messages.NotifyTitleSessionPermission, []string{"notify", "approval", "permission"}},
 	{"notifications.event-session-error", SettingsNotifications, locales.Messages.NotifySessionErrorLabel, []string{"notify", "error", "failed"}},
 	{"notifications.event-session-finished", SettingsNotifications, locales.Messages.NotifyTitleSessionFinished, []string{"notify", "done", "finished"}},
+	{"notifications.finished-every", SettingsNotifications, locales.Messages.NotifyFinishedEvery, []string{"notify", "bundle", "interval", "quiet", "digest"}},
 	{"notifications.event-terminal-needs-input", SettingsNotifications, locales.Messages.NotifyTitleTerminalNeedsInput, []string{"notify", "terminal"}},
 	{"notifications.event-terminal-finished", SettingsNotifications, locales.Messages.NotifyTitleTerminalFinished, []string{"notify", "terminal"}},
 	{"notifications.muted-urgent", SettingsNotifications, locales.Messages.NotifyMutedUrgent, []string{"mute", "urgent"}},
@@ -321,6 +322,8 @@ func (s *AppState) HasSetting(id string) bool {
 		return s.Cloudflare != nil
 	case "general.crash-reports":
 		return errtrack.Supported
+	case "notifications.finished-every":
+		return s.GathersFinished()
 	case "notifications.live-activity", "notifications.live-approvals":
 		return s.Live != nil && s.Live.Supported
 	}

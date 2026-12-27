@@ -36,5 +36,16 @@ func TestDiagnosticsSayWhyTheComputerIsAway(t *testing.T) {
 		app.WaitUntil(3*time.Second, func() bool {
 			return strings.Contains(app.Clipboard, `"connectionError": "dial tcp `+addr)
 		})
+		if idiom != core.IdiomPhone {
+			continue
+		}
+		// The phone also has what its connection went through, to share as a file.
+		app.WaitFor("id:conn-log >> text:failed: dial tcp "+addr, 3*time.Second)
+		app.Press("id:conn-log-0")
+		app.Press("id:btn-share-conn-log")
+		app.WaitUntil(3*time.Second, func() bool { return len(app.Shares) == 1 })
+		if files := app.Shares[0].Files; len(files) != 1 || !strings.HasSuffix(files[0].Name, ".log") || !strings.Contains(string(files[0].Data), "connecting\n") || !strings.Contains(string(files[0].Data), "failed: dial tcp "+addr) {
+			t.Fatalf("shared %+v", app.Shares[0])
+		}
 	}
 }

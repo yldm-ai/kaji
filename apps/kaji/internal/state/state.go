@@ -259,6 +259,7 @@ type AppState struct {
 	days      *core.Signal[int]
 	ConnGen   *core.Signal[uint64] // monotonic counter incremented on every successful connect
 	ConnError *core.Signal[string]
+	ConnLog   *ConnLog
 	// RefusedHostID is the computer that answered the last dial and did not take the credential, which pairing it again replaces.
 	RefusedHostID *core.Signal[string]
 	dialed        *core.Signal[HostEntry] // DialedHost
@@ -532,9 +533,12 @@ type AppState struct {
 	// Attention, presence & notifications (see attention.go)
 	NotificationPrefsPref *core.Persisted[string] // JSON protocol.NotificationPreferences
 	NotificationSound     *core.Persisted[bool]
-	presence              *presenceTracker
-	attnClear             *attentionClearer
-	notifySound           *notificationSound
+	// NotifyFinishedEvery is the interval, in minutes, over which this device gathers what finished into one notification, 0 for none.
+	NotifyFinishedEvery *core.Persisted[int]
+	gathered            gatheredNotices
+	presence            *presenceTracker
+	attnClear           *attentionClearer
+	notifySound         *notificationSound
 	// replyWindow names this window in the reply actions of the notifications it shows, empty before the first (see notification_reply.go).
 	replyWindow string
 	// QuestionDrafts holds each pending question's attachment draft (see question_drafts.go).
@@ -757,6 +761,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		days:                 core.NewSignal(cx, 0),
 		ConnGen:              core.NewSignal(cx, uint64(0)),
 		ConnError:            core.NewSignal(cx, ""),
+		ConnLog:              newConnLog(cx),
 		ConnHelp:             core.NewSignal(cx, ""),
 		RefusedHostID:        core.NewSignal(cx, ""),
 		dialed:               core.NewSignal(cx, HostEntry{}),
@@ -1051,6 +1056,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	}
 	s.initAttention(cx)
 	s.watchLost(cx)
+	s.logConnection(cx)
 	s.retryStopped(cx)
 	s.checkAfterWake(cx)
 

@@ -3439,6 +3439,18 @@ notifyMutedUrgent:
   message: "ミュート中のワークスペースからの確認"
 notifyMutedUrgentDetail:
   message: "ワークスペースやセッションをミュートしても、権限の確認と質問は通知します"
+notifyFinishedEvery:
+  message: "完了の通知をまとめる"
+notifyFinishedEveryDetail:
+  message: "完了したセッションとターミナルを 1 件の通知にまとめます。対応が必要なものは、これまでどおりすぐに届きます。"
+notifyAtOnce:
+  message: "まとめない"
+notifyEveryMinutes:
+  message: "{count, plural, other {# 分ごと}}"
+notifyHourly:
+  message: "1 時間ごと"
+notifyGathered:
+  message: "{count, plural, other {# 件が完了しました}}"
 notifyPermission:
   message: システムの許可
 notifyPermissionGranted:
@@ -5065,6 +5077,16 @@ diagnosticsCopyDaemon:
   message: "デーモンレポートをコピー"
 diagnosticsDaemonCopied:
   message: "デーモンレポートをコピーしました"
+phConnLog:
+  message: "接続ログ"
+phConnLogMinutes:
+  message: "{count, plural, other {直近 # 分}}"
+phConnLogHour:
+  message: "直近 1 時間"
+phConnLogAll:
+  message: "すべて"
+phConnLogShare:
+  message: "ログを共有"
 cliToolTitle:
   message: "コマンドラインツール"
 cliInstalledAt:

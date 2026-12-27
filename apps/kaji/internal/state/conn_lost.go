@@ -72,6 +72,7 @@ func (s *AppState) connFailed(seq uint64, help, detail string, attempt int, agai
 	if s.shownDial != seq {
 		return
 	}
+	s.ConnLog.add(s.Scope.WallTime(), "failed: "+detail)
 	// The app dials again and again, and one line for each reason is enough.
 	if detail != s.ConnError.GetUntracked() {
 		slog.Warn("No connection", "host", s.ActiveHostID.GetUntracked(), "err", detail)

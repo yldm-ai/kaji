@@ -3439,6 +3439,18 @@ notifyMutedUrgent:
   message: "静音工作区的请求"
 notifyMutedUrgentDetail:
   message: "工作区或会话静音时，权限请求和提问仍会通知"
+notifyFinishedEvery:
+  message: "汇总完成通知"
+notifyFinishedEveryDetail:
+  message: "已完成的会话和终端合并成一条通知。需要你处理的仍会立即通知。"
+notifyAtOnce:
+  message: "不汇总"
+notifyEveryMinutes:
+  message: "{count, plural, other {每 # 分钟}}"
+notifyHourly:
+  message: "每小时"
+notifyGathered:
+  message: "{count, plural, other {# 项已完成}}"
 notifyPermission:
   message: 系统权限
 notifyPermissionGranted:
@@ -5065,6 +5077,16 @@ diagnosticsCopyDaemon:
   message: "复制守护进程报告"
 diagnosticsDaemonCopied:
   message: "守护进程报告已复制"
+phConnLog:
+  message: "连接日志"
+phConnLogMinutes:
+  message: "{count, plural, other {最近 # 分钟}}"
+phConnLogHour:
+  message: "最近 1 小时"
+phConnLogAll:
+  message: "全部"
+phConnLogShare:
+  message: "分享日志"
 cliToolTitle:
   message: "命令行工具"
 cliInstalledAt:
