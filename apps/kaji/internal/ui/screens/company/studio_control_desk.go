@@ -235,7 +235,7 @@ func (d *ControlDesk) Permission(cx *core.Scope, emp ControlEmployee) core.Node 
 		return nil
 	}
 	perm := emp.Permissions[0]
-	permTitle := NonEmptyStr(perm.Title, perm.ToolName)
+	permTitle := protocol.ToolLabel(NonEmptyStr(perm.Title, perm.ToolName))
 	permDetail := NonEmptyStr(perm.Command, perm.FilePath, perm.Description)
 	permKids := []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{

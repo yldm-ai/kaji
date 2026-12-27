@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -96,8 +97,34 @@ func (s *AppState) AskInSideChat() {
 	s.StartSideChat(parent, text, attachments)
 }
 
+// AskAboutInSideChat opens an empty side chat beside the selected session with excerpt quoted in its field, to ask about it.
+func (s *AppState) AskAboutInSideChat(excerpt string) {
+	parent := s.sideChatParent()
+	if parent == "" {
+		s.NotifyError(locales.SideChatNeedsSession(s.Scope))
+		return
+	}
+	excerpt, _ = protocol.ClipResponseQuote(excerpt)
+	if excerpt != "" {
+		excerpt = "> " + strings.ReplaceAll(excerpt, "\n", "\n> ") + "\n\n"
+	}
+	s.startSideChat(parent, "", nil, excerpt)
+}
+
+// TakeSideChatOpening is what the field of the side chat that just opened starts with, once.
+func (s *AppState) TakeSideChatOpening() string {
+	text := s.sideChatOpening
+	s.sideChatOpening = ""
+	return text
+}
+
 // StartSideChat creates a side chat beside parentID, sending prompt when it is not empty, and opens it in the side pane. A question that fails to start goes back into the parent's composer as a /side command, ready to send again.
 func (s *AppState) StartSideChat(parentID, prompt string, attachments []protocol.SessionAttachment) {
+	s.startSideChat(parentID, prompt, attachments, "")
+}
+
+// startSideChat is StartSideChat with opening in the field of the side chat.
+func (s *AppState) startSideChat(parentID, prompt string, attachments []protocol.SessionAttachment, opening string) {
 	prompt = strings.TrimSpace(prompt)
 	restore := func(err error) {
 		s.NotifyError(err.Error())
@@ -120,6 +147,7 @@ func (s *AppState) StartSideChat(parentID, prompt string, attachments []protocol
 				return
 			}
 			s.upsertSession(side)
+			s.sideChatOpening = opening
 			s.OpenSideChat(side.ID)
 		})
 	}()
@@ -193,10 +221,34 @@ func (s *AppState) deleteSideChat(id string) {
 	}()
 }
 
-// SendSideChatPrompt sends a follow-up to side chat id; restore gets the text back when it does not arrive.
+// sideChatDraftKey is where the files for side chat id wait, among those for the answers to questions.
+func sideChatDraftKey(id string) string { return "side-chat:" + id }
+
+// SideChatFiles are the files that go with the next message to side chat id (tracked).
+func (s *AppState) SideChatFiles(id string) []protocol.SessionAttachment {
+	return s.QuestionAttachments(sideChatDraftKey(id), "")
+}
+
+// AttachSideChatFiles adds files to the next message to side chat id.
+func (s *AppState) AttachSideChatFiles(id string, files []core.File) {
+	s.AttachQuestionFiles(id, sideChatDraftKey(id), "", files)
+}
+
+// AttachSideChatPasted adds the pictures and files of a paste to the next message to side chat id.
+func (s *AppState) AttachSideChatPasted(id string, p core.PasteEvent) {
+	s.AttachQuestionPasted(id, sideChatDraftKey(id), "", p)
+}
+
+// RemoveSideChatFile takes the file at path out of the next message to side chat id.
+func (s *AppState) RemoveSideChatFile(id, path string) {
+	s.RemoveQuestionAttachment(sideChatDraftKey(id), "", path)
+}
+
+// SendSideChatPrompt sends a follow-up with its files to side chat id; restore gets the text back when it does not arrive.
 func (s *AppState) SendSideChatPrompt(id, text string, restore func(string)) {
 	text = strings.TrimSpace(text)
-	if id == "" || text == "" {
+	files := s.QuestionDraftAttachments(sideChatDraftKey(id))[""]
+	if id == "" || text == "" && len(files) == 0 {
 		return
 	}
 	cl := s.Client()
@@ -205,7 +257,8 @@ func (s *AppState) SendSideChatPrompt(id, text string, restore func(string)) {
 		restore(text)
 		return
 	}
-	req := protocol.SendSessionMessageRequest{SessionID: id, Text: text, ClientMessageID: newClientMessageID()}
+	req := protocol.SendSessionMessageRequest{SessionID: id, Text: text, Attachments: files, ClientMessageID: newClientMessageID()}
+	restoreFiles := s.takeQuestionDraft(sideChatDraftKey(id))
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -214,6 +267,7 @@ func (s *AppState) SendSideChatPrompt(id, text string, restore func(string)) {
 			if err != nil {
 				s.NotifyError(err.Error())
 				restore(text)
+				restoreFiles()
 				return
 			}
 			s.upsertSession(ag)

@@ -44,6 +44,8 @@ type Message struct {
 	From  Person
 	// Text is empty when the message has none, as a sticker.
 	Text string
+	// Files came with the message. A message may have only files.
+	Files []File
 }
 
 // Account is the bot in the chat service.
@@ -60,6 +62,8 @@ type App interface {
 	Listen(ctx context.Context, ready func(Account), got func(Message)) error
 	// Send answers with text of any length.
 	Send(ctx context.Context, to Address, text string) error
+	// SendFile sends one file, a picture as a photo that shows in the chat.
+	SendFile(ctx context.Context, to Address, file Upload) error
 	// Typing shows for a few seconds that an answer is being written.
 	Typing(ctx context.Context, to Address) error
 }

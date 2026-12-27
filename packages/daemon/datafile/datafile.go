@@ -262,6 +262,34 @@ type File struct {
 
 // Open decrypts and checks a file for the daemon in home. Nothing that daemon uses is touched. The caller holds the home directory's instance lock, and closes the file afterwards.
 func Open(ctx context.Context, r io.Reader, home, version, password string) (*File, error) {
+	zr, err := decrypt(ctx, r, password)
+	if err != nil {
+		return nil, err
+	}
+	if err := removeLeftovers(home, importDir, 0); err != nil {
+		return nil, err
+	}
+	dir, err := os.MkdirTemp(home, importDir)
+	if err != nil {
+		return nil, err
+	}
+	f := &File{home: home, dir: dir}
+	if err := f.unpack(zr, version); err != nil {
+		return nil, errors.Join(cmp.Or(ctx.Err(), err), f.Close())
+	}
+	return f, nil
+}
+
+// Check says what a file is without unpacking it, once the password opens it and this version can bring it in.
+func Check(ctx context.Context, r io.Reader, version, password string) (Manifest, error) {
+	zr, err := decrypt(ctx, r, password)
+	if err != nil {
+		return Manifest{}, err
+	}
+	return readManifest(tar.NewReader(zr), version)
+}
+
+func decrypt(ctx context.Context, r io.Reader, password string) (io.Reader, error) {
 	r = stoppable{ctx: ctx, r: r}
 	identity, err := age.NewScryptIdentity(password)
 	if err != nil {
@@ -285,18 +313,26 @@ func Open(ctx context.Context, r io.Reader, home, version, password string) (*Fi
 	if err != nil {
 		return nil, fmt.Errorf("the file is damaged: %w", err)
 	}
-	if err := removeLeftovers(home, importDir, 0); err != nil {
-		return nil, err
+	return zr, nil
+}
+
+// readManifest reads the first entry of a file and refuses a file of a newer Kaji.
+func readManifest(tr *tar.Reader, version string) (Manifest, error) {
+	var m Manifest
+	h, err := tr.Next()
+	if err != nil && !errors.Is(err, io.EOF) {
+		return m, fmt.Errorf("the file is damaged: %w", err)
 	}
-	dir, err := os.MkdirTemp(home, importDir)
-	if err != nil {
-		return nil, err
+	if err != nil || h.Name != manifestName {
+		return m, errors.New("this is not a data file of Kaji")
 	}
-	f := &File{home: home, dir: dir}
-	if err := f.unpack(zr, version); err != nil {
-		return nil, errors.Join(cmp.Or(ctx.Err(), err), f.Close())
+	if err := json.NewDecoder(io.LimitReader(tr, 1<<20)).Decode(&m); err != nil {
+		return m, fmt.Errorf("the file is damaged: %w", err)
 	}
-	return f, nil
+	if m.Format > format || backendrelease.Downgrade(m.Version, version) {
+		return m, fmt.Errorf("the file comes from Kaji %s, which is newer than this one (%s): update Kaji on this computer first", m.Version, version)
+	}
+	return m, nil
 }
 
 // Close removes what was unpacked and not brought in.
@@ -304,31 +340,23 @@ func (f *File) Close() error { return os.RemoveAll(f.dir) }
 
 func (f *File) unpack(from io.Reader, version string) error {
 	tr := tar.NewReader(from)
+	var err error
+	if f.Manifest, err = readManifest(tr, version); err != nil {
+		return err
+	}
 	root, err := os.OpenRoot(f.dir)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
 	var found []string
-	for first := true; ; first = false {
+	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
 			return fmt.Errorf("the file is damaged: %w", err)
-		}
-		if first {
-			if h.Name != manifestName {
-				return errors.New("this is not a data file of Kaji")
-			}
-			if err := json.NewDecoder(io.LimitReader(tr, 1<<20)).Decode(&f.Manifest); err != nil {
-				return fmt.Errorf("the file is damaged: %w", err)
-			}
-			if f.Manifest.Format > format || backendrelease.Downgrade(f.Manifest.Version, version) {
-				return fmt.Errorf("the file comes from Kaji %s, which is newer than this one (%s): update Kaji on this computer first", f.Manifest.Version, version)
-			}
-			continue
 		}
 		top, _, _ := strings.Cut(h.Name, "/")
 		if h.Typeflag != tar.TypeReg || !slices.Contains(moved, top) {

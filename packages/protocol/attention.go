@@ -1356,7 +1356,7 @@ func permissionDetails(session SessionSnapshot) string {
 		p := session.PendingPermissions[n-1]
 		parts := make([]string, 0, 2)
 		if p.ToolName != "" {
-			parts = append(parts, p.ToolName)
+			parts = append(parts, ToolLabel(p.ToolName))
 		}
 		if d := strings.TrimSpace(p.Description); d != "" {
 			parts = append(parts, d)
