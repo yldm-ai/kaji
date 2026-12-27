@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/demohost"
-	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
 )
 
@@ -53,13 +52,7 @@ func (x *hostExtState) endDemo() {
 	}
 }
 
-// dialer is what reaches host in place of a WebSocket to its address, nil for most hosts.
-func (s *AppState) dialer(host HostEntry) func(context.Context) (relay.Transport, error) {
-	switch host.Transport {
-	case HostTransportDemo:
-		return s.hostExt.demoComputer(strings.TrimPrefix(host.URL, demoScheme)).Dial
-	case protocol.SessionTransportTailscale:
-		return s.tailnetDialer(host)
-	}
-	return nil
+// demoDialer reaches the demo computer inside this app.
+func (s *AppState) demoDialer(host HostEntry) func(context.Context) (relay.Transport, error) {
+	return s.hostExt.demoComputer(strings.TrimPrefix(host.URL, demoScheme)).Dial
 }

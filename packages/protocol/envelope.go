@@ -193,6 +193,8 @@ type ServerFeatures struct {
 	TerminalQuotes bool `json:"terminalQuotes,omitempty"`
 	// ImprovePrompts advertises session.metadata.improve_prompt.request.
 	ImprovePrompts bool `json:"improvePrompts,omitempty"`
+	// StartRepository advertises checkout.init.request.
+	StartRepository bool `json:"startRepository,omitempty"`
 	// TranslateReplies advertises session.metadata.translate.request.
 	TranslateReplies bool `json:"translateReplies,omitempty"`
 	// SuggestReplies advertises session.metadata.suggest_replies.request.
@@ -201,6 +203,8 @@ type ServerFeatures struct {
 	SwarmStatus bool `json:"swarmStatus,omitempty"`
 	// McpDirectory advertises mcp_directory.search.request.
 	McpDirectory bool `json:"mcpDirectory,omitempty"`
+	// Addresses advertises SealedPath and DaemonConfig.Addresses.
+	Addresses bool `json:"addresses,omitempty"`
 	// FleetSync advertises hub.fleet.sync.request.
 	FleetSync bool `json:"fleetSync,omitempty"`
 	// NodeCredentials advertises node.credentials.prepare.request.
@@ -233,6 +237,8 @@ type ServerInfoPayload struct {
 	Access *SessionAccess `json:"access,omitempty"`
 	// IssuedCredential is set once, when the hello redeemed a pairing invitation: the client stores it and sends it as its auth token from then on.
 	IssuedCredential string `json:"issuedCredential,omitempty"`
+	// Addresses are where this daemon can be reached now, as in PairingOffer, for a client on another computer.
+	Addresses string `json:"addresses,omitempty"`
 }
 
 // MaxOutboundBufferBytes is the per-socket outbound high-water mark (8 MiB).

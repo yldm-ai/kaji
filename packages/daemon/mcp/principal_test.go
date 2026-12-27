@@ -218,3 +218,58 @@ func TestReadOnlyPrincipalNamesOnlyReadableDirectories(t *testing.T) {
 		t.Fatalf("only %d path arguments found; git_status, pull_request_read and ci_logs take one", checked)
 	}
 }
+
+// Text reaches a session also through a message that already waits for it, the answer to its question, a heartbeat and the instructions of a compaction. All are held to the client's maximum mode like a prompt.
+func TestPrincipalSessionModeCeilingCoversWaitingWork(t *testing.T) {
+	srv, am, _ := newTestServer(t, protocol.DaemonConfig{})
+	dir := t.TempDir()
+	client := presetPrincipal(t, protocol.MCPClientSupervised)
+	client.Permissions = append(slices.Clone(client.Permissions), protocol.PermAutomationManage)
+	cs := connectPrincipal(t, srv, client)
+	for _, tc := range []struct {
+		mode    string
+		refused bool
+	}{{protocol.SessionModeFullAccess, true}, {protocol.SessionModeDefault, false}} {
+		parent, err := am.Create(protocol.CreateSessionRequest{Cwd: dir, Config: protocol.SessionConfig{Provider: "demo"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		owned, err := am.Create(protocol.CreateSessionRequest{Cwd: dir, CallerSessionID: parent.ID, Config: protocol.SessionConfig{Provider: "demo", Mode: tc.mode}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		question, err := am.AskParent(owned.ID, "Which branch?")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := am.Deliver(protocol.SendSessionMessageRequest{SessionID: owned.ID, Text: "hang forever"}); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = am.Abort(owned.ID) }()
+		waiting, err := am.Deliver(protocol.SendSessionMessageRequest{SessionID: owned.ID, Text: "run the tests"})
+		if err != nil || len(waiting.Session.QueuedMessages) != 1 {
+			t.Fatalf("queued = %+v, err = %v", waiting, err)
+		}
+
+		for tool, args := range map[string]map[string]any{
+			"update_queued_message": {"sessionId": owned.ID, "messageId": waiting.Session.QueuedMessages[0].ID, "text": "something else"},
+			"reply":                 {"questionId": question.ID, "answer": "main"},
+			"create_heartbeat":      {"sessionId": owned.ID, "every": "1h", "prompt": "check in"},
+			"compact_session":       {"sessionId": owned.ID, "instructions": "keep the open tasks"},
+		} {
+			if !tc.refused {
+				call(t, cs, tool, args, nil)
+			} else if msg := callErr(t, cs, tool, args); !strings.Contains(msg, "above this client's maximum") {
+				t.Fatalf("%s: unexpected error: %s", tool, msg)
+			}
+		}
+		if tc.refused {
+			if snap, _ := am.Get(owned.ID); len(snap.QueuedMessages) != 1 || snap.QueuedMessages[0].Text != "run the tests" {
+				t.Fatalf("the waiting message was changed: %+v", snap.QueuedMessages)
+			}
+			if _, open := am.OpenParentQuestion(owned.ID); !open {
+				t.Fatal("the question was answered")
+			}
+		}
+	}
+}

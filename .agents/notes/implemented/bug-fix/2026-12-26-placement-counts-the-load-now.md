@@ -16,22 +16,21 @@ Two more things were wrong with what placement knew and showed:
 - **git clones when `gh` has no API quota left.** It uses gh's account through `gh auth git-credential` and needs no API. Only a rate limit leads there; every other failure of `gh` stands.
 - **One order decides both what is next and where work goes** (`placement.Compare`): a host with a free slot before one without, then the lower share of its limits in whole percent, then more free slots, then fewer sessions, then the order of the list, which begins with the daemon that places. No host is preferred for having the project or for being the user's own.
 - **`HostLoad.slots` counts the room that is left now.** What the machine has free below its CPU, memory and disk limits, whoever uses the rest, is divided by what a session is expected to take: one core, 2 GB of memory and 2 GB of disk. `placement.session_cores`, `session_memory_gb` and `session_disk_gb` change that for a host whose projects need more or less. Reservations are taken off, as the readings do not show them yet. The limit of sessions only caps the result. The daemon counts, so placement, the command line, the app and [the status page](../feature/2026-12-26-status-page-explains-the-fleet.md) name the same number.
-- **A load average above the number of cores puts a host last but never closes it.** It raises the score and leaves no slot. This keeps [the rule that an idle host takes work](2026-12-26-an-idle-host-takes-placed-work.md) after a burst, when no other host is better.
+- **A load average above the number of cores raises the score and leaves no slot.** A host without a slot was only last in the order at first; [since 2026-12-27 it takes no placed work](2026-12-27-placed-work-waits-for-a-free-slot.md).
 - **A host without Git or without a ready agent takes no work**, whatever its load, and says so. No session could start there.
 - **Each decision is one line with every host in it**, including those that were passed over and their own words for it. It is in the daemon's log, in `CreateWorkspaceResponse.placedBecause`, with the receipt of a keyed request, and as `why` and `last` in the placement status that `kaji cluster load` prints.
 
 ## Alternatives considered
 
 - **Keep the 15 points of lead**: the next host changes less often on screen. Reservations and new sessions already move the load of a host that got work, and alternating between equal hosts spreads it, so the lead only sent work to busier hosts.
-- **Refuse work on a host without a free slot**: the slots would then be a promise. A small host would close at half its CPU limit, and a fleet with a little room everywhere would refuse work that it can do.
+- **Refuse work on a host without a free slot** (chosen later, [with smaller sessions on small machines](2026-12-27-placed-work-waits-for-a-free-slot.md)): the slots would then be a promise. A small host would close at half its CPU limit, and a fleet with a little room everywhere would refuse work that it can do.
 - **Measure what sessions really use**: the estimate would fit the project. A session uses almost nothing while its model thinks and all cores while it builds, so the measured number says little about the next one.
 - **Let the load average close a host**: it would keep work off a machine that swaps. The earlier note removed this because idle hosts stayed closed for minutes after a burst.
 - **Never call `gh` for a clone**: one path instead of two. `gh` also adds the parent of a fork as a second remote, which users of it expect.
 
 ## Consequences
 
-- [The cloud pool](../feature/2026-12-26-the-cloud-pool-works-within-a-budget.md) creates a node when every host refuses, not when the slots run out: a host with 0 free slots below its caps still takes work before money is spent. Lower caps make it grow sooner.
-- A host may be ready with 0 free slots. It gets work only when no host has a slot.
+- [The cloud pool](../feature/2026-12-26-the-cloud-pool-works-within-a-budget.md) creates a node when every host refuses, which includes hosts without a free slot. Lower caps make it grow sooner.
 - A daemon that predates slots counts as having one when hosts are ordered, and the status page estimates its slots.
 - The next host can still refuse a particular task, since the status does not know the project or the provider. The last decision then says so.
 - The lines are in English in every language of the app.

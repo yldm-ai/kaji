@@ -11,11 +11,14 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func PerRepository(cx *core.Scope, app *state.AppState, list, pane func(*core.Scope) core.Node) core.Node {
+// PerRepository is pane, or list while a repository has to be chosen in the folder first, or start while the folder has no git at all.
+func PerRepository(cx *core.Scope, app *state.AppState, list, start, pane func(*core.Scope) core.Node) core.Node {
 	repository := core.NewMemo(cx, app.ActiveRepository)
 	return core.Dynamic(func(*core.Scope) core.Node {
 		repository.Get()
-		return core.Show{When: app.HoldsRepositories, Then: list, Else: pane}
+		return core.Show{When: app.HoldsRepositories, Then: list, Else: func(*core.Scope) core.Node {
+			return core.Show{When: app.StartsRepository, Then: start, Else: pane}
+		}}
 	})
 }
 

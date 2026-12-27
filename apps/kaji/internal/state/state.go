@@ -97,6 +97,8 @@ type HostEntry struct {
 	Color         string `json:"color,omitempty"`
 	IsLocal       bool   `json:"isLocal,omitempty"`
 	PubKey        string `json:"pubKey,omitempty"`
+	// Addresses are where the daemon with PubKey said it can be reached, separated by spaces (host_roads.go).
+	Addresses string `json:"addresses,omitempty"`
 	// SSH transport (Transport == HostTransportSSH): the daemon on SSHTarget is reached with `ssh -W` through a loopback proxy.
 	Transport  string `json:"transport,omitempty"`
 	SSHTarget  string `json:"sshTarget,omitempty"`
@@ -138,6 +140,7 @@ type BootOptions struct {
 	StudioApp         bool // The independent Studio client shares the daemon but has its own release stream.
 	LocalRevision     string
 	LaunchSession     *SessionDeepLink
+	FurtherWindow     bool   // another window of the app is open, which keeps the browser tabs that come back after a restart
 	DaemonURL         string // if set, connects directly without spawning an embedded daemon
 	AutoStartLocal    bool   // if true on desktop and DaemonURL=="", starts an embedded daemon
 	LocalHomeDir      string
@@ -279,7 +282,10 @@ type AppState struct {
 	// pluginPushes counts the plugin lists the daemon pushed; a RefreshAll list read before the latest push is older than it and dropped.
 	pluginPushes int
 	// hubHostPushes counts the lists of connected hosts the daemon pushed, for refreshTunnelsAndHub.
-	hubHostPushes  int
+	hubHostPushes int
+	// hubRefreshes counts the calls of refreshTunnelsAndHub, and hubRefreshed is the latest of them whose lists were applied.
+	hubRefreshes, hubRefreshed uint64
+
 	providerPushes int
 
 	// Active Workspace State
@@ -343,6 +349,8 @@ type AppState struct {
 	FileViewerPrefs  *core.Persisted[map[string]string] // file extension -> FileViewerPreview | FileViewerSource
 	// FolderRepositories are the git repositories below the open workspace while its folder is none itself.
 	FolderRepositories *core.Signal[protocol.FolderRepositories]
+	// StartingRepository is the folder that StartRepository works on, "" when none.
+	StartingRepository *core.Signal[string]
 	// chosenRepositories maps a workspace ID to the repository the app works with in its folder (see folder_repositories.go).
 	chosenRepositories *core.Persisted[map[string]chosenRepository]
 	// repositoriesAt is when that list was last read, repositoriesDue whether a read waits for its pause to pass, and repositoriesRead numbers the reads, of which only the last shows.
@@ -767,6 +775,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		OpenFileOriginal:     core.NewSignal(cx, ""),
 		CheckoutStatus:       core.NewSignal[*protocol.CheckoutStatus](cx, nil),
 		FolderRepositories:   core.NewSignalFunc(cx, protocol.FolderRepositories{}, nil),
+		StartingRepository:   core.NewSignal(cx, ""),
 		chosenRepositories:   core.NewPersisted(cx, "kaji.folderRepository", map[string]chosenRepository{}, core.PersistOptions{}),
 		DiffMode:             core.NewSignal(cx, protocol.DiffModeAll),
 		DiffUnified:          core.NewSignal(cx, false),
@@ -1283,7 +1292,14 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		})
 		return
 	}
-	if lan := lanHost(dialURL); lan != "" && host.Transport != protocol.SessionTransportTailscale && !s.localNetworkAllowed() {
+	lan := lanHost(dialURL)
+	if host.sealed() && lan == "" {
+		for _, way := range s.waysTo(host, false) {
+			lan = cmp.Or(lan, lanHost(way.Name))
+		}
+	}
+	noLAN := lan != "" && !s.localNetworkAllowed()
+	if noLAN && (!host.sealed() || len(s.waysTo(host, true)) == 0) {
 		s.Scope.Post(func() {
 			s.RefusedHostID.Set("")
 			help := locales.ConnLocalNetworkDenied(s.Scope, lan)
@@ -1306,7 +1322,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		URL:        dialURL,
 		ClientType: protocol.ClientDesktop,
 		AuthToken:  s.authTokenFor(host, dialURL),
-		Dialer:     s.dialer(host),
+		Dialer:     s.hostDialer(host, noLAN),
 		ClientName: deviceName(),
 		Platform:   runtime.GOOS,
 	}, client.EventHandlers{
@@ -1329,6 +1345,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		},
 		OnServerInfo: func(info protocol.ServerInfoPayload) {
 			s.adoptIssuedCredential(host, info.IssuedCredential)
+			s.noteAddresses(host, info.Addresses)
 			onHost(func() { s.ServerInfo.Set(info) })
 		},
 		OnProjectUpdate: func(p protocol.Project) {
@@ -1502,7 +1519,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			if s.shownDial != seq {
 				return
 			}
-			help := cmp.Or(s.protocolHelp(host, err), s.sshHelp(host, cause), s.anyTLSHelp(host, cause))
+			help := cmp.Or(s.protocolHelp(host, err), s.hostNameHelp(err), s.sshHelp(host, cause), s.anyTLSHelp(host, cause))
 			s.connFailed(seq, help, dialReason(cause), attempt, !stop)
 			s.RefusedHostID.Set(refusedID)
 			if refusedID != "" {
@@ -2346,22 +2363,12 @@ func (s *AppState) handleSlashCommand(text string) bool {
 	switch cmd {
 	case "/mode":
 		if len(fields) >= 2 {
-			mode := fields[1]
-			s.ComposerMode.Set(mode)
-			if agID := s.SelectedSessionID.GetUntracked(); agID != "" {
-				s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: agID, Mode: mode})
-			}
-			s.NotifyInfo(locales.ComposerModeSet(s.Scope, mode))
+			s.switchModeByName(text, rawArgs)
 			return true
 		}
 	case "/handoff":
 		if len(fields) >= 2 {
-			target := fields[1]
-			s.ComposerProvider.Set(target)
-			if agID := s.SelectedSessionID.GetUntracked(); agID != "" {
-				s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: agID, Provider: target})
-			}
-			s.NotifyInfo(locales.ComposerHandedOff(s.Scope, target))
+			s.handOffByName(text, rawArgs)
 			return true
 		}
 	case "/goal":
@@ -2674,29 +2681,6 @@ func (s *AppState) failureReason(err error) string {
 		return locales.HostAnswerTimeout(s.Scope)
 	}
 	return err.Error()
-}
-
-func (s *AppState) UpdateActiveSession(req protocol.UpdateSessionRequest) {
-	cl := s.Client()
-	if cl == nil || req.SessionID == "" {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		ag, err := cl.UpdateSession(ctx, req)
-		s.Scope.Post(func() {
-			if err == nil {
-				s.upsertSession(ag)
-				return
-			}
-			s.NotifyError(s.failureReason(err))
-			// The composer already shows the choice, so it goes back to what the session works with.
-			if kept := s.sessionUntracked(req.SessionID); kept != nil && s.SelectedSessionID.GetUntracked() == req.SessionID {
-				s.composeLike(*kept)
-			}
-		})
-	}()
 }
 
 // ResolvePermission answers a session's permission request with dec. An "always" covers only the command when the request names what it does.
@@ -3580,6 +3564,8 @@ func (s *AppState) AddHostFromPairing(input, customName string) error {
 			host.Transport = protocol.SessionTransportTailscale
 			host.URL = offer.TailnetURL
 		}
+		host.useAddresses(offer)
+		s.noteAddresses(host, host.Addresses)
 	}
 	s.saveAndConnectHost(host)
 	return nil
