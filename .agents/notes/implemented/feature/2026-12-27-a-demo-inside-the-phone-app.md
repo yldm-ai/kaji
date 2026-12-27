@@ -18,8 +18,8 @@ It is offered on the page without a computer, as long as none is saved. While it
 
 ## Consequences
 
-A new request the phone sends has to be answered by the demo too, or its page stays empty there. `demohost.Host` answers requests it does not know with an error, as an older daemon does.
+A new request the phone sends has to be answered by the demo too, or its page stays empty there. `demohost.Host` says of what it does not know that there is none, and of what it cannot do that it takes a computer with Kaji.
 
 ## Verification
 
-`TestDemoAnswers`, `TestDemoChanges` and `TestDemoWords` in `internal/demohost`, `TestDemoStartsAndLeavesNothing` and `TestPairingEndsTheDemo` in `internal/state`, and `TestDemoIsNamedAndLeftWithOneTap` on the page.
+`TestDemoAnswers`, `TestDemoChanges` and `TestDemoWords` in `internal/demohost`, `TestDemoStartsAndLeavesNothing` and `TestPairingEndsTheDemo` in `internal/state`, and `TestDemoIsNamedAndLeftWithOneTap` on the page. `TestKajiMobileDemo` opens every page with the demo and fails when one shows a refusal.

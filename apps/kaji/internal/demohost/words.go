@@ -15,7 +15,7 @@ type words struct {
 
 	checkoutTitle, checkoutAsk, checkoutSays string
 
-	note, heard, reading, reply, stopped string
+	note, heard, reading, reply, stopped, cannot string
 }
 
 var languages = map[string]words{
@@ -41,6 +41,7 @@ var languages = map[string]words{
 		reading:      "Read the project",
 		reply:        "This is the demo, so I can't work on it. On your own computer, an agent would start now, show you every step here and ask before it does something you have to allow.",
 		stopped:      "Stopped.",
+		cannot:       "This is the demo. That needs a computer with Kaji.",
 	},
 	"ja": {
 		host: "デモ用コンピューター", calendar: "デモ カレンダー", shop: "デモ ショップ",
@@ -64,6 +65,7 @@ var languages = map[string]words{
 		reading:      "プロジェクトを読む",
 		reply:        "これはデモなので、作業はできません。自分のコンピューターにつなぐと、ここでエージェントが動き始め、一つひとつの作業を表示し、許可が必要なことは先に確認します。",
 		stopped:      "停止しました。",
+		cannot:       "これはデモです。この操作には Kaji の入ったコンピューターが必要です。",
 	},
 	"zh-Hans": {
 		host: "演示电脑", calendar: "演示日历", shop: "演示商店",
@@ -87,6 +89,7 @@ var languages = map[string]words{
 		reading:      "阅读项目",
 		reply:        "这是演示，所以我无法真的处理。连接你自己的电脑后，智能体会立即开始工作，在这里显示每一步，需要你允许的操作会先询问你。",
 		stopped:      "已停止。",
+		cannot:       "这是演示。此操作需要一台装有 Kaji 的电脑。",
 	},
 }
 

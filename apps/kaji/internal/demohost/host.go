@@ -40,6 +40,7 @@ type Host struct {
 	sessions   []*session
 	conns      map[*conn]bool
 	closed     bool
+	started    time.Time
 }
 
 type session struct {
@@ -51,7 +52,7 @@ type session struct {
 
 // New makes a demo computer whose sessions speak the language of the BCP 47 tag locale.
 func New(locale string) *Host {
-	h := &Host{Pace: 700 * time.Millisecond, w: wordsFor(locale), conns: map[*conn]bool{}}
+	h := &Host{Pace: 700 * time.Millisecond, w: wordsFor(locale), conns: map[*conn]bool{}, started: time.Now()}
 	w, now := h.w, time.Now()
 	calendar := h.project("calendar", w.calendar, "sky", now.Add(-72*time.Hour))
 	shop := h.project("shop", w.shop, "amber", now.Add(-48*time.Hour))
@@ -359,6 +360,26 @@ type refusal string
 
 func (r refusal) Error() string { return string(r) }
 
+// asks reports whether a request of this kind only reads.
+func asks(kind string) bool {
+	kind = strings.TrimSuffix(strings.TrimSuffix(kind, ".request"), "_request")
+	last := kind[strings.LastIndexByte(kind, '.')+1:]
+	return strings.HasPrefix(last, "get_") || strings.HasPrefix(last, "list_") || strings.HasPrefix(kind, "fetch_") || slices.Contains(readers, last)
+}
+
+// readers are how the names of requests end that only read.
+var readers = []string{"list", "get", "status", "read", "search", "messages", "snapshot", "history", "templates", "operations", "staff", "reports", "standings", "runs", "running", "branches", "commits", "info", "logs", "activity", "files", "brief", "runtime", "recent", "suggestions", "checks", "accounts", "events"}
+
+// running is how many sessions work.
+func (h *Host) running() (n int) {
+	for _, s := range h.sessions {
+		if s.ActiveTurnID != "" {
+			n++
+		}
+	}
+	return n
+}
+
 // answer does what a request asks for.
 func (h *Host) answer(kind string, data json.RawMessage) (any, error) {
 	read := func(into any) { _ = json.Unmarshal(data, into) }
@@ -476,8 +497,13 @@ func (h *Host) answer(kind string, data json.RawMessage) (any, error) {
 		var in protocol.CheckoutDiffSubscribeRequest
 		read(&in)
 		return protocol.CheckoutDiffSubscribeResponse{SubscriptionID: in.SubscriptionID, Diff: diff(in.Cwd, in.Mode)}, nil
+	case protocol.MsgDaemonStatusReq:
+		return protocol.DaemonStatus{ServerID: ID, StartedAt: h.started, UptimeSec: int64(time.Since(h.started).Seconds()), Sessions: len(h.sessions), RunningSessions: h.running()}, nil
 	default:
-		return nil, refusal("unsupported RPC: " + kind)
+		if asks(kind) {
+			return nil, nil // the zero value of whatever the app reads: there is none of it here
+		}
+		return nil, refusal(h.w.cannot)
 	}
 	return nil, refusal("not found")
 }
