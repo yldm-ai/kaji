@@ -721,6 +721,7 @@ var Parameters = map[string][]string{
 	"ChatTurnTokens":                    {"read", "written"},
 	"ChatTurnCost":                      {"cost"},
 	"ExplorerEntryActions":              {"name"},
+	"SchedulesPromptPayload":            {"body", "field"},
 	"RemoteDesktopDisplay":              {"n"},
 	"RemoteDesktopClipTake":             {"host"},
 	"RemoteDesktopClipGive":             {"host"},
@@ -1437,6 +1438,7 @@ type Translation struct {
 	ChatTurnTokens                    func(read string, written string) string
 	ChatTurnCost                      func(cost string) string
 	ExplorerEntryActions              func(name string) string
+	SchedulesPromptPayload            func(body string, field string) string
 	RemoteDesktopDisplay              func(n string) string
 	RemoteDesktopClipTake             func(host string) string
 	RemoteDesktopClipGive             func(host string) string
@@ -3514,6 +3516,8 @@ const (
 	textSchedulesTarget
 	textSchedulesTargetNewSession
 	textSchedulesTargetExistingSession
+	textSchedulesTargetBot
+	textSchedulesBotRequired
 	textSchedulesSession
 	textSchedulesSessionRequired
 	textSchedulesProvider
@@ -7732,6 +7736,8 @@ var keyOfText = [numTexts]string{
 	"schedulesTarget",
 	"schedulesTargetNewSession",
 	"schedulesTargetExistingSession",
+	"schedulesTargetBot",
+	"schedulesBotRequired",
 	"schedulesSession",
 	"schedulesSessionRequired",
 	"schedulesProvider",
@@ -11948,6 +11954,8 @@ Time zone
 Target
 New session each run
 Existing session (heartbeat)
+Bot
+Choose a bot
 Session
 Choose the session to send the prompt to
 Provider
@@ -16164,6 +16172,8 @@ worktree を削除
 対象
 毎回新しいセッション
 既存のセッション（ハートビート）
+ボット
+ボットを選んでください
 セッション
 プロンプトを送るセッションを選択してください
 プロバイダー
@@ -20380,6 +20390,8 @@ PR 合并后立即删除对应的 worktree
 目标
 每次新建会话
 已有会话（心跳）
+机器人
+请选择机器人
 会话
 请选择接收提示词的会话
 提供商
@@ -23305,6 +23317,7 @@ func init() {
 		i18n.MessageSpec{Key: "chatTurnTokens", Params: []i18n.Param{{Name: "read", Kind: i18n.ParamString}, {Name: "written", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "chatTurnCost", Params: []i18n.Param{{Name: "cost", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerEntryActions", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "schedulesPromptPayload", Params: []i18n.Param{{Name: "body", Kind: i18n.ParamString}, {Name: "field", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopDisplay", Params: []i18n.Param{{Name: "n", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopClipTake", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopClipGive", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
@@ -25139,6 +25152,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ExplorerEntryActions != nil {
 		s.ExplorerEntryActions = t.ExplorerEntryActions
+	}
+	if t.SchedulesPromptPayload != nil {
+		s.SchedulesPromptPayload = t.SchedulesPromptPayload
 	}
 	if t.RemoteDesktopDisplay != nil {
 		s.RemoteDesktopDisplay = t.RemoteDesktopDisplay
@@ -55448,6 +55464,20 @@ func (msgs Messages) SchedulesTargetExistingSession() string {
 	return msgs.text(textSchedulesTargetExistingSession)
 }
 
+// SchedulesTargetBot says "Bot"
+// in the language the app shows under cx.
+func SchedulesTargetBot(cx *core.Scope) string { return textFor(cx, textSchedulesTargetBot) }
+
+// SchedulesTargetBot is the package's SchedulesTargetBot in the language of msgs.
+func (msgs Messages) SchedulesTargetBot() string { return msgs.text(textSchedulesTargetBot) }
+
+// SchedulesBotRequired says "Choose a bot"
+// in the language the app shows under cx.
+func SchedulesBotRequired(cx *core.Scope) string { return textFor(cx, textSchedulesBotRequired) }
+
+// SchedulesBotRequired is the package's SchedulesBotRequired in the language of msgs.
+func (msgs Messages) SchedulesBotRequired() string { return msgs.text(textSchedulesBotRequired) }
+
 // SchedulesSession says "Session"
 // in the language the app shows under cx.
 func SchedulesSession(cx *core.Scope) string { return textFor(cx, textSchedulesSession) }
@@ -74572,6 +74602,53 @@ func SchedulesNamePlaceholder(cx *core.Scope) string {
 // SchedulesNamePlaceholder is the package's SchedulesNamePlaceholder in the language of msgs.
 func (msgs Messages) SchedulesNamePlaceholder() string {
 	return msgs.text(textSchedulesNamePlaceholder)
+}
+
+// SchedulesPromptPayload says "{body} is the request body, {field} one of its fields"
+// in the language the app shows under cx.
+func SchedulesPromptPayload(cx *core.Scope, body string, field string) string {
+	return For(cx).SchedulesPromptPayload(body, field)
+}
+
+// SchedulesPromptPayload is the package's SchedulesPromptPayload in the language of msgs.
+func (msgs Messages) SchedulesPromptPayload(body string, field string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesPromptPayload(body, field))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "schedulesPromptPayload", body, field); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SchedulesPromptPayload; f != nil {
+					return f(body, field)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "schedulesPromptPayload", body, field); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SchedulesPromptPayload; f != nil {
+					return f(body, field)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(body) + " is the request body, " + msgs.arg(field) + " one of its fields"
+		case "ja":
+			return body + " はリクエスト本文、" + field + " はその中の項目です"
+		case "zh-Hans":
+			return body + " 是请求正文，" + field + " 是其中一个字段"
+		}
+	}
 }
 
 // SchedulesPromptPlaceholder says "Run tests and report regressions"

@@ -4533,6 +4533,10 @@ schedulesTargetNewSession:
   message: "New session each run"
 schedulesTargetExistingSession:
   message: "Existing session (heartbeat)"
+schedulesTargetBot:
+  message: "Bot"
+schedulesBotRequired:
+  message: "Choose a bot"
 schedulesSession:
   message: "Session"
 schedulesSessionRequired:
@@ -7007,6 +7011,8 @@ labelsDelete:
   message: Delete label
 schedulesNamePlaceholder:
   message: Daily security review
+schedulesPromptPayload:
+  message: "{body} is the request body, {field} one of its fields"
 schedulesPromptPlaceholder:
   message: Run tests and report regressions
 botsGroupMemoryPlaceholder:

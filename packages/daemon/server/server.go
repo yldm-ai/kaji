@@ -1447,6 +1447,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			DaemonLifecycle:          true,
 			StudioProfile:            true,
 			WebhookLog:               true,
+			WebhookPayload:           true,
 			TerminalsSurviveRestart:  d.terminals.SurvivesRestart(),
 			UpdateGate:               true,
 			DaemonVersion:            true,

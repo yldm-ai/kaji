@@ -4429,6 +4429,10 @@ schedulesTargetNewSession:
   message: "毎回新しいセッション"
 schedulesTargetExistingSession:
   message: "既存のセッション（ハートビート）"
+schedulesTargetBot:
+  message: "ボット"
+schedulesBotRequired:
+  message: "ボットを選んでください"
 schedulesSession:
   message: "セッション"
 schedulesSessionRequired:
@@ -6845,6 +6849,8 @@ labelsDelete:
   message: ラベルを削除
 schedulesNamePlaceholder:
   message: 毎日のセキュリティレビュー
+schedulesPromptPayload:
+  message: "{body} はリクエスト本文、{field} はその中の項目です"
 schedulesPromptPlaceholder:
   message: テストを実行して回帰を報告する
 botsGroupMemoryPlaceholder:

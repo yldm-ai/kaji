@@ -4429,6 +4429,10 @@ schedulesTargetNewSession:
   message: "每次新建会话"
 schedulesTargetExistingSession:
   message: "已有会话（心跳）"
+schedulesTargetBot:
+  message: "机器人"
+schedulesBotRequired:
+  message: "请选择机器人"
 schedulesSession:
   message: "会话"
 schedulesSessionRequired:
@@ -6845,6 +6849,8 @@ labelsDelete:
   message: 删除标签
 schedulesNamePlaceholder:
   message: 每日安全审查
+schedulesPromptPayload:
+  message: "{body} 是请求正文，{field} 是其中一个字段"
 schedulesPromptPlaceholder:
   message: 运行测试并报告回归
 botsGroupMemoryPlaceholder:

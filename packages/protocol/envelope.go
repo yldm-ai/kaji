@@ -101,6 +101,8 @@ type ServerFeatures struct {
 	StudioProfile bool `json:"studioProfile,omitempty"`
 	// WebhookLog means webhook endpoints keep a delivery log, take a test delivery, and know senders that make their own secret (WebhookSenderSecret).
 	WebhookLog bool `json:"webhookLog,omitempty"`
+	// WebhookPayload means a schedule's prompt can take the request body of its webhook with {{payload}} (ScheduleRunTrigger.Payload).
+	WebhookPayload bool `json:"webhookPayload,omitempty"`
 	// DaemonLifecycle advertises restart_server_request, shutdown_server_request, diagnostics.request and daemon.logs.request.
 	DaemonLifecycle bool `json:"daemonLifecycle,omitempty"`
 	// TerminalsSurviveRestart means terminals run in detached PTY workers that outlive a daemon restart.
