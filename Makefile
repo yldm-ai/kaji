@@ -1,4 +1,4 @@
-.PHONY: dev dev-web dev-phone build-phone test test-app check build cli verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy
+.PHONY: dev dev-web dev-phone build-phone test test-app check build cli changelog verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy
 
 # A shell may still point Go at a temporary directory on an unmounted volume.
 ifeq ($(origin GOTMPDIR),environment)
@@ -58,6 +58,10 @@ NOTES_RUNNER ?= node
 NOTES_SCRIPTS := .agents/skills/write-notes-like-deepseek/scripts
 
 # The seals of archived notes are compared with those at the commit where this branch left main, since a seal rewritten in a commit always equals the one at HEAD.
+# Moves the news in changelog.d into the newest section of CHANGELOG.md.
+changelog:
+	go run ./apps/kaji/internal/changelog/collect apps/kaji/internal/changelog
+
 verify-notes:
 	$(NOTES_RUNNER) $(NOTES_SCRIPTS)/verify-agent-note-tree.ts
 	$(NOTES_RUNNER) $(NOTES_SCRIPTS)/verify-agent-note-format.ts

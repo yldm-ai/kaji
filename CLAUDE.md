@@ -34,6 +34,7 @@ Imports go one way: `protocol` and `sshtunnel` import nothing else of Kaji, `rel
 
 ## Release Notes
 
-- A pull request with a change that users can see adds one plain sentence about it to the newest section of `apps/kaji/internal/changelog/CHANGELOG.md`, which the app shows as "What's new". The line goes under the heading it belongs to, which the app shows folded; the few lines above the first heading are the highlights, at most 8, and a new one takes the place of another.
+- A pull request with a change that users can see adds one plain sentence about it in a file of its own, `apps/kaji/internal/changelog/changelog.d/<what-it-does>.md`: the heading of `CHANGELOG.md` it belongs to (`### Chat`), and the sentence as a list item under it. The app shows it in the newest section of "What's new". Do not add it to `CHANGELOG.md` itself, where pull requests conflict.
+- Only highlights are written into `CHANGELOG.md`: the few lines above the first heading of the newest section, at most 8, where a new one takes the place of another.
 - Releases raise their version by themselves: a breaking change ("!" after the type in the title) or a feature after a week raises MINOR, and a feature after a day raises PATCH (`.github/scripts/next-version.sh`). They need no section of their own.
-- The app opens "What's new" once by itself when the changelog has a new section, so start one only for news that everybody should see. Its version is one that is not released yet.
+- The app opens "What's new" once by itself when the changelog has a new section, so start one only for news that everybody should see, and run `make changelog` first, which moves the files of `changelog.d` into the section they belong to. Its version is one that is not released yet.
