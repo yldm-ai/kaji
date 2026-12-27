@@ -57,7 +57,7 @@ var ErrSwarmOver = errors.New("this swarm is over")
 
 // OpenSwarm queues the tasks of a new swarm and makes its caller hear about the end of all of them in one message. A task counts as at work while it is queued, so the message never comes early; it leaves with FailSwarmTask or CancelSwarmTasks, or gets a worker through PlaceSwarmTask and SwarmTaskStarted.
 func (m *Manager) OpenSwarm(sw store.Swarm, tasks []store.SwarmTask) (store.Swarm, error) {
-	sw.ID = "fg-" + uuid.NewString()[:8]
+	sw.ID, sw.Operation = "fg-"+uuid.NewString()[:8], m.OperationOf(sw.CallerSessionID)
 	if err := m.store.SaveSwarm(sw); err != nil {
 		return sw, err
 	}

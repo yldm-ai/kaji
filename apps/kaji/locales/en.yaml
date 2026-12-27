@@ -4798,6 +4798,8 @@ schedulesDeferredUsageLimit:
   message: "Usage limit reached, retry {time}"
 schedulesDeferredDaemonRestart:
   message: "Daemon restarting for an update, retry {time}"
+schedulesDeferredStopped:
+  message: "Paused by the stop until you write to the session"
 scriptsHealthPending:
   message: "Starting"
 scriptsHealthHealthy:

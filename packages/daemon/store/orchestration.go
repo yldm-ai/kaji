@@ -81,6 +81,8 @@ type Swarm struct {
 	// ID is the GroupID of the swarm's finish subscriptions.
 	ID              string `json:"id"`
 	CallerSessionID string `json:"callerSessionId"`
+	// Operation is what the caller worked on as it started the swarm.
+	Operation string `json:"operation,omitempty"`
 	// RepoDir is the caller's checkout, and BaseSHA, RemoteURL and Pushed the commit its workers start from.
 	RepoDir   string                 `json:"repoDir"`
 	BaseSHA   string                 `json:"baseSha,omitempty"`

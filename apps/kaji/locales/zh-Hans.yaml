@@ -4689,6 +4689,8 @@ schedulesDeferredUsageLimit:
   message: "已达用量上限，{time} 重试"
 schedulesDeferredDaemonRestart:
   message: "守护进程正在为更新重启，{time} 重试"
+schedulesDeferredStopped:
+  message: "已随停止暂停，给会话发消息后继续"
 scriptsHealthPending:
   message: "启动中"
 scriptsHealthHealthy:

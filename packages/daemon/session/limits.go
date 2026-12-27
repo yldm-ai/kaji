@@ -537,12 +537,16 @@ func (m *Manager) resumeAfterLimit(sessionID string, continueTurn bool) error {
 	if snap.Status == protocol.SessionStatusRunning || snap.Status == protocol.SessionStatusInitializing {
 		return nil
 	}
+	if m.stops.has(sessionID) {
+		// The user stopped it since, so it waits for a message.
+		return nil
+	}
 	if len(snap.QueuedMessages) > 0 {
 		_, err := m.PromoteQueuedMessageNow(sessionID, snap.QueuedMessages[0].ID)
 		return err
 	}
 	if continueTurn {
-		_, err := m.SendMessage(protocol.SendSessionMessageRequest{SessionID: sessionID, Text: limitContinuePrompt})
+		_, err := m.SendMessage(protocol.SendSessionMessageRequest{SessionID: sessionID, Text: limitContinuePrompt, SentFor: protocol.SentForDaemon})
 		return err
 	}
 	m.continueGoal(sessionID)

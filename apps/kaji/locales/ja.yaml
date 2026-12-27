@@ -4689,6 +4689,8 @@ schedulesDeferredUsageLimit:
   message: "使用量の上限、{time} に再試行"
 schedulesDeferredDaemonRestart:
   message: "デーモンが更新のため再起動中、{time} に再試行"
+schedulesDeferredStopped:
+  message: "停止により一時停止中。セッションに送信すると再開します"
 scriptsHealthPending:
   message: "起動中"
 scriptsHealthHealthy:

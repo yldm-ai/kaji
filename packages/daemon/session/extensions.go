@@ -107,6 +107,8 @@ func (m *Manager) PromoteQueuedMessageNow(sessionID, messageID string) (protocol
 		la.mu.Unlock()
 		return protocol.SessionSnapshot{}, fmt.Errorf("queued message %q not found", messageID)
 	}
+	// Sending it now is the user's word, like a new message.
+	m.liftStopLocked(la)
 	// Put promoted message at the front so aborting the current turn dispatches it next if running.
 	la.snap.QueuedMessages = append([]protocol.QueuedMessage{*target}, next...)
 	cancel := la.cancelTurn
@@ -132,6 +134,7 @@ func (m *Manager) PromoteQueuedMessageNow(sessionID, messageID string) (protocol
 		Attachments:      sent.Attachments,
 		TurnStallMinutes: sent.TurnStallMinutes,
 		Spoken:           sent.Spoken,
+		SentFor:          sent.SentFor,
 	}, sent.ClientMessageID, sent.Source, true)
 }
 
@@ -148,7 +151,8 @@ func (m *Manager) CaptureRunningForRestart() int {
 	for _, la := range sessions {
 		la.mu.Lock()
 		// Studio owns its task checkpoints. A generic continuation would race the project coordinator.
-		if !la.snap.Archived && la.snap.Labels["kaji.bot_role"] != "studio" && (la.snap.Status == protocol.SessionStatusRunning || la.snap.Status == protocol.SessionStatusInitializing) {
+		// Nobody goes on with a turn that the user just stopped.
+		if !la.snap.Archived && !m.stops.has(la.snap.ID) && la.snap.Labels["kaji.bot_role"] != "studio" && (la.snap.Status == protocol.SessionStatusRunning || la.snap.Status == protocol.SessionStatusInitializing) {
 			la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{resumeOnStartupLabel: "true"})
 			if saved, err := m.store.SaveSession(la.snap); err == nil {
 				la.snap = saved
@@ -176,7 +180,7 @@ func (m *Manager) ResumeRecoveredSessions(resumePrompt string) int {
 			if saved, err := m.store.SaveSession(la.snap); err == nil {
 				la.snap = saved
 			}
-			if la.snap.Labels["kaji.bot_role"] != "studio" {
+			if la.snap.Labels["kaji.bot_role"] != "studio" && !m.stops.has(id) {
 				cutTurns[id] = la.cutTurnID
 			}
 		}
@@ -186,7 +190,7 @@ func (m *Manager) ResumeRecoveredSessions(resumePrompt string) int {
 
 	failed := map[string]error{}
 	for id, turnID := range cutTurns {
-		req := protocol.SendSessionMessageRequest{SessionID: id, Text: resumePrompt}
+		req := protocol.SendSessionMessageRequest{SessionID: id, Text: resumePrompt, SentFor: protocol.SentForDaemon}
 		if directive, ok := m.goOnWithGoalTurn(id, turnID); ok && directive != "" {
 			req.Text = directive
 		}

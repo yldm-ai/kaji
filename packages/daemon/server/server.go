@@ -4,6 +4,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -679,11 +680,13 @@ func Start(opts Options) (*Daemon, error) {
 	d.cr.start()
 	d.startResources()
 	d.startRemoteDesktop(workerBin)
-	d.schedules.SetBotChat(func(ctx context.Context, botID, prompt, source string) (string, error) {
+	d.schedules.SetBotChat(func(ctx context.Context, botID, prompt, source, sentFor string) (string, error) {
 		res, err := d.bots.Chat(ctx, protocol.BotChatRequest{
 			BotID:  botID,
 			Prompt: prompt,
 			Source: source,
+
+			SentFor: sentFor,
 		})
 		if err != nil {
 			return "", err
@@ -3626,6 +3629,7 @@ func (d *Daemon) createProject(ctx context.Context, req protocol.CreateProjectRe
 }
 
 func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
+	operation := d.sessions.OperationOf(req.CallerSessionID)
 	savedWS, err := d.provisionWorkspace(ctx, req, "")
 	if err != nil {
 		return protocol.CreateWorkspaceResponse{}, err
@@ -3636,10 +3640,12 @@ func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspa
 		if req.InitialSession != nil {
 			cfg = *req.InitialSession
 		}
+		cfg.StartedBy = cmp.Or(cfg.StartedBy, req.CallerSessionID)
 		ag, err := d.sessions.Create(protocol.CreateSessionRequest{
 			WorkspaceID: savedWS.ID,
 			Cwd:         savedWS.Cwd,
 			Config:      cfg,
+			Operation:   operation,
 			Prompt:      req.InitialPrompt, Attachments: req.InitialAttachments,
 		})
 		if err != nil {

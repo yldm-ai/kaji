@@ -3658,6 +3658,7 @@ const (
 	textSchedulesRunQuiet
 	textSchedulesRunAlerted
 	textSchedulesRunInterrupted
+	textSchedulesDeferredStopped
 	textScriptsHealthPending
 	textScriptsHealthHealthy
 	textScriptsHealthUnhealthy
@@ -7926,6 +7927,7 @@ var keyOfText = [numTexts]string{
 	"schedulesRunQuiet",
 	"schedulesRunAlerted",
 	"schedulesRunInterrupted",
+	"schedulesDeferredStopped",
 	"scriptsHealthPending",
 	"scriptsHealthHealthy",
 	"scriptsHealthUnhealthy",
@@ -12192,6 +12194,7 @@ Skipped
 Quiet
 Alerted
 Interrupted
+Paused by the stop until you write to the session
 Starting
 Healthy
 Unreachable
@@ -16458,6 +16461,7 @@ URL
 サイレント
 通知済み
 中断
+停止により一時停止中。セッションに送信すると再開します
 起動中
 正常
 応答なし
@@ -20724,6 +20728,7 @@ Pull Request
 静默
 已提醒
 已中断
+已随停止暂停，给会话发消息后继续
 启动中
 正常
 无响应
@@ -58041,6 +58046,17 @@ func (msgs Messages) SchedulesDeferredDaemonRestart(time_ string) string {
 			return "守护进程正在为更新重启，" + time_ + " 重试"
 		}
 	}
+}
+
+// SchedulesDeferredStopped says "Paused by the stop until you write to the session"
+// in the language the app shows under cx.
+func SchedulesDeferredStopped(cx *core.Scope) string {
+	return textFor(cx, textSchedulesDeferredStopped)
+}
+
+// SchedulesDeferredStopped is the package's SchedulesDeferredStopped in the language of msgs.
+func (msgs Messages) SchedulesDeferredStopped() string {
+	return msgs.text(textSchedulesDeferredStopped)
 }
 
 // ScriptsHealthPending says "Starting"

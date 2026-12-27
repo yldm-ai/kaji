@@ -363,6 +363,8 @@ type BotChatRequest struct {
 	AskedBy        string `json:"askedBy,omitempty"`
 	Source         string `json:"source,omitempty"`
 	UntrustedInput bool   `json:"untrustedInput,omitempty"`
+	// SentFor is SendSessionMessageRequest.SentFor of the prompt.
+	SentFor string `json:"-"`
 }
 
 // BotChatResponse returns the session handling the bot chat turn.
@@ -383,6 +385,8 @@ type BotWorkerSpawnRequest struct {
 	ItemID    string `json:"itemId,omitempty"`
 	Provider  string `json:"provider,omitempty"`
 	Model     string `json:"model,omitempty"`
+	// CallerSessionID is the session that asks for the worker, which then works for it; empty when the user does.
+	CallerSessionID string `json:"callerSessionId,omitempty"`
 }
 
 // BotWorkerSpawnResponse links the newly spawned worktree workspace and worker session back to the bot.
