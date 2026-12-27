@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -133,7 +134,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return locales.AccessPresetCustom(cx)
 	}
-	revokeButton := func(id, name string, consequence func() string) core.Node {
+	revokeButton := func(id string, name, consequence func() string) core.Node {
 		return motion.IconButton{
 			TestID:    "access-revoke-" + id,
 			Icon:      lucide.UserX,
@@ -145,7 +146,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 					return
 				}
 				revoking.Set(&settingsQuestion{
-					Title:  locales.AccessRevokeTitle(cx, name),
+					Title:  locales.AccessRevokeTitle(cx, name()),
 					Text:   consequence(),
 					Action: locales.AccessRevoke(cx),
 					Go:     func() { run(func(ctx context.Context) error { return cl.RevokePrincipal(ctx, id) }) },
@@ -221,15 +222,6 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 						core.Each(clients.Get, func(c protocol.ConnectedClient) string { return c.SessionID },
 							func(cx *core.Scope, item func() protocol.ConnectedClient, _ func() int) core.Node {
 								c := item()
-								title := c.PrincipalName
-								if title == "" {
-									title = clientTypeLabel(c.ClientType)
-								}
-								parts := []string{transportLabel(c.Transport)}
-								if c.RemoteAddr != "" && c.Transport != "local" {
-									parts = append(parts, c.RemoteAddr)
-								}
-								parts = append(parts, presetLabel(c.Permissions))
 								testID := "access-client-" + c.SessionID
 								if c.IsCurrentSession {
 									testID = "access-client-current"
@@ -237,8 +229,20 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 								return motion.FormRow{
 									TestID: testID,
 									Icon:   clientIcon(c.ClientType),
-									Title:  title,
-									Detail: strings.Join(parts, " · "),
+									TitleFunc: func() string {
+										if name := item().PrincipalName; name != "" {
+											return name
+										}
+										return clientTypeLabel(item().ClientType)
+									},
+									DetailFunc: func() string {
+										c := item()
+										parts := []string{transportLabel(c.Transport)}
+										if c.RemoteAddr != "" && c.Transport != "local" {
+											parts = append(parts, c.RemoteAddr)
+										}
+										return strings.Join(append(parts, presetLabel(c.Permissions)), " · ")
+									},
 									Control: core.Show{
 										When: func() bool { return c.IsCurrentSession },
 										Then: func(cx *core.Scope) core.Node {
@@ -265,19 +269,18 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 						core.Each(pairedDevices, func(p protocol.AccessPrincipal) string { return p.ID },
 							func(cx *core.Scope, item func() protocol.AccessPrincipal, _ func() int) core.Node {
 								p := item()
-								name := p.Name
-								if name == "" {
-									name = p.ID
-								}
-								status := locales.AccessOffline(cx)
-								if p.Online {
-									status = locales.AccessOnline(cx)
-								}
+								name := func() string { return cmp.Or(item().Name, item().ID) }
 								return motion.FormRow{
-									TestID:  "access-device-" + p.ID,
-									Icon:    clientIcon(p.ClientType),
-									Title:   name,
-									Detail:  presetLabel(p.Permissions) + " · " + status,
+									TestID:    "access-device-" + p.ID,
+									Icon:      clientIcon(p.ClientType),
+									TitleFunc: name,
+									DetailFunc: func() string {
+										status := locales.AccessOffline(cx)
+										if item().Online {
+											status = locales.AccessOnline(cx)
+										}
+										return presetLabel(item().Permissions) + " · " + status
+									},
 									Control: revokeButton(p.ID, name, func() string { return locales.AccessRevokeDeviceText(cx) }),
 								}
 							}),
@@ -299,19 +302,23 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 						core.Each(mcpClients, func(p protocol.AccessPrincipal) string { return p.ID },
 							func(cx *core.Scope, item func() protocol.AccessPrincipal, _ func() int) core.Node {
 								p := item()
-								detail := mcpPresetLabel(p.Permissions)
-								switch {
-								case p.Expired(time.Now()):
-									detail += " · " + locales.AccessMCPExpired(cx)
-								case p.ExpiresAt != nil:
-									detail += " · " + locales.AccessMCPExpires(cx, p.ExpiresAt.Local().Format("2006-01-02"))
-								}
+								name := func() string { return item().Name }
 								return motion.FormRow{
-									TestID:  "access-mcp-client-" + p.ID,
-									Icon:    lucide.Plug,
-									Title:   p.Name,
-									Detail:  detail,
-									Control: revokeButton(p.ID, p.Name, func() string { return locales.AccessRevokeMCPText(cx) }),
+									TestID:    "access-mcp-client-" + p.ID,
+									Icon:      lucide.Plug,
+									TitleFunc: name,
+									DetailFunc: func() string {
+										p := item()
+										detail := mcpPresetLabel(p.Permissions)
+										switch {
+										case p.Expired(time.Now()):
+											detail += " · " + locales.AccessMCPExpired(cx)
+										case p.ExpiresAt != nil:
+											detail += " · " + locales.AccessMCPExpires(cx, p.ExpiresAt.Local().Format("2006-01-02"))
+										}
+										return detail
+									},
+									Control: revokeButton(p.ID, name, func() string { return locales.AccessRevokeMCPText(cx) }),
 								}
 							}),
 						settingItem(cx, app, "access.connect-mcp", motion.FormRow{

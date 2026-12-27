@@ -883,6 +883,10 @@ projectsShipPrompt:
   message: Ship prompt
 projectsRemove:
   message: Remove project
+projectsRemoveTitle:
+  message: "Remove {name}?"
+projectsRemoveDetail:
+  message: Its settings, secrets and MCP servers are deleted for good, while its files stay on disk.
 projectsSaved:
   message: Project saved
 schedulesEmpty:
