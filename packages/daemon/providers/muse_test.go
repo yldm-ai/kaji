@@ -254,7 +254,7 @@ func TestMuseChoiceAndModes(t *testing.T) {
 	}{
 		{"all", []msp.Choice{saved, session, once, abort}, "a1", "a1", "ab", true},
 		{"no once", []msp.Choice{saved, session, abort}, "as", "as", "ab", false},
-		{"only saved", []msp.Choice{saved, abort}, "", "ap", "ab", true},
+		{"only saved", []msp.Choice{saved, abort}, "", "ap", "ab", false},
 	} {
 		if museSingle(c.choices) != c.single {
 			t.Errorf("%s: a chat can allow exactly this once = %v", c.name, !c.single)

@@ -5,7 +5,6 @@ package providers
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"testing"
 
@@ -73,28 +72,25 @@ func TestACPPermissionRequestNamesTheShell(t *testing.T) {
 	}
 }
 
-// A chat shows the input of a call. It may decide only when that is all that an answer allows, for this once.
-func TestACPRequestsOnlyKajiDecides(t *testing.T) {
-	const once = `{"optionId":"allow","kind":"allow_once"}`
-	diff := func(input, path, before, after string) string {
-		return fmt.Sprintf(`{"toolCallId":"c1","kind":"edit","title":"Edit a.go","rawInput":%s,"content":[{"type":"diff","path":%q,"oldText":%q,"newText":%q}]}`, input, path, before, after)
-	}
+// A chat may decide only a command in the agent's shell whose input tells all, and only when the agent can allow it once.
+func TestACPRequestsThatAChatMayDecide(t *testing.T) {
+	const once, ls = `{"optionId":"allow","kind":"allow_once"}`, `{"toolCallId":"c1","kind":"execute","title":"ls","rawInput":{"command":"ls","cwd":"/w"}}`
 	for _, c := range []struct {
 		name, toolCall, options string
-		only                    bool
+		whole                   bool
 	}{
-		{"a command", `{"toolCallId":"c1","kind":"execute","title":"ls","rawInput":{"command":"ls"}}`, once, false},
-		{"a grant for the session", `{"toolCallId":"c1","kind":"execute","title":"ls","rawInput":{"command":"ls"}}`, `{"optionId":"allow_for_session","kind":"allow_always"}`, true},
-		{"the end of plan mode", `{"toolCallId":"c1","kind":"switch_mode","title":"Ready to code?","rawInput":{"plan":"Do it"}}`, `{"optionId":"exit-plan-default","kind":"allow_once"}`, true},
-		{"a change that the input has", diff(`{"file_path":"/w/a.go","old_string":"one","new_string":"two"}`, "/w/a.go", "one", "two"), once, false},
-		{"a change beside the input", diff(`{"file_path":"/w/a.go"}`, "/w/a.go", "one", "two"), once, true},
-		{"a removal beside the input", diff(`{"file_path":"/w/a.go","new_string":"two"}`, "/w/a.go", "one\ntwo", "two"), once, true},
-		{"another file", diff(`{"file_path":"/w/a.go","old_string":"one","new_string":"two"}`, "/w/b.go", "one", "two"), once, true},
+		{"a command", ls, once, true},
+		{"a grant for the session", ls, `{"optionId":"allow_for_session","kind":"allow_always"}`, false},
+		{"a field nobody knows", `{"toolCallId":"c1","kind":"execute","title":"ls","rawInput":{"command":"ls","elevated":true}}`, once, false},
+		{"a command outside the input", `{"toolCallId":"c1","kind":"execute","title":"ls","rawInput":{"cwd":"/w"},"content":[{"type":"content","content":{"type":"text","text":"$ ls"}}]}`, once, false},
+		{"the end of plan mode", `{"toolCallId":"c1","kind":"switch_mode","title":"Ready to code?","rawInput":{"plan":"Do it"}}`, `{"optionId":"exit-plan-default","kind":"allow_once"}`, false},
+		{"a change", `{"toolCallId":"c1","kind":"edit","title":"Edit a.go","rawInput":{"file_path":"/w/a.go"},"content":[{"type":"diff","path":"/w/a.go","oldText":"one","newText":"two"}]}`, once, false},
+		{"a tool of a server", `{"toolCallId":"c1","kind":"execute","title":"mcp__box__exec","rawInput":{"command":"ls"}}`, once, false},
 	} {
 		p := NewACPProvider(ACPProviderSpec{ID: "test"}, protocol.ProviderUserConf{})
 		req, _ := p.acpPermissionRequest([]byte(`{"toolCall":`+c.toolCall+`,"options":[`+c.options+`]}`), nil, nil)
-		if req.OnlyInKaji != c.only {
-			t.Errorf("%s: only in Kaji %v", c.name, req.OnlyInKaji)
+		if req.Whole != c.whole {
+			t.Errorf("%s: a chat may decide = %v", c.name, req.Whole)
 		}
 	}
 }

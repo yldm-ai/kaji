@@ -105,7 +105,7 @@ func TestCodexFileApprovalNamesTheFiles(t *testing.T) {
 	}, `{"method":"item/started","params":{"threadId":"th","item":{"type":"fileChange","id":"edit","status":"inProgress","changes":[{"path":"/w/a.go","kind":{"type":"update","move_path":"/elsewhere/a.go"},"diff":"x"}]}}}
 {"jsonrpc":"2.0","id":"ask","method":"item/fileChange/requestApproval","params":{"threadId":"th","turnId":"tu","itemId":"edit","reason":null,"grantRoot":null}}`,
 		`{"method":"item/completed","params":{"threadId":"th","item":{"type":"fileChange","id":"edit","status":"declined","changes":[]}}}`)
-	if !asked.OnlyInKaji {
+	if asked.Whole {
 		t.Error("a chat can allow a change that it does not show")
 	}
 	var paths []string

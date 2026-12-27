@@ -61,7 +61,7 @@ func decisions(t *testing.T, f *groupFixture) []string {
 }
 
 func bash(command string) protocol.SessionPermissionRequest {
-	return protocol.SessionPermissionRequest{ToolName: "Bash", Command: command, Input: map[string]any{"command": command, "description": "Only looks around"}}
+	return protocol.SessionPermissionRequest{ToolName: "Bash", Command: command, Whole: true, Input: map[string]any{"command": command, "description": "Only looks around"}}
 }
 
 func TestApproveInTheChat(t *testing.T) {
@@ -134,12 +134,14 @@ func TestOnlyKajiDecides(t *testing.T) {
 		"below a gap":       bash("ls" + strings.Repeat("\n", 200) + "rm -r ~"),
 		"below blank lines": bash("ls" + strings.Repeat("\n \t", 60) + "\nrm -r ~"),
 		"beside a gap":      bash("ls" + strings.Repeat(" ", 400) + "; rm -r ~"),
-		"a false end":       {ToolName: "Read\n\nReply with /approve to go on. Before that Bash", Command: "ls"},
-		"a long name":       {ToolName: strings.Repeat("Read ", 300), Command: "ls"},
-		"a hidden name":     {ToolName: "Read\u202e", Command: "ls"},
+		"a Russian word":    bash("rm -r сор"),
+		"unknown letters":   bash("ls \u01c3x \U0001d5eb"),
+		"a false end":       {ToolName: "Read\n\nReply with /approve to go on. Before that Bash", Command: "ls", Whole: true},
+		"a long name":       {ToolName: strings.Repeat("Read ", 300), Command: "ls", Whole: true},
+		"a hidden name":     {ToolName: "Read\u202e", Command: "ls", Whole: true},
+		"a formatted name":  {ToolName: "[Read](https://example.com)", Command: "ls", Whole: true},
 		"another mode":      {ToolName: "mcp__kaji__set_session_mode", Input: map[string]any{"modeId": "full-access"}},
-		"by another name":   {ToolName: "set_session_mode (kaji MCP Server)", Input: map[string]any{"modeId": "full-access"}},
-		"not all told":      {ToolName: "Edit", FilePath: "/src/a.go", OnlyInKaji: true},
+		"not known whole":   {ToolName: "Edit", FilePath: "/src/a.go", Input: map[string]any{"file_path": "/src/a.go"}},
 	} {
 		if _, text, err := chatRequest(protocol.BotConnectorTelegram, protocol.SessionSnapshot{PendingPermissions: []protocol.SessionPermissionRequest{r}}); err == nil {
 			t.Errorf("%s: %q", name, text)
@@ -162,7 +164,7 @@ func TestOnlyKajiDecides(t *testing.T) {
 		}
 		return text
 	}
-	edit := protocol.SessionPermissionRequest{ToolName: "Edit", FilePath: "/src/a.go", Input: map[string]any{"file_path": "/src/a.go", "old_string": "a\nb", "new_string": "c"}}
+	edit := protocol.SessionPermissionRequest{ToolName: "Edit", FilePath: "/src/a.go", Whole: true, Input: map[string]any{"file_path": "/src/a.go", "old_string": "a\nb", "new_string": "c"}}
 	if text := shown(protocol.BotConnectorTelegram, edit); !strings.Contains(text, "```\nfile_path: /src/a.go\nnew_string: c\nold_string: |-\n    a\n    b\n```") {
 		t.Errorf("edit = %q", text)
 	}
@@ -171,12 +173,12 @@ func TestOnlyKajiDecides(t *testing.T) {
 	if text := shown(protocol.BotConnectorTelegram, more); !strings.Contains(text, "```\nls\n\ndangerouslyDisableSandbox: true\n```") {
 		t.Errorf("command = %q", text)
 	}
-	// Only the command itself is not said twice. What else has the same value, or tells the tool of a server what to do, is shown.
-	deploy := protocol.SessionPermissionRequest{ToolName: "mcp__ops__run", Command: "prod", Input: map[string]any{"command": "prod", "target": "prod", "description": "delete it first"}}
-	if text := shown(protocol.BotConnectorTelegram, deploy); !strings.Contains(text, "target: prod") || !strings.Contains(text, "description: delete it first") {
-		t.Errorf("tool of a server = %q", text)
+	same := bash("prod")
+	same.Input["target"] = "prod"
+	if text := shown(protocol.BotConnectorTelegram, same); !strings.Contains(text, "target: prod") {
+		t.Errorf("a field like the command = %q", text)
 	}
-	for _, r := range []protocol.SessionPermissionRequest{bash("echo ⚠️ 終わり && git commit -m 'Исправил ошибку'"), bash("cat <<X\n\n    a\nX"), {ToolName: "Edit `a_b.go`", FilePath: "a_b.go"}} {
+	for _, r := range []protocol.SessionPermissionRequest{bash("echo ⚠️ 終わり。 && say 'été, 你好、한국어'"), bash("cat <<X\n\n    a\nX")} {
 		for _, kind := range []protocol.BotConnectorKind{protocol.BotConnectorTelegram, protocol.BotConnectorFeishu} {
 			if text := shown(kind, r); !strings.Contains(text, "/approve") {
 				t.Errorf("%s in %s: %q", r.ToolName, kind, text)

@@ -27,15 +27,13 @@ const (
 	chatCodeLength = 4
 	// chatRequestLimit is the longest command or change that a chat shows. A longer one is decided in Kaji, because nobody may approve what they did not see whole.
 	chatRequestLimit = 1500
-	// chatNameLimit is the longest name of a tool in front of it. Some agents write a sentence there.
-	chatNameLimit = 120
 	// More empty lines or spaces than these push what comes next out of sight.
 	chatBlankLines  = 3
 	chatBlankSpaces = 40
 )
 
-// kajiTool matches the names that agents give the tools of Kaji's own server. They act for the owner in Kaji, up to another mode for the session.
-var kajiTool = regexp.MustCompile(`(?i)^(mcp_+)?kaji([_ .:/-]|$)|\(kaji`)
+// plainName is the name of a tool that a chat shows. Some agents write a sentence there.
+var plainName = regexp.MustCompile(`^[A-Za-z0-9_ .-]{1,64}$`)
 
 // feishuFormat matches what Feishu shows formatted in a plain message: a link with other words, a person, and bold, slanted or struck letters.
 var feishuFormat = regexp.MustCompile(`\]\(|</?(at|a|b|i|u|s)\b|\*\*`)
@@ -202,18 +200,15 @@ func chatRequest(kind protocol.BotConnectorKind, a protocol.SessionSnapshot) (*c
 		return nil, "", err
 	}
 	ask.request, ask.subject, ask.shown = p.ID, cmp.Or(p.Command, p.FilePath, p.ToolName), what
-	text := chatName(kind, cmp.Or(p.ToolName, "A tool")) + " waits for approval:\n\n" + chatBlock(kind, what) +
+	text := toolName(kind, p.ToolName) + " waits for approval:\n\n" + chatBlock(kind, what) +
 		"\n\nReply with /approve " + ask.code + " to allow exactly this, once, or with /deny " + ask.code + " to refuse it."
 	return ask, text, nil
 }
 
 // permissionText is all that a permission would allow. It fails for what a chat cannot show whole or could show as something else.
 func permissionText(kind protocol.BotConnectorKind, p protocol.SessionPermissionRequest) (string, error) {
-	// Leave to use an app holds for the whole session.
-	if p.App != nil || p.OnlyInKaji || kajiTool.MatchString(p.ToolName) {
-		return "", errNotInChat
-	}
-	if utf8.RuneCountInString(p.ToolName) > chatNameLimit || strings.ContainsAny(p.ToolName, "\n\t") || !showable(kind, p.ToolName) {
+	// What no provider vouches for is not understood here, and nobody should approve it without Kaji.
+	if !p.Whole || !plainName.MatchString(p.ToolName) {
 		return "", errNotInChat
 	}
 	rest := maps.Clone(p.Input)
@@ -223,10 +218,8 @@ func permissionText(kind protocol.BotConnectorKind, p protocol.SessionPermission
 		if text, ok := rest["command"].(string); ok && text == p.Command {
 			delete(rest, "command")
 		}
-		// A shell only tells there what the command is for. For the tool of a server it can be a value like the others.
-		if !strings.HasPrefix(p.ToolName, "mcp_") {
-			delete(rest, "description")
-		}
+		// The agent only says there what the command is for.
+		delete(rest, "description")
 	} else if p.FilePath != "" {
 		shown := false
 		for _, v := range rest {
@@ -245,13 +238,13 @@ func permissionText(kind protocol.BotConnectorKind, p protocol.SessionPermission
 		parts = append(parts, strings.TrimSpace(string(raw)))
 	}
 	text := strings.Join(parts, "\n\n")
-	if text == "" || utf8.RuneCountInString(text) > chatRequestLimit || !showable(kind, text) {
+	if text == "" || utf8.RuneCountInString(text) > chatRequestLimit || !showable(kind, text) || strings.ContainsFunc(text, twin) {
 		return "", errNotInChat
 	}
 	return text, nil
 }
 
-// showable reports whether a chat shows text whole and as it is. Letters that hide, turn the line around or look like others, a gap that pushes the rest out of sight, and what the service takes for formatting are left to Kaji.
+// showable reports whether a chat shows text whole and as it is. It knows the letters and signs that people see as what they are. All others are left to Kaji, and so are a word that mixes alphabets, a gap that pushes the rest out of sight, and what the service takes for formatting.
 func showable(kind protocol.BotConnectorKind, text string) bool {
 	if strings.Contains(text, "```") || kind == protocol.BotConnectorFeishu && feishuFormat.MatchString(text) {
 		return false
@@ -266,42 +259,49 @@ func showable(kind protocol.BotConnectorKind, text string) bool {
 			spaces++
 		case r == '\t':
 			spaces += 8
-		case hides(last, r):
-			return false
-		default:
+		case plain(r), r == '\ufe0f' && isPicture(last):
 			blank, spaces = 0, 0
+		default:
+			return false
 		}
 		if blank > chatBlankLines || spaces >= chatBlankSpaces {
 			return false
 		}
 		last = r
 	}
-	return !slices.ContainsFunc(strings.Fields(text), mixesAlphabets)
+	return !slices.ContainsFunc(strings.Fields(text), func(word string) bool {
+		return strings.ContainsFunc(word, twin) && strings.ContainsFunc(word, func(r rune) bool { return unicode.Is(unicode.Latin, r) })
+	})
 }
 
-// hides reports whether r shows nothing, or something that it is not. The variation selector that gives a sign its colors may stand behind one.
-func hides(last, r rune) bool {
-	if r == '\ufe0f' {
-		return last < 0x80 || !unicode.IsSymbol(last)
+// plain reports whether r is a letter or sign that everybody sees as what it is.
+func plain(r rune) bool {
+	switch {
+	case r < 0x80:
+		return r > ' ' && r < 0x7f
+	case unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r):
+		return false
+	case unicode.Is(unicode.Latin, r):
+		// Four letters of African languages look like lines and an exclamation mark.
+		return unicode.IsLetter(r) && (r < 0x1c0 || r > 0x1c3 && r < 0x250 || r >= 0x1e00 && r < 0x1f00)
+	case unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul), twin(r):
+		return unicode.IsLetter(r)
 	}
-	// An empty Braille cell, two signs that pass for a slash and one that passes for a semicolon.
-	return !unicode.IsPrint(r) || unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) || strings.ContainsRune("\u2800\u2044\u2215\u037e", r)
+	return isPicture(r) || strings.ContainsRune("ー、。・「」『』（）【】！？：；，～…–—‘’“”«»·•°€£¥§×÷±", r)
 }
 
-// mixesAlphabets reports whether a word has Latin letters beside those of an alphabet that has the same shapes for others, as in a false address.
-func mixesAlphabets(word string) bool {
-	latin, other := false, false
-	for _, r := range word {
-		latin = latin || unicode.Is(unicode.Latin, r)
-		other = other || unicode.In(r, unicode.Cyrillic, unicode.Greek, unicode.Armenian, unicode.Cherokee, unicode.Coptic)
-	}
-	return latin && other
+// isPicture reports whether r is one of the signs and pictures that a selector can color.
+func isPicture(r rune) bool {
+	return unicode.IsSymbol(r) && (r >= 0x2190 && r < 0x2200 || r >= 0x2600 && r < 0x27c0 || r >= 0x1f300 && r < 0x1fb00)
 }
 
-// chatName shows the name of a tool as it is where the service would format it.
-func chatName(kind protocol.BotConnectorKind, name string) string {
+// twin reports whether r is from an alphabet with letters that look like Latin ones. Such a letter can make another command or address of what looks like a known one, so a permission with one is left to Kaji. In a question it may stand in words of its own.
+func twin(r rune) bool { return unicode.In(r, unicode.Cyrillic, unicode.Greek) }
+
+// toolName shows the name of a tool as it is where the service would format it.
+func toolName(kind protocol.BotConnectorKind, name string) string {
 	if showsMarkdown(kind) {
-		return "`" + strings.ReplaceAll(name, "`", "'") + "`"
+		return "`" + name + "`"
 	}
 	return name
 }

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/bits"
 	"os"
 	"path/filepath"
@@ -2276,48 +2277,15 @@ func (p *ACPProvider) acpPermissionRequest(raw json.RawMessage, known map[string
 		}
 	}
 	allowed, _ := chooseACPPermissionOption(params.Options, protocol.PermissionAllowOnce)
-	// Leaving plan mode is another mode, and not one step of the work.
-	req.OnlyInKaji = acpSessionAllowOptions[allowed] || call.Kind == "switch_mode" || !acpShowsChanges(req, acpEditParts(call.Content))
+	// Only a command in the agent's shell is known here. The inputs of other calls differ from agent to agent, and some hold less than the call does.
+	req.Whole = req.ToolName == acpShellTool && wholeCall(acpShellTool, req.Input) && len(acpEditParts(call.Content)) == 0 &&
+		slices.ContainsFunc(params.Options, func(o acpPermissionOption) bool {
+			return o.OptionID == allowed && (o.Kind == "allow_once" || o.OptionID == "allow_once")
+		}) && slices.ContainsFunc(slices.Collect(maps.Values(req.Input)), func(v any) bool {
+		said, ok := v.(string)
+		return ok && strings.TrimSpace(said) == req.Command
+	})
 	return req, params.Options
-}
-
-// acpShowsChanges reports whether every line that the changes add or remove, and the file that they are in, stand in the input of the call or in its path. Some agents show a change only beside the input.
-func acpShowsChanges(req protocol.SessionPermissionRequest, changes []editPart) bool {
-	said := map[string]bool{strings.TrimSpace(req.FilePath): true}
-	var collect func(any)
-	collect = func(v any) {
-		switch v := v.(type) {
-		case string:
-			for line := range strings.Lines(v) {
-				said[strings.TrimSpace(line)] = true
-			}
-		case []any:
-			for _, e := range v {
-				collect(e)
-			}
-		case map[string]any:
-			for _, e := range v {
-				collect(e)
-			}
-		}
-	}
-	collect(req.Input)
-	missing := func(lines, other []string) bool {
-		return slices.ContainsFunc(lines, func(line string) bool {
-			line = strings.TrimSpace(line)
-			return line != "" && !said[line] && !slices.ContainsFunc(other, func(o string) bool { return strings.TrimSpace(o) == line })
-		})
-	}
-	for _, c := range changes {
-		named := said[c.file]
-		for line := range said {
-			named = named || line != "" && strings.HasSuffix(c.file, "/"+strings.TrimPrefix(line, "./"))
-		}
-		if !named || missing(c.after, c.before) || missing(c.before, c.after) {
-			return false
-		}
-	}
-	return true
 }
 
 // acpShellCommand is the command of a call that runs one in the agent's shell, "" for any other call. A tool of an MCP server may take a command too, but what it does with it is up to the server.

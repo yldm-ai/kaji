@@ -956,20 +956,18 @@ func (t *museTurn) permission(a msp.Approval) {
 		switch a.Subject.Kind {
 		case "shell":
 			pr.Command = a.Subject.Command
+			pr.Whole = pr.Command != ""
 			if stage != nil {
 				pr.Command = strings.Join(stage.Argv, " ")
 				// Joined, two arguments look like one with a space.
-				pr.OnlyInKaji = slices.ContainsFunc(stage.Argv, func(arg string) bool { return arg == "" || strings.ContainsFunc(arg, unicode.IsSpace) })
+				pr.Whole = len(stage.Argv) > 0 && !slices.ContainsFunc(stage.Argv, func(arg string) bool { return arg == "" || strings.ContainsFunc(arg, unicode.IsSpace) })
 			}
 		case "fileAccess":
 			pr.FilePath = a.Subject.Path
-			// Whether the file is read or changed is not told.
-			pr.OnlyInKaji = true
 		default:
 			pr.Description = firstNonEmpty(a.Subject.Host, a.Subject.Path, a.Subject.Command)
-			pr.OnlyInKaji = true
 		}
-		pr.OnlyInKaji = pr.OnlyInKaji || !museSingle(a.AvailableChoices)
+		pr.Whole = pr.Whole && museSingle(a.AvailableChoices)
 		d, err := t.req.AskPermission(t.ctx, pr)
 		if err != nil {
 			d = protocol.PermissionDeny
@@ -993,7 +991,7 @@ func (t *museTurn) permission(a msp.Approval) {
 // museSingle reports whether Muse can allow only this once.
 func museSingle(choices []msp.Choice) bool {
 	id, ok := museChoice(choices, protocol.PermissionAllowOnce)
-	return !ok || slices.ContainsFunc(choices, func(c msp.Choice) bool { return c.ChoiceID == id && c.Scope == "once" })
+	return ok && slices.ContainsFunc(choices, func(c msp.Choice) bool { return c.ChoiceID == id && c.Scope == "once" })
 }
 
 // museChoice picks the Muse action for a Kaji decision. Both approvals take the single grant, since Kaji itself remembers "always" for the session, then a grant for the session; a wider one is left to "always" with nothing narrower on offer. A denial falls back to abort.
