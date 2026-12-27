@@ -17,7 +17,7 @@ func TestAProjectWithoutANameIsCalledByItsFolder(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1/ws", SkipFirstRun: true})
 		st.Projects.Set([]protocol.Project{project})
-		w := &WorkCompose{App: st, To: core.NewSignal(cx, WorkTo{Key: "agent"})}
+		w := &WorkCompose{App: st, To: core.NewSignal(cx, WorkTo{Key: "claude", Provider: "claude"})}
 		return core.View{Children: []core.Node{
 			core.View{TestID: "row", Children: []core.Node{phoneProjectRow(cx, st, func() state.HomeProject { return state.HomeProject{Project: project} }, func() string { return "" }, func(string) {})}},
 			core.View{TestID: "chips", Children: []core.Node{w.chips(cx)}},
