@@ -210,17 +210,25 @@ func TestControlCenterReconcilesRestartedDaemon(t *testing.T) {
 	}
 	c.applyLocked(h, protocol.ControlEvent{Epoch: "two", Sequence: 4, Event: protocol.HookEvent{Type: protocol.HookSessionQuestion, Session: &protocol.HookSession{ID: "same"}}})
 	c.mu.Unlock()
-	for _, want := range []string{"session.state done done", "session.idle done done", "session.state asks needs_input", "session.question asks needs_input", "session.state broke failed", "session.failed broke failed", "session.state gone archived", "session.failed same "} {
+	// What asks for somebody goes beside the rest, and each of the two in order.
+	asking := []string{"session.state asks needs_input", "session.question asks needs_input"}
+	rest := []string{"session.state done done", "session.idle done done", "session.state broke failed", "session.failed broke failed", "session.state gone archived", "session.failed same "}
+	for len(asking)+len(rest) > 0 {
 		select {
 		case ev := <-got:
-			if s := ev.Type + " " + ev.Session.ID + " " + ev.State; s != want || ev.ServerID != "srv-h" {
-				t.Fatalf("event %q of %s, want %q", s, ev.ServerID, want)
+			lane := &rest
+			if ev.Asks() {
+				lane = &asking
 			}
+			if s := ev.Type + " " + ev.Session.ID + " " + ev.State; len(*lane) == 0 || s != (*lane)[0] || ev.ServerID != "srv-h" {
+				t.Fatalf("event %q of %s, want the first of %q", s, ev.ServerID, *lane)
+			}
+			*lane = (*lane)[1:]
 			if ev.Session.ID == "broke" && (ev.Error != broke.Error || !strings.Contains(ev.Summary, broke.Error)) {
 				t.Errorf("%s does not say why the session failed: error %q, summary %q", ev.Type, ev.Error, ev.Summary)
 			}
 		case <-time.After(10 * time.Second):
-			t.Fatalf("no event, want %q", want)
+			t.Fatalf("no event, want %q and %q", asking, rest)
 		}
 	}
 	if len(got) != 0 {

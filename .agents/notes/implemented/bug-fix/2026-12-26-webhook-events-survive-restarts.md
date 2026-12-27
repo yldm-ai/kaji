@@ -19,7 +19,7 @@ A manager that relies on the webhook of the [control center](../feature/2026-12-
 - **`session.question` also reports `waiting_input`**, once a session that was in another state has been in it for 15 seconds. A new session without a message is not one. The delay is for sessions that their daemon is still taking up again.
 - **State older than three days is not used**, as for pull requests: nobody wants a flood of old events.
 - **Undelivered events are in a file** (`control-webhook-queue.json`, `event-webhook-queue.json`), written once a delivery failed and at the stop. A delivery that works costs no write.
-- **A receiver that does not answer is not one that refuses.** Without an answer an event is tried until it is 30 minutes old and becomes part of [one summary](../bug-fix/2026-12-27-old-events-arrive-as-one-summary.md), and a failure for a day, with at most about 15 seconds between two attempts. An answer of 408, 429 or 5xx is tried five times, so that one event the receiver cannot take does not hold up the others for long.
+- **A receiver that does not answer is not one that refuses.** While it cannot be reached an event is tried until it is 30 minutes old and becomes part of [one summary](../bug-fix/2026-12-27-old-events-arrive-as-one-summary.md), and a failure for a day, with at most about 15 seconds between two attempts. An answer of 408, 429 or 5xx is tried five times, so that one event the receiver cannot take does not hold up the others for long.
 - **Delivery is at least once.** `X-Webhook-Id` and `X-Webhook-Event` repeat the `id` and the `type` of the body. They are what the generic HMAC preset of Kaji's own webhooks reads, so a receiver can drop a repeated event before it parses it.
 - **`rollout.done` and `rollout.failed` came from the state file of `kaji rollout` at first.** They are part of the [rollout events](../feature/2026-12-27-rollout-events.md) now, which the rollout records in a log of its own.
 - **`kaji control test` posts past the queue** and returns the status of the answer. It ignores `control_center.events`, and says so when they leave the type out. The sample has `test: true`.
@@ -30,7 +30,7 @@ A manager that relies on the webhook of the [control center](../feature/2026-12-
 - **`kaji rollout` calls the daemon when it ends**: no file to look at. The rollout replaces that daemon on the way, so the call can meet none, and would need a queue of its own.
 - **Write every event to disk before it is sent**: loses nothing in a crash either. It costs two synced writes for each event, and after a crash the comparison of the states finds most of it.
 - **Send the secret itself in a header**: easier to check. It would be in the log of every proxy on the way, while the signature is worth nothing for another body.
-- **Give each event its own retries, in parallel**: an event the receiver cannot take would hold up nothing. The order would be lost, and `session.idle` could arrive before the question that preceded it.
+- **Give each event its own retries, in parallel**: an event the receiver cannot take would hold up nothing. The order would be lost, and `session.idle` could arrive before the question that preceded it. Only questions and events without an answer leave the order, see [questions pass the backlog](2026-12-27-questions-pass-the-backlog.md).
 - **GitHub webhooks for the pull requests**: rejected in [pull request events](../feature/2026-12-26-pull-request-events.md).
 
 ## Consequences

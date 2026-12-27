@@ -76,6 +76,17 @@ func (ev *HookEvent) Failure() bool {
 	return false
 }
 
+// Asks reports whether ev says that a session waits for somebody. Such an event does not wait behind the others.
+func (ev *HookEvent) Asks() bool {
+	switch ev.Type {
+	case HookSessionQuestion, HookSessionPermission, HookSessionStuck:
+		return true
+	case HookSessionState:
+		return ev.State == HookStateNeedsInput
+	}
+	return false
+}
+
 // Stale reports whether ev is too old at now to be delivered by itself.
 func (ev *HookEvent) Stale(now time.Time) bool {
 	return !ev.Time.IsZero() && now.Sub(ev.Time) > StaleEventAge && ev.Type != HookEventsBacklog && !ev.Failure()

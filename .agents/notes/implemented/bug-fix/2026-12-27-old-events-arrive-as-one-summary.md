@@ -17,6 +17,8 @@ The sender could cause the same by itself. It kept [each event for a day](2026-1
 - **The first start of a reader begins at the end of the file**, and writes its cursor at once.
 - **Latency is measured from the event to the answer of the receiver** for the last 1000 deliveries, in `kaji control status`, and to the output in `kaji control follow`.
 
+What asks for somebody goes before the summary and the rest, see [questions pass the backlog](2026-12-27-questions-pass-the-backlog.md).
+
 ## Alternatives considered
 
 - **Drop old events in the receiver**: one place. The file would no longer be a full record, and what the reader misses while it is away would still come old.

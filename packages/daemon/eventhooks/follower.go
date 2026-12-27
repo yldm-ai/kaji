@@ -17,7 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Follower reads the file of a Receiver and hands each event on once, also over restarts: a second file, the cursor, has the last event that was handed on. Events older than protocol.StaleEventAge come as one summary, unless they are failures.
+// Follower reads the file of a Receiver and hands each event on once, also over restarts: a second file, the cursor, has the last event that was handed on. Events older than protocol.StaleEventAge come as one summary, unless they are failures, and those that ask for somebody come first.
 type Follower struct {
 	path, cursor string
 	lock         *config.InstanceLock
@@ -27,6 +27,20 @@ type Follower struct {
 	file *os.File
 	// offset is where the first line begins that was not read.
 	offset int64
+
+	// waiting has the events that were read, from the first that is still to hand on, and saved the cursor before them.
+	waiting []waitingEvent
+	saved   followCursor
+	// ahead has the IDs of the cursor file that were handed on before older events.
+	ahead map[string]bool
+}
+
+// waitingEvent is an event to hand on, or one that was while an older one waits.
+type waitingEvent struct {
+	ev   FollowedEvent
+	done bool
+	// after is the cursor once this event and all before it were handed on.
+	after followCursor
 }
 
 // FollowedEvent is an event to hand on.
@@ -41,6 +55,8 @@ type followCursor struct {
 	// ID is the last event that was handed on or left out; empty before the first.
 	ID    string       `json:"id"`
 	Hosts []cursorHost `json:"hosts,omitempty"`
+	// Ahead are later events that were handed on already.
+	Ahead []string `json:"ahead,omitempty"`
 }
 
 // cursorHost is the last event of a host, which tells what was handed on when the file no longer has the event ID.
@@ -88,7 +104,10 @@ func (f *Follower) resume() error {
 	if err != nil && !first {
 		return fmt.Errorf("read the cursor: %w", err)
 	}
-	f.last = c.ID
+	f.last, f.ahead = c.ID, map[string]bool{}
+	for _, id := range c.Ahead {
+		f.ahead[id] = true
+	}
 	lines, err := f.read()
 	if err != nil {
 		return err
@@ -109,6 +128,7 @@ func (f *Follower) resume() error {
 	if done < len(lines) {
 		f.offset = lines[done].offset
 	}
+	f.saved = f.position()
 	if first {
 		// What arrives before the first event is handed on is then not skipped by the next start.
 		return f.save()
@@ -177,56 +197,99 @@ func (f *Follower) readOn() (out []followedLine, err error) {
 	}
 }
 
-// Poll hands on what arrived since the last call, a summary of what is too old first. The cursor moves on after each event that emit took; an error of emit ends the follower, whose next start repeats that event.
+// Poll hands on what arrived since the last call and while it runs: first what asks for somebody, then a summary of what is too old, then the rest in order. The age of an event counts when its turn comes, as emit can take long. The cursor moves on after each event that emit took; an error of emit ends the follower, whose next start repeats that event.
 func (f *Follower) Poll(now time.Time, emit func(FollowedEvent) error) error {
+	began := time.Now()
+	for {
+		read, err := f.take()
+		if err != nil {
+			return err
+		}
+		if len(f.waiting) == 0 {
+			if read {
+				return f.save()
+			}
+			return nil
+		}
+		ev, handedOn, err := f.choose(now.Add(time.Since(began)))
+		if err != nil {
+			return err
+		}
+		if err := emit(ev); err != nil {
+			return err
+		}
+		for _, i := range handedOn {
+			f.waiting[i].done = true
+		}
+		f.settle()
+		if err := f.save(); err != nil {
+			return err
+		}
+	}
+}
+
+// take reads the new events into waiting, and reports whether there were lines.
+func (f *Follower) take() (bool, error) {
 	lines, err := f.read()
-	if err != nil || len(lines) == 0 {
-		return err
+	if err != nil {
+		return false, err
 	}
-	type kept struct {
-		ev     FollowedEvent
-		cursor followCursor
-	}
-	var keep []kept
-	backlog := &protocol.HookBacklog{}
 	for _, l := range lines {
 		_, _, repeated := f.seen.has(l.head)
 		f.seen.note(l.head)
 		f.last = l.head.ID
-		if repeated {
-			continue
+		w := waitingEvent{done: repeated || f.ahead[l.head.ID], after: f.position()}
+		if !w.done {
+			ev := protocol.HookEvent{}
+			if err := json.Unmarshal([]byte(l.body), &ev); err != nil {
+				// A newer Kaji may give a field another form. What every event has is enough to hand it on.
+				ev = protocol.HookEvent{ID: l.head.ID, Type: l.head.Type, Time: l.head.Time, ServerID: l.head.ServerID}
+			}
+			w.ev = FollowedEvent{ev, []byte(l.body)}
 		}
-		ev := protocol.HookEvent{}
-		if err := json.Unmarshal([]byte(l.body), &ev); err != nil {
-			// A newer Kaji may give a field another form. What every event has is enough to hand it on.
-			ev = protocol.HookEvent{ID: l.head.ID, Type: l.head.Type, Time: l.head.Time, ServerID: l.head.ServerID}
-		}
-		if ev.Stale(now) {
-			backlog.Add(&ev)
-			continue
-		}
-		keep = append(keep, kept{FollowedEvent{ev, []byte(l.body)}, f.position()})
+		f.waiting = append(f.waiting, w)
 	}
-	if backlog.Count > 0 {
-		ev := protocol.HookEvent{ID: uuid.NewString(), Type: protocol.HookEventsBacklog, Time: now.UTC(), Backlog: backlog}
-		ev.Summary = ev.Describe()
-		body, err := json.Marshal(ev)
-		if err != nil {
-			return err
-		}
-		if err := emit(FollowedEvent{ev, body}); err != nil {
-			return err
+	f.settle()
+	return len(lines) > 0, nil
+}
+
+// settle moves the cursor over the events at the front that were handed on.
+func (f *Follower) settle() {
+	for len(f.waiting) > 0 && f.waiting[0].done {
+		f.saved = f.waiting[0].after
+		delete(f.ahead, f.saved.ID)
+		f.waiting[0] = waitingEvent{}
+		f.waiting = f.waiting[1:]
+	}
+}
+
+// choose returns what to hand on next and which of waiting that is.
+func (f *Follower) choose(now time.Time) (FollowedEvent, []int, error) {
+	var old []int
+	next := -1
+	for i := range f.waiting {
+		w := &f.waiting[i]
+		switch {
+		case w.done:
+		case w.ev.Event.Stale(now):
+			old = append(old, i)
+		case w.ev.Event.Asks():
+			return w.ev, []int{i}, nil
+		case next < 0:
+			next = i
 		}
 	}
-	for _, k := range keep {
-		if err := emit(k.ev); err != nil {
-			return err
-		}
-		if err := f.write(k.cursor); err != nil {
-			return err
-		}
+	if len(old) == 0 {
+		return f.waiting[next].ev, []int{next}, nil
 	}
-	return f.save()
+	backlog := &protocol.HookBacklog{}
+	for _, i := range old {
+		backlog.Add(&f.waiting[i].ev.Event)
+	}
+	ev := protocol.HookEvent{ID: uuid.NewString(), Type: protocol.HookEventsBacklog, Time: now.UTC(), Backlog: backlog}
+	ev.Summary = ev.Describe()
+	body, err := json.Marshal(ev)
+	return FollowedEvent{ev, body}, old, err
 }
 
 func (f *Follower) position() followCursor {
@@ -237,7 +300,15 @@ func (f *Follower) position() followCursor {
 	return c
 }
 
-func (f *Follower) save() error { return f.write(f.position()) }
+func (f *Follower) save() error {
+	c := f.saved
+	for i := range f.waiting {
+		if f.waiting[i].done {
+			c.Ahead = append(c.Ahead, f.waiting[i].after.ID)
+		}
+	}
+	return f.write(c)
+}
 
 func (f *Follower) write(c followCursor) error {
 	b, err := json.Marshal(c)
