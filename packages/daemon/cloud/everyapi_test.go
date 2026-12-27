@@ -19,7 +19,11 @@ type account struct {
 	names   []string // by ID, from 1; "" is revoked
 	created []string
 	calls   []string
+	key     string // what "token key" prints; "" is a key made from the ID
 }
+
+// accountKey is a key as the gateway makes them: 48 letters and digits without a prefix.
+func accountKey(id string) string { return strings.Repeat("k", 48-len(id)) + id }
 
 func (a *account) run(_ context.Context, args ...string) (string, error) {
 	a.calls = append(a.calls, strings.Join(args[:2], " "))
@@ -39,7 +43,10 @@ func (a *account) run(_ context.Context, args ...string) (string, error) {
 		a.names = append(a.names, args[slices.Index(args, "--name")+1])
 		return "Token created\n", nil
 	case "token key":
-		return "sk-everyapi-" + args[2] + "\n", nil
+		if a.key != "" {
+			return a.key, nil
+		}
+		return accountKey(args[2]) + "\n", nil
 	case "token revoke":
 		id, _ := strconv.Atoi(args[2])
 		if args[3] != "-y" || a.names[id-1] == "" {
@@ -62,7 +69,7 @@ func TestEveryAPITokens(t *testing.T) {
 	}}
 	e := EveryAPI{Run: a.run, HTTP: &http.Client{Transport: fake}}
 	token, err := e.Issue(t.Context(), "kaji-node-1", testAddress, 2.5)
-	if err != nil || token != (Token{Key: "sk-everyapi-3", Gateway: "https://gateway.example"}) {
+	if err != nil || token != (Token{Key: accountKey("3"), Gateway: "https://gateway.example"}) {
 		t.Fatalf("token = %+v %v", token, err)
 	}
 	flag := func(name string) string { return a.created[slices.Index(a.created, name)+1] }
@@ -85,5 +92,31 @@ func TestEveryAPITokens(t *testing.T) {
 	}
 	if err := e.Revoke(t.Context(), "kaji-node-1"); err == nil {
 		t.Error("a list that cannot be read counts as revoked")
+	}
+}
+
+func TestEveryAPIKeyForms(t *testing.T) {
+	bare := accountKey("1")
+	for printed, want := range map[string]string{
+		bare + "\n":                  bare,
+		"sk-everyapi-" + bare + "\n": "sk-everyapi-" + bare,
+		"\n":                         "",
+		"null\n":                     "",
+		"drEk**********kkk1\n":       "",
+		"Token #1 has no key.\n":     "",
+		bare + "\n" + bare + "\n":    "",
+	} {
+		a := &account{key: printed}
+		fake := &fakeCloud{t: t, handle: func(string, *http.Request, string) (int, string) {
+			return 200, `{"data":{"quota_per_unit":500000}}`
+		}}
+		e := EveryAPI{Run: a.run, HTTP: &http.Client{Transport: fake}}
+		token, err := e.Issue(t.Context(), "kaji-node-1", testAddress, 1)
+		if token.Key != want || (err == nil) != (want != "") {
+			t.Errorf("%q gives the key %q, %v", printed, token.Key, err)
+		}
+		if err != nil && strings.TrimSpace(printed) != "" && strings.Contains(err.Error(), strings.TrimSpace(printed)) {
+			t.Errorf("the error repeats what was printed: %v", err)
+		}
 	}
 }

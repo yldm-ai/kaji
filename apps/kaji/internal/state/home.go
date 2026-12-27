@@ -84,9 +84,9 @@ func LandingNav(saved string) (NavSection, func(*AppState)) {
 	return nav, open
 }
 
-// defaultLanguage is the language preference of a client that has picked none: the system's on a phone, which has no wizard to ask in, and Simplified Chinese elsewhere.
+// defaultLanguage is the language preference of a client that has picked none: the system's on a phone and a tablet, which have no wizard to ask in, and Simplified Chinese elsewhere.
 func defaultLanguage(cx *core.Scope) string {
-	if cx.Env().Idiom() == core.IdiomPhone {
+	if idiom := cx.Env().Idiom(); idiom == core.IdiomPhone || idiom == core.IdiomTablet {
 		return ""
 	}
 	return "zh-Hans"
@@ -718,7 +718,6 @@ type HomeState struct {
 
 	dispatches         *core.Persisted[dispatchBook]
 	running            *core.Signal[map[string]bool]
-	uploading          *core.Signal[map[string]int]
 	interaction        uint64
 	directoryReady     bool
 	pendingNewTaskHost string
@@ -779,7 +778,6 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 	h := &HomeState{
 		app:            s,
 		dispatches:     core.NewPersisted(cx, "kaji.home.dispatch", dispatchBook{}, core.PersistOptions{}),
-		uploading:      core.NewSignalFunc(cx, map[string]int{}, nil),
 		running:        core.NewSignalFunc(cx, map[string]bool{}, nil),
 		project:        core.NewSignal(cx, ""),
 		pendingProject: core.NewSignal(cx, ""),

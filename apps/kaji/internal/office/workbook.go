@@ -2596,9 +2596,18 @@ func (b *workbook) set(sheet, cell, text string) error {
 	case len(text) > 1 && text[0] == '=':
 		return b.file.SetCellFormula(sheet, cell, text[1:])
 	case text[0] == '\'':
-		return b.file.SetCellStr(sheet, cell, text[1:])
+		return b.setText(sheet, cell, text[1:])
 	}
-	return b.file.SetCellValue(sheet, cell, b.value(sheet, cell, text))
+	value := b.value(sheet, cell, text)
+	if text, ok := value.(string); ok {
+		return b.setText(sheet, cell, text)
+	}
+	return b.file.SetCellValue(sheet, cell, value)
+}
+
+// setText puts text into a cell. excelize writes it to the file as it gets it, without escaping what reads as the code of a character.
+func (b *workbook) setText(sheet, cell, text string) error {
+	return b.file.SetCellStr(sheet, cell, escapeCellText(text))
 }
 
 // formulas returns every formula of a sheet by cell.

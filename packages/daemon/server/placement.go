@@ -25,7 +25,7 @@ import (
 var (
 	// placementWait is how long new work waits for a host with room.
 	placementWait = 30 * time.Second
-	// placementBusyWait takes its place while a host that can do the work only has a busy CPU, which passes by itself.
+	// placementBusyWait takes its place while a host that can do the work only has a busy CPU or no free slot, which passes by itself.
 	placementBusyWait = 5 * time.Minute
 	// placementCloudWait takes its place while a cloud node is on its way, which takes minutes to start.
 	placementCloudWait = 30 * time.Minute
@@ -446,7 +446,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 				r := hostReason(h, refused)
 				barred = barred || r == protocol.PlacementLabels || r == protocol.PlacementTaint
 				waits = waits || !lasting(r) && r != protocol.PlacementOff && r != protocol.PlacementOutdated
-				busy = busy || r == protocol.PlacementCPU
+				busy = busy || r == protocol.PlacementCPU || r == protocol.PlacementNoSlot
 				if h.ID == cloned && (lasting(r) || r == protocol.PlacementOff || r == protocol.PlacementOffline || r == protocol.PlacementNoAnswer) {
 					hasClone = false
 				}
@@ -527,7 +527,7 @@ func (d *Daemon) describeMove(ctx context.Context, req *protocol.CreateWorkspace
 		return false
 	}
 	want.RemoteURL = remote
-	want.BaseBranch = cmp.Or(req.BaseBranch, d.git.DefaultBranch(ctx, dir))
+	want.BaseBranch = cmp.Or(req.BaseBranch, d.git.BaseBranch(ctx, dir))
 	want.BaseCommit = d.git.WorktreeStartCommit(ctx, dir, want.BaseBranch)
 	return want.BaseCommit != ""
 }

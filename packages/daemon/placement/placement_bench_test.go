@@ -111,6 +111,7 @@ func TestGaugeInlineReservationSpillAndExpiry(t *testing.T) {
 	g.now = c.now
 	cfg := protocol.PlacementConfig{MaxSessions: 20}
 	r := idle()
+	r.Cores, r.MemoryTotal = 32, 128<<30
 
 	var ids []string
 	// Reserve 12 sessions (> 8 inline capacity) to verify inline -> map spill.

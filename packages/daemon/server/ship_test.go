@@ -203,7 +203,7 @@ func TestShipAndRestackDaemonFlows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(queued.Session.QueuedMessages) != 1 || queued.Session.Labels[protocol.LabelShip] != queued.Session.QueuedMessages[0].ID {
+	if len(queued.Session.QueuedMessages) != 1 || queued.Session.Labels[protocol.LabelShip] != queued.Session.QueuedMessages[0].ClientMessageID {
 		t.Fatalf("queued ship: labels %v, queue %+v", queued.Session.Labels, queued.Session.QueuedMessages)
 	}
 	if withdrawn, err := cl.RemoveQueuedMessage(ctx, ag.ID, queued.Session.QueuedMessages[0].ID); err != nil || withdrawn.Labels[protocol.LabelShip] != "" {

@@ -603,6 +603,23 @@ func unescapeCellText(b []byte) []byte {
 	return out
 }
 
+// escapeCellText is text for the file of a workbook, where unescapeCellText and Excel would read _xHHHH_ in it as a character.
+func escapeCellText(text string) string {
+	var out strings.Builder
+	from := 0
+	for i := 0; i+7 <= len(text); i++ {
+		if text[i] != '_' || text[i+1] != 'x' || text[i+6] != '_' {
+			continue
+		}
+		if _, err := strconv.ParseUint(text[i+2:i+6], 16, 16); err == nil {
+			out.WriteString(text[from:i])
+			out.WriteString("_x005F")
+			from = i
+		}
+	}
+	return out.String() + text[from:]
+}
+
 func equalFoldASCII(b []byte, s string) bool {
 	if len(b) != len(s) {
 		return false

@@ -64,3 +64,13 @@ func TestACPTerminalKillStopsShellPipeline(t *testing.T) {
 		}
 	}
 }
+
+// The agent's request for a command is answered on its own goroutine, so it can come after the end of the turn, when nothing would stop the command any more.
+func TestACPTerminalStartsNothingAfterTheTurn(t *testing.T) {
+	ts := newACPTerminals(t.TempDir(), nil)
+	ts.closeAll()
+	tid, err := ts.create("sleep 5", nil, "", 0, func(env []string) []string { return env })
+	if err == nil {
+		t.Fatalf("command %s started after the turn ended", tid)
+	}
+}
