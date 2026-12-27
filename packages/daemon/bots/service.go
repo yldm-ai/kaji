@@ -126,7 +126,7 @@ func NewService(deps Deps) *Service {
 			},
 			OnAttention: func(sig session.AttentionSignal) {
 				if sig.Reason == protocol.AttentionPermission && sig.Session.Labels[chatDueLabel] != "" {
-					go s.askInChat(sig.Session, true)
+					go s.askInChat(sig.Session.ID)
 				}
 			},
 			OnSessionUpdate: func(a protocol.SessionSnapshot) {
