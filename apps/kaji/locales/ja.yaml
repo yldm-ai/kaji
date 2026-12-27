@@ -7473,7 +7473,7 @@ stageReady:
 stageCover:
   message: "カバー"
 stageMissing:
-  message: "kaji-stage を含むデスクトップ版をインストールしてください。"
+  message: "動画を作るには、レンダラーが付属する Kaji Studio をインストールしてください。"
 kilnNew:
   message: "テンプレートから作成"
 kilnArcade:

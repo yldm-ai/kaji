@@ -7627,7 +7627,7 @@ stageReady:
 stageCover:
   message: "Video cover"
 stageMissing:
-  message: "Install the desktop edition with kaji-stage to render videos."
+  message: "Install Kaji Studio, which brings the renderer, to make videos."
 kilnNew:
   message: "Start from a template"
 kilnArcade:

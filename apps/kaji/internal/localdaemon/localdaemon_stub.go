@@ -64,5 +64,6 @@ func Running(homeDir string) string                 { return "" }
 func LocalCredential(homeDir, target string) string { return "" }
 func HasOwnHome() bool                              { return false }
 func PublishShown(h *Handle)                        {}
+func LinkStage(h *Handle) error                     { return nil }
 func Elsewhere(attached string) string              { return "" }
 func ServiceElsewhere(home string) bool             { return false }

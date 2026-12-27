@@ -13127,7 +13127,7 @@ Export MP4 with Stage
 Show MP4 in folder
 NSGo Stage · Video cover
 Video cover
-Install the desktop edition with kaji-stage to render videos.
+Install Kaji Studio, which brings the renderer, to make videos.
 Start from a template
 Orbit arcade
 Character
@@ -17309,7 +17309,7 @@ Stage で MP4 書き出し
 MP4 をフォルダで表示
 NSGo Stage · カバー
 カバー
-kaji-stage を含むデスクトップ版をインストールしてください。
+動画を作るには、レンダラーが付属する Kaji Studio をインストールしてください。
 テンプレートから作成
 Orbit アーケード
 キャラクター
@@ -21491,7 +21491,7 @@ Stage 导出 MP4
 在文件夹中查看 MP4
 NSGo Stage · 影片封面
 影片封面
-未找到渲染器，请安装包含 kaji-stage 的桌面版。
+要生成视频，请安装自带渲染器的 Kaji Studio。
 从模板新建
 星环街机
 角色
@@ -77091,7 +77091,7 @@ func StageCover(cx *core.Scope) string { return textFor(cx, textStageCover) }
 // StageCover is the package's StageCover in the language of msgs.
 func (msgs Messages) StageCover() string { return msgs.text(textStageCover) }
 
-// StageMissing says "Install the desktop edition with kaji-stage to render videos."
+// StageMissing says "Install Kaji Studio, which brings the renderer, to make videos."
 // in the language the app shows under cx.
 func StageMissing(cx *core.Scope) string { return textFor(cx, textStageMissing) }
 

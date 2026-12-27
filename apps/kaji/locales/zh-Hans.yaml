@@ -7473,7 +7473,7 @@ stageReady:
 stageCover:
   message: "影片封面"
 stageMissing:
-  message: "未找到渲染器，请安装包含 kaji-stage 的桌面版。"
+  message: "要生成视频，请安装自带渲染器的 Kaji Studio。"
 kilnNew:
   message: "从模板新建"
 kilnArcade:

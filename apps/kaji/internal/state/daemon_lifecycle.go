@@ -128,6 +128,11 @@ func (s *AppState) launchLocalDaemon(resolveEnv bool) (string, error) {
 		return "", err
 	}
 	ld.SetKeepRunning(keep)
+	if s.opts.StudioApp {
+		if err := localdaemon.LinkStage(ld); err != nil {
+			slog.Warn("the daemon cannot render films", "error", err)
+		}
+	}
 	if s.opts.LocalHomeDir == "" {
 		localdaemon.PublishShown(ld)
 	}
