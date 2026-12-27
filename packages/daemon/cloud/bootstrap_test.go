@@ -3,6 +3,7 @@
 package cloud
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -132,6 +133,34 @@ func TestPrepareForAnotherProject(t *testing.T) {
 		}
 		if err := m.Prepare(t.Context(), "other", testRepo, nil); err != nil {
 			t.Fatal(err)
+		}
+	})
+}
+
+// TestDestroyWaitsForAKeyBeingAdded: the account behind the deploy keys keeps every key that nobody removes, long after the node is gone.
+func TestDestroyWaitsForAKeyBeingAdded(t *testing.T) {
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		n := order(t, m, protocol.CloudNodeSpec{Image: "base"}, "")
+		pass(time.Minute)
+		onlyNode(t, m, protocol.CloudNodeReady)
+		w.addingKey = func(ctx context.Context) {
+			select {
+			case <-ctx.Done():
+			case <-time.After(30 * time.Second):
+			}
+		}
+		done := make(chan error, 1)
+		go func() { done <- m.Prepare(t.Context(), n.HostID, testRepo, func(string) {}) }()
+		pass(time.Second)
+		if err := m.Destroy(t.Context(), protocol.CloudDestroyRequest{NodeID: n.ID, Force: true}); err != nil {
+			t.Fatal(err)
+		}
+		pass(time.Hour)
+		if err := <-done; err == nil {
+			t.Error("the node was prepared although it was being destroyed")
+		}
+		if len(nodesOf(t, m)) != 0 || len(w.machines) != 0 || len(w.deployKeys) != 0 {
+			t.Fatalf("nodes = %v, machines = %v, deploy keys = %v", nodesOf(t, m), w.machines, w.deployKeys)
 		}
 	})
 }
