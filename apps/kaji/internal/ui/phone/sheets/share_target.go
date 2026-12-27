@@ -18,20 +18,8 @@ import (
 // shareSheetSessions is how many matching sessions the share sheet lists on a phone, which leaves the message and the send button in sight.
 const shareSheetSessions = 5
 
-// ShareForm is what the share dialog and its phone sheet share.
-type ShareForm struct {
-	Text, Target, Query, Session, Workspace, Provider *core.Signal[string]
-
-	Files              func() []state.OutboxFile
-	RemoveFile         func(path string)
-	Hosts              func() []ui.Option[string]
-	Switching, CanSend func() bool
-	EffectiveWorkspace func() string
-	Send, Discard      func()
-}
-
 // ShareTargetSheet is shareTargetDialog on a phone. A swipe does not close it, so that a share is never dropped by accident.
-func ShareTargetSheet(cx *core.Scope, app *state.AppState, f ShareForm) core.Node {
+func ShareTargetSheet(cx *core.Scope, app *state.AppState, f formdata.ShareForm) core.Node {
 	sh, colors := app.Shares, phone.ColorsOf(cx)
 	label := func(target string) string {
 		if target == formdata.ShareTargetNew {

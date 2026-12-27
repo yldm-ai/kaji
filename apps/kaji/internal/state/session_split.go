@@ -106,9 +106,9 @@ func (s *AppState) Session(id string) *protocol.SessionSnapshot {
 	return nil
 }
 
-// SessionSplitVisible reports whether a session shows in the split pane now; compact windows keep a remembered split but do not show it (tracked).
+// SessionSplitVisible reports whether a session shows in the split pane now; the phone keeps a remembered split but does not show it (tracked).
 func (s *AppState) SessionSplitVisible() bool {
-	return !s.CompactLayout.Get() && s.SplitPane.Get() == PaneSessionChat && s.SplitSessionID.Get() != ""
+	return !s.SinglePane.Get() && s.SplitPane.Get() == PaneSessionChat && s.SplitSessionID.Get() != ""
 }
 
 // CanOpenSessionSplit reports whether sessionID can open in the split beside the session on screen (tracked).
@@ -116,13 +116,13 @@ func (s *AppState) CanOpenSessionSplit(sessionID string) bool {
 	return sessionID != "" && sessionID != s.SelectedSessionID.Get() && splitCandidate(s.Session(sessionID))
 }
 
-// OpenSessionSplit shows sessionID in the split pane beside the selected session, replacing a side chat there. A compact window has no split, so it opens the session instead.
+// OpenSessionSplit shows sessionID in the split pane beside the selected session, replacing a side chat there. The phone has no split, so it opens the session instead.
 func (s *AppState) OpenSessionSplit(sessionID string) {
 	a := s.sessionUntracked(sessionID)
 	if !splitCandidate(a) {
 		return
 	}
-	if s.CompactLayout.GetUntracked() || s.SelectedWorkspaceID.GetUntracked() == "" {
+	if s.SinglePane.GetUntracked() || s.SelectedWorkspaceID.GetUntracked() == "" {
 		s.OpenSession(sessionID)
 		return
 	}
@@ -214,9 +214,9 @@ func (s *AppState) CloseSplit() bool {
 	return true
 }
 
-// SplitOpen reports whether the split pane shows beside the main view now; compact windows keep a remembered split but do not show it (tracked).
+// SplitOpen reports whether the split pane shows beside the main view now; the phone keeps a remembered split but does not show it (tracked).
 func (s *AppState) SplitOpen() bool {
-	return !s.CompactLayout.Get() && s.ActiveNav.Get() == NavWorkspace && s.SelectedWorkspaceID.Get() != "" && s.SplitPane.Get() != ""
+	return !s.SinglePane.Get() && s.ActiveNav.Get() == NavWorkspace && s.SelectedWorkspaceID.Get() != "" && s.SplitPane.Get() != ""
 }
 
 // SwapSessionSplit exchanges the sessions of the main view and the split. A split session of another workspace takes the main view with its workspace, and the session it replaced opens beside it there.

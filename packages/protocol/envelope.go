@@ -88,7 +88,9 @@ type ServerFeatures struct {
 	ScheduleOnce bool `json:"scheduleOnce,omitempty"`
 	Plugins      bool `json:"plugins"`
 	Voice        bool `json:"voice"`
-	MCPTools     bool `json:"mcpTools"`
+	// VoiceCall means the daemon serves SpeechSiteCall and follows SendSessionMessageRequest.Spoken.
+	VoiceCall bool `json:"voiceCall,omitempty"`
+	MCPTools  bool `json:"mcpTools"`
 	// Timeline sync: selective session_stream delivery, cursor freshness checks, and whole-turn tail/before pages.
 	SelectiveSessionTimeline bool `json:"selectiveSessionTimeline,omitempty"`
 	TimelineFreshnessCheck   bool `json:"timelineFreshnessCheck,omitempty"`
@@ -135,6 +137,8 @@ type ServerFeatures struct {
 	RemoteDesktopFit bool `json:"remoteDesktopFit,omitempty"`
 	// ProjectIcons advertises project.icon.request.
 	ProjectIcons bool `json:"projectIcons,omitempty"`
+	// ProjectSetupSuggest advertises project.setup.suggest.request.
+	ProjectSetupSuggest bool `json:"projectSetupSuggest,omitempty"`
 	// Kiln advertises the kiln.* 3D build, stage movie export, and GLB read RPCs.
 	Kiln bool `json:"kiln,omitempty"`
 	// GoogleWork advertises the googlework.* OAuth and Google Workspace RPCs.
@@ -157,6 +161,8 @@ type ServerFeatures struct {
 	BoardIssues bool `json:"boardIssues,omitempty"`
 	// Loops advertises the schedule.loop.* requests and schedules that end on a condition (Schedule.Until).
 	Loops bool `json:"loops,omitempty"`
+	// ScheduleProfile means the new sessions of a schedule can start from a session profile (Schedule.ProfileID).
+	ScheduleProfile bool `json:"scheduleProfile,omitempty"`
 	// SessionBrief advertises session.brief.request.
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// StoredRules advertises the rule.* requests: the daemon keeps the rules and gives them to every session it starts.
@@ -177,6 +183,8 @@ type ServerFeatures struct {
 	IdempotentSteer bool `json:"idempotentSteer,omitempty"`
 	// FileQuotes means the daemon gives the session the text of an AttachmentFileQuote.
 	FileQuotes bool `json:"fileQuotes,omitempty"`
+	// WorkspaceFolders means workspace.folders.set.request gives a workspace further folders.
+	WorkspaceFolders bool `json:"workspaceFolders,omitempty"`
 	// TerminalQuotes means the daemon gives the session the text of an AttachmentTerminalQuote.
 	TerminalQuotes bool `json:"terminalQuotes,omitempty"`
 	// ImprovePrompts advertises session.metadata.improve_prompt.request.
@@ -191,6 +199,8 @@ type ServerFeatures struct {
 	McpDirectory bool `json:"mcpDirectory,omitempty"`
 	// FleetSync advertises hub.fleet.sync.request.
 	FleetSync bool `json:"fleetSync,omitempty"`
+	// NodeCredentials advertises node.credentials.prepare.request.
+	NodeCredentials bool `json:"nodeCredentials,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.

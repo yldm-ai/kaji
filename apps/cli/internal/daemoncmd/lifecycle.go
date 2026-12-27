@@ -249,6 +249,9 @@ func NewDaemonStatusCmd() *cobra.Command {
 				if line := gcLine(st["gc"]); line != "" {
 					fmt.Println("Cleanup:  " + line)
 				}
+				for _, k := range gcStatus(st["gc"]).MergedKept {
+					fmt.Printf("Kept:     %s although %s is merged: %s\n", k.Path, k.PullRequest, k.Why())
+				}
 				if pages, ok := out["pages"].(*protocol.ControlPages); ok {
 					if pages.Error != "" {
 						fmt.Printf("Pages:    not open on %s (%s)\n", pages.Listen, pages.Error)
@@ -273,13 +276,21 @@ func NewDaemonStatusCmd() *cobra.Command {
 	}
 }
 
+// gcStatus reads the gc field of a daemon status, which an older daemon does not have.
+func gcStatus(raw any) protocol.GCStatus {
+	var st protocol.GCStatus
+	if data, err := json.Marshal(raw); err == nil {
+		_ = json.Unmarshal(data, &st)
+	}
+	return st
+}
+
 // gcLine sums up the garbage collection of a daemon status reply; "" from a daemon without it.
 func gcLine(raw any) string {
-	data, err := json.Marshal(raw)
-	var st *protocol.GCStatus
-	if err != nil || json.Unmarshal(data, &st) != nil || st == nil {
+	if raw == nil {
 		return ""
 	}
+	st := gcStatus(raw)
 	at := func(t time.Time) string { return t.Local().Format("2006-01-02 15:04") }
 	parts := []string{"nothing freed yet"}
 	if last := st.LastFreed; last != nil {
@@ -730,16 +741,32 @@ func newDaemonConfigCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if config.IsSensitiveKey(path) && ok {
+			hasDefault := false
+			if !ok {
+				if value, hasDefault, err = mgr.DefaultConfigValue(path); err != nil {
+					return err
+				}
+			}
+			if config.IsSensitiveKey(path) && (ok || hasDefault) {
 				value = "[redacted]"
 			} else {
 				value = config.RedactConfigValue(value)
 			}
 			res := map[string]any{"path": path, "set": ok, "value": value}
+			if !ok {
+				res["value"] = nil
+				if hasDefault {
+					res["default"] = value
+				}
+			}
 			cmdutil.PrintOutput(res, func() {
-				if !ok {
+				switch {
+				case !ok && !hasDefault:
 					fmt.Printf("%s is not set\n", path)
 					return
+				case !ok:
+					// Apart from the value, so that a script reads the same as from a value that is set.
+					fmt.Fprintf(os.Stderr, "%s is not set, so the default applies:\n", path)
 				}
 				switch value.(type) {
 				case map[string]any, []any:

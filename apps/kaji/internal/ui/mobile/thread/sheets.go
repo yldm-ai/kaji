@@ -51,7 +51,12 @@ func (t *phoneThread) actions(cx *core.Scope, row protocol.TimelineRow) []phone.
 		action("message-select", lucide.TextCursorInput, locales.PhThreadSelectText, func() { t.selecting.show(row) }),
 	}
 	if item.Type == protocol.TimelineUserMessage {
-		return append(rows, action("message-copy-prompt-link", lucide.Link, locales.ComposerCopyPromptLink, func() {
+		return append(rows, action("message-edit", lucide.Pencil, locales.MessageEdit, func() {
+			app.Chat.EditMessage(id, row)
+			app.Shell.FocusComposer.Set(true)
+		}), action("message-resend", lucide.RotateCw, locales.MessageResend, func() {
+			app.ResendMessage(state.MessageResend{SessionID: id, Seq: row.Sequence, Text: state.SentText(row), Attachments: item.Attachments})
+		}), action("message-copy-prompt-link", lucide.Link, locales.ComposerCopyPromptLink, func() {
 			cx.SetClipboard(app.MessagePromptLink(id, item.Text))
 			app.NotifyInfo(locales.ComposerPromptLinkCopied(cx))
 		}))
@@ -110,7 +115,9 @@ func (t *phoneThread) sheets(cx *core.Scope) core.Node {
 			}
 			return core.Group{
 				phone.Actions(cx, mode("conversation", lucide.MessagesSquare, locales.RewindModeConversation), mode("files", lucide.Files, locales.RewindModeFiles), mode("both", lucide.RotateCcw, locales.RewindModeBoth)),
-				core.Show{When: func() bool { return app.Rewind.Result.Get() != nil }, Then: func(cx *core.Scope) core.Node { return phone.Pad(0, workspace.RewindFiles(cx, app)) }},
+				core.Show{When: func() bool { return app.Rewind.Result.Get() != nil }, Then: func(cx *core.Scope) core.Node {
+					return phone.Pad(0, workspace.RewindFiles(cx, app, phone.SummarySize(cx)))
+				}},
 			}
 		})}},
 		phoneConfirm(cx, "thread-fork", t.forking.open, locales.PhThreadForkAsk, locales.PhThreadForkHere, func() {

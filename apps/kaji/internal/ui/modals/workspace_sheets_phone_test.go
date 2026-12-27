@@ -12,7 +12,9 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
+	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -23,9 +25,10 @@ func startSheets(t *testing.T, url string, size core.Size, scale float32) (*nsgo
 	t.Helper()
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		cx.SetTheme(theme.PhoneTheme(""))
+		sheetViews.Provide(cx, sheetui.New())
+		cx.SetTheme(palette.PhoneTheme(""))
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: url, SkipFirstRun: true})
-		st.CompactLayout.Set(true)
+		navigation.Mount(st)
 		return core.View{Style: phone.Fill, Children: []core.Node{
 			workspaceRenameDialog(cx, st), labelManagerDialog(cx, st), snoozeCustomDialog(cx, st), archiveConfirmDialog(cx, st), bulkArchiveDialog(cx, st), dirtyCloseDialog(cx, st), resourceEndDialog(cx, st), titleRegenerateDialog(cx, st), sessionMoveDialog(cx, st), workspaceMirrorDialog(cx, st),
 		}}

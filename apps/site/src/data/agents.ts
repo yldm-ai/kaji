@@ -99,6 +99,17 @@ export const BUILT_IN_AGENTS: BuiltInAgent[] = [
     importSessions: true,
     rewind: "reseeded",
   },
+  {
+    id: "kaji",
+    name: "Kaji",
+    mark: "kaji",
+    approvals: "full",
+    kajiTools: true,
+    steer: true,
+    importSessions: false,
+    rewind: "reseeded",
+    note: "kaji",
+  },
 ];
 
 export interface OptionalAgent {

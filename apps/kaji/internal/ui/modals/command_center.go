@@ -459,7 +459,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			}
 		case id == "tab:copy-path":
 			if ws := app.SelectedWorkspace(); ws != nil {
-				p := filepath.Join(ws.Cwd, filepath.FromSlash(app.OpenFilePath.GetUntracked()))
+				p := state.FullPath(*ws, app.OpenFilePath.GetUntracked())
 				cx.SetClipboard(p)
 				app.NotifyInfo(locales.ShellCopied(cx, p))
 			}
@@ -468,6 +468,8 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			app.ExplorerOpen.Set(true)
 		case id == "session-move":
 			app.SessionMove.Open(app.SelectedSessionID.GetUntracked(), "", "")
+		case id == "session-loop":
+			app.AskLoop(app.SelectedSessionID.GetUntracked())
 		case id == "session-side-chat":
 			app.AskInSideChat()
 		case id == "session-fork":
@@ -552,7 +554,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		return wasNarrowed
 	})
 	ref := &base.CommandRef{}
-	tabs := core.Show{When: func() bool { return !narrowed.Get() && !app.CompactLayout.Get() }, Then: func(cx *core.Scope) core.Node {
+	tabs := core.Show{When: func() bool { return !narrowed.Get() && !app.SinglePane.Get() }, Then: func(cx *core.Scope) core.Node {
 		return searchTabs(cx, app, func() paletteScope { return scope.Get().Scope }, func(next paletteScope) {
 			raw := query.GetUntracked()
 			if pq := parsePaletteQuery(raw); pq.Scope != scopeAll && pq.Scope != next {
@@ -885,6 +887,7 @@ var (
 	kwNavBots         = []string{"bot", "orca"}
 	kwRepoPane        = []string{"git", "rebase", "bisect", "blame"}
 	kwDeployPane      = []string{"release", "rollback", "kubernetes", "docker", "fly", "railway", "argo cd"}
+	kwSessionLoop     = []string{"loop", "repeat", "schedule", "again"}
 	kwSessionMove     = []string{"move", "copy", "host", "another machine"}
 	kwSessionFork     = []string{"fork session", "fork session"}
 	kwSessionFiles    = []string{"changed files", "written files", "output"}
@@ -1145,6 +1148,9 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 	// Panes
 	panes := locales.ShellGroupPanes(cx)
 	for _, k := range shellkit.WorkspacePanes {
+		if !app.HasPane(k) {
+			continue
+		}
 		icon, label := shellkit.PaneIconAndLabel(cx, k)
 		out = append(out, base.CommandItem{ID: paneItemIDs[k], Label: label, Group: panes, Icon: icon})
 	}
@@ -1594,7 +1600,7 @@ func verbItems(cx *core.Scope, app *state.AppState, needsUser bool) []base.Comma
 		running = a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing
 	}
 	ship := false
-	if inWorkspace && !app.CompactLayout.Get() {
+	if inWorkspace && !app.SinglePane.Get() {
 		primary, _ := app.Ship.Action()
 		ship = primary.Kind != state.ShipNone && !primary.Disabled() && !primary.AboutSession()
 	}
@@ -2056,6 +2062,9 @@ func appendSessionControlItems(cx *core.Scope, app *state.AppState, out []base.C
 	}
 	if app.SessionFiles.Available() {
 		out = append(out, base.CommandItem{ID: "session-files", Label: locales.SessionFilesTitle(cx), Keywords: kwSessionFiles, Group: group, Icon: lucide.Files()})
+	}
+	if app.HasLoops() {
+		out = append(out, base.CommandItem{ID: "session-loop", Label: locales.LoopTitle(cx), Keywords: kwSessionLoop, Group: group, Icon: lucide.Repeat()})
 	}
 	// The chat header's ⋯ (session_menu.go)
 	out = append(out,

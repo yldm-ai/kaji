@@ -54,6 +54,9 @@ type RuntimeTools struct {
 	Enabled func(providerID string, sessionOptIn bool) bool
 	// AskTimeout returns how long an ask_parent question waits for a reply; nil or a non-positive duration waits indefinitely.
 	AskTimeout func() time.Duration
+	// Reads reports which of the daemon's own tools only read, and ApprovesLowRisk whether auto_approve is on; without them nothing is approved by policy.
+	Reads           func(tool string) bool
+	ApprovesLowRisk func() bool
 }
 
 // DeliveryReceipt describes what happened to a message delivered to a session.
@@ -352,6 +355,20 @@ func (m *Manager) SetWorktreeEnv(fn func(workspaceID string) map[string]string) 
 	m.worktreeEnv.Store(&fn)
 }
 
+// SetWorkspaceFolders installs what tells sessions of the further folders of their workspace.
+func (m *Manager) SetWorkspaceFolders(fn func(workspaceID string) []string) {
+	m.workspaceFolders.Store(&fn)
+}
+
+// foldersOf are the further folders of a session's workspace that its provider is to work in.
+func (m *Manager) foldersOf(snap protocol.SessionSnapshot) []string {
+	fn := m.workspaceFolders.Load()
+	if fn == nil || snap.WorkspaceID == "" {
+		return nil
+	}
+	return (*fn)(snap.WorkspaceID)
+}
+
 // withWorktreeEnv layers the session's configured environment over that of its worktree, as a workspace's own variables do for its scripts.
 func (m *Manager) withWorktreeEnv(workspaceID string, configured map[string]string) map[string]string {
 	fn := m.worktreeEnv.Load()
@@ -549,6 +566,7 @@ func (m *Manager) interruptWith(req protocol.SendSessionMessageRequest, messageI
 		Source:          src,
 		// A message that interrupts the turn keeps its own stall limit.
 		TurnStallMinutes: req.TurnStallMinutes,
+		Spoken:           req.Spoken,
 	}
 	la.snap.QueuedMessages = append([]protocol.QueuedMessage{msg}, la.snap.QueuedMessages...)
 	la.dispatchAfterCancel = true
@@ -617,6 +635,8 @@ func daemonSourceAttr(src *protocol.SessionMessageSource) string {
 		return "lock"
 	case protocol.SessionMessageKindChecks:
 		return "change-request"
+	case protocol.SessionMessageKindPolicy:
+		return "policy"
 	}
 	return ""
 }

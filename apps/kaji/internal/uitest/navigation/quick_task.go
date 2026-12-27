@@ -49,6 +49,7 @@ func QuickTask(t *testing.T) {
 	app.WaitFor("id:home-dispatch-input", 5*time.Second)
 	app.Type("id:home-dispatch", "hello from")
 	panel := quickTaskSurface(t, app)
+	name := "Quick task"
 	press := func() {
 		t.Helper()
 		if fixture.Headless() {
@@ -58,8 +59,8 @@ func QuickTask(t *testing.T) {
 		// Only the operating system presses such a key on a target; the command palette runs the same action.
 		app.Key("mod+k")
 		app.WaitFor("id:command-center-palette", 3*time.Second)
-		app.Type("id:command-center-palette >> role:textbox", "Quick task")
-		app.Press("id:command-center-palette >> role:option >> text:Quick task")
+		app.Type("id:command-center-palette >> role:textbox", name)
+		app.Press("id:command-center-palette >> role:option >> text:" + name)
 	}
 	if panelShows(panel) {
 		t.Fatal("the panel shows before anyone asked for it")
@@ -133,11 +134,13 @@ func QuickTask(t *testing.T) {
 	// The composer in the panel and the one on Home follow the app's language after they were built.
 	app.Press("id:settings-language-select")
 	app.Press("id:settings-language-select-3")
+	name = "クイックタスク"
 	press()
 	panel.WaitFor("id:home-dispatch >> role:button >> text:ディスパッチ", 3*time.Second)
 	press()
 	app.Press("id:settings-language-select")
 	app.Press("id:settings-language-select-1")
+	name = "Quick task"
 	press()
 	panel.WaitFor("id:home-dispatch >> role:button >> text:Dispatch", 3*time.Second)
 }

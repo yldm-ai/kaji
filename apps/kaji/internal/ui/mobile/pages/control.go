@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/office"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -16,7 +18,9 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	orderui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/orders"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
@@ -40,7 +44,7 @@ const (
 // NewPhoneStudio reads the active host's company for the lifetime of cx.
 func NewPhoneStudio(cx *core.Scope, app *state.AppState) *orderui.PhoneStudio {
 	s := &orderui.PhoneStudio{}
-	screens.StudioGame(cx, app, s, nil)
+	office.StudioGame(cx, app, s.Views(cx, app), nil)
 	return s
 }
 
@@ -378,16 +382,16 @@ func (c *controlPage) release() {
 // watchTab scrolls to the top when the tab is chosen while it shows.
 func (c *controlPage) watchTab() {
 	sh := c.app.Shell
-	var tab state.MobileTab
-	var top state.PhoneRoute
+	var tab navigation.MobileTab
+	var top navigation.PhoneRoute
 	var turned time.Time
 	c.cx.Effect(func() {
-		t, r, now := sh.MobileTab(), sh.PhoneTop(), c.cx.Now()
+		t, r, now := navigation.Of(sh).MobileTab(), navigation.Of(sh).PhoneTop(), c.cx.Now()
 		if t != tab || !r.Same(top) {
 			tab, top, turned = t, r, now
 			return
 		}
-		if t == state.MobileTabControl && r.Page == "" && now.Sub(turned) > controlTurn {
+		if t == navigation.MobileTabControl && r.Page == "" && now.Sub(turned) > controlTurn {
 			c.cx.Untrack(func() { c.scroll.ScrollTo(core.Point{}, !ui.ReduceMotion(c.cx)) })
 		}
 	})
@@ -466,7 +470,7 @@ func (c *controlPage) bell(cx *core.Scope) core.Node {
 			return c.colors.Waiting()
 		}
 		return c.colors.Text()
-	}, OnPress: func() { c.app.Shell.OpenPhoneDetail(state.PhoneNotifications, "") }}
+	}, OnPress: func() { navigation.Of(c.app.Shell).OpenPhoneDetail(navigation.PhoneNotifications, "") }}
 }
 
 func (c *controlPage) chips(cx *core.Scope) core.Node {
@@ -578,7 +582,7 @@ func (c *controlPage) near() []phone.StripItem {
 		staff := slices.DeleteFunc(slices.Clone(studio.Staff.Get()), func(p protocol.StudioEmployee) bool { return p.OffDuty })
 		slices.SortStableFunc(staff, func(a, b protocol.StudioEmployee) int { return cmp.Compare(busy[a.ID], busy[b.ID]) })
 		for _, p := range staff {
-			out = append(out, phone.StripItem{ID: "staff-" + p.ID, Name: cmp.Or(p.Name, p.ID), Face: phone.Face(p)})
+			out = append(out, phone.StripItem{ID: "staff-" + p.ID, Name: cmp.Or(p.Name, p.ID), Face: portraits.Face(p)})
 		}
 	}
 	var sessions []phone.StripItem
@@ -592,13 +596,13 @@ func (c *controlPage) near() []phone.StripItem {
 
 func (c *controlPage) strip(cx *core.Scope) core.Node {
 	return phone.Strip{TestID: "control-strip", Items: func() []phone.StripItem { return c.view().Near }, OnPress: func(id string) {
-		to := state.ComposeTarget{}
+		to := navigation.ComposeTarget{}
 		if staff, ok := strings.CutPrefix(id, "staff-"); ok {
 			to.Staff = staff
 		} else {
 			to.Provider = strings.TrimPrefix(id, "provider-")
 		}
-		c.app.Shell.OpenCompose(to)
+		navigation.Of(c.app.Shell).OpenCompose(to)
 	}}
 }
 

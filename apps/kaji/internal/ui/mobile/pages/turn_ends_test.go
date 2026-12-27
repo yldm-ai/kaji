@@ -6,10 +6,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/office"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	deskscreens "github.com/yldm-ai/kaji/apps/kaji/internal/ui/desktop/screens"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -50,7 +53,7 @@ func TestBotPageSaysThatItsTurnWasCutShort(t *testing.T) {
 				if !c.phone {
 					return deskscreens.BotHomeTab(cx, s)
 				}
-				s.CompactLayout.Set(true)
+				navigation.Mount(s)
 				return botPhoneHome(cx, s, func() protocol.Bot { return bot }, screens.BotsConfirms{NewChat: core.NewSignal(cx, false)})
 			}, nsgotest.Size(700, 900), nsgotest.Environment(core.Environment{Locale: c.locale}))
 			app.WaitFor("id:bot-home-messages >> text:"+c.want+" >> nth=0", 3*time.Second)
@@ -76,7 +79,7 @@ func TestCutTurnIsExplainedInTheUsersLanguage(t *testing.T) {
 					t.Errorf("the row on Control says %q, want %q", got, want)
 				}
 			}
-			if got := screens.ControlWaitText(cx, lastError); got != want {
+			if got := office.ControlWaitText(cx, lastError); got != want {
 				t.Errorf("the Studio control room says %q, want %q", got, want)
 			}
 			contact := workContact{workTeam: workTeam{app: s}, row: func() state.ControlRow {

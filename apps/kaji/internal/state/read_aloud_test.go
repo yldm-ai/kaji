@@ -93,11 +93,56 @@ func TestReadAloudOnTheDevice(t *testing.T) {
 func TestReadAloudInTheVoiceTheUserSetUp(t *testing.T) {
 	app, s, d := startSurfaceApp(t)
 	app.SetEnvironment(core.Environment{Speak: true, Locale: "en", Idiom: core.IdiomDesktop})
-	s.SpeechStatus.Set(protocol.SpeechStatus{TTSProvider: hostSpeechProvider})
+	s.SpeechStatus.Set(protocol.SpeechStatus{TTSProvider: hostSpeechProvider, ReadAloud: &protocol.SpeechSiteStatus{TTSProvider: hostSpeechProvider}})
 	// This host answers without sound, so the reading goes through the parts at once.
 	s.ToggleReadAloud("reply", "First. Second.")
 	app.WaitUntil(5*time.Second, func() bool { return s.ReadingAloud.GetUntracked() == "" })
 	if n := d.times(protocol.MsgSpeechSynthesizeReq); n != 2 || len(app.Spoken) != 0 {
 		t.Errorf("the service made %d parts and the device said %d", n, len(app.Spoken))
+	}
+}
+
+// The host's voice service can be there by a key that is meant for something else.
+func TestSpeakingAsksNoServiceThatNobodySetUp(t *testing.T) {
+	for name, st := range map[string]protocol.SpeechStatus{
+		"a host with a key alone": {TTSProvider: hostSpeechProvider, ReadAloud: &protocol.SpeechSiteStatus{TTSProvider: "macos-say"}},
+		"an older host":           {TTSProvider: hostSpeechProvider},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app, s, d := startSurfaceApp(t)
+			app.SetEnvironment(core.Environment{Speak: true, Locale: "en", Idiom: core.IdiomDesktop})
+			s.SpeechStatus.Set(st)
+			for _, speak := range []func(){
+				func() { s.ToggleReadAloud("reply", "First.") },
+				func() { s.SpeakText("First.") },
+			} {
+				speak()
+				app.Settle()
+				if u := app.Speaking(); u == nil || u.Text != "First." {
+					t.Fatalf("the device says %+v", u)
+				}
+				app.FinishSpeaking("")
+			}
+			if n := d.times(protocol.MsgSpeechSynthesizeReq); n != 0 {
+				t.Errorf("the text left the device %d times", n)
+			}
+		})
+	}
+}
+
+func TestReadingEngine(t *testing.T) {
+	for _, c := range []struct {
+		st           protocol.SpeechStatus
+		engine, site string
+	}{
+		{protocol.SpeechStatus{}, "", ""},
+		{protocol.SpeechStatus{TTSProvider: "openai"}, "", ""},
+		{protocol.SpeechStatus{TTSProvider: "espeak"}, "espeak", protocol.SpeechSiteVoiceMode},
+		{protocol.SpeechStatus{TTSProvider: "openai", ReadAloud: &protocol.SpeechSiteStatus{}}, "", protocol.SpeechSiteReadAloud},
+		{protocol.SpeechStatus{ReadAloud: &protocol.SpeechSiteStatus{TTSProvider: "openai"}}, "openai", protocol.SpeechSiteReadAloud},
+	} {
+		if engine, site := readingEngine(c.st); engine != c.engine || site != c.site {
+			t.Errorf("readingEngine(%+v) = %q, %q, want %q, %q", c.st, engine, site, c.engine, c.site)
+		}
 	}
 }

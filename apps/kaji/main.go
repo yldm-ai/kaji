@@ -10,11 +10,10 @@ import (
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
-	"github.com/nsgo-dev/nsgo/widget"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localbuild"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
+	ade "github.com/yldm-ai/kaji/apps/kaji/internal/ui/desktop"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uiserver"
 	_ "github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
@@ -25,7 +24,7 @@ import (
 var projectConfig []byte
 
 func Root(cx *core.Scope) core.Node {
-	opts := state.BootOptions{LaunchStudio: os.Getenv("KAJI_LAUNCH_STUDIO") == "1", DaemonURL: os.Getenv("KAJI_DAEMON_URL"), AutoStartLocal: true, LocalRevision: developmentRevision}
+	opts := state.BootOptions{DaemonURL: os.Getenv("KAJI_DAEMON_URL"), AutoStartLocal: true, LocalRevision: developmentRevision}
 	if !core.App().Development && developmentRevision == "" {
 		opts.BackendKey, _ = backendrelease.Key(projectConfig)
 	}
@@ -45,7 +44,7 @@ func Root(cx *core.Scope) core.Node {
 			opts.SkipFirstRun = true
 		}
 	}
-	return shell.RootWithOptions(cx, opts)
+	return ade.RootWithOptions(cx, opts)
 }
 
 var developmentRevision string
@@ -62,9 +61,7 @@ func main() {
 	if localbuild.Forward() {
 		return
 	}
-	// A press can start the app without its window, so this is set before Run.
-	widget.OnAction(state.HandleLivePress)
-	nsgo.Run(appMain(Root), nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.WindowTitleBar(core.TitleBarHidden, 0), nsgo.LaunchFiles(launchProjectPaths))
+	nsgo.Run(appMain(Root), nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.WindowTitleBar(core.TitleBarHidden, 0), nsgo.WindowConstraints(ade.WindowLimits), nsgo.LaunchFiles(launchProjectPaths))
 }
 
 // The saved regular frame is the restore target of the maximized main window.

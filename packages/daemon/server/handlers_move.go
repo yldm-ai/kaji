@@ -490,12 +490,13 @@ func (d *Daemon) cancelSessionMove(moveID string) error {
 
 // listSessionMoves returns the running moves and the most recent finished ones, newest first. A move the store has as running was cut off by a restart and is reported failed.
 func (d *Daemon) listSessionMoves() ([]protocol.SessionMoveSnapshot, error) {
+	// Locked first: a move that ends between the two reads would be running in the store and have no job, as after a restart.
+	d.moves.mu.Lock()
+	defer d.moves.mu.Unlock()
 	stored, err := d.store.ListSessionMoves(sessionMoveHistory)
 	if err != nil {
 		return nil, err
 	}
-	d.moves.mu.Lock()
-	defer d.moves.mu.Unlock()
 	out := make([]protocol.SessionMoveSnapshot, 0, len(stored))
 	for _, m := range stored {
 		if j := d.moves.jobs[m.ID]; j != nil {
@@ -667,7 +668,7 @@ func (d *Daemon) findMoveProject(ctx context.Context, remoteURL string) (*protoc
 
 func (d *Daemon) importPreflight(ctx context.Context, req protocol.SessionImportPreflightRequest) (protocol.SessionImportPreflightResponse, error) {
 	var res protocol.SessionImportPreflightResponse
-	if _, ok := d.providers.Get(req.Provider); !ok {
+	if _, ok := d.providers().Get(req.Provider); !ok {
 		res.Blockers = append(res.Blockers, protocol.SessionMoveBlocker{Code: protocol.SessionMoveBlockProviderMissing, Detail: req.Provider})
 	}
 	proj, err := d.findMoveProject(ctx, req.RemoteURL)
@@ -744,7 +745,7 @@ func (d *Daemon) runSessionImport(ctx context.Context, req protocol.SessionImpor
 	if err := json.Unmarshal(raw, &items); err != nil {
 		return protocol.SessionImportResult{}, err
 	}
-	if _, ok := d.providers.Get(req.Session.Provider); !ok {
+	if _, ok := d.providers().Get(req.Session.Provider); !ok {
 		return protocol.SessionImportResult{}, fmt.Errorf("provider %q is not available on this host", req.Session.Provider)
 	}
 	subdir := path.Clean("/" + req.Git.Subdir)[1:]

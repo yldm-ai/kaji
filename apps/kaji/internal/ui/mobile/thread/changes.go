@@ -17,6 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
@@ -274,13 +275,40 @@ func (c *phoneChanges) shared(cx *core.Scope) core.Node {
 // strip lists the files, the one on screen underlined, with the whole list behind the button at its end.
 func (c *phoneChanges) strip(cx *core.Scope) core.Node {
 	app, colors := c.app, c.colors
-	return phoneStrip(cx, "diff-file-strip", core.Each(c.files.Get, func(f protocol.CheckoutDiffFile) string { return strconv.FormatBool(f.Staged) + f.Path }, func(cx *core.Scope, f func() protocol.CheckoutDiffFile, _ func() int) core.Node {
+	tabs := &core.Ref{}
+	// The tab of a file far away is not built, so the list goes to it.
+	cx.Effect(func() {
+		at := c.file.Get().Path
+		cx.Post(func() {
+			if i := slices.IndexFunc(c.files.GetUntracked(), func(f protocol.CheckoutDiffFile) bool { return f.Path == at }); i >= 0 {
+				tabs.ScrollToIndexAt(i, .5, 0, true)
+			}
+		})
+	})
+	return phoneStrip(cx, "diff-file-strip", c.eachFile(core.List{Ref: tabs, Horizontal: true, Gap: 20, EstimatedSize: 150, Style: core.Style{Height: core.Pt(46), FlexShrink: core.NoShrink}}, func(cx *core.Scope, f func() protocol.CheckoutDiffFile) core.Node {
 		file := core.Untracked(cx, f).Path
 		return stripTab{TestID: "diff-file-" + file, Text: func() string { return path.Base(file) }, Label: func() string { return file + ", " + countsLabel(f().Additions, f().Deletions) }, On: func() bool { return c.file.Get().Path == file }, OnPress: func() { app.SelectedDiffPath.Set(file) },
 			Lead:  core.Show{When: func() bool { return app.DiffReview.Viewed(app.CheckoutID(), f()) }, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 14, colors.Muted) }},
 			Trail: reviewui.PhoneCounts(cx, "", phone.TypeMonoName, func() int { return f().Additions }, func() int { return f().Deletions }),
 		}
 	}), phone.IconButton{TestID: "diff-files", Icon: lucide.FolderTree, Label: func() string { return locales.DiffChangedFiles(cx) }, OnPress: func() { c.list.Set(true) }})
+}
+
+// eachFile builds the rows of the changed files near the viewport of the scroll view that holds list: a change of tens of thousands of files would otherwise take minutes to show.
+func (c *phoneChanges) eachFile(list core.List, row func(*core.Scope, func() protocol.CheckoutDiffFile) core.Node) core.Node {
+	key := func(f protocol.CheckoutDiffFile) string { return strconv.FormatBool(f.Staged) + f.Path }
+	list.Viewport, list.MaxCells = core.ListViewportParent, 8
+	list.Count = func() int { return len(c.files.Get()) }
+	list.Key = func(i int) any { return key(c.files.Get()[i]) }
+	list.Row = func(cx *core.Scope, r core.ListRow) core.Node {
+		return core.Each(func() []protocol.CheckoutDiffFile {
+			if files, i := c.files.Get(), r.Index(); i < len(files) {
+				return files[i : i+1]
+			}
+			return nil
+		}, key, func(cx *core.Scope, f func() protocol.CheckoutDiffFile, _ func() int) core.Node { return row(cx, f) })
+	}
+	return list
 }
 
 // phoneStrip is a row of a tool's tabs under its header that scrolls sideways, with a button that stays at its end.
@@ -429,7 +457,7 @@ func (c *phoneChanges) fold(cx *core.Scope, s basediff.Separator) core.Node {
 // noteFace is who wrote a comment: the user, or the session that reviewed.
 func (c *phoneChanges) noteFace(cx *core.Scope, note func() protocol.ReviewNote) core.Node {
 	return core.Show{When: func() bool { return note().AuthorSessionID == "" }, Then: func(*core.Scope) core.Node {
-		return phone.FaceAvatar{Size: 26, Face: func() string { return phone.Owner }}
+		return phone.FaceAvatar{Size: 26, Face: func() string { return portraits.Owner }}
 	}, Else: func(*core.Scope) core.Node {
 		provider := func() string {
 			if a := c.app.Session(note().AuthorSessionID); a != nil {
@@ -654,7 +682,7 @@ func (c *phoneChanges) fileRows(cx *core.Scope) core.Node {
 		}
 		return folders
 	}, nil).Get
-	return core.Each(c.files.Get, func(f protocol.CheckoutDiffFile) string { return strconv.FormatBool(f.Staged) + f.Path }, func(cx *core.Scope, f func() protocol.CheckoutDiffFile, _ func() int) core.Node {
+	return c.eachFile(core.List{EstimatedSize: 48}, func(cx *core.Scope, f func() protocol.CheckoutDiffFile) core.Node {
 		file := core.Untracked(cx, f).Path
 		on := func() bool { return c.file.Get().Path == file }
 		return core.View{Children: []core.Node{

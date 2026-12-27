@@ -18,10 +18,17 @@ import (
 	"time"
 )
 
-// CacheGrace keeps the cache entries that a build may be using. Go marks an entry as used at most once an hour, so one in use can look an hour old when a build begins with it, which leaves that build another hour. A longer grace does not hold a limit on a busy computer: one had used 47 GB within four hours.
-const CacheGrace = 2 * time.Hour
+const (
+	// CacheGrace keeps the cache entries that a build may be using. Go marks an entry as used at most once an hour, so one that looks this old was not touched for at least half an hour. A longer grace does not hold a limit on a busy computer: two hours left 78 of 84 GB in a cache that may have 20.
+	CacheGrace = 90 * time.Minute
+	// LowDiskGrace replaces it for the space that a low disk is short of. A build can lose an entry it still needs and has to run again, but on a full disk every build fails. Two hours once left a cache of 78 GB whole while the disk filled up.
+	LowDiskGrace = 30 * time.Minute
+)
 
-// BuildCaches returns the build and test caches of this user that exist: that of Go, and that of golangci-lint, which has the same layout.
+// ageStep is how finely entries are told apart by age.
+const ageStep = 5 * time.Minute
+
+// BuildCaches returns the build and test caches of this user that exist: that of Go, also where it was before GOCACHE moved it, and that of golangci-lint, which has the same layout.
 func BuildCaches(ctx context.Context) []string {
 	var dirs []string
 	add := func(dir string) {
@@ -34,7 +41,10 @@ func BuildCaches(ctx context.Context) []string {
 		}
 	}
 	user, _ := os.UserCacheDir()
-	add(goCache(ctx, user))
+	add(goCache(ctx))
+	if user != "" {
+		add(filepath.Join(user, "go-build"))
+	}
 	if dir := os.Getenv("GOLANGCI_LINT_CACHE"); dir != "" {
 		add(dir)
 	} else if user != "" {
@@ -43,7 +53,8 @@ func BuildCaches(ctx context.Context) []string {
 	return dirs
 }
 
-func goCache(ctx context.Context, user string) string {
+// goCache returns where GOCACHE puts the cache, "" when nothing does.
+func goCache(ctx context.Context) string {
 	if dir := os.Getenv("GOCACHE"); dir != "" {
 		return dir
 	}
@@ -53,10 +64,27 @@ func goCache(ctx context.Context, user string) string {
 	if out, err := exec.CommandContext(ctx, "go", "env", "GOCACHE").Output(); err == nil {
 		return strings.TrimSpace(string(out))
 	}
-	if user == "" {
-		return ""
+	return goEnvFile("GOCACHE")
+}
+
+// goEnvFile returns what `go env -w` set for name. A daemon started by the system may not find the go command, while the builds it runs do.
+func goEnvFile(name string) string {
+	path := os.Getenv("GOENV")
+	if path == "" {
+		config, err := os.UserConfigDir()
+		if err != nil {
+			return ""
+		}
+		path = filepath.Join(config, "go", "env")
 	}
-	return filepath.Join(user, "go-build")
+	// GOENV=off is no file either.
+	data, _ := os.ReadFile(path)
+	for line := range strings.Lines(string(data)) {
+		if value, ok := strings.CutPrefix(strings.TrimSpace(line), name+"="); ok {
+			return value
+		}
+	}
+	return ""
 }
 
 // CacheResult is what PruneCache removed, or would remove.
@@ -65,18 +93,18 @@ type CacheResult struct {
 	Bytes int64
 	// Total is the size of the cache before.
 	Total int64
-	// Short is how much more was to go, but was used within CacheGrace.
+	// Short is how much more was to go, but was used too recently.
 	Short int64
 }
 
-// PruneCache removes the entries of the Go build cache in dir that were not used for the longest time, until it holds at most limit bytes and at least free bytes went. Entries used within CacheGrace stay, even if the cache then remains larger. It only touches files that are named like cache entries, so a directory that is no cache loses nothing. An entry that is missing is built again.
+// PruneCache removes the entries of the Go build cache in dir that were not used for the longest time, until it holds at most limit bytes and at least free bytes went. Entries used within CacheGrace stay, even if the cache then remains larger; for free, which is what a low disk is short of, those used within LowDiskGrace do. It only touches files that are named like cache entries, so a directory that is no cache loses nothing. An entry that is missing is built again.
 func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Time, dryRun bool) (CacheResult, error) {
 	var res CacheResult
-	// Bytes by age in hours. A cache can have millions of entries, so they are not kept.
+	// Bytes by age in steps. A cache can have millions of entries, so they are not kept.
 	ages := map[int]int64{}
 	err := walkCache(ctx, dir, func(_ string, info fs.FileInfo, size int64) error {
 		res.Total += size
-		ages[ageHours(info, now)] += size
+		ages[ageSteps(info, now)] += size
 		return nil
 	})
 	if err != nil {
@@ -86,10 +114,13 @@ func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Tim
 	if goal <= 0 {
 		return res, nil
 	}
-	oldest := int(CacheGrace / time.Hour)
 	cutoff, found := -1, int64(0)
 	for _, age := range slices.Backward(slices.Sorted(maps.Keys(ages))) {
-		if age < oldest || found >= goal {
+		grace, want := CacheGrace, goal
+		if age < int(CacheGrace/ageStep) {
+			grace, want = LowDiskGrace, free
+		}
+		if age < int(grace/ageStep) || found >= want {
 			break
 		}
 		cutoff, found = age, found+ages[age]
@@ -100,13 +131,14 @@ func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Tim
 	}
 	var errs []error
 	err = walkCache(ctx, dir, func(path string, info fs.FileInfo, size int64) error {
-		if ageHours(info, now) < cutoff {
+		if ageSteps(info, now) < cutoff {
 			return nil
 		}
 		if !dryRun {
 			// An executable is a directory.
 			if err := os.RemoveAll(path); err != nil {
-				if len(errs) < 3 {
+				// What another user put there, such as root with sudo, stays for good and is not worth a report each time.
+				if len(errs) < 3 && !errors.Is(err, fs.ErrPermission) {
 					errs = append(errs, err)
 				}
 				return nil
@@ -119,8 +151,8 @@ func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Tim
 	return res, errors.Join(append(errs, err)...)
 }
 
-func ageHours(info fs.FileInfo, now time.Time) int {
-	return max(0, int(now.Sub(info.ModTime())/time.Hour))
+func ageSteps(info fs.FileInfo, now time.Time) int {
+	return max(0, int(now.Sub(info.ModTime())/ageStep))
 }
 
 // walkCache calls fn for every entry: <dir>/<first byte of the hash>/<hash>-a or -d.

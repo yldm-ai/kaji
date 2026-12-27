@@ -116,6 +116,8 @@ type liveSession struct {
 	sink *managerSink
 	// steered are the messages put into steerCh, which is nil while the running turn takes none.
 	steered []steeredMessage
+	// waitingSteers are the IDs of the queued messages that were meant for a running turn, which wait in the order they were sent.
+	waitingSteers []string
 	// steerRowMu is held while a steered message is sent to the clients, so its row cannot be taken back before they have it. It is locked before mu.
 	steerRowMu sync.Mutex
 }
@@ -129,6 +131,7 @@ type Manager struct {
 	sessions     map[string]*liveSession
 	listeners    map[string]Listener
 	listenerSnap atomic.Pointer[listenerSnapshot]
+	updates      updateOrder
 	receipts     *messageReceipts
 	orch         *orchestration
 	profiles     *profiles.Manager
@@ -160,6 +163,8 @@ type Manager struct {
 	secrets atomic.Pointer[SecretSource]
 	// worktreeEnv supplies the port and paths of a workspace's worktree for provider env (see SetWorktreeEnv).
 	worktreeEnv atomic.Pointer[func(workspaceID string) map[string]string]
+	// workspaceFolders names the further folders of a workspace (see SetWorkspaceFolders).
+	workspaceFolders atomic.Pointer[func(workspaceID string) []string]
 	// sharedMcp supplies the MCP servers all sessions of a workspace get (see SetSharedMcpServers).
 	sharedMcp atomic.Pointer[func(workspaceID, sessionID string) map[string]protocol.McpServerConfig]
 	// worktrees lists the worktrees of a repository (see work_folder.go).
@@ -170,6 +175,9 @@ type Manager struct {
 	timelineViews timelineViewCache
 	// turnHold keeps new turns from starting while the daemon settles for a restart (see restart_hold.go).
 	turnHold atomic.Bool
+	// closing holds turns for good once the daemon closes, and starting counts the prompts on their way to a turn or into a queue then (see restart_hold.go).
+	closing  atomic.Bool
+	starting atomic.Int64
 	// autoCompactDefault reads the daemon's auto-compact setting (see compaction.go).
 	autoCompactDefault func() protocol.AutoCompactConfig
 	// checkpoints are the turn checkpoints being taken (see turn_checkpoint.go).
@@ -348,9 +356,11 @@ func (m *Manager) broadcastUpdate(snap protocol.SessionSnapshot) {
 	if ls == nil || len(ls.onUpdate) == 0 {
 		return
 	}
-	for _, fn := range ls.onUpdate {
-		fn(snap)
-	}
+	m.updates.update(snap.ID, snap.Sequence, func() {
+		for _, fn := range ls.onUpdate {
+			fn(snap)
+		}
+	})
 }
 
 func (m *Manager) broadcastStream(ev protocol.SessionStreamEvent) {
@@ -373,9 +383,11 @@ func (m *Manager) broadcastDeleted(sessionID string) {
 	if ls == nil || len(ls.onDeleted) == 0 {
 		return
 	}
-	for _, fn := range ls.onDeleted {
-		fn(sessionID)
-	}
+	m.updates.remove(sessionID, func() {
+		for _, fn := range ls.onDeleted {
+			fn(sessionID)
+		}
+	})
 }
 
 func (m *Manager) List(workspaceID string, includeArchived bool) []protocol.SessionSnapshot {
@@ -539,6 +551,7 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 	}
 	m.mu.Lock()
 	m.sessions[saved.ID] = la
+	m.updates.created(saved.ID)
 	m.mu.Unlock()
 
 	// When importing/resuming a historical provider session, hydrate its full disk transcript
@@ -626,6 +639,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		}
 	}
 	limitCfg := m.limitConfig()
+	defer m.beginStart()()
 
 	la.mu.Lock()
 	if la.snap.Status == protocol.SessionStatusClosed {
@@ -657,6 +671,10 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	if src != nil && src.Kind == protocol.SessionMessageKindChecks && (!la.checksReadyLocked() || m.turnsHeldLocked(la) || la.limitHoldLocked(limitCfg) != nil) {
 		la.mu.Unlock()
 		return protocol.SessionSnapshot{}, errChecksNotReady
+	}
+	if src != nil && src.Kind == protocol.SessionMessageKindPolicy && (!la.routineOnlyLocked() || m.turnsHeldLocked(la) || la.limitHoldLocked(limitCfg) != nil) {
+		la.mu.Unlock()
+		return protocol.SessionSnapshot{}, errNothingRoutine
 	}
 	la.continueGuard.observe(src)
 	held := m.turnsHeldLocked(la)
@@ -707,6 +725,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 			ClientMessageID:  userMessageID,
 			Source:           src,
 			TurnStallMinutes: req.TurnStallMinutes,
+			Spoken:           req.Spoken,
 		}
 		if isCompactionSource(src) {
 			// A compaction runs right after the running turn, ahead of queued prompts, and once however often it is asked for; one already running answers the request.
@@ -806,6 +825,9 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		messageID := item.ID
 		in.frame = func(text string) string { return formatSessionMessage(messageID, src, text) }
 	}
+	if req.Spoken {
+		in.text = spokenPrompt(in.text)
+	}
 	if budgetNote != "" {
 		// The note reaches the model only; the conversation shows the prompt as sent.
 		in.text += "\n\n" + budgetNote
@@ -874,9 +896,10 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 		ClientMessageID:  messageID,
 		Source:           src,
 		TurnStallMinutes: req.TurnStallMinutes,
+		Spoken:           req.Spoken,
 	}
 	if la.steerCh == nil || len(la.steerCh) == cap(la.steerCh) || len(req.Attachments) > 0 {
-		la.queueFirstLocked(msg)
+		la.queueSteerLocked(msg)
 		saved, _ := m.store.SaveSession(la.snap)
 		la.snap = saved
 		la.mu.Unlock()
@@ -895,6 +918,9 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 		item.Text = text
 		item = sourcedMessageItem(item, src)
 		text = formatSessionMessage(item.ID, src, text)
+	}
+	if req.Spoken {
+		text = spokenPrompt(text)
 	}
 	row, err := m.store.AppendTimelineRow(la.snap.ID, la.snap.Epoch, item)
 	if err == nil {
@@ -1031,6 +1057,11 @@ func (m *Manager) openSteering(la *liveSession, providerID string, rows []protoc
 	}
 }
 
+// spokenPrompt tells the agent that the user said text in a voice call, which reads its answer aloud. The words stay first, and the timeline shows them alone.
+func spokenPrompt(text string) string {
+	return text + "\n\n" + providers.VoiceCallTag + "The user said this in a voice call and hears your reply read aloud. The words come from speech recognition, so names may be misspelled; ask when the meaning is unclear. Answer in the user's language, in one to three short spoken sentences, without markdown, code, lists or links. Before longer work say in one sentence what you will do, and say the result when it is done.</kaji-voice-call>"
+}
+
 // steerRowPrefix starts the timeline text of a message the user sent into a running turn.
 const steerRowPrefix = "[Steer] "
 
@@ -1043,6 +1074,22 @@ type steeredMessage struct {
 
 // queueFirstLocked puts msgs ahead of the queued prompts, but behind a compaction with the prompt it sends again, and behind the message the turn was interrupted for. Caller holds la.mu.
 func (la *liveSession) queueFirstLocked(msgs ...protocol.QueuedMessage) {
+	q, at := la.snap.QueuedMessages, la.firstInLineLocked()
+	la.snap.QueuedMessages = slices.Concat(q[:at], msgs, q[at:])
+}
+
+// queueSteerLocked puts msg, which was meant for the running turn, where queueFirstLocked does, but behind the messages before it that were meant for a turn too. Caller holds la.mu.
+func (la *liveSession) queueSteerLocked(msg protocol.QueuedMessage) {
+	q, at := la.snap.QueuedMessages, la.firstInLineLocked()
+	for at < len(q) && slices.Contains(la.waitingSteers, q[at].ID) {
+		at++
+	}
+	la.snap.QueuedMessages = slices.Concat(q[:at], []protocol.QueuedMessage{msg}, q[at:])
+	la.waitingSteers = append(slices.DeleteFunc(la.waitingSteers, func(id string) bool { return queueIndex(q, id) < 0 }), msg.ID)
+}
+
+// firstInLineLocked is the place queueFirstLocked puts messages at. Caller holds la.mu.
+func (la *liveSession) firstInLineLocked() int {
 	q := la.snap.QueuedMessages
 	at := 0
 	for at < len(q) && q[at].Source != nil && (q[at].Source.Kind == protocol.SessionMessageKindCompaction || q[at].Source.Kind == protocol.SessionMessageKindCompactRetry || q[at].Source.Kind == protocol.SessionMessageKindModelBackup) {
@@ -1051,7 +1098,7 @@ func (la *liveSession) queueFirstLocked(msgs ...protocol.QueuedMessage) {
 	if at == 0 && len(q) > 0 && la.dispatchAfterCancel {
 		at = 1
 	}
-	la.snap.QueuedMessages = slices.Concat(q[:at], msgs, q[at:])
+	return at
 }
 
 // closeSteeringLocked ends the steering of the running turn and returns the messages nobody read. Caller holds la.mu.
@@ -1170,10 +1217,15 @@ func (m *Manager) endTurn(la *liveSession, snap protocol.SessionSnapshot, sink *
 
 // turnRequest builds the provider request of turn turnID from the session's settings, with permission and question prompts routed through sink; the caller adds the prompt.
 func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sysPrompt string, sessionEnv map[string]string, turnID string, sink *managerSink) providers.TurnRequest {
+	dirs := m.foldersOf(snap)
+	if folders := protocol.WorkspaceFoldersPrompt(dirs); folders != "" {
+		sysPrompt = strings.TrimSpace(sysPrompt + "\n\n" + folders)
+	}
 	req := providers.TurnRequest{
 		SessionID:      snap.ID,
 		TurnID:         turnID,
 		Cwd:            snap.Cwd,
+		ExtraDirs:      dirs,
 		Model:          snap.Model,
 		Mode:           snap.Mode,
 		ThinkingOption: snap.ThinkingOption,
@@ -1338,6 +1390,7 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 	auto := la.snap.Mode == protocol.SessionModeAuto
 	rules, cwd := la.snap.PermissionRules, la.snap.Cwd
 	readOnly, mode := la.snap.ReadOnly, la.snap.Mode
+	snap := la.snap
 	la.mu.Unlock()
 	if readOnly {
 		if resp, done := readOnlyDecision(req, mode, cwd); done {
@@ -1358,6 +1411,12 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 	if err := ctx.Err(); err != nil {
 		// The turn ended while plugins answered; nobody is left to review the request or answer a card.
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, err
+	}
+	if low := m.approvesLowRisk(snap, req); low || m.needsNoQuestion(snap, req) {
+		if low {
+			log.Printf("auto approve: session %s %s %s", snap.ID, req.ToolName, req.ID)
+		}
+		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionAllowOnce}, nil
 	}
 	if auto {
 		// Auto mode classifies before "allow always" applies, so one allow-always on a shell tool cannot switch off review of every later command.
@@ -1572,6 +1631,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	default:
 		la.snap.Status = protocol.SessionStatusIdle
 		la.snap.LastError = ""
+		la.dropResumeMarkLocked()
 		la.dispatchAfterCancel = false
 		if !handedOver && compactIn.autoCompactLocked(la) {
 			la.snap.QueuedMessages = append([]protocol.QueuedMessage{compactionQueued(la.snap.ID, protocol.CompactionAuto, compactIn.def.Instructions)}, la.snap.QueuedMessages...)
@@ -1727,6 +1787,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			Text:             nextQueued.Text,
 			Attachments:      nextQueued.Attachments,
 			TurnStallMinutes: nextQueued.TurnStallMinutes,
+			Spoken:           nextQueued.Spoken,
 		}, nextQueued.ClientMessageID, nextQueued.Source, true)
 		delivered()
 	}

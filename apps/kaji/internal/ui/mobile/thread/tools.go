@@ -5,8 +5,8 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/design"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -19,12 +19,12 @@ func PhonePane(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.No
 			return core.View{TestID: "phone-pane-" + string(kind), Style: phone.Fill, Children: []core.Node{
 				core.Func(func(cx *core.Scope) core.Node { return phoneTool(cx, app, kind) }),
 				core.Show{When: func() bool {
-					top := app.Shell.PhoneTop()
-					return top.Page == state.PhonePane && top.ID == string(kind) && phoneOffers(app)
+					top := navigation.Of(app.Shell).PhoneTop()
+					return top.Page == navigation.PhonePane && top.ID == string(kind) && phoneOffers(app)
 				}, Then: func(cx *core.Scope) core.Node {
 					return core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Top: 8, Left: phone.DeckInset, Right: phone.DeckInset, Bottom: 8}, FlexShrink: core.NoShrink}, Children: []core.Node{phone.Requests(cx, app, phone.InDock, nil, func(req state.ControlRequest) {
 						if req.Kind == state.ControlAccept {
-							app.Shell.OpenStudioOrder(req.Mission.ID)
+							navigation.Of(app.Shell).OpenStudioOrder(req.Mission.ID)
 							return
 						}
 						app.ActivePane.Set(state.PaneChat)
@@ -35,27 +35,21 @@ func PhonePane(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.No
 	})
 }
 
+// phoneTool is the page of kind, one of the panes navigation.PhonePaneKind knows.
 func phoneTool(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.Node {
 	switch kind {
 	case state.PaneDiff:
 		return phoneRepositoriesOr(cx, app, kind, func(cx *core.Scope) core.Node { return newPhoneChanges(cx, app).render(cx) })
-	// A window that narrows with the repository view open shows the commits instead.
-	case state.PaneGit, state.PaneRepository:
-		return phoneRepositoriesOr(cx, app, state.PaneGit, func(cx *core.Scope) core.Node { return phoneGitPage(cx, app) })
-	case state.PaneTerminal:
-		return phoneTerminalPage(cx, app)
+	case state.PaneGit:
+		return phoneRepositoriesOr(cx, app, kind, func(cx *core.Scope) core.Node { return phoneGitPage(cx, app) })
 	case state.PaneEditor:
 		return phoneFilesPage(cx, app)
 	case state.PaneBrowser:
 		return phoneBrowserPage(cx, app)
-	case state.PaneScripts:
-		return phoneScriptsPage(cx, app)
 	case state.PaneDeploy:
 		return core.View{TestID: "pane-deploy-phone", Style: phone.Fill, Children: []core.Node{toolHeader(cx, app, kind), phone.OfflineBar(cx, app), workspace.DeployPane(cx, app)}}
-	case state.PaneCanvas:
-		return core.View{TestID: "pane-canvas-phone", Style: phone.Fill, Children: []core.Node{toolHeader(cx, app, kind), phone.OfflineBar(cx, app), workspace.CanvasPane(cx, app)}}
 	}
-	return core.View{TestID: "pane-design", Style: phone.Fill, Children: []core.Node{toolHeader(cx, app, state.PaneDesign), phone.OfflineBar(cx, app), core.View{Style: phone.Fill.Merge(core.Style{Padding: core.Edges{Bottom: 8}}), Children: []core.Node{design.Pane(cx, app)}}}}
+	return core.View{TestID: "pane-canvas-phone", Style: phone.Fill, Children: []core.Node{toolHeader(cx, app, state.PaneCanvas), phone.OfflineBar(cx, app), workspace.CanvasPane(cx, app)}}
 }
 
 // toolTitle names the tool kind, as the contact's page does.
@@ -81,7 +75,7 @@ func toolHeader(cx *core.Scope, app *state.AppState, kind state.PaneKind, traili
 		Trailing: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, Children: trailing}}
 }
 
-// PhoneThreadDetail is a page the conversation or one of its tools opens, with ShellUIState.OpenPhoneDetail(state.PhoneThreadDetail, id). Every id it knows has its case here.
+// PhoneThreadDetail is a page the conversation or one of its tools opens, with ShellUIState.OpenPhoneDetail(navigation.PhoneThreadDetail, id). Every id it knows has its case here.
 func PhoneThreadDetail(cx *core.Scope, app *state.AppState, id string) core.Node {
 	kind, arg, _ := strings.Cut(id, ":")
 	return phone.PushPage(cx, func(cx *core.Scope) core.Node {
@@ -91,6 +85,8 @@ func PhoneThreadDetail(cx *core.Scope, app *state.AppState, id string) core.Node
 				return outputPage(cx, app, arg)
 			case "rules":
 				return rulesPage(cx, app, arg)
+			case "setup":
+				return setupPage(cx, app)
 			case "commit":
 				return commitPage(cx, app, arg)
 			}

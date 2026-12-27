@@ -22,9 +22,9 @@ export const en = {
         "Start agents, answer their requests, review changes and schedule work from a terminal. Every command comes with an example.",
     },
     download: {
-      title: "Download Kaji for macOS, Windows and Linux",
+      title: "Download Kaji for macOS and Linux",
       description:
-        "Get the latest Kaji desktop app for macOS and Windows, the background service for Linux and the standalone command line tool.",
+        "Get the latest Kaji desktop app for macOS, the background service for Linux and the standalone command line tool.",
     },
   },
   nav: {
@@ -59,7 +59,7 @@ export const en = {
       lead: "Kaji puts Claude Code, Codex, OpenCode and dozens of other agents in one desktop app. They can hand work to each other, and you can see what every turn changed.",
       download: "Download for {platform}",
       downloadAny: "Download Kaji",
-      platforms: "Desktop app for macOS and Windows. Agents also run on Linux.",
+      platforms: "Desktop app for macOS. Agents also run on Linux.",
       imageAlt: "A Kaji workspace with an agent chat, project files and the tool bar",
     },
     agents: {
@@ -98,8 +98,9 @@ export const en = {
       text: "Put tasks on a board and let Kaji start them, as many at a time as you allow. Run agents every morning, when a pull request changes or when a webhook arrives.",
       points: [
         "Each card gets its own worktree and comes back to you for review.",
-        "Bots come with 24 templates, such as pull request review, dependency updates and release notes.",
+        "Bots come with 24 templates, such as pull request review and release notes, and can answer in Telegram, Discord, Feishu, Lark and DingTalk.",
         "Workflows can stop and wait for your decision.",
+        "Repeat a prompt in a session until a condition is met, or send a message at a later time.",
       ],
       imageAlt: "A board with cards in To do, In progress, Review and Done",
     },
@@ -118,6 +119,14 @@ export const en = {
         {
           title: "Move an agent",
           text: "Send an idle agent to another computer with its conversation and uncommitted code.",
+        },
+        {
+          title: "Remote desktop",
+          text: "See and control the screen of a connected computer, from another one or from a phone.",
+        },
+        {
+          title: "Cloud machines",
+          text: "Kaji creates machines in your cloud account within a daily budget and removes them when they are idle.",
         },
       ],
     },
@@ -152,6 +161,7 @@ export const en = {
     rewindReseeded: "In a new session with the earlier messages",
     notes: {
       opencode: "Needs OpenCode 2 or later",
+      kaji: "Built in. Needs a model service, not a program",
     },
     plugins: "Included plugins",
     pluginsText: "Switch these on in Settings.",
@@ -222,6 +232,7 @@ export const en = {
       question: "Answer a session's questions and approve its plans.",
       goal: "Keep a session working until it reports that a goal is done.",
       queue: "See, reorder and drop the messages that wait for a session.",
+      later: "Send a message to a session at a time you choose.",
       rewind: "Take a conversation, its files or both back to an earlier prompt.",
       profile: "Save instructions, a model and MCP servers as a profile for new sessions.",
       import: "Bring a conversation from an agent's own tool into Kaji.",
@@ -243,6 +254,7 @@ export const en = {
       secret: "Store keys that sessions receive as environment variables.",
       deploy: "Deploy a project after you confirm the plan, read its logs and roll it back.",
       mcp: "Set up MCP servers that all sessions get.",
+      rule: "Keep what every new session of a project is told.",
       schedule: "Start a session at set times, on a webhook or when a pull request changes.",
       heartbeat: "Send the same session a prompt at regular times.",
       loop: "Repeat a prompt in a session until a number of runs, a time or a condition.",
@@ -253,6 +265,8 @@ export const en = {
       skill: "Install skills that teach your agents to work together.",
       host: "Add other computers that run Kaji.",
       machine: "See the load, disk use and open ports of a computer.",
+      cloud: "Run work on machines in your cloud account.",
+      control: "Follow the sessions of all connected computers.",
       tailscale: "Connect Kaji to your Tailscale network.",
       forward: "Use a port of another computer on this one.",
       mirror: "Copy a remote session's files into a local checkout as it works.",
@@ -260,6 +274,9 @@ export const en = {
       start: "Start the background service.",
       status: "Check that it is running.",
       service: "Start it when you log in, on macOS and Linux.",
+      gc: "Free the disk space that Kaji no longer needs.",
+      backup: "List, make and restore copies of the database.",
+      export: "Write everything to one encrypted file for another computer.",
       invite: "Create a pairing link that works once.",
       plugin: "Install and manage plugins.",
       ui: "Control Kaji's own windows from a script, on macOS.",
@@ -272,30 +289,22 @@ export const en = {
     unavailable: "The latest version couldn't be loaded. Get it from GitHub.",
     forYou: "For this computer",
     macos: { name: "macOS", requires: "Apple silicon, macOS 13 or later" },
-    windows: {
-      name: "Windows",
-      requires: "64-bit x86",
-      note: "The installer isn't signed yet, so Windows may warn you about an unknown publisher.",
-    },
     linux: {
       name: "Linux",
       requires: "Background service, no desktop app",
-      note: "Your agents run on the Linux computer. Open it from Kaji on a Mac or Windows PC over SSH or Tailscale.",
+      note: "Your agents run on the Linux computer. Open it from Kaji on a Mac over SSH or Tailscale.",
     },
     formats: {
       dmg: "Disk image",
-      exe: "Installer",
       x64: "64-bit x86",
       arm64: "64-bit ARM",
     },
     terminal: "Install from a terminal",
     terminalLinux: "Linux",
-    terminalWindows: "Windows PowerShell",
     cli: "Only the command line tool",
     cliText: "One file for servers and scripts. The desktop app already includes it.",
     phone: "Phones",
     phoneText: "There is no iPhone or Android release yet.",
-    updates:
-      "Kaji updates itself. On macOS and Linux, agents and terminals keep running while its background service restarts. On Windows, it waits until your agents are idle.",
+    updates: "Kaji updates itself. Agents and terminals keep running while its background service restarts.",
   },
 } as const;

@@ -10,7 +10,6 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -31,7 +30,7 @@ func MobileComesBack(t *testing.T) {
 		if entry != "" {
 			entries[kept] = entry
 		}
-		return fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, nsgotest.Size(390, 844), nsgotest.Environment(env), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(entries))
+		return startPhoneOn(t, d, nsgotest.Environment(env), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(entries))
 	}
 
 	app := start("")
@@ -40,6 +39,9 @@ func MobileComesBack(t *testing.T) {
 	app.WaitFor("id:ws-row-"+res.Workspace.ID, 10*time.Second)
 	app.Press("id:ws-row-" + res.Workspace.ID)
 	app.WaitFor("id:session-conversation", 10*time.Second)
+	// A page over the conversation does not hide which one it was.
+	app.Press("id:thread-contact")
+	app.WaitFor("id:phone-contact", 3*time.Second)
 	left := env
 	left.Lifecycle = core.LifecycleBackground
 	app.SetEnvironment(left)
@@ -55,6 +57,33 @@ func MobileComesBack(t *testing.T) {
 
 	again := start(entry)
 	again.WaitFor("id:session-conversation >> id:user-message >> text:Explain the login flow", 10*time.Second)
+
+	// A loop can be set up without knowing its command, and leaving that writes nothing into the message.
+	again.Type("id:session-composer-input", "And the cookie?")
+	again.Press("id:thread-contact")
+	again.WaitFor("id:contact-more", 3*time.Second)
+	again.Press("id:contact-more")
+	again.WaitFor("id:contact-loop", 3*time.Second)
+	if again.Exists("id:contact-move") {
+		t.Fatal("a session can be moved where there is no other computer")
+	}
+	again.Press("id:contact-loop")
+	again.WaitFor("id:loop-dialog", 3*time.Second)
+	again.Key("escape")
+	again.WaitForGone("id:loop-dialog", 3*time.Second)
+	if got := again.Find("id:session-composer-input").Text; got != "And the cookie?" {
+		t.Fatalf("the message is %q after the loop was left", got)
+	}
+
+	// A side chat takes what is written as its question.
+	again.Press("id:thread-contact")
+	again.WaitFor("id:contact-more", 3*time.Second)
+	again.Press("id:contact-more")
+	again.WaitFor("id:contact-side-chat", 3*time.Second)
+	again.Press("id:contact-side-chat")
+	again.WaitFor("id:compact-side-chat-sheet >> id:side-chat-conversation >> text:And the cookie?", 10*time.Second)
+	again.Key("escape")
+	again.WaitForGone("id:compact-side-chat-sheet", 3*time.Second)
 	again.Press("id:btn-mobile-back")
 	again.WaitForGone("id:session-conversation", 5*time.Second)
 	again.WaitFor("id:tab-bar", 5*time.Second)

@@ -364,6 +364,7 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		var hosts []protocol.ConnectedHost
 		if json.Unmarshal(sm.Data, &hosts) == nil {
 			s.Scope.Post(func() {
+				s.hubHostPushes++
 				s.HubHosts.Set(hosts)
 				if s.ActiveHostID.GetUntracked() == localHostID {
 					s.Mirror.Hosts.Set(hosts)
@@ -576,6 +577,18 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 		var cl *client.Client
 		disconnected := make(chan struct{})
 		var once sync.Once
+		// What the host pushes before its lists are in is newer than they are, so it is applied on top of them. Both are used on the graph goroutine only.
+		var listed bool
+		var early []func()
+		pushed := func(fn func()) {
+			post(func() {
+				if listed {
+					fn()
+				} else {
+					early = append(early, fn)
+				}
+			})
+		}
 		if err == nil {
 			cl = client.New(client.Options{
 				URL:        dialURL,
@@ -586,17 +599,17 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 				Platform:   runtime.GOOS,
 			}, client.EventHandlers{
 				OnWorkspaceUpdate: func(w protocol.Workspace) {
-					post(func() {
+					pushed(func() {
 						s.upsertHostWorkspace(host, w)
 						s.upsertRemoteWorkspace(host.ID, w)
 					})
 				},
 				// The session streams the host's sessions, which Home ranks beside the active host's (RemoteSessions).
 				OnSessionUpdate: func(a protocol.SessionSnapshot) {
-					post(func() { s.upsertRemoteSession(host.ID, a) })
+					pushed(func() { s.upsertRemoteSession(host.ID, a) })
 				},
 				OnSessionDeleted: func(id string) {
-					post(func() { s.removeRemoteSession(host.ID, id) })
+					pushed(func() { s.removeRemoteSession(host.ID, id) })
 				},
 				OnEvent: func(sm protocol.SessionMessage) {
 					// Mirrors live on the local daemon, which is a background host while another one is active.
@@ -626,6 +639,11 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 				post(func() {
 					s.setHostWorkspaces(host.ID, host, list)
 					s.setSavedRemoteHost(remote, list, sessions)
+					listed = true
+					for _, fn := range early {
+						fn()
+					}
+					early = nil
 					s.setHostDialing(host.ID, false)
 					s.Outbox.Flush(host.ID)
 				})
@@ -732,6 +750,9 @@ func (s *AppState) upsertHostWorkspace(host HostEntry, w protocol.Workspace) {
 	next := make([]HostWorkspace, 0, len(cur)+1)
 	for _, hw := range cur {
 		if hw.HostID == host.ID && hw.Workspace.ID == w.ID {
+			if hw.Workspace.Sequence > w.Sequence {
+				return
+			}
 			continue
 		}
 		next = append(next, hw)
@@ -760,8 +781,8 @@ func (s *AppState) NewWorkspaceOnHost(id string) {
 		if s.ActiveHostID.GetUntracked() != id || s.ConnStatus.GetUntracked() != "connected" {
 			return false
 		}
-		if s.CompactLayout.GetUntracked() {
-			s.Shell.OpenCompose(ComposeTarget{})
+		if pages := s.Shell.Pages; pages != nil {
+			pages.Compose(false)
 		} else {
 			s.NewWorkspaceOpen.Set(true)
 		}
@@ -785,7 +806,9 @@ func (s *AppState) switchHost(host HostEntry, arrive func() bool) {
 	if host.ID != s.ActiveHostID.GetUntracked() {
 		s.Scope.Batch(func() {
 			s.leaveWorkspace()
-			s.Shell.leaveHostPages()
+			if pages := s.Shell.Pages; pages != nil {
+				pages.LeaveHostPages()
+			}
 		})
 	}
 	// Leaving the current view while the host connects cancels the pending selection, so a late hydration never pulls the user back. The view is read once the pages left above have closed, which is not the user leaving.

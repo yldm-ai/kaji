@@ -87,6 +87,8 @@ type Workspace struct {
 	OriginalWorkDir  string               `json:"originalWorkDir,omitempty"`
 	// RepositoryWorktrees are the folders below Cwd, with slashes, that are worktrees of the repositories at the same places in OriginalWorkDir, on Branch: Kaji made Cwd for this workspace out of a folder that holds several repositories.
 	RepositoryWorktrees []string `json:"repositoryWorktrees,omitempty"`
+	// ExtraDirs are further folders of the host that belong to the workspace, as absolute paths. Files name what is in them by its absolute path.
+	ExtraDirs []string `json:"extraDirs,omitempty"`
 	// ArenaStart is the commit the arena lane started from, which tells a lane without a commit of its own from one that is merged already.
 	ArenaStart string `json:"arenaStart,omitempty"`
 	// ArenaCheck judges an arena lane's work with a command, when the arena has one.
@@ -99,7 +101,7 @@ type Workspace struct {
 	WorktreePort int `json:"worktreePort,omitempty"`
 	// SetupBlocked is set while the repository's lifecycle commands await approval (see Project.AllowedSetupHashes).
 	SetupBlocked bool `json:"setupBlocked,omitempty"`
-	// AutoArchivedPRURL remembers the merged PR that auto-archived this workspace, so an unarchived workspace is not archived again for it.
+	// AutoArchivedPRURL remembers the PR that auto-archived this workspace once it was merged, or that the workspace had when the user brought it back, so an unarchived workspace is not archived again for it. It is empty again once that PR is seen open.
 	AutoArchivedPRURL string `json:"autoArchivedPrUrl,omitempty"`
 	// UntrustedSource is set for checkouts of a fork's pull request; setup hooks and scripts are blocked until the user trusts the workspace.
 	UntrustedSource *UntrustedWorkspaceSource `json:"untrustedSource,omitempty"`
@@ -267,7 +269,9 @@ type PullRequestInfo struct {
 	AutoMerge        bool      `json:"autoMerge,omitempty"`
 	Checks           []CICheck `json:"checks,omitempty"`
 	UpdatedAt        time.Time `json:"updatedAt,omitempty"`
-	HeadSHA          string    `json:"headSha,omitempty"`
+	// MergedAt is when it was merged, nil while it is not and from forges and daemons that do not say.
+	MergedAt *time.Time `json:"mergedAt,omitempty"`
+	HeadSHA  string     `json:"headSha,omitempty"`
 	// Forge is the brand id of the forge that owns the change request ("github", "gitlab", "gitea", "forgejo", "codeberg").
 	Forge string `json:"forge,omitempty"`
 	// ProjectPath is the owner/name (or GitLab group/subgroup/name) path that owns the change request number.
@@ -277,8 +281,9 @@ type PullRequestInfo struct {
 // FileEntry describes a file or directory inside a workspace.
 type FileEntry struct {
 	Name     string    `json:"name"`
-	Path     string    `json:"path"` // relative to workspace root
+	Path     string    `json:"path"` // relative to the workspace root, absolute in one of Workspace.ExtraDirs
 	IsDir    bool      `json:"isDir"`
+	Extra    bool      `json:"extra,omitempty"` // the entry is one of Workspace.ExtraDirs itself
 	Size     int64     `json:"size,omitempty"`
 	GitState string    `json:"gitState,omitempty"` // "M", "A", "D", "?", ""
 	ModTime  time.Time `json:"modTime,omitempty"`
@@ -430,6 +435,8 @@ type Schedule struct {
 	// TargetSessionID makes each run prompt this existing session instead of creating a new one (heartbeat).
 	TargetSessionID string `json:"targetSessionId,omitempty"`
 	ThinkingOption  string `json:"thinkingOption,omitempty"`
+	// ProfileID is the session profile each new session starts from, as it is at the time of the run: its instructions and MCP servers, and its provider, model, mode and thinking level where the schedule leaves them empty. It needs a daemon with ServerFeatures.ScheduleProfile.
+	ProfileID string `json:"profileId,omitempty"`
 	// Isolation controls where new-session runs execute: "" reuses WorkspaceID/Cwd, "local" or "worktree" create a workspace per run.
 	Isolation string `json:"isolation,omitempty"`
 	// ArchiveOnFinish archives each run's session (and its per-run workspace) when the run ends.
@@ -587,6 +594,8 @@ type DaemonConfig struct {
 	InjectKajiTools  bool                        `json:"injectKajiTools" yaml:"inject_kaji_tools"`
 	// AutoArchiveMerge is the workspace cleanup merged rule, kept under its original key; read the rule set through WorkspaceCleanupRules.
 	AutoArchiveMerge bool `json:"autoArchiveOnMerge" yaml:"auto_archive_on_merge"`
+	// MergedCleanupVersion is 1 once the merged rule was switched on for a config from before it was the default (MigrateMergedCleanup). The daemon owns it.
+	MergedCleanupVersion int `json:"-" yaml:"merged_cleanup_version,omitempty"`
 	// WorkspaceCleanup holds the other daemon-wide workspace cleanup rules, run daily and on demand.
 	WorkspaceCleanup WorkspaceCleanupConfig `json:"workspaceCleanup" yaml:"workspace_cleanup,omitempty"`
 	// ArchiveFinishedAfter is how long a session stays done before the daemon archives it, such as 24h or 3d; empty means DefaultArchiveFinishedAfter and off or 0 never. Read it through ArchiveFinishedDelay.
@@ -679,6 +688,8 @@ type DaemonConfig struct {
 	Bots BotsConfig `json:"bots" yaml:"bots,omitempty"`
 	// GC says what garbage collection removes and when. It is only set in config.yaml, so that no client can make the daemon delete more.
 	GC GCConfig `json:"-" yaml:"gc"`
+	// AutoApprove is on or off, and empty means on: sessions that were given their work (SessionDispatched) do not wait for an answer before they read, fetch or run the project's tests. It is only set in config.yaml, so that no client can loosen it.
+	AutoApprove string `json:"-" yaml:"auto_approve,omitempty"`
 	// EventWebhook is where the daemon posts what its sessions and its machine do. It is only set in config.yaml: its URL and secret are credentials, so clients neither see nor replace it.
 	EventWebhook EventWebhookConfig `json:"-" yaml:"event_webhook,omitempty"`
 	// ControlCenter makes the daemon report on its connected hosts too. It is only set in config.yaml, for the same reason.
@@ -687,6 +698,8 @@ type DaemonConfig struct {
 	PullRequestEvents PullRequestEventsConfig `json:"-" yaml:"pull_request_events,omitempty"`
 	// CloudPool is what every cloud node gets, and lets the daemon create nodes by itself within a budget. It is only set in config.yaml: it spends money.
 	CloudPool CloudPoolConfig `json:"-" yaml:"cloud_pool,omitempty"`
+	// NodeCredentials gives every connected host credentials of its own.
+	NodeCredentials NodeCredentialsConfig `json:"-" yaml:"node_credentials,omitempty"`
 	// Rollout is where `kaji rollout` puts its builds. It is only set in config.yaml: only the command on this computer reads it.
 	Rollout RolloutConfig `json:"-" yaml:"rollout,omitempty"`
 	// Cloud holds the defaults, limits and images of the cloud providers, by their ID. It is only set in config.yaml, so that no client can raise a budget; clients see what applies in CloudStatus.

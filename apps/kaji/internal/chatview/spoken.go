@@ -20,8 +20,8 @@ const (
 // webAddress is a URL written as text, which nobody wants to hear.
 var webAddress = regexp.MustCompile(`https?://\S*[^\s.,;:!?)\]。，、）]`)
 
-// Spoken is what a voice says of Markdown, in parts to say one after another. Code blocks, diagrams, formulas, pictures, addresses and symbols without a sound are left out.
-func Spoken(markdown string) []string {
+// SpokenSentences is what a voice says of Markdown, sentence by sentence. Code blocks, diagrams, formulas, pictures, addresses and symbols without a sound are left out.
+func SpokenSentences(markdown string) []string {
 	var lines []string
 	add := func(line string) {
 		line = strings.Join(strings.Fields(strings.Map(audible, webAddress.ReplaceAllString(line, " "))), " ")
@@ -64,6 +64,17 @@ func Spoken(markdown string) []string {
 	}
 	blocks(textview.Parse(markdown).Blocks)
 
+	var out []string
+	for _, line := range lines {
+		for it := sentences.FromString(ended(line)); it.Next(); {
+			out = append(out, strings.TrimSpace(it.Value()))
+		}
+	}
+	return out
+}
+
+// Spoken is SpokenSentences in parts to say one after another.
+func Spoken(markdown string) []string {
 	var parts []string
 	var part strings.Builder
 	runes := 0
@@ -88,11 +99,9 @@ func Spoken(markdown string) []string {
 			flush()
 		}
 	}
-	for _, line := range lines {
-		for it := sentences.FromString(ended(line)); it.Next(); {
-			for _, piece := range cut(strings.TrimSpace(it.Value()), spokenLimit) {
-				say(piece)
-			}
+	for _, sentence := range SpokenSentences(markdown) {
+		for _, piece := range cut(sentence, spokenLimit) {
+			say(piece)
 		}
 	}
 	flush()

@@ -13,7 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// sessionMenuItems are the items a session's menus share, the session pill's context menu and the chat header's ⋯: regenerate its title, move it to another host, list its files, copy its link and archive it. testID names an item by its action.
+// sessionMenuItems are the items a session's menus share, the session pill's context menu and the chat header's ⋯: regenerate its title, move it to another host, list its files, copy its link or its ID and archive it. testID names an item by its action.
 func sessionMenuItems(cx *core.Scope, app *state.AppState, sessionID func() string, testID func(action string) string) core.Node {
 	id := func() string { return core.Untracked(cx, sessionID) }
 	return core.Group{
@@ -30,6 +30,14 @@ func sessionMenuItems(cx *core.Scope, app *state.AppState, sessionID func() stri
 			TextFunc: func() string { return locales.SessionMoveAction(cx) },
 			OnSelect: func() { app.SessionMove.Open(id(), "", "") },
 		},
+		core.Show{When: app.HasLoops, Then: func(cx *core.Scope) core.Node {
+			return motion.MenuItem{
+				TestID:   testID("loop"),
+				Icon:     lucide.Repeat,
+				TextFunc: func() string { return locales.LoopTitle(cx) },
+				OnSelect: func() { app.AskLoop(id()) },
+			}
+		}},
 		core.Show{When: app.SessionFiles.Available, Then: func(cx *core.Scope) core.Node {
 			return motion.MenuItem{
 				TestID:   testID("files"),
@@ -45,6 +53,12 @@ func sessionMenuItems(cx *core.Scope, app *state.AppState, sessionID func() stri
 			OnSelect: func() { app.CopySessionLink(id()) },
 		},
 		motion.MenuItem{
+			TestID:   testID("copy-id"),
+			Icon:     lucide.Copy,
+			TextFunc: func() string { return locales.SessionIdCopy(cx, sessionID()) },
+			OnSelect: func() { app.CopySessionID(id()) },
+		},
+		motion.MenuItem{
 			TestID:   testID("archive"),
 			Icon:     lucide.Archive,
 			TextFunc: func() string { return locales.SessionArchive(cx) },
@@ -53,7 +67,7 @@ func sessionMenuItems(cx *core.Scope, app *state.AppState, sessionID func() stri
 	}
 }
 
-// chatHeader is the chat's three header controls for the session on screen: find in the transcript (mod+f; chat.Conversation's find bar is "chat-find"), the context ring, whose menu compacts and sets auto-compact, and ⋯ with the agent's worker and the rest of the chat's actions. rewind opens the rewind dialog on the session's last prompt.
+// chatHeader is the chat's header controls for the session on screen: a voice call with its agent, find in the transcript (mod+f; chat.Conversation's find bar is "chat-find"), the context ring, whose menu compacts and sets auto-compact, and ⋯ with the agent's worker and the rest of the chat's actions. rewind opens the rewind dialog on the session's last prompt.
 func chatHeader(cx *core.Scope, app *state.AppState, conv *chat.ConversationState, rewind func(), view func() *state.TimelineView) core.Node {
 	open, workerOpen := core.NewSignal(cx, false), core.NewSignal(cx, false)
 	sessionID := app.SelectedSessionID.Get
@@ -62,6 +76,7 @@ func chatHeader(cx *core.Scope, app *state.AppState, conv *chat.ConversationStat
 		TestID: "chat-header",
 		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink},
 		Children: []core.Node{
+			callButton(cx, app),
 			motion.IconButton{
 				TestID:    "btn-chat-find",
 				Icon:      lucide.FileSearch,

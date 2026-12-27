@@ -16,8 +16,8 @@ import (
 // Field-count guards ensure that if a field is ever added to protocol.Workspace or
 // protocol.SessionSnapshot, the fast codec automatically falls back to encoding/json.
 var (
-	workspaceCodecFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 41
-	sessionCodecFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 58 &&
+	workspaceCodecFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 42
+	sessionCodecFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 59 &&
 		reflect.TypeOf(protocol.SessionFinish{}).NumField() == 3 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
@@ -417,6 +417,10 @@ func appendWorkspaceJSONFast(dst []byte, w *protocol.Workspace) ([]byte, bool) {
 		dst = append(dst, `,"repositoryWorktrees":`...)
 		dst = appendJSONStringSlice(dst, w.RepositoryWorktrees)
 	}
+	if len(w.ExtraDirs) > 0 {
+		dst = append(dst, `,"extraDirs":`...)
+		dst = appendJSONStringSlice(dst, w.ExtraDirs)
+	}
 	if w.ArenaStart != "" {
 		dst = append(dst, `,"arenaStart":`...)
 		dst = appendJSONString(dst, w.ArenaStart)
@@ -749,6 +753,17 @@ func parseWorkspaceFast(s string, dst *protocol.Workspace) bool {
 				dst.RepositoryWorktrees = nil
 			} else {
 				dst.RepositoryWorktrees = v
+			}
+			i = n
+		case "extraDirs":
+			v, isNull, n, ok := parseJSONStringSliceValue(s, i)
+			if !ok {
+				return false
+			}
+			if isNull {
+				dst.ExtraDirs = nil
+			} else {
+				dst.ExtraDirs = v
 			}
 			i = n
 		case "worktreePort":
@@ -1107,6 +1122,7 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		a.Progress != nil ||
 		a.Limits != nil ||
 		a.MoveProposal != nil ||
+		len(a.FilesBeforeRewind) > 0 ||
 		(a.Finish != nil && a.Finish.Kept != nil) ||
 		laterMessagesHaveAttachments(a.LaterMessages) {
 		return dst, false

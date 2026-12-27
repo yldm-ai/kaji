@@ -1,8 +1,12 @@
 package sheets
 
 import (
+	"strconv"
+
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/changelog"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -27,8 +31,12 @@ func ChangelogSheet(cx *core.Scope, app *state.AppState, visible func() []change
 			if r.Highlights != "" {
 				kids = append(kids, text(r.Highlights))
 			}
-			for _, s := range r.Sections {
-				kids = append(kids, phone.Label(func() string { return s.Title }, phone.TypeSection, colors.Muted, 0), text(s.Body))
+			if len(r.Sections) > 0 {
+				groups := make([]core.Node, len(r.Sections))
+				for i, s := range r.Sections {
+					groups[i] = releaseGroup(cx, "changelog-group-"+strconv.Itoa(i), s, text)
+				}
+				kids = append(kids, core.View{Children: groups})
 			}
 			return core.View{TestID: "changelog-release-" + r.Version, Style: core.Style{Gap: 8}, Children: kids}
 		}),
@@ -36,4 +44,26 @@ func ChangelogSheet(cx *core.Scope, app *state.AppState, visible func() []change
 			return phone.Button{TestID: "changelog-more", Text: func() string { return locales.ShellShowMore(cx) }, OnPress: more}
 		}},
 	)}}
+}
+
+// releaseGroup is a heading of a release with the number of its entries, folded at first: a press on the row shows them.
+func releaseGroup(cx *core.Scope, id string, s changelog.Section, text func(markdown string) core.Node) core.Node {
+	colors, open := phone.ColorsOf(cx), core.NewSignal(cx, false)
+	count := strconv.Itoa(s.Entries())
+	return core.View{TestID: id, Children: []core.Node{
+		base.Button{Label: phone.Spoken(s.Title, count), Expanded: open.Get, OnPress: func(core.PressEvent) { open.Set(!open.GetUntracked()) },
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(phone.Target)}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
+				core.View{Style: phone.Grow, Children: []core.Node{phone.Label(func() string { return s.Title }, phone.TypeSection, colors.Text, 0)}},
+				phone.Label(func() string { return count }, phone.TypeMeta.Merge(core.Style{FlexShrink: core.NoShrink}), colors.Faint, 1),
+				theme.Icon(func() *core.SVG {
+					if open.Get() {
+						return lucide.ChevronDown()
+					}
+					return lucide.ChevronRight()
+				}, 18, colors.Faint),
+			}},
+		core.Show{When: open.Get, Then: func(*core.Scope) core.Node {
+			return core.View{Style: core.Style{Padding: core.Edges{Bottom: 12}}, Children: []core.Node{text(s.Body)}}
+		}},
+	}}
 }

@@ -115,6 +115,8 @@ type liveWidgetRowKey struct {
 type liveWidgetKey struct {
 	lang  string
 	count int
+	// shown is how many of rows a medium widget lists.
+	shown int
 	rows  [liveWidgetRows]liveWidgetRowKey
 }
 
@@ -146,6 +148,8 @@ type liveView struct {
 	words     locales.Messages
 	lang      string
 	now       time.Time
+	// widgetRows is how many sessions a medium widget lists.
+	widgetRows int
 }
 
 func newLiveState(cx *core.Scope, s *AppState) *LiveState {
@@ -246,6 +250,7 @@ func (l *LiveState) view() liveView {
 	v := liveView{
 		visible: cx.Env().Lifecycle() != core.LifecycleBackground, enabled: l.Enabled.Get(), approvals: l.Approvals.Get(),
 		prefs: s.NotificationPreferences(), words: locales.For(cx), lang: i18n.Language(cx), now: now,
+		widgetRows: widgetRowsAt(cx.Env().SystemFontScale()),
 	}
 	if !l.passed.IsZero() && now.Sub(l.passed) > 2*liveRefresh {
 		// The app was suspended, when it could not reconnect: the time to do so starts now.

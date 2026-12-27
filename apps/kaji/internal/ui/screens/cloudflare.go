@@ -10,7 +10,6 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
@@ -25,11 +24,11 @@ func CloudflareView(cx *core.Scope, app *state.AppState) core.Node {
 			Presentation:   core.ModalFullScreen,
 			Label:          "Cloudflare",
 			OnRequestClose: func(string) { c.Leave(func() {}) },
-			Children: []core.Node{core.View{Style: phone.Fill, StyleFunc: func() core.Style {
+			Children: []core.Node{core.View{Style: consoleFill, StyleFunc: func() core.Style {
 				// The window's own controls stand over the page's top edge.
 				return core.Style{Background: colors.Background(), Padding: core.Edges{Top: desktop.TitleBar(cx).Top}}
 			}, Children: []core.Node{
-				phone.PushPage(cx, func(cx *core.Scope) core.Node { return cloudflarePage(cx, app) }),
+				consoleContent(cx, app),
 				core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn}, StyleFunc: func() core.Style {
 					return core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(0), Height: core.Pt(desktop.TitleBar(cx).Top)}
 				}},
@@ -43,24 +42,24 @@ func cloudflarePage(cx *core.Scope, app *state.AppState) core.Node {
 	login := c.Login
 	leaver := console.NewLeaver(cx)
 	c.Asks(cx, leaver)
-	return core.View{Style: phone.Fill, Children: []core.Node{
+	return core.View{Style: consoleFill, Children: []core.Node{
 		leaver,
 		// The console has a way out of its own.
 		core.Show{When: func() bool { return login.Loading.Get() || login.Session.Get() == nil }, Then: func(cx *core.Scope) core.Node { return cloudflareHeader(cx, app) }},
 		core.Show{When: func() bool { return login.Notice.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 			dismiss := func() { login.Notice.Set("") }
 			label := func() string { return locales.ActionClose(cx) }
-			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Top: 4, Bottom: 4, Left: phone.Inset, Right: 8}, FlexShrink: core.NoShrink}, StyleFunc: theme.Filled(ui.ColorsOf(cx).Surface), Children: []core.Node{
+			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Top: 4, Bottom: 4, Left: 16, Right: 8}, FlexShrink: core.NoShrink}, StyleFunc: theme.Filled(ui.ColorsOf(cx).Surface), Children: []core.Node{
 				core.View{Role: core.RoleStatus, TestID: "cloudflare-notice", Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{theme.Textf(login.Notice.Get, 13, ui.Regular, ui.ColorsOf(cx).Text)}},
-				core.Show{When: app.CompactLayout.Get, Then: func(*core.Scope) core.Node {
-					return phone.IconButton{TestID: "cloudflare-notice-close", Icon: lucide.X, Size: 20, Label: label, OnPress: dismiss}
+				core.Show{When: func() bool { return Pages.Use(cx) != nil }, Then: func(*core.Scope) core.Node {
+					return Pages.Use(cx).Dismiss(label, dismiss)
 				}, Else: func(*core.Scope) core.Node {
 					return motion.IconButton{TestID: "cloudflare-notice-close", Icon: lucide.X, Size: 26, LabelFunc: label, OnPress: dismiss}
 				}},
 			}}
 		}},
 		core.Show{When: login.Loading.Get, Then: func(*core.Scope) core.Node {
-			return core.View{TestID: "cloudflare-loading", Style: phone.Fill.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}), Children: []core.Node{ui.Spinner{}}}
+			return core.View{TestID: "cloudflare-loading", Style: consoleFill.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}), Children: []core.Node{ui.Spinner{}}}
 		}, Else: func(*core.Scope) core.Node {
 			return core.Dynamic(func(cx *core.Scope) core.Node {
 				ses := login.Session.Get()
@@ -78,8 +77,8 @@ func cloudflarePage(cx *core.Scope, app *state.AppState) core.Node {
 // cloudflareHeader is the way out while the console does not show.
 func cloudflareHeader(cx *core.Scope, app *state.AppState) core.Node {
 	title := func() string { return "Cloudflare" }
-	return core.Show{When: app.CompactLayout.Get, Then: func(cx *core.Scope) core.Node {
-		return phone.PageHeader(cx, title, app.Cloudflare.Close, nil)
+	return core.Show{When: func() bool { return Pages.Use(cx) != nil }, Then: func(cx *core.Scope) core.Node {
+		return Pages.Use(cx).Header(cx, title, app.Cloudflare.Close, nil)
 	}, Else: func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(44), Padding: core.Symmetric(0, 12), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
@@ -96,4 +95,14 @@ func settingsCloudflare(cx *core.Scope, app *state.AppState) core.Node {
 	return motion.FormSection{Children: []core.Node{
 		settingItem(cx, app, "integrations.cloudflare", motion.FormRow{TestID: "settings-cloudflare", Icon: lucide.Cloud, Title: "Cloudflare", OnPress: app.Cloudflare.Show}),
 	}}
+}
+
+var consoleFill = core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
+
+func consoleContent(cx *core.Scope, app *state.AppState) core.Node {
+	draw := func(cx *core.Scope) core.Node { return cloudflarePage(cx, app) }
+	if look := Pages.Use(cx); look != nil {
+		return look.Push(cx, draw)
+	}
+	return core.Func(draw)
 }

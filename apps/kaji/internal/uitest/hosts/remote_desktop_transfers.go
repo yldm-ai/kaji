@@ -12,12 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nsgo-dev/nsgo-media/codec"
 	remote "github.com/nsgo-dev/nsgo-remote/server"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
@@ -37,12 +35,7 @@ func (s slowStream) Read(b []byte) (int, error) {
 
 // RemoteDesktopTransfers drops files on a host's screen: they show how far they are, can be canceled, and say when they arrived or why they did not.
 func RemoteDesktopTransfers(t *testing.T) {
-	if caps, err := codec.Encoders(); err != nil || len(caps) == 0 {
-		t.Skipf("no H.264 encoder here: %v", err)
-	}
-	if caps, err := codec.Decoders(); err != nil || len(caps) == 0 {
-		t.Skipf("no H.264 decoder here: %v", err)
-	}
+	needVideo(t)
 	desktop := t.TempDir()
 	var slow, refuse atomic.Bool
 	d := startVideoHost(t, &fakeHostScreen{}, func(ctx context.Context, stream io.ReadWriteCloser, cfg remote.Config) error {
@@ -57,7 +50,7 @@ func RemoteDesktopTransfers(t *testing.T) {
 	var app *state.AppState
 	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		return shell.Root{App: app}
+		return fixture.RootOf(cx, app)
 	}, nsgotest.Size(1100, 760), fixture.EnglishStorage(nil))
 	ui.WaitUntil(10*time.Second, app.RemoteDesktop.Supported)
 	ui.Post(app.RemoteDesktop.Show)

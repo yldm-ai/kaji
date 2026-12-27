@@ -96,7 +96,6 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 						id := protocol.SessionNotificationID(delta.id)
 						cx.CloseNotification(id)
 						s.Toasts.Dismiss(id)
-						delete(s.permissionActions, id)
 					}
 					liveSessions[delta.id] = liveEntry{kind: delta.newRetireKind, gen: gen}
 				}
@@ -156,7 +155,6 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 			for _, id := range retired {
 				cx.CloseNotification(id)
 				s.Toasts.Dismiss(id)
-				delete(s.permissionActions, id)
 			}
 		})
 	})
@@ -331,12 +329,6 @@ func builtinNotificationSound(id string) []byte {
 
 // --- Actionable attention (Cindy's notification actions) ---
 
-// permissionAction is the permission request a notification's buttons answer.
-type permissionAction struct {
-	sessionID string
-	action    protocol.NotificationAction
-}
-
 // offerPermissionActions offers Allow once and Deny for a session's one permission request that n is about: as n's buttons where the platform shows them, else on an in-app toast that stays until the attention retires.
 func (s *AppState) offerPermissionActions(ev protocol.SessionAttentionEvent, n *core.Notification) {
 	act := ev.Notification.Action
@@ -344,18 +336,11 @@ func (s *AppState) offerPermissionActions(ev protocol.SessionAttentionEvent, n *
 		return
 	}
 	cx := s.Scope
-	if s.permissionActions == nil {
-		s.permissionActions = map[string]permissionAction{}
-	}
-	s.permissionActions[n.ID] = permissionAction{sessionID: ev.SessionID, action: *act}
 	if core.Untracked(cx, cx.Env().CanNotificationActions) {
-		n.Actions = []core.NotificationAction{
-			{ID: string(protocol.PermissionAllowOnce), Title: locales.PermissionAllowOnce(cx)},
-			{ID: string(protocol.PermissionDeny), Title: locales.PermissionDeny(cx), Destructive: true},
-		}
+		n.Actions = s.permissionActions(ev.SessionID, *act)
 		return
 	}
-	if s.CompactLayout.GetUntracked() {
+	if s.SinglePane.GetUntracked() {
 		// 手机的控制室和首页本来就把等待授权的员工排在最前面，标签栏上也有圆点，再弹一条只会挡住它们。
 		return
 	}
@@ -363,7 +348,7 @@ func (s *AppState) offerPermissionActions(ev protocol.SessionAttentionEvent, n *
 	decide := func(dec protocol.PermissionDecision) func() {
 		return func() {
 			s.Toasts.Dismiss(id)
-			s.AnswerNotificationAction(core.NotificationResponse{NotificationID: id, ActionID: string(dec)}, false)
+			s.AnswerNotificationPermission(sessionID, *act, dec)
 		}
 	}
 	s.Toasts.Show(ui.ToastContent{
@@ -396,18 +381,9 @@ func (s *AppState) offerPermissionActions(ev protocol.SessionAttentionEvent, n *
 	})
 }
 
-// AnswerNotificationAction does what the user chose on a notification: it answers the permission request that Allow once or Deny names, when this window showed the notification, or replies to the session. main is set for the main window, which also takes the replies of windows that are gone.
+// AnswerNotificationAction does what the user chose on a notification: it answers the permission request or the question the action names, or replies to the session, when this window showed the notification. main is set for the main window, which also takes the choices on notifications of windows that are gone, those of an earlier run included.
 func (s *AppState) AnswerNotificationAction(r core.NotificationResponse, main bool) {
-	if s.answerNotificationReply(r, main) {
-		return
-	}
-	dec := protocol.PermissionDecision(r.ActionID)
-	pa, ok := s.permissionActions[r.NotificationID]
-	if !ok || dec != protocol.PermissionAllowOnce && dec != protocol.PermissionDeny {
-		return
-	}
-	delete(s.permissionActions, r.NotificationID)
-	s.AnswerNotificationPermission(pa.sessionID, pa.action, dec)
+	s.answerNotificationReply(r, main)
 }
 
 // notificationPermissionStillMatches reports whether a notification's permission decision may still go through: the request it names still waits on the session, and for an allow it is the session's only pending request and shows exactly the operation the notification showed, so a stale or tampered notification never allows something the user did not read.

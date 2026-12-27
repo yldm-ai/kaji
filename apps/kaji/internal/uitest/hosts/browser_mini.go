@@ -18,7 +18,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/browsertools"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -27,7 +26,7 @@ import (
 const signInPage = `<!doctype html><html><head><title>Sign in</title><style>body{font:16px system-ui;background:#eef2f7;color:#1c2b3a;display:grid;place-items:center;min-height:90vh;margin:0}form{background:#fff;padding:28px 32px;border-radius:12px;display:grid;gap:12px;width:280px}input,button{font:inherit;padding:8px 10px;border-radius:7px;border:1px solid #b8c4d2}button{background:#2563eb;color:#fff;border:0}</style></head><body>
 <form onsubmit="return false"><h2 style="margin:0">Harbor tickets</h2><input id="email" aria-label="Email" placeholder="Email"><button>Sign in</button></form></body></html>`
 
-// BrowserMiniView has a session open and fill a page while the user reads its conversation: the conversation stays, a small view over it shows the page, a press opens the browser at that page as the session left it, and the end of the turn takes the view away.
+// BrowserMiniView has a session open and fill a page while the user reads its conversation: the conversation stays, a small view over it shows the page, a press opens the browser at that page as the session left it, and the page is still there for the user after the turn.
 func BrowserMiniView(t *testing.T) {
 	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -43,7 +42,7 @@ func BrowserMiniView(t *testing.T) {
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		return shell.Root{App: st}
+		return fixture.RootOf(cx, st)
 	}, opts...)
 	var pictures atomic.Int32
 	if fixture.Headless() {
@@ -170,7 +169,20 @@ func BrowserMiniView(t *testing.T) {
 	if err := cl.AbortSession(ctx, session); err != nil {
 		t.Fatal(err)
 	}
-	app.WaitUntil(15*time.Second, func() bool { return len(app.QueryMounted(webView)) == 0 })
+	app.WaitUntil(15*time.Second, func() bool {
+		return fixture.ReadState(app, func() bool {
+			for _, s := range st.Sessions.Get() {
+				if s.ID == session {
+					return s.Status != protocol.SessionStatusRunning
+				}
+			}
+			return false
+		})
+	})
+	app.Settle()
+	if len(app.QueryMounted(webView)) != 1 {
+		t.Fatal("the page went with the turn, before the user could look at it")
+	}
 }
 
 // plainPNG stands for the picture of a page, which only a real web view renders.

@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/daemon/githubauth/githubtest"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -36,6 +37,9 @@ func startGitHubImport(t *testing.T, gh *githubtest.Server, size core.Size, idio
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		cx.SetTheme(theme.CampusTheme(""))
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		if idiom == core.IdiomPhone {
+			sheetViews.Provide(cx, sheetui.New())
+		}
 		return addProjectDialog(cx, st)
 	}, nsgotest.Size(size.Width, size.Height), nsgotest.Idiom(idiom), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	app.WaitUntil(30*time.Second, func() bool { return st.ServerInfo.GetUntracked().Features.ProjectImport })

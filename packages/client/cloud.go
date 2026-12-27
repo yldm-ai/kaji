@@ -12,6 +12,12 @@ func (c *Client) CloudStatus(ctx context.Context) (protocol.CloudStatus, error) 
 	return out, c.Call(ctx, protocol.MsgCloudStatusReq, nil, &out)
 }
 
+// NodeCredentials lists the credentials that the daemon issued to nodes, without their values.
+func (c *Client) NodeCredentials(ctx context.Context) (protocol.NodeCredentialList, error) {
+	var out protocol.NodeCredentialList
+	return out, c.Call(ctx, protocol.MsgNodeCredentialsListReq, nil, &out)
+}
+
 // CloudLogin stores a provider's credentials on the daemon.
 func (c *Client) CloudLogin(ctx context.Context, req protocol.CloudLoginRequest) error {
 	return c.Call(ctx, protocol.MsgCloudLoginReq, req, nil)

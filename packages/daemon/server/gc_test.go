@@ -294,6 +294,24 @@ func TestGarbageCollectionSchedule(t *testing.T) {
 	if got := g.due(cfg); !got.Equal(start.Add(5 * time.Hour)) {
 		t.Fatalf("an hour after the last one = %v", got.Sub(start))
 	}
+	// A low disk does not wait for it, and between two full collections it gets short ones.
+	g.record.UpkeepAt, g.record.Version = &start, Version
+	for _, c := range []struct {
+		now, last, lastLow time.Duration
+		low                bool
+		want               string
+	}{
+		{now: 20 * time.Minute, last: 0, lastLow: -time.Hour, want: ""},
+		{now: 20 * time.Minute, last: 0, lastLow: -time.Hour, low: true, want: protocol.GCTriggerLowDisk},
+		{now: 20 * time.Minute, last: 15 * time.Minute, lastLow: 15 * time.Minute, low: true, want: ""},
+		{now: 25 * time.Minute, last: 15 * time.Minute, lastLow: 15 * time.Minute, low: true, want: protocol.GCTriggerUpkeep},
+		{now: 30 * time.Minute, last: 0, lastLow: -time.Hour, want: protocol.GCTriggerUpkeep},
+		{now: 5 * time.Hour, last: 5*time.Hour - time.Minute, lastLow: -time.Hour, want: protocol.GCTriggerScheduled},
+	} {
+		if got := g.trigger(cfg, start.Add(c.now), start.Add(c.last), start.Add(c.lastLow), c.low); got != c.want {
+			t.Errorf("%+v: got %q", c, got)
+		}
+	}
 	// A changed interval counts at once.
 	if got := g.due(protocol.GCConfig{IntervalHours: 12}); !got.Equal(start.Add(11 * time.Hour)) {
 		t.Fatalf("with a longer interval = %v", got.Sub(start))
@@ -301,6 +319,136 @@ func TestGarbageCollectionSchedule(t *testing.T) {
 	last = start.Add(-100 * time.Hour)
 	if got := g.due(cfg); !got.Equal(start.Add(gcStartupDelay)) {
 		t.Fatalf("overdue = %v", got.Sub(start))
+	}
+}
+
+// An update that replaced the daemon in the middle of a collection once put the next one off by hours, while 24 builds and 240 GB of build cache piled up.
+func TestInterruptedGarbageCollectionStaysDue(t *testing.T) {
+	b := newGCBench(t)
+	old := b.cacheEntry(t, 1, 4096, 100)
+	b.configure(t, func(c *protocol.GCConfig) { c.BuildCacheMaxGB = 1.0 / (1 << 30) })
+	g := b.d.gc
+	g.started = time.Now()
+	first := g.started.Add(gcStartupDelay)
+	for _, trigger := range []string{protocol.GCTriggerScheduled, protocol.GCTriggerUpkeep} {
+		ctx, cancel := context.WithCancel(b.ctx)
+		cancel()
+		rep, err := b.d.collectGarbage(ctx, trigger, false)
+		if err != nil || len(rep.Errors) == 0 {
+			t.Fatalf("%s: an interrupted collection = %+v, %v", trigger, rep, err)
+		}
+	}
+	if _, err := os.Stat(old); err != nil {
+		t.Fatal("an interrupted collection went on")
+	}
+	// What the next daemon reads.
+	next := newCollector(b.d.cfgMgr.HomeDir())
+	next.started = g.started
+	if next.record.LastRunAt != nil || !next.due(b.d.cfgMgr.Config().GC).Equal(first) || !next.upkeepDue().Equal(first) {
+		t.Fatalf("record = %+v", next.record)
+	}
+	if _, err := b.d.collectGarbage(b.ctx, protocol.GCTriggerScheduled, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatalf("the next collection left the cache alone: %v", err)
+	}
+	next = newCollector(b.d.cfgMgr.HomeDir())
+	if next.started = g.started; next.record.LastRunAt == nil || !next.due(b.d.cfgMgr.Config().GC).After(first) || !next.upkeepDue().After(first) {
+		t.Fatalf("record = %+v", next.record)
+	}
+}
+
+// Builds and caches of a busy host do not wait for the schedule, which stays as it is for everything else.
+func TestGarbageCollectionUpkeep(t *testing.T) {
+	repo := seedCheckoutRepo(t)
+	b := newGCBench(t)
+	// It would go with the next full collection.
+	resp, err := b.cl.CreateWorkspace(b.ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "done", CreateWorktree: true, BranchName: "feat/done", BaseBranch: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitSetupDone(t, b.d, resp.Workspace.ID)
+	if _, err := b.cl.ArchiveWorkspace(b.ctx, resp.Workspace.ID, false, false); err != nil {
+		t.Fatal(err)
+	}
+	ws := backdateWorkspace(t, b.d, resp.Workspace.ID, 8)
+	at := ws.CreatedAt
+	ws.ArchivedAt = &at
+	if _, err := b.d.store.SaveWorkspace(ws); err != nil {
+		t.Fatal(err)
+	}
+	builds := filepath.Join(b.d.cfgMgr.HomeDir(), "daemon-builds", "versions")
+	var stay, unused []string
+	for i := range 20 {
+		bin := b.file(t, filepath.Join(builds, fmt.Sprintf("0.2.0.%d", 200+i), "kaji-cli"), 3000, 22-i)
+		if i < 18 {
+			unused = append(unused, bin)
+		} else {
+			stay = append(stay, bin)
+		}
+	}
+	temp := b.file(t, filepath.Join(b.tmp, "go-build123", "x"), 3000, 48)
+	unused, stay = append(unused, b.cacheEntry(t, 1, 4096, 100)), append(stay, temp, b.cacheEntry(t, 2, 4096, 1), ws.Cwd)
+	b.configure(t, func(c *protocol.GCConfig) { c.BuildCacheMaxGB = 4096.0 / (1 << 30) })
+	b.d.gc.record.Errors = []string{"a worktree"}
+
+	rep, err := b.d.collectGarbage(b.ctx, protocol.GCTriggerUpkeep, false)
+	if err != nil || len(rep.Errors) > 0 {
+		t.Fatalf("report = %+v, %v", rep, err)
+	}
+	if got := gcPaths(rep.Items); len(got[protocol.GCDaemonBuild]) != 18 || len(got[protocol.GCBuildCache]) != 1 || len(got) != 2 || len(rep.Kept) > 0 {
+		t.Fatalf("items = %v, kept = %v", got, rep.Kept)
+	}
+	for _, path := range unused {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("%s is still there: %v", path, err)
+		}
+	}
+	for _, path := range stay {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("%s is gone", path)
+		}
+	}
+	st := b.d.gcStatus()
+	if st.LastRunAt != nil || st.LastFreed == nil || st.LastFreed.Trigger != protocol.GCTriggerUpkeep || !slices.Equal(st.Errors, []string{"a worktree"}) {
+		t.Fatalf("status = %+v", st)
+	}
+	if plan, err := b.d.collectGarbage(b.ctx, protocol.GCTriggerScheduled, true); err != nil || !slices.Equal(gcPaths(plan.Items)[protocol.GCWorktree], []string{ws.Cwd}) {
+		t.Fatalf("a full collection = %+v, %v", plan, err)
+	}
+}
+
+func TestGarbageCollectionUpkeepSchedule(t *testing.T) {
+	g := newCollector(t.TempDir())
+	start := time.Now()
+	g.started = start
+	last := start.Add(-10 * time.Minute)
+	g.record.UpkeepAt, g.record.Version = &last, Version
+	if got := g.upkeepDue(); !got.Equal(last.Add(gcUpkeepInterval)) {
+		t.Fatalf("ten minutes after the last one = %v", got.Sub(start))
+	}
+	// The daemon of another version did the last one, so its build and the one before may be left over.
+	g.record.Version = "0.0.0.1"
+	if got := g.upkeepDue(); !got.Equal(start.Add(gcStartupDelay)) {
+		t.Fatalf("after an update = %v", got.Sub(start))
+	}
+}
+
+// A cache can be on a disk of its own, by a link or by GOCACHE.
+func TestGarbageCollectionOnALowCacheDisk(t *testing.T) {
+	b := newGCBench(t)
+	b.d.opts.GCDiskFree = func(dir string) uint64 {
+		if dir == b.cache {
+			return 1 << 30
+		}
+		return 100 << 30
+	}
+	if _, err := b.d.collectGarbage(b.ctx, protocol.GCTriggerUpkeep, false); err != nil {
+		t.Fatal(err)
+	}
+	if !b.d.gcDiskLow(b.d.cfgMgr.Config().GC) {
+		t.Fatal("the disk of the cache is low")
 	}
 }
 

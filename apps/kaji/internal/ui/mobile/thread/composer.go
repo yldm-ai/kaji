@@ -16,6 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
@@ -93,7 +94,9 @@ func (c *phoneComposer) holds() bool {
 	return app.SelectedSessionMoved() || len(app.Chat.Uploads()) > 0
 }
 
-func (c *phoneComposer) open() bool { return c.focused.Get() || c.filled() }
+func (c *phoneComposer) open() bool {
+	return c.focused.Get() || c.filled() || c.t.App.Chat.EditingMessage(c.t.App.SelectedSessionID.Get())
+}
 
 // steers reports whether Send goes into the running turn (tracked). A message with attachments waits for its end, as a steer carries text alone.
 func (c *phoneComposer) steers() bool {
@@ -185,7 +188,9 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 	plus := func(cx *core.Scope) core.Node {
 		return phone.IconButton{TestID: "composer-add", Icon: lucide.Plus, Size: 24, Tint: colors.Text, Label: func() string { return locales.ComposerAttach(cx) }, OnPress: func() { c.adding.Set(true) }}
 	}
-	return core.View{TestID: "session-composer", OnLayout: func(b core.Bounds) { c.width.Set(b.Size.Width) }, OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
+	height := navigation.Of(app.Shell).ComposerHeight
+	cx.Cleanup(func() { height.Set(0) })
+	return core.View{TestID: "session-composer", OnLayout: func(b core.Bounds) { c.width.Set(b.Size.Width); height.Set(b.Size.Height) }, OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
 		Style: core.Style{FlexShrink: core.NoShrink, AlignItems: core.AlignCenter}, StyleFunc: func() core.Style {
 			st := core.Style{Padding: core.Edges{Top: 6, Right: 8, Bottom: 8, Left: 8}, PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}, Background: colors.Background()}
 			if cx.Env().KeyboardHeight() > 0 {
@@ -204,6 +209,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 				}
 				return core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 4}
 			}, Children: []core.Node{
+				core.Show{When: func() bool { return app.Chat.EditingMessage(app.SelectedSessionID.Get()) }, Then: c.editing},
 				core.Show{When: c.carries, Then: c.attachments},
 				core.Show{When: idle, Then: plus},
 				core.View{StyleFunc: func() core.Style {
@@ -234,6 +240,16 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 			}},
 			c.sheets(cx),
 		}}
+}
+
+// editing says that the composer changes a sent message, and what sending does.
+func (c *phoneComposer) editing(cx *core.Scope) core.Node {
+	app, colors := c.t.App, c.t.colors
+	return core.View{TestID: "message-editing", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(phone.Target), Padding: core.Edges{Left: 12}}, Children: []core.Node{
+		theme.Icon(lucide.Pencil, 16, colors.Muted),
+		phone.Label(func() string { return locales.MessageEditing(cx) }, phone.TypeMeta.Merge(phone.Grow), colors.Muted, 0),
+		phone.TextAction(cx, "message-edit-cancel", func() string { return locales.ActionCancel(cx) }, func() { app.Chat.CancelEdit(app.SelectedSessionID.GetUntracked()) }),
+	}}
 }
 
 // quickReplies offers the user's quick replies while the message box is empty. A choice fills the editable draft and leaves sending to the user.
@@ -561,11 +577,8 @@ func (c *phoneComposer) attachments(cx *core.Scope) core.Node {
 				name, detail := attachmentWords(att)
 				label := func() string { return locales.ComposerRemoveAttachment(cx) + ", " + name }
 				remove := func(core.PressEvent) { app.RemovePendingAttachment(att) }
-				if att.Type == "image" {
-					return base.Button{TestID: "composer-attachment", LabelFunc: label, OnPress: remove, StyleFunc: phone.Pressed(cx), Style: core.Style{Width: core.Pt(composerThumb), Height: core.Pt(composerThumb), Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusBox)), Children: []core.Node{
-						workspace.HostImage(cx, app, att, core.Style{Width: core.Pt(composerThumb), Height: core.Pt(composerThumb)}, core.Cover),
-						core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(3), Right: core.Pt(3), Width: core.Pt(18), Height: core.Pt(18), CornerRadius: 9, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: theme.Filled(colors.Surface2), Children: []core.Node{theme.Icon(lucide.X, 12, colors.Text)}},
-					}}
+				if state.IsPicture(att) {
+					return c.picture(cx, att, label, remove)
 				}
 				words := []core.Node{core.Text{Content: name, MaxLines: 1, Style: phone.TypeMonoName, StyleFunc: theme.Colored(colors.Text)}}
 				if detail != "" {
@@ -607,11 +620,35 @@ func (c *phoneComposer) attachments(cx *core.Scope) core.Node {
 	}}
 }
 
+// picture is a picture that waits in the composer. Pressing it shows it large, where it can be drawn on, and the end of its card takes it out.
+func (c *phoneComposer) picture(cx *core.Scope, att protocol.SessionAttachment, label func() string, remove func(core.PressEvent)) core.Node {
+	app, colors := c.t.App, c.t.colors
+	return core.View{Style: core.Style{Direction: core.Row, Height: core.Pt(composerThumb), Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusBox)), StyleFunc: theme.Filled(colors.Surface2), Children: []core.Node{
+		base.Button{TestID: "composer-picture", LabelFunc: func() string { return workspace.PictureName(cx, att) }, OnPress: func(core.PressEvent) {
+			all, cwd := []state.Picture{}, app.PictureDirectory(app.SelectedSessionID.GetUntracked())
+			at := 0
+			for _, a := range app.PendingAttachments.GetUntracked() {
+				if state.IsPicture(a) {
+					if state.AttachmentKey(a) == state.AttachmentKey(att) {
+						at = len(all)
+					}
+					all = append(all, state.AttachedPicture(a, cwd))
+				}
+			}
+			app.OpenPictures(all, at)
+		}, StyleFunc: phone.Pressed(cx), Children: []core.Node{workspace.HostImage(cx, app, att, core.Style{Width: core.Pt(composerThumb), Height: core.Pt(composerThumb)}, core.Cover)}},
+		base.Button{TestID: "composer-attachment", LabelFunc: label, OnPress: remove, StyleFunc: phone.Pressed(cx), Style: core.Style{Width: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(lucide.X, 15, colors.Muted)}},
+	}}
+}
+
 // attachmentWords name an attachment, with the first line of what it quotes.
 func attachmentWords(att protocol.SessionAttachment) (name, detail string) {
 	switch {
 	case protocol.IsForgeAttachment(att):
 		return "#" + strconv.Itoa(att.Number), att.Name
+	case att.Type == protocol.AttachmentResponseQuote, att.Type == protocol.AttachmentSideChatResult:
+		// Its name is what it quotes.
+		return state.ContextAttachmentLabel(att), ""
 	case protocol.IsContextAttachment(att):
 		return state.ContextAttachmentLabel(att), reviewui.OneLine(att.Data)
 	}
@@ -684,14 +721,14 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 				for _, o := range m.ThinkingOptions {
 					efforts = append(efforts, phone.ActionRow{TestID: "composer-effort-" + o.ID, Text: func() string { return o.Label }, Checked: func() bool { return app.ComposerThinking.Get() == o.ID }, OnPress: leave(c.adding, func() { app.SelectComposerThinking(o.ID) })})
 				}
-				kids = append(kids, phone.CardTitle(cx, words(locales.ComposerThinking)), phone.Actions(cx, efforts...))
+				kids = append(kids, phone.SheetTitle(cx, words(locales.ComposerThinking)), phone.Actions(cx, efforts...))
 			}
 			if p := app.ComposerProviderEntry(); p != nil && len(p.Modes) > 0 {
 				var modes []core.Node
 				for _, m := range p.Modes {
 					modes = append(modes, phone.ActionRow{TestID: "composer-mode-" + m.ID, Text: func() string { return m.Label }, Checked: func() bool { return app.ComposerMode.Get() == m.ID }, OnPress: leave(c.adding, func() { app.SelectComposerMode(m.ID) })})
 				}
-				kids = append(kids, phone.CardTitle(cx, words(locales.PhThreadPermissions)), phone.Actions(cx, modes...))
+				kids = append(kids, phone.SheetTitle(cx, words(locales.PhThreadPermissions)), phone.Actions(cx, modes...))
 			}
 			return core.Group(kids)
 		})}},
@@ -703,9 +740,16 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 			now := time.Now()
 			var times []core.Node
 			for _, preset := range state.SnoozePresets(now) {
-				times = append(times, phone.ActionRow{TestID: "composer-later-" + preset.ID, Text: func() string { return shellkit.SnoozePresetName(cx, preset.ID) }, Value: func() string { return shellkit.WakeLabel(cx, preset.Until, now) }, OnPress: leave(c.later, func() { app.SendLater(app.SelectedSessionID.GetUntracked(), preset.Until) })})
+				times = append(times, phone.ActionRow{TestID: "composer-later-" + preset.ID, Text: func() string { return shellkit.SnoozePresetName(cx, preset.ID) }, Value: func() string { return shellkit.WakeLabel(cx, preset.Until, now) }, OnPress: leave(c.later, func() {
+					// It waits at the end of the conversation.
+					c.t.Conv.JumpToLatest()
+					app.SendLater(app.SelectedSessionID.GetUntracked(), preset.Until)
+				})})
 			}
-			return phone.Actions(cx, append(times, phone.ActionRow{TestID: "composer-later-custom", Text: words(locales.InboxSnoozeCustom), OnPress: leave(c.later, func() { app.Shell.SendLaterSession.Set(app.SelectedSessionID.GetUntracked()) })})...)
+			return phone.Actions(cx, append(times, phone.ActionRow{TestID: "composer-later-custom", Text: words(locales.InboxSnoozeCustom), OnPress: leave(c.later, func() {
+				c.t.Conv.JumpToLatest()
+				app.Shell.SendLaterSession.Set(app.SelectedSessionID.GetUntracked())
+			})})...)
 		}}}},
 		phone.Sheet{TestID: "composer-more-sheet", Open: c.more.Get, OnClose: func() { c.more.Set(false) }, Title: words(locales.ComposerSendOptions), NoTitle: true, Children: []core.Node{
 			phone.Actions(cx,
@@ -720,7 +764,7 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 				phone.ActionRow{TestID: "composer-send-more", Icon: lucide.Ellipsis, Text: words(locales.ComposerSendMore), OnPress: leave(c.more, app.Shell.OpenComposerCommands)},
 			),
 			core.Show{When: func() bool { return len(app.Chat.StashEntries()) > 0 }, Then: func(cx *core.Scope) core.Node {
-				return core.Group{phone.CardTitle(cx, words(locales.ComposerStashList)), core.Each(app.Chat.StashEntries, func(e state.PromptStashEntry) string { return e.ID }, func(cx *core.Scope, e func() state.PromptStashEntry, i func() int) core.Node {
+				return core.Group{phone.SheetTitle(cx, words(locales.ComposerStashList)), core.Each(app.Chat.StashEntries, func(e state.PromptStashEntry) string { return e.ID }, func(cx *core.Scope, e func() state.PromptStashEntry, i func() int) core.Node {
 					id, n := core.Untracked(cx, e).ID, strconv.Itoa(core.Untracked(cx, i))
 					return asideRow{TestID: "composer-stash-entry-" + n, Icon: theme.Icon(lucide.ArchiveRestore, 20, c.t.colors.Muted), Text: func() string {
 						return cmp.Or(state.PromptStashSnippet(e()), locales.ComposerStashAttachments(cx, len(e().Attachments)))
@@ -731,7 +775,7 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 				})}
 			}},
 			core.Show{When: func() bool { return len(app.Prompts.List.Get()) > 0 && app.SelectedWorkspaceID.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-				return core.Group{phone.CardTitle(cx, words(locales.SavedPromptsSection)), core.Each(app.Prompts.List.Get, func(p protocol.SavedPrompt) string { return p.Name }, func(cx *core.Scope, p func() protocol.SavedPrompt, _ func() int) core.Node {
+				return core.Group{phone.SheetTitle(cx, words(locales.SavedPromptsSection)), core.Each(app.Prompts.List.Get, func(p protocol.SavedPrompt) string { return p.Name }, func(cx *core.Scope, p func() protocol.SavedPrompt, _ func() int) core.Node {
 					name := core.Untracked(cx, p).Name
 					return phone.ActionRow{TestID: "composer-prompt-" + name, Icon: lucide.ScrollText, Text: func() string { return p().DisplayTitle() }, Value: func() string { return "/" + name }, OnPress: leave(c.more, func() { app.Prompts.Start(name, state.PromptRun, nil) })}
 				})}

@@ -13,7 +13,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -37,6 +36,8 @@ func seedSharedDirsRepo(t *testing.T) string {
 	write(".gitignore", "node_modules/\n.env\n*.db\n")
 	write("kaji.yaml", "worktree:\n  sharedDirectories:\n    - docs\n")
 	write("docs/guide.md", "# Guide\n")
+	write("package.json", "{}\n")
+	write("uv.lock", "version = 1\n")
 	for _, args := range [][]string{{"init", "-b", "main"}, {"add", "-A"}, {"commit", "-m", "chore: bootstrap acme store"}} {
 		fixture.RunGitT(t, dir, args...)
 	}
@@ -52,7 +53,7 @@ func WorktreeSharedDirsAtRiskVisual(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	app.WaitFor("id:home-surface", 3*time.Second)
 
@@ -99,6 +100,15 @@ func WorktreeSharedDirsAtRiskVisual(t *testing.T) {
 	app.WaitFor("id:projects-shared-paths", 3*time.Second)
 	app.Settle()
 	app.Screenshot("after-02-project-shared-directories")
+
+	// The empty setup command is offered the install command of the repository's lockfile, and a press fills it in.
+	app.WaitFor("id:projects-setup-suggestion", 3*time.Second)
+	app.Screenshot("after-02b-setup-suggestion")
+	app.Press("id:projects-setup-suggestion")
+	app.WaitForGone("id:projects-setup-suggestion", 3*time.Second)
+	if got := app.Find("id:projects-setup").Text; got != "uv sync" {
+		t.Fatalf("setup command after the press = %q", got)
+	}
 
 	// 3. A session edited .env and created a local database: archiving names them and offers Archive anyway.
 	for rel, body := range map[string]string{".env": "API_URL=http://localhost:4000\n", "data/orders.db": "orders\n"} {

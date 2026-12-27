@@ -12,13 +12,15 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/yldm-ai/kaji/packages/daemon/internal/move"
 )
 
 // Supported reports whether Move works on this system.
 const Supported = true
 
-// move follows the trash specification of freedesktop.org 1.0: the trash in the user's home, and for another file system the one at its top, since an entry is renamed into the trash and never copied.
-func move(abs string) (Item, error) {
+// toTrash follows the trash specification of freedesktop.org 1.0: the trash in the user's home, and for another file system the one at its top, since an entry is renamed into the trash and never copied.
+func toTrash(abs string) (Item, error) {
 	data := os.Getenv("XDG_DATA_HOME")
 	if !filepath.IsAbs(data) {
 		home, err := os.UserHomeDir()
@@ -112,11 +114,10 @@ func moveInto(abs, dir, recorded string) (Item, error) {
 		err = errors.Join(err, f.Close())
 		to := filepath.Join(files, name)
 		if err == nil {
-			if _, taken := os.Lstat(to); taken == nil {
+			if err = move.NoReplace(abs, to); errors.Is(err, fs.ErrExist) {
 				_ = os.Remove(info)
 				continue
 			}
-			err = os.Rename(abs, to)
 		}
 		if err != nil {
 			_ = os.Remove(info)

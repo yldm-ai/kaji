@@ -822,6 +822,8 @@ projectsName:
   message: 名称
 projectsWorktreeSetup:
   message: Worktree 初始化命令
+projectsUseSetup:
+  message: 使用此命令
 projectsSharedPaths:
   message: 共享目录
 projectsCleanup:
@@ -930,6 +932,10 @@ terminalCursorUnderline:
   message: "下划线"
 terminalCursorBlink:
   message: "光标闪烁"
+terminalContrast:
+  message: "最小对比度"
+terminalContrastOff:
+  message: "保持程序的颜色"
 terminalImport:
   message: "从其他终端导入"
 terminalImportDetail:
@@ -1516,6 +1522,10 @@ rewindDoneFiles:
   message: "已回退文件"
 rewindDoneBoth:
   message: "已回退对话与文件"
+rewindUndoFiles:
+  message: "恢复文件"
+rewindFilesUndone:
+  message: "文件已恢复到回退之前"
 subagentsTitle:
   message: 子智能体
 modelBrowserTitle:
@@ -1558,8 +1568,14 @@ voiceStateListening:
   message: 正在聆听…
 voiceListeningToast:
   message: "正在聆听…请对着麦克风说话"
+speechRefused:
+  message: "Kaji 没有麦克风或语音识别的权限。"
+speechNotHeard:
+  message: "没有听到声音。"
+speechFailed:
+  message: "语音识别中断了，请再试一次。"
 voiceDictationFallback:
-  message: "语音听写已开启，但此设备不支持系统语音识别"
+  message: "此设备无法启动语音识别。请在“设置 > 语音”中选择“服务端（Whisper）”，或设置语音转文字接口地址。"
 voiceAudioInvalid:
   message: "收到的语音音频无效：{error}"
 voicePlaybackFailed:
@@ -1830,6 +1846,10 @@ explorerAttachChat:
   message: 附加到对话
 explorerCopyPath:
   message: 复制相对路径
+explorerCopyFullPath:
+  message: 复制绝对路径
+explorerCollapseFolders:
+  message: 折叠所有文件夹
 explorerRename:
   message: 重命名…
 explorerRevealFinder:
@@ -1852,6 +1872,8 @@ chatFilesAttached:
   message: "{count, plural, other {已添加 # 个附件}}"
 chatDropFilesHint:
   message: 图片与源码文件将自动上传并附加到当前会话
+studioLaunchFailed:
+  message: "无法打开 Kaji Studio，请确认已安装。"
 navStudio:
   message: "CEO 工作室"
 studioEndShift:
@@ -2541,16 +2563,22 @@ cleanupKeepSessionRunning:
   message: 会话运行中
 cleanupKeepTerminalRunning:
   message: 终端正在执行命令
+cleanupKeepProcessRunning:
+  message: 有程序在文件夹中运行
 cleanupKeepSetupRunning:
   message: 初始化运行中
 cleanupKeepScheduleRunning:
   message: 定时任务进行中
+cleanupKeepPlanned:
+  message: 这里还有计划中的任务
 cleanupKeepSharedWorktree:
   message: 另一个工作区正在使用此目录
 cleanupKeepOpenPR:
   message: PR 尚未合并
 cleanupKeepUnpushed:
   message: 有未推送的提交
+cleanupKeepUnmerged:
+  message: 有未合并的提交
 cleanupKeepLocalFiles:
   message: 有主检出目录中没有的本地文件
 cleanupKeepNestedRepository:
@@ -2719,6 +2747,10 @@ sidebarManageLabels:
   message: "管理标签…"
 sidebarNested:
   message: "嵌套子工作区"
+sidebarCollapseProjects:
+  message: "折叠所有项目"
+sidebarExpandProjects:
+  message: "展开所有项目"
 sidebarProjectHint:
   message: "按项目分组？"
 sidebarStatusApproval:
@@ -5621,6 +5653,8 @@ loopNoAttachments:
   message: "/loop 不能带附件"
 schedulesUntil:
   message: "结束条件"
+homeStartInPlace:
+  message: "不用 worktree 启动"
 goalCommandUsage:
   message: "/goal <目标> 设置目标；/goal pause、resume 或 clear 控制目标"
 usageDurationDaysHours:
@@ -6027,6 +6061,12 @@ composerSessionLinkCopied:
 
 composerCopySessionLink:
   message: 复制会话链接
+
+sessionIdCopied:
+  message: 已复制会话 ID
+
+sessionIdCopy:
+  message: "复制会话 ID {id}"
 
 composerSessionRefArchived:
   message: 已归档
@@ -6688,8 +6728,28 @@ remoteDesktopScroll:
   message: "滚动"
 remoteDesktopDrag:
   message: "拖拽"
+remoteDesktopModeTrackpad:
+  message: "触控板模式：手指移动指针，轻点即在指针处点击"
+remoteDesktopTrackpad:
+  message: "触控板"
 remoteDesktopOptions:
   message: "画面选项"
+remoteDesktopClipTake:
+  message: "从 {host} 复制"
+remoteDesktopClipGive:
+  message: "把本机剪贴板发到 {host}"
+remoteDesktopClipTaken:
+  message: "已复制"
+remoteDesktopClipGiven:
+  message: "已放到 {host} 的剪贴板，可在那边粘贴。"
+remoteDesktopClipEmpty:
+  message: "本机剪贴板里没有文字或图片"
+remoteDesktopFull:
+  message: "全屏"
+remoteDesktopFullLeave:
+  message: "退出全屏"
+remoteDesktopSaving:
+  message: "节省流量"
 remoteDesktopSound:
   message: "声音"
 remoteDesktopSharp:
@@ -6726,6 +6786,8 @@ remoteDesktopDismiss:
   message: "关闭提示"
 remoteDesktopConnecting:
   message: "正在连接…"
+remoteDesktopReconnecting:
+  message: "正在重新连接…"
 remoteDesktopLocked:
   message: "{host} 已锁定"
 remoteDesktopUnlockHint:
@@ -9095,12 +9157,8 @@ phThreadScope:
   message: "改动范围"
 phThreadFiles:
   message: "{count} 个文件"
-phThreadDeleteAsk:
-  message: "删除 {name}？"
 phThreadDiscardAsk:
   message: "放弃对 {name} 的修改？"
-phThreadNoTerminal:
-  message: "没有终端"
 # Phone, Compose, Team, orders and a contact's page (phWork*)
 phWorkWhat:
   message: "要做什么？"
@@ -9180,6 +9238,8 @@ phWorkFailedAt:
   message: "{work} 失败"
 phWorkUnpushed:
   message: "未推送"
+phWorkUnmerged:
+  message: "未合并"
 phWorkUncommitted:
   message: "未提交"
 phWorkModel:
@@ -9431,6 +9491,20 @@ settingsPlacementTaintsDetail:
   message: "只有容忍全部这些污点的自动任务才会在这里开始。用逗号分隔。"
 settingsPlacementDefault:
   message: "默认"
+editorViewEdit:
+  message: "编辑"
+documentFitWidth:
+  message: "适合宽度"
+documentPageFailed:
+  message: "无法显示此页面。"
+documentNeedsPassword:
+  message: "打开此文档需要密码。"
+documentWrongPassword:
+  message: "密码错误，请重试。"
+documentDamaged:
+  message: "此文档已损坏。"
+documentTooLarge:
+  message: "此文档过大，无法显示。"
 officeLoading:
   message: "正在打开文档…"
 officeProtected:
@@ -9499,6 +9573,10 @@ explorerMoveTo:
   message: "移到 {folder}"
 explorerMoveToTop:
   message: "移到最上层"
+explorerAddFolder:
+  message: "将文件夹加入工作区"
+explorerRemoveFolder:
+  message: "从工作区移除"
 explorerAddPreparing:
   message: "正在准备文件…"
 explorerAddProgress:
@@ -9547,3 +9625,21 @@ cloudflareNotForgotten:
   message: "钥匙串没有删除令牌：{reason}"
 cloudflareNotRead:
   message: "无法读取钥匙串：{reason}"
+callStart:
+  message: "语音通话"
+callPanel:
+  message: "与 {name} 的通话"
+callConnecting:
+  message: "正在接通…"
+callHangUp:
+  message: "挂断"
+callSpeakerOff:
+  message: "关闭扬声器"
+callSpeakerOn:
+  message: "打开扬声器"
+callMicOff:
+  message: "麦克风静音"
+callMicOn:
+  message: "取消麦克风静音"
+callHasMicrophone:
+  message: "语音通话正在使用麦克风"

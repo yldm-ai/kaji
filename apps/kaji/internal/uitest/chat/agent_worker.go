@@ -10,7 +10,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -30,7 +29,7 @@ func AgentWorker(t *testing.T) {
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		return shell.Root{App: st}
+		return fixture.RootOf(cx, st)
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
@@ -44,7 +43,8 @@ func AgentWorker(t *testing.T) {
 			st.ApplyAgentWorker(protocol.AgentWorkerStatus{SessionID: st.SelectedSessionID.GetUntracked(), Worker: w})
 		})
 	}
-	started, turn := time.Now().Add(-2*time.Hour), time.Now().Add(-3*time.Minute)
+	// Half a minute past the whole value, since the app's clock may be a moment behind this one.
+	started, turn := time.Now().Add(-2*time.Hour-30*time.Second), time.Now().Add(-3*time.Minute-30*time.Second)
 	w := protocol.AgentWorker{PID: 4711, Version: "0.1.1.4", State: protocol.WorkerRunning, StartedAt: &started, TurnID: "turn-7", TurnStartedAt: &turn, Outdated: true, DaemonPID: 42, DaemonVersion: "0.1.1.5"}
 	apply(&w)
 	app.WaitFor("id:chat-more-worker >> text:Working · v0.1.1.4", 3*time.Second)

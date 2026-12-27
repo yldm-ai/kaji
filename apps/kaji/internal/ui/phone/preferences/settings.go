@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -18,14 +19,14 @@ const (
 )
 
 func SettingsOpenDetail(app *state.AppState, id string) {
-	app.Shell.OpenPhoneDetail(state.PhoneSettingsDetail, id)
+	navigation.Of(app.Shell).OpenPhoneDetail(navigation.PhoneSettingsDetail, id)
 }
 
 // OpenSettingsPage shows a section of state.SettingsSections over the list.
 func OpenSettingsPage(app *state.AppState, id string) {
 	app.SettingsSection.Set(id)
-	app.Shell.OpenMoreDestination(state.NavSettings)
-	app.Shell.MoreDetailOpen.Set(true)
+	navigation.Of(app.Shell).OpenMoreDestination(state.NavSettings)
+	app.Shell.DetailOpen.Set(true)
 }
 
 // settingsRunning counts the automations and workflows at work (tracked).
@@ -61,7 +62,7 @@ func settingsCount(n func() int, text func(int) string) func() string {
 
 func SettingsList(cx *core.Scope, app *state.AppState, info func(*core.Scope, state.SettingsSectionDef) (string, string, func() *core.SVG)) core.Node {
 	sh := app.Shell
-	dest := func(nav state.NavSection) func() { return func() { sh.OpenMoreDestination(nav) } }
+	dest := func(nav state.NavSection) func() { return func() { navigation.Of(sh).OpenMoreDestination(nav) } }
 	group := func(g state.SettingsGroup, icon phone.Icon, value func() string) core.Node {
 		return SettingsLine{TestID: "settings-group-" + string(g), Icon: icon, Title: func() string { return SettingsPhoneGroup(cx, g) }, Value: value, Push: true, OnPress: func() { SettingsOpenDetail(app, SettingsGroupPage+string(g)) }}
 	}

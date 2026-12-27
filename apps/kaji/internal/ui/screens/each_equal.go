@@ -71,6 +71,7 @@ func EqualWorkspace(a, b protocol.Workspace) bool {
 		a.ArenaCheck.Equal(b.ArenaCheck) &&
 		slices.Equal(a.ArchivedSessionIDs, b.ArchivedSessionIDs) &&
 		slices.Equal(a.RepositoryWorktrees, b.RepositoryWorktrees) &&
+		slices.Equal(a.ExtraDirs, b.ExtraDirs) &&
 		equalWorktreeRemovalErrorPtr(a.WorktreeRemovalError, b.WorktreeRemovalError) &&
 		a.WorktreePort == b.WorktreePort &&
 		a.SetupBlocked == b.SetupBlocked &&
@@ -141,7 +142,8 @@ func equalQueuedMessage(a, b protocol.QueuedMessage) bool {
 		companydata.EqualTime(a.CreatedAt, b.CreatedAt) &&
 		a.ClientMessageID == b.ClientMessageID &&
 		companydata.EqualPtr(a.Source, b.Source) &&
-		companydata.EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes)
+		companydata.EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes) &&
+		a.Spoken == b.Spoken
 }
 
 func equalLaterMessage(a, b protocol.LaterMessage) bool {

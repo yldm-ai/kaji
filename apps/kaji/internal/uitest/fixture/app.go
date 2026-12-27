@@ -11,14 +11,39 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// DemoStart is how long a test waits for the demo workspace to open. The daemon runs several git commands before it answers and the app gives it 15 seconds, which a loaded machine can come close to.
-const DemoStart = 20 * time.Second
+// Root is the app of the device a test runs as: the phone's on a phone or a tablet, which a headless test chooses with nsgotest.Idiom, and otherwise the desktop's, however narrow its window.
+func Root(cx *core.Scope, opts state.BootOptions) core.Node {
+	return rootFor(cx, opts, cx.Env().Idiom())
+}
+
+func rootFor(cx *core.Scope, opts state.BootOptions, idiom core.Idiom) core.Node {
+	if handheld(idiom) {
+		return mobile.RootWithOptions(cx, opts)
+	}
+	return shell.RootWithOptions(cx, opts)
+}
+
+// RootOf is Root over app, for a test that needs its state.
+func RootOf(cx *core.Scope, app *state.AppState) core.Node {
+	if handheld(cx.Env().Idiom()) {
+		return mobile.Root{App: app}
+	}
+	return shell.Root{App: app}
+}
+
+func handheld(idiom core.Idiom) bool {
+	return idiom == core.IdiomPhone || idiom == core.IdiomTablet
+}
+
+// DemoStart is how long a test waits for the demo workspace to open. The daemon runs several git commands before it answers and the app gives it a minute, which only a loaded machine comes close to.
+const DemoStart = 65 * time.Second
 
 func StartTestApp(t *testing.T, w, h core.Points, opts ...nsgotest.Option) (*nsgotest.App, *server.Daemon) {
 	t.Helper()
@@ -32,7 +57,7 @@ func StartTestApp(t *testing.T, w, h core.Points, opts ...nsgotest.Option) (*nsg
 	t.Cleanup(func() { d.Close() })
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{
+		return Root(cx, state.BootOptions{
 			DaemonURL:      d.WSURL(),
 			AutoStartLocal: false,
 			SkipFirstRun:   true,
@@ -134,7 +159,7 @@ func StartShellTestAppOn(t *testing.T, d *server.Daemon, opts state.BootOptions,
 	t.Helper()
 	opts.DaemonURL = d.WSURL()
 	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, opts)
+		return Root(cx, opts)
 	}, append([]nsgotest.Option{nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), EnglishStorage(nil)}, extra...)...)
 }
 

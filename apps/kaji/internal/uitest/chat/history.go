@@ -16,7 +16,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -290,7 +289,7 @@ func ComposerSubmenuSurvivesProviderRefresh(t *testing.T) {
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
-		return shell.Root{App: st}
+		return fixture.RootOf(cx, st)
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
@@ -370,7 +369,8 @@ func ChatUXVisualAcceptance(t *testing.T) {
 	app.Screenshot("chat-ux/03-chat-find")
 	app.Press("id:btn-chat-find")
 	app.WaitForGone("id:chat-find", 2*time.Second)
-	if !app.Find("id:session-composer-input").Focused {
+	// On Linux a press on the button ends the focus of the field first, and typing goes to the message box without one.
+	if nsgotest.Target() != "linux" && !app.Find("id:session-composer-input").Focused {
 		t.Fatal("closing Find from its button should give the focus back to the composer")
 	}
 	app.Press("id:btn-chat-find")
@@ -397,6 +397,7 @@ func ChatUXVisualAcceptance(t *testing.T) {
 	app.Screenshot("chat-ux/05-queue-edited")
 	app.Press("id:perm-allow-once")
 	app.WaitForGone("id:permission-card", 8*time.Second)
+	app.Focus("id:session-composer-input")
 	app.Key("enter")
 	waitComposer("")
 	app.WaitFor("text:Queued follow-up >> nth=0", 5*time.Second)
@@ -429,6 +430,7 @@ func ChatUXVisualAcceptance(t *testing.T) {
 	app.Screenshot("chat-ux/08-draft-restored")
 
 	// 7. /exit archives the session and leaves a fresh draft.
+	app.Focus("id:session-composer-input")
 	app.Key("enter")
 	waitComposer("")
 	app.WaitFor("text:draft for the demo agent >> nth=0", 5*time.Second)

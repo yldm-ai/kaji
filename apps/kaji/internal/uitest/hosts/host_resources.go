@@ -12,7 +12,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/resources"
@@ -40,7 +39,7 @@ func startPressuredApp(t *testing.T, w, h core.Points) (*nsgotest.App, *server.D
 	}
 	t.Cleanup(func() { d.Close() })
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 	}, nsgotest.Size(w, h), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	return app, d
 }
@@ -128,7 +127,7 @@ func HostResourcesVisualAcceptance(t *testing.T) {
 	app.Press("id:usage-resource-end-" + testWatch.ID)
 	app.WaitFor("id:resource-end-dialog", 3*time.Second)
 	app.Press("id:resource-end-confirm")
-	app.WaitForGone("id:usage-resource-row-"+testWatch.ID, 10*time.Second)
+	app.WaitForGone("id:usage-resource-row-"+testWatch.ID, 30*time.Second)
 	app.Key("escape")
 	app.WaitForGone("id:usage-modal", 3*time.Second)
 

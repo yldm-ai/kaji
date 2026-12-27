@@ -187,7 +187,7 @@ func TestCLIPermitFlow(t *testing.T) {
 	defer d.Close()
 	host := d.WSURL()
 
-	out, err := runCLI(t, "--host", host, "-o", "json", "run", "--provider", "demo", "--cwd", t.TempDir(), "please run shell check with permission")
+	out, err := runCLI(t, "--host", host, "-o", "json", "run", "--provider", "demo", "--cwd", t.TempDir(), "please publish with permission")
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -266,7 +266,7 @@ func TestRunWaitFlagFalseMeansNoWait(t *testing.T) {
 	}
 	defer d.Close()
 
-	out, err := runCLI(t, "--host", d.WSURL(), "-o", "json", "run", "--wait=false", "--provider", "demo", "--cwd", t.TempDir(), "please run shell check with permission")
+	out, err := runCLI(t, "--host", d.WSURL(), "-o", "json", "run", "--wait=false", "--provider", "demo", "--cwd", t.TempDir(), "please publish with permission")
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -280,7 +280,12 @@ func TestRunWaitFlagFalseMeansNoWait(t *testing.T) {
 }
 
 func TestCLIAllowsOneCommandForTheSession(t *testing.T) {
-	d := startCLIDaemon(t)
+	// The low-risk policy would approve git status before anybody is asked.
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("auto_approve: \"off\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := startCLIDaemonWith(t, server.Options{HomeDir: home})
 	run := cliJSON[sessioncmd.RunResult](t, d.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "please run shell check with permission")
 	if run.Status != "permission" {
 		t.Fatalf("run = %+v, want a permission request", run)
@@ -333,6 +338,23 @@ func TestListSaysTheState(t *testing.T) {
 	}
 	if _, err = runCLI(t, "--host", host, "ls", "--status", "idle"); err == nil || !strings.Contains(err.Error(), "waiting_input") {
 		t.Fatalf("--status idle: %v", err)
+	}
+}
+
+func TestConfigGetShowsTheDefault(t *testing.T) {
+	home := t.TempDir()
+	if _, err := runCLI(t, "--home", home, "daemon", "config", "unset", "gc"); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(home, "config.yaml")); err != nil || strings.Contains(string(b), "gc:") {
+		t.Fatalf("config.yaml = %s, %v", b, err)
+	}
+	out, err := runCLI(t, "--home", home, "daemon", "config", "get", "gc")
+	if err != nil || !strings.Contains(out, "auto: true") || !strings.Contains(out, "build_cache_max_gb: 20") {
+		t.Fatalf("get gc = %q, %v", out, err)
+	}
+	if out, err = runCLI(t, "--home", home, "daemon", "config", "get", "no_such_setting"); err != nil || !strings.Contains(out, "is not set") {
+		t.Fatalf("get no_such_setting = %q, %v", out, err)
 	}
 }
 

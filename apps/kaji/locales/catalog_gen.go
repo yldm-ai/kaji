@@ -662,6 +662,7 @@ var Parameters = map[string][]string{
 	"ShellUnpushedCommits":              {"count"},
 	"ShellLocalFilesAtRisk":             {"count", "paths"},
 	"ShellUseProfile":                   {"name"},
+	"SessionIdCopy":                     {"id"},
 	"BotsLookAroundDone":                {"new_", "open"},
 	"BotsChatOpen":                      {"service"},
 	"BotsChatHint":                      {"name", "service"},
@@ -701,6 +702,9 @@ var Parameters = map[string][]string{
 	"ChatTurnCost":                      {"cost"},
 	"ExplorerEntryActions":              {"name"},
 	"RemoteDesktopDisplay":              {"n"},
+	"RemoteDesktopClipTake":             {"host"},
+	"RemoteDesktopClipGive":             {"host"},
+	"RemoteDesktopClipGiven":            {"host"},
 	"RemoteDesktopLocked":               {"host"},
 	"RemoteDesktopNoScreenSharing":      {"host"},
 	"RemoteDesktopTransferProgress":     {"done", "total"},
@@ -783,7 +787,6 @@ var Parameters = map[string][]string{
 	"PhThreadAcceptedOn":                {"date"},
 	"PhThreadTokensOf":                  {"input", "output"},
 	"PhThreadFiles":                     {"count"},
-	"PhThreadDeleteAsk":                 {"name"},
 	"PhThreadDiscardAsk":                {"name"},
 	"PhWorkAssign":                      {"name"},
 	"PhWorkToAccept":                    {"count"},
@@ -856,6 +859,7 @@ var Parameters = map[string][]string{
 	"CloudflareNotKept":                 {"reason"},
 	"CloudflareNotForgotten":            {"reason"},
 	"CloudflareNotRead":                 {"reason"},
+	"CallPanel":                         {"name"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -1352,6 +1356,7 @@ type Translation struct {
 	ShellUnpushedCommits              func(count int) string
 	ShellLocalFilesAtRisk             func(count int, paths string) string
 	ShellUseProfile                   func(name string) string
+	SessionIdCopy                     func(id string) string
 	BotsLookAroundDone                func(new_ string, open string) string
 	BotsChatOpen                      func(service string) string
 	BotsChatHint                      func(name string, service string) string
@@ -1391,6 +1396,9 @@ type Translation struct {
 	ChatTurnCost                      func(cost string) string
 	ExplorerEntryActions              func(name string) string
 	RemoteDesktopDisplay              func(n string) string
+	RemoteDesktopClipTake             func(host string) string
+	RemoteDesktopClipGive             func(host string) string
+	RemoteDesktopClipGiven            func(host string) string
 	RemoteDesktopLocked               func(host string) string
 	RemoteDesktopNoScreenSharing      func(host string) string
 	RemoteDesktopTransferProgress     func(done string, total string) string
@@ -1473,7 +1481,6 @@ type Translation struct {
 	PhThreadAcceptedOn                func(date string) string
 	PhThreadTokensOf                  func(input string, output string) string
 	PhThreadFiles                     func(count int) string
-	PhThreadDeleteAsk                 func(name string) string
 	PhThreadDiscardAsk                func(name string) string
 	PhWorkAssign                      func(name string) string
 	PhWorkToAccept                    func(count string) string
@@ -1546,6 +1553,7 @@ type Translation struct {
 	CloudflareNotKept                 func(reason string) string
 	CloudflareNotForgotten            func(reason string) string
 	CloudflareNotRead                 func(reason string) string
+	CallPanel                         func(name string) string
 }
 
 var supplyMu sync.Mutex
@@ -1866,6 +1874,7 @@ const (
 	textProjectsPath
 	textProjectsName
 	textProjectsWorktreeSetup
+	textProjectsUseSetup
 	textProjectsSharedPaths
 	textProjectsCleanup
 	textProjectsCleanupInherit
@@ -1920,6 +1929,8 @@ const (
 	textTerminalCursorBar
 	textTerminalCursorUnderline
 	textTerminalCursorBlink
+	textTerminalContrast
+	textTerminalContrastOff
 	textTerminalImport
 	textTerminalImportDetail
 	textSettingsShowWorkspaceTabs
@@ -2182,6 +2193,8 @@ const (
 	textRewindDoneConversation
 	textRewindDoneFiles
 	textRewindDoneBoth
+	textRewindUndoFiles
+	textRewindFilesUndone
 	textSubagentsTitle
 	textModelBrowserTitle
 	textModelBrowserPlaceholder
@@ -2200,6 +2213,9 @@ const (
 	textVoiceOverlayTitle
 	textVoiceStateListening
 	textVoiceListeningToast
+	textSpeechRefused
+	textSpeechNotHeard
+	textSpeechFailed
 	textVoiceDictationFallback
 	textVoiceStateThinking
 	textVoiceStateSpeaking
@@ -2311,12 +2327,15 @@ const (
 	textDiagnosticsCopied
 	textExplorerAttachChat
 	textExplorerCopyPath
+	textExplorerCopyFullPath
+	textExplorerCollapseFolders
 	textExplorerRename
 	textExplorerRevealFinder
 	textExplorerSaveToComputer
 	textExplorerSaveToDevice
 	textChatDropFilesTitle
 	textChatDropFilesHint
+	textStudioLaunchFailed
 	textNavStudio
 	textStudioEndShift
 	textStudioResumeShift
@@ -2652,11 +2671,14 @@ const (
 	textCleanupKeepRecentlyActive
 	textCleanupKeepSessionRunning
 	textCleanupKeepTerminalRunning
+	textCleanupKeepProcessRunning
 	textCleanupKeepSetupRunning
 	textCleanupKeepScheduleRunning
+	textCleanupKeepPlanned
 	textCleanupKeepSharedWorktree
 	textCleanupKeepOpenPR
 	textCleanupKeepUnpushed
+	textCleanupKeepUnmerged
 	textCleanupKeepLocalFiles
 	textCleanupKeepNestedRepository
 	textCleanupKeepNestedUnknown
@@ -2726,6 +2748,8 @@ const (
 	textSidebarShowFilter
 	textSidebarManageLabels
 	textSidebarNested
+	textSidebarCollapseProjects
+	textSidebarExpandProjects
 	textSidebarProjectHint
 	textSidebarStatusApproval
 	textSidebarStatusQuestion
@@ -3913,6 +3937,7 @@ const (
 	textLoopNeedsSession
 	textLoopNoAttachments
 	textSchedulesUntil
+	textHomeStartInPlace
 	textGoalCommandUsage
 	textShellUndo
 	textShellAboutKaji
@@ -4079,6 +4104,7 @@ const (
 	textShellKeepLegacyKeys
 	textComposerSessionLinkCopied
 	textComposerCopySessionLink
+	textSessionIdCopied
 	textComposerSessionRefArchived
 	textComposerSuggestMentions
 	textComposerSuggestCommands
@@ -4367,7 +4393,14 @@ const (
 	textRemoteDesktopModeScroll
 	textRemoteDesktopScroll
 	textRemoteDesktopDrag
+	textRemoteDesktopModeTrackpad
+	textRemoteDesktopTrackpad
 	textRemoteDesktopOptions
+	textRemoteDesktopClipTaken
+	textRemoteDesktopClipEmpty
+	textRemoteDesktopFull
+	textRemoteDesktopFullLeave
+	textRemoteDesktopSaving
 	textRemoteDesktopSound
 	textRemoteDesktopSharp
 	textRemoteDesktopPrivate
@@ -4386,6 +4419,7 @@ const (
 	textRemoteDesktopSearch
 	textRemoteDesktopDismiss
 	textRemoteDesktopConnecting
+	textRemoteDesktopReconnecting
 	textRemoteDesktopUnlockHint
 	textRemoteDesktopUnlockRefused
 	textRemoteDesktopUnlockUser
@@ -5487,7 +5521,6 @@ const (
 	textPhThreadBrief
 	textPhThreadShowAll
 	textPhThreadScope
-	textPhThreadNoTerminal
 	textPhWorkWhat
 	textPhWorkStart
 	textPhWorkSendAll
@@ -5519,6 +5552,7 @@ const (
 	textPhWorkCleanup
 	textPhWorkCopies
 	textPhWorkUnpushed
+	textPhWorkUnmerged
 	textPhWorkUncommitted
 	textPhWorkModel
 	textPhWorkPermissions
@@ -5603,6 +5637,13 @@ const (
 	textSettingsPlacementTaints
 	textSettingsPlacementTaintsDetail
 	textSettingsPlacementDefault
+	textEditorViewEdit
+	textDocumentFitWidth
+	textDocumentPageFailed
+	textDocumentNeedsPassword
+	textDocumentWrongPassword
+	textDocumentDamaged
+	textDocumentTooLarge
 	textOfficeLoading
 	textOfficeProtected
 	textOfficeOffline
@@ -5629,6 +5670,8 @@ const (
 	textReferenceCopy
 	textExplorerAddFiles
 	textExplorerMoveToTop
+	textExplorerAddFolder
+	textExplorerRemoveFolder
 	textExplorerAddPreparing
 	textExplorerAddStop
 	textExplorerAddRetry
@@ -5639,6 +5682,14 @@ const (
 	textModelAll
 	textModelFavoriteAdd
 	textModelFavoriteRemove
+	textCallStart
+	textCallConnecting
+	textCallHangUp
+	textCallSpeakerOff
+	textCallSpeakerOn
+	textCallMicOff
+	textCallMicOn
+	textCallHasMicrophone
 	numTexts
 )
 
@@ -5957,6 +6008,7 @@ var keyOfText = [numTexts]string{
 	"projectsPath",
 	"projectsName",
 	"projectsWorktreeSetup",
+	"projectsUseSetup",
 	"projectsSharedPaths",
 	"projectsCleanup",
 	"projectsCleanupInherit",
@@ -6011,6 +6063,8 @@ var keyOfText = [numTexts]string{
 	"terminalCursorBar",
 	"terminalCursorUnderline",
 	"terminalCursorBlink",
+	"terminalContrast",
+	"terminalContrastOff",
 	"terminalImport",
 	"terminalImportDetail",
 	"settingsShowWorkspaceTabs",
@@ -6273,6 +6327,8 @@ var keyOfText = [numTexts]string{
 	"rewindDoneConversation",
 	"rewindDoneFiles",
 	"rewindDoneBoth",
+	"rewindUndoFiles",
+	"rewindFilesUndone",
 	"subagentsTitle",
 	"modelBrowserTitle",
 	"modelBrowserPlaceholder",
@@ -6291,6 +6347,9 @@ var keyOfText = [numTexts]string{
 	"voiceOverlayTitle",
 	"voiceStateListening",
 	"voiceListeningToast",
+	"speechRefused",
+	"speechNotHeard",
+	"speechFailed",
 	"voiceDictationFallback",
 	"voiceStateThinking",
 	"voiceStateSpeaking",
@@ -6402,12 +6461,15 @@ var keyOfText = [numTexts]string{
 	"diagnosticsCopied",
 	"explorerAttachChat",
 	"explorerCopyPath",
+	"explorerCopyFullPath",
+	"explorerCollapseFolders",
 	"explorerRename",
 	"explorerRevealFinder",
 	"explorerSaveToComputer",
 	"explorerSaveToDevice",
 	"chatDropFilesTitle",
 	"chatDropFilesHint",
+	"studioLaunchFailed",
 	"navStudio",
 	"studioEndShift",
 	"studioResumeShift",
@@ -6743,11 +6805,14 @@ var keyOfText = [numTexts]string{
 	"cleanupKeepRecentlyActive",
 	"cleanupKeepSessionRunning",
 	"cleanupKeepTerminalRunning",
+	"cleanupKeepProcessRunning",
 	"cleanupKeepSetupRunning",
 	"cleanupKeepScheduleRunning",
+	"cleanupKeepPlanned",
 	"cleanupKeepSharedWorktree",
 	"cleanupKeepOpenPR",
 	"cleanupKeepUnpushed",
+	"cleanupKeepUnmerged",
 	"cleanupKeepLocalFiles",
 	"cleanupKeepNestedRepository",
 	"cleanupKeepNestedUnknown",
@@ -6817,6 +6882,8 @@ var keyOfText = [numTexts]string{
 	"sidebarShowFilter",
 	"sidebarManageLabels",
 	"sidebarNested",
+	"sidebarCollapseProjects",
+	"sidebarExpandProjects",
 	"sidebarProjectHint",
 	"sidebarStatusApproval",
 	"sidebarStatusQuestion",
@@ -8004,6 +8071,7 @@ var keyOfText = [numTexts]string{
 	"loopNeedsSession",
 	"loopNoAttachments",
 	"schedulesUntil",
+	"homeStartInPlace",
 	"goalCommandUsage",
 	"shellUndo",
 	"shellAboutKaji",
@@ -8170,6 +8238,7 @@ var keyOfText = [numTexts]string{
 	"shellKeepLegacyKeys",
 	"composerSessionLinkCopied",
 	"composerCopySessionLink",
+	"sessionIdCopied",
 	"composerSessionRefArchived",
 	"composerSuggestMentions",
 	"composerSuggestCommands",
@@ -8458,7 +8527,14 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopModeScroll",
 	"remoteDesktopScroll",
 	"remoteDesktopDrag",
+	"remoteDesktopModeTrackpad",
+	"remoteDesktopTrackpad",
 	"remoteDesktopOptions",
+	"remoteDesktopClipTaken",
+	"remoteDesktopClipEmpty",
+	"remoteDesktopFull",
+	"remoteDesktopFullLeave",
+	"remoteDesktopSaving",
 	"remoteDesktopSound",
 	"remoteDesktopSharp",
 	"remoteDesktopPrivate",
@@ -8477,6 +8553,7 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopSearch",
 	"remoteDesktopDismiss",
 	"remoteDesktopConnecting",
+	"remoteDesktopReconnecting",
 	"remoteDesktopUnlockHint",
 	"remoteDesktopUnlockRefused",
 	"remoteDesktopUnlockUser",
@@ -9578,7 +9655,6 @@ var keyOfText = [numTexts]string{
 	"phThreadBrief",
 	"phThreadShowAll",
 	"phThreadScope",
-	"phThreadNoTerminal",
 	"phWorkWhat",
 	"phWorkStart",
 	"phWorkSendAll",
@@ -9610,6 +9686,7 @@ var keyOfText = [numTexts]string{
 	"phWorkCleanup",
 	"phWorkCopies",
 	"phWorkUnpushed",
+	"phWorkUnmerged",
 	"phWorkUncommitted",
 	"phWorkModel",
 	"phWorkPermissions",
@@ -9694,6 +9771,13 @@ var keyOfText = [numTexts]string{
 	"settingsPlacementTaints",
 	"settingsPlacementTaintsDetail",
 	"settingsPlacementDefault",
+	"editorViewEdit",
+	"documentFitWidth",
+	"documentPageFailed",
+	"documentNeedsPassword",
+	"documentWrongPassword",
+	"documentDamaged",
+	"documentTooLarge",
 	"officeLoading",
 	"officeProtected",
 	"officeOffline",
@@ -9720,6 +9804,8 @@ var keyOfText = [numTexts]string{
 	"referenceCopy",
 	"explorerAddFiles",
 	"explorerMoveToTop",
+	"explorerAddFolder",
+	"explorerRemoveFolder",
 	"explorerAddPreparing",
 	"explorerAddStop",
 	"explorerAddRetry",
@@ -9730,6 +9816,14 @@ var keyOfText = [numTexts]string{
 	"modelAll",
 	"modelFavoriteAdd",
 	"modelFavoriteRemove",
+	"callStart",
+	"callConnecting",
+	"callHangUp",
+	"callSpeakerOff",
+	"callSpeakerOn",
+	"callMicOff",
+	"callMicOn",
+	"callHasMicrophone",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -10046,6 +10140,7 @@ Select a project
 Directory path
 Name
 Worktree setup command
+Use this command
 Shared directories
 Workspace cleanup
 Use global rules
@@ -10100,6 +10195,8 @@ Block
 Bar
 Underline
 Blinking cursor
+Minimum contrast
+As programs choose
 Import from another terminal
 Takes its font, cursor and, from Ghostty, its theme
 Workspace tabs
@@ -10362,6 +10459,8 @@ The files stay: this message was sent into a running turn
 Rewound the conversation
 Rewound the files
 Rewound the conversation and files
+Undo files
+The files are as they were before
 Subagents
 Model Browser
 Search models across all providers…
@@ -10380,7 +10479,10 @@ Filter sessions by title, provider, or path…
 Realtime Voice Session
 Listening…
 Listening… speak into your microphone
-Voice dictation is on, but native speech recognition isn't available here
+Kaji may not use the microphone or speech recognition.
+Nothing was heard.
+Speech recognition stopped working. Try again.
+Speech recognition can't start on this device. Choose “Server (Whisper)” or set a speech to text address in Settings > Voice.
 Thinking…
 Speaking…
 End Voice
@@ -10491,12 +10593,15 @@ Copy diagnostics JSON
 Diagnostics report copied to clipboard
 Attach to chat
 Copy relative path
+Copy absolute path
+Collapse all folders
 Rename…
 Reveal in file manager
 Save to this computer…
 Save to this device…
 Drop files to attach
 Images and source files will be uploaded to the active session
+Could not open Kaji Studio. Make sure it is installed.
 CEO Studio
 End shift
 Return to desk
@@ -10832,11 +10937,14 @@ No rule matches
 Active in the last hour
 Session running
 Terminal running a command
+A program is running in the folder
 Setup running
 Schedule run in progress
+Something is planned here
 Another workspace uses this folder
 Pull request open
 Unpushed commits
+Commits that were not merged
 Local files not in the main checkout
 Unsaved work in another repository inside it
 Could not be searched for other repositories
@@ -10906,6 +11014,8 @@ Source
 Filter by title
 Manage labels…
 Nest child workspaces
+Collapse all projects
+Expand all projects
 Group by project?
 Approval
 Question
@@ -12093,6 +12203,7 @@ The deploy is live
 Select a session to repeat a prompt in it
 /loop does not take attachments
 Until
+Start without a worktree
 /goal <objective> sets a goal; /goal pause, resume or clear controls it
 Undo
 About Kaji
@@ -12259,6 +12370,7 @@ Home (was Bots)
 Keep previous shortcuts
 Session link copied
 Copy session link
+Session ID copied
 Archived
 Mentions
 Commands and prompts
@@ -12547,7 +12659,14 @@ Drag mode: dragging holds the mouse button
 Scroll mode: dragging scrolls
 Scroll
 Drag
+Trackpad mode: a finger moves the pointer, a tap clicks where it is
+Trackpad
 Picture options
+Copied
+There is no text or picture on this clipboard
+Full screen
+Leave full screen
+Use less data
 Sound
 Stay sharp on a slow connection
 Hide the screen at the computer
@@ -12566,6 +12685,7 @@ Switch app
 Search
 Dismiss
 Connecting…
+Reconnecting…
 Unlock it with an account of that computer. The password goes only there and is not saved.
 The user name or the password is wrong.
 User name
@@ -13667,7 +13787,6 @@ Spent this month
 Instructions for the session
 Show all
 Changes to show
-No terminals
 What needs doing?
 Start
 Send to all
@@ -13699,6 +13818,7 @@ Import a session
 Clean up
 Copies
 Not pushed
+Not merged
 Not committed
 Model
 Permissions
@@ -13783,6 +13903,13 @@ Tasks that need a certain computer look for these, such as gpu=yes. Separate the
 Taints
 Only automatic tasks that tolerate all of these come here. Separate them with commas.
 Default
+Edit
+Fit width
+This page can’t be shown.
+This document needs a password.
+Wrong password. Try again.
+This document is damaged.
+This document is too large to show.
 Opening document…
 This document is password-protected or in an older Office format, so it can’t be shown.
 This document has no offline copy.
@@ -13809,6 +13936,8 @@ Withdraw message
 Copy as reference
 Add files…
 Move to top level
+Add folder to workspace
+Remove from workspace
 Getting the files ready…
 Stop
 Try again
@@ -13819,6 +13948,14 @@ Favorites
 All models
 Add to favorites
 Remove from favorites
+Call
+Connecting…
+Hang up
+Turn speaker off
+Turn speaker on
+Mute microphone
+Unmute microphone
+The voice call is using the microphone
 `)
 
 // textsJa are the messages without arguments in ja, one a line.
@@ -14135,6 +14272,7 @@ kaji.yaml のスクリプトを読み込めませんでした
 ディレクトリパス
 名前
 Worktree セットアップコマンド
+このコマンドを使う
 共有ディレクトリ
 ワークスペースのクリーンアップ
 全体のルールを使用
@@ -14189,6 +14327,8 @@ Kaji
 縦棒
 下線
 カーソルを点滅
+最小コントラスト
+プログラムのまま
 ほかのターミナルから読み込む
 フォントとカーソル、Ghostty ではテーマも読み込みます
 ワークスペースのタブ
@@ -14451,6 +14591,8 @@ Kaji を終了
 会話を巻き戻しました
 ファイルを巻き戻しました
 会話とファイルを巻き戻しました
+ファイルを元に戻す
+ファイルを巻き戻し前に戻しました
 サブエージェント
 モデルブラウザー
 全プロバイダーからモデルを検索…
@@ -14469,7 +14611,10 @@ Arena…
 リアルタイム音声セッション
 聞き取り中…
 聞き取り中…マイクに向かって話してください
-音声入力をオンにしましたが、この環境ではネイティブの音声認識を使えません
+Kajiにはマイクまたは音声認識の使用が許可されていません。
+何も聞き取れませんでした。
+音声認識が止まりました。もう一度お試しください。
+このデバイスでは音声認識を開始できません。「設定 > 音声」で「サーバー（Whisper）」を選ぶか、文字起こしの接続先を設定してください。
 思考中…
 読み上げ中…
 音声を終了
@@ -14580,12 +14725,15 @@ HTML をコピー
 診断レポートをクリップボードにコピーしました
 チャットに添付
 相対パスをコピー
+絶対パスをコピー
+すべてのフォルダを折りたたむ
 名前を変更…
 ファイルマネージャーで表示
 このコンピュータに保存…
 このデバイスに保存…
 ファイルをドロップして添付
 画像やソースファイルがアクティブなセッションに添付されます
+Kaji Studio を開けません。インストールされているか確認してください。
 CEO スタジオ
 退勤
 席に戻る
@@ -14921,11 +15069,14 @@ PR がマージ済み
 直近 1 時間以内にアクティビティあり
 セッションが実行中
 ターミナルでコマンドを実行中
+フォルダーでプログラムが実行中
 セットアップを実行中
 スケジュール実行中
+ここで予定されている作業があります
 別のワークスペースがこのフォルダを使用中
 プルリクエストがオープン
 未プッシュのコミットあり
+マージされていないコミットあり
 メインのチェックアウトにないローカルファイルあり
 中にある別のリポジトリに未保存の作業あり
 別のリポジトリの有無を確認できませんでした
@@ -14995,6 +15146,8 @@ CLI で作成されたものを隠す
 タイトルで絞り込む
 ラベルを管理…
 子ワークスペースを入れ子にする
+すべてのプロジェクトを折りたたむ
+すべてのプロジェクトを展開
 プロジェクト別に表示しますか？
 承認待ち
 質問
@@ -16182,6 +16335,7 @@ Kaji が予期せず終了したため、このターンは完了していませ
 プロンプトを繰り返すセッションを選択してください
 /loop には添付ファイルを付けられません
 終了条件
+ワークツリーなしで開始
 /goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します
 元に戻す
 Kaji について
@@ -16348,6 +16502,7 @@ Ghostty
 以前のショートカットを使う
 セッションのリンクをコピーしました
 セッションのリンクをコピー
+セッションIDをコピーしました
 アーカイブ済み
 メンション
 コマンドとプロンプト
@@ -16636,7 +16791,14 @@ URL をコピー
 スクロールモード：ドラッグでスクロールします
 スクロール
 ドラッグ
+トラックパッドモード：指でポインタを動かし、タップでその位置をクリックします
+トラックパッド
 画面のオプション
+コピーしました
+このクリップボードにはテキストも画像もありません
+全画面
+全画面を終了
+データ通信量を減らす
 サウンド
 回線が遅くても鮮明さを保つ
 相手のコンピュータの画面を隠す
@@ -16655,6 +16817,7 @@ URL をコピー
 検索
 閉じる
 接続中…
+再接続中…
 そのコンピュータのアカウントでロックを解除します。パスワードはそのコンピュータにだけ送られ、保存されません。
 ユーザ名またはパスワードが違います。
 ユーザ名
@@ -17756,7 +17919,6 @@ https:// または http:// で始まるアドレスを入力してください
 セッションへの指示
 すべて表示
 表示する変更
-ターミナルはありません
 何をしますか？
 開始
 全員に送信
@@ -17788,6 +17950,7 @@ https:// または http:// で始まるアドレスを入力してください
 クリーンアップ
 コピー数
 未プッシュ
+未マージ
 未コミット
 モデル
 権限
@@ -17872,6 +18035,13 @@ CPU の上限
 テイント
 これらをすべて許容する自動タスクだけがここで開始されます。カンマで区切ります。
 既定
+編集
+幅に合わせる
+このページは表示できません。
+この文書を開くにはパスワードが必要です。
+パスワードが違います。もう一度お試しください。
+この文書は破損しています。
+この文書は大きすぎて表示できません。
 文書を開いています…
 この文書はパスワードで保護されているか、古い Office 形式のため表示できません。
 この文書のオフラインコピーはありません。
@@ -17898,6 +18068,8 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 参照としてコピー
 ファイルを追加…
 最上位へ移動
+ワークスペースにフォルダを追加
+ワークスペースから外す
 ファイルを準備しています…
 停止
 再試行
@@ -17908,6 +18080,14 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 すべてのモデル
 お気に入りに追加
 お気に入りから削除
+通話
+接続中…
+通話を終了
+スピーカーをオフ
+スピーカーをオン
+マイクをミュート
+マイクのミュートを解除
+音声通話がマイクを使用中です
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -18224,6 +18404,7 @@ Pull Request
 目录路径
 名称
 Worktree 初始化命令
+使用此命令
 共享目录
 工作区清理
 使用全局规则
@@ -18278,6 +18459,8 @@ Kaji
 竖线
 下划线
 光标闪烁
+最小对比度
+保持程序的颜色
 从其他终端导入
 导入字体和光标；Ghostty 还会导入配色
 工作区标签行
@@ -18540,6 +18723,8 @@ commit: 需要提交尾注（commit trailers），目前不会筛选任何内容
 已回退对话
 已回退文件
 已回退对话与文件
+恢复文件
+文件已恢复到回退之前
 子智能体
 模型浏览器
 跨提供商搜索模型名称或 ID…
@@ -18558,7 +18743,10 @@ Arena…
 实时语音对话
 正在聆听…
 正在聆听…请对着麦克风说话
-语音听写已开启，但此设备不支持系统语音识别
+Kaji 没有麦克风或语音识别的权限。
+没有听到声音。
+语音识别中断了，请再试一次。
+此设备无法启动语音识别。请在“设置 > 语音”中选择“服务端（Whisper）”，或设置语音转文字接口地址。
 思考中…
 正在播报回复…
 结束语音
@@ -18669,12 +18857,15 @@ Arena…
 已复制诊断报告到剪贴板
 附加到对话
 复制相对路径
+复制绝对路径
+折叠所有文件夹
 重命名…
 在访达 / 文件管理器中显示
 存到这台电脑…
 存到此设备…
 松开即可附加文件
 图片与源码文件将自动上传并附加到当前会话
+无法打开 Kaji Studio，请确认已安装。
 CEO 工作室
 下班
 返回工位
@@ -19010,11 +19201,14 @@ PR 已合并
 最近一小时内有活动
 会话运行中
 终端正在执行命令
+有程序在文件夹中运行
 初始化运行中
 定时任务进行中
+这里还有计划中的任务
 另一个工作区正在使用此目录
 PR 尚未合并
 有未推送的提交
+有未合并的提交
 有主检出目录中没有的本地文件
 其中另一个仓库有未保存的工作
 未能查完其中是否有其他仓库
@@ -19084,6 +19278,8 @@ GitHub 项目
 按标题筛选
 管理标签…
 嵌套子工作区
+折叠所有项目
+展开所有项目
 按项目分组？
 待批准
 有提问
@@ -20271,6 +20467,7 @@ Kaji 意外退出，这一轮没有做完
 先选择一个会话再重复提示词
 /loop 不能带附件
 结束条件
+不用 worktree 启动
 /goal <目标> 设置目标；/goal pause、resume 或 clear 控制目标
 撤销
 关于 Kaji
@@ -20437,6 +20634,7 @@ Ghostty
 保留旧快捷键
 已复制会话链接
 复制会话链接
+已复制会话 ID
 已归档
 提及
 命令和提示词
@@ -20725,7 +20923,14 @@ Webhook 地址
 滚动模式：拖动即滚动
 滚动
 拖拽
+触控板模式：手指移动指针，轻点即在指针处点击
+触控板
 画面选项
+已复制
+本机剪贴板里没有文字或图片
+全屏
+退出全屏
+节省流量
 声音
 网络慢时保持清晰
 遮住那台电脑的屏幕
@@ -20744,6 +20949,7 @@ Webhook 地址
 搜索
 关闭提示
 正在连接…
+正在重新连接…
 用那台电脑上的账户解锁。密码只发给那台电脑，不会保存。
 用户名或密码不正确。
 用户名
@@ -21845,7 +22051,6 @@ Token
 给会话的指令
 显示全部
 改动范围
-没有终端
 要做什么？
 开始
 群发
@@ -21877,6 +22082,7 @@ Token
 清理
 份数
 未推送
+未合并
 未提交
 模型
 权限
@@ -21961,6 +22167,13 @@ CPU 上限
 污点
 只有容忍全部这些污点的自动任务才会在这里开始。用逗号分隔。
 默认
+编辑
+适合宽度
+无法显示此页面。
+打开此文档需要密码。
+密码错误，请重试。
+此文档已损坏。
+此文档过大，无法显示。
 正在打开文档…
 此文档受密码保护或为旧版 Office 格式，无法显示。
 此文档没有离线副本。
@@ -21987,6 +22200,8 @@ CPU 上限
 复制为引用
 添加文件…
 移到最上层
+将文件夹加入工作区
+从工作区移除
 正在准备文件…
 停止
 重试
@@ -21997,6 +22212,14 @@ CPU 上限
 全部模型
 添加到收藏
 从收藏中移除
+语音通话
+正在接通…
+挂断
+关闭扬声器
+打开扬声器
+麦克风静音
+取消麦克风静音
+语音通话正在使用麦克风
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -22559,6 +22782,7 @@ func init() {
 		i18n.MessageSpec{Key: "shellUnpushedCommits", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellLocalFilesAtRisk", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}, {Name: "paths", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellUseProfile", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionIdCopy", Params: []i18n.Param{{Name: "id", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsLookAroundDone", Params: []i18n.Param{{Name: "new", Kind: i18n.ParamString}, {Name: "open", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatOpen", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatHint", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "service", Kind: i18n.ParamString}}},
@@ -22598,6 +22822,9 @@ func init() {
 		i18n.MessageSpec{Key: "chatTurnCost", Params: []i18n.Param{{Name: "cost", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerEntryActions", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopDisplay", Params: []i18n.Param{{Name: "n", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteDesktopClipTake", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteDesktopClipGive", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteDesktopClipGiven", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopLocked", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopNoScreenSharing", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopTransferProgress", Params: []i18n.Param{{Name: "done", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
@@ -22680,7 +22907,6 @@ func init() {
 		i18n.MessageSpec{Key: "phThreadAcceptedOn", Params: []i18n.Param{{Name: "date", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phThreadTokensOf", Params: []i18n.Param{{Name: "input", Kind: i18n.ParamString}, {Name: "output", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phThreadFiles", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "phThreadDeleteAsk", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phThreadDiscardAsk", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phWorkAssign", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phWorkToAccept", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
@@ -22753,6 +22979,7 @@ func init() {
 		i18n.MessageSpec{Key: "cloudflareNotKept", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "cloudflareNotForgotten", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "cloudflareNotRead", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "callPanel", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 	)
 }
 
@@ -24250,6 +24477,9 @@ func Supply(lang string, t Translation) {
 	if t.ShellUseProfile != nil {
 		s.ShellUseProfile = t.ShellUseProfile
 	}
+	if t.SessionIdCopy != nil {
+		s.SessionIdCopy = t.SessionIdCopy
+	}
 	if t.BotsLookAroundDone != nil {
 		s.BotsLookAroundDone = t.BotsLookAroundDone
 	}
@@ -24366,6 +24596,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RemoteDesktopDisplay != nil {
 		s.RemoteDesktopDisplay = t.RemoteDesktopDisplay
+	}
+	if t.RemoteDesktopClipTake != nil {
+		s.RemoteDesktopClipTake = t.RemoteDesktopClipTake
+	}
+	if t.RemoteDesktopClipGive != nil {
+		s.RemoteDesktopClipGive = t.RemoteDesktopClipGive
+	}
+	if t.RemoteDesktopClipGiven != nil {
+		s.RemoteDesktopClipGiven = t.RemoteDesktopClipGiven
 	}
 	if t.RemoteDesktopLocked != nil {
 		s.RemoteDesktopLocked = t.RemoteDesktopLocked
@@ -24613,9 +24852,6 @@ func Supply(lang string, t Translation) {
 	if t.PhThreadFiles != nil {
 		s.PhThreadFiles = t.PhThreadFiles
 	}
-	if t.PhThreadDeleteAsk != nil {
-		s.PhThreadDeleteAsk = t.PhThreadDeleteAsk
-	}
 	if t.PhThreadDiscardAsk != nil {
 		s.PhThreadDiscardAsk = t.PhThreadDiscardAsk
 	}
@@ -24831,6 +25067,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.CloudflareNotRead != nil {
 		s.CloudflareNotRead = t.CloudflareNotRead
+	}
+	if t.CallPanel != nil {
+		s.CallPanel = t.CallPanel
 	}
 	next[lang] = s
 	supplied.Store(&next)
@@ -32306,6 +32545,13 @@ func ProjectsWorktreeSetup(cx *core.Scope) string { return textFor(cx, textProje
 // ProjectsWorktreeSetup is the package's ProjectsWorktreeSetup in the language of msgs.
 func (msgs Messages) ProjectsWorktreeSetup() string { return msgs.text(textProjectsWorktreeSetup) }
 
+// ProjectsUseSetup says "Use this command"
+// in the language the app shows under cx.
+func ProjectsUseSetup(cx *core.Scope) string { return textFor(cx, textProjectsUseSetup) }
+
+// ProjectsUseSetup is the package's ProjectsUseSetup in the language of msgs.
+func (msgs Messages) ProjectsUseSetup() string { return msgs.text(textProjectsUseSetup) }
+
 // ProjectsSharedPaths says "Shared directories"
 // in the language the app shows under cx.
 func ProjectsSharedPaths(cx *core.Scope) string { return textFor(cx, textProjectsSharedPaths) }
@@ -32687,6 +32933,20 @@ func TerminalCursorBlink(cx *core.Scope) string { return textFor(cx, textTermina
 
 // TerminalCursorBlink is the package's TerminalCursorBlink in the language of msgs.
 func (msgs Messages) TerminalCursorBlink() string { return msgs.text(textTerminalCursorBlink) }
+
+// TerminalContrast says "Minimum contrast"
+// in the language the app shows under cx.
+func TerminalContrast(cx *core.Scope) string { return textFor(cx, textTerminalContrast) }
+
+// TerminalContrast is the package's TerminalContrast in the language of msgs.
+func (msgs Messages) TerminalContrast() string { return msgs.text(textTerminalContrast) }
+
+// TerminalContrastOff says "As programs choose"
+// in the language the app shows under cx.
+func TerminalContrastOff(cx *core.Scope) string { return textFor(cx, textTerminalContrastOff) }
+
+// TerminalContrastOff is the package's TerminalContrastOff in the language of msgs.
+func (msgs Messages) TerminalContrastOff() string { return msgs.text(textTerminalContrastOff) }
 
 // TerminalImport says "Import from another terminal"
 // in the language the app shows under cx.
@@ -36258,6 +36518,20 @@ func RewindDoneBoth(cx *core.Scope) string { return textFor(cx, textRewindDoneBo
 // RewindDoneBoth is the package's RewindDoneBoth in the language of msgs.
 func (msgs Messages) RewindDoneBoth() string { return msgs.text(textRewindDoneBoth) }
 
+// RewindUndoFiles says "Undo files"
+// in the language the app shows under cx.
+func RewindUndoFiles(cx *core.Scope) string { return textFor(cx, textRewindUndoFiles) }
+
+// RewindUndoFiles is the package's RewindUndoFiles in the language of msgs.
+func (msgs Messages) RewindUndoFiles() string { return msgs.text(textRewindUndoFiles) }
+
+// RewindFilesUndone says "The files are as they were before"
+// in the language the app shows under cx.
+func RewindFilesUndone(cx *core.Scope) string { return textFor(cx, textRewindFilesUndone) }
+
+// RewindFilesUndone is the package's RewindFilesUndone in the language of msgs.
+func (msgs Messages) RewindFilesUndone() string { return msgs.text(textRewindFilesUndone) }
+
 // SubagentsTitle says "Subagents"
 // in the language the app shows under cx.
 func SubagentsTitle(cx *core.Scope) string { return textFor(cx, textSubagentsTitle) }
@@ -36529,7 +36803,28 @@ func VoiceListeningToast(cx *core.Scope) string { return textFor(cx, textVoiceLi
 // VoiceListeningToast is the package's VoiceListeningToast in the language of msgs.
 func (msgs Messages) VoiceListeningToast() string { return msgs.text(textVoiceListeningToast) }
 
-// VoiceDictationFallback says "Voice dictation is on, but native speech recognition isn't available here"
+// SpeechRefused says "Kaji may not use the microphone or speech recognition."
+// in the language the app shows under cx.
+func SpeechRefused(cx *core.Scope) string { return textFor(cx, textSpeechRefused) }
+
+// SpeechRefused is the package's SpeechRefused in the language of msgs.
+func (msgs Messages) SpeechRefused() string { return msgs.text(textSpeechRefused) }
+
+// SpeechNotHeard says "Nothing was heard."
+// in the language the app shows under cx.
+func SpeechNotHeard(cx *core.Scope) string { return textFor(cx, textSpeechNotHeard) }
+
+// SpeechNotHeard is the package's SpeechNotHeard in the language of msgs.
+func (msgs Messages) SpeechNotHeard() string { return msgs.text(textSpeechNotHeard) }
+
+// SpeechFailed says "Speech recognition stopped working. Try again."
+// in the language the app shows under cx.
+func SpeechFailed(cx *core.Scope) string { return textFor(cx, textSpeechFailed) }
+
+// SpeechFailed is the package's SpeechFailed in the language of msgs.
+func (msgs Messages) SpeechFailed() string { return msgs.text(textSpeechFailed) }
+
+// VoiceDictationFallback says "Speech recognition can't start on this device. Choose “Server (Whisper)” or set a speech to text address in Settings > Voice."
 // in the language the app shows under cx.
 func VoiceDictationFallback(cx *core.Scope) string { return textFor(cx, textVoiceDictationFallback) }
 
@@ -38546,6 +38841,20 @@ func ExplorerCopyPath(cx *core.Scope) string { return textFor(cx, textExplorerCo
 // ExplorerCopyPath is the package's ExplorerCopyPath in the language of msgs.
 func (msgs Messages) ExplorerCopyPath() string { return msgs.text(textExplorerCopyPath) }
 
+// ExplorerCopyFullPath says "Copy absolute path"
+// in the language the app shows under cx.
+func ExplorerCopyFullPath(cx *core.Scope) string { return textFor(cx, textExplorerCopyFullPath) }
+
+// ExplorerCopyFullPath is the package's ExplorerCopyFullPath in the language of msgs.
+func (msgs Messages) ExplorerCopyFullPath() string { return msgs.text(textExplorerCopyFullPath) }
+
+// ExplorerCollapseFolders says "Collapse all folders"
+// in the language the app shows under cx.
+func ExplorerCollapseFolders(cx *core.Scope) string { return textFor(cx, textExplorerCollapseFolders) }
+
+// ExplorerCollapseFolders is the package's ExplorerCollapseFolders in the language of msgs.
+func (msgs Messages) ExplorerCollapseFolders() string { return msgs.text(textExplorerCollapseFolders) }
+
 // ExplorerRename says "Rename…"
 // in the language the app shows under cx.
 func ExplorerRename(cx *core.Scope) string { return textFor(cx, textExplorerRename) }
@@ -38844,6 +39153,13 @@ func ChatDropFilesHint(cx *core.Scope) string { return textFor(cx, textChatDropF
 
 // ChatDropFilesHint is the package's ChatDropFilesHint in the language of msgs.
 func (msgs Messages) ChatDropFilesHint() string { return msgs.text(textChatDropFilesHint) }
+
+// StudioLaunchFailed says "Could not open Kaji Studio. Make sure it is installed."
+// in the language the app shows under cx.
+func StudioLaunchFailed(cx *core.Scope) string { return textFor(cx, textStudioLaunchFailed) }
+
+// StudioLaunchFailed is the package's StudioLaunchFailed in the language of msgs.
+func (msgs Messages) StudioLaunchFailed() string { return msgs.text(textStudioLaunchFailed) }
 
 // NavStudio says "CEO Studio"
 // in the language the app shows under cx.
@@ -41709,6 +42025,17 @@ func (msgs Messages) CleanupKeepTerminalRunning() string {
 	return msgs.text(textCleanupKeepTerminalRunning)
 }
 
+// CleanupKeepProcessRunning says "A program is running in the folder"
+// in the language the app shows under cx.
+func CleanupKeepProcessRunning(cx *core.Scope) string {
+	return textFor(cx, textCleanupKeepProcessRunning)
+}
+
+// CleanupKeepProcessRunning is the package's CleanupKeepProcessRunning in the language of msgs.
+func (msgs Messages) CleanupKeepProcessRunning() string {
+	return msgs.text(textCleanupKeepProcessRunning)
+}
+
 // CleanupKeepSetupRunning says "Setup running"
 // in the language the app shows under cx.
 func CleanupKeepSetupRunning(cx *core.Scope) string { return textFor(cx, textCleanupKeepSetupRunning) }
@@ -41726,6 +42053,13 @@ func CleanupKeepScheduleRunning(cx *core.Scope) string {
 func (msgs Messages) CleanupKeepScheduleRunning() string {
 	return msgs.text(textCleanupKeepScheduleRunning)
 }
+
+// CleanupKeepPlanned says "Something is planned here"
+// in the language the app shows under cx.
+func CleanupKeepPlanned(cx *core.Scope) string { return textFor(cx, textCleanupKeepPlanned) }
+
+// CleanupKeepPlanned is the package's CleanupKeepPlanned in the language of msgs.
+func (msgs Messages) CleanupKeepPlanned() string { return msgs.text(textCleanupKeepPlanned) }
 
 // CleanupKeepSharedWorktree says "Another workspace uses this folder"
 // in the language the app shows under cx.
@@ -41751,6 +42085,13 @@ func CleanupKeepUnpushed(cx *core.Scope) string { return textFor(cx, textCleanup
 
 // CleanupKeepUnpushed is the package's CleanupKeepUnpushed in the language of msgs.
 func (msgs Messages) CleanupKeepUnpushed() string { return msgs.text(textCleanupKeepUnpushed) }
+
+// CleanupKeepUnmerged says "Commits that were not merged"
+// in the language the app shows under cx.
+func CleanupKeepUnmerged(cx *core.Scope) string { return textFor(cx, textCleanupKeepUnmerged) }
+
+// CleanupKeepUnmerged is the package's CleanupKeepUnmerged in the language of msgs.
+func (msgs Messages) CleanupKeepUnmerged() string { return msgs.text(textCleanupKeepUnmerged) }
 
 // CleanupKeepLocalFiles says "Local files not in the main checkout"
 // in the language the app shows under cx.
@@ -43108,6 +43449,20 @@ func SidebarNested(cx *core.Scope) string { return textFor(cx, textSidebarNested
 
 // SidebarNested is the package's SidebarNested in the language of msgs.
 func (msgs Messages) SidebarNested() string { return msgs.text(textSidebarNested) }
+
+// SidebarCollapseProjects says "Collapse all projects"
+// in the language the app shows under cx.
+func SidebarCollapseProjects(cx *core.Scope) string { return textFor(cx, textSidebarCollapseProjects) }
+
+// SidebarCollapseProjects is the package's SidebarCollapseProjects in the language of msgs.
+func (msgs Messages) SidebarCollapseProjects() string { return msgs.text(textSidebarCollapseProjects) }
+
+// SidebarExpandProjects says "Expand all projects"
+// in the language the app shows under cx.
+func SidebarExpandProjects(cx *core.Scope) string { return textFor(cx, textSidebarExpandProjects) }
+
+// SidebarExpandProjects is the package's SidebarExpandProjects in the language of msgs.
+func (msgs Messages) SidebarExpandProjects() string { return msgs.text(textSidebarExpandProjects) }
 
 // SidebarProjectHint says "Group by project?"
 // in the language the app shows under cx.
@@ -65211,6 +65566,15 @@ func SchedulesUntil(cx *core.Scope) string { return textFor(cx, textSchedulesUnt
 // SchedulesUntil is the package's SchedulesUntil in the language of msgs.
 func (msgs Messages) SchedulesUntil() string { return msgs.text(textSchedulesUntil) }
 
+// HomeStartInPlace says "Start without a worktree"
+// in the language the app shows under cx.
+//
+// Beside Try again when the worktree of a new task could not be made: the task then works in the folder of the project itself.
+func HomeStartInPlace(cx *core.Scope) string { return textFor(cx, textHomeStartInPlace) }
+
+// HomeStartInPlace is the package's HomeStartInPlace in the language of msgs.
+func (msgs Messages) HomeStartInPlace() string { return msgs.text(textHomeStartInPlace) }
+
 // GoalCommandUsage says "/goal <objective> sets a goal; /goal pause, resume or clear controls it"
 // in the language the app shows under cx.
 func GoalCommandUsage(cx *core.Scope) string { return textFor(cx, textGoalCommandUsage) }
@@ -68411,6 +68775,58 @@ func ComposerCopySessionLink(cx *core.Scope) string { return textFor(cx, textCom
 
 // ComposerCopySessionLink is the package's ComposerCopySessionLink in the language of msgs.
 func (msgs Messages) ComposerCopySessionLink() string { return msgs.text(textComposerCopySessionLink) }
+
+// SessionIdCopied says "Session ID copied"
+// in the language the app shows under cx.
+func SessionIdCopied(cx *core.Scope) string { return textFor(cx, textSessionIdCopied) }
+
+// SessionIdCopied is the package's SessionIdCopied in the language of msgs.
+func (msgs Messages) SessionIdCopied() string { return msgs.text(textSessionIdCopied) }
+
+// SessionIdCopy says "Copy session ID {id}"
+// in the language the app shows under cx.
+func SessionIdCopy(cx *core.Scope, id string) string { return For(cx).SessionIdCopy(id) }
+
+// SessionIdCopy is the package's SessionIdCopy in the language of msgs.
+func (msgs Messages) SessionIdCopy(id string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionIdCopy(id))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionIdCopy", id); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SessionIdCopy; f != nil {
+					return f(id)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionIdCopy", id); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SessionIdCopy; f != nil {
+					return f(id)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Copy session ID " + msgs.arg(id)
+		case "ja":
+			return "セッションID " + id + " をコピー"
+		case "zh-Hans":
+			return "复制会话 ID " + id
+		}
+	}
+}
 
 // ComposerSessionRefArchived says "Archived"
 // in the language the app shows under cx.
@@ -72417,12 +72833,206 @@ func RemoteDesktopDrag(cx *core.Scope) string { return textFor(cx, textRemoteDes
 // RemoteDesktopDrag is the package's RemoteDesktopDrag in the language of msgs.
 func (msgs Messages) RemoteDesktopDrag() string { return msgs.text(textRemoteDesktopDrag) }
 
+// RemoteDesktopModeTrackpad says "Trackpad mode: a finger moves the pointer, a tap clicks where it is"
+// in the language the app shows under cx.
+func RemoteDesktopModeTrackpad(cx *core.Scope) string {
+	return textFor(cx, textRemoteDesktopModeTrackpad)
+}
+
+// RemoteDesktopModeTrackpad is the package's RemoteDesktopModeTrackpad in the language of msgs.
+func (msgs Messages) RemoteDesktopModeTrackpad() string {
+	return msgs.text(textRemoteDesktopModeTrackpad)
+}
+
+// RemoteDesktopTrackpad says "Trackpad"
+// in the language the app shows under cx.
+func RemoteDesktopTrackpad(cx *core.Scope) string { return textFor(cx, textRemoteDesktopTrackpad) }
+
+// RemoteDesktopTrackpad is the package's RemoteDesktopTrackpad in the language of msgs.
+func (msgs Messages) RemoteDesktopTrackpad() string { return msgs.text(textRemoteDesktopTrackpad) }
+
 // RemoteDesktopOptions says "Picture options"
 // in the language the app shows under cx.
 func RemoteDesktopOptions(cx *core.Scope) string { return textFor(cx, textRemoteDesktopOptions) }
 
 // RemoteDesktopOptions is the package's RemoteDesktopOptions in the language of msgs.
 func (msgs Messages) RemoteDesktopOptions() string { return msgs.text(textRemoteDesktopOptions) }
+
+// RemoteDesktopClipTake says "Copy from {host}"
+// in the language the app shows under cx.
+func RemoteDesktopClipTake(cx *core.Scope, host string) string {
+	return For(cx).RemoteDesktopClipTake(host)
+}
+
+// RemoteDesktopClipTake is the package's RemoteDesktopClipTake in the language of msgs.
+func (msgs Messages) RemoteDesktopClipTake(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteDesktopClipTake(host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteDesktopClipTake", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteDesktopClipTake; f != nil {
+					return f(host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteDesktopClipTake", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteDesktopClipTake; f != nil {
+					return f(host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Copy from " + msgs.arg(host)
+		case "ja":
+			return host + "からコピー"
+		case "zh-Hans":
+			return "从 " + host + " 复制"
+		}
+	}
+}
+
+// RemoteDesktopClipGive says "Send this clipboard to {host}"
+// in the language the app shows under cx.
+func RemoteDesktopClipGive(cx *core.Scope, host string) string {
+	return For(cx).RemoteDesktopClipGive(host)
+}
+
+// RemoteDesktopClipGive is the package's RemoteDesktopClipGive in the language of msgs.
+func (msgs Messages) RemoteDesktopClipGive(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteDesktopClipGive(host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteDesktopClipGive", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteDesktopClipGive; f != nil {
+					return f(host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteDesktopClipGive", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteDesktopClipGive; f != nil {
+					return f(host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Send this clipboard to " + msgs.arg(host)
+		case "ja":
+			return "このクリップボードを" + host + "に送る"
+		case "zh-Hans":
+			return "把本机剪贴板发到 " + host
+		}
+	}
+}
+
+// RemoteDesktopClipTaken says "Copied"
+// in the language the app shows under cx.
+func RemoteDesktopClipTaken(cx *core.Scope) string { return textFor(cx, textRemoteDesktopClipTaken) }
+
+// RemoteDesktopClipTaken is the package's RemoteDesktopClipTaken in the language of msgs.
+func (msgs Messages) RemoteDesktopClipTaken() string { return msgs.text(textRemoteDesktopClipTaken) }
+
+// RemoteDesktopClipGiven says "On {host}'s clipboard. Paste it there."
+// in the language the app shows under cx.
+func RemoteDesktopClipGiven(cx *core.Scope, host string) string {
+	return For(cx).RemoteDesktopClipGiven(host)
+}
+
+// RemoteDesktopClipGiven is the package's RemoteDesktopClipGiven in the language of msgs.
+func (msgs Messages) RemoteDesktopClipGiven(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteDesktopClipGiven(host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteDesktopClipGiven", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteDesktopClipGiven; f != nil {
+					return f(host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteDesktopClipGiven", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteDesktopClipGiven; f != nil {
+					return f(host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "On " + msgs.arg(host) + "'s clipboard. Paste it there."
+		case "ja":
+			return host + "のクリップボードに入れました。向こうでペーストしてください。"
+		case "zh-Hans":
+			return "已放到 " + host + " 的剪贴板，可在那边粘贴。"
+		}
+	}
+}
+
+// RemoteDesktopClipEmpty says "There is no text or picture on this clipboard"
+// in the language the app shows under cx.
+func RemoteDesktopClipEmpty(cx *core.Scope) string { return textFor(cx, textRemoteDesktopClipEmpty) }
+
+// RemoteDesktopClipEmpty is the package's RemoteDesktopClipEmpty in the language of msgs.
+func (msgs Messages) RemoteDesktopClipEmpty() string { return msgs.text(textRemoteDesktopClipEmpty) }
+
+// RemoteDesktopFull says "Full screen"
+// in the language the app shows under cx.
+func RemoteDesktopFull(cx *core.Scope) string { return textFor(cx, textRemoteDesktopFull) }
+
+// RemoteDesktopFull is the package's RemoteDesktopFull in the language of msgs.
+func (msgs Messages) RemoteDesktopFull() string { return msgs.text(textRemoteDesktopFull) }
+
+// RemoteDesktopFullLeave says "Leave full screen"
+// in the language the app shows under cx.
+func RemoteDesktopFullLeave(cx *core.Scope) string { return textFor(cx, textRemoteDesktopFullLeave) }
+
+// RemoteDesktopFullLeave is the package's RemoteDesktopFullLeave in the language of msgs.
+func (msgs Messages) RemoteDesktopFullLeave() string { return msgs.text(textRemoteDesktopFullLeave) }
+
+// RemoteDesktopSaving says "Use less data"
+// in the language the app shows under cx.
+func RemoteDesktopSaving(cx *core.Scope) string { return textFor(cx, textRemoteDesktopSaving) }
+
+// RemoteDesktopSaving is the package's RemoteDesktopSaving in the language of msgs.
+func (msgs Messages) RemoteDesktopSaving() string { return msgs.text(textRemoteDesktopSaving) }
 
 // RemoteDesktopSound says "Sound"
 // in the language the app shows under cx.
@@ -72561,6 +73171,19 @@ func RemoteDesktopConnecting(cx *core.Scope) string { return textFor(cx, textRem
 
 // RemoteDesktopConnecting is the package's RemoteDesktopConnecting in the language of msgs.
 func (msgs Messages) RemoteDesktopConnecting() string { return msgs.text(textRemoteDesktopConnecting) }
+
+// RemoteDesktopReconnecting says "Reconnecting…"
+// in the language the app shows under cx.
+//
+// Shown over the last picture of another computer's screen while the app connects to it again by itself.
+func RemoteDesktopReconnecting(cx *core.Scope) string {
+	return textFor(cx, textRemoteDesktopReconnecting)
+}
+
+// RemoteDesktopReconnecting is the package's RemoteDesktopReconnecting in the language of msgs.
+func (msgs Messages) RemoteDesktopReconnecting() string {
+	return msgs.text(textRemoteDesktopReconnecting)
+}
 
 // RemoteDesktopLocked says "{host} is locked"
 // in the language the app shows under cx.
@@ -85755,51 +86378,6 @@ func (msgs Messages) PhThreadFiles(count int) string {
 	}
 }
 
-// PhThreadDeleteAsk says "Delete {name}?"
-// in the language the app shows under cx.
-func PhThreadDeleteAsk(cx *core.Scope, name string) string { return For(cx).PhThreadDeleteAsk(name) }
-
-// PhThreadDeleteAsk is the package's PhThreadDeleteAsk in the language of msgs.
-func (msgs Messages) PhThreadDeleteAsk(name string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhThreadDeleteAsk(name))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phThreadDeleteAsk", name); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].PhThreadDeleteAsk; f != nil {
-					return f(name)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phThreadDeleteAsk", name); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].PhThreadDeleteAsk; f != nil {
-					return f(name)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return "Delete " + msgs.arg(name) + "?"
-		case "ja":
-			return name + " を削除しますか？"
-		case "zh-Hans":
-			return "删除 " + name + "？"
-		}
-	}
-}
-
 // PhThreadDiscardAsk says "Discard changes to {name}?"
 // in the language the app shows under cx.
 func PhThreadDiscardAsk(cx *core.Scope, name string) string { return For(cx).PhThreadDiscardAsk(name) }
@@ -85844,13 +86422,6 @@ func (msgs Messages) PhThreadDiscardAsk(name string) string {
 		}
 	}
 }
-
-// PhThreadNoTerminal says "No terminals"
-// in the language the app shows under cx.
-func PhThreadNoTerminal(cx *core.Scope) string { return textFor(cx, textPhThreadNoTerminal) }
-
-// PhThreadNoTerminal is the package's PhThreadNoTerminal in the language of msgs.
-func (msgs Messages) PhThreadNoTerminal() string { return msgs.text(textPhThreadNoTerminal) }
 
 // PhWorkWhat says "What needs doing?"
 // in the language the app shows under cx.
@@ -86449,6 +87020,13 @@ func PhWorkUnpushed(cx *core.Scope) string { return textFor(cx, textPhWorkUnpush
 
 // PhWorkUnpushed is the package's PhWorkUnpushed in the language of msgs.
 func (msgs Messages) PhWorkUnpushed() string { return msgs.text(textPhWorkUnpushed) }
+
+// PhWorkUnmerged says "Not merged"
+// in the language the app shows under cx.
+func PhWorkUnmerged(cx *core.Scope) string { return textFor(cx, textPhWorkUnmerged) }
+
+// PhWorkUnmerged is the package's PhWorkUnmerged in the language of msgs.
+func (msgs Messages) PhWorkUnmerged() string { return msgs.text(textPhWorkUnmerged) }
 
 // PhWorkUncommitted says "Not committed"
 // in the language the app shows under cx.
@@ -89047,6 +89625,55 @@ func (msgs Messages) SettingsPlacementDefault() string {
 	return msgs.text(textSettingsPlacementDefault)
 }
 
+// EditorViewEdit says "Edit"
+// in the language the app shows under cx.
+func EditorViewEdit(cx *core.Scope) string { return textFor(cx, textEditorViewEdit) }
+
+// EditorViewEdit is the package's EditorViewEdit in the language of msgs.
+func (msgs Messages) EditorViewEdit() string { return msgs.text(textEditorViewEdit) }
+
+// DocumentFitWidth says "Fit width"
+// in the language the app shows under cx.
+func DocumentFitWidth(cx *core.Scope) string { return textFor(cx, textDocumentFitWidth) }
+
+// DocumentFitWidth is the package's DocumentFitWidth in the language of msgs.
+func (msgs Messages) DocumentFitWidth() string { return msgs.text(textDocumentFitWidth) }
+
+// DocumentPageFailed says "This page can’t be shown."
+// in the language the app shows under cx.
+func DocumentPageFailed(cx *core.Scope) string { return textFor(cx, textDocumentPageFailed) }
+
+// DocumentPageFailed is the package's DocumentPageFailed in the language of msgs.
+func (msgs Messages) DocumentPageFailed() string { return msgs.text(textDocumentPageFailed) }
+
+// DocumentNeedsPassword says "This document needs a password."
+// in the language the app shows under cx.
+func DocumentNeedsPassword(cx *core.Scope) string { return textFor(cx, textDocumentNeedsPassword) }
+
+// DocumentNeedsPassword is the package's DocumentNeedsPassword in the language of msgs.
+func (msgs Messages) DocumentNeedsPassword() string { return msgs.text(textDocumentNeedsPassword) }
+
+// DocumentWrongPassword says "Wrong password. Try again."
+// in the language the app shows under cx.
+func DocumentWrongPassword(cx *core.Scope) string { return textFor(cx, textDocumentWrongPassword) }
+
+// DocumentWrongPassword is the package's DocumentWrongPassword in the language of msgs.
+func (msgs Messages) DocumentWrongPassword() string { return msgs.text(textDocumentWrongPassword) }
+
+// DocumentDamaged says "This document is damaged."
+// in the language the app shows under cx.
+func DocumentDamaged(cx *core.Scope) string { return textFor(cx, textDocumentDamaged) }
+
+// DocumentDamaged is the package's DocumentDamaged in the language of msgs.
+func (msgs Messages) DocumentDamaged() string { return msgs.text(textDocumentDamaged) }
+
+// DocumentTooLarge says "This document is too large to show."
+// in the language the app shows under cx.
+func DocumentTooLarge(cx *core.Scope) string { return textFor(cx, textDocumentTooLarge) }
+
+// DocumentTooLarge is the package's DocumentTooLarge in the language of msgs.
+func (msgs Messages) DocumentTooLarge() string { return msgs.text(textDocumentTooLarge) }
+
 // OfficeLoading says "Opening document…"
 // in the language the app shows under cx.
 func OfficeLoading(cx *core.Scope) string { return textFor(cx, textOfficeLoading) }
@@ -89597,6 +90224,20 @@ func ExplorerMoveToTop(cx *core.Scope) string { return textFor(cx, textExplorerM
 
 // ExplorerMoveToTop is the package's ExplorerMoveToTop in the language of msgs.
 func (msgs Messages) ExplorerMoveToTop() string { return msgs.text(textExplorerMoveToTop) }
+
+// ExplorerAddFolder says "Add folder to workspace"
+// in the language the app shows under cx.
+func ExplorerAddFolder(cx *core.Scope) string { return textFor(cx, textExplorerAddFolder) }
+
+// ExplorerAddFolder is the package's ExplorerAddFolder in the language of msgs.
+func (msgs Messages) ExplorerAddFolder() string { return msgs.text(textExplorerAddFolder) }
+
+// ExplorerRemoveFolder says "Remove from workspace"
+// in the language the app shows under cx.
+func ExplorerRemoveFolder(cx *core.Scope) string { return textFor(cx, textExplorerRemoveFolder) }
+
+// ExplorerRemoveFolder is the package's ExplorerRemoveFolder in the language of msgs.
+func (msgs Messages) ExplorerRemoveFolder() string { return msgs.text(textExplorerRemoveFolder) }
 
 // ExplorerAddPreparing says "Getting the files ready…"
 // in the language the app shows under cx.
@@ -90479,6 +91120,111 @@ func (msgs Messages) CloudflareNotRead(reason string) string {
 		}
 	}
 }
+
+// CallStart says "Call"
+// in the language the app shows under cx.
+//
+// Accessible name and tooltip of the button in a chat's header that starts a voice call with the session's agent.
+func CallStart(cx *core.Scope) string { return textFor(cx, textCallStart) }
+
+// CallStart is the package's CallStart in the language of msgs.
+func (msgs Messages) CallStart() string { return msgs.text(textCallStart) }
+
+// CallPanel says "Call with {name}"
+// in the language the app shows under cx.
+//
+// Accessible name of the panel of a voice call; name is the session or the bot.
+func CallPanel(cx *core.Scope, name string) string { return For(cx).CallPanel(name) }
+
+// CallPanel is the package's CallPanel in the language of msgs.
+func (msgs Messages) CallPanel(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CallPanel(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "callPanel", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].CallPanel; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "callPanel", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].CallPanel; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Call with " + msgs.arg(name)
+		case "ja":
+			return name + " との通話"
+		case "zh-Hans":
+			return "与 " + name + " 的通话"
+		}
+	}
+}
+
+// CallConnecting says "Connecting…"
+// in the language the app shows under cx.
+func CallConnecting(cx *core.Scope) string { return textFor(cx, textCallConnecting) }
+
+// CallConnecting is the package's CallConnecting in the language of msgs.
+func (msgs Messages) CallConnecting() string { return msgs.text(textCallConnecting) }
+
+// CallHangUp says "Hang up"
+// in the language the app shows under cx.
+func CallHangUp(cx *core.Scope) string { return textFor(cx, textCallHangUp) }
+
+// CallHangUp is the package's CallHangUp in the language of msgs.
+func (msgs Messages) CallHangUp() string { return msgs.text(textCallHangUp) }
+
+// CallSpeakerOff says "Turn speaker off"
+// in the language the app shows under cx.
+func CallSpeakerOff(cx *core.Scope) string { return textFor(cx, textCallSpeakerOff) }
+
+// CallSpeakerOff is the package's CallSpeakerOff in the language of msgs.
+func (msgs Messages) CallSpeakerOff() string { return msgs.text(textCallSpeakerOff) }
+
+// CallSpeakerOn says "Turn speaker on"
+// in the language the app shows under cx.
+func CallSpeakerOn(cx *core.Scope) string { return textFor(cx, textCallSpeakerOn) }
+
+// CallSpeakerOn is the package's CallSpeakerOn in the language of msgs.
+func (msgs Messages) CallSpeakerOn() string { return msgs.text(textCallSpeakerOn) }
+
+// CallMicOff says "Mute microphone"
+// in the language the app shows under cx.
+func CallMicOff(cx *core.Scope) string { return textFor(cx, textCallMicOff) }
+
+// CallMicOff is the package's CallMicOff in the language of msgs.
+func (msgs Messages) CallMicOff() string { return msgs.text(textCallMicOff) }
+
+// CallMicOn says "Unmute microphone"
+// in the language the app shows under cx.
+func CallMicOn(cx *core.Scope) string { return textFor(cx, textCallMicOn) }
+
+// CallMicOn is the package's CallMicOn in the language of msgs.
+func (msgs Messages) CallMicOn() string { return msgs.text(textCallMicOn) }
+
+// CallHasMicrophone says "The voice call is using the microphone"
+// in the language the app shows under cx.
+func CallHasMicrophone(cx *core.Scope) string { return textFor(cx, textCallHasMicrophone) }
+
+// CallHasMicrophone is the package's CallHasMicrophone in the language of msgs.
+func (msgs Messages) CallHasMicrophone() string { return msgs.text(textCallHasMicrophone) }
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {

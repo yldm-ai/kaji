@@ -20,20 +20,6 @@ import (
 	"github.com/yldm-ai/kaji/packages/relay/tailnet"
 )
 
-// AddHostForm is what the add computer dialog and its phone sheet share.
-type AddHostForm struct {
-	Name, Link, Err *core.Signal[string]
-	TailnetReady    *core.Signal[bool]
-	// scanned is the link a QR code held and the name of its computer, which forget drops.
-	Scanned      func() (link, host string)
-	Forget       func()
-	Scan, Submit func()
-	// added runs once submit has saved the computer, and read once a code was scanned.
-	Added, Read *func()
-	// anyTLS takes what a pasted anytls:// link leaves open.
-	AnyTLS formdata.AnyTLSForm
-}
-
 // joinPhase is how far the first connection to a computer just added has come.
 type joinPhase int
 
@@ -57,7 +43,7 @@ type joinRun struct {
 }
 
 // AddHostSheet adds a computer on a phone: one link, scanned or pasted, and then how the connection to it goes. A name is only asked for with a bare address, since an invitation brings its own, and the sign-in to Tailscale only shows for an invitation that needs it.
-func AddHostSheet(cx *core.Scope, app *state.AppState, f AddHostForm) core.Node {
+func AddHostSheet(cx *core.Scope, app *state.AppState, f formdata.AddHostForm) core.Node {
 	phase := core.NewSignal(cx, joinNone)
 	help := core.NewSignal(cx, "")
 	name := core.NewSignal(cx, "")
@@ -211,7 +197,7 @@ func joinView(cx *core.Scope, phase func() joinPhase, name, help func() string, 
 }
 
 // addHostLink takes the link. Until there is one the camera is the first choice.
-func addHostLink(cx *core.Scope, app *state.AppState, f AddHostForm, link *core.Memo[string], overTailnet *core.Memo[bool]) core.Node {
+func addHostLink(cx *core.Scope, app *state.AppState, f formdata.AddHostForm, link *core.Memo[string], overTailnet *core.Memo[bool]) core.Node {
 	colors := phone.ColorsOf(cx)
 	bare := func() bool { return strings.HasPrefix(link.Get(), "ws://") || strings.HasPrefix(link.Get(), "wss://") }
 	behind := func() bool { return anytls.IsURI(link.Get()) }

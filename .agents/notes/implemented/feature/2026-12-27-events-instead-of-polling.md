@@ -14,13 +14,20 @@ A manager agent behind the [control center](2026-12-26-control-center.md) heard 
 
 | Asked for | Name |
 | --- | --- |
-| session done, needs input | `session.idle`, `session.question` |
+| session done with its result, needs input | `session.idle` with `result`, `session.question` |
 | host changed its version, daemon updated itself | `rollout.host_rolled` |
 | update did not start or was rolled back | `rollout.host_failed` |
-| budget threshold crossed | `cloud.budget`, which `cloud_pool.daily_alert_usd` sends too |
-| disk low, sustained severe pressure | `host.pressure`, already held back until it lasts |
+| budget threshold crossed, budget exceeded | `cloud.budget` (`percent` 100), which `cloud_pool.daily_alert_usd` sends too |
+| merge conflict detected, checks passed | `pr.conflict`, `pr.checks_passed` |
+| approval, input, credentials or a decision needed, and past its limit | `session.question` with `needs`, then `session.stuck` with `no_answer` |
+| no progress | `session.stuck` with `no_progress` |
+| disk low and what fills it, sustained severe pressure | `host.pressure` with `diskUse`, already held back until it lasts |
+| what a cloud node cost | `cloud.destroyed`, `cloud.paused` and `cloud.destroy_failed` with `costUsd` |
+| credential issued, revoked | `auth.issued`, `auth.revoked`, beside `auth.expiring`. The managers of cloud nodes and of connected hosts report both once the service has answered, not when they write their record, which comes first |
 
 **The host reports what only it can see, and the center derives the rest.** `session.created`, `session.phase` and `session.archived` follow from the state that the center keeps, so it makes them itself. That works for hosts with an older Kaji, and for what changed while the link was down. It ignores these types from a link, or they would come twice.
+
+**A prompt that a restart cut off is a state and an event.** The turn ended with the old daemon, so nobody was there to report it. The new daemon knows the cut turns that it does not continue. It sends `session.prompt_cut` to its own webhook and keeps the cut in the state of the session (`ControlSession.Cut`) until the next turn. A center that was linked before finds it there when it compares the state after the restart, and reports each cut once by its time. While that type is wanted, the center leaves `session.failed` and `session.question` out for the same stop.
 
 **State that has no event inside the daemon is compared every 30 seconds on the host** (`packages/daemon/server/host_events.go`): agents, `config.yaml`, budgets, ends of sign-ins. All of it is in memory or on the local disk. What was reported is kept in `host-events.json`, so that a restart repeats nothing and does not hide a change.
 
@@ -34,7 +41,11 @@ A manager agent behind the [control center](2026-12-26-control-center.md) heard 
 
 **One query has the state behind the events.** The digest and the status have `details` for each host, which the center reads from the hosts at that moment through `control.host.request`, with a limit of 5 seconds. A manager needs it at its start and after a gap in `sequence`.
 
-**Errors in events are redacted and cut**, since they leave the computer.
+**A low disk is reported once it is known what fills it, or after 10 seconds.** Another pressure or the end of this one sends it at once with what was counted. Only places that Kaji knows are measured: build caches, workspaces and its home. A walk of the whole disk would take minutes on the disk that is already in trouble.
+
+**The result of a session is its own report, or else the preview of its last reply**, 280 characters. It is the one piece of conversation text in an event, so it stays off the control pages, as the texts of questions do.
+
+**Errors and results in events are redacted and cut**, since they leave the computer. How events are numbered and kept is in [a receiver that keeps each event once](2026-12-27-a-receiver-that-keeps-each-event-once.md).
 
 ## Alternatives considered
 
@@ -54,4 +65,4 @@ A manager agent behind the [control center](2026-12-26-control-center.md) heard 
 
 ## Verification
 
-`host_events_test.go` in `packages/daemon/server` runs each check with a clock of its own, a placement between two daemons, the life of a session heard and missed, and the details of an online and an offline host. `TestControlWebhookTest` sends a sample of each type and checks payload and summary. `TestNodeEvents` in `packages/daemon/cloud`, `TestUpdaterSaysWhatItDoes` in `packages/daemon/cluster` and `TestSwarmEndsWhenItsTimeIsOver` in `packages/daemon/session` cover the sources.
+`host_events_test.go` in `packages/daemon/server` runs each check with a clock of its own, a placement between two daemons, the life of a session heard and missed, and the details of an online and an offline host. `prompt_cut_test.go` starts a daemon on the record of a killed one and compares restarts of a host and of the center itself. `TestControlWebhookTest` sends a sample of each type and checks payload and summary. `TestNodeEvents` in `packages/daemon/cloud`, `TestUpdaterSaysWhatItDoes` in `packages/daemon/cluster` and `TestSwarmEndsWhenItsTimeIsOver` in `packages/daemon/session` cover the sources.

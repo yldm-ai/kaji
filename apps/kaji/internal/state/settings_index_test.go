@@ -9,7 +9,7 @@ import (
 )
 
 func TestSettingsHighlightWaitsForLayout(t *testing.T) {
-	s := newMobileTestState(t)
+	s := NewMobileTestState(t)
 	s.SettingsSection = core.NewSignal(s.Scope, "")
 	s.SettingsHighlight = core.NewSignal(s.Scope, "")
 	s.OpenSetting("tunnels.cloudflared")

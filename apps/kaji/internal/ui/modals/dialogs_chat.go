@@ -13,7 +13,6 @@ import (
 	uidiff "github.com/nsgo-dev/nsgo/ui/diff"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -182,8 +181,8 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 			app.Rewind.Load(*row)
 		}
 	})
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.RewindSheet(cx, app, mode)
+	if s := sheetViews.Use(cx); s != nil {
+		return s.Rewind(cx, app, mode)
 	}
 	return motion.Dialog{
 		TestID:    "rewind-modal-dialog",
@@ -242,7 +241,7 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 							core.View{Style: core.Style{Gap: 6}, Children: btns},
-							core.Show{When: func() bool { return mode.Get() != "conversation" || app.Rewind.FilesStay() }, Then: func(cx *core.Scope) core.Node { return workspace.RewindFiles(cx, app) }},
+							core.Show{When: func() bool { return mode.Get() != "conversation" || app.Rewind.FilesStay() }, Then: func(cx *core.Scope) core.Node { return workspace.RewindFiles(cx, app, 12) }},
 							core.View{
 								Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
 								Children: []core.Node{

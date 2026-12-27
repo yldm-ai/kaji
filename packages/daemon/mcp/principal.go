@@ -161,6 +161,9 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"computer_scroll":     protocol.PermDaemonManage,
 	"computer_type":       protocol.PermDaemonManage,
 	"computer_key":        protocol.PermDaemonManage,
+	"computer_controls":   protocol.PermDaemonManage,
+	"computer_press":      protocol.PermDaemonManage,
+	"computer_set_text":   protocol.PermDaemonManage,
 	"browser_logs":        protocol.PermWorkspaceRead,
 	"browser_wait":        protocol.PermWorkspaceRead,
 	"browser_new_tab":     protocol.PermWorkspaceWrite,
@@ -197,6 +200,11 @@ var errReadOnlyCaller = errors.New("this side chat only reads, so it cannot use 
 // readOnlyMayCall reports whether a session held to reading may use the named tool: one that reads, or one that only shows something in its own conversation.
 func readOnlyMayCall(tool string) bool {
 	return toolPermissions[tool] == protocol.PermWorkspaceRead || tool == "render_visual"
+}
+
+// Reads reports whether the named tool only reads what Kaji knows. A browser is left out: a page in it can be one the user is signed in to.
+func Reads(tool string) bool {
+	return toolPermissions[tool] == protocol.PermWorkspaceRead && !strings.HasPrefix(tool, "browser_")
 }
 
 // callerReadOnly reports whether the calling session is held to reading now; the user may change that while it is connected.

@@ -13,7 +13,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -244,7 +243,7 @@ func SwitchRepository(t *testing.T) {
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		return shell.Root{App: st}
+		return fixture.RootOf(cx, st)
 	}, fixture.EnglishStorage(nil), nsgotest.Size(1280, 860), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(core.IdiomDesktop))
 	app.WaitFor("id:ws-row-"+shop, 20*time.Second)
 	app.Press("id:ws-row-" + shop)
@@ -352,6 +351,51 @@ func SwitchRepository(t *testing.T) {
 func startOn(t *testing.T, d *server.Daemon, size core.Size, idiom core.Idiom) *nsgotest.App {
 	t.Helper()
 	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 	}, fixture.EnglishStorage(nil), nsgotest.Size(size.Width, size.Height), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(idiom))
+}
+
+// FurtherRepositories switches a workspace that is a repository to the one in its further folder and back: the header, Changes and Git are about the chosen one, and a changed file opens from it.
+func FurtherRepositories(t *testing.T) {
+	d := fixture.StartTestDaemon(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	cl := fixture.DialTestDaemon(t, d)
+	folder := shopFolder(t)
+	api, web := filepath.Join(folder, "api"), filepath.Join(folder, "web")
+	made, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: web, Title: "Move the menu"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.SetWorkspaceFolders(ctx, protocol.WorkspaceFoldersRequest{WorkspaceID: made.Workspace.ID, Folders: []string{api}}); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.ToSlash(api)
+	app := startOn(t, d, core.Size{Width: 1280, Height: 860}, core.IdiomDesktop)
+	app.WaitFor("id:ws-row-"+made.Workspace.ID, 20*time.Second)
+	app.Press("id:ws-row-" + made.Workspace.ID)
+	app.WaitFor("id:btn-repository-switcher >> text:web", 10*time.Second)
+	app.WaitFor("id:btn-branch-switcher >> text:main", 5*time.Second)
+	app.Press("id:btn-repository-switcher")
+	app.WaitFor("id:repository-choose-own", 3*time.Second)
+	app.WaitFor("id:repository-choose-"+other+" >> text:api", 3*time.Second)
+	if app.Exists("id:repository-choose-all") {
+		t.Error("a workspace that is a repository offers a list of all")
+	}
+	app.Settle()
+	app.Screenshot("further-repositories/switcher")
+	app.Press("id:repository-choose-" + other)
+	app.WaitFor("id:btn-repository-switcher >> text:api", 10*time.Second)
+	app.WaitFor("id:btn-branch-switcher >> text:fix/order-totals", 5*time.Second)
+	fixture.ShowDocument(app, "diff")
+	app.WaitFor("id:diff-file-orders.go", 10*time.Second)
+	app.Settle()
+	app.Screenshot("further-repositories/changes")
+	fixture.ShowDocument(app, "git")
+	app.WaitFor("id:pane-git >> id:git-commit-graph >> text:Change main.go", 10*time.Second)
+	app.Press("id:btn-repository-switcher")
+	app.WaitFor("id:repository-choose-own", 3*time.Second)
+	app.Press("id:repository-choose-own")
+	app.WaitFor("id:btn-branch-switcher >> text:main", 10*time.Second)
+	app.WaitFor("id:pane-git >> id:git-commit-graph >> text:Change prices.go", 10*time.Second)
 }

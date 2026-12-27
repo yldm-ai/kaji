@@ -2,7 +2,9 @@ package workspace
 
 import (
 	"context"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -33,20 +35,17 @@ type DiffStackHooks struct {
 	commit *commitStack
 	// version shows the whole text of a file as the diff has it.
 	version func(f protocol.CheckoutDiffFile)
+	// heights are the heights of the diffs built so far: one that is built again, as the list of a large change does when it comes back into view, starts at the height it had and moves nothing.
+	heights map[diffSectionKey]core.Points
 }
 
 // ScrollTop scrolls the stack back to its first file.
 func (h DiffStackHooks) ScrollTop() {
-	h.Top.RevealBox(core.Bounds{Size: core.Size{Width: 1, Height: 1}}, core.RevealOptions{Vertical: core.ScrollAlignStart, Animated: true})
-}
-
-// orderedDiffFiles is the pane's files in the order the stack shows them: the applied importance order while Importance order is on, else the file tree's, generated files last either way.
-func orderedDiffFiles(app *state.AppState, files []protocol.CheckoutDiffFile) []protocol.CheckoutDiffFile {
-	var order []string
-	if app.DiffReview.Order.Get() == state.DiffOrderImportance {
-		order = app.DiffReview.AppliedOrder()
+	if _, list := h.Nav.Stack.ListPosition(); list {
+		h.Nav.Stack.ScrollToIndex(0, true)
+		return
 	}
-	return orderDiffFiles(files, order)
+	h.Top.RevealBox(core.Bounds{Size: core.Size{Width: 1, Height: 1}}, core.RevealOptions{Vertical: core.ScrollAlignStart, Animated: true})
 }
 
 func diffFilesEqual(a, b []protocol.CheckoutDiffFile) bool {
@@ -61,8 +60,63 @@ func diffFilesEqual(a, b []protocol.CheckoutDiffFile) bool {
 	return true
 }
 
+// orderDiffFilesPerm computes the permutation indices that orderDiffFiles applies to files under order.
+func orderDiffFilesPerm(files []protocol.CheckoutDiffFile, order []string) []int {
+	n := len(files)
+	if n <= 1 {
+		if n == 1 {
+			return []int{0}
+		}
+		return nil
+	}
+	firstIdx := make(map[string]int, n)
+	var nextIdx []int
+	for i := range files {
+		p := strings.Trim(files[i].Path, "/")
+		if prev, exists := firstIdx[p]; !exists {
+			firstIdx[p] = i
+		} else {
+			if nextIdx == nil {
+				nextIdx = make([]int, n)
+				for j := range nextIdx {
+					nextIdx[j] = -1
+				}
+			}
+			cur := prev
+			for nextIdx[cur] >= 0 {
+				cur = nextIdx[cur]
+			}
+			nextIdx[cur] = i
+		}
+	}
+	perm := make([]int, 0, n)
+	for _, p := range state.OrderedPaths(files, order) {
+		idx, ok := firstIdx[strings.Trim(p, "/")]
+		if !ok {
+			continue
+		}
+		perm = append(perm, idx)
+		if nextIdx != nil {
+			for idx = nextIdx[idx]; idx >= 0; idx = nextIdx[idx] {
+				perm = append(perm, idx)
+			}
+		}
+	}
+	return perm
+}
+
 // VisibleDiffFiles are the diff's files in the stack's order, loaded diffs swapped in and test files left out while Hide tests is on.
 func VisibleDiffFiles(cx *core.Scope, app *state.AppState, loads *GeneratedLoads) *core.Memo[[]protocol.CheckoutDiffFile] {
+	type orderStamp struct {
+		path      string
+		generated bool
+	}
+	var (
+		prevOrder  []string
+		prevStamps []orderStamp
+		prevPerm   []int
+		hasPrev    bool
+	)
 	return core.NewMemoFunc(cx, func() []protocol.CheckoutDiffFile {
 		files := loads.substitute(app, app.DiffFiles.Get())
 		if app.DiffReview.HideTests.Get() {
@@ -74,7 +128,47 @@ func VisibleDiffFiles(cx *core.Scope, app *state.AppState, loads *GeneratedLoads
 			}
 			files = kept
 		}
-		return orderedDiffFiles(app, files)
+		var order []string
+		if app.DiffReview.Order.Get() == state.DiffOrderImportance {
+			order = app.DiffReview.AppliedOrder()
+		}
+		if len(files) <= 1 {
+			hasPrev = false
+			return files
+		}
+		if hasPrev && len(files) == len(prevStamps) && slices.Equal(order, prevOrder) {
+			same := true
+			for i := range files {
+				if files[i].Path != prevStamps[i].path || files[i].Generated != prevStamps[i].generated {
+					same = false
+					break
+				}
+			}
+			if same {
+				out := make([]protocol.CheckoutDiffFile, len(prevPerm))
+				for i, idx := range prevPerm {
+					out[i] = files[idx]
+				}
+				return out
+			}
+		}
+		perm := orderDiffFilesPerm(files, order)
+		prevOrder = slices.Clone(order)
+		if cap(prevStamps) < len(files) {
+			prevStamps = make([]orderStamp, len(files))
+		} else {
+			prevStamps = prevStamps[:len(files)]
+		}
+		for i := range files {
+			prevStamps[i] = orderStamp{path: files[i].Path, generated: files[i].Generated}
+		}
+		prevPerm = perm
+		hasPrev = true
+		out := make([]protocol.CheckoutDiffFile, len(perm))
+		for i, idx := range perm {
+			out[i] = files[idx]
+		}
+		return out
 	}, diffFilesEqual)
 }
 

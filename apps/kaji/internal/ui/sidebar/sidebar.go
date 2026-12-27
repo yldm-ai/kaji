@@ -140,6 +140,9 @@ func RowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 		core.Show{When: active, Then: func(cx *core.Scope) core.Node {
 			var panes []core.Node
 			for _, k := range shellkit.WorkspacePanes {
+				if !app.HasPane(k) {
+					continue
+				}
 				icon, label := shellkit.PaneMeta(cx, k)
 				panes = append(panes, motion.MenuItem{
 					TestID:   "ws-menu-pane-" + string(k) + "-" + item().ID,
@@ -273,7 +276,7 @@ func rowMoreMenu(cx *core.Scope, app *state.AppState, item func() protocol.Works
 		}},
 		// The workspace tab row's menu items, for a workspace open as a tab, as the row itself is hidden unless Settings → Appearance shows it. The compact layout has no tabs.
 		core.Show{
-			When: func() bool { return !app.CompactLayout.Get() && idx.isOpenTab(wsID) },
+			When: func() bool { return !app.SinglePane.Get() && idx.isOpenTab(wsID) },
 			Then: func(cx *core.Scope) core.Node {
 				id := item().ID
 				return motion.Submenu{
@@ -358,6 +361,14 @@ func SectionTitle(cx *core.Scope, sec state.SidebarSection) string {
 		return inboxSectionTitle(cx, sec.Name)
 	case "timeline":
 		return sec.Name
+	}
+	return ""
+}
+
+// UnmergedText says how many commits of w its base branch does not have yet, or "" when it has all of them. The daemon counted them with the checkout, so a row asks nobody.
+func UnmergedText(cx *core.Scope, w protocol.Workspace) string {
+	if st := w.CheckoutStatus; st != nil && st.Unmerged > 0 && !w.Archived {
+		return locales.SidebarUnmerged(cx, st.Unmerged, cmp.Or(w.BaseBranch, st.BaseBranch))
 	}
 	return ""
 }

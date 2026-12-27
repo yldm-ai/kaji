@@ -4,9 +4,14 @@ package workspace
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/nsgo-dev/nsgo/base/textview"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/delimited"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
@@ -107,7 +112,7 @@ func BenchmarkBrowserConsoleMerge200(b *testing.B) {
 			b.Fatal("expected merged lines")
 		}
 		if i%8 == 0 {
-			_ = ConsoleWords(merged)
+			_ = consoleWords(merged)
 		}
 	}
 }
@@ -277,4 +282,141 @@ func TestPass4WorkspaceParity(t *testing.T) {
 			t.Errorf("isASCIIString(%q) = %v, want %v", s, got, want)
 		}
 	}
+}
+
+func TestPass8WorkspaceParity(t *testing.T) {
+	// 1. orderDiffFilesPerm parity vs orderDiffFiles across duplicates, custom importance order, and generated files.
+	files := []protocol.CheckoutDiffFile{
+		{Path: "pkg/z.go", Staged: false, Additions: 2},
+		{Path: "pkg/a.go", Staged: true, Additions: 3},
+		{Path: "pkg/a.go", Staged: false, Additions: 1},
+		{Path: "gen/api.pb.go", Generated: true, Additions: 100},
+		{Path: "cmd/main.go", Staged: false, Additions: 5},
+	}
+	for _, order := range [][]string{nil, {"cmd/main.go", "pkg/z.go"}} {
+		want := orderDiffFiles(files, order)
+		perm := orderDiffFilesPerm(files, order)
+		if len(perm) != len(want) {
+			t.Fatalf("perm len = %d, want %d", len(perm), len(want))
+		}
+		for i, idx := range perm {
+			if files[idx] != want[i] {
+				t.Fatalf("order=%v idx %d: got %+v, want %+v", order, i, files[idx], want[i])
+			}
+		}
+	}
+
+	// 2. VisibleDiffFiles permutation cache hit (content edit) and invalidation (path/generated change).
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	defer cx.Dispose()
+	s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1/ws", SkipFirstRun: true})
+	s.DiffFiles.Set(files)
+	vis := VisibleDiffFiles(cx, s, NewGeneratedLoads(cx))
+	got0 := vis.Get()
+	want0 := orderDiffFiles(files, nil)
+	if !diffFilesEqual(got0, want0) {
+		t.Fatalf("initial VisibleDiffFiles mismatch")
+	}
+	filesEdit := append([]protocol.CheckoutDiffFile(nil), files...)
+	filesEdit[1].Additions = 99
+	filesEdit[1].NewContent = "updated"
+	s.DiffFiles.Set(filesEdit)
+	got1 := vis.Get()
+	want1 := orderDiffFiles(filesEdit, nil)
+	if !diffFilesEqual(got1, want1) {
+		t.Fatalf("VisibleDiffFiles after content edit mismatch")
+	}
+	filesAdded := append(append([]protocol.CheckoutDiffFile(nil), filesEdit...), protocol.CheckoutDiffFile{Path: "aaa.go", Additions: 1})
+	s.DiffFiles.Set(filesAdded)
+	got2 := vis.Get()
+	want2 := orderDiffFiles(filesAdded, nil)
+	if !diffFilesEqual(got2, want2) {
+		t.Fatalf("VisibleDiffFiles after path add mismatch")
+	}
+
+	// 3. EqualReviewComment parity vs reflect.DeepEqual.
+	now := time.Now().UTC().Truncate(time.Second)
+	n1 := protocol.ReviewNote{ID: "n1", WorkspaceID: "ws", File: "a.go", StartLine: 1, EndLine: 2, Body: "fix", CreatedAt: now}
+	n2 := n1
+	n2.Body = "fix2"
+	th1 := protocol.PRThread{ID: "t1", Path: "a.go", Line: 10, Comments: []protocol.PRTimelineItem{{ID: "c1", Body: "hi", CreatedAt: now}}}
+	th2 := protocol.PRThread{ID: "t1", Path: "a.go", Line: 10, Comments: []protocol.PRTimelineItem{{ID: "c1", Body: "hi", CreatedAt: now}}}
+	th3 := protocol.PRThread{ID: "t1", Path: "a.go", Line: 10, Comments: []protocol.PRTimelineItem{{ID: "c1", Body: "bye", CreatedAt: now}}}
+	pairs := [][2]state.ReviewComment{
+		{{Note: &n1}, {Note: &n1}},
+		{{Note: &n1}, {Note: &n2}},
+		{{Thread: &th1}, {Thread: &th2}},
+		{{Thread: &th1}, {Thread: &th3}},
+		{{Note: &n1}, {Thread: &th1}},
+	}
+	for i, p := range pairs {
+		if got, want := EqualReviewComment(p[0], p[1]), reflect.DeepEqual(p[0], p[1]); got != want {
+			t.Errorf("EqualReviewComment pair %d = %v, want %v", i, got, want)
+		}
+	}
+
+	// 5. OutlineLevel consistency with top-level computation.
+	hs := []textview.Heading{{Anchor: "a", Level: 2}, {Anchor: "b", Level: 4}, {Anchor: "c", Level: 3}}
+	top := 6
+	for _, x := range hs {
+		top = min(top, x.Level)
+	}
+	for _, h := range hs {
+		if got, want := h.Level-top, OutlineLevel(hs, h); got != want {
+			t.Errorf("heading %q depth = %d, want %d", h.Anchor, got, want)
+		}
+	}
+}
+
+func TestDiffFilesViewViewportWindowing(t *testing.T) {
+	makeFiles := func(n int) []protocol.CheckoutDiffFile {
+		out := make([]protocol.CheckoutDiffFile, n)
+		for i := range out {
+			out[i] = protocol.CheckoutDiffFile{
+				Path:       fmt.Sprintf("pkg/file_%03d.go", i),
+				Status:     "modified",
+				Additions:  2,
+				Deletions:  1,
+				OldContent: "package pkg\nfunc a() {}\n",
+				NewContent: "package pkg\nfunc b() {}\n",
+			}
+		}
+		return out
+	}
+
+	// Small stack (<= diffLazyMinFiles) mounts all files eagerly.
+	smallFiles := makeFiles(6)
+	smallApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.DiffFiles.Set(smallFiles)
+		hooks := DiffStackHooks{
+			Nav:      &DiffNav{Stack: &core.Ref{}, Hunks: map[*DiffFileHunks]bool{}},
+			Scrolled: core.NewSignal(cx, false),
+			Top:      &core.Ref{},
+		}
+		return DiffFilesView(cx, s, s.DiffFiles.Get, nil, DiffNoteHooks{}, hooks)
+	}, nsgotest.Size(1000, 600), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	smallApp.WaitFor("id:diff-file-pkg/file_005.go >> id:diff-viewer", 3*time.Second)
+
+	// Large stack (> diffLazyMinFiles) mounts initial visible files, keeps far-offscreen files as placeholders, and mounts an offscreen file when selected via the tree.
+	largeFiles := makeFiles(30)
+	var s *state.AppState
+	largeApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.DiffFiles.Set(largeFiles)
+		hooks := DiffStackHooks{
+			Nav:      &DiffNav{Stack: &core.Ref{}, Hunks: map[*DiffFileHunks]bool{}},
+			Scrolled: core.NewSignal(cx, false),
+			Top:      &core.Ref{},
+		}
+		return DiffFilesView(cx, s, s.DiffFiles.Get, nil, DiffNoteHooks{}, hooks)
+	}, nsgotest.Size(1000, 600), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	largeApp.WaitFor("id:diff-file-pkg/file_000.go >> id:diff-viewer", 3*time.Second)
+	largeApp.WaitFor("id:diff-file-pkg/file_029.go", 3*time.Second)
+	if largeApp.Exists("id:diff-file-pkg/file_029.go >> id:diff-viewer") {
+		t.Fatal("expected far-offscreen file_029 diff-viewer to be deferred until scrolled/selected")
+	}
+	// Selecting file_029 mounts its diff-viewer immediately.
+	largeApp.Post(func() { s.SelectedDiffPath.Set("pkg/file_029.go") })
+	largeApp.WaitFor("id:diff-file-pkg/file_029.go >> id:diff-viewer", 3*time.Second)
 }

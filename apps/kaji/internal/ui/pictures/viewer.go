@@ -11,7 +11,6 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
@@ -24,6 +23,9 @@ func Viewer(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{When: func() bool { return app.PictureShow.Get() != nil }, Then: func(cx *core.Scope) core.Node {
 		show := app.PictureShow.GetUntracked()
 		v := &viewer{app: app, pictures: show.Pictures, at: core.NewSignal(cx, show.At), read: map[int]*core.Signal[content]{}, scope: cx, touch: ui.Touch(cx)}
+		if v.touch {
+			cx.DismissKeyboard()
+		}
 		return core.Modal{
 			TestID: "picture-viewer", Presentation: core.ModalFullScreen, Animation: core.ModalFade,
 			LabelFunc:      func() string { return Name(cx, v.current()) },
@@ -106,21 +108,19 @@ func (v *viewer) header(cx *core.Scope) []core.Node {
 	closing := v.tool(cx, "picture-close", lucide.X, locales.ActionClose, func() bool { return true }, func(func()) { v.close() })
 	copying := v.tool(cx, "picture-copy", lucide.Copy, locales.ActionCopy, ready, func(done func()) { v.copy(cx, done) })
 	saving := v.tool(cx, "picture-save", lucide.Download, locales.ActionSave, ready, func(done func()) { v.save(cx, done) })
-	if v.touch {
-		sharing := v.tool(cx, "picture-share", lucide.Share2, locales.PictureShare, ready, func(func()) { v.share(cx) })
-		return []core.Node{closing, words, copying, file(saving), file(sharing)}
-	}
 	marking := core.Show{
-		When: func() bool {
-			return v.current().Attachment != nil && !v.app.CompactLayout.Get() && cx.Env().CanRenderDrawings()
-		},
+		When: func() bool { return v.current().Attachment != nil && cx.Env().CanRenderDrawings() },
 		Then: func(cx *core.Scope) core.Node {
-			return motion.IconButton{TestID: "lightbox-markup", Icon: lucide.Pencil, LabelFunc: func() string { return locales.MarkupTitle(cx) }, OnPress: func() {
+			return v.tool(cx, "lightbox-markup", lucide.Pencil, locales.MarkupTitle, func() bool { return true }, func(func()) {
 				att := *core.Untracked(cx, v.current).Attachment
 				v.close()
 				v.app.MarkUpComposerPicture(att)
-			}}
+			})
 		},
+	}
+	if v.touch {
+		sharing := v.tool(cx, "picture-share", lucide.Share2, locales.PictureShare, ready, func(func()) { v.share(cx) })
+		return []core.Node{closing, words, marking, copying, file(saving), file(sharing)}
 	}
 	return []core.Node{words, marking, copying, file(saving), closing}
 }
@@ -146,7 +146,7 @@ func (v *viewer) tool(cx *core.Scope, id string, icon func() *core.SVG, label fu
 	}
 	name, disabled := func() string { return label(cx) }, func() bool { return !ready() }
 	if v.touch {
-		return phone.IconButton{TestID: id, Icon: shown, Label: name, Disabled: disabled, OnPress: press}
+		return touchButton(cx, motion.IconButton{TestID: id, Icon: shown, LabelFunc: name, Disabled: disabled, OnPress: press})
 	}
 	return motion.IconButton{TestID: id, Icon: shown, LabelFunc: name, Disabled: disabled, OnPress: press}
 }
@@ -260,4 +260,13 @@ func (v *viewer) share(cx *core.Scope) {
 			v.app.NotifyError(err.Error())
 		}
 	})
+}
+
+var TouchButton = core.NewKey[func(motion.IconButton) core.Node]("kaji.pictures.touchButton", nil)
+
+func touchButton(cx *core.Scope, b motion.IconButton) core.Node {
+	if draw := TouchButton.Use(cx); draw != nil {
+		return draw(b)
+	}
+	return b
 }

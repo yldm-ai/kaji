@@ -13,7 +13,9 @@ const (
 	HookSessionCreated    = "session.created"              // a session is new on its host
 	HookSessionPhase      = "session.phase"                // the session says that its work is in another phase
 	HookSessionPermission = "session.permission_requested" // the session asks for a permission
+	HookSessionPromptCut  = "session.prompt_cut"           // a restart of the daemon cut the prompt off that the session worked on, and nothing goes on by itself
 	HookSessionArchived   = "session.archived"             // the session was archived or deleted
+	HookSessionAnswered   = "session.auto_answered"        // the standing policy answered a session that only asked whether to push, to open a pull request or to go on
 
 	HookSwarmWorkerSpawned  = "swarm.worker_spawned"  // a task of a swarm got a worker
 	HookSwarmWorkerFinished = "swarm.worker_finished" // a task of a swarm ended, whichever way
@@ -40,6 +42,8 @@ const (
 	HookDaemonConfigError   = "daemon.config_error"   // config.yaml has an error: what was changed does not apply, and the daemon does not start with it
 	HookDaemonConfigFixed   = "daemon.config_fixed"   // the error is gone
 
+	HookAuthIssued   = "auth.issued"   // a device, a client, a link or a node got a credential
+	HookAuthRevoked  = "auth.revoked"  // it was taken back and works no more
 	HookAuthExpiring = "auth.expiring" // a sign-in or an access ends soon
 	HookAuthExpired  = "auth.expired"  // it ended, or is refused
 )
@@ -51,7 +55,7 @@ var FleetEventTypes = []string{
 	HookProviderLost, HookProviderReady,
 	HookCloudApproved, HookCloudCreated, HookCloudReady, HookCloudPaused, HookCloudStepFailed, HookCloudDestroyed, HookCloudDestroyFailed, HookCloudBudget,
 	HookDaemonUpdateStarted, HookDaemonUpdateFailed, HookDaemonConfigError, HookDaemonConfigFixed,
-	HookAuthExpiring, HookAuthExpired,
+	HookAuthIssued, HookAuthRevoked, HookAuthExpiring, HookAuthExpired,
 }
 
 // CloudBudgetSteps are the parts of a provider's daily budget, in percent, that cloud.budget is sent for, once a day each.
@@ -114,6 +118,8 @@ type HookCloud struct {
 	Step  string `json:"step,omitempty"`
 	Fatal bool   `json:"fatal,omitempty"`
 	Error string `json:"error,omitempty"`
+	// CostUSD is what the node has cost so far, on cloud.paused, cloud.destroyed and cloud.destroy_failed. It is left out when no price is known.
+	CostUSD *float64 `json:"costUsd,omitempty"`
 	// Missing is what a ready node lacks of what it was meant to have.
 	Missing string `json:"missing,omitempty"`
 	// Pool says that the daemon ordered the node by itself, within the budget of the cloud pool.
@@ -131,9 +137,9 @@ type HookDaemon struct {
 	Error       string `json:"error,omitempty"`
 }
 
-// HookAuth is a sign-in or an access that ends.
+// HookAuth is a sign-in or an access that begins or ends. It never has the credential itself.
 type HookAuth struct {
-	// Kind is AuthGitHub or AuthDevice.
+	// Kind is AuthGitHub, AuthDevice or AuthNode.
 	Kind      string     `json:"kind"`
 	ID        string     `json:"id,omitempty"`
 	Name      string     `json:"name"`
@@ -145,6 +151,7 @@ type HookAuth struct {
 const (
 	AuthGitHub = "github" // the daemon's sign-in to GitHub
 	AuthDevice = "device" // the access of a paired device, an MCP client or a link to the control pages
+	AuthNode   = "node"   // a token, deploy key or other credential of a connected host or cloud node
 )
 
 const (
@@ -230,6 +237,8 @@ func (ev *HookEvent) describe() string {
 		return ev.Placement.describe(ev.Type)
 	case ev.GC != nil:
 		return fmt.Sprintf("%s freed %.1f GB of disk space and has %.1f GB free.", host, float64(ev.GC.FreedBytes)/1e9, float64(ev.GC.DiskFree)/1e9)
+	case ev.Cleanup != nil:
+		return ev.Cleanup.describe(host)
 	case ev.Provider != nil:
 		name := cmp.Or(ev.Provider.Name, ev.Provider.ID)
 		if ev.Provider.Ready {
@@ -262,14 +271,42 @@ func (h *HookHost) describe() string {
 	if h == nil || h.Level == PressureNone {
 		return "is no longer short of anything."
 	}
-	short := "resources"
+	short, free := "resources", ""
 	if h.Pressure != nil {
 		short = h.Pressure.Kind
 	}
-	if h.Level == PressureSevere {
-		return "is very short of " + short + "."
+	if d, ok := h.Machine.LowestDiskFree(); ok && short == PressureDisk {
+		free = fmt.Sprintf(": %.1f of %.0f GB are free", float64(d.Free)/1e9, float64(d.Total)/1e9)
+		if len(h.DiskUse) > 0 {
+			free += "; the most is in " + h.DiskUse[0].describe()
+		}
 	}
-	return "is getting short of " + short + "."
+	if h.Level == PressureSevere {
+		return "is very short of " + short + free + "."
+	}
+	return "is getting short of " + short + free + "."
+}
+
+func (u HookDiskUse) describe() string {
+	size := fmt.Sprintf("%.1f GB", float64(u.Bytes)/1e9)
+	if u.Partial {
+		size = "over " + size
+	}
+	if u.Title != "" {
+		return fmt.Sprintf("%s (%s, %q)", u.Path, size, oneLine(u.Title, 80))
+	}
+	return fmt.Sprintf("%s (%s)", u.Path, size)
+}
+
+func (c *HookCleanup) describe(host string) string {
+	what := fmt.Sprintf("%s: the worktree of %q, whose pull request is merged,", host, cmp.Or(oneLine(c.Title, 80), c.Branch, c.WorkspaceID))
+	switch c.Outcome {
+	case CleanupRemoved:
+		return what + " was removed."
+	case CleanupKept:
+		return what + " stays." + because(c.Why)
+	}
+	return what + " could not be removed." + because(c.Why)
 }
 
 func (ev *HookEvent) describeSession() string {
@@ -310,7 +347,22 @@ func (ev *HookEvent) describeSession() string {
 		}
 		return out
 	case HookSessionIdle:
-		return who + " is done and has nothing left to do."
+		out := who + " is done and has nothing left to do."
+		if r := ev.Result; r != nil {
+			if text := strings.TrimRight(oneLine(r.Summary, maxEventError), "."); text != "" {
+				out += " Result: " + text + "."
+			}
+			if len(r.PullRequests) > 0 {
+				out += " Pull request: " + strings.Join(r.PullRequests, ", ") + " ."
+			}
+		}
+		return out
+	case HookSessionPromptCut:
+		out := who + ": a restart of the daemon cut its prompt off."
+		if ev.Cut != nil && ev.Cut.Queued > 0 {
+			out += " Behind it wait " + plural(ev.Cut.Queued, "prompt") + "."
+		}
+		return out + " It goes on when somebody writes to it."
 	case HookSessionArchived:
 		return who + " was archived."
 	case HookSessionPhase:
@@ -323,6 +375,12 @@ func (ev *HookEvent) describeSession() string {
 		return who + " reports: " + phaseWord(ev.Progress) + ev.progressWords() + "."
 	case HookSessionPermission:
 		return who + " asks for a permission." + needs
+	case HookSessionAnswered:
+		asked := ""
+		for _, n := range ev.Needs {
+			asked += fmt.Sprintf(" It asked: %q.", oneLine(n.Text, maxEventError))
+		}
+		return who + " was told to go on by the standing policy." + asked
 	case HookSessionQuestion:
 		if ev.State == HookStateWaitingInput {
 			return who + " stopped and goes on only when somebody says so."
@@ -391,6 +449,14 @@ func (ev *HookEvent) describePull() string {
 		what += " passed all checks."
 	case HookPRConflict:
 		what += " conflicts with " + cmp.Or(p.BaseBranch, "its base branch") + "."
+	case HookPRConflictSolved:
+		what += " no longer conflicts with " + cmp.Or(p.BaseBranch, "its base branch") + "."
+	case HookPRReady:
+		what += " is no longer a draft and is ready for review."
+	case HookPRReviewComment:
+		what += describeComments(p.Comments)
+	case HookPRBehind:
+		what += fmt.Sprintf(" is behind %s by %s.", cmp.Or(p.BaseBranch, "its base branch"), plural(p.BehindBy, "commit"))
 	}
 	if ev.Session != nil {
 		what += fmt.Sprintf(" It belongs to %q", cmp.Or(oneLine(ev.Session.Title, 80), ev.Session.ID))
@@ -400,6 +466,47 @@ func (ev *HookEvent) describePull() string {
 		what += "."
 	}
 	return what
+}
+
+func describeComments(list []HookReviewComment) string {
+	if len(list) == 0 {
+		return " has a new review comment."
+	}
+	// A review says more than the comments that came with it.
+	c := list[0]
+	for _, o := range list {
+		if o.Verdict != "" && (c.Verdict == "" || o.Verdict != "commented") {
+			c = o
+		}
+	}
+	out := " has a comment by "
+	switch c.Verdict {
+	case "approved":
+		out = " was approved by "
+	case "changes_requested":
+		out = " needs changes, says "
+	case "commented":
+		out = " was reviewed by "
+	}
+	out += c.Author
+	if c.Path != "" {
+		out += " on " + c.Path
+	}
+	if c.Text != "" {
+		out += fmt.Sprintf(": %q", c.Text)
+	}
+	out += "."
+	if n := len(list) - 1; n > 0 {
+		out += fmt.Sprintf(" There %s more.", map[bool]string{true: "is 1", false: fmt.Sprintf("are %d", n)}[n == 1])
+	}
+	return out
+}
+
+func plural(n int, one string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %ss", n, one)
 }
 
 func (s *HookSwarm) describe(eventType string) string {
@@ -466,7 +573,7 @@ func (c *HookCloud) describe(eventType string) string {
 		}
 		return out
 	case HookCloudPaused:
-		return node + " is stopped, because the budget of today is used up. It keeps its disk and goes on when the budget allows."
+		return node + " is stopped, because the budget of today is used up. It keeps its disk and goes on when the budget allows." + c.cost()
 	case HookCloudStepFailed:
 		out := fmt.Sprintf("%s: the step %q failed", node, c.Step)
 		if c.Fatal {
@@ -476,9 +583,9 @@ func (c *HookCloud) describe(eventType string) string {
 		}
 		return out + "." + because(c.Error)
 	case HookCloudDestroyed:
-		return node + " is destroyed and costs nothing more." + because(c.Error)
+		return node + " is destroyed and costs nothing more." + c.cost() + because(c.Error)
 	case HookCloudDestroyFailed:
-		return node + " could not be destroyed and may go on costing money." + because(c.Error)
+		return node + " could not be destroyed and may go on costing money." + c.cost() + because(c.Error)
 	}
 	if c.Budget == nil {
 		return "The cloud nodes at " + c.Provider + " used a part of their budget."
@@ -487,6 +594,13 @@ func (c *HookCloud) describe(eventType string) string {
 		return fmt.Sprintf("The cloud nodes at %s cost more than the daily alert allows: %.2f of %.2f USD today.", c.Provider, c.Budget.SpentUSD, c.Budget.DailyUSD)
 	}
 	return fmt.Sprintf("The cloud nodes at %s have used %d%% of the budget of today: %.2f of %.2f USD.", c.Provider, c.Percent, c.Budget.SpentUSD, c.Budget.DailyUSD)
+}
+
+func (c *HookCloud) cost() string {
+	if c.CostUSD == nil {
+		return ""
+	}
+	return fmt.Sprintf(" It has cost %.2f USD.", *c.CostUSD)
 }
 
 func (d *HookDaemon) describe(eventType, host string) string {
@@ -502,6 +616,16 @@ func (d *HookDaemon) describe(eventType, host string) string {
 }
 
 func (a *HookAuth) describe(eventType string, now time.Time, host string) string {
+	switch eventType {
+	case HookAuthIssued:
+		out := fmt.Sprintf("%s: %s was issued", host, a.Name)
+		if a.ExpiresAt != nil {
+			out += " and ends on " + a.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC")
+		}
+		return out + "."
+	case HookAuthRevoked:
+		return fmt.Sprintf("%s: %s was revoked and works no more.", host, a.Name)
+	}
 	if eventType == HookAuthExpiring && a.ExpiresAt != nil {
 		return fmt.Sprintf("%s: %s ends in %s.", host, a.Name, PlainAge(max(0, a.ExpiresAt.Sub(now))))
 	}
@@ -519,7 +643,11 @@ func (d *ControlDigest) describe() string {
 			counts[state] += n
 		}
 	}
-	return fmt.Sprintf("%d of %d hosts are online, %d sessions work, %d wait for an answer, %d failed.", online, len(d.Hosts), counts[HookStateRunning]+counts[HookStateWaiting], len(d.NeedsInput), counts[HookStateFailed])
+	out := fmt.Sprintf("%d of %d hosts are online, %d sessions work, %d wait for an answer, %d failed.", online, len(d.Hosts), counts[HookStateRunning]+counts[HookStateWaiting], len(d.NeedsInput), counts[HookStateFailed])
+	if l := d.TaskLedger; l != nil && l.Total > 0 {
+		out += fmt.Sprintf(" %d of %d tasks in the task ledger have not ended.", l.Open(), l.Total)
+	}
+	return out
 }
 
 // AllNeeds is everything that the session waits for, the oldest first: its open requests, and what it said that it needs.

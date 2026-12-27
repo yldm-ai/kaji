@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -25,8 +26,8 @@ func TestPhoneSpacesHoldStillUnderAFinger(t *testing.T) {
 				cx.Untrack(func() { s.ConnStatus.Set("connected") })
 			}
 		})
-		s.CompactLayout.Set(true)
-		s.Shell.SelectMobileTab(state.MobileTabSpaces)
+		navigation.Mount(s)
+		navigation.Of(s.Shell).SelectMobileTab(navigation.MobileTabSpaces)
 		s.Projects.Set([]protocol.Project{{ID: "kaji", Name: "kaji"}})
 		return core.View{Style: phone.Fill, Children: []core.Node{PhoneView(cx, s)}}
 	}, nsgotest.Size(390, 400), nsgotest.Idiom(core.IdiomPhone))
@@ -81,4 +82,33 @@ func TestPhoneSpacesHoldStillUnderAFinger(t *testing.T) {
 	first("just after a scroll", "c")
 	app.Advance(time.Second)
 	first("a moment after the scroll", "e")
+}
+
+// A swipe past half of a workspace's row archives it, and still asks first when that could lose work.
+func TestPhoneSpacesFullSwipeArchives(t *testing.T) {
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		cx.Effect(func() {
+			if s.ConnStatus.Get() != "connected" {
+				cx.Untrack(func() { s.ConnStatus.Set("connected") })
+			}
+		})
+		navigation.Mount(s)
+		navigation.Of(s.Shell).SelectMobileTab(navigation.MobileTabSpaces)
+		s.Projects.Set([]protocol.Project{{ID: "kaji", Name: "kaji"}})
+		s.Workspaces.Set([]protocol.Workspace{{ID: "a", Title: "Talk a", ProjectID: "kaji", UpdatedAt: time.Now(), CheckoutStatus: &protocol.CheckoutStatus{IsGitRepo: true, Dirty: true}}})
+		return core.View{Style: phone.Fill, Children: []core.Node{PhoneView(cx, s)}}
+	}, nsgotest.Size(390, 700), nsgotest.Idiom(core.IdiomPhone))
+	app.Settle()
+	app.Pan("id:ws-row-a", core.Point{X: -40}, core.Point{X: -160})
+	app.Advance(time.Second)
+	if s.ArchiveConfirmWS.Get() != nil {
+		t.Fatal("a short swipe archives")
+	}
+	app.Pan("id:ws-row-a", core.Point{X: -40}, core.Point{X: -300})
+	app.WaitUntil(5*time.Second, func() bool { return s.ArchiveConfirmWS.Get() != nil })
+	if id := s.ArchiveConfirmWS.Get().ID; id != "a" {
+		t.Fatalf("asks about %q", id)
+	}
 }

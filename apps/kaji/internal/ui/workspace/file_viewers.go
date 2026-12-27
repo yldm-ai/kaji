@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -34,7 +35,8 @@ const (
 	viewTable    = "table"
 	viewModel    = "model"
 	viewBinary   = "binary"
-	viewOffice   = "office"
+	viewOffice   = "office"   // the editor of an Office document
+	viewDocument = "document" // its pages
 	viewMedia    = "media"
 )
 
@@ -56,6 +58,9 @@ func activeView(app *state.AppState) string {
 		return viewImage
 	}
 	if t.Office() {
+		if documentViews && app.FileViewer(t.Path, t.Kind) == state.FileViewerPreview {
+			return viewDocument
+		}
 		return viewOffice
 	}
 	if state.MediaKind(t.Path) != "" {
@@ -69,6 +74,23 @@ func activeView(app *state.AppState) string {
 		return pk
 	}
 	return viewSource
+}
+
+// DocumentOpen reports whether the pages of a PDF or an Office document show, which have a search of their own (tracked).
+func DocumentOpen(app *state.AppState) bool {
+	if !documentViews {
+		return false
+	}
+	view := activeView(app)
+	return view == viewDocument || view == viewMedia && state.MediaKind(app.OpenFilePath.Get()) == state.MediaPDF
+}
+
+// TwoViewers reports whether t can be shown rendered and as its source, or for an Office document as pages and in its editor.
+func TwoViewers(t state.OpenFileTab) bool {
+	if t.Office() {
+		return documentViews
+	}
+	return !t.Binary && !RasterImage(t) && state.PreviewKind(t.Path, t.Kind) != ""
 }
 
 // OfflineCopyTime names when an offline copy was fetched: a clock time today, else its date and time.
@@ -111,8 +133,8 @@ func editorModel(cx *core.Scope, app *state.AppState) core.Node {
 	})
 }
 
-// EditorSurface renders the active tab with its viewer. With quotes, text selected in a source or a Markdown document can go to the composer. outline is that of a Markdown document, which stands beside it unless the page is a phone's. With find, the source shows its matches.
-func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline, quotes bool, find *EditorFind) core.Node {
+// EditorSurface renders the active tab with its viewer. With edits, a source and a document can be changed, and text selected in a source or a Markdown document can go to the composer; the phone's app only reads files. outline is that of a Markdown document, which stands beside it unless the page is a phone's. With find, the source shows its matches.
+func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline, edits bool, find *EditorFind) core.Node {
 	colors := ui.ColorsOf(cx)
 	fill := core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
 	view := core.NewMemo(cx, func() string { return activeView(app) })
@@ -143,22 +165,39 @@ func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline
 		case viewModel:
 			return editorModel(cx, app)
 		case viewOffice:
-			return editorOffice(cx, app)
+			return editorOffice(cx, app, false, edits)
+		case viewDocument:
+			return editorOffice(cx, app, true, edits)
 		case viewTable:
 			return editorTable(cx, app)
 		case viewMedia:
-			return editorMedia(cx, app)
+			return editorMedia(cx, app, !edits)
 		case viewMarkdown:
 			var selected func(core.TextSelection)
-			var quote core.Node = core.Group{}
-			if quotes {
+			var quote, bar core.Node = core.Group{}, nil
+			drawBar := QuoteBar.Use(cx)
+			if edits || drawBar != nil {
 				selection := core.NewSignalFunc(cx, core.TextSelection{}, nil)
 				selected = selection.Set
 				cx.Effect(func() {
 					app.OpenFilePath.Get()
 					selection.Set(core.TextSelection{})
 				})
-				quote = quoteSelectionButton(cx, selection, func(text string) { app.QuoteOpenFile(text, 0) })
+				if edits {
+					quote = quoteSelectionButton(cx, selection, func(text string) { app.QuoteOpenFile(text, 0) })
+				} else {
+					text := func() string { s := selection.Get(); return cmp.Or(s.Markdown, s.Text) }
+					bar = drawBar(func() bool { return strings.TrimSpace(text()) != "" }, func() {
+						app.QuoteOpenFile(core.Untracked(cx, text), 0)
+						selection.Set(core.TextSelection{})
+					})
+				}
+			}
+			over := func(document core.Node) core.Node {
+				if bar == nil {
+					return document
+				}
+				return core.View{Style: fill, Children: []core.Node{document, bar}}
 			}
 			// Another document starts at its first section.
 			cx.Effect(func() {
@@ -201,9 +240,9 @@ func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline
 				},
 			}
 			if outline.Separate {
-				return document
+				return over(document)
 			}
-			return outline.beside(cx, document)
+			return over(outline.beside(cx, document))
 		case viewHTML:
 			return core.Show{
 				When: func() bool { return cx.Env().HasWebView() },
@@ -234,7 +273,7 @@ func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline
 			return notice(cx, "editor-binary-notice", lucide.FileX, func() string { return locales.EditorBinaryFile(cx) })
 		default:
 			// Each file has an editor of its own: undo in one would take back what was typed in another.
-			return sourceEditor(cx, app, file.Get(), fill, quotes, find)
+			return sourceEditor(cx, app, file.Get(), fill, edits, find)
 		}
 	})
 }

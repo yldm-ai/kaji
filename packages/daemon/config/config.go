@@ -116,6 +116,7 @@ func DefaultConfig() protocol.DaemonConfig {
 		SwarmMaxMinutes:      protocol.DefaultSwarmMaxMinutes,
 		AutoUpdate:           protocol.AutoUpdateConfig{Enabled: true},
 		GC:                   protocol.DefaultGCConfig(),
+		AutoArchiveMerge:     true,
 		Schedules: protocol.SchedulesConfig{
 			MaxConcurrentRuns: protocol.DefaultScheduleMaxConcurrentRuns,
 			StallMinutes:      protocol.DefaultScheduleStallMinutes,
@@ -134,6 +135,9 @@ func Open(homeDir string) (*Manager, error) {
 	}
 	if err := os.MkdirAll(resolved, 0o700); err != nil {
 		return nil, fmt.Errorf("create home dir: %w", err)
+	}
+	if err := recoverSwap(resolved); err != nil {
+		return nil, err
 	}
 	m := &Manager{
 		homeDir: resolved,
@@ -193,7 +197,7 @@ func (m *Manager) UpdateConfig(fn func(*protocol.DaemonConfig)) (protocol.Daemon
 	next.PasswordHash = m.savedPasswordHashLocked()
 	fn(&next)
 	// The group layout marker is daemon-owned; a client replacing the whole config never carries it.
-	next.KajiToolGroupsVersion = m.config.KajiToolGroupsVersion
+	next.KajiToolGroupsVersion, next.MergedCleanupVersion = m.config.KajiToolGroupsVersion, m.config.MergedCleanupVersion
 	if next.ListenAddr == "" {
 		next.ListenAddr = "127.0.0.1:6767"
 	}
@@ -359,6 +363,7 @@ func (m *Manager) loadOrInitConfig() error {
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		m.config.KajiToolGroupsVersion = protocol.KajiToolGroupsLayoutVersion
+		protocol.MigrateMergedCleanup(&m.config)
 		return m.saveConfigLocked(m.config)
 	}
 	if err != nil {
@@ -418,7 +423,8 @@ func (m *Manager) loadOrInitConfig() error {
 	m.agentRef = ref
 	m.configSig = statFile(path)
 	m.renamed = renamed
-	if (protocol.MigrateKajiToolGroups(&cfg) || ref == "" && (len(cfg.Providers) != 0 || len(cfg.CustomACP) != 0)) && !renamed {
+	groups, merged := protocol.MigrateKajiToolGroups(&cfg), protocol.MigrateMergedCleanup(&cfg)
+	if (groups || merged || ref == "" && (len(cfg.Providers) != 0 || len(cfg.CustomACP) != 0)) && !renamed {
 		if err := m.saveConfigLocked(cfg); err != nil {
 			return fmt.Errorf("migrate %s: %w", path, err)
 		}
@@ -553,6 +559,9 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if _, err := cfg.ArchiveFinishedDelay(); err != nil {
 		return err
 	}
+	if _, err := cfg.ApprovesLowRisk(); err != nil {
+		return err
+	}
 	if err := cfg.ControlCenter.Validate(); err != nil {
 		return err
 	}
@@ -560,6 +569,9 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 		return err
 	}
 	if err := cfg.CloudPool.Validate(); err != nil {
+		return err
+	}
+	if _, err := cfg.NodeCredentials.Resolve(); err != nil {
 		return err
 	}
 	if err := cfg.Rollout.Validate(); err != nil {

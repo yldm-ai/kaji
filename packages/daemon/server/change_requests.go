@@ -244,6 +244,15 @@ func (rt *changeRequestRuntime) pollWorkspace(ctx context.Context, id string) er
 	if err != nil {
 		return err
 	}
+	if pr != nil && ws.AutoArchivedPRURL == pr.URL && (pr.State == "open" || pr.State == "draft") {
+		// The user brought the workspace back before the merge, which is still to come.
+		if _, _, err := rt.d.store.UpdateWorkspace(id, func(cur *protocol.Workspace) bool {
+			cur.AutoArchivedPRURL = ""
+			return true
+		}); err != nil {
+			return err
+		}
+	}
 	fp := prFingerprint(pr)
 	rt.mu.Lock()
 	prev, seen := rt.lastPR[id]

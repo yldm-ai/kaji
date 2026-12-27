@@ -197,6 +197,47 @@ func TestPruneVersionsOfABusyDay(t *testing.T) {
 	}
 }
 
+// A rollout every quarter of an hour once left four builds within their first hour beside the two that are needed.
+func TestPruneVersionsOlderThanTheSelectedOne(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	store := Store{Root: filepath.Join(home, "daemon-builds")}
+	install := func(id string, age time.Duration) string {
+		t.Helper()
+		bin := Binary(store.Release(id), "kaji-cli")
+		if err := os.MkdirAll(filepath.Dir(bin), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(bin, []byte("cli"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(-age)
+		for _, path := range []string{bin, filepath.Dir(bin)} {
+			if err := os.Chtimes(path, at, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return bin
+	}
+	unused := []string{filepath.Dir(install("a", 55*time.Minute)), filepath.Dir(install("b", 40*time.Minute))}
+	previous, swapping, current := install("c", 25*time.Minute), install("d", 9*time.Minute), install("e", 8*time.Minute)
+	coming, newest := install("f", 7*time.Minute), install("g", 6*time.Minute)
+	if err := SaveDaemonSelection(home, DaemonSelection{Current: DaemonTarget{Binary: current}, Previous: DaemonTarget{Binary: previous}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, dryRun := range []bool{true, false} {
+		removed, err := prunedDirs(home, dryRun)
+		if err != nil || !slices.Equal(removed, unused) {
+			t.Fatalf("dry run %v: removed %v, %v; want %v", dryRun, removed, err, unused)
+		}
+	}
+	for _, path := range []string{previous, swapping, current, coming, newest} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("a version that may be needed is gone: %v", err)
+		}
+	}
+}
+
 // A daemon that was not started from its store has no selection, which must not cost it every version.
 func TestPruneVersionsWithoutASelection(t *testing.T) {
 	home := t.TempDir()

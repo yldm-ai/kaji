@@ -117,6 +117,64 @@ type ControlNeed struct {
 	AgeSeconds int64 `json:"ageSeconds"`
 	// RequestID is the permission request or the question to answer. Without one the session told of the need itself, and a message to it is the answer.
 	RequestID string `json:"requestId,omitempty"`
+	// Request is all of what is asked for, and Commands are how to answer it. Only events have them.
+	Request  *ControlRequest  `json:"request,omitempty"`
+	Commands *ControlCommands `json:"commands,omitempty"`
+}
+
+// ControlRequest is a permission request, a form of questions or a plan as the session made it, so that it can be decided without a look at the session. Known secrets are masked.
+type ControlRequest struct {
+	// Tool is the tool that asks, and Command, File and Input are what it was called with. Input leaves out what Command says already.
+	Tool        string         `json:"tool,omitempty"`
+	Description string         `json:"description,omitempty"`
+	Command     string         `json:"command,omitempty"`
+	File        string         `json:"file,omitempty"`
+	Input       map[string]any `json:"input,omitempty"`
+	// Directory is where the session works.
+	Directory string `json:"directory,omitempty"`
+	// Reason is why the auto mode did not decide it.
+	Reason    string                `json:"reason,omitempty"`
+	Questions []SessionQuestionItem `json:"questions,omitempty"`
+	Plan      string                `json:"plan,omitempty"`
+	// Shortened says that a part was too long and is cut or left out.
+	Shortened bool `json:"shortened,omitempty"`
+}
+
+// ControlCommands are command lines for the computer whose webhook sent the event.
+type ControlCommands struct {
+	Approve string `json:"approve,omitempty"`
+	Deny    string `json:"deny,omitempty"`
+	// Answer ends with ANSWER, which stands for the answer.
+	Answer string `json:"answer,omitempty"`
+}
+
+// BriefNeeds returns needs without what only events have.
+func BriefNeeds(needs []ControlNeed) []ControlNeed {
+	out := slices.Clone(needs)
+	for i := range out {
+		out[i].Request, out[i].Commands = nil, nil
+	}
+	return out
+}
+
+// WithCommands returns needs of a session with the commands that answer them. on is the --on argument for its host with a leading space, empty for the computer itself.
+func WithCommands(needs []ControlNeed, sessionID, on string) []ControlNeed {
+	out := slices.Clone(needs)
+	for i, n := range out {
+		r := n.Request
+		switch {
+		case n.RequestID == "":
+			out[i].Commands = &ControlCommands{Answer: "kaji send " + sessionID + on + " --no-wait ANSWER"}
+		case r != nil && r.Plan != "":
+			out[i].Commands = &ControlCommands{Approve: "kaji question approve " + sessionID + on + " --question " + n.RequestID, Deny: "kaji question decline " + sessionID + on + " --question " + n.RequestID}
+		case r != nil && len(r.Questions) > 0:
+			answers := strings.TrimSpace(strings.Repeat("ANSWER ", len(r.Questions)))
+			out[i].Commands = &ControlCommands{Answer: "kaji question answer " + sessionID + on + " --question " + n.RequestID + " " + answers, Deny: "kaji question decline " + sessionID + on + " --question " + n.RequestID}
+		case n.Kind == NeedApproval && (r == nil || r.Tool != ""):
+			out[i].Commands = &ControlCommands{Approve: "kaji permit allow " + sessionID + " " + n.RequestID + on, Deny: "kaji permit deny " + sessionID + " " + n.RequestID + on}
+		}
+	}
+	return out
 }
 
 // ControlSessionPullRequest is a change request of a session as it was last read.
@@ -132,8 +190,10 @@ type ControlSessionPullRequest struct {
 	FailedChecks []string `json:"failedChecks,omitempty"`
 	Review       string   `json:"review,omitempty"`
 	// Conflict says that it cannot be merged into its base branch as it is.
-	Conflict  bool       `json:"conflict,omitempty"`
-	CheckedAt *time.Time `json:"checkedAt,omitempty"`
+	Conflict bool `json:"conflict,omitempty"`
+	// BehindBase says that its base branch has commits that it does not have.
+	BehindBase bool       `json:"behindBase,omitempty"`
+	CheckedAt  *time.Time `json:"checkedAt,omitempty"`
 }
 
 // ControlSessionGit compares the session's directory with the base branch.
@@ -265,6 +325,9 @@ func (r *ControlSessionReport) summarize(now time.Time) string {
 		}
 		if p.State == "open" && p.Conflict {
 			s += ", conflicts with its base branch"
+		}
+		if p.State == "open" && p.BehindBase {
+			s += ", is behind its base branch"
 		}
 		out = append(out, s+".")
 	}

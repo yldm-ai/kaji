@@ -21,21 +21,26 @@ const (
 	HookSessionProgress = "session.progress" // the session reported its progress, or its to-do list changed
 	HookHostPressure    = "host.pressure"    // the machine ran short of CPU, memory or disk, the shortage changed, or it ended
 	HookHostGC          = "host.gc"          // garbage collection freed disk space
+	HookWorktreeCleanup = "worktree.cleanup" // the worktree of a merged pull request was removed, or stays and why
 
-	HookPROpened          = "pr.opened"           // a pull request was opened, or opened again
-	HookPRMerged          = "pr.merged"           // a pull request was merged, or a merge request of another forge that a session opened
-	HookPRClosed          = "pr.closed"           // a pull request was closed without being merged
-	HookPRReviewRequested = "pr.review_requested" // somebody was asked for a review
-	HookPRChecksFailed    = "pr.checks_failed"    // checks failed on the newest commit of an open pull request
-	HookPRChecksPassed    = "pr.checks_passed"    // all checks of the newest commit of an open pull request ended, and none failed
-	HookPRConflict        = "pr.conflict"         // an open pull request can no longer be merged without solving conflicts
+	HookPROpened          = "pr.opened"            // a pull request was opened, or opened again
+	HookPRMerged          = "pr.merged"            // a pull request was merged, or a merge request of another forge that a session opened
+	HookPRClosed          = "pr.closed"            // a pull request was closed without being merged
+	HookPRReviewRequested = "pr.review_requested"  // somebody was asked for a review
+	HookPRChecksFailed    = "pr.checks_failed"     // checks failed on the newest commit of an open pull request
+	HookPRChecksPassed    = "pr.checks_passed"     // all checks of the newest commit of an open pull request ended, and none failed
+	HookPRConflict        = "pr.conflict"          // an open pull request can no longer be merged without solving conflicts
+	HookPRConflictSolved  = "pr.conflict_resolved" // it can be merged again
+	HookPRReady           = "pr.ready_for_review"  // a draft became ready for review
+	HookPRReviewComment   = "pr.review_comment"    // somebody reviewed or commented on the code of an open pull request
+	HookPRBehind          = "pr.behind"            // the base branch got commits that an open pull request does not have
 )
 
 // PullRequestEventTypes lists the events of the watched GitHub repositories (PullRequestEventsConfig).
-var PullRequestEventTypes = []string{HookPROpened, HookPRMerged, HookPRClosed, HookPRReviewRequested, HookPRChecksFailed, HookPRChecksPassed, HookPRConflict}
+var PullRequestEventTypes = []string{HookPROpened, HookPRMerged, HookPRClosed, HookPRReviewRequested, HookPRChecksFailed, HookPRChecksPassed, HookPRConflict, HookPRConflictSolved, HookPRReady, HookPRReviewComment, HookPRBehind}
 
 // EventWebhookTypes lists every event type of the outbound webhook.
-var EventWebhookTypes = slices.Concat([]string{HookSessionCreated, HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookSessionPhase, HookSessionProgress, HookSessionPermission, HookSessionArchived, HookHostPressure, HookHostGC}, PullRequestEventTypes, RolloutEventTypes, FleetEventTypes)
+var EventWebhookTypes = slices.Concat([]string{HookSessionCreated, HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookSessionPhase, HookSessionProgress, HookSessionPermission, HookSessionAnswered, HookSessionPromptCut, HookSessionArchived, HookHostPressure, HookHostGC, HookWorktreeCleanup}, PullRequestEventTypes, RolloutEventTypes, FleetEventTypes)
 
 // Session states of session.state events. Unlike the state buckets of the sidebar they do not depend on what the user has read.
 const (
@@ -212,8 +217,11 @@ type HookEvent struct {
 	ServerID string `json:"serverId"`
 	// HostName is that daemon's name. Only the control center sets it.
 	HostName string `json:"hostName,omitempty"`
-	// Sequence counts the events the sending daemon sent since it started; a gap means that events were lost, and a lower number that the daemon restarted.
-	Sequence int64 `json:"sequence"`
+	// Stream names the run of numbers that Sequence and HostSequence belong to. It outlives restarts of the sending daemon and is another one only when that lost its numbers, which then start at 1 again. A sample of `kaji control test` has none and no numbers.
+	Stream string `json:"stream,omitempty"`
+	// Sequence counts the events of the stream, and HostSequence those of it that are about ServerID. A gap means that events were lost, or could have been because the sending daemon was killed.
+	Sequence     int64 `json:"sequence"`
+	HostSequence int64 `json:"hostSequence,omitempty"`
 	// Summary says the event in one plain line.
 	Summary string `json:"summary"`
 	// Session is set on every session event, and on the event of a pull request when the session it belongs to is known.
@@ -227,18 +235,26 @@ type HookEvent struct {
 	PreviousState string `json:"previousState,omitempty"`
 	// NeedsInputSince is when the oldest open request was made. It is set with the state needs_input.
 	NeedsInputSince *time.Time `json:"needsInputSince,omitempty"`
-	// Needs is what the session waits for, with the age of each. It is set with the state needs_input, on session.question and session.stuck, and on session.permission_requested, which has that request alone.
+	// Needs is what the session waits for, with the age of each. It is set with the state needs_input, on session.question and session.stuck, on session.permission_requested, which has that request alone, and on session.auto_answered, which has what was answered.
 	Needs []ControlNeed `json:"needs,omitempty"`
+	// Answer is what the session was told, on session.auto_answered.
+	Answer string `json:"answer,omitempty"`
 	// PreviousPhase is the phase before the one in Progress, on session.phase.
 	PreviousPhase string `json:"previousPhase,omitempty"`
 	// Progress is what the session last said about its work. It is set with State when the session said anything.
 	Progress *SessionProgress `json:"progress,omitempty"`
+	// Result is set with the state done, when the session said anything.
+	Result *HookResult `json:"result,omitempty"`
 	// Stuck says why a session is stuck. It is set on session.stuck.
 	Stuck *ControlStuck `json:"stuck,omitempty"`
+	// Cut is set on session.prompt_cut.
+	Cut *HookPromptCut `json:"cut,omitempty"`
 	// Host is set on host.pressure.
 	Host *HookHost `json:"host,omitempty"`
 	// GC is set on host.gc.
 	GC *GCSummary `json:"gc,omitempty"`
+	// Cleanup is set on worktree.cleanup.
+	Cleanup *HookCleanup `json:"cleanup,omitempty"`
 	// PullRequest is set on the pr events.
 	PullRequest *HookPullRequest `json:"pullRequest,omitempty"`
 	// Rollout is set on the rollout events and on release.published.
@@ -260,6 +276,23 @@ type HookEvent struct {
 	Digest *ControlDigest `json:"digest,omitempty"`
 }
 
+// HookCleanup is what became of the worktree of a merged pull request.
+type HookCleanup struct {
+	WorkspaceID string `json:"workspaceId"`
+	Title       string `json:"title,omitempty"`
+	Path        string `json:"path"`
+	Branch      string `json:"branch,omitempty"`
+	// PullRequest is the URL of the pull request.
+	PullRequest string `json:"pullRequest,omitempty"`
+	// Outcome is removed, kept or failed. Keep is the cause of kept, and Why says it, or the error, in plain words.
+	Outcome WorkspaceCleanupOutcome   `json:"outcome"`
+	Keep    WorkspaceCleanupKeepCause `json:"keep,omitempty"`
+	Why     string                    `json:"why,omitempty"`
+	// BranchKept is set when the branch stays although the worktree is gone.
+	BranchKept string `json:"branchKept,omitempty"`
+	FreedBytes int64  `json:"freedBytes,omitempty"`
+}
+
 // HookBudget is what the cloud nodes of a provider cost, in US dollars.
 type HookBudget struct {
 	SpentUSD  float64 `json:"spentUsd"`
@@ -267,15 +300,25 @@ type HookBudget struct {
 	DailyUSD  float64 `json:"dailyUsd"`
 }
 
-// HookSession identifies the session of an event. It carries no conversation text; what a session writes about its own work is in HookEvent.Progress.
+// HookResult is what came out of a session that is done.
+type HookResult struct {
+	// Summary is what the session reported when it was done, or else the beginning of its last reply.
+	Summary string `json:"summary,omitempty"`
+	// PullRequests are the URLs of the change requests that the session opened or reported.
+	PullRequests []string `json:"pullRequests,omitempty"`
+}
+
+// HookSession identifies the session of an event. It carries no conversation text; what a session writes about its own work is in HookEvent.Progress and HookEvent.Result.
 type HookSession struct {
 	ID          string `json:"id"`
 	Title       string `json:"title,omitempty"`
 	WorkspaceID string `json:"workspaceId,omitempty"`
 	// ParentSessionID is the session that started this one as its worker.
 	ParentSessionID string `json:"parentSessionId,omitempty"`
-	Provider        string `json:"provider"`
-	Model           string `json:"model,omitempty"`
+	// Dispatched says that the session was given its work by another session, a script, a board, a schedule or a control center (SessionDispatched).
+	Dispatched bool   `json:"dispatched,omitempty"`
+	Provider   string `json:"provider"`
+	Model      string `json:"model,omitempty"`
 	// Repository is the GitHub repository of the session's project as owner/name, and Branch what is checked out in its workspace.
 	Repository string `json:"repository,omitempty"`
 	Branch     string `json:"branch,omitempty"`
@@ -311,7 +354,28 @@ type HookHost struct {
 	// Pressure says what the machine is short of; nil at level none.
 	Pressure *HostPressure `json:"pressure,omitempty"`
 	Machine  MachineStatus `json:"machine"`
+	// DiskUse is what takes the most space on the disk that is short, of what Kaji knows: workspaces, build caches and its own home, the largest first. Empty while the disk is not short.
+	DiskUse []HookDiskUse `json:"diskUse,omitempty"`
 }
+
+// HookDiskUse is a directory that takes a lot of space.
+type HookDiskUse struct {
+	// Kind is DiskUseWorkspace, DiskUseCache or DiskUseHome.
+	Kind  string `json:"kind"`
+	Path  string `json:"path"`
+	Bytes int64  `json:"bytes"`
+	// Partial says that the time was up before all of it was counted, so it is larger.
+	Partial     bool   `json:"partial,omitempty"`
+	WorkspaceID string `json:"workspaceId,omitempty"`
+	Title       string `json:"title,omitempty"`
+}
+
+// Kinds of HookDiskUse.
+const (
+	DiskUseWorkspace = "workspace" // the directory of a workspace
+	DiskUseCache     = "cache"     // a build cache
+	DiskUseHome      = "home"      // the Kaji home, with its daemon builds and rollouts
+)
 
 // HookRolloutNode says how a rollout went on one node.
 type HookRolloutNode struct {

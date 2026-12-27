@@ -822,6 +822,8 @@ projectsName:
   message: 名前
 projectsWorktreeSetup:
   message: Worktree セットアップコマンド
+projectsUseSetup:
+  message: このコマンドを使う
 projectsSharedPaths:
   message: 共有ディレクトリ
 projectsCleanup:
@@ -930,6 +932,10 @@ terminalCursorUnderline:
   message: "下線"
 terminalCursorBlink:
   message: "カーソルを点滅"
+terminalContrast:
+  message: "最小コントラスト"
+terminalContrastOff:
+  message: "プログラムのまま"
 terminalImport:
   message: "ほかのターミナルから読み込む"
 terminalImportDetail:
@@ -1516,6 +1522,10 @@ rewindDoneFiles:
   message: "ファイルを巻き戻しました"
 rewindDoneBoth:
   message: "会話とファイルを巻き戻しました"
+rewindUndoFiles:
+  message: "ファイルを元に戻す"
+rewindFilesUndone:
+  message: "ファイルを巻き戻し前に戻しました"
 subagentsTitle:
   message: サブエージェント
 modelBrowserTitle:
@@ -1558,8 +1568,14 @@ voiceStateListening:
   message: 聞き取り中…
 voiceListeningToast:
   message: "聞き取り中…マイクに向かって話してください"
+speechRefused:
+  message: "Kajiにはマイクまたは音声認識の使用が許可されていません。"
+speechNotHeard:
+  message: "何も聞き取れませんでした。"
+speechFailed:
+  message: "音声認識が止まりました。もう一度お試しください。"
 voiceDictationFallback:
-  message: "音声入力をオンにしましたが、この環境ではネイティブの音声認識を使えません"
+  message: "このデバイスでは音声認識を開始できません。「設定 > 音声」で「サーバー（Whisper）」を選ぶか、文字起こしの接続先を設定してください。"
 voiceAudioInvalid:
   message: "受信した音声データが無効です: {error}"
 voicePlaybackFailed:
@@ -1830,6 +1846,10 @@ explorerAttachChat:
   message: チャットに添付
 explorerCopyPath:
   message: 相対パスをコピー
+explorerCopyFullPath:
+  message: 絶対パスをコピー
+explorerCollapseFolders:
+  message: すべてのフォルダを折りたたむ
 explorerRename:
   message: 名前を変更…
 explorerRevealFinder:
@@ -1852,6 +1872,8 @@ chatFilesAttached:
   message: "{count, plural, other {# 件のファイルを添付しました}}"
 chatDropFilesHint:
   message: 画像やソースファイルがアクティブなセッションに添付されます
+studioLaunchFailed:
+  message: "Kaji Studio を開けません。インストールされているか確認してください。"
 navStudio:
   message: "CEO スタジオ"
 studioEndShift:
@@ -2541,16 +2563,22 @@ cleanupKeepSessionRunning:
   message: セッションが実行中
 cleanupKeepTerminalRunning:
   message: ターミナルでコマンドを実行中
+cleanupKeepProcessRunning:
+  message: フォルダーでプログラムが実行中
 cleanupKeepSetupRunning:
   message: セットアップを実行中
 cleanupKeepScheduleRunning:
   message: スケジュール実行中
+cleanupKeepPlanned:
+  message: ここで予定されている作業があります
 cleanupKeepSharedWorktree:
   message: 別のワークスペースがこのフォルダを使用中
 cleanupKeepOpenPR:
   message: プルリクエストがオープン
 cleanupKeepUnpushed:
   message: 未プッシュのコミットあり
+cleanupKeepUnmerged:
+  message: マージされていないコミットあり
 cleanupKeepLocalFiles:
   message: メインのチェックアウトにないローカルファイルあり
 cleanupKeepNestedRepository:
@@ -2719,6 +2747,10 @@ sidebarManageLabels:
   message: "ラベルを管理…"
 sidebarNested:
   message: "子ワークスペースを入れ子にする"
+sidebarCollapseProjects:
+  message: "すべてのプロジェクトを折りたたむ"
+sidebarExpandProjects:
+  message: "すべてのプロジェクトを展開"
 sidebarProjectHint:
   message: "プロジェクト別に表示しますか？"
 sidebarStatusApproval:
@@ -5621,6 +5653,8 @@ loopNoAttachments:
   message: "/loop には添付ファイルを付けられません"
 schedulesUntil:
   message: "終了条件"
+homeStartInPlace:
+  message: "ワークツリーなしで開始"
 goalCommandUsage:
   message: "/goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します"
 usageDurationDaysHours:
@@ -6027,6 +6061,12 @@ composerSessionLinkCopied:
 
 composerCopySessionLink:
   message: セッションのリンクをコピー
+
+sessionIdCopied:
+  message: セッションIDをコピーしました
+
+sessionIdCopy:
+  message: "セッションID {id} をコピー"
 
 composerSessionRefArchived:
   message: アーカイブ済み
@@ -6688,8 +6728,28 @@ remoteDesktopScroll:
   message: "スクロール"
 remoteDesktopDrag:
   message: "ドラッグ"
+remoteDesktopModeTrackpad:
+  message: "トラックパッドモード：指でポインタを動かし、タップでその位置をクリックします"
+remoteDesktopTrackpad:
+  message: "トラックパッド"
 remoteDesktopOptions:
   message: "画面のオプション"
+remoteDesktopClipTake:
+  message: "{host}からコピー"
+remoteDesktopClipGive:
+  message: "このクリップボードを{host}に送る"
+remoteDesktopClipTaken:
+  message: "コピーしました"
+remoteDesktopClipGiven:
+  message: "{host}のクリップボードに入れました。向こうでペーストしてください。"
+remoteDesktopClipEmpty:
+  message: "このクリップボードにはテキストも画像もありません"
+remoteDesktopFull:
+  message: "全画面"
+remoteDesktopFullLeave:
+  message: "全画面を終了"
+remoteDesktopSaving:
+  message: "データ通信量を減らす"
 remoteDesktopSound:
   message: "サウンド"
 remoteDesktopSharp:
@@ -6726,6 +6786,8 @@ remoteDesktopDismiss:
   message: "閉じる"
 remoteDesktopConnecting:
   message: "接続中…"
+remoteDesktopReconnecting:
+  message: "再接続中…"
 remoteDesktopLocked:
   message: "{host}はロックされています"
 remoteDesktopUnlockHint:
@@ -9095,12 +9157,8 @@ phThreadScope:
   message: "表示する変更"
 phThreadFiles:
   message: "{count}ファイル"
-phThreadDeleteAsk:
-  message: "{name} を削除しますか？"
 phThreadDiscardAsk:
   message: "{name} の変更を破棄しますか？"
-phThreadNoTerminal:
-  message: "ターミナルはありません"
 # Phone, Compose, Team, orders and a contact's page (phWork*)
 phWorkWhat:
   message: "何をしますか？"
@@ -9180,6 +9238,8 @@ phWorkFailedAt:
   message: "{work} が失敗"
 phWorkUnpushed:
   message: "未プッシュ"
+phWorkUnmerged:
+  message: "未マージ"
 phWorkUncommitted:
   message: "未コミット"
 phWorkModel:
@@ -9431,6 +9491,20 @@ settingsPlacementTaintsDetail:
   message: "これらをすべて許容する自動タスクだけがここで開始されます。カンマで区切ります。"
 settingsPlacementDefault:
   message: "既定"
+editorViewEdit:
+  message: "編集"
+documentFitWidth:
+  message: "幅に合わせる"
+documentPageFailed:
+  message: "このページは表示できません。"
+documentNeedsPassword:
+  message: "この文書を開くにはパスワードが必要です。"
+documentWrongPassword:
+  message: "パスワードが違います。もう一度お試しください。"
+documentDamaged:
+  message: "この文書は破損しています。"
+documentTooLarge:
+  message: "この文書は大きすぎて表示できません。"
 officeLoading:
   message: "文書を開いています…"
 officeProtected:
@@ -9584,6 +9658,10 @@ explorerMoveTo:
   message: "{folder} へ移動"
 explorerMoveToTop:
   message: "最上位へ移動"
+explorerAddFolder:
+  message: "ワークスペースにフォルダを追加"
+explorerRemoveFolder:
+  message: "ワークスペースから外す"
 explorerAddPreparing:
   message: "ファイルを準備しています…"
 explorerAddProgress:
@@ -9632,3 +9710,21 @@ cloudflareNotForgotten:
   message: "キーチェーンからトークンを削除できませんでした：{reason}"
 cloudflareNotRead:
   message: "キーチェーンを読み取れません：{reason}"
+callStart:
+  message: "通話"
+callPanel:
+  message: "{name} との通話"
+callConnecting:
+  message: "接続中…"
+callHangUp:
+  message: "通話を終了"
+callSpeakerOff:
+  message: "スピーカーをオフ"
+callSpeakerOn:
+  message: "スピーカーをオン"
+callMicOff:
+  message: "マイクをミュート"
+callMicOn:
+  message: "マイクのミュートを解除"
+callHasMicrophone:
+  message: "音声通話がマイクを使用中です"

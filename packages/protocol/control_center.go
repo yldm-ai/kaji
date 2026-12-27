@@ -85,6 +85,8 @@ type ControlCenterConfig struct {
 	DigestUnchanged bool `yaml:"digest_unchanged,omitempty"`
 	// NeedsInputAfter is how long a session waits for an answer before session.stuck is sent; empty means DefaultControlNeedsInputAfter and off or 0 sends none.
 	NeedsInputAfter string `yaml:"needs_input_after,omitempty"`
+	// AutoAnswer is on or off, and empty means on: sessions that were given their work and only ask whether to push, to open a pull request or to go on are told to, and session.auto_answered says so.
+	AutoAnswer string `yaml:"auto_answer,omitempty"`
 	// NoProgressAfter is how long an unfinished session may go without a progress update before session.stuck is sent; empty means DefaultControlNoProgressAfter and off or 0 sends none.
 	NoProgressAfter string `yaml:"no_progress_after,omitempty"`
 	// PressureLevel is the least level host.pressure is sent for, warning or severe; empty means severe.
@@ -105,6 +107,31 @@ func (c ControlCenterConfig) Digest() (time.Duration, error) {
 // StuckAfter is how long a session may wait for an answer before session.stuck, 0 for no such event.
 func (c ControlCenterConfig) StuckAfter() (time.Duration, error) {
 	return controlSwitch("needs_input_after", c.NeedsInputAfter, DefaultControlNeedsInputAfter, MinControlNeedsInputAfter)
+}
+
+// AnswersRoutine reports whether the center answers routine asks.
+func (c ControlCenterConfig) AnswersRoutine() bool {
+	on, err := c.autoAnswer()
+	return c.Enabled && on && err == nil
+}
+
+func (c ControlCenterConfig) autoAnswer() (bool, error) {
+	return onUnlessOff("control_center.auto_answer", c.AutoAnswer)
+}
+
+// ApprovesLowRisk reports whether sessions that were given their work get low-risk requests approved.
+func (c DaemonConfig) ApprovesLowRisk() (bool, error) {
+	return onUnlessOff("auto_approve", c.AutoApprove)
+}
+
+func onUnlessOff(name, value string) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", "on", "true":
+		return true, nil
+	case "off", "false":
+		return false, nil
+	}
+	return false, errors.New(name + " must be on or off")
 }
 
 // ProgressAfter is how long an unfinished session may go without a progress update before session.stuck, 0 for no such event.
@@ -188,6 +215,9 @@ func (c ControlCenterConfig) Validate() error {
 	if c.PressureLevel != "" && c.PressureLevel != PressureWarning && c.PressureLevel != PressureSevere {
 		return fmt.Errorf("control_center.pressure_level must be %s or %s", PressureWarning, PressureSevere)
 	}
+	if _, err := c.autoAnswer(); err != nil {
+		return err
+	}
 	for _, read := range []func() (time.Duration, error){c.Digest, c.StuckAfter, c.ProgressAfter, c.PressureSustain, c.OfflineGrace} {
 		if _, err := read(); err != nil {
 			return err
@@ -203,6 +233,14 @@ type ControlEvent struct {
 	Event    HookEvent `json:"event"`
 }
 
+// HookPromptCut is a prompt that the end of the daemon cut off and that nothing goes on with by itself.
+type HookPromptCut struct {
+	// At is when the daemon started again.
+	At time.Time `json:"at"`
+	// Queued is how many prompts wait behind it.
+	Queued int `json:"queued"`
+}
+
 // ControlSession is a session with its state: one of the HookState constants.
 type ControlSession struct {
 	HookSession
@@ -210,8 +248,12 @@ type ControlSession struct {
 	// NeedsInputSince is when the oldest open request was made, in the state needs_input.
 	NeedsInputSince *time.Time `json:"needsInputSince,omitempty"`
 	// Requests are the open permission requests and questions.
-	Requests []ControlNeed    `json:"requests,omitempty"`
+	Requests []ControlNeed `json:"requests,omitempty"`
+	// Cut says that the last restart of its daemon cut its prompt off.
+	Cut      *HookPromptCut   `json:"cut,omitempty"`
 	Progress *SessionProgress `json:"progress,omitempty"`
+	// Result is what came out of the session, in the state done.
+	Result *HookResult `json:"result,omitempty"`
 	// ProgressAt is the last sign of progress: a report, a change of the to-do list or of the state, or the start of a turn. A daemon too old to say leaves it out.
 	ProgressAt *time.Time `json:"progressAt,omitempty"`
 }
@@ -325,6 +367,8 @@ type ControlStatus struct {
 	NextDigest *time.Time    `json:"nextDigest,omitempty"`
 	Hosts      []ControlHost `json:"hosts"`
 	Tasks      []ControlTask `json:"tasks"`
+	// TaskLedger sums up the task ledger, which also has the tasks that nobody registered; nil when it could not be read, and from an older version.
+	TaskLedger *ControlLedger `json:"taskLedger,omitempty"`
 	// NeedsInput lists the sessions that wait for an answer, registered as a task or not, the longest wait first.
 	NeedsInput []ControlNeedsInput `json:"needsInput"`
 	// Repositories are the GitHub repositories whose pull requests are watched.
@@ -337,9 +381,11 @@ type ControlStatus struct {
 
 // ControlDigest sums up the tasks and the hosts.
 type ControlDigest struct {
-	// Tasks are the registered tasks whose session is not archived.
-	Tasks []ControlTask       `json:"tasks"`
-	Hosts []ControlDigestHost `json:"hosts"`
+	// Tasks are the registered tasks whose session is not archived. TaskLedger has every task, registered or not.
+	Tasks []ControlTask `json:"tasks"`
+	// TaskLedger sums up the task ledger; nil when it could not be read, and from an older version.
+	TaskLedger *ControlLedger      `json:"taskLedger,omitempty"`
+	Hosts      []ControlDigestHost `json:"hosts"`
 	// NeedsInput lists the sessions that wait for an answer, registered as a task or not, the longest wait first.
 	NeedsInput []ControlNeedsInput `json:"needsInput"`
 	// Sessions has the sessions in the same shape as control.sessions.response, apart from those that finished more than a day ago, which FinishedEarlier counts.
@@ -349,6 +395,30 @@ type ControlDigest struct {
 	PullRequests []ControlPullRequestEvent `json:"pullRequests,omitempty"`
 	// Rollout is the newest version on its way to the hosts, and where it is live by now.
 	Rollout *HookRollout `json:"rollout,omitempty"`
+}
+
+// ControlLedger sums up the task ledger, the same records that task.list.response has.
+type ControlLedger struct {
+	// Tasks are the tasks that have not ended, and after them those that ended within the last day, each the last changed first and at most MaxControlLedgerTasks together. They come without prompts, paths, notes and the texts of questions and failures.
+	Tasks []TaskRecord `json:"tasks"`
+	// Counts has the number of all tasks in the ledger by status, and Total their sum.
+	Counts map[string]int `json:"counts"`
+	Total  int            `json:"total"`
+	// Hosts says how current the records of each connected host are.
+	Hosts []TaskHost `json:"hosts"`
+}
+
+// MaxControlLedgerTasks bounds ControlLedger.Tasks.
+const MaxControlLedgerTasks = 100
+
+// Open counts the tasks that have not ended.
+func (l *ControlLedger) Open() (n int) {
+	for status, count := range l.Counts {
+		if !TaskStatusEnded(status) {
+			n += count
+		}
+	}
+	return n
 }
 
 // ControlDigestHost sums up one host.

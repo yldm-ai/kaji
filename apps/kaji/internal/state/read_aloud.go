@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"slices"
 	"strings"
 	"time"
 
@@ -39,11 +38,28 @@ func (s *AppState) ToggleReadAloud(key, text string) {
 	s.readAloud(key, text)
 }
 
+// readingEngine returns what makes the sound on the host when a text is read aloud, and the site to ask for it, which is empty when the host must not be asked. The voice service is it only where the user set one up for speech.
+func readingEngine(st protocol.SpeechStatus) (engine, site string) {
+	if st.ReadAloud != nil {
+		return st.ReadAloud.TTSProvider, protocol.SpeechSiteReadAloud
+	}
+	if st.TTSProvider == "" || st.TTSProvider == hostSpeechProvider {
+		// An older host does not say whether the service was set up or only a key for something else was found.
+		return "", ""
+	}
+	return st.TTSProvider, protocol.SpeechSiteVoiceMode
+}
+
 // SpeakText reads the Markdown text aloud in place of what is being read.
 func (s *AppState) SpeakText(text string) { s.readAloud(spokenElse, text) }
 
 // readAloud speaks text on the device the app runs on, part by part: in the voice of the service the user set up on the host, or else in the device's own voice, which keeps the text on the device.
 func (s *AppState) readAloud(key, text string) {
+	if s.Call.active() {
+		// The call would take what it hears for the user's words.
+		s.NotifyInfo(locales.CallHasMicrophone(s.Scope))
+		return
+	}
 	s.StopAudioPlayback()
 	parts := chatview.Spoken(text)
 	if len(parts) == 0 {
@@ -57,14 +73,15 @@ func (s *AppState) readAloud(key, text string) {
 	s.ReadingAloud.Set(key)
 	s.VoiceSpeaking.Set(true)
 	cl := s.Client()
+	engine, site := readingEngine(s.SpeechStatus.GetUntracked())
 	switch {
-	case cl != nil && s.SpeechStatus.GetUntracked().TTSProvider == hostSpeechProvider:
-		s.playParts(ctx, hostSpeech(ctx, cl, parts))
+	case cl != nil && engine == hostSpeechProvider:
+		s.playParts(ctx, hostSpeech(ctx, cl, site, parts))
 	case core.Untracked(s.Scope, s.Scope.Env().CanSpeak):
 		s.sayParts(ctx, parts, chatview.SpokenLanguage(text))
-	case cl != nil:
+	case cl != nil && site != "":
 		// This device has no voice, so the host makes the sound, as it can.
-		s.playParts(ctx, hostSpeech(ctx, cl, []string{strings.Join(parts, " ")}))
+		s.playParts(ctx, hostSpeech(ctx, cl, site, []string{strings.Join(parts, " ")}))
 	default:
 		s.endReading(ctx, core.SpeakUnavailable)
 	}
@@ -84,8 +101,8 @@ func (s *AppState) conversationOpen(id string) bool {
 	if a := s.Session(id); a == nil || a.Archived {
 		return false
 	}
-	if s.CompactLayout.Get() {
-		return s.SelectedSessionID.Get() == id && slices.ContainsFunc(s.Shell.PhoneRoutes(), PhoneRoute.ofWorkspace)
+	if s.SinglePane.Get() {
+		return s.SelectedSessionID.Get() == id && s.Shell.Pages != nil && s.Shell.Pages.HasWorkspace()
 	}
 	return s.ActiveNav.Get() == NavWorkspace && (s.SelectedSessionID.Get() == id || s.SessionSplitVisible() && s.SplitSessionID.Get() == id)
 }
@@ -138,13 +155,13 @@ type spokenPart struct {
 	err error
 }
 
-// hostSpeech has the host make the sound of parts, a few ahead of what is taken.
-func hostSpeech(ctx context.Context, cl *client.Client, parts []string) <-chan spokenPart {
+// hostSpeech has the host make the sound of parts for site, a few ahead of what is taken.
+func hostSpeech(ctx context.Context, cl *client.Client, site string, parts []string) <-chan spokenPart {
 	out := make(chan spokenPart, speechAhead)
 	go func() {
 		defer close(out)
 		for _, text := range parts {
-			part := makeSpeech(ctx, cl, text)
+			part := makeSpeech(ctx, cl, site, text)
 			select {
 			case out <- part:
 			case <-ctx.Done():
@@ -158,10 +175,10 @@ func hostSpeech(ctx context.Context, cl *client.Client, parts []string) <-chan s
 	return out
 }
 
-func makeSpeech(ctx context.Context, cl *client.Client, text string) spokenPart {
+func makeSpeech(ctx context.Context, cl *client.Client, site, text string) spokenPart {
 	ctx, cancel := context.WithTimeout(ctx, speechTimeout)
 	defer cancel()
-	res, err := cl.SpeechSynthesize(ctx, protocol.SpeechSynthesizeRequest{Text: text})
+	res, err := cl.SpeechSynthesize(ctx, protocol.SpeechSynthesizeRequest{Text: text, Site: site})
 	if err != nil {
 		return spokenPart{err: err}
 	}

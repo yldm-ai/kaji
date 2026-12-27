@@ -10,8 +10,8 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 )
 
-// sourceEditor is the code editor of file, the active tab's, with a Quote button at the selection if quotes is set and the matches of find unless it is nil. When a content search match or a reference to a line opened the file (state.EditorReveal), it selects that place and scrolls it to the middle once the editor holds the file's text and has been laid out; otherwise the file is where it was left.
-func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, style core.Style, quotes bool, find *EditorFind) core.Node {
+// sourceEditor is the code editor of file, the active tab's, which changes the file and has a Quote button at the selection if edits is set and the matches of find unless it is nil. When a content search match or a reference to a line opened the file (state.EditorReveal), it selects that place and scrolls it to the middle once the editor holds the file's text and has been laid out; otherwise the file is where it was left.
+func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, style core.Style, edits bool, find *EditorFind) core.Node {
 	ref := &editor.Ref{}
 	if find != nil {
 		ref = find.Ref
@@ -19,7 +19,7 @@ func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, st
 	laidOut, placed := false, false
 	// The text of the next file can reach this editor before the next editor takes its place.
 	shows := func() bool { return core.Untracked(cx, app.EditorFile) == file }
-	quote := newEditorQuote(cx, app, ref)
+	quote, drawBar := newEditorQuote(cx, app, ref), QuoteBar.Use(cx)
 	reveal := func() {
 		r := app.EditorReveal.GetUntracked()
 		if !laidOut || !shows() {
@@ -63,11 +63,12 @@ func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, st
 		OnChange: func(text string) {
 			app.UpdateOpenFileContent(withLineEndings(text, app.OpenFileContent.GetUntracked()))
 		},
+		ReadOnly:     !edits,
 		LanguageFunc: app.OpenFileLang.Get,
 		SoftWrapFunc: app.DiffReview.WrapLines.Get,
 		Label:        file.Path,
 		FontFamily:   app.CodeFamily(),
-		FontSize:     app.CodeFontSize(),
+		FontSizeFunc: app.CodeFontSize,
 		Style:        style,
 		OnLayout: func(b core.Bounds) {
 			laidOut = b.Size.Height > 0
@@ -76,13 +77,13 @@ func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, st
 		},
 		OnSelectionChange: func(sels []editor.Selection) {
 			keep()
-			if quotes {
+			if edits || drawBar != nil {
 				quote.selectionChanged(sels)
 			}
 		},
 		OnScroll: func(e core.ScrollEvent) {
 			keep()
-			if quotes {
+			if edits {
 				quote.scrolled(e)
 			}
 		},
@@ -90,10 +91,13 @@ func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, st
 	if find != nil {
 		source.Search, source.OnSearchChange = find.search, find.found
 	}
-	if !quotes {
+	if !edits && drawBar == nil {
 		return source
 	}
 	source.Style = core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
+	if !edits {
+		return core.View{Style: style, Children: []core.Node{source, drawBar(quote.selected.Get, quote.take)}}
+	}
 	return core.View{Style: style.Merge(core.Style{Position: core.Relative, Overflow: core.Hidden}), Children: []core.Node{source, quote.button(cx)}}
 }
 

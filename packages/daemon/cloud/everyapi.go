@@ -86,20 +86,30 @@ func (e EveryAPI) find(ctx context.Context, name string) ([]string, error) {
 	return ids, nil
 }
 
-// gateway returns the address of the account's gateway and how many units of quota it counts for one USD.
-func (e EveryAPI) gateway(ctx context.Context) (address string, perUSD float64, err error) {
+// Credential returns the address of the account's API, with its /v1, and the key that the account's requests use.
+func (e EveryAPI) Credential(ctx context.Context) (baseURL, key string, err error) {
 	out, err := e.Run(ctx, "auth", "credential")
 	if err != nil {
-		return "", 0, err
+		return "", "", err
 	}
 	var account struct {
 		BaseURL string `json:"base_url"`
+		APIKey  string `json:"api_key"`
 	}
 	// The parser's error could quote the account's key.
 	if json.Unmarshal([]byte(out), &account) != nil || account.BaseURL == "" {
-		return "", 0, errors.New("the everyapi CLI does not name its gateway")
+		return "", "", errors.New("the everyapi CLI does not name its gateway")
 	}
-	address = strings.TrimSuffix(account.BaseURL, "/v1")
+	return account.BaseURL, account.APIKey, nil
+}
+
+// gateway returns the address of the account's gateway and how many units of quota it counts for one USD.
+func (e EveryAPI) gateway(ctx context.Context) (address string, perUSD float64, err error) {
+	base, _, err := e.Credential(ctx)
+	if err != nil {
+		return "", 0, err
+	}
+	address = strings.TrimSuffix(base, "/v1")
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address+"/api/status", nil)
 	if err != nil {
 		return "", 0, err
@@ -121,13 +131,21 @@ func (e EveryAPI) gateway(ctx context.Context) (address string, perUSD float64, 
 }
 
 func (e EveryAPI) Issue(ctx context.Context, name, address string, quotaUSD float64) (Token, error) {
+	return e.IssueFor(ctx, name, address, quotaUSD, tokenTTL)
+}
+
+// IssueFor creates a token that ends after ttl. Without an address it works from everywhere, for computers whose address changes.
+func (e EveryAPI) IssueFor(ctx context.Context, name, address string, quotaUSD float64, ttl time.Duration) (Token, error) {
 	gateway, perUSD, err := e.gateway(ctx)
 	if err != nil {
 		return Token{}, err
 	}
 	// Limited in every way there is: agents run whatever a repository tells them on a machine with an open SSH port.
-	if _, err := e.Run(ctx, "token", "create", "--name", name, "--quota", strconv.FormatInt(max(int64(quotaUSD*perUSD), 1), 10),
-		"--expires", strconv.FormatInt(time.Now().Add(tokenTTL).Unix(), 10), "--ip", address); err != nil {
+	args := []string{"token", "create", "--name", name, "--quota", strconv.FormatInt(max(int64(quotaUSD*perUSD), 1), 10), "--expires", strconv.FormatInt(time.Now().Add(ttl).Unix(), 10)}
+	if address != "" {
+		args = append(args, "--ip", address)
+	}
+	if _, err := e.Run(ctx, args...); err != nil {
 		return Token{}, err
 	}
 	// The CLI does not tell the ID of a new token.
