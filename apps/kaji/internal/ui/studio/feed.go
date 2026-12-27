@@ -278,7 +278,12 @@ func progressTexture(r ScreenReport, heading, approved string) *scenemodel.Textu
 		track = 0x354d67
 	)
 	fillRGBARect(img, 0, 0, width, height, navy)
-	drawBasicLabel(img, 36, 25, 3, green, heading)
+	// The letters are 7 pixels wide and grow by whole numbers only.
+	scale := 3
+	if 36+7*len(heading)*scale > width-36 {
+		scale = 2
+	}
+	drawBasicLabel(img, 36, 25, scale, green, heading)
 	if approved != "" {
 		drawBasicLabel(img, 36, 96, 2, muted, "MILESTONES")
 		drawBasicLabel(img, 36, 130, 7, white, approved)
