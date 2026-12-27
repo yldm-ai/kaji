@@ -34,6 +34,7 @@
 - A long turn that fills the context or loses its model goes on by itself like a short one, and a large picture of an earlier message can be marked up again.
 - On a Mac you reach over SSH, agents find the login they keep in the keychain, as long as somebody is logged in at that Mac.
 - The Auto permission mode has shell commands reviewed that could write outside the workspace through an option or after a `cd` that may not have run.
+- The Auto permission mode and read-only sessions know more options with which `yq`, `tree`, `file` and `gofmt` write files, and no longer let them pass as reading.
 - Settings > Providers says which agents have a newer version, also those installed with npm, Homebrew, uv or pipx, and updates them all with one press; `kaji provider update --all` does the same.
 - Token counts now cover every request of a turn and list cached input on its own, so the token budgets of goals and child sessions count what the agent really used; budgets of Codex sessions run out sooner than before.
 - Agents are also found after a start from the Dock when your shell's profile leaves a program running in the background.

@@ -55,6 +55,8 @@ func TestClassifyShell(t *testing.T) {
 		{"timeout 30 go vet ./...", Allow},
 		{"grep -r id_rsa src", Allow},
 
+		{"gofmt -l src", Allow},
+		{"gofmt -cpuprofile=../profile src", Review},
 		{"git -c core.pager=evil log", Review},
 		{"git diff --ext-diff", Review},
 		{"git diff --text", Allow},
