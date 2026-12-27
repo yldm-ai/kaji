@@ -4,6 +4,8 @@ package fixture
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -24,7 +26,12 @@ func StartApprovalsTestApp(t *testing.T, opts ...nsgotest.Option) (*nsgotest.App
 // StartApprovalsTestAppWith is StartApprovalsTestApp with boot options of the test's own.
 func StartApprovalsTestAppWith(t *testing.T, boot state.BootOptions, opts ...nsgotest.Option) (*nsgotest.App, *client.Client, protocol.SessionSnapshot) {
 	t.Helper()
-	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	// The demo agent asks before it runs tests, which subagents may do without an answer unless auto_approve is off.
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("auto_approve: off\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
 	}

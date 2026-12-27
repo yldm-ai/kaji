@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/desktop"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -160,6 +161,15 @@ func StartShellTestAppOn(t *testing.T, d *server.Daemon, opts state.BootOptions,
 	opts.DaemonURL = d.WSURL()
 	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return Root(cx, opts)
+	}, append([]nsgotest.Option{nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), EnglishStorage(nil)}, extra...)...)
+}
+
+// StartDesktopTestAppOn is StartShellTestAppOn for Kaji Desktop, which has no world and no company to set up, and is the one that shows what is new. The root shell is that of Kaji Studio.
+func StartDesktopTestAppOn(t *testing.T, d *server.Daemon, opts state.BootOptions, extra ...nsgotest.Option) *nsgotest.App {
+	t.Helper()
+	opts.DaemonURL = d.WSURL()
+	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return desktop.RootWithOptions(cx, opts)
 	}, append([]nsgotest.Option{nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), EnglishStorage(nil)}, extra...)...)
 }
 
