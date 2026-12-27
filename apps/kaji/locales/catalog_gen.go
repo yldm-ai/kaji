@@ -12464,7 +12464,7 @@ Token from @BotFather
 Bot token from the Discord Developer Portal
 Chat ID, to answer in one chat only
 Allow
-In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection.
+In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection. For files it also needs im:message:readonly and im:resource.
 In its developer console the app needs a robot in Stream mode, and a published version.
 Another program already receives the messages of this bot.
 U12345 or @username
@@ -16593,7 +16593,7 @@ Markdown メモ...
 Discord Developer Portal の Bot トークン
 チャット ID（1 つのチャットだけで答える場合）
 許可
-開発者コンソールでアプリに必要なもの：ボット、公開済みのバージョン、権限 im:message.p2p_msg:readonly・im:message.group_at_msg:readonly・im:message:send_as_bot、長時間接続で受け取るイベント im.message.receive_v1。
+開発者コンソールでアプリに必要なもの：ボット、公開済みのバージョン、権限 im:message.p2p_msg:readonly・im:message.group_at_msg:readonly・im:message:send_as_bot、長時間接続で受け取るイベント im.message.receive_v1。ファイルには im:message:readonly と im:resource も必要です。
 開発者コンソールでアプリに必要なもの：Stream モードのロボットと公開済みのバージョン。
 別のプログラムがこのボットのメッセージを受信しています。
 U12345 または @ユーザー名
@@ -20722,7 +20722,7 @@ Markdown 笔记内容...
 Discord Developer Portal 中的机器人令牌
 聊天 ID（只在一个聊天中回答时填写）
 允许
-在开发者后台，应用需要：启用机器人，发布版本，开通权限 im:message.p2p_msg:readonly、im:message.group_at_msg:readonly、im:message:send_as_bot，并用长连接订阅事件 im.message.receive_v1。
+在开发者后台，应用需要：启用机器人，发布版本，开通权限 im:message.p2p_msg:readonly、im:message.group_at_msg:readonly、im:message:send_as_bot，并用长连接订阅事件 im.message.receive_v1。收发文件还需要 im:message:readonly 和 im:resource。
 在开发者后台，应用需要：Stream 模式的机器人，并发布版本。
 另一个程序已在接收此机器人的消息。
 U12345 或 @用户名
@@ -69840,7 +69840,7 @@ func (msgs Messages) BotsChatAppRefused(service string) string {
 	}
 }
 
-// BotsFeishuNeeds says "In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection."
+// BotsFeishuNeeds says "In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection. For files it also needs im:message:readonly and im:resource."
 // in the language the app shows under cx.
 func BotsFeishuNeeds(cx *core.Scope) string { return textFor(cx, textBotsFeishuNeeds) }
 
