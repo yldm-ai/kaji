@@ -260,6 +260,7 @@
 - The Home Screen widget starts a new conversation too, and no longer only opens Kaji while nothing runs.
 - When your phone has closed Kaji in the background, it opens again on the conversation you left within the last hour.
 - On a phone, hold Send to send a message later; what waits stands at the end of the conversation with its time, to send now, edit or withdraw.
+- On the phone you can change a message you sent or send it again, draw on a picture before it goes out, and quote lines you select in a file.
 
 ### Remote desktop
 

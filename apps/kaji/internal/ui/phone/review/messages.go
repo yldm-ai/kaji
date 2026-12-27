@@ -12,6 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/reading"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
@@ -22,7 +23,7 @@ func PhoneText(cx *core.Scope, app *state.AppState, text func() string, streamin
 	return reading.Text(cx, app, ui.TextView{
 		MarkdownFunc: text, Options: textview.Options{Streaming: streaming}, FadeIn: 140 * time.Millisecond, Selectable: selectable, OnTextSelection: selection,
 		OnLinkPress:  func(e textview.LinkPressEvent) { reviewdata.OpenReplyLink(app, e.URL) },
-		LinkMenu:     reviewdata.WebLinkMenu(cx, app),
+		LinkMenu:     workspace.ReplyLinkMenu(cx, app),
 		RenderImage:  func(cx *core.Scope, img textview.Image) core.Node { return reviewdata.ReplyImage(cx, app, img) },
 		OnImagePress: func(img textview.Image) { reviewdata.OpenReplyImage(app, app.SelectedSessionID.GetUntracked(), img) },
 		Extensions:   []textview.Extension{reviewdata.RedactedExtension}, RenderCustom: reviewdata.RedactedChip,

@@ -247,7 +247,7 @@ func (c *phoneComposer) editing(cx *core.Scope) core.Node {
 	app, colors := c.t.App, c.t.colors
 	return core.View{TestID: "message-editing", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(phone.Target), Padding: core.Edges{Left: 12}}, Children: []core.Node{
 		theme.Icon(lucide.Pencil, 16, colors.Muted),
-		phone.Label(func() string { return locales.MessageEditing(cx) }, phone.TypeMeta.Merge(phone.Grow), colors.Muted, 2),
+		phone.Label(func() string { return locales.MessageEditing(cx) }, phone.TypeMeta.Merge(phone.Grow), colors.Muted, 0),
 		phone.TextAction(cx, "message-edit-cancel", func() string { return locales.ActionCancel(cx) }, func() { app.Chat.CancelEdit(app.SelectedSessionID.GetUntracked()) }),
 	}}
 }
