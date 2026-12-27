@@ -320,6 +320,8 @@ func sshJoinText(cx *core.Scope, j state.SSHJoin) string {
 	switch {
 	case j.NeedsInstall():
 		return locales.HostSetupNotRunning(cx, j.Name)
+	case j.SignInRefused:
+		return locales.HostSSHSignInRefused(cx)
 	case j.ErrCode != "":
 		return sshSetupErrorText(cx, state.SSHSetupRun{ErrCode: j.ErrCode})
 	case j.Help != "":
@@ -337,7 +339,7 @@ func sshJoinResult(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{
 		When: func() bool {
 			run := app.SSHSetup.Run.Get()
-			return join().Failed() && !run.Running && run.Err == ""
+			return join().Failed() && !join().AsksHostKey() && !run.Running && run.Err == ""
 		},
 		Then: func(cx *core.Scope) core.Node {
 			reason := theme.Textf(func() string { return sshJoinText(cx, join()) }, 12.5, ui.Medium, colors.Danger)
@@ -353,9 +355,74 @@ func sshJoinResult(cx *core.Scope, app *state.AppState) core.Node {
 						Style:       core.Style{FontFamily: ui.Mono, FontSize: 11},
 						StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 					},
+					core.Show{When: func() bool { return join().CanSignIn() }, Then: func(cx *core.Scope) core.Node { return sshSignIn(cx, app) }},
 					core.Show{When: func() bool { return join().Command != "" }, Then: func(cx *core.Scope) core.Node { return sshKeyCommand(cx, app) }},
 				},
 			}
+		},
+	}
+}
+
+// sshHostKeyQuestion shows the key of a host that this computer does not know. Only its own button trusts it, so that Enter in the dialog does not do it unseen.
+func sshHostKeyQuestion(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	key := func() sshtunnel.HostKey { return app.SSHSetup.Join.Get().HostKey }
+	return core.Show{
+		When: func() bool { return app.SSHSetup.Join.Get().AsksHostKey() },
+		Then: func(cx *core.Scope) core.Node {
+			return core.View{
+				TestID: "add-host-ssh-key",
+				Style:  core.Style{Gap: 6},
+				Children: []core.Node{
+					theme.Textf(func() string { return locales.HostSSHNewKey(cx, key().Host) }, 12.5, ui.Regular, colors.Text),
+					core.Text{
+						TestID:      "add-host-ssh-fingerprint",
+						ContentFunc: func() string { return key().Type + " " + key().Fingerprint },
+						Selectable:  core.SelectableOn,
+						Style:       core.Style{FontFamily: ui.Mono, FontSize: 11.5},
+						StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+					},
+					core.View{
+						Style: core.Style{Direction: core.Row},
+						Children: []core.Node{
+							motion.Action{TestID: "add-host-ssh-trust", TextFunc: func() string { return locales.HostSSHTrust(cx) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.TrustSSHHostKey},
+						},
+					},
+				},
+			}
+		},
+	}
+}
+
+// sshSignIn takes the SSH password of a host that knows no key of this computer. The field empties as the password is used.
+func sshSignIn(cx *core.Scope, app *state.AppState) core.Node {
+	password := core.NewSignal(cx, "")
+	label := func() string { return locales.HostSSHLoginPassword(cx) }
+	signIn := func() {
+		given := password.GetUntracked()
+		password.Set("")
+		app.SignInSSHHost(given)
+	}
+	return core.View{
+		Style: core.Style{Gap: 6, Padding: core.Edges{Top: 6}},
+		Children: []core.Node{
+			theme.Textf(func() string {
+				if app.SSHSetup.Join.Get().KeyMissing {
+					return locales.HostSSHSignInNewKey(cx)
+				}
+				return locales.HostSSHSignInHelp(cx)
+			}, 12.5, ui.Regular, ui.ColorsOf(cx).Text),
+			core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+				Children: []core.Node{
+					core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0)}, Children: []core.Node{motion.Input{TestID: "add-host-ssh-password", Value: password.Get, OnChange: password.Set, Masked: true, NoAutoCorrect: true, LabelFunc: label, PlaceholderFunc: label, OnSubmit: func(string) { signIn() }}}},
+					motion.Action{
+						TestID: "add-host-ssh-sign-in", TextFunc: func() string { return locales.HostSSHSignIn(cx) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall,
+						Disabled: func() bool { return password.Get() == "" },
+						OnPress:  signIn,
+					},
+				},
+			},
 		},
 	}
 }

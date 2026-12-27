@@ -577,6 +577,7 @@ var Parameters = map[string][]string{
 	"StorageTidied":                     {"size"},
 	"CliInstalledAt":                    {"path"},
 	"CliShellUpdated":                   {"file"},
+	"HostSSHNewKey":                     {"host"},
 	"HostSetupReady":                    {"version"},
 	"HostSetupTitle":                    {"host"},
 	"HostSetupNotRunning":               {"host"},
@@ -1328,6 +1329,7 @@ type Translation struct {
 	StorageTidied                     func(size string) string
 	CliInstalledAt                    func(path string) string
 	CliShellUpdated                   func(file string) string
+	HostSSHNewKey                     func(host string) string
 	HostSetupReady                    func(version string) string
 	HostSetupTitle                    func(host string) string
 	HostSetupNotRunning               func(host string) string
@@ -3838,6 +3840,12 @@ const (
 	textHostSSHConfigHost
 	textHostSSHAdvanced
 	textHostSSHPasswordRefused
+	textHostSSHTrust
+	textHostSSHSignIn
+	textHostSSHLoginPassword
+	textHostSSHSignInHelp
+	textHostSSHSignInNewKey
+	textHostSSHSignInRefused
 	textHostSSHInstallKey
 	textHostSSHNoPublicKey
 	textHostSetupInstall
@@ -8117,6 +8125,12 @@ var keyOfText = [numTexts]string{
 	"hostSSHConfigHost",
 	"hostSSHAdvanced",
 	"hostSSHPasswordRefused",
+	"hostSSHTrust",
+	"hostSSHSignIn",
+	"hostSSHLoginPassword",
+	"hostSSHSignInHelp",
+	"hostSSHSignInNewKey",
+	"hostSSHSignInRefused",
 	"hostSSHInstallKey",
 	"hostSSHNoPublicKey",
 	"hostSetupInstall",
@@ -12394,6 +12408,12 @@ Hide password
 SSH config host
 Advanced
 The daemon password is missing or wrong
+Trust and connect
+Sign in once
+SSH password
+Or sign in once with the SSH password. That installs your public key on the host. The password is not saved.
+Or sign in once with the SSH password. That creates an SSH key without a passphrase and installs it on the host. The password is not saved.
+The SSH password was not accepted
 Or install your public key on the host:
 There is no public key in ~/.ssh on this computer. Create one first:
 Install / start Kaji
@@ -16671,6 +16691,12 @@ SSH ポート
 SSH 設定のホスト
 詳細設定
 デーモンのパスワードがないか、間違っています
+信頼して接続
+一度だけサインイン
+SSH パスワード
+または、SSH パスワードで一度だけサインインします。公開鍵がホストに登録され、パスワードは保存されません。
+または、SSH パスワードで一度だけサインインします。パスフレーズなしの SSH 鍵が作成されてホストに登録され、パスワードは保存されません。
+SSH パスワードが受け付けられませんでした
 または、公開鍵をホストに登録します:
 このコンピューターの ~/.ssh に公開鍵がありません。先に作成してください:
 Kaji をインストール / 起動
@@ -20948,6 +20974,12 @@ SSH 端口
 SSH 配置主机
 高级
 守护进程密码缺失或不正确
+信任并连接
+登录一次
+SSH 密码
+或者用 SSH 密码登录一次，把你的公钥装到主机上。密码不会保存。
+或者用 SSH 密码登录一次：会生成一个不带口令的 SSH 密钥并装到主机上。密码不会保存。
+主机没有接受这个 SSH 密码
 或者把你的公钥装到主机上：
 这台电脑的 ~/.ssh 里没有公钥，先生成一个：
 安装 / 启动 Kaji
@@ -23536,6 +23568,7 @@ func init() {
 		i18n.MessageSpec{Key: "storageTidied", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "cliInstalledAt", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "cliShellUpdated", Params: []i18n.Param{{Name: "file", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "hostSSHNewKey", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "hostSetupReady", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "hostSetupTitle", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "hostSetupNotRunning", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
@@ -25117,6 +25150,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.CliShellUpdated != nil {
 		s.CliShellUpdated = t.CliShellUpdated
+	}
+	if t.HostSSHNewKey != nil {
+		s.HostSSHNewKey = t.HostSSHNewKey
 	}
 	if t.HostSetupReady != nil {
 		s.HostSetupReady = t.HostSetupReady
@@ -62573,6 +62609,99 @@ func HostSSHPasswordRefused(cx *core.Scope) string { return textFor(cx, textHost
 
 // HostSSHPasswordRefused is the package's HostSSHPasswordRefused in the language of msgs.
 func (msgs Messages) HostSSHPasswordRefused() string { return msgs.text(textHostSSHPasswordRefused) }
+
+// HostSSHNewKey says "This computer does not know {host} yet. Compare its key before you trust it:"
+// in the language the app shows under cx.
+//
+// Above the type and the fingerprint of the SSH host key of a new host. {host} is its name, or name and address.
+func HostSSHNewKey(cx *core.Scope, host string) string { return For(cx).HostSSHNewKey(host) }
+
+// HostSSHNewKey is the package's HostSSHNewKey in the language of msgs.
+func (msgs Messages) HostSSHNewKey(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HostSSHNewKey(host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "hostSSHNewKey", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].HostSSHNewKey; f != nil {
+					return f(host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "hostSSHNewKey", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].HostSSHNewKey; f != nil {
+					return f(host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "This computer does not know " + msgs.arg(host) + " yet. Compare its key before you trust it:"
+		case "ja":
+			return host + " はこのコンピューターにとって初めてのホストです。信頼する前に鍵を確認してください:"
+		case "zh-Hans":
+			return "这台电脑还不认识 " + host + "。信任之前请核对它的密钥："
+		}
+	}
+}
+
+// HostSSHTrust says "Trust and connect"
+// in the language the app shows under cx.
+func HostSSHTrust(cx *core.Scope) string { return textFor(cx, textHostSSHTrust) }
+
+// HostSSHTrust is the package's HostSSHTrust in the language of msgs.
+func (msgs Messages) HostSSHTrust() string { return msgs.text(textHostSSHTrust) }
+
+// HostSSHSignIn says "Sign in once"
+// in the language the app shows under cx.
+//
+// Button beside the field hostSSHLoginPassword.
+func HostSSHSignIn(cx *core.Scope) string { return textFor(cx, textHostSSHSignIn) }
+
+// HostSSHSignIn is the package's HostSSHSignIn in the language of msgs.
+func (msgs Messages) HostSSHSignIn() string { return msgs.text(textHostSSHSignIn) }
+
+// HostSSHLoginPassword says "SSH password"
+// in the language the app shows under cx.
+//
+// The password of the user's account on the host, not the daemon password.
+func HostSSHLoginPassword(cx *core.Scope) string { return textFor(cx, textHostSSHLoginPassword) }
+
+// HostSSHLoginPassword is the package's HostSSHLoginPassword in the language of msgs.
+func (msgs Messages) HostSSHLoginPassword() string { return msgs.text(textHostSSHLoginPassword) }
+
+// HostSSHSignInHelp says "Or sign in once with the SSH password. That installs your public key on the host. The password is not saved."
+// in the language the app shows under cx.
+func HostSSHSignInHelp(cx *core.Scope) string { return textFor(cx, textHostSSHSignInHelp) }
+
+// HostSSHSignInHelp is the package's HostSSHSignInHelp in the language of msgs.
+func (msgs Messages) HostSSHSignInHelp() string { return msgs.text(textHostSSHSignInHelp) }
+
+// HostSSHSignInNewKey says "Or sign in once with the SSH password. That creates an SSH key without a passphrase and installs it on the host. The password is not saved."
+// in the language the app shows under cx.
+func HostSSHSignInNewKey(cx *core.Scope) string { return textFor(cx, textHostSSHSignInNewKey) }
+
+// HostSSHSignInNewKey is the package's HostSSHSignInNewKey in the language of msgs.
+func (msgs Messages) HostSSHSignInNewKey() string { return msgs.text(textHostSSHSignInNewKey) }
+
+// HostSSHSignInRefused says "The SSH password was not accepted"
+// in the language the app shows under cx.
+func HostSSHSignInRefused(cx *core.Scope) string { return textFor(cx, textHostSSHSignInRefused) }
+
+// HostSSHSignInRefused is the package's HostSSHSignInRefused in the language of msgs.
+func (msgs Messages) HostSSHSignInRefused() string { return msgs.text(textHostSSHSignInRefused) }
 
 // HostSSHInstallKey says "Or install your public key on the host:"
 // in the language the app shows under cx.

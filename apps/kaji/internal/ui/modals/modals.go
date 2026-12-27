@@ -452,7 +452,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 	overSSH := func() bool { return method.Get() == state.HostTransportSSH }
 	submitSSH := func() {
 		join := app.SSHSetup.Join.GetUntracked()
-		if join.Connecting {
+		if join.Connecting || join.AsksHostKey() {
 			return
 		}
 		errVal.Set("")
@@ -652,7 +652,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 				TextFunc: func() string {
 					if join := app.SSHSetup.Join.Get(); overSSH() && join.NeedsInstall() {
 						return locales.HostSetupInstall(cx)
-					} else if overSSH() && join.Failed() {
+					} else if overSSH() && join.Failed() && !join.AsksHostKey() {
 						return locales.PhSettingsRetry(cx)
 					}
 					return locales.HostAdd(cx)
@@ -671,7 +671,10 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 					if scanned.Get().tailnet && method.Get() == "pairing" {
 						return tailnet.Supported && !tailnetReady.Get()
 					}
-					return !overSSH() && app.SSHSetup.Run.Get().Running
+					if overSSH() {
+						return app.SSHSetup.Join.Get().AsksHostKey()
+					}
+					return app.SSHSetup.Run.Get().Running
 				},
 				OnPress: submit,
 			},
