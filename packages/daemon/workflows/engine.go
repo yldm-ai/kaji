@@ -45,7 +45,9 @@ type Engine struct {
 	hookIndexLoaded bool
 	// stopWake ends the cronwake watch that catches cron triggers up after the host slept.
 	stopWake context.CancelFunc
-	closing  atomic.Bool
+	// missedStarts queues the cron starts that came while no daemon ran, oldest first. Only the watch of the clock takes from it.
+	missedStarts []missedStart
+	closing      atomic.Bool
 	// startedAt tells the runs of an earlier daemon from this engine's own.
 	startedAt time.Time
 	// holdOver is closed when the restart hold ends; nil while there is none. parked holds the runs waiting for it, and onParked hears each of them.
@@ -73,8 +75,9 @@ func NewEngine(st *store.Store, am *session.Manager, onUpdate func(protocol.Work
 	e.cron.Start()
 	wakeCtx, stopWake := context.WithCancel(context.Background())
 	e.stopWake = stopWake
-	go cronwake.Watch(wakeCtx, e.reconcileCron)
 	e.ReloadCronTriggers()
+	e.findMissedStarts()
+	go cronwake.Watch(wakeCtx, e.reconcileCron)
 	e.RecoverWaitingGates()
 	return e
 }
@@ -152,6 +155,79 @@ func (e *Engine) reconcileCron(now time.Time, slept bool) {
 	e.mu.Unlock()
 	for _, job := range missed {
 		go job.Run()
+	}
+	e.makeUpStart()
+}
+
+// missedStart is a workflow that should have started while no daemon ran, and since when it did not.
+type missedStart struct {
+	workflowID string
+	from       time.Time
+	at         time.Time
+}
+
+// findMissedStarts looks for the cron starts that came while no daemon ran. The schedule runner writes down until when one did; what an older daemon left is not made up for.
+func (e *Engine) findMissedStarts() {
+	if e.store == nil {
+		return
+	}
+	seen, err := e.store.SchedulesSeen()
+	if err != nil || seen.IsZero() {
+		return
+	}
+	list, err := e.store.ListWorkflows()
+	if err != nil {
+		return
+	}
+	for _, wf := range list {
+		from := seen
+		if wf.UpdatedAt.After(from) {
+			from = wf.UpdatedAt
+		}
+		if at, ok := e.missed(wf, from); ok {
+			e.missedStarts = append(e.missedStarts, missedStart{workflowID: wf.ID, from: from, at: at})
+		}
+	}
+	slices.SortStableFunc(e.missedStarts, func(a, b missedStart) int { return a.at.Compare(b.at) })
+}
+
+// missed returns the cron start of wf that nobody was there for after from, when it did not run since.
+func (e *Engine) missed(wf protocol.WorkflowSpec, from time.Time) (time.Time, bool) {
+	expr, ok := cutPrefixFold(strings.TrimSpace(wf.Trigger), "cron:")
+	if !ok {
+		return time.Time{}, false
+	}
+	spec, err := cronwake.Parse(strings.TrimSpace(expr), "")
+	if err != nil {
+		return time.Time{}, false
+	}
+	if runs, err := e.store.ListWorkflowRuns(wf.ID, 1); err != nil {
+		return time.Time{}, false
+	} else if len(runs) == 1 {
+		last := runs[0].StartedAt
+		if fin := runs[0].FinishedAt; fin != nil {
+			last = *fin
+		}
+		if last.After(from) {
+			from = last
+		}
+	}
+	return cronwake.Missed(spec, from, time.Now())
+}
+
+// makeUpStart starts one workflow that was missed; the next one follows at the next look at the clock.
+func (e *Engine) makeUpStart() {
+	for len(e.missedStarts) > 0 {
+		next := e.missedStarts[0]
+		e.missedStarts = e.missedStarts[1:]
+		wf, ok, err := e.store.GetWorkflow(next.workflowID)
+		if err != nil || !ok {
+			continue
+		}
+		if _, still := e.missed(wf, next.from); still {
+			e.cronStart(wf.ID, wf.Cwd)
+			return
+		}
 	}
 }
 

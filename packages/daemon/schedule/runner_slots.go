@@ -13,7 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Run slots, busy deferral and wake-up reconciliation, as Cindy's maker-scheduler (maxConcurrentRuns, consecutiveDeferrals, SUSPEND_GAP_MS). Every in-flight run holds a slot: a heartbeat never waits in its session's prompt queue (it is deferred instead), so no run sits on a slot without working, and a run the stall watchdog stops gives its slot back when its turn settles.
+// Run slots, busy deferral and wake-up reconciliation, as Cindy's maker-scheduler (maxConcurrentRuns, consecutiveDeferrals, SUSPEND_GAP_MS). Every in-flight run that works holds a slot: a heartbeat never waits in its session's prompt queue (it is deferred instead), so no run sits on a slot without working, and a run the stall watchdog stops gives its slot back when its turn settles.
 
 // userActiveWindow is how long after someone messages a session its heartbeats are deferred, so a scheduled prompt does not cut into a conversation.
 const userActiveWindow = time.Minute
@@ -24,6 +24,11 @@ type inflightRun struct {
 	sessionID string
 	phase     string
 	startedAt time.Time
+	// rests is since when the session waits and the run has no slot (see resting.go), and resetAt when the usage limit it waits for resets.
+	rests   time.Time
+	resetAt *time.Time
+	// resumes is the limited turn that the run got a slot for again, so that it can go on.
+	resumes string
 }
 
 // errBusy is a heartbeat target that cannot take a prompt now; reason is a protocol.ScheduleDefer* value.
@@ -151,7 +156,7 @@ func (r *Runner) takeSlot(sc protocol.Schedule, run protocol.ScheduleRun, manual
 		r.mu.Unlock()
 		return false, fmt.Errorf("schedule %q already has a running run", sc.ID)
 	}
-	if limit := r.maxRunsLocked(); len(r.inflight) >= limit {
+	if limit := r.maxRunsLocked(); r.slotsTakenLocked() >= limit {
 		if manual {
 			r.mu.Unlock()
 			return false, fmt.Errorf("all %d schedule run slots are in use; run it again when a run finishes", limit)
@@ -182,9 +187,12 @@ func (r *Runner) setWorking(scheduleID, sessionID string) {
 		f.phase, f.sessionID = protocol.ScheduleRunPhaseRunning, sessionID
 	}
 	r.mu.Unlock()
+	r.runSessions.Store(sessionID, scheduleID)
 	if changed {
 		r.pushRuntime()
 	}
+	// It may wait already.
+	r.lookAtSession(scheduleID, sessionID)
 }
 
 func (r *Runner) dropWaitingLocked(scheduleID string) {
@@ -197,7 +205,7 @@ func (r *Runner) releaseSlot() {
 	r.pushRuntime()
 }
 
-// fillSlots fires waiting runs, oldest first, while slots are free; it reports whether any run stopped waiting.
+// fillSlots fires waiting runs, oldest first, while slots are free, and then one that was missed; it reports whether any run stopped waiting.
 func (r *Runner) fillSlots() bool {
 	popped := false
 	r.mu.Lock()
@@ -206,7 +214,7 @@ func (r *Runner) fillSlots() bool {
 	// One that cannot start waits again, so each is tried once.
 	for range n {
 		r.mu.Lock()
-		if len(r.waiting) == 0 || len(r.inflight) >= r.maxRunsLocked() {
+		if len(r.waiting) == 0 || r.slotsTakenLocked() >= r.maxRunsLocked() {
 			r.mu.Unlock()
 			return popped
 		}
@@ -216,7 +224,7 @@ func (r *Runner) fillSlots() bool {
 		popped = true
 		r.fire(id)
 	}
-	return popped
+	return r.makeUp() || popped
 }
 
 // deferRun records that a due run was deferred for reason and schedules its retry with exponential backoff (see protocol.ScheduleDeferDelay). It leaves no run record and does not count toward MaxRuns.
@@ -291,9 +299,14 @@ func (r *Runner) clearDeferral(scheduleID string) {
 func (r *Runner) Runtime() protocol.ScheduleRuntimeSnapshot {
 	r.mu.Lock()
 	snap := protocol.ScheduleRuntimeSnapshot{
-		SlotsInUse:        len(r.inflight),
+		SlotsInUse:        r.slotsInUseLocked(),
 		MaxConcurrentRuns: r.maxRunsLocked(),
 		Waiting:           slices.Clone(r.waiting),
+	}
+	for _, m := range r.missed {
+		if !slices.Contains(snap.Waiting, m.scheduleID) {
+			snap.Waiting = append(snap.Waiting, m.scheduleID)
+		}
 	}
 	if len(r.inflight) > 0 {
 		snap.InFlight = make([]protocol.ScheduleInFlightRun, 0, len(r.inflight))
@@ -339,7 +352,7 @@ func (r *Runner) pushRuntime() {
 	}
 }
 
-// reconcile is the cronwake tick: it runs each cadence fire missed while the host slept once, re-arms the cron after a sleep, completes schedules whose expiry passed meanwhile, retries deferred runs that are due, starts one-time runs whose time passed while the daemon was off and lets waiting runs take slots a raised cap freed.
+// reconcile is the cronwake tick: it runs each cadence fire missed while the host slept once, re-arms the cron after a sleep, completes schedules whose expiry passed meanwhile, retries deferred runs that are due, starts one-time runs whose time passed while the daemon was off, makes up for the last fire missed then and lets waiting runs take slots a raised cap freed.
 func (r *Runner) reconcile(now time.Time, slept bool) {
 	r.mu.Lock()
 	if r.ctx.Err() != nil {
@@ -386,4 +399,5 @@ func (r *Runner) reconcile(now time.Time, slept bool) {
 	if r.fillSlots() {
 		r.pushRuntime()
 	}
+	r.markSeen(now, false)
 }

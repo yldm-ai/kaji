@@ -160,6 +160,8 @@ type Manager struct {
 	// usageWindows and autoResumeDefault feed usage-limit recovery (see usage_limit.go).
 	usageWindows      func(provider string) []protocol.UsageMetric
 	autoResumeDefault func() bool
+	// resumeGate is asked before a session continues at the reset of its usage limit (see SetResumeGate).
+	resumeGate atomic.Pointer[func(sessionID, runID string) bool]
 	// autoReviewer is the model reviewer of the auto permission mode (see auto_review.go). It is atomic because it is read while a turn waits on a permission.
 	autoReviewer atomic.Pointer[autoreview.Generator]
 	// titleGen writes session titles after the first turn and on regenerate (see titles.go).
