@@ -215,6 +215,7 @@ type ShellUIState struct {
 	DirtyClose       *core.Signal[*DirtyCloseRequest]
 	ShortcutCapture  *core.Signal[string]
 	OpenWindowWithWS func(workspaceID string)
+	LaunchStudio     func()
 	// EditorPlaces are where the files of the source editor were left, while the app runs.
 	EditorPlaces map[EditorFile]EditorPlace
 
@@ -1327,4 +1328,13 @@ func JoinHostPath(dir, name string) string {
 		sep = `\`
 	}
 	return strings.TrimRight(dir, `/\`) + sep + name
+}
+
+// OpenStudio keeps the console's navigation in place when Studio runs in a separate app.
+func (s *AppState) OpenStudio() {
+	if launch := s.Shell.LaunchStudio; launch != nil {
+		launch()
+		return
+	}
+	s.ActiveNav.Set(NavStudio)
 }
