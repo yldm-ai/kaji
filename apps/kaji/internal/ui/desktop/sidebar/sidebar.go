@@ -791,6 +791,9 @@ func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 	}
 }
 
+// rowHeight is about what a row of the list takes, until it was on screen.
+const rowHeight core.Points = 46
+
 // sidebarSection renders one group: a collapsible header that remembers its state across launches, then its rows.
 func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.SidebarSection, lv listView) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -798,8 +801,8 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 	rows := func() []protocol.Workspace { return item().Workspaces }
 	// The switch that nests rows changes a section in place, so its rows always ask for their level, which is the top one while it is off.
 	nested := item().Kind == "project"
-	var list core.Node = core.EachFunc(rows, func(w protocol.Workspace) string { return w.ID }, sidebar.EqualWorkspace,
-		func(cx *core.Scope, w func() protocol.Workspace, _ func() int) core.Node {
+	var list core.Node = motion.Near[protocol.Workspace, string]{Items: rows, Key: func(w protocol.Workspace) string { return w.ID }, Equal: sidebar.EqualWorkspace, Height: rowHeight, Gap: 2,
+		Row: func(cx *core.Scope, w func() protocol.Workspace) core.Node {
 			var nest func() sidebar.TreeSlot
 			if nested {
 				nest = func() sidebar.TreeSlot {
@@ -808,7 +811,7 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 				}
 			}
 			return workspaceRow(cx, app, w, lv, nest)
-		})
+		}}
 	terminals := func() []state.WaitingTerminal { return nil }
 	if item().Kind == "inbox" && item().Name == state.InboxNeedsYou {
 		filtered := func() bool { return app.SidebarFilter.Get() != "" || app.SelectedLabelID.Get() != "" }

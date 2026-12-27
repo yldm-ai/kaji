@@ -145,27 +145,49 @@ func (s *AppState) ListMcpServers(scope protocol.SecretScope, scopeID string, do
 
 // SaveMcpServer adds a shared MCP server or replaces the one of its scope and name, and calls done on success.
 func (s *AppState) SaveMcpServer(srv protocol.SharedMcpServer, done func()) {
-	cl := s.Client()
+	s.SaveMcpServers([]protocol.SharedMcpServer{srv}, func(_, refused []protocol.SharedMcpServer) {
+		if len(refused) == 0 {
+			done()
+		}
+	})
+}
+
+// SaveMcpServers is SaveMcpServer for several servers. It says why each of those that the host refused was not saved, and calls done with both kinds once all were tried.
+func (s *AppState) SaveMcpServers(list []protocol.SharedMcpServer, done func(saved, refused []protocol.SharedMcpServer)) {
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_, err := cl.SaveMcpServer(ctx, srv)
-		s.Scope.Post(func() {
-			if err != nil {
-				s.NotifyError(err.Error())
-				return
+		var saved, refused []protocol.SharedMcpServer
+		var problems []string
+		for _, srv := range list {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			_, err := cl.SaveMcpServer(ctx, srv)
+			cancel()
+			if err == nil {
+				saved = append(saved, srv)
+				continue
 			}
-			done()
+			refused = append(refused, srv)
+			if problem := err.Error(); len(list) > 1 {
+				problems = append(problems, srv.Name+": "+problem)
+			} else {
+				problems = append(problems, problem)
+			}
+		}
+		s.Scope.Post(func() {
+			for _, problem := range problems {
+				s.NotifyError(problem)
+			}
+			done(saved, refused)
 		})
 	}()
 }
 
 // DeleteMcpServer removes a shared MCP server and calls done on success.
 func (s *AppState) DeleteMcpServer(srv protocol.SharedMcpServer, done func()) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}
@@ -208,6 +230,8 @@ func (s *AppState) mcpOutcome(res protocol.McpServerTestResponse, err error) Mcp
 func (s *AppState) SignInMcpServer(srv protocol.SharedMcpServer, done func(McpOutcome)) (giveUp func()) {
 	cl := s.Client()
 	if cl == nil {
+		// The answer comes after the caller has shown that it waits for one, as every other does.
+		s.Scope.Post(func() { done(McpOutcome{Text: locales.DaemonNotConnected(s.Scope), NeedsSignIn: true}) })
 		return func() {}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
@@ -231,7 +255,7 @@ func (s *AppState) SignInMcpServer(srv protocol.SharedMcpServer, done func(McpOu
 
 // SignOutMcpServer drops the host's sign-in to a server and calls done on success.
 func (s *AppState) SignOutMcpServer(srv protocol.SharedMcpServer, done func()) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}
@@ -253,6 +277,7 @@ func (s *AppState) SignOutMcpServer(srv protocol.SharedMcpServer, done func()) {
 func (s *AppState) TestMcpServer(srv protocol.SharedMcpServer, done func(McpOutcome)) {
 	cl := s.Client()
 	if cl == nil {
+		done(McpOutcome{Text: locales.DaemonNotConnected(s.Scope)})
 		return
 	}
 	go func() {

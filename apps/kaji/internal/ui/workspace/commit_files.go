@@ -46,7 +46,7 @@ func (g *GitOps) commitFilesView(cx *core.Scope) core.Node {
 		Scrolled: core.NewSignal(cx, false),
 		Top:      &core.Ref{},
 		Load:     g.loadCommitFile,
-		Loading:  func(f protocol.CheckoutDiffFile) bool { return g.commitLoads.Get()[f.Path] },
+		Loading:  func(f protocol.CheckoutDiffFile) bool { return g.commitLoads.Get()[commitFile{g.commit.Get(), f.Path}] },
 		commit:   newCommitStack(cx),
 	}
 	return core.View{
@@ -56,17 +56,23 @@ func (g *GitOps) commitFilesView(cx *core.Scope) core.Node {
 	}
 }
 
+// commitFile is a file of a commit.
+type commitFile struct{ sha, path string }
+
 // loadCommitFile loads a file the commit's diff left out.
 func (g *GitOps) loadCommitFile(f protocol.CheckoutDiffFile) {
 	cl, d := g.app.Client(), g.commitDiff.GetUntracked()
-	if cl == nil || d == nil || g.commitLoads.GetUntracked()[f.Path] {
+	if cl == nil || d == nil {
 		return
 	}
-	cwd, sha := d.Cwd, d.Sha
+	cwd, sha, key := d.Cwd, d.Sha, commitFile{g.commit.GetUntracked(), f.Path}
+	if g.commitLoads.GetUntracked()[key] {
+		return
+	}
 	setLoading := func(on bool) {
-		g.commitLoads.Update(func(m map[string]bool) map[string]bool {
+		g.commitLoads.Update(func(m map[commitFile]bool) map[commitFile]bool {
 			next := maps.Clone(m)
-			next[f.Path] = on
+			next[key] = on
 			return next
 		})
 	}

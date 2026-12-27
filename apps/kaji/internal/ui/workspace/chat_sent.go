@@ -42,7 +42,7 @@ func sentActions(cx *core.Scope, app *state.AppState, sessionID func() string, i
 }
 
 // Reserve the actions' height so hovering a message never moves the transcript.
-func sentHead(cx *core.Scope, itemFn func() protocol.TimelineRow, actions []replyAction, hovered func() bool, desktop bool) core.Node {
+func sentHead(cx *core.Scope, app *state.AppState, itemFn func() protocol.TimelineRow, actions []replyAction, hovered func() bool, desktop bool) core.Node {
 	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}
 	var portrait core.Node = core.Group{}
 	if desktop {
@@ -58,7 +58,7 @@ func sentHead(cx *core.Scope, itemFn func() protocol.TimelineRow, actions []repl
 			}
 			return core.View{TestID: "sent-actions", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: append([]core.Node{
 				core.Show{When: func() bool { return !itemFn().Timestamp.IsZero() }, Then: func(cx *core.Scope) core.Node {
-					return core.Text{TestID: "sent-time", ContentFunc: func() string { return MessageWhen(cx, itemFn().Timestamp) }, MaxLines: 1, Style: core.Style{FontSize: 11, FontVariant: core.FontTabularNums, Margin: core.Edges{Right: 4}}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)}
+					return core.Text{TestID: "sent-time", ContentFunc: func() string { return MessageWhen(cx, app, itemFn().Timestamp) }, MaxLines: 1, Style: core.Style{FontSize: 11, FontVariant: core.FontTabularNums, Margin: core.Edges{Right: 4}}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)}
 				}},
 			}, buttons...)}
 		}},

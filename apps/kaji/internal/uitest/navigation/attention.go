@@ -14,7 +14,7 @@ import (
 
 func AttentionVisualAcceptance(t *testing.T) {
 	app, d := fixture.StartTestApp(t, 1280, 820)
-	app.WaitFor("id:home-surface", 3*time.Second)
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("text:Analysis for", fixture.DemoStart)
 
@@ -76,7 +76,7 @@ func AttentionNotificationRouting(t *testing.T) {
 	app, d := fixture.StartTestApp(t, 1280, 820)
 	// The test grants notifications itself, so under -target the model answers the request and shows the notification instead of the system prompt, which nobody answers on an unattended machine.
 	app.NotificationAnswer = core.NotificationsGranted
-	app.WaitFor("id:home-surface", 3*time.Second)
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("text:Analysis for", fixture.DemoStart)
 	app.WaitFor("id:explorer-file-README.md", 3*time.Second)

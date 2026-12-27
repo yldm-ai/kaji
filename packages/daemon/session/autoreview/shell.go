@@ -389,6 +389,17 @@ func (c *shellCheck) credentialOperands(name string, args []string) {
 func (c *shellCheck) git(args []string) {
 	i := 0
 	for i < len(args) && strings.HasPrefix(args[i], "-") {
+		if c.lowRisk && args[i] == "-C" && i+1 < len(args) {
+			// It is a cd for this command only, so a pipeline does not matter.
+			cwd, resolved, nested := c.cwd, c.cwdResolved, c.nested
+			defer func() { c.cwd, c.cwdResolved = cwd, resolved }()
+			c.nested = 0
+			c.cd(args[i+1 : i+2])
+			c.nested = nested
+			i += 2
+			c.credentialOperands("git", args[i:])
+			continue
+		}
 		if !safeGitGlobalFlags[args[i]] {
 			// -c, -C, --git-dir, --work-tree, --exec-path and similar point git at other configuration or programs.
 			c.review(reasonGitExternal)

@@ -3,7 +3,6 @@ package orders
 import (
 	"cmp"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -666,7 +665,7 @@ func (w *WorkCompose) chips(cx *core.Scope) core.Node {
 		}
 		for _, p := range w.App.Projects.Get() {
 			if p.ID == id && id != "" {
-				return filepath.Base(p.Path)
+				return companydata.FolderName(p.Path)
 			}
 		}
 		if w.To.Get().Order() {

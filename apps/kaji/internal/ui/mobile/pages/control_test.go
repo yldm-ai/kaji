@@ -3,7 +3,9 @@
 package pages
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"net"
 	"slices"
 	"strconv"
@@ -76,18 +78,22 @@ func (r *controlRig) set(change func()) {
 
 // order is the rows of the list from the top.
 func (r *controlRig) order() []string {
-	var out []string
+	at := map[string]core.Points{}
 	var walk func(v *nsgotest.View)
 	walk = func(v *nsgotest.View) {
-		if id, ok := strings.CutPrefix(v.Props.TestID, "control-row-workspace:"); ok && !slices.Contains(out, id) {
-			out = append(out, id)
+		// The list keeps the views of rows it does not show, without a size.
+		if id, ok := strings.CutPrefix(v.Props.TestID, "control-row-workspace:"); ok {
+			if f := v.WindowFrame(); f.Size.Height > 0 && f.Origin.Y < 844 {
+				at[id] = f.Origin.Y
+			}
+			return
 		}
 		for _, c := range v.Children {
 			walk(c)
 		}
 	}
 	walk(r.Find("id:control-threads"))
-	return out
+	return slices.SortedFunc(maps.Keys(at), func(a, b string) int { return cmp.Compare(at[a], at[b]) })
 }
 
 func (r *controlRig) wantOrder(what string, want ...string) {
@@ -218,8 +224,8 @@ func TestControlHoldsItsOrderWhileRead(t *testing.T) {
 		sessions = append(sessions, controlTalk(string(rune('a'+i)), 10+i))
 	}
 	r := startControl(t, sessions)
-	before := r.order()
 	r.ScrollTo("id:control-list", core.Point{Y: 300})
+	before := r.order()
 	news := slices.Clone(sessions)
 	news[15] = controlTalk("p", 0, controlDone(protocol.AttentionFinished))
 	r.set(func() { r.put(news) })
@@ -381,17 +387,16 @@ func TestControlRowsSayTheirStatus(t *testing.T) {
 			}
 		}
 	}
-	rows := func() int { return len(r.Query("id:control-threads >> text:Archived")) }
-	if got := rows(); got != controlArchived {
-		t.Fatalf("%d archived sessions show, want %d", got, controlArchived)
+	if got := r.Find("id:control-archive-more").Props.Label; !strings.HasSuffix(got, " 5") {
+		t.Fatalf("the list offers %q, want all but %d archived sessions", got, controlArchived)
 	}
 	r.Press("id:control-chips-archived")
 	r.Settle()
 	r.wantOrder("under Archived no other")
 	r.Press("id:control-archive-more")
 	r.Settle()
-	if got := rows(); got != controlArchived+5 || r.Exists("id:control-archive-more") {
-		t.Fatalf("%d archived sessions show after Show more", got)
+	if r.Exists("id:control-archive-more") {
+		t.Fatal("archived sessions are left out after Show more")
 	}
 	r.Press("id:control-row-archived:session-old-01")
 	r.wantOpened("an archived session", "old-01")

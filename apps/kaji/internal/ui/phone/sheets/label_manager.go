@@ -15,7 +15,7 @@ import (
 )
 
 // LabelManagerSheet is labelManagerDialog on a phone: the labels, each of which opens to be renamed or removed, and a field that adds one. A workspace's own page puts labels on it.
-func LabelManagerSheet(cx *core.Scope, app *state.AppState, name, color *core.Signal[string], create func()) core.Node {
+func LabelManagerSheet(cx *core.Scope, app *state.AppState, name, color *core.Signal[string], saving func() bool, create func()) core.Node {
 	editing := core.NewSignal(cx, false)
 	label := core.NewSignalFunc(cx, protocol.WorkspaceLabel{}, nil)
 	cx.Effect(func() {
@@ -35,7 +35,7 @@ func LabelManagerSheet(cx *core.Scope, app *state.AppState, name, color *core.Si
 			core.View{Style: core.Style{Gap: 10, Padding: core.Edges{Top: 8, Left: phone.Inset, Right: phone.Inset}}, Children: []core.Node{
 				phone.Field{TestID: "label-name-input", Value: name.Get, OnChange: name.Set, OnSubmit: create, Placeholder: func() string { return locales.LabelsNewPlaceholder(cx) }},
 				labelColors(cx, "label-color-", color),
-				phone.Button{TestID: "label-create-btn", Kind: phone.Primary, Text: func() string { return locales.ActionCreate(cx) }, Disabled: func() bool { return strings.TrimSpace(name.Get()) == "" || !phone.Online(app) }, OnPress: create},
+				phone.Button{TestID: "label-create-btn", Kind: phone.Primary, Text: func() string { return locales.ActionCreate(cx) }, Busy: saving, Disabled: func() bool { return strings.TrimSpace(name.Get()) == "" || !phone.Online(app) }, OnPress: create},
 			}},
 		}},
 		labelSheet(cx, app, editing, label.Get),
@@ -44,7 +44,7 @@ func LabelManagerSheet(cx *core.Scope, app *state.AppState, name, color *core.Si
 
 // labelSheet renames, recolors or removes one label.
 func labelSheet(cx *core.Scope, app *state.AppState, open *core.Signal[bool], label func() protocol.WorkspaceLabel) core.Node {
-	name, color := core.NewSignal(cx, ""), core.NewSignal(cx, "")
+	name, color, saving := core.NewSignal(cx, ""), core.NewSignal(cx, ""), core.NewSignal(cx, false)
 	cx.Effect(func() {
 		l := label()
 		name.Set(l.Name)
@@ -52,16 +52,23 @@ func labelSheet(cx *core.Scope, app *state.AppState, open *core.Signal[bool], la
 	})
 	off := func() bool { return strings.TrimSpace(name.Get()) == "" || !phone.Online(app) }
 	save := func() {
-		if core.Untracked(cx, off) {
+		if core.Untracked(cx, off) || saving.GetUntracked() {
 			return
 		}
-		app.CreateOrUpdateLabel(core.Untracked(cx, label).ID, name.GetUntracked(), color.GetUntracked())
-		open.Set(false)
+		saving.Set(true)
+		id := core.Untracked(cx, label).ID
+		app.CreateOrUpdateLabel(id, name.GetUntracked(), color.GetUntracked(), func(saved bool) {
+			saving.Set(false)
+			// Another label can be open by now.
+			if saved && core.Untracked(cx, label).ID == id {
+				open.Set(false)
+			}
+		})
 	}
 	return phone.Sheet{TestID: "label-edit-sheet", Open: open.Get, OnClose: func() { open.Set(false) }, Title: func() string { return label().Name }, Children: []core.Node{phone.Pad(10,
 		phone.Field{TestID: "label-edit-name", Value: name.Get, OnChange: name.Set, OnSubmit: save, Placeholder: func() string { return locales.WorkspaceNameLabel(cx) }},
 		labelColors(cx, "label-edit-color-", color),
-		phone.Button{TestID: "label-edit-save", Kind: phone.Primary, Text: func() string { return locales.ActionSave(cx) }, Disabled: off, OnPress: save},
+		phone.Button{TestID: "label-edit-save", Kind: phone.Primary, Text: func() string { return locales.ActionSave(cx) }, Busy: saving.Get, Disabled: off, OnPress: save},
 		phone.DangerAction(cx, "label-edit-delete", func() string { return locales.LabelsDelete(cx) }, func() bool { return !phone.Online(app) }, func() {
 			app.DeleteLabel(core.Untracked(cx, label).ID)
 			open.Set(false)
