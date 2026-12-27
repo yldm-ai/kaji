@@ -120,6 +120,13 @@ func TestManagerActivityEnvAndReports(t *testing.T) {
 	if got.Activity != nil || got.Busy {
 		t.Fatalf("an interrupt clears working activity: %+v", got.Activity)
 	}
+	// A shell that takes the interrupt drops the line it has read, so nothing that counts is typed before it answers again.
+	waitUntil(t, "the shell after the interrupt", func() bool {
+		if err := m.WriteInput(info.ID, []byte("echo RE''ADY\n")); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Contains(captureText(t, m, info.ID), "READY")
+	})
 	if err := m.ReportActivity(info.ID, token, protocol.HookActivityNeedsInput); err != nil {
 		t.Fatal(err)
 	}
