@@ -41,6 +41,7 @@ func CrossHostSearch(t *testing.T) {
 	}
 
 	// 2. One of the build server names that computer and opens there.
+	app.Clear("id:chat-search-input")
 	app.Type("id:chat-search-input", "shell verification")
 	match := searchMatch(app, s.deploy.Session.ID)
 	app.WaitFor("id:chat-search-host >> text:Build Server", 3*time.Second)
@@ -60,6 +61,7 @@ func CrossHostSearch(t *testing.T) {
 	fixture.ExpireToasts(app)
 	app.Key("mod+shift+f")
 	app.WaitFor("id:chat-search-dialog", 3*time.Second)
+	app.Clear("id:chat-search-input")
 	app.Type("id:chat-search-input", "shell")
 	app.WaitFor("id:chat-search-unasked >> text:/Build Server/", 20*time.Second)
 }
