@@ -168,6 +168,8 @@ type Daemon struct {
 	hub       *hub.Manager
 	// cloud owns the machines that this daemon created in public clouds (see cloud.go).
 	cloud *cloud.Manager
+	// role is conn.fleet for who may ask before there is one.
+	role atomic.Pointer[hub.Fleet]
 	// nodeCreds issues credentials to the connected hosts, and credNode keeps those this computer got from another daemon.
 	nodeCreds *nodecreds.Manager
 	credNode  *nodecreds.Node

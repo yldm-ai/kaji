@@ -288,7 +288,9 @@ func DesktopPetMoves(t *testing.T) {
 	if !fixture.Headless() {
 		t.Skip("reads the headless model's window commands")
 	}
-	a := startPet(t, petEnvironment(), map[string]string{"kaji.pet": `{"version":0,"value":true}`})
+	env := petEnvironment()
+	env.OS = core.OSWindows // On a Mac the app stays without a window.
+	a := startPet(t, env, map[string]string{"kaji.pet": `{"version":0,"value":true}`})
 	p := a.pet()
 	if p == nil {
 		t.Fatal("the saved setting shows no pet")
