@@ -80,6 +80,12 @@ func AcceptShellNavigation(t *testing.T) {
 	fixture.RevealRow(app, demoID)
 	app.WaitForGone("id:sidebar-empty-demo", 3*time.Second)
 
+	// The list holds new rows while the pointer or keyboard focus is inside it. Return to the conversation before another client adds a workspace.
+	app.WaitFor("id:session-composer-input", 5*time.Second)
+	app.HoverOut()
+	app.Focus("id:session-composer-input")
+	fixture.WaitState(t, app, 5*time.Second, func() bool { return st.Shell.SidebarFrozen.GetUntracked() == nil })
+
 	// A second workspace on the daemon shows up in the list.
 	second := filepath.Join(t.TempDir(), "notes-app")
 	if err := os.MkdirAll(second, 0o755); err != nil {

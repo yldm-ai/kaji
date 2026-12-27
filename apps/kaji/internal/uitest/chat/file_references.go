@@ -38,20 +38,27 @@ func FileReferences(t *testing.T) {
 		t.Error("the menu of a reference opens the reply's too")
 	}
 	app.Screenshot("file-references/menu")
-	app.Press("id:reference-copy-reference")
-	if app.Clipboard != "pkg/ferry.go:120-122" {
-		t.Errorf("the reference copied is %q", app.Clipboard)
-	}
-	app.RightClick("id:reply-file-pkg/ferry.go:120-122")
-	app.WaitFor("id:reference-copy-path", 3*time.Second)
-	app.Press("id:reference-copy-path")
-	if want := filepath.Join(dir, "pkg", "ferry.go"); app.Clipboard != want {
-		t.Errorf("the path copied is %q, want %q", app.Clipboard, want)
-	}
+	// NSGo models the test clipboard and the end of a drag headless. Leave the system clipboard alone in a native window.
+	if fixture.Headless() {
+		app.Press("id:reference-copy-reference")
+		if app.Clipboard != "pkg/ferry.go:120-122" {
+			t.Errorf("the reference copied is %q", app.Clipboard)
+		}
+		app.RightClick("id:reply-file-pkg/ferry.go:120-122")
+		app.WaitFor("id:reference-copy-path", 3*time.Second)
+		app.Press("id:reference-copy-path")
+		if want := filepath.Join(dir, "pkg", "ferry.go"); app.Clipboard != want {
+			t.Errorf("the path copied is %q, want %q", app.Clipboard, want)
+		}
 
-	if got := app.DragFilesOut("id:reply-file-pkg/ferry.go:120-122", core.DragCopied); !slices.Equal(got, []string{filepath.Join(dir, "pkg", "ferry.go")}) {
-		t.Errorf("dragging a reference carries %q", got)
+		if got := app.DragFilesOut("id:reply-file-pkg/ferry.go:120-122", core.DragCopied); !slices.Equal(got, []string{filepath.Join(dir, "pkg", "ferry.go")}) {
+			t.Errorf("dragging a reference carries %q", got)
+		}
+	} else {
+		app.Find("id:reference-copy-path")
+		app.Key("escape")
 	}
+	app.WaitForGone("id:reference-copy-reference", 3*time.Second)
 
 	app.Press("id:reply-file-pkg/ferry.go:120-122")
 	app.WaitFor("id:code-editor", 5*time.Second)

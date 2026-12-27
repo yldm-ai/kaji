@@ -72,6 +72,7 @@ func AcceptPanes(t *testing.T) {
 	app.Settle()
 	app.Screenshot("accept-panes-03-more-menu")
 	app.Press("id:btn-ws-board-status")
+	app.WaitFor("id:ws-board-"+string(protocol.BoardInProgress), 3*time.Second)
 	app.Press("id:ws-board-" + string(protocol.BoardInProgress))
 	app.WaitUntil(5*time.Second, func() bool { return workspace().BoardStatus == protocol.BoardInProgress })
 	app.WaitForGone("id:ws-more-rename", 3*time.Second)
@@ -332,6 +333,8 @@ func AcceptPanes(t *testing.T) {
 	app.WaitForGone("id:browser-design-bar", 3*time.Second)
 	app.Press("id:browser-devtools-toggle")
 	app.WaitForGone("id:browser-devtools-drawer", 3*time.Second)
+
+	app.Settle()
 
 	// ---- Scripts ----
 	fixture.ShowToolPane(app, "scripts")

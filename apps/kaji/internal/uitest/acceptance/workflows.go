@@ -96,6 +96,8 @@ func DesktopFullWorkflow(t *testing.T) {
 	app.Key("escape")
 	app.WaitForGone("id:command-center-palette", 2*time.Second)
 
+	app.Settle()
+
 	// 8. Visit Projects, Automations' Schedules, the Import Session dialog, Plugins, and Settings.
 	fixture.OpenFromMore(app, "nav-projects")
 	app.WaitFor("id:screen-projects", 3*time.Second)
