@@ -47,6 +47,10 @@ The lead can give one swarm less with `maxCostUsd` and `maxMinutes`, never more.
 - **Time** counts once however many workers run. It stands still while no worker is at work, while all of them wait for the user's answer, and while the computer sleeps. What a worker on another host waits for is not known, so its waiting counts.
 - A host that cannot be reached for 2 minutes after the stop is given up. Its worker may still be at work there, and the message says so.
 
+### When the user ends it
+
+**End swarm** in the app, or `kaji swarm end <id>`, does the same as a budget that is used up, whatever is left of it. The message to the lead says that the user ended the swarm and tells it not to go on with the rest unless asked. Workers are stopped as with **Stop** in their own conversations, so there is no card with a limit.
+
 ## What every worker gets
 
 Kaji creates both when it starts the worker, before the `swarm` tool returns.
@@ -77,11 +81,14 @@ A paused worker goes on later in the same session and worktree. So does one that
 | Command | Shows |
 | --- | --- |
 | `kaji swarm status` | The swarms at work, oldest first. What each used of its budget, and for each task its state, host, session, retries, and why it waits and when it is tried again. |
+| `kaji swarm end <id>` | Ends the swarm as a whole. |
 | `kaji swarm events` | The log of the tasks: queued, waiting, started, retried, preempted, finished, stopped by the budget and so on, the newest last. `--swarm` and `--session` (the lead) narrow it, `--limit` says how many. |
 
-Both take `-o json`. The status is read from the stored queue, so it is the same after a restart, and a swarm leaves it once all its tasks are done. The log outlives swarms and their sessions; the daemon keeps the newest 5000 events. A task has no session in the status until its worker exists.
+In the app, the lead's conversation has a **Swarm** button above the composer, on the phone a line that says what goes on beside the turn. It opens the same list: what was used of the money and the time, every task with its state, computer and retries, and why it waits. A press on a task opens its worker, and **End swarm** ends the swarm after a question.
 
-Clients use `swarm.status.request` and `swarm.events.request`, which need the same permission as listing sessions. A daemon that has them sets `swarmStatus` in its features. A page of events is newest first and holds 100 unless `limit` asks for up to 1000; `before` takes the ID of the last one to get the next page.
+The commands take `-o json`. The status is read from the stored queue, so it is the same after a restart, and a swarm leaves it once all its tasks are done. The log outlives swarms and their sessions; the daemon keeps the newest 5000 events. A task has no session in the status until its worker exists.
+
+Clients use `swarm.status.request` and `swarm.events.request`, which need the same permission as listing sessions. A daemon that has them sets `swarmStatus` in its features. `swarm.end.request` needs the permission to stop a session, and `swarms.changed` tells clients to read the status again; both come with `swarmEnd`. A page of events is newest first and holds 100 unless `limit` asks for up to 1000; `before` takes the ID of the last one to get the next page.
 
 ## Canvas
 

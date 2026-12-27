@@ -696,7 +696,7 @@ func (d *Daemon) importSession(ctx context.Context, req protocol.SessionImportRe
 	} else if ok && rec.Status == store.SessionImportDone && rec.Result != nil {
 		return *rec.Result, nil
 	} else if ok {
-		if err := d.takeBackSessionImport(req.CopyID); err != nil {
+		if err := d.takeBackSessionImport(ctx, rec); err != nil {
 			return protocol.SessionImportResult{}, fmt.Errorf("what an earlier attempt left could not be removed: %w", err)
 		}
 	}
@@ -726,21 +726,43 @@ func copyIDSuffix(copyID string) string {
 }
 
 // takeBackSessionImport removes the session, the workspace and the worktree an earlier attempt made, when the daemon stopped before that attempt could end. They have the IDs the next attempt uses, and the worktree holds the branch it checks out.
-func (d *Daemon) takeBackSessionImport(copyID string) error {
-	suffix := copyIDSuffix(copyID)
+func (d *Daemon) takeBackSessionImport(ctx context.Context, rec store.SessionImportRecord) error {
+	suffix := copyIDSuffix(rec.CopyID)
 	if _, ok := d.sessions.Get("se-" + suffix); ok {
 		if err := d.sessions.Delete("se-" + suffix); err != nil {
 			return err
 		}
 	}
 	ws, ok, err := d.store.GetWorkspace("ws-" + suffix)
-	if err != nil || !ok {
+	if err != nil {
 		return err
+	}
+	if !ok {
+		if rec.Status == store.SessionImportRunning && rec.Worktree != nil {
+			d.removeUnrecordedWorktree(ctx, *rec.Worktree)
+		}
+		return nil
 	}
 	if _, err := d.archiveWorkspace(ws, true, true); err != nil {
 		return err
 	}
 	return d.waitWorktreeRemoval(ws.ID)
+}
+
+// removeUnrecordedWorktree removes the worktree of an import that ended before its workspace was saved. One that is used, holds another branch or has changes may be somebody else's by now and stays: the next attempt then takes another branch name.
+func (d *Daemon) removeUnrecordedWorktree(ctx context.Context, wt store.SessionImportWorktree) {
+	entries, err := d.git.ListWorktrees(ctx, wt.RepoRoot)
+	if err != nil || !slices.ContainsFunc(entries, func(e protocol.WorktreeEntry) bool {
+		return !e.Main && e.Branch == wt.Branch && sameCheckout(e.Path, wt.Dir)
+	}) {
+		return
+	}
+	if used, err := d.worktreeUsedByOtherWorkspace(protocol.Workspace{Cwd: wt.Dir}); used || err != nil {
+		return
+	}
+	if err := d.git.RemoveWorktree(ctx, wt.RepoRoot, wt.Dir, false); err != nil {
+		d.logger().Warn("session import: remove the worktree of an earlier attempt", "worktree", wt.Dir, "err", err)
+	}
 }
 
 func (d *Daemon) runSessionImport(ctx context.Context, req protocol.SessionImportRequest) (protocol.SessionImportResult, error) {
@@ -793,6 +815,13 @@ func (d *Daemon) runSessionImport(ctx context.Context, req protocol.SessionImpor
 	base := req.Git.BaseBranch
 	if base != "" && !d.git.RefExists(ctx, proj.Path, base) {
 		base = ""
+	}
+	if err := d.store.SaveSessionImport(store.SessionImportRecord{
+		CopyID:   req.CopyID,
+		Status:   store.SessionImportRunning,
+		Worktree: &store.SessionImportWorktree{RepoRoot: proj.Path, Branch: branch, Dir: d.git.WorktreeDir(proj.Path, branch)},
+	}); err != nil {
+		return protocol.SessionImportResult{}, err
 	}
 	ws, err := d.provisionWorkspace(ctx, protocol.CreateWorkspaceRequest{
 		ProjectID:      proj.ID,

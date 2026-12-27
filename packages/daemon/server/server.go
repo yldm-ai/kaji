@@ -661,6 +661,9 @@ func Start(opts Options) (*Daemon, error) {
 			d.retireSessionPush(protocol.SessionSnapshot{ID: sessionID})
 			d.broadcastSessionEvent(protocol.MsgSessionDeletedEvent, map[string]string{"sessionId": sessionID})
 		},
+		OnSwarm: func(protocol.SwarmEvent, *protocol.TurnLimit) {
+			d.broadcastSessionEvent(protocol.MsgSwarmsChangedEvent, struct{}{})
+		},
 	})
 	d.watchAgentWorkers()
 	d.startLocks()
@@ -1266,6 +1269,8 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 					continue
 				}
 			}
+			// Read before they are checked, so that serveRequest notices every later change.
+			admitted := client.permissions()
 			if d.rejectInbound(client, sm) {
 				continue
 			}
@@ -1284,7 +1289,7 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 				d.enqueueRouteFrame(client, sm)
 				continue
 			}
-			go d.handleSessionRPC(ctx, client, sm)
+			go d.serveRequest(ctx, client, sm, admitted)
 		}
 	}
 }
@@ -1518,6 +1523,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			TranslateReplies:         true,
 			SuggestReplies:           true,
 			SwarmStatus:              true,
+			SwarmEnd:                 true,
 			McpDirectory:             true,
 			Addresses:                true,
 			FleetSync:                d.sharesHosts(),
