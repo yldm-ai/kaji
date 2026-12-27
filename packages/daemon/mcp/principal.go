@@ -85,8 +85,9 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"list_hosts": protocol.PermWorkspaceRead,
 	// Asking to move a session only raises a confirmation card for the user.
 	"request_session_move": protocol.PermWorkspaceWrite,
-	// A proposed rule waits for the user too.
+	// A proposed rule or skill waits for the user too.
 	"propose_project_rule": protocol.PermWorkspaceWrite,
+	"propose_skill":        protocol.PermWorkspaceWrite,
 	"list_providers":       protocol.PermWorkspaceRead,
 	"list_models":          protocol.PermWorkspaceRead,
 	"inspect_provider":     protocol.PermWorkspaceRead,

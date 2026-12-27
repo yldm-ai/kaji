@@ -527,7 +527,7 @@ func (d *Daemon) describeMove(ctx context.Context, req *protocol.CreateWorkspace
 		return false
 	}
 	want.RemoteURL = remote
-	want.BaseBranch = cmp.Or(req.BaseBranch, d.git.DefaultBranch(ctx, dir))
+	want.BaseBranch = cmp.Or(req.BaseBranch, d.git.BaseBranch(ctx, dir))
 	want.BaseCommit = d.git.WorktreeStartCommit(ctx, dir, want.BaseBranch)
 	return want.BaseCommit != ""
 }
