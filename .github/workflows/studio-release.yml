@@ -108,7 +108,7 @@ jobs:
           xcrun stapler validate "${installers[0]}"
           spctl --assess --type open --context context:primary-signature --verbose=2 "${installers[0]}"
           for arch in x64 arm64; do
-            for kind in deb pkg.tar.gz AppImage; do
+            for kind in deb AppImage; do
               packages=(*-linux-"$arch.$kind")
               test -s "${packages[0]}"
               installers+=("${packages[0]}")
