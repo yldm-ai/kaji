@@ -257,7 +257,7 @@ func (t *phoneThread) entry(cx *core.Scope, item func() chatview.PhoneEntry) cor
 	if cx.Now().Sub(first.Row.Timestamp) < freshFor {
 		style.Animated = arriving(cx)
 	}
-	return core.View{Ref: ref, Style: style, Children: []core.Node{t.message(cx, func() protocol.TimelineRow { return item().Row })}}
+	return core.View{Ref: ref, Style: style, Children: []core.Node{t.message(cx, func() protocol.TimelineRow { return *item().Row })}}
 }
 
 // arriving lets a new message rise into its place.
@@ -584,7 +584,7 @@ func (t *phoneThread) work(cx *core.Scope, item func() chatview.PhoneEntry) core
 				}},
 			}}}}
 	}, Else: func(cx *core.Scope) core.Node {
-		summary := core.NewMemo(cx, func() chatview.Summary { return chatview.Summarize(item().Steps) }).Get
+		summary := core.NewMemo(cx, func() chatview.Summary { return item().Summary() }).Get
 		text := func() string { return phoneWorkLabel(cx, summary()) }
 		value := func() string {
 			failed, span := phoneWorkFailedCount(cx, summary().Failed), phoneSpan(cx, item().Elapsed)
