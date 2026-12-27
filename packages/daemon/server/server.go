@@ -3581,9 +3581,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonPairingResp, sm.RequestID, offer, nil)
 
 	case protocol.MsgDaemonReloadReq:
-		base := d.baseBranch()
+		base, hooksWereEnabled := d.baseBranch(), d.cfgMgr.Config().EnableTerminalAgentHooks
 		cfg, err := d.cfgMgr.Reload()
 		if err == nil {
+			if cfg.EnableTerminalAgentHooks != hooksWereEnabled {
+				d.applyTerminalAgentHooks(cfg.EnableTerminalAgentHooks)
+			}
 			if d.baseBranch() != base {
 				go d.followBaseBranch(context.WithoutCancel(ctx))
 			}
