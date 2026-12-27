@@ -48,15 +48,11 @@
 - A session profile you add, change or delete works in new sessions at once, not only after the daemon starts again.
 - Updating a plugin works for annotated Git tags, leaves a switched-off plugin off without starting it, and no longer waits for programs its build left running.
 - A plugin whose server ended is shown as failed even while a program it started still runs.
-- A plugin that hangs, or that describes one of its tools wrongly, no longer blocks sessions or stops the daemon, and a plugin installed from a branch gets its updates from that branch.
-- A session that you began in Claude Code, Codex or Pi with a picture is listed for import with its folder and its title.
-- An agent that refuses to start a turn now says why at once, also when it was started through `npx` or `uvx`, instead of leaving the session running.
-- Claude Code goes on when an MCP server asks it something Kaji has no form for, and a permission prompt that Claude no longer needs disappears.
-- The usage of OpenCode Go is read with OpenCode's own key only.
 - The version of an agent is no longer replaced by a warning that its program prints, and its updates are found again.
 - The test of an MCP server also shows its tools with what each one does, folded under the server, and so does `kaji mcp test`.
 - Sessions that may control a Mac can press buttons, choose menu items and fill in fields by name instead of guessing from a picture, without moving your pointer; password apps, System Settings and Kaji itself stay off limits.
 - A goal that the agent reports as reached now ends also when its reason has a brace or a code fence in it, instead of starting another turn.
+- Usage also shows Claude's weekly limits for Opus and Sonnet, finds the limits of Codex and Claude Code when Kaji cannot read their sign-in, and stays up to date for Antigravity while you use it.
 - Importing a session of Codex or Claude Code lists only those you began there yourself, up to 100 each, by what you asked first, and opens one in the workspace of its folder instead of the one on screen.
 - A session tells you when a shared MCP server gives its agent no tools, because it lacks a secret, its sign-in ended or it did not start, and Settings shows it too; several servers can be added there by pasting their `mcpServers` JSON.
 - An agent that cannot reopen a conversation gets the chat history with each message instead of forgetting all that was said, and the chat tells you so.
