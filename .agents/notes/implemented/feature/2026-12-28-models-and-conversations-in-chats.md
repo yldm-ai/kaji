@@ -17,7 +17,7 @@ In a chat, `/new` was a one-way street: the conversation before stayed in Kaji, 
 
 ## Alternatives considered
 
-- Buttons under the message: each service has its own kind, and two of them have none for a bot without a public address.
+- Buttons under the message: each service has its own kind, while words work the same in all of them, also in those of plugins.
 - The title of the session as the name in the list: all sessions of a bot have the same one.
 - Changing the model of the bot itself: one chat would decide for all others.
 
