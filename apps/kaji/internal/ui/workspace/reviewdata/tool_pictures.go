@@ -1,12 +1,16 @@
 package reviewdata
 
 import (
+	"context"
+	"time"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -43,13 +47,15 @@ func ToolPictures(cx *core.Scope, app *state.AppState, row func() protocol.Timel
 func toolPicture(cx *core.Scope, app *state.AppState, shape protocol.ToolPicture, picture func() state.Picture) core.Node {
 	colors := ui.ColorsOf(cx)
 	data := core.NewSignalFunc(cx, []byte(nil), nil)
-	ctx, p := cx.Context(), core.Untracked(cx, picture)
-	go func() {
+	p := core.Untracked(cx, picture)
+	FromHost(cx, app, time.Minute, func(ctx context.Context, cl *client.Client) ([]byte, error) {
+		return cl.DownloadToolPicture(ctx, p.SessionID, p.ID, toolPicturePixels)
+	}, func(b []byte, err error) {
 		// A picture that cannot be read keeps its place, and the viewer says why it shows nothing.
-		if b, err := app.ReadToolPicture(ctx, p, toolPicturePixels); err == nil {
-			cx.Post(func() { data.Set(b) })
+		if err == nil {
+			data.Set(b)
 		}
-	}()
+	})
 	size := toolPictureSize(shape)
 	style := core.Style{Width: core.Pt(size.Width), Height: core.Pt(size.Height)}
 	return motion.Button{

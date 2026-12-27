@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/base64"
 	"path/filepath"
-	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -45,8 +44,7 @@ func pictureData(cx *core.Scope, app *state.AppState, cwd string, att protocol.S
 		}
 	}
 	if cwd != "" && att.Path != "" && len(data.GetUntracked()) == 0 {
-		// A task started from Home names its files by their full path.
-		reviewdata.HostImageData(cx, app, cwd, strings.TrimPrefix(att.Path, cwd), data.Set)
+		reviewdata.HostImageData(cx, app, cwd, state.PathInFolder(cwd, att.Path), data.Set)
 	}
 	return data
 }

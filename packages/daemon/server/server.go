@@ -3595,7 +3595,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		cfg, err := d.cfgMgr.Reload()
 		if err == nil {
 			if cfg.EnableTerminalAgentHooks != hooksWereEnabled {
-				applyTerminalAgentHooks(cfg.EnableTerminalAgentHooks)
+				d.applyTerminalAgentHooks(cfg.EnableTerminalAgentHooks)
 			}
 			if d.baseBranch() != base {
 				go d.followBaseBranch(context.WithoutCancel(ctx))

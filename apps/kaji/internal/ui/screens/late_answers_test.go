@@ -1,0 +1,338 @@
+//go:build !js
+
+package screens
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/base/dragdrop"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fakehost"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// refuseOnce refuses the first request of type kind and answers the later ones with v.
+func refuseOnce(h *fakehost.Host, kind string, v any) {
+	refused := false
+	h.Answer(kind, func(json.RawMessage) (any, string) {
+		if !refused {
+			refused = true
+			return nil, "the disk is full"
+		}
+		return v, ""
+	})
+}
+
+// TestBoardKeepsWhatTheHostRefused writes a card and a message that sends a card back, and the host takes neither at first.
+func TestBoardKeepsWhatTheHostRefused(t *testing.T) {
+	started := time.Now()
+	card := protocol.BoardCard{ID: "c1", BoardID: "b1", Title: "Login", Status: protocol.BoardInReview, SessionID: "s1", WorkspaceID: "w1", StartedAt: &started, LastMessage: "Done"}
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Always(protocol.MsgBoardListReq, protocol.BoardListResponse{Boards: []protocol.Board{{ID: "b1", ProjectID: "kaji", Name: "Board"}}})
+		h.Always(protocol.MsgBoardCardListReq, protocol.BoardCardListResponse{Board: protocol.Board{ID: "b1", ProjectID: "kaji"}, Cards: []protocol.BoardCard{card}})
+		refuseOnce(h, protocol.MsgBoardCardUpsertReq, protocol.BoardCard{ID: "c2", BoardID: "b1"})
+		refuseOnce(h, protocol.MsgBoardCardSendBackReq, card)
+	}, func(cx *core.Scope, s *state.AppState) core.Node {
+		return fleetKanbanBoard(cx, s, func() []protocol.Workspace { return nil }, func() map[string]fleetWSStats { return nil }, func() bool { return false })
+	})
+	r.State.Boards.Load("kaji")
+	r.WaitFor("id:board-card-send-back-c1", 5*time.Second)
+
+	r.Press("id:board-add-card")
+	r.WaitFor("id:board-card-title", 5*time.Second)
+	r.Type("id:board-card-title", "Sign in with a key")
+	r.Press("id:board-card-save")
+	r.WaitFor("text:the disk is full", 5*time.Second)
+	r.Settle()
+	if !r.Exists("id:board-card-form") {
+		t.Error("the card the host refused is gone")
+	} else {
+		r.Press("id:board-card-save")
+		r.WaitForGone("id:board-card-form", 5*time.Second)
+		if got := r.Host.Got(protocol.MsgBoardCardUpsertReq); len(got) != 2 || !strings.Contains(string(got[1]), "Sign in with a key") {
+			t.Errorf("sent %s", got)
+		}
+	}
+
+	r.Press("id:board-card-send-back-c1")
+	r.WaitFor("id:board-card-send-back-input-c1", 5*time.Second)
+	r.Type("id:board-card-send-back-input-c1", "Also on the phone")
+	r.Press("id:board-card-send-back-submit-c1")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgBoardCardSendBackReq)) == 1 })
+	r.Settle()
+	if !r.Exists("id:board-card-send-back-input-c1") {
+		t.Fatal("the message the host refused is gone")
+	}
+	r.Press("id:board-card-send-back-submit-c1")
+	r.WaitForGone("id:board-card-send-back-input-c1", 5*time.Second)
+	if got := r.Host.Got(protocol.MsgBoardCardSendBackReq); len(got) != 2 || !strings.Contains(string(got[1]), "Also on the phone") {
+		t.Errorf("sent %s", got)
+	}
+}
+
+// TestBoardFollowsARenamedBranch renames the branch of a workspace that the board shows.
+func TestBoardFollowsARenamedBranch(t *testing.T) {
+	var shown *core.Signal[string]
+	r := fakehost.Start(t, nil, func(cx *core.Scope, s *state.AppState) core.Node {
+		shown = core.NewSignal(cx, "main")
+		return dragdrop.Area{Children: []core.Node{fleetWorkspaceKanbanCard(cx, s, func() protocol.Workspace {
+			return protocol.Workspace{ID: "w1", Title: "Payments", Branch: shown.Get()}
+		}, "", "")}}
+	})
+	shown.Set("release")
+	r.Settle()
+	if !r.Exists("text:release") {
+		t.Error("the card still names the old branch")
+	}
+}
+
+// TestAnswersOfOneProviderStayWithIt looks for an update of one provider, and opens the next one before the answer is there.
+func TestAnswersOfOneProviderStayWithIt(t *testing.T) {
+	answer := make(chan struct{})
+	var provider *core.Signal[string]
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Answer(protocol.MsgProviderUpdateCheckReq, func(json.RawMessage) (any, string) {
+			<-answer
+			return protocol.ProviderUpdateCheck{Provider: "codex", Status: "available", LatestVersion: "9.9.9", CanUpdate: true}, ""
+		})
+		h.Answer(protocol.MsgProviderDiagnosticReq, func(json.RawMessage) (any, string) {
+			// After the answer about the first provider, which nothing on the page tells of.
+			<-answer
+			time.Sleep(200 * time.Millisecond)
+			return protocol.ProviderDiagnostic{Provider: "gemini", Text: "Gemini is installed"}, ""
+		})
+	}, func(cx *core.Scope, s *state.AppState) core.Node {
+		provider = core.NewSignal(cx, "")
+		return providerDetailDialog(cx, s, provider, providerActions{})
+	})
+	r.State.Providers.Set([]protocol.ProviderSnapshotEntry{{Provider: "codex", Label: "Codex", Enabled: true}, {Provider: "gemini", Label: "Gemini", Enabled: true}})
+	provider.Set("codex")
+	r.WaitFor("id:provider-check-update-btn", 5*time.Second)
+	r.Press("id:provider-check-update-btn")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgProviderUpdateCheckReq)) == 1 })
+	r.Key("escape")
+	r.WaitUntil(5*time.Second, func() bool { return provider.GetUntracked() == "" })
+	r.Settle()
+	provider.Set("gemini")
+	r.WaitFor("id:provider-diagnostic-btn", 5*time.Second)
+	r.Press("id:provider-diagnostic-btn")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgProviderDiagnosticReq)) == 1 })
+	close(answer)
+	r.WaitFor("id:provider-diagnostic-output", 5*time.Second)
+	if r.Exists("id:provider-update-btn") {
+		t.Error("the update of Codex is offered for Gemini")
+	}
+}
+
+// TestSavedProfileLeavesTheNextOneOpen opens another profile while the host still saves the first.
+func TestSavedProfileLeavesTheNextOneOpen(t *testing.T) {
+	answer := make(chan struct{})
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Answer(protocol.MsgProfileSaveReq, func(json.RawMessage) (any, string) { <-answer; return map[string]any{"id": "a"}, "" })
+	}, settingsProfilesAndSkills)
+	r.State.Profiles.Set([]protocol.SessionProfile{{ID: "b", Name: "Reviewer", Provider: "codex"}})
+	r.WaitFor("id:profile-name-input", 5*time.Second)
+	r.Type("id:profile-name-input", "Writer")
+	r.Press("id:profile-save")
+	r.Press("id:profile-save")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgProfileSaveReq)) > 0 })
+	r.Press("id:profile-edit-b")
+	r.WaitFor("id:profile-cancel-edit", 5*time.Second)
+	close(answer)
+	r.WaitFor("text:Writer >> nth=0", 5*time.Second)
+	r.Settle()
+	if n := len(r.Host.Got(protocol.MsgProfileSaveReq)); n != 1 {
+		t.Errorf("two presses saved %d profiles", n)
+	}
+	if !r.Exists("id:profile-cancel-edit") {
+		t.Error("the profile that was opened since is closed")
+	}
+}
+
+// TestGateNoteStaysWithItsGate leaves a note at the first gate of a run, which goes on to a second gate with choices of the same names.
+func TestGateNoteStaysWithItsGate(t *testing.T) {
+	gate := func(step, label string) protocol.WorkflowRun {
+		return protocol.WorkflowRun{ID: "r1", Name: "Release", Status: "waiting_gate", PendingGate: &protocol.WorkflowGateState{StepID: step, Prompt: step, Options: []protocol.WorkflowGateChoice{{ID: "yes", Label: label}}}}
+	}
+	r := fakehost.Start(t, nil, func(cx *core.Scope, s *state.AppState) core.Node {
+		_, body := workflowsTab(cx, s)
+		return body
+	})
+	r.State.UpsertWorkflowRun(gate("build", "Build it"))
+	r.WaitFor("id:wf-gate-note", 5*time.Second)
+	r.Type("id:wf-gate-note", "only the Mac build")
+	r.State.UpsertWorkflowRun(gate("ship", "Ship it"))
+	r.Settle()
+	if !r.Exists("text:Ship it") {
+		t.Error("the second gate shows the choice of the first")
+	}
+	r.Press("id:wf-gate-choice-yes")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgWorkflowGateResolveReq)) == 1 })
+	if got := string(r.Host.Got(protocol.MsgWorkflowGateResolveReq)[0]); strings.Contains(got, "only the Mac build") {
+		t.Errorf("the second gate got the note of the first: %s", got)
+	}
+}
+
+// TestEditedWorkflowKeepsItsFolder edits a workflow of one project while a workspace of another is selected.
+func TestEditedWorkflowKeepsItsFolder(t *testing.T) {
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Always(protocol.MsgWorkflowListReq, []protocol.WorkflowSpec{{ID: "nightly", Name: "Nightly", Cwd: "/site", Trigger: "cron:0 3 * * *", YAMLSource: "name: Nightly\n"}})
+	}, func(cx *core.Scope, s *state.AppState) core.Node {
+		_, body := workflowsTab(cx, s)
+		return body
+	})
+	r.State.Workspaces.Set([]protocol.Workspace{{ID: "w1", ProjectID: "kaji", Cwd: "/kaji"}})
+	r.State.SelectedWorkspaceID.Set("w1")
+	r.State.Workflows.Set([]protocol.WorkflowSpec{{ID: "nightly", Name: "Nightly", Cwd: "/site", Trigger: "cron:0 3 * * *", YAMLSource: "name: Nightly\n"}})
+	r.WaitFor("id:wf-run-nightly", 5*time.Second)
+	r.Press("role:button YAML Workflow Editor")
+	r.WaitFor("id:workflow-save-btn", 5*time.Second)
+	r.Press("id:workflow-save-btn")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgWorkflowSaveReq)) == 1 })
+	var got protocol.WorkflowSpec
+	if err := json.Unmarshal(r.Host.Got(protocol.MsgWorkflowSaveReq)[0], &got); err != nil || got.ID != "nightly" || got.Cwd != "/site" {
+		t.Errorf("saved %+v, %v", got, err)
+	}
+}
+
+// TestHostRowFollowsItsHost renames a saved host while the settings show it.
+func TestHostRowFollowsItsHost(t *testing.T) {
+	r := fakehost.Start(t, nil, settingsHosts)
+	r.State.Hosts.Set(append(r.State.Hosts.GetUntracked(), state.HostEntry{ID: "mini", Name: "Mini", URL: "ws://mini.example"}))
+	r.WaitFor("text:ws://mini.example", 5*time.Second)
+	hosts := append([]state.HostEntry(nil), r.State.Hosts.GetUntracked()...)
+	hosts[len(hosts)-1].Name, hosts[len(hosts)-1].URL = "Studio", "ws://studio.example"
+	r.State.Hosts.Set(hosts)
+	r.Settle()
+	if r.Exists("text:Mini") || !r.Exists("text:ws://studio.example") {
+		t.Error("the row still shows the old name or address")
+	}
+}
+
+// TestAddedModelStaysUntilItIsThere types the ID of a model, and the host refuses to save it at first.
+func TestAddedModelStaysUntilItIsThere(t *testing.T) {
+	entry := protocol.ProviderSnapshotEntry{Provider: "codex", Label: "Codex", Enabled: true, Status: protocol.ProviderStatusReady}
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		refuseOnce(h, protocol.MsgDaemonConfigSetReq, protocol.DaemonConfig{})
+	}, func(cx *core.Scope, s *state.AppState) core.Node {
+		return providerModelForm(cx, s, func() *protocol.ProviderSnapshotEntry { return s.ProviderByID("codex") })
+	})
+	r.Type("id:provider-model-id", "gpt-next")
+	r.Press("id:provider-model-add")
+	r.WaitFor("text:/the disk is full/", 5*time.Second)
+	r.Settle()
+	if got := r.Find("id:provider-model-id").Text; got != "gpt-next" {
+		t.Fatalf("the field holds %q after the host refused the model", got)
+	}
+	r.Press("id:provider-model-add")
+	entry.Models = []protocol.AgentModelDefinition{{ID: "gpt-next"}}
+	r.State.Providers.Set([]protocol.ProviderSnapshotEntry{entry})
+	r.WaitUntil(5*time.Second, func() bool { return r.Find("id:provider-model-id").Text == "" })
+}
+
+// TestIntervalsOfferWhatIsSet: the command line takes any number of hours, which the list has to show too.
+func TestIntervalsOfferWhatIsSet(t *testing.T) {
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Always(protocol.MsgDaemonConfigGetReq, protocol.DaemonConfig{Bots: protocol.BotsConfig{DefaultLookAroundHours: 24}})
+	}, settingsBots)
+	r.WaitFor("id:settings-bots-lookaround-select >> text:24h", 5*time.Second)
+}
+
+// TestGitHubAccountsOfTheHostBefore switches to a host that cannot say which accounts it has.
+func TestGitHubAccountsOfTheHostBefore(t *testing.T) {
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Always(protocol.MsgForgeAccountsReq, protocol.ForgeAccounts{CLIInstalled: true, Accounts: []protocol.ForgeAccount{{Host: "git.example"}}})
+	}, settingsGitHubAccounts)
+	r.WaitFor("id:settings-github-git.example", 5*time.Second)
+	r.Host.Answer(protocol.MsgForgeAccountsReq, func(json.RawMessage) (any, string) { return nil, "gh is not there" })
+	r.State.ActiveHostID.Set("other")
+	r.WaitFor("text:gh is not there", 5*time.Second)
+	if r.Exists("id:settings-github-git.example") {
+		t.Error("the accounts of the host before are still shown")
+	}
+}
+
+// TestSavedFormLeavesTheNextOneOpen opens another schedule, workflow or plugin while the host still saves the first.
+func TestSavedFormLeavesTheNextOneOpen(t *testing.T) {
+	tab := func(page func(*core.Scope, *state.AppState) (core.Node, core.Node)) func(*core.Scope, *state.AppState) core.Node {
+		return func(cx *core.Scope, s *state.AppState) core.Node {
+			actions, body := page(cx, s)
+			return core.Group{actions, body}
+		}
+	}
+	for _, c := range []struct {
+		name, kind, open, submit, next, saved string
+		page                                  func(*core.Scope, *state.AppState) core.Node
+		fill                                  func(*fakehost.App)
+		still                                 func(*fakehost.App) bool
+	}{
+		{"schedule", protocol.MsgScheduleCreateReq, "id:schedules-new-btn", "id:sched-create-submit", "id:schedule-edit-other", "", tab(schedulesTab), func(r *fakehost.App) {
+			r.Type("id:sched-name", "Morning")
+			r.Type("id:sched-prompt", "Read the logs")
+		}, func(r *fakehost.App) bool {
+			return r.Exists("id:sched-name") && r.Find("id:sched-name").Text == "Other"
+		}},
+		{"workflow", protocol.MsgWorkflowSaveReq, "id:workflow-new-btn", "id:workflow-save-btn", "role:button YAML Workflow Editor", "text:Morning", tab(workflowsTab), nil, func(r *fakehost.App) bool {
+			return r.Exists("id:workflow-save-btn")
+		}},
+		{"plugin", protocol.MsgPluginSettingsSetReq, "id:plugin-settings-a", "id:plugin-settings-save-btn", "id:plugin-settings-b", "text:a: Save", settingsPlugins, nil, func(r *fakehost.App) bool {
+			return r.Exists("id:plugin-settings-save-btn")
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			answer := make(chan struct{})
+			r := fakehost.Start(t, func(h *fakehost.Host) {
+				h.Always(protocol.MsgScheduleListReq, []protocol.Schedule{{ID: "other", Name: "Other", Prompt: "Look around", Cron: "0 9 * * *"}})
+				h.Always(protocol.MsgWorkflowListReq, []protocol.WorkflowSpec{{ID: "other", Name: "Other", YAMLSource: "name: Other\n"}})
+				h.Always(protocol.MsgPluginListReq, []protocol.PluginManifest{
+					{ID: "a", Name: "First", Source: "builtin", Metadata: map[string]string{"hasSettings": "true"}},
+					{ID: "b", Name: "Second", Source: "builtin", Metadata: map[string]string{"hasSettings": "true"}},
+				})
+				h.Always(protocol.MsgPluginSettingsGetReq, map[string]any{})
+				h.Answer(c.kind, func(json.RawMessage) (any, string) {
+					<-answer
+					return map[string]any{"id": "new", "name": "Morning"}, ""
+				})
+			}, c.page)
+			r.WaitFor(c.next, 5*time.Second)
+			r.Press(c.open)
+			r.WaitFor(c.submit, 5*time.Second)
+			if c.fill != nil {
+				c.fill(r)
+			}
+			r.Press(c.submit)
+			r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(c.kind)) == 1 })
+			r.Press(c.next)
+			r.Settle()
+			if !c.still(r) {
+				t.Fatal("the next one did not open")
+			}
+			close(answer)
+			if c.saved != "" {
+				r.WaitFor(c.saved, 5*time.Second)
+			} else {
+				r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgScheduleListReq)) > 1 || !c.still(r) })
+			}
+			r.Settle()
+			if !c.still(r) {
+				t.Error("the one that was opened since is closed")
+			}
+		})
+	}
+}
+
+// TestSkillRowFollowsItsSkill changes what a skill is for while the settings list it.
+func TestSkillRowFollowsItsSkill(t *testing.T) {
+	r := fakehost.Start(t, nil, settingsProfilesAndSkills)
+	r.State.Skills.Set([]protocol.AgentSkill{{ID: "pdf", Name: "pdf", Description: "Reads documents"}})
+	r.WaitFor("text:Reads documents", 5*time.Second)
+	r.State.Skills.Set([]protocol.AgentSkill{{ID: "pdf", Name: "pdf", Description: "Reads and fills documents"}})
+	r.Settle()
+	if !r.Exists("text:Reads and fills documents") {
+		t.Error("the row still shows the old description")
+	}
+}
