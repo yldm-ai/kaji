@@ -52,6 +52,7 @@
 - The test of an MCP server also shows its tools with what each one does, folded under the server, and so does `kaji mcp test`.
 - Sessions that may control a Mac can press buttons, choose menu items and fill in fields by name instead of guessing from a picture, without moving your pointer; password apps, System Settings and Kaji itself stay off limits.
 - A goal that the agent reports as reached now ends also when its reason has a brace or a code fence in it, instead of starting another turn.
+- Usage also shows Claude's weekly limits for Opus and Sonnet, finds the limits of Codex and Claude Code when Kaji cannot read their sign-in, and stays up to date for Antigravity while you use it.
 - Importing a session of Codex or Claude Code lists only those you began there yourself, up to 100 each, by what you asked first, and opens one in the workspace of its folder instead of the one on screen.
 - A session tells you when a shared MCP server gives its agent no tools, because it lacks a secret, its sign-in ended or it did not start, and Settings shows it too; several servers can be added there by pasting their `mcpServers` JSON.
 - An agent that cannot reopen a conversation gets the chat history with each message instead of forgetting all that was said, and the chat tells you so.
@@ -144,10 +145,6 @@
 - A new session or a fork that takes a while to start no longer replaces the conversation you have opened meanwhile.
 - Two windows no longer bring back or remove each other's unsent messages, and sessions you read in one stay read in the other.
 - A message sent into a running turn reaches the session once when the connection drops before the answer comes back.
-- A session you delete while it works stays deleted, instead of coming back when Kaji's daemon starts again, and what waited in its queue no longer runs.
-- Another agent you choose while a session compacts its conversation takes over with that conversation, instead of starting with a session it does not know.
-- Archiving a session while it works also ends the background commands its agent left running, once the turn is done.
-- Stop holds what waits in the queue also when you press it just as the turn ends by itself.
 - A stop that does not reach the computer says so, and the phone's stop button is off while the computer is away.
 - A reason you wrote for a denial comes back into the message box when the denial does not reach the computer.
 - What you type into a question form now also reaches Codex, Muse and OMP.
@@ -312,6 +309,7 @@
 - A locked Mac that you control from Kaji now asks for its password in the language of the app, with the user name filled in.
 - When a locked Mac cannot be unlocked from Kaji because its Screen Sharing is off, the remote desktop says so and names the setting to turn on.
 - The remote desktop starts the iOS simulators and Android emulators of the other computer from a menu at the top right, shows them and shuts them down again; `kaji simulator` does the same in a terminal.
+- While the remote desktop shows a phone, tablet or simulator, a menu saves a screenshot, changes the volume and turns a simulator; `kaji simulator press` and `kaji simulator screenshot` do it in a terminal.
 
 ### Connected computers
 

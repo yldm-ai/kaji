@@ -45,3 +45,24 @@ func (d *Daemon) handleRemoteSimulatorRPC(ctx context.Context, client *wsClient,
 	d.sendSessionReply(client, reply, sm.RequestID, protocol.RemoteSimulatorList{Simulators: d.simulators.List(ctx)}, nil)
 	return true
 }
+
+// handleRemoteDeviceRPC presses a button of an attached device and takes its picture.
+func (d *Daemon) handleRemoteDeviceRPC(client *wsClient, sm protocol.SessionMessage) bool {
+	if sm.Type == protocol.MsgRemoteDevicePressReq {
+		var req protocol.RemoteDevicePressRequest
+		err := json.Unmarshal(sm.Data, &req)
+		if err == nil {
+			err = d.remoteDesktop.PressDevice(req.DisplayID, req.Button)
+		}
+		d.sendSessionReply(client, protocol.MsgRemoteDevicePressResp, sm.RequestID, nil, err)
+		return true
+	}
+	var req protocol.RemoteDeviceShotRequest
+	err := json.Unmarshal(sm.Data, &req)
+	var shot protocol.RemoteDeviceShot
+	if err == nil {
+		shot, err = d.remoteDesktop.DeviceShot(req.DisplayID)
+	}
+	d.sendSessionReply(client, protocol.MsgRemoteDeviceShotResp, sm.RequestID, shot, err)
+	return true
+}
