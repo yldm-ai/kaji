@@ -46,6 +46,11 @@ func OpenNotices(app *nsgotest.App, notice string) {
 	app.WaitFor("id:"+notice, 10*time.Second)
 }
 
+// ByStatus is EnglishStorage with the sidebar grouped by status. Kaji Desktop groups it by project until the user chooses.
+func ByStatus() nsgotest.Option {
+	return EnglishStorage(map[string]string{"kaji.sidebarGrouping": `{"version":0,"value":"status"}`})
+}
+
 // SidebarOption picks an entry of the list's ⋯ options, through the submenus path names first.
 func SidebarOption(app *nsgotest.App, path ...string) {
 	app.Press("id:sidebar-options")

@@ -11,6 +11,7 @@ import (
 )
 
 func InteractionMotion(t *testing.T) {
+	fixture.InStudio(t)
 	var opts []nsgotest.Option
 	if fixture.Headless() {
 		opts = append(opts, nsgotest.ManualFrames())

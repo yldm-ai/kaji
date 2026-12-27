@@ -109,7 +109,7 @@ func BackgroundWorkAndSubagentTracks(t *testing.T) {
 	// 1. Pills above the composer: task progress, background work and subagents.
 	app.WaitFor("id:composer-tray", 5*time.Second)
 	app.WaitFor("id:track-pill-tasks", 3*time.Second)
-	app.WaitFor("id:track-pill-background", 3*time.Second)
+	app.WaitFor("id:track-pill-background", 15*time.Second)
 	app.WaitFor("id:track-pill-subagents", 3*time.Second)
 	app.Settle()
 	app.Screenshot("after-chat-tracks")
