@@ -155,6 +155,24 @@ func TestControlSessions(t *testing.T) {
 		t.Errorf("the host says %+v, %v", own, err)
 	}
 
+	// A list for a phone has the archived sessions of every host too, and starts no git.
+	archived := sessionOn(t, hostClient, "feat/archived")
+	if _, err := hostClient.WaitForFinish(t.Context(), archived, 30000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hostClient.ArchiveSession(t.Context(), archived, true); err != nil {
+		t.Fatal(err)
+	}
+	all, err := center.cl.ControlSessions(t.Context(), protocol.ControlSessionsRequest{Archived: true, Brief: true})
+	if err != nil || len(all.Sessions) != 3 {
+		t.Fatalf("all sessions = %+v, %v", all.Sessions, err)
+	}
+	for _, r := range all.Sessions {
+		if (r.State == protocol.HookStateArchived) != (r.SessionID == archived) || r.Git != nil || r.UpdatedAt == nil {
+			t.Errorf("in the list: %+v", r)
+		}
+	}
+
 	// A message is the answer. What the turn then does by itself is not reported as a need.
 	if _, err := host.sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: remote, Text: "here is the key"}); err != nil {
 		t.Fatal(err)

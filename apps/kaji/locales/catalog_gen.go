@@ -758,6 +758,8 @@ var Parameters = map[string][]string{
 	"PhControlWasReading":               {"file"},
 	"PhControlWasSearching":             {"query"},
 	"PhControlDate":                     {"month", "day"},
+	"PhSessionsCopy":                    {"id"},
+	"PhSessionsMissing":                 {"hosts"},
 	"PhThreadRead":                      {"count"},
 	"PhThreadRan":                       {"count"},
 	"PhThreadEdited":                    {"count"},
@@ -1452,6 +1454,8 @@ type Translation struct {
 	PhControlWasReading               func(file string) string
 	PhControlWasSearching             func(query string) string
 	PhControlDate                     func(month string, day string) string
+	PhSessionsCopy                    func(id string) string
+	PhSessionsMissing                 func(hosts string) string
 	PhThreadRead                      func(count int) string
 	PhThreadRan                       func(count int) string
 	PhThreadEdited                    func(count int) string
@@ -5461,6 +5465,15 @@ const (
 	textPhControlSat
 	textPhControlSun
 	textPhControlDiscard
+	textPhSessionsAll
+	textPhSessionsNeedsInput
+	textPhSessionsDone
+	textPhSessionsWaiting
+	textPhSessionsWaitingReset
+	textPhSessionsAsks
+	textPhSessionsForYou
+	textPhSessionsCopied
+	textPhSessionsAway
 	textPhThreadMessage
 	textPhThreadDenyWhy
 	textPhThreadWaits
@@ -9595,6 +9608,15 @@ var keyOfText = [numTexts]string{
 	"phControlSat",
 	"phControlSun",
 	"phControlDiscard",
+	"phSessionsAll",
+	"phSessionsNeedsInput",
+	"phSessionsDone",
+	"phSessionsWaiting",
+	"phSessionsWaitingReset",
+	"phSessionsAsks",
+	"phSessionsForYou",
+	"phSessionsCopied",
+	"phSessionsAway",
 	"phThreadMessage",
 	"phThreadDenyWhy",
 	"phThreadWaits",
@@ -13727,6 +13749,15 @@ Fri
 Sat
 Sun
 Discard this task?
+All sessions
+Needs input
+Done
+Waiting
+Waiting for its limit
+Needs an answer
+Waiting for you
+Session ID copied
+This computer cannot be reached now
 Message
 Deny and say why
 Waits for your approval
@@ -17859,6 +17890,15 @@ https:// または http:// で始まるアドレスを入力してください
 土曜
 日曜
 このタスクを破棄しますか？
+すべてのセッション
+要対応
+完了
+待機中
+上限のリセット待ち
+回答待ち
+メッセージ待ち
+セッション ID をコピーしました
+このコンピュータには現在接続できません
 メッセージ
 理由を添えて拒否
 承認待ち
@@ -21991,6 +22031,15 @@ Kaji 运行时，会话需要你就会在此设备上通知。
 周六
 周日
 丢弃这个任务？
+所有会话
+需要输入
+已完成
+等待中
+等待额度重置
+等待答复
+等待你的消息
+已复制会话 ID
+现在无法连接这台电脑
 发消息
 拒绝并说明原因
 等你批准
@@ -22878,6 +22927,8 @@ func init() {
 		i18n.MessageSpec{Key: "phControlWasReading", Params: []i18n.Param{{Name: "file", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phControlWasSearching", Params: []i18n.Param{{Name: "query", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phControlDate", Params: []i18n.Param{{Name: "month", Kind: i18n.ParamString}, {Name: "day", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "phSessionsCopy", Params: []i18n.Param{{Name: "id", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "phSessionsMissing", Params: []i18n.Param{{Name: "hosts", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phThreadRead", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadRan", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadEdited", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -24764,6 +24815,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhControlDate != nil {
 		s.PhControlDate = t.PhControlDate
+	}
+	if t.PhSessionsCopy != nil {
+		s.PhSessionsCopy = t.PhSessionsCopy
+	}
+	if t.PhSessionsMissing != nil {
+		s.PhSessionsMissing = t.PhSessionsMissing
 	}
 	if t.PhThreadRead != nil {
 		s.PhThreadRead = t.PhThreadRead
@@ -84487,6 +84544,159 @@ func PhControlDiscard(cx *core.Scope) string { return textFor(cx, textPhControlD
 
 // PhControlDiscard is the package's PhControlDiscard in the language of msgs.
 func (msgs Messages) PhControlDiscard() string { return msgs.text(textPhControlDiscard) }
+
+// PhSessionsAll says "All sessions"
+// in the language the app shows under cx.
+func PhSessionsAll(cx *core.Scope) string { return textFor(cx, textPhSessionsAll) }
+
+// PhSessionsAll is the package's PhSessionsAll in the language of msgs.
+func (msgs Messages) PhSessionsAll() string { return msgs.text(textPhSessionsAll) }
+
+// PhSessionsNeedsInput says "Needs input"
+// in the language the app shows under cx.
+func PhSessionsNeedsInput(cx *core.Scope) string { return textFor(cx, textPhSessionsNeedsInput) }
+
+// PhSessionsNeedsInput is the package's PhSessionsNeedsInput in the language of msgs.
+func (msgs Messages) PhSessionsNeedsInput() string { return msgs.text(textPhSessionsNeedsInput) }
+
+// PhSessionsDone says "Done"
+// in the language the app shows under cx.
+func PhSessionsDone(cx *core.Scope) string { return textFor(cx, textPhSessionsDone) }
+
+// PhSessionsDone is the package's PhSessionsDone in the language of msgs.
+func (msgs Messages) PhSessionsDone() string { return msgs.text(textPhSessionsDone) }
+
+// PhSessionsWaiting says "Waiting"
+// in the language the app shows under cx.
+func PhSessionsWaiting(cx *core.Scope) string { return textFor(cx, textPhSessionsWaiting) }
+
+// PhSessionsWaiting is the package's PhSessionsWaiting in the language of msgs.
+func (msgs Messages) PhSessionsWaiting() string { return msgs.text(textPhSessionsWaiting) }
+
+// PhSessionsWaitingReset says "Waiting for its limit"
+// in the language the app shows under cx.
+func PhSessionsWaitingReset(cx *core.Scope) string { return textFor(cx, textPhSessionsWaitingReset) }
+
+// PhSessionsWaitingReset is the package's PhSessionsWaitingReset in the language of msgs.
+func (msgs Messages) PhSessionsWaitingReset() string { return msgs.text(textPhSessionsWaitingReset) }
+
+// PhSessionsAsks says "Needs an answer"
+// in the language the app shows under cx.
+func PhSessionsAsks(cx *core.Scope) string { return textFor(cx, textPhSessionsAsks) }
+
+// PhSessionsAsks is the package's PhSessionsAsks in the language of msgs.
+func (msgs Messages) PhSessionsAsks() string { return msgs.text(textPhSessionsAsks) }
+
+// PhSessionsForYou says "Waiting for you"
+// in the language the app shows under cx.
+func PhSessionsForYou(cx *core.Scope) string { return textFor(cx, textPhSessionsForYou) }
+
+// PhSessionsForYou is the package's PhSessionsForYou in the language of msgs.
+func (msgs Messages) PhSessionsForYou() string { return msgs.text(textPhSessionsForYou) }
+
+// PhSessionsCopy says "Copy session ID {id}"
+// in the language the app shows under cx.
+func PhSessionsCopy(cx *core.Scope, id string) string { return For(cx).PhSessionsCopy(id) }
+
+// PhSessionsCopy is the package's PhSessionsCopy in the language of msgs.
+func (msgs Messages) PhSessionsCopy(id string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhSessionsCopy(id))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phSessionsCopy", id); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhSessionsCopy; f != nil {
+					return f(id)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phSessionsCopy", id); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhSessionsCopy; f != nil {
+					return f(id)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Copy session ID " + msgs.arg(id)
+		case "ja":
+			return "セッション ID " + id + " をコピー"
+		case "zh-Hans":
+			return "复制会话 ID " + id
+		}
+	}
+}
+
+// PhSessionsCopied says "Session ID copied"
+// in the language the app shows under cx.
+func PhSessionsCopied(cx *core.Scope) string { return textFor(cx, textPhSessionsCopied) }
+
+// PhSessionsCopied is the package's PhSessionsCopied in the language of msgs.
+func (msgs Messages) PhSessionsCopied() string { return msgs.text(textPhSessionsCopied) }
+
+// PhSessionsMissing says "Sessions may be missing from {hosts}"
+// in the language the app shows under cx.
+func PhSessionsMissing(cx *core.Scope, hosts string) string { return For(cx).PhSessionsMissing(hosts) }
+
+// PhSessionsMissing is the package's PhSessionsMissing in the language of msgs.
+func (msgs Messages) PhSessionsMissing(hosts string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhSessionsMissing(hosts))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phSessionsMissing", hosts); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhSessionsMissing; f != nil {
+					return f(hosts)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phSessionsMissing", hosts); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhSessionsMissing; f != nil {
+					return f(hosts)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Sessions may be missing from " + msgs.arg(hosts)
+		case "ja":
+			return hosts + " のセッションが不足している可能性があります"
+		case "zh-Hans":
+			return hosts + " 的会话可能不完整"
+		}
+	}
+}
+
+// PhSessionsAway says "This computer cannot be reached now"
+// in the language the app shows under cx.
+func PhSessionsAway(cx *core.Scope) string { return textFor(cx, textPhSessionsAway) }
+
+// PhSessionsAway is the package's PhSessionsAway in the language of msgs.
+func (msgs Messages) PhSessionsAway() string { return msgs.text(textPhSessionsAway) }
 
 // PhThreadMessage says "Message"
 // in the language the app shows under cx.
