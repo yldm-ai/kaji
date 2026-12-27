@@ -199,6 +199,8 @@ func NewRunCmd() *cobra.Command {
 			rctx, rcancel := context.WithTimeout(ctx, timeout)
 			defer rcancel()
 			var ws protocol.Workspace
+			// started is the session that the daemon started together with the workspace.
+			var started *protocol.SessionSnapshot
 			// From inside a session (or a workspace terminal), run creates a subagent in the same workspace unless a workspace is named or a new one is requested.
 			var target runTarget
 			targeted := false
@@ -252,6 +254,15 @@ func NewRunCmd() *cobra.Command {
 					if wsReq.Placement, err = placementRequest(cl.Client, provider, rules); err != nil {
 						return err
 					}
+					if len(files) == 0 {
+						// The daemon gets the whole run, so that it is a task from the start and does not depend on this command.
+						wsReq.InitialSession, wsReq.InitialPrompt = &cfg, prompt
+						if schema != nil {
+							wsReq.InitialPrompt = schema.BasePrompt(prompt)
+						}
+					} else if !cmdutil.FlagQuiet {
+						fmt.Fprintln(os.Stderr, "The files are uploaded once a host is chosen, so the run is lost if this command ends before that.")
+					}
 				}
 				var resp protocol.CreateWorkspaceResponse
 				if err := cl.resend(rctx, func() (err error) {
@@ -260,7 +271,7 @@ func NewRunCmd() *cobra.Command {
 				}); err != nil {
 					return err
 				}
-				ws = resp.Workspace
+				ws, started = resp.Workspace, resp.Session
 				where := ""
 				if resp.Host != nil {
 					// The rest of the run, and the commands it suggests, go to that host.
@@ -296,6 +307,9 @@ func NewRunCmd() *cobra.Command {
 				}
 			}
 			createSession := func(p string) (protocol.SessionSnapshot, error) {
+				if started != nil {
+					return *started, nil
+				}
 				req := protocol.CreateSessionRequest{
 					WorkspaceID:     ws.ID,
 					Cwd:             ws.Cwd,
@@ -381,6 +395,15 @@ func NewRunCmd() *cobra.Command {
 			var tw *timelineWriter
 			if stream {
 				tw = newTimelineWriter(os.Stderr, "text", false, true)
+				if started != nil {
+					// The session may have said something before this command was connected to its host.
+					rows, err := fetchAllTimeline(rctx, cl.Client, ag.ID)
+					if err != nil {
+						fmt.Fprintf(os.Stderr, "Warning: failed to fetch existing timeline: %v\n", err)
+					} else {
+						tw.writeHistory(rows)
+					}
+				}
 			}
 			out, err := waitForSentMessage(ctx, cl.Client, cl.watch, ag.ID, queuedMessageID(ag, "", prompt), waitTimeout, func(ev protocol.SessionStreamEvent) {
 				if tw != nil {

@@ -95,7 +95,8 @@ func NavConsolidation(t *testing.T) {
 	app.Screenshot("usage/after-modal")
 	app.Key("escape")
 	app.WaitForGone("id:usage-modal", 3*time.Second)
-	app.WaitFor("id:workspace-surface >> id:ws-breadcrumbs >> text:nightly-deps", 3*time.Second)
+	app.WaitFor("id:workspace-surface", 3*time.Second)
+	app.WaitFor("id:ws-breadcrumbs >> text:/nightly-deps$/", 3*time.Second)
 
 	// 7. The command center's Resume session opens the Import Session dialog, where the Sessions screen went.
 	fixture.ResumeSessionFromPalette(app)

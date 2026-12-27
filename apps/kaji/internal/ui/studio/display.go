@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	movieTileWidth  = 160
-	movieTileHeight = 90
+	movieTileWidth  = 224
+	movieTileHeight = 126
 )
 
 var (
@@ -507,8 +507,9 @@ func displayFrame(company, kind string, art map[string]image.Image, frame int) *
 	return img
 }
 
-const movieFrames = 60
-const movieColumns = 10
+// movieFrames at the 60 frames a second of setDisplayFrameKind make a film of two seconds.
+const movieFrames = 120
+const movieColumns = 12
 
 func reel(kind string) bool {
 	switch kind {
@@ -520,15 +521,15 @@ func reel(kind string) bool {
 
 // Keep the studio overlays stationary while the flight path loops through the harbor.
 func flightFilm(kind string, art map[string]image.Image) image.Image {
-	const width = 192
-	height := 108
+	const width = 320
+	height := 180
 	base := displayFrame(protocol.StudioKindGame, kind, art, 0)
 	crop := base.Bounds()
 	left := 0
 	if kind == "lobby" {
 		crop.Max.Y = 216
-		height = 54
-		left = 82
+		height = 90
+		left = 138
 	}
 	bg := image.NewRGBA(image.Rect(0, 0, width, height))
 	xdraw.ApproxBiLinear.Scale(bg, bg.Bounds(), base, crop, draw.Src, nil)
@@ -547,7 +548,7 @@ func flightFilm(kind string, art map[string]image.Image) image.Image {
 				blendRGBARect(sheet, o.X+x, o.Y+y, x1-x, 1, trailColor)
 			}
 		}
-		x := left - 15 + i*(width-left+40)/movieFrames
+		x := left - 15 + i*(width-left+60)/movieFrames
 		y := height/3 + int(float32(height)*.17*sin(2*math.Pi*float32(i)/movieFrames))
 		for j, line := range [8]string{"           ##", "          ###", "        ######", "    +++####@@###", " +++++############", "    +++########", "          ###", "           ##"} {
 			py := y + j

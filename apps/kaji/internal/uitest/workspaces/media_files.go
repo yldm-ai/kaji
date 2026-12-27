@@ -161,7 +161,7 @@ func MediaFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts := []nsgotest.Option{nsgotest.Size(1440, 860), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil)}
+	opts := []nsgotest.Option{nsgotest.Size(1840, 860), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil)}
 	if fixture.Headless() {
 		opts = append(opts, nsgotest.Environment(core.Environment{HasWebView: true, WebViewCapabilities: core.WebViewCapabilities{FilterNavigation: true}, Audio: true}))
 	}
@@ -214,6 +214,10 @@ func MediaFiles(t *testing.T) {
 	shoot("pdf")
 	app.Press("id:document-outline-toggle")
 	app.WaitFor("id:document-outline >> text:Customs", 3*time.Second)
+	// Close up a page is so much higher than its view that the next hit lies far outside it, and the view goes on to the next page.
+	app.Press("id:document-zoom-in")
+	app.Press("id:document-zoom-in")
+	app.Press("id:document-zoom-in")
 	app.Press("id:editor-find-toggle")
 	app.WaitFor("id:editor-find-input", 3*time.Second)
 	app.Type("id:editor-find-input", "label")

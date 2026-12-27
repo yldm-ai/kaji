@@ -54,7 +54,14 @@ func startControlDesk(t *testing.T, refused string) (*fakehost.App, *ControlDesk
 			EmitBeam:       func(string, string, int, string) {},
 			DefaultStarter: func(string, int) protocol.BotCreateRequest { return protocol.BotCreateRequest{} },
 		})
-		return core.View{}
+		return core.Dynamic(func(cx *core.Scope) core.Node {
+			for _, e := range d.Roster() {
+				if e.ID == d.Deps.SelectedID.Get() && len(e.Questions) > 0 {
+					return d.Question(cx, e)
+				}
+			}
+			return core.View{}
+		})
 	})
 	r.WaitUntil(10*time.Second, func() bool {
 		return game.Ready.GetUntracked() && game.StaffRead.GetUntracked() && len(r.State.Bots.Bots.GetUntracked()) == len(bots)
@@ -126,5 +133,112 @@ func TestCommandStaysWithItsEmployee(t *testing.T) {
 	d.SelectEmployee(d.employee(t, "mia"))
 	if got := d.commandText.GetUntracked(); got != "" {
 		t.Errorf("Mia is about to get %q", got)
+	}
+}
+
+// TestRosterOrderIsStable builds the roster of a mission whose people share a name and a seat again and again.
+func TestRosterOrderIsStable(t *testing.T) {
+	now := time.Now()
+	var items []protocol.BotItem
+	for _, id := range []string{"a", "b", "c", "d", "e", "f"} {
+		items = append(items, protocol.BotItem{ID: "m-" + id, BotID: id, Title: "Work", Status: protocol.BotItemInProgress, CreatedAt: now, UpdatedAt: now, Studio: &protocol.StudioMission{Phase: "building", Room: "engineering", Lead: "Sam"}})
+	}
+	order := func() []string {
+		var ids []string
+		for _, e := range BuildControlRoster(nil, items, nil, nil, OfficeFloors{}, 1, now) {
+			ids = append(ids, e.ID)
+		}
+		return ids
+	}
+	first := order()
+	if len(first) != len(items) {
+		t.Fatalf("the roster has %v", first)
+	}
+	for range 50 {
+		if got := order(); !slices.Equal(got, first) {
+			t.Fatalf("the roster went from %v to %v", first, got)
+		}
+	}
+}
+
+// TestEveryQuestionIsAnswered answers a request of two questions, the second of which has more choices than a row holds.
+func TestEveryQuestionIsAnswered(t *testing.T) {
+	r, _, emp := startAskedEmployee(t, []protocol.SessionQuestionItem{
+		{Header: "Color", Question: "Which color?", Options: options("Red", "Blue")},
+		{Header: "Day", Question: "Which day?", Options: options("Mon", "Tue", "Wed", "Thu", "Fri")},
+	}, false)
+	r.Press("id:studio-ctrl-qopt-1")
+	r.WaitFor("text:Which day?", 5*time.Second)
+	if n := len(r.Host.Got(protocol.MsgSessionQuestionAnswerReq)); n != 0 {
+		t.Fatalf("%d answers went out before the second question was answered", n)
+	}
+	r.Press("id:studio-ctrl-qopt-4")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgSessionQuestionAnswerReq)) == 1 })
+	var got protocol.QuestionAnswerRequest
+	if err := json.Unmarshal(r.Host.Got(protocol.MsgSessionQuestionAnswerReq)[0], &got); err != nil || got.SessionID != emp.SessionID || got.Answers["Color"] != "Blue" || got.Answers["Day"] != "Fri" {
+		t.Errorf("sent %+v, %v", got, err)
+	}
+}
+
+// TestRefusedReplyStays writes an answer that the host does not take, and then chooses the same employee again.
+func TestRefusedReplyStays(t *testing.T) {
+	r, d, emp := startAskedEmployee(t, []protocol.SessionQuestionItem{{Header: "Name", Question: "What is it called?"}}, true)
+	r.Type("id:studio-ctrl-reply-input", "Harbor")
+	r.Press("id:studio-ctrl-reply-send")
+	r.WaitFor("text:the company is closed", 5*time.Second)
+	d.SelectEmployee(emp)
+	r.Settle()
+	if got := d.replyText.GetUntracked(); got != "Harbor" {
+		t.Errorf("the field holds %q", got)
+	}
+}
+
+func options(labels ...string) []protocol.SessionQuestionOption {
+	var out []protocol.SessionQuestionOption
+	for _, l := range labels {
+		out = append(out, protocol.SessionQuestionOption{Label: l})
+	}
+	return out
+}
+
+// startAskedEmployee shows the card of a session that waits for the answers to questions.
+func startAskedEmployee(t *testing.T, questions []protocol.SessionQuestionItem, refused bool) (*fakehost.App, *ControlDesk, ControlEmployee) {
+	t.Helper()
+	kind := ""
+	if refused {
+		kind = protocol.MsgSessionQuestionAnswerReq
+	}
+	r, d := startControlDesk(t, kind)
+	r.State.Sessions.Set([]protocol.SessionSnapshot{{ID: "s1", Title: "Ada's work", Provider: "codex", UpdatedAt: time.Now(), PendingQuestions: []protocol.SessionQuestionRequest{{ID: "q1", SessionID: "s1", Kind: "question", Questions: questions}}}})
+	i := slices.IndexFunc(d.Roster(), func(e ControlEmployee) bool { return e.SessionID == "s1" })
+	if i < 0 {
+		t.Fatal("the session is not on the roster")
+	}
+	emp := d.Roster()[i]
+	d.SelectEmployee(emp)
+	r.WaitFor("id:studio-ctrl-question-card", 5*time.Second)
+	return r, d, emp
+}
+
+// TestFailedScanKeepsWhatWasFound looks for the notes of a project twice, and the second time the host cannot say.
+func TestFailedScanKeepsWhatWasFound(t *testing.T) {
+	kaji := func() protocol.Project { return protocol.Project{ID: "kaji", Name: "kaji", Path: "/kaji"} }
+	var desk *OperationsDesk
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Always(protocol.MsgFileContentSearchReq, map[string]any{"matches": []map[string]any{{"path": "main.go", "line": 3, "text": "finish this"}}})
+	}, func(cx *core.Scope, s *state.AppState) core.Node {
+		desk = NewOperationsDesk(cx, state.NewStudio(cx, s), kaji)
+		return core.View{}
+	})
+	desk.Scan(false)
+	r.WaitUntil(5*time.Second, func() bool { return !desk.Busy.GetUntracked() })
+	if n := len(desk.Entries(1, kaji)); n != 1 {
+		t.Fatalf("found %d notes", n)
+	}
+	r.Host.Answer(protocol.MsgFileContentSearchReq, func(json.RawMessage) (any, string) { return nil, "the disk is gone" })
+	desk.Scan(false)
+	r.WaitUntil(5*time.Second, func() bool { return !desk.Busy.GetUntracked() })
+	if n := len(desk.Entries(1, kaji)); n != 1 {
+		t.Errorf("%d notes are left after a scan that failed", n)
 	}
 }

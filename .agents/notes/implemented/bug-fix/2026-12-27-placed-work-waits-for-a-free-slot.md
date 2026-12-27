@@ -19,7 +19,7 @@ On 2026-12-27 `kaji run --on auto` started a session on mac-studio, and its own 
 - **Refuse only above 100% of the limits**: hosts just below a cap would go on taking work. Their own estimate says that one more session takes them over it, and the status would still call a host with 0 slots ready.
 - **Check only in the leading daemon**: one place for the rule. Its reading is up to 3 seconds old, and two daemons could give the last slot away twice.
 - **Close a host by its load average only while its cores are busy too**: an idle host would reopen at once after a burst. The load average of mac-studio was high while its CPU was below the cap, so this would have let the work through.
-- **Wait without an end**: no work would fail on a busy fleet. The request is the queue and its client stops waiting at some point, as [dispatched work outlives its daemon](2026-12-26-dispatched-work-outlives-its-daemon.md) explains.
+- **Wait without an end**: no work would fail on a busy fleet. Work whose client is gone would then stay queued with nobody to notice, as [the daemon owns it](2026-12-27-the-daemon-owns-queued-work.md).
 
 ## Consequences
 
