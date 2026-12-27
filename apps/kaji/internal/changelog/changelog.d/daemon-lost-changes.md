@@ -8,5 +8,5 @@
 
 ### Connected computers
 
-- Saving a setting in the app no longer switches these credentials off and drops their limits from `config.yaml`.
+- Saving a setting in the app no longer switches the node credentials off and drops their limits from `config.yaml`.
 - When several computers mirror one workspace, each of them gets every change, and a mirror resumed while it still writes the checkout no longer calls that a change of yours.
