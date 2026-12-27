@@ -174,7 +174,7 @@ func TestBotPluginConnector(t *testing.T) {
 		t.Fatalf("installing does not say that the plugin brings chats: %s", out)
 	}
 	install("plain", "")
-	runCLICapture(t, d.Addr(), "bot", "create", "--name", "Helper", "--provider", "demo")
+	runCLICapture(t, d.Addr(), "bot", "create", "Helper", "--provider", "demo")
 	for _, wrong := range [][]string{{}, {"--plugin", "plain"}, {"--plugin", "missing"}} {
 		if runCLIError(d.Addr(), append([]string{"bot", "connector", "add", "helper", "plugin"}, wrong...)...) == nil {
 			t.Errorf("a plugin connector was added with %v", wrong)
