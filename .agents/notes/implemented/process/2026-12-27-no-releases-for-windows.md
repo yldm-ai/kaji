@@ -13,6 +13,7 @@ No release builds, carries or offers anything for Windows.
 - `KAJI_DESKTOP_TARGETS` is `macos_arm64` or not set. `backend-release.yml` refuses any other value before it builds.
 - `carry-desktop.sh` names the files it carries, all of macOS. What the latest release has besides them stays behind, so the first release from this commit on has no Windows files, whichever way it is made.
 - NSGo writes `install.ps1` on every desktop build, also on one for macOS alone. The workflow deletes it after the build, because it would ask for an installer that nobody uploads.
+- NSGo's `install.sh` told Windows to run that `install.ps1`, which ended with a 404. `carry-desktop.sh` takes the hint out, of a script that was just built and of one that it carries, as releases without a desktop build pass the old one on.
 - The workflow stops before it publishes when a file for Windows is among the assets.
 - `build.targets` and the icons in `apps/kaji/nsgo.yaml`, the website and the documentation name no Windows.
 
@@ -32,4 +33,4 @@ The Go code keeps its `_windows.go` files and `runtime.GOOS` branches. Nothing b
 
 ## Verification
 
-`carry-desktop_test.sh` carries from a latest release that still has the Windows files and expects only those of macOS. `TestRelease` in `packages/daemon/rollout` expects the same of a release that `kaji rollout` makes. Neither runs `backend-release.yml`, which only a release does.
+`carry-desktop_test.sh` carries from a latest release that still has the Windows files and expects only those of macOS, with an `install.sh` that does not name Windows. `TestRelease` in `packages/daemon/rollout` expects the same of a release that `kaji rollout` makes. Neither runs `backend-release.yml`, which only a release does.
