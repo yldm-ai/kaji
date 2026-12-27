@@ -3359,6 +3359,8 @@ notifyTitleSessionError:
   message: 会话需要处理
 notifyTitleSessionFinished:
   message: 会话已完成
+notifyTitleSnoozeOver:
+  message: 稍后处理的时间到了
 notifySessionFinishedDetail:
   message: 当会话完成一轮回复时
 notifyTitleTerminalNeedsInput:

@@ -567,6 +567,9 @@ func (d *Daemon) dispatchSessionAttention(sig session.AttentionSignal) {
 		}
 		d.finishedNotificationTextWithWorkspace(&n, sig.Session, wsPtr, assistant)
 	}
+	if sig.Reason == protocol.AttentionBack && hasWS && strings.TrimSpace(ws.Title) != "" {
+		n.Title = "Back from snooze · " + ws.Title
+	}
 	if preview := protocol.NotificationPreview(sig.Message); preview != "" {
 		n.Body = preview
 	}

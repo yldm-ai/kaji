@@ -3067,6 +3067,7 @@ const (
 	textNotifySessionErrorDetail
 	textNotifyTitleSessionError
 	textNotifyTitleSessionFinished
+	textNotifyTitleSnoozeOver
 	textNotifySessionFinishedDetail
 	textNotifyTitleTerminalNeedsInput
 	textNotifyTerminalNeedsInputDetail
@@ -7284,6 +7285,7 @@ var keyOfText = [numTexts]string{
 	"notifySessionErrorDetail",
 	"notifyTitleSessionError",
 	"notifyTitleSessionFinished",
+	"notifyTitleSnoozeOver",
 	"notifySessionFinishedDetail",
 	"notifyTitleTerminalNeedsInput",
 	"notifyTerminalNeedsInputDetail",
@@ -11499,6 +11501,7 @@ Session errored
 When a session stops with an error
 Session needs attention
 Session finished
+Back from snooze
 When a session completes a turn
 Terminal needs input
 When an agent in a terminal is waiting for input
@@ -15714,6 +15717,7 @@ Kaji の通知は有効です
 セッションがエラーで停止したとき
 セッションの対応が必要
 セッションが完了
+スヌーズが終了
 セッションがターンを完了したとき
 ターミナルが入力を待機
 ターミナル内のエージェントが入力を待っているとき
@@ -19929,6 +19933,7 @@ Kaji 通知已开启
 当会话因错误停止时
 会话需要处理
 会话已完成
+稍后处理的时间到了
 当会话完成一轮回复时
 终端等待输入
 当终端中的智能体等待输入时
@@ -47556,6 +47561,13 @@ func NotifyTitleSessionFinished(cx *core.Scope) string {
 func (msgs Messages) NotifyTitleSessionFinished() string {
 	return msgs.text(textNotifyTitleSessionFinished)
 }
+
+// NotifyTitleSnoozeOver says "Back from snooze"
+// in the language the app shows under cx.
+func NotifyTitleSnoozeOver(cx *core.Scope) string { return textFor(cx, textNotifyTitleSnoozeOver) }
+
+// NotifyTitleSnoozeOver is the package's NotifyTitleSnoozeOver in the language of msgs.
+func (msgs Messages) NotifyTitleSnoozeOver() string { return msgs.text(textNotifyTitleSnoozeOver) }
 
 // NotifySessionFinishedDetail says "When a session completes a turn"
 // in the language the app shows under cx.

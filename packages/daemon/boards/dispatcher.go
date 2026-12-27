@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/cronwake"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -318,7 +319,7 @@ func (d *Dispatcher) pauseEnd(b protocol.Board) time.Time {
 	if !b.AutoRun.Enabled {
 		return time.Time{}
 	}
-	return b.AutoRun.PauseEnd(d.now().Local()).UTC()
+	return b.AutoRun.PauseEnd(d.now().In(cronwake.Zone())).UTC()
 }
 
 // changed sends a change of a board to clients.

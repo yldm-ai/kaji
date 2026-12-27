@@ -3446,6 +3446,8 @@ notifyTitleSessionError:
   message: Session needs attention
 notifyTitleSessionFinished:
   message: Session finished
+notifyTitleSnoozeOver:
+  message: Back from snooze
 notifySessionFinishedDetail:
   message: When a session completes a turn
 notifyTitleTerminalNeedsInput:

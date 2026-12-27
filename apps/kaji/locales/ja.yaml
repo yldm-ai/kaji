@@ -3359,6 +3359,8 @@ notifyTitleSessionError:
   message: セッションの対応が必要
 notifyTitleSessionFinished:
   message: セッションが完了
+notifyTitleSnoozeOver:
+  message: スヌーズが終了
 notifySessionFinishedDetail:
   message: セッションがターンを完了したとき
 notifyTitleTerminalNeedsInput:
