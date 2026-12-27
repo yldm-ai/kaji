@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -220,6 +221,67 @@ func TestSavingAProjectFromAnOldCopyKeepsWhatTheDaemonRecorded(t *testing.T) {
 	}
 }
 
+func TestArchivingAWorktreeStopsWhatRunsInIt(t *testing.T) {
+	_, d, ws := editsFixture(t)
+	ag, err := d.sessions.Create(protocol.CreateSessionRequest{WorkspaceID: ws.ID, Cwd: ws.Cwd, Config: protocol.SessionConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.terminals.Create(protocol.CreateTerminalRequest{WorkspaceID: ws.ID, Cwd: ws.Cwd, Rows: 24, Cols: 80}, nil); err != nil {
+		t.Fatal(err)
+	}
+	res, err := d.archiveWorktree(context.Background(), protocol.WorktreeArchiveRequest{RepoRoot: ws.OriginalWorkDir, Name: "feat/cart"})
+	if err != nil || !res.RemovedDirectory || !slices.Equal(res.ArchivedWorkspaces, []string{ws.ID}) {
+		t.Fatalf("archive: %+v, %v", res, err)
+	}
+	if snap, ok := d.sessions.Get(ag.ID); !ok || !snap.Archived {
+		t.Errorf("the session goes on in a removed folder: found %v, archived %v", ok, snap.Archived)
+	}
+	if got, _, err := d.store.GetWorkspace(ws.ID); err != nil || !got.Archived || !slices.Contains(got.ArchivedSessionIDs, ag.ID) {
+		t.Errorf("archived %v with sessions %v, %v", got.Archived, got.ArchivedSessionIDs, err)
+	}
+	waitFor(t, 15*time.Second, "the terminal to end", func() bool { return len(d.terminals.List(ws.ID)) == 0 })
+}
+
+func TestRecordingARenamedBranchKeepsWhatChangedMeanwhile(t *testing.T) {
+	_, d, ws := editsFixture(t)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := range 300 {
+			d.syncWorkspaceBranch(ws.Cwd, "feat/cart-"+strconv.Itoa(i))
+		}
+	}()
+	for i := 0; ; i++ {
+		select {
+		case <-done:
+			return
+		default:
+		}
+		comment := strconv.Itoa(i)
+		if _, err := d.changeWorkspace(ws.ID, func(cur *protocol.Workspace) { cur.Comment = comment }); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+		if got, _, err := d.store.GetWorkspace(ws.ID); err != nil || got.Comment != comment {
+			t.Fatalf("comment %q, want %q, %v", got.Comment, comment, err)
+		}
+	}
+}
+
+func TestAWorkspaceWithoutItsSessionSaysWhy(t *testing.T) {
+	d, cl, ctx := startCheckoutDaemon(t)
+	dir := t.TempDir()
+	_, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, InitialSession: &protocol.SessionConfig{Provider: "nobody"}, InitialPrompt: "Fix the login"})
+	if err == nil || !strings.Contains(err.Error(), `unknown provider "nobody"`) {
+		t.Fatalf("a session that could not be made: %v", err)
+	}
+	list, err := d.store.ListWorkspaces(false)
+	if err != nil || !slices.ContainsFunc(list, func(ws protocol.Workspace) bool { return samePath(ws.Cwd, dir) }) {
+		t.Fatalf("the workspace is gone: %+v, %v", list, err)
+	}
+}
+
 // alterStore runs a statement on the database of a running daemon, past the store.
 func alterStore(t *testing.T, d *Daemon, statement string) {
 	t.Helper()
@@ -236,7 +298,8 @@ func alterStore(t *testing.T, d *Daemon, statement string) {
 // breakWorkspaceList makes every read of the list of workspaces fail, while single workspaces can still be read and saved.
 func breakWorkspaceList(t *testing.T, d *Daemon, ws protocol.Workspace) {
 	t.Helper()
-	alterStore(t, d, `INSERT INTO workspaces(id, cwd, data, updated_at) VALUES (NULL, '', '{}', 0)`)
+	// The store names a record that does not parse by its ID, so one without an ID fails the whole list.
+	alterStore(t, d, `INSERT INTO workspaces(id, cwd, data, updated_at) VALUES (NULL, '', '{', 0)`)
 	// A saved change drops the list the store keeps in memory.
 	editTitle(t, d, ws.ID)
 	if _, _, err := d.store.ScanWorkspaces(false); err == nil {
@@ -260,7 +323,7 @@ func TestAdoptingAnArenaWinnerNamesTheLanesLeftOpen(t *testing.T) {
 	}
 	for _, lane := range lanes {
 		if _, ok, err := d.store.UpdateWorkspace(lane.ID, func(ws *protocol.Workspace) bool {
-			ws.ArenaGroupID = "arena"
+			ws.ArenaGroupID, ws.ArenaStart = "arena", d.git.BranchCommit(t.Context(), ws.Cwd, ws.Branch)
 			return true
 		}); err != nil || !ok {
 			t.Fatalf("join the arena: %v, %v", ok, err)

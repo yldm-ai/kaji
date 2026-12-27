@@ -70,6 +70,8 @@ func SettingsStudio(t *testing.T) {
 		t.Fatalf("the defaults saved %+v", p)
 	}
 
+	// The fields wait while the page saves.
+	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:settings-studio-lead-2") })
 	app.Clear("id:settings-studio-lead-2")
 	app.Type("id:settings-studio-lead-2", "Hana")
 	app.Key("enter")

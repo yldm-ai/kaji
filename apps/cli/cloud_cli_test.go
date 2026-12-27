@@ -154,6 +154,12 @@ func TestCLICloudCreatesNothingWithoutAnAcceptedPrice(t *testing.T) {
 	t.Setenv("KAJI_SESSION_ID", "agent")
 	fails("ask the user", "cloud", "pool", "enable")
 	t.Setenv("KAJI_SESSION_ID", "")
+	// The settings file is the one of this computer, which --on does not name.
+	for _, action := range []string{"enable", "disable"} {
+		if out, err := runCLI(t, "--home", home, "-o", "json", "cloud", "pool", action, "--on", "Build Server"); err == nil || !strings.Contains(err.Error(), "--on") {
+			t.Fatalf("pool %s for another computer: %v %s", action, err, out)
+		}
+	}
 	if out, err := runCLI(t, "--home", home, "-o", "json", "cloud", "pool", "enable"); err != nil || !strings.Contains(out, `"applied": true`) && !strings.Contains(out, `"applied":true`) {
 		t.Fatalf("enable: %v %s", err, out)
 	}

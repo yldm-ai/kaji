@@ -213,7 +213,8 @@ func (u *Updater) Step(ctx context.Context) time.Duration {
 		u.set(protocol.AutoUpdateFailed, latest, detail+"; waiting for a newer release")
 		return cfg.Interval()
 	}
-	if u.ready.Version != latest {
+	// A download that waited long for a busy daemon may have been cleaned up.
+	if _, err := os.Stat(u.ready.Binary); u.ready.Version != latest || errors.Is(err, os.ErrNotExist) {
 		u.set(protocol.AutoUpdateInstalling, latest, "")
 		target, err := u.Fetch(ctx, latest)
 		if err != nil {

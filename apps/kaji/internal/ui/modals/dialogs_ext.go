@@ -102,10 +102,11 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 																},
 															},
 															core.Text{
-																Content:   m.Snippet,
-																MaxLines:  2,
-																Style:     core.Style{FontSize: 12},
-																StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+																// The excerpt follows what is typed while the message stays in the list.
+																ContentFunc: func() string { return item().Snippet },
+																MaxLines:    2,
+																Style:       core.Style{FontSize: 12},
+																StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 															},
 														},
 													}

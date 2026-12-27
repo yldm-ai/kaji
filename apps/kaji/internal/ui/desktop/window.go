@@ -11,8 +11,11 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// WindowLimits keep a window at a width the desktop's layout has room in.
-var WindowLimits = core.WindowConstraints{MinWidth: 600}
+// WindowLimits keep a window at a width its layout has room in: Kaji Desktop's sidebar, the rail of tools and 280 points for each side of a split stand beside each other.
+var (
+	WindowLimits       = core.WindowConstraints{MinWidth: sidebarWidth + 40 + 2*280}
+	StudioWindowLimits = core.WindowConstraints{MinWidth: 600}
+)
 
 // installNewWindow lets the app open more windows, each with its own navigation and workspace selection over the same host (Paseo desktop window-manager.ts: New Window and open-in-new-window).
 func installNewWindow(cx *core.Scope, app *state.AppState, studio StudioLayout) {
@@ -22,9 +25,9 @@ func installNewWindow(cx *core.Scope, app *state.AppState, studio StudioLayout) 
 	app.Shell.OpenWindowWithWS = func(wsID string) {
 		opts := windowOptions(app)
 		opts.StudioApp = studio != nil
-		title := "Kaji Desktop"
+		title, limits := "Kaji Desktop", WindowLimits
 		if studio != nil {
-			title = "Kaji Studio"
+			title, limits = "Kaji Studio", StudioWindowLimits
 		}
 		key := ""
 		if wsID != "" {
@@ -36,7 +39,7 @@ func installNewWindow(cx *core.Scope, app *state.AppState, studio StudioLayout) 
 			key = "workspace:" + wsID
 		}
 		frame := desktop.Frame(cx)
-		desktop.OpenWindow(cx, desktop.WindowOptions{Title: title, Key: key, Width: frame.Width, Height: frame.Height, TitleBar: desktop.TitleBarHidden, Constraints: WindowLimits}, func(wcx *core.Scope) core.Node {
+		desktop.OpenWindow(cx, desktop.WindowOptions{Title: title, Key: key, Width: frame.Width, Height: frame.Height, TitleBar: desktop.TitleBarHidden, Constraints: limits}, func(wcx *core.Scope) core.Node {
 			return Root{Studio: studio, App: state.NewAppState(wcx, opts), Secondary: true, InitialWorkspaceID: wsID}
 		})
 	}
