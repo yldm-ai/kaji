@@ -52,6 +52,21 @@ func TestEmbeddedChangelogSaysNothingTwice(t *testing.T) {
 	}
 }
 
+// The app opens the newest release by itself after an update: a few highlights, and the rest under headings that are folded.
+func TestNewestReleaseStaysReadable(t *testing.T) {
+	r := Releases()[0]
+	if n := (Section{Body: r.Highlights}).Entries(); n > 8 {
+		t.Errorf("%s has %d highlights, want at most 8: a new line goes under its heading", r.Version, n)
+	}
+	seen := map[string]bool{}
+	for _, s := range r.Sections {
+		if seen[s.Title] || s.Entries() == 0 {
+			t.Errorf("the heading %q of %s stands twice or has nothing under it", s.Title, r.Version)
+		}
+		seen[s.Title] = true
+	}
+}
+
 func TestNewerThan(t *testing.T) {
 	cases := []struct {
 		a, b string

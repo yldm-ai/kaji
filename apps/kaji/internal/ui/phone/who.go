@@ -32,10 +32,7 @@ func taskOf(r state.ControlRow) string {
 
 // SpaceWork names what is worked on in w: its title, or its session's while w still has the branch or folder it opened with as its title, which every conversation on that branch shares.
 func SpaceWork(w protocol.Workspace, a protocol.SessionSnapshot) string {
-	if !w.UserTitled() && w.Title == protocol.WorkspacePlaceholderTitle(w.Branch, w.Cwd) && !protocol.IsDefaultSessionTitle(a.Title) {
-		return cmp.Or(a.Title, w.Title)
-	}
-	return cmp.Or(w.Title, a.Title)
+	return state.WorkTitle(w, a.Title)
 }
 
 // SpaceName is what a list calls workspace w of the active host, the same as its conversation does (tracked).

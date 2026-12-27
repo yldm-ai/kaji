@@ -8,7 +8,9 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -379,4 +381,33 @@ func TestFailedImportPutsEverythingBack(t *testing.T) {
 	if kept, _ := os.ReadDir(filepath.Join(to.HomeDir(), "backups")); len(kept) > 0 {
 		t.Errorf("a failed import kept %v", kept)
 	}
+}
+
+// An agent works on when its daemon stops. Its session must be there when it comes back.
+func TestImportWaitsForAgents(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses sh")
+	}
+	mgr := home(t, "1")
+	file := export(t, mgr, "1.2.3.4")
+	dir := filepath.Join(mgr.HomeDir(), "agent-workers")
+	must(t, os.MkdirAll(dir, 0o700))
+	socket := filepath.Join(dir, "a.sock")
+	agent := exec.Command("sh", "-c", "while :; do sleep 0.1; done", "worker", socket)
+	must(t, agent.Start())
+	stop := func() { _ = agent.Process.Kill(); _ = agent.Wait() }
+	defer stop()
+	must(t, os.WriteFile(filepath.Join(dir, "a.json"), fmt.Appendf(nil, `{"sessionId":"s1","socketPath":%q,"pid":%d}`, socket, agent.Process.Pid), 0o600))
+	bring := func() error {
+		f, err := Open(context.Background(), bytes.NewReader(file), mgr.HomeDir(), "1.2.3.4", password)
+		must(t, err)
+		defer f.Close()
+		_, err = f.Apply(mgr, false)
+		return err
+	}
+	if err := bring(); err == nil {
+		t.Fatal("the import did not wait for the agent")
+	}
+	stop()
+	must(t, bring())
 }

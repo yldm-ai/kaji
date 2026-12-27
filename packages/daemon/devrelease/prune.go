@@ -15,6 +15,8 @@ import (
 const (
 	// pruneGrace keeps every version that was just installed, as several can be on their way at once.
 	pruneGrace = time.Hour
+	// supersededGrace is enough for a version that was installed before the selected one: updates only go forward, so just a swap by hand may still be about to select it.
+	supersededGrace = 10 * time.Minute
 	// pendingGrace keeps the newest version for longer: a busy daemon may wait to switch to it.
 	pendingGrace = 24 * time.Hour
 )
@@ -38,7 +40,7 @@ func CLILink() (string, error) {
 	return filepath.Join(home, ".local", "bin", "kaji"), err
 }
 
-// PruneVersions removes the installed backend versions of home that nothing needs any more and returns them; with dryRun it only returns them. It keeps the selected version and the one before it, or the newest two when none is selected, the one that the user's kaji command is a link to, version (the running daemon's, whose downloads serve SSH host setup), whatever a process still runs from, such as a worker that finishes a turn or hosts a terminal, the newest version for a day, which may be the next one, and everything installed within the last hour.
+// PruneVersions removes the installed backend versions of home that nothing needs any more and returns them; with dryRun it only returns them. It keeps the selected version and the one before it, or the newest two when none is selected, the one that the user's kaji command is a link to, version (the running daemon's, whose downloads serve SSH host setup), whatever a process still runs from, such as a worker that finishes a turn or hosts a terminal, the newest version for a day, which may be the next one, and everything installed within the last hour, or within ten minutes when it is older than the selected version.
 func PruneVersions(ctx context.Context, home, version string, dryRun bool) ([]PrunedVersion, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -52,7 +54,8 @@ func PruneVersions(ctx context.Context, home, version string, dryRun bool) ([]Pr
 	tag := "v" + version
 
 	// Pre-scan candidate directories before enumerating all OS processes so the common no-op case avoids a full process table scan.
-	candidates, err := collectPruneCandidates(store.Root, home, tag, now)
+	age := newPruneAge(home, now)
+	candidates, err := collectPruneCandidates(store.Root, home, tag, age)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +104,7 @@ func PruneVersions(ctx context.Context, home, version string, dryRun bool) ([]Pr
 	downloads := filepath.Join(store.Root, "downloads")
 	var errs []error
 	for _, cand := range candidates {
-		gone, err := removeVersionCandidate(cand, running, now, dryRun)
+		gone, err := removeVersionCandidate(cand, running, age, dryRun)
 		if err != nil {
 			errs = append(errs, err)
 		} else if gone {
@@ -109,6 +112,37 @@ func PruneVersions(ctx context.Context, home, version string, dryRun bool) ([]Pr
 		}
 	}
 	return removed, errors.Join(errs...)
+}
+
+// pruneAge tells which files were installed too recently to go.
+type pruneAge struct {
+	now time.Time
+	// selected is when the selected version was installed, zero without one.
+	selected time.Time
+}
+
+func newPruneAge(home string, now time.Time) pruneAge {
+	age := pruneAge{now: now}
+	sel, err := LoadDaemonSelection(home)
+	if err != nil {
+		return age
+	}
+	bin := sel.Current.Binary
+	if store, err := DaemonStore(home); err == nil && sel.Current.ID != "" {
+		bin = Binary(store.Release(sel.Current.ID), "kaji-cli")
+	}
+	if info, err := os.Stat(bin); err == nil {
+		age.selected = info.ModTime()
+	}
+	return age
+}
+
+func (a pruneAge) recent(info os.FileInfo) bool {
+	at, grace := info.ModTime(), pruneGrace
+	if at.Before(a.selected) {
+		grace = supersededGrace
+	}
+	return a.now.Sub(at) < grace
 }
 
 // newestVersions returns the programs of the n versions of the store that were installed last. Without a selection they stand for the current one and the one before it.
@@ -176,7 +210,7 @@ func withoutPending(candidates []pruneCandidate, storeRoot string, now time.Time
 	})
 }
 
-func collectPruneCandidates(storeRoot, home, tag string, now time.Time) ([]pruneCandidate, error) {
+func collectPruneCandidates(storeRoot, home, tag string, age pruneAge) ([]pruneCandidate, error) {
 	var candidates []pruneCandidate
 	scanDir := func(parent string, checkPlatformSubdirs bool) {
 		entries, err := os.ReadDir(parent)
@@ -205,7 +239,7 @@ func collectPruneCandidates(storeRoot, home, tag string, now time.Time) ([]prune
 							continue
 						}
 						subDir := filepath.Join(dir, subName)
-						if cand, ok := inspectPruneCandidate(subDir, now); ok {
+						if cand, ok := inspectPruneCandidate(subDir, age); ok {
 							candidates = append(candidates, cand)
 						}
 					}
@@ -213,12 +247,12 @@ func collectPruneCandidates(storeRoot, home, tag string, now time.Time) ([]prune
 				selfCandidates = append(selfCandidates, dir)
 				continue
 			}
-			if cand, ok := inspectPruneCandidate(dir, now); ok {
+			if cand, ok := inspectPruneCandidate(dir, age); ok {
 				candidates = append(candidates, cand)
 			}
 		}
 		for _, dir := range selfCandidates {
-			if cand, ok := inspectPruneCandidate(dir, now); ok {
+			if cand, ok := inspectPruneCandidate(dir, age); ok {
 				candidates = append(candidates, cand)
 			}
 		}
@@ -240,9 +274,9 @@ func isAllowedVersionFile(name string) bool {
 	}
 }
 
-func inspectPruneCandidate(dir string, now time.Time) (pruneCandidate, bool) {
+func inspectPruneCandidate(dir string, age pruneAge) (pruneCandidate, bool) {
 	info, err := os.Lstat(dir)
-	if err != nil || !info.IsDir() || now.Sub(info.ModTime()) < pruneGrace {
+	if err != nil || !info.IsDir() || age.recent(info) {
 		return pruneCandidate{}, false
 	}
 	dirEntries, err := os.ReadDir(dir)
@@ -256,7 +290,7 @@ func inspectPruneCandidate(dir string, now time.Time) (pruneCandidate, bool) {
 			return pruneCandidate{}, false
 		}
 		file, err := e.Info()
-		if err != nil || !file.Mode().IsRegular() || now.Sub(file.ModTime()) < pruneGrace {
+		if err != nil || !file.Mode().IsRegular() || age.recent(file) {
 			return pruneCandidate{}, false
 		}
 		entries = append(entries, pruneEntry{name: name, info: file})
@@ -264,14 +298,14 @@ func inspectPruneCandidate(dir string, now time.Time) (pruneCandidate, bool) {
 	return pruneCandidate{dir: dir, modTime: info.ModTime(), entries: entries}, true
 }
 
-func removeVersionCandidate(cand pruneCandidate, inUse []os.FileInfo, now time.Time, dryRun bool) (bool, error) {
+func removeVersionCandidate(cand pruneCandidate, inUse []os.FileInfo, age pruneAge, dryRun bool) (bool, error) {
 	info, err := os.Lstat(cand.dir)
-	if err != nil || !info.IsDir() || now.Sub(info.ModTime()) < pruneGrace {
+	if err != nil || !info.IsDir() || age.recent(info) {
 		return false, err
 	}
 	// If the directory changed after pre-scan (before PublicationLock was acquired), fall back to full re-read.
 	if !info.ModTime().Equal(cand.modTime) {
-		return removeVersion(cand.dir, inUse, now, dryRun)
+		return removeVersion(cand.dir, inUse, age, dryRun)
 	}
 	for _, e := range cand.entries {
 		for _, used := range inUse {
@@ -292,9 +326,9 @@ func removeVersionCandidate(cand pruneCandidate, inUse []os.FileInfo, now time.T
 }
 
 // removeVersion removes the version in dir unless it is recent or one of inUse. It only removes the files an installation consists of, so a directory with anything else in it stays.
-func removeVersion(dir string, inUse []os.FileInfo, now time.Time, dryRun bool) (bool, error) {
+func removeVersion(dir string, inUse []os.FileInfo, age pruneAge, dryRun bool) (bool, error) {
 	info, err := os.Lstat(dir)
-	if err != nil || !info.IsDir() || now.Sub(info.ModTime()) < pruneGrace {
+	if err != nil || !info.IsDir() || age.recent(info) {
 		return false, err
 	}
 	entries, err := os.ReadDir(dir)
@@ -309,7 +343,7 @@ func removeVersion(dir string, inUse []os.FileInfo, now time.Time, dryRun bool) 
 		if err != nil {
 			return false, err
 		}
-		if !file.Mode().IsRegular() || now.Sub(file.ModTime()) < pruneGrace {
+		if !file.Mode().IsRegular() || age.recent(file) {
 			return false, nil
 		}
 		for _, used := range inUse {

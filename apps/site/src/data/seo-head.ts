@@ -64,7 +64,7 @@ export function buildStructuredDataFor(prefix: string | undefined, messages: Mes
     name: SITE_NAME,
     description: messages.seo.home.description,
     applicationCategory: "DeveloperApplication",
-    operatingSystem: "macOS, Windows, Linux",
+    operatingSystem: "macOS, Linux",
     inLanguage: locale.code,
     url: absoluteUrl(localizedPath("/", locale.prefix)),
     image: OG_IMAGE,

@@ -1394,15 +1394,9 @@ func (m *Manager) syncRemoteDirectory(ctx context.Context, req protocol.Director
 	if err != nil {
 		return protocol.DirectorySyncResult{}, err
 	}
-	var target *protocol.ConnectedHost
-	for i := range hosts {
-		if hosts[i].ID == req.TargetHostID || strings.EqualFold(hosts[i].Name, req.TargetHostID) {
-			target = &hosts[i]
-			break
-		}
-	}
-	if target == nil {
-		return protocol.DirectorySyncResult{}, fmt.Errorf("connected host %q not found", req.TargetHostID)
+	target, err := protocol.FindConnectedHost(hosts, req.TargetHostID)
+	if err != nil {
+		return protocol.DirectorySyncResult{}, err
 	}
 	dialURL := strings.TrimSpace(target.URL)
 	if dialURL == "" {

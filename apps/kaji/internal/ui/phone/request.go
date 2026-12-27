@@ -326,15 +326,15 @@ func (c *requestCard) answers(answers core.Node) core.Node {
 }
 
 func (c *requestCard) button(id string, kind Kind, text func(*core.Scope) string, press func()) core.Node {
-	return Equal(c.cx, Button{TestID: c.TestID + "-" + id, Kind: kind, Text: func() string { return text(c.cx) }, Disabled: c.off, OnPress: c.guarded(press)})
+	return Equal(c.cx, Button{TestID: c.TestID + "-" + id, Kind: kind, Grow: true, Text: func() string { return text(c.cx) }, Disabled: c.off, OnPress: c.guarded(press)})
 }
 
 // open is a button that shows the request in full.
 func (c *requestCard) open(text func(*core.Scope) string) core.Node {
-	return Equal(c.cx, Button{TestID: c.TestID + "-open", Text: func() string { return text(c.cx) }, OnPress: c.guarded(c.OnOpen)})
+	return Equal(c.cx, Button{TestID: c.TestID + "-open", Grow: true, Text: func() string { return text(c.cx) }, OnPress: c.guarded(c.OnOpen)})
 }
 
-// Equal gives a child of a row of buttons the same width as its neighbours, or on the narrowest phones a share by its label, so that none wraps.
+// Equal gives a child of a row of buttons the same width as its neighbours, or on the narrowest phones a share by its label, so that none wraps. A button that grows is also as high as one beside it whose label takes two lines.
 func Equal(cx *core.Scope, n core.Node) core.Node {
 	return core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: func() core.Style {
 		if cx.Env().Window().Width < 360 {
@@ -452,7 +452,7 @@ func (c *requestCard) permission() []core.Node {
 	row := buttonRow(
 		c.button("deny", Secondary, locales.PermissionDeny, func() { decide(locales.PhoneDenied(cx), false, protocol.PermissionDeny) }),
 		Equal(cx, core.Show{When: cut, Then: func(cx *core.Scope) core.Node {
-			return Button{TestID: c.TestID + "-view", Text: func() string { return locales.PhoneViewFull(cx) }, OnPress: c.guarded(func() {
+			return Button{TestID: c.TestID + "-view", Grow: true, Text: func() string { return locales.PhoneViewFull(cx) }, OnPress: c.guarded(func() {
 				if c.Place != InThread {
 					c.OnOpen()
 					return
@@ -462,7 +462,7 @@ func (c *requestCard) permission() []core.Node {
 				whole.Set(true)
 			})}
 		}, Else: func(cx *core.Scope) core.Node {
-			return Button{TestID: c.TestID + "-allow", Kind: Primary, Text: func() string { return locales.PermissionAllowOnce(cx) }, Disabled: c.off, OnPress: c.guarded(func() { decide(locales.PhoneAllowedOnce(cx), true, protocol.PermissionAllowOnce) })}
+			return Button{TestID: c.TestID + "-allow", Kind: Primary, Grow: true, Text: func() string { return locales.PermissionAllowOnce(cx) }, Disabled: c.off, OnPress: c.guarded(func() { decide(locales.PhoneAllowedOnce(cx), true, protocol.PermissionAllowOnce) })}
 		}}),
 	)
 	if c.Place != InThread {

@@ -1605,6 +1605,12 @@ voiceStateListening:
   message: Listening…
 voiceListeningToast:
   message: "Listening… speak into your microphone"
+speechRefused:
+  message: "Kaji may not use the microphone or speech recognition."
+speechNotHeard:
+  message: "Nothing was heard."
+speechFailed:
+  message: "Speech recognition stopped working. Try again."
 voiceDictationFallback:
   message: "Speech recognition can't start on this device. Choose “Server (Whisper)” or set a speech to text address in Settings > Voice."
 voiceAudioInvalid:
@@ -2595,6 +2601,8 @@ cleanupKeepSetupRunning:
   message: Setup running
 cleanupKeepScheduleRunning:
   message: Schedule run in progress
+cleanupKeepPlanned:
+  message: Something is planned here
 cleanupKeepSharedWorktree:
   message: Another workspace uses this folder
 cleanupKeepOpenPR:

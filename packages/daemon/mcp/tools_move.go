@@ -70,10 +70,9 @@ func resolveMoveHost(h RemoteHosts, ref string) (protocol.ConnectedHost, error) 
 	if err != nil {
 		return protocol.ConnectedHost{}, err
 	}
-	for _, x := range hosts {
-		if x.ServerID == ref || x.ID == ref || strings.EqualFold(x.Name, ref) {
-			return x, nil
-		}
+	host, err := protocol.FindConnectedHost(hosts, ref)
+	if err != nil {
+		return protocol.ConnectedHost{}, fmt.Errorf("%w; call list_hosts to see the connected hosts", err)
 	}
-	return protocol.ConnectedHost{}, fmt.Errorf("connected host %q not found; call list_hosts to see the connected hosts", ref)
+	return host, nil
 }

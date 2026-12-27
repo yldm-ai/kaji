@@ -1,6 +1,11 @@
 package protocol
 
-import "time"
+import (
+	"cmp"
+	"fmt"
+	"strings"
+	"time"
+)
 
 // GitCloneTimeout bounds a clone on the host. Whoever asks for one waits a little longer, to hear how it ended.
 const GitCloneTimeout = 30 * time.Minute
@@ -476,6 +481,31 @@ type ConnectedHost struct {
 	Error         string     `json:"error,omitempty"`    // last link error (identity mismatch, auth, unreachable)
 	// FromFleet marks a host that another daemon told this one about, not a user.
 	FromFleet bool `json:"fromFleet,omitempty"`
+}
+
+// FindConnectedHost returns the host that ref means: its ID or server ID, or its name in any case. A name that several hosts share is an error, since a guess could send files or a session to the wrong computer.
+func FindConnectedHost(hosts []ConnectedHost, ref string) (ConnectedHost, error) {
+	ref = strings.TrimSpace(ref)
+	var named []ConnectedHost
+	for _, h := range hosts {
+		if ref != "" && (h.ID == ref || h.ServerID == ref) {
+			return h, nil
+		}
+		if strings.EqualFold(h.Name, ref) {
+			named = append(named, h)
+		}
+	}
+	switch {
+	case ref == "" || len(named) == 0:
+		return ConnectedHost{}, fmt.Errorf("connected host %q not found", ref)
+	case len(named) == 1:
+		return named[0], nil
+	}
+	ids := make([]string, len(named))
+	for i, h := range named {
+		ids[i] = cmp.Or(h.ID, h.ServerID)
+	}
+	return ConnectedHost{}, fmt.Errorf("%d connected hosts are called %q, use an ID: %s", len(named), ref, strings.Join(ids, ", "))
 }
 
 type DirectorySyncRequest struct {
