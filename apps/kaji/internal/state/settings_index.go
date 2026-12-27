@@ -199,6 +199,7 @@ var SettingsIndex = []SettingEntry{
 	{"rules", SettingsProfiles, locales.Messages.TaskRuleManage, []string{"rules", "memory", "instructions"}},
 
 	{"session-tools.enabled", SettingsSessionTools, locales.Messages.SettingsKajiTools, []string{"mcp", "tools", "orchestration"}},
+	{"session-tools.search", SettingsSessionTools, locales.Messages.SettingsToolSearch, []string{"mcp", "tool search", "context", "deferred", "tokens"}},
 	{"session-tools.group-" + protocol.KajiToolGroupOrchestration, SettingsSessionTools, locales.Messages.SettingsToolGroupOrchestration, []string{"mcp", "subagents", "queues"}},
 	{"session-tools.group-" + protocol.KajiToolGroupWorkspace, SettingsSessionTools, locales.Messages.SettingsToolGroupWorkspace, []string{"mcp", "scripts", "terminals"}},
 	{"session-tools.group-" + protocol.KajiToolGroupSchedules, SettingsSessionTools, locales.Messages.SettingsToolGroupSchedules, []string{"mcp", "schedules"}},

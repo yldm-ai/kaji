@@ -499,9 +499,9 @@ func (s *Server) callerToolNamesCacheKey(cfg protocol.DaemonConfig, callerID str
 			k.hasBotID = snap.Labels["kaji.bot_id"] != ""
 			k.botRole = snap.Labels["kaji.bot_role"]
 		}
+		k.policyDeferred = cfg.KajiToolsDeferredFor(snap.Provider)
 		if policy := cfg.KajiToolsPolicyFor(snap.Provider); policy != nil {
 			k.policyDisabled = !policy.ToolsEnabled()
-			k.policyDeferred = policy.Deferred()
 			if len(policy.DisabledTools) > 0 {
 				k.policyDisTools = strings.Join(policy.DisabledTools, "\x00")
 			}
@@ -569,9 +569,9 @@ func (s *Server) buildSessionWithConfig(callerID string, principal *protocol.Acc
 	if callerID != "" {
 		if snap, ok := s.sessions.Get(callerID); ok {
 			c.policy = c.cfg.KajiToolsPolicyFor(snap.Provider)
+			c.policyDeferred = c.cfg.KajiToolsDeferredFor(snap.Provider)
 			if c.policy != nil {
 				c.policyDisabled = !c.policy.ToolsEnabled()
-				c.policyDeferred = c.policy.Deferred()
 				if len(c.policy.DisabledTools) > 0 {
 					c.disabledTools = make(map[string]struct{}, len(c.policy.DisabledTools))
 					for _, dt := range c.policy.DisabledTools {
