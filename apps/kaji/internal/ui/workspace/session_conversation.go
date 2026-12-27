@@ -317,8 +317,10 @@ func (c *SessionConversation) unfoldAt(seq int64) bool {
 	entries := c.projected.GetUntracked()
 	for i := len(entries) - 1; i >= 0; i-- {
 		e := &entries[i]
-		at := e.Row.Sequence
+		var at int64
 		switch e.Kind {
+		case chatview.EntryRow:
+			at = e.Row.Sequence
 		case chatview.EntryToolGroup:
 			at = e.Calls[0].Sequence
 		case chatview.EntryTurnSummary:
@@ -576,7 +578,7 @@ func (c *SessionConversation) entryNode(cx *core.Scope, item func() chatview.Ent
 	case chatview.EntryTurnSummary:
 		node = turnSummaryNode(cx, item, c.toggleTurn)
 	default:
-		itemRow := func() protocol.TimelineRow { return item().Row }
+		itemRow := func() protocol.TimelineRow { return *item().Row }
 		var row core.Node
 		if item().Row.Item.Type == protocol.TimelineAssistantMessage && item().Row.Item.Limit == nil {
 			row = replyNode(cx, c.App, c.SessionID, itemRow, func() bool { return item().FirstReply }, func() bool { return item().LastReply })
