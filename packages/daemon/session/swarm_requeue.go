@@ -440,11 +440,11 @@ func pausable(a protocol.SessionSnapshot) bool {
 	return a.Status == protocol.SessionStatusRunning && a.ActiveTurnID != "" && !strings.HasPrefix(a.ActiveTurnID, compactTurnPrefix) && len(a.PendingPermissions) == 0 && len(a.PendingQuestions) == 0 && !runsSubagents(a)
 }
 
-// ResumeSwarmTask lets a waiting worker go on with a message in its own session. After an error the task is still queued. It does nothing for a worker that somebody else already gave work.
+// ResumeSwarmTask lets a waiting worker go on with a message in its own session. After an error the task is still queued. It does nothing for a worker that somebody else already gave work, also when that work failed since and the worker waits again: sub is then an earlier attempt, and the new pause has only begun.
 func (m *Manager) ResumeSwarmTask(ctx context.Context, sub store.FinishSubscription) error {
 	var cur store.FinishSubscription
 	saved := m.editSwarmTask(sub.ID, func(s *store.FinishSubscription) bool {
-		if s.Queued == nil || !s.Queued.Resume || s.Queued.Starting || s.ChildSessionID != sub.ChildSessionID || m.orch.swarms[s.GroupID].Stop != nil {
+		if s.Queued == nil || !s.Queued.Resume || s.Queued.Starting || s.ChildSessionID != sub.ChildSessionID || !sameAttempt(*s, sub) || m.orch.swarms[s.GroupID].Stop != nil {
 			return false
 		}
 		t := *s.Queued
