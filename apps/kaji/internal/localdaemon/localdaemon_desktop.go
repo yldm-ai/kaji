@@ -509,8 +509,11 @@ func (h *Handle) Close() {
 
 // Stop shuts the daemon down and closes its terminals, over the shutdown RPC first and by signal otherwise.
 func (h *Handle) Stop() error {
-	defer h.Detach()
-	return h.stop(false)
+	err := h.stop(false)
+	if err == nil {
+		h.Detach()
+	}
+	return err
 }
 
 func (h *Handle) stop(keepTerminals bool) error {

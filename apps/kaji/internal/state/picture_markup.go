@@ -3,7 +3,6 @@ package state
 import (
 	"context"
 	"encoding/base64"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -59,7 +58,7 @@ func (h *HomeState) MarkUp(att protocol.SessionAttachment) {
 	key := homeKey(host, p)
 	h.app.Markup.Set(&PictureMarkup{Attachment: att, Cwd: p.Path, host: host,
 		// A worktree or arena lane has a different working directory, so the task names its files by their full path.
-		place: func(rel string) string { return filepath.Join(p.Path, rel) },
+		place: func(rel string) string { return JoinHostPath(p.Path, rel) },
 		put: func(marked protocol.SessionAttachment, notes string) {
 			marked.Data = ""
 			b := h.dispatches.GetUntracked().copy()

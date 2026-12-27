@@ -253,14 +253,17 @@ func (s *AppState) StopLocalDaemon() {
 		return
 	}
 	lc.Busy.Set("stop")
+	shown := s.ActiveHostID.GetUntracked() == "local"
 	go func() {
-		// Cancel any automatic reconnect loop while the user explicitly stops the local daemon.
-		s.mu.Lock()
-		s.reconnectSeq++
-		s.mu.Unlock()
+		// The app does not dial the daemon the user stops. Another computer on screen keeps its retries.
+		if shown {
+			s.mu.Lock()
+			s.reconnectSeq++
+			s.mu.Unlock()
+		}
 		err := ld.Stop()
 		s.mu.Lock()
-		if s.localDaemon == ld {
+		if err == nil && s.localDaemon == ld {
 			s.localDaemon = nil
 		}
 		s.mu.Unlock()
@@ -268,6 +271,10 @@ func (s *AppState) StopLocalDaemon() {
 			lc.Busy.Set("")
 			if err != nil {
 				s.NotifyError(err.Error())
+				// It may still run, and its connection gave up its retries above.
+				if shown && s.ActiveHostID.GetUntracked() == "local" {
+					s.Reconnect()
+				}
 				return
 			}
 			lc.Mode.Set("stopped")

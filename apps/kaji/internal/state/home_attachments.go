@@ -133,7 +133,7 @@ func (s *AppState) projectUpload(host string, p protocol.Project, name, mimeType
 	}
 	return send, func(data []byte) protocol.SessionAttachment {
 		// A worktree or arena lane has a different working directory. Reference the host's project upload by its full path.
-		att := attachmentFor(name, mimeType, filepath.Join(p.Path, rel), data)
+		att := attachmentFor(name, mimeType, JoinHostPath(p.Path, rel), data)
 		att.Data = ""
 		return att
 	}

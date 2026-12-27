@@ -222,7 +222,7 @@ func (s *AppState) runDaemonUpdate(force bool) {
 		s.Scope.Post(func() {
 			if u.Current.GetUntracked() != up || s.Client() != cl || s.localHandle() != ld || s.ActiveHostID.GetUntracked() != "local" || (up.release != nil && !s.canApplyRelease(up)) {
 				if u.Current.GetUntracked() == up {
-					u.Current.Set(DaemonUpdate{})
+					s.putOffDaemonUpdate(ld, up)
 				}
 				proceed <- false
 				return
@@ -251,6 +251,24 @@ func (s *AppState) runDaemonUpdate(force bool) {
 		}
 		s.Scope.Post(func() { s.finishDaemonUpdate(up, res, err) })
 	}()
+}
+
+// putOffDaemonUpdate lets an update wait again whose replacement did not begin, as after the connection was made anew meanwhile. One that no longer applies goes away.
+func (s *AppState) putOffDaemonUpdate(ld *localdaemon.Handle, up DaemonUpdate) {
+	u := s.Lifecycle.Updates
+	applies := s.localHandle() == ld
+	if up.release == nil {
+		applies = applies && ld.PendingUpdate() != nil
+	} else if s.ActiveHostID.GetUntracked() == "local" {
+		applies = applies && s.ServerInfo.GetUntracked().Version == up.From
+	}
+	if !applies {
+		u.Current.Set(DaemonUpdate{})
+		return
+	}
+	u.notBefore = time.Now().Add(updateRetryDelay)
+	up.Phase = UpdateWaiting
+	u.Current.Set(up)
 }
 
 // finishDaemonUpdate shows how the replacement went: nothing on success, a rollback or a failure with the daemon log otherwise. A version that did not come up is remembered so it is not tried again on its own.
