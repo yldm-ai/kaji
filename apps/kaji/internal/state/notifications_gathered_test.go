@@ -21,6 +21,9 @@ func startNoticeApp(t *testing.T, every int, scheduled bool) (*nsgotest.App, *Ap
 		return core.View{}
 	}, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{Idiom: core.IdiomPhone, ScheduledNotifications: scheduled}), nsgotest.Storage(map[string]string{}), nsgotest.Secrets(map[string]string{}), func(a *nsgotest.App) { a.NotificationPermission = core.NotificationsGranted })
 	_ = s.NotifyFinishedEvery.Set(every)
+	prefs := s.NotificationPreferences()
+	prefs.Events.SessionFinished, prefs.Events.TerminalFinished = true, true
+	s.SetNotificationPreferences(prefs)
 	app.Settle()
 	return app, s
 }
