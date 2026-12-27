@@ -96,6 +96,48 @@ func TestPruneCacheRemovesTheLeastRecentlyUsed(t *testing.T) {
 	}
 }
 
+// A daemon that the system started may not find the go command. The cache is then where `go env -w` moved it, such as beside the checkouts of a build machine, and the one from before it moved still takes space.
+func TestBuildCachesWithoutTheGoCommand(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"HOME", "LocalAppData", "AppData"} {
+		t.Setenv(name, home)
+	}
+	for _, name := range []string{"PATH", "GOCACHE", "GOENV", "GOLANGCI_LINT_CACHE", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"} {
+		t.Setenv(name, "")
+	}
+	user, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, moved := filepath.Join(user, "go-build"), filepath.Join(home, "rbuild-sys", "gocache")
+	for _, dir := range []string{before, moved, filepath.Join(config, "go")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := BuildCaches(context.Background()); !slices.Equal(got, []string{before}) {
+		t.Fatalf("without settings: %v", got)
+	}
+	settings := "# GOCACHE=/nowhere\nGOFLAGS=-trimpath\nGOCACHE=" + moved + "\n"
+	if err := os.WriteFile(filepath.Join(config, "go", "env"), []byte(settings), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := BuildCaches(context.Background()); !slices.Equal(got, []string{moved, before}) {
+		t.Fatalf("moved by go env -w: %v", got)
+	}
+	t.Setenv("GOENV", "off")
+	if got := BuildCaches(context.Background()); !slices.Equal(got, []string{before}) {
+		t.Fatalf("with the settings off: %v", got)
+	}
+}
+
 func TestPruneCacheDoesNotFollowLinks(t *testing.T) {
 	now := time.Now()
 	dir, outside := t.TempDir(), t.TempDir()
@@ -127,6 +169,7 @@ func TestPruneTemp(t *testing.T) {
 		dir(tmp, "kaji-snapshot-1", old),
 		write(t, filepath.Join(tmp, "kaji-task-1.patch"), 10, old),
 		dir(builds, ".package-daemon-1", old),
+		write(t, filepath.Join(builds, ".receiving-1"), 10, old),
 		write(t, filepath.Join(builds, "downloads", "v0.1.0.1", "download-1"), 10, old),
 	}
 	busy := dir(tmp, "go-build99", old)

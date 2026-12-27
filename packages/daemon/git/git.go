@@ -1441,7 +1441,7 @@ func AutoBranchName(prompt string) string {
 
 // lookupGitHubPR reads the pull request of the branch checked out at cwd, and returns nil without an error when gh says that there is none.
 func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) (*protocol.PullRequestInfo, error) {
-	out, err := runGHTimeout(ctx, cwd, 4*time.Second, "pr", "view", "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,author,statusCheckRollup,autoMergeRequest")
+	out, err := runGHTimeout(ctx, cwd, 4*time.Second, "pr", "view", "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,author,statusCheckRollup,autoMergeRequest,mergedAt")
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "no pull requests found") {
 			return nil, nil
@@ -1449,16 +1449,17 @@ func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) (*protocol.Pul
 		return nil, err
 	}
 	var raw struct {
-		Number           int    `json:"number"`
-		Title            string `json:"title"`
-		Body             string `json:"body"`
-		State            string `json:"state"`
-		URL              string `json:"url"`
-		IsDraft          bool   `json:"isDraft"`
-		HeadRefName      string `json:"headRefName"`
-		HeadRefOid       string `json:"headRefOid"`
-		AutoMergeRequest any    `json:"autoMergeRequest"`
-		BaseRefName      string `json:"baseRefName"`
+		Number           int        `json:"number"`
+		Title            string     `json:"title"`
+		Body             string     `json:"body"`
+		State            string     `json:"state"`
+		URL              string     `json:"url"`
+		IsDraft          bool       `json:"isDraft"`
+		MergedAt         *time.Time `json:"mergedAt"`
+		HeadRefName      string     `json:"headRefName"`
+		HeadRefOid       string     `json:"headRefOid"`
+		AutoMergeRequest any        `json:"autoMergeRequest"`
+		BaseRefName      string     `json:"baseRefName"`
 		Author           struct {
 			Login string `json:"login"`
 		} `json:"author"`
@@ -1479,6 +1480,7 @@ func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) (*protocol.Pul
 		Author:     raw.Author.Login,
 		HeadBranch: raw.HeadRefName,
 		HeadSHA:    raw.HeadRefOid,
+		MergedAt:   raw.MergedAt,
 		AutoMerge:  raw.AutoMergeRequest != nil,
 		BaseBranch: raw.BaseRefName,
 		Draft:      raw.IsDraft,

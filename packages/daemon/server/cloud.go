@@ -72,15 +72,24 @@ func (d *Daemon) cloudProject(project, repo string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	var named []protocol.Project
 	for _, p := range projects {
-		if project == "" && gitremote.Same(p.RemoteURL, repo) || project != "" && (p.ID == project || p.Name == project || p.Path == project) {
+		if project == "" && gitremote.Same(p.RemoteURL, repo) || project != "" && (p.ID == project || p.Path == project) {
 			return p.Path, nil
 		}
+		if project != "" && p.Name == project {
+			named = append(named, p)
+		}
 	}
-	if project != "" {
-		return "", fmt.Errorf("this daemon has no project %q; see `kaji project list`", project)
+	switch {
+	case project == "":
+		return "", nil
+	case len(named) == 0:
+		return "", fmt.Errorf("this daemon has no project %q; see `kaji project ls`", project)
+	case len(named) > 1:
+		return "", fmt.Errorf("%d projects are called %q, use an ID or the folder of one; see `kaji project ls`", len(named), project)
 	}
-	return "", nil
+	return named[0].Path, nil
 }
 
 // cloudHosts lets the node manager register nodes as connected hosts, which is all that placement needs to use them.

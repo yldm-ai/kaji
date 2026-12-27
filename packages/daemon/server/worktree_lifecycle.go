@@ -866,6 +866,10 @@ func (d *Daemon) unarchiveWorkspaceRecord(ws protocol.Workspace) (protocol.Works
 		cur.ArchivedSessionIDs = nil
 		cur.SnoozedUntil = nil
 		cur.WorktreeRemovalError = nil
+		// While it was archived nobody followed its pull request, so what is known of it can be old.
+		if pr := cleanupStoredPR(*cur); pr != nil && pr.URL != "" {
+			cur.AutoArchivedPRURL = pr.URL
+		}
 		return true
 	})
 	if err != nil {

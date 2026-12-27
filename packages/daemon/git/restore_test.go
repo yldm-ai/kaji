@@ -16,6 +16,8 @@ const beforeRef = "refs/kaji/checkpoints/a1/rewind-1"
 // Everything that restoring writes over can be brought back: what the user or another session changed since, and files that git was told not to look at.
 func TestRestoreKeepingCanBeTakenBack(t *testing.T) {
 	r := newTestRepo(t)
+	// The user's own ignore file can cover logs.
+	r.git("config", "core.excludesFile", filepath.Join(r.root, "none"))
 	r.write("notes.log", "log then\n")
 	r.write("place/file.txt", "a file then\n")
 	r.write("folder", "a file then\n")
