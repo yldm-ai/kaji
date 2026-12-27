@@ -22,7 +22,7 @@ require (
 	github.com/nsgo-dev/nsgo-deployer v0.2.0
 	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227054819-b73ce6d338d1
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261224062050-c77c7bc403e0
-	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261224213006-ed1ffe2e1735
+	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261227090954-095140850168
 	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261225175745-74ad2cdd66b0
 	github.com/nsgo-dev/nsgo-remote v0.0.0-20261226172922-b05b6e1579b3
 	github.com/nsgo-dev/nsgo-rich v0.0.0-20261223043626-e039798f9d03
