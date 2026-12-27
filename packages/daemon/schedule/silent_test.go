@@ -3,6 +3,8 @@
 package schedule
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -333,5 +335,32 @@ func TestScheduleNotifyAlertsSilentRound(t *testing.T) {
 	other := f.idleSession(t)
 	if _, err := f.runner.Notify(other.ID, "hi"); err == nil {
 		t.Fatal("notify from a session no schedule started should fail")
+	}
+}
+
+// A schedule that is deleted while its pre-run command runs starts no session any more.
+func TestScheduleDeletedDuringItsGateStartsNothing(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	f := newFixture(t)
+	dir := t.TempDir()
+	sc, err := f.runner.Create(protocol.Schedule{
+		Name: "gated", Cron: "0 0 1 1 *", Prompt: "hello", Provider: "demo", Cwd: dir,
+		PreRun: &protocol.ScheduleHook{Command: "while [ ! -e go ]; do sleep 0.05; done", TimeoutMs: 20000},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.runner.RunOnce(sc.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.runner.Delete(sc.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.waitRuntime(t, func(rt protocol.ScheduleRuntimeSnapshot) bool { return rt.SlotsInUse == 0 })
+	if list := f.sessions.List("", true); len(list) != 0 {
+		t.Fatalf("the deleted schedule started %+v", list)
 	}
 }

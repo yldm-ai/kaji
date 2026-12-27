@@ -868,7 +868,8 @@ func (d *Dispatcher) autoRun() {
 	d.tellWaits(boards)
 	defer d.tellWaits(boards)
 	for _, b := range boards {
-		if !b.AutoRun.Enabled {
+		// A board outlives its project, and none of its cards can start then.
+		if !b.AutoRun.Enabled || !d.ops.ProjectExists(b.ProjectID) {
 			continue
 		}
 		tried := map[string]bool{}
