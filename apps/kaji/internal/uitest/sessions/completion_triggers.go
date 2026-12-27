@@ -20,7 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// completionTriggerFiles are the workspace's top-level files; all but README.md match "ma".
+// completionTriggerFiles are the workspace's top-level files; all but README.md match "ma". Beside them is the folder internal with a file.
 var completionTriggerFiles = []string{"main.go", "main_test.go", "Makefile", "manifest.json", "mapper.go", "marshal.go", "manual.md", "format.go", "schema.sql", "README.md"}
 
 // subagentProvider is the titleWriterProvider with a subagent to call.
@@ -64,6 +64,13 @@ func startCompletionTriggersApp(t *testing.T) (*nsgotest.App, *state.AppState, s
 			t.Fatal(err)
 		}
 	}
+	deep := filepath.Join(dir, "internal", "web")
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(deep, "handler.go"), []byte("package web\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	workspace := func(title, provider, model string) string {
 		t.Helper()
 		res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: title, InitialSession: &protocol.SessionConfig{Provider: provider, Model: model, Mode: "default", Title: title + " session"}})
@@ -105,7 +112,7 @@ func CompletionTriggers(t *testing.T) {
 	var listed atomic.Int64
 	app.WaitUntil(10*time.Second, func() bool {
 		app.Post(func() { listed.Store(int64(len(st.WorkspaceFiles.GetUntracked()))) })
-		return listed.Load() == int64(len(completionTriggerFiles))
+		return listed.Load() == int64(len(completionTriggerFiles)+1)
 	})
 	app.Type("id:session-composer", "@ma")
 	app.WaitUntil(5*time.Second, func() bool { return app.Exists("id:session-composer-suggestions >> text:main.go") })
@@ -129,6 +136,15 @@ func CompletionTriggers(t *testing.T) {
 	if got := optionLabels(); !slices.Equal(got, []string{"Makefile"}) {
 		t.Fatalf("@make lists %q, want Makefile alone", got)
 	}
+	app.Clear("id:session-composer")
+	app.WaitForGone("id:session-composer-suggestions", 3*time.Second)
+	// A file in a folder of its own is found by its name, and choosing it puts its path into the message.
+	app.Type("id:session-composer", "@handler.go")
+	app.WaitFor("id:session-composer-suggestions >> text:internal/web/handler.go", 5*time.Second)
+	app.Settle()
+	app.Screenshot("completion/after-at-deep-file")
+	app.Key("enter")
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:session-composer-input").Text == "@internal/web/handler.go " })
 	app.Clear("id:session-composer")
 	app.WaitForGone("id:session-composer-suggestions", 3*time.Second)
 	app.Type("id:session-composer", "/ma")
