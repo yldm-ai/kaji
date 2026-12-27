@@ -134,7 +134,7 @@ func (h *HomeState) takeDispatch() (HomeDispatch, bool) {
 	key := homeKey(host, p)
 	b := h.dispatches.GetUntracked().copy()
 	text := b.Drafts[key]
-	if strings.TrimSpace(text) == "" || h.uploading.GetUntracked()[key] > 0 {
+	if strings.TrimSpace(text) == "" || s.Chat.waitsForUpload(homeUploadKey(key)) {
 		return HomeDispatch{}, false
 	}
 	cfg := h.Config.GetUntracked()

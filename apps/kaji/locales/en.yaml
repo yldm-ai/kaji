@@ -985,6 +985,8 @@ terminalImported:
   message: "Imported the look of {app}"
 terminalImportFailed:
   message: "Could not import from {app}: {error}"
+settingsAddresses:
+  message: "Other addresses for pairing"
 settingsShowWorkspaceTabs:
   message: "Workspace tabs"
 settingsTranslateReplies:
@@ -1621,6 +1623,15 @@ chatNothingToExport:
   message: "No conversation to export"
 composerFreshConversation:
   message: "Started a fresh conversation"
+sessionNotChanged:
+  message: "The session was not changed: {reason}"
+  description: The host refused a change of a session's agent, model, mode or options, or could not be asked. reason is its own words.
+composerNoSuchMode:
+  message: "There is no mode \"{name}\" here. It has: {modes}"
+  description: After /mode with a name the agent does not have.
+composerNoSuchAgent:
+  message: "There is no agent \"{name}\" ready. Ready are: {agents}"
+  description: After /handoff with a name no ready agent has.
 composerHandedOff:
   message: "Handed off to {provider}"
 composerModeSet:
@@ -3688,6 +3699,8 @@ connAnyTLSRefused:
   message: "The AnyTLS server hung up. Check the AnyTLS password."
 connAnyTLSCertificate:
   message: "The AnyTLS server's certificate is not trusted. If it is your server's own, add the computer again with this fingerprint: {fingerprint}"
+connHostName:
+  message: "The computer answers, but does not know itself as {name}. Use its IP address, or add the name there in Settings > Hosts > Other addresses for pairing."
 connLocalNetworkDenied:
   message: "Kaji can't reach {host} without Local Network access. Turn it on in Settings > Privacy & Security > Local Network."
 sideChatAllowChanges:
@@ -9691,6 +9704,8 @@ nodeUptime:
   message: "Up {duration}"
 nodeSessions:
   message: "{count, plural, one {# session} other {# sessions}}"
+nodeAppBehind:
+  message: "v{version} is out. Update the Kaji app on that computer."
 nodeWorkers:
   message: "{count, plural, one {# worker} other {# workers}}"
 nodesActive:
@@ -9733,6 +9748,8 @@ placementMemory:
   message: "No automatic tasks: no memory left below {limit}"
 placementDisk:
   message: "No automatic tasks: too little disk space, {size} must stay free"
+placementNoSlot:
+  message: "No automatic tasks: no room for one more session now"
 placementTainted:
   message: "Only tasks that tolerate the taints {taints}"
 placementNoLabel:

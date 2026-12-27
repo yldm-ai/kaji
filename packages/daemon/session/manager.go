@@ -55,6 +55,8 @@ type liveSession struct {
 	finishChans         []chan struct{}
 	// handover is open while a message taken from the queue has not started its turn yet: the session already reads as idle although that work is still to come. Waiters hold on until it closes.
 	handover chan struct{}
+	// stopHandover is set when the session was stopped while handover is open: the turn that message starts is stopped at once.
+	stopHandover bool
 	// withdrawn holds, by ID, a channel for every queued message that was withdrawn or whose sender waits for it; withdrawing the message closes it.
 	withdrawn map[string]chan struct{}
 	env       map[string]string
@@ -95,6 +97,9 @@ type liveSession struct {
 	stoppedTurnID, cutTurnID string
 	// abortedTurnID is the turn Abort was called on; stoppedTurnID may also be one the scheduler paused.
 	abortedTurnID string
+	// promptSpoken and promptStallMinutes are the settings the running turn's prompt was sent with, for when the daemon sends it again.
+	promptSpoken       bool
+	promptStallMinutes *int
 	// subagentsDone reports the session's end to its followers when no turn follows its last background subagent (see awaitOwnTurnLocked).
 	subagentsDone *time.Timer
 	// waitCheck looks again at what the session waits for (see waiting.go).
@@ -769,8 +774,12 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		return saved, nil
 	}
 
+	stopped := queued && la.stopHandover
+	if stopped {
+		la.stopHandover = false
+	}
 	if isCompactionSource(src) {
-		return m.startCompactionLocked(la, req.Text, src.Event)
+		return m.startCompactionLocked(la, req.Text, src.Event, stopped)
 	}
 
 	if src == nil && protocol.IsDefaultSessionTitle(la.snap.Title) && !la.snap.UserTitled() {
@@ -801,8 +810,13 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	la.snap.AttentionRequired = false
 	la.snap.AttentionReason = ""
 	la.snap.AttentionTimestamp = nil
+	la.promptSpoken, la.promptStallMinutes = req.Spoken, req.TurnStallMinutes
 	ctx, cancel := context.WithCancel(context.Background())
 	la.cancelTurn = cancel
+	if stopped {
+		m.markStoppedLocked(la)
+		cancel()
+	}
 	snap := la.snap
 	m.swarmTurnBegan(snap.ID)
 	la.mu.Unlock()
@@ -1821,18 +1835,29 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 // beginHandoverLocked marks a message as taken from the queue but not started; the returned func ends that once the message was delivered. The caller holds la.mu.
 func (la *liveSession) beginHandoverLocked() func() {
 	ch := make(chan struct{})
-	la.handover = ch
+	la.handover, la.stopHandover = ch, false
 	return func() {
 		la.mu.Lock()
 		if la.handover == ch {
-			la.handover = nil
+			la.handover, la.stopHandover = nil, false
 		}
 		la.mu.Unlock()
 		close(ch)
 	}
 }
 
-// Abort cancels a running turn.
+// markStoppedLocked records that somebody stops the running turn and returns what cancels it, or nil when none runs. Caller holds la.mu.
+func (m *Manager) markStoppedLocked(la *liveSession) context.CancelFunc {
+	if la.cancelTurn != nil {
+		la.stoppedTurnID = la.snap.ActiveTurnID
+		la.abortedTurnID = la.snap.ActiveTurnID
+		// Whoever stops a worker means it, also when the scheduler was about to pause it only.
+		m.keepSwarmWorker(la.snap.ID)
+	}
+	return la.cancelTurn
+}
+
+// Abort cancels a running turn, or the one that a message on its way from the queue is about to start.
 func (m *Manager) Abort(sessionID string) error {
 	m.mu.RLock()
 	la, ok := m.sessions[sessionID]
@@ -1841,12 +1866,9 @@ func (m *Manager) Abort(sessionID string) error {
 		return fmt.Errorf("session %q not found", sessionID)
 	}
 	la.mu.Lock()
-	cancel := la.cancelTurn
-	if cancel != nil {
-		la.stoppedTurnID = la.snap.ActiveTurnID
-		la.abortedTurnID = la.snap.ActiveTurnID
-		// Whoever stops a worker means it, also when the scheduler was about to pause it only.
-		m.keepSwarmWorker(sessionID)
+	cancel := m.markStoppedLocked(la)
+	if cancel == nil && la.handover != nil {
+		la.stopHandover = true
 	}
 	la.mu.Unlock()
 	if cancel != nil {
