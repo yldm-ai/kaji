@@ -167,7 +167,13 @@ func settingsRepositorySkills(cx *core.Scope, app *state.AppState) core.Node {
 							TitleFunc: func() string { return item().Name },
 							DetailFunc: func() string {
 								s := item()
-								parts := []string{repositoryLabel(s.Repository), shortCommit(s.Commit), i18n.FormatDate(i18n.Language(cx), s.CommittedAt.Local(), i18n.DateOptions{Skeleton: "yMMMd"})}
+								date := func(t time.Time) string {
+									return i18n.FormatDate(i18n.Language(cx), t.Local(), i18n.DateOptions{Skeleton: "yMMMd"})
+								}
+								parts := []string{repositoryLabel(s.Repository), shortCommit(s.Commit), date(s.CommittedAt)}
+								if s.Repository == "" {
+									parts = []string{locales.SkillsFromSession(cx), date(s.InstalledAt)}
+								}
 								if s.Edited {
 									parts = append(parts, locales.SkillsRepoEdited(cx))
 								}
@@ -176,17 +182,19 @@ func settingsRepositorySkills(cx *core.Scope, app *state.AppState) core.Node {
 							Control: core.View{
 								Style: core.Style{Direction: core.Row, Gap: 6},
 								Children: []core.Node{
-									motion.Action{
-										TestID:   "repository-skill-update-" + name,
-										TextFunc: func() string { return locales.SkillsRepoUpdate(cx) },
-										Variant:  ui.ButtonOutline,
-										Size:     ui.SizeSmall,
-										Disabled: busy.Get,
-										OnPress: func() {
-											s := item()
-											look(s.Repository, s.Ref, s.Name)
-										},
-									},
+									core.Show{When: func() bool { return item().Repository != "" }, Then: func(cx *core.Scope) core.Node {
+										return motion.Action{
+											TestID:   "repository-skill-update-" + name,
+											TextFunc: func() string { return locales.SkillsRepoUpdate(cx) },
+											Variant:  ui.ButtonOutline,
+											Size:     ui.SizeSmall,
+											Disabled: busy.Get,
+											OnPress: func() {
+												s := item()
+												look(s.Repository, s.Ref, s.Name)
+											},
+										}
+									}},
 									motion.Action{
 										TestID:   "repository-skill-remove-" + name,
 										TextFunc: func() string { return locales.SkillsBundleRemove(cx) },

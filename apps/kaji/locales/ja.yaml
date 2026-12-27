@@ -6988,6 +6988,18 @@ ruleProposalTitle:
   message: "このプロジェクトの今後のセッション用のルールにしますか？"
 ruleProposalDecline:
   message: "不要"
+skillProposalTitle:
+  message: "今後のセッション用のスキルにしますか？"
+skillProposalReview:
+  message: "確認"
+skillProposalName:
+  message: "名前"
+skillProposalWhen:
+  message: "使う場面"
+skillProposalInstructions:
+  message: "手順"
+skillsFromSession:
+  message: "セッションから"
 taskRuleReview:
   message: "ルールとして確認"
 taskRuleBasis:

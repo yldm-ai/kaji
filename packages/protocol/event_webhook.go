@@ -82,7 +82,7 @@ func SessionHookState(a SessionSnapshot) string {
 
 // waitsForInput reports whether a session without a turn or a failure is not done: someone has to write to it, resume it or decide something first. Nothing has asked the user a question, which is SessionNeedsInput.
 func waitsForInput(a SessionSnapshot) bool {
-	if a.MoveProposal != nil || len(a.RuleProposals) > 0 {
+	if a.MoveProposal != nil || a.SkillProposal != nil || len(a.RuleProposals) > 0 {
 		return true
 	}
 	if a.Status == SessionStatusClosed {

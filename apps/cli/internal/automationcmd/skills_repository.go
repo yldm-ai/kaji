@@ -30,12 +30,16 @@ func repositorySkillCommands() []*cobra.Command {
 	printList := func(list []protocol.RepositorySkill) {
 		cmdutil.PrintOutput(list, func() {
 			if len(list) == 0 {
-				fmt.Println("No skill is installed from a repository.")
+				fmt.Println("No skill is installed from a repository or a session.")
 			}
 			for _, s := range list {
 				note := ""
 				if s.Edited {
 					note = "  (changed on this computer)"
+				}
+				if s.Repository == "" {
+					fmt.Printf("%-24s %-10s  %s  from a session%s\n", s.Name, "-", s.InstalledAt.Format(time.DateOnly), note)
+					continue
 				}
 				fmt.Printf("%-24s %.10s  %s  %s%s\n", s.Name, s.Commit, s.CommittedAt.Format(time.DateOnly), s.Repository, note)
 			}
@@ -113,7 +117,7 @@ func repositorySkillCommands() []*cobra.Command {
 
 	addedCmd := &cobra.Command{
 		Use:   "added",
-		Short: "List the skills installed from repositories",
+		Short: "List the skills installed from repositories or offered by sessions",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(15*time.Second, func(ctx context.Context, cl *client.Client) error {
@@ -130,7 +134,7 @@ func repositorySkillCommands() []*cobra.Command {
 	var removeYes bool
 	removeCmd := &cobra.Command{
 		Use:   "remove <skill>",
-		Short: "Delete a skill that was installed from a repository",
+		Short: "Delete a skill that was installed from a repository or offered by a session",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !removeYes && !cmdutil.Confirm("Delete the folders of "+args[0]+", with any changes made in them?") {

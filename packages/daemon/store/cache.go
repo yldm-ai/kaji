@@ -836,6 +836,10 @@ func cloneSessionSnapshot(a protocol.SessionSnapshot) protocol.SessionSnapshot {
 		cp := *a.MoveProposal
 		a.MoveProposal = &cp
 	}
+	if a.SkillProposal != nil {
+		cp := *a.SkillProposal
+		a.SkillProposal = &cp
+	}
 	if a.RuleProposals != nil {
 		a.RuleProposals = slices.Clone(a.RuleProposals)
 	}

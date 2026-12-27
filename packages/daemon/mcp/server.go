@@ -616,6 +616,7 @@ func (s *Server) buildSessionWithConfig(callerID string, principal *protocol.Acc
 	registerRemoteHostTools(c, s.remote)
 	registerMoveTools(c, s)
 	s.registerRuleTools(c)
+	s.registerSkillTools(c)
 	s.registerWorkspaceTools(c)
 	s.registerLabelTools(c)
 	s.registerTitleTools(c)

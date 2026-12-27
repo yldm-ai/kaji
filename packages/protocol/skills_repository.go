@@ -88,7 +88,7 @@ type RepositorySkillRemoveRequest struct {
 	Name string `json:"name"`
 }
 
-// RepositorySkill is an installed one.
+// RepositorySkill is an installed one. One that a session proposed has no Repository, no Path and no Commit.
 type RepositorySkill struct {
 	Name        string    `json:"name"`
 	Description string    `json:"description,omitempty"`

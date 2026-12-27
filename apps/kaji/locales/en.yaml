@@ -7141,6 +7141,18 @@ ruleProposalTitle:
   message: "Rule for later sessions in this project?"
 ruleProposalDecline:
   message: "Not needed"
+skillProposalTitle:
+  message: "Skill for later sessions?"
+skillProposalReview:
+  message: "Review"
+skillProposalName:
+  message: "Name"
+skillProposalWhen:
+  message: "When to use it"
+skillProposalInstructions:
+  message: "Instructions"
+skillsFromSession:
+  message: "From a session"
 taskRuleReview:
   message: "Review as rule"
 taskRuleBasis:

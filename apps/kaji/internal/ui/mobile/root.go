@@ -64,6 +64,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	if core.Untracked(cx, cx.Env().Idiom) != core.IdiomTablet {
 		sheets = sheetui.New()
 		workspace.RuleView.Provide(cx, reviewui.RuleSheet)
+		workspace.SkillView.Provide(cx, reviewui.SkillSheet)
 	}
 	return core.View{
 		TestID: "kaji-root",

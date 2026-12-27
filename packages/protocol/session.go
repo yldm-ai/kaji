@@ -414,6 +414,8 @@ type SessionSnapshot struct {
 	MoveProposal *SessionMoveProposal `json:"moveProposal,omitempty"`
 	// RuleProposals are rules for the project's later sessions that the session offers, waiting on the user, oldest first.
 	RuleProposals []RuleProposal `json:"ruleProposals,omitempty"`
+	// SkillProposal is a skill for later sessions that the session offers, waiting on the user.
+	SkillProposal *SkillProposal `json:"skillProposal,omitempty"`
 	// AutoCompact overrides the daemon's auto-compact default for this session; nil follows it.
 	AutoCompact *AutoCompactSetting `json:"autoCompact,omitempty"`
 	// PermissionRules are what the user allowed for the rest of the session.

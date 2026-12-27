@@ -23,6 +23,7 @@
 - The models you or your organization list for Claude Code's own model menu (`modelPicker`) are offered in Kaji too, after the built-in ones or instead of them.
 - Kaji's own agent gives a model of Ollama a context that holds a whole turn, instead of the 4,096 tokens in which it soon forgot what it was asked.
 - A session that found out something lasting about a project can offer it as a rule for later sessions; it applies only after you review and adopt it.
+- A session that worked out how a task in several steps is done can offer it as a skill for later sessions; you read and change the whole text first, and nothing is installed without you. `kaji skill proposed` lists what waits.
 - Skills can be installed from a repository, in Settings > Profiles & Skills or with `kaji skill add`: you see every file first, and exactly the commit you saw is installed.
 - MCP servers that ask for a sign-in can be signed in to, in Settings > MCP servers or with `kaji mcp login`; the host keeps and renews the sign-in, and sessions never see it.
 - Finished steps of OpenCode, Gemini and other ACP agents keep their command, file and output, and a Pi turn whose model request failed says so instead of ending as if it had worked.

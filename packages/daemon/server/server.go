@@ -517,6 +517,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.wireTitleGenerator()
 	d.wireRecaps()
 	d.wireSuggestedReplies()
+	d.sessions.SetSkillCheck(d.skills.CheckProposal)
 	d.wireSessionReader()
 	d.workflows = workflows.NewEngine(st, am, func(run protocol.WorkflowRun) {
 		d.keepAwakeWorkflowRun(run)

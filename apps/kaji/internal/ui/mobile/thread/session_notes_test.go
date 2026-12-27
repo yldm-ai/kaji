@@ -48,6 +48,17 @@ func TestPhoneSessionNotes(t *testing.T) {
 			}
 			s.Press("id:rule-proposal-review")
 			s.WaitFor("id:rule-dialog >> id:rule-adopt", 3*time.Second)
+
+			s.state.Sessions.Update(func(all []protocol.SessionSnapshot) []protocol.SessionSnapshot {
+				a := all[0]
+				a.Sequence++
+				a.RuleProposals = nil
+				a.SkillProposal = &protocol.SkillProposal{ID: "s", Name: "release-notes", Description: "Write the notes of a release.", Instructions: "Collect the merged pull requests.", Reason: "Every release needs them."}
+				return []protocol.SessionSnapshot{a}
+			})
+			s.WaitFor("id:skill-proposal >> text:/release-notes/", 3*time.Second)
+			s.Press("id:skill-proposal-review")
+			s.WaitFor("id:skill-dialog >> id:skill-install", 3*time.Second)
 		})
 	}
 }

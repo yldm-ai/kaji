@@ -6988,6 +6988,18 @@ ruleProposalTitle:
   message: "要设为此项目后续会话的规则吗？"
 ruleProposalDecline:
   message: "不需要"
+skillProposalTitle:
+  message: "要设为后续会话的技能吗？"
+skillProposalReview:
+  message: "查看"
+skillProposalName:
+  message: "名称"
+skillProposalWhen:
+  message: "何时使用"
+skillProposalInstructions:
+  message: "步骤"
+skillsFromSession:
+  message: "来自会话"
 taskRuleReview:
   message: "审阅为规则"
 taskRuleBasis:

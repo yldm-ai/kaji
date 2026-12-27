@@ -4505,6 +4505,12 @@ const (
 	textSearchEverywhere
 	textRuleProposalTitle
 	textRuleProposalDecline
+	textSkillProposalTitle
+	textSkillProposalReview
+	textSkillProposalName
+	textSkillProposalWhen
+	textSkillProposalInstructions
+	textSkillsFromSession
 	textTaskRuleReview
 	textTaskRuleBasis
 	textTaskBriefInstructions
@@ -8637,6 +8643,12 @@ var keyOfText = [numTexts]string{
 	"searchEverywhere",
 	"ruleProposalTitle",
 	"ruleProposalDecline",
+	"skillProposalTitle",
+	"skillProposalReview",
+	"skillProposalName",
+	"skillProposalWhen",
+	"skillProposalInstructions",
+	"skillsFromSession",
 	"taskRuleReview",
 	"taskRuleBasis",
 	"taskBriefInstructions",
@@ -12767,6 +12779,12 @@ All
 Search everywhere
 Rule for later sessions in this project?
 Not needed
+Skill for later sessions?
+Review
+Name
+When to use it
+Instructions
+From a session
 Review as rule
 Task instructions
 Instructions
@@ -16897,6 +16915,12 @@ Dock
 どこでも検索
 このプロジェクトの今後のセッション用のルールにしますか？
 不要
+今後のセッション用のスキルにしますか？
+確認
+名前
+使う場面
+手順
+セッションから
 ルールとして確認
 適用した指示
 追加の指示
@@ -21027,6 +21051,12 @@ Logo
 全局搜索
 要设为此项目后续会话的规则吗？
 不需要
+要设为后续会话的技能吗？
+查看
+名称
+何时使用
+步骤
+来自会话
 审阅为规则
 执行依据
 额外说明
@@ -74503,6 +74533,52 @@ func RuleProposalDecline(cx *core.Scope) string { return textFor(cx, textRulePro
 
 // RuleProposalDecline is the package's RuleProposalDecline in the language of msgs.
 func (msgs Messages) RuleProposalDecline() string { return msgs.text(textRuleProposalDecline) }
+
+// SkillProposalTitle says "Skill for later sessions?"
+// in the language the app shows under cx.
+func SkillProposalTitle(cx *core.Scope) string { return textFor(cx, textSkillProposalTitle) }
+
+// SkillProposalTitle is the package's SkillProposalTitle in the language of msgs.
+func (msgs Messages) SkillProposalTitle() string { return msgs.text(textSkillProposalTitle) }
+
+// SkillProposalReview says "Review"
+// in the language the app shows under cx.
+func SkillProposalReview(cx *core.Scope) string { return textFor(cx, textSkillProposalReview) }
+
+// SkillProposalReview is the package's SkillProposalReview in the language of msgs.
+func (msgs Messages) SkillProposalReview() string { return msgs.text(textSkillProposalReview) }
+
+// SkillProposalName says "Name"
+// in the language the app shows under cx.
+func SkillProposalName(cx *core.Scope) string { return textFor(cx, textSkillProposalName) }
+
+// SkillProposalName is the package's SkillProposalName in the language of msgs.
+func (msgs Messages) SkillProposalName() string { return msgs.text(textSkillProposalName) }
+
+// SkillProposalWhen says "When to use it"
+// in the language the app shows under cx.
+func SkillProposalWhen(cx *core.Scope) string { return textFor(cx, textSkillProposalWhen) }
+
+// SkillProposalWhen is the package's SkillProposalWhen in the language of msgs.
+func (msgs Messages) SkillProposalWhen() string { return msgs.text(textSkillProposalWhen) }
+
+// SkillProposalInstructions says "Instructions"
+// in the language the app shows under cx.
+func SkillProposalInstructions(cx *core.Scope) string {
+	return textFor(cx, textSkillProposalInstructions)
+}
+
+// SkillProposalInstructions is the package's SkillProposalInstructions in the language of msgs.
+func (msgs Messages) SkillProposalInstructions() string {
+	return msgs.text(textSkillProposalInstructions)
+}
+
+// SkillsFromSession says "From a session"
+// in the language the app shows under cx.
+func SkillsFromSession(cx *core.Scope) string { return textFor(cx, textSkillsFromSession) }
+
+// SkillsFromSession is the package's SkillsFromSession in the language of msgs.
+func (msgs Messages) SkillsFromSession() string { return msgs.text(textSkillsFromSession) }
 
 // TaskRuleReview says "Review as rule"
 // in the language the app shows under cx.

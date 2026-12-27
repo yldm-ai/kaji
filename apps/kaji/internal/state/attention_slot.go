@@ -33,6 +33,8 @@ const (
 	SlotMoved
 	// SlotRuleProposal is a rule for the project's later sessions that a session offers, once it is at rest.
 	SlotRuleProposal
+	// SlotSkillProposal is a skill for later sessions that a session offers, once it is at rest.
+	SlotSkillProposal
 )
 
 // SlotCard is one card of the attention slot: what waits, the session that waits (the zero session for the workspace's git recovery), and since when.
@@ -311,6 +313,9 @@ func slotCardsFromIndices(wsID, selectedID string, sessions []protocol.SessionSn
 		if len(a.RuleProposals) > 0 && a.ActiveTurnID == "" {
 			nCards++
 		}
+		if a.SkillProposal != nil && a.ActiveTurnID == "" {
+			nCards++
+		}
 	}
 	if failure != nil && failure.WorkspaceID == wsID {
 		nCards++
@@ -349,6 +354,9 @@ func slotCardsFromIndices(wsID, selectedID string, sessions []protocol.SessionSn
 		// One at a time, and not while the session works: nothing waits for the answer.
 		if len(a.RuleProposals) > 0 && a.ActiveTurnID == "" {
 			out = append(out, SlotCard{Key: "rule:" + a.RuleProposals[0].ID, Kind: SlotRuleProposal, Session: *a, Since: a.RuleProposals[0].CreatedAt})
+		}
+		if a.SkillProposal != nil && a.ActiveTurnID == "" {
+			out = append(out, SlotCard{Key: "skill:" + a.SkillProposal.ID, Kind: SlotSkillProposal, Session: *a, Since: a.SkillProposal.CreatedAt})
 		}
 	}
 	if failure != nil && failure.WorkspaceID == wsID {

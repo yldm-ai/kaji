@@ -204,6 +204,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgWorkspaceTitleRegenerateReq: reqWorkspaceManage,
 
 	protocol.MsgSessionRuleProposalResolveReq: reqWorkspaceWrite,
+	// Installing the skill needs daemon.manage, which its handler asks for.
+	protocol.MsgSessionSkillProposalResolveReq: reqWorkspaceWrite,
 	// Rules steer later sessions of everybody: those of a project need workspace.manage, and authorizeRule asks for daemon.manage for those of the whole host.
 	protocol.MsgRuleListReq:   reqWorkspaceRead,
 	protocol.MsgRuleSaveReq:   reqWorkspaceManage,

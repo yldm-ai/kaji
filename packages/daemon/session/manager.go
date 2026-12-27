@@ -159,6 +159,9 @@ type Manager struct {
 	recaps atomic.Pointer[recapWriter]
 	// suggestReplies writes the replies suggested after a turn (see suggested_replies.go).
 	suggestReplies atomic.Pointer[ReplySuggester]
+	// skillCheck and skillAnswers are for the skills sessions propose (see skill_proposal.go).
+	skillCheck   func(protocol.SkillProposal) (protocol.SkillProposal, error)
+	skillAnswers sync.Mutex
 	// secrets supplies workspace secrets for provider env and output redaction (see secrets.go).
 	secrets atomic.Pointer[SecretSource]
 	// worktreeEnv supplies the port and paths of a workspace's worktree for provider env (see SetWorktreeEnv).

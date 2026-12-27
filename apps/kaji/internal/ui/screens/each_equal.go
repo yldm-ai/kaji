@@ -347,6 +347,7 @@ func EqualSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		a.ReadOnly == b.ReadOnly &&
 		equalMoveProposalPtr(a.MoveProposal, b.MoveProposal) &&
 		slices.Equal(a.RuleProposals, b.RuleProposals) &&
+		companydata.EqualPtr(a.SkillProposal, b.SkillProposal) &&
 		companydata.EqualPtr(a.AutoCompact, b.AutoCompact) &&
 		slices.Equal(a.PermissionRules, b.PermissionRules) &&
 		a.CompactionCount == b.CompactionCount &&

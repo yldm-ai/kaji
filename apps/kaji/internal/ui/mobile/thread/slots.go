@@ -88,6 +88,8 @@ func (t *phoneThread) slotCards(cx *core.Scope) core.Node {
 			}}
 		case state.SlotRuleProposal:
 			return phoneRuleProposal(cx, app, c.Session.ID, strings.TrimPrefix(c.Key, "rule:"))
+		case state.SlotSkillProposal:
+			return phoneSkillProposal(cx, app, c.Session.ID, strings.TrimPrefix(c.Key, "skill:"))
 		case state.SlotMoved:
 			moved := func() (server, id, host string, ok bool) {
 				if a := app.Session(c.Session.ID); a != nil {
@@ -160,6 +162,22 @@ func phoneRuleProposal(cx *core.Scope, app *state.AppState, sessionID, proposalI
 			{TestID: "rule-proposal-review", Kind: phone.Primary, Disabled: off, Text: reviewdata.Saying(cx, locales.TaskRuleReview), OnPress: func() { reviewing.Set(true) }},
 		}},
 		workspace.RuleProposalReview(app, sessionID, proposal, reviewing, resolve),
+	}
+}
+
+// phoneSkillProposal is a skill that a session offers for later sessions, to review or to decline.
+func phoneSkillProposal(cx *core.Scope, app *state.AppState, sessionID, proposalID string) core.Node {
+	reviewing := core.NewSignal(cx, false)
+	off := func() bool { return !phone.Online(app) }
+	return core.Group{
+		stopCard{TestID: "skill-proposal", Icon: lucide.GraduationCap, Tint: phone.ColorsOf(cx).Accent, Title: reviewdata.Saying(cx, locales.SkillProposalTitle), Text: func() string {
+			p := app.SkillProposal(sessionID, proposalID)
+			return strings.TrimSpace(p.Name + ": " + p.Description + "\n\n" + p.Reason)
+		}, Buttons: []phone.Button{
+			{TestID: "skill-proposal-decline", Disabled: off, Text: reviewdata.Saying(cx, locales.RuleProposalDecline), OnPress: func() { workspace.DeclineSkill(app, sessionID, proposalID) }},
+			{TestID: "skill-proposal-review", Kind: phone.Primary, Disabled: off, Text: reviewdata.Saying(cx, locales.SkillProposalReview), OnPress: func() { reviewing.Set(true) }},
+		}},
+		workspace.SkillProposalReview(app, sessionID, proposalID, reviewing),
 	}
 }
 

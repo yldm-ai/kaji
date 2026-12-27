@@ -47,6 +47,7 @@ func startPhoneOn(t *testing.T, url string, env core.Environment, size core.Size
 		})
 		navigation.Mount(app)
 		workspace.RuleView.Provide(cx, reviewui.RuleSheet)
+		workspace.SkillView.Provide(cx, reviewui.SkillSheet)
 		app.Workspaces.Set([]protocol.Workspace{{ID: "w", Title: "Fix the login on phones", Cwd: "/work", CreatedAt: cx.WallTime()}})
 		app.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "w", Cwd: "/work", Title: "Fix the login on phones", Provider: "claude", Status: protocol.SessionStatusIdle, CreatedAt: cx.WallTime(), UpdatedAt: cx.WallTime()}})
 		start := cx.WallTime().Add(-5 * time.Minute)
