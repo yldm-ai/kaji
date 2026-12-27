@@ -5,6 +5,8 @@ package bots
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -54,8 +56,19 @@ func (p *fakePlugin) Send(_ context.Context, to chatapp.Address, text string) er
 	p.sent <- [2]string{to.Chat, text}
 	return nil
 }
-func (p *fakePlugin) SendFile(context.Context, chatapp.Address, chatapp.Upload) error { return nil }
-func (p *fakePlugin) Typing(context.Context, chatapp.Address) error                   { return nil }
+
+// SendFile takes neither videos nor sheets.
+func (p *fakePlugin) SendFile(_ context.Context, to chatapp.Address, file chatapp.Upload) error {
+	switch filepath.Ext(file.Name) {
+	case ".mp4":
+		return chatapp.ErrFileSize
+	case ".csv":
+		return chatapp.ErrFileType
+	}
+	p.sent <- [2]string{to.Chat, "file " + file.Name}
+	return nil
+}
+func (p *fakePlugin) Typing(context.Context, chatapp.Address) error { return nil }
 
 func (p *fakePlugin) write(t *testing.T, chat, name, text string) {
 	t.Helper()
@@ -110,6 +123,27 @@ func pluginBot(t *testing.T, admit func(string) bool, reply func(string) string)
 		t.Fatal(err)
 	}
 	return p, f, b, conn
+}
+
+func TestPluginChatSaysWhyAFileStaysHere(t *testing.T) {
+	p, f, b, _ := pluginBot(t, nil, func(string) string {
+		return "![a](outbox/a.png) ![v](outbox/v.mp4) [t](outbox/t.csv) [none](outbox/none.txt)"
+	})
+	allowChat(t, f, b, protocol.BotConnectorPlugin, "qq-bridge:7")
+	if err := os.MkdirAll(filepath.Join(b.Dir, chatOutbox), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a.png", "v.mp4", "t.csv"} {
+		if err := os.WriteFile(filepath.Join(b.Dir, chatOutbox, name), []byte("data"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.write(t, "7", "Ann", "send them")
+	for _, want := range []string{"t none", "file a.png", "Could not send none.txt. Could not send v.mp4 because of the size. Could not send t.csv because this chat does not take such files."} {
+		if got := p.answer(t); got != [2]string{"7", want} {
+			t.Errorf("answer = %q, want %q", got, want)
+		}
+	}
 }
 
 func TestPluginChatIsRefusedUntilAllowed(t *testing.T) {

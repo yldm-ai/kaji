@@ -227,7 +227,7 @@ func (s *Service) readUpload(workspaceID, dir, name string) (chatapp.Upload, err
 
 // sendChatFiles sends files of the outbox, and says which ones did not go.
 func (s *Service) sendChatFiles(run *chatRun, connID string, to chatapp.Address, workspaceID, dir string, names []string) {
-	var missing []string
+	var missing, large, unfit []string
 	for i, name := range names {
 		err := errors.New("too many files")
 		if i < chatFiles {
@@ -240,10 +240,26 @@ func (s *Service) sendChatFiles(run *chatRun, connID string, to chatapp.Address,
 		}
 		if err != nil {
 			slog.Warn("bots: a file did not reach the chat", "connector", connID, "error", err)
-			missing = append(missing, filepath.Base(name))
+			switch base := filepath.Base(name); {
+			case errors.Is(err, chatapp.ErrFileSize):
+				large = append(large, base)
+			case errors.Is(err, chatapp.ErrFileType):
+				unfit = append(unfit, base)
+			default:
+				missing = append(missing, base)
+			}
 		}
 	}
-	if len(missing) > 0 {
-		s.sendChat(run, connID, to, "Could not send "+strings.Join(missing, ", ")+".")
+	var said []string
+	for _, p := range []struct {
+		names []string
+		why   string
+	}{{missing, "."}, {large, " because of the size."}, {unfit, " because this chat does not take such files."}} {
+		if len(p.names) > 0 {
+			said = append(said, "Could not send "+strings.Join(p.names, ", ")+p.why)
+		}
+	}
+	if len(said) > 0 {
+		s.sendChat(run, connID, to, strings.Join(said, " "))
 	}
 }

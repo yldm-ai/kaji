@@ -53,6 +53,8 @@ type liveSession struct {
 	permWaiters         map[string]chan protocol.PermissionResponseRequest
 	questionWaiters     map[string]chan protocol.QuestionAnswerRequest
 	finishChans         []chan struct{}
+	// settling is open while the turn that ended last is still written down: the session no longer reads as running, but a tool of that turn can, and its error is not in the conversation yet. Waiters hold on until it closes.
+	settling chan struct{}
 	// handover is open while a message taken from the queue has not started its turn yet: the session already reads as idle although that work is still to come. Waiters hold on until it closes.
 	handover chan struct{}
 	// stopHandover is set when the session was stopped while handover is open: the turn that message starts is stopped at once.
@@ -1758,8 +1760,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	}
 	saved, _ := m.saveLocked(la)
 	la.snap = saved
-	waiters := la.finishChans
-	la.finishChans = nil
+	writtenDown := la.beginSettlingLocked()
 	followers := m.subsForChild(saved.ID)
 	settled := TurnSettled{Session: saved, TurnID: turnID, Failed: failed, Canceled: errors.Is(turnErr, context.Canceled), Continues: continues}
 	if res != nil && res.Usage != nil {
@@ -1847,9 +1848,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	if attention != "" {
 		m.broadcastAttention(AttentionSignal{Session: saved, TurnID: turnID, Reason: attention, UnreadSince: saved.AttentionTimestamp})
 	}
-	for _, ch := range waiters {
-		close(ch)
-	}
+	writtenDown()
 	m.notifyFinishSettled(saved, followers, turnID, turnErr, continues)
 	m.broadcastTurnSettled(settled)
 	if turnErr == nil {
@@ -1869,6 +1868,23 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			Spoken:           nextQueued.Spoken,
 		}, nextQueued.ClientMessageID, nextQueued.Source, true)
 		delivered()
+	}
+}
+
+// beginSettlingLocked marks the session's turn as ended but not written down yet; the returned func ends that and lets go of those who wait for the turn. The caller holds la.mu.
+func (la *liveSession) beginSettlingLocked() func() {
+	ch := make(chan struct{})
+	waiters := append(la.finishChans, ch)
+	la.finishChans, la.settling = nil, ch
+	return func() {
+		la.mu.Lock()
+		if la.settling == ch {
+			la.settling = nil
+		}
+		la.mu.Unlock()
+		for _, w := range waiters {
+			close(w)
+		}
 	}
 }
 
@@ -2176,14 +2192,17 @@ func (m *Manager) waitForFinish(ctx context.Context, sessionID string) (protocol
 	}
 	for {
 		la.mu.Lock()
-		// ended is closed by the end of the running turn, or once a message taken from the queue started its own.
+		// ended is closed by the end of the running turn, once a message taken from the queue started its own, or once the turn that just ended is written down.
 		var ended chan struct{}
+		handedOver := false
 		running := la.snap.Status == protocol.SessionStatusRunning || la.snap.Status == protocol.SessionStatusInitializing
 		if running {
 			ended = make(chan struct{})
 			la.finishChans = append(la.finishChans, ended)
+		} else if la.handover != nil {
+			ended, handedOver = la.handover, true
 		} else {
-			ended = la.handover
+			ended = la.settling
 		}
 		la.mu.Unlock()
 		if ended != nil {
@@ -2193,7 +2212,7 @@ func (m *Manager) waitForFinish(ctx context.Context, sessionID string) (protocol
 				return protocol.WaitForFinishResponse{Session: snap, TimedOut: true}, "", nil
 			case <-ended:
 			}
-			if !running {
+			if handedOver {
 				continue
 			}
 		}

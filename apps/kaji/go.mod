@@ -17,17 +17,17 @@ require (
 	github.com/kardianos/xls v0.1.0
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261227091132-92011e41aa5b
-	github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261226095549-32c782675888
-	github.com/nsgo-dev/nsgo-deployer v0.2.0
-	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227091033-3624b156aff7
-	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261224062050-c77c7bc403e0
+	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261227092902-1fc0a9fe462f
+	github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261227074329-3865bde18295
+	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261226231535-c1a4f41f8e6b
+	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227091926-92de2ac18764
+	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261226231511-d73002638a6d
 	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261227090954-095140850168
-	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261225175745-74ad2cdd66b0
-	github.com/nsgo-dev/nsgo-remote v0.0.0-20261226172922-b05b6e1579b3
-	github.com/nsgo-dev/nsgo-rich v0.0.0-20261223043626-e039798f9d03
-	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261226174013-80bd2b5ea89e
-	github.com/nsgo-dev/nsgo-voice v0.0.0-20261219080528-e5c1d4fc79a6
+	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261227024219-bdf8ad7761e4
+	github.com/nsgo-dev/nsgo-remote v0.0.0-20261226192416-a2262feb0f79
+	github.com/nsgo-dev/nsgo-rich v0.0.0-20261226231718-74c263ca9ec5
+	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261226180838-33da44e9e9bc
+	github.com/nsgo-dev/nsgo-voice v0.0.0-20261226231531-7677676ca570
 	github.com/oneo-dev/nsgo-office v0.0.0-20261223170841-36982267eb94
 	github.com/sergeymakinen/go-ico v1.0.0
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
@@ -149,6 +149,7 @@ require (
 	github.com/flynn/noise v1.1.0 // indirect
 	github.com/fsnotify/fsnotify v1.10.1 // indirect
 	github.com/fxamacker/cbor/v2 v2.9.4 // indirect
+	github.com/gabriel-vasile/mimetype v1.4.17 // indirect
 	github.com/gaissmai/bart v0.29.0 // indirect
 	github.com/gdamore/encoding v1.0.1 // indirect
 	github.com/gdamore/tcell/v3 v3.6.0 // indirect

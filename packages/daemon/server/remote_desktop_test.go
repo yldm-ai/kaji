@@ -352,3 +352,58 @@ func (id asSession) RoundTrip(r *http.Request) (*http.Response, error) {
 	r.Header.Set(mcp.SessionIDHeader, string(id))
 	return http.DefaultTransport.RoundTrip(r)
 }
+
+// slowScreen takes its first picture once goOn is closed.
+type slowScreen struct {
+	fakeScreen
+	once        sync.Once
+	begun, goOn chan struct{}
+}
+
+func (s *slowScreen) Capture(d protocol.RemoteDisplay) (*image.RGBA, error) {
+	s.once.Do(func() { close(s.begun) })
+	<-s.goOn
+	return s.fakeScreen.Capture(d)
+}
+
+// The permissions of a device may change while one of its requests is still being answered.
+func TestRemoteDesktopStartsWithTheCurrentPermissions(t *testing.T) {
+	screen := &slowScreen{begun: make(chan struct{}), goOn: make(chan struct{})}
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: screen})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	owner := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := owner.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	setRemoteDesktop(t, owner, true)
+	inv, err := d.CreateInvitation(protocol.CreateInvitationRequest{Permissions: protocol.AllDaemonPermissions})
+	if err != nil {
+		t.Fatal(err)
+	}
+	device := client.New(client.Options{URL: d.WSURL(), AuthToken: inv.Offer.AuthToken}, client.EventHandlers{})
+	if err := device.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer device.Close()
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		_, _ = device.StartRemoteDesktop(t.Context(), protocol.RemoteDesktopStartRequest{})
+	}()
+	select {
+	case <-screen.begun:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the screen was not asked for a picture")
+	}
+	_, err = owner.UpdatePrincipal(t.Context(), protocol.UpdatePrincipalRequest{PrincipalID: device.ServerInfo().Access.PrincipalID, Permissions: []protocol.DaemonPermission{protocol.PermDaemonRead}})
+	close(screen.goOn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-answered
+	remoteSessions(t, owner, 0)
+}

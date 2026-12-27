@@ -129,6 +129,13 @@ func runFakePlugin() {
 			}
 			chatSent = append(chatSent, msg)
 			send(map[string]any{"type": "result", "requestId": reqID, "output": true})
+		case "chat.fetch_file":
+			chatSent = append(chatSent, msg)
+			if msg["ref"] == "gone" {
+				send(map[string]any{"type": "error", "requestId": reqID, "error": "expired"})
+				continue
+			}
+			send(map[string]any{"type": "result", "requestId": reqID, "output": map[string]any{"path": msg["ref"]}})
 		case "usage.fetch":
 			send(map[string]any{"type": "result", "requestId": reqID, "output": map[string]any{"status": "ok", "usedPercent": 42}})
 		case "tunnel.open":

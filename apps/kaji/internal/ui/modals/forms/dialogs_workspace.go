@@ -75,13 +75,19 @@ func ModelBrowserEntries(app *state.AppState, query string) []ModelBrowserEntry 
 			keyBytes += len(p.Provider) + 1 + len(m.ID)
 		}
 	}
-	if words := modelWords(q); len(pairs) == 0 && len(words) > 0 {
-		for pi := range providers {
-			p := &providers[pi]
-			for mi := range p.Models {
-				if m := &p.Models[mi]; namesModel(words, cmp.Or(p.Label, p.Provider), m) {
-					pairs = append(pairs, idxPair{pi, mi})
-					keyBytes += len(p.Provider) + 1 + len(m.ID)
+	if len(pairs) == 0 && q != "" {
+		if words := modelWords(q); len(words) > 0 {
+			for pi := range providers {
+				p := &providers[pi]
+				if len(p.Models) == 0 {
+					continue
+				}
+				pClean := lettersAndDigits(cmp.Or(p.Label, p.Provider))
+				for mi := range p.Models {
+					if m := &p.Models[mi]; namesModelWithProvider(words, pClean, m) {
+						pairs = append(pairs, idxPair{pi, mi})
+						keyBytes += len(p.Provider) + 1 + len(m.ID)
+					}
 				}
 			}
 		}
@@ -133,9 +139,14 @@ func modelWords(q string) []string {
 
 // namesModel reports whether every word is part of the provider's name or of the model's name or ID, whatever separates their letters and digits.
 func namesModel(words []string, provider string, m *protocol.AgentModelDefinition) bool {
-	names := [...]string{lettersAndDigits(provider), lettersAndDigits(m.Label), lettersAndDigits(m.ID)}
+	return namesModelWithProvider(words, lettersAndDigits(provider), m)
+}
+
+func namesModelWithProvider(words []string, providerClean string, m *protocol.AgentModelDefinition) bool {
+	labelClean := lettersAndDigits(m.Label)
+	idClean := lettersAndDigits(m.ID)
 	for _, w := range words {
-		if !slices.ContainsFunc(names[:], func(name string) bool { return strings.Contains(name, w) }) {
+		if !strings.Contains(providerClean, w) && !strings.Contains(labelClean, w) && !strings.Contains(idClean, w) {
 			return false
 		}
 	}
@@ -143,6 +154,33 @@ func namesModel(words []string, provider string, m *protocol.AgentModelDefinitio
 }
 
 func lettersAndDigits(s string) string {
+	// Fast path for ASCII strings to avoid unicode.IsLetter/IsDigit and strings.Map closure overhead.
+	if IsASCII(s) {
+		var buf [64]byte
+		var out []byte
+		if len(s) <= len(buf) {
+			out = buf[:0]
+		} else {
+			out = make([]byte, 0, len(s))
+		}
+		same := true
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			switch {
+			case c >= 'a' && c <= 'z', c >= '0' && c <= '9':
+				out = append(out, c)
+			case c >= 'A' && c <= 'Z':
+				out = append(out, c+('a'-'A'))
+				same = false
+			default:
+				same = false
+			}
+		}
+		if same {
+			return s
+		}
+		return string(out)
+	}
 	return strings.Map(func(r rune) rune {
 		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
 			return -1

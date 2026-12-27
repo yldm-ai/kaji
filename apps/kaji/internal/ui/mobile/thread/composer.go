@@ -229,7 +229,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(50)}, Children: []core.Node{
 						plus(cx),
 						core.View{OnLayout: func(b core.Bounds) { c.tools.Set(b.Size.Width) }, Style: phone.Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter}), Children: []core.Node{
-							workspace.ComposerConfigMenu(cx, app, c.modelFace(cx, fit)),
+							workspace.ComposerConfigMenu(cx, app, nil, c.modelFace(cx, fit)),
 							core.Show{When: app.SelectedSessionRunning, Then: func(cx *core.Scope) core.Node { return c.how(cx, fit) }},
 						}},
 						core.Show{When: app.SelectedSessionRunning, Then: func(cx *core.Scope) core.Node { return c.stop(cx, false) }},

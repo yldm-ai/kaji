@@ -537,6 +537,10 @@ type PluginManifest struct {
 type PluginChat struct {
 	// Service is its name, as people know it.
 	Service string `json:"service" yaml:"service"`
+	// FileTypes are the types of files that can be sent to the service, as "image/png" or "image/*". Empty means every type.
+	FileTypes []string `json:"fileTypes,omitempty" yaml:"fileTypes,omitempty"`
+	// MaxFileSize is the size in bytes of the largest file that can be sent. Zero means that only Kaji's own limit counts.
+	MaxFileSize int64 `json:"maxFileSize,omitempty" yaml:"maxFileSize,omitempty"`
 }
 
 // SlashCommand represents a built-in, provider, or plugin slash command.
@@ -641,6 +645,8 @@ type DaemonConfig struct {
 	Review ReviewConfig `json:"review" yaml:"review,omitempty"`
 	// EnableTerminalAgentHooks installs Kaji's activity hooks into Claude Code, Codex and OpenCode configs so sessions in terminals report working, finished and needs-input.
 	EnableTerminalAgentHooks bool `json:"enableTerminalAgentHooks" yaml:"enable_terminal_agent_hooks"`
+	// TerminalAgentHooksError says which hooks the daemon could not install or remove, and why, "" when all went well. The daemon sets it for clients; it is no setting.
+	TerminalAgentHooksError string `json:"terminalAgentHooksError,omitempty" yaml:"-"`
 	// PluginsEnabled gates every installed (non-builtin) plugin: processes, hooks and commands.
 	PluginsEnabled bool `json:"pluginsEnabled" yaml:"plugins_enabled"`
 	// BrowserTools lets sessions drive browser tabs through the browser_* MCP tools; off by default, as Paseo's daemon.tools.groups.browser.

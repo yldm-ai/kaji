@@ -181,7 +181,7 @@ func wallSnapshot(items []protocol.BotItem, prefs companydata.OfficeFloors, p pr
 		})
 	}
 	if len(order) > 1 {
-		slices.SortStableFunc(order, func(a, b wallOrderKey) int {
+		slices.SortFunc(order, func(a, b wallOrderKey) int {
 			if a.upSec != b.upSec {
 				if b.upSec < a.upSec {
 					return -1
@@ -206,7 +206,10 @@ func wallSnapshot(items []protocol.BotItem, prefs companydata.OfficeFloors, p pr
 				}
 				return 1
 			}
-			return strings.Compare(items[b.idx].ID, items[a.idx].ID)
+			if c := strings.Compare(items[b.idx].ID, items[a.idx].ID); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.idx, b.idx)
 		})
 	}
 	recent := make([]protocol.BotItem, len(order))
