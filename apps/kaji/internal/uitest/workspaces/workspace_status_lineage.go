@@ -125,6 +125,18 @@ func WorkspaceStatusLineage(t *testing.T) {
 	app.Press("id:ws-tree-toggle-" + lead.ID)
 	app.WaitFor("id:ws-row-"+retry.ID, 3*time.Second)
 
+	// The list's options fold every project to its name and open them again.
+	for _, shown := range []bool{false, true} {
+		app.Press("id:sidebar-options")
+		app.WaitFor("id:sidebar-fold-projects", 3*time.Second)
+		app.Press("id:sidebar-fold-projects")
+		if shown {
+			app.WaitFor("id:ws-row-"+chain.ID, 3*time.Second)
+		} else {
+			app.WaitForGone("id:ws-row-"+chain.ID, 3*time.Second)
+		}
+	}
+
 	// The list's options hide CLI-created workspaces until the filter is turned off again.
 	app.Press("id:sidebar-options")
 	app.WaitFor("id:sidebar-hide-cli", 3*time.Second)

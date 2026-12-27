@@ -15,3 +15,6 @@ type FindControls struct {
 }
 
 var FindBar = core.NewKey[func(FindControls) core.Node]("kaji.workspace.find", nil)
+
+// QuoteBar draws the button that quotes what is selected in a file which is only read, for an app that puts it at the foot of the page. selected is whether something is, and quote cites it in the composer.
+var QuoteBar = core.NewKey[func(selected func() bool, quote func()) core.Node]("kaji.workspace.quote", nil)

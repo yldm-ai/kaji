@@ -16,6 +16,9 @@ const (
 	// MsgSessionProgressReportReq changes what a session says about its progress.
 	MsgSessionProgressReportReq  = "session.progress.report.request"
 	MsgSessionProgressReportResp = "session.progress.report.response"
+	// MsgSessionAutoAnswerReq has the daemon answer a session that waits for nothing but routine asks (RoutineAsk). It refuses every other session.
+	MsgSessionAutoAnswerReq  = "session.auto_answer.request"
+	MsgSessionAutoAnswerResp = "session.auto_answer.response"
 )
 
 // Phases of a session's work.
@@ -77,6 +80,8 @@ type SessionNeed struct {
 	Text string `json:"text"`
 	// Since is when the session first asked for it.
 	Since time.Time `json:"since"`
+	// Routine says that it only asks whether to push, to open a pull request or to go on, which the standing policy answers. The session's daemon sets it.
+	Routine bool `json:"routine,omitempty"`
 }
 
 // SessionTestResults sums up the last test run a session told about.
@@ -117,6 +122,16 @@ type SessionProgressReport struct {
 // SessionProgressResponse is the session after a report.
 type SessionProgressResponse struct {
 	Session SessionSnapshot `json:"session"`
+}
+
+// SessionAutoAnswerRequest names the session to answer.
+type SessionAutoAnswerRequest struct {
+	SessionID string `json:"sessionId"`
+}
+
+// SessionAutoAnswerResponse is what the session was told.
+type SessionAutoAnswerResponse struct {
+	Answer string `json:"answer"`
 }
 
 // Apply returns p after the report r, made at now. p may be nil and is not changed.
@@ -197,6 +212,7 @@ func mergeNeeds(last, given []SessionNeed, now time.Time) ([]SessionNeed, error)
 		if n.Text == "" {
 			return nil, fmt.Errorf("say in text what the %s is about", n.Kind)
 		}
+		n.Routine = n.Kind != NeedCredentials && RoutineAsk(n.Text)
 		same := func(o SessionNeed) bool { return o.Kind == n.Kind && o.Text == n.Text }
 		if i := slices.IndexFunc(last, same); i >= 0 {
 			n.Since = last[i].Since
@@ -207,6 +223,24 @@ func mergeNeeds(last, given []SessionNeed, now time.Time) ([]SessionNeed, error)
 	}
 	slices.SortStableFunc(out, func(a, b SessionNeed) int { return a.Since.Compare(b.Since) })
 	return out, nil
+}
+
+// Asked returns p with what the session asked at the end of its reply, as if it had reported that itself.
+func (p *SessionProgress) Asked(ask string, routine bool, now time.Time) *SessionProgress {
+	var next SessionProgress
+	if p != nil {
+		next = *p
+	}
+	need := SessionNeed{Kind: NeedDecision, Text: ask, Since: now, Routine: routine}
+	if routine {
+		need.Kind = NeedApproval
+	}
+	// The question stands at the end.
+	if r := []rune(ask); len(r) > maxNeedText {
+		need.Text = "…" + string(r[len(r)-maxNeedText+1:])
+	}
+	next.Needs = []SessionNeed{need}
+	return &next
 }
 
 // Resumed returns p after a message started or reached a turn: what the session waited for has happened, and one that was done has new work. With answered the message is from a person or another session, which also answers what the session needed.

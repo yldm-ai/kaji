@@ -559,6 +559,9 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if _, err := cfg.ArchiveFinishedDelay(); err != nil {
 		return err
 	}
+	if _, err := cfg.ApprovesLowRisk(); err != nil {
+		return err
+	}
 	if err := cfg.ControlCenter.Validate(); err != nil {
 		return err
 	}
@@ -566,6 +569,9 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 		return err
 	}
 	if err := cfg.CloudPool.Validate(); err != nil {
+		return err
+	}
+	if _, err := cfg.NodeCredentials.Resolve(); err != nil {
 		return err
 	}
 	if err := cfg.Rollout.Validate(); err != nil {
