@@ -60,6 +60,8 @@ func newOrigin(t *testing.T) (dir string, run func(args ...string) string) {
 
 func TestSourceFollowsAndBuildsABranch(t *testing.T) {
 	origin, run := newOrigin(t)
+	// The service of a rollout may set it. The go command fails when it uses a directory that does not exist.
+	t.Setenv("GOTMPDIR", filepath.Join(t.TempDir(), "none"))
 	ctx := t.Context()
 	s := Source{URL: origin, Branch: "main", Dir: filepath.Join(t.TempDir(), "rollouts")}
 	head, err := s.Head(ctx)
@@ -115,6 +117,8 @@ func TestSourceFollowsAndBuildsABranch(t *testing.T) {
 func TestCheckRunsTheTestsOfACommit(t *testing.T) {
 	origin, run := newOrigin(t)
 	t.Setenv("KAJI_HOME", "/the/real/home")
+	// The service of a rollout may set it. The go command fails when it uses a directory that does not exist.
+	t.Setenv("GOTMPDIR", filepath.Join(t.TempDir(), "none"))
 	commit := func(name, content string) string {
 		t.Helper()
 		path := filepath.Join(origin, name)

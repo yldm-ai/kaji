@@ -386,7 +386,7 @@ func makeTemp(dir string) (files, temp string, err error) {
 }
 
 // linkDir has the links of makeTemp, whose names start with linkPrefix. The temporary directory of a user of a Mac has a long path itself.
-const linkDir, linkPrefix = "/tmp", "kaji-t"
+const linkDir, linkPrefix = "/tmp", "kaji-check-"
 
 // Sweep removes what a rollout that was killed left in its directory dir, which can be gigabytes. The caller holds Lock.
 func Sweep(dir string) error {
