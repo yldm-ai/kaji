@@ -30,12 +30,14 @@ type ACPToolCall struct {
 type acpVendor struct {
 	// toolCall rewrites a tool call into the name and detail Kaji shows.
 	toolCall func(call ACPToolCall, previous *ACPToolCall) (string, *protocol.ToolCallDetail)
+	// mcpCall names the server, the tool and the arguments of a call to a tool of an MCP server that the agent sends through a tool of its own.
+	mcpCall func(call ACPToolCall) (server, tool string, args map[string]any)
 	// notification handles a notification the ACP client does not know and reports whether it did.
 	notification func(method string, params json.RawMessage, sink EventSink) bool
 }
 
 var acpVendors = map[string]acpVendor{
-	"antigravity": {toolCall: AntigravityToolCall},
+	"antigravity": {toolCall: AntigravityToolCall, mcpCall: antigravityMCPRequest},
 	"hermes":      {toolCall: HermesToolCall},
 	"hoplite":     {notification: HopliteRunPhase},
 }
@@ -266,6 +268,15 @@ func AntigravityToolCall(call ACPToolCall, _ *ACPToolCall) (string, *protocol.To
 		return "", nil
 	}
 	return "", &protocol.ToolCallDetail{Type: protocol.ToolDetailRead, FilePath: path, RawInput: in}
+}
+
+// antigravityMCPRequest reads a call that agy sends as "call_mcp_tool", with the server and the tool in the input. The model writes the input of every tool, so these fields count for this one only.
+func antigravityMCPRequest(call ACPToolCall) (server, tool string, args map[string]any) {
+	if call.Name != "call_mcp_tool" {
+		return "", "", nil
+	}
+	in := inputMap(call.Input)
+	return firstString(in, "ServerName"), firstString(in, "ToolName"), inputMap(in["Arguments"])
 }
 
 // antigravityMCPCall resolves "mcp_<server>_<tool>": the wire uses the same separator inside names and between server and tool, so a server is only named when exactly one configured server matches.

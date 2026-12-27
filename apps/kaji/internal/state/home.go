@@ -716,10 +716,12 @@ func HomeSectionCollapsed(key string, toggled []string) bool {
 type HomeState struct {
 	app *AppState
 
-	dispatches         *core.Persisted[dispatchBook]
-	running            *core.Signal[map[string]bool]
-	interaction        uint64
-	directoryReady     bool
+	dispatches     *core.Persisted[dispatchBook]
+	running        *core.Signal[map[string]bool]
+	interaction    uint64
+	directoryReady bool
+	// answered is set once the active host answered, or refused, the first reading of its lists: until then empty lists say nothing about it.
+	answered           *core.Signal[bool]
 	pendingNewTaskHost string
 	// project is the project picked in the dispatch bar ("" follows the most recently active one); pendingProject the folder of a project to pick once the host lists it.
 	project        *core.Signal[string]
@@ -781,6 +783,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		app:            s,
 		dispatches:     core.NewPersisted(cx, "kaji.home.dispatch", dispatchBook{}, core.PersistOptions{}),
 		running:        core.NewSignalFunc(cx, map[string]bool{}, nil),
+		answered:       core.NewSignal(cx, false),
 		project:        core.NewSignal(cx, ""),
 		pendingProject: core.NewSignal(cx, ""),
 		Worktree:       core.NewSignal(cx, false),
@@ -919,6 +922,15 @@ func (h *HomeState) Show(dispatch bool) {
 		return
 	}
 	h.FocusDispatch.Set(true)
+}
+
+// Starting reports that the active host is still coming up, so that nothing is known of its projects yet (tracked). A host that cannot be reached is not starting.
+func (h *HomeState) Starting() bool {
+	switch h.app.ConnStatus.Get() {
+	case "connecting", "connected":
+		return !h.answered.Get()
+	}
+	return false
 }
 
 // An empty startup cache says nothing about the connected host. Resolve the request once both lists arrive.

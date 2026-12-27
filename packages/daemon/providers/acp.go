@@ -215,7 +215,9 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 		case "session/update":
 			p.handleACPSessionNotification(r.Params, sink, &lastText, seenTools, toolCalls, mcpNames, req.Pictures, &stateMu, &state, &usage, replaying.Load(), onCommands)
 		case "session/request_permission":
-			go p.handleACPPermission(ctx, r, req, sink)
+			// The calls belong to this goroutine, so the request is read before it waits for the user.
+			ask, options := p.acpPermissionRequest(r.Params, toolCalls, mcpNames)
+			go p.handleACPPermission(ctx, r, ask, options, req, sink)
 		case "fs/read_text_file":
 			go p.handleACPReadTextFile(r, req.Cwd, req.ExtraDirs...)
 		case "fs/write_text_file", "terminal/create":
@@ -2249,23 +2251,55 @@ func buildACPPromptBlocks(req TurnRequest) []map[string]any {
 // errReadOnlyTurn refuses what an agent asks Kaji to change during a turn held to reading.
 var errReadOnlyTurn = errors.New("this side chat only reads: files cannot be written and commands cannot be run")
 
-func (p *ACPProvider) handleACPPermission(ctx context.Context, r *stdiorpc.Request, req TurnRequest, sink EventSink) {
+// acpShellTool names every shell request of an ACP agent, which has one shell.
+const acpShellTool = "Shell"
+
+// acpPermissionRequest reads a permission request. The title of a call is free text, and for a shell call mostly the command itself, so a shell request gets the name of the tool and the command apart from it: "always allow" remembers the name, and one made of the command would never cover the next command. A tool of an MCP server gets its full name where the agent tells it, and every other request keeps its title. known are the calls the turn has reported, which fill in what the request leaves out.
+func (p *ACPProvider) acpPermissionRequest(raw json.RawMessage, known map[string]*ACPToolCall, mcpNames []string) (protocol.SessionPermissionRequest, []acpPermissionOption) {
 	var params struct {
-		ToolCall struct {
-			ToolCallID string         `json:"toolCallId"`
-			Title      string         `json:"title"`
-			RawInput   map[string]any `json:"rawInput"`
-		} `json:"toolCall"`
-		Options []acpPermissionOption `json:"options"`
+		ToolCall map[string]any        `json:"toolCall"`
+		Options  []acpPermissionOption `json:"options"`
 	}
-	_ = json.Unmarshal(r.Params, &params)
+	_ = json.Unmarshal(raw, &params)
+	id, _ := params.ToolCall["toolCallId"].(string)
+	prev := known[id]
+	call := mergeACPToolCall(params.ToolCall, prev)
+	call.MCPServers = mcpNames
+	req := protocol.SessionPermissionRequest{ToolName: call.Title, Description: call.Title, Input: inputMap(call.Input)}
+	if cmd := p.acpShellCommand(call, prev); cmd != "" {
+		req.ToolName, req.Command = acpShellTool, cmd
+	}
+	if p.vendor.mcpCall != nil {
+		// Named as Claude Code names it, by which Kaji knows its own tools. A server that the turn did not configure is none of Kaji's.
+		if server, tool, args := p.vendor.mcpCall(call); tool != "" && slices.Contains(mcpNames, server) {
+			req.ToolName, req.Input = "mcp__"+server+"__"+tool, args
+		}
+	}
+	return req, params.Options
+}
+
+// acpShellCommand is the command of a call that runs one in the agent's shell, "" for any other call. A tool of an MCP server may take a command too, but what it does with it is up to the server.
+func (p *ACPProvider) acpShellCommand(call ACPToolCall, prev *ACPToolCall) string {
+	if call.Kind != "execute" || strings.HasPrefix(call.Name, "mcp_") || strings.HasPrefix(call.Title, "mcp_") {
+		return ""
+	}
+	var detail *protocol.ToolCallDetail
+	if p.vendor.toolCall != nil {
+		_, detail = p.vendor.toolCall(call, prev)
+	}
+	if detail == nil {
+		detail = acpToolDetail(call)
+	}
+	if detail.Type != protocol.ToolDetailShell {
+		return ""
+	}
+	return strings.TrimSpace(detail.Command)
+}
+
+func (p *ACPProvider) handleACPPermission(ctx context.Context, r *stdiorpc.Request, ask protocol.SessionPermissionRequest, options []acpPermissionOption, req TurnRequest, sink EventSink) {
 	decision := protocol.PermissionAllowOnce
 	if req.AskPermission != nil {
-		d, err := req.AskPermission(ctx, protocol.SessionPermissionRequest{
-			ToolName:    params.ToolCall.Title,
-			Description: params.ToolCall.Title,
-			Input:       params.ToolCall.RawInput,
-		})
+		d, err := req.AskPermission(ctx, ask)
 		if err == nil {
 			decision = d
 		} else {
@@ -2273,7 +2307,7 @@ func (p *ACPProvider) handleACPPermission(ctx context.Context, r *stdiorpc.Reque
 		}
 	}
 	outcome := map[string]any{"outcome": "cancelled"}
-	if id, ok := chooseACPPermissionOption(params.Options, decision); ok {
+	if id, ok := chooseACPPermissionOption(options, decision); ok {
 		outcome = map[string]any{"outcome": "selected", "optionId": id}
 	} else if decision != protocol.PermissionDeny {
 		sink.OnNotice("warning", "The agent offered no option that grants only what was allowed, so the request was cancelled")

@@ -21,14 +21,14 @@ An ACP agent lists its own answers to a permission request, and Kaji picks one o
 
 ## Alternatives considered
 
-- **Pass "Always allow" on as `allow_always`**: the agent then decides what is covered, often a command prefix, which asks less than Kaji's memory by request title. It also writes the grant to the project or the home folder, where it applies to every other session, outlives this one and cannot be seen in Kaji. The button promises this session only.
+- **Pass "Always allow" on as `allow_always`**: the agent then decides what is covered, often a command prefix. It also writes the grant to the project or the home folder, where it applies to every other session, outlives this one and cannot be seen in Kaji. The button promises this session only.
 - **Prefer an agent's session grant for "Always allow"**: Gemini CLI has one, with the id `proceed_always`. Qwen Code uses the same id, and other agents use `allow_always` for both a session and a saved grant, so an id outside the known list says nothing about how long it lasts.
 - **Refuse every kind outside the protocol**: simpler, but approvals of CodeBuddy Code's sandbox would always be cancelled.
 
 ## Consequences
 
 - An approval in Kaji leaves no rule behind in the agent's own settings, except "Always allow" for an agent that offers nothing narrower. Rules saved by earlier versions stay there until the user removes them.
-- "Always allow" matches the title of a request, and many ACP agents put the command into it. Such an agent asks again for a different command that its own grant would have covered.
+- "Always allow" matches the name of a request. A shell command of an ACP agent is named `Shell` ([always allow can cover one command](../feature/2026-12-26-always-allow-can-cover-one-command.md)); any other request is named by its title, so an agent that puts a file name into it asks again for the next file.
 - An agent that offers only saved answers cannot be allowed once; the user sees why and can choose "Always allow".
 
 ## Verification
