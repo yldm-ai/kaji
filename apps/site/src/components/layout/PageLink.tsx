@@ -13,6 +13,7 @@ const ROUTES = {
   "/agents": "/{-$locale}/agents",
   "/skyport": "/{-$locale}/skyport",
   "/cli": "/{-$locale}/cli",
+  "/privacy": "/{-$locale}/privacy",
   "/download": "/{-$locale}/download",
 } as const satisfies Record<PagePath, string>;
 

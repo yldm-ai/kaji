@@ -15,6 +15,7 @@ import { Route as Char123LocaleChar125IndexRouteImport } from './routes/{-$local
 import { Route as Char123LocaleChar125AgentsRouteImport } from './routes/{-$locale}/agents'
 import { Route as Char123LocaleChar125CliRouteImport } from './routes/{-$locale}/cli'
 import { Route as Char123LocaleChar125DownloadRouteImport } from './routes/{-$locale}/download'
+import { Route as Char123LocaleChar125PrivacyRouteImport } from './routes/{-$locale}/privacy'
 import { Route as Char123LocaleChar125SkyportRouteImport } from './routes/{-$locale}/skyport'
 
 const R404Route = R404RouteImport.update({
@@ -51,6 +52,12 @@ const Char123LocaleChar125DownloadRoute =
     path: '/download',
     getParentRoute: () => Char123LocaleChar125RouteRoute,
   } as any)
+const Char123LocaleChar125PrivacyRoute =
+  Char123LocaleChar125PrivacyRouteImport.update({
+    id: '/privacy',
+    path: '/privacy',
+    getParentRoute: () => Char123LocaleChar125RouteRoute,
+  } as any)
 const Char123LocaleChar125SkyportRoute =
   Char123LocaleChar125SkyportRouteImport.update({
     id: '/skyport',
@@ -64,6 +71,7 @@ export interface FileRoutesByFullPath {
   '/{-$locale}/agents': typeof Char123LocaleChar125AgentsRoute
   '/{-$locale}/cli': typeof Char123LocaleChar125CliRoute
   '/{-$locale}/download': typeof Char123LocaleChar125DownloadRoute
+  '/{-$locale}/privacy': typeof Char123LocaleChar125PrivacyRoute
   '/{-$locale}/skyport': typeof Char123LocaleChar125SkyportRoute
   '/{-$locale}/': typeof Char123LocaleChar125IndexRoute
 }
@@ -72,6 +80,7 @@ export interface FileRoutesByTo {
   '/{-$locale}/agents': typeof Char123LocaleChar125AgentsRoute
   '/{-$locale}/cli': typeof Char123LocaleChar125CliRoute
   '/{-$locale}/download': typeof Char123LocaleChar125DownloadRoute
+  '/{-$locale}/privacy': typeof Char123LocaleChar125PrivacyRoute
   '/{-$locale}/skyport': typeof Char123LocaleChar125SkyportRoute
   '/{-$locale}': typeof Char123LocaleChar125IndexRoute
 }
@@ -82,6 +91,7 @@ export interface FileRoutesById {
   '/{-$locale}/agents': typeof Char123LocaleChar125AgentsRoute
   '/{-$locale}/cli': typeof Char123LocaleChar125CliRoute
   '/{-$locale}/download': typeof Char123LocaleChar125DownloadRoute
+  '/{-$locale}/privacy': typeof Char123LocaleChar125PrivacyRoute
   '/{-$locale}/skyport': typeof Char123LocaleChar125SkyportRoute
   '/{-$locale}/': typeof Char123LocaleChar125IndexRoute
 }
@@ -93,6 +103,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/agents'
     | '/{-$locale}/cli'
     | '/{-$locale}/download'
+    | '/{-$locale}/privacy'
     | '/{-$locale}/skyport'
     | '/{-$locale}/'
   fileRoutesByTo: FileRoutesByTo
@@ -101,6 +112,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/agents'
     | '/{-$locale}/cli'
     | '/{-$locale}/download'
+    | '/{-$locale}/privacy'
     | '/{-$locale}/skyport'
     | '/{-$locale}'
   id:
@@ -110,6 +122,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/agents'
     | '/{-$locale}/cli'
     | '/{-$locale}/download'
+    | '/{-$locale}/privacy'
     | '/{-$locale}/skyport'
     | '/{-$locale}/'
   fileRoutesById: FileRoutesById
@@ -163,6 +176,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof Char123LocaleChar125DownloadRouteImport
       parentRoute: typeof Char123LocaleChar125RouteRoute
     }
+    '/{-$locale}/privacy': {
+      id: '/{-$locale}/privacy'
+      path: '/privacy'
+      fullPath: '/{-$locale}/privacy'
+      preLoaderRoute: typeof Char123LocaleChar125PrivacyRouteImport
+      parentRoute: typeof Char123LocaleChar125RouteRoute
+    }
     '/{-$locale}/skyport': {
       id: '/{-$locale}/skyport'
       path: '/skyport'
@@ -177,6 +197,7 @@ interface Char123LocaleChar125RouteRouteChildren {
   Char123LocaleChar125AgentsRoute: typeof Char123LocaleChar125AgentsRoute
   Char123LocaleChar125CliRoute: typeof Char123LocaleChar125CliRoute
   Char123LocaleChar125DownloadRoute: typeof Char123LocaleChar125DownloadRoute
+  Char123LocaleChar125PrivacyRoute: typeof Char123LocaleChar125PrivacyRoute
   Char123LocaleChar125SkyportRoute: typeof Char123LocaleChar125SkyportRoute
   Char123LocaleChar125IndexRoute: typeof Char123LocaleChar125IndexRoute
 }
@@ -186,6 +207,7 @@ const Char123LocaleChar125RouteRouteChildren: Char123LocaleChar125RouteRouteChil
     Char123LocaleChar125AgentsRoute: Char123LocaleChar125AgentsRoute,
     Char123LocaleChar125CliRoute: Char123LocaleChar125CliRoute,
     Char123LocaleChar125DownloadRoute: Char123LocaleChar125DownloadRoute,
+    Char123LocaleChar125PrivacyRoute: Char123LocaleChar125PrivacyRoute,
     Char123LocaleChar125SkyportRoute: Char123LocaleChar125SkyportRoute,
     Char123LocaleChar125IndexRoute: Char123LocaleChar125IndexRoute,
   }

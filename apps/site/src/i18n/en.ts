@@ -26,6 +26,11 @@ export const en = {
       description:
         "Get the latest Kaji desktop app for macOS, the background service for Linux and the standalone command line tool.",
     },
+    privacy: {
+      title: "Privacy of Kaji for iPhone and iPad",
+      description:
+        "What Kaji for iPhone and iPad stores, where your conversations go, and what each permission is for.",
+    },
   },
   nav: {
     main: "Main",
@@ -52,6 +57,7 @@ export const en = {
     releases: "Release notes",
     issues: "Report a problem",
     models: "3D model library",
+    privacy: "Privacy",
   },
   home: {
     hero: {
@@ -306,5 +312,36 @@ export const en = {
     phone: "Phones",
     phoneText: "There is no iPhone or Android release yet.",
     updates: "Kaji updates itself. Agents and terminals keep running while its background service restarts.",
+  },
+  privacy: {
+    title: "Privacy of Kaji for iPhone and iPad",
+    lead: "Kaji shows and controls the coding agents that run on your own computer. We have no server that your data passes through or is kept on, and there is no Kaji account.",
+    sections: [
+      {
+        title: "What we collect",
+        text: "Nothing. The app has no analytics, no ads and no tracking, and it sends no crash reports to us. Apple may give us crash reports and usage numbers if you allowed that in the settings of your device.",
+      },
+      {
+        title: "Where your data goes",
+        text: "Messages, files, pictures and dictated text go from your device to the computers you paired. They go elsewhere only through a service or permission named below. The connection is made directly on your network, or through the relay or Tailscale network that you set up. After pairing by code, what goes through a relay is encrypted end to end, so the relay cannot read it. On your computer the agent you chose sends your request to its maker, under your account there and the terms you have with them.",
+      },
+      {
+        title: "What stays on your device",
+        text: "The list of your computers, your settings, drafts, messages that wait to be sent, copies of files you opened lately, and what the app's browser keeps, such as cookies. Keys and passwords for your computers are in the keychain. Deleting the app deletes all of this from the device except what is in the keychain. Removing a computer in the app deletes its key.",
+      },
+      {
+        title: "Permissions",
+        text: "iOS asks before each of them. The camera reads the pairing code. The microphone is for dictation and for talking in a session. Speech recognition turns speech into text; Apple may process the recording on its servers. The local network is needed to reach a computer on the same network. Kaji can add pictures to your photos when you save one, and cannot look at the others.",
+      },
+      {
+        title: "Services you turn on",
+        text: "Some things only work with a service you choose, and data then goes to it under its own terms: Tailscale for reaching a computer from elsewhere, a speech service whose address and key you entered, Cloudflare with a token you entered, and web pages you open in the browser of the app. Tailscale's software also sends technical logs about its connection to Tailscale.",
+      },
+      {
+        title: "Questions",
+        text: "Write to us in the issues of the project on GitHub. They are public, so leave out anything personal.",
+      },
+    ],
+    updated: "Last changed on 27 December 2026. Kaji is made by YLDM Co., Ltd.",
   },
 } as const;

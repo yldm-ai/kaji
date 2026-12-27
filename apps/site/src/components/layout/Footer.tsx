@@ -61,6 +61,11 @@ export function Footer() {
                 {t.footer.models}
               </a>
             </li>
+            <li>
+              <PageLink page="/privacy" className={link}>
+                {t.footer.privacy}
+              </PageLink>
+            </li>
           </ul>
         </nav>
       </div>
