@@ -363,9 +363,10 @@ func (m *Manager) DeleteProfile(id string) error {
 
 // Which agents read a skill folder, as their documentation says.
 var (
-	agentsFolderReaders        = []string{"codex", "gemini", "opencode", "copilot", "pi", "omp"}
-	claudeFolderReaders        = []string{"claude", "opencode"}
-	projectClaudeFolderReaders = []string{"claude", "opencode", "copilot", "omp"}
+	agentsFolderReaders        = []string{"codex", "gemini", "opencode", "copilot", "pi", "omp", protocol.KajiAgentProviderID}
+	claudeFolderReaders        = []string{"claude", "opencode", protocol.KajiAgentProviderID}
+	projectClaudeFolderReaders = []string{"claude", "opencode", "copilot", "omp", protocol.KajiAgentProviderID}
+	kajiFolderReaders          = []string{protocol.KajiAgentProviderID}
 )
 
 // DiscoverSkills scans workspace and user skill folders (*.md / SKILL.md) and includes built-in orchestration skills.
@@ -477,7 +478,7 @@ func (m *Manager) DiscoverSkills(workspaceCwd string) []protocol.AgentSkill {
 	if homeErr == nil {
 		scanDir(filepath.Join(home, ".agents", "skills"), "user", agentsFolderReaders)
 		scanDir(filepath.Join(home, ".claude", "skills"), "user", claudeFolderReaders)
-		scanDir(filepath.Join(home, ".kaji", "skills"), "user", nil)
+		scanDir(filepath.Join(home, ".kaji", "skills"), "user", kajiFolderReaders)
 	}
 
 	// Built-in Paseo/Kaji orchestration skills
