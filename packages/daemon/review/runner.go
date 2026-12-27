@@ -729,6 +729,8 @@ func (r *Runner) Send(ctx context.Context, reviewID string) (protocol.ReviewRun,
 	if !run.Finished() {
 		return run, errors.New("the review is still running")
 	}
+	// The user has the findings sent, also those of a reviewer they stopped, which sends nothing by itself.
+	r.sessions.LiftStop(run.ReviewerSessionID)
 	return r.sendLocked(run)
 }
 
