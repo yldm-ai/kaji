@@ -4,8 +4,10 @@
 
 Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps/` and `packages/`:
 
+- `apps/kaji/studio`: Kaji Studio, the 3D world with the desktop's console inside, an NSGo project in the module of `apps/kaji` with its own bundle ID, `studio-v` tags and update feed. Only it mounts `internal/ui/shell` and the 3D scenes.
 - `apps/kaji/mobile`: The app for iPhone and iPad, an NSGo project in the module of `apps/kaji` with the shared code of its `internal/`. Terminals, scripts and file editing stay out of it.
 - `apps/kaji`: NSGo app for macOS, Linux and the browser (`nsgo.yaml`, `assets/`, `locales/`, `resources/`, `internal/`). Declares `tool github.com/nsgo-dev/nsgo/cmd/nsgo`.
+- `apps/kaji/tools/kaji-stage`: A module of its own without private dependencies: the program that renders the preview of a 3D model.
 - `apps/cli`: Standalone `kaji` CLI and daemon runner (also bundled into desktop builds as `kaji-cli` via `apps/kaji/nsgo.yaml`).
 - `apps/site`: Official Kaji website built with TanStack Start/Router/Query, Tailwind CSS v4, and Vite+ (`vp`).
 - `packages/protocol`: Wire protocol types, codecs, and shared `diffrank` subpackage.
@@ -13,6 +15,8 @@ Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps
 - `packages/relay`: Embedded Tailscale node, AnyTLS client, end-to-end encryption and pairing offers.
 - `packages/client`: Go client SDK and WebSocket driver.
 - `packages/daemon`: Pure-Go self-hosted daemon and its subsystems.
+
+Imports go one way: `protocol` and `sshtunnel` import nothing else of Kaji, `relay` only `protocol`, `client` only these three, and `daemon` may import all four. The client is linked into phones and browsers, so only its tests may import the daemon. Inside the daemon, `server` puts the subsystems together and they do not import it (`rollout`, which starts one to check a build, does). What several subsystems need goes into `packages/daemon/internal/`.
 
 ## Dependencies
 
@@ -30,6 +34,7 @@ Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps
 
 ## Release Notes
 
-- A pull request with a change that users can see adds one plain sentence about it to the newest section of `apps/kaji/internal/changelog/CHANGELOG.md`, which the app shows as "What's new". The line goes under the heading it belongs to, which the app shows folded; the few lines above the first heading are the highlights, at most 8, and a new one takes the place of another.
+- A pull request with a change that users can see adds one plain sentence about it in a file of its own, `apps/kaji/internal/changelog/changelog.d/<what-it-does>.md`: the heading of `CHANGELOG.md` it belongs to (`### Chat`), and the sentence as a list item under it. The app shows it in the newest section of "What's new". Do not add it to `CHANGELOG.md` itself, where pull requests conflict.
+- Only highlights are written into `CHANGELOG.md`: the few lines above the first heading of the newest section, at most 8, where a new one takes the place of another.
 - Releases raise their version by themselves: a breaking change ("!" after the type in the title) or a feature after a week raises MINOR, and a feature after a day raises PATCH (`.github/scripts/next-version.sh`). They need no section of their own.
-- The app opens "What's new" once by itself when the changelog has a new section, so start one only for news that everybody should see. Its version is one that is not released yet.
+- The app opens "What's new" once by itself when the changelog has a new section, so start one only for news that everybody should see, and run `make changelog` first, which moves the files of `changelog.d` into the section they belong to. Its version is one that is not released yet.
