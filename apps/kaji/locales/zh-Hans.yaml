@@ -9931,6 +9931,10 @@ officeCellPlaceholder:
   message: "值或 =公式"
 officeEditText:
   message: "编辑文本"
+shortcutFocusComposer:
+  message: 写消息
+shortcutBranches:
+  message: 切换分支
 browserEditAddress:
   message: 编辑地址
 browserReloadPage:

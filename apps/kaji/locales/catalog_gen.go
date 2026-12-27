@@ -5906,6 +5906,8 @@ const (
 	textOfficeSheets
 	textOfficeCellPlaceholder
 	textOfficeEditText
+	textShortcutFocusComposer
+	textShortcutBranches
 	textBrowserEditAddress
 	textBrowserReloadPage
 	textBrowserReopenTab
@@ -10184,6 +10186,8 @@ var keyOfText = [numTexts]string{
 	"officeSheets",
 	"officeCellPlaceholder",
 	"officeEditText",
+	"shortcutFocusComposer",
+	"shortcutBranches",
 	"browserEditAddress",
 	"browserReloadPage",
 	"browserReopenTab",
@@ -14460,6 +14464,8 @@ This sheet can’t be shown.
 Sheets
 Value or =formula
 Edit text
+Write a message
+Switch branch
 Edit Address
 Reload Page
 Reopen Closed Browser Tab
@@ -18736,6 +18742,8 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 シート
 値または =数式
 テキストを編集
+メッセージを書く
+ブランチを切り替え
 アドレスを編集
 ページを再読み込み
 閉じたブラウザタブを開き直す
@@ -23012,6 +23020,8 @@ CPU 上限
 工作表
 值或 =公式
 编辑文本
+写消息
+切换分支
 编辑地址
 重新加载页面
 重新打开关闭的浏览器标签页
@@ -94648,6 +94658,20 @@ func OfficeEditText(cx *core.Scope) string { return textFor(cx, textOfficeEditTe
 
 // OfficeEditText is the package's OfficeEditText in the language of msgs.
 func (msgs Messages) OfficeEditText() string { return msgs.text(textOfficeEditText) }
+
+// ShortcutFocusComposer says "Write a message"
+// in the language the app shows under cx.
+func ShortcutFocusComposer(cx *core.Scope) string { return textFor(cx, textShortcutFocusComposer) }
+
+// ShortcutFocusComposer is the package's ShortcutFocusComposer in the language of msgs.
+func (msgs Messages) ShortcutFocusComposer() string { return msgs.text(textShortcutFocusComposer) }
+
+// ShortcutBranches says "Switch branch"
+// in the language the app shows under cx.
+func ShortcutBranches(cx *core.Scope) string { return textFor(cx, textShortcutBranches) }
+
+// ShortcutBranches is the package's ShortcutBranches in the language of msgs.
+func (msgs Messages) ShortcutBranches() string { return msgs.text(textShortcutBranches) }
 
 // BrowserEditAddress says "Edit Address"
 // in the language the app shows under cx.

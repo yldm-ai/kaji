@@ -2008,6 +2008,7 @@ var commandShortcuts = map[string]string{
 	"action:text-smaller":    state.ActionTextSmaller,
 	"action:text-default":    state.ActionTextDefault,
 	"action:session-split":   "session.split.toggle",
+	"action:voice-dictate":   state.ActionDictate,
 	"action:split-pane":      "split.review",
 	"nav:settings":           "settings.open",
 	"pane:chat":              "pane.chat",
@@ -2024,6 +2025,10 @@ var commandShortcuts = map[string]string{
 	"tab:next":               "workspace.tab.next",
 	"tab:archive":            "workspace.archive",
 	"composer:stash":         "composer.stash",
+	"nav:usage":              state.ActionUsage,
+	"session-side-chat":      state.ActionSideChat,
+
+	"session-regenerate-title": state.ActionNewTitle,
 }
 
 // focusedOffers reports whether action a of a focused scope gets a palette row (tracked): the attention slot's actions that apply to its card on show, and Home's list actions that apply to its selected row; the Review pane's actions have rows of their own verbs.
