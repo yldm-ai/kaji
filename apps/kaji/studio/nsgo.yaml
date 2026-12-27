@@ -1,0 +1,60 @@
+name: Kaji Studio
+id: dev.yldm.kaji.studio
+version: 0.1.0.0
+
+release:
+  github: yldm-ai/kaji
+  tag_prefix: studio-v
+
+updates:
+  feed: https://github.com/yldm-ai/kaji/releases/download/studio-feed/
+  key: SUvqPpqpvhbNxiAKmYWZdGJYH9K/3a7UjOMj7kJYuSw=
+  channel: none
+  automatic: true
+  automatic_downloads: true
+
+icon:
+  apple: ../assets/AppIcon.icns
+  png: ../assets/Icon.png
+  linux: ../assets/IconDesktop.png
+
+dev:
+  target: native
+  icon:
+    linux: ../assets/IconDesktop-dev.png
+
+build:
+  output: dist
+  targets: [macos_arm64, web]
+
+i18n:
+  dir: ../locales
+  source: en
+  coverage: off
+
+url_schemes: [kaji-studio]
+
+commands:
+  - name: kaji-cli
+    package: github.com/yldm-ai/kaji/apps/cli
+  - name: kaji-stage
+    package: github.com/yldm-ai/kaji/apps/kaji/tools/kaji-stage
+
+web:
+  storage: indexeddb
+
+apple:
+  info:
+    NSCameraUsageDescription: Scan the code your computer shows to pair with it.
+    NSMicrophoneUsageDescription: Dictate messages and talk in your sessions.
+    NSSpeechRecognitionUsageDescription: Turn what you say into text.
+    NSLocalNetworkUsageDescription: Connect to your computer on the same network.
+    NSPhotoLibraryAddUsageDescription: Save pictures from your sessions to your photos.
+    NSAppTransportSecurity:
+      NSAllowsLocalNetworking: true
+
+licenses:
+  allow:
+    - modernc.org/memory
+    - modernc.org/sqlite
+    - github.com/segmentio/asm
