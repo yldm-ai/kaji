@@ -130,6 +130,11 @@ func TestManagerActivityEnvAndReports(t *testing.T) {
 	if v, ok := updates.Load(info.ID); !ok || v.(protocol.TerminalInfo).Activity == nil {
 		t.Fatal("activity changes are published as terminal updates")
 	}
+	// Some shells, such as dash, drop what is typed before the prompt that follows the interrupt.
+	waitUntil(t, "the prompt after the interrupt", func() bool {
+		_, after, ok := strings.Cut(captureText(t, m, info.ID), "^C")
+		return ok && strings.TrimSpace(after) != ""
+	})
 	// An agent that was killed reports nothing, but the shell says that its command ended.
 	if err := m.ReportActivity(info.ID, token, protocol.HookActivityRunning); err != nil {
 		t.Fatal(err)
