@@ -180,6 +180,51 @@ func TestRestartTakesUpRunsOlderThanTheRecentHistory(t *testing.T) {
 	}
 }
 
+func TestRestartShowsAGateOnlyOnceItTakesAChoice(t *testing.T) {
+	for name, src := range map[string]string{
+		"steps":  "id: old\nsteps:\n  - id: ask\n    kind: gate\n",
+		"states": "id: old\ninitial: ask\nstates:\n  ask:\n    kind: gate\n    on:\n      approve: done\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := openStore(t)
+			eng, w := newTestEngine(t, st, nil)
+			wf, err := eng.Save(protocol.WorkflowSpec{YAMLSource: src})
+			if err != nil {
+				t.Fatal(err)
+			}
+			run, err := eng.Run(wf.ID, t.TempDir(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.waitFor(t, run.ID, atGate)
+			eng.Close()
+
+			var next *Engine
+			ready, answered := make(chan struct{}), make(chan error, 1)
+			next = NewEngine(st, nil, func(r protocol.WorkflowRun) {
+				<-ready
+				if atGate(r) {
+					select {
+					case answered <- next.ResolveGate(r.ID, "approve"):
+					default:
+					}
+				}
+			})
+			t.Cleanup(next.Close)
+			close(ready)
+			next.RecoverMachineRuns()
+			select {
+			case err := <-answered:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("the gate was not shown")
+			}
+		})
+	}
+}
+
 func TestQueuedRunOlderThanTheRecentHistoryStarts(t *testing.T) {
 	st := openStore(t)
 	eng, w := newTestEngine(t, st, nil)
