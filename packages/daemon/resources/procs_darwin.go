@@ -321,8 +321,7 @@ func listProcessesForOwners(ctx context.Context, owners []Owner) ([]procInfo, er
 		}
 		// If StartedAt mismatches, include the root so attribute() marks it gone without walking unrelated descendants.
 		if !o.StartedAt.IsZero() {
-			started := now.Add(-rootElapsed)
-			if d := started.Sub(o.StartedAt); d > startSlack || d < -startSlack {
+			if !startedThen(now, rootElapsed, o.StartedAt) {
 				selected = append(selected, rootInfo)
 				continue
 			}

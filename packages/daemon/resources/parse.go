@@ -45,15 +45,19 @@ func parseIoregIdleSeconds(out string) (int64, bool) {
 
 // powerSupply is one entry of Linux /sys/class/power_supply.
 type powerSupply struct {
+	Scope  string // "Device" for the battery of a mouse or headset
 	Type   string // "Mains" | "Battery" | "USB" | ...
 	Online string // "1" when a mains or USB supply is connected
 	Status string // battery "Charging" | "Discharging" | "Full" | ...
 }
 
-// onBatteryFromSupplies reports whether the machine runs on battery: a battery is discharging, or batteries exist and no external supply is online. A machine without a battery is never on battery.
+// onBatteryFromSupplies reports whether the machine runs on battery: a battery is discharging, or batteries exist and no external supply is online. A machine without a battery is never on battery, whatever a wireless mouse or headset runs on.
 func onBatteryFromSupplies(supplies []powerSupply) bool {
 	hasBattery, external := false, false
 	for _, s := range supplies {
+		if s.Scope == "Device" {
+			continue
+		}
 		switch s.Type {
 		case "Battery":
 			hasBattery = true

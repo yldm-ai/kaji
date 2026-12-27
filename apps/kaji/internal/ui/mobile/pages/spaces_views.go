@@ -82,10 +82,7 @@ func settingsBoardColumn(cx *core.Scope, app *state.AppState, c screens.FleetBoa
 	return core.View{TestID: "kanban-col-" + string(c.Status), Style: core.Style{Gap: 12}, Children: []core.Node{
 		core.Show{When: func() bool { _, ok := app.Boards.Current(); return ok && c.Status == protocol.BoardTodo }, Then: func(cx *core.Scope) core.Node {
 			return core.Show{When: adding.Get, Then: func(cx *core.Scope) core.Node {
-				return phone.Pad(0, screens.BoardCardForm(cx, app, protocol.BoardCard{}, func(card protocol.BoardCard) {
-					app.Boards.AddCard(card)
-					adding.Set(false)
-				}, func() { adding.Set(false) }))
+				return phone.Pad(0, screens.BoardCardForm(cx, app, protocol.BoardCard{}, app.Boards.AddCard, func() { adding.Set(false) }))
 			}, Else: func(cx *core.Scope) core.Node {
 				return phone.Card(cx, "", phone.ActionRow{TestID: "board-add-card", Icon: lucide.Plus, Text: func() string { return locales.BoardAddCard(cx) }, OnPress: func() { adding.Set(true) }})
 			}}

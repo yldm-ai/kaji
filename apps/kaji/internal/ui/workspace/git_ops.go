@@ -49,8 +49,8 @@ type GitOps struct {
 	checkSeq int
 	// commitSeq counts the commits chosen, so the diff of one chosen earlier does not replace a later one's.
 	commitSeq int
-	// commitLoads holds the paths of the commit's files being loaded on request.
-	commitLoads *core.Signal[map[string]bool]
+	// commitLoads holds the files of commits being loaded on request.
+	commitLoads *core.Signal[map[commitFile]bool]
 }
 
 func NewGitOps(cx *core.Scope, app *state.AppState, refresh func(), selection *ui.Selection) *GitOps {
@@ -63,7 +63,7 @@ func NewGitOps(cx *core.Scope, app *state.AppState, refresh func(), selection *u
 		Renaming:     core.NewSignal(cx, false),
 		commitDiff:   core.NewSignal[*protocol.CommitDiffResponse](cx, nil),
 		commitErr:    core.NewSignal(cx, ""),
-		commitLoads:  core.NewSignalFunc(cx, map[string]bool{}, nil),
+		commitLoads:  core.NewSignalFunc(cx, map[commitFile]bool{}, nil),
 		CheckOpen:    core.NewSignal(cx, false),
 		CheckLoading: core.NewSignal(cx, false),
 		CheckName:    core.NewSignal(cx, ""),
