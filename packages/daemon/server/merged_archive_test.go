@@ -46,6 +46,7 @@ printf '{"number":9,"title":"t","state":"MERGED","url":"https://example.test/pr/
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	repo := seedCheckoutRepo(t)
+	gitCmd(t, repo, "remote", "add", "origin", "https://github.com/acme/app.git")
 	held := heldProvider{providers.NewMockProvider(), make(chan struct{})}
 	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{held}})
 	if err != nil {
