@@ -135,6 +135,10 @@ type ServerFeatures struct {
 	RemoteDesktopVideo bool `json:"remoteDesktopVideo,omitempty"`
 	// RemoteDesktopFit means a stream can show the window in front in the shape of the client's screen (RemoteDesktopStartRequest.FitWidth).
 	RemoteDesktopFit bool `json:"remoteDesktopFit,omitempty"`
+	// RemoteSimulators advertises remote_desktop.simulators.request and remote_desktop.simulator.set.request.
+	RemoteSimulators bool `json:"remoteSimulators,omitempty"`
+	// RemoteDeviceButtons advertises remote_desktop.device.press.request and remote_desktop.device.shot.request.
+	RemoteDeviceButtons bool `json:"remoteDeviceButtons,omitempty"`
 	// ProjectIcons advertises project.icon.request.
 	ProjectIcons bool `json:"projectIcons,omitempty"`
 	// ProjectSetupSuggest advertises project.setup.suggest.request.

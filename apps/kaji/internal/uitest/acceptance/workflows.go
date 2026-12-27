@@ -264,9 +264,35 @@ func DeepParityVisualAcceptance(t *testing.T) {
 	app.Key("enter")
 	app.WaitFor("id:question-form-card", 5*time.Second)
 	app.Screenshot("27-desktop-question-form-card")
+	if !app.Find("id:question-submit-btn").Props.Disabled {
+		t.Fatal("the question can be answered before an option is chosen")
+	}
+	// Put aside, it leaves the room to the conversation until it is taken up again.
+	app.Press("id:question-later")
+	app.WaitFor("id:question-aside", 3*time.Second)
+	if app.Exists("id:question-form-card") {
+		t.Fatal("the form stays open once it is put aside")
+	}
+	app.Screenshot("27-desktop-question-put-aside")
+	app.Press("id:question-take-up")
+	app.WaitFor("id:question-form-card", 3*time.Second)
+	app.Press("id:question-opt-sqlite-wal")
 	app.Press("id:question-submit-btn")
 	app.WaitForGone("id:question-form-card", 5*time.Second)
-	app.WaitFor("text:SQLite WAL", 5*time.Second)
+	app.WaitFor("id:session-conversation >> text:Which persistence backend should we target?", 5*time.Second)
+	app.WaitFor("id:session-conversation >> text:SQLite WAL", 5*time.Second)
+	app.Screenshot("27-desktop-question-answered")
+
+	// A form can be refused with a reason, and both stay in the conversation.
+	app.Type("id:session-composer", "Please ask the question again")
+	app.Key("enter")
+	app.WaitFor("id:question-form-card", 10*time.Second)
+	app.Type("id:question-other-input", "Neither of them yet")
+	app.Press("id:question-decline-btn")
+	app.WaitForGone("id:question-form-card", 5*time.Second)
+	app.WaitFor("id:session-conversation >> text:Declined to answer", 5*time.Second)
+	app.WaitFor("id:session-conversation >> text:Neither of them yet", 5*time.Second)
+	app.Screenshot("27-desktop-question-declined")
 
 	// 3. Interactive PlanApprovalCard flow
 	app.Type("id:session-composer", "Create an implementation plan")

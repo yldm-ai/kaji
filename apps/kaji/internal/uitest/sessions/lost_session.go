@@ -14,7 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// LostSession sends a message to a demo agent that no longer has the conversation: the chat says that it starts over with the history and the message is answered.
+// LostSession sends a message to a demo agent that no longer has the conversation: the chat says that it starts over with the history and the message is answered. It says so too when the agent can never reopen a conversation.
 func LostSession(t *testing.T) {
 	app, d := fixture.StartTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
@@ -49,10 +49,14 @@ func LostSession(t *testing.T) {
 		}
 	}
 	finish()
-	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: res.Session.ID, Text: "Pick this up after a long break"}); err != nil {
-		t.Fatal(err)
+	send := func(text string) {
+		t.Helper()
+		if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: res.Session.ID, Text: text}); err != nil {
+			t.Fatal(err)
+		}
+		finish()
 	}
-	finish()
+	send("Pick this up after a long break")
 	fixture.RevealRow(app, res.Workspace.ID)
 	app.Press("id:ws-row-" + res.Workspace.ID)
 	app.WaitFor("id:compaction-card", 10*time.Second)
@@ -60,4 +64,9 @@ func LostSession(t *testing.T) {
 	app.WaitFor("text:"+locales.In("en").CompactionHandoff(), 5*time.Second)
 	app.WaitFor("text:"+locales.In("en").CompactionSessionLost(), 5*time.Second)
 	app.Screenshot("lost-session-starts-over")
+
+	send("Add the fixes, then forget all of it")
+	send("Shorten the notes")
+	app.WaitFor("text:"+locales.In("en").CompactionNeverReopens(), 10*time.Second)
+	app.Screenshot("agent-never-reopens")
 }
