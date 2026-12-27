@@ -27,7 +27,9 @@ export function createScope(onChange) {
       const missing = selected !== null && !hosts.some(h => h.key === selected);
       picker.hidden = !hosts.length && !missing;
       put(select, "aria-label", t.hosts);
-      const options = [{ key: "", name: t.allHosts }, ...hosts];
+      const single = hosts.length === 1 && !selected;
+      const options = single ? [{ key: "", name: hosts[0].name }] : [{ key: "", name: t.allHosts }, ...hosts];
+      select.disabled = single;
       if (missing) options.push({ key: selected, name: t.panel.missingHost });
       while (select.options.length > options.length) select.remove(select.options.length - 1);
       options.forEach(({ key, name }, i) => {

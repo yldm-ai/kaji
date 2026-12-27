@@ -39,6 +39,13 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 		}
 		return ""
 	})
+	// accountID is the provider that signs in here, "" for one that does not.
+	accountID := core.NewMemo(cx, func() string {
+		if p := entry(); p != nil && (p.AccountDir != "" || p.BinaryPath != "" && signsIn(p.Provider)) {
+			return p.Provider
+		}
+		return ""
+	})
 	isNSGoBot := func() bool { p := entry(); return p != nil && p.IsNSGoBot() }
 	needsNoProgram := func() bool { p := entry(); return p != nil && p.NeedsNoProgram() }
 	// report puts the error of an action, or none as it starts, in place of what the last one said.
@@ -245,15 +252,16 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 							return nsgoBotForm(cx, app, providerID.GetUntracked(), busy, report)
 						},
 					},
-					core.Show{
-						When: func() bool {
-							p := entry()
-							return p != nil && (p.AccountDir != "" || p.BinaryPath != "" && signsIn(p.Provider))
-						},
-						Then: func(cx *core.Scope) core.Node {
-							return agentAccount(cx, app, *app.ProviderByID(providerID.GetUntracked()), busy, begin, report)
-						},
-					},
+					// Adding an account leads from one sign-in to the next. A sign-in under way goes on when the list of agents changes.
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						id := accountID.Get()
+						if id == "" {
+							return core.Group{}
+						}
+						return core.Untracked(cx, func() core.Node {
+							return agentAccount(cx, app, *app.ProviderByID(id), busy, begin, report)
+						})
+					}),
 					core.Show{
 						When: func() bool { p := entry(); return p != nil && protocol.ProviderTakesAnother(p.Provider) },
 						Then: func(cx *core.Scope) core.Node {
