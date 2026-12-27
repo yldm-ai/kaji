@@ -838,12 +838,12 @@ func TestCLIRunTakesTheStandardInput(t *testing.T) {
 	pipe("+ a new line")
 	id := f.run("--cwd", t.TempDir(), "Review this", "-")
 	if got := f.prompts(id); len(got) != 1 || !strings.HasPrefix(got[0].Preview, "Review this") || !strings.Contains(got[0].Preview, "+ a new line") {
-		t.Fatalf("run sent %q", got)
+		t.Fatalf("run sent %+v", got)
 	}
 	pipe("the whole message")
 	id = f.run("--cwd", t.TempDir(), "--prompt-file", "-")
 	if got := f.prompts(id); len(got) != 1 || got[0].Preview != "the whole message" {
-		t.Fatalf("run --prompt-file - sent %q", got)
+		t.Fatalf("run --prompt-file - sent %+v", got)
 	}
 }
 
