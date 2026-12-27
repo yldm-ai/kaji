@@ -245,19 +245,20 @@ func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focus
 	decide := func(dec protocol.PermissionDecision) func() {
 		return func() { app.DecidePermission(c, dec, "") }
 	}
+	// In a narrow conversation such a button cuts what it covers, which the tip says in full.
+	always := func(id string, text func() string, press func()) core.Node {
+		return core.View{Style: core.Style{Direction: core.Row, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}, Children: []core.Node{ui.Tooltip{
+			TextFunc: text,
+			Style:    core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+			Trigger:  motion.Action{TestID: id, TextFunc: text, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, Style: core.Style{MaxWidth: core.Pct(100)}, OnPress: press},
+		}}}
+	}
 	// An agent that puts the command into the tool's name has no tool-wide answer worth offering beside the command's.
 	toolWide := core.Node(core.Group{})
 	if len(p.AlwaysRules) > 0 && p.ToolName != "" && !strings.Contains(p.ToolName, " ") {
-		toolWide = motion.Action{
-			TestID: "perm-allow-always-tool",
-			TextFunc: func() string {
-				return locales.PermissionAllowAlwaysAny(cx, workspace.ClipLabel(protocol.ToolLabel(p.ToolName), 40))
-			},
-			Variant: ui.ButtonSecondary,
-			Size:    ui.SizeSmall,
-			Style:   core.Style{MaxWidth: core.Pct(100)},
-			OnPress: decide(protocol.PermissionAllowAlways),
-		}
+		toolWide = always("perm-allow-always-tool", func() string {
+			return locales.PermissionAllowAlwaysAny(cx, workspace.ClipLabel(protocol.ToolLabel(p.ToolName), 40))
+		}, decide(protocol.PermissionAllowAlways))
 	}
 	asked := core.Node(core.Text{
 		Content:   reviewdata.NonEmpty(p.Command, p.Description),
@@ -292,19 +293,7 @@ func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focus
 						Size:     ui.SizeSmall,
 						OnPress:  decide(protocol.PermissionAllowOnce),
 					}),
-					// In a narrow conversation the button cuts what it covers, which the tip says in full.
-					slotKeyed(cx, app, focused, "attention.approve_always", ui.Tooltip{
-						TextFunc: func() string { return alwaysAllowText(cx, p) },
-						Style:    core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-						Trigger: motion.Action{
-							TestID:   "perm-allow-always",
-							TextFunc: func() string { return alwaysAllowText(cx, p) },
-							Variant:  ui.ButtonSecondary,
-							Size:     ui.SizeSmall,
-							Style:    core.Style{MaxWidth: core.Pct(100)},
-							OnPress:  func() { app.AlwaysAllowCard(c) },
-						},
-					}),
+					slotKeyed(cx, app, focused, "attention.approve_always", always("perm-allow-always", func() string { return alwaysAllowText(cx, p) }, func() { app.AlwaysAllowCard(c) })),
 					toolWide,
 					slotKeyed(cx, app, focused, "attention.deny", motion.Action{
 						TestID:   "perm-deny",
