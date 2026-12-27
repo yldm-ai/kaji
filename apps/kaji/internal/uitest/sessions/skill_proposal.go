@@ -55,7 +55,7 @@ func SkillProposal(t *testing.T) {
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	app.WaitFor("id:ws-row-ws-orders", 5*time.Second)
 	app.Press("id:ws-row-ws-orders")
-	app.WaitFor("id:skill-proposal-text >> text:/^release-notes: Write the notes/", 5*time.Second)
+	app.WaitFor("id:skill-proposal >> text:/^release-notes: Write the notes/", 5*time.Second)
 	app.Settle()
 	app.Screenshot("skill-proposal/card")
 
