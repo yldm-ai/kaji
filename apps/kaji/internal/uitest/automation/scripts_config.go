@@ -11,7 +11,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
-// ScriptsConfig covers a kaji.yaml that cannot be used: the Scripts pane says why instead of guessing, and a workspace without scripts hands their setup to a session.
+// ScriptsConfig covers a kaji.yaml that cannot be used: the Scripts pane says why instead of guessing, a script that failed goes to a session, and so does the setup of a workspace without scripts.
 func ScriptsConfig(t *testing.T) {
 	app, d := fixture.StartTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
@@ -41,6 +41,22 @@ func ScriptsConfig(t *testing.T) {
 	app.Press("id:scripts-reload")
 	app.WaitForGone("id:scripts-config-error", 8*time.Second)
 	app.WaitFor("id:script-run-web", 3*time.Second)
+
+	// A script that ends with an error goes to a session with the end of its output.
+	write("scripts:\n  - id: check\n    command: \"echo missing module && exit 3\"\n")
+	app.Press("id:scripts-reload")
+	app.WaitFor("id:script-run-check", 8*time.Second)
+	if app.Exists("id:script-fix-check") {
+		t.Fatal("a script that never ran is to be fixed")
+	}
+	app.Press("id:script-run-check")
+	app.WaitFor("id:script-fix-check", 15*time.Second)
+	app.Settle()
+	app.Screenshot("scripts-config/desktop-failed")
+	app.Press("id:script-fix-check")
+	app.WaitFor("text:/ended with exit code 3/ >> nth=0", 8*time.Second)
+	fixture.ShowToolPane(app, "scripts")
+	app.WaitFor("id:script-run-check", 8*time.Second)
 
 	// Nothing to guess from either.
 	for _, name := range []string{"kaji.yaml", "go.mod"} {
