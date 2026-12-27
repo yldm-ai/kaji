@@ -865,6 +865,7 @@ func BoardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard,
 						OnPress: func() {
 							cx.PickFiles(core.PickFilesOptions{Multiple: true, Title: locales.BoardCardAttach(cx)}, func(files []core.File, err error) {
 								if err != nil {
+									app.NotifyError(err.Error())
 									return
 								}
 								var paths []string
