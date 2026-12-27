@@ -224,7 +224,7 @@ func (l *SessionList) Missing() []string {
 	return out
 }
 
-// Refresh asks every host the app reaches for its sessions, and runs done, if set, once all have answered or failed to. Each is asked and not only the active one, as any of them can be the control center of hosts the others do not know.
+// Refresh asks the active host for the sessions of its fleet and every other host the app reaches for its own, and runs done, if set, once all have answered or failed to.
 func (l *SessionList) Refresh(done func()) {
 	if done != nil {
 		l.done = append(l.done, done)
@@ -254,8 +254,14 @@ func (l *SessionList) Refresh(done func()) {
 			return cl.Call(ctx, protocol.MsgControlSessionsReq, req, out)
 		})
 	}
+	fleet := map[string]bool{}
+	for _, h := range s.HubHosts.GetUntracked() {
+		fleet[h.ServerID] = h.ServerID != "" && s.ServerInfo.GetUntracked().Features.FleetEntry
+	}
 	for _, h := range core.Untracked(l.cx, s.RemoteHosts) {
-		if h.Status != RemoteOffline {
+		if fleet[h.ServerID] {
+			l.forget(h.ID)
+		} else if h.Status != RemoteOffline {
 			ask(h.ID, func(ctx context.Context, out *protocol.ControlSessionsResponse) error {
 				return s.callRemoteHost(ctx, h, protocol.MsgControlSessionsReq, req, out)
 			})
@@ -263,6 +269,20 @@ func (l *SessionList) Refresh(done func()) {
 	}
 	if l.asking == 0 {
 		l.finish()
+	}
+}
+
+// forget drops what host id answered itself, as another one now answers for it.
+func (l *SessionList) forget(id string) {
+	if l.failed.GetUntracked()[id] {
+		failed := maps.Clone(l.failed.GetUntracked())
+		delete(failed, id)
+		l.failed.Set(failed)
+	}
+	if _, ok := l.reports.GetUntracked()[id]; ok {
+		reports := maps.Clone(l.reports.GetUntracked())
+		delete(reports, id)
+		l.reports.Set(reports)
 	}
 }
 

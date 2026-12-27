@@ -56,6 +56,14 @@ func TestStudioProject(t *testing.T) {
 		if _, ok := messages["appName"]; ok {
 			t.Errorf("%s names the app, which is what each nsgo.yaml does", path)
 		}
+		// What names the running app takes its name from there.
+		for _, key := range []string{"shellOnboardWelcome", "shellAboutKaji", "trayShowWindow", "trayQuit"} {
+			var message struct{ Message string }
+			entry, ok := messages[key]
+			if err := entry.Decode(&message); !ok || err != nil || !strings.Contains(message.Message, "{name}") || strings.Contains(message.Message, "Kaji") {
+				t.Errorf("%s: %s is %q, want the running app's name in it (%v)", path, key, message.Message, err)
+			}
+		}
 	}
 	sounds, err := filepath.Glob("../resources/sounds/*.wav")
 	if err != nil || len(sounds) == 0 {

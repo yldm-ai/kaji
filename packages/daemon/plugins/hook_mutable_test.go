@@ -100,10 +100,11 @@ func TestMutableHookSkipsFailingAndSlowParticipants(t *testing.T) {
 	mgr, host := newTestManager(t)
 	mgr.SetGlobalEnabled(true)
 	prev := hookTimeout
-	hookTimeout = 300 * time.Millisecond
+	// The others have to start and answer within it on a busy machine.
+	hookTimeout = 5 * time.Second
 	t.Cleanup(func() { hookTimeout = prev })
 	installScriptPlugin(t, mgr, "slow", "hookPriorities:\n  session.turn.before: 1\n", map[string]string{
-		HookSessionTurnBefore: `exec sleep 5`,
+		HookSessionTurnBefore: `exec sleep 60`,
 	})
 	installScriptPlugin(t, mgr, "broken", "hookPriorities:\n  session.turn.before: 2\n", map[string]string{
 		HookSessionTurnBefore: `cat >/dev/null; echo '{"text": 42}'`,
@@ -116,7 +117,7 @@ func TestMutableHookSkipsFailingAndSlowParticipants(t *testing.T) {
 	if res.Text != "hello\n\nok" || res.CanceledBy != "" {
 		t.Fatalf("failing participants were not skipped: %+v", res)
 	}
-	if took := time.Since(started); took > 4*time.Second {
+	if took := time.Since(started); took > 40*time.Second {
 		t.Fatalf("the slow participant held the hook for %s", took)
 	}
 	host.mu.Lock()

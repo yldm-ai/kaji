@@ -17,17 +17,17 @@ import (
 
 // Media kinds of a file that is shown without its text.
 const (
-	MediaPDF     = "pdf"
-	MediaVideo   = "video"
-	MediaAudio   = "audio"
-	MediaArchive = "archive"
+	MediaDocument = "document"
+	MediaVideo    = "video"
+	MediaAudio    = "audio"
+	MediaArchive  = "archive"
 )
 
-// MediaKind returns how a file that is no text is shown: as a PDF, a video, a sound or the list of what an archive holds, or "" for none of these.
+// MediaKind returns how a file that is no text is shown: as a document that is only read (a PDF or a workbook of an old Excel), a video, a sound or the list of what an archive holds, or "" for none of these.
 func MediaKind(name string) string {
 	switch strings.ToLower(path.Ext(name)) {
-	case ".pdf":
-		return MediaPDF
+	case ".pdf", ".xls":
+		return MediaDocument
 	case ".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi", ".ogv", ".3gp":
 		return MediaVideo
 	case ".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".oga", ".opus", ".aif", ".aiff":

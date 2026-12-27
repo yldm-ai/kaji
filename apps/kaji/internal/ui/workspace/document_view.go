@@ -3,6 +3,7 @@
 package workspace
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -20,6 +21,7 @@ import (
 	"github.com/oneo-dev/nsgo-office/pptx"
 	"github.com/oneo-dev/nsgo-office/xlsx"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/office"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -78,7 +80,10 @@ func documentPages(cx *core.Scope, app *state.AppState, file string, src *viewer
 	case ".pptx":
 		s := pptx.NewState(cx)
 		return s, pptx.View{TestID: "document-pages", Source: src, State: s, Label: label, Gap: documentGap, Padding: documentGap, PageStyle: page, OnLink: follow, Style: fill}
-	case ".xlsx":
+	case ".xlsx", ".xls":
+		if strings.EqualFold(path.Ext(file), ".xls") {
+			src = oldWorkbook(src)
+		}
 		s := xlsx.NewState(cx)
 		return s, xlsx.View{TestID: "document-pages", Source: src, State: s, Label: label, OnLink: follow, Style: fill}
 	}
@@ -344,4 +349,25 @@ func documentProblem(cx *core.Scope, err error) string {
 		return locales.DocumentDamaged(cx)
 	}
 	return locales.MediaFailed(cx)
+}
+
+// oldWorkbookLimit bounds the .xls file that is turned into an .xlsx one.
+const oldWorkbookLimit = 64 << 20
+
+// oldWorkbook is the .xls workbook src as the viewer of workbooks reads it.
+func oldWorkbook(src *viewer.Source) *viewer.Source {
+	return viewer.Reader(func(ctx context.Context) (io.ReadCloser, error) {
+		data, err := src.Read(ctx, oldWorkbookLimit)
+		if err != nil {
+			return nil, err
+		}
+		data, err = office.WorkbookFromXLS(data)
+		switch {
+		case errors.Is(err, office.ErrProtected):
+			return nil, viewer.ErrEncrypted
+		case err != nil:
+			return nil, viewer.ErrInvalid
+		}
+		return io.NopCloser(bytes.NewReader(data)), nil
+	})
 }

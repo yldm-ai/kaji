@@ -29,7 +29,7 @@ func officeWorkspace(t *testing.T, d *server.Daemon) (id, root string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
-	for _, name := range []string{"budget.xlsx", "report.docx", "deck.pptx"} {
+	for _, name := range []string{"budget.xlsx", "budget.xls", "report.docx", "deck.pptx"} {
 		data, err := os.ReadFile(filepath.Join("internal", "office", "testdata", name))
 		if err != nil {
 			t.Fatal(err)
@@ -156,6 +156,14 @@ func OfficeDocuments(t *testing.T) {
 	find("2,514.00", "1/1")
 	app.Settle()
 	app.Screenshot("office/workbook-pages")
+
+	// A workbook of an old Excel has no editor, only its pages.
+	app.Press("id:explorer-file-budget.xls")
+	app.WaitFor("id:document-sheet-Budget 2003", 10*time.Second)
+	find("4,300.50", "1/1")
+	app.WaitForGone("id:document-sheet-Old", 3*time.Second)
+	app.Settle()
+	app.Screenshot("office/old-workbook-pages")
 
 	// 3. A Word document opens as its pages. A paragraph is edited in place in its editor, and the pages show the edit before it is saved.
 	app.Press("id:explorer-file-report.docx")

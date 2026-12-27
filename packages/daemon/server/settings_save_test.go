@@ -30,6 +30,7 @@ func TestSavingSettingsKeepsWhatClientsDoNotSee(t *testing.T) {
 		c.Rollout.Platforms = []string{"linux/arm64"}
 		c.Cloud = map[string]protocol.CloudProviderConfig{"aws": {Region: "ap-northeast-1"}}
 		c.PrivateHosts = true
+		c.ComputerUseApps = []protocol.ComputerApp{{ID: "com.example.notes", Name: "Notes"}}
 	})
 	if err != nil {
 		t.Fatal(err)

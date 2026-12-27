@@ -21,6 +21,7 @@ func settingsSessionTools(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	toolsOff := func() bool { return !app.DaemonConfig.Get().InjectKajiTools }
+	noSearch := func() bool { return toolsOff() || !app.ServerInfo.Get().Features.KajiToolSearch }
 	groupRow := func(group string, title, detail func() string) core.Node {
 		return settingItem(cx, app, "session-tools.group-"+group, motion.FormRow{
 			TitleFunc:  title,
@@ -55,6 +56,20 @@ func settingsSessionTools(cx *core.Scope, app *state.AppState) core.Node {
 					Checked:   func() bool { return app.DaemonConfig.Get().InjectKajiTools },
 					OnChange: func(on bool) {
 						update(func(cfg *protocol.DaemonConfig) { cfg.InjectKajiTools = on })
+					},
+				},
+			}),
+			settingItem(cx, app, "session-tools.search", motion.FormRow{
+				TitleFunc:  func() string { return locales.SettingsToolSearch(cx) },
+				DetailFunc: func() string { return locales.SettingsToolSearchDesc(cx) },
+				Disabled:   noSearch,
+				Control: motion.Switch{
+					TestID:    "settings-tool-search-switch",
+					LabelFunc: func() string { return locales.SettingsToolSearch(cx) },
+					Disabled:  noSearch,
+					Checked:   func() bool { return app.DaemonConfig.Get().KajiToolSearch },
+					OnChange: func(on bool) {
+						update(func(cfg *protocol.DaemonConfig) { cfg.KajiToolSearch = on })
 					},
 				},
 			}),

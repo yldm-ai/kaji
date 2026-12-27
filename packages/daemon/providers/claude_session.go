@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -81,6 +82,8 @@ type claudeTaskInfo struct {
 type claudeToolInput struct {
 	description string
 	command     string
+	// result is the beginning of what the call answered, which names the output file of a command that went to the background.
+	result string
 }
 
 type claudeChildCall struct {
@@ -101,7 +104,8 @@ type claudeSession struct {
 	provider  *ClaudeProvider
 	sessionID string
 	key       string
-	command   string // the binary with its leading arguments, as in claudeSessionStore.noPartial
+	launchEnv map[string]string // what plugins added to the environment of the process
+	command   string            // the binary with its leading arguments, as in claudeSessionStore.noPartial
 
 	cmd     *exec.Cmd
 	cancel  context.CancelFunc
@@ -182,7 +186,7 @@ func claudeSessionKey(bin string, prefix []string, req TurnRequest, partial bool
 	keyReq := req
 	keyReq.Resume = nil
 	args := strings.Join(claudeInteractiveArgs(prefix, keyReq, partial), "\x00")
-	return strings.Join([]string{bin, req.Cwd, args, string(mcp), string(launchEnv), string(turnEnv)}, "\x00")
+	return strings.Join([]string{bin, req.Cwd, args, string(mcp), string(launchEnv), string(turnEnv), strings.Join(req.Wrap, "\x00")}, "\x00")
 }
 
 func claudeInteractiveArgs(prefix []string, req TurnRequest, partial bool) []string {
@@ -252,6 +256,12 @@ func (s *claudeSession) reusableFor(key string, req TurnRequest) bool {
 	if s.key != key || s.closing {
 		return false
 	}
+	// A variable that plugins set for the first launch only is gone from the next turn, which is no reason to start again.
+	for k, v := range req.LaunchEnv {
+		if had, ok := s.launchEnv[k]; !ok || had != v {
+			return false
+		}
+	}
 	want := ""
 	if req.Resume != nil {
 		want = req.Resume.ProviderSessionID
@@ -306,6 +316,7 @@ func (c *ClaudeProvider) startSession(bin string, prefix []string, key string, r
 		provider:       c,
 		sessionID:      req.SessionID,
 		key:            key,
+		launchEnv:      req.LaunchEnv,
 		command:        claudeCommand(bin, prefix),
 		cmd:            cmd,
 		cancel:         cancel,
@@ -997,15 +1008,23 @@ func (s *claudeSession) dispatch(turn *claudeTurn, typ string, ev map[string]any
 
 // observeTools records Bash/Monitor inputs so background shells show their command and monitors their kind.
 func (s *claudeSession) observeTools(ev map[string]any) {
-	if t, _ := ev["type"].(string); t != "assistant" {
-		return
-	}
 	msg, _ := ev["message"].(map[string]any)
 	content, _ := msg["content"].([]any)
 	changed := false
 	s.mu.Lock()
 	for _, b := range content {
 		block, _ := b.(map[string]any)
+		if block["type"] == "tool_result" {
+			id, _ := block["tool_use_id"].(string)
+			if in, ok := s.toolInputs[id]; ok {
+				if text := stringifyToolContent(block["content"]); strings.Contains(text[:min(len(text), claudeResultHead)], claudeOutputMark) {
+					in.result = strings.Clone(text[:min(len(text), claudeResultHead)])
+					s.toolInputs[id] = in
+					changed = true
+				}
+			}
+			continue
+		}
 		if block["type"] != "tool_use" {
 			continue
 		}
@@ -1018,6 +1037,7 @@ func (s *claudeSession) observeTools(ev map[string]any) {
 		next := claudeToolInput{
 			description: strings.TrimSpace(firstString(input, "description")),
 			command:     strings.TrimSpace(firstString(input, "command")),
+			result:      s.toolInputs[id].result,
 		}
 		if name == "Monitor" && !s.monitorTools[id] {
 			s.monitorTools[id] = true
@@ -1412,10 +1432,32 @@ func (s *claudeSession) buildInventoryLocked() []BackgroundWorkInput {
 			if in.command != "" {
 				item.Command = in.command
 			}
+			item.OutputFile = claudeOutputFile(in.result, t.ID)
 		}
 		items = append(items, item)
 	}
 	return items
+}
+
+const (
+	// claudeOutputMark stands before the output file in the answer to a command that goes on in the background.
+	claudeOutputMark = "Output is being written to: "
+	// claudeResultHead is how much of an answer is searched for it.
+	claudeResultHead = 4 << 10
+)
+
+// claudeOutputFile is the file that the answer of a background command names for the output of its task, "" for none. The name of the file is the task's, so a path that only appears in some output is not taken.
+func claudeOutputFile(result, taskID string) string {
+	_, rest, ok := strings.Cut(result, claudeOutputMark)
+	if !ok {
+		return ""
+	}
+	name := taskID + ".output"
+	path, _, ok := strings.Cut(rest, name)
+	if path = filepath.Clean(path + name); !ok || strings.Contains(path, "\n") || !filepath.IsAbs(path) || filepath.Base(path) != name {
+		return ""
+	}
+	return path
 }
 
 func (s *claudeSession) refreshInventoryLocked() ([]BackgroundWorkInput, bool) {

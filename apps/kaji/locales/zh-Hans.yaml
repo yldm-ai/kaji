@@ -60,6 +60,12 @@ sidebarToggle:
   message: 切换侧边栏
 explorerToggle:
   message: 切换资源管理器
+gitMissingHere:
+  message: "这台电脑没有安装 Git。"
+gitMissingOn:
+  message: "{computer} 没有安装 Git。"
+gitInstall:
+  message: "安装 Git"
 hostLocal:
   message: 本机
 hostConnected:
@@ -74,6 +80,8 @@ hostPairedFromLink:
   message: "已通过链接配对新主机"
 hostSwitched:
   message: "已切换到主机 {name}"
+hostEnteredElsewhere:
+  message: "{away} 没有响应，已通过 {name} 连接。"
 hostError:
   message: 连接出错
 hostAdd:
@@ -971,9 +979,9 @@ settingsEnterToSendDetail:
 settingsEnterToSendOffDetail:
   message: "回车换行，{key} 发送"
 settingsLaunchAtLogin:
-  message: "登录时启动 Kaji"
+  message: "登录时启动"
 settingsLaunchAtLoginRefused:
-  message: "系统没有允许。请在系统的登录项中打开 Kaji。"
+  message: "系统没有允许。请在系统的登录项中打开本应用。"
 settingsPrivacy:
   message: "隐私"
 settingsCrashReports:
@@ -1191,7 +1199,7 @@ settingsUpdatesTitle:
 settingsCheckUpdates:
   message: 检查更新
 settingsUpToDate:
-  message: "当前版本 Kaji {version}"
+  message: "当前版本 {name} {version}"
 usageTitle:
   message: 用量与配额
 usageSubtitle:
@@ -1326,6 +1334,12 @@ skillsTitle:
   message: 已发现技能
 skillsSubtitle:
   message: 从当前工作区、~/.claude/skills、~/.codex/skills 及内置目录加载的 SKILL.md 技能。
+skillsFromProject:
+  message: "项目"
+skillsFromUser:
+  message: "你的"
+skillsFromKaji:
+  message: "Kaji"
 skillsEmpty:
   message: 当前工作区未发现技能。
 voiceTitle:
@@ -1479,9 +1493,9 @@ editorReplace:
 editorReplaceAll:
   message: 全部替换
 trayShowWindow:
-  message: 显示 Kaji 主窗口
+  message: "显示 {name} 主窗口"
 trayQuit:
-  message: 退出 Kaji
+  message: "退出 {name}"
 profilePickerLabel:
   message: 配置
 questionSubmit:
@@ -2224,6 +2238,8 @@ studioClosedItem:
   message: "已关闭"
 studioMap:
   message: "楼层地图"
+studioPreparingView:
+  message: "正在准备 3D 画面…"
 studioBoard:
   message: "项目看板"
 studioCEO:
@@ -3431,6 +3447,10 @@ settingsKajiTools:
   message: 为会话提供 Kaji 工具
 settingsKajiToolsDesc:
   message: 由 Kaji 启动的会话可以创建子智能体，并管理工作区、终端和定时任务。下一轮对话起生效。
+settingsToolSearch:
+  message: 按需加载工具
+settingsToolSearchDesc:
+  message: 会话开始时只带子智能体工具，其他分组在搜索到时才加载，为上下文留出更多空间。
 settingsToolGroupOrchestration:
   message: 编排
 settingsToolGroupOrchestrationDesc:
@@ -3541,6 +3561,10 @@ backgroundWorkHeartbeat:
   message: "心跳"
 backgroundWorkOther:
   message: "后台"
+backgroundWorkNoOutput:
+  message: "还没有输出"
+backgroundWorkOutput:
+  message: "显示输出"
 backgroundWorkStop:
   message: "停止"
 backgroundWorkStopping:
@@ -5830,7 +5854,7 @@ shellFolderCreated:
 shellClonedInto:
   message: "已克隆到 {path}"
 shellAboutKaji:
-  message: "关于 Kaji"
+  message: "关于 {name}"
 shellAddProject:
   message: "添加项目"
 shellAddSelected:
@@ -6044,7 +6068,7 @@ shellOnboardReviewDraft:
 shellOnboardDefaultAgent:
   message: "默认智能体"
 shellOnboardWelcome:
-  message: "欢迎使用 Kaji"
+  message: "欢迎使用 {name}"
 shellOpen:
   message: "打开"
 shellOpenInNewWindow:
@@ -9613,6 +9637,8 @@ canvasFailed:
   message: "无法加载画布。"
 nodesTitle:
   message: "节点"
+nodeControl:
+  message: "控制电脑"
 nodeActive:
   message: "运行中"
 nodeDraining:
@@ -9879,3 +9905,9 @@ callMicOn:
   message: "取消麦克风静音"
 callHasMicrophone:
   message: "语音通话正在使用麦克风"
+phoneDemoStart:
+  message: "不连接电脑，先试一试"
+phoneDemo:
+  message: "这是演示"
+phoneDemoLeave:
+  message: "退出"
