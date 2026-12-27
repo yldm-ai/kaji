@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -68,7 +66,7 @@ func IssueCards(t *testing.T) {
 	app.Screenshot("issue-cards/board")
 
 	// 3. A phone knows of the card, and adds the other issue.
-	phone := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
+	phone := fixture.StartPhoneTestAppOn(t, d, state.BootOptions{SkipFirstRun: true})
 	fixture.PressMobileTab(phone, "tab-spaces")
 	fixture.RevealRow(phone, ws.ID)
 	phone.Press("id:ws-row-" + ws.ID)

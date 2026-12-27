@@ -50,7 +50,13 @@ func TableFiles(t *testing.T) {
 		app.WaitFor("id:editor-table-preview >> text:"+text, 10*time.Second)
 	}
 	app.Settle()
-	wantTableOnScreen(t, app, "Chair; grey", 1440, 860)
+	// The pane glides into its place.
+	app.Advance(time.Second)
+	pane := app.Find("id:pane-editor").WindowFrame()
+	if pane.Size.Width < 1440/4 || pane.Origin.X < 0 || pane.Origin.X+pane.Size.Width > 1440 {
+		t.Errorf("the editor is at %v in a window 1440 wide", pane)
+	}
+	wantTableOnScreen(t, app, "Chair; grey", pane)
 	app.Screenshot("table-file")
 
 	writeTreeFile(t, root, "orders.csv", tableOrders+"1045;Eklund;Bookshelf;1;179,00;\n")
@@ -79,12 +85,12 @@ func TableFiles(t *testing.T) {
 	app.Screenshot("table-file-match")
 }
 
-// wantTableOnScreen fails unless the table takes up a good part of the window of the given size and the cell with text is inside both. A cell can be in the tree of a table that has no room to show it.
-func wantTableOnScreen(t *testing.T, app *nsgotest.App, text string, width, height core.Points) {
+// wantTableOnScreen fails unless the table takes up a good part of room and the cell with text is inside both. A cell can be in the tree of a table that has no room to show it.
+func wantTableOnScreen(t *testing.T, app *nsgotest.App, text string, room core.Bounds) {
 	t.Helper()
 	table := app.Find("id:editor-table-preview").WindowFrame()
-	if table.Size.Width < width/2 || table.Size.Height < height/3 || table.Origin.X < 0 || table.Origin.Y < 0 || table.Origin.X+table.Size.Width > width || table.Origin.Y+table.Size.Height > height {
-		t.Errorf("the table is at %v in a window of %v by %v", table, width, height)
+	if table.Size.Width < room.Size.Width/2 || table.Size.Height < room.Size.Height/3 || table.Origin.X < room.Origin.X || table.Origin.Y < room.Origin.Y || table.Origin.X+table.Size.Width > room.Origin.X+room.Size.Width || table.Origin.Y+table.Size.Height > room.Origin.Y+room.Size.Height {
+		t.Errorf("the table is at %v, its room at %v", table, room)
 	}
 	cell := app.Find("id:editor-table-preview >> text:" + text).WindowFrame()
 	if cell.Size.Width <= 0 || cell.Size.Height <= 0 || cell.Origin.X < table.Origin.X || cell.Origin.Y < table.Origin.Y || cell.Origin.X+cell.Size.Width > table.Origin.X+table.Size.Width || cell.Origin.Y+cell.Size.Height > table.Origin.Y+table.Size.Height {
@@ -108,8 +114,9 @@ func PhoneTableFile(t *testing.T) {
 	app.Press("id:explorer-entry-orders.csv")
 	app.WaitFor("id:editor-table-preview >> text:Customer", 10*time.Second)
 	app.Settle()
-	wantTableOnScreen(t, app, "Customer", 390, 844)
-	wantTableOnScreen(t, app, "Chen", 390, 844)
+	screen := core.Bounds{Size: core.Size{Width: 390, Height: 844}}
+	wantTableOnScreen(t, app, "Customer", screen)
+	wantTableOnScreen(t, app, "Chen", screen)
 	app.Screenshot("table-file-phone")
 	app.Press("id:editor-more")
 	app.WaitFor("id:editor-view-preview", 3*time.Second)

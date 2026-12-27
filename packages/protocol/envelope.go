@@ -125,6 +125,8 @@ type ServerFeatures struct {
 	Placement bool `json:"placement,omitempty"`
 	// HostRules means the daemon keeps labels and taints in its placement config and follows the HostRules of a PlacementRequest, which an older daemon would ignore.
 	HostRules bool `json:"hostRules,omitempty"`
+	// HostRoles means the daemon keeps a role and a standby in its placement config and advertises placement.set.request and control.seen.request.
+	HostRoles bool `json:"hostRoles,omitempty"`
 	// Proxy means the daemon follows DaemonConfig.Proxy.
 	Proxy bool `json:"proxy,omitempty"`
 	// ProxyTest advertises proxy.test.request.

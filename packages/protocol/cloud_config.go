@@ -30,8 +30,10 @@ type CloudProjectConfig struct {
 
 // The defaults of AWS, which the pool shares.
 const (
-	DefaultAWSRegion       = "ap-northeast-1"
-	DefaultAWSInstanceType = "t3.large"
+	DefaultAWSRegion = "ap-northeast-1"
+	// DefaultAWSInstanceType has eight vCPUs, which gives compile-heavy work room
+	// to use the Go toolchain in parallel without requiring a per-node override.
+	DefaultAWSInstanceType = "c7i.2xlarge"
 )
 
 // CloudProviderIDs are the providers that DaemonConfig.Cloud can hold.

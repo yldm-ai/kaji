@@ -19,16 +19,46 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Root is the app of the device a test runs as: the phone's on a phone or a tablet, which a headless test chooses with nsgotest.Idiom, and otherwise the desktop's, however narrow its window.
-func Root(cx *core.Scope, opts state.BootOptions) core.Node {
-	return rootFor(cx, opts, cx.Env().Idiom())
+// studio is whether Root and RootOf open Kaji Studio (InStudio).
+var studio bool
+
+// InStudio makes Root and RootOf open Kaji Studio in place of Kaji Desktop for the rest of the test, which is about its world.
+func InStudio(t *testing.T) {
+	studio = true
+	t.Cleanup(func() { studio = false })
 }
 
-func rootFor(cx *core.Scope, opts state.BootOptions, idiom core.Idiom) core.Node {
+// InShells runs scenario in Kaji Desktop and in Kaji Studio, for what both of them show in a layout of their own.
+func InShells(t *testing.T, scenario func(t *testing.T, studio bool)) {
+	t.Run("desktop", func(t *testing.T) { scenario(t, false) })
+	t.Run("studio", func(t *testing.T) {
+		InStudio(t)
+		scenario(t, true)
+	})
+}
+
+// ShotName is the name of a picture that a scenario takes in both shells (InShells), which must not share one.
+func ShotName(name string) string {
+	if studio {
+		return name + "-studio"
+	}
+	return name
+}
+
+// Root is the app of the device a test runs as: the phone's on a phone or a tablet, which a headless test chooses with nsgotest.Idiom, and otherwise Kaji Desktop, however narrow its window, or Kaji Studio (InStudio).
+func Root(cx *core.Scope, opts state.BootOptions) core.Node {
+	return RootFor(cx, opts, cx.Env().Idiom())
+}
+
+// RootFor is Root for a test that says which device it is about. The window of a real computer keeps its own idiom over nsgotest.Idiom, so a scenario of the phone that also runs in one needs this.
+func RootFor(cx *core.Scope, opts state.BootOptions, idiom core.Idiom) core.Node {
 	if handheld(idiom) {
 		return mobile.RootWithOptions(cx, opts)
 	}
-	return shell.RootWithOptions(cx, opts)
+	if studio {
+		return shell.RootWithOptions(cx, opts)
+	}
+	return desktop.RootWithOptions(cx, opts)
 }
 
 // RootOf is Root over app, for a test that needs its state.
@@ -36,7 +66,10 @@ func RootOf(cx *core.Scope, app *state.AppState) core.Node {
 	if handheld(cx.Env().Idiom()) {
 		return mobile.Root{App: app}
 	}
-	return shell.Root{App: app}
+	if studio {
+		return shell.Root{App: app}
+	}
+	return desktop.Root{App: app}
 }
 
 func handheld(idiom core.Idiom) bool {
@@ -155,7 +188,7 @@ func StartTestDaemon(t *testing.T) *server.Daemon {
 	return d
 }
 
-// StartShellTestAppOn starts the root shell on d, a daemon the test prepared.
+// StartShellTestAppOn starts Root on d, a daemon the test prepared.
 func StartShellTestAppOn(t *testing.T, d *server.Daemon, opts state.BootOptions, extra ...nsgotest.Option) *nsgotest.App {
 	t.Helper()
 	opts.DaemonURL = d.WSURL()
@@ -164,7 +197,21 @@ func StartShellTestAppOn(t *testing.T, d *server.Daemon, opts state.BootOptions,
 	}, append([]nsgotest.Option{nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), EnglishStorage(nil)}, extra...)...)
 }
 
-// StartDesktopTestAppOn is StartShellTestAppOn for Kaji Desktop, which has no world and no company to set up, and is the one that shows what is new. The root shell is that of Kaji Studio.
+// StartPhoneTestAppOn is StartShellTestAppOn for a phone.
+func StartPhoneTestAppOn(t *testing.T, d *server.Daemon, opts state.BootOptions, extra ...nsgotest.Option) *nsgotest.App {
+	t.Helper()
+	opts.DaemonURL = d.WSURL()
+	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootFor(cx, opts, core.IdiomPhone)
+	}, append([]nsgotest.Option{nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), EnglishStorage(nil)}, extra...)...)
+}
+
+// OnMac is a Mac, the only computer whose Kaji offers Kaji Studio and the settings of its company.
+func OnMac() nsgotest.Option {
+	return nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop})
+}
+
+// StartDesktopTestAppOn is StartShellTestAppOn for Kaji Desktop, which has no world and no company to set up, and is the one that shows what is new, also after InStudio.
 func StartDesktopTestAppOn(t *testing.T, d *server.Daemon, opts state.BootOptions, extra ...nsgotest.Option) *nsgotest.App {
 	t.Helper()
 	opts.DaemonURL = d.WSURL()
@@ -197,8 +244,12 @@ func SetUpCompany(t *testing.T, d *server.Daemon) protocol.StudioProfile {
 	return p
 }
 
-// OpenJournal follows the first-launch path for scenarios with fresh storage.
+// OpenJournal follows the first-launch path for scenarios with fresh storage. Kaji Desktop shows its sidebar at once.
 func OpenJournal(app *nsgotest.App) {
+	if !studio {
+		app.WaitFor("id:left-sidebar", 8*time.Second)
+		return
+	}
 	app.WaitFor("id:campus-journal", 8*time.Second)
 	app.Press("id:campus-journal")
 	app.WaitFor("id:campus-desk", 5*time.Second)

@@ -65,7 +65,7 @@ func ReadableColors(t *testing.T) {
 	for _, l := range looks {
 		t.Run(l.name, func(t *testing.T) {
 			app := start(t, l.appearance, l.light, l.dark, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop))
-			shown, dark := theme.WithLight(theme.CampusTheme(l.dark), l.light), l.appearance == "dark"
+			shown, dark := theme.WithLight(theme.DesktopTheme(l.dark), l.light), l.appearance == "dark"
 			palette := shown.Light
 			if dark {
 				palette = shown.Dark

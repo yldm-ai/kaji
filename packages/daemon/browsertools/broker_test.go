@@ -295,6 +295,8 @@ func TestUnansweredActionIsNotRetryable(t *testing.T) {
 		{protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdListTabs}, true},
 		{protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdScreenshot, BrowserID: tabA}, true},
 		{protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdLogs, BrowserID: tabA}, true},
+		{protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdRead, BrowserID: tabA}, true},
+		{protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdDialog, BrowserID: tabA}, false},
 		{protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdClick, BrowserID: tabA, Ref: "@e1"}, false},
 		{protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdKeypress, BrowserID: tabA, Key: "Enter"}, false},
 		{protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdReload, BrowserID: tabA}, false},

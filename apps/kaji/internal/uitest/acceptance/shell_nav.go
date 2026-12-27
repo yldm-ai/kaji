@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/desktop"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -42,24 +43,19 @@ func AcceptShellNavigation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	// 1. Empty state: Home is selected, the list offers a new task or the demo.
+	// 1. Empty state: Home is selected and offers the demo.
 	app.WaitFor("id:left-sidebar", 5*time.Second)
-	app.WaitFor("id:sidebar-empty-demo", 5*time.Second)
-	app.WaitFor("id:sidebar-empty-new", time.Second)
+	app.WaitFor("id:welcome-start-demo", 5*time.Second)
 	app.WaitFor("id:home-surface", 5*time.Second)
 	fixture.WaitState(t, app, 5*time.Second, func() bool { return st.ConnStatus.GetUntracked() == "connected" })
 	app.Settle()
 	app.Screenshot("shell-nav/01-empty")
 
-	// Before the first project Home has no dispatch bar: the empty list's New task, the header's + and mod+n open the new workspace dialog instead of doing nothing.
-	app.Press("id:sidebar-empty-new")
+	// Before the first project the sidebar's New workspace and mod+n open its dialog instead of doing nothing.
+	app.Press("id:sidebar-new")
 	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
 	app.Settle()
 	app.Screenshot("shell-nav/01b-empty-new-task")
-	app.Key("escape")
-	app.WaitForGone("id:new-workspace-dialog", 3*time.Second)
-	app.Press("id:sidebar-new")
-	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
 	app.Key("escape")
 	app.WaitForGone("id:new-workspace-dialog", 3*time.Second)
 	app.Key("mod+n")
@@ -70,13 +66,13 @@ func AcceptShellNavigation(t *testing.T) {
 		t.Fatal("New task left a pending dispatch focus request on an empty host")
 	}
 
-	// 2. The demo workspace from the empty list opens it.
-	app.Press("id:sidebar-empty-demo")
+	// 2. The demo workspace opens.
+	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	fixture.WaitState(t, app, 5*time.Second, func() bool { return st.SelectedWorkspaceID.GetUntracked() != "" })
 	demoID := fixture.ReadState(app, st.SelectedWorkspaceID.GetUntracked)
 	app.WaitFor("id:ws-row-"+demoID, 5*time.Second)
-	app.WaitForGone("id:sidebar-empty-demo", 3*time.Second)
+	app.WaitForGone("id:welcome-start-demo", 3*time.Second)
 
 	// A second workspace on the daemon shows up in the list.
 	second := filepath.Join(t.TempDir(), "notes-app")
@@ -138,7 +134,7 @@ func AcceptShellNavigation(t *testing.T) {
 	app.Press("id:ws-row-" + otherID)
 	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.SelectedWorkspaceID.GetUntracked() == otherID })
 	app.Key("mod+shift+p")
-	app.WaitFor("id:sidebar-section-inbox:pinned", 5*time.Second)
+	app.WaitFor("id:sidebar-section-pinned", 5*time.Second)
 	app.WaitUntil(20*time.Second, func() bool {
 		ws, err := cl.ListWorkspaces(ctx, false)
 		if err != nil {
@@ -154,13 +150,16 @@ func AcceptShellNavigation(t *testing.T) {
 	app.Settle()
 	app.Screenshot("shell-nav/04-pinned")
 	app.Key("mod+shift+p")
-	app.WaitForGone("id:sidebar-section-inbox:pinned", 5*time.Second)
+	app.WaitForGone("id:sidebar-section-pinned", 5*time.Second)
 
-	// 5. The list's filter narrows the rows by title.
+	// 5. The list's filter, which shows until its option hides it, narrows the rows by title.
 	app.Press("id:sidebar-options")
 	app.WaitFor("id:sidebar-show-filter", 3*time.Second)
 	app.Settle()
 	app.Screenshot("shell-nav/05-list-options")
+	app.Press("id:sidebar-show-filter")
+	app.WaitForGone("id:sidebar-filter", 3*time.Second)
+	app.Press("id:sidebar-options")
 	app.Press("id:sidebar-show-filter")
 	app.WaitFor("id:sidebar-filter", 3*time.Second)
 	app.Type("id:sidebar-filter", "notes")
@@ -173,12 +172,9 @@ func AcceptShellNavigation(t *testing.T) {
 	app.WaitForGone("id:sidebar-filter", 3*time.Second)
 	fixture.RevealRow(app, demoID)
 
-	// 6. The search box opens the command center on the workspaces; Escape closes it.
-	app.Press("id:sidebar-search")
+	// 6. The search box opens the command center; Escape closes it.
+	app.Press("id:workbench-command")
 	app.WaitFor("id:command-center-palette", 3*time.Second)
-	if !fixture.ReadState(app, st.Shell.CommandWorkspacesOnly.GetUntracked) {
-		t.Fatal("sidebar search did not open the workspaces-only palette")
-	}
 	app.Type("id:command-center-palette >> role:textbox", "notes")
 	app.WaitFor("id:command-center-palette >> role:option >> text:notes-app", 3*time.Second)
 	app.Settle()
@@ -191,9 +187,6 @@ func AcceptShellNavigation(t *testing.T) {
 	}
 	app.Key("escape")
 	app.WaitForGone("id:command-center-palette", 3*time.Second)
-	if fixture.ReadState(app, st.Shell.CommandWorkspacesOnly.GetUntracked) {
-		t.Fatal("closing the palette left it in workspaces-only mode")
-	}
 
 	// mod+k opens the full palette, mod+k again closes it; a row runs its command.
 	app.Key("mod+k")
@@ -375,8 +368,8 @@ func MotionIsolation(t *testing.T) {
 	}
 	app, _, get := startShellNavApp(t, 1280, 820, opts...)
 	st := get()
-	app.WaitFor("id:sidebar-empty-demo", 5*time.Second)
-	app.Press("id:sidebar-empty-demo")
+	app.WaitFor("id:welcome-start-demo", 5*time.Second)
+	app.Press("id:welcome-start-demo")
 	app.WaitFor("text:Analysis for", fixture.DemoStart)
 	fixture.NewSessionDraft(app)
 	app.WaitForGone("text:Analysis for", 5*time.Second)
@@ -429,7 +422,6 @@ func MotionIsolation(t *testing.T) {
 func PaneNavigation(t *testing.T) {
 	app, _, get := startShellNavApp(t, 1100, 760)
 	app.WaitFor("id:welcome-start-demo", 5*time.Second)
-	app.WaitFor("id:sidebar-empty-new", 5*time.Second)
 	app.Settle()
 	if !fixture.Headless() {
 		app.Screenshot("pane-home")
@@ -458,7 +450,7 @@ func PaneNavigation(t *testing.T) {
 	app.Press("id:nav-home")
 	app.Press("id:home-design")
 	app.WaitFor("id:design-brief", 3*time.Second)
-	app.Press("id:sidebar-commands")
+	app.Press("id:workbench-command")
 	app.WaitFor("id:command-center-palette", 3*time.Second)
 	app.Type("id:command-center-palette >> role:textbox", "Editor")
 	app.Press("id:command-center-palette >> role:option >> text:Editor")
@@ -469,7 +461,7 @@ func PaneNavigation(t *testing.T) {
 	app.Press("id:home-pane-diff")
 	app.WaitFor("id:pane-diff", 3*time.Second)
 	app.WaitFor("id:right-explorer", 3*time.Second)
-	app.Resize(700, 760)
+	app.Resize(desktop.WindowLimits.MinWidth, 760)
 	app.Settle()
 	app.Resize(1100, 760)
 	app.WaitFor("id:right-explorer", 5*time.Second)
@@ -488,7 +480,7 @@ func PaneNavigation(t *testing.T) {
 	app.Key("escape")
 	app.WaitForGone("id:pane-workspaces", 3*time.Second)
 	app.WaitFor("id:home-surface", 3*time.Second)
-	app.Press("id:sidebar-commands")
+	app.Press("id:workbench-command")
 	app.Type("id:command-center-palette >> role:textbox", "Design")
 	app.Press("id:command-center-palette >> role:option >> text:Design")
 	app.WaitFor("id:pane-workspaces", 3*time.Second)
@@ -504,9 +496,9 @@ func PaneNavigation(t *testing.T) {
 		app.Press("id:ws-menu-panes-" + otherID)
 		app.Press("id:ws-menu-pane-design-" + otherID)
 		app.WaitFor("id:design-brief", 3*time.Second)
-		app.Press("id:btn-toggle-explorer")
+		app.Press("id:workbench-files")
 		app.Press("id:btn-toggle-sidebar")
-		app.Resize(700, 760)
+		app.Resize(desktop.WindowLimits.MinWidth, 760)
 		app.Settle()
 		app.Resize(1100, 760)
 		app.WaitFor("id:ws-header", 3*time.Second)
@@ -519,7 +511,7 @@ func PaneNavigation(t *testing.T) {
 // DesktopNavigation follows a task across tools without replacing its conversation.
 func DesktopNavigation(t *testing.T) {
 	app, _, get := startShellNavApp(t, 1280, 820)
-	app.WaitFor("id:sidebar-empty-demo", 5*time.Second)
+	app.WaitFor("id:welcome-start-demo", 5*time.Second)
 	app.WaitFor("id:home-empty", 5*time.Second)
 	capture := func(name string) {
 		if !fixture.Headless() {
@@ -528,7 +520,7 @@ func DesktopNavigation(t *testing.T) {
 		}
 	}
 	capture("ide-home")
-	app.Press("id:sidebar-empty-demo")
+	app.Press("id:welcome-start-demo")
 	app.WaitFor("text:Analysis for", fixture.DemoStart)
 	fixture.NewSessionDraft(app)
 	app.WaitForGone("text:Analysis for", 5*time.Second)
@@ -551,6 +543,7 @@ func DesktopNavigation(t *testing.T) {
 	app.WaitForGone("id:command-center-palette", 3*time.Second)
 	app.Press("id:btn-toggle-sidebar")
 	app.WaitForGone("id:left-sidebar", 3*time.Second)
+	app.Press("id:btn-toggle-sidebar")
 	app.Press("id:nav-fleet")
 	app.WaitFor("id:screen-fleet", 3*time.Second)
 	app.Press("id:nav-back")
@@ -559,7 +552,7 @@ func DesktopNavigation(t *testing.T) {
 	app.WaitFor("id:screen-fleet", 3*time.Second)
 	app.Key("mod+alt+left")
 	app.WaitFor("id:design-brief", 3*time.Second)
-	app.Press("id:rail-search")
+	app.Press("id:workbench-command")
 	app.WaitFor("id:scope-sessions", 3*time.Second)
 	app.Press("id:scope-sessions")
 	app.WaitFor("id:command-center-palette >> role:option >> nth=0", 3*time.Second)
@@ -568,7 +561,7 @@ func DesktopNavigation(t *testing.T) {
 	app.Press("id:nav-back")
 	app.WaitFor("id:design-brief", 3*time.Second)
 	fixture.ShowDocument(app, "chat")
-	app.Press("id:rail-terminal")
+	app.Press("id:workbench-terminal")
 	app.WaitFor("id:terminal-dock >> id:btn-kill-terminal", 10*time.Second)
 	app.WaitFor("id:pane-chat", 3*time.Second)
 	if fixture.Headless() {
