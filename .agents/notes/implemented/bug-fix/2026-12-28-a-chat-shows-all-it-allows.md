@@ -19,9 +19,9 @@ A permitted person can approve in a chat what a session asks for (see `../featur
 
 ## Decision
 
-- What a chat cannot show exactly is left to Kaji: letters that hide, signs that pass for a slash or a semicolon, a word with letters of Latin and of an alphabet that has the same shapes, more than three line breaks or 40 spaces in a row, and what Feishu would format in a plain message. The colored form of a sign, as in a warning sign, is still shown. The name of the tool passes the same check, is one line, and stands in code marks where the service shows Markdown.
-- Only the command itself is not shown twice. The description is left out only for tools that are not from a server.
-- `SessionPermissionRequest.onlyInKaji` is new. A provider sets it when the request does not hold all that it allows, or when the agent can only allow more than this once. The chat then says that this waits in Kaji. Kaji's own tools are always left to Kaji.
+- What is not understood completely is left to Kaji. `SessionPermissionRequest.Whole` is set only by a provider that knows this kind of request in full, and a chat decides nothing without it. `packages/daemon/providers/whole_call.go` lists the calls with every field that they can have: the command, edit, write, read, fetch and search of Claude Code, the command of Kaji's own agent and of Codex, and the shell of an ACP agent. A command of Muse counts when its words have no spaces. The agent must also be able to allow it once. A new tool, a new field, the tools of servers and of Kaji itself, changes of files by Codex and ACP agents, and leaving plan mode wait in Kaji.
+- The same holds for letters. A chat shows ASCII, Latin, Chinese, Japanese and Korean letters, common punctuation and pictures. A permission with a Cyrillic or Greek letter waits in Kaji, because many look like Latin ones; a question may have them in words of their own. More than three line breaks or 40 spaces in a row, and what Feishu would format in a plain message, are left to Kaji too.
+- Only the command itself is not shown twice, and only the description of a command is left out. The name of the tool is short and plain, and stands in code marks where the service shows Markdown.
 - Questions are checked as a whole before the first one is shown, stand in a block of code, and each passes the masking of secrets.
 - The chat decides only for a turn that began with a message from the chat. For any other turn, and for one that went on after a restart, it says that this waits in Kaji.
 - An answer takes the request before it is delivered, so the second one hears that nothing waits. A request with an ID that still waits gets its own, and an answer from a chat counts only while the request is still the one that was shown.
@@ -29,15 +29,15 @@ A permitted person can approve in a chat what a session asks for (see `../featur
 
 ## Alternatives considered
 
-- A table of letters that look alike: whole words can be built from it too, but it is long, and a word that mixes alphabets is rare enough to be left to Kaji.
+- A list of what is dangerous: the review found new cases as long as it went on, and the next agent brings others.
 - Showing the change of Codex in the chat: the text comes with another event and may be longer than a message. Kaji shows it.
 
 ## Consequences
 
-- More requests than before are decided in Kaji: every change of files by Codex, commands of Muse whose words have spaces, and requests of agents that show their change only beside the input.
-- A path with a folder in Cyrillic or Greek below one in Latin letters is left to Kaji.
+- Many more requests than before are decided in Kaji. Whoever wants another call in chats adds it to `whole_call.go` after looking at what each field does.
+- The flag stays in the daemon (`json:"-"`), so clients neither see nor set it.
 
 ## Verification
 
-- The tests in `packages/daemon/bots/chat_approvals_test.go`, `packages/daemon/session/one_answer_test.go`, `packages/daemon/providers/acp_permission_test.go` and `codex_events_test.go` fail with the code before.
+- The tests in `packages/daemon/bots/chat_approvals_test.go` and `packages/daemon/session/one_answer_test.go` fail with the code before. `whole_call_test.go`, `acp_permission_test.go`, `codex_events_test.go` and `muse_test.go` in `packages/daemon/providers` say which requests a chat may decide.
 - No account of a chat service was used.
