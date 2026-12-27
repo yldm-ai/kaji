@@ -30,6 +30,11 @@ func TestEveryComputerOpensTheWholeFleet(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
 	defer cancel()
 	control, a, b := newControlledHosts(t, ctx)
+	// An installation that nobody removed from the fleet and nobody reaches any more is no host for anyone.
+	if err := control.store.JoinFleet("kaji-gone"); err != nil {
+		t.Fatal(err)
+	}
+	control.conn.fleet.Exchange()
 	all := map[string]*placedHost{"control": control, "a": a, "b": b}
 	started := map[string]string{} // session by serverId
 	for name, h := range all {
