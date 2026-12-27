@@ -77,6 +77,9 @@ func (d *Daemon) hostAllowed(hostHeader string) bool {
 			return true
 		}
 	}
+	if slices.Contains(d.enteredHosts(), hostname) {
+		return true
+	}
 	for _, p := range d.tunnelHostnames() {
 		if matchesHostnamePattern(hostname, p) {
 			return true
