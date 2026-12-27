@@ -91,7 +91,7 @@ func NewDaemonLifecycleCmds(bundledCLI func(home string) (string, error)) []*cob
 		newDaemonDiagnosticsCmd(),
 		newDaemonProxyTestCmd(),
 		newDaemonConfigCmd(),
-		newDaemonAwakeCmd(),
+		newDaemonAwakeCmd(), newDaemonComputerAppsCmd(),
 		newDaemonBusyCmd(),
 		newDaemonServiceCmd(),
 		newDaemonLinkCLICmd(),
@@ -788,6 +788,8 @@ func newDaemonConfigCmd() *cobra.Command {
 		Example: "  kaji daemon config set swarm_max_workers 4\n" +
 			"  kaji daemon config set proxy.url http://127.0.0.1:7890\n" +
 			"  kaji daemon config set worktrees.root ~/worktrees\n" +
+			"  kaji daemon config set worktrees.branch_prefix mei/\n" +
+			"  kaji daemon config set worktrees.base develop\n" +
 			"  kaji daemon config set addresses mac.example.com,https://kaji.example.com\n" +
 			"  kaji daemon config set placement.labels gpu=yes,zone=home\n" +
 			"  kaji daemon config set placement.taints ci,team=web",

@@ -424,6 +424,8 @@ sessionTurnStalledTools:
   message: "仍在运行：{tools}"
 sessionTurnRepeated:
   message: "一直在重复同一次调用，已停止本轮"
+sessionTurnThoughtInCircles:
+  message: "模型思考时一直在重复同一段内容，已停止本轮"
 sessionTurnRepeatedCall:
   message: "{tool} 以相同的输入和结果连续运行了 {calls} 次"
 turnRetrySeconds:
@@ -948,6 +950,12 @@ terminalImported:
   message: "已导入 {app} 的外观"
 terminalImportFailed:
   message: "无法从 {app} 导入：{error}"
+settingsTools:
+  message: "显示的工具"
+settingsToolsAll:
+  message: "全部"
+settingsToolsHidden:
+  message: "已隐藏 {count} 项"
 settingsAddresses:
   message: "配对用的其他地址"
 settingsShowWorkspaceTabs:
@@ -1086,6 +1094,10 @@ folderRepositoryBehind:
   message: "{count, plural, other {# 个提交待拉取}}"
 folderRepositoryGone:
   message: "仓库 {name} 已不在此文件夹中。"
+gitNoRepository:
+  message: "此文件夹中没有 Git 仓库。"
+gitStartRepository:
+  message: "创建仓库"
 folderRepositoriesAll:
   message: "所有仓库"
 folderRepositoryLimits:
@@ -2677,6 +2689,8 @@ boardCardAttach:
   message: 附加文件
 boardCardStart:
   message: 开始
+boardCardStartAgain:
+  message: 重新开始
 boardCardOpenChat:
   message: 打开对话
 boardCardSendBack:
@@ -2727,6 +2741,8 @@ boardPause:
   message: "不自动开始的时段"
 boardPausedUntil:
   message: "暂停至 {time}"
+boardStopped:
+  message: "连续两张失败，已停止"
 boardArchiveOnAccept:
   message: 卡片通过时归档其工作区
 boardGithubProject:
@@ -2847,6 +2863,8 @@ browserDesignHint:
   message: 点击页面任意元素即可捕获其选择器、HTML 与计算样式并发送给会话。
 browserDesignCaptureSample:
   message: 捕获当前元素
+browserDesignNothing:
+  message: "未能选取元素，请在页面中点击一个元素。"
 browserDesignInstruction:
   message: 输入希望会话修改的视觉或交互细节…
 browserDesignSend:
@@ -3343,6 +3361,8 @@ notifyTitleSessionError:
   message: 会话需要处理
 notifyTitleSessionFinished:
   message: 会话已完成
+notifyTitleSnoozeOver:
+  message: 稍后处理的时间到了
 notifySessionFinishedDetail:
   message: 当会话完成一轮回复时
 notifyTitleTerminalNeedsInput:
@@ -4211,6 +4231,12 @@ editorRevealInFiles:
   message: 在文件中显示
 editorBinaryFile:
   message: 这是二进制文件，无法显示。
+editorLargeFile:
+  message: 此文本过大，无法编辑。
+editorShowAnyway:
+  message: 仍然显示
+editorFileTooLarge:
+  message: 此文本过大，无法显示。
 editorTableEmpty:
   message: 这个文件是空的。
 mediaUnavailable:
@@ -4319,6 +4345,14 @@ settingsWorktreeFolder:
   message: 新 worktree 的存放位置
 settingsWorktreeFolderDefault:
   message: 仓库旁边
+settingsBranchPrefix:
+  message: 新分支的前缀
+settingsBaseBranch:
+  message: 基准分支
+settingsBaseBranchDefault:
+  message: 各仓库的默认分支
+settingsPushAfterCommit:
+  message: 每次提交后推送
 settingsCleanupTitle:
   message: 工作区清理
 settingsCleanupMerged:
@@ -4397,6 +4431,10 @@ schedulesTargetNewSession:
   message: "每次新建会话"
 schedulesTargetExistingSession:
   message: "已有会话（心跳）"
+schedulesTargetBot:
+  message: "机器人"
+schedulesBotRequired:
+  message: "请选择机器人"
 schedulesSession:
   message: "会话"
 schedulesSessionRequired:
@@ -5057,6 +5095,10 @@ pluginsReload:
   message: "重新加载"
 pluginsReloaded:
   message: "插件已重新加载"
+pluginsChatTitle:
+  message: "聊天"
+pluginsChat:
+  message: "它可以把 {service} 的消息带给你的机器人。在你允许之前，任何聊天都得不到回答。"
 pluginsInstalledToast:
   message: "插件已安装"
 pluginsLogs:
@@ -5131,6 +5173,8 @@ browserProfileOf:
   message: "浏览器配置方案：{name}"
 browserProfileDefault:
   message: "默认"
+browserProfileThrough:
+  message: "经由 {name}"
 browserProfileNew:
   message: "新建配置方案"
 browserProfileRename:
@@ -5707,6 +5751,26 @@ goalTurnRowOf:
   message: "目标第 {turn}/{max} 轮"
 goalAchieved:
   message: "目标已达成 · {count, plural, other {# 轮}} · {duration}"
+goalSet:
+  message: "设置目标…"
+goalChange:
+  message: "修改目标…"
+goalObjective:
+  message: "持续工作直到"
+goalObjectiveExample:
+  message: "测试全部通过，并且没有 lint 警告"
+goalMaxTurns:
+  message: "回合上限"
+goalMaxTokens:
+  message: "token 上限"
+goalNoLimit:
+  message: "不限"
+goalNoLimitHint:
+  message: "留空表示不限"
+goalStart:
+  message: "开始"
+goalSaveAndResume:
+  message: "保存并继续"
 goalNeedsSession:
   message: 先选择一个会话再设置目标
 goalNoAttachments:
@@ -5739,8 +5803,6 @@ schedulesUntil:
   message: "结束条件"
 homeStartInPlace:
   message: "不用 worktree 启动"
-goalCommandUsage:
-  message: "/goal <目标> 设置目标；/goal pause、resume 或 clear 控制目标"
 usageDurationDaysHours:
   message: "{days}天{hours}小时"
 usageDurationHoursMinutes:
@@ -6382,6 +6444,18 @@ botsFeishuNeeds:
   message: "在开发者后台，应用需要：启用机器人，发布版本，开通权限 im:message.p2p_msg:readonly、im:message.group_at_msg:readonly、im:message:send_as_bot，并用长连接订阅事件 im.message.receive_v1。收发文件还需要 im:message:readonly 和 im:resource。"
 botsDingtalkNeeds:
   message: "在开发者后台，应用需要：Stream 模式的机器人，并发布版本。"
+botsPluginPick:
+  message: "选择插件"
+botsPluginNone:
+  message: "没有已安装的插件连接聊天服务。"
+botsPluginHint:
+  message: "在 {name} 中你允许的聊天里回答"
+botsPluginGone:
+  message: "插件 {name} 已不再安装。"
+botsPluginOff:
+  message: "插件 {name} 已关闭。"
+botsPluginNoChats:
+  message: "插件 {name} 不提供聊天消息。"
 botsChatTaken:
   message: "另一个程序已在接收此机器人的消息。"
 botsAccessPrincipalPlaceholder:
@@ -6560,6 +6634,11 @@ rewindGitCheckpoint:
   message: "Git 检查点：{ref}"
 browserWebViewUnavailable:
   message: 当前平台不支持内置 WebView
+browserFileElsewhere:
+  message: "此文件不在任何已打开的工作区中。"
+browserOpenFile:
+  message: "在浏览器中打开"
+  description: "Opens an HTML file of the workspace in the browser pane of the app."
 browserForwardDenied:
   message: "此设备无权打开在 {host} 上运行的页面。要允许，请在 {host} 上以“{role}”权限重新配对。"
 browserForwardFailed:
@@ -6772,6 +6851,8 @@ labelsDelete:
   message: 删除标签
 schedulesNamePlaceholder:
   message: 每日安全审查
+schedulesPromptPayload:
+  message: "{body} 是请求正文，{field} 是其中一个字段"
 schedulesPromptPlaceholder:
   message: 运行测试并报告回归
 botsGroupMemoryPlaceholder:
@@ -6956,6 +7037,16 @@ settingsSessionComputerUse:
   message: "允许会话操作这台电脑"
 settingsSessionComputerUseDetail:
   message: "会话和机器人可以查看屏幕并操作鼠标和键盘；操作时屏幕顶部会显示圆点"
+settingsComputerUseAsks:
+  message: "会话使用应用前先询问"
+computerAppUse:
+  message: "在这台电脑上使用 {app}"
+computerAppAllowSession:
+  message: "在此会话中允许"
+computerAppAllowed:
+  message: "已在此会话中允许"
+computerAppAlwaysScope:
+  message: "此后任何会话在这台电脑上使用 {app} 前都不再询问。允许的应用列在设置中。"
 settingsRemoteDesktopScreen:
   message: "屏幕录制"
 settingsRemoteDesktopInput:
@@ -7094,6 +7185,18 @@ ruleProposalTitle:
   message: "要设为此项目后续会话的规则吗？"
 ruleProposalDecline:
   message: "不需要"
+skillProposalTitle:
+  message: "要设为后续会话的技能吗？"
+skillProposalReview:
+  message: "查看"
+skillProposalName:
+  message: "名称"
+skillProposalWhen:
+  message: "何时使用"
+skillProposalInstructions:
+  message: "步骤"
+skillsFromSession:
+  message: "来自会话"
 taskRuleReview:
   message: "审阅为规则"
 taskRuleBasis:

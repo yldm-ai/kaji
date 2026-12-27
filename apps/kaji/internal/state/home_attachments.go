@@ -112,22 +112,29 @@ func (h *HomeState) upload(name, mimeType string, data []byte, local string) {
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
 	}
+	send, attachment := h.app.projectUpload(host, *p, name, mimeType)
+	h.app.trackUpload(homeUploadKey(key), name, mimeType, data, local, func() (func([]byte) error, error) { return send, nil }, func(data []byte) {
+		h.addAttachment(key, attachment(data))
+	})
+}
+
+// projectUpload copies a file to the uploads of project p on the computer host, for work that has no working directory yet: send copies what the file holds, and attachment refers to the copy.
+func (s *AppState) projectUpload(host string, p protocol.Project, name, mimeType string) (send func([]byte) error, attachment func([]byte) protocol.SessionAttachment) {
 	// Keep the original name for display, but never overwrite another draft's bytes.
 	rel := protocol.AttachmentUploadPath(uuid.NewString() + "-" + filepath.Base(name))
-	limit := locales.ComposerAttachmentTooLarge(h.app.Scope, name, formatMegabytes(FileUploadMaxBytes))
-	h.app.trackUpload(homeUploadKey(key), name, mimeType, data, local, func() (func([]byte) error, error) {
-		return func(data []byte) error {
-			if len(data) > FileUploadMaxBytes {
-				return errors.New(limit)
-			}
-			return h.app.callOnHost(host, 30*time.Second, func(ctx context.Context, cl *client.Client) error {
-				return cl.UploadFile(ctx, p.Path, rel, mimeType, data)
-			})
-		}, nil
-	}, func(data []byte) {
+	limit := locales.ComposerAttachmentTooLarge(s.Scope, name, formatMegabytes(FileUploadMaxBytes))
+	send = func(data []byte) error {
+		if len(data) > FileUploadMaxBytes {
+			return errors.New(limit)
+		}
+		return s.callOnHost(host, 30*time.Second, func(ctx context.Context, cl *client.Client) error {
+			return cl.UploadFile(ctx, p.Path, rel, mimeType, data)
+		})
+	}
+	return send, func(data []byte) protocol.SessionAttachment {
 		// A worktree or arena lane has a different working directory. Reference the host's project upload by its full path.
 		att := attachmentFor(name, mimeType, filepath.Join(p.Path, rel), data)
 		att.Data = ""
-		h.addAttachment(key, att)
-	})
+		return att
+	}
 }

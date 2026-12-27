@@ -35,6 +35,8 @@ const (
 	AttentionFinished   = "finished"
 	AttentionError      = "error"
 	AttentionPermission = "permission"
+	// AttentionBack is only sent, never stored: the snooze of the session's workspace is over. An app that does not know it shows nothing.
+	AttentionBack = "back"
 )
 
 // Terminal attention reasons.
@@ -437,7 +439,7 @@ func normalizeMuted(in []string) []string {
 // NotificationKind identifies what a notification is about, for ShouldDeliver. Muted marks an event of a muted workspace or session.
 type NotificationKind struct {
 	Kind     string // "session" | "terminal" | "plugin"
-	Reason   string // session: finished|error|permission; terminal: needs_input|finished
+	Reason   string // session: finished|error|permission|back; terminal: needs_input|finished
 	PluginID string
 	Muted    bool
 }
@@ -459,6 +461,9 @@ func (p NotificationPreferences) ShouldDeliver(k NotificationKind) bool {
 			return p.Events.SessionError
 		case AttentionFinished:
 			return p.Events.SessionFinished
+		case AttentionBack:
+			// The user asked for it with the snooze.
+			return true
 		}
 	case "terminal":
 		switch k.Reason {
@@ -1328,6 +1333,9 @@ func BuildSessionAttentionNotification(serverID string, session SessionSnapshot,
 	case AttentionError:
 		title, fallback = "Session needs attention", "Encountered an error."
 		preview = NotificationPreview(session.LastError)
+	case AttentionBack:
+		title, fallback = "Back from snooze", "Snoozed until now."
+		preview = NotificationPreview(session.LastAssistantText)
 	default:
 		title, fallback = "Session finished", "Finished working."
 		preview = NotificationPreview(assistantMessage)

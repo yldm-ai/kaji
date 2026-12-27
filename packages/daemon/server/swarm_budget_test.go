@@ -18,7 +18,7 @@ func TestBudgetStopsPaintersAndTheirPointers(t *testing.T) {
 	defer cancel()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	d := startTestDaemon(t, t.TempDir())
+	d := startSwarmDaemon(t, t.TempDir())
 	liftLoadCap(t, d)
 	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.SwarmMaxMinutes = 1 }); err != nil {
 		t.Fatal(err)

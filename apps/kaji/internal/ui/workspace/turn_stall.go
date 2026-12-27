@@ -16,6 +16,8 @@ func TimelineErrorText(cx *core.Scope, item protocol.TimelineItem) string {
 		return locales.SessionTurnStalled(cx, strconv.Itoa(item.Stall.Minutes))
 	case item.ErrorCode == protocol.ErrorCodeTurnRepeated && item.Repeat != nil:
 		return locales.SessionTurnRepeated(cx)
+	case item.ErrorCode == protocol.ErrorCodeTurnRepeated:
+		return locales.SessionTurnThoughtInCircles(cx)
 	}
 	return item.Text
 }

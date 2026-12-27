@@ -104,6 +104,7 @@ func TestKajiSkillsFromRepository(t *testing.T) {
 	automation.SkillsFromRepository(t)
 }
 
+func TestKajiPluginChats(t *testing.T)                   { acceptance.PluginChats(t) }
 func TestKajiPluginRuntimeVisualAcceptance(t *testing.T) { automation.PluginRuntimeVisualAcceptance(t) }
 func TestKajiSavedPromptsVisualAcceptance(t *testing.T)  { automation.SavedPromptsVisualAcceptance(t) }
 func TestKajiSchedulePreRunSilentVisual(t *testing.T)    { automation.SchedulePreRunSilentVisual(t) }
@@ -137,6 +138,8 @@ func TestKajiAgentWorker(t *testing.T)             { chat.AgentWorker(t) }
 func TestKajiSideChats(t *testing.T)               { chat.SideChats(t) }
 func TestKajiUnreadHistoryIsNotEmpty(t *testing.T) { chat.UnreadHistoryIsNotEmpty(t) }
 func TestKajiTimelineHistoryWindow(t *testing.T)   { chat.TimelineHistoryWindow(t) }
+func TestKajiFindInOlderTurns(t *testing.T)        { chat.FindInOlderTurns(t) }
+func TestKajiOpenAnOldSearchMatch(t *testing.T)    { chat.OpenAnOldSearchMatch(t) }
 func TestKajiRewindShowsFiles(t *testing.T)        { chat.RewindShowsFiles(t) }
 func TestKajiRewindRestoresPrompt(t *testing.T)    { chat.RewindRestoresPrompt(t) }
 func TestKajiTurnFoldWaitsForReader(t *testing.T)  { chat.TurnFoldWaitsForReader(t) }
@@ -196,6 +199,7 @@ func TestKajiCommitHistory(t *testing.T)                  { gitops.CommitHistory
 func TestKajiCommitFiles(t *testing.T)                    { gitops.CommitFiles(t) }
 func TestKajiFolderRepositories(t *testing.T)             { gitops.FolderRepositories(t) }
 func TestKajiFurtherRepositories(t *testing.T)            { gitops.FurtherRepositories(t) }
+func TestKajiStartRepository(t *testing.T)                { gitops.StartRepository(t) }
 func TestKajiFolderWorktrees(t *testing.T)                { gitops.FolderWorktrees(t) }
 func TestKajiSwitchRepository(t *testing.T)               { gitops.SwitchRepository(t) }
 
@@ -248,6 +252,7 @@ func TestRemoteDesktopPhoneClipboard(t *testing.T)         { hosts.RemoteDesktop
 func TestRemoteDesktopVideoResumes(t *testing.T)           { hosts.RemoteDesktopResumes(t, true) }
 func TestRemoteDesktopFramesResume(t *testing.T)           { hosts.RemoteDesktopResumes(t, false) }
 func TestRemoteDesktopFromPhone(t *testing.T)              { hosts.RemoteDesktopFromPhone(t) }
+func TestSessionAsksForAnApp(t *testing.T)                 { hosts.SessionAsksForAnApp(t) }
 func TestRemoteDesktopFitsAWindow(t *testing.T)            { hosts.RemoteDesktopFitsAWindow(t) }
 func TestSSHHostBootstrapVisualAcceptance(t *testing.T)    { hosts.SSHHostBootstrapVisualAcceptance(t) }
 func TestKajiAddSSHHostInPlace(t *testing.T)               { hosts.AddSSHHostInPlace(t) }
@@ -320,6 +325,7 @@ func TestKajiWindowPicture(t *testing.T)                { navigation.WindowPictu
 func TestKajiWithoutWindow(t *testing.T)                { navigation.WithoutWindow(t) }
 func TestKajiHomeCompact(t *testing.T)                  { navigation.HomeCompact(t) }
 func TestKajiNavConsolidation(t *testing.T)             { navigation.NavConsolidation(t) }
+func TestKajiHideTools(t *testing.T)                    { navigation.HideTools(t) }
 func TestKajiOpenAttention(t *testing.T)                { navigation.OpenAttention(t) }
 func TestKajiBackGestureKeepsSessionRunningOnPhone(t *testing.T) {
 	navigation.BackGestureKeepsSessionRunningOnPhone(t)
@@ -487,9 +493,10 @@ func TestKajiWorkspaceStatusLineage(t *testing.T) { workspaces.WorkspaceStatusLi
 
 func TestKajiAddProjectReadyForATask(t *testing.T) { workspaces.AddProjectReadyForATask(t) }
 
-func TestKajiRuleReview(t *testing.T)   { workspaces.RuleReview(t) }
-func TestKajiRuleProposal(t *testing.T) { sessions.RuleProposal(t) }
-func TestKajiDesign(t *testing.T)       { workspaces.Design(t) }
+func TestKajiRuleReview(t *testing.T)    { workspaces.RuleReview(t) }
+func TestKajiRuleProposal(t *testing.T)  { sessions.RuleProposal(t) }
+func TestKajiSkillProposal(t *testing.T) { sessions.SkillProposal(t) }
+func TestKajiDesign(t *testing.T)        { workspaces.Design(t) }
 
 func TestKajiDesignLive(t *testing.T) { workspaces.DesignLive(t) }
 

@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/officefloor"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -19,7 +19,7 @@ func studioItem(id, room string, status protocol.BotItemStatus, phase, active st
 
 func roomTitle(r companydata.StudioRoom) string { return r.ID }
 
-func crewByRoom(t *testing.T, crews *[12]studio.Crew, room string) studio.Crew {
+func crewByRoom(t *testing.T, crews *[12]officefloor.Crew, room string) officefloor.Crew {
 	t.Helper()
 	for _, c := range crews {
 		if c.Room == room {
@@ -27,7 +27,7 @@ func crewByRoom(t *testing.T, crews *[12]studio.Crew, room string) studio.Crew {
 		}
 	}
 	t.Fatalf("no crew for %s", room)
-	return studio.Crew{}
+	return officefloor.Crew{}
 }
 
 func TestSwarmOfficePreservesGroupSizes(t *testing.T) {
@@ -68,7 +68,7 @@ func TestSwarmOfficePreservesGroupSizes(t *testing.T) {
 				occupied := map[int]bool{}
 				for _, pod := range wing {
 					c := crews[pod.room]
-					if occupied[pod.room] || len(pod.people) > studio.DeskCapacity(m.Level, c.Room, hires) || len(pod.people) > 1+hires || c.Headcount() != len(pod.people) {
+					if occupied[pod.room] || len(pod.people) > officefloor.DeskCapacity(m.Level, c.Room, hires) || len(pod.people) > 1+hires || c.Headcount() != len(pod.people) {
 						t.Fatal(pod)
 					}
 					occupied[pod.room] = true
@@ -444,7 +444,7 @@ func TestOfficePreviewDoesNotHireOrChangeFaces(t *testing.T) {
 		if !r.Assignable() {
 			continue
 		}
-		f := studio.Floor{Room: r.ID, Crews: empty}
+		f := officefloor.Floor{Room: r.ID, Crews: empty}
 		previewOfficeLead(&f, i, r.Name)
 		it := studioItem("first", r.ID, protocol.BotItemInProgress, "planning", "", 1)
 		it.Studio.Lead = r.Name
@@ -515,7 +515,7 @@ func TestScopedWorkstation(t *testing.T) {
 	it.Studio.Tasks = []protocol.StudioTask{{Status: "running"}, {Status: "integrated"}, {Status: "blocked"}}
 	code := 1
 	it.Studio.Evidence = &protocol.StudioEvidence{Tree: "123456789", ExitCode: &code, Output: "failed", Diff: protocol.TurnDiffStat{Files: 2, Additions: 3, Deletions: 1}}
-	var c studio.Crew
+	var c officefloor.Crew
 	seatCrew(&c, it)
 	r := c.Report
 	if r.Number != 41 || r.Running != 1 || r.Integrated != 1 || r.Blocked != 1 || r.Check != "EXIT 1" || r.Files != 2 || r.Added != 3 || r.Removed != 1 || r.Revision != "12345678" || r.Output[3] != "failed" {
@@ -601,7 +601,7 @@ func TestWallOccupancyFollowsProfile(t *testing.T) {
 		}
 		want := 0
 		for _, r := range companydata.Rooms {
-			want += min(studio.DeskCapacity(level, r.ID, protocol.MaxStudioHires), 2)
+			want += min(officefloor.DeskCapacity(level, r.ID, protocol.MaxStudioHires), 2)
 		}
 		if f.capacity != want || f.capacity > full[level].capacity {
 			t.Fatalf("%dF capacity %d, want %d", level+1, f.capacity, want)

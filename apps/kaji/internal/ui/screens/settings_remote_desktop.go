@@ -2,6 +2,7 @@ package screens
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
@@ -77,6 +78,25 @@ func remoteDesktopSettings(cx *core.Scope, app *state.AppState) core.Node {
 					OnChange: rd.SetSessionsEnabled,
 				},
 			}),
+			core.Show{When: rd.AsksForAppsShown, Then: func(cx *core.Scope) core.Node {
+				return core.View{Children: []core.Node{
+					settingItem(cx, app, "general.computer-use-asks", motion.FormRow{
+						TitleFunc: func() string { return locales.SettingsComputerUseAsks(cx) },
+						Control: motion.Switch{
+							TestID:   "settings-computer-use-asks-switch",
+							Checked:  func() bool { return app.DaemonConfig.Get().ComputerUseAsks },
+							OnChange: rd.SetAsksForApps,
+						},
+					}),
+					core.Each(rd.AllowedApps, func(a protocol.ComputerApp) string { return a.ID }, func(cx *core.Scope, item func() protocol.ComputerApp, _ func() int) core.Node {
+						id := core.Untracked(cx, item).ID
+						return motion.FormRow{
+							TitleFunc: func() string { return item().Name },
+							Control:   motion.IconButton{TestID: "settings-computer-app-remove-" + id, Icon: lucide.X, Size: 24, LabelFunc: func() string { return locales.ProviderRemove(cx) + " · " + item().Name }, OnPress: func() { rd.ForgetApp(id) }},
+						}
+					}),
+				}}
+			}},
 			// The grants serve both switches: what another device sees and does, and what a session does.
 			core.Show{
 				When: func() bool {

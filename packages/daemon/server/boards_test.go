@@ -172,7 +172,7 @@ func TestBoardCardDispatch(t *testing.T) {
 	}
 }
 
-// TestBoardCardErrorTurn keeps a card whose session's turn fails in progress with the error.
+// TestBoardCardErrorTurn keeps a card whose session's turn fails in progress with the error, and one whose session waits for its usage limit without one.
 func TestBoardCardErrorTurn(t *testing.T) {
 	d := startTestDaemon(t, t.TempDir())
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -187,28 +187,49 @@ func TestBoardCardErrorTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The demo agent answers a prompt that mentions its usage limit with a usage-limit error.
-	card, err := cl.UpsertBoardCard(ctx, protocol.BoardCard{BoardID: boards[0].ID, Title: "Limited", Prompt: "Run until the usage limit", Provider: "demo"})
+	// The demo agent refuses the prompt of the first card and reaches its usage limit with the second, which goes on at the reset and has not failed.
+	refused, err := cl.UpsertBoardCard(ctx, protocol.BoardCard{BoardID: boards[0].ID, Title: "Refused", Prompt: "Do it without the fast model", Provider: "demo"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cl.StartBoardCard(ctx, protocol.BoardCardStartRequest{CardID: card.ID}); err != nil {
+	limited, err := cl.UpsertBoardCard(ctx, protocol.BoardCard{BoardID: boards[0].ID, Title: "Limited", Prompt: "Run until the usage limit", Provider: "demo"})
+	if err != nil {
 		t.Fatal(err)
+	}
+	for _, id := range []string{limited.ID, refused.ID} {
+		if _, err := cl.StartBoardCard(ctx, protocol.BoardCardStartRequest{CardID: id}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for {
 		res, err := cl.ListBoardCards(ctx, boards[0].ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if c := res.Cards[0]; c.Error != "" {
-			if c.Status != protocol.BoardInProgress || !strings.Contains(c.Error, "limit") {
+		byID := map[string]protocol.BoardCard{}
+		for _, c := range res.Cards {
+			byID[c.ID] = c
+		}
+		waits := false
+		if id := byID[limited.ID].SessionID; id != "" {
+			ag, err := cl.GetSession(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			waits = ag.UsageLimit.WaitingForReset()
+		}
+		if c := byID[refused.ID]; c.Error != "" && waits {
+			if c.Status != protocol.BoardInProgress || !strings.Contains(c.Error, "403") {
 				t.Fatalf("failed turn: %+v", c)
+			}
+			if c := byID[limited.ID]; c.Status != protocol.BoardInProgress || c.Error != "" {
+				t.Fatalf("card at its usage limit: %+v", c)
 			}
 			return
 		}
 		select {
 		case <-ctx.Done():
-			t.Fatalf("card never showed the turn error: %+v", res.Cards)
+			t.Fatalf("the cards never showed how their turns ended: %+v", res.Cards)
 		case <-time.After(50 * time.Millisecond):
 		}
 	}

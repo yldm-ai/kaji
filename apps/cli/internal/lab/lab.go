@@ -148,7 +148,7 @@ func (l *Lab) start(ctx context.Context, home, id string) (*client.Client, error
 	if !l.owns(res.Instance, id, m) {
 		return nil, errors.New("a different release owns this task group")
 	}
-	cl, err := devrelease.Connect(ctx, res.Instance)
+	cl, err := devrelease.Connect(ctx, home, res.Instance)
 	if err != nil {
 		return nil, err
 	}

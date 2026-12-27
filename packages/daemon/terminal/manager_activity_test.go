@@ -120,6 +120,13 @@ func TestManagerActivityEnvAndReports(t *testing.T) {
 	if got.Activity != nil || got.Busy {
 		t.Fatalf("an interrupt clears working activity: %+v", got.Activity)
 	}
+	// A shell that takes the interrupt drops the line it has read, so nothing that counts is typed before it answers again.
+	waitUntil(t, "the shell after the interrupt", func() bool {
+		if err := m.WriteInput(info.ID, []byte("echo RE''ADY\n")); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Contains(captureText(t, m, info.ID), "READY")
+	})
 	if err := m.ReportActivity(info.ID, token, protocol.HookActivityNeedsInput); err != nil {
 		t.Fatal(err)
 	}
@@ -130,26 +137,14 @@ func TestManagerActivityEnvAndReports(t *testing.T) {
 	if v, ok := updates.Load(info.ID); !ok || v.(protocol.TerminalInfo).Activity == nil {
 		t.Fatal("activity changes are published as terminal updates")
 	}
-	// dash drops what arrives before it has handled the interrupt, so the next command waits until the shell runs commands again.
-	waitUntil(t, "the shell after the interrupt", func() bool {
-		if err := m.WriteInput(info.ID, []byte("echo re''ady\n")); err != nil {
-			t.Fatal(err)
-		}
-		return strings.Contains(captureText(t, m, info.ID), "ready")
-	})
 	// An agent that was killed reports nothing, but the shell says that its command ended.
 	if err := m.ReportActivity(info.ID, token, protocol.HookActivityRunning); err != nil {
 		t.Fatal(err)
 	}
-	// Some shells, such as dash, drop what is typed before they have handled the Ctrl-C above, so the command is typed until it ran.
-	var typed time.Time
+	if err := m.WriteInput(info.ID, []byte("printf '\\033]633;D;137\\007'\n")); err != nil {
+		t.Fatal(err)
+	}
 	waitUntil(t, "the end of the killed agent's activity", func() bool {
-		if time.Since(typed) > 500*time.Millisecond {
-			typed = time.Now()
-			if err := m.WriteInput(info.ID, []byte("printf '\\033]633;D;137\\007'\n")); err != nil {
-				t.Fatal(err)
-			}
-		}
 		v, _ := updates.Load(info.ID)
 		got := v.(protocol.TerminalInfo)
 		return got.Activity == nil && !got.Busy

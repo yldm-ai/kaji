@@ -59,6 +59,9 @@ type Options struct {
 	Interval time.Duration
 	// SessionsEnabled reads the host's switch for sessions operating the computer (DaemonConfig.SessionComputerUse).
 	SessionsEnabled func() bool
+	// AsksForApps reads whether the user allows each app before a session uses it (DaemonConfig.ComputerUseAsks), and AppAllowed whether they did.
+	AsksForApps func() bool
+	AppAllowed  func(a Controller, app App) bool
 	// SessionIdle is how long a session counts as controlling the computer after its last call; 0 is defaultSessionIdle.
 	SessionIdle time.Duration
 }
@@ -122,6 +125,9 @@ func New(opts Options) *Service {
 	if opts.SessionsEnabled == nil {
 		opts.SessionsEnabled = func() bool { return false }
 	}
+	if opts.AsksForApps == nil {
+		opts.AsksForApps = func() bool { return false }
+	}
 	if opts.SessionIdle <= 0 {
 		opts.SessionIdle = defaultSessionIdle
 	}
@@ -145,7 +151,7 @@ func (s *Service) RequestGrant(grant string) error {
 // Status reports whether remote desktop can run, the grants, the displays and the sessions.
 func (s *Service) Status() protocol.RemoteDesktopStatus {
 	ok, reason := s.opts.Backend.Supported()
-	st := protocol.RemoteDesktopStatus{Supported: ok, Reason: reason, Enabled: s.opts.Enabled(), Sessions: s.Sessions()}
+	st := protocol.RemoteDesktopStatus{Supported: ok, Reason: reason, Enabled: s.opts.Enabled(), Sessions: s.Sessions(), KnowsApps: s.CanReadControls()}
 	st.Displays = s.displays()
 	if !ok {
 		st.ScreenPermission, st.InputPermission = protocol.RemoteDesktopPermDenied, protocol.RemoteDesktopPermDenied
@@ -450,6 +456,11 @@ func (s *Service) inputGrantedLocked() error {
 	return nil
 }
 
+// pointOn is the place of in on d, in the coordinates of all displays.
+func pointOn(d protocol.RemoteDisplay, in protocol.RemoteDesktopInput) (int, int) {
+	return d.X + int(clamp01(in.X)*float64(d.Width-1)+0.5), d.Y + int(clamp01(in.Y)*float64(d.Height-1)+0.5)
+}
+
 // apply posts one input on display d.
 func (s *Service) apply(d protocol.RemoteDisplay, in protocol.RemoteDesktopInput) error {
 	if d.IsDevice() {
@@ -464,8 +475,7 @@ func (s *Service) apply(d protocol.RemoteDisplay, in protocol.RemoteDesktopInput
 	if err := s.inputGrantedLocked(); err != nil {
 		return err
 	}
-	x := d.X + int(clamp01(in.X)*float64(d.Width-1)+0.5)
-	y := d.Y + int(clamp01(in.Y)*float64(d.Height-1)+0.5)
+	x, y := pointOn(d, in)
 	switch in.Kind {
 	case protocol.RemoteInputMove:
 		return b.MoveTo(x, y, s.held)

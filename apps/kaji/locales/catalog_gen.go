@@ -278,6 +278,7 @@ var Parameters = map[string][]string{
 	"ProjectsRemoveTitle":               {"name"},
 	"TerminalImported":                  {"app"},
 	"TerminalImportFailed":              {"app", "error_"},
+	"SettingsToolsHidden":               {"count"},
 	"SettingsEnterToSendOffDetail":      {"key"},
 	"SettingsProviderCustomInvalid":     {"error_"},
 	"SettingsProviderPathSaved":         {"name"},
@@ -560,6 +561,7 @@ var Parameters = map[string][]string{
 	"ConnDaemonOutdated":                {"host"},
 	"ConnAppOutdated":                   {"host"},
 	"DevicesConnectedFor":               {"transport", "duration"},
+	"PluginsChat":                       {"service"},
 	"PluginsHookPriority":               {"priority"},
 	"BrowserMiniOpen":                   {"page"},
 	"BrowserWindowHeld":                 {"address"},
@@ -567,6 +569,7 @@ var Parameters = map[string][]string{
 	"BrowserDownloadFailed":             {"name", "error_"},
 	"BrowserDownloadsHeld":              {"address"},
 	"BrowserProfileOf":                  {"name"},
+	"BrowserProfileThrough":             {"name"},
 	"BrowserProfileSignOutTitle":        {"name"},
 	"BrowserProfileSignedOut":           {"name"},
 	"BrowserProfileSignOutFailed":       {"name", "error_"},
@@ -687,6 +690,10 @@ var Parameters = map[string][]string{
 	"BotsConnectorRefused":              {"name"},
 	"BotsChatTokenRefused":              {"service"},
 	"BotsChatAppRefused":                {"service"},
+	"BotsPluginHint":                    {"name"},
+	"BotsPluginGone":                    {"name"},
+	"BotsPluginOff":                     {"name"},
+	"BotsPluginNoChats":                 {"name"},
 	"BotsDeleteTitle":                   {"name"},
 	"BotsGroupClearDetail":              {"name"},
 	"DirSyncDone":                       {"copied", "updated"},
@@ -718,6 +725,7 @@ var Parameters = map[string][]string{
 	"ChatTurnTokens":                    {"read", "written"},
 	"ChatTurnCost":                      {"cost"},
 	"ExplorerEntryActions":              {"name"},
+	"SchedulesPromptPayload":            {"body", "field"},
 	"RemoteDesktopDisplay":              {"n"},
 	"RemoteDesktopClipTake":             {"host"},
 	"RemoteDesktopClipGive":             {"host"},
@@ -730,6 +738,8 @@ var Parameters = map[string][]string{
 	"RemoteDesktopScreenLabel":          {"name"},
 	"RemoteDesktopDotBy":                {"name"},
 	"RemoteDesktopBeingControlledBy":    {"name"},
+	"ComputerAppUse":                    {"app"},
+	"ComputerAppAlwaysScope":            {"app"},
 	"SettingsRemoteDesktopAsksOnHost":   {"host"},
 	"DesignTooLarge":                    {"limit"},
 	"LogoSkipped":                       {"formats"},
@@ -991,6 +1001,7 @@ type Translation struct {
 	ProjectsRemoveTitle               func(name string) string
 	TerminalImported                  func(app string) string
 	TerminalImportFailed              func(app string, error_ string) string
+	SettingsToolsHidden               func(count string) string
 	SettingsEnterToSendOffDetail      func(key string) string
 	SettingsProviderCustomInvalid     func(error_ string) string
 	SettingsProviderPathSaved         func(name string) string
@@ -1273,6 +1284,7 @@ type Translation struct {
 	ConnDaemonOutdated                func(host string) string
 	ConnAppOutdated                   func(host string) string
 	DevicesConnectedFor               func(transport string, duration string) string
+	PluginsChat                       func(service string) string
 	PluginsHookPriority               func(priority string) string
 	BrowserMiniOpen                   func(page string) string
 	BrowserWindowHeld                 func(address string) string
@@ -1280,6 +1292,7 @@ type Translation struct {
 	BrowserDownloadFailed             func(name string, error_ string) string
 	BrowserDownloadsHeld              func(address string) string
 	BrowserProfileOf                  func(name string) string
+	BrowserProfileThrough             func(name string) string
 	BrowserProfileSignOutTitle        func(name string) string
 	BrowserProfileSignedOut           func(name string) string
 	BrowserProfileSignOutFailed       func(name string, error_ string) string
@@ -1400,6 +1413,10 @@ type Translation struct {
 	BotsConnectorRefused              func(name string) string
 	BotsChatTokenRefused              func(service string) string
 	BotsChatAppRefused                func(service string) string
+	BotsPluginHint                    func(name string) string
+	BotsPluginGone                    func(name string) string
+	BotsPluginOff                     func(name string) string
+	BotsPluginNoChats                 func(name string) string
 	BotsDeleteTitle                   func(name string) string
 	BotsGroupClearDetail              func(name string) string
 	DirSyncDone                       func(copied string, updated string) string
@@ -1431,6 +1448,7 @@ type Translation struct {
 	ChatTurnTokens                    func(read string, written string) string
 	ChatTurnCost                      func(cost string) string
 	ExplorerEntryActions              func(name string) string
+	SchedulesPromptPayload            func(body string, field string) string
 	RemoteDesktopDisplay              func(n string) string
 	RemoteDesktopClipTake             func(host string) string
 	RemoteDesktopClipGive             func(host string) string
@@ -1443,6 +1461,8 @@ type Translation struct {
 	RemoteDesktopScreenLabel          func(name string) string
 	RemoteDesktopDotBy                func(name string) string
 	RemoteDesktopBeingControlledBy    func(name string) string
+	ComputerAppUse                    func(app string) string
+	ComputerAppAlwaysScope            func(app string) string
 	SettingsRemoteDesktopAsksOnHost   func(host string) string
 	DesignTooLarge                    func(limit string) string
 	LogoSkipped                       func(formats string) string
@@ -1758,6 +1778,7 @@ const (
 	textSessionDelete
 	textSessionCopyMessage
 	textSessionTurnRepeated
+	textSessionTurnThoughtInCircles
 	textTurnLimitSwarmDetail
 	textTurnLimitHeldDetail
 	textTurnLimitRaise
@@ -1971,6 +1992,8 @@ const (
 	textTerminalContrastOff
 	textTerminalImport
 	textTerminalImportDetail
+	textSettingsTools
+	textSettingsToolsAll
 	textSettingsAddresses
 	textSettingsShowWorkspaceTabs
 	textSettingsTranslateReplies
@@ -2031,6 +2054,8 @@ const (
 	textHostConnect
 	textHostPairSubtitle
 	textFolderRepositoriesIncomplete
+	textGitNoRepository
+	textGitStartRepository
 	textFolderRepositoriesAll
 	textFolderRepositoryLimits
 	textFolderRepositoryLimitsPhone
@@ -2750,6 +2775,7 @@ const (
 	textBoardCardPrompt
 	textBoardCardAttach
 	textBoardCardStart
+	textBoardCardStartAgain
 	textBoardCardOpenChat
 	textBoardCardSendBack
 	textBoardCardSendBackPlaceholder
@@ -2773,6 +2799,7 @@ const (
 	textBoardModel
 	textBoardBaseBranch
 	textBoardPause
+	textBoardStopped
 	textBoardArchiveOnAccept
 	textBoardGithubProject
 	textBoardGithubProjectOther
@@ -2826,6 +2853,7 @@ const (
 	textBrowserDesignMode
 	textBrowserDesignHint
 	textBrowserDesignCaptureSample
+	textBrowserDesignNothing
 	textBrowserDesignInstruction
 	textBrowserDesignSend
 	textExplorerPorts
@@ -3052,6 +3080,7 @@ const (
 	textNotifySessionErrorDetail
 	textNotifyTitleSessionError
 	textNotifyTitleSessionFinished
+	textNotifyTitleSnoozeOver
 	textNotifySessionFinishedDetail
 	textNotifyTitleTerminalNeedsInput
 	textNotifyTerminalNeedsInputDetail
@@ -3411,6 +3440,9 @@ const (
 	textEditorViewSource
 	textEditorRevealInFiles
 	textEditorBinaryFile
+	textEditorLargeFile
+	textEditorShowAnyway
+	textEditorFileTooLarge
 	textEditorTableEmpty
 	textMediaUnavailable
 	textMediaHostOutdated
@@ -3454,6 +3486,10 @@ const (
 	textSettingsTerminalHooksDetail
 	textSettingsWorktreeFolder
 	textSettingsWorktreeFolderDefault
+	textSettingsBranchPrefix
+	textSettingsBaseBranch
+	textSettingsBaseBranchDefault
+	textSettingsPushAfterCommit
 	textSettingsCleanupTitle
 	textSettingsCleanupMerged
 	textSettingsCleanupMergedDetail
@@ -3491,6 +3527,8 @@ const (
 	textSchedulesTarget
 	textSchedulesTargetNewSession
 	textSchedulesTargetExistingSession
+	textSchedulesTargetBot
+	textSchedulesBotRequired
 	textSchedulesSession
 	textSchedulesSessionRequired
 	textSchedulesProvider
@@ -3743,6 +3781,7 @@ const (
 	textPluginsDetails
 	textPluginsReload
 	textPluginsReloaded
+	textPluginsChatTitle
 	textPluginsInstalledToast
 	textPluginsLogs
 	textPluginsLogsEmpty
@@ -3992,6 +4031,16 @@ const (
 	textGoalPause
 	textGoalResume
 	textGoalClear
+	textGoalSet
+	textGoalChange
+	textGoalObjective
+	textGoalObjectiveExample
+	textGoalMaxTurns
+	textGoalMaxTokens
+	textGoalNoLimit
+	textGoalNoLimitHint
+	textGoalStart
+	textGoalSaveAndResume
 	textGoalNeedsSession
 	textGoalNoAttachments
 	textLoopTitle
@@ -4003,7 +4052,6 @@ const (
 	textLoopNoAttachments
 	textSchedulesUntil
 	textHomeStartInPlace
-	textGoalCommandUsage
 	textShellUndo
 	textShellAddProject
 	textShellSession
@@ -4273,6 +4321,8 @@ const (
 	textBotsConnectorAllow
 	textBotsFeishuNeeds
 	textBotsDingtalkNeeds
+	textBotsPluginPick
+	textBotsPluginNone
 	textBotsChatTaken
 	textBotsAccessPrincipalPlaceholder
 	textBotsAccessNamePlaceholder
@@ -4350,6 +4400,8 @@ const (
 	textGitNoCommits
 	textModelBadgeReasoning
 	textBrowserWebViewUnavailable
+	textBrowserFileElsewhere
+	textBrowserOpenFile
 	textVoiceSTTEndpoint
 	textVoiceTTSEndpoint
 	textPushTokenLabel
@@ -4517,6 +4569,9 @@ const (
 	textSettingsRemoteDesktopDetail
 	textSettingsSessionComputerUse
 	textSettingsSessionComputerUseDetail
+	textSettingsComputerUseAsks
+	textComputerAppAllowSession
+	textComputerAppAllowed
 	textSettingsRemoteDesktopScreen
 	textSettingsRemoteDesktopInput
 	textSettingsRemoteDesktopGranted
@@ -4579,6 +4634,12 @@ const (
 	textSearchEverywhere
 	textRuleProposalTitle
 	textRuleProposalDecline
+	textSkillProposalTitle
+	textSkillProposalReview
+	textSkillProposalName
+	textSkillProposalWhen
+	textSkillProposalInstructions
+	textSkillsFromSession
 	textTaskRuleReview
 	textTaskRuleBasis
 	textTaskBriefInstructions
@@ -5937,6 +5998,7 @@ var keyOfText = [numTexts]string{
 	"sessionDelete",
 	"sessionCopyMessage",
 	"sessionTurnRepeated",
+	"sessionTurnThoughtInCircles",
 	"turnLimitSwarmDetail",
 	"turnLimitHeldDetail",
 	"turnLimitRaise",
@@ -6150,6 +6212,8 @@ var keyOfText = [numTexts]string{
 	"terminalContrastOff",
 	"terminalImport",
 	"terminalImportDetail",
+	"settingsTools",
+	"settingsToolsAll",
 	"settingsAddresses",
 	"settingsShowWorkspaceTabs",
 	"settingsTranslateReplies",
@@ -6210,6 +6274,8 @@ var keyOfText = [numTexts]string{
 	"hostConnect",
 	"hostPairSubtitle",
 	"folderRepositoriesIncomplete",
+	"gitNoRepository",
+	"gitStartRepository",
 	"folderRepositoriesAll",
 	"folderRepositoryLimits",
 	"folderRepositoryLimitsPhone",
@@ -6929,6 +6995,7 @@ var keyOfText = [numTexts]string{
 	"boardCardPrompt",
 	"boardCardAttach",
 	"boardCardStart",
+	"boardCardStartAgain",
 	"boardCardOpenChat",
 	"boardCardSendBack",
 	"boardCardSendBackPlaceholder",
@@ -6952,6 +7019,7 @@ var keyOfText = [numTexts]string{
 	"boardModel",
 	"boardBaseBranch",
 	"boardPause",
+	"boardStopped",
 	"boardArchiveOnAccept",
 	"boardGithubProject",
 	"boardGithubProjectOther",
@@ -7005,6 +7073,7 @@ var keyOfText = [numTexts]string{
 	"browserDesignMode",
 	"browserDesignHint",
 	"browserDesignCaptureSample",
+	"browserDesignNothing",
 	"browserDesignInstruction",
 	"browserDesignSend",
 	"explorerPorts",
@@ -7231,6 +7300,7 @@ var keyOfText = [numTexts]string{
 	"notifySessionErrorDetail",
 	"notifyTitleSessionError",
 	"notifyTitleSessionFinished",
+	"notifyTitleSnoozeOver",
 	"notifySessionFinishedDetail",
 	"notifyTitleTerminalNeedsInput",
 	"notifyTerminalNeedsInputDetail",
@@ -7590,6 +7660,9 @@ var keyOfText = [numTexts]string{
 	"editorViewSource",
 	"editorRevealInFiles",
 	"editorBinaryFile",
+	"editorLargeFile",
+	"editorShowAnyway",
+	"editorFileTooLarge",
 	"editorTableEmpty",
 	"mediaUnavailable",
 	"mediaHostOutdated",
@@ -7633,6 +7706,10 @@ var keyOfText = [numTexts]string{
 	"settingsTerminalHooksDetail",
 	"settingsWorktreeFolder",
 	"settingsWorktreeFolderDefault",
+	"settingsBranchPrefix",
+	"settingsBaseBranch",
+	"settingsBaseBranchDefault",
+	"settingsPushAfterCommit",
 	"settingsCleanupTitle",
 	"settingsCleanupMerged",
 	"settingsCleanupMergedDetail",
@@ -7670,6 +7747,8 @@ var keyOfText = [numTexts]string{
 	"schedulesTarget",
 	"schedulesTargetNewSession",
 	"schedulesTargetExistingSession",
+	"schedulesTargetBot",
+	"schedulesBotRequired",
 	"schedulesSession",
 	"schedulesSessionRequired",
 	"schedulesProvider",
@@ -7922,6 +8001,7 @@ var keyOfText = [numTexts]string{
 	"pluginsDetails",
 	"pluginsReload",
 	"pluginsReloaded",
+	"pluginsChatTitle",
 	"pluginsInstalledToast",
 	"pluginsLogs",
 	"pluginsLogsEmpty",
@@ -8171,6 +8251,16 @@ var keyOfText = [numTexts]string{
 	"goalPause",
 	"goalResume",
 	"goalClear",
+	"goalSet",
+	"goalChange",
+	"goalObjective",
+	"goalObjectiveExample",
+	"goalMaxTurns",
+	"goalMaxTokens",
+	"goalNoLimit",
+	"goalNoLimitHint",
+	"goalStart",
+	"goalSaveAndResume",
 	"goalNeedsSession",
 	"goalNoAttachments",
 	"loopTitle",
@@ -8182,7 +8272,6 @@ var keyOfText = [numTexts]string{
 	"loopNoAttachments",
 	"schedulesUntil",
 	"homeStartInPlace",
-	"goalCommandUsage",
 	"shellUndo",
 	"shellAddProject",
 	"shellSession",
@@ -8452,6 +8541,8 @@ var keyOfText = [numTexts]string{
 	"botsConnectorAllow",
 	"botsFeishuNeeds",
 	"botsDingtalkNeeds",
+	"botsPluginPick",
+	"botsPluginNone",
 	"botsChatTaken",
 	"botsAccessPrincipalPlaceholder",
 	"botsAccessNamePlaceholder",
@@ -8529,6 +8620,8 @@ var keyOfText = [numTexts]string{
 	"gitNoCommits",
 	"modelBadgeReasoning",
 	"browserWebViewUnavailable",
+	"browserFileElsewhere",
+	"browserOpenFile",
 	"voiceSTTEndpoint",
 	"voiceTTSEndpoint",
 	"pushTokenLabel",
@@ -8696,6 +8789,9 @@ var keyOfText = [numTexts]string{
 	"settingsRemoteDesktopDetail",
 	"settingsSessionComputerUse",
 	"settingsSessionComputerUseDetail",
+	"settingsComputerUseAsks",
+	"computerAppAllowSession",
+	"computerAppAllowed",
 	"settingsRemoteDesktopScreen",
 	"settingsRemoteDesktopInput",
 	"settingsRemoteDesktopGranted",
@@ -8758,6 +8854,12 @@ var keyOfText = [numTexts]string{
 	"searchEverywhere",
 	"ruleProposalTitle",
 	"ruleProposalDecline",
+	"skillProposalTitle",
+	"skillProposalReview",
+	"skillProposalName",
+	"skillProposalWhen",
+	"skillProposalInstructions",
+	"skillsFromSession",
 	"taskRuleReview",
 	"taskRuleBasis",
 	"taskBriefInstructions",
@@ -10114,6 +10216,7 @@ Status could not be read
 Delete
 Copy
 Stuck repeating the same call — turn stopped
+The model kept repeating itself while thinking — turn stopped
 The swarm ended: running workers were stopped and waiting tasks were dropped. The limit is in Settings > Models & permissions > Limits.
 New messages wait in the queue until the limit is raised.
 Raise limit
@@ -10327,6 +10430,8 @@ Minimum contrast
 As programs choose
 Import from another terminal
 Takes its font, cursor and, from Ghostty, its theme
+Tools to show
+All
 Other addresses for pairing
 Workspace tabs
 Translate replies
@@ -10387,6 +10492,8 @@ Try interactive demo workspace
 Connect
 Show QR code and E2EE pairing link for mobile clients
 This folder is large and may hold more repositories.
+This folder has no Git repository.
+Create Repository
 All repositories
 Ship, Restack, another base branch and the repository view need a workspace of its own.
 Ship, Restack and other bases are off here.
@@ -11106,6 +11213,7 @@ Title
 Prompt
 Attach files
 Start
+Start again
 Open chat
 Send back
 What should change?
@@ -11129,6 +11237,7 @@ Provider
 Model
 Base branch
 No automatic starts between
+stopped after two failures
 Archive the workspace when a card is accepted
 GitHub project
 Another project…
@@ -11182,6 +11291,7 @@ Saved workspace environment
 Design Mode
 Click any element in the page to capture its selector, HTML, and computed CSS for your session.
 Pick active element
+No element could be picked. Click one in the page.
 Describe the visual tweak you want…
 Send to Session
 Ports
@@ -11408,6 +11518,7 @@ Session errored
 When a session stops with an error
 Session needs attention
 Session finished
+Back from snooze
 When a session completes a turn
 Terminal needs input
 When an agent in a terminal is waiting for input
@@ -11767,6 +11878,9 @@ Preview
 Source
 Reveal in files
 This file is binary and cannot be shown.
+This text is too large to edit.
+Show anyway
+This text is too large to show.
 This file is empty.
 This file cannot be shown while its computer is out of reach.
 Kaji on that computer is too old to show a file of this size. Update it there.
@@ -11810,6 +11924,10 @@ Terminal agent hooks
 Status and notifications from Claude Code, Codex and OpenCode running in terminals. Installs hooks in their config files.
 Folder for new worktrees
 Beside the repository
+Prefix of new branches
+Base branch
+The default branch of each repository
+Push after each commit
 Workspace cleanup
 Merged pull requests
 Delete a worktree as soon as its pull request merges
@@ -11847,6 +11965,8 @@ Time zone
 Target
 New session each run
 Existing session (heartbeat)
+Bot
+Choose a bot
 Session
 Choose the session to send the prompt to
 Provider
@@ -12099,6 +12219,7 @@ Off
 Details
 Reload
 Plugin reloaded
+Chats
 Plugin installed
 Recent output
 No output yet
@@ -12348,6 +12469,16 @@ Token budget reached. Raise it to resume.
 Pause
 Resume
 Clear goal
+Set a goal…
+Change goal…
+Work until
+The tests pass and the linter is clean
+Stop after turns
+Stop after tokens
+No limit
+Empty means no limit
+Start
+Save and resume
 Select a session to give it a goal
 /goal does not take attachments
 Repeat a prompt
@@ -12359,7 +12490,6 @@ Select a session to repeat a prompt in it
 /loop does not take attachments
 Until
 Start without a worktree
-/goal <objective> sets a goal; /goal pause, resume or clear controls it
 Undo
 Add project
 Session
@@ -12629,6 +12759,8 @@ Chat ID, to answer in one chat only
 Allow
 In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection. For files it also needs im:message:readonly and im:resource.
 In its developer console the app needs a robot in Stream mode, and a published version.
+Choose a plugin
+No installed plugin connects a chat service.
 Another program already receives the messages of this bot.
 U12345 or @username
 Display name
@@ -12706,6 +12838,8 @@ no answer in time
 No Git commits in this workspace
 Reasoning
 Built-in WebView is unavailable on this target
+This file is in none of the open workspaces.
+Open in Browser
 Speech to text address
 Text to speech address
 Token
@@ -12873,6 +13007,9 @@ Allow remote control
 Paired devices with manage access can see this computer's screen and use its mouse and keyboard
 Let sessions control this computer
 Sessions and bots can see the screen and use the mouse and keyboard; a dot at the top of the screen shows while one does
+Ask before a session uses an app
+Allow in this session
+Allowed in this session
 Screen recording
 Accessibility: mouse and keyboard
 Allowed
@@ -12935,6 +13072,12 @@ All
 Search everywhere
 Rule for later sessions in this project?
 Not needed
+Skill for later sessions?
+Review
+Name
+When to use it
+Instructions
+From a session
 Review as rule
 Task instructions
 Instructions
@@ -14291,6 +14434,7 @@ git サブモジュールを含むリポジトリは移動できません。
 削除
 コピー
 同じ呼び出しを繰り返していたため、このターンを停止しました
+モデルが思考中に同じ内容を繰り返していたため、このターンを停止しました
 スウォームは終了しました。実行中のワーカーは停止され、待機中のタスクは取り消されました。上限は「設定」>「モデルと権限」>「上限」で変更できます。
 上限が引き上げられるまで、新しいメッセージはキューで待機します。
 上限を引き上げる
@@ -14504,6 +14648,8 @@ Kaji
 プログラムのまま
 ほかのターミナルから読み込む
 フォントとカーソル、Ghostty ではテーマも読み込みます
+表示するツール
+すべて
 ペアリング用のほかのアドレス
 ワークスペースのタブ
 返信を翻訳
@@ -14564,6 +14710,8 @@ Claude Code、Codex、OpenCode、Cursor、Kimi、Pi、ACP エージェントを�
 接続
 モバイル端末用の QR コードと E2EE ペアリングリンクを表示
 フォルダーが大きいため、ほかにもリポジトリがある可能性があります。
+このフォルダーには Git リポジトリがありません。
+リポジトリを作成
 すべてのリポジトリ
 シップ、コミットの整理、ベースブランチの変更、リポジトリビューは、専用のワークスペースで使えます。
 シップ、整理、ベース変更はここでは使えません。
@@ -15283,6 +15431,7 @@ Git の状態が不明
 プロンプト
 ファイルを添付
 開始
+もう一度開始
 チャットを開く
 差し戻す
 何を直しますか？
@@ -15306,6 +15455,7 @@ Git の状態が不明
 モデル
 ベースブランチ
 自動で開始しない時間帯
+2 件続けて失敗したため停止中
 カードの承認時にワークスペースをアーカイブ
 GitHub プロジェクト
 別のプロジェクト…
@@ -15359,6 +15509,7 @@ CLI で作成されたものを隠す
 デザインモード
 ページ上の任意の要素をクリックするとセレクタ・HTML・CSSを取得してセッションに送れます。
 要素を取得
+要素を選択できませんでした。ページ内の要素をクリックしてください。
 修正したいUIの詳細を入力…
 セッションに送信
 ポート
@@ -15585,6 +15736,7 @@ Kaji の通知は有効です
 セッションがエラーで停止したとき
 セッションの対応が必要
 セッションが完了
+スヌーズが終了
 セッションがターンを完了したとき
 ターミナルが入力を待機
 ターミナル内のエージェントが入力を待っているとき
@@ -15944,6 +16096,9 @@ Kaji の安全ルールだけでは承認できないとき、自動モードの
 ソース
 ファイルで表示
 バイナリファイルのため表示できません。
+このテキストは大きすぎるため編集できません。
+それでも表示
+このテキストは大きすぎるため表示できません。
 このファイルは空です。
 このファイルのあるコンピューターに接続できないため、表示できません。
 そのコンピューターの Kaji が古いため、このサイズのファイルを表示できません。そちらで更新してください。
@@ -15987,6 +16142,10 @@ Kaji の安全ルールだけでは承認できないとき、自動モードの
 ターミナルで動く Claude Code・Codex・OpenCode の状態と通知を表示します。各設定ファイルにフックをインストールします。
 新しいワークツリーの保存先
 リポジトリの隣
+新しいブランチの接頭辞
+ベースブランチ
+各リポジトリのデフォルトブランチ
+コミットのたびにプッシュ
 ワークスペースのクリーンアップ
 マージ済みのプルリクエスト
 プルリクエストがマージされたらすぐに worktree を削除
@@ -16024,6 +16183,8 @@ worktree を削除
 対象
 毎回新しいセッション
 既存のセッション（ハートビート）
+ボット
+ボットを選んでください
 セッション
 プロンプトを送るセッションを選択してください
 プロバイダー
@@ -16276,6 +16437,7 @@ Kaji のセットアップに失敗しました
 詳細
 再読み込み
 プラグインを再読み込みしました
+チャット
 プラグインをインストールしました
 最近の出力
 まだ出力はありません
@@ -16525,6 +16687,16 @@ Kaji が予期せず終了したため、このターンは完了していませ
 一時停止
 再開
 ゴールを解除
+ゴールを設定…
+ゴールを変更…
+達成するまで続ける条件
+テストが通り、リンターの警告がない
+停止するターン数
+停止するトークン数
+制限なし
+空欄は制限なし
+開始
+保存して再開
 ゴールを設定するセッションを選択してください
 /goal には添付ファイルを付けられません
 プロンプトを繰り返す
@@ -16536,7 +16708,6 @@ Kaji が予期せず終了したため、このターンは完了していませ
 /loop には添付ファイルを付けられません
 終了条件
 ワークツリーなしで開始
-/goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します
 元に戻す
 プロジェクトを追加
 セッション
@@ -16806,6 +16977,8 @@ Discord Developer Portal の Bot トークン
 許可
 開発者コンソールでアプリに必要なもの：ボット、公開済みのバージョン、権限 im:message.p2p_msg:readonly・im:message.group_at_msg:readonly・im:message:send_as_bot、長時間接続で受け取るイベント im.message.receive_v1。ファイルには im:message:readonly と im:resource も必要です。
 開発者コンソールでアプリに必要なもの：Stream モードのロボットと公開済みのバージョン。
+プラグインを選択
+チャットサービスに接続するプラグインはインストールされていません。
 別のプログラムがこのボットのメッセージを受信しています。
 U12345 または @ユーザー名
 表示名
@@ -16883,6 +17056,8 @@ PR 説明
 このワークスペースに Git コミットはありません
 推論
 このターゲットでは内蔵 WebView を利用できません
+このファイルは、開いているどのワークスペースにもありません。
+ブラウザーで開く
 文字起こしの接続先
 読み上げの接続先
 トークン
@@ -17050,6 +17225,9 @@ Kaji が起動したものではないため、ほかで使用中かもしれま
 管理権限を持つペアリング済みのデバイスが、このコンピュータの画面を見てマウスとキーボードを操作できます
 セッションにこのコンピュータの操作を許可
 セッションとボットが画面を見てマウスとキーボードを操作できます。操作中は画面上部にドットが表示されます
+セッションがアプリを使う前に確認
+このセッションで許可
+このセッションで許可しました
 画面収録
 アクセシビリティ：マウスとキーボード
 許可済み
@@ -17112,6 +17290,12 @@ Dock
 どこでも検索
 このプロジェクトの今後のセッション用のルールにしますか？
 不要
+今後のセッション用のスキルにしますか？
+確認
+名前
+使う場面
+手順
+セッションから
 ルールとして確認
 適用した指示
 追加の指示
@@ -18468,6 +18652,7 @@ Kaji 的守护进程没有确认已停止。再次部署前请先查看运行状
 删除
 复制
 一直在重复同一次调用，已停止本轮
+模型思考时一直在重复同一段内容，已停止本轮
 蜂群已结束：运行中的工作者已停止，等待中的任务已取消。可在“设置”>“模型与权限”>“上限”中调整上限。
 新消息会留在队列中，直到上限被调高。
 调高上限
@@ -18681,6 +18866,8 @@ Kaji
 保持程序的颜色
 从其他终端导入
 导入字体和光标；Ghostty 还会导入配色
+显示的工具
+全部
 配对用的其他地址
 工作区标签行
 翻译回复
@@ -18741,6 +18928,8 @@ Tailscale 未连接
 连接
 显示二维码与端到端加密配对链接，供移动端扫码连接
 此文件夹较大，可能还有其他仓库。
+此文件夹中没有 Git 仓库。
+创建仓库
 所有仓库
 交付、重整提交、更换基准分支和仓库视图需要单独的工作区。
 此处不能交付、重整提交或更换基准。
@@ -19460,6 +19649,7 @@ Git 保留了这些分支，因为它们尚未合并。删除后，仅存在于�
 提示词
 附加文件
 开始
+重新开始
 打开对话
 退回
 需要修改什么？
@@ -19483,6 +19673,7 @@ Git 保留了这些分支，因为它们尚未合并。删除后，仅存在于�
 模型
 基准分支
 不自动开始的时段
+连续两张失败，已停止
 卡片通过时归档其工作区
 GitHub 项目
 其他项目…
@@ -19536,6 +19727,7 @@ GitHub 项目
 设计模式
 点击页面任意元素即可捕获其选择器、HTML 与计算样式并发送给会话。
 捕获当前元素
+未能选取元素，请在页面中点击一个元素。
 输入希望会话修改的视觉或交互细节…
 发送给会话
 端口
@@ -19762,6 +19954,7 @@ Kaji 通知已开启
 当会话因错误停止时
 会话需要处理
 会话已完成
+稍后处理的时间到了
 当会话完成一轮回复时
 终端等待输入
 当终端中的智能体等待输入时
@@ -20121,6 +20314,9 @@ Kaji 会选择一个可用的快速模型
 源码
 在文件中显示
 这是二进制文件，无法显示。
+此文本过大，无法编辑。
+仍然显示
+此文本过大，无法显示。
 这个文件是空的。
 文件所在的电脑当前无法连接，暂时不能显示。
 那台电脑上的 Kaji 版本过旧，无法显示这么大的文件，请先在那边更新。
@@ -20164,6 +20360,10 @@ Kaji 会选择一个可用的快速模型
 显示终端中运行的 Claude Code、Codex 和 OpenCode 的状态并发送通知。会在它们的配置文件中安装钩子。
 新 worktree 的存放位置
 仓库旁边
+新分支的前缀
+基准分支
+各仓库的默认分支
+每次提交后推送
 工作区清理
 已合并的 PR
 PR 合并后立即删除对应的 worktree
@@ -20201,6 +20401,8 @@ PR 合并后立即删除对应的 worktree
 目标
 每次新建会话
 已有会话（心跳）
+机器人
+请选择机器人
 会话
 请选择接收提示词的会话
 提供商
@@ -20453,6 +20655,7 @@ SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置
 详情
 重新加载
 插件已重新加载
+聊天
 插件已安装
 最近输出
 暂无输出
@@ -20702,6 +20905,16 @@ Kaji 意外退出，这一轮没有做完
 暂停
 继续
 清除目标
+设置目标…
+修改目标…
+持续工作直到
+测试全部通过，并且没有 lint 警告
+回合上限
+token 上限
+不限
+留空表示不限
+开始
+保存并继续
 先选择一个会话再设置目标
 /goal 不能带附件
 重复提示词
@@ -20713,7 +20926,6 @@ Kaji 意外退出，这一轮没有做完
 /loop 不能带附件
 结束条件
 不用 worktree 启动
-/goal <目标> 设置目标；/goal pause、resume 或 clear 控制目标
 撤销
 添加项目
 会话
@@ -20983,6 +21195,8 @@ Discord Developer Portal 中的机器人令牌
 允许
 在开发者后台，应用需要：启用机器人，发布版本，开通权限 im:message.p2p_msg:readonly、im:message.group_at_msg:readonly、im:message:send_as_bot，并用长连接订阅事件 im.message.receive_v1。收发文件还需要 im:message:readonly 和 im:resource。
 在开发者后台，应用需要：Stream 模式的机器人，并发布版本。
+选择插件
+没有已安装的插件连接聊天服务。
 另一个程序已在接收此机器人的消息。
 U12345 或 @用户名
 显示名称
@@ -21060,6 +21274,8 @@ PR 描述
 此工作区暂无 Git 提交
 推理
 当前平台不支持内置 WebView
+此文件不在任何已打开的工作区中。
+在浏览器中打开
 语音转文字接口地址
 文字转语音接口地址
 推送令牌
@@ -21227,6 +21443,9 @@ Webhook 地址
 已配对且有管理权限的设备可以查看这台电脑的屏幕并操作鼠标和键盘
 允许会话操作这台电脑
 会话和机器人可以查看屏幕并操作鼠标和键盘；操作时屏幕顶部会显示圆点
+会话使用应用前先询问
+在此会话中允许
+已在此会话中允许
 屏幕录制
 辅助功能：鼠标和键盘
 已允许
@@ -21289,6 +21508,12 @@ Logo
 全局搜索
 要设为此项目后续会话的规则吗？
 不需要
+要设为后续会话的技能吗？
+查看
+名称
+何时使用
+步骤
+来自会话
 审阅为规则
 执行依据
 额外说明
@@ -22661,6 +22886,7 @@ func init() {
 		i18n.MessageSpec{Key: "projectsRemoveTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "terminalImported", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "terminalImportFailed", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "settingsToolsHidden", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsEnterToSendOffDetail", Params: []i18n.Param{{Name: "key", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsProviderCustomInvalid", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsProviderPathSaved", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -22943,6 +23169,7 @@ func init() {
 		i18n.MessageSpec{Key: "connDaemonOutdated", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "connAppOutdated", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "devicesConnectedFor", Params: []i18n.Param{{Name: "transport", Kind: i18n.ParamString}, {Name: "duration", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "pluginsChat", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pluginsHookPriority", Params: []i18n.Param{{Name: "priority", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserMiniOpen", Params: []i18n.Param{{Name: "page", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserWindowHeld", Params: []i18n.Param{{Name: "address", Kind: i18n.ParamString}}},
@@ -22950,6 +23177,7 @@ func init() {
 		i18n.MessageSpec{Key: "browserDownloadFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserDownloadsHeld", Params: []i18n.Param{{Name: "address", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserProfileOf", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "browserProfileThrough", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserProfileSignOutTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserProfileSignedOut", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserProfileSignOutFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
@@ -23070,6 +23298,10 @@ func init() {
 		i18n.MessageSpec{Key: "botsConnectorRefused", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatTokenRefused", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatAppRefused", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsPluginHint", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsPluginGone", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsPluginOff", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsPluginNoChats", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsDeleteTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsGroupClearDetail", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "dirSyncDone", Params: []i18n.Param{{Name: "copied", Kind: i18n.ParamString}, {Name: "updated", Kind: i18n.ParamString}}},
@@ -23101,6 +23333,7 @@ func init() {
 		i18n.MessageSpec{Key: "chatTurnTokens", Params: []i18n.Param{{Name: "read", Kind: i18n.ParamString}, {Name: "written", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "chatTurnCost", Params: []i18n.Param{{Name: "cost", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerEntryActions", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "schedulesPromptPayload", Params: []i18n.Param{{Name: "body", Kind: i18n.ParamString}, {Name: "field", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopDisplay", Params: []i18n.Param{{Name: "n", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopClipTake", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopClipGive", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
@@ -23113,6 +23346,8 @@ func init() {
 		i18n.MessageSpec{Key: "remoteDesktopScreenLabel", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopDotBy", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopBeingControlledBy", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "computerAppUse", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "computerAppAlwaysScope", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsRemoteDesktopAsksOnHost", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "designTooLarge", Params: []i18n.Param{{Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "logoSkipped", Params: []i18n.Param{{Name: "formats", Kind: i18n.ParamString}}},
@@ -23606,6 +23841,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.TerminalImportFailed != nil {
 		s.TerminalImportFailed = t.TerminalImportFailed
+	}
+	if t.SettingsToolsHidden != nil {
+		s.SettingsToolsHidden = t.SettingsToolsHidden
 	}
 	if t.SettingsEnterToSendOffDetail != nil {
 		s.SettingsEnterToSendOffDetail = t.SettingsEnterToSendOffDetail
@@ -24453,6 +24691,9 @@ func Supply(lang string, t Translation) {
 	if t.DevicesConnectedFor != nil {
 		s.DevicesConnectedFor = t.DevicesConnectedFor
 	}
+	if t.PluginsChat != nil {
+		s.PluginsChat = t.PluginsChat
+	}
 	if t.PluginsHookPriority != nil {
 		s.PluginsHookPriority = t.PluginsHookPriority
 	}
@@ -24473,6 +24714,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BrowserProfileOf != nil {
 		s.BrowserProfileOf = t.BrowserProfileOf
+	}
+	if t.BrowserProfileThrough != nil {
+		s.BrowserProfileThrough = t.BrowserProfileThrough
 	}
 	if t.BrowserProfileSignOutTitle != nil {
 		s.BrowserProfileSignOutTitle = t.BrowserProfileSignOutTitle
@@ -24834,6 +25078,18 @@ func Supply(lang string, t Translation) {
 	if t.BotsChatAppRefused != nil {
 		s.BotsChatAppRefused = t.BotsChatAppRefused
 	}
+	if t.BotsPluginHint != nil {
+		s.BotsPluginHint = t.BotsPluginHint
+	}
+	if t.BotsPluginGone != nil {
+		s.BotsPluginGone = t.BotsPluginGone
+	}
+	if t.BotsPluginOff != nil {
+		s.BotsPluginOff = t.BotsPluginOff
+	}
+	if t.BotsPluginNoChats != nil {
+		s.BotsPluginNoChats = t.BotsPluginNoChats
+	}
 	if t.BotsDeleteTitle != nil {
 		s.BotsDeleteTitle = t.BotsDeleteTitle
 	}
@@ -24927,6 +25183,9 @@ func Supply(lang string, t Translation) {
 	if t.ExplorerEntryActions != nil {
 		s.ExplorerEntryActions = t.ExplorerEntryActions
 	}
+	if t.SchedulesPromptPayload != nil {
+		s.SchedulesPromptPayload = t.SchedulesPromptPayload
+	}
 	if t.RemoteDesktopDisplay != nil {
 		s.RemoteDesktopDisplay = t.RemoteDesktopDisplay
 	}
@@ -24962,6 +25221,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RemoteDesktopBeingControlledBy != nil {
 		s.RemoteDesktopBeingControlledBy = t.RemoteDesktopBeingControlledBy
+	}
+	if t.ComputerAppUse != nil {
+		s.ComputerAppUse = t.ComputerAppUse
+	}
+	if t.ComputerAppAlwaysScope != nil {
+		s.ComputerAppAlwaysScope = t.ComputerAppAlwaysScope
 	}
 	if t.SettingsRemoteDesktopAsksOnHost != nil {
 		s.SettingsRemoteDesktopAsksOnHost = t.SettingsRemoteDesktopAsksOnHost
@@ -29356,6 +29621,17 @@ func SessionTurnRepeated(cx *core.Scope) string { return textFor(cx, textSession
 // SessionTurnRepeated is the package's SessionTurnRepeated in the language of msgs.
 func (msgs Messages) SessionTurnRepeated() string { return msgs.text(textSessionTurnRepeated) }
 
+// SessionTurnThoughtInCircles says "The model kept repeating itself while thinking — turn stopped"
+// in the language the app shows under cx.
+func SessionTurnThoughtInCircles(cx *core.Scope) string {
+	return textFor(cx, textSessionTurnThoughtInCircles)
+}
+
+// SessionTurnThoughtInCircles is the package's SessionTurnThoughtInCircles in the language of msgs.
+func (msgs Messages) SessionTurnThoughtInCircles() string {
+	return msgs.text(textSessionTurnThoughtInCircles)
+}
+
 // SessionTurnRepeatedCall says "{tool} ran {calls} times in a row with the same input and result"
 // in the language the app shows under cx.
 //
@@ -33487,6 +33763,67 @@ func (msgs Messages) TerminalImportFailed(app string, error_ string) string {
 	}
 }
 
+// SettingsTools says "Tools to show"
+// in the language the app shows under cx.
+func SettingsTools(cx *core.Scope) string { return textFor(cx, textSettingsTools) }
+
+// SettingsTools is the package's SettingsTools in the language of msgs.
+func (msgs Messages) SettingsTools() string { return msgs.text(textSettingsTools) }
+
+// SettingsToolsAll says "All"
+// in the language the app shows under cx.
+func SettingsToolsAll(cx *core.Scope) string { return textFor(cx, textSettingsToolsAll) }
+
+// SettingsToolsAll is the package's SettingsToolsAll in the language of msgs.
+func (msgs Messages) SettingsToolsAll() string { return msgs.text(textSettingsToolsAll) }
+
+// SettingsToolsHidden says "{count} hidden"
+// in the language the app shows under cx.
+func SettingsToolsHidden(cx *core.Scope, count string) string {
+	return For(cx).SettingsToolsHidden(count)
+}
+
+// SettingsToolsHidden is the package's SettingsToolsHidden in the language of msgs.
+func (msgs Messages) SettingsToolsHidden(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsToolsHidden(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsToolsHidden", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SettingsToolsHidden; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsToolsHidden", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SettingsToolsHidden; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " hidden"
+		case "ja":
+			return count + " 件を非表示"
+		case "zh-Hans":
+			return "已隐藏 " + count + " 项"
+		}
+	}
+}
+
 // SettingsAddresses says "Other addresses for pairing"
 // in the language the app shows under cx.
 func SettingsAddresses(cx *core.Scope) string { return textFor(cx, textSettingsAddresses) }
@@ -34453,6 +34790,20 @@ func (msgs Messages) FolderRepositoryGone(name string) string {
 		}
 	}
 }
+
+// GitNoRepository says "This folder has no Git repository."
+// in the language the app shows under cx.
+func GitNoRepository(cx *core.Scope) string { return textFor(cx, textGitNoRepository) }
+
+// GitNoRepository is the package's GitNoRepository in the language of msgs.
+func (msgs Messages) GitNoRepository() string { return msgs.text(textGitNoRepository) }
+
+// GitStartRepository says "Create Repository"
+// in the language the app shows under cx.
+func GitStartRepository(cx *core.Scope) string { return textFor(cx, textGitStartRepository) }
+
+// GitStartRepository is the package's GitStartRepository in the language of msgs.
+func (msgs Messages) GitStartRepository() string { return msgs.text(textGitStartRepository) }
 
 // FolderRepositoriesAll says "All repositories"
 // in the language the app shows under cx.
@@ -43558,6 +43909,13 @@ func BoardCardStart(cx *core.Scope) string { return textFor(cx, textBoardCardSta
 // BoardCardStart is the package's BoardCardStart in the language of msgs.
 func (msgs Messages) BoardCardStart() string { return msgs.text(textBoardCardStart) }
 
+// BoardCardStartAgain says "Start again"
+// in the language the app shows under cx.
+func BoardCardStartAgain(cx *core.Scope) string { return textFor(cx, textBoardCardStartAgain) }
+
+// BoardCardStartAgain is the package's BoardCardStartAgain in the language of msgs.
+func (msgs Messages) BoardCardStartAgain() string { return msgs.text(textBoardCardStartAgain) }
+
 // BoardCardOpenChat says "Open chat"
 // in the language the app shows under cx.
 func BoardCardOpenChat(cx *core.Scope) string { return textFor(cx, textBoardCardOpenChat) }
@@ -43816,6 +44174,15 @@ func (msgs Messages) BoardPausedUntil(time_ string) string {
 		}
 	}
 }
+
+// BoardStopped says "stopped after two failures"
+// in the language the app shows under cx.
+//
+// Beside the auto-run switch once the last cards failed one after the other, until the user starts one or sets auto-run again.
+func BoardStopped(cx *core.Scope) string { return textFor(cx, textBoardStopped) }
+
+// BoardStopped is the package's BoardStopped in the language of msgs.
+func (msgs Messages) BoardStopped() string { return msgs.text(textBoardStopped) }
 
 // BoardArchiveOnAccept says "Archive the workspace when a card is accepted"
 // in the language the app shows under cx.
@@ -44572,6 +44939,13 @@ func BrowserDesignCaptureSample(cx *core.Scope) string {
 func (msgs Messages) BrowserDesignCaptureSample() string {
 	return msgs.text(textBrowserDesignCaptureSample)
 }
+
+// BrowserDesignNothing says "No element could be picked. Click one in the page."
+// in the language the app shows under cx.
+func BrowserDesignNothing(cx *core.Scope) string { return textFor(cx, textBrowserDesignNothing) }
+
+// BrowserDesignNothing is the package's BrowserDesignNothing in the language of msgs.
+func (msgs Messages) BrowserDesignNothing() string { return msgs.text(textBrowserDesignNothing) }
 
 // BrowserDesignInstruction says "Describe the visual tweak you want…"
 // in the language the app shows under cx.
@@ -47322,6 +47696,13 @@ func NotifyTitleSessionFinished(cx *core.Scope) string {
 func (msgs Messages) NotifyTitleSessionFinished() string {
 	return msgs.text(textNotifyTitleSessionFinished)
 }
+
+// NotifyTitleSnoozeOver says "Back from snooze"
+// in the language the app shows under cx.
+func NotifyTitleSnoozeOver(cx *core.Scope) string { return textFor(cx, textNotifyTitleSnoozeOver) }
+
+// NotifyTitleSnoozeOver is the package's NotifyTitleSnoozeOver in the language of msgs.
+func (msgs Messages) NotifyTitleSnoozeOver() string { return msgs.text(textNotifyTitleSnoozeOver) }
 
 // NotifySessionFinishedDetail says "When a session completes a turn"
 // in the language the app shows under cx.
@@ -53841,6 +54222,27 @@ func EditorBinaryFile(cx *core.Scope) string { return textFor(cx, textEditorBina
 // EditorBinaryFile is the package's EditorBinaryFile in the language of msgs.
 func (msgs Messages) EditorBinaryFile() string { return msgs.text(textEditorBinaryFile) }
 
+// EditorLargeFile says "This text is too large to edit."
+// in the language the app shows under cx.
+func EditorLargeFile(cx *core.Scope) string { return textFor(cx, textEditorLargeFile) }
+
+// EditorLargeFile is the package's EditorLargeFile in the language of msgs.
+func (msgs Messages) EditorLargeFile() string { return msgs.text(textEditorLargeFile) }
+
+// EditorShowAnyway says "Show anyway"
+// in the language the app shows under cx.
+func EditorShowAnyway(cx *core.Scope) string { return textFor(cx, textEditorShowAnyway) }
+
+// EditorShowAnyway is the package's EditorShowAnyway in the language of msgs.
+func (msgs Messages) EditorShowAnyway() string { return msgs.text(textEditorShowAnyway) }
+
+// EditorFileTooLarge says "This text is too large to show."
+// in the language the app shows under cx.
+func EditorFileTooLarge(cx *core.Scope) string { return textFor(cx, textEditorFileTooLarge) }
+
+// EditorFileTooLarge is the package's EditorFileTooLarge in the language of msgs.
+func (msgs Messages) EditorFileTooLarge() string { return msgs.text(textEditorFileTooLarge) }
+
 // EditorTableEmpty says "This file is empty."
 // in the language the app shows under cx.
 func EditorTableEmpty(cx *core.Scope) string { return textFor(cx, textEditorTableEmpty) }
@@ -54699,6 +55101,38 @@ func (msgs Messages) SettingsWorktreeFolderDefault() string {
 	return msgs.text(textSettingsWorktreeFolderDefault)
 }
 
+// SettingsBranchPrefix says "Prefix of new branches"
+// in the language the app shows under cx.
+func SettingsBranchPrefix(cx *core.Scope) string { return textFor(cx, textSettingsBranchPrefix) }
+
+// SettingsBranchPrefix is the package's SettingsBranchPrefix in the language of msgs.
+func (msgs Messages) SettingsBranchPrefix() string { return msgs.text(textSettingsBranchPrefix) }
+
+// SettingsBaseBranch says "Base branch"
+// in the language the app shows under cx.
+func SettingsBaseBranch(cx *core.Scope) string { return textFor(cx, textSettingsBaseBranch) }
+
+// SettingsBaseBranch is the package's SettingsBaseBranch in the language of msgs.
+func (msgs Messages) SettingsBaseBranch() string { return msgs.text(textSettingsBaseBranch) }
+
+// SettingsBaseBranchDefault says "The default branch of each repository"
+// in the language the app shows under cx.
+func SettingsBaseBranchDefault(cx *core.Scope) string {
+	return textFor(cx, textSettingsBaseBranchDefault)
+}
+
+// SettingsBaseBranchDefault is the package's SettingsBaseBranchDefault in the language of msgs.
+func (msgs Messages) SettingsBaseBranchDefault() string {
+	return msgs.text(textSettingsBaseBranchDefault)
+}
+
+// SettingsPushAfterCommit says "Push after each commit"
+// in the language the app shows under cx.
+func SettingsPushAfterCommit(cx *core.Scope) string { return textFor(cx, textSettingsPushAfterCommit) }
+
+// SettingsPushAfterCommit is the package's SettingsPushAfterCommit in the language of msgs.
+func (msgs Messages) SettingsPushAfterCommit() string { return msgs.text(textSettingsPushAfterCommit) }
+
 // SettingsCleanupTitle says "Workspace cleanup"
 // in the language the app shows under cx.
 func SettingsCleanupTitle(cx *core.Scope) string { return textFor(cx, textSettingsCleanupTitle) }
@@ -55148,6 +55582,20 @@ func SchedulesTargetExistingSession(cx *core.Scope) string {
 func (msgs Messages) SchedulesTargetExistingSession() string {
 	return msgs.text(textSchedulesTargetExistingSession)
 }
+
+// SchedulesTargetBot says "Bot"
+// in the language the app shows under cx.
+func SchedulesTargetBot(cx *core.Scope) string { return textFor(cx, textSchedulesTargetBot) }
+
+// SchedulesTargetBot is the package's SchedulesTargetBot in the language of msgs.
+func (msgs Messages) SchedulesTargetBot() string { return msgs.text(textSchedulesTargetBot) }
+
+// SchedulesBotRequired says "Choose a bot"
+// in the language the app shows under cx.
+func SchedulesBotRequired(cx *core.Scope) string { return textFor(cx, textSchedulesBotRequired) }
+
+// SchedulesBotRequired is the package's SchedulesBotRequired in the language of msgs.
+func (msgs Messages) SchedulesBotRequired() string { return msgs.text(textSchedulesBotRequired) }
 
 // SchedulesSession says "Session"
 // in the language the app shows under cx.
@@ -60814,6 +61262,58 @@ func PluginsReloaded(cx *core.Scope) string { return textFor(cx, textPluginsRelo
 // PluginsReloaded is the package's PluginsReloaded in the language of msgs.
 func (msgs Messages) PluginsReloaded() string { return msgs.text(textPluginsReloaded) }
 
+// PluginsChatTitle says "Chats"
+// in the language the app shows under cx.
+func PluginsChatTitle(cx *core.Scope) string { return textFor(cx, textPluginsChatTitle) }
+
+// PluginsChatTitle is the package's PluginsChatTitle in the language of msgs.
+func (msgs Messages) PluginsChatTitle() string { return msgs.text(textPluginsChatTitle) }
+
+// PluginsChat says "It can bring messages from {service} to your bots. No chat gets an answer until you allow it."
+// in the language the app shows under cx.
+func PluginsChat(cx *core.Scope, service string) string { return For(cx).PluginsChat(service) }
+
+// PluginsChat is the package's PluginsChat in the language of msgs.
+func (msgs Messages) PluginsChat(service string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PluginsChat(service))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pluginsChat", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PluginsChat; f != nil {
+					return f(service)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pluginsChat", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PluginsChat; f != nil {
+					return f(service)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "It can bring messages from " + msgs.arg(service) + " to your bots. No chat gets an answer until you allow it."
+		case "ja":
+			return service + " のメッセージをボットに届けられます。許可するまで、どのチャットにも答えません。"
+		case "zh-Hans":
+			return "它可以把 " + service + " 的消息带给你的机器人。在你允许之前，任何聊天都得不到回答。"
+		}
+	}
+}
+
 // PluginsInstalledToast says "Plugin installed"
 // in the language the app shows under cx.
 func PluginsInstalledToast(cx *core.Scope) string { return textFor(cx, textPluginsInstalledToast) }
@@ -61386,6 +61886,55 @@ func BrowserProfileDefault(cx *core.Scope) string { return textFor(cx, textBrows
 
 // BrowserProfileDefault is the package's BrowserProfileDefault in the language of msgs.
 func (msgs Messages) BrowserProfileDefault() string { return msgs.text(textBrowserProfileDefault) }
+
+// BrowserProfileThrough says "Through {name}"
+// in the language the app shows under cx.
+//
+// A browser profile whose pages load through the computer {name}, from its network.
+func BrowserProfileThrough(cx *core.Scope, name string) string {
+	return For(cx).BrowserProfileThrough(name)
+}
+
+// BrowserProfileThrough is the package's BrowserProfileThrough in the language of msgs.
+func (msgs Messages) BrowserProfileThrough(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BrowserProfileThrough(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "browserProfileThrough", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BrowserProfileThrough; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "browserProfileThrough", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BrowserProfileThrough; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Through " + msgs.arg(name)
+		case "ja":
+			return name + " 経由"
+		case "zh-Hans":
+			return "经由 " + name
+		}
+	}
+}
 
 // BrowserProfileNew says "New profile"
 // in the language the app shows under cx.
@@ -66483,6 +67032,84 @@ func (msgs Messages) GoalAchieved(count int, duration string) string {
 	}
 }
 
+// GoalSet says "Set a goal…"
+// in the language the app shows under cx.
+//
+// Send menu and phone: opens the dialog that gives the session a goal it keeps working toward.
+func GoalSet(cx *core.Scope) string { return textFor(cx, textGoalSet) }
+
+// GoalSet is the package's GoalSet in the language of msgs.
+func (msgs Messages) GoalSet() string { return msgs.text(textGoalSet) }
+
+// GoalChange says "Change goal…"
+// in the language the app shows under cx.
+func GoalChange(cx *core.Scope) string { return textFor(cx, textGoalChange) }
+
+// GoalChange is the package's GoalChange in the language of msgs.
+func (msgs Messages) GoalChange() string { return msgs.text(textGoalChange) }
+
+// GoalObjective says "Work until"
+// in the language the app shows under cx.
+//
+// Field of the goal dialog: the condition the session works toward, turn after turn.
+func GoalObjective(cx *core.Scope) string { return textFor(cx, textGoalObjective) }
+
+// GoalObjective is the package's GoalObjective in the language of msgs.
+func (msgs Messages) GoalObjective() string { return msgs.text(textGoalObjective) }
+
+// GoalObjectiveExample says "The tests pass and the linter is clean"
+// in the language the app shows under cx.
+//
+// Example of a condition in an empty field.
+func GoalObjectiveExample(cx *core.Scope) string { return textFor(cx, textGoalObjectiveExample) }
+
+// GoalObjectiveExample is the package's GoalObjectiveExample in the language of msgs.
+func (msgs Messages) GoalObjectiveExample() string { return msgs.text(textGoalObjectiveExample) }
+
+// GoalMaxTurns says "Stop after turns"
+// in the language the app shows under cx.
+func GoalMaxTurns(cx *core.Scope) string { return textFor(cx, textGoalMaxTurns) }
+
+// GoalMaxTurns is the package's GoalMaxTurns in the language of msgs.
+func (msgs Messages) GoalMaxTurns() string { return msgs.text(textGoalMaxTurns) }
+
+// GoalMaxTokens says "Stop after tokens"
+// in the language the app shows under cx.
+func GoalMaxTokens(cx *core.Scope) string { return textFor(cx, textGoalMaxTokens) }
+
+// GoalMaxTokens is the package's GoalMaxTokens in the language of msgs.
+func (msgs Messages) GoalMaxTokens() string { return msgs.text(textGoalMaxTokens) }
+
+// GoalNoLimit says "No limit"
+// in the language the app shows under cx.
+func GoalNoLimit(cx *core.Scope) string { return textFor(cx, textGoalNoLimit) }
+
+// GoalNoLimit is the package's GoalNoLimit in the language of msgs.
+func (msgs Messages) GoalNoLimit() string { return msgs.text(textGoalNoLimit) }
+
+// GoalNoLimitHint says "Empty means no limit"
+// in the language the app shows under cx.
+func GoalNoLimitHint(cx *core.Scope) string { return textFor(cx, textGoalNoLimitHint) }
+
+// GoalNoLimitHint is the package's GoalNoLimitHint in the language of msgs.
+func (msgs Messages) GoalNoLimitHint() string { return msgs.text(textGoalNoLimitHint) }
+
+// GoalStart says "Start"
+// in the language the app shows under cx.
+func GoalStart(cx *core.Scope) string { return textFor(cx, textGoalStart) }
+
+// GoalStart is the package's GoalStart in the language of msgs.
+func (msgs Messages) GoalStart() string { return msgs.text(textGoalStart) }
+
+// GoalSaveAndResume says "Save and resume"
+// in the language the app shows under cx.
+//
+// Button of the goal dialog for a goal that stopped at its limit.
+func GoalSaveAndResume(cx *core.Scope) string { return textFor(cx, textGoalSaveAndResume) }
+
+// GoalSaveAndResume is the package's GoalSaveAndResume in the language of msgs.
+func (msgs Messages) GoalSaveAndResume() string { return msgs.text(textGoalSaveAndResume) }
+
 // GoalNeedsSession says "Select a session to give it a goal"
 // in the language the app shows under cx.
 func GoalNeedsSession(cx *core.Scope) string { return textFor(cx, textGoalNeedsSession) }
@@ -66824,13 +67451,6 @@ func HomeStartInPlace(cx *core.Scope) string { return textFor(cx, textHomeStartI
 
 // HomeStartInPlace is the package's HomeStartInPlace in the language of msgs.
 func (msgs Messages) HomeStartInPlace() string { return msgs.text(textHomeStartInPlace) }
-
-// GoalCommandUsage says "/goal <objective> sets a goal; /goal pause, resume or clear controls it"
-// in the language the app shows under cx.
-func GoalCommandUsage(cx *core.Scope) string { return textFor(cx, textGoalCommandUsage) }
-
-// GoalCommandUsage is the package's GoalCommandUsage in the language of msgs.
-func (msgs Messages) GoalCommandUsage() string { return msgs.text(textGoalCommandUsage) }
 
 // UsageDurationDaysHours says "{days}d {hours}h"
 // in the language the app shows under cx.
@@ -71262,6 +71882,200 @@ func BotsDingtalkNeeds(cx *core.Scope) string { return textFor(cx, textBotsDingt
 // BotsDingtalkNeeds is the package's BotsDingtalkNeeds in the language of msgs.
 func (msgs Messages) BotsDingtalkNeeds() string { return msgs.text(textBotsDingtalkNeeds) }
 
+// BotsPluginPick says "Choose a plugin"
+// in the language the app shows under cx.
+func BotsPluginPick(cx *core.Scope) string { return textFor(cx, textBotsPluginPick) }
+
+// BotsPluginPick is the package's BotsPluginPick in the language of msgs.
+func (msgs Messages) BotsPluginPick() string { return msgs.text(textBotsPluginPick) }
+
+// BotsPluginNone says "No installed plugin connects a chat service."
+// in the language the app shows under cx.
+func BotsPluginNone(cx *core.Scope) string { return textFor(cx, textBotsPluginNone) }
+
+// BotsPluginNone is the package's BotsPluginNone in the language of msgs.
+func (msgs Messages) BotsPluginNone() string { return msgs.text(textBotsPluginNone) }
+
+// BotsPluginHint says "Answers in the chats of {name} that you allow"
+// in the language the app shows under cx.
+func BotsPluginHint(cx *core.Scope, name string) string { return For(cx).BotsPluginHint(name) }
+
+// BotsPluginHint is the package's BotsPluginHint in the language of msgs.
+func (msgs Messages) BotsPluginHint(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsPluginHint(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsPluginHint", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsPluginHint; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsPluginHint", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsPluginHint; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Answers in the chats of " + msgs.arg(name) + " that you allow"
+		case "ja":
+			return name + " のチャットのうち、許可したものに答えます"
+		case "zh-Hans":
+			return "在 " + name + " 中你允许的聊天里回答"
+		}
+	}
+}
+
+// BotsPluginGone says "The plugin {name} is not installed any more."
+// in the language the app shows under cx.
+func BotsPluginGone(cx *core.Scope, name string) string { return For(cx).BotsPluginGone(name) }
+
+// BotsPluginGone is the package's BotsPluginGone in the language of msgs.
+func (msgs Messages) BotsPluginGone(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsPluginGone(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsPluginGone", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsPluginGone; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsPluginGone", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsPluginGone; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The plugin " + msgs.arg(name) + " is not installed any more."
+		case "ja":
+			return "プラグイン " + name + " はもうインストールされていません。"
+		case "zh-Hans":
+			return "插件 " + name + " 已不再安装。"
+		}
+	}
+}
+
+// BotsPluginOff says "The plugin {name} is switched off."
+// in the language the app shows under cx.
+func BotsPluginOff(cx *core.Scope, name string) string { return For(cx).BotsPluginOff(name) }
+
+// BotsPluginOff is the package's BotsPluginOff in the language of msgs.
+func (msgs Messages) BotsPluginOff(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsPluginOff(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsPluginOff", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsPluginOff; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsPluginOff", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsPluginOff; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The plugin " + msgs.arg(name) + " is switched off."
+		case "ja":
+			return "プラグイン " + name + " はオフです。"
+		case "zh-Hans":
+			return "插件 " + name + " 已关闭。"
+		}
+	}
+}
+
+// BotsPluginNoChats says "The plugin {name} brings no chat messages."
+// in the language the app shows under cx.
+func BotsPluginNoChats(cx *core.Scope, name string) string { return For(cx).BotsPluginNoChats(name) }
+
+// BotsPluginNoChats is the package's BotsPluginNoChats in the language of msgs.
+func (msgs Messages) BotsPluginNoChats(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsPluginNoChats(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsPluginNoChats", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsPluginNoChats; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsPluginNoChats", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsPluginNoChats; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The plugin " + msgs.arg(name) + " brings no chat messages."
+		case "ja":
+			return "プラグイン " + name + " はチャットのメッセージを届けません。"
+		case "zh-Hans":
+			return "插件 " + name + " 不提供聊天消息。"
+		}
+	}
+}
+
 // BotsChatTaken says "Another program already receives the messages of this bot."
 // in the language the app shows under cx.
 func BotsChatTaken(cx *core.Scope) string { return textFor(cx, textBotsChatTaken) }
@@ -72440,6 +73254,22 @@ func BrowserWebViewUnavailable(cx *core.Scope) string {
 func (msgs Messages) BrowserWebViewUnavailable() string {
 	return msgs.text(textBrowserWebViewUnavailable)
 }
+
+// BrowserFileElsewhere says "This file is in none of the open workspaces."
+// in the language the app shows under cx.
+func BrowserFileElsewhere(cx *core.Scope) string { return textFor(cx, textBrowserFileElsewhere) }
+
+// BrowserFileElsewhere is the package's BrowserFileElsewhere in the language of msgs.
+func (msgs Messages) BrowserFileElsewhere() string { return msgs.text(textBrowserFileElsewhere) }
+
+// BrowserOpenFile says "Open in Browser"
+// in the language the app shows under cx.
+//
+// Opens an HTML file of the workspace in the browser pane of the app.
+func BrowserOpenFile(cx *core.Scope) string { return textFor(cx, textBrowserOpenFile) }
+
+// BrowserOpenFile is the package's BrowserOpenFile in the language of msgs.
+func (msgs Messages) BrowserOpenFile() string { return msgs.text(textBrowserOpenFile) }
 
 // BrowserForwardDenied says "This device may not open pages that run on {host}. To allow it, pair it again there with {role} access."
 // in the language the app shows under cx.
@@ -73971,6 +74801,53 @@ func (msgs Messages) SchedulesNamePlaceholder() string {
 	return msgs.text(textSchedulesNamePlaceholder)
 }
 
+// SchedulesPromptPayload says "{body} is the request body, {field} one of its fields"
+// in the language the app shows under cx.
+func SchedulesPromptPayload(cx *core.Scope, body string, field string) string {
+	return For(cx).SchedulesPromptPayload(body, field)
+}
+
+// SchedulesPromptPayload is the package's SchedulesPromptPayload in the language of msgs.
+func (msgs Messages) SchedulesPromptPayload(body string, field string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesPromptPayload(body, field))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "schedulesPromptPayload", body, field); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SchedulesPromptPayload; f != nil {
+					return f(body, field)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "schedulesPromptPayload", body, field); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SchedulesPromptPayload; f != nil {
+					return f(body, field)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(body) + " is the request body, " + msgs.arg(field) + " one of its fields"
+		case "ja":
+			return body + " はリクエスト本文、" + field + " はその中の項目です"
+		case "zh-Hans":
+			return body + " 是请求正文，" + field + " 是其中一个字段"
+		}
+	}
+}
+
 // SchedulesPromptPlaceholder says "Run tests and report regressions"
 // in the language the app shows under cx.
 func SchedulesPromptPlaceholder(cx *core.Scope) string {
@@ -75181,6 +76058,119 @@ func (msgs Messages) SettingsSessionComputerUseDetail() string {
 	return msgs.text(textSettingsSessionComputerUseDetail)
 }
 
+// SettingsComputerUseAsks says "Ask before a session uses an app"
+// in the language the app shows under cx.
+func SettingsComputerUseAsks(cx *core.Scope) string { return textFor(cx, textSettingsComputerUseAsks) }
+
+// SettingsComputerUseAsks is the package's SettingsComputerUseAsks in the language of msgs.
+func (msgs Messages) SettingsComputerUseAsks() string { return msgs.text(textSettingsComputerUseAsks) }
+
+// ComputerAppUse says "Use {app} on this computer"
+// in the language the app shows under cx.
+func ComputerAppUse(cx *core.Scope, app string) string { return For(cx).ComputerAppUse(app) }
+
+// ComputerAppUse is the package's ComputerAppUse in the language of msgs.
+func (msgs Messages) ComputerAppUse(app string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComputerAppUse(app))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "computerAppUse", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ComputerAppUse; f != nil {
+					return f(app)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "computerAppUse", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ComputerAppUse; f != nil {
+					return f(app)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Use " + msgs.arg(app) + " on this computer"
+		case "ja":
+			return "このコンピュータで " + app + " を使う"
+		case "zh-Hans":
+			return "在这台电脑上使用 " + app
+		}
+	}
+}
+
+// ComputerAppAllowSession says "Allow in this session"
+// in the language the app shows under cx.
+func ComputerAppAllowSession(cx *core.Scope) string { return textFor(cx, textComputerAppAllowSession) }
+
+// ComputerAppAllowSession is the package's ComputerAppAllowSession in the language of msgs.
+func (msgs Messages) ComputerAppAllowSession() string { return msgs.text(textComputerAppAllowSession) }
+
+// ComputerAppAllowed says "Allowed in this session"
+// in the language the app shows under cx.
+func ComputerAppAllowed(cx *core.Scope) string { return textFor(cx, textComputerAppAllowed) }
+
+// ComputerAppAllowed is the package's ComputerAppAllowed in the language of msgs.
+func (msgs Messages) ComputerAppAllowed() string { return msgs.text(textComputerAppAllowed) }
+
+// ComputerAppAlwaysScope says "No session will ask again before it uses {app} on this computer. Settings lists the allowed apps."
+// in the language the app shows under cx.
+func ComputerAppAlwaysScope(cx *core.Scope, app string) string {
+	return For(cx).ComputerAppAlwaysScope(app)
+}
+
+// ComputerAppAlwaysScope is the package's ComputerAppAlwaysScope in the language of msgs.
+func (msgs Messages) ComputerAppAlwaysScope(app string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComputerAppAlwaysScope(app))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "computerAppAlwaysScope", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ComputerAppAlwaysScope; f != nil {
+					return f(app)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "computerAppAlwaysScope", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ComputerAppAlwaysScope; f != nil {
+					return f(app)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "No session will ask again before it uses " + msgs.arg(app) + " on this computer. Settings lists the allowed apps."
+		case "ja":
+			return "今後どのセッションも、このコンピュータで " + app + " を使う前に確認しません。許可したアプリは設定に表示されます。"
+		case "zh-Hans":
+			return "此后任何会话在这台电脑上使用 " + app + " 前都不再询问。允许的应用列在设置中。"
+		}
+	}
+}
+
 // SettingsRemoteDesktopScreen says "Screen recording"
 // in the language the app shows under cx.
 func SettingsRemoteDesktopScreen(cx *core.Scope) string {
@@ -75955,6 +76945,52 @@ func RuleProposalDecline(cx *core.Scope) string { return textFor(cx, textRulePro
 
 // RuleProposalDecline is the package's RuleProposalDecline in the language of msgs.
 func (msgs Messages) RuleProposalDecline() string { return msgs.text(textRuleProposalDecline) }
+
+// SkillProposalTitle says "Skill for later sessions?"
+// in the language the app shows under cx.
+func SkillProposalTitle(cx *core.Scope) string { return textFor(cx, textSkillProposalTitle) }
+
+// SkillProposalTitle is the package's SkillProposalTitle in the language of msgs.
+func (msgs Messages) SkillProposalTitle() string { return msgs.text(textSkillProposalTitle) }
+
+// SkillProposalReview says "Review"
+// in the language the app shows under cx.
+func SkillProposalReview(cx *core.Scope) string { return textFor(cx, textSkillProposalReview) }
+
+// SkillProposalReview is the package's SkillProposalReview in the language of msgs.
+func (msgs Messages) SkillProposalReview() string { return msgs.text(textSkillProposalReview) }
+
+// SkillProposalName says "Name"
+// in the language the app shows under cx.
+func SkillProposalName(cx *core.Scope) string { return textFor(cx, textSkillProposalName) }
+
+// SkillProposalName is the package's SkillProposalName in the language of msgs.
+func (msgs Messages) SkillProposalName() string { return msgs.text(textSkillProposalName) }
+
+// SkillProposalWhen says "When to use it"
+// in the language the app shows under cx.
+func SkillProposalWhen(cx *core.Scope) string { return textFor(cx, textSkillProposalWhen) }
+
+// SkillProposalWhen is the package's SkillProposalWhen in the language of msgs.
+func (msgs Messages) SkillProposalWhen() string { return msgs.text(textSkillProposalWhen) }
+
+// SkillProposalInstructions says "Instructions"
+// in the language the app shows under cx.
+func SkillProposalInstructions(cx *core.Scope) string {
+	return textFor(cx, textSkillProposalInstructions)
+}
+
+// SkillProposalInstructions is the package's SkillProposalInstructions in the language of msgs.
+func (msgs Messages) SkillProposalInstructions() string {
+	return msgs.text(textSkillProposalInstructions)
+}
+
+// SkillsFromSession says "From a session"
+// in the language the app shows under cx.
+func SkillsFromSession(cx *core.Scope) string { return textFor(cx, textSkillsFromSession) }
+
+// SkillsFromSession is the package's SkillsFromSession in the language of msgs.
+func (msgs Messages) SkillsFromSession() string { return msgs.text(textSkillsFromSession) }
 
 // TaskRuleReview says "Review as rule"
 // in the language the app shows under cx.

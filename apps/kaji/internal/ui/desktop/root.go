@@ -24,9 +24,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// callPanelInset is the height of a workspace's toolbar and session tabs, which the panel of a voice call stays below.
-const callPanelInset core.Points = 76
-
 // RootWithOptions builds the adapted app root for both the executable and UI tests.
 func RootWithOptions(cx *core.Scope, opts state.BootOptions) core.Node {
 	// Touch screens get finger-sized controls and narrow windows get sheets for dialogs and menus; NSGo adapts neither unless the app asks.
@@ -373,7 +370,9 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			// Global modals, dialogs & Command Center
 			modals.Root{App: app, RunAction: dispatchAction, OpenDesk: surface.OpenDesk},
 			// A call goes on whatever the user looks at.
-			deskworkspace.CallPanel(cx, app, func() core.Points { return desktop.TitleBar(cx).Top + surface.BannerHeight() + callPanelInset }),
+			deskworkspace.CallPanel(cx, app, func() core.Points {
+				return desktop.TitleBar(cx).Top + surface.BannerHeight() + deskworkspace.BarsHeight(app)
+			}),
 			// Usage shows as a dialog over whatever destination shows.
 			screens.UsageDialog(cx, app),
 			// Remote desktop covers the app while it shows the active host's screen.

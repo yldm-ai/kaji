@@ -544,7 +544,7 @@ func (s *AppState) SendDesignPickToSession(pick BrowserElementPick, instruction 
 	if strings.TrimSpace(pick.HTML) != "" {
 		html := strings.TrimSpace(pick.HTML)
 		if len(html) > 600 {
-			html = html[:600] + "…"
+			html = strings.ToValidUTF8(html[:600], "") + "…"
 		}
 		fmt.Fprintf(&b, "\n```html\n%s\n```\n", html)
 	}
