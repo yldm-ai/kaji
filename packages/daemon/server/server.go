@@ -211,6 +211,8 @@ type Daemon struct {
 	screenOn   *power.Holder
 	screenOnMu sync.Mutex
 	unsubAwake func()
+	// awakeTerminals orders what terminals report to awake.
+	awakeTerminals sync.Mutex
 	// gate tracks the work that blocks a restart and the prepare_restart hold (see update_gate.go).
 	gate updateGate
 
@@ -526,6 +528,7 @@ func Start(opts Options) (*Daemon, error) {
 		d.broadcastSessionEvent(protocol.MsgWorkflowUpdateEvent, run)
 	})
 	d.terminals = terminal.NewManager(func(info protocol.TerminalInfo) {
+		d.keepAwakeTerminal(info.ID)
 		d.broadcastSessionEvent(protocol.MsgTerminalUpdateEvent, info)
 	})
 	if workerBin != "" {
@@ -3555,9 +3558,10 @@ func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspa
 			Config:      cfg,
 			Prompt:      req.InitialPrompt, Attachments: req.InitialAttachments,
 		})
-		if err == nil {
-			resp.Session = &ag
+		if err != nil {
+			return resp, fmt.Errorf("the workspace was created, but not its session: %w", err)
 		}
+		resp.Session = &ag
 	}
 	return resp, nil
 }

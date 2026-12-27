@@ -4,6 +4,7 @@ package toolcmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -72,6 +73,9 @@ func withTerminalClient(fn func(ctx context.Context, cl *client.Client) error) e
 
 // resolveTerminalID finds the terminal an argument names: its ID, a unique ID prefix, or its title.
 func resolveTerminalID(ctx context.Context, cl *client.Client, arg string) (string, error) {
+	if strings.TrimSpace(arg) == "" {
+		return "", errors.New("the terminal ID is empty")
+	}
 	list, err := cl.ListTerminals(ctx, "")
 	if err != nil {
 		return "", err

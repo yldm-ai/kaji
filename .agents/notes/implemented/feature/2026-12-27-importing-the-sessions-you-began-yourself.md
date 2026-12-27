@@ -8,9 +8,9 @@ Status: implemented
 
 ## Decision
 
-- **Only what a person began.** Codex notes in each file who started the thread: those of the client "kaji" and of sub-agents are left out. Claude Code notes `sdk-…` as the entry point of a session run by a program, which is how Kaji and its helpers run it, and those are left out as well.
-- **Nothing twice.** The daemon leaves out what a session of its own already goes on with, archived ones too: they can be brought back.
-- **A row is called by its first question.** What the agents write in the user's place, the instructions of the project, the environment and commands, does not count. A name given with `/rename` near the start of the file wins.
+- **Only what a person began.** Codex notes in each file who started the thread: those of the client "kaji" and of sub-agents are left out. Claude Code notes `sdk-…` as the entry point of a session run by a program, which is how Kaji and its helpers run it, and those are left out as well. So is a file of Claude Code in which nobody said anything: a run that ended before its first message leaves one without the mark.
+- **Nothing twice.** The daemon leaves out what a session of its own already goes on with, archived ones too: they can be brought back. A provider that shares the store of another, as EveryAPI's Claude Code does, holds the sessions which the other one lists.
+- **A row is called by its first question.** What the agents write in the user's place, the instructions of the project, the environment and commands, does not count. A name given with `/rename` near the start of the file wins. Lines are read whole, however long: a picture in the first message makes one of megabytes, and the folder and the mark stand behind it.
 - **100 for each agent, newest first**, and files are opened only until the list is full.
 - **The session opens in the workspace of its folder.** An open workspace of that folder is used, otherwise one is made, as `kaji session import` does. When the folder is gone, the workspace on screen has to do.
 
@@ -26,4 +26,4 @@ Status: implemented
 
 ## Verification
 
-`TestPastSessionsAreTheUsersOwn` and `TestPastSessionsAreTheNewest` cover the lists, `TestImportedSessionIsNotOfferedAgain` the daemon, `TestKajiImportGoesToItsFolder` the app. The marks were checked against the files that both agents had written on one computer: 44 of the 60 newest of Codex and 117 of the 150 newest of Claude Code were Kaji's.
+`TestPastSessionsAreTheUsersOwn` and `TestPastSessionsAreTheNewest` cover the lists, `TestImportedSessionIsNotOfferedAgain` and `TestSessionImportedIntoAnotherProviderIsNotOfferedAgain` the daemon, `TestKajiImportGoesToItsFolder` the app. The marks were checked against the files that both agents had written on one computer: 44 of the 60 newest of Codex and 117 of the 150 newest of Claude Code were Kaji's.

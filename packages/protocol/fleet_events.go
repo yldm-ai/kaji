@@ -225,6 +225,8 @@ func (ev *HookEvent) describe() string {
 	switch {
 	case ev.Type == HookControlTest:
 		return "This is a test of the control center's webhook."
+	case ev.Backlog != nil:
+		return ev.Backlog.describe()
 	case ev.Digest != nil:
 		return ev.Digest.describe()
 	case ev.Rollout != nil:
@@ -341,11 +343,11 @@ func (ev *HookEvent) describeSession() string {
 		}
 		return out + "."
 	case HookSessionFailed:
-		out := who + " failed."
+		why := ev.Error
 		if ev.Turn != nil {
-			out += because(ev.Turn.Error)
+			why = cmp.Or(ev.Turn.Error, why)
 		}
-		return out
+		return who + " failed." + because(why)
 	case HookSessionIdle:
 		out := who + " is done and has nothing left to do."
 		if r := ev.Result; r != nil {
@@ -400,7 +402,7 @@ func (ev *HookEvent) describeSession() string {
 	case HookStateArchived:
 		return who + " was archived."
 	}
-	return who + ": " + cmp.Or(state, ev.Type) + "." + needs
+	return who + ": " + cmp.Or(state, ev.Type) + "." + because(ev.Error) + needs
 }
 
 func phaseWord(p *SessionProgress) string {
@@ -646,6 +648,35 @@ func (d *ControlDigest) describe() string {
 	out := fmt.Sprintf("%d of %d hosts are online, %d sessions work, %d wait for an answer, %d failed.", online, len(d.Hosts), counts[HookStateRunning]+counts[HookStateWaiting], len(d.NeedsInput), counts[HookStateFailed])
 	if l := d.TaskLedger; l != nil && l.Total > 0 {
 		out += fmt.Sprintf(" %d of %d tasks in the task ledger have not ended.", l.Open(), l.Total)
+	}
+	return out + d.failures()
+}
+
+// maxDigestFailures is how many failed sessions the summary of a digest names.
+const maxDigestFailures = 3
+
+// failures says which sessions failed and why, the last ones first.
+func (d *ControlDigest) failures() string {
+	var failed []*ControlSessionReport
+	for i := range d.Sessions {
+		if r := &d.Sessions[i]; r.State == HookStateFailed && r.Error != "" {
+			failed = append(failed, r)
+		}
+	}
+	at := func(r *ControlSessionReport) time.Time {
+		if t := cmp.Or(r.UpdatedAt, r.ProgressAt); t != nil {
+			return *t
+		}
+		return time.Time{}
+	}
+	slices.SortStableFunc(failed, func(a, b *ControlSessionReport) int { return at(b).Compare(at(a)) })
+	out := ""
+	for _, r := range failed[:min(len(failed), maxDigestFailures)] {
+		who := fmt.Sprintf("%q", cmp.Or(oneLine(r.Title, 60), r.SessionID))
+		if r.HostName != "" {
+			who += " on " + r.HostName
+		}
+		out += fmt.Sprintf(" %s failed: %s.", who, strings.TrimRight(oneLine(r.Error, 220), "."))
 	}
 	return out
 }

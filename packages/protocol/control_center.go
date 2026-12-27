@@ -254,6 +254,8 @@ type ControlSession struct {
 	Progress *SessionProgress `json:"progress,omitempty"`
 	// Result is what came out of the session, in the state done.
 	Result *HookResult `json:"result,omitempty"`
+	// Error is why the last turn failed, in the states failed and waiting_reset. An older daemon leaves it out.
+	Error string `json:"error,omitempty"`
 	// ProgressAt is the last sign of progress: a report, a change of the to-do list or of the state, or the start of a turn. A daemon too old to say leaves it out.
 	ProgressAt *time.Time `json:"progressAt,omitempty"`
 }

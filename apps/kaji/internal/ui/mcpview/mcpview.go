@@ -70,18 +70,31 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 		}
 		return opts.ScopeID()
 	}
-	reload := func() { app.ListMcpServers(opts.Scope, scopeID(), listed.Set) }
+	// place is the computer and scope the section shows. The form and the answers of one do not belong to the next, and outlive a refresh of their own.
+	place := ""
+	reload := func() {
+		asked := place
+		app.ListMcpServers(opts.Scope, scopeID(), func(list []protocol.SharedMcpServer) {
+			if place == asked {
+				listed.Set(list)
+			}
+		})
+	}
 	cx.Effect(func() {
 		id := scopeID()
 		_ = app.ServerInfo.Get()
+		now := app.ActiveHostID.Get() + "/" + id
 		cx.Untrack(func() {
-			listed.Set(nil)
-			results.Set(map[string]state.McpOutcome{})
-			editing.Set(nil)
-			finding.Set(false)
-			find.reset()
+			if now != place {
+				place = now
+				listed.Set(nil)
+				results.Set(map[string]state.McpOutcome{})
+				editing.Set(nil)
+				finding.Set(false)
+				find.reset()
+			}
 			if opts.Scope == protocol.SecretScopeDaemon || id != "" {
-				app.ListMcpServers(opts.Scope, id, listed.Set)
+				reload()
 			}
 		})
 	})
@@ -95,7 +108,12 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 	}
 	test := func(srv protocol.SharedMcpServer) {
 		note(srv.Name, state.McpOutcome{})
-		app.TestMcpServer(srv, func(o state.McpOutcome) { note(srv.Name, o) })
+		asked := place
+		app.TestMcpServer(srv, func(o state.McpOutcome) {
+			if place == asked {
+				note(srv.Name, o)
+			}
+		})
 	}
 	// The browser of a phone cannot return to an address of the app.
 	phone := func() bool {
@@ -106,7 +124,11 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 	signIn := func(srv protocol.SharedMcpServer) {
 		// The browser may have been closed, so another press starts again.
 		giveUp()
+		asked := place
 		giveUp = app.SignInMcpServer(srv, func(o state.McpOutcome) {
+			if place != asked {
+				return
+			}
 			note(srv.Name, o)
 			reload()
 		})
@@ -230,8 +252,11 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 													Size:      24,
 													LabelFunc: func() string { return locales.McpSignOut(cx) },
 													OnPress: func() {
-														srv := item()
+														srv, asked := item(), place
 														app.SignOutMcpServer(srv, func() {
+															if place != asked {
+																return
+															}
 															reload()
 															test(srv)
 														})
@@ -293,7 +318,11 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 					}
 				}),
 			core.Dynamic(func(cx *core.Scope) core.Node {
+				sent := place
 				saved := func(s protocol.SharedMcpServer) {
+					if place != sent {
+						return
+					}
 					editing.Set(nil)
 					finding.Set(false)
 					find.reset()
