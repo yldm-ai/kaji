@@ -2687,6 +2687,8 @@ boardCardAttach:
   message: ファイルを添付
 boardCardStart:
   message: 開始
+boardCardStartAgain:
+  message: もう一度開始
 boardCardOpenChat:
   message: チャットを開く
 boardCardSendBack:
@@ -2737,6 +2739,8 @@ boardPause:
   message: "自動で開始しない時間帯"
 boardPausedUntil:
   message: "{time} まで停止中"
+boardStopped:
+  message: "2 件続けて失敗したため停止中"
 boardArchiveOnAccept:
   message: カードの承認時にワークスペースをアーカイブ
 boardGithubProject:

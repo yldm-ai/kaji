@@ -60,6 +60,11 @@ func (o *recordingOps) Session(id string) (protocol.SessionSnapshot, bool) {
 	return a, ok
 }
 
+func (o *recordingOps) SessionGone(id string) bool {
+	_, ok := o.Session(id)
+	return !ok
+}
+
 func (o *recordingOps) SendMessage(sessionID, text string, _ []protocol.SessionAttachment) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()

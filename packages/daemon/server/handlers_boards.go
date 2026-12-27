@@ -326,6 +326,8 @@ func (o boardOps) Session(sessionID string) (protocol.SessionSnapshot, bool) {
 	return o.d.sessions.Get(sessionID)
 }
 
+func (o boardOps) SessionGone(sessionID string) bool { return o.d.sessions.Gone(sessionID) }
+
 func (o boardOps) SendMessage(sessionID, text string, attachments []protocol.SessionAttachment) error {
 	_, err := o.d.sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: sessionID, Text: text, Attachments: attachments})
 	return err

@@ -2728,6 +2728,8 @@ boardCardAttach:
   message: Attach files
 boardCardStart:
   message: Start
+boardCardStartAgain:
+  message: Start again
 boardCardOpenChat:
   message: Open chat
 boardCardSendBack:
@@ -2780,6 +2782,9 @@ boardPause:
 boardPausedUntil:
   message: "paused until {time}"
   description: "Beside the auto-run switch while the board is in such hours; time is when they end."
+boardStopped:
+  message: "stopped after two failures"
+  description: "Beside the auto-run switch once the last cards failed one after the other, until the user starts one or sets auto-run again."
 boardArchiveOnAccept:
   message: Archive the workspace when a card is accepted
 boardGithubProject:
