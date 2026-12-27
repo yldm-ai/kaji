@@ -1764,6 +1764,7 @@ const (
 	textSessionDelete
 	textSessionCopyMessage
 	textSessionTurnRepeated
+	textSessionTurnThoughtInCircles
 	textTurnLimitSwarmDetail
 	textTurnLimitHeldDetail
 	textTurnLimitRaise
@@ -5978,6 +5979,7 @@ var keyOfText = [numTexts]string{
 	"sessionDelete",
 	"sessionCopyMessage",
 	"sessionTurnRepeated",
+	"sessionTurnThoughtInCircles",
 	"turnLimitSwarmDetail",
 	"turnLimitHeldDetail",
 	"turnLimitRaise",
@@ -10190,6 +10192,7 @@ Status could not be read
 Delete
 Copy
 Stuck repeating the same call — turn stopped
+The model kept repeating itself while thinking — turn stopped
 The swarm ended: running workers were stopped and waiting tasks were dropped. The limit is in Settings > Models & permissions > Limits.
 New messages wait in the queue until the limit is raised.
 Raise limit
@@ -14402,6 +14405,7 @@ git サブモジュールを含むリポジトリは移動できません。
 削除
 コピー
 同じ呼び出しを繰り返していたため、このターンを停止しました
+モデルが思考中に同じ内容を繰り返していたため、このターンを停止しました
 スウォームは終了しました。実行中のワーカーは停止され、待機中のタスクは取り消されました。上限は「設定」>「モデルと権限」>「上限」で変更できます。
 上限が引き上げられるまで、新しいメッセージはキューで待機します。
 上限を引き上げる
@@ -18614,6 +18618,7 @@ Kaji 的守护进程没有确认已停止。再次部署前请先查看运行状
 删除
 复制
 一直在重复同一次调用，已停止本轮
+模型思考时一直在重复同一段内容，已停止本轮
 蜂群已结束：运行中的工作者已停止，等待中的任务已取消。可在“设置”>“模型与权限”>“上限”中调整上限。
 新消息会留在队列中，直到上限被调高。
 调高上限
@@ -29548,6 +29553,17 @@ func SessionTurnRepeated(cx *core.Scope) string { return textFor(cx, textSession
 
 // SessionTurnRepeated is the package's SessionTurnRepeated in the language of msgs.
 func (msgs Messages) SessionTurnRepeated() string { return msgs.text(textSessionTurnRepeated) }
+
+// SessionTurnThoughtInCircles says "The model kept repeating itself while thinking — turn stopped"
+// in the language the app shows under cx.
+func SessionTurnThoughtInCircles(cx *core.Scope) string {
+	return textFor(cx, textSessionTurnThoughtInCircles)
+}
+
+// SessionTurnThoughtInCircles is the package's SessionTurnThoughtInCircles in the language of msgs.
+func (msgs Messages) SessionTurnThoughtInCircles() string {
+	return msgs.text(textSessionTurnThoughtInCircles)
+}
 
 // SessionTurnRepeatedCall says "{tool} ran {calls} times in a row with the same input and result"
 // in the language the app shows under cx.

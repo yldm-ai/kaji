@@ -437,6 +437,8 @@ sessionTurnStalledTools:
 sessionTurnRepeated:
   message: "Stuck repeating the same call — turn stopped"
   description: Error shown when a running turn was stopped because it made one tool call over and over.
+sessionTurnThoughtInCircles:
+  message: "The model kept repeating itself while thinking — turn stopped"
 sessionTurnRepeatedCall:
   message: "{tool} ran {calls} times in a row with the same input and result"
   description: Names the tool call a stopped turn kept repeating.
