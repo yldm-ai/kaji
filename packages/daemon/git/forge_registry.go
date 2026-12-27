@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -88,6 +89,26 @@ func runForgeCLI(ctx context.Context, cwd, bin string, args ...string) (string, 
 	return runForgeCLIInput(ctx, cwd, bin, nil, args...)
 }
 
+// forgeCommand is exec.CommandContext for the CLI of a forge. The end of ctx stops what the CLI started as well, such as the git and ssh of gh pr create, which would hold on to its output until the network gives up.
+func forgeCommand(ctx context.Context, path string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.WaitDelay = gitGrace
+	procgroup.StopSession(cmd)
+	return cmd
+}
+
+// runForgeCommand runs cmd. ErrWaitDelay is a CLI that succeeded, while something it left in the background still holds the output.
+func runForgeCommand(ctx context.Context, cmd *exec.Cmd) error {
+	err := cmd.Run()
+	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
+		return nil
+	}
+	if ctx.Err() != nil {
+		procgroup.KillSession(cmd)
+	}
+	return err
+}
+
 func runForgeCLIInput(ctx context.Context, cwd, bin string, stdin []byte, args ...string) (string, error) {
 	path, err := exec.LookPath(bin)
 	if err != nil {
@@ -98,7 +119,7 @@ func runForgeCLIInput(ctx context.Context, cwd, bin string, stdin []byte, args .
 		ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 	}
-	cmd := exec.CommandContext(ctx, path, args...)
+	cmd := forgeCommand(ctx, path, args...)
 	cmd.Dir = cwd
 	cmd.Env = append(os.Environ(), forgeCLIEnv...)
 	if stdin != nil {
@@ -107,7 +128,7 @@ func runForgeCLIInput(ctx context.Context, cwd, bin string, stdin []byte, args .
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runForgeCommand(ctx, cmd); err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = strings.TrimSpace(stdout.String())
@@ -193,6 +214,10 @@ func (r *forgeResolver) resolveHost(ctx context.Context, host string) string {
 	r.mu.Unlock()
 
 	id := probeForgeHost(ctx, host)
+	if id == "" && ctx.Err() != nil {
+		// The caller stopped waiting, so nothing was learned about the host.
+		return ""
+	}
 	res := forgeResolution{forge: id}
 	if id == "" {
 		res.expires = r.now().Add(forgeNegativeProbeTTL)
@@ -219,12 +244,14 @@ func (r *forgeResolver) sshHostname(ctx context.Context, alias string) string {
 		tctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		out, err := exec.CommandContext(tctx, path, "-G", alias).Output()
 		cancel()
-		if err == nil {
-			for _, line := range strings.Split(string(out), "\n") {
-				if h, ok := strings.CutPrefix(line, "hostname "); ok && strings.TrimSpace(h) != "" {
-					resolved = protocol.NormalizeForgeHost(h)
-					break
-				}
+		if err != nil {
+			// It did not answer, in time or at all: the next caller asks again.
+			return alias
+		}
+		for _, line := range strings.Split(string(out), "\n") {
+			if h, ok := strings.CutPrefix(line, "hostname "); ok && strings.TrimSpace(h) != "" {
+				resolved = protocol.NormalizeForgeHost(h)
+				break
 			}
 		}
 	}

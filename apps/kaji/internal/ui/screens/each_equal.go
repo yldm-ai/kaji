@@ -372,7 +372,8 @@ func EqualSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		equalDeepPtr(a.Progress, b.Progress) &&
 		slices.Equal(a.FilesBeforeRewind, b.FilesBeforeRewind) &&
 		a.WorkFolder == b.WorkFolder &&
-		equalDeepPtr(a.Finish, b.Finish)
+		equalDeepPtr(a.Finish, b.Finish) &&
+		companydata.EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes)
 }
 
 func EqualSlotCard(a, b state.SlotCard) bool {
