@@ -196,6 +196,7 @@ type Daemon struct {
 	remoteVideoTickets *nettunnel.Service
 	gauge              *placement.Gauge
 	placing            singleflight.Group
+	placements         *placementQueue
 	conn               *connectedHostsState // connected clients, host links/routes, network tunnel
 
 	// secrets keeps the write-only secrets injected into workspace processes and masked in their output (see handlers_secrets.go).
@@ -738,6 +739,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.pages = newControlPagesServer(d)
 	// Connected hosts wake it, and cloud nodes write to its record.
 	d.nodeCreds = d.newNodeCredentials()
+	d.placements = newPlacementQueue(d)
 	d.startConnectedHosts()
 	// Placement asks it which hosts take work.
 	if err := d.startCloud(); err != nil {
@@ -746,6 +748,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.nodeCreds.Start()
 	d.startPlacement()
 	d.hostEvents.start()
+	d.placements.resume()
 	mux.HandleFunc("/health", d.handleHealth)
 	d.handlePages(mux, false)
 	mux.Handle("/hooks/activity", d.authMiddleware(http.HandlerFunc(d.handleHookActivity)))
@@ -911,6 +914,9 @@ func (d *Daemon) Close() {
 		d.providers().Close()
 	}
 	d.stopMirrors()
+	if d.placements != nil {
+		d.placements.interrupt()
+	}
 	if d.cloud != nil {
 		d.cloud.Close()
 	}
@@ -967,6 +973,9 @@ func (d *Daemon) Close() {
 	}
 	// After the clients are gone, so that they resend the request instead of being told that it failed.
 	d.creationService().close()
+	if d.placements != nil {
+		d.placements.close()
+	}
 	if d.workflows != nil {
 		d.workflows.Close()
 	}

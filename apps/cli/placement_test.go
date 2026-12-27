@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -213,5 +214,36 @@ func TestCLIRunGoesOnAfterADaemonRestart(t *testing.T) {
 	list := cliJSON[[]protocol.SessionSnapshot](t, addr, "ls")
 	if len(list) != 1 || list[0].ID != res.SessionID {
 		t.Errorf("sessions %+v, want only %s", list, res.SessionID)
+	}
+}
+
+// Work that kaji run leaves to the daemon is a task while it still waits for a host, and the command follows it from there.
+func TestCLIQueuedRunIsATask(t *testing.T) {
+	var free atomic.Bool
+	busy, idle := machineAt(95), machineAt(5)
+	d := startLoadedCLIDaemon(t, func() protocol.MachineStatus {
+		if free.Load() {
+			return idle()
+		}
+		return busy()
+	})
+	repo, _ := newShipRepo(t)
+	queued := make(chan []protocol.TaskRecord, 1)
+	go func() {
+		defer free.Store(true)
+		var tasks []protocol.TaskRecord
+		for end := time.Now().Add(20 * time.Second); len(tasks) == 0 && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			if res, err := d.cl.ListTasks(d.ctx, protocol.TaskListRequest{}); err == nil {
+				tasks = res.Tasks
+			}
+		}
+		queued <- tasks
+	}()
+	res := cliJSON[struct{ SessionID, Status string }](t, d.Addr(), "run", "--on", "auto", "--cwd", repo, "--provider", "demo", "--title", "Greeting", "Say hello")
+	if tasks := <-queued; len(tasks) != 1 || tasks[0].Status != protocol.TaskQueued || tasks[0].Title != "Greeting" || tasks[0].Prompt != "Say hello" {
+		t.Errorf("tasks while the run waited: %+v", tasks)
+	}
+	if list, err := d.cl.ListSessions(d.ctx, "", true); res.Status != "completed" || err != nil || len(list) != 1 || list[0].ID != res.SessionID {
+		t.Errorf("run %+v, sessions %+v, %v", res, list, err)
 	}
 }
