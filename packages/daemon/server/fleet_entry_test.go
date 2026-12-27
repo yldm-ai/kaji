@@ -292,4 +292,7 @@ func TestEveryComputerOpensACloudNode(t *testing.T) {
 			t.Errorf("after an exchange by the %s: %v", name, err)
 		}
 	}
+	if !slices.Contains(a.knownHosts(), node.ServerID()) {
+		t.Error("work of a worker may not go to the node")
+	}
 }
