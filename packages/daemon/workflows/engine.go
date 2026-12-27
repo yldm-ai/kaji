@@ -188,10 +188,8 @@ func (e *Engine) ReloadCronTriggers() {
 		}
 		id := wf.ID
 		cwd := wf.Cwd
-		entryID, err := e.cron.AddFunc(expr, func() {
-			_, _ = e.Run(id, cwd, nil)
-		})
-		if err == nil {
+		if spec, err := cronwake.Parse(expr, ""); err == nil {
+			entryID := e.cron.Schedule(spec, cron.FuncJob(func() { _, _ = e.Run(id, cwd, nil) }))
 			e.mu.Lock()
 			e.cronJobs[id] = entryID
 			e.mu.Unlock()
@@ -233,7 +231,8 @@ func (e *Engine) syncWorkflowTriggers(wf protocol.WorkflowSpec) {
 	if e.cron != nil && strings.HasPrefix(strings.ToLower(trig), "cron:") {
 		if expr := strings.TrimSpace(trig[5:]); expr != "" {
 			id, cwd := wf.ID, wf.Cwd
-			if entryID, err := e.cron.AddFunc(expr, func() { _, _ = e.Run(id, cwd, nil) }); err == nil {
+			if spec, err := cronwake.Parse(expr, ""); err == nil {
+				entryID := e.cron.Schedule(spec, cron.FuncJob(func() { _, _ = e.Run(id, cwd, nil) }))
 				e.mu.Lock()
 				e.cronJobs[id] = entryID
 				e.mu.Unlock()

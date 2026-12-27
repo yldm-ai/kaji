@@ -525,26 +525,13 @@ type cronSpecKey struct {
 }
 
 var (
-	tzCache       sync.Map // string -> *time.Location
 	cronCacheMu   sync.RWMutex
 	cronSpecCache = make(map[cronSpecKey]cron.Schedule)
 )
 
 const maxCronSpecCacheEntries = 2048
 
-func loadLocationCached(tz string) (*time.Location, error) {
-	if v, ok := tzCache.Load(tz); ok {
-		return v.(*time.Location), nil
-	}
-	loc, err := time.LoadLocation(tz)
-	if err != nil {
-		return nil, err
-	}
-	tzCache.Store(tz, loc)
-	return loc, nil
-}
-
-// scheduleSpec resolves the cadence into a robfig schedule: a fixed interval for EveryMs, else Cron evaluated in Timezone. A monthly cron on one fixed day ("M H D * *") runs on the last day of months shorter than D instead of skipping them.
+// scheduleSpec resolves the cadence into a robfig schedule: a fixed interval for EveryMs, else Cron evaluated in Timezone (see cronwake.Parse).
 func scheduleSpec(sc protocol.Schedule) (cron.Schedule, error) {
 	if sc.At != nil {
 		return onceAt(*sc.At), nil
@@ -575,21 +562,9 @@ func scheduleSpec(sc protocol.Schedule) (cron.Schedule, error) {
 	}
 	cronCacheMu.RUnlock()
 
-	spec, loc := sc.Cron, time.Local
-	if tz != "" {
-		l, err := loadLocationCached(tz)
-		if err != nil {
-			return nil, fmt.Errorf("invalid timezone %q: %w", tz, err)
-		}
-		spec, loc = "CRON_TZ="+tz+" "+spec, l
-	}
-	parsed, err := cron.ParseStandard(spec)
+	result, err := cronwake.Parse(sc.Cron, tz)
 	if err != nil {
-		return nil, fmt.Errorf("invalid cron expression %q: %w", sc.Cron, err)
-	}
-	var result cron.Schedule = parsed
-	if monthly, ok := protocol.ParseMonthlyCron(sc.Cron, loc); ok {
-		result = monthly
+		return nil, err
 	}
 	cronCacheMu.Lock()
 	if len(cronSpecCache) >= maxCronSpecCacheEntries {
