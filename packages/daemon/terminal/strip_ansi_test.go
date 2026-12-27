@@ -91,3 +91,10 @@ func TestScrollbackRingExactSemantics(t *testing.T) {
 		t.Fatal("oversized write mismatch")
 	}
 }
+
+func TestStripANSITakesATitleWhole(t *testing.T) {
+	// 本 is e6 9c ac, and 0x9c alone ends a sequence.
+	if got := stripANSI("\x1b]0;日本語 – ~/資料\x07$ ls\x1b]2;本\x1b\\"); got != "$ ls" {
+		t.Errorf("stripANSI = %q", got)
+	}
+}

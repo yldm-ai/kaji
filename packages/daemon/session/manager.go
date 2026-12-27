@@ -105,9 +105,8 @@ type liveSession struct {
 	spokenAfterTurnID string
 	// abortedTurnID is the turn Abort was called on; stoppedTurnID may also be one the scheduler paused.
 	abortedTurnID string
-	// promptSpoken and promptStallMinutes are the settings the running turn's prompt was sent with, for when the daemon sends it again.
-	promptSpoken       bool
-	promptStallMinutes *int
+	// promptSpoken says how the running turn's prompt was sent, for when the daemon sends it again, as SessionSnapshot.TurnStallMinutes does.
+	promptSpoken bool
 	// subagentsDone reports the session's end to its followers when no turn follows its last background subagent (see awaitOwnTurnLocked).
 	subagentsDone *time.Timer
 	// waitCheck looks again at what the session waits for (see waiting.go).
@@ -868,7 +867,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	la.snap.AttentionRequired = false
 	la.snap.AttentionReason = ""
 	la.snap.AttentionTimestamp = nil
-	la.promptSpoken, la.promptStallMinutes = req.Spoken, req.TurnStallMinutes
+	la.promptSpoken, la.snap.TurnStallMinutes = req.Spoken, req.TurnStallMinutes
 	ctx, cancel := context.WithCancel(context.Background())
 	la.cancelTurn = cancel
 	if stopped {
