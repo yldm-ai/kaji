@@ -73,6 +73,7 @@ func referenceActions(cx *core.Scope, app *state.AppState, link func() chatview.
 	}
 	return []referenceAction{
 		{id: "open", icon: lucide.FileCode, label: locales.DiffOpenInEditor, run: func() { app.OpenFileReference(link()) }},
+		{id: "browser", icon: lucide.Globe, label: locales.BrowserOpenFile, shown: func() bool { return state.WebPageFile(link().Path) && inWorkspace() && cx.Env().HasWebView() }, run: func() { app.OpenFileInBrowser(link().Path) }},
 		{id: "external", icon: lucide.ExternalLink, label: locales.WorkspaceOpenExternal, items: editors, shown: func() bool {
 			if !inWorkspace() {
 				return false

@@ -212,7 +212,7 @@ func (b *BrowserState) pageStarts(id string) {
 	}
 	delete(b.rest.ended, id)
 	if t, ok := b.Tab(id); ok && !t.Away {
-		if src, _ := b.source(id, t.URL); src != "" && src != t.SourceURL {
+		if src, _ := b.source(id, t.Profile, t.URL); src != "" && src != t.SourceURL {
 			b.updateTab(id, func(t *BrowserTab) { t.SourceURL = src })
 		}
 	}

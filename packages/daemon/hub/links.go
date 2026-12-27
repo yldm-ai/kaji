@@ -3,9 +3,11 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -29,7 +31,12 @@ const (
 const (
 	linkConnectTimeout = 10 * time.Second
 	linkMaxBackoff     = 30 * time.Second
+	// linkLost is after how many attempts in a row a host counts as away and not as restarting.
+	linkLost = 5
 )
+
+// linkIdle is how long a link that was opened for a call stays open after the last one.
+var linkIdle = 5 * time.Minute
 
 // ErrHostNotConnected is returned when a call targets a host whose link is not online.
 var ErrHostNotConnected = errors.New("connected host is not online")
@@ -73,7 +80,7 @@ func buildHostIndex(hosts []protocol.ConnectedHost) *hostIndex {
 	return idx
 }
 
-// LinkManager keeps one persistent daemon link per enabled connected host (Paseo server/connected-hosts): it reconnects with capped backoff, pins the destination serverId on first contact, refuses self, duplicate and changed identities until the host is updated, and forwards calls for routed APIs and session delegation.
+// LinkManager keeps the links to the connected hosts (Paseo server/connected-hosts). Which hosts have a standing link is up to SetStanding; a link to any other opens when it is used (Dial, Call) and closes when it no longer is. A standing link reconnects with capped backoff. Every link pins the destination serverId on first contact, refuses self, duplicate and changed identities until the host is updated, and forwards calls for routed APIs and session delegation.
 type LinkManager struct {
 	store         *store.Store
 	localServerID string
@@ -85,6 +92,11 @@ type LinkManager struct {
 	// onEvent receives the push events a linked host sends this daemon, with the saved host's ID.
 	onEvent atomic.Pointer[func(hostID string, sm protocol.SessionMessage)]
 	index   atomic.Pointer[hostIndex]
+	// standing says whether a host keeps its link; nil means that all do.
+	standing func(protocol.ConnectedHost) bool
+	// reported is what the control computer, whose serverId is reporter, says of the hosts, by serverId.
+	reported map[string]protocol.FleetMember
+	reporter string
 }
 
 type hostLink struct {
@@ -101,6 +113,24 @@ type hostLink struct {
 	latency  int64
 	// duplicateOf is the ID of the host this one was refused as a duplicate of.
 	duplicateOf string
+	// onDemand marks a link that ends when nobody uses it. used is when that last happened.
+	onDemand bool
+	used     time.Time
+	// settled is closed when the first attempt to connect has ended.
+	settled chan struct{}
+	once    sync.Once
+}
+
+func (l *hostLink) temporary() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.onDemand
+}
+
+func (l *hostLink) idle() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.onDemand && time.Since(l.used) > linkIdle && (l.cli == nil || l.cli.Idle())
 }
 
 // NewLinkManager creates a link manager; onChange is called (from any goroutine) whenever a host's live status changes.
@@ -112,6 +142,46 @@ func NewLinkManager(st *store.Store, localServerID string, onChange func()) *Lin
 		links:         make(map[string]*hostLink),
 	}
 	return m
+}
+
+// SetStanding registers fn to say which hosts keep a link while nobody uses it. It is asked in Sync.
+func (m *LinkManager) SetStanding(fn func(protocol.ConnectedHost) bool) {
+	m.mu.Lock()
+	m.standing = fn
+	m.mu.Unlock()
+}
+
+// Report takes over what the control computer from says of the hosts that this daemon keeps no link to.
+func (m *LinkManager) Report(from string, members []protocol.FleetMember) {
+	reported := make(map[string]protocol.FleetMember, len(members))
+	for _, f := range members {
+		reported[f.ServerID] = protocol.FleetMember{ServerID: f.ServerID, Online: f.Online, Version: f.Version}
+	}
+	m.mu.Lock()
+	same := maps.EqualFunc(m.reported, reported, func(a, b protocol.FleetMember) bool { return a.Online == b.Online && a.Version == b.Version })
+	m.reported, m.reporter = reported, from
+	m.mu.Unlock()
+	if !same {
+		m.Sync()
+		m.notify()
+	}
+}
+
+// lost forgets the report of a control computer that does not answer any more, so that this daemon looks at the hosts itself.
+func (m *LinkManager) lost(serverID string) {
+	m.mu.Lock()
+	reporter := m.reporter
+	m.mu.Unlock()
+	if serverID != "" && serverID == reporter {
+		m.Report("", nil)
+	}
+}
+
+// Reachable reports whether the control computer said that it reaches the daemon.
+func (m *LinkManager) Reachable(serverID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.reported[serverID].Online
 }
 
 // SetEventHandler registers fn to receive the push events linked hosts send this daemon (from the links' read goroutines), such as workspace.mirror.changed for the mirrors it subscribed to.
@@ -144,17 +214,21 @@ func (m *LinkManager) notify() {
 	}
 }
 
-// Sync reconciles running links with the saved hosts: it starts links for new or changed enabled hosts and stops links for removed or disabled ones.
+// Sync reconciles running links with the saved hosts: it starts the standing links that are missing and stops the links of removed, disabled and changed hosts.
 func (m *LinkManager) Sync() {
 	hosts, err := m.store.ListConnectedHosts()
 	if err != nil {
 		return
 	}
 	m.index.Store(buildHostIndex(hosts))
-	want := make(map[string]protocol.ConnectedHost, len(hosts))
+	m.mu.Lock()
+	standing := m.standing
+	m.mu.Unlock()
+	want, stay := make(map[string]protocol.ConnectedHost, len(hosts)), map[string]bool{}
 	for _, h := range hosts {
 		if !h.Disabled {
 			want[h.ID] = h
+			stay[h.ID] = standing == nil || standing(h)
 		}
 	}
 	m.mu.Lock()
@@ -166,6 +240,18 @@ func (m *LinkManager) Sync() {
 	for id, l := range m.links {
 		h, ok := want[id]
 		if !ok || linkConfigChanged(l.config(), h) {
+			stop = append(stop, l)
+			delete(m.links, id)
+			continue
+		}
+		l.mu.Lock()
+		if l.onDemand == stay[id] {
+			l.onDemand, l.used = !stay[id], time.Now()
+		}
+		// Nobody waits for a link that is not up and does not have to be.
+		gone := l.onDemand && l.cli == nil && l.status != LinkConnecting
+		l.mu.Unlock()
+		if gone {
 			stop = append(stop, l)
 			delete(m.links, id)
 		}
@@ -182,14 +268,9 @@ func (m *LinkManager) Sync() {
 	}
 	var start []*hostLink
 	for id, h := range want {
-		if _, ok := m.links[id]; ok {
-			continue
+		if m.links[id] == nil && stay[id] {
+			start = append(start, m.startLocked(h, false))
 		}
-		ctx, cancel := context.WithCancel(context.Background())
-		l := &hostLink{cfg: h, cancel: cancel, status: LinkConnecting, serverID: h.ServerID}
-		m.links[id] = l
-		start = append(start, l)
-		go m.run(ctx, l)
 	}
 	m.mu.Unlock()
 	for _, l := range stop {
@@ -198,6 +279,25 @@ func (m *LinkManager) Sync() {
 	if len(stop) > 0 || len(start) > 0 {
 		m.notify()
 	}
+}
+
+func (m *LinkManager) startLocked(h protocol.ConnectedHost, onDemand bool) *hostLink {
+	ctx, cancel := context.WithCancel(context.Background())
+	l := &hostLink{cfg: h, cancel: cancel, status: LinkConnecting, serverID: h.ServerID, onDemand: onDemand, used: time.Now(), settled: make(chan struct{})}
+	m.links[h.ID] = l
+	go m.run(ctx, l)
+	return l
+}
+
+// drop forgets a link that ended by itself.
+func (m *LinkManager) drop(l *hostLink) {
+	m.mu.Lock()
+	if id := l.config().ID; m.links[id] == l {
+		delete(m.links, id)
+	}
+	m.mu.Unlock()
+	l.stop()
+	m.notify()
 }
 
 func linkConfigChanged(a, b protocol.ConnectedHost) bool {
@@ -241,6 +341,9 @@ func (l *hostLink) set(status, errMsg string) {
 	l.status = status
 	l.err = errMsg
 	l.mu.Unlock()
+	if status != LinkConnecting {
+		l.once.Do(func() { close(l.settled) })
+	}
 }
 
 func (m *LinkManager) run(ctx context.Context, l *hostLink) {
@@ -257,7 +360,14 @@ func (m *LinkManager) run(ctx context.Context, l *hostLink) {
 		if err != nil {
 			attempt++
 			l.set(LinkOffline, err.Error())
+			if l.temporary() {
+				m.drop(l)
+				return
+			}
 			m.notify()
+			if attempt == linkLost {
+				m.lost(l.config().ServerID)
+			}
 			if !l.waitBackoff(ctx, attempt) {
 				return
 			}
@@ -285,12 +395,10 @@ func (m *LinkManager) run(ctx context.Context, l *hostLink) {
 		l.lastSeen = &now
 		l.latency = time.Since(start).Milliseconds()
 		l.mu.Unlock()
+		l.once.Do(func() { close(l.settled) })
 		m.notify()
-		select {
-		case <-ctx.Done():
-			_ = cli.Close()
+		if m.serve(ctx, l, disconnected) {
 			return
-		case <-disconnected:
 		}
 		l.mu.Lock()
 		if l.cli == cli {
@@ -300,9 +408,33 @@ func (m *LinkManager) run(ctx context.Context, l *hostLink) {
 		_ = cli.Close()
 		attempt++
 		l.set(LinkOffline, "connection lost")
+		if l.temporary() {
+			m.drop(l)
+			return
+		}
 		m.notify()
 		if !l.waitBackoff(ctx, attempt) {
 			return
+		}
+	}
+}
+
+// serve waits until the connection of l is lost, and reports true when the link has ended for good instead.
+func (m *LinkManager) serve(ctx context.Context, l *hostLink, disconnected <-chan struct{}) bool {
+	look := time.NewTicker(linkIdle / 5)
+	defer look.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			l.stop()
+			return true
+		case <-disconnected:
+			return false
+		case <-look.C:
+			if l.idle() {
+				m.drop(l)
+				return true
+			}
 		}
 	}
 }
@@ -406,7 +538,7 @@ func (m *LinkManager) checkIdentity(l *hostLink, info protocol.ServerInfoPayload
 	pinned := l.serverID
 	l.mu.Unlock()
 	if pinned != "" && pinned != info.ServerID {
-		return fmt.Sprintf("destination identity changed (pinned %s, got %s); update the host with replaceIdentity to accept it", pinned, info.ServerID)
+		return identityChanged(pinned, info.ServerID)
 	}
 	if pinned == "" {
 		// Pin onto the stored record, not the copy the link started with, so name edits made while dialing survive and a host removed meanwhile is not saved back.
@@ -444,6 +576,10 @@ func (m *LinkManager) checkIdentity(l *hostLink, info protocol.ServerInfoPayload
 	return ""
 }
 
+func identityChanged(pinned, got string) string {
+	return fmt.Sprintf("destination identity changed (pinned %s, got %s); update the host with replaceIdentity to accept it", pinned, cmp.Or(got, "none"))
+}
+
 func (m *LinkManager) storedHost(id string) (protocol.ConnectedHost, bool) {
 	hosts, err := m.store.ListConnectedHosts()
 	if err != nil {
@@ -469,7 +605,17 @@ func (m *LinkManager) Overlay(hosts []protocol.ConnectedHost) []protocol.Connect
 			continue
 		}
 		l := m.links[out[i].ID]
-		if l == nil {
+		// A link that is only opening says less than the control computer.
+		seen, known := m.reported[out[i].ServerID]
+		if l == nil && !known {
+			continue
+		}
+		if l == nil || known && l.opening() {
+			out[i].Status = LinkOffline
+			if seen.Online {
+				out[i].Status = LinkOnline
+			}
+			out[i].Version = cmp.Or(seen.Version, out[i].Version)
 			continue
 		}
 		l.mu.Lock()
@@ -557,13 +703,62 @@ func (m *LinkManager) answers(ctx context.Context, url, serverID string) bool {
 	return cli.ServerInfo().ServerID == serverID
 }
 
+func (l *hostLink) opening() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.onDemand && l.status == LinkConnecting
+}
+
 // IsLocal reports whether ref names the local daemon (empty, its serverId, or "local").
 func (m *LinkManager) IsLocal(ref string) bool {
 	ref = strings.TrimSpace(ref)
 	return ref == "" || ref == m.localServerID || strings.EqualFold(ref, "local")
 }
 
-// Client returns the live link client for a host reference.
+// Dial returns the client of the link to a host and opens one first when there is none.
+func (m *LinkManager) Dial(ctx context.Context, ref string) (*client.Client, protocol.ConnectedHost, error) {
+	cli, h, again, err := m.dial(ctx, ref)
+	if again {
+		// The link that was there closed at this moment, because nobody had used it.
+		cli, h, _, err = m.dial(ctx, ref)
+	}
+	return cli, h, err
+}
+
+func (m *LinkManager) dial(ctx context.Context, ref string) (cli *client.Client, h protocol.ConnectedHost, again bool, err error) {
+	h, ok := m.Resolve(ref)
+	if !ok {
+		return nil, h, false, fmt.Errorf("connected host %q not found", ref)
+	}
+	m.mu.Lock()
+	l, opened := m.links[h.ID], false
+	if l == nil && !h.Disabled && !m.closed {
+		l, opened = m.startLocked(h, true), true
+	}
+	m.mu.Unlock()
+	if l == nil {
+		cli, h, err = m.Client(ref)
+		return cli, h, false, err
+	}
+	l.mu.Lock()
+	l.used = time.Now()
+	wait := l.onDemand
+	l.mu.Unlock()
+	if opened {
+		m.notify()
+	}
+	if wait {
+		select {
+		case <-ctx.Done():
+			return nil, h, false, ctx.Err()
+		case <-l.settled:
+		}
+	}
+	cli, h, err = l.client(h)
+	return cli, h, err != nil && wait && !opened, err
+}
+
+// Client returns the client of the link to a host, if that is up.
 func (m *LinkManager) Client(ref string) (*client.Client, protocol.ConnectedHost, error) {
 	h, ok := m.Resolve(ref)
 	if !ok {
@@ -573,8 +768,15 @@ func (m *LinkManager) Client(ref string) (*client.Client, protocol.ConnectedHost
 	l := m.links[h.ID]
 	m.mu.Unlock()
 	if l == nil {
-		return nil, h, fmt.Errorf("%w: %s is disabled", ErrHostNotConnected, h.Name)
+		if h.Disabled {
+			return nil, h, fmt.Errorf("%w: %s is disabled", ErrHostNotConnected, h.Name)
+		}
+		return nil, h, fmt.Errorf("%w: %s", ErrHostNotConnected, h.Name)
 	}
+	return l.client(h)
+}
+
+func (l *hostLink) client(h protocol.ConnectedHost) (*client.Client, protocol.ConnectedHost, error) {
 	l.mu.Lock()
 	cli, reason := l.cli, l.err
 	l.mu.Unlock()
@@ -587,9 +789,9 @@ func (m *LinkManager) Client(ref string) (*client.Client, protocol.ConnectedHost
 	return cli, h, nil
 }
 
-// Call forwards one session RPC to a connected host over its persistent link.
+// Call forwards one session RPC to a connected host over its link, which it opens when there is none.
 func (m *LinkManager) Call(ctx context.Context, ref, msgType string, req, out any) error {
-	cli, _, err := m.Client(ref)
+	cli, _, err := m.Dial(ctx, ref)
 	if err != nil {
 		return err
 	}

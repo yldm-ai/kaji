@@ -570,13 +570,8 @@ func (w *world) objectHint(d *core.Drawing, width float32, hints AimHints) {
 	d.SetFillColor(core.RGB(0xffdc89)).FillText(text, (width-tw)/2, 83, font)
 }
 
-// AimHints are the localized action labels of the crosshair and the object view. The screen fills them because the scene has no locale.
-type AimHints struct {
-	Back, StandUp, LiveBoard, Sculpture, Artwork, Board, Seat, Department, Company, Closer string
-}
-
-// action names what pressing F does on an object of this kind, or "" when nothing is aimed at.
-func (h AimHints) action(kind, room string) string {
+// aimAction names what pressing F does on an object of this kind, or "" when nothing is aimed at.
+func aimAction(h AimHints, kind, room string) string {
 	switch {
 	case kind == "":
 		return ""
@@ -608,7 +603,7 @@ func (w *world) aimHint(d *core.Drawing, cam *scene3d.Camera, width, height floa
 	if w.elapsed >= w.nextAim {
 		w.nextAim = w.elapsed + .12
 		kind, room, _, _ := w.pickObject(cam.ScreenRay(x, y, width, height), f)
-		w.aimAction = f.Hints.action(kind, room)
+		w.aimAction = aimAction(f.Hints, kind, room)
 	}
 	d.SetFillColor(core.RGBA(0x122236, .6)).BeginPath().RoundRect(x-3, y-3, 6, 6, 3).Fill()
 	d.SetFillColor(core.RGB(0xffedc0)).BeginPath().RoundRect(x-2, y-2, 4, 4, 2).Fill()

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -27,7 +28,7 @@ func (s *Service) SwarmBase(ctx context.Context, cwd string) (SwarmBase, error) 
 	if err != nil {
 		return SwarmBase{}, errors.New("a swarm needs a git repository with at least one commit, since every worker gets its own worktree")
 	}
-	b := SwarmBase{HeadSHA: head, RemoteURL: s.RemoteURL(ctx, cwd)}
+	b := SwarmBase{HeadSHA: head, RemoteURL: gitremote.WithoutLogin(s.RemoteURL(ctx, cwd))}
 	b.Pushed = b.RemoteURL != "" && s.IsPushed(ctx, cwd, head)
 	if out, err := runGit(ctx, cwd, "status", "--porcelain", "--untracked-files=normal"); err == nil {
 		b.Dirty = strings.TrimSpace(out) != ""

@@ -84,9 +84,9 @@ func LandingNav(saved string) (NavSection, func(*AppState)) {
 	return nav, open
 }
 
-// defaultLanguage is the language preference of a client that has picked none: the system's on a phone, which has no wizard to ask in, and Simplified Chinese elsewhere.
+// defaultLanguage is the language preference of a client that has picked none: the system's on a phone and a tablet, which have no wizard to ask in, and Simplified Chinese elsewhere.
 func defaultLanguage(cx *core.Scope) string {
-	if cx.Env().Idiom() == core.IdiomPhone {
+	if idiom := cx.Env().Idiom(); idiom == core.IdiomPhone || idiom == core.IdiomTablet {
 		return ""
 	}
 	return "zh-Hans"
@@ -762,8 +762,10 @@ type HomeState struct {
 
 	// FocusDispatch, FocusList and FocusReply ask the dispatch bar, the list and the detail pane's reply box to take the keyboard focus; the view lowers them.
 	FocusDispatch *core.Signal[bool]
-	FocusList     *core.Signal[bool]
-	FocusReply    *core.Signal[bool]
+	// GitMissing is on while the computer of the chosen project has no git.
+	GitMissing *core.Signal[bool]
+	FocusList  *core.Signal[bool]
+	FocusReply *core.Signal[bool]
 	// DetailShown is whether the window is wide enough for the detail pane, whose reply box list.reply focuses; the view sets it.
 	DetailShown *core.Signal[bool]
 	// ReplyDrafts are what the reply box holds for each session.
@@ -793,6 +795,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		HostFilter:     core.NewPersisted(cx, "kaji.home.hostFilter", "", core.PersistOptions{}),
 		pinTasks:       core.NewPersisted(cx, "kaji.home.pinTasks", false, core.PersistOptions{}),
 		FocusDispatch:  core.NewSignal(cx, false),
+		GitMissing:     core.NewSignal(cx, false),
 		FocusList:      core.NewSignal(cx, false),
 		FocusReply:     core.NewSignal(cx, false),
 		DetailShown:    core.NewSignal(cx, false),

@@ -34,8 +34,8 @@ func start(t *testing.T, w, h core.Points, extra ...nsgotest.Option) (*nsgotest.
 // openDemo opens the demo workspace with a change in its files, and returns its folder.
 func openDemo(t *testing.T, app *nsgotest.App, d *server.Daemon) string {
 	t.Helper()
-	app.WaitFor("id:sidebar-empty-demo", 5*time.Second)
-	app.Press("id:sidebar-empty-demo")
+	app.WaitFor("id:welcome-start-demo", 5*time.Second)
+	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 10*time.Second)
 	cwd := fixture.DemoWorkspaceCwd(t, d)
@@ -63,10 +63,22 @@ func Workbench(t *testing.T) {
 	app, d, st := start(t, 1440, 900)
 	app.Settle()
 	app.Screenshot("workbench/01-empty")
+	app.Find("id:workbench-navigation >> id:nav-projects")
+	app.Find("id:welcome-import-session")
+	if app.Exists("id:sidebar-empty-new") || app.Exists("id:sidebar-empty-demo") {
+		t.Fatal("the sidebar repeats the start actions")
+	}
 	openDemo(t, app, d)
 	app.Settle()
 	chatInTheMiddle(t, app, st, "desktop-explorer-panel")
 	app.Screenshot("workbench/02-conversation")
+	if app.Exists("id:right-tool-stripe") {
+		t.Fatal("the separate tool rail takes space from the conversation")
+	}
+	app.Press("id:right-explorer >> id:explorer-tab-ports")
+	app.WaitFor("id:explorer-ports-panel", 5*time.Second)
+	app.Press("id:right-explorer >> id:explorer-tab-files")
+	app.WaitFor("id:explorer-file-main.go", 5*time.Second)
 	if g := fixture.ReadState(app, st.Shell.GroupingNow); g != state.SidebarGroupProject {
 		t.Fatalf("the sidebar groups by %q", g)
 	}
@@ -160,9 +172,30 @@ func Workbench(t *testing.T) {
 // HasNoWorld opens every section: none shows a piece of Studio's world, and the office is not one of them.
 func HasNoWorld(t *testing.T) {
 	app, _, st := start(t, 1280, 820)
+	toggleTools := func() {
+		for _, tool := range []string{string(state.NavProjects), string(state.NavFleet), string(state.NavAutomations), string(state.NavStudio), state.ToolImportSession} {
+			st.Shell.ToggleTool(tool)
+		}
+	}
+	app.Post(toggleTools)
+	app.Settle()
+	for _, id := range []string{"nav-projects", "nav-fleet", "nav-automations", "nav-studio", "welcome-import-session"} {
+		if app.Exists("id:" + id) {
+			t.Errorf("hidden tool %s is visible", id)
+		}
+	}
+	app.Post(toggleTools)
+	app.WaitFor("id:welcome-import-session", 3*time.Second)
+	app.WaitFor("id:nav-studio", 3*time.Second)
 	world := []string{"id:campus-journal", "id:campus-desk", "id:campus-ribbon", "id:campus-explore", "id:atelier-belt", "id:journal-guide-art", "id:sky-compass", "id:studio-surface", "id:observatory-telescope", "id:relay-chart", "id:settings-constellation"}
 	for _, nav := range []state.NavSection{state.NavHome, state.NavProjects, state.NavFleet, state.NavBotHub, state.NavAutomations, state.NavSettings, state.NavStudio} {
-		app.Post(func() { st.ActiveNav.Set(nav) })
+		switch nav {
+		case state.NavProjects, state.NavFleet, state.NavAutomations:
+			app.Press("id:workbench-navigation >> id:nav-" + string(nav))
+			fixture.WaitState(t, app, 3*time.Second, func() bool { return st.ActiveNav.GetUntracked() == nav })
+		default:
+			app.Post(func() { st.ActiveNav.Set(nav) })
+		}
 		app.Settle()
 		if nav != state.NavStudio && nav != state.NavHome {
 			app.Screenshot("workbench/page-" + string(nav))
@@ -249,6 +282,13 @@ func NarrowWindow(t *testing.T) {
 	if !app.Exists("id:ade-console") || !app.Exists("id:primary-pane-host") {
 		t.Fatal("the conversation is gone from a narrow window")
 	}
+	config, mic := app.Find("id:composer-config-face").WindowFrame(), app.Find("id:composer-mic").WindowFrame()
+	if config.Size.Width <= 0 || mic.Size.Width <= 0 || config.Origin.X+config.Size.Width > mic.Origin.X+1 {
+		t.Fatalf("composer controls at minimum width: config %+v, microphone %+v", config, mic)
+	}
+	app.Type("id:session-composer", "Describe main.go")
+	app.Key("enter")
+	app.WaitFor("text:Received prompt: Describe main.go", 15*time.Second)
 	app.Resize(1440, 900)
 	app.Settle()
 	chatInTheMiddle(t, app, st, "workbench-tools")

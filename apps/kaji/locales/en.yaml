@@ -67,6 +67,12 @@ sidebarToggle:
   message: Toggle sidebar
 explorerToggle:
   message: Toggle explorer
+gitMissingHere:
+  message: "Git is not installed on this computer."
+gitMissingOn:
+  message: "Git is not installed on {computer}."
+gitInstall:
+  message: "Install Git"
 hostLocal:
   message: Local
 hostConnected:
@@ -437,6 +443,8 @@ sessionTurnStalledTools:
 sessionTurnRepeated:
   message: "Stuck repeating the same call — turn stopped"
   description: Error shown when a running turn was stopped because it made one tool call over and over.
+sessionTurnThoughtInCircles:
+  message: "The model kept repeating itself while thinking — turn stopped"
 sessionTurnRepeatedCall:
   message: "{tool} ran {calls} times in a row with the same input and result"
   description: Names the tool call a stopped turn kept repeating.
@@ -985,6 +993,12 @@ terminalImported:
   message: "Imported the look of {app}"
 terminalImportFailed:
   message: "Could not import from {app}: {error}"
+settingsTools:
+  message: "Tools to show"
+settingsToolsAll:
+  message: "All"
+settingsToolsHidden:
+  message: "{count} hidden"
 settingsAddresses:
   message: "Other addresses for pairing"
 settingsShowWorkspaceTabs:
@@ -1000,9 +1014,9 @@ settingsEnterToSendDetail:
 settingsEnterToSendOffDetail:
   message: "Return starts a new line; {key} sends"
 settingsLaunchAtLogin:
-  message: "Start Kaji when you log in"
+  message: "Start when you log in"
 settingsLaunchAtLoginRefused:
-  message: "Your system keeps this off. Turn Kaji on in the system's login items."
+  message: "Your system keeps this off. Turn the app on in the system's login items."
 settingsPrivacy:
   message: "Privacy"
 settingsCrashReports:
@@ -1121,6 +1135,10 @@ folderRepositoryBehind:
   message: "{count, plural, one {# commit to pull} other {# commits to pull}}"
 folderRepositoryGone:
   message: "This folder no longer has the repository {name}."
+gitNoRepository:
+  message: "This folder has no Git repository."
+gitStartRepository:
+  message: "Create Repository"
 folderRepositoriesAll:
   message: "All repositories"
 folderRepositoryLimits:
@@ -1216,7 +1234,7 @@ settingsUpdatesTitle:
 settingsCheckUpdates:
   message: Check for updates
 settingsUpToDate:
-  message: "Running Kaji {version}"
+  message: "Running {name} {version}"
 usageTitle:
   message: Usage & Quotas
 usageSubtitle:
@@ -1504,9 +1522,9 @@ editorReplace:
 editorReplaceAll:
   message: Replace All
 trayShowWindow:
-  message: Show Kaji
+  message: "Show {name}"
 trayQuit:
-  message: Quit Kaji
+  message: "Quit {name}"
 profilePickerLabel:
   message: Profile
 questionSubmit:
@@ -2716,6 +2734,8 @@ boardCardAttach:
   message: Attach files
 boardCardStart:
   message: Start
+boardCardStartAgain:
+  message: Start again
 boardCardOpenChat:
   message: Open chat
 boardCardSendBack:
@@ -2768,6 +2788,9 @@ boardPause:
 boardPausedUntil:
   message: "paused until {time}"
   description: "Beside the auto-run switch while the board is in such hours; time is when they end."
+boardStopped:
+  message: "stopped after two failures"
+  description: "Beside the auto-run switch once the last cards failed one after the other, until the user starts one or sets auto-run again."
 boardArchiveOnAccept:
   message: Archive the workspace when a card is accepted
 boardGithubProject:
@@ -2903,6 +2926,8 @@ browserDesignHint:
   message: Click any element in the page to capture its selector, HTML, and computed CSS for your session.
 browserDesignCaptureSample:
   message: Pick active element
+browserDesignNothing:
+  message: "No element could be picked. Click one in the page."
 browserDesignInstruction:
   message: Describe the visual tweak you want…
 browserDesignSend:
@@ -3427,6 +3452,8 @@ notifyTitleSessionError:
   message: Session needs attention
 notifyTitleSessionFinished:
   message: Session finished
+notifyTitleSnoozeOver:
+  message: Back from snooze
 notifySessionFinishedDetail:
   message: When a session completes a turn
 notifyTitleTerminalNeedsInput:
@@ -4309,6 +4336,12 @@ editorRevealInFiles:
   message: Reveal in files
 editorBinaryFile:
   message: This file is binary and cannot be shown.
+editorLargeFile:
+  message: This text is too large to edit.
+editorShowAnyway:
+  message: Show anyway
+editorFileTooLarge:
+  message: This text is too large to show.
 editorTableEmpty:
   message: This file is empty.
 mediaUnavailable:
@@ -4420,6 +4453,14 @@ settingsWorktreeFolder:
   message: Folder for new worktrees
 settingsWorktreeFolderDefault:
   message: Beside the repository
+settingsBranchPrefix:
+  message: Prefix of new branches
+settingsBaseBranch:
+  message: Base branch
+settingsBaseBranchDefault:
+  message: The default branch of each repository
+settingsPushAfterCommit:
+  message: Push after each commit
 settingsCleanupTitle:
   message: Workspace cleanup
 settingsCleanupMerged:
@@ -4498,6 +4539,10 @@ schedulesTargetNewSession:
   message: "New session each run"
 schedulesTargetExistingSession:
   message: "Existing session (heartbeat)"
+schedulesTargetBot:
+  message: "Bot"
+schedulesBotRequired:
+  message: "Choose a bot"
 schedulesSession:
   message: "Session"
 schedulesSessionRequired:
@@ -5158,6 +5203,10 @@ pluginsReload:
   message: "Reload"
 pluginsReloaded:
   message: "Plugin reloaded"
+pluginsChatTitle:
+  message: "Chats"
+pluginsChat:
+  message: "It can bring messages from {service} to your bots. No chat gets an answer until you allow it."
 pluginsInstalledToast:
   message: "Plugin installed"
 pluginsLogs:
@@ -5244,6 +5293,9 @@ browserProfileOf:
 browserProfileDefault:
   message: "Default"
   description: "Name of the browser profile every page uses unless another is chosen."
+browserProfileThrough:
+  message: "Through {name}"
+  description: "A browser profile whose pages load through the computer {name}, from its network."
 browserProfileNew:
   message: "New profile"
 browserProfileRename:
@@ -5828,6 +5880,30 @@ goalTurnRowOf:
   message: "Goal turn {turn}/{max}"
 goalAchieved:
   message: "Goal achieved · {count, plural, one {# turn} other {# turns}} · {duration}"
+goalSet:
+  message: "Set a goal…"
+  description: "Send menu and phone: opens the dialog that gives the session a goal it keeps working toward."
+goalChange:
+  message: "Change goal…"
+goalObjective:
+  message: "Work until"
+  description: "Field of the goal dialog: the condition the session works toward, turn after turn."
+goalObjectiveExample:
+  message: "The tests pass and the linter is clean"
+  description: "Example of a condition in an empty field."
+goalMaxTurns:
+  message: "Stop after turns"
+goalMaxTokens:
+  message: "Stop after tokens"
+goalNoLimit:
+  message: "No limit"
+goalNoLimitHint:
+  message: "Empty means no limit"
+goalStart:
+  message: "Start"
+goalSaveAndResume:
+  message: "Save and resume"
+  description: "Button of the goal dialog for a goal that stopped at its limit."
 goalNeedsSession:
   message: Select a session to give it a goal
 goalNoAttachments:
@@ -5870,8 +5946,6 @@ schedulesUntil:
 homeStartInPlace:
   message: "Start without a worktree"
   description: "Beside Try again when the worktree of a new task could not be made: the task then works in the folder of the project itself."
-goalCommandUsage:
-  message: "/goal <objective> sets a goal; /goal pause, resume or clear controls it"
 usageDurationDaysHours:
   message: "{days}d {hours}h"
 usageDurationHoursMinutes:
@@ -5895,7 +5969,7 @@ shellFolderCreated:
 shellClonedInto:
   message: "Cloned into {path}"
 shellAboutKaji:
-  message: "About Kaji"
+  message: "About {name}"
 shellAddProject:
   message: "Add project"
 shellAddSelected:
@@ -6121,7 +6195,7 @@ shellOnboardReviewDraft:
 shellOnboardDefaultAgent:
   message: "Default agent"
 shellOnboardWelcome:
-  message: "Welcome to Kaji"
+  message: "Welcome to {name}"
 shellOpen:
   message: "Open"
 shellOpenInNewWindow:
@@ -6529,6 +6603,18 @@ botsFeishuNeeds:
   message: "In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection. For files it also needs im:message:readonly and im:resource."
 botsDingtalkNeeds:
   message: "In its developer console the app needs a robot in Stream mode, and a published version."
+botsPluginPick:
+  message: "Choose a plugin"
+botsPluginNone:
+  message: "No installed plugin connects a chat service."
+botsPluginHint:
+  message: "Answers in the chats of {name} that you allow"
+botsPluginGone:
+  message: "The plugin {name} is not installed any more."
+botsPluginOff:
+  message: "The plugin {name} is switched off."
+botsPluginNoChats:
+  message: "The plugin {name} brings no chat messages."
 botsChatTaken:
   message: "Another program already receives the messages of this bot."
 botsAccessPrincipalPlaceholder:
@@ -6709,6 +6795,11 @@ rewindGitCheckpoint:
   message: "Git checkpoint: {ref}"
 browserWebViewUnavailable:
   message: Built-in WebView is unavailable on this target
+browserFileElsewhere:
+  message: "This file is in none of the open workspaces."
+browserOpenFile:
+  message: "Open in Browser"
+  description: "Opens an HTML file of the workspace in the browser pane of the app."
 browserForwardDenied:
   message: "This device may not open pages that run on {host}. To allow it, pair it again there with {role} access."
 browserForwardFailed:
@@ -6926,6 +7017,8 @@ labelsDelete:
   message: Delete label
 schedulesNamePlaceholder:
   message: Daily security review
+schedulesPromptPayload:
+  message: "{body} is the request body, {field} one of its fields"
 schedulesPromptPlaceholder:
   message: Run tests and report regressions
 botsGroupMemoryPlaceholder:
@@ -7111,6 +7204,16 @@ settingsSessionComputerUse:
   message: "Let sessions control this computer"
 settingsSessionComputerUseDetail:
   message: "Sessions and bots can see the screen and use the mouse and keyboard; a dot at the top of the screen shows while one does"
+settingsComputerUseAsks:
+  message: "Ask before a session uses an app"
+computerAppUse:
+  message: "Use {app} on this computer"
+computerAppAllowSession:
+  message: "Allow in this session"
+computerAppAllowed:
+  message: "Allowed in this session"
+computerAppAlwaysScope:
+  message: "No session will ask again before it uses {app} on this computer. Settings lists the allowed apps."
 settingsRemoteDesktopScreen:
   message: "Screen recording"
 settingsRemoteDesktopInput:
@@ -7249,6 +7352,18 @@ ruleProposalTitle:
   message: "Rule for later sessions in this project?"
 ruleProposalDecline:
   message: "Not needed"
+skillProposalTitle:
+  message: "Skill for later sessions?"
+skillProposalReview:
+  message: "Review"
+skillProposalName:
+  message: "Name"
+skillProposalWhen:
+  message: "When to use it"
+skillProposalInstructions:
+  message: "Instructions"
+skillsFromSession:
+  message: "From a session"
 taskRuleReview:
   message: "Review as rule"
 taskRuleBasis:

@@ -65,6 +65,7 @@ func TestNotificationPreferencesShouldDeliver(t *testing.T) {
 		{NotificationKind{Kind: "session", Reason: AttentionPermission}, true},
 		{NotificationKind{Kind: "session", Reason: AttentionError}, true},
 		{NotificationKind{Kind: "session", Reason: AttentionFinished}, false},
+		{NotificationKind{Kind: "session", Reason: AttentionBack}, true},
 		{NotificationKind{Kind: "terminal", Reason: TerminalAttentionNeedsInput}, true},
 		{NotificationKind{Kind: "terminal", Reason: TerminalAttentionFinished}, false},
 		{NotificationKind{Kind: "plugin", PluginID: "x"}, true},

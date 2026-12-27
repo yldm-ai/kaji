@@ -399,3 +399,64 @@ func FurtherRepositories(t *testing.T) {
 	app.WaitFor("id:btn-branch-switcher >> text:main", 10*time.Second)
 	app.WaitFor("id:pane-git >> id:git-commit-graph >> text:Change prices.go", 10*time.Second)
 }
+
+// StartRepository makes a repository of a plain folder from the Git pane on the desktop, and of another one on a phone.
+func StartRepository(t *testing.T) {
+	d := fixture.StartTestDaemon(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	cl := fixture.DialTestDaemon(t, d)
+	open := func(title string) string {
+		t.Helper()
+		folder, err := os.MkdirTemp("/tmp", "notes-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(folder) })
+		if err := os.WriteFile(filepath.Join(folder, "menu.md"), []byte("# Menu\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
+			Cwd: folder, Title: title,
+			InitialSession: &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: title},
+			InitialPrompt:  "Summarize this workspace",
+		})
+		if err != nil || res.Session == nil {
+			t.Fatalf("create workspace: %v", err)
+		}
+		if _, err := cl.WaitForFinish(ctx, res.Session.ID, 20000); err != nil {
+			t.Fatal(err)
+		}
+		return res.Workspace.ID
+	}
+	first, second := open("Write the menu"), open("Print the menu")
+
+	app := startOn(t, d, core.Size{Width: 1280, Height: 860}, core.IdiomDesktop)
+	app.WaitFor("id:ws-row-"+first, 20*time.Second)
+	app.Press("id:ws-row-" + first)
+	fixture.ShowDocument(app, "git")
+	app.WaitFor("id:pane-git >> id:git-start-repository", 10*time.Second)
+	app.Settle()
+	app.Screenshot("start-repository/desktop")
+	app.Press("id:git-start-repository")
+	app.WaitFor("id:pane-git >> id:git-commit-graph", 10*time.Second)
+	fixture.ShowDocument(app, "diff")
+	app.WaitFor("id:diff-file-menu.md", 10*time.Second)
+
+	phone := startOn(t, d, core.Size{Width: 390, Height: 844}, core.IdiomPhone)
+	phone.WaitFor("id:tab-bar", 8*time.Second)
+	fixture.PressMobileTab(phone, "tab-spaces")
+	fixture.RevealRow(phone, second)
+	phone.Press("id:ws-row-" + second)
+	phone.WaitFor("id:thread-contact", 5*time.Second)
+	phone.Press("id:thread-contact")
+	phone.WaitFor("id:contact-pane-diff", 5*time.Second)
+	phone.ScrollIntoView("id:contact-pane-diff")
+	phone.Press("id:contact-pane-diff")
+	phone.WaitFor("id:pane-diff >> id:git-start-repository", 10*time.Second)
+	phone.Settle()
+	phone.Screenshot("start-repository/phone")
+	phone.Press("id:git-start-repository")
+	phone.WaitForGone("id:git-start-repository", 10*time.Second)
+	phone.WaitFor("text:/menu.md/", 10*time.Second)
+}

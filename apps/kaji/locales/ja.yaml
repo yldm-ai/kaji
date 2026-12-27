@@ -60,6 +60,12 @@ sidebarToggle:
   message: サイドバー切替
 explorerToggle:
   message: エクスプローラー切替
+gitMissingHere:
+  message: "このコンピューターには Git がインストールされていません。"
+gitMissingOn:
+  message: "{computer} には Git がインストールされていません。"
+gitInstall:
+  message: "Git をインストール"
 hostLocal:
   message: ローカル
 hostConnected:
@@ -424,6 +430,8 @@ sessionTurnStalledTools:
   message: "実行中だったツール：{tools}"
 sessionTurnRepeated:
   message: "同じ呼び出しを繰り返していたため、このターンを停止しました"
+sessionTurnThoughtInCircles:
+  message: "モデルが思考中に同じ内容を繰り返していたため、このターンを停止しました"
 sessionTurnRepeatedCall:
   message: "{tool} が同じ入力と結果で {calls} 回続けて実行されました"
 turnRetrySeconds:
@@ -948,6 +956,12 @@ terminalImported:
   message: "{app} の見た目を読み込みました"
 terminalImportFailed:
   message: "{app} から読み込めませんでした: {error}"
+settingsTools:
+  message: "表示するツール"
+settingsToolsAll:
+  message: "すべて"
+settingsToolsHidden:
+  message: "{count} 件を非表示"
 settingsAddresses:
   message: "ペアリング用のほかのアドレス"
 settingsShowWorkspaceTabs:
@@ -963,9 +977,9 @@ settingsEnterToSendDetail:
 settingsEnterToSendOffDetail:
   message: "Return で改行、{key} で送信します"
 settingsLaunchAtLogin:
-  message: "ログイン時に Kaji を起動"
+  message: "ログイン時に起動"
 settingsLaunchAtLoginRefused:
-  message: "システムがオフのままにしています。システムのログイン項目で Kaji をオンにしてください。"
+  message: "システムがオフのままにしています。システムのログイン項目でアプリをオンにしてください。"
 settingsPrivacy:
   message: "プライバシー"
 settingsCrashReports:
@@ -1084,6 +1098,10 @@ folderRepositoryBehind:
   message: "{count, plural, other {未プルのコミット # 件}}"
 folderRepositoryGone:
   message: "リポジトリ {name} はこのフォルダーにありません。"
+gitNoRepository:
+  message: "このフォルダーには Git リポジトリがありません。"
+gitStartRepository:
+  message: "リポジトリを作成"
 folderRepositoriesAll:
   message: "すべてのリポジトリ"
 folderRepositoryLimits:
@@ -1179,7 +1197,7 @@ settingsUpdatesTitle:
 settingsCheckUpdates:
   message: アップデートを確認
 settingsUpToDate:
-  message: "Kaji {version} を実行中"
+  message: "{name} {version} を実行中"
 usageTitle:
   message: 使用量とクォータ
 usageSubtitle:
@@ -1467,9 +1485,9 @@ editorReplace:
 editorReplaceAll:
   message: すべて置換
 trayShowWindow:
-  message: Kaji を表示
+  message: "{name} を表示"
 trayQuit:
-  message: Kaji を終了
+  message: "{name} を終了"
 profilePickerLabel:
   message: プロファイル
 questionSubmit:
@@ -2675,6 +2693,8 @@ boardCardAttach:
   message: ファイルを添付
 boardCardStart:
   message: 開始
+boardCardStartAgain:
+  message: もう一度開始
 boardCardOpenChat:
   message: チャットを開く
 boardCardSendBack:
@@ -2725,6 +2745,8 @@ boardPause:
   message: "自動で開始しない時間帯"
 boardPausedUntil:
   message: "{time} まで停止中"
+boardStopped:
+  message: "2 件続けて失敗したため停止中"
 boardArchiveOnAccept:
   message: カードの承認時にワークスペースをアーカイブ
 boardGithubProject:
@@ -2845,6 +2867,8 @@ browserDesignHint:
   message: ページ上の任意の要素をクリックするとセレクタ・HTML・CSSを取得してセッションに送れます。
 browserDesignCaptureSample:
   message: 要素を取得
+browserDesignNothing:
+  message: "要素を選択できませんでした。ページ内の要素をクリックしてください。"
 browserDesignInstruction:
   message: 修正したいUIの詳細を入力…
 browserDesignSend:
@@ -3341,6 +3365,8 @@ notifyTitleSessionError:
   message: セッションの対応が必要
 notifyTitleSessionFinished:
   message: セッションが完了
+notifyTitleSnoozeOver:
+  message: スヌーズが終了
 notifySessionFinishedDetail:
   message: セッションがターンを完了したとき
 notifyTitleTerminalNeedsInput:
@@ -4209,6 +4235,12 @@ editorRevealInFiles:
   message: ファイルで表示
 editorBinaryFile:
   message: バイナリファイルのため表示できません。
+editorLargeFile:
+  message: このテキストは大きすぎるため編集できません。
+editorShowAnyway:
+  message: それでも表示
+editorFileTooLarge:
+  message: このテキストは大きすぎるため表示できません。
 editorTableEmpty:
   message: このファイルは空です。
 mediaUnavailable:
@@ -4317,6 +4349,14 @@ settingsWorktreeFolder:
   message: 新しいワークツリーの保存先
 settingsWorktreeFolderDefault:
   message: リポジトリの隣
+settingsBranchPrefix:
+  message: 新しいブランチの接頭辞
+settingsBaseBranch:
+  message: ベースブランチ
+settingsBaseBranchDefault:
+  message: 各リポジトリのデフォルトブランチ
+settingsPushAfterCommit:
+  message: コミットのたびにプッシュ
 settingsCleanupTitle:
   message: ワークスペースのクリーンアップ
 settingsCleanupMerged:
@@ -4395,6 +4435,10 @@ schedulesTargetNewSession:
   message: "毎回新しいセッション"
 schedulesTargetExistingSession:
   message: "既存のセッション（ハートビート）"
+schedulesTargetBot:
+  message: "ボット"
+schedulesBotRequired:
+  message: "ボットを選んでください"
 schedulesSession:
   message: "セッション"
 schedulesSessionRequired:
@@ -5055,6 +5099,10 @@ pluginsReload:
   message: "再読み込み"
 pluginsReloaded:
   message: "プラグインを再読み込みしました"
+pluginsChatTitle:
+  message: "チャット"
+pluginsChat:
+  message: "{service} のメッセージをボットに届けられます。許可するまで、どのチャットにも答えません。"
 pluginsInstalledToast:
   message: "プラグインをインストールしました"
 pluginsLogs:
@@ -5129,6 +5177,8 @@ browserProfileOf:
   message: "ブラウザのプロファイル: {name}"
 browserProfileDefault:
   message: "デフォルト"
+browserProfileThrough:
+  message: "{name} 経由"
 browserProfileNew:
   message: "新しいプロファイル"
 browserProfileRename:
@@ -5705,6 +5755,26 @@ goalTurnRowOf:
   message: "ゴールのターン {turn}/{max}"
 goalAchieved:
   message: "ゴール達成 · {count, plural, other {# ターン}} · {duration}"
+goalSet:
+  message: "ゴールを設定…"
+goalChange:
+  message: "ゴールを変更…"
+goalObjective:
+  message: "達成するまで続ける条件"
+goalObjectiveExample:
+  message: "テストが通り、リンターの警告がない"
+goalMaxTurns:
+  message: "停止するターン数"
+goalMaxTokens:
+  message: "停止するトークン数"
+goalNoLimit:
+  message: "制限なし"
+goalNoLimitHint:
+  message: "空欄は制限なし"
+goalStart:
+  message: "開始"
+goalSaveAndResume:
+  message: "保存して再開"
 goalNeedsSession:
   message: ゴールを設定するセッションを選択してください
 goalNoAttachments:
@@ -5737,8 +5807,6 @@ schedulesUntil:
   message: "終了条件"
 homeStartInPlace:
   message: "ワークツリーなしで開始"
-goalCommandUsage:
-  message: "/goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します"
 usageDurationDaysHours:
   message: "{days}日{hours}時間"
 usageDurationHoursMinutes:
@@ -5762,7 +5830,7 @@ shellFolderCreated:
 shellClonedInto:
   message: "{path} にクローンしました"
 shellAboutKaji:
-  message: "Kaji について"
+  message: "{name} について"
 shellAddProject:
   message: "プロジェクトを追加"
 shellAddSelected:
@@ -5976,7 +6044,7 @@ shellOnboardReviewDraft:
 shellOnboardDefaultAgent:
   message: "既定のエージェント"
 shellOnboardWelcome:
-  message: "Kaji へようこそ"
+  message: "{name} へようこそ"
 shellOpen:
   message: "開く"
 shellOpenInNewWindow:
@@ -6380,6 +6448,18 @@ botsFeishuNeeds:
   message: "開発者コンソールでアプリに必要なもの：ボット、公開済みのバージョン、権限 im:message.p2p_msg:readonly・im:message.group_at_msg:readonly・im:message:send_as_bot、長時間接続で受け取るイベント im.message.receive_v1。ファイルには im:message:readonly と im:resource も必要です。"
 botsDingtalkNeeds:
   message: "開発者コンソールでアプリに必要なもの：Stream モードのロボットと公開済みのバージョン。"
+botsPluginPick:
+  message: "プラグインを選択"
+botsPluginNone:
+  message: "チャットサービスに接続するプラグインはインストールされていません。"
+botsPluginHint:
+  message: "{name} のチャットのうち、許可したものに答えます"
+botsPluginGone:
+  message: "プラグイン {name} はもうインストールされていません。"
+botsPluginOff:
+  message: "プラグイン {name} はオフです。"
+botsPluginNoChats:
+  message: "プラグイン {name} はチャットのメッセージを届けません。"
 botsChatTaken:
   message: "別のプログラムがこのボットのメッセージを受信しています。"
 botsAccessPrincipalPlaceholder:
@@ -6558,6 +6638,11 @@ rewindGitCheckpoint:
   message: "Git チェックポイント: {ref}"
 browserWebViewUnavailable:
   message: このターゲットでは内蔵 WebView を利用できません
+browserFileElsewhere:
+  message: "このファイルは、開いているどのワークスペースにもありません。"
+browserOpenFile:
+  message: "ブラウザーで開く"
+  description: "Opens an HTML file of the workspace in the browser pane of the app."
 browserForwardDenied:
   message: "このデバイスには {host} で動くページを開く権限がありません。許可するには、{host} で{role}の権限を選んでペアリングし直してください。"
 browserForwardFailed:
@@ -6770,6 +6855,8 @@ labelsDelete:
   message: ラベルを削除
 schedulesNamePlaceholder:
   message: 毎日のセキュリティレビュー
+schedulesPromptPayload:
+  message: "{body} はリクエスト本文、{field} はその中の項目です"
 schedulesPromptPlaceholder:
   message: テストを実行して回帰を報告する
 botsGroupMemoryPlaceholder:
@@ -6954,6 +7041,16 @@ settingsSessionComputerUse:
   message: "セッションにこのコンピュータの操作を許可"
 settingsSessionComputerUseDetail:
   message: "セッションとボットが画面を見てマウスとキーボードを操作できます。操作中は画面上部にドットが表示されます"
+settingsComputerUseAsks:
+  message: "セッションがアプリを使う前に確認"
+computerAppUse:
+  message: "このコンピュータで {app} を使う"
+computerAppAllowSession:
+  message: "このセッションで許可"
+computerAppAllowed:
+  message: "このセッションで許可しました"
+computerAppAlwaysScope:
+  message: "今後どのセッションも、このコンピュータで {app} を使う前に確認しません。許可したアプリは設定に表示されます。"
 settingsRemoteDesktopScreen:
   message: "画面収録"
 settingsRemoteDesktopInput:
@@ -7092,6 +7189,18 @@ ruleProposalTitle:
   message: "このプロジェクトの今後のセッション用のルールにしますか？"
 ruleProposalDecline:
   message: "不要"
+skillProposalTitle:
+  message: "今後のセッション用のスキルにしますか？"
+skillProposalReview:
+  message: "確認"
+skillProposalName:
+  message: "名前"
+skillProposalWhen:
+  message: "使う場面"
+skillProposalInstructions:
+  message: "手順"
+skillsFromSession:
+  message: "セッションから"
 taskRuleReview:
   message: "ルールとして確認"
 taskRuleBasis:

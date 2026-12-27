@@ -36,7 +36,7 @@ func (d *Daemon) folderWorktreeSources(ctx context.Context, folder string, req p
 // createFolderWorktrees makes a folder with a worktree of each of the repositories repos of folder, all on one branch, and a copy of what lies beside them. A repository without the base branch of the request starts from its own default branch. When one cannot be made, the others and their new branches go again.
 func (d *Daemon) createFolderWorktrees(ctx context.Context, folder string, repos []string, req protocol.CreateWorkspaceRequest) (dir, branch string, err error) {
 	if branch = strings.TrimSpace(req.BranchName); branch == "" {
-		branch = git.AutoBranchName(nonEmptyStr(req.Title, req.InitialPrompt))
+		branch = d.git.AutoBranchName(nonEmptyStr(req.Title, req.InitialPrompt))
 	}
 	slug := strings.TrimSpace(req.WorktreeSlug)
 	if slug == "" {
@@ -105,12 +105,12 @@ func (d *Daemon) createFolderWorktrees(ctx context.Context, folder string, repos
 	return dir, branch, nil
 }
 
-// folderBaseBranch is the branch a worktree of repo starts from: base when repo has it, else its default branch.
+// folderBaseBranch is the branch a worktree of repo starts from: base when repo has it, else the branch new work starts from there.
 func (d *Daemon) folderBaseBranch(ctx context.Context, repo, base string) string {
 	if base != "" && d.git.HasBranch(ctx, repo, base) {
 		return base
 	}
-	return d.git.DefaultBranch(ctx, repo)
+	return d.git.BaseBranch(ctx, repo)
 }
 
 // usesFolder reports whether a workspace at cwd keeps the folder of ws from being deleted. A repository in a folder of worktrees can be a workspace of its own.

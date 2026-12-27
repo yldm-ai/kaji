@@ -50,12 +50,12 @@ func daemonIn(t *testing.T, home string) *server.Daemon {
 	return d
 }
 
-// startOwnApp starts the app as a user does, without telling it where a daemon is.
-func startOwnApp(t *testing.T) (*nsgotest.App, *state.AppState) {
+// startOwnApp starts the app as a user does, without telling it where a daemon is. With listen it wants a daemon of its own there and adopts none that runs, not even one that serves the usual port of the computer.
+func startOwnApp(t *testing.T, listen string) (*nsgotest.App, *state.AppState) {
 	t.Helper()
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		st = state.NewAppState(cx, state.BootOptions{AutoStartLocal: true, SkipFirstRun: true})
+		st = state.NewAppState(cx, state.BootOptions{AutoStartLocal: true, LocalListenAddr: listen, SkipFirstRun: true})
 		return shell.Root{App: st}
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	return app, st
@@ -134,7 +134,7 @@ func ServiceDaemonFound(t *testing.T) {
 	cl := fixture.DialTestDaemon(t, d)
 	before := startWork(t, cl, "Release notes", "Say hello")
 
-	app, st := startOwnApp(t)
+	app, st := startOwnApp(t, "")
 	fixture.WaitState(t, app, 30*time.Second, func() bool { return st.ServerInfo.Get().ServerID == d.ServerID() })
 	fixture.RevealRow(app, before.Workspace.ID)
 	watchSwarm(t, app, st, cl, "daemon-home/01-service-swarm")
@@ -153,7 +153,7 @@ func DaemonHomeSwitch(t *testing.T) {
 	mine := startWork(t, fixture.DialTestDaemon(t, studio), "Rehearsal", "Say hello")
 	theirs := startWork(t, hostClient, "Release notes", "Say hello")
 
-	app, st := startOwnApp(t)
+	app, st := startOwnApp(t, "")
 	shows := func(d *server.Daemon) {
 		t.Helper()
 		fixture.WaitState(t, app, 30*time.Second, func() bool {
@@ -193,7 +193,7 @@ func DaemonComesUpLater(t *testing.T) {
 	own := filepath.Join(user, "kaji-studio")
 	t.Setenv("KAJI_HOME", own)
 	studio := daemonIn(t, own)
-	app, st := startOwnApp(t)
+	app, st := startOwnApp(t, "")
 	fixture.WaitState(t, app, 30*time.Second, func() bool { return st.ServerInfo.Get().ServerID == studio.ServerID() })
 
 	host := daemonIn(t, filepath.Join(user, ".kaji"))
@@ -207,4 +207,35 @@ func DaemonComesUpLater(t *testing.T) {
 	})
 	app.WaitForGone("text:This app shows another daemon", 10*time.Second)
 	fixture.RevealRow(app, theirs.Workspace.ID)
+}
+
+// LogsWithoutADaemon starts the app where the daemon cannot start: the menu of the computers says why and opens the log the daemon left.
+func LogsWithoutADaemon(t *testing.T) {
+	user := daemonUser(t)
+	home := filepath.Join(user, ".kaji")
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(home, "daemon.log")
+	if err := os.WriteFile(log, []byte("level=INFO msg=\"daemon started\"\nlevel=ERROR msg=\"open database: disk is full\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app, st := startOwnApp(t, "127.0.0.1:0")
+	fixture.WaitState(t, app, 30*time.Second, func() bool { return st.ConnStatus.Get() == "error" })
+	app.WaitFor("id:btn-host-status", 10*time.Second)
+	app.Press("id:btn-host-status")
+	app.WaitFor("id:host-menu-problem", 5*time.Second)
+	app.Settle()
+	app.Screenshot("logs-without-a-daemon/01-menu")
+	app.Press("id:host-menu-logs")
+	app.WaitFor("id:daemon-logs-text", 10*time.Second)
+	if got := app.Find("id:daemon-logs-text").Text; got != "level=INFO msg=\"daemon started\"\nlevel=ERROR msg=\"open database: disk is full\"" {
+		t.Fatalf("the log reads %q", got)
+	}
+	if got := st.Lifecycle.LogPath.GetUntracked(); got != log {
+		t.Fatalf("the log is said to be %s", got)
+	}
+	app.WaitFor("id:daemon-logs-reveal", 3*time.Second)
+	app.Settle()
+	app.Screenshot("logs-without-a-daemon/02-log")
 }

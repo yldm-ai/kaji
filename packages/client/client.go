@@ -615,7 +615,7 @@ func (pe *pooledClientEncoder) writeCompactValue(v any) error {
 	case protocol.RemoteDesktopInput:
 		return pe.writeRemoteDesktopInput(tv)
 	case protocol.FetchTimelineRequest:
-		if tv.Cursor == nil {
+		if tv.Cursor == nil && tv.Find == "" {
 			return pe.writeFetchTimelineReq(tv)
 		}
 	case map[string]string:
@@ -928,6 +928,13 @@ func encodeSessionFrameID(msgType string, reqID uint64, data any) ([]byte, error
 		encodeBufPool.Put(pe)
 	}
 	return out, err
+}
+
+// Idle reports whether no call waits for an answer.
+func (c *Client) Idle() bool {
+	c.pendingMu.Lock()
+	defer c.pendingMu.Unlock()
+	return len(c.pending) == 0
 }
 
 type pendingFileStream struct {
@@ -1736,14 +1743,7 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 			}
 			return resp, nil
 		case <-ctx.Done():
-			c.pendingMu.Lock()
-			_, stillPending := c.pending[reqID]
-			delete(c.pending, reqID)
-			c.pendingMu.Unlock()
-			if stillPending {
-				p.onReply = nil
-				c.idleRPCs.Put(p)
-			}
+			c.stopWaiting(reqID, p)
 			return protocol.SessionMessage{}, ctx.Err()
 		}
 	}
@@ -1767,29 +1767,62 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 		}
 		return resp, nil
 	case <-timer.C:
-		c.pendingMu.Lock()
-		_, stillPending := c.pending[reqID]
-		delete(c.pending, reqID)
-		c.pendingMu.Unlock()
-		if stillPending {
-			p.onReply = nil
-			c.idleRPCs.Put(p)
-		}
+		c.stopWaiting(reqID, p)
 		putTimer(timer)
 		return protocol.SessionMessage{}, context.DeadlineExceeded
 	case <-ctx.Done():
 		timer.Stop()
-		c.pendingMu.Lock()
-		_, stillPending := c.pending[reqID]
-		delete(c.pending, reqID)
-		c.pendingMu.Unlock()
-		if stillPending {
-			p.onReply = nil
-			c.idleRPCs.Put(p)
-		}
+		c.stopWaiting(reqID, p)
 		putTimer(timer)
 		return protocol.SessionMessage{}, ctx.Err()
 	}
+}
+
+// stopWaiting ends the wait for a reply that did not come in time. One that onReply takes stays expected, so that onReply still learns what the daemon did.
+func (c *Client) stopWaiting(reqID uint64, p *pendingRPC) {
+	if p.onReply != nil {
+		return
+	}
+	c.pendingMu.Lock()
+	_, stillPending := c.pending[reqID]
+	delete(c.pending, reqID)
+	c.pendingMu.Unlock()
+	if stillPending {
+		c.idleRPCs.Put(p)
+	}
+}
+
+// startOnDaemon sends a request that starts something on the daemon which goes on until it is stopped. started, if set, takes the reply on the read loop, ahead of the frames that follow it. When the caller stops waiting before that, undo takes the reply instead, however late it comes, and has to stop what nobody will use.
+func (c *Client) startOnDaemon(ctx context.Context, msgType string, req any, started, undo func(protocol.SessionMessage)) (protocol.SessionMessage, error) {
+	var mu sync.Mutex
+	var gaveUp bool
+	var running *protocol.SessionMessage
+	reply, err := c.roundTripThen(ctx, msgType, req, func(sm protocol.SessionMessage) {
+		if sm.Type == protocol.MsgRPCError {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if gaveUp {
+			// Not here: the answer to its own request arrives on this loop.
+			go undo(sm)
+			return
+		}
+		running = &sm
+		if started != nil {
+			started(sm)
+		}
+	})
+	if err != nil {
+		mu.Lock()
+		gaveUp = true
+		mu.Unlock()
+		// The reply came just as the caller stopped waiting.
+		if running != nil {
+			go undo(*running)
+		}
+	}
+	return reply, err
 }
 
 // --- High-level typed SDK methods ---

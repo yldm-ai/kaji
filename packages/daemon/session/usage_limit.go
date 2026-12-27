@@ -176,8 +176,21 @@ func (m *Manager) lookAtUsageLimitLocked(la *liveSession, delay time.Duration) {
 			return
 		}
 		la.mu.Unlock()
+		if gate := m.resumeGate.Load(); gate != nil && !(*gate)(sessionID, runID) {
+			la.mu.Lock()
+			if lim := la.snap.UsageLimit; lim.WaitingForReset() && lim.RunID == runID {
+				m.lookAtUsageLimitLocked(la, laterLook)
+			}
+			la.mu.Unlock()
+			return
+		}
 		_ = m.resumeAfterUsageLimit(sessionID, runID, false)
 	})
+}
+
+// SetResumeGate registers who decides whether a session may go on with its limited turn runID at the reset. One that may not is asked for again at the next look at the clock. "Resume now" does not ask.
+func (m *Manager) SetResumeGate(gate func(sessionID, runID string) bool) {
+	m.resumeGate.Store(&gate)
 }
 
 // untilUsageResume is how long lim's continuation still waits by the wall clock, which goes on while the machine sleeps.
@@ -320,10 +333,29 @@ func (m *Manager) resumeAfterUsageLimit(sessionID, runID string, now bool) error
 	la.mu.Unlock()
 
 	_, err := m.sendMessage(req, &protocol.SessionMessageSource{Kind: protocol.SessionMessageKindUsageResume, SessionID: sessionID})
+	if err != nil && !now && m.keepUsageResume(la, *lim, waiters) {
+		return err
+	}
 	for _, ch := range waiters {
 		ch <- err == nil
 	}
 	return err
+}
+
+// keepUsageResume tries a continuation again later that could not be sent at the reset, because the session is being copied to another host for example, so that the work of a night does not end there without a word. It reports false when the session has something else to do by now.
+func (m *Manager) keepUsageResume(la *liveSession, lim protocol.SessionUsageLimit, waiters []chan bool) bool {
+	la.mu.Lock()
+	defer la.mu.Unlock()
+	if la.deleted || la.snap.Archived || la.snap.UsageLimit != nil || la.snap.Status == protocol.SessionStatusRunning || la.snap.Status == protocol.SessionStatusInitializing || la.snap.Status == protocol.SessionStatusClosed {
+		return false
+	}
+	if err := movePromptErrLocked(la); errors.Is(err, ErrSessionMoved) {
+		return false
+	}
+	la.snap.UsageLimit = &lim
+	la.usage.waiters = append(waiters, la.usage.waiters...)
+	m.lookAtUsageLimitLocked(la, laterLook)
+	return true
 }
 
 // turnPrompt finds the prompt that started turn turnID: a user message, an earlier continuation, a goal turn's directive, or a message another session sent.

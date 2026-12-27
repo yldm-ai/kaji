@@ -13,9 +13,19 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// repositoriesOr is pane, about the workspace's checkout or the repository chosen in its folder, or the list to choose one from. Choosing another repository starts pane anew, so that no form, question or late answer of the one before stays in it.
+// repositoriesOr is pane, about the workspace's checkout or the repository chosen in its folder, or the list to choose one from, or for a folder without git the button that starts a repository. Choosing another repository starts pane anew, so that no form, question or late answer of the one before stays in it.
 func repositoriesOr(cx *core.Scope, app *state.AppState, testID string, pane func(*core.Scope, *state.AppState) core.Node) core.Node {
-	return workspace.PerRepository(cx, app, func(cx *core.Scope) core.Node { return repositoriesPane(cx, app, testID) }, func(cx *core.Scope) core.Node { return pane(cx, app) })
+	return core.Show{When: app.GitMissing, Then: func(cx *core.Scope) core.Node { return gitMissingPane(cx, app, testID) }, Else: func(cx *core.Scope) core.Node {
+		return workspace.PerRepository(cx, app, func(cx *core.Scope) core.Node { return repositoriesPane(cx, app, testID) }, func(cx *core.Scope) core.Node { return startRepositoryPane(cx, app, testID) }, func(cx *core.Scope) core.Node { return pane(cx, app) })
+	}}
+}
+
+// gitMissingPane stands in for a pane about a repository on a computer without git, which cannot say anything about one.
+func gitMissingPane(cx *core.Scope, app *state.AppState, testID string) core.Node {
+	return core.View{TestID: testID, Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 12, Padding: core.All(24)}, Children: []core.Node{
+		core.Text{TestID: "git-missing", ContentFunc: func() string { return workspace.GitMissingText(cx, app) }, Style: core.Style{FontSize: 13, TextAlign: core.TextAlignCenter}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Text)},
+		motion.Action{TestID: "git-install", Icon: lucide.ExternalLink, TextFunc: func() string { return locales.GitInstall(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { cx.OpenURL(state.GitGuide, nil) }},
+	}}
 }
 
 func repositoriesCount(cx *core.Scope, app *state.AppState) func() string {
@@ -71,6 +81,15 @@ func repositoryLimits(cx *core.Scope, app *state.AppState) core.Node {
 			core.Text{ContentFunc: func() string { return locales.FolderRepositoryLimits(cx) }, Style: core.Style{FontSize: 12, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Muted)},
 			motion.Action{TestID: "git-repository-open", TextFunc: func() string { return locales.FolderRepositoryOpen(cx) }, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() { workspace.OpenRepositoryWorkspace(app) }},
 		)
+	}}
+}
+
+func startRepositoryPane(cx *core.Scope, app *state.AppState, testID string) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{TestID: testID, Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 10, Padding: core.All(16)}, Children: []core.Node{
+		motion.Dial(cx, "pane-git"),
+		theme.Textf(func() string { return locales.GitNoRepository(cx) }, 14, ui.Medium, colors.Text),
+		motion.Action{TestID: "git-start-repository", TextFunc: func() string { return locales.GitStartRepository(cx) }, Icon: lucide.FolderGit2, Variant: ui.ButtonOutline, Size: ui.SizeSmall, Busy: func() bool { return app.StartingRepository.Get() != "" }, OnPress: app.StartRepository},
 	}}
 }
 

@@ -304,7 +304,7 @@ func TestAimHintsNameEachAction(t *testing.T) {
 		{"exhibit", "design", "art"}, {"showcase", "design", "closer"}, {"round_table", "meeting", "board"}, {"sofa_long", "lounge", "seat"},
 		{"monitor_wide", "engineering", "dept"}, {"screen", "floor", "company"}, {"plant", "lobby", "closer"}, {"plinth", "lobby", "closer"},
 	} {
-		if got := h.action(c.kind, c.room); got != c.want {
+		if got := aimAction(h, c.kind, c.room); got != c.want {
 			t.Errorf("%s in %s: %q, want %q", c.kind, c.room, got, c.want)
 		}
 	}

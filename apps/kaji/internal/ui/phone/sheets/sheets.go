@@ -18,6 +18,7 @@ func New() *formdata.Sheets {
 		ContextWindow:   ContextWindowSheet,
 		Diagnostics:     DiagnosticsSheet,
 		DirtyClose:      DirtyCloseSheet,
+		Goal:            GoalSheet,
 		ImportSession:   ImportSessionSheet,
 		LabelManager:    LabelManagerSheet,
 		Loop:            LoopSheet,

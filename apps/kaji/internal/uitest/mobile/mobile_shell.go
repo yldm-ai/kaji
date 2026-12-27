@@ -491,9 +491,7 @@ func CampusPairing(t *testing.T) {
 	app.WaitForGone("id:add-host-error", 3*time.Second)
 	app.Type("id:add-host-name", "Host computer")
 	app.Press("id:add-host-submit")
-	// The header has no room for the name beside its buttons, but says it.
-	app.WaitFor("id:control-room-surface >> id:home-host", 6*time.Second)
-	app.WaitUntil(6*time.Second, func() bool { return strings.Contains(app.Find("id:home-host").Props.Label, "Host computer") })
+	app.WaitFor("id:control-room-surface >> text:Host computer", 6*time.Second)
 	fixture.TabSelected(t, app, "tab-control")
 	if app.Exists("id:campus-floor") || app.Exists("id:campus-pair") {
 		t.Fatal("pairing did not open the host's control room")

@@ -22,6 +22,8 @@ func TestDesktopPetOpensRemoteSession(t *testing.T) {
 
 func TestKajiServiceDaemonFound(t *testing.T) { hosts.ServiceDaemonFound(t) }
 
+func TestKajiLogsWithoutADaemon(t *testing.T) { hosts.LogsWithoutADaemon(t) }
+
 func TestKajiDaemonHomeSwitch(t *testing.T) { hosts.DaemonHomeSwitch(t) }
 
 func TestKajiDaemonComesUpLater(t *testing.T) { hosts.DaemonComesUpLater(t) }

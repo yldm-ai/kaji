@@ -159,7 +159,7 @@ func (t *controlRollouts) run(ctx context.Context) {
 	tick := time.NewTicker(controlTick)
 	defer tick.Stop()
 	for {
-		if t.c.config().Enabled {
+		if t.c.on() {
 			t.step(ctx, time.Now())
 		} else {
 			t.take()

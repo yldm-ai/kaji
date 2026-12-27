@@ -358,16 +358,19 @@ func nameWords(name string) []string {
 	return strings.Fields(b.String())
 }
 
-// turnRepeatedError ends a turn that repeated one tool call. It does not wrap context.Canceled, so the turn settles as failed rather than canceled.
+// turnRepeatedError ends a turn that repeated one tool call, or with an empty repeat one that repeated itself while thinking. It does not wrap context.Canceled, so the turn settles as failed rather than canceled.
 type turnRepeatedError struct {
 	repeat protocol.TurnRepeat
 }
 
 func (e *turnRepeatedError) Error() string {
+	if e.repeat.Calls == 0 {
+		return "The model kept repeating itself while thinking — turn stopped"
+	}
 	return fmt.Sprintf("Stuck repeating the same call — turn stopped (%s ran %d times in a row with the same input and result)", e.repeat.Tool, e.repeat.Calls)
 }
 
-// stopRepeatingTurn stops a running turn that repeats one tool call, unless a limit is already stopping it.
+// stopRepeatingTurn stops a running turn that repeats one tool call or, with an empty repeat, its own thoughts, unless a limit is already stopping it.
 func (m *Manager) stopRepeatingTurn(la *liveSession, sessionID, turnID string, repeat protocol.TurnRepeat) {
 	m.limits.mu.Lock()
 	r := m.limits.runs[sessionID]

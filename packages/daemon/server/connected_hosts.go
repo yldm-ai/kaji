@@ -44,6 +44,9 @@ type connectedHostsState struct {
 	notifyMu    sync.Mutex
 	notifyTimer *time.Timer
 
+	// placeNews takes what the control computer says about work it places for this daemon: a func(string, ...any) by idempotency key.
+	placeNews sync.Map
+
 	routesMu sync.Mutex
 	routes   map[string]*hostRoute
 }
@@ -102,7 +105,12 @@ func (d *Daemon) startConnectedHosts() {
 		d.nodeCreds.Wake()
 	})
 	d.conn.fleet = d.newFleet()
+	d.role.Store(d.conn.fleet)
 	d.startMirrors()
+	d.conn.links.SetStanding(func(h protocol.ConnectedHost) bool { return d.conn.fleet.Standing(h) || d.mirrorsFrom(h.ID) })
+	if err := d.conn.fleet.Load(d.cfgMgr.Config().ControlCenter.Enabled && d.sharesHosts()); err != nil {
+		d.logger().Error("read which computer is the control computer", "error", err)
+	}
 	d.conn.links.Sync()
 	d.conn.fleet.Start()
 	d.control.start()
@@ -606,14 +614,11 @@ func (d *Daemon) openRoute(ctx context.Context, owner *wsClient, req protocol.Ho
 	if h.Disabled {
 		return protocol.HostRouteOpenResponse{}, fmt.Errorf("connected host %q is disabled", h.Name)
 	}
-	// Routes only go to hosts whose persistent link is online, i.e. whose serverId passed the pinning, self and duplicate checks.
-	if _, _, err := d.conn.links.Client(h.ID); err != nil {
+	// Routes only go to hosts whose link is up, i.e. whose serverId passed the pinning, self and duplicate checks.
+	if _, _, err := d.conn.links.Dial(ctx, h.ID); err != nil {
 		return protocol.HostRouteOpenResponse{}, err
 	}
-	owner.mu.Lock()
-	viaLink := owner.meta.clientInfo != nil && owner.meta.clientInfo.Name == "Kaji host link"
-	owner.mu.Unlock()
-	if viaLink {
+	if owner.viaLink() {
 		// A routed session cannot select a second hop.
 		return protocol.HostRouteOpenResponse{}, errors.New("routes cannot be opened from a host link")
 	}

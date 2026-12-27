@@ -125,7 +125,7 @@ func (l *Lab) moveWriter(ctx context.Context, name, target string) error {
 		if !l.owns(current, other, prior) || !current.Healthy {
 			return errors.New("unexpected task owner")
 		}
-		cl, err := devrelease.Connect(ctx, current)
+		cl, err := devrelease.Connect(ctx, home, current)
 		if err != nil {
 			return err
 		}
@@ -336,7 +336,7 @@ func (l *Lab) stop(ctx context.Context, name string) error {
 	if !l.owns(inst, g.Owner, m) {
 		return errors.New("wrong daemon version")
 	}
-	cl, err := devrelease.Connect(ctx, inst)
+	cl, err := devrelease.Connect(ctx, l.home(name), inst)
 	if err != nil {
 		return err
 	}

@@ -56,6 +56,13 @@ func (g *sharedReads) do(ctx context.Context, key string, read func(context.Cont
 	}
 }
 
+// renew makes every caller from now on start a read of its own, or share one that began after this. A read under way still answers those that wait for it.
+func (g *sharedReads) renew() {
+	g.mu.Lock()
+	clear(g.runs)
+	g.mu.Unlock()
+}
+
 // forget makes the next caller of key start a read of its own. g.mu is held.
 func (g *sharedReads) forget(key string, r *sharedRead) {
 	if g.runs[key] == r {

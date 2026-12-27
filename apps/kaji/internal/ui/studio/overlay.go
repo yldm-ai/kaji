@@ -276,32 +276,6 @@ func (w *world) chart(d *core.Drawing, width, height float32, f Floor) {
 	portrait("ceo", pt.X, pt.Y, 25)
 }
 
-// Headcount is how many of the room's four seats are taken.
-func (c Crew) Headcount() int {
-	n := 0
-	for _, name := range c.Names {
-		if name != "" {
-			n++
-		}
-	}
-	return n
-}
-
-// Dot is the colour of a room's status dot: amber when it needs the CEO, violet while the lead plans or reviews, cyan while the team builds and grey otherwise.
-func (c Crew) Dot() core.Color {
-	switch {
-	case c.Phase == "stopped":
-		return core.RGB(0xff6b60)
-	case c.NeedsYou:
-		return core.RGB(0xffb648)
-	case c.Phase == "planning" || c.Phase == "reviewing":
-		return core.RGB(0xb995ff)
-	case c.Phase == "building":
-		return core.RGB(0x46e3ff)
-	}
-	return core.RGB(0x8a94aa)
-}
-
 // SeatStatusColor returns the telemetry colour for a per-seat live state.
 func SeatStatusColor(status string) core.Color {
 	switch status {
@@ -320,7 +294,7 @@ func SeatStatusColor(status string) core.Color {
 	}
 }
 
-func (c Crew) resolvedSeatStatus(n int) string {
+func resolvedSeatStatus(c Crew, n int) string {
 	if n < 0 || n >= len(c.Names) || c.Names[n] == "" {
 		return ""
 	}
@@ -370,7 +344,7 @@ func (f Floor) crewFor(room string) (Crew, bool) {
 // vacateHidden empties the seats past the company's specialist desks, which have no furniture, so nothing labels, poses or seats anyone there.
 func (f Floor) vacateHidden(c *Crew) {
 	if r, ok := f.storey().room(c.Room); ok {
-		c.vacate(r.seatsFor(f.ActiveHires()))
+		vacate(c, r.seatsFor(f.ActiveHires()))
 	}
 }
 
@@ -641,7 +615,7 @@ func (w *world) officeLabelsWith(d *core.Drawing, sp screenProjector, f Floor) b
 			if !ok {
 				continue
 			}
-			c.vacate(r.seatsFor(hires))
+			vacate(&c, r.seatsFor(hires))
 			names := c.Names
 			if c.Room == f.Room && f.Names != ([4]string{}) {
 				// Keep live preview names if the current room has them and crew doesn't.
@@ -654,7 +628,7 @@ func (w *world) officeLabelsWith(d *core.Drawing, sp screenProjector, f Floor) b
 			buf, n := w.livePeopleBuf(r, c, names)
 			for i := range n {
 				p := buf[i]
-				status := c.resolvedSeatStatus(p.seat)
+				status := resolvedSeatStatus(c, p.seat)
 				sel := (f.SelectedEmployee != "" && c.Employees[p.seat] == f.SelectedEmployee) ||
 					(f.FocusRoom == c.Room && f.FocusSeat == p.seat)
 				tags = w.addControlTagVP(d, sp, tags, c.Room, p, status, sel)
@@ -1272,7 +1246,7 @@ func (w *world) officeChartWith(d *core.Drawing, sp screenProjector, f Floor) bo
 		if !ok || ri >= nRooms {
 			continue
 		}
-		c.vacate(layout.Rooms[ri].seatsFor(hires))
+		vacate(&c, layout.Rooms[ri].seatsFor(hires))
 		roomCrews[ri] = c
 		roomLit[ri] = c.Headcount() > 0
 	}
@@ -1448,9 +1422,6 @@ func (w *world) chartPortrait(d *core.Drawing, id string, x, y, r float32) {
 	d.BeginPath().RoundRect(-r, -r, 2*r, 2*r, r).Clip()
 	d.DrawImageIn(motion.Artwork(id), -r, -r, 2*r, 2*r).Restore()
 }
-
-const MinimapWidth = 252
-const MinimapHeight = 176
 
 func mapPoint(l *officeLayout, x, z float32) (float32, float32) {
 	b := l.Bounds
