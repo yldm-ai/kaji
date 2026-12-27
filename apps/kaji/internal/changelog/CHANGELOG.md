@@ -405,7 +405,7 @@
 - A schedule can start its sessions from a session profile, with its instructions and MCP servers, in the schedule form or with `kaji schedule create --profile`.
 - Saving a schedule, workflow or bot group twice by accident creates one, and what the host refuses stays in the form with the reason.
 - Topics, skills, rules and tasks for a bot that the host refuses keep their text, and the memory of a bot or group can be edited once it has been read, with the reason shown when that fails.
-- A broadcast from the control room of the studio reaches every mission instead of only the first, and a command that the host refuses goes back into its field.
+- A broadcast from the control room of Kaji Studio reaches every mission instead of only the first, and a command that the host refuses goes back into its field.
 
 ### Command line
 
