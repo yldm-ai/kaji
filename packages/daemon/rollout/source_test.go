@@ -132,6 +132,7 @@ func TestCheckRunsTheTestsOfACommit(t *testing.T) {
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -139,6 +140,14 @@ import (
 func TestAlone(t *testing.T) {
 	if home, _ := os.UserHomeDir(); !strings.Contains(home, ".check-") || os.Getenv("KAJI_HOME") != "" {
 		t.Fatalf("home %s, KAJI_HOME=%s", home, os.Getenv("KAJI_HOME"))
+	}
+	for _, name := range []string{"TMPDIR", "GOTMPDIR"} {
+		if real, err := filepath.EvalSymlinks(os.Getenv(name)); err != nil || !strings.Contains(real, ".check-") {
+			t.Fatalf("%s is %s, %v", name, real, err)
+		}
+	}
+	if len(os.TempDir()) > 50 {
+		t.Fatalf("%s is too long for sockets", os.TempDir())
 	}
 	if out, err := exec.Command("git", "commit", "--quiet", "--allow-empty", "-m", "a test may commit").CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
@@ -188,6 +197,109 @@ func TestAlone(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(filepath.Join(s.Dir, ".check-*")); len(left) != 0 {
 		t.Errorf("left behind: %v", left)
+	}
+}
+
+// A check that ran out of memory is no verdict about the commit. Here the test program is killed, and killed again when it is repeated alone.
+func TestKilledCheckRunsOnceMore(t *testing.T) {
+	origin, run := newOrigin(t)
+	daemon := filepath.Join(origin, "packages", "daemon")
+	if err := errors.Join(os.MkdirAll(daemon, 0o755), os.WriteFile(filepath.Join(daemon, "go.mod"), []byte("module github.com/yldm-ai/kaji/packages/daemon\n\ngo 1.27\n"), 0o644), os.WriteFile(filepath.Join(origin, "go.work"), []byte("go 1.27\n\nuse (\n\t./apps/cli\n\t./apps/kaji\n\t./packages/daemon\n)\n"), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	kills := filepath.Join(t.TempDir(), "kills")
+	write := func(times int) string {
+		t.Helper()
+		if err := os.RemoveAll(kills); err != nil {
+			t.Fatal(err)
+		}
+		test := fmt.Sprintf("package main\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestHungry(t *testing.T) {\n\tran, _ := os.ReadFile(%q)\n\tif len(ran) == %d {\n\t\treturn\n\t}\n\tif err := os.WriteFile(%q, append(ran, '.'), 0o600); err != nil {\n\t\tt.Fatal(err)\n\t}\n\tp, _ := os.FindProcess(os.Getpid())\n\t_ = p.Kill()\n\tselect {}\n}\n", kills, times, kills)
+		if err := os.WriteFile(filepath.Join(origin, "apps/cli/main_test.go"), []byte(test), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		run("add", ".")
+		run("commit", "--quiet", "-m", "hungry")
+		return run("rev-parse", "HEAD")
+	}
+	var logged []string
+	s := Source{URL: origin, Branch: "main", Dir: filepath.Join(t.TempDir(), "rollouts")}
+	s.Log = func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
+	check := func(commit string) error {
+		t.Helper()
+		logged = nil
+		if _, err := s.Head(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Fetch(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return s.despiteKill(t.Context(), commit, func(s Source) error { return s.Check(t.Context(), commit) })
+	}
+	again := func() bool {
+		return slices.ContainsFunc(logged, func(line string) bool { return strings.Contains(line, "starts once more with one command at a time") })
+	}
+	if err := check(write(2)); err != nil || !again() {
+		t.Errorf("killed at first: %v, logged %q", err, logged)
+	}
+	if err := check(write(100)); err == nil || !strings.Contains(err.Error(), killed) || !again() {
+		t.Errorf("killed every time: %v, logged %q", err, logged)
+	}
+	if ran, err := os.ReadFile(kills); err != nil || len(ran) != 4 {
+		t.Errorf("it ran %d times, want twice in each of two checks, %v", len(ran), err)
+	}
+	broken, tries := errors.New("it does not compile"), 0
+	if err := s.despiteKill(t.Context(), "abc", func(Source) error { tries++; return broken }); err != broken || tries != 1 {
+		t.Errorf("another failure: %v after %d tries", err, tries)
+	}
+}
+
+func TestSweepRemovesWhatAKilledRolloutLeft(t *testing.T) {
+	dir := t.TempDir()
+	old := filepath.Join(dir, ".check-1")
+	if err := os.Mkdir(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// The directory of a test is too long for sockets, so there is a link.
+	old, err := filepath.EvalSymlinks(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, temp, err := makeTemp(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(temp) })
+	if files == temp || len(temp) > maxTemp {
+		t.Fatalf("%s for %s", temp, files)
+	}
+	if err := os.WriteFile(filepath.Join(temp, "object"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(files, "object")); err != nil {
+		t.Fatal(err)
+	}
+	keep := []string{"checked", "state.json", "builds/abc/build.json", "builds/abc/linux-amd64/kaji-cli"}
+	for _, name := range append([]string{"builds/abc/.temp-1/go-build1/b001/x", "builds/abc/.source-1/go.work", "builds/abc/release/.temp-2/x"}, keep...) {
+		path := filepath.Join(dir, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, nil, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Sweep(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range keep {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := os.Lstat(temp); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the link is still there: %v", err)
+	}
+	for _, name := range []string{".check-1", "builds/abc/.temp-1", "builds/abc/.source-1", "builds/abc/release/.temp-2"} {
+		if _, err := os.Lstat(filepath.Join(dir, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s is still there: %v", name, err)
+		}
 	}
 }
 

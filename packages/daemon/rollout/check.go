@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -42,8 +43,21 @@ var split = map[string]int{
 	"github.com/yldm-ai/kaji/packages/daemon/session":     3,
 }
 
-// testLinkMemory is what linking a test program takes. The largest ones take more, but seldom at the same time.
-const testLinkMemory = 1 << 30
+// What the commands of a check are expected to take from the budget they share with the builds.
+const (
+	// testLinkMemory is for linking a test program. The largest ones take more, but seldom at the same time.
+	testLinkMemory = 1 << 30
+	// testMemory is for running one, with the daemons it starts.
+	testMemory = 1 << 28
+	// vetMemory is for each package that vet looks at.
+	vetMemory = 1 << 29
+)
+
+// maxTemp is how long the path of the temporary directory of the tests may be. They put sockets below it, whose whole path may have 104 bytes on a Mac and 108 on Linux. The one a Mac gives its users has 48.
+const maxTemp = 50
+
+// killed is in the error of a command that was ended by the system, which does so when memory runs out. The go command says it of the compiler and the linker.
+const killed = "signal: killed"
 
 // maxReport limits what of a failed check is kept in the state and shown.
 const maxReport = 4000
@@ -106,6 +120,13 @@ func (s Source) runTests(ctx context.Context, commit string, untested []string) 
 		return err
 	}
 	src, home := filepath.Join(dir, "source"), filepath.Join(dir, "home")
+	files, temp, err := makeTemp(dir)
+	if err != nil {
+		return err
+	}
+	if filepath.Dir(temp) != dir {
+		defer os.Remove(temp)
+	}
 	if err := errors.Join(os.Mkdir(home, 0o700), os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[user]\n\tname = Kaji\n\temail = rollout@example.invalid\n"), 0o600)); err != nil {
 		return err
 	}
@@ -135,7 +156,7 @@ func (s Source) runTests(ctx context.Context, commit string, untested []string) 
 	for name, value := range cache {
 		env = append(env, name+"="+value)
 	}
-	env = append(env, "HOME="+home, "GOWORK="+filepath.Join(src, "go.work"))
+	env = append(env, "HOME="+home, "TMPDIR="+temp, "GOTMPDIR="+files, "GOWORK="+filepath.Join(src, "go.work"))
 	output := func(dir, name string, args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, name, args...)
 		cmd.Dir, cmd.Env = dir, env
@@ -144,7 +165,12 @@ func (s Source) runTests(ctx context.Context, commit string, untested []string) 
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 		if err := cmd.Run(); err != nil {
-			return stdout.String(), fmt.Errorf("%w: %s", err, report(stdout.String()+stderr.String()))
+			out := stdout.String() + stderr.String()
+			text := report(out)
+			if strings.Contains(out, killed) && !strings.Contains(text, killed) {
+				text += "\n" + killed
+			}
+			return stdout.String(), fmt.Errorf("%w: %s", err, text)
 		}
 		return stdout.String(), nil
 	}
@@ -221,8 +247,12 @@ func (s Source) runTests(ctx context.Context, commit string, untested []string) 
 	ctx, fail := context.WithCancelCause(ctx)
 	defer fail(nil)
 	// start runs the tests of a program. They mostly wait, so more of them run at the same time than there are processors.
-	procs := runtime.GOMAXPROCS(0)
-	tests.SetLimit(2 * procs)
+	procs, memory := runtime.GOMAXPROCS(0), s.memory
+	if memory == nil {
+		memory = devrelease.SharedBudget
+	}
+	// They get no more than half of the memory, or else the last programs could not be compiled before the first ones ended.
+	tests.SetLimit(max(1, memory.Lanes(ctx, 4*procs, testMemory)/2))
 	start := func(p program) error {
 		parts := []string{"-test.run=."}
 		if n := split[p.pkg]; n > 1 {
@@ -241,11 +271,13 @@ func (s Source) runTests(ctx context.Context, commit string, untested []string) 
 				return nil
 			}
 			tests.Go(func() error {
-				if ctx.Err() != nil {
-					return nil
+				_, giveBack, err := memory.Take(ctx, 1, testMemory)
+				if err != nil {
+					return nil // something else ended the check
 				}
+				defer giveBack()
 				began := time.Now()
-				err := test()
+				err = test()
 				mu.Lock()
 				defer mu.Unlock()
 				if d := time.Since(began); d > longest {
@@ -261,7 +293,12 @@ func (s Source) runTests(ctx context.Context, commit string, untested []string) 
 	}
 	startVet := sync.OnceFunc(func() {
 		vet.Go(func() {
-			if _, err := run(append([]string{"vet", fmt.Sprintf("-p=%d", max(1, procs/4)), "-trimpath"}, packages...)...); err != nil {
+			lanes, giveBack, err := memory.Take(ctx, procs/4, vetMemory)
+			if err != nil {
+				return
+			}
+			defer giveBack()
+			if _, err := run(append([]string{"vet", fmt.Sprintf("-p=%d", lanes), "-trimpath"}, packages...)...); err != nil {
 				fail(err)
 			}
 		})
@@ -276,12 +313,18 @@ func (s Source) runTests(ctx context.Context, commit string, untested []string) 
 			fail(err)
 			break
 		}
-		// Linking takes memory and processors, of which the builds for the platforms, beside this, get the other half.
-		args := []string{"test", fmt.Sprintf("-p=%d", devrelease.Lanes(ctx, max(1, procs/2), testLinkMemory)), "-trimpath", "-c", "-o", folder + string(filepath.Separator)}
+		// The builds for the platforms, beside this, get the other half of the processors.
+		lanes, giveBack, err := memory.Take(ctx, procs/2, testLinkMemory)
+		if err != nil {
+			break
+		}
+		args := []string{"test", fmt.Sprintf("-p=%d", lanes), "-trimpath", "-c", "-o", folder + string(filepath.Separator)}
 		for _, p := range group {
 			args = append(args, p.pkg)
 		}
-		if _, err := run(args...); err != nil {
+		_, err = run(args...)
+		giveBack()
+		if err != nil {
 			fail(err)
 			break
 		}
@@ -312,12 +355,62 @@ func (s Source) runTests(ctx context.Context, commit string, untested []string) 
 		if ctx.Err() != nil {
 			break
 		}
-		if err := r.run(); err != nil {
+		_, giveBack, err := memory.Take(ctx, 1, testMemory)
+		if err != nil {
+			break
+		}
+		err = r.run()
+		giveBack()
+		if err != nil {
 			return err
 		}
 		s.log("the tests of %s failed once and passed when they were repeated: %v", r.pkg, r.first)
 	}
 	return context.Cause(ctx)
+}
+
+// makeTemp makes the directory for temporary files in dir, the one of the check, where they lie on the disk and go with the check. The temporary directory of the system can be in memory. temp is the same directory by a path that is short enough for the sockets of the tests: a link in linkDir when dir is too long. The caller removes that.
+func makeTemp(dir string) (files, temp string, err error) {
+	files = filepath.Join(dir, "t")
+	if err := os.Mkdir(files, 0o700); err != nil || len(files) <= maxTemp {
+		return files, files, err
+	}
+	// The name is free as soon as the empty directory that reserved it is gone.
+	if temp, err = os.MkdirTemp(linkDir, linkPrefix); err != nil {
+		return "", "", err
+	}
+	if err := errors.Join(os.Remove(temp), os.Symlink(files, temp)); err != nil {
+		return "", "", err
+	}
+	return files, temp, nil
+}
+
+// linkDir has the links of makeTemp, whose names start with linkPrefix. The temporary directory of a user of a Mac has a long path itself.
+const linkDir, linkPrefix = "/tmp", "kaji-t"
+
+// Sweep removes what a rollout that was killed left in its directory dir, which can be gigabytes. The caller holds Lock.
+func Sweep(dir string) error {
+	var left []string
+	for _, pattern := range []string{".check-*", "builds/*/.source-*", "builds/*/.temp-*", "builds/*/release/.source-*", "builds/*/release/.temp-*"} {
+		found, _ := fs.Glob(os.DirFS(dir), pattern)
+		for _, name := range found {
+			left = append(left, filepath.Join(dir, name))
+		}
+	}
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		links, _ := fs.Glob(os.DirFS(linkDir), linkPrefix+"*")
+		for _, name := range links {
+			link := filepath.Join(linkDir, name)
+			if to, err := os.Readlink(link); err == nil && strings.HasPrefix(to, filepath.Join(real, ".check-")) {
+				left = append(left, link)
+			}
+		}
+	}
+	var errs []error
+	for _, name := range left {
+		errs = append(errs, os.RemoveAll(name))
+	}
+	return errors.Join(errs...)
 }
 
 func (s Source) log(format string, args ...any) {

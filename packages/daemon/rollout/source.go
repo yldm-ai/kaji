@@ -54,6 +54,8 @@ type Source struct {
 	Platforms func(ctx context.Context) []string
 	// Log tells how long the stages of a build took, and about a check that only passed when it was repeated. It may be nil, and is called from several goroutines.
 	Log func(format string, args ...any)
+	// memory is what the commands of a build and of its check share; nil means devrelease.SharedBudget.
+	memory *devrelease.Budget
 }
 
 // OriginOf returns the URL of the remote "origin" when repo is a checkout, and repo itself otherwise.
@@ -231,7 +233,23 @@ func (s Source) build(ctx context.Context, commit, dir string) (Build, error) {
 			return Build{}, err
 		}
 	}
-	return s.buildAndCheck(ctx, commit, dir, release)
+	var b Build
+	err := s.despiteKill(ctx, commit, func(s Source) (err error) {
+		b, err = s.buildAndCheck(ctx, commit, dir, release)
+		return err
+	})
+	return b, err
+}
+
+// despiteKill runs work, and once more when the system killed one of its commands, most likely because memory ran out. That says nothing about the commit, and nobody would try it again before the next merge. The second time only one command runs at a time.
+func (s Source) despiteKill(ctx context.Context, commit string, work func(Source) error) error {
+	err := work(s)
+	if err == nil || ctx.Err() != nil || !strings.Contains(err.Error(), killed) {
+		return err
+	}
+	s.log("the system killed a command of %s, most likely for its memory; it starts once more with one command at a time: %v", short(commit), err)
+	s.memory = devrelease.SingleLane()
+	return work(s)
 }
 
 // complete returns b with the platforms no node has and, with a key, the signed index: what a release needs for everybody else. The nodes never wait for it. b itself and its files stay as they are, because the nodes may still be getting them.
@@ -245,7 +263,7 @@ func (s Source) complete(ctx context.Context, b Build) (Build, error) {
 		return b, err
 	}
 	// The next merge may be built beside this.
-	_, built, err := devrelease.BuildPlatforms(ctx, s.repo(), b.Commit, dir, devrelease.PlatformBuild{Release: b.Version, Platforms: missing, Procs: max(1, runtime.GOMAXPROCS(0)/4), SignTool: s.Key != nil})
+	_, built, err := devrelease.BuildPlatforms(ctx, s.repo(), b.Commit, dir, devrelease.PlatformBuild{Release: b.Version, Platforms: missing, Procs: max(1, runtime.GOMAXPROCS(0)/4), Memory: s.memory, SignTool: s.Key != nil})
 	if err != nil {
 		return b, fmt.Errorf("build the rest of the release: %w", err)
 	}
@@ -288,7 +306,7 @@ func (s Source) buildAndCheck(ctx context.Context, commit, dir, release string) 
 		if slices.Contains(protocol.RolloutPlatforms, hostPlatform) && !slices.Contains(platforms, hostPlatform) {
 			platforms = append(slices.Clone(platforms), hostPlatform)
 		}
-		version, binaries, err := devrelease.BuildPlatforms(ctx, s.repo(), commit, dir, devrelease.PlatformBuild{Release: release, Platforms: platforms, Procs: procs})
+		version, binaries, err := devrelease.BuildPlatforms(ctx, s.repo(), commit, dir, devrelease.PlatformBuild{Release: release, Platforms: platforms, Procs: procs, Memory: s.memory})
 		if err != nil {
 			return err
 		}
