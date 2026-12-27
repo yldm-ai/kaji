@@ -151,6 +151,7 @@
 - Going back to a message keeps the files as they were before: Undo files in the message that follows, or `kaji session rewind <id> --undo` later, brings back what you or another session had changed since.
 - Undo keeps working in the message box after Kaji itself changed its text.
 - Find in a conversation goes back through all of it until something matches, instead of only through what is loaded.
+- A spoken reply whose audio breaks off on its way is reported as an error instead of ending in the middle of a sentence.
 
 ### Workspaces and projects
 
@@ -458,6 +459,7 @@
 - Kaji lets the display turn off again: the campus, the office, the city, the beach and the canvas of a swarm kept it on for as long as they were open, on a phone too.
 - An open Kaji uses less of the processor: the portrait beside a page comes to rest after two seconds, and scenes slow down after a minute with nobody at the computer, stand still after five, and take less work for each frame they draw.
 - The cleaning by itself also keeps a worktree in which a program still runs, one that another workspace uses, changes that Git was told not to show, and a branch whose commits are nowhere else.
+- A download of an update or a speech model that stops bringing data ends with an error and can be tried again, instead of standing still until Kaji starts again.
 - An update that waited more than a day for running work is downloaded again and installed instead of being skipped.
 
 ## 0.1.1 - 2026-12-25

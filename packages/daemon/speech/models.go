@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -222,12 +223,17 @@ func (l *ModelLibrary) Delete(id string) error {
 	return nil
 }
 
+// downloadStall is how long a download may bring nothing. A model that is downloading can be neither downloaded again nor deleted, so a dead connection must end.
+const downloadStall = 2 * time.Minute
+
 type progressWriter struct {
-	l  *ModelLibrary
-	dl *modelDownload
+	l       *ModelLibrary
+	dl      *modelDownload
+	stalled *time.Timer
 }
 
 func (w progressWriter) Write(p []byte) (int, error) {
+	w.stalled.Reset(downloadStall)
 	w.l.mu.Lock()
 	w.dl.received += int64(len(p))
 	w.l.mu.Unlock()
@@ -239,7 +245,19 @@ func (l *ModelLibrary) fetch(spec localModelSpec, dl *modelDownload) error {
 	if err := os.MkdirAll(downloads, 0o755); err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(l.ctx, http.MethodGet, spec.URL, nil)
+	ctx, cancel := context.WithCancel(l.ctx)
+	defer cancel()
+	stalled := time.AfterFunc(downloadStall, cancel)
+	defer stalled.Stop()
+	err := l.transfer(ctx, spec, dl, downloads, stalled)
+	if err != nil && ctx.Err() != nil && l.ctx.Err() == nil {
+		return fmt.Errorf("download %s: no data for %s", spec.ID, downloadStall)
+	}
+	return err
+}
+
+func (l *ModelLibrary) transfer(ctx context.Context, spec localModelSpec, dl *modelDownload, downloads string, stalled *time.Timer) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, spec.URL, nil)
 	if err != nil {
 		return err
 	}
@@ -262,7 +280,7 @@ func (l *ModelLibrary) fetch(spec localModelSpec, dl *modelDownload) error {
 	defer os.Remove(tmpPath)
 
 	hash := sha256.New()
-	n, copyErr := io.Copy(io.MultiWriter(tmp, hash, progressWriter{l: l, dl: dl}), io.LimitReader(resp.Body, spec.Size+1))
+	n, copyErr := io.Copy(io.MultiWriter(tmp, hash, progressWriter{l: l, dl: dl, stalled: stalled}), io.LimitReader(resp.Body, spec.Size+1))
 	closeErr := tmp.Close()
 	if copyErr != nil {
 		return copyErr

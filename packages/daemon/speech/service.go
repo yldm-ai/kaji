@@ -178,7 +178,10 @@ func (s *Service) transcribeAudio(ctx context.Context, plan sttPlan, raw []byte,
 			return "", err
 		}
 		defer resp.Body.Close()
-		respBytes, _ := io.ReadAll(resp.Body)
+		respBytes, err := readAnswer(resp.Body)
+		if err != nil {
+			return "", fmt.Errorf("stt api: %w", err)
+		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			return "", fmt.Errorf("stt api (%d): %s", resp.StatusCode, strings.TrimSpace(string(respBytes)))
 		}
@@ -263,7 +266,11 @@ func (s *Service) Synthesize(ctx context.Context, req protocol.SpeechSynthesizeR
 			return protocol.SpeechSynthesizeResponse{}, err
 		}
 		defer resp.Body.Close()
-		audioBytes, _ := io.ReadAll(resp.Body)
+		// Speech that breaks off is an error: played as it is, the user would take it for the whole reply.
+		audioBytes, err := readAnswer(resp.Body)
+		if err != nil {
+			return protocol.SpeechSynthesizeResponse{}, fmt.Errorf("tts api: %w", err)
+		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			if plan.Provider == providerEveryAPI {
 				s.account.refused(resp.StatusCode)
@@ -290,6 +297,21 @@ func (s *Service) Synthesize(ctx context.Context, req protocol.SpeechSynthesizeR
 		return protocol.SpeechSynthesizeResponse{Provider: plan.Provider, SpokenLocal: true}, nil
 	}
 	return protocol.SpeechSynthesizeResponse{}, errors.New("no TTS provider available")
+}
+
+// maxAnswer bounds the answer of a speech service: over ten minutes of uncompressed speech.
+const maxAnswer = 64 << 20
+
+// readAnswer reads the whole answer of a speech service.
+func readAnswer(r io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, maxAnswer+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxAnswer {
+		return nil, errors.New("the answer is too large")
+	}
+	return data, nil
 }
 
 var errNoModelLibrary = errors.New("local speech models are unavailable on this daemon")

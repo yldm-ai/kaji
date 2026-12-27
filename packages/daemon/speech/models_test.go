@@ -3,6 +3,7 @@
 package speech
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -131,6 +133,61 @@ func TestModelLibraryRefusesDeleteWhileDownloading(t *testing.T) {
 	waitDone(t, done)
 	if st := modelByID(lib.List(nil), "whisper-test-en"); st.Status != "installed" {
 		t.Fatalf("final state = %+v", st)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+// TestStalledModelDownloadFails: a server that stops sending but keeps the connection must not leave the model downloading forever, when it can be neither tried again nor deleted.
+func TestStalledModelDownloadFails(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		payload := bytes.Repeat([]byte("model"), 100)
+		cli := &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
+			body, sent := io.Pipe()
+			go func() {
+				for range 10 {
+					_, _ = sent.Write([]byte("model"))
+					time.Sleep(time.Minute)
+				}
+				<-req.Context().Done()
+				sent.CloseWithError(req.Context().Err())
+			}()
+			return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
+		})}
+		catalog := testCatalog("https://models.example.test", payload)
+		lib := newModelLibrary(t.TempDir(), catalog, cli)
+		defer lib.Close()
+		done, err := lib.Download(catalog[0].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-done:
+		case <-time.After(time.Hour):
+			t.Fatal("still downloading after an hour")
+		}
+		if got := lib.List(nil)[0]; got.Status != "failed" || !strings.Contains(got.Error, "no data") {
+			t.Errorf("listed as %+v", got)
+		}
+	})
+}
+
+// TestSpeechThatBreaksOffIsAnError: the start of a reply must not be played as if it were all of it.
+func TestSpeechThatBreaksOffIsAnError(t *testing.T) {
+	t.Setenv("KAJI_VOICE_TTS_PROVIDER", "openai")
+	t.Setenv("OPENAI_API_KEY", "")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		_, _ = w.Write([]byte("RIFF only the start"))
+	}))
+	defer srv.Close()
+	svc := NewService(func() protocol.SpeechConfig {
+		return protocol.SpeechConfig{Enabled: true, TTSEndpoint: srv.URL}
+	})
+	if got, err := svc.Synthesize(t.Context(), protocol.SpeechSynthesizeRequest{Text: "Hello"}); err == nil {
+		t.Fatalf("got %d characters from %q for speech that broke off", len(got.AudioBase64), got.Provider)
 	}
 }
 
