@@ -402,8 +402,10 @@ func TestProjectCommandBelongsToItsOrder(t *testing.T) {
 	o := startOffice(t, deskMission("m1", 0, protocol.BotItemInProgress, protocol.StudioMission{Phase: "building"}), nil)
 	o.Post(func() {
 		o.State.Projects.Set([]protocol.Project{{ID: "kaji", Name: "kaji", Path: "/kaji", IsGitRepo: true}, {ID: "shop", Name: "shop", Path: "/shop", IsGitRepo: true}})
-		o.talk(officefloor.MeetingTable)
 	})
+	o.openDesk()
+	o.Press("id:studio-map")
+	o.Press("id:studio-room-product")
 	o.WaitFor("id:studio-brief", 5*time.Second)
 	pick := func(id string) {
 		o.Press("id:studio-project")
