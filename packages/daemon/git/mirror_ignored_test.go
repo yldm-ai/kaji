@@ -19,13 +19,13 @@ func TestMirrorKeepsFilesOnlyTheMirroredRulesIgnore(t *testing.T) {
 	branch, head := mustGit(t, dst, "branch", "--show-current"), mustGit(t, dst, "rev-parse", "HEAD")
 	mirrored := func() {
 		// What applying a workspace with an uncommitted rule leaves, and a file the user then made next to it.
-		writeFile(t, filepath.Join(dst, ".gitignore"), ".env\nlocal.db\n")
+		writeFile(t, filepath.Join(dst, ".gitignore"), ".env\nmine.txt\n")
 		writeFile(t, filepath.Join(dst, "mirrored.txt"), "from the source\n")
-		writeFile(t, filepath.Join(dst, "local.db"), "the user's own\n")
+		writeFile(t, filepath.Join(dst, "mine.txt"), "the user's own\n")
 	}
 	kept := func(step string) {
 		t.Helper()
-		if b, err := os.ReadFile(filepath.Join(dst, "local.db")); err != nil || string(b) != "the user's own\n" {
+		if b, err := os.ReadFile(filepath.Join(dst, "mine.txt")); err != nil || string(b) != "the user's own\n" {
 			t.Fatalf("%s: ignored file = %q, %v", step, b, err)
 		}
 		if _, err := os.Stat(filepath.Join(dst, "mirrored.txt")); !os.IsNotExist(err) {
