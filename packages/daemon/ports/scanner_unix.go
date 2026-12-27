@@ -323,7 +323,8 @@ func parseSSPorts(data []byte) []protocol.ListeningPort {
 		}
 		peer, line = nextFieldBytes(line)
 		if len(peer) > 0 {
-			meta, _ = nextFieldBytes(line)
+			// The rest of the line, as a program's name can have spaces: users:(("next-server (v1",pid=42,fd=21))
+			meta = line
 		}
 		var procName string
 		pid := 0
