@@ -85,6 +85,9 @@ func (s *Server) registerLeadTools(c *catalog) {
 		Name:        "update_queued_message",
 		Description: "Replace the text of a message still waiting in a session's queue; it keeps its position. Use this to correct an order instead of sending 'ignore my previous message'. Fails with QUEUE_CHANGED and the current queue when the message already ran.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in updateQueuedInput) (*sdkmcp.CallToolResult, any, error) {
+		if err := c.checkSessionMode(am, in.SessionID); err != nil {
+			return nil, nil, err
+		}
 		snap, err := am.UpdateQueuedMessage(in.SessionID, c.caller, in.MessageID, in.Text)
 		return queueResult(snap, c.caller, err)
 	})
@@ -157,6 +160,9 @@ func (s *Server) registerLeadTools(c *catalog) {
 		Name:        "reply",
 		Description: "Answer a question a child session asked you with ask_parent. The child resumes with your answer, and you get a message when it finishes that work.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in replyInput) (*sdkmcp.CallToolResult, any, error) {
+		if err := c.checkSessionMode(am, am.QuestionAsker(in.QuestionID)); err != nil {
+			return nil, nil, err
+		}
 		snap, err := am.Reply(c.caller, in.QuestionID, in.Answer)
 		if err != nil {
 			return nil, nil, err
