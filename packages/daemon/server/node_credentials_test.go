@@ -129,3 +129,11 @@ func TestJoiningTheFleetBringsCredentialsAndLeavingEndsThem(t *testing.T) {
 		t.Error("the member lost its token too")
 	}
 }
+
+// TestNodeToolThatLeavesAProcessBehindSucceeds asks a command for a credential that starts an agent in the background, which keeps the command's output open.
+func TestNodeToolThatLeavesAProcessBehindSucceeds(t *testing.T) {
+	out, err := runNodeTool(t.Context(), "sleep 6 & echo issued", nil)
+	if err != nil || out != "issued\n" {
+		t.Fatalf("command = %q, %v", out, err)
+	}
+}

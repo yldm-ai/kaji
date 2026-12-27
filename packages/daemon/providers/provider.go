@@ -5,6 +5,7 @@ package providers
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -685,6 +686,9 @@ func (r *Registry) Snapshots(ctx context.Context) []protocol.ProviderSnapshotEnt
 	return out
 }
 
+// installOutputGrace is how long the output of an installer that ended is read on.
+const installOutputGrace = 2 * time.Second
+
 // InstallProvider executes a provider's advertised install command safely and returns output.
 func (r *Registry) InstallProvider(ctx context.Context, providerID string) (string, error) {
 	p, ok := r.Get(providerID)
@@ -698,8 +702,15 @@ func (r *Registry) InstallProvider(ctx context.Context, providerID string) (stri
 	tctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(tctx, "sh", "-c", snap.InstallCommand)
+	isolateProcessGroup(cmd)
+	cmd.Cancel = func() error {
+		killProcessGroup(cmd)
+		return nil
+	}
+	// What the installer left running in the background may hold its output for good, which is not the installer's failure.
+	cmd.WaitDelay = installOutputGrace
 	out, err := cmd.CombinedOutput()
-	if err != nil {
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return string(out), fmt.Errorf("install %s: %s (%w)", providerID, strings.TrimSpace(string(out)), err)
 	}
 	return strings.TrimSpace(string(out)), nil

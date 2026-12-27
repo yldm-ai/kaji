@@ -460,7 +460,8 @@ func installProgram(ctx context.Context, program, command string) error {
 	cmd := exec.CommandContext(ctx, "bash", "-o", "pipefail", "-c", command)
 	cmd.WaitDelay = time.Second
 	out, err := cmd.CombinedOutput()
-	if err != nil {
+	// A process that the installer left in the background may hold its output, which is not the installer's failure.
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		text := strings.TrimSpace(string(out))
 		return fmt.Errorf("%w: %s", err, text[max(len(text)-300, 0):])
 	}

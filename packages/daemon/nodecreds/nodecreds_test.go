@@ -454,3 +454,12 @@ func TestGitUsesTheKeyOfTheRepository(t *testing.T) {
 		}
 	}
 }
+
+// TestInstallerThatLeavesAProcessBehindSucceeds installs a program with a command that starts a server in the background, which keeps the command's output open.
+func TestInstallerThatLeavesAProcessBehindSucceeds(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := installProgram(t.Context(), "kaji-test-program", "sleep 6 & printf '#!/bin/sh\\n' > '"+bin+"/kaji-test-program'; chmod +x '"+bin+"/kaji-test-program'"); err != nil {
+		t.Fatal(err)
+	}
+}
