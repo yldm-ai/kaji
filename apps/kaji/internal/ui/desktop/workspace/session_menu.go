@@ -30,6 +30,14 @@ func sessionMenuItems(cx *core.Scope, app *state.AppState, sessionID func() stri
 			TextFunc: func() string { return locales.SessionMoveAction(cx) },
 			OnSelect: func() { app.SessionMove.Open(id(), "", "") },
 		},
+		core.Show{When: app.HasLoops, Then: func(cx *core.Scope) core.Node {
+			return motion.MenuItem{
+				TestID:   testID("loop"),
+				Icon:     lucide.Repeat,
+				TextFunc: func() string { return locales.LoopTitle(cx) },
+				OnSelect: func() { app.AskLoop(id()) },
+			}
+		}},
 		core.Show{When: app.SessionFiles.Available, Then: func(cx *core.Scope) core.Node {
 			return motion.MenuItem{
 				TestID:   testID("files"),
