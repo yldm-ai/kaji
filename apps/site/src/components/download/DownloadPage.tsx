@@ -138,17 +138,13 @@ export function DownloadPage() {
         <div className="wrap">
           <h2 className="text-2xl font-semibold sm:text-3xl">{t.download.studio}</h2>
           <p className="mt-4 max-w-prose leading-relaxed text-ink-soft">{t.download.studioText}</p>
-          <ul className="mt-8 grid gap-x-16 gap-y-10 lg:grid-cols-2">
-            {PLATFORMS.map((platform) => (
-              <li key={platform} className="flex flex-col">
-                <h3 className="mb-4 flex items-center gap-2.5 font-sans font-semibold">
-                  <PlatformMark id={platform} className="size-5" />
-                  {t.download[platform].name}
-                </h3>
-                <Files product="studio" platform={platform} />
-              </li>
-            ))}
-          </ul>
+          <div className="mt-8 max-w-sm">
+            <h3 className="mb-4 flex items-center gap-2.5 font-sans font-semibold">
+              <PlatformMark id="macos" className="size-5" />
+              {t.download.macos.name}
+            </h3>
+            <Files product="studio" platform="macos" />
+          </div>
         </div>
       </section>
 

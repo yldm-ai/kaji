@@ -1027,6 +1027,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 
 	s.Shell = newShellUIState(cx, s)
 	s.watchReading(cx)
+	s.watchForGit(cx)
 	s.watchTerminalDesk(cx)
 	s.Control = newControlState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)

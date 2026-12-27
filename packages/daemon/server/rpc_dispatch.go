@@ -648,6 +648,8 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	},
 		protocol.MsgHostLoadReq,
 		protocol.MsgPlacementStatusReq,
+		protocol.MsgFleetStatusReq,
+		protocol.MsgPlacementPlaceReq,
 		protocol.MsgHostReserveReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
@@ -684,6 +686,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgControlHostReq,
 		protocol.MsgControlTaskRegisterReq,
 		protocol.MsgControlDigestReq,
+		protocol.MsgControlPromoteReq,
 		protocol.MsgControlTestReq,
 		protocol.MsgControlPagesReq,
 		protocol.MsgControlLinkCreateReq,
