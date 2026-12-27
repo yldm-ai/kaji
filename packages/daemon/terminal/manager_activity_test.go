@@ -130,6 +130,18 @@ func TestManagerActivityEnvAndReports(t *testing.T) {
 	if v, ok := updates.Load(info.ID); !ok || v.(protocol.TerminalInfo).Activity == nil {
 		t.Fatal("activity changes are published as terminal updates")
 	}
+	// An agent that was killed reports nothing, but the shell says that its command ended.
+	if err := m.ReportActivity(info.ID, token, protocol.HookActivityRunning); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.WriteInput(info.ID, []byte("printf '\\033]633;D;137\\007'\n")); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the end of the killed agent's activity", func() bool {
+		v, _ := updates.Load(info.ID)
+		got := v.(protocol.TerminalInfo)
+		return got.Activity == nil && !got.Busy
+	})
 }
 
 func TestManagerTitlesAndRename(t *testing.T) {

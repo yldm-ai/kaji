@@ -17,6 +17,7 @@ const (
 	awakeLeaseSession     = "session:"
 	awakeLeaseScheduleRun = "schedule-run:"
 	awakeLeaseWorkflowRun = "workflow-run:"
+	awakeLeaseTerminal    = "terminal:"
 )
 
 // newKeepAwake creates the host sleep assertion holder, whose changes go to every client. It starts off, so a daemon that fails to start before Close holds nothing; wireKeepAwake applies the configured mode.
@@ -54,6 +55,15 @@ func (d *Daemon) wireKeepAwake() {
 // keepAwakeWorkflowRun holds the host awake while a workflow run executes; a run waiting at a gate waits for a person, not for the machine.
 func (d *Daemon) keepAwakeWorkflowRun(run protocol.WorkflowRun) {
 	d.awake.Set(awakeLeaseWorkflowRun+run.ID, run.Status == "running")
+}
+
+// keepAwakeTerminal holds the host awake while an agent that runs in terminal id reports that it works. One that waits for the user holds nothing.
+func (d *Daemon) keepAwakeTerminal(id string) {
+	// Two updates can arrive in either order, so the terminal's current state decides, as with sessions.
+	d.awakeTerminals.Lock()
+	defer d.awakeTerminals.Unlock()
+	info, ok := d.terminals.Get(id)
+	d.awake.Set(awakeLeaseTerminal+id, ok && info.Active && info.Busy)
 }
 
 // handleKeepAwakeRPC serves the keep-awake get and set requests.

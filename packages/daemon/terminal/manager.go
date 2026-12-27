@@ -167,6 +167,11 @@ func (m *Manager) newSession(info protocol.TerminalInfo, proc *ptyProcess, token
 			running = true
 		case 'A', 'D':
 			running = false
+			// An agent that crashed or was killed ran no hook for the end of its turn, but the shell is back at its prompt.
+			if s.activity.interrupt() {
+				s.info.Activity, s.info.Busy = nil, false
+				s.oscChanged = true
+			}
 		}
 		if running != s.info.CommandRunning {
 			s.info.CommandRunning = running

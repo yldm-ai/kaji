@@ -3,14 +3,19 @@
 package server_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/power"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -108,5 +113,95 @@ func TestKeepAwakeRPCsPersistAndBroadcast(t *testing.T) {
 	}
 	if !strings.Contains(report, "Keep awake\n  Mode: session") {
 		t.Fatalf("diagnostics lack the keep-awake section:\n%s", report)
+	}
+}
+
+type heldAwake struct{}
+
+func (heldAwake) Release()      {}
+func (heldAwake) Partial() bool { return false }
+
+func TestAgentsInTerminalsKeepTheComputerAwake(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", SleepAssertion: func(func(error)) (power.Assertion, error) { return heldAwake{}, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	info, err := cl.CreateTerminal(ctx, protocol.CreateTerminalRequest{Cwd: t.TempDir(), Rows: 24, Cols: 80})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := filepath.Join(t.TempDir(), "env")
+	if err := cl.SendTerminalInput(ctx, info.ID, "printf '%s %s ' \"$KAJI_ACTIVITY_TOKEN\" \"$KAJI_TERMINAL_ACTIVITY_URL\" > '"+env+"'\r"); err != nil {
+		t.Fatal(err)
+	}
+	var token, url string
+	for url == "" {
+		b, _ := os.ReadFile(env)
+		if fields := strings.Fields(string(b)); len(fields) == 2 && strings.HasSuffix(string(b), " ") {
+			token, url = fields[0], fields[1]
+		} else if ctx.Err() != nil {
+			t.Fatalf("the terminal did not write its environment: %q", b)
+		} else {
+			time.Sleep(30 * time.Millisecond)
+		}
+	}
+	report := func(state string) {
+		t.Helper()
+		body, _ := json.Marshal(protocol.TerminalActivityReport{TerminalID: info.ID, Token: token, State: state})
+		resp, err := http.Post(url, "application/json", bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _ = resp.Body.Close(); resp.StatusCode != http.StatusNoContent {
+			t.Fatalf("report %s: %s", state, resp.Status)
+		}
+	}
+	// The hold outlasts the work by half a minute. Turning it off and on again shows what holds the computer awake now.
+	want := func(when string, active bool) {
+		t.Helper()
+		if _, err := cl.SetKeepAwake(ctx, protocol.KeepAwakeOff); err != nil {
+			t.Fatal(err)
+		}
+		if st, err := cl.SetKeepAwake(ctx, protocol.KeepAwakeSession); err != nil || st.Active != active {
+			t.Errorf("%s: %+v, %v", when, st, err)
+		}
+	}
+	want("a shell at its prompt", false)
+	report(protocol.HookActivityRunning)
+	want("the agent works", true)
+	report(protocol.HookActivityNeedsInput)
+	want("the agent waits for the user", false)
+	report(protocol.HookActivityRunning)
+	want("it goes on", true)
+	report(protocol.HookActivityIdle)
+	want("its turn is over", false)
+	report(protocol.HookActivityRunning)
+	if err := cl.KillTerminal(ctx, info.ID); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := cl.SetKeepAwake(ctx, protocol.KeepAwakeOff); err != nil {
+			t.Fatal(err)
+		}
+		st, err := cl.SetKeepAwake(ctx, protocol.KeepAwakeSession)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !st.Active {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a closed terminal still keeps the computer awake")
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }

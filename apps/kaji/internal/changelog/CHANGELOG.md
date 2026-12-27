@@ -209,6 +209,7 @@
 - Terminals show the pictures of programs that print them as Sixel or for iTerm2, such as `chafa`, `img2sixel` and `imgcat`.
 - A terminal that prints faster than the connection can carry no longer cuts off the computer: it catches up with its current screen, while chat and Git go on.
 - Terminals can keep faint text readable: Settings > Appearance > Terminal has a minimum contrast, which is off at first and also comes along when you import the look of Ghostty.
+- With the terminal agent hooks on, an agent that works in a terminal keeps the computer awake like a session, and one that was killed no longer looks busy.
 
 ### Browser
 
