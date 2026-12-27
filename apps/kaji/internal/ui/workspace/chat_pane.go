@@ -426,7 +426,7 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 		return usageLimitResumedRow(cx)
 
 	case protocol.TimelineCompaction:
-		return compactionCard(cx, itemFn)
+		return compactionCard(cx, app, sessionID, itemFn)
 
 	case protocol.TimelineGoalTurn:
 		return goalTurnRow(cx, itemFn)

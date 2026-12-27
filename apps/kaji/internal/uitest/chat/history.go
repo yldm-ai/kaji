@@ -339,7 +339,7 @@ func RewindShowsFiles(t *testing.T) {
 	app.Key("escape")
 	app.WaitForGone("id:rewind-modal-dialog", 3*time.Second)
 
-	phone := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
+	phone := fixture.StartPhoneTestAppOn(t, d, state.BootOptions{SkipFirstRun: true})
 	fixture.PressMobileTab(phone, "tab-spaces")
 	fixture.RevealRow(phone, res.Workspace.ID)
 	phone.Press("id:ws-row-" + res.Workspace.ID)

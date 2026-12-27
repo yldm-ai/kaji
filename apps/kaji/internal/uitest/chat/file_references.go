@@ -58,7 +58,7 @@ func FileReferences(t *testing.T) {
 	app.Screenshot("file-references/open-at-line")
 
 	back := func() {
-		app.Press("id:station-chat")
+		fixture.ShowDocument(app, "chat")
 		app.WaitFor("id:assistant-message", 5*time.Second)
 		app.Settle()
 	}

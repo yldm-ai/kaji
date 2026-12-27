@@ -3,6 +3,7 @@
 package session
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -204,5 +205,21 @@ func TestFindSessionsByFile(t *testing.T) {
 	}
 	if _, err := m.FindSessions(protocol.FindSessionsRequest{Path: "src", Since: "soon"}); err == nil {
 		t.Fatal("an unreadable since should fail")
+	}
+}
+
+func TestSearchLimitIsCappedNotDropped(t *testing.T) {
+	_, st := newSearchManager(t)
+	for i := range searchMaxLimit + 10 {
+		if _, err := st.SaveSession(protocol.SessionSnapshot{ID: fmt.Sprintf("se-%03d", i), WorkspaceID: "ws-1", Provider: "demo", Title: "More"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, err := NewManager(st, providers.NewRegistry(protocol.DaemonConfig{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := searchSessions(t, m, protocol.SearchSessionsRequest{Query: "provider:demo", Limit: 500}); len(res.Matches) != searchMaxLimit || !res.HasMore {
+		t.Errorf("a page of 500 has %d matches, more %v", len(res.Matches), res.HasMore)
 	}
 }

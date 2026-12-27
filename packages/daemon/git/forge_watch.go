@@ -50,7 +50,7 @@ func ClassifyForgeError(err error) string {
 		return protocol.ForgeFailureCLIMissing
 	case strings.Contains(msg, "auth login"), strings.Contains(msg, "not logged"), strings.Contains(msg, "no login"), strings.Contains(msg, "authentication"), strings.Contains(msg, "http 401"), strings.Contains(msg, "401 unauthorized"), strings.Contains(msg, "bad credentials"):
 		return protocol.ForgeFailureNotAuthenticated
-	case strings.Contains(msg, "could not resolve to"), strings.Contains(msg, "not found"), strings.Contains(msg, "http 404"):
+	case strings.Contains(msg, "could not resolve to"), strings.Contains(msg, "not found"), strings.Contains(msg, "couldn't be found"), strings.Contains(msg, "http 404"):
 		return protocol.ForgeFailureNotFound
 	}
 	return protocol.ForgeFailureError
@@ -256,6 +256,10 @@ func (g giteaForge) WatchSnapshot(ctx context.Context, ref protocol.ChangeReques
 	var p giteaPRAPI
 	if err := api(&p, repo+"/pulls/"+n); err != nil {
 		return protocol.ChangeRequestSnapshot{}, err
+	}
+	if p.Number == 0 {
+		// tea api exits 0 on HTTP errors, whose body would read as a closed pull request.
+		return protocol.ChangeRequestSnapshot{}, fmt.Errorf("read pull request #%d: %s", ref.Number, cmp.Or(p.Message, "not found"))
 	}
 	var combined giteaCombinedStatus
 	if p.Head.SHA != "" {

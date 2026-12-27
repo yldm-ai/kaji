@@ -1,6 +1,7 @@
 package company
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -488,7 +489,8 @@ func BuildControlRoster(
 		if a.Seat != b.Seat {
 			return a.Seat - b.Seat
 		}
-		return strings.Compare(a.Name, b.Name)
+		// The people of missions come out of a map, so two of one name need a last word on who is first.
+		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.ID, b.ID))
 	})
 	return out
 }

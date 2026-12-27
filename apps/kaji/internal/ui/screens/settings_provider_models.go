@@ -22,13 +22,27 @@ func providerModelForm(cx *core.Scope, app *state.AppState, entry func() *protoc
 		id, p := strings.TrimSpace(model.Get()), entry()
 		return id != "" && p != nil && !slices.ContainsFunc(p.Models, func(m protocol.AgentModelDefinition) bool { return m.ID == id })
 	}
+	// The field keeps the ID until the provider has it, as the host may refuse it.
+	adding := core.NewSignal(cx, "")
+	cx.Effect(func() {
+		id, p := adding.Get(), entry()
+		if id == "" || p == nil || !slices.ContainsFunc(p.Models, func(m protocol.AgentModelDefinition) bool { return m.ID == id }) {
+			return
+		}
+		cx.Untrack(func() {
+			adding.Set("")
+			if strings.TrimSpace(model.GetUntracked()) == id {
+				model.Set("")
+			}
+		})
+	})
 	add := func() {
 		p := core.Untracked(cx, entry)
 		if p == nil || !core.Untracked(cx, usable) {
 			return
 		}
 		id := strings.TrimSpace(model.GetUntracked())
-		model.Set("")
+		adding.Set(id)
 		app.SaveProviderConf(p.Provider, func(c *protocol.ProviderUserConf) { c.AddModel(id, "") })
 	}
 	return motion.FormRow{

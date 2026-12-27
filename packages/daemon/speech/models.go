@@ -245,6 +245,12 @@ func (l *ModelLibrary) fetch(spec localModelSpec, dl *modelDownload) error {
 	if err := os.MkdirAll(downloads, 0o755); err != nil {
 		return err
 	}
+	// The daemon may have ended in the middle of an earlier download, which leaves its file.
+	if left, err := filepath.Glob(filepath.Join(downloads, spec.File+".*.tmp")); err == nil {
+		for _, path := range left {
+			_ = os.Remove(path)
+		}
+	}
 	ctx, cancel := context.WithCancel(l.ctx)
 	defer cancel()
 	stalled := time.AfterFunc(downloadStall, cancel)

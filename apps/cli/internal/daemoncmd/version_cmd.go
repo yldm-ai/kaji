@@ -18,8 +18,9 @@ import (
 
 // NewClusterCmd shows how work spreads over the hosts.
 func NewClusterCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "cluster", Short: "Show the load of every host and where new work goes"}
+	cmd := &cobra.Command{Use: "cluster", Short: "Show the hosts and where new work goes, and change what a host is for"}
 	cmd.AddCommand(newClusterLoadCmd())
+	cmd.AddCommand(newClusterNodeCmds()...)
 	return cmd
 }
 
