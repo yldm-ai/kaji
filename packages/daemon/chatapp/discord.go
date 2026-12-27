@@ -171,7 +171,7 @@ func (d *discordApp) Send(ctx context.Context, to Address, text string) error {
 	if err != nil {
 		return err
 	}
-	for i, part := range split(text, discordLimit) {
+	for i, part := range splitMarkdown(discordMarkdown(text), discordLimit) {
 		create := discord.MessageCreate{Content: part, Flags: discord.MessageFlagSuppressEmbeds, Nonce: rand.Text()[:25], EnforceNonce: true}
 		if i == 0 && message != 0 {
 			create.MessageReference = &discord.MessageReference{MessageID: &message}

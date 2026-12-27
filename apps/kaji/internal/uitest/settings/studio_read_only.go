@@ -18,7 +18,7 @@ import (
 // SettingsStudioReadOnly: a device paired without daemon.manage is not asked to set up a host's company, even one that never saved it. Settings → Studio shows that host's company with every control disabled under a note that says why; clicking a control opens no menu and saves nothing; and a company the owner saves still shows there, read-only.
 func SettingsStudioReadOnly(t *testing.T) {
 	d := fixture.StartTestDaemon(t)
-	app := fixture.StartShellTestAppAs(t, d, fixture.StudioReaderPermissions)
+	app := fixture.StartShellTestAppAs(t, d, fixture.StudioReaderPermissions, fixture.OnMac())
 	// d never saved a company, so an owner switching to it gets the company step here (CompanyOnNewHost).
 	app.Advance(time.Second)
 	if app.Exists("id:onboarding-dialog") || app.Exists("id:onboarding-company") {

@@ -322,6 +322,11 @@ func stripANSIFrom(s []byte, i int, out []byte) []byte {
 								fastOK = false
 								break
 							}
+							// A character's later bytes are no controls, though they may look like the 8-bit ones: 本 holds 0x9c, which ends a sequence.
+							if rw := utf8LeadLen(c); c >= 0xc2 && c <= 0xf4 && j+rw <= n && validUTF8ContBytes(s[j+1:j+rw]) {
+								j += rw
+								continue
+							}
 							if c == 0x18 || c == 0x1a || (c >= 0x80 && c <= 0x9f) {
 								fastOK = false
 								break

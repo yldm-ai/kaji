@@ -95,6 +95,8 @@ type CompactionDetail struct {
 	// Trigger is CompactionManual, CompactionAuto, CompactionOverflow or CompactionHandoff.
 	Trigger      string `json:"trigger"`
 	Instructions string `json:"instructions,omitempty"`
+	// Kept is what the agent wrote down to go on from, when it says so.
+	Kept string `json:"kept,omitempty"`
 	// BeforeTokens and AfterTokens are the context window tokens in use before and after, when the provider reports them.
 	BeforeTokens int   `json:"beforeTokens,omitempty"`
 	AfterTokens  int   `json:"afterTokens,omitempty"`

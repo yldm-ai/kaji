@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -121,7 +119,7 @@ func BoardIssues(t *testing.T) {
 	app.WaitForGone("id:board-card-to-issue-confirm-"+added.ID, 5*time.Second)
 
 	// 5. A phone shows the same.
-	phone := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
+	phone := fixture.StartPhoneTestAppOn(t, d, state.BootOptions{SkipFirstRun: true})
 	fixture.PressMobileTab(phone, "tab-spaces")
 	phone.WaitFor("id:spaces-view-board", 5*time.Second)
 	phone.Press("id:spaces-view-board")

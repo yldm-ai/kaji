@@ -4,6 +4,7 @@ package settings
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -214,9 +215,12 @@ func ShortcutOverridesRebind(t *testing.T) {
 	app.WaitFor("id:command-center-palette", 3*time.Second)
 }
 
-// walkOnboarding presses Next on every page of a fresh client's wizard once that page shows, so the company step's save finishes before the wizard moves on, and waits for the wizard to close.
-func walkOnboarding(app *nsgotest.App) {
+// walkOnboarding presses Next on every page of a fresh client's wizard once that page shows, so the save of Kaji Studio's company step finishes before the wizard moves on, and waits for the wizard to close.
+func walkOnboarding(app *nsgotest.App, company bool) {
 	for _, page := range []string{"onboarding-languages", "onboarding-company", "theme-picker", "onboarding-providers", "onboarding-add-project", "onboarding-pair"} {
+		if page == "onboarding-company" && !company {
+			continue
+		}
 		app.WaitFor("id:onboarding-dialog >> id:"+page, 5*time.Second)
 		switch page {
 		case "onboarding-providers", "onboarding-add-project", "onboarding-pair":
@@ -229,13 +233,20 @@ func walkOnboarding(app *nsgotest.App) {
 }
 
 func FirstRunOnboarding(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	fixture.InStudio(t)
+	home, err := os.MkdirTemp("", "kaji-onboarding-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An agent whose version the daemon asked for can still write there as the test ends.
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	t.Setenv("HOME", home)
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	// A fresh client opens onboarding once the host connects and walks every step on its defaults: Next on the company saves the default company, and Finish marks the release notes as seen.
 	d := fixture.StartTestDaemon(t)
 	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{}, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	app.WaitFor("id:onboarding-dialog", 10*time.Second)
-	walkOnboarding(app)
+	walkOnboarding(app, true)
 	app.WaitFor("id:home-surface", 5*time.Second)
 	if p, _ := fixture.StudioCompany(t, d); p.Revision != 1 || p.Kind != protocol.StudioKindGame || p.Floors != protocol.StudioFloors || p.Hires != protocol.MaxStudioHires || p.Language != "en" {
 		t.Fatalf("finishing on the defaults saved %+v", p)

@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/placement"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -51,10 +50,7 @@ func (d *Daemon) promote() error {
 	if !d.sharesHosts() {
 		return errors.New("this daemon keeps its hosts to itself, so it has no fleet to control")
 	}
-	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.ControlCenter.Enabled = true }); err != nil {
-		return err
-	}
-	return d.conn.fleet.Promote()
+	return d.control.promote()
 }
 
 // viaLink reports whether c is another daemon. Its questions are answered here, never passed on, so that two daemons that disagree about the role do not ask each other forever.
@@ -165,7 +161,7 @@ func (d *Daemon) placeByControl(ctx context.Context, c *wsClient, req protocol.C
 	ask := protocol.PlacementPlaceRequest{ServerID: d.cfgMgr.ServerID(), Workspace: req, Want: job.want, Hosts: d.knownHosts(), Pushed: job.pushed()}
 	ask.Workspace.IdempotencyKey = job.key
 	if job.key == "" {
-		ask.Workspace.IdempotencyKey = "placed-" + uuid.NewString()
+		ask.Workspace.IdempotencyKey = newPlacementKey()
 	} else if err := d.store.SavePlacementReceipt(job.key, store.PlacementReceipt{HostID: h.ID, HostName: h.Name, ByControl: true, TaskLabels: job.labels, HostRules: job.want.HostRules}); err != nil {
 		// Asked again, the same work has to go to the same computer.
 		return resp, err
@@ -303,7 +299,10 @@ func (d *Daemon) placeForKeyed(ctx context.Context, c *wsClient, ask protocol.Pl
 		return res, err
 	}
 	if !ok {
-		job := &placeJob{want: ask.Want, movable: true, askedBy: append(slices.Clone(ask.Hosts), ask.ServerID, d.cfgMgr.ServerID()), pushed: func() bool { return ask.Pushed }, key: receiptKey, say: d.placementNews(c, true, req.IdempotencyKey)}
+		job := &placeJob{want: ask.Want, movable: true, askedBy: append(slices.Clone(ask.Hosts), ask.ServerID, d.cfgMgr.ServerID()), pushed: func() bool { return ask.Pushed }, key: receiptKey, say: d.placementNews(d.tellPlacement(c, true, req.IdempotencyKey))}
+		if s := req.InitialSession; s != nil {
+			job.task = s.Labels[protocol.LabelTaskID]
+		}
 		job.work = d.hostEvents.place(req, ask.Want.Provider)
 		defer func() { job.work.done(res.CreateWorkspaceResponse, err, ctx.Err() != nil) }()
 		var h placement.Host

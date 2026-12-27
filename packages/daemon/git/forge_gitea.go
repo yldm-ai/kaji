@@ -68,7 +68,9 @@ type giteaRepoRef struct {
 
 // giteaPRAPI is the REST pull request object (`tea api repos/{owner}/{repo}/pulls/{index}`).
 type giteaPRAPI struct {
-	Number    int    `json:"number"`
+	Number int `json:"number"`
+	// Message is all there is of an error.
+	Message   string `json:"message"`
 	HTMLURL   string `json:"html_url"`
 	Title     string `json:"title"`
 	Body      string `json:"body"`

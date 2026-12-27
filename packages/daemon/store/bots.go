@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -1103,15 +1104,48 @@ type BotChat struct {
 	// Place is the name of a group.
 	Place string    `json:"place,omitempty"`
 	At    time.Time `json:"at"`
+	BotChatSettings
 }
 
+// BotChatSettings are what was set for a chat, which stays when somebody writes there.
+type BotChatSettings struct {
+	// Model is the model that somebody chose in the chat, while the bot has the provider and model of ModelInsteadOf.
+	Model          string `json:"model,omitempty"`
+	ModelInsteadOf string `json:"modelInsteadOf,omitempty"`
+}
+
+// SaveBotChat notes who wrote in a chat last. Its settings stay as they are.
 func (s *Store) SaveBotChat(c BotChat) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, _, err := s.GetBotChat(c.Address)
+	if err != nil {
+		return err
+	}
+	c.BotChatSettings = old.BotChatSettings
+	return s.putBotChat(c)
+}
+
+// UpdateBotChat changes the settings of a chat.
+func (s *Store) UpdateBotChat(address string, change func(*BotChatSettings)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok, err := s.GetBotChat(address)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("no chat %q", address)
+	}
+	change(&c.BotChatSettings)
+	return s.putBotChat(c)
+}
+
+func (s *Store) putBotChat(c BotChat) error {
 	raw, err := json.Marshal(c)
 	if err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	_, err = s.db.Exec(
 		`INSERT INTO bot_chats(address, connector_id, data, updated_at) VALUES(?,?,?,?)
 		 ON CONFLICT(address) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`,
