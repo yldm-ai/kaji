@@ -80,11 +80,18 @@ func (d *Daemon) resourceOwners() []resources.Owner {
 	return out
 }
 
+func (d *Daemon) machineStatus(ctx context.Context) protocol.MachineStatus {
+	if d.opts.MachineLoad != nil {
+		return d.opts.MachineLoad()
+	}
+	return d.resources.MachineStatus(ctx)
+}
+
 // handleResourcesSessionRPC serves machine.status, resources.snapshot and resources.end.
 func (d *Daemon) handleResourcesSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgMachineStatusReq:
-		d.sendSessionReply(client, protocol.MsgMachineStatusResp, sm.RequestID, d.resources.MachineStatus(ctx), nil)
+		d.sendSessionReply(client, protocol.MsgMachineStatusResp, sm.RequestID, d.machineStatus(ctx), nil)
 	case protocol.MsgResourcesSnapshotReq:
 		snap, err := d.resources.Snapshot(ctx)
 		d.sendSessionReply(client, protocol.MsgResourcesSnapshotResp, sm.RequestID, snap, err)

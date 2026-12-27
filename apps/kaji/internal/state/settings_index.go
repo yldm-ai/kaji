@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -115,6 +116,7 @@ var SettingsIndex = []SettingEntry{
 	{"general.browser-tools", SettingsGeneral, locales.Messages.SettingsBrowserTools, []string{"browser", "mcp"}},
 	{"general.remote-desktop", SettingsGeneral, locales.Messages.SettingsRemoteDesktop, []string{"remote desktop", "screen", "control", "vnc"}},
 	{"general.session-computer-use", SettingsGeneral, locales.Messages.SettingsSessionComputerUse, []string{"computer use", "sessions", "bots", "mouse", "keyboard", "screenshot"}},
+	{"general.computer-use-asks", SettingsGeneral, locales.Messages.SettingsComputerUseAsks, []string{"computer use", "apps", "allow", "permission"}},
 	{"general.failed-checks", SettingsGeneral, locales.Messages.SettingsFailedChecks, []string{"ci", "checks", "pull request", "pipeline"}},
 	{"general.usage-limit-auto-resume", SettingsGeneral, locales.Messages.SettingsUsageLimitAutoResume, []string{"usage limit", "resume", "quota"}},
 	{"general.review-auto-send", SettingsGeneral, locales.Messages.SettingsReviewAutoSend, []string{"review", "findings"}},
@@ -291,7 +293,7 @@ var SettingsIndex = []SettingEntry{
 	{"about.version", SettingsAbout, locales.Messages.SettingsVersion, []string{"version", "build"}},
 	{"about.local-update", SettingsAbout, locales.Messages.LocalUpdate, []string{"upgrade", "rollback", "build", "source", "本地更新", "构建", "回退"}},
 	{"about.whats-new", SettingsAbout, locales.Messages.ShellWhatsNew, []string{"changelog", "release notes"}},
-	{"about.onboarding", SettingsAbout, locales.Messages.ShellOnboardWelcome, []string{"onboarding", "tour"}},
+	{"about.onboarding", SettingsAbout, func(m locales.Messages) string { return m.ShellOnboardWelcome(core.App().Name) }, []string{"onboarding", "tour"}},
 	{"about.licenses", SettingsAbout, locales.Messages.SettingsLicenses, []string{"license", "open source", "notices"}},
 }
 

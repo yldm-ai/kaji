@@ -71,7 +71,7 @@ func withTerminalClient(fn func(ctx context.Context, cl *client.Client) error) e
 	return fn(ctx, cl)
 }
 
-// resolveTerminalID finds the terminal an argument names: its ID, a unique ID prefix, or its title.
+// resolveTerminalID finds the terminal an argument names: its ID, its title, or a unique ID prefix.
 func resolveTerminalID(ctx context.Context, cl *client.Client, arg string) (string, error) {
 	if strings.TrimSpace(arg) == "" {
 		return "", errors.New("the terminal ID is empty")
@@ -92,7 +92,7 @@ func resolveTerminalID(ctx context.Context, cl *client.Client, arg string) (stri
 			titled = append(titled, t.ID)
 		}
 	}
-	for _, matches := range [][]string{prefixed, titled} {
+	for _, matches := range [][]string{titled, prefixed} {
 		switch len(matches) {
 		case 0:
 		case 1:

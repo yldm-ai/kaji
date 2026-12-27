@@ -183,10 +183,51 @@ func CampusTheme(variant string) *core.Theme {
 	return campusBaseTheme
 }
 
-// DesktopTheme is Kaji Desktop's look: a dark variant when one is chosen, else NSGo's neutral colours.
-func DesktopTheme(variant string) *core.Theme {
-	if t := VariantTheme(variant); t != nil {
-		return t
+// Desktop has its own surfaces. A user-selected dark variant must not replace the light palette or change the theme of another window.
+var desktopThemes = sync.OnceValue(func() map[string]*core.Theme {
+	t := baseDefaultTheme().Clone()
+	p := &t.Dark
+	p.Background, p.Surface = core.RGB(0x15161a), core.RGB(0x1e1f25)
+	p.SurfaceHover, p.SurfacePressed = core.RGB(0x282a32), core.RGB(0x32343f)
+	p.Text, p.TextMuted, p.Border = core.RGB(0xf1f2f5), core.RGB(0xb5b7c4), core.RGB(0x3a3c47)
+	p.Accent, p.AccentText = core.RGB(0xb1b4ff), core.RGB(0x171830)
+	p.AccentHover, p.AccentPressed = core.RGB(0xc3c6ff), core.RGB(0x9399f7)
+	p.Focus, p.Selection, p.Scrollbar = core.RGB(0x949afe), core.RGB(0x30314b), core.RGB(0x50525d)
+	p.SetColor(SidebarRole, core.RGB(0x101115))
+	p.SetColor("line", core.RGB(0x2b2c34))
+	p.SetColor("inset", core.RGB(0x191a20))
+	p.SetColor("raised", core.RGB(0x25262e))
+	p.SetColor("field", core.RGB(0x1e1f26))
+	p.SetColor("fieldBorder", core.RGB(0x40424e))
+	p.SetColor("faint", core.RGB(0x9295a5))
+	p.SetColor("accentFill", core.RGB(0x9399f7))
+
+	p = &t.Light
+	p.Background, p.Surface = core.RGB(0xffffff), core.RGB(0xf8f9fc)
+	p.SurfaceHover, p.SurfacePressed = core.RGB(0xedeef4), core.RGB(0xe2e4ed)
+	p.Text, p.TextMuted, p.Border = core.RGB(0x1b1d27), core.RGB(0x555969), core.RGB(0xd3d5df)
+	p.Accent, p.AccentText = core.RGB(0x5056c3), core.RGB(0xffffff)
+	p.AccentHover, p.AccentPressed = core.RGB(0x464db4), core.RGB(0x393e9a)
+	p.Focus, p.Selection, p.Scrollbar = core.RGB(0x6268d4), core.RGB(0xe4e6ff), core.RGB(0xb3b5c2)
+	p.SetColor(SidebarRole, core.RGB(0xf5f6fa))
+	p.SetColor("line", core.RGB(0xe4e5eb))
+	p.SetColor("inset", core.RGB(0xf9f9fc))
+	p.SetColor("raised", core.RGB(0xffffff))
+	p.SetColor("field", core.RGB(0xffffff))
+	p.SetColor("fieldBorder", core.RGB(0xced1dd))
+	p.SetColor("faint", core.RGB(0x6a6e7f))
+	p.SetColor("accentFill", p.Accent)
+
+	themes := map[string]*core.Theme{"": t}
+	for _, v := range DarkVariants {
+		custom := t.Clone()
+		custom.Dark = VariantTheme(v.Name).Dark
+		themes[v.Name] = custom
 	}
-	return baseDefaultTheme()
+	return themes
+})
+
+func DesktopTheme(variant string) *core.Theme {
+	themes := desktopThemes()
+	return cmp.Or(themes[variant], themes[""])
 }

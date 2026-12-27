@@ -400,7 +400,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 
 	// --- Hub Hosts & Directory Sync ---
 	case protocol.MsgHubHostsReq:
-		list, err := d.listHosts()
+		list, err := d.fleetHosts()
 		d.sendHosts(client, protocol.MsgHubHostsResp, sm.RequestID, list, err)
 		return true
 

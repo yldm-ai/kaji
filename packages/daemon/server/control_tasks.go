@@ -391,8 +391,7 @@ func (c *controlCenter) register(ctx context.Context, client *wsClient, req prot
 	}
 	switch {
 	case req.SessionID != "":
-		// Like placement, a client that may not manage this daemon may not use its links.
-		res.Task, err = c.bindTask(ctx, key, req, client.permissions().has(protocol.PermDaemonManage))
+		res.Task, err = c.bindTask(ctx, key, req)
 	case req.Workspace != nil:
 		if !known {
 			t = store.ControlTask{Key: key, RegisteredAt: time.Now().UTC()}
@@ -415,11 +414,11 @@ func (c *controlCenter) register(ctx context.Context, client *wsClient, req prot
 }
 
 // bindTask gives the task to a session that exists.
-func (c *controlCenter) bindTask(ctx context.Context, key string, req protocol.ControlTaskRegisterRequest, links bool) (protocol.ControlTask, error) {
+func (c *controlCenter) bindTask(ctx context.Context, key string, req protocol.ControlTaskRegisterRequest) (protocol.ControlTask, error) {
 	t := store.ControlTask{Key: key, Title: req.Title, ETA: req.ETA, SessionID: req.SessionID, RegisteredAt: time.Now().UTC()}
 	if _, ok := c.d.sessions.Get(req.SessionID); ok {
 		t.ServerID = c.local.serverID
-	} else if links {
+	} else {
 		c.mu.Lock()
 		for _, h := range c.hosts {
 			if _, ok := h.sessions[req.SessionID]; ok {

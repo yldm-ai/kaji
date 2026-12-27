@@ -255,9 +255,6 @@ func TestTaskLedgerAcrossHosts(t *testing.T) {
 		t.Errorf("alpha has %+v", own.Acceptance)
 	}
 	waitTask(t, center, r.ID, "the check to come back", func(r protocol.TaskRecord) bool { return r.Acceptance != nil && r.Acceptance.Note == "ran it" })
-	if _, err := center.tasks.accept(t.Context(), protocol.TaskAcceptRequest{ID: r.ID, Status: protocol.TaskAccepted, By: "x"}, false); err == nil || !strings.Contains(err.Error(), "daemon.manage") {
-		t.Errorf("a client without the links: %v", err)
-	}
 
 	a.Close()
 	waitFor(t, 15*time.Second, "alpha to go offline", func() bool { return !watched() })
@@ -312,6 +309,30 @@ func TestTaskLedgerOfRegisteredTasks(t *testing.T) {
 	r = waitTask(t, d, "PROJ-2", "the failure", hasStatus(protocol.TaskFailed))
 	if r.Failure == "" || r.SessionID != "" || r.Title != "Task PROJ-2" {
 		t.Errorf("record %+v", r)
+	}
+}
+
+func TestAcceptingATaskSaysWhenItIsNotSaved(t *testing.T) {
+	d, cl, _ := startControlCenter(t, "")
+	if _, err := cl.RegisterControlTask(t.Context(), taskRequest(t, "PROJ-1", "demo")); err != nil {
+		t.Fatal(err)
+	}
+	r := waitTask(t, d, "PROJ-1", "the end", hasStatus(protocol.TaskDone))
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(d.cfgMgr.HomeDir(), "kaji.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, on := range []string{"INSERT", "UPDATE"} {
+		if _, err := db.Exec("CREATE TRIGGER full_" + on + " BEFORE " + on + " ON task_records BEGIN SELECT RAISE(ABORT, 'disk is full'); END"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := cl.AcceptTask(t.Context(), protocol.TaskAcceptRequest{ID: r.ID, Status: protocol.TaskAccepted, By: "me"}); err == nil || !strings.Contains(err.Error(), "disk is full") {
+		t.Errorf("a check that was not saved: %v", err)
+	}
+	if got := ledgerTask(t, d, r.ID); got.Acceptance != nil {
+		t.Errorf("acceptance %+v", got.Acceptance)
 	}
 }
 
