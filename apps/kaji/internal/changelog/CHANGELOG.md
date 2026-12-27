@@ -65,6 +65,7 @@
 - A session that started others is told when Kaji quitting unexpectedly cut one of them off, no longer takes a turn for a permission request you already answered, and once it is archived the others ask you themselves.
 - Sessions that end while the one that started them is busy are reported to it in one message, which costs one turn instead of one for each.
 - A session that gives another round of work to a session it started is told when that round is done, too.
+- A session that started a swarm shows it above the composer, on the phone among what goes on beside the turn: what it used of its money and time, which tasks run and why others wait. **End swarm** there, or `kaji swarm end`, stops the whole swarm.
 
 ### Chat
 
