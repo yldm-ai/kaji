@@ -177,3 +177,13 @@
   .control .ui-chips { flex-wrap: wrap; }
   .control .ui-chip { padding-inline: 3px; gap: 2px; }
 }
+
+.idle-host { padding: clamp(16px,3vw,32px); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
+.idle-host .host-title { display: flex; align-items: center; gap: 12px; }
+.idle-host h2 { font-size: 19px; }
+.idle-host p { margin-top: 6px; font-size: 14px; color: var(--muted); }
+.idle-host .jump { margin-top: 16px; }
+.idle-readings { display: flex; flex-wrap: wrap; gap: 12px 20px; border-block: 1px solid var(--line); padding: 16px 0; margin: 18px 0; color: var(--muted); font-size: 13px; }
+.idle-readings > div { flex: 1 1 120px; }
+.idle-readings b { font-size: 24px; color: var(--text); margin-right: 8px; }
+.idle-readings .over b { color: var(--waiting); }

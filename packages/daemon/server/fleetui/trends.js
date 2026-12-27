@@ -29,6 +29,15 @@ export function historyOf(hosts, metric, end, minutes) {
   });
 }
 
+// With one host, inspect all three readings at the same instant while the
+// plot and export keep the units of the selected metric.
+export function comparisons(hosts, rows, end, minutes) {
+  if (hosts.length !== 1) return rows;
+  const colors = { cpu: "var(--blue)", memory: "var(--violet)", sessions: "var(--green)" };
+  return hosts[0].metrics.flatMap(m => historyOf(hosts, m.key, end, minutes).map(r =>
+    ({ ...r, key: m.key, name: m.label, color: colors[m.key], metric: m.key })));
+}
+
 // Never carry a previous measurement into a gap.
 export function readingAt(series, at) {
   let near = null;
@@ -49,9 +58,11 @@ export function samplesCSV(rows, metric) {
 
 export function createTrends() {
   const palette = new Map();
-  let hosts, t, end, span, time, exact, max, rows = [], metric = "cpu", minutes = 30;
+  let hosts, t, end, span, time, exact, max, rows = [], entries = [], metric = "cpu", minutes = 30;
   let focus = null, cursor = null, locked = null, cycleAt = null;
+  let overlay = true, plotted = [];
   const label = el("span");
+  const compareBoth = button("overlay", () => { overlay = !overlay; update(); }, icon("pulse").el, el("span"));
   const metrics = metricKeys.map(key => button("", () => {
     metric = key;
     cycleAt = null;
@@ -72,7 +83,7 @@ export function createTrends() {
     put(fold, "aria-expanded", String(!collapsed));
   }, label, icon("chevron").el);
   put(fold, "aria-expanded", "true");
-  const heading = el("div", "trends-head", fold, el("div", "switch", ...metrics), el("div", "switch period", ...ranges), el("div", "plot-tools", rotate, download));
+  const heading = el("div", "trends-head", fold, el("div", "switch", ...metrics), compareBoth, el("div", "switch period", ...ranges), el("div", "plot-tools", rotate, download));
   const plot = svg("svg", { viewBox: "0 0 720 160", preserveAspectRatio: "none", "aria-hidden": "true" });
   const y = el("div", "axis-y"), x = el("div", "axis-x"), cross = el("div", "hairline"), when = el("span");
   const message = el("div", "sampling");
@@ -86,37 +97,48 @@ export function createTrends() {
   const titles = el("div", "legend-title", el("span"), el("span"), el("span"), el("span"));
   const compare = el("div", "compare", resume, titles, legend);
   const root = el("section", "trends", heading, el("div", "trends-body", canvas, compare));
-  const fmt = v => v == null ? "–" : Math.round(v) + (metric === "sessions" ? "" : "%");
+  const fmt = (v, unit = metric) => v == null ? "–" : Math.round(v) + (unit === "sessions" ? "" : "%");
 
   function createLine() {
-    let key, peakAt;
+    let key, peakAt, unit;
     const name = el("span"), current = el("b"), avg = el("span"), dot = el("i");
     const peak = button("peak", () => {
       locked = peakAt;
-      focus = key;
+      if (unit) metric = unit;
+      else focus = key;
       cycleAt = null;
       update();
     });
-    const row = button("legend-row", () => { focus = focus === key ? null : key; update(); },
+    const row = button("legend-row", () => {
+      if (unit) { metric = unit; cycleAt = null; }
+      else focus = focus === key ? null : key;
+      update();
+    },
       el("span", "", dot, name), current, avg);
     return {
       el: el("div", "legend-entry", row, peak),
       update(r) {
         key = r.key;
+        unit = r.metric;
         peakAt = r.peakAt;
         dot.style.background = r.color;
+        if (unit) row.parentNode.style.setProperty("--series", r.color);
         say(name, r.name);
         put(row, "title", r.name);
-        put(row, "aria-pressed", String(focus === key));
-        say(avg, fmt(r.average));
-        say(peak, fmt(r.peak));
+        put(row, "aria-pressed", String(unit ? metric === unit : focus === key));
+        const initial = unit && r.points.length < 2;
+        put(avg, "data-title", initial ? "" : t.panel.average);
+        put(peak, "data-title", t.panel.peak);
+        peak.hidden = !!initial;
+        say(avg, initial ? (r.limit ? t.limitLine(fmt(r.limit, unit)) : t.collecting) : fmt(r.average, unit));
+        say(peak, fmt(r.peak, unit));
         peak.disabled = peakAt === null;
-        const hint = peak.disabled ? t.noReading : [t.panel.jumpPeak, r.name, fmt(r.peak), exact(peakAt)].join(" · ");
+        const hint = peak.disabled ? t.noReading : [t.panel.jumpPeak, r.name, fmt(r.peak, unit), exact(peakAt)].join(" · ");
         put(peak, "title", hint);
         put(peak, "aria-label", hint);
       },
       read(value, over) {
-        say(current, fmt(value));
+        say(current, fmt(value, unit));
         current.classList.toggle("over", over);
       },
     };
@@ -134,16 +156,19 @@ export function createTrends() {
     say(resume.lastChild, exact(at) + " · " + t.panel.resumeLive);
     say(titles.children[1], inspecting ? time(at) : t.panel.current);
     const values = [];
-    rows.forEach((row, i) => {
+    entries.forEach(row => {
       const value = readingAt(row.series, at);
       parts.get(row.key).read(value, value !== null && row.limit !== null && value >= row.limit);
+      values.push(row.name + " " + fmt(value, row.metric));
+    });
+    plotted.forEach((row, i) => {
+      const value = readingAt(row.series, at);
       const mark = marks.children[i];
       mark.hidden = value === null || (focus !== null && row.key !== focus);
       if (!mark.hidden) {
         mark.style.left = fraction * 100 + "%";
         mark.style.bottom = (value / max) * 100 + "%";
       }
-      values.push(row.name + " " + fmt(value));
     });
     put(canvas, "aria-valuenow", String(Math.round(fraction * 100)));
     put(canvas, "aria-valuetext", [exact(at), ...values].join(", "));
@@ -208,36 +233,64 @@ export function createTrends() {
       if (!palette.has(r.key)) palette.set(r.key, colors[i] || `hsl(${(i * 137.5) % 360} 65% 54%)`);
       r.color = palette.get(r.key);
     }
-    say(titles.firstChild, t.hosts);
+    entries = comparisons(hosts, rows, end, minutes);
+    const solo = hosts.length === 1;
+    if (solo) {
+      focus = null;
+      if (rows.length) rows[0].color = entries.find(r => r.metric === metric).color;
+    }
+    root.classList.toggle("single", solo);
+    compare.classList.toggle("solo", solo);
+    compareBoth.hidden = !solo || metric === "sessions";
+    say(compareBoth.lastChild, t.overlay);
+    put(compareBoth, "aria-pressed", String(overlay));
+    plotted = overlay && !compareBoth.hidden ? entries.filter(r => r.metric !== "sessions") : rows;
+    say(titles.firstChild, solo ? t.resource : t.hosts);
     say(titles.children[2], t.panel.average);
     say(titles.lastChild, t.panel.peak);
-    keyed(legend, parts, rows, createLine, (part, r) => part.update(r));
+    keyed(legend, parts, entries, createLine, (part, r) => part.update(r));
     const single = focus === null && rows.length === 1 ? rows[0] : rows.find(r => r.key === focus);
-    const high = rows.reduce((max, r) => Math.max(max, r.peak || 0), single?.limit || 0);
+    const high = plotted.reduce((max, r) => Math.max(max, r.peak || 0), single?.limit || 0);
     max = metric === "sessions" ? Math.max(4, Math.ceil(high / 4) * 4) : Math.max(100, Math.ceil(high / 20) * 20);
     threshold.hidden = !single?.limit;
     if (!threshold.hidden) {
       threshold.style.bottom = 100 * single.limit / max + "%";
-      say(threshold.firstChild, t.limitLine(fmt(single.limit)));
+      say(threshold.firstChild, (plotted.length > 1 && solo ? t[metric] + " " : "") + t.limitLine(fmt(single.limit)));
     }
     const ticks = [0, .25, .5, .75, 1];
     y.replaceChildren(...ticks.map(v => el("span", "", fmt(max * (1 - v)))));
     x.replaceChildren(...ticks.map(v => el("span", "", time(end - (1 - v) * span))));
-    const lines = [];
-    for (const r of rows) {
-      let d = "", last = 0;
+    const lines = [], fills = [];
+    for (const r of plotted) {
+      let d = "", last = 0, left = 0, right = 0, area = "";
+      const accent = r.metric ? r.metric === metric : single === r;
+      function closeRun() {
+        if (area && accent && right > left) fills.push(area + "L" + right + " 160H" + left + "Z");
+        area = "";
+      }
       for (const p of r.series) {
-        if (p.value === null) { last = 0; continue; }
+        if (p.value === null) { closeRun(); last = 0; continue; }
         const px = 720 * (1 - (end - p.at) / span);
         const py = 160 * (1 - p.value / max);
-        d += (last && p.at - last <= 45000 ? "L" : "M") + px.toFixed(2) + " " + py.toFixed(2) + "h0";
+        if (!last || p.at - last > 45000) { closeRun(); left = px.toFixed(2); }
+        right = px.toFixed(2);
+        const part = (area ? "L" : "M") + right + " " + py.toFixed(2) + "h0";
+        d += part;
+        area += part;
         last = p.at;
       }
+      closeRun();
       const path = svg("path", { d, stroke: r.color, opacity: !focus || r.key === focus ? 1 : .12, "vector-effect": "non-scaling-stroke" });
       if (focus === r.key) lines.push(path); else lines.unshift(path);
     }
+    if (fills.length && single) {
+      const gradient = svg("linearGradient", { id: "trend-fill", x2: "0", y2: "1" },
+        svg("stop", { "stop-color": single.color, "stop-opacity": ".28" }),
+        svg("stop", { offset: "100%", "stop-color": single.color, "stop-opacity": ".015" }));
+      lines.unshift(svg("defs", {}, gradient), svg("path", { d: fills.join(""), fill: "url(#trend-fill)" }));
+    }
     plot.replaceChildren(...lines);
-    marks.replaceChildren(...rows.map(r => {
+    marks.replaceChildren(...plotted.map(r => {
       const mark = el("i");
       mark.style.background = r.color;
       return mark;
