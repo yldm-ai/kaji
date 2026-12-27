@@ -3,7 +3,9 @@
 package sidebar
 
 import (
+	"fmt"
 	"testing"
+	"time"
 
 	_ "github.com/nsgo-dev/nsgo" // Link the on-device test host.
 	"github.com/nsgo-dev/nsgo/base/dragdrop"
@@ -79,5 +81,44 @@ func TestDesktopWorkspaceList(t *testing.T) {
 	app.Settle()
 	if !app.Exists("id:sidebar-host-build") || app.Exists("id:sidebar-no-results") {
 		t.Fatal("a remote match should not show an empty result")
+	}
+}
+
+// TestWaitingWorkspaceKeepsItsName covers a row whose workspace waits for a whole swarm: the wait stands on the line under the name, and the name has as much room as in a row that only works.
+func TestWaitingWorkspaceKeepsItsName(t *testing.T) {
+	projects, rows, sessions := seedSidebarBenchData(2, 1)
+	since := time.Now().Add(-3 * time.Minute)
+	ids := make([]string, 30)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("worker-%d", i)
+	}
+	for i := range rows {
+		rows[i].ProjectID, rows[i].Title, rows[i].TitleSource = projects[0].ID, "Harbour at sunset", protocol.TitleSourceUser
+		sessions[i].Status, sessions[i].TurnStartedAt = protocol.SessionStatusRunning, &since
+	}
+	sessions[1].Status, sessions[1].WaitingOn = protocol.SessionStatusIdle, &protocol.SessionWaitingOn{SessionIDs: ids}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Projects.Set(projects[:1])
+		s.Workspaces.Set(rows)
+		s.Sessions.Set(sessions)
+		s.Shell.SidebarShowBranch.Set(true)
+		s.ActiveNav.Set(state.NavWorkspace)
+		return dragdrop.Area{Children: []core.Node{View{App: s}}}
+	}, nsgotest.Size(248, 780), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.Settle()
+	app.Screenshot("sidebar/waiting")
+	if says := app.Find("id:ws-activity-ws-0001").Text; says != "Waiting for 30 sessions" {
+		t.Errorf("the line under the name says %q", says)
+	}
+	if !app.Exists("id:ws-branch-ws-0000") || app.Exists("id:ws-branch-ws-0001") {
+		t.Error("the branch has to show while the workspace works and to leave the line to what it waits for")
+	}
+	name := func(id string) core.Size {
+		return app.Find("id:ws-row-" + id + " >> text:Harbour at sunset").WindowFrame().Size
+	}
+	if works, waits := name("ws-0000"), name("ws-0001"); waits.Height != works.Height || waits.Width+30 < works.Width {
+		t.Errorf("the name takes %v while the workspace waits and %v while it works", waits, works)
 	}
 }

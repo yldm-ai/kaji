@@ -62,8 +62,11 @@ func TestEndOfTheReplayWaitsForTheSession(t *testing.T) {
 // compactionSink passes on the compactions of a turn.
 type compactionSink struct {
 	providers.EventSink
+	began     chan struct{}
 	compacted chan protocol.CompactionDetail
 }
+
+func (s compactionSink) OnCompactionStart() { close(s.began) }
 
 func (s compactionSink) OnCompaction(d protocol.CompactionDetail) { s.compacted <- d }
 
@@ -74,16 +77,21 @@ func TestAgentsOwnCompactionReachesTheTurn(t *testing.T) {
 			return
 		}
 		_ = r.Reply(obj{"wire": 3, "build": "b", "turns": []obj{{"id": "turn-1"}}}, nil)
-		_ = conn.Notify("events", []obj{{"seq": 1, "kind": "compaction", "turnId": "turn-1", "compaction": obj{"trigger": "auto", "beforeTokens": 182000}}})
+		_ = conn.Notify("events", []obj{{"seq": 1, "kind": "compacting", "turnId": "turn-1"}, {"seq": 2, "kind": "compaction", "turnId": "turn-1", "compaction": obj{"trigger": "auto", "beforeTokens": 182000}}})
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	sink := compactionSink{compacted: make(chan protocol.CompactionDetail, 1)}
+	sink := compactionSink{began: make(chan struct{}), compacted: make(chan protocol.CompactionDetail, 1)}
 	go func() { _, _ = host.ResumeTurn(ctx, providers.TurnRequest{SessionID: "a", TurnID: "turn-1"}, sink) }()
 	select {
 	case got := <-sink.compacted:
 		if want := (protocol.CompactionDetail{Trigger: protocol.CompactionAuto, BeforeTokens: 182000}); got != want {
 			t.Fatalf("the turn was told %+v, want %+v", got, want)
+		}
+		select {
+		case <-sink.began:
+		default:
+			t.Fatal("the turn never heard that the compaction began")
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the turn never heard of the compaction")

@@ -2468,6 +2468,8 @@ type managerSink struct {
 	timerDue    time.Time
 	over        bool
 	tools       map[string]*protocol.TimelineRow
+	// compacting is the row of the compaction the agent began by itself and has not ended (see compaction.go).
+	compacting *protocol.TimelineRow
 	// doing is what each running tool call does, and lingerTimer clears the activity a while after the last one (see live_activity.go).
 	doing       map[string]protocol.ActivityKind
 	lingerTimer *time.Timer
@@ -2674,6 +2676,7 @@ func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.S
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.flushSecretBuffersLocked()
+	s.cancelCompactionLocked()
 	// Both streaming reasoning and assistant rows are persisted below with Streaming=false;
 	// flush unsent deltas and timers without writing and FTS-indexing the same full text twice.
 	saveReasoning := !(s.reasoningText.row != nil && s.reasoningText.row.Item.Streaming)
