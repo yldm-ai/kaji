@@ -88,6 +88,14 @@ func phoneArrange(cx *core.Scope, app *state.AppState, open *core.Signal[bool], 
 						phone.Hairline(cx, phone.Inset),
 						origin(state.SidebarHideOtherClient, "sidebar-hide-other-client", func() string { return locales.SidebarHideOtherClient(cx) }),
 					),
+					core.Show{When: func() bool { return sh.GroupingNow() == state.SidebarGroupProject }, Then: func(cx *core.Scope) core.Node {
+						return phone.Card(cx, "", phone.ActionRow{TestID: "sidebar-fold-projects", Icon: lucide.ListChevronsDownUp, Text: func() string {
+							if sh.ProjectsFolded() {
+								return locales.SidebarExpandProjects(cx)
+							}
+							return locales.SidebarCollapseProjects(cx)
+						}, OnPress: func() { closed(); sh.FoldProjects(!core.Untracked(cx, sh.ProjectsFolded)) }})
+					}},
 					phone.Card(cx, "", phone.ActionRow{TestID: "spaces-select", Icon: lucide.CircleCheck, Text: func() string { return locales.PhSpaceSelect(cx) }, Disabled: func() bool {
 						return !slices.ContainsFunc(app.Workspaces.Get(), func(w protocol.Workspace) bool { return !w.Archived })
 					}, OnPress: func() { closed(); choose() }}),

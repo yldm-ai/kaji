@@ -20,13 +20,20 @@ func lostSession(err error) bool {
 	return errors.As(err, &lost)
 }
 
-// startOver turns req, whose conversation the agent no longer has, into the same request for a new one that starts with the chat history, and says so in the timeline. midTurn includes the running turn in that history, for a prompt that continues it. It returns false when there is no history to go on with or the turn was stopped.
+// startOver turns req, whose conversation the agent no longer has, into the same request for a new one that starts with the chat history, and says so in the timeline, for an agent that never reopens a conversation only the first time. midTurn includes the running turn in that history, for a prompt that continues it. It returns false when there is no history to go on with or the turn was stopped.
 func (m *Manager) startOver(la *liveSession, sink *managerSink, req *providers.TurnRequest, midTurn bool) bool {
 	rows, err := m.activeTimeline(sink.sessionID)
 	if err != nil {
 		log.Printf("session %s: read timeline for a lost agent session: %v", sink.sessionID, err)
 		return false
 	}
+	lost := protocol.CompactionDetail{Trigger: protocol.CompactionHandoff, SessionLost: true}
+	if providers.NeverReopens(req.Resume) {
+		lost.NeverReopens = req.Resume.Provider
+	}
+	told := lost.NeverReopens != "" && slices.ContainsFunc(rows, func(r protocol.TimelineRow) bool {
+		return r.Item.Compaction != nil && r.Item.Compaction.NeverReopens == lost.NeverReopens
+	})
 	if !midTurn {
 		rows = slices.DeleteFunc(rows, func(r protocol.TimelineRow) bool { return r.Item.TurnID == sink.turnID })
 	}
@@ -53,11 +60,9 @@ func (m *Manager) startOver(la *liveSession, sink *managerSink, req *providers.T
 		la.snap = saved
 	}
 	la.mu.Unlock()
-	sink.notice(protocol.TimelineItem{
-		Type:       protocol.TimelineCompaction,
-		ID:         "cmp-" + uuid.NewString()[:8],
-		Compaction: &protocol.CompactionDetail{Trigger: protocol.CompactionHandoff, SessionLost: true},
-	})
+	if !told {
+		sink.notice(protocol.TimelineItem{Type: protocol.TimelineCompaction, ID: "cmp-" + uuid.NewString()[:8], Compaction: &lost})
+	}
 	return true
 }
 

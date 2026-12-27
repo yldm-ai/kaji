@@ -59,7 +59,7 @@ func withNotificationAction(n protocol.AttentionNotification, a protocol.Session
 	if act.Kind == protocol.NotificationActionPermission {
 		n.Body = act.OperationText
 		if tool := a.PendingPermissions[0].ToolName; tool != "" {
-			n.Body = tool + " - " + act.OperationText
+			n.Body = protocol.ToolLabel(tool) + " - " + act.OperationText
 		}
 	}
 	return n

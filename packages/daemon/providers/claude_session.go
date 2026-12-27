@@ -140,6 +140,7 @@ type claudeSession struct {
 	subagentTasks map[string]string // task_id -> subagent id
 	subagents     map[string]*claudeSubagentState
 	parentInputs  map[string]map[string]any // Task/Agent tool_use id -> input
+	parentAgents  map[string]string         // Task/Agent tool_use id -> the subagent that called it, for one that another started
 
 	// live is the reply being written (see claude_partial.go); only the read loop uses it.
 	live claudeLiveMessage
@@ -321,6 +322,7 @@ func (c *ClaudeProvider) startSession(bin string, prefix []string, key string, r
 		subagentTasks:  make(map[string]string),
 		subagents:      make(map[string]*claudeSubagentState),
 		parentInputs:   make(map[string]map[string]any),
+		parentAgents:   make(map[string]string),
 	}
 	if req.Resume != nil {
 		s.providerSessionID = req.Resume.ProviderSessionID
@@ -1168,14 +1170,15 @@ func (s *claudeSession) observeTaskStarted(ev map[string]any) []SubagentEvent {
 		description = firstString(s.parentInputs[toolUseID], "description")
 	}
 	return []SubagentEvent{{
-		Type:        SubagentUpsert,
-		ID:          toolUseID,
-		Title:       title,
-		Description: description,
-		Status:      protocol.ProviderSubagentRunning,
-		ToolCallID:  toolUseID,
-		Cwd:         s.lastReq.Cwd,
-		Background:  st.backgrounded,
+		Type:             SubagentUpsert,
+		ID:               toolUseID,
+		Title:            title,
+		Description:      description,
+		Status:           protocol.ProviderSubagentRunning,
+		ToolCallID:       toolUseID,
+		Cwd:              s.lastReq.Cwd,
+		Background:       st.backgrounded,
+		ParentSubagentID: s.parentAgents[toolUseID],
 	}}
 }
 
@@ -1205,13 +1208,14 @@ func (s *claudeSession) handleSidechain(parentID, typ string, ev map[string]any)
 			title = "Claude subagent"
 		}
 		events = append(events, SubagentEvent{
-			Type:        SubagentUpsert,
-			ID:          parentID,
-			Title:       title,
-			Description: firstString(input, "description"),
-			Status:      protocol.ProviderSubagentRunning,
-			ToolCallID:  parentID,
-			Cwd:         s.lastReq.Cwd,
+			Type:             SubagentUpsert,
+			ID:               parentID,
+			Title:            title,
+			Description:      firstString(input, "description"),
+			Status:           protocol.ProviderSubagentRunning,
+			ToolCallID:       parentID,
+			Cwd:              s.lastReq.Cwd,
+			ParentSubagentID: s.parentAgents[parentID],
 		})
 	}
 	// The answer names the model that wrote it, which can be another one than the prompt asked for. Claude Code puts its own error messages under "<synthetic>".
@@ -1257,13 +1261,17 @@ func (s *claudeSession) handleSidechain(parentID, typ string, ev map[string]any)
 				continue
 			}
 			st.calls[id] = claudeChildCall{name: name, input: input}
+			detail := sidechainToolDetail(id, name, input)
+			if detail.SubAgentID != "" {
+				s.parentInputs[id], s.parentAgents[id] = input, parentID
+			}
 			timeline(protocol.TimelineItem{
 				Type:       protocol.TimelineToolCall,
 				ID:         id,
 				CallID:     id,
 				ToolName:   name,
 				ToolStatus: protocol.ToolCallRunning,
-				Detail:     normalizeToolDetail(name, input),
+				Detail:     detail,
 			})
 		case typ == "user" && btype == "tool_result":
 			callID, _ := block["tool_use_id"].(string)
@@ -1276,7 +1284,7 @@ func (s *claudeSession) handleSidechain(parentID, typ string, ev map[string]any)
 			if isErr, _ := block["is_error"].(bool); isErr {
 				status = protocol.ToolCallFailed
 			}
-			detail := normalizeToolDetail(call.name, call.input)
+			detail := sidechainToolDetail(callID, call.name, call.input)
 			detail.Output = stringifyToolContent(block["content"])
 			detail.Pictures = s.lastReq.Pictures.keep(block["content"])
 			timeline(protocol.TimelineItem{
@@ -1290,6 +1298,15 @@ func (s *claudeSession) handleSidechain(parentID, typ string, ev map[string]any)
 		}
 	}
 	return events
+}
+
+// sidechainToolDetail is the detail of a subagent's call id, which names the subagent that a Task/Agent call starts in turn.
+func sidechainToolDetail(id, name string, input map[string]any) *protocol.ToolCallDetail {
+	detail := normalizeToolDetail(name, input)
+	if detail.Type == protocol.ToolDetailSubAgent {
+		detail.SubAgentID = id
+	}
+	return detail
 }
 
 // settleUndeclaredSubagents completes subagents seen only through sidechain frames when the parent turn ends; older releases announce no task lifecycle, so the turn's end is the only completion signal.
