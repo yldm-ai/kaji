@@ -4799,6 +4799,12 @@ settingsProxyPasswordSaved:
   message: "密码已保存在主机上。"
 settingsProxyBypass:
   message: "直接访问的主机"
+settingsCertificates:
+  message: "额外的证书"
+settingsCertificatesDetail:
+  message: "这台主机上的 PEM 文件，用于会检查加密连接的网络。"
+settingsCertificatesPending:
+  message: "之后启动的程序会信任它。守护进程自身的连接要重启后才生效。"
 settingsProxyConnection:
   message: "连接"
 settingsProxyWorks:

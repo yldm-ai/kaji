@@ -4920,6 +4920,12 @@ settingsProxyPasswordSaved:
   message: "The host keeps the password."
 settingsProxyBypass:
   message: "Hosts reached directly"
+settingsCertificates:
+  message: "Extra certificates"
+settingsCertificatesDetail:
+  message: "PEM file on this host, for networks that inspect encrypted connections."
+settingsCertificatesPending:
+  message: "Programs started from now on trust it. Restart the daemon for its own connections."
 settingsProxyConnection:
   message: "Connection"
 settingsProxyWorks:

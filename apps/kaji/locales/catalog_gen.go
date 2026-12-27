@@ -3728,6 +3728,9 @@ const (
 	textSettingsProxyDetail
 	textSettingsProxyPasswordSaved
 	textSettingsProxyBypass
+	textSettingsCertificates
+	textSettingsCertificatesDetail
+	textSettingsCertificatesPending
 	textSettingsProxyConnection
 	textSettingsHostPressure
 	textSettingsHostPressureDetail
@@ -8026,6 +8029,9 @@ var keyOfText = [numTexts]string{
 	"settingsProxyDetail",
 	"settingsProxyPasswordSaved",
 	"settingsProxyBypass",
+	"settingsCertificates",
+	"settingsCertificatesDetail",
+	"settingsCertificatesPending",
 	"settingsProxyConnection",
 	"settingsHostPressure",
 	"settingsHostPressureDetail",
@@ -12322,6 +12328,9 @@ Proxy
 Sessions, terminals and Kaji on this host reach the internet through it.
 The host keeps the password.
 Hosts reached directly
+Extra certificates
+PEM file on this host, for networks that inspect encrypted connections.
+Programs started from now on trust it. Restart the daemon for its own connections.
 Connection
 Resource warnings
 Warn in the sidebar when memory, disk or CPU runs short.
@@ -16618,6 +16627,9 @@ Kaji を閉じてもセッションが動き続けます
 このホストのセッション、ターミナル、Kaji はこのプロキシを通してインターネットに接続します。
 パスワードはホストに保存されています。
 直接接続するホスト
+追加の証明書
+暗号化された通信を検査するネットワーク向けの、このホスト上の PEM ファイル。
+これから起動するプログラムが信頼します。デーモン自身の接続は再起動後に反映されます。
 接続
 リソース警告
 メモリ、ディスク、CPU が不足したときにサイドバーで警告します。
@@ -20914,6 +20926,9 @@ Pull Request
 此主机上的会话、终端和 Kaji 都通过它访问互联网。
 密码已保存在主机上。
 直接访问的主机
+额外的证书
+这台主机上的 PEM 文件，用于会检查加密连接的网络。
+之后启动的程序会信任它。守护进程自身的连接要重启后才生效。
 连接
 资源警告
 内存、磁盘或 CPU 不足时在侧边栏提醒。
@@ -59344,6 +59359,35 @@ func SettingsProxyBypass(cx *core.Scope) string { return textFor(cx, textSetting
 
 // SettingsProxyBypass is the package's SettingsProxyBypass in the language of msgs.
 func (msgs Messages) SettingsProxyBypass() string { return msgs.text(textSettingsProxyBypass) }
+
+// SettingsCertificates says "Extra certificates"
+// in the language the app shows under cx.
+func SettingsCertificates(cx *core.Scope) string { return textFor(cx, textSettingsCertificates) }
+
+// SettingsCertificates is the package's SettingsCertificates in the language of msgs.
+func (msgs Messages) SettingsCertificates() string { return msgs.text(textSettingsCertificates) }
+
+// SettingsCertificatesDetail says "PEM file on this host, for networks that inspect encrypted connections."
+// in the language the app shows under cx.
+func SettingsCertificatesDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsCertificatesDetail)
+}
+
+// SettingsCertificatesDetail is the package's SettingsCertificatesDetail in the language of msgs.
+func (msgs Messages) SettingsCertificatesDetail() string {
+	return msgs.text(textSettingsCertificatesDetail)
+}
+
+// SettingsCertificatesPending says "Programs started from now on trust it. Restart the daemon for its own connections."
+// in the language the app shows under cx.
+func SettingsCertificatesPending(cx *core.Scope) string {
+	return textFor(cx, textSettingsCertificatesPending)
+}
+
+// SettingsCertificatesPending is the package's SettingsCertificatesPending in the language of msgs.
+func (msgs Messages) SettingsCertificatesPending() string {
+	return msgs.text(textSettingsCertificatesPending)
+}
 
 // SettingsProxyConnection says "Connection"
 // in the language the app shows under cx.

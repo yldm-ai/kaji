@@ -4799,6 +4799,12 @@ settingsProxyPasswordSaved:
   message: "パスワードはホストに保存されています。"
 settingsProxyBypass:
   message: "直接接続するホスト"
+settingsCertificates:
+  message: "追加の証明書"
+settingsCertificatesDetail:
+  message: "暗号化された通信を検査するネットワーク向けの、このホスト上の PEM ファイル。"
+settingsCertificatesPending:
+  message: "これから起動するプログラムが信頼します。デーモン自身の接続は再起動後に反映されます。"
 settingsProxyConnection:
   message: "接続"
 settingsProxyWorks:
