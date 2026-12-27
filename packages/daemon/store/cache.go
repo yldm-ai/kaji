@@ -2054,6 +2054,10 @@ func cloneSchedule(sc protocol.Schedule) protocol.Schedule {
 		cp := *sc.PRTrigger
 		sc.PRTrigger = &cp
 	}
+	if sc.Trouble != nil {
+		cp := *sc.Trouble
+		sc.Trouble = &cp
+	}
 	return sc
 }
 

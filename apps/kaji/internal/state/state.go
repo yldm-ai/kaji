@@ -143,8 +143,9 @@ func (t OpenFileTab) Office() bool { return t.Binary && office.KindOf(t.Path) !=
 // BootOptions configures how AppState initializes (used by both production main and nsgotest).
 type BootOptions struct {
 	BackendKey        updatekey.PublicKey
-	LaunchStudio      bool // Enter the office directly, including practice builds.
-	StudioApp         bool // The independent Studio client shares the daemon but has its own release stream.
+	StudioKey         updatekey.PublicKey // signs the releases of Kaji Studio
+	LaunchStudio      bool                // Enter the office directly, including practice builds.
+	StudioApp         bool                // The independent Studio client shares the daemon but has its own release stream.
 	LocalRevision     string
 	LaunchSession     *SessionDeepLink
 	FurtherWindow     bool   // another window of the app is open, which keeps the browser tabs that come back after a restart
@@ -607,7 +608,7 @@ type AppState struct {
 
 	// Regenerate title on sessions and workspaces
 	Titles *TitlesState
-	// StudioApp opens Kaji Studio.
+	// StudioApp opens Kaji Studio and gets it where it is missing.
 	StudioApp *StudioAppState
 
 	// Workspace mirrors of connected hosts into local checkouts, and the Mirror to local checkout sheet
@@ -1498,6 +1499,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				s.onTerminalAttention(ev)
 				s.handleTerminalAttention(ev)
 			})
+		},
+		OnAutomationAttention: func(ev protocol.AutomationAttentionEvent) {
+			onHost(func() { s.handleAutomationAttention(ev) })
 		},
 		OnPluginsChanged: func(list []protocol.PluginManifest) {
 			s.Scope.Post(func() {

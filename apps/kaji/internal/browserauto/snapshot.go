@@ -99,7 +99,7 @@ const SnapshotScript = `(() => {
       element.getAttribute('alt'),
       element.getAttribute('title'),
       tag === 'input' || tag === 'textarea' ? element.getAttribute('placeholder') : null,
-      tag === 'input' || tag === 'textarea' ? element.value : null,
+      (tag === 'input' && element.type !== 'password') || tag === 'textarea' ? element.value : null,
       role === 'button' || role === 'link' || role === 'heading' || ACTIONABLE_ROLES.has(role) ? element.textContent : null
     ];
     return normalizeText(pieces.find((piece) => normalizeText(piece).length > 0) || '');

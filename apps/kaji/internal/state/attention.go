@@ -175,6 +175,7 @@ func (s *AppState) initAttention(cx *core.Scope) {
 	s.QuestionAnswers = core.NewSignalFunc(cx, map[string]QuestionAnswer{}, nil)
 	s.initNotificationRetirement(cx)
 	s.initBadge(cx)
+	s.initAutomationNotices(cx)
 
 	focusedSession := func() string {
 		if s.ActiveNav.Get() != NavWorkspace {
@@ -489,7 +490,7 @@ func (s *AppState) handleTerminalAttention(ev protocol.TerminalAttentionEvent) {
 	}, nil)
 }
 
-// OpenNotificationTarget routes Studio notices, session IDs and terminal links to their destination, and runs opened once the session or the terminal shows, which may take until the host has listed it.
+// OpenNotificationTarget routes Studio notices, session IDs, terminal links and automations to their destination, and runs opened once the session or the terminal shows, which may take until the host has listed it.
 func (s *AppState) OpenNotificationTarget(id string, opened func()) {
 	switch {
 	case strings.HasPrefix(id, "studio:"):
@@ -517,6 +518,10 @@ func (s *AppState) OpenNotificationTarget(id string, opened func()) {
 			return
 		}
 		s.openPressed(&pressedTarget{workspace: wsID, terminal: termID, opened: opened})
+	case strings.HasPrefix(id, "automation:"):
+		kind, _, _ := strings.Cut(strings.TrimPrefix(id, "automation:"), ":")
+		s.openAutomation(kind)
+		opened()
 	}
 }
 

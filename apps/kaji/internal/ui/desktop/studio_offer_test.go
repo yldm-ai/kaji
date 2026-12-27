@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/studioapp"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -70,7 +71,7 @@ func TestStudioIsOfferedOnMacOSOnly(t *testing.T) {
 				})
 				view.Settle()
 				opened := view.OpenedURLs[before:]
-				if offered && (len(opened) != 1 || opened[0] != state.StudioURL || nav != state.NavProjects) {
+				if offered && (len(opened) != 1 || opened[0] != studioapp.URL || nav != state.NavProjects) {
 					t.Errorf("%s of a mission opened %v and left Kaji at %q", what, opened, nav)
 				}
 				if !offered && (len(opened) != 0 || nav != state.NavBotHub || bot != "lead" || a.Bots.ActiveTab.GetUntracked() != state.BotTabItems) {
