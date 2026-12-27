@@ -146,7 +146,6 @@ func KajiAgentSetup(t *testing.T) {
 	// A change of the settings makes the host forget the list of the service, which it does not read by itself in this test.
 	refresh := func() {
 		t.Helper()
-		app.ScrollIntoView("id:provider-refresh-btn")
 		app.Press("id:provider-refresh-btn")
 		app.WaitFor("id:provider-model-studio-large", 10*time.Second)
 	}
