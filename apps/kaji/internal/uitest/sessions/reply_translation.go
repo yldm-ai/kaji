@@ -65,6 +65,10 @@ func (p interpreter) RunTurn(ctx context.Context, req providers.TurnRequest, sin
 				prose = append(prose, block)
 			}
 		}
+		// A few selected words come alone.
+		if !strings.Contains(req.Prompt, "go test ./sender") {
+			prose = []string{"The sender"}
+		}
 		raw, err := json.Marshal(map[string][]string{"translations": prose})
 		if err != nil {
 			return providers.TurnResult{}, err
@@ -154,6 +158,39 @@ func ReplyTranslation(t *testing.T) {
 			t.Errorf("the conversation keeps %q", r.Item.Text)
 		}
 	}
+
+	// Selected words are translated beside the original, which stays in the conversation.
+	app.Press("id:reply-translation-toggle")
+	app.WaitFor(original, 3*time.Second)
+	app.SelectTextRange("id:assistant-message", original, 0, original, 5)
+	app.WaitFor("id:selection-prompts", 3*time.Second)
+	app.Press("id:selection-prompts")
+	app.WaitFor("id:selection-translate", 3*time.Second)
+	app.Press("id:selection-translate")
+	app.WaitFor("id:translation-dialog >> id:translation-running", 3*time.Second)
+	answers <- nil
+	app.WaitFor("id:translation-dialog >> text:The sender", 10*time.Second)
+	app.Settle()
+	app.Screenshot("reply-translation/selected-words")
+	app.Press("id:translation-copy")
+	if app.Clipboard != "The sender" {
+		t.Errorf("copied %q", app.Clipboard)
+	}
+	app.WaitForGone("id:translation-dialog", 3*time.Second)
+
+	// Settings can keep the original above its translation.
+	both := start(core.Size{Width: 1280, Height: 820}, core.IdiomDesktop, map[string]string{"kaji.translateBoth": `{"version":0,"value":true}`})
+	both.WaitFor("id:ws-row-ws-payments", 5*time.Second)
+	both.Press("id:ws-row-ws-payments")
+	both.WaitFor("id:reply-translate", 5*time.Second)
+	answers <- nil
+	both.Press("id:reply-translate")
+	both.WaitFor(translated, 10*time.Second)
+	if !both.Exists(original) {
+		t.Fatal("the original is gone beside its translation")
+	}
+	both.Settle()
+	both.Screenshot("reply-translation/both")
 
 	phone := start(core.Size{Width: 390, Height: 844}, core.IdiomPhone, nil)
 	phone.WaitFor("id:tab-bar", 8*time.Second)

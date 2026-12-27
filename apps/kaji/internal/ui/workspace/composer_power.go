@@ -53,7 +53,7 @@ func sentQuoteChip(cx *core.Scope, att protocol.SessionAttachment) core.Node {
 	}
 }
 
-// quoteSelectionButton floats a Quote button over the text selected in rendered Markdown, an assistant response or a document; quote cites the selection in the composer (T3 Code AssistantSelectionToolbar). With ask, a second button asks about the selection in a side chat. The arrow behind them lists the saved prompts that are about a selected text.
+// quoteSelectionButton floats a Quote button over the text selected in rendered Markdown, an assistant response or a document; quote cites the selection in the composer (T3 Code AssistantSelectionToolbar). With ask, a second button asks about the selection in a side chat. The arrow behind them translates it and lists the saved prompts that are about a selected text.
 func quoteSelectionButton(cx *core.Scope, app *state.AppState, selection *core.Signal[core.TextSelection], quote, ask func(text string)) core.Node {
 	selected := func() string {
 		sel := selection.Get()
@@ -121,7 +121,7 @@ func selectionPrompts(cx *core.Scope, app *state.AppState, selection, menu *core
 		menu.Set(core.TextSelection{})
 		selection.Set(core.TextSelection{})
 	}
-	label := func() string { return locales.SavedPromptsSection(cx) }
+	label := func() string { return locales.NavMore(cx) }
 	return motion.Menu{
 		TestID:    "selection-prompts-menu",
 		LabelFunc: label,
@@ -136,6 +136,12 @@ func selectionPrompts(cx *core.Scope, app *state.AppState, selection, menu *core
 		},
 		Trigger: ui.Button{TestID: "selection-prompts", LabelFunc: label, Icon: lucide.ChevronDown, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, Style: core.Style{CornerRadius: ui.RadiusControl}},
 		Children: []core.Node{
+			core.Show{When: func() bool { return app.Translations.Available() && app.SelectedSessionID.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+				return motion.MenuItem{TestID: "selection-translate", Icon: lucide.Languages, TextFunc: func() string { return locales.TranslateReply(cx) }, OnSelect: func() {
+					done()
+					app.Translations.TranslatePassage(app.SelectedSessionID.GetUntracked(), cmp.Or(strings.TrimSpace(held.Markdown), held.Text))
+				}}
+			}},
 			core.Each(app.Prompts.OnSelection, func(sp protocol.SavedPrompt) string { return sp.Name }, func(cx *core.Scope, item func() protocol.SavedPrompt, _ func() int) core.Node {
 				name := item().Name
 				return motion.MenuItem{TestID: "selection-prompt-" + name, TextFunc: func() string { return item().DisplayTitle() }, OnSelect: func() {

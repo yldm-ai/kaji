@@ -977,7 +977,7 @@ settingsShowWorkspaceTabs:
 settingsTranslateReplies:
   message: "翻译回复"
 settingsTranslateRepliesDetail:
-  message: "每轮结束时的回复以应用的语言显示，点一下即可查看原文。每次翻译都会使用元数据生成的模型。"
+  message: "每轮结束时的回复显示为译文，点一下即可查看原文。每次翻译都会使用元数据生成的模型。"
 settingsEnterToSend:
   message: 按 Enter 发送
 settingsEnterToSendDetail:
@@ -6897,6 +6897,18 @@ readAloudNothing:
   message: 没有可朗读的内容
 readAloudNoVoice:
   message: 此设备没有这种语言的语音
+settingsTranslateInto:
+  message: "翻译为"
+settingsTranslateIntoApp:
+  message: "应用的语言"
+settingsTranslateBoth:
+  message: "同时显示原文"
+translatePassageTitle:
+  message: "译文"
+translatePassageFailed:
+  message: "无法翻译这段文字：{error}"
+translatePassageNothing:
+  message: "这段文字已经是你的语言了。"
 translateReply:
   message: "翻译"
 translateShowOriginal:

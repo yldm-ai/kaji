@@ -110,6 +110,8 @@ func literalTitle(title string) func(locales.Messages) string {
 var SettingsIndex = []SettingEntry{
 	{"general.language", SettingsGeneral, locales.Messages.Language, []string{"locale", "english", "chinese", "japanese"}},
 	{"general.translate-replies", SettingsGeneral, locales.Messages.SettingsTranslateReplies, []string{"language", "translation", "translate", "automatic"}},
+	{"general.translate-into", SettingsGeneral, locales.Messages.SettingsTranslateInto, []string{"language", "translation", "translate"}},
+	{"general.translate-both", SettingsGeneral, locales.Messages.SettingsTranslateBoth, []string{"language", "translation", "translate", "original", "bilingual"}},
 	{"general.enter-to-send", SettingsGeneral, locales.Messages.SettingsEnterToSend, []string{"return", "newline", "composer"}},
 	{"general.launch-at-login", SettingsGeneral, locales.Messages.SettingsLaunchAtLogin, []string{"login item", "startup", "autostart", "boot"}},
 	{"general.start-hidden", SettingsGeneral, locales.Messages.SettingsStartHidden, []string{"login item", "startup", "autostart", "background", "tray", "minimized", "hidden"}},
