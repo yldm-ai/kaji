@@ -28,7 +28,7 @@ type EditorFind struct {
 // FindQuery is what the bar looks for (tracked).
 func FindQuery(app *state.AppState) string { return strings.TrimSpace(app.PaneFindQuery.Get()) }
 
-// Available reports whether the source of a file shows, to edit or only to read, the only view with matches to show (tracked).
+// Available reports whether the source editor handles the search. Rendered documents have their own finders.
 func (f *EditorFind) Available() bool {
 	view := activeView(f.App)
 	return f.App.OpenFilePath.Get() != "" && (view == viewSource || view == viewWhole)

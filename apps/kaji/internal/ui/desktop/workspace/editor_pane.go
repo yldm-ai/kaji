@@ -32,6 +32,9 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 
 	outline := workspace.NewDocumentOutline(cx, app)
 	find := newEditorFind(cx, app)
+	canFind := func() bool {
+		return find.Available() || workspace.DocumentOpen(app) || workspace.MarkdownFindAvailable(app)
+	}
 	instrumentOpen, toggleInstrument := instrumentState(cx)
 	return core.View{
 		TestID: "pane-editor",
@@ -169,8 +172,8 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 										TestID:    "editor-find-toggle",
 										Icon:      lucide.Search,
 										Size:      26,
-										Selected:  func() bool { return app.PaneFindOpen.Get() && (find.Available() || workspace.DocumentOpen(app)) },
-										Disabled:  func() bool { return !find.Available() && !workspace.DocumentOpen(app) },
+										Selected:  func() bool { return app.PaneFindOpen.Get() && canFind() },
+										Disabled:  func() bool { return !canFind() },
 										LabelFunc: func() string { return shortcuts.Label(cx, "pane.find") },
 										Tooltip:   shortcuts.Tooltip(cx, app, "pane.find"),
 										OnPress:   func() { app.PaneFindOpen.Update(func(v bool) bool { return !v }) },
