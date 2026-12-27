@@ -86,6 +86,13 @@ func (m *Manager) Reply(callerID, questionID, answer string) (protocol.SessionSn
 	return snap, nil
 }
 
+// QuestionAsker returns the session that asked an open question, "" when the question is not open.
+func (m *Manager) QuestionAsker(questionID string) string {
+	m.orch.mu.Lock()
+	defer m.orch.mu.Unlock()
+	return m.orch.questions[questionID].AskerSessionID
+}
+
 // OpenParentQuestion returns the latest question askerID is waiting on, if any.
 func (m *Manager) OpenParentQuestion(askerID string) (store.ParentQuestion, bool) {
 	m.orch.mu.Lock()
