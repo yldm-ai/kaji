@@ -153,6 +153,7 @@
 - Find in a conversation goes back through all of it until something matches, instead of only through what is loaded.
 - A `/steer` command or a saved prompt that could not be sent comes back with everything you had written.
 - A conversation opened while the computer was too busy to answer shows new messages as they come, instead of standing still until you open another one.
+- Going back to an earlier message returns its text to the composer of that conversation, also when you have opened another one meanwhile.
 
 ### Workspaces and projects
 
@@ -185,6 +186,7 @@
 - A project without a worktree setup command is offered the one that installs its dependencies, read from its lockfiles; one press fills it in.
 - An archived chat can be brought back with Undo for a few seconds, with what you had written in it, and on a phone a swipe past half of a row archives the workspace or marks it done at once.
 - A workspace can span further folders: add one in the file tree or with `kaji workspace folder add`, and its files are opened, searched and worked on by sessions like those of the project.
+- Labels picked one right after the other all stay on the workspace.
 
 ### Files and Git
 

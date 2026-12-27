@@ -269,6 +269,8 @@ type AppState struct {
 	// projectWrites, labelWrites and scheduleWrites do the same for these lists. refreshes counts the refreshes.
 	projectWrites, labelWrites, scheduleWrites writeLog
 	refreshes                                  uint64
+	// labelEdits are the labels being assigned to workspaces, by workspace. UI goroutine only.
+	labelEdits map[string][]string
 	// sessionLists counts the session lists RefreshAll has read.
 	sessionLists int
 	// pluginPushes counts the plugin lists the daemon pushed; a RefreshAll list read before the latest push is older than it and dropped.
