@@ -20,8 +20,10 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) c
 		App: app, Form: s.Orders.Form, Desk: s.Control,
 		To: core.NewSignal(cx, orderui.WorkTo{}), Recents: core.NewPersisted(cx, "kaji.phone.recipients."+app.ActiveHostID.GetUntracked(), []string(nil), core.PersistOptions{}),
 		Lined: core.NewSignalFunc(cx, []string(nil), slices.Equal[[]string]), All: core.NewSignal(cx, ""),
+		Unsent:  core.NewPersisted(cx, "kaji.phone.unsent."+app.ActiveHostID.GetUntracked(), orderui.UnsentWork{}, core.PersistOptions{}),
 		Finding: closed(), Projects: closed(), Branches: closed(), Checking: closed(), Options: closed(), Text: &core.Ref{},
 	}
+	w.KeepUnsent(cx)
 	// What the host does not take of a text for everyone goes back into the page.
 	w.Desk.BroadcastEnded = func(text string, taken bool) {
 		switch kept := w.All.GetUntracked(); {
