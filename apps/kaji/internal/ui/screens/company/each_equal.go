@@ -149,7 +149,8 @@ func EqualProject(a, b protocol.Project) bool {
 		!slices.Equal(a.AllowedSetupHashes, b.AllowedSetupHashes) ||
 		!slices.Equal(a.SharedPaths, b.SharedPaths) ||
 		a.ShipMode != b.ShipMode ||
-		a.ShipPrompt != b.ShipPrompt {
+		a.ShipPrompt != b.ShipPrompt ||
+		a.Agent != b.Agent {
 		return false
 	}
 	if len(a.Scripts) != len(b.Scripts) {

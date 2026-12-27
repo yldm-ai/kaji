@@ -159,6 +159,8 @@ type ServerFeatures struct {
 	ProjectIcons bool `json:"projectIcons,omitempty"`
 	// ProjectSetupSuggest advertises project.setup.suggest.request.
 	ProjectSetupSuggest bool `json:"projectSetupSuggest,omitempty"`
+	// ProjectAgents means a project keeps the agent its new sessions start with (Project.Agent).
+	ProjectAgents bool `json:"projectAgents,omitempty"`
 	// Kiln advertises the kiln.* 3D build, stage movie export, and GLB read RPCs.
 	Kiln bool `json:"kiln,omitempty"`
 	// GoogleWork advertises the googlework.* OAuth and Google Workspace RPCs.

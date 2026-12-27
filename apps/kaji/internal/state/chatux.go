@@ -536,12 +536,12 @@ func (u *ChatUXState) applyProviderPreference(provider string) {
 	}
 }
 
-// remember stores a selection as the create-session preferences.
-func (u *ChatUXState) remember(provider, model, mode, thinking string) {
+// remember stores a selection as the create-session preferences. own is the agent of its own that the project of the session has: the sessions of such a project change nothing about the agent and model others start with.
+func (u *ChatUXState) remember(provider, model, mode, thinking string, own protocol.ProjectAgent) {
 	if provider == "" {
 		return
 	}
-	change := protocol.SessionPreferenceChange{Provider: provider, Mode: mode, Thinking: thinking}
+	change := protocol.SessionPreferenceChange{Provider: provider, Mode: mode, Thinking: thinking, FromProject: own.Provider != ""}
 	if model != "" {
 		change.Model = &model
 	}
@@ -553,7 +553,7 @@ func (s *AppState) RememberComposerSelection() {
 	if s.SelectedSessionID.GetUntracked() != "" {
 		return
 	}
-	s.Chat.remember(s.ComposerProvider.GetUntracked(), s.ComposerModel.GetUntracked(), s.ComposerMode.GetUntracked(), s.ComposerThinking.GetUntracked())
+	s.Chat.remember(s.ComposerProvider.GetUntracked(), s.ComposerModel.GetUntracked(), s.ComposerMode.GetUntracked(), s.ComposerThinking.GetUntracked(), s.workspaceAgent(s.SelectedWorkspaceID.GetUntracked()))
 }
 
 // dispatchPrompt sends text with attachments to the selected session, or creates one with them; how says whether a new session opens or starts in the background, and whether a running session is steered (see composer_power.go). A send that fails puts the message back into the composer it came from, or offers to for a background start; restoreText false restores the attachments only, for prompts the app wrote itself. A message written while the host is disconnected, or whose send was cut off by a dropped connection, waits in the host's outbox under the same ID until the host connects again.
@@ -661,7 +661,7 @@ func (s *AppState) dispatchPromptOr(text string, attachments []protocol.SessionA
 				if s.ActiveHostID.GetUntracked() != host {
 					return
 				}
-				s.Chat.remember(provider, model, mode, thinking)
+				s.Chat.remember(provider, model, mode, thinking, s.workspaceAgent(wsID))
 				s.upsertSession(ag)
 				// The new session opens where its draft was. A conversation opened meanwhile stays.
 				open := s.SelectedSessionID.GetUntracked()
@@ -864,10 +864,13 @@ func (s *AppState) knownProfile(id string) string {
 	return ""
 }
 
-// StartNewSessionDraft opens the selected workspace's new-session draft with the create-session preferences.
+// StartNewSessionDraft opens the selected workspace's new-session draft with the agent of its project, else with the create-session preferences.
 func (s *AppState) StartNewSessionDraft() {
 	s.SelectedSessionID.Set("")
 	s.SelectedProfileID.Set("")
+	if s.draftWithProjectAgent() {
+		return
+	}
 	if p := s.Chat.Preferences.GetUntracked(); p.Provider != "" {
 		s.ComposerProvider.Set(p.Provider)
 		s.Chat.applyProviderPreference(p.Provider)
@@ -902,10 +905,14 @@ func (s *AppState) DefaultNewSessionProvider() string {
 	return NewSessionProvider(s.Chat.Preferences.GetUntracked(), s.Providers.GetUntracked())
 }
 
-// NewSessionConfig is the configuration of a new session of provider: the model, mode and thinking level last used with it, the provider's defaults where none was.
-func (s *AppState) NewSessionConfig(provider string) protocol.SessionConfig {
+// NewSessionConfig is the configuration of a new session of provider: the model, mode and thinking level last used with it, the provider's defaults where none was. own is the agent of its own that the project has, whose model comes before the one last used.
+func (s *AppState) NewSessionConfig(provider string, own protocol.ProjectAgent) protocol.SessionConfig {
 	pref := s.Chat.Preferences.GetUntracked().ProviderPreferences[provider]
-	return protocol.SessionConfig{Provider: provider, Model: pref.Model, Mode: pref.Mode, ThinkingOption: pref.ThinkingByModel[pref.Model]}
+	model := pref.Model
+	if own.Provider == provider && own.Model != "" {
+		model = own.Model
+	}
+	return protocol.SessionConfig{Provider: provider, Model: model, Mode: pref.Mode, ThinkingOption: pref.ThinkingByModel[model]}
 }
 
 // projectPrefKeys are the keys a per-project preference of the folder at dir is stored under on the active host: the root of the known project holding it, then the folder itself, so every folder of a project shares the project's last choice and a folder not yet known as a project keeps its own.
@@ -915,17 +922,26 @@ func (s *AppState) projectPrefKeys(dir string) []string {
 		return nil
 	}
 	dir = filepath.Clean(dir)
-	root := ""
-	for _, p := range s.Projects.GetUntracked() {
-		pp := filepath.Clean(p.Path)
-		if p.Path != "" && len(pp) > len(root) && (dir == pp || strings.HasPrefix(dir, strings.TrimSuffix(pp, string(filepath.Separator))+string(filepath.Separator))) {
-			root = pp
-		}
-	}
-	if root == "" || root == dir {
+	p := s.projectHolding(dir)
+	if p == nil || filepath.Clean(p.Path) == dir {
 		return []string{dir}
 	}
-	return []string{root, dir}
+	return []string{filepath.Clean(p.Path), dir}
+}
+
+// projectHolding is the innermost known project of the active host whose folder is dir or holds it, nil without one.
+func (s *AppState) projectHolding(dir string) *protocol.Project {
+	dir = filepath.Clean(dir)
+	var found *protocol.Project
+	root := ""
+	projects := s.Projects.GetUntracked()
+	for i, p := range projects {
+		pp := filepath.Clean(p.Path)
+		if p.Path != "" && len(pp) > len(root) && (dir == pp || strings.HasPrefix(dir, strings.TrimSuffix(pp, string(filepath.Separator))+string(filepath.Separator))) {
+			found, root = &projects[i], pp
+		}
+	}
+	return found
 }
 
 // ProjectWorktreePreference reports whether the last workspace created for the project of folder dir got its own worktree; a project without one created yet starts without, and so does one outside Git, where the daemon refuses a worktree and some screens hide the switch.

@@ -903,6 +903,10 @@ projectsCleanupOff:
   message: Off
 projectsCleanupCustom:
   message: Custom rules
+projectsAgent:
+  message: Agent for new sessions
+projectsAgentLast:
+  message: Same as last time
 projectsShipMode:
   message: Ship
 projectsShipBranchPR:

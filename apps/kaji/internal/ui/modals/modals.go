@@ -101,7 +101,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 	branchVal := core.NewSignal(cx, "")
 	promptVal := core.NewSignal(cx, "")
 	providerVal := core.NewSignal(cx, app.DefaultNewSessionProvider())
-	// providerChosen and worktreeChosen are set once the user picks a provider or flips the worktree switch; until then the dialog follows the create-session preferences and the project's last choice.
+	// providerChosen and worktreeChosen are set once the user picks a provider or flips the worktree switch; until then the dialog follows the project's agent or else the create-session preferences, and the project's last choice.
 	providerChosen, worktreeChosen := false, false
 	// closed counts how often the dialog was closed. Closing it leaves a creation, which may take many minutes, to run on its own.
 	closed := 0
@@ -112,9 +112,9 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 			app.Shell.NewWorkspaceLaunch.Set(formdata.LaunchChat)
 			return
 		}
-		app.Providers.Get()
+		own := app.AgentAt(pathVal.Get())
 		if !providerChosen {
-			providerVal.Set(app.DefaultNewSessionProvider())
+			providerVal.Set(app.StartConfig(own).Provider)
 		}
 	})
 	cx.Effect(func() {
@@ -212,7 +212,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 			prompt = strings.TrimSpace(promptVal.GetUntracked())
 		}
 		if prompt != "" {
-			cfg := app.NewSessionConfig(providerVal.GetUntracked())
+			cfg := app.NewSessionConfig(providerVal.GetUntracked(), core.Untracked(cx, func() protocol.ProjectAgent { return app.AgentAt(cwd) }))
 			initSession = &cfg
 		}
 		app.RememberProjectWorktree(cwd, useWorktree.GetUntracked())

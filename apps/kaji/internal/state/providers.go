@@ -278,19 +278,30 @@ func (s *AppState) selectComposerProvider(id, wanted string) {
 	if p == nil {
 		return
 	}
+	s.composeWith(*p, wanted)
+	if ag := s.SelectedSession(); ag != nil {
+		s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: ag.ID, Provider: id, Model: s.ComposerModel.GetUntracked(), Mode: s.ComposerMode.GetUntracked(), ThinkingOption: s.ComposerThinking.GetUntracked()})
+	}
+	s.RememberComposerSelection()
+	s.RefreshComposerCommands()
+}
+
+// composeWith sets the composer up for provider p and the model wanted, "" for the one last used, with the mode and thinking level last used with them.
+func (s *AppState) composeWith(p protocol.ProviderSnapshotEntry, wanted string) {
+	id := p.Provider
 	pref := s.Chat.Preferences.GetUntracked().ProviderPreferences[id]
 	unchosen := s.modeUnchosen()
 	s.Scope.Batch(func() {
 		s.ComposerProvider.Set(id)
-		model := findModelDef(*p, cmp.Or(wanted, pref.Model))
+		model := findModelDef(p, cmp.Or(wanted, pref.Model))
 		if model != nil {
 			s.ComposerModel.Set(model.ID)
 		} else {
 			s.ComposerModel.Set("")
 		}
-		if pref.Mode != "" && hasModeID(*p, pref.Mode) {
+		if pref.Mode != "" && hasModeID(p, pref.Mode) {
 			s.ComposerMode.Set(pref.Mode)
-		} else if unchosen || !hasModeID(*p, s.ComposerMode.GetUntracked()) {
+		} else if unchosen || !hasModeID(p, s.ComposerMode.GetUntracked()) {
 			s.ComposerMode.Set(s.defaultModeOf(id))
 		}
 		thinking := defaultThinking(model)
@@ -304,13 +315,8 @@ func (s *AppState) selectComposerProvider(id, wanted string) {
 		if model != nil {
 			modelID = model.ID
 		}
-		s.ComposerOptions.Set(pruneOptions(s.ComposerOptions.GetUntracked(), ControlsForModel(*p, modelID)))
+		s.ComposerOptions.Set(pruneOptions(s.ComposerOptions.GetUntracked(), ControlsForModel(p, modelID)))
 	})
-	if ag := s.SelectedSession(); ag != nil {
-		s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: ag.ID, Provider: id, Model: s.ComposerModel.GetUntracked(), Mode: s.ComposerMode.GetUntracked(), ThinkingOption: s.ComposerThinking.GetUntracked()})
-	}
-	s.RememberComposerSelection()
-	s.RefreshComposerCommands()
 }
 
 // SelectComposerModel switches the composer model, keeping the thinking level when the model offers it and otherwise using the model's default.

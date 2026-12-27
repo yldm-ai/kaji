@@ -862,6 +862,10 @@ projectsCleanupOff:
   message: 关闭
 projectsCleanupCustom:
   message: 自定义规则
+projectsAgent:
+  message: 新会话使用的智能体
+projectsAgentLast:
+  message: 沿用上次的选择
 projectsShipMode:
   message: 交付方式
 projectsShipBranchPR:

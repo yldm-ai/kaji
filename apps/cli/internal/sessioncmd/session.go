@@ -231,6 +231,16 @@ func NewRunCmd() *cobra.Command {
 					return err
 				}
 			}
+			if target.callerSessionID == "" && o.profile == "" && !cmd.Flags().Changed("provider") {
+				own, err := projectAgent(rctx, cl.Client, where.workspaceID, dir)
+				if err != nil {
+					return err
+				}
+				if own.Provider != "" {
+					provider = own.Provider
+					cfg.Provider, cfg.Model = own.Provider, cmp.Or(model, own.Model)
+				}
+			}
 			// Checked before the workspace is created, so that a refused run leaves none behind.
 			if cfg.ProviderOptions, err = checkRunConfig(rctx, cl.Client, cfg, dir, target.callerSessionID, cmd.Flags().Changed("mode"), o.options); err != nil {
 				return err
@@ -427,7 +437,7 @@ func NewRunCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&o.profile, "profile", "", "Session profile to start from, by name or ID (see kaji profile ls); other flags override it")
-	f.StringVar(&o.provider, "provider", "demo", "Provider or provider/model (e.g. claude/opus, codex, demo); inside a session the default is that session's own")
+	f.StringVar(&o.provider, "provider", "demo", "Provider or provider/model (e.g. claude/opus, codex, demo); the default is the agent set for the project, and inside a session that session's own")
 	f.StringVar(&o.model, "model", "", "Model ID")
 	f.StringVar(&o.mode, "mode", "", "Execution mode: default (asks first), plan, auto or full-access (default: the provider's)")
 	f.StringVar(&o.thinking, "thinking", "", "Thinking option ID for this run")

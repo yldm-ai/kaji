@@ -66,6 +66,7 @@ func newComposerTestWindow(store *core.Store, post func(func())) *AppState {
 		SelectedProfileID:   core.NewSignal(cx, ""),
 		Sessions:            core.NewSignalFunc(cx, []protocol.SessionSnapshot(nil), nil),
 		Workspaces:          core.NewSignalFunc(cx, []protocol.Workspace(nil), nil),
+		Projects:            core.NewSignalFunc(cx, []protocol.Project(nil), nil),
 		Providers:           core.NewSignalFunc(cx, []protocol.ProviderSnapshotEntry(nil), nil),
 		Subagents:           core.NewSignalFunc(cx, []protocol.SubagentDefinition(nil), nil),
 		SplitPane:           core.NewSignal(cx, PaneKind("")),

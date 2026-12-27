@@ -2059,6 +2059,9 @@ func (s *AppState) SelectWorkspace(wsID string) {
 			}
 		}
 		s.showSession(foundSession)
+		if foundSession == "" && prevWS != wsID {
+			s.draftWithProjectAgent()
+		}
 	})
 	if !hasWS {
 		return

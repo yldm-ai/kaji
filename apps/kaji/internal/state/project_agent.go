@@ -1,0 +1,63 @@
+package state
+
+import (
+	"cmp"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// projectAgent is the agent of its own that p has for new sessions, nothing while the host does not offer it ready (tracked).
+func (s *AppState) projectAgent(p *protocol.Project) protocol.ProjectAgent {
+	providers := s.Providers.Get()
+	if p == nil || p.Agent.Provider == "" || NewSessionProvider(ComposerPreferences{Provider: p.Agent.Provider}, providers) != p.Agent.Provider {
+		return protocol.ProjectAgent{}
+	}
+	return p.Agent
+}
+
+// AgentAt is the agent of its own that the project holding the folder dir has on the active host (tracked).
+func (s *AppState) AgentAt(dir string) protocol.ProjectAgent {
+	s.Projects.Get()
+	if dir == "" {
+		return s.projectAgent(nil)
+	}
+	return s.projectAgent(s.projectHolding(dir))
+}
+
+// agentOf is the agent of its own that the project with id has.
+func (s *AppState) agentOf(id string) protocol.ProjectAgent {
+	projects := s.Projects.GetUntracked()
+	for i := range projects {
+		if projects[i].ID == id {
+			return core.Untracked(s.Scope, func() protocol.ProjectAgent { return s.projectAgent(&projects[i]) })
+		}
+	}
+	return protocol.ProjectAgent{}
+}
+
+// workspaceAgent is the agent of its own that the project of workspace id has.
+func (s *AppState) workspaceAgent(id string) protocol.ProjectAgent {
+	workspaces := s.Workspaces.GetUntracked()
+	if i := s.wsIdx.findWorkspace(workspaces, id); i >= 0 {
+		return s.agentOf(workspaces[i].ProjectID)
+	}
+	return protocol.ProjectAgent{}
+}
+
+// StartConfig is what a new session starts with where the user picks nothing: the project's own agent, else the host's (see DefaultNewSessionProvider).
+func (s *AppState) StartConfig(own protocol.ProjectAgent) protocol.SessionConfig {
+	return s.NewSessionConfig(cmp.Or(own.Provider, s.DefaultNewSessionProvider()), own)
+}
+
+// draftWithProjectAgent sets the new session's draft of the selected workspace up with the agent of its project, and reports whether the project has one of its own.
+func (s *AppState) draftWithProjectAgent() bool {
+	own := s.workspaceAgent(s.SelectedWorkspaceID.GetUntracked())
+	p := s.ProviderByID(own.Provider)
+	if p == nil {
+		return false
+	}
+	s.SelectedProfileID.Set("")
+	s.composeWith(*p, own.Model)
+	return true
+}
