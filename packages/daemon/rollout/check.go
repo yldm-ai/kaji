@@ -29,28 +29,32 @@ import (
 
 // split names the packages whose tests take longest in a row, nearly all of it waiting, and into how many parts that run at the same time their tests are divided. They start first. A package that is not here, or was renamed, is tested in one part after them.
 var split = map[string]int{
-	"github.com/yldm-ai/kaji/apps/cli":                    6,
-	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd": 1, // each part would build its daemons again
-	"github.com/yldm-ai/kaji/packages/daemon/agentworker": 1,
+	"github.com/yldm-ai/kaji/apps/cli":                    8,
+	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd": 6,
+	"github.com/yldm-ai/kaji/packages/client":             2,
+	"github.com/yldm-ai/kaji/packages/daemon/agentworker": 3,
 	"github.com/yldm-ai/kaji/packages/daemon/cluster":     2,
+	"github.com/yldm-ai/kaji/packages/daemon/datafile":    1,
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease":  1,
-	"github.com/yldm-ai/kaji/packages/daemon/git":         3,
-	"github.com/yldm-ai/kaji/packages/daemon/mcp":         1,
-	"github.com/yldm-ai/kaji/packages/daemon/providers":   2,
-	"github.com/yldm-ai/kaji/packages/daemon/schedule":    1,
+	"github.com/yldm-ai/kaji/packages/daemon/git":         6,
+	"github.com/yldm-ai/kaji/packages/daemon/mcp":         2,
+	"github.com/yldm-ai/kaji/packages/daemon/plugins":     2,
+	"github.com/yldm-ai/kaji/packages/daemon/providers":   3,
+	"github.com/yldm-ai/kaji/packages/daemon/rollout":     3,
+	"github.com/yldm-ai/kaji/packages/daemon/schedule":    3,
 	"github.com/yldm-ai/kaji/packages/daemon/scripts":     1,
-	"github.com/yldm-ai/kaji/packages/daemon/server":      8,
-	"github.com/yldm-ai/kaji/packages/daemon/session":     3,
+	"github.com/yldm-ai/kaji/packages/daemon/server":      14,
+	"github.com/yldm-ai/kaji/packages/daemon/session":     4,
 }
 
 // What the commands of a check are expected to take from the budget they share with the builds.
 const (
-	// testLinkMemory is for linking a test program. The largest ones take more, but seldom at the same time.
-	testLinkMemory = 1 << 30
+	// testLinkMemory is for linking a test program with CGO_ENABLED=0 and without DWARF.
+	testLinkMemory = 1 << 29
 	// testMemory is for running one, with the daemons it starts.
 	testMemory = 1 << 28
 	// vetMemory is for each package that vet looks at.
-	vetMemory = 1 << 29
+	vetMemory = 1 << 28
 )
 
 // maxTemp is how long the path of the temporary directory of the tests may be. They put sockets below it, whose whole path may have 104 bytes on a Mac and 108 on Linux. The one a Mac gives its users has 48.
@@ -66,6 +70,16 @@ const maxReport = 4000
 //
 // A commit whose files are those of the last one that passed, apart from the ones that tested leaves out, passes without another run; about half of the merges change the desktop app only. For all others every test runs, because Go's cache of test results does not notice a change of the files outside of a module that some tests read. What was compiled is reused, for which -trimpath keeps the directory of the clone out of the key.
 func (s Source) Check(ctx context.Context, commit string) error {
+	return s.check(ctx, commit, closedChan)
+}
+
+var closedChan = func() <-chan struct{} {
+	ch := make(chan struct{})
+	close(ch)
+	return ch
+}()
+
+func (s Source) check(ctx context.Context, commit string, buildDone <-chan struct{}) error {
 	tree, err := git(ctx, s.repo(), "-c", "core.quotePath=false", "ls-tree", "-r", commit)
 	if err != nil {
 		return err
@@ -89,7 +103,7 @@ func (s Source) Check(ctx context.Context, commit string) error {
 		s.log("%s changes nothing that the tests of the backend and the CLI reach, and they passed before", short(commit))
 		return nil
 	}
-	if err := s.runTests(ctx, commit, untested); err != nil {
+	if err := s.runTests(ctx, commit, untested, buildDone); err != nil {
 		return err
 	}
 	return os.WriteFile(passed, []byte(key), 0o600)
@@ -97,7 +111,7 @@ func (s Source) Check(ctx context.Context, commit string) error {
 
 // tested reports whether a file of the repository can matter to the tests of the backend and the CLI. The clone they run in lacks the others, so a test that needs one of those fails instead of missing a change of it.
 func tested(name string) bool {
-	if name == "apps/kaji/nsgo.yaml" || strings.HasPrefix(name, "apps/kaji/tools/") {
+	if name == "apps/kaji/nsgo.yaml" {
 		return true
 	}
 	for _, dir := range []string{".agents/", ".claude/", "apps/kaji/", "apps/site/", "docs/"} {
@@ -108,8 +122,11 @@ func tested(name string) bool {
 	return strings.Contains(name, "/") || !strings.HasSuffix(name, ".md")
 }
 
+// sparseTested matches tested so git checkout skips writing untested trees (the desktop app, docs, site and notes) only to delete them.
+const sparseTested = "/*\n!/*.md\n!/.agents/\n!/.claude/\n!/apps/kaji/\n/apps/kaji/nsgo.yaml\n!/apps/site/\n!/docs/\n"
+
 // runTests is Check without the shortcut, in a clone without the files untested.
-func (s Source) runTests(ctx context.Context, commit string, untested []string) error {
+func (s Source) runTests(ctx context.Context, commit string, untested []string, buildDone <-chan struct{}) error {
 	dir, err := os.MkdirTemp(s.Dir, ".check-")
 	if err != nil {
 		return err
@@ -133,11 +150,17 @@ func (s Source) runTests(ctx context.Context, commit string, untested []string) 
 	if _, err := git(ctx, s.Dir, "clone", "--quiet", "--shared", "--no-checkout", s.repo(), src); err != nil {
 		return err
 	}
+	if _, err := git(ctx, src, "config", "core.sparseCheckout", "true"); err != nil {
+		return err
+	}
+	if err := errors.Join(os.MkdirAll(filepath.Join(src, ".git", "info"), 0o700), os.WriteFile(filepath.Join(src, ".git", "info", "sparse-checkout"), []byte(sparseTested), 0o600)); err != nil {
+		return err
+	}
 	if _, err := git(ctx, src, "checkout", "--quiet", "--detach", commit); err != nil {
 		return err
 	}
 	for _, name := range untested {
-		if err := os.Remove(filepath.Join(src, name)); err != nil {
+		if err := os.Remove(filepath.Join(src, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 	}
@@ -151,12 +174,13 @@ func (s Source) runTests(ctx context.Context, commit string, untested []string) 
 		return fmt.Errorf("go env: %w", err)
 	}
 	env := slices.DeleteFunc(os.Environ(), func(v string) bool {
-		return strings.HasPrefix(v, "KAJI_") || strings.HasPrefix(v, "XDG_") || strings.HasPrefix(v, "GIT_")
+		return strings.HasPrefix(v, "KAJI_") || strings.HasPrefix(v, "XDG_") || strings.HasPrefix(v, "GIT_") || strings.HasPrefix(v, "CGO_ENABLED=")
 	})
 	for name, value := range cache {
 		env = append(env, name+"="+value)
 	}
-	env = append(env, "HOME="+home, "TMPDIR="+temp, "GOTMPDIR="+files, "GOWORK="+filepath.Join(src, "go.work"))
+	// Match BuildPlatforms (CGO_ENABLED=0) so compiled packages share GOCACHE and test binaries use the fast internal linker.
+	env = append(env, "CGO_ENABLED=0", "HOME="+home, "TMPDIR="+temp, "GOTMPDIR="+files, "GOWORK="+filepath.Join(src, "go.work"))
 	output := func(dir, name string, args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, name, args...)
 		cmd.Dir, cmd.Env = dir, env
@@ -182,8 +206,8 @@ func (s Source) runTests(ctx context.Context, commit string, untested []string) 
 		return out, err
 	}
 
-	// The desktop app needs private modules. Its go.mod declares the tool that a test of the daemon signs with.
-	if _, err := run("work", "edit", "-dropuse=./apps/kaji"); err != nil {
+	// The desktop app and its stage tool are tested in separate CI jobs and need private or desktop-only modules.
+	if _, err := run("work", "edit", "-dropuse=./apps/kaji", "-dropuse=./apps/kaji/tools/kaji-stage"); err != nil {
 		return err
 	}
 	if _, err := run("mod", "edit", "-tool=github.com/nsgo-dev/nsgo/cmd/nsgo", "packages/daemon/go.mod"); err != nil {
@@ -251,8 +275,8 @@ func (s Source) runTests(ctx context.Context, commit string, untested []string) 
 	if memory == nil {
 		memory = devrelease.SharedBudget
 	}
-	// They get no more than half of the memory, or else the last programs could not be compiled before the first ones ended.
-	tests.SetLimit(max(1, memory.Lanes(ctx, 4*procs, testMemory)/2))
+	// The next compile group reserves its memory before the previous group's tests start, so tests can use the rest of the budget without starving compilation.
+	tests.SetLimit(max(1, memory.Lanes(ctx, 4*procs, testMemory)))
 	start := func(p program) error {
 		parts := []string{"-test.run=."}
 		if n := split[p.pkg]; n > 1 {
@@ -291,9 +315,18 @@ func (s Source) runTests(ctx context.Context, commit string, untested []string) 
 		}
 		return nil
 	}
+	compileLanes := func() int {
+		select {
+		case <-buildDone:
+			return max(1, procs)
+		default:
+			// The builds for the platforms, beside this, get the other half of the processors.
+			return max(1, procs/2)
+		}
+	}
 	startVet := sync.OnceFunc(func() {
 		vet.Go(func() {
-			lanes, giveBack, err := memory.Take(ctx, procs/4, vetMemory)
+			lanes, giveBack, err := memory.Take(ctx, compileLanes(), vetMemory)
 			if err != nil {
 				return
 			}
@@ -303,22 +336,37 @@ func (s Source) runTests(ctx context.Context, commit string, untested []string) 
 			}
 		})
 	})
-	began, count := time.Now(), 0
-	for i, group := range groups {
-		if len(group) == 0 {
-			continue
+	var nonEmpty [][]program
+	for _, g := range groups {
+		if len(g) > 0 {
+			nonEmpty = append(nonEmpty, g)
 		}
+	}
+	began, count := time.Now(), 0
+	var nextLanes int
+	var nextGiveBack func()
+	defer func() {
+		if nextGiveBack != nil {
+			nextGiveBack()
+		}
+	}()
+	for i, group := range nonEmpty {
 		folder := filepath.Dir(group[0].path)
 		if err := os.MkdirAll(folder, 0o700); err != nil {
 			fail(err)
 			break
 		}
-		// The builds for the platforms, beside this, get the other half of the processors.
-		lanes, giveBack, err := memory.Take(ctx, procs/2, testLinkMemory)
-		if err != nil {
-			break
+		lanes, giveBack := nextLanes, nextGiveBack
+		nextLanes, nextGiveBack = 0, nil
+		if giveBack == nil {
+			var err error
+			lanes, giveBack, err = memory.Take(ctx, compileLanes(), testLinkMemory)
+			if err != nil {
+				break
+			}
 		}
-		args := []string{"test", fmt.Sprintf("-p=%d", lanes), "-trimpath", "-c", "-o", folder + string(filepath.Separator)}
+		// Omit DWARF (-w) so linking is fast and lean; .gopclntab stays intact for stack traces.
+		args := []string{"test", fmt.Sprintf("-p=%d", lanes), "-trimpath", "-ldflags=-w", "-c", "-o", folder + string(filepath.Separator)}
 		for _, p := range group {
 			args = append(args, p.pkg)
 		}
@@ -328,7 +376,13 @@ func (s Source) runTests(ctx context.Context, commit string, untested []string) 
 			fail(err)
 			break
 		}
-		if i == len(groups)-1 {
+		if i+1 < len(nonEmpty) {
+			// Reserve memory for the next compile group before launching tests from this group.
+			nextLanes, nextGiveBack, err = memory.Take(ctx, compileLanes(), testLinkMemory)
+			if err != nil {
+				break
+			}
+		} else {
 			// Most of its work is done by now.
 			startVet()
 		}

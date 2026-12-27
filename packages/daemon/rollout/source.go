@@ -298,10 +298,11 @@ func (s Source) buildAndCheck(ctx context.Context, commit, dir, release string) 
 	started := time.Now()
 	g, ctx := errgroup.WithContext(ctx)
 	procs := runtime.GOMAXPROCS(0)
+	buildDone := make(chan struct{})
 	if release != "" {
 		procs = max(1, procs/2)
 		g.Go(func() error {
-			if err := s.Check(ctx, commit); err != nil {
+			if err := s.check(ctx, commit, buildDone); err != nil {
 				return fmt.Errorf("check the commit: %w", err)
 			}
 			s.log("%s passed the checks in %s", short(commit), time.Since(started).Round(time.Second))
@@ -309,6 +310,7 @@ func (s Source) buildAndCheck(ctx context.Context, commit, dir, release string) 
 		})
 	}
 	g.Go(func() error {
+		defer close(buildDone)
 		platforms := protocol.RolloutPlatforms
 		if s.Platforms != nil {
 			platforms = s.Platforms(ctx)

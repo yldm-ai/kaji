@@ -255,9 +255,19 @@ func runIn(ctx context.Context, dir string, env []string, program string, args .
 	return strings.TrimSpace(string(out)), nil
 }
 
+// daemonArchiveExcludes skips non-backend trees when archiving a commit for CLI/daemon builds.
+var daemonArchiveExcludes = []string{"apps/kaji", "apps/site", "docs", ".agents", ".claude"}
+
 // extractGitArchive streams `git archive --format=tar <rev>` directly into `tar -xf -` without writing an intermediate tarball to disk.
-func extractGitArchive(ctx context.Context, repo, rev, dst string) error {
-	gitCmd := exec.CommandContext(ctx, "git", "archive", "--format=tar", rev)
+func extractGitArchive(ctx context.Context, repo, rev, dst string, excludes ...string) error {
+	args := []string{"archive", "--format=tar", rev}
+	if len(excludes) > 0 {
+		args = append(args, "--", ".")
+		for _, ex := range excludes {
+			args = append(args, ":(exclude)"+ex)
+		}
+	}
+	gitCmd := exec.CommandContext(ctx, "git", args...)
 	gitCmd.Dir = repo
 	var gitErr bytes.Buffer
 	gitCmd.Stderr = &gitErr
@@ -387,7 +397,7 @@ func (l Store) PackDaemon(ctx context.Context, directory, ref string) (string, e
 			return "", err
 		}
 	}
-	if err = extractGitArchive(ctx, repo, rev, src); err != nil {
+	if err = extractGitArchive(ctx, repo, rev, src, daemonArchiveExcludes...); err != nil {
 		return "", err
 	}
 	data, err := os.ReadFile(filepath.Join(src, "apps", "cli", "go.mod"))
@@ -399,13 +409,13 @@ func (l Store) PackDaemon(ctx context.Context, directory, ref string) (string, e
 	if err != nil {
 		return "", err
 	}
-	env := append(os.Environ(), "GOWORK="+filepath.Join(src, "go.work"), "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
-	// The archived daemon build must not fetch private dependencies of the desktop app.
-	if _, err = runIn(ctx, src, env, "go", "work", "edit", "-dropuse=./apps/kaji"); err != nil {
+	env := append(os.Environ(), "GOWORK="+filepath.Join(src, "go.work"), "CGO_ENABLED=0", "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
+	// The archived daemon build must not fetch private or desktop-only dependencies of the desktop app.
+	if _, err = runIn(ctx, src, env, "go", "work", "edit", "-dropuse=./apps/kaji", "-dropuse=./apps/kaji/tools/kaji-stage"); err != nil {
 		return "", err
 	}
 	path := Binary(out, "kaji-cli")
-	ld := "-X github.com/yldm-ai/kaji/packages/daemon/server.Version=" + Version(m) + " -X github.com/yldm-ai/kaji/packages/daemon/server.Commit=" + rev + " -X main.developmentRevision=" + rev
+	ld := "-s -w -X github.com/yldm-ai/kaji/packages/daemon/server.Version=" + Version(m) + " -X github.com/yldm-ai/kaji/packages/daemon/server.Commit=" + rev + " -X main.developmentRevision=" + rev
 	if _, err = runIn(ctx, src, env, "go", "build", "-buildvcs=false", "-trimpath", "-ldflags", ld, "-o", path, "./apps/cli"); err != nil {
 		return "", err
 	}
