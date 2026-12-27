@@ -8,7 +8,7 @@ A phone is for looking at sessions, approving, dispatching work and hearing abou
 
 ## Decision
 
-`apps/kaji` is the app for macOS, Windows, Linux and the browser of a computer. `apps/kaji/mobile` is the app for iOS, Android and the browser of a phone. Both are NSGo projects in one Go module and share everything under `internal/`.
+`apps/kaji` is the app for macOS, Linux and the browser of a computer. `apps/kaji/mobile` is the app for iOS, Android and the browser of a phone. Both are NSGo projects in one Go module and share everything under `internal/`.
 
 - **Each project mounts one shell.** `apps/kaji` mounts `ui/shell`, `apps/kaji/mobile` mounts `ui/mobile`, and neither may depend on the other's. `TestNoPlatformSDK` and `TestImportBoundaries` enforce it. What both do around their shell (the tray, sounds, links that open the app) is in `ui/approot`.
 - **A narrow desktop window is still the desktop.** Its shell has no phone layout at any width, and `shell.WindowLimits` keeps windows at 600 points or more, the width from which the desktop layout has always been used.

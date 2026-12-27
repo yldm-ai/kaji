@@ -192,7 +192,14 @@ func Card(cx *core.Scope, id string, rows ...core.Node) core.Node {
 
 // CardTitle names the card under it, on the edge of its rows.
 func CardTitle(cx *core.Scope, label func() string) core.Node {
-	return core.Text{Role: core.RoleHeader, ContentFunc: label, MaxLines: 2, Style: TypeSection.Merge(core.Style{Margin: core.Edges{Top: 18, Bottom: 7}, Padding: core.Symmetric(0, 2*Inset)}), StyleFunc: theme.Colored(ColorsOf(cx).Muted)}
+	return sectionTitle(cx, label, 2*Inset)
+}
+
+// SheetTitle names the rows under it in a sheet, where they have no card around them.
+func SheetTitle(cx *core.Scope, label func() string) core.Node { return sectionTitle(cx, label, Inset) }
+
+func sectionTitle(cx *core.Scope, label func() string, edge core.Points) core.Node {
+	return core.Text{Role: core.RoleHeader, ContentFunc: label, MaxLines: 2, Style: TypeSection.Merge(core.Style{Margin: core.Edges{Top: 18, Bottom: 7}, Padding: core.Symmetric(0, edge)}), StyleFunc: theme.Colored(ColorsOf(cx).Muted)}
 }
 
 // Panel is a surface like Card, for what is not a list of rows.
@@ -227,6 +234,8 @@ type ActionRow struct {
 	CutStart  bool
 	Value     func() string
 	ValueMono bool
+	// ValueWhole keeps the value and cuts the text alone, for one that says nothing once it is cut, such as a time.
+	ValueWhole bool
 	// End stands where the value does, for one of more than a text.
 	End core.Node
 	// Push shows that it opens a page or a sheet, and Checked that it is the current choice.
@@ -313,7 +322,12 @@ func (r ActionRow) Render(cx *core.Scope) core.Node {
 		if r.ValueMono {
 			style = TypeMono
 		}
-		kids = append(kids, Label(r.Value, style.Merge(core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pct(55)}), colors.Faint, 1))
+		if r.ValueWhole {
+			style = style.Merge(core.Style{FlexShrink: core.NoShrink})
+		} else {
+			style = style.Merge(core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pct(55)})
+		}
+		kids = append(kids, Label(r.Value, style, colors.Faint, 1))
 	}
 	if r.End != nil {
 		kids = append(kids, r.End)

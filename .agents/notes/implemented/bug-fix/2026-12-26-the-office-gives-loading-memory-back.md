@@ -21,7 +21,7 @@ Without the wait the call came too early. The copies were still queued for the G
 
 ## Consequences
 
-- 3.2 GB of graphics memory, which are the textures. The models hold 506 million pixels, 356 million of them in 20 pieces of furniture with one picture of 3072 and two of 2048 pixels each. A later `kaji-assets/runtime` brings that furniture down to one picture of 1536 and two of 1024 pixels, 89 million in all, which takes the graphics memory to 2.5 GB. The characters stay at 4096 pixels, because their painted faces blur below that (`TestSkinnedInstances`).
+- 3.2 GB of graphics memory, which are the textures. The models hold 506 million pixels, 356 million of them in 20 pieces of furniture with one picture of 3072 and two of 2048 pixels each. A later `kaji-assets/runtime` brings that furniture down to one picture of 1536 and two of 1024 pixels, 89 million in all, which takes the graphics memory to 2.5 GB. The characters stayed at 4096 pixels here; [a later note](2026-12-27-smaller-scene-pictures.md) makes them smaller.
 - 620 MB of decoded pictures, which the scene's assets keep so that another floor opens without decoding them again.
 - The highest point during the loading is as before.
 

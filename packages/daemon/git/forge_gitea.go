@@ -75,6 +75,7 @@ type giteaPRAPI struct {
 	State     string `json:"state"`
 	Draft     *bool  `json:"draft"`
 	Merged    bool   `json:"merged"`
+	MergedAt  string `json:"merged_at"`
 	Mergeable *bool  `json:"mergeable"`
 	// MergeCommitSHA is null until the pull request is merged.
 	MergeCommitSHA string     `json:"merge_commit_sha"`
@@ -232,6 +233,7 @@ func (g giteaForge) apiToPR(p giteaPRAPI) *protocol.PullRequestInfo {
 		URL:        p.HTMLURL,
 		HeadBranch: p.Head.Ref,
 		HeadSHA:    p.Head.SHA,
+		MergedAt:   forgeTime(p.MergedAt),
 		BaseBranch: p.Base.Ref,
 		Draft:      draft,
 		Mergeable:  p.Mergeable,
