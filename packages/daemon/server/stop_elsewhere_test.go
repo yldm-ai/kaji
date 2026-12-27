@@ -252,7 +252,7 @@ func TestAFollowUpKeepsTheSubagentItsLeads(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, 10*time.Second, "its first turn to end", func() bool { return !f.works(sub) })
-	if text, ok := f.call(t, "send_session_message", map[string]any{"server_id": f.host, "sessionId": sub, "text": hangs}); !ok {
+	if text, ok := f.call(t, "send_session_message", map[string]any{"server_id": f.host, "session_id": sub, "text": hangs}); !ok {
 		t.Fatal(text)
 	}
 	f.waitWorks(t, sub)
@@ -260,7 +260,7 @@ func TestAFollowUpKeepsTheSubagentItsLeads(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, 10*time.Second, "the subagent to stop", func() bool { return !f.works(sub) })
-	if text, ok := f.call(t, "send_session_message", map[string]any{"server_id": f.host, "sessionId": sub, "text": hangs}); ok || !strings.Contains(text, "the user stopped this session") {
+	if text, ok := f.call(t, "send_session_message", map[string]any{"server_id": f.host, "session_id": sub, "text": hangs}); ok || !strings.Contains(text, "the user stopped this session") {
 		t.Errorf("a stopped lead sent more work: %s", text)
 	}
 }
@@ -270,32 +270,29 @@ func TestStopReachesAPlacedSubagent(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	here, there, _ := newPlacedHosts(t, ctx, 4)
-	for _, h := range []*placedHost{there, here} {
-		here.cpu.Store(70)
-		there.cpu.Store(70)
-		h.cpu.Store(5)
-		here.conn.placer.Refresh(ctx)
-		lead, err := here.sessions.Create(protocol.CreateSessionRequest{Cwd: here.repo, Config: protocol.SessionConfig{Provider: "demo", Mode: "default"}, Prompt: hangs})
-		if err != nil {
-			t.Fatal(err)
-		}
-		f := &farHosts{}
-		if f.mcp, err = connectSessionMCP(ctx, "http://"+here.Addr()+"/mcp/sessions?callerSessionId="+lead.ID, here.sessions.SessionToken(lead.ID)); err != nil {
-			t.Fatal(err)
-		}
-		text, ok := f.call(t, "create_session", map[string]any{"server_id": "auto", "modeId": "default", "initialPrompt": hangs})
-		var made struct {
-			SessionID string `json:"sessionId"`
-		}
-		if err := json.Unmarshal([]byte(text), &made); !ok || err != nil || made.SessionID == "" {
-			t.Fatalf("create_session: %s (%v)", text, err)
-		}
-		works := func() bool { snap, _ := h.sessions.Get(made.SessionID); return snap.ActiveTurnID != "" }
-		waitFor(t, 10*time.Second, "the subagent to work", works)
-		if err := here.cl.AbortSession(ctx, lead.ID); err != nil {
-			t.Fatal(err)
-		}
-		waitFor(t, 10*time.Second, "the subagent to stop", func() bool { return !works() })
-		f.mcp.Close()
+	here.cpu.Store(70)
+	there.cpu.Store(5)
+	here.conn.placer.Refresh(ctx)
+	lead, err := here.sessions.Create(protocol.CreateSessionRequest{Cwd: here.repo, Config: protocol.SessionConfig{Provider: "demo", Mode: "default"}, Prompt: hangs})
+	if err != nil {
+		t.Fatal(err)
 	}
+	f := &farHosts{}
+	if f.mcp, err = connectSessionMCP(ctx, "http://"+here.Addr()+"/mcp/sessions?callerSessionId="+lead.ID, here.sessions.SessionToken(lead.ID)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { f.mcp.Close() })
+	text, ok := f.call(t, "create_session", map[string]any{"server_id": "auto", "modeId": "default", "initialPrompt": hangs})
+	var made struct {
+		SessionID string `json:"sessionId"`
+	}
+	if err := json.Unmarshal([]byte(text), &made); !ok || err != nil || made.SessionID == "" {
+		t.Fatalf("create_session: %s (%v)", text, err)
+	}
+	works := func() bool { snap, _ := there.sessions.Get(made.SessionID); return snap.ActiveTurnID != "" }
+	waitFor(t, 10*time.Second, "the subagent to work: "+text, works)
+	if err := here.cl.AbortSession(ctx, lead.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, "the subagent to stop", func() bool { return !works() })
 }

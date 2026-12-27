@@ -306,3 +306,28 @@ func TestASubagentOfAnotherHost(t *testing.T) {
 	}
 	sp.release(sub)
 }
+
+// A request that could go to any host names its starter by reference, also when it stays on the host of the starter.
+func TestAStarterByItsOwnReference(t *testing.T) {
+	m, sp, _ := newOrchestrationManager(t)
+	m.SetHostID("kaji-here")
+	lead := createChild(t, m, "", "Lead")
+	startLead(t, m, sp, lead.ID)
+	sub, err := m.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "scripted", StartedBy: m.SelfRef(lead.ID)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sub.Labels[startedByLabel]; got != lead.ID {
+		t.Fatalf("it works for %q, want %q", got, lead.ID)
+	}
+	if err := m.Stop(lead.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !m.Stopped(sub.ID) {
+		t.Error("the stop did not reach it")
+	}
+	if _, err := m.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "scripted", StartedBy: m.SelfRef(lead.ID)}}); !errors.Is(err, errSenderStopped) {
+		t.Errorf("a stopped lead started another one: %v", err)
+	}
+	sp.release(lead.ID)
+}
