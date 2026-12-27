@@ -32,12 +32,15 @@ func DesktopHeader(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	width := core.NewSignal(cx, core.Points(0))
 	shortPath := func() bool { return width.Get() < 760 }
-	divider := func() core.Node {
+	// Until the state of the checkout is read, and for a folder without one, nothing may stand behind the divider.
+	checkout := core.NewSignal(cx, core.Points(0))
+	divider := core.Show{When: func() bool { return checkout.Get() > 0 }, Then: func(*core.Scope) core.Node {
 		return core.View{
+			TestID:    "ws-header-divider",
 			Style:     core.Style{Width: core.Pt(1), Height: core.Pt(16), Margin: core.Symmetric(0, 5), FlexShrink: core.NoShrink},
 			StyleFunc: func() core.Style { return core.Style{Background: colors.Line()} },
 		}
-	}
+	}}
 	// Kaji Desktop has these in its title bar, over every page.
 	var navigation core.Node = core.Group{}
 	if !app.Workbench() {
@@ -86,10 +89,12 @@ func DesktopHeader(cx *core.Scope, app *state.AppState) core.Node {
 			before,
 			headerRun(cx, app),
 			headerAutomations(cx, app),
-			divider(),
-			repositoriesButton(cx, app),
-			branchMenu(cx, app),
-			shipControls(cx, app, shipToolbar),
+			divider,
+			core.View{
+				OnLayout: func(b core.Bounds) { checkout.Set(b.Size.Width) },
+				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)},
+				Children: []core.Node{repositoriesButton(cx, app), branchMenu(cx, app), shipControls(cx, app, shipToolbar)},
+			},
 			after,
 		},
 	}
