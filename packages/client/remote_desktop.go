@@ -17,6 +17,13 @@ func (c *Client) RemoteDesktopStatus(ctx context.Context) (protocol.RemoteDeskto
 	return out, err
 }
 
+// ForgetComputerApp has sessions on the daemon's machine ask again before they use the app id.
+func (c *Client) ForgetComputerApp(ctx context.Context, id string) (protocol.RemoteDesktopStatus, error) {
+	var out protocol.RemoteDesktopStatus
+	err := c.Call(ctx, protocol.MsgRemoteDesktopForgetAppReq, protocol.RemoteDesktopForgetAppRequest{ID: id}, &out)
+	return out, err
+}
+
 // RequestRemoteDesktopPermissions asks the daemon machine's OS for a grant, or for every missing one when grant is empty; the prompts and the settings appear on that machine's screen.
 func (c *Client) RequestRemoteDesktopPermissions(ctx context.Context, grant string) (protocol.RemoteDesktopStatus, error) {
 	var out protocol.RemoteDesktopStatus

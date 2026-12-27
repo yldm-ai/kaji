@@ -23,7 +23,8 @@ export const en = {
     },
     download: {
       title: "Download Kaji for macOS and Linux",
-      description: "Get the latest Kaji and Kaji Studio for macOS and Linux, and the standalone command line tool.",
+      description:
+        "Get the latest Kaji for macOS and Linux, Kaji Studio for macOS, and the standalone command line tool.",
     },
     privacy: {
       title: "Privacy of Kaji for iPhone and iPad",

@@ -5,6 +5,7 @@ package schedule
 import (
 	"fmt"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -89,7 +90,7 @@ func TestExtractWebhookEventGitHub(t *testing.T) {
 	body := []byte(`{"action":"opened","number":7,"pull_request":{"number":7,"head":{"sha":"abc123"}},"repository":{"full_name":"acme/widgets"},"sender":{"login":"octo\ncat"}}`)
 	ev := ExtractWebhookEvent(protocol.WebhookPresetGitHub, h, body, time.Unix(10, 0))
 	want := protocol.ScheduleRunTrigger{Source: protocol.ScheduleTriggerWebhook, Event: "pull_request", Action: "opened", DeliveryID: "72d3162e-cc78-11e3-81ab-4c9367dc0958", Repository: "acme/widgets", Number: 7, Sender: "octo cat", HeadSha: "abc123", ReceivedAt: time.Unix(10, 0).UTC()}
-	if ev != want {
+	if !reflect.DeepEqual(ev, want) {
 		t.Fatalf("event:\n got %+v\nwant %+v", ev, want)
 	}
 	if ev.Name() != "pull_request.opened" || ev.Label() != "pull_request.opened · acme/widgets #7" {

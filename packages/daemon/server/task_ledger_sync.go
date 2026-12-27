@@ -54,10 +54,14 @@ func (l *taskLedger) hostsChanged() {
 	if l.stopped.Err() != nil {
 		return
 	}
-	list, err := l.d.listHosts()
-	if err != nil {
-		l.d.logger().Warn("task ledger: list hosts", "error", err)
-		return
+	var list []protocol.ConnectedHost
+	// Only the control computer copies. The others ask it.
+	if l.d.isControl() {
+		var err error
+		if list, err = l.d.listHosts(); err != nil {
+			l.d.logger().Warn("task ledger: list hosts", "error", err)
+			return
+		}
 	}
 	// The same daemon may be saved under several addresses; the one that is connected counts.
 	slices.SortStableFunc(list, func(a, b protocol.ConnectedHost) int { return cmp.Compare(offlineRank(a), offlineRank(b)) })
@@ -533,6 +537,13 @@ func (d *Daemon) handleTaskRPC(ctx context.Context, client *wsClient, sm protoco
 	var err error
 	if sm.Type != protocol.MsgTaskSyncReq && !client.permissions().has(protocol.PermWorkspaceRead) {
 		err = errors.New("the task ledger needs the workspace.read permission")
+	}
+	switch {
+	case err != nil:
+	case sm.Type == protocol.MsgTaskListReq && d.passToControl(ctx, client, sm, protocol.MsgTaskListResp),
+		sm.Type == protocol.MsgTaskGetReq && d.passToControl(ctx, client, sm, protocol.MsgTaskGetResp),
+		sm.Type == protocol.MsgTaskAcceptReq && client.permissions().has(protocol.PermDaemonManage) && d.passToControl(ctx, client, sm, protocol.MsgTaskAcceptResp):
+		return true
 	}
 	switch sm.Type {
 	case protocol.MsgTaskListReq:

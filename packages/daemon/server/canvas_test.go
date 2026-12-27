@@ -21,7 +21,7 @@ func TestDemoSwarmPaintsWhileAClientWatches(t *testing.T) {
 	defer cancel()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	d := startTestDaemon(t, t.TempDir())
+	d := startSwarmDaemon(t, t.TempDir())
 	liftLoadCap(t, d)
 
 	var mu sync.Mutex

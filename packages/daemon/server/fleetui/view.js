@@ -138,8 +138,8 @@ function createPlacement() {
  */
 export function createCard() {
   const name = el("h2"), icon = createIcon(), word = el("span"), state = el("p", "state", icon.el, word);
-  const self = el("span", "self"), version = el("span"), up = el("span"), problem = el("p", "problem"), action = el("p", "action"), error = el("p", "error"), trouble = el("div", "trouble", problem, action, error);
-  const head = el("header", "", name, state, el("p", "meta", self, version, up));
+  const self = el("span", "self"), control = el("span"), version = el("span"), up = el("span"), problem = el("p", "problem"), action = el("p", "action"), error = el("p", "error"), trouble = el("div", "trouble", problem, action, error);
+  const head = el("header", "", name, state, el("p", "meta", self, control, version, up));
   const metrics = el("div", "metrics-grid"), range = el("p", "range"), measured = el("section", "metrics", metrics, range), charts = new Map();
   const placement = createPlacement(), facts = el("dl", "facts"), factParts = new Map(), rollout = createRollout();
   const root = el("article", "card", el("div", "top", head, trouble), placement.el, measured, facts, rollout.el);
@@ -150,7 +150,7 @@ export function createCard() {
       root.classList.toggle("down", down);
       root.dataset.state = h.state;
       whole(name, h.name); icon.set(h.icon); text(word, h.stateLabel);
-      text(self, h.self ? t.self : ""); text(version, h.version); text(up, h.uptime && t.up(h.uptime));
+      text(self, h.self ? t.self : ""); text(control, h.control ? t.controls : ""); text(version, h.version); text(up, h.uptime && t.up(h.uptime));
       trouble.hidden = !h.problem && !h.error; text(problem, h.problem); text(action, h.action);
       problem.hidden = !h.problem; action.hidden = !h.action; error.hidden = !h.error; whole(error, h.error);
       const known = !down && h.metrics.length > 0;

@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"time"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -11,7 +13,10 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ForgeSignInHint says why change requests are out of reach before the user tries one: the forge's CLI is missing on the host or has no account for it. refresh reads the checkout again, as signing in changes no file.
+// forgeAskAgain is how often the host is asked whether the forge's CLI is ready now. It keeps the answer "no account" for five seconds.
+const forgeAskAgain = 6 * time.Second
+
+// ForgeSignInHint says why change requests are out of reach before the user tries one: the forge's CLI is missing on the host or has no account for it. refresh reads the checkout again, once that changed.
 func ForgeSignInHint(cx *core.Scope, app *state.AppState, refresh func(), style core.Style) core.Node {
 	forge := func() protocol.ForgeInfo {
 		if f := app.CurrentForge(); f != nil {
@@ -22,8 +27,20 @@ func ForgeSignInHint(cx *core.Scope, app *state.AppState, refresh func(), style 
 	def := func() protocol.ForgeDefinition { return protocol.LookupForgeDefinition(forge().ID) }
 	return core.Show{When: func() bool { return def().CLI != "" && (!forge().CLIInstalled || forge().NeedsSignIn()) }, Then: func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
-		// The user is back from the terminal.
-		cx.Untrack(refresh)
+		// Signing in changes no file, so nobody tells. The host is asked while the hint shows and the user is in Kaji, and at once when they come back to it.
+		active := core.NewMemo(cx, func() bool { return cx.Env().Lifecycle() == core.LifecycleActive })
+		stop := func() bool { return false }
+		var ask func()
+		ask = func() {
+			app.RecheckForge(refresh)
+			stop = cx.AfterFunc(forgeAskAgain, ask)
+		}
+		cx.Effect(func() {
+			stop()
+			if active.Get() {
+				cx.Untrack(ask)
+			}
+		})
 		return core.View{
 			TestID: "forge-sign-in-hint",
 			Style:  core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.NoShrink}.Merge(style),

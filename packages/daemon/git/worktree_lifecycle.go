@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -47,7 +48,7 @@ func (s *Service) RestorePartialWorktree(ctx context.Context, repoRoot, branch, 
 		return err
 	}
 	// Without --force it writes over nothing.
-	cmd := exec.CommandContext(ctx, "git", "checkout-index", "-u", "-z", "--stdin")
+	cmd := gitbin.Command(ctx, "checkout-index", "-u", "-z", "--stdin")
 	cmd.Dir = worktreeDir
 	cmd.Env = gitEnv()
 	cmd.Stdin = strings.NewReader(gone)
