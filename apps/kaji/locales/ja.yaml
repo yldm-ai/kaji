@@ -2230,6 +2230,8 @@ studioClosedItem:
   message: "完了"
 studioMap:
   message: "フロアマップ"
+studioPreparingView:
+  message: "3D 画面を準備中…"
 studioBoard:
   message: "プロジェクトボード"
 studioCEO:
