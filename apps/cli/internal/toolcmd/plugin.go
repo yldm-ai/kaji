@@ -123,6 +123,9 @@ func addPluginRuntimeCommands(cmd *cobra.Command) {
 				}
 				cmdutil.PrintOutput(p, func() {
 					fmt.Printf("Installed plugin %s (%s) from %s\n", p.ID, p.Version, p.Source)
+					if p.Chat != nil {
+						fmt.Printf("It connects bots to chats in %s. No chat gets an answer until you connect a bot with `kaji bots connector add <bot> plugin --plugin %s` and allow the chat.\n", p.Chat.Service, p.ID)
+					}
 					if p.Status == protocol.PluginStatusDisabled {
 						fmt.Println("Plugins are globally disabled; run `kaji plugin global on` to start installed plugins.")
 					}

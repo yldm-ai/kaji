@@ -38,6 +38,8 @@ func TestFindReadsBackToAnOlderMessage(t *testing.T) {
 		return protocol.FetchTimelineResponse{SessionID: "a", Epoch: 1, Direction: req.Direction, Rows: rows, HasOlder: rows[0].Sequence > 1,
 			StartCursor: &protocol.TimelineCursor{Epoch: 1, Seq: rows[0].Sequence}, EndCursor: &protocol.TimelineCursor{Epoch: 1, Seq: rows[len(rows)-1].Sequence}}
 	})
+	// The history is read again only once its live rows are subscribed.
+	host.answer(protocol.MsgTimelineSetSubscriptionReq, protocol.SetTimelineSubscriptionResponse{SubscriptionID: "sub", SessionIDs: []string{"a"}})
 	s.state.RetryTimelineSync("a")
 	s.WaitFor("text:Write a test", 5*time.Second)
 

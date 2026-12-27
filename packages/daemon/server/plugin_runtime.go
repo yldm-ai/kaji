@@ -65,6 +65,9 @@ func (h pluginHost) PluginContributionsChanged() {
 	if h.d.providers() != nil && h.d.sessions != nil {
 		h.d.syncPluginProviders()
 	}
+	if h.d.bots != nil {
+		h.d.bots.PluginsChanged()
+	}
 	if list, err := h.d.plugins.List(); err == nil {
 		h.d.broadcastSessionEvent(protocol.MsgPluginListChangedEvent, list)
 	}
@@ -242,7 +245,7 @@ func (d *Daemon) applyGlobalPluginSwitch(enabled bool) (protocol.DaemonConfig, e
 // createWorktreeWithPlugins runs worktree.create.before, a plugin worktree manager or git, then worktree.create.after (which aborts and removes the worktree on failure).
 func (d *Daemon) createWorktreeWithPlugins(ctx context.Context, repoRoot, branch, baseBranch, targetDir string) (string, string, error) {
 	if branch == "" {
-		branch = git.AutoBranchName("workspace")
+		branch = d.git.AutoBranchName("workspace")
 	}
 	if targetDir == "" {
 		targetDir = d.git.WorktreeDir(repoRoot, branch)

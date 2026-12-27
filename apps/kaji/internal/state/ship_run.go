@@ -154,9 +154,9 @@ func (sh *ShipState) Unreviewed() bool {
 	return !t.Running() && t.Stat != nil && t.Stat.Files > 0 && sh.reviewed.Get()[sessionID].TurnID != t.TurnID
 }
 
-// hasRemote reports that the project of ws, a GitWorkspace, was registered with an origin remote, which a branch without an upstream still pushes to. A repository chosen in a folder is not registered, so its status st tells.
+// hasRemote reports an origin remote of ws, a GitWorkspace, which a branch without an upstream still pushes to. Its status st tells, and with an older daemon the project does, as it was registered: a remote that came later is missing there, and so is a repository chosen in a folder.
 func (sh *ShipState) hasRemote(ws *protocol.Workspace, st *protocol.CheckoutStatus) bool {
-	if sh.app.ActiveRepository() != "" {
+	if st.HasOrigin || sh.app.ActiveRepository() != "" {
 		return st.HasOrigin
 	}
 	for _, p := range sh.app.Projects.Get() {
@@ -165,6 +165,16 @@ func (sh *ShipState) hasRemote(ws *protocol.Workspace, st *protocol.CheckoutStat
 		}
 	}
 	return false
+}
+
+// PushesAfterCommit reports that a commit made in the Commit… window goes to the remote at once: the user wants that, and the branch is neither the one the work goes back to, where a push asks first, nor one without a remote.
+func (sh *ShipState) PushesAfterCommit() bool {
+	ws, st := sh.app.GitWorkspace(), sh.app.CheckoutStatus.Get()
+	if !sh.app.DaemonConfig.Get().Worktrees.PushAfterCommit || ws == nil || st == nil || st.Cwd != ws.Cwd {
+		return false
+	}
+	g := NewGitState(st, sh.hasRemote(ws, st), false)
+	return g.IsRepo && g.HasRemote && !g.OnDefault()
 }
 
 // Pending is what the selected session of the selected workspace waits on the user for.
