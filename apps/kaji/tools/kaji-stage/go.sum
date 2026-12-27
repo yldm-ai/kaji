@@ -46,8 +46,8 @@ github.com/modelcontextprotocol/go-sdk v1.9.1 h1:rNIV7/c0NLIZpknHmxmdQsl8APoJOUp
 github.com/modelcontextprotocol/go-sdk v1.9.1/go.mod h1:dL7u98E/zjJTGzEq+j30jQ8K2k1mb6LeAH4inEcSGts=
 github.com/nsgo-dev/headless-kiln/apps/kiln v0.0.0-20261225202141-90e163662d8c h1:DB04WbdmXgT/K17KU0njk+kvcmNwl3Ty61DEO+T8MXw=
 github.com/nsgo-dev/headless-kiln/apps/kiln v0.0.0-20261225202141-90e163662d8c/go.mod h1:FqIFMExqk2VtDbNgSJ712GiWp+hs+WYGfIj7cEloFU0=
-github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261227092902-1fc0a9fe462f h1:d1SU/ScutYODjUV1RiHgMBqj5MU+pHwzUPbBbbEmsNo=
-github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261227092902-1fc0a9fe462f/go.mod h1:fO9Hctbnex4V7bXeKrV0r/VJHnMIovZFUjVlINpok6c=
+github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261227091132-92011e41aa5b h1:PQjnOUrDjpVdEEFaKJfwejzTnnGgxpi9gIDojH9GDhc=
+github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261227091132-92011e41aa5b/go.mod h1:fO9Hctbnex4V7bXeKrV0r/VJHnMIovZFUjVlINpok6c=
 github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227091926-92de2ac18764 h1:dZdFJDCHUO143QzHrMaGdbkCP/K1lYefAmTuL6c2zpE=
 github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227091926-92de2ac18764/go.mod h1:pGQGgbg0ZkNGVseRQ/kBQh0Oh7ofxzYTz5dcMkPnCfw=
 github.com/nsgo-dev/nsgo-media v0.2.1-0.20261226231511-d73002638a6d h1:DOTmw1gscQyq2HPOWdY0IkY+CYvSc5FyH6rLNma5M2A=
