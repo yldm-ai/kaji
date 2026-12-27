@@ -125,3 +125,14 @@ se-3  ログイン   idle
 		t.Fatalf("got:\n%s\nwant:\n%s", buf.String(), want)
 	}
 }
+
+func TestYAMLKeepsWholeNumbers(t *testing.T) {
+	b, err := ToYAML(map[string]any{"tokens": 1234567, "big": int64(9007199254740993), "max": uint64(1<<64 - 1), "list": []int{20000000}, "cost": 0.25, "text": "42"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "big: 9007199254740993\ncost: 0.25\nlist:\n    - 20000000\nmax: 18446744073709551615\ntext: \"42\"\ntokens: 1234567\n"
+	if string(b) != want {
+		t.Fatalf("yaml:\n%swant:\n%s", b, want)
+	}
+}

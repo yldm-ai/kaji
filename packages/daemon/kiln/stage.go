@@ -16,9 +16,13 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-var ErrStageMissing = errors.New("kaji-stage not installed")
+var ErrStageMissing = errors.New("the renderer of movies is not installed; it comes with Kaji Studio")
 
-func StageBinary() string {
+// StageLink is where Kaji Studio, which brings the renderer, links it for the daemon of home.
+func StageLink(home string) string { return filepath.Join(home, "kaji-stage") }
+
+// StageBinary returns the renderer beside the daemon, else that of the Kaji Studio on this computer, else the one on PATH, or "".
+func StageBinary(home string) string {
 	exe, err := os.Executable()
 	if err == nil {
 		dir := filepath.Dir(exe)
@@ -28,6 +32,9 @@ func StageBinary() string {
 				return path
 			}
 		}
+	}
+	if path, err := exec.LookPath(StageLink(home)); err == nil {
+		return path
 	}
 	if path, err := exec.LookPath("kaji-stage"); err == nil {
 		return path

@@ -58,13 +58,17 @@ type BotsState struct {
 	GroupMessages *core.Signal[[]protocol.BotGroupMessage]
 	GroupItems    *core.Signal[[]protocol.BotItem]
 	GroupMemory   *core.Signal[*protocol.BotGroupMemorySnapshot]
+	// ChatDrafts are the messages being written, by the bot or group they are for.
+	ChatDrafts map[string]string
 
 	NewBotOpen           *core.Signal[bool]
 	NewBotTab            *core.Signal[string] // "scratch" | "templates" | "import"
 	NewBotGroupOpen      *core.Signal[bool]
 	ImportPlan           *core.Signal[*protocol.BotImportPlan]
 	RotatedWebhookSecret *core.Signal[string]
-	Busy                 *core.Signal[bool]
+	// unseenSecrets are the rotated secrets that arrived while another bot was open, by bot. The host gives a secret once, so each waits for its bot to open again. UI goroutine only.
+	unseenSecrets map[string]string
+	Busy          *core.Signal[bool]
 	// LookAroundBotIDs lists the bots whose Look Around pass is still running, so one bot's scan does not mark another bot's button busy.
 	LookAroundBotIDs *core.Signal[[]string]
 	UpkeepBusy       *core.Signal[bool]
@@ -119,6 +123,14 @@ func (b *BotsState) noteMemory(botID string) {
 	b.memoryBot = botID
 }
 
+// MemoryOf is the soul, memory, topics and skills of botID, nil until they have been read (tracked).
+func (b *BotsState) MemoryOf(botID string) *protocol.BotMemorySnapshot {
+	if s := b.Memory.Get(); s != nil && s.BotID == botID {
+		return s
+	}
+	return nil
+}
+
 // showMemory shows what botID's memory holds after a change, unless the user went to another bot meanwhile.
 func (b *BotsState) showMemory(botID string, snap protocol.BotMemorySnapshot) {
 	if b.SelectedBotID.GetUntracked() != botID {
@@ -146,6 +158,7 @@ func newBotsState(cx *core.Scope, app *AppState) *BotsState {
 		Templates:            core.NewSignalFunc(cx, []protocol.BotTemplate(nil), nil),
 		SelectedBotID:        core.NewSignal(cx, ""),
 		SelectedGroupID:      core.NewSignal(cx, ""),
+		ChatDrafts:           map[string]string{},
 		ActiveTab:            core.NewSignal(cx, BotTabHome),
 		ActiveGroupTab:       core.NewSignal(cx, BotGroupTabChat),
 		Items:                core.NewSignalFunc(cx, []protocol.BotItem(nil), nil),
@@ -273,7 +286,8 @@ func (b *BotsState) SelectBot(botID string) {
 	}
 	b.SelectedGroupID.Set("")
 	b.SelectedBotID.Set(botID)
-	b.RotatedWebhookSecret.Set("")
+	b.RotatedWebhookSecret.Set(b.unseenSecrets[botID])
+	delete(b.unseenSecrets, botID)
 	b.app.ActiveNav.Set(NavBotHub)
 	if botID != "" {
 		b.LoadBotDetails(botID)
@@ -373,6 +387,8 @@ func (b *BotsState) LoadGroupDetails(groupID string) {
 			if memErr == nil {
 				cp := mem
 				b.GroupMemory.Set(&cp)
+			} else if snap := b.GroupMemory.GetUntracked(); snap == nil || snap.GroupID != groupID {
+				b.app.NotifyError(memErr.Error())
 			}
 		})
 	}()
@@ -476,6 +492,10 @@ func (b *BotsState) LoadBotDetails(botID string) {
 				if mErr == nil && (b.memoryBot != botID || b.memoryAt <= since) {
 					cp := mem
 					b.Memory.Set(&cp)
+				}
+				// The editors stay closed until the memory is there, so a page without it says why.
+				if snap := b.Memory.GetUntracked(); mErr != nil && (snap == nil || snap.BotID != botID) {
+					b.app.NotifyError(mErr.Error())
 				}
 				if rErr == nil {
 					b.AccessRules.Set(rules)
@@ -835,10 +855,14 @@ func (b *BotsState) ChatWithOptions(botID, prompt string, newChat bool) {
 	}()
 }
 
-// SpawnWorker delegates coding work from a bot to an isolated git worktree worker session.
-func (b *BotsState) SpawnWorker(req protocol.BotWorkerSpawnRequest) {
+// SpawnWorker delegates coding work from a bot to an isolated git worktree worker session. failed, when set, runs if that did not work.
+func (b *BotsState) SpawnWorker(req protocol.BotWorkerSpawnRequest, failed func()) {
 	cl := b.app.Client()
-	if cl == nil || strings.TrimSpace(req.Prompt) == "" {
+	if cl == nil {
+		b.refused(locales.DaemonNotConnected(b.app.Scope), failed)
+		return
+	}
+	if strings.TrimSpace(req.Prompt) == "" {
 		return
 	}
 	b.WorkerBusy.Set(true)
@@ -849,7 +873,7 @@ func (b *BotsState) SpawnWorker(req protocol.BotWorkerSpawnRequest) {
 		b.app.Scope.Post(func() {
 			b.WorkerBusy.Set(false)
 			if err != nil {
-				b.app.NotifyError(err.Error())
+				b.refused(err.Error(), failed)
 				return
 			}
 			b.ApplyBotChanged(protocol.BotChangedEvent{BotID: res.Bot.ID, Bot: &res.Bot})
@@ -903,10 +927,14 @@ func (b *BotsState) SaveMemory(botID, content string) {
 	}()
 }
 
-// SaveTopic updates or deletes a memory/<slug>.md file.
-func (b *BotsState) SaveTopic(botID, slug, content string) {
+// SaveTopic updates or deletes a memory/<slug>.md file. failed, when set, runs if that did not work.
+func (b *BotsState) SaveTopic(botID, slug, content string, failed func()) {
 	cl := b.app.Client()
-	if cl == nil || strings.TrimSpace(slug) == "" {
+	if cl == nil {
+		b.refused(locales.DaemonNotConnected(b.app.Scope), failed)
+		return
+	}
+	if strings.TrimSpace(slug) == "" {
 		return
 	}
 	go func() {
@@ -915,7 +943,7 @@ func (b *BotsState) SaveTopic(botID, slug, content string) {
 		snap, err := cl.SetBotMemoryTopic(ctx, botID, slug, content)
 		b.app.Scope.Post(func() {
 			if err != nil {
-				b.app.NotifyError(err.Error())
+				b.refused(err.Error(), failed)
 				return
 			}
 			b.showMemory(botID, snap)
@@ -923,10 +951,14 @@ func (b *BotsState) SaveTopic(botID, slug, content string) {
 	}()
 }
 
-// SaveSkill updates or deletes a skills/<slug>/SKILL.md file.
-func (b *BotsState) SaveSkill(botID, slug, content string) {
+// SaveSkill updates or deletes a skills/<slug>/SKILL.md file. failed, when set, runs if that did not work.
+func (b *BotsState) SaveSkill(botID, slug, content string, failed func()) {
 	cl := b.app.Client()
-	if cl == nil || strings.TrimSpace(slug) == "" {
+	if cl == nil {
+		b.refused(locales.DaemonNotConnected(b.app.Scope), failed)
+		return
+	}
+	if strings.TrimSpace(slug) == "" {
 		return
 	}
 	go func() {
@@ -935,7 +967,7 @@ func (b *BotsState) SaveSkill(botID, slug, content string) {
 		snap, err := cl.SetBotSkill(ctx, botID, slug, content)
 		b.app.Scope.Post(func() {
 			if err != nil {
-				b.app.NotifyError(err.Error())
+				b.refused(err.Error(), failed)
 				return
 			}
 			b.showMemory(botID, snap)
@@ -1230,10 +1262,14 @@ func (b *BotsState) SaveGroupMemory(groupID, content string) {
 	}()
 }
 
-// WriteGroupFile writes a shared document inside a group's workspace folder.
-func (b *BotsState) WriteGroupFile(groupID, name, content string) {
+// WriteGroupFile writes a shared document inside a group's workspace folder. failed, when set, runs if that did not work.
+func (b *BotsState) WriteGroupFile(groupID, name, content string, failed func()) {
 	cl := b.app.Client()
-	if cl == nil || groupID == "" || strings.TrimSpace(name) == "" {
+	if cl == nil {
+		b.refused(locales.DaemonNotConnected(b.app.Scope), failed)
+		return
+	}
+	if groupID == "" || strings.TrimSpace(name) == "" {
 		return
 	}
 	go func() {
@@ -1246,7 +1282,7 @@ func (b *BotsState) WriteGroupFile(groupID, name, content string) {
 		})
 		b.app.Scope.Post(func() {
 			if err != nil {
-				b.app.NotifyError(err.Error())
+				b.refused(err.Error(), failed)
 				return
 			}
 			if b.SelectedGroupID.GetUntracked() == groupID {
@@ -1283,17 +1319,19 @@ func (b *BotsState) DeleteGroupFile(groupID, name string) {
 	}()
 }
 
-// CreateGroup creates or updates a bot group and navigates to it.
-func (b *BotsState) CreateGroup(g protocol.BotGroup) {
+// CreateGroup creates or updates a bot group and navigates to it. onDone runs once it is saved.
+func (b *BotsState) CreateGroup(g protocol.BotGroup, onDone func()) {
 	cl := b.app.Client()
 	if cl == nil {
 		return
 	}
+	b.Busy.Set(true)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		saved, err := cl.UpsertBotGroup(ctx, g)
 		b.app.Scope.Post(func() {
+			b.Busy.Set(false)
 			if err != nil {
 				b.app.NotifyError(err.Error())
 				return
@@ -1313,6 +1351,7 @@ func (b *BotsState) CreateGroup(g protocol.BotGroup) {
 			b.Groups.Set(list)
 			b.NewBotGroupOpen.Set(false)
 			b.SelectGroup(saved.ID)
+			onDone()
 		})
 	}()
 }
@@ -1442,10 +1481,11 @@ func (b *BotsState) ContinueWithBot(groupID, botID, prompt string) {
 	}()
 }
 
-// AddAccessRule adds a Who Can Ask allowlist rule.
-func (b *BotsState) AddAccessRule(rule protocol.BotAccessRule) {
+// AddAccessRule adds a Who Can Ask allowlist rule. failed, when set, runs if that did not work.
+func (b *BotsState) AddAccessRule(rule protocol.BotAccessRule, failed func()) {
 	cl := b.app.Client()
 	if cl == nil {
+		b.refused(locales.DaemonNotConnected(b.app.Scope), failed)
 		return
 	}
 	go func() {
@@ -1454,7 +1494,7 @@ func (b *BotsState) AddAccessRule(rule protocol.BotAccessRule) {
 		_, err := cl.AddBotAccessRule(ctx, rule)
 		b.app.Scope.Post(func() {
 			if err != nil {
-				b.app.NotifyError(err.Error())
+				b.refused(err.Error(), failed)
 				return
 			}
 			b.LoadBotDetails(rule.BotID)
@@ -1504,10 +1544,19 @@ func (b *BotsState) KeepOnlyMe(botID string) {
 	}()
 }
 
+// refused says why the host did not do what it was asked, and runs failed when it is set.
+func (b *BotsState) refused(why string, failed func()) {
+	if failed != nil {
+		failed()
+	}
+	b.app.NotifyError(why)
+}
+
 // UpsertConnector creates or updates a bot connector. failed, when set, runs on the graph goroutine if the daemon refused it.
 func (b *BotsState) UpsertConnector(conn protocol.BotConnector, failed func()) {
 	cl := b.app.Client()
 	if cl == nil {
+		b.refused(locales.DaemonNotConnected(b.app.Scope), failed)
 		return
 	}
 	go func() {
@@ -1516,10 +1565,7 @@ func (b *BotsState) UpsertConnector(conn protocol.BotConnector, failed func()) {
 		_, err := cl.UpsertBotConnector(ctx, conn)
 		b.app.Scope.Post(func() {
 			if err != nil {
-				if failed != nil {
-					failed()
-				}
-				b.app.NotifyError(err.Error())
+				b.refused(err.Error(), failed)
 				return
 			}
 			b.LoadBotDetails(conn.BotID)
@@ -1527,7 +1573,7 @@ func (b *BotsState) UpsertConnector(conn protocol.BotConnector, failed func()) {
 	}()
 }
 
-// RotateConnectorKey rotates a webhook connector's signing key and surfaces the secret once.
+// RotateConnectorKey rotates a webhook connector's signing key and surfaces the secret once, on the page of botID.
 func (b *BotsState) RotateConnectorKey(botID, connectorID string) {
 	cl := b.app.Client()
 	if cl == nil {
@@ -1540,6 +1586,13 @@ func (b *BotsState) RotateConnectorKey(botID, connectorID string) {
 		b.app.Scope.Post(func() {
 			if err != nil {
 				b.app.NotifyError(err.Error())
+				return
+			}
+			if b.SelectedBotID.GetUntracked() != botID {
+				if b.unseenSecrets == nil {
+					b.unseenSecrets = map[string]string{}
+				}
+				b.unseenSecrets[botID] = res.WebhookSecret
 				return
 			}
 			b.RotatedWebhookSecret.Set(res.WebhookSecret)

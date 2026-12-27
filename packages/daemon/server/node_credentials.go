@@ -126,7 +126,8 @@ func runNodeTool(ctx context.Context, command string, env []string) (string, err
 	cmd.WaitDelay = time.Second
 	var out, problem bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &problem
-	if err := cmd.Run(); err != nil {
+	// A process that the command left in the background may hold its output, which is not the command's failure.
+	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		// Not the standard output, which can hold the credential.
 		text := strings.TrimSpace(problem.String())
 		return "", fmt.Errorf("its command failed: %w: %s", err, text[max(len(text)-300, 0):])

@@ -558,7 +558,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	create := func() {
 		name := strings.TrimSpace(nameVal.GetUntracked())
-		if name == "" {
+		if name == "" || app.Bots.Busy.GetUntracked() {
 			return
 		}
 		app.Bots.CreateGroup(protocol.BotGroup{
@@ -567,12 +567,13 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 			MemberBotIDs: selectedIDs.GetUntracked(),
 			RoutingMode:  protocol.BotGroupRoutingMode(routingVal.GetUntracked()),
 			LeadBotID:    leadVal.GetUntracked(),
+		}, func() {
+			nameVal.Set("")
+			descVal.Set("")
+			routingVal.Set(string(protocol.BotGroupRoutingLead))
+			leadVal.Set("")
+			selectedIDs.Set(nil)
 		})
-		nameVal.Set("")
-		descVal.Set("")
-		routingVal.Set(string(protocol.BotGroupRoutingLead))
-		leadVal.Set("")
-		selectedIDs.Set(nil)
 	}
 
 	if s := sheetViews.Use(cx); s != nil {
@@ -766,6 +767,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 								TextFunc: func() string { return locales.BotsNewGroup(cx) },
 								Variant:  ui.ButtonPrimary,
 								Size:     ui.SizeSmall,
+								Busy:     app.Bots.Busy.Get,
 								OnPress:  create,
 							},
 						},
