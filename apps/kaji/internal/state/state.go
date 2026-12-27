@@ -133,7 +133,8 @@ func (t OpenFileTab) Office() bool { return t.Binary && office.KindOf(t.Path) !=
 // BootOptions configures how AppState initializes (used by both production main and nsgotest).
 type BootOptions struct {
 	BackendKey        updatekey.PublicKey
-	LaunchStudio      bool
+	LaunchStudio      bool // Enter the office directly, including practice builds.
+	StudioApp         bool // The independent Studio client shares the daemon but has its own release stream.
 	LocalRevision     string
 	LaunchSession     *SessionDeepLink
 	DaemonURL         string // if set, connects directly without spawning an embedded daemon
@@ -1017,7 +1018,9 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Translations = newTranslationsState(cx, s)
 	s.SuggestedReplies = newSuggestedRepliesState(cx, s)
 	s.initSessionSplit(cx)
-	s.initLocalUpdate(cx)
+	if !opts.StudioApp {
+		s.initLocalUpdate(cx)
+	}
 	s.initCloudflare(cx)
 	s.initLocalVoice(cx)
 	s.Call = newCallState(cx, s)
