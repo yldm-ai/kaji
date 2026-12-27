@@ -58,6 +58,12 @@ func (h heldTurns) holds(id string, host, last int64) bool {
 	return h.session != "" && h.session == id && (host > h.last || h.running && last >= h.last)
 }
 
+// FindingFurther reports whether find is reading older pages for its query (tracked).
+func (c *SessionConversation) FindingFurther() bool {
+	v := c.View.Get()
+	return v != nil && c.Conv.Search().Count() == 0 && v.LoadingOlder.Get()
+}
+
 func NewSessionConversation(cx *core.Scope, app *state.AppState, sessionID func() string, conv *chat.ConversationState) *SessionConversation {
 	c := &SessionConversation{
 		App:           app,

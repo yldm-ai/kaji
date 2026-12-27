@@ -182,6 +182,7 @@ func (s *AppState) subscribeSessionEvents(cl *client.Client) {
 
 // restoreTimelineSync runs on every connect: it re-attaches the opened chats with their cursors and catches up only the chats the daemon reports behind.
 func (s *AppState) restoreTimelineSync(cl *client.Client) {
+	s.Scope.Post(s.reloadOpenSubagentTranscript)
 	t := s.tsync
 	ctx, cancel := context.WithTimeout(context.Background(), timelineRequestTimeout)
 	defer cancel()
@@ -521,7 +522,7 @@ func (s *AppState) LoadOlderTimeline(sessionID string) {
 	s.loadOlderTimeline(sessionID, "")
 }
 
-// FindInOlderTurns reads the history before the chat's first row back to the latest message that holds text, as Find searches only the rows the chat holds. When there is none, or the host is too old to say, NotInOlder names the text, so it is not asked for again.
+// FindInOlderTurns reads the history before the chat's first row back to the latest message that holds text, as Find searches only the rows the chat holds. When there is none, NotInOlder names the text, so it is not asked for again. A host that is too old to look for the text sends one page after the other.
 func (s *AppState) FindInOlderTurns(sessionID, text string) {
 	s.loadOlderTimeline(sessionID, text)
 }
@@ -612,7 +613,12 @@ func (s *AppState) loadOlderTimeline(sessionID, find string) bool {
 				return
 			}
 			if find != "" && resp.FoundSequence == 0 {
-				view.NotInOlder.Set(find)
+				// An older host does not look for the text and sends an ordinary page. Find goes on with the next one until the text is in it.
+				if len(resp.Rows) == 0 || slices.ContainsFunc(resp.Rows, func(r protocol.TimelineRow) bool {
+					return strings.Contains(strings.ToLower(r.Item.Text), strings.ToLower(find))
+				}) {
+					view.NotInOlder.Set(find)
+				}
 				if len(resp.Rows) == 0 {
 					return
 				}

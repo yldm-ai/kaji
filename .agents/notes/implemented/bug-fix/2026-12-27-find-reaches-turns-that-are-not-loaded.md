@@ -15,14 +15,14 @@ A chat opens with its latest turns and reads older ones as the reader scrolls to
 ## Alternatives considered
 
 - **Load the whole conversation when Find opens**: every row of the transcript is a view, and conversations of hundreds of turns are the ones that need this most.
-- **Load older pages one after another until something matches**: the same for a word that is nowhere, such as a typing mistake.
+- **Load older pages one after another until something matches**: the app did this for a few hours (2026-12-27-find-reads-the-whole-conversation.md). A word that is nowhere, such as a typing mistake, loads the whole conversation, and Previous never goes past the first loaded match.
 - **Ask the session search**: it reads its own query language, in which quotes and colons mean something, and cannot be limited to one session and to what lies before a row.
 
 ## Consequences
 
 - The count of matches covers the loaded turns and grows as Previous goes back.
 - The host knows the text of messages only. A word that stands just in the reasoning or in the output of a tool of a turn that is not loaded is still not found.
-- An older host ignores `Find` and sends one ordinary page. The app takes that as its answer and does not go on by itself.
+- An older host ignores `Find` and sends one ordinary page after the other, until the text is in one or the conversation begins.
 
 ## Verification
 

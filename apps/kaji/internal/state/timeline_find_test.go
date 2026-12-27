@@ -19,7 +19,8 @@ func TestFindReadsBackToTheText(t *testing.T) {
 		{name: "found", answer: protocol.FetchTimelineResponse{Rows: seqRows(4, 5, 6), FoundSequence: 4, HasOlder: true}, held: 5, older: true},
 		{name: "found further back than the page goes", answer: protocol.FetchTimelineResponse{Rows: seqRows(9, 10), FoundSequence: 4, HasOlder: true}, held: 4, older: true},
 		{name: "in no older message", answer: protocol.FetchTimelineResponse{HasOlder: true}, held: 2, older: true, none: true},
-		{name: "on a host that does not know Find", answer: protocol.FetchTimelineResponse{Rows: seqRows(9, 10), HasOlder: true}, held: 4, older: true, none: true},
+		{name: "on a host that does not know Find", answer: protocol.FetchTimelineResponse{Rows: seqRows(9, 10), HasOlder: true}, held: 4, older: true},
+		{name: "in the page of such a host", answer: protocol.FetchTimelineResponse{Rows: []protocol.TimelineRow{{Sequence: 9, Item: protocol.TimelineItem{Text: "Trains to Kyoto"}}, {Sequence: 10}}, HasOlder: true}, held: 4, older: true, none: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, d, q := newPromptTestState(t)

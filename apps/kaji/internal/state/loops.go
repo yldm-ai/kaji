@@ -10,7 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// LoopDraft is the loop being set up in the open dialog. Typed is the command it came from, which goes back into the session's composer when the dialog is left.
+// LoopDraft is the loop being set up in the open dialog. Typed is the command it came from, empty when it came from a menu, which goes back into the session's composer when the dialog is left.
 type LoopDraft struct {
 	SessionID, Prompt, Typed string
 	Every                    time.Duration
@@ -54,6 +54,13 @@ func (s *AppState) handleLoopCommand(sessionID, text, args string, attachments i
 	return true
 }
 
+// AskLoop opens the dialog that sets up a loop for session sessionID, with nothing written yet.
+func (s *AppState) AskLoop(sessionID string) {
+	if sessionID != "" {
+		s.Shell.LoopDraft.Set(LoopDraft{SessionID: sessionID, Every: protocol.DefaultLoopEvery})
+	}
+}
+
 // LeaveLoopDialog closes the dialog without a loop and puts the command back into the composer it was typed in.
 func (s *AppState) LeaveLoopDialog() {
 	d := s.Shell.LoopDraft.GetUntracked()
@@ -61,7 +68,9 @@ func (s *AppState) LeaveLoopDialog() {
 		return
 	}
 	s.Shell.LoopDraft.Set(LoopDraft{})
-	s.Chat.RestoreDraft(s.Chat.SessionDraftKey(d.SessionID), d.Typed, nil)
+	if d.Typed != "" {
+		s.Chat.RestoreDraft(s.Chat.SessionDraftKey(d.SessionID), d.Typed, nil)
+	}
 }
 
 // StartLoop starts the loop of the open dialog, which closes once the host took it. done runs either way.
