@@ -5561,6 +5561,7 @@ const (
 	textPhWorkCleanup
 	textPhWorkCopies
 	textPhWorkUnpushed
+	textPhWorkUnmerged
 	textPhWorkUncommitted
 	textPhWorkModel
 	textPhWorkPermissions
@@ -9703,6 +9704,7 @@ var keyOfText = [numTexts]string{
 	"phWorkCleanup",
 	"phWorkCopies",
 	"phWorkUnpushed",
+	"phWorkUnmerged",
 	"phWorkUncommitted",
 	"phWorkModel",
 	"phWorkPermissions",
@@ -13843,6 +13845,7 @@ Import a session
 Clean up
 Copies
 Not pushed
+Not merged
 Not committed
 Model
 Permissions
@@ -17983,6 +17986,7 @@ https:// または http:// で始まるアドレスを入力してください
 クリーンアップ
 コピー数
 未プッシュ
+未マージ
 未コミット
 モデル
 権限
@@ -22123,6 +22127,7 @@ Token
 清理
 份数
 未推送
+未合并
 未提交
 模型
 权限
@@ -87131,6 +87136,13 @@ func PhWorkUnpushed(cx *core.Scope) string { return textFor(cx, textPhWorkUnpush
 
 // PhWorkUnpushed is the package's PhWorkUnpushed in the language of msgs.
 func (msgs Messages) PhWorkUnpushed() string { return msgs.text(textPhWorkUnpushed) }
+
+// PhWorkUnmerged says "Not merged"
+// in the language the app shows under cx.
+func PhWorkUnmerged(cx *core.Scope) string { return textFor(cx, textPhWorkUnmerged) }
+
+// PhWorkUnmerged is the package's PhWorkUnmerged in the language of msgs.
+func (msgs Messages) PhWorkUnmerged() string { return msgs.text(textPhWorkUnmerged) }
 
 // PhWorkUncommitted says "Not committed"
 // in the language the app shows under cx.
