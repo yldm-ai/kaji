@@ -4385,6 +4385,8 @@ explorerFilterFiles:
   message: 筛选文件...
 explorerReadFailed:
   message: "无法读取此文件夹"
+explorerEmptyFolder:
+  message: "这个文件夹是空的"
 explorerNoMatches:
   message: 没有匹配的文件
 explorerGitAdded:

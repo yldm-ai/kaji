@@ -3525,6 +3525,7 @@ const (
 	textExplorerToTrash
 	textExplorerFilterFiles
 	textExplorerReadFailed
+	textExplorerEmptyFolder
 	textExplorerNoMatches
 	textExplorerGitAdded
 	textExplorerGitModified
@@ -7796,6 +7797,7 @@ var keyOfText = [numTexts]string{
 	"explorerToTrash",
 	"explorerFilterFiles",
 	"explorerReadFailed",
+	"explorerEmptyFolder",
 	"explorerNoMatches",
 	"explorerGitAdded",
 	"explorerGitModified",
@@ -12065,6 +12067,7 @@ Duplicate
 It goes to the trash.
 Filter files...
 Couldn't read this folder
+This folder is empty
 No matching files
 Added
 Modified
@@ -16334,6 +16337,7 @@ Kaji の安全ルールだけでは承認できないとき、自動モードの
 ゴミ箱に移動します。
 ファイルを絞り込み...
 このフォルダを読み込めませんでした
+このフォルダは空です
 一致するファイルはありません
 追加
 変更
@@ -20603,6 +20607,7 @@ Kaji 会选择一个可用的快速模型
 会移到废纸篓。
 筛选文件...
 无法读取此文件夹
+这个文件夹是空的
 没有匹配的文件
 已新增
 已修改
@@ -56120,6 +56125,13 @@ func ExplorerReadFailed(cx *core.Scope) string { return textFor(cx, textExplorer
 
 // ExplorerReadFailed is the package's ExplorerReadFailed in the language of msgs.
 func (msgs Messages) ExplorerReadFailed() string { return msgs.text(textExplorerReadFailed) }
+
+// ExplorerEmptyFolder says "This folder is empty"
+// in the language the app shows under cx.
+func ExplorerEmptyFolder(cx *core.Scope) string { return textFor(cx, textExplorerEmptyFolder) }
+
+// ExplorerEmptyFolder is the package's ExplorerEmptyFolder in the language of msgs.
+func (msgs Messages) ExplorerEmptyFolder() string { return msgs.text(textExplorerEmptyFolder) }
 
 // ExplorerNoMatches says "No matching files"
 // in the language the app shows under cx.

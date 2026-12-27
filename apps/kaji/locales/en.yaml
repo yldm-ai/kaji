@@ -4494,6 +4494,8 @@ explorerFilterFiles:
   message: Filter files...
 explorerReadFailed:
   message: "Couldn't read this folder"
+explorerEmptyFolder:
+  message: "This folder is empty"
 explorerNoMatches:
   message: No matching files
 explorerGitAdded:

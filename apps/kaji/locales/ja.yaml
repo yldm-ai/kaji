@@ -4385,6 +4385,8 @@ explorerFilterFiles:
   message: ファイルを絞り込み...
 explorerReadFailed:
   message: "このフォルダを読み込めませんでした"
+explorerEmptyFolder:
+  message: "このフォルダは空です"
 explorerNoMatches:
   message: 一致するファイルはありません
 explorerGitAdded:
