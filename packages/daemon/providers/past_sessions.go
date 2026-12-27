@@ -4,6 +4,7 @@ package providers
 
 import (
 	"encoding/json"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -43,7 +44,23 @@ func newestPastSessions(files []pastSessionFile, read func(pastSessionFile) (pro
 
 // sameFolder reports whether a conversation begun in dir belongs to want; "" stands for any folder.
 func sameFolder(dir, want string) bool {
-	return want == "" || filepath.Clean(dir) == filepath.Clean(want)
+	if want == "" {
+		return true
+	}
+	if isWindowsFolder(dir) && isWindowsFolder(want) {
+		return strings.EqualFold(cleanWindowsFolder(dir), cleanWindowsFolder(want))
+	}
+	return filepath.Clean(dir) == filepath.Clean(want)
+}
+
+// isWindowsFolder goes by the path itself: a drive or a share.
+func isWindowsFolder(dir string) bool {
+	return len(dir) > 2 && dir[1] == ':' && (dir[2] == '\\' || dir[2] == '/') || strings.HasPrefix(dir, `\\`)
+}
+
+// cleanWindowsFolder is dir without the differences that mean nothing there, except for its letter case.
+func cleanWindowsFolder(dir string) string {
+	return path.Clean(strings.ReplaceAll(dir, `\`, "/"))
 }
 
 // readCodexSessionMeta reads where a rollout file's thread runs and what the user asked first. byKaji is set for a thread Kaji started or another thread did, which nobody began in Codex.
