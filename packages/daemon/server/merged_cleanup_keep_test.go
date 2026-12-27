@@ -89,8 +89,24 @@ func TestMergeLeavesWhatGoesOnThere(t *testing.T) {
 		cause   protocol.WorkspaceCleanupKeepCause
 		prepare func(ws protocol.Workspace) error
 	}{
-		{"feat/background", protocol.KeepSessionRunning, func(ws protocol.Workspace) error {
+		{"feat/background", protocol.KeepProcessRunning, func(ws protocol.Workspace) error {
 			session(ws, "Keep the watcher running in the background")
+			return nil
+		}},
+		{"feat/waits", protocol.KeepSessionRunning, func(ws protocol.Workspace) error {
+			holder, waiter := session(protocol.Workspace{Cwd: b.repo}, ""), session(ws, "")
+			for _, id := range []string{holder.ID, waiter.ID} {
+				if _, err := b.cl.AcquireSessionLock(t.Context(), protocol.SessionLockRequest{SessionID: id, Cwd: b.repo, Resource: "release"}); err != nil {
+					return err
+				}
+			}
+			if _, err := b.cl.SendMessage(t.Context(), protocol.SendSessionMessageRequest{SessionID: waiter.ID, Text: "go on once you have the lock"}); err != nil {
+				return err
+			}
+			waitFor(t, 20*time.Second, "the session to wait for the lock", func() bool {
+				a, _ := b.d.sessions.Get(waiter.ID)
+				return a.WaitingOn != nil && a.Status == protocol.SessionStatusIdle
+			})
 			return nil
 		}},
 		{"feat/later", "planned", func(ws protocol.Workspace) error {
@@ -119,6 +135,28 @@ func TestMergeLeavesWhatGoesOnThere(t *testing.T) {
 		}
 		merge()
 		b.staysFor(ws, c.cause)
+	}
+}
+
+func TestSessionsThatGoOnByThemselves(t *testing.T) {
+	soon := time.Now().Add(time.Hour)
+	for name, c := range map[string]struct {
+		session protocol.SessionSnapshot
+		want    bool
+	}{
+		"idle":               {protocol.SessionSnapshot{}, false},
+		"queued message":     {protocol.SessionSnapshot{QueuedMessages: []protocol.QueuedMessage{{}}}, true},
+		"background agent":   {protocol.SessionSnapshot{ProviderSubagents: []protocol.ProviderSubagent{{Status: protocol.ProviderSubagentRunning}}}, true},
+		"active goal":        {protocol.SessionSnapshot{Goal: &protocol.SessionGoal{Status: protocol.GoalActive}}, true},
+		"paused goal":        {protocol.SessionSnapshot{Goal: &protocol.SessionGoal{Status: protocol.GoalPaused}}, false},
+		"usage limit":        {protocol.SessionSnapshot{UsageLimit: &protocol.SessionUsageLimit{AutoResume: true, ResetAt: &soon}}, true},
+		"archived with goal": {protocol.SessionSnapshot{Archived: true, Goal: &protocol.SessionGoal{Status: protocol.GoalActive}}, false},
+	} {
+		c.session.Status = protocol.SessionStatusIdle
+		var rt cleanupWSRuntime
+		if rt.addSession(&c.session); rt.goesOn != c.want || rt.agentRunning {
+			t.Errorf("%s: %+v, want goesOn %v", name, rt, c.want)
+		}
 	}
 }
 
