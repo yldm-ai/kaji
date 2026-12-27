@@ -737,6 +737,17 @@ func settingsAbout(cx *core.Scope, app *state.AppState) core.Node {
 					OnPress:  func() { app.Shell.ChangelogOpen.Set(true) },
 				},
 			}),
+			settingItem(cx, app, "about.report", motion.FormRow{
+				TitleFunc: func() string { return locales.ReportProblem(cx) },
+				Control: motion.Action{
+					TestID:   "settings-report-problem",
+					TextFunc: func() string { return locales.ReportProblemOpen(cx) },
+					Icon:     lucide.ExternalLink,
+					Variant:  ui.ButtonOutline,
+					Size:     ui.SizeSmall,
+					OnPress:  app.ReportProblem,
+				},
+			}),
 			settingItem(cx, app, "about.onboarding", motion.FormRow{
 				TitleFunc: func() string { return locales.ShellOnboardWelcome(cx, core.App().Name) },
 				Control: motion.Action{

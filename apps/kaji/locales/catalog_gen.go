@@ -4519,6 +4519,9 @@ const (
 	textMenuRedo
 	textMenuCut
 	textMenuPaste
+	textMenuHelp
+	textReportProblem
+	textReportProblemOpen
 	textMenuView
 	textMenuToggleFullScreen
 	textBotsGroupSettings
@@ -8798,6 +8801,9 @@ var keyOfText = [numTexts]string{
 	"menuRedo",
 	"menuCut",
 	"menuPaste",
+	"menuHelp",
+	"reportProblem",
+	"reportProblemOpen",
 	"menuView",
 	"menuToggleFullScreen",
 	"botsGroupSettings",
@@ -13075,6 +13081,9 @@ Edit
 Redo
 Cut
 Paste
+Help
+Report a problem
+Open GitHub
 View
 Toggle Full Screen
 Group settings
@@ -17352,6 +17361,9 @@ Webhook URL
 やり直す
 切り取り
 ペースト
+ヘルプ
+問題を報告
+GitHub を開く
 表示
 フルスクリーン切替
 グループ設定
@@ -21629,6 +21641,9 @@ Webhook 地址
 重做
 剪切
 粘贴
+帮助
+报告问题
+打开 GitHub
 视图
 切换全屏
 群聊设置
@@ -75582,6 +75597,27 @@ func MenuPaste(cx *core.Scope) string { return textFor(cx, textMenuPaste) }
 
 // MenuPaste is the package's MenuPaste in the language of msgs.
 func (msgs Messages) MenuPaste() string { return msgs.text(textMenuPaste) }
+
+// MenuHelp says "Help"
+// in the language the app shows under cx.
+func MenuHelp(cx *core.Scope) string { return textFor(cx, textMenuHelp) }
+
+// MenuHelp is the package's MenuHelp in the language of msgs.
+func (msgs Messages) MenuHelp() string { return msgs.text(textMenuHelp) }
+
+// ReportProblem says "Report a problem"
+// in the language the app shows under cx.
+func ReportProblem(cx *core.Scope) string { return textFor(cx, textReportProblem) }
+
+// ReportProblem is the package's ReportProblem in the language of msgs.
+func (msgs Messages) ReportProblem() string { return msgs.text(textReportProblem) }
+
+// ReportProblemOpen says "Open GitHub"
+// in the language the app shows under cx.
+func ReportProblemOpen(cx *core.Scope) string { return textFor(cx, textReportProblemOpen) }
+
+// ReportProblemOpen is the package's ReportProblemOpen in the language of msgs.
+func (msgs Messages) ReportProblemOpen() string { return msgs.text(textReportProblemOpen) }
 
 // MenuView says "View"
 // in the language the app shows under cx.
