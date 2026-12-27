@@ -857,7 +857,8 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		if len(fs) == 0 {
 			return false
 		}
-		at := max(slices.IndexFunc(fs, func(f protocol.CheckoutDiffFile) bool { return f.Path == selected.GetUntracked() }), 0)
+		// Before any file is selected, the next one is the first.
+		at := slices.IndexFunc(fs, func(f protocol.CheckoutDiffFile) bool { return f.Path == selected.GetUntracked() })
 		next := at + step
 		if next < 0 || next >= len(fs) {
 			return false

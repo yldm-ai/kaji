@@ -240,7 +240,7 @@ func (t *phoneThread) entry(cx *core.Scope, item func() chatview.PhoneEntry) cor
 	first := core.Untracked(cx, item)
 	switch first.Kind {
 	case chatview.PhoneTime:
-		return core.View{Style: core.Style{AlignItems: core.AlignCenter}, Children: []core.Node{phone.Label(func() string { return workspace.MessageWhen(cx, first.At) }, phone.TypeMeta, t.colors.Faint, 1)}}
+		return core.View{Style: core.Style{AlignItems: core.AlignCenter}, Children: []core.Node{phone.Label(func() string { return workspace.MessageWhen(cx, t.App, first.At) }, phone.TypeMeta, t.colors.Faint, 1)}}
 	case chatview.PhoneWork:
 		return t.work(cx, item)
 	case chatview.PhoneFiles:

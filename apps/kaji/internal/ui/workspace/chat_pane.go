@@ -84,7 +84,7 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 		message := chat.Message{
 			Outgoing: true,
 			Children: []core.Node{
-				sentHead(cx, itemFn, actions, hovered.Get),
+				sentHead(cx, app, itemFn, actions, hovered.Get),
 				core.View{
 					Style: bubble,
 					StyleFunc: func() core.Style {

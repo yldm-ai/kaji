@@ -220,7 +220,7 @@ func turnFooter(cx *core.Scope, app *state.AppState, itemFn func() protocol.Time
 					}
 				},
 			},
-			core.Show{When: last, Then: func(cx *core.Scope) core.Node { return replyTime(cx, itemFn) }},
+			core.Show{When: last, Then: func(cx *core.Scope) core.Node { return replyTime(cx, app, itemFn) }},
 		},
 	}
 }

@@ -310,6 +310,69 @@ func TestMcpFormOutlivesARefresh(t *testing.T) {
 	}
 }
 
+// TestPastedMcpServersKeepWhatWasRefused saves three servers at once, of which the host takes one.
+func TestPastedMcpServersKeepWhatWasRefused(t *testing.T) {
+	const pasted = `{"mcpServers": {"docs": {"url": "https://docs.example/mcp"}, "files": {"command": "files-mcp"}, "wiki": {"url": "https://wiki.example/mcp"}}}`
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Answer(protocol.MsgMcpServerSetReq, func(req json.RawMessage) (any, string) {
+			if strings.Contains(string(req), `"files"`) {
+				return protocol.McpServerSetResponse{}, ""
+			}
+			return nil, "the disk is full"
+		})
+	}, func(cx *core.Scope, s *state.AppState) core.Node {
+		return mcpview.Section(cx, s, mcpview.Options{TestID: "mcp", Title: func() string { return "Servers" }, Scope: protocol.SecretScopeDaemon})
+	})
+	r.WaitFor("id:mcp-add", 5*time.Second)
+	r.Press("id:mcp-add")
+	r.WaitFor("id:mcp-name", 3*time.Second)
+	r.Type("id:mcp-target", pasted)
+	r.Press("id:mcp-save")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgMcpServerSetReq)) == 3 })
+	r.WaitUntil(5*time.Second, func() bool { return r.Exists("text:docs: the disk is full") && r.Exists("text:wiki: the disk is full") })
+	if !r.Exists("id:mcp-name") {
+		t.Fatal("the servers the host refused are gone")
+	}
+	if got := r.Find("id:mcp-name").Text; got != "docs, wiki" {
+		t.Errorf("the form keeps %q", got)
+	}
+	r.Press("id:mcp-save")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgMcpServerSetReq)) == 5 })
+}
+
+// TestSavedMcpServerClosesOnlyItsOwnForm cancels the form of a server on its way to the host and writes the next one.
+func TestSavedMcpServerClosesOnlyItsOwnForm(t *testing.T) {
+	saved := make(chan struct{})
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Answer(protocol.MsgMcpServerSetReq, func(json.RawMessage) (any, string) {
+			<-saved
+			return protocol.McpServerSetResponse{}, ""
+		})
+	}, func(cx *core.Scope, s *state.AppState) core.Node {
+		return mcpview.Section(cx, s, mcpview.Options{TestID: "mcp", Title: func() string { return "Servers" }, Scope: protocol.SecretScopeDaemon})
+	})
+	write := func(name string) {
+		r.WaitFor("id:mcp-add", 5*time.Second)
+		r.Press("id:mcp-add")
+		r.WaitFor("id:mcp-name", 3*time.Second)
+		r.Type("id:mcp-name", name)
+	}
+	write("docs")
+	r.Type("id:mcp-target", "https://docs.example/mcp")
+	r.Press("id:mcp-save")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgMcpServerSetReq)) == 1 })
+	r.Press("id:mcp-cancel")
+	write("wiki")
+	lists := len(r.Host.Got(protocol.MsgMcpServerListReq))
+	close(saved)
+	// The list is read again once the server is saved.
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgMcpServerListReq)) > lists })
+	r.Settle()
+	if !r.Exists("id:mcp-name") || r.Find("id:mcp-name").Text != "wiki" {
+		t.Error("the answer about one server took the next one being written")
+	}
+}
+
 // TestProjectDraftOutlivesARefresh has the host send the projects again while one is being changed.
 func TestProjectDraftOutlivesARefresh(t *testing.T) {
 	r := fakehost.Start(t, nil, func(cx *core.Scope, s *state.AppState) core.Node { return ProjectsScreen(cx, s, true) })

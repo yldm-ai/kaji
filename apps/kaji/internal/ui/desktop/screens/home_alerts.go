@@ -64,7 +64,7 @@ func homeAlert(cx *core.Scope, app *state.AppState, alert func() state.Automatio
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)},
 								Children: []core.Node{
 									core.Text{ContentFunc: func() string { return alert().Name }, MaxLines: 1, Style: core.Style{FontSize: 13.5, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
-									theme.Textf(func() string { return uiworkspace.MessageWhen(cx, alert().At) }, 12, ui.Regular, colors.Faint),
+									theme.Textf(func() string { return uiworkspace.MessageWhen(cx, app, alert().At) }, 12, ui.Regular, colors.Faint),
 								},
 							},
 							core.Text{TestID: "home-alert-text-" + key, ContentFunc: func() string { return alert().Text }, MaxLines: 2, Style: core.Style{FontSize: 12.5}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},

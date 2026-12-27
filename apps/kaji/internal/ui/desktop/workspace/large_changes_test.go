@@ -36,6 +36,14 @@ func TestLargeChangeBuildsOnlyTheFilesOnScreen(t *testing.T) {
 	}, nsgotest.Size(1200, 800), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	app.Post(func() { st.DiffFiles.Set(files) })
 	app.Settle()
+	// Without a file selected, the next one is the first.
+	app.Post(func() { st.DiffReview.RunKey("review.file.next") })
+	app.Settle()
+	if got := st.SelectedDiffPath.GetUntracked(); got != files[0].Path {
+		t.Fatalf("the first file by key is %q", got)
+	}
+	app.Post(func() { st.SelectedDiffPath.Set("") })
+	app.Settle()
 	mounted := func(i int) bool { return len(app.QueryMounted("id:diff-file-"+files[i].Path)) > 0 }
 	built := func() (count int) {
 		for i := range files {

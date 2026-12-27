@@ -47,6 +47,15 @@ func TestFileMentionsAnswerTheNextLetters(t *testing.T) {
 	// Without an answer the list keeps what it has.
 	answer(false)
 	list("/w", "handl", "internal/web/handler.go")
+	// The letters typed meanwhile are asked also after a question without an answer.
+	asked = nil
+	list("/w", "handle", "internal/web/handler.go")
+	list("/w", "handler", "internal/web/handler.go")
+	answer(false)
+	if want := []string{"/w handler"}; !slices.Equal(asked, want) {
+		t.Fatalf("after a failed question asked %q, want %q", asked, want)
+	}
+	answer(true, "internal/web/handler.go")
 	// Another workspace does not list the files of this one, also not when the answer comes late.
 	list("/other", "h")
 	answer(true, "internal/web/handler.go")

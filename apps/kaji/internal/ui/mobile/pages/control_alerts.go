@@ -28,7 +28,7 @@ func (c *controlPage) alert(cx *core.Scope, alert func() state.AutomationAlert, 
 			phone.Label(func() string { return alert().Text }, phone.TypeBody, c.colors.Muted, 3),
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween}, Children: []core.Node{
 				phone.Label(func() string {
-					return phone.Spoken(theme.AttentionLabel(cx, kind), uiworkspace.MessageWhen(cx, alert().At))
+					return phone.Spoken(theme.AttentionLabel(cx, kind), uiworkspace.MessageWhen(cx, app, alert().At))
 				}, phone.TypeMeta, c.colors.Faint, 1),
 				phone.TextAction(cx, "control-alert-open-"+key, func() string { return locales.ShellOpen(cx) }, func() { app.OpenAutomationAlert(core.Untracked(cx, alert)) }),
 			}},

@@ -56,7 +56,8 @@ func (f *RuleForm) Adopt() {
 	if f.App.SaveSuggestion(f.value()) && f.App.ReviewSuggestion(f.Suggestion.Source, true) {
 		f.Close()
 	} else {
-		f.Stale.Set(true)
+		// A rule that could not be stored has said so itself.
+		f.Stale.Set(f.App.RuleMoved(state.ScopedRule{AppliedRule: protocol.AppliedRule{ID: f.RuleID.GetUntracked(), Version: f.Suggestion.Version}}))
 	}
 }
 
