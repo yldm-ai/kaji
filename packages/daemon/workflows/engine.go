@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"os"
 	"os/exec"
@@ -189,7 +190,7 @@ func (e *Engine) ReloadCronTriggers() {
 		id := wf.ID
 		cwd := wf.Cwd
 		if spec, err := cronwake.Parse(expr, ""); err == nil {
-			entryID := e.cron.Schedule(spec, cron.FuncJob(func() { _, _ = e.Run(id, cwd, nil) }))
+			entryID := e.cron.Schedule(spec, cron.FuncJob(func() { e.cronStart(id, cwd) }))
 			e.mu.Lock()
 			e.cronJobs[id] = entryID
 			e.mu.Unlock()
@@ -232,7 +233,7 @@ func (e *Engine) syncWorkflowTriggers(wf protocol.WorkflowSpec) {
 		if expr := strings.TrimSpace(trig[5:]); expr != "" {
 			id, cwd := wf.ID, wf.Cwd
 			if spec, err := cronwake.Parse(expr, ""); err == nil {
-				entryID := e.cron.Schedule(spec, cron.FuncJob(func() { _, _ = e.Run(id, cwd, nil) }))
+				entryID := e.cron.Schedule(spec, cron.FuncJob(func() { e.cronStart(id, cwd) }))
 				e.mu.Lock()
 				e.cronJobs[id] = entryID
 				e.mu.Unlock()
@@ -401,6 +402,54 @@ func (e *Engine) Delete(id string) error {
 
 func (e *Engine) ListRuns(workflowID string, limit int) ([]protocol.WorkflowRun, error) {
 	return e.store.ListWorkflowRuns(workflowID, limit)
+}
+
+// cronStart starts the run of a cron trigger. While an earlier run of the workflow is not over it starts none, unless the workflow says itself what happens to several runs about one subject: approvals that nobody gives at night would pile up. The history says what was skipped, and why a start failed.
+func (e *Engine) cronStart(workflowID, cwd string) {
+	wf, ok, err := e.store.GetWorkflow(workflowID)
+	if err != nil || !ok {
+		return
+	}
+	if wf.Subject == nil {
+		if open, err := e.store.ListUnfinishedWorkflowRuns(workflowID); err == nil && len(open) > 0 {
+			e.skipCronStart(wf, open[0])
+			return
+		}
+	}
+	if _, err := e.Run(workflowID, cwd, nil); err != nil {
+		now := time.Now().UTC()
+		e.record(protocol.WorkflowRun{ID: "wfrun-" + uuid.NewString()[:8], WorkflowID: wf.ID, Name: wf.Name, Status: "failed", Cwd: cwd, Steps: []protocol.WorkflowStepRun{}, Error: err.Error(), StartedAt: now, FinishedAt: &now})
+	}
+}
+
+// skipCronStart notes in the history that a start was skipped because of open. The skips in a row are one entry, so that they do not push the run that waits out of the list.
+func (e *Engine) skipCronStart(wf protocol.WorkflowSpec, open protocol.WorkflowRun) {
+	now := time.Now().UTC()
+	run := protocol.WorkflowRun{ID: "wfrun-" + uuid.NewString()[:8], WorkflowID: wf.ID, Name: wf.Name, Cwd: open.Cwd, Steps: []protocol.WorkflowStepRun{}, StartedAt: now}
+	if last, err := e.store.ListWorkflowRuns(wf.ID, 1); err == nil && len(last) == 1 && last[0].Status == "skipped" {
+		run = last[0]
+	}
+	run.Status, run.FinishedAt = "skipped", &now
+	run.Skips++
+	zone := cronwake.Zone()
+	what := "still runs"
+	if open.Status == "waiting_gate" {
+		what = "still waits for an approval"
+	}
+	run.Error = fmt.Sprintf("Skipped, because the run of %s %s.", open.StartedAt.In(zone).Format("Jan 2 15:04"), what)
+	if run.Skips > 1 {
+		run.Error = fmt.Sprintf("Skipped %d times, last at %s, because the run of %s %s.", run.Skips, now.In(zone).Format("Jan 2 15:04"), open.StartedAt.In(zone).Format("Jan 2 15:04"), what)
+	}
+	e.record(run)
+}
+
+// record saves a run that was over at once.
+func (e *Engine) record(run protocol.WorkflowRun) {
+	if err := e.store.SaveWorkflowRun(run); err != nil {
+		log.Printf("workflow %s: record %s run: %v", run.WorkflowID, run.Status, err)
+		return
+	}
+	e.notify(run)
 }
 
 // Run starts asynchronous execution of a saved workflow and immediately returns the initial WorkflowRun.

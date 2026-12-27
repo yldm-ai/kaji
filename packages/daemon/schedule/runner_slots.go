@@ -4,6 +4,7 @@ package schedule
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -199,7 +200,11 @@ func (r *Runner) releaseSlot() {
 // fillSlots fires waiting runs, oldest first, while slots are free; it reports whether any run stopped waiting.
 func (r *Runner) fillSlots() bool {
 	popped := false
-	for {
+	r.mu.Lock()
+	n := len(r.waiting)
+	r.mu.Unlock()
+	// One that cannot start waits again, so each is tried once.
+	for range n {
 		r.mu.Lock()
 		if len(r.waiting) == 0 || len(r.inflight) >= r.maxRunsLocked() {
 			r.mu.Unlock()
@@ -211,6 +216,7 @@ func (r *Runner) fillSlots() bool {
 		popped = true
 		r.fire(id)
 	}
+	return popped
 }
 
 // deferRun records that a due run was deferred for reason and schedules its retry with exponential backoff (see protocol.ScheduleDeferDelay). It leaves no run record and does not count toward MaxRuns.
@@ -345,6 +351,12 @@ func (r *Runner) reconcile(now time.Time, slept bool) {
 	r.mu.Unlock()
 	for _, job := range missed {
 		job.Run()
+	}
+	r.mu.Lock()
+	unsaved := slices.Collect(maps.Values(r.unsaved))
+	r.mu.Unlock()
+	for _, save := range unsaved {
+		save()
 	}
 	list, err := r.store.ListSchedules()
 	if err != nil {
