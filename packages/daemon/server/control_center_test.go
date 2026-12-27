@@ -196,10 +196,12 @@ func TestControlCenterReconcilesRestartedDaemon(t *testing.T) {
 	se := func(id, state string) protocol.ControlSession {
 		return protocol.ControlSession{HookSession: protocol.HookSession{ID: id}, State: state}
 	}
+	broke := se("broke", "failed")
+	broke.Error = "the agent did not start"
 	c, cli := d.control, &client.Client{}
 	h := &controlHost{id: "h", serverID: "srv-h", name: "h", cli: cli, epoch: "one", seq: 9}
 	h.setSessions([]protocol.ControlSession{se("done", "running"), se("same", "running"), se("gone", "done")})
-	c.watching(h, cli, protocol.ControlWatchResponse{Epoch: "two", Sequence: 2, Sessions: []protocol.ControlSession{se("done", "done"), se("same", "running"), se("asks", "needs_input"), se("broke", "failed")}})
+	c.watching(h, cli, protocol.ControlWatchResponse{Epoch: "two", Sequence: 2, Sessions: []protocol.ControlSession{se("done", "done"), se("same", "running"), se("asks", "needs_input"), broke}})
 	// An event of the old run and one already in the state are left out, and so is one only the center may send.
 	c.mu.Lock()
 	for _, ce := range []protocol.ControlEvent{{Epoch: "one", Sequence: 10}, {Epoch: "two", Sequence: 2}, {Epoch: "two", Sequence: 3}} {
@@ -213,6 +215,9 @@ func TestControlCenterReconcilesRestartedDaemon(t *testing.T) {
 		case ev := <-got:
 			if s := ev.Type + " " + ev.Session.ID + " " + ev.State; s != want || ev.ServerID != "srv-h" {
 				t.Fatalf("event %q of %s, want %q", s, ev.ServerID, want)
+			}
+			if ev.Session.ID == "broke" && (ev.Error != broke.Error || !strings.Contains(ev.Summary, broke.Error)) {
+				t.Errorf("%s does not say why the session failed: error %q, summary %q", ev.Type, ev.Error, ev.Summary)
 			}
 		case <-time.After(10 * time.Second):
 			t.Fatalf("no event, want %q", want)

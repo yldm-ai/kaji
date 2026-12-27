@@ -2,8 +2,18 @@ package shellkit
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
+
+// Heading is what a full-screen sheet of app says at its top: Kaji Studio's MissionHeading, or in Kaji Desktop a line of text, since the sheet's title names it already.
+func Heading(cx *core.Scope, app *state.AppState, id string, icon func() *core.SVG, title, objective func() string) core.Node {
+	if app.Workbench() {
+		return core.Text{TestID: id, ContentFunc: objective, MaxLines: 1, Style: core.Style{FontSize: 12, FlexShrink: core.NoShrink}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)}
+	}
+	return MissionHeading(id, icon, title, objective)
+}
 
 // MissionHeading keeps the host or current objective in view in full-screen sheets.
 func MissionHeading(id string, icon func() *core.SVG, title, objective func() string) core.Node {

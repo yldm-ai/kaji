@@ -41,7 +41,11 @@ func DispatchForm(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus,
 					if focused.Get() {
 						rim = colors.Accent()
 					}
-					return core.Style{Background: colors.Inset(), BorderColor: rim, Gradients: []core.Gradient{core.LinearGradient(124, ui.Alpha(colors.Accent(), .12), core.Transparent)}, Padding: core.Symmetric(10, 12)}
+					st := core.Style{Background: colors.Inset(), BorderColor: rim, Padding: core.Symmetric(10, 12)}
+					if !app.Workbench() {
+						st.Gradients = []core.Gradient{core.LinearGradient(124, ui.Alpha(colors.Accent(), .12), core.Transparent)}
+					}
+					return st
 				},
 				Children: []core.Node{
 					core.View{
@@ -81,6 +85,7 @@ func DispatchForm(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus,
 						Draft:              h.Draft,
 						OnDraftChange:      large.Typed(h.SetDraft),
 						EditorHeight:       large.Height(cx),
+						ContinueLists:      true,
 						SubmitBehaviorFunc: large.ReturnKey(cx, app),
 						LabelFunc:          func() string { return locales.HomeDispatchPlaceholder(cx) },
 						PlaceholderFunc:    func() string { return locales.HomeDispatchPlaceholder(cx) },

@@ -20,13 +20,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/shirou/gopsutil/v4/process"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
-	"github.com/yldm-ai/kaji/packages/daemon/workerlink"
 )
 
 const (
 	// attachTimeout is generous: giving up on a live worker loses its turn.
 	attachTimeout = 30 * time.Second
 	startTimeout  = 20 * time.Second
+	dialTimeout   = 2 * time.Second
 	callTimeout   = 30 * time.Second
 	exitTimeout   = 5 * time.Second
 	// applyTimeout bounds how long the end of a worker waits for the events it reported before.
@@ -45,8 +45,8 @@ type HostOptions struct {
 	Version string
 	// AttachTimeout overrides how long Restore waits for a worker to answer; zero keeps the default.
 	AttachTimeout time.Duration
-	// Link connects to the workers.
-	Link workerlink.Dialer
+	// CallTimeout overrides how long a worker has to answer a request; zero keeps the default.
+	CallTimeout time.Duration
 }
 
 // Host starts, tracks and reattaches the workers of one daemon. It implements providers.SessionHost.
@@ -86,6 +86,9 @@ func NewHost(opts HostOptions) (*Host, error) {
 	if opts.AttachTimeout <= 0 {
 		opts.AttachTimeout = attachTimeout
 	}
+	if opts.CallTimeout <= 0 {
+		opts.CallTimeout = callTimeout
+	}
 	return &Host{opts: opts, build: buildID(opts.Version, opts.Command[0]), clients: make(map[string]*client), starting: make(map[string]*sync.Mutex)}, nil
 }
 
@@ -121,10 +124,6 @@ func (h *Host) Restore() {
 		}
 		wg.Go(func() {
 			c, err := h.reattach(meta)
-			if err != nil && h.opts.Link.Down() {
-				log.Printf("agent %s: its worker (pid %d) is left to the next daemon: %v", meta.SessionID, meta.PID, err)
-				return
-			}
 			if err != nil {
 				if noAnswer(err) && endWorker(meta) {
 					log.Printf("session %s: ended its worker (pid %d), which did not answer: %v", meta.SessionID, meta.PID, err)
@@ -385,7 +384,7 @@ func removeFiles(socket, meta string) {
 }
 
 func (h *Host) dial(sessionID, socket string) (*client, error) {
-	conn, err := h.opts.Link.Dial(socket)
+	conn, err := net.DialTimeout("unix", socket, dialTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -551,7 +550,7 @@ func (p *hosted) run(ctx context.Context, params startParams, req providers.Turn
 		// A stop waits until the worker took the turn, and then stops it there: a start given up on would run on without anyone.
 		if err := c.call(context.WithoutCancel(ctx), methodStart, params); err != nil {
 			c.unregister(turn)
-			if c.isDetached() || p.host.opts.Link.Down() {
+			if c.isDetached() {
 				// The worker may have taken the turn, so it must not run a second time.
 				return providers.TurnResult{}, true, providers.ErrTurnDetached
 			}
@@ -560,6 +559,11 @@ func (p *hosted) run(ctx context.Context, params startParams, req providers.Turn
 				c.exit()
 				p.host.forget(c)
 				continue
+			}
+			if errors.Is(err, context.DeadlineExceeded) {
+				// The worker may still take the turn. It would run there without anyone, and its output would hold up everything the worker says about later turns.
+				c.exit()
+				p.host.forget(c)
 			}
 			return providers.TurnResult{}, true, err
 		}

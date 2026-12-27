@@ -54,6 +54,13 @@ func (p *fakePhone) Input(in protocol.RemoteDesktopInput) error {
 	return nil
 }
 
+func (p *fakePhone) Press(button string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.input = append(p.input, "press "+button)
+	return nil
+}
+
 func (p *fakePhone) got(want string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -116,6 +123,16 @@ func RemoteDesktopShowsDevice(t *testing.T) {
 	ui.WaitUntil(5*time.Second, func() bool {
 		return phone.got("down 0.5,0.5 ") && phone.got("up 0.5,0.5 ") && phone.got("key 0.0,0.0 escape")
 	})
+	// A real phone is turned by hand.
+	ui.Press("id:remote-desktop-device")
+	ui.WaitFor("id:remote-device-volume-up", 5*time.Second)
+	if ui.Exists("id:remote-device-turn") {
+		t.Fatal("offers to turn a real phone")
+	}
+	ui.Press("id:remote-device-volume-up")
+	ui.WaitUntil(5*time.Second, func() bool { return phone.got("press volume-up") })
+	ui.Key("escape")
+	ui.WaitForGone("id:remote-device-volume-up", 5*time.Second)
 	if in := screen.all(); len(in) != 0 {
 		t.Fatalf("the host got the phone's input: %q", in)
 	}
