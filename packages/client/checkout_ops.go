@@ -101,6 +101,13 @@ func (c *Client) FetchUpstream(ctx context.Context, cwd string) (protocol.Checko
 	return out, err
 }
 
+// InitRepository makes a git repository of the folder cwd, which is in none, and returns how it stands.
+func (c *Client) InitRepository(ctx context.Context, cwd string) (protocol.CheckoutStatus, error) {
+	var out protocol.CheckoutStatus
+	err := c.Call(ctx, protocol.MsgCheckoutInitReq, protocol.CheckoutInitRequest{Cwd: cwd}, &out)
+	return out, err
+}
+
 func (c *Client) ValidateBranch(ctx context.Context, cwd, name string) (protocol.ValidateBranchResponse, error) {
 	var out protocol.ValidateBranchResponse
 	return out, c.Call(ctx, protocol.MsgValidateBranchReq, protocol.ValidateBranchRequest{Cwd: cwd, BranchName: name}, &out)

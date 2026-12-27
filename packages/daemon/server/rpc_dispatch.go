@@ -269,6 +269,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgCheckoutMergeFromBaseReq,
 		protocol.MsgCheckoutRenameBranchReq,
 		protocol.MsgCheckoutFetchUpstreamReq,
+		protocol.MsgCheckoutInitReq,
 		protocol.MsgValidateBranchReq,
 		protocol.MsgCheckoutCommitDiffReq,
 		protocol.MsgCheckoutCommitFileDiffReq,
@@ -598,6 +599,11 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		return d.handleRuleProposalRPC(c, sm)
 	},
 		protocol.MsgSessionRuleProposalResolveReq,
+	)
+	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleSkillProposalRPC(c, sm)
+	},
+		protocol.MsgSessionSkillProposalResolveReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleStoredRulesRPC(c, sm)

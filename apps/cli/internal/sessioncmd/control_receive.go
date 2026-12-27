@@ -154,8 +154,8 @@ func (f *receiveFlags) serve(ctx context.Context, log *slog.Logger) error {
 		return err
 	case <-ctx.Done():
 	}
-	// The event that is being written is still answered.
-	end, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// The event that is being written is still answered. Shutdown takes up to 6 seconds to give up on a connection that sent no request.
+	end, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	return srv.Shutdown(end)
 }
