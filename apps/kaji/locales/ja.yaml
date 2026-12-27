@@ -5841,6 +5841,12 @@ loopNoAttachments:
   message: "/loop には添付ファイルを付けられません"
 schedulesUntil:
   message: "終了条件"
+schedulesDeliverTo:
+  message: "回答の送信先"
+schedulesDeliverUnknown:
+  message: "このチャットは利用できません"
+schedulesNotDelivered:
+  message: "送信できませんでした: {reason}"
 homeStartInPlace:
   message: "ワークツリーなしで開始"
 usageDurationDaysHours:

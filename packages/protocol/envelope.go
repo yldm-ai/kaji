@@ -181,6 +181,8 @@ type ServerFeatures struct {
 	Loops bool `json:"loops,omitempty"`
 	// ScheduleProfile means the new sessions of a schedule can start from a session profile (Schedule.ProfileID).
 	ScheduleProfile bool `json:"scheduleProfile,omitempty"`
+	// BotChats advertises the bot.chat.* requests and schedules that send their answers to a chat (Schedule.DeliverTo).
+	BotChats bool `json:"botChats,omitempty"`
 	// SessionBrief advertises session.brief.request.
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// StoredRules advertises the rule.* requests: the daemon keeps the rules and gives them to every session it starts.

@@ -99,6 +99,14 @@ CREATE TABLE IF NOT EXISTS bot_connectors (
 	updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_bot_connectors_bot ON bot_connectors(bot_id);
+
+CREATE TABLE IF NOT EXISTS bot_chats (
+	address TEXT PRIMARY KEY,
+	connector_id TEXT NOT NULL,
+	data TEXT NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bot_chats_connector ON bot_chats(connector_id, updated_at);
 `
 	_, err := s.db.Exec(schema)
 	return err
@@ -333,6 +341,7 @@ func (s *Store) DeleteBot(id string) error {
 		`DELETE FROM bot_items WHERE bot_id = ?`,
 		`DELETE FROM bot_suggestions WHERE bot_id = ?`,
 		`DELETE FROM bot_access_rules WHERE bot_id = ?`,
+		`DELETE FROM bot_chats WHERE connector_id IN (SELECT id FROM bot_connectors WHERE bot_id = ?)`,
 		`DELETE FROM bot_connectors WHERE bot_id = ?`,
 		`DELETE FROM bots WHERE id = ?`,
 	} {
@@ -1042,8 +1051,80 @@ func (s *Store) ListBotConnectors(botID string) ([]protocol.BotConnector, error)
 func (s *Store) DeleteBotConnector(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, err := s.db.Exec(`DELETE FROM bot_chats WHERE connector_id = ?`, id); err != nil {
+		return err
+	}
 	res, err := s.db.Exec(`DELETE FROM bot_connectors WHERE id = ?`, id)
 	return deleted(res, err, "connector", id)
+}
+
+// BotChat is a chat in which somebody who may ask a bot wrote to it.
+type BotChat struct {
+	Address     string `json:"address"`
+	ConnectorID string `json:"connectorId"`
+	// Chat and Thread are what the chat service calls it.
+	Chat   string `json:"chat"`
+	Thread string `json:"thread,omitempty"`
+	// PersonID, Username and Person are who wrote last.
+	PersonID string `json:"personId"`
+	Username string `json:"username,omitempty"`
+	Person   string `json:"person,omitempty"`
+	// Place is the name of a group.
+	Place string    `json:"place,omitempty"`
+	At    time.Time `json:"at"`
+}
+
+func (s *Store) SaveBotChat(c BotChat) error {
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err = s.db.Exec(
+		`INSERT INTO bot_chats(address, connector_id, data, updated_at) VALUES(?,?,?,?)
+		 ON CONFLICT(address) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`,
+		c.Address, c.ConnectorID, string(raw), c.At.UnixNano(),
+	)
+	return err
+}
+
+// ListBotChats returns the chats of a connector in which somebody wrote last.
+func (s *Store) ListBotChats(connectorID string, limit int) ([]BotChat, error) {
+	rows, err := s.roDB().Query(`SELECT data FROM bot_chats WHERE connector_id = ? ORDER BY updated_at DESC LIMIT ?`, connectorID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BotChat
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var c BotChat
+		if err := json.Unmarshal(raw, &c); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetBotChat(address string) (BotChat, bool, error) {
+	var raw []byte
+	err := s.roDB().QueryRow(`SELECT data FROM bot_chats WHERE address = ?`, address).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return BotChat{}, false, nil
+	}
+	if err != nil {
+		return BotChat{}, false, err
+	}
+	var c BotChat
+	if err := json.Unmarshal(raw, &c); err != nil {
+		return BotChat{}, false, err
+	}
+	return c, true, nil
 }
 
 func (s *Store) SaveStudioReport(report protocol.StudioReport) error {

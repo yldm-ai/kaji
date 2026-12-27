@@ -297,6 +297,7 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 	if err != nil || !fresh {
 		return
 	}
+	s.rememberChat(conn, m, who)
 	conversation := connID + ":" + chatPart.Replace(m.Chat) + ":" + chatPart.Replace(m.Thread)
 	limit := "bot:" + connID
 	if conn.Kind == protocol.BotConnectorPlugin {

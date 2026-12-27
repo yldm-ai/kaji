@@ -459,7 +459,12 @@ type Schedule struct {
 	Webhook *ScheduleWebhookTrigger `json:"webhook,omitempty"`
 	// PRTrigger starts a run when a pull or merge request changes in the chosen way.
 	PRTrigger *SchedulePRTrigger `json:"prTrigger,omitempty"`
+	// DeliverTo is the BotChat.Address that the answer of each finished run is sent to. An update without it keeps the one that is saved, and ScheduleDeliverNone removes it. It needs a daemon with ServerFeatures.BotChats.
+	DeliverTo string `json:"deliverTo,omitempty"`
 }
+
+// ScheduleDeliverNone in Schedule.DeliverTo sends the answers nowhere any more.
+const ScheduleDeliverNone = "none"
 
 // ScheduleRun records one execution of a scheduled session.
 type ScheduleRun struct {
@@ -481,6 +486,8 @@ type ScheduleRun struct {
 	// Silent marks a run dispatched as a silent round; Notified marks a run that alerted the user (schedule_notify, or a failed gate that escalated).
 	Silent   bool `json:"silent,omitempty"`
 	Notified bool `json:"notified,omitempty"`
+	// DeliveryError says why the answer of a finished run did not reach Schedule.DeliverTo.
+	DeliveryError string `json:"deliveryError,omitempty"`
 	// Trigger is the event that started the run, when a webhook or PR trigger did.
 	Trigger *ScheduleRunTrigger `json:"trigger,omitempty"`
 	// Met reports that the run's session found the schedule's Until condition to hold.

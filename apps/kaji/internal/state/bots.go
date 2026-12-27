@@ -55,6 +55,8 @@ type BotsState struct {
 	Memory        *core.Signal[*protocol.BotMemorySnapshot]
 	AccessRules   *core.Signal[[]protocol.BotAccessRule]
 	Connectors    *core.Signal[[]protocol.BotConnector]
+	// Chats are the chats that the bots may write to, as LoadChats found them.
+	Chats         *core.Signal[[]protocol.BotChat]
 	GroupMessages *core.Signal[[]protocol.BotGroupMessage]
 	GroupItems    *core.Signal[[]protocol.BotItem]
 	GroupMemory   *core.Signal[*protocol.BotGroupMemorySnapshot]
@@ -166,6 +168,7 @@ func newBotsState(cx *core.Scope, app *AppState) *BotsState {
 		Memory:               core.NewSignalFunc(cx, (*protocol.BotMemorySnapshot)(nil), nil),
 		AccessRules:          core.NewSignalFunc(cx, []protocol.BotAccessRule(nil), nil),
 		Connectors:           core.NewSignalFunc(cx, []protocol.BotConnector(nil), nil),
+		Chats:                core.NewSignalFunc(cx, []protocol.BotChat(nil), nil),
 		GroupMessages:        core.NewSignalFunc(cx, []protocol.BotGroupMessage(nil), nil),
 		GroupItems:           core.NewSignalFunc(cx, []protocol.BotItem(nil), nil),
 		GroupMemory:          core.NewSignalFunc(cx, (*protocol.BotGroupMemorySnapshot)(nil), nil),
@@ -423,6 +426,26 @@ func (b *BotsState) IsGroupBotActive(groupID, botID string) bool {
 		}
 	}
 	return false
+}
+
+// LoadChats fetches the chats that the bots may write to.
+func (b *BotsState) LoadChats() {
+	cl := b.app.Client()
+	if cl == nil || !cl.ServerInfo().Features.BotChats {
+		b.Chats.Set(nil)
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		chats, err := cl.ListBotChats(ctx, "")
+		b.app.Scope.Post(func() {
+			// Another host has other chats.
+			if err == nil && b.app.Client() == cl {
+				b.Chats.Set(chats)
+			}
+		})
+	}()
 }
 
 // Refresh fetches bots, groups, and built-in templates from the daemon.

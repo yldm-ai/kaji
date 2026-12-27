@@ -681,6 +681,7 @@ func Start(opts Options) (*Daemon, error) {
 		}
 		return res.Session.ID, nil
 	})
+	d.schedules.SetChats(d.bots)
 	d.schedules.ResumeQueuedTriggers()
 	d.boards.Start()
 	for _, ev := range cut {
@@ -1494,6 +1495,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			BoardIssues:              true,
 			Loops:                    true,
 			ScheduleProfile:          true,
+			BotChats:                 true,
 			SessionBrief:             true,
 			StoredRules:              true,
 			SaveFileData:             true,

@@ -90,6 +90,9 @@ func requireScheduleOnce(cl *client.Client, sc protocol.Schedule) error {
 	if sc.ProfileID != "" && !cl.ServerInfo().Features.ScheduleProfile {
 		return errors.New("--profile needs a newer daemon; update it first")
 	}
+	if sc.DeliverTo != "" && !cl.ServerInfo().Features.BotChats {
+		return errors.New("--deliver-to needs a newer daemon; update it first")
+	}
 	return nil
 }
 
@@ -255,7 +258,7 @@ func NewScheduleCmd() *cobra.Command {
 func newScheduleCreateCmd() *cobra.Command {
 	var cadence scheduleCadenceFlags
 	var triggers scheduleTriggerFlags
-	var name, bot, provider, profile, mode, thinking, cwd, isolation, expiresIn, timeLimit, until string
+	var name, bot, provider, profile, mode, thinking, cwd, isolation, expiresIn, timeLimit, until, deliverTo string
 	var maxRuns int
 	var runNow, archiveOnFinish, silent bool
 	var preRun string
@@ -274,6 +277,7 @@ func newScheduleCreateCmd() *cobra.Command {
 				ArchiveOnFinish: archiveOnFinish,
 				MaxRuns:         maxRuns,
 				Until:           until,
+				DeliverTo:       deliverTo,
 			}
 			if err := triggers.apply(&sc, cmd.Flags().Changed); err != nil {
 				return err
@@ -395,6 +399,7 @@ func newScheduleCreateCmd() *cobra.Command {
 	c.Flags().IntVar(&maxRuns, "max-runs", 0, "Complete the schedule after this many runs")
 	c.Flags().StringVar(&expiresIn, "expires-in", "", "Complete the schedule after this duration (e.g. 7d)")
 	c.Flags().StringVar(&until, "until", "", "Complete the schedule once a run finds this condition to hold")
+	c.Flags().StringVar(&deliverTo, "deliver-to", "", "Chat that the answer of each finished run is sent to (see kaji bot chats)")
 	c.Flags().StringVar(&timeLimit, "time-limit", "", "Stop a run that takes longer than this (e.g. 45m)")
 	registerPreRunFlags(c, &preRun, &preRunTimeout, &silent)
 	for _, own := range []string{"provider", "profile", "mode", "thinking", "cwd", "isolation", "archive-on-finish"} {
@@ -459,7 +464,7 @@ func newScheduleInspectCmd() *cobra.Command {
 						{"Mode", sc.Mode}, {"Thinking", sc.ThinkingOption}, {"Isolation", sc.Isolation},
 						{"Archive on finish", fmt.Sprint(sc.ArchiveOnFinish)},
 						{"Pre-run", preRunLabel(sc)}, {"Silent", fmt.Sprint(sc.Silent)}, {"Triggers", triggersLabel(sc)},
-						{"Runs", runsLabel(sc)}, {"Time limit", timeLimitLabel(sc)}, {"Expires", formatOptTime(sc.ExpiresAt)}, {"Until", sc.Until},
+						{"Runs", runsLabel(sc)}, {"Time limit", timeLimitLabel(sc)}, {"Expires", formatOptTime(sc.ExpiresAt)}, {"Until", sc.Until}, {"Deliver to", sc.DeliverTo},
 						{"Next run", formatOptTime(sc.NextRunAt)}, {"Last run", formatOptTime(sc.LastRunAt) + " " + sc.LastStatus},
 						{"Deferred", deferredLabel(sc.Deferred)},
 						{"Prompt", sc.Prompt},
@@ -522,6 +527,9 @@ func newScheduleLogsCmd() *cobra.Command {
 						detail := r.Error
 						if detail == "" {
 							detail = cmdutil.FirstLine(r.Summary)
+						}
+						if r.DeliveryError != "" {
+							detail = strings.TrimSpace("not delivered: " + cmdutil.FirstLine(r.DeliveryError) + ". " + detail)
 						}
 						if r.Trigger != nil {
 							detail = strings.TrimSpace("[" + r.Trigger.Label() + "] " + detail)
@@ -622,7 +630,7 @@ func newScheduleRunOnceCmd() *cobra.Command {
 func newScheduleUpdateCmd() *cobra.Command {
 	var cadence scheduleCadenceFlags
 	var triggers scheduleTriggerFlags
-	var name, prompt, provider, profile, model, mode, thinking, cwd, isolation, expiresIn, timeLimit, until string
+	var name, prompt, provider, profile, model, mode, thinking, cwd, isolation, expiresIn, timeLimit, until, deliverTo string
 	var maxRuns int
 	var archiveOnFinish, clearMaxRuns, clearExpires, silent bool
 	var preRun string
@@ -634,7 +642,7 @@ func newScheduleUpdateCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			changed := func(flag string) bool { return cmd.Flags().Changed(flag) }
 			anyChanged := false
-			for _, f := range []string{"every", "cron", "at", "time-limit", "timezone", "name", "prompt", "provider", "profile", "model", "mode", "thinking", "cwd", "isolation", "archive-on-finish", "max-runs", "no-max-runs", "expires-in", "no-expires-in", "until", "pre-run", "pre-run-timeout", "silent"} {
+			for _, f := range []string{"every", "cron", "at", "time-limit", "timezone", "name", "prompt", "provider", "profile", "model", "mode", "thinking", "cwd", "isolation", "archive-on-finish", "max-runs", "no-max-runs", "expires-in", "no-expires-in", "until", "deliver-to", "pre-run", "pre-run-timeout", "silent"} {
 				anyChanged = anyChanged || changed(f)
 			}
 			anyChanged = anyChanged || triggers.any(changed)
@@ -768,6 +776,14 @@ func newScheduleUpdateCmd() *cobra.Command {
 						return err
 					}
 				}
+				if changed("deliver-to") {
+					if sc.DeliverTo = strings.TrimSpace(deliverTo); sc.DeliverTo == "" {
+						sc.DeliverTo = protocol.ScheduleDeliverNone
+					}
+					if err := requireScheduleOnce(cl, sc); err != nil {
+						return err
+					}
+				}
 				saved, err := cl.UpdateSchedule(ctx, sc)
 				if err != nil {
 					return err
@@ -799,6 +815,7 @@ func newScheduleUpdateCmd() *cobra.Command {
 	c.Flags().StringVar(&expiresIn, "expires-in", "", "Set the time to live from now")
 	c.Flags().BoolVar(&clearExpires, "no-expires-in", false, "Clear the expiration")
 	c.Flags().StringVar(&until, "until", "", "Set the condition the schedule ends on (empty clears it)")
+	c.Flags().StringVar(&deliverTo, "deliver-to", "", "Chat that the answer of each finished run is sent to (see kaji bot chats; none stops it)")
 	c.Flags().StringVar(&timeLimit, "time-limit", "", "Stop a run that takes longer than this (e.g. 45m; 0 clears the limit)")
 	registerPreRunFlags(c, &preRun, &preRunTimeout, &silent)
 	return c
