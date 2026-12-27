@@ -183,7 +183,7 @@ func (s *Service) ListGitHubPRs(ctx context.Context, cwd, state string) ([]proto
 	}
 	tctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(tctx, "gh", "pr", "list", "--state", state, "--limit", "30",
+	cmd := forgeCommand(tctx, "gh", "pr", "list", "--state", state, "--limit", "30",
 		"--json", "number,title,body,state,url,isDraft,headRefName,baseRefName,author,updatedAt,statusCheckRollup")
 	cmd.Dir = cwd
 	out, err := cmd.Output()

@@ -1571,7 +1571,7 @@ func (s *Service) CreatePR(ctx context.Context, cwd, title, body, base string, d
 	if draft {
 		args = append(args, "--draft")
 	}
-	cmd := exec.CommandContext(ctx, "gh", args...)
+	cmd := forgeCommand(ctx, "gh", args...)
 	cmd.Dir = cwd
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -1630,7 +1630,7 @@ func (s *Service) ListGitHubIssues(ctx context.Context, cwd, state string, limit
 	limit = pageLimit(limit, 30, 100)
 	tctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(tctx, "gh", "issue", "list",
+	cmd := forgeCommand(tctx, "gh", "issue", "list",
 		"--state", state,
 		"--limit", strconv.Itoa(limit),
 		"--json", "number,title,body,state,url,author,labels,updatedAt",

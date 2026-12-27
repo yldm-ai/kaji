@@ -772,13 +772,13 @@ func runGH(ctx context.Context, cwd string, args ...string) ([]byte, error) {
 		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 	}
-	cmd := exec.CommandContext(ctx, "gh", args...)
+	cmd := forgeCommand(ctx, "gh", args...)
 	cmd.Dir = cwd
 	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runForgeCommand(cmd); err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = strings.TrimSpace(stdout.String())

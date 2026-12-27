@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -88,6 +89,22 @@ func runForgeCLI(ctx context.Context, cwd, bin string, args ...string) (string, 
 	return runForgeCLIInput(ctx, cwd, bin, nil, args...)
 }
 
+// forgeCommand is exec.CommandContext for the CLI of a forge. The end of ctx stops what the CLI started as well, such as the git and ssh of gh pr create, which would hold on to its output until the network gives up.
+func forgeCommand(ctx context.Context, path string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.WaitDelay = gitGrace
+	procgroup.StopSession(cmd)
+	return cmd
+}
+
+// runForgeCommand runs cmd. ErrWaitDelay is a CLI that succeeded, while something it left in the background still holds the output.
+func runForgeCommand(cmd *exec.Cmd) error {
+	if err := cmd.Run(); !errors.Is(err, exec.ErrWaitDelay) {
+		return err
+	}
+	return nil
+}
+
 func runForgeCLIInput(ctx context.Context, cwd, bin string, stdin []byte, args ...string) (string, error) {
 	path, err := exec.LookPath(bin)
 	if err != nil {
@@ -98,7 +115,7 @@ func runForgeCLIInput(ctx context.Context, cwd, bin string, stdin []byte, args .
 		ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 	}
-	cmd := exec.CommandContext(ctx, path, args...)
+	cmd := forgeCommand(ctx, path, args...)
 	cmd.Dir = cwd
 	cmd.Env = append(os.Environ(), forgeCLIEnv...)
 	if stdin != nil {
@@ -107,7 +124,7 @@ func runForgeCLIInput(ctx context.Context, cwd, bin string, stdin []byte, args .
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runForgeCommand(cmd); err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = strings.TrimSpace(stdout.String())
