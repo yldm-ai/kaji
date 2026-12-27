@@ -94,6 +94,7 @@ require (
 	github.com/flynn/noise v1.1.0 // indirect
 	github.com/fsnotify/fsnotify v1.10.1 // indirect
 	github.com/fxamacker/cbor/v2 v2.9.4 // indirect
+	github.com/gabriel-vasile/mimetype v1.4.17 // indirect
 	github.com/gaissmai/bart v0.29.0 // indirect
 	github.com/go-json-experiment/json v0.0.0-20260820222146-c27c302e5fc3 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
@@ -151,7 +152,7 @@ require (
 	github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
-	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226232224-06aaa171e966 // indirect
+	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261227091132-92011e41aa5b // indirect
 	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227092957-53cea4b73095 // indirect
 	github.com/ollama/ollama v0.40.26 // indirect
 	github.com/open-dingtalk/dingtalk-stream-sdk-go v0.9.2-beta.1 // indirect

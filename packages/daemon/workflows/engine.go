@@ -48,6 +48,8 @@ type Engine struct {
 	// missedStarts queues the cron starts that came while no daemon ran, oldest first. Only the watch of the clock takes from it.
 	missedStarts []missedStart
 	closing      atomic.Bool
+	// waits holds what ends each wait for a time, for reconcileCron.
+	waits map[chan struct{}]time.Time
 	// startedAt tells the runs of an earlier daemon from this engine's own.
 	startedAt time.Time
 	// holdOver is closed when the restart hold ends; nil while there is none. parked holds the runs waiting for it, and onParked hears each of them.
@@ -67,6 +69,7 @@ func NewEngine(st *store.Store, am *session.Manager, onUpdate func(protocol.Work
 		gates:     make(map[string]*pendingGate),
 		subjects:  make(map[string]string),
 		parked:    make(map[string]bool),
+		waits:     make(map[chan struct{}]time.Time),
 		startedAt: time.Now(),
 		cron:      cron.New(),
 		cronJobs:  make(map[string]cron.EntryID),
@@ -144,7 +147,29 @@ func (e *Engine) RecoverWaitingGates() {
 	}
 }
 
-// reconcileCron runs each cron trigger missed while the host slept once, and re-arms the triggers after a sleep.
+// waitUntil waits for a time by the wall clock, or returns the error of ctx. A Go timer stands still while the host sleeps, so reconcileCron ends a wait whose time passed meanwhile.
+func (e *Engine) waitUntil(ctx context.Context, at time.Time) error {
+	over := make(chan struct{})
+	e.mu.Lock()
+	e.waits[over] = at
+	e.mu.Unlock()
+	defer func() {
+		e.mu.Lock()
+		delete(e.waits, over)
+		e.mu.Unlock()
+	}()
+	timer := time.NewTimer(time.Until(at))
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+	case <-over:
+	}
+	return nil
+}
+
+// reconcileCron runs each cron trigger missed while the host slept once, re-arms the triggers after a sleep, and ends the waits that are over.
 func (e *Engine) reconcileCron(now time.Time, slept bool) {
 	e.mu.Lock()
 	if e.closing.Load() {
@@ -152,6 +177,12 @@ func (e *Engine) reconcileCron(now time.Time, slept bool) {
 		return
 	}
 	missed := cronwake.Reconcile(e.cron, e.cronJobs, now, slept)
+	for over, at := range e.waits {
+		if !at.After(now) {
+			delete(e.waits, over)
+			close(over)
+		}
+	}
 	e.mu.Unlock()
 	for _, job := range missed {
 		go job.Run()
@@ -477,7 +508,52 @@ func (e *Engine) Delete(id string) error {
 }
 
 func (e *Engine) ListRuns(workflowID string, limit int) ([]protocol.WorkflowRun, error) {
-	return e.store.ListWorkflowRuns(workflowID, limit)
+	runs, err := e.store.ListWorkflowRuns(workflowID, limit)
+	if err != nil || workflowID != "" {
+		return runs, err
+	}
+	// A run that needs the user is in the list of all runs however many of other workflows came after it.
+	open, err := e.store.ListUnfinishedWorkflowRuns("")
+	if err != nil {
+		return nil, err
+	}
+	unseen, err := e.store.ListUnseenWorkflowRuns("")
+	if err != nil {
+		return nil, err
+	}
+	for _, run := range slices.Concat(open, unseen) {
+		if !slices.ContainsFunc(runs, func(r protocol.WorkflowRun) bool { return r.ID == run.ID }) {
+			runs = append(runs, run)
+		}
+	}
+	slices.SortStableFunc(runs, func(a, b protocol.WorkflowRun) int { return b.StartedAt.Compare(a.StartedAt) })
+	return runs, nil
+}
+
+// settleUnseen notes, once a run succeeded, that the earlier failures of its workflow need nobody any more.
+func (e *Engine) settleUnseen(run protocol.WorkflowRun) {
+	if run.Status != "completed" {
+		return
+	}
+	if err := e.MarkSeen(run.WorkflowID); err != nil {
+		log.Printf("workflow %s: mark its failures seen: %v", run.WorkflowID, err)
+	}
+}
+
+// MarkSeen notes that the user has seen how the runs of the workflow ended.
+func (e *Engine) MarkSeen(workflowID string) error {
+	runs, err := e.store.ListUnseenWorkflowRuns(workflowID)
+	if err != nil {
+		return err
+	}
+	for _, run := range runs {
+		run.Unseen = false
+		if err := e.store.SaveWorkflowRun(run); err != nil {
+			return err
+		}
+		e.notify(run)
+	}
+	return nil
 }
 
 // cronStart starts the run of a cron trigger. While an earlier run of the workflow is not over it starts none, unless the workflow says itself what happens to several runs about one subject: approvals that nobody gives at night would pile up. The history says what was skipped, and why a start failed.
@@ -494,7 +570,7 @@ func (e *Engine) cronStart(workflowID, cwd string) {
 	}
 	if _, err := e.Run(workflowID, cwd, nil); err != nil {
 		now := time.Now().UTC()
-		e.record(protocol.WorkflowRun{ID: "wfrun-" + uuid.NewString()[:8], WorkflowID: wf.ID, Name: wf.Name, Status: "failed", Cwd: cwd, Steps: []protocol.WorkflowStepRun{}, Error: err.Error(), StartedAt: now, FinishedAt: &now})
+		e.record(protocol.WorkflowRun{ID: "wfrun-" + uuid.NewString()[:8], WorkflowID: wf.ID, Name: wf.Name, Status: "failed", Cwd: cwd, Steps: []protocol.WorkflowStepRun{}, Error: err.Error(), StartedAt: now, FinishedAt: &now, Unseen: true})
 	}
 }
 
@@ -779,7 +855,7 @@ func (e *Engine) failRun(run protocol.WorkflowRun, reason error) {
 			st.Status, st.Error, st.FinishedAt = "failed", reason.Error(), &now
 		}
 	}
-	run.Status, run.Error, run.FinishedAt, run.PendingGate = "failed", reason.Error(), &now, nil
+	run.Status, run.Error, run.FinishedAt, run.PendingGate, run.Unseen = "failed", reason.Error(), &now, nil, true
 	_ = e.store.SaveWorkflowRun(run)
 	e.notify(run)
 }
@@ -899,10 +975,12 @@ func (e *Engine) executeRunFrom(ctx context.Context, wf protocol.WorkflowSpec, r
 	case runErr != nil:
 		run.Status = "failed"
 		run.Error = runErr.Error()
+		run.Unseen = true
 	default:
 		run.Status = "completed"
 	}
 	persist()
+	e.settleUnseen(run)
 }
 
 func (e *Engine) runGateStep(
@@ -1158,13 +1236,11 @@ func (e *Engine) runStep(
 		if secs <= 0 {
 			secs = 1
 		}
-		select {
-		case <-stepCtx.Done():
-			return finish("failed", stepCtx.Err())
-		case <-time.After(time.Duration(secs) * time.Second):
-			sr.Output = fmt.Sprintf("waited %ds", secs)
-			return finish("completed", nil)
+		if err := e.waitUntil(stepCtx, time.Now().Add(time.Duration(secs)*time.Second)); err != nil {
+			return finish("failed", err)
 		}
+		sr.Output = fmt.Sprintf("waited %ds", secs)
+		return finish("completed", nil)
 
 	default:
 		return finish("failed", fmt.Errorf("unsupported workflow step kind %q", step.Kind))

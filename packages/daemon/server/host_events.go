@@ -42,6 +42,7 @@ type hostEvents struct {
 
 	mu    sync.Mutex
 	state hostEventState
+	dirty bool
 	// changed is since when an agent has been in another state than the reported one.
 	changed map[string]time.Time
 	// checked is the config.yaml that was last read, and invalid what was wrong with it.
@@ -126,27 +127,25 @@ func (f *hostEvents) close() {
 
 // check looks at everything once and publishes what changed.
 func (f *hostEvents) check(ctx context.Context, now time.Time) {
-	f.mu.Lock()
-	before, _ := json.Marshal(f.state)
-	f.mu.Unlock()
 	f.checkProviders(ctx, now)
 	f.checkConfig(now)
 	f.checkBudgets(now)
 	f.checkAuth(now)
-	f.save(before)
+	f.saveIfDirty()
 }
 
-// save writes the state down when it is another than before.
-func (f *hostEvents) save(before []byte) {
+// saveIfDirty writes the state down when it changed since the last save.
+func (f *hostEvents) saveIfDirty() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	after, _ := json.Marshal(f.state)
-	if string(before) == string(after) {
+	if !f.dirty {
 		return
 	}
 	if err := devrelease.WriteJSON(f.file(), f.state); err != nil {
 		f.d.logger().Warn("remember the reported state of this host", "error", err)
+		return
 	}
+	f.dirty = false
 }
 
 func (f *hostEvents) publish(ev protocol.HookEvent) { f.d.eventHooks.publish(ev) }
@@ -155,9 +154,11 @@ func (f *hostEvents) publish(ev protocol.HookEvent) { f.d.eventHooks.publish(ev)
 func eventError(text string) string {
 	const limit = 2000
 	text = redactDiagnostic(text)
-	if r := []rune(text); len(r) > limit {
-		// What went wrong comes last in the output of a command.
-		text = "…" + string(r[len(r)-limit:])
+	if len(text) > limit {
+		if r := []rune(text); len(r) > limit {
+			// What went wrong comes last in the output of a command.
+			text = "…" + string(r[len(r)-limit:])
+		}
 	}
 	return text
 }
@@ -195,6 +196,7 @@ func (f *hostEvents) checkProviders(ctx context.Context, now time.Time) {
 		if !reported {
 			// How an agent was when it was first seen is no change.
 			f.state.Providers[p.ID] = p.Ready
+			f.dirty = true
 			continue
 		}
 		since, changing := f.changed[p.ID]
@@ -206,11 +208,18 @@ func (f *hostEvents) checkProviders(ctx context.Context, now time.Time) {
 		case now.Sub(since) >= providerSettle:
 			delete(f.changed, p.ID)
 			f.state.Providers[p.ID] = p.Ready
+			f.dirty = true
 			news = append(news, p)
 		}
 	}
 	// One that was switched off or removed was not lost.
-	maps.DeleteFunc(f.state.Providers, func(id string, _ bool) bool { return !here[id] })
+	maps.DeleteFunc(f.state.Providers, func(id string, _ bool) bool {
+		if !here[id] {
+			f.dirty = true
+			return true
+		}
+		return false
+	})
 	maps.DeleteFunc(f.changed, func(id string, _ time.Time) bool { return !here[id] })
 	f.mu.Unlock()
 	for _, p := range news {
@@ -244,6 +253,9 @@ func (f *hostEvents) checkConfig(now time.Time) {
 	}
 	problem = eventError(problem)
 	f.mu.Lock()
+	if f.state.ConfigError != problem {
+		f.dirty = true
+	}
 	f.checked, f.invalid, f.state.ConfigError = info, invalid, problem
 	f.mu.Unlock()
 	switch {
@@ -273,6 +285,7 @@ func (f *hostEvents) checkBudgets(now time.Time) {
 		news := c.Percent > 0 && (last.Day != today || c.Percent > last.Percent)
 		if news {
 			f.state.Budgets[c.Provider] = reportedBudget{Day: today, Percent: c.Percent}
+			f.dirty = true
 		}
 		f.mu.Unlock()
 		if news {
@@ -328,11 +341,18 @@ func (f *hostEvents) checkAuth(now time.Time) {
 		f.auth = append(f.auth, a.HookAuth)
 		if f.state.Auth[a.ID] != typ {
 			f.state.Auth[a.ID] = typ
+			f.dirty = true
 			news = append(news, protocol.HookEvent{Type: typ, Auth: &a.HookAuth})
 		}
 	}
 	// One that was renewed is reported again the next time.
-	maps.DeleteFunc(f.state.Auth, func(id, _ string) bool { return !here[id] })
+	maps.DeleteFunc(f.state.Auth, func(id, _ string) bool {
+		if !here[id] {
+			f.dirty = true
+			return true
+		}
+		return false
+	})
 	f.mu.Unlock()
 	for _, ev := range news {
 		f.publish(ev)
@@ -379,21 +399,22 @@ func (d *Daemon) AutoUpdateChanged(st protocol.AutoUpdateStatus) { d.hostEvents.
 // updateChanged reports the download of a newer version, and that it failed, once for each version. How the change itself ends is an event of the rollout.
 func (f *hostEvents) updateChanged(st protocol.AutoUpdateStatus) {
 	f.mu.Lock()
-	before, _ := json.Marshal(f.state)
 	installing := f.update != nil && f.update.State == protocol.AutoUpdateInstalling
 	f.update = &st
 	typ, about := "", &protocol.HookDaemon{Version: Version, NextVersion: st.Latest}
 	switch {
 	case st.State == protocol.AutoUpdateInstalling && f.state.UpdateStarted != st.Latest:
 		typ, f.state.UpdateStarted = protocol.HookDaemonUpdateStarted, st.Latest
+		f.dirty = true
 	case st.State == protocol.AutoUpdateError && installing && f.state.UpdateFailed != st.Latest:
 		typ, f.state.UpdateFailed = protocol.HookDaemonUpdateFailed, st.Latest
+		f.dirty = true
 		about.Error = eventError(st.Detail)
 	}
 	f.mu.Unlock()
 	if typ != "" {
 		f.publish(protocol.HookEvent{Type: typ, Daemon: about})
-		f.save(before)
+		f.saveIfDirty()
 	}
 }
 

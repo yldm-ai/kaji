@@ -68,6 +68,8 @@ type controlView struct {
 	Stacked bool
 	// Pressure is how many lines the notice has that the host runs short of something, 0 without one. It stands between what needs an answer and what works.
 	Pressure int
+	// Alerts are the schedules and workflows that failed or wait for an approval.
+	Alerts []state.AutomationAlert
 	// Tasks are the new conversations whose workspace is still being made, or could not be.
 	Tasks []state.HomeDispatch
 	Rows  []state.ControlRow
@@ -159,6 +161,7 @@ func (c *controlPage) wanted() controlView {
 	}
 	if filter == state.ControlAll || v.Stacked {
 		v.Deck = ctl.Deck.Get()
+		v.Alerts = c.app.AutomationAlerts()
 		if p := c.app.Resources.Notice(); p != nil {
 			v.Pressure = 1 + len(p.Heaviest)
 		}
@@ -174,7 +177,7 @@ func (c *controlPage) wanted() controlView {
 			}
 		}
 	}
-	if !busy && filter == state.ControlAll && len(v.Deck) == 0 && !v.Away {
+	if !busy && filter == state.ControlAll && len(v.Deck) == 0 && len(v.Alerts) == 0 && !v.Away {
 		v.Near = c.near()
 	}
 	return v
@@ -543,13 +546,14 @@ func (c *controlPage) list(cx *core.Scope) core.Node {
 	cx.Effect(func() { app.ActiveHostID.Get(); cx.Untrack(func() { refreshing.Set(false) }) })
 	nothing := core.NewMemo(cx, func() bool {
 		v := c.view()
-		return len(v.Rows)+len(v.Tasks)+len(v.Deck) == 0
+		return len(v.Rows)+len(v.Tasks)+len(v.Deck)+len(v.Alerts) == 0
 	}).Get
 	page := phone.Column("control-list",
 		// Anchored content stays where it is when something comes above it. At the top that is this line, so that a card which comes there shows. A Scroll should not anchor while it rests at the top: https://github.com/nsgo-dev/nsgo/issues/5468
 		core.View{Style: core.Style{Height: core.Pt(1)}},
 		core.Show{When: func() bool { return len(c.view().Near) > 0 }, Then: c.strip},
 		core.EachFunc(func() []state.ControlRequest { return c.view().cards() }, c.cardKey, screens.EqualControlRequest, c.card),
+		core.Each(func() []state.AutomationAlert { return c.view().Alerts }, state.AutomationAlert.Key, c.alert),
 		core.Show{When: func() bool { return c.view().Pressure > 0 }, Then: func(cx *core.Scope) core.Node { return PhonePressure(cx, app) }},
 		core.EachFunc(func() []state.HomeDispatch { return c.view().Tasks }, func(t state.HomeDispatch) string { return t.Key }, companydata.EqualHomeDispatch, c.taskRow),
 		core.View{TestID: "control-threads", Children: []core.Node{

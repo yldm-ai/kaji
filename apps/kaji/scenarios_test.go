@@ -106,6 +106,7 @@ func TestKajiSkillsFromRepository(t *testing.T) {
 
 func TestKajiPluginChats(t *testing.T)                   { acceptance.PluginChats(t) }
 func TestKajiPluginRuntimeVisualAcceptance(t *testing.T) { automation.PluginRuntimeVisualAcceptance(t) }
+func TestKajiAutomationAlerts(t *testing.T)              { automation.AlertsWhereThePersonLooks(t) }
 func TestKajiSavedPromptsVisualAcceptance(t *testing.T)  { automation.SavedPromptsVisualAcceptance(t) }
 func TestKajiSchedulePreRunSilentVisual(t *testing.T)    { automation.SchedulePreRunSilentVisual(t) }
 func TestKajiScheduleRunnerReliabilityVisual(t *testing.T) {
@@ -318,6 +319,8 @@ func TestKajiQueueControls(t *testing.T)                { navigation.QueueContro
 func TestKajiQueueEditJoinsDraft(t *testing.T)          { navigation.QueueEditJoinsDraft(t) }
 func TestKajiAttentionSlot(t *testing.T)                { navigation.AttentionSlot(t) }
 func TestKajiCrossHostAttention(t *testing.T)           { navigation.CrossHostAttention(t) }
+func TestKajiArchivedConversations(t *testing.T)        { sessions.ArchivedConversations(t) }
+func TestKajiCrossHostSearch(t *testing.T)              { navigation.CrossHostSearch(t) }
 func TestKajiDevelopmentLaunch(t *testing.T)            { navigation.DevelopmentLaunch(t) }
 func TestKajiProjectLauncher(t *testing.T)              { navigation.ProjectLauncher(t) }
 func TestKajiHomeTriage(t *testing.T)                   { navigation.HomeTriage(t) }
@@ -325,6 +328,7 @@ func TestKajiHomeLanding(t *testing.T)                  { navigation.HomeLanding
 func TestKajiHomeRecovery(t *testing.T)                 { navigation.HomeRecovery(t) }
 func TestKajiQuickTask(t *testing.T)                    { navigation.QuickTask(t) }
 func TestKajiWindowPicture(t *testing.T)                { navigation.WindowPicture(t) }
+func TestKajiWithoutWindow(t *testing.T)                { navigation.WithoutWindow(t) }
 func TestKajiHomeCompact(t *testing.T)                  { navigation.HomeCompact(t) }
 func TestKajiNavConsolidation(t *testing.T)             { navigation.NavConsolidation(t) }
 func TestKajiHideTools(t *testing.T)                    { navigation.HideTools(t) }
@@ -474,6 +478,8 @@ func TestKajiCommandOutputEnd(t *testing.T) { chat.CommandOutputEnd(t) }
 
 func TestKajiVisualRepliesVisualAcceptance(t *testing.T) { chat.VisualRepliesVisualAcceptance(t) }
 func TestKajiSwarmCanvas(t *testing.T)                   { chat.SwarmCanvas(t) }
+func TestKajiSwarmPanel(t *testing.T)                    { sessions.SwarmPanel(t) }
+func TestKajiPhoneSwarm(t *testing.T)                    { sessions.PhoneSwarm(t) }
 
 func TestKajiTurnEnds(t *testing.T) { chat.TurnEnds(t) }
 

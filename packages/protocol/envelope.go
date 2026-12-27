@@ -129,6 +129,8 @@ type ServerFeatures struct {
 	Proxy bool `json:"proxy,omitempty"`
 	// ProxyTest advertises proxy.test.request.
 	ProxyTest bool `json:"proxyTest,omitempty"`
+	// ArchiveFinished means the daemon archives finished sessions after DaemonConfig.ArchiveFinishedAfter.
+	ArchiveFinished bool `json:"archiveFinished,omitempty"`
 	// WorktreeFolder means the daemon keeps and follows DaemonConfig.Worktrees.
 	WorktreeFolder bool `json:"worktreeFolder,omitempty"`
 	// GitDefaults means WorktreesConfig has a branch prefix, a base branch and PushAfterCommit.
@@ -215,6 +217,8 @@ type ServerFeatures struct {
 	SuggestReplies bool `json:"suggestReplies,omitempty"`
 	// SwarmStatus advertises swarm.status.request and swarm.events.request.
 	SwarmStatus bool `json:"swarmStatus,omitempty"`
+	// SwarmEnd advertises swarm.end.request and swarms.changed.
+	SwarmEnd bool `json:"swarmEnd,omitempty"`
 	// McpDirectory advertises mcp_directory.search.request.
 	McpDirectory bool `json:"mcpDirectory,omitempty"`
 	// Addresses advertises SealedPath and DaemonConfig.Addresses.

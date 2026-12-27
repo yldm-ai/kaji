@@ -79,6 +79,7 @@ type Runner struct {
 	// onRuntime hears every change of the run slots, waiting runs and deferrals.
 	onRuntime func(protocol.ScheduleRuntimeSnapshot)
 	onUpdate  func(protocol.Schedule)
+	onTrouble func(protocol.Schedule)
 	ws        WorkspaceOps
 	// notifiable reports whether a session of providerID (sessionID "" for one about to be created) can call schedule_notify; nil assumes it can.
 	notifiable func(providerID, sessionID string) bool
@@ -286,6 +287,9 @@ func (r *Runner) recoverLocked(sc protocol.Schedule) protocol.Schedule {
 			interruptedOnce = interruptedOnce || r.ranOnce(sc, run)
 			if started := run.StartedAt; sc.LastRunAt == nil || !started.Before(*sc.LastRunAt) {
 				sc.LastRunAt, sc.LastStatus, changed = &started, run.Status, true
+				if t := troubleOf(sc, run, r.sessionShowsError(run)); t != nil {
+					sc.Trouble = t
+				}
 			}
 			if run.Silent && run.SessionID != "" {
 				_, _ = r.sessions.EndSilentRun(run.SessionID, run.ID, false)
@@ -547,6 +551,14 @@ type anchoredEvery struct {
 	every  time.Duration
 }
 
+// anchoredTo is the grid of a schedule created at created, or now when it is new.
+func anchoredTo(created time.Time, every time.Duration) anchoredEvery {
+	if created.IsZero() {
+		created = time.Now()
+	}
+	return anchoredEvery{anchor: created, every: every}
+}
+
 // Next returns the first grid point strictly after t; the first run is one interval after the anchor.
 func (s anchoredEvery) Next(t time.Time) time.Time {
 	if t.Before(s.anchor) {
@@ -577,11 +589,7 @@ func scheduleSpec(sc protocol.Schedule) (cron.Schedule, error) {
 		if sc.Every() < time.Second {
 			return nil, errors.New("interval must be at least 1s")
 		}
-		anchor := sc.CreatedAt
-		if anchor.IsZero() {
-			anchor = time.Now()
-		}
-		return anchoredEvery{anchor: anchor, every: sc.Every().Truncate(time.Second)}, nil
+		return anchoredTo(sc.CreatedAt, sc.Every().Truncate(time.Second)), nil
 	}
 	cronExpr := strings.TrimSpace(sc.Cron)
 	if cronExpr == "" {
@@ -602,6 +610,9 @@ func scheduleSpec(sc protocol.Schedule) (cron.Schedule, error) {
 	result, err := cronwake.Parse(sc.Cron, tz)
 	if err != nil {
 		return nil, err
+	}
+	if every, ok := result.(cron.ConstantDelaySchedule); ok {
+		return anchoredTo(sc.CreatedAt, every.Delay), nil
 	}
 	cronCacheMu.Lock()
 	if len(cronSpecCache) >= maxCronSpecCacheEntries {
@@ -627,6 +638,7 @@ func (r *Runner) Create(sc protocol.Schedule) (protocol.Schedule, error) {
 	sc.Deferred = nil
 	sc.LastRunAt = nil
 	sc.LastStatus = ""
+	sc.Trouble = nil
 	sc.NextRunAt = nil
 	r.mu.Lock()
 	if err := r.syncEndpointLocked(&sc, nil); err != nil {
@@ -680,6 +692,8 @@ func (r *Runner) Update(sc protocol.Schedule) (protocol.Schedule, error) {
 		sc.Deferred = nil
 	}
 	sc.NextRunAt = nil
+	// Whoever changes the schedule has seen how it is.
+	sc.Trouble = nil
 	if err := r.syncEndpointLocked(&sc, &cur); err != nil {
 		r.mu.Unlock()
 		return sc, err
@@ -898,7 +912,8 @@ func (r *Runner) takeTrigger(scheduleID string) (*protocol.ScheduleRunTrigger, b
 	var changed *protocol.Schedule
 	if sc, found, err := r.load(scheduleID); err == nil && found && ev.Source == protocol.ScheduleTriggerWebhook && sc.Webhook != nil {
 		sc.Webhook.Dispatched++
-		if sc.Webhook.MaxRuns > 0 && sc.Webhook.Dispatched >= sc.Webhook.MaxRuns {
+		tripped := sc.Webhook.MaxRuns > 0 && sc.Webhook.Dispatched >= sc.Webhook.MaxRuns
+		if tripped {
 			sc.Paused = true
 			sc.Deferred = nil
 			if _, had := r.deferred[sc.ID]; had {
@@ -910,6 +925,9 @@ func (r *Runner) takeTrigger(scheduleID string) (*protocol.ScheduleRunTrigger, b
 			_ = r.store.ClearScheduleTriggers(sc.ID)
 		}
 		if saved, err := r.store.SaveSchedule(sc); err == nil {
+			if f := r.inflight[scheduleID]; f != nil {
+				f.counted, f.tripped = true, tripped
+			}
 			r.fillNextRunLocked(&saved)
 			changed = &saved
 		}
@@ -919,6 +937,35 @@ func (r *Runner) takeTrigger(scheduleID string) (*protocol.ScheduleRunTrigger, b
 		r.notify(*changed)
 	}
 	return &ev, true
+}
+
+// giveBack is for a run in flight that reached no session: its event goes back to the queue, behind those that arrived meanwhile, and what takeTrigger did for it is undone. A schedule that takes no events any more drops it.
+func (r *Runner) giveBack(scheduleID string, ev protocol.ScheduleRunTrigger) {
+	r.mu.Lock()
+	sc, ok, err := r.load(scheduleID)
+	var changed *protocol.Schedule
+	if f := r.inflight[scheduleID]; err == nil && ok && f != nil && f.counted && sc.Webhook != nil && sc.Webhook.Dispatched > 0 {
+		sc.Webhook.Dispatched--
+		resume := f.tripped && sc.Paused && !sc.Completed
+		if resume {
+			sc.Paused = false
+		}
+		f.counted, f.tripped = false, false
+		if saved, err := r.store.SaveSchedule(sc); err == nil {
+			if resume {
+				_ = r.registerLocked(saved)
+			}
+			r.fillNextRunLocked(&saved)
+			changed = &saved
+		}
+	}
+	if err != nil || ok && !sc.Paused && !sc.Completed {
+		_, _ = r.store.EnqueueScheduleTrigger(scheduleID, ev, maxQueuedTriggers+1)
+	}
+	r.mu.Unlock()
+	if changed != nil {
+		r.notify(*changed)
+	}
 }
 
 // fire is the cadence callback, also used for deferral retries, runs that waited for a slot and queued events: it skips paused/completed schedules and overlapping runs, completes schedules past their limits, defers runs whose session is busy and queues runs past the concurrency cap. A schedule with queued events runs the oldest one, whatever brought it due.
@@ -1157,7 +1204,7 @@ func (r *Runner) start(sc protocol.Schedule, manual, takeEvent bool) (protocol.S
 // unrecorded gives up a run that the database, on a full disk for example, does not take: nobody would know later that it ran, and it would run again. A scheduled one waits for the next look at the clock.
 func (r *Runner) unrecorded(scheduleID string, run protocol.ScheduleRun, err error) error {
 	if run.Trigger != nil {
-		_, _ = r.store.EnqueueScheduleTrigger(scheduleID, *run.Trigger, maxQueuedTriggers+1)
+		r.giveBack(scheduleID, *run.Trigger)
 	}
 	log.Printf("schedule %s: the run is not started, since it cannot be saved: %v", scheduleID, err)
 	r.mu.Lock()
@@ -1234,6 +1281,11 @@ func (r *Runner) gate(sc protocol.Schedule, run protocol.ScheduleRun, ops Worksp
 		reason = ops.RedactOutput(sc.WorkspaceID, reason)
 	}
 	run.Hook = &res
+	if _, ok, err := r.load(sc.ID); err == nil && !ok {
+		// Deleted while the gate ran; finish only gives the slot back.
+		r.finish(sc.ID, run, protocol.ScheduleRunSkipped, "", "", false)
+		return
+	}
 	switch res.Decision {
 	case protocol.ScheduleHookRun:
 		_ = r.store.ClearScheduleHookOutage(sc.ID)
@@ -1432,7 +1484,7 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 	case waitRes.Session.Status == protocol.SessionStatusError:
 		status, summary, errText = protocol.ScheduleRunFailed, "", waitRes.Session.LastError
 	case waitRes.Canceled:
-		status, summary, errText = protocol.ScheduleRunFailed, "", "the session was stopped before the run finished"
+		status, summary, errText = protocol.ScheduleRunFailed, "", runStopped
 	}
 	run.Met = status == protocol.ScheduleRunCompleted && conditionMet(sc.Until, summary)
 	switch {
@@ -1443,7 +1495,7 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 		if archived && run.WorkspaceID != "" && ops != nil {
 			_ = ops.ArchiveWorkspace(r.ctx, run.WorkspaceID)
 		}
-	case sc.ArchiveOnFinish && !sc.TargetsSession() && !waitRes.Canceled:
+	case sc.ArchiveOnFinish && !sc.TargetsSession() && sc.BotID == "" && !waitRes.Canceled:
 		_, _ = r.sessions.Archive(run.SessionID, true)
 		if run.WorkspaceID != "" && ops != nil {
 			_ = ops.ArchiveWorkspace(r.ctx, run.WorkspaceID)
@@ -1471,6 +1523,7 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 	r.reportRunActivity(run.ID, false)
 	r.runSessions.CompareAndDelete(run.SessionID, scheduleID)
 
+	shown, troubled := r.sessionShowsError(run), false
 	r.mu.Lock()
 	// Notify may have flagged the run while it was in flight; the lock keeps that flag from being overwritten.
 	if cur, ok, err := r.store.GetScheduleRun(run.ID); err == nil && ok && cur.Notified {
@@ -1489,6 +1542,13 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 	started := run.StartedAt
 	sc.LastRunAt = &started
 	sc.LastStatus = status
+	if t := troubleOf(sc, run, shown); t != nil {
+		// One notice is enough until the user has seen it, however often the schedule fails.
+		troubled = sc.Trouble == nil
+		sc.Trouble = t
+	} else if status == protocol.ScheduleRunCompleted {
+		sc.Trouble = nil
+	}
 	// Whatever its outcome, a settled run ends the deferral; a deferral left behind would be retried on every reconcile tick.
 	sc.Deferred = nil
 	if _, had := r.deferred[scheduleID]; had {
@@ -1517,8 +1577,12 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 		return run
 	}
 	r.fillNextRunLocked(&saved)
+	onTrouble := r.onTrouble
 	r.mu.Unlock()
 	r.notify(saved)
+	if troubled && onTrouble != nil {
+		onTrouble(saved)
+	}
 	r.releaseSlot()
 	// The next queued event, if any, starts now that the run's slot is free.
 	go r.drain(scheduleID)

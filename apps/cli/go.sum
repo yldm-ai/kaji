@@ -285,6 +285,8 @@ github.com/fsnotify/fsnotify v1.10.1 h1:b0/UzAf9yR5rhf3RPm9gf3ehBPpf0oZKIjtpKrx5
 github.com/fsnotify/fsnotify v1.10.1/go.mod h1:TLheqan6HD6GBK6PrDWyDPBaEV8LspOxvPSjC+bVfgo=
 github.com/fxamacker/cbor/v2 v2.9.4 h1:xwjVlxEMR3S605oUlgBjKLTTeGFciYPGYCtF/35LKGo=
 github.com/fxamacker/cbor/v2 v2.9.4/go.mod h1:vM4b+DJCtHn+zz7h3FFp/hDAI9WNWCsZj23V5ytsSxQ=
+github.com/gabriel-vasile/mimetype v1.4.17 h1:asIKbm1+9cHXIqSH3c0TgmSTXocBxqpOAuKk9smYJoU=
+github.com/gabriel-vasile/mimetype v1.4.17/go.mod h1:3oFFwxX8kTklZwzIl2aQEDZT0lKY8xH92ST88bAwba4=
 github.com/gaissmai/bart v0.29.0 h1:wO6HGE8g9YE0Wm0bCpYxwRzfQ4+fbJKOhL64e5ACGCI=
 github.com/gaissmai/bart v0.29.0/go.mod h1:GREWQfTLRWz/c5FTOsIw+KkscuFkIV5t8Rp7Nd1Td5c=
 github.com/gdamore/encoding v1.0.1 h1:YzKZckdBL6jVt2Gc+5p82qhrGiqMdG/eNs6Wy0u3Uhw=
@@ -510,8 +512,8 @@ github.com/ncruces/go-strftime v1.1.0/go.mod h1:yVaq7iwCN09vHRrKBrrflXT0M9tTMG2K
 github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646 h1:zYyBkD/k9seD2A7fsi6Oo2LfFZAehjjQMERAvZLEDnQ=
 github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646/go.mod h1:jpp1/29i3P1S/RLdc7JQKbRpFeM1dOBd8T9ki5s+AY8=
 github.com/niemeyer/pretty v0.0.0-20200227124842-a10e7caefd8e/go.mod h1:zD1mROLANZcx1PVRCS0qkT7pwLkGfwJo4zjcN/Tysno=
-github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226232224-06aaa171e966 h1:8DPBFGHP+TNr6FghQJLx+95+OCB8QXF6So6eqZodc1c=
-github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226232224-06aaa171e966/go.mod h1:fO9Hctbnex4V7bXeKrV0r/VJHnMIovZFUjVlINpok6c=
+github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261227091132-92011e41aa5b h1:PQjnOUrDjpVdEEFaKJfwejzTnnGgxpi9gIDojH9GDhc=
+github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261227091132-92011e41aa5b/go.mod h1:fO9Hctbnex4V7bXeKrV0r/VJHnMIovZFUjVlINpok6c=
 github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227092957-53cea4b73095 h1:BaaK9HS5RcJThsVY0QnJg4DmQ/+B1rvpJb9NvYG4Y5M=
 github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227092957-53cea4b73095/go.mod h1:IgUWxi87zi+OC8j4ReUpA/bKaET9eUV7qmdSbwrlwcw=
 github.com/nsgo-dev/nsgo-deployer v0.2.0 h1:yG4rXwHcMp9b/Gjdoo4MNCF5iW2R+lXMVtxf8aK38/Y=

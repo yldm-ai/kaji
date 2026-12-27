@@ -53,6 +53,8 @@ server:
   command: ["node", "server.mjs"]
 chat:
   service: QQ
+  fileTypes: ["image/*", "application/pdf"]   # optional: what can be sent there, all by default
+  maxFileSize: 10485760                       # optional, in bytes; Kaji sends at most 20 MB
 ```
 
 The process speaks one JSON object per line on stdin and stdout. After it sent `ready`, it brings a message with:
@@ -62,13 +64,15 @@ The process speaks one JSON object per line on stdin and stdout. After it sent `
 ```
 
 - `chat.id` and `id` are required, must stay the same for the same chat and message, and hold no spaces. In a group, bring only what is meant for the bot, such as a mention.
-- `files` are read from `KAJI_PLUGIN_DATA_DIR` only, shortly after the message. Remove them after an hour or so. Set `voice` for a voice message, and `text` for what the service understood of it.
+- Leave the files of the service where they are and name each with a `ref` of your own, such as `{"ref": "file-123", "name": "photo.jpg", "mimeType": "image/jpeg", "size": 48213}`. Kaji asks for it with `chat.fetch_file` only when the message is going to be answered, so nothing is fetched for a chat that is not allowed. A file that is there already can have a `path` instead.
+- Files are read from `KAJI_PLUGIN_DATA_DIR` only, right after your answer or the message. Remove them after an hour or so. Set `voice` for a voice message, and `text` for what the service understood of it. Pictures, videos and other files need no mark.
 - Kaji answers `chat.message.result` or `chat.message.error`. It does not say whether the chat may ask. A person allows each chat in the settings of the bot, by its ID.
 
 Kaji sends these, and each but `chat.typing` needs a `result` or an `error` with its `requestId`:
 
 - `chat.send` with `chatId`, `threadId`, `replyTo` and `text` of any length. Split it as the service needs.
-- `chat.send_file` with `path`, `name` and `mimeType` instead of `text`. The file is gone after the answer.
+- `chat.send_file` with `path`, `name`, `mimeType` and `size` instead of `text`. The file is gone after the answer.
+- `chat.fetch_file` with `chatId`, `threadId`, `messageId` and the `ref` of a file. Save the file and answer `{"type": "result", "requestId": "…", "output": {"path": "in/photo.jpg"}}`, within two minutes.
 - `chat.typing`, every few seconds while an answer is being written.
 
 Connect a bot with `kaji bots connector add <bot> plugin --plugin <plugin ID>`. `kaji bots connector list <bot>` shows the chats that wrote and are not allowed yet.

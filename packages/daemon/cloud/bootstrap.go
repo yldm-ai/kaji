@@ -87,7 +87,33 @@ func hasRepo(repos, repo string) bool {
 }
 
 func noAccess(repo string, err error) string {
-	return "The node cannot push to " + repo + ": " + err.Error() + "."
+	return cannotPush(repo) + strings.Join(strings.Fields(err.Error()), " ") + "."
+}
+
+func cannotPush(repo string) string { return "The node cannot push to " + repo + ": " }
+
+// accessNote returns what rec says about having no access to repo, or "".
+func accessNote(rec store.CloudNodeRecord, repo string) string {
+	for note := range strings.Lines(rec.NoAccess) {
+		if strings.HasPrefix(note, cannotPush(repo)) {
+			return strings.TrimSpace(note)
+		}
+	}
+	return ""
+}
+
+// setAccessNote replaces what rec says about having no access to repo; "" when it has access.
+func setAccessNote(rec *store.CloudNodeRecord, repo, note string) {
+	var notes []string
+	for old := range strings.Lines(rec.NoAccess) {
+		if !strings.HasPrefix(old, cannotPush(repo)) {
+			notes = append(notes, strings.TrimSpace(old))
+		}
+	}
+	if note != "" {
+		notes = append(notes, note)
+	}
+	rec.NoAccess = strings.Join(notes, "\n")
 }
 
 // openRepos gives a node access to those of repos that are on GitHub, and says which it has none to. They may still be public.
@@ -101,8 +127,13 @@ func (m *Manager) openRepos(ctx context.Context, n *node, target sshtunnel.Targe
 			continue
 		}
 		m.detail(n, "Getting access to "+repo)
+		note := ""
 		if err := m.openRepo(ctx, n, target, address); err != nil {
-			notes = append(notes, noAccess(repo, err))
+			note = noAccess(repo, err)
+			notes = append(notes, note)
+		}
+		if err := m.change(n, func(rec *store.CloudNodeRecord) { setAccessNote(rec, repo, note) }); err != nil {
+			m.o.Logger.Warn("cloud node access not saved", "node", m.record(n).Node.ID, "repo", repo, "error", err)
 		}
 	}
 	return notes
@@ -255,7 +286,7 @@ func (m *Manager) Prepare(ctx context.Context, host, repo string, say func(strin
 		return err
 	}
 	name := gitHubRepo(repo)
-	open := m.o.Pool().GitHub == protocol.CloudGitHubDeployKey && m.o.DeployKeys != nil && name != "" && !hasRepo(rec.DeployRepos, name)
+	open := m.o.Pool().GitHub == protocol.CloudGitHubDeployKey && m.o.DeployKeys != nil && name != "" && (!hasRepo(rec.DeployRepos, name) || accessNote(rec, name) != "")
 	if layer == "" && !open {
 		return nil
 	}
@@ -275,12 +306,20 @@ func (m *Manager) Prepare(ctx context.Context, host, repo string, say func(strin
 	if open {
 		say("Getting access to " + name)
 		// The repository may be public, so a clone can still work.
+		note := ""
 		if err := m.openRepo(ctx, n, target, repo); err != nil {
 			m.o.Logger.Warn("cloud node without access to a repository", "node", rec.Node.ID, "repo", name, "error", err)
-			return m.change(n, func(rec *store.CloudNodeRecord) {
-				rec.Node.Missing = strings.TrimSpace(rec.Node.Missing + " " + noAccess(name, err))
-			})
+			note = noAccess(name, err)
 		}
+		return m.change(n, func(rec *store.CloudNodeRecord) {
+			missing := rec.Node.Missing
+			if old := accessNote(*rec, name); old != "" {
+				before, after, _ := strings.Cut(missing, old)
+				missing = strings.TrimSpace(before) + " " + strings.TrimSpace(after)
+			}
+			rec.Node.Missing = strings.TrimSpace(strings.TrimSpace(missing) + " " + note)
+			setAccessNote(rec, name, note)
+		})
 	}
 	return nil
 }

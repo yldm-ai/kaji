@@ -170,7 +170,7 @@ func searchSettings(app *nsgotest.App) func(query, id string) bool {
 
 // A phone has no terminal settings, no daemon of its own, no login and no keys to record, and its Return key only starts a new line, so its search leads to none of them. A narrow window on a computer has them all.
 func TestPhoneSearchLeavesOutTheComputersOwnSettings(t *testing.T) {
-	queries := map[string]string{"terminal.font-size": "terminal", state.SettingsShortcuts: "shortcut", "daemon.service": "login", "daemon.quit-guard": "quit", "daemon.cli": "command line", "general.enter-to-send": "newline", "general.launch-at-login": "startup"}
+	queries := map[string]string{"terminal.font-size": "terminal", state.SettingsShortcuts: "shortcut", "daemon.service": "login", "daemon.quit-guard": "quit", "daemon.cli": "command line", "general.enter-to-send": "newline", "general.launch-at-login": "startup", "general.start-hidden": "tray"}
 	app, _ := startHosts(t, nil, MoreScreen)
 	onPhone := searchSettings(app)
 	for id, query := range queries {
@@ -224,7 +224,7 @@ func TestPhoneSearchInJapanese(t *testing.T) {
 func TestPhoneSearchFindsOnlyWhatItsPagesShow(t *testing.T) {
 	// These rows wait for a connected computer, or for a choice or data that brings them up.
 	waits := func(id string) bool {
-		return strings.HasPrefix(id, "access.") || strings.HasPrefix(id, "tunnels.") || strings.HasPrefix(id, "daemon.placement") || slices.Contains([]string{"daemon.cluster", "appearance.plugin-theme", "notifications.volume", "metadata.model", "backup-models.add", "general.failed-checks", "cleanup.inactive-action", "about.licenses", "daemon.proxy", "daemon.storage", "skills.repository", "worktrees.folder", "worktrees.branch-prefix", "worktrees.base", "worktrees.push", "prompts.quick-replies", "metadata.suggest-replies", "hosts.addresses", "general.computer-use-asks"}, id)
+		return strings.HasPrefix(id, "access.") || strings.HasPrefix(id, "tunnels.") || strings.HasPrefix(id, "daemon.placement") || slices.Contains([]string{"daemon.cluster", "appearance.plugin-theme", "notifications.volume", "metadata.model", "backup-models.add", "general.failed-checks", "general.archive-finished", "cleanup.inactive-action", "about.licenses", "daemon.proxy", "daemon.storage", "skills.repository", "worktrees.folder", "worktrees.branch-prefix", "worktrees.base", "worktrees.push", "prompts.quick-replies", "metadata.suggest-replies", "hosts.addresses", "general.computer-use-asks"}, id)
 	}
 	more, _ := startHosts(t, nil, MoreScreen)
 	finds := searchSettings(more)

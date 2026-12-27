@@ -62,6 +62,8 @@ type phoneThread struct {
 	// steps is the turn whose steps the sheet lists, and beside whether the sheet of what goes on beside the turn is open.
 	steps             *core.Signal[int64]
 	stepsOpen, asides *core.Signal[bool]
+	// endingSwarm is the swarm that the question about its end is on, "" for none.
+	endingSwarm *core.Signal[string]
 	// request is what the workspace asks, and requestBox where it stands in the transcript. offset and height are the transcript's.
 	request        *core.Ref
 	requestBox     *core.Signal[core.Bounds]
@@ -80,7 +82,7 @@ func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
 		colors:              phone.ColorsOf(cx),
 		held:                core.NewSignal(cx, int64(0)),
 		menu:                newThreadSheet(cx), selecting: newThreadSheet(cx), rewinding: newThreadSheet(cx), forking: newThreadSheet(cx), ruling: newThreadSheet(cx), details: newThreadSheet(cx),
-		steps: core.NewSignal(cx, int64(0)), stepsOpen: core.NewSignal(cx, false), asides: core.NewSignal(cx, false), owned: core.NewSignal(cx, false),
+		steps: core.NewSignal(cx, int64(0)), stepsOpen: core.NewSignal(cx, false), asides: core.NewSignal(cx, false), endingSwarm: core.NewSignal(cx, ""), owned: core.NewSignal(cx, false),
 		request: &core.Ref{}, requestBox: core.NewSignal(cx, core.Bounds{}), offset: core.NewSignal(cx, core.Points(0)), height: core.NewSignal(cx, core.Points(0)),
 		answered: core.NewSignalFunc(cx, state.HeldAnswer{}, nil),
 	}
@@ -137,6 +139,7 @@ func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
 			}
 			t.stepsOpen.Set(false)
 			t.asides.Set(false)
+			t.endingSwarm.Set("")
 			t.owned.Set(false)
 			t.composer.steer.Set(false)
 			t.answered.Set(state.HeldAnswer{})
@@ -301,7 +304,7 @@ func (n phoneNotice) Render(cx *core.Scope) core.Node {
 	return core.View{TestID: n.TestID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Margin: core.Edges{Left: phone.DeckInset, Right: phone.DeckInset, Bottom: 4}, Padding: core.Edges{Left: 14, Right: 6}, FlexShrink: core.NoShrink}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: theme.Filled(colors.Surface2), Children: kids}
 }
 
-// phoneNotices are the bars over the conversation, the most pressing first: those of the status bar, a review of the session's work, the session a sub-agent works for, and the other worktree a session works in.
+// phoneNotices are the bars over the conversation, the most pressing first: those of the status bar, a review of the session's work, the session a sub-agent works for, the other worktree a session works in, and that it is archived.
 func phoneNotices(cx *core.Scope, app *state.AppState) core.Node {
 	notices := core.NewMemoFunc(cx, func() []workspace.WorkspaceNotice {
 		ws := app.SelectedWorkspace()
@@ -318,6 +321,7 @@ func phoneNotices(cx *core.Scope, app *state.AppState) core.Node {
 		phoneReviewNotice(cx, app),
 		phoneParentNotice(cx, app),
 		phoneFolderNotice(cx, app),
+		phoneArchivedNotice(cx, app),
 	}
 }
 

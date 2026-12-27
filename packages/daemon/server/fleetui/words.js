@@ -2,6 +2,13 @@
 export const words = {
   en: {
     panel: {
+      review: "Alert review", observed: "At observation",
+      thenLimit: "Limit", prior: "Previous 5 min",
+      gone: "Host no longer listed", earlier: "Earlier change",
+      later: "Later change", noSamples: "No samples",
+      updates: "Updates", testFailures: "Failed tests", markSeen: "Mark shown as seen",
+      noLongerLate: "No longer overdue", answered: "No answer needed", newChanges: "New changes",
+      missingHost: "Host unavailable",
       nearest: "Closest to each limit",
       events: "Since opening", detected: "Detected",
       changed: "Changed", cleared: "Recovered",
@@ -72,6 +79,13 @@ export const words = {
   },
   zh: {
     panel: {
+      review: "告警回看", observed: "记录时",
+      thenLimit: "当时上限", prior: "此前 5 分钟",
+      gone: "主机已移出列表", earlier: "上一次变化",
+      later: "下一次变化", noSamples: "无采样记录",
+      updates: "只看变化", testFailures: "测试失败", markSeen: "将当前结果标为已读",
+      noLongerLate: "已解除逾期", answered: "无需答复", newChanges: "有新变化",
+      missingHost: "主机不可用",
       nearest: "各项最接近上限的主机",
       events: "本次记录", detected: "发现告警",
       changed: "告警变化", cleared: "已恢复",
@@ -142,6 +156,13 @@ export const words = {
   },
   ja: {
     panel: {
+      review: "アラートの詳細", observed: "記録時",
+      thenLimit: "当時の上限", prior: "直前の5分間",
+      gone: "ホストが一覧にありません", earlier: "前の変化",
+      later: "次の変化", noSamples: "記録なし",
+      updates: "更新あり", testFailures: "失敗したテスト", markSeen: "表示中の項目を既読にする",
+      noLongerLate: "期限超過を解消", answered: "回答不要", newChanges: "新しい変化",
+      missingHost: "ホストが見つかりません",
       nearest: "上限に最も近いホスト",
       events: "表示中の履歴", detected: "検出",
       changed: "変化", cleared: "復旧",

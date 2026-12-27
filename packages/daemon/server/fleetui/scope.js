@@ -9,7 +9,7 @@ export function hostLink(page, id) {
 export function createScope(onChange) {
   const select = el("select");
   const picker = el("label", "host-picker", icon("server").el, select, icon("chevron").el);
-  let selected = new URLSearchParams(location.hash.slice(1)).get("host");
+  let selected = new URLSearchParams(location.hash.slice(1)).get("host") || null;
   function set(key) {
     selected = key;
     history.replaceState(null, "", hostLink(location.pathname + location.search, key));
@@ -22,10 +22,13 @@ export function createScope(onChange) {
     el: picker,
     clear() { set(null); },
     update(hosts, t) {
-      if (!hosts.some(h => h.key === selected)) selected = null;
-      picker.hidden = !hosts.length;
+      // A link to one server must never silently show another server's work.
+      // Keep its ID through temporary gaps and resume when it reappears.
+      const missing = selected !== null && !hosts.some(h => h.key === selected);
+      picker.hidden = !hosts.length && !missing;
       put(select, "aria-label", t.hosts);
       const options = [{ key: "", name: t.allHosts }, ...hosts];
+      if (missing) options.push({ key: selected, name: t.panel.missingHost });
       while (select.options.length > options.length) select.remove(select.options.length - 1);
       options.forEach(({ key, name }, i) => {
         if (!select.options[i]) select.add(new Option());

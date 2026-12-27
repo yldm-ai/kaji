@@ -297,7 +297,7 @@ func RunCheck(ctx context.Context, command, cwd string, env map[string]string, t
 	err := cmd.Run()
 	var exitErr *exec.ExitError
 	switch {
-	case err == nil:
+	case err == nil, errors.Is(err, exec.ErrWaitDelay):
 		return 0, out.String()
 	case errors.Is(runCtx.Err(), context.DeadlineExceeded):
 		return -1, strings.TrimSpace(out.String() + fmt.Sprintf("\nstopped after %s", timeout))

@@ -206,3 +206,30 @@ func TestClosingDaemonTurnsClientsAway(t *testing.T) {
 	go d.serveTransport(ctx, conn, connMeta{transport: protocol.SessionTransportLocal})
 	waitClosed(t, conn.closed, "a closed daemon serves a new client")
 }
+
+// The permissions of a device may change while it opens a network tunnel.
+func TestNetTunnelOpensWithTheCurrentPermissions(t *testing.T) {
+	d := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	c := newIdleClient("tunnel")
+	owner := netTunnelOwner(c)
+	hello, err := json.Marshal(protocol.TunnelHelloPayload{Ticket: d.conn.net.IssueTicket(owner).Ticket})
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan struct{})
+	d.mu.Lock()
+	go func() {
+		defer close(served)
+		d.attachNetTunnel(t.Context(), c, protocol.Envelope{Payload: hello})
+	}()
+	time.Sleep(100 * time.Millisecond)
+	d.conn.net.RevokeOwner(owner)
+	d.mu.Unlock()
+	select {
+	case <-served:
+	case <-time.After(5 * time.Second):
+		t.Errorf("%d tunnels go on", d.conn.net.ActiveSessions())
+		_ = c.transport.Close(websocket.StatusNormalClosure, "")
+		<-served
+	}
+}

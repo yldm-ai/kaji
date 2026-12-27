@@ -221,6 +221,8 @@ type Daemon struct {
 	awakeTerminals sync.Mutex
 	// gate tracks the work that blocks a restart and the prepare_restart hold (see update_gate.go).
 	gate updateGate
+	// openRuns tells a run that begins to wait for an approval from one that waited already.
+	openRuns openWorkflowRuns
 
 	browserMu      sync.Mutex
 	browserWaiters map[string]chan protocol.BrowserCommandResult
@@ -537,6 +539,7 @@ func Start(opts Options) (*Daemon, error) {
 		d.keepAwakeWorkflowRun(run)
 		d.trackWorkflowRun(run)
 		d.broadcastSessionEvent(protocol.MsgWorkflowUpdateEvent, run)
+		d.noteWorkflowRun(run)
 	})
 	d.tidyProjectRemotes()
 	d.terminals = terminal.NewManager(func(info protocol.TerminalInfo) {
@@ -570,6 +573,7 @@ func Start(opts Options) (*Daemon, error) {
 		return nil, err
 	}
 	d.schedules = sched
+	sched.SetTroubleListener(d.noteScheduleTrouble)
 	sched.SetWorkspaceOps(scheduleWorkspaceOps{d: d})
 	sched.SetNotifyAvailable(d.scheduleNotifyAvailable)
 	sched.SetLimits(func() protocol.SchedulesConfig { return cfgMgr.Config().Schedules })
@@ -656,6 +660,9 @@ func Start(opts Options) (*Daemon, error) {
 			_ = d.store.DeleteCanvas(sessionID)
 			d.retireSessionPush(protocol.SessionSnapshot{ID: sessionID})
 			d.broadcastSessionEvent(protocol.MsgSessionDeletedEvent, map[string]string{"sessionId": sessionID})
+		},
+		OnSwarm: func(protocol.SwarmEvent, *protocol.TurnLimit) {
+			d.broadcastSessionEvent(protocol.MsgSwarmsChangedEvent, struct{}{})
 		},
 	})
 	d.watchAgentWorkers()
@@ -1261,6 +1268,8 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 					continue
 				}
 			}
+			// Read before they are checked, so that serveRequest notices every later change.
+			admitted := client.permissions()
 			if d.rejectInbound(client, sm) {
 				continue
 			}
@@ -1279,7 +1288,7 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 				d.enqueueRouteFrame(client, sm)
 				continue
 			}
-			go d.handleSessionRPC(ctx, client, sm)
+			go d.serveRequest(ctx, client, sm, admitted)
 		}
 	}
 }
@@ -1469,6 +1478,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Proxy:                    true,
 			ProxyTest:                true,
 			WorktreeFolder:           true,
+			ArchiveFinished:          true,
 			GitDefaults:              true,
 			CloudNodes:               true,
 			ControlCenter:            true,
@@ -1511,6 +1521,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			TranslateReplies:         true,
 			SuggestReplies:           true,
 			SwarmStatus:              true,
+			SwarmEnd:                 true,
 			McpDirectory:             true,
 			Addresses:                true,
 			FleetSync:                d.sharesHosts(),
@@ -2631,8 +2642,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		servers, _ := d.store.ListMcpServers(protocol.SecretScopeProject, req.ProjectID)
-		err := d.store.DeleteProject(req.ProjectID)
+		schedules, err := d.projectSchedules(req.ProjectID)
 		if err == nil {
+			err = d.store.DeleteProject(req.ProjectID)
+		}
+		if err == nil {
+			err = d.pauseSchedules(schedules)
 			for _, srv := range servers {
 				err = errors.Join(err, d.endMcpSignIn(ctx, srv))
 			}

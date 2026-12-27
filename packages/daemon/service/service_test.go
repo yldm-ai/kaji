@@ -96,7 +96,13 @@ func TestRenderUnitEdgeCases(t *testing.T) {
 		t.Fatalf("unexpected ExecStart:\n%s", got)
 	}
 	spec.PathEnv = `/usr/bin:/my dir/$HOME/100%`
+	spec.LogPath = "/home/user/100%h/my logs/daemon.log"
 	got = RenderUnit(spec)
+	for _, line := range []string{"StandardOutput=append:/home/user/100%%h/my logs/daemon.log", "StandardError=append:/home/user/100%%h/my logs/daemon.log"} {
+		if !containsLine(got, line) {
+			t.Errorf("no line %q in\n%s", line, got)
+		}
+	}
 	if !containsLine(got, `Environment="PATH=/usr/bin:/my dir/$HOME/100%%"`) {
 		t.Fatalf("special PathEnv quoting mismatch:\n%s", got)
 	}

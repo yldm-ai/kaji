@@ -70,6 +70,25 @@ func TestSendWaitsForThePhotoBeingUploaded(t *testing.T) {
 	}
 }
 
+// A message for later waits for its file as one sent now does.
+func TestSendLaterWaitsForItsUpload(t *testing.T) {
+	s, d, q := newPromptTestState(t)
+	s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Cwd: "/work"}})
+	toasts := countToasts(s)
+	s.AttachBytes("photo.png", "image/png", []byte("png"))
+	s.ComposerDraft.Set("fix this layout")
+	s.SendLater("se-1", time.Now().Add(time.Hour))
+	d.sentNothing(t)
+	if got := s.ComposerDraft.GetUntracked(); got != "fix this layout" {
+		t.Fatalf("the draft became %q", got)
+	}
+	if toasts() != 1 {
+		t.Fatal("nothing says what the message waits for")
+	}
+	d.upload(t, "")
+	q.drainUntil(t, "the photo", func() bool { return len(s.PendingAttachments.GetUntracked()) == 1 })
+}
+
 func TestSplitSendWaitsForItsUpload(t *testing.T) {
 	s, d, q := newPromptTestState(t)
 	s.Sessions.Set([]protocol.SessionSnapshot{{ID: "se-1", WorkspaceID: "ws-1"}, {ID: "se-2", WorkspaceID: "ws-1", Cwd: "/work"}})

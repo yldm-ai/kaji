@@ -43,7 +43,7 @@ func TestACPThinkingLevelFollowsTheModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("CALLS", calls)
-	p := NewACPProvider(ACPProviderSpec{ID: "levels", Label: "Levels", Command: bin}, protocol.ProviderUserConf{})
+	p := NewACPProvider(ACPProviderSpec{ID: "levels", Label: "Levels", Command: bin, Args: []string{"acp"}}, protocol.ProviderUserConf{})
 	var last *protocol.SessionPersistenceHandle
 	for _, step := range []struct {
 		model, level, calls string

@@ -98,17 +98,21 @@ func TestDailyCapHolds(t *testing.T) {
 		if got := events(); got != "approved, created, ready" {
 			t.Errorf("events = %s", got)
 		}
-		if w.alerts != 1 {
-			t.Fatalf("%d alerts", w.alerts)
-		}
+		w.set(func() {
+			if w.alerts != 1 {
+				t.Fatalf("%d alerts", w.alerts)
+			}
+		})
 		pass(3 * time.Hour)
 		onlyNode(t, m, protocol.CloudNodePaused)
 		if got := events(); got != "paused" {
 			t.Errorf("events of the stop = %s", got)
 		}
-		if !w.stopped[n.ID] || w.destroys != 0 {
-			t.Fatalf("stopped = %v, destroys = %d", w.stopped, w.destroys)
-		}
+		w.set(func() {
+			if !w.stopped[n.ID] || w.destroys != 0 {
+				t.Fatalf("stopped = %v, destroys = %d", w.stopped, w.destroys)
+			}
+		})
 		if m.Placeable(n.HostID) {
 			t.Error("placement may choose a stopped node")
 		}
@@ -119,15 +123,18 @@ func TestDailyCapHolds(t *testing.T) {
 		if b := providerOf(t, m, "aws").Budget; b.SpentUSD > 1 || b.SpentUSD < 0.8 {
 			t.Fatalf("spent %v of 1", b.SpentUSD)
 		}
-		scripts := len(w.scripts)
+		var scripts int
+		w.set(func() { scripts = len(w.scripts) })
 		pass(2 * time.Hour)
 		onlyNode(t, m, protocol.CloudNodeReady)
 		if got := events(); got != "ready" {
 			t.Errorf("events of the next day = %s", got)
 		}
-		if len(w.stopped) != 0 || len(w.scripts) != scripts+2 || !strings.Contains(w.scripts[scripts+1], "KAJI_TOKEN") {
-			t.Fatalf("stopped = %v, %d scripts more, want the wait for the start and a token for the new address", w.stopped, len(w.scripts)-scripts)
-		}
+		w.set(func() {
+			if len(w.stopped) != 0 || len(w.scripts) != scripts+2 || !strings.Contains(w.scripts[scripts+1], "KAJI_TOKEN") {
+				t.Fatalf("stopped = %v, %d scripts more, want the wait for the start and a token for the new address", w.stopped, len(w.scripts)-scripts)
+			}
+		})
 		// Without work it is destroyed instead.
 		w.set(func() { w.activity = protocol.CloudActivity{}; w.quiet = 0 })
 		w.limit("aws", 0.1)

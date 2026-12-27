@@ -1,4 +1,4 @@
-import { breakdown, controlModel, groups, segments, watchlist } from "./control-model.js";
+import { breakdown, controlModel, groups, segments, watchChanges, watchlist } from "./control-model.js";
 import { createSearch, createNotice, picker } from "./controls.js";
 import { el, icon, button, say, put, keyed } from "./dom.js";
 import { stored } from "./storage.js";
@@ -35,23 +35,28 @@ function createDistribution(onSelect) {
   };
 }
 
-function createRow(select) {
+function createRow(select, togglePin) {
   let current;
   const title = el("b"), info = el("span", "work-info"), alert = el("strong"), state = el("span", "badge");
-  const mark = icon("chat"), pinned = icon("pin").el, progress = el("span", "row-progress");
+  const mark = icon("chat"), change = el("span", "work-change"), progress = el("span", "row-progress");
   const action = button("work-action", () => select(current), mark.el,
-    el("span", "work-copy", title, info, alert, progress), pinned, state);
-  pinned.classList.add("pinned");
-  const root = el("li", "work-row", action);
+    el("span", "work-copy", title, info, alert, change, progress), state);
+  const pin = button("row-pin", () => togglePin(current.key), icon("pin").el);
+  const root = el("li", "work-row", action, pin);
   return {
     el: root,
-    update(row, selected, pins, t, mixed) {
+    update(row, selected, pins, t, mixed, changes) {
       current = row;
       const tone = row.old ? "old" : row.state;
       put(root, "data-tone", tone);
       root.classList.toggle("escalated", !row.old && (row.stuck || row.late || row.overdueTask));
       put(action, "aria-pressed", String(row.key === selected));
-      pinned.toggleAttribute("hidden", !pins.has(row.key));
+      const pinned = pins.has(row.key);
+      put(pin, "aria-pressed", String(pinned));
+      put(pin, "title", pinned ? t.panel.unpin : t.panel.pin);
+      put(pin, "aria-label", pin.title + " · " + row.title);
+      say(change, changes.get(row.key) || "");
+      change.hidden = !change.textContent;
       mark.show(({ failed: "failed", running: "pulse", needs_input: "chat", done: "done", archived: "ledger", closed: "done" })[tone] || "clock");
       say(title, row.title);
       const kind = row.kind === "sessions" ? t.sessions : t.work[row.kind];
@@ -64,13 +69,13 @@ function createRow(select) {
   };
 }
 
-function createGroup(select) {
+function createGroup(select, togglePin) {
   const rows = new Map(), list = el("ul");
   return {
     el: list,
-    update(items, selected, pins, t, mixed) {
+    update(items, selected, pins, t, mixed, changes) {
       list.hidden = !items.length;
-      keyed(list, rows, items, () => createRow(select), (part, row) => part.update(row, selected, pins, t, mixed));
+      keyed(list, rows, items, () => createRow(select, togglePin), (part, row) => part.update(row, selected, pins, t, mixed, changes));
     },
   };
 }
@@ -84,11 +89,14 @@ export function createControl() {
     if (Array.isArray(saved)) for (const key of saved) if (typeof key === "string") pins.add(key);
   } catch { /* ignore malformed tab preferences */ }
   const scope = createScope(() => { selected = null; draw(); });
-  const inspector = createInspector(navigate, key => {
+  const tracking = watchChanges();
+  let onlyChanges = false, changedRows = [];
+  function togglePin(key) {
     if (pins.has(key)) pins.delete(key); else pins.add(key);
     stored.set("sessionStorage", pinKey, JSON.stringify([...pins]));
     draw();
-  });
+  }
+  const inspector = createInspector(navigate, togglePin);
   const overview = createOverview(true, shortcut), off = el("h2"), enable = el("p");
   const command = el("code", "", "kaji daemon config set control_center.enabled true");
   const notice = el("section", "unavailable", icon("panels").el, off, enable, command);
@@ -103,6 +111,7 @@ export function createControl() {
       if (tab !== key) {
         selected = null;
         filter = filterFor(key);
+        onlyChanges = false;
         tab = key;
       }
       draw();
@@ -119,7 +128,7 @@ export function createControl() {
   const order = picker("sort", ["priority", "sortRecent"], value => { sort = value; draw(); });
   const nav = el("div", "ui-chips", ...tabs.map(tab => tab.item));
   const toolbar = el("div", "ui-toolbar", nav, search.el, states.el, order.el);
-  const urgent = createGroup(open), current = createGroup(open), past = createGroup(open);
+  const urgent = createGroup(open, togglePin), current = createGroup(open, togglePin), past = createGroup(open, togglePin);
   const priority = el("h2", "priority"), others = el("h2"), finished = el("summary");
   const history = el("details", "history", finished, past.el);
   history.addEventListener("toggle", () => {
@@ -127,7 +136,10 @@ export function createControl() {
     draw();
   });
   const empty = createNotice("ui-empty", () => { scope.clear(); reset(); draw(); search.focus(); });
-  const list = el("section", "work-list", priority, urgent.el, others, current.el, history, empty.el);
+  const updated = button("changed-only", () => { onlyChanges = !onlyChanges; draw(); }, icon("pulse").el, el("span"));
+  const seen = button("mark-seen", () => { tracking.mark(changedRows); onlyChanges = false; draw(); }, icon("done").el, el("span"));
+  const changesBar = el("div", "changes-bar", updated, seen);
+  const list = el("section", "work-list", changesBar, priority, urgent.el, others, current.el, history, empty.el);
   const distribution = createDistribution(key => {
     const active = tab === "sessions" && filter === key;
     reset();
@@ -143,6 +155,7 @@ export function createControl() {
   const root = el("div", "dashboard control", notice, overview.el, overviewRow, toolbar, board, inspector.dialog);
 
   function reset() {
+    onlyChanges = false;
     selected = null;
     query = "";
     filter = "all";
@@ -180,7 +193,7 @@ export function createControl() {
     if (stamp !== hostStamp) {
       hostStamp = stamp;
       const { online, slots, hosts: total } = model.summary;
-      say(capacity, host === null ? [t.hostsOnline + " " + online + "/" + total, t.freeNow + " " + slots].join(" · ") : scoped[0].name + " · " + scoped[0].capacity);
+      say(capacity, host === null ? [t.hostsOnline + " " + online + "/" + total, t.freeNow + " " + slots].join(" · ") : scoped.length ? scoped[0].name + " · " + scoped[0].capacity : "");
       resources.replaceChildren(...scoped.map(h => hostSummary(h, t)));
     }
     search.update(t.find);
@@ -191,14 +204,27 @@ export function createControl() {
     order.update(t.sort, p, sort);
     let rows;
     const watch = watchlist(model, pins);
+    const changes = tracking.compare(watch, pins, t);
     for (const { key, label, count, item } of tabs) {
       put(item, "aria-pressed", String(tab === key));
       say(label, key === "sessions" ? t.sessions : key === "watch" ? p.watch : w[key]);
       put(item, "title", label.textContent);
       const mode = filterFor(key);
       const found = groups(key === "watch" ? watch : model[key], host, query, mode, sort === "sortRecent", pins);
+      if (key === "watch") {
+        const changed = row => changes.has(row.key);
+        changedRows = Object.values(found).flat().filter(changed);
+        const n = changedRows.length;
+        item.classList.toggle("unread", n > 0);
+        if (!n) onlyChanges = false;
+        changesBar.hidden = tab !== key || !n;
+        put(updated, "aria-pressed", String(onlyChanges));
+        say(updated.lastChild, p.updates + " " + n);
+        say(seen.lastChild, p.markSeen);
+        if (onlyChanges) for (const group of Object.keys(found)) found[group] = found[group].filter(changed);
+      }
       say(count, String(found.urgent.length + found.current.length + found.past.length));
-      if (key === "watch") put(item, "aria-label", p.watch + " · " + count.textContent);
+      if (key === "watch") put(item, "aria-label", [p.watch, count.textContent, changedRows.length && p.newChanges].filter(Boolean).join(" · "));
       if (tab === key) rows = found;
     }
     priority.hidden = !rows.urgent.length;
@@ -213,13 +239,13 @@ export function createControl() {
     if (selected && row?.key !== selected && !inspector.dialog.open) inspector.dock.scrollTop = 0;
     if (selected && row?.key !== selected) inspector.dialog.close();
     selected = row?.key ?? null;
-    urgent.update(rows.urgent, selected, pins, t, tab === "watch");
-    current.update(rows.current, selected, pins, t, tab === "watch");
-    past.update(rows.past, selected, pins, t);
+    urgent.update(rows.urgent, selected, pins, t, tab === "watch", changes);
+    current.update(rows.current, selected, pins, t, tab === "watch", changes);
+    past.update(rows.past, selected, pins, t, tab === "watch", changes);
     inspector.update(row, row ? model : { hosts: scoped }, t, pins);
     empty.el.hidden = !!(rows.urgent.length || rows.current.length || rows.past.length);
     const filtered = host !== null || query.trim() || filter !== "all";
-    empty.update(filtered ? t.noResults : { sessions: w.none, tasks: t.noTasks, ledger: t.noLedger, watch: p.watchEmpty }[tab], filtered ? t.reset : "");
+    empty.update(host !== null && !scoped.length ? p.missingHost : filtered ? t.noResults : { sessions: w.none, tasks: t.noTasks, ledger: t.noLedger, watch: p.watchEmpty }[tab], filtered ? t.reset : "");
   }
   return {
     el: root, scope: scope.el, warn: inspector.warn, focusSearch: () => !inspector.dialog.open && search.focus(),

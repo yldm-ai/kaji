@@ -624,10 +624,12 @@ func (e *Engine) driveMachine(ctx context.Context, wf protocol.WorkflowSpec, run
 		if status == "failed" && reason != "" {
 			run.Error = reason
 		}
+		run.Unseen = status == "failed"
 		if outputs != nil {
 			run.Outputs = outputs
 		}
 		persist()
+		e.settleUnseen(run)
 	}
 
 	runCtx := ctx
@@ -876,12 +878,8 @@ func (e *Engine) execState(ctx context.Context, wf protocol.WorkflowSpec, run *p
 			attempt.Status = attemptSleeping
 			persist()
 		}
-		timer := time.NewTimer(time.Until(*run.WakeAt))
-		defer timer.Stop()
-		select {
-		case <-ctx.Done():
-			return protocol.WorkflowOutcomeError, ctx.Err()
-		case <-timer.C:
+		if err := e.waitUntil(ctx, *run.WakeAt); err != nil {
+			return protocol.WorkflowOutcomeError, err
 		}
 		run.WakeAt = nil
 		attempt.Output = "woke at " + time.Now().UTC().Format(time.RFC3339)
@@ -1464,6 +1462,7 @@ func (e *Engine) RecoverMachineRuns() {
 			run.Status = "failed"
 			run.Error = "workflow definition no longer exists"
 			run.FinishedAt = &now
+			run.Unseen = true
 			_ = e.store.SaveWorkflowRun(run)
 			continue
 		}

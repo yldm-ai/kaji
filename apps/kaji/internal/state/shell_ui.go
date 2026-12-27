@@ -1324,20 +1324,12 @@ func RepoFolderName(repo string) string {
 	return name
 }
 
-// JoinHostPath joins a folder name onto a path on the host, keeping the host's separator.
+// JoinHostPath joins a name, or a path with slashes, onto a path on the host, keeping the host's separator.
 func JoinHostPath(dir, name string) string {
 	sep := "/"
 	if strings.Contains(dir, `\`) && !strings.Contains(dir, "/") {
 		sep = `\`
+		name = strings.ReplaceAll(name, "/", sep)
 	}
 	return strings.TrimRight(dir, `/\`) + sep + name
-}
-
-// OpenStudio keeps the console's navigation in place when Studio runs in a separate app.
-func (s *AppState) OpenStudio() {
-	if launch := s.Shell.LaunchStudio; launch != nil {
-		launch()
-		return
-	}
-	s.ActiveNav.Set(NavStudio)
 }

@@ -222,11 +222,7 @@ func (s *Service) chatChanged(connID string) {
 }
 
 func (s *Service) nameChatAccount(run *chatRun, connID string, a chatapp.Account) {
-	s.chats.mu.Lock()
-	linked := run.url != a.URL
-	run.url = a.URL
-	s.chats.mu.Unlock()
-	conn, token, ok, err := s.deps.Store.GetBotConnector(connID)
+	conn, _, ok, err := s.deps.Store.GetBotConnector(connID)
 	if err != nil || !ok {
 		return
 	}
@@ -238,14 +234,24 @@ func (s *Service) nameChatAccount(run *chatRun, connID string, a chatapp.Account
 		}
 		name = b.Name
 	}
-	if conn.AccountLabel != name {
-		conn.AccountLabel = name
-		if _, err := s.deps.Store.SaveBotConnector(conn, token); err != nil {
-			return
-		}
-		linked = true
+	s.chats.mu.Lock()
+	if s.chats.runs[connID] != run {
+		// Another login took its place, and names its own account.
+		s.chats.mu.Unlock()
+		return
 	}
-	if linked {
+	linked := run.url != a.URL
+	run.url = a.URL
+	named, err := s.deps.Store.UpdateBotConnector(connID, func(c *protocol.BotConnector) bool {
+		changed := c.AccountLabel != name
+		c.AccountLabel = name
+		return changed
+	})
+	s.chats.mu.Unlock()
+	if err != nil {
+		slog.Warn("bots: the account of a chat connector could not be saved", "connector", connID, "error", err)
+	}
+	if linked || named {
 		s.chatChanged(connID)
 	}
 }

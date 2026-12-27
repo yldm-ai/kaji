@@ -111,6 +111,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	// Swarms show titles and errors of sessions, so whoever lists sessions reads them.
 	protocol.MsgSwarmStatusReq:              reqReadOrHub,
 	protocol.MsgSwarmEventsReq:              reqReadOrHub,
+	protocol.MsgSwarmEndReq:                 reqWorkspaceWrite,
 	protocol.MsgArchiveFinishedSubagentsReq: reqWriteOrHub,
 
 	// Profiles, skills, providers
@@ -294,6 +295,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgWorkflowRunsReq:        reqAutomation,
 	protocol.MsgWorkflowCancelReq:      reqAutomation,
 	protocol.MsgWorkflowGateResolveReq: reqAutomation,
+	protocol.MsgAutomationSeenReq:      reqAutomation,
 	protocol.MsgScheduleListReq:        reqAutomation,
 	protocol.MsgScheduleCreateReq:      reqAutomation,
 	protocol.MsgScheduleUpdateReq:      reqAutomation,
@@ -636,6 +638,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgSessionUpdateEvent:            reqReadOrHub,
 	protocol.MsgSessionStreamEvent:            reqReadOrHub,
 	protocol.MsgCanvasFrameEvent:              reqWorkspaceRead,
+	protocol.MsgSwarmsChangedEvent:            reqReadOrHub,
 	protocol.MsgSessionDeletedEvent:           reqReadOrHub,
 	protocol.MsgSessionArchivedEvent:          reqReadOrHub,
 	protocol.MsgPermissionReqEvent:            reqWorkspaceRead,
@@ -658,6 +661,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgControlEvent:                  reqWorkspaceRead,
 	protocol.MsgTasksChangedEvent:             reqWorkspaceRead,
 	protocol.MsgTerminalAttentionEvent:        reqWorkspaceRead,
+	protocol.MsgAutomationAttentionEvent:      reqAutomation,
 	protocol.MsgChangeRequestWatchesEvent:     reqWorkspaceRead,
 	protocol.MsgReviewNotesEvent:              reqWorkspaceRead,
 	protocol.MsgBoardChangedEvent:             reqWorkspaceRead,

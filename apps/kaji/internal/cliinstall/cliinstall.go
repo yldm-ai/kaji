@@ -13,7 +13,7 @@ import (
 
 // Status describes the kaji command on PATH.
 type Status struct {
-	// Available is false when this build ships no CLI that can be linked (development builds, AppImages).
+	// Available is false when this build ships no CLI that can be linked (development builds).
 	Available bool `json:"available"`
 	// Installed means something exists at Target.
 	Installed bool `json:"installed"`
@@ -38,10 +38,6 @@ type Env struct {
 // CurrentEnv reads the real environment; source is the bundled CLI path (empty when none).
 func CurrentEnv(source string) Env {
 	home, _ := os.UserHomeDir()
-	if os.Getenv("APPIMAGE") != "" {
-		// An AppImage's files live under a mount point that changes every launch, so a link into it would dangle.
-		source = ""
-	}
 	return Env{Home: home, Source: source, GOOS: runtime.GOOS, Shell: os.Getenv("SHELL"), PathEnv: os.Getenv("PATH")}
 }
 
