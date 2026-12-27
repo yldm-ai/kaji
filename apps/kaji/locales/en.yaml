@@ -833,6 +833,16 @@ browserMobileToggle:
   message: Mobile view
 browserUrlPlaceholder:
   message: Enter URL (e.g. http://localhost:3000)
+browserSearchPlaceholder:
+  message: "Search or enter URL"
+settingsBrowserSearch:
+  message: "Search from the address bar"
+settingsBrowserSearchOff:
+  message: "Off"
+settingsBrowserSearchOwn:
+  message: "Own service"
+settingsBrowserSearchAddress:
+  message: "Address"
 browserGo:
   message: Go
 scriptsRun:
@@ -961,6 +971,8 @@ settingsInterfaceSize:
   message: Interface size
 settingsCodeSize:
   message: Code size
+settingsInterfaceFont:
+  message: "Interface font"
 settingsCodeFont:
   message: Code font
 settingsChatWidth:
@@ -4367,6 +4379,15 @@ remoteStopWaiting:
 remoteStopStopped:
   message: "{name} on {host} has been stopped."
   description: "Conversation notice that follows remoteStopWaiting once the computer has stopped the subagent."
+chatAnswerAllowed:
+  message: "{who} allowed this once in {service}: {subject}"
+  description: "Conversation notice: somebody approved a request of the session in a chat service such as Telegram. {subject} is the command."
+chatAnswerDenied:
+  message: "{who} refused this in {service}: {subject}"
+  description: "The same for a refusal."
+chatAnswerAnswered:
+  message: "{who} answered in {service}: {subject} {answer}"
+  description: "The same for a question: {subject} is the question."
 remoteStopLeft:
   message: "{name} on {host} was not stopped, because it has been given other work there."
   description: "Conversation notice after the user stopped a session, when somebody else has gone on with its subagent {name} on another computer, {host}."
@@ -6662,6 +6683,15 @@ botsWhoCanAskEmpty:
   message: Only you can ask this bot.
 botsWhoCanAskAdd:
   message: Allow requester
+botsChatEdit:
+  message: Edit
+  description: "Button beside a chat of a bot: opens its project and instructions."
+botsChatPrompt:
+  message: Instructions for this chat
+  description: "Placeholder of the field with what the owner tells the bot for one chat only."
+botsMayDecide:
+  message: Can approve in chats
+  description: "Switch beside a person under Who can ask: they may answer approvals and questions of the bot in its chat."
 botsKeepOnlyMe:
   message: Keep only me
 botsGroupMembers:
@@ -6985,6 +7015,12 @@ menuCut:
   message: Cut
 menuPaste:
   message: Paste
+menuHelp:
+  message: Help
+reportProblem:
+  message: Report a problem
+reportProblemOpen:
+  message: Open GitHub
 menuView:
   message: View
 menuToggleFullScreen:

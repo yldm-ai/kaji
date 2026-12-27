@@ -112,7 +112,7 @@ func NewService(deps Deps) *Service {
 		chats: chats{
 			runs: make(map[string]*chatRun), problems: make(map[string]string),
 			refused: make(map[string][]protocol.BotConnectorCaller), answered: make(map[string]string), halted: make(map[string]bool),
-			telling: make(map[string]bool), plugins: make(map[string]string),
+			telling: make(map[string]bool), asks: make(map[string]*chatAsk), plugins: make(map[string]string),
 		},
 	}
 	if deps.Sessions != nil {
@@ -125,16 +125,20 @@ func NewService(deps Deps) *Service {
 				}
 			},
 			OnAttention: func(sig session.AttentionSignal) {
-				if sig.Session.Labels[chatDueLabel] != "" {
-					go s.askInKaji(sig)
+				if sig.Reason == protocol.AttentionPermission && sig.Session.Labels[chatDueLabel] != "" {
+					go s.askInChat(sig.Session, true)
 				}
 			},
 			OnSessionUpdate: func(a protocol.SessionSnapshot) {
+				s.nextAsk(a)
 				if a.Archived && a.Labels["kaji.bot_role"] == "worker" {
 					s.handleWorkerTurnSettled(session.TurnSettled{Session: a})
 				}
 			},
-			OnDeleted: s.workerDeleted,
+			OnDeleted: func(id string) {
+				s.nextAsk(protocol.SessionSnapshot{ID: id})
+				s.workerDeleted(id)
+			},
 		})
 	}
 	return s
@@ -870,8 +874,12 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 		return protocol.BotChatResponse{}, err
 	}
 	sysPrompt := BuildBotSystemPrompt(b, snap)
+	setup := chatSetup{dir: b.Dir}
 	if outside != nil {
-		sysPrompt += "\n\n" + chatFilesPrompt(outside.service)
+		if setup, err = s.chatSetup(outside.chat, b); err != nil {
+			return protocol.BotChatResponse{}, err
+		}
+		sysPrompt += "\n\n" + chatFilesPrompt(outside.service, setup.folder()) + setup.instructions()
 	}
 	work, err := s.workContext(b, req)
 	if err != nil {
@@ -921,7 +929,7 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 	if outside != nil {
 		model = s.chatModel(outside.chat, b)
 		existing, ok := s.chatSession(outside.conversation, func(a protocol.SessionSnapshot) bool {
-			return a.Provider == b.Provider && a.Model == model && a.Mode == wantMode
+			return a.Provider == b.Provider && a.Model == model && a.Mode == wantMode && a.Labels[chatSetupLabel] == setup.mark
 		})
 		if ok {
 			sent, err := s.askSession(existing.ID, turnPrompt, outside)
@@ -947,11 +955,12 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 		if outside != nil {
 			labels[chatLabel], labels[chatPastLabel] = outside.conversation, outside.conversation
 			labels[chatTopicLabel] = outside.topic
+			setup.label(labels)
 			// Only a message sent to a session can have the ID that its answer is found by.
 			firstPrompt = ""
 		}
 		created, createErr := s.deps.Sessions.Create(protocol.CreateSessionRequest{
-			Cwd: b.Dir,
+			Cwd: setup.dir,
 			Config: protocol.SessionConfig{
 				Provider:        b.Provider,
 				Model:           model,
@@ -2001,6 +2010,9 @@ func (s *Service) AddAccessRule(rule protocol.BotAccessRule) (protocol.BotAccess
 	}
 	if rule.DisplayName == "" {
 		rule.DisplayName = rule.Principal
+	}
+	if rule.MayDecide && !rule.NamesPerson() {
+		return protocol.BotAccessRule{}, errors.New("only a person named by the ID that the chat service gave them can decide in chats")
 	}
 	saved, err := s.deps.Store.SaveBotAccessRule(rule)
 	if err == nil {

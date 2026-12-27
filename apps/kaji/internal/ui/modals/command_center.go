@@ -395,6 +395,8 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			app.ResetTextSize()
 		case id == "action:whats-new":
 			sh.ChangelogOpen.Set(true)
+		case id == "action:report-problem":
+			app.ReportProblem()
 		case id == "action:onboarding":
 			sh.OnboardingStep.Set(state.OnboardingAppearance)
 			sh.OnboardingOpen.Set(true)
@@ -895,6 +897,7 @@ var (
 	kwSearchContent   = []string{"grep", "find in files"}
 	kwConnectMCP      = []string{"mcp", "claude code", "codex", "outside agent"}
 	kwWhatsNew        = []string{"changelog", "release notes"}
+	kwReportProblem   = []string{"bug", "issue", "feedback", "github", "support"}
 	kwOnboarding      = []string{"onboarding", "setup"}
 	kwSplitSideBySide = []string{"split", "side by side"}
 	kwVoiceDictate    = []string{"voice", "dictation", "microphone"}
@@ -1111,6 +1114,7 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 		base.CommandItem{ID: "action:text-smaller", Label: locales.ShellTextSmaller(cx), Keywords: []string{"zoom out", "font size"}, Group: actions, Icon: lucide.AArrowDown()},
 		base.CommandItem{ID: "action:text-default", Label: locales.ShellTextDefault(cx), Keywords: []string{"zoom", "font size", "reset"}, Group: actions, Icon: lucide.ALargeSmall()},
 		base.CommandItem{ID: "action:whats-new", Label: locales.ShellWhatsNew(cx), Keywords: kwWhatsNew, Group: actions, Icon: lucide.Gift()},
+		base.CommandItem{ID: "action:report-problem", Label: locales.ReportProblem(cx), Keywords: kwReportProblem, Group: actions, Icon: lucide.Bug()},
 		base.CommandItem{ID: "action:onboarding", Label: locales.ShellOnboardWelcome(cx, core.App().Name), Keywords: kwOnboarding, Group: actions, Icon: lucide.Compass()},
 	)
 	if app.SelectedWorkspaceID.Get() != "" {
