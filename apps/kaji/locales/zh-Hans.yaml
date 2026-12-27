@@ -9687,6 +9687,14 @@ settingsProviderNotSetUp:
   message: "未设置"
 kajiAgentService:
   message: "模型服务"
+kajiAgentServiceName:
+  message: "服务"
+kajiAgentServiceOther:
+  message: "其他"
+kajiAgentServiceMainland:
+  message: "{name}（中国大陆）"
+kajiAgentServiceGetKey:
+  message: "获取 key"
 kajiAgentServiceApi:
   message: "接口类型"
 kajiAgentServiceApiByModel:

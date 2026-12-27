@@ -9687,6 +9687,14 @@ settingsProviderNotSetUp:
   message: "未設定"
 kajiAgentService:
   message: "モデルサービス"
+kajiAgentServiceName:
+  message: "サービス"
+kajiAgentServiceOther:
+  message: "その他"
+kajiAgentServiceMainland:
+  message: "{name}（中国本土）"
+kajiAgentServiceGetKey:
+  message: "キーを取得"
 kajiAgentServiceApi:
   message: "API の種類"
 kajiAgentServiceApiByModel:

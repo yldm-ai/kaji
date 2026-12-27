@@ -81,6 +81,25 @@ func KajiAgentSetup(t *testing.T) {
 	}
 	app.Settle()
 	app.Screenshot("kaji-agent/setup")
+
+	// A known service brings its address, and asks for a key before it can be saved. Another one starts without an address.
+	app.Press("id:kaji-agent-service")
+	app.WaitFor("id:kaji-agent-service-deepseek", 3*time.Second)
+	app.Settle()
+	app.Screenshot("kaji-agent/services")
+	app.Press("id:kaji-agent-service-deepseek")
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:kaji-agent-url").Text == "https://api.deepseek.com" })
+	app.WaitFor("id:kaji-agent-get-key", 3*time.Second)
+	if app.Enabled("id:kaji-agent-save") {
+		t.Fatal("DeepSeek can be saved without a key")
+	}
+	app.Settle()
+	app.Screenshot("kaji-agent/service-chosen")
+	app.Press("id:kaji-agent-service")
+	app.WaitFor("id:kaji-agent-service-other", 3*time.Second)
+	app.Press("id:kaji-agent-service-other")
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:kaji-agent-url").Text == "" })
+	app.WaitForGone("id:kaji-agent-get-key", 3*time.Second)
 	app.Type("id:kaji-agent-url", srv.URL+"/v1")
 	app.Type("id:kaji-agent-key", kajiAgentTestKey)
 	app.Press("id:kaji-agent-save")

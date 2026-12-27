@@ -9884,6 +9884,14 @@ settingsProviderNotSetUp:
   message: "Not set up"
 kajiAgentService:
   message: "Model service"
+kajiAgentServiceName:
+  message: "Service"
+kajiAgentServiceOther:
+  message: "Other"
+kajiAgentServiceMainland:
+  message: "{name} (mainland China)"
+kajiAgentServiceGetKey:
+  message: "Get a key"
 kajiAgentServiceApi:
   message: "API type"
 kajiAgentServiceApiByModel:
