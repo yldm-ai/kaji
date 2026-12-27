@@ -71,6 +71,8 @@ type liveSession struct {
 	retrying bool
 	// usage tracks the running turn's usage-limit evidence and the armed continuation at reset (see usage_limit.go).
 	usage usageLimitState
+	// continues is set when the previous daemon ended the session's turn and this one goes on with it (see goes_on.go). It never changes.
+	continues *continuation
 	// backup tracks the models that failed on the running work (see backup_model.go).
 	backup backupState
 	// goal tracks the running turn's goal progress evidence (see goal.go).
@@ -229,6 +231,10 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 	for _, a := range unreadable {
 		m.unreadable[a.ID] = a.ParentID
 	}
+	held, err := st.RestartHeldSessions()
+	if err != nil {
+		return nil, err
+	}
 	for _, a := range existing {
 		if a.Finish == nil && a.LastSequence > 0 && !a.Archived && protocol.SessionStateFinished(protocol.SessionHookState(a)) {
 			// The daemon that saved it did not note when it finished; its last change is the closest there is.
@@ -259,8 +265,9 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		if settleRecoveredRuntime(&a, live) {
 			a, _ = st.SaveSession(a)
 		}
-		// The restart cut the goal's turn short without a verdict, so the goal waits for the user to resume it; a goal waiting for its usage limit keeps waiting.
-		if !resumes && a.Goal != nil && a.Goal.Status == protocol.GoalActive && pauseGoalLocked(&a) {
+		// Nobody goes on with the goal's turn, which ended without a verdict, so the goal waits for the user to resume it. After an update the turn goes on, or the next one was only held; a goal waiting for its usage limit keeps waiting.
+		goesOn := resumes || a.Labels[resumeOnStartupLabel] == "true" || slices.Contains(held, a.ID)
+		if !goesOn && a.Goal != nil && a.Goal.Status == protocol.GoalActive && pauseGoalLocked(&a) {
 			a, _ = st.SaveSession(a)
 		}
 		// A permission request ends with the daemon that asked it, and a turn that goes on asks again.
@@ -277,6 +284,9 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
 			scheduleRun:     a.Labels[protocol.LabelScheduleRun],
 			reattaching:     live,
+		}
+		if !a.Archived && a.Labels[resumeOnStartupLabel] == "true" && a.Labels["kaji.bot_role"] != "studio" {
+			la.continues = &continuation{done: make(chan struct{})}
 		}
 		if a.Usage != nil && (live || (a.Persistence != nil && m.keepsSessionCost(a.Provider))) {
 			// The session's cost counter goes on where it was.
@@ -1206,6 +1216,7 @@ func (m *Manager) requeueLateSteers(la *liveSession, undelivered []string) {
 
 // newSink returns the sink that stores and streams the output of turn turnID.
 func (m *Manager) newSink(la *liveSession, snap protocol.SessionSnapshot, turnID string) *managerSink {
+	calls := m.limitConfig().TurnRepeatCalls
 	s := &managerSink{
 		mgr:       m,
 		la:        la,
@@ -1214,7 +1225,8 @@ func (m *Manager) newSink(la *liveSession, snap protocol.SessionSnapshot, turnID
 		turnID:    turnID,
 		tools:     make(map[string]*protocol.TimelineRow),
 		red:       m.redactorFor(snap.WorkspaceID),
-		repeat:    repeatGuard{max: m.limitConfig().TurnRepeatCalls},
+		repeat:    repeatGuard{max: calls},
+		thinking:  thinkingGuard{off: calls <= 0},
 	}
 	if turnID != "" {
 		la.mu.Lock()
@@ -1227,6 +1239,9 @@ func (m *Manager) newSink(la *liveSession, snap protocol.SessionSnapshot, turnID
 // endTurn settles a turn its provider returned from.
 func (m *Manager) endTurn(la *liveSession, snap protocol.SessionSnapshot, sink *managerSink, startedAt time.Time, res providers.TurnResult, err error, hooks LifecycleHooks) {
 	turnID := sink.turnID
+	if m.leaveCutTurn(la, sink, res, err) {
+		return
+	}
 	if errors.Is(err, providers.ErrTurnDetached) {
 		sink.leave()
 		la.mu.Lock()
@@ -1643,6 +1658,9 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	switch {
 	case errors.Is(turnErr, context.Canceled):
 		la.snap.Status = protocol.SessionStatusIdle
+		if stopped {
+			la.dropResumeMarkLocked()
+		}
 		if la.dispatchAfterCancel && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
 			if held {
 				m.noteHeldLocked(la)
@@ -2303,6 +2321,8 @@ type managerSink struct {
 	lingerTimer *time.Timer
 	// repeat finds a turn stuck on one tool call.
 	repeat repeatGuard
+	// thinking finds one stuck on one thought.
+	thinking thinkingGuard
 	// earlier holds the rows a turn taken up again after a daemon restart already has, indexed for O(1) FIFO matching (see reattach.go).
 	earlier *earlierRows
 	// shownLen is the byte length of the text those rows had, by sequence.
@@ -2329,6 +2349,10 @@ func (s *managerSink) updateLastSeq(seq int64) {
 func (s *managerSink) OnReasoningDelta(text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.turnID != "" && s.thinking.add(text) {
+		// Stopping waits for the provider, which calls this from its own stream.
+		go s.mgr.stopRepeatingTurn(s.la, s.sessionID, s.turnID, protocol.TurnRepeat{})
+	}
 	if s.red != nil {
 		text = s.reasoning().Write(text)
 	}
@@ -2386,6 +2410,7 @@ func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.Tool
 	}
 	s.tools[callID] = &row
 	s.repeat.started(callID, detail, time.Now())
+	s.thinking.calledTool()
 	s.updateLastSeq(row.Sequence)
 	rowCopy := row
 	s.mgr.broadcastStream(protocol.SessionStreamEvent{

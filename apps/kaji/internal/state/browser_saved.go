@@ -19,7 +19,9 @@ type savedTab struct {
 	Title       string `json:"title,omitempty"`
 	Profile     string `json:"profile,omitempty"`
 	// HostID is the computer the page came from through a forward.
-	HostID    string `json:"host,omitempty"`
+	HostID string `json:"host,omitempty"`
+	// Folder is the workspace folder of a page that is a file.
+	Folder    string `json:"folder,omitempty"`
 	ViewportW int    `json:"width,omitempty"`
 	ViewportH int    `json:"height,omitempty"`
 	BySession bool   `json:"bySession,omitempty"`
@@ -32,22 +34,25 @@ func newSavedTabs(cx *core.Scope) *core.Persisted[[]savedTab] {
 }
 
 // tabsToSave are the tabs that show a web page, without those of archived workspaces. A name and password in an address are not written to the disk.
-func tabsToSave(tabs []BrowserTab, shown map[string]string, workspaces []protocol.Workspace) []savedTab {
+func tabsToSave(tabs []BrowserTab, shown, folders map[string]string, workspaces []protocol.Workspace) []savedTab {
 	out := make([]savedTab, 0, len(tabs))
 	for _, t := range tabs {
 		u, err := url.Parse(t.URL)
-		if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
+		if err != nil || (u.Host == "" || u.Scheme != "http" && u.Scheme != "https") && (u.Scheme != "file" || folders[t.ID] == "") {
 			continue
 		}
 		if slices.ContainsFunc(workspaces, func(w protocol.Workspace) bool { return w.Archived && w.ID == t.WorkspaceID }) {
 			continue
 		}
-		page := t.URL
+		page, folder := t.URL, ""
+		if u.Scheme == "file" {
+			folder = folders[t.ID]
+		}
 		if u.User != nil {
 			u.User = nil
 			page = u.String()
 		}
-		out = append(out, savedTab{ID: t.ID, WorkspaceID: t.WorkspaceID, URL: page, Title: t.Title, Profile: t.Profile, HostID: t.HostID, ViewportW: t.ViewportW, ViewportH: t.ViewportH, BySession: t.BySession, Shown: shown[t.WorkspaceID] == t.ID})
+		out = append(out, savedTab{ID: t.ID, WorkspaceID: t.WorkspaceID, URL: page, Title: t.Title, Profile: t.Profile, HostID: t.HostID, Folder: folder, ViewportW: t.ViewportW, ViewportH: t.ViewportH, BySession: t.BySession, Shown: shown[t.WorkspaceID] == t.ID})
 	}
 	return out[max(0, len(out)-savedTabsMax):]
 }
@@ -61,7 +66,7 @@ func (b *BrowserState) keepTabs(cx *core.Scope) {
 		tabs, shown, workspaces := b.Tabs.Get(), b.Active.Get(), b.app.Workspaces.Get()
 		cx.Untrack(func() {
 			// When the device cannot store them, the tabs only do not come back.
-			if next := tabsToSave(tabs, shown, workspaces); !slices.Equal(next, b.saved.GetUntracked()) {
+			if next := tabsToSave(tabs, shown, b.folders, workspaces); !slices.Equal(next, b.saved.GetUntracked()) {
 				_ = b.saved.Set(next)
 			}
 		})
@@ -82,8 +87,16 @@ func (b *BrowserState) restoreTabs() {
 		}
 		b.seq++
 		tab := BrowserTab{ID: t.ID, WorkspaceID: t.WorkspaceID, Seq: b.seq, SourceURL: t.URL, URL: t.URL, Title: t.Title, Profile: t.Profile, HostID: t.HostID, ViewportW: t.ViewportW, ViewportH: t.ViewportH, BySession: t.BySession}
-		if t.HostID != "" {
+		if t.Folder != "" {
+			b.folders[t.ID] = t.Folder
+		}
+		switch {
+		case t.HostID != "":
 			tab.SourceURL, tab.Away = "", true
+		case t.Folder != "":
+			if u, err := url.Parse(t.URL); err == nil {
+				tab.SourceURL, _ = b.fileSource(t.ID, "", u)
+			}
 		}
 		tabs = append(tabs, tab)
 		if t.Shown || shown[t.WorkspaceID] == "" {

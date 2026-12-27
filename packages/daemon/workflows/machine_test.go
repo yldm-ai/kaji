@@ -4,6 +4,7 @@ package workflows
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -815,5 +816,30 @@ states:
 	}
 	if runs, err := st.ListWorkflowRuns(wf.ID, 10); err != nil || len(runs) != 0 {
 		t.Errorf("runs left: %+v, %v", runs, err)
+	}
+}
+
+// A queued run may be older than any number of runs that are over.
+func TestDeletedWorkflowEndsAnOldQueuedRun(t *testing.T) {
+	st := openStore(t)
+	eng, w := newTestEngine(t, st, nil)
+	wf, err := eng.Save(protocol.WorkflowSpec{Name: "often", YAMLSource: "steps:\n  - run: echo hi\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now().UTC().Add(-time.Hour)
+	if err := st.SaveWorkflowRun(protocol.WorkflowRun{ID: "old", WorkflowID: wf.ID, Status: "queued", StartedAt: start}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 201 {
+		if err := st.SaveWorkflowRun(protocol.WorkflowRun{ID: fmt.Sprintf("done-%d", i), WorkflowID: wf.ID, Status: "completed", StartedAt: start.Add(time.Duration(i+1) * time.Second)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := eng.Delete(wf.ID); err != nil {
+		t.Fatal(err)
+	}
+	if final := w.waitFor(t, "old", finished); final.Status != "canceled" {
+		t.Errorf("queued run of the deleted workflow = %q", final.Status)
 	}
 }
