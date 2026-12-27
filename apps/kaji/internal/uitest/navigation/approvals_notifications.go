@@ -82,7 +82,7 @@ func NotificationActionsAndRetirement(t *testing.T) {
 	}
 	noteID := protocol.SessionNotificationID(other.ID)
 	app.WaitUntil(8*time.Second, func() bool { return hasNotification(app, noteID) })
-	allow := ""
+	var shown core.Notification
 	for _, n := range app.Notifications {
 		if n.ID != noteID {
 			continue
@@ -90,7 +90,7 @@ func NotificationActionsAndRetirement(t *testing.T) {
 		if len(n.Actions) != 2 || n.Actions[0].Title != "Allow once" || n.Actions[1].Title != "Deny" || !n.Actions[1].Destructive {
 			t.Fatalf("notification actions %+v, want Allow once and Deny", n.Actions)
 		}
-		allow = n.Actions[0].ID
+		shown = n
 	}
 	if app.Exists("id:notify-action-allow") {
 		t.Fatal("the in-app toast showed beside a notification that carries the buttons")
@@ -98,7 +98,7 @@ func NotificationActionsAndRetirement(t *testing.T) {
 
 	// The notification may be older than the app: the window that showed it is gone after a restart, and what the button answers is in its ID alone.
 	var id map[string]string
-	if err := json.Unmarshal([]byte(allow), &id); err != nil {
+	if err := json.Unmarshal([]byte(shown.Actions[0].ID), &id); err != nil {
 		t.Fatal(err)
 	}
 	id["window"] = "an earlier run"
@@ -106,11 +106,16 @@ func NotificationActionsAndRetirement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app.ChooseNotificationAction(noteID, string(earlier), "")
+	allow := string(earlier)
+	shown.Actions = []core.NotificationAction{{ID: allow, Title: "Allow once"}}
+	app.Notifications = slices.DeleteFunc(app.Notifications, func(n core.Notification) bool { return n.ID == noteID })
+	app.Notifications = append(app.Notifications, shown)
+	app.ChooseNotificationAction(noteID, allow, "")
 	app.WaitUntil(10*time.Second, func() bool { return len(fixture.SessionAttention(t, cl, other.ID).PendingPermissions) == 0 })
 	app.WaitUntil(8*time.Second, func() bool { return !hasNotification(app, noteID) })
 
-	// A second press comes too late, and says so.
+	// A press on what the system still shows of it comes too late, and says so.
+	app.Notifications = append(app.Notifications, shown)
 	app.ChooseNotificationAction(noteID, allow, "")
 	app.WaitFor("text:This request was already handled or has changed.", 5*time.Second)
 }
