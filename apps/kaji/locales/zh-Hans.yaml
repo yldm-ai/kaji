@@ -6548,6 +6548,8 @@ botsChatPrompt:
   message: 此聊天的指令
 botsMayDecide:
   message: 可在聊天中批准
+botsMayDecideForwarded:
+  message: "{service}不会标明转发的消息，因此此人转发的回答也会视为本人的回答。"
 botsKeepOnlyMe:
   message: 仅限本人
 botsGroupMembers:

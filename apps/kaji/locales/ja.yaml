@@ -6548,6 +6548,8 @@ botsChatPrompt:
   message: このチャットへの指示
 botsMayDecide:
   message: チャットで承認できる
+botsMayDecideForwarded:
+  message: "{service}は転送されたメッセージを区別しないため、この人が転送した回答も本人の回答として扱われます。"
 botsKeepOnlyMe:
   message: 自分のみに制限
 botsGroupMembers:
