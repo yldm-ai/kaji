@@ -9323,6 +9323,10 @@ nsgoBotAccessKept:
   message: "空欄なら保存済みのコードを使います"
 agentAccount:
   message: "アカウント"
+kajiAgentServiceAnother:
+  message: "別のモデルサービスを追加"
+kajiAgentServiceAnotherHint:
+  message: "URL、キー、モデルは別になります。"
 agentAccountAnother:
   message: "別のアカウントを追加"
 agentAccountName:

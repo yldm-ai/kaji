@@ -5579,6 +5579,8 @@ const (
 	textNsgoBotAccess
 	textNsgoBotAccessKept
 	textAgentAccount
+	textKajiAgentServiceAnother
+	textKajiAgentServiceAnotherHint
 	textAgentAccountAnother
 	textAgentAccountName
 	textAgentAccountHint
@@ -9706,6 +9708,8 @@ var keyOfText = [numTexts]string{
 	"nsgoBotAccess",
 	"nsgoBotAccessKept",
 	"agentAccount",
+	"kajiAgentServiceAnother",
+	"kajiAgentServiceAnotherHint",
 	"agentAccountAnother",
 	"agentAccountName",
 	"agentAccountHint",
@@ -13831,6 +13835,8 @@ Address
 Access code
 Leave empty to keep the saved code
 Account
+Add another model service
+It has its own URL, key and models.
 Add another account
 Name
 It signs in on its own, with its own settings and conversations.
@@ -17956,6 +17962,8 @@ API キー
 アクセスコード
 空欄なら保存済みのコードを使います
 アカウント
+別のモデルサービスを追加
+URL、キー、モデルは別になります。
 別のアカウントを追加
 名前
 別にサインインし、設定と会話も別になります。
@@ -22081,6 +22089,8 @@ API key
 访问码
 留空则沿用已保存的访问码
 账号
+再添加一个模型服务
+网址、密钥和模型各自分开。
 再添加一个账号
 名称
 单独登录，设置和对话也各自分开。
@@ -87862,6 +87872,24 @@ func AgentAccount(cx *core.Scope) string { return textFor(cx, textAgentAccount) 
 
 // AgentAccount is the package's AgentAccount in the language of msgs.
 func (msgs Messages) AgentAccount() string { return msgs.text(textAgentAccount) }
+
+// KajiAgentServiceAnother says "Add another model service"
+// in the language the app shows under cx.
+func KajiAgentServiceAnother(cx *core.Scope) string { return textFor(cx, textKajiAgentServiceAnother) }
+
+// KajiAgentServiceAnother is the package's KajiAgentServiceAnother in the language of msgs.
+func (msgs Messages) KajiAgentServiceAnother() string { return msgs.text(textKajiAgentServiceAnother) }
+
+// KajiAgentServiceAnotherHint says "It has its own URL, key and models."
+// in the language the app shows under cx.
+func KajiAgentServiceAnotherHint(cx *core.Scope) string {
+	return textFor(cx, textKajiAgentServiceAnotherHint)
+}
+
+// KajiAgentServiceAnotherHint is the package's KajiAgentServiceAnotherHint in the language of msgs.
+func (msgs Messages) KajiAgentServiceAnotherHint() string {
+	return msgs.text(textKajiAgentServiceAnotherHint)
+}
 
 // AgentAccountAnother says "Add another account"
 // in the language the app shows under cx.

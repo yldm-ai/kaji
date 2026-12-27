@@ -12,7 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
-// AgentAccount: a second account of Claude Code is added from its settings, which then open on the new account, with its folder and how to sign in to it. Removing it leaves the folder.
+// AgentAccount: a second account of Claude Code is added from its settings, which then open on the new account, with its folder and how to sign in to it. Removing it leaves the folder. Kaji's own agent gets another model service the same way, whose form starts empty.
 func AgentAccount(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
@@ -53,4 +53,20 @@ func AgentAccount(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(home, ".claude-work")); err != nil {
 		t.Fatalf("removing the account took its folder: %v", err)
 	}
+
+	app.Press("id:provider-detail-kaji")
+	app.WaitFor("id:kaji-agent-url", 5*time.Second)
+	app.Type("id:agent-account-name", "At home")
+	app.Settle()
+	app.Screenshot("agent-account/another-service")
+	app.Press("id:agent-account-add")
+	app.WaitForGone("id:agent-account-name", 10*time.Second)
+	app.WaitFor("id:kaji-agent-url", 5*time.Second)
+	if got := app.Find("id:kaji-agent-url").Text; got != "" {
+		t.Fatalf("the new service starts with the address %q", got)
+	}
+	app.Press("id:provider-detail-close")
+	app.WaitFor("id:provider-detail-kaji-at-home", 5*time.Second)
+	app.ScrollIntoView("id:provider-detail-kaji-at-home")
+	app.Screenshot("agent-account/two-services")
 }

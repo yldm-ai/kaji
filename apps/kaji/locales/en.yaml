@@ -9493,6 +9493,10 @@ nsgoBotAccessKept:
   message: "Leave empty to keep the saved code"
 agentAccount:
   message: "Account"
+kajiAgentServiceAnother:
+  message: "Add another model service"
+kajiAgentServiceAnotherHint:
+  message: "It has its own URL, key and models."
 agentAccountAnother:
   message: "Add another account"
 agentAccountName:

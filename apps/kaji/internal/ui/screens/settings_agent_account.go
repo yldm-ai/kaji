@@ -12,7 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// agentAccountForm adds a further account of the agent id, which becomes a provider of its own; added gets that provider.
+// agentAccountForm adds a further account of the agent id, or a further model service of Kaji's own agent, which becomes a provider of its own; added gets that provider.
 func agentAccountForm(cx *core.Scope, app *state.AppState, id string, busy *core.Signal[string], failed, added func(string)) core.Node {
 	name := core.NewSignal(cx, "")
 	add := func() {
@@ -28,12 +28,16 @@ func agentAccountForm(cx *core.Scope, app *state.AppState, id string, busy *core
 			added(provider)
 		})
 	}
+	title, hint := locales.AgentAccountAnother, locales.AgentAccountHint
+	if id == protocol.KajiAgentProviderID {
+		title, hint = locales.KajiAgentServiceAnother, locales.KajiAgentServiceAnotherHint
+	}
 	return motion.FormSection{
-		TitleFunc: func() string { return locales.AgentAccountAnother(cx) },
+		TitleFunc: func() string { return title(cx) },
 		Children: []core.Node{
 			motion.FormRow{
 				TitleFunc:  func() string { return locales.AgentAccountName(cx) },
-				DetailFunc: func() string { return locales.AgentAccountHint(cx) },
+				DetailFunc: func() string { return hint(cx) },
 				Control: core.View{
 					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 					Children: []core.Node{

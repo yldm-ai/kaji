@@ -265,10 +265,10 @@ func (d *Daemon) addACPCatalogEntry(id string) (protocol.DaemonConfig, error) {
 // maxAccountName bounds the name of an account, which every list of agents shows.
 const maxAccountName = 40
 
-// addProviderAccount adds a profile of the agent kind that signs in to an account of its own, and makes the folder for it.
+// addProviderAccount adds a profile of the agent kind that signs in to an account of its own, and makes the folder for it, or one of Kaji's own agent for another model service.
 func (d *Daemon) addProviderAccount(kind, name string) (string, protocol.DaemonConfig, error) {
 	name = strings.Join(strings.Fields(name), " ")
-	if protocol.ProviderAccountEnv(kind) == "" {
+	if !protocol.ProviderTakesAnother(kind) {
 		return "", protocol.DaemonConfig{}, fmt.Errorf("provider %q cannot have a second account", kind)
 	}
 	if name == "" || utf8.RuneCountInString(name) > maxAccountName {
@@ -293,9 +293,11 @@ func (d *Daemon) addProviderAccount(kind, name string) (string, protocol.DaemonC
 	if err != nil {
 		return "", protocol.DaemonConfig{}, err
 	}
-	// Codex refuses to start with a folder that is not there.
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", protocol.DaemonConfig{}, fmt.Errorf("make the folder of the account: %w", err)
+	if dir != "" {
+		// Codex refuses to start with a folder that is not there.
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return "", protocol.DaemonConfig{}, fmt.Errorf("make the folder of the account: %w", err)
+		}
 	}
 	d.replaceProviders()
 	return id, saved, nil

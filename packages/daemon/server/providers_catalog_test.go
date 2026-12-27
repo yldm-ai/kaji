@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -168,9 +169,23 @@ func TestAddProviderAccount(t *testing.T) {
 			t.Fatalf("folder of %s: %v", want, err)
 		}
 	}
+	// A further model service of Kaji's own agent has no folder, and none of the first one's settings.
+	res, err := cl.AddProviderAccount(ctx, protocol.KajiAgentProviderID, "At home")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conf := res.Config.Providers["kaji-at-home"]; res.Provider != "kaji-at-home" || conf.Extends != protocol.KajiAgentProviderID || conf.Label != "Kaji · At home" || conf.HasSecret || len(conf.Options) != 0 {
+		t.Errorf("added %s %+v", res.Provider, conf)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".kaji-at-home")); err == nil {
+		t.Error("a model service got a folder")
+	}
 	list, err := cl.ListProviders(ctx)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(list, func(p protocol.ProviderSnapshotEntry) bool { return p.Provider == "kaji-at-home" && p.IsKajiAgent() }) {
+		t.Error("the new service is not among the providers")
 	}
 	dirs := map[string]string{}
 	for _, p := range list {
