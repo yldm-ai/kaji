@@ -365,6 +365,41 @@ func TestReviewStoppedThenAutoSend(t *testing.T) {
 	}
 }
 
+// Findings that wait for the session's turn to end do not start it again when the user is who ends the turn.
+func TestFindingsDoNotStartAStoppedSession(t *testing.T) {
+	f := newReviewFixture(t, true)
+	ctx := context.Background()
+	res, err := f.runner.Request(ctx, protocol.ReviewRunRequest{SessionID: f.target.ID, Focus: "hang forever"}, RequestOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.runner.AddNote(ctx, NoteInput{ReviewID: res.Run.ID, Path: "a.go", StartLine: 4, Body: "Return the sum of xs."}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.am.SendMessage(protocol.SendSessionMessageRequest{SessionID: f.target.ID, Text: "hang forever"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.runner.Finish(res.Run.ID, "", "One finding.", protocol.ReviewVerdictChangesRequested); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.am.Abort(res.Run.ReviewerSessionID); err != nil {
+		t.Fatal(err)
+	}
+	f.waitRun(t, res.Run.ID, func(r protocol.ReviewRun) bool { return r.SendPending })
+
+	if err := f.am.Stop(f.target.ID); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if run, _, _ := f.st.GetReviewRun(res.Run.ID); !run.SentAt.IsZero() || !run.SendPending || !f.am.Stopped(f.target.ID) {
+		t.Fatalf("the findings went to the stopped session: %+v", run)
+	}
+	if _, err := f.am.SendMessage(protocol.SendSessionMessageRequest{SessionID: f.target.ID, Text: "go on"}); err != nil {
+		t.Fatal(err)
+	}
+	f.waitRun(t, res.Run.ID, func(r protocol.ReviewRun) bool { return !r.SentAt.IsZero() })
+}
+
 func TestReviewTurnScope(t *testing.T) {
 	f := newReviewFixture(t, false)
 	if _, err := f.runner.Request(context.Background(), protocol.ReviewRunRequest{SessionID: f.target.ID, Scope: protocol.ReviewTurnScope("turn-missing")}, RequestOptions{}); err == nil || !strings.Contains(err.Error(), "no checkpoint") {
