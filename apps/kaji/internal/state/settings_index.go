@@ -224,6 +224,9 @@ var SettingsIndex = []SettingEntry{
 	{"studio.leads", SettingsStudio, locales.Messages.SettingsStudioLeads, []string{"heads", "leads", "names", "cycle"}},
 
 	{"worktrees.folder", SettingsWorktrees, locales.Messages.SettingsWorktreeFolder, []string{"worktree", "folder", "directory", "disk", "path", "location"}},
+	{"worktrees.branch-prefix", SettingsWorktrees, locales.Messages.SettingsBranchPrefix, []string{"git", "branch", "prefix", "name"}},
+	{"worktrees.base", SettingsWorktrees, locales.Messages.SettingsBaseBranch, []string{"git", "branch", "base", "default", "main", "develop"}},
+	{"worktrees.push", SettingsWorktrees, locales.Messages.SettingsPushAfterCommit, []string{"git", "push", "commit", "remote"}},
 	{"cleanup.merged", SettingsWorktrees, locales.Messages.SettingsCleanupMerged, []string{"cleanup", "worktree", "merged"}},
 	{"cleanup.inactive-days", SettingsWorktrees, locales.Messages.SettingsCleanupInactive, []string{"cleanup", "worktree", "archive"}},
 	{"cleanup.inactive-action", SettingsWorktrees, locales.Messages.SettingsCleanupInactiveAction, []string{"cleanup", "archive", "delete"}},

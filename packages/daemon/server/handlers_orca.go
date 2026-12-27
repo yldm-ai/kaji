@@ -386,7 +386,7 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 		return protocol.ArenaLaunchResponse{}, fmt.Errorf("%s is not a Git repository, and an arena gives each session its own worktree", repo)
 	}
 	if baseBranch == "" {
-		baseBranch = d.git.DefaultBranch(ctx, baseCwd)
+		baseBranch = d.git.BaseBranch(ctx, baseCwd)
 	}
 	// Checked before any lane exists: a lane without a session could not be started with a corrected provider under the same key.
 	for i, slot := range req.Slots {
