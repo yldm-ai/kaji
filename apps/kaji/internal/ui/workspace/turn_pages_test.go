@@ -41,7 +41,9 @@ func TestReplyListsThePagesItsTurnRead(t *testing.T) {
 		t.Fatal("the list is open at first")
 	}
 	app.Press("id:reply-pages")
-	app.WaitFor("id:reply-pages-list >> text:"+first, 0)
+	if !app.Exists("id:reply-pages-list >> text:" + first) {
+		t.Fatal("the list does not show the first page's address")
+	}
 	app.Press("id:reply-pages-list >> label:" + second)
 	app.Settle()
 	if !slices.Equal(app.OpenedURLs, []string{second}) {
