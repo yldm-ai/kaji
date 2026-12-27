@@ -8,7 +8,7 @@ import (
 const (
 	// StudioURL opens an installed Kaji Studio. It carries no workspace or credentials.
 	StudioURL = "kaji-studio://open"
-	// StudioPage has the files of Kaji Studio for every system.
+	// StudioPage has the files of Kaji Studio.
 	StudioPage = "https://github.com/yldm-ai/kaji/releases/tag/studio-feed"
 )
 
@@ -29,6 +29,9 @@ func newStudioAppState(cx *core.Scope, app *AppState) *StudioAppState {
 func (s *StudioAppState) Launch() {
 	s.cx.OpenURL(StudioURL, func(opened bool) { s.Missing.Set(!opened) })
 }
+
+// Released reports whether Kaji Studio has files for this system (tracked). It has none for Linux yet.
+func (s *StudioAppState) Released() bool { return s.cx.Env().OS() != core.OSLinux }
 
 // OpenPage shows the files of Kaji Studio in the browser.
 func (s *StudioAppState) OpenPage() {

@@ -295,6 +295,8 @@ export const ja: Messages = {
     latest: "最新バージョン: {version}",
     released: "{date} リリース",
     unavailable: "最新バージョンを読み込めませんでした。GitHub から入手してください。",
+    notYet: "まだ提供していません。",
+    allFiles: "GitHub のファイル一覧",
     forYou: "このコンピューター向け",
     macos: { name: "macOS", requires: "Apple シリコン、macOS 13 以降" },
     linux: {

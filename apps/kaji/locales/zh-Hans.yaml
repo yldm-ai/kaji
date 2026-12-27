@@ -1926,6 +1926,8 @@ chatDropFilesHint:
   message: 图片与源码文件将自动上传并附加到当前会话
 studioAppOffer:
   message: "3D 世界现在是一个独立的应用：Kaji Studio。"
+studioAppNotOnLinux:
+  message: "3D 世界现在是一个独立的应用：Kaji Studio。目前还没有 Linux 版本。"
 studioAppPage:
   message: "下载页面"
 studioPageFailed:
