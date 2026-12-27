@@ -1,6 +1,3 @@
-appName:
-  message: Kaji
-  description: The application name.
 NSCameraUsageDescription:
   message: Scan the code your computer shows to pair with it.
   description: Why the system asks for this permission (iOS and macOS).
@@ -1881,6 +1878,8 @@ compactionHandoff:
   message: Started a fresh session with the chat history
 compactionSessionLost:
   message: The agent no longer had its copy of this conversation.
+compactionNeverReopens:
+  message: This agent cannot reopen a conversation, so it gets the chat history with every message.
 compactUnsupportedTitle:
   message: This provider cannot compact natively
 compactUnsupportedMessage:
@@ -2927,6 +2926,8 @@ mcpName:
   message: "Name"
 mcpTarget:
   message: "Command or URL"
+mcpTargetOrJSON:
+  message: "Command, URL or mcpServers JSON"
 mcpVariables:
   message: "Environment variables, one per line"
 mcpHeaders:
@@ -2945,6 +2946,8 @@ mcpSignOut:
   message: "Sign out"
 mcpNeedsSignIn:
   message: "Asks for a sign-in"
+mcpSignInOver:
+  message: "The sign-in has ended"
 mcpSigningIn:
   message: "Sign in on the page that opened in your browser"
 mcpTesting:
@@ -4900,6 +4903,64 @@ daemonStorage:
   message: "Storage"
 daemonStorageShow:
   message: "Show usage"
+dataFileTitle:
+  message: "All data"
+dataFileDetail:
+  message: "Projects, conversations, settings and saved keys in one encrypted file"
+dataFileElsewhere:
+  message: "This daemon was not started by Kaji. Import with kaji daemon import."
+dataFileExport:
+  message: "Export data"
+dataFileImport:
+  message: "Import data"
+dataFileExportHint:
+  message: "Choose a password of at least 8 characters. Without it nobody can open the file, not even you."
+dataFilePassword:
+  message: "Password"
+dataFileAgain:
+  message: "Password again"
+dataFileChoose:
+  message: "Choose where…"
+dataFileOpen:
+  message: "Open"
+dataFileExported:
+  message: "Wrote {file}. Keep the password."
+dataFileMade:
+  message: "Made on {date} by Kaji {version}"
+dataFileReplaces:
+  message: "It replaces the projects, conversations, settings and saved keys on this computer. They are kept, and you can undo the import."
+dataFileMoved:
+  message: "The other computer no longer runs Kaji"
+dataFileMovedDetail:
+  message: "Schedules, bots and waiting messages go on here"
+dataFileBusy:
+  message: "Something is still running here. Let it finish or stop it first."
+dataFileReplace:
+  message: "Replace"
+dataFileImported:
+  message: "The data is here."
+dataFileUndone:
+  message: "The data from before the import is back."
+dataFileStopped:
+  message: "So that nothing runs twice, these are paused or left out: {list}"
+dataFileMissing:
+  message: "Folders of projects that this computer does not have:"
+dataFileSchedules:
+  message: "{count, plural, one {# schedule} other {# schedules}}"
+dataFileBots:
+  message: "{count, plural, one {# bot} other {# bots}}"
+dataFileBoards:
+  message: "{count, plural, one {# board} other {# boards}}"
+dataFileGoals:
+  message: "{count, plural, one {# goal} other {# goals}}"
+dataFileWorkflows:
+  message: "{count, plural, one {# workflow run} other {# workflow runs}}"
+dataFileMessages:
+  message: "{count, plural, one {# waiting message} other {# waiting messages}}"
+dataFileExportShort:
+  message: "Export…"
+dataFileImportShort:
+  message: "Import…"
 storageConversations:
   message: "Conversations"
 storageSearch:
@@ -6478,7 +6539,7 @@ botsChatTokenRefused:
 botsChatAppRefused:
   message: "{service} refused the App ID or the secret."
 botsFeishuNeeds:
-  message: "In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection."
+  message: "In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection. For files it also needs im:message:readonly and im:resource."
 botsDingtalkNeeds:
   message: "In its developer console the app needs a robot in Stream mode, and a published version."
 botsChatTaken:
@@ -6952,6 +7013,12 @@ remoteDesktopPrivateLifted:
   message: "Someone at the computer made its screen visible again."
 remoteDesktopVisibleAgain:
   message: "The computer's screen is visible again."
+remoteDesktopSimulators:
+  message: "Simulators"
+remoteSimulatorShutDown:
+  message: "Shut down"
+remoteSimulatorForeign:
+  message: "Kaji didn't start this one, so something else may be using it."
 remoteDesktopFit:
   message: "Fit the window in front to this screen"
 remoteDesktopKeyboard:

@@ -231,10 +231,11 @@ func TestRemoteDesktopFromDesktop(t *testing.T) { hosts.RemoteDesktopFromDesktop
 func TestRemoteDesktopFallsBackToFrames(t *testing.T) {
 	hosts.RemoteDesktopFallsBackToFrames(t)
 }
-func TestRemoteDesktopEncoderFails(t *testing.T)   { hosts.RemoteDesktopEncoderFails(t) }
-func TestRemoteDesktopShowsDevice(t *testing.T)    { hosts.RemoteDesktopShowsDevice(t) }
-func TestRemoteDesktopSettingsSwitch(t *testing.T) { hosts.RemoteDesktopSettingsSwitch(t) }
-func TestRemoteDesktopGrants(t *testing.T)         { hosts.RemoteDesktopGrants(t) }
+func TestRemoteDesktopEncoderFails(t *testing.T)     { hosts.RemoteDesktopEncoderFails(t) }
+func TestRemoteDesktopShowsDevice(t *testing.T)      { hosts.RemoteDesktopShowsDevice(t) }
+func TestRemoteDesktopStartsSimulators(t *testing.T) { hosts.RemoteDesktopStartsSimulators(t) }
+func TestRemoteDesktopSettingsSwitch(t *testing.T)   { hosts.RemoteDesktopSettingsSwitch(t) }
+func TestRemoteDesktopGrants(t *testing.T)           { hosts.RemoteDesktopGrants(t) }
 func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {
 	hosts.RemoteDesktopHostNoticeEndsControl(t)
 }
@@ -339,6 +340,7 @@ func TestKajiSidebarModeMigration(t *testing.T)  { navigation.SidebarModeMigrati
 func TestKajiWorkspaceMuteLabels(t *testing.T)   { navigation.WorkspaceMuteLabels(t) }
 
 func TestKajiSecretsRedactionVisual(t *testing.T)   { settings.SecretsRedactionVisual(t) }
+func TestKajiImportGoesToItsFolder(t *testing.T)    { sessions.ImportGoesToItsFolder(t) }
 func TestKajiSharedMcpServers(t *testing.T)         { settings.SharedMcpServers(t) }
 func TestKajiMcpDirectory(t *testing.T)             { settings.McpDirectory(t) }
 func TestKajiDarkModeVisualAcceptance(t *testing.T) { settings.DarkModeVisualAcceptance(t) }
@@ -372,6 +374,7 @@ func TestKajiCloudflareLeaving(t *testing.T)              { settings.CloudflareL
 func TestKajiCloudflareUnsaved(t *testing.T)              { settings.CloudflareUnsaved(t) }
 func TestKajiCloudflarePhone(t *testing.T)                { settings.CloudflarePhone(t) }
 func TestKajiLocalUpdate(t *testing.T)                    { settings.LocalUpdate(t) }
+func TestKajiDataFile(t *testing.T)                       { settings.DataFile(t) }
 func TestKajiSettingsRegroup(t *testing.T)                { settings.SettingsRegroup(t) }
 func TestKajiSettingsRegroupOpenSettingScrolls(t *testing.T) {
 	settings.SettingsRegroupOpenSettingScrolls(t)

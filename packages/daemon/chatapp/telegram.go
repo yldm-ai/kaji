@@ -3,10 +3,13 @@
 package chatapp
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"io"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-telegram/bot"
@@ -15,6 +18,9 @@ import (
 
 // telegramLimit is the longest message Telegram takes.
 const telegramLimit = 4096
+
+// telegramPhoto is the largest picture Telegram takes as a photo.
+const telegramPhoto = 10 << 20
 
 // telegramOf stands between the ID of the bot and the number of a message. Every bot counts the messages of its conversations from 1, so the number alone would name an old message once another bot takes over.
 const telegramOf = "/"
@@ -39,14 +45,19 @@ func (t *telegram) Listen(ctx context.Context, ready func(Account), got func(Mes
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	var me *models.BotFullInfo
+	albums := &albums{got: got}
+	defer albums.end()
 	b, err := t.client(
 		bot.WithAllowedUpdates(bot.AllowedUpdates{"message"}),
 		// One after the other, so that the messages of a chat keep their order.
 		bot.WithNotAsyncHandlers(),
-		bot.WithDefaultHandler(func(_ context.Context, _ *bot.Bot, u *models.Update) {
-			if m, ok := telegramMessage(u.Message, me); ok {
-				got(m)
+		bot.WithDefaultHandler(func(_ context.Context, b *bot.Bot, u *models.Update) {
+			if u.Message == nil {
+				return
 			}
+			m, ok := telegramMessage(u.Message, me)
+			m.Files = telegramFiles(b, u.Message)
+			albums.add(m, u.Message.MediaGroupID, ok)
 		}),
 		bot.WithErrorsHandler(func(err error) {
 			// The library tries again by itself, which helps only when the connection failed.
@@ -109,6 +120,119 @@ func telegramMessage(m *models.Message, me *models.BotFullInfo) (Message, bool) 
 	out.Text = text
 	reply := m.ReplyToMessage != nil && m.ReplyToMessage.From != nil && m.ReplyToMessage.From.ID == me.ID
 	return out, mentioned || reply
+}
+
+// albumWait is how long after a photo of an album the next one may come.
+const albumWait = time.Second
+
+// albums joins the photos of an album, which Telegram sends as one message each, of which only the first has the text.
+type albums struct {
+	mu    sync.Mutex
+	got   func(Message)
+	held  *Message
+	id    string
+	timer *time.Timer
+}
+
+// add takes a message, and the ID of its album if it has one. ok tells whether the message is for the bot, which only the first one of an album shows in a group.
+func (a *albums) add(m Message, id string, ok bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.held != nil && a.id == id && a.held.Chat == m.Chat {
+		a.held.Files = append(a.held.Files, m.Files...)
+		if a.held.Text == "" {
+			a.held.Text = m.Text
+		}
+		a.timer.Reset(albumWait)
+		return
+	}
+	a.release()
+	switch {
+	case !ok:
+	case id == "":
+		a.got(m)
+	default:
+		a.held, a.id = &m, id
+		a.timer = time.AfterFunc(albumWait, func() {
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			if a.held == &m {
+				a.release()
+			}
+		})
+	}
+}
+
+func (a *albums) release() {
+	if a.held == nil {
+		return
+	}
+	a.timer.Stop()
+	m := *a.held
+	a.held = nil
+	a.got(m)
+}
+
+// end hands on what is held, and waits for a message that is being handled.
+func (a *albums) end() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.release()
+}
+
+// telegramFiles are the files of a message, of a photo the largest one.
+func telegramFiles(b *bot.Bot, m *models.Message) []File {
+	file := func(id, name, mimeType string, size int64) File {
+		return File{Name: name, MimeType: mimeType, open: func(ctx context.Context) (io.ReadCloser, error) {
+			if size > MaxFile {
+				return nil, ErrFileSize
+			}
+			f, err := b.GetFile(ctx, &bot.GetFileParams{FileID: id})
+			if err != nil {
+				return nil, err
+			}
+			return openAddress(ctx, b.FileDownloadLink(f))
+		}}
+	}
+	switch {
+	case len(m.Photo) > 0:
+		p := m.Photo[len(m.Photo)-1]
+		return []File{file(p.FileID, "photo.jpg", "image/jpeg", int64(p.FileSize))}
+	case m.Voice != nil:
+		v := file(m.Voice.FileID, "voice.ogg", cmp.Or(m.Voice.MimeType, audioType), m.Voice.FileSize)
+		v.Voice = true
+		return []File{v}
+	case m.Audio != nil:
+		return []File{file(m.Audio.FileID, m.Audio.FileName, m.Audio.MimeType, m.Audio.FileSize)}
+	case m.Video != nil:
+		return []File{file(m.Video.FileID, cmp.Or(m.Video.FileName, "video.mp4"), m.Video.MimeType, m.Video.FileSize)}
+	case m.VideoNote != nil:
+		return []File{file(m.VideoNote.FileID, "video.mp4", "video/mp4", int64(m.VideoNote.FileSize))}
+	case m.Document != nil:
+		return []File{file(m.Document.FileID, m.Document.FileName, m.Document.MimeType, m.Document.FileSize)}
+	}
+	return nil
+}
+
+func (t *telegram) SendFile(ctx context.Context, to Address, file Upload) error {
+	b, err := t.client(bot.WithHTTPClient(fileTimeout, fileClient))
+	if err != nil {
+		return err
+	}
+	chat, thread, _ := telegramAddress(to)
+	return withRetry(ctx, func() error {
+		data := &models.InputFileUpload{Filename: file.Name, Data: file.reader()}
+		if file.picture() && len(file.Data) <= telegramPhoto {
+			_, err := b.SendPhoto(ctx, &bot.SendPhotoParams{ChatID: chat, MessageThreadID: thread, Photo: data})
+			// Telegram takes no picture that is very long or very wide as a photo.
+			if !errors.Is(err, bot.ErrorBadRequest) {
+				return err
+			}
+			data.Data = file.reader()
+		}
+		_, err := b.SendDocument(ctx, &bot.SendDocumentParams{ChatID: chat, MessageThreadID: thread, Document: data})
+		return err
+	}, telegramAgain)
 }
 
 func (t *telegram) Send(ctx context.Context, to Address, text string) error {

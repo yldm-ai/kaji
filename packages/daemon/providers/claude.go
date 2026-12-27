@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
@@ -420,51 +419,34 @@ func (c *ClaudeProvider) ListProviderSessions(ctx context.Context, cwd string) (
 	if err != nil {
 		return nil, nil
 	}
-	var out []protocol.ProviderSessionSummary
+	var files []pastSessionFile
 	for _, dir := range entries {
 		if !dir.IsDir() {
 			continue
 		}
-		files, err := os.ReadDir(filepath.Join(root, dir.Name()))
+		list, err := os.ReadDir(filepath.Join(root, dir.Name()))
 		if err != nil {
 			continue
 		}
-		for _, f := range files {
+		for _, f := range list {
 			if f.IsDir() || !strings.HasSuffix(f.Name(), ".jsonl") {
 				continue
 			}
-			info, err := f.Info()
-			if err != nil {
-				continue
+			if info, err := f.Info(); err == nil {
+				files = append(files, pastSessionFile{filepath.Join(root, dir.Name(), f.Name()), strings.TrimSuffix(f.Name(), ".jsonl"), info.ModTime()})
 			}
-			sid := strings.TrimSuffix(f.Name(), ".jsonl")
-			fullPath := filepath.Join(root, dir.Name(), f.Name())
-			sessionCwd, title := readClaudeSessionMeta(fullPath)
-			if sessionCwd == "" {
-				sessionCwd = strings.ReplaceAll(dir.Name(), "-", string(filepath.Separator))
-			}
-			if cwd != "" && filepath.Clean(sessionCwd) != filepath.Clean(cwd) {
-				continue
-			}
-			if title == "" {
-				title = "Claude session " + sid[:min(8, len(sid))]
-			}
-			out = append(out, protocol.ProviderSessionSummary{
-				Provider:          "claude",
-				ProviderSessionID: sid,
-				Cwd:               sessionCwd,
-				Title:             title,
-				UpdatedAt:         info.ModTime().UTC(),
-			})
 		}
 	}
-	sort.Slice(out, func(i, j int) bool {
-		return out[i].UpdatedAt.After(out[j].UpdatedAt)
-	})
-	if len(out) > 30 {
-		out = out[:30]
-	}
-	return out, nil
+	return newestPastSessions(files, func(f pastSessionFile) (protocol.ProviderSessionSummary, bool) {
+		dir, title, byProgram := readClaudeSessionMeta(f.path)
+		if dir == "" {
+			dir = strings.ReplaceAll(filepath.Base(filepath.Dir(f.path)), "-", string(filepath.Separator))
+		}
+		if byProgram || !sameFolder(dir, cwd) {
+			return protocol.ProviderSessionSummary{}, false
+		}
+		return protocol.ProviderSessionSummary{Provider: "claude", Cwd: dir, Title: cmp.Or(title, "Claude session "+f.id[:min(8, len(f.id))])}, true
+	}), nil
 }
 
 // sessionTitle shortens the first prompt of a session to a title.
@@ -475,39 +457,42 @@ func sessionTitle(prompt string) string {
 	return prompt
 }
 
-func readClaudeSessionMeta(path string) (cwd string, title string) {
+// readClaudeSessionMeta reads where a transcript's session runs and what it is about: the name the user gave it or else what they asked first. byProgram is set for a session run through the SDK or `claude -p`, as Kaji does.
+func readClaudeSessionMeta(path string) (cwd, title string, byProgram bool) {
 	f, err := os.Open(path)
 	if err != nil {
-		return "", ""
+		return "", "", false
 	}
 	defer f.Close()
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 0, 32*1024), 512*1024)
-	for lines := 0; lines < 25 && sc.Scan(); lines++ {
-		var row map[string]any
+	for lines := 0; lines < pastSessionHeadLines && sc.Scan() && (cwd == "" || title == ""); lines++ {
+		var row struct {
+			claudeHistoryRow
+			Cwd         string `json:"cwd"`
+			Entrypoint  string `json:"entrypoint"`
+			CustomTitle string `json:"customTitle"`
+		}
 		if json.Unmarshal(sc.Bytes(), &row) != nil {
 			continue
 		}
+		if strings.HasPrefix(row.Entrypoint, "sdk-") {
+			return "", "", true
+		}
 		if cwd == "" {
-			if c, _ := row["cwd"].(string); c != "" {
-				cwd = c
-			}
+			cwd = row.Cwd
 		}
-		if title == "" {
-			if typ, _ := row["type"].(string); typ == "user" {
-				if msg, ok := row["message"].(map[string]any); ok {
-					txt := strings.TrimSpace(stringifyToolContent(msg["content"]))
-					if txt != "" {
-						title = sessionTitle(txt)
-					}
-				}
-			}
+		if title != "" {
+			continue
 		}
-		if cwd != "" && title != "" {
-			break
+		switch {
+		case row.Type == "custom-title":
+			title = firstAsk(row.CustomTitle)
+		case row.Type == "user" && !row.IsMeta && !row.IsSidechain && !row.IsCompactSummary && row.Message != nil:
+			title = firstAsk(extractBlockTextRaw(row.Message.Content))
 		}
 	}
-	return cwd, title
+	return cwd, title, false
 }
 
 func containsFoldASCII(s, lower string) bool {
