@@ -172,6 +172,29 @@ func (c *controlCenter) sessions(ctx context.Context, client *wsClient, req prot
 	return out
 }
 
+// controlSessions answers sm, whose data is req, with the reports of the control computer when there is another one. That one may not know this daemon, for whose own sessions nobody else can answer then.
+func (d *Daemon) controlSessions(ctx context.Context, client *wsClient, sm protocol.SessionMessage, req protocol.ControlSessionsRequest) (res protocol.ControlSessionsResponse, err error) {
+	if req.Local {
+		return d.control.sessions(ctx, client, req), nil
+	}
+	out, asked, err := d.askControl(ctx, client, sm)
+	if !asked {
+		return d.control.sessions(ctx, client, req), nil
+	}
+	if err == nil {
+		err = json.Unmarshal(out, &res)
+	}
+	id := d.cfgMgr.ServerID()
+	if err != nil || slices.ContainsFunc(res.Sessions, func(r protocol.ControlSessionReport) bool { return r.ServerID == id }) {
+		return res, err
+	}
+	if own := d.control.sessions(ctx, nil, req).Sessions; len(own) > 0 {
+		res.Sessions = append(res.Sessions, own...)
+		protocol.SortControlSessions(res.Sessions)
+	}
+	return res, nil
+}
+
 func chosen(r *protocol.ControlSessionReport, req protocol.ControlSessionsRequest) bool {
 	switch {
 	case len(req.SessionIDs) > 0 && !slices.ContainsFunc(req.SessionIDs, func(id string) bool { return id != "" && strings.HasPrefix(r.SessionID, id) }),

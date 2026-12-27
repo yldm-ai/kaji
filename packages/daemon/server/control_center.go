@@ -1340,11 +1340,8 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 		var req protocol.ControlSessionsRequest
 		var res protocol.ControlSessionsResponse
 		err := json.Unmarshal(sm.Data, &req)
-		if err == nil && !req.Local && d.passToControl(ctx, client, sm, protocol.MsgControlSessionsResp) {
-			return true
-		}
 		if err == nil {
-			res = d.control.sessions(ctx, client, req)
+			res, err = d.controlSessions(ctx, client, sm, req)
 		}
 		d.sendSessionReply(client, protocol.MsgControlSessionsResp, sm.RequestID, res, err)
 	case protocol.MsgControlTaskRegisterReq:
