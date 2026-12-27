@@ -114,3 +114,49 @@ func TestComposerPictureFollowsItsSession(t *testing.T) {
 		})
 	}
 }
+
+// Before a picture goes to a model that cannot see it, the composer says so, unless another model describes it.
+func TestComposerWarnsOfUnseenPictures(t *testing.T) {
+	yes, no := true, false
+	picture := protocol.SessionAttachment{Type: "image", Name: "harbor.png", MimeType: "image/png", Path: ".kaji/uploads/harbor.png"}
+	notes := protocol.SessionAttachment{Type: "uploaded_file", Name: "notes.txt", MimeType: "text/plain", Path: ".kaji/uploads/notes.txt"}
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{SkipFirstRun: true})
+		return workspace.PicturesUnseen(cx, s, s.PendingAttachments.Get)
+	}, nsgotest.Size(500, 60))
+	app.Post(func() {
+		s.Providers.Set([]protocol.ProviderSnapshotEntry{{Provider: protocol.KajiAgentProviderID, Enabled: true, Status: protocol.ProviderStatusReady, Models: []protocol.AgentModelDefinition{
+			{ID: "blind", Label: "Blind", Pictures: &no}, {ID: "seeing", Label: "Seeing", Pictures: &yes}, {ID: "unheard", Label: "Unheard"},
+		}}})
+		s.ComposerProvider.Set(protocol.KajiAgentProviderID)
+	})
+	for _, tc := range []struct {
+		model, describer string
+		attached         protocol.SessionAttachment
+		warns            bool
+	}{
+		{"blind", "", picture, true},
+		{"blind", "", notes, false},
+		{"seeing", "", picture, false},
+		{"unheard", "", picture, false},
+		{"blind", "seeing", picture, false},
+	} {
+		app.Post(func() {
+			s.ComposerModel.Set(tc.model)
+			s.PendingAttachments.Set([]protocol.SessionAttachment{tc.attached})
+			s.DaemonConfig.Set(protocol.DaemonConfig{Providers: map[string]protocol.ProviderUserConf{protocol.KajiAgentProviderID: {Options: map[string]any{protocol.KajiAgentOptionPictureModel: tc.describer}}}})
+		})
+		app.Settle()
+		if got := app.Exists("text:Blind can't see pictures. It only learns where they are."); got != tc.warns {
+			t.Errorf("%s with %s, described by %q: warns = %v, want %v", tc.model, tc.attached.Name, tc.describer, got, tc.warns)
+		}
+	}
+	app.Post(func() {
+		s.ComposerModel.Set("blind")
+		s.PendingAttachments.Set([]protocol.SessionAttachment{picture})
+		s.DaemonConfig.Set(protocol.DaemonConfig{})
+	})
+	app.Settle()
+	app.Screenshot("composer/pictures-unseen")
+}

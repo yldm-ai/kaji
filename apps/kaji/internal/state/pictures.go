@@ -48,6 +48,21 @@ func IsPicture(att protocol.SessionAttachment) bool {
 	return att.Type == "image" || strings.HasPrefix(strings.ToLower(att.MimeType), "image/")
 }
 
+// ModelBlindToPictures names the composer's model when attachments hold a picture that it is known not to take and that no other model describes for it, "" otherwise (tracked).
+func (s *AppState) ModelBlindToPictures(attachments []protocol.SessionAttachment) string {
+	if !slices.ContainsFunc(attachments, IsPicture) {
+		return ""
+	}
+	m := s.ComposerModelEntry()
+	if m == nil || m.Pictures == nil || *m.Pictures {
+		return ""
+	}
+	if by, _ := s.DaemonConfig.Get().Providers[m.Provider].Options[protocol.KajiAgentOptionPictureModel].(string); by != "" && by != m.ID {
+		return ""
+	}
+	return m.Label
+}
+
 // AttachedPicture is the picture att carries, or keeps in the directory cwd.
 func AttachedPicture(att protocol.SessionAttachment, cwd string) Picture {
 	p := Picture{Name: att.Name, Path: att.Path, Cwd: cwd, Attachment: &att}

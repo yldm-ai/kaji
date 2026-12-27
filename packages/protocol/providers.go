@@ -46,12 +46,16 @@ type ModelFacts struct {
 	ContextWindow int `json:"contextWindow,omitempty" yaml:"context_window,omitempty"`
 	// Price is what the model costs, for an agent that works out its cost from it; nil leaves it to the provider.
 	Price *ModelPrice `json:"price,omitempty" yaml:"price,omitempty"`
+	// Pictures says whether the model takes pictures; nil leaves it to the provider.
+	Pictures *bool `json:"pictures,omitempty" yaml:"pictures,omitempty"`
 }
 
 // Equal reports whether f and o say the same.
 func (f ModelFacts) Equal(o ModelFacts) bool {
-	return f.ContextWindow == o.ContextWindow && (f.Price == o.Price || f.Price != nil && o.Price != nil && *f.Price == *o.Price)
+	return f.ContextWindow == o.ContextWindow && equalPtr(f.Price, o.Price) && equalPtr(f.Pictures, o.Pictures)
 }
+
+func equalPtr[T comparable](a, b *T) bool { return a == b || a != nil && b != nil && *a == *b }
 
 // ModelPrice is what a model costs, in USD for a million tokens. A price of zeros is that of a free model.
 type ModelPrice struct {
@@ -345,6 +349,8 @@ const (
 	KajiAgentOptionSearchURL = "webSearchUrl"
 	// KajiAgentOptionLocalPages is true when the agent may fetch pages of its host and of the host's local network.
 	KajiAgentOptionLocalPages = "localPages"
+	// KajiAgentOptionPictureModel names the model of the same service that describes pictures for the ones that take none.
+	KajiAgentOptionPictureModel = "pictureModel"
 )
 
 const (

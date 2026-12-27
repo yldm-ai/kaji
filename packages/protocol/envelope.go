@@ -173,6 +173,8 @@ type ServerFeatures struct {
 	RepositorySkills bool `json:"repositorySkills,omitempty"`
 	// ModelFacts means the daemon keeps what the user says of a model (ProviderUserConf.ModelFacts).
 	ModelFacts bool `json:"modelFacts,omitempty"`
+	// ModelPictures means the daemon knows ModelFacts.Pictures and KajiAgentOptionPictureModel.
+	ModelPictures bool `json:"modelPictures,omitempty"`
 	// AgentWeb means Kaji's own agent fetches pages, and searches the web with the service its options name.
 	AgentWeb bool `json:"agentWeb,omitempty"`
 	// DemoWorkspace advertises workspace.create_demo.request.

@@ -102,7 +102,7 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 					if thinking {
 						headers = []string{"ID", "MODEL", "THINKING IDS", "DEFAULT THINKING"}
 					} else if p.IsKajiAgent() {
-						headers = []string{"ID", "MODEL", "CONTEXT", "INPUT/1M", "OUTPUT/1M"}
+						headers = []string{"ID", "MODEL", "CONTEXT", "INPUT/1M", "OUTPUT/1M", "PICTURES"}
 					}
 					rows := make([][]string, 0, len(p.Models))
 					for _, m := range p.Models {
