@@ -42,7 +42,7 @@ type Notice struct {
 	Icon   Icon
 	Tint   func() core.Color
 	Title  func() string
-	// OnPress, when set, opens what the notice is about, with a chevron behind the title.
+	// OnPress, when set, opens what the notice is about. The title is smaller then and has a chevron, so that the notice is no higher than one line of a list.
 	OnPress func()
 	// End closes or hides it, in a target of its own.
 	End      core.Node
@@ -51,9 +51,13 @@ type Notice struct {
 
 func (n Notice) Render(cx *core.Scope) core.Node {
 	colors := ColorsOf(cx)
+	title := TypeName.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Symmetric(11, 0)})
+	if n.OnPress != nil {
+		title = title.Merge(core.Style{FontSize: TypeBody.FontSize, LineHeight: 20, Padding: core.Symmetric(2, 0)})
+	}
 	head := []core.Node{
 		core.View{Style: core.Style{Width: core.Pt(avatarSize), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, Children: []core.Node{theme.IconOf(n.Icon, 22, n.Tint)}},
-		Label(n.Title, TypeName.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Symmetric(11, 0)}), colors.Text, 3),
+		Label(n.Title, title, colors.Text, 3),
 	}
 	if n.OnPress != nil {
 		head = []core.Node{base.Button{TestID: n.TestID + "-open", LabelFunc: n.Title, OnPress: func(core.PressEvent) { n.OnPress() }, Style: Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12}), StyleFunc: Pressed(cx),

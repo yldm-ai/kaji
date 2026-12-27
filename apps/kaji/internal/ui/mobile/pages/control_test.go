@@ -319,7 +319,7 @@ func TestControlNamesItsComputer(t *testing.T) {
 // Beside a page the computer stands under the title, and its name takes the line instead of a rest of it.
 func TestControlNamesItsComputerInANarrowColumn(t *testing.T) {
 	const name = "MacBook Pro in the studio"
-	place := func(columns bool, width core.Points) (title, host core.Rect, named core.Points) {
+	place := func(columns bool, width core.Points) (title, host core.Bounds, named core.Points) {
 		t.Helper()
 		r := startControl(t, nil, nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Size(width, 800))
 		r.set(func() {
