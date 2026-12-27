@@ -304,6 +304,8 @@ func AcceptSettings(t *testing.T) {
 	waitCfg("tool group off", func(c protocol.DaemonConfig) bool {
 		return slices.Contains(c.DisabledKajiToolGroups, protocol.KajiToolGroupVisuals)
 	})
+	app.Press("id:settings-tool-search-switch")
+	waitCfg("tool search", func(c protocol.DaemonConfig) bool { return c.KajiToolSearch })
 	tools := cfg().InjectKajiTools
 	app.Press("id:settings-kaji-tools-switch")
 	waitCfg("kaji tools", func(c protocol.DaemonConfig) bool { return c.InjectKajiTools != tools })

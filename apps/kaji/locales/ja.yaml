@@ -3431,6 +3431,10 @@ settingsKajiTools:
   message: セッションに Kaji ツールを提供
 settingsKajiToolsDesc:
   message: Kaji が起動したセッションがサブエージェントを作成し、ワークスペース・ターミナル・スケジュールを管理できます。次のターンから反映されます。
+settingsToolSearch:
+  message: 必要なツールだけ読み込む
+settingsToolSearchDesc:
+  message: セッションはサブエージェント用のツールで始まり、ほかのグループは検索したときに読み込みます。その分、コンテキストに空きができます。
 settingsToolGroupOrchestration:
   message: オーケストレーション
 settingsToolGroupOrchestrationDesc:

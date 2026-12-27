@@ -3527,6 +3527,10 @@ settingsKajiTools:
   message: Kaji tools for sessions
 settingsKajiToolsDesc:
   message: Sessions launched by Kaji can create subagents and manage workspaces, terminals and schedules. Takes effect on the next turn.
+settingsToolSearch:
+  message: Find tools when needed
+settingsToolSearchDesc:
+  message: Sessions start with the tools for subagents and load the other groups once they look for them, which leaves more of the context free.
 settingsToolGroupOrchestration:
   message: Orchestration
 settingsToolGroupOrchestrationDesc:

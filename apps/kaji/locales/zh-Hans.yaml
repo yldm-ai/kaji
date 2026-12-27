@@ -3431,6 +3431,10 @@ settingsKajiTools:
   message: 为会话提供 Kaji 工具
 settingsKajiToolsDesc:
   message: 由 Kaji 启动的会话可以创建子智能体，并管理工作区、终端和定时任务。下一轮对话起生效。
+settingsToolSearch:
+  message: 按需加载工具
+settingsToolSearchDesc:
+  message: 会话开始时只带子智能体工具，其他分组在搜索到时才加载，为上下文留出更多空间。
 settingsToolGroupOrchestration:
   message: 编排
 settingsToolGroupOrchestrationDesc:

@@ -3102,6 +3102,8 @@ const (
 	textSettingsSessionTools
 	textSettingsKajiTools
 	textSettingsKajiToolsDesc
+	textSettingsToolSearch
+	textSettingsToolSearchDesc
 	textSettingsToolGroupOrchestration
 	textSettingsToolGroupOrchestrationDesc
 	textSettingsToolGroupWorkspace
@@ -7322,6 +7324,8 @@ var keyOfText = [numTexts]string{
 	"settingsSessionTools",
 	"settingsKajiTools",
 	"settingsKajiToolsDesc",
+	"settingsToolSearch",
+	"settingsToolSearchDesc",
 	"settingsToolGroupOrchestration",
 	"settingsToolGroupOrchestrationDesc",
 	"settingsToolGroupWorkspace",
@@ -11540,6 +11544,8 @@ No sessions running
 Session tools
 Kaji tools for sessions
 Sessions launched by Kaji can create subagents and manage workspaces, terminals and schedules. Takes effect on the next turn.
+Find tools when needed
+Sessions start with the tools for subagents and load the other groups once they look for them, which leaves more of the context free.
 Orchestration
 Sessions, queues and providers
 Workspaces
@@ -15758,6 +15764,8 @@ Kaji 実行中のみ
 セッションツール
 セッションに Kaji ツールを提供
 Kaji が起動したセッションがサブエージェントを作成し、ワークスペース・ターミナル・スケジュールを管理できます。次のターンから反映されます。
+必要なツールだけ読み込む
+セッションはサブエージェント用のツールで始まり、ほかのグループは検索したときに読み込みます。その分、コンテキストに空きができます。
 オーケストレーション
 セッション、キュー、プロバイダー
 ワークスペース
@@ -19976,6 +19984,8 @@ Kaji 运行时有效
 会话工具
 为会话提供 Kaji 工具
 由 Kaji 启动的会话可以创建子智能体，并管理工作区、终端和定时任务。下一轮对话起生效。
+按需加载工具
+会话开始时只带子智能体工具，其他分组在搜索到时才加载，为上下文留出更多空间。
 编排
 会话、消息队列和提供商
 工作区
@@ -48003,6 +48013,20 @@ func SettingsKajiToolsDesc(cx *core.Scope) string { return textFor(cx, textSetti
 
 // SettingsKajiToolsDesc is the package's SettingsKajiToolsDesc in the language of msgs.
 func (msgs Messages) SettingsKajiToolsDesc() string { return msgs.text(textSettingsKajiToolsDesc) }
+
+// SettingsToolSearch says "Find tools when needed"
+// in the language the app shows under cx.
+func SettingsToolSearch(cx *core.Scope) string { return textFor(cx, textSettingsToolSearch) }
+
+// SettingsToolSearch is the package's SettingsToolSearch in the language of msgs.
+func (msgs Messages) SettingsToolSearch() string { return msgs.text(textSettingsToolSearch) }
+
+// SettingsToolSearchDesc says "Sessions start with the tools for subagents and load the other groups once they look for them, which leaves more of the context free."
+// in the language the app shows under cx.
+func SettingsToolSearchDesc(cx *core.Scope) string { return textFor(cx, textSettingsToolSearchDesc) }
+
+// SettingsToolSearchDesc is the package's SettingsToolSearchDesc in the language of msgs.
+func (msgs Messages) SettingsToolSearchDesc() string { return msgs.text(textSettingsToolSearchDesc) }
 
 // SettingsToolGroupOrchestration says "Orchestration"
 // in the language the app shows under cx.
