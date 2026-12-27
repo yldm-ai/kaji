@@ -33,14 +33,10 @@ type goalVerdict struct {
 	reason string
 }
 
-var (
-	// goalFencedBlock matches each fenced block, with an optional json language tag.
-	goalFencedBlock = regexp.MustCompile("(?is)```(?:jsonc?)?[ \\t]*\\n?(.*?)```")
-	// goalBareObject matches an unfenced flat object that names goal_status.
-	goalBareObject = regexp.MustCompile(`\{[^{}]*"goal_status"[^{}]*\}`)
-)
+// goalFencedBlock matches each fenced block, with an optional json language tag.
+var goalFencedBlock = regexp.MustCompile("(?is)```(?:jsonc?)?[ \\t]*\\n?(.*?)```")
 
-// parseGoalVerdict reads the verdict a goal turn ended with: the last fenced JSON block with a valid goal_status, else the last bare object naming one. It never infers a verdict from prose.
+// parseGoalVerdict reads the verdict a goal turn ended with: the last fenced JSON block with a valid goal_status, else the last such object anywhere in the text, which is also how a verdict is found whose reason has a fence in it. It never infers a verdict from prose.
 func parseGoalVerdict(text string) (goalVerdict, bool) {
 	var last goalVerdict
 	found := false
@@ -52,12 +48,18 @@ func parseGoalVerdict(text string) (goalVerdict, bool) {
 	if found {
 		return last, true
 	}
-	for _, m := range goalBareObject.FindAllString(text, -1) {
-		if v, ok := decodeGoalVerdict(m); ok {
-			last, found = v, true
+	// JSON itself says where an object ends: a reason can have braces of its own.
+	status := max(0, strings.LastIndex(text, `"goal_status"`))
+	for start := strings.LastIndexByte(text[:status], '{'); start >= 0; start = strings.LastIndexByte(text[:start], '{') {
+		var object json.RawMessage
+		if json.NewDecoder(strings.NewReader(text[start:])).Decode(&object) != nil {
+			continue
+		}
+		if v, ok := decodeGoalVerdict(string(object)); ok {
+			return v, true
 		}
 	}
-	return last, found
+	return goalVerdict{}, false
 }
 
 func decodeGoalVerdict(candidate string) (goalVerdict, bool) {
