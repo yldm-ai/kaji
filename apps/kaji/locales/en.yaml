@@ -3722,6 +3722,18 @@ settingsToolGroupBrowser:
   message: Browser
 settingsToolGroupVisuals:
   message: "Visual replies"
+settingsPictures:
+  message: "Pictures"
+settingsPicturesService:
+  message: "Service for pictures"
+settingsPicturesServiceDetail:
+  message: "Makes and edits pictures for sessions through the OpenAI Images API. Descriptions and the pictures to edit go to it."
+settingsPicturesModel:
+  message: "Model"
+settingsPicturesKey:
+  message: "Key"
+settingsPicturesKeyKept:
+  message: "The host keeps a key"
 settingsToolGroupVisualsDesc:
   message: "Charts, tables and diagrams sessions show in the chat"
 composerSubagents:

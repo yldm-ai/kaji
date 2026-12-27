@@ -129,6 +129,8 @@ type ServerFeatures struct {
 	HostRoles bool `json:"hostRoles,omitempty"`
 	// Proxy means the daemon follows DaemonConfig.Proxy.
 	Proxy bool `json:"proxy,omitempty"`
+	// PictureService means the daemon follows DaemonConfig.Pictures.
+	PictureService bool `json:"pictureService,omitempty"`
 	// ProxyTest advertises proxy.test.request.
 	ProxyTest bool `json:"proxyTest,omitempty"`
 	// OwnCertificates means the daemon follows ProxyConfig.CAFile.

@@ -3292,6 +3292,12 @@ const (
 	textSettingsToolGroupComputer
 	textSettingsToolGroupBrowser
 	textSettingsToolGroupVisuals
+	textSettingsPictures
+	textSettingsPicturesService
+	textSettingsPicturesServiceDetail
+	textSettingsPicturesModel
+	textSettingsPicturesKey
+	textSettingsPicturesKeyKept
 	textSettingsToolGroupVisualsDesc
 	textComposerSubagentsFollow
 	textComposerModelDefault
@@ -7652,6 +7658,12 @@ var keyOfText = [numTexts]string{
 	"settingsToolGroupComputer",
 	"settingsToolGroupBrowser",
 	"settingsToolGroupVisuals",
+	"settingsPictures",
+	"settingsPicturesService",
+	"settingsPicturesServiceDetail",
+	"settingsPicturesModel",
+	"settingsPicturesKey",
+	"settingsPicturesKeyKept",
 	"settingsToolGroupVisualsDesc",
 	"composerSubagentsFollow",
 	"composerModelDefault",
@@ -12010,6 +12022,12 @@ Pull requests
 Computer
 Browser
 Visual replies
+Pictures
+Service for pictures
+Makes and edits pictures for sessions through the OpenAI Images API. Descriptions and the pictures to edit go to it.
+Model
+Key
+The host keeps a key
 Charts, tables and diagrams sessions show in the chat
 Same as the main session
 Default
@@ -16368,6 +16386,12 @@ Kaji が起動したセッションがサブエージェントを作成し、ワ
 コンピュータ操作
 ブラウザー
 ビジュアル返信
+画像
+画像を作るサービス
+OpenAI の Images API を通じて、セッションのために画像を作成・編集します。説明文と編集する画像がこのサービスに送られます。
+モデル
+キー
+ホストがキーを保管しています
 セッションがチャットに表示するグラフ・表・図
 メインセッションと同じ
 デフォルト
@@ -20726,6 +20750,12 @@ Pull Request
 电脑操作
 浏览器
 可视化回复
+图片
+制作图片的服务
+通过 OpenAI 的 Images API 为会话制作和编辑图片。描述文字和要编辑的图片会发送给它。
+模型
+密钥
+主机保存着一个密钥
 会话在对话中展示的图表、表格和示意图
 跟随主会话
 默认
@@ -51100,6 +51130,52 @@ func SettingsToolGroupVisuals(cx *core.Scope) string {
 func (msgs Messages) SettingsToolGroupVisuals() string {
 	return msgs.text(textSettingsToolGroupVisuals)
 }
+
+// SettingsPictures says "Pictures"
+// in the language the app shows under cx.
+func SettingsPictures(cx *core.Scope) string { return textFor(cx, textSettingsPictures) }
+
+// SettingsPictures is the package's SettingsPictures in the language of msgs.
+func (msgs Messages) SettingsPictures() string { return msgs.text(textSettingsPictures) }
+
+// SettingsPicturesService says "Service for pictures"
+// in the language the app shows under cx.
+func SettingsPicturesService(cx *core.Scope) string { return textFor(cx, textSettingsPicturesService) }
+
+// SettingsPicturesService is the package's SettingsPicturesService in the language of msgs.
+func (msgs Messages) SettingsPicturesService() string { return msgs.text(textSettingsPicturesService) }
+
+// SettingsPicturesServiceDetail says "Makes and edits pictures for sessions through the OpenAI Images API. Descriptions and the pictures to edit go to it."
+// in the language the app shows under cx.
+func SettingsPicturesServiceDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsPicturesServiceDetail)
+}
+
+// SettingsPicturesServiceDetail is the package's SettingsPicturesServiceDetail in the language of msgs.
+func (msgs Messages) SettingsPicturesServiceDetail() string {
+	return msgs.text(textSettingsPicturesServiceDetail)
+}
+
+// SettingsPicturesModel says "Model"
+// in the language the app shows under cx.
+func SettingsPicturesModel(cx *core.Scope) string { return textFor(cx, textSettingsPicturesModel) }
+
+// SettingsPicturesModel is the package's SettingsPicturesModel in the language of msgs.
+func (msgs Messages) SettingsPicturesModel() string { return msgs.text(textSettingsPicturesModel) }
+
+// SettingsPicturesKey says "Key"
+// in the language the app shows under cx.
+func SettingsPicturesKey(cx *core.Scope) string { return textFor(cx, textSettingsPicturesKey) }
+
+// SettingsPicturesKey is the package's SettingsPicturesKey in the language of msgs.
+func (msgs Messages) SettingsPicturesKey() string { return msgs.text(textSettingsPicturesKey) }
+
+// SettingsPicturesKeyKept says "The host keeps a key"
+// in the language the app shows under cx.
+func SettingsPicturesKeyKept(cx *core.Scope) string { return textFor(cx, textSettingsPicturesKeyKept) }
+
+// SettingsPicturesKeyKept is the package's SettingsPicturesKeyKept in the language of msgs.
+func (msgs Messages) SettingsPicturesKeyKept() string { return msgs.text(textSettingsPicturesKeyKept) }
 
 // SettingsToolGroupVisualsDesc says "Charts, tables and diagrams sessions show in the chat"
 // in the language the app shows under cx.

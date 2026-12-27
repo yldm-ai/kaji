@@ -3609,6 +3609,18 @@ settingsToolGroupBrowser:
   message: ブラウザー
 settingsToolGroupVisuals:
   message: "ビジュアル返信"
+settingsPictures:
+  message: "画像"
+settingsPicturesService:
+  message: "画像を作るサービス"
+settingsPicturesServiceDetail:
+  message: "OpenAI の Images API を通じて、セッションのために画像を作成・編集します。説明文と編集する画像がこのサービスに送られます。"
+settingsPicturesModel:
+  message: "モデル"
+settingsPicturesKey:
+  message: "キー"
+settingsPicturesKeyKept:
+  message: "ホストがキーを保管しています"
 settingsToolGroupVisualsDesc:
   message: "セッションがチャットに表示するグラフ・表・図"
 composerSubagents:

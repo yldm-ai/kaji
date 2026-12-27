@@ -728,6 +728,8 @@ type DaemonConfig struct {
 	Projects ProjectsConfig `json:"projects" yaml:"projects,omitempty"`
 	// Proxy is how the daemon and what it starts reach the internet.
 	Proxy ProxyConfig `json:"proxy" yaml:"proxy,omitempty"`
+	// Pictures is the service that makes pictures for sessions.
+	Pictures PictureService `json:"pictures" yaml:"pictures,omitempty"`
 	// Worktrees says where new worktrees go.
 	Worktrees WorktreesConfig `json:"worktrees" yaml:"worktrees,omitempty"`
 	// Bots configures Orca-style persistent AI teammate bots (enabled by default).
