@@ -216,6 +216,7 @@ func renderShell(command string, c *evalContext) (rendered string, env []string,
 		return st.staticRendered, env, nil
 	}
 
+	var texts []heredocText
 	var out strings.Builder
 	out.Grow(len(command) + len(st.slots)*16)
 	for i := range st.slots {
@@ -235,13 +236,10 @@ func renderShell(command string, c *evalContext) (rendered string, env []string,
 			env = append(env, s.envPrefix+val)
 		case placeQuotedHeredoc:
 			val := evalShellSlotValue(s.part, c, &valBuf)
-			// Nothing is expanded here, so the value itself has to stand here. It is text for the command, unless it ends the text.
-			for line := range strings.Lines(val) {
-				if strings.TrimSpace(line) == s.delimiter {
-					return "", nil, fmt.Errorf("the value of {{%s}} has the line %q, which ends the text it stands in", s.part.rawKey, s.delimiter)
-				}
-			}
+			// Nothing is expanded here, so the value itself has to stand here.
+			from := out.Len()
 			out.WriteString(val)
+			texts = append(texts, heredocText{slot: s, from: from, to: out.Len()})
 		default:
 			val := evalShellSlotValue(s.part, c, &valBuf)
 			out.WriteString(s.renderRef)
@@ -249,7 +247,34 @@ func renderShell(command string, c *evalContext) (rendered string, env []string,
 		}
 	}
 	out.WriteString(st.tail)
-	return out.String(), env, nil
+	rendered = out.String()
+	for _, t := range texts {
+		if t.endsText(rendered) {
+			return "", nil, fmt.Errorf("the value of {{%s}} makes the line %q, which ends the text it stands in", t.slot.part.rawKey, t.slot.delimiter)
+		}
+	}
+	return rendered, env, nil
+}
+
+// heredocText is a value that stands as itself in a text whose delimiter is quoted, from byte from to byte to of the rendered command.
+type heredocText struct {
+	slot     *shellSlot
+	from, to int
+}
+
+// endsText reports whether one of the lines the value is part of, with what stands before and after it, is the delimiter.
+func (t heredocText) endsText(command string) bool {
+	from := strings.LastIndexByte(command[:t.from], '\n') + 1
+	to := len(command)
+	if i := strings.IndexByte(command[t.to:], '\n'); i >= 0 {
+		to = t.to + i
+	}
+	for line := range strings.Lines(command[from:to]) {
+		if strings.TrimSpace(line) == t.slot.delimiter {
+			return true
+		}
+	}
+	return false
 }
 
 // placeSlots finds the innermost part of the command around each slot.
