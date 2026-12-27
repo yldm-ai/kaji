@@ -481,6 +481,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 			cx.Untrack(func() {
 				draft.reset(company.Profile.Get())
 				managing.Set(false)
+				setup.Set("")
 				rebase = false
 				busy.Set(false)
 				failure.Set("")
@@ -561,7 +562,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 			if sh.MoveOnboarding(1) {
 				return
 			}
-			full := !sh.OnboardingCompanyOnly()
+			full := !sh.OnboardingOneStep()
 			complete()
 			if full {
 				app.Home.Show(len(app.Projects.GetUntracked()) > 0)
@@ -627,8 +628,8 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 		TestID: "onboarding-dialog",
 		Open:   sh.OnboardingOpen.Get,
 		TitleFunc: func() string {
-			if sh.OnboardingCompanyOnly() {
-				return locales.ShellOnboardCompany(cx)
+			if sh.OnboardingOneStep() {
+				return stepTitle()
 			}
 			return locales.ShellOnboardWelcome(cx)
 		},
@@ -715,7 +716,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 				OnPress:  skip,
 			},
 			core.Show{
-				When: func() bool { return sh.OnboardingPosition() > 0 },
+				When: func() bool { return sh.OnboardingPosition() > 0 || setup.Get() != "" || managing.Get() },
 				Then: func(cx *core.Scope) core.Node {
 					return motion.Action{
 						TestID:   "onboarding-back",
@@ -983,7 +984,7 @@ func onboardingProviders(cx *core.Scope, app *state.AppState, manage func(), con
 		core.Show{When: func() bool { return len(app.Providers.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
 			return theme.Textf(func() string { return locales.ShellOnboardNoAgents(cx) }, 13, ui.Regular, colors.Muted)
 		}},
-		core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
+		core.Each(app.AgentsToSetUp, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
 			func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
 				id := item().Provider
 				ready := func() bool { return item().Enabled && item().Status == protocol.ProviderStatusReady }

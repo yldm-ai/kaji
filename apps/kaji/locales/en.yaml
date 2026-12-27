@@ -8811,6 +8811,8 @@ shellAgentCheckLogin:
   message: "Check sign-in"
 shellAgentSignedIn:
   message: "Signed in"
+agentSetUp:
+  message: "Set up an agent"
 agentSignedOut:
   message: "{agent} is not signed in."
   description: The agent's own command said so. A button to sign in follows.

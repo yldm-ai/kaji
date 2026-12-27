@@ -229,7 +229,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 					core.Show{
 						When: isKajiAgent,
 						Then: func(cx *core.Scope) core.Node {
-							return kajiAgentServiceForm(cx, app, providerID.GetUntracked(), busy, report)
+							return KajiAgentServiceForm(cx, app, providerID.GetUntracked(), busy, report)
 						},
 					},
 					core.Show{

@@ -123,6 +123,7 @@ func DispatchForm(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus,
 							return large.Button(cx, "home-dispatch-large", ref)
 						},
 					},
+					core.Show{When: app.NoAgentReady, Then: func(cx *core.Scope) core.Node { return noAgentNotice(cx, app) }},
 					// Later on a failed turn says so in its conversation.
 					core.Show{When: func() bool { return len(app.Sessions.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
 						return SignedOutNotice(cx, app, app.OpenProviderDetails)
@@ -135,6 +136,15 @@ func DispatchForm(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus,
 			},
 		},
 	}
+}
+
+// noAgentNotice says that no agent can take the task and leads to the wizard's step that sets one up.
+func noAgentNotice(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{TestID: "home-no-agent", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
+		theme.Textf(func() string { return locales.ShellOnboardNoAgents(cx) }, 13, ui.Regular, colors.Text),
+		motion.Action{TestID: "home-set-up-agent", TextFunc: func() string { return locales.AgentSetUp(cx) }, Icon: lucide.Bot, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { app.Shell.StartOnboarding([]int{state.OnboardingProviders}) }},
+	}}
 }
 
 // HomeChip is the face of a dispatch bar picker: an icon, the current choice and a chevron.

@@ -8640,6 +8640,8 @@ shellAgentCheckLogin:
   message: "ログイン状態を確認"
 shellAgentSignedIn:
   message: "ログイン済み"
+agentSetUp:
+  message: "エージェントを設定"
 agentSignedOut:
   message: "{agent} にログインしていません。"
 shellAgentNotSignedIn:

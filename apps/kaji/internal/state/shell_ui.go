@@ -1111,10 +1111,8 @@ func (sh *ShellUIState) StartOnboarding(steps []int) {
 	sh.OnboardingOpen.Set(true)
 }
 
-// OnboardingCompanyOnly reports that the wizard sets up a new host's company for a client that finished onboarding before.
-func (sh *ShellUIState) OnboardingCompanyOnly() bool {
-	return slices.Equal(sh.OnboardingSteps.Get(), []int{OnboardingCompany})
-}
+// OnboardingOneStep reports that the wizard asks for one thing alone, the company of a new host or an agent, and leaves the client's onboarding as it was.
+func (sh *ShellUIState) OnboardingOneStep() bool { return len(sh.OnboardingSteps.Get()) == 1 }
 
 // OnboardingPosition is the index of the current step in the open wizard, or -1 when the step is not one of its steps.
 func (sh *ShellUIState) OnboardingPosition() int {
@@ -1132,9 +1130,9 @@ func (sh *ShellUIState) MoveOnboarding(delta int) bool {
 	return true
 }
 
-// FinishOnboarding closes the wizard. The company-only wizard leaves the client's onboarding and release notes as they were; any other wizard completes onboarding (CompleteOnboarding).
+// FinishOnboarding closes the wizard. A wizard of one step leaves the client's onboarding and release notes as they were; any other wizard completes onboarding (CompleteOnboarding).
 func (sh *ShellUIState) FinishOnboarding(latestRelease string) {
-	if !sh.OnboardingCompanyOnly() {
+	if !sh.OnboardingOneStep() {
 		sh.CompleteOnboarding(latestRelease)
 		return
 	}

@@ -351,6 +351,7 @@ func TestKajiVoiceDictationVisualAcceptance(t *testing.T) { settings.VoiceDictat
 func TestKajiShortcutOverridesRebind(t *testing.T)        { settings.ShortcutOverridesRebind(t) }
 func TestKajiFirstRunOnboarding(t *testing.T)             { settings.FirstRunOnboarding(t) }
 func TestKajiFirstRunAgent(t *testing.T)                  { settings.FirstRunAgent(t) }
+func TestKajiHomeSetsUpAnAgent(t *testing.T)              { settings.HomeSetsUpAnAgent(t) }
 func TestKajiSignInCheck(t *testing.T)                    { settings.SignInCheck(t) }
 func TestKajiFirstRunTools(t *testing.T)                  { settings.FirstRunTools(t) }
 func TestKajiFirstRunSampleTask(t *testing.T)             { settings.FirstRunTask(t, true) }

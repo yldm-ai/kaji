@@ -8640,6 +8640,8 @@ shellAgentCheckLogin:
   message: "检查登录状态"
 shellAgentSignedIn:
   message: "已登录"
+agentSetUp:
+  message: "设置智能体"
 agentSignedOut:
   message: "{agent} 尚未登录。"
 shellAgentNotSignedIn:
