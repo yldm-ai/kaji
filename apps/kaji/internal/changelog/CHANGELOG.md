@@ -184,8 +184,6 @@
 - A project without a worktree setup command is offered the one that installs its dependencies, read from its lockfiles; one press fills it in.
 - An archived chat can be brought back with Undo for a few seconds, with what you had written in it, and on a phone a swipe past half of a row archives the workspace or marks it done at once.
 - A workspace can span further folders: add one in the file tree or with `kaji workspace folder add`, and its files are opened, searched and worked on by sessions like those of the project.
-- Projects, boards, secrets, MCP servers, bots and groups keep what you are writing when the host refreshes, and never carry it over to another project, board, bot or group.
-- Removing a project asks first and says what is lost: its settings, secrets and MCP servers. Its files stay on disk.
 
 ### Files and Git
 
@@ -403,9 +401,6 @@
 - A bot that chooses to stay silent no longer posts "[PASS]" or "NO_REPLY" into a group or a chat, alone or beside its answer.
 - `/loop 10m Check the deploy` repeats a prompt in a session with any agent until a number of runs, a time or a condition such as "the deploy is live", with its progress and Stop above the message box, and `kaji loop` does the same from the terminal.
 - A schedule can start its sessions from a session profile, with its instructions and MCP servers, in the schedule form or with `kaji schedule create --profile`.
-- Saving a schedule, workflow or bot group twice by accident creates one, and what the host refuses stays in the form with the reason.
-- Topics, skills, rules and tasks for a bot that the host refuses keep their text, and the memory of a bot or group can be edited once it has been read, with the reason shown when that fails.
-- A broadcast from the control room of Kaji Studio reaches every mission instead of only the first, and a command that the host refuses goes back into its field.
 
 ### Command line
 
