@@ -251,9 +251,10 @@ func (r *standalone) run(d *server.Daemon) error {
 		d.Close()
 		return nil
 	case <-trialOver:
+		slog.Warn("nobody ended this trial")
 		stopWork()
 		d.Close()
-		return errors.New("nobody ended this trial")
+		return nil
 	case err := <-r.closed:
 		return err
 	case in := <-r.intents:
