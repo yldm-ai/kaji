@@ -56,7 +56,7 @@ func startRepositoryApp(t *testing.T, session *protocol.SessionConfig, prompt st
 	a.App = nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		a.st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 		return fixture.RootOf(cx, a.st)
-	}, nsgotest.Size(1360, 860), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), fixture.EnglishStorage(nil))
+	}, nsgotest.Size(1840, 860), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), fixture.EnglishStorage(nil))
 	a.WaitFor("id:home-surface", 8*time.Second)
 	a.cl = fixture.DialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

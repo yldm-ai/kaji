@@ -2,6 +2,7 @@ package company
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -21,6 +22,13 @@ func CtrlTeal() core.Color  { return core.RGB(0x77e6cc) }
 func CtrlWhite() core.Color { return core.RGB(0xffffff) }
 func CtrlMuted() core.Color { return core.RGB(0x9fb6d2) }
 
+// questionReplies are the answers given so far to a request of several questions, by the key of each. The host gets them together.
+type questionReplies struct {
+	questionID string
+	given      int
+	answers    map[string]string
+}
+
 // ControlDesk is the Central Control Room without its layout: the roster, the orders it sends and the parts of an employee's card. The desktop draws it over the 3D office (studioControlRoomOverlay) and the phone as a page (studioControlRoomPhone).
 type ControlDesk struct {
 	Deps ControlRoomDeps
@@ -29,6 +37,7 @@ type ControlDesk struct {
 	AllFloors     *core.Signal[bool]
 	commandText   *core.Signal[string]
 	replyText     *core.Signal[string]
+	replies       *core.Signal[questionReplies]
 	BottomTab     *core.Signal[string] // "dispatch" | "broadcast"
 	dispatchRoom  *core.Signal[string]
 	DispatchText  *core.Signal[string]
@@ -55,6 +64,7 @@ func NewControlDesk(cx *core.Scope, deps ControlRoomDeps) *ControlDesk {
 		AllFloors:     core.NewSignal(cx, true),
 		commandText:   core.NewSignal(cx, ""),
 		replyText:     core.NewSignal(cx, ""),
+		replies:       core.NewSignalFunc(cx, questionReplies{}, nil),
 		BottomTab:     core.NewSignal(cx, "dispatch"),
 		dispatchRoom:  core.NewSignal(cx, "auto"),
 		DispatchText:  core.NewSignal(cx, ""),
@@ -75,6 +85,21 @@ func NewControlDesk(cx *core.Scope, deps ControlRoomDeps) *ControlDesk {
 		)
 	}, equalControlEmployees).Get
 
+	// A reply stays in the field until the question it answers is gone, as the host may refuse it.
+	asked := core.NewMemo(cx, func() string {
+		id := deps.SelectedID.Get()
+		for _, e := range d.Roster() {
+			if e.ID == id && len(e.Questions) > 0 {
+				return e.Questions[0].ID
+			}
+		}
+		return ""
+	})
+	cx.Effect(func() {
+		asked.Get()
+		cx.Untrack(func() { d.replyText.Set("") })
+	})
+
 	d.SelectEmployee = func(e ControlEmployee) {
 		if e.Level >= 0 && e.Level < deps.Floors() && e.Level != deps.FloorIndex.GetUntracked() {
 			deps.FloorIndex.Set(e.Level)
@@ -87,7 +112,6 @@ func NewControlDesk(cx *core.Scope, deps ControlRoomDeps) *ControlDesk {
 		deps.FocusSeat.Set(e.Seat)
 		d.MoveLevel.Set(e.Level)
 		d.MoveRoom.Set(e.Room)
-		d.replyText.Set("")
 	}
 
 	d.ClearSelection = func() {
@@ -300,7 +324,7 @@ func (d *ControlDesk) Permission(cx *core.Scope, emp ControlEmployee) core.Node 
 	}
 }
 
-// question answers the employee's first pending question or plan in place, nil when none waits.
+// question answers the employee's first pending request or plan in place, one question of it after the other, nil when none waits.
 func (d *ControlDesk) Question(cx *core.Scope, emp ControlEmployee) core.Node {
 	if len(emp.Questions) == 0 {
 		return nil
@@ -310,10 +334,28 @@ func (d *ControlDesk) Question(cx *core.Scope, emp ControlEmployee) core.Node {
 	qBody := q.PlanText
 	qKey := qHeader
 	var opts []protocol.SessionQuestionOption
+	replies := d.replies.Get()
+	if replies.questionID != q.ID {
+		replies = questionReplies{questionID: q.ID, answers: map[string]string{}}
+	}
+	last := true
 	if len(q.Questions) > 0 {
-		qBody = q.Questions[0].Question
-		qKey = NonEmptyStr(q.Questions[0].Header, q.Questions[0].Question)
-		opts = q.Questions[0].Options
+		at := min(replies.given, len(q.Questions)-1)
+		last = at == len(q.Questions)-1
+		qBody = q.Questions[at].Question
+		qKey = NonEmptyStr(q.Questions[at].Header, q.Questions[at].Question)
+		opts = q.Questions[at].Options
+	}
+	answer := func(text, feedback string) {
+		answers := maps.Clone(replies.answers)
+		answers[qKey] = text
+		if !last {
+			d.replyText.Set("")
+			d.replies.Set(questionReplies{q.ID, replies.given + 1, answers})
+			return
+		}
+		d.Deps.App.AnswerQuestion(protocol.QuestionAnswerRequest{SessionID: emp.SessionID, QuestionID: q.ID, Approved: true, Answers: answers, Feedback: feedback})
+		d.Deps.EmitBeam("@ceo", emp.Room, emp.Seat, "approve")
 	}
 	qKids := []core.Node{
 		core.Text{Content: qHeader, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(CtrlGold)},
@@ -336,40 +378,22 @@ func (d *ControlDesk) Question(cx *core.Scope, emp ControlEmployee) core.Node {
 		}})
 	} else if len(opts) > 0 {
 		var optNodes []core.Node
-		for oi, o := range opts[:min(4, len(opts))] {
+		for oi, o := range opts {
 			opt := o
 			optNodes = append(optNodes, motion.Button{
 				TestID:    fmt.Sprintf("studio-ctrl-qopt-%d", oi),
 				LabelFunc: func() string { return opt.Label },
-				OnPress: func(core.PressEvent) {
-					d.Deps.App.AnswerQuestion(protocol.QuestionAnswerRequest{
-						SessionID:  emp.SessionID,
-						QuestionID: q.ID,
-						Approved:   true,
-						Answers:    map[string]string{qKey: opt.Label},
-					})
-					d.Deps.EmitBeam("@ceo", emp.Room, emp.Seat, "approve")
-				},
-				Style:    core.Style{Padding: core.Symmetric(5, 10), MinHeight: core.Pt(26), JustifyContent: core.JustifyCenter, CornerRadius: 9, Background: core.RGBA(0x77e6cc, .18)},
-				Children: []core.Node{theme.Text(opt.Label, 11.5, ui.Semibold, CtrlTeal)},
+				OnPress:   func(core.PressEvent) { answer(opt.Label, "") },
+				Style:     core.Style{Padding: core.Symmetric(5, 10), MinHeight: core.Pt(26), JustifyContent: core.JustifyCenter, CornerRadius: 9, Background: core.RGBA(0x77e6cc, .18)},
+				Children:  []core.Node{theme.Text(opt.Label, 11.5, ui.Semibold, CtrlTeal)},
 			})
 		}
 		qKids = append(qKids, core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 5}, Children: optNodes})
 	} else {
 		submitReply := func() {
-			ans := strings.TrimSpace(d.replyText.GetUntracked())
-			if ans == "" {
-				return
+			if ans := strings.TrimSpace(d.replyText.GetUntracked()); ans != "" {
+				answer(ans, ans)
 			}
-			d.replyText.Set("")
-			d.Deps.App.AnswerQuestion(protocol.QuestionAnswerRequest{
-				SessionID:  emp.SessionID,
-				QuestionID: q.ID,
-				Approved:   true,
-				Answers:    map[string]string{qKey: ans},
-				Feedback:   ans,
-			})
-			d.Deps.EmitBeam("@ceo", emp.Room, emp.Seat, "approve")
 		}
 		qKids = append(qKids, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
 			motion.Input{TestID: "studio-ctrl-reply-input", Value: d.replyText.Get, OnChange: d.replyText.Set, OnSubmit: func(string) { submitReply() }, PlaceholderFunc: func() string { return locales.StudioControlReplyPlaceholder(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}},

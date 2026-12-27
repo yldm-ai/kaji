@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/heldfolder"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -323,6 +324,8 @@ func turnErrAfterStall(la *liveSession, turnID string, err error) error {
 func turnErrorItem(turnID string, turnErr error) protocol.TimelineItem {
 	item := protocol.TimelineItem{Type: protocol.TimelineError, TurnID: turnID, Text: turnErr.Error()}
 	switch e := turnErr.(type) {
+	case *heldfolder.Error:
+		item.ErrorCode = protocol.ErrorCodeTurnFolderHeld
 	case *turnStalledError:
 		item.ErrorCode = protocol.ErrorCodeTurnStalled
 		item.Stall = &protocol.TurnStall{Minutes: e.minutes, InFlightTools: e.tools}

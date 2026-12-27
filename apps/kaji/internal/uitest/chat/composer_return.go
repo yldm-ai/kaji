@@ -76,14 +76,16 @@ func ComposerSaysWhatReturnDoes(t *testing.T) {
 		app.Settle()
 		return app.Find("id:" + composer + "-input").Input.Placeholder
 	}
-	chip := func(want string) {
+	// The chip shows the model with its effort, and names the agent and the mode as well.
+	chip := func(shows string) string {
 		t.Helper()
-		app.WaitFor("id:composer-config-face >> text:/"+want+"/", 5*time.Second)
+		app.WaitFor("id:composer-config-face >> text:/^"+shows+"$/", 5*time.Second)
+		return fixture.WaitForConfig(app, "^Harbor · "+shows+" · ", 5*time.Second)
 	}
 
 	// 1. Idle, with a model that has several thinking efforts, then with one that has none, and back.
 	says("session-composer", `^Ask a session`)
-	chip("^Harbor · Kaji Demo Fast · Medium · ")
+	chip("Kaji Demo Fast · Medium")
 	app.Screenshot("composer-return/01-idle")
 	choose := func(model string) {
 		t.Helper()
@@ -93,12 +95,11 @@ func ComposerSaysWhatReturnDoes(t *testing.T) {
 		app.Press("id:composer-model-" + model)
 	}
 	choose("plain")
-	chip("^Harbor · Plain · ")
-	if text := app.Find("id:composer-config-face >> text:/^Harbor/").Text; strings.Contains(text, "Medium") || strings.Count(text, " · ") != 2 {
+	if text := chip("Plain"); strings.Contains(text, "Medium") || strings.Count(text, " · ") != 2 {
 		t.Fatalf("the chip of a model without thinking efforts says %q", text)
 	}
 	choose("kaji-fast")
-	chip("^Harbor · Kaji Demo Fast · Medium · ")
+	chip("Kaji Demo Fast · Medium")
 
 	// 2. The agent runs, and can be steered: the text names the key, follows a change of it, and leaves it out once it has none.
 	app.Type("id:session-composer", "Follow the build log, hang forever")
@@ -138,7 +139,7 @@ func ComposerSaysWhatReturnDoes(t *testing.T) {
 
 	// 4. In a narrow window the chip still starts with the model.
 	app.Resize(900, 700)
-	chip("^Harbor · Kaji Demo Fast · Medium · ")
+	chip("Kaji Demo Fast · Medium")
 	app.Settle()
 	app.Screenshot("composer-return/04-narrow")
 	app.Resize(1280, 820)

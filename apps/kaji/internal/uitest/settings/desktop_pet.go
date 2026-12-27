@@ -150,7 +150,9 @@ func petUnread(a protocol.SessionSnapshot, reason string) protocol.SessionSnapsh
 }
 
 // DesktopPet: the pet is off until its switch in Settings → Appearance is turned on, then stands in a window of its own that takes no keyboard and acts out what the sessions do; a click opens the session behind its mood, its menu lists the busy sessions, hides it and opens its settings; and another character takes over at once.
-func DesktopPet(t *testing.T) {
+func DesktopPet(t *testing.T) { fixture.InShells(t, desktopPet) }
+
+func desktopPet(t *testing.T, studio bool) {
 	if !fixture.Headless() {
 		t.Skip("reads the headless model's windows and menus")
 	}
@@ -195,15 +197,25 @@ func DesktopPet(t *testing.T) {
 		t.Errorf("a click opened session %q, want the one that asks", got)
 	}
 
-	// Behind the map the chat it opened is still the app's page, and a click brings it back.
+	// From Home, and in Kaji Studio from the map, behind which the chat it opened is still the app's page, a click brings the chat back.
 	walkAway := func() {
 		t.Helper()
-		a.Press("id:campus-explore")
-		a.WaitForGone("id:campus-explore", 3*time.Second)
+		if studio {
+			a.Press("id:campus-explore")
+			a.WaitForGone("id:campus-explore", 3*time.Second)
+			return
+		}
+		fixture.LeaveSettings(a.App)
+		a.Press("id:nav-home")
+		a.WaitForGone("id:workspace-surface", 3*time.Second)
+	}
+	chat := "id:workspace-surface"
+	if studio {
+		chat = "id:campus-explore"
 	}
 	walkAway()
 	p.Press("id:body")
-	a.WaitFor("id:campus-explore", 3*time.Second)
+	a.WaitFor(chat, 3*time.Second)
 	walkAway()
 
 	// The menu has both, the one that asks first.
@@ -222,7 +234,7 @@ func DesktopPet(t *testing.T) {
 	if got := a.st.SelectedSessionID.GetUntracked(); got != "fix" {
 		t.Errorf("the menu opened session %q", got)
 	}
-	a.WaitFor("id:campus-explore", 3*time.Second)
+	a.WaitFor(chat, 3*time.Second)
 
 	// A finish shows for two minutes over the session that still works, unless something new comes first.
 	done := petUnread(a.session("write", "docs", "Write the handbook", protocol.SessionStatusIdle), protocol.AttentionFinished)
@@ -277,7 +289,10 @@ func DesktopPet(t *testing.T) {
 	walkAway()
 	a.pet().RightClick("id:body")
 	a.ChoosePopup("Desktop pet settings…")
-	a.WaitFor("id:campus-explore", 3*time.Second)
+	if studio {
+		a.WaitFor("id:campus-explore", 3*time.Second)
+	}
+	a.WaitFor("id:settings-desktop-pet", 3*time.Second)
 	a.Press("id:settings-desktop-pet")
 	a.Settle()
 	if a.pet() != nil || a.st.PetPref.GetUntracked() {

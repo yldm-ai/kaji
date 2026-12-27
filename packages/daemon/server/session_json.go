@@ -252,7 +252,7 @@ var (
 	timelineRowFastEncode     = reflect.TypeOf(protocol.TimelineRow{}).NumField() == 6
 	streamEventFastEncode     = reflect.TypeOf(protocol.SessionStreamEvent{}).NumField() == 12 && reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6
 	fetchTimelineFastEncode   = reflect.TypeOf(protocol.FetchTimelineResponse{}).NumField() == 14
-	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 60 &&
+	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 61 &&
 		reflect.TypeOf(protocol.SessionFinish{}).NumField() == 3 &&
 		reflect.TypeOf(protocol.SessionKept{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionProgress{}).NumField() == 10 &&
@@ -1147,6 +1147,10 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 			dst = append(dst, `,"autoArchived":true`...)
 		}
 		dst = append(dst, '}')
+	}
+	if a.TurnStallMinutes != nil {
+		dst = append(dst, `,"turnStallMinutes":`...)
+		dst = strconv.AppendInt(dst, int64(*a.TurnStallMinutes), 10)
 	}
 	return append(dst, '}'), true
 }
