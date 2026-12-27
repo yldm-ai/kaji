@@ -540,7 +540,7 @@ func (sl *AttentionSlotState) Offers(id string) bool {
 	return isVerb && ok && sl.app.CardOffers(c, verb)
 }
 
-// ApproveCard allows permission card c, for the rest of the session when always, or sends question card c's answer or approves its plan. It reports whether c took it. The attention slot and Home's list decide their cards through it.
+// ApproveCard allows permission card c, for the rest of the session when always, or sends question card c's answer, once it has one, or approves its plan. It reports whether c took it. The attention slot and Home's list decide their cards through it.
 func (s *AppState) ApproveCard(c SlotCard, always bool) bool {
 	switch {
 	case c.Kind == SlotPermission:
@@ -577,17 +577,17 @@ func (s *AppState) PickCardOption(c SlotCard, n int) bool {
 	}
 	item := q.Questions[i]
 	s.PickQuestionOption(q, i, item.Options[n-1].Label)
-	if !item.MultiSelect && i == len(q.Questions)-1 {
+	if !item.MultiSelect && i == len(q.Questions)-1 && s.questionReady(q) {
 		return s.answerCard(c, true)
 	}
 	return true
 }
 
-// CardOffers reports whether verb applies to card c (tracked): "approve", "approve_always", "deny" or "option.N" with N from 1 to 9.
+// CardOffers reports whether verb applies to card c (tracked): "approve", for a question once its answer can be sent, "approve_always", "deny" or "option.N" with N from 1 to 9.
 func (s *AppState) CardOffers(c SlotCard, verb string) bool {
 	switch verb {
 	case "approve":
-		return c.Kind == SlotPermission || c.Kind == SlotQuestion
+		return c.Kind == SlotPermission || c.Kind == SlotQuestion && s.QuestionAnswered(c.DraftQuestion())
 	case "approve_always":
 		return c.Kind == SlotPermission
 	case "deny":

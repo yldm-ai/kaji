@@ -261,6 +261,10 @@ func DeepParityVisualAcceptance(t *testing.T) {
 	app.Key("enter")
 	app.WaitFor("id:question-form-card", 5*time.Second)
 	app.Screenshot("27-desktop-question-form-card")
+	if !app.Find("id:question-submit-btn").Props.Disabled {
+		t.Fatal("the question can be answered before an option is chosen")
+	}
+	app.Press("id:question-opt-sqlite-wal")
 	app.Press("id:question-submit-btn")
 	app.WaitForGone("id:question-form-card", 5*time.Second)
 	app.WaitFor("text:SQLite WAL", 5*time.Second)

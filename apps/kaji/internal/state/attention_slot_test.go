@@ -49,6 +49,7 @@ func testSlot(cards []SlotCard) *AttentionSlotState {
 		SelectedSessionID: core.NewSignal(cx, "a"),
 		ComposerDraft:     core.NewSignal(cx, ""),
 		QuestionAnswers:   core.NewSignalFunc(cx, map[string]QuestionAnswer(nil), nil),
+		QuestionDrafts:    core.NewSignalFunc(cx, questionDraftMap(nil), nil),
 		Sessions:          core.NewSignalFunc(cx, []protocol.SessionSnapshot(nil), nil),
 		ServerInfo:        core.NewSignal(cx, protocol.ServerInfoPayload{}),
 		RemoteSessions:    core.NewSignalFunc(cx, map[string]RemoteHost(nil), nil),
@@ -113,8 +114,8 @@ func TestPickQuestionDigitAdvancesThroughSingleChoices(t *testing.T) {
 		{Header: "Database", Options: []protocol.SessionQuestionOption{{Label: "SQLite"}, {Label: "PostgreSQL"}}},
 		{Header: "Extras", MultiSelect: true, Options: []protocol.SessionQuestionOption{{Label: "Cache"}, {Label: "Search"}}},
 	}}
-	if a := app.QuestionAnswerOf(q); a.Picked["Database"] != "SQLite" {
-		t.Fatalf("a single choice starts on its first option, got %+v", a.Picked)
+	if a := app.QuestionAnswerOf(q); len(a.Picked) != 0 {
+		t.Fatalf("something is picked before the user picks: %+v", a.Picked)
 	}
 	if app.PickQuestionDigit(q, 3) {
 		t.Fatal("3 names no option of the first question")

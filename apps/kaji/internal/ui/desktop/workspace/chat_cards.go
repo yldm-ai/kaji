@@ -122,7 +122,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 			optNodes = append(optNodes, motion.Button{
 				TestID:  "question-opt-" + strings.ToLower(strings.ReplaceAll(o.Label, " ", "-")),
 				Label:   o.Label,
-				OnPress: func(core.PressEvent) { app.PickQuestionOption(q, qIndex, o.Label) },
+				OnPress: func(core.PressEvent) { app.ToggleQuestionOption(q, qIndex, o.Label) },
 				Style: core.Style{
 					Padding:      core.Symmetric(8, 10),
 					CornerRadius: 8,
@@ -237,6 +237,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 						Icon:     lucide.Send,
 						Variant:  ui.ButtonPrimary,
 						Size:     ui.SizeSmall,
+						Disabled: func() bool { return !app.QuestionAnswered(q) },
 						OnPress:  func() { app.ApproveCard(c, false) },
 					}),
 				},
