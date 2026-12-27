@@ -304,8 +304,8 @@ func TestChatAnswersAFormAndAPlan(t *testing.T) {
 		t.Fatalf("a secret is in the scrollback:\n%s", x.printed)
 	}
 
-	x.update(protocol.SessionSnapshot{Status: protocol.SessionStatusRunning, PendingQuestions: []protocol.SessionQuestionRequest{{ID: "q2", Kind: planQuestion, PlanText: "# Steps\n\n1. Read"}}})
-	x.wants("the scrollback", x.printed, "Steps", "1. Read")
+	x.update(protocol.SessionSnapshot{Status: protocol.SessionStatusRunning, PendingQuestions: []protocol.SessionQuestionRequest{{ID: "q2", Kind: planQuestion, PlanText: "## Steps\n\n1. Read `a.go`"}}})
+	x.wants("the scrollback", x.printed, "\nSteps", "\n1. Read a.go")
 	x.write("smaller steps")
 	x.key("enter")
 	if got := x.host.answers[1]; got.Approved || got.Feedback != "smaller steps" || got.QuestionID != "q2" {

@@ -15,6 +15,8 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/glamour/v2"
+	gansi "charm.land/glamour/v2/ansi"
+	"charm.land/glamour/v2/styles"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
@@ -79,11 +81,18 @@ type chatMarkdown struct {
 }
 
 func newChatMarkdown(width int, dark bool) *chatMarkdown {
-	style := "light"
+	style := styles.LightStyleConfig
 	if dark {
-		style = "dark"
+		style = styles.DarkStyleConfig
 	}
-	r, err := glamour.NewTermRenderer(glamour.WithStandardStyle(style), glamour.WithWordWrap(width))
+	// Text stands at the edge like everything else in the chat, headings show without their signs, and code has no spaces around it that would be copied with it.
+	margin := uint(0)
+	style.Document.Margin = &margin
+	for _, h := range []*gansi.StyleBlock{&style.H2, &style.H3, &style.H4, &style.H5, &style.H6} {
+		h.Prefix = ""
+	}
+	style.Code.Prefix, style.Code.Suffix, style.Code.BackgroundColor = "", "", nil
+	r, err := glamour.NewTermRenderer(glamour.WithStyles(style), glamour.WithWordWrap(width))
 	if err != nil {
 		r = nil
 	}
