@@ -35,7 +35,7 @@ type DataFileInfo struct {
 // DataFileResult is what an import did.
 type DataFileResult struct {
 	Stopped *struct {
-		Schedules, Bots, Boards, Goals, WorkflowRuns, Messages int
+		Schedules, Bots, Boards, Goals, WorkflowRuns, Workflows, Messages int
 	} `json:"stopped"`
 	MissingProjects []string `json:"missingProjects"`
 }

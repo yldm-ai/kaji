@@ -2,6 +2,7 @@ package structured
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -77,9 +78,8 @@ func TestGenerateRetriesUntilValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	obj, ok := out.(map[string]any)
-	if !ok || obj["verdict"] != "pass" {
-		t.Fatalf("unexpected output %#v", out)
+	if b, err := json.Marshal(out); err != nil || !strings.Contains(string(b), `"verdict":"pass"`) {
+		t.Fatalf("unexpected output %s, %v", b, err)
 	}
 	if len(prompts) != 3 {
 		t.Fatalf("expected 3 attempts, got %d", len(prompts))
@@ -121,5 +121,21 @@ func TestGeneratePropagatesCallerError(t *testing.T) {
 	_, err := Generate(context.Background(), func(context.Context, string) (string, error) { return "", boom }, "x", schema, 2)
 	if !errors.Is(err, boom) {
 		t.Fatalf("expected caller error, got %v", err)
+	}
+}
+
+func TestGenerateKeepsLargeNumbers(t *testing.T) {
+	schema, err := ParseSchema([]byte(`{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := Generate(context.Background(), func(context.Context, string) (string, error) {
+		return "Here it is:\n```json\n{\"id\": 9007199254740993}\n```", nil
+	}, "x", schema, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := json.Marshal(out); err != nil || string(b) != `{"id":9007199254740993}` {
+		t.Fatalf("output = %s, %v", b, err)
 	}
 }

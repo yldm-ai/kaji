@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -99,12 +98,11 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 					return nil
 				}
 				cmdutil.PrintOutput(p.Models, func() {
-					w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+					headers := []string{"ID", "MODEL", "DESCRIPTION"}
 					if thinking {
-						fmt.Fprintln(w, "ID\tMODEL\tTHINKING IDS\tDEFAULT THINKING")
-					} else {
-						fmt.Fprintln(w, "ID\tMODEL\tDESCRIPTION")
+						headers = []string{"ID", "MODEL", "THINKING IDS", "DEFAULT THINKING"}
 					}
+					rows := make([][]string, 0, len(p.Models))
 					for _, m := range p.Models {
 						if thinking {
 							ids := make([]string, 0, len(m.ThinkingOptions))
@@ -119,12 +117,12 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 							if def == "" {
 								def = "auto"
 							}
-							fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", m.ID, m.Label, thinkingIDs, def)
+							rows = append(rows, []string{m.ID, m.Label, thinkingIDs, def})
 							continue
 						}
-						fmt.Fprintf(w, "%s\t%s\t%s\n", m.ID, m.Label, m.Description)
+						rows = append(rows, []string{m.ID, m.Label, m.Description})
 					}
-					_ = w.Flush()
+					cmdutil.PrintTable(headers, rows)
 				})
 				return nil
 			})
@@ -222,12 +220,11 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 					}
 				}
 				cmdutil.PrintOutput(checks, func() {
-					w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
-					fmt.Fprintln(w, "PROVIDER\tSTATUS\tINSTALLED\tLATEST\tMESSAGE")
+					rows := make([][]string, 0, len(checks))
 					for _, c := range checks {
-						fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", c.Provider, c.Status, c.InstalledVersion, c.LatestVersion, c.Message)
+						rows = append(rows, []string{c.Provider, c.Status, c.InstalledVersion, c.LatestVersion, c.Message})
 					}
-					_ = w.Flush()
+					cmdutil.PrintTable([]string{"PROVIDER", "STATUS", "INSTALLED", "LATEST", "MESSAGE"}, rows)
 				})
 				return nil
 			})
@@ -283,11 +280,11 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 					return err
 				}
 				cmdutil.PrintOutput(cmds, func() {
-					w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+					rows := make([][]string, 0, len(cmds))
 					for _, c := range cmds {
-						fmt.Fprintf(w, "%s\t%s\t%s\n", c.Name, c.ArgsHint, c.Description)
+						rows = append(rows, []string{c.Name, c.ArgsHint, c.Description})
 					}
-					_ = w.Flush()
+					cmdutil.PrintTable([]string{"NAME", "ARGUMENTS", "DESCRIPTION"}, rows)
 				})
 				return nil
 			})
@@ -311,11 +308,11 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 					return err
 				}
 				cmdutil.PrintOutput(list, func() {
-					w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+					rows := make([][]string, 0, len(list))
 					for _, a := range list {
-						fmt.Fprintf(w, "%s\t%s\t%s\n", a.Mention, a.Source, a.Description)
+						rows = append(rows, []string{a.Mention, a.Source, a.Description})
 					}
-					_ = w.Flush()
+					cmdutil.PrintTable([]string{"NAME", "SOURCE", "DESCRIPTION"}, rows)
 				})
 				return nil
 			})
@@ -334,8 +331,7 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 					return err
 				}
 				cmdutil.PrintOutput(entries, func() {
-					w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
-					fmt.Fprintln(w, "ID\tTITLE\tSTATE\tCOMMAND")
+					rows := make([][]string, 0, len(entries))
 					for _, e := range entries {
 						state := ""
 						if e.Added {
@@ -343,9 +339,9 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 						} else if e.Installed {
 							state = "installed"
 						}
-						fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", e.ID, e.Title, state, strings.Join(e.Command, " "))
+						rows = append(rows, []string{e.ID, e.Title, state, strings.Join(e.Command, " ")})
 					}
-					_ = w.Flush()
+					cmdutil.PrintTable([]string{"ID", "TITLE", "STATE", "COMMAND"}, rows)
 				})
 				return nil
 			})

@@ -883,6 +883,10 @@ projectsShipPrompt:
   message: Ship prompt
 projectsRemove:
   message: Remove project
+projectsRemoveTitle:
+  message: "Remove {name}?"
+projectsRemoveDetail:
+  message: Its settings, secrets and MCP servers are deleted for good, while its files stay on disk.
 projectsSaved:
   message: Project saved
 schedulesEmpty:
@@ -4923,6 +4927,8 @@ dataFileGoals:
   message: "{count, plural, one {# goal} other {# goals}}"
 dataFileWorkflows:
   message: "{count, plural, one {# workflow run} other {# workflow runs}}"
+dataFileTimedWorkflows:
+  message: "{count, plural, one {# workflow with fixed times} other {# workflows with fixed times}}"
 dataFileMessages:
   message: "{count, plural, one {# waiting message} other {# waiting messages}}"
 dataFileExportShort:
@@ -7605,7 +7611,7 @@ stageReady:
 stageCover:
   message: "Video cover"
 stageMissing:
-  message: "Install the desktop edition with kaji-stage to render videos."
+  message: "Install Kaji Studio, which brings the renderer, to make videos."
 kilnNew:
   message: "Start from a template"
 kilnArcade:

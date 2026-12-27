@@ -112,6 +112,9 @@ func readFrame(r io.Reader) (byte, []byte, error) {
 	return kind, buf, nil
 }
 
+// workerExitGrace is how long a worker whose program ended before the daemon connected waits to hand over the output and the exit code. It outlasts the daemon's own wait for the worker, after which the daemon would start the program a second time.
+const workerExitGrace = 5 * time.Second
+
 // RunWorker runs a detached PTY owner process listening on opts.SocketPath.
 // The PTY and child shell survive parent daemon restarts until the shell exits or frameKill is received.
 func RunWorker(opts WorkerOptions) error {
@@ -150,10 +153,12 @@ func RunWorker(opts WorkerOptions) error {
 		mu         sync.Mutex
 		scrollback scrollbackRing
 		activeConn net.Conn
+		connected  bool // a daemon has connected at least once
 		writeMu    sync.Mutex
 		exited     bool
 		exitCode   int
 	)
+	handedOver := make(chan struct{}, 1) // a daemon that connected after the end was told of it
 	// The worker's emulator gives a reattaching daemon the screen as it is rather than raw output cut at the scrollback bound.
 	emu := newScreenEmulator(opts.Cols, opts.Rows, nil)
 	if emu != nil {
@@ -196,8 +201,14 @@ func RunWorker(opts WorkerOptions) error {
 		mu.Lock()
 		exited = true
 		exitCode = code
-		c := activeConn
+		c, known := activeConn, connected
 		mu.Unlock()
+		if !known {
+			select {
+			case <-handedOver:
+			case <-time.After(workerExitGrace):
+			}
+		}
 		var codeBuf [4]byte
 		binary.BigEndian.PutUint32(codeBuf[:], uint32(code))
 		sendToConn(c, frameExit, codeBuf[:])
@@ -213,9 +224,15 @@ func RunWorker(opts WorkerOptions) error {
 			}
 			mu.Lock()
 			if activeConn != nil {
+				// This also ends a write that waits for the old daemon to read.
 				_ = activeConn.Close()
+				activeConn = nil
 			}
-			activeConn = conn
+			mu.Unlock()
+			// Held until the snapshot is sent, so that neither newer output nor the exit code overtakes it.
+			writeMu.Lock()
+			mu.Lock()
+			activeConn, connected = conn, true
 			var snap []byte
 			if emu != nil {
 				snap = emu.Snapshot()
@@ -228,13 +245,20 @@ func RunWorker(opts WorkerOptions) error {
 			mu.Unlock()
 
 			if len(snap) > 0 {
-				sendToConn(conn, frameSnapshot, snap)
+				_ = writeFrame(conn, frameSnapshot, snap)
 			}
 			if isExited {
 				var codeBuf [4]byte
 				binary.BigEndian.PutUint32(codeBuf[:], uint32(code))
-				sendToConn(conn, frameExit, codeBuf[:])
+				_ = writeFrame(conn, frameExit, codeBuf[:])
+			}
+			writeMu.Unlock()
+			if isExited {
 				_ = conn.Close()
+				select {
+				case handedOver <- struct{}{}:
+				default:
+				}
 				continue
 			}
 
@@ -501,17 +525,18 @@ func (m *Manager) RestoreDetached() int {
 			continue
 		}
 		info := meta.Info
+		if info.Slot, err = m.takeSlotLocked(info.Slot); err != nil {
+			m.mu.Unlock()
+			if proc.Detach != nil {
+				_ = proc.Detach()
+			}
+			continue
+		}
 		info.Active = true
 		info.Activity = nil
 		info.Busy = false
 		info.CommandRunning = false
 		info.Named = meta.ManualTitle
-		if info.Slot >= m.nextSlot {
-			m.nextSlot = info.Slot + 1
-			if m.nextSlot == 0 {
-				m.nextSlot = 1
-			}
-		}
 		s := m.newSession(info, proc, meta.Token)
 		m.sessions[info.ID] = s
 		if m.slots[info.Slot] == nil {

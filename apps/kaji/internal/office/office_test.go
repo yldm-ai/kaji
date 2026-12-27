@@ -62,7 +62,7 @@ func docx(t testing.TB, body string) []byte {
 		"word/_rels/document.xml.rels", relsHead+`<Relationship Id="s" Type="`+relType+`styles" Target="styles.xml"/><Relationship Id="n" Type="`+relType+`numbering" Target="numbering.xml"/><Relationship Id="p" Type="`+relType+`image" Target="media/image1.png"/></Relationships>`,
 		"word/document.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><w:body>`+body+`<w:sectPr/></w:body></w:document>`,
 		"word/styles.xml", `<w:styles xmlns:w="w"><w:style w:type="paragraph" w:styleId="H2"><w:name w:val="heading 2"/></w:style><w:style w:type="paragraph" w:styleId="Mine"><w:name w:val="Mine"/><w:basedOn w:val="H2"/></w:style></w:styles>`,
-		"word/numbering.xml", `<w:numbering xmlns:w="w"><w:abstractNum w:abstractNumId="7"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl><w:lvl w:ilvl="1"><w:numFmt w:val="lowerRoman"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="7"/></w:num></w:numbering>`,
+		"word/numbering.xml", `<w:numbering xmlns:w="w"><w:abstractNum w:abstractNumId="7"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl><w:lvl w:ilvl="1"><w:numFmt w:val="lowerRoman"/></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="8"><w:lvl w:ilvl="0"><w:start w:val="3"/><w:numFmt w:val="decimal"/></w:lvl><w:lvl w:ilvl="1"><w:start w:val="2"/><w:numFmt w:val="lowerLetter"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="7"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="8"/></w:num><w:num w:numId="3"><w:abstractNumId w:val="8"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="5"/></w:lvlOverride></w:num></w:numbering>`,
 		"word/media/image1.png", "\x89PNG picture",
 		"custom/unknown.bin", "kept as it is",
 	)
@@ -168,6 +168,59 @@ func TestWordEditOfEmptyParagraph(t *testing.T) {
 	}
 	if got := d.Blocks[1].Paragraph.Text(); got != "a\nb" {
 		t.Fatalf("text = %q", got)
+	}
+}
+
+// markers are the markers of the paragraphs of a file that have one, read from the file as it is and again by way of the element tree that edits need.
+func markers(t *testing.T, name, part string, data []byte) []string {
+	t.Helper()
+	var read [2][]string
+	for i, edits := range []Edits{nil, {part + "#999999": "unused"}} {
+		for _, b := range load(t, name, data, edits).Blocks {
+			if b.Paragraph != nil && b.Paragraph.Marker != "" {
+				read[i] = append(read[i], b.Paragraph.Marker)
+			}
+		}
+	}
+	if !slices.Equal(read[0], read[1]) {
+		t.Errorf("the scanner reads %q, the element tree %q", read[0], read[1])
+	}
+	return read[0]
+}
+
+// TestWordListsStartWhereTheyShould has lists that start at another number than one, by their definition and by an override.
+func TestWordListsStartWhereTheyShould(t *testing.T) {
+	var body strings.Builder
+	for _, item := range [][2]string{{"0", "2"}, {"1", "2"}, {"1", "2"}, {"0", "2"}, {"1", "2"}, {"0", "3"}, {"0", "3"}} {
+		body.WriteString(`<w:p><w:pPr><w:numPr><w:ilvl w:val="` + item[0] + `"/><w:numId w:val="` + item[1] + `"/></w:numPr></w:pPr><w:r><w:t>item</w:t></w:r></w:p>`)
+	}
+	want := []string{"3.", "b.", "c.", "4.", "b.", "5.", "6."}
+	if got := markers(t, "a.docx", "word/document.xml", docx(t, body.String())); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// TestSlideListsCountEachLevel has a list with a list inside, one that starts over after other text, and ones that say where they start and how they count.
+func TestSlideListsCountEachLevel(t *testing.T) {
+	item := func(level, bullet string) string {
+		return `<a:p><a:pPr lvl="` + level + `">` + bullet + `</a:pPr><a:r><a:t>item</a:t></a:r></a:p>`
+	}
+	const plain, num = `<a:buNone/>`, `<a:buAutoNum type="arabicPeriod"/>`
+	const from4, letter = `<a:buAutoNum type="arabicPeriod" startAt="4"/>`, `<a:buAutoNum type="alphaLcPeriod"/>`
+	body := item("0", num) + item("1", num) + item("1", num) + item("0", num) + item("1", num) + item("0", plain) + item("0", num) + item("0", plain) + item("0", from4) + item("0", from4) + item("1", letter) + item("1", letter)
+	data := unpack(t, pptx(t))
+	const slide = "ppt/slides/slide1.xml"
+	data[slide] = strings.Replace(data[slide], `</p:spTree>`, `<p:sp><p:txBody>`+body+`</p:txBody></p:sp></p:spTree>`, 1)
+	// The other slide has no list of its own.
+	data["ppt/slides/slide2.xml"] = strings.Replace(data["ppt/slides/slide2.xml"], `<p:ph idx="1"/>`, `<p:ph type="title"/>`, 1)
+	delete(data, "ppt/slides/_rels/slide2.xml.rels")
+	var parts []string
+	for name, text := range data {
+		parts = append(parts, name, text)
+	}
+	want := []string{"1.", "1.", "2.", "2.", "1.", "1.", "4.", "5.", "a.", "b."}
+	if got := markers(t, "a.pptx", slide, pack(t, parts...)); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 

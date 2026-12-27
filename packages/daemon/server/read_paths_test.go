@@ -142,7 +142,8 @@ func TestReadOnlyRequestsCheckTheirPaths(t *testing.T) {
 		}
 		switch scope {
 		case readNoPath:
-			for key, value := range map[string]any{"cwd": rt.outside, "CWD": rt.outside, "path": rt.outside, "dir": rt.outside, "sourceDir": rt.outside, "repoRoot": rt.outside, "paths": []string{rt.outside}} {
+			// encoding/json takes the long s for an s.
+			for key, value := range map[string]any{"cwd": rt.outside, "CWD": rt.outside, "path": rt.outside, "dir": rt.outside, "sourceDir": rt.outside, "ſourceDir": rt.outside, "repoRoot": rt.outside, "paths": []string{rt.outside}} {
 				expectRefused(key, map[string]any{key: value})
 			}
 		case readCwd, readCwdOrNone:

@@ -88,7 +88,7 @@ func headerRun(cx *core.Scope, app *state.AppState) core.Node {
 					ui.MenuSeparator{},
 					motion.MenuItem{TestID: "ws-run-scripts", TextFunc: func() string { return locales.PaneScripts(cx) }, Icon: lucide.ScrollText, OnSelect: func() {
 						open.Set(false)
-						app.ActivePane.Set(state.PaneScripts)
+						app.ShowPane(state.PaneScripts)
 					}},
 				},
 			},

@@ -8,7 +8,8 @@ A release had the desktop app for macOS only. NSGo builds the app for Linux as w
 
 ## Decision
 
-- Kaji and Kaji Studio are built for `macos_arm64`, `linux_x64` and `linux_arm64` in one command, or not at all. NSGo writes one signed `nsgo-update.yaml` for the targets of one build. A build for macOS alone would replace the list, and the Linux apps would find no update any more. `carry-desktop.sh` and `backend-release.yml` refuse anything between.
+- Kaji and Kaji Studio are released for `macos_arm64`, `linux_x64` and `linux_arm64` together, or not at all. NSGo writes one signed `nsgo-update.yaml` for the targets of one build. A list of macOS alone would replace it, and the Linux apps would find no update any more. `carry-desktop.sh` and `backend-release.yml` refuse anything between.
+- The Linux packages may come from another computer, which needs no key: `nsgo sign updates` adds what its unsigned list names to the one of the Mac and signs it. The key stays on the Mac, and so does the certificate of Apple.
 - Each Linux target has a `.deb` and an AppImage. An installed copy takes the kind it came as from the list. NSGo can write a package for Arch as well (`linux.packages`), but each package is about 200 MB that every release downloads and uploads again, and the AppImage runs on Arch too.
 - A release that builds no app carries the Linux files as it carries those of macOS. `carry-desktop.sh` then compares every package the signed list names with its SHA-256, and stops the release when one is missing or another file. It does the same for a release that did build the app.
 - `install.sh` is that of NSGo with `install-on-linux.sh` in front, which `finish-desktop.sh` puts there after the build. A Linux computer has a desktop when a session file of X11 or Wayland is installed, or when a display is set that is not of an SSH connection. Without one the script installs only `kaji-cli`, of the latest release and checked against the signed list of commands. `KAJI_INSTALL` decides otherwise. A desktop that does not use Debian packages gets the AppImage in `~/Applications`, where the app can replace it, with its entry in the menu.
@@ -16,7 +17,7 @@ A release had the desktop app for macOS only. NSGo builds the app for Linux as w
 ## Alternatives considered
 
 - **Name the packages in the list with the full address of the release that built them**, so that nothing has to be carried: the website and the script read `releases/latest/download/`, and copies of the app from before read their appcast there, so the files would have to be carried all the same.
-- **Merge the lists of separate builds**: `nsgo sign feed` can do it, but a release would then have packages of two versions under one tag, and a mistake would only show on the computers of users.
+- **Release Linux on a day of its own**, with `nsgo sign feed` to join the lists: a release would then have packages of two versions under one tag, and a mistake would only show on the computers of users.
 - **Let the script ask whether a server is meant**: it runs behind a pipe, without a terminal to ask on.
 
 ## Consequences
