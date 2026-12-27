@@ -25,13 +25,10 @@ import (
 	studioassets "github.com/yldm-ai/kaji-assets/runtime/studio"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/city"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 var assets = studioassets.Files
-
-type CommandBeam = company.CommandBeam
 
 type activeBeam struct {
 	beam  CommandBeam
