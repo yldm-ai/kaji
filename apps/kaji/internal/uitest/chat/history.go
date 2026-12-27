@@ -223,8 +223,9 @@ func OpenAnOldSearchMatch(t *testing.T) {
 	app.Key("mod+shift+f")
 	app.WaitFor("id:chat-search-dialog", 3*time.Second)
 	app.Type("id:chat-search-input", `"Follow-up 03"`)
-	app.WaitFor("id:chat-search-dialog >> text:Follow-up 03 >> nth=0", 5*time.Second)
-	app.Press("id:chat-search-dialog >> text:Follow-up 03 >> nth=0")
+	const result = "id:chat-search-dialog >> role:button >> text:/^Follow-up 03$/ >> nth=0"
+	app.WaitFor(result, 5*time.Second)
+	app.Press(result)
 	app.WaitForGone("id:chat-search-dialog", 3*time.Second)
 	const match = "id:session-conversation >> text:Follow-up 03 >> nth=0"
 	app.WaitFor(match, 10*time.Second)
