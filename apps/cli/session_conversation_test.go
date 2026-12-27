@@ -835,15 +835,29 @@ func TestCLIRunTakesTheStandardInput(t *testing.T) {
 		os.Stdin = in
 		t.Cleanup(func() { os.Stdin = old; in.Close() })
 	}
+	// sent is the whole message; a prompt's preview has only its beginning.
+	sent := func(id string) string {
+		t.Helper()
+		tl, err := f.cl.FetchTimeline(f.ctx, protocol.FetchTimelineRequest{SessionID: id, Limit: 50})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range tl.Rows {
+			if row.Item.Type == protocol.TimelineUserMessage {
+				return row.Item.Text
+			}
+		}
+		return ""
+	}
 	pipe("+ a new line")
 	id := f.run("--cwd", t.TempDir(), "Review this", "-")
-	if got := f.prompts(id); len(got) != 1 || !strings.HasPrefix(got[0].Preview, "Review this") || !strings.Contains(got[0].Preview, "+ a new line") {
-		t.Fatalf("run sent %+v", got)
+	if got := sent(id); got != "Review this\n\n+ a new line" {
+		t.Fatalf("run sent %q", got)
 	}
 	pipe("the whole message")
 	id = f.run("--cwd", t.TempDir(), "--prompt-file", "-")
-	if got := f.prompts(id); len(got) != 1 || got[0].Preview != "the whole message" {
-		t.Fatalf("run --prompt-file - sent %+v", got)
+	if got := sent(id); got != "the whole message" {
+		t.Fatalf("run --prompt-file - sent %q", got)
 	}
 }
 
