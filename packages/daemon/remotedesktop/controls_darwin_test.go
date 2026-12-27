@@ -62,3 +62,18 @@ func TestControlsOfTheAppInFront(t *testing.T) {
 		t.Fatalf("the menu bar has %d controls", len(found))
 	}
 }
+
+// It only reads, and only where the system already lets this program use the Accessibility API.
+func TestAppInFrontAndUnderAPoint(t *testing.T) {
+	b := &macBackend{}
+	if _, input := b.Permissions(); input != protocol.RemoteDesktopPermGranted {
+		t.Skip("this program may not read other apps here")
+	}
+	if front, ok := b.FrontApp(); !ok || front.PID == 0 {
+		t.Skip("no app is in front")
+	}
+	app, ok := b.AppAt(60, 5)
+	if !ok || app.ID() == "" {
+		t.Fatalf("no app at the left end of the menu bar: %+v", app)
+	}
+}

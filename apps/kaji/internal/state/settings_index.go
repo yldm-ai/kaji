@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -111,10 +112,12 @@ var SettingsIndex = []SettingEntry{
 	{"general.translate-replies", SettingsGeneral, locales.Messages.SettingsTranslateReplies, []string{"language", "translation", "translate", "automatic"}},
 	{"general.enter-to-send", SettingsGeneral, locales.Messages.SettingsEnterToSend, []string{"return", "newline", "composer"}},
 	{"general.launch-at-login", SettingsGeneral, locales.Messages.SettingsLaunchAtLogin, []string{"login item", "startup", "autostart", "boot"}},
+	{"general.start-hidden", SettingsGeneral, locales.Messages.SettingsStartHidden, []string{"login item", "startup", "autostart", "background", "tray", "minimized", "hidden"}},
 	{"general.terminal-hooks", SettingsGeneral, locales.Messages.SettingsTerminalHooks, []string{"claude code", "codex", "opencode", "terminal"}},
 	{"general.browser-tools", SettingsGeneral, locales.Messages.SettingsBrowserTools, []string{"browser", "mcp"}},
 	{"general.remote-desktop", SettingsGeneral, locales.Messages.SettingsRemoteDesktop, []string{"remote desktop", "screen", "control", "vnc"}},
 	{"general.session-computer-use", SettingsGeneral, locales.Messages.SettingsSessionComputerUse, []string{"computer use", "sessions", "bots", "mouse", "keyboard", "screenshot"}},
+	{"general.computer-use-asks", SettingsGeneral, locales.Messages.SettingsComputerUseAsks, []string{"computer use", "apps", "allow", "permission"}},
 	{"general.failed-checks", SettingsGeneral, locales.Messages.SettingsFailedChecks, []string{"ci", "checks", "pull request", "pipeline"}},
 	{"general.usage-limit-auto-resume", SettingsGeneral, locales.Messages.SettingsUsageLimitAutoResume, []string{"usage limit", "resume", "quota"}},
 	{"general.review-auto-send", SettingsGeneral, locales.Messages.SettingsReviewAutoSend, []string{"review", "findings"}},
@@ -130,6 +133,7 @@ var SettingsIndex = []SettingEntry{
 	{"appearance.code-font", SettingsAppearance, locales.Messages.SettingsCodeFont, []string{"font", "family", "editor", "monospace"}},
 	{"appearance.chat-width", SettingsAppearance, locales.Messages.SettingsChatWidth, []string{"chat", "conversation", "wide", "width"}},
 	{"appearance.desktop-pet", SettingsAppearance, locales.Messages.PetTitle, []string{"companion", "character", "mascot", "floating"}},
+	{"appearance.tools", SettingsAppearance, locales.Messages.SettingsTools, []string{"hide", "show", "sidebar", "tool bar", "menu", "buttons"}},
 	{"appearance.workspace-tabs", SettingsAppearance, locales.Messages.SettingsShowWorkspaceTabs, []string{"tab row", "workspace"}},
 	{"appearance.color-theme", SettingsAppearance, locales.Messages.ShellThemes, []string{"color", "palette", "theme"}},
 	{"terminal.font", SettingsAppearance, locales.Messages.TerminalFont, []string{"terminal", "font", "family"}},
@@ -224,6 +228,9 @@ var SettingsIndex = []SettingEntry{
 	{"studio.leads", SettingsStudio, locales.Messages.SettingsStudioLeads, []string{"heads", "leads", "names", "cycle"}},
 
 	{"worktrees.folder", SettingsWorktrees, locales.Messages.SettingsWorktreeFolder, []string{"worktree", "folder", "directory", "disk", "path", "location"}},
+	{"worktrees.branch-prefix", SettingsWorktrees, locales.Messages.SettingsBranchPrefix, []string{"git", "branch", "prefix", "name"}},
+	{"worktrees.base", SettingsWorktrees, locales.Messages.SettingsBaseBranch, []string{"git", "branch", "base", "default", "main", "develop"}},
+	{"worktrees.push", SettingsWorktrees, locales.Messages.SettingsPushAfterCommit, []string{"git", "push", "commit", "remote"}},
 	{"cleanup.merged", SettingsWorktrees, locales.Messages.SettingsCleanupMerged, []string{"cleanup", "worktree", "merged"}},
 	{"cleanup.inactive-days", SettingsWorktrees, locales.Messages.SettingsCleanupInactive, []string{"cleanup", "worktree", "archive"}},
 	{"cleanup.inactive-action", SettingsWorktrees, locales.Messages.SettingsCleanupInactiveAction, []string{"cleanup", "archive", "delete"}},
@@ -240,6 +247,7 @@ var SettingsIndex = []SettingEntry{
 	{"hosts.nodes", SettingsHosts, locales.Messages.NodesTitle, []string{"node", "daemon", "status", "health", "load", "uptime", "version", "workers", "roll back", "limits"}},
 	{"hosts.add", SettingsHosts, locales.Messages.HostAdd, []string{"host", "ssh", "remote"}},
 	{"hosts.pair", SettingsHosts, locales.Messages.HostPair, []string{"pair", "qr", "phone"}},
+	{"hosts.addresses", SettingsHosts, locales.Messages.SettingsAddresses, []string{"address", "name", "port", "proxy", "pair", "tailscale"}},
 	{"hosts.directory-sync", SettingsHosts, locales.Messages.DirSyncTitle, []string{"sync", "push", "pull"}},
 
 	{"access.connect-mcp", SettingsAccess, locales.Messages.AccessMCPConnect, []string{"mcp", "claude code", "codex"}},
@@ -285,7 +293,7 @@ var SettingsIndex = []SettingEntry{
 	{"about.version", SettingsAbout, locales.Messages.SettingsVersion, []string{"version", "build"}},
 	{"about.local-update", SettingsAbout, locales.Messages.LocalUpdate, []string{"upgrade", "rollback", "build", "source", "本地更新", "构建", "回退"}},
 	{"about.whats-new", SettingsAbout, locales.Messages.ShellWhatsNew, []string{"changelog", "release notes"}},
-	{"about.onboarding", SettingsAbout, locales.Messages.ShellOnboardWelcome, []string{"onboarding", "tour"}},
+	{"about.onboarding", SettingsAbout, func(m locales.Messages) string { return m.ShellOnboardWelcome(core.App().Name) }, []string{"onboarding", "tour"}},
 	{"about.licenses", SettingsAbout, locales.Messages.SettingsLicenses, []string{"license", "open source", "notices"}},
 }
 

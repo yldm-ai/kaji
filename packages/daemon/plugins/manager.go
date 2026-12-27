@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"go.yaml.in/yaml/v3"
@@ -35,6 +36,7 @@ type Manager struct {
 	tunnels map[string]tunnelExposure
 	tools   *toolRegistry
 	notify  *notificationLimiter
+	chats   chatQueues
 	// providerIDs are the provider IDs currently registered from plugin processes.
 	providerIDs map[string]bool
 	// starting marks plugins whose process is between spawn and ready; stopGen counts stops per plugin so a start that raced a stop discards its process.
@@ -301,7 +303,7 @@ func loadManifest(abs string) (protocol.PluginManifest, error) {
 			if err := yaml.Unmarshal(b, &manifest); err != nil {
 				return protocol.PluginManifest{}, fmt.Errorf("%s: %w", candidate, err)
 			}
-			return manifest, nil
+			return manifest, checkChat(manifest)
 		}
 	}
 	for _, candidate := range []string{"paseo-plugin.json", "manifest.json", "package.json"} {
@@ -309,7 +311,7 @@ func loadManifest(abs string) (protocol.PluginManifest, error) {
 			if err := json.Unmarshal(b, &manifest); err != nil {
 				return protocol.PluginManifest{}, fmt.Errorf("%s: %w", candidate, err)
 			}
-			return manifest, nil
+			return manifest, checkChat(manifest)
 		}
 	}
 	return protocol.PluginManifest{
@@ -440,6 +442,7 @@ func (m *Manager) SetEnabled(id string, enabled bool) (protocol.PluginManifest, 
 	if m.active(p) {
 		_ = m.startPlugin(p)
 	} else {
+		m.chats.close(id)
 		m.stopPlugin(id)
 	}
 	m.contributionsChanged()
@@ -450,6 +453,7 @@ func (m *Manager) SetEnabled(id string, enabled bool) (protocol.PluginManifest, 
 // Remove stops the plugin, clears its log tail and configuration, and deletes a managed (git/npm) checkout it owns. A directory source is never deleted.
 func (m *Manager) Remove(id string) error {
 	p, ok := m.get(id)
+	m.chats.close(id)
 	m.stopPlugin(id)
 	if err := m.store.DeletePlugin(id); err != nil {
 		return err
@@ -753,6 +757,7 @@ func runPluginScript(ctx context.Context, p protocol.PluginManifest, relScript, 
 	} else {
 		cmd.Dir = root
 	}
+	procgroup.KillOnCancel(cmd)
 	cmd.Env = append(os.Environ(),
 		"KAJI_PLUGIN_ID="+p.ID,
 		"KAJI_PLUGIN_DIR="+root,
@@ -768,7 +773,7 @@ func runPluginScript(ctx context.Context, p protocol.PluginManifest, relScript, 
 	var outBuf, errBuf bytes.Buffer
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &errBuf
-	// A script killed at its deadline may leave children holding its output pipes; stop waiting for them shortly after, so a hook's timeout holds.
+	// A child in a process group of its own may hold the output pipes after the deadline; stop waiting for it shortly after, so a hook's timeout holds.
 	cmd.WaitDelay = time.Second
 	err = cmd.Run()
 	exitCode := 0

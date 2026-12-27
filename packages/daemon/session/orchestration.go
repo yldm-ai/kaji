@@ -181,6 +181,9 @@ func (m *Manager) loadOrchestration() error {
 			m.armFollowLimit(sub)
 			// What the child went on with may have ended with the previous daemon.
 			time.AfterFunc(m.orch.ownTurnGrace, func() { m.reportSettled(sub.ChildSessionID) })
+			if _, waiting := m.PendingResume(sub.ChildSessionID); waiting {
+				go m.watchReset(sub.ChildSessionID)
+			}
 		}
 		if sub.GroupID != "" {
 			groups[sub.GroupID], callers[sub.GroupID] = true, sub.CallerSessionID
@@ -991,10 +994,12 @@ type finishNotice struct {
 	event       string
 	pendingWork bool
 	followLimit bool
-	permission  *protocol.SessionPermissionRequest
+	// resumes is set for a child that waits for its usage limit and then goes on by itself.
+	resumes    bool
+	permission *protocol.SessionPermissionRequest
 	// held is the cost cap or budget that keeps the child from taking another turn.
 	held *protocol.TurnLimit
-	// budget is the limit of its swarm that stopped the child or kept it from starting.
+	// budget is the end of its swarm that stopped the child or kept it from starting.
 	budget *protocol.TurnLimit
 	// lastReply is the last response of a child on another host, whose timeline is not here.
 	lastReply string
@@ -1029,6 +1034,9 @@ func (m *Manager) notifyFinishSettled(child protocol.SessionSnapshot, followers 
 			m.endSubscription(sub, child, budgetNotice(stop), turnID)
 		case errors.Is(turnErr, context.Canceled) && m.requeuePaused(sub, turnID), turnErr != nil && !errors.Is(turnErr, context.Canceled) && m.retryWorker(sub, child, turnID, turnErr):
 			// The worker goes on later, so its end is no news yet.
+		case turnErr != nil && child.UsageLimit.WaitingForReset():
+			// The child goes on by itself at the reset, and its real end is the news.
+			m.followToReset(sub, child, turnID)
 		case errors.Is(turnErr, context.Canceled):
 			m.endSubscription(sub, child, finishNotice{reason: "was canceled", event: protocol.SessionNotificationErrored}, turnID)
 		case turnErr != nil:
@@ -1048,6 +1056,23 @@ func (m *Manager) notifyFinishSettled(child protocol.SessionSnapshot, followers 
 		default:
 			m.endSubscription(sub, child, finishNotice{reason: "finished", event: protocol.SessionNotificationFinished}, turnID)
 		}
+	}
+}
+
+// followToReset follows a child that stopped at its usage limit until it is done, and tells the caller of a single one how long that takes.
+func (m *Manager) followToReset(sub store.FinishSubscription, child protocol.SessionSnapshot, turnID string) {
+	m.startFollowing(sub)
+	if sub.GroupID == "" {
+		at := child.UsageLimit.ResetAt.In(time.Local).Format("Jan 2 15:04")
+		m.deliverTurnNotice(sub, child, finishNotice{reason: "reached its usage limit and goes on by itself at " + at, turnID: turnID, event: protocol.SessionNotificationFinished, resumes: true})
+	}
+	go m.watchReset(child.ID)
+}
+
+// watchReset reports a child whose wait for its usage limit is called off, since no turn end will do it.
+func (m *Manager) watchReset(childID string) {
+	if !m.WaitForResume(context.Background(), childID) {
+		m.reportSettled(childID)
 	}
 }
 
@@ -1085,14 +1110,18 @@ func (m *Manager) reportSettled(sessionID string) {
 	}
 	la.mu.Lock()
 	child := la.snap
-	goesOn := child.ActiveTurnID != "" || child.Status == protocol.SessionStatusInitializing || la.handover != nil || len(child.QueuedMessages) > 0 || runsSubagents(child)
+	goesOn := child.ActiveTurnID != "" || child.Status == protocol.SessionStatusInitializing || la.handover != nil || len(child.QueuedMessages) > 0 || runsSubagents(child) || child.UsageLimit.WaitingForReset() || la.continues.pending()
 	la.mu.Unlock()
 	if goesOn || m.waitsForLock(sessionID) {
 		return
 	}
+	n := finishNotice{reason: "finished", event: protocol.SessionNotificationFinished}
+	if child.Status == protocol.SessionStatusError {
+		n = finishNotice{reason: "errored", event: protocol.SessionNotificationErrored}
+	}
 	for _, sub := range m.subsForChild(sessionID) {
 		if sub.FollowingSince != nil {
-			m.endSubscription(sub, child, finishNotice{reason: "finished", event: protocol.SessionNotificationFinished}, "")
+			m.endSubscription(sub, child, n, "")
 		}
 	}
 }
@@ -1286,6 +1315,13 @@ func (m *Manager) followLimitReached(subID string) {
 		m.dropSubscription(subID)
 		return
 	}
+	if child.UsageLimit.WaitingForReset() {
+		// The limit of a week can take longer. Its reset is known, so look again later.
+		m.orch.mu.Lock()
+		m.orch.timers[subID] = time.AfterFunc(m.orch.followLimit, func() { m.followLimitReached(subID) })
+		m.orch.mu.Unlock()
+		return
+	}
 	m.endSubscription(sub, child, finishNotice{reason: "finished", event: protocol.SessionNotificationFinished, followLimit: true}, "")
 }
 
@@ -1343,6 +1379,9 @@ func formatFinishNotificationBody(child protocol.SessionSnapshot, n finishNotice
 	}
 	if n.pendingWork {
 		sections = append(sections, "It still has queued messages. You will be notified again when it settles, errors, or needs permission.")
+	}
+	if n.resumes {
+		sections = append(sections, "You will be notified again when it settles, errors, or needs permission.")
 	}
 	if n.followLimit {
 		sections = append(sections, "Kaji stopped following it while it still had pending work. Check the session with `get_session_status`.")

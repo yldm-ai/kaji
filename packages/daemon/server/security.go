@@ -77,6 +77,9 @@ func (d *Daemon) hostAllowed(hostHeader string) bool {
 			return true
 		}
 	}
+	if slices.Contains(d.enteredHosts(), hostname) {
+		return true
+	}
 	for _, p := range d.tunnelHostnames() {
 		if matchesHostnamePattern(hostname, p) {
 			return true
@@ -136,8 +139,8 @@ func (d *Daemon) securityMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if !(cachedHostDefaultAllowed && r.Host == cachedAddr) && !d.hostAllowed(r.Host) {
-			http.Error(w, "invalid Host header", http.StatusForbidden)
+		if !(cachedHostDefaultAllowed && r.Host == cachedAddr) && !d.hostAllowed(r.Host) && !d.calledByOwnName(r) {
+			refuseHostName(w, r.Host)
 			return
 		}
 		var origin string

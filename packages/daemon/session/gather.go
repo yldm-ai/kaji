@@ -178,6 +178,8 @@ func (m *Manager) sendGathered(groupID string, wait bool) {
 	for _, sub := range group {
 		m.orch.deleteSubLocked(sub.ID)
 	}
+	// Read together with the group: another child that ends at the same moment finds no group any more and forgets the swarm.
+	stop := m.orch.swarms[groupID].Stop
 	m.orch.mu.Unlock()
 	if len(group) == 0 {
 		m.forgetSwarm(groupID)
@@ -188,8 +190,13 @@ func (m *Manager) sendGathered(groupID string, wait bool) {
 	if len(group) > 1 {
 		reports = append(reports, fmt.Sprintf("All %d sessions you gathered are done.", len(group)))
 	}
-	if stop, _ := m.swarmStop(groupID); stop != nil {
-		reports = append(reports, stop.Text()+". What the reports below call finished is done; the rest is not. Tell the user what is missing. Only the user may raise the limit, in Settings > Models & permissions > Limits or with `kaji daemon config set "+swarmLimitKey(stop)+"`, so ask before you start another swarm for the rest.")
+	if stop != nil {
+		what := ". What the reports below call finished is done; the rest is not. Tell the user what is missing. "
+		if stop.Kind == protocol.LimitSwarmEnded {
+			reports = append(reports, stop.Text()+what+"Do not go on with the rest, by yourself or with another swarm, unless the user asks for it.")
+		} else {
+			reports = append(reports, stop.Text()+what+"Only the user may raise the limit, in Settings > Models & permissions > Limits or with `kaji daemon config set "+swarmLimitKey(stop)+"`, so ask before you start another swarm for the rest.")
+		}
 	}
 	titles := make([]string, len(group))
 	for i, sub := range group {

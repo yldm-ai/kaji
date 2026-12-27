@@ -17,10 +17,10 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// NewSwarmCmd shows what the swarms of the daemon do and why their tasks wait.
+// NewSwarmCmd shows what the swarms of the daemon do and why their tasks wait, and ends them.
 func NewSwarmCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "swarm", Short: "See what swarms of parallel sessions do and why their tasks wait"}
-	cmd.AddCommand(newSwarmStatusCmd(), newSwarmEventsCmd())
+	cmd := &cobra.Command{Use: "swarm", Short: "See what swarms of parallel sessions do and why their tasks wait, or end one"}
+	cmd.AddCommand(newSwarmStatusCmd(), newSwarmEventsCmd(), newSwarmEndCmd())
 	return cmd
 }
 
@@ -46,6 +46,28 @@ func newSwarmStatusCmd() *cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(swarms, func() { printSwarms(swarms, time.Now()) })
+				return nil
+			})
+		},
+	}
+}
+
+func newSwarmEndCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "end <swarm-id>",
+		Short: "End a swarm as a whole",
+		Long:  "End a swarm: tasks that wait are dropped, workers are stopped where they are, also on other hosts, and what they committed stays on their branches. The session that started the swarm gets its usual message, which says what is done and what is missing. kaji swarm status lists the IDs.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			return withSwarmClient(func(ctx context.Context, cl *client.Client) error {
+				if info := cl.ServerInfo(); !info.Features.SwarmEnd {
+					return fmt.Errorf("the daemon %s is too old for this; update it first", info.Version)
+				}
+				id := strings.TrimSpace(args[0])
+				if err := cl.EndSwarm(ctx, id); err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(map[string]string{"swarmId": id}, func() { fmt.Printf("Ended swarm %s\n", id) })
 				return nil
 			})
 		},

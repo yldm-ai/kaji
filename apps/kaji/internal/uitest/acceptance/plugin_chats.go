@@ -1,0 +1,118 @@
+//go:build !js
+
+package acceptance
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// chatPluginServer brings a message of the same chat every second, and keeps what is sent to it.
+const chatPluginServer = `#!/bin/sh
+while IFS= read -r line; do
+  type=$(printf '%s' "$line" | sed -n 's/.*"type":"\([^"]*\)".*/\1/p')
+  rid=$(printf '%s' "$line" | sed -n 's/.*"requestId":"\([^"]*\)".*/\1/p')
+  case "$type" in
+    initialize)
+      echo '{"type":"ready"}'
+      ( n=0; while sleep 1; do n=$((n+1)); echo '{"type":"chat.message","chatMessage":{"chat":{"id":"room:7","name":"Team"},"group":true,"id":"m'$n'","from":{"name":"Ann"},"text":"What is new?"}}'; done ) &
+      ;;
+    chat.send)
+      printf '%s\n' "$line" >> "$KAJI_PLUGIN_DATA_DIR/sent.txt"
+      printf '{"type":"result","requestId":"%s"}\n' "$rid"
+      ;;
+    shutdown) exit 0 ;;
+  esac
+done
+`
+
+// PluginChats connects a bot to the chat service of a plugin, lets a chat in that wrote, and removes the plugin.
+func PluginChats(t *testing.T) {
+	home := t.TempDir()
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	cl := fixture.DialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Helper", Provider: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+	}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
+	app.WaitFor("id:sidebar-bot-"+b.Handle, 10*time.Second)
+	app.Press("id:sidebar-bot-" + b.Handle)
+	app.WaitFor("id:bot-tab-access", 5*time.Second)
+	app.Press("id:bot-tab-access")
+	app.WaitFor("id:bot-connector-kind", 5*time.Second)
+	app.Press("id:bot-connector-kind")
+	app.Press("role:option >> text:Plugin")
+	app.WaitFor("id:bot-connector-no-plugin", 5*time.Second)
+
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"kaji-plugin.yaml": "id: qq-bridge\nname: QQ Bridge\nserver:\n  command: [\"/bin/sh\", \"server.sh\"]\nchat:\n  service: QQ\n",
+		"server.sh":        chatPluginServer,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := cl.SetPluginsEnabled(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.InstallPluginDir(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:bot-connector-plugin", 10*time.Second)
+	if !app.Find("id:bot-connector-add-btn").Props.Disabled {
+		t.Fatal("a connector can be added without choosing the plugin")
+	}
+	app.Press("id:bot-connector-plugin")
+	app.Press("role:option >> text:QQ Bridge (QQ)")
+	app.WaitUntil(5*time.Second, func() bool { return !app.Find("id:bot-connector-add-btn").Props.Disabled })
+	app.Press("id:bot-connector-add-btn")
+
+	// The chat is named with its own ID and the plugin, and gets nothing.
+	allow := "id:bot-connector-allow-qq-bridge:room:7"
+	app.WaitFor(allow, 15*time.Second)
+	app.WaitFor("id:bot-connector-refused-qq-bridge:room:7 >> text:Team (QQ Bridge, room:7) wants to ask", 5*time.Second)
+	app.Settle()
+	app.Screenshot("plugin-chats/refused")
+	sent := filepath.Join(home, "plugin-data", "qq-bridge", "sent.txt")
+	if _, err := os.Stat(sent); !os.IsNotExist(err) {
+		t.Fatalf("a chat that nobody allowed got an answer: %v", err)
+	}
+	app.Press(allow)
+	app.WaitForGone(allow, 10*time.Second)
+	app.WaitFor("id:bot-who-can-ask-section >> text:/room:7/", 5*time.Second)
+	acceptBotsWait(t, app, "an answer in the chat", func(context.Context) bool {
+		text, err := os.ReadFile(sent)
+		return err == nil && len(text) > 0
+	})
+
+	if err := cl.RemovePlugin(ctx, "qq-bridge"); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("text:The plugin QQ Bridge is not installed any more.", 10*time.Second)
+	conns, err := cl.ListBotConnectors(ctx, b.ID)
+	if err != nil || len(conns) != 1 || conns[0].Enabled {
+		t.Fatalf("after the plugin was removed: %+v, %v", conns, err)
+	}
+	app.Settle()
+	app.Screenshot("plugin-chats/removed")
+}

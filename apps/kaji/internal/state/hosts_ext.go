@@ -153,6 +153,8 @@ type hostExtState struct {
 	mu  sync.Mutex
 	ssh map[string]sshProxy
 	bg  map[string]*backgroundHost
+	// roads are the ways to the paired hosts by ID (host_roads.go).
+	roads map[string]*hostRoads
 	// setups holds the running and finished setups by SSH target (host_upgrade.go).
 	setups map[string]*hostSetup
 }
@@ -347,6 +349,7 @@ func (s *AppState) afterHostConnected(cl *client.Client) {
 	}()
 	s.Scope.Post(s.SyncBackgroundHosts)
 	s.Scope.Post(s.Mirror.Refresh)
+	s.Scope.Post(s.refreshSwarms)
 	s.Resources.loadPressure(cl)
 	s.RemoteDesktop.afterConnect(cl)
 	s.StudioCompany.load(cl)
@@ -423,6 +426,8 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		if json.Unmarshal(sm.Data, &st) == nil {
 			s.Scope.Post(func() { s.RemoteDesktop.applySessionsEvent(st) })
 		}
+	case protocol.MsgSwarmsChangedEvent:
+		s.Scope.Post(s.refreshSwarms)
 	case protocol.MsgCanvasFrameEvent:
 		s.applyCanvasFrame(sm)
 	case protocol.MsgHostPressureEvent:
@@ -470,6 +475,7 @@ func (s *AppState) swapHostLists(id string) {
 	s.Sessions.Set(slices.Clone(next.Sessions))
 	s.Labels.Set(nil)
 	s.Schedules.Set(nil)
+	s.Swarms.Set(nil)
 	s.Terminals.Set(nil)
 	s.forgetWaitingTerminals()
 	s.Bots.StudioItems.Set(nil)
@@ -595,10 +601,11 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 				URL:        dialURL,
 				ClientType: protocol.ClientDesktop,
 				AuthToken:  s.authTokenFor(host, dialURL),
-				Dialer:     s.tailnetDialer(host),
+				Dialer:     s.hostDialer(host, false),
 				ClientName: deviceName(),
 				Platform:   runtime.GOOS,
 			}, client.EventHandlers{
+				OnServerInfo: func(info protocol.ServerInfoPayload) { s.noteAddresses(host, info.Addresses) },
 				OnWorkspaceUpdate: func(w protocol.Workspace) {
 					pushed(func() {
 						s.upsertHostWorkspace(host, w)

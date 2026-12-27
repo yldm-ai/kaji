@@ -511,13 +511,21 @@ type PluginManifest struct {
 	// Settings is the schema the app renders as the plugin's settings form.
 	Settings []PluginSettingField `json:"settings,omitempty" yaml:"settings,omitempty"`
 	// Buttons are declarative actions that invoke a plugin RPC method or slash command.
-	Buttons      []PluginButton      `json:"buttons,omitempty" yaml:"buttons,omitempty"`
+	Buttons []PluginButton `json:"buttons,omitempty" yaml:"buttons,omitempty"`
+	// Chat declares that the server process brings messages of a chat service for bots and sends their answers. Without it such messages are refused.
+	Chat         *PluginChat         `json:"chat,omitempty" yaml:"chat,omitempty"`
 	Installation *PluginInstallation `json:"installation,omitempty" yaml:"installation,omitempty"`
 	// Status and StatusError are runtime-only process state filled on list responses.
 	Status      string `json:"status,omitempty" yaml:"-"`
 	StatusError string `json:"statusError,omitempty" yaml:"-"`
 	// ActiveHooks is runtime-only too: the lifecycle hooks an active plugin answers now, through hook scripts or its server process, in documentation order.
 	ActiveHooks []PluginHook `json:"activeHooks,omitempty" yaml:"-"`
+}
+
+// PluginChat is the chat service that a plugin connects.
+type PluginChat struct {
+	// Service is its name, as people know it.
+	Service string `json:"service" yaml:"service"`
 }
 
 // SlashCommand represents a built-in, provider, or plugin slash command.
@@ -602,6 +610,8 @@ type DaemonConfig struct {
 	ArchiveFinishedAfter string `json:"archiveFinishedAfter" yaml:"archive_finished_after,omitempty"`
 	// Hostnames extends the DNS-rebinding Host allowlist beyond the defaults (localhost, *.localhost, IP literals). A leading dot matches a domain and its subdomains; "*" allows any host.
 	Hostnames []string `json:"hostnames,omitempty" yaml:"hostnames,omitempty"`
+	// Addresses are places where other devices reach this computer that it cannot know itself, such as a name of the user's own or a forwarded port. They go into pairing codes and to the paired apps, and their hosts pass the allowlist of Hostnames.
+	Addresses []string `json:"addresses,omitempty" yaml:"addresses,omitempty"`
 	// CORSAllowedOrigins lists browser origins (or "*") allowed to open WebSockets and call HTTP routes besides same-origin loopback pages.
 	CORSAllowedOrigins []string `json:"corsAllowedOrigins,omitempty" yaml:"cors_allowed_origins,omitempty"`
 	// DisabledKajiToolGroups switches off Kaji MCP tool groups (orchestration, workspace, schedules, pull_requests, browser, computer, visuals) for every session.
@@ -628,11 +638,15 @@ type DaemonConfig struct {
 	RemoteDesktop bool `json:"remoteDesktop" yaml:"remote_desktop"`
 	// SessionComputerUse lets sessions on this daemon see the screen and drive the pointer and keyboard through the computer_* MCP tools; off by default, independent of RemoteDesktop.
 	SessionComputerUse bool `json:"sessionComputerUse" yaml:"session_computer_use"`
+	// ComputerUseAsks has a session ask the user before it acts in an app that is not in ComputerUseApps. It still sees the whole screen. Off by default.
+	ComputerUseAsks bool `json:"computerUseAsks" yaml:"computer_use_asks,omitempty"`
+	// ComputerUseApps are the apps the user allowed for every session. The daemon adds to it when the user says so and clients read it in RemoteDesktopStatus, so that none can bring back an app by saving the settings it saw.
+	ComputerUseApps []ComputerApp `json:"-" yaml:"computer_use_apps,omitempty"`
 	// HandoffTokenBudget caps the chat history, in estimated tokens, that a provider switch, fork or rewind hands to a new provider session (see EffectiveHandoffTokenBudget).
 	HandoffTokenBudget int `json:"handoffTokenBudget,omitempty" yaml:"handoff_token_budget,omitempty"`
 	// TurnStallMinutes stops a running turn that has had no progress events for this many minutes (0 disables, at most MaxTurnStallMinutes). Time spent waiting for the user, running background tasks or with the machine asleep does not count.
 	TurnStallMinutes int `json:"turnStallMinutes" yaml:"turn_stall_minutes"`
-	// TurnRepeatCalls stops a running turn that made one tool call this many times in a row with the same input and the same result (0 disables, else MinTurnRepeatCalls to MaxTurnRepeatCalls). Tools that wait, look for a change or act on a page, a screen or a terminal do not count.
+	// TurnRepeatCalls stops a running turn that made one tool call this many times in a row with the same input and the same result (0 disables, else MinTurnRepeatCalls to MaxTurnRepeatCalls). Tools that wait, look for a change or act on a page, a screen or a terminal do not count. Unless it is 0, a turn whose model repeats one passage while it thinks is stopped too.
 	TurnRepeatCalls int `json:"turnRepeatCalls" yaml:"turn_repeat_calls"`
 	// TurnRetries is how often in a row a running turn is tried again after its agent gave up on an overloaded service or a lost connection (0 disables, at most MaxTurnRetries).
 	TurnRetries int `json:"turnRetries" yaml:"turn_retries"`
@@ -781,5 +795,7 @@ type PairingOffer struct {
 	DirectURL        string `json:"directUrl,omitempty"`
 	DaemonPublicKey  string `json:"publicKey"` // base64 X25519 public key
 	RequireProtected bool   `json:"protected,omitempty"`
-	AuthToken        string `json:"token,omitempty"`
+	// Addresses are the places where the daemon can be reached with DaemonPublicKey (SealedURL), separated by spaces: those of the network at home first, then of Tailscale, then the others. An app that does not know them uses DirectURL.
+	Addresses string `json:"addrs,omitempty"`
+	AuthToken string `json:"token,omitempty"`
 }

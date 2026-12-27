@@ -89,8 +89,12 @@ func (noopComputerTools) Screenshot(remotedesktop.Controller, int) (remotedeskto
 	}, nil
 }
 
-func (noopComputerTools) Input(remotedesktop.Controller, int, protocol.RemoteDesktopInput) error {
+func (noopComputerTools) Input(remotedesktop.Controller, int, ...protocol.RemoteDesktopInput) error {
 	return nil
+}
+
+func (noopComputerTools) AskForApps(_ context.Context, _ remotedesktop.Controller, step func() error) error {
+	return step()
 }
 
 func (noopComputerTools) CanReadControls() bool { return false }

@@ -315,22 +315,35 @@ func (m *Manager) activate(st stagedSource, id string, inst *protocol.PluginInst
 	}
 	m.stopPlugin(id)
 	old := finalRoot + ".old-" + uuid.NewString()[:8]
+	// The older checkout goes only once the new one is registered. Until then a failure brings it back.
+	restore := func(err error) (protocol.PluginManifest, error) {
+		_ = os.RemoveAll(st.root)
+		if _, statErr := os.Stat(old); statErr == nil {
+			_ = os.RemoveAll(finalRoot)
+			err = errors.Join(err, os.Rename(old, finalRoot))
+		}
+		if p, ok := m.get(id); ok && m.active(p) {
+			_ = m.startPlugin(p)
+		}
+		return protocol.PluginManifest{}, err
+	}
 	if _, err := os.Stat(finalRoot); err == nil {
 		if err := os.Rename(finalRoot, old); err != nil {
-			_ = os.RemoveAll(st.root)
-			return protocol.PluginManifest{}, err
+			return restore(err)
 		}
 	}
 	if err := os.Rename(st.root, finalRoot); err != nil {
-		_ = os.Rename(old, finalRoot)
-		_ = os.RemoveAll(st.root)
-		return protocol.PluginManifest{}, err
+		return restore(err)
 	}
-	_ = os.RemoveAll(old)
 	inst.Root = finalRoot
 	inst.Revision = st.revision
 	inst.InstalledAt = time.Now().UTC()
-	return m.installDirectory(filepath.Join(finalRoot, rel), id, inst, enabled)
+	p, err := m.installDirectory(filepath.Join(finalRoot, rel), id, inst, enabled)
+	if err != nil {
+		return restore(err)
+	}
+	_ = os.RemoveAll(old)
+	return p, nil
 }
 
 // InstallSource installs a plugin from a directory, Git, or npm source. idOverride replaces the manifest id; ref selects the initial Git branch, tag, or commit.
@@ -426,6 +439,8 @@ func (m *Manager) previewOne(ctx context.Context, p protocol.PluginManifest, ref
 	var err error
 	switch inst.Kind {
 	case "git":
+		// Without a choice of its own the update follows the branch or tag the plugin was installed from.
+		ref = nonEmpty(ref, inst.Ref)
 		target, err = gitRemoteRevision(ctx, gitCheckoutDir(inst.Root), inst.Remote, ref)
 	case "npm":
 		spec := inst.Package + "@" + nonEmpty(version, "latest")

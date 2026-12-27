@@ -30,6 +30,9 @@ func (s *Server) registerCompactionTools(c *catalog) {
 			}
 			sessionID = c.caller
 		}
+		if err := c.checkSessionMode(am, sessionID); err != nil {
+			return nil, nil, err
+		}
 		resp, err := am.Compact(protocol.SessionCompactRequest{SessionID: sessionID, Instructions: in.Instructions})
 		if err != nil {
 			return nil, nil, err

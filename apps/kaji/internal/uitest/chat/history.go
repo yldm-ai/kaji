@@ -162,6 +162,86 @@ func TimelineHistoryWindow(t *testing.T) {
 	app.Screenshot("timeline-jumped-to-first-prompt")
 }
 
+// FindInOlderTurns looks for words of turns that the chat has not loaded, which Find reaches by reading the history back to them and no further.
+func FindInOlderTurns(t *testing.T) {
+	app, d := fixture.StartTestApp(t, 1280, 820)
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	res := seedLongConversation(t, d, 30)
+	app.WaitFor("id:ws-row-"+res.Workspace.ID, 5*time.Second)
+	app.Press("id:ws-row-" + res.Workspace.ID)
+	app.WaitUntil(5*time.Second, func() bool { return app.Exists("text:Follow-up 30") })
+	app.WaitFor("id:timeline-load-older", 5*time.Second)
+	const old, first = "text:Follow-up 12", "text:Follow-up 01"
+	if app.Exists(old) {
+		t.Fatal("the turn to find is loaded already")
+	}
+
+	app.Press("id:btn-chat-find")
+	app.WaitFor("id:chat-find", 3*time.Second)
+	app.Type("id:chat-find-input", "follow-up 12")
+	// The text rests on the test's clock before older turns are searched.
+	app.Advance(time.Second)
+	app.WaitFor("id:chat-find >> text:/^1 of [1-9]/", 10*time.Second)
+	app.Settle()
+	app.Screenshot("find-older/01-found")
+	if !app.Exists(old) || app.Exists(first) {
+		t.Fatal("Find should load the history back to the match and no further")
+	}
+
+	// A text that no turn holds loads nothing.
+	app.Clear("id:chat-find-input")
+	app.Type("id:chat-find-input", "no turn says this")
+	app.WaitFor("id:chat-find >> text:No results", 3*time.Second)
+	app.Advance(time.Second)
+	time.Sleep(time.Second)
+	app.Settle()
+	if app.Exists(first) {
+		t.Fatal("looking for a text that is nowhere loaded the whole history")
+	}
+
+	// The match before the first loaded one is in reach of Previous.
+	app.Clear("id:chat-find-input")
+	app.Type("id:chat-find-input", "follow-up 0")
+	app.Advance(time.Second)
+	app.WaitUntil(10*time.Second, func() bool { return app.Exists("text:Follow-up 09") })
+	for range 20 {
+		app.Settle()
+		if app.Exists(first) {
+			break
+		}
+		app.Press("id:chat-find-previous")
+		app.Advance(400 * time.Millisecond)
+		time.Sleep(200 * time.Millisecond)
+	}
+	if !app.Exists(first) {
+		t.Fatal("Previous does not get to the first turn")
+	}
+	app.Press("id:chat-find-close")
+}
+
+// OpenAnOldSearchMatch opens a match of the search in all chats that lies far before what its chat loads first, and lands at the message.
+func OpenAnOldSearchMatch(t *testing.T) {
+	app, d := fixture.StartTestApp(t, 1280, 820)
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	res := seedLongConversation(t, d, 30)
+	app.WaitFor("id:ws-row-"+res.Workspace.ID, 5*time.Second)
+	app.Key("mod+shift+f")
+	app.WaitFor("id:chat-search-dialog", 3*time.Second)
+	app.Type("id:chat-search-input", `"Follow-up 03"`)
+	const result = "id:chat-search-dialog >> role:button >> text:/^Follow-up 03$/ >> nth=0"
+	app.WaitFor(result, 5*time.Second)
+	app.Press(result)
+	app.WaitForGone("id:chat-search-dialog", 3*time.Second)
+	const match = "id:session-conversation >> text:Follow-up 03 >> nth=0"
+	app.WaitFor(match, 10*time.Second)
+	app.Settle()
+	app.Screenshot("find-older/02-opened-match")
+	view := app.Find("id:session-conversation").WindowFrame()
+	if at := app.Find(match).WindowFrame().Origin.Y; at < view.Origin.Y || at > view.Origin.Y+view.Size.Height {
+		t.Fatalf("the message stands at %v, outside the transcript from %v of %v", at, view.Origin.Y, view.Size.Height)
+	}
+}
+
 func RewindRestoresPrompt(t *testing.T) {
 	app, _ := fixture.StartTestApp(t, 1280, 820)
 
