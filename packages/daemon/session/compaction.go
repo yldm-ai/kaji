@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/heldfolder"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -373,6 +374,10 @@ func (m *Manager) executeCompaction(ctx context.Context, la *liveSession, turnID
 	sessionEnv := la.env
 	la.mu.Unlock()
 	startedAt := time.Now()
+	if err := heldfolder.Check(ctx, snap.Cwd, folderPatience); err != nil {
+		m.finishCompaction(la, turnID, row, startedAt, nil, err)
+		return
+	}
 
 	prov, ok := m.getRegistry().Get(snap.Provider)
 	if !ok {
