@@ -5,10 +5,12 @@ package server_test
 import (
 	"context"
 	"errors"
+	"image"
 	"strings"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/remotedesktop"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -64,5 +66,58 @@ func TestRemoteSimulatorsOverTheSocket(t *testing.T) {
 	}
 	if _, err := cl.SetRemoteSimulator(t.Context(), protocol.RemoteSimulatorSetRequest{ID: "ios:none"}); err == nil {
 		t.Fatal("an error of the simulators was lost")
+	}
+}
+
+// oneDevice is an attached phone that records its buttons.
+type oneDevice struct{ pressed []string }
+
+func (*oneDevice) Displays() []protocol.RemoteDisplay {
+	return []protocol.RemoteDisplay{{ID: protocol.FirstDeviceDisplayID, Width: 30, Height: 60, Scale: 1, Name: "Phone"}}
+}
+func (d *oneDevice) Screen(int) remotedesktop.DeviceScreen { return d }
+func (*oneDevice) Capture() (*image.RGBA, error) {
+	return image.NewRGBA(image.Rect(0, 0, 30, 60)), nil
+}
+func (*oneDevice) Input(protocol.RemoteDesktopInput) error { return nil }
+func (d *oneDevice) Press(button string) error {
+	d.pressed = append(d.pressed, button)
+	return nil
+}
+
+func TestRemoteDeviceButtonsOverTheSocket(t *testing.T) {
+	phone := &oneDevice{}
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: &fakeScreen{}, RemoteDesktopDevices: phone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	if !cl.ServerInfo().Features.RemoteDeviceButtons {
+		t.Fatal("feature not advertised")
+	}
+	if err := cl.PressRemoteDevice(t.Context(), protocol.FirstDeviceDisplayID, protocol.RemoteDeviceTurn); err == nil || len(phone.pressed) != 0 {
+		t.Fatalf("with remote desktop off: %v, the phone got %q", err, phone.pressed)
+	}
+	cfg, err := cl.GetDaemonConfig(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.RemoteDesktop = true
+	if _, err := cl.SetDaemonConfig(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := cl.PressRemoteDevice(t.Context(), protocol.FirstDeviceDisplayID, protocol.RemoteDeviceTurn); err != nil || len(phone.pressed) != 1 || phone.pressed[0] != protocol.RemoteDeviceTurn {
+		t.Fatalf("press: %v, the phone got %q", err, phone.pressed)
+	}
+	if shot, err := cl.RemoteDeviceShot(t.Context(), protocol.FirstDeviceDisplayID); err != nil || shot.MIMEType != "image/png" || len(shot.Data) == 0 {
+		t.Fatalf("picture: %q of %d bytes, %v", shot.MIMEType, len(shot.Data), err)
+	}
+	if _, err := cl.RemoteDeviceShot(t.Context(), protocol.FirstDeviceDisplayID+7); err == nil {
+		t.Fatal("took a picture of a device that is not there")
 	}
 }

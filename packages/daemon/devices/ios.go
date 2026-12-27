@@ -903,6 +903,27 @@ func (d *iosSim) pressKey(key string, modifiers []string) error {
 	return d.chord(usage, held...)
 }
 
+// Usages of the volume buttons on the consumer page of USB HID.
+const (
+	usageVolumeUp   = 0xe9
+	usageVolumeDown = 0xea
+)
+
+// Press presses a button on the side of the device, or turns it.
+func (d *iosSim) Press(button string) error {
+	d.inputMu.Lock()
+	defer d.inputMu.Unlock()
+	switch button {
+	case protocol.RemoteDeviceVolumeUp:
+		return d.do(iossim.Op{Op: iossim.OpConsumer, Usage: usageVolumeUp})
+	case protocol.RemoteDeviceVolumeDown:
+		return d.do(iossim.Op{Op: iossim.OpConsumer, Usage: usageVolumeDown})
+	case protocol.RemoteDeviceTurn:
+		return d.turn(true)
+	}
+	return fmt.Errorf("a simulator has no button %q", button)
+}
+
 // turn rotates the device by a quarter.
 func (d *iosSim) turn(left bool) error {
 	round := [4]int{iossim.Portrait, iossim.LandscapeLeft, iossim.UpsideDown, iossim.LandscapeRight}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -27,8 +28,8 @@ const (
 func NewSimulatorCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "simulator",
-		Short: "Start and shut down iOS simulators and Android emulators",
-		Long:  "Start and shut down the iOS simulators and Android emulators installed on the daemon's computer. A running one is a display of its remote desktop, which has to be turned on.",
+		Short: "Start, operate and shut down iOS simulators and Android emulators",
+		Long:  "Start, operate and shut down the iOS simulators and Android emulators installed on the daemon's computer. A running one is a display of its remote desktop, which has to be turned on.",
 	}
 	var foreign bool
 	stop := newSimulatorSetCmd("stop <simulator>", "Shut a simulator down", false, &foreign)
@@ -52,8 +53,82 @@ func NewSimulatorCmd() *cobra.Command {
 				return nil
 			})
 		},
-	}, newSimulatorSetCmd("start <simulator>", "Start a simulator and wait until it runs", true, new(bool)), stop)
+	}, newSimulatorSetCmd("start <simulator>", "Start a simulator and wait until it runs", true, new(bool)), stop, newSimulatorPressCmd(), newSimulatorScreenshotCmd())
 	return cmd
+}
+
+var simulatorButtons = []string{protocol.RemoteDeviceTurn, protocol.RemoteDeviceVolumeUp, protocol.RemoteDeviceVolumeDown}
+
+func newSimulatorPressCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:       "press <simulator> <button>",
+		Short:     "Press a button of a running simulator",
+		Long:      "Press a button of a running simulator: " + strings.Join(simulatorButtons, ", ") + ". \"turn\" turns it to the left by a quarter.",
+		Example:   "  kaji simulator press \"iPhone 18\" turn",
+		Args:      cobra.ExactArgs(2),
+		ValidArgs: simulatorButtons,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !slices.Contains(simulatorButtons, args[1]) {
+				return fmt.Errorf("a simulator has no button %q; it has %s", args[1], strings.Join(simulatorButtons, ", "))
+			}
+			return withRunningSimulator(args[0], func(ctx context.Context, cl *client.Client, sim protocol.RemoteSimulator) error {
+				if err := cl.PressRemoteDevice(ctx, sim.DisplayID, args[1]); err != nil {
+					return err
+				}
+				cmdutil.PrintOutputIDs(map[string]string{"id": sim.ID, "button": args[1]}, []string{sim.ID}, func() { fmt.Printf("Pressed %s of %s\n", args[1], sim.Name) })
+				return nil
+			})
+		},
+	}
+}
+
+func newSimulatorScreenshotCmd() *cobra.Command {
+	var out string
+	cmd := &cobra.Command{
+		Use:   "screenshot <simulator>",
+		Short: "Save a picture of a running simulator's screen",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withRunningSimulator(args[0], func(ctx context.Context, cl *client.Client, sim protocol.RemoteSimulator) error {
+				shot, err := cl.RemoteDeviceShot(ctx, sim.DisplayID)
+				if err != nil {
+					return err
+				}
+				path := out
+				if path == "" {
+					path = shot.FileName(sim.Name, time.Now())
+				}
+				if err := os.WriteFile(path, shot.Data, 0o644); err != nil {
+					return err
+				}
+				cmdutil.PrintOutputIDs(map[string]string{"id": sim.ID, "file": path, "mimeType": shot.MIMEType}, []string{path}, func() { fmt.Println(path) })
+				return nil
+			})
+		},
+	}
+	cmd.Flags().StringVar(&out, "save", "", "The file to write (default: the simulator's name and the time)")
+	return cmd
+}
+
+// withRunningSimulator calls do with the simulator that is given by its ID or name and has a picture.
+func withRunningSimulator(given string, do func(context.Context, *client.Client, protocol.RemoteSimulator) error) error {
+	return cmdutil.WithClient(time.Minute, func(ctx context.Context, cl *client.Client) error {
+		list, err := listSimulators(ctx, cl)
+		if err != nil {
+			return err
+		}
+		if !cl.ServerInfo().Features.RemoteDeviceButtons {
+			return errors.New("this daemon is too old to operate simulators; update it first")
+		}
+		sim, err := findSimulator(list, given)
+		if err != nil {
+			return err
+		}
+		if sim.State != protocol.RemoteSimulatorOn || sim.DisplayID == 0 {
+			return fmt.Errorf("%s is %s; run kaji simulator start first", sim.Name, sim.State)
+		}
+		return do(ctx, cl, sim)
+	})
 }
 
 func newSimulatorSetCmd(use, short string, on bool, foreign *bool) *cobra.Command {

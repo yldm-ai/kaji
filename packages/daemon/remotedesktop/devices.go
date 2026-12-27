@@ -1,8 +1,12 @@
 package remotedesktop
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"image"
+	"image/jpeg"
+	"image/png"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -20,6 +24,66 @@ type DeviceScreen interface {
 	Capture() (*image.RGBA, error)
 	// Input applies one input; X and Y are fractions of the screen as it is turned now.
 	Input(in protocol.RemoteDesktopInput) error
+	// Press presses one of the device's buttons, such as protocol.RemoteDeviceVolumeUp.
+	Press(button string) error
+}
+
+// deviceShotBytes is the largest PNG of a device that is sent. A message holds 16 MB, of which base64 takes a third.
+const deviceShotBytes = 10 << 20
+
+// attached returns the screen of the device display id while the remote desktop is on.
+func (s *Service) attached(id int) (DeviceScreen, error) {
+	if !s.opts.Enabled() {
+		return nil, ErrDisabled
+	}
+	d, err := s.admit(id)
+	if err != nil {
+		return nil, err
+	}
+	if !d.IsDevice() {
+		return nil, errors.New("only a phone, a tablet or a simulator has these buttons")
+	}
+	if screen := s.device(d); screen != nil {
+		return screen, nil
+	}
+	return nil, errDeviceGone
+}
+
+// PressDevice presses a button of the device display id.
+func (s *Service) PressDevice(id int, button string) error {
+	screen, err := s.attached(id)
+	if err != nil {
+		return err
+	}
+	return screen.Press(button)
+}
+
+// DeviceShot takes a picture of the device display id in its full size.
+func (s *Service) DeviceShot(id int) (protocol.RemoteDeviceShot, error) {
+	screen, err := s.attached(id)
+	if err != nil {
+		return protocol.RemoteDeviceShot{}, err
+	}
+	pic, err := screen.Capture()
+	if err != nil {
+		return protocol.RemoteDeviceShot{}, err
+	}
+	return encodeShot(pic, deviceShotBytes)
+}
+
+func encodeShot(pic image.Image, limit int) (protocol.RemoteDeviceShot, error) {
+	var out bytes.Buffer
+	if err := png.Encode(&out, pic); err != nil {
+		return protocol.RemoteDeviceShot{}, err
+	}
+	if out.Len() <= limit {
+		return protocol.RemoteDeviceShot{MIMEType: "image/png", Data: out.Bytes()}, nil
+	}
+	out.Reset()
+	if err := jpeg.Encode(&out, pic, &jpeg.Options{Quality: 92}); err != nil {
+		return protocol.RemoteDeviceShot{}, err
+	}
+	return protocol.RemoteDeviceShot{MIMEType: "image/jpeg", Data: out.Bytes()}, nil
 }
 
 // displays lists the machine's own displays, when it can show them, and then its devices.
