@@ -168,25 +168,3 @@ func TestSlashCommandText(t *testing.T) {
 		}
 	}
 }
-
-func TestMentionsPutWhatTheHostFoundFirst(t *testing.T) {
-	file := func(path string) protocol.FileEntry { return protocol.FileEntry{Name: filepath.Base(path), Path: path} }
-	paths := func(src completionSources) []string {
-		var out []string
-		for _, c := range completions(triggerMention, "env", src) {
-			out = append(out, c.File.Path)
-		}
-		return out
-	}
-	// Git ignores .env, so the host's search leaves it out, but the top folder has it.
-	src := completionSources{Files: []protocol.FileEntry{file(".env"), file("environment.go"), file("README.md")}, Found: []protocol.FileEntry{file("internal/env/env.go"), file("environment.go")}}
-	if got, want := paths(src), []string{"internal/env/env.go", "environment.go", ".env"}; !slices.Equal(got, want) {
-		t.Errorf("the list is %q, want %q", got, want)
-	}
-	for i := range 20 {
-		src.Found = append(src.Found, file(fmt.Sprintf("a/env_%02d.go", i)))
-	}
-	if got := paths(src); len(got) != completionFiles {
-		t.Errorf("%d files are listed, want %d", len(got), completionFiles)
-	}
-}

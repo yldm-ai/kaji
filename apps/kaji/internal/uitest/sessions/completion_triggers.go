@@ -139,8 +139,13 @@ func CompletionTriggers(t *testing.T) {
 	app.Clear("id:session-composer")
 	app.WaitForGone("id:session-composer-suggestions", 3*time.Second)
 	// A file in a folder of its own is found by its name, and choosing it puts its path into the message.
-	app.Type("id:session-composer", "@handler.go")
-	app.WaitFor("id:session-composer-suggestions >> text:internal/web/handler.go", 5*time.Second)
+	app.Type("id:session-composer", "@handler")
+	// What the host found for the letters so far shows with the next one.
+	for _, letter := range []string{".", "g", "o"} {
+		time.Sleep(300 * time.Millisecond)
+		app.Type("id:session-composer", letter)
+	}
+	app.WaitFor("id:session-composer-suggestions >> text:internal/web/handler.go", 3*time.Second)
 	app.Settle()
 	app.Screenshot("completion/after-at-deep-file")
 	app.Key("enter")

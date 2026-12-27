@@ -5,95 +5,86 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// fileMentionPause is how long "@" waits for the next letter before it asks the host.
-const fileMentionPause = 120 * time.Millisecond
+// fileMentionAsk is how many files the host is asked for. More than the list shows, as the next letters are looked up among them.
+const fileMentionAsk = 200
 
-// foundFiles is the host's answer to a query in the workspace at Cwd.
-type foundFiles struct {
-	Cwd, Query string
-	Files      []protocol.FileEntry
-}
+// fileQuery is a query in the workspace at Cwd.
+type fileQuery struct{ Cwd, Query string }
 
-// fileMentions finds the files that "@" offers in all folders of the workspace. The entries of its top folder are at hand at once, and the host's search adds the rest.
+// fileMentions finds the files that "@" offers in all folders of the workspace. The list takes its rows once for each query and cannot wait for the host, so a query is answered from the top folder and from what the host found for the letters before it, and is itself put to the host for the letters that follow.
 type fileMentions struct {
-	app   *state.AppState
-	found *core.Signal[foundFiles]
-	// cwd and query are what the host was asked last, and seq counts the questions.
-	cwd, query string
-	seq        int
+	// search asks the host off the UI goroutine and calls done on it, with false when no answer came.
+	search func(q fileQuery, done func(files []protocol.FileEntry, ok bool))
+	// want is the newest query. One question is on its way at a time, and then the newest query is asked.
+	want   fileQuery
+	asking bool
+	// cwd and found are the host's latest answer.
+	cwd   string
+	found []protocol.FileEntry
 }
 
-func newFileMentions(cx *core.Scope, app *state.AppState) *fileMentions {
-	return &fileMentions{app: app, found: core.NewSignalFunc(cx, foundFiles{}, nil)}
+func newFileMentions(app *state.AppState) *fileMentions {
+	return &fileMentions{search: func(q fileQuery, done func([]protocol.FileEntry, bool)) {
+		cl := app.Client()
+		if cl == nil {
+			done(nil, false)
+			return
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			files, err := cl.SearchFiles(ctx, q.Cwd, q.Query, fileMentionAsk)
+			app.Scope.Post(func() { done(files, err == nil) })
+		}()
+	}}
 }
 
-// list returns the host's answer to query, or while there is none the entries to choose from until then (tracked): those of the top folder and those found for the query before.
-func (m *fileMentions) list(query string) (files, found []protocol.FileEntry) {
-	files = m.app.WorkspaceFiles.GetUntracked()
+// list returns the files to look query up in: top, the entries of the top folder of the workspace at cwd, and what the host found last.
+func (m *fileMentions) list(cwd, query string, top []protocol.FileEntry) []protocol.FileEntry {
 	query = strings.TrimSpace(query)
-	have := m.found.Get()
-	var cwd string
-	m.app.Scope.Untrack(func() {
-		if ws := m.app.SelectedWorkspace(); ws != nil {
-			cwd = ws.Cwd
-		}
-	})
 	if query == "" || cwd == "" {
-		// The list was opened anew, so the next question is asked again and sees files that came since.
-		m.cwd, m.query = "", ""
-		m.seq++
-		return files, nil
+		// The list was opened anew, so files that are gone since do not stay.
+		m.want, m.found = fileQuery{}, nil
+		return top
 	}
-	if cwd != m.cwd || query != m.query {
-		m.ask(cwd, query)
-	} else if have.Cwd == cwd && have.Query == query {
-		return files, have.Files
-	}
-	if have.Cwd != cwd || len(have.Files) == 0 {
-		return files, nil
-	}
-	top := make(map[string]bool, len(files))
-	for _, f := range files {
-		top[f.Path] = true
-	}
-	files = files[:len(files):len(files)]
-	for _, f := range have.Files {
-		if !top[f.Path] {
-			files = append(files, f)
+	m.want = fileQuery{cwd, query}
+	files := top
+	if m.cwd == cwd && len(m.found) > 0 {
+		have := make(map[string]bool, len(top))
+		for _, f := range top {
+			have[f.Path] = true
+		}
+		files = top[:len(top):len(top)]
+		for _, f := range m.found {
+			if !have[f.Path] {
+				files = append(files, f)
+			}
 		}
 	}
-	return files, nil
+	m.ask()
+	return files
 }
 
-// ask has the host search once no further letter came. Without an answer the list keeps what is at hand.
-func (m *fileMentions) ask(cwd, query string) {
-	m.cwd, m.query = cwd, query
-	m.seq++
-	seq := m.seq
-	time.AfterFunc(fileMentionPause, func() {
-		m.app.Scope.Post(func() {
-			cl := m.app.Client()
-			if seq != m.seq || cl == nil {
-				return
-			}
-			go func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-				defer cancel()
-				list, err := cl.SearchFiles(ctx, cwd, query, completionFiles)
-				if err != nil {
-					return
-				}
-				m.app.Scope.Post(func() {
-					if seq == m.seq {
-						m.found.Set(foundFiles{Cwd: cwd, Query: query, Files: append([]protocol.FileEntry{}, list...)})
-					}
-				})
-			}()
-		})
+func (m *fileMentions) ask() {
+	q := m.want
+	if m.asking || q.Query == "" {
+		return
+	}
+	m.asking = true
+	m.search(q, func(files []protocol.FileEntry, ok bool) {
+		m.asking = false
+		if !ok {
+			return
+		}
+		if m.want.Cwd == q.Cwd {
+			m.cwd, m.found = q.Cwd, files
+		}
+		if m.want != q {
+			m.ask()
+		}
 	})
 }

@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -57,9 +56,7 @@ type completion struct {
 
 // completionSources is what the composer completes from. Prompts and Sessions match the query themselves, as the state does for its other pickers.
 type completionSources struct {
-	Files []protocol.FileEntry
-	// Found is the host's answer to this very query, best first. The matches among Files follow it, as the host leaves out what git ignores.
-	Found     []protocol.FileEntry
+	Files     []protocol.FileEntry
 	Subagents []protocol.SubagentDefinition
 	Sessions  func(query string) []state.SessionRefCandidate
 	Commands  []protocol.SlashCommand
@@ -281,14 +278,8 @@ func completions(trigger, query string, src completionSources) []completion {
 	var out []completion
 	switch trigger {
 	case triggerMention:
-		found := src.Found[:min(len(src.Found), completionFiles)]
-		for _, f := range found {
-			out = append(out, completion{Kind: completionFile, File: f})
-		}
 		for _, f := range best(src.Files, completionFiles, fq.matchFile) {
-			if len(out) < completionFiles && !slices.ContainsFunc(found, func(other protocol.FileEntry) bool { return other.Path == f.Path }) {
-				out = append(out, completion{Kind: completionFile, File: f})
-			}
+			out = append(out, completion{Kind: completionFile, File: f})
 		}
 		for _, a := range best(src.Subagents, completionAgents, func(a *protocol.SubagentDefinition) match { return fq.match(a.Name) }) {
 			out = append(out, completion{Kind: completionSubagent, Subagent: a})
@@ -415,7 +406,7 @@ func (c completion) suggestion(cx *core.Scope) chat.Suggestion {
 func ComposerTriggers(cx *core.Scope, app *state.AppState) (func(query string) []chat.Suggestion, []chat.Trigger) {
 	// shown is what each trigger last listed, so that an accepted row's index finds its item.
 	shown := map[string][]completion{}
-	files := newFileMentions(cx, app)
+	files := newFileMentions(app)
 	rows := func(trigger string) func(query string) []chat.Suggestion {
 		return func(query string) []chat.Suggestion {
 			src := completionSources{
@@ -426,7 +417,11 @@ func ComposerTriggers(cx *core.Scope, app *state.AppState) (func(query string) [
 				Skills:    app.Skills.GetUntracked(),
 			}
 			if trigger == triggerMention {
-				src.Files, src.Found = files.list(query)
+				cwd := ""
+				if ws := app.SelectedWorkspace(); ws != nil {
+					cwd = ws.Cwd
+				}
+				src.Files = files.list(cwd, query, app.WorkspaceFiles.GetUntracked())
 			}
 			if (trigger == triggerForge || trigger == triggerSlash) && app.CurrentForge() != nil {
 				src.Forge = app.ForgeComposer.Items.Get()
