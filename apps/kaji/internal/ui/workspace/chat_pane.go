@@ -325,13 +325,19 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 							Children: []core.Node{
 								theme.IconOf(func() *core.SVG {
-									if tItem().Status == "completed" {
+									switch tItem().Status {
+									case "completed":
 										return lucide.CircleCheck()
+									case "in_progress":
+										return lucide.CircleDot()
 									}
 									return lucide.Circle()
 								}, 14, func() core.Color {
-									if tItem().Status == "completed" {
+									switch tItem().Status {
+									case "completed":
 										return theme.StatusSuccess(cx.Dark())
+									case "in_progress":
+										return colors.Accent()
 									}
 									return colors.Muted()
 								}),
