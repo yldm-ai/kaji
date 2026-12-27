@@ -1,4 +1,6 @@
-# The tiles of the Team page hold their names
+# Agent Note: The tiles of the Team page hold their names
+
+Status: implemented
 
 ## Problem
 
