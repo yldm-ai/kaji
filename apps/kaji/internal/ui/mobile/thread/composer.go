@@ -94,7 +94,9 @@ func (c *phoneComposer) holds() bool {
 	return app.SelectedSessionMoved() || len(app.Chat.Uploads()) > 0
 }
 
-func (c *phoneComposer) open() bool { return c.focused.Get() || c.filled() }
+func (c *phoneComposer) open() bool {
+	return c.focused.Get() || c.filled() || c.t.App.Chat.EditingMessage(c.t.App.SelectedSessionID.Get())
+}
 
 // steers reports whether Send goes into the running turn (tracked). A message with attachments waits for its end, as a steer carries text alone.
 func (c *phoneComposer) steers() bool {
@@ -207,6 +209,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 				}
 				return core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 4}
 			}, Children: []core.Node{
+				core.Show{When: func() bool { return app.Chat.EditingMessage(app.SelectedSessionID.Get()) }, Then: c.editing},
 				core.Show{When: c.carries, Then: c.attachments},
 				core.Show{When: idle, Then: plus},
 				core.View{StyleFunc: func() core.Style {
@@ -237,6 +240,16 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 			}},
 			c.sheets(cx),
 		}}
+}
+
+// editing says that the composer changes a sent message, and what sending does.
+func (c *phoneComposer) editing(cx *core.Scope) core.Node {
+	app, colors := c.t.App, c.t.colors
+	return core.View{TestID: "message-editing", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(phone.Target), Padding: core.Edges{Left: 12}}, Children: []core.Node{
+		theme.Icon(lucide.Pencil, 16, colors.Muted),
+		phone.Label(func() string { return locales.MessageEditing(cx) }, phone.TypeMeta.Merge(phone.Grow), colors.Muted, 0),
+		phone.TextAction(cx, "message-edit-cancel", func() string { return locales.ActionCancel(cx) }, func() { app.Chat.CancelEdit(app.SelectedSessionID.GetUntracked()) }),
+	}}
 }
 
 // quickReplies offers the user's quick replies while the message box is empty. A choice fills the editable draft and leaves sending to the user.
@@ -580,11 +593,8 @@ func (c *phoneComposer) attachments(cx *core.Scope) core.Node {
 				name, detail := attachmentWords(att)
 				label := func() string { return locales.ComposerRemoveAttachment(cx) + ", " + name }
 				remove := func(core.PressEvent) { app.RemovePendingAttachment(att) }
-				if att.Type == "image" {
-					return base.Button{TestID: "composer-attachment", LabelFunc: label, OnPress: remove, StyleFunc: phone.Pressed(cx), Style: core.Style{Width: core.Pt(composerThumb), Height: core.Pt(composerThumb), Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusBox)), Children: []core.Node{
-						workspace.HostImage(cx, app, att, core.Style{Width: core.Pt(composerThumb), Height: core.Pt(composerThumb)}, core.Cover),
-						core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(3), Right: core.Pt(3), Width: core.Pt(18), Height: core.Pt(18), CornerRadius: 9, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: theme.Filled(colors.Surface2), Children: []core.Node{theme.Icon(lucide.X, 12, colors.Text)}},
-					}}
+				if state.IsPicture(att) {
+					return c.picture(cx, att, label, remove)
 				}
 				words := []core.Node{core.Text{Content: name, MaxLines: 1, Style: phone.TypeMonoName, StyleFunc: theme.Colored(colors.Text)}}
 				if detail != "" {
@@ -623,6 +633,27 @@ func (c *phoneComposer) attachments(cx *core.Scope) core.Node {
 				}}
 			}),
 		}},
+	}}
+}
+
+// picture is a picture that waits in the composer. Pressing it shows it large, where it can be drawn on, and the end of its card takes it out.
+func (c *phoneComposer) picture(cx *core.Scope, att protocol.SessionAttachment, label func() string, remove func(core.PressEvent)) core.Node {
+	app, colors := c.t.App, c.t.colors
+	return core.View{Style: core.Style{Direction: core.Row, Height: core.Pt(composerThumb), Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusBox)), StyleFunc: theme.Filled(colors.Surface2), Children: []core.Node{
+		base.Button{TestID: "composer-picture", LabelFunc: func() string { return workspace.PictureName(cx, att) }, OnPress: func(core.PressEvent) {
+			all, cwd := []state.Picture{}, app.PictureDirectory(app.SelectedSessionID.GetUntracked())
+			at := 0
+			for _, a := range app.PendingAttachments.GetUntracked() {
+				if state.IsPicture(a) {
+					if state.AttachmentKey(a) == state.AttachmentKey(att) {
+						at = len(all)
+					}
+					all = append(all, state.AttachedPicture(a, cwd))
+				}
+			}
+			app.OpenPictures(all, at)
+		}, StyleFunc: phone.Pressed(cx), Children: []core.Node{workspace.HostImage(cx, app, att, core.Style{Width: core.Pt(composerThumb), Height: core.Pt(composerThumb)}, core.Cover)}},
+		base.Button{TestID: "composer-attachment", LabelFunc: label, OnPress: remove, StyleFunc: phone.Pressed(cx), Style: core.Style{Width: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(lucide.X, 15, colors.Muted)}},
 	}}
 }
 

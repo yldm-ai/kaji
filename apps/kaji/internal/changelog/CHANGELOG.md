@@ -71,6 +71,8 @@
 ### Chat
 
 - For an agent that takes no messages during a turn, such as Claude Code, the menu beside Send and the phone now say that your message runs right after the turn, where they promised to steer or interrupt it.
+- What a sub-agent did opens from its transcript, also a sub-agent that it started itself, on the desktop and the phone, and an open transcript no longer misses what happened while the connection was away.
+- A permission request that arrives while you are about to answer a question waits behind it and no longer takes its place over the message box.
 - A session shows its ID under its title on the phone, where a tap copies it, and the session menus on the phone and the desktop show and copy it too.
 - Several messages sent into a running turn of an agent that takes none, such as Claude Code, now run in the order you sent them.
 - An OPENAI_API_KEY alone no longer makes OpenAI read replies aloud or speak in voice mode, so set the text to speech address in the voice settings if you want that; on a device without speech recognition of its own, dictation now uses whisper.cpp or the voice service set up on the host, or tells you where to choose one.
@@ -138,6 +140,7 @@
 - The quick replies of the message box are your own list, in Settings > Prompts, and the same on the computer and the phone, where the pencil after the last one opens the list.
 - Going back to a message keeps the files as they were before: Undo files in the message that follows, or `kaji session rewind <id> --undo` later, brings back what you or another session had changed since.
 - Undo keeps working in the message box after Kaji itself changed its text.
+- Find in a conversation goes back through all of it until something matches, instead of only through what is loaded.
 
 ### Workspaces and projects
 
@@ -270,6 +273,9 @@
 - The Home Screen widget starts a new conversation too, and no longer only opens Kaji while nothing runs.
 - When your phone has closed Kaji in the background, it opens again on the conversation you left within the last hour.
 - On a phone, hold Send to send a message later; what waits stands at the end of the conversation with its time, to send now, edit or withdraw.
+- The phone moves a session to another computer, starts a loop or a side chat from a menu, marks commits that are not merged yet, and comes back to the conversation also when its changes or a file lay over it.
+- On the phone you can change a message you sent or send it again, draw on a picture before it goes out, and quote lines you select in a file.
+- Allow once and Deny on a notification also work after the phone ended the app or you restarted it, and Kaji says when an answer from a notification came too late.
 
 ### Remote desktop
 

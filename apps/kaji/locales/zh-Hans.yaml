@@ -9242,6 +9242,8 @@ phWorkFailedAt:
   message: "{work} 失败"
 phWorkUnpushed:
   message: "未推送"
+phWorkUnmerged:
+  message: "未合并"
 phWorkUncommitted:
   message: "未提交"
 phWorkModel:

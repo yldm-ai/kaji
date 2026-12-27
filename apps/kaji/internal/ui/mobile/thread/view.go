@@ -245,11 +245,11 @@ func (t *phoneThread) diffButton(cx *core.Scope) core.Node {
 	}}
 }
 
-// findBar looks for a word in the conversation.
+// findBar looks for a word in the conversation, back to its start.
 func (t *phoneThread) findBar(cx *core.Scope) core.Node {
 	search := t.Conv.Search()
 	return phone.Find{ID: "thread-find", Value: search.Query, OnChange: search.SetQuery, Placeholder: func() string { return locales.ChatFindPlaceholder(cx) },
-		At: func() string { return workspace.MatchAt(search.Selected(), search.Count()) }, None: func() bool { return search.Count() == 0 }, Prev: search.Previous, Next: search.Next, Close: t.Conv.CloseSearch}
+		At: func() string { return workspace.MatchAt(search.Selected(), search.Count()) }, None: func() bool { return search.Count() == 0 }, Busy: t.FindingFurther, Prev: search.Previous, Next: search.Next, Close: t.Conv.CloseSearch}
 }
 
 // phoneNotice is a bar over the conversation: what is wrong with the workspace or where it stands, and what to do about it.
