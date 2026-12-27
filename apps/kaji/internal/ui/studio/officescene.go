@@ -80,6 +80,7 @@ type pickableEntry struct {
 
 // officeScene holds the office floor's scene nodes and lighting state.
 type officeScene struct {
+	builtForOffice bool
 	// Twelve departments plus a possible visiting crew, reused sequentially by lighting and posing.
 	crewScratch    [13]Crew
 	feeds          map[string]*roomFeed
@@ -243,210 +244,214 @@ func (w *world) setupOffice() {
 
 // officeNodes finds the office and campus nodes once.
 func (w *world) officeNodes() *officeScene {
-	if w.scn != nil {
+	if w.scn != nil && (!w.office || w.scn.builtForOffice) {
 		return w.scn
 	}
 	nodes := w.built.Objects
-	s := &officeScene{lamps: map[string]*scene3d.Node{}, paint: map[string][]roomPaint{}, dark: map[string]bool{}, ambient: w.built.Environment.Ambient.Intensity}
-	s.displays = map[string][]*scenemodel.Material{}
-	var rigidRooms []string
-	for _, d := range w.built.Drawables {
-		// Rigid leaf geometry has stable local bounds. Keep visibility under the control of sceneMode.
-		if d.Skin == nil && d.Node.Enabled && len(d.Node.Children()) == 0 && !d.Node.LocalBounds.Empty() && (strings.HasPrefix(d.Node.Name, "detail_") || strings.HasPrefix(d.Object, "prop_") || strings.HasPrefix(d.Object, "room_")) {
-			s.rigid = append(s.rigid, d.Node)
-			rm, _ := officeRoom(d.Object)
-			rigidRooms = append(rigidRooms, rm)
-		}
-		if id, ok := officeRoom(d.Object); ok && id != "floor" {
-			for i := range d.Parts {
-				m := &d.Parts[i].Material
-				if tex := m.BaseColorTexture; tex != nil && strings.HasPrefix(d.Node.Name, "detail_") && strings.HasPrefix(tex.Name, "studio-") && !strings.HasPrefix(tex.Name, "studio-print-") {
-					s.displays[id] = append(s.displays[id], m)
-				}
-				s.paint[id] = append(s.paint[id], roomPaint{m: m, lit: m.BaseColor, emissive: m.Emissive})
-			}
-		}
-	}
-	if m := nodes["room_meeting"]; m != nil {
-		s.booth = [2]*scene3d.Node{m.FindByName("detail_boothA"), m.FindByName("detail_boothB")}
-	}
-	for id, n := range nodes {
-		if !strings.HasPrefix(id, "prop_") {
-			continue
-		}
-		room, ok := officeRoom(id)
-		if !ok {
-			continue
-		}
-		r, found := w.storey().room(room)
-		if !found || r.Stations >= len(r.Seats) || n.FindByName("chair") == nil {
-			continue
-		}
-		slot := -1
-		for i, seat := range r.Seats {
-			if absf(seat.Pos[0]-n.Local.Pos.X) < .02 && absf(seat.Pos[1]-n.Local.Pos.Z) < .02 {
-				slot = i
-				break
-			}
-		}
-		if slot < 0 {
-			n.SetVisible(false)
-		} else if slot >= r.Stations {
-			s.reserve = append(s.reserve, reserveChair{r.ID, slot, n})
-		}
-	}
-	s.walls = cutWalls(w.built)
-	wallNodes := make(map[*scene3d.Node]*cutWall, len(s.walls))
-	for i := range s.walls {
-		wallNodes[s.walls[i].node] = &s.walls[i]
-	}
-	floor := nodes["office_floor"]
-	bank := floor.FindByName("liftBank")
-	s.liftBounds = bank.HierarchyBounds()
-	for i := range s.liftLeaves {
-		prefix := fmt.Sprintf("lift%d", i)
-		s.liftLeaves[i] = [2]*scene3d.Node{floor.FindByName(prefix + "Left"), floor.FindByName(prefix + "Right")}
-		s.liftDigits[i] = [2]*scene3d.Node{floor.FindByName(prefix + "Floor1"), floor.FindByName(prefix + "Floor2")}
-	}
-	s.terraceLeaves = [2]*scene3d.Node{floor.FindByName("terraceLeft"), floor.FindByName("terraceRight")}
-	for i, id := range []string{"atriumCafe", "atriumLibrary", "atriumGallery"} {
-		s.furniture[i] = floor.FindByName(id)
-	}
-	for i, id := range []string{"prop_floor_3", "prop_floor_4"} {
-		s.plants[i] = nodes[id]
-	}
+	s := &officeScene{builtForOffice: w.office, lamps: map[string]*scene3d.Node{}, paint: map[string][]roomPaint{}, dark: map[string]bool{}, ambient: w.built.Environment.Ambient.Intensity}
 	s.office = append(s.office, nodes["office_sun"], nodes["office_fill"], nodes["office_floor"])
 	for _, r := range layout.Rooms {
 		s.office = append(s.office, nodes["room_"+r.ID])
-		lamp := nodes["lamp_"+r.ID]
-		s.lamps[r.ID] = lamp
-		s.lampList = append(s.lampList, roomLamp{room: r.ID, node: lamp})
-	}
-
-	s.strips = map[string]*[4][]roomPaint{}
-	s.stripActive = map[string]*uint8{}
-	floorPlan := w.storey()
-	officeParts(w.built, func(d *scenemodel.Drawable, i int, name string) {
-		mat := &d.Parts[i].Material
-		room, hasRoom := officeRoom(d.Object)
-		if tex := mat.BaseColorTexture; tex != nil && strings.HasPrefix(tex.Name, "studio-") && !strings.HasPrefix(tex.Name, "studio-print-") {
-			s.displays[room] = append(s.displays[room], mat)
+		if w.office {
+			lamp := nodes["lamp_"+r.ID]
+			s.lamps[r.ID] = lamp
+			s.lampList = append(s.lampList, roomLamp{room: r.ID, node: lamp})
 		}
-		if hasRoom && name == "screen" {
-			if r, found := floorPlan.room(room); found && r.Kind == "desk" {
-				at := d.Node.WorldMatrix().TransformPoint(vec{})
-				if at.Y <= stripTop {
-					seat, best := -1, float32(math.MaxFloat32)
-					for n, st := range r.Seats {
-						if dist := (vec{X: at.X - r.Center[0] - st.Pos[0], Z: at.Z - r.Center[1] - st.Pos[1]}).Len(); dist < best {
-							seat, best = n, dist
-						}
+	}
+	if w.office {
+		s.displays = map[string][]*scenemodel.Material{}
+		var rigidRooms []string
+		for _, d := range w.built.Drawables {
+			// Rigid leaf geometry has stable local bounds. Keep visibility under the control of sceneMode.
+			if d.Skin == nil && d.Node.Enabled && len(d.Node.Children()) == 0 && !d.Node.LocalBounds.Empty() && (strings.HasPrefix(d.Node.Name, "detail_") || strings.HasPrefix(d.Object, "prop_") || strings.HasPrefix(d.Object, "room_")) {
+				s.rigid = append(s.rigid, d.Node)
+				rm, _ := officeRoom(d.Object)
+				rigidRooms = append(rigidRooms, rm)
+			}
+			if id, ok := officeRoom(d.Object); ok && id != "floor" {
+				for i := range d.Parts {
+					m := &d.Parts[i].Material
+					if tex := m.BaseColorTexture; tex != nil && strings.HasPrefix(d.Node.Name, "detail_") && strings.HasPrefix(tex.Name, "studio-") && !strings.HasPrefix(tex.Name, "studio-print-") {
+						s.displays[id] = append(s.displays[id], m)
 					}
-					if seat >= 0 {
-						if s.strips[room] == nil {
-							s.strips[room] = &[4][]roomPaint{}
-							s.stripActive[room] = new(uint8)
-						}
-						s.strips[room][seat] = append(s.strips[room][seat], roomPaint{m: mat, lit: mat.BaseColor, emissive: mat.Emissive})
-					}
+					s.paint[id] = append(s.paint[id], roomPaint{m: m, lit: m.BaseColor, emissive: m.Emissive})
 				}
 			}
 		}
-		for node := d.Node; node != nil; node = node.Parent() {
-			if wall := wallNodes[node]; wall != nil {
-				m := &d.Parts[i].Material
-				wall.surfaces = append(wall.surfaces, wallSurface{m: m, node: d.Node, alpha: m.BaseColor.W, mode: m.AlphaMode, bounds: d.Node.WorldBounds()})
-				break
-			}
+		if m := nodes["room_meeting"]; m != nil {
+			s.booth = [2]*scene3d.Node{m.FindByName("detail_boothA"), m.FindByName("detail_boothB")}
 		}
-		if d.Object == "office_floor" {
-			for node := d.Node; node != nil; node = node.Parent() {
-				if node == bank {
-					s.liftSurfaces = append(s.liftSurfaces, &d.Parts[i].Material)
+		for id, n := range nodes {
+			if !strings.HasPrefix(id, "prop_") {
+				continue
+			}
+			room, ok := officeRoom(id)
+			if !ok {
+				continue
+			}
+			r, found := w.storey().room(room)
+			if !found || r.Stations >= len(r.Seats) || n.FindByName("chair") == nil {
+				continue
+			}
+			slot := -1
+			for i, seat := range r.Seats {
+				if absf(seat.Pos[0]-n.Local.Pos.X) < .02 && absf(seat.Pos[1]-n.Local.Pos.Z) < .02 {
+					slot = i
 					break
 				}
 			}
-		}
-		if d.Object == "office_floor" && (name == "bark" || name == "brass" || name == "vellum" || name == "mint" || name == "tile" || name == "pine") {
-			m := &d.Parts[i].Material
-			s.wood = append(s.wood, roomPaint{m: m, lit: m.BaseColor})
-		}
-	})
-	for _, d := range w.built.Drawables {
-		if strings.HasPrefix(d.Node.Name, "detail_eave") {
-			m := &d.Parts[0].Material
-			s.walls = append(s.walls, cutWall{node: d.Node, facade: true, height: ceilingY, surfaces: []wallSurface{{m: m, node: d.Node, alpha: m.BaseColor.W, mode: m.AlphaMode, bounds: d.Node.WorldBounds()}}})
-		}
-	}
-	s.displayList = make([]roomDisplayGroup, 0, len(s.displays))
-	for room, panels := range s.displays {
-		group := roomDisplayGroup{room: room, panels: make([]displayPanel, len(panels))}
-		for i, mat := range panels {
-			texName := mat.BaseColorTexture.Name
-			group.panels[i] = displayPanel{
-				mat:      mat,
-				kind:     strings.TrimPrefix(texName, "studio-"),
-				isDevice: texName == "studio-device",
-				isBuild:  texName == "studio-build",
+			if slot < 0 {
+				n.SetVisible(false)
+			} else if slot >= r.Stations {
+				s.reserve = append(s.reserve, reserveChair{r.ID, slot, n})
 			}
 		}
-		s.displayList = append(s.displayList, group)
-	}
-	for i := range s.walls {
-		w := &s.walls[i]
-		for j, sf := range w.surfaces {
-			if j == 0 {
-				w.bounds = sf.bounds
-			} else {
-				w.bounds = w.bounds.Union(sf.bounds)
+		s.walls = cutWalls(w.built)
+		wallNodes := make(map[*scene3d.Node]*cutWall, len(s.walls))
+		for i := range s.walls {
+			wallNodes[s.walls[i].node] = &s.walls[i]
+		}
+		floor := nodes["office_floor"]
+		bank := floor.FindByName("liftBank")
+		s.liftBounds = bank.HierarchyBounds()
+		for i := range s.liftLeaves {
+			prefix := fmt.Sprintf("lift%d", i)
+			s.liftLeaves[i] = [2]*scene3d.Node{floor.FindByName(prefix + "Left"), floor.FindByName(prefix + "Right")}
+			s.liftDigits[i] = [2]*scene3d.Node{floor.FindByName(prefix + "Floor1"), floor.FindByName(prefix + "Floor2")}
+		}
+		s.terraceLeaves = [2]*scene3d.Node{floor.FindByName("terraceLeft"), floor.FindByName("terraceRight")}
+		for i, id := range []string{"atriumCafe", "atriumLibrary", "atriumGallery"} {
+			s.furniture[i] = floor.FindByName(id)
+		}
+		for i, id := range []string{"prop_floor_3", "prop_floor_4"} {
+			s.plants[i] = nodes[id]
+		}
+
+		s.strips = map[string]*[4][]roomPaint{}
+		s.stripActive = map[string]*uint8{}
+		floorPlan := w.storey()
+		officeParts(w.built, func(d *scenemodel.Drawable, i int, name string) {
+			mat := &d.Parts[i].Material
+			room, hasRoom := officeRoom(d.Object)
+			if tex := mat.BaseColorTexture; tex != nil && strings.HasPrefix(tex.Name, "studio-") && !strings.HasPrefix(tex.Name, "studio-print-") {
+				s.displays[room] = append(s.displays[room], mat)
+			}
+			if hasRoom && name == "screen" {
+				if r, found := floorPlan.room(room); found && r.Kind == "desk" {
+					at := d.Node.WorldMatrix().TransformPoint(vec{})
+					if at.Y <= stripTop {
+						seat, best := -1, float32(math.MaxFloat32)
+						for n, st := range r.Seats {
+							if dist := (vec{X: at.X - r.Center[0] - st.Pos[0], Z: at.Z - r.Center[1] - st.Pos[1]}).Len(); dist < best {
+								seat, best = n, dist
+							}
+						}
+						if seat >= 0 {
+							if s.strips[room] == nil {
+								s.strips[room] = &[4][]roomPaint{}
+								s.stripActive[room] = new(uint8)
+							}
+							s.strips[room][seat] = append(s.strips[room][seat], roomPaint{m: mat, lit: mat.BaseColor, emissive: mat.Emissive})
+						}
+					}
+				}
+			}
+			for node := d.Node; node != nil; node = node.Parent() {
+				if wall := wallNodes[node]; wall != nil {
+					m := &d.Parts[i].Material
+					wall.surfaces = append(wall.surfaces, wallSurface{m: m, node: d.Node, alpha: m.BaseColor.W, mode: m.AlphaMode, bounds: d.Node.WorldBounds()})
+					break
+				}
+			}
+			if d.Object == "office_floor" {
+				for node := d.Node; node != nil; node = node.Parent() {
+					if node == bank {
+						s.liftSurfaces = append(s.liftSurfaces, &d.Parts[i].Material)
+						break
+					}
+				}
+			}
+			if d.Object == "office_floor" && (name == "bark" || name == "brass" || name == "vellum" || name == "mint" || name == "tile" || name == "pine") {
+				m := &d.Parts[i].Material
+				s.wood = append(s.wood, roomPaint{m: m, lit: m.BaseColor})
+			}
+		})
+		for _, d := range w.built.Drawables {
+			if strings.HasPrefix(d.Node.Name, "detail_eave") {
+				m := &d.Parts[0].Material
+				s.walls = append(s.walls, cutWall{node: d.Node, facade: true, height: ceilingY, surfaces: []wallSurface{{m: m, node: d.Node, alpha: m.BaseColor.W, mode: m.AlphaMode, bounds: d.Node.WorldBounds()}}})
 			}
 		}
-	}
-	margin := vec{X: 2, Y: 2, Z: 2}
-	// Group static rigid drawables by room so cullOffice can accept or reject whole rooms in one frustum test.
-	type groupedRigid struct {
-		node  *scene3d.Node
-		entry rigidCullEntry
-	}
-	byRoom := make(map[string][]groupedRigid, 16)
-	var roomOrder []string
-	var dynItems []groupedRigid
-	for i, n := range s.rigid {
-		dyn := n == s.booth[0] || n == s.booth[1]
-		box := n.LocalBounds.Transform(n.WorldMatrix())
-		box.Min = box.Min.Sub(margin)
-		box.Max = box.Max.Add(margin)
-		lod, _ := n.UserData.(*furnitureDistance)
-		item := groupedRigid{node: n, entry: rigidCullEntry{box: box, center: box.Center(), lod: lod, dynamic: dyn}}
-		if dyn {
-			dynItems = append(dynItems, item)
-			continue
+		s.displayList = make([]roomDisplayGroup, 0, len(s.displays))
+		for room, panels := range s.displays {
+			group := roomDisplayGroup{room: room, panels: make([]displayPanel, len(panels))}
+			for i, mat := range panels {
+				texName := mat.BaseColorTexture.Name
+				group.panels[i] = displayPanel{
+					mat:      mat,
+					kind:     strings.TrimPrefix(texName, "studio-"),
+					isDevice: texName == "studio-device",
+					isBuild:  texName == "studio-build",
+				}
+			}
+			s.displayList = append(s.displayList, group)
 		}
-		rm := rigidRooms[i]
-		if _, seen := byRoom[rm]; !seen {
-			roomOrder = append(roomOrder, rm)
+		for i := range s.walls {
+			w := &s.walls[i]
+			for j, sf := range w.surfaces {
+				if j == 0 {
+					w.bounds = sf.bounds
+				} else {
+					w.bounds = w.bounds.Union(sf.bounds)
+				}
+			}
 		}
-		byRoom[rm] = append(byRoom[rm], item)
-	}
-	s.rigid = s.rigid[:0]
-	s.rigidCull = make([]rigidCullEntry, 0, len(rigidRooms))
-	s.rigidGroups = make([]rigidCullGroup, 0, len(roomOrder))
-	for _, rm := range roomOrder {
-		items := byRoom[rm]
-		start := len(s.rigid)
-		box := items[0].entry.box
-		for _, it := range items {
+		margin := vec{X: 2, Y: 2, Z: 2}
+		// Group static rigid drawables by room so cullOffice can accept or reject whole rooms in one frustum test.
+		type groupedRigid struct {
+			node  *scene3d.Node
+			entry rigidCullEntry
+		}
+		byRoom := make(map[string][]groupedRigid, 16)
+		var roomOrder []string
+		var dynItems []groupedRigid
+		for i, n := range s.rigid {
+			dyn := n == s.booth[0] || n == s.booth[1]
+			box := n.LocalBounds.Transform(n.WorldMatrix())
+			box.Min = box.Min.Sub(margin)
+			box.Max = box.Max.Add(margin)
+			lod, _ := n.UserData.(*furnitureDistance)
+			item := groupedRigid{node: n, entry: rigidCullEntry{box: box, center: box.Center(), lod: lod, dynamic: dyn}}
+			if dyn {
+				dynItems = append(dynItems, item)
+				continue
+			}
+			rm := rigidRooms[i]
+			if _, seen := byRoom[rm]; !seen {
+				roomOrder = append(roomOrder, rm)
+			}
+			byRoom[rm] = append(byRoom[rm], item)
+		}
+		s.rigid = s.rigid[:0]
+		s.rigidCull = make([]rigidCullEntry, 0, len(rigidRooms))
+		s.rigidGroups = make([]rigidCullGroup, 0, len(roomOrder))
+		for _, rm := range roomOrder {
+			items := byRoom[rm]
+			start := len(s.rigid)
+			box := items[0].entry.box
+			for _, it := range items {
+				s.rigid = append(s.rigid, it.node)
+				s.rigidCull = append(s.rigidCull, it.entry)
+				box = box.Union(it.entry.box)
+			}
+			s.rigidGroups = append(s.rigidGroups, rigidCullGroup{box: box, start: start, end: len(s.rigid)})
+		}
+		for _, it := range dynItems {
+			idx := len(s.rigid)
 			s.rigid = append(s.rigid, it.node)
 			s.rigidCull = append(s.rigidCull, it.entry)
-			box = box.Union(it.entry.box)
+			s.rigidDynamic = append(s.rigidDynamic, idx)
 		}
-		s.rigidGroups = append(s.rigidGroups, rigidCullGroup{box: box, start: start, end: len(s.rigid)})
-	}
-	for _, it := range dynItems {
-		idx := len(s.rigid)
-		s.rigid = append(s.rigid, it.node)
-		s.rigidCull = append(s.rigidCull, it.entry)
-		s.rigidDynamic = append(s.rigidDynamic, idx)
 	}
 	s.star = nodes["star"]
 	s.spirit = nodes["spirit"]

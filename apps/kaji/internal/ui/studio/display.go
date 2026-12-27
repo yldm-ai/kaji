@@ -16,22 +16,27 @@ import (
 	"golang.org/x/image/vector"
 )
 
+const (
+	movieTileWidth  = 160
+	movieTileHeight = 90
+)
+
 var (
 	face7x13Mask = basicfont.Face7x13.Mask.(*image.Alpha)
 
-	// Precomputed exact x/image/draw NearestNeighbor source indices for 768x432 -> 224x126 movie tiles:
+	// Precomputed exact x/image/draw NearestNeighbor source indices for 768x432 -> movieTileWidth x movieTileHeight movie tiles:
 	// sx = (2*dx + 1) * sw / (2*dw), sy = (2*dy + 1) * sh / (2*dh).
-	nn768to224X = func() [224]int {
-		var t [224]int
+	nn768toTileX = func() [movieTileWidth]int {
+		var t [movieTileWidth]int
 		for dx := range t {
-			t[dx] = int((2*uint64(dx)+1)*768/(2*224)) * 4
+			t[dx] = int((2*uint64(dx)+1)*768/(2*movieTileWidth)) * 4
 		}
 		return t
 	}()
-	nn432to126Y = func() [126]int {
-		var t [126]int
+	nn432toTileY = func() [movieTileHeight]int {
+		var t [movieTileHeight]int
 		for dy := range t {
-			t[dy] = int((2*uint64(dy) + 1) * 432 / (2 * 126))
+			t[dy] = int((2*uint64(dy) + 1) * 432 / (2 * movieTileHeight))
 		}
 		return t
 	}()
@@ -150,31 +155,31 @@ func restoreRGBARect(dst, src *image.RGBA, r image.Rectangle) {
 	}
 }
 
-func copyTile224x126(sheet *image.RGBA, tileX, tileY int, tile *image.RGBA) {
-	const rowBytes = 224 * 4
-	for dy := range 126 {
+func copyMovieTile(sheet *image.RGBA, tileX, tileY int, tile *image.RGBA) {
+	const rowBytes = movieTileWidth * 4
+	for dy := range movieTileHeight {
 		dOff := (tileY+dy)*sheet.Stride + tileX*4
 		sOff := dy * tile.Stride
 		copy(sheet.Pix[dOff:dOff+rowBytes], tile.Pix[sOff:sOff+rowBytes])
 	}
 }
 
-func scaleNN768x432To224x126(dst *image.RGBA, dstX, dstY int, src *image.RGBA) {
-	scaleNN768x432To224x126Region(dst, dstX, dstY, src, 0, 0, 224, 126)
+func scaleNN768x432ToMovieTile(dst *image.RGBA, dstX, dstY int, src *image.RGBA) {
+	scaleNN768x432ToMovieTileRegion(dst, dstX, dstY, src, 0, 0, movieTileWidth, movieTileHeight)
 }
 
-// scaleNN768x432To224x126Region scales destination sub-rect [dx0, dx1) x [dy0, dy1) using precomputed
+// scaleNN768x432ToMovieTileRegion scales destination sub-rect [dx0, dx1) x [dy0, dy1) using precomputed
 // exact NearestNeighbor coordinates, avoiding divisions and untouched background work.
-func scaleNN768x432To224x126Region(dst *image.RGBA, dstX, dstY int, src *image.RGBA, dx0, dy0, dx1, dy1 int) {
+func scaleNN768x432ToMovieTileRegion(dst *image.RGBA, dstX, dstY int, src *image.RGBA, dx0, dy0, dx1, dy1 int) {
 	dPix := dst.Pix
 	dStride := dst.Stride
 	sPix := src.Pix
 	sStride := src.Stride
 	for dy := dy0; dy < dy1; dy++ {
-		sRow := sPix[nn432to126Y[dy]*sStride:]
+		sRow := sPix[nn432toTileY[dy]*sStride:]
 		dOff := (dstY+dy)*dStride + (dstX+dx0)*4
 		for dx := dx0; dx < dx1; dx++ {
-			sxOff := nn768to224X[dx]
+			sxOff := nn768toTileX[dx]
 			dPix[dOff] = sRow[sxOff]
 			dPix[dOff+1] = sRow[sxOff+1]
 			dPix[dOff+2] = sRow[sxOff+2]
@@ -187,8 +192,8 @@ func scaleNN768x432To224x126Region(dst *image.RGBA, dstX, dstY int, src *image.R
 // dstBoundsForSrc768x432 returns the inclusive-exclusive destination tile pixel range [dx0, dx1) x [dy0, dy1)
 // whose NearestNeighbor samples fall inside srcRect.
 func dstBoundsForSrc768x432(srcRect image.Rectangle) (dx0, dy0, dx1, dy1 int) {
-	dx0, dx1 = 224, 0
-	for dx, sxOff := range nn768to224X {
+	dx0, dx1 = movieTileWidth, 0
+	for dx, sxOff := range nn768toTileX {
 		sx := sxOff >> 2
 		if sx >= srcRect.Min.X && sx < srcRect.Max.X {
 			if dx < dx0 {
@@ -197,8 +202,8 @@ func dstBoundsForSrc768x432(srcRect image.Rectangle) (dx0, dy0, dx1, dy1 int) {
 			dx1 = dx + 1
 		}
 	}
-	dy0, dy1 = 126, 0
-	for dy, sy := range nn432to126Y {
+	dy0, dy1 = movieTileHeight, 0
+	for dy, sy := range nn432toTileY {
 		if sy >= srcRect.Min.Y && sy < srcRect.Max.Y {
 			if dy < dy0 {
 				dy0 = dy
@@ -460,8 +465,9 @@ func displayFrame(company, kind string, art map[string]image.Image, frame int) *
 		label(28, 96, 4, muted, title)
 		rect(30, 168, 330, 3, slate)
 		rows := atlasRows(kind)
-		cell := min(288, 4096/rows)
-		pages := image.NewRGBA(image.Rect(0, 0, 512, cell*rows))
+		const statusWidth = 256
+		cell := min(144, 2048/rows)
+		pages := image.NewRGBA(image.Rect(0, 0, statusWidth, cell*rows))
 		original := img
 		source := original.Bounds()
 		if kind == "build" {
@@ -494,15 +500,15 @@ func displayFrame(company, kind string, art map[string]image.Image, frame int) *
 					label(32, 335, 2, muted, "YLDM  /  PROJECT")
 				}
 			}
-			xdraw.ApproxBiLinear.Scale(pages, image.Rect(0, cell*n, 512, cell*(n+1)), img, source, draw.Src, nil)
+			xdraw.ApproxBiLinear.Scale(pages, image.Rect(0, cell*n, statusWidth, cell*(n+1)), img, source, draw.Src, nil)
 		}
 		img = pages
 	}
 	return img
 }
 
-const movieFrames = 120
-const movieColumns = 12
+const movieFrames = 60
+const movieColumns = 10
 
 func reel(kind string) bool {
 	switch kind {
@@ -514,15 +520,15 @@ func reel(kind string) bool {
 
 // Keep the studio overlays stationary while the flight path loops through the harbor.
 func flightFilm(kind string, art map[string]image.Image) image.Image {
-	const width = 320
-	height := 180
+	const width = 192
+	height := 108
 	base := displayFrame(protocol.StudioKindGame, kind, art, 0)
 	crop := base.Bounds()
 	left := 0
 	if kind == "lobby" {
 		crop.Max.Y = 216
-		height = 90
-		left = 138
+		height = 54
+		left = 82
 	}
 	bg := image.NewRGBA(image.Rect(0, 0, width, height))
 	xdraw.ApproxBiLinear.Scale(bg, bg.Bounds(), base, crop, draw.Src, nil)
@@ -541,7 +547,7 @@ func flightFilm(kind string, art map[string]image.Image) image.Image {
 				blendRGBARect(sheet, o.X+x, o.Y+y, x1-x, 1, trailColor)
 			}
 		}
-		x := left - 15 + i*(width-left+60)/movieFrames
+		x := left - 15 + i*(width-left+40)/movieFrames
 		y := height/3 + int(float32(height)*.17*sin(2*math.Pi*float32(i)/movieFrames))
 		for j, line := range [8]string{"           ##", "          ###", "        ######", "    +++####@@###", " +++++############", "    +++########", "          ###", "           ##"} {
 			py := y + j
@@ -596,10 +602,10 @@ func blendRGBARect(img *image.RGBA, x, y, w, h int, c color.RGBA) {
 	}
 }
 
-// buildAudioSheet builds the 120-frame audio mixing sheet by pre-scaling the static base tile once
+// buildAudioSheet builds the audio mixing movie sheet by pre-scaling the static base tile once
 // and updating only the VU meter and playhead dirty regions per frame.
 func buildAudioSheet() *image.RGBA {
-	const width, height = 224, 126
+	const width, height = movieTileWidth, movieTileHeight
 	const navy, slate, white, cyan, green, gold, coral = 0x101626, 0x202b43, 0xf2f4fc, 0x65c9ff, 0x62e5c1, 0xffca79, 0xff8392
 	base := image.NewRGBA(image.Rect(0, 0, 768, 432))
 	fillRGBARect(base, 0, 0, 768, 432, navy)
@@ -619,7 +625,7 @@ func buildAudioSheet() *image.RGBA {
 		}
 	}
 	baseTile := image.NewRGBA(image.Rect(0, 0, width, height))
-	scaleNN768x432To224x126(baseTile, 0, 0, base)
+	scaleNN768x432ToMovieTile(baseTile, 0, 0, base)
 
 	vuRect := image.Rect(18, 120, 18+4*29, 120+3*84+6)
 	vuDX0, vuDY0, vuDX1, vuDY1 := dstBoundsForSrc768x432(vuRect)
@@ -650,18 +656,18 @@ func buildAudioSheet() *image.RGBA {
 		prevHeadRect = headRect
 
 		x, y := i%movieColumns*width, i/movieColumns*height
-		copyTile224x126(sheet, x, y, baseTile)
-		scaleNN768x432To224x126Region(sheet, x, y, buf, vuDX0, vuDY0, vuDX1, vuDY1)
+		copyMovieTile(sheet, x, y, baseTile)
+		scaleNN768x432ToMovieTileRegion(sheet, x, y, buf, vuDX0, vuDY0, vuDX1, vuDY1)
 		hDX0, hDY0, hDX1, hDY1 := dstBoundsForSrc768x432(headRect)
-		scaleNN768x432To224x126Region(sheet, x, y, buf, hDX0, hDY0, hDX1, hDY1)
+		scaleNN768x432ToMovieTileRegion(sheet, x, y, buf, hDX0, hDY0, hDX1, hDY1)
 	}
 	return sheet
 }
 
-// buildMarketingSheet builds the 120-frame game-studio gem turntable sheet by pre-scaling the static grid once
+// buildMarketingSheet builds the game-studio gem turntable movie sheet by pre-scaling the static grid once
 // and only updating the gem and angle-readout dirty regions per frame.
 func buildMarketingSheet() *image.RGBA {
-	const width, height = 224, 126
+	const width, height = movieTileWidth, movieTileHeight
 	const navy, slate, white, cyan = 0x101626, 0x202b43, 0xf2f4fc, 0x65c9ff
 	base := image.NewRGBA(image.Rect(0, 0, 768, 432))
 	fillRGBARect(base, 0, 0, 768, 432, navy)
@@ -678,7 +684,7 @@ func buildMarketingSheet() *image.RGBA {
 	drawBasicLabel(base, 604, 98, 2, cyan, "PREVIEW")
 
 	baseTile := image.NewRGBA(image.Rect(0, 0, width, height))
-	scaleNN768x432To224x126(baseTile, 0, 0, base)
+	scaleNN768x432ToMovieTile(baseTile, 0, 0, base)
 
 	gemRect := image.Rect(134, 45, 434, 395)
 	degRect := image.Rect(606, 177, 606+2*7*7, 177+2*14)
@@ -697,17 +703,17 @@ func buildMarketingSheet() *image.RGBA {
 		drawBasicLabel(buf, 606, 177, 2, white, fmt.Sprintf("%03d DEG", i*360/movieFrames))
 		drawGemWith(buf, i, raster)
 		x, y := i%movieColumns*width, i/movieColumns*height
-		copyTile224x126(sheet, x, y, baseTile)
-		scaleNN768x432To224x126Region(sheet, x, y, buf, gDX0, gDY0, gDX1, gDY1)
-		scaleNN768x432To224x126Region(sheet, x, y, buf, dDX0, dDY0, dDX1, dDY1)
+		copyMovieTile(sheet, x, y, baseTile)
+		scaleNN768x432ToMovieTileRegion(sheet, x, y, buf, gDX0, gDY0, gDX1, gDY1)
+		scaleNN768x432ToMovieTileRegion(sheet, x, y, buf, dDX0, dDY0, dDX1, dDY1)
 	}
 	return sheet
 }
 
-// buildCompanyMarketingSheet builds the 120-frame marketing movie sheet for non-game companies
-// without allocating 120 full-size 768x432 frames.
+// buildCompanyMarketingSheet builds the marketing movie sheet for non-game companies
+// without allocating per-frame full-size 768x432 buffers.
 func buildCompanyMarketingSheet(company string) *image.RGBA {
-	const width, height = 224, 126
+	const width, height = movieTileWidth, movieTileHeight
 	sheet := image.NewRGBA(image.Rect(0, 0, movieColumns*width, movieFrames/movieColumns*height))
 	if company == protocol.StudioKindContent {
 		canvas := image.NewRGBA(image.Rect(0, 0, 768, 432))
@@ -715,7 +721,7 @@ func buildCompanyMarketingSheet(company string) *image.RGBA {
 		for i := range movieFrames {
 			contentFrame("marketing", s, i)
 			x, y := i%movieColumns*width, i/movieColumns*height
-			scaleNN768x432To224x126(sheet, x, y, canvas)
+			scaleNN768x432ToMovieTile(sheet, x, y, canvas)
 		}
 		return sheet
 	}
@@ -750,7 +756,7 @@ func buildCompanyMarketingSheet(company string) *image.RGBA {
 	bs.label(604, 98, 2, scrCyan, "PREVIEW")
 
 	baseTile := image.NewRGBA(image.Rect(0, 0, width, height))
-	scaleNN768x432To224x126(baseTile, 0, 0, base)
+	scaleNN768x432ToMovieTile(baseTile, 0, 0, base)
 
 	turnRect := image.Rect(595, 175, 730, 365)
 	tDX0, tDY0, tDX1, tDY1 := dstBoundsForSrc768x432(turnRect)
@@ -780,8 +786,8 @@ func buildCompanyMarketingSheet(company string) *image.RGBA {
 			})
 		}
 		x, y := i%movieColumns*width, i/movieColumns*height
-		copyTile224x126(sheet, x, y, baseTile)
-		scaleNN768x432To224x126Region(sheet, x, y, buf, tDX0, tDY0, tDX1, tDY1)
+		copyMovieTile(sheet, x, y, baseTile)
+		scaleNN768x432ToMovieTileRegion(sheet, x, y, buf, tDX0, tDY0, tDX1, tDY1)
 	}
 	return sheet
 }
