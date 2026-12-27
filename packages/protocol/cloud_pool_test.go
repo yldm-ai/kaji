@@ -25,7 +25,7 @@ func TestCloudPoolDefaults(t *testing.T) {
 	if p.Enabled || p.Provider != "aws" || p.Region != "ap-northeast-1" || p.DailyCapUSD != 30 || p.DailyAlertUSD != 20 || p.HourlyCapUSD != 3 || p.IdleDestroy != 30*time.Minute {
 		t.Fatalf("defaults = %+v", p)
 	}
-	if len(p.Types) != 6 || p.Types["t3.large"] != 0.1088 || p.Types["c7i.xlarge"] != 0.2247 {
+	if len(p.Types) != 7 || p.Types["c7i.2xlarge"] != 0.4494 || p.DefaultType != DefaultAWSInstanceType {
 		t.Fatalf("types = %v", p.Types)
 	}
 	for _, s := range settings {
@@ -67,6 +67,16 @@ func TestCloudPoolTypesDecide(t *testing.T) {
 	p, _, err := readCloudPool(t, "types: {t3.small: 0.03, m7i.large: 0.13}\n").Resolve(nil)
 	if err != nil || p.DefaultType != "t3.small" {
 		t.Fatalf("default type = %q, %v", p.DefaultType, err)
+	}
+}
+
+func TestCloudPoolHonorsAWSAllowedTypesForDefault(t *testing.T) {
+	p, _, err := CloudPoolConfig{}.Resolve(map[string]CloudProviderConfig{"aws": {AllowedTypes: []string{"t3.small"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.DefaultType != "t3.small" {
+		t.Fatalf("default type = %q, want t3.small", p.DefaultType)
 	}
 }
 
