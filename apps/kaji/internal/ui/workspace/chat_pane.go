@@ -250,7 +250,8 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 								theme.Icon(reviewdata.ToolIcon(row.Item.Detail), 14, colors.Muted),
 								core.Text{
 									ContentFunc: toolName,
-									Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium},
+									MaxLines:    1,
+									Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 									StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 								},
 								core.Text{
@@ -352,7 +353,7 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 								}),
 								core.Text{
 									ContentFunc: func() string { return tItem().Content },
-									Style:       core.Style{FontSize: 12.5},
+									Style:       core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 									StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 								},
 							},

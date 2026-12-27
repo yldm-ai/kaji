@@ -20,6 +20,10 @@ func insideTheChat(t *testing.T, app *nsgotest.App, id string) {
 	pane := app.Find("id:primary-pane-host").WindowFrame()
 	var walk func(v *nsgotest.View)
 	walk = func(v *nsgotest.View) {
+		// A block of code scrolls sideways.
+		if v.Content.Width > v.Frame.Size.Width+1 {
+			return
+		}
 		if f := v.WindowFrame(); f.Size.Width > 0 && f.Size.Height > 0 && (f.Origin.X < pane.Origin.X-1 || f.Origin.X+f.Size.Width > pane.Origin.X+pane.Size.Width+1) {
 			t.Errorf("%s: %q at %+v is cut off by the conversation at %+v", id, v.Text+v.Props.TestID, f, pane)
 			return

@@ -199,7 +199,7 @@ func replySpeaker(cx *core.Scope, app *state.AppState, sessionID func() string) 
 // turnFooter is what the turn changed and what it took, once its final reply carries them, and when that reply came if last says that it is one.
 func turnFooter(cx *core.Scope, app *state.AppState, itemFn func() protocol.TimelineRow, hasDuration func() bool, metrics func() string, last func() bool) core.Node {
 	return core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap, MaxWidth: core.Pct(100)},
 		Children: []core.Node{
 			core.Show{
 				When: hasDuration,
@@ -212,8 +212,9 @@ func turnFooter(cx *core.Scope, app *state.AppState, itemFn func() protocol.Time
 				Then: func(cx *core.Scope) core.Node {
 					return ui.Tooltip{
 						TestID:   "turn-metrics-tip",
+						Style:    core.Style{MaxWidth: core.Pct(100)},
 						TextFunc: func() string { return turnMetricsDetail(cx, itemFn().Item) },
-						Trigger:  core.Text{TestID: "turn-metrics", ContentFunc: metrics, Style: core.Style{FontSize: 11, FontVariant: core.FontTabularNums}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)},
+						Trigger:  core.Text{TestID: "turn-metrics", ContentFunc: metrics, Style: core.Style{FontSize: 11, FontVariant: core.FontTabularNums, MaxWidth: core.Pct(100)}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)},
 					}
 				},
 			},
