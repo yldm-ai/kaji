@@ -19,6 +19,11 @@ const (
 	// MsgSwarmEventsReq reads the log of what the swarm scheduler did, newest first.
 	MsgSwarmEventsReq  = "swarm.events.request"
 	MsgSwarmEventsResp = "swarm.events.response"
+	// MsgSwarmEndReq ends a swarm as a whole: what waits is dropped and its workers are stopped.
+	MsgSwarmEndReq  = "swarm.end.request"
+	MsgSwarmEndResp = "swarm.end.response"
+	// MsgSwarmsChangedEvent tells clients to read the status again.
+	MsgSwarmsChangedEvent = "swarms.changed"
 )
 
 // Labels every host has without being configured.
@@ -160,7 +165,7 @@ const (
 	SwarmTaskFinished  SwarmEventKind = "finished"
 	SwarmTaskFailed    SwarmEventKind = "failed"
 	SwarmTaskCanceled  SwarmEventKind = "canceled"
-	SwarmTaskStopped   SwarmEventKind = "stopped" // its swarm used up its budget
+	SwarmTaskStopped   SwarmEventKind = "stopped" // its swarm used up its budget or was ended by the user
 )
 
 // SwarmEvent is one entry of the swarm log.
@@ -193,6 +198,11 @@ type SwarmEventsResponse struct {
 	Events []SwarmEvent `json:"events"`
 }
 
+// SwarmEndRequest names the swarm to end.
+type SwarmEndRequest struct {
+	SwarmID string `json:"swarmId"`
+}
+
 // SwarmTaskState is a task of a swarm at work.
 type SwarmTaskState struct {
 	TaskID    string `json:"taskId"`
@@ -204,6 +214,8 @@ type SwarmTaskState struct {
 	State string `json:"state"`
 	// Reason says why a waiting task has no worker at work.
 	Reason string `json:"reason,omitempty"`
+	// Cause is one of the SwarmWait causes, for clients that say it in their own language.
+	Cause string `json:"cause,omitempty"`
 	// Retries counts how often its worker failed and went on, and NotBefore is when it does so next.
 	Retries   int        `json:"retries,omitempty"`
 	NotBefore *time.Time `json:"notBefore,omitempty"`
@@ -213,6 +225,14 @@ const (
 	SwarmStateWaiting = "waiting"
 	SwarmStateRunning = "running"
 	SwarmStateDone    = "done"
+)
+
+// Why a task waits.
+const (
+	SwarmWaitLimit = "limit" // as many workers run as the swarm may have
+	SwarmWaitRoom  = "room"  // the hosts that can take it are busy
+	SwarmWaitHost  = "host"  // no host can take it, or the one it needs cannot
+	SwarmWaitRetry = "retry" // its worker failed and goes on after a pause
 )
 
 // SwarmInfo is a swarm at work.
@@ -232,7 +252,7 @@ type SwarmBudget struct {
 	// Minutes counts the time in which a worker was at work.
 	Minutes    float64 `json:"minutes"`
 	MaxMinutes int     `json:"maxMinutes"`
-	// Stop is the limit that ended the swarm; its workers are being stopped.
+	// Stop is the limit that ended the swarm, or that the user did; its workers are being stopped.
 	Stop *TurnLimit `json:"stop,omitempty"`
 }
 

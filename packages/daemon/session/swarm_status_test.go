@@ -103,8 +103,8 @@ func TestAReservedWorkerIsNotShown(t *testing.T) {
 	}
 	_, queued, _, _ := m.SwarmState(sw.ID)
 	sub := queued[0]
-	m.SetSwarmTaskWaiting(sub.ID, "every host is busy")
-	if st := m.SwarmStatus()[0].Tasks[0]; st.Reason != "Every host is busy." || st.SessionID != "" {
+	m.SetSwarmTaskWaiting(sub.ID, protocol.SwarmWaitRoom, "every host is busy")
+	if st := m.SwarmStatus()[0].Tasks[0]; st.Reason != "Every host is busy." || st.Cause != protocol.SwarmWaitRoom || st.SessionID != "" {
 		t.Fatalf("while it waits: %+v", st)
 	}
 	if !m.PlaceSwarmTask(sub.ID, SwarmWorker{Branch: "b"}) {

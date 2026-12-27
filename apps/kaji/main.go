@@ -26,8 +26,10 @@ var projectConfig []byte
 
 func Root(cx *core.Scope) core.Node {
 	opts := state.BootOptions{DaemonURL: os.Getenv("KAJI_DAEMON_URL"), AutoStartLocal: true, LocalRevision: developmentRevision}
+	// Kaji and Kaji Studio are signed with one key.
+	opts.StudioKey, _ = backendrelease.Key(projectConfig)
 	if !core.App().Development && developmentRevision == "" {
-		opts.BackendKey, _ = backendrelease.Key(projectConfig)
+		opts.BackendKey = opts.StudioKey
 	}
 	if opts.DaemonURL == "" {
 		server, session := os.Getenv("KAJI_RESTART_SERVER"), os.Getenv("KAJI_RESTART_SESSION")
