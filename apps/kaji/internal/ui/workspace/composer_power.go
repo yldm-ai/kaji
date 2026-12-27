@@ -51,8 +51,8 @@ func sentQuoteChip(cx *core.Scope, att protocol.SessionAttachment) core.Node {
 	}
 }
 
-// quoteSelectionButton floats a Quote button over the text selected in rendered Markdown, an assistant response or a document; quote cites the selection in the composer (T3 Code AssistantSelectionToolbar).
-func quoteSelectionButton(cx *core.Scope, selection *core.Signal[core.TextSelection], quote func(text string)) core.Node {
+// quoteSelectionButton floats a Quote button over the text selected in rendered Markdown, an assistant response or a document; quote cites the selection in the composer (T3 Code AssistantSelectionToolbar). With ask, a second button asks about the selection in a side chat.
+func quoteSelectionButton(cx *core.Scope, selection *core.Signal[core.TextSelection], quote, ask func(text string)) core.Node {
 	selected := func() string {
 		sel := selection.Get()
 		if strings.TrimSpace(sel.Markdown) != "" {
@@ -64,9 +64,28 @@ func quoteSelectionButton(cx *core.Scope, selection *core.Signal[core.TextSelect
 		When: func() bool { return strings.TrimSpace(selected()) != "" && selection.Get().Bounds.Size.Height > 0 },
 		Then: func(cx *core.Scope) core.Node {
 			colors := ui.ColorsOf(cx)
+			button := func(testID string, text func(*core.Scope) string, icon func() *core.SVG, use func(text string)) core.Node {
+				return motion.Action{
+					TestID:   testID,
+					TextFunc: func() string { return text(cx) },
+					Icon:     icon,
+					Variant:  ui.ButtonSecondary,
+					Style:    core.Style{CornerRadius: ui.RadiusControl},
+					Size:     ui.SizeSmall,
+					OnPress: func() {
+						text := core.Untracked(cx, selected)
+						selection.Set(core.TextSelection{})
+						use(text)
+					},
+				}
+			}
+			buttons := []core.Node{button("quote-selection", locales.ComposerQuote, lucide.TextQuote, quote)}
+			if ask != nil {
+				buttons = append(buttons, button("ask-selection", locales.SideChatAsk, lucide.MessageSquarePlus, ask))
+			}
 			return core.View{
-				// The button's own fill lets the text under it through.
-				Style: core.Style{Position: core.Absolute, ZIndex: 10, CornerRadius: ui.RadiusControl},
+				// The buttons' own fill lets the text under them through.
+				Style: core.Style{Direction: core.Row, Gap: 4, Position: core.Absolute, ZIndex: 10, CornerRadius: ui.RadiusControl},
 				StyleFunc: func() core.Style {
 					b := selection.Get().Bounds
 					// Above the selection, or below it when it starts at the top of the text.
@@ -76,21 +95,7 @@ func quoteSelectionButton(cx *core.Scope, selection *core.Signal[core.TextSelect
 					}
 					return core.Style{Top: core.Pt(top), Left: core.Pt(b.Origin.X), Background: colors.Surface()}
 				},
-				Children: []core.Node{
-					motion.Action{
-						TestID:   "quote-selection",
-						TextFunc: func() string { return locales.ComposerQuote(cx) },
-						Icon:     lucide.TextQuote,
-						Variant:  ui.ButtonSecondary,
-						Style:    core.Style{CornerRadius: ui.RadiusControl},
-						Size:     ui.SizeSmall,
-						OnPress: func() {
-							text := core.Untracked(cx, selected)
-							selection.Set(core.TextSelection{})
-							quote(text)
-						},
-					},
-				},
+				Children: buttons,
 			}
 		},
 	}

@@ -73,6 +73,9 @@
 
 ### Chat
 
+- A side chat starts with four times as much of the conversation beside it, so it can answer about more than the last turn, and text selected in a reply can be asked about in one, on the phone too. On the desktop its messages take files.
+- The model menu on Home has "Default", which leaves the model to the agent, and no longer lists the models you hid in Settings.
+- "@" in the message box finds files and folders anywhere in the workspace, where it knew only those in its top folder.
 - Rewind shows the message it goes back to and steps to earlier ones, a conversation can be copied or saved before it has loaded, and the notice of a retry counts down.
 - For an agent that takes no messages during a turn, such as Claude Code, the menu beside Send and the phone now say that your message runs right after the turn, where they promised to steer or interrupt it.
 - A form with the questions of an agent starts with nothing chosen, on the computer and the phone, so what you type goes out alone and no option goes along that you did not pick.
