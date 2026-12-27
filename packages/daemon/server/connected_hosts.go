@@ -36,6 +36,9 @@ type connectedHostsState struct {
 	net     *nettunnel.Service
 	tailnet *tailnet.Node
 
+	// entry passes the clients of this daemon on to the other hosts.
+	entry fleetEntry
+
 	placer     *placement.Placer
 	stopPlacer context.CancelFunc
 	// lastPlaced is the last decision of placeKeyed.
@@ -43,6 +46,9 @@ type connectedHostsState struct {
 
 	notifyMu    sync.Mutex
 	notifyTimer *time.Timer
+
+	// placeNews takes what the control computer says about work it places for this daemon: a func(string, ...any) by idempotency key.
+	placeNews sync.Map
 
 	routesMu sync.Mutex
 	routes   map[string]*hostRoute
@@ -57,6 +63,8 @@ type hostRoute struct {
 	cancel    context.CancelFunc
 	// credential is what this daemon presents to the host, for the hello of a session that brings none.
 	credential string
+	// limit is what the owner of the route may do, here and there.
+	limit sessionPermissions
 	// out carries owner frames to the destination in arrival order; one writer goroutine drains it.
 	out chan protocol.HostRouteFrame
 }
@@ -102,7 +110,12 @@ func (d *Daemon) startConnectedHosts() {
 		d.nodeCreds.Wake()
 	})
 	d.conn.fleet = d.newFleet()
+	d.role.Store(d.conn.fleet)
 	d.startMirrors()
+	d.conn.links.SetStanding(func(h protocol.ConnectedHost) bool { return d.conn.fleet.Standing(h) || d.mirrorsFrom(h.ID) })
+	if err := d.conn.fleet.Load(d.cfgMgr.Config().ControlCenter.Enabled && d.sharesHosts()); err != nil {
+		d.logger().Error("read which computer is the control computer", "error", err)
+	}
 	d.conn.links.Sync()
 	d.conn.fleet.Start()
 	d.control.start()
@@ -160,6 +173,7 @@ func (d *Daemon) stopConnectedHosts() {
 		d.conn.tailnet.Close()
 	}
 	d.mcp.Close()
+	d.conn.entry.close()
 	d.conn.fleet.Close()
 	d.conn.links.Close()
 	d.conn.net.Close()
@@ -557,7 +571,7 @@ func (d *Daemon) listHosts() ([]protocol.ConnectedHost, error) {
 	return d.conn.links.Overlay(list), nil
 }
 
-// hostsFor is list as a session with perms may see it. How this daemon signs in to its hosts is only for sessions with daemon.manage, which routed sessions, the other way to act with it, need too.
+// hostsFor is list as a session with perms may see it. How this daemon signs in to its hosts is only for sessions with daemon.manage. The others use the hosts through it (fleet_entry.go).
 func hostsFor(perms sessionPermissions, list []protocol.ConnectedHost) []protocol.ConnectedHost {
 	if perms.has(protocol.PermDaemonManage) {
 		return list
@@ -585,7 +599,7 @@ func (d *Daemon) sendHosts(client *wsClient, respType, reqID string, list []prot
 }
 
 func (d *Daemon) broadcastHostsChanged() {
-	list, err := d.listHosts()
+	list, err := d.fleetHosts()
 	if err != nil {
 		return
 	}
@@ -599,32 +613,22 @@ func (d *Daemon) broadcastHostsChanged() {
 // --- Routed sessions ---
 
 func (d *Daemon) openRoute(ctx context.Context, owner *wsClient, req protocol.HostRouteOpenRequest) (protocol.HostRouteOpenResponse, error) {
-	h, ok := d.conn.links.Resolve(req.HostID)
-	if !ok {
-		return protocol.HostRouteOpenResponse{}, fmt.Errorf("connected host %q not found", req.HostID)
-	}
-	if h.Disabled {
-		return protocol.HostRouteOpenResponse{}, fmt.Errorf("connected host %q is disabled", h.Name)
-	}
-	// Routes only go to hosts whose persistent link is online, i.e. whose serverId passed the pinning, self and duplicate checks.
-	if _, _, err := d.conn.links.Client(h.ID); err != nil {
-		return protocol.HostRouteOpenResponse{}, err
-	}
-	owner.mu.Lock()
-	viaLink := owner.meta.clientInfo != nil && owner.meta.clientInfo.Name == "Kaji host link"
-	owner.mu.Unlock()
-	if viaLink {
-		// A routed session cannot select a second hop.
+	if owner.viaLink() && !d.isControl() {
+		// Only the control computer passes on what another daemon passes to it.
 		return protocol.HostRouteOpenResponse{}, errors.New("routes cannot be opened from a host link")
 	}
-	dctx, dcancel := context.WithTimeout(ctx, 15*time.Second)
-	transport, err := hub.DialHostTransport(dctx, h)
-	dcancel()
+	h, err := d.entryHost(req.HostID)
+	if err != nil {
+		return protocol.HostRouteOpenResponse{}, err
+	}
+	// Routes only go to hosts whose link is up, i.e. whose serverId passed the pinning, self and duplicate checks.
+	limit := owner.permissions()
+	transport, err := d.openHost(ctx, h, owner.viaLink(), req.Limited || !limit.isOwner())
 	if err != nil {
 		return protocol.HostRouteOpenResponse{}, err
 	}
 	rctx, cancel := context.WithCancel(context.Background())
-	rt := &hostRoute{id: "route-" + uuid.NewString()[:12], hostID: h.ID, owner: owner, transport: transport, ctx: rctx, cancel: cancel, credential: h.AuthToken, out: make(chan protocol.HostRouteFrame, routeOutboundFrames)}
+	rt := &hostRoute{id: "route-" + uuid.NewString()[:12], hostID: h.ID, owner: owner, transport: transport, ctx: rctx, cancel: cancel, credential: h.AuthToken, limit: limit, out: make(chan protocol.HostRouteFrame, routeOutboundFrames)}
 	d.conn.routesMu.Lock()
 	d.conn.routes[rt.id] = rt
 	d.conn.routesMu.Unlock()
@@ -635,6 +639,11 @@ func (d *Daemon) openRoute(ctx context.Context, owner *wsClient, req protocol.Ho
 		// Its routes were closed before this one was there.
 		d.closeClientRoutes(owner)
 		return protocol.HostRouteOpenResponse{}, errors.New("the client disconnected")
+	}
+	if owner.permissions() != limit {
+		// Its routes were ended for that before this one was there.
+		_ = d.closeRoute(owner, rt.id)
+		return protocol.HostRouteOpenResponse{}, errors.New("the rights of this device changed; try again")
 	}
 	go d.pumpRoute(rctx, rt)
 	go d.writeRoute(rt)
@@ -717,6 +726,15 @@ func (d *Daemon) writeRoute(rt *hostRoute) {
 		case <-rt.ctx.Done():
 			return
 		case f := <-rt.out:
+			if hello && !rt.limit.isOwner() {
+				text, err := limitHello(f.Text, rt.limit)
+				if f.IsBin || err != nil {
+					d.logger().Warn("refused a routed session", "host", rt.hostID, "error", err)
+					_ = rt.transport.Close(websocket.StatusPolicyViolation, "a routed session has to begin with a hello")
+					return
+				}
+				f.Text = text
+			}
 			if hello && !f.IsBin {
 				f.Text = withLinkCredential(f.Text, rt.credential)
 			}
@@ -882,7 +900,7 @@ func (d *Daemon) handleConnectedHostsRPC(ctx context.Context, client *wsClient, 
 		if len(req.Data) > 0 {
 			data = req.Data
 		}
-		err := d.conn.links.Call(ctx, req.HostID, req.Type, data, &out)
+		err := d.callHost(ctx, client, req.HostID, req.Type, data, &out)
 		d.sendSessionReply(client, protocol.MsgHubRouteCallResp, sm.RequestID, out, err)
 		return true
 

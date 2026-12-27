@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -19,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/files"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -31,8 +31,7 @@ const (
 	watchCanaryTimeout = 3 * time.Second
 	watchTick          = time.Second
 	// watchReadTimeout bounds one status read. A read cut off by it reports nothing, so a large repository on a busy computer needs enough of it.
-	watchReadTimeout  = 20 * time.Second
-	watchCanaryPrefix = "kaji-watch-canary-"
+	watchReadTimeout = 20 * time.Second
 )
 
 // workspaceWatcher observes workspace trees and their Git metadata (including the real gitdir and common dir of linked worktrees) via fsnotify and emits debounced CheckoutStatus updates whenever files or refs change on disk. Every root also gets a periodic rescan, and roots whose watcher is unavailable (capped tree, failed watch, or a canary event that never arrived) are polled instead.
@@ -225,7 +224,7 @@ func (w *workspaceWatcher) setup(wr *watchedRoot) {
 		canaryDir = abs
 	}
 	if !wr.degraded {
-		wr.canary = watchCanaryPrefix + uuid.NewString()[:8]
+		wr.canary = git.WatchCanaryPrefix + uuid.NewString()[:8]
 		wr.canaryPath = filepath.Join(canaryDir, wr.canary)
 		wr.canaryAt = time.Now()
 	}
@@ -400,7 +399,7 @@ func (w *workspaceWatcher) markDegradedLocked(wr *watchedRoot) {
 func resolveGitDirs(cwd string) (gitDir, commonDir string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+	cmd := gitbin.Command(ctx, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
 	cmd.Dir = cwd
 	if out, err := cmd.Output(); err == nil {
 		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
@@ -474,7 +473,7 @@ func (w *workspaceWatcher) loop() {
 
 func (w *workspaceWatcher) handleEvent(ev fsnotify.Event) {
 	base := filepath.Base(ev.Name)
-	if strings.HasPrefix(base, watchCanaryPrefix) {
+	if strings.HasPrefix(base, git.WatchCanaryPrefix) {
 		var done string
 		w.mu.Lock()
 		for _, wr := range w.roots {

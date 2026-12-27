@@ -46,6 +46,28 @@ func (h *placedHost) load() protocol.MachineStatus {
 // newPlacedHosts starts two daemons with a checkout of one origin, the first linked to the second. link is the second's ID there.
 func newPlacedHosts(t *testing.T, ctx context.Context, maxSessions int) (here, there *placedHost, link string) {
 	t.Helper()
+	all := startPlacedHosts(t, ctx, maxSessions, "here", "there")
+	here, there = all[0], all[1]
+	return here, there, here.link(t, ctx, "Build Server", there)
+}
+
+// link adds to on h and returns its ID there.
+func (h *placedHost) link(t *testing.T, ctx context.Context, name string, to *placedHost) string {
+	t.Helper()
+	host, err := h.cl.AddHubHost(ctx, protocol.ConnectedHost{Name: name, URL: to.WSURL()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, "host link online", func() bool {
+		_, _, err := h.conn.links.Client(host.ID)
+		return err == nil
+	})
+	return host.ID
+}
+
+// startPlacedHosts starts a daemon with a checkout of one origin for each name.
+func startPlacedHosts(t *testing.T, ctx context.Context, maxSessions int, names ...string) (all []*placedHost) {
+	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	origin := filepath.Join(home, "remotes", "shop.git")
@@ -58,11 +80,16 @@ func newPlacedHosts(t *testing.T, ctx context.Context, maxSessions int) (here, t
 		gitT(t, home, "clone", "--quiet", origin, h.repo)
 		gitT(t, h.repo, "config", "user.email", "test@kaji.dev")
 		gitT(t, h.repo, "config", "user.name", "Kaji Test")
-		if name == "here" {
+		if name == names[0] {
 			gitT(t, h.repo, "commit", "--quiet", "--allow-empty", "-m", "initial")
 			gitT(t, h.repo, "push", "--quiet", "origin", "main")
 		}
-		d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", MachineLoad: h.load})
+		f := newFleetDaemon(t)
+		url := "ws://" + f.addr + "/ws"
+		d, err := Start(Options{HomeDir: f.home, ListenAddr: f.addr, MachineLoad: h.load, Fleet: &FleetOptions{
+			SelfAddresses: func(protocol.ConnectedHost) []string { return []string{url} },
+			ShareAddress:  func(h protocol.ConnectedHost) string { return h.URL },
+		}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -82,16 +109,10 @@ func newPlacedHosts(t *testing.T, ctx context.Context, maxSessions int) (here, t
 		}
 		return h
 	}
-	here, there = start("here"), start("there")
-	host, err := here.cl.AddHubHost(ctx, protocol.ConnectedHost{Name: "Build Server", URL: there.WSURL()})
-	if err != nil {
-		t.Fatal(err)
+	for _, name := range names {
+		all = append(all, start(name))
 	}
-	waitFor(t, 10*time.Second, "host link online", func() bool {
-		_, _, err := here.conn.links.Client(host.ID)
-		return err == nil
-	})
-	return here, there, host.ID
+	return all
 }
 
 func (h *placedHost) request(prompt string) protocol.CreateWorkspaceRequest {
@@ -177,13 +198,8 @@ func TestPlacementKeepsWorkHereThatOthersCannotDo(t *testing.T) {
 		t.Errorf("the other host got %d workspaces", len(list))
 	}
 
-	// A client without the right to manage the daemon must not reach other hosts through it.
 	gitT(t, here.repo, "push", "--quiet", "origin", "main")
-	resp, err := here.placeKeyed(ctx, nil, here.request("Hello"), "", false)
-	if err != nil || resp.Host != nil {
-		t.Errorf("a limited client was placed on %+v, %v", resp.Host, err)
-	}
-	if resp, err = here.placeKeyed(ctx, nil, here.request("Hello"), "", true); err != nil || resp.Host == nil {
+	if resp, err := here.placeKeyed(ctx, nil, here.request("Hello"), ""); err != nil || resp.Host == nil {
 		t.Errorf("the pushed branch was not placed on the idle host: %v", err)
 	}
 }

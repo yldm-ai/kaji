@@ -26,6 +26,7 @@ import (
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/demohost"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/office"
@@ -105,6 +106,9 @@ type HostEntry struct {
 	DaemonPort int    `json:"daemonPort,omitempty"`
 	// TunnelPassword is the password of the AnyTLS server (Transport == HostTransportAnyTLS). The keychain keeps it like Token; URL is the anytls:// URI without it.
 	TunnelPassword string `json:"-"`
+	// Via is the saved host whose daemon passes the app on to this one (Transport == protocol.SessionTransportVia), which it knows by ServerID. Such a host has no address of its own and is never saved.
+	Via      string `json:"via,omitempty"`
+	ServerID string `json:"serverId,omitempty"`
 }
 
 // OpenFileTab tracks one open file inside the multi-tab code editor.
@@ -1024,6 +1028,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 
 	s.Shell = newShellUIState(cx, s)
 	s.watchReading(cx)
+	s.watchForGit(cx)
 	s.watchTerminalDesk(cx)
 	s.Control = newControlState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)
@@ -1925,6 +1930,10 @@ func (s *AppState) ActiveHostName() string {
 		if h.ID == id {
 			return h.Name
 		}
+	}
+	// One that another computer passes the app on to is not among the hosts it lists itself.
+	if h := s.dialed.Get(); h.ID == id && h.Transport == protocol.SessionTransportVia {
+		return h.Name
 	}
 	for _, h := range s.HubHosts.Get() {
 		if h.ID == id {
@@ -3413,6 +3422,9 @@ func (s *AppState) RemoveHost(id string) {
 	s.Hosts.Set(next)
 	s.persistRemoteHosts(next)
 	s.closeSSHProxy(id)
+	if id == demohost.ID {
+		s.hostExt.endDemo()
+	}
 	s.Browser.forgetComputer(id)
 	s.SyncBackgroundHosts()
 	if s.ActiveHostID.GetUntracked() != id {

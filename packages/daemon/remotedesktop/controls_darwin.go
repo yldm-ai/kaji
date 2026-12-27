@@ -32,6 +32,8 @@ const (
 	// lazyControls is how few controls make a window look like one of a browser engine that describes its pages only once asked to.
 	lazyControls = 12
 	lazyWait     = 700 * time.Millisecond
+	// activateWait is what an app takes to come to the front.
+	activateWait = 300 * time.Millisecond
 )
 
 // controlAttrs are asked of each control in one question, in the order of the at constants.
@@ -64,13 +66,16 @@ var axc struct {
 	index   func(uintptr, int) uintptr
 	typeOf  func(uintptr) uintptr
 	windows func(options, relative uint32) uintptr
+	system  func() uintptr
+	hit     func(app uintptr, x, y float32, out *uintptr) int32
+	pid     func(el uintptr, out *int32) int32
 	str     func(alloc uintptr, s string, encoding uint32) uintptr
 
 	arrayType, stringType, boolType, numberType, valueType uintptr
 	// names is the CFArray of controlAttrs.
-	names                                         uintptr
-	children, value, manual, menuBar, windowsAttr uintptr
-	yes                                           uintptr
+	names                                                    uintptr
+	children, value, manual, menuBar, windowsAttr, frontmost uintptr
+	yes                                                      uintptr
 }
 
 func loadControls() bool {
@@ -90,6 +95,9 @@ func loadControls() bool {
 		purego.RegisterLibFunc(&axc.actions, as, "AXUIElementCopyActionNames")
 		purego.RegisterLibFunc(&axc.perform, as, "AXUIElementPerformAction")
 		purego.RegisterLibFunc(&axc.windows, as, "CGWindowListCopyWindowInfo")
+		purego.RegisterLibFunc(&axc.system, as, "AXUIElementCreateSystemWide")
+		purego.RegisterLibFunc(&axc.hit, as, "AXUIElementCopyElementAtPosition")
+		purego.RegisterLibFunc(&axc.pid, as, "AXUIElementGetPid")
 		purego.RegisterLibFunc(&axc.retain, cf, "CFRetain")
 		purego.RegisterLibFunc(&axc.count, cf, "CFArrayGetCount")
 		purego.RegisterLibFunc(&axc.index, cf, "CFArrayGetValueAtIndex")
@@ -103,7 +111,7 @@ func loadControls() bool {
 		var valueType func() uintptr
 		purego.RegisterLibFunc(&valueType, as, "AXValueGetTypeID")
 		axc.valueType = valueType()
-		for name, to := range map[string]*uintptr{"AXChildren": &axc.children, "AXValue": &axc.value, "AXManualAccessibility": &axc.manual, "AXMenuBar": &axc.menuBar, "AXWindows": &axc.windowsAttr} {
+		for name, to := range map[string]*uintptr{"AXChildren": &axc.children, "AXValue": &axc.value, "AXManualAccessibility": &axc.manual, "AXMenuBar": &axc.menuBar, "AXWindows": &axc.windowsAttr, "AXFrontmost": &axc.frontmost} {
 			*to = axc.str(0, name, cfUTF8)
 		}
 		// The strings live as long as the array, so it needs no callbacks that retain them.
@@ -152,6 +160,72 @@ func cfText(v uintptr) string {
 	return objc.Send[string](obj, objc.RegisterName("UTF8String"))
 }
 
+// appOf names the running app of pid. The caller has a pool.
+func appOf(pid int) (App, bool) {
+	if pid <= 0 {
+		return App{}, false
+	}
+	app := objc.ID(objc.GetClass("NSRunningApplication")).Send(objc.RegisterName("runningApplicationWithProcessIdentifier:"), int32(pid))
+	if app == 0 {
+		return App{}, false
+	}
+	text := func(v objc.ID) string {
+		if v == 0 {
+			return ""
+		}
+		return objc.Send[string](v, objc.RegisterName("UTF8String"))
+	}
+	return App{PID: pid, Name: text(app.Send(objc.RegisterName("localizedName"))), BundleID: text(app.Send(objc.RegisterName("bundleIdentifier")))}, true
+}
+
+func (*macBackend) FrontApp() (app App, ok bool) {
+	pooled(func() {
+		_, _, pid := darwin.GetActiveApp()
+		app, ok = appOf(pid)
+	})
+	return app, ok
+}
+
+// AppAt asks the system what is there, as it does for a click, so the menu bar counts to the app in front.
+func (*macBackend) AppAt(x, y int) (app App, ok bool) {
+	if !loadControls() {
+		return App{}, false
+	}
+	pooled(func() {
+		all := axc.system()
+		if all == 0 {
+			return
+		}
+		defer ax.release(all)
+		ax.timeout(all, axTimeout)
+		var el uintptr
+		if axc.hit(all, float32(x), float32(y), &el) != 0 || el == 0 {
+			return
+		}
+		defer ax.release(el)
+		var pid int32
+		if axc.pid(el, &pid) == 0 {
+			app, ok = appOf(int(pid))
+		}
+	})
+	return app, ok
+}
+
+func (*macBackend) Activate(app App) {
+	if !loadControls() {
+		return
+	}
+	el := ax.app(int32(app.PID))
+	if el == 0 {
+		return
+	}
+	defer ax.release(el)
+	ax.timeout(el, axTimeout)
+	if ax.set(el, axc.frontmost, axc.yes) == 0 {
+		time.Sleep(activateWait)
+	}
+}
+
 func (*macBackend) Apps() []App {
 	if !loadControls() {
 		return nil
@@ -164,25 +238,16 @@ func (*macBackend) Apps() []App {
 			return
 		}
 		defer ax.release(list)
-		running := objc.ID(objc.GetClass("NSRunningApplication"))
-		text := func(v objc.ID) string {
-			if v == 0 {
-				return ""
-			}
-			return objc.Send[string](v, objc.RegisterName("UTF8String"))
-		}
 		key := func(name string) objc.ID {
 			return objc.ID(objc.GetClass("NSString")).Send(objc.RegisterName("stringWithUTF8String:"), name)
 		}
 		add := func(pid int) {
-			if pid <= 0 || slices.ContainsFunc(apps, func(a App) bool { return a.PID == pid }) {
+			if slices.ContainsFunc(apps, func(a App) bool { return a.PID == pid }) {
 				return
 			}
-			app := running.Send(objc.RegisterName("runningApplicationWithProcessIdentifier:"), int32(pid))
-			if app == 0 {
-				return
+			if app, ok := appOf(pid); ok {
+				apps = append(apps, app)
 			}
-			apps = append(apps, App{PID: pid, Name: text(app.Send(objc.RegisterName("localizedName"))), BundleID: text(app.Send(objc.RegisterName("bundleIdentifier")))})
 		}
 		add(front)
 		for i := range axc.count(list) {

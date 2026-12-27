@@ -21,6 +21,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/chatapp"
+	"github.com/yldm-ai/kaji/packages/daemon/cronwake"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -137,7 +138,7 @@ func NewService(deps Deps) *Service {
 func (s *Service) Start() {
 	s.recoverWorkers()
 	s.recoverStudio()
-	s.recordReports(time.Now())
+	s.recordReports(time.Now().In(cronwake.Zone()))
 	go s.backgroundLoop()
 	s.wakeQueue()
 	s.PluginsChanged()
@@ -185,7 +186,7 @@ func (s *Service) backgroundLoop() {
 	var practice func(error)
 	runPractice := func() {
 		if practice != nil {
-			if err := s.practiceStep(time.Now()); err != nil {
+			if err := s.practiceStep(time.Now().In(cronwake.Zone())); err != nil {
 				practice(err)
 			}
 		}
@@ -196,7 +197,7 @@ func (s *Service) backgroundLoop() {
 			return
 		case <-s.reportWake:
 			s.lastReport = ""
-			s.recordReports(time.Now())
+			s.recordReports(time.Now().In(cronwake.Zone()))
 		case practice = <-s.practiceStart:
 			runPractice()
 		case <-s.queueWake:
@@ -205,12 +206,12 @@ func (s *Service) backgroundLoop() {
 		case now := <-sweep.C:
 			runPractice()
 			s.dispatchQueue()
-			s.recordReports(now)
+			s.recordReports(now.In(cronwake.Zone()))
 			s.watchStep(now)
 			// The settings can switch bots off as a whole.
 			s.syncChats()
 		case now := <-ticker.C:
-			s.runPeriodicChecks(ctx, now)
+			s.runPeriodicChecks(ctx, now.In(cronwake.Zone()))
 		}
 	}
 }

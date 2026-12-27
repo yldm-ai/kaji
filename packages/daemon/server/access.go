@@ -171,11 +171,21 @@ func (c *wsClient) applyAdmission(adm admission, env protocol.Envelope) {
 	c.appVersion = env.AppVersion
 	c.principalID = adm.principalID
 	c.principalName = adm.principalName
+	if env.Permissions != nil {
+		limit := newSessionPermissions(env.Permissions)
+		if c.limited {
+			limit &= c.limit
+		}
+		c.limited, c.limit = true, limit
+	}
 	c.setAuthLocked(true, newSessionPermissions(adm.permissions))
 	c.issuedCredential = adm.issued
 }
 
 func (c *wsClient) setAuthLocked(authenticated bool, perms sessionPermissions) {
+	if c.limited {
+		perms &= c.limit
+	}
 	c.authenticated = authenticated
 	c.perms = perms
 	c.authFlag.Store(authenticated)
@@ -493,9 +503,10 @@ func (d *Daemon) endLostGrants(c *wsClient) {
 	perms := c.permissions()
 	if !perms.has(protocol.PermDaemonManage) {
 		d.remoteDesktop.StopClient(c.id, "this device may no longer control this computer")
-		d.endClientRoutes(c)
 		d.plugins.ReleaseOwner(c.id)
 	}
+	// A session on another host has the rights that this one began it with. The device opens it again with those it has now.
+	d.endClientRoutes(c)
 	if !perms.has(protocol.PermWorkspaceWrite) {
 		d.browserTools.UnregisterConnection(c.id)
 	}

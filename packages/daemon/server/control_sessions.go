@@ -15,8 +15,8 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/repowatch"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -44,8 +44,8 @@ type branchRead struct {
 	git    protocol.ControlSessionGit
 }
 
-// sessions reports on the sessions that req chooses, of this daemon and, for the control center, of its hosts. A host that cannot be asked is reported as last known.
-func (c *controlCenter) sessions(ctx context.Context, req protocol.ControlSessionsRequest) protocol.ControlSessionsResponse {
+// sessions reports on the sessions that req chooses, of this daemon and of all hosts: the control center asks those that it follows, and any other daemon, which has no control center to ask, asks the hosts with the rights of the client. A host that cannot be asked is reported as last known.
+func (c *controlCenter) sessions(ctx context.Context, client *wsClient, req protocol.ControlSessionsRequest) protocol.ControlSessionsResponse {
 	cfg := c.config()
 	// The config was validated when it was read.
 	needsAfter, _ := cfg.StuckAfter()
@@ -54,21 +54,41 @@ func (c *controlCenter) sessions(ctx context.Context, req protocol.ControlSessio
 
 	type source struct {
 		host     *controlHost
-		cli      *client.Client
+		call     func(ctx context.Context, msgType string, req, out any) error
 		identity protocol.ControlSessionReport
 		err      string
 		reports  []protocol.ControlSessionReport
 		answered bool
 	}
 	var sources []*source
+	var others []protocol.ConnectedHost
+	if client != nil && !req.Local && !c.on() && (c.d.isControl() || !client.viaLink()) {
+		var err error
+		if others, err = c.d.fleetHosts(); err != nil {
+			c.d.logger().Warn("list the hosts for their sessions", "error", err)
+		}
+	}
 	c.mu.Lock()
-	for _, h := range c.hostsLocked() {
+	hosts := c.hostsLocked()
+	for _, h := range others {
+		if !h.Disabled && h.ServerID != "" {
+			hosts = append(hosts, &controlHost{id: h.ID, serverID: h.ServerID, name: h.Name, online: h.Status == hub.LinkOnline})
+		}
+	}
+	for _, h := range hosts {
 		if h != c.local && req.Local || req.Host != "" && !slices.Contains([]string{h.id, h.serverID}, req.Host) && !strings.EqualFold(h.name, req.Host) {
 			continue
 		}
 		s := &source{host: h, identity: protocol.ControlSessionReport{HostID: h.id, ServerID: h.serverID, HostName: h.name, HostOffline: !h.online}}
 		if h != c.local && h.online {
-			s.cli, s.err = h.cli, h.err
+			s.err = h.err
+			if h.cli != nil {
+				s.call = h.cli.Call
+			} else if len(others) > 0 {
+				s.call = func(ctx context.Context, msgType string, req, out any) error {
+					return c.d.callHost(ctx, client, h.serverID, msgType, req, out)
+				}
+			}
 			if h.ready && !h.reportsProgress {
 				s.err = "The host runs an older Kaji; update it to see progress, git and pull request details."
 			}
@@ -83,11 +103,11 @@ func (c *controlCenter) sessions(ctx context.Context, req protocol.ControlSessio
 			switch {
 			case s.host == c.local:
 				s.reports, s.answered = c.d.sessionReports(ctx, req.Archived, req.Brief), true
-			case s.cli != nil && s.err == "":
+			case s.call != nil && s.err == "":
 				ctx, cancel := context.WithTimeout(ctx, controlSessionsTimeout)
 				defer cancel()
 				var res protocol.ControlSessionsResponse
-				err := s.cli.Call(ctx, protocol.MsgControlSessionsReq, protocol.ControlSessionsRequest{Local: true, Archived: req.Archived, Brief: req.Brief}, &res)
+				err := s.call(ctx, protocol.MsgControlSessionsReq, protocol.ControlSessionsRequest{Local: true, Archived: req.Archived, Brief: req.Brief}, &res)
 				if err != nil {
 					s.err = "The host did not answer: " + err.Error()
 				} else {

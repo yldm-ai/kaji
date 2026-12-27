@@ -164,10 +164,14 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 		}
 		return locales.ComposerPlaceholder(cx)
 	}
+	insets := core.Edges{Top: 6, Right: 12, Bottom: 12, Left: 12}
+	if app.Workbench() {
+		insets = core.Edges{Top: 8, Right: 16, Bottom: 16, Left: 16}
+	}
 	return core.View{
 		OnLayout: large.Dock,
 		Style: core.Style{
-			Padding:    core.Edges{Top: 6, Right: 12, Bottom: 12, Left: 12},
+			Padding:    insets,
 			FlexShrink: core.NoShrink,
 			AlignItems: core.AlignCenter,
 			Gap:        6,

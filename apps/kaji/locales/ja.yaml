@@ -60,6 +60,12 @@ sidebarToggle:
   message: サイドバー切替
 explorerToggle:
   message: エクスプローラー切替
+gitMissingHere:
+  message: "このコンピューターには Git がインストールされていません。"
+gitMissingOn:
+  message: "{computer} には Git がインストールされていません。"
+gitInstall:
+  message: "Git をインストール"
 hostLocal:
   message: ローカル
 hostConnected:
@@ -971,9 +977,9 @@ settingsEnterToSendDetail:
 settingsEnterToSendOffDetail:
   message: "Return で改行、{key} で送信します"
 settingsLaunchAtLogin:
-  message: "ログイン時に Kaji を起動"
+  message: "ログイン時に起動"
 settingsLaunchAtLoginRefused:
-  message: "システムがオフのままにしています。システムのログイン項目で Kaji をオンにしてください。"
+  message: "システムがオフのままにしています。システムのログイン項目でアプリをオンにしてください。"
 settingsPrivacy:
   message: "プライバシー"
 settingsCrashReports:
@@ -1191,7 +1197,7 @@ settingsUpdatesTitle:
 settingsCheckUpdates:
   message: アップデートを確認
 settingsUpToDate:
-  message: "Kaji {version} を実行中"
+  message: "{name} {version} を実行中"
 usageTitle:
   message: 使用量とクォータ
 usageSubtitle:
@@ -1485,9 +1491,9 @@ editorReplace:
 editorReplaceAll:
   message: すべて置換
 trayShowWindow:
-  message: Kaji を表示
+  message: "{name} を表示"
 trayQuit:
-  message: Kaji を終了
+  message: "{name} を終了"
 profilePickerLabel:
   message: プロファイル
 questionSubmit:
@@ -2230,6 +2236,8 @@ studioClosedItem:
   message: "完了"
 studioMap:
   message: "フロアマップ"
+studioPreparingView:
+  message: "3D 画面を準備中…"
 studioBoard:
   message: "プロジェクトボード"
 studioCEO:
@@ -2693,6 +2701,8 @@ boardCardAttach:
   message: ファイルを添付
 boardCardStart:
   message: 開始
+boardCardStartAgain:
+  message: もう一度開始
 boardCardOpenChat:
   message: チャットを開く
 boardCardSendBack:
@@ -2743,6 +2753,8 @@ boardPause:
   message: "自動で開始しない時間帯"
 boardPausedUntil:
   message: "{time} まで停止中"
+boardStopped:
+  message: "2 件続けて失敗したため停止中"
 boardArchiveOnAccept:
   message: カードの承認時にワークスペースをアーカイブ
 boardGithubProject:
@@ -3361,6 +3373,8 @@ notifyTitleSessionError:
   message: セッションの対応が必要
 notifyTitleSessionFinished:
   message: セッションが完了
+notifyTitleSnoozeOver:
+  message: スヌーズが終了
 notifySessionFinishedDetail:
   message: セッションがターンを完了したとき
 notifyTitleTerminalNeedsInput:
@@ -3541,6 +3555,10 @@ backgroundWorkHeartbeat:
   message: "ハートビート"
 backgroundWorkOther:
   message: "バックグラウンド"
+backgroundWorkNoOutput:
+  message: "まだ出力はありません"
+backgroundWorkOutput:
+  message: "出力を表示"
 backgroundWorkStop:
   message: "停止"
 backgroundWorkStopping:
@@ -4429,6 +4447,10 @@ schedulesTargetNewSession:
   message: "毎回新しいセッション"
 schedulesTargetExistingSession:
   message: "既存のセッション（ハートビート）"
+schedulesTargetBot:
+  message: "ボット"
+schedulesBotRequired:
+  message: "ボットを選んでください"
 schedulesSession:
   message: "セッション"
 schedulesSessionRequired:
@@ -5820,7 +5842,7 @@ shellFolderCreated:
 shellClonedInto:
   message: "{path} にクローンしました"
 shellAboutKaji:
-  message: "Kaji について"
+  message: "{name} について"
 shellAddProject:
   message: "プロジェクトを追加"
 shellAddSelected:
@@ -6034,7 +6056,7 @@ shellOnboardReviewDraft:
 shellOnboardDefaultAgent:
   message: "既定のエージェント"
 shellOnboardWelcome:
-  message: "Kaji へようこそ"
+  message: "{name} へようこそ"
 shellOpen:
   message: "開く"
 shellOpenInNewWindow:
@@ -6845,6 +6867,8 @@ labelsDelete:
   message: ラベルを削除
 schedulesNamePlaceholder:
   message: 毎日のセキュリティレビュー
+schedulesPromptPayload:
+  message: "{body} はリクエスト本文、{field} はその中の項目です"
 schedulesPromptPlaceholder:
   message: テストを実行して回帰を報告する
 botsGroupMemoryPlaceholder:
@@ -7029,6 +7053,16 @@ settingsSessionComputerUse:
   message: "セッションにこのコンピュータの操作を許可"
 settingsSessionComputerUseDetail:
   message: "セッションとボットが画面を見てマウスとキーボードを操作できます。操作中は画面上部にドットが表示されます"
+settingsComputerUseAsks:
+  message: "セッションがアプリを使う前に確認"
+computerAppUse:
+  message: "このコンピュータで {app} を使う"
+computerAppAllowSession:
+  message: "このセッションで許可"
+computerAppAllowed:
+  message: "このセッションで許可しました"
+computerAppAlwaysScope:
+  message: "今後どのセッションも、このコンピュータで {app} を使う前に確認しません。許可したアプリは設定に表示されます。"
 settingsRemoteDesktopScreen:
   message: "画面収録"
 settingsRemoteDesktopInput:
@@ -9591,6 +9625,8 @@ canvasFailed:
   message: "キャンバスを読み込めませんでした。"
 nodesTitle:
   message: "ノード"
+nodeControl:
+  message: "管理用コンピューター"
 nodeActive:
   message: "稼働中"
 nodeDraining:
@@ -9942,3 +9978,9 @@ callMicOn:
   message: "マイクのミュートを解除"
 callHasMicrophone:
   message: "音声通話がマイクを使用中です"
+phoneDemoStart:
+  message: "コンピューターなしで試す"
+phoneDemo:
+  message: "これはデモです"
+phoneDemoLeave:
+  message: "終了"
