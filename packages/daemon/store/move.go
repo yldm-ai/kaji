@@ -20,7 +20,7 @@ var hostTables = []string{
 }
 
 // passingTables hold what is under way between computers or waits for this daemon. It means nothing anywhere else.
-var passingTables = []string{"mirrors", "session_moves", "placement_receipts", "restart_held_sessions", "schedule_trigger_queue"}
+var passingTables = []string{"mirrors", "session_moves", "placement_receipts", "placement_queue", "restart_held_sessions", "schedule_trigger_queue"}
 
 // CopyForMove writes a copy of the database to dir/kaji.db without the rows of hostTables and passingTables. The daemon may be running.
 func CopyForMove(homeDir, dir string) error {

@@ -136,9 +136,9 @@ func cloudCases(t *testing.T) []cloudCase {
 				return func(action string, r *http.Request, body string) (int, string) {
 					switch action {
 					case "DescribeInstanceTypes":
-						return 200, `<DescribeInstanceTypesResponse><instanceTypeSet><item><instanceType>t3.large</instanceType><processorInfo><supportedArchitectures><item>x86_64</item></supportedArchitectures></processorInfo></item></instanceTypeSet></DescribeInstanceTypesResponse>`
+						return 200, `<DescribeInstanceTypesResponse><instanceTypeSet><item><instanceType>` + protocol.DefaultAWSInstanceType + `</instanceType><processorInfo><supportedArchitectures><item>x86_64</item></supportedArchitectures></processorInfo></item></instanceTypeSet></DescribeInstanceTypesResponse>`
 					case "GetProducts":
-						f.has(body, "t3.large", "ap-northeast-1")
+						f.has(body, protocol.DefaultAWSInstanceType, "ap-northeast-1")
 						return 200, jsonOf(obj{"PriceList": []string{`{"terms":{"OnDemand":{"a":{"priceDimensions":{"b":{"unit":"Hrs","pricePerUnit":{"USD":"0.0832000000"}}}}}}}`}})
 					case "DescribeVpcs":
 						return 200, `<DescribeVpcsResponse><vpcSet><item><vpcId>vpc-1</vpcId></item></vpcSet></DescribeVpcsResponse>`
@@ -493,7 +493,7 @@ func TestCompleteSpec(t *testing.T) {
 	aws, _ := lookup("aws")
 	aliyun, _ := lookup("aliyun")
 	s, err := aws.complete(protocol.CloudNodeSpec{Provider: "aws"})
-	if err != nil || s.Region != "ap-northeast-1" || s.InstanceType != "t3.large" || s.DiskGB != defaultDiskGB || s.IdleMinutes != defaultIdleMinutes {
+	if err != nil || s.Region != "ap-northeast-1" || s.InstanceType != protocol.DefaultAWSInstanceType || s.DiskGB != defaultDiskGB || s.IdleMinutes != defaultIdleMinutes {
 		t.Fatalf("defaults = %+v %v", s, err)
 	}
 	if s, err := aws.complete(protocol.CloudNodeSpec{IdleMinutes: protocol.CloudIdleNever}); err != nil || s.IdleMinutes != protocol.CloudIdleNever {

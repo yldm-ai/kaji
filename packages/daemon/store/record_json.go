@@ -16,7 +16,7 @@ import (
 // protocol.SessionSnapshot, the fast codec automatically falls back to encoding/json.
 var (
 	workspaceCodecFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 42
-	sessionCodecFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 60 &&
+	sessionCodecFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 61 &&
 		reflect.TypeOf(protocol.SessionFinish{}).NumField() == 3 &&
 		reflect.TypeOf(protocol.SessionKept{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionProgress{}).NumField() == 10 &&
@@ -1326,6 +1326,10 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 			dst = append(dst, `,"autoArchived":true`...)
 		}
 		dst = append(dst, '}')
+	}
+	if a.TurnStallMinutes != nil {
+		dst = append(dst, `,"turnStallMinutes":`...)
+		dst = strconv.AppendInt(dst, int64(*a.TurnStallMinutes), 10)
 	}
 	return append(dst, '}'), true
 }
@@ -3680,6 +3684,21 @@ func parseSessionSnapshotFast(s string, dst *protocol.SessionSnapshot) bool {
 				dst.Finish = f
 				i = n
 			}
+		case "turnStallMinutes":
+			v, isNull, n, ok := parseJSONInt64Value(s, i)
+			if !ok {
+				return false
+			}
+			if isNull {
+				dst.TurnStallMinutes = nil
+			} else {
+				iv := int(v)
+				if int64(iv) != v {
+					return false
+				}
+				dst.TurnStallMinutes = &iv
+			}
+			i = n
 		default:
 			return false
 		}

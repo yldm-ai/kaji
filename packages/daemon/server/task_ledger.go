@@ -88,8 +88,10 @@ func newTaskLedger(d *Daemon) *taskLedger {
 
 // start takes up what changed while the daemon was off, records the sessions that are older than the ledger, and looks for merges that this build carries.
 func (l *taskLedger) start() {
+	// Read before placement takes the work up again.
+	waiting := l.d.placements.taskIDs()
 	go func() {
-		l.reconcile()
+		l.reconcile(waiting)
 		t := time.NewTicker(taskRolloutInterval)
 		defer t.Stop()
 		for {
@@ -184,8 +186,8 @@ func (l *taskLedger) flush() {
 	}
 }
 
-// reconcile compares the records with the sessions as they are after a start.
-func (l *taskLedger) reconcile() {
+// reconcile compares the records with the sessions as they are after a start. waiting are the tasks that still look for a host.
+func (l *taskLedger) reconcile(waiting map[string]bool) {
 	records, err := l.d.store.OwnTaskRecords(l.serverID)
 	if err != nil {
 		l.d.logger().Error("task ledger: read records", "error", err)
@@ -207,7 +209,7 @@ func (l *taskLedger) reconcile() {
 	}
 	// Those that got their session shortly before the daemon stopped have it by now.
 	for _, r := range records {
-		if r.Status == protocol.TaskQueued && r.SessionID == "" && r.UpdatedAt.Before(l.started) {
+		if r.Status == protocol.TaskQueued && r.SessionID == "" && !waiting[r.ID] && r.UpdatedAt.Before(l.started) {
 			l.settle(r.ID, protocol.CreateWorkspaceResponse{}, errors.New("the daemon stopped before the task had a session"))
 		}
 	}

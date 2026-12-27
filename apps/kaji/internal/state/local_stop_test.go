@@ -64,17 +64,17 @@ func TestLocalDaemonThatDidNotStopStaysTheApps(t *testing.T) {
 // Stopping this computer's daemon leaves the retries for another computer on screen alone.
 func TestStoppingTheLocalDaemonKeepsAnotherHostsRetries(t *testing.T) {
 	app, s, _ := startWithLocalDaemon(t)
-	addr, dials, stop := deafHost(t, "127.0.0.1:0")
-	go s.ConnectHost(HostEntry{ID: "far", Name: "Build box", URL: "ws://" + addr + "/ws"})
-	app.WaitUntil(20*time.Second, func() bool { return s.ActiveHostID.GetUntracked() == "far" && dials.Load() > 0 })
+	host := startSwitchedHost(t)
+	go s.ConnectHost(HostEntry{ID: "far", Name: "Build box", URL: "ws://" + host.addr + "/ws"})
+	app.WaitUntil(20*time.Second, func() bool { return s.ActiveHostID.GetUntracked() == "far" && host.dials.Load() > 0 })
 	app.Post(s.StopLocalDaemon)
 	app.WaitUntil(30*time.Second, func() bool { return s.Lifecycle.Mode.GetUntracked() == "stopped" })
-	stop()
-	far, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: addr})
+	far, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { far.Close() })
+	host.target.Store(new(far.Addr()))
 	app.WaitUntil(40*time.Second, func() bool { return s.ConnStatus.GetUntracked() == "connected" })
 }
 

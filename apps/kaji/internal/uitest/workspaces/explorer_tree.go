@@ -179,8 +179,7 @@ func ExplorerRenameKeepsTakenNames(t *testing.T) {
 	writeTreeFile(t, root, "checkout.go", "package checkout\n")
 	fixture.RevealRow(app, ws.Workspace.ID)
 	app.Press("id:ws-row-" + ws.Workspace.ID)
-	app.WaitFor("id:atelier-files", 5*time.Second)
-	app.Press("id:atelier-files")
+	fixture.ShowFiles(app)
 	app.WaitFor("id:explorer-file-cart.go", 10*time.Second)
 	app.WaitFor("id:explorer-file-checkout.go", 10*time.Second)
 

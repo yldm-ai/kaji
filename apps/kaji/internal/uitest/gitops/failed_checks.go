@@ -125,7 +125,7 @@ func FailedChecks(t *testing.T) {
 
 	start := func(size core.Size, idiom core.Idiom) *nsgotest.App {
 		return nsgotest.Start(t, func(cx *core.Scope) core.Node {
-			return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+			return fixture.RootFor(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true}, idiom)
 		}, fixture.EnglishStorage(nil), nsgotest.Size(size.Width, size.Height), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(idiom))
 	}
 	app := start(core.Size{Width: 1280, Height: 820}, core.IdiomDesktop)

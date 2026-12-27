@@ -392,3 +392,24 @@ func TestClassifyWriteInvalidatesDirCacheOnSymlinkSwap(t *testing.T) {
 		t.Fatalf("classifyWrite after ancestor rename+symlink = %+v, want Review", v)
 	}
 }
+
+func TestReviewedCommandIsReadWhole(t *testing.T) {
+	root, _ := testWorkspace(t)
+	const last = "npm publish --tag latest"
+	var prompt string
+	gen := func(_ context.Context, mr ModelRequest) (ModelVerdict, error) {
+		prompt = mr.Prompt
+		return ModelVerdict{Decision: "allow"}, nil
+	}
+	for _, words := range []int{2_000, 20_000} {
+		prompt = ""
+		req := Request{Permission: protocol.SessionPermissionRequest{ToolName: "Bash", Command: strings.Repeat("echo a\n", words) + last}, Roots: []string{root}}
+		a, v := Classified(req)
+		if v.Outcome != Review {
+			t.Fatalf("%d lines are classified %v, want review", words, v.Outcome)
+		}
+		if d := Reviewed(t.Context(), gen, req, a, v); d.Review.Decision == protocol.AutoReviewAllow && !strings.Contains(prompt, last) {
+			t.Errorf("a command of %d lines is allowed by a model that did not see its last", words)
+		}
+	}
+}

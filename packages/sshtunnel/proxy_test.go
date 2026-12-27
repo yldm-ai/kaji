@@ -50,3 +50,31 @@ func TestProxyFailureLeavesOutTheRecordedKey(t *testing.T) {
 		})
 	}
 }
+
+// The app waits 10 seconds for a connection. An ssh that waits as long for a host whose firewall drops the packets is ended before it says why.
+func TestProxySSHGivesUpBeforeTheApp(t *testing.T) {
+	bin := t.TempDir()
+	script := `#!/bin/sh
+for a in "$@"; do case "$a" in ConnectTimeout=*) echo "gave up after ${a#*=}s" >&2;; esac; done
+exit 255
+`
+	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	p, err := Start(Target{Host: "box"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	conn, err := net.Dial("tcp", p.ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	// The proxy hangs up only after it kept the reason, which the app reads right then.
+	_, _ = io.Copy(io.Discard, conn)
+	if got := p.FailureDetail(); got != "gave up after 8s" {
+		t.Fatalf("failure = %q, want ssh to give up after 8s", got)
+	}
+}

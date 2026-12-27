@@ -383,10 +383,5 @@ func (g giteaForge) SubmitReview(ctx context.Context, cwd string, number int, in
 	if in.HeadSHA != "" {
 		review["commit_id"] = in.HeadSHA
 	}
-	b, err := json.Marshal(review)
-	if err != nil {
-		return err
-	}
-	_, err = forgeCLIInput(ctx, cwd, "tea", b, "api", "--method", "POST", "-d", "@-", repoPath+"/pulls/"+strconv.Itoa(number)+"/reviews")
-	return err
+	return giteaAPIWrite(ctx, cwd, "POST", repoPath+"/pulls/"+strconv.Itoa(number)+"/reviews", review)
 }
