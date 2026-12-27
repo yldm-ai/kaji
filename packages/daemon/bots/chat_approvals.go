@@ -184,8 +184,8 @@ func chatRequest(kind protocol.BotConnectorKind, a protocol.SessionSnapshot) (*c
 			return nil, "", errNotInChat
 		}
 		q := a.PendingQuestions[0]
-		// An approved plan lets the session work in another mode.
-		if q.Kind != "question" || len(q.Questions) == 0 || slices.ContainsFunc(q.Questions, func(i protocol.SessionQuestionItem) bool { return i.Secret }) {
+		// An approved plan lets the session work in another mode, and an agent can ask for leave with a question as well.
+		if !q.Open || q.Kind != "question" || len(q.Questions) == 0 || slices.ContainsFunc(q.Questions, func(i protocol.SessionQuestionItem) bool { return i.Secret }) {
 			return nil, "", errNotInChat
 		}
 		ask.request, ask.question = q.ID, &q

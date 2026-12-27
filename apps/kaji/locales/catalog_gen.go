@@ -711,6 +711,7 @@ var Parameters = map[string][]string{
 	"ShellUseProfile":                   {"name"},
 	"SessionIdCopy":                     {"id"},
 	"BotsLookAroundDone":                {"new_", "open"},
+	"BotsMayDecideForwarded":            {"service"},
 	"BotsChatOpen":                      {"service"},
 	"BotsChatHint":                      {"name", "service"},
 	"BotsChatConnecting":                {"service"},
@@ -1463,6 +1464,7 @@ type Translation struct {
 	ShellUseProfile                   func(name string) string
 	SessionIdCopy                     func(id string) string
 	BotsLookAroundDone                func(new_ string, open string) string
+	BotsMayDecideForwarded            func(service string) string
 	BotsChatOpen                      func(service string) string
 	BotsChatHint                      func(name string, service string) string
 	BotsChatConnecting                func(service string) string
@@ -23747,6 +23749,7 @@ func init() {
 		i18n.MessageSpec{Key: "shellUseProfile", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionIdCopy", Params: []i18n.Param{{Name: "id", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsLookAroundDone", Params: []i18n.Param{{Name: "new", Kind: i18n.ParamString}, {Name: "open", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsMayDecideForwarded", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatOpen", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatHint", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatConnecting", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
@@ -25597,6 +25600,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BotsLookAroundDone != nil {
 		s.BotsLookAroundDone = t.BotsLookAroundDone
+	}
+	if t.BotsMayDecideForwarded != nil {
+		s.BotsMayDecideForwarded = t.BotsMayDecideForwarded
 	}
 	if t.BotsChatOpen != nil {
 		s.BotsChatOpen = t.BotsChatOpen
@@ -73626,6 +73632,55 @@ func BotsMayDecide(cx *core.Scope) string { return textFor(cx, textBotsMayDecide
 
 // BotsMayDecide is the package's BotsMayDecide in the language of msgs.
 func (msgs Messages) BotsMayDecide() string { return msgs.text(textBotsMayDecide) }
+
+// BotsMayDecideForwarded says "{service} does not mark forwarded messages, so an answer that this person forwards counts as their own."
+// in the language the app shows under cx.
+//
+// Below the switch that lets a person approve in chats. {service} is Feishu, Lark or DingTalk.
+func BotsMayDecideForwarded(cx *core.Scope, service string) string {
+	return For(cx).BotsMayDecideForwarded(service)
+}
+
+// BotsMayDecideForwarded is the package's BotsMayDecideForwarded in the language of msgs.
+func (msgs Messages) BotsMayDecideForwarded(service string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsMayDecideForwarded(service))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsMayDecideForwarded", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsMayDecideForwarded; f != nil {
+					return f(service)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsMayDecideForwarded", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsMayDecideForwarded; f != nil {
+					return f(service)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(service) + " does not mark forwarded messages, so an answer that this person forwards counts as their own."
+		case "ja":
+			return service + "は転送されたメッセージを区別しないため、この人が転送した回答も本人の回答として扱われます。"
+		case "zh-Hans":
+			return service + "不会标明转发的消息，因此此人转发的回答也会视为本人的回答。"
+		}
+	}
+}
 
 // BotsKeepOnlyMe says "Keep only me"
 // in the language the app shows under cx.
