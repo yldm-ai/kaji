@@ -152,8 +152,10 @@ type Daemon struct {
 	sessions      *session.Manager
 	profiles      *profiles.Manager
 	terminals     *terminal.Manager
-	scripts       *scripts.Manager
-	schedules     *schedule.Runner
+	// terminalHooksError is why the last install or removal of the terminal agent hooks failed.
+	terminalHooksError atomic.Pointer[string]
+	scripts            *scripts.Manager
+	schedules          *schedule.Runner
 	// boards keeps the Kanban boards and moves their cards as card sessions work (see handlers_boards.go).
 	boards *boards.Dispatcher
 	// bots manages persistent Orca Bots, their memory/soul files, items, groups, Look Around, and webhooks (see handlers_bots.go).
@@ -3425,7 +3427,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.PrivateHosts = passHash, gc, webhook, center, pulls, rollout, clouds, pool, private
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
-			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)
+			d.applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)
 		}
 		if err == nil {
 			err = d.useProxy(proxy)

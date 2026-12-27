@@ -4353,6 +4353,8 @@ settingsTerminalHooks:
   message: Terminal agent hooks
 settingsTerminalHooksDetail:
   message: Status and notifications from Claude Code, Codex and OpenCode running in terminals. Installs hooks in their config files.
+settingsTerminalHooksFailed:
+  message: "Some hooks could not be changed: {reason}"
 settingsWorktreeFolder:
   message: Folder for new worktrees
 settingsWorktreeFolderDefault:

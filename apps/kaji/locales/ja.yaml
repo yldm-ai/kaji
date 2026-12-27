@@ -4253,6 +4253,8 @@ settingsTerminalHooks:
   message: ターミナルエージェントフック
 settingsTerminalHooksDetail:
   message: ターミナルで動く Claude Code・Codex・OpenCode の状態と通知を表示します。各設定ファイルにフックをインストールします。
+settingsTerminalHooksFailed:
+  message: "一部のフックを変更できませんでした：{reason}"
 settingsWorktreeFolder:
   message: 新しいワークツリーの保存先
 settingsWorktreeFolderDefault:

@@ -213,6 +213,7 @@
 - A terminal that prints faster than the connection can carry no longer cuts off the computer: it catches up with its current screen, while chat and Git go on.
 - Terminals can keep faint text readable: Settings > Appearance > Terminal has a minimum contrast, which is off at first and also comes along when you import the look of Ghostty.
 - Lines and pictures that programs draw in a terminal show in one piece, without a grid of seams.
+- A terminal whose agent waits for you stands in Needs you on Home and in the command center and counts on the app's icon, and Settings says when the hooks of an agent could not be set up.
 
 ### Browser
 

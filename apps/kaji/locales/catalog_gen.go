@@ -471,6 +471,7 @@ var Parameters = map[string][]string{
 	"ExplorerToTrashOf":                 {"host"},
 	"ExplorerNoTrash":                   {"reason"},
 	"ExplorerRenamed":                   {"path"},
+	"SettingsTerminalHooksFailed":       {"reason"},
 	"SettingsCleanupInactiveDays":       {"days"},
 	"SchedulesOnceAt":                   {"time_"},
 	"SchedulesWebhookSenderSecret":      {"sender"},
@@ -1164,6 +1165,7 @@ type Translation struct {
 	ExplorerToTrashOf                 func(host string) string
 	ExplorerNoTrash                   func(reason string) string
 	ExplorerRenamed                   func(path string) string
+	SettingsTerminalHooksFailed       func(reason string) string
 	SettingsCleanupInactiveDays       func(days int) string
 	SchedulesOnceAt                   func(time_ string) string
 	SchedulesWebhookSenderSecret      func(sender string) string
@@ -22554,6 +22556,7 @@ func init() {
 		i18n.MessageSpec{Key: "explorerToTrashOf", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerNoTrash", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerRenamed", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "settingsTerminalHooksFailed", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsCleanupInactiveDays", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "schedulesOnceAt", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesWebhookSenderSecret", Params: []i18n.Param{{Name: "sender", Kind: i18n.ParamString}}},
@@ -23865,6 +23868,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ExplorerRenamed != nil {
 		s.ExplorerRenamed = t.ExplorerRenamed
+	}
+	if t.SettingsTerminalHooksFailed != nil {
+		s.SettingsTerminalHooksFailed = t.SettingsTerminalHooksFailed
 	}
 	if t.SettingsCleanupInactiveDays != nil {
 		s.SettingsCleanupInactiveDays = t.SettingsCleanupInactiveDays
@@ -53722,6 +53728,53 @@ func SettingsTerminalHooksDetail(cx *core.Scope) string {
 // SettingsTerminalHooksDetail is the package's SettingsTerminalHooksDetail in the language of msgs.
 func (msgs Messages) SettingsTerminalHooksDetail() string {
 	return msgs.text(textSettingsTerminalHooksDetail)
+}
+
+// SettingsTerminalHooksFailed says "Some hooks could not be changed: {reason}"
+// in the language the app shows under cx.
+func SettingsTerminalHooksFailed(cx *core.Scope, reason string) string {
+	return For(cx).SettingsTerminalHooksFailed(reason)
+}
+
+// SettingsTerminalHooksFailed is the package's SettingsTerminalHooksFailed in the language of msgs.
+func (msgs Messages) SettingsTerminalHooksFailed(reason string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsTerminalHooksFailed(reason))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsTerminalHooksFailed", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SettingsTerminalHooksFailed; f != nil {
+					return f(reason)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsTerminalHooksFailed", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SettingsTerminalHooksFailed; f != nil {
+					return f(reason)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Some hooks could not be changed: " + msgs.arg(reason)
+		case "ja":
+			return "一部のフックを変更できませんでした：" + reason
+		case "zh-Hans":
+			return "部分钩子无法更改：" + reason
+		}
+	}
 }
 
 // SettingsWorktreeFolder says "Folder for new worktrees"

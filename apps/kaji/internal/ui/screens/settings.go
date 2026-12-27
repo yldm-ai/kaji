@@ -581,8 +581,13 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 					func(cx *core.Scope) core.Node {
 						return core.Group{
 							settingItem(cx, app, "general.terminal-hooks", motion.FormRow{
-								TitleFunc:  func() string { return locales.SettingsTerminalHooks(cx) },
-								DetailFunc: func() string { return locales.SettingsTerminalHooksDetail(cx) },
+								TitleFunc: func() string { return locales.SettingsTerminalHooks(cx) },
+								DetailFunc: func() string {
+									if failed := app.DaemonConfig.Get().TerminalAgentHooksError; failed != "" {
+										return locales.SettingsTerminalHooksFailed(cx, failed)
+									}
+									return locales.SettingsTerminalHooksDetail(cx)
+								},
 								Control: motion.Switch{
 									TestID:  "settings-terminal-hooks-switch",
 									Checked: func() bool { return app.DaemonConfig.Get().EnableTerminalAgentHooks },

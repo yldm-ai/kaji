@@ -331,6 +331,7 @@ func TestKajiSidebarDetails(t *testing.T)        { navigation.SidebarDetails(t) 
 func TestKajiSidebarFooterNarrow(t *testing.T)   { navigation.SidebarFooterNarrow(t) }
 func TestKajiWorkingRowsHoldStill(t *testing.T)  { navigation.WorkingRowsHoldStill(t) }
 func TestKajiWaitingSessions(t *testing.T)       { navigation.WaitingSessions(t) }
+func TestKajiWaitingTerminals(t *testing.T)      { navigation.WaitingTerminals(t) }
 func TestKajiMobileWaitingSessions(t *testing.T) { mobile.MobileWaitingSessions(t) }
 func TestKajiMobileSessionActivity(t *testing.T) { mobile.MobileSessionActivity(t) }
 func TestKajiSessionActivity(t *testing.T)       { mobile.DesktopSessionActivity(t) }

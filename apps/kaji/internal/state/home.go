@@ -998,7 +998,7 @@ func (h *HomeState) Waiting() []RankedWorkspace {
 	return out
 }
 
-// waitingCount computes len(h.Waiting()) directly without allocating or sorting RankedWorkspace slices, so badge updates never force full Home ranking recomputation when Home is not shown.
+// waitingCount computes len(h.Waiting()) and the terminals beside them (WaitingTerminals) directly without allocating or sorting RankedWorkspace slices, so badge updates never force full Home ranking recomputation when Home is not shown.
 func (h *HomeState) waitingCount() int {
 	now := time.Now()
 	n := h.app.badgeWS.countBadge(h.app.Workspaces.Get(), h.app.Sessions.Get(), now, &h.app.lastSessionUpsert)
@@ -1008,13 +1008,13 @@ func (h *HomeState) waitingCount() int {
 		}
 		n += BadgeCount(rh.Workspaces, rh.Sessions, now)
 	}
-	return n
+	return n + len(h.WaitingTerminals())
 }
 
-// WaitingCount returns the number of workspaces waiting on the user across reachable hosts without materializing or sorting RankedWorkspace slices (tracked).
+// WaitingCount returns the number of workspaces and terminals waiting on the user across reachable hosts without materializing or sorting RankedWorkspace slices (tracked).
 func (h *HomeState) WaitingCount() int { return h.waitingCount() }
 
-// HasWaiting reports whether at least one workspace on any reachable host waits on the user (tracked).
+// HasWaiting reports whether at least one workspace on any reachable host, or a terminal, waits on the user (tracked).
 func (h *HomeState) HasWaiting() bool { return h.waitingCount() > 0 }
 
 // HostWaits is the most urgent kind of the workspaces that wait on the user on host id, the active host's or another's ID, and whether there is one (tracked).

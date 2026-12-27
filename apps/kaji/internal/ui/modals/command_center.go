@@ -300,6 +300,10 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			}
 		case strings.HasPrefix(id, "needs:"):
 			openAttention(strings.TrimPrefix(id, "needs:"))
+		case strings.HasPrefix(id, "waiting-terminal:"):
+			if ws, terminal, ok := strings.Cut(strings.TrimPrefix(id, "waiting-terminal:"), ":"); ok {
+				app.OpenTerminal(ws, terminal)
+			}
 		case strings.HasPrefix(id, "recent:"):
 			app.OpenSession(strings.TrimPrefix(id, "recent:"))
 		case id == "verb:snooze":
@@ -1424,7 +1428,7 @@ func rankedKey(r state.RankedWorkspace) string {
 // paletteRecentMax bounds the empty query's Recent rows.
 const paletteRecentMax = 5
 
-// triageItems are the rows of the empty query: Needs you, numbered for the digits that open them, Recent and the actions that apply now.
+// triageItems are the rows of the empty query: Needs you, numbered for the digits that open them, with the terminals that wait below, Recent and the actions that apply now.
 func triageItems(cx *core.Scope, app *state.AppState, needs []state.RankedWorkspace) []base.CommandItem {
 	group := locales.InboxNeedsYou(cx)
 	var out []base.CommandItem
@@ -1449,6 +1453,16 @@ func triageItems(cx *core.Scope, app *state.AppState, needs []state.RankedWorksp
 			Leading:     attentionGlyph(cx, r.Kind),
 			Trailing:    core.Text{Content: where + host, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1)}), StyleFunc: theme.Colored(ui.ColorsOf(cx).Faint)},
 			Shortcut:    strconv.Itoa(i + 1),
+		})
+	}
+	for _, w := range app.Home.WaitingTerminals() {
+		out = append(out, base.CommandItem{
+			ID:          "waiting-terminal:" + w.Workspace.ID + ":" + w.Terminal.ID,
+			Label:       cmp.Or(w.Terminal.Title, w.Terminal.ID),
+			Description: locales.TerminalAttentionNeedsInput(cx),
+			Group:       group,
+			Leading:     attentionGlyph(cx, state.AttentionQuestion),
+			Trailing:    core.Text{Content: cmp.Or(w.Workspace.Title, w.Workspace.ID), MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1)}), StyleFunc: theme.Colored(ui.ColorsOf(cx).Faint)},
 		})
 	}
 	out = append(out, recentItems(cx, app, waiting)...)

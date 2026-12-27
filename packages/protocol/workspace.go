@@ -618,6 +618,8 @@ type DaemonConfig struct {
 	Review ReviewConfig `json:"review" yaml:"review,omitempty"`
 	// EnableTerminalAgentHooks installs Kaji's activity hooks into Claude Code, Codex and OpenCode configs so sessions in terminals report working, finished and needs-input.
 	EnableTerminalAgentHooks bool `json:"enableTerminalAgentHooks" yaml:"enable_terminal_agent_hooks"`
+	// TerminalAgentHooksError says which hooks the daemon could not install or remove, and why, "" when all went well. The daemon sets it for clients; it is no setting.
+	TerminalAgentHooksError string `json:"terminalAgentHooksError,omitempty" yaml:"-"`
 	// PluginsEnabled gates every installed (non-builtin) plugin: processes, hooks and commands.
 	PluginsEnabled bool `json:"pluginsEnabled" yaml:"plugins_enabled"`
 	// BrowserTools lets sessions drive browser tabs through the browser_* MCP tools; off by default, as Paseo's daemon.tools.groups.browser.

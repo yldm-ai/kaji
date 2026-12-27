@@ -370,11 +370,13 @@ type AppState struct {
 	runningScripts  *core.Signal[[]protocol.ScriptStatus]
 	runningRevision uint64
 	// ScriptsError says what is wrong with the selected workspace's kaji.yaml, "" when nothing is.
-	ScriptsError     *core.Signal[string]
-	Terminals        *core.Signal[[]protocol.TerminalInfo]
-	terminalRevision uint64
-	scriptRevision   uint64
-	ActiveTerminalID *core.Signal[string]
+	ScriptsError         *core.Signal[string]
+	Terminals            *core.Signal[[]protocol.TerminalInfo]
+	waitingTerminals     *core.Signal[[]protocol.TerminalInfo] // of every workspace of the active host (waiting_terminals.go)
+	terminalRevision     uint64
+	waitingTerminalReads waitingTerminalReads
+	scriptRevision       uint64
+	ActiveTerminalID     *core.Signal[string]
 	// TerminalDesk shows the selected workspace's terminals on the desktop, nil until they are to be shown and the daemon answered. TerminalTab is its active tab and TerminalLayout how it arranges the panes.
 	TerminalDesk *core.Signal[*TerminalDesk]
 	// TerminalClose asks to confirm closing a terminal that still runs something, nil when nothing is asked.
@@ -770,6 +772,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		runningScripts:       core.NewSignalFunc(cx, []protocol.ScriptStatus(nil), nil),
 		ScriptsError:         core.NewSignal(cx, ""),
 		Terminals:            core.NewSignalFunc(cx, []protocol.TerminalInfo(nil), nil),
+		waitingTerminals:     core.NewSignalFunc(cx, []protocol.TerminalInfo(nil), nil),
 		ActiveTerminalID:     core.NewSignal(cx, ""),
 		FocusedTerminalID:    core.NewSignal(cx, ""),
 		ScheduleRuns:         core.NewSignalFunc(cx, []protocol.ScheduleRun(nil), nil),
@@ -1347,8 +1350,11 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		},
 		OnTerminalUpdate: func(ti protocol.TerminalInfo) {
 			s.Scope.Post(func() {
+				if s.ActiveHostID.GetUntracked() != host.ID {
+					return
+				}
+				s.noteWaitingTerminal(ti)
 				switch {
-				case s.ActiveHostID.GetUntracked() != host.ID:
 				case ti.Active:
 					s.upsertTerminal(ti)
 				default:
@@ -1610,6 +1616,7 @@ func (s *AppState) refreshAll(done func()) {
 	providersSince, providerReads := s.providerPushes, s.providerReads
 	s.LoadSessionPRRefs()
 	s.loadRunningScripts(cl)
+	s.loadWaitingTerminals(cl)
 	s.loadSubagents(cl)
 	go func() {
 		// What the app cannot do without has its own time each, so that one slow answer does not take it from the others.
