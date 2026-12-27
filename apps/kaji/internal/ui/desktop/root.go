@@ -330,6 +330,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				bottom = kb
 			}
 			return core.Style{
+				// Texts below take it unless they name a font of their own, as code does.
+				FontFamily: app.InterfaceFamily(),
 				Background: colors.Surface(),
 				Padding: core.Edges{
 					Top:    sa.Top,

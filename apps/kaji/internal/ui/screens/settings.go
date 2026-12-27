@@ -882,6 +882,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			}),
+			interfaceFontRow(cx, app),
 			codeFontRow(cx, app),
 			settingsBesideList(cx, settingItem(cx, app, "appearance.chat-width", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsChatWidth(cx) },

@@ -918,6 +918,8 @@ settingsInterfaceSize:
   message: インターフェースサイズ
 settingsCodeSize:
   message: コードサイズ
+settingsInterfaceFont:
+  message: "インターフェイスのフォント"
 settingsCodeFont:
   message: コードフォント
 settingsChatWidth:

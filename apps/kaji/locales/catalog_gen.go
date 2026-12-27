@@ -2024,6 +2024,7 @@ const (
 	textSettingsThemeDark
 	textSettingsInterfaceSize
 	textSettingsCodeSize
+	textSettingsInterfaceFont
 	textSettingsCodeFont
 	textSettingsChatWidth
 	textSettingsChatWidthStandard
@@ -6299,6 +6300,7 @@ var keyOfText = [numTexts]string{
 	"settingsThemeDark",
 	"settingsInterfaceSize",
 	"settingsCodeSize",
+	"settingsInterfaceFont",
 	"settingsCodeFont",
 	"settingsChatWidth",
 	"settingsChatWidthStandard",
@@ -10572,6 +10574,7 @@ Light
 Dark
 Interface size
 Code size
+Interface font
 Code font
 Chat width
 Standard
@@ -14845,6 +14848,7 @@ Cron 式
 ダーク
 インターフェースサイズ
 コードサイズ
+インターフェイスのフォント
 コードフォント
 チャットの幅
 標準
@@ -19118,6 +19122,7 @@ Cron 表达式
 深色
 界面字号
 代码字号
+界面字体
 代码字体
 聊天宽度
 标准
@@ -34153,6 +34158,13 @@ func SettingsCodeSize(cx *core.Scope) string { return textFor(cx, textSettingsCo
 
 // SettingsCodeSize is the package's SettingsCodeSize in the language of msgs.
 func (msgs Messages) SettingsCodeSize() string { return msgs.text(textSettingsCodeSize) }
+
+// SettingsInterfaceFont says "Interface font"
+// in the language the app shows under cx.
+func SettingsInterfaceFont(cx *core.Scope) string { return textFor(cx, textSettingsInterfaceFont) }
+
+// SettingsInterfaceFont is the package's SettingsInterfaceFont in the language of msgs.
+func (msgs Messages) SettingsInterfaceFont() string { return msgs.text(textSettingsInterfaceFont) }
 
 // SettingsCodeFont says "Code font"
 // in the language the app shows under cx.
