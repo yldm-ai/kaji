@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	mobileui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -56,7 +57,7 @@ func startHostsTab(t *testing.T, width, height core.Points, options state.BootOp
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, options)
-		return fixture.RootOf(cx, st)
+		return mobileui.Root{App: st}
 	}, nsgotest.Size(width, height), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(stored))
 	app.WaitUntil(20*time.Second, func() bool {
 		app.Advance(time.Second)
