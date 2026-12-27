@@ -74,6 +74,7 @@ func EqualPermissionRequest(a, b protocol.SessionPermissionRequest) bool {
 		a.Resolved == b.Resolved &&
 		a.Decision == b.Decision &&
 		slices.Equal(a.AlwaysRules, b.AlwaysRules) &&
+		reviewdata.EqualPtr(a.App, b.App) &&
 		reviewdata.EqualPtr(a.AutoReview, b.AutoReview)
 }
 

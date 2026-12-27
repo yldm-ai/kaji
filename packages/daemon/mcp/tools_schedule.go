@@ -10,6 +10,7 @@ import (
 	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/yldm-ai/kaji/packages/daemon/cronwake"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -117,7 +118,7 @@ func applyCadence(sc *protocol.Schedule, in scheduleCadenceInput, allowEmpty boo
 	case cronExpr != "" && every != "" || at != "" && cronExpr+every != "":
 		return errors.New("set only one of cron, every or at")
 	case at != "":
-		loc := time.Local
+		loc := cronwake.Zone()
 		if tz := strings.TrimSpace(in.Timezone); tz != "" {
 			l, err := time.LoadLocation(tz)
 			if err != nil {

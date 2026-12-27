@@ -307,14 +307,14 @@ func (v View) Render(cx *core.Scope) core.Node {
 											Visible: func() bool { return !explorerSheet() && app.ExplorerOpen.Get() },
 											Style:   core.Style{MinHeight: core.Pt(0)},
 											Children: []core.Node{
-												explorer.View{App: app, FullWidth: true, WithStripe: true},
+												explorer.View{App: app, FullWidth: true, WithStripe: !app.Workbench()},
 											},
 										},
 									},
 								},
 							},
 						}),
-						core.Show{When: func() bool { return details() || app.ExplorerOpen.Get() }, Then: func(cx *core.Scope) core.Node { return explorer.ToolStripe(cx, app) }},
+						core.Show{When: func() bool { return !app.Workbench() && (details() || app.ExplorerOpen.Get()) }, Then: func(cx *core.Scope) core.Node { return explorer.ToolStripe(cx, app) }},
 					}},
 
 					// Keep the sheet mounted while it animates out. NSGo mounts the content only while the sheet is visible.

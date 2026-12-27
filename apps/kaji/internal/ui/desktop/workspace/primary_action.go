@@ -57,6 +57,11 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 		drafting := strings.TrimSpace(app.ComposerDraft.Get()) != "" || len(app.PendingAttachments.Get()) > 0 || len(app.Chat.Uploads()) > 0
 		return step.Kind != state.ShipStop || details() && app.ActivePane.Get() != state.PaneDesign && !drafting
 	})
+	// A folder without a repository has no step to offer, so the header keeps the reason and leaves out "Push" and a menu in which nothing can be chosen.
+	unversioned := core.NewMemo(cx, func() bool {
+		step, st := view.Get().primary, app.CheckoutStatus.Get()
+		return placement == shipToolbar && st != nil && !st.IsGitRepo && (step.Kind == state.ShipNone || quiet.Get())
+	})
 	method := core.NewSignal(cx, core.Untracked(cx, app.MergeMethod.Get))
 	outputOpen := core.NewSignal(cx, false)
 	anchor := &core.Ref{}
@@ -151,9 +156,9 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 	return core.View{
 		TestID: "ship-action",
 		Style:  outer,
-		// A folder with repositories has nothing to push itself; the header shows their number instead, and the actions return with a chosen repository.
+		// A folder with repositories has nothing to push itself; the header shows their number instead, and the actions return with a chosen repository. Without git the pages say what is missing.
 		StyleFunc: func() core.Style {
-			if app.HoldsRepositories() {
+			if app.HoldsRepositories() || placement == shipToolbar && app.GitMissing() {
 				return core.Style{Display: core.DisplayNone}
 			}
 			return core.Style{}
@@ -161,6 +166,12 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 		Children: []core.Node{
 			core.View{
 				Style: buttons,
+				StyleFunc: func() core.Style {
+					if unversioned.Get() {
+						return core.Style{Display: core.DisplayNone}
+					}
+					return core.Style{}
+				},
 				Children: []core.Node{
 					core.Show{When: func() bool { return !synced.Get() && !quiet.Get() }, Then: func(*core.Scope) core.Node { return primary }},
 					actions,

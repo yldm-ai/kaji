@@ -1095,7 +1095,7 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 		base.CommandItem{ID: "action:focus-mode", Label: locales.ShellFocusMode(cx), Group: actions, Icon: lucide.Maximize(), Checked: sh.FocusMode.Get()},
 		base.CommandItem{ID: "action:cycle-theme", Label: locales.ShellCycleTheme(cx), Group: actions, Icon: lucide.Palette()},
 		base.CommandItem{ID: "action:whats-new", Label: locales.ShellWhatsNew(cx), Keywords: kwWhatsNew, Group: actions, Icon: lucide.Gift()},
-		base.CommandItem{ID: "action:onboarding", Label: locales.ShellOnboardWelcome(cx), Keywords: kwOnboarding, Group: actions, Icon: lucide.Compass()},
+		base.CommandItem{ID: "action:onboarding", Label: locales.ShellOnboardWelcome(cx, core.App().Name), Keywords: kwOnboarding, Group: actions, Icon: lucide.Compass()},
 	)
 	if app.SelectedWorkspaceID.Get() != "" {
 		splitPane := app.SplitPane.Get()

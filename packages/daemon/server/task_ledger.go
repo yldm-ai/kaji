@@ -250,13 +250,15 @@ func (l *taskLedger) record(sessionID string, c taskChange, backfill bool) {
 	l.save(r)
 }
 
-func (l *taskLedger) save(r protocol.TaskRecord) {
+// save logs an error as well as returning it: most records are written in the background, where nobody waits for the answer.
+func (l *taskLedger) save(r protocol.TaskRecord) error {
 	r.ServerID, r.HostName = l.serverID, l.name
 	if err := l.d.store.SaveTaskRecord(r); err != nil {
 		l.d.logger().Warn("task ledger: save record", "task", r.ID, "error", err)
-		return
+		return err
 	}
 	l.announce()
+	return nil
 }
 
 func isTask(snap protocol.SessionSnapshot, key string) bool {
@@ -671,6 +673,5 @@ func (l *taskLedger) update(id string, fn func(r *protocol.TaskRecord, now time.
 	now := time.Now().UTC()
 	fn(&r, now)
 	r.UpdatedAt = now
-	l.save(r)
-	return r, nil
+	return r, l.save(r)
 }

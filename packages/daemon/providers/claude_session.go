@@ -103,7 +103,8 @@ type claudeSession struct {
 	provider  *ClaudeProvider
 	sessionID string
 	key       string
-	command   string // the binary with its leading arguments, as in claudeSessionStore.noPartial
+	launchEnv map[string]string // what plugins added to the environment of the process
+	command   string            // the binary with its leading arguments, as in claudeSessionStore.noPartial
 
 	cmd     *exec.Cmd
 	cancel  context.CancelFunc
@@ -184,7 +185,7 @@ func claudeSessionKey(bin string, prefix []string, req TurnRequest, partial bool
 	keyReq := req
 	keyReq.Resume = nil
 	args := strings.Join(claudeInteractiveArgs(prefix, keyReq, partial), "\x00")
-	return strings.Join([]string{bin, req.Cwd, args, string(mcp), string(launchEnv), string(turnEnv)}, "\x00")
+	return strings.Join([]string{bin, req.Cwd, args, string(mcp), string(launchEnv), string(turnEnv), strings.Join(req.Wrap, "\x00")}, "\x00")
 }
 
 func claudeInteractiveArgs(prefix []string, req TurnRequest, partial bool) []string {
@@ -254,6 +255,12 @@ func (s *claudeSession) reusableFor(key string, req TurnRequest) bool {
 	if s.key != key || s.closing {
 		return false
 	}
+	// A variable that plugins set for the first launch only is gone from the next turn, which is no reason to start again.
+	for k, v := range req.LaunchEnv {
+		if had, ok := s.launchEnv[k]; !ok || had != v {
+			return false
+		}
+	}
 	want := ""
 	if req.Resume != nil {
 		want = req.Resume.ProviderSessionID
@@ -308,6 +315,7 @@ func (c *ClaudeProvider) startSession(bin string, prefix []string, key string, r
 		provider:       c,
 		sessionID:      req.SessionID,
 		key:            key,
+		launchEnv:      req.LaunchEnv,
 		command:        claudeCommand(bin, prefix),
 		cmd:            cmd,
 		cancel:         cancel,

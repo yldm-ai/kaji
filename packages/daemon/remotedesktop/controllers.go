@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
+	"slices"
 	"sync"
 	"time"
 
@@ -229,8 +230,8 @@ func (s *Service) admitShot(a Controller, displayID int) (protocol.RemoteDisplay
 	return d, nil
 }
 
-// SessionInput posts one input for a session on display displayID (0 for the primary). in.X and in.Y are pixels of that display's SessionScreenshot, not fractions.
-func (s *Service) SessionInput(a Controller, displayID int, in protocol.RemoteDesktopInput) error {
+// SessionInput posts inputs for a session on display displayID (0 for the primary), all or, when one of them may not be, none. Their X and Y are pixels of that display's SessionScreenshot, not fractions.
+func (s *Service) SessionInput(a Controller, displayID int, ins ...protocol.RemoteDesktopInput) error {
 	s.sessionMu.Lock()
 	defer s.sessionMu.Unlock()
 	if err := s.sessionCheck(a); err != nil {
@@ -241,15 +242,27 @@ func (s *Service) SessionInput(a Controller, displayID int, in protocol.RemoteDe
 		_, err := s.admit(displayID)
 		return listHint(err)
 	}
-	if in.Kind != protocol.RemoteInputKey && in.Kind != protocol.RemoteInputText {
-		w, h := sessionShotSize(d)
-		if in.X < 0 || in.Y < 0 || in.X > float64(w-1) || in.Y > float64(h-1) {
-			return fmt.Errorf("(%g, %g) is outside the %dx%d screenshot of display %d", in.X, in.Y, w, h, d.ID)
+	ins = slices.Clone(ins)
+	for i := range ins {
+		in := &ins[i]
+		if in.Kind != protocol.RemoteInputKey && in.Kind != protocol.RemoteInputText {
+			w, h := sessionShotSize(d)
+			if in.X < 0 || in.Y < 0 || in.X > float64(w-1) || in.Y > float64(h-1) {
+				return fmt.Errorf("(%g, %g) is outside the %dx%d screenshot of display %d", in.X, in.Y, w, h, d.ID)
+			}
+			in.X, in.Y = pixelFraction(in.X, w), pixelFraction(in.Y, h)
 		}
-		in.X, in.Y = pixelFraction(in.X, w), pixelFraction(in.Y, h)
+	}
+	if err := s.allowInput(a, d, ins); err != nil {
+		return err
 	}
 	s.touchSession(a)
-	return s.apply(d, in)
+	for _, in := range ins {
+		if err := s.apply(d, in); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // listHint adds how to find the displays to a refusal of one that is not there.

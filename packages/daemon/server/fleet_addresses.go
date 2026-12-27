@@ -34,7 +34,7 @@ func (d *Daemon) newFleet() *hub.Fleet {
 	name, _ := os.Hostname()
 	cfg := hub.FleetConfig{
 		Store: d.store, Links: d.conn.links, ServerID: d.cfgMgr.ServerID(), Name: strings.TrimSuffix(name, ".local"),
-		Enabled: d.sharesHosts, SelfAddresses: d.selfAddresses, ShareAddress: shareableAddress, Logger: d.logger(),
+		Enabled: d.sharesHosts, SelfAddresses: d.selfAddresses, ShareAddress: shareableAddress, ControlChanged: d.controlChanged, Logger: d.logger(),
 	}
 	if t := d.opts.Fleet; t != nil {
 		cfg.SelfAddresses = func(_ context.Context, peer protocol.ConnectedHost) []string { return t.SelfAddresses(peer) }

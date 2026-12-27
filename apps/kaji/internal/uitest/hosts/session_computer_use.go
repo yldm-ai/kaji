@@ -14,6 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/mcp"
+	"github.com/yldm-ai/kaji/packages/daemon/remotedesktop"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -115,5 +116,77 @@ func SessionComputerUseShowsInTheDot(t *testing.T) {
 	}
 	if res := screenshot(); res.IsError {
 		t.Fatalf("after turning computer use off and on: %+v", res.Content)
+	}
+}
+
+// mailScreen is a computer with a mail app in front.
+type mailScreen struct{ *fakeHostScreen }
+
+var mailApp = remotedesktop.App{PID: 1, Name: "Mail", BundleID: "com.apple.mail"}
+
+func (mailScreen) Apps() []remotedesktop.App                { return []remotedesktop.App{mailApp} }
+func (mailScreen) FrontApp() (remotedesktop.App, bool)      { return mailApp, true }
+func (mailScreen) AppAt(int, int) (remotedesktop.App, bool) { return mailApp, true }
+func (mailScreen) Activate(remotedesktop.App)               {}
+func (mailScreen) Controls(remotedesktop.App, bool, func(*remotedesktop.Control) bool, int, time.Time) ([]remotedesktop.Control, bool, error) {
+	return nil, false, nil
+}
+
+// SessionAsksForAnApp turns on that sessions ask for each app, allows one from the card of its session and takes it back in Settings.
+func SessionAsksForAnApp(t *testing.T) {
+	ui, d, app := startAppOnScreen(t, core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}, 1280, 820, mailScreen{&fakeHostScreen{}})
+	ui.WaitFor("id:home-surface", 5*time.Second)
+	ui.WaitUntil(5*time.Second, app.RemoteDesktop.Supported)
+	ui.Post(func() { app.OpenSetting("general.session-computer-use") })
+	ui.WaitFor("id:settings-session-computer-use-switch", 5*time.Second)
+	if ui.Exists("id:settings-computer-use-asks-switch") {
+		t.Fatal("the switch for apps shows while sessions may not use the computer")
+	}
+	ui.Press("id:settings-session-computer-use-switch")
+	ui.WaitFor("id:settings-computer-use-asks-switch", 5*time.Second)
+	ui.Press("id:settings-computer-use-asks-switch")
+	ui.WaitUntil(5*time.Second, func() bool { return d.Config().ComputerUseAsks })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	ag := startWork(t, fixture.DialTestDaemon(t, d), "Release helper", "Say hello").Session
+	session, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "session", Version: "1"}, nil).Connect(ctx, &sdkmcp.StreamableClientTransport{Endpoint: "http://" + d.Addr() + "/mcp/sessions", HTTPClient: &http.Client{Transport: sessionHeader{id: ag.ID}}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+	clicked := make(chan bool, 1)
+	go func() {
+		res, err := session.CallTool(ctx, &sdkmcp.CallToolParams{Name: "computer_click", Arguments: map[string]any{"x": 100, "y": 100}})
+		clicked <- err == nil && !res.IsError
+	}()
+
+	fixture.WaitState(t, ui, 10*time.Second, func() bool { return app.OpenSession(ag.ID) })
+	ui.WaitFor("id:permission-card", 10*time.Second)
+	ui.WaitFor("text:Use Mail on this computer", 5*time.Second)
+	ui.WaitFor("text:Allow in this session", 5*time.Second)
+	ui.WaitFor("text:Always allow Mail", 5*time.Second)
+	ui.Advance(time.Second)
+	ui.Settle()
+	ui.Screenshot("computer-app-card")
+	ui.Press("id:perm-allow-always")
+	select {
+	case ok := <-clicked:
+		if !ok {
+			t.Fatal("the click failed although the app was allowed")
+		}
+	case <-ctx.Done():
+		t.Fatal("the click still waits")
+	}
+
+	ui.Post(func() { app.OpenSetting("general.computer-use-asks") })
+	ui.WaitFor("id:settings-computer-app-remove-com.apple.mail", 5*time.Second)
+	ui.Advance(2 * time.Second)
+	ui.Settle()
+	ui.Screenshot("computer-app-settings")
+	ui.Press("id:settings-computer-app-remove-com.apple.mail")
+	ui.WaitForGone("id:settings-computer-app-remove-com.apple.mail", 5*time.Second)
+	if apps := d.Config().ComputerUseApps; len(apps) != 0 {
+		t.Fatalf("still allowed: %+v", apps)
 	}
 }

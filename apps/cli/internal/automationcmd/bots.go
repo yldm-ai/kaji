@@ -1161,6 +1161,12 @@ func newBotGroupCmd() *cobra.Command {
 		Short: "Inspect or update shared group memory (SHARED_MEMORY.md) and files",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// An empty text, as an unset shell variable gives, must neither pass for leaving the flag out nor empty the memory.
+			for _, name := range []string{"set", "append"} {
+				if f := cmd.Flags().Lookup(name); f.Changed && strings.TrimSpace(f.Value.String()) == "" {
+					return fmt.Errorf("--%s needs a text", name)
+				}
+			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 				if strings.TrimSpace(memSet) != "" || strings.TrimSpace(memAppend) != "" {
 					mode := "replace"
@@ -1202,6 +1208,7 @@ func newBotGroupCmd() *cobra.Command {
 	}
 	memoryCmd.Flags().StringVar(&memSet, "set", "", "Replace SHARED_MEMORY.md with the given text")
 	memoryCmd.Flags().StringVar(&memAppend, "append", "", "Append a shared note to SHARED_MEMORY.md")
+	memoryCmd.MarkFlagsMutuallyExclusive("set", "append")
 
 	cmd.AddCommand(lsCmd, createCmd, newBotGroupSetCmd(), deleteCmd, messagesCmd, sendCmd, stopCmd, clearCmd, continueCmd, memoryCmd, newBotGroupFileCmd())
 	return cmd
