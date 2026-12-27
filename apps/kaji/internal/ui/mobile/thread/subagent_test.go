@@ -76,7 +76,7 @@ func TestPhoneSubagentStepsOpen(t *testing.T) {
 		s.Press(step + does)
 		s.WaitFor("id:thread-output-text >> text:/"+output+"/", 3*time.Second)
 		s.WaitForGone("id:subagent-transcript-dialog", 3*time.Second)
-		s.Post(func() { s.state.Shell.MobileBack() })
+		s.Post(func() { navigation.Of(s.state.Shell).MobileBack() })
 		s.WaitFor(step+does, 3*time.Second)
 		s.Settle()
 	}
