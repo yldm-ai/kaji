@@ -55,6 +55,8 @@ type TurnRequest struct {
 	Wrap      []string
 	// ReadOnly holds the turn to reading, whatever Mode says: the harness gets no tool that changes files and runs no command that could. A harness that cannot be told so still asks before such a call, and AskPermission refuses it.
 	ReadOnly bool
+	// IdleRelease is how long a harness process that outlives its turns stays without work; 0 means protocol.DefaultAgentIdleMinutes, and a negative one keeps it.
+	IdleRelease time.Duration
 }
 
 // heldMode is the mode for a harness that has one for reading only.

@@ -199,6 +199,7 @@ var SettingsIndex = []SettingEntry{
 	{"rules", SettingsProfiles, locales.Messages.TaskRuleManage, []string{"rules", "memory", "instructions"}},
 
 	{"session-tools.enabled", SettingsSessionTools, locales.Messages.SettingsKajiTools, []string{"mcp", "tools", "orchestration"}},
+	{"session-tools.search", SettingsSessionTools, locales.Messages.SettingsToolSearch, []string{"mcp", "tool search", "context", "deferred", "tokens"}},
 	{"session-tools.group-" + protocol.KajiToolGroupOrchestration, SettingsSessionTools, locales.Messages.SettingsToolGroupOrchestration, []string{"mcp", "subagents", "queues"}},
 	{"session-tools.group-" + protocol.KajiToolGroupWorkspace, SettingsSessionTools, locales.Messages.SettingsToolGroupWorkspace, []string{"mcp", "scripts", "terminals"}},
 	{"session-tools.group-" + protocol.KajiToolGroupSchedules, SettingsSessionTools, locales.Messages.SettingsToolGroupSchedules, []string{"mcp", "schedules"}},
@@ -273,6 +274,7 @@ var SettingsIndex = []SettingEntry{
 	{"daemon.running-work", SettingsDaemon, locales.Messages.DaemonRunningWork, []string{"daemon", "update", "busy"}},
 	{"daemon.update-restarts", SettingsDaemon, locales.Messages.DaemonUpdateRestartsPerDay, []string{"daemon", "update", "restart"}},
 	{"daemon.proxy", SettingsDaemon, locales.Messages.SettingsProxy, []string{"proxy", "network", "http", "https", "socks", "vpn", "firewall"}},
+	{"daemon.agent-idle", SettingsDaemon, locales.Messages.SettingsAgentIdle, []string{"idle", "memory", "process", "claude code", "timeout"}},
 	{"daemon.resource-warnings", SettingsDaemon, locales.Messages.SettingsHostPressure, []string{"memory", "disk", "cpu"}},
 	{"daemon.placement", SettingsDaemon, locales.Messages.SettingsPlacementAccept, []string{"automatic", "load", "balance", "tasks"}},
 	{"daemon.placement-sessions", SettingsDaemon, locales.Messages.SettingsPlacementSessions, []string{"limit", "cap", "concurrent"}},

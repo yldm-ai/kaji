@@ -528,9 +528,12 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 							func(cx *core.Scope, item func() protocol.AgentSkill, _ func() int) core.Node {
 								sk := item()
 								return motion.FormRow{
-									Title:   sk.Name,
-									Detail:  sk.Description,
-									Control: motion.Badge{Text: sk.Source},
+									Title:  sk.Name,
+									Detail: sk.Description,
+									Below: core.Show{When: func() bool { return skillWhere(app, sk) != "" }, Then: func(cx *core.Scope) core.Node {
+										return theme.Textf(func() string { return skillWhere(app, sk) }, 11.5, ui.Regular, colors.Muted)
+									}},
+									Control: motion.Badge{TextFunc: func() string { return skillSource(cx, sk.Source) }},
 								}
 							})
 					},

@@ -94,6 +94,13 @@ func KeepSessionsAliveVisualAcceptance(t *testing.T) {
 	ui.Press("id:settings-daemon-keep-awake-2")
 	waitKeepAwakeMode(protocol.KeepAwakeSession)
 
+	ui.ScrollIntoView("id:settings-agent-idle")
+	ui.WaitFor("id:settings-agent-idle >> text:10 minutes", 3*time.Second)
+	ui.Press("id:settings-agent-idle")
+	ui.Press("id:settings-agent-idle-3")
+	ui.WaitUntil(5*time.Second, func() bool { return d.Config().AgentIdleMinutes == 60 })
+	ui.ScrollIntoView("id:settings-daemon-keep-awake")
+
 	// A running session (the demo provider waits at its permission prompt) makes the daemon hold the computer awake.
 	dir, err := os.MkdirTemp("/tmp", "keep-awake-")
 	if err != nil {

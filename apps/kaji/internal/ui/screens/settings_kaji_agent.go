@@ -36,8 +36,8 @@ func sameKajiAgentService(apiA, urlA, apiB, urlB string) bool {
 	return origin(apiA, urlA) == origin(apiB, urlB)
 }
 
-// kajiAgentServiceForm sets the model service of the built-in agent, or of a profile that extends it. The saved key never comes back from the daemon, so its field starts empty.
-func kajiAgentServiceForm(cx *core.Scope, app *state.AppState, id string, saving *core.Signal[string], failed func(string)) core.Node {
+// KajiAgentServiceForm sets the model service of the built-in agent, or of a profile that extends it. The saved key never comes back from the daemon, so its field starts empty.
+func KajiAgentServiceForm(cx *core.Scope, app *state.AppState, id string, saving *core.Signal[string], failed func(string)) core.Node {
 	option := func(name string) string {
 		value, _ := app.DaemonConfig.Get().Providers[id].Options[name].(string)
 		return strings.TrimSpace(value)

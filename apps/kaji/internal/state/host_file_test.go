@@ -197,7 +197,7 @@ func TestListArchive(t *testing.T) {
 
 func TestMediaKind(t *testing.T) {
 	for name, want := range map[string]string{
-		"guide.PDF": MediaPDF, "docs/clip.mov": MediaVideo, "voice.m4a": MediaAudio, "build.zip": MediaArchive, "app.jar": MediaArchive,
+		"guide.PDF": MediaDocument, "budget.xls": MediaDocument, "docs/clip.mov": MediaVideo, "voice.m4a": MediaAudio, "build.zip": MediaArchive, "app.jar": MediaArchive,
 		"budget.xlsx": "", "main.go": "", "pdf": "", "src.tar.gz": "",
 	} {
 		if got := MediaKind(name); got != want {

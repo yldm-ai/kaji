@@ -103,6 +103,7 @@ func DefaultConfig() protocol.DaemonConfig {
 		ServeWebUI:           true,
 		InjectKajiTools:      true,
 		TurnStallMinutes:     protocol.DefaultTurnStallMinutes,
+		AgentIdleMinutes:     protocol.DefaultAgentIdleMinutes,
 		TurnRepeatCalls:      protocol.DefaultTurnRepeatCalls,
 		TurnRetries:          protocol.DefaultTurnRetries,
 		UsageLimitAutoResume: true,
@@ -516,6 +517,9 @@ func (m *Manager) saveMigratedLocked() error {
 // validateConfig rejects setting values the daemon cannot run with.
 func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := protocol.ValidateTurnStallMinutes(cfg.TurnStallMinutes); err != nil {
+		return err
+	}
+	if err := protocol.ValidateAgentIdleMinutes(cfg.AgentIdleMinutes); err != nil {
 		return err
 	}
 	if err := protocol.ValidateTurnRepeatCalls(cfg.TurnRepeatCalls); err != nil {
