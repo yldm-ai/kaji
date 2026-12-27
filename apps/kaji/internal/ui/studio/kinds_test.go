@@ -155,7 +155,7 @@ func TestCompanyAtriumExhibits(t *testing.T) {
 	for _, company := range protocol.StudioKinds[1:] {
 		doc, _ := officeSceneFixture(t)
 		installAtriumExhibits(doc, company)
-		scene, err := scenemodel.Build(doc, scene3d.NewScene().Root(), embeddedOfficeAssets())
+		scene, err := scenemodel.Build(doc, scene3d.NewScene().Root(), loadAssets(assets))
 		if err != nil {
 			t.Fatal(err)
 		}

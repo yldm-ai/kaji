@@ -414,13 +414,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 	return nil
 }
 
-type rigidSubdivKey struct {
-	posPtr    *vec
-	posLen    int
-	idxLen    int
-	hasNormal bool
-}
-
+// skinnedSubdivKey is a mesh that several parts share.
 type skinnedSubdivKey struct {
 	posPtr     *vec
 	posLen     int
@@ -428,26 +422,13 @@ type skinnedSubdivKey struct {
 	jointCount int
 }
 
-type skinnedSubdivVal struct {
-	mesh render3d.Mesh
-	skin *scenemodel.PartSkin
-}
-
-var (
-	rigidSubdivCache   sync.Map // map[rigidSubdivKey]render3d.Mesh
-	skinnedSubdivCache sync.Map // map[skinnedSubdivKey]skinnedSubdivVal
-)
-
 // Preserve the facial morph topology and the inexpensive distant staff rigs. Smooth the active cast with the engine's skin-aware Loop implementation.
 func refineOfficeMeshes(scene *scenemodel.Built) error {
-	useCache := activeAssets.Load() == nil
-
 	type rigidJob struct {
 		meshID    uint32
 		nodeName  string
 		src       render3d.Mesh
 		hasNormal bool
-		cacheKey  rigidSubdivKey
 		parts     []*scenemodel.Part
 		out       render3d.Mesh
 		err       error
@@ -458,13 +439,11 @@ func refineOfficeMeshes(scene *scenemodel.Built) error {
 		srcSkin    *scenemodel.PartSkin
 		parts      []*scenemodel.Part
 		jointCount int
-		cacheKey   skinnedSubdivKey
 		outMesh    render3d.Mesh
 		outSkin    *scenemodel.PartSkin
 		err        error
 	}
 
-	furniture := map[uint32]render3d.Mesh{}
 	rigidJobsByID := map[uint32]*rigidJob{}
 	skinnedJobsByKey := map[skinnedSubdivKey]*skinnedJob{}
 	var rigidJobs []*rigidJob
@@ -476,35 +455,15 @@ func refineOfficeMeshes(scene *scenemodel.Built) error {
 				p := &d.Parts[i]
 				switch d.Node.Name {
 				case "sofa", "sofa_long", "beanbag_jade", "beanbag_rose", "beanbag_gold", "chair", "round_table", "plant", "coat", "cuffL", "cuffR", "shoeL", "shoeR", "bootL", "bootR", "armL", "armR", "legL", "legR":
-					if mesh, ok := furniture[p.MeshID]; ok {
-						p.Mesh = mesh
-						continue
-					}
 					if job, ok := rigidJobsByID[p.MeshID]; ok {
 						job.parts = append(job.parts, p)
 						continue
-					}
-					var cacheKey rigidSubdivKey
-					if useCache && len(p.Mesh.Positions) > 0 {
-						cacheKey = rigidSubdivKey{
-							posPtr:    &p.Mesh.Positions[0],
-							posLen:    len(p.Mesh.Positions),
-							idxLen:    len(p.Mesh.Indices),
-							hasNormal: p.Material.NormalTexture != nil,
-						}
-						if cached, hit := rigidSubdivCache.Load(cacheKey); hit {
-							mesh := cached.(render3d.Mesh)
-							furniture[p.MeshID] = mesh
-							p.Mesh = mesh
-							continue
-						}
 					}
 					job := &rigidJob{
 						meshID:    p.MeshID,
 						nodeName:  d.Node.Name,
 						src:       p.Mesh,
 						hasNormal: p.Material.NormalTexture != nil,
-						cacheKey:  cacheKey,
 						parts:     []*scenemodel.Part{p},
 					}
 					rigidJobsByID[p.MeshID] = job
@@ -534,13 +493,6 @@ func refineOfficeMeshes(scene *scenemodel.Built) error {
 					job.parts = append(job.parts, p)
 					continue
 				}
-				if useCache {
-					if cached, hit := skinnedSubdivCache.Load(cacheKey); hit {
-						val := cached.(skinnedSubdivVal)
-						p.Mesh, p.Skin = val.mesh, val.skin
-						continue
-					}
-				}
 			}
 			job := &skinnedJob{
 				nodeName:   d.Node.Name,
@@ -548,7 +500,6 @@ func refineOfficeMeshes(scene *scenemodel.Built) error {
 				srcSkin:    p.Skin,
 				parts:      []*scenemodel.Part{p},
 				jointCount: len(d.Skin.Joints),
-				cacheKey:   cacheKey,
 			}
 			if cacheKey.posPtr != nil {
 				skinnedJobsByKey[cacheKey] = job
@@ -630,9 +581,6 @@ func refineOfficeMeshes(scene *scenemodel.Built) error {
 		if job.err != nil {
 			return job.err
 		}
-		if useCache && job.cacheKey.posPtr != nil {
-			rigidSubdivCache.Store(job.cacheKey, job.out)
-		}
 		for _, p := range job.parts {
 			p.Mesh = job.out
 		}
@@ -640,9 +588,6 @@ func refineOfficeMeshes(scene *scenemodel.Built) error {
 	for _, job := range skinnedJobs {
 		if job.err != nil {
 			return job.err
-		}
-		if useCache && job.cacheKey.posPtr != nil {
-			skinnedSubdivCache.Store(job.cacheKey, skinnedSubdivVal{mesh: job.outMesh, skin: job.outSkin})
 		}
 		for _, p := range job.parts {
 			p.Mesh = job.outMesh

@@ -6,7 +6,6 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"io/fs"
 	"math"
-	"runtime/debug"
 	"sync"
 	"time"
 
@@ -138,16 +137,18 @@ type vec = math3d.Vec3
 type world struct {
 	level int
 	// hires is Floor.Hires for the floor in view, which storey furnishes the plan for.
-	hires                     int
-	wing                      int
-	roofView                  bool
-	upper                     bool
-	nextAim                   float32
-	aimAction                 string
-	seatUse                   *seatUse
-	objectView                *objectView
-	built                     *scenemodel.Built
-	renderer                  *scenemodel.Renderer
+	hires      int
+	wing       int
+	roofView   bool
+	upper      bool
+	nextAim    float32
+	aimAction  string
+	seatUse    *seatUse
+	objectView *objectView
+	built      *scenemodel.Built
+	renderer   *scenemodel.Renderer
+	// settled ends the frugal memory use of the last setup, once its first frame is drawn.
+	settled                   func()
 	player, target            vec
 	ride                      carriage
 	yaw, orbit, gait, elapsed float32
@@ -459,9 +460,7 @@ func prepareLevel(office bool, capacity staffCapacity, plan *officeLayout, compa
 }
 
 var (
-	embeddedOfficeAssets = sync.OnceValue(func() *scenemodel.Assets { return scenemodel.NewAssets(assets) })
-	embeddedCampusAssets = sync.OnceValue(func() *scenemodel.Assets { return scenemodel.NewAssets(streetFiles{assets}) })
-	embeddedSceneDoc     = sync.OnceValue(func() *sceneformat.SceneDoc {
+	embeddedSceneDoc = sync.OnceValue(func() *sceneformat.SceneDoc {
 		data, err := assets.ReadFile("office.scene.yaml")
 		if err != nil {
 			panic(err)
@@ -473,6 +472,11 @@ var (
 		return doc
 	})
 )
+
+// loadAssets returns the models in files for one scene. Each scene loads its own, which takes a fraction of a second, because setup frees them once the graphics card has them.
+func loadAssets(files fs.FS) *scenemodel.Assets {
+	return scenemodel.NewAssets(files).KeepImagesPacked()
+}
 
 func cloneObjectDocs(src []sceneformat.ObjectDoc) []sceneformat.ObjectDoc {
 	if len(src) == 0 {
@@ -513,6 +517,7 @@ func cloneSceneDoc(src *sceneformat.SceneDoc) *sceneformat.SceneDoc {
 }
 
 func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeLayout, company string) (*scenemodel.Built, error) {
+	defer loadLean()()
 	company = companyLook(company)
 	upper := plan.level > 0
 	embedded := files == assets
@@ -543,16 +548,10 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 	if err := capacity.expand(doc); err != nil {
 		return nil, err
 	}
-	var stageAssets *scenemodel.Assets
-	if embedded {
-		if office {
-			stageAssets = embeddedOfficeAssets()
-		} else {
-			stageAssets = embeddedCampusAssets()
-		}
-	} else {
-		stageAssets = scenemodel.NewAssets(files)
+	if embedded && !office {
+		files = streetFiles{assets}
 	}
+	stageAssets := loadAssets(files)
 	if !office {
 		if err := city.PrepareDayStreet(stageAssets, doc.Environment); err != nil {
 			return nil, err
@@ -578,6 +577,13 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 }
 
 func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) error {
+	if w.settled != nil {
+		w.settled()
+	}
+	w.settled = sync.OnceFunc(loadLean())
+	if cx != nil {
+		cx.Cleanup(w.settled)
+	}
 	w.scn = nil
 	if w.crowd != nil {
 		clear(w.crowd.rigs)
@@ -597,6 +603,10 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) 
 		}
 	}
 	w.renderer, err = scenemodel.NewRenderer(cx, dev, w.built, opts)
+	if err == nil {
+		// The graphics card has its own copy now. Picking needs the positions, which stay, and the screens that show reports are not part of these drawables.
+		w.built.DropUploadedData()
+	}
 	w.built.Drawables = all
 	if err != nil {
 		return err
@@ -1463,6 +1473,8 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 						samples.Set(w.sampleCount())
 						return
 					}
+					// The last scene went with its device.
+					w.renderer = nil
 					office := w.office
 					current := generation
 					install := func(scene *scenemodel.Built, err error) {
@@ -1488,15 +1500,11 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 						if current != generation {
 							return
 						}
-						if opening.GetUntracked() && !ready || activeAssets.Load() != nil {
-							// Decode and assemble a private CPU scene. Only the live view may upload it to its GPU device.
-							go func() {
-								scene, err := prepareLevel(office, pool, upper, look)
-								vcx.Post(func() { install(scene, err) })
-							}()
-							return
-						}
-						install(prepareLevel(office, pool, upper, look))
+						// Read and assemble a private CPU scene. Only the live view may upload it to its GPU device.
+						go func() {
+							scene, err := prepareLevel(office, pool, upper, look)
+							vcx.Post(func() { install(scene, err) })
+						}()
 					}
 				},
 				OnFrame: func(fr *gpu.Frame) {
@@ -1528,9 +1536,11 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 					if dev := loaded; dev != nil {
 						loaded = nil
 						// Loading leaves gigabytes behind, mostly copies of the textures that the GPU has once it finished this frame. Go would collect them only after the app allocated as much again.
+						settled := w.settled
 						go func() {
 							dev.WaitIdle()
-							debug.FreeOSMemory()
+							giveMemoryBack()
+							settled()
 						}()
 					}
 				},
