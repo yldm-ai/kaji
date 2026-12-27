@@ -159,7 +159,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 							botsSidebarSection(cx, app, v.OnDismiss),
 							core.Show{
 								When: isEmpty,
-								Then: func(cx *core.Scope) core.Node { return emptyList(cx, app) },
+								Then: func(cx *core.Scope) core.Node {
+									return core.Show{When: func() bool { return !app.Home.Starting() }, Then: func(cx *core.Scope) core.Node { return emptyList(cx, app) }}
+								},
 								Else: func(cx *core.Scope) core.Node {
 									return core.EachFunc(sections.Get, func(sec state.SidebarSection) string { return sec.Key }, sidebar.EqualSidebarSection,
 										func(cx *core.Scope, item func() state.SidebarSection, _ func() int) core.Node {

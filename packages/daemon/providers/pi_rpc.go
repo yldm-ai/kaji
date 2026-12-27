@@ -469,8 +469,17 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 					sink.OnNotice("info", p.spec.Label+": compacting context…")
 				}
 			case "compaction_end":
-				if errMsg, _ := raw["errorMessage"].(string); errMsg != "" && compact == nil {
+				if compact != nil {
+					continue
+				}
+				if errMsg, _ := raw["errorMessage"].(string); errMsg != "" {
 					sink.OnNotice("warning", p.spec.Label+": compaction failed: "+errMsg)
+				} else if result, ok := raw["result"].(map[string]any); ok { // one that was stopped has none
+					done := &protocol.CompactionDetail{}
+					if before, ok := finiteNumber(result["tokensBefore"]); ok && before > 0 {
+						done.BeforeTokens = int(before)
+					}
+					reportCompaction(sink, done)
 				}
 			case "agent_end":
 				if willRetry, _ := raw["willRetry"].(bool); willRetry {
@@ -550,7 +559,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		}
 	}
 	resMu.Lock()
-	tellPiRefusals(sink, req.Resume, result.Persistence, refused)
+	tellRefusals(sink, req.Resume, result.Persistence, refused)
 	resMu.Unlock()
 
 	var runErr error

@@ -19,7 +19,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/daemon/chatapp"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -219,7 +218,7 @@ func (s *Service) readUpload(workspaceID, dir, name string) (chatapp.Upload, err
 	if len(data) == 0 {
 		return chatapp.Upload{}, errors.New("the file is empty")
 	}
-	if text := string(data); s.deps.RedactOutput != nil && utf8.Valid(data) && s.deps.RedactOutput(workspaceID, text) != text {
+	if s.holdsSecret(workspaceID, data) {
 		return chatapp.Upload{}, errors.New("the file holds a saved secret")
 	}
 	return chatapp.Upload{Name: filepath.Base(name), Data: data}, nil

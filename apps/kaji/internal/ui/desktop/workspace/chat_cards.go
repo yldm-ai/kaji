@@ -342,13 +342,14 @@ func questionAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, remo
 			Padding:      core.Symmetric(3, 8),
 			CornerRadius: 999,
 			BorderWidth:  1,
+			MaxWidth:     core.Pct(100),
 		},
 		StyleFunc: func() core.Style {
 			return core.Style{Background: colors.Inset(), BorderColor: colors.Border()}
 		},
 		Children: []core.Node{
 			theme.Icon(icon, 11, colors.Muted),
-			core.Text{Content: att.Name, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(220)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
+			core.Text{Content: att.Name, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(220), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 			motion.IconButton{
 				Icon:      lucide.X,
 				Size:      16,

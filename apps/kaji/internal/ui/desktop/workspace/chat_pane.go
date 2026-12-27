@@ -108,7 +108,8 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 		return ag != nil && (ag.Status == protocol.SessionStatusRunning || ag.Status == protocol.SessionStatusInitializing)
 	}
 	composerFocused := core.NewSignal(cx, false)
-	editor := &core.Ref{}
+	editor, dock := &core.Ref{}, &core.Ref{}
+	reserve := reserveToastRoom(cx, app, state.ChatPaneMain, dock, room)
 	// The composer takes the keyboard back when the attention slot hands it over.
 	cx.Effect(func() {
 		if app.Shell.FocusComposer.Get() {
@@ -180,7 +181,11 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 		}
 	}
 	return core.View{
-		OnLayout: large.Dock,
+		Ref: dock,
+		OnLayout: func(b core.Bounds) {
+			large.Dock(b)
+			reserve()
+		},
 		Style: core.Style{
 			Padding:    insets,
 			FlexShrink: core.NoShrink,
@@ -240,23 +245,19 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 						OnStop:         app.StopActiveSession,
 						HasAttachments: func() bool { return len(app.PendingAttachments.Get()) > 0 || len(app.Chat.Uploads()) > 0 },
 						Attachments: func(cx *core.Scope) core.Node {
-							return core.View{
-								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Padding: core.Symmetric(4, 8)},
-								Children: []core.Node{
-									// Files of one name have one path in every workspace, so the key says whose draft the picture is in.
-									core.Each(app.PendingAttachments.Get, func(a protocol.SessionAttachment) string {
-										return app.Chat.ActiveDraftKey() + " " + state.AttachmentKey(a)
-									},
-										func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
-											cwd := ""
-											if ws := core.Untracked(cx, app.SelectedWorkspace); ws != nil {
-												cwd = ws.Cwd
-											}
-											return workspace.ComposerAttachmentChip(cx, app, cwd, item(), func() { app.MarkUpComposerPicture(item()) }, func() { app.RemovePendingAttachment(item()) })
-										}),
-									workspace.UploadChips(app, app.Chat.Uploads),
+							return workspace.ComposerAttachments(cx, "session-attachments", func() int { return len(app.PendingAttachments.Get()) + len(app.Chat.Uploads()) },
+								// Files of one name have one path in every workspace, so the key says whose draft the picture is in.
+								core.Each(app.PendingAttachments.Get, func(a protocol.SessionAttachment) string {
+									return app.Chat.ActiveDraftKey() + " " + state.AttachmentKey(a)
 								},
-							}
+									func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
+										cwd := ""
+										if ws := core.Untracked(cx, app.SelectedWorkspace); ws != nil {
+											cwd = ws.Cwd
+										}
+										return workspace.ComposerAttachmentChip(cx, app, cwd, item(), func() { app.MarkUpComposerPicture(item()) }, func() { app.RemovePendingAttachment(item()) })
+									}),
+								workspace.UploadChips(app, app.Chat.Uploads))
 						},
 						OnDropFiles: func(uris []string) {
 							for _, uri := range uris {

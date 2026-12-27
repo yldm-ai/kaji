@@ -198,6 +198,15 @@ export function createTimeline(toggle, showHost) {
 
   return {
     launch, panel,
+    select(key) {
+      selected = key;
+      cause = null;
+      hours = 24;
+      limit = 25;
+      draw();
+      launch.focus();
+      launch.scrollIntoView({ block: "nearest" });
+    },
     update(hosts, at, texts, expanded) {
       data = {hosts, at};
       t = texts;

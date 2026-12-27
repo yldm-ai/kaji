@@ -49,14 +49,14 @@ func TestPass8DrawBasicLabelBitExactParity(t *testing.T) {
 }
 
 func TestPass8NearestNeighborAndBackdropBitExactParity(t *testing.T) {
-	// 1. Verify scaleNN768x432To224x126 matches xdraw.NearestNeighbor.Scale bit-for-bit.
+	// 1. Verify scaleNN768x432ToMovieTile matches xdraw.NearestNeighbor.Scale bit-for-bit.
 	src := displayFrame(protocol.StudioKindGame, "engineering", nil, 12)
-	gotTile := image.NewRGBA(image.Rect(0, 0, 224, 126))
-	wantTile := image.NewRGBA(image.Rect(0, 0, 224, 126))
-	scaleNN768x432To224x126(gotTile, 0, 0, src)
+	gotTile := image.NewRGBA(image.Rect(0, 0, movieTileWidth, movieTileHeight))
+	wantTile := image.NewRGBA(image.Rect(0, 0, movieTileWidth, movieTileHeight))
+	scaleNN768x432ToMovieTile(gotTile, 0, 0, src)
 	xdraw.NearestNeighbor.Scale(wantTile, wantTile.Bounds(), src, src.Bounds(), draw.Src, nil)
 	if !bytes.Equal(gotTile.Pix, wantTile.Pix) {
-		t.Fatal("scaleNN768x432To224x126 mismatch vs xdraw.NearestNeighbor.Scale")
+		t.Fatal("scaleNN768x432ToMovieTile mismatch vs xdraw.NearestNeighbor.Scale")
 	}
 
 	// 2. Verify cached panorama backdrop matches direct render bit-for-bit across pan offsets.
@@ -69,7 +69,7 @@ func TestPass8NearestNeighborAndBackdropBitExactParity(t *testing.T) {
 			canvasDirect := image.NewRGBA(image.Rect(0, 0, 768, h))
 			sDirect := newSketch(canvasDirect, company)
 
-			for _, frame := range []int{0, 17, 60, 119} {
+			for _, frame := range []int{0, 17, 30, movieFrames - 1} {
 				pan := float64(frame) / movieFrames
 				sCached.backdrop(0, 0, 768, h, pan)
 				sDirect.backdrop(0, 0, 768, h, pan)
@@ -83,7 +83,7 @@ func TestPass8NearestNeighborAndBackdropBitExactParity(t *testing.T) {
 	// 3. Verify buildCompanyMarketingSheet matches frame-by-frame displayFrame + NearestNeighbor bit-for-bit.
 	for _, company := range []string{protocol.StudioKindSoftware, protocol.StudioKindAgency, protocol.StudioKindContent} {
 		got := buildCompanyMarketingSheet(company)
-		const width, height = 224, 126
+		const width, height = movieTileWidth, movieTileHeight
 		want := image.NewRGBA(image.Rect(0, 0, movieColumns*width, movieFrames/movieColumns*height))
 		for i := range movieFrames {
 			x, y := i%movieColumns*width, i/movieColumns*height
@@ -98,7 +98,7 @@ func TestPass8NearestNeighborAndBackdropBitExactParity(t *testing.T) {
 	// 4. Verify buildAudioSheet and buildMarketingSheet match frame-by-frame displayFrame bit-for-bit.
 	{
 		got := buildAudioSheet()
-		const width, height = 224, 126
+		const width, height = movieTileWidth, movieTileHeight
 		want := image.NewRGBA(image.Rect(0, 0, movieColumns*width, movieFrames/movieColumns*height))
 		for i := range movieFrames {
 			x, y := i%movieColumns*width, i/movieColumns*height
@@ -111,7 +111,7 @@ func TestPass8NearestNeighborAndBackdropBitExactParity(t *testing.T) {
 	}
 	{
 		got := buildMarketingSheet()
-		const width, height = 224, 126
+		const width, height = movieTileWidth, movieTileHeight
 		want := image.NewRGBA(image.Rect(0, 0, movieColumns*width, movieFrames/movieColumns*height))
 		for i := range movieFrames {
 			x, y := i%movieColumns*width, i/movieColumns*height

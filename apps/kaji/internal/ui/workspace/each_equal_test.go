@@ -18,7 +18,7 @@ func TestEqualChatEntryDetectsChanges(t *testing.T) {
 	base := chatview.Entry{
 		Kind: chatview.EntryRow,
 		Key:  "r:1",
-		Row: protocol.TimelineRow{
+		Row: &protocol.TimelineRow{
 			SessionID: "ag-1",
 			Sequence:  1,
 			Timestamp: now,
@@ -35,7 +35,12 @@ func TestEqualChatEntryDetectsChanges(t *testing.T) {
 			},
 		},
 	}
-	same := base
+	changed := func() chatview.Entry {
+		e, row := base, *base.Row
+		e.Row = &row
+		return e
+	}
+	same := changed()
 	same.Row.Timestamp = now.In(time.FixedZone("JST", 9*3600))
 	sameDetail := *base.Row.Item.Detail
 	sameExit := 0
@@ -45,13 +50,13 @@ func TestEqualChatEntryDetectsChanges(t *testing.T) {
 		t.Fatal("expected structurally equal chat entries to match")
 	}
 
-	diffText := base
+	diffText := changed()
 	diffText.Row.Item.Text = "changed"
 	if equalChatEntry(base, diffText) {
 		t.Fatal("expected Text change to be detected")
 	}
 
-	diffExit := base
+	diffExit := changed()
 	diffDetail := *base.Row.Item.Detail
 	diffDetail.ExitCode = &exitOne
 	diffExit.Row.Item.Detail = &diffDetail
@@ -82,7 +87,7 @@ func TestEachFuncChatEntryO1Invalidation(t *testing.T) {
 		entries[i] = chatview.Entry{
 			Kind: chatview.EntryRow,
 			Key:  fmt.Sprintf("r:%d", i+1),
-			Row: protocol.TimelineRow{
+			Row: &protocol.TimelineRow{
 				SessionID: "ag-1",
 				Sequence:  int64(i + 1),
 				Timestamp: now,
@@ -112,7 +117,9 @@ func TestEachFuncChatEntryO1Invalidation(t *testing.T) {
 
 	next := make([]chatview.Entry, len(entries))
 	copy(next, entries)
-	next[len(next)-1].Row.Item.Text = "streaming-chunk-1"
+	row := *next[len(next)-1].Row
+	row.Item.Text = "streaming-chunk-1"
+	next[len(next)-1].Row = &row
 	app.Post(func() { sig.Set(next) })
 	app.Settle()
 

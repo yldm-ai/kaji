@@ -1,11 +1,28 @@
 // Only fields intended for the read-only page enter the list or its search index.
-import { blockedBy, duration, room } from "./model.js";
+import { advice, blockedBy, duration, recovery, room } from "./model.js";
 
 const join = (...parts) => parts.filter(Boolean).join(" · ");
 const hostKey = h => h.serverId || h.hostId || "";
 const sessionKey = (h, id) => JSON.stringify([hostKey(h), id]);
 const label = (dict, key) => Object.hasOwn(dict, key) ? dict[key] : key;
 const finished = state => ["done", "closed", "archived"].includes(state);
+
+function currentLoad(h) {
+  return h.online && !["no_answer", "outdated"].includes(h.placement?.reason) ? h.placement?.load : null;
+}
+
+// Keep changing readings out of the inspector's comparison so a new sample
+// does not remove the copy button or selection underneath the reader.
+function hostReadings(load, t) {
+  const readings = [];
+  if (load) {
+    for (const [key, value, cap] of [["cpu", load.cpuPercent, load.caps?.maxCpuPercent], ["memory", load.memoryPercent, load.caps?.maxMemoryPercent]]) {
+      if (Number.isFinite(value)) readings.push({ label: t[key], value: Math.round(value) + "%", limit: cap > 0 ? t.limitLine(cap + "%") : "", over: value >= cap && cap > 0 });
+    }
+    if (Number.isFinite(load.load1)) readings.push({ label: t.load1, value: load.load1.toFixed(2), limit: load.cores > 0 ? t.cores + " " + load.cores : "" });
+  }
+  return readings;
+}
 
 function hostInfo(h, t) {
   const w = t.work, p = h.placement, load = p?.load;
@@ -20,11 +37,14 @@ function hostInfo(h, t) {
   }
   const pressure = h.online && h.load?.level, kind = h.load?.pressure?.kind;
   const short = ["warning", "severe"].includes(pressure);
+  const current = currentLoad(h);
+  const resource = short ? kind : p?.reason;
   return {
     key: hostKey(h), name: h.name, online: h.online,
     capacity, slots,
     warning: short ? w.pressure[pressure](w.resource[kind] || w.resource.other) : "",
-    action: short ? w.relief[kind] : "", error: h.error,
+    recovery: recovery(p?.reason, current, t),
+    action: h.online && ["cpu", "memory", "disk"].includes(resource) ? advice(resource, current, t, h.sessions?.some(s => s.state === "running")) : "", error: h.error,
   };
 }
 
@@ -117,6 +137,7 @@ export function controlModel(data, t, language) {
   const online = info.filter(h => h.online);
   return {
     hosts: info, sessions, tasks: registered, ledger,
+    readings: new Map(hosts.map(h => [hostKey(h), hostReadings(currentLoad(h), t)])),
     summary: {
       hosts: hosts.length, online: online.length,
       slots: online.reduce((n, h) => n + (h.slots || 0), 0),

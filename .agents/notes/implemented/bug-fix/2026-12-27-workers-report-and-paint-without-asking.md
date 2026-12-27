@@ -11,6 +11,7 @@ In the default mode Claude Code asks before every tool of an MCP server. Each `c
 - **Three tools of the daemon's own server need no answer from the user in any mode**: `report_progress`, `canvas_look` and `canvas_draw`. They show something in Kaji and reach no file, no command and no other session.
 - **The list is short and written out** (`toolsWithoutQuestion` in `session/own_tools.go`). A tool belongs on it only when the worst call of it is a wrong picture or a wrong sentence about the session itself.
 - **The name alone is not enough.** A user's own server may be called `kaji` and replaces the daemon's. The tools count as the daemon's only when the session's server of that name has the daemon's address.
+- **Antigravity's calls get the same name** (`mcp__<server>__<tool>`, `antigravityMCPRequest` in `providers/acp_transformers.go`). It titles them "MCP Tool report_progress", so its sessions stopped at their first report. The server and the tool are in the input, which the model writes, so they are read only from the tool `call_mcp_tool` and only for a server that the turn configured.
 - **Plugins are asked first**, so that one can still refuse.
 
 ## Alternatives considered
@@ -28,4 +29,4 @@ In the default mode Claude Code asks before every tool of an MCP server. Each `c
 
 ## Verification
 
-`TestReportsAndPaintingAskNobody` in `session` covers both modes, tools that are not on the list, and a server of the user with the same name.
+`TestReportsAndPaintingAskNobody` in `session` covers both modes, tools that are not on the list, and a server of the user with the same name. `TestACPPermissionRequestNamesTheShell` covers Antigravity's calls, with a command that claims to be one.

@@ -83,9 +83,9 @@ export function createReview(open, describe) {
     keyed(readings, parts, event.metrics, createReading, (part, m) =>
       part.update(reviewMetric(m, event.at, t), live && h.metrics.find(v => v.key === m.key), t));
     say(state, h ? p.current + " · " + h.stateLabel : p.gone);
-    const action = h?.attention && (h.action || h.placement?.action || h.rollout?.action);
+    const action = h?.attention && (h.action || (h.placement?.wrong && h.placement.action) || h.rollout?.action);
     advice.hidden = !action;
-    say(advice, action ? [h.problem, action].filter(Boolean).join(" ") : "");
+    say(advice, action ? [h.problem, h.placement?.recovery, action].filter(Boolean).join(" · ") : "");
     links.hidden = !h;
     work.hidden = !h?.serverId;
     if (h) work.href = hostLink("control", h.serverId);

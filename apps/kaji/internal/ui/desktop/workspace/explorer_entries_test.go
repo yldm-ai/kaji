@@ -3,6 +3,8 @@
 package workspace
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,5 +66,49 @@ func TestNewEntryKeepsToItsWorkspace(t *testing.T) {
 	s.afterAnswers(t)
 	if at := s.state.OpenFilePath.GetUntracked(); at != "a.go" {
 		t.Errorf("the other workspace turned to %s", at)
+	}
+}
+
+// TestDeleteAsksOnlyInItsWorkspace leaves the question about deleting a file of one workspace open and chooses another, which has a file of the same path.
+func TestDeleteAsksOnlyInItsWorkspace(t *testing.T) {
+	s, host := startTwoWorkspaces(t, explorerPage)
+	host.answer(protocol.MsgFileListReq, []protocol.FileEntry{{Name: "a.go", Path: "a.go"}})
+	s.state.WorkspaceFiles.Set([]protocol.FileEntry{{Name: "a.go", Path: "a.go"}})
+	s.WaitFor("id:explorer-menu-a.go", 3*time.Second)
+	s.Press("id:explorer-menu-a.go")
+	s.Press("text:Delete")
+	s.WaitFor("id:explorer-delete-confirm-run", 3*time.Second)
+	s.selectWorkspace("x")
+	s.Advance(time.Second)
+	if s.Exists("id:explorer-delete-confirm-run") {
+		s.Press("id:explorer-delete-confirm-run")
+		s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgFileDeleteReq) == 1 })
+		t.Fatal("the question about a file of the first workspace deletes the file of the second")
+	}
+}
+
+// TestFolderInPlaceOfAFile has a session replace a file by a folder of the same name.
+func TestFolderInPlaceOfAFile(t *testing.T) {
+	s, host := startLive(t, explorerPage)
+	list := func(entries ...protocol.FileEntry) {
+		host.answer(protocol.MsgFileListReq, func(req json.RawMessage) any {
+			if strings.Contains(string(req), `"path":"config"`) {
+				return []protocol.FileEntry{{Name: "a.yaml", Path: "config/a.yaml"}}
+			}
+			return entries
+		})
+		s.state.WorkspaceFiles.Set(entries)
+		s.afterAnswers(t)
+	}
+	list(protocol.FileEntry{Name: "config", Path: "config"})
+	s.WaitFor("id:explorer-file-config", 3*time.Second)
+	list(protocol.FileEntry{Name: "config", Path: "config", IsDir: true})
+	s.Press("id:explorer-file-config")
+	s.afterAnswers(t)
+	if at := s.state.OpenFilePath.GetUntracked(); at != "" {
+		t.Errorf("the folder %s is opened as a file", at)
+	}
+	if !s.Exists("id:explorer-file-a.yaml") {
+		t.Error("the folder does not open")
 	}
 }

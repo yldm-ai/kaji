@@ -31,6 +31,9 @@ type recordingHost struct {
 	held    map[string][]func(answer any)
 }
 
+// downloads is where a recordingHost writes down the files it is asked for, as requests of a type.
+const downloads = "download"
+
 func newRecordingHost(t *testing.T) *recordingHost {
 	t.Helper()
 	h := &recordingHost{calls: map[string][]json.RawMessage{}, answers: map[string]any{}, holding: map[string]bool{}, held: map[string][]func(any){}}
@@ -41,9 +44,23 @@ func newRecordingHost(t *testing.T) *recordingHost {
 		}
 		defer conn.CloseNow()
 		for {
-			_, data, err := conn.Read(r.Context())
+			kind, data, err := conn.Read(r.Context())
 			if err != nil {
 				return
+			}
+			if kind == websocket.MessageBinary {
+				// Its only file is empty.png: any other download is written down and refused.
+				if f, err := protocol.DecodeFileTransferFrame(data); err == nil && f.Opcode == protocol.FileOpBegin {
+					h.mu.Lock()
+					h.calls[downloads] = append(h.calls[downloads], json.RawMessage(f.Payload))
+					h.mu.Unlock()
+					answer := protocol.EncodeFileTransferFrame(protocol.FileOpError, f.StreamID, []byte("no such file"))
+					if strings.Contains(string(f.Payload), "empty.png") {
+						answer = protocol.EncodeFileTransferFrame(protocol.FileOpEnd, f.StreamID, nil)
+					}
+					_ = conn.Write(r.Context(), websocket.MessageBinary, answer)
+				}
+				continue
 			}
 			var env protocol.Envelope
 			if json.Unmarshal(data, &env) != nil {

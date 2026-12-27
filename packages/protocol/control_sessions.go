@@ -232,6 +232,14 @@ func (r *ControlSessionReport) Complete(now time.Time, progressAt *time.Time, ne
 	r.Summary = r.summarize(now)
 }
 
+// SetHostOffline corrects a complete report whose host was lost or came back since.
+func (r *ControlSessionReport) SetHostOffline(offline bool, now time.Time) {
+	if r.HostOffline != offline {
+		r.HostOffline = offline
+		r.Summary = r.summarize(now)
+	}
+}
+
 func (r *ControlSessionReport) reportedPhase() string {
 	if r.PhaseReported {
 		return r.Phase

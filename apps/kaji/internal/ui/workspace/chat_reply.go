@@ -105,12 +105,14 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 						FadeIn:          140 * time.Millisecond,
 						Selectable:      true,
 						OnTextSelection: selection.Set,
-						OnLinkPress:     func(e textview.LinkPressEvent) { reviewdata.OpenReplyLink(app, e.URL) },
-						LinkMenu:        ReplyLinkMenu(cx, app),
-						RenderImage:     func(cx *core.Scope, img textview.Image) core.Node { return reviewdata.ReplyImage(cx, app, img) },
-						OnImagePress:    func(img textview.Image) { reviewdata.OpenReplyImage(app, core.Untracked(cx, sessionID), img) },
-						Extensions:      []textview.Extension{reviewdata.RedactedExtension},
-						RenderCustom:    reviewdata.RedactedChip,
+						OnLinkPress:     func(e textview.LinkPressEvent) { reviewdata.OpenReplyLink(app, core.Untracked(cx, sessionID), e.URL) },
+						LinkMenu:        ReplyLinkMenu(cx, app, sessionID),
+						RenderImage: func(cx *core.Scope, img textview.Image) core.Node {
+							return reviewdata.ReplyImage(cx, app, sessionID(), img)
+						},
+						OnImagePress: func(img textview.Image) { reviewdata.OpenReplyImage(app, core.Untracked(cx, sessionID), img) },
+						Extensions:   []textview.Extension{reviewdata.RedactedExtension},
+						RenderCustom: reviewdata.RedactedChip,
 					}),
 					quoteSelectionButton(cx, selection, func(text string) {
 						app.AttachResponseQuote(core.Untracked(cx, sessionID), itemFn().Item.ID, text)
@@ -128,7 +130,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 							core.Each(fileLinks.Get, func(p string) string { return p },
 								func(cx *core.Scope, item func() string, _ func() int) core.Node {
 									path := item()
-									reference := func() chatview.Link { return chatview.FileReference(path, reviewdata.WorkspaceRoot(app)) }
+									reference := func() chatview.Link { return reviewdata.ReplyFile(app, sessionID(), path) }
 									return referenceMenu(cx, app, reference, core.View{
 										Desktop: app.DragOut(func() string { return reference().Path }),
 										Children: []core.Node{motion.Action{
@@ -137,7 +139,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 											Icon:    lucide.FileCode,
 											Variant: ui.ButtonOutline,
 											Size:    ui.SizeSmall,
-											OnPress: func() { app.OpenFileLink(path) },
+											OnPress: func() { app.OpenFileReference(core.Untracked(cx, reference)) },
 										}},
 									})
 								}),

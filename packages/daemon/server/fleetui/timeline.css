@@ -81,3 +81,57 @@
   .hourly { gap: 1px; margin-inline: 0; }
   .timeline-launch { padding: 9px 12px; font-size: 12px; gap: 6px; }
 }
+
+/* One summary row keeps the plots and the incident list above the host list. */
+.fleet-totals { display: flex; align-items: stretch; gap: 12px; }
+.fleet-totals .overview { flex: 1; min-width: 0; }
+.fleet-totals .timeline-launch { display: grid; grid-template-columns: auto 1fr auto; gap: 0 8px; min-width: 160px; }
+.fleet-totals .timeline-launch .hourly { width: 100%; grid-area: 2/1/3/-1; margin: 0; height: 14px; }
+.fleet-totals .hourly i { max-height: 14px; }
+.fleet-totals .timeline-launch span:last-of-type { display: none; }
+.fleet-totals .timeline-launch b { font-size: 16px; color: var(--text); }
+.fleet-totals .timeline-launch[aria-expanded=false] > svg:last-child { display: none; }
+@media (max-width: 1240px) {
+  .fleet-totals .stat { padding: 10px; }
+  .stat-title .ui-icon { width: 20px; height: 20px; padding: 0; background: none; }
+  .stats, .fleet-totals { gap: 8px; }
+  .stat-title { gap: 6px; font-size: 13px; }
+  .stat b { font-size: 22px; }
+}
+@media (max-width: 960px) {
+  .fleet-totals { display: grid; grid-template-columns: minmax(0,1fr); }
+  .fleet-totals .timeline-launch { display: flex; gap: 8px; padding-block: 6px; }
+  .fleet-totals .timeline-launch .hourly { flex: 1; width: auto; }
+}
+.one-host .stats { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.one-host .stat { background: none; border: none; gap: 10px; padding: 6px 8px; }
+.one-host .stat-title .ui-icon { width: 18px; height: 18px; padding: 0; background: none; }
+.one-host .stat b, .one-host .stat.online small { font-size: 16px; }
+.one-host .stat:hover { background: var(--soft); }
+.one-host .fleet-totals { align-items: center; }
+.one-host .timeline-launch { display: flex; padding: 6px 12px; }
+.one-host .timeline-launch .hourly { width: 92px; }
+.one-host .route:not([open]) { background: transparent; border-bottom: 1px solid var(--line); border-radius: 0; }
+.one-host .route summary { padding-left: 2px; }
+.one-host:has(.trends.single:not(.folded):not([hidden])) .expanded :is(.metrics-grid,.range) { display: none; }
+.one-host .expanded .details { margin-top: 14px; }
+.one-host .expanded .identity div { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.one-host .identity .state { margin: 0; }
+.one-host .expanded .placement { text-align: right; }
+.one-host .expanded .placement .why { margin: 0; }
+@media (max-width: 960px) {
+  .one-host .fleet-totals { display: contents; }
+  .one-host .timeline-launch[aria-expanded=false] { order: 1; }
+  .one-host :is(.grid,.route,.ui-toolbar,.ui-empty) { order: 2; }
+  .one-host .stats { justify-content: space-between; }
+  .one-host .expanded .placement { text-align: left; }
+}
+@media (max-width: 760px) {
+  .one-host .overview { display: none; }
+  .one-host .monitor { gap: 10px; }
+  .one-host .alerts { grid-row: auto; }
+  .one-host .alerts:has(.incident-row) { grid-row: 1; }
+  .one-host .alert-tools { padding-bottom: 2px; }
+  .one-host .alert-tools .jump { min-height: 28px; }
+  .one-host .incident-row:only-child .alert-actions { margin: 0 10px; }
+}

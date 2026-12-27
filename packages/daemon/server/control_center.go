@@ -1222,13 +1222,78 @@ func (c *controlCenter) details(ctx context.Context) map[string]*protocol.HostDe
 	return out
 }
 
+// askHosts asks the hosts for what every answer about them needs, and runs more, at the same time: a host that is connected but does not answer costs the longest of the waits and not their sum, which is more than a client waits.
+func (c *controlCenter) askHosts(ctx context.Context, more ...func()) (placement func(*controlHost) *protocol.PlacementHost) {
+	var wg sync.WaitGroup
+	wg.Go(func() { c.refreshTasks(ctx) })
+	wg.Go(func() { placement = c.placements(ctx) })
+	for _, f := range more {
+		wg.Go(f)
+	}
+	wg.Wait()
+	return placement
+}
+
+// lostHostsLocked takes the hosts for offline whose link has ended. An answer that waited for one goes on at that moment, before hostsChanged hears of it, which then sees to the rest.
+func (c *controlCenter) lostHostsLocked() {
+	for _, h := range c.hosts {
+		if h.cli != nil && !h.cli.Connected() {
+			h.cli, h.online, h.err = nil, false, "connection lost"
+		}
+	}
+}
+
+// ledgerHostsLocked makes the ledger tell of the same hosts as the rest of the answer. The ledger follows the links by itself, so a link that comes or goes meanwhile may have reached only one of the two.
+func (c *controlCenter) ledgerHostsLocked(l *protocol.ControlLedger) {
+	if l == nil {
+		return
+	}
+	known := make(map[string]protocol.TaskHost, len(l.Hosts))
+	for _, th := range l.Hosts {
+		known[th.HostID] = th
+	}
+	l.Hosts = make([]protocol.TaskHost, 0, len(c.hosts)+1)
+	for _, h := range c.hostsLocked() {
+		th := known[h.id]
+		if th.Online != h.online {
+			// What the ledger says is about the link before.
+			th.Error = h.err
+		}
+		th.HostID, th.ServerID, th.Name, th.Online = h.id, h.serverID, h.name, h.online
+		l.Hosts = append(l.Hosts, th)
+	}
+	for i := range l.Tasks {
+		r := &l.Tasks[i]
+		h := c.hostOfLocked(cmp.Or(r.ContinuedOn, r.ServerID))
+		r.HostOffline = h == nil || !h.online
+		if h != nil {
+			r.HostName = h.name
+		}
+	}
+}
+
+// status is the state without the task ledger and the details of the hosts, which the control page does not show.
 func (c *controlCenter) status(ctx context.Context) protocol.ControlStatus {
-	c.refreshTasks(ctx)
+	return c.readStatus(ctx, false)
+}
+
+func (c *controlCenter) readStatus(ctx context.Context, full bool) protocol.ControlStatus {
 	repos, hook := c.d.pulls.watcher.Repositories(), c.d.pulls.hook.status()
-	placement := c.placements(ctx)
+	var details map[string]*protocol.HostDetails
+	var ledger *protocol.ControlLedger
+	var more []func()
+	if full {
+		more = append(more, func() { details = c.details(ctx) })
+	}
+	placement := c.askHosts(ctx, more...)
+	if full {
+		ledger = c.d.tasks.summary(time.Now())
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	st := protocol.ControlStatus{Sequence: c.sender.Sequence(), Webhook: c.config().Webhook().URL != "", Tasks: c.taskListLocked(), NeedsInput: c.needsInputLocked(time.Now()), Repositories: repos, Rollout: c.rollouts.current(), GitHubHook: hook}
+	c.lostHostsLocked()
+	c.ledgerHostsLocked(ledger)
+	st := protocol.ControlStatus{Sequence: c.sender.Sequence(), Webhook: c.config().Webhook().URL != "", Tasks: c.taskListLocked(), NeedsInput: c.needsInputLocked(time.Now()), Repositories: repos, Rollout: c.rollouts.current(), GitHubHook: hook, TaskLedger: ledger}
 	if st.Webhook {
 		st.Delivery = new(c.sender.Delivery())
 	}
@@ -1237,7 +1302,7 @@ func (c *controlCenter) status(ctx context.Context) protocol.ControlStatus {
 		st.NextDigest = &next
 	}
 	for _, h := range c.hostsLocked() {
-		out := protocol.ControlHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Version: h.version, Error: h.err, Load: h.load, GC: h.gc}
+		out := protocol.ControlHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Version: h.version, Error: h.err, Load: h.load, GC: h.gc, Details: details[h.id]}
 		out.Sessions = slices.AppendSeq(make([]protocol.ControlSession, 0, len(h.sessions)), maps.Values(h.sessions))
 		slices.SortFunc(out.Sessions, func(a, b protocol.ControlSession) int { return cmp.Compare(a.ID, b.ID) })
 		out.Placement = placement(h)
@@ -1266,15 +1331,24 @@ func (c *controlCenter) needsInputLocked(now time.Time) []protocol.ControlNeedsI
 }
 
 func (c *controlCenter) digest(ctx context.Context) protocol.ControlDigest {
-	c.refreshTasks(ctx)
 	// The watcher takes its lock before c.mu.
 	pulls := c.d.pulls.watcher.Recent()
-	placement := c.placements(ctx)
-	details := c.details(ctx)
-	sessions, earlier := digestSessions(c.sessions(ctx, nil, protocol.ControlSessionsRequest{}).Sessions, time.Now())
+	var reports []protocol.ControlSessionReport
+	var details map[string]*protocol.HostDetails
+	placement := c.askHosts(ctx, func() { details = c.details(ctx) }, func() { reports = c.sessions(ctx, nil, protocol.ControlSessionsRequest{}).Sessions })
+	sessions, earlier := digestSessions(reports, time.Now())
 	ledger := c.d.tasks.summary(time.Now())
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.lostHostsLocked()
+	c.ledgerHostsLocked(ledger)
+	for i := range sessions {
+		// Its host may have gone, and its task have moved to another session, since it was asked.
+		r := &sessions[i]
+		h := c.hostOfLocked(r.ServerID)
+		r.SetHostOffline(h == nil || !h.online, time.Now())
+		r.TaskKey = c.taskOfLocked(r.ServerID, r.SessionID)
+	}
 	out := protocol.ControlDigest{Tasks: c.taskListLocked(), TaskLedger: ledger, NeedsInput: c.needsInputLocked(time.Now()), Sessions: sessions, FinishedEarlier: earlier, Rollout: c.rollouts.current()}
 	for _, h := range c.hostsLocked() {
 		sum := protocol.ControlDigestHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Version: h.version, Error: h.err, Load: h.load, Placement: placement(h), GC: h.gc, Details: details[h.id], Sessions: map[string]int{}}
@@ -1326,12 +1400,7 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 		var res protocol.ControlStatus
 		err := center()
 		if err == nil {
-			res = d.control.status(ctx)
-			res.TaskLedger = d.tasks.summary(time.Now())
-			details := d.control.details(ctx)
-			for i := range res.Hosts {
-				res.Hosts[i].Details = details[res.Hosts[i].HostID]
-			}
+			res = d.control.readStatus(ctx, true)
 		}
 		d.sendSessionReply(client, protocol.MsgControlStatusResp, sm.RequestID, res, err)
 	case protocol.MsgControlHostReq:
@@ -1340,11 +1409,8 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 		var req protocol.ControlSessionsRequest
 		var res protocol.ControlSessionsResponse
 		err := json.Unmarshal(sm.Data, &req)
-		if err == nil && !req.Local && d.passToControl(ctx, client, sm, protocol.MsgControlSessionsResp) {
-			return true
-		}
 		if err == nil {
-			res = d.control.sessions(ctx, client, req)
+			res, err = d.controlSessions(ctx, client, sm, req)
 		}
 		d.sendSessionReply(client, protocol.MsgControlSessionsResp, sm.RequestID, res, err)
 	case protocol.MsgControlTaskRegisterReq:

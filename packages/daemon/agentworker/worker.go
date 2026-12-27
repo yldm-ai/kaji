@@ -793,6 +793,9 @@ func (s *logSink) OnUsage(u protocol.SessionUsage) {
 func (s *logSink) OnUsageObserved(obs usage.Observation) {
 	s.add(entry{Kind: kindObserved, extra: &entryExtra{Observed: &obs}})
 }
+func (s *logSink) OnCompaction(d protocol.CompactionDetail) {
+	s.add(entry{Kind: kindCompaction, extra: &entryExtra{Compaction: &d}})
+}
 func (s *logSink) OnCommands(cmds []protocol.SlashCommand) {
 	s.add(entry{Kind: kindCommands, extra: &entryExtra{Commands: cmds}})
 }
