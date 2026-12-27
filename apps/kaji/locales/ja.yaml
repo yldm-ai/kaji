@@ -9238,6 +9238,8 @@ phWorkFailedAt:
   message: "{work} が失敗"
 phWorkUnpushed:
   message: "未プッシュ"
+phWorkUnmerged:
+  message: "未マージ"
 phWorkUncommitted:
   message: "未コミット"
 phWorkModel:

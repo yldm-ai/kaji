@@ -160,6 +160,14 @@ func BackgroundWorkAndSubagentTracks(t *testing.T) {
 	app.WaitFor("text:Listing top-level files before reading any of them.", 3*time.Second)
 	app.Settle()
 	app.Screenshot("after-subagent-transcript")
+	// A call shows its output over the transcript, which is still there after it.
+	app.Press("id:subagent-transcript-call")
+	app.WaitFor("id:tool-details-dialog >> text:/[0-9]+ entries/", 3*time.Second)
+	app.Settle()
+	app.Screenshot("after-subagent-call")
+	app.Press("id:tool-details-close")
+	app.WaitForGone("id:tool-details-dialog", 3*time.Second)
+	app.WaitFor("id:subagent-transcript", 3*time.Second)
 	app.Press("id:subagent-transcript-close")
 	app.WaitForGone("id:subagent-transcript-dialog", 3*time.Second)
 
