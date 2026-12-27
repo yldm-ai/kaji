@@ -3,7 +3,6 @@
 package providers
 
 import (
-	"bufio"
 	"bytes"
 	"cmp"
 	"context"
@@ -556,6 +555,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 			err = exitError(err)
 			_ = stdin.Close()
 			_ = cmd.Process.Kill()
+			end()
 			<-readDone
 			_ = cmd.Wait()
 			return result, piCompactError(err)
@@ -579,6 +579,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 			err = exitError(err)
 			_ = stdin.Close()
 			_ = cmd.Process.Kill()
+			end()
 			<-readDone
 			_ = cmd.Wait()
 			resMu.Lock()
@@ -764,11 +765,13 @@ func readPiSessionMeta(path string) (cwd string, title string) {
 		return "", ""
 	}
 	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 32*1024), 512*1024)
-	for lines := 0; lines < 20 && sc.Scan(); lines++ {
+	lines := 0
+	for line := range stdiorpc.NewLineReader(f).Lines() {
+		if lines++; lines > 20 {
+			break
+		}
 		var row map[string]any
-		if json.Unmarshal(sc.Bytes(), &row) != nil {
+		if json.Unmarshal(line, &row) != nil {
 			continue
 		}
 		if cwd == "" {
