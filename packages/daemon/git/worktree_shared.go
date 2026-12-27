@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -187,7 +188,7 @@ func parentInside(realWT, dir string) bool {
 
 // checkIgnored runs `git check-ignore` for one path: exit 0 means ignored, exit 1 not ignored, anything else is an error.
 func checkIgnored(ctx context.Context, cwd, rel string) (bool, error) {
-	cmd := exec.CommandContext(ctx, "git", "check-ignore", "-q", "--", rel)
+	cmd := gitbin.Command(ctx, "check-ignore", "-q", "--", rel)
 	cmd.Dir = cwd
 	err := cmd.Run()
 	if err == nil {

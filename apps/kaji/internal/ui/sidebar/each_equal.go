@@ -91,6 +91,7 @@ func equalCheckoutStatusPtr(a, b *protocol.CheckoutStatus) bool {
 	}
 	return a.Cwd == b.Cwd &&
 		a.IsGitRepo == b.IsGitRepo &&
+		a.GitMissing == b.GitMissing &&
 		a.Dir == b.Dir &&
 		a.Branch == b.Branch &&
 		a.BaseBranch == b.BaseBranch &&
