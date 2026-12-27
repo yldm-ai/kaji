@@ -5151,6 +5151,8 @@ browserProfileOf:
   message: "浏览器配置方案：{name}"
 browserProfileDefault:
   message: "默认"
+browserProfileThrough:
+  message: "经由 {name}"
 browserProfileNew:
   message: "新建配置方案"
 browserProfileRename:

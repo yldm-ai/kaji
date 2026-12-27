@@ -105,8 +105,10 @@ type BrowserState struct {
 	ended map[string]bool
 	// forwards maps a tab ID to what its web view reaches another computer's servers through.
 	forwards map[string][]shownForward
-	host     string // the computer of the last hostChanged
-	rest     pageRest
+	// proxies maps a computer to what the pages that load through it connect to.
+	proxies map[string]*browserForward
+	host    string // the computer of the last hostChanged
+	rest    pageRest
 	// editAddress puts the keyboard into the address over the pages; nil while none shows.
 	editAddress *func()
 	// given counts the files each tab's pages gave since the user was last asked.
@@ -151,6 +153,7 @@ func newBrowserState(s *AppState) *BrowserState {
 		waiters:    map[string][]chan error{},
 		ended:      map[string]bool{},
 		forwards:   map[string][]shownForward{},
+		proxies:    map[string]*browserForward{},
 		given:      map[string]int{},
 	}
 	if !b.KeepsDownloads() {
@@ -227,7 +230,7 @@ func (b *BrowserState) OpenTabIn(profile, workspaceID, rawURL string, activate, 
 		BySession:   bySession,
 		Profile:     profile,
 	}
-	t.SourceURL, t.HostID = b.source(t.ID, rawURL)
+	t.SourceURL, t.HostID = b.source(t.ID, profile, rawURL)
 	t.Loading = t.SourceURL != ""
 	if t.URL == "" {
 		t.URL = "about:blank"
@@ -285,7 +288,7 @@ func (b *BrowserState) ReopenTab() bool {
 	c := closed[i]
 	b.closed.Set(slices.Delete(slices.Clone(closed), i, i+1))
 	t := BrowserTab{ID: uuid.NewString(), WorkspaceID: ws, Seq: c.tab.Seq, URL: c.tab.URL, Title: c.tab.Title, BySession: c.tab.BySession, Profile: c.tab.Profile, ViewportW: c.tab.ViewportW, ViewportH: c.tab.ViewportH}
-	t.SourceURL, t.HostID = b.source(t.ID, t.URL)
+	t.SourceURL, t.HostID = b.source(t.ID, t.Profile, t.URL)
 	t.Loading = t.SourceURL != ""
 	b.Tabs.Update(func(list []BrowserTab) []BrowserTab {
 		return slices.Insert(slices.Clone(list), min(c.at, len(list)), t)

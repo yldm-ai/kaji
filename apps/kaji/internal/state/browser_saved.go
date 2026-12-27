@@ -77,7 +77,7 @@ func (b *BrowserState) restoreTabs() {
 	profiles := b.profiles.GetUntracked()
 	tabs, shown, now := make([]BrowserTab, 0, len(saved)), map[string]string{}, b.app.Scope.Now()
 	for _, t := range saved {
-		if t.Profile != "" && !slices.ContainsFunc(profiles, func(p BrowserProfile) bool { return p.ID == t.Profile && !p.Leaving }) {
+		if OwnProfile(t.Profile) && !slices.ContainsFunc(profiles, func(p BrowserProfile) bool { return p.ID == t.Profile && !p.Leaving }) {
 			continue
 		}
 		b.seq++

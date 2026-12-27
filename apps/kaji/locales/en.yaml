@@ -5266,6 +5266,9 @@ browserProfileOf:
 browserProfileDefault:
   message: "Default"
   description: "Name of the browser profile every page uses unless another is chosen."
+browserProfileThrough:
+  message: "Through {name}"
+  description: "A browser profile whose pages load through the computer {name}, from its network."
 browserProfileNew:
   message: "New profile"
 browserProfileRename:
