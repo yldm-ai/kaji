@@ -1,11 +1,10 @@
 package studio
 
 import (
+	"github.com/yldm-ai/kaji-assets/runtime/motion"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/yldm-ai/kaji-assets/runtime/motion"
 )
 
 func TestLiveRevision(t *testing.T) {
