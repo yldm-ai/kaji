@@ -432,6 +432,8 @@ turnRetrySeconds:
   message: "モデルに接続できませんでした。{seconds} 秒後に再試行します（{attempt}/{limit} 回目）"
 turnRetryMinutes:
   message: "モデルに接続できませんでした。{minutes} 分後に再試行します（{attempt}/{limit} 回目）"
+turnRetryOver:
+  message: "モデルに接続できませんでした（再試行 {attempt} / {limit}）"
 turnLimitTimeNotice:
   message: "ターンの時間上限：残り {left} 分（上限 {limit} 分）"
 turnLimitCostNotice:
@@ -1470,6 +1472,26 @@ questionSubmit:
   message: 回答を送信
 questionOtherPlaceholder:
   message: カスタム回答（任意）…
+questionDecline:
+  message: 回答しない
+questionLater:
+  message: あとで
+questionTakeUp:
+  message: 回答する
+askedApproved:
+  message: プランを承認しました
+askedRevised:
+  message: プランを差し戻しました
+askedDeclined:
+  message: 回答しませんでした
+askedUnanswered:
+  message: 回答する前にターンが終わりました
+askedSecret:
+  message: 回答済み（内容は保存しません）
+askedNone:
+  message: どの選択肢も選びませんでした
+phoneDeclined:
+  message: 回答しませんでした
 questionAttach:
   message: "ファイルを添付"
 questionRemoveAttachment:
@@ -1516,6 +1538,12 @@ rewindFilesNoCheckpoint:
   message: "ファイルは戻せません: このメッセージのチェックポイントがありません"
 rewindFilesInsideTurn:
   message: "ファイルは戻せません: 実行中のターンに送られたメッセージです"
+rewindFilesUnknown:
+  message: "ファイルがどうなるか確認できませんでした"
+rewindEarlier:
+  message: "前のメッセージ"
+rewindLater:
+  message: "次のメッセージ"
 rewindDoneConversation:
   message: "会話を巻き戻しました"
 rewindDoneFiles:
@@ -1872,8 +1900,12 @@ chatFilesAttached:
   message: "{count, plural, other {# 件のファイルを添付しました}}"
 chatDropFilesHint:
   message: 画像やソースファイルがアクティブなセッションに添付されます
-studioLaunchFailed:
-  message: "Kaji Studio を開けません。インストールされているか確認してください。"
+studioAppOffer:
+  message: "3D の世界は、独立したアプリ Kaji Studio になりました。"
+studioAppPage:
+  message: "ダウンロードページ"
+studioPageFailed:
+  message: "{address} を開けませんでした。"
 navStudio:
   message: "CEO スタジオ"
 studioEndShift:
@@ -5321,6 +5353,10 @@ composerSendAndNew:
   message: 送信して新しいセッションを開始
 composerSendSteer:
   message: 実行中のターンに指示
+composerSendNext:
+  message: "このターンの直後に実行"
+composerSteerWaits:
+  message: "このエージェントはターンの途中でメッセージを受け取れないため、直後に実行します"
 sessionSteered:
   message: "メッセージを送信しました"
 composerSteerQueued:

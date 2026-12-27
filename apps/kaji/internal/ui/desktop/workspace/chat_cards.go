@@ -16,18 +16,65 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// questionCard is the attention slot's card of a pending question: Paseo's PlanApprovalCard (ExitPlanMode) for a plan, its QuestionFormCard (AskUserQuestion) otherwise. focused says whether the slot has the keyboard focus, which shows the keys of its actions.
-func questionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focused func() bool) core.Node {
+// questionCard is the attention slot's card of a pending question: Paseo's PlanApprovalCard (ExitPlanMode) for a plan, its QuestionFormCard (AskUserQuestion) otherwise. focused says whether the slot has the keyboard focus, which shows the keys of its actions, and later whether the card can be put aside, which only the slot has a place for.
+func questionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focused func() bool, later bool) core.Node {
 	q := c.DraftQuestion()
 	if q.Kind == state.QuestionKindPlan {
-		return planApprovalCard(cx, app, c, focused)
+		return planApprovalCard(cx, app, c, focused, later)
 	}
-	return questionFormCard(cx, app, c, focused)
+	return questionFormCard(cx, app, c, focused, later)
 }
 
-func planApprovalCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focused func() bool) core.Node {
+// questionAsideLine is a question the user put aside: what it asks in one line, and the way back to it.
+func questionAsideLine(cx *core.Scope, app *state.AppState, c state.SlotCard) core.Node {
 	q := c.DraftQuestion()
 	colors := ui.ColorsOf(cx)
+	asks := q.Title
+	if len(q.Questions) > 0 {
+		asks = q.Questions[0].Question
+	}
+	line := theme.Text(strings.Join(strings.Fields(asks), " "), 13, ui.Medium, colors.Text)
+	line.MaxLines = 1
+	line.Style.FlexGrow, line.Style.FlexShrink = 1, core.Shrink(1)
+	return core.View{
+		TestID: "question-aside",
+		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+		Children: []core.Node{
+			theme.Icon(lucide.Clock, 14, colors.Muted),
+			line,
+			motion.Action{
+				TestID:   "question-take-up",
+				TextFunc: func() string { return locales.QuestionTakeUp(cx) },
+				Variant:  ui.ButtonOutline,
+				Size:     ui.SizeSmall,
+				OnPress:  func() { app.Slot.PutAside(c.Key, false) },
+			},
+		},
+	}
+}
+
+// questionLater is the button that puts question card c aside and goes on in the composer.
+func questionLater(cx *core.Scope, app *state.AppState, c state.SlotCard) core.Node {
+	return core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1}, Children: []core.Node{motion.Action{
+		TestID:   "question-later",
+		TextFunc: func() string { return locales.QuestionLater(cx) },
+		Icon:     lucide.Clock,
+		Variant:  ui.ButtonGhost,
+		Size:     ui.SizeSmall,
+		OnPress: func() {
+			app.Slot.PutAside(c.Key, true)
+			app.Shell.FocusComposer.Set(true)
+		},
+	}}}
+}
+
+func planApprovalCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focused func() bool, later bool) core.Node {
+	q := c.DraftQuestion()
+	colors := ui.ColorsOf(cx)
+	aside := core.Node(core.Group{})
+	if later {
+		aside = questionLater(cx, app, c)
+	}
 	return core.View{
 		TestID: "plan-approval-card",
 		Style:  core.Style{Gap: 8},
@@ -63,6 +110,7 @@ func planApprovalCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 			core.View{
 				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
 				Children: []core.Node{
+					aside,
 					slotKeyed(cx, app, focused, "attention.deny", motion.Action{
 						TestID:   "plan-revise-btn",
 						TextFunc: func() string { return locales.PlanReviseBtn(cx) },
@@ -85,9 +133,13 @@ func planApprovalCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 }
 
 // questionFormCard is Paseo's QuestionFormCard with t3code's answering aids: while the attention slot has the keyboard focus the digits pick the options of the active question, a single choice moving on to the next question and sending the answer on the last one, and each question keeps its own attachment draft, filled by picking or pasting files. The answer lives in the app state (AppState.QuestionAnswerOf), so the slot's keys and the card build the same one.
-func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focused func() bool) core.Node {
+func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focused func() bool, later bool) core.Node {
 	q := c.DraftQuestion()
 	colors := ui.ColorsOf(cx)
+	aside := core.Node(core.Group{})
+	if later {
+		aside = questionLater(cx, app, c)
+	}
 	answer := func() state.QuestionAnswer { return app.QuestionAnswerOf(q) }
 	activeKey := func() string {
 		if i := core.Untracked(cx, answer).Active; i < len(q.Questions) {
@@ -96,6 +148,23 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 		return ""
 	}
 
+	// A long form scrolls, so its buttons stay in reach, and follows the question the digits go to.
+	scroll, content, rows := &core.Ref{}, &core.Ref{}, make([]*core.Ref, len(q.Questions))
+	for i := range rows {
+		rows[i] = &core.Ref{}
+	}
+	core.Watch(cx, func() int { return answer().Active }, func(active int) {
+		if active >= len(rows) {
+			return
+		}
+		rows[active].Measure(func(_, row core.Bounds, ok bool) {
+			view, shown := scroll.Bounds()
+			all, placed := content.Bounds()
+			if ok && shown && placed && (row.Origin.Y < view.Origin.Y || row.Origin.Y+row.Size.Height > view.Origin.Y+view.Size.Height) {
+				scroll.ScrollTo(core.Point{Y: row.Origin.Y - all.Origin.Y}, true)
+			}
+		})
+	})
 	qNodes := make([]core.Node, 0, len(q.Questions))
 	for qIndex, qi := range q.Questions {
 		item := qi
@@ -122,7 +191,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 			optNodes = append(optNodes, motion.Button{
 				TestID:  "question-opt-" + strings.ToLower(strings.ReplaceAll(o.Label, " ", "-")),
 				Label:   o.Label,
-				OnPress: func(core.PressEvent) { app.PickQuestionOption(q, qIndex, o.Label) },
+				OnPress: func(core.PressEvent) { app.ToggleQuestionOption(q, qIndex, o.Label) },
 				Style: core.Style{
 					Padding:      core.Symmetric(8, 10),
 					CornerRadius: 8,
@@ -158,6 +227,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 		}
 		attachments := func() []protocol.SessionAttachment { return app.QuestionAttachments(q.ID, key) }
 		qNodes = append(qNodes, core.View{
+			Ref:   rows[qIndex],
 			Style: core.Style{Gap: 6},
 			Children: []core.Node{
 				core.View{
@@ -219,7 +289,9 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 					theme.Text(reviewdata.NonEmpty(q.Title, locales.QuestionSubmit(cx)), 13.5, ui.Semibold, colors.Text),
 				},
 			},
-			core.View{Style: core.Style{Gap: 10}, Children: qNodes},
+			core.Scroll{TestID: "question-form-questions", Ref: scroll, Style: core.Style{MaxHeight: core.Pt(320), MinHeight: core.Pt(0)}, Children: []core.Node{
+				core.View{Ref: content, Style: core.Style{Gap: 10}, Children: qNodes},
+			}},
 			motion.Input{
 				TestID:          "question-other-input",
 				Value:           func() string { return answer().Notes },
@@ -229,14 +301,23 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 				LabelFunc:       func() string { return locales.QuestionOtherPlaceholder(cx) },
 			},
 			core.View{
-				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
+				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
 				Children: []core.Node{
+					aside,
+					slotKeyed(cx, app, focused, "attention.deny", motion.Action{
+						TestID:   "question-decline-btn",
+						TextFunc: func() string { return locales.QuestionDecline(cx) },
+						Variant:  ui.ButtonOutline,
+						Size:     ui.SizeSmall,
+						OnPress:  func() { app.DenyCard(c) },
+					}),
 					slotKeyed(cx, app, focused, "attention.approve", motion.Action{
 						TestID:   "question-submit-btn",
 						TextFunc: func() string { return locales.QuestionSubmit(cx) },
 						Icon:     lucide.Send,
 						Variant:  ui.ButtonPrimary,
 						Size:     ui.SizeSmall,
+						Disabled: func() bool { return !app.QuestionAnswered(q) },
 						OnPress:  func() { app.ApproveCard(c, false) },
 					}),
 				},

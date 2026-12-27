@@ -449,6 +449,9 @@ turnRetrySeconds:
 turnRetryMinutes:
   message: "The model could not be reached. Trying again in {minutes} min ({attempt} of {limit})"
   description: The same notice as turnRetrySeconds for a wait of a minute or more.
+turnRetryOver:
+  message: "The model could not be reached (retry {attempt} of {limit})"
+  description: The same notice as turnRetrySeconds once the wait is over.
 turnLimitTimeNotice:
   message: "Turn time limit: {left} of {limit} minutes left"
   description: Timeline warning when a turn used most of its wall-time limit.
@@ -1507,6 +1510,26 @@ questionSubmit:
   message: Submit Answer
 questionOtherPlaceholder:
   message: Custom answer (optional)…
+questionDecline:
+  message: Decline
+questionLater:
+  message: Later
+questionTakeUp:
+  message: Answer
+askedApproved:
+  message: Plan approved
+askedRevised:
+  message: Plan sent back
+askedDeclined:
+  message: Declined to answer
+askedUnanswered:
+  message: Not answered before the turn ended
+askedSecret:
+  message: Answered, not kept here
+askedNone:
+  message: None of the options
+phoneDeclined:
+  message: Declined
 questionAttach:
   message: "Attach files"
 questionRemoveAttachment:
@@ -1553,6 +1576,12 @@ rewindFilesNoCheckpoint:
   message: "The files stay: there is no checkpoint for this message"
 rewindFilesInsideTurn:
   message: "The files stay: this message was sent into a running turn"
+rewindFilesUnknown:
+  message: "Kaji could not find out what would happen to the files"
+rewindEarlier:
+  message: "Earlier message"
+rewindLater:
+  message: "Later message"
 rewindDoneConversation:
   message: "Rewound the conversation"
 rewindDoneFiles:
@@ -1910,8 +1939,12 @@ chatFilesAttached:
   message: "{count, plural, one {Attached # file} other {Attached # files}}"
 chatDropFilesHint:
   message: Images and source files will be uploaded to the active session
-studioLaunchFailed:
-  message: "Could not open Kaji Studio. Make sure it is installed."
+studioAppOffer:
+  message: "The 3D world is an app of its own now, Kaji Studio."
+studioAppPage:
+  message: "Download page"
+studioPageFailed:
+  message: "Could not open {address}."
 navStudio:
   message: "CEO Studio"
 studioEndShift:
@@ -5436,6 +5469,11 @@ composerSendAndNew:
   message: Send and start new session
 composerSendSteer:
   message: Steer running turn
+composerSendNext:
+  message: "Run right after this turn"
+  description: "Send menu and phone, in place of steering, for an agent that takes no message into a running turn: the message goes before the others that wait."
+composerSteerWaits:
+  message: "This agent takes no messages during a turn, so yours runs right after it"
 sessionSteered:
   message: "Message sent"
 composerSteerQueued:
