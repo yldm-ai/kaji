@@ -69,6 +69,9 @@ func (s *AppState) EditorReaches(ed ExternalEditor) bool {
 
 // PreferredEditor is the editor a workspace was last opened in, or the first installed one, among those that reach the active host's folders (tracked).
 func (s *AppState) PreferredEditor() (ExternalEditor, bool) {
+	if len(s.ExternalEditors) == 0 {
+		return ExternalEditor{}, false
+	}
 	last := s.Shell.LastEditor.Get()
 	var first ExternalEditor
 	for _, ed := range s.ExternalEditors {
