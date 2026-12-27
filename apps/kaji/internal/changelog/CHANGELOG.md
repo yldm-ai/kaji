@@ -151,6 +151,8 @@
 - Going back to a message keeps the files as they were before: Undo files in the message that follows, or `kaji session rewind <id> --undo` later, brings back what you or another session had changed since.
 - Undo keeps working in the message box after Kaji itself changed its text.
 - Find in a conversation goes back through all of it until something matches, instead of only through what is loaded.
+- A `/steer` command or a saved prompt that could not be sent comes back with everything you had written.
+- A conversation opened while the computer was too busy to answer shows new messages as they come, instead of standing still until you open another one.
 
 ### Workspaces and projects
 
@@ -221,6 +223,7 @@
 - Undo after deleting a file takes back exactly that deletion, also when another one came after it, and brings back what you had typed and not saved.
 - The header switches Changes and Git to the repository of a further folder of the workspace, and back.
 - All folders of the file tree and all projects of the sidebar can be collapsed at once, and the menu of a file also copies its absolute path.
+- Pressing a file twice no longer loses what you typed between the two answers of a slow computer.
 
 ### Terminal
 

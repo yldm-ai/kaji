@@ -2438,7 +2438,8 @@ func (s *AppState) handleSlashCommand(text string) bool {
 		s.DiagnosticsOpen.Set(true)
 		return true
 	case "/steer":
-		if rawArgs != "" {
+		// Without a session there is nothing to steer, and the text goes on as a message like any other.
+		if rawArgs != "" && s.SelectedSessionID.GetUntracked() != "" {
 			s.SteerActiveSession(rawArgs)
 			return true
 		}
@@ -2515,7 +2516,7 @@ func (s *AppState) SendRawPrompt(text string) {
 	s.dispatchPrompt(text, attachments, false, sendForeground)
 }
 
-// SteerActiveSession sends a live mid-turn steering instruction (e.g. Codex turn/steer).
+// SteerActiveSession sends a live mid-turn steering instruction (e.g. Codex turn/steer). One that fails goes back into the session's composer as a /steer command, ready to send again.
 func (s *AppState) SteerActiveSession(text string) {
 	cl := s.Client()
 	agID := s.SelectedSessionID.GetUntracked()
@@ -2524,12 +2525,16 @@ func (s *AppState) SteerActiveSession(text string) {
 		return
 	}
 	waits := core.Untracked(s.Scope, func() bool { return s.SelectedSessionRunning() && !s.SelectedSessionSteers() })
+	draft := s.Chat.SessionDraftKey(agID)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		ag, err := cl.SteerSession(ctx, protocol.SteerSessionRequest{SessionID: agID, Text: text})
 		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			s.Scope.Post(func() {
+				s.NotifyError(err.Error())
+				s.Chat.RestoreDraft(draft, "/steer "+text, nil)
+			})
 			return
 		}
 		s.Scope.Post(func() {
@@ -3111,15 +3116,20 @@ func (s *AppState) OpenFile(relPath string) {
 	}()
 }
 
-// showOpenFileTab puts tab into the editor, replacing an open tab of the same file, and makes it the active one; it reports whether the tab is new.
+// showOpenFileTab puts tab into the editor, replacing an open tab of the same file unless that has unsaved edits, and makes it the active one; it reports whether the tab is new.
 func (s *AppState) showOpenFileTab(tab OpenFileTab) bool {
 	tabs := append([]OpenFileTab(nil), s.OpenFiles.GetUntracked()...)
 	found := false
 	for i := range tabs {
 		if tabs[i].Path == tab.Path {
+			found = true
+			if tabs[i].Dirty() {
+				// Pressed twice, the file is read twice, and the second answer must not take what was typed since the first.
+				tab = tabs[i]
+				break
+			}
 			tab.SubscriptionID = tabs[i].SubscriptionID
 			tabs[i] = tab
-			found = true
 			break
 		}
 	}
