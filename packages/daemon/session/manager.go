@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/heldfolder"
 	"github.com/yldm-ai/kaji/packages/daemon/profiles"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/secrets"
@@ -1041,7 +1042,18 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 	return snap, nil
 }
 
+// folderPatience is how long a turn waits for its folder to open before it ends and says so.
+var folderPatience = 15 * time.Second
+
 func (m *Manager) executeTurn(ctx context.Context, la *liveSession, turnID string, in turnInput) {
+	la.mu.Lock()
+	cwd := la.snap.Cwd
+	la.mu.Unlock()
+	// The hooks and the agent would wait in a folder that does not open, without a word to anybody.
+	if err := heldfolder.Check(ctx, cwd, folderPatience); err != nil {
+		m.finishTurn(la, turnID, nil, err)
+		return
+	}
 	hooks := m.lifecycleHooks()
 	prompt, ok := m.hookTurnPrompt(ctx, la, turnID, in, hooks)
 	if !ok {
