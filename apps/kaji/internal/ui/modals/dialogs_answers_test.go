@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -74,6 +75,9 @@ func startRefusing(t *testing.T, idiom core.Idiom, kind string, dialog func(*cor
 	app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		cx.SetTheme(theme.CampusTheme(""))
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws", SkipFirstRun: true})
+		if idiom == core.IdiomPhone {
+			sheetViews.Provide(cx, sheetui.New())
+		}
 		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{dialog(cx, st)}}
 	}, nsgotest.Size(1100, 860), nsgotest.Environment(core.Environment{Idiom: idiom, Locale: "en"}))
 	app.WaitUntil(10*time.Second, func() bool { return st.ConnStatus.GetUntracked() == "connected" })
