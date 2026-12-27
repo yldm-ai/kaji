@@ -62,6 +62,12 @@ sidebarToggle:
   message: 切换侧边栏
 explorerToggle:
   message: 切换资源管理器
+gitMissingHere:
+  message: "这台电脑没有安装 Git。"
+gitMissingOn:
+  message: "{computer} 没有安装 Git。"
+gitInstall:
+  message: "安装 Git"
 hostLocal:
   message: 本机
 hostConnected:

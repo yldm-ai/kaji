@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -191,6 +192,9 @@ func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOpti
 	layout, headID, ok := s.repoLayoutWithHeadID(ctx, cwd)
 	if !ok {
 		resp.Problem = cwd + " is not a git repository"
+		if gitbin.Missing() {
+			resp.Problem = gitbin.ErrMissing.Error()
+		}
 		return resp, nil
 	}
 	topLevel := layout.topLevel

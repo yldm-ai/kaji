@@ -70,6 +70,12 @@ sidebarToggle:
   message: Toggle sidebar
 explorerToggle:
   message: Toggle explorer
+gitMissingHere:
+  message: "Git is not installed on this computer."
+gitMissingOn:
+  message: "Git is not installed on {computer}."
+gitInstall:
+  message: "Install Git"
 hostLocal:
   message: Local
 hostConnected:

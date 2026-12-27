@@ -7,8 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
+
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 )
 
 var ErrEmptyTask = errors.New("task produced no changes")
@@ -20,7 +21,7 @@ func ApplyTask(ctx context.Context, cwd, base, result string) error {
 		return err
 	}
 	defer os.Remove(patch.Name())
-	cmd := exec.CommandContext(ctx, "git", "diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", base, result, "--")
+	cmd := gitbin.Command(ctx, "diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", base, result, "--")
 	cmd.Dir, cmd.Env, cmd.Stdout = cwd, gitEnv(), patch
 	err = cmd.Run()
 	closeErr := patch.Close()

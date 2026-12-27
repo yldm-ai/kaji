@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/sync/singleflight"
 )
@@ -87,7 +88,7 @@ var (
 
 // execGit runs git once. The end of ctx asks git and what it started to stop, so git removes its locks, and kills what is still there after gitGrace.
 func execGit(ctx context.Context, cwd string, env []string, args ...string) (string, *gitCmdError) {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := gitbin.Command(ctx, args...)
 	cmd.Dir = cwd
 	cmd.Env = env
 	var stdout, stderr bytes.Buffer
@@ -339,6 +340,7 @@ func (s *Service) localStatus(ctx context.Context, cwd string, baseBranch string
 	}
 	layout, ok := s.repoLayout(ctx, cwd)
 	if !ok {
+		st.GitMissing = gitbin.Missing()
 		return st, ctx.Err()
 	}
 	if ctx.Err() != nil {

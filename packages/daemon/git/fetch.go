@@ -6,10 +6,10 @@ import (
 	"bytes"
 	"context"
 	"os"
-	"os/exec"
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -102,7 +102,7 @@ func (s *Service) fetchUnattended(ctx context.Context, cwd, remote, refspec stri
 }
 
 func fetchOnce(ctx context.Context, cwd string, env, args []string) error {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := gitbin.Command(ctx, args...)
 	cmd.Dir = cwd
 	cmd.Env = env
 	var stderr bytes.Buffer

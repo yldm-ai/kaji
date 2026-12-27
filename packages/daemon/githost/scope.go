@@ -9,13 +9,13 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 )
 
 // scope is where one workspace's commands and files may be: its repository's worktrees and git directories.
@@ -52,7 +52,7 @@ func openScope(ctx context.Context, cwd string) (*scope, error) {
 	gitCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	git := func(args ...string) (string, error) {
-		cmd := exec.CommandContext(gitCtx, "git", args...)
+		cmd := gitbin.Command(gitCtx, args...)
 		cmd.Dir, cmd.Env = dir, environ()
 		out, err := cmd.Output()
 		return string(out), err

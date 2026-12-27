@@ -11,11 +11,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -81,7 +81,7 @@ func streamGit(ctx context.Context, cwd string, w io.Writer, args ...string) err
 		ctx, cancel = context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
 	}
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := gitbin.Command(ctx, args...)
 	cmd.Dir = cwd
 	cmd.Env = gitEnv()
 	var stderr bytes.Buffer

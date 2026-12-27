@@ -11,13 +11,13 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -137,7 +137,7 @@ func (s *Service) atRiskLocalFiles(ctx context.Context, worktreeDir, mainCheckou
 func listIgnoredPaths(ctx context.Context, worktreeDir string, maxPaths int) ([]string, bool) {
 	lctx, stop := context.WithCancel(ctx)
 	defer stop()
-	cmd := exec.CommandContext(lctx, "git", "--no-optional-locks", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--no-empty-directory")
+	cmd := gitbin.Command(lctx, "--no-optional-locks", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--no-empty-directory")
 	cmd.Dir = worktreeDir
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

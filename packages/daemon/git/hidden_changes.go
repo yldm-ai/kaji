@@ -6,9 +6,10 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 )
 
 // HiddenChanges lists the tracked files of worktreeDir that differ from what git has although git status does not say so, because the user told git to skip them (`git update-index --skip-worktree` or `--assume-unchanged`), as people do with their own version of a settings file. git removes them with a worktree without a word. A file left out of a sparse checkout is not there, so it does not count.
@@ -73,7 +74,7 @@ func (s *Service) LosesChanges(ctx context.Context, worktreeDir, mainCheckout st
 func runGitStdin(ctx context.Context, cwd, stdin string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := gitbin.Command(ctx, args...)
 	cmd.Dir, cmd.Env, cmd.Stdin = cwd, gitEnv(), strings.NewReader(stdin)
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

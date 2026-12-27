@@ -257,7 +257,7 @@ func FirstTask(cx *core.Scope, app *state.AppState, busy func() bool, runDemo, f
 						PlaceholderFunc: func() string { return locales.HomeDispatchPlaceholder(cx) }},
 					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 6}, Children: []core.Node{
 						homeConfigMenu(cx, app),
-						core.Show{When: func() bool { p := h.Project(); return p != nil && p.IsGitRepo }, Then: func(cx *core.Scope) core.Node { return homeWorktreeSwitch(cx, app) }},
+						core.Show{When: func() bool { p := h.Project(); return h.GitMissing.Get() || p != nil && p.IsGitRepo }, Then: func(cx *core.Scope) core.Node { return homeWorktreeSwitch(cx, app) }},
 					}},
 					core.Show{When: func() bool { return h.Config.Get().Provider != "demo" }, Then: func(cx *core.Scope) core.Node {
 						return theme.Textf(func() string { return locales.ShellOnboardCharges(cx) }, 12, ui.Regular, colors.Muted)
@@ -290,19 +290,26 @@ func homeConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
 func homeWorktreeSwitch(cx *core.Scope, app *state.AppState) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
-	return core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(0, 6), FlexShrink: core.NoShrink},
-		Children: []core.Node{
-			theme.Icon(lucide.GitBranch, 13, colors.Muted),
-			motion.Switch{
-				TestID:    "home-worktree",
-				Size:      ui.SizeSmall,
-				Checked:   h.Worktree.Get,
-				OnChange:  h.SetWorktree,
-				LabelFunc: func() string { return locales.HomeWorktree(cx) },
+	return core.Show{When: h.GitMissing.Get, Then: func(cx *core.Scope) core.Node { return homeGitMissing(cx, app) }, Else: func(*core.Scope) core.Node {
+		return core.View{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(0, 6), FlexShrink: core.NoShrink},
+			Children: []core.Node{
+				theme.Icon(lucide.GitBranch, 13, colors.Muted),
+				motion.Switch{
+					TestID:    "home-worktree",
+					Size:      ui.SizeSmall,
+					Checked:   h.Worktree.Get,
+					OnChange:  h.SetWorktree,
+					LabelFunc: func() string { return locales.HomeWorktree(cx) },
+				},
 			},
-		},
-	}
+		}
+	}}
+}
+
+// homeGitMissing stands where the task gets its worktree, which needs git.
+func homeGitMissing(cx *core.Scope, app *state.AppState) core.Node {
+	return motion.Action{TestID: "home-git-missing", Icon: lucide.GitBranch, TextFunc: func() string { return workspace.GitMissingText(cx, app) }, LabelFunc: func() string { return workspace.GitMissingText(cx, app) + " " + locales.GitInstall(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { cx.OpenURL(state.GitGuide, nil) }}
 }
 
 // homeCountMenu picks how many sessions run the task; more than one starts an arena of that many lanes.

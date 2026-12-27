@@ -27,6 +27,19 @@ func phoneRepositoryLimits(cx *core.Scope, app *state.AppState) core.Node {
 
 // phoneRepositoriesOr is repositoriesOr for a phone's page.
 func phoneRepositoriesOr(cx *core.Scope, app *state.AppState, kind state.PaneKind, page func(*core.Scope) core.Node) core.Node {
+	return core.Show{When: app.GitMissing, Then: func(cx *core.Scope) core.Node {
+		return core.View{TestID: "pane-" + string(kind), Style: phone.Fill, Children: []core.Node{
+			toolHeader(cx, app, kind),
+			phone.OfflineBar(cx, app),
+			core.View{Style: core.Style{Padding: core.All(phone.Inset), Gap: 14}, Children: []core.Node{
+				phone.Label(func() string { return workspace.GitMissingText(cx, app) }, phone.TypeBody, phone.ColorsOf(cx).Text, 0),
+				phone.Button{TestID: "git-install", Kind: phone.Primary, Text: func() string { return locales.GitInstall(cx) }, OnPress: func() { cx.OpenURL(state.GitGuide, nil) }},
+			}},
+		}}
+	}, Else: func(cx *core.Scope) core.Node { return phoneRepositories(cx, app, kind, page) }}
+}
+
+func phoneRepositories(cx *core.Scope, app *state.AppState, kind state.PaneKind, page func(*core.Scope) core.Node) core.Node {
 	return workspace.PerRepository(cx, app, func(cx *core.Scope) core.Node {
 		return core.View{TestID: "pane-" + string(kind), Style: phone.Fill, Children: []core.Node{
 			toolHeader(cx, app, kind, phone.IconButton{TestID: "folder-repositories-refresh", Icon: lucide.RefreshCw, Label: reviewdata.Saying(cx, locales.ExplorerRefresh), Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { workspace.SearchRepositories(app) }}),

@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -15,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -1020,7 +1020,7 @@ func GitIgnoredPaths(absRoot string) map[string]bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "ls-files", "-o", "-i", "--directory", "--exclude-standard", "-z")
+	cmd := gitbin.Command(ctx, "ls-files", "-o", "-i", "--directory", "--exclude-standard", "-z")
 	cmd.Dir = absRoot
 	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
 	var stdout bytes.Buffer

@@ -62,6 +62,12 @@ sidebarToggle:
   message: サイドバー切替
 explorerToggle:
   message: エクスプローラー切替
+gitMissingHere:
+  message: "このコンピューターには Git がインストールされていません。"
+gitMissingOn:
+  message: "{computer} には Git がインストールされていません。"
+gitInstall:
+  message: "Git をインストール"
 hostLocal:
   message: ローカル
 hostConnected:

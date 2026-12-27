@@ -2884,6 +2884,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.watcher.Watch(req.Cwd)
 		}
 		st := d.git.Status(ctx, req.Cwd, d.baseRefFor(req.Cwd, req.BaseBranch))
+		if ctx.Err() == nil {
+			d.noteRepository(ctx, st)
+		}
 		d.sendSessionReply(client, protocol.MsgCheckoutStatusResp, sm.RequestID, st, nil)
 
 	case protocol.MsgCheckoutDiffReq:
@@ -3522,6 +3525,35 @@ func (d *Daemon) createProject(ctx context.Context, req protocol.CreateProjectRe
 		d.broadcastSessionEvent(protocol.MsgProjectUpdateEvent, saved)
 	}
 	return saved, err
+}
+
+// noteRepository corrects what is known of the project at the folder st is about: it may have become a repository after it was added, or git was installed since.
+func (d *Daemon) noteRepository(ctx context.Context, st protocol.CheckoutStatus) {
+	if st.GitMissing || st.Dir != "" {
+		return
+	}
+	abs, err := filepath.Abs(st.Cwd)
+	if err != nil {
+		return
+	}
+	p, ok, err := d.store.FindProjectByPath(abs)
+	if err != nil || !ok || p.IsGitRepo == st.IsGitRepo {
+		return
+	}
+	branch, remote := p.DefaultBranch, p.RemoteURL
+	if st.IsGitRepo {
+		branch, remote = d.git.DefaultBranch(ctx, abs), d.git.RemoteURL(ctx, abs)
+	}
+	saved, ok, err := d.store.UpdateProject(p.ID, func(p *protocol.Project) bool {
+		if p.IsGitRepo == st.IsGitRepo {
+			return false
+		}
+		p.IsGitRepo, p.DefaultBranch, p.RemoteURL = st.IsGitRepo, branch, remote
+		return true
+	})
+	if err == nil && ok {
+		d.broadcastSessionEvent(protocol.MsgProjectUpdateEvent, saved)
+	}
 }
 
 func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {

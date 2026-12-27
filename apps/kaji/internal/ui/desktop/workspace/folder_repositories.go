@@ -15,7 +15,17 @@ import (
 
 // repositoriesOr is pane, about the workspace's checkout or the repository chosen in its folder, or the list to choose one from. Choosing another repository starts pane anew, so that no form, question or late answer of the one before stays in it.
 func repositoriesOr(cx *core.Scope, app *state.AppState, testID string, pane func(*core.Scope, *state.AppState) core.Node) core.Node {
-	return workspace.PerRepository(cx, app, func(cx *core.Scope) core.Node { return repositoriesPane(cx, app, testID) }, func(cx *core.Scope) core.Node { return pane(cx, app) })
+	return core.Show{When: app.GitMissing, Then: func(cx *core.Scope) core.Node { return gitMissingPane(cx, app, testID) }, Else: func(cx *core.Scope) core.Node {
+		return workspace.PerRepository(cx, app, func(cx *core.Scope) core.Node { return repositoriesPane(cx, app, testID) }, func(cx *core.Scope) core.Node { return pane(cx, app) })
+	}}
+}
+
+// gitMissingPane stands in for a pane about a repository on a computer without git, which cannot say anything about one.
+func gitMissingPane(cx *core.Scope, app *state.AppState, testID string) core.Node {
+	return core.View{TestID: testID, Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 12, Padding: core.All(24)}, Children: []core.Node{
+		core.Text{TestID: "git-missing", ContentFunc: func() string { return workspace.GitMissingText(cx, app) }, Style: core.Style{FontSize: 13, TextAlign: core.TextAlignCenter}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Text)},
+		motion.Action{TestID: "git-install", Icon: lucide.ExternalLink, TextFunc: func() string { return locales.GitInstall(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { cx.OpenURL(state.GitGuide, nil) }},
+	}}
 }
 
 func repositoriesCount(cx *core.Scope, app *state.AppState) func() string {

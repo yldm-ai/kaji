@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -24,7 +25,7 @@ func runGitEnv(ctx context.Context, cwd string, env []string, args ...string) (s
 
 // runGitInput is runGitEnv with input on standard input.
 func runGitInput(ctx context.Context, cwd string, env []string, input string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := gitbin.Command(ctx, args...)
 	cmd.Dir = cwd
 	cmd.Env = gitEnv(env...)
 	cmd.Stdin = strings.NewReader(input)
@@ -256,7 +257,7 @@ func DeleteRefs(ctx context.Context, cwd, prefix string) error {
 		stdin.WriteByte('\x00')
 		stdin.WriteByte('\x00')
 	}
-	cmd := exec.CommandContext(ctx, "git", "update-ref", "-z", "--stdin")
+	cmd := gitbin.Command(ctx, "update-ref", "-z", "--stdin")
 	cmd.Dir = cwd
 	cmd.Env = gitEnv()
 	cmd.Stdin = strings.NewReader(stdin.String())
