@@ -7,17 +7,28 @@ import (
 	"testing"
 	"time"
 
+	_ "github.com/nsgo-dev/nsgo" // Link the on-device test host.
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 )
 
+func TestMain(m *testing.M) { nsgotest.Main(m) }
+
 // startEditor shows the editor pane with files open, the first one on screen.
 func startEditor(t *testing.T, files ...state.OpenFileTab) (*nsgotest.App, *state.AppState) {
+	t.Helper()
+	return startEditorIn(t, false, files...)
+}
+
+func startEditorIn(t *testing.T, workbench bool, files ...state.OpenFileTab) (*nsgotest.App, *state.AppState) {
 	t.Helper()
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		if workbench {
+			st.UseWorkbench()
+		}
 		for i := range files {
 			files[i].Original = files[i].Content
 		}
@@ -90,6 +101,26 @@ func TestFindStartsWithTheSelection(t *testing.T) {
 	if got := st.PaneFindQuery.GetUntracked(); got != "two" {
 		t.Errorf("finds %q, want the selected text", got)
 	}
+}
+
+func TestDesktopFindInMarkdown(t *testing.T) {
+	app, _ := startEditorIn(t, true, state.OpenFileTab{Path: "plan.md", Content: "# Release notes\n\nCheck the **build**. Publish the build.\n"})
+	app.WaitFor("id:editor-markdown-preview", 5*time.Second)
+	app.Settle()
+	app.Screenshot("editor/markdown-preview")
+	app.Press("id:editor-find-toggle")
+	app.WaitFor("id:editor-find-input", 3*time.Second)
+	app.Type("id:editor-find-input", "build")
+	app.WaitFor("id:editor-find-bar >> text:1/2", 3*time.Second)
+	app.Press("id:editor-find-next")
+	app.WaitFor("id:editor-find-bar >> text:2/2", 3*time.Second)
+	app.Press("id:editor-find-prev")
+	app.WaitFor("id:editor-find-bar >> text:1/2", 3*time.Second)
+	app.Screenshot("editor/markdown-find")
+	app.Focus("id:editor-find-input")
+	app.Key("escape")
+	app.WaitForGone("id:editor-find-bar", 3*time.Second)
+	app.Find("id:editor-markdown-preview")
 }
 
 func TestPreviewsHaveNoFindBar(t *testing.T) {
