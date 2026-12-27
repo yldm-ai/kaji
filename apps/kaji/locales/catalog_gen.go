@@ -505,6 +505,7 @@ var Parameters = map[string][]string{
 	"ExplorerToTrashOf":                 {"host"},
 	"ExplorerNoTrash":                   {"reason"},
 	"ExplorerRenamed":                   {"path"},
+	"TerminalProfilesWrong":             {"line"},
 	"SettingsTerminalHooksFailed":       {"reason"},
 	"SettingsCleanupInactiveDays":       {"days"},
 	"SchedulesOnceAt":                   {"time_"},
@@ -1256,6 +1257,7 @@ type Translation struct {
 	ExplorerToTrashOf                 func(host string) string
 	ExplorerNoTrash                   func(reason string) string
 	ExplorerRenamed                   func(path string) string
+	TerminalProfilesWrong             func(line string) string
 	SettingsTerminalHooksFailed       func(reason string) string
 	SettingsCleanupInactiveDays       func(days int) string
 	SchedulesOnceAt                   func(time_ string) string
@@ -2426,6 +2428,10 @@ const (
 	textChatFindPlaceholder
 	textChatExportMarkdown
 	textChatSaveFile
+	textChatSaveTitle
+	textChatSaveMessages
+	textChatSaveWhole
+	textChatSaveJSON
 	textChatExportedToast
 	textVisualExpand
 	textVisualCopyHtml
@@ -3577,6 +3583,8 @@ const (
 	textTerminalFindNoMatches
 	textTerminalFindNext
 	textTerminalFindPrevious
+	textTerminalProfiles
+	textTerminalProfilesHint
 	textTerminalNewFromProfile
 	textNewWsLaunch
 	textNewWsLaunchChat
@@ -6714,6 +6722,10 @@ var keyOfText = [numTexts]string{
 	"chatFindPlaceholder",
 	"chatExportMarkdown",
 	"chatSaveFile",
+	"chatSaveTitle",
+	"chatSaveMessages",
+	"chatSaveWhole",
+	"chatSaveJSON",
 	"chatExportedToast",
 	"visualExpand",
 	"visualCopyHtml",
@@ -7865,6 +7877,8 @@ var keyOfText = [numTexts]string{
 	"terminalFindNoMatches",
 	"terminalFindNext",
 	"terminalFindPrevious",
+	"terminalProfiles",
+	"terminalProfilesHint",
 	"terminalNewFromProfile",
 	"newWsLaunch",
 	"newWsLaunchChat",
@@ -11000,6 +11014,10 @@ Some of its files may already be gone.
 Find in conversation…
 Copy conversation as Markdown
 Save conversation as a file…
+Save conversation
+Messages
+With thinking and tools
+Everything as JSON
 Conversation Markdown copied to clipboard
 Expand
 Copy HTML
@@ -12151,6 +12169,8 @@ Find
 No matches
 Next match
 Previous match
+Terminal profiles
+One per line, as name: command. The menu beside New terminal starts them.
 New terminal from profile
 Launch
 Chat session
@@ -15286,6 +15306,10 @@ DOM を検査
 会話内を検索…
 会話を Markdown でコピー
 会話をファイルに保存…
+会話を保存
+メッセージ
+思考とツールも含める
+すべてを JSON で
 会話の Markdown をクリップボードにコピーしました
 拡大
 HTML をコピー
@@ -16437,6 +16461,8 @@ Kaji の安全ルールだけでは承認できないとき、自動モードの
 一致なし
 次の一致
 前の一致
+ターミナルのプロファイル
+1 行に 1 つ、「名前: コマンド」の形で入力します。新規ターミナルの横のメニューから起動できます。
 プロファイルから新規ターミナル
 起動
 チャットセッション
@@ -19572,6 +19598,10 @@ Kaji 没有麦克风或语音识别的权限。
 在当前对话中查找…
 复制对话为 Markdown
 保存对话为文件…
+保存对话
+仅消息
+包含思考和工具内容
+全部内容（JSON）
 已复制对话 Markdown 到剪贴板
 展开
 复制 HTML
@@ -20723,6 +20753,8 @@ Kaji 会选择一个可用的快速模型
 无匹配
 下一个匹配
 上一个匹配
+终端配置
+每行一个，格式为“名称: 命令”。可从新建终端旁边的菜单启动。
 从配置新建终端
 启动
 聊天会话
@@ -23509,6 +23541,7 @@ func init() {
 		i18n.MessageSpec{Key: "explorerToTrashOf", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerNoTrash", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerRenamed", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "terminalProfilesWrong", Params: []i18n.Param{{Name: "line", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsTerminalHooksFailed", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsCleanupInactiveDays", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "schedulesOnceAt", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
@@ -24946,6 +24979,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ExplorerRenamed != nil {
 		s.ExplorerRenamed = t.ExplorerRenamed
+	}
+	if t.TerminalProfilesWrong != nil {
+		s.TerminalProfilesWrong = t.TerminalProfilesWrong
 	}
 	if t.SettingsTerminalHooksFailed != nil {
 		s.SettingsTerminalHooksFailed = t.SettingsTerminalHooksFailed
@@ -40127,6 +40163,34 @@ func ChatSaveFile(cx *core.Scope) string { return textFor(cx, textChatSaveFile) 
 
 // ChatSaveFile is the package's ChatSaveFile in the language of msgs.
 func (msgs Messages) ChatSaveFile() string { return msgs.text(textChatSaveFile) }
+
+// ChatSaveTitle says "Save conversation"
+// in the language the app shows under cx.
+func ChatSaveTitle(cx *core.Scope) string { return textFor(cx, textChatSaveTitle) }
+
+// ChatSaveTitle is the package's ChatSaveTitle in the language of msgs.
+func (msgs Messages) ChatSaveTitle() string { return msgs.text(textChatSaveTitle) }
+
+// ChatSaveMessages says "Messages"
+// in the language the app shows under cx.
+func ChatSaveMessages(cx *core.Scope) string { return textFor(cx, textChatSaveMessages) }
+
+// ChatSaveMessages is the package's ChatSaveMessages in the language of msgs.
+func (msgs Messages) ChatSaveMessages() string { return msgs.text(textChatSaveMessages) }
+
+// ChatSaveWhole says "With thinking and tools"
+// in the language the app shows under cx.
+func ChatSaveWhole(cx *core.Scope) string { return textFor(cx, textChatSaveWhole) }
+
+// ChatSaveWhole is the package's ChatSaveWhole in the language of msgs.
+func (msgs Messages) ChatSaveWhole() string { return msgs.text(textChatSaveWhole) }
+
+// ChatSaveJSON says "Everything as JSON"
+// in the language the app shows under cx.
+func ChatSaveJSON(cx *core.Scope) string { return textFor(cx, textChatSaveJSON) }
+
+// ChatSaveJSON is the package's ChatSaveJSON in the language of msgs.
+func (msgs Messages) ChatSaveJSON() string { return msgs.text(textChatSaveJSON) }
 
 // ChatExportedToast says "Conversation Markdown copied to clipboard"
 // in the language the app shows under cx.
@@ -57075,6 +57139,67 @@ func TerminalFindPrevious(cx *core.Scope) string { return textFor(cx, textTermin
 
 // TerminalFindPrevious is the package's TerminalFindPrevious in the language of msgs.
 func (msgs Messages) TerminalFindPrevious() string { return msgs.text(textTerminalFindPrevious) }
+
+// TerminalProfiles says "Terminal profiles"
+// in the language the app shows under cx.
+func TerminalProfiles(cx *core.Scope) string { return textFor(cx, textTerminalProfiles) }
+
+// TerminalProfiles is the package's TerminalProfiles in the language of msgs.
+func (msgs Messages) TerminalProfiles() string { return msgs.text(textTerminalProfiles) }
+
+// TerminalProfilesHint says "One per line, as name: command. The menu beside New terminal starts them."
+// in the language the app shows under cx.
+func TerminalProfilesHint(cx *core.Scope) string { return textFor(cx, textTerminalProfilesHint) }
+
+// TerminalProfilesHint is the package's TerminalProfilesHint in the language of msgs.
+func (msgs Messages) TerminalProfilesHint() string { return msgs.text(textTerminalProfilesHint) }
+
+// TerminalProfilesWrong says "A line needs a name and a command: {line}"
+// in the language the app shows under cx.
+func TerminalProfilesWrong(cx *core.Scope, line string) string {
+	return For(cx).TerminalProfilesWrong(line)
+}
+
+// TerminalProfilesWrong is the package's TerminalProfilesWrong in the language of msgs.
+func (msgs Messages) TerminalProfilesWrong(line string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TerminalProfilesWrong(line))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "terminalProfilesWrong", line); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TerminalProfilesWrong; f != nil {
+					return f(line)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "terminalProfilesWrong", line); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TerminalProfilesWrong; f != nil {
+					return f(line)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "A line needs a name and a command: " + msgs.arg(line)
+		case "ja":
+			return "名前とコマンドが必要です: " + line
+		case "zh-Hans":
+			return "这一行需要名称和命令: " + line
+		}
+	}
+}
 
 // TerminalNewFromProfile says "New terminal from profile"
 // in the language the app shows under cx.

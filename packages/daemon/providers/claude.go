@@ -390,6 +390,7 @@ func (c *ClaudeProvider) handleClaudeControlTool(
 			FilePath:    firstString(input, "file_path", "path"),
 			Description: firstString(input, "description", "command", "file_path"),
 			Input:       input,
+			Whole:       wholeCall(toolName, input),
 		})
 		if err != nil || resp.Decision == protocol.PermissionDeny {
 			reason := strings.TrimSpace(resp.Message)

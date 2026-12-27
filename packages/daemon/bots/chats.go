@@ -344,6 +344,10 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 	case command == "/model":
 		say(s.chooseModel(run.ctx, conn, who, conversation, home, rest))
 	case command == "/approve", command == "/deny", command == "/answer":
+		if m.Relayed {
+			say("Only an answer that you write yourself counts.")
+			return
+		}
 		say(s.decideInChat(conn, m.From, conversation, command, rest))
 	case m.Text == "/threads":
 		say(s.listThreads(conversation))
@@ -692,6 +696,7 @@ func (s *Service) answerChat(ev session.TurnSettled) {
 	if s.deps.RedactOutput != nil {
 		text = s.deps.RedactOutput(s.secretsOf(ev.Session), text)
 	}
+	text = protocol.MaskKeys(text)
 	if ref == due {
 		_, _ = s.deps.Sessions.Update(protocol.UpdateSessionRequest{SessionID: ev.Session.ID, Labels: map[string]string{chatDueLabel: ""}})
 	}

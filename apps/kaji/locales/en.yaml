@@ -1872,6 +1872,14 @@ chatExportMarkdown:
   message: Copy conversation as Markdown
 chatSaveFile:
   message: Save conversation as a file…
+chatSaveTitle:
+  message: Save conversation
+chatSaveMessages:
+  message: Messages
+chatSaveWhole:
+  message: With thinking and tools
+chatSaveJSON:
+  message: Everything as JSON
 chatExportedToast:
   message: Conversation Markdown copied to clipboard
 visualExpand:
@@ -4584,6 +4592,12 @@ terminalFindNext:
   message: Next match
 terminalFindPrevious:
   message: Previous match
+terminalProfiles:
+  message: "Terminal profiles"
+terminalProfilesHint:
+  message: "One per line, as name: command. The menu beside New terminal starts them."
+terminalProfilesWrong:
+  message: "A line needs a name and a command: {line}"
 terminalNewFromProfile:
   message: New terminal from profile
 newWsLaunch:
