@@ -486,7 +486,8 @@ func Start(opts Options) (*Daemon, error) {
 	d.plugins.SeedBuiltins()
 	d.plugins.SyncProviders(d.providers(), cfgMgr.Config())
 	d.registerOptionProviders(d.providers())
-	d.usage.SetPluginFilter(d.plugins.IsEnabled)
+	// A rehearsal or a demo runs only the built-in demo provider, so it reads the usage of no account signed in on this computer.
+	d.usage.SetPluginFilter(func(id string) bool { return !opts.StudioPractice && d.plugins.IsEnabled(id) })
 	if settings, err := d.plugins.GetSettings("cloudflared-tunnel"); err == nil {
 		if bp, _ := settings["binaryPath"].(string); bp != "" {
 			d.tunnels.SetBinaryPath("cloudflared", bp)

@@ -77,6 +77,7 @@ cat "$dir/keys/`+file+`.pub"`))
 	if err := m.o.DeployKeys.AddKey(ctx, repo, tokenName(id), public); err != nil {
 		return err
 	}
+	m.credential(true, m.record(n).Node, protocol.NodeCredential{Kind: protocol.NodeCredentialGitHub, Scope: repo})
 	_, err = m.o.Run(ctx, target, `git config --global core.sshCommand "$HOME/.config/kaji-node/git-ssh" && git config --global --replace-all url."git@github.com:`+repo+`".insteadOf "https://github.com/`+repo+`" && { [ `+spelled+` = `+repo+` ] || git config --global --add url."git@github.com:`+repo+`".insteadOf "https://github.com/`+spelled+`"; }`+"\n")
 	return err
 }
@@ -212,6 +213,7 @@ func (m *Manager) removeDeployKeys(n *node) error {
 			continue
 		}
 		m.revoked(rec.Node.ID, protocol.NodeCredentialGitHub, repo)
+		m.credential(false, rec.Node, protocol.NodeCredential{Kind: protocol.NodeCredentialGitHub, Scope: repo})
 	}
 	return errors.Join(err, m.save(n, func(rec *store.CloudNodeRecord) error {
 		rec.DeployRepos = strings.Join(failed, " ")
