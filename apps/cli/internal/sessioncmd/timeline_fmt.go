@@ -133,6 +133,9 @@ func appendTimelineItem(dst []byte, item *protocol.TimelineItem) []byte {
 	case protocol.TimelineUsageResumed:
 		dst = append(dst, "[Usage restored] "...)
 		return append(dst, text...)
+	case protocol.TimelineQuestion:
+		dst = append(dst, "[Question] "...)
+		return append(dst, text...)
 	case protocol.TimelineCompaction:
 		dst = append(dst, "[Compaction] "...)
 		if c := item.Compaction; c != nil {
@@ -458,7 +461,7 @@ func appendTimelineItemJSON(dst []byte, item *protocol.TimelineItem, stripCheckp
 func appendTimelineItemJSONWithText(dst []byte, item *protocol.TimelineItem, stripCheckpoints bool, textVal string) ([]byte, bool) {
 	if len(item.Attachments) > 0 || len(item.Todos) > 0 || item.Stall != nil || item.Limit != nil ||
 		len(item.PluginData) > 0 ||
-		item.Goal != nil || item.AutoReview != nil || item.Compaction != nil || item.Cancel != nil || item.Restack != nil ||
+		item.Goal != nil || item.AutoReview != nil || item.Compaction != nil || item.Cancel != nil || item.Restack != nil || item.Asked != nil ||
 		(item.Detail != nil && (len(item.Detail.RawInput) > 0 || len(item.Detail.Pictures) > 0)) {
 		return dst, false
 	}
