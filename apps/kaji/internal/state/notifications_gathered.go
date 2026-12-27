@@ -20,7 +20,10 @@ type gatheredNotices struct {
 	items []core.Notification
 	due   time.Time
 	shown string // the ID the pending notification has
+	turn  int    // counts the changes, so that a notification on its way to the system is dropped once a later change replaced it
 }
+
+func (g *gatheredNotices) clear() { *g = gatheredNotices{turn: g.turn + 1} }
 
 // GathersFinished reports whether this device can hold finishes back (tracked).
 func (s *AppState) GathersFinished() bool { return s.Scope.Env().CanScheduleNotifications() }
@@ -35,7 +38,7 @@ func (s *AppState) notifyFinished(n core.Notification) {
 	g, now := &s.gathered, s.Scope.WallTime()
 	if len(g.items) > 0 && !now.Before(g.due) {
 		// What was gathered has been shown.
-		*g = gatheredNotices{}
+		g.clear()
 	}
 	if len(g.items) == 0 {
 		g.due = now.Add(time.Duration(every) * time.Minute)
@@ -66,7 +69,7 @@ func (s *AppState) dropGathered(id string) {
 	switch {
 	case len(g.items) == 0:
 		s.Scope.CloseNotification(g.shown)
-		*g = gatheredNotices{}
+		g.clear()
 	case s.Scope.WallTime().Before(g.due):
 		s.scheduleGathered()
 	}
@@ -87,5 +90,7 @@ func (s *AppState) scheduleGathered() {
 		s.Scope.CloseNotification(g.shown)
 	}
 	g.shown, n.At = n.ID, g.due
-	s.showNotification(n, nil)
+	g.turn++
+	turn := g.turn
+	s.showNotificationWhile(n, func() bool { return s.gathered.turn == turn }, nil)
 }

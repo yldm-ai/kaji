@@ -60,6 +60,7 @@ func TestHeldMessageGoesOnListening(t *testing.T) {
 	s.Talk.Begin(s.Scope, func(words string, _ bool) { got = append(got, words) })
 	app.Settle()
 	app.HearSpeech("run the tests", true)
+	app.EndSpeech("")
 	app.Settle()
 	if app.Speech == nil || s.Talk.Phase.GetUntracked() != TalkHeld || len(got) != 0 {
 		t.Fatalf("listening %v, phase %q, handed over %q", app.Speech != nil, s.Talk.Phase.GetUntracked(), got)

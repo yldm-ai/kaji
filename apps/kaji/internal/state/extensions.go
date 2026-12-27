@@ -484,7 +484,8 @@ func (s *AppState) ToggleVoiceDictation(cx *core.Scope) {
 			}
 			s.VoiceLiveTranscript.Set(text)
 			added := draft.write(text)
-			if final {
+			// A held message listens until OnEnd, also behind a result the recognizer will not change.
+			if final && !draft.talk {
 				s.VoiceRecording.Set(false)
 				s.VoiceLiveTranscript.Set("")
 				if s.VoiceModeEnabled.GetUntracked() && added != "" {

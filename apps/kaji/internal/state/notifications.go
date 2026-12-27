@@ -178,6 +178,11 @@ func (s *AppState) initBadge(cx *core.Scope) {
 
 // showNotification shows n once the system lets the app notify, asking the first time a notification is due, and answers done (when set) with whether the system showed it. A built-in sound plays with the notification, from the app's resources, where the platform plays the app's own sounds; a sound file the user picked, or a built-in one elsewhere, the app plays itself (AppPlaysNotificationSound) as the notification goes out silent.
 func (s *AppState) showNotification(n core.Notification, done func(shown bool)) {
+	s.showNotificationWhile(n, nil, done)
+}
+
+// showNotificationWhile is showNotification for one that is dropped, without an answer, when wanted no longer holds once the system has said that the app may notify.
+func (s *AppState) showNotificationWhile(n core.Notification, wanted func() bool, done func(shown bool)) {
 	cx := s.Scope
 	prefs := s.NotificationPreferences()
 	sound := core.Untracked(cx, s.NotificationSound.Get)
@@ -196,6 +201,9 @@ func (s *AppState) showNotification(n core.Notification, done func(shown bool)) 
 		}
 	}
 	show := func() {
+		if wanted != nil && !wanted() {
+			return
+		}
 		if err := cx.ShowNotification(n, answer); err != nil {
 			answer(false)
 		}
