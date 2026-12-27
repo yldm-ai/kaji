@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -331,30 +332,39 @@ func boardColumnRank(st protocol.WorkspaceBoardStatus) int {
 
 // do runs a board request in the background; the board.changed event it causes updates every client, so only errors are shown here.
 func (b *BoardsState) do(timeout time.Duration, op func(ctx context.Context, cl *client.Client) error) {
+	b.ask(timeout, op, func(bool) {})
+}
+
+// ask is do for a caller that waits: done learns on the graph goroutine whether the daemon did it.
+func (b *BoardsState) ask(timeout time.Duration, op func(ctx context.Context, cl *client.Client) error, done func(ok bool)) {
 	cl := b.app.Client()
 	if cl == nil {
+		b.app.NotifyError(locales.DaemonNotConnected(b.app.Scope))
+		done(false)
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
-		if err := op(ctx, cl); err != nil {
-			b.app.Scope.Post(func() { b.app.NotifyError(err.Error()) })
-		}
+		err := op(ctx, cl)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+			}
+			done(err == nil)
+		})
 	}()
 }
 
-// AddCard adds a card to the bottom of the current board's To do column.
-func (b *BoardsState) AddCard(card protocol.BoardCard) {
+// AddCard adds a card to the bottom of the current board's To do column. done learns on the graph goroutine whether the daemon has it.
+func (b *BoardsState) AddCard(card protocol.BoardCard, done func(ok bool)) {
 	bd, ok := b.currentUntracked()
 	if !ok {
+		done(false)
 		return
 	}
 	card.BoardID = bd.ID
-	b.do(10*time.Second, func(ctx context.Context, cl *client.Client) error {
-		_, err := cl.UpsertBoardCard(ctx, card)
-		return err
-	})
+	b.EditCard(card, done)
 }
 
 // TakesIssues reports whether the selected workspace belongs to a project whose boards can hold issues (tracked).
@@ -421,12 +431,12 @@ func (b *BoardsState) Show(card protocol.BoardCard) {
 	})
 }
 
-// EditCard saves a card's title, prompt, attachments and session overrides.
-func (b *BoardsState) EditCard(card protocol.BoardCard) {
-	b.do(10*time.Second, func(ctx context.Context, cl *client.Client) error {
+// EditCard saves a card's title, prompt, attachments and session overrides. done learns on the graph goroutine whether the daemon has them.
+func (b *BoardsState) EditCard(card protocol.BoardCard, done func(ok bool)) {
+	b.ask(10*time.Second, func(ctx context.Context, cl *client.Client) error {
 		_, err := cl.UpsertBoardCard(ctx, card)
 		return err
-	})
+	}, done)
 }
 
 // DeleteCard deletes a card; its workspace and session stay.
@@ -457,12 +467,12 @@ func (b *BoardsState) Move(card protocol.BoardCard, status protocol.WorkspaceBoa
 	})
 }
 
-// SendBack sends a card's session a message and returns the card to in progress.
-func (b *BoardsState) SendBack(cardID, message string) {
-	b.do(10*time.Second, func(ctx context.Context, cl *client.Client) error {
+// SendBack sends a card's session a message and returns the card to in progress. done learns on the graph goroutine whether the daemon took the message.
+func (b *BoardsState) SendBack(cardID, message string, done func(ok bool)) {
+	b.ask(10*time.Second, func(ctx context.Context, cl *client.Client) error {
 		_, err := cl.SendBackBoardCard(ctx, cardID, message)
 		return err
-	})
+	}, done)
 }
 
 // Accept moves a card to done.
@@ -473,18 +483,19 @@ func (b *BoardsState) Accept(cardID string) {
 	})
 }
 
-// SetAutoRun turns the current board's auto-run on or off at a concurrency. failed, when set, runs on the graph goroutine if the daemon refused it.
+// SetAutoRun turns the current board's auto-run on or off at a concurrency. failed, when set, runs on the graph goroutine if the daemon did not do it.
 func (b *BoardsState) SetAutoRun(enabled bool, concurrency int, failed func()) {
 	bd, ok := b.currentUntracked()
 	if !ok {
 		return
 	}
-	b.do(10*time.Second, func(ctx context.Context, cl *client.Client) error {
+	b.ask(10*time.Second, func(ctx context.Context, cl *client.Client) error {
 		_, err := cl.SetBoardAutoRun(ctx, bd.ID, enabled, concurrency)
-		if err != nil && failed != nil {
-			b.app.Scope.Post(failed)
-		}
 		return err
+	}, func(ok bool) {
+		if !ok && failed != nil {
+			failed()
+		}
 	})
 }
 
@@ -628,11 +639,10 @@ func (b *BoardsState) SyncIssues(boardID string, done func()) {
 
 // OpenIssue opens an issue with the title and prompt of a card. done runs on the graph goroutine.
 func (b *BoardsState) OpenIssue(cardID string, done func()) {
-	b.do(projectSyncTimeout, func(ctx context.Context, cl *client.Client) error {
+	b.ask(projectSyncTimeout, func(ctx context.Context, cl *client.Client) error {
 		_, err := cl.OpenBoardIssue(ctx, cardID)
-		b.app.Scope.Post(done)
 		return err
-	})
+	}, func(bool) { done() })
 }
 
 // AddToProject adds a card to the GitHub project of its board.

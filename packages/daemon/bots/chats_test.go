@@ -31,8 +31,10 @@ type fakeTelegram struct {
 	sent    chan map[string]string
 	mu      sync.Mutex
 	taken   bool
-	next    int
-	flood   atomic.Bool
+	// plain refuses messages with formatting.
+	plain bool
+	next  int
+	flood atomic.Bool
 	// files are the files that people sent, by ID.
 	files map[string]string
 }
@@ -77,6 +79,15 @@ func newFakeTelegram(t *testing.T) *fakeTelegram {
 			}
 		case "getFile":
 			fmt.Fprintf(w, `{"ok":true,"result":{"file_id":"x","file_unique_id":"x","file_path":%q}}`, r.FormValue("file_id"))
+		case "sendRichMessage":
+			f.mu.Lock()
+			plain := f.plain
+			f.mu.Unlock()
+			if plain {
+				fail(http.StatusBadRequest)
+				return
+			}
+			fallthrough
 		case "sendMessage", "sendPhoto", "sendDocument":
 			got := map[string]string{"method": method}
 			for _, files := range r.MultipartForm.File {
@@ -232,6 +243,30 @@ func TestTelegramConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	tg.silent(t)
+}
+
+func TestTelegramShowsFormatting(t *testing.T) {
+	const answer = "## Result\n\n| Test | Time |\n|---|--:|\n| all | 3 s |\n\nNo `error` left."
+	tg := newFakeTelegram(t)
+	f, b, _ := telegramBot(t, tg, func(string) string { return answer }, protocol.BotConnector{})
+	allowTelegram(t, f, b, "7")
+	tg.write(7, -7, "@helper_bot how is it?")
+	m := tg.answer(t)
+	if m["method"] != "sendRichMessage" || m["chat_id"] != "-7" || !strings.Contains(m["reply_parameters"], "message_id") {
+		t.Errorf("answer = %v", m)
+	}
+	for _, want := range []string{`"type":"heading"`, `"type":"table"`, `"type":"code"`} {
+		if !strings.Contains(m["rich_message"], want) {
+			t.Errorf("no %s in %s", want, m["rich_message"])
+		}
+	}
+	tg.mu.Lock()
+	tg.plain = true
+	tg.mu.Unlock()
+	tg.write(7, -7, "@helper_bot and now?")
+	if m := tg.answer(t); m["method"] != "sendMessage" || m["text"] != answer || !strings.Contains(m["reply_parameters"], "message_id") {
+		t.Errorf("answer after formatting was refused = %v", m)
+	}
 }
 
 // TestTelegramStop stops from the chat what the chat set going, with the messages that wait behind it, also after the conversation began anew.

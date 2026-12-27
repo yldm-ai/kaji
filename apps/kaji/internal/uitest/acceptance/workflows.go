@@ -21,7 +21,7 @@ func DesktopFullWorkflow(t *testing.T) {
 	app, _ := fixture.StartTestApp(t, 1280, 820)
 
 	// 1. Welcome screen renders before any workspace is created.
-	app.WaitFor("id:home-surface", 3*time.Second)
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Screenshot("01-desktop-welcome")
 
 	// 2. Click "Try interactive demo workspace" -> creates real workspace, files, and runs demo agent.

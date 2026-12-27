@@ -44,6 +44,8 @@ func goroutine() string {
 // TestTheRepositorySearchReadsTheStateOnTheAppsGoroutine covers a search that asked whether it is on from its timer, which development builds answer with a panic.
 func TestTheRepositorySearchReadsTheStateOnTheAppsGoroutine(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	// The daemon asks the agents it finds for their version and models, and one that still answers when the test ends writes into the home that is being deleted.
+	t.Setenv("PATH", "/usr/bin:/bin")
 	t.Setenv("GH_CONFIG_DIR", t.TempDir())
 	t.Setenv("GH_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "")
@@ -64,7 +66,7 @@ func TestTheRepositorySearchReadsTheStateOnTheAppsGoroutine(t *testing.T) {
 		owner = goroutine()
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 		query = core.NewSignal(cx, "")
-		repos = SearchGitHubRepos(cx, st, query.Get, func() bool {
+		repos, _ = SearchGitHubRepos(cx, st, query.Get, func() bool {
 			mu.Lock()
 			defer mu.Unlock()
 			readBy[goroutine()] = true

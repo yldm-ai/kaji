@@ -306,9 +306,10 @@ type GitHubRepos struct {
 	Loaded bool
 }
 
-// SearchGitHubRepos searches the repositories of the host's GitHub sign-in as query is typed, while on. Without a query it lists those pushed to last.
-func SearchGitHubRepos(cx *core.Scope, app *state.AppState, query func() string, on func() bool) func() GitHubRepos {
+// SearchGitHubRepos searches the repositories of the host's GitHub sign-in as query is typed, while on. Without a query it lists those pushed to last. again repeats the last search.
+func SearchGitHubRepos(cx *core.Scope, app *state.AppState, query func() string, on func() bool) (repos func() GitHubRepos, again func()) {
 	found := core.NewSignalFunc(cx, GitHubRepos{}, nil)
+	repeats := core.NewSignal(cx, 0)
 	type search struct {
 		text string
 		on   bool
@@ -318,6 +319,7 @@ func SearchGitHubRepos(cx *core.Scope, app *state.AppState, query func() string,
 		q := strings.TrimSpace(query())
 		// Another host has another sign-in.
 		app.ActiveHostID.Get()
+		repeats.Get()
 		if searching = on(); !searching {
 			found.Set(GitHubRepos{})
 			return search{}
@@ -337,7 +339,10 @@ func SearchGitHubRepos(cx *core.Scope, app *state.AppState, query func() string,
 			found.Set(v)
 		}
 	})
-	return found.Get
+	return found.Get, func() {
+		found.Set(GitHubRepos{})
+		repeats.Set(repeats.GetUntracked() + 1)
+	}
 }
 
 func suggestionRow(cx *core.Scope, testID string, icon func() *core.SVG, title, detail func() string, marked func() bool, onPress func()) core.Node {

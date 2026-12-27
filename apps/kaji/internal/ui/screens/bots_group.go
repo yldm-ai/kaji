@@ -460,13 +460,11 @@ func BotGroupProfileSection(cx *core.Scope, app *state.AppState, editName, editD
 						return "4"
 					},
 					OptionsFunc: func() []ui.Option[string] {
-						return []ui.Option[string]{
-							{Value: "0", Label: locales.BotsGroupHandoffsOff(cx)},
-							{Value: "2", Label: "2"},
-							{Value: "4", Label: "4"},
-							{Value: "6", Label: "6"},
-							{Value: "8", Label: "8"},
+						current := 0
+						if g := app.Bots.SelectedGroup(); g != nil && !g.DisableAutoHandoff {
+							current = g.EffectiveMaxAutoHops()
 						}
+						return append([]ui.Option[string]{{Value: "0", Label: locales.BotsGroupHandoffsOff(cx)}}, numberOptions([]int{2, 4, 6, 8}, current, "")...)
 					},
 					OnChange: func(v string) {
 						updateGroup(func(cp *protocol.BotGroup) {
