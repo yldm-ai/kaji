@@ -3,6 +3,7 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -58,6 +60,15 @@ type SubagentLister interface {
 type SessionInfo struct {
 	ModeID string
 	Title  string
+	// McpFailed says, by name, why the agent could not use an MCP server Kaji gave it.
+	McpFailed map[string]string `json:",omitempty"`
+}
+
+// reportMcpFailure passes on that the agent could not use server, unless it is one of the agent's own.
+func reportMcpFailure(sink EventSink, req TurnRequest, server, why string) {
+	if _, ours := req.McpServers[server]; ours {
+		reportSessionInfo(sink, SessionInfo{McpFailed: map[string]string{server: cmp.Or(strings.TrimSpace(why), "the agent could not start it")}})
+	}
 }
 
 // SessionInfoSink is optionally implemented by an EventSink to receive SessionInfo updates.
@@ -96,11 +107,7 @@ func startStdioRPC(ctx context.Context, bin string, args []string, dir string, e
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
 	cmd.Env = env
-	isolateProcessGroup(cmd)
-	cmd.Cancel = func() error {
-		killProcessGroup(cmd)
-		return nil
-	}
+	procgroup.KillOnCancel(cmd)
 	c := &stdioRPC{cmd: cmd}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -173,7 +180,7 @@ func (c *stdioRPC) Close() {
 	case <-c.conn.Drained():
 	case <-time.After(500 * time.Millisecond):
 	}
-	killProcessGroup(c.cmd)
+	procgroup.Kill(c.cmd)
 	_ = c.cmd.Wait()
 }
 

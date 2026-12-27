@@ -17,7 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-var timelineItemCodecFast = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 38 &&
+var timelineItemCodecFast = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 39 &&
 	reflect.TypeOf(protocol.ToolCallDetail{}).NumField() == 15 &&
 	reflect.TypeOf(protocol.TurnRepeat{}).NumField() == 2 &&
 	reflect.TypeOf(protocol.TurnRetry{}).NumField() == 4 &&
@@ -331,7 +331,8 @@ func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, 
 		it.AutoReview != nil ||
 		it.Compaction != nil ||
 		it.Cancel != nil ||
-		it.Restack != nil {
+		it.Restack != nil ||
+		it.Asked != nil {
 		return dst, false
 	}
 
@@ -556,6 +557,8 @@ func internTimelineItemType(s string) protocol.TimelineItemType {
 		return protocol.TimelineRestack
 	case string(protocol.TimelineTurnInterrupted):
 		return protocol.TimelineTurnInterrupted
+	case string(protocol.TimelineQuestion):
+		return protocol.TimelineQuestion
 	default:
 		return protocol.TimelineItemType(s)
 	}

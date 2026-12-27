@@ -281,6 +281,7 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 																},
 															},
 															motion.Action{
+																TestID:   "import-session-" + s.Provider + ":" + s.ProviderSessionID,
 																TextFunc: func() string { return locales.SessionsImport(cx) },
 																Variant:  ui.ButtonPrimary,
 																Size:     ui.SizeSmall,

@@ -38,10 +38,10 @@ func (m *Manager) passingFailure(la *liveSession, err error) bool {
 	}
 	in := m.usageLimitInputs()
 	la.mu.Lock()
-	provider, windows := la.snap.Provider, la.usage.windows
+	provider, model, windows := la.snap.Provider, la.snap.Model, la.usage.windows
 	la.mu.Unlock()
 	if in.windows != nil {
-		windows = mergeUsageWindows(in.windows(provider), windows)
+		windows = mergeUsageWindows(windowsOfModel(in.windows(provider), model), windows)
 	}
 	if resetAt, limited := classifyUsageLimit(err, windows, time.Now()); limited {
 		return resetAt.IsZero() && !isAccountLimitText(err.Error())
@@ -72,6 +72,10 @@ func (m *Manager) runProviderTurn(ctx context.Context, la *liveSession, prov pro
 	for {
 		sink.tryOutput.Store(false)
 		sink.tryProgress.Store(false)
+		if providers.NeverReopens(req.Resume) && !m.startOver(la, sink, &req, said) {
+			// Nothing was said before this turn.
+			req.Resume = nil
+		}
 		res, err := prov.RunTurn(ctx, req, sink)
 		output := sink.tryOutput.Load()
 		if output || err == nil {
@@ -141,7 +145,7 @@ func (m *Manager) waitToRetry(ctx context.Context, la *liveSession, sink *manage
 	la.retrying = true
 	// A daemon that ends during the wait continues the agent's conversation at its next start.
 	la.snap.Persistence = handle
-	if saved, err := m.store.SaveSession(la.snap); err == nil {
+	if saved, err := m.saveLocked(la); err == nil {
 		la.snap = saved
 	}
 	la.mu.Unlock()

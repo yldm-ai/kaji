@@ -280,7 +280,9 @@ func (b *BrowserState) ReopenTab() bool {
 	}
 	c := closed[i]
 	b.closed.Set(slices.Delete(slices.Clone(closed), i, i+1))
-	t := BrowserTab{ID: uuid.NewString(), WorkspaceID: ws, Seq: c.tab.Seq, SourceURL: c.tab.URL, URL: c.tab.URL, Title: c.tab.Title, BySession: c.tab.BySession, Profile: c.tab.Profile, Loading: true, ViewportW: c.tab.ViewportW, ViewportH: c.tab.ViewportH}
+	t := BrowserTab{ID: uuid.NewString(), WorkspaceID: ws, Seq: c.tab.Seq, URL: c.tab.URL, Title: c.tab.Title, BySession: c.tab.BySession, Profile: c.tab.Profile, ViewportW: c.tab.ViewportW, ViewportH: c.tab.ViewportH}
+	t.SourceURL, t.HostID = b.source(t.ID, t.URL)
+	t.Loading = t.SourceURL != ""
 	b.Tabs.Update(func(list []BrowserTab) []BrowserTab {
 		return slices.Insert(slices.Clone(list), min(c.at, len(list)), t)
 	})

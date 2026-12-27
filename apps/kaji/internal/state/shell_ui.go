@@ -1284,6 +1284,8 @@ func ResumeCommand(a protocol.SessionSnapshot) string {
 		return "hermes --resume " + sid
 	case "pi":
 		return "pi --session " + sid
+	case protocol.EveryAPIPiProviderID:
+		return "everyapi use pi -- --session " + sid
 	case "omp":
 		return "omp --session " + sid
 	case "opencode":

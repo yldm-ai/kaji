@@ -36,6 +36,9 @@ const (
 
 var errMcpSignInOver = errors.New("the sign-in to this MCP server has ended: sign in again in Settings > MCP servers or with kaji mcp login")
 
+// errMcpTokenRenewed ends one call and concerns nobody but the agent, which tries again.
+var errMcpTokenRenewed = errors.New("the server no longer accepts the token it gave; the next call gets a new one, so try again")
+
 // mcpGrant is a sign-in to an MCP server, as it is kept sealed.
 type mcpGrant struct {
 	// URL is the address it was given for. It is sent to no other.
@@ -44,7 +47,8 @@ type mcpGrant struct {
 	ClientSecret string           `json:"clientSecret,omitempty"`
 	TokenURL     string           `json:"tokenUrl"`
 	AuthStyle    oauth2.AuthStyle `json:"authStyle"`
-	Token        *oauth2.Token    `json:"token"`
+	// Token is nil once the server took the sign-in back, which is kept so that the user hears of it.
+	Token *oauth2.Token `json:"token"`
 }
 
 // mcpSignIns holds the sign-ins a browser is still busy with.
@@ -88,8 +92,17 @@ func mcpGrantKey(srv protocol.SharedMcpServer) string {
 	return "mcp.sign-in/" + string(srv.Scope) + "/" + srv.ScopeID + "/" + srv.Name
 }
 
-// mcpGrantOf reads the sign-in of srv, nil when there is none for its address.
+// mcpGrantOf reads the sign-in of srv, nil when there is none for its address or it has ended.
 func (d *Daemon) mcpGrantOf(srv protocol.SharedMcpServer, address string) (*mcpGrant, error) {
+	g, err := d.keptMcpGrant(srv, address)
+	if err != nil || g == nil || g.Token == nil {
+		return nil, err
+	}
+	return g, nil
+}
+
+// keptMcpGrant reads what is kept of the sign-in to srv at address: one without a token has ended.
+func (d *Daemon) keptMcpGrant(srv protocol.SharedMcpServer, address string) (*mcpGrant, error) {
 	if srv.Config.Type != "http" {
 		return nil, nil
 	}
@@ -101,7 +114,7 @@ func (d *Daemon) mcpGrantOf(srv protocol.SharedMcpServer, address string) (*mcpG
 	if err := json.Unmarshal([]byte(raw), &g); err != nil {
 		return nil, fmt.Errorf("read the sign-in to %s: %w", srv.Name, err)
 	}
-	if g.URL != address || g.Token == nil {
+	if g.URL != address {
 		return nil, nil
 	}
 	return &g, nil
@@ -123,6 +136,11 @@ func (d *Daemon) endMcpSignIn(ctx context.Context, srv protocol.SharedMcpServer)
 	}
 	defer unlock()
 	return d.forgetMcpGrant(srv)
+}
+
+// mcpSignInOver keeps of a sign-in only that it has ended. The caller holds the lock of the grant.
+func (d *Daemon) mcpSignInOver(srv protocol.SharedMcpServer, address string) error {
+	return errors.Join(errMcpSignInOver, d.keepMcpGrant(srv, &mcpGrant{URL: address}))
 }
 
 // forgetMcpGrant is for callers that hold the lock of the grant.
@@ -147,7 +165,7 @@ func (d *Daemon) mcpToken(ctx context.Context, srv protocol.SharedMcpServer, add
 		return g.Token, nil
 	}
 	if g.Token.RefreshToken == "" {
-		return nil, errors.Join(errMcpSignInOver, d.forgetMcpGrant(srv))
+		return nil, d.mcpSignInOver(srv, address)
 	}
 	cfg := oauth2.Config{ClientID: g.ClientID, ClientSecret: g.ClientSecret, Endpoint: oauth2.Endpoint{TokenURL: g.TokenURL, AuthStyle: g.AuthStyle}}
 	// A caller that gives up must not lose the answer: the service may have taken the old refresh token already.
@@ -157,7 +175,7 @@ func (d *Daemon) mcpToken(ctx context.Context, srv protocol.SharedMcpServer, add
 	if err != nil {
 		var refused *oauth2.RetrieveError
 		if errors.As(err, &refused) && refused.ErrorCode == "invalid_grant" {
-			return nil, errors.Join(errMcpSignInOver, d.forgetMcpGrant(srv))
+			return nil, d.mcpSignInOver(srv, address)
 		}
 		return nil, fmt.Errorf("renew the sign-in to %s: %w", srv.Name, err)
 	}
@@ -178,7 +196,7 @@ func (d *Daemon) mcpTokenRefused(ctx context.Context, srv protocol.SharedMcpServ
 		return errors.Join(errMcpSignInOver, err)
 	}
 	if g.Token.RefreshToken == "" {
-		return errors.Join(errMcpSignInOver, d.forgetMcpGrant(srv))
+		return d.mcpSignInOver(srv, address)
 	}
 	if g.Token.AccessToken == token.AccessToken {
 		g.Token.Expiry = time.Unix(1, 0)
@@ -186,7 +204,7 @@ func (d *Daemon) mcpTokenRefused(ctx context.Context, srv protocol.SharedMcpServ
 			return err
 		}
 	}
-	return errors.New("the server no longer accepts the token it gave; the next call gets a new one, so try again")
+	return errMcpTokenRenewed
 }
 
 // startMcpSignIn begins to sign in to a saved server and returns the page the user's browser has to open. The client serves redirect, where that page sends the browser in the end.
@@ -350,6 +368,7 @@ func (d *Daemon) signedInMcpHandler() http.Handler {
 		}
 		if err != nil {
 			d.logger().Warn("mcp server not reached", "server", srv.Name, "err", err)
+			d.sessions.McpServerFailed(callerID, srv.Name, err.Error())
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}
@@ -371,7 +390,10 @@ func (d *Daemon) signedInMcpHandler() http.Handler {
 				// Passed on, it would have the agent start a sign-in of its own.
 				return d.mcpTokenRefused(resp.Request.Context(), srv, cfg.URL, token)
 			},
-			ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+				if r.Context().Err() == nil && !errors.Is(err, errMcpTokenRenewed) {
+					d.sessions.McpServerFailed(callerID, srv.Name, err.Error())
+				}
 				http.Error(w, err.Error(), http.StatusBadGateway)
 			},
 			ErrorLog: slog.NewLogLogger(d.logger().Handler(), slog.LevelWarn),
