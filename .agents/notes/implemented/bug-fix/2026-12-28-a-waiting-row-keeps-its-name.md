@@ -8,7 +8,7 @@ In the desktop sidebar a workspace whose sessions wait for a swarm said so in th
 
 ## Decision
 
-**What a workspace waits for on other sessions or a lock stands on the line under its name**, where the row already says what a working session does. The last place shows the time, as in every other working row. The hover card reads both together, such as "Waiting for 30 sessions · 3m".
+**What a workspace waits for on other sessions or a lock stands on the line under its name**, where the row already says what a working session does. The last place shows the time, as in every other working row. The hover card reads both together, such as "Waiting for 30 sessions · 3m". The branch leaves that line to the wait: beside it the narrowest sidebar cut "30 sessions" to "3…".
 
 What a workspace waits for from the user, such as an approval, stays in the last place: those texts are one short word and the reason to look at the row.
 

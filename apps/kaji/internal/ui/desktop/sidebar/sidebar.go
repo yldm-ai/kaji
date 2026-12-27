@@ -686,6 +686,8 @@ func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 		return sh.SidebarShowBranch.Get() && (!app.Workbench() || item().Branch == "" || item().Branch != title())
 	}
 	doing := core.NewMemo(cx, func() string { return rowActivityFromSummary(cx, summary(), kind()) })
+	// What a workspace waits for is long, and cut it could lose a digit of its count, so it has the line without the branch.
+	waits := core.NewMemo(cx, func() bool { return doing.Get() != "" && doing.Get() == sidebar.WaitingLabelFromSummary(cx, summary()) })
 	return core.Show{
 		When: func() bool {
 			return showBranch() || sh.SidebarShowSource.Get() || app.MultiHost() || doing.Get() != ""
@@ -705,7 +707,7 @@ func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 						return core.Text{TestID: "ws-owner-" + item().ID, ContentFunc: app.ActiveHostName, MaxLines: 1, Style: core.Style{FontSize: 11, MaxWidth: core.Pt(88)}, StyleFunc: theme.Colored(colors.Muted)}
 					}},
 					core.Show{
-						When: showBranch,
+						When: func() bool { return showBranch() && !waits.Get() },
 						Then: func(cx *core.Scope) core.Node {
 							return core.Text{
 								TestID: "ws-branch-" + item().ID,

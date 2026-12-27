@@ -103,6 +103,7 @@ func TestWaitingWorkspaceKeepsItsName(t *testing.T) {
 		s.Projects.Set(projects[:1])
 		s.Workspaces.Set(rows)
 		s.Sessions.Set(sessions)
+		s.Shell.SidebarShowBranch.Set(true)
 		s.ActiveNav.Set(state.NavWorkspace)
 		return dragdrop.Area{Children: []core.Node{View{App: s}}}
 	}, nsgotest.Size(248, 780), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
@@ -110,6 +111,9 @@ func TestWaitingWorkspaceKeepsItsName(t *testing.T) {
 	app.Screenshot("sidebar/waiting")
 	if says := app.Find("id:ws-activity-ws-0001").Text; says != "Waiting for 30 sessions" {
 		t.Errorf("the line under the name says %q", says)
+	}
+	if !app.Exists("id:ws-branch-ws-0000") || app.Exists("id:ws-branch-ws-0001") {
+		t.Error("the branch has to show while the workspace works and to leave the line to what it waits for")
 	}
 	name := func(id string) core.Size {
 		return app.Find("id:ws-row-" + id + " >> text:Harbour at sunset").WindowFrame().Size
