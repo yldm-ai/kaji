@@ -1,0 +1,108 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// openWorkflowRuns knows which runs of this daemon wait for an approval, by the ID of the run.
+type openWorkflowRuns struct {
+	mu      sync.Mutex
+	waiting map[string]bool
+}
+
+// waits notes the state of run and reports whether it began to wait just now. A run that this daemon finds waiting was told of by the one before it.
+func (o *openWorkflowRuns) waits(run protocol.WorkflowRun) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if run.FinishedAt != nil {
+		delete(o.waiting, run.ID)
+		return false
+	}
+	if o.waiting == nil {
+		o.waiting = make(map[string]bool)
+	}
+	was, known := o.waiting[run.ID]
+	now := run.Status == "waiting_gate"
+	o.waiting[run.ID] = now
+	return now && known && !was
+}
+
+// noteWorkflowRun tells the user of a run that waits for an approval, and of the first failure of a workflow since they looked.
+func (d *Daemon) noteWorkflowRun(run protocol.WorkflowRun) {
+	ev := protocol.AutomationAttentionEvent{Kind: protocol.AutomationWorkflow, ID: run.WorkflowID, RunID: run.ID, Name: run.Name}
+	switch {
+	case d.openRuns.waits(run):
+		ev.Reason = protocol.AttentionPermission
+		if run.PendingGate != nil {
+			ev.Body = run.PendingGate.Prompt
+		}
+	case run.Unseen:
+		if unseen, err := d.store.ListUnseenWorkflowRuns(run.WorkflowID); err != nil || len(unseen) != 1 {
+			return
+		}
+		ev.Reason, ev.Body = protocol.AttentionError, run.Error
+	default:
+		return
+	}
+	d.dispatchAutomationAttention("", ev)
+}
+
+// noteScheduleTrouble tells the user of a schedule that got into trouble.
+func (d *Daemon) noteScheduleTrouble(sc protocol.Schedule) {
+	if sc.Trouble == nil {
+		return
+	}
+	d.dispatchAutomationAttention(sc.WorkspaceID, protocol.AutomationAttentionEvent{
+		Kind: protocol.AutomationSchedule, ID: sc.ID, RunID: sc.Trouble.RunID, Name: sc.Name, Reason: protocol.AttentionError, Body: sc.Trouble.Error,
+	})
+}
+
+// markAutomationSeen ends what a schedule or a workflow has to tell about its last runs.
+func (d *Daemon) markAutomationSeen(req protocol.AutomationSeenRequest) error {
+	switch {
+	case req.ScheduleID != "":
+		return d.schedules.MarkSeen(req.ScheduleID)
+	case req.WorkflowID != "":
+		return d.workflows.MarkSeen(req.WorkflowID)
+	}
+	return errors.New("a schedule or a workflow is required")
+}
+
+// dispatchAutomationAttention sends ev to the clients, one of which shows it, or as a push notification when nobody is at one.
+func (d *Daemon) dispatchAutomationAttention(workspaceID string, ev protocol.AutomationAttentionEvent) {
+	ev.ServerID = d.cfgMgr.ServerID()
+	ev.Title = "Automation failed"
+	if ev.Reason == protocol.AttentionPermission {
+		ev.Title = "Automation needs approval"
+	}
+	if ev.Name != "" {
+		ev.Title += " · " + ev.Name
+	}
+	redacted := d.redactNotification(workspaceID, protocol.AttentionNotification{Title: ev.Title, Body: ev.Body})
+	ev.Title, ev.Body = redacted.Title, redacted.Body
+
+	aud := d.attentionAudience(protocol.MsgAutomationAttentionEvent)
+	kind := protocol.NotificationKind{Kind: "automation", Reason: ev.Reason}
+	plan := computeAudienceNotificationPlan(aud, nil, true, time.Now())
+	plan = withAudienceInAppFallback(plan, aud, func() bool { return d.hub.HasAttentionPushTarget(kind) })
+	if plan.shouldPush {
+		data := map[string]any{"serverId": ev.ServerID, "automation": ev.Kind, "automationId": ev.ID, "notificationId": protocol.AutomationNotificationID(ev.Kind, ev.ID)}
+		d.goAttention(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_, _ = d.hub.SendAttentionPush(ctx, protocol.AttentionNotification{Title: ev.Title, Body: ev.Body, Data: data}, kind)
+		})
+	}
+	for i := range aud {
+		ev.ShouldNotify = plan.inAppRecipient == i
+		if frame, err := marshalSessionEvent(protocol.MsgAutomationAttentionEvent, &ev); err == nil {
+			aud[i].client.enqueue(websocket.MessageText, frame)
+		}
+	}
+}

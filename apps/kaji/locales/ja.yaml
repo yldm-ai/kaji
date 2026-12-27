@@ -3385,6 +3385,10 @@ notifyTitleSessionError:
   message: セッションの対応が必要
 notifyTitleSessionFinished:
   message: セッションが完了
+notifyTitleAutomationFailed:
+  message: "自動化が失敗しました"
+notifyTitleAutomationApproval:
+  message: "自動化が承認を待っています"
 notifyTitleSnoozeOver:
   message: スヌーズが終了
 notifySessionFinishedDetail:

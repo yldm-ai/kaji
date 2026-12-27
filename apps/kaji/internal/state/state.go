@@ -1496,6 +1496,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				s.handleTerminalAttention(ev)
 			})
 		},
+		OnAutomationAttention: func(ev protocol.AutomationAttentionEvent) {
+			onHost(func() { s.handleAutomationAttention(ev) })
+		},
 		OnPluginsChanged: func(list []protocol.PluginManifest) {
 			s.Scope.Post(func() {
 				s.pluginPushes++
