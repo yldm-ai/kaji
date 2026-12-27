@@ -240,3 +240,42 @@ func TestArenaReceiptSurvivesReopenAndBindsSlots(t *testing.T) {
 		t.Fatal("retargeted previous key")
 	}
 }
+
+func TestHomeKeepsAFileThatDidNotArrive(t *testing.T) {
+	s, d, q := newPromptTestState(t)
+	s.Projects = core.NewSignalFunc(s.Scope, []protocol.Project{{ID: "a", Name: "Atlas", Path: "/a"}, {ID: "b", Name: "Books", Path: "/b"}}, nil)
+	s.ActiveNav = core.NewSignal(s.Scope, NavHome)
+	s.Home = newHomeState(s.Scope, s)
+	h := s.Home
+	h.SetProject("a")
+	h.SetDraft("Rebuild this page")
+	h.upload("shot.png", "image/png", []byte("png"), "")
+	if up := h.Uploads(); len(up) != 1 || up[0].Name != "shot.png" || !h.Uploading() || len(s.Chat.Uploads()) != 0 {
+		t.Fatalf("on its way: %+v", up)
+	}
+	d.upload(t, "disk full")
+	q.drainUntil(t, "the failure", func() bool { up := h.Uploads(); return len(up) == 1 && up[0].Error != "" })
+	if _, ok := h.takeDispatch(); ok || h.Draft() == "" {
+		t.Fatal("the task went out without its picture")
+	}
+	h.SetProject("b")
+	if h.Uploading() {
+		t.Fatal("the file shows in another project's draft")
+	}
+	h.SetProject("a")
+
+	s.Chat.RetryUpload(h.Uploads()[0].ID)
+	d.upload(t, "")
+	q.drainUntil(t, "the picture", func() bool { return len(h.Attachments()) == 1 })
+	if h.Uploading() || h.Attachments()[0].Name != "shot.png" || h.Attachments()[0].Data != "" {
+		t.Fatalf("attached %+v", h.Attachments())
+	}
+
+	h.upload("notes.txt", "text/plain", []byte("notes"), "")
+	d.upload(t, "disk full")
+	q.drainUntil(t, "the second failure", func() bool { up := h.Uploads(); return len(up) == 1 && up[0].Error != "" })
+	s.Chat.CancelUpload(h.Uploads()[0].ID)
+	if r, ok := h.takeDispatch(); !ok || len(r.Attachments) != 1 {
+		t.Fatalf("after the file was removed: %v with %d files", ok, len(r.Attachments))
+	}
+}
