@@ -78,7 +78,7 @@ func TestApproveInTheChat(t *testing.T) {
 		return strings.Join(got, " ")
 	})
 	tg.write(8, -5, "@helper_bot release it")
-	first := waitsInChat(t, tg, "`Bash` waits for approval", "make release")
+	first := waitsInChat(t, tg, `"Bash"`, "waits for approval", "make release")
 	say := func(from int64, text, want string) {
 		t.Helper()
 		tg.write(from, -5, "@helper_bot "+text)

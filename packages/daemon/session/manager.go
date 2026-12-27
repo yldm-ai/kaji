@@ -1416,7 +1416,9 @@ func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, sink *ma
 		req.ID = "qst-" + uuid.NewString()[:8]
 	}
 	if req.SessionID == "" {
+		la.mu.Lock()
 		req.SessionID = la.snap.ID
+		la.mu.Unlock()
 	}
 	if req.CreatedAt.IsZero() {
 		req.CreatedAt = la.askTime(req.ID)
@@ -1542,7 +1544,9 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 		req.ID = "perm-" + uuid.NewString()[:8]
 	}
 	if req.SessionID == "" {
+		la.mu.Lock()
 		req.SessionID = la.snap.ID
+		la.mu.Unlock()
 	}
 	if req.CreatedAt.IsZero() {
 		req.CreatedAt = la.askTime(req.ID)
