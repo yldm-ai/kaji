@@ -225,6 +225,8 @@ func (ev *HookEvent) describe() string {
 	switch {
 	case ev.Type == HookControlTest:
 		return "This is a test of the control center's webhook."
+	case ev.Backlog != nil:
+		return ev.Backlog.describe()
 	case ev.Digest != nil:
 		return ev.Digest.describe()
 	case ev.Rollout != nil:
