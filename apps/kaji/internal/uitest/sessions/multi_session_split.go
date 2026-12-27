@@ -82,4 +82,32 @@ func MultiSessionSplit(t *testing.T) {
 	app.WaitForGone("id:pane-session-split", 3*time.Second)
 	app.Key("mod+shift+\\")
 	app.WaitFor("id:split-pane-host >> id:pane-session-split", 3*time.Second)
+
+	// 5. A session of another workspace beside the main one is on screen, so the daemon sends no notice about it, and what it waits for shows in the same slot.
+	app.Press("id:session-split-ungroup")
+	app.WaitForGone("id:pane-session-split", 3*time.Second)
+	other, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: impl.Cwd, Title: "Release notes", InitialSession: &protocol.SessionConfig{Provider: "demo", Title: "Write the notes"}})
+	if err != nil || other.Session == nil {
+		t.Fatalf("create workspace: %v", err)
+	}
+	// A pointer left on the list holds it still, and the new row would wait.
+	app.Hover("id:session-composer")
+	fixture.RevealRow(app, other.Workspace.ID)
+	app.Hover("id:ws-row-" + other.Workspace.ID)
+	app.RightClick("id:ws-row-" + other.Workspace.ID)
+	app.WaitFor("id:ws-menu-split-"+other.Workspace.ID, 3*time.Second)
+	app.Press("id:ws-menu-split-" + other.Workspace.ID)
+	app.WaitUntil(3*time.Second, func() bool {
+		return app.Exists("id:session-split-workspace") && app.Find("id:session-split-workspace").Text == "Release notes"
+	})
+	app.Type("id:session-split-composer", "Run shell verification with permission")
+	app.Key("enter")
+	app.WaitFor("id:attention-header >> text:Write the notes", 8*time.Second)
+	app.Settle()
+	app.Screenshot("multi-session-split/04-another-workspace-asks")
+	app.Press("id:attention-slot >> id:perm-allow-once")
+	app.WaitForGone("id:attention-slot >> id:permission-card", 8*time.Second)
+	if _, err := cl.WaitForFinish(ctx, other.Session.ID, 10000); err != nil {
+		t.Fatal(err)
+	}
 }

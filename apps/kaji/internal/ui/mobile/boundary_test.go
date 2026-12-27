@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// The two apps stay apart: only the phone's executable and the tests know the phone's shell, only the desktop's executable and the tests the desktop's, and what both share knows neither. The files are parsed one by one, so those of every platform count.
+// Studio embeds Desktop's console. Only Studio owns the world, and only Mobile owns the phone shell. Parse every platform's files.
 func TestImportBoundaries(t *testing.T) {
 	const app, ui = "github.com/yldm-ai/kaji/apps/kaji", "github.com/yldm-ai/kaji/apps/kaji/internal/ui/"
 	var layouts []string
@@ -53,7 +53,7 @@ func TestImportBoundaries(t *testing.T) {
 			}
 			// Cross-layout tests compare the same interaction on two surfaces.
 			if !strings.HasSuffix(path, "_test.go") && !in(pkg, app+"/internal/uitest") {
-				if in(imported, ui+"desktop") && !in(pkg, ui+"desktop") && pkg != ui+"shell" {
+				if in(imported, ui+"desktop") && !in(pkg, ui+"desktop") && pkg != ui+"shell" && pkg != app && pkg != app+"/studio" {
 					t.Errorf("%s imports desktop presentation %s outside the layout selector", path, imported)
 				}
 				if in(imported, ui+"phone") && !in(pkg, ui+"phone") && !in(pkg, ui+"mobile") && pkg != app+"/mobile" {
@@ -66,8 +66,8 @@ func TestImportBoundaries(t *testing.T) {
 				if in(imported, ui+"mobile") && !in(pkg, ui+"mobile") && pkg != app+"/mobile" {
 					t.Errorf("%s imports the phone's shell, which only the phone's app may", path)
 				}
-				if in(imported, ui+"shell") && !in(pkg, ui+"shell") && pkg != app {
-					t.Errorf("%s imports the desktop's shell, which only the desktop's app may", path)
+				if in(imported, ui+"shell") && !in(pkg, ui+"shell") && pkg != app+"/studio" {
+					t.Errorf("%s imports the 3D shell outside the Studio app", path)
 				}
 			}
 			if in(pkg, ui+"mobile") && (in(imported, ui+"shell") || in(imported, ui+"studio")) {

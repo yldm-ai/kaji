@@ -10,7 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-func dockIconPicker(cx *core.Scope, app *state.AppState) core.Node {
+func DockIconPicker(cx *core.Scope, app *state.AppState) core.Node {
 	if !appicon.Supported {
 		return core.Group{}
 	}

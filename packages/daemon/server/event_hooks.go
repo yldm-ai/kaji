@@ -157,6 +157,10 @@ func (h *eventHooks) record(ev protocol.HookEvent, webhook bool) {
 		return
 	}
 	h.seq++
+	if ev.Session != nil {
+		// A control center replaces the commands with those that work from its computer.
+		ev.Needs = protocol.WithCommands(ev.Needs, ev.Session.ID, "")
+	}
 	if ev.ID == "" {
 		ev.ID, ev.Time = uuid.NewString(), time.Now().UTC()
 	}
@@ -197,6 +201,13 @@ func (h *eventHooks) record(ev protocol.HookEvent, webhook bool) {
 		}
 		c.enqueue(websocket.MessageText, envBytes)
 	}
+}
+
+// unwatch ends what watch began.
+func (h *eventHooks) unwatch(client *wsClient) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.watchers, client)
 }
 
 // watch sends client every event from now on. The state and the missed events in the answer end where those begin.
@@ -267,6 +278,9 @@ func sameKept(a, b *protocol.SessionKept) bool {
 func (d *Daemon) controlSession(a protocol.SessionSnapshot) protocol.ControlSession {
 	s := protocol.ControlSession{HookSession: d.hookSession(a), State: protocol.SessionHookState(a), NeedsInputSince: protocol.SessionHookNeedsInputSince(a), Requests: d.askedNeeds(a), Progress: a.Progress, ProgressAt: sessionProgressAt(a)}
 	s.Result = resultOf(a, s)
+	if s.State == protocol.HookStateFailed || s.State == protocol.HookStateWaitingReset {
+		s.Error = eventError(a.LastError)
+	}
 	return s
 }
 
@@ -321,7 +335,7 @@ func (h *eventHooks) turnSettled(ev session.TurnSettled) {
 	typ, turn := protocol.HookSessionFinished, &protocol.HookTurn{ID: ev.TurnID, Outcome: protocol.HookTurnCompleted, Continues: ev.Continues}
 	switch {
 	case ev.Failed:
-		typ, turn.Outcome, turn.Error = protocol.HookSessionFailed, protocol.HookTurnFailed, ev.Session.LastError
+		typ, turn.Outcome, turn.Error = protocol.HookSessionFailed, protocol.HookTurnFailed, eventError(ev.Session.LastError)
 	case ev.Canceled:
 		turn.Outcome = protocol.HookTurnCanceled
 	case !ev.Continues:
@@ -355,7 +369,7 @@ func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 	if state != protocol.HookStateRunning {
 		next.Cut = last.Cut
 	}
-	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &next.HookSession, State: state, PreviousState: prev, NeedsInputSince: next.NeedsInputSince, Progress: next.Progress, Result: next.Result}
+	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &next.HookSession, State: state, PreviousState: prev, NeedsInputSince: next.NeedsInputSince, Progress: next.Progress, Result: next.Result, Error: next.Error}
 	if state == protocol.HookStateNeedsInput {
 		ev.Needs = protocol.WithAges(next.AllNeeds(), time.Now())
 	}

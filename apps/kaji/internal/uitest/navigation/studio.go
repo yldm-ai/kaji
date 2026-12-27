@@ -9,10 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/office"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
@@ -665,7 +666,7 @@ func StudioCompany(t *testing.T) {
 
 // StudioAtrium checks the full floor and both cast rigs without starting an assignment.
 func StudioAtrium(t *testing.T) {
-	if !screens.StudioFixture() {
+	if !office.StudioFixture() {
 		t.Skip("needs -tags kajistudiofixture")
 	}
 	opts := []nsgotest.Option{fixture.FocusingViews(), fixture.EnglishStorage(map[string]string{"kaji.language": `{"version":0,"value":"zh-Hans"}`})}
@@ -886,7 +887,7 @@ func StudioGame(t *testing.T) {
 
 // StudioDecisions checks the cross-product inbox and the three independent detail views.
 func StudioDecisions(t *testing.T) {
-	if !screens.StudioFixture() {
+	if !office.StudioFixture() {
 		t.Skip("needs -tags kajistudiofixture")
 	}
 	opts := []nsgotest.Option{fixture.FocusingViews()}
@@ -938,7 +939,7 @@ func StudioDecisions(t *testing.T) {
 
 // StudioOffice photographs the busy office floor for review. It needs the screenshot fixture (-tags kajistudiofixture), which fills every room with a fake assignment in a different phase and rests four bots in the lounge.
 func StudioOffice(t *testing.T) {
-	if !screens.StudioFixture() {
+	if !office.StudioFixture() {
 		t.Skip("needs -tags kajistudiofixture")
 	}
 	opts := []nsgotest.Option{fixture.FocusingViews()}

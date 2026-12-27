@@ -84,7 +84,7 @@ func referenceActions(cx *core.Scope, app *state.AppState, link func() chatview.
 			}
 			return false
 		}},
-		{id: "reveal", icon: lucide.LocateFixed, label: locales.EditorRevealInFiles, shown: inWorkspace, run: func() {
+		{id: "reveal", icon: lucide.LocateFixed, label: locales.EditorRevealInFiles, shown: func() bool { return inWorkspace() && !app.SinglePane.Get() }, run: func() {
 			app.ExplorerOpen.Set(true)
 			app.RevealInExplorer(link().Path)
 		}},
@@ -125,6 +125,11 @@ func referenceItems(cx *core.Scope, actions []referenceAction) []core.Node {
 		out = append(out, item)
 	}
 	return out
+}
+
+// ReplyLinkMenu is the menu of a link in what a session says.
+func ReplyLinkMenu(cx *core.Scope, app *state.AppState) func(string, []core.MenuItem) []core.MenuItem {
+	return referenceLinkMenu(cx, app, func(url string) chatview.Link { return chatview.ClassifyLink(url, reviewdata.WorkspaceRoot(app)) })
 }
 
 // referenceLinkMenu is the menu of a link in a text (textview.View.LinkMenu): referenceActions for a file, as classify tells, and webLinkMenu for the rest. The menu is made as the text renders, which must not depend on what it reads.

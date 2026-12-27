@@ -23,7 +23,9 @@ func AttentionSlot(cx *core.Scope, app *state.AppState) core.Node {
 	slot := app.Slot
 	colors := ui.ColorsOf(cx)
 	ref := &core.Ref{}
-	focused := core.NewSignal(cx, false)
+	focused, hovered := core.NewSignal(cx, false), core.NewSignal(cx, false)
+	cx.Effect(func() { slot.AtHand.Set(focused.Get() || hovered.Get()) })
+	cx.Cleanup(func() { slot.AtHand.Set(false) })
 	// Open trails the cards by a step, so a card shows at once and the slot stays while its last card makes way for the offer.
 	shown := func() bool { return len(slot.Cards.Get()) > 0 || slot.Open.Get() }
 	// The slot takes the focus it was asked for once it shows; with nothing to show the request lapses.
@@ -35,6 +37,7 @@ func AttentionSlot(cx *core.Scope, app *state.AppState) core.Node {
 		cx.Untrack(func() {
 			app.Shell.FocusAttentionSlot.Set(false)
 			if show {
+				slot.TakeUp()
 				cx.Post(ref.Focus)
 			}
 		})
@@ -55,12 +58,15 @@ func AttentionSlot(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{
 		When: shown,
 		Then: func(cx *core.Scope) core.Node {
+			cx.Cleanup(func() { hovered.Set(false) })
 			return core.View{
-				TestID:    "attention-slot",
-				Ref:       ref,
-				Focusable: func() bool { return true },
-				OnFocus:   func() { focused.Set(true) },
-				OnBlur:    func() { focused.Set(false) },
+				TestID:       "attention-slot",
+				Ref:          ref,
+				Focusable:    func() bool { return true },
+				OnFocus:      func() { focused.Set(true) },
+				OnBlur:       func() { focused.Set(false) },
+				OnMouseEnter: func(core.MouseEvent) { hovered.Set(true) },
+				OnMouseLeave: func(core.MouseEvent) { hovered.Set(false) },
 				Style: core.Style{
 					Width:        core.Pct(100),
 					MaxWidth:     app.Chat.MaxWidth(760),
@@ -102,7 +108,14 @@ func AttentionSlot(cx *core.Scope, app *state.AppState) core.Node {
 											card = c
 										}
 									}
-									return slotCardBody(cx, app, card, focused.Get)
+									if card.Kind != state.SlotQuestion {
+										return slotCardBody(cx, app, card, focused.Get)
+									}
+									return core.Show{
+										When: func() bool { return slot.Aside(card.Key) },
+										Then: func(cx *core.Scope) core.Node { return questionAsideLine(cx, app, card) },
+										Else: func(cx *core.Scope) core.Node { return questionCard(cx, app, card, focused.Get, true) },
+									}
 								}),
 							}
 						},
@@ -184,7 +197,7 @@ func slotCardBody(cx *core.Scope, app *state.AppState, c state.SlotCard, focused
 	case state.SlotPermission:
 		return permissionCard(cx, app, c, focused)
 	case state.SlotQuestion:
-		return questionCard(cx, app, c, focused)
+		return questionCard(cx, app, c, focused, false)
 	case state.SlotTurnLimit:
 		return turnLimitCard(cx, app, c.Session.ID)
 	case state.SlotGitRecovery:
@@ -228,11 +241,13 @@ func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focus
 	toolWide := core.Node(core.Group{})
 	if len(p.AlwaysRules) > 0 && p.ToolName != "" && !strings.Contains(p.ToolName, " ") {
 		toolWide = motion.Action{
-			TestID:   "perm-allow-always-tool",
-			TextFunc: func() string { return locales.PermissionAllowAlwaysAny(cx, workspace.ClipLabel(p.ToolName, 40)) },
-			Variant:  ui.ButtonSecondary,
-			Size:     ui.SizeSmall,
-			OnPress:  decide(protocol.PermissionAllowAlways),
+			TestID: "perm-allow-always-tool",
+			TextFunc: func() string {
+				return locales.PermissionAllowAlwaysAny(cx, workspace.ClipLabel(protocol.ToolLabel(p.ToolName), 40))
+			},
+			Variant: ui.ButtonSecondary,
+			Size:    ui.SizeSmall,
+			OnPress: decide(protocol.PermissionAllowAlways),
 		}
 	}
 	return core.View{
@@ -243,7 +258,7 @@ func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focus
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
 					theme.Icon(lucide.ShieldAlert, 16, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
-					theme.Textf(func() string { return locales.PermissionTitle(cx) + " · " + p.ToolName }, 13, ui.Medium, colors.Text),
+					theme.Textf(func() string { return locales.PermissionTitle(cx) + " · " + protocol.ToolLabel(p.ToolName) }, 13, ui.Medium, colors.Text),
 				},
 			},
 			core.Text{

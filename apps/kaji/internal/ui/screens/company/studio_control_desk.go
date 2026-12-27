@@ -10,7 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
+
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -79,6 +79,9 @@ func NewControlDesk(cx *core.Scope, deps ControlRoomDeps) *ControlDesk {
 		if e.Level >= 0 && e.Level < deps.Floors() && e.Level != deps.FloorIndex.GetUntracked() {
 			deps.FloorIndex.Set(e.Level)
 		}
+		if deps.SelectedID.GetUntracked() != e.ID {
+			d.commandText.Set("")
+		}
 		deps.SelectedID.Set(e.ID)
 		deps.FocusRoom.Set(e.Room)
 		deps.FocusSeat.Set(e.Seat)
@@ -109,31 +112,39 @@ func NewControlDesk(cx *core.Scope, deps ControlRoomDeps) *ControlDesk {
 		})
 	}
 
+	// taken empties the field of an order the host has taken, unless something else has been typed since.
+	taken := func(field *core.Signal[string], text string) {
+		if strings.TrimSpace(field.GetUntracked()) == text {
+			field.Set("")
+		}
+	}
+
 	d.sendInlineCommand = func(emp ControlEmployee) {
 		text := strings.TrimSpace(d.commandText.GetUntracked())
 		if text == "" {
 			return
 		}
 		plan := PlanControlCommand(emp, text)
-		d.commandText.Set("")
 		deps.EmitBeam("@ceo", plan.Room, emp.Seat, plan.BeamKind)
+		answered := func(ok bool) {
+			if ok {
+				deps.App.NotifyInfo(locales.StudioControlSent(cx))
+			} else if deps.SelectedID.GetUntracked() == emp.ID && d.commandText.GetUntracked() == "" {
+				// What the host did not take goes back into the field.
+				d.commandText.Set(text)
+			}
+		}
 		switch plan.Route {
 		case RouteSteer, RouteSession:
-			deps.Game.CommandSession(plan.SessionID, plan.Text, plan.Route == RouteSteer, func(ok bool) {
-				if ok {
-					deps.App.NotifyInfo(locales.StudioControlSent(cx))
-				} else if deps.SelectedID.GetUntracked() == emp.ID && d.commandText.GetUntracked() == "" {
-					// What the host did not take goes back into the field.
-					d.commandText.Set(text)
-				}
-			})
+			d.commandText.Set("")
+			deps.Game.CommandSession(plan.SessionID, plan.Text, plan.Route == RouteSteer, answered)
 		case RouteMissionNote:
 			if it := deps.Find(plan.MissionID); it.ID != "" {
-				deps.Game.ControlMission(it, protocol.StudioControl{Action: "note", Assignment: plan.Text})
-				deps.App.NotifyInfo(locales.StudioControlSent(cx))
+				d.commandText.Set("")
+				deps.Game.NoteMission(it, plan.Text, answered)
 			}
 		default:
-			d.Dispatch(protocol.StudioOrder{BotID: plan.BotID, Room: plan.Room, Level: plan.Level, Brief: plan.Text}, "dispatch", nil)
+			d.Dispatch(protocol.StudioOrder{BotID: plan.BotID, Room: plan.Room, Level: plan.Level, Brief: plan.Text}, "dispatch", func() { taken(d.commandText, text) })
 		}
 	}
 
@@ -148,11 +159,7 @@ func NewControlDesk(cx *core.Scope, deps ControlRoomDeps) *ControlDesk {
 			target = PickAutoDispatchRoom(d.Roster(), level, deps.ProjectID() != "")
 		}
 		// The brief stays in the field until the host takes the order, so a dropped connection never loses it.
-		d.Dispatch(protocol.StudioOrder{Room: target, Level: level, Brief: brief}, "dispatch", func() {
-			if strings.TrimSpace(d.DispatchText.GetUntracked()) == brief {
-				d.DispatchText.Set("")
-			}
-		})
+		d.Dispatch(protocol.StudioOrder{Room: target, Level: level, Brief: brief}, "dispatch", func() { taken(d.DispatchText, brief) })
 	}
 
 	d.SendBroadcast = func(summonMeeting bool) {
@@ -163,7 +170,6 @@ func NewControlDesk(cx *core.Scope, deps ControlRoomDeps) *ControlDesk {
 		if text == "" && summonMeeting {
 			text = locales.StudioControlSummon(cx)
 		}
-		d.BroadcastText.Set("")
 		level := deps.FloorIndex.GetUntracked()
 		if summonMeeting {
 			// Emit converging beams from active rooms into the meeting room.
@@ -175,9 +181,10 @@ func NewControlDesk(cx *core.Scope, deps ControlRoomDeps) *ControlDesk {
 				}
 			}
 			deps.EmitBeam("@ceo", "meeting", -1, "broadcast")
-			d.Dispatch(protocol.StudioOrder{Room: "meeting", Level: level, Brief: text}, "broadcast", nil)
+			d.Dispatch(protocol.StudioOrder{Room: "meeting", Level: level, Brief: text}, "broadcast", func() { taken(d.BroadcastText, text) })
 			return
 		}
+		d.BroadcastText.Set("")
 		var ended func(bool)
 		if d.BroadcastEnded != nil {
 			ended = func(taken bool) { d.BroadcastEnded(text, taken) }
@@ -199,7 +206,7 @@ func NewControlDesk(cx *core.Scope, deps ControlRoomDeps) *ControlDesk {
 			} else if e.HasMission && e.MissionID != "" && e.MissionStatus != protocol.BotItemClosed && !seenMission[e.MissionID] {
 				seenMission[e.MissionID] = true
 				if it := deps.Find(e.MissionID); it.ID != "" {
-					deps.Game.ControlMission(it, protocol.StudioControl{Action: "note", Assignment: text})
+					deps.Game.NoteMission(it, text, ended)
 					if e.Level == level {
 						deps.EmitBeam("@ceo", e.Room, -1, "broadcast")
 					}
@@ -216,12 +223,14 @@ func NewControlDesk(cx *core.Scope, deps ControlRoomDeps) *ControlDesk {
 		if sent == 0 {
 			// No active room yet — dispatch to the meeting room as an all-hands kickoff.
 			deps.EmitBeam("@ceo", "meeting", -1, "broadcast")
-			var taken func()
+			accepted := func() { taken(d.BroadcastText, text) }
 			if ended != nil {
 				ended(false)
-				taken = func() { ended(true) }
+				accepted = func() { ended(true) }
+			} else {
+				d.BroadcastText.Set(text)
 			}
-			d.Dispatch(protocol.StudioOrder{Room: "meeting", Level: level, Brief: text}, "broadcast", taken)
+			d.Dispatch(protocol.StudioOrder{Room: "meeting", Level: level, Brief: text}, "broadcast", accepted)
 			return
 		}
 		deps.App.NotifyInfo(locales.StudioControlBroadcastSent(cx))
@@ -235,7 +244,7 @@ func (d *ControlDesk) Permission(cx *core.Scope, emp ControlEmployee) core.Node 
 		return nil
 	}
 	perm := emp.Permissions[0]
-	permTitle := NonEmptyStr(perm.Title, perm.ToolName)
+	permTitle := protocol.ToolLabel(NonEmptyStr(perm.Title, perm.ToolName))
 	permDetail := NonEmptyStr(perm.Command, perm.FilePath, perm.Description)
 	permKids := []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
@@ -482,7 +491,7 @@ func (d *ControlDesk) Reassign(cx *core.Scope, emp ControlEmployee) core.Node {
 		rm := r
 		roomMenuItems = append(roomMenuItems, motion.MenuItem{
 			TestID:   "studio-ctrl-move-room-" + rm.ID,
-			Icon:     studio.StationIcon(d.Deps.Kind(), rm.ID, targetLvl),
+			Icon:     StationIcon(d.Deps.Kind(), rm.ID, targetLvl),
 			TextFunc: func() string { return d.Deps.RoomName(rm.ID, targetLvl) },
 			OnSelect: func() { d.MoveRoom.Set(rm.ID) },
 		})
@@ -519,7 +528,7 @@ func (d *ControlDesk) Reassign(cx *core.Scope, emp ControlEmployee) core.Node {
 					Open:         roomMenuOpen.Get,
 					OnOpenChange: func(v bool, _ base.Reason) { roomMenuOpen.Set(v) },
 					LabelFunc:    func() string { return d.Deps.RoomName(targetRm, targetLvl) },
-					Trigger:      ui.Button{Icon: studio.StationIcon(d.Deps.Kind(), targetRm, targetLvl), TextFunc: func() string { return d.Deps.RoomName(targetRm, targetLvl) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall},
+					Trigger:      ui.Button{Icon: StationIcon(d.Deps.Kind(), targetRm, targetLvl), TextFunc: func() string { return d.Deps.RoomName(targetRm, targetLvl) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall},
 					Children:     roomMenuItems,
 				},
 				motion.Button{
@@ -575,7 +584,7 @@ func (d *ControlDesk) DispatchTarget(cx *core.Scope) core.Node {
 		}
 		items = append(items, motion.MenuItem{
 			TestID:   "studio-ctrl-dispatch-" + r.ID,
-			Icon:     func() *core.SVG { return studio.StationIcon(d.Deps.Kind(), r.ID, floor())() },
+			Icon:     func() *core.SVG { return StationIcon(d.Deps.Kind(), r.ID, floor())() },
 			TextFunc: func() string { return d.Deps.RoomName(r.ID, floor()) },
 			OnSelect: func() { d.dispatchRoom.Set(r.ID) },
 		})

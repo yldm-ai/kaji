@@ -27,7 +27,10 @@ func TestNarrowWindowStaysTheDesktop(t *testing.T) {
 	for _, width := range []core.Points{1280, 420} {
 		app.Resize(width, 800)
 		app.Settle()
-		if s.SinglePane.GetUntracked() {
+		var single bool
+		app.Post(func() { single = s.SinglePane.GetUntracked() })
+		app.Settle()
+		if single {
 			t.Errorf("%v points turned the phone's navigation on", width)
 		}
 		for _, id := range []string{"tab-bar", "tab-spaces"} {
@@ -60,7 +63,10 @@ func TestOfficeSurvivesANarrowWindow(t *testing.T) {
 	app.Settle()
 	app.Resize(1280, 800)
 	app.Settle()
-	if nav := s.ActiveNav.GetUntracked(); nav != state.NavStudio {
+	var nav state.NavSection
+	app.Post(func() { nav = s.ActiveNav.GetUntracked() })
+	app.Settle()
+	if nav != state.NavStudio {
 		t.Fatalf("the window came back at %q", nav)
 	}
 }

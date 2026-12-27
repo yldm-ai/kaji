@@ -125,7 +125,7 @@ func settingsStudio(cx *core.Scope, app *state.AppState) core.Node {
 	kinds := func() []ui.Option[string] {
 		out := make([]ui.Option[string], 0, len(protocol.StudioKinds))
 		for _, kind := range protocol.StudioKinds {
-			title := studioKindTitle(kind)
+			title := StudioKindTitle(kind)
 			out = append(out, ui.Option[string]{Value: kind, LabelFunc: func() string { return title(cx) }, TestID: "settings-studio-kind-" + kind})
 		}
 		return out
@@ -137,7 +137,7 @@ func settingsStudio(cx *core.Scope, app *state.AppState) core.Node {
 		Children: []core.Node{
 			settingItem(cx, app, "studio.kind", motion.FormRow{
 				TitleFunc:  func() string { return locales.ShellOnboardCompanyType(cx) },
-				DetailFunc: func() string { return studioKindBlurb(profile().Kind)(cx) },
+				DetailFunc: func() string { return StudioKindBlurb(profile().Kind)(cx) },
 				Control: motion.Select[string]{
 					TestID:    "settings-studio-kind",
 					LabelFunc: func() string { return locales.ShellOnboardCompanyType(cx) },

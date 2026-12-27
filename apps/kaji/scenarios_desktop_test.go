@@ -9,6 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/hosts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/navigation"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/settings"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/workbench"
 )
 
 func TestDesktopPet(t *testing.T)      { settings.DesktopPet(t) }
@@ -46,3 +47,8 @@ func TestKajiRepositoryViewFinishesWriteAfterItsTabCloses(t *testing.T) {
 func TestKajiRepositoryViewFinishesWriteAfterReconnect(t *testing.T) {
 	gitops.RepositoryViewFinishesWriteAfterReconnect(t)
 }
+
+func TestKajiDesktopWorkbench(t *testing.T)    { workbench.Workbench(t) }
+func TestKajiDesktopHasNoWorld(t *testing.T)   { workbench.HasNoWorld(t) }
+func TestKajiDesktopNarrowWindow(t *testing.T) { workbench.NarrowWindow(t) }
+func TestKajiDesktopLight(t *testing.T)        { workbench.Light(t) }

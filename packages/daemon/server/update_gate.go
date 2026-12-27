@@ -379,6 +379,10 @@ func (d *Daemon) Drain(wait time.Duration) protocol.DaemonPrepareRestartResponse
 	if !resp.Ready {
 		return resp
 	}
+	// Whoever asked for this hears that it was accepted.
+	d.versionAnswer.Lock()
+	time.Sleep(lifecycleFlushDelay)
+	d.versionAnswer.Unlock()
 	d.scripts.HandOver()
 	d.mu.Lock()
 	d.draining = true
@@ -387,11 +391,8 @@ func (d *Daemon) Drain(wait time.Duration) protocol.DaemonPrepareRestartResponse
 	return resp
 }
 
-// OwnScripts returns the scripts this daemon started, for the daemon that took over from it.
-func (d *Daemon) OwnScripts() []scripts.Snapshot { return d.scripts.Own() }
-
-// StopScripts ends the scripts a drained daemon kept.
-func (d *Daemon) StopScripts() { d.scripts.StopOwn() }
+// HandedScripts returns the scripts a drained daemon left running.
+func (d *Daemon) HandedScripts() []scripts.Handed { return d.scripts.Handed() }
 
 func (d *Daemon) armRestartHoldGrace() {
 	g := &d.gate

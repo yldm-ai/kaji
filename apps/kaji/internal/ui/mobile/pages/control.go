@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/office"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -37,12 +39,14 @@ const (
 	controlTurn = 300 * time.Millisecond
 	// controlSlide is how long the next card takes to come in.
 	controlSlide = 240 * time.Millisecond
+	// controlArchived is how many archived sessions the list shows at first, and how many more each time.
+	controlArchived = 30
 )
 
 // NewPhoneStudio reads the active host's company for the lifetime of cx.
 func NewPhoneStudio(cx *core.Scope, app *state.AppState) *orderui.PhoneStudio {
 	s := &orderui.PhoneStudio{}
-	screens.StudioGame(cx, app, s.Views(cx, app), nil)
+	office.StudioGame(cx, app, s.Views(cx, app), nil)
 	return s
 }
 
@@ -67,6 +71,10 @@ type controlView struct {
 	// Tasks are the new conversations whose workspace is still being made, or could not be.
 	Tasks []state.HomeDispatch
 	Rows  []state.ControlRow
+	// More is how many archived sessions there are besides those in Rows.
+	More int
+	// Dense gives each row one line for what it says, where there are many or some need the user.
+	Dense bool
 }
 
 // controlAsk is what the user asked the page for. The list is built anew when it changes, wherever the page is scrolled to.
@@ -87,7 +95,9 @@ type controlPage struct {
 	searching *core.Signal[bool]
 	// unsentOnly has the page show controlQueued, which ControlState does not know.
 	unsentOnly *core.Signal[bool]
-	view       func() controlView
+	// archived is how many archived sessions the list shows at most.
+	archived *core.Signal[int]
+	view     func() controlView
 
 	scroll *core.Ref
 	last   controlView
@@ -115,7 +125,7 @@ type controlPage struct {
 func newControlPage(cx *core.Scope, app *state.AppState) *controlPage {
 	c := &controlPage{
 		cx: cx, app: app, colors: phone.ColorsOf(cx), clock: usageview.MinuteClock(cx),
-		query: core.NewSignal(cx, ""), searching: core.NewSignal(cx, false), unsentOnly: core.NewSignal(cx, false), sort: core.NewSignal(cx, 0),
+		query: core.NewSignal(cx, ""), searching: core.NewSignal(cx, false), unsentOnly: core.NewSignal(cx, false), sort: core.NewSignal(cx, 0), archived: core.NewSignal(cx, controlArchived),
 		later: core.NewSignal(cx, ""), task: core.NewSignal(cx, ""), retrying: core.NewSignalFunc(cx, map[string]bool{}, nil),
 		scroll: &core.Ref{}, moved: map[string]time.Time{}, shift: map[string]int{}, swipes: ui.NewSwipeActionsGroup(), followed: map[string]bool{},
 	}
@@ -133,7 +143,9 @@ func newControlPage(cx *core.Scope, app *state.AppState) *controlPage {
 func (c *controlPage) wanted() controlView {
 	ctl := c.app.Control
 	if c.searching.Get() {
-		return controlView{Away: !phone.Online(c.app), Rows: c.matches()}
+		v := controlView{Away: !phone.Online(c.app), Dense: true}
+		v.Rows, v.More = c.cutArchive(c.matches())
+		return v
 	}
 	filter, counts := c.filter(), c.counts()
 	v := controlView{Away: !phone.Online(c.app), Stacked: filter == state.ControlWaiting}
@@ -141,6 +153,9 @@ func (c *controlPage) wanted() controlView {
 		v.Rows = c.queued()
 	} else {
 		v.Rows = ctl.Threads()
+		if filter == state.ControlAll || filter == state.ControlArchived {
+			v.Rows, v.More = c.cutArchive(append(v.Rows, ctl.Archive.Get()...))
+		}
 	}
 	if filter == state.ControlAll || v.Stacked {
 		v.Deck = ctl.Deck.Get()
@@ -148,13 +163,13 @@ func (c *controlPage) wanted() controlView {
 			v.Pressure = 1 + len(p.Heaviest)
 		}
 	}
-	if filter == state.ControlAll {
-		v.Tasks = c.app.Home.Dispatches()
-	}
-	busy := counts[state.ControlWaiting]+counts[state.ControlFailed]+counts[controlQueued] > 0 || counts[state.ControlAll] > controlQuiet
-	if busy || filter != state.ControlAll || counts[state.ControlSnoozed] > 0 {
-		for _, f := range slices.Insert(slices.Clone(state.ControlFilters), 2, controlQueued) {
-			if f == state.ControlAll || f == filter || counts[f] > 0 {
+	v.Tasks = c.tasks(filter)
+	busy := ctl.Waiting()+counts[state.ControlFailed]+counts[controlQueued] > 0 || counts[state.ControlAll]-counts[state.ControlArchived] > controlQuiet
+	v.Dense = busy || filter != state.ControlAll || counts[state.ControlSnoozed] > 0
+	if counts[state.ControlAll] > 0 || v.Dense {
+		v.Chips = append([]state.ControlFilter{state.ControlAll}, state.ControlStatuses...)
+		for _, f := range []state.ControlFilter{controlQueued, state.ControlSnoozed} {
+			if f == filter || counts[f] > 0 {
 				v.Chips = append(v.Chips, f)
 			}
 		}
@@ -163,6 +178,30 @@ func (c *controlPage) wanted() controlView {
 		v.Near = c.near()
 	}
 	return v
+}
+
+// tasks are the new conversations without a workspace under filter f.
+func (c *controlPage) tasks(f state.ControlFilter) []state.HomeDispatch {
+	h := c.app.Home
+	return slices.DeleteFunc(slices.Clone(h.Dispatches()), func(d state.HomeDispatch) bool {
+		return f != state.ControlAll && f != state.ControlStatus(h.DispatchStatus(d))
+	})
+}
+
+// cutArchive is rows with as many archived sessions as the list shows for now, and how many that leaves out.
+func (c *controlPage) cutArchive(rows []state.ControlRow) ([]state.ControlRow, int) {
+	left, more := c.archived.Get(), 0
+	return slices.DeleteFunc(rows, func(r state.ControlRow) bool {
+		if r.Status != protocol.TaskArchived {
+			return false
+		}
+		if left > 0 {
+			left--
+			return false
+		}
+		more++
+		return true
+	}), more
 }
 
 // filter is the chosen filter. As the others do, the one of what is still to be sent gives way to the whole list once it leaves nothing.
@@ -178,14 +217,11 @@ func (c *controlPage) queued() []state.ControlRow {
 	return slices.DeleteFunc(slices.Clone(c.app.Control.Rows.Get()), func(r state.ControlRow) bool { return c.unsent(r) == "" })
 }
 
-// counts is how many rows each filter leaves. Nothing is known to run on hosts that do not answer.
+// counts is how many rows each filter leaves. Those by status add up to that of all, also while a host is away, whose rows have the last known status.
 func (c *controlPage) counts() map[state.ControlFilter]int {
-	// A copy: every reader of the page's state shares the map, and what is taken out while the host is away has to be there once it answers again.
+	// A copy: every reader of the page's state shares the map.
 	counts := maps.Clone(c.app.Control.Counts())
 	counts[controlQueued] = len(c.queued())
-	if !slices.ContainsFunc(c.app.Control.Rows.Get(), func(r state.ControlRow) bool { return r.Kind == state.AttentionWorking && c.answers(r) }) {
-		delete(counts, state.ControlRunning)
-	}
 	return counts
 }
 
@@ -447,6 +483,7 @@ func (c *controlPage) render(cx *core.Scope) core.Node {
 func (c *controlPage) header(cx *core.Scope) core.Node {
 	return phone.TabHeader(cx, c.app, func() string { return locales.TabControl(cx) },
 		phone.IconButton{TestID: "control-search", Icon: lucide.Search, Label: func() string { return locales.SidebarSearch(cx) }, Tint: c.colors.Text, OnPress: func() { c.search(!c.searching.GetUntracked()) }},
+		phone.IconButton{TestID: "control-sessions", Icon: lucide.ListTree, Label: func() string { return locales.PhSessionsAll(cx) }, Tint: c.colors.Text, OnPress: func() { navigation.Of(c.app.Shell).OpenPhoneDetail(navigation.PhoneSessions, "") }},
 		c.bell(cx))
 }
 
@@ -474,13 +511,18 @@ func (c *controlPage) bell(cx *core.Scope) core.Node {
 func (c *controlPage) chips(cx *core.Scope) core.Node {
 	names := map[state.ControlFilter]func(*core.Scope) string{
 		controlQueued: locales.PhControlQueued, state.ControlAll: locales.PhControlAll, state.ControlWaiting: locales.PhControlWaiting, state.ControlRunning: locales.PhControlRunning,
-		state.ControlNew: locales.PhControlNew, state.ControlFailed: locales.PhControlFailed, state.ControlSnoozed: locales.PhControlSnoozed,
+		state.ControlDone: locales.PhControlFinished, state.ControlFailed: locales.PhControlFailed, state.ControlArchived: locales.PhSpaceArchived, state.ControlSnoozed: locales.PhControlSnoozed,
 	}
 	return phone.Chips(cx, "control-chips", func() []phone.Chip {
 		counts := c.counts()
 		var out []phone.Chip
 		for _, f := range c.view().Chips {
-			out = append(out, phone.Chip{ID: cmp.Or(string(f), "all"), Text: names[f](cx), Count: counts[f], Waits: f == state.ControlWaiting})
+			chip := phone.Chip{ID: cmp.Or(string(f), "all"), Text: names[f](cx)}
+			// What is to be sent is counted by its status too, and what is snoozed is not in the list. Beside the others a number of theirs would not add up.
+			if f != controlQueued && f != state.ControlSnoozed {
+				chip.Count, chip.Counted, chip.Waits = counts[f], true, f == state.ControlWaiting
+			}
+			out = append(out, chip)
 		}
 		return out
 	}, func() string { return cmp.Or(string(c.filter()), "all") }, func(id string) {
@@ -513,6 +555,11 @@ func (c *controlPage) list(cx *core.Scope) core.Node {
 		core.View{TestID: "control-threads", Children: []core.Node{
 			core.EachFunc(func() []state.ControlRow { return c.view().Rows }, func(r state.ControlRow) string { return r.Key }, screens.EqualControlRow, c.thread),
 		}},
+		core.Show{When: func() bool { return c.view().More > 0 }, Then: func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{AlignItems: core.AlignCenter, Padding: core.Symmetric(6, phone.Inset)}, Children: []core.Node{
+				phone.TextAction(cx, "control-archive-more", func() string { return locales.ShellShowMore(cx) + " · " + strconv.Itoa(c.view().More) }, func() { c.archived.Update(func(n int) int { return n + controlArchived }) }),
+			}}
+		}},
 		core.Show{When: nothing, Then: c.empty},
 	)
 	page.Ref = c.scroll
@@ -541,6 +588,7 @@ func (c *controlPage) list(cx *core.Scope) core.Node {
 			studio.RefreshThen(done)
 		}
 		app.RefreshAllThen(done)
+		app.Control.LoadArchive()
 	}
 	return page
 }

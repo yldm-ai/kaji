@@ -3,10 +3,12 @@ package studio
 import (
 	"cmp"
 	"fmt"
-	"github.com/yldm-ai/kaji/packages/protocol"
 	"math"
 	"slices"
 	"unicode/utf8"
+
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
+	"github.com/yldm-ai/kaji/packages/protocol"
 
 	"github.com/nsgo-dev/nsgo-game/pkg/math3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/scene3d"
@@ -342,97 +344,6 @@ func (c Crew) resolvedSeatStatus(n int) string {
 	return SeatIdle
 }
 
-// The room signs use the same icons as the studio's room tabs.
-var roomIcons = map[string]func() *core.SVG{
-	"@board": lucide.NotebookPen, "@ceo": lucide.Crown, "@lift": lucide.ArrowRight,
-	"lobby": lucide.ConciergeBell, "product": lucide.NotebookPen, "design": lucide.Palette, "engineering": lucide.Hammer,
-	"launch": lucide.Rocket, "data": lucide.ChartLine, "marketing": lucide.Megaphone, "support": lucide.Headset,
-	"ops": lucide.Server, "security": lucide.ShieldCheck, "meeting": lucide.Presentation, "lounge": lucide.Coffee,
-}
-
-// stationIcons gives each company type (protocol.StudioKinds) an icon for every room on every floor, indexed by level. The scene is shared, so only the glyph follows what the room does for that type: a software company never shows a gamepad over its demo room.
-var stationIcons = map[string]map[string][protocol.StudioFloors]func() *core.SVG{
-	protocol.StudioKindGame: {
-		"lobby":       {lucide.ConciergeBell, lucide.Workflow, lucide.Workflow, lucide.Image, lucide.Rocket},
-		"product":     {lucide.Gamepad2, lucide.NotebookPen, lucide.Cpu, lucide.Film, lucide.ShieldCheck},
-		"design":      {lucide.Palette, lucide.PencilRuler, lucide.Palette, lucide.Palette, lucide.Image},
-		"engineering": {lucide.Monitor, lucide.Cpu, lucide.CodeXml, lucide.Box, lucide.CodeXml},
-		"launch":      {lucide.Rocket, lucide.Rocket, lucide.Server, lucide.Rocket, lucide.Rocket},
-		"data":        {lucide.ChartColumn, lucide.ScanSearch, lucide.Gauge, lucide.Gauge, lucide.ChartLine},
-		"marketing":   {lucide.Megaphone, lucide.BookOpen, lucide.Hammer, lucide.Workflow, lucide.Megaphone},
-		"support":     {lucide.UserCheck, lucide.User, lucide.Smartphone, lucide.Pencil, lucide.Headset},
-		"ops":         {lucide.Boxes, lucide.CalendarClock, lucide.Boxes, lucide.Boxes, lucide.Server},
-		"security":    {lucide.ShieldCheck, lucide.ShieldCheck, lucide.Network, lucide.Headset, lucide.Shield},
-		"meeting":     {lucide.Presentation, lucide.Presentation, lucide.Monitor, lucide.Mic, lucide.Presentation},
-		"lounge":      {lucide.Coffee, lucide.Gamepad2, lucide.Gamepad2, lucide.Presentation, lucide.Gamepad2},
-	},
-	protocol.StudioKindSoftware: {
-		"lobby":       {lucide.ConciergeBell, lucide.Kanban, lucide.Workflow, lucide.Images, lucide.Rocket},
-		"product":     {lucide.MonitorPlay, lucide.ClipboardList, lucide.Network, lucide.PencilRuler, lucide.ListChecks},
-		"design":      {lucide.BookOpen, lucide.PenTool, lucide.Component, lucide.LayoutDashboard, lucide.Store},
-		"engineering": {lucide.SquareTerminal, lucide.Compass, lucide.CodeXml, lucide.Brush, lucide.TestTube},
-		"launch":      {lucide.Rocket, lucide.Route, lucide.Server, lucide.Sparkles, lucide.Rocket},
-		"data":        {lucide.ChartColumn, lucide.ScanSearch, lucide.Gauge, lucide.Lightbulb, lucide.ChartLine},
-		"marketing":   {lucide.Megaphone, lucide.FileText, lucide.Wrench, lucide.Video, lucide.Megaphone},
-		"support":     {lucide.UserCheck, lucide.LifeBuoy, lucide.Smartphone, lucide.PenLine, lucide.Headset},
-		"ops":         {lucide.Boxes, lucide.CalendarClock, lucide.GitBranch, lucide.FolderOpen, lucide.Activity},
-		"security":    {lucide.ShieldCheck, lucide.ClipboardCheck, lucide.Lock, lucide.AudioLines, lucide.Scale},
-		"meeting":     {lucide.Presentation, lucide.Presentation, lucide.GitMerge, lucide.Mic, lucide.Presentation},
-		"lounge":      {lucide.Coffee, lucide.Lightbulb, lucide.Users, lucide.MonitorPlay, lucide.FlaskConical},
-	},
-	protocol.StudioKindAgency: {
-		"lobby":       {lucide.ConciergeBell, lucide.Handshake, lucide.Workflow, lucide.Images, lucide.Send},
-		"product":     {lucide.Projector, lucide.Target, lucide.Globe, lucide.Gem, lucide.FileCheck},
-		"design":      {lucide.Award, lucide.Lightbulb, lucide.SquareCode, lucide.Brush, lucide.BookImage},
-		"engineering": {lucide.FlaskConical, lucide.Sparkles, lucide.CodeXml, lucide.Box, lucide.TestTube},
-		"launch":      {lucide.Rocket, lucide.CalendarDays, lucide.Plug, lucide.Clapperboard, lucide.Send},
-		"data":        {lucide.ChartColumn, lucide.Users, lucide.Gauge, lucide.Shapes, lucide.ChartPie},
-		"marketing":   {lucide.Megaphone, lucide.BookOpen, lucide.Wrench, lucide.Camera, lucide.Megaphone},
-		"support":     {lucide.UserCheck, lucide.LifeBuoy, lucide.Smartphone, lucide.Type, lucide.Headset},
-		"ops":         {lucide.Boxes, lucide.CalendarClock, lucide.Server, lucide.FolderOpen, lucide.Briefcase},
-		"security":    {lucide.ShieldCheck, lucide.ClipboardCheck, lucide.Accessibility, lucide.AudioLines, lucide.BadgeCheck},
-		"meeting":     {lucide.Presentation, lucide.Presentation, lucide.GitMerge, lucide.Mic, lucide.Handshake},
-		"lounge":      {lucide.Coffee, lucide.PencilRuler, lucide.Puzzle, lucide.Projector, lucide.MessageSquareText},
-	},
-	protocol.StudioKindContent: {
-		"lobby":       {lucide.ConciergeBell, lucide.Newspaper, lucide.Clapperboard, lucide.Images, lucide.Send},
-		"product":     {lucide.Ticket, lucide.NotebookPen, lucide.Workflow, lucide.Film, lucide.FileSearch},
-		"design":      {lucide.Library, lucide.LayoutTemplate, lucide.Layers, lucide.Brush, lucide.Tv},
-		"engineering": {lucide.Video, lucide.Clapperboard, lucide.Scissors, lucide.Box, lucide.ListChecks},
-		"launch":      {lucide.Rocket, lucide.CalendarDays, lucide.Radio, lucide.Sparkles, lucide.Send},
-		"data":        {lucide.ChartColumn, lucide.Users, lucide.Gauge, lucide.SwatchBook, lucide.ChartLine},
-		"marketing":   {lucide.Megaphone, lucide.PenLine, lucide.Wrench, lucide.Camera, lucide.Megaphone},
-		"support":     {lucide.UserCheck, lucide.LifeBuoy, lucide.Smartphone, lucide.Captions, lucide.MessagesSquare},
-		"ops":         {lucide.Boxes, lucide.CalendarClock, lucide.Server, lucide.FolderOpen, lucide.Tv},
-		"security":    {lucide.ShieldCheck, lucide.ClipboardCheck, lucide.Copyright, lucide.AudioLines, lucide.Scale},
-		"meeting":     {lucide.Presentation, lucide.NotebookPen, lucide.Scissors, lucide.Mic, lucide.Ticket},
-		"lounge":      {lucide.Coffee, lucide.Lightbulb, lucide.Radio, lucide.Popcorn, lucide.Users},
-	},
-}
-
-// StationIcon keeps the floor signs and the directory in sync. An unknown company type reads as a game studio.
-func StationIcon(kind, id string, level int) func() *core.SVG {
-	icons, ok := stationIcons[kind]
-	if !ok {
-		icons = stationIcons[protocol.StudioKindGame]
-	}
-	if id == "@ceo" && level > 0 && level < protocol.StudioFloors {
-		return icons["lobby"][level]
-	}
-	if row, ok := icons[id]; ok && level >= 0 && level < len(row) {
-		return row[level]
-	}
-	return roomIcons[id]
-}
-
-// KindIcon is the Studio's own icon for a company type: a gamepad for a game studio and an office building for every other type.
-func KindIcon(kind string) func() *core.SVG {
-	if gameKind(kind) {
-		return lucide.Gamepad2
-	}
-	return lucide.Building
-}
-
 // screenAnchor projects a world point and reports whether it is in front of the camera and inside the view; labels anchored anywhere else are skipped.
 func screenAnchor(cam *scene3d.Camera, p vec, width, height float32) (math3d.Vec2, float32, bool) {
 	pt, depth, ok := cam.WorldToScreen(p, width, height)
@@ -689,7 +600,7 @@ func (w *world) officeLabelsWith(d *core.Drawing, sp screenProjector, f Floor) b
 			}
 			previous = pt
 			bg := core.RGB(0x233652)
-			icon := StationIcon(f.Kind, id, level)
+			icon := company.StationIcon(f.Kind, id, level)
 			if approved {
 				bg = core.RGB(0x117861)
 				icon = lucide.CheckCheck
@@ -889,7 +800,7 @@ func (w *world) drawSignMeta(d *core.Drawing, x, y float32, c signMeta, kind str
 	}
 	d.SetFillColor(c.dot).BeginPath().Ellipse(cx, cy, dot, dot).Fill()
 	ix := cx + dot + 7
-	if icon := StationIcon(kind, c.room, w.level); icon != nil {
+	if icon := company.StationIcon(kind, c.room, w.level); icon != nil {
 		d.SetFillColor(core.RGB(0xffdc89)).DrawSVGIn(icon(), ix, cy-iconSize/2, iconSize, iconSize)
 	}
 	tx := ix + iconSize + 6
@@ -1279,16 +1190,16 @@ type chartProj struct {
 func newChartProj(d *core.Drawing, sp screenProjector) chartProj {
 	vp := &sp.vp
 	return chartProj{
-		d:   d,
-		m0:  vp[0],
-		m8:  vp[8],
-		m12: vp[12],
-		m1:  vp[1],
-		m9:  vp[9],
-		m13: vp[13],
-		m3:  vp[3],
-		m11: vp[11],
-		m15: vp[15],
+		d:     d,
+		m0:    vp[0],
+		m8:    vp[8],
+		m12:   vp[12],
+		m1:    vp[1],
+		m9:    vp[9],
+		m13:   vp[13],
+		m3:    vp[3],
+		m11:   vp[11],
+		m15:   vp[15],
 		halfW: sp.halfW,
 		halfH: sp.halfH,
 	}
@@ -1570,7 +1481,7 @@ func (w *world) drawMinimap(d *core.Drawing, f Floor) {
 			bg, fg = core.RGB(0xffda88), core.RGB(0x142843)
 		}
 		box(x-14, y-11, 28, 22, 6, bg)
-		if icon := StationIcon(f.Kind, r.ID, f.Level); icon != nil {
+		if icon := company.StationIcon(f.Kind, r.ID, f.Level); icon != nil {
 			d.SetFillColor(fg).DrawSVGIn(icon(), x-7, y-7, 14, 14)
 		}
 		if c, ok := f.crewFor(r.ID); ok && c.Headcount() > 0 {

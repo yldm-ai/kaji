@@ -66,9 +66,19 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 				When: app.SelectedSessionRunning,
 				Then: func(cx *core.Scope) core.Node {
 					return motion.MenuItem{
-						TestID:   "composer-send-steer",
-						Icon:     lucide.Navigation,
-						TextFunc: func() string { return locales.ComposerSendSteer(cx) },
+						TestID: "composer-send-steer",
+						Icon: func() *core.SVG {
+							if app.SelectedSessionSteers() {
+								return lucide.Navigation()
+							}
+							return lucide.ListStart()
+						},
+						TextFunc: func() string {
+							if app.SelectedSessionSteers() {
+								return locales.ComposerSendSteer(cx)
+							}
+							return locales.ComposerSendNext(cx)
+						},
 						Shortcut: key("composer.send.alternate"),
 						Disabled: noText,
 						OnSelect: func() {

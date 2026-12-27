@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localbuild"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -35,6 +35,7 @@ const defaultListen = "127.0.0.1:6767"
 
 // LaunchOptions configures Launch.
 type LaunchOptions struct {
+	Studio bool
 	Home   string
 	Listen string // empty: adopt this home's daemon, else 127.0.0.1:6767 with an ephemeral-port fallback
 	// OwnHome keeps an app whose environment names a home on the daemon of that home. Otherwise Launch prefers this computer's daemon (service.HostHome) whenever one runs. Home always keeps the app.
@@ -47,59 +48,61 @@ type LaunchOptions struct {
 	AppVersion string
 	// StartTimeout bounds a managed daemon's startup; zero uses the control default.
 	StartTimeout time.Duration
+	// Environment readies the process environment that a daemon started from here inherits, nil for the one there is. It can take seconds, so it runs only right before one is started, never to attach to one that runs.
+	Environment func()
 }
 
 // Launch connects the app to its local daemon. It attaches to this computer's daemon when one runs, wherever the service that runs it keeps its home, so that the app shows the sessions the CLI and other computers see; an app variant with a home of its own, such as Kaji Studio, does too unless the user chose otherwise. Without one it adopts one already serving the home, else starts the active kaji-cli detached. An app-managed daemon of another version is adopted too, not stopped, since it may be running sessions: the handle reports a PendingUpdate and Replace swaps it once it is idle. A daemon known to be newer stays without one, so that two versions of the app on one home do not keep swapping it and old code does not open new data, unless the user picked the older build. Returns ErrNoDaemonBinary if no kaji-cli executable exists.
 func Launch(opts LaunchOptions) (*Handle, error) {
-	if opts.Listen == "" {
-		if opts.Home == "" && !(opts.OwnHome && HasOwnHome()) {
-			if h := attachHost(opts.Home); h != nil {
-				return h, nil
-			}
-		}
-		if inst, ok, err := control.Find(opts.Home); err == nil && ok && answers(inst) {
-			if !inst.DesktopManaged || opts.ConnectOnly {
-				return &Handle{mode: ModeExternal, home: opts.Home, addr: inst.ListenAddr, pid: inst.PID}, nil
-			}
-			h := &Handle{mode: ModeManaged, home: opts.Home, addr: inst.ListenAddr, pid: inst.PID, startTimeout: opts.StartTimeout}
-			active := ActiveCLI(opts.Home)
-			targetVer := opts.AppVersion
-			if selVer, selBin, ok := devrelease.SelectedDaemon(opts.Home); ok && sameExecutable(active, selBin) && selVer != "" {
-				targetVer = selVer
-			}
-			// Bundles can have the same marketing version but different Studio RPCs or binary digests.
-			if active != "" && !sameExecutable(inst.Executable, active) {
-				var activeSHA string
-				shaMismatch := false
-				if inst.BuildSHA256 != "" {
-					if sum, err := devrelease.Digest(active); err == nil && sum != "" {
-						activeSHA = sum
-						shaMismatch = activeSHA != inst.BuildSHA256
-					}
-				}
-				versionOrStudioMismatch := targetVer != "" && (inst.Version != targetVer || inst.StudioRevision < protocol.StudioProtocolRevision)
-				if versionOrStudioMismatch || shaMismatch {
-					to := targetVer
-					if to == "" {
-						to = inst.Version
-					}
-					p := &PendingUpdate{From: inst.Version, To: to, Executable: inst.Executable, picked: userPicked(opts.Home, active, inst.Executable)}
-					if shaMismatch {
-						p.TargetSHA256 = activeSHA
-					}
-					if p.picked || !keepNewer(inst, to) {
-						h.pending = p
-					}
-				}
-			}
-			return h, nil
-		} else if control.Healthy(defaultListen) {
-			// A daemon without a PID record for this home (another home, an older build) already serves the default port.
-			return external(opts.Home, defaultListen), nil
-		}
+	// An app that keeps to the home its environment names has to know that environment first.
+	if opts.OwnHome && opts.Environment != nil {
+		opts.Environment()
+	}
+	if opts.Listen != "" || opts.ConnectOnly {
+		return launch(opts)
+	}
+	home, err := config.ResolveHomeDir(opts.Home)
+	if err != nil {
+		return nil, err
+	}
+	if err = os.MkdirAll(home, 0700); err != nil {
+		return nil, err
+	}
+	// Two products launched together must not both decide to start a daemon.
+	guard, err := config.LockFile(filepath.Join(home, "clients.lock"), time.Minute)
+	if err != nil {
+		return nil, err
+	}
+	defer guard.Release()
+	h, err := launch(opts)
+	if err != nil || h.Mode() != ModeManaged {
+		return h, err
+	}
+	// The environment may have named another home by now.
+	if home, err = config.ResolveHomeDir(opts.Home); err != nil {
+		return nil, err
+	}
+	h.clients = joinClients(home, opts.Studio)
+	if h.clients.otherActive() {
+		// Do not replace a running peer's backend just because the two products bundle different builds.
+		h.pending = nil
+	}
+	return h, nil
+}
+
+func launch(opts LaunchOptions) (*Handle, error) {
+	if h := attach(opts); h != nil {
+		return h, nil
 	}
 	if opts.ConnectOnly {
 		return external(opts.Home, cmp.Or(opts.Listen, defaultListen)), nil
+	}
+	if opts.Environment != nil {
+		opts.Environment()
+		// It may name another home, whose daemon runs.
+		if h := attach(opts); h != nil {
+			return h, nil
+		}
 	}
 	if bin := ActiveCLI(opts.Home); bin == "" {
 		return nil, ErrNoDaemonBinary
@@ -111,6 +114,59 @@ func Launch(opts LaunchOptions) (*Handle, error) {
 		}
 		return h, err
 	}
+}
+
+// attach returns the handle of a daemon that runs already, or nil when Launch has to start one.
+func attach(opts LaunchOptions) *Handle {
+	if opts.Listen != "" {
+		return nil
+	}
+	if opts.Home == "" && !(opts.OwnHome && HasOwnHome()) {
+		if h := attachHost(opts.Home); h != nil {
+			return h
+		}
+	}
+	if inst, ok, err := control.Find(opts.Home); err == nil && ok && answers(inst) {
+		if !inst.DesktopManaged || opts.ConnectOnly {
+			return &Handle{mode: ModeExternal, home: opts.Home, addr: inst.ListenAddr, pid: inst.PID}
+		}
+		h := &Handle{mode: ModeManaged, home: opts.Home, addr: inst.ListenAddr, pid: inst.PID, startTimeout: opts.StartTimeout, environment: opts.Environment}
+		active := ActiveCLI(opts.Home)
+		targetVer := opts.AppVersion
+		if selVer, selBin, ok := devrelease.SelectedDaemon(opts.Home); ok && sameExecutable(active, selBin) && selVer != "" {
+			targetVer = selVer
+		}
+		// Bundles can have the same marketing version but different Studio RPCs or binary digests.
+		if active != "" && !sameExecutable(inst.Executable, active) {
+			var activeSHA string
+			shaMismatch := false
+			if inst.BuildSHA256 != "" {
+				if sum, err := devrelease.Digest(active); err == nil && sum != "" {
+					activeSHA = sum
+					shaMismatch = activeSHA != inst.BuildSHA256
+				}
+			}
+			versionOrStudioMismatch := targetVer != "" && (inst.Version != targetVer || inst.StudioRevision < protocol.StudioProtocolRevision)
+			if versionOrStudioMismatch || shaMismatch {
+				to := targetVer
+				if to == "" {
+					to = inst.Version
+				}
+				p := &PendingUpdate{From: inst.Version, To: to, Executable: inst.Executable, picked: userPicked(opts.Home, active, inst.Executable)}
+				if shaMismatch {
+					p.TargetSHA256 = activeSHA
+				}
+				if p.picked || !keepNewer(inst, to) {
+					h.pending = p
+				}
+			}
+		}
+		return h
+	} else if control.Healthy(defaultListen) {
+		// A daemon without a PID record for this home (another home, an older build) already serves the default port.
+		return external(opts.Home, defaultListen)
+	}
+	return nil
 }
 
 // keepNewer reports whether the running daemon inst is a newer build than version and new enough for this app's RPCs.
@@ -147,9 +203,10 @@ func isAddrInUseErr(err error) bool {
 
 // Handle wraps the desktop app's local Kaji daemon running as a kaji-cli process.
 type Handle struct {
-	mu   sync.Mutex
-	mode Mode
-	home string
+	clients *clients
+	mu      sync.Mutex
+	mode    Mode
+	home    string
 	// foreign marks this computer's daemon in a home that is not the app's: the app never stops, updates or replaces it.
 	foreign     bool
 	addr        string
@@ -160,6 +217,8 @@ type Handle struct {
 	pending *PendingUpdate
 	// startTimeout bounds a managed daemon's startup; zero uses the control default.
 	startTimeout time.Duration
+	// environment is LaunchOptions.Environment, for the daemon that replaces this one.
+	environment func()
 }
 
 // StartManaged launches the active kaji CLI as a detached daemon for homeDir, or adopts a healthy one already serving it.
@@ -195,7 +254,7 @@ func ActiveCLI(home string) string {
 		}
 		return ""
 	}
-	path, _ := selectedCLI(home, core.App().Version, bundledSiblingCLI())
+	path, _ := selectedCLI(home, BundledVersion(), bundledSiblingCLI())
 	return path
 }
 
@@ -204,7 +263,7 @@ func ActiveVersion(home string) string {
 	if strings.TrimSpace(os.Getenv("KAJI_CLI_PATH")) != "" {
 		return ""
 	}
-	path, version := selectedCLI(home, core.App().Version, bundledSiblingCLI())
+	path, version := selectedCLI(home, BundledVersion(), bundledSiblingCLI())
 	if path == "" {
 		return ""
 	}
@@ -394,6 +453,19 @@ func (h *Handle) PreserveForUpdate() {
 	h.mu.Unlock()
 }
 
+// Detach gives up this client's lock without stopping the daemon when switching hosts or installing a service.
+func (h *Handle) Detach() {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.clients != nil {
+		h.clients.own.Release()
+		h.clients = nil
+	}
+}
+
 // Close releases the daemon as the app quits: a managed daemon is stopped unless keep-running is set.
 func (h *Handle) Close() {
 	if h == nil {
@@ -401,9 +473,20 @@ func (h *Handle) Close() {
 	}
 	h.mu.Lock()
 	mode, keep, update := h.mode, h.keepRunning, h.forUpdate
+	clients := h.clients
+	h.clients = nil
 	h.mu.Unlock()
 	if mode != ModeManaged {
 		return
+	}
+	if clients != nil {
+		guard, err := config.LockFile(filepath.Join(clients.home, "clients.lock"), time.Minute)
+		defer guard.Release()
+		defer clients.own.Release()
+		// An unowned handle cannot decide to shut down the service. It can still discover upgrades.
+		if err != nil || clients.own == nil || clients.otherActive() {
+			return
+		}
 	}
 	if update {
 		_ = h.stop(true)
@@ -414,6 +497,7 @@ func (h *Handle) Close() {
 
 // Stop shuts the daemon down and closes its terminals, over the shutdown RPC first and by signal otherwise.
 func (h *Handle) Stop() error {
+	defer h.Detach()
 	return h.stop(false)
 }
 

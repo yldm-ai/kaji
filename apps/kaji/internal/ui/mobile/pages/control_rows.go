@@ -11,13 +11,14 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/office"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -51,6 +52,14 @@ func (r controlRowState) runs() bool {
 	return r.row().Kind == state.AttentionWorking && r.live() && (r.row().Session.ID != "" || r.row().Owner == state.ControlMission)
 }
 
+// project is the project of a session of the active host. That of another host is not known, whose name the status line has.
+func (r controlRowState) project() string {
+	if r.row().HostID != "" {
+		return ""
+	}
+	return phone.RowPlace(r.app, r.row())
+}
+
 func (r controlRowState) openMission() bool {
 	row := r.row()
 	return row.Owner == state.ControlMission && row.Mission.Status != protocol.BotItemClosed
@@ -72,15 +81,11 @@ func (c *controlPage) thread(cx *core.Scope, item func() state.ControlRow, _ fun
 	here := memo(func() bool { return phone.Online(app) && item().Workspace.ID != "" })
 	action := core.NewMemo(cx, r.action).Get
 	name := func() string { return phone.RowName(item()) }
+	status := phone.StatusLine{TestID: "control-status-" + key, Status: func() string { return item().Status }, Host: func() string { return phone.RowHost(cx, app, item()) }, ID: func() string { return item().Session.ID }}
 	row := phone.ThreadRow{
 		TestID: "control-row-" + key,
 		LabelFunc: func() string {
-			parts := []string{name(), cmp.Or(phone.RowWork(item()), phone.RowPlace(app, item()))}
-			if k := item().Kind; k != state.AttentionIdle && (k != state.AttentionWorking || r.live()) {
-				parts = append(parts, theme.AttentionLabel(cx, k))
-			}
-			parts = append(parts, r.preview())
-			return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), ", ")
+			return phone.Spoken(name(), cmp.Or(phone.RowWork(item()), r.project()), status.Spoken(cx), r.preview())
 		},
 		Avatar: phone.RowAvatar(cx, app, func() state.ControlRow {
 			row := item()
@@ -93,9 +98,10 @@ func (c *controlPage) thread(cx *core.Scope, item func() state.ControlRow, _ fun
 		Time:    func() string { return controlWhen(cx, item().At, c.clock.Get()) },
 		Tone:    r.tone,
 		Preview: r.preview,
+		Status:  status,
 		Lines: func() int {
 			switch {
-			case len(c.view().Chips) > 0:
+			case c.view().Dense:
 				return 1
 			case r.tone() == phone.ToneUnread:
 				return 3
@@ -114,9 +120,9 @@ func (c *controlPage) thread(cx *core.Scope, item func() state.ControlRow, _ fun
 	if phone.RowWork(built) != "" {
 		row.Work = func() string { return phone.RowWork(item()) }
 	} else {
-		row.Project = func() string { return phone.RowPlace(app, item()) }
+		row.Project = r.project
 	}
-	if built.HostID != "" {
+	if built.HostID != "" || built.Status == protocol.TaskArchived {
 		return row
 	}
 	later := func() { c.later.Set(core.Untracked(cx, item).Workspace.ID) }
@@ -284,9 +290,9 @@ func (r controlRowState) tone() phone.Tone {
 		return phone.ToneWaiting
 	case r.unsent(r.row()) != "":
 		return phone.ToneQueued
-	case row.Kind == state.AttentionFailed || row.Kind == state.AttentionUsageLimited:
+	case row.Kind == state.AttentionFailed:
 		return phone.ToneFailed
-	case row.Kind == state.AttentionWorking && r.live():
+	case (row.Kind == state.AttentionWorking || row.Kind == state.AttentionUsageLimited) && r.live():
 		return phone.ToneRunning
 	case row.Kind == state.AttentionReady:
 		return phone.ToneUnread
@@ -301,7 +307,7 @@ func (r controlRowState) preview() string {
 	switch r.tone() {
 	case phone.ToneWaiting:
 		if len(row.Requests) == 0 {
-			return cmp.Or(screens.ControlWaitText(cx, row.Mission.WaitReason), theme.AttentionLabel(cx, row.Kind))
+			return cmp.Or(office.ControlWaitText(cx, row.Mission.WaitReason), theme.AttentionLabel(cx, row.Kind))
 		}
 		req := row.Requests[0]
 		if q := req.Card.Question.Questions; req.Kind == state.ControlQuestion && len(q) == 1 && q[0].Question != "" {
@@ -312,9 +318,15 @@ func (r controlRowState) preview() string {
 		return locales.PhControlToSend(cx, protocol.PreviewText(r.unsent(r.row())))
 	case phone.ToneFailed:
 		if r.openMission() {
-			return protocol.PreviewText(cmp.Or(screens.ControlWaitText(cx, row.Mission.WaitReason), state.ErrorText(cx, row.Session.LastError), companydata.StudioPhase(cx, row.Mission)))
+			return protocol.PreviewText(cmp.Or(office.ControlWaitText(cx, row.Mission.WaitReason), state.ErrorText(cx, row.Session.LastError), companydata.StudioPhase(cx, row.Mission)))
 		}
 		return protocol.PreviewText(cmp.Or(state.ErrorText(cx, row.Session.LastError), theme.AttentionLabel(cx, row.Kind)))
+	}
+	if row.Kind == state.AttentionUsageLimited {
+		return protocol.PreviewText(cmp.Or(state.ErrorText(cx, row.Session.LastError), theme.AttentionLabel(cx, row.Kind)))
+	}
+	if row.Status == protocol.TaskArchived && row.Session.LastError != "" {
+		return protocol.PreviewText(state.ErrorText(cx, row.Session.LastError))
 	}
 	if row.Kind == state.AttentionWorking {
 		if waits := theme.WaitingLabel(cx, row.Session); waits != "" && r.live() {
@@ -340,7 +352,7 @@ func (r controlRowState) preview() string {
 	if row.Owner == state.ControlMission && strings.HasPrefix(said, "{") {
 		return controlDecided(cx, row.Mission)
 	}
-	if len(r.view().Chips) > 0 {
+	if r.view().Dense {
 		return controlFirstSentence(said)
 	}
 	return said
@@ -354,15 +366,15 @@ func controlDecided(cx *core.Scope, m protocol.BotItem) string {
 	next := m.Studio.Strategy
 	text := protocol.PlainMarkdown(cmp.Or(next.Brief, next.Reason))
 	if text == "" {
-		return screens.StrategyAction(cx, next.Action)
+		return office.StrategyAction(cx, next.Action)
 	}
-	return screens.StrategyAction(cx, next.Action) + " · " + text
+	return office.StrategyAction(cx, next.Action) + " · " + text
 }
 
 // controlDoing says what the session of rows does, the tool it called last, and what it did last once its host is gone. It is empty while the session thinks or writes.
 func controlDoing(cx *core.Scope, rows []protocol.TimelineRow, now bool) string {
 	i := len(rows) - 1
-	for i >= 0 && (rows[i].Retired || rows[i].Item.Type == protocol.TimelineTodo || rows[i].Item.Type == protocol.TimelineNotification || rows[i].Item.Type == protocol.TimelineAutoReview) {
+	for i >= 0 && (rows[i].Retired || rows[i].Item.Type == protocol.TimelineTodo || rows[i].Item.Type == protocol.TimelineNotification || rows[i].Item.Type == protocol.TimelineAutoReview || rows[i].Item.Type == protocol.TimelineQuestion) {
 		i--
 	}
 	if i < 0 || rows[i].Item.Type != protocol.TimelineToolCall || rows[i].Item.Detail == nil {
@@ -447,8 +459,8 @@ func controlWhen(cx *core.Scope, at, now time.Time) string {
 func (c *controlPage) matches() []state.ControlRow {
 	query := strings.ToLower(strings.TrimSpace(c.query.Get()))
 	var out []state.ControlRow
-	for _, r := range c.app.Control.Rows.Get() {
-		if query == "" || slices.ContainsFunc([]string{phone.RowName(r), phone.RowWork(r), phone.RowPlace(c.app, r), r.Session.Title, r.Session.LastUserText, r.Session.LastAssistantText}, func(s string) bool {
+	for _, r := range slices.Concat(c.app.Control.Rows.Get(), c.app.Control.Archive.Get()) {
+		if query == "" || slices.ContainsFunc([]string{phone.RowName(r), phone.RowWork(r), phone.RowPlace(c.app, r), r.Session.Title, r.Session.ID, phone.RowHost(c.cx, c.app, r), r.Session.LastUserText, r.Session.LastAssistantText}, func(s string) bool {
 			return strings.Contains(strings.ToLower(s), query)
 		}) {
 			out = append(out, r)

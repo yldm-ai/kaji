@@ -104,4 +104,19 @@ commit 0.3.0.0 'feat!: thirteen'
 expect 'no rise by itself shuts out older apps' error
 commit 1.0.0.0
 expect 'raised by hand to 1' 1.0.0.100
+git tag v1.0.0.100
+mkdir -p apps/kaji/studio
+printf 'name: Kaji Studio\nversion: 0.1.0.0\n' > apps/kaji/studio/nsgo.yaml
+commit 1.0.0.0
+git tag v1.0.0.101
+[[ $("$script" HEAD studio) == 0.1.0.100 ]]
+git tag studio-v0.1.0.100
+[[ -z $("$script" HEAD studio) ]]
+commit 1.0.0.0
+[[ $("$script" HEAD studio) == 0.1.0.101 ]]
+git tag studio-v0.1.0.101
+expect 'a Studio release does not consume a desktop release' 1.0.0.102
+day=9
+commit 1.0.0.0 'feat(studio): add a room'
+[[ $("$script" HEAD studio) == 0.1.1.100 ]]
 echo ok

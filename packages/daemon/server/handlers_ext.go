@@ -46,6 +46,10 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		var req protocol.QueueRemoveRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		ag, err := d.sessions.RemoveQueuedMessage(req.SessionID, req.MessageID)
+		if err == nil && ag.Labels[protocol.LabelShip] == req.MessageID {
+			// Its turn never comes, so nothing else would end the ship.
+			ag, err = d.sessions.Update(protocol.UpdateSessionRequest{SessionID: ag.ID, Labels: map[string]string{protocol.LabelShip: ""}})
+		}
 		d.sendSessionReply(client, protocol.MsgSessionQueueRemoveResp, sm.RequestID, ag, err)
 		return true
 

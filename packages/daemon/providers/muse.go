@@ -516,8 +516,11 @@ func (t *museTurn) turnInput(ctx context.Context, prompt string, attachments []p
 		var other []protocol.SessionAttachment
 		images := false
 		for _, a := range attachments {
-			if pic, ok := openPicture(t.req.Cwd, a); ok {
-				input = append(input, map[string]any{"type": "image", "base64Data": pic.base64(), "mediaType": pic.MimeType})
+			if parts, ok := openPictures(t.req.Cwd, a); ok {
+				for _, pic := range parts {
+					input = append(input, map[string]any{"type": "image", "base64Data": pic.base64(), "mediaType": pic.MimeType})
+				}
+				prompt = withPartsNote(prompt, a, len(parts))
 				images = true
 				continue
 			}
@@ -1003,9 +1006,10 @@ func (t *museTurn) question(q msp.Question) {
 		}
 		qr.Questions = append(qr.Questions, qi)
 	}
+	qr.Questions = answeredApart(qr.Questions)
 	ans, err := t.req.AskQuestion(t.ctx, qr)
 	if err != nil || !ans.Approved {
-		reason := ans.Feedback
+		reason := declinedAnswer(ans)
 		if err != nil {
 			reason = err.Error()
 		}

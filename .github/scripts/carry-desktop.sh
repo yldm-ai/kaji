@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copies the desktop files a release does not build from the latest release into its folder, and prints the desktop version they are of.
+# Copies the desktop files a release does not build from the latest release into its folder, and prints the desktop version they are of. It also takes the hint for Windows out of the install script, built or copied.
 #
 #   carry-desktop.sh TARGETS FOLDER
 #
@@ -8,11 +8,20 @@
 set -euo pipefail
 targets=$1
 folder=$2
-[[ "$targets" != macos_arm64 ]] || exit 0
+
+# NSGo's install script sends Windows to install.ps1, which no release has. A copy carried from an earlier release says so too.
+unname_windows() {
+  local file="$folder/install.sh"
+  [[ -f "$file" ]] || return 0
+  sed 's/; on Windows run: [^"]*"/"/' "$file" > "$file.new"
+  mv "$file.new" "$file"
+}
+
+if [[ "$targets" == macos_arm64 ]]; then unname_windows; exit 0; fi
 if [[ -n "$targets" ]]; then echo "\"$targets\" is not a desktop target of Kaji. Use macos_arm64 or \"\"." >&2; exit 1; fi
 
 # The app reads its installers from the signed list nsgo-update.yaml.
-patterns=('kaji-*-macos-arm64.dmg*' 'appcast-macos_arm64.xml*' 'install.sh' 'nsgo-update.yaml*')
+patterns=('kaji-[0-9]*-macos-arm64.dmg*' 'appcast-macos_arm64.xml*' 'install.sh' 'nsgo-update.yaml*')
 
 mkdir -p "$folder"
 # A connection to GitHub's storage sometimes slows to a crawl while a new one is fast, so curl gives up below 200 kB/s and goes on from there with a new one.
@@ -53,6 +62,8 @@ if [[ -n "$cache" ]]; then
   for kept in "$cache"/*; do [[ "$used" == *" ${kept##*/} "* ]] || rm -f "$kept"; done
 fi
 
+unname_windows
+
 # A missing file would break downloads and updates for everybody, so the release stops here.
 for pattern in "${patterns[@]}"; do
   if ! compgen -G "$folder/$pattern" >/dev/null; then
@@ -60,7 +71,7 @@ for pattern in "${patterns[@]}"; do
     exit 1
   fi
 done
-for file in "$folder"/kaji-*-macos-arm64.dmg; do
+for file in "$folder"/kaji-[0-9]*-macos-arm64.dmg; do
   name=${file##*/kaji-}
   echo "macOS ${name%-macos-arm64.dmg}"
 done

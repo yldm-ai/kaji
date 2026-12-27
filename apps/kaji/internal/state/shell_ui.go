@@ -213,6 +213,7 @@ type ShellUIState struct {
 	DirtyClose       *core.Signal[*DirtyCloseRequest]
 	ShortcutCapture  *core.Signal[string]
 	OpenWindowWithWS func(workspaceID string)
+	LaunchStudio     func()
 	// EditorPlaces are where the files of the source editor were left, while the app runs.
 	EditorPlaces map[EditorFile]EditorPlace
 
@@ -339,12 +340,12 @@ func (sh *ShellUIState) OpenWorkspaceSearch() {
 
 // --- Sidebar sections ---
 
-// GroupingNow is how the workspace list is grouped (tracked): as the user chose, else by status, or by project in the compact layout, whose Home already lists the same workspaces by status.
+// GroupingNow is how the workspace list is grouped (tracked): as the user chose, else by status, or by project in Kaji Desktop and in the compact layout, whose Home already lists the same workspaces by status.
 func (sh *ShellUIState) GroupingNow() string {
 	if mode := sh.SidebarGrouping.Get(); mode != "" {
 		return mode
 	}
-	if sh.app.SinglePane.Get() {
+	if sh.app.SinglePane.Get() || sh.app.Workbench() {
 		return SidebarGroupProject
 	}
 	return SidebarGroupStatus
@@ -1285,6 +1286,8 @@ func ResumeCommand(a protocol.SessionSnapshot) string {
 		return "hermes --resume " + sid
 	case "pi":
 		return "pi --session " + sid
+	case protocol.EveryAPIPiProviderID:
+		return "everyapi use pi -- --session " + sid
 	case "omp":
 		return "omp --session " + sid
 	case "opencode":
@@ -1324,4 +1327,13 @@ func JoinHostPath(dir, name string) string {
 		sep = `\`
 	}
 	return strings.TrimRight(dir, `/\`) + sep + name
+}
+
+// OpenStudio keeps the console's navigation in place when Studio runs in a separate app.
+func (s *AppState) OpenStudio() {
+	if launch := s.Shell.LaunchStudio; launch != nil {
+		launch()
+		return
+	}
+	s.ActiveNav.Set(NavStudio)
 }

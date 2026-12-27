@@ -163,7 +163,7 @@ func TestOfficeSceneOffice(t *testing.T) {
 	w := world{built: scene, keys: input.NewActions(), office: true}
 	ambient := scene.Environment.Ambient.Intensity
 	opts := w.rendererOptions()
-	if opts.ShadowResolution != 4096 || opts.Retained || opts.SampleCount != 4 || w.sampleCount() != opts.SampleCount {
+	if opts.ShadowResolution != officeShadowResolution || opts.Retained || opts.SampleCount != 4 || w.sampleCount() != opts.SampleCount {
 		t.Fatalf("office renderer options: %+v, view samples %d", opts, w.sampleCount())
 	}
 	if tm := scene.Environment.ToneMap; tm.Operator != render3d.ToneMapNeutral || tm.Exposure != 1.1 {

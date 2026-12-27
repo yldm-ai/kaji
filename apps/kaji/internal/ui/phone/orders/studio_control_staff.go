@@ -7,7 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
+
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -67,7 +67,7 @@ func (c *ControlPhone) departments(cx *core.Scope, prefix string, level int, cur
 		if !r.Assignable() {
 			continue
 		}
-		out = append(out, phone.ActionRow{TestID: prefix + r.ID, Icon: studio.StationIcon(c.Deps.Kind(), r.ID, level), Text: func() string { return c.Deps.RoomName(r.ID, level) }, Value: func() string {
+		out = append(out, phone.ActionRow{TestID: prefix + r.ID, Icon: companydata.StationIcon(c.Deps.Kind(), r.ID, level), Text: func() string { return c.Deps.RoomName(r.ID, level) }, Value: func() string {
 			var names []string
 			for _, p := range c.Deps.Game.Staff.Get() {
 				if p.Room == r.ID && p.Level == level {

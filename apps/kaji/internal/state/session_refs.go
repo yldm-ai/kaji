@@ -310,6 +310,15 @@ func (s *AppState) CopySessionLink(sessionID string) {
 	s.NotifyInfo(locales.ComposerSessionLinkCopied(s.Scope))
 }
 
+// CopySessionID puts sessionID itself on the clipboard with a notice, for a command line or a message that names the session.
+func (s *AppState) CopySessionID(sessionID string) {
+	if sessionID == "" {
+		return
+	}
+	s.Scope.SetClipboard(sessionID)
+	s.NotifyInfo(locales.SessionIdCopied(s.Scope))
+}
+
 // MentionSession adds a mention of sessionID to the end of the composer on screen, which attaches the session; the session on screen cannot mention itself.
 func (s *AppState) MentionSession(sessionID string) {
 	if sessionID == "" || sessionID == s.SelectedSessionID.GetUntracked() {

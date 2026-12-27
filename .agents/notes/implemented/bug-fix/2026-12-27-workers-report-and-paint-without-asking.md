@@ -24,7 +24,7 @@ In the default mode Claude Code asks before every tool of an MCP server. Each `c
 
 - What a session reports can leave the computer through the webhook of the control center, as before; known secrets are taken out first. Whoever sets up a webhook decides that, not the answer to a question about one call.
 - Codex asks for MCP tools with a request that does not name the tool in a field Kaji reads, so it still asks where it asked before.
-- Workers in the default mode still ask before they run commands or commit.
+- Workers in the default mode still ask before they change something or commit. Since [low-risk requests do not wait](../feature/2026-12-27-low-risk-requests-do-not-wait.md) they do not ask before they read.
 
 ## Verification
 

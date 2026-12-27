@@ -468,6 +468,8 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			app.ExplorerOpen.Set(true)
 		case id == "session-move":
 			app.SessionMove.Open(app.SelectedSessionID.GetUntracked(), "", "")
+		case id == "session-loop":
+			app.AskLoop(app.SelectedSessionID.GetUntracked())
 		case id == "session-side-chat":
 			app.AskInSideChat()
 		case id == "session-fork":
@@ -885,6 +887,7 @@ var (
 	kwNavBots         = []string{"bot", "orca"}
 	kwRepoPane        = []string{"git", "rebase", "bisect", "blame"}
 	kwDeployPane      = []string{"release", "rollback", "kubernetes", "docker", "fly", "railway", "argo cd"}
+	kwSessionLoop     = []string{"loop", "repeat", "schedule", "again"}
 	kwSessionMove     = []string{"move", "copy", "host", "another machine"}
 	kwSessionFork     = []string{"fork session", "fork session"}
 	kwSessionFiles    = []string{"changed files", "written files", "output"}
@@ -2059,6 +2062,9 @@ func appendSessionControlItems(cx *core.Scope, app *state.AppState, out []base.C
 	}
 	if app.SessionFiles.Available() {
 		out = append(out, base.CommandItem{ID: "session-files", Label: locales.SessionFilesTitle(cx), Keywords: kwSessionFiles, Group: group, Icon: lucide.Files()})
+	}
+	if app.HasLoops() {
+		out = append(out, base.CommandItem{ID: "session-loop", Label: locales.LoopTitle(cx), Keywords: kwSessionLoop, Group: group, Icon: lucide.Repeat()})
 	}
 	// The chat header's ⋯ (session_menu.go)
 	out = append(out,

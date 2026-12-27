@@ -189,7 +189,7 @@ func (s *AppState) initAttention(cx *core.Scope) {
 		if s.ActiveNav.Get() != NavWorkspace {
 			return ""
 		}
-		if s.ActivePane.Get() == PaneTerminal || s.SplitPane.Get() == PaneTerminal {
+		if s.ActivePane.Get() == PaneTerminal || s.SplitPane.Get() == PaneTerminal || s.workbenchDock() {
 			return s.ActiveTerminalID.Get()
 		}
 		return ""
@@ -485,7 +485,7 @@ func (s *AppState) OpenNotificationTarget(id string, opened func()) {
 		if pages := s.Shell.Pages; pages != nil {
 			pages.OpenStudioOrders()
 		} else {
-			s.ActiveNav.Set(NavStudio)
+			s.OpenStudio()
 		}
 	case strings.HasPrefix(id, "session:"):
 		s.openPressed(&pressedTarget{session: strings.TrimPrefix(id, "session:"), opened: opened})

@@ -22,7 +22,7 @@ func rowSession(app *state.AppState, item func() protocol.Workspace) (string, st
 	return "", ""
 }
 
-// sessionRefMenuItems are the row menu's Reference in prompt, which mentions the row's session in the composer on screen, and Copy session link.
+// sessionRefMenuItems are the row menu's Reference in prompt, which mentions the row's session in the composer on screen, Copy session link and Copy session ID, which shows the ID.
 func sessionRefMenuItems(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, summary func() WsSessionSummary, idx *SidebarIndex) core.Node {
 	wsID := core.Untracked(cx, item).ID
 	sessionID := core.NewMemo(cx, func() string {
@@ -44,6 +44,12 @@ func sessionRefMenuItems(cx *core.Scope, app *state.AppState, item func() protoc
 					Icon:     lucide.Link,
 					TextFunc: func() string { return locales.ComposerCopySessionLink(cx) },
 					OnSelect: func() { app.CopySessionLink(core.Untracked(cx, sessionID)) },
+				},
+				motion.MenuItem{
+					TestID:   "ws-menu-copy-session-id-" + wsID,
+					Icon:     lucide.Copy,
+					TextFunc: func() string { return locales.SessionIdCopy(cx, sessionID()) },
+					OnSelect: func() { app.CopySessionID(core.Untracked(cx, sessionID)) },
 				},
 			})
 		},
