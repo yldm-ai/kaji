@@ -4221,6 +4221,12 @@ editorRevealInFiles:
   message: ファイルで表示
 editorBinaryFile:
   message: バイナリファイルのため表示できません。
+editorLargeFile:
+  message: このテキストは大きすぎるため編集できません。
+editorShowAnyway:
+  message: それでも表示
+editorFileTooLarge:
+  message: このテキストは大きすぎるため表示できません。
 editorTableEmpty:
   message: このファイルは空です。
 mediaUnavailable:

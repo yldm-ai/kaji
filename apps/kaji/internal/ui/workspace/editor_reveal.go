@@ -11,7 +11,7 @@ import (
 )
 
 // sourceEditor is the code editor of file, the active tab's, which changes the file and has a Quote button at the selection if edits is set and the matches of find unless it is nil. When a content search match or a reference to a line opened the file (state.EditorReveal), it selects that place and scrolls it to the middle once the editor holds the file's text and has been laid out; otherwise the file is where it was left.
-func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, style core.Style, edits bool, find *EditorFind) core.Node {
+func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, style core.Style, edits, readOnly bool, find *EditorFind) core.Node {
 	ref := &editor.Ref{}
 	if find != nil {
 		ref = find.Ref
@@ -63,7 +63,7 @@ func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, st
 		OnChange: func(text string) {
 			app.UpdateOpenFileContent(withLineEndings(text, app.OpenFileContent.GetUntracked()))
 		},
-		ReadOnly:     !edits,
+		ReadOnly:     !edits || readOnly,
 		LanguageFunc: app.OpenFileLang.Get,
 		SoftWrapFunc: app.DiffReview.WrapLines.Get,
 		Label:        file.Path,

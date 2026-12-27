@@ -4321,6 +4321,12 @@ editorRevealInFiles:
   message: Reveal in files
 editorBinaryFile:
   message: This file is binary and cannot be shown.
+editorLargeFile:
+  message: This text is too large to edit.
+editorShowAnyway:
+  message: Show anyway
+editorFileTooLarge:
+  message: This text is too large to show.
 editorTableEmpty:
   message: This file is empty.
 mediaUnavailable:
