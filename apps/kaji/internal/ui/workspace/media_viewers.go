@@ -57,7 +57,7 @@ func mediaIcon(kind string) func() *core.SVG {
 	return lucide.FileText
 }
 
-// editorMedia shows the active PDF, video, sound or archive. What it needs of the file comes from the host as it is needed, so a large one is never held whole, except for a PDF, whose viewer needs all of it.
+// editorMedia shows the active PDF, old Excel workbook, video, sound or archive. What it needs of the file comes from the host as it is needed, so a large one is never held whole, except for a document, whose viewer needs all of it.
 func editorMedia(cx *core.Scope, app *state.AppState, reading bool) core.Node {
 	type source struct {
 		client              *client.Client
@@ -85,7 +85,7 @@ func editorMedia(cx *core.Scope, app *state.AppState, reading bool) core.Node {
 		if src.client == nil || src.offline {
 			return mediaNotice(cx, icon, func() string { return locales.MediaUnavailable(cx) })
 		}
-		if kind == state.MediaPDF && !documentViews || kind == state.MediaAudio && !cx.Env().CanPlayAudio() {
+		if kind == state.MediaDocument && !documentViews || kind == state.MediaAudio && !cx.Env().CanPlayAudio() {
 			return mediaNotice(cx, icon, func() string { return locales.MediaFailed(cx) })
 		}
 		f, err := state.OpenHostFile(src.client, src.cwd, src.path, src.size)
@@ -104,7 +104,7 @@ func editorMedia(cx *core.Scope, app *state.AppState, reading bool) core.Node {
 			Size:     ui.SizeSmall,
 			OnPress:  func() { attempt.Update(func(n int) int { return n + 1 }) },
 		}
-		if kind == state.MediaPDF {
+		if kind == state.MediaDocument {
 			return documentView(cx, app, src.path, func(ctx context.Context) (io.ReadCloser, error) { return f.Reader(ctx), nil }, reading, retry)
 		}
 		in, err := stream.Open(context.Background(), stream.Source{Name: path.Base(src.path), OpenReader: func(ctx context.Context) (io.ReadSeekCloser, error) { return f.Reader(ctx), nil }})
