@@ -149,7 +149,7 @@ func SideChats(t *testing.T) {
 	app.Press("id:ask-selection")
 	app.WaitForGone("id:ask-selection", 3*time.Second)
 	app.WaitFor("id:pane-side-chat", 5*time.Second)
-	app.WaitUntil(3*time.Second, func() bool { return strings.HasPrefix(app.Find("id:side-chat-composer-input").Text, "> Analysis for") })
+	app.WaitUntil(3*time.Second, func() bool { return strings.HasPrefix(app.Find("id:side-chat-composer-input").Text, "> ### Analysis for") })
 	app.Settle()
 	app.Screenshot("side-chats/05-about-the-selection")
 }
