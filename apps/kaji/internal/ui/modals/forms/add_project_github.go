@@ -37,6 +37,8 @@ type GitHubImport struct {
 	// choseURL is the address GitHub gave for the chosen repository.
 	choseURL string
 	Repos    func() shellkit.GitHubRepos
+	// SearchAgain repeats the search that Repos holds the answer to.
+	SearchAgain func()
 
 	timer *time.Timer
 	// asked counts the requests, so that only the last answer counts.
@@ -194,6 +196,20 @@ func (g *GitHubImport) Problem() string {
 	return g.Status.Get().Error
 }
 
+// CanRetry is whether the host could not say how its sign-in stands, or which repositories there are. Nothing else on the tab asks again then.
+func (g *GitHubImport) CanRetry() bool {
+	return !g.Loaded.Get() && g.Failed.Get() != "" || g.Repos().Err != nil
+}
+
+func (g *GitHubImport) Retry() {
+	g.Failed.Set("")
+	if g.Loaded.GetUntracked() {
+		g.SearchAgain()
+		return
+	}
+	g.Call(func(context.Context, *client.Client) error { return nil })
+}
+
 // summary is what stands below the repositories.
 func (g *GitHubImport) Summary(cx *core.Scope) string {
 	r := g.Repos()
@@ -289,6 +305,11 @@ func (g *GitHubImport) View(cx *core.Scope) core.Node {
 		}),
 		core.Show{When: func() bool { return g.Problem() != "" }, Then: func(cx *core.Scope) core.Node {
 			return theme.Textf(g.Problem, 12, ui.Regular, colors.Danger)
+		}},
+		core.Show{When: g.CanRetry, Then: func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{motion.Action{
+				TestID: "add-project-github-retry", TextFunc: func() string { return locales.PhSettingsRetry(cx) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: g.Retry,
+			}}}
 		}},
 	}}
 }

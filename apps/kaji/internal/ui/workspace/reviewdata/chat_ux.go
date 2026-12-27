@@ -2,6 +2,7 @@ package reviewdata
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 	"unicode"
@@ -12,6 +13,8 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/client"
 )
 
 func UpperFirst(s string) string {
@@ -85,24 +88,46 @@ func OpenLink(app *state.AppState, l chatview.Link) {
 	}
 }
 
-// HostImageData reads a picture of folder cwd from the host for done, which gets nil when that fails.
+// HostImageData reads a picture of folder cwd from the host for done, which gets nil when that fails, and the picture once a later connection brings it.
 func HostImageData(cx *core.Scope, app *state.AppState, cwd, rel string, done func([]byte)) {
-	cl := app.Client()
-	if cl == nil {
-		done(nil)
-		return
-	}
-	// The download is the image view's: unmounting it cancels the transfer and drops the result.
-	parent := cx.Context()
-	go func() {
-		ctx, cancel := context.WithTimeout(parent, 15*time.Second)
-		defer cancel()
-		b, err := cl.DownloadFile(ctx, cwd, rel)
+	FromHost(cx, app, 15*time.Second, func(ctx context.Context, cl *client.Client) ([]byte, error) {
+		return cl.DownloadFile(ctx, cwd, rel)
+	}, func(b []byte, err error) {
 		if err != nil {
 			b = nil
 		}
-		cx.Post(func() { done(b) })
-	}()
+		done(b)
+	})
+}
+
+// FromHost reads something from the active host for a view that shows it as long as cx lives: unmounting it cancels the read and drops the result. What fails, as everything does without a connection, is read again with the next connection to that host. done gets every failure, and what was read once.
+func FromHost[T any](cx *core.Scope, app *state.AppState, within time.Duration, read func(context.Context, *client.Client) (T, error), done func(T, error)) {
+	host, parent, got := app.ActiveHostID.GetUntracked(), cx.Context(), false
+	cx.Effect(func() {
+		app.ConnGen.Get()
+		cx.Untrack(func() {
+			if got || app.ActiveHostID.GetUntracked() != host {
+				return
+			}
+			cl := app.Client()
+			if cl == nil {
+				var none T
+				done(none, errors.New(locales.DaemonNotConnected(cx)))
+				return
+			}
+			go func() {
+				ctx, cancel := context.WithTimeout(parent, within)
+				defer cancel()
+				v, err := read(ctx, cl)
+				cx.Post(func() {
+					if !got {
+						got = err == nil
+						done(v, err)
+					}
+				})
+			}()
+		})
+	})
 }
 
 // ReplyImage shows an image a reply refers to: a URL the platform loads, or a workspace file read through the daemon (Paseo assistant-image/file-acquisition.ts).

@@ -10,7 +10,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
@@ -28,13 +27,14 @@ func textShows(t *testing.T, app *nsgotest.App, what string, find func() *nsgote
 }
 
 // InterfaceSize chooses an interface size on a computer: the texts of every window follow it at once and on top of the system's text size, and the default leaves the layout as it was.
-func InterfaceSize(t *testing.T) {
+func InterfaceSize(t *testing.T) { fixture.InShells(t, interfaceSize) }
+
+func interfaceSize(t *testing.T, studio bool) {
 	d := fixture.StartTestDaemon(t)
 	var st *state.AppState
 	view := func(cx *core.Scope) core.Node {
-		root := shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		st = root.(shell.Root).App
-		return root
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		return fixture.RootOf(cx, st)
 	}
 	env := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}
 	// On Linux and Windows a test sees the app's other windows only when it starts the app as main does.
@@ -76,7 +76,7 @@ func InterfaceSize(t *testing.T) {
 	choose("3")
 	textShows(t, app, "the window's text at 16 points", here, written*16/14)
 	textShows(t, app, "the other window's text at 16 points", there, written*16/14)
-	app.Screenshot("interface-size/desktop-16")
+	app.Screenshot(fixture.ShotName("interface-size/desktop-16"))
 	choose("0")
 	textShows(t, app, "the window's text at 13 points", here, written*13/14)
 	textShows(t, app, "the other window's text at 13 points", there, written*13/14)
@@ -97,11 +97,18 @@ func InterfaceSize(t *testing.T) {
 
 	choose("3")
 	fixture.LeaveSettings(app)
-	demo := app.WaitFor("id:sidebar-empty-demo", 3*time.Second)
+	// Kaji Studio's widest button has room beside its text, the three tabs of Kaji Desktop share the width of the list.
+	buttons, inset := []string{"workbench-group-" + state.SidebarGroupProject, "workbench-group-" + state.SidebarGroupStatus, "workbench-group-" + state.SidebarGroupTimeline}, core.Points(2)
+	if studio {
+		buttons, inset = []string{"sidebar-empty-demo"}, 6
+	}
 	right := func(b core.Bounds) core.Points { return b.Origin.X + b.Size.Width }
-	row, button, text := demo.Parent.WindowFrame(), demo.WindowFrame(), app.Find("id:sidebar-empty-demo >> text:/\\w/").WindowFrame()
-	if right(button) > right(row)+.5 || text.Origin.X < button.Origin.X+6 || right(text) > right(button)-6 {
-		t.Errorf("the empty sidebar's second button does not fit at 16 points: row %v, button %v, label %v", row, button, text)
+	for _, id := range buttons {
+		wide := app.WaitFor("id:"+id, 3*time.Second)
+		row, button, text := wide.Parent.WindowFrame(), wide.WindowFrame(), app.Find("id:"+id+" >> text:/\\w/").WindowFrame()
+		if right(button) > right(row)+.5 || text.Origin.X < button.Origin.X+inset || right(text) > right(button)-inset {
+			t.Errorf("%s does not fit at 16 points: row %v, button %v, label %v", id, row, button, text)
+		}
 	}
 }
 

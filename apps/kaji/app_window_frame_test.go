@@ -15,6 +15,10 @@ import (
 
 // The saved regular frame remains the restore target without cancelling the launch zoom.
 func TestKajiMainWindowOpensAtSavedFrame(t *testing.T) {
+	fixture.InShells(t, mainWindowOpensAtSavedFrame)
+}
+
+func mainWindowOpensAtSavedFrame(t *testing.T, studio bool) {
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
@@ -36,15 +40,23 @@ func TestKajiMainWindowOpensAtSavedFrame(t *testing.T) {
 			env.Maximized = true
 			env.TitleBar = core.Edges{Top: 28, Left: 78}
 		})
-		if bar, ribbon := app.Find("id:window-drag").WindowFrame(), app.Find("id:campus-ribbon").WindowFrame(); bar.Size.Height != 28 || ribbon.Origin.Y < 28 {
-			t.Fatalf("native controls overlap the journal: drag=%+v ribbon=%+v", bar, ribbon)
+		if studio {
+			if bar, ribbon := app.Find("id:window-drag").WindowFrame(), app.Find("id:campus-ribbon").WindowFrame(); bar.Size.Height != 28 || ribbon.Origin.Y < 28 {
+				t.Fatalf("native controls overlap the journal: drag=%+v ribbon=%+v", bar, ribbon)
+			}
+		} else if first := app.Find("id:sidebar-brand-mark").WindowFrame(); first.Origin.X < 78 {
+			t.Fatalf("native controls overlap the title bar, which starts at %+v", first)
 		}
 		app.SetWindowEnvironment("", func(env *core.Environment) {
 			env.FullScreen = true
 			env.TitleBar = core.Edges{}
 		})
-		if top := app.Find("id:campus-ribbon").WindowFrame().Origin.Y; top != 0 {
-			t.Fatalf("full screen retained %v points of title bar", top)
+		if studio {
+			if top := app.Find("id:campus-ribbon").WindowFrame().Origin.Y; top != 0 {
+				t.Fatalf("full screen retained %v points of title bar", top)
+			}
+		} else if first := app.Find("id:sidebar-brand-mark").WindowFrame(); first.Origin.X >= 78 {
+			t.Fatalf("full screen keeps the room of the native controls: the title bar starts at %+v", first)
 		}
 	}
 	want := core.WindowFrame{X: 140, Y: 90, Move: true, Width: 1100, Height: 720}
@@ -80,20 +92,20 @@ func TestKajiDefaultLanguage(t *testing.T) {
 	app.WaitFor("id:home-surface", 5*time.Second)
 	app.Settle()
 	app.Screenshot("window/default-language")
-	app.WaitFor("id:campus-ribbon >> text:/星の広場/", 3*time.Second)
+	app.WaitFor("id:workbench-navigation >> label:ホーム", 3*time.Second)
 }
 
 func TestKajiSavedLanguage(t *testing.T) {
 	for _, tc := range []struct{ stored, system, want string }{
-		{"en", "ja", "Star Gate"},
-		{"", "en", "Star Gate"},
-		{"ja", "en", "星の広場"},
+		{"en", "ja", "Home"},
+		{"", "en", "Home"},
+		{"ja", "en", "ホーム"},
 	} {
 		t.Run(tc.stored+"-"+tc.system, func(t *testing.T) {
 			app, _ := fixture.StartTestApp(t, 1280, 820,
 				nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: tc.system}),
 				fixture.EnglishStorage(map[string]string{"kaji.language": `{"version":0,"value":"` + tc.stored + `"}`}))
-			app.WaitFor("id:campus-ribbon >> text:/"+tc.want+"/", 5*time.Second)
+			app.WaitFor("id:workbench-navigation >> label:"+tc.want, 5*time.Second)
 		})
 	}
 }

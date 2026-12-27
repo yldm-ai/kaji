@@ -21,7 +21,7 @@ const ReviewTimeout = 10 * time.Second
 const (
 	maxIntentMessages    = 3
 	maxIntentChars       = 2000
-	maxActionChars       = 8000
+	maxActionChars       = 32000
 	maxReasonChars       = 300
 	maxDisplayTargetRune = 160
 )
@@ -99,13 +99,14 @@ func Classified(req Request) (Action, Verdict) {
 	return a, Classify(a, req.Roots)
 }
 
-// Reviewed asks the model reviewer about an action the classifier could not decide. A missing generator, an error (no model, quota, timeout, invalid reply) or a canceled request yields ask from AutoReviewSourceUnavailable, never a model verdict.
+// Reviewed asks the model reviewer about an action the classifier could not decide. A missing generator, a command longer than the prompt takes, an error (no model, quota, timeout, invalid reply) or a canceled request yields ask from AutoReviewSourceUnavailable, never a model verdict.
 func Reviewed(ctx context.Context, gen Generator, req Request, a Action, v Verdict) Decision {
 	d := Decision{
 		Review:       protocol.AutoReview{Decision: protocol.AutoReviewAsk, Source: protocol.AutoReviewSourceUnavailable, ToolName: a.Tool, Target: a.Target()},
 		PolicyReason: v.Reason,
 	}
-	if gen == nil {
+	// A model must not allow a command whose end it did not get to see.
+	if gen == nil || utf8.RuneCountInString(a.Command) > maxActionChars {
 		return d
 	}
 	var intent []string

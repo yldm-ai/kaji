@@ -16,7 +16,7 @@ import (
 
 // TurnDiffFileTree covers the per-turn diff: the chat's change chip under a finished turn, the Latest turn scope showing only that turn's files beside a file tree, file collapse remembered per scope, and Hide tests.
 func TurnDiffFileTree(t *testing.T) {
-	app, d := fixture.StartTestApp(t, 1280, 860)
+	app, d := fixture.StartTestApp(t, 1840, 860)
 	const scopeWorkingTree, scopeLatestTurn = "diff-scope-working_tree", "diff-scope-latest-turn"
 
 	workDir := t.TempDir()

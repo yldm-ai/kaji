@@ -54,7 +54,7 @@ func startNodes(t *testing.T, w, h core.Points, idiom core.Idiom, appearance str
 		t.Fatalf("prepare restart: %+v, %v", res, err)
 	}
 	app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return fixture.Root(cx, state.BootOptions{DaemonURL: local.WSURL(), AutoStartLocal: false, SkipFirstRun: true, InitialAppearance: appearance})
+		return fixture.RootFor(cx, state.BootOptions{DaemonURL: local.WSURL(), AutoStartLocal: false, SkipFirstRun: true, InitialAppearance: appearance}, idiom)
 	}, nsgotest.Size(w, h), nsgotest.Idiom(idiom), fixture.EnglishStorage(nil))
 	// The app opens its first page on its own clock.
 	app.Settle()

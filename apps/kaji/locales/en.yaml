@@ -453,6 +453,9 @@ sessionTurnRepeatedCall:
 turnServiceAway:
   message: "The model could not be reached."
   description: Error of a turn that ended because the model service was out of reach, broken or overloaded. The agent's own message follows in small print.
+turnFolderHeld:
+  message: "The project folder does not open. If the computer asks whether Kaji may use it, answer there, then try again."
+  description: Error of a turn that never began because its folder did not open, mostly since macOS shows a permission question on the computer. The folder follows in small print.
 turnSignIn:
   message: "{agent} is not signed in, or its key was refused."
   description: Error of a turn the service refused for a missing or wrong sign-in. A button to sign in follows.
