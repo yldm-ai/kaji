@@ -177,7 +177,7 @@ func (d *Daemon) loadCleanupContext() (cleanupContext, error) {
 		}
 		runs, err := d.store.ListScheduleRuns(sc.ID, 200)
 		if err != nil {
-			continue
+			return cc, err
 		}
 		for _, r := range runs {
 			if r.WorkspaceID != "" {

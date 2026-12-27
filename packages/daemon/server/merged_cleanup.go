@@ -66,8 +66,7 @@ func (d *Daemon) cleanUpMerged(cwd string, seen protocol.PullRequestInfo) {
 	fresh := d.git.Status(ctx, cwd, "")
 	pr := fresh.PullRequest
 	if pr == nil || !strings.EqualFold(pr.State, "merged") || pr.URL != seen.URL {
-		if pr != nil && pr.URL != seen.URL && (strings.EqualFold(pr.State, "open") || strings.EqualFold(pr.State, "draft")) {
-			// The branch goes on in another pull request, such as one into a second branch.
+		if d.goesOnInAnother(cwd, pr, seen) {
 			return
 		}
 		// The forge may not answer now, or another pull request has the branch. The same commit is proof enough.
@@ -88,6 +87,10 @@ func (d *Daemon) cleanUpMerged(cwd string, seen protocol.PullRequestInfo) {
 	for _, ws := range targets {
 		if absRoot(ws.Cwd) != root || !d.workspaceMergedRuleOn(ws) {
 			continue
+		}
+		// Without an answer from the forge the last one counts.
+		if d.goesOnInAnother(cwd, cleanupStoredPR(ws), *pr) {
+			return
 		}
 		saved, ok, err := d.store.UpdateWorkspace(ws.ID, func(cur *protocol.Workspace) bool {
 			st := fresh
@@ -118,6 +121,15 @@ func (d *Daemon) cleanUpMerged(cwd string, seen protocol.PullRequestInfo) {
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+// goesOnInAnother reports whether known is another pull request of the branch than the merged one and still open, such as one into a second branch. Its merge is the end of the work.
+func (d *Daemon) goesOnInAnother(cwd string, known *protocol.PullRequestInfo, merged protocol.PullRequestInfo) bool {
+	if known == nil || known.URL == merged.URL || !strings.EqualFold(known.State, "open") && !strings.EqualFold(known.State, "draft") {
+		return false
+	}
+	d.logger().Info("worktree of a merged pull request", "path", cwd, "pr", merged.URL, "outcome", protocol.CleanupKept, "why", "another pull request of its branch is open", "open", known.URL)
+	return true
 }
 
 // retryMergedWorktrees looks again at the worktrees that stayed after a merge. Those where something happened within the last hour stay on.
@@ -174,6 +186,9 @@ func (d *Daemon) noteMergedWorktrees(run protocol.WorkspaceCleanupRun, ids []str
 		if cause := cmp.Or(row.Error, string(row.Keep)); !row.Keep.Passing() && k.Reported != cause {
 			k.Reported, ev.Why = cause, k.Why()
 			events = append(events, ev)
+		} else if old := before[row.WorkspaceID]; row.Keep.Passing() && old.Keep != row.Keep {
+			// It is not worth an event, but whoever wonders why the worktree is there finds it in the log.
+			d.logger().Info("worktree of a merged pull request", "workspace", row.WorkspaceID, "path", row.Path, "pr", row.PullRequest, "outcome", row.Outcome, "why", k.Why())
 		}
 		after[row.WorkspaceID] = k
 	}

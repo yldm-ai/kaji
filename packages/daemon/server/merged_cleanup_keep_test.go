@@ -129,7 +129,15 @@ func TestMergeLeavesABranchWithAnotherOpenPullRequest(t *testing.T) {
 	head := strings.TrimSpace(gitCmd(t, ws.Cwd, "rev-parse", "HEAD"))
 	b.d.cleanUpMerged(ws.Cwd, protocol.PullRequestInfo{Number: 99, State: "merged", URL: "https://github.com/acme/app/pull/99", HeadBranch: ws.Branch, BaseBranch: "release", HeadSHA: head})
 	if !isDir(ws.Cwd) || b.now(ws.ID).Archived {
-		t.Error("the worktree of an open pull request is gone")
+		t.Fatal("the worktree of an open pull request is gone")
+	}
+	// The forge does not answer now.
+	if err := os.WriteFile(filepath.Join(b.pulls, "feat_twice"), []byte("no answer"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.d.cleanUpMerged(ws.Cwd, protocol.PullRequestInfo{Number: 99, State: "merged", URL: "https://github.com/acme/app/pull/99", HeadBranch: ws.Branch, BaseBranch: "release", HeadSHA: head})
+	if !isDir(ws.Cwd) || b.now(ws.ID).Archived {
+		t.Error("the worktree is gone while nobody knows about the open pull request")
 	}
 }
 
