@@ -664,16 +664,20 @@ func (d *Dispatcher) AddToProject(ctx context.Context, cardID string) (protocol.
 		return protocol.BoardCard{}, err
 	}
 	item := protocol.BoardCardItem{ID: id}
+	link := func() error {
+		return d.changeCard(cardID, func(cur *protocol.BoardCard) bool {
+			cur.Item = &item
+			return true
+		})
+	}
 	if option, ok := statuses[c.Status]; ok {
 		if err := d.ops.SetItemStatus(ctx, b, p, id, option.ID); err != nil {
-			return protocol.BoardCard{}, fmt.Errorf("the card is in the project, but without a status: %w", err)
+			// The card stands for the item all the same, or the next try would add another one.
+			return protocol.BoardCard{}, errors.Join(fmt.Errorf("the card is in the project, but without a status: %w", err), link())
 		}
 		item.Status, item.Column = option.Name, c.Status
 	}
-	if err := d.changeCard(cardID, func(cur *protocol.BoardCard) bool {
-		cur.Item = &item
-		return true
-	}); err != nil {
+	if err := link(); err != nil {
 		return protocol.BoardCard{}, err
 	}
 	return d.Card(cardID)

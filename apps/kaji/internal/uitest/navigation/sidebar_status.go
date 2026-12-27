@@ -19,7 +19,9 @@ import (
 )
 
 // SidebarStatus covers the sidebar as one list grouped by status: a header of search and + alone, rows under Needs you, Ready and Working in that order, the row numbers and the held layout while mod is down, mod+2 opening the second row, the list's keys completing a row that mod+z brings back, grouping by project from ⋯, the footer's destinations and the usage bar.
-func SidebarStatus(t *testing.T) {
+func SidebarStatus(t *testing.T) { fixture.InShells(t, sidebarStatus) }
+
+func sidebarStatus(t *testing.T, studio bool) {
 	f := startAttentionRankApp(t)
 	app := f.app
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -38,10 +40,18 @@ func SidebarStatus(t *testing.T) {
 		return protocol.Workspace{}
 	}
 
-	// 1. The command key lives inside the search box with the list options. Only New workspace sits beside it.
-	app.WaitFor("id:sidebar-search", 3*time.Second)
+	// 1. In Kaji Studio the command key lives inside the search box with the list options, in Kaji Desktop the search is in the title bar and the list has a filter of its own. Only New workspace sits beside it.
+	search, commands := "id:workbench-command", "id:workbench-command"
+	if studio {
+		search, commands = "id:sidebar-search", "id:sidebar-commands"
+	}
+	app.WaitFor(search, 3*time.Second)
 	app.WaitFor("id:sidebar-new", 3*time.Second)
 	for _, gone := range []string{"btn-sidebar-inbox", "btn-command-center", "btn-sidebar-arena", "btn-sidebar-group", "btn-new-workspace", "btn-toggle-archived", "btn-sidebar-active-first", "btn-manage-labels", "sidebar-filter"} {
+		if gone == "sidebar-filter" && !studio {
+			app.WaitFor("id:sidebar-filter", 3*time.Second)
+			continue
+		}
 		if app.Exists("id:" + gone) {
 			t.Fatalf("the sidebar still shows %s", gone)
 		}
@@ -51,14 +61,14 @@ func SidebarStatus(t *testing.T) {
 			t.Fatalf("the sidebar header has a button %q", b.Props.Label)
 		}
 	}
-	app.Press("id:sidebar-commands")
+	app.Press(commands)
 	app.WaitFor("id:command-center-palette", 3*time.Second)
 	app.Type("id:command-center-palette >> role:textbox", ">Design")
 	app.WaitFor("id:command-center-palette >> role:option >> text:Design", 3*time.Second)
 	app.Key("escape")
 	app.Key("escape")
 	app.WaitForGone("id:command-center-palette", 3*time.Second)
-	app.Press("id:sidebar-search")
+	app.Press(search)
 	app.WaitFor("id:command-center-palette", 3*time.Second)
 	app.Key("escape")
 	app.WaitForGone("id:command-center-palette", 3*time.Second)
@@ -93,7 +103,7 @@ func SidebarStatus(t *testing.T) {
 	fixture.ShowDocument(app, "diff")
 	app.HoverOut()
 	app.Settle()
-	app.Screenshot("sidebar/after")
+	app.Screenshot(fixture.ShotName("sidebar/after"))
 
 	// 3. Holding mod numbers the first rows and holds the list still: a read row whose session starts working meanwhile keeps its place until mod is let go.
 	order := f.sidebarOrder()
@@ -101,7 +111,7 @@ func SidebarStatus(t *testing.T) {
 	app.WaitFor("id:ws-row-hint-1", 3*time.Second)
 	app.WaitFor("id:ws-row-"+order[0]+" >> id:ws-row-hint-1", 3*time.Second)
 	app.Settle()
-	app.Screenshot("sidebar/after-mod-hints")
+	app.Screenshot(fixture.ShotName("sidebar/after-mod-hints"))
 	idleSessions, err := f.cl.ListSessions(ctx, f.idle, false)
 	if err != nil || len(idleSessions) == 0 {
 		t.Fatalf("list the idle workspace's sessions: %v", err)
@@ -278,6 +288,7 @@ func SidebarFooterNarrow(t *testing.T) {
 
 // SidebarModeMigration covers the move from the two sidebar modes to the one list: a user of the inbox lands on the status grouping with nothing to answer, while a user of the workspace list is offered grouping by project once, which takes effect when accepted and does not come back.
 func SidebarModeMigration(t *testing.T) {
+	fixture.InStudio(t)
 	start := func(t *testing.T, storage map[string]string) (*nsgotest.App, protocol.Workspace) {
 		t.Helper()
 		app, cl, repo := startHomeTestApp(t, 1280, 820, storage)

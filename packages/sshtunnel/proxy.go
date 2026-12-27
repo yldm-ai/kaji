@@ -10,11 +10,14 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"time"
 )
 
 const (
 	stderrLimit    = 8192
 	proxyCopyBytes = 128 * 1024
+	// proxyConnectSeconds is ssh's ConnectTimeout behind a Proxy, which cannot see how long its caller waits: the app gives a connection 10 seconds, and ssh has to give up before that to say why.
+	proxyConnectSeconds = maxConnectSeconds - int(connectMargin/time.Second)
 )
 
 var proxyCopyBufPool = sync.Pool{
@@ -39,7 +42,7 @@ type Proxy struct {
 
 // Start opens the loopback listener; ssh runs lazily when a connection arrives, so failures surface as connection errors with FailureDetail explaining them.
 func Start(t Target) (*Proxy, error) {
-	args, err := t.Args()
+	args, err := t.forwardArgs(proxyConnectSeconds)
 	if err != nil {
 		return nil, err
 	}

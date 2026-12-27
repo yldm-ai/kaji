@@ -606,7 +606,7 @@ func ArchiveUndoKeepsWorktree(t *testing.T) {
 
 // ConfirmedArchiveUndo archives an open worktree with uncommitted work through its confirmation: it goes on to the workspace that needs the user, and Undo brings the workspace back with its checkout.
 func ConfirmedArchiveUndo(t *testing.T) {
-	app, d := fixture.StartTestApp(t, 1280, 820)
+	app, d := fixture.StartTestApp(t, 1280, 820, fixture.ByStatus())
 	app.WaitFor("id:home-surface", 5*time.Second)
 	repo := seedLifecycleRepo(t)
 	cl := dialTestClient(t, d)
@@ -644,7 +644,7 @@ func ConfirmedArchiveUndo(t *testing.T) {
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitUntil(10*time.Second, func() bool { st := current().CheckoutStatus; return st != nil && st.Dirty })
 	// The app asks by what it knows, which the row shows.
-	app.WaitFor(row+" >> text:/^\\+[1-9]/", 10*time.Second)
+	app.WaitFor("id:ws-line-counts-"+ws.ID+" >> text:/^\\+[1-9]/", 10*time.Second)
 	app.Screenshot("confirmed-archive-00-changes")
 
 	app.RightClick(row)

@@ -21,12 +21,13 @@ func TestPhoneSessionNotes(t *testing.T) {
 			protocol.TimelineItem{Type: protocol.TimelineModelBackup, ID: "h", Text: "written by the daemon", FromProvider: "claude", ToProvider: "codex", Handover: &protocol.ModelHandover{FromModel: "opus", ToModel: "gpt-5", Error: overloaded}},
 			protocol.TimelineItem{Type: protocol.TimelineNotification, ID: "s", Severity: "warning", Text: "written by the daemon", RemoteStop: &protocol.RemoteStop{HostName: "Studio", SessionID: "se-1", Title: "Alpha", State: protocol.RemoteStopWaiting}},
 			protocol.TimelineItem{Type: protocol.TimelineNotification, ID: "s2", Severity: "warning", Text: "written by the daemon", RemoteRuns: &protocol.RemoteStop{HostName: "Studio", SessionID: "se-2", Title: "Beta", State: protocol.RemoteStopRefused}},
+			protocol.TimelineItem{Type: protocol.TimelineNotification, ID: "s3", Severity: "info", Text: "written by the daemon", ChatAnswer: &protocol.ChatAnswer{Service: protocol.BotConnectorTelegram, Person: "Ana", PersonID: "7", Decision: protocol.ChatAllowed, Subject: "make release"}},
 		)
 	}
 	for lang, want := range map[string][]string{
-		"en":      {"\\(retry 1 of 3\\)", "goes on", "Alpha is still running on Studio", "Trying again in 1\\d\\d min", "Beta keeps running on Studio"},
-		"ja":      {"再試行 1 / 3", "続けます", "「Alpha」は Studio でまだ実行中", "1\\d\\d 分後", "「Beta」は Studio で実行を続けます"},
-		"zh-Hans": {"重试 1/3", "继续", "「Alpha」仍在 Studio 上运行", "1\\d\\d 分钟后", "「Beta」会继续在 Studio 上运行"},
+		"en":      {"\\(retry 1 of 3\\)", "goes on", "Alpha is still running on Studio", "Trying again in 1\\d\\d min", "Beta keeps running on Studio", "Ana \\(7\\) allowed this once in Telegram: make release"},
+		"ja":      {"再試行 1 / 3", "続けます", "「Alpha」は Studio でまだ実行中", "1\\d\\d 分後", "「Beta」は Studio で実行を続けます", "Ana \\(7\\) が Telegram で一度だけ許可しました: make release"},
+		"zh-Hans": {"重试 1/3", "继续", "「Alpha」仍在 Studio 上运行", "1\\d\\d 分钟后", "「Beta」会继续在 Studio 上运行", "Ana \\(7\\) 在 Telegram 中允许了这一次：make release"},
 	} {
 		t.Run(lang, func(t *testing.T) {
 			env, size := core.Environment{Locale: lang, FontScale: 1.3}, core.Size{Width: 320, Height: 640}
@@ -38,6 +39,7 @@ func TestPhoneSessionNotes(t *testing.T) {
 			for _, text := range []string{want[2], want[4]} {
 				s.WaitFor("id:remote-stop-row >> text:/"+text+"/", 3*time.Second)
 			}
+			s.WaitFor("id:chat-answer-row >> text:/"+want[5]+"/", 3*time.Second)
 			if s.Exists("id:session-recap") || s.Exists("id:rule-proposal") {
 				t.Error("a session without a recap or a rule shows one")
 			}

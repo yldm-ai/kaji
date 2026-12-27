@@ -62,6 +62,18 @@ type swarmHost struct {
 	offline    bool
 	// closed says why its user does not want work placed there, which a task that names the host may do all the same.
 	closed string
+	// controlOnly is a host that takes no task even if the task names it.
+	controlOnly bool
+}
+
+// closeFor notes that the user of the host wants no placed work there.
+func (h *swarmHost) closeFor(reason string) {
+	switch reason {
+	case protocol.PlacementOff:
+		h.closed = "it takes no placed work"
+	case protocol.PlacementControlOnly:
+		h.closed, h.controlOnly = "it is a control host and takes no placed work", true
+	}
 }
 
 // load is the share of the host's cores that are taken: the busiest of its CPU reading, its load average and one core for every running session, which may be waiting for its model now and compile a moment later, plus the cores of every worker already placed there that they do not show. A worker counts for what its task asked for.

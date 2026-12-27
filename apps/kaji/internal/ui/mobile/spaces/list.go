@@ -69,8 +69,13 @@ func PhoneView(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		})
 	})
-	show := func(v string) {
+	selecting := core.NewSignal(cx, false)
+	endSelection := func() {
+		selecting.Set(false)
 		sh.ClearSelection()
+	}
+	show := func(v string) {
+		endSelection()
 		view.Set(v)
 		app.ShowArchived.Set(v == spacesArchived)
 	}
@@ -81,11 +86,6 @@ func PhoneView(cx *core.Scope, app *state.AppState) core.Node {
 		app.SidebarFilter.Set("")
 	}
 	arranging := core.NewSignal(cx, false)
-	selecting := core.NewSignal(cx, false)
-	endSelection := func() {
-		selecting.Set(false)
-		sh.ClearSelection()
-	}
 	choosing := func() bool { return selecting.Get() || sh.SelectionActive() }
 	phone.InPage(cx, func() bool { return view.Get() != spacesAll }, func() { show(spacesAll) })
 	phone.InPage(cx, filtering, endSearch)
@@ -351,6 +351,11 @@ func containsFoldASCII(s, lowerQuery string) bool {
 	return false
 }
 
+type sectionKey struct {
+	key              string
+	archived, nested bool
+}
+
 // phoneWorkspaces is the list itself, under what narrows it and over what is done with the chosen rows.
 func phoneWorkspaces(cx *core.Scope, app *state.AppState, selecting *core.Signal[bool], choosing func() bool, endSelection func()) core.Node {
 	sh := app.Shell
@@ -407,7 +412,11 @@ func phoneWorkspaces(cx *core.Scope, app *state.AppState, selecting *core.Signal
 				return shortcuts.ListBindings(app, state.ListSidebar, func(id string) { sh.RunSidebarKey(id) })
 			}},
 			core.Show{When: isEmpty, Then: func(cx *core.Scope) core.Node { return phoneEmpty(cx, app) }, Else: func(cx *core.Scope) core.Node {
-				return core.EachFunc(sections.Get, func(sec state.SidebarSection) string { return sec.Key }, sidebar.EqualSidebarSection, func(cx *core.Scope, item func() state.SidebarSection, _ func() int) core.Node {
+				// A section is built for its view: the archive starts no sessions, and only a nested list indents its rows.
+				key := func(sec state.SidebarSection) sectionKey {
+					return sectionKey{sec.Key, app.ShowArchived.Get(), sec.Depth != nil}
+				}
+				return core.EachFunc(sections.Get, key, sidebar.EqualSidebarSection, func(cx *core.Scope, item func() state.SidebarSection, _ func() int) core.Node {
 					return phoneSection(cx, app, item, l)
 				})
 			}},

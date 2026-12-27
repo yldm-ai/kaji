@@ -94,7 +94,7 @@ func ImprovePrompt(t *testing.T) {
 	}
 	start := func(size core.Size, idiom core.Idiom) *nsgotest.App {
 		return nsgotest.Start(t, func(cx *core.Scope) core.Node {
-			return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+			return fixture.RootFor(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true}, idiom)
 		}, nsgotest.Size(size.Width, size.Height), nsgotest.Idiom(idiom), fixture.EnglishStorage(nil))
 	}
 	composer := func(app *nsgotest.App, want string) {

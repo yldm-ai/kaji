@@ -18,7 +18,7 @@ func aboutAgent(item protocol.TimelineItem) bool {
 func FailedTurnWayOut(cx *core.Scope, app *state.AppState, sessionID string, row protocol.TimelineRow) (testID string, text func() string, run func()) {
 	item := row.Item
 	switch {
-	case item.ErrorCode == protocol.ErrorCodeTurnServiceAway:
+	case state.MayWorkAgain(item):
 		return "chat-try-again", func() string { return locales.SessionMoveRetry(cx) }, func() { app.RetryFailedTurn(sessionID, row.Sequence) }
 	case item.ErrorCode == protocol.ErrorCodeTurnSignIn && item.FromProvider != "":
 		return "chat-sign-in", func() string { return locales.ShellAgentLogin(cx) }, func() { app.OpenProviderDetails(item.FromProvider) }
@@ -35,7 +35,7 @@ func FailedTurnWayOut(cx *core.Scope, app *state.AppState, sessionID string, row
 // failedTurnAction is the way out of a failed turn in its row.
 func failedTurnAction(app *state.AppState, sessionID func() string, row protocol.TimelineRow) core.Node {
 	shown := func() bool {
-		return row.Item.ErrorCode != protocol.ErrorCodeTurnServiceAway || app.TurnEndedAt(sessionID(), row.Sequence)
+		return !state.MayWorkAgain(row.Item) || app.TurnEndedAt(sessionID(), row.Sequence)
 	}
 	return core.Show{When: shown, Then: func(cx *core.Scope) core.Node {
 		id, text, run := FailedTurnWayOut(cx, app, core.Untracked(cx, sessionID), row)

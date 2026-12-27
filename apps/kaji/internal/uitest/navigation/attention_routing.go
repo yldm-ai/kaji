@@ -13,7 +13,7 @@ import (
 
 // OpenAttention covers the "go handle it" entries: with the user on the Diff pane of one session while its sibling waits on a permission, the sidebar row, workspace.navigate.next_attention and the Bots Open button each land on the sibling's chat with its permission card; a workspace with nothing pending opens as it was left; Bots' New starts a new-session draft; and the row's menu and drag still reference the session and open the split.
 func OpenAttention(t *testing.T) {
-	app, cl, impl := fixture.StartApprovalsTestApp(t)
+	app, cl, impl := fixture.StartApprovalsTestApp(t, fixture.ByStatus())
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	wsID := impl.WorkspaceID
@@ -40,9 +40,6 @@ func OpenAttention(t *testing.T) {
 		app.WaitFor("id:pane-chat", 3*time.Second)
 		app.WaitFor("id:attention-slot >> id:permission-card", 3*time.Second)
 		app.WaitFor("id:session-conversation >> text:Run shell verification with permission >> nth=0", 3*time.Second)
-		if app.Exists("id:pane-diff") {
-			t.Fatalf("%s left the Diff pane on screen", via)
-		}
 		if app.Exists("id:session-conversation >> text:/Analysis for/") {
 			t.Fatalf("%s opened the first session, not the one waiting on the user", via)
 		}
@@ -83,10 +80,8 @@ func OpenAttention(t *testing.T) {
 	fixture.ReadWorkspaceFinish(t, app, cl, wsID)
 	onImplDiff()
 	app.Press("id:ws-row-" + wsID)
-	app.WaitFor("id:pane-diff", 3*time.Second)
-	if app.Exists("id:pane-chat") {
-		t.Fatal("a workspace with nothing pending opened on its chat, not the Diff pane it was left on")
-	}
+	app.WaitFor("id:split-pane-host >> id:pane-diff", 3*time.Second)
+	app.WaitFor("id:session-conversation >> text:/Analysis for/ >> nth=0", 3*time.Second)
 
 	// session.new starts the new-session draft: the chat, with no session selected.
 	app.Key("mod+o")

@@ -360,6 +360,26 @@ func TestMergeIsReportedOnceFromBothSides(t *testing.T) {
 	}
 }
 
+// The last update of a pull request can be from before the watch. Once a session's link tells of its merge it is not forgotten for that.
+func TestMergeOfAnOldPullRequestIsReportedOnce(t *testing.T) {
+	f := newFixture(t)
+	old := pr(1, "open")
+	old.Created = time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	old.Updated = old.Created
+	f.gh.SetPull(old)
+	f.next()
+	ref, _ := protocol.ParseChangeRequestURL("https://github.com/acme/app/pull/1")
+	f.events = nil
+	f.Merged(ref, Owner{ServerID: "s1", Session: protocol.HookSession{ID: "se-1"}})
+	if len(f.events) != 1 {
+		t.Fatalf("events = %+v, want the merge", f.events)
+	}
+	f.gh.SetPull(pr(2, "open"))
+	f.want("a read before GitHub lists the merge", "opened#2")
+	f.gh.SetPull(pr(1, "merged"))
+	f.want("the repository says so too")
+}
+
 func TestOwnerOf(t *testing.T) {
 	pull := protocol.HookPullRequest{ChangeRequestRef: protocol.ChangeRequestRef{ProjectPath: app, Number: 1, URL: "https://github.com/acme/app/pull/1"}, Branch: "feat/x", BaseBranch: "main"}
 	session := func(id, repo, branch string, prs ...string) Owner {

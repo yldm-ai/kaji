@@ -434,6 +434,26 @@ func TestSwarmPlacesByLabelsAndTaints(t *testing.T) {
 	}
 }
 
+// The lead's own computer is a host like the others: closed to placed work, it gets no worker, and as a control host not even one that names it.
+func TestSwarmStaysOffTheClosedHostOfItsLead(t *testing.T) {
+	for reason, named := range map[string]bool{protocol.PlacementOff: true, protocol.PlacementControlOnly: false} {
+		t.Run(reason, func(t *testing.T) {
+			far := &farMachine{id: "kaji-far", name: "far"}
+			b := newSwarmBench(t, 4, far)
+			b.load.Reason = reason
+			task := part("named", map[string]any{"host": "local"})
+			if !named {
+				b.refuse("it is a control host", nil, task)
+			}
+			b.swarm(nil, part("a", nil), part("c", nil))
+			b.until("the workers to start", func() bool { return len(b.g.working())+len(b.far.working()) == 2 })
+			if here := b.g.working(); len(here) != 0 {
+				t.Errorf("the closed host of the lead got %v", here)
+			}
+		})
+	}
+}
+
 func TestSwarmTaskNothingMatchesWaitsAndFails(t *testing.T) {
 	b := newSwarmBench(t, 4)
 	b.load.Caps.Labels = map[string]string{"gpu": "yes"}
