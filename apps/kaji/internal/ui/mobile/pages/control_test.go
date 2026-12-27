@@ -4,6 +4,7 @@ package pages
 
 import (
 	"fmt"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,8 +33,14 @@ type controlRig struct {
 func startControl(t *testing.T, sessions []protocol.SessionSnapshot, opts ...nsgotest.Option) *controlRig {
 	t.Helper()
 	r := &controlRig{t: t, conn: "connected"}
+	// A refused connection arrives whenever it likes and moves the rows, which then ignore a press for a moment, so this host takes the connection and never answers.
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = silent.Close() })
 	r.App = nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://" + silent.Addr().String(), SkipFirstRun: true})
 		r.s = s
 		cx.Effect(func() {
 			if s.ConnStatus.Get() != r.conn {
