@@ -53,6 +53,9 @@ func fitsTimelineBudgetFast(item *TimelineItem, budget int) bool {
 		strLen += len(d.Type) + len(d.Command) + len(d.Cwd) + len(d.Output) +
 			len(d.FilePath) + len(d.OldString) + len(d.NewString) + len(d.Content) +
 			len(d.Query) + len(d.URL) + len(d.SubAgentID) + len(d.Description)
+		if w := d.Writing; w != nil {
+			strLen += len(w.Tail)
+		}
 	}
 	if r := item.Repeat; r != nil {
 		strLen += len(r.Tool)
@@ -311,6 +314,11 @@ func (m *directMeasure) measureItem(item *TimelineItem) {
 				m.addScalar(5, p.Width != 0)
 				m.addScalar(6, p.Height != 0)
 			}
+		}
+		if w := d.Writing; w != nil {
+			m.nodeCost += 7 + boundNodeCost
+			m.addStr(4, w.Tail, false)
+			m.addScalar(5, w.Lines != 0)
 		}
 		if len(d.RawInput) > 0 {
 			m.hasComplex = true

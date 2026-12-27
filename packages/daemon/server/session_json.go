@@ -396,7 +396,7 @@ func appendTurnDiffStatJSONFast(dst []byte, d *protocol.TurnDiffStat) []byte {
 func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, bool) {
 	if !timelineItemFastEncode ||
 		len(it.Attachments) > 0 ||
-		(it.Detail != nil && (len(it.Detail.RawInput) > 0 || len(it.Detail.Pictures) > 0)) ||
+		(it.Detail != nil && (len(it.Detail.RawInput) > 0 || len(it.Detail.Pictures) > 0 || it.Detail.Writing != nil)) ||
 		len(it.Todos) > 0 ||
 		it.Stall != nil ||
 		it.Limit != nil ||

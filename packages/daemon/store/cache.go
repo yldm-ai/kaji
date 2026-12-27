@@ -427,6 +427,10 @@ func cloneTimelineRows(src []protocol.TimelineRow) []protocol.TimelineRow {
 				details[di].RawInput = cloneAnyMap(details[di].RawInput)
 			}
 			details[di].Pictures = slices.Clone(details[di].Pictures)
+			if w := details[di].Writing; w != nil {
+				cp := *w
+				details[di].Writing = &cp
+			}
 			it.Detail = &details[di]
 			di++
 		}

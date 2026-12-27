@@ -322,7 +322,7 @@ func appendJSONString(dst []byte, s string) []byte {
 func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, bool) {
 	if !timelineItemCodecFast ||
 		len(it.Attachments) > 0 ||
-		(it.Detail != nil && (len(it.Detail.RawInput) > 0 || len(it.Detail.Pictures) > 0)) ||
+		(it.Detail != nil && (len(it.Detail.RawInput) > 0 || len(it.Detail.Pictures) > 0 || it.Detail.Writing != nil)) ||
 		len(it.Todos) > 0 ||
 		it.Stall != nil ||
 		it.Limit != nil ||
