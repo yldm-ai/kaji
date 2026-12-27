@@ -2829,6 +2829,8 @@ mcpName:
   message: "名前"
 mcpTarget:
   message: "コマンドまたは URL"
+mcpTargetOrJSON:
+  message: "コマンド、URL、または mcpServers の JSON"
 mcpVariables:
   message: "環境変数（1 行に 1 つ）"
 mcpHeaders:
@@ -2847,6 +2849,8 @@ mcpSignOut:
   message: "サインアウト"
 mcpNeedsSignIn:
   message: "サインインが必要です"
+mcpSignInOver:
+  message: "サインインの有効期限が切れました"
 mcpSigningIn:
   message: "ブラウザーで開いたページでサインインしてください"
 mcpTesting:

@@ -2785,6 +2785,7 @@ const (
 	textMcpEdit
 	textMcpName
 	textMcpTarget
+	textMcpTargetOrJSON
 	textMcpVariables
 	textMcpHeaders
 	textMcpNameHint
@@ -2794,6 +2795,7 @@ const (
 	textMcpSignIn
 	textMcpSignOut
 	textMcpNeedsSignIn
+	textMcpSignInOver
 	textMcpSigningIn
 	textMcpTesting
 	textMcpTools
@@ -6912,6 +6914,7 @@ var keyOfText = [numTexts]string{
 	"mcpEdit",
 	"mcpName",
 	"mcpTarget",
+	"mcpTargetOrJSON",
 	"mcpVariables",
 	"mcpHeaders",
 	"mcpNameHint",
@@ -6921,6 +6924,7 @@ var keyOfText = [numTexts]string{
 	"mcpSignIn",
 	"mcpSignOut",
 	"mcpNeedsSignIn",
+	"mcpSignInOver",
 	"mcpSigningIn",
 	"mcpTesting",
 	"mcpTools",
@@ -11037,6 +11041,7 @@ Add MCP server
 Edit MCP server
 Name
 Command or URL
+Command, URL or mcpServers JSON
 Environment variables, one per line
 Headers, one per line
 Letters, digits, - and _ only; the name kaji is taken
@@ -11046,6 +11051,7 @@ Test
 Sign in
 Sign out
 Asks for a sign-in
+The sign-in has ended
 Sign in on the page that opened in your browser
 Testing…
 Tools
@@ -15162,6 +15168,7 @@ MCP サーバーを追加
 MCP サーバーを編集
 名前
 コマンドまたは URL
+コマンド、URL、または mcpServers の JSON
 環境変数（1 行に 1 つ）
 ヘッダー（1 行に 1 つ）
 英数字、-、_ のみ。kaji という名前は使えません
@@ -15171,6 +15178,7 @@ MCP サーバーを編集
 サインイン
 サインアウト
 サインインが必要です
+サインインの有効期限が切れました
 ブラウザーで開いたページでサインインしてください
 テスト中…
 ツール
@@ -19287,6 +19295,7 @@ MCP 服务器
 编辑 MCP 服务器
 名称
 命令或 URL
+命令、URL 或 mcpServers JSON
 环境变量，每行一个
 请求头，每行一个
 仅限字母、数字、- 和 _，kaji 已被占用
@@ -19296,6 +19305,7 @@ MCP 服务器
 登录
 退出登录
 需要登录
+登录已失效
 请在浏览器打开的页面上登录
 正在测试…
 工具
@@ -43812,6 +43822,13 @@ func McpTarget(cx *core.Scope) string { return textFor(cx, textMcpTarget) }
 // McpTarget is the package's McpTarget in the language of msgs.
 func (msgs Messages) McpTarget() string { return msgs.text(textMcpTarget) }
 
+// McpTargetOrJSON says "Command, URL or mcpServers JSON"
+// in the language the app shows under cx.
+func McpTargetOrJSON(cx *core.Scope) string { return textFor(cx, textMcpTargetOrJSON) }
+
+// McpTargetOrJSON is the package's McpTargetOrJSON in the language of msgs.
+func (msgs Messages) McpTargetOrJSON() string { return msgs.text(textMcpTargetOrJSON) }
+
 // McpVariables says "Environment variables, one per line"
 // in the language the app shows under cx.
 func McpVariables(cx *core.Scope) string { return textFor(cx, textMcpVariables) }
@@ -43874,6 +43891,13 @@ func McpNeedsSignIn(cx *core.Scope) string { return textFor(cx, textMcpNeedsSign
 
 // McpNeedsSignIn is the package's McpNeedsSignIn in the language of msgs.
 func (msgs Messages) McpNeedsSignIn() string { return msgs.text(textMcpNeedsSignIn) }
+
+// McpSignInOver says "The sign-in has ended"
+// in the language the app shows under cx.
+func McpSignInOver(cx *core.Scope) string { return textFor(cx, textMcpSignInOver) }
+
+// McpSignInOver is the package's McpSignInOver in the language of msgs.
+func (msgs Messages) McpSignInOver() string { return msgs.text(textMcpSignInOver) }
 
 // McpSigningIn says "Sign in on the page that opened in your browser"
 // in the language the app shows under cx.

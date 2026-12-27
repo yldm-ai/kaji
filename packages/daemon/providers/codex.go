@@ -524,6 +524,10 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 					sink.OnTodos(todos)
 				}
 			}
+		case "mcpServer/startupStatus/updated":
+			if firstString(params, "status") == "failed" {
+				reportMcpFailure(sink, req, firstString(params, "name"), firstString(params, "error"))
+			}
 		case "account/rateLimits/updated":
 			if obs, ok := readCodexRateLimitUsage(params["rateLimits"]); ok {
 				observeUsage(sink, obs)

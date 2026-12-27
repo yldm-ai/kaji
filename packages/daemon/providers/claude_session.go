@@ -1004,6 +1004,19 @@ func (s *claudeSession) observeTools(ev map[string]any) {
 func (s *claudeSession) handleSystem(ev map[string]any) {
 	subtype, _ := ev["subtype"].(string)
 	switch subtype {
+	case "init":
+		if turn := s.currentTurn(); turn != nil {
+			list, _ := ev["mcp_servers"].([]any)
+			for _, it := range list {
+				server, _ := it.(map[string]any)
+				switch firstString(server, "status") {
+				case "failed":
+					reportMcpFailure(turn.sink, turn.req, firstString(server, "name"), "")
+				case "needs-auth":
+					reportMcpFailure(turn.sink, turn.req, firstString(server, "name"), "it asks for a sign-in: sign in to it in Settings > MCP servers or with kaji mcp login")
+				}
+			}
+		}
 	case "background_tasks_changed":
 		rawTasks, _ := ev["tasks"].([]any)
 		tasks := make([]claudeTaskInfo, 0, len(rawTasks))
