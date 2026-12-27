@@ -688,6 +688,8 @@ type DaemonConfig struct {
 	Bots BotsConfig `json:"bots" yaml:"bots,omitempty"`
 	// GC says what garbage collection removes and when. It is only set in config.yaml, so that no client can make the daemon delete more.
 	GC GCConfig `json:"-" yaml:"gc"`
+	// AutoApprove is on or off, and empty means on: sessions that were given their work (SessionDispatched) do not wait for an answer before they read, fetch or run the project's tests. It is only set in config.yaml, so that no client can loosen it.
+	AutoApprove string `json:"-" yaml:"auto_approve,omitempty"`
 	// EventWebhook is where the daemon posts what its sessions and its machine do. It is only set in config.yaml: its URL and secret are credentials, so clients neither see nor replace it.
 	EventWebhook EventWebhookConfig `json:"-" yaml:"event_webhook,omitempty"`
 	// ControlCenter makes the daemon report on its connected hosts too. It is only set in config.yaml, for the same reason.

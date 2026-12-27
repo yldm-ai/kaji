@@ -11,13 +11,14 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/office"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -301,7 +302,7 @@ func (r controlRowState) preview() string {
 	switch r.tone() {
 	case phone.ToneWaiting:
 		if len(row.Requests) == 0 {
-			return cmp.Or(screens.ControlWaitText(cx, row.Mission.WaitReason), theme.AttentionLabel(cx, row.Kind))
+			return cmp.Or(office.ControlWaitText(cx, row.Mission.WaitReason), theme.AttentionLabel(cx, row.Kind))
 		}
 		req := row.Requests[0]
 		if q := req.Card.Question.Questions; req.Kind == state.ControlQuestion && len(q) == 1 && q[0].Question != "" {
@@ -312,7 +313,7 @@ func (r controlRowState) preview() string {
 		return locales.PhControlToSend(cx, protocol.PreviewText(r.unsent(r.row())))
 	case phone.ToneFailed:
 		if r.openMission() {
-			return protocol.PreviewText(cmp.Or(screens.ControlWaitText(cx, row.Mission.WaitReason), state.ErrorText(cx, row.Session.LastError), companydata.StudioPhase(cx, row.Mission)))
+			return protocol.PreviewText(cmp.Or(office.ControlWaitText(cx, row.Mission.WaitReason), state.ErrorText(cx, row.Session.LastError), companydata.StudioPhase(cx, row.Mission)))
 		}
 		return protocol.PreviewText(cmp.Or(state.ErrorText(cx, row.Session.LastError), theme.AttentionLabel(cx, row.Kind)))
 	}
@@ -354,15 +355,15 @@ func controlDecided(cx *core.Scope, m protocol.BotItem) string {
 	next := m.Studio.Strategy
 	text := protocol.PlainMarkdown(cmp.Or(next.Brief, next.Reason))
 	if text == "" {
-		return screens.StrategyAction(cx, next.Action)
+		return office.StrategyAction(cx, next.Action)
 	}
-	return screens.StrategyAction(cx, next.Action) + " · " + text
+	return office.StrategyAction(cx, next.Action) + " · " + text
 }
 
 // controlDoing says what the session of rows does, the tool it called last, and what it did last once its host is gone. It is empty while the session thinks or writes.
 func controlDoing(cx *core.Scope, rows []protocol.TimelineRow, now bool) string {
 	i := len(rows) - 1
-	for i >= 0 && (rows[i].Retired || rows[i].Item.Type == protocol.TimelineTodo || rows[i].Item.Type == protocol.TimelineNotification || rows[i].Item.Type == protocol.TimelineAutoReview) {
+	for i >= 0 && (rows[i].Retired || rows[i].Item.Type == protocol.TimelineTodo || rows[i].Item.Type == protocol.TimelineNotification || rows[i].Item.Type == protocol.TimelineAutoReview || rows[i].Item.Type == protocol.TimelineQuestion) {
 		i--
 	}
 	if i < 0 || rows[i].Item.Type != protocol.TimelineToolCall || rows[i].Item.Detail == nil {

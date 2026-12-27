@@ -33,6 +33,8 @@ const (
 	OpTouch = "touch"
 	OpHome  = "home"
 	OpKey   = "key"
+	// OpConsumer presses and releases Usage of the USB HID consumer page.
+	OpConsumer = "consumer"
 	// OpRotate turns the device to Orientation.
 	OpRotate = "rotate"
 )
@@ -52,7 +54,7 @@ type Op struct {
 	X  float64 `json:"x,omitempty"`
 	Y  float64 `json:"y,omitempty"`
 	Up bool    `json:"up,omitempty"`
-	// Usage is a key of the USB HID keyboard page.
+	// Usage is a key of the USB HID keyboard page, or with OpConsumer of the consumer page.
 	Usage       uint32 `json:"usage,omitempty"`
 	Orientation int    `json:"orientation,omitempty"`
 }

@@ -8,7 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
+
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -76,7 +76,7 @@ func classifySessionStatus(ag *protocol.SessionSnapshot) (ControlStatus, string)
 	}
 	if len(ag.PendingPermissions) > 0 {
 		p := ag.PendingPermissions[0]
-		detail := NonEmptyStr(p.Title, p.Command, p.ToolName)
+		detail := NonEmptyStr(protocol.ToolLabel(p.Title), p.Command, protocol.ToolLabel(p.ToolName))
 		return CtrlAttention, detail
 	}
 	if len(ag.PendingQuestions) > 0 {
@@ -520,20 +520,20 @@ func PlanControlCommand(emp ControlEmployee, text string) controlCommandPlan {
 }
 
 // ReassignEmployeePayload prepares the StudioEmployee mutation and 3D transfer beam for moving an employee to another room or floor.
-func ReassignEmployeePayload(emp ControlEmployee, targetLevel int, targetRoom string, beamID uint64) (protocol.StudioEmployee, studio.CommandBeam, bool) {
+func ReassignEmployeePayload(emp ControlEmployee, targetLevel int, targetRoom string, beamID uint64) (protocol.StudioEmployee, CommandBeam, bool) {
 	if emp.StaffRecord == nil || targetRoom == "" {
-		return protocol.StudioEmployee{}, studio.CommandBeam{}, false
+		return protocol.StudioEmployee{}, CommandBeam{}, false
 	}
 	updated := *emp.StaffRecord
 	if updated.Level == targetLevel && updated.Room == targetRoom {
-		return protocol.StudioEmployee{}, studio.CommandBeam{}, false
+		return protocol.StudioEmployee{}, CommandBeam{}, false
 	}
 	fromRoom := updated.Room
 	updated.Level = targetLevel
 	updated.Upper = targetLevel > 0
 	updated.Room = targetRoom
 	updated.Seat = 0
-	beam := studio.CommandBeam{
+	beam := CommandBeam{
 		ID:       beamID,
 		FromRoom: fromRoom,
 		ToRoom:   targetRoom,

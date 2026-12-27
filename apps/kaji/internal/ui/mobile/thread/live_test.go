@@ -15,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -467,6 +468,20 @@ func TestPhoneThreadSheetsStayWithTheirConversation(t *testing.T) {
 	s.state.OpenSession("a")
 	thread.composer.steer.Set(true)
 	s.Settle()
+	how := func() string {
+		return core.Untracked(s.state.Scope, func() string { return thread.composer.howText(s.state.Scope) })
+	}
+	provider := func(steers bool) {
+		s.state.Providers.Set([]protocol.ProviderSnapshotEntry{{Provider: s.state.SelectedSession().Provider, Enabled: true, Steers: steers}})
+	}
+	provider(true)
+	if got, want := how(), locales.PhThreadSteer(s.state.Scope); got != want {
+		t.Errorf("sending into a turn that takes messages is called %q, want %q", got, want)
+	}
+	provider(false)
+	if got, want := how(), locales.ComposerSendNext(s.state.Scope); got != want {
+		t.Errorf("sending into a turn that takes none is called %q, want %q", got, want)
+	}
 	s.state.OpenSession("b")
 	s.Settle()
 	if thread.composer.steer.GetUntracked() {

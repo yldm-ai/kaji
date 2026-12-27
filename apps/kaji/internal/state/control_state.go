@@ -381,7 +381,7 @@ func (c *ControlState) Open(r ControlRow) {
 		if pages := s.Shell.Pages; pages != nil {
 			pages.OpenStudioOrder(r.Mission.ID)
 		} else {
-			s.ActiveNav.Set(NavStudio)
+			s.OpenStudio()
 		}
 	}
 }

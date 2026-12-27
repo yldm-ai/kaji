@@ -57,8 +57,14 @@ func ToolStripe(cx *core.Scope, app *state.AppState) core.Node {
 		selected := func() bool { return app.ActiveNav.Get() == nav }
 		// The crest sits in a Dynamic so an icon that follows app state, such as the Studio's, redraws when it changes.
 		return motion.Button{TestID: id, LabelFunc: label, Selected: selected, Tooltip: core.Text{ContentFunc: tip},
-			Style:    core.Style{CornerRadius: 20, Padding: core.All(1), Hover: &core.Style{Background: core.RGBA(0xffda90, .25)}},
-			OnPress:  func(core.PressEvent) { app.ActiveNav.Set(nav) },
+			Style: core.Style{CornerRadius: 20, Padding: core.All(1), Hover: &core.Style{Background: core.RGBA(0xffda90, .25)}},
+			OnPress: func(core.PressEvent) {
+				if nav == state.NavStudio {
+					app.OpenStudio()
+					return
+				}
+				app.ActiveNav.Set(nav)
+			},
 			Children: []core.Node{core.Dynamic(func(*core.Scope) core.Node { return motion.Crest(icon, 35, selected) })},
 		}
 	}
