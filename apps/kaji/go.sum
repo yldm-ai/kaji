@@ -34,6 +34,10 @@ github.com/BurntSushi/graphics-go v0.0.0-20160129215708-b43f31a4a966/go.mod h1:M
 github.com/BurntSushi/toml v0.3.1/go.mod h1:xHWCNGjB5oqiDr8zfno3MHue2Ht5sIBksp03qcyfWMU=
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
+github.com/JohannesKaufmann/dom v0.3.2 h1:CjSRebPHuAIPrTsUt49gE40LLMhiDirSXDvg7UPH8Hs=
+github.com/JohannesKaufmann/dom v0.3.2/go.mod h1:ZLEk6atTfDYlJEReFysbpcBJB3YH0xGO++cSY2FkZp0=
+github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.3 h1:b9aamporbpW49+NVHyX2C8A1Bj9fTARzXXIfwDnmKKs=
+github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.3/go.mod h1:D3iNxA5m4FzrOQmupbPS2g5l6j5bdTWw+b5VHexnTXI=
 github.com/Khan/genqlient v0.8.1 h1:wtOCc8N9rNynRLXN3k3CnfzheCUNKBcvXmVv5zt6WCs=
 github.com/Khan/genqlient v0.8.1/go.mod h1:R2G6DzjBvCbhjsEajfRjbWdVglSH/73kSivC9TLWVjU=
 github.com/Masterminds/semver/v3 v3.5.0 h1:kQceYJfbupGfZOKZQg0kou0DgAKhzDg2NZPAwZ/2OOE=

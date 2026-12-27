@@ -351,7 +351,7 @@ func SwitchRepository(t *testing.T) {
 func startOn(t *testing.T, d *server.Daemon, size core.Size, idiom core.Idiom) *nsgotest.App {
 	t.Helper()
 	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+		return fixture.RootFor(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true}, idiom)
 	}, fixture.EnglishStorage(nil), nsgotest.Size(size.Width, size.Height), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(idiom))
 }
 

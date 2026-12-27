@@ -501,6 +501,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgDaemonVersionStatusReq:          reqDaemonRead,
 	protocol.MsgHostLoadReq:                     reqDaemonRead,
 	protocol.MsgPlacementStatusReq:              reqDaemonRead,
+	protocol.MsgPlacementSetReq:                 reqDaemonManage,
+	protocol.MsgControlSeenReq:                  reqDaemonRead,
 	protocol.MsgFleetStatusReq:                  reqDaemonRead,
 	protocol.MsgPlacementPlaceReq:               reqDaemonManage,
 	protocol.MsgPlacementGiveUpReq:              reqDaemonManage,
@@ -603,6 +605,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgBotConnectorDeleteReq:    reqAutomation,
 	protocol.MsgBotChatListReq:           reqAutomation,
 	protocol.MsgBotChatSendReq:           reqAutomation,
+	protocol.MsgBotChatSetReq:            reqAccessManage,
 	protocol.MsgBotImportScanReq:         reqWorkspaceRead,
 	protocol.MsgBotImportApplyReq:        reqWorkspaceManage,
 

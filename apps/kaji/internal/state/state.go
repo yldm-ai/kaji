@@ -256,9 +256,9 @@ type AppState struct {
 	ConnStatus   *core.Signal[string]    // "connected" | "connecting" | "disconnected" | "error"
 	LostAt       *core.Signal[time.Time] // when the connection dropped, zero while it holds (watchLost)
 	// days counts the midnights since the app started.
-	days         *core.Signal[int]
-	ConnGen      *core.Signal[uint64]    // monotonic counter incremented on every successful connect
-	ConnError    *core.Signal[string]
+	days      *core.Signal[int]
+	ConnGen   *core.Signal[uint64] // monotonic counter incremented on every successful connect
+	ConnError *core.Signal[string]
 	// RefusedHostID is the computer that answered the last dial and did not take the credential, which pairing it again replaces.
 	RefusedHostID *core.Signal[string]
 	dialed        *core.Signal[HostEntry] // DialedHost

@@ -666,7 +666,7 @@ func TestPiRPCProviderRoundTrip(t *testing.T) {
 	if !askedPerm {
 		t.Fatal("expected Pi extension_ui_request permission callback")
 	}
-	if want := []protocol.CompactionDetail{{Trigger: protocol.CompactionAuto, Error: "overloaded"}, {Trigger: protocol.CompactionAuto, BeforeTokens: 182000}}; sink.compacting != 2 || !slices.Equal(sink.compacted, want) || len(sink.notices) != 0 {
+	if want := []protocol.CompactionDetail{{Trigger: protocol.CompactionAuto, Error: "overloaded"}, {Trigger: protocol.CompactionAuto, BeforeTokens: 182000, Kept: "summary"}}; sink.compacting != 2 || !slices.Equal(sink.compacted, want) || len(sink.notices) != 0 {
 		t.Fatalf("%d compactions began and ended as %+v, want %+v without the notices %q", sink.compacting, sink.compacted, want, sink.notices)
 	}
 	if sink.assistant != "pi-reply-ok" {

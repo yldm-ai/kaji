@@ -16,6 +16,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/desktop"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -207,6 +208,7 @@ func AcceptSettings(t *testing.T) {
 	app.Press("id:provider-binary-save")
 	app.WaitForGone("id:provider-binary-input", 3*time.Second)
 	app.WaitFor("text:Saved the binary path of demo", 3*time.Second)
+	fixture.ExpireToasts(app)
 	app.Press("id:acp-catalog-open")
 	app.WaitFor("id:acp-catalog-dialog", 3*time.Second)
 	shot("14-acp-catalog")
@@ -473,9 +475,9 @@ func AcceptSettings(t *testing.T) {
 	app.Press("id:settings-page-devices >> text:Disconnect >> nth=0")
 	app.WaitUntil(5*time.Second, func() bool { return len(app.Query("id:settings-page-devices >> text:Disconnect")) == 1 })
 
-	// A narrow window beside the open sidebar: the section strip replaces the list, so a provider row keeps room for its title.
-	app.Resize(700, 860)
-	app.WaitFor("id:settings-section-strip", 3*time.Second)
+	// The narrowest window: a provider row keeps room for its title.
+	app.Resize(desktop.WindowLimits.MinWidth, 860)
+	app.Settle()
 	section(state.SettingsProviders)
 	if w := app.Find("id:provider-row-demo >> text:Kaji Demo Agent").Frame.Size.Width; w < 80 {
 		t.Fatalf("the demo provider's title is squeezed to %vpt", w)
