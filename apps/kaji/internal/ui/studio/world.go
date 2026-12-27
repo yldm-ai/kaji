@@ -6,7 +6,6 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"io/fs"
 	"math"
-	"runtime/debug"
 	"sync"
 	"time"
 
@@ -138,16 +137,18 @@ type vec = math3d.Vec3
 type world struct {
 	level int
 	// hires is Floor.Hires for the floor in view, which storey furnishes the plan for.
-	hires                     int
-	wing                      int
-	roofView                  bool
-	upper                     bool
-	nextAim                   float32
-	aimAction                 string
-	seatUse                   *seatUse
-	objectView                *objectView
-	built                     *scenemodel.Built
-	renderer                  *scenemodel.Renderer
+	hires      int
+	wing       int
+	roofView   bool
+	upper      bool
+	nextAim    float32
+	aimAction  string
+	seatUse    *seatUse
+	objectView *objectView
+	built      *scenemodel.Built
+	renderer   *scenemodel.Renderer
+	// settled ends the frugal memory use of the last setup, once its first frame is drawn.
+	settled                   func()
 	player, target            vec
 	ride                      carriage
 	yaw, orbit, gait, elapsed float32
@@ -459,8 +460,8 @@ func prepareLevel(office bool, capacity staffCapacity, plan *officeLayout, compa
 }
 
 var (
-	embeddedOfficeAssets = sync.OnceValue(func() *scenemodel.Assets { return scenemodel.NewAssets(assets) })
-	embeddedCampusAssets = sync.OnceValue(func() *scenemodel.Assets { return scenemodel.NewAssets(streetFiles{assets}) })
+	embeddedOfficeAssets = sync.OnceValue(func() *scenemodel.Assets { return scenemodel.NewAssets(assets).KeepImagesPacked() })
+	embeddedCampusAssets = sync.OnceValue(func() *scenemodel.Assets { return scenemodel.NewAssets(streetFiles{assets}).KeepImagesPacked() })
 	embeddedSceneDoc     = sync.OnceValue(func() *sceneformat.SceneDoc {
 		data, err := assets.ReadFile("office.scene.yaml")
 		if err != nil {
@@ -513,6 +514,7 @@ func cloneSceneDoc(src *sceneformat.SceneDoc) *sceneformat.SceneDoc {
 }
 
 func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeLayout, company string) (*scenemodel.Built, error) {
+	defer loadLean()()
 	company = companyLook(company)
 	upper := plan.level > 0
 	embedded := files == assets
@@ -551,7 +553,7 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 			stageAssets = embeddedCampusAssets()
 		}
 	} else {
-		stageAssets = scenemodel.NewAssets(files)
+		stageAssets = scenemodel.NewAssets(files).KeepImagesPacked()
 	}
 	if !office {
 		if err := city.PrepareDayStreet(stageAssets, doc.Environment); err != nil {
@@ -578,6 +580,13 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 }
 
 func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) error {
+	if w.settled != nil {
+		w.settled()
+	}
+	w.settled = sync.OnceFunc(loadLean())
+	if cx != nil {
+		cx.Cleanup(w.settled)
+	}
 	w.scn = nil
 	if w.crowd != nil {
 		clear(w.crowd.rigs)
@@ -1528,9 +1537,11 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 					if dev := loaded; dev != nil {
 						loaded = nil
 						// Loading leaves gigabytes behind, mostly copies of the textures that the GPU has once it finished this frame. Go would collect them only after the app allocated as much again.
+						settled := w.settled
 						go func() {
 							dev.WaitIdle()
-							debug.FreeOSMemory()
+							giveMemoryBack()
+							settled()
 						}()
 					}
 				},

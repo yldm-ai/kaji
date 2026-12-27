@@ -169,6 +169,12 @@ func finishSurfaces(scene *scenemodel.Built, company string) func(string) *scene
 			for _, p := range d.Parts {
 				if t := p.Material.BaseColorTexture; t != nil && t.Image != nil {
 					art[d.Node.Name] = t.Image
+					if packed, ok := t.Image.(*render3d.EncodedImage); ok {
+						// The screens draw it many times.
+						if img, err := packed.Decode(); err == nil {
+							art[d.Node.Name] = img
+						}
+					}
 				}
 			}
 		}
