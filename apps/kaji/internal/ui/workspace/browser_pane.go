@@ -253,12 +253,9 @@ return 'design-mode-disabled';
 	lastURL := app.BrowserURL.GetUntracked()
 
 	navigate := func(raw string) {
-		u := strings.TrimSpace(raw)
+		u := state.BrowserAddress(raw)
 		if u == "" {
 			return
-		}
-		if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
-			u = "http://" + u
 		}
 		bar.sent(u)
 		lastURL = u

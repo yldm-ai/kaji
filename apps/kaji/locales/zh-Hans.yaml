@@ -6612,6 +6612,11 @@ rewindGitCheckpoint:
   message: "Git 检查点：{ref}"
 browserWebViewUnavailable:
   message: 当前平台不支持内置 WebView
+browserFileElsewhere:
+  message: "此文件不在任何已打开的工作区中。"
+browserOpenFile:
+  message: "在浏览器中打开"
+  description: "Opens an HTML file of the workspace in the browser pane of the app."
 browserForwardDenied:
   message: "此设备无权打开在 {host} 上运行的页面。要允许，请在 {host} 上以“{role}”权限重新配对。"
 browserForwardFailed:

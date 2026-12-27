@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"runtime"
@@ -72,6 +73,8 @@ type browserForward struct {
 	listener net.Listener // UI goroutine
 	// socks answers in place of a forward to one port, for the pages that load through the computer (BrowserState.proxy).
 	socks *socks5.Server
+	// files answers in place of a forward for the pages in a folder of the workspace.
+	files *webFolder
 
 	tunnelMu sync.Mutex
 	tunnel   *client.NetTunnel
@@ -112,6 +115,13 @@ func listenLoopback(port int) (net.Listener, error) {
 func (f *browserForward) serve(ln net.Listener) {
 	if f.socks != nil {
 		_ = f.socks.Serve(ln)
+		return
+	}
+	if f.files != nil {
+		srv := &http.Server{Handler: f.files, ReadHeaderTimeout: 10 * time.Second}
+		stop := context.AfterFunc(f.ctx, func() { _ = srv.Close() })
+		defer stop()
+		_ = srv.Serve(ln)
 		return
 	}
 	_ = client.Forward(f.ctx, ln, f.dial, f.report)
@@ -298,7 +308,7 @@ func (b *BrowserState) relisten() {
 func (b *BrowserState) hostChanged(host string) {
 	if b.host != "" && b.host != host {
 		// The address opened last would otherwise open on the next computer with its first workspace.
-		if u, err := url.Parse(b.app.BrowserURL.GetUntracked()); err == nil && loopbackName(u.Hostname()) {
+		if u, err := url.Parse(b.app.BrowserURL.GetUntracked()); err == nil && (u.Scheme == "file" || loopbackName(u.Hostname())) {
 			b.app.BrowserURL.Set("")
 		}
 	}
@@ -330,6 +340,10 @@ func (b *BrowserState) load(id, rawURL string) {
 
 // source is the address a tab's web view loads for rawURL, and the computer it needs for that: the one that serves it through a forward, or that the profile loads pages through.
 func (b *BrowserState) source(id, profile, rawURL string) (src, host string) {
+	u, err := url.Parse(rawURL)
+	if err == nil && u.Scheme == "file" {
+		return b.fileSource(id, b.app.forwardHost(), u)
+	}
 	host = b.app.forwardHost()
 	through, proxied := throughHost(profile)
 	if proxied && through != host {
@@ -338,7 +352,6 @@ func (b *BrowserState) source(id, profile, rawURL string) (src, host string) {
 	if host == "" {
 		return rawURL, ""
 	}
-	u, err := url.Parse(rawURL)
 	if err != nil || u.Scheme != "http" && u.Scheme != "https" {
 		return rawURL, ""
 	}
@@ -421,6 +434,9 @@ func (b *BrowserState) PageURL(id, rawURL string) string {
 	}
 	for _, f := range b.forwards[id] {
 		if f.local == port {
+			if f.files != nil {
+				return f.pageFile(u)
+			}
 			u.Host = f.address
 			return u.String()
 		}
