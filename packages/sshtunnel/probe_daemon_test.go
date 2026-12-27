@@ -141,6 +141,28 @@ func fakeService(t *testing.T, home string, args ...string) {
 	t.Setenv("PATH", filepath.Dir(writeProgram(t, t.TempDir(), "systemctl", fmt.Sprintf("echo MainPID=%d\n", wait.Process.Pid)))+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
+func TestRunKajiRunsTheKajiOfTheDaemon(t *testing.T) {
+	home := setupProbe(t)
+	// The kaji of the service has a home of its own, and the one on the PATH has no daemon.
+	writeProgram(t, filepath.Join(home, ".local", "bin"), "kaji", homeKaji("0.1.0"))
+	if _, err := RunKaji(t.Context(), Target{Host: "box"}, "rollout", "cloud-nodes"); err == nil {
+		t.Fatal("it ran without a daemon")
+	}
+	writeProgram(t, filepath.Join(home, ".kaji", "bin"), "kaji", homeKaji("0.2.0")+`case "$1" in
+  say) printf '%s|%s|%s|%s' "$KAJI_HOME" "$KAJI_HOST" "$2" "$3" ;;
+  fail) echo 'no such command' >&2; exit 3 ;;
+esac
+`)
+	kajiHome := running(t, filepath.Join(home, ".kaji"))
+	out, err := RunKaji(t.Context(), Target{Host: "box"}, "say", "two words", "it's $HOME")
+	if want := kajiHome + "||two words|it's $HOME"; err != nil || string(out) != want {
+		t.Fatalf("got %q, %v, want %q", out, err, want)
+	}
+	if _, err := RunKaji(t.Context(), Target{Host: "box"}, "fail"); err == nil || !strings.Contains(err.Error(), "no such command") {
+		t.Fatalf("a command that fails: %v", err)
+	}
+}
+
 func TestProbeDaemonFailsWithoutAnAnswer(t *testing.T) {
 	setupProbe(t)
 	var be *BootstrapError
