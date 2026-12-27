@@ -339,3 +339,56 @@ func TestDiskUseNamesTheWorkspace(t *testing.T) {
 		t.Errorf("measured without time: %+v", use)
 	}
 }
+
+// An event gets from a daemon to the output of a reader within 5 seconds and once, however often the receiver and the reader restart.
+func TestControlEventReachesTheReaderOnce(t *testing.T) {
+	recv := newReceiverBench(t)
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("control_center:\n  enabled: true\n  webhook_url: "+recv.url+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := startMockDaemon(t, home, "127.0.0.1:0")
+	open := func() *eventhooks.Follower {
+		f, err := eventhooks.OpenFollower(recv.path, recv.path+".cursor")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(f.Close)
+		return f
+	}
+	seen := map[string]int{}
+	poll := func(f *eventhooks.Follower) {
+		t.Helper()
+		if err := f.Poll(time.Now(), func(e eventhooks.FollowedEvent) error { seen[e.Event.ID]++; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := open()
+	res, err := d.control.test(t.Context(), "")
+	if err != nil || res.Error != "" {
+		t.Fatalf("%+v, %v", res, err)
+	}
+	waitFor(t, 5*time.Second, "the test event", func() bool { poll(f); return seen[res.Event.ID] == 1 })
+	id := runTurn(t, d, "hello")
+	idle := recv.wait("the end of the turn", func(ev protocol.HookEvent) bool {
+		return ev.Type == protocol.HookSessionIdle && ev.Session.ID == id
+	})
+	waitFor(t, 5*time.Second, "the end of the turn at the reader", func() bool { poll(f); return seen[idle.ID] == 1 })
+	waitFor(t, 5*time.Second, "all events to be delivered", func() bool { return d.control.sender.Delivery().Waiting == 0 })
+	if l := d.control.sender.Delivery().Latency; l == nil || l.Count == 0 || l.MaxMillis > 5000 {
+		t.Errorf("latency = %+v", l)
+	}
+	poll(f)
+	for range 2 {
+		f.Close()
+		recv.stop()
+		recv.start()
+		f = open()
+		poll(f)
+	}
+	for id, n := range seen {
+		if n != 1 {
+			t.Errorf("event %s was handed on %d times", id, n)
+		}
+	}
+}

@@ -298,7 +298,7 @@ kaji-cli daemon config set event_webhook.events '[session.idle, session.failed]'
 
 Each event has an `id`, its `type` and `time`, the `summary` that says it in one plain sentence, and what it is about in fields of its own. `session.parentSessionId` names the session that started a worker. Events carry titles, IDs and error messages, but no conversation text.
 
-Events arrive one at a time and in order. While the receiver cannot be reached they wait for up to a day, also over a restart of the daemon, and are tried at least every 15 seconds or so. An event that the receiver answers with status 408, 429 or 5xx is tried up to five times, and one that it refuses with another status is not tried again. `id` stays the same, also in the header `X-Webhook-Id`, so a receiver that keeps the IDs it has seen can leave a repeated delivery out; `X-Webhook-Event` has the type. `sequence` counts all events of a webhook and `hostSequence` those about one `serverId`. Both go on over a restart of the daemon, for as long as `stream` stays the same; a new `stream` starts at 1. A gap means that events were lost, or could have been because the daemon was killed: read the current state with `kaji-cli ls` then. With a secret, `X-Webhook-Signature` is `sha256=` and the hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<body>`. That is the generic HMAC preset of Kaji's own webhook triggers, so another Kaji can receive the events.
+Events arrive one at a time and in order. While the receiver cannot be reached they wait, also over a restart of the daemon, and are tried at least every 15 seconds or so. What is over 30 minutes old by then is not sent any more: one `events.backlog` stands for all of it, with `backlog.count`, the number of each type in `backlog.types`, and `backlog.from` and `backlog.to`. Failures (`session.failed`, `pr.checks_failed`, `rollout.failed` and the like, `daemon.config_error` and `session.prompt_cut`) are still sent themselves, for up to a day. An event that the receiver answers with status 408, 429 or 5xx is tried up to five times, and one that it refuses with another status is not tried again. `id` stays the same, also in the header `X-Webhook-Id`, so a receiver that keeps the IDs it has seen can leave a repeated delivery out; `X-Webhook-Event` has the type. `sequence` counts all events of a webhook and `hostSequence` those about one `serverId`. Both go on over a restart of the daemon, for as long as `stream` stays the same; a new `stream` starts at 1. A gap means that events were left out for their age or lost, or could have been because the daemon was killed: read the current state with `kaji-cli ls` then. With a secret, `X-Webhook-Signature` is `sha256=` and the hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<body>`. That is the generic HMAC preset of Kaji's own webhook triggers, so another Kaji can receive the events.
 
 ### Control center
 
@@ -321,7 +321,7 @@ kaji-cli control test                                                 # sends a 
 kaji-cli control test --event pr.merged                               # a sample of one type, with "test": true
 ```
 
-A changed setting applies at once. `kaji-cli control status` shows the last delivery, how many events wait and why the last attempt failed.
+A changed setting applies at once. `kaji-cli control status` shows the last delivery, how many events wait, why the last attempt failed, and how long the last 1000 events took from when they happened until the receiver had them. A `session.progress` that was held back for its 5 minutes counts with that time.
 
 `webhook_url` is an `http` or `https` address that the control center's computer reaches; a receiver on the same computer uses `127.0.0.1`. The center posts to it when something happens, so the receiver asks for nothing. The receiver:
 
@@ -338,6 +338,15 @@ journalctl --user -u kaji-control-receiver                                      
 ```
 
 It answers only once the event is on disk. After a restart it goes on with what the file has: a repeated event is left out by its `id`, and an old one by its `hostSequence`. Events that happened while it was away arrive when it is back, without the older ones. `--secret-file` names a file with `control_center.secret`, which an address that other computers reach needs. A service of a user runs before the login only after `loginctl enable-linger`.
+
+To act on the events, read the file with `kaji-cli control follow` rather than `tail -f`, which prints old lines again when it starts:
+
+```bash
+kaji-cli control follow --file ~/events.jsonl                                     # a line for each event, with how long it took to get here
+kaji-cli control follow --file ~/events.jsonl --cursor ~/manager.cursor --json    # the whole event; each reader has its own cursor
+```
+
+It prints each event once. The cursor file remembers the last one, so a restart goes on after it; the first start begins with what arrives from then on. Events that are over 30 minutes old when it reads them become one `events.backlog`, except failures.
 
 To check it, run `kaji-cli control test --event pr.merged`: it prints the status that the receiver answered, and fails when the receiver did not take the sample.
 
