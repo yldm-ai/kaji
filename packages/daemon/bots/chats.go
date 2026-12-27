@@ -344,6 +344,10 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 	case command == "/model":
 		say(s.chooseModel(run.ctx, conn, who, conversation, home, rest))
 	case command == "/approve", command == "/deny", command == "/answer":
+		if m.Relayed {
+			say("Only an answer that you write yourself counts.")
+			return
+		}
 		say(s.decideInChat(conn, m.From, conversation, command, rest))
 	case m.Text == "/threads":
 		say(s.listThreads(conversation))
