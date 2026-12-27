@@ -245,6 +245,12 @@ func (f *phoneFiles) folder(cx *core.Scope) core.Node {
 			}, Then: func(cx *core.Scope) core.Node {
 				return phone.EmptyList(cx, lucide.FileSearch, reviewdata.Saying(cx, locales.ExplorerNoMatches))
 			}},
+			core.Show{When: func() bool {
+				list, answered := f.entries.Get()[f.dir.Get()]
+				return f.query.Get() == "" && answered && len(list) == 0
+			}, Then: func(cx *core.Scope) core.Node {
+				return phone.EmptyList(cx, lucide.FolderOpen, reviewdata.Saying(cx, locales.ExplorerEmptyFolder))
+			}},
 		),
 	}}
 }
