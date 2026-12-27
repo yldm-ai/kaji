@@ -119,6 +119,8 @@ type controlHost struct {
 	stopped map[string]time.Time
 	// escalated holds, by session, the request that session.stuck was sent for.
 	escalated map[string]time.Time
+	// told holds, by session, the waits that session.resolved is still to end (control_waits.go).
+	told map[string]toldWait
 	// answers holds, by session, the routine asks it had answered.
 	answers map[string]*routineAnswers
 	// diskLow is the worst level that was sent for the disk during the shortage.
@@ -317,7 +319,7 @@ func (c *controlCenter) stoppedLocked(h *controlHost, now time.Time) {
 		delete(h.stopped, id)
 		c.stateRev++
 		if s, ok := h.sessions[id]; ok {
-			c.sendLocked(h, protocol.HookEvent{ID: uuid.NewString(), Time: now.UTC(), Type: protocol.HookSessionQuestion, Session: &s.HookSession, State: s.State})
+			c.sendLocked(h, protocol.HookEvent{ID: uuid.NewString(), Time: now.UTC(), Type: protocol.HookSessionQuestion, Session: &s.HookSession, State: s.State, NeedsInputSince: &since})
 		}
 	}
 }
@@ -325,7 +327,7 @@ func (c *controlCenter) stoppedLocked(h *controlHost, now time.Time) {
 // escalateLocked sends session.stuck, once per request, for the sessions of h that have waited for an answer too long. A host that is away is left out: whether its sessions still wait is not known until it is back.
 func (c *controlCenter) escalateLocked(h *controlHost, cfg protocol.ControlCenterConfig, now time.Time) {
 	for id, since := range h.escalated {
-		if at := h.sessions[id].WaitingSince(); at == nil || !at.Equal(since) {
+		if at := h.waitingSince(h.sessions[id]); at == nil || !at.Equal(since) {
 			delete(h.escalated, id)
 			c.stateRev++
 		}
@@ -341,7 +343,7 @@ func (c *controlCenter) escalateLocked(h *controlHost, cfg protocol.ControlCente
 	}
 	var ready []candidate
 	for _, s := range h.sessions {
-		since := s.WaitingSince()
+		since := h.waitingSince(s)
 		if since == nil {
 			continue
 		}
@@ -599,6 +601,9 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 		ev.ID, ev.Time = uuid.NewString(), time.Now().UTC()
 	}
 	asked, archived := false, false
+	if ev.Session != nil {
+		defer c.resolvedLocked(h, *ev.Session)
+	}
 	switch ev.Type {
 	case protocol.HookSessionStarted:
 		if s, ok := h.sessions[ev.Session.ID]; ok && h.reportsProgress {
@@ -666,6 +671,7 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 			c.phaseLocked(h, last, ev)
 		}
 		if known && last.State == ev.State {
+			c.askedMoreLocked(h, last, ev)
 			return
 		}
 		if h == c.local {
@@ -801,9 +807,12 @@ func (c *controlCenter) sendLocked(h *controlHost, ev protocol.HookEvent) {
 		if h != c.local {
 			on = " --on " + h.id
 		}
-		ev.Needs = protocol.WithCommands(ev.Needs, ev.Session.ID, on)
+		if ev.Type != protocol.HookSessionResolved {
+			ev.Needs = protocol.WithCommands(ev.Needs, ev.Session.ID, on)
+		}
 	}
 	ev.Needs = protocol.WithAges(ev.Needs, time.Now())
+	c.noteWaitLocked(h, ev)
 	c.sender.Emit(ev)
 }
 
@@ -999,6 +1008,7 @@ func (c *controlCenter) watching(h *controlHost, cli *client.Client, res protoco
 		c.rollouts.hear(h.serverID, ev)
 	}
 	h.setSessions(res.Sessions)
+	c.resolvedMeanwhileLocked(h)
 	h.reportsProgress, h.followedSince = res.Progress, time.Now()
 	c.syncTasksLocked(h)
 	// A daemon reports its pressure once it has some.
@@ -1026,6 +1036,7 @@ func (c *controlCenter) reconcileLocked(h *controlHost, res protocol.ControlWatc
 			}
 			c.requestsLocked(h, s, last)
 			h.put(s, last, time.Now())
+			c.askedMoreLocked(h, last, protocol.HookEvent{Session: &s.HookSession, State: s.State, Progress: s.Progress})
 			c.cutLocked(h, s, last)
 			continue
 		}

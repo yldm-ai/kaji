@@ -67,12 +67,16 @@ func (b *filterBench) check(now time.Time) {
 	b.c.pressureLocked(b.h, cfg, now)
 }
 
-// want compares the events sent since the last call. The sequence tells how many there are, so none has to be waited for in vain.
+// want compares the events sent since the last call. The sequence tells how many there are, so none has to be waited for in vain. What asks for somebody goes beside the rest, so only the order within each of the two is certain, and the events are returned in that of want.
 func (b *filterBench) want(what string, want ...string) []protocol.HookEvent {
 	b.t.Helper()
 	n := b.c.sender.Sequence()
+	type sent struct {
+		name string
+		ev   protocol.HookEvent
+	}
 	var got []string
-	var evs []protocol.HookEvent
+	var lanes [2][]sent
 	for ; b.sent < n; b.sent++ {
 		select {
 		case ev := <-b.got:
@@ -83,12 +87,25 @@ func (b *filterBench) want(what string, want ...string) []protocol.HookEvent {
 			case ev.Host != nil:
 				s += " " + ev.Host.Level
 			}
-			got, evs = append(got, s), append(evs, ev)
+			lane := 0
+			if ev.Asks() {
+				lane = 1
+			}
+			got, lanes[lane] = append(got, s), append(lanes[lane], sent{s, ev})
 		case <-time.After(10 * time.Second):
 			b.t.Fatalf("%s: an event did not arrive after %v", what, got)
 		}
 	}
-	if !slices.Equal(got, want) {
+	var evs []protocol.HookEvent
+	for _, name := range want {
+		for i := range lanes {
+			if len(lanes[i]) > 0 && lanes[i][0].name == name {
+				evs, lanes[i] = append(evs, lanes[i][0].ev), lanes[i][1:]
+				break
+			}
+		}
+	}
+	if len(got) != len(want) || len(evs) != len(want) {
 		b.t.Fatalf("%s: events %q, want %q", what, got, want)
 	}
 	return evs
@@ -178,7 +195,7 @@ func TestControlCenterLeavesOutWhatIsNoTransition(t *testing.T) {
 	b.state("a", protocol.HookStateNeedsInput, &later)
 	b.want("the next request in the same state")
 	b.state("a", protocol.HookStateDone, nil)
-	if ev := b.want("the end", "session.state a")[0]; ev.State != protocol.HookStateDone {
+	if ev := b.want("the end", "session.state a", "session.resolved a")[0]; ev.State != protocol.HookStateDone {
 		t.Errorf("state %q, want done", ev.State)
 	}
 
@@ -214,7 +231,7 @@ func TestControlCenterEscalatesUnansweredSessions(t *testing.T) {
 	b.want("the next request", "session.stuck a")
 	b.state("a", protocol.HookStateRunning, nil)
 	b.check(next.Add(9 * time.Hour))
-	b.want("an answered session")
+	b.want("an answered session", "session.resolved a")
 
 	b.set("needs_input_after", "30m")
 	b.state("a", protocol.HookStateNeedsInput, &start)

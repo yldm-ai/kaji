@@ -233,9 +233,9 @@ type HookEvent struct {
 	// State is set on session.state, session.idle, session.progress, session.question and session.stuck, and PreviousState on the first two and on session.question; PreviousState is empty for a new session.
 	State         string `json:"state,omitempty"`
 	PreviousState string `json:"previousState,omitempty"`
-	// NeedsInputSince is when the oldest open request was made. It is set with the state needs_input.
+	// NeedsInputSince is when the oldest open request was made. It is set with the state needs_input, and on session.question, session.stuck and session.resolved also with others.
 	NeedsInputSince *time.Time `json:"needsInputSince,omitempty"`
-	// Needs is what the session waits for, with the age of each. It is set with the state needs_input, on session.question and session.stuck, on session.permission_requested, which has that request alone, and on session.auto_answered, which has what was answered.
+	// Needs is what the session waits for, with the age of each. It is set with the state needs_input, on session.question and session.stuck, on session.permission_requested, which has that request alone, and on session.auto_answered, which has what was answered, and on session.resolved, which has all that was asked during the wait.
 	Needs []ControlNeed `json:"needs,omitempty"`
 	// Answer is what the session was told, on session.auto_answered.
 	Answer string `json:"answer,omitempty"`

@@ -76,10 +76,10 @@ func (ev *HookEvent) Failure() bool {
 	return false
 }
 
-// Asks reports whether ev says that a session waits for somebody. Such an event does not wait behind the others.
+// Asks reports whether ev says that a session waits for somebody, or no longer does. Such an event does not wait behind the others.
 func (ev *HookEvent) Asks() bool {
 	switch ev.Type {
-	case HookSessionQuestion, HookSessionPermission, HookSessionStuck:
+	case HookSessionQuestion, HookSessionPermission, HookSessionStuck, HookSessionResolved:
 		return true
 	case HookSessionState:
 		return ev.State == HookStateNeedsInput
