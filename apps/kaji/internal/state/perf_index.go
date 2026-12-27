@@ -193,7 +193,7 @@ type wsSessionSummary struct {
 	hasAttention bool
 	hasRunning   bool
 	hasCompleted bool
-	firstLiveIdx int // index into Sessions of first non-archived session, -1 if none
+	firstLiveIdx int // index into Sessions of the first non-archived session that no other session started, else of the first non-archived one
 }
 
 // wsSessionSummaryIndex caches per-workspace session summaries behind a lazy core.Memo so UI callers (EffectiveBoardStatus, WorkspaceStateBucket, WorkspaceAttentionKind, SelectWorkspace) run in O(1) per lookup.
@@ -217,6 +217,9 @@ func buildWSAgentSummaryIndex(sessions []protocol.SessionSnapshot) *wsSessionSum
 				kind:         AttentionIdle,
 				firstLiveIdx: i,
 			}
+		} else if a.ParentSessionID == "" && sessions[st.firstLiveIdx].ParentSessionID != "" {
+			// The workers of a swarm are newer than their lead.
+			st.firstLiveIdx = i
 		}
 		b := sessionBucketPtr(a)
 		if r := wsBucketRank(b); r < st.bucketRank {
