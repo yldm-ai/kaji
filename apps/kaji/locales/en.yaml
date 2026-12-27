@@ -6665,6 +6665,12 @@ botsWhoCanAskEmpty:
   message: Only you can ask this bot.
 botsWhoCanAskAdd:
   message: Allow requester
+botsChatEdit:
+  message: Edit
+  description: "Button beside a chat of a bot: opens its project and instructions."
+botsChatPrompt:
+  message: Instructions for this chat
+  description: "Placeholder of the field with what the owner tells the bot for one chat only."
 botsMayDecide:
   message: Can approve in chats
   description: "Switch beside a person under Who can ask: they may answer approvals and questions of the bot in its chat."

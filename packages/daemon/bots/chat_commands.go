@@ -159,11 +159,15 @@ func (s *Service) continueThread(conn protocol.BotConnector, conversation, addre
 	if err != nil {
 		return "This is not possible right now."
 	}
+	setup, err := s.chatSetup(address, b)
+	if err != nil {
+		return "This is not possible right now."
+	}
 	threads := s.chatThreads(conversation)
 	i := -1
 	if number == "" {
 		for n, a := range threads {
-			if !a.Archived && a.Labels[chatLabel] != conversation {
+			if !a.Archived && a.Labels[chatLabel] != conversation && a.Labels[chatSetupLabel] == setup.mark {
 				i = n
 			}
 		}
@@ -177,6 +181,10 @@ func (s *Service) continueThread(conn protocol.BotConnector, conversation, addre
 	topic := cmp.Or(a.Labels[chatTopicLabel], a.Title)
 	if a.Labels[chatLabel] == conversation {
 		return "This is that conversation: " + topic
+	}
+	// Its folder and instructions are those of its start, which the owner has changed since.
+	if a.Labels[chatSetupLabel] != setup.mark {
+		return "The owner of this bot has changed the settings of this chat since then, so that conversation cannot go on."
 	}
 	// It goes on as the bot is set now, so that a mode the owner has narrowed since does not come back.
 	change := protocol.UpdateSessionRequest{

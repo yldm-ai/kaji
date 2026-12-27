@@ -4380,6 +4380,8 @@ const (
 	textBotsWhoCanAskTitle
 	textBotsWhoCanAskEmpty
 	textBotsWhoCanAskAdd
+	textBotsChatEdit
+	textBotsChatPrompt
 	textBotsMayDecide
 	textBotsKeepOnlyMe
 	textBotsGroupMembers
@@ -8657,6 +8659,8 @@ var keyOfText = [numTexts]string{
 	"botsWhoCanAskTitle",
 	"botsWhoCanAskEmpty",
 	"botsWhoCanAskAdd",
+	"botsChatEdit",
+	"botsChatPrompt",
 	"botsMayDecide",
 	"botsKeepOnlyMe",
 	"botsGroupMembers",
@@ -12932,6 +12936,8 @@ New webhook signing secret (shown once)
 Who can ask
 Only you can ask this bot.
 Allow requester
+Edit
+Instructions for this chat
 Can approve in chats
 Keep only me
 Members
@@ -17207,6 +17213,8 @@ Soul (SOUL.md)
 質問できるユーザー
 あなただけがこのボットに質問できます。
 許可を追加
+編集
+このチャットへの指示
 チャットで承認できる
 自分のみに制限
 メンバー
@@ -21482,6 +21490,8 @@ Issue 和 Pull Request
 谁可以提问
 仅你可以向此机器人提问。
 允许访问
+编辑
+此聊天的指令
 可在聊天中批准
 仅限本人
 成员
@@ -73361,6 +73371,24 @@ func BotsWhoCanAskAdd(cx *core.Scope) string { return textFor(cx, textBotsWhoCan
 
 // BotsWhoCanAskAdd is the package's BotsWhoCanAskAdd in the language of msgs.
 func (msgs Messages) BotsWhoCanAskAdd() string { return msgs.text(textBotsWhoCanAskAdd) }
+
+// BotsChatEdit says "Edit"
+// in the language the app shows under cx.
+//
+// Button beside a chat of a bot: opens its project and instructions.
+func BotsChatEdit(cx *core.Scope) string { return textFor(cx, textBotsChatEdit) }
+
+// BotsChatEdit is the package's BotsChatEdit in the language of msgs.
+func (msgs Messages) BotsChatEdit() string { return msgs.text(textBotsChatEdit) }
+
+// BotsChatPrompt says "Instructions for this chat"
+// in the language the app shows under cx.
+//
+// Placeholder of the field with what the owner tells the bot for one chat only.
+func BotsChatPrompt(cx *core.Scope) string { return textFor(cx, textBotsChatPrompt) }
+
+// BotsChatPrompt is the package's BotsChatPrompt in the language of msgs.
+func (msgs Messages) BotsChatPrompt() string { return msgs.text(textBotsChatPrompt) }
 
 // BotsMayDecide says "Can approve in chats"
 // in the language the app shows under cx.

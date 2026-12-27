@@ -6490,6 +6490,10 @@ botsWhoCanAskEmpty:
   message: 仅你可以向此机器人提问。
 botsWhoCanAskAdd:
   message: 允许访问
+botsChatEdit:
+  message: 编辑
+botsChatPrompt:
+  message: 此聊天的指令
 botsMayDecide:
   message: 可在聊天中批准
 botsKeepOnlyMe:
