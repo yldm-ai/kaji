@@ -341,6 +341,7 @@
 - Passwords, tokens and keys go only to the computer or MCP server you saved them for, also when it leads to another address, and testing an MCP server leaves no process running.
 - Diagnostics show why a computer does not answer, and the copied report has the reason as well.
 - When two computers or projects have the same name, `kaji hub sync`, `kaji cloud` and a session that moves ask for the ID instead of taking the first one.
+- A computer whose connection breaks in the moment it is made is dialed again instead of showing as connected, and a dictation says at once that the connection broke instead of waiting for its text.
 
 ### Cloud and deploy
 
