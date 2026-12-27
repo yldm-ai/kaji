@@ -96,6 +96,8 @@ type HostEntry struct {
 	Color         string `json:"color,omitempty"`
 	IsLocal       bool   `json:"isLocal,omitempty"`
 	PubKey        string `json:"pubKey,omitempty"`
+	// Addresses are where the daemon with PubKey said it can be reached, separated by spaces (host_roads.go).
+	Addresses string `json:"addresses,omitempty"`
 	// SSH transport (Transport == HostTransportSSH): the daemon on SSHTarget is reached with `ssh -W` through a loopback proxy.
 	Transport  string `json:"transport,omitempty"`
 	SSHTarget  string `json:"sshTarget,omitempty"`
@@ -161,6 +163,7 @@ type AppState struct {
 	Scope               *core.Scope
 	Toasts              *ui.Toaster
 	opts                BootOptions
+	workbench           bool // Workbench
 	Tailnet             *tailnet.Node
 	lastHost            *core.Persisted[string] // the paired computer a phone connects to when it starts
 
@@ -244,6 +247,7 @@ type AppState struct {
 	// RefusedHostID is the computer that answered the last dial and did not take the credential, which pairing it again replaces.
 	RefusedHostID *core.Signal[string]
 	dialed        *core.Signal[HostEntry] // DialedHost
+	pairedByLink  string                  // the computer of a pairing link that was opened, until it answers (OpenPairingLink)
 	ConnHelp      *core.Signal[string]    // what the user has to do before the host can answer, or "" while waiting or reconnecting is enough
 	ServerInfo    *core.Signal[protocol.ServerInfoPayload]
 	DaemonConfig  *core.Signal[protocol.DaemonConfig]
@@ -269,12 +273,17 @@ type AppState struct {
 	// projectWrites, labelWrites and scheduleWrites do the same for these lists. refreshes counts the refreshes.
 	projectWrites, labelWrites, scheduleWrites writeLog
 	refreshes                                  uint64
+	// labelEdits are the labels being assigned to workspaces, by workspace. UI goroutine only.
+	labelEdits map[string][]string
 	// sessionLists counts the session lists RefreshAll has read.
 	sessionLists int
 	// pluginPushes counts the plugin lists the daemon pushed; a RefreshAll list read before the latest push is older than it and dropped.
 	pluginPushes int
 	// hubHostPushes counts the lists of connected hosts the daemon pushed, for refreshTunnelsAndHub.
-	hubHostPushes  int
+	hubHostPushes int
+	// hubRefreshes counts the calls of refreshTunnelsAndHub, and hubRefreshed is the latest of them whose lists were applied.
+	hubRefreshes, hubRefreshed uint64
+
 	providerPushes int
 
 	// Active Workspace State
@@ -374,6 +383,10 @@ type AppState struct {
 	ScriptsError     *core.Signal[string]
 	Terminals        *core.Signal[[]protocol.TerminalInfo]
 	terminalRevision uint64
+
+	// sideChatOpening is what the field of the side chat that opens next starts with (TakeSideChatOpening).
+	sideChatOpening string
+
 	scriptRevision   uint64
 	ActiveTerminalID *core.Signal[string]
 	// TerminalDesk shows the selected workspace's terminals on the desktop, nil until they are to be shown and the daemon answered. TerminalTab is its active tab and TerminalLayout how it arranges the panes.
@@ -1274,7 +1287,14 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		})
 		return
 	}
-	if lan := lanHost(dialURL); lan != "" && host.Transport != protocol.SessionTransportTailscale && !s.localNetworkAllowed() {
+	lan := lanHost(dialURL)
+	if host.sealed() && lan == "" {
+		for _, way := range s.waysTo(host, false) {
+			lan = cmp.Or(lan, lanHost(way.Name))
+		}
+	}
+	noLAN := lan != "" && !s.localNetworkAllowed()
+	if noLAN && (!host.sealed() || len(s.waysTo(host, true)) == 0) {
 		s.Scope.Post(func() {
 			s.RefusedHostID.Set("")
 			help := locales.ConnLocalNetworkDenied(s.Scope, lan)
@@ -1297,7 +1317,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		URL:        dialURL,
 		ClientType: protocol.ClientDesktop,
 		AuthToken:  s.authTokenFor(host, dialURL),
-		Dialer:     s.tailnetDialer(host),
+		Dialer:     s.hostDialer(host, noLAN),
 		ClientName: deviceName(),
 		Platform:   runtime.GOOS,
 	}, client.EventHandlers{
@@ -1320,6 +1340,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		},
 		OnServerInfo: func(info protocol.ServerInfoPayload) {
 			s.adoptIssuedCredential(host, info.IssuedCredential)
+			s.noteAddresses(host, info.Addresses)
 			onHost(func() { s.ServerInfo.Set(info) })
 		},
 		OnProjectUpdate: func(p protocol.Project) {
@@ -1431,7 +1452,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				s.ActiveBrowserCmd.Set(&cp)
 				if cmd.Action == "navigate" && cmd.URL != "" {
 					s.BrowserURL.Set(cmd.URL)
-					s.ActivePane.Set(PaneBrowser)
+					s.ShowPane(PaneBrowser)
 				}
 			})
 		},
@@ -1493,9 +1514,12 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			if s.shownDial != seq {
 				return
 			}
-			help := cmp.Or(s.protocolHelp(host, err), s.sshHelp(host, cause), s.anyTLSHelp(host, cause))
+			help := cmp.Or(s.protocolHelp(host, err), s.hostNameHelp(err), s.sshHelp(host, cause), s.anyTLSHelp(host, cause))
 			s.connFailed(seq, help, dialReason(cause), attempt, !stop)
 			s.RefusedHostID.Set(refusedID)
+			if refusedID != "" {
+				s.pairedByLink = ""
+			}
 			s.sshJoinFailed(host, help, err, cause)
 			s.offerSSHSetup(host)
 			if saved, ok := s.savedHost(host.ID); restore && ok && saved != host {
@@ -1541,6 +1565,10 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		s.ConnError.Set("")
 		s.ConnHelp.Set("")
 		s.RefusedHostID.Set("")
+		if s.pairedByLink == host.ID {
+			s.pairedByLink = ""
+			s.NotifyInfo(locales.HostPairedFromLink(s.Scope))
+		}
 		s.ConnGen.Set(s.ConnGen.GetUntracked() + 1)
 		s.sshJoinConnected(host.ID)
 		s.resubscribeOpenFiles()
@@ -2330,22 +2358,12 @@ func (s *AppState) handleSlashCommand(text string) bool {
 	switch cmd {
 	case "/mode":
 		if len(fields) >= 2 {
-			mode := fields[1]
-			s.ComposerMode.Set(mode)
-			if agID := s.SelectedSessionID.GetUntracked(); agID != "" {
-				s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: agID, Mode: mode})
-			}
-			s.NotifyInfo(locales.ComposerModeSet(s.Scope, mode))
+			s.switchModeByName(text, rawArgs)
 			return true
 		}
 	case "/handoff":
 		if len(fields) >= 2 {
-			target := fields[1]
-			s.ComposerProvider.Set(target)
-			if agID := s.SelectedSessionID.GetUntracked(); agID != "" {
-				s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: agID, Provider: target})
-			}
-			s.NotifyInfo(locales.ComposerHandedOff(s.Scope, target))
+			s.handOffByName(text, rawArgs)
 			return true
 		}
 	case "/goal":
@@ -2409,6 +2427,9 @@ func (s *AppState) handleSlashCommand(text string) bool {
 			case a == nil:
 				s.Prompts.Start("review", PromptRun, map[string]string{"focus": rawArgs})
 			case a.SideChatOf != "" || protocol.IsReviewSession(*a):
+				if rawArgs != "" {
+					s.ComposerDraft.Set(text)
+				}
 				s.NotifyError(locales.ReviewNeedsSession(s.Scope))
 			default:
 				s.Reviews.Start(a.ID, protocol.ReviewScopeBranch, nil, rawArgs)
@@ -2434,7 +2455,8 @@ func (s *AppState) handleSlashCommand(text string) bool {
 		s.DiagnosticsOpen.Set(true)
 		return true
 	case "/steer":
-		if rawArgs != "" {
+		// Without a session there is nothing to steer, and the text goes on as a message like any other.
+		if rawArgs != "" && s.SelectedSessionID.GetUntracked() != "" {
 			s.SteerActiveSession(rawArgs)
 			return true
 		}
@@ -2452,6 +2474,7 @@ func (s *AppState) handleSlashCommand(text string) bool {
 			if ws := s.SelectedWorkspace(); ws != nil {
 				cwd = ws.Cwd
 			}
+			sessionID, draft := s.SelectedSessionID.GetUntracked(), s.Chat.ActiveDraftKey()
 			go func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 				defer cancel()
@@ -2463,10 +2486,13 @@ func (s *AppState) handleSlashCommand(text string) bool {
 				s.Scope.Post(func() {
 					if err != nil {
 						s.NotifyError(err.Error())
+						if rawArgs != "" {
+							s.Chat.RestoreDraft(draft, text, nil)
+						}
 						return
 					}
 					if strings.TrimSpace(res.Prompt) != "" {
-						s.SendRawPrompt(res.Prompt)
+						s.sendPluginPrompt(sessionID, draft, res.Prompt)
 					} else if strings.TrimSpace(res.Stdout) != "" {
 						s.NotifyInfo(res.Stdout)
 					} else {
@@ -2500,6 +2526,23 @@ func (s *AppState) handleSlashCommand(text string) bool {
 	return false
 }
 
+// sendPluginPrompt sends the prompt a plugin command wrote to the composer the command was given in, which the user may have left since: a session gets it all the same, and a draft of a new one keeps it for when the user is back.
+func (s *AppState) sendPluginPrompt(sessionID, draft, prompt string) {
+	switch {
+	case draft == s.Chat.ActiveDraftKey():
+		s.SendRawPrompt(prompt)
+	case sessionID == "":
+		s.Chat.RestoreDraft(draft, prompt, nil)
+	default:
+		go s.sendSessionMessage(sessionID, prompt, nil, newClientMessageID(), func(err error) {
+			s.Scope.Post(func() {
+				s.NotifyError(err.Error())
+				s.Chat.RestoreDraft(draft, prompt, nil)
+			})
+		})
+	}
+}
+
 // SendRawPrompt sends text directly to the active session without slash-command interception.
 func (s *AppState) SendRawPrompt(text string) {
 	text = strings.TrimSpace(text)
@@ -2511,7 +2554,7 @@ func (s *AppState) SendRawPrompt(text string) {
 	s.dispatchPrompt(text, attachments, false, sendForeground)
 }
 
-// SteerActiveSession sends a live mid-turn steering instruction (e.g. Codex turn/steer).
+// SteerActiveSession sends a live mid-turn steering instruction (e.g. Codex turn/steer). One that fails goes back into the session's composer as a /steer command, ready to send again.
 func (s *AppState) SteerActiveSession(text string) {
 	cl := s.Client()
 	agID := s.SelectedSessionID.GetUntracked()
@@ -2520,12 +2563,16 @@ func (s *AppState) SteerActiveSession(text string) {
 		return
 	}
 	waits := core.Untracked(s.Scope, func() bool { return s.SelectedSessionRunning() && !s.SelectedSessionSteers() })
+	draft := s.Chat.SessionDraftKey(agID)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		ag, err := cl.SteerSession(ctx, protocol.SteerSessionRequest{SessionID: agID, Text: text})
 		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			s.Scope.Post(func() {
+				s.NotifyError(err.Error())
+				s.Chat.RestoreDraft(draft, "/steer "+text, nil)
+			})
 			return
 		}
 		s.Scope.Post(func() {
@@ -2545,24 +2592,27 @@ const (
 	GitSwitchTimeout = 35 * time.Minute
 )
 
-// SwitchWorkspaceBranch checks out or creates a branch in the active workspace and refreshes Git state.
-func (s *AppState) SwitchWorkspaceBranch(branch string, create bool) {
+// SwitchWorkspaceBranch checks out or creates a branch in the active workspace and refreshes Git state. done hears whether it did, after a failure has been reported.
+func (s *AppState) SwitchWorkspaceBranch(branch string, create bool, done func(ok bool)) {
 	cl := s.Client()
 	ws := s.GitWorkspace()
 	branch = strings.TrimSpace(branch)
 	if cl == nil || ws == nil || branch == "" {
+		done(false)
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), GitSwitchTimeout)
 		defer cancel()
-		if err := cl.SwitchBranch(ctx, ws.Cwd, branch, create); err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
-			return
-		}
+		err := cl.SwitchBranch(ctx, ws.Cwd, branch, create)
 		s.Scope.Post(func() {
-			s.NotifyInfo(locales.GitBranchSwitched(s.Scope, branch))
-			s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+			if err != nil {
+				s.NotifyError(err.Error())
+			} else {
+				s.NotifyInfo(locales.GitBranchSwitched(s.Scope, branch))
+				s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+			}
+			done(err == nil)
 		})
 	}()
 }
@@ -2626,21 +2676,6 @@ func (s *AppState) failureReason(err error) string {
 		return locales.HostAnswerTimeout(s.Scope)
 	}
 	return err.Error()
-}
-
-func (s *AppState) UpdateActiveSession(req protocol.UpdateSessionRequest) {
-	cl := s.Client()
-	if cl == nil || req.SessionID == "" {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		ag, err := cl.UpdateSession(ctx, req)
-		if err == nil {
-			s.Scope.Post(func() { s.upsertSession(ag) })
-		}
-	}()
 }
 
 // ResolvePermission answers a session's permission request with dec. An "always" covers only the command when the request names what it does.
@@ -2983,9 +3018,9 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 					s.SelectSession(resp.Session.ID)
 				}
 				if terminal {
-					s.ActivePane.Set(PaneTerminal)
+					s.ShowPane(PaneTerminal)
 				} else if pane != "" {
-					s.ActivePane.Set(pane)
+					s.ShowPane(pane)
 				}
 			}
 			if onCreated == nil || onCreated() {
@@ -3069,7 +3104,7 @@ func (s *AppState) OpenFile(relPath string) {
 		if tab.Path == relPath {
 			s.SwitchOpenFile(relPath)
 			if s.ActivePane.GetUntracked() != PaneEditor && s.SplitPane.GetUntracked() != PaneEditor {
-				s.ActivePane.Set(PaneEditor)
+				s.ShowPane(PaneEditor)
 			}
 			return
 		}
@@ -3086,6 +3121,9 @@ func (s *AppState) OpenFile(relPath string) {
 		res, err := cl.ReadFile(ctx, cwd, relPath)
 		if err != nil {
 			s.Scope.Post(func() {
+				if !s.workspaceSelected(cwd) {
+					return
+				}
 				if outboxRetryable(err) {
 					s.openOfflineCopy(host, cwd, relPath, err)
 					return
@@ -3100,22 +3138,28 @@ func (s *AppState) OpenFile(relPath string) {
 		}
 		s.Scope.Post(func() {
 			s.ViewedFiles.PutRead(host, cwd, res)
-			if s.showOpenFileTab(openFileTabFrom(res)) {
+			// The tab is one of the files of the workspace on screen, and saving it writes there.
+			if s.workspaceSelected(cwd) && s.showOpenFileTab(openFileTabFrom(res)) {
 				s.subscribeOpenFile(cl, cwd, res.Path)
 			}
 		})
 	}()
 }
 
-// showOpenFileTab puts tab into the editor, replacing an open tab of the same file, and makes it the active one; it reports whether the tab is new.
+// showOpenFileTab puts tab into the editor, replacing an open tab of the same file unless that has unsaved edits, and makes it the active one; it reports whether the tab is new.
 func (s *AppState) showOpenFileTab(tab OpenFileTab) bool {
 	tabs := append([]OpenFileTab(nil), s.OpenFiles.GetUntracked()...)
 	found := false
 	for i := range tabs {
 		if tabs[i].Path == tab.Path {
+			found = true
+			if tabs[i].Dirty() {
+				// Pressed twice, the file is read twice, and the second answer must not take what was typed since the first.
+				tab = tabs[i]
+				break
+			}
 			tab.SubscriptionID = tabs[i].SubscriptionID
 			tabs[i] = tab
-			found = true
 			break
 		}
 	}
@@ -3128,7 +3172,7 @@ func (s *AppState) showOpenFileTab(tab OpenFileTab) bool {
 	s.OpenFileContent.Set(tab.Content)
 	s.OpenFileOriginal.Set(tab.Original)
 	if s.ActivePane.GetUntracked() != PaneEditor && s.SplitPane.GetUntracked() != PaneEditor {
-		s.ActivePane.Set(PaneEditor)
+		s.ShowPane(PaneEditor)
 	}
 	return !found
 }
@@ -3515,6 +3559,8 @@ func (s *AppState) AddHostFromPairing(input, customName string) error {
 			host.Transport = protocol.SessionTransportTailscale
 			host.URL = offer.TailnetURL
 		}
+		host.useAddresses(offer)
+		s.noteAddresses(host, host.Addresses)
 	}
 	s.saveAndConnectHost(host)
 	return nil

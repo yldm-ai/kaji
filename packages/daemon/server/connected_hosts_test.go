@@ -605,15 +605,48 @@ func TestHostLinkKeepsItsPairing(t *testing.T) {
 	waitFor(t, 10*time.Second, "link online after a restart", online(dialTestClient(t, ctx, client.Options{URL: a.WSURL()}, client.EventHandlers{})))
 }
 
+func TestRouteEndsWithItsGrant(t *testing.T) {
+	a, b := startTestDaemon(t, t.TempDir()), startTestDaemon(t, t.TempDir())
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	owner := dialTestClient(t, ctx, client.Options{URL: a.WSURL()}, client.EventHandlers{})
+	host, err := owner.AddHubHost(ctx, protocol.ConnectedHost{Name: "B", URL: b.WSURL()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, "link online", func() bool {
+		list, err := owner.ListHubHosts(ctx)
+		return err == nil && len(list) == 1 && list[0].Status == "online"
+	})
+	inv, err := a.CreateInvitation(protocol.CreateInvitationRequest{Permissions: protocol.AllDaemonPermissions})
+	if err != nil {
+		t.Fatal(err)
+	}
+	device := dialTestClient(t, ctx, client.Options{URL: a.WSURL(), AuthToken: inv.Offer.AuthToken}, client.EventHandlers{})
+	routed := dialTestClient(t, ctx, client.Options{Dialer: client.RouteDialer(device, host.ID)}, client.EventHandlers{})
+	if _, err := owner.UpdatePrincipal(ctx, protocol.UpdatePrincipalRequest{PrincipalID: device.ServerInfo().Access.PrincipalID, Permissions: []protocol.DaemonPermission{protocol.PermDaemonRead, protocol.PermWorkspaceRead}}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 5*time.Second, "the end of the route", func() bool { return !routed.Connected() })
+	if !device.Connected() {
+		t.Error("the device was disconnected")
+	}
+}
+
 func TestNetworkTunnelEndsWithItsGrant(t *testing.T) {
 	d := startTestDaemon(t, t.TempDir())
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	owner := dialTestClient(t, ctx, client.Options{URL: d.WSURL()}, client.EventHandlers{})
 	port := d.listener.Addr().(*net.TCPAddr).Port
-	for name, end := range map[string]func(id string) error{
-		"revoked": func(id string) error { return owner.RevokePrincipal(ctx, id) },
-		"narrowed": func(id string) error {
+	for name, end := range map[string]func(id string, device *client.Client) error{
+		"revoked": func(id string, _ *client.Client) error { return owner.RevokePrincipal(ctx, id) },
+		"revoked after it left": func(id string, device *client.Client) error {
+			_ = device.Close()
+			waitFor(t, 10*time.Second, "the device to leave", func() bool { return len(d.sessionsForPrincipal(id)) == 0 })
+			return owner.RevokePrincipal(ctx, id)
+		},
+		"narrowed": func(id string, _ *client.Client) error {
 			_, err := owner.UpdatePrincipal(ctx, protocol.UpdatePrincipalRequest{PrincipalID: id, Permissions: []protocol.DaemonPermission{protocol.PermDaemonRead}})
 			return err
 		},
@@ -633,7 +666,7 @@ func TestNetworkTunnelEndsWithItsGrant(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := end(device.ServerInfo().Access.PrincipalID); err != nil {
+			if err := end(device.ServerInfo().Access.PrincipalID, device); err != nil {
 				t.Fatal(err)
 			}
 			_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))

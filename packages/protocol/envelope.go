@@ -107,8 +107,8 @@ type ServerFeatures struct {
 	UpdateGate bool `json:"updateGate,omitempty"`
 	// ArenaChecks means an arena can judge its entries with a command and the daemon remembers whose work was kept.
 	ArenaChecks bool `json:"arenaChecks,omitempty"`
-	// Cluster advertises daemon.cluster.get_status.request and daemon.cluster.action.request.
-	Cluster bool `json:"cluster,omitempty"`
+	// DaemonVersion advertises daemon.version.get_status.request and daemon.version.action.request.
+	DaemonVersion bool `json:"daemonVersion,omitempty"`
 	// AgentWorker advertises session.worker.get.request, on hosts where sessions run in worker processes.
 	AgentWorker bool `json:"sessionWorker,omitempty"`
 	// Placement means the daemon reports its load and follows CreateWorkspaceRequest.Placement.
@@ -135,6 +135,10 @@ type ServerFeatures struct {
 	RemoteDesktopVideo bool `json:"remoteDesktopVideo,omitempty"`
 	// RemoteDesktopFit means a stream can show the window in front in the shape of the client's screen (RemoteDesktopStartRequest.FitWidth).
 	RemoteDesktopFit bool `json:"remoteDesktopFit,omitempty"`
+	// RemoteSimulators advertises remote_desktop.simulators.request and remote_desktop.simulator.set.request.
+	RemoteSimulators bool `json:"remoteSimulators,omitempty"`
+	// RemoteDeviceButtons advertises remote_desktop.device.press.request and remote_desktop.device.shot.request.
+	RemoteDeviceButtons bool `json:"remoteDeviceButtons,omitempty"`
 	// ProjectIcons advertises project.icon.request.
 	ProjectIcons bool `json:"projectIcons,omitempty"`
 	// ProjectSetupSuggest advertises project.setup.suggest.request.
@@ -197,6 +201,8 @@ type ServerFeatures struct {
 	SwarmStatus bool `json:"swarmStatus,omitempty"`
 	// McpDirectory advertises mcp_directory.search.request.
 	McpDirectory bool `json:"mcpDirectory,omitempty"`
+	// Addresses advertises SealedPath and DaemonConfig.Addresses.
+	Addresses bool `json:"addresses,omitempty"`
 	// FleetSync advertises hub.fleet.sync.request.
 	FleetSync bool `json:"fleetSync,omitempty"`
 	// NodeCredentials advertises node.credentials.prepare.request.
@@ -229,6 +235,8 @@ type ServerInfoPayload struct {
 	Access *SessionAccess `json:"access,omitempty"`
 	// IssuedCredential is set once, when the hello redeemed a pairing invitation: the client stores it and sends it as its auth token from then on.
 	IssuedCredential string `json:"issuedCredential,omitempty"`
+	// Addresses are where this daemon can be reached now, as in PairingOffer, for a client on another computer.
+	Addresses string `json:"addresses,omitempty"`
 }
 
 // MaxOutboundBufferBytes is the per-socket outbound high-water mark (8 MiB).

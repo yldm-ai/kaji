@@ -38,12 +38,14 @@ type Listener struct {
 }
 
 type liveSession struct {
-	mu                  sync.Mutex
-	snap                protocol.SessionSnapshot
-	systemPrompt        string
-	pendingHandoff      string
-	lazyForkHandoff     *forkHandoffMeta
-	handoffInFlight     string
+	mu              sync.Mutex
+	snap            protocol.SessionSnapshot
+	systemPrompt    string
+	pendingHandoff  string
+	lazyForkHandoff *forkHandoffMeta
+	handoffInFlight string
+	// mcpMet are the MCP servers a notice of the running turn named, mcpTold those of the turn before.
+	mcpMet, mcpTold     map[string]bool
 	rewinding           bool
 	dispatchAfterCancel bool
 	cancelTurn          context.CancelFunc
@@ -53,6 +55,8 @@ type liveSession struct {
 	finishChans         []chan struct{}
 	// handover is open while a message taken from the queue has not started its turn yet: the session already reads as idle although that work is still to come. Waiters hold on until it closes.
 	handover chan struct{}
+	// stopHandover is set when the session was stopped while handover is open: the turn that message starts is stopped at once.
+	stopHandover bool
 	// withdrawn holds, by ID, a channel for every queued message that was withdrawn or whose sender waits for it; withdrawing the message closes it.
 	withdrawn map[string]chan struct{}
 	env       map[string]string
@@ -91,6 +95,11 @@ type liveSession struct {
 	lastTurnCanceled bool
 	// stoppedTurnID is the turn Abort was called on, and cutTurnID the latest turn that ended before it was done (see turn_end.go).
 	stoppedTurnID, cutTurnID string
+	// abortedTurnID is the turn Abort was called on; stoppedTurnID may also be one the scheduler paused.
+	abortedTurnID string
+	// promptSpoken and promptStallMinutes are the settings the running turn's prompt was sent with, for when the daemon sends it again.
+	promptSpoken       bool
+	promptStallMinutes *int
 	// subagentsDone reports the session's end to its followers when no turn follows its last background subagent (see awaitOwnTurnLocked).
 	subagentsDone *time.Timer
 	// waitCheck looks again at what the session waits for (see waiting.go).
@@ -167,6 +176,8 @@ type Manager struct {
 	workspaceFolders atomic.Pointer[func(workspaceID string) []string]
 	// sharedMcp supplies the MCP servers all sessions of a workspace get (see SetSharedMcpServers).
 	sharedMcp atomic.Pointer[func(workspaceID, sessionID string) map[string]protocol.McpServerConfig]
+	// mcpProblems says why shared servers will not work (see SetSharedMcpProblems).
+	mcpProblems atomic.Pointer[func(workspaceID string) map[string]string]
 	// worktrees lists the worktrees of a repository (see work_folder.go).
 	worktrees atomic.Pointer[func(ctx context.Context, cwd string) ([]protocol.WorktreeEntry, error)]
 	// reading serves read_session and references to sessions on connected hosts (see read_session.go).
@@ -575,12 +586,14 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 							}
 						}
 					}
-					if updated, err := m.store.SaveSession(saved); err == nil {
-						saved = updated
-						la.mu.Lock()
-						la.snap = saved
-						la.mu.Unlock()
+					// The session is listed already, so it may have changed while its history was read.
+					la.mu.Lock()
+					la.snap.LastSequence = max(la.snap.LastSequence, saved.LastSequence)
+					if updated, err := m.saveLocked(la); err == nil {
+						la.snap = updated
 					}
+					saved = la.snap
+					la.mu.Unlock()
 				}
 			}
 		}
@@ -642,6 +655,10 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	defer m.beginStart()()
 
 	la.mu.Lock()
+	if la.deleted {
+		la.mu.Unlock()
+		return protocol.SessionSnapshot{}, fmt.Errorf("session %q not found", req.SessionID)
+	}
 	if la.snap.Status == protocol.SessionStatusClosed {
 		la.mu.Unlock()
 		return protocol.SessionSnapshot{}, errors.New("session is closed")
@@ -695,7 +712,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 			return snap, nil
 		}
 		markHeldAttention(&la.snap, time.Now().UTC())
-		saved, _ := m.store.SaveSession(la.snap)
+		saved, _ := m.saveLocked(la)
 		la.snap = saved
 		la.mu.Unlock()
 		m.broadcastUpdate(saved)
@@ -744,7 +761,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 				markHeldAttention(&la.snap, time.Now().UTC())
 			}
 		}
-		saved, _ := m.store.SaveSession(la.snap)
+		saved, _ := m.saveLocked(la)
 		la.snap = saved
 		la.mu.Unlock()
 		m.broadcastUpdate(saved)
@@ -754,8 +771,12 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		return saved, nil
 	}
 
+	stopped := queued && la.stopHandover
+	if stopped {
+		la.stopHandover = false
+	}
 	if isCompactionSource(src) {
-		return m.startCompactionLocked(la, req.Text, src.Event)
+		return m.startCompactionLocked(la, req.Text, src.Event, stopped)
 	}
 
 	if src == nil && protocol.IsDefaultSessionTitle(la.snap.Title) && !la.snap.UserTitled() {
@@ -786,8 +807,13 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	la.snap.AttentionRequired = false
 	la.snap.AttentionReason = ""
 	la.snap.AttentionTimestamp = nil
+	la.promptSpoken, la.promptStallMinutes = req.Spoken, req.TurnStallMinutes
 	ctx, cancel := context.WithCancel(context.Background())
 	la.cancelTurn = cancel
+	if stopped {
+		m.markStoppedLocked(la)
+		cancel()
+	}
 	snap := la.snap
 	m.swarmTurnBegan(snap.ID)
 	la.mu.Unlock()
@@ -837,7 +863,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		m.notePromptRow(la, userRow)
 		la.mu.Lock()
 		la.snap.LastSequence = userRow.Sequence
-		saved, _ := m.store.SaveSession(la.snap)
+		saved, _ := m.saveLocked(la)
 		la.snap = saved
 		snap = saved
 		la.mu.Unlock()
@@ -877,7 +903,7 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 	}
 	la.steerRowMu.Lock()
 	la.mu.Lock()
-	if la.snap.Status != protocol.SessionStatusRunning && la.snap.Status != protocol.SessionStatusInitializing {
+	if la.deleted || la.snap.Status != protocol.SessionStatusRunning && la.snap.Status != protocol.SessionStatusInitializing {
 		la.mu.Unlock()
 		la.steerRowMu.Unlock()
 		req.Text = text
@@ -900,7 +926,7 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 	}
 	if la.steerCh == nil || len(la.steerCh) == cap(la.steerCh) || len(req.Attachments) > 0 {
 		la.queueSteerLocked(msg)
-		saved, _ := m.store.SaveSession(la.snap)
+		saved, _ := m.saveLocked(la)
 		la.snap = saved
 		la.mu.Unlock()
 		m.broadcastUpdate(saved)
@@ -925,7 +951,7 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 	row, err := m.store.AppendTimelineRow(la.snap.ID, la.snap.Epoch, item)
 	if err == nil {
 		la.snap.LastSequence = row.Sequence
-		saved, _ := m.store.SaveSession(la.snap)
+		saved, _ := m.saveLocked(la)
 		la.snap = saved
 	}
 	la.steered = append(la.steered, steeredMessage{sent: text, msg: msg, row: row})
@@ -1017,6 +1043,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveSession, turnID strin
 	}
 	applyOpenLaunch(&turnReq, launch)
 
+	m.tellMcpProblems(la, sink, snap)
 	startedAt := time.Now()
 	res, err := m.runProviderTurn(ctx, la, prov, turnReq, sink)
 	m.endTurn(la, snap, sink, startedAt, res, err, hooks)
@@ -1167,7 +1194,7 @@ func (m *Manager) requeueLateSteers(la *liveSession, undelivered []string) {
 		return
 	}
 	retired := m.requeueSteersLocked(la, undelivered)
-	saved, _ := m.store.SaveSession(la.snap)
+	saved, _ := m.saveLocked(la)
 	la.snap = saved
 	la.mu.Unlock()
 	m.broadcastRetired(la, retired)
@@ -1213,6 +1240,7 @@ func (m *Manager) endTurn(la *liveSession, snap protocol.SessionSnapshot, sink *
 		final, _ := m.Get(snap.ID)
 		hooks.TurnFinished(final, turnID, turnOutcome(turnErrAfterStall(la, turnID, err)))
 	}
+	m.releaseArchived(la)
 }
 
 // turnRequest builds the provider request of turn turnID from the session's settings, with permission and question prompts routed through sink; the caller adds the prompt.
@@ -1290,7 +1318,7 @@ func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, sink *ma
 	la.snap.AttentionRequired = true
 	la.snap.AttentionReason = "question:" + req.Kind
 	la.snap.AttentionTimestamp = nil
-	saved, _ := m.store.SaveSession(la.snap)
+	saved, _ := m.saveLocked(la)
 	la.snap = saved
 	la.mu.Unlock()
 
@@ -1332,7 +1360,7 @@ func (m *Manager) clearPendingQuestion(la *liveSession, qID string) {
 		la.snap.AttentionReason = ""
 		la.snap.AttentionTimestamp = nil
 	}
-	saved, _ := m.store.SaveSession(la.snap)
+	saved, _ := m.saveLocked(la)
 	la.snap = saved
 	la.mu.Unlock()
 	m.broadcastUpdate(saved)
@@ -1441,7 +1469,7 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 	la.snap.AttentionRequired = true
 	la.snap.AttentionReason = "permission:" + req.ToolName
 	la.snap.AttentionTimestamp = nil
-	saved, _ := m.store.SaveSession(la.snap)
+	saved, _ := m.saveLocked(la)
 	la.snap = saved
 	la.mu.Unlock()
 
@@ -1485,7 +1513,7 @@ func (m *Manager) clearPendingPermission(la *liveSession, permID, decision strin
 		la.snap.AttentionReason = ""
 		la.snap.AttentionTimestamp = nil
 	}
-	saved, _ := m.store.SaveSession(la.snap)
+	saved, _ := m.saveLocked(la)
 	la.snap = saved
 	la.mu.Unlock()
 	m.broadcastUpdate(saved)
@@ -1529,6 +1557,7 @@ func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) erro
 }
 
 func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.TurnResult, turnErr error) {
+	defer m.clearDeleted(la)
 	var nextQueued *protocol.QueuedMessage
 	// queue is the queue nextQueued was taken from.
 	var queue []protocol.QueuedMessage
@@ -1559,6 +1588,8 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		la.cutTurnID = turnID
 	}
 	stopped := errors.Is(turnErr, context.Canceled) && la.stoppedTurnID == turnID && !la.dispatchAfterCancel && !la.deleted
+	// The user stopped a turn that was ending by itself. It keeps its outcome, and nothing follows it, as after any stop.
+	stoppedLate := turnErr == nil && la.abortedTurnID == turnID && la.stalledTurnID != turnID && !la.dispatchAfterCancel
 	startedAt := la.snap.TurnStartedAt
 	la.cancelTurn = nil
 	la.lastTurnID = turnID
@@ -1635,10 +1666,10 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		la.snap.LastError = ""
 		la.dropResumeMarkLocked()
 		la.dispatchAfterCancel = false
-		if !handedOver && compactIn.autoCompactLocked(la) {
+		if !handedOver && !stoppedLate && compactIn.autoCompactLocked(la) {
 			la.snap.QueuedMessages = append([]protocol.QueuedMessage{compactionQueued(la.snap.ID, protocol.CompactionAuto, compactIn.def.Instructions)}, la.snap.QueuedMessages...)
 		}
-		if !la.rewinding && len(la.snap.QueuedMessages) > 0 {
+		if !la.rewinding && !stoppedLate && len(la.snap.QueuedMessages) > 0 {
 			if held {
 				m.noteHeldLocked(la)
 			} else {
@@ -1669,6 +1700,9 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	if limitHeld {
 		goalFires = false
 	}
+	if stoppedLate && pauseGoalLocked(&la.snap) {
+		goalFires = false
+	}
 	continues := nextQueued != nil || goalFires
 	if nextQueued != nil && la.snap.Labels[protocol.LabelScheduleSilent] != "" {
 		// A message that arrived during a silent scheduled run means someone is engaging with the session, so the round is no longer quiet.
@@ -1685,7 +1719,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			attention = protocol.AttentionFinished
 		}
 	}
-	saved, _ := m.store.SaveSession(la.snap)
+	saved, _ := m.saveLocked(la)
 	la.snap = saved
 	waiters := la.finishChans
 	la.finishChans = nil
@@ -1798,18 +1832,29 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 // beginHandoverLocked marks a message as taken from the queue but not started; the returned func ends that once the message was delivered. The caller holds la.mu.
 func (la *liveSession) beginHandoverLocked() func() {
 	ch := make(chan struct{})
-	la.handover = ch
+	la.handover, la.stopHandover = ch, false
 	return func() {
 		la.mu.Lock()
 		if la.handover == ch {
-			la.handover = nil
+			la.handover, la.stopHandover = nil, false
 		}
 		la.mu.Unlock()
 		close(ch)
 	}
 }
 
-// Abort cancels a running turn.
+// markStoppedLocked records that somebody stops the running turn and returns what cancels it, or nil when none runs. Caller holds la.mu.
+func (m *Manager) markStoppedLocked(la *liveSession) context.CancelFunc {
+	if la.cancelTurn != nil {
+		la.stoppedTurnID = la.snap.ActiveTurnID
+		la.abortedTurnID = la.snap.ActiveTurnID
+		// Whoever stops a worker means it, also when the scheduler was about to pause it only.
+		m.keepSwarmWorker(la.snap.ID)
+	}
+	return la.cancelTurn
+}
+
+// Abort cancels a running turn, or the one that a message on its way from the queue is about to start.
 func (m *Manager) Abort(sessionID string) error {
 	m.mu.RLock()
 	la, ok := m.sessions[sessionID]
@@ -1818,11 +1863,9 @@ func (m *Manager) Abort(sessionID string) error {
 		return fmt.Errorf("session %q not found", sessionID)
 	}
 	la.mu.Lock()
-	cancel := la.cancelTurn
-	if cancel != nil {
-		la.stoppedTurnID = la.snap.ActiveTurnID
-		// Whoever stops a worker means it, also when the scheduler was about to pause it only.
-		m.keepSwarmWorker(sessionID)
+	cancel := m.markStoppedLocked(la)
+	if cancel == nil && la.handover != nil {
+		la.stopHandover = true
 	}
 	la.mu.Unlock()
 	if cancel != nil {
@@ -1984,6 +2027,9 @@ func (m *Manager) Delete(sessionID string) error {
 	if la, ok := m.lookup(sessionID); ok {
 		la.mu.Lock()
 		la.deleted = true
+		// A turn that is still ending finds nothing to go on with.
+		la.snap.QueuedMessages = nil
+		pauseGoalLocked(&la.snap)
 		la.usage.settle(false)
 		m.armLaterLocked(la, 0)
 		providerID := la.snap.Provider
@@ -1996,14 +2042,47 @@ func (m *Manager) Delete(sessionID string) error {
 	m.mu.Lock()
 	delete(m.sessions, sessionID)
 	m.mu.Unlock()
+	if err := m.deleteStored(sessionID, cwd); err != nil {
+		return err
+	}
+	m.broadcastDeleted(sessionID)
+	return nil
+}
+
+// deleteStored removes what is kept of a session: its record, timeline, checkpoints and pictures.
+func (m *Manager) deleteStored(sessionID, cwd string) error {
 	if err := m.store.DeleteSession(sessionID); err != nil {
 		return err
 	}
 	m.invalidateTimelineView(sessionID)
 	deleteGitCheckpoints(cwd, sessionID)
 	m.deletePictures(sessionID)
-	m.broadcastDeleted(sessionID)
 	return nil
+}
+
+// saveLocked saves the session unless it was deleted: a turn goes on for a moment after that, and what it saves would bring the session back. Caller holds la.mu.
+func (m *Manager) saveLocked(la *liveSession) (protocol.SessionSnapshot, error) {
+	if la.deleted {
+		return la.snap, nil
+	}
+	return m.store.SaveSession(la.snap)
+}
+
+// clearDeleted removes what the last turn of a deleted session still wrote.
+func (m *Manager) clearDeleted(la *liveSession) {
+	la.mu.Lock()
+	deleted, sessionID, cwd := la.deleted, la.snap.ID, la.snap.Cwd
+	la.mu.Unlock()
+	if !deleted {
+		return
+	}
+	if _, again := m.lookup(sessionID); again {
+		// The ID belongs to a new session.
+		return
+	}
+	if err := m.deleteStored(sessionID, cwd); err != nil {
+		log.Printf("session %s: remove what its last turn wrote after it was deleted: %v", sessionID, err)
+	}
 }
 
 // WaitForFinish blocks until a session settles out of running/initializing or ctx expires. A session about to start a queued message counts as running.

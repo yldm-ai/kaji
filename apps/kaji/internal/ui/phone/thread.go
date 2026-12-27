@@ -44,6 +44,8 @@ type ThreadRow struct {
 	Time                func() string
 	Tone                func() Tone
 	Preview             func() string
+	// Status stands under the preview.
+	Status core.Node
 	// Lines is how many lines the preview may take, 1 when nil.
 	Lines func() int
 	// Action is the one thing to do about it from the list.
@@ -199,6 +201,14 @@ func (r ThreadRow) line(cx *core.Scope, hold func()) core.Node {
 					}
 					return core.Style{}
 				}, Children: second},
+				core.Show{When: func() bool { return r.Status != nil }, Then: func(*core.Scope) core.Node {
+					return core.View{Style: core.Style{Padding: core.Edges{Top: 2}}, StyleFunc: func() core.Style {
+						if acts() {
+							return core.Style{Padding: core.Edges{Top: 2, Right: 76}}
+						}
+						return core.Style{}
+					}, Children: []core.Node{r.Status}}
+				}},
 			}},
 		}}}
 	if a := r.Action; a != nil {

@@ -101,11 +101,13 @@ func (m *Manager) queueOverflowCompactionLocked(la *liveSession, in compactionIn
 			return false
 		}
 		retry = &protocol.QueuedMessage{
-			ID:          "q-" + uuid.NewString()[:8],
-			Text:        text,
-			Attachments: attachments,
-			CreatedAt:   time.Now().UTC(),
-			Source:      &protocol.SessionMessageSource{Kind: protocol.SessionMessageKindCompactRetry, SessionID: la.snap.ID},
+			ID:               "q-" + uuid.NewString()[:8],
+			Text:             text,
+			Attachments:      attachments,
+			CreatedAt:        time.Now().UTC(),
+			Source:           &protocol.SessionMessageSource{Kind: protocol.SessionMessageKindCompactRetry, SessionID: la.snap.ID},
+			TurnStallMinutes: la.promptStallMinutes,
+			Spoken:           la.promptSpoken,
 		}
 	}
 	queue := la.snap.QueuedMessages
@@ -227,8 +229,8 @@ func (m *Manager) startFreshWithHandoff(la *liveSession, sessionID string) (prot
 	return saved, nil
 }
 
-// startCompactionLocked starts the compaction a dispatched /compact asked for in the session's turn slot. Caller holds la.mu, which it releases.
-func (m *Manager) startCompactionLocked(la *liveSession, text, trigger string) (protocol.SessionSnapshot, error) {
+// startCompactionLocked starts the compaction a dispatched /compact asked for in the session's turn slot. stopped cancels it at once, for a session stopped before it began. Caller holds la.mu, which it releases.
+func (m *Manager) startCompactionLocked(la *liveSession, text, trigger string, stopped bool) (protocol.SessionSnapshot, error) {
 	if trigger == "" {
 		trigger = protocol.CompactionManual
 	}
@@ -247,6 +249,10 @@ func (m *Manager) startCompactionLocked(la *liveSession, text, trigger string) (
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	la.cancelTurn = cancel
+	if stopped {
+		m.markStoppedLocked(la)
+		cancel()
+	}
 	before := 0
 	if la.snap.Usage != nil {
 		before = la.snap.Usage.ContextWindowUsed
@@ -276,7 +282,7 @@ func (m *Manager) noteCompactionRow(la *liveSession, row protocol.TimelineRow) p
 	if row.Sequence > la.snap.LastSequence {
 		la.snap.LastSequence = row.Sequence
 	}
-	saved, err := m.store.SaveSession(la.snap)
+	saved, err := m.saveLocked(la)
 	if err == nil {
 		la.snap = saved
 	}
@@ -327,10 +333,12 @@ func (m *Manager) endCompaction(la *liveSession, snap protocol.SessionSnapshot, 
 	sink.finalize(time.Since(startedAt).Milliseconds(), snap.Model, nil)
 	m.finishCompaction(la, sink.turnID, row, startedAt, &res, err)
 	res.Settled()
+	m.releaseArchived(la)
 }
 
 // finishCompaction settles compaction turnID: it records the tokens before and after on its row, counts a success, and hands the session to whatever waits next: the queued prompt (such as one resent after an overflow) or the goal's next turn.
 func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.TimelineRow, startedAt time.Time, res *providers.TurnResult, compactErr error) {
+	defer m.clearDeleted(la)
 	// A compaction the stall watchdog stopped failed; its provider only reports the interrupt.
 	compactErr = turnErrAfterStall(la, turnID, compactErr)
 	waits := m.turnWaits(la, compactErr)
@@ -365,6 +373,12 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 		// Starting over with the chat history leaves the context as short as a compaction would have.
 		compactErr = nil
 		detail.Trigger, detail.SessionLost = protocol.CompactionHandoff, true
+	}
+	// A provider switch requested during the compaction takes effect now, as at the end of a turn.
+	switchFrom := takeStagedSwitchLocked(la)
+	switchResumed := false
+	if switchFrom != "" {
+		switchResumed = m.applyProviderSwitchLocked(la, switchFrom, m.handoffBudgetTokens(la.snap.Provider, la.snap.Model))
 	}
 	var next *protocol.QueuedMessage
 	canceled := errors.Is(compactErr, context.Canceled)
@@ -415,7 +429,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 	}
 	m.startWaitLocked(la, waits)
 	attention := settleAttention(&la.snap, failed, next != nil || goalNext || waits.on != nil, time.Now().UTC())
-	saved, _ := m.store.SaveSession(la.snap)
+	saved, _ := m.saveLocked(la)
 	la.snap = saved
 	waiters := la.finishChans
 	la.finishChans = nil
@@ -434,6 +448,9 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 	if err := m.store.UpdateTimelineRow(row); err == nil {
 		m.invalidateTimelineView(saved.ID)
 		m.broadcastStream(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, SessionID: saved.ID, TurnID: turnID, Row: &row, Timestamp: time.Now().UTC()})
+	}
+	if switchFrom != "" {
+		m.finishProviderSwitch(saved, switchFrom, switchResumed)
 	}
 	m.broadcastUpdate(saved)
 	if attention != "" {

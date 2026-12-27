@@ -62,7 +62,7 @@ func (t *phoneThread) actions(cx *core.Scope, row protocol.TimelineRow) []phone.
 		}))
 	}
 	if !item.Streaming {
-		rows = append(rows, action("message-quote", lucide.TextQuote, locales.ComposerQuote, func() { t.quote(cx, row) }))
+		rows = append(rows, action("message-quote", lucide.TextQuote, locales.ComposerQuote, func() { t.quote(cx, row) }), action("message-side-chat", lucide.MessageSquarePlus, locales.SideChatAsk, app.AskInSideChat))
 	}
 	if translation.Offered() {
 		rows = append(rows, action("message-translate", lucide.Languages, translation.Label, func() { translation.Toggle(cx) }))
@@ -184,6 +184,13 @@ func (t *phoneThread) selectSheet(cx *core.Scope) core.Node {
 					t.selecting.close()
 					app.AttachResponseQuote(core.Untracked(cx, t.SessionID), t.selecting.row.GetUntracked().Item.ID, text)
 					app.Shell.FocusComposer.Set(true)
+				}}
+			}},
+			core.Show{When: func() bool { return t.selecting.row.Get().Item.Type == protocol.TimelineAssistantMessage }, Then: func(cx *core.Scope) core.Node {
+				return phone.Button{TestID: "ask-selection", Icon: lucide.MessageSquarePlus, Text: func() string { return locales.SideChatAsk(cx) }, Disabled: func() bool { return selected() == "" || !phone.Online(app) }, OnPress: func() {
+					text := core.Untracked(cx, selected)
+					t.selecting.close()
+					app.AskAboutInSideChat(text)
 				}}
 			}},
 		}},

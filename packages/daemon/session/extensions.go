@@ -119,6 +119,8 @@ func (m *Manager) PromoteQueuedMessageNow(sessionID, messageID string) (protocol
 		cancel()
 		return saved, nil
 	}
+	// Sending a message now takes back a stop that waits for the message before it.
+	la.stopHandover = false
 	sent := la.takeQueuedLocked()
 	saved, _ := m.store.SaveSession(la.snap)
 	la.snap = saved

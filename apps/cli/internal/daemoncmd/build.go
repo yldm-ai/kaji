@@ -66,9 +66,9 @@ func buildLines(cli, daemon Build, online bool, fix string) string {
 func versionFix(cli, daemon Build, host string, home any) string {
 	if host != "" {
 		if backendrelease.Newer(daemon.Version, cli.Version) {
-			return "update this computer with `kaji cluster roll`"
+			return "update this computer with `kaji daemon update`"
 		}
-		return fmt.Sprintf("update that host with `kaji cluster roll --host %s`", host)
+		return fmt.Sprintf("update that host with `kaji daemon update --host %s`", host)
 	}
 	command := linkCommand
 	// The daemon that answers may serve another home than the default one of this CLI.

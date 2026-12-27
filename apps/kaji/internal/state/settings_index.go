@@ -237,9 +237,10 @@ var SettingsIndex = []SettingEntry{
 	{"integrations.jira", SettingsIntegrations, literalTitle("Jira"), []string{"jira", "atlassian", "issues", "tasks"}},
 	{"integrations.cloudflare", SettingsIntegrations, literalTitle("Cloudflare"), []string{"cloudflare", "dns", "domains", "workers", "pages", "r2", "d1"}},
 
-	{"hosts.nodes", SettingsHosts, locales.Messages.NodesTitle, []string{"node", "daemon", "status", "health", "load", "uptime", "version", "workers", "cluster", "load balancer", "drain", "roll back", "limits"}},
+	{"hosts.nodes", SettingsHosts, locales.Messages.NodesTitle, []string{"node", "daemon", "status", "health", "load", "uptime", "version", "workers", "roll back", "limits"}},
 	{"hosts.add", SettingsHosts, locales.Messages.HostAdd, []string{"host", "ssh", "remote"}},
 	{"hosts.pair", SettingsHosts, locales.Messages.HostPair, []string{"pair", "qr", "phone"}},
+	{"hosts.addresses", SettingsHosts, locales.Messages.SettingsAddresses, []string{"address", "name", "port", "proxy", "pair", "tailscale"}},
 	{"hosts.directory-sync", SettingsHosts, locales.Messages.DirSyncTitle, []string{"sync", "push", "pull"}},
 
 	{"access.connect-mcp", SettingsAccess, locales.Messages.AccessMCPConnect, []string{"mcp", "claude code", "codex"}},
@@ -256,7 +257,7 @@ var SettingsIndex = []SettingEntry{
 	{"daemon.host-machine", SettingsDaemon, locales.Messages.DaemonHostMachine, []string{"daemon", "hostname", "os"}},
 	{"daemon.status", SettingsDaemon, locales.Messages.DaemonStatus, []string{"daemon", "restart", "stop", "pid"}},
 	{"daemon.home", SettingsDaemon, locales.Messages.DaemonHome, []string{"daemon", "home", "folder", "directory", "KAJI_HOME", "sessions missing"}},
-	{"daemon.cluster", SettingsDaemon, locales.Messages.ClusterUpdates, []string{"daemon", "cluster", "update", "drain", "roll back", "version"}},
+	{"daemon.cluster", SettingsDaemon, locales.Messages.ClusterUpdates, []string{"daemon", "update", "roll back", "version"}},
 	{"daemon.cli", SettingsDaemon, locales.Messages.CliToolTitle, []string{"cli", "command line", "install"}},
 	{"daemon.service", SettingsDaemon, locales.Messages.DaemonRunAsService, []string{"daemon", "launchd", "systemd", "login"}},
 	{"daemon.keep-running", SettingsDaemon, locales.Messages.DaemonKeepRunning, []string{"daemon", "quit"}},
@@ -275,6 +276,7 @@ var SettingsIndex = []SettingEntry{
 	{"daemon.placement-labels", SettingsDaemon, locales.Messages.SettingsPlacementLabels, []string{"label", "node", "selector", "automatic"}},
 	{"daemon.placement-taints", SettingsDaemon, locales.Messages.SettingsPlacementTaints, []string{"taint", "toleration", "automatic"}},
 	{"daemon.storage", SettingsDaemon, locales.Messages.DaemonStorage, []string{"disk", "database", "size", "space", "vacuum", "clean"}},
+	{"daemon.data-file", SettingsDaemon, locales.Messages.DataFileTitle, []string{"export", "import", "backup", "move", "another computer", "transfer"}},
 	{"daemon.logs", SettingsDaemon, locales.Messages.DaemonLogs, []string{"daemon", "logs"}},
 	{"daemon.diagnostics", SettingsDaemon, locales.Messages.DiagnosticsTitle, []string{"diagnostics", "debug"}},
 

@@ -34,10 +34,9 @@ function wellFormed(fleet) {
         assert.ok(Number.isFinite(p.at) && (!i || p.at > m.series[i - 1].at), `${m.key} point ${i}`);
       });
     }
-    for (const f of [...h.facts, ...(h.cluster?.members ?? []).flatMap(m => m.facts)]) { text(f.label, f.key); text(f.value, f.key); }
+    for (const f of [...h.facts]) { text(f.label, f.key); text(f.value, f.key); }
     if (h.placement) { text(h.placement.title, "title"); text(h.placement.detail, "detail"); text(h.placement.action, "action"); maybeNumber(h.placement.used, "used"); maybeNumber(h.placement.slots, "slots"); }
-    for (const m of h.cluster?.members ?? []) for (const key of ["key", "version", "state", "stateLabel", "uptime"]) text(m[key], key);
-    if (h.cluster?.rollout) for (const key of ["state", "title", "error", "action"]) text(h.cluster.rollout[key], key);
+    if (h.rollout) for (const key of ["state", "title", "error", "action"]) text(h.rollout[key], key);
   }
 }
 
@@ -61,17 +60,17 @@ test("each host of the fixture", () => {
   const [build, oracle, pro, studio, air, ci, gpu, black] = fleetModel(fixture, words.en).hosts;
   assert.ok(build.self && build.key === "self" && !oracle.self);
   assert.equal(build.uptime, "3d 4h");
-  assert.equal(build.cluster.rollout.title, "Replaced v0.2.0.128 with v0.2.0.129");
+  assert.equal(build.rollout.title, "Replaced v0.2.0.128 with v0.2.0.129");
   assert.ok(build.metrics.every(m => m.series.length >= 180 && !m.over));
   assert.equal(oracle.placement.kind, "next");
   const [cpu, , sessions] = pro.metrics;
   assert.deepEqual([cpu.over, cpu.text, cpu.limitText, cpu.max], [true, "146%", "80%", 100]);
   assert.deepEqual([sessions.over, sessions.text, sessions.limitText, sessions.max], [true, "12", "12", 12]);
   assert.equal(pro.facts.find(f => f.key === "disk").value, "14 GB");
-  assert.ok(studio.cluster.members.some(m => m.receives) && studio.cluster.members.some(m => !m.receives));
+  assert.equal(studio.rollout.state, "running");
   assert.ok(air.metrics[0].series.some(p => p.value === null), "the gap of the history is drawn");
-  assert.match(air.cluster.rollout.error, /did not become ready/);
-  assert.equal(ci.cluster, null);
+  assert.match(air.rollout.error, /did not become ready/);
+  assert.equal(ci.rollout, null);
   for (const h of [gpu, black]) assert.ok(h.error && !h.metrics.length && !h.facts.length && h.uptime === "" && h.placement === null, h.name);
 });
 
@@ -129,7 +128,7 @@ test("answers with parts missing", () => {
   for (const n of [
     {}, { id: "x", state: "active" }, node({ load: {} }), node({ load: load({ caps: {} }) }), node({ load: load({ cpuPercent: null, memoryPercent: null, diskFree: null, reserved: undefined }) }),
     node({ load: load({ caps: { maxSessions: 0, maxCpuPercent: 0, maxMemoryPercent: 0 }, running: 0 }) }), node({ status: {} }), node({ history: [{}, null, { at: "?" }] }),
-    node({ cluster: { balancerPid: 1, members: null, rollout: {} } }), node({ cluster: { balancerPid: 1, members: [{ pid: 2 }] } }), node({ cluster: {} }), node({ state: "sleeping" }), node({ state: "toString" }),
+    node({ versions: { rollout: {} } }), node({ versions: {} }), node({ state: "sleeping" }), node({ state: "toString" }),
   ]) for (const t of Object.values(words)) wellFormed(fleetModel({ collectedAt: fixture.collectedAt, nodes: [n] }, t));
 });
 
@@ -149,17 +148,8 @@ test("a limit that is not known", () => {
   assert.deepEqual([sessions.limitText, sessions.over, sessions.max, sessions.limit], ["–", false, 8, 8]);
 });
 
-test("the members of a cluster", () => {
-  const { cluster } = one(node({ cluster: { balancerPid: 1, members: [
-    { pid: 2, state: "active", startedAt: "0001-01-01T00:00:00Z", workers: 3 }, { pid: 3, version: "1.2.3", state: "standby", startedAt: at(5000) }, { pid: 4, version: "1.2.3", state: "draining", startedAt: at(-90_000) },
-  ] } }));
-  assert.deepEqual(cluster.members.map(m => [m.version, m.stateLabel, m.receives, m.uptime]), [["", words.en.active, true, ""], ["v1.2.3", words.en.standby, false, "0s"], ["v1.2.3", words.en.draining, false, "1m"]]);
-  assert.deepEqual(cluster.members[0].facts.map(f => f.key), ["workers"]);
-  assert.equal(cluster.rollout, null);
-});
-
 test("the title of a rollout", () => {
-  const title = (from, to, t) => one(node({ cluster: { balancerPid: 1, rollout: { state: "running", from, to } } }), t).cluster.rollout.title;
+  const title = (from, to, t) => one(node({ versions: { rollout: { state: "running", from, to } } }), t).rollout.title;
   assert.equal(title("1.0", "1.1"), "Replacing v1.0 with v1.1");
   assert.equal(title("1.0", "1.1", words.zh), "正在替换：v1.0 → v1.1");
   assert.equal(title("1.0", "1.0"), "Replacing v1.0");
@@ -229,8 +219,14 @@ test("a daemon that counts its slots is taken at its word", () => {
   }
 });
 
+test("a host without a free slot says what limits it and is no reason to look", () => {
+  const h = one(node({ reason: "no_slot", load: load({ cores: 10, slots: 0, load1: 48, accepting: false }) }));
+  assert.deepEqual([h.placement.kind, h.placement.title, h.placement.detail, h.placement.slots, h.attention, h.stateLabel], ["blocked", "No free slots", "Limited by a load average of 48 on 10 cores", 0, false, "Online"]);
+  for (const t of Object.values(words)) assert.equal(one(node({ reason: "no_slot", load: null }), t).placement.detail, t.reasons.no_slot);
+});
+
 test("a host that takes no tasks adds no free slots", () => {
-  const nodes = ["cpu", "off", "taint", "draining", "disk"].map(reason => node({ id: reason, reason }));
+  const nodes = ["cpu", "off", "taint", "draining", "disk", "no_slot"].map(reason => node({ id: reason, reason }));
   nodes.push(node({ id: "gone", state: "offline", load: null, reason: "offline" }), node({ id: "old", load: null, reason: "outdated" }));
   assert.equal(fleetModel({ collectedAt: fixture.collectedAt, nodes }, words.en).summary.slots, 0);
   assert.equal(fleetModel({ collectedAt: fixture.collectedAt, nodes: [...nodes, node()] }, words.en).summary.slots, 3);
@@ -248,8 +244,8 @@ test("a host in trouble says what to do and is not simply online", () => {
     }
   }
   assert.deepEqual([one(node()).stateLabel, one(node({ state: "draining", reason: "draining" })).stateLabel], ["Online", "Restarting"]);
-  const failed = one(node({ cluster: { balancerPid: 1, rollout: { state: "failed" } } }));
-  assert.deepEqual([failed.stateLabel, failed.cluster.rollout.action], ["Update failed", words.en.actions.rollout]);
+  const failed = one(node({ versions: { rollout: { state: "failed" } } }));
+  assert.deepEqual([failed.stateLabel, failed.rollout.action], ["Update failed", words.en.actions.rollout]);
   assert.equal(one(node({ reason: "quota" })).placement.action, "");
 });
 

@@ -3,7 +3,6 @@
 package providers
 
 import (
-	"bufio"
 	"bytes"
 	"cmp"
 	"context"
@@ -155,10 +154,17 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		}
 		args = append(args, "--session", req.Resume.ProviderSessionID)
 	}
+	routed := piThroughEveryAPI(req.Launch)
+	if routed {
+		if root := p.sessionRoot(); root != "" {
+			args = append(args, "--session-dir", root)
+		}
+		req.Model = strings.TrimPrefix(req.Model, piEveryAPIProvider+"/")
+	}
 	if req.SystemPrompt != "" {
 		args = append(args, "--append-system-prompt", req.SystemPrompt)
 	}
-	if req.Model != "" && req.Model != "default" {
+	if req.Model != "" && req.Model != "default" && !routed {
 		args = append(args, "--model", req.Model)
 	}
 
@@ -182,6 +188,12 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	var stderrBuf lockedBuffer
 	cmd.Stderr = &stderrBuf
 	applyLaunch(cmd, req)
+	if routed && req.Model != "" && req.Model != "default" {
+		if cmd.Env == nil {
+			cmd.Env = os.Environ()
+		}
+		cmd.Env = append(cmd.Env, piEveryAPIModelEnv+"="+req.Model)
+	}
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, fmt.Errorf("start %s: %w", p.spec.ID, err)
 	}
@@ -522,7 +534,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	}
 
 	// 2. Apply explicit model / thinking level if requested.
-	if req.Model != "" && req.Model != "default" && strings.Contains(req.Model, "/") {
+	if !routed && req.Model != "" && req.Model != "default" && strings.Contains(req.Model, "/") {
 		parts := strings.SplitN(req.Model, "/", 2)
 		_, _ = call("set_model", map[string]any{
 			"provider": parts[0],
@@ -543,6 +555,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 			err = exitError(err)
 			_ = stdin.Close()
 			_ = cmd.Process.Kill()
+			end()
 			<-readDone
 			_ = cmd.Wait()
 			return result, piCompactError(err)
@@ -566,6 +579,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 			err = exitError(err)
 			_ = stdin.Close()
 			_ = cmd.Process.Kill()
+			end()
 			<-readDone
 			_ = cmd.Wait()
 			resMu.Lock()
@@ -676,8 +690,11 @@ func buildPiPromptAndImages(cwd, prompt string, attachments []protocol.SessionAt
 	var images []map[string]any
 	var textAttachments []protocol.SessionAttachment
 	for _, a := range attachments {
-		if pic, ok := openPicture(cwd, a); ok {
-			images = append(images, map[string]any{"type": "image", "mimeType": pic.MimeType, "data": pic.base64()})
+		if parts, ok := openPictures(cwd, a); ok {
+			for _, pic := range parts {
+				images = append(images, map[string]any{"type": "image", "mimeType": pic.MimeType, "data": pic.base64()})
+			}
+			prompt = withPartsNote(prompt, a, len(parts))
 			continue
 		}
 		textAttachments = append(textAttachments, a)
@@ -690,17 +707,25 @@ func buildPiPromptAndImages(cwd, prompt string, attachments []protocol.SessionAt
 	return text, images
 }
 
-func (p *PiRPCProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
+// sessionRoot is the folder in which Pi or OMP keeps its sessions, "" when there is no home folder to look in.
+func (p *PiRPCProvider) sessionRoot() string {
+	if p.sessionDir != "" {
+		return expandHome(p.sessionDir)
+	}
+	if envDir := os.Getenv("PI_CODING_AGENT_SESSION_DIR"); envDir != "" && p.spec.ID == "pi" {
+		return envDir
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, p.spec.SessionDirName, "agent", "sessions")
+}
+
+func (p *PiRPCProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
+	root := p.sessionRoot()
+	if root == "" {
 		return nil, nil
-	}
-	root := filepath.Join(home, p.spec.SessionDirName, "agent", "sessions")
-	if envDir := os.Getenv("PI_CODING_AGENT_SESSION_DIR"); envDir != "" && p.spec.ID == "pi" {
-		root = envDir
-	}
-	if p.sessionDir != "" {
-		root = expandHome(p.sessionDir)
 	}
 	var out []protocol.ProviderSessionSummary
 	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, werr error) error {
@@ -740,11 +765,13 @@ func readPiSessionMeta(path string) (cwd string, title string) {
 		return "", ""
 	}
 	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 32*1024), 512*1024)
-	for lines := 0; lines < 20 && sc.Scan(); lines++ {
+	lines := 0
+	for line := range stdiorpc.NewLineReader(f).Lines() {
+		if lines++; lines > 20 {
+			break
+		}
 		var row map[string]any
-		if json.Unmarshal(sc.Bytes(), &row) != nil {
+		if json.Unmarshal(line, &row) != nil {
 			continue
 		}
 		if cwd == "" {

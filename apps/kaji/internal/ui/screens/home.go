@@ -41,7 +41,11 @@ func DispatchForm(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus,
 					if focused.Get() {
 						rim = colors.Accent()
 					}
-					return core.Style{Background: colors.Inset(), BorderColor: rim, Gradients: []core.Gradient{core.LinearGradient(124, ui.Alpha(colors.Accent(), .12), core.Transparent)}, Padding: core.Symmetric(10, 12)}
+					st := core.Style{Background: colors.Inset(), BorderColor: rim, Padding: core.Symmetric(10, 12)}
+					if !app.Workbench() {
+						st.Gradients = []core.Gradient{core.LinearGradient(124, ui.Alpha(colors.Accent(), .12), core.Transparent)}
+					}
+					return st
 				},
 				Children: []core.Node{
 					core.View{
@@ -81,6 +85,7 @@ func DispatchForm(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus,
 						Draft:              h.Draft,
 						OnDraftChange:      large.Typed(h.SetDraft),
 						EditorHeight:       large.Height(cx),
+						ContinueLists:      true,
 						SubmitBehaviorFunc: large.ReturnKey(cx, app),
 						LabelFunc:          func() string { return locales.HomeDispatchPlaceholder(cx) },
 						PlaceholderFunc:    func() string { return locales.HomeDispatchPlaceholder(cx) },
@@ -98,7 +103,7 @@ func DispatchForm(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus,
 									}
 									return workspace.ComposerAttachmentChip(cx, app, cwd, item(), func() { h.MarkUp(item()) }, func() { h.RemoveAttachment(item()) })
 								}),
-								core.Show{When: h.Uploading, Then: func(cx *core.Scope) core.Node { return theme.Text("…", 13, ui.Regular, colors.Muted) }},
+								workspace.UploadChips(app, h.Uploads),
 							}}
 						},
 						Suggest:  suggest,

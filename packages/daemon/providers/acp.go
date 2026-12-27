@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"math/bits"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -244,10 +243,11 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	exitError := func(err error) error {
 		return harnessExitError(ctx, p.spec.Label, err, cmd, conn.Drained(), &stderrBuf)
 	}
-	// stop ends the turn's process after a failed handshake: the read loop drains before Wait closes stdout.
+	// stop ends the turn's process after a failed handshake: the read loop drains before Wait closes stdout. A child that outlives its launcher (npx, uvx) may hold the output open, so end bounds the wait.
 	stop := func() {
 		_ = conn.Close()
 		_ = cmd.Process.Kill()
+		end()
 		<-conn.Drained()
 		_ = cmd.Wait()
 	}
@@ -309,13 +309,15 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 			break
 		}
 		replaying.Store(false)
-		// An agent that cannot reopen sessions at all starts a new one below.
-		if providerSessionID == "" && refused != nil && acpCanReload(initRaw) {
-			err := exitError(refused)
-			stop()
-			if acpLostSession(refused) {
-				err = &SessionLostError{Message: refused.Error()}
+		if providerSessionID == "" {
+			var err error = &SessionLostError{Message: p.spec.Label + " cannot reopen a conversation."}
+			if refused != nil && acpCanReload(initRaw) {
+				err = exitError(refused)
+				if acpLostSession(refused) {
+					err = &SessionLostError{Message: refused.Error()}
+				}
 			}
+			stop()
 			return result, err
 		}
 	}
@@ -340,6 +342,9 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	}
 	if providerSessionID != "" {
 		result.Persistence = &protocol.SessionPersistenceHandle{Provider: p.spec.ID, ProviderSessionID: providerSessionID}
+		if !acpCanReload(initRaw) {
+			result.Persistence.Metadata = map[string]any{neverReopensKey: true}
+		}
 	}
 
 	// Apply mode, model and thinking level through the session's own modes, models and config options.
@@ -2209,8 +2214,13 @@ func buildACPPromptBlocks(req TurnRequest) []map[string]any {
 			blocks = append(blocks, map[string]any{"type": "text", "text": protocol.RenderContextAttachment(a)})
 			continue
 		}
-		if pic, ok := openPicture(req.Cwd, a); ok {
-			blocks = append(blocks, map[string]any{"type": "image", "mimeType": pic.MimeType, "data": pic.base64()})
+		if parts, ok := openPictures(req.Cwd, a); ok {
+			if note := withPartsNote("", a, len(parts)); note != "" {
+				blocks = append(blocks, map[string]any{"type": "text", "text": note})
+			}
+			for _, pic := range parts {
+				blocks = append(blocks, map[string]any{"type": "image", "mimeType": pic.MimeType, "data": pic.base64()})
+			}
 			continue
 		}
 		if a.Path != "" {
@@ -2304,7 +2314,7 @@ func chooseACPPermissionOption(options []acpPermissionOption, d protocol.Permiss
 func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, args, env []string, req TurnRequest, sink EventSink) (TurnResult, error) {
 	args = append(append([]string(nil), args...), appendAttachmentsToPrompt(req.Prompt, req.Attachments))
 
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := oneShotCommand(ctx, bin, args...)
 	cmd.Dir = req.Cwd
 	cmd.Env = env
 	applyTurnEnv(cmd, req.Env)
@@ -2351,7 +2361,7 @@ func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, args,
 		_ = cmd.Wait()
 		return result, fmt.Errorf("reading %s output: %w", p.spec.Label, readErr)
 	}
-	if err := cmd.Wait(); err != nil {
+	if err := waitHarness(cmd); err != nil {
 		msg := strings.TrimSpace(stderrBuf.String())
 		if msg == "" {
 			msg = err.Error()

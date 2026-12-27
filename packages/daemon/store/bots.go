@@ -963,7 +963,7 @@ func (s *Store) DeleteBotAccessRule(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Rules added again by earlier versions carry their new id in data only.
-	res, err := s.db.Exec(`DELETE FROM bot_access_rules WHERE id = ?1 OR json_extract(data, '$.id') = ?1`, id)
+	res, err := s.db.Exec(`DELETE FROM bot_access_rules WHERE id = ?1 OR CASE WHEN json_valid(data) THEN json_extract(data, '$.id') = ?1 ELSE 0 END`, id)
 	return deleted(res, err, "access rule", id)
 }
 

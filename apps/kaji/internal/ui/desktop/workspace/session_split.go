@@ -19,7 +19,7 @@ import (
 // splitDropEdge is the width of the strip along the chat's right edge where a dragged sidebar row opens in the split.
 const splitDropEdge core.Points = 48
 
-// sessionSplitPane shows another session's chat beside the main one (Alma split panes): the same transcript, permission and question cards, goal chip and queue as the main chat, for the session SplitSessionID names, with a composer of its own. Its header offers Swap, Open in main view and Ungroup.
+// sessionSplitPane shows another session's chat beside the main one (Alma split panes): the same transcript, goal chip and queue as the main chat, for the session SplitSessionID names, with a composer of its own. What it waits for shows in the attention slot over the main composer (state.AttentionSlotState). Its header offers Swap, Open in main view and Ungroup.
 func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	convState := chat.NewConversationState(cx)
@@ -187,6 +187,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 								Draft:              app.SplitDraft.Get,
 								OnDraftChange:      large.Typed(app.SplitDraft.Set),
 								EditorHeight:       large.Height(cx),
+								ContinueLists:      true,
 								SubmitBehaviorFunc: large.ReturnKey(cx, app),
 								LabelFunc:          func() string { return locales.SessionSplitPlaceholder(cx) },
 								PlaceholderFunc:    placeholder,
@@ -212,7 +213,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 													}
 													return workspace.ComposerAttachmentChip(cx, app, cwd, item(), func() { app.MarkUpSplitPicture(item()) }, func() { app.RemoveSplitAttachment(item()) })
 												}),
-											uploadChips(app, uploads),
+											workspace.UploadChips(app, uploads),
 										},
 									}
 								},

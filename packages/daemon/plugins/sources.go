@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -85,11 +86,7 @@ func runTool(ctx context.Context, dir string, name string, args ...string) (stri
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	setProcessGroup(cmd)
-	cmd.Cancel = func() error {
-		killProcessGroup(cmd)
-		return nil
-	}
+	procgroup.KillOnCancel(cmd)
 	// A process that outlives the command and holds its output must not keep the installation waiting.
 	cmd.WaitDelay = toolExitGrace
 	var out bytes.Buffer
@@ -429,6 +426,8 @@ func (m *Manager) previewOne(ctx context.Context, p protocol.PluginManifest, ref
 	var err error
 	switch inst.Kind {
 	case "git":
+		// Without a choice of its own the update follows the branch or tag the plugin was installed from.
+		ref = nonEmpty(ref, inst.Ref)
 		target, err = gitRemoteRevision(ctx, gitCheckoutDir(inst.Root), inst.Remote, ref)
 	case "npm":
 		spec := inst.Package + "@" + nonEmpty(version, "latest")

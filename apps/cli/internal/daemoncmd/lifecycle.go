@@ -30,7 +30,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// RunDaemonForeground runs a daemon that listens itself until SIGINT/SIGTERM or a shutdown RPC, and replaces the process on a restart RPC. The desktop app's daemon runs like this, because the app replaces it; see RunDaemon for the others.
+// RunDaemonForeground runs a daemon that listens itself until SIGINT/SIGTERM or a shutdown RPC, and replaces the process on a restart RPC. The desktop app's daemon runs like this, because the app replaces it, and so does every daemon on Windows; see RunDaemon for the others.
 func RunDaemonForeground(listen string, desktopManaged, serviceManaged bool, webHandler http.Handler, practice bool) error {
 	prepareDaemonEnv()
 	intents := make(chan server.LifecycleIntent, 1)
@@ -79,12 +79,13 @@ func RunDaemonForeground(listen string, desktopManaged, serviceManaged bool, web
 
 // NewDaemonLifecycleCmds returns the commands that manage the daemon process. bundledCLI finds the CLI of the running desktop app that uses a home.
 func NewDaemonLifecycleCmds(bundledCLI func(home string) (string, error)) []*cobra.Command {
-	return []*cobra.Command{
+	return append(newDaemonVersionCmds(),
 		newDaemonStartCmd(),
 		newDaemonStopCmd(),
 		newDaemonRestartCmd(),
 		newDaemonReloadCmd(),
 		newDaemonSwapCmd(bundledCLI),
+		NewDaemonRehearseCmd(),
 		newDaemonUpgradeCmd(),
 		newDaemonLogsCmd(),
 		newDaemonDiagnosticsCmd(),
@@ -97,7 +98,7 @@ func NewDaemonLifecycleCmds(bundledCLI func(home string) (string, error)) []*cob
 		newDaemonBackupCmd(),
 		newDaemonExportCmd(), newDaemonImportCmd(),
 		newDaemonStorageCmd(),
-	}
+	)
 }
 
 // NewRootDaemonAliases mirrors Paseo's root shortcuts (start, status, restart, reload) for the daemon commands.
@@ -239,7 +240,7 @@ func NewDaemonStatusCmd() *cobra.Command {
 						endpointNote = " (configured; the daemon of this home does not run)"
 					}
 				}
-				printCluster(out["rpc"])
+				printVersions(out["rpc"])
 				fmt.Printf("Endpoint: %s%s\n", out["endpoint"], endpointNote)
 				if online {
 					fmt.Printf("RPC:      online · serverId=%v · sessions=%v · terminals=%v · uptime=%.0fs\n", st["serverId"], st["sessions"], st["terminals"], st["uptimeSec"])
@@ -783,10 +784,11 @@ func newDaemonConfigCmd() *cobra.Command {
 	setCmd := &cobra.Command{
 		Use:   "set <path> <value>",
 		Short: "Set a config value and apply it to a running daemon",
-		Long:  "Set a config value and apply it to a running daemon. The value is read as YAML. The labels and taints of this host for automatic placement are comma lists, and an empty value removes them.",
+		Long:  "Set a config value and apply it to a running daemon. The value is read as YAML. The labels and taints of this host for automatic placement, and the addresses for pairing that it cannot know itself, are comma lists, and an empty value removes them.",
 		Example: "  kaji daemon config set swarm_max_workers 4\n" +
 			"  kaji daemon config set proxy.url http://127.0.0.1:7890\n" +
 			"  kaji daemon config set worktrees.root ~/worktrees\n" +
+			"  kaji daemon config set addresses mac.example.com,https://kaji.example.com\n" +
 			"  kaji daemon config set placement.labels gpu=yes,zone=home\n" +
 			"  kaji daemon config set placement.taints ci,team=web",
 		Args: cobra.ExactArgs(2),
@@ -825,7 +827,7 @@ func newDaemonConfigCmd() *cobra.Command {
 	return cmd
 }
 
-// hostListValue turns the comma lists of placement.labels and placement.taints into what config.yaml holds, or nil for an empty one. Every other value, and a map or list written as YAML, stays as it is.
+// hostListValue turns the comma lists of addresses, placement.labels and placement.taints into what config.yaml holds, or nil for an empty one. Every other value, and a map or list written as YAML, stays as it is.
 func hostListValue(path, raw string, value any) (any, error) {
 	switch value.(type) {
 	case map[string]any, []any:
@@ -838,6 +840,12 @@ func hostListValue(path, raw string, value any) (any, error) {
 			return nil, err
 		}
 		return labels, nil
+	case "addresses":
+		addresses := strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == ' ' })
+		if len(addresses) == 0 {
+			return nil, nil
+		}
+		return addresses, nil
 	case "placement.taints":
 		taints, err := protocol.ParseHostTaints(raw)
 		if err != nil || len(taints) == 0 {
@@ -856,7 +864,7 @@ func OpenLocalConfig(command string) (*config.Manager, error) {
 	return config.Open(cmdutil.FlagHome)
 }
 
-// refuseRemoteHost rejects the named command, which acts on this computer, when --host or $KAJI_HOST names the daemon to use.
+// refuseRemoteHost rejects the named command, which acts on this computer, when --host or $KAJI_HOST names the daemon to use or --on a connected host.
 func refuseRemoteHost(command string) error {
 	host, err := cmdutil.RemoteHost()
 	if err != nil {
@@ -864,6 +872,9 @@ func refuseRemoteHost(command string) error {
 	}
 	if host != "" {
 		return fmt.Errorf("%s only works on a local daemon (choose it with --home instead of --host or $KAJI_HOST)", command)
+	}
+	if cmdutil.FlagOn != "" {
+		return fmt.Errorf("%s only works on the computer it runs on, not with --on: run it on %s", command, cmdutil.FlagOn)
 	}
 	return nil
 }

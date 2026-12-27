@@ -130,13 +130,13 @@ func (s *AppState) LeaveSettings() {
 	s.ActiveNav.Set(nav)
 }
 
-// Home already lists tasks. Pinning a second list there is independent of the workspace sidebar and the phone's Spaces tab.
+// Home already lists tasks. Pinning a second list there is independent of the workspace sidebar and the phone's Spaces tab. The sidebar of Kaji Desktop is the same on every page.
 func (s *AppState) DesktopTasksShown() bool {
-	return s.SidebarOpen.Get() && (!s.HomeShown() || s.Home.pinTasks.Get())
+	return s.SidebarOpen.Get() && (s.workbench || !s.HomeShown() || s.Home.pinTasks.Get())
 }
 
 func (s *AppState) ToggleTasks() {
-	if !s.SinglePane.GetUntracked() && core.Untracked(s.Scope, s.HomeShown) {
+	if !s.workbench && !s.SinglePane.GetUntracked() && core.Untracked(s.Scope, s.HomeShown) {
 		open := !core.Untracked(s.Scope, s.DesktopTasksShown)
 		_ = s.Home.pinTasks.Set(open)
 		if open {
@@ -718,7 +718,6 @@ type HomeState struct {
 
 	dispatches         *core.Persisted[dispatchBook]
 	running            *core.Signal[map[string]bool]
-	uploading          *core.Signal[map[string]int]
 	interaction        uint64
 	directoryReady     bool
 	pendingNewTaskHost string
@@ -779,7 +778,6 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 	h := &HomeState{
 		app:            s,
 		dispatches:     core.NewPersisted(cx, "kaji.home.dispatch", dispatchBook{}, core.PersistOptions{}),
-		uploading:      core.NewSignalFunc(cx, map[string]int{}, nil),
 		running:        core.NewSignalFunc(cx, map[string]bool{}, nil),
 		project:        core.NewSignal(cx, ""),
 		pendingProject: core.NewSignal(cx, ""),
@@ -1435,11 +1433,16 @@ func (h *HomeState) SetProvider(id string) {
 // ConfigChosen reports whether the user picked the new session's settings, so that they no longer follow the host's defaults.
 func (h *HomeState) ConfigChosen() bool { return h.configChosen }
 
-// SetModel picks the new session's model.
+// SetModel picks the new session's model, with the thinking level last used with it, or leaves the choice to the agent with "". That also forgets the model last used, which would come back with the next session.
 func (h *HomeState) SetModel(id string) {
 	h.configChosen = true
+	provider := h.Config.GetUntracked().Provider
+	if id == "" && provider != "" {
+		h.app.Chat.changePreferences(protocol.SessionPreferenceChange{Provider: provider, Model: &id})
+	}
+	thinking := h.app.Chat.Preferences.GetUntracked().ProviderPreferences[provider].ThinkingByModel[id]
 	h.Config.Update(func(c protocol.SessionConfig) protocol.SessionConfig {
-		c.Model = id
+		c.Model, c.ThinkingOption = id, thinking
 		return c
 	})
 }

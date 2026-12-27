@@ -339,6 +339,9 @@ func (c *shellCheck) callArgs(args []string) {
 	case workspaceWriteBins[name]:
 		c.workspaceWrite(name, args[1:])
 	case name == "gofmt":
+		if hasAnyFlag(args[1:], "-cpuprofile", "--cpuprofile") {
+			c.review(reasonUnsafeOption)
+		}
 		for _, op := range operands(args[1:]) {
 			c.note(classifyWriteResolved(absPath(op, c.cwd), resolvePath(absPath(op, c.cwd)), c.roots, reasonOutsideWorkspace))
 		}
@@ -562,13 +565,16 @@ func unsafeOption(name string, args []string) bool {
 	case "sort":
 		return hasAnyFlag(args, "-o", "--output", "--compress-program")
 	case "tree":
-		return hasAnyFlag(args, "-o")
+		// With -R it writes a 00Tree.html into the folders it lists.
+		return hasAnyFlag(args, "-o", "-R")
+	case "file":
+		return hasAnyFlag(args, "-C", "--compile")
 	case "date":
 		return hasAnyFlag(args, "-s", "--set")
 	case "jq":
 		return slices.ContainsFunc(args, readsEnviron)
 	case "yq":
-		return hasAnyFlag(args, "-i", "--inplace") || slices.ContainsFunc(args, readsEnviron)
+		return hasAnyFlag(args, "-i", "--inplace", "-s", "--split-exp") || slices.ContainsFunc(args, readsEnviron)
 	case "base64":
 		return hasAnyFlag(args, "-o", "--output")
 	case "uniq":

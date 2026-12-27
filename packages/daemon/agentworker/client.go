@@ -118,12 +118,6 @@ func (c *client) begin() {
 	go c.run()
 	go func() {
 		<-c.conn.Drained()
-		if !c.isDetached() && c.host.opts.Link.Down() {
-			// The worker goes on, and this daemon is about to end.
-			c.host.Detach()
-			c.detach()
-			return
-		}
 		c.end()
 	}()
 }
@@ -233,7 +227,7 @@ func (c *client) exit() {
 }
 
 func (c *client) call(ctx context.Context, method string, params any) error {
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	ctx, cancel := context.WithTimeout(ctx, c.host.opts.CallTimeout)
 	defer cancel()
 	_, err := c.conn.Call(ctx, method, params)
 	if err == nil {
@@ -560,6 +554,10 @@ func (c *client) run() {
 
 // readyLocked reports whether the receiver of e is known: after a restart the session manager takes sessions and turns up one by one. Caller holds c.mu.
 func (c *client) readyLocked(e *entry) bool {
+	if e.Kind == kindAskCancel {
+		// It names its prompt, and it may come after the end of the turn that asked, which nobody receives any more.
+		return true
+	}
 	if e.TurnID == "" || e.Kind == kindBegin {
 		return c.session != nil || c.discarded[e.TurnID]
 	}

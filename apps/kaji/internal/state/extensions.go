@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
@@ -271,21 +272,22 @@ func (s *AppState) ApplyProfile(p protocol.SessionProfile) {
 	if p.ProviderOptions != nil {
 		s.ComposerOptions.Set(p.ProviderOptions)
 	}
+	applied := func(protocol.SessionSnapshot) { s.NotifyInfo(locales.ProfileApplied(s.Scope, p.Name)) }
 	if ag != nil {
-		s.UpdateActiveSession(protocol.UpdateSessionRequest{
+		if p.SystemPrompt != "" || len(p.McpServers) > 0 {
+			applied = func(protocol.SessionSnapshot) { s.NotifyInfo(locales.ProfileAppliedToSession(s.Scope, p.Name)) }
+		}
+		s.changeSession(protocol.UpdateSessionRequest{
 			SessionID:       ag.ID,
 			Provider:        p.Provider,
 			Model:           p.Model,
 			Mode:            p.Mode,
 			ThinkingOption:  p.ThinkingOption,
 			ProviderOptions: p.ProviderOptions,
-		})
-		if p.SystemPrompt != "" || len(p.McpServers) > 0 {
-			s.NotifyInfo(locales.ProfileAppliedToSession(s.Scope, p.Name))
-			return
-		}
+		}, applied)
+		return
 	}
-	s.NotifyInfo(locales.ProfileApplied(s.Scope, p.Name))
+	applied(protocol.SessionSnapshot{})
 }
 
 // RefreshUsage fetches provider quota, token, and spend usage across all sources.
@@ -390,6 +392,8 @@ func (s *AppState) refreshTunnelsAndHub() {
 	}
 	skillsCwd := s.selectedWorkspaceCwdUntracked()
 	hostPushes := s.hubHostPushes
+	s.hubRefreshes++
+	refresh := s.hubRefreshes
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -404,6 +408,11 @@ func (s *AppState) refreshTunnelsAndHub() {
 			if s.Client() != cl {
 				return
 			}
+			// A refresh that began later has read what changed since, such as a push address that was removed.
+			if refresh < s.hubRefreshed {
+				return
+			}
+			s.hubRefreshed = refresh
 			if tunsErr == nil {
 				s.Tunnels.Set(tuns)
 			}
@@ -572,17 +581,16 @@ func (s *AppState) CreateOrUpdateLabel(id, name, color string) {
 	}()
 }
 
-// ToggleWorkspaceLabel assigns or removes a label on a workspace.
+// ToggleWorkspaceLabel assigns or removes a label on a workspace. A request names all labels of the workspace, so one toggled while another is on its way builds on that one and goes out after it.
 func (s *AppState) ToggleWorkspaceLabel(workspaceID, labelID string, assigned bool) {
 	cl := s.Client()
 	if cl == nil {
 		return
 	}
-	var current []string
-	for _, w := range s.Workspaces.GetUntracked() {
-		if w.ID == workspaceID {
-			current = append(current, w.LabelIDs...)
-			break
+	current, sending := s.labelEdits[workspaceID]
+	if !sending {
+		if w := s.workspaceByID(workspaceID); w != nil {
+			current = w.LabelIDs
 		}
 	}
 	next := make([]string, 0, len(current)+1)
@@ -600,16 +608,33 @@ func (s *AppState) ToggleWorkspaceLabel(workspaceID, labelID string, assigned bo
 	if assigned && !seen {
 		next = append(next, labelID)
 	}
+	if s.labelEdits == nil {
+		s.labelEdits = map[string][]string{}
+	}
+	s.labelEdits[workspaceID] = next
+	if !sending {
+		s.sendLabels(cl, workspaceID)
+	}
+}
+
+// sendLabels assigns the labels in labelEdits to a workspace, again while they changed during the request.
+func (s *AppState) sendLabels(cl *client.Client, workspaceID string) {
+	ids := s.labelEdits[workspaceID]
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
-		ws, err := cl.AssignLabels(ctx, workspaceID, next)
+		ws, err := cl.AssignLabels(ctx, workspaceID, ids)
 		s.Scope.Post(func() {
 			if err != nil {
 				s.NotifyError(err.Error())
+			} else {
+				s.upsertWorkspace(ws)
+			}
+			if !slices.Equal(s.labelEdits[workspaceID], ids) {
+				s.sendLabels(cl, workspaceID)
 				return
 			}
-			s.upsertWorkspace(ws)
+			delete(s.labelEdits, workspaceID)
 		})
 	}()
 }
@@ -680,7 +705,7 @@ func (s *AppState) RewindSessionWithMode(sessionID string, toSeq int64, mode str
 		copies = session.FilesBeforeRewind
 	}
 	// Rewinding the conversation at a prompt removes that prompt; like Paseo, hand its text back to the composer so it can be edited and resent.
-	restoreDraft := ""
+	restoreDraft, draft := "", s.Chat.SessionDraftKey(sessionID)
 	if target := s.RewindTargetRow.GetUntracked(); target != nil && target.Sequence == toSeq && mode != "files" && target.Item.Type == protocol.TimelineUserMessage {
 		restoreDraft = SentText(*target)
 	}
@@ -703,8 +728,9 @@ func (s *AppState) RewindSessionWithMode(sessionID string, toSeq int64, mode str
 				s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 			}
 			s.RewindTargetRow.Set(nil)
-			if restoreDraft != "" && s.SelectedSessionID.GetUntracked() == sessionID && strings.TrimSpace(s.ComposerDraft.GetUntracked()) == "" {
-				s.ComposerDraft.Set(restoreDraft)
+			// Files can take a while to go back, and the user may read another conversation by now.
+			if restoreDraft != "" && strings.TrimSpace(s.Chat.Draft(draft).Text) == "" {
+				s.Chat.RestoreDraft(draft, restoreDraft, nil)
 			}
 			if mode == "conversation" || len(snap.FilesBeforeRewind) == 0 || slices.Equal(copies, snap.FilesBeforeRewind) {
 				s.NotifyInfo(rewindDoneMessage(s.Scope, mode))

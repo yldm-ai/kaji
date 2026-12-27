@@ -764,6 +764,7 @@ func (b *workbook) loadSharedStrings() {
 }
 
 func scanSharedStringItemInto(sc *xmlScanner, dst []byte) []byte {
+	from := len(dst)
 	inT := false
 	depth := 1
 	for depth > 0 {
@@ -796,7 +797,7 @@ func scanSharedStringItemInto(sc *xmlScanner, dst []byte) []byte {
 			}
 		}
 	}
-	return dst
+	return dst[:from+len(unescapeCellText(dst[from:]))]
 }
 
 func scanSharedStringItem(sc *xmlScanner, sb *strings.Builder) string {
@@ -1506,9 +1507,12 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Shee
 		if ctx.Err() != nil {
 			continue
 		}
-		if res, ok := evalSimpleFormula(s, formula); ok {
-			s.Rows[pf.r0][pf.c0] = res
-			continue
+		// excelize shows a result in the cell's number format, which the shortcut knows only for General.
+		if id := s.cellStyleID(pf.r0, pf.c0+1); id <= 0 || id < len(b.styleNumFmt) && b.styleNumFmt[id] == 0 && !b.styleHasCustom[id] {
+			if res, ok := evalSimpleFormula(s, formula); ok {
+				s.Rows[pf.r0][pf.c0] = formatGeneralNumber(res)
+				continue
+			}
 		}
 		if cellName == "" {
 			cellName = string(appendCellName(cellBuf[:0], pf.c0+1, pf.r0+1))
@@ -2592,9 +2596,18 @@ func (b *workbook) set(sheet, cell, text string) error {
 	case len(text) > 1 && text[0] == '=':
 		return b.file.SetCellFormula(sheet, cell, text[1:])
 	case text[0] == '\'':
-		return b.file.SetCellStr(sheet, cell, text[1:])
+		return b.setText(sheet, cell, text[1:])
 	}
-	return b.file.SetCellValue(sheet, cell, b.value(sheet, cell, text))
+	value := b.value(sheet, cell, text)
+	if text, ok := value.(string); ok {
+		return b.setText(sheet, cell, text)
+	}
+	return b.file.SetCellValue(sheet, cell, value)
+}
+
+// setText puts text into a cell. excelize writes it to the file as it gets it, without escaping what reads as the code of a character.
+func (b *workbook) setText(sheet, cell, text string) error {
+	return b.file.SetCellStr(sheet, cell, escapeCellText(text))
 }
 
 // formulas returns every formula of a sheet by cell.

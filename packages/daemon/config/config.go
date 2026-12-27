@@ -38,8 +38,8 @@ type PIDRecord struct {
 	StartedAt      time.Time `json:"startedAt"`
 	// Executable is the binary the daemon process runs, so the desktop app can start it again when an update's daemon fails to come up.
 	Executable string `json:"executable,omitempty"`
-	// BalancerPID is the process that holds ListenAddr and passes connections on to this daemon; 0 when the daemon listens itself. The record is the balancer's then: it stays while one daemon takes over from another, and the balancer removes it.
-	BalancerPID int `json:"balancerPid,omitempty"`
+	// Replacing is set while the process changes from one version of the daemon to the next and answers nobody.
+	Replacing bool `json:"replacing,omitempty"`
 }
 
 // KeypairFile persists the daemon's static X25519 identity.
@@ -351,6 +351,14 @@ func (m *Manager) ClearPIDIfOwned(pid int, startedAt time.Time) {
 	m.ClearPID()
 }
 
+// MarkReplacing notes in the PID record of process pid that its daemon has closed for the next version.
+func (m *Manager) MarkReplacing(pid int) {
+	if rec, err := m.ReadPID(); err == nil && rec.PID == pid {
+		rec.Replacing = true
+		_ = m.WritePID(rec)
+	}
+}
+
 func (m *Manager) configPath() string {
 	if m.cfgPath != "" {
 		return m.cfgPath
@@ -524,6 +532,9 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 		return err
 	}
 	if err := cfg.Projects.Validate(); err != nil {
+		return err
+	}
+	if err := protocol.CheckAddresses(cfg.Addresses); err != nil {
 		return err
 	}
 	if err := cfg.Proxy.Validate(); err != nil {
