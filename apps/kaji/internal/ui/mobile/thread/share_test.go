@@ -30,14 +30,19 @@ func TestPhoneSharesAReply(t *testing.T) {
 }
 
 // filesOf mounts the workspace's files with a folder and two files the host hands out.
-func filesOf(t *testing.T) (phoneScene, *recordingHost) {
+func filesOf(t *testing.T, over ...func(*state.AppState) core.Node) (phoneScene, *recordingHost) {
 	t.Helper()
 	var shown *core.Signal[bool]
 	s, host := startLive(t, nil, pushed(func(cx *core.Scope, app *state.AppState) core.Node {
 		shown = core.NewSignal(cx, false)
-		return core.View{Style: phone.Fill, Children: []core.Node{core.Show{When: shown.Get, Then: func(cx *core.Scope) core.Node { return phoneFilesPage(cx, app) }}, phone.Toasts(app)}}
+		kids := []core.Node{core.Show{When: shown.Get, Then: func(cx *core.Scope) core.Node { return phoneFilesPage(cx, app) }}}
+		for _, o := range over {
+			kids = append(kids, o(app))
+		}
+		return core.View{Style: phone.Fill, Children: kids}
 	}))
 	host.answer(protocol.MsgFileListReq, []protocol.FileEntry{{Name: "docs", Path: "docs", IsDir: true}, {Name: "report.pdf", Path: "out/report.pdf", Size: 6}, {Name: "notes.txt", Path: "notes.txt", Size: 5}})
+	host.answer(protocol.MsgFileReadReq, protocol.FileReadResponse{Path: "notes.txt", Content: "notes"})
 	host.file("out/report.pdf", []byte("report"))
 	host.file("notes.txt", []byte("notes"))
 	shown.Set(true)
@@ -102,7 +107,7 @@ func TestPhoneAttachesSeveralFiles(t *testing.T) {
 
 // TestPhoneSaysWhichFileCannotBeShared asks for a file that is gone by now.
 func TestPhoneSaysWhichFileCannotBeShared(t *testing.T) {
-	s, _ := filesOf(t)
+	s, _ := filesOf(t, phone.Toasts)
 	s.state.ShareFiles([]protocol.FileEntry{{Path: "notes.txt"}, {Path: "gone.txt"}})
 	s.WaitFor("text:Could not share gone.txt: no such file", 5*time.Second)
 	if len(s.Shares) != 0 {
