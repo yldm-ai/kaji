@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -255,6 +256,12 @@ func unpack(archive, dir string) error {
 			return err
 		}
 		left -= n
+		// NSGo's loader asks for the .gzip copy of a large file, and the handler looks for .gz to serve the file itself. Both have the same bytes, so the archive holds one.
+		if plain, ok := strings.CutSuffix(path, ".gzip"); ok {
+			if err := os.Link(path, plain+".gz"); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

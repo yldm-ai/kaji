@@ -4,6 +4,8 @@ package webapp
 
 import (
 	"archive/zip"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -32,8 +34,16 @@ type release struct {
 func build(version string) *release {
 	return &release{
 		app:   backendrelease.WebApp{Version: version, Protocol: protocol.ProtocolVersion, SHA256: strings.Repeat(version[len(version)-1:], 64)},
-		files: map[string]string{"index.html": "<head></head>" + version, "assets/app.txt": version},
+		files: map[string]string{"index.html": "<head></head>" + version, "assets/app.txt": version, "app.wasm.gzip": zipped("module " + version)},
 	}
+}
+
+func zipped(text string) string {
+	var b bytes.Buffer
+	z := gzip.NewWriter(&b)
+	_, _ = z.Write([]byte(text))
+	_ = z.Close()
+	return b.String()
 }
 
 func newTest(t *testing.T, home, version string, r *release) *App {
@@ -98,6 +108,10 @@ func TestFetchesOnceAndGoesOn(t *testing.T) {
 		}
 		if get(a, "/assets/app.txt") != "1.0.0.1" {
 			t.Fatal("a file in a folder is missing")
+		}
+		// The archive holds a large file only as the copy that NSGo's loader unpacks itself.
+		if get(a, "/app.wasm") != "module 1.0.0.1" || get(a, "/app.wasm.gzip") != zipped("module 1.0.0.1") {
+			t.Fatalf("module %q", get(a, "/app.wasm"))
 		}
 		a.Turn(false)
 		if a.Handler() != nil || a.Status() != (protocol.WebUIStatus{}) {
