@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -198,7 +199,7 @@ func (d *Daemon) noteRepository(ctx context.Context, st protocol.CheckoutStatus)
 	if err != nil || !ok || p.IsGitRepo {
 		return
 	}
-	branch, remote := d.git.DefaultBranch(ctx, p.Path), d.git.RemoteURL(ctx, p.Path)
+	branch, remote := d.git.DefaultBranch(ctx, p.Path), gitremote.WithoutLogin(d.git.RemoteURL(ctx, p.Path))
 	saved, changed, err := d.store.UpdateProject(p.ID, func(p *protocol.Project) bool {
 		if p.IsGitRepo {
 			return false
