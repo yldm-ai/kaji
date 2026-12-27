@@ -5,7 +5,7 @@
 - What you open and manage is now called a session instead of an agent, in the app and on the command line, where `kaji session` replaces `kaji agent`.
 - This version cannot open the data of earlier versions: start with a new Kaji folder and pair your devices again.
 - Update the desktop app, the command line, remote computers and the phone together, since they cannot connect to earlier versions.
-- Kaji no longer comes for Windows: new releases have the desktop app for macOS and the command line for macOS and Linux.
+- The 3D world is now an app of its own, Kaji Studio, with the same console inside.
 - On iPhone and iPad, Kaji is an app of its own for following sessions, approving, starting work and notifications: terminals, scripts, browser profiles and editing files are now only on the computer, where a narrow window keeps the desktop layout, as the page in any browser does, on a phone too.
 - You can call the agent of a session: the phone button above the conversation opens a voice call in which your words reach the agent as you say them and its replies are spoken, with keys for the speaker, the microphone and hanging up; the speech goes through the EveryAPI account of the computer that runs the session.
 - Claude Code and Codex can use several accounts side by side: add one under the agent in Settings > Providers, and it signs in and keeps its settings and conversations on its own.
@@ -148,7 +148,6 @@
 
 ### Workspaces and projects
 
-- Kaji Desktop opens the ADE console directly, and the Studio button launches Kaji Studio, where the same console is available inside the 3D world.
 
 - After a merge the worktree stays while something goes on in it or is planned there, such as subagents in the background, a message for later, a schedule or a second open pull request, and a workspace that you take back stays too.
 - Labels, projects, automations and waiting messages no longer disappear for a while when they change at the moment the app reads its lists again.
@@ -304,6 +303,7 @@
 
 ### Connected computers
 
+- Kaji no longer comes for Windows: new releases have the desktop app for macOS and the command line for macOS and Linux.
 - After one `kaji host credentials enable`, every computer that joins gets an EveryAPI token with a limit and deploy keys for its repositories by itself, and loses them when you remove it; `kaji host credentials` lists who has what.
 - Phones, browsers and other computers connect to Kaji over the network once they are paired or with its password, so pair a device again if it is refused; `kaji host add` now takes the sign-in from a pairing link.
 - The desktop app, Kaji Studio included, shows the daemon that runs on the computer by itself, so sessions and swarms started from the terminal or another computer appear in it at once; Settings > Daemon turns an app with a Kaji home of its own back to that.

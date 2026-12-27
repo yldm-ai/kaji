@@ -574,6 +574,8 @@ type AppState struct {
 
 	// Regenerate title on sessions and workspaces
 	Titles *TitlesState
+	// StudioApp opens Kaji Studio.
+	StudioApp *StudioAppState
 
 	// Workspace mirrors of connected hosts into local checkouts, and the Mirror to local checkout sheet
 	Mirror *MirrorState
@@ -939,6 +941,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.StudioCompany = newStudioCompanyState(cx, s)
 	s.Compaction = newCompactionState(cx)
 	s.Titles = newTitlesState(cx, s)
+	s.StudioApp = newStudioAppState(cx, s)
 	s.Reviews = newReviewsState(cx, s)
 	s.Prompts = newPromptsState(cx, s)
 	s.Improver = newPromptImprover(cx, s)
