@@ -6803,6 +6803,12 @@ menuCut:
   message: 切り取り
 menuPaste:
   message: ペースト
+menuHelp:
+  message: ヘルプ
+reportProblem:
+  message: 問題を報告
+reportProblemOpen:
+  message: GitHub を開く
 menuView:
   message: 表示
 menuToggleFullScreen:

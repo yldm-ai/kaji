@@ -459,6 +459,10 @@ func AcceptSettings(t *testing.T) {
 	// About.
 	section(state.SettingsAbout)
 	shot("35-about")
+	app.Press("id:settings-report-problem")
+	app.WaitUntil(3*time.Second, func() bool {
+		return len(app.OpenedURLs) > 0 && strings.HasPrefix(app.OpenedURLs[len(app.OpenedURLs)-1], state.ProblemPage+"?body=")
+	})
 	app.Press("id:settings-whats-new")
 	app.WaitFor("id:changelog-dialog", 3*time.Second)
 	app.Press("id:changelog-close")

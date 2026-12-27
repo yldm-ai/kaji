@@ -6803,6 +6803,12 @@ menuCut:
   message: 剪切
 menuPaste:
   message: 粘贴
+menuHelp:
+  message: 帮助
+reportProblem:
+  message: 报告问题
+reportProblemOpen:
+  message: 打开 GitHub
 menuView:
   message: 视图
 menuToggleFullScreen:

@@ -6976,6 +6976,12 @@ menuCut:
   message: Cut
 menuPaste:
   message: Paste
+menuHelp:
+  message: Help
+reportProblem:
+  message: Report a problem
+reportProblemOpen:
+  message: Open GitHub
 menuView:
   message: View
 menuToggleFullScreen:
