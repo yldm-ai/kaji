@@ -41,6 +41,12 @@ func agentLoginCommand(id string) (login, status []string) {
 	return nil, nil
 }
 
+// signsIn reports whether the agent id has a sign-in command.
+func signsIn(id string) bool {
+	login, _ := agentLoginCommand(id)
+	return len(login) > 0
+}
+
 // localPath resolves the ~ of a folder on this computer.
 func localPath(dir string) string {
 	if rest, ok := strings.CutPrefix(dir, "~/"); ok {

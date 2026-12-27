@@ -120,6 +120,7 @@ func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
 
 func TestKajiFailedUpload(t *testing.T)            { chat.FailedUpload(t) }
 func TestKajiComposerPowerTools(t *testing.T)      { chat.ComposerPowerTools(t) }
+func TestKajiFailedTurn(t *testing.T)              { chat.FailedTurn(t) }
 func TestKajiQuickReplies(t *testing.T)            { chat.QuickReplies(t) }
 func TestKajiSendLater(t *testing.T)               { chat.SendLater(t) }
 func TestKajiLoops(t *testing.T)                   { chat.Loops(t) }

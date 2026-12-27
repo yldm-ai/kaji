@@ -49,6 +49,17 @@ func (m *Manager) passingFailure(la *liveSession, err error) bool {
 	return providers.IsPassingError(err.Error())
 }
 
+// failureCode names the kind of a failed turn that has a way out a client can offer, "" for any other. The wording of agents differs and changes, so it is read here once and not in each client.
+func (m *Manager) failureCode(la *liveSession, err error) string {
+	switch {
+	case m.passingFailure(la, err):
+		return protocol.ErrorCodeTurnServiceAway
+	case providers.IsSignInError(err):
+		return protocol.ErrorCodeTurnSignIn
+	}
+	return ""
+}
+
 // runProviderTurn runs a turn on prov and tries it again after passing failures. The result covers all tries.
 func (m *Manager) runProviderTurn(ctx context.Context, la *liveSession, prov providers.Provider, req providers.TurnRequest, sink *managerSink) (providers.TurnResult, error) {
 	retries := m.limitConfig().TurnRetries

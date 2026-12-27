@@ -1699,6 +1699,12 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	if turnErr != nil && !errors.Is(turnErr, context.Canceled) {
 		red := m.redactorFor(saved.WorkspaceID)
 		errItem := turnErrorItem(turnID, turnErr)
+		if errItem.ErrorCode == "" {
+			errItem.ErrorCode = m.failureCode(la, turnErr)
+		}
+		if errItem.ErrorCode == protocol.ErrorCodeTurnSignIn {
+			errItem.FromProvider = saved.Provider
+		}
 		errItem.Text = red.Redact(errItem.Text)
 		errRow, err := m.store.AppendTimelineRow(saved.ID, saved.Epoch, errItem)
 		if err == nil {

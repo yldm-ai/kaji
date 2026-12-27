@@ -102,3 +102,25 @@ func TestClaudeOneShotSaysWhyItFailed(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestSignInErrors(t *testing.T) {
+	for text, want := range map[string]bool{
+		"Failed to authenticate. API Error: 401 Unauthorized":    true,
+		"Invalid API key · Please run /login":                    true,
+		"API Error: 403 This account has no access to the model": false,
+		"unknown model kaji-9":                                   false,
+		"API Error: 529 Overloaded, sign in again later":         false,
+		"cannot read the authors of the commit":                  false,
+	} {
+		if got := IsSignInError(errors.New(text)); got != want {
+			t.Errorf("%q: %v", text, got)
+		}
+	}
+	if err := codexTurnError(map[string]any{"message": "stream closed", "codexErrorInfo": "unauthorized"}); !IsSignInError(err) || err.Error() != "stream closed" {
+		t.Errorf("Codex's own word for it is lost: %#v", err)
+	}
+	turn := &claudeTurn{ctx: context.Background(), failure: map[string]any{"error": "authentication_failed"}}
+	if err := failedResult(turn, map[string]any{"is_error": true, "result": "API Error: 403 Your organization has been disabled."}); !IsSignInError(err) {
+		t.Errorf("Claude Code's own word for it is lost: %#v", err)
+	}
+}

@@ -225,3 +225,37 @@ func TestRowsOfLastTry(t *testing.T) {
 		t.Errorf("rows without a retry = %+v", got)
 	}
 }
+
+func TestFailedTurnNamesItsKind(t *testing.T) {
+	for _, c := range []struct {
+		name, code string
+		err        error
+	}{
+		{"overloaded", protocol.ErrorCodeTurnServiceAway, errOverloaded},
+		{"no network", protocol.ErrorCodeTurnServiceAway, errors.New("API Error: Connection error.")},
+		{"wrong key", protocol.ErrorCodeTurnSignIn, errors.New("Invalid API key · Please run /login")},
+		{"named by the agent", protocol.ErrorCodeTurnSignIn, &providers.SignInError{Message: "API Error: 403 Your organization has been disabled."}},
+		{"no credit", "", errors.New("Credit balance is too low")},
+		{"a file about an author", "", errors.New("authors.txt: no space left on device")},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			mgr, _ := newRetryManager(t, 0, retryTry{err: c.err})
+			ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "limit-test"}, Prompt: "fix it"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var last protocol.TimelineItem
+			for deadline := time.Now().Add(10 * time.Second); last.Type != protocol.TimelineError && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+				if rows := activeRows(t, mgr, ag.ID); len(rows) > 0 {
+					last = rows[len(rows)-1].Item
+				}
+			}
+			if last.Type != protocol.TimelineError || last.ErrorCode != c.code || last.Text != c.err.Error() {
+				t.Fatalf("the turn ends with %s %q %q", last.Type, last.ErrorCode, last.Text)
+			}
+			if want := map[bool]string{true: "limit-test"}[c.code == protocol.ErrorCodeTurnSignIn]; last.FromProvider != want {
+				t.Fatalf("the error is about %q, want %q", last.FromProvider, want)
+			}
+		})
+	}
+}

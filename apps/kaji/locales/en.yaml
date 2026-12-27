@@ -443,6 +443,12 @@ sessionTurnRepeated:
 sessionTurnRepeatedCall:
   message: "{tool} ran {calls} times in a row with the same input and result"
   description: Names the tool call a stopped turn kept repeating.
+turnServiceAway:
+  message: "The model could not be reached."
+  description: Error of a turn that ended because the model service was out of reach, broken or overloaded. The agent's own message follows in small print.
+turnSignIn:
+  message: "{agent} is not signed in, or its key was refused."
+  description: Error of a turn the service refused for a missing or wrong sign-in. A button to sign in follows.
 turnRetrySeconds:
   message: "The model could not be reached. Trying again in {seconds} s ({attempt} of {limit})"
   description: Timeline notice of a turn that failed because the model service was overloaded or the connection dropped, and is tried again after a wait.

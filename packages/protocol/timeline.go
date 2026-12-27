@@ -131,9 +131,10 @@ type TimelineItem struct {
 	Retry    *TurnRetry `json:"retry,omitempty"`
 	Severity string     `json:"severity,omitempty"` // "info" | "warning" | "error"
 	// Handover details a TimelineModelBackup row.
-	Handover     *ModelHandover `json:"handover,omitempty"`
-	FromProvider string         `json:"fromProvider,omitempty"`
-	ToProvider   string         `json:"toProvider,omitempty"`
+	Handover *ModelHandover `json:"handover,omitempty"`
+	// FromProvider is the agent a switch or a TimelineModelBackup row leaves, or the one an ErrorCodeTurnSignIn row is about.
+	FromProvider string `json:"fromProvider,omitempty"`
+	ToProvider   string `json:"toProvider,omitempty"`
 	// Checkpoint & per-turn metrics. CheckpointRef is the working tree when the turn started; the same row gets EndCheckpointRef and TurnDiff once the turn ends, so the turn's start and end snapshots stay together on the row that opened it.
 	CheckpointRef    string        `json:"checkpointRef,omitempty"`
 	EndCheckpointRef string        `json:"endCheckpointRef,omitempty"`

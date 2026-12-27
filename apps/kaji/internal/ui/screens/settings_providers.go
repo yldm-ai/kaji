@@ -239,7 +239,10 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 						},
 					},
 					core.Show{
-						When: func() bool { p := entry(); return p != nil && p.AccountDir != "" },
+						When: func() bool {
+							p := entry()
+							return p != nil && (p.AccountDir != "" || p.BinaryPath != "" && signsIn(p.Provider))
+						},
 						Then: func(cx *core.Scope) core.Node {
 							return agentAccount(cx, app, *app.ProviderByID(providerID.GetUntracked()), busy, begin, report)
 						},

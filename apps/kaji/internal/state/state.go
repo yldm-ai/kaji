@@ -452,6 +452,8 @@ type AppState struct {
 	ImportSessionOpen         *core.Signal[bool]
 	// ImportSessionInto is the workspace the list of sessions was opened for from a page that stays, "" for the selected one. Choosing a session leads there, and closing the list clears it.
 	ImportSessionInto *core.Signal[string]
+	// ProviderDetails is the agent whose details Settings shows, "" for none.
+	ProviderDetails *core.Signal[string]
 	// ChatSearching is on while the host has not answered the current query.
 	ChatSearching *core.Signal[bool]
 	// UsageOpen shows the Usage dialog over the current destination.
@@ -808,6 +810,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ModelBrowserOpen:     core.NewSignal(cx, false),
 		ImportSessionOpen:    core.NewSignal(cx, false),
 		ImportSessionInto:    core.NewSignal(cx, ""),
+		ProviderDetails:      core.NewSignal(cx, ""),
 		UsageOpen:            core.NewSignal(cx, false),
 		AutomationsTab:       core.NewSignal(cx, AutomationsSchedules),
 		ProjectsTab:          core.NewSignal(cx, ProjectsTabList),

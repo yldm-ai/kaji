@@ -512,7 +512,7 @@ func (t *phoneThread) failure(cx *core.Scope, row func() protocol.TimelineRow) c
 	app := t.App
 	item := core.Untracked(cx, row).Item
 	reason := func() string {
-		text := workspace.TimelineErrorText(cx, item)
+		text := workspace.TimelineErrorText(cx, app, item)
 		if d := workspace.TimelineErrorDetail(cx, item); d != "" {
 			text += "\n" + d
 		}
@@ -526,8 +526,8 @@ func (t *phoneThread) failure(cx *core.Scope, row func() protocol.TimelineRow) c
 	return core.Show{When: latest, Then: func(cx *core.Scope) core.Node {
 		goOn := phone.Button{TestID: "thread-continue", Text: func() string { return locales.PhoneContinue(cx) }, Disabled: func() bool { return !phone.Online(app) || app.SelectedSessionMoved() }, OnPress: func() { app.SendRawPrompt(locales.PhoneContinue(cx)) }}
 		card := phone.FailedCard{TestID: "thread-failed", Reason: reason, Action: goOn}
-		if target := state.RepairSetting(reason(), ""); target != "" {
-			card.Action, card.Other = phone.Button{TestID: "chat-repair", Text: func() string { return locales.TaskRepair(cx) }, OnPress: func() { app.OpenSetting(target) }}, &goOn
+		if id, text, run := workspace.FailedTurnWayOut(cx, app, t.SessionID(), core.Untracked(cx, row)); run != nil {
+			card.Action, card.Other = phone.Button{TestID: id, Text: text, OnPress: run}, &goOn
 		}
 		return card
 	}, Else: func(cx *core.Scope) core.Node { return phoneNote(cx, lucide.CircleX, t.colors.Danger, reason) }}

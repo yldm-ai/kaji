@@ -1433,7 +1433,11 @@ func failedResult(turn *claudeTurn, ev map[string]any) error {
 	if turn.failure == nil && !(strings.Contains(msg, "API Error") && IsPassingError(msg)) {
 		return nil
 	}
-	return errors.New(cmp.Or(msg, assistantText(turn.failure), "Claude Code could not reach the model"))
+	msg = cmp.Or(msg, assistantText(turn.failure), "Claude Code could not reach the model")
+	if kind, _ := turn.failure["error"].(string); kind == "authentication_failed" {
+		return &SignInError{Message: msg}
+	}
+	return errors.New(msg)
 }
 
 // assistantText joins the text blocks of an assistant frame.

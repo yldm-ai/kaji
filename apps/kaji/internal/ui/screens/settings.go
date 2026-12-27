@@ -1150,7 +1150,8 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 	editingProv := core.NewSignal(cx, "")
 	binOverride := core.NewSignal(cx, "")
 	installLog := core.NewSignal(cx, "")
-	detailProv := core.NewSignal(cx, "")
+	detailProv := app.ProviderDetails
+	cx.Cleanup(func() { detailProv.Set("") })
 	compact := compactMemo(cx)
 	inventory := func() bool { return relayInventory.Use(cx) }
 	acpCatalogOpen := core.NewSignal(cx, false)

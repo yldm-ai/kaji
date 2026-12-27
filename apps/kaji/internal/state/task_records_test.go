@@ -99,6 +99,23 @@ func TestRepairReturnsWithoutRetargeting(t *testing.T) {
 	if RepairSetting("daemon incompatible", protocol.CreationStageWorkspace) != "daemon.status" || RepairSetting("error", "") != "" {
 		t.Fatal("unrelated settings")
 	}
+	for msg, want := range map[string]string{
+		"API Error: Connection error.":   "",
+		"no such file: authors.txt":      "",
+		"remodel the kitchen":            "",
+		"invalid x-api-key":              SettingsProviders,
+		"the login has expired":          SettingsProviders,
+		"ssh: handshake failed":          SettingsHosts,
+		"unknown model kaji-9":           SettingsModels,
+		"the worktree could not be made": SettingsWorktrees,
+	} {
+		if got := RepairSetting(msg, ""); got != want {
+			t.Errorf("%q leads to %q, want %q", msg, got, want)
+		}
+	}
+	if RepairSetting("the connection was refused", protocol.CreationStageWorkspace) != SettingsHosts {
+		t.Error("a task that did not reach its computer leads elsewhere")
+	}
 }
 
 func TestDesignVerificationUsesSourceRevision(t *testing.T) {

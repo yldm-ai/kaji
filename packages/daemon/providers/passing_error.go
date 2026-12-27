@@ -233,8 +233,13 @@ func matchesPassingErrorText(s string) bool {
 	return false
 }
 
-// matchesRefusedErrorText matches refusedErrorText in a single zero-alloc pass.
+// matchesRefusedErrorText matches the words of a refused account, sign-in or model.
 func matchesRefusedErrorText(s string) bool {
+	return matchesSignInErrorText(s) || matchesRefusedModelText(s)
+}
+
+// matchesSignInErrorText matches the words of a missing or refused sign-in in a single zero-alloc pass.
+func matchesSignInErrorText(s string) bool {
 	n := len(s)
 	for i := 0; i < n; i++ {
 		switch errLower(s[i]) {
@@ -253,8 +258,7 @@ func matchesRefusedErrorText(s string) bool {
 						return true
 					}
 				}
-			} else if hasFoldPrefixAt(s, i, "incorrect api key") ||
-				hasFoldPrefixAt(s, i, "issue with the selected model") {
+			} else if hasFoldPrefixAt(s, i, "incorrect api key") {
 				return true
 			}
 		case 'n':
@@ -262,7 +266,7 @@ func matchesRefusedErrorText(s string) bool {
 				return true
 			}
 		case 'p':
-			if hasFoldPrefixAt(s, i, "please run /login") || hasFoldPrefixAt(s, i, "permission_error") {
+			if hasFoldPrefixAt(s, i, "please run /login") {
 				return true
 			}
 		case 'l':
@@ -293,7 +297,29 @@ func matchesRefusedErrorText(s string) bool {
 				}
 			}
 		case 'u':
-			if hasFoldWordAt(s, i, "unauthorized") || hasFoldPrefixAt(s, i, "unknown model") {
+			if hasFoldWordAt(s, i, "unauthorized") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// matchesRefusedModelText matches the words of an account that may not do this and of a model that does not exist, in a single zero-alloc pass.
+func matchesRefusedModelText(s string) bool {
+	n := len(s)
+	for i := 0; i < n; i++ {
+		switch errLower(s[i]) {
+		case 'i':
+			if hasFoldPrefixAt(s, i, "issue with the selected model") {
+				return true
+			}
+		case 'p':
+			if hasFoldPrefixAt(s, i, "permission_error") {
+				return true
+			}
+		case 'u':
+			if hasFoldPrefixAt(s, i, "unknown model") {
 				return true
 			}
 		case 'm':

@@ -349,15 +349,12 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 	case protocol.TimelineError:
 		message := []core.Node{
 			core.Text{
-				ContentFunc: func() string { return TimelineErrorText(cx, itemFn().Item) },
+				ContentFunc: func() string { return TimelineErrorText(cx, app, itemFn().Item) },
 				Style:       core.Style{FontSize: 12.5},
 				StyleFunc:   func() core.Style { return core.Style{Color: theme.StatusDanger(cx.Dark())} },
 			},
 		}
 		// Error rows never change once appended, so the optional detail line is decided when the row is built.
-		if target := state.RepairSetting(TimelineErrorText(cx, itemFn().Item)+" "+TimelineErrorDetail(cx, itemFn().Item), ""); target != "" {
-			message = append(message, motion.Action{TestID: "chat-repair", TextFunc: func() string { return locales.TaskRepair(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonGhost, OnPress: func() { app.OpenSetting(target) }})
-		}
 		if TimelineErrorDetail(cx, itemFn().Item) != "" {
 			message = append(message, core.Text{
 				ContentFunc: func() string { return TimelineErrorDetail(cx, itemFn().Item) },
@@ -365,6 +362,7 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 				StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 			})
 		}
+		wayOut := failedTurnAction(app, sessionID, row)
 		return core.View{
 			Style: core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 			StyleFunc: func() core.Style {
@@ -373,9 +371,10 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 			Children: []core.Node{
 				theme.Icon(lucide.CircleAlert, 15, func() core.Color { return theme.StatusDanger(cx.Dark()) }),
 				core.View{
-					Style:    core.Style{Direction: core.Column, Gap: 2, FlexShrink: core.Shrink(1)},
+					Style:    core.Style{Direction: core.Column, Gap: 2, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 					Children: message,
 				},
+				wayOut,
 			},
 		}
 

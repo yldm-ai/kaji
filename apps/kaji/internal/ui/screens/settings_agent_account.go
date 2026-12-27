@@ -61,7 +61,7 @@ func agentAccountForm(cx *core.Scope, app *state.AppState, id string, busy *core
 	}
 }
 
-// agentAccount shows where the account of the provider p is and signs in to it.
+// agentAccount signs in to the provider p, and shows where the account is when p has one of its own.
 func agentAccount(cx *core.Scope, app *state.AppState, p protocol.ProviderSnapshotEntry, busy *core.Signal[string], begin func(string), failed func(string)) core.Node {
 	colors := ui.ColorsOf(cx)
 	refresh := func() {
@@ -73,13 +73,17 @@ func agentAccount(cx *core.Scope, app *state.AppState, p protocol.ProviderSnapsh
 			}
 		})
 	}
+	folder := core.Node(core.Group{})
+	if p.AccountDir != "" {
+		folder = motion.FormRow{
+			TitleFunc: func() string { return locales.AgentAccountFolder(cx) },
+			Control:   core.View{TestID: "agent-account-folder", Children: []core.Node{theme.Textf(func() string { return p.AccountDir }, 13, ui.Regular, colors.Muted)}},
+		}
+	}
 	return motion.FormSection{
 		TitleFunc: func() string { return locales.AgentAccount(cx) },
 		Children: []core.Node{
-			motion.FormRow{
-				TitleFunc: func() string { return locales.AgentAccountFolder(cx) },
-				Control:   core.View{TestID: "agent-account-folder", Children: []core.Node{theme.Textf(func() string { return p.AccountDir }, 13, ui.Regular, colors.Muted)}},
-			},
+			folder,
 			core.View{
 				Style: core.Style{Padding: core.All(12)},
 				Children: []core.Node{AgentLogin(cx, app, p, func(on bool) {
