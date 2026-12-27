@@ -2402,6 +2402,7 @@ const (
 	textMarkupArrow
 	textMarkupPen
 	textMarkupNote
+	textMarkupCover
 	textMarkupUndo
 	textMarkupRedo
 	textMarkupSave
@@ -6696,6 +6697,7 @@ var keyOfText = [numTexts]string{
 	"markupArrow",
 	"markupPen",
 	"markupNote",
+	"markupCover",
 	"markupUndo",
 	"markupRedo",
 	"markupSave",
@@ -10988,6 +10990,7 @@ Box
 Arrow
 Pen
 Numbered note
+Cover
 Undo
 Redo
 Add to message
@@ -15280,6 +15283,7 @@ CLI で作成
 矢印
 ペン
 番号付きメモ
+隠す
 元に戻す
 やり直す
 メッセージに追加
@@ -19572,6 +19576,7 @@ Kaji 没有麦克风或语音识别的权限。
 箭头
 画笔
 编号备注
+遮盖
 撤销
 重做
 加入消息
@@ -39441,6 +39446,13 @@ func MarkupNote(cx *core.Scope) string { return textFor(cx, textMarkupNote) }
 
 // MarkupNote is the package's MarkupNote in the language of msgs.
 func (msgs Messages) MarkupNote() string { return msgs.text(textMarkupNote) }
+
+// MarkupCover says "Cover"
+// in the language the app shows under cx.
+func MarkupCover(cx *core.Scope) string { return textFor(cx, textMarkupCover) }
+
+// MarkupCover is the package's MarkupCover in the language of msgs.
+func (msgs Messages) MarkupCover() string { return msgs.text(textMarkupCover) }
 
 // MarkupUndo says "Undo"
 // in the language the app shows under cx.
