@@ -261,7 +261,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 							if !app.ServerInfo.Get().Features.AgentWeb {
 								return form
 							}
-							return core.Group{Children: []core.Node{form, agentWebForm(cx, app, id)}}
+							return core.Group{form, agentWebForm(cx, app, id)}
 						}
 						return core.Group{}
 					}),
