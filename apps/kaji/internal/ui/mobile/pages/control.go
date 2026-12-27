@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/office"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -42,7 +44,7 @@ const (
 // NewPhoneStudio reads the active host's company for the lifetime of cx.
 func NewPhoneStudio(cx *core.Scope, app *state.AppState) *orderui.PhoneStudio {
 	s := &orderui.PhoneStudio{}
-	screens.StudioGame(cx, app, s.Views(cx, app), nil)
+	office.StudioGame(cx, app, s.Views(cx, app), nil)
 	return s
 }
 
@@ -447,6 +449,7 @@ func (c *controlPage) render(cx *core.Scope) core.Node {
 func (c *controlPage) header(cx *core.Scope) core.Node {
 	return phone.TabHeader(cx, c.app, func() string { return locales.TabControl(cx) },
 		phone.IconButton{TestID: "control-search", Icon: lucide.Search, Label: func() string { return locales.SidebarSearch(cx) }, Tint: c.colors.Text, OnPress: func() { c.search(!c.searching.GetUntracked()) }},
+		phone.IconButton{TestID: "control-sessions", Icon: lucide.ListTree, Label: func() string { return locales.PhSessionsAll(cx) }, Tint: c.colors.Text, OnPress: func() { navigation.Of(c.app.Shell).OpenPhoneDetail(navigation.PhoneSessions, "") }},
 		c.bell(cx))
 }
 

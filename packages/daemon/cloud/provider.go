@@ -123,6 +123,13 @@ var (
 		}
 		return m
 	}()
+	catalogIdxByID = func() map[string]int {
+		m := make(map[string]int, len(catalog))
+		for i, e := range catalog {
+			m[e.ID] = i
+		}
+		return m
+	}()
 	catalogIDs = func() string {
 		ids := make([]string, len(catalog))
 		for i, e := range catalog {

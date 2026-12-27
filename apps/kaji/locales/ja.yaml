@@ -432,6 +432,8 @@ turnRetrySeconds:
   message: "モデルに接続できませんでした。{seconds} 秒後に再試行します（{attempt}/{limit} 回目）"
 turnRetryMinutes:
   message: "モデルに接続できませんでした。{minutes} 分後に再試行します（{attempt}/{limit} 回目）"
+turnRetryOver:
+  message: "モデルに接続できませんでした（再試行 {attempt} / {limit}）"
 turnLimitTimeNotice:
   message: "ターンの時間上限：残り {left} 分（上限 {limit} 分）"
 turnLimitCostNotice:
@@ -1470,6 +1472,26 @@ questionSubmit:
   message: 回答を送信
 questionOtherPlaceholder:
   message: カスタム回答（任意）…
+questionDecline:
+  message: 回答しない
+questionLater:
+  message: あとで
+questionTakeUp:
+  message: 回答する
+askedApproved:
+  message: プランを承認しました
+askedRevised:
+  message: プランを差し戻しました
+askedDeclined:
+  message: 回答しませんでした
+askedUnanswered:
+  message: 回答する前にターンが終わりました
+askedSecret:
+  message: 回答済み（内容は保存しません）
+askedNone:
+  message: どの選択肢も選びませんでした
+phoneDeclined:
+  message: 回答しませんでした
 questionAttach:
   message: "ファイルを添付"
 questionRemoveAttachment:
@@ -1516,6 +1538,12 @@ rewindFilesNoCheckpoint:
   message: "ファイルは戻せません: このメッセージのチェックポイントがありません"
 rewindFilesInsideTurn:
   message: "ファイルは戻せません: 実行中のターンに送られたメッセージです"
+rewindFilesUnknown:
+  message: "ファイルがどうなるか確認できませんでした"
+rewindEarlier:
+  message: "前のメッセージ"
+rewindLater:
+  message: "次のメッセージ"
 rewindDoneConversation:
   message: "会話を巻き戻しました"
 rewindDoneFiles:
@@ -1814,6 +1842,8 @@ compactionHandoff:
   message: 会話履歴で新しいセッションを開始しました
 compactionSessionLost:
   message: エージェント側にこの会話の記録が残っていませんでした。
+compactionNeverReopens:
+  message: このエージェントは会話を再開できないため、メッセージごとにチャット履歴を渡します。
 compactUnsupportedTitle:
   message: このプロバイダーはネイティブの圧縮に対応していません
 compactUnsupportedMessage:
@@ -1846,6 +1876,10 @@ explorerAttachChat:
   message: チャットに添付
 explorerCopyPath:
   message: 相対パスをコピー
+explorerCopyFullPath:
+  message: 絶対パスをコピー
+explorerCollapseFolders:
+  message: すべてのフォルダを折りたたむ
 explorerRename:
   message: 名前を変更…
 explorerRevealFinder:
@@ -1868,6 +1902,12 @@ chatFilesAttached:
   message: "{count, plural, other {# 件のファイルを添付しました}}"
 chatDropFilesHint:
   message: 画像やソースファイルがアクティブなセッションに添付されます
+studioAppOffer:
+  message: "3D の世界は、独立したアプリ Kaji Studio になりました。"
+studioAppPage:
+  message: "ダウンロードページ"
+studioPageFailed:
+  message: "{address} を開けませんでした。"
 navStudio:
   message: "CEO スタジオ"
 studioEndShift:
@@ -2741,6 +2781,10 @@ sidebarManageLabels:
   message: "ラベルを管理…"
 sidebarNested:
   message: "子ワークスペースを入れ子にする"
+sidebarCollapseProjects:
+  message: "すべてのプロジェクトを折りたたむ"
+sidebarExpandProjects:
+  message: "すべてのプロジェクトを展開"
 sidebarProjectHint:
   message: "プロジェクト別に表示しますか？"
 sidebarStatusApproval:
@@ -2829,6 +2873,8 @@ mcpName:
   message: "名前"
 mcpTarget:
   message: "コマンドまたは URL"
+mcpTargetOrJSON:
+  message: "コマンド、URL、または mcpServers の JSON"
 mcpVariables:
   message: "環境変数（1 行に 1 つ）"
 mcpHeaders:
@@ -2847,6 +2893,8 @@ mcpSignOut:
   message: "サインアウト"
 mcpNeedsSignIn:
   message: "サインインが必要です"
+mcpSignInOver:
+  message: "サインインの有効期限が切れました"
 mcpSigningIn:
   message: "ブラウザーで開いたページでサインインしてください"
 mcpTesting:
@@ -5311,6 +5359,10 @@ composerSendAndNew:
   message: 送信して新しいセッションを開始
 composerSendSteer:
   message: 実行中のターンに指示
+composerSendNext:
+  message: "このターンの直後に実行"
+composerSteerWaits:
+  message: "このエージェントはターンの途中でメッセージを受け取れないため、直後に実行します"
 sessionSteered:
   message: "メッセージを送信しました"
 composerSteerQueued:
@@ -6051,6 +6103,12 @@ composerSessionLinkCopied:
 
 composerCopySessionLink:
   message: セッションのリンクをコピー
+
+sessionIdCopied:
+  message: セッションIDをコピーしました
+
+sessionIdCopy:
+  message: "セッションID {id} をコピー"
 
 composerSessionRefArchived:
   message: アーカイブ済み
@@ -8962,6 +9020,29 @@ phControlDate:
   message: "{month}/{day}"
 phControlDiscard:
   message: "このタスクを破棄しますか？"
+# Phone, the list of all sessions (phSessions*)
+phSessionsAll:
+  message: "すべてのセッション"
+phSessionsNeedsInput:
+  message: "要対応"
+phSessionsDone:
+  message: "完了"
+phSessionsWaiting:
+  message: "待機中"
+phSessionsWaitingReset:
+  message: "上限のリセット待ち"
+phSessionsAsks:
+  message: "回答待ち"
+phSessionsForYou:
+  message: "メッセージ待ち"
+phSessionsCopy:
+  message: "セッション ID {id} をコピー"
+phSessionsCopied:
+  message: "セッション ID をコピーしました"
+phSessionsMissing:
+  message: "{hosts} のセッションが不足している可能性があります"
+phSessionsAway:
+  message: "このコンピュータには現在接続できません"
 # Phone, a conversation and its pages (phThread*)
 phThreadMessage:
   message: "メッセージ"
@@ -9222,6 +9303,8 @@ phWorkFailedAt:
   message: "{work} が失敗"
 phWorkUnpushed:
   message: "未プッシュ"
+phWorkUnmerged:
+  message: "未マージ"
 phWorkUncommitted:
   message: "未コミット"
 phWorkModel:

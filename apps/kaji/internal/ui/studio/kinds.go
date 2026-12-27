@@ -12,9 +12,6 @@ import (
 	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	xdraw "golang.org/x/image/draw"
-	"golang.org/x/image/font"
-	"golang.org/x/image/font/basicfont"
-	"golang.org/x/image/math/fixed"
 	"golang.org/x/image/vector"
 )
 
@@ -175,14 +172,33 @@ const (
 	scrBlue   = 0x355c91
 )
 
+type sketchScratch struct {
+	raster    *vector.Rasterizer
+	uniform   image.Uniform
+	cachePano bool
+	panoW     int
+	panoH     int
+	panoImg   *image.RGBA
+}
+
+var discUnitPts = func() [20][2]float32 {
+	var pts [20][2]float32
+	for i := range pts {
+		a := 2 * math.Pi * float64(i) / float64(len(pts))
+		pts[i] = [2]float32{float32(math.Cos(a)), float32(math.Sin(a))}
+	}
+	return pts
+}()
+
 // sketch draws flat colour blocks, pixel labels and a company type's procedural skyline onto a canvas, the way displayFrame paints the game studio's screens. It never reads the game studio's character or key art.
 type sketch struct {
 	img     *image.RGBA
 	company string
+	scratch *sketchScratch
 }
 
 func newSketch(img *image.RGBA, company string) sketch {
-	return sketch{img: img, company: company}
+	return sketch{img: img, company: company, scratch: &sketchScratch{}}
 }
 
 func rgb(c int) color.RGBA {
@@ -194,10 +210,7 @@ func (s sketch) rect(x, y, w, h, c int) {
 }
 
 func (s sketch) label(x, y, scale, c int, str string) {
-	glyphs := image.NewRGBA(image.Rect(0, 0, 7*len(str), 14))
-	pen := font.Drawer{Dst: glyphs, Src: image.NewUniform(rgb(c)), Face: basicfont.Face7x13, Dot: fixed.P(0, 11)}
-	pen.DrawString(str)
-	xdraw.NearestNeighbor.Scale(s.img, image.Rect(x, y, x+scale*glyphs.Bounds().Dx(), y+14*scale), glyphs, glyphs.Bounds(), draw.Over, nil)
+	drawBasicLabel(s.img, x, y, scale, c, str)
 }
 
 // fit draws a label centred in a box width, at the largest scale up to most that fits.
@@ -227,30 +240,24 @@ func mix(a, b int) int {
 	return int(v & 0x7fffffff)
 }
 
-// backdrop fills a box with the company type's own skyline, drawn procedurally where the game studio crops its harbor key art: a graded sky, a low sun, two rows of towers with lit windows and their reflection on the water. The skyline is a panorama three box heights wide, panned across the spare width by pan in [0, 1] like a crop of a wide picture.
-func (s sketch) backdrop(x, y, w, h int, pan float64) {
-	if w <= 0 || h <= 0 {
-		return
+// renderBackdropClipped paints the company skyline for viewport [0, w) x [0, h) starting at horizontal panorama
+// offset off directly onto dst at origin (ox, oy), clipped to clip.
+func (s sketch) renderBackdropClipped(dst *image.RGBA, clip image.Rectangle, ox, oy, w, h, wide, off int, look skyline) {
+	rect := func(rx, ry, rw, rh, c int) {
+		fillRGBARectClipped(dst, clip, ox+rx, oy+ry, rw, rh, c)
 	}
-	look, ok := skylines[s.company]
-	if !ok {
-		look = skylines[protocol.StudioKindSoftware]
-	}
-	box := sketch{img: image.NewRGBA(image.Rect(0, 0, w, h)), company: s.company}
-	wide := max(w, 3*h)
-	off := int(float64(wide-w) * max(0, min(1, pan)))
 	horizon := h * 64 / 100
 	const bands = 24
+	a, b := rgb(look.top), rgb(look.horizon)
 	for k := range bands {
-		a, b := rgb(look.top), rgb(look.horizon)
 		t := func(p, q uint8) int { return int(p) + (int(q)-int(p))*k/(bands-1) }
-		box.rect(0, horizon*k/bands, w, horizon/bands+2, t(a.R, b.R)<<16|t(a.G, b.G)<<8|t(a.B, b.B))
+		rect(0, horizon*k/bands, w, horizon/bands+2, t(a.R, b.R)<<16|t(a.G, b.G)<<8|t(a.B, b.B))
 	}
-	box.disc(float32(wide*7/10-off), float32(horizon-h*20/100), float32(h)*.09, look.sun)
+	s.discOn(dst, clip, float32(ox+wide*7/10-off), float32(oy+horizon-h*20/100), float32(h)*.09, look.sun)
 	far := max(4, h/9)
 	for i := range wide/far + 1 {
 		tall := h * (10 + mix(i, 1)%20) / 100
-		box.rect(i*far-off, horizon-tall, far*9/10, tall, look.far)
+		rect(i*far-off, horizon-tall, far*9/10, tall, look.far)
 	}
 	near := max(6, h/6)
 	cell := max(2, h/48)
@@ -260,57 +267,113 @@ func (s sketch) backdrop(x, y, w, h int, pan float64) {
 			continue
 		}
 		bw := near * 8 / 10
-		box.rect(bx, horizon-tall, bw, tall, look.near)
+		rect(bx, horizon-tall, bw, tall, look.near)
 		for r := 1; r*cell*2 < tall-cell; r++ {
 			for c := 1; c*cell*2 < bw-cell; c++ {
 				if mix(i*31+r, c)%3 == 0 {
-					box.rect(bx+c*cell*2-cell, horizon-tall+r*cell*2-cell, cell, cell, look.window)
+					rect(bx+c*cell*2-cell, horizon-tall+r*cell*2-cell, cell, cell, look.window)
 				}
 			}
 		}
 	}
-	box.rect(0, horizon, w, h-horizon, look.water)
+	rect(0, horizon, w, h-horizon, look.water)
 	gap := max(3, h/30)
 	for k := 1; horizon+k*gap < h; k++ {
 		for j := off / (2 * near); j*2*near < off+w; j++ {
 			if mix(k, j)%2 == 0 {
-				box.rect(j*2*near+mix(j, k)%near-off, horizon+k*gap, near/2, max(1, gap/3), look.window)
+				rect(j*2*near+mix(j, k)%near-off, horizon+k*gap, near/2, max(1, gap/3), look.window)
 			}
 		}
 		sun := wide*7/10 - off
 		half := h * 9 / 100 * (h - horizon - k*gap) / max(1, h-horizon)
-		box.rect(sun-half, horizon+k*gap, 2*half, max(1, gap/3), look.sun)
+		rect(sun-half, horizon+k*gap, 2*half, max(1, gap/3), look.sun)
 	}
-	draw.Draw(s.img, image.Rect(x, y, x+w, y+h), box.img, image.Point{}, draw.Src)
 }
 
-func (s sketch) poly(c int, pts ...[2]float32) {
+// backdrop fills a box with the company type's own skyline, drawn procedurally where the game studio crops its harbor key art: a graded sky, a low sun, two rows of towers with lit windows and their reflection on the water. The skyline is a panorama three box heights wide, panned across the spare width by pan in [0, 1] like a crop of a wide picture.
+func (s sketch) backdrop(x, y, w, h int, pan float64) {
+	if w <= 0 || h <= 0 {
+		return
+	}
+	clip := image.Rect(x, y, x+w, y+h).Intersect(s.img.Bounds())
+	if clip.Empty() {
+		return
+	}
+	look, ok := skylines[s.company]
+	if !ok {
+		look = skylines[protocol.StudioKindSoftware]
+	}
+	wide := max(w, 3*h)
+	off := int(float64(wide-w) * max(0, min(1, pan)))
+	if s.scratch != nil && s.scratch.cachePano && x == 0 && y == 0 && w == s.img.Bounds().Dx() {
+		if s.scratch.panoImg == nil || s.scratch.panoW != wide || s.scratch.panoH != h {
+			pano := image.NewRGBA(image.Rect(0, 0, wide, h))
+			s.renderBackdropClipped(pano, pano.Bounds(), 0, 0, wide, h, wide, 0, look)
+			s.scratch.panoImg = pano
+			s.scratch.panoW = wide
+			s.scratch.panoH = h
+		}
+		pano := s.scratch.panoImg
+		rowBytes := clip.Dx() * 4
+		dMinX, dMinY := s.img.Rect.Min.X, s.img.Rect.Min.Y
+		for yy := clip.Min.Y; yy < clip.Max.Y; yy++ {
+			dOff := (yy-dMinY)*s.img.Stride + (clip.Min.X-dMinX)*4
+			sOff := yy*pano.Stride + (off+clip.Min.X)*4
+			copy(s.img.Pix[dOff:dOff+rowBytes], pano.Pix[sOff:sOff+rowBytes])
+		}
+		return
+	}
+	s.renderBackdropClipped(s.img, clip, x, y, w, h, wide, off, look)
+}
+
+func (s sketch) polyOn(dst *image.RGBA, clip image.Rectangle, c int, pts ...[2]float32) {
 	// The rasterizer covers only the shape's bounds: a movie sheet is thousands of pixels wide, and rasterizing all of it for every small disc made a non-game office take about twice as long to build.
 	minX, minY, maxX, maxY := pts[0][0], pts[0][1], pts[0][0], pts[0][1]
 	for _, p := range pts[1:] {
 		minX, minY, maxX, maxY = min(minX, p[0]), min(minY, p[1]), max(maxX, p[0]), max(maxY, p[1])
 	}
-	b := image.Rect(int(math.Floor(float64(minX))), int(math.Floor(float64(minY))), int(math.Ceil(float64(maxX))), int(math.Ceil(float64(maxY)))).Intersect(s.img.Bounds())
+	b := image.Rect(int(math.Floor(float64(minX))), int(math.Floor(float64(minY))), int(math.Ceil(float64(maxX))), int(math.Ceil(float64(maxY)))).Intersect(clip)
 	if b.Empty() {
 		return
 	}
 	ox, oy := float32(b.Min.X), float32(b.Min.Y)
-	r := vector.NewRasterizer(b.Dx(), b.Dy())
+	var r *vector.Rasterizer
+	var src *image.Uniform
+	if s.scratch != nil {
+		if s.scratch.raster == nil {
+			s.scratch.raster = vector.NewRasterizer(b.Dx(), b.Dy())
+		} else {
+			s.scratch.raster.Reset(b.Dx(), b.Dy())
+		}
+		r = s.scratch.raster
+		s.scratch.uniform.C = rgb(c)
+		src = &s.scratch.uniform
+	} else {
+		r = vector.NewRasterizer(b.Dx(), b.Dy())
+		src = image.NewUniform(rgb(c))
+	}
 	r.MoveTo(pts[0][0]-ox, pts[0][1]-oy)
 	for _, p := range pts[1:] {
 		r.LineTo(p[0]-ox, p[1]-oy)
 	}
 	r.ClosePath()
-	r.Draw(s.img, b, image.NewUniform(rgb(c)), image.Point{})
+	r.Draw(dst, b, src, image.Point{})
+}
+
+func (s sketch) poly(c int, pts ...[2]float32) {
+	s.polyOn(s.img, s.img.Bounds(), c, pts...)
+}
+
+func (s sketch) discOn(dst *image.RGBA, clip image.Rectangle, cx, cy, r float32, c int) {
+	var pts [20][2]float32
+	for i, u := range discUnitPts {
+		pts[i] = [2]float32{cx + r*u[0], cy + r*u[1]}
+	}
+	s.polyOn(dst, clip, c, pts[:]...)
 }
 
 func (s sketch) disc(cx, cy, r float32, c int) {
-	var pts [20][2]float32
-	for i := range pts {
-		a := 2 * math.Pi * float64(i) / float64(len(pts))
-		pts[i] = [2]float32{cx + r*float32(math.Cos(a)), cy + r*float32(math.Sin(a))}
-	}
-	s.poly(c, pts[:]...)
+	s.discOn(s.img, s.img.Bounds(), cx, cy, r, c)
 }
 
 // lines draws n placeholder text lines of varying length.
@@ -828,6 +891,7 @@ func companyFilm(company, kind string) image.Image {
 	sheet := image.NewRGBA(image.Rect(0, 0, w*movieColumns, h*(movieFrames/movieColumns)))
 	canvas := image.NewRGBA(crop.Union(image.Rect(0, 0, 768, 432)))
 	s := newSketch(canvas, company)
+	s.scratch.cachePano = true
 	for i := range movieFrames {
 		companyFrame(company, kind, s, i)
 		x, y := i%movieColumns*w, i/movieColumns*h

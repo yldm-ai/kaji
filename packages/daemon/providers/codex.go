@@ -285,6 +285,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 					field := protocol.SessionQuestionItem{
 						Header:   firstString(qm, "header"),
 						Question: firstString(qm, "question"),
+						Secret:   boolField(qm, "isSecret"),
 					}
 					if field.Header == "" {
 						field.Header = qid
@@ -306,7 +307,12 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				reply(map[string]any{"answers": map[string]any{}})
 				return
 			}
+			qReq.Questions = answeredApart(qReq.Questions)
 			ans, err := req.AskQuestion(ctx, qReq)
+			if err == nil && ans.Declined() && len(qIDs) > 0 {
+				reply(map[string]any{"answers": map[string]any{qIDs[0]: map[string]any{"answers": []string{declinedAnswer(ans)}}}})
+				return
+			}
 			if err != nil || !ans.Approved {
 				reply(map[string]any{"answers": map[string]any{}})
 				return
@@ -521,6 +527,10 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				if len(todos) > 0 {
 					sink.OnTodos(todos)
 				}
+			}
+		case "mcpServer/startupStatus/updated":
+			if firstString(params, "status") == "failed" {
+				reportMcpFailure(sink, req, firstString(params, "name"), firstString(params, "error"))
 			}
 		case "account/rateLimits/updated":
 			if obs, ok := readCodexRateLimitUsage(params["rateLimits"]); ok {

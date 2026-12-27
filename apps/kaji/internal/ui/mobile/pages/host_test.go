@@ -262,6 +262,10 @@ func TestLeadsPageChangesTheirOwnSession(t *testing.T) {
 	if row, ok := r.s.Control.Row("mission:m1"); !ok || row.Session.ID != "session-mia" || row.Staff.ID != "ken" {
 		t.Fatalf("Ken's row should have the session whose turn it is, got %q", row.Session.ID)
 	}
+	r.Press("id:contact-session-id")
+	if r.Clipboard != "session-ken" {
+		t.Errorf("the page copied the ID %q, want Ken's own session", r.Clipboard)
+	}
 	r.Press("id:contact-permissions")
 	r.Advance(time.Second)
 	r.Press("id:contact-mode-1")

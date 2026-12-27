@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -37,6 +38,33 @@ type SharedMcpServer struct {
 	UpdatedAt time.Time       `json:"updatedAt,omitzero"`
 	// SignedIn means the daemon keeps a sign-in to it. Only the daemon sets it.
 	SignedIn bool `json:"signedIn,omitempty"`
+	// Problem is why sessions get no tools from it, as far as the daemon knows without reaching it: a secret that does not exist or a sign-in that ended, which SignInOver says. Only the daemon sets them.
+	Problem    string `json:"problem,omitempty"`
+	SignInOver bool   `json:"signInOver,omitempty"`
+}
+
+// ParseMcpServers reads the servers of the usual JSON file of an agent, {"mcpServers": {"name": {"command": ...}}}. ok is false when data is not of that form.
+func ParseMcpServers(data []byte) (servers map[string]McpServerConfig, ok bool, err error) {
+	var file struct {
+		McpServers *map[string]McpServerConfig `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		return nil, false, err
+	}
+	if file.McpServers == nil {
+		return nil, false, errors.New(`it has no "mcpServers" object`)
+	}
+	servers = make(map[string]McpServerConfig, len(*file.McpServers))
+	for name, c := range *file.McpServers {
+		switch c.Type {
+		case "streamable-http", "streamableHttp":
+			c.Type = "http"
+		}
+		if servers[name], err = NormalizeMcpServer(c); err != nil {
+			return nil, true, fmt.Errorf("server %q: %w", name, err)
+		}
+	}
+	return servers, true, nil
 }
 
 // ValidMcpServerName reports whether every agent takes name for an MCP server. "kaji" is the daemon's own.

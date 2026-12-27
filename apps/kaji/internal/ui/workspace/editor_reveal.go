@@ -19,7 +19,7 @@ func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, st
 	laidOut, placed := false, false
 	// The text of the next file can reach this editor before the next editor takes its place.
 	shows := func() bool { return core.Untracked(cx, app.EditorFile) == file }
-	quote := newEditorQuote(cx, app, ref)
+	quote, drawBar := newEditorQuote(cx, app, ref), QuoteBar.Use(cx)
 	reveal := func() {
 		r := app.EditorReveal.GetUntracked()
 		if !laidOut || !shows() {
@@ -77,7 +77,7 @@ func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, st
 		},
 		OnSelectionChange: func(sels []editor.Selection) {
 			keep()
-			if edits {
+			if edits || drawBar != nil {
 				quote.selectionChanged(sels)
 			}
 		},
@@ -91,10 +91,13 @@ func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, st
 	if find != nil {
 		source.Search, source.OnSearchChange = find.search, find.found
 	}
-	if !edits {
+	if !edits && drawBar == nil {
 		return source
 	}
 	source.Style = core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
+	if !edits {
+		return core.View{Style: style, Children: []core.Node{source, drawBar(quote.selected.Get, quote.take)}}
+	}
 	return core.View{Style: style.Merge(core.Style{Position: core.Relative, Overflow: core.Hidden}), Children: []core.Node{source, quote.button(cx)}}
 }
 
