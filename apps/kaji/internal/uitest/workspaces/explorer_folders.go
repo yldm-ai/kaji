@@ -69,7 +69,7 @@ func ExplorerFolders(t *testing.T) {
 	app.Press("id:explorer-file-src")
 	app.WaitFor("id:explorer-file-colors.css", 5*time.Second)
 	app.Press("id:explorer-file-colors.css")
-	app.WaitUntil(5*time.Second, func() bool {
+	fixture.WaitState(t, app, 5*time.Second, func() bool {
 		return st.OpenFilePath.GetUntracked() == colors && strings.Contains(st.OpenFileContent.GetUntracked(), "--brand")
 	})
 	app.Settle()

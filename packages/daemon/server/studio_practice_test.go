@@ -69,6 +69,11 @@ func TestPracticeOpening(t *testing.T) {
 				t.Fatal("non-practice bot")
 			}
 		}
+		for _, u := range d.usage.Snapshot(t.Context(), true) {
+			if u.Provider != "demo" {
+				t.Fatalf("the rehearsal reads the usage of %s", u.Provider)
+			}
+		}
 		staff, err := d.bots.StudioStaff()
 		if err != nil || len(staff) != 2*len(protocol.StudioCycle) {
 			t.Fatalf("staff: %d %v", len(staff), err)
