@@ -1,6 +1,7 @@
 package review
 
 import (
+	"net/url"
 	"path"
 	"strconv"
 	"strings"
@@ -121,8 +122,8 @@ func StepDetail(s chatview.Step) (text string, mono bool) {
 	return "", false
 }
 
-// StepRow is a step with what it was done with. Unless whole is set it does not open the rest, which only the steps of a conversation of its own have a page for.
-func StepRow(cx *core.Scope, app *state.AppState, step func() chatview.Step, whole bool) core.Node {
+// StepRow is a step with what it was done with, which opens the rest of it. subagent is the provider sub-agent whose timeline the step is in, "" for the timeline of a session.
+func StepRow(cx *core.Scope, app *state.AppState, step func() chatview.Step, subagent string) core.Node {
 	colors := phone.ColorsOf(cx)
 	detail := func() protocol.ToolCallDetail {
 		if d := step().Row().Item.Detail; d != nil {
@@ -171,8 +172,8 @@ func StepRow(cx *core.Scope, app *state.AppState, step func() chatview.Step, who
 			return phone.Label(func() string { text, _ := StepDetail(step()); return text }, style, colors.Faint, 1)
 		}},
 	}
-	open := func() { openStep(app, core.Untracked(cx, step)) }
-	opens := func() bool { return whole && stepOpens(step()) }
+	open := func() { openStep(app, core.Untracked(cx, step), subagent) }
+	opens := func() bool { return stepOpens(app, step()) }
 	row := core.Style{Direction: core.Row, Gap: 14, Padding: core.Edges{Left: phone.Inset, Right: phone.Inset, Top: 11, Bottom: 11}, MinHeight: core.Pt(phone.Target)}
 	head := []core.Node{
 		core.View{Style: core.Style{Width: core.Pt(20), Height: core.Pt(22), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, Children: []core.Node{icon}},
@@ -197,7 +198,7 @@ func StepRow(cx *core.Scope, app *state.AppState, step func() chatview.Step, who
 					return TailLines(output(), failedLines)
 				}, phone.TypeMono.Merge(core.Style{LineHeight: 20}), colors.Muted, 0),
 			}},
-			core.Show{When: func() bool { return whole && lineCount() > failedLines }, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: func() bool { return lineCount() > failedLines }, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{AlignItems: core.AlignStart, Margin: core.Edges{Left: -8}}, Children: []core.Node{
 					phone.TextAction(cx, "thread-step-full", func() string { return locales.PhThreadOutputLines(cx, lineCount()) }, open),
 				}}
@@ -232,8 +233,8 @@ func todoLine(cx *core.Scope, it func() protocol.TodoItem) core.Node {
 	}}
 }
 
-// stepOpens reports whether a step has more to show than its row.
-func stepOpens(s chatview.Step) bool {
+// stepOpens reports whether a step has more to show than its row (tracked).
+func stepOpens(app *state.AppState, s chatview.Step) bool {
 	r := s.Row()
 	switch {
 	case len(s.Rows) > 1:
@@ -245,11 +246,11 @@ func stepOpens(s chatview.Step) bool {
 	case r.Item.Detail.Type == protocol.ToolDetailRead:
 		return r.Item.Detail.FilePath != ""
 	}
-	return reviewdata.ToolOutput(r.Item.Detail) != ""
+	return reviewdata.ToolOutput(r.Item.Detail) != "" || reviewdata.ProviderSubagentFor(app, r) != ""
 }
 
 // openStep shows the whole of a step: the file it read, the sub-agent it started, or a page with its output.
-func openStep(app *state.AppState, s chatview.Step) {
+func openStep(app *state.AppState, s chatview.Step, subagent string) {
 	r := s.Row()
 	switch d := r.Item.Detail; {
 	case len(s.Rows) == 1 && d != nil && d.Type == protocol.ToolDetailRead:
@@ -263,7 +264,11 @@ func openStep(app *state.AppState, s chatview.Step) {
 	for i, r := range s.Rows {
 		seqs[i] = strconv.FormatInt(r.Sequence, 10)
 	}
-	navigation.Of(app.Shell).OpenPhoneDetail(navigation.PhoneThreadDetail, "output:"+r.SessionID+":"+strings.Join(seqs, ","))
+	timeline := r.SessionID
+	if subagent != "" {
+		timeline += "?" + url.QueryEscape(subagent)
+	}
+	navigation.Of(app.Shell).OpenPhoneDetail(navigation.PhoneThreadDetail, "output:"+timeline+":"+strings.Join(seqs, ","))
 }
 
 // TailLines returns at most the last n newline-separated lines of s without allocating.
