@@ -74,6 +74,17 @@ func ExplorerFolders(t *testing.T) {
 	})
 	app.Settle()
 	app.Screenshot("explorer-folders/after")
+	for name, want := range map[string]string{"colors.css": filepath.Join(lib, "src", "colors.css"), "main.go": filepath.Join(root, "main.go")} {
+		app.Press("id:explorer-menu-" + name)
+		app.WaitFor("id:explorer-copy-full-path-"+name, 3*time.Second)
+		app.Press("id:explorer-copy-full-path-" + name)
+		if got := app.Clipboard; got != want {
+			t.Fatalf("%s was copied as %q, want %q", name, got, want)
+		}
+	}
+	app.Press("id:btn-explorer-collapse")
+	app.WaitForGone("id:explorer-file-src", 3*time.Second)
+	app.WaitFor("id:explorer-file-design-system", 3*time.Second)
 	app.Type("id:explorer-filter-input", "type")
 	app.WaitFor("id:explorer-result-type.css", 5*time.Second)
 	app.Clear("id:explorer-filter-input")

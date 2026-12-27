@@ -106,6 +106,16 @@ func listOptionsMenu(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 						toggle("sidebar-show-archived", func() string { return locales.SidebarArchived(cx) }, app.ShowArchived.Get, func() { app.ShowArchived.Update(func(v bool) bool { return !v }) }),
 						toggle("sidebar-active-first", func() string { return locales.SidebarActiveFirst(cx) }, app.SidebarActiveFirst.Get, func() { app.SidebarActiveFirst.Update(func(v bool) bool { return !v }) }),
 						toggle("sidebar-nested", func() string { return locales.SidebarNested(cx) }, sh.SidebarNested.Get, persisted(sh.SidebarNested)),
+						motion.MenuItem{
+							TestID: "sidebar-fold-projects",
+							TextFunc: func() string {
+								if sh.ProjectsFolded() {
+									return locales.SidebarExpandProjects(cx)
+								}
+								return locales.SidebarCollapseProjects(cx)
+							},
+							OnSelect: func() { sh.FoldProjects(!core.Untracked(cx, sh.ProjectsFolded)) },
+						},
 					}
 				},
 			},

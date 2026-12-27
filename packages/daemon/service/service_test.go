@@ -102,6 +102,15 @@ func TestRenderUnitEdgeCases(t *testing.T) {
 	}
 }
 
+func TestRenderReceiverUnit(t *testing.T) {
+	got := RenderReceiverUnit([]string{"/usr/bin/kaji", "control", "receive", "--file", "/home/dev/my events/100%.jsonl"})
+	for _, line := range []string{`ExecStart=/usr/bin/kaji control receive --file "/home/dev/my events/100%%.jsonl"`, "Restart=always", "StartLimitIntervalSec=0", "WantedBy=default.target"} {
+		if !containsLine(got, line) {
+			t.Errorf("no line %q in\n%s", line, got)
+		}
+	}
+}
+
 func containsLine(doc, line string) bool {
 	for start := 0; start < len(doc); {
 		end := start

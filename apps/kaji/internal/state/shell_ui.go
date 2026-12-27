@@ -382,6 +382,40 @@ func (sh *ShellUIState) ToggleSection(key string) {
 	})
 }
 
+// ProjectsFolded reports whether the sidebar shows only the names of all its projects (tracked).
+func (sh *ShellUIState) ProjectsFolded() bool {
+	found := false
+	for _, sec := range sh.SidebarSections() {
+		if sec.Kind != "project" {
+			continue
+		}
+		if !sh.SectionCollapsed(sec.Key) {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
+// FoldProjects folds all projects of the sidebar to their names or opens them again, and remembers it across launches.
+func (sh *ShellUIState) FoldProjects(fold bool) {
+	var keys []string
+	sh.app.Scope.Untrack(func() {
+		for _, sec := range sh.SidebarSections() {
+			if sec.Kind == "project" {
+				keys = append(keys, sec.Key)
+			}
+		}
+	})
+	_ = sh.CollapsedSections.Update(func(list []string) []string {
+		next := slices.DeleteFunc(slices.Clone(list), func(k string) bool { return slices.Contains(keys, k) })
+		if fold {
+			next = append(next, keys...)
+		}
+		return next
+	})
+}
+
 // WorkspaceStatusBucket names the status group of a workspace (Paseo sidebar-status-list): "attention", "running", "idle" or "inactive".
 func (sh *ShellUIState) WorkspaceStatusBucket(wsID string, sessions []protocol.SessionSnapshot) string {
 	bucket := "inactive"

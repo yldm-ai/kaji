@@ -19,6 +19,16 @@ func TestReportProgressTool(t *testing.T) {
 	if got := cs.InitializeResult().Instructions; !strings.Contains(got, reportProgressTool) {
 		t.Errorf("the instructions do not ask for reports: %q", got)
 	}
+	if got := cs.InitializeResult().Instructions; strings.Contains(got, protocol.DispatchedWorkPolicy) {
+		t.Errorf("the session of a person is told to open pull requests: %q", got)
+	}
+	worker, err := am.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo", Labels: map[string]string{protocol.LabelTaskKey: "X-1"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := connect(t, srv, worker.ID).InitializeResult().Instructions; !strings.Contains(got, reportProgressTool) || !strings.Contains(got, protocol.DispatchedWorkPolicy) {
+		t.Errorf("a session that was given its work does not hear of the policy: %q", got)
+	}
 	var got protocol.SessionProgress
 	call(t, cs, reportProgressTool, map[string]any{"phase": "blocked", "step": 2, "steps": 4, "needs": []map[string]any{{"kind": "credentials", "text": "a staging key"}}}, &got)
 	if got.Phase != protocol.PhaseBlocked || got.Steps != 4 || len(got.Needs) != 1 {
