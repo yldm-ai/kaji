@@ -249,6 +249,49 @@ func TestReportsAfterAReconnect(t *testing.T) {
 	})
 }
 
+// TestRaiseTakesOnlyValidNumbers types limits that the host would not take for a mission that ran out of its budget.
+func TestRaiseTakesOnlyValidNumbers(t *testing.T) {
+	item := swarmMission("m1", 0)
+	item.Studio.Phase, item.Status = "stopped", protocol.BotItemNeedsYou
+	item.Studio.BudgetUSD, item.Studio.PriorUSD = 5, 5
+	o := startOffice(t, item, func(h *fakehost.Host) { h.Always(protocol.MsgStudioControlReq, item) })
+	o.openDesk()
+	o.Type("id:studio-raise", "12.5")
+	o.Type("id:studio-raise-turns", "4o")
+	if o.Enabled("id:studio-fund") {
+		o.Press("id:studio-fund")
+		o.WaitUntil(5*time.Second, func() bool { return len(o.controls(t)) > 0 })
+		t.Fatalf("with the turns 4o the host was sent %+v", o.controls(t))
+	}
+	o.Clear("id:studio-raise-turns")
+	o.Type("id:studio-raise-turns", "40")
+	o.Press("id:studio-fund")
+	o.WaitUntil(5*time.Second, func() bool { return len(o.controls(t)) > 0 })
+	if got := o.controls(t)[0]; got.BudgetUSD != 12.5 || got.MaxTurns != 40 {
+		t.Fatalf("sent %+v", got)
+	}
+}
+
+// TestTodayEndsAtMidnight leaves the office open over midnight without news from the host.
+func TestTodayEndsAtMidnight(t *testing.T) {
+	y, m, d := time.Now().Date()
+	noon := time.Date(y, m, d, 12, 0, 0, 0, time.Local)
+	item := deskMission("m1", 0, protocol.BotItemClosed, protocol.StudioMission{Phase: "review"})
+	item.UpdatedAt = noon
+	o := startOffice(t, item, nil)
+	o.Clock.SetWallTime(noon)
+	o.FastForward(time.Minute)
+	o.Press("id:studio-company")
+	accepted := func() string { return o.Find("id:studio-today").Props.Label }
+	if got := accepted(); !strings.HasSuffix(got, " 1") {
+		t.Fatalf("on the day of the work the office shows %q", got)
+	}
+	o.FastForward(13 * time.Hour)
+	if got := accepted(); !strings.HasSuffix(got, " 0") {
+		t.Fatalf("on the next day the office shows %q", got)
+	}
+}
+
 // An order that was written and not sent is there again in its department after the app was closed, and gone once it was sent.
 func TestOfficeKeepsAnUnsentOrder(t *testing.T) {
 	const brief = "Plan the summer sale"
