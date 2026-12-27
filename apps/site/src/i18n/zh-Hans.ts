@@ -273,8 +273,6 @@ export const zhHans: Messages = {
     latest: "最新版本：{version}",
     released: "发布于 {date}",
     unavailable: "无法获取最新版本信息，请到 GitHub 下载。",
-    notYet: "尚未提供。",
-    allFiles: "GitHub 上的全部文件",
     forYou: "适合这台电脑",
     macos: { name: "macOS", requires: "Apple 芯片，macOS 13 或更高版本" },
     linux: {

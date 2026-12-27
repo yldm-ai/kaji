@@ -43,30 +43,11 @@ func TestStandaloneConsole(t *testing.T) {
 	}
 }
 
-// On Linux the button says that there is no Kaji Studio yet, and offers no page.
-func TestStudioMissingOnLinux(t *testing.T) {
-	view := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return Root{App: state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})}
-	}, nsgotest.Size(1280, 800), nsgotest.Environment(core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop}))
-	view.OpenURL = func(string) bool { return false }
-	view.Settle()
-	view.Press("id:nav-studio")
-	view.WaitFor("id:studio-app-dialog >> text:/Linux/", 5*time.Second)
-	if view.Exists("id:studio-app-page") {
-		t.Fatal("the dialog offers a page without a file for this system")
-	}
-	view.Press("id:studio-app-close")
-	view.WaitForGone("id:studio-app-dialog", 5*time.Second)
-	if want := []string{state.StudioURL}; !slices.Equal(view.OpenedURLs, want) {
-		t.Fatalf("opened %v, want %v", view.OpenedURLs, want)
-	}
-}
-
 func TestStudioMissing(t *testing.T) {
 	var installed atomic.Bool
 	view := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return Root{App: state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})}
-	}, nsgotest.Size(1280, 800), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	}, nsgotest.Size(1280, 800), nsgotest.Idiom(core.IdiomDesktop))
 	view.OpenURL = func(url string) bool { return url != state.StudioURL || installed.Load() }
 	view.Settle()
 	view.Press("id:nav-studio")

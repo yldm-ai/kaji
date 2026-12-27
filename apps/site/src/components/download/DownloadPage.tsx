@@ -50,22 +50,13 @@ function formatReleaseDate(iso: string, language: string): string {
   return formatter.format(new Date(iso));
 }
 
-/** The files of a product for one platform, or that there are none yet. */
+/** The files of a product for one platform. */
 function Files({ product, platform }: { product: Product; platform: Platform }) {
   const { t, locale } = useSite();
   const { data: release } = useLatestRelease(true, product);
   const page = product === "studio" ? STUDIO_RELEASE_URL : LATEST_RELEASE_URL;
   // Before the release is known, and when it cannot be read, each button leads to its page. A release may lack a file.
   const packages = PACKAGES[platform].filter(({ format }) => !release || findFile(release, platform, format, product));
-  if (packages.length === 0) return <p className="text-ink-soft">{t.download.notYet}</p>;
-  // Nobody knows yet for which systems Kaji Studio has files, so no button names one.
-  if (!release && product === "studio") {
-    return (
-      <a href={page} className={`${pill("ghost-day")} w-full`}>
-        {t.download.allFiles}
-      </a>
-    );
-  }
   return (
     <div className={`grid gap-2.5 ${packages.length > 1 ? "sm:grid-cols-2" : ""}`}>
       {packages.map(({ format }) => {

@@ -1926,8 +1926,6 @@ chatDropFilesHint:
   message: 画像やソースファイルがアクティブなセッションに添付されます
 studioAppOffer:
   message: "3D の世界は、独立したアプリ Kaji Studio になりました。"
-studioAppNotOnLinux:
-  message: "3D の世界は、独立したアプリ Kaji Studio になりました。Linux 版はまだありません。"
 studioAppPage:
   message: "ダウンロードページ"
 studioPageFailed:

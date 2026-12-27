@@ -2406,7 +2406,6 @@ const (
 	textChatDropFilesTitle
 	textChatDropFilesHint
 	textStudioAppOffer
-	textStudioAppNotOnLinux
 	textStudioAppPage
 	textNavStudio
 	textStudioEndShift
@@ -6618,7 +6617,6 @@ var keyOfText = [numTexts]string{
 	"chatDropFilesTitle",
 	"chatDropFilesHint",
 	"studioAppOffer",
-	"studioAppNotOnLinux",
 	"studioAppPage",
 	"navStudio",
 	"studioEndShift",
@@ -10828,7 +10826,6 @@ Save to this device…
 Drop files to attach
 Images and source files will be uploaded to the active session
 The 3D world is an app of its own now, Kaji Studio.
-The 3D world is an app of its own now, Kaji Studio. There is no version for Linux yet.
 Download page
 CEO Studio
 End shift
@@ -15038,7 +15035,6 @@ HTML をコピー
 ファイルをドロップして添付
 画像やソースファイルがアクティブなセッションに添付されます
 3D の世界は、独立したアプリ Kaji Studio になりました。
-3D の世界は、独立したアプリ Kaji Studio になりました。Linux 版はまだありません。
 ダウンロードページ
 CEO スタジオ
 退勤
@@ -19248,7 +19244,6 @@ Kaji 没有麦克风或语音识别的权限。
 松开即可附加文件
 图片与源码文件将自动上传并附加到当前会话
 3D 世界现在是一个独立的应用：Kaji Studio。
-3D 世界现在是一个独立的应用：Kaji Studio。目前还没有 Linux 版本。
 下载页面
 CEO 工作室
 下班
@@ -40214,13 +40209,6 @@ func StudioAppOffer(cx *core.Scope) string { return textFor(cx, textStudioAppOff
 
 // StudioAppOffer is the package's StudioAppOffer in the language of msgs.
 func (msgs Messages) StudioAppOffer() string { return msgs.text(textStudioAppOffer) }
-
-// StudioAppNotOnLinux says "The 3D world is an app of its own now, Kaji Studio. There is no version for Linux yet."
-// in the language the app shows under cx.
-func StudioAppNotOnLinux(cx *core.Scope) string { return textFor(cx, textStudioAppNotOnLinux) }
-
-// StudioAppNotOnLinux is the package's StudioAppNotOnLinux in the language of msgs.
-func (msgs Messages) StudioAppNotOnLinux() string { return msgs.text(textStudioAppNotOnLinux) }
 
 // StudioAppPage says "Download page"
 // in the language the app shows under cx.

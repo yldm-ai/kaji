@@ -12,21 +12,6 @@ import (
 // studioAppDialog says where to get Kaji Studio when the Studio button finds none on this computer.
 func studioAppDialog(cx *core.Scope, app *state.AppState) core.Node {
 	open := app.StudioApp.Missing
-	if !app.StudioApp.Released() {
-		return motion.AlertDialog{
-			TestID:          "studio-app-dialog",
-			Open:            open.Get,
-			TitleFunc:       func() string { return "Kaji Studio" },
-			DescriptionFunc: func() string { return locales.StudioAppNotOnLinux(cx) },
-			OnOpenChange:    func(o bool, _ base.Reason) { open.Set(o) },
-			Actions: []ui.AlertAction{{
-				TestID:   "studio-app-close",
-				TextFunc: func() string { return locales.ActionClose(cx) },
-				Role:     core.AlertCancel,
-				OnPress:  func() { open.Set(false) },
-			}},
-		}
-	}
 	return motion.AlertDialog{
 		TestID:          "studio-app-dialog",
 		Open:            open.Get,

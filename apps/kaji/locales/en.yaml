@@ -1967,8 +1967,6 @@ chatDropFilesHint:
   message: Images and source files will be uploaded to the active session
 studioAppOffer:
   message: "The 3D world is an app of its own now, Kaji Studio."
-studioAppNotOnLinux:
-  message: "The 3D world is an app of its own now, Kaji Studio. There is no version for Linux yet."
 studioAppPage:
   message: "Download page"
 studioPageFailed:

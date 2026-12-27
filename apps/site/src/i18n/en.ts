@@ -292,8 +292,6 @@ export const en = {
     latest: "Latest version: {version}",
     released: "Released {date}",
     unavailable: "The latest version couldn't be loaded. Get it from GitHub.",
-    notYet: "Not available yet.",
-    allFiles: "All files on GitHub",
     forYou: "For this computer",
     macos: { name: "macOS", requires: "Apple silicon, macOS 13 or later" },
     linux: {
