@@ -3487,6 +3487,12 @@ providerDiagnostic:
   message: "诊断"
 providerRemove:
   message: "移除"
+providerModelAdd:
+  message: "添加模型"
+providerModelId:
+  message: "模型 ID"
+providerModelRemove:
+  message: "移除 {name}"
 providerShownModels:
   message: "在选择器中显示的模型"
 actionCopy:

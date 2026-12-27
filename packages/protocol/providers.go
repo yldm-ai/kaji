@@ -38,6 +38,37 @@ type ProviderProfileModel struct {
 	ThinkingOptions []ProviderProfileThinkingOption `json:"thinkingOptions,omitempty" yaml:"thinking_options,omitempty"`
 }
 
+// AddModel lists the model id, which the provider does not report itself. A profile with a choice of shown models shows it too.
+func (c *ProviderUserConf) AddModel(id, label string) {
+	if i := slices.IndexFunc(c.AdditionalModels, func(m ProviderProfileModel) bool { return m.ID == id }); i >= 0 {
+		c.AdditionalModels = slices.Clone(c.AdditionalModels)
+		c.AdditionalModels[i].Label = label
+	} else {
+		c.AdditionalModels = append(slices.Clone(c.AdditionalModels), ProviderProfileModel{ID: id, Label: label})
+	}
+	if len(c.ShownModels) > 0 && !slices.Contains(c.ShownModels, id) {
+		c.ShownModels = append(slices.Clone(c.ShownModels), id)
+	}
+}
+
+// RemoveModel takes away a model that AddModel listed and reports whether there was one.
+func (c *ProviderUserConf) RemoveModel(id string) bool {
+	if !c.HasAddedModel(id) {
+		return false
+	}
+	c.AdditionalModels = slices.DeleteFunc(slices.Clone(c.AdditionalModels), func(m ProviderProfileModel) bool { return m.ID == id })
+	c.ShownModels = slices.DeleteFunc(slices.Clone(c.ShownModels), func(shown string) bool { return shown == id })
+	if c.DefaultModel == id {
+		c.DefaultModel = ""
+	}
+	return true
+}
+
+// HasAddedModel reports whether the model id was listed by hand.
+func (c ProviderUserConf) HasAddedModel(id string) bool {
+	return slices.ContainsFunc(c.AdditionalModels, func(m ProviderProfileModel) bool { return m.ID == id })
+}
+
 // ProviderProfileThinkingOption is a thinking/reasoning level declared on a profile model.
 type ProviderProfileThinkingOption struct {
 	ID          string `json:"id" yaml:"id"`

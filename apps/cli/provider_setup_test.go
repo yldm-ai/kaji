@@ -157,6 +157,17 @@ func TestCLIAddsAnotherModelService(t *testing.T) {
 	if out := runCLICapture(t, d.Addr(), "provider", "configure", "kaji-at-home"); !strings.Contains(out, service.URL+"/v1") {
 		t.Errorf("the new service shows %q", out)
 	}
+	runCLICapture(t, d.Addr(), "provider", "add-model", "kaji-at-home", "hidden", "--name", "Hidden one")
+	if out := runCLICapture(t, d.Addr(), "provider", "models", "kaji-at-home", "--thinking"); !strings.Contains(out, "Hidden one") || !strings.Contains(out, "local") || !strings.Contains(out, "high") {
+		t.Errorf("the models are %q", out)
+	}
+	runCLICapture(t, d.Addr(), "provider", "remove-model", "kaji-at-home", "hidden")
+	if out := runCLICapture(t, d.Addr(), "provider", "models", "kaji-at-home"); strings.Contains(out, "Hidden one") {
+		t.Errorf("the removed model is still there: %q", out)
+	}
+	if err := runCLIError(d.Addr(), "provider", "remove-model", "kaji-at-home", "local"); err == nil {
+		t.Error("a model of the service itself was removed")
+	}
 	if out := runCLICapture(t, d.Addr(), "provider", "configure", "kaji"); strings.Contains(out, service.URL+"/v1") {
 		t.Errorf("the first service changed too: %q", out)
 	}
