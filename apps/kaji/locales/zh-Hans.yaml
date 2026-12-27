@@ -1366,6 +1366,12 @@ skillsFromUser:
   message: "你的"
 skillsFromKaji:
   message: "Kaji"
+skillsSearch:
+  message: 搜索技能
+skillsNoMatch:
+  message: 没有匹配的技能。
+skillsRead:
+  message: "阅读 {name}"
 skillsEmpty:
   message: 当前工作区未发现技能。
 voiceTitle:

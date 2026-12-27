@@ -301,6 +301,7 @@ var Parameters = map[string][]string{
 	"ResourcesEndTitle":                 {"name"},
 	"ProfileApplied":                    {"name"},
 	"ProfileAppliedToSession":           {"name"},
+	"SkillsRead":                        {"name"},
 	"PushTestSent":                      {"count"},
 	"SearchChatsUnasked":                {"computers"},
 	"SearchChatsWarnUnknownField":       {"token"},
@@ -1053,6 +1054,7 @@ type Translation struct {
 	ResourcesEndTitle                 func(name string) string
 	ProfileApplied                    func(name string) string
 	ProfileAppliedToSession           func(name string) string
+	SkillsRead                        func(name string) string
 	PushTestSent                      func(count int) string
 	SearchChatsUnasked                func(computers string) string
 	SearchChatsWarnUnknownField       func(token string) string
@@ -2235,6 +2237,8 @@ const (
 	textSkillsFromProject
 	textSkillsFromUser
 	textSkillsFromKaji
+	textSkillsSearch
+	textSkillsNoMatch
 	textSkillsEmpty
 	textVoiceTitle
 	textVoiceSettingsSaved
@@ -6531,6 +6535,8 @@ var keyOfText = [numTexts]string{
 	"skillsFromProject",
 	"skillsFromUser",
 	"skillsFromKaji",
+	"skillsSearch",
+	"skillsNoMatch",
 	"skillsEmpty",
 	"voiceTitle",
 	"voiceSettingsSaved",
@@ -10825,6 +10831,8 @@ SKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and bu
 Project
 Yours
 Kaji
+Search skills
+No skill matches.
 No skills discovered for this workspace.
 Voice, Dictation & Two-Way Speech
 Voice settings saved
@@ -15119,6 +15127,8 @@ YAML を保存
 プロジェクト
 自分用
 Kaji
+スキルを検索
+一致するスキルはありません。
 このワークスペースでスキルが見つかりませんでした。
 音声・ディクテーション・双方向会話
 音声設定を保存しました
@@ -19413,6 +19423,8 @@ YAML 工作流编辑器
 项目
 你的
 Kaji
+搜索技能
+没有匹配的技能。
 当前工作区未发现技能。
 语音、听写与双工对话
 语音设置已保存
@@ -23347,6 +23359,7 @@ func init() {
 		i18n.MessageSpec{Key: "resourcesEndTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "profileApplied", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "profileAppliedToSession", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "skillsRead", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pushTestSent", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "searchChatsUnasked", Params: []i18n.Param{{Name: "computers", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "searchChatsWarnUnknownField", Params: []i18n.Param{{Name: "token", Kind: i18n.ParamString}}},
@@ -24377,6 +24390,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ProfileAppliedToSession != nil {
 		s.ProfileAppliedToSession = t.ProfileAppliedToSession
+	}
+	if t.SkillsRead != nil {
+		s.SkillsRead = t.SkillsRead
 	}
 	if t.PushTestSent != nil {
 		s.PushTestSent = t.PushTestSent
@@ -36862,6 +36878,65 @@ func SkillsFromKaji(cx *core.Scope) string { return textFor(cx, textSkillsFromKa
 
 // SkillsFromKaji is the package's SkillsFromKaji in the language of msgs.
 func (msgs Messages) SkillsFromKaji() string { return msgs.text(textSkillsFromKaji) }
+
+// SkillsSearch says "Search skills"
+// in the language the app shows under cx.
+func SkillsSearch(cx *core.Scope) string { return textFor(cx, textSkillsSearch) }
+
+// SkillsSearch is the package's SkillsSearch in the language of msgs.
+func (msgs Messages) SkillsSearch() string { return msgs.text(textSkillsSearch) }
+
+// SkillsNoMatch says "No skill matches."
+// in the language the app shows under cx.
+func SkillsNoMatch(cx *core.Scope) string { return textFor(cx, textSkillsNoMatch) }
+
+// SkillsNoMatch is the package's SkillsNoMatch in the language of msgs.
+func (msgs Messages) SkillsNoMatch() string { return msgs.text(textSkillsNoMatch) }
+
+// SkillsRead says "Read {name}"
+// in the language the app shows under cx.
+func SkillsRead(cx *core.Scope, name string) string { return For(cx).SkillsRead(name) }
+
+// SkillsRead is the package's SkillsRead in the language of msgs.
+func (msgs Messages) SkillsRead(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SkillsRead(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "skillsRead", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SkillsRead; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "skillsRead", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SkillsRead; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Read " + msgs.arg(name)
+		case "ja":
+			return name + " を読む"
+		case "zh-Hans":
+			return "阅读 " + name
+		}
+	}
+}
 
 // SkillsEmpty says "No skills discovered for this workspace."
 // in the language the app shows under cx.
