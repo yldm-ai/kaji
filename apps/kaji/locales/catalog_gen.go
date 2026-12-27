@@ -737,6 +737,7 @@ var Parameters = map[string][]string{
 	"RewindGitCheckpoint":               {"ref"},
 	"BrowserForwardDenied":              {"host", "role"},
 	"BrowserForwardFailed":              {"port", "host", "error_"},
+	"TranslatePassageFailed":            {"error_"},
 	"TranslateFailed":                   {"error_"},
 	"EventSessionFinished":              {"name"},
 	"EventSessionErrored":               {"name"},
@@ -1492,6 +1493,7 @@ type Translation struct {
 	RewindGitCheckpoint               func(ref string) string
 	BrowserForwardDenied              func(host string, role string) string
 	BrowserForwardFailed              func(port string, host string, error_ string) string
+	TranslatePassageFailed            func(error_ string) string
 	TranslateFailed                   func(error_ string) string
 	EventSessionFinished              func(name string) string
 	EventSessionErrored               func(name string) string
@@ -4600,6 +4602,11 @@ const (
 	textChatReadAloudStop
 	textReadAloudNothing
 	textReadAloudNoVoice
+	textSettingsTranslateInto
+	textSettingsTranslateIntoApp
+	textSettingsTranslateBoth
+	textTranslatePassageTitle
+	textTranslatePassageNothing
 	textTranslateReply
 	textTranslateShowOriginal
 	textTranslateStop
@@ -8910,6 +8917,11 @@ var keyOfText = [numTexts]string{
 	"chatReadAloudStop",
 	"readAloudNothing",
 	"readAloudNoVoice",
+	"settingsTranslateInto",
+	"settingsTranslateIntoApp",
+	"settingsTranslateBoth",
+	"translatePassageTitle",
+	"translatePassageNothing",
 	"translateReply",
 	"translateShowOriginal",
 	"translateStop",
@@ -10689,7 +10701,7 @@ All
 Other addresses for pairing
 Workspace tabs
 Translate replies
-The reply that ends a turn shows in the language of the app, the original one press away. Each translation uses the metadata model.
+The reply that ends a turn shows translated, the original one press away. Each translation uses the metadata model.
 Press Enter to send
 Send messages on Return; use Shift+Return for a newline
 Start when you log in
@@ -13218,6 +13230,11 @@ Read aloud
 Stop reading
 There is nothing to read aloud
 This device has no voice for this language
+Translate into
+The app's language
+Show the original with it
+Translation
+This text is in your language already.
 Translate
 Show original
 Stop translating
@@ -14997,7 +15014,7 @@ Kaji
 ペアリング用のほかのアドレス
 ワークスペースのタブ
 返信を翻訳
-ターンを締めくくる返信をアプリの言語で表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。
+ターンを締めくくる返信を翻訳して表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。
 Enter で送信
 Return で送信、Shift+Return で改行します
 ログイン時に起動
@@ -17526,6 +17543,11 @@ notes.md
 読み上げを停止
 読み上げる内容がありません
 このデバイスにはこの言語の音声がありません
+翻訳先の言語
+アプリの言語
+原文も表示
+翻訳
+このテキストはすでにあなたの言語です。
 翻訳
 原文を表示
 翻訳を中止
@@ -19305,7 +19327,7 @@ Kaji
 配对用的其他地址
 工作区标签行
 翻译回复
-每轮结束时的回复以应用的语言显示，点一下即可查看原文。每次翻译都会使用元数据生成的模型。
+每轮结束时的回复显示为译文，点一下即可查看原文。每次翻译都会使用元数据生成的模型。
 按 Enter 发送
 按回车发送消息，Shift+回车换行
 登录时启动
@@ -21834,6 +21856,11 @@ Webhook 地址
 停止朗读
 没有可朗读的内容
 此设备没有这种语言的语音
+翻译为
+应用的语言
+同时显示原文
+译文
+这段文字已经是你的语言了。
 翻译
 显示原文
 停止翻译
@@ -23859,6 +23886,7 @@ func init() {
 		i18n.MessageSpec{Key: "rewindGitCheckpoint", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserForwardDenied", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}, {Name: "role", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserForwardFailed", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "translatePassageFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "translateFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "eventSessionFinished", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "eventSessionErrored", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -25764,6 +25792,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BrowserForwardFailed != nil {
 		s.BrowserForwardFailed = t.BrowserForwardFailed
+	}
+	if t.TranslatePassageFailed != nil {
+		s.TranslatePassageFailed = t.TranslatePassageFailed
 	}
 	if t.TranslateFailed != nil {
 		s.TranslateFailed = t.TranslateFailed
@@ -34771,7 +34802,7 @@ func (msgs Messages) SettingsTranslateReplies() string {
 	return msgs.text(textSettingsTranslateReplies)
 }
 
-// SettingsTranslateRepliesDetail says "The reply that ends a turn shows in the language of the app, the original one press away. Each translation uses the metadata model."
+// SettingsTranslateRepliesDetail says "The reply that ends a turn shows translated, the original one press away. Each translation uses the metadata model."
 // in the language the app shows under cx.
 func SettingsTranslateRepliesDetail(cx *core.Scope) string {
 	return textFor(cx, textSettingsTranslateRepliesDetail)
@@ -76463,6 +76494,92 @@ func ReadAloudNoVoice(cx *core.Scope) string { return textFor(cx, textReadAloudN
 
 // ReadAloudNoVoice is the package's ReadAloudNoVoice in the language of msgs.
 func (msgs Messages) ReadAloudNoVoice() string { return msgs.text(textReadAloudNoVoice) }
+
+// SettingsTranslateInto says "Translate into"
+// in the language the app shows under cx.
+func SettingsTranslateInto(cx *core.Scope) string { return textFor(cx, textSettingsTranslateInto) }
+
+// SettingsTranslateInto is the package's SettingsTranslateInto in the language of msgs.
+func (msgs Messages) SettingsTranslateInto() string { return msgs.text(textSettingsTranslateInto) }
+
+// SettingsTranslateIntoApp says "The app's language"
+// in the language the app shows under cx.
+func SettingsTranslateIntoApp(cx *core.Scope) string {
+	return textFor(cx, textSettingsTranslateIntoApp)
+}
+
+// SettingsTranslateIntoApp is the package's SettingsTranslateIntoApp in the language of msgs.
+func (msgs Messages) SettingsTranslateIntoApp() string {
+	return msgs.text(textSettingsTranslateIntoApp)
+}
+
+// SettingsTranslateBoth says "Show the original with it"
+// in the language the app shows under cx.
+func SettingsTranslateBoth(cx *core.Scope) string { return textFor(cx, textSettingsTranslateBoth) }
+
+// SettingsTranslateBoth is the package's SettingsTranslateBoth in the language of msgs.
+func (msgs Messages) SettingsTranslateBoth() string { return msgs.text(textSettingsTranslateBoth) }
+
+// TranslatePassageTitle says "Translation"
+// in the language the app shows under cx.
+func TranslatePassageTitle(cx *core.Scope) string { return textFor(cx, textTranslatePassageTitle) }
+
+// TranslatePassageTitle is the package's TranslatePassageTitle in the language of msgs.
+func (msgs Messages) TranslatePassageTitle() string { return msgs.text(textTranslatePassageTitle) }
+
+// TranslatePassageFailed says "This text could not be translated: {error}"
+// in the language the app shows under cx.
+func TranslatePassageFailed(cx *core.Scope, error_ string) string {
+	return For(cx).TranslatePassageFailed(error_)
+}
+
+// TranslatePassageFailed is the package's TranslatePassageFailed in the language of msgs.
+func (msgs Messages) TranslatePassageFailed(error_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TranslatePassageFailed(error_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "translatePassageFailed", error_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TranslatePassageFailed; f != nil {
+					return f(error_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "translatePassageFailed", error_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TranslatePassageFailed; f != nil {
+					return f(error_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "This text could not be translated: " + msgs.arg(error_)
+		case "ja":
+			return "このテキストを翻訳できませんでした: " + error_
+		case "zh-Hans":
+			return "无法翻译这段文字：" + error_
+		}
+	}
+}
+
+// TranslatePassageNothing says "This text is in your language already."
+// in the language the app shows under cx.
+func TranslatePassageNothing(cx *core.Scope) string { return textFor(cx, textTranslatePassageNothing) }
+
+// TranslatePassageNothing is the package's TranslatePassageNothing in the language of msgs.
+func (msgs Messages) TranslatePassageNothing() string { return msgs.text(textTranslatePassageNothing) }
 
 // TranslateReply says "Translate"
 // in the language the app shows under cx.

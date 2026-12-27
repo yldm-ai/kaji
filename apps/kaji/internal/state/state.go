@@ -191,8 +191,11 @@ type AppState struct {
 	AppearancePref *core.Persisted[string] // "system" | "light" | "dark"
 	PluginTheme    *core.Persisted[string] // "" | "<pluginId>/<themeId>"
 	LanguagePref   *core.Persisted[string] // "" (the system's) | "en" | "zh-Hans" | "ja"
-	// TranslateReplies translates the reply that ends a turn of an open conversation into the language of the app without a press.
+	// TranslateReplies translates the reply that ends a turn of an open conversation without a press.
 	TranslateReplies *core.Persisted[bool]
+	// TranslateInto is the language of translations as a BCP 47 tag, "" for that of the app, and TranslateBoth shows the original with them.
+	TranslateInto *core.Persisted[string]
+	TranslateBoth *core.Persisted[bool]
 	// InterfaceSize is the text size of the interface in points, DefaultInterfaceSize for texts as they are written, and CodeSize that of the file editor, terminals and a computer's diffs, whatever the interface size (CodeFontSize).
 	InterfaceSize *core.Persisted[int]
 	CodeSize      *core.Persisted[int]
@@ -627,7 +630,7 @@ type AppState struct {
 	Mirror *MirrorState
 	// Deploys holds what the Deploy tabs show and the applies under way (deploy.go).
 	Deploys *DeployState
-	// Translations shows replies in the language of the app (see translations.go).
+	// Translations shows replies in the language the user reads (see translations.go).
 	Translations *TranslationsState
 	// SuggestedReplies are what the user may want to say next (see suggested_replies.go).
 	SuggestedReplies *SuggestedRepliesState
@@ -722,6 +725,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		AppearancePref:       core.NewPersisted(cx, "kaji.appearance", "dark", core.PersistOptions{}),
 		LanguagePref:         core.NewPersisted(cx, "kaji.language", "", core.PersistOptions{}),
 		TranslateReplies:     core.NewPersisted(cx, "kaji.translateReplies", false, core.PersistOptions{}),
+		TranslateInto:        core.NewPersisted(cx, "kaji.translateInto", "", core.PersistOptions{}),
+		TranslateBoth:        core.NewPersisted(cx, "kaji.translateBoth", false, core.PersistOptions{}),
 		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", DefaultInterfaceSize, core.PersistOptions{}),
 		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", DefaultCodeSize, core.PersistOptions{}),
 		CodeFont:             core.NewPersisted(cx, "kaji.codeFont", "", core.PersistOptions{}),

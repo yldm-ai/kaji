@@ -991,7 +991,7 @@ settingsShowWorkspaceTabs:
 settingsTranslateReplies:
   message: "返信を翻訳"
 settingsTranslateRepliesDetail:
-  message: "ターンを締めくくる返信をアプリの言語で表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。"
+  message: "ターンを締めくくる返信を翻訳して表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。"
 settingsEnterToSend:
   message: Enter で送信
 settingsEnterToSendDetail:
@@ -6969,6 +6969,18 @@ readAloudNothing:
   message: 読み上げる内容がありません
 readAloudNoVoice:
   message: このデバイスにはこの言語の音声がありません
+settingsTranslateInto:
+  message: "翻訳先の言語"
+settingsTranslateIntoApp:
+  message: "アプリの言語"
+settingsTranslateBoth:
+  message: "原文も表示"
+translatePassageTitle:
+  message: "翻訳"
+translatePassageFailed:
+  message: "このテキストを翻訳できませんでした: {error}"
+translatePassageNothing:
+  message: "このテキストはすでにあなたの言語です。"
 translateReply:
   message: "翻訳"
 translateShowOriginal:

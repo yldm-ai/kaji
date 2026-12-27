@@ -74,6 +74,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		projectEditDialog(cx, r.App),
 		shortcutsDialog(cx, r.App),
 		contextWindowDetailsDialog(cx, r.App),
+		translationDialog(cx, r.App),
 		diagnosticsDialog(cx, r.App),
 		daemonLogsDialog(cx, r.App),
 		daemonStorageDialog(cx, r.App),
