@@ -3409,6 +3409,7 @@ func (s *AppState) RemoveHost(id string) {
 	s.Hosts.Set(next)
 	s.persistRemoteHosts(next)
 	s.closeSSHProxy(id)
+	s.Browser.forgetComputer(id)
 	s.SyncBackgroundHosts()
 	if s.ActiveHostID.GetUntracked() != id {
 		return

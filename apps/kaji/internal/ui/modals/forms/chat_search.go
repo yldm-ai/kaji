@@ -176,7 +176,7 @@ func ChatSearchParts(cx *core.Scope, app *state.AppState) (suggestions *core.Mem
 	return suggestions, warnings
 }
 
-// OpenChatMatch shows the conversation a match was found in.
+// OpenChatMatch shows the conversation a match was found in, at the message that matched.
 func OpenChatMatch(app *state.AppState, m protocol.ChatSearchMatch) {
 	app.ChatSearchOpen.Set(false)
 	if m.WorkspaceID != "" {
@@ -184,4 +184,8 @@ func OpenChatMatch(app *state.AppState, m protocol.ChatSearchMatch) {
 	}
 	app.SelectSession(m.SessionID)
 	app.ActivePane.Set(state.PaneChat)
+	// A title belongs to no message.
+	if m.Sequence > 0 {
+		app.JumpToTimelinePrompt(m.SessionID, m.Sequence)
+	}
 }
