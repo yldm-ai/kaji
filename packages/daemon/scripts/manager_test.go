@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -854,6 +855,9 @@ func TestStartingAScriptTwiceAtOnceLeavesOneRunning(t *testing.T) {
 
 // TestServiceOnIPv6LoopbackIsHealthy probes a server that listens on localhost as Node resolves it, where only ::1 answers.
 func TestServiceOnIPv6LoopbackIsHealthy(t *testing.T) {
+	if addrs, err := net.DefaultResolver.LookupHost(t.Context(), "localhost"); err != nil || !slices.Contains(addrs, "::1") {
+		t.Skipf("localhost is not ::1 here: %v, %v", addrs, err)
+	}
 	ln, err := net.Listen("tcp6", "[::1]:0")
 	if err != nil {
 		t.Skip("no IPv6 loopback:", err)

@@ -25,8 +25,7 @@ export const ja: Messages = {
     },
     download: {
       title: "Kaji のダウンロード（macOS、Linux）",
-      description:
-        "macOS 向けの最新デスクトップアプリ、Linux 向けのバックグラウンドサービス、単体のコマンドラインツールを配布しています。",
+      description: "macOS と Linux 向けの最新の Kaji と Kaji Studio、単体のコマンドラインツールを配布しています。",
     },
     privacy: {
       title: "iPhone / iPad 版 Kaji のプライバシー",
@@ -66,7 +65,7 @@ export const ja: Messages = {
       lead: "Claude Code や Codex、OpenCode をはじめ、数十種類のコーディングエージェントを 1 つのデスクトップアプリで動かせます。エージェントが別のエージェントに作業を任せることもでき、変更はターンごとに確認できます。",
       download: "{platform} 版をダウンロード",
       downloadAny: "Kaji をダウンロード",
-      platforms: "デスクトップアプリは macOS に対応。エージェントは Linux でも動きます。",
+      platforms: "macOS と Linux に対応。",
       imageAlt: "エージェントとのチャット、プロジェクトのファイル、ツールバーを表示した Kaji のワークスペース",
     },
     agents: {
@@ -300,16 +299,19 @@ export const ja: Messages = {
     macos: { name: "macOS", requires: "Apple シリコン、macOS 13 以降" },
     linux: {
       name: "Linux",
-      requires: "サービスのみ、デスクトップアプリなし",
-      note: "エージェントは Linux 側で動きます。Mac の Kaji から、SSH か Tailscale で接続して操作します。",
+      requires: "64 ビットの x86 または ARM、GTK 4.14 以降（Ubuntu 24.04、Debian 13）",
     },
     formats: {
       dmg: "ディスクイメージ",
-      x64: "64 ビット x86",
-      arm64: "64 ビット ARM",
+      debX64: "deb、x86",
+      debArm64: "deb、ARM",
+      appImageX64: "AppImage、x86",
+      appImageArm64: "AppImage、ARM",
     },
+    studio: "Kaji Studio",
+    studioText: "エージェントが働く 3D の世界です。独立したアプリで、Kaji から開けます。",
     terminal: "ターミナルからインストール",
-    terminalLinux: "Linux",
+    terminalLinux: "デスクトップのない Linux",
     cli: "コマンドラインツールのみ",
     cliText: "サーバーやスクリプト向けの単一ファイルです。デスクトップアプリには最初から含まれています。",
     phone: "スマートフォン",

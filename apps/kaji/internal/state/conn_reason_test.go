@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -199,5 +201,19 @@ func TestDialReasonIsWhatTheSystemSaid(t *testing.T) {
 	}
 	if got := dialReason(errors.New("the token was refused")); got != "the token was refused" {
 		t.Fatalf("another failure became %q", got)
+	}
+}
+
+// A computer that answers but not to the name in the address says so, with what helps.
+func TestRefusedHostNameIsExplained(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, protocol.HostNameRefusal, http.StatusForbidden)
+	}))
+	defer srv.Close()
+	s, app := startPairingPhone(t)
+	go s.ConnectHost(HostEntry{ID: "far", Name: "Build box", URL: strings.Replace(srv.URL, "http://127.0.0.1", "ws://localhost", 1) + "/ws"})
+	app.WaitUntil(10*time.Second, func() bool { return s.ConnHelp.GetUntracked() != "" })
+	if help, reason := s.ConnHelp.GetUntracked(), s.ConnError.GetUntracked(); !strings.Contains(help, "localhost") || !strings.Contains(help, "IP address") || strings.Contains(reason, "101") {
+		t.Fatalf("reason %q, help %q", reason, help)
 	}
 }

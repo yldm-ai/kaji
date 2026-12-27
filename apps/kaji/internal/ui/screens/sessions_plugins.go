@@ -92,7 +92,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 			defer cancel()
-			_, err := cl.InstallPluginSource(ctx, protocol.PluginSourceInstallRequest{Source: src})
+			p, err := cl.InstallPluginSource(ctx, protocol.PluginSourceInstallRequest{Source: src})
 			app.Scope.Post(func() {
 				installing.Set(false)
 				if err != nil {
@@ -100,6 +100,10 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 					return
 				}
 				sourceInput.Set("")
+				if p.Chat != nil {
+					app.NotifyInfo(locales.PluginsInstalledToast(cx) + ". " + locales.PluginsChat(cx, p.Chat.Service))
+					return
+				}
 				app.NotifyInfo(locales.PluginsInstalledToast(cx))
 			})
 			app.RefreshAll()

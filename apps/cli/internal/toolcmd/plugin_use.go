@@ -54,6 +54,9 @@ func newPluginShowCmd() *cobra.Command {
 					if p.Path != "" {
 						fmt.Println("Path:", p.Path)
 					}
+					if p.Chat != nil {
+						fmt.Println("Chats:", p.Chat.Service)
+					}
 					printPluginSection("Commands", len(p.Commands), func(i int) (string, string) {
 						c := p.Commands[i]
 						return strings.TrimSpace("/" + strings.TrimPrefix(c.Name, "/") + " " + c.ArgsHint), c.Description
