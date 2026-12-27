@@ -608,6 +608,7 @@ var Parameters = map[string][]string{
 	"SkillsRepoChanges":                 {"files"},
 	"SkillsRepoOmitted":                 {"size"},
 	"SkillsRepoRemoveTitle":             {"name"},
+	"SessionDeleteTitle":                {"title"},
 	"SessionArchivedToast":              {"title"},
 	"TrayOutboxCount":                   {"count"},
 	"OutboxAttachmentCount":             {"count"},
@@ -1356,6 +1357,7 @@ type Translation struct {
 	SkillsRepoChanges                 func(files string) string
 	SkillsRepoOmitted                 func(size string) string
 	SkillsRepoRemoveTitle             func(name string) string
+	SessionDeleteTitle                func(title string) string
 	SessionArchivedToast              func(title string) string
 	TrayOutboxCount                   func(count int) string
 	OutboxAttachmentCount             func(count int) string
@@ -3966,6 +3968,7 @@ const (
 	textSkillsRepoProblemTwice
 	textSkillsRepoProblemTooLarge
 	textSessionIsArchived
+	textSessionDeleteDetail
 	textSessionRestore
 	textSessionNothingToArchive
 	textQueueOrder
@@ -8241,6 +8244,7 @@ var keyOfText = [numTexts]string{
 	"skillsRepoProblemTwice",
 	"skillsRepoProblemTooLarge",
 	"sessionIsArchived",
+	"sessionDeleteDetail",
 	"sessionRestore",
 	"sessionNothingToArchive",
 	"queueOrder",
@@ -12514,6 +12518,7 @@ Changed on this host; remove it first to install it again
 Another skill of the repository has the same name
 It has too many or too large files
 This conversation is archived
+Its messages, checkpoints and pictures go. The files it changed stay as they are.
 Restore
 No session to archive
 Reorder message
@@ -16787,6 +16792,7 @@ owner/repo またはアドレス
 リポジトリ内に同じ名前のスキルがもう一つあります
 ファイルが多すぎるか、大きすぎます
 この会話はアーカイブ済みです
+メッセージ、チェックポイント、画像が削除されます。変更されたファイルはそのまま残ります。
 復元
 アーカイブするセッションがありません
 メッセージを並べ替える
@@ -21060,6 +21066,7 @@ Kaji 自带同名技能
 仓库中有另一个同名技能
 文件过多或过大
 此对话已归档
+它的消息、检查点和图片会被删除，它改过的文件保持不变。
 恢复
 没有可归档的会话
 调整消息顺序
@@ -23541,6 +23548,7 @@ func init() {
 		i18n.MessageSpec{Key: "skillsRepoChanges", Params: []i18n.Param{{Name: "files", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "skillsRepoOmitted", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "skillsRepoRemoveTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionDeleteTitle", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionArchivedToast", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "trayOutboxCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "outboxAttachmentCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -25181,6 +25189,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SkillsRepoRemoveTitle != nil {
 		s.SkillsRepoRemoveTitle = t.SkillsRepoRemoveTitle
+	}
+	if t.SessionDeleteTitle != nil {
+		s.SessionDeleteTitle = t.SessionDeleteTitle
 	}
 	if t.SessionArchivedToast != nil {
 		s.SessionArchivedToast = t.SessionArchivedToast
@@ -65068,6 +65079,60 @@ func SessionIsArchived(cx *core.Scope) string { return textFor(cx, textSessionIs
 
 // SessionIsArchived is the package's SessionIsArchived in the language of msgs.
 func (msgs Messages) SessionIsArchived() string { return msgs.text(textSessionIsArchived) }
+
+// SessionDeleteTitle says "Delete \"{title}\" for good?"
+// in the language the app shows under cx.
+func SessionDeleteTitle(cx *core.Scope, title string) string {
+	return For(cx).SessionDeleteTitle(title)
+}
+
+// SessionDeleteTitle is the package's SessionDeleteTitle in the language of msgs.
+func (msgs Messages) SessionDeleteTitle(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionDeleteTitle(title))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionDeleteTitle", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SessionDeleteTitle; f != nil {
+					return f(title)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionDeleteTitle", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SessionDeleteTitle; f != nil {
+					return f(title)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Delete \"" + msgs.arg(title) + "\" for good?"
+		case "ja":
+			return "「" + title + "」を完全に削除しますか？"
+		case "zh-Hans":
+			return "彻底删除“" + title + "”？"
+		}
+	}
+}
+
+// SessionDeleteDetail says "Its messages, checkpoints and pictures go. The files it changed stay as they are."
+// in the language the app shows under cx.
+func SessionDeleteDetail(cx *core.Scope) string { return textFor(cx, textSessionDeleteDetail) }
+
+// SessionDeleteDetail is the package's SessionDeleteDetail in the language of msgs.
+func (msgs Messages) SessionDeleteDetail() string { return msgs.text(textSessionDeleteDetail) }
 
 // SessionRestore says "Restore"
 // in the language the app shows under cx.

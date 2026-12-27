@@ -4,6 +4,7 @@ package sessions
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -15,7 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ArchivedConversations covers the way back to an archived conversation: the search finds it and says that it is archived, it opens as it was, and Restore or a message puts it back; and the time after which finished ones are archived is set in the settings.
+// ArchivedConversations covers the way back to an archived conversation: the search finds it and says that it is archived, it opens as it was, Restore or a message puts it back, and Delete removes it for good after a question; and the time after which finished ones are archived is set in the settings.
 func ArchivedConversations(t *testing.T) {
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -90,7 +91,30 @@ func ArchivedConversations(t *testing.T) {
 	app.WaitForGone("id:session-archived-callout", 5*time.Second)
 	app.WaitUntil(5*time.Second, func() bool { return !archived() })
 
-	// 3. The time after which finished ones are archived.
+	// 3. Deleting one asks first, and then it is gone.
+	open(false)
+	app.Press("id:session-delete")
+	app.WaitFor("id:session-delete-dialog", 3*time.Second)
+	app.Settle()
+	app.Screenshot("archived-conversations/delete")
+	app.Press("id:session-delete-cancel")
+	app.WaitForGone("id:session-delete-dialog", 3*time.Second)
+	if !archived() {
+		t.Fatal("cancelling changed the conversation")
+	}
+	app.Press("id:session-delete")
+	app.WaitFor("id:session-delete-dialog", 3*time.Second)
+	app.Press("id:session-delete-confirm")
+	app.WaitForGone("id:session-archived-callout", 5*time.Second)
+	app.WaitUntil(5*time.Second, func() bool {
+		list, err := cl.ListSessions(ctx, "", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return !slices.ContainsFunc(list, func(a protocol.SessionSnapshot) bool { return a.ID == id })
+	})
+
+	// 4. The time after which finished ones are archived.
 	app.Post(func() { st.OpenSetting("general.archive-finished") })
 	app.WaitFor("id:settings-archive-finished >> text:After 1 day", 5*time.Second)
 	app.Press("id:settings-archive-finished")

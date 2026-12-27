@@ -5459,6 +5459,10 @@ skillsRepoProblemTooLarge:
   message: "文件过多或过大"
 sessionIsArchived:
   message: 此对话已归档
+sessionDeleteTitle:
+  message: "彻底删除“{title}”？"
+sessionDeleteDetail:
+  message: "它的消息、检查点和图片会被删除，它改过的文件保持不变。"
 sessionRestore:
   message: 恢复
 sessionArchivedToast:
