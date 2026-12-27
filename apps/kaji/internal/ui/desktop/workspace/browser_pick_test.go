@@ -148,7 +148,7 @@ func TestSeveralPicksAreListedAndMarked(t *testing.T) {
 	page := "id:browser-webview-" + id
 	marks := func() (last string, n int) {
 		for _, c := range app.FindMounted(page).WebCommands {
-			if strings.HasPrefix(c.Value, "window.__kajiDesignMark&&") {
+			if strings.Contains(c.Value, "window.__kajiDesignMark&&window") {
 				last, n = c.Value, n+1
 			}
 		}
