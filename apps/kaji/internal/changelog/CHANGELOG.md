@@ -212,6 +212,7 @@
 - In a short window the Review tab keeps its room for the diff: the comments fold to one line under it, which opens them.
 - The daemon's process number shows as a whole number, and a folder with several repositories no longer offers a Push that does nothing.
 - A change of thousands of files opens, scrolls and hides its tests at once, on the desktop and on the phone, without the long wait of before.
+- The keys for the next and the previous change stop at every change again in a review of more than 12 files, where they could pass over files that were off the screen.
 - An open file or diff keeps its place when you change the code size, and the demo workspace opens on a busy computer too.
 - Files open in a workspace are up to date when you return to it, and one with unsaved edits says that it changed on disk.
 - The panel under the commit graph is always about the commit you picked: it no longer shows the files of the one before, and offers to try again when a commit cannot be read.
