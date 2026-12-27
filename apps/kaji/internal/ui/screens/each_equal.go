@@ -207,6 +207,7 @@ func equalBackgroundWorkItem(a, b protocol.BackgroundWorkItem) bool {
 		companydata.EqualTime(a.StartedAt, b.StartedAt) &&
 		a.CanStop == b.CanStop &&
 		a.StopToken == b.StopToken &&
+		a.HasOutput == b.HasOutput &&
 		a.Idle == b.Idle
 }
 

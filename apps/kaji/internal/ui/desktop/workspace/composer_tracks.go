@@ -429,9 +429,9 @@ func backgroundWorkPanel(cx *core.Scope, app *state.AppState, items func() []pro
 									if it.Command != "" && it.Command != title {
 										command = it.Command
 									}
-									return core.View{
-										TestID: "background-work-item-" + it.ID,
-										Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10},
+									open, session := core.NewSignal(cx, false), app.SelectedSessionID.GetUntracked()
+									line := core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10},
 										Children: []core.Node{
 											theme.Icon(workspace.BackgroundKindIcon(it.Kind), 14, colors.Muted),
 											core.View{
@@ -447,6 +447,12 @@ func backgroundWorkPanel(cx *core.Scope, app *state.AppState, items func() []pro
 													theme.Textf(func() string {
 														return workspace.BackgroundKindLabel(cx, item().Kind) + " · " + workspace.FormatElapsed(now.Get().Sub(item().StartedAt))
 													}, 11, ui.Regular, colors.Muted),
+												},
+											},
+											core.Show{
+												When: func() bool { return item().HasOutput },
+												Then: func(cx *core.Scope) core.Node {
+													return motion.IconButton{TestID: "background-work-output-" + it.ID, Icon: lucide.ScrollText, Size: 22, LabelFunc: func() string { return locales.BackgroundWorkOutput(cx) }, Selected: open.Get, OnPress: func() { open.Set(!open.GetUntracked()) }}
 												},
 											},
 											core.Show{
@@ -492,6 +498,14 @@ func backgroundWorkPanel(cx *core.Scope, app *state.AppState, items func() []pro
 													}
 												},
 											},
+										},
+									}
+									return core.View{
+										TestID: "background-work-item-" + it.ID,
+										Style:  core.Style{Gap: 6},
+										Children: []core.Node{
+											line,
+											core.Show{When: func() bool { return open.Get() && item().HasOutput }, Then: func(cx *core.Scope) core.Node { return workspace.BackgroundOutput(cx, app, session, it.ID) }},
 										},
 									}
 								}),

@@ -488,6 +488,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		return d.handleBackgroundWorkRPC(ctx, c, sm)
 	},
 		protocol.MsgBackgroundWorkListReq,
+		protocol.MsgBackgroundWorkOutputReq,
 		protocol.MsgBackgroundWorkStopReq,
 		protocol.MsgProviderSubagentsListReq,
 		protocol.MsgProviderSubagentTimelineReq,

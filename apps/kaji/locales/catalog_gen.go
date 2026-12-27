@@ -3142,6 +3142,8 @@ const (
 	textBackgroundWorkMonitor
 	textBackgroundWorkHeartbeat
 	textBackgroundWorkOther
+	textBackgroundWorkNoOutput
+	textBackgroundWorkOutput
 	textBackgroundWorkStop
 	textBackgroundWorkStopping
 	textSubagentsArchiveFinished
@@ -7357,6 +7359,8 @@ var keyOfText = [numTexts]string{
 	"backgroundWorkMonitor",
 	"backgroundWorkHeartbeat",
 	"backgroundWorkOther",
+	"backgroundWorkNoOutput",
+	"backgroundWorkOutput",
 	"backgroundWorkStop",
 	"backgroundWorkStopping",
 	"subagentsArchiveFinished",
@@ -11570,6 +11574,8 @@ Shell
 Monitor
 Heartbeat
 Background
+Nothing written yet
+Show the output
 Stop
 Stopping…
 Archive finished
@@ -15783,6 +15789,8 @@ MCP サーバー（JSON）
 モニター
 ハートビート
 バックグラウンド
+まだ出力はありません
+出力を表示
 停止
 停止中…
 完了分をアーカイブ
@@ -19996,6 +20004,8 @@ Shell
 监视
 心跳
 后台
+还没有输出
+显示输出
 停止
 正在停止…
 归档已完成
@@ -48798,6 +48808,20 @@ func BackgroundWorkOther(cx *core.Scope) string { return textFor(cx, textBackgro
 
 // BackgroundWorkOther is the package's BackgroundWorkOther in the language of msgs.
 func (msgs Messages) BackgroundWorkOther() string { return msgs.text(textBackgroundWorkOther) }
+
+// BackgroundWorkNoOutput says "Nothing written yet"
+// in the language the app shows under cx.
+func BackgroundWorkNoOutput(cx *core.Scope) string { return textFor(cx, textBackgroundWorkNoOutput) }
+
+// BackgroundWorkNoOutput is the package's BackgroundWorkNoOutput in the language of msgs.
+func (msgs Messages) BackgroundWorkNoOutput() string { return msgs.text(textBackgroundWorkNoOutput) }
+
+// BackgroundWorkOutput says "Show the output"
+// in the language the app shows under cx.
+func BackgroundWorkOutput(cx *core.Scope) string { return textFor(cx, textBackgroundWorkOutput) }
+
+// BackgroundWorkOutput is the package's BackgroundWorkOutput in the language of msgs.
+func (msgs Messages) BackgroundWorkOutput() string { return msgs.text(textBackgroundWorkOutput) }
 
 // BackgroundWorkStop says "Stop"
 // in the language the app shows under cx.

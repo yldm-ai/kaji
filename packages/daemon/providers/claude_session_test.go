@@ -136,11 +136,34 @@ func runFakeClaudeSession() {
 					map[string]any{"task_id": "bash-1", "task_type": "local_bash"},
 					map[string]any{"task_id": "agent-x", "task_type": "local_agent"},
 				}})
+				emit(map[string]any{"type": "user", "message": map[string]any{"content": []any{
+					map[string]any{"type": "tool_result", "tool_use_id": "toolu_bg", "content": "Command running in background with ID: bash-1. Output is being written to: " + claudeTestOutput + ". You will be notified when it completes."},
+				}}})
 			}
 			emit(map[string]any{"type": "assistant", "message": map[string]any{"content": []any{
 				map[string]any{"type": "text", "text": fmt.Sprintf("turn %d pid %d", turn, os.Getpid())},
 			}}})
 			emit(map[string]any{"type": "result", "subtype": "success", "total_cost_usd": 0.01, "usage": map[string]any{"input_tokens": 10, "output_tokens": 2}})
+		}
+	}
+}
+
+// claudeTestOutput is where the test's Claude says that the background command writes to.
+var claudeTestOutput = filepath.Join(os.TempDir(), "claude tests", "tasks", "bash-1.output")
+
+func TestClaudeOutputFile(t *testing.T) {
+	const told = "Command running in background with ID: b1. " + claudeOutputMark
+	dir := filepath.Join(os.TempDir(), "tasks")
+	for text, want := range map[string]string{
+		told + filepath.Join(dir, "b1.output") + ". You will be notified.": filepath.Join(dir, "b1.output"),
+		told + filepath.Join(dir, "b1.output"):                             filepath.Join(dir, "b1.output"),
+		told + filepath.Join(dir, "b2.output"):                             "",
+		told + "tasks/b1.output":                                           "",
+		told + filepath.Join(dir, "secret") + "\nb1.output":                "",
+		"b1.output": "",
+	} {
+		if got := claudeOutputFile(text, "b1"); got != want {
+			t.Errorf("%q names %q, want %q", text, got, want)
 		}
 	}
 }
@@ -166,7 +189,7 @@ func TestClaudeSessionPersistsAcrossTurnsWithBackgroundWorkAndSubagents(t *testi
 	if !strings.HasPrefix(res1.LastText, "turn 1 pid ") {
 		t.Fatalf("turn 1 text: %q", res1.LastText)
 	}
-	if sink1.tools["toolu_task"] != protocol.ToolCallCompleted || sink1.tools["toolu_bg"] != protocol.ToolCallRunning {
+	if sink1.tools["toolu_task"] != protocol.ToolCallCompleted || sink1.tools["toolu_bg"] != protocol.ToolCallCompleted {
 		t.Fatalf("parent tool cards: %+v", sink1.tools)
 	}
 	if _, leaked := sink1.tools["toolu_child_ls"]; leaked {
@@ -174,7 +197,7 @@ func TestClaudeSessionPersistsAcrossTurnsWithBackgroundWorkAndSubagents(t *testi
 	}
 
 	bg := reporter.lastBackground()
-	if len(bg) != 1 || bg[0].ID != "bash-1" || bg[0].Kind != protocol.BackgroundWorkKindShell || !bg[0].CanStop || bg[0].Command != "sleep 100" || bg[0].Description != "Long sleep" {
+	if len(bg) != 1 || bg[0].ID != "bash-1" || bg[0].Kind != protocol.BackgroundWorkKindShell || !bg[0].CanStop || bg[0].Command != "sleep 100" || bg[0].Description != "Long sleep" || bg[0].OutputFile != claudeTestOutput {
 		t.Fatalf("background inventory must list the shell with its command and skip subagent tasks: %+v", bg)
 	}
 

@@ -43,6 +43,8 @@ type backgroundWorkStore struct {
 	mu       sync.Mutex
 	provider map[string][]protocol.BackgroundWorkItem
 	daemon   map[string]map[string]daemonWork
+	// outputs are the files the provider's items write to, by session and item.
+	outputs map[string]map[string]string
 }
 
 func isDaemonBackgroundWorkID(id string) bool {
@@ -79,6 +81,7 @@ func (b *backgroundWorkStore) apply(sessionID string, inputs []providers.Backgro
 	}
 	seen := make(map[string]bool, len(inputs))
 	next := make([]protocol.BackgroundWorkItem, 0, len(inputs))
+	outputs := make(map[string]string)
 	for _, in := range inputs {
 		id := encodeProviderItemID(in.ID)
 		if in.ID == "" || seen[id] {
@@ -95,6 +98,10 @@ func (b *backgroundWorkStore) apply(sessionID string, inputs []providers.Backgro
 			Description: strings.TrimSpace(in.Description),
 			Command:     strings.TrimSpace(in.Command),
 			StartedAt:   now,
+			HasOutput:   in.OutputFile != "",
+		}
+		if item.HasOutput {
+			outputs[id] = in.OutputFile
 		}
 		prev, had := prevByID[id]
 		if had {
@@ -108,6 +115,14 @@ func (b *backgroundWorkStore) apply(sessionID string, inputs []providers.Backgro
 			}
 		}
 		next = append(next, item)
+	}
+	if len(outputs) == 0 {
+		delete(b.outputs, sessionID)
+	} else {
+		if b.outputs == nil {
+			b.outputs = make(map[string]map[string]string)
+		}
+		b.outputs[sessionID] = outputs
 	}
 	if sameBackgroundItems(previous, next) {
 		return false
@@ -209,6 +224,7 @@ func (b *backgroundWorkStore) clearProvider(sessionID string) bool {
 		return false
 	}
 	delete(b.provider, sessionID)
+	delete(b.outputs, sessionID)
 	return true
 }
 
@@ -217,6 +233,7 @@ func (b *backgroundWorkStore) forget(sessionID string) {
 	defer b.mu.Unlock()
 	delete(b.provider, sessionID)
 	delete(b.daemon, sessionID)
+	delete(b.outputs, sessionID)
 }
 
 func sameBackgroundItems(a, b []protocol.BackgroundWorkItem) bool {

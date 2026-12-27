@@ -3535,6 +3535,10 @@ backgroundWorkHeartbeat:
   message: "ハートビート"
 backgroundWorkOther:
   message: "バックグラウンド"
+backgroundWorkNoOutput:
+  message: "まだ出力はありません"
+backgroundWorkOutput:
+  message: "出力を表示"
 backgroundWorkStop:
   message: "停止"
 backgroundWorkStopping:
