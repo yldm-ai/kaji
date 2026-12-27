@@ -70,7 +70,7 @@ func runStandaloneHelper(args []string) int {
 				return err
 			}
 		}
-		return RunDaemon(listen, false, nil)
+		return RunDaemon(listen, false, nil, false)
 	}}
 	run.Flags().StringVar(&listen, "listen", "", "")
 	daemon := &cobra.Command{Use: "daemon"}

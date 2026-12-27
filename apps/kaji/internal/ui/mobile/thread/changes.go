@@ -164,8 +164,12 @@ func (c *phoneChanges) start(side protocol.ReviewNoteSide, line int) {
 
 // step shows the next file, or the one before.
 func (c *phoneChanges) step(by int) {
-	files := c.files.GetUntracked()
-	at := slices.IndexFunc(files, func(f protocol.CheckoutDiffFile) bool { return f.Path == c.file.GetUntracked().Path }) + by
+	files, shown := c.files.GetUntracked(), c.file.GetUntracked().Path
+	at := slices.IndexFunc(files, func(f protocol.CheckoutDiffFile) bool { return f.Path == shown }) + by
+	// A file with staged and unstaged changes is listed twice.
+	for at >= 0 && at < len(files) && files[at].Path == shown {
+		at += by
+	}
 	if at >= 0 && at < len(files) {
 		c.app.SelectedDiffPath.Set(files[at].Path)
 	}

@@ -25,8 +25,38 @@ func TestBrowserAddress(t *testing.T) {
 		"localhost.example.com":         "https://localhost.example.com",
 		"example.com/login?to=http://x": "https://example.com/login?to=http://x",
 	} {
-		if got := BrowserAddress(typed); got != want {
+		if got := BrowserAddress(typed, ""); got != want {
 			t.Errorf("%q opens %q, want %q", typed, got, want)
 		}
+	}
+}
+
+// Words go to a search service only once the user has chosen one.
+func TestBrowserSearch(t *testing.T) {
+	const search = "https://find.example/?q=%s&l=en"
+	for typed, want := range map[string]string{
+		"go generics & maps":     "https://find.example/?q=go+generics+%26+maps&l=en",
+		"? golang":               "https://find.example/?q=golang&l=en",
+		"?":                      "",
+		"and/or in go":           "https://find.example/?q=and%2For+in+go&l=en",
+		"go.mod replace":         "https://find.example/?q=go.mod+replace&l=en",
+		"天気 東京":                  "https://find.example/?q=%E5%A4%A9%E6%B0%97+%E6%9D%B1%E4%BA%AC&l=en",
+		"studio":                 "http://studio",
+		"localhost:3000":         "http://localhost:3000",
+		"localhost/a b":          "http://localhost/a b",
+		"example.com/a b":        "https://example.com/a b",
+		"https://example.com/ b": "https://example.com/ b",
+		"file:///srv/a b.html":   "file:///srv/a b.html",
+		"example.com?q=a":        "https://example.com?q=a",
+	} {
+		if got := BrowserAddress(typed, search); got != want {
+			t.Errorf("%q opens %q, want %q", typed, got, want)
+		}
+	}
+	if got := BrowserAddress("a b", "find.example/?q="); got != "https://find.example/?q=a+b" {
+		t.Errorf("an address without a place for the words: %q", got)
+	}
+	if got := BrowserAddress("two words", ""); got != "http://two words" {
+		t.Errorf("without a service: %q", got)
 	}
 }

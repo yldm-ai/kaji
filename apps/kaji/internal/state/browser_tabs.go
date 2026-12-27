@@ -938,6 +938,52 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 			},
 		})
 
+	case protocol.BrowserCmdRead:
+		t := currentTab()
+		if t.Failed != "" {
+			return notLoaded(rid, t.URL, t.Failed)
+		}
+		expr := ""
+		if cmd.Ref != "" {
+			var f *protocol.BrowserAutomationResponse
+			if expr, f = resolve(cmd.Ref); f != nil {
+				return *f
+			}
+		}
+		var page browserauto.Page
+		if err := b.evalInto(id, browserauto.ReadScript(expr, cmd.Whole), 10*time.Second, &page); err != nil {
+			return pageErr(err)
+		}
+		if !page.OK {
+			return fail(protocol.BrowserErrStaleRef, browserauto.StaleRefMessage(cmd.Ref), false)
+		}
+		md, err := page.Markdown()
+		if err != nil {
+			return fail(protocol.BrowserErrUnknown, "The page could not be turned into Markdown: "+err.Error(), false)
+		}
+		part, length, next := browserauto.MarkdownPart(md, cmd.Offset)
+		return ok(protocol.BrowserAutomationResult{
+			WorkspaceID: t.WorkspaceID,
+			URL:         pageURL(page.URL),
+			Title:       page.Title,
+			Format:      "markdown",
+			Markdown:    part,
+			Offset:      cmd.Offset,
+			Length:      length,
+			Next:        next,
+			Truncated:   page.Truncated && next == 0,
+		})
+
+	case protocol.BrowserCmdDialog:
+		var given bool
+		if err := b.evalInto(id, browserauto.AnswerDialogScript(cmd.Accept, cmd.Text), 3*time.Second, &given); err != nil {
+			return pageErr(err)
+		}
+		if !given {
+			return fail(protocol.BrowserErrUnsupported, "The dialogs of this page cannot be answered. Reload it with browser_reload and try again.", false)
+		}
+		return ok(protocol.BrowserAutomationResult{Accept: cmd.Accept})
+
 	case protocol.BrowserCmdClick:
 		expr, f := resolve(cmd.Ref)
 		if f != nil {

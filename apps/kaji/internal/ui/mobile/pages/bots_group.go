@@ -42,12 +42,13 @@ func botGroupReadOnly(app *state.AppState) bool {
 
 // botGroupPhoneChat is the group's conversation: the members it can name, the messages and running turns, and the field.
 func botGroupPhoneChat(cx *core.Scope, app *state.AppState, g screens.BotGroupPage) core.Node {
-	end := &core.Ref{}
-	cx.Effect(func() {
-		if len(app.Bots.GroupMessages.Get())+len(g.Active.Get()) > 0 {
-			cx.Post(func() { end.ScrollToEnd(false) })
-		}
-	})
+	follow := &botFollow{}
+	cx.Effect(func() { follow.changed(cx, len(app.Bots.GroupMessages.Get())+len(g.Active.Get()) > 0) })
+	send := g.Send
+	g.Send = func() {
+		follow.away = false
+		send()
+	}
 	list := phone.Column("bot-group-messages",
 		core.View{Style: core.Style{Gap: 14, Padding: core.Symmetric(10, 0)}, Children: []core.Node{
 			core.EachFunc(app.Bots.GroupMessages.Get, func(m protocol.BotGroupMessage) string { return m.ID }, screens.EqualBotGroupMessage, func(cx *core.Scope, item func() protocol.BotGroupMessage, _ func() int) core.Node {
@@ -58,7 +59,7 @@ func botGroupPhoneChat(cx *core.Scope, app *state.AppState, g screens.BotGroupPa
 			}),
 		}},
 	)
-	list.Ref = end
+	list = follow.list(list)
 	return core.Group{
 		botGroupPhoneMembers(cx, app, g),
 		core.Show{When: func() bool { return len(app.Bots.GroupMessages.Get())+len(g.Active.Get()) > 0 }, Then: func(cx *core.Scope) core.Node { return list }, Else: func(cx *core.Scope) core.Node {
