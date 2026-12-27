@@ -432,6 +432,8 @@ turnRetrySeconds:
   message: "暂时连不上模型，{seconds} 秒后重试（第 {attempt}/{limit} 次）"
 turnRetryMinutes:
   message: "暂时连不上模型，{minutes} 分钟后重试（第 {attempt}/{limit} 次）"
+turnRetryOver:
+  message: "无法连接模型（重试 {attempt}/{limit}）"
 turnLimitTimeNotice:
   message: "单轮时长上限：还剩 {left} 分钟（共 {limit} 分钟）"
 turnLimitCostNotice:
@@ -1470,6 +1472,26 @@ questionSubmit:
   message: 提交回答
 questionOtherPlaceholder:
   message: 自定义补充说明（可选）…
+questionDecline:
+  message: 不回答
+questionLater:
+  message: 稍后
+questionTakeUp:
+  message: 回答
+askedApproved:
+  message: 已批准计划
+askedRevised:
+  message: 已退回计划
+askedDeclined:
+  message: 未作回答
+askedUnanswered:
+  message: 本轮结束前没有回答
+askedSecret:
+  message: 已回答，内容不保存
+askedNone:
+  message: 未选任何选项
+phoneDeclined:
+  message: 未作回答
 questionAttach:
   message: "添加附件"
 questionRemoveAttachment:
@@ -1516,6 +1538,12 @@ rewindFilesNoCheckpoint:
   message: "文件无法还原：这条消息没有检查点"
 rewindFilesInsideTurn:
   message: "文件无法还原：这条消息是在运行中的轮次里发送的"
+rewindFilesUnknown:
+  message: "无法确定文件会有什么变化"
+rewindEarlier:
+  message: "上一条消息"
+rewindLater:
+  message: "下一条消息"
 rewindDoneConversation:
   message: "已回退对话"
 rewindDoneFiles:
@@ -1872,8 +1900,12 @@ chatFilesAttached:
   message: "{count, plural, other {已添加 # 个附件}}"
 chatDropFilesHint:
   message: 图片与源码文件将自动上传并附加到当前会话
-studioLaunchFailed:
-  message: "无法打开 Kaji Studio，请确认已安装。"
+studioAppOffer:
+  message: "3D 世界现在是一个独立的应用：Kaji Studio。"
+studioAppPage:
+  message: "下载页面"
+studioPageFailed:
+  message: "无法打开 {address}。"
 navStudio:
   message: "CEO 工作室"
 studioEndShift:
@@ -5321,6 +5353,10 @@ composerSendAndNew:
   message: 发送并新建会话
 composerSendSteer:
   message: 引导进行中的回合
+composerSendNext:
+  message: "本回合结束后立即执行"
+composerSteerWaits:
+  message: "此智能体在回合进行中不接收消息，将在本回合结束后立即执行"
 sessionSteered:
   message: "消息已发送"
 composerSteerQueued:
@@ -8978,6 +9014,29 @@ phControlDate:
   message: "{month}月{day}日"
 phControlDiscard:
   message: "丢弃这个任务？"
+# Phone, the list of all sessions (phSessions*)
+phSessionsAll:
+  message: "所有会话"
+phSessionsNeedsInput:
+  message: "需要输入"
+phSessionsDone:
+  message: "已完成"
+phSessionsWaiting:
+  message: "等待中"
+phSessionsWaitingReset:
+  message: "等待额度重置"
+phSessionsAsks:
+  message: "等待答复"
+phSessionsForYou:
+  message: "等待你的消息"
+phSessionsCopy:
+  message: "复制会话 ID {id}"
+phSessionsCopied:
+  message: "已复制会话 ID"
+phSessionsMissing:
+  message: "{hosts} 的会话可能不完整"
+phSessionsAway:
+  message: "现在无法连接这台电脑"
 # Phone, a conversation and its pages (phThread*)
 phThreadMessage:
   message: "发消息"

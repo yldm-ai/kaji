@@ -55,8 +55,8 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 	if row.Item.Limit != nil {
 		return TurnLimitRow(cx, itemFn)
 	}
-	if r := row.Item.Retry; r != nil {
-		return turnRetryNotice(cx, *r)
+	if row.Item.Retry != nil {
+		return turnRetryNotice(cx, app, row)
 	}
 	if row.Item.Handover != nil {
 		return modelHandoverRow(cx, app, row.Item)
@@ -195,7 +195,7 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 		edits := core.NewMemo(cx, func() bool { _, _, ok := reviewdata.ToolEdit(itemFn().Item.Detail); return ok }).Get
 		logs := core.NewMemo(cx, func() bool { return output() != "" }).Get
 		expanded := core.NewMemo(cx, func() bool { return app.Chat.Disclosure.Get()[key()] && hasOut() }).Get
-		toolName := core.NewMemo(cx, func() string { return itemFn().Item.ToolName }).Get
+		toolName := core.NewMemo(cx, func() string { return protocol.ToolLabel(itemFn().Item.ToolName) }).Get
 		toolSum := core.NewMemo(cx, func() string { return reviewdata.ToolSummary(itemFn().Item.Detail) }).Get
 		subagentID := core.NewMemo(cx, func() string { return reviewdata.ProviderSubagentFor(app, itemFn()) }).Get
 		toggle := func(core.PressEvent) {
@@ -408,6 +408,9 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 
 	case protocol.TimelineTurnInterrupted:
 		return TurnInterruptedRow(cx, itemFn)
+
+	case protocol.TimelineQuestion:
+		return askedQuestionRow(cx, itemFn)
 
 	default:
 		return core.View{
