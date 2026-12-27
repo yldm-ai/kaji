@@ -169,7 +169,7 @@ func TestConversationFileName(t *testing.T) {
 		".env is read twice...":      "env is read twice.md",
 		strings.Repeat("会話", 60):     strings.Repeat("会話", 40) + ".md",
 	} {
-		if got := conversationFileName(title); got != want {
+		if got := conversationFileName(title, ConversationMessages); got != want {
 			t.Errorf("conversationFileName(%q) = %q, want %q", title, got, want)
 		}
 	}
