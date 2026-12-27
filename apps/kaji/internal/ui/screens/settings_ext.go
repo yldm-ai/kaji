@@ -68,6 +68,10 @@ func settingsGitHubAccounts(cx *core.Scope, app *state.AppState) core.Node {
 			cx.Untrack(load)
 		}
 	})
+	onHostChange(cx, app, func() {
+		accounts.Set(nil)
+		failure.Set("")
+	})
 	def := protocol.LookupForgeDefinition("github")
 	line := func(text func() string, color func() core.Color) core.Node {
 		return theme.Textf(text, 12.5, ui.Regular, color)
@@ -124,8 +128,12 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 	mcpIn := core.NewSignal(cx, "")
 	optionsIn := core.NewSignalFunc(cx, map[string]any(nil), nil)
 	formErr := core.NewSignal(cx, "")
+	saving := core.NewSignal(cx, false)
+	// shown counts what the form was filled with, so that the answer to a save does not empty what it was filled with since.
+	shown := 0
 
 	resetForm := func() {
+		shown++
 		editingID.Set("")
 		nameIn.Set("")
 		descIn.Set("")
@@ -141,6 +149,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	onHostChange(cx, app, resetForm)
 	editProfile := func(p protocol.SessionProfile) {
+		shown++
 		editingID.Set(p.ID)
 		nameIn.Set(p.Name)
 		descIn.Set(p.Description)
@@ -175,6 +184,9 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	saveProfile := func() {
+		if saving.GetUntracked() {
+			return
+		}
 		n := strings.TrimSpace(nameIn.GetUntracked())
 		if n == "" {
 			formErr.Set(locales.ProfilesNameRequired(cx))
@@ -200,12 +212,20 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 			McpServers:      mcp,
 			ProviderOptions: optionsIn.GetUntracked(),
 		}
+		saving.Set(true)
+		saved := shown
 		app.SaveSessionProfile(p, func(err error) {
-			if err != nil {
+			saving.Set(false)
+			switch {
+			case err != nil && shown == saved:
 				formErr.Set(err.Error())
 				return
+			case err != nil:
+				app.NotifyError(n + ": " + err.Error())
+				return
+			case shown == saved:
+				resetForm()
 			}
-			resetForm()
 			app.NotifyInfo(n)
 		})
 	}
@@ -436,19 +456,23 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 							optionsIn.Set(next)
 						}
 						if c.Type == "select" {
-							choices := make([]ui.Option[string], 0, len(c.Choices))
-							for _, ch := range c.Choices {
-								choices = append(choices, ui.Option[string]{Value: ch.Value, Label: ch.Label})
-							}
 							return field(func() string { return item().Label }, motion.Select[string]{
-								TestID:  "profile-option-" + c.Key,
-								Style:   core.Style{Width: core.Pt(260)},
-								Options: choices,
+								TestID: "profile-option-" + c.Key,
+								Style:  core.Style{Width: core.Pt(260)},
+								// Another model may offer other choices under the same key.
+								OptionsFunc: func() []ui.Option[string] {
+									choices := item().Choices
+									out := make([]ui.Option[string], 0, len(choices))
+									for _, ch := range choices {
+										out = append(out, ui.Option[string]{Value: ch.Value, Label: ch.Label})
+									}
+									return out
+								},
 								Value: func() string {
 									if v, ok := optionsIn.Get()[c.Key].(string); ok {
 										return v
 									}
-									d, _ := c.DefaultValue.(string)
+									d, _ := item().DefaultValue.(string)
 									return d
 								},
 								OnChange: func(v string) { setOption(v) },
@@ -501,7 +525,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 								return motion.Action{TestID: "profile-cancel-edit", TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: resetForm}
 							},
 						},
-						motion.Action{TestID: "profile-save", TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: saveProfile},
+						motion.Action{TestID: "profile-save", TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, Busy: saving.Get, OnPress: saveProfile},
 					},
 				},
 			},
@@ -526,14 +550,13 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 					Else: func(cx *core.Scope) core.Node {
 						return core.Each(app.Skills.Get, func(sk protocol.AgentSkill) string { return sk.ID },
 							func(cx *core.Scope, item func() protocol.AgentSkill, _ func() int) core.Node {
-								sk := item()
 								return motion.FormRow{
-									Title:  sk.Name,
-									Detail: sk.Description,
-									Below: core.Show{When: func() bool { return skillWhere(app, sk) != "" }, Then: func(cx *core.Scope) core.Node {
-										return theme.Textf(func() string { return skillWhere(app, sk) }, 11.5, ui.Regular, colors.Muted)
+									TitleFunc:  func() string { return item().Name },
+									DetailFunc: func() string { return item().Description },
+									Below: core.Show{When: func() bool { return skillWhere(app, item()) != "" }, Then: func(cx *core.Scope) core.Node {
+										return theme.Textf(func() string { return skillWhere(app, item()) }, 11.5, ui.Regular, colors.Muted)
 									}},
-									Control: motion.Badge{TextFunc: func() string { return skillSource(cx, sk.Source) }},
+									Control: motion.Badge{TextFunc: func() string { return skillSource(cx, item().Source) }},
 								}
 							})
 					},

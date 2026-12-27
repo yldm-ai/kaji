@@ -267,7 +267,7 @@ func (w *world) syncReports(f Floor) error {
 }
 
 func progressTexture(r ScreenReport, heading, approved string) *scenemodel.Texture {
-	const width, height = 384, 216
+	const width, height = 768, 432
 	img := image.NewRGBA(image.Rect(0, 0, width, height))
 	const (
 		navy  = 0x0e1a2d
@@ -278,32 +278,37 @@ func progressTexture(r ScreenReport, heading, approved string) *scenemodel.Textu
 		track = 0x354d67
 	)
 	fillRGBARect(img, 0, 0, width, height, navy)
-	drawBasicLabel(img, 18, 12, 2, green, heading)
+	// The letters are 7 pixels wide and grow by whole numbers only.
+	scale := 3
+	if 36+7*len(heading)*scale > width-36 {
+		scale = 2
+	}
+	drawBasicLabel(img, 36, 25, scale, green, heading)
 	if approved != "" {
-		drawBasicLabel(img, 18, 48, 1, muted, "MILESTONES")
-		drawBasicLabel(img, 18, 65, 3, white, approved)
-		drawBasicLabel(img, 193, 48, 1, muted, "INTEGRATED TASKS")
-		drawBasicLabel(img, 193, 71, 2, white, fmt.Sprintf("%d / %d", r.Integrated, r.Tasks))
+		drawBasicLabel(img, 36, 96, 2, muted, "MILESTONES")
+		drawBasicLabel(img, 36, 130, 7, white, approved)
+		drawBasicLabel(img, 386, 96, 2, muted, "INTEGRATED TASKS")
+		drawBasicLabel(img, 386, 142, 4, white, fmt.Sprintf("%d / %d", r.Integrated, r.Tasks))
 	} else {
-		drawBasicLabel(img, 18, 48, 1, muted, "INTEGRATED TASKS")
+		drawBasicLabel(img, 36, 96, 2, muted, "INTEGRATED TASKS")
 		if r.Tasks == 0 {
-			drawBasicLabel(img, 18, 74, 2, white, "NO TASKS ASSIGNED")
+			drawBasicLabel(img, 36, 148, 4, white, "NO TASKS ASSIGNED")
 		} else {
-			drawBasicLabel(img, 18, 66, 3, white, fmt.Sprintf("%d / %d", r.Integrated, r.Tasks))
+			drawBasicLabel(img, 36, 132, 6, white, fmt.Sprintf("%d / %d", r.Integrated, r.Tasks))
 		}
 	}
-	fillRGBARect(img, 18, 124, 348, 6, track)
+	fillRGBARect(img, 36, 249, 696, 12, track)
 	if r.Tasks > 0 {
-		fillRGBARect(img, 18, 124, 348*r.Integrated/r.Tasks, 6, green)
+		fillRGBARect(img, 36, 249, 696*r.Integrated/r.Tasks, 12, green)
 	}
-	drawBasicLabel(img, 18, 153, 1, muted, "RUNNING")
-	drawBasicLabel(img, 18, 168, 2, green, fmt.Sprint(r.Running))
-	drawBasicLabel(img, 193, 153, 1, muted, "BLOCKED")
+	drawBasicLabel(img, 36, 306, 2, muted, "RUNNING")
+	drawBasicLabel(img, 36, 337, 4, green, fmt.Sprint(r.Running))
+	drawBasicLabel(img, 386, 306, 2, muted, "BLOCKED")
 	blockedColor := gold
 	if r.Blocked == 0 {
 		blockedColor = white
 	}
-	drawBasicLabel(img, 193, 168, 2, blockedColor, fmt.Sprint(r.Blocked))
+	drawBasicLabel(img, 386, 337, 4, blockedColor, fmt.Sprint(r.Blocked))
 	return &scenemodel.Texture{Name: "studio-production", Image: img, Mipmaps: true}
 }
 
