@@ -108,19 +108,51 @@ func TestReadCloudCredentials(t *testing.T) {
 }
 
 func TestCloudBudgetLines(t *testing.T) {
-	if got := budgetLine(&protocol.CloudBudget{SpentUSD: 1.234, HourlyUSD: 0.2, DailyUSD: 30}); !strings.Contains(got, "1.23 of 30 USD spent today") {
+	if got := budgetLine("AWS", &protocol.CloudBudget{SpentUSD: 1.234, HourlyUSD: 0.2, DailyUSD: 30}); !strings.Contains(got, "AWS: 1.23 of 30 USD spent today") {
 		t.Errorf("budget: %s", got)
 	}
-	if got := budgetLine(nil); !strings.Contains(got, "unknown") {
+	if got := budgetLine("AWS", nil); !strings.Contains(got, "unknown") {
 		t.Errorf("unreadable: %s", got)
 	}
 	for want, p := range map[string]protocol.CloudPoolStatus{
-		"kaji cloud pool enable":                         {},
-		"at most 3 USD per hour at aws":                  {Enabled: true, Provider: "aws", HourlyCapUSD: 3},
-		"creates no node now: today's budget is used up": {Enabled: true, Blocked: "today's budget is used up"},
+		"kaji cloud pool enable":                                     {},
+		"at most 3 USD per hour at aws":                              {Enabled: true, Provider: "aws", HourlyCapUSD: 3},
+		"at each of aws and gcp\nNo node at gcp now: no credentials": {Enabled: true, Provider: "aws", HourlyCapUSD: 3, Clouds: []protocol.CloudPoolCloudStatus{{Provider: "aws"}, {Provider: "gcp", Blocked: "no credentials"}}},
+		"creates no node now: today's budget is used up":             {Enabled: true, Blocked: "today's budget is used up"},
 	} {
 		if got := poolLine(p); !strings.Contains(got, want) {
 			t.Errorf("pool: %s, want %q", got, want)
+		}
+	}
+}
+
+// TestPoolEnableApprovesWhatItShows: a plain enable covers every cloud, and never widens a choice that somebody made.
+func TestPoolEnableApprovesWhatItShows(t *testing.T) {
+	for name, c := range map[string]struct {
+		pool  protocol.CloudPoolConfig
+		named []string
+		want  string
+	}{
+		"new":                          {want: "aws,gcp"},
+		"one by name":                  {named: []string{"gcp"}, want: "gcp"},
+		"named twice":                  {named: []string{"gcp", "gcp"}, want: "gcp"},
+		"approved before gcp":          {pool: protocol.CloudPoolConfig{Enabled: true}, want: "aws,gcp"},
+		"added to an older approval":   {pool: protocol.CloudPoolConfig{Enabled: true}, named: []string{"gcp"}, want: "aws,gcp"},
+		"chosen in the settings":       {pool: protocol.CloudPoolConfig{Clouds: []string{"aws"}}, want: "aws"},
+		"chosen in the older setting":  {pool: protocol.CloudPoolConfig{Provider: "aws"}, want: "aws"},
+		"named while the pool was off": {pool: protocol.CloudPoolConfig{Clouds: []string{"aws"}}, named: []string{"gcp"}, want: "gcp"},
+	} {
+		if got := strings.Join(cloudsToEnable(c.pool, c.named), ","); got != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
+	}
+	p, _, err := protocol.CloudPoolConfig{Clouds: []string{"aws", "gcp"}}.Resolve(map[string]protocol.CloudProviderConfig{"gcp": {DailyBudgetUSD: new(12.0)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"aws in ap-northeast-1", "t3.large", "30 USD per day", "gcp in asia-northeast1", "e2-standard-2", "12 USD per day", "together: at most 42 USD per day"} {
+		if got := poolApproval(p); !strings.Contains(got, want) {
+			t.Errorf("the approval does not say %q:\n%s", want, got)
 		}
 	}
 }

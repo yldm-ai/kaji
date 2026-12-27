@@ -172,11 +172,21 @@ func TestCLICloudCreatesNothingWithoutAnAcceptedPrice(t *testing.T) {
 	out, err = run("cloud", "pool")
 	var pool struct {
 		protocol.CloudPoolStatus
-		Budget protocol.CloudBudget
+		Budget  protocol.CloudBudget
+		Budgets map[string]protocol.CloudBudget
 	}
 	if err != nil || json.Unmarshal([]byte(out), &pool) != nil || !pool.Enabled || pool.Budget.HourlyUSD < 0.0832 || len(pool.Settings) == 0 {
 		t.Fatalf("pool: %v %s", err, out)
 	}
+	if len(pool.Clouds) != 2 || pool.Clouds[0].Blocked != "" || !strings.Contains(pool.Clouds[1].Blocked, "kaji cloud login gcp") || pool.Blocked != "" || len(pool.Budgets) != 2 || pool.Budgets["gcp"].SpentUSD != 0 {
+		t.Fatalf("pool with credentials for aws only: %s", out)
+	}
+	if out, err := runCLI(t, "--home", home, "-o", "json", "cloud", "pool", "disable", "gcp"); err != nil {
+		t.Fatalf("disable gcp: %v %s", err, out)
+	}
+	wait("gcp stays in the pool", func(st protocol.CloudStatus) bool {
+		return st.Pool.Enabled && len(st.Pool.Clouds) == 1 && st.Pool.Provider == "aws"
+	})
 	if out, err := run("cloud", "destroy", "pooled"); err != nil {
 		t.Fatalf("destroy: %v %s", err, out)
 	}

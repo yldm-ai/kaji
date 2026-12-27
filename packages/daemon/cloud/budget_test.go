@@ -26,7 +26,10 @@ func buy(t *testing.T, m *Manager, spec protocol.CloudNodeSpec) (protocol.CloudN
 // signIn stores credentials for two providers and makes disks and addresses free, so that a node costs what its machine does.
 func signIn(t *testing.T, w *world, m *Manager) {
 	t.Helper()
-	w.set(func() { w.pool.DiskGBMonthUSD, w.pool.AddressHourUSD = new(0.0), new(0.0) })
+	w.set(func() {
+		w.pool.DiskGBMonthUSD, w.pool.AddressHourUSD = new(0.0), new(0.0)
+		w.pool.GCP.DiskGBMonthUSD, w.pool.GCP.AddressHourUSD = new(0.0), new(0.0)
+	})
 	for _, req := range []protocol.CloudLoginRequest{login("me"), {Provider: "gcp", Credentials: map[string]string{"serviceAccount": "key"}}} {
 		if err := m.Login(t.Context(), req); err != nil {
 			t.Fatal(err)

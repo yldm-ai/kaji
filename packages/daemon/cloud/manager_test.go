@@ -38,7 +38,9 @@ type world struct {
 	destroyErr error
 	failure    string // reported by the provider
 	createTime time.Duration
-	unlisted   bool // the provider does not list its machines yet
+	// createErrAt fails the creation of machines at one provider.
+	createErrAt map[string]error
+	unlisted    bool // the provider does not list its machines yet
 
 	config  map[string]protocol.CloudProviderConfig
 	records map[string]store.CloudNodeRecord
@@ -57,7 +59,7 @@ type world struct {
 	rates     []store.CloudSpend
 	ledgerErr error
 	stopped   map[string]bool
-	alerts    int
+	alerts    []string // the providers that alerts were for
 
 	scripts    []string
 	runErr     error
@@ -95,6 +97,7 @@ func (w *world) set(fn func()) {
 type fakeProvider struct {
 	w       *world
 	account string
+	id      string
 }
 
 func (p fakeProvider) Offer(_ context.Context, s protocol.CloudNodeSpec) (Offer, error) {
@@ -111,8 +114,8 @@ func (p fakeProvider) Create(ctx context.Context, r Request) error {
 	}
 	defer p.w.lock()()
 	p.w.creates++
-	if p.w.createErr != nil {
-		return p.w.createErr
+	if err := cmp.Or(p.w.createErrAt[p.id], p.w.createErr); err != nil {
+		return err
 	}
 	p.w.machines[r.NodeID], p.w.userData = p.account, r.UserData
 	return nil
@@ -320,8 +323,8 @@ func (w *world) manager(t *testing.T, dir string) *Manager {
 	m := NewManager(Options{
 		Config: func() map[string]protocol.CloudProviderConfig { defer w.lock()(); return w.config },
 		Store:  w, Secrets: w, Hosts: w, Dir: dir, OnChange: func() {}, Logger: slog.New(slog.DiscardHandler),
-		Open: func(_ string, credentials map[string]string) (Provider, error) {
-			return fakeProvider{w, cmp.Or(credentials["accessKeyId"], credentials["serviceAccount"])}, nil
+		Open: func(id string, credentials map[string]string) (Provider, error) {
+			return fakeProvider{w, cmp.Or(credentials["accessKeyId"], credentials["serviceAccount"]), id}, nil
 		},
 		Tokens:     w,
 		DeployKeys: w,
@@ -350,9 +353,9 @@ func (w *world) manager(t *testing.T, dir string) *Manager {
 			}
 			return "", w.runErr
 		},
-		OnAlert: func(protocol.CloudBudget) {
+		OnAlert: func(provider string, _ protocol.CloudBudget) {
 			defer w.lock()()
-			w.alerts++
+			w.alerts = append(w.alerts, provider)
 		},
 	})
 	if err := m.Start(); err != nil {

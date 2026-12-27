@@ -69,6 +69,14 @@ func newCloudListCmd() *cobra.Command {
 	}
 }
 
+// poolClouds returns the clouds of the pool, of which a daemon from before there were several names one.
+func poolClouds(p protocol.CloudPoolStatus) []protocol.CloudPoolCloudStatus {
+	if len(p.Clouds) == 0 && p.Provider != "" {
+		return []protocol.CloudPoolCloudStatus{{Provider: p.Provider, Blocked: p.Blocked}}
+	}
+	return p.Clouds
+}
+
 // poolLine says whether the daemon creates nodes by itself.
 func poolLine(p protocol.CloudPoolStatus) string {
 	switch {
@@ -77,15 +85,27 @@ func poolLine(p protocol.CloudPoolStatus) string {
 	case p.Blocked != "":
 		return "Pool: on, but creates no node now: " + p.Blocked
 	}
-	return "Pool: on, at most " + protocol.FormatUSD(p.HourlyCapUSD) + " USD per hour at " + p.Provider
+	var names []string
+	blocked := ""
+	for _, c := range poolClouds(p) {
+		names = append(names, c.Provider)
+		if c.Blocked != "" {
+			blocked += "\nNo node at " + c.Provider + " now: " + c.Blocked
+		}
+	}
+	each := ""
+	if len(names) > 1 {
+		each = "each of "
+	}
+	return "Pool: on, at most " + protocol.FormatUSD(p.HourlyCapUSD) + " USD per hour at " + each + strings.Join(names, " and ") + blocked
 }
 
 // budgetLine says what a provider costs today.
-func budgetLine(b *protocol.CloudBudget) string {
+func budgetLine(name string, b *protocol.CloudBudget) string {
 	if b == nil {
-		return "Budget: unknown, as what the nodes have cost could not be read; see `kaji daemon logs`"
+		return "Budget at " + name + ": unknown, as what the nodes have cost could not be read; see `kaji daemon logs`"
 	}
-	return fmt.Sprintf("Budget: %.2f of %s USD spent today, %.2f USD per hour now", b.SpentUSD, protocol.FormatUSD(b.DailyUSD), b.HourlyUSD)
+	return fmt.Sprintf("Budget at %s: %.2f of %s USD spent today, %.2f USD per hour now", name, b.SpentUSD, protocol.FormatUSD(b.DailyUSD), b.HourlyUSD)
 }
 
 func newCloudPoolCmd() *cobra.Command {
@@ -95,16 +115,26 @@ func newCloudPoolCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			p, err := cloudProvider(st, st.Pool.Provider)
-			if err != nil {
-				return err
-			}
+			// Budget is that of the first cloud, for scripts from before there were several.
 			out := struct {
 				protocol.CloudPoolStatus
-				Budget *protocol.CloudBudget `json:"budget,omitempty"`
-			}{st.Pool, p.Budget}
+				Budget  *protocol.CloudBudget            `json:"budget,omitempty"`
+				Budgets map[string]*protocol.CloudBudget `json:"budgets"`
+			}{CloudPoolStatus: st.Pool, Budgets: map[string]*protocol.CloudBudget{}}
+			lines := []string{poolLine(st.Pool)}
+			for i, c := range poolClouds(st.Pool) {
+				p, err := cloudProvider(st, c.Provider)
+				if err != nil {
+					return err
+				}
+				if i == 0 {
+					out.Budget = p.Budget
+				}
+				out.Budgets[p.ID] = p.Budget
+				lines = append(lines, budgetLine(p.Name, p.Budget))
+			}
 			cmdutil.PrintOutput(out, func() {
-				fmt.Printf("%s\n%s\n\n", poolLine(st.Pool), budgetLine(p.Budget))
+				fmt.Printf("%s\n\n", strings.Join(lines, "\n"))
 				rows := make([][]string, len(st.Pool.Settings))
 				for i, s := range st.Pool.Settings {
 					rows[i] = []string{s.Path, s.Value, s.Source}
@@ -122,26 +152,33 @@ func newCloudPoolCmd() *cobra.Command {
 		RunE:  show,
 	}
 	enable := &cobra.Command{
-		Use:   "enable",
+		Use:   "enable [cloud]...",
 		Short: "Let the daemon create nodes for waiting work within the budget",
 		Long: `Let the daemon create nodes for waiting work within the budget.
 
-This approves the machine types and the caps that the command shows, once for all nodes. The daemon stops before a cap is passed, and asks nobody as long as it stays below.`,
-		Args: cobra.NoArgs,
+This approves the clouds, the machine types and the caps that the command shows, once for all nodes. The daemon stops before a cap is passed, and asks nobody as long as it stays below. Each cloud has caps of its own. A node is created at the cheapest cloud that can take one.
+
+The pool works with ` + strings.Join(protocol.CloudPoolProviders, " and ") + `. Name clouds to approve only those, or to add them to a pool that is on. Without a name the command approves cloud_pool.clouds, or every cloud if that is not set. A cloud without credentials gets no nodes until ` + "`kaji cloud login`" + `.`,
+		Example:   "  kaji cloud pool enable\n  kaji cloud pool enable gcp",
+		Args:      cobra.OnlyValidArgs,
+		ValidArgs: protocol.CloudPoolProviders,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := refuseAgentApproval(); err != nil {
 				return err
 			}
 			return editConfigAndApply(func(mgr *config.Manager) error {
 				cfg := mgr.Config()
+				cfg.CloudPool.Clouds = cloudsToEnable(cfg.CloudPool, args)
 				p, _, err := cfg.CloudPool.Resolve(cfg.Cloud)
 				if err != nil {
 					return err
 				}
 				if !cmdutil.StructuredOutput() && !cmdutil.FlagQuiet {
-					types := slices.Sorted(maps.Keys(p.Types))
-					fmt.Printf("Machine types: %s, at %s in %s\nAt most:       %s USD per day and %s USD per hour, all nodes there together, plus traffic\nIdle nodes:    destroyed after %s\n",
-						strings.Join(types, ", "), p.Provider, p.Region, protocol.FormatUSD(p.DailyCapUSD), protocol.FormatUSD(p.HourlyCapUSD), p.IdleDestroy)
+					fmt.Print(poolApproval(p))
+				}
+				// The clouds first: without them the approval would be one for AWS.
+				if _, err := mgr.SetConfigValue("cloud_pool.clouds", cfg.CloudPool.Clouds); err != nil {
+					return err
 				}
 				_, err = mgr.SetConfigValue("cloud_pool.enabled", true)
 				return err
@@ -149,11 +186,17 @@ This approves the machine types and the caps that the command shows, once for al
 		},
 	}
 	disable := &cobra.Command{
-		Use:   "disable",
-		Short: "Create no more nodes without asking; existing ones stay until they are idle",
-		Args:  cobra.NoArgs,
+		Use:       "disable [cloud]...",
+		Short:     "Create no more nodes without asking, at the named clouds or at all; existing ones stay until they are idle",
+		Args:      cobra.OnlyValidArgs,
+		ValidArgs: protocol.CloudPoolProviders,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return editConfigAndApply(func(mgr *config.Manager) error {
+				pool := mgr.Config().CloudPool
+				if left := slices.DeleteFunc(coveredClouds(pool), func(id string) bool { return slices.Contains(args, id) }); len(args) > 0 && len(left) > 0 {
+					_, err := mgr.SetConfigValue("cloud_pool.clouds", left)
+					return err
+				}
 				_, err := mgr.UnsetConfigValue("cloud_pool.enabled")
 				return err
 			})
@@ -161,6 +204,55 @@ This approves the machine types and the caps that the command shows, once for al
 	}
 	cmd.AddCommand(enable, disable)
 	return cmd
+}
+
+// coveredClouds returns the clouds that the settings name, or that they stand for without naming any.
+func coveredClouds(c protocol.CloudPoolConfig) []string {
+	p, _, _ := c.Resolve(nil)
+	var out []string
+	for _, cloud := range p.Covered() {
+		out = append(out, cloud.Provider)
+	}
+	return out
+}
+
+// cloudsToEnable returns what `kaji cloud pool enable` approves: the named clouds, besides those of a pool that is on. Without a name it is what the settings chose, or else every cloud.
+func cloudsToEnable(c protocol.CloudPoolConfig, named []string) []string {
+	var out []string
+	switch {
+	case len(named) > 0 && c.Enabled:
+		out = append(coveredClouds(c), named...)
+	case len(named) > 0:
+		out = named
+	case len(c.Clouds) > 0 || c.Provider != "":
+		out = coveredClouds(c)
+	default:
+		out = protocol.CloudPoolProviders
+	}
+	var once []string
+	for _, id := range out {
+		if !slices.Contains(once, id) {
+			once = append(once, id)
+		}
+	}
+	return once
+}
+
+// poolApproval says what the user approves with the pool.
+func poolApproval(p protocol.CloudPool) string {
+	var b strings.Builder
+	total := 0.0
+	clouds := p.Covered()
+	for _, c := range clouds {
+		total += c.DailyCapUSD
+		fmt.Fprintf(&b, "%s in %s\n  Machine types: %s\n  At most:       %s USD per day and %s USD per hour, all nodes there together, plus traffic\n",
+			c.Provider, c.Region, strings.Join(slices.Sorted(maps.Keys(c.Types)), ", "), protocol.FormatUSD(c.DailyCapUSD), protocol.FormatUSD(c.HourlyCapUSD))
+	}
+	if len(clouds) > 1 {
+		fmt.Fprintf(&b, "All clouds together: at most %s USD per day\n", protocol.FormatUSD(total))
+	}
+	fmt.Fprintf(&b, "Idle nodes: destroyed after %s\n", p.IdleDestroy)
+	return b.String()
 }
 
 func printCloudStatus(st protocol.CloudStatus, now time.Time) {

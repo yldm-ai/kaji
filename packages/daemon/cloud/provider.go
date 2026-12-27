@@ -92,7 +92,7 @@ var catalog = []catalogEntry{
 		{Name: "accessKeyId", Label: "Access key ID", Env: "AWS_ACCESS_KEY_ID"},
 		{Name: "secretAccessKey", Label: "Secret access key", Env: "AWS_SECRET_ACCESS_KEY"},
 	}}},
-	{credKey: "cloud.credentials.gcp", open: newGCP, images: true, CloudProvider: protocol.CloudProvider{ID: "gcp", Name: "Google Cloud", Region: "asia-northeast1", InstanceType: "e2-standard-2", AllowedTypes: gcpAllowedTypes, Fields: []protocol.CloudCredentialField{
+	{credKey: "cloud.credentials.gcp", open: newGCP, images: true, CloudProvider: protocol.CloudProvider{ID: "gcp", Name: "Google Cloud", Region: protocol.DefaultGCPRegion, InstanceType: protocol.DefaultGCPInstanceType, AllowedTypes: gcpAllowedTypes, Fields: []protocol.CloudCredentialField{
 		{Name: "serviceAccount", Label: "Service account key (JSON)", Env: "GOOGLE_CREDENTIALS"},
 	}}},
 	{credKey: "cloud.credentials.azure", open: newAzure, CloudProvider: protocol.CloudProvider{ID: "azure", Name: "Azure", Region: "eastus", InstanceType: "Standard_D2s_v5", Fields: []protocol.CloudCredentialField{

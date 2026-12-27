@@ -562,3 +562,61 @@ func TestAWSPause(t *testing.T) {
 		}
 	}
 }
+
+// TestGCPStopAndStart: the pool stops a machine over the budget, so a start that the zone has no room for has to fail instead of leaving a node that never answers.
+func TestGCPStopAndStart(t *testing.T) {
+	status, node, full := "RUNNING", testNode, true
+	instance := "/compute/v1/projects/acme/zones/asia-northeast1-a/instances/kaji-node-" + testNode
+	fake := &fakeCloud{t: t}
+	fake.handle = func(action string, r *http.Request, body string) (int, string) {
+		switch {
+		case r.URL.Host == "oauth2.googleapis.com":
+			return 200, `{"access_token":"t","token_type":"Bearer","expires_in":3600}`
+		case action == "GET "+instance:
+			return 200, jsonOf(obj{"status": status, "labels": obj{"kaji-node": node}})
+		case action == "POST "+instance+"/stop":
+			status = "STOPPING"
+			return 200, `{"name":"stop","status":"RUNNING"}`
+		case action == "POST "+instance+"/start":
+			return 200, `{"name":"start","status":"RUNNING"}`
+		case strings.HasSuffix(action, "/operations/start/wait"):
+			if full {
+				return 200, `{"name":"start","status":"DONE","error":{"errors":[{"code":"ZONE_RESOURCE_POOL_EXHAUSTED","message":"no capacity"}]}}`
+			}
+			status = "RUNNING"
+			return 200, `{"name":"start","status":"DONE"}`
+		}
+		return fake.unexpected(action, body)
+	}
+	p, err := newGCP(map[string]string{"serviceAccount": gcpKey(t)}, &http.Client{Transport: fake})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Request{NodeID: testNode, Spec: protocol.CloudNodeSpec{Region: "asia-northeast1", Zone: "asia-northeast1-a"}}
+	stopped := func(want bool) {
+		t.Helper()
+		if m, err := p.Find(t.Context(), r); err != nil || m == nil || m.Stopped != want {
+			t.Fatalf("machine = %+v %v, want stopped = %v", m, err, want)
+		}
+	}
+	stopped(false)
+	if err := p.(Pauser).Stop(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	stopped(true)
+	status = "TERMINATED"
+	stopped(true)
+	if err := p.(Pauser).Start(t.Context(), r); err == nil || !strings.Contains(err.Error(), "no capacity") {
+		t.Fatalf("start in a full zone: %v", err)
+	}
+	full = false
+	if err := p.(Pauser).Start(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	stopped(false)
+	// A machine of that name which is not the node's is left alone.
+	node = "another"
+	if err := p.(Pauser).Stop(t.Context(), r); err != nil || status != "RUNNING" {
+		t.Fatalf("a foreign machine is %s, %v", status, err)
+	}
+}

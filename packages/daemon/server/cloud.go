@@ -43,8 +43,8 @@ func (d *Daemon) startCloud() error {
 		OnChange:     func() { d.broadcastSessionEvent(protocol.MsgCloudNodesChanged, struct{}{}) },
 		OnEvent:      d.hostEvents.cloudEvent,
 		OnCredential: d.hostEvents.nodeCredential,
-		OnAlert: func(b protocol.CloudBudget) {
-			d.hostEvents.budgetEvent(protocol.HookCloud{Provider: d.cloudPool().Provider, Budget: &b})
+		OnAlert: func(provider string, b protocol.CloudBudget) {
+			d.hostEvents.budgetEvent(protocol.HookCloud{Provider: provider, Budget: &b})
 		},
 	}
 	if t := d.opts.Cloud; t != nil {

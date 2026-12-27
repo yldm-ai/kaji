@@ -200,9 +200,13 @@ func (g gcpCloud) Create(ctx context.Context, r Request) error {
 	if err != nil {
 		return err
 	}
-	// A zone without capacity accepts the request and fails the operation.
+	return g.wait(ctx, r.Spec.Zone, op)
+}
+
+// wait returns the outcome of an operation: a zone without capacity accepts a request and fails the operation.
+func (g gcpCloud) wait(ctx context.Context, zone string, op *compute.Operation) (err error) {
 	for op.Status != "DONE" {
-		if op, err = g.compute.ZoneOperations.Wait(g.project, r.Spec.Zone, op.Name).Context(ctx).Do(); err != nil {
+		if op, err = g.compute.ZoneOperations.Wait(g.project, zone, op.Name).Context(ctx).Do(); err != nil {
 			return err
 		}
 	}
@@ -275,7 +279,7 @@ func (g gcpCloud) Find(ctx context.Context, r Request) (*Machine, error) {
 	if i.Labels[nodeTag] != r.NodeID {
 		return nil, nil
 	}
-	m := &Machine{}
+	m := &Machine{Stopped: slices.Contains([]string{"STOPPING", "TERMINATED", "SUSPENDING", "SUSPENDED"}, i.Status)}
 	for _, n := range i.NetworkInterfaces {
 		for _, a := range n.AccessConfigs {
 			m.Address = cmp.Or(m.Address, a.NatIP)
@@ -292,6 +296,31 @@ func (g gcpCloud) Destroy(ctx context.Context, r Request) error {
 	_, err = g.compute.Instances.Delete(g.project, r.Spec.Zone, r.resourceName()).Context(ctx).Do()
 	if gcpStatus(err) == http.StatusNotFound {
 		return nil
+	}
+	return err
+}
+
+// Stop returns once the request is accepted; the machine takes up to some minutes to shut down.
+func (g gcpCloud) Stop(ctx context.Context, r Request) error {
+	m, err := g.Find(ctx, r)
+	if err != nil || m == nil {
+		return err
+	}
+	_, err = g.compute.Instances.Stop(g.project, r.Spec.Zone, r.resourceName()).Context(ctx).Do()
+	return err
+}
+
+func (g gcpCloud) Start(ctx context.Context, r Request) error {
+	m, err := g.Find(ctx, r)
+	if err != nil || m == nil {
+		return err
+	}
+	op, err := g.compute.Instances.Start(g.project, r.Spec.Zone, r.resourceName()).Context(ctx).Do()
+	if err != nil {
+		return err
+	}
+	if err = g.wait(ctx, r.Spec.Zone, op); err != nil && ctx.Err() != nil {
+		return nil // accepted and not refused so far; the caller waits for the machine anyway
 	}
 	return err
 }

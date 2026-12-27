@@ -64,7 +64,7 @@ type CloudProvider struct {
 	Budget *CloudBudget `json:"budget,omitempty"`
 }
 
-// CloudBudget is what the nodes of one provider may cost per UTC day and what they cost today, by the list price of the machines. The pool's provider also counts disks and addresses. Traffic is in none of the sums.
+// CloudBudget is what the nodes of one provider may cost per UTC day and what they cost today, by the list price of the machines. The providers that the pool works with also count disks and addresses. Traffic is in none of the sums.
 type CloudBudget struct {
 	DailyUSD float64 `json:"dailyUsd"`
 	SpentUSD float64 `json:"spentUsd"`

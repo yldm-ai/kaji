@@ -35,12 +35,11 @@ func newPass8CloudBenchManager(nNodes, nSpans int) (*Manager, *countingSpendStor
 		"gcp": {DailyBudgetUSD: &daily},
 	}
 	pool := protocol.CloudPool{
-		Enabled:      true,
-		Provider:     "aws",
-		Region:       "us-west-2",
-		DefaultType:  "c7g.xlarge",
-		Types:        map[string]float64{"c7g.xlarge": 0.145},
-		DailyCapUSD:  50,
+		Enabled: true,
+		Clouds: []protocol.CloudPoolCloud{
+			{Provider: "aws", Covered: true, Region: "us-west-2", DefaultType: "c7g.xlarge", Types: map[string]float64{"c7g.xlarge": 0.145}, DailyCapUSD: 50, HourlyCapUSD: 10},
+			{Provider: "gcp", Covered: true, Region: "us-central1", DefaultType: "e2-medium", Types: map[string]float64{"e2-medium": 0.04}, DiskGBMonthUSD: 0.1, DailyCapUSD: 50, HourlyCapUSD: 10},
+		},
 		HourlyCapUSD: 10,
 		DiskGB:       50,
 	}

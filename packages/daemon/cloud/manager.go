@@ -116,8 +116,8 @@ type Options struct {
 	OnEvent func(eventType string, c protocol.HookCloud)
 	// OnCredential hears that a node got a credential, once it exists, or that it was taken back; it may be nil.
 	OnCredential func(issued bool, c protocol.NodeCredential)
-	// OnAlert reports that the day's cost at the pool's provider passed cloud_pool.daily_alert_usd.
-	OnAlert func(protocol.CloudBudget)
+	// OnAlert reports that the day's cost at a provider of the pool passed cloud_pool.daily_alert_usd.
+	OnAlert func(provider string, b protocol.CloudBudget)
 	Logger  *slog.Logger
 }
 
@@ -133,11 +133,10 @@ type Manager struct {
 	quotes map[string]quote
 	nodes  map[string]*node
 
-	// waiting is the work that asked for a node, with the last time it did. After a failure nothing is created before growAfter, for the reason growWhy.
-	waiting   map[string]time.Time
-	growing   bool
-	growAfter time.Time
-	growWhy   string
+	// waiting is the work that asked for a node, with the last time it did. After a failure nothing is created at that provider until its entry in backoffs ends.
+	waiting  map[string]time.Time
+	growing  bool
+	backoffs map[string]backoff
 }
 
 type quote struct {
@@ -168,7 +167,7 @@ func NewManager(o Options) *Manager {
 	if o.Pool == nil {
 		o.Pool = func() protocol.CloudPool { return protocol.CloudPool{} }
 	}
-	m := &Manager{o: o, quotes: map[string]quote{}, nodes: map[string]*node{}, waiting: map[string]time.Time{}}
+	m := &Manager{o: o, quotes: map[string]quote{}, nodes: map[string]*node{}, waiting: map[string]time.Time{}, backoffs: map[string]backoff{}}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	return m
 }
@@ -217,6 +216,10 @@ func setupKey(id string) string             { return "cloud.setup." + id }
 // hostID names the connected host of a node.
 func hostID(id string) string { return "cloud-" + id }
 
+func noCredentials(provider string) error {
+	return fmt.Errorf("there are no credentials for %s; run `kaji cloud login %s`", cloudName(provider), provider)
+}
+
 func displayName(n protocol.CloudNode) string {
 	return cmp.Or(n.Spec.Name, n.Spec.Provider+"-"+n.ID)
 }
@@ -232,7 +235,7 @@ func (m *Manager) provider(id string) (Provider, error) {
 		return nil, err
 	}
 	if !ok {
-		return nil, fmt.Errorf("there are no credentials for %s; run `kaji cloud login %s`", e.Name, id)
+		return nil, noCredentials(id)
 	}
 	var credentials map[string]string
 	if err := json.Unmarshal([]byte(raw), &credentials); err != nil {
@@ -282,18 +285,7 @@ func (m *Manager) Status() (protocol.CloudStatus, error) {
 			out.Providers[i].Budget = budgetToStatus(budgets[i], provCfgs[i])
 		}
 	}
-	if pool.Enabled {
-		if spendErr != nil {
-			out.Pool = m.poolStatusWithBudget(pool, budget{}, spendErr, now)
-		} else if idx, ok := catalogIdxByID[pool.Provider]; ok {
-			out.Pool = m.poolStatusWithBudget(pool, budgets[idx], nil, now)
-		} else {
-			b, err := m.budgetLocked(pool.Provider, now)
-			out.Pool = m.poolStatusWithBudget(pool, b, err, now)
-		}
-	} else {
-		out.Pool = m.poolStatusWithBudget(pool, budget{}, nil, now)
-	}
+	out.Pool = m.poolStatus(pool, out.Providers, budgets, spendErr, now)
 	out.Nodes = make([]protocol.CloudNode, 0, len(m.nodes))
 	for _, n := range m.nodes {
 		out.Nodes = append(out.Nodes, n.rec.Node)
@@ -348,6 +340,10 @@ func (m *Manager) Login(ctx context.Context, req protocol.CloudLoginRequest) err
 	if err := m.o.Secrets.SetInternal(credentialsKey(e.ID), string(b)); err != nil {
 		return err
 	}
+	// What failed may have failed for want of these.
+	m.mu.Lock()
+	delete(m.backoffs, e.ID)
+	m.mu.Unlock()
 	m.o.OnChange()
 	return nil
 }
@@ -388,7 +384,9 @@ func validNodeName(s string) bool {
 // Quote prices a node. It creates nothing, here or at the provider. What the request leaves out takes the settings of the provider and of the pool.
 func (m *Manager) Quote(ctx context.Context, req protocol.CloudQuoteRequest) (protocol.CloudQuote, error) {
 	pool := m.o.Pool()
-	req.Spec.Provider = cmp.Or(req.Spec.Provider, pool.Provider)
+	if req.Spec.Provider == "" {
+		req.Spec.Provider = m.pick(pool, req.Spec)
+	}
 	e, err := lookup(req.Spec.Provider)
 	if err != nil {
 		return protocol.CloudQuote{}, err
@@ -441,8 +439,9 @@ func (m *Manager) Quote(ctx context.Context, req protocol.CloudQuoteRequest) (pr
 	if err := m.o.Installable(offer.Arch); err != nil {
 		return protocol.CloudQuote{}, err
 	}
-	if listed, ok := pool.Types[offer.Spec.InstanceType]; ok && !offer.Price.Known && e.ID == pool.Provider && offer.Spec.Region == pool.Region {
-		offer.Price = protocol.CloudPrice{Known: true, Hourly: listed, Currency: usd, Note: "the price is the one in cloud_pool.types; " + offer.Price.Note}
+	cloud := pool.Cloud(e.ID)
+	if listed, ok := cloud.Types[offer.Spec.InstanceType]; ok && !offer.Price.Known && cloud.Covered && offer.Spec.Region == cloud.Region {
+		offer.Price = protocol.CloudPrice{Known: true, Hourly: listed, Currency: usd, Note: "the price is the one in " + cloud.Setting("types") + "; " + offer.Price.Note}
 	}
 	var id [6]byte
 	_, _ = rand.Read(id[:])
@@ -768,7 +767,7 @@ func (m *Manager) drive(n *node) {
 				m.o.Logger.Warn("cloud node did not come up", "node", id, "error", err)
 				if m.record(n).Node.Pool {
 					m.mu.Lock()
-					m.growWhy, m.growAfter = "the last node did not come up: "+err.Error(), time.Now().Add(growBackoff)
+					m.backoffs[rec.Node.Spec.Provider] = backoff{time.Now().Add(growBackoff), "the last node did not come up: " + err.Error()}
 					m.mu.Unlock()
 				}
 				failed := protocol.HookCloud{Step: "setup", Error: err.Error(), Fatal: !m.record(n).Prepared}
@@ -783,7 +782,7 @@ func (m *Manager) drive(n *node) {
 				if m.record(n).Prepared {
 					// It holds work from before it was stopped, which is not destroyed for a machine that is slow to start.
 					m.detail(n, "It could not be started again: "+err.Error())
-					if m.overBudget() {
+					if m.overBudget(rec.Node.Spec.Provider) {
 						m.hold(n, protocol.CloudActivity{Working: []string{"what it was stopped with"}})
 						continue
 					}
@@ -1264,7 +1263,8 @@ func (m *Manager) activity(ctx context.Context, id string) (protocol.CloudActivi
 
 // watch destroys a ready node once it was idle for long enough, and notices when its machine is gone.
 func (m *Manager) watch(n *node) {
-	id := m.record(n).Node.ID
+	rec := m.record(n)
+	id := rec.Node.ID
 	var askedProvider time.Time
 	missing := 0
 	for sleep(n.step, checkInterval) == nil {
@@ -1275,7 +1275,7 @@ func (m *Manager) watch(n *node) {
 		if err != nil {
 			// Not idle: it may be working behind a broken connection.
 			m.detail(n, "The node does not answer: "+err.Error())
-			if m.record(n).Node.Pool && m.overBudget() {
+			if rec.Node.Pool && m.overBudget(rec.Node.Spec.Provider) {
 				if m.hold(n, protocol.CloudActivity{Working: []string{"unknown"}}); m.record(n).Node.Phase != protocol.CloudNodeReady {
 					return
 				}
@@ -1284,7 +1284,6 @@ func (m *Manager) watch(n *node) {
 				continue
 			}
 			askedProvider = time.Now()
-			rec := m.record(n)
 			p, err := m.provider(rec.Node.Spec.Provider)
 			if err != nil {
 				continue
@@ -1302,7 +1301,7 @@ func (m *Manager) watch(n *node) {
 			continue
 		}
 		missing = 0
-		if m.record(n).Node.Pool && m.overBudget() {
+		if rec.Node.Pool && m.overBudget(rec.Node.Spec.Provider) {
 			if m.hold(n, a); m.record(n).Node.Phase != protocol.CloudNodeReady {
 				return
 			}
