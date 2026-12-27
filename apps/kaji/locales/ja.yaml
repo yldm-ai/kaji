@@ -424,6 +424,8 @@ sessionTurnStalledTools:
   message: "実行中だったツール：{tools}"
 sessionTurnRepeated:
   message: "同じ呼び出しを繰り返していたため、このターンを停止しました"
+sessionTurnThoughtInCircles:
+  message: "モデルが思考中に同じ内容を繰り返していたため、このターンを停止しました"
 sessionTurnRepeatedCall:
   message: "{tool} が同じ入力と結果で {calls} 回続けて実行されました"
 turnRetrySeconds:
@@ -2855,6 +2857,8 @@ browserDesignHint:
   message: ページ上の任意の要素をクリックするとセレクタ・HTML・CSSを取得してセッションに送れます。
 browserDesignCaptureSample:
   message: 要素を取得
+browserDesignNothing:
+  message: "要素を選択できませんでした。ページ内の要素をクリックしてください。"
 browserDesignInstruction:
   message: 修正したいUIの詳細を入力…
 browserDesignSend:
@@ -4219,6 +4223,12 @@ editorRevealInFiles:
   message: ファイルで表示
 editorBinaryFile:
   message: バイナリファイルのため表示できません。
+editorLargeFile:
+  message: このテキストは大きすぎるため編集できません。
+editorShowAnyway:
+  message: それでも表示
+editorFileTooLarge:
+  message: このテキストは大きすぎるため表示できません。
 editorTableEmpty:
   message: このファイルは空です。
 mediaUnavailable:
@@ -6612,6 +6622,11 @@ rewindGitCheckpoint:
   message: "Git チェックポイント: {ref}"
 browserWebViewUnavailable:
   message: このターゲットでは内蔵 WebView を利用できません
+browserFileElsewhere:
+  message: "このファイルは、開いているどのワークスペースにもありません。"
+browserOpenFile:
+  message: "ブラウザーで開く"
+  description: "Opens an HTML file of the workspace in the browser pane of the app."
 browserForwardDenied:
   message: "このデバイスには {host} で動くページを開く権限がありません。許可するには、{host} で{role}の権限を選んでペアリングし直してください。"
 browserForwardFailed:

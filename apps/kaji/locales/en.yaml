@@ -437,6 +437,8 @@ sessionTurnStalledTools:
 sessionTurnRepeated:
   message: "Stuck repeating the same call — turn stopped"
   description: Error shown when a running turn was stopped because it made one tool call over and over.
+sessionTurnThoughtInCircles:
+  message: "The model kept repeating itself while thinking — turn stopped"
 sessionTurnRepeatedCall:
   message: "{tool} ran {calls} times in a row with the same input and result"
   description: Names the tool call a stopped turn kept repeating.
@@ -2913,6 +2915,8 @@ browserDesignHint:
   message: Click any element in the page to capture its selector, HTML, and computed CSS for your session.
 browserDesignCaptureSample:
   message: Pick active element
+browserDesignNothing:
+  message: "No element could be picked. Click one in the page."
 browserDesignInstruction:
   message: Describe the visual tweak you want…
 browserDesignSend:
@@ -4319,6 +4323,12 @@ editorRevealInFiles:
   message: Reveal in files
 editorBinaryFile:
   message: This file is binary and cannot be shown.
+editorLargeFile:
+  message: This text is too large to edit.
+editorShowAnyway:
+  message: Show anyway
+editorFileTooLarge:
+  message: This text is too large to show.
 editorTableEmpty:
   message: This file is empty.
 mediaUnavailable:
@@ -6768,6 +6778,11 @@ rewindGitCheckpoint:
   message: "Git checkpoint: {ref}"
 browserWebViewUnavailable:
   message: Built-in WebView is unavailable on this target
+browserFileElsewhere:
+  message: "This file is in none of the open workspaces."
+browserOpenFile:
+  message: "Open in Browser"
+  description: "Opens an HTML file of the workspace in the browser pane of the app."
 browserForwardDenied:
   message: "This device may not open pages that run on {host}. To allow it, pair it again there with {role} access."
 browserForwardFailed:

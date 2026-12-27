@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -60,6 +61,9 @@ func BrowserURLLabel(rawURL string) string {
 	if err == nil && u.Host != "" {
 		return u.Host
 	}
+	if err == nil && u.Scheme == "file" {
+		return path.Base(u.Path)
+	}
 	if rawURL == "" || rawURL == "about:blank" {
 		return "New Tab"
 	}
@@ -105,6 +109,8 @@ type BrowserState struct {
 	ended map[string]bool
 	// forwards maps a tab ID to what its web view reaches another computer's servers through.
 	forwards map[string][]shownForward
+	// folders maps the ID of a tab that shows a file to the workspace folder the file is in.
+	folders map[string]string
 	// proxies maps a computer to what the pages that load through it connect to.
 	proxies map[string]*browserForward
 	host    string // the computer of the last hostChanged
@@ -153,6 +159,7 @@ func newBrowserState(s *AppState) *BrowserState {
 		waiters:    map[string][]chan error{},
 		ended:      map[string]bool{},
 		forwards:   map[string][]shownForward{},
+		folders:    map[string]string{},
 		proxies:    map[string]*browserForward{},
 		given:      map[string]int{},
 	}
@@ -328,6 +335,7 @@ func (b *BrowserState) ReloadShown() bool {
 
 // removeTab removes a tab; the workspace then shows its last remaining tab.
 func (b *BrowserState) removeTab(id string) {
+	delete(b.folders, id)
 	delete(b.ended, id)
 	b.wakeWaiters(id, errors.New("the tab was closed"))
 	tab, ok := b.Tab(id)

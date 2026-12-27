@@ -25,6 +25,8 @@ const goalFailureReasonLimit = 300
 type goalRun struct {
 	// toolUse records that the running turn called a tool, which is what counts as progress.
 	toolUse bool
+	// goesOn is set while the turn that follows is the goal turn a restart of the daemon cut.
+	goesOn bool
 }
 
 // goalVerdict is the verdict a session ended a goal turn with.
@@ -385,7 +387,8 @@ func (m *Manager) pauseGoal(la *liveSession) {
 
 // beginGoalTurnLocked records whether the turn turnID that is starting is a goal turn and returns the details of its goal row, or nil. A usage-limit continuation of a goal that waited for its reset carries the goal on without counting another turn. Caller holds la.mu.
 func (la *liveSession) beginGoalTurnLocked(turnID string, src *protocol.SessionMessageSource) *protocol.TimelineGoal {
-	la.goal.toolUse = false
+	goesOn := la.goal.goesOn && src == nil
+	la.goal.toolUse, la.goal.goesOn = false, false
 	g := la.snap.Goal
 	if g == nil {
 		return nil
@@ -405,6 +408,9 @@ func (la *liveSession) beginGoalTurnLocked(turnID string, src *protocol.SessionM
 		// Another model goes on with the goal's turn, which does not count again.
 		next.RunID = turnID
 		row = &protocol.TimelineGoal{Objective: next.Objective, Turn: next.Turns, MaxTurns: next.MaxTurns}
+	case goesOn:
+		// The same goal turn, which does not count again.
+		next.RunID = turnID
 	default:
 		next.RunID = ""
 	}

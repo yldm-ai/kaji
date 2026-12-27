@@ -114,6 +114,10 @@ func editorConflictBanner(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return t.DiskState
 	}
+	whole := func() bool {
+		t, _ := app.ActiveOpenFileTab()
+		return t.Whole
+	}
 	return core.Show{
 		When: func() bool { return diskState() != "" },
 		Then: func(cx *core.Scope) core.Node {
@@ -143,12 +147,14 @@ func editorConflictBanner(cx *core.Scope, app *state.AppState) core.Node {
 								}
 								return locales.FileChangedOnDisk(cx)
 							}, 12.5, ui.Medium, colors.Text),
-							theme.Textf(func() string {
-								if diskState() == state.DiskDeleted {
-									return locales.FilePreservedDescription(cx)
-								}
-								return locales.FileConflictDescription(cx)
-							}, 11.5, ui.Regular, colors.Muted),
+							core.Show{When: func() bool { return !whole() }, Then: func(cx *core.Scope) core.Node {
+								return theme.Textf(func() string {
+									if diskState() == state.DiskDeleted {
+										return locales.FilePreservedDescription(cx)
+									}
+									return locales.FileConflictDescription(cx)
+								}, 11.5, ui.Regular, colors.Muted)
+							}},
 						},
 					},
 					core.Show{
@@ -157,13 +163,15 @@ func editorConflictBanner(cx *core.Scope, app *state.AppState) core.Node {
 							return core.View{
 								Style: core.Style{Direction: core.Row, Gap: 6},
 								Children: []core.Node{
-									motion.Action{
-										TestID:   "editor-conflict-overwrite",
-										TextFunc: func() string { return locales.FileOverwrite(cx) },
-										Variant:  ui.ButtonOutline,
-										Size:     ui.SizeSmall,
-										OnPress:  func() { app.OverwriteOpenFile(app.OpenFilePath.GetUntracked()) },
-									},
+									core.Show{When: func() bool { return !whole() }, Then: func(cx *core.Scope) core.Node {
+										return motion.Action{
+											TestID:   "editor-conflict-overwrite",
+											TextFunc: func() string { return locales.FileOverwrite(cx) },
+											Variant:  ui.ButtonOutline,
+											Size:     ui.SizeSmall,
+											OnPress:  func() { app.OverwriteOpenFile(app.OpenFilePath.GetUntracked()) },
+										}
+									}},
 									motion.Action{
 										TestID:   "editor-conflict-reload",
 										TextFunc: func() string { return locales.FileReload(cx) },
