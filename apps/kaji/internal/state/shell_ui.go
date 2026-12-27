@@ -172,6 +172,8 @@ type ShellUIState struct {
 	FocusAttentionSlot *core.Signal[bool]
 	// FocusComposer is raised when the attention slot hands the keyboard back to the composer (attention.composer); the composer takes focus and lowers it.
 	FocusComposer *core.Signal[bool]
+	// ComposerRooms is the room from the bottom of the window to the top of each composer that stands where the desktop shows its toasts, by chat pane.
+	ComposerRooms *core.Signal[map[string]core.Points]
 	// StepPrompt is raised to go to another prompt of a conversation (chat.prompt.previous and .next); the conversation goes there and clears it.
 	StepPrompt *core.Signal[PromptStep]
 
@@ -274,6 +276,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		GoalDraft:                 core.NewSignal(cx, GoalDraft{}),
 		FocusAttentionSlot:        core.NewSignal(cx, false),
 		FocusComposer:             core.NewSignal(cx, false),
+		ComposerRooms:             core.NewSignalFunc(cx, map[string]core.Points(nil), maps.Equal),
 		StepPrompt:                core.NewSignal(cx, PromptStep{}),
 		DetailOpen:                core.NewSignal(cx, false),
 		Studio:                    core.NewSignal[*StudioState](cx, nil),
