@@ -846,6 +846,10 @@ projectsShipPrompt:
   message: 交付提示词
 projectsRemove:
   message: 移除项目
+projectsRemoveTitle:
+  message: "移除 {name}？"
+projectsRemoveDetail:
+  message: 它的设置、密钥和 MCP 服务器会被永久删除，磁盘上的文件保留。
 projectsSaved:
   message: 项目已保存
 schedulesEmpty:
@@ -7453,7 +7457,7 @@ stageReady:
 stageCover:
   message: "影片封面"
 stageMissing:
-  message: "未找到渲染器，请安装包含 kaji-stage 的桌面版。"
+  message: "要生成视频，请安装自带渲染器的 Kaji Studio。"
 kilnNew:
   message: "从模板新建"
 kilnArcade:

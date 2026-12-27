@@ -846,6 +846,10 @@ projectsShipPrompt:
   message: シッププロンプト
 projectsRemove:
   message: プロジェクトを削除
+projectsRemoveTitle:
+  message: "{name} を削除しますか？"
+projectsRemoveDetail:
+  message: 設定、シークレット、MCP サーバーは完全に削除されますが、ファイルはディスクに残ります。
 projectsSaved:
   message: プロジェクトを保存しました
 schedulesEmpty:
@@ -7453,7 +7457,7 @@ stageReady:
 stageCover:
   message: "カバー"
 stageMissing:
-  message: "kaji-stage を含むデスクトップ版をインストールしてください。"
+  message: "動画を作るには、レンダラーが付属する Kaji Studio をインストールしてください。"
 kilnNew:
   message: "テンプレートから作成"
 kilnArcade:

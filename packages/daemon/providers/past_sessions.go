@@ -54,6 +54,7 @@ func readCodexSessionMeta(path string) (cwd, title string, byKaji bool) {
 	}
 	defer f.Close()
 	lines := 0
+	// A picture in the first message makes a line of megabytes.
 	for line := range stdiorpc.NewLineReader(f).Lines() {
 		if lines++; lines > pastSessionHeadLines || cwd != "" && title != "" {
 			break

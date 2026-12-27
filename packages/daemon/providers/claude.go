@@ -436,11 +436,11 @@ func (c *ClaudeProvider) ListProviderSessions(ctx context.Context, cwd string) (
 		}
 	}
 	return newestPastSessions(files, func(f pastSessionFile) (protocol.ProviderSessionSummary, bool) {
-		dir, title, byProgram := readClaudeSessionMeta(f.path)
+		dir, title, notTheirs := readClaudeSessionMeta(f.path)
 		if dir == "" {
 			dir = strings.ReplaceAll(filepath.Base(filepath.Dir(f.path)), "-", string(filepath.Separator))
 		}
-		if byProgram || !sameFolder(dir, cwd) {
+		if notTheirs || !sameFolder(dir, cwd) {
 			return protocol.ProviderSessionSummary{}, false
 		}
 		return protocol.ProviderSessionSummary{Provider: "claude", Cwd: dir, Title: cmp.Or(title, "Claude session "+f.id[:min(8, len(f.id))])}, true
@@ -455,17 +455,18 @@ func sessionTitle(prompt string) string {
 	return prompt
 }
 
-// readClaudeSessionMeta reads where a transcript's session runs and what it is about: the name the user gave it or else what they asked first. byProgram is set for a session run through the SDK or `claude -p`, as Kaji does.
-func readClaudeSessionMeta(path string) (cwd, title string, byProgram bool) {
+// readClaudeSessionMeta reads where a transcript's session runs and what it is about: the name the user gave it or else what they asked first. notTheirs is set for a session run through the SDK or `claude -p`, as Kaji does, and for a file in which nobody said anything.
+func readClaudeSessionMeta(path string) (cwd, title string, notTheirs bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", "", false
 	}
 	defer f.Close()
-	lines := 0
+	lines, said := 0, false
+	// A picture in the first message makes a line of megabytes.
 	for line := range stdiorpc.NewLineReader(f).Lines() {
-		if lines++; lines > pastSessionHeadLines || cwd != "" && title != "" {
-			break
+		if lines++; lines > pastSessionHeadLines {
+			return cwd, title, false
 		}
 		var row struct {
 			claudeHistoryRow
@@ -482,17 +483,19 @@ func readClaudeSessionMeta(path string) (cwd, title string, byProgram bool) {
 		if cwd == "" {
 			cwd = row.Cwd
 		}
-		if title != "" {
-			continue
-		}
+		said = said || row.Message != nil && (row.Type == "user" || row.Type == "assistant")
 		switch {
+		case title != "":
 		case row.Type == "custom-title":
 			title = firstAsk(row.CustomTitle)
 		case row.Type == "user" && !row.IsMeta && !row.IsSidechain && !row.IsCompactSummary && row.Message != nil:
 			title = firstAsk(extractBlockTextRaw(row.Message.Content))
 		}
+		if said && cwd != "" && title != "" {
+			break
+		}
 	}
-	return cwd, title, false
+	return cwd, title, !said
 }
 
 func containsFoldASCII(s, lower string) bool {

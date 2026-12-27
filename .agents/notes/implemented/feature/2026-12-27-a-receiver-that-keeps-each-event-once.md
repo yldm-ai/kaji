@@ -25,6 +25,7 @@ The [webhook of the control center](../bug-fix/2026-12-26-webhook-events-survive
 
 ## Consequences
 
+- Whoever acts on the events reads the file with `kaji control follow`, which has a cursor and leaves old events out, as [old events arrive as one summary](../bug-fix/2026-12-27-old-events-arrive-as-one-summary.md) says.
 - An event that the sender gave up, or that a full queue dropped, shows as a gap.
 - The receiver remembers 100,000 IDs, and reads the whole file at its start. Whoever moves the file away begins a new one, and what came before the move is known until the receiver restarts.
 - Events of a daemon without numbers are told apart by their ID only.

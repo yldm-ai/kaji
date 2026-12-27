@@ -219,7 +219,7 @@ func TestReadOnlyPrincipalNamesOnlyReadableDirectories(t *testing.T) {
 	}
 }
 
-// Text reaches a session also through a message that already waits for it and through the answer to its question. Both are held to the client's maximum mode like a prompt.
+// Text reaches a session also through a message that already waits for it, the answer to its question and a heartbeat. All are held to the client's maximum mode like a prompt.
 func TestPrincipalSessionModeCeilingCoversWaitingWork(t *testing.T) {
 	srv, am, _ := newTestServer(t, protocol.DaemonConfig{})
 	dir := t.TempDir()
@@ -252,6 +252,7 @@ func TestPrincipalSessionModeCeilingCoversWaitingWork(t *testing.T) {
 		for tool, args := range map[string]map[string]any{
 			"update_queued_message": {"sessionId": owned.ID, "messageId": waiting.Session.QueuedMessages[0].ID, "text": "something else"},
 			"reply":                 {"questionId": question.ID, "answer": "main"},
+			"create_heartbeat":      {"sessionId": owned.ID, "every": "1h", "prompt": "check in"},
 		} {
 			if !tc.refused {
 				call(t, cs, tool, args, nil)

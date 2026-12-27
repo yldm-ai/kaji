@@ -52,6 +52,11 @@ func TestPastSessionsAreTheUsersOwn(t *testing.T) {
 	claude("asked", `{"type":"user","isMeta":true,"cwd":"/w","entrypoint":"cli","message":{"role":"user","content":"Caveat: local commands"}}
 {"type":"user","cwd":"/w","message":{"role":"user","content":"<command-name>/clear</command-name>"}}
 {"type":"user","cwd":"/w","message":{"role":"user","content":[{"type":"text","text":"Add a test"}]}}`)
+	picture := strings.Repeat("a", 1<<20)
+	codex(5, `"originator":"codex-tui","source":"cli"`, `{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_image","image_url":"`+picture+`"},{"type":"input_text","text":"What is on this picture?"}]}}`)
+	claude("picture", `{"type":"user","cwd":"/w","entrypoint":"cli","message":{"role":"user","content":[{"type":"image","source":{"data":"`+picture+`"}},{"type":"text","text":"Match this picture"}]}}`)
+	claude("picture-by-kaji", `{"type":"user","cwd":"/w","entrypoint":"sdk-cli","message":{"role":"user","content":[{"type":"image","source":{"data":"`+picture+`"}}]}}`)
+	claude("nothing-said", `{"type":"api-request-route","provider":"gateway"}`)
 	claude("named", `{"type":"custom-title","customTitle":"Release work"}
 {"type":"user","cwd":"/w","message":{"role":"user","content":"start"}}`)
 
@@ -59,10 +64,10 @@ func TestPastSessionsAreTheUsersOwn(t *testing.T) {
 		p    Provider
 		want []string
 	}{
-		"Codex":       {NewCodexProvider(protocol.ProviderUserConf{}), []string{"Why is the build slow?", "Rename the flag"}},
-		"Claude Code": {NewClaudeProvider(protocol.ProviderUserConf{}), []string{"Add a test", "Release work"}},
+		"Codex":       {NewCodexProvider(protocol.ProviderUserConf{}), []string{"Why is the build slow?", "Rename the flag", "What is on this picture?"}},
+		"Claude Code": {NewClaudeProvider(protocol.ProviderUserConf{}), []string{"Add a test", "Match this picture", "Release work"}},
 	} {
-		list, err := c.p.ListProviderSessions(t.Context(), "/w")
+		list, err := c.p.ListProviderSessions(t.Context(), "")
 		var got []string
 		for _, s := range list {
 			got = append(got, s.Title)
@@ -73,33 +78,18 @@ func TestPastSessionsAreTheUsersOwn(t *testing.T) {
 	}
 }
 
-// A picture in the first message makes its line long, which hides neither the folder nor what was asked.
-func TestPastSessionsThatBeganWithAPicture(t *testing.T) {
-	picture := strings.Repeat("A", 1<<20)
-	for name, c := range map[string]struct {
-		body string
-		read func(string) (string, string)
-	}{
-		"Claude Code": {`{"type":"user","cwd":"/my-app","message":{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"` + picture + `"}},{"type":"text","text":"Fix the layout"}]}}`, func(path string) (string, string) {
-			cwd, title, _ := readClaudeSessionMeta(path)
-			return cwd, title
-		}},
-		"Codex": {`{"type":"session_meta","payload":{"id":"x","cwd":"/my-app","originator":"codex-tui"}}
-{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,` + picture + `"},{"type":"input_text","text":"Fix the layout"}]}}`, func(path string) (string, string) {
-			cwd, title, _ := readCodexSessionMeta(path)
-			return cwd, title
-		}},
-		"Pi": {`{"type":"session","cwd":"/my-app"}
-{"type":"message","message":{"role":"user","content":[{"type":"image","data":"` + picture + `"}]}}
-{"type":"session_info","name":"Fix the layout"}`, readPiSessionMeta},
-	} {
-		path := filepath.Join(t.TempDir(), "rollout-x.jsonl")
-		if err := os.WriteFile(path, []byte(c.body+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if cwd, title := c.read(path); cwd != "/my-app" || title != "Fix the layout" {
-			t.Errorf("%s: folder %q, title %.80q", name, cwd, title)
-		}
+// A picture in the first message makes a line of megabytes, after which the name of the session is still read.
+func TestPiSessionThatBeganWithAPicture(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	body := `{"type":"session","cwd":"/my-app"}
+{"type":"message","message":{"role":"user","content":[{"type":"image","data":"` + strings.Repeat("A", 1<<20) + `"}]}}
+{"type":"session_info","name":"Fix the layout"}
+`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if cwd, title := readPiSessionMeta(path); cwd != "/my-app" || title != "Fix the layout" {
+		t.Errorf("folder %q, title %.80q", cwd, title)
 	}
 }
 
