@@ -84,9 +84,16 @@ func TestBoardCardModeCeiling(t *testing.T) {
 		t.Fatalf("an edited card mode should clamp too, got %q", card.ModeID)
 	}
 
-	call(t, cs, "create_board_card", map[string]any{"projectId": "proj-1", "title": "Follow the board"}, &created)
+	call(t, cs, "create_board_card", map[string]any{"projectId": "proj-1", "title": "Follow the board", "thinking": "low"}, &created)
 	if card, _ = bd.Card(created.ID); card.ModeID != "" {
 		t.Fatalf("a card without a mode follows the board's, got %q", card.ModeID)
+	}
+	if card.ThinkingOptionID != "low" {
+		t.Fatalf("the card's thinking level is %q, want low", card.ThinkingOptionID)
+	}
+	call(t, cs, "update_board_card", map[string]any{"cardId": created.ID, "thinking": ""}, nil)
+	if card, _ = bd.Card(created.ID); card.ThinkingOptionID != "" {
+		t.Fatalf("the card's thinking level is %q after it was cleared", card.ThinkingOptionID)
 	}
 
 	full := connectPrincipal(t, srv, presetPrincipal(t, protocol.MCPClientFull))

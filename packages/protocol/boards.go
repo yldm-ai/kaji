@@ -165,7 +165,7 @@ type BoardCardItem struct {
 	Column WorkspaceBoardStatus `json:"column,omitempty"`
 }
 
-// BoardCard is one planned piece of work. Status is a Fleet board column (todo, in_progress, in_review or done); Order sorts cards within their column, lowest first, and is fractional so a card can go between two others. Provider, Model and ModeID override the board's (empty: the board's). WorkspaceID and SessionID are set once the card started, LastMessage holds the session's last words when the card went to review, and Error the reason the card failed to start or its session's last turn failed. NeedsYou is derived when the card is read: its session waits on a permission or a question.
+// BoardCard is one planned piece of work. Status is a Fleet board column (todo, in_progress, in_review or done); Order sorts cards within their column, lowest first, and is fractional so a card can go between two others. Provider, Model, ModeID and ThinkingOptionID override the board's (empty: the board's). WorkspaceID and SessionID are set once the card started, LastMessage holds the session's last words when the card went to review, and Error the reason the card failed to start or its session's last turn failed. NeedsYou is derived when the card is read: its session waits on a permission or a question.
 type BoardCard struct {
 	ID          string               `json:"id"`
 	BoardID     string               `json:"boardId"`
@@ -177,15 +177,17 @@ type BoardCard struct {
 	Provider    string               `json:"provider,omitempty"`
 	Model       string               `json:"model,omitempty"`
 	ModeID      string               `json:"modeId,omitempty"`
-	WorkspaceID string               `json:"workspaceId,omitempty"`
-	SessionID   string               `json:"sessionId,omitempty"`
-	LastMessage string               `json:"lastMessage,omitempty"`
-	Error       string               `json:"error,omitempty"`
-	NeedsYou    bool                 `json:"needsYou,omitempty"`
-	CreatedAt   time.Time            `json:"createdAt,omitzero"`
-	UpdatedAt   time.Time            `json:"updatedAt,omitzero"`
-	StartedAt   *time.Time           `json:"startedAt,omitempty"`
-	FinishedAt  *time.Time           `json:"finishedAt,omitempty"`
+	// ThinkingOptionID is one of the levels of the model the card runs on.
+	ThinkingOptionID string     `json:"thinkingOptionId,omitempty"`
+	WorkspaceID      string     `json:"workspaceId,omitempty"`
+	SessionID        string     `json:"sessionId,omitempty"`
+	LastMessage      string     `json:"lastMessage,omitempty"`
+	Error            string     `json:"error,omitempty"`
+	NeedsYou         bool       `json:"needsYou,omitempty"`
+	CreatedAt        time.Time  `json:"createdAt,omitzero"`
+	UpdatedAt        time.Time  `json:"updatedAt,omitzero"`
+	StartedAt        *time.Time `json:"startedAt,omitempty"`
+	FinishedAt       *time.Time `json:"finishedAt,omitempty"`
 	// Issue is the issue the card was made from.
 	Issue *BoardCardIssue `json:"issue,omitempty"`
 	// Item is the card's item in the project of its board.
@@ -398,7 +400,7 @@ func BoardCardRunPrompt(c BoardCard) string {
 	return c.Title
 }
 
-// BoardCardSessionConfig is the session a card starts: the card's provider, model and mode over the board's, else defaultProvider. The board's model, mode and thinking settings belong to the board's provider, so a card on another provider does not inherit them.
+// BoardCardSessionConfig is the session a card starts: the card's provider, model, mode and thinking level over the board's, else defaultProvider. The board's model, mode and thinking settings belong to the board's provider, so a card on another provider does not inherit them.
 func BoardCardSessionConfig(b Board, c BoardCard, defaultProvider string) SessionConfig {
 	provider := c.Provider
 	if provider == "" {
@@ -407,7 +409,7 @@ func BoardCardSessionConfig(b Board, c BoardCard, defaultProvider string) Sessio
 	if provider == "" {
 		provider = defaultProvider
 	}
-	cfg := SessionConfig{Provider: provider, Model: c.Model, Mode: c.ModeID, Title: c.Title}
+	cfg := SessionConfig{Provider: provider, Model: c.Model, Mode: c.ModeID, ThinkingOption: c.ThinkingOptionID, Title: c.Title}
 	if c.Provider == "" || c.Provider == b.Provider {
 		if cfg.Model == "" {
 			cfg.Model = b.Model
@@ -415,7 +417,9 @@ func BoardCardSessionConfig(b Board, c BoardCard, defaultProvider string) Sessio
 		if cfg.Mode == "" {
 			cfg.Mode = b.ModeID
 		}
-		cfg.ThinkingOption = b.ThinkingOptionID
+		if cfg.ThinkingOption == "" {
+			cfg.ThinkingOption = b.ThinkingOptionID
+		}
 	}
 	return cfg
 }

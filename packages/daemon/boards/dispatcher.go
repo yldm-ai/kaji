@@ -262,10 +262,10 @@ func (d *Dispatcher) fitCards(old, now protocol.Board) ([]protocol.BoardCard, er
 		if len(modes) > 0 && protocol.ResolveSessionMode(modes, mode) == "" {
 			mode = ""
 		}
-		if c.Model == "" && mode == c.ModeID {
+		if c.Model == "" && c.ThinkingOptionID == "" && mode == c.ModeID {
 			continue
 		}
-		c.Model, c.ModeID = "", mode
+		c.Model, c.ThinkingOptionID, c.ModeID = "", "", mode
 		saved, err := d.saveBoardCardLocked(c)
 		if err != nil {
 			return nil, err
@@ -533,7 +533,7 @@ func (d *Dispatcher) saveCard(c protocol.BoardCard, projectID string) (protocol.
 		}
 		saved, err = d.saveBoardCardLocked(protocol.BoardCard{
 			ID: newCardID(), BoardID: c.BoardID, Title: c.Title, Prompt: c.Prompt, Attachments: c.Attachments,
-			Status: protocol.BoardTodo, Order: order, Provider: c.Provider, Model: c.Model, ModeID: c.ModeID, Issue: c.Issue,
+			Status: protocol.BoardTodo, Order: order, Provider: c.Provider, Model: c.Model, ModeID: c.ModeID, ThinkingOptionID: c.ThinkingOptionID, Issue: c.Issue,
 		})
 		if err != nil {
 			d.mu.Unlock()
@@ -546,7 +546,7 @@ func (d *Dispatcher) saveCard(c protocol.BoardCard, projectID string) (protocol.
 			return protocol.BoardCard{}, err
 		}
 		cur.Title, cur.Prompt, cur.Attachments = c.Title, c.Prompt, c.Attachments
-		cur.Provider, cur.Model, cur.ModeID = c.Provider, c.Model, c.ModeID
+		cur.Provider, cur.Model, cur.ModeID, cur.ThinkingOptionID = c.Provider, c.Model, c.ModeID, c.ThinkingOptionID
 		if saved, err = d.saveBoardCardLocked(cur); err != nil {
 			d.mu.Unlock()
 			return protocol.BoardCard{}, err
