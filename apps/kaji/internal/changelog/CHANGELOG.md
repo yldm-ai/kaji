@@ -314,7 +314,6 @@
 
 ### Connected computers
 
-- A paired phone or computer knows every address of your computer, at home, over Tailscale and any you add in Settings, tries them in turn and learns new ones by itself; what it sends is encrypted for that computer.
 - Settings > Daemon writes all projects, conversations, settings and saved keys to one encrypted file and brings such a file in on another computer; before it replaces anything it says when and by which Kaji the file was made, and the import can be undone.
 - A daemon is one process again and updates itself in place, so running scripts now also go on with their output during an update; `kaji daemon update` and `kaji daemon rollback` replace the commands of `kaji cluster`.
 - Kaji no longer comes for Windows: new releases have the desktop app for macOS and the command line for macOS and Linux.
