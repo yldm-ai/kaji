@@ -97,7 +97,9 @@ func MultiSessionSplit(t *testing.T) {
 	app.RightClick("id:ws-row-" + other.Workspace.ID)
 	app.WaitFor("id:ws-menu-split-"+other.Workspace.ID, 3*time.Second)
 	app.Press("id:ws-menu-split-" + other.Workspace.ID)
-	app.WaitFor("id:session-split-workspace >> text:Release notes", 3*time.Second)
+	app.WaitUntil(3*time.Second, func() bool {
+		return app.Exists("id:session-split-workspace") && app.Find("id:session-split-workspace").Text == "Release notes"
+	})
 	app.Type("id:session-split-composer", "Run shell verification with permission")
 	app.Key("enter")
 	app.WaitFor("id:attention-header >> text:Write the notes", 8*time.Second)

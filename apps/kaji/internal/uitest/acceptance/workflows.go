@@ -280,7 +280,7 @@ func DeepParityVisualAcceptance(t *testing.T) {
 	app.Press("id:question-submit-btn")
 	app.WaitForGone("id:question-form-card", 5*time.Second)
 	app.WaitFor("id:session-conversation >> text:Which persistence backend should we target?", 5*time.Second)
-	app.WaitFor("id:session-conversation >> text:SQLite WAL", 5*time.Second)
+	app.WaitFor("id:session-conversation >> text:SQLite WAL >> nth=0", 5*time.Second)
 	app.Screenshot("27-desktop-question-answered")
 
 	// A form can be refused with a reason, and both stay in the conversation.
