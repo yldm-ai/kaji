@@ -525,6 +525,7 @@ func (s *AppState) OpenSession(sessionID string) bool {
 	list := s.Sessions.GetUntracked()
 	if idx := s.sessionIdx.findSession(list, sessionID); idx >= 0 {
 		a := list[idx]
+		s.leaveTerminal()
 		s.SelectWorkspace(a.WorkspaceID)
 		s.SelectSession(a.ID)
 		s.ActivePane.Set(PaneChat)

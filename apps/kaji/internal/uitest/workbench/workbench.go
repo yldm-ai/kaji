@@ -228,6 +228,73 @@ func HasNoWorld(t *testing.T) {
 	}
 }
 
+// LeavesTerminal types in the terminal of the dock, which stays on screen, and opens something else: the keyboard goes there, so the app's keys work again.
+func LeavesTerminal(t *testing.T) {
+	app, d, st := start(t, 1440, 900, nsgotest.Environment(core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop}))
+	openDemo(t, app, d)
+	app.Press("id:workbench-terminal")
+	app.WaitFor("id:terminal-dock", 5*time.Second)
+	fixture.WaitState(t, app, 10*time.Second, func() bool { return st.ActiveTerminalID.GetUntracked() != "" })
+	inTerminal := func() {
+		t.Helper()
+		app.Press("id:terminal-active-screen")
+		fixture.WaitState(t, app, 3*time.Second, func() bool { return st.FocusedTerminalID.GetUntracked() == st.ActiveTerminalID.GetUntracked() })
+	}
+	left := func(what string) {
+		t.Helper()
+		app.WaitUntil(3*time.Second, func() bool {
+			return fixture.ReadState(app, func() bool { return st.FocusedTerminalID.GetUntracked() == "" })
+		})
+		if !fixture.ReadState(app, st.DockVisible) {
+			t.Fatalf("%s closed the dock", what)
+		}
+		app.Key("mod+k")
+		app.WaitFor("id:command-center-palette", 3*time.Second)
+		app.Key("escape")
+		app.WaitForGone("id:command-center-palette", 3*time.Second)
+	}
+
+	inTerminal()
+	app.Press("id:explorer-file-main.go")
+	app.WaitFor("id:workbench-tools >> id:tab-editor", 5*time.Second)
+	left("a file")
+
+	inTerminal()
+	app.Press("id:workbench-review")
+	app.WaitFor("id:workbench-tools >> id:tab-diff", 5*time.Second)
+	left("the review")
+
+	inTerminal()
+	app.Press("id:workbench-tools >> id:tab-editor")
+	left("a document's tab")
+
+	inTerminal()
+	session := fixture.ReadState(app, st.SelectedSessionID.GetUntracked)
+	app.Press("id:session-tab-" + session)
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:session-composer-input").Focused })
+	left("a session's tab")
+}
+
+// ReviewKeepsItsKeys types while nothing has the keyboard: beside the review, whose letters are keys, nothing goes to the message, and without it the text is the message again.
+func ReviewKeepsItsKeys(t *testing.T) {
+	app, d, _ := start(t, 1440, 900)
+	openDemo(t, app, d)
+	const composer = "id:session-composer-input"
+	app.Press("id:workbench-review")
+	app.WaitFor("id:workbench-tools >> id:tab-diff", 5*time.Second)
+	app.WaitFor("id:pane-diff", 5*time.Second)
+	app.Key("x")
+	app.Settle()
+	if v := app.Find(composer); v.Text != "" || v.Focused {
+		t.Fatalf("typing beside the review made the message %q, focused %v", v.Text, v.Focused)
+	}
+	app.Press("id:workbench-review")
+	app.WaitForGone("id:pane-diff", 5*time.Second)
+	app.Key("h")
+	app.Key("i")
+	app.WaitUntil(3*time.Second, func() bool { v := app.Find(composer); return v.Text == "hi" && v.Focused })
+}
+
 // NarrowWindow makes the window as narrow as it goes with a file open: it stays an editor's window, and wide again it is as before.
 func NarrowWindow(t *testing.T) {
 	app, d, st := start(t, 1440, 900)
