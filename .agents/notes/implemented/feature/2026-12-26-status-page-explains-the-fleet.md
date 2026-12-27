@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-The page is a live dashboard of the daemon and its connected hosts: the free slots of now, one card per host that starts with how much fits, what limits it and what to do, then charts of CPU, memory and running sessions, and the daemons behind each load balancer.
+The page is a live dashboard of the daemon and its connected hosts: the free slots of now, one card per host that starts with how much fits, what limits it and what to do, then charts of CPU, memory and running sessions, and the last change of the daemon to another version.
 
 - **Files**: `packages/daemon/server/fleetui` holds ES modules that the daemon embeds and serves at `/status/{file}`. The page needs no build step and no dependency. The policy allows styles and scripts from the daemon only, never inline ones.
 - **Contract**: `model.js` turns `/status.json` into what is shown and is pure, so Node tests it without a browser. `view.js` and `charts.js` draw it and update the page in place, which keeps focus, hover and open lists. `app.js` and `controls.js` ask for data and handle filters, order, search, pause, sign-in, language and appearance. Text from a host must reach the page as text, never as markup.

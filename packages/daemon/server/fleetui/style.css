@@ -54,19 +54,19 @@ b { font-weight: 600; }
 .stat.next b { font-size: 20px; line-height: 26px; font-weight: 600; padding-top: 8px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .stat.next.nowhere b { color: var(--muted); }
 
-/* Every card takes the same five rows of the grid (name, tasks, readings, facts, daemons), so the parts of neighbours stand on one line whatever they hold. */
+/* Every card takes the same five rows of the grid (name, tasks, readings, facts, last version change), so the parts of neighbours stand on one line whatever they hold. */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap: 0 14px; container: fleet / inline-size; }
 .card { display: flex; flex-direction: column; min-width: 0; margin-bottom: 14px; padding: 16px 18px 6px; border-radius: 16px; background: var(--surface); }
 @supports (grid-template-rows: subgrid) {
   .card:not(.down) { display: grid; grid-row: span 5; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); row-gap: 0; }
-  .card > .top { grid-row: 1; } .card > .placement { grid-row: 2; } .card > .metrics { grid-row: 3; } .card > .facts { grid-row: 4; } .card > .cluster { grid-row: 5; }
+  .card > .top { grid-row: 1; } .card > .placement { grid-row: 2; } .card > .metrics { grid-row: 3; } .card > .facts { grid-row: 4; } .card > .rollout { grid-row: 5; }
 }
 .card header { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
 .card h2 { font-size: 17px; line-height: 24px; font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .state { display: flex; align-items: center; gap: 5px; height: 24px; color: var(--muted); font-size: 14px; white-space: nowrap; }
 .meta { grid-column: 1 / -1; color: var(--faint); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }
-.meta span:not(:empty):has(~ span:not(:empty))::after, .who span:has(~ span:not(:empty))::after { content: "\00a0· "; color: var(--faint); font-weight: 400; white-space: normal; }
-.meta span, .who span { white-space: nowrap; }
+.meta span:not(:empty):has(~ span:not(:empty))::after { content: "\00a0· "; color: var(--faint); font-weight: 400; white-space: normal; }
+.meta span { white-space: nowrap; }
 .self { color: var(--muted); font-weight: 500; }
 .trouble { margin-top: 6px; }
 .problem { font-weight: 600; }
@@ -117,28 +117,9 @@ b { font-weight: 600; }
 .facts dd { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .facts .zero dd { color: var(--faint); }
 
-.cluster { border-top: 1px solid var(--line); font-size: 13px; line-height: 20px; }
-.cluster summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-height: 44px; padding: 6px 0; cursor: pointer; list-style: none; border-radius: 6px; }
-.cluster summary::-webkit-details-marker { display: none; }
-.cluster details[open] .is-more { transform: rotate(90deg); }
-.cluster .title { flex: 1 0 auto; white-space: nowrap; display: flex; gap: 6px; font-weight: 500; }
-.cluster .count { color: var(--faint); font-weight: 400; }
-.rollout { display: flex; align-items: center; gap: 5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rollout { border-top: 1px solid var(--line); padding: 10px 0; font-size: 13px; line-height: 20px; }
+.rollout .title { display: flex; gap: 5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .rollout .icon { width: 14px; height: 14px; align-self: start; margin-top: 3px; }
-.cluster .error { margin: -4px 0 10px; }
-.cluster .action { margin-bottom: 10px; }
-.cluster details[open] ~ .error { -webkit-line-clamp: none; margin-top: 4px; }
-.balancer { padding-left: 24px; color: var(--faint); font-variant-numeric: tabular-nums; }
-.cluster li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: 8px; padding: 8px 0; }
-.cluster li + li { border-top: 1px solid var(--line); }
-.cluster li .icon { margin-top: 2px; }
-.who { color: var(--muted); font-variant-numeric: tabular-nums; }
-.state-word { color: var(--text); font-weight: 500; }
-.work { color: var(--ok); font-weight: 500; }
-.counts { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 0 14px; color: var(--muted); }
-.counts div { display: flex; gap: 5px; }
-.counts dt { color: var(--faint); }
-.counts dd { font-variant-numeric: tabular-nums; }
 
 /* A computer that cannot be read is one quiet line below the others: the width of a card for its name, the rest for the reason. */
 .card.down { order: 1; grid-column: 1 / -1; padding: 13px 18px; background: none; box-shadow: inset 0 0 0 1px var(--border); }
@@ -169,14 +150,11 @@ b { font-weight: 600; }
   .card { margin-bottom: 12px; padding: 14px 14px 4px; }
   .placement { grid-template-columns: 18px minmax(0, 1fr); }
   .placement .meter { grid-column: 2; margin-top: 8px; }
-  .work { grid-column: 2; }
-  .rollout { padding-left: 24px; }
   .facts { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); column-gap: 20px; }
   .card h2 { -webkit-line-clamp: 3; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .meter .fill { transition: width .4s ease-out; }
-  .cluster .is-more { transition: transform .15s ease-out; }
 }
 @media (forced-colors: active) {
   :root, :root:not([data-theme="light"]), :root[data-theme="dark"] { --ok: CanvasText; --waiting: CanvasText; --waiting-fill: CanvasText; --failed: CanvasText; --surface: Canvas; --track: GrayText; --line: GrayText; --faint: CanvasText; --muted: CanvasText; --ink: CanvasText; --on-ink: Canvas; }

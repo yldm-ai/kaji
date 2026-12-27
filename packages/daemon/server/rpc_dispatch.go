@@ -127,7 +127,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgArenaStandingsReq,
 	)
 
-	// Lifecycle / Update gate / Cluster / Keep-awake
+	// Lifecycle / Update gate / Version / Keep-awake
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleLifecycleSessionRPC(ctx, c, sm)
 	},
@@ -145,10 +145,10 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgDaemonPrepareRestartCancelReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
-		return d.handleClusterRPC(c, sm)
+		return d.handleVersionRPC(c, sm)
 	},
-		protocol.MsgClusterStatusReq,
-		protocol.MsgClusterActionReq,
+		protocol.MsgDaemonVersionStatusReq,
+		protocol.MsgDaemonVersionActionReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleKeepAwakeRPC(c, sm)

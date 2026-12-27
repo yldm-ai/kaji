@@ -5,13 +5,17 @@ package control_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -165,6 +169,39 @@ func TestStartReportsEarlyExit(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected a startup failure")
+	}
+}
+
+func TestFindWaitsForATakeoverThatBeginsWhileItAsks(t *testing.T) {
+	home := t.TempDir()
+	mgr, err := config.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var asked atomic.Int32
+	rec := config.PIDRecord{PID: os.Getpid(), ServerID: mgr.ServerID(), Version: "1", StartedAt: time.Now()}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		switch asked.Add(1) {
+		case 1:
+			mgr.MarkReplacing(os.Getpid())
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		case 2:
+			next := rec
+			next.Version, next.StartedAt = "2", rec.StartedAt.Add(time.Second)
+			_ = mgr.WritePID(next)
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "serverId": rec.ServerID})
+	}))
+	t.Cleanup(srv.Close)
+	rec.ListenAddr = srv.Listener.Addr().String()
+	if err := mgr.WritePID(rec); err != nil {
+		t.Fatal(err)
+	}
+	if inst, ok, err := control.Find(home); err != nil || !ok || !inst.Healthy || inst.Version != "2" {
+		t.Fatalf("found %+v, %v, %v", inst, ok, err)
 	}
 }
 

@@ -1,6 +1,6 @@
 //go:build !js && !ios && !android
 
-package cluster
+package selfupdate
 
 import (
 	"context"

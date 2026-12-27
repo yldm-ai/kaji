@@ -12,17 +12,15 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
-	"github.com/yldm-ai/kaji/packages/daemon/cluster"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/rollout"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
-	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func TestRolloutAppliesABuildThroughTheLoadBalancer(t *testing.T) {
+func TestRolloutAppliesABuild(t *testing.T) {
 	base, other, broken := makeSwapTestBinaries(t)
-	t.Setenv(clusterHelperEnv, "1")
+	t.Setenv(standaloneHelperEnv, "1")
 	// Each version has bytes of its own, by which a node tells whether it has the build.
 	release := func(version string) string {
 		data, err := os.ReadFile(other)
@@ -101,7 +99,7 @@ func TestRolloutAppliesABuildThroughTheLoadBalancer(t *testing.T) {
 			}
 		}
 	}
-	// A crash while it is watched: the balancer goes back, and the build is not offered again unasked.
+	// A crash while it is watched: the previous build starts, and this one is not offered again unasked.
 	crashing := options(release("0.4.0.0"), "0.4.0.0")
 	crashing.Soak = 30 * time.Second
 	if got := during(crashing, syscall.SIGKILL, func(control.Instance) {}); got.Outcome != rollout.Failed || got.From != "0.2.0.0" || !strings.Contains(got.Detail, "went back") {
@@ -111,28 +109,10 @@ func TestRolloutAppliesABuildThroughTheLoadBalancer(t *testing.T) {
 	crashing.Retry, crashing.Soak = true, time.Second
 	expect(crashing, rollout.Rolled, "0.4.0.0", "")
 
-	// A daemon that hangs does not crash, so the balancer keeps it, and Apply goes back.
+	// A daemon that hangs does not crash, so Apply ends it.
 	hanging := options(release("0.5.0.0"), "0.5.0.0")
 	hanging.Soak = 5 * time.Second
-	// It wakes up when it is asked to drain, or the balancer would wait a minute before it ends it.
-	wake := func(inst control.Instance) {
-		balancer, err := cluster.Find(ctx, home, inst.BalancerPID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for {
-			if st, err := balancer.Status(ctx); err == nil && st.Rollout != nil && st.Rollout.Action == protocol.ClusterRollBack {
-				_ = syscall.Kill(inst.PID, syscall.SIGCONT)
-				return
-			}
-			select {
-			case <-ctx.Done():
-				t.Fatal("Apply did not go back")
-			case <-time.After(20 * time.Millisecond):
-			}
-		}
-	}
-	if got := during(hanging, syscall.SIGSTOP, wake); got.Outcome != rollout.Failed || got.Version != "0.4.0.0" || !strings.Contains(got.Detail, "went back to 0.4.0.0") {
+	if got := during(hanging, syscall.SIGSTOP, func(control.Instance) {}); got.Outcome != rollout.Failed || got.Version != "0.4.0.0" || !strings.Contains(got.Detail, "went back to 0.4.0.0") {
 		t.Fatalf("a hanging daemon: %+v", got)
 	}
 

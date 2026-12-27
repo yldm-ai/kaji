@@ -357,17 +357,17 @@ func (t *controlRollouts) changes(ctx context.Context, r *protocol.HookRollout, 
 
 // why asks a host that went back for the reason.
 func (t *controlRollouts) why(ctx context.Context, h rolloutHostView) string {
-	var st protocol.ClusterStatus
+	var st protocol.DaemonVersions
 	switch {
 	case h.serverID == t.c.local.serverID:
-		st = t.c.d.clusterStatus()
+		st = t.c.d.daemonVersions()
 	case h.cli == nil:
 		return ""
 	default:
 		ctx, cancel := context.WithTimeout(ctx, rolloutAskHost)
 		defer cancel()
 		var err error
-		if st, err = h.cli.ClusterStatus(ctx); err != nil {
+		if st, err = h.cli.DaemonVersions(ctx); err != nil {
 			return ""
 		}
 	}
@@ -375,7 +375,7 @@ func (t *controlRollouts) why(ctx context.Context, h rolloutHostView) string {
 	case r == nil:
 	case r.Error != "":
 		return r.Error
-	case r.Action == protocol.ClusterRollBack:
+	case r.Action == protocol.DaemonRollBack:
 		return "it was rolled back on request"
 	}
 	return ""

@@ -9,10 +9,8 @@ import { words } from "./words.js";
  * @typedef {{key: "cpu"|"memory"|"sessions", label: string, value: number|null, text: string, limit: number, limitText: string, max: number, over: boolean, known: boolean, series: Point[]}} Metric  known is false without a load reading
  * @typedef {{key: string, label: string, value: string}} Fact
  * @typedef {{kind: "next"|"ready"|"blocked", wrong: boolean, reason: string, title: string, detail: string, action: string, slots: number|null, used: number|null}} Placement  used is the share of its limits, 1 is full; slots is the sessions that fit now, null when that is not known
- * @typedef {{key: string, pid: number, version: string, state: string, stateLabel: string, uptime: string, receives: boolean, facts: Fact[]}} Member
  * @typedef {{state: string, title: string, error: string, action: string}} Rollout
- * @typedef {{balancerPid: number, title: string, members: Member[], rollout: Rollout|null}} Cluster
- * @typedef {{key: string, name: string, self: boolean, state: string, stateLabel: string, icon: string, attention: boolean, version: string, uptime: string, problem: string, action: string, error: string, metrics: Metric[], facts: Fact[], placement: Placement|null, cluster: Cluster|null, search: string}} Host
+ * @typedef {{key: string, name: string, self: boolean, state: string, stateLabel: string, icon: string, attention: boolean, version: string, uptime: string, problem: string, action: string, error: string, metrics: Metric[], facts: Fact[], placement: Placement|null, rollout: Rollout|null, search: string}} Host
  * @typedef {{hosts: number, online: number, attention: string[], running: number, slots: number, queued: number, next: string, nextRoom: string, why: string}} Summary  attention holds names
  * @typedef {{collectedAt: number, summary: Summary, hosts: Host[]}} Fleet
  */
@@ -153,29 +151,18 @@ function badge(n, p, t) {
   if (n.state === "draining") return { icon: n.state, label: t.restarting };
   if (n.state !== "active") return { icon: n.state || "", label: stateLabel(n.state, t) };
   if (p?.wrong) return { icon: "trouble", label: Object.hasOwn(t.trouble, p.reason) ? t.trouble[p.reason] : t.blocked };
-  if (n.cluster?.rollout?.state === "failed") return { icon: "trouble", label: t.updateFailed };
+  if (n.versions?.rollout?.state === "failed") return { icon: "trouble", label: t.updateFailed };
   return { icon: "active", label: t.online };
 }
 
 function rolloutTitle(r, t) {
   const label = word(t.rollout, r.state), from = version(r.from), to = version(r.to);
-  // Draining replaces a daemon by one of the same version.
   if (!from || !to || from === to) return [label, to || from].filter(Boolean).join(" ");
   return t.with(label, from, to);
 }
 
-function cluster(c, now, t) {
-  if (!c?.balancerPid) return null;
-  const r = c.rollout;
-  return {
-    balancerPid: c.balancerPid, title: t.balancer(c.balancerPid),
-    members: list(c.members).map(m => ({
-      key: String(m.pid), pid: m.pid, version: version(m.version), state: m.state || "", stateLabel: stateLabel(m.state, t), receives: m.state === "active",
-      uptime: since(m.startedAt, now, t),
-      facts: ["workers", "runningSessions", "terminals", "scripts"].filter(key => number(m[key]) !== null).map(key => ({ key, label: t[key], value: String(m[key]) })),
-    })),
-    rollout: r ? { state: r.state || "", title: rolloutTitle(r, t), error: r.error || "", action: r.state === "failed" ? t.actions.rollout : "" } : null,
-  };
+function rollout(r, t) {
+  return r ? { state: r.state || "", title: rolloutTitle(r, t), error: r.error || "", action: r.state === "failed" ? t.actions.rollout : "" } : null;
 }
 
 function host(n, now, t) {
@@ -194,10 +181,10 @@ function host(n, now, t) {
   const p = placement(n, now, t), name = n.name || n.id || n.serverId || UNKNOWN, { icon, label } = badge(n, p, t);
   return {
     key: n.id || "self", name, self: !n.id, state: n.state || "", stateLabel: label, icon,
-    attention: isDown(n) || Boolean(p?.wrong) || n.cluster?.rollout?.state === "failed",
+    attention: isDown(n) || Boolean(p?.wrong) || n.versions?.rollout?.state === "failed",
     version: version(n.version), uptime: s ? duration(s.uptimeSec, t) : "",
     problem: isDown(n) ? t.problems[n.state] : "", action: isDown(n) ? t.actions[n.state] : "", error: n.error || "",
-    metrics: metrics(n, now, t), facts, placement: p, cluster: cluster(n.cluster, now, t),
+    metrics: metrics(n, now, t), facts, placement: p, rollout: rollout(n.versions?.rollout, t),
     search: [name, n.serverId, n.version, label].filter(Boolean).join(" ").toLowerCase(),
   };
 }

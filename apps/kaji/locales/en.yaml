@@ -4816,47 +4816,25 @@ daemonRunAsService:
 daemonRunAsServiceDetail:
   message: "Starts the daemon at login with launchd or systemd and restarts it after a crash, without the app"
 clusterTitle:
-  message: "Running daemons"
-clusterBalancer:
-  message: "Load balancer"
-clusterBalancerDetail:
-  message: "Clients and workers connect only to it, and it picks the daemon for each of them"
-clusterAlone:
-  message: "Does all work, without a load balancer"
-clusterActive:
-  message: "Active"
-clusterDraining:
-  message: "Draining"
+  message: "Version"
 clusterUpdating:
   message: "Updating"
 clusterWaiting:
   message: "Waiting"
 clusterFailed:
   message: "Failed"
-clusterNewWork:
-  message: "The load balancer sends all work here"
-clusterDrainingDetail:
-  message: "The load balancer sends no work here; leaves when its scripts end"
-clusterStandbyDetail:
-  message: "Starting; the load balancer sends work here once it is ready"
 clusterUptime:
   message: "up {time}"
-clusterWorkers:
-  message: "{count, plural, one {# worker} other {# workers}}"
-clusterTerminals:
-  message: "{count, plural, one {# terminal} other {# terminals}}"
-clusterScripts:
-  message: "{count, plural, one {# script} other {# scripts}}"
 clusterLastChange:
   message: "Last change"
 clusterRolloutRunning:
-  message: "The load balancer is moving work from v{from} to v{to}"
+  message: "Changing from v{from} to v{to}"
 clusterRolloutWaiting:
-  message: "The load balancer moves work to v{to} once the daemon is free ({reason})"
+  message: "Changes to v{to} once the daemon is free ({reason})"
 clusterRolloutFailed:
-  message: "The load balancer did not move work to v{to}: {reason}"
+  message: "Did not change to v{to}: {reason}"
 clusterRolloutDone:
-  message: "The load balancer moved work from v{from} to v{to}"
+  message: "Changed from v{from} to v{to}"
 clusterUpdates:
   message: "Daemon updates"
 clusterUnmanaged:
@@ -4883,22 +4861,12 @@ clusterUpdateSoon:
   message: "The first check runs soon"
 clusterUpdateNow:
   message: "Update now"
-clusterDrain:
-  message: "Drain"
 clusterRollBack:
   message: "Roll back"
-clusterStopScripts:
-  message: "Stop scripts"
-clusterDrainTitle:
-  message: "Drain this daemon?"
-clusterDrainActiveText:
-  message: "The load balancer moves all work to a fresh daemon of the same version. Sessions, terminals and scripts go on, and open connections reconnect."
-clusterDrainScriptsText:
-  message: "{count, plural, one {This stops the # script it still runs, and the daemon leaves.} other {This stops the # scripts it still runs, and the daemon leaves.}}"
 clusterRollBackTitle:
   message: "Roll back to v{version}?"
 clusterRollBackText:
-  message: "The load balancer moves all work to the previous version, and automatic updates skip the current one. Sessions, terminals and scripts go on, but your database stays as the newer version left it."
+  message: "The daemon goes back to the previous version, and automatic updates skip the current one. Sessions, terminals and scripts go on, but your database stays as the newer version left it."
 daemonStorage:
   message: "Storage"
 daemonStorageShow:
@@ -9757,14 +9725,12 @@ placementNotLinked:
   message: "No automatic tasks: not linked to the current computer"
 placementLimits:
   message: "Limits: CPU {cpu}, memory {memory}, {disk} disk free"
-nodeDrainTitle:
-  message: "Drain the daemon with PID {pid} on {host}?"
 nodeRollBackTitle:
   message: "Roll back {host} to v{version}?"
 nodeUpdateTitle:
   message: "Update the daemon on {host} now?"
 nodeUpdateText:
-  message: "Kaji looks for the newest release, and the load balancer moves all work to it. Sessions, terminals and scripts go on, and open connections reconnect."
+  message: "Kaji looks for the newest release and installs it. Sessions, terminals and scripts go on, and open connections reconnect."
 settingsPlacement:
   message: "Automatic tasks"
 settingsPlacementAccept:

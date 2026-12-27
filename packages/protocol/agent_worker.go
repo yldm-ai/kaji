@@ -43,7 +43,7 @@ type AgentWorker struct {
 	// TurnStartedAt is set while a turn runs, and IdleSince while the worker is idle. Workers of older versions do not say since when.
 	TurnStartedAt *time.Time `json:"turnStartedAt,omitempty"`
 	IdleSince     *time.Time `json:"idleSince,omitempty"`
-	// DaemonPID and DaemonVersion are the daemon it is attached to; behind a load balancer, the one the balancer chose.
+	// DaemonPID and DaemonVersion are the daemon it is attached to.
 	DaemonPID     int    `json:"daemonPid"`
 	DaemonVersion string `json:"daemonVersion"`
 }

@@ -13,7 +13,6 @@ The deploy service extends the PATH too, for the sign-in programs of a kubeconfi
 - **The daemon appends the usual folders for user-installed programs to its PATH when it starts** (`toolpath.Augment`, called by `prepareDaemonEnv`). Sessions, terminals, git and `gh` inherit the result. It takes `login.ExtendPath` of nsgo-deployer, which the deploy service uses, and adds the folders that one lacks.
 - **What the PATH has stays first and in its order.** A program that was found before is never replaced by another one.
 - **Folders are added whether they exist or not**, so a CLI that is installed later is found without a restart.
-- **The balancer and each daemon behind it do this.** After an update the balancer can still be of a version that does not.
 - The commands that run a daemon do it, not `server.Start`: tests and demos start daemons inside a process that is not theirs.
 
 ## Alternatives considered

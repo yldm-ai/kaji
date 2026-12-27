@@ -4716,47 +4716,25 @@ daemonRunAsService:
 daemonRunAsServiceDetail:
   message: "launchd または systemd がログイン時にデーモンを起動し、クラッシュ後に再起動します。アプリは不要です"
 clusterTitle:
-  message: "稼働中のデーモン"
-clusterBalancer:
-  message: "ロードバランサー"
-clusterBalancerDetail:
-  message: "クライアントとワーカーはロードバランサーだけに接続し、どのデーモンにつなぐかはロードバランサーが決めます"
-clusterAlone:
-  message: "ロードバランサーなしで、すべての作業を行います"
-clusterActive:
-  message: "稼働中"
-clusterDraining:
-  message: "終了待ち"
+  message: "バージョン"
 clusterUpdating:
   message: "更新中"
 clusterWaiting:
   message: "待機中"
 clusterFailed:
   message: "失敗"
-clusterNewWork:
-  message: "ロードバランサーがすべての作業をここへ送ります"
-clusterDrainingDetail:
-  message: "ロードバランサーは作業を送りません。スクリプトが終わると停止します"
-clusterStandbyDetail:
-  message: "起動中。準備ができるとロードバランサーが作業を送ります"
 clusterUptime:
   message: "稼働時間 {time}"
-clusterWorkers:
-  message: "ワーカー {count} 個"
-clusterTerminals:
-  message: "ターミナル {count} 個"
-clusterScripts:
-  message: "スクリプト {count} 個"
 clusterLastChange:
   message: "直近の切り替え"
 clusterRolloutRunning:
-  message: "ロードバランサーが作業を v{from} から v{to} へ移しています"
+  message: "v{from} から v{to} へ変更しています"
 clusterRolloutWaiting:
-  message: "デーモンの手が空きしだい、ロードバランサーが作業を v{to} へ移します（{reason}）"
+  message: "デーモンの手が空きしだい、v{to} へ変更します（{reason}）"
 clusterRolloutFailed:
-  message: "ロードバランサーは作業を v{to} へ移せませんでした: {reason}"
+  message: "v{to} へ変更できませんでした: {reason}"
 clusterRolloutDone:
-  message: "ロードバランサーが作業を v{from} から v{to} へ移しました"
+  message: "v{from} から v{to} へ変更しました"
 clusterUpdates:
   message: "デーモンの更新"
 clusterUnmanaged:
@@ -4783,22 +4761,12 @@ clusterUpdateSoon:
   message: "まもなく最初の確認を行います"
 clusterUpdateNow:
   message: "今すぐ更新"
-clusterDrain:
-  message: "入れ替える"
 clusterRollBack:
   message: "元に戻す"
-clusterStopScripts:
-  message: "スクリプトを停止"
-clusterDrainTitle:
-  message: "このデーモンを入れ替えますか？"
-clusterDrainActiveText:
-  message: "ロードバランサーがすべての作業を同じバージョンの新しいデーモンへ移します。セッション、ターミナル、スクリプトは動き続け、接続はつなぎ直されます。"
-clusterDrainScriptsText:
-  message: "まだ動いているスクリプト {count} 個を停止し、デーモンを終了します。"
 clusterRollBackTitle:
   message: "v{version} に戻しますか？"
 clusterRollBackText:
-  message: "ロードバランサーがすべての作業を前のバージョンへ移し、自動更新は現在のバージョンをスキップします。セッション、ターミナル、スクリプトは動き続けますが、データベースは新しいバージョンが変更した状態のままです。"
+  message: "デーモンは前のバージョンへ戻り、自動更新は現在のバージョンをスキップします。セッション、ターミナル、スクリプトは動き続けますが、データベースは新しいバージョンが変更した状態のままです。"
 daemonStorage:
   message: "ストレージ"
 daemonStorageShow:
@@ -9586,14 +9554,12 @@ placementNotLinked:
   message: "自動タスクなし：現在のコンピュータと未接続"
 placementLimits:
   message: "上限：CPU {cpu}、メモリ {memory}、ディスクの空き {disk}"
-nodeDrainTitle:
-  message: "{host} のデーモン（PID {pid}）を入れ替えますか？"
 nodeRollBackTitle:
   message: "{host} を v{version} に戻しますか？"
 nodeUpdateTitle:
   message: "{host} のデーモンを今すぐ更新しますか？"
 nodeUpdateText:
-  message: "Kaji が最新のリリースを確認し、ロードバランサーがすべての作業をそこへ移します。セッション、ターミナル、スクリプトは動き続け、接続はつなぎ直されます。"
+  message: "Kaji が最新のリリースを確認してインストールします。セッション、ターミナル、スクリプトは動き続け、接続はつなぎ直されます。"
 settingsPlacement:
   message: "自動タスク"
 settingsPlacementAccept:

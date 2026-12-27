@@ -45,9 +45,9 @@ type Node struct {
 	NeedsUpdate bool
 	// Placement is what the active daemon knows about placing work on this one. A saved host it has no link to has the reason NodeNotLinked and its own load. It is nil while nothing is known.
 	Placement *protocol.PlacementHost
-	// Cluster has the daemons behind the node's address, nil before the first answer and for a daemon that predates it.
-	Cluster *protocol.ClusterStatus
-	// CanManage is whether the app may drain and replace them.
+	// Versions says what can take the place of the node's daemon, nil before the first answer and for a daemon that predates it.
+	Versions *protocol.DaemonVersions
+	// CanManage is whether the app may replace the daemon.
 	CanManage bool
 	// Error says why the phase is NodeFailed, "" when the app does not know.
 	Error string
@@ -181,7 +181,7 @@ func (n *NodesState) List() []Node {
 		if f.reachable {
 			node.Status, node.Machine, node.NeedsUpdate = r.status, r.machine, r.outdated
 			node.CPU, node.Memory, node.Load = r.cpu, r.memory, r.load
-			node.Cluster, node.CanManage = clusters[node.ID].status, n.canManage(node, active)
+			node.Versions, node.CanManage = clusters[node.ID].status, n.canManage(node, active)
 			if r.status != nil {
 				node.Version = cmp.Or(r.status.Version, node.Version)
 			}

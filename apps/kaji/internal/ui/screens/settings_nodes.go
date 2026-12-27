@@ -112,7 +112,7 @@ func nodeCard(cx *core.Scope, app *state.AppState, item func() state.Node, compa
 		core.Show{When: func() bool { return item().Placement != nil }, Then: func(cx *core.Scope) core.Node {
 			return nodePlacement(cx, id+"-placement", item)
 		}},
-		core.Show{When: func() bool { c := item().Cluster; return c != nil && c.BalancerPID != 0 }, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { v := item().Versions; return v != nil && !v.Managed }, Then: func(cx *core.Scope) core.Node {
 			return nodeDaemons(cx, app, id+"-cluster", item, compact)
 		}},
 	}}

@@ -33,7 +33,7 @@ type DaemonLifecycle struct {
 	KeepAwake *core.Signal[protocol.KeepAwakeStatus]
 	// Updates is the local daemon's pending update and the active host's busy report (see daemon_update.go).
 	Updates *DaemonUpdates
-	// Cluster is the active host's daemons (see daemon_cluster.go).
+	// Cluster is the version of the active host's daemon (see daemon_cluster.go).
 	Cluster *DaemonCluster
 	// Storage is what the active host's daemon keeps on the disk (see daemon_storage.go).
 	Storage *DaemonStorage

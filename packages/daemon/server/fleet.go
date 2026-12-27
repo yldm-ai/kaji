@@ -47,10 +47,10 @@ func (f *fleetState) fresh() (protocol.FleetStatus, bool) {
 	return f.last, time.Since(f.last.CollectedAt) < fleetMaxAge
 }
 
-// fleetHostStatus is daemon.status with the part a balancer adds.
+// fleetHostStatus is daemon.status with what can take the place of the daemon.
 type fleetHostStatus struct {
 	protocol.DaemonStatus
-	Cluster *protocol.ClusterStatus `json:"cluster"`
+	Versions *protocol.DaemonVersions `json:"versions"`
 }
 
 // fleetStatus lists this daemon and every connected host. It fails only when ctx ends first.
@@ -112,13 +112,13 @@ func (d *Daemon) collectFleetStatus() protocol.FleetStatus {
 				n.State, n.Error, n.Load = protocol.FleetFailed, err.Error(), nil
 			default:
 				n.Status, n.Version, n.State = &s.DaemonStatus, s.Version, protocol.FleetActive
-				if s.Cluster != nil && s.Cluster.BalancerPID != 0 {
-					n.Cluster = s.Cluster
+				if s.Versions != nil && !s.Versions.Managed {
+					n.Versions = s.Versions
 				}
 				if s.Draining {
 					n.State = protocol.FleetDraining
 				}
-				if n.Cluster != nil && n.Cluster.Rollout != nil && n.Cluster.Rollout.State == protocol.RolloutRunning {
+				if n.Versions != nil && n.Versions.Rollout != nil && n.Versions.Rollout.State == protocol.RolloutRunning {
 					n.State = protocol.FleetUpdating
 				}
 			}
@@ -139,10 +139,8 @@ func (d *Daemon) ownFleetStatus() fleetHostStatus {
 		workers := d.agentWorkers.Count()
 		s.Workers = &workers
 	}
-	if d.opts.ClusterStatus != nil {
-		cluster := d.clusterStatus()
-		s.Cluster = &cluster
-	}
+	versions := d.daemonVersions()
+	s.Versions = &versions
 	return s
 }
 

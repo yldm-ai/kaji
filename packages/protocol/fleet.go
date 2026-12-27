@@ -26,7 +26,7 @@ type FleetSample struct {
 	Running int `json:"running"`
 }
 
-// FleetNode is a host with its daemon, or its daemons behind a load balancer.
+// FleetNode is a host with its daemon.
 type FleetNode struct {
 	// ID is the connected host's ID, or empty for the daemon that answers.
 	ID       string `json:"id"`
@@ -46,8 +46,8 @@ type FleetNode struct {
 	// Reason says why the host gets no automatically placed work, and Next marks the one that gets the next.
 	Reason string `json:"reason,omitempty"`
 	Next   bool   `json:"next,omitempty"`
-	// Cluster is nil for a daemon that does not run behind a load balancer.
-	Cluster *ClusterStatus `json:"cluster,omitempty"`
+	// Versions is nil for a daemon that something else replaces.
+	Versions *DaemonVersions `json:"versions,omitempty"`
 }
 
 // FleetStatus lists every host a daemon knows, itself first.

@@ -71,10 +71,10 @@ type StopResult struct {
 // ErrUnresponsive is returned when the recorded daemon process is alive but does not answer /health, so Stop will not signal it without Force.
 var ErrUnresponsive = errors.New("the recorded daemon process does not answer /health")
 
-// takeoverWait bounds how long find waits for a daemon behind a balancer that does not answer, because another one usually takes over from it at that moment.
+// takeoverWait bounds how long find waits for a daemon that is being replaced.
 const takeoverWait = 10 * time.Second
 
-// Find returns the daemon published for home when its process, or the balancer in front of it, is alive. Healthy reports whether /health answered with the same server ID.
+// Find returns the daemon published for home when its process is alive. Healthy reports whether /health answered with the same server ID.
 func Find(home string) (Instance, bool, error) {
 	mgr, err := config.OpenRecords(home)
 	if err != nil {
@@ -83,20 +83,20 @@ func Find(home string) (Instance, bool, error) {
 	return find(mgr)
 }
 
-// Alive reports whether the process of the daemon published for home, or the balancer in front of it, exists. Unlike Find it asks the daemon nothing, so a busy one counts too.
+// Alive reports whether the process of the daemon published for home exists. Unlike Find it asks the daemon nothing, so a busy one counts too.
 func Alive(home string) bool {
 	mgr, err := config.OpenRecords(home)
 	if err != nil {
 		return false
 	}
 	rec, err := mgr.ReadPID()
-	return err == nil && rec.ListenAddr != "" && (ProcessAlive(rec.PID) || ProcessAlive(rec.BalancerPID))
+	return err == nil && rec.ListenAddr != "" && ProcessAlive(rec.PID)
 }
 
 func find(mgr *config.Manager) (Instance, bool, error) {
 	for deadline := time.Now().Add(takeoverWait); ; time.Sleep(100 * time.Millisecond) {
 		inst, ok, err := look(mgr)
-		if err != nil || !ok || inst.Healthy || inst.BalancerPID == 0 || time.Now().After(deadline) {
+		if err != nil || !ok || inst.Healthy || !inst.Replacing || time.Now().After(deadline) {
 			return inst, ok, err
 		}
 	}
@@ -110,11 +110,17 @@ func look(mgr *config.Manager) (Instance, bool, error) {
 	if err != nil {
 		return Instance{}, false, err
 	}
-	if !ProcessAlive(rec.PID) && !ProcessAlive(rec.BalancerPID) {
+	if !ProcessAlive(rec.PID) {
 		return Instance{}, false, nil
 	}
 	inst := Instance{PIDRecord: rec}
 	inst.Healthy = probeHealth(rec.ListenAddr, rec.ServerID, time.Second)
+	if !inst.Healthy && !rec.Replacing {
+		// The takeover may have begun, or even ended, after the record was read.
+		if now, err := mgr.ReadPID(); err == nil && now.PID == rec.PID && (now.Replacing || !now.StartedAt.Equal(rec.StartedAt)) {
+			inst.Replacing = true
+		}
+	}
 	return inst, true, nil
 }
 
@@ -179,7 +185,7 @@ func Start(opts StartOptions) (StartResult, error) {
 		case <-timer.C:
 		}
 		rec, err := mgr.ReadPID()
-		if err == nil && (rec.PID == pid || rec.BalancerPID == pid) {
+		if err == nil && rec.PID == pid {
 			if probeHealth(rec.ListenAddr, rec.ServerID, time.Second) {
 				return StartResult{Spawned: true, Instance: Instance{PIDRecord: rec, Healthy: true}, LogPath: logPath}, nil
 			}
@@ -250,13 +256,8 @@ func Stop(home string, opts StopOptions) (StopResult, error) {
 	if !opts.Force {
 		return StopResult{PID: inst.PID}, fmt.Errorf("daemon pid %d did not exit within %s; rerun with --force", inst.PID, timeout)
 	}
-	for _, pid := range []int{inst.PID, inst.BalancerPID} {
-		if pid <= 0 {
-			continue
-		}
-		if p, err := os.FindProcess(pid); err == nil {
-			_ = p.Kill()
-		}
+	if p, err := os.FindProcess(inst.PID); err == nil {
+		_ = p.Kill()
 	}
 	if waitGone(inst, killTimeout) {
 		mgr.ClearPID()
@@ -265,12 +266,12 @@ func Stop(home string, opts StopOptions) (StopResult, error) {
 	return StopResult{PID: inst.PID}, fmt.Errorf("daemon pid %d survived a forced kill", inst.PID)
 }
 
-// waitGone waits until the daemon process and its balancer, which holds the listen address, exit.
+// waitGone waits until the daemon process exits.
 func waitGone(inst Instance, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	delay := 10 * time.Millisecond
 	for {
-		if !ProcessAlive(inst.PID) && (inst.BalancerPID == 0 || !ProcessAlive(inst.BalancerPID)) {
+		if !ProcessAlive(inst.PID) {
 			return true
 		}
 		rem := time.Until(deadline)

@@ -4716,47 +4716,25 @@ daemonRunAsService:
 daemonRunAsServiceDetail:
   message: "由 launchd 或 systemd 在登录时启动守护进程，崩溃后自动重启，无需打开应用"
 clusterTitle:
-  message: "运行中的守护进程"
-clusterBalancer:
-  message: "负载均衡器"
-clusterBalancerDetail:
-  message: "客户端和工作进程只连接负载均衡器，由它为每个连接选择守护进程"
-clusterAlone:
-  message: "承担所有工作，没有负载均衡器"
-clusterActive:
-  message: "活动"
-clusterDraining:
-  message: "排空中"
+  message: "版本"
 clusterUpdating:
   message: "更新中"
 clusterWaiting:
   message: "等待中"
 clusterFailed:
   message: "失败"
-clusterNewWork:
-  message: "负载均衡器把所有工作分配到这里"
-clusterDrainingDetail:
-  message: "负载均衡器不再分配工作到这里，脚本结束后退出"
-clusterStandbyDetail:
-  message: "正在启动，就绪后负载均衡器会把工作分配到这里"
 clusterUptime:
   message: "已运行 {time}"
-clusterWorkers:
-  message: "{count} 个工作进程"
-clusterTerminals:
-  message: "{count} 个终端"
-clusterScripts:
-  message: "{count} 个脚本"
 clusterLastChange:
   message: "最近一次更换"
 clusterRolloutRunning:
-  message: "负载均衡器正在把工作从 v{from} 转到 v{to}"
+  message: "正在从 v{from} 更换到 v{to}"
 clusterRolloutWaiting:
-  message: "守护进程空闲后，负载均衡器会把工作转到 v{to}（{reason}）"
+  message: "守护进程空闲后会更换到 v{to}（{reason}）"
 clusterRolloutFailed:
-  message: "负载均衡器未能把工作转到 v{to}：{reason}"
+  message: "未能更换到 v{to}：{reason}"
 clusterRolloutDone:
-  message: "负载均衡器已把工作从 v{from} 转到 v{to}"
+  message: "已从 v{from} 更换到 v{to}"
 clusterUpdates:
   message: "守护进程更新"
 clusterUnmanaged:
@@ -4783,22 +4761,12 @@ clusterUpdateSoon:
   message: "即将进行首次检查"
 clusterUpdateNow:
   message: "立即更新"
-clusterDrain:
-  message: "排空"
 clusterRollBack:
   message: "回退"
-clusterStopScripts:
-  message: "停止脚本"
-clusterDrainTitle:
-  message: "要排空此守护进程吗？"
-clusterDrainActiveText:
-  message: "负载均衡器会把所有工作转到同版本的新守护进程。会话、终端和脚本继续运行，已有连接会重新连接。"
-clusterDrainScriptsText:
-  message: "这会停止它仍在运行的 {count} 个脚本，然后守护进程退出。"
 clusterRollBackTitle:
   message: "要回退到 v{version} 吗？"
 clusterRollBackText:
-  message: "负载均衡器会把所有工作转到上一版本，自动更新会跳过当前版本。会话、终端和脚本继续运行，但数据库保持新版本修改后的状态。"
+  message: "守护进程会回到上一版本，自动更新会跳过当前版本。会话、终端和脚本继续运行，但数据库保持新版本修改后的状态。"
 daemonStorage:
   message: "存储空间"
 daemonStorageShow:
@@ -9586,14 +9554,12 @@ placementNotLinked:
   message: "不接收自动任务：未与当前电脑连接"
 placementLimits:
   message: "上限：CPU {cpu}，内存 {memory}，保留磁盘 {disk}"
-nodeDrainTitle:
-  message: "要排空 {host} 上 PID 为 {pid} 的守护进程吗？"
 nodeRollBackTitle:
   message: "要将 {host} 回退到 v{version} 吗？"
 nodeUpdateTitle:
   message: "要立即更新 {host} 上的守护进程吗？"
 nodeUpdateText:
-  message: "Kaji 会查找最新版本，负载均衡器会把所有工作转到该版本。会话、终端和脚本继续运行，已有连接会重新连接。"
+  message: "Kaji 会查找并安装最新版本。会话、终端和脚本继续运行，已有连接会重新连接。"
 settingsPlacement:
   message: "自动任务"
 settingsPlacementAccept:

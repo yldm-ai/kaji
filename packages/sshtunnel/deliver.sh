@@ -38,7 +38,7 @@ main() {
 	fi
 	# Cleanup leaves recent builds alone.
 	touch "$bin" "$dir"
-	# A lost connection must not end the build while the load balancer changes daemons.
+	# A lost connection must not end the build while the daemon changes to it.
 	trap : HUP PIPE TERM
 	"$bin" --home "$home" "$@" </dev/null
 }

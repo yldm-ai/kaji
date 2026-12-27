@@ -587,37 +587,36 @@ The daemon copies its database into the `backups` folder of its home once a day 
 
 #### Standalone daemons
 
-A daemon that runs without the desktop app on macOS or Linux, as a service, over SSH or with `kaji daemon start`, installs new releases by itself. It looks for one every 15 minutes, checks its signature and tries it out in an empty home. Then it rolls it in, the way Kubernetes updates a deployment, and does the same for every later version:
+A daemon that runs without the desktop app on macOS or Linux, as a service, over SSH or with `kaji daemon start`, installs new releases by itself. It looks for one every 15 minutes, checks its signature and tries it out in an empty home. Then the daemon replaces itself:
 
-1. The load balancer starts the new daemon beside the old one, and the new one proves on a copy of your database that it can work with it. Until then, the old one is not touched.
-2. The old daemon hands over, the new one passes a health check, and the load balancer sends it all work.
-3. The old daemon drains and is removed.
+1. The new version proves on a copy of your database that it can work with it. Until then, nothing changes.
+2. The daemon waits until it runs no work that only it can finish, saves everything and becomes the new version. It stays the same process at the same address, so there is never a second one.
 
 Nothing has to stop for that:
 
-- `kaji daemon run` is a small load balancer that holds the address and starts the daemons behind it. Clients and workers only talk to the load balancer, and it alone decides which daemon each connection goes to: the newest healthy one. Connections that arrive during the change wait for it, and open ones reconnect.
-- Running session turns and terminals live in worker processes of their own. The load balancer takes them from the old daemon and connects them to the new one, so a worker never has two. Each session's next turn runs on the new version.
-- Running scripts stay with the daemon that started them. It gets no more work and leaves when the last one ends. Until then, the new daemon shows and stops them.
+- Running session turns and terminals live in worker processes of their own, which the new version connects to. Each session's next turn runs on the new version.
+- Running scripts go on, and none of their output is lost.
+- Connections that arrive during the change wait for it, and open ones reconnect.
 - Work that only the daemon itself can finish, such as a session move, a Kiln job or a turn without a worker, is not cut short. The update waits for it, and the daemon takes new work as usual until then.
-- A new daemon that does not come up, or that crashes within ten minutes, is replaced by the previous version, which the load balancer starts again. That release is then skipped.
-- A daemon that crashes later is started again by the load balancer, and running session turns and terminals go on. After five crashes in ten minutes it gives up and leaves the restart to the service manager.
+- A version that does not start, hangs while it starts or stops answering at once gives way to the previous one by itself. One that crashes within ten minutes does too, as soon as the service manager starts the daemon again. That release is then skipped.
+
+The service manager (launchd or systemd) starts a daemon again that crashed, and running session turns and terminals go on. A daemon that you started by hand stays down until you start it again.
 
 The `kaji` command follows the daemon. On macOS and Linux, a daemon that runs as a service, or for the default home, links an existing `~/.local/bin/kaji` to its own build each time it starts, so `kaji --version` names the version of the daemon after every update. It leaves a program that is not Kaji alone. `kaji daemon link-cli` does it at once and also creates the command. An installed file elsewhere is not replaced. When that file is an older release than the build the daemon updated itself to, it hands every command to that build, so both have one version and `kaji daemon status` shows one. After a rollback it goes back with the daemon. To run the installed file itself, set `KAJI_NO_FORWARD=1`. A build of your own runs itself when you call it by its path. Command lines from before this existed cannot do it: install a current release over them once.
 
-Every daemon also serves a web page with the live state of itself and all hosts it is connected to: version, state, sessions, workers, uptime, about how many more sessions fit now, what limits it and what to do about it, charts of CPU, memory and running sessions over the last half hour, and the daemons behind each load balancer. Open `http://127.0.0.1:6767/status` on its computer, or from elsewhere after `ssh -L 6767:127.0.0.1:6767 <host>`. It asks for the daemon's password if there is one. The same data is at `/status.json`. To open it on a phone, see [the control page](#control-page-on-a-phone). In the app, **Settings → Hosts** shows it.
+Every daemon also serves a web page with the live state of itself and all hosts it is connected to: version, state, sessions, workers, uptime, about how many more sessions fit now, what limits it and what to do about it, charts of CPU, memory and running sessions over the last half hour, and the last change to another version. Open `http://127.0.0.1:6767/status` on its computer, or from elsewhere after `ssh -L 6767:127.0.0.1:6767 <host>`. It asks for the daemon's password if there is one. The same data is at `/status.json`. To open it on a phone, see [the control page](#control-page-on-a-phone). In the app, **Settings → Hosts** shows it.
 
-**Settings → Daemon → Running daemons** in the app shows the daemons of the connected computer: version, state, uptime, workers, running sessions and terminals, and which one the load balancer sends all work to. It also updates, drains and rolls back. On a server without the app, or for another host with `--host`, use the CLI:
+**Settings → Daemon → Version** in the app shows which version the connected computer runs and its last change. It also updates and rolls back. On a server without the app, or for another host with `--host`, use the CLI:
 
 ```sh
-kaji cluster ls            # the daemons, the last rollout and the updater
-kaji cluster roll          # look for a newer release now and roll it in
-kaji cluster drain <pid>   # move all work from the active daemon to a fresh one, or stop the scripts of a draining one so that it leaves
-kaji cluster rollback      # go back to the previous version; auto-update skips the current one
+kaji daemon status      # the version, the last change and the updater
+kaji daemon update      # look for a newer release now and install it
+kaji daemon rollback    # go back to the previous version; auto-update skips the current one
 ```
 
 Workers start and end by themselves, so they have no list. The ⋯ menu of a session's chat shows the worker of that session live: version, state, current turn, process and the daemon it is attached to. `kaji inspect <session>` prints the same.
 
-A rollback, and a drain that stops scripts, ask first unless you pass `--yes`. A rollback keeps the database as the newer version left it, and is refused when the previous version cannot read it.
+A rollback asks first unless you pass `--yes`. It keeps the database as the newer version left it, and is refused when the previous version cannot read it.
 
 `kaji daemon logs` has the details. To turn automatic updates off or change the interval (at least 5 minutes):
 
@@ -626,7 +625,9 @@ kaji daemon config set auto_update.enabled false
 kaji daemon config set auto_update.interval_minutes 60
 ```
 
-Only official releases update themselves: not a build of your own, the Docker image or a daemon pinned with `kaji daemon swap`. Public tunnel addresses of scripts close when the daemon changes. The balancer itself is updated the next time the service starts.
+Only official releases update themselves: not a build of your own, the Docker image or a daemon pinned with `kaji daemon swap`. Public tunnel addresses of scripts close when the daemon changes.
+
+Versions that still have `kaji cluster update` run a load balancer in front of the daemon, which cannot start a newer version. To move such a computer, run `kaji daemon service install` of the current release there once. Sessions and terminals go on; scripts stop. To keep running the daemon by hand, use `daemon stop` and `daemon start` instead, which also ends terminals.
 
 #### Rolling out merges without CI
 
@@ -643,7 +644,7 @@ kaji rollout status                    # the last rollout and what each host run
 1. It waits until nothing was merged for two minutes, at most ten minutes, and takes the newest commit (`--quiet-period`, `--max-wait`).
 2. It builds the `kaji` command for the platforms that this computer and your hosts have, and starts the one for this computer in an empty home. A commit that does not build or start reaches no host. A build that becomes a release of Kaji also has to pass `go vet` and the tests of the backend and the CLI, which run at the same time in a separate clone with an empty home. They are left out when nothing they reach changed since they last passed, for example when a merge only changes the desktop app. `kaji rollout watch` logs how long the builds and the tests took.
 3. When you chose R2 or a repository for development builds as the target (see below), it uploads the build, because the hosts download it from there. An upload that fails is tried again every minute, and no host is touched before it worked.
-4. It gives the build to the local daemon and then to one host after the other that you added over SSH. The load balancer there rolls it in as described above. The next host follows when the new daemon stayed healthy for 30 seconds (`--soak`).
+4. It gives the build to the local daemon and then to one host after the other that you added over SSH. The daemon there replaces itself as described above. The next host follows when the new daemon stayed healthy for 30 seconds (`--soak`).
 5. When a daemon does not start, crashes or stops answering, its host goes back to the previous version, and the rollout stops. The remaining hosts keep what they have until the next merge or `kaji rollout now`. A host that already has the build keeps it.
 6. A build that becomes a release of Kaji is uploaded to GitHub now, after it worked on the hosts. The Mac and Linux platforms that no host has are built only then. The next merge does not wait for that.
 
