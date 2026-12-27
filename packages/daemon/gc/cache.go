@@ -18,12 +18,8 @@ import (
 	"time"
 )
 
-const (
-	// CacheGrace keeps the cache entries that a build may be using. Go marks an entry as used at most once an hour, so one that looks this old was not touched for at least half an hour. A longer grace does not hold a limit on a busy computer: two hours left 78 of 84 GB in a cache that may have 20.
-	CacheGrace = 90 * time.Minute
-	// LowDiskGrace replaces it for the space that a low disk is short of. A build can lose an entry it still needs and has to run again, but on a full disk every build fails. Two hours once left a cache of 78 GB whole while the disk filled up.
-	LowDiskGrace = 30 * time.Minute
-)
+// CacheGrace keeps the cache entries that a build may be using, on a low disk too. Go marks an entry as used at most once an hour, so one that a build has just read can look an hour old, and a long build reads it again much later. With 30 minutes on a low disk a release lost the standard library while it compiled.
+const CacheGrace = 2 * time.Hour
 
 // ageStep is how finely entries are told apart by age.
 const ageStep = 5 * time.Minute
@@ -97,7 +93,7 @@ type CacheResult struct {
 	Short int64
 }
 
-// PruneCache removes the entries of the Go build cache in dir that were not used for the longest time, until it holds at most limit bytes and at least free bytes went. Entries used within CacheGrace stay, even if the cache then remains larger; for free, which is what a low disk is short of, those used within LowDiskGrace do. It only touches files that are named like cache entries, so a directory that is no cache loses nothing. An entry that is missing is built again.
+// PruneCache removes the entries of the Go build cache in dir that were not used for the longest time, until it holds at most limit bytes and at least free bytes went. Entries used within CacheGrace stay, even if the cache then remains larger or the disk low. It only touches files that are named like cache entries, so a directory that is no cache loses nothing. An entry that is missing is built again.
 func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Time, dryRun bool) (CacheResult, error) {
 	var res CacheResult
 	// Bytes by age in steps. A cache can have millions of entries, so they are not kept.
@@ -116,11 +112,7 @@ func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Tim
 	}
 	cutoff, found := -1, int64(0)
 	for _, age := range slices.Backward(slices.Sorted(maps.Keys(ages))) {
-		grace, want := CacheGrace, goal
-		if age < int(CacheGrace/ageStep) {
-			grace, want = LowDiskGrace, free
-		}
-		if age < int(grace/ageStep) || found >= want {
+		if age < int(CacheGrace/ageStep) || found >= goal {
 			break
 		}
 		cutoff, found = age, found+ages[age]
