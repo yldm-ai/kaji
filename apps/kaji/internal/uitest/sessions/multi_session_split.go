@@ -90,6 +90,8 @@ func MultiSessionSplit(t *testing.T) {
 	if err != nil || other.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
+	// A pointer left on the list holds it still, and the new row would wait.
+	app.Hover("id:session-composer")
 	fixture.RevealRow(app, other.Workspace.ID)
 	app.Hover("id:ws-row-" + other.Workspace.ID)
 	app.RightClick("id:ws-row-" + other.Workspace.ID)
