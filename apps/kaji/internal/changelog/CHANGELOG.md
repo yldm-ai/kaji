@@ -225,6 +225,9 @@
 ### Terminal
 
 - A script that keeps running while the daemon is updated stays in the list and can be stopped; after several updates in a row it sometimes looked as if it had ended.
+- A script, a setup command of a worktree, the check before a scheduled run or the installer of an agent that leaves a server running in the background no longer counts as failed.
+- A script started twice at once runs once, and a service that listens only on the IPv6 address of `localhost`, as Node does, is shown as healthy.
+- What you type in a terminal no longer reaches another one after more than 255 terminals were opened.
 - Text selected in a terminal can be quoted in your message, from the terminal's menu or with the Quote button.
 - A program in a terminal gets one answer when it asks about the cursor or what the terminal can do, also with two apps on that terminal or none.
 - Closing a terminal that still runs something asks first and names the program.
