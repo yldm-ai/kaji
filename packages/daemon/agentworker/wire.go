@@ -1068,6 +1068,7 @@ type wireRequest struct {
 	SessionID      string                              `json:"sessionId"`
 	TurnID         string                              `json:"turnId"`
 	Cwd            string                              `json:"cwd"`
+	ExtraDirs      []string                            `json:"extraDirs,omitempty"`
 	Prompt         string                              `json:"prompt"`
 	Attachments    []protocol.SessionAttachment        `json:"attachments,omitempty"`
 	Model          string                              `json:"model,omitempty"`
@@ -1091,7 +1092,7 @@ type wireRequest struct {
 
 func requestToWire(r providers.TurnRequest) wireRequest {
 	return wireRequest{
-		SessionID: r.SessionID, TurnID: r.TurnID, Cwd: r.Cwd, Prompt: r.Prompt, Attachments: r.Attachments,
+		SessionID: r.SessionID, TurnID: r.TurnID, Cwd: r.Cwd, ExtraDirs: r.ExtraDirs, Prompt: r.Prompt, Attachments: r.Attachments,
 		Model: r.Model, Mode: r.Mode, ThinkingOption: r.ThinkingOption, SystemPrompt: r.SystemPrompt,
 		McpServers: r.McpServers, Env: r.Env, Resume: r.Resume, Options: r.Options, Launch: r.Launch,
 		LaunchEnv: r.LaunchEnv, Wrap: r.Wrap, Pictures: r.Pictures, Steer: r.SteerCh != nil, NoQuestions: r.AskQuestion == nil, ReadOnly: r.ReadOnly,
@@ -1100,7 +1101,7 @@ func requestToWire(r providers.TurnRequest) wireRequest {
 
 func (r wireRequest) request() providers.TurnRequest {
 	return providers.TurnRequest{
-		SessionID: r.SessionID, TurnID: r.TurnID, Cwd: r.Cwd, Prompt: r.Prompt, Attachments: r.Attachments,
+		SessionID: r.SessionID, TurnID: r.TurnID, Cwd: r.Cwd, ExtraDirs: r.ExtraDirs, Prompt: r.Prompt, Attachments: r.Attachments,
 		Model: r.Model, Mode: r.Mode, ThinkingOption: r.ThinkingOption, SystemPrompt: r.SystemPrompt,
 		McpServers: r.McpServers, Env: r.Env, Resume: r.Resume, Options: r.Options, Launch: r.Launch,
 		LaunchEnv: r.LaunchEnv, Wrap: r.Wrap, Pictures: r.Pictures, ReadOnly: r.ReadOnly,

@@ -152,6 +152,35 @@ func TestCleanupKeepsAWorktreeThatAnotherWorkspaceUses(t *testing.T) {
 	}
 }
 
+// A worktree that is a further folder of another workspace is in use as well, also when only a folder in it is.
+func TestCleanupKeepsAWorktreeThatIsAFurtherFolder(t *testing.T) {
+	repo := seedCheckoutRepo(t)
+	b := newGCBench(t)
+	other, err := b.cl.CreateWorkspace(b.ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := b.archivedWorktree(t, repo, "feat/further", nil)
+	inside := filepath.Join(ws.Cwd, "site")
+	for _, folder := range []string{ws.Cwd, inside} {
+		if folder == inside {
+			if err := os.Mkdir(inside, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := b.cl.SetWorkspaceFolders(b.ctx, protocol.WorkspaceFoldersRequest{WorkspaceID: other.Workspace.ID, Folders: []string{folder}}); err != nil {
+			t.Fatal(err)
+		}
+		b.keptBecause(t, ws, protocol.KeepSharedWorktree)
+	}
+	if _, err := b.cl.SetWorkspaceFolders(b.ctx, protocol.WorkspaceFoldersRequest{WorkspaceID: other.Workspace.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.cl.CollectGarbage(b.ctx, false); err != nil || isDir(ws.Cwd) {
+		t.Fatalf("the worktree stayed after nobody used it: %v", err)
+	}
+}
+
 // A collection can take minutes. A workspace that the user takes back meanwhile is no longer archived.
 func TestCleanupKeepsAWorkspaceRestoredMeanwhile(t *testing.T) {
 	if runtime.GOOS == "windows" {
