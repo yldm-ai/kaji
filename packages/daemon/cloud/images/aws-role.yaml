@@ -1,0 +1,151 @@
+# The role with which the workflow cloud-images.yml makes images at AWS. GitHub proves the identity of the workflow, so no key is stored anywhere. Someone who may manage IAM in the account creates it once, in the region of the images:
+#
+#   aws cloudformation deploy --region ap-northeast-1 --stack-name kaji-images --capabilities CAPABILITY_IAM --template-file packages/daemon/cloud/images/aws-role.yaml
+#   gh variable set KAJI_IMAGES_AWS_ROLE --repo yldm-ai/kaji --body "$(aws cloudformation describe-stacks --region ap-northeast-1 --stack-name kaji-images --query 'Stacks[0].Outputs[0].OutputValue' --output text)"
+#   gh workflow run cloud-images.yml --repo yldm-ai/kaji
+#
+# An account can have only one identity provider for GitHub. When `aws iam list-open-id-connect-providers` shows one for token.actions.githubusercontent.com already, add --parameter-overrides GitHubProvider=<its ARN>.
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Role with which GitHub Actions makes the images of Kaji cloud nodes
+
+Parameters:
+  Subject:
+    Type: String
+    # GitHub puts the numeric IDs into the subject of this repository; the form without them is refused. `gh api repos/yldm-ai/kaji/actions/oidc/customization/sub` shows it.
+    Default: repo:yldm-ai@294407588/kaji@1479509969:ref:refs/heads/main
+    Description: Repository and branch whose workflows may take the role
+  GitHubProvider:
+    Type: String
+    Default: ''
+    Description: ARN of the account's identity provider for GitHub Actions; empty creates it
+
+Conditions:
+  CreateProvider: !Equals [!Ref GitHubProvider, '']
+
+Resources:
+  Provider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateProvider
+    # Other roles may use it by the time this stack is deleted.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Makes the images of Kaji cloud nodes from GitHub Actions
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If [CreateProvider, !Ref Provider, !Ref GitHubProvider]
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Ref Subject
+      Policies:
+        - PolicyName: images
+          # The account can hold other machines and images. The role changes only what kaji.pkr.hcl names: build-kaji-* while an image is made, and kaji-* for a finished one.
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: Look
+                Effect: Allow
+                Action:
+                  - ec2:DescribeImages
+                  - ec2:DescribeInstanceStatus
+                  - ec2:DescribeInstanceTypeOfferings
+                  - ec2:DescribeInstances
+                  - ec2:DescribeRegions
+                  - ec2:DescribeSecurityGroups
+                  - ec2:DescribeSnapshots
+                  - ec2:DescribeSubnets
+                  - ec2:DescribeTags
+                  - ec2:DescribeVolumes
+                  - ec2:DescribeVpcs
+                Resource: '*'
+              - Sid: FindUbuntu
+                Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}::parameter/aws/service/canonical/ubuntu/*
+              - Sid: StartBuildMachine
+                Effect: Allow
+                Action: ec2:RunInstances
+                Resource: !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/*
+                Condition:
+                  StringLike:
+                    aws:RequestTag/Name: build-kaji-*
+                  # The machine types of build.sh.
+                  StringEquals:
+                    ec2:InstanceType: [t3.large, t4g.large]
+              - Sid: StartBuildMachineWith
+                Effect: Allow
+                Action: ec2:RunInstances
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}::image/*
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}::snapshot/*
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:key-pair/*
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:network-interface/*
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:security-group/*
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:subnet/*
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:volume/*
+              - Sid: OpenBuildMachine
+                Effect: Allow
+                Action:
+                  - ec2:CreateKeyPair
+                  - ec2:CreateSecurityGroup
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:key-pair/*
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:security-group/*
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:vpc/*
+              - Sid: CreateImage
+                Effect: Allow
+                Action: ec2:CreateImage
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}::image/*
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}::snapshot/*
+              - Sid: UseBuildMachine
+                Effect: Allow
+                Action:
+                  - ec2:AuthorizeSecurityGroupIngress
+                  - ec2:CreateImage
+                  - ec2:DeleteKeyPair
+                  - ec2:DeleteSecurityGroup
+                  - ec2:StopInstances
+                  - ec2:TerminateInstances
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/*
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:key-pair/*
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:security-group/*
+                Condition:
+                  StringLike:
+                    aws:ResourceTag/Name: build-kaji-*
+              - Sid: TagWhatIsNew
+                Effect: Allow
+                Action: ec2:CreateTags
+                Resource: !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:*:*/*
+                Condition:
+                  StringEquals:
+                    ec2:CreateAction: [CreateImage, CreateKeyPair, CreateSecurityGroup, RunInstances]
+              - Sid: NameAndRemoveImages
+                Effect: Allow
+                Action:
+                  - ec2:CreateTags
+                  - ec2:DeleteSnapshot
+                  - ec2:DeregisterImage
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}::image/*
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}::snapshot/*
+                Condition:
+                  StringLike:
+                    aws:ResourceTag/Name: [build-kaji-*, kaji-*]
+
+Outputs:
+  Role:
+    Description: Value of the repository variable KAJI_IMAGES_AWS_ROLE
+    Value: !GetAtt Role.Arn

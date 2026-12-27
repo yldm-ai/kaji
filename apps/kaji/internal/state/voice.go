@@ -145,8 +145,26 @@ func (s *AppState) streamingSite() (string, bool) {
 	return site, ss.Streaming
 }
 
+// standInSite returns the speech site to ask when the host listens because this device's own recognition cannot start, for the current mode. It is empty when that would send the voice to a service that nobody set up for speech, and when the host has nothing that recognizes it.
+func (s *AppState) standInSite() string {
+	site, standIn := protocol.SpeechSiteDictation, protocol.SpeechSiteDictationStandIn
+	st := s.SpeechStatus.GetUntracked()
+	ss := st.Dictation
+	if s.VoiceModeEnabled.GetUntracked() {
+		site, standIn, ss = protocol.SpeechSiteVoiceMode, protocol.SpeechSiteVoiceModeStandIn, st.VoiceMode
+	}
+	switch {
+	case ss != nil && ss.StandIn != "":
+		return standIn
+	case ss != nil && ss.Streaming && ss.STTProvider == "whisper-cli", ss == nil && st.STTProvider == "whisper-cli":
+		// An older host. Its own program keeps the voice there.
+		return site
+	}
+	return ""
+}
+
 // beginUtterance starts streaming a new utterance; partial transcripts update the live transcript (and, outside voice mode, the composer draft).
-func (s *AppState) beginUtterance() *utteranceStream {
+func (s *AppState) beginUtterance(standIn bool) *utteranceStream {
 	u := &utteranceStream{
 		chunks: make(chan []int16, 512),
 		finish: make(chan struct{}),
@@ -154,6 +172,10 @@ func (s *AppState) beginUtterance() *utteranceStream {
 	}
 	cl := s.Client()
 	site, streaming := s.streamingSite()
+	if standIn {
+		site = s.standInSite()
+		streaming = site != ""
+	}
 	// The microphone's goroutine starts utterances.
 	s.Scope.Post(func() { u.draft = s.newDictationDraft() })
 	go s.runUtterance(u, cl, site, streaming)
@@ -215,7 +237,7 @@ func (s *AppState) runUtterance(u *utteranceStream, cl *client.Client, site stri
 				u.mu.Lock()
 				captured := u.samples
 				u.mu.Unlock()
-				s.Scope.Post(func() { s.submitCapturedAudio(u.draft, captured) })
+				s.Scope.Post(func() { s.submitCapturedAudio(u.draft, site, captured) })
 				return
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -334,12 +356,12 @@ func (s *AppState) SendVoiceUtterance(text string) {
 	}()
 }
 
-// currentUtterance returns the live utterance, starting one when create is set.
-func (s *AppState) currentUtterance(create bool) *utteranceStream {
+// currentUtterance returns the live utterance, starting one when there is none. standIn says that the host listens in place of the device's own recognition.
+func (s *AppState) currentUtterance(standIn bool) *utteranceStream {
 	s.Speech.mu.Lock()
 	defer s.Speech.mu.Unlock()
-	if s.Speech.utterance == nil && create {
-		s.Speech.utterance = s.beginUtterance()
+	if s.Speech.utterance == nil {
+		s.Speech.utterance = s.beginUtterance(standIn)
 	}
 	return s.Speech.utterance
 }

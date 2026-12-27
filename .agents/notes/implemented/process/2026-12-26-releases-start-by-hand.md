@@ -33,7 +33,7 @@ What still stops a release are checks of the release itself: the secrets are set
 
 - Merges take no release runners, and a broken merge does not reach users by itself.
 - Users who do not run `kaji rollout` get fixes only when somebody starts a release or rolls out a signed one. Nothing reminds anybody to do so.
-- A local build is a development build unless the target is `github` or `release`: it is not signed as a release, and a daemon that runs it does not update itself to releases. Desktop apps, Windows daemons and hosts without SSH are only reached by a release.
+- A local build is a development build unless the target is `github` or `release`: it is not signed as a release, and a daemon that runs it does not update itself to releases. Desktop apps and hosts without SSH are only reached by a release.
 - Nobody is told that main fails its tests until somebody runs them.
 
 ## Verification

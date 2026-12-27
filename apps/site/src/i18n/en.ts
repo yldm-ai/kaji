@@ -22,9 +22,9 @@ export const en = {
         "Start agents, answer their requests, review changes and schedule work from a terminal. Every command comes with an example.",
     },
     download: {
-      title: "Download Kaji for macOS, Windows and Linux",
+      title: "Download Kaji for macOS and Linux",
       description:
-        "Get the latest Kaji desktop app for macOS and Windows, the background service for Linux and the standalone command line tool.",
+        "Get the latest Kaji desktop app for macOS, the background service for Linux and the standalone command line tool.",
     },
   },
   nav: {
@@ -59,7 +59,7 @@ export const en = {
       lead: "Kaji puts Claude Code, Codex, OpenCode and dozens of other agents in one desktop app. They can hand work to each other, and you can see what every turn changed.",
       download: "Download for {platform}",
       downloadAny: "Download Kaji",
-      platforms: "Desktop app for macOS and Windows. Agents also run on Linux.",
+      platforms: "Desktop app for macOS. Agents also run on Linux.",
       imageAlt: "A Kaji workspace with an agent chat, project files and the tool bar",
     },
     agents: {
@@ -289,30 +289,22 @@ export const en = {
     unavailable: "The latest version couldn't be loaded. Get it from GitHub.",
     forYou: "For this computer",
     macos: { name: "macOS", requires: "Apple silicon, macOS 13 or later" },
-    windows: {
-      name: "Windows",
-      requires: "64-bit x86",
-      note: "The installer isn't signed yet, so Windows may warn you about an unknown publisher.",
-    },
     linux: {
       name: "Linux",
       requires: "Background service, no desktop app",
-      note: "Your agents run on the Linux computer. Open it from Kaji on a Mac or Windows PC over SSH or Tailscale.",
+      note: "Your agents run on the Linux computer. Open it from Kaji on a Mac over SSH or Tailscale.",
     },
     formats: {
       dmg: "Disk image",
-      exe: "Installer",
       x64: "64-bit x86",
       arm64: "64-bit ARM",
     },
     terminal: "Install from a terminal",
     terminalLinux: "Linux",
-    terminalWindows: "Windows PowerShell",
     cli: "Only the command line tool",
     cliText: "One file for servers and scripts. The desktop app already includes it.",
     phone: "Phones",
     phoneText: "There is no iPhone or Android release yet.",
-    updates:
-      "Kaji updates itself. On macOS and Linux, agents and terminals keep running while its background service restarts. On Windows, it waits until your agents are idle.",
+    updates: "Kaji updates itself. Agents and terminals keep running while its background service restarts.",
   },
 } as const;
