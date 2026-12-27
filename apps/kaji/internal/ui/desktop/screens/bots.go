@@ -1826,7 +1826,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 								OnChange: connKind.Set,
 								Options:  screens.ConnectorKindsOf(cx, app),
 							},
-							screens.ChatLoginFields(connKind, login, core.Style{FlexGrow: 1, MinWidth: core.Pt(160)}),
+							screens.ChatLoginFields(app, connKind, login, core.Style{FlexGrow: 1, MinWidth: core.Pt(160)}),
 							core.View{
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)},
 								Children: []core.Node{

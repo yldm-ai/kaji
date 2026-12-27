@@ -132,6 +132,7 @@ func (m *Manager) startPlugin(p protocol.PluginManifest) error {
 		return nil
 	}
 	m.starting[p.ID] = true
+	m.chats.reopen(p.ID)
 	gen := m.stopGen[p.ID]
 	m.mu.Unlock()
 	logs := m.logRing(p.ID)
@@ -210,6 +211,10 @@ func (m *Manager) stopInstalled() {
 	list, err := m.listPlugins()
 	if err != nil {
 		return
+	}
+	// At once, because a process may take seconds to stop.
+	for _, p := range list {
+		m.chats.close(p.ID)
 	}
 	for _, p := range list {
 		if p.Source != "builtin" {

@@ -156,3 +156,49 @@ func TestBotCLIEndToEnd(t *testing.T) {
 	_ = runCLICapture(t, d.Addr(), "bot", "connector", "remove", conn.ID)
 	_ = runCLICapture(t, d.Addr(), "bot", "delete", "imported-cli")
 }
+
+func TestBotPluginConnector(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	install := func(id, more string) string {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "kaji-plugin.yaml"), []byte("id: "+id+"\nname: "+id+"\nserver:\n  command: [\"cat\"]\n"+more), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return runCLICapture(t, d.Addr(), "plugin", "install", dir)
+	}
+	if out := install("qq-bridge", "chat:\n  service: QQ\n"); !strings.Contains(out, `"service": "QQ"`) {
+		t.Fatalf("installing does not say that the plugin brings chats: %s", out)
+	}
+	install("plain", "")
+	runCLICapture(t, d.Addr(), "bot", "create", "--name", "Helper", "--provider", "demo")
+	for _, wrong := range [][]string{{}, {"--plugin", "plain"}, {"--plugin", "missing"}} {
+		if runCLIError(d.Addr(), append([]string{"bot", "connector", "add", "helper", "plugin"}, wrong...)...) == nil {
+			t.Errorf("a plugin connector was added with %v", wrong)
+		}
+	}
+	runCLICapture(t, d.Addr(), "bot", "connector", "add", "helper", "plugin", "--plugin", "qq-bridge")
+	list := func() protocol.BotConnector {
+		t.Helper()
+		var conns []protocol.BotConnector
+		if err := json.Unmarshal([]byte(runCLICapture(t, d.Addr(), "bot", "connector", "list", "helper")), &conns); err != nil || len(conns) != 1 {
+			t.Fatalf("connectors = %+v, %v", conns, err)
+		}
+		return conns[0]
+	}
+	// Plugins are off until the user turns them on as a whole.
+	if c := list(); c.AppID != "qq-bridge" || !c.Enabled || c.Problem != protocol.BotConnectorProblemPluginOff {
+		t.Errorf("connector = %+v", c)
+	}
+	if runCLIError(d.Addr(), "bot", "access", "add", "helper", "qq-bridge:*", "--source", "plugin") == nil {
+		t.Error("every chat of a plugin was allowed at once")
+	}
+	runCLICapture(t, d.Addr(), "bot", "access", "add", "helper", "qq-bridge:room:7", "--source", "plugin")
+	runCLICapture(t, d.Addr(), "plugin", "remove", "qq-bridge")
+	if c := list(); c.Enabled || c.Problem != protocol.BotConnectorProblemPluginGone {
+		t.Errorf("after the plugin was removed: %+v", c)
+	}
+}

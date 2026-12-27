@@ -180,11 +180,22 @@ const (
 	BotConnectorLark BotConnectorKind = "lark"
 	// BotConnectorDingTalk is the robot of an app in DingTalk. AppID holds the app's Client ID and SigningSecret its Client Secret.
 	BotConnectorDingTalk BotConnectorKind = "dingtalk"
+	// BotConnectorPlugin brings the messages of a chat service that Kaji does not know itself, through the installed plugin that AppID names. It has no secret. Who Can Ask holds chats instead of people here, each as PluginChatPrincipal, and never everybody.
+	BotConnectorPlugin BotConnectorKind = "plugin"
 )
+
+// PluginChatPrincipal names a chat of a plugin in Who Can Ask. The plugin is part of it, so that no other plugin can bring messages under the same ID.
+func PluginChatPrincipal(pluginID, chat string) string { return pluginID + ":" + chat }
+
+// CutPluginChat is the reverse of PluginChatPrincipal.
+func CutPluginChat(principal string) (pluginID, chat string, ok bool) {
+	pluginID, chat, ok = strings.Cut(principal, ":")
+	return pluginID, chat, ok && pluginID != "" && chat != ""
+}
 
 // ChatService reports whether k connects a bot to people who write to it in another app.
 func (k BotConnectorKind) ChatService() bool {
-	return k == BotConnectorTelegram || k == BotConnectorDiscord || k.NeedsApp()
+	return k == BotConnectorTelegram || k == BotConnectorDiscord || k == BotConnectorPlugin || k.NeedsApp()
 }
 
 // NeedsApp reports whether the bot belongs to an app, which has an ID and a secret instead of one token.
@@ -754,7 +765,7 @@ type BotConnector struct {
 	WebhookURL     string           `json:"webhookUrl,omitempty"`
 	WebhookKeyHint string           `json:"webhookKeyHint,omitempty"`
 	SigningEnabled bool             `json:"signingEnabled,omitempty"`
-	// AppID names the app in a chat service whose bots belong to one. Empty on upsert keeps the saved one.
+	// AppID names the app in a chat service whose bots belong to one, or the plugin of a BotConnectorPlugin. Empty on upsert keeps the saved one.
 	AppID string `json:"appId,omitempty"`
 	// SigningSecret is write-only on upsert (e.g. pasting a Slack/GitHub/Linear signing secret); never echoed back.
 	SigningSecret string            `json:"signingSecret,omitempty"`
@@ -773,9 +784,15 @@ const (
 	BotConnectorProblemToken = "token"
 	// BotConnectorProblemTaken means that another program receives the bot's messages.
 	BotConnectorProblemTaken = "taken"
+	// BotConnectorProblemPluginGone means that the plugin of the connector is not installed. The connector was switched off when it went.
+	BotConnectorProblemPluginGone = "plugin_gone"
+	// BotConnectorProblemPluginOff means that the plugin is switched off.
+	BotConnectorProblemPluginOff = "plugin_off"
+	// BotConnectorProblemPluginChats means that the plugin brings no chat messages, or none any more.
+	BotConnectorProblemPluginChats = "plugin_chats"
 )
 
-// BotConnectorCaller is a person in a chat service. ID never changes there, Username may.
+// BotConnectorCaller is a person in a chat service. ID never changes there, Username may. Of a BotConnectorPlugin it is a chat, whose ID is its PluginChatPrincipal.
 type BotConnectorCaller struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
@@ -1097,6 +1114,8 @@ func FormatBotHowToAsk(kind BotConnectorKind, handle, target string) string {
 		return "Write to the bot in Lark, or mention it in a group"
 	case BotConnectorDingTalk:
 		return "Write to the robot in DingTalk, or mention it in a group"
+	case BotConnectorPlugin:
+		return "Write in a chat of the plugin that may ask"
 	default:
 		return fmt.Sprintf("Ask @%s in chat", h)
 	}

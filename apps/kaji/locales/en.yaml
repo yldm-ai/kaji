@@ -5174,6 +5174,10 @@ pluginsReload:
   message: "Reload"
 pluginsReloaded:
   message: "Plugin reloaded"
+pluginsChatTitle:
+  message: "Chats"
+pluginsChat:
+  message: "It can bring messages from {service} to your bots. No chat gets an answer until you allow it."
 pluginsInstalledToast:
   message: "Plugin installed"
 pluginsLogs:
@@ -6545,6 +6549,18 @@ botsFeishuNeeds:
   message: "In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection. For files it also needs im:message:readonly and im:resource."
 botsDingtalkNeeds:
   message: "In its developer console the app needs a robot in Stream mode, and a published version."
+botsPluginPick:
+  message: "Choose a plugin"
+botsPluginNone:
+  message: "No installed plugin connects a chat service."
+botsPluginHint:
+  message: "Answers in the chats of {name} that you allow"
+botsPluginGone:
+  message: "The plugin {name} is not installed any more."
+botsPluginOff:
+  message: "The plugin {name} is switched off."
+botsPluginNoChats:
+  message: "The plugin {name} brings no chat messages."
 botsChatTaken:
   message: "Another program already receives the messages of this bot."
 botsAccessPrincipalPlaceholder:

@@ -116,6 +116,8 @@ type processMessage struct {
 	Item           json.RawMessage `json:"item,omitempty"`
 	// Labels carries a workspace.labels.set request: {workspaceId, add, remove}.
 	Labels json.RawMessage `json:"labels,omitempty"`
+	// ChatMessage carries a chat.message from the chat service that the manifest declares.
+	ChatMessage json.RawMessage `json:"chatMessage,omitempty"`
 	Contributions
 }
 
@@ -135,6 +137,8 @@ type pluginProcess struct {
 	cmd      *exec.Cmd
 	stdin    io.WriteCloser
 	logs     *logRing
+	// chats means that the manifest lets the process bring chat messages.
+	chats bool
 
 	writeMu sync.Mutex
 	reqSeq  atomic.Uint64
@@ -220,6 +224,7 @@ func startPluginProcess(mgr *Manager, p protocol.PluginManifest, logs *logRing) 
 		cmd:      cmd,
 		stdin:    stdin,
 		logs:     logs,
+		chats:    p.Chat != nil,
 		status:   protocol.PluginStatusStarting,
 		pending:  make(map[string]chan processReply),
 		tunnels:  make(map[string]chan tunnelEvent),
@@ -927,6 +932,17 @@ func (p *pluginProcess) handle(msg processMessage) {
 			return
 		}
 		_ = p.send(map[string]any{"type": "workspace.labels.set.result", "requestId": msg.RequestID, "result": res})
+	case "chat.message":
+		err := p.chatMessage(msg.ChatMessage)
+		if msg.RequestID == "" {
+			return
+		}
+		// The answer says that the message reached Kaji, never whether its chat may ask.
+		if err != nil {
+			_ = p.send(map[string]any{"type": "chat.message.error", "requestId": msg.RequestID, "error": err.Error()})
+			return
+		}
+		_ = p.send(map[string]any{"type": "chat.message.result", "requestId": msg.RequestID})
 	case "tunnel.event":
 		var ev struct {
 			Type string `json:"type"`

@@ -511,13 +511,21 @@ type PluginManifest struct {
 	// Settings is the schema the app renders as the plugin's settings form.
 	Settings []PluginSettingField `json:"settings,omitempty" yaml:"settings,omitempty"`
 	// Buttons are declarative actions that invoke a plugin RPC method or slash command.
-	Buttons      []PluginButton      `json:"buttons,omitempty" yaml:"buttons,omitempty"`
+	Buttons []PluginButton `json:"buttons,omitempty" yaml:"buttons,omitempty"`
+	// Chat declares that the server process brings messages of a chat service for bots and sends their answers. Without it such messages are refused.
+	Chat         *PluginChat         `json:"chat,omitempty" yaml:"chat,omitempty"`
 	Installation *PluginInstallation `json:"installation,omitempty" yaml:"installation,omitempty"`
 	// Status and StatusError are runtime-only process state filled on list responses.
 	Status      string `json:"status,omitempty" yaml:"-"`
 	StatusError string `json:"statusError,omitempty" yaml:"-"`
 	// ActiveHooks is runtime-only too: the lifecycle hooks an active plugin answers now, through hook scripts or its server process, in documentation order.
 	ActiveHooks []PluginHook `json:"activeHooks,omitempty" yaml:"-"`
+}
+
+// PluginChat is the chat service that a plugin connects.
+type PluginChat struct {
+	// Service is its name, as people know it.
+	Service string `json:"service" yaml:"service"`
 }
 
 // SlashCommand represents a built-in, provider, or plugin slash command.

@@ -34,6 +34,8 @@ const (
 	typingLongest    = 30 * time.Minute
 	refusedPerChat   = 5
 	outsideNameLimit = 64
+	// refusedNotice gathers the news about people who were not answered, because strangers can write as fast as they like.
+	refusedNotice = 300 * time.Millisecond
 )
 
 // chats receives and answers what people write to the bots in chat services.
@@ -44,6 +46,10 @@ type chats struct {
 	problems map[string]string
 	// refused are per connector the last people it did not answer, newest first.
 	refused map[string][]protocol.BotConnectorCaller
+	// telling marks the connectors whose clients hear about refused soon.
+	telling map[string]bool
+	// plugins is per connector of a plugin the problem that the clients know.
+	plugins map[string]string
 	// answered is per session the last turn whose answer went out: a turn is reported once more after a compaction.
 	answered map[string]string
 	done     sync.WaitGroup
@@ -61,6 +67,8 @@ type chatRun struct {
 	typing map[string]context.CancelFunc
 	// asked is who wrote each message that is not answered yet. After a restart nobody is known.
 	asked map[string]chatapp.Person
+	// flooded are the chats that were told that they write too much, until a message goes through again.
+	flooded map[string]bool
 }
 
 type chatLogin struct {
@@ -93,6 +101,7 @@ func (s *Service) syncChats() {
 	}
 	want := map[string]protocol.BotConnector{}
 	logins := map[string]chatLogin{}
+	apps := map[string]chatapp.App{}
 	if s.botsEnabled() && s.deps.Sessions != nil {
 		list, err := s.deps.Store.ListBots()
 		if err != nil {
@@ -108,6 +117,16 @@ func (s *Service) syncChats() {
 			}
 			for _, c := range conns {
 				if !c.Kind.ChatService() || !c.Enabled {
+					continue
+				}
+				if c.Kind == protocol.BotConnectorPlugin {
+					app, _, problem, err := s.pluginChats(c.AppID)
+					if err != nil {
+						return
+					}
+					if problem == "" {
+						want[c.ID], logins[c.ID], apps[c.ID] = c, chatLogin{c.Kind, c.AppID, ""}, app
+					}
 					continue
 				}
 				if _, token, ok, err := s.deps.Store.GetBotConnector(c.ID); err == nil && ok && token != "" {
@@ -128,7 +147,11 @@ func (s *Service) syncChats() {
 			continue
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		run := &chatRun{app: s.newChatApp(c.Kind, logins[id]), login: logins[id], ctx: ctx, cancel: cancel, typing: map[string]context.CancelFunc{}, asked: map[string]chatapp.Person{}}
+		app := apps[id]
+		if app == nil {
+			app = s.newChatApp(c.Kind, logins[id])
+		}
+		run := &chatRun{app: app, login: logins[id], ctx: ctx, cancel: cancel, typing: map[string]context.CancelFunc{}, asked: map[string]chatapp.Person{}, flooded: map[string]bool{}}
 		s.chats.runs[id] = run
 		s.chats.done.Go(func() { s.listen(run, id) })
 	}
@@ -236,6 +259,16 @@ func (s *Service) withChatState(conns []protocol.BotConnector) []protocol.BotCon
 		if run := s.chats.runs[c.ID]; run != nil {
 			conns[i].OpenURL = run.url
 		}
+		if c.Kind == protocol.BotConnectorPlugin {
+			_, name, problem, err := s.pluginChats(c.AppID)
+			if err != nil {
+				continue
+			}
+			conns[i].Problem = problem
+			if name != "" {
+				conns[i].AccountLabel = outsideName(name)
+			}
+		}
 	}
 	return conns
 }
@@ -249,13 +282,14 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 	if conn.ChannelOrRepo != "" && conn.ChannelOrRepo != m.Chat {
 		return
 	}
-	allowed, err := s.chatCallerAllowed(conn, m.From)
+	who := chatAsker(conn, m)
+	allowed, err := s.chatCallerAllowed(conn, who)
 	if err != nil {
 		slog.Warn("bots: read who may ask", "connector", connID, "error", err)
 		return
 	}
 	if !allowed {
-		s.noteRefused(connID, m.From)
+		s.noteRefused(connID, who)
 		return
 	}
 	ref := chatRef(connID, m.Address)
@@ -263,9 +297,23 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 	if err != nil || !fresh {
 		return
 	}
-	conversation := connID + ":" + m.Chat + ":" + m.Thread
+	conversation := connID + ":" + chatPart.Replace(m.Chat) + ":" + chatPart.Replace(m.Thread)
+	limit := "bot:" + connID
+	if conn.Kind == protocol.BotConnectorPlugin {
+		limit += ":" + m.Chat
+	}
+	flooded := s.deps.Admit != nil && !s.deps.Admit(limit)
+	s.chats.mu.Lock()
+	told := run.flooded[m.Chat]
+	if flooded {
+		run.flooded[m.Chat] = true
+	} else {
+		delete(run.flooded, m.Chat)
+	}
+	s.chats.mu.Unlock()
 	switch say := func(text string) { s.sendChat(run, connID, m.Address, text) }; {
-	case s.deps.Admit != nil && !s.deps.Admit("bot:"+connID):
+	case flooded && told:
+	case flooded:
 		say("Too many messages at once. Try again in a minute.")
 	case m.Text == "/start":
 		say("Write what you want to ask. /new starts a new conversation.")
@@ -275,14 +323,14 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 	case m.Text == "" && len(m.Files) == 0:
 		say("This kind of message cannot be read here.")
 	default:
-		name := firstNonEmpty(m.From.Name, m.From.Username, m.From.ID)
+		name := firstNonEmpty(outsideName(m.From.Name), m.From.Username, m.From.ID)
 		where := ""
-		if m.Place != "" {
-			where = " in " + m.Place
+		if place := outsideName(m.Place); place != "" {
+			where = " in " + place
 		}
 		service := connectorService(conn.Kind)
 		s.chats.mu.Lock()
-		run.asked[ref] = m.From
+		run.asked[ref] = who
 		s.chats.mu.Unlock()
 		s.showTyping(run, ref, m.Address)
 		done := func() {
@@ -308,7 +356,7 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 		_, err := s.chat(run.ctx, protocol.BotChatRequest{
 			BotID:          conn.BotID,
 			Prompt:         fmt.Sprintf("%s message from %s%s:\n%s", service, name, where, cmp.Or(text, "(only files)")),
-			Source:         string(conn.Kind) + ":" + m.Chat,
+			Source:         string(conn.Kind) + ":" + outsideName(m.Chat),
 			AskedBy:        name,
 			UntrustedInput: true,
 		}, &outsideMessage{conversation: conversation, ref: ref, service: service, files: files})
@@ -330,8 +378,22 @@ func connectorService(kind protocol.BotConnectorKind) string {
 		return "Lark"
 	case protocol.BotConnectorDingTalk:
 		return "DingTalk"
+	case protocol.BotConnectorPlugin:
+		// Not the name that the plugin gives its service, because this stands in the instructions of the bot.
+		return "Plugin chat"
 	}
 	return "Telegram"
+}
+
+// chatAsker is who must be allowed for a message: the person who wrote it, and for a plugin the chat, because Kaji cannot tell whether the plugin names people rightly.
+func chatAsker(conn protocol.BotConnector, m chatapp.Message) chatapp.Person {
+	if conn.Kind != protocol.BotConnectorPlugin {
+		return m.From
+	}
+	return chatapp.Person{
+		ID:   protocol.PluginChatPrincipal(conn.AppID, m.Chat),
+		Name: firstNonEmpty(outsideName(m.Place), outsideName(m.From.Name), m.Chat),
+	}
 }
 
 // chatCallerAllowed checks Who Can Ask by the person's ID or user name. A rule for everybody counts only in one chat, because anyone in the world can write to such a bot.
@@ -345,7 +407,7 @@ func (s *Service) chatCallerAllowed(conn protocol.BotConnector, from chatapp.Per
 			return false
 		}
 		who := strings.TrimSpace(r.Principal)
-		if who == "*" && conn.ChannelOrRepo != "" || who == from.ID {
+		if who == "*" && conn.ChannelOrRepo != "" && conn.Kind != protocol.BotConnectorPlugin || who == from.ID {
 			return true
 		}
 		// A number alone is an ID. Discord lets people take the number of somebody else as their name.
@@ -364,15 +426,31 @@ func (s *Service) noteRefused(connID string, from chatapp.Person) {
 		list = append([]protocol.BotConnectorCaller{caller}, list...)
 		s.chats.refused[connID] = list[:min(len(list), refusedPerChat)]
 	}
-	s.chats.mu.Unlock()
-	if !known {
-		s.chatChanged(connID)
+	tell := !known && !s.chats.telling[connID]
+	if tell {
+		s.chats.telling[connID] = true
 	}
+	s.chats.mu.Unlock()
+	if !tell {
+		return
+	}
+	s.chats.done.Go(func() {
+		select {
+		case <-s.stopCh:
+			return
+		case <-time.After(refusedNotice):
+		}
+		s.chats.mu.Lock()
+		delete(s.chats.telling, connID)
+		s.chats.mu.Unlock()
+		s.chatChanged(connID)
+	})
 }
 
 // forgetRefused drops a person who may ask now.
 func (s *Service) forgetRefused(rule protocol.BotAccessRule) {
-	who := strings.TrimPrefix(strings.TrimSpace(rule.Principal), "@")
+	whole := strings.TrimSpace(rule.Principal)
+	who := strings.TrimPrefix(whole, "@")
 	conns, err := s.deps.Store.ListBotConnectors(rule.BotID)
 	if err != nil {
 		return
@@ -382,7 +460,7 @@ func (s *Service) forgetRefused(rule protocol.BotAccessRule) {
 	for _, c := range conns {
 		if c.Kind == rule.Source {
 			s.chats.refused[c.ID] = slices.DeleteFunc(s.chats.refused[c.ID], func(p protocol.BotConnectorCaller) bool {
-				return p.ID == who || p.Username != "" && strings.EqualFold(p.Username, who)
+				return p.ID == who || p.ID == whole || p.Username != "" && strings.EqualFold(p.Username, who)
 			})
 		}
 	}
@@ -394,8 +472,14 @@ type outsideMessage struct {
 	files                      []protocol.SessionAttachment
 }
 
+// chatPart keeps an ID with a colon in one piece where IDs are joined with colons.
+var (
+	chatPart  = strings.NewReplacer("%", "%25", ":", "%3A")
+	chatWhole = strings.NewReplacer("%25", "%", "%3A", ":")
+)
+
 func chatRef(connID string, a chatapp.Address) string {
-	return chatPrefix + connID + ":" + a.Chat + ":" + a.Thread + ":" + a.Message
+	return chatPrefix + connID + ":" + chatPart.Replace(a.Chat) + ":" + chatPart.Replace(a.Thread) + ":" + chatPart.Replace(a.Message)
 }
 
 func parseChatRef(ref string) (connID string, to chatapp.Address, ok bool) {
@@ -415,7 +499,7 @@ func parseChatRef(ref string) (connID string, to chatapp.Address, ok bool) {
 	if !ok || strings.IndexByte(msg, ':') >= 0 {
 		return "", chatapp.Address{}, false
 	}
-	return connID, chatapp.Address{Chat: chat, Thread: thread, Message: msg}, true
+	return connID, chatapp.Address{Chat: chatWhole.Replace(chat), Thread: chatWhole.Replace(thread), Message: chatWhole.Replace(msg)}, true
 }
 
 // chatSession finds the session that continues a conversation with the bot as it is set now.

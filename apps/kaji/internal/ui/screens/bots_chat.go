@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -20,6 +21,20 @@ var chatKinds = []ui.Option[string]{
 	{Value: string(protocol.BotConnectorFeishu), Label: "Feishu"},
 	{Value: string(protocol.BotConnectorLark), Label: "Lark"},
 	{Value: string(protocol.BotConnectorDingTalk), Label: "DingTalk"},
+	{Value: string(protocol.BotConnectorPlugin), Label: "Plugin"},
+}
+
+func isPluginKind(kind string) bool { return kind == string(protocol.BotConnectorPlugin) }
+
+// chatPlugins are the installed plugins that connect a chat service (tracked).
+func chatPlugins(app *state.AppState) []ui.Option[string] {
+	var out []ui.Option[string]
+	for _, p := range app.Plugins.Get() {
+		if p.Chat != nil {
+			out = append(out, ui.Option[string]{Value: p.ID, Label: p.Name + " (" + p.Chat.Service + ")"})
+		}
+	}
+	return out
 }
 
 // chatKindsOf leaves out the services that the daemon does not know yet.
@@ -29,20 +44,27 @@ func chatKindsOf(cx *core.Scope, app *state.AppState) []ui.Option[string] {
 	})
 }
 
-// ChatLogin is what one types to connect a chat service: the ID of an app where the service has apps, and the token or the app's secret.
-type ChatLogin struct{ app, token *core.Signal[string] }
+// ChatLogin is what one gives to connect a chat service: the ID of an app where the service has apps, and the token or the app's secret. Of a plugin it is only its ID.
+type ChatLogin struct{ app, token, plugin *core.Signal[string] }
 
 func NewChatLogin(cx *core.Scope) ChatLogin {
-	return ChatLogin{core.NewSignal(cx, ""), core.NewSignal(cx, "")}
+	return ChatLogin{core.NewSignal(cx, ""), core.NewSignal(cx, ""), core.NewSignal(cx, "")}
 }
 
 // Missing reports whether a connector of this kind needs more than was typed.
 func (l ChatLogin) Missing(kind string) bool {
+	if isPluginKind(kind) {
+		return l.plugin.Get() == ""
+	}
 	return isChatKind(kind) && strings.TrimSpace(l.token.Get()) == "" || needsApp(kind) && strings.TrimSpace(l.app.Get()) == ""
 }
 
 // Fill gives a new connector what it needs of it.
 func (l ChatLogin) Fill(c protocol.BotConnector) protocol.BotConnector {
+	if c.Kind == protocol.BotConnectorPlugin {
+		c.AppID = l.plugin.GetUntracked()
+		return c
+	}
 	if c.Kind.ChatService() {
 		c.SigningSecret = strings.TrimSpace(l.token.GetUntracked())
 	}
@@ -55,6 +77,7 @@ func (l ChatLogin) Fill(c protocol.BotConnector) protocol.BotConnector {
 func (l ChatLogin) Clear() {
 	l.app.Set("")
 	l.token.Set("")
+	l.plugin.Set("")
 }
 
 func needsApp(kind string) bool { return protocol.BotConnectorKind(kind).NeedsApp() }
@@ -68,8 +91,24 @@ func ConnectorTargetHint(cx *core.Scope, kind string) string {
 	return locales.BotsConnectorTargetPlaceholder(cx)
 }
 
-func ChatLoginFields(kind *core.Signal[string], login ChatLogin, style core.Style) core.Node {
+func ChatLoginFields(app *state.AppState, kind *core.Signal[string], login ChatLogin, style core.Style) core.Node {
 	return core.Group{
+		core.Show{
+			When: func() bool { return isPluginKind(kind.Get()) },
+			Then: func(cx *core.Scope) core.Node {
+				return core.View{Style: style, Children: []core.Node{
+					core.Show{
+						When: func() bool { return len(chatPlugins(app)) > 0 },
+						Then: func(cx *core.Scope) core.Node {
+							return motion.Select[string]{TestID: "bot-connector-plugin", LabelFunc: func() string { return locales.BotsPluginPick(cx) }, PlaceholderFunc: func() string { return locales.BotsPluginPick(cx) }, Value: login.plugin.Get, OnChange: login.plugin.Set, OptionsFunc: func() []ui.Option[string] { return chatPlugins(app) }}
+						},
+						Else: func(cx *core.Scope) core.Node {
+							return core.Text{TestID: "bot-connector-no-plugin", ContentFunc: func() string { return locales.BotsPluginNone(cx) }, Style: core.Style{FontSize: 12.5}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)}
+						},
+					},
+				}}
+			},
+		},
 		core.Show{
 			When: func() bool { return needsApp(kind.Get()) },
 			Then: func(cx *core.Scope) core.Node {
@@ -85,7 +124,7 @@ func ChatLoginFields(kind *core.Signal[string], login ChatLogin, style core.Styl
 			},
 		},
 		core.Show{
-			When: func() bool { return isChatKind(kind.Get()) },
+			When: func() bool { return isChatKind(kind.Get()) && !isPluginKind(kind.Get()) },
 			Then: func(cx *core.Scope) core.Node {
 				label := func() string {
 					switch protocol.BotConnectorKind(kind.Get()) {
@@ -138,12 +177,22 @@ func ChatConnectorState(cx *core.Scope, app *state.AppState, item func() protoco
 			},
 		},
 		core.Show{
-			When: func() bool { return item().Enabled && item().Problem != "" },
+			When: func() bool {
+				return item().Problem != "" && (item().Enabled || item().Problem == protocol.BotConnectorProblemPluginGone)
+			},
 			Then: func(cx *core.Scope) core.Node {
 				return core.Text{
 					TestID: "bot-connector-problem-" + item().ID,
 					ContentFunc: func() string {
-						if item().Problem == protocol.BotConnectorProblemToken {
+						plugin := cmp.Or(item().AccountLabel, item().AppID)
+						switch item().Problem {
+						case protocol.BotConnectorProblemPluginGone:
+							return locales.BotsPluginGone(cx, plugin)
+						case protocol.BotConnectorProblemPluginOff:
+							return locales.BotsPluginOff(cx, plugin)
+						case protocol.BotConnectorProblemPluginChats:
+							return locales.BotsPluginNoChats(cx, plugin)
+						case protocol.BotConnectorProblemToken:
 							if item().Kind.NeedsApp() {
 								return locales.BotsChatAppRefused(cx, ConnectorName(item().Kind))
 							}
@@ -167,6 +216,9 @@ func ChatConnectorState(cx *core.Scope, app *state.AppState, item func() protoco
 								name := caller().Name
 								if u := caller().Username; u != "" {
 									name += " (@" + u + ")"
+								}
+								if _, chat, ok := protocol.CutPluginChat(caller().ID); ok && item().Kind == protocol.BotConnectorPlugin {
+									name += " (" + cmp.Or(item().AccountLabel, item().AppID) + ", " + chat + ")"
 								}
 								return locales.BotsConnectorRefused(cx, name)
 							},

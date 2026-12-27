@@ -41,6 +41,8 @@ func runFakePlugin() {
 	}
 	fmt.Fprintln(os.Stderr, "fake plugin booted")
 	fmt.Println("plain stdout line")
+	var chatAnswer any
+	chatSent := []any{}
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	for sc.Scan() {
@@ -76,6 +78,11 @@ func runFakePlugin() {
 				}
 				send(map[string]any{"type": "timeline.append", "requestId": "t1", "item": map[string]any{"sessionId": "se-1", "title": "Deploy", "text": "Deployed preview"}})
 				send(map[string]any{"type": "result", "requestId": reqID, "output": true})
+			case "chat":
+				send(map[string]any{"type": "chat.message", "requestId": "c1", "chatMessage": msg["input"]})
+				send(map[string]any{"type": "result", "requestId": reqID, "output": true})
+			case "chat_seen":
+				send(map[string]any{"type": "result", "requestId": reqID, "output": map[string]any{"answer": chatAnswer, "sent": chatSent}})
 			case "label":
 				send(map[string]any{"type": "workspace.labels.set", "requestId": "l1", "labels": map[string]any{"workspaceId": "ws-1", "add": []string{"Deploy"}, "remove": []string{"wip"}}})
 				send(map[string]any{"type": "result", "requestId": reqID, "output": true})
@@ -113,6 +120,15 @@ func runFakePlugin() {
 			b, _ := in["b"].(float64)
 			session, _ := msg["session"].(map[string]any)
 			send(map[string]any{"type": "result", "requestId": reqID, "output": map[string]any{"text": fmt.Sprintf("%v (session %v)", a+b, session["id"])}})
+		case "chat.message.result", "chat.message.error":
+			chatAnswer = msg
+		case "chat.send", "chat.send_file":
+			if path, ok := msg["path"].(string); ok {
+				b, _ := os.ReadFile(path)
+				msg["content"] = string(b)
+			}
+			chatSent = append(chatSent, msg)
+			send(map[string]any{"type": "result", "requestId": reqID, "output": true})
 		case "usage.fetch":
 			send(map[string]any{"type": "result", "requestId": reqID, "output": map[string]any{"status": "ok", "usedPercent": 42}})
 		case "tunnel.open":

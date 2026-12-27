@@ -5073,6 +5073,10 @@ pluginsReload:
   message: "重新加载"
 pluginsReloaded:
   message: "插件已重新加载"
+pluginsChatTitle:
+  message: "聊天"
+pluginsChat:
+  message: "它可以把 {service} 的消息带给你的机器人。在你允许之前，任何聊天都得不到回答。"
 pluginsInstalledToast:
   message: "插件已安装"
 pluginsLogs:
@@ -6398,6 +6402,18 @@ botsFeishuNeeds:
   message: "在开发者后台，应用需要：启用机器人，发布版本，开通权限 im:message.p2p_msg:readonly、im:message.group_at_msg:readonly、im:message:send_as_bot，并用长连接订阅事件 im.message.receive_v1。收发文件还需要 im:message:readonly 和 im:resource。"
 botsDingtalkNeeds:
   message: "在开发者后台，应用需要：Stream 模式的机器人，并发布版本。"
+botsPluginPick:
+  message: "选择插件"
+botsPluginNone:
+  message: "没有已安装的插件连接聊天服务。"
+botsPluginHint:
+  message: "在 {name} 中你允许的聊天里回答"
+botsPluginGone:
+  message: "插件 {name} 已不再安装。"
+botsPluginOff:
+  message: "插件 {name} 已关闭。"
+botsPluginNoChats:
+  message: "插件 {name} 不提供聊天消息。"
 botsChatTaken:
   message: "另一个程序已在接收此机器人的消息。"
 botsAccessPrincipalPlaceholder:

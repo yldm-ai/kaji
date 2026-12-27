@@ -668,7 +668,7 @@ func (b *BotsState) HasChatServices() bool { return b.app.ServerInfo.Get().Featu
 // HasChatService reports whether the daemon can connect a bot to this chat service (tracked).
 func (b *BotsState) HasChatService(kind protocol.BotConnectorKind) bool {
 	f := b.app.ServerInfo.Get().Features
-	return f.ChatBots && (f.ChatApps || !kind.NeedsApp())
+	return f.ChatBots && (f.ChatApps || !kind.NeedsApp()) && (f.PluginChats || kind != protocol.BotConnectorPlugin)
 }
 
 func (b *BotsState) loadConnectors(botID string) {

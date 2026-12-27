@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"cmp"
 	"fmt"
 	"strconv"
 	"strings"
@@ -16,6 +17,9 @@ import (
 )
 
 func LocalizedConnectorHint(cx *core.Scope, c protocol.BotConnector, handle string) string {
+	if c.Kind == protocol.BotConnectorPlugin {
+		return locales.BotsPluginHint(cx, cmp.Or(c.AccountLabel, c.AppID))
+	}
 	if c.Kind.ChatService() {
 		if c.AccountLabel == "" {
 			return locales.BotsChatConnecting(cx, ConnectorName(c.Kind))

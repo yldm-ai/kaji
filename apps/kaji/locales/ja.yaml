@@ -5073,6 +5073,10 @@ pluginsReload:
   message: "再読み込み"
 pluginsReloaded:
   message: "プラグインを再読み込みしました"
+pluginsChatTitle:
+  message: "チャット"
+pluginsChat:
+  message: "{service} のメッセージをボットに届けられます。許可するまで、どのチャットにも答えません。"
 pluginsInstalledToast:
   message: "プラグインをインストールしました"
 pluginsLogs:
@@ -6398,6 +6402,18 @@ botsFeishuNeeds:
   message: "開発者コンソールでアプリに必要なもの：ボット、公開済みのバージョン、権限 im:message.p2p_msg:readonly・im:message.group_at_msg:readonly・im:message:send_as_bot、長時間接続で受け取るイベント im.message.receive_v1。ファイルには im:message:readonly と im:resource も必要です。"
 botsDingtalkNeeds:
   message: "開発者コンソールでアプリに必要なもの：Stream モードのロボットと公開済みのバージョン。"
+botsPluginPick:
+  message: "プラグインを選択"
+botsPluginNone:
+  message: "チャットサービスに接続するプラグインはインストールされていません。"
+botsPluginHint:
+  message: "{name} のチャットのうち、許可したものに答えます"
+botsPluginGone:
+  message: "プラグイン {name} はもうインストールされていません。"
+botsPluginOff:
+  message: "プラグイン {name} はオフです。"
+botsPluginNoChats:
+  message: "プラグイン {name} はチャットのメッセージを届けません。"
 botsChatTaken:
   message: "別のプログラムがこのボットのメッセージを受信しています。"
 botsAccessPrincipalPlaceholder:

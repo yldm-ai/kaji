@@ -446,6 +446,13 @@ func pluginDetail(cx *core.Scope, app *state.AppState, pluginID string) core.Nod
 	}
 
 	children := []core.Node{}
+	if p.Chat != nil {
+		children = append(children, motion.FormRow{
+			TestID:     "plugin-chat-" + pluginID,
+			TitleFunc:  func() string { return locales.PluginsChatTitle(cx) },
+			DetailFunc: func() string { return locales.PluginsChat(cx, p.Chat.Service) },
+		})
+	}
 	for _, panel := range p.Panels {
 		children = append(children, core.View{Style: core.Style{Padding: core.Symmetric(8, 12)}, Children: []core.Node{pluginPanel(cx, app, pluginID, panel)}})
 	}

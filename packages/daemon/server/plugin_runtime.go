@@ -65,6 +65,9 @@ func (h pluginHost) PluginContributionsChanged() {
 	if h.d.providers() != nil && h.d.sessions != nil {
 		h.d.syncPluginProviders()
 	}
+	if h.d.bots != nil {
+		h.d.bots.PluginsChanged()
+	}
 	if list, err := h.d.plugins.List(); err == nil {
 		h.d.broadcastSessionEvent(protocol.MsgPluginListChangedEvent, list)
 	}

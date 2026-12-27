@@ -33,6 +33,11 @@ type File struct {
 	open func(ctx context.Context) (io.ReadCloser, error)
 }
 
+// NewFile describes a file that open gives when it is read.
+func NewFile(name, mimeType string, voice bool, text string, open func(ctx context.Context) (io.ReadCloser, error)) File {
+	return File{Name: name, MimeType: mimeType, Voice: voice, Text: text, open: open}
+}
+
 // Read fetches the file.
 func (f File) Read(ctx context.Context) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, fileTimeout)
