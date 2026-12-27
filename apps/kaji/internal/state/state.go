@@ -2413,6 +2413,9 @@ func (s *AppState) handleSlashCommand(text string) bool {
 			case a == nil:
 				s.Prompts.Start("review", PromptRun, map[string]string{"focus": rawArgs})
 			case a.SideChatOf != "" || protocol.IsReviewSession(*a):
+				if rawArgs != "" {
+					s.ComposerDraft.Set(text)
+				}
 				s.NotifyError(locales.ReviewNeedsSession(s.Scope))
 			default:
 				s.Reviews.Start(a.ID, protocol.ReviewScopeBranch, nil, rawArgs)
@@ -2468,6 +2471,9 @@ func (s *AppState) handleSlashCommand(text string) bool {
 				s.Scope.Post(func() {
 					if err != nil {
 						s.NotifyError(err.Error())
+						if rawArgs != "" {
+							s.Chat.RestoreDraft(draft, text, nil)
+						}
 						return
 					}
 					if strings.TrimSpace(res.Prompt) != "" {
