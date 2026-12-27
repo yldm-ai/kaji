@@ -863,6 +863,12 @@ gh variable set KAJI_DESKTOP_TARGETS --body macos_arm64,linux_x64,linux_arm64   
 gh variable delete KAJI_DESKTOP_TARGETS                                      # none
 ```
 
+A Mac can also leave the Linux packages to a Linux computer, which gets no key. Build the same commit and version there with `nsgo build -channel direct -target linux_x64,linux_arm64`. Copy its packages into the folder of the Mac's build, and its `nsgo-update.yaml` too, as `linux.yaml`. Then add them to the signed list:
+
+```sh
+nsgo sign updates -o nsgo-update.yaml -app dev.yldm.kaji -version 0.2.1.120 linux.yaml && rm linux.yaml
+```
+
 It is all of them or none, because the signed list of a release names the packages of all. When they are not built, the installers of the release before are attached to the new release again, so downloads and the update check of installed apps go on working.
 
 When a release fails, nothing is published and all daemons stay as they are. If the cause needs a fix, merge it and run `gh workflow run release-on-main.yml` again. To start a failed release of an existing tag again, use `gh run rerun <run> --failed`. To take back a bad release, revert it on `main` and release again: daemons only move to higher versions.
