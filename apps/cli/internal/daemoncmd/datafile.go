@@ -73,7 +73,7 @@ func newDaemonExportCmd() *cobra.Command {
 
 func newDaemonImportCmd() *cobra.Command {
 	var passwordFile string
-	var yes, goOn, undo bool
+	var yes, goOn, undo, check bool
 	cmd := &cobra.Command{
 		Use:   "import <file>",
 		Short: "Replace the daemon's data with a file of kaji daemon export; the daemon has to be stopped",
@@ -88,6 +88,9 @@ func newDaemonImportCmd() *cobra.Command {
 			mgr, err := OpenLocalConfig("daemon import")
 			if err != nil {
 				return err
+			}
+			if check {
+				return checkDataFile(mgr, args[0], passwordFile)
 			}
 			// Held until the end, so no daemon starts on half replaced data.
 			lock, err := mgr.AcquireLock()
@@ -145,9 +148,38 @@ func newDaemonImportCmd() *cobra.Command {
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Import without asking for confirmation")
 	cmd.Flags().BoolVar(&goOn, "moved", false, "The other computer no longer runs Kaji: schedules, bots and waiting messages go on here")
 	cmd.Flags().BoolVar(&undo, "undo", false, "Bring back the data that the last import replaced")
-	cmd.MarkFlagsMutuallyExclusive("undo", "moved")
+	cmd.Flags().BoolVar(&check, "check", false, "Only say when, by which Kaji and on which computer the file was made; the daemon may be running")
+	cmd.MarkFlagsMutuallyExclusive("undo", "moved", "check")
 	cmd.MarkFlagsMutuallyExclusive("undo", "password-file")
 	return cmd
+}
+
+// checkDataFile says what a file is before anything is stopped for it.
+func checkDataFile(mgr *config.Manager, file, passwordFile string) error {
+	in, err := os.Open(file)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	password, err := dataFilePassword(passwordFile, false)
+	if err != nil {
+		return err
+	}
+	ctx, stop := cmdutil.SignalContext()
+	defer stop()
+	m, err := datafile.Check(ctx, in, server.Version, password)
+	if err != nil {
+		return err
+	}
+	same := m.ServerID == mgr.ServerID()
+	cmdutil.PrintOutput(map[string]any{"manifest": m, "sameComputer": same}, func() {
+		where := "another computer"
+		if same {
+			where = "this computer"
+		}
+		fmt.Printf("Made on %s by Kaji %s on %s.\n", m.MadeAt.Local().Format("2006-01-02 15:04"), m.Version, where)
+	})
+	return nil
 }
 
 // confirmUntil asks like cmdutil.Confirm and takes the end of ctx for a no.

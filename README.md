@@ -17,7 +17,7 @@ Kaji lets you run AI coding agents on your computer or a remote host. Follow the
 - **What sessions know.** Rules, skills from a repository and MCP servers are set once and reach every session they are meant for, whatever its agent.
 - **Accounts and quotas.** Claude Code and Codex can use several accounts side by side. Backup models go on with a turn when its own model stops.
 - **Other computers.** Connect them, let Kaji choose where work runs, move a session, control a desktop from afar, or run work on [cloud nodes](#cloud-nodes).
-- **Your data.** Deleted files go to the trash with an Undo. The daemon copies its database once a day while it changes, and `kaji daemon export` writes everything to one encrypted file for another computer.
+- **Your data.** Deleted files go to the trash with an Undo. The daemon copies its database once a day while it changes, and Settings > Daemon or `kaji daemon export` writes everything to one encrypted file for another computer.
 
 ## Install Kaji
 
@@ -105,6 +105,30 @@ kaji project sync <project-id> --to <host>   # clone it on another connected com
 ```
 
 A build without a GitHub app of its own needs `--client-id` once, with the client ID of an [OAuth app](https://github.com/settings/developers) that has device flow enabled. The token stays in the daemon's secret store: sessions do not get it, and it is not sent to other computers.
+
+### Credentials for connected hosts
+
+One command gives every connected host credentials of its own, now and whenever one joins. Run it once, on the computer that is signed in with `everyapi auth login` and `gh auth login`:
+
+```sh
+kaji host credentials enable --quota 50 --repo owner/repo
+kaji host add --ssh user@server --bootstrap --service      # nothing to sign in to there
+kaji host credentials                                      # who has what, until when; --all also lists what was revoked
+kaji host credentials disable                              # revokes everything
+```
+
+- **EveryAPI:** each host gets a token that spends at most the quota in 30 days and is then replaced. It can use models and cannot manage your account. The `everyapi` CLI and Claude Code are installed on a host that lacks them, unless `node_credentials.install_agents` is false.
+- **GitHub:** each host gets a deploy key per repository, for those named with `--repo` and for the projects it shares with this computer. The private key is made on the host and never leaves it. Hosts can clone and push but not open pull requests. Your `gh` account needs the right to administer the repositories.
+- **Anything else:** `node_credentials.tools` in `config.yaml` names a command that issues a credential, one that revokes it, and the file it goes to on the host. The commands get `KAJI_CREDENTIAL_NAME`, `KAJI_NODE_NAME` and `KAJI_EXPIRES_AT`:
+
+  ```yaml
+  node_credentials:
+    tools:
+      - {name: npm, issue: ./issue-npm-token, revoke: ./revoke-npm-token, file: .npmrc}
+  ```
+- Removing a host, on any computer of the fleet, revokes its credentials. So does an absence of 37 days. This computer has to run for that; until then an EveryAPI token still ends by its own expiry.
+- A host where somebody signed in to EveryAPI or GitHub keeps that sign-in and gets no other. Credentials only go over SSH, `wss://`, AnyTLS or Tailscale.
+- Sessions on a host run as the same user as Kaji, so they can read that host's credentials. The limits and the revocation are what bounds them.
 
 ### Cloud nodes
 
@@ -198,7 +222,7 @@ kaji cluster load                                           # load and free slot
 
 ### Disk space
 
-The daemon removes what Kaji leaves on the disk and nothing needs any more: every 6 hours, and within a minute when a disk it uses has less than 15 GB free. Old daemon builds and build caches grow faster than that on a busy host, so it looks at those every 30 minutes and after each update of itself. None of this has to be set up: without a `gc` section in `config.yaml` the defaults below apply. A collection that an update interrupts is done again by the new daemon.
+The daemon removes what Kaji leaves on the disk and nothing needs any more: every 6 hours, and within a minute when a disk it uses has less than 15 GB free. Old daemon builds and build caches grow faster than that on a busy host, so it looks at those every 30 minutes, every 10 while the disk is low, and after each update of itself. None of this has to be set up: without a `gc` section in `config.yaml` the defaults below apply. A collection that an update interrupts is done again by the new daemon.
 
 | What goes | Setting | Default |
 | --- | --- | --- |
@@ -220,7 +244,7 @@ kaji-cli daemon config set gc.auto false               # only on request
 
 When a pull request is merged, the daemon archives its workspace with the sessions in it and removes the worktree and the branch, usually within a minute and without waiting for the schedule. While a session or a terminal is at work there it waits until an hour after that. When unsaved work keeps the worktree, `kaji-cli daemon status` and the event `worktree.cleanup` say which, and the worktree goes by itself about an hour after the work is dealt with. `kaji-cli daemon config set auto_archive_on_merge false` switches this off.
 
-A worktree stays when it has uncommitted changes, commits that are nowhere else or were made after the merge, ignored files that only exist there, an open pull request, or a session, terminal or setup at work, when its workspace is pinned, and when workspace cleanup is off for its project. Its branch stays unless its work is in the base branch. A build that a process still runs from stays too, and so does a newer one that the daemon may be about to switch to. On a low disk the caches shrink below their limit until half as much again as `gc.low_disk_gb` is free, but they never lose what was used in the last 2 hours. A host that builds a lot within that time therefore has larger caches than the limit, and `kaji-cli gc --dry-run` says by how much.
+A worktree stays when it has uncommitted changes, commits that are nowhere else or were made after the merge, ignored files that only exist there, an open pull request, or a session, terminal or setup at work, when its workspace is pinned, and when workspace cleanup is off for its project. Its branch stays unless its work is in the base branch. A build that a process still runs from stays too, and so does a newer one that the daemon may be about to switch to. On a low disk the caches shrink below their limit until half as much again as `gc.low_disk_gb` is free, down to what was used in the last half hour. Otherwise they keep what was used in the last hour and a half, so a host that builds a lot within that time has larger caches than the limit, and `kaji-cli gc --dry-run` says by how much.
 
 ### Finished sessions
 
@@ -260,7 +284,8 @@ kaji-cli daemon config set event_webhook.events '[session.idle, session.failed]'
 | `session.finished`, `session.failed` | a turn ends; `turn.outcome` is `completed`, `canceled` or `failed`, and `turn.continues` says that another turn or a compaction of the context follows at once. If nothing comes after that compaction, the turn is reported once more, with the same `turn.id` and without `turn.continues` |
 | `session.idle` | the session has nothing left to do, with no queued message and nothing it waits for |
 | `session.state` | the session's `state` changes: `running`, `needs_input`, `waiting`, `waiting_reset`, `failed`, `waiting_input`, `done`, `closed` or `archived` ([what they mean](#finished-sessions)); `session.kept` says why a finished session is not archived. With `needs_input`, `needsInputSince` says when the oldest open request was made |
-| `session.permission_requested` | the session asks for a permission; `needs` has the request with its `text`, `since`, `ageSeconds` and the `requestId` to answer it with |
+| `session.permission_requested` | the session asks for a permission; `needs` has the request with its `text`, `since`, `ageSeconds` and `requestId`, [all of it](#requests-that-wait-for-you) in `request`, and how to answer it in `commands` |
+| `session.auto_answered` | a session asked only whether to push, to open a pull request or to go on, and the [standing policy](#routine-questions) told it to; `needs` has what it asked and `answer` what it was told |
 | `session.prompt_cut` | a restart of the daemon, such as after a crash, cut the prompt off that a session worked on, and nothing goes on with it by itself; `cut.queued` counts the prompts that wait behind it. A message to the session makes it go on. Turns that the daemon takes up again by itself send nothing |
 | `session.phase` | the session reports that its work is in another phase; `progress.phase` has it, `previousPhase` the one before |
 | `session.progress` | a session reports how its work goes, or its to-do list moves on; `progress` has all of it |
@@ -273,7 +298,7 @@ kaji-cli daemon config set event_webhook.events '[session.idle, session.failed]'
 
 Each event has an `id`, its `type` and `time`, the `summary` that says it in one plain sentence, and what it is about in fields of its own. `session.parentSessionId` names the session that started a worker. Events carry titles, IDs and error messages, but no conversation text.
 
-Events arrive one at a time and in order. While the receiver cannot be reached they wait for up to a day, also over a restart of the daemon, and are tried at least every 15 seconds or so. An event that the receiver answers with status 408, 429 or 5xx is tried up to five times, and one that it refuses with another status is not tried again. `id` stays the same, also in the header `X-Webhook-Id`, so a receiver that keeps the IDs it has seen can leave a repeated delivery out; `X-Webhook-Event` has the type. `sequence` counts up from 1 at each start of the daemon, so a gap means that events were lost: read the current state with `kaji-cli ls` then. With a secret, `X-Webhook-Signature` is `sha256=` and the hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<body>`. That is the generic HMAC preset of Kaji's own webhook triggers, so another Kaji can receive the events.
+Events arrive one at a time and in order. While the receiver cannot be reached they wait for up to a day, also over a restart of the daemon, and are tried at least every 15 seconds or so. An event that the receiver answers with status 408, 429 or 5xx is tried up to five times, and one that it refuses with another status is not tried again. `id` stays the same, also in the header `X-Webhook-Id`, so a receiver that keeps the IDs it has seen can leave a repeated delivery out; `X-Webhook-Event` has the type. `sequence` counts all events of a webhook and `hostSequence` those about one `serverId`. Both go on over a restart of the daemon, for as long as `stream` stays the same; a new `stream` starts at 1. A gap means that events were lost, or could have been because the daemon was killed: read the current state with `kaji-cli ls` then. With a secret, `X-Webhook-Signature` is `sha256=` and the hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<body>`. That is the generic HMAC preset of Kaji's own webhook triggers, so another Kaji can receive the events.
 
 ### Control center
 
@@ -285,8 +310,10 @@ kaji-cli daemon config set control_center.webhook_url http://127.0.0.1:9000/mana
 kaji-cli daemon config set control_center.secret "$SECRET"            # optional: signs each delivery
 kaji-cli daemon config set control_center.digest_interval 30m         # optional: 1h without it, off for none
 kaji-cli daemon config set control_center.needs_input_after 15m       # optional: 10m without it, off for no session.stuck
+kaji-cli daemon config set control_center.auto_answer off             # optional: on without it, see Routine questions
+kaji-cli daemon config set auto_approve off                           # optional, on each host: on without it, see Requests that wait for you
 kaji-cli daemon config set control_center.no_progress_after 1h        # optional: 30m without it, at least 5m, off for never
-kaji-cli daemon config set control_center.pressure_after 10m          # optional: 5m without it, 0 for at once
+kaji-cli daemon config set control_center.pressure_after 10m          # optional: severe at once, others 5m without it
 kaji-cli daemon config set control_center.pressure_level warning      # optional: severe without it
 kaji-cli daemon config set control_center.offline_after 1m            # optional: 15s without it
 kaji-cli daemon config set control_center.events '[session.question]' # optional: the events below without it
@@ -302,6 +329,16 @@ A changed setting applies at once. `kaji-cli control status` shows the last deli
 - leaves out an event whose `X-Webhook-Id` it has seen, since an answer that got lost makes the center send it again.
 - with a secret, compares `X-Webhook-Signature` with `sha256=` and the hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<body>`, and refuses what does not match.
 
+Kaji has a receiver that does all of this and appends each event once to a file, as a line `{"ts": <arrival in Unix seconds>, "body": "<the event as JSON>"}`:
+
+```bash
+kaji-cli control receive install --listen 127.0.0.1:9000 --file ~/events.jsonl   # a systemd user service that starts with the computer
+kaji-cli control receive --file events.jsonl                                      # the same in this terminal, on any system
+journalctl --user -u kaji-control-receiver                                        # what it left out, and gaps
+```
+
+It answers only once the event is on disk. After a restart it goes on with what the file has: a repeated event is left out by its `id`, and an old one by its `hostSequence`. Events that happened while it was away arrive when it is back, without the older ones. `--secret-file` names a file with `control_center.secret`, which an address that other computers reach needs. A service of a user runs before the login only after `loginctl enable-linger`.
+
 To check it, run `kaji-cli control test --event pr.merged`: it prints the status that the receiver answered, and fails when the receiver did not take the sample.
 
 The webhook works as the [event webhook](#event-webhook) does, which stays separate and reports on its own daemon only. Each event also has `serverId` and `hostName` of the daemon it is from, and `taskKey` when its session works on a registered task. These are sent at once:
@@ -311,21 +348,22 @@ The webhook works as the [event webhook](#event-webhook) does, which stays separ
 | `session.created`, `session.started`, `session.archived` | a session is new, starts a turn, or was archived or deleted |
 | `session.phase` | a session reports that its work is in another phase |
 | `session.progress` | a session reports how its work goes within a phase, at most once in 5 minutes for each session; then the newest report is sent |
-| `session.idle` | a session is done; its `state` is `done` |
+| `session.idle` | a session is done; its `state` is `done`. `result.summary` is what it reported at the end, or else the beginning of its last reply, and `result.pullRequests` has the pull requests it opened |
 | `session.failed` | a turn failed and nothing follows it by itself |
-| `session.permission_requested` | a session asks for a permission |
+| `session.permission_requested` | a session asks for a permission that the [policy](#requests-that-wait-for-you) does not give. `needs` has the exact request and the commands that allow or deny it |
+| `session.auto_answered` | a session asked only whether to push, to open a pull request or to go on, and the [standing policy](#routine-questions) told it to; `needs` has what it asked and `answer` what it was told |
 | `session.prompt_cut` | a restart of the daemon, such as after a crash, cut the prompt off that a session worked on, and nothing goes on with it by itself; `cut.queued` counts the prompts that wait behind it. A message to the session makes it go on. Turns that the daemon takes up again by itself send nothing |
-| `session.question` | a session waits for an answer (`state` is `needs_input`), or for a permission if the event above is not sent, [reports](#progress-of-sessions) that it needs something, or came to a stop, for example at a limit, and has waited for you for 15 seconds (`waiting_input`). `needs` has each thing it waits for with its `ageSeconds` |
+| `session.question` | a session waits for an answer (`state` is `needs_input`), or for a permission if the event above is not sent, [reports](#progress-of-sessions) that it needs something, or came to a stop, for example at a limit (`waiting_input`; in the first 15 seconds after its daemon started only once those are over). `needs` has each thing it waits for with its `ageSeconds`, the form or plan in `request`, and how to answer in `commands` |
 | `session.stuck` | a session gets nowhere; `stuck.reason` is `no_answer` (it has waited for the same answer for `needs_input_after`), `no_progress` (it works, but no progress was seen for `no_progress_after`) or `stopped` (it ended its turn that long ago in the middle of a phase it had reported). Sent once each time, whatever `control_center.events` lists |
 | `host.offline`, `host.online` | a host has been away for `offline_after`, or is back |
-| `host.pressure` | a host has been at `pressure_level` for `pressure_after`, and later when it has been below it for as long. Shorter changes are not sent. A disk that runs low (under 5 GB free, `warning`) is sent at once, and again when it gets `severe` (under 1 GB) |
+| `host.pressure` | a host is severely short of CPU or memory, and later when that has been over for 5 minutes. With `pressure_after` it has to last that long first, and with `pressure_level: warning` a lesser shortage is sent once it has lasted 5 minutes. A disk that runs low (under 5 GB free, `warning`) is sent at once, and again when it gets `severe` (under 1 GB); `host.diskUse` then has the build caches, workspaces and the Kaji home that take the most space on it, the largest first |
 | `host.gc` | [garbage collection](#disk-space) freed disk space on a host |
 | `worktree.cleanup` | the [worktree of a merged pull request](#disk-space) on a host is gone, or stays and why |
 | `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed`, `pr.checks_passed`, `pr.conflict`, `pr.conflict_resolved`, `pr.behind`, `pr.ready_for_review`, `pr.review_comment` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in, on any of the hosts |
 | `rollout.*`, `release.published` | a new version of Kaji is [on its way](#rollouts-of-kaji) to the hosts |
 | `swarm.*`, `placement.*`, `host.provider_*`, `cloud.*`, `daemon.*`, `auth.*` | [something else](#events-of-hosts-swarms-and-cloud-nodes) happens on a host |
 
-`control_center.events` can also name `session.state` and `session.finished`, which say again what the events above say. A list that you wrote yourself does not grow with a new version of Kaji: add the events you want, or remove the list. `control.digest` is sent at each interval: `digest.tasks` has every registered task with its state, host and ETA, and `overdue` when the ETA has passed, `digest.needsInput` has every session that waits for an answer with its `ageSeconds` and whether it is `stuck`, the longest wait first, `digest.sessions` has every session as `kaji-cli control sessions` shows it, without those that finished more than a day ago (`digest.finishedEarlier` counts them), `digest.rollout` says where the newest version of Kaji is live, `digest.pullRequests` has the pull request events since the last periodic digest, and `digest.hosts` counts the sessions of each host by state, without the finished ones, and has its `details`. A digest that says nothing new is left out unless a session waits for an answer; `digest_unchanged: true` sends it anyway, as a sign of life. What happens on a host during a short loss of the link is sent when it is back. After a restart of the control center itself, the sessions that are in another state than before are reported then, unless it was down for more than three days.
+`control_center.events` can also name `session.state` and `session.finished`, which say again what the events above say. A list that you wrote yourself does not grow with a new version of Kaji: add the events you want, or remove the list. `control.digest` is sent at each interval: `digest.tasks` has every registered task with its state, host and ETA, and `overdue` when the ETA has passed, `digest.taskLedger` sums up the task ledger that `kaji-cli tasks list` shows, with the tasks nobody registered: `counts` by status, `total`, and in `tasks` those that have not ended or ended within the last day, at most 100, without prompts, paths and failure texts, `digest.needsInput` has every session that waits for an answer with its `ageSeconds` and whether it is `stuck`, the longest wait first, `digest.sessions` has every session as `kaji-cli control sessions` shows it, without those that finished more than a day ago (`digest.finishedEarlier` counts them), `digest.rollout` says where the newest version of Kaji is live, `digest.pullRequests` has the pull request events since the last periodic digest, and `digest.hosts` counts the sessions of each host by state, without the finished ones, and has its `details`. A digest that says nothing new is left out unless a session waits for an answer; `digest_unchanged: true` sends it anyway, as a sign of life. What happens on a host during a short loss of the link is sent when it is back. After a restart of the control center itself, the sessions that are in another state than before are reported then, unless it was down for more than three days.
 
 A task is registered under a key of your choice, such as an issue ID, and starts one session however often it is given out:
 
@@ -340,6 +378,44 @@ kaji-cli control digest --send                                                  
 
 The key is free again once somebody archives its session; the daemon archiving a finished one keeps it. A task follows its session when that moves to another host.
 
+#### Requests that wait for you
+
+A session that was given its work, by another session, `kaji-cli`, a board, a schedule or a registered task, does not wait for you before it
+
+- reads files, apart from credentials, or runs commands that only look, such as `git status`, `git log`, `git diff`, `rg` or `gh pr view`;
+- runs `git fetch` from a remote of the repository;
+- runs the project's tests and linters in its own folder: `go test`, `go vet`, `cargo test`, `npm test`, `npm run lint`, `pytest`;
+- lists or reads something with Kaji's own tools, reports its progress, or paints on a canvas.
+
+A command passes only when Kaji knows each part of it. Variables, `$(...)`, wildcards, redirections into files and unknown programs wait for you, as does everything that changes, sends, spends or deletes. Set `auto_approve: off` in `config.yaml` of a host to be asked about all of it. Sessions that you start in the app always ask, as their mode says.
+
+What does wait is sent at once, with all that is needed to decide:
+
+```json
+{
+  "type": "session.permission_requested",
+  "hostName": "builder",
+  "session": {"id": "se-4ecab949", "title": "Fix the login redirect"},
+  "needs": [{
+    "kind": "approval",
+    "requestId": "f29d375a",
+    "request": {"tool": "Bash", "command": "git push origin fix/login", "description": "Push the branch", "directory": "/home/me/app"},
+    "commands": {
+      "approve": "kaji permit allow se-4ecab949 f29d375a --on host-1",
+      "deny": "kaji permit deny se-4ecab949 f29d375a --on host-1"
+    }
+  }]
+}
+```
+
+Run the commands on the control center's computer. For a form, `request.questions` has the questions with their options, and `commands.answer` ends with `ANSWER` for each of them; for a plan, `request.plan` has its text. `request.shortened` says that something was too long and is cut. Known secrets are masked, but a receiver sees whole commands, so give the webhook only to somebody who may see them.
+
+#### Routine questions
+
+A session that was given its work, by another session, `kaji-cli`, a board, a schedule or a registered task, is told to push its branch and open a pull request that is ready for review once the work is done, without asking and without merging it. When it asks anyway, the control center has its host answer yes, and `session.auto_answered` and the history of its task (`kaji-cli tasks`) record that.
+
+Only a question about pushing, opening a pull request or going on with the next step counts. Everything else waits for you and is sent as `session.question`, and as `session.stuck` after `needs_input_after`: a choice about the product, money, deleting or force-pushing, a merge, a deployment, a permission request that is [not low-risk](#requests-that-wait-for-you), and any question that Kaji does not fully understand. So is a session that was answered three times within an hour. A question that such a session writes at the end of its reply counts too, and the session is `needs_input` then instead of `done`. Sessions that you start in the app are never answered for you.
+
 #### Events of hosts, swarms and cloud nodes
 
 | Event | Sent when |
@@ -349,18 +425,19 @@ The key is free again once somebody archives its session; the daemon archiving a
 | `placement.queued` | new work waits because no host can take it; `placement.reasons` says why for each host. Sent once for each piece of work, and for a swarm once for each reason |
 | `placement.dispatched`, `placement.failed` | a host was chosen, with `chosenHost`, `why` and the `sessionId`; or no host took the work or could start it |
 | `host.provider_lost`, `host.provider_ready` | an agent such as Codex cannot be used any more on a host, or can be; it has to stay so for a minute |
-| `cloud.approved`, `cloud.created`, `cloud.ready`, `cloud.destroyed` | somebody accepted the price of a cloud node, or the cloud pool ordered it (`cloud.pool`); its machine exists, it takes work, it is gone |
+| `cloud.approved`, `cloud.created`, `cloud.ready`, `cloud.destroyed` | somebody accepted the price of a cloud node, or the cloud pool ordered it (`cloud.pool`); its machine exists, it takes work, it is gone. `cloud.costUsd` is what it has cost when it is gone, stopped or cannot be destroyed |
 | `cloud.paused` | the budget of the day is used up, so a node of the pool that has unfinished work is stopped. `cloud.ready` follows when it goes on |
 | `cloud.step_failed` | a step of setting up a node failed: `cloud.step`, `cloud.error`, and `cloud.fatal` when the node is destroyed because of it |
 | `cloud.destroy_failed` | a machine could not be destroyed three times in a row, and goes on costing money |
 | `cloud.budget` | the nodes of a provider used 50, 80 or 100 % (`cloud.percent`) of its budget of the day, or cost more than `cloud_pool.daily_alert_usd` (20); each once a day. `budget` has the numbers |
 | `daemon.update_started`, `daemon.update_failed` | a daemon downloads its next version, or cannot get it. `rollout.host_rolled` and `rollout.host_failed` say how the installation went |
 | `daemon.config_error`, `daemon.config_fixed` | `config.yaml` has an error, or no longer has it |
+| `auth.issued`, `auth.revoked` | a device, an MCP client or a link to the control pages was given access, or a connected host or cloud node its EveryAPI token, a deploy key or the credential of a tool (`auth.kind` is `node`); or it was taken back. The credential itself is never in an event |
 | `auth.expiring`, `auth.expired` | the sign-in to GitHub or the access of a paired device ends within three days, or ended. For a sign-in to GitHub without a known end, GitHub refusing it is the first sign |
 
 Error messages in them are shortened, and secrets of known formats are taken out. None has credentials.
 
-A manager agent can run everything from these events and never has to ask at an interval. It asks once when it starts, and again when `sequence` shows a gap:
+A manager agent can run everything from these events and never has to ask at an interval. It asks once when it starts, and again when `sequence` or `hostSequence` shows a gap:
 
 ```bash
 kaji-cli control digest --json    # sessions, tasks, hosts, pull requests and the rollout in one answer
@@ -411,7 +488,7 @@ kaji-cli tasks show <task-id>                           # one record with its hi
 kaji-cli tasks accept <task-id> --by QA --note "..."    # or reject; without --by, the calling session or you
 ```
 
-The control page shows the ledger too, without prompts, the text of questions and failures, and paths. For a pull request of Kaji's own repository the record names the first version with it that runs on the task's host. A host whose daemon is older than the ledger has no records until it is updated; `tasks list` names it.
+`control digest`, `control status` and the control page show the ledger too, without prompts, the text of questions and failures, and paths. For a pull request of Kaji's own repository the record names the first version with it that runs on the task's host. A host whose daemon is older than the ledger has no records until it is updated; `tasks list` names it.
 
 #### Pull requests
 
@@ -677,8 +754,8 @@ Kaji is a native reimplementation of [Paseo](https://github.com/getpaseo/paseo) 
 
 The Go workspace contains runnable apps (`apps/`) and shared libraries (`packages/`).
 
-- **`apps/kaji/mobile/`** — The app for iOS, Android and a phone's browser, an NSGo project of its own (`main.go`, `nsgo.yaml`) over the shared code in `apps/kaji/internal/`. It is for looking at sessions, answering and approving, starting work and notifications. Phones and tablets keep the control room and its tabs in both orientations. Terminals, scripts and editing files are on the desktop
-- **`apps/kaji/`** — Native NSGo app for macOS, Linux and a computer's browser (`main.go`, `nsgo.yaml`, `assets/`, `locales/`, `resources/`, `internal/`):
+- **`apps/kaji/mobile/`** — The app for iPhone and iPad, an NSGo project of its own (`main.go`, `nsgo.yaml`) over the shared code in `apps/kaji/internal/`. It is for looking at sessions, answering and approving, starting work and notifications. Phones and tablets keep the control room and its tabs in both orientations. Terminals, scripts and editing files are on the desktop
+- **`apps/kaji/`** — Native NSGo app for macOS, Linux and the browser (`main.go`, `nsgo.yaml`, `assets/`, `locales/`, `resources/`, `internal/`):
   - Left sidebar with multi-host switcher, workspace labels, git diff stats, status dots, context menus, and Command Center (`⌘K`)
   - Desktop task navigator with the main chat pinned above collapsible Working and Completed lists. Select a subtask to switch chats, open it in split view, or inspect a provider transcript. Hiding the sidebar restores individual chat tabs.
   - Orca-style Agent Bots home with Needs You and Working Now queues, Fleet/Kanban supervision, parallel worktree Arena comparison, and one-click lane adoption
@@ -721,7 +798,7 @@ make dev
 # Run in the browser (WebAssembly)
 make dev-web
 
-# Run the phone's app in the browser, or with TARGET=ios or TARGET=android_arm64 on a simulator or device
+# Run the phone's app on an iOS simulator or device (needs Xcode)
 make dev-phone
 
 # Run Go tests with a real local CLI for managed daemon scenarios

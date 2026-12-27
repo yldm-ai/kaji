@@ -78,7 +78,14 @@ type Hosts interface {
 	Call(ctx context.Context, id, msgType string, req, out any) error
 }
 
-// Options are what the manager works with; every field but Tokens and DeployKeys is needed.
+// Ledger is the record of the credentials of all nodes.
+type Ledger interface {
+	// CloudIssued is called before a credential is created, and again when that is repeated.
+	CloudIssued(c protocol.NodeCredential) error
+	CloudRevoked(node, kind, scope string) error
+}
+
+// Options are what the manager works with; every field but Tokens, DeployKeys and Ledger is needed.
 type Options struct {
 	Store   Store
 	Secrets Secrets
@@ -98,6 +105,8 @@ type Options struct {
 	Tokens Tokens
 	// DeployKeys gives each node access to its GitHub repositories; without it nodes get none.
 	DeployKeys DeployKeys
+	// Ledger keeps the record of what nodes were given; it may be nil.
+	Ledger Ledger
 	// Pool returns the settings in force.
 	Pool func() protocol.CloudPool
 	// Project returns the folder of the daemon's project that a node is for: the one that project names, or else the one of a repository. It is "" when there is none for the repository.
@@ -105,6 +114,8 @@ type Options struct {
 	OnChange func()
 	// OnEvent hears of each step in the life of a node (the cloud events of package protocol). It can be called with the lock of the manager held and must not call it back; it may be nil.
 	OnEvent func(eventType string, c protocol.HookCloud)
+	// OnCredential hears that a node got a credential, once it exists, or that it was taken back; it may be nil.
+	OnCredential func(issued bool, c protocol.NodeCredential)
 	// OnAlert reports that the day's cost at the pool's provider passed cloud_pool.daily_alert_usd.
 	OnAlert func(protocol.CloudBudget)
 	Logger  *slog.Logger
@@ -151,6 +162,12 @@ var errDestroying = errors.New("the node is being destroyed")
 
 // NewManager returns a manager that does nothing until Start.
 func NewManager(o Options) *Manager {
+	if o.Config == nil {
+		o.Config = func() map[string]protocol.CloudProviderConfig { return nil }
+	}
+	if o.Pool == nil {
+		o.Pool = func() protocol.CloudPool { return protocol.CloudPool{} }
+	}
 	m := &Manager{o: o, quotes: map[string]quote{}, nodes: map[string]*node{}, waiting: map[string]time.Time{}}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	return m
@@ -228,8 +245,18 @@ func (m *Manager) provider(id string) (Provider, error) {
 func (m *Manager) Status() (protocol.CloudStatus, error) {
 	out := protocol.CloudStatus{Providers: make([]protocol.CloudProvider, len(catalog))}
 	now := time.Now()
+	cfg := m.o.Config()
+	pool := m.o.Pool()
+	var provCfgsBuf [8]protocol.CloudProviderConfig
+	var provCfgs []protocol.CloudProviderConfig
+	if len(catalog) <= len(provCfgsBuf) {
+		provCfgs = provCfgsBuf[:len(catalog)]
+	} else {
+		provCfgs = make([]protocol.CloudProviderConfig, len(catalog))
+	}
 	for i, e := range catalog {
-		e, c := m.configured(e)
+		e, c := configuredWith(e, cfg)
+		provCfgs[i] = c
 		_, ok, err := m.o.Secrets.GetInternal(e.credKey)
 		if err != nil {
 			return out, err
@@ -244,13 +271,29 @@ func (m *Manager) Status() (protocol.CloudStatus, error) {
 				p.Image = autoImage
 			}
 		}
-		m.mu.Lock()
-		p.Budget = m.budgetStatus(e.ID, c, now)
-		m.mu.Unlock()
 		out.Providers[i] = p
 	}
 	m.mu.RLock()
-	out.Pool = m.poolStatus()
+	budgets, spendErr := m.allBudgetsLocked(pool, now)
+	if spendErr != nil {
+		m.o.Logger.Warn("read cloud spend", "error", spendErr)
+	} else {
+		for i := range catalog {
+			out.Providers[i].Budget = budgetToStatus(budgets[i], provCfgs[i])
+		}
+	}
+	if pool.Enabled {
+		if spendErr != nil {
+			out.Pool = m.poolStatusWithBudget(pool, budget{}, spendErr, now)
+		} else if idx, ok := catalogIdxByID[pool.Provider]; ok {
+			out.Pool = m.poolStatusWithBudget(pool, budgets[idx], nil, now)
+		} else {
+			b, err := m.budgetLocked(pool.Provider, now)
+			out.Pool = m.poolStatusWithBudget(pool, b, err, now)
+		}
+	} else {
+		out.Pool = m.poolStatusWithBudget(pool, budget{}, nil, now)
+	}
 	out.Nodes = make([]protocol.CloudNode, 0, len(m.nodes))
 	for _, n := range m.nodes {
 		out.Nodes = append(out.Nodes, n.rec.Node)
@@ -547,7 +590,7 @@ func (m *Manager) Destroy(ctx context.Context, req protocol.CloudDestroyRequest)
 		if err := m.drop(n); err != nil {
 			return err
 		}
-		m.event(protocol.HookCloudDestroyFailed, rec.Node, protocol.HookCloud{Error: "It was forgotten before the provider said that its machine is gone: " + rec.Node.Error})
+		m.event(protocol.HookCloudDestroyFailed, rec.Node, protocol.HookCloud{CostUSD: m.costOf(rec.Node.ID), Error: "It was forgotten before the provider said that its machine is gone: " + rec.Node.Error})
 		return nil
 	case protocol.CloudNodePaused:
 		if !req.Force {
@@ -911,6 +954,39 @@ func (m *Manager) event(eventType string, n protocol.CloudNode, more protocol.Ho
 	m.o.OnEvent(eventType, more)
 }
 
+// credential reports what a node was given or lost.
+func (m *Manager) credential(issued bool, n protocol.CloudNode, c protocol.NodeCredential) {
+	if m.o.OnCredential != nil {
+		c.Node, c.NodeName, c.Name = hostID(n.ID), displayName(n), tokenName(n.ID)
+		m.o.OnCredential(issued, c)
+	}
+}
+
+// costOf is what a node has cost so far in US dollars, nil when no price is known. The caller must not hold m.mu.
+func (m *Manager) costOf(id string) *float64 {
+	spans, err := m.o.Store.ListCloudSpend(time.Unix(0, 0))
+	if err != nil {
+		m.o.Logger.Warn("read what a cloud node cost", "node", id, "error", err)
+		return nil
+	}
+	var cost *float64
+	now := time.Now()
+	for _, s := range spans {
+		if s.NodeID != id {
+			continue
+		}
+		end := s.End
+		if end.IsZero() {
+			end = now
+		}
+		if cost == nil {
+			cost = new(float64)
+		}
+		*cost += max(end.Sub(s.Start), 0).Hours() * s.HourlyUSD
+	}
+	return cost
+}
+
 // detail shows progress; it is not worth failing for.
 func (m *Manager) detail(n *node, text string) {
 	if err := m.change(n, func(rec *store.CloudNodeRecord) { rec.Node.Detail = text }); err != nil && !errors.Is(err, errDestroying) {
@@ -1070,10 +1146,14 @@ func (m *Manager) signIn(ctx context.Context, n *node, target sshtunnel.Target) 
 	if err := m.change(n, func(rec *store.CloudNodeRecord) { rec.TokenRequested = true }); err != nil {
 		return err
 	}
+	if err := m.issued(rec, protocol.NodeCredential{Kind: protocol.NodeCredentialEveryAPI, LimitUSD: rec.TokenQuotaUSD, ExpiresAt: time.Now().UTC().Add(tokenTTL)}); err != nil {
+		return err
+	}
 	token, err := m.o.Tokens.Issue(ctx, tokenName(rec.Node.ID), rec.Node.Address, rec.TokenQuotaUSD)
 	if err != nil {
 		return err
 	}
+	m.credential(true, rec.Node, protocol.NodeCredential{Kind: protocol.NodeCredentialEveryAPI, ExpiresAt: time.Now().UTC().Add(tokenTTL)})
 	script, err := tokenScript(token)
 	if err != nil {
 		return err
@@ -1083,6 +1163,25 @@ func (m *Manager) signIn(ctx context.Context, n *node, target sshtunnel.Target) 
 		return errors.New(strings.ReplaceAll(err.Error(), token.Key, "[key]"))
 	}
 	return m.change(n, func(rec *store.CloudNodeRecord) { rec.TokenDone = true })
+}
+
+// issued records a credential of a node before it is created.
+func (m *Manager) issued(rec store.CloudNodeRecord, c protocol.NodeCredential) error {
+	if m.o.Ledger == nil {
+		return nil
+	}
+	now := time.Now().UTC()
+	c.Node, c.NodeName, c.Name, c.InstalledAt = hostID(rec.Node.ID), displayName(rec.Node), tokenName(rec.Node.ID), &now
+	return m.o.Ledger.CloudIssued(c)
+}
+
+func (m *Manager) revoked(id, kind, scope string) {
+	if m.o.Ledger == nil {
+		return
+	}
+	if err := m.o.Ledger.CloudRevoked(hostID(id), kind, scope); err != nil {
+		m.o.Logger.Warn("record the end of a cloud node's credential", "node", id, "error", err)
+	}
 }
 
 // revokeToken ends the EveryAPI token of a node that is to be destroyed.
@@ -1096,6 +1195,8 @@ func (m *Manager) revokeToken(n *node) error {
 	if err := m.o.Tokens.Revoke(ctx, tokenName(rec.Node.ID)); err != nil {
 		return fmt.Errorf("the EveryAPI token %s could not be revoked: %w", tokenName(rec.Node.ID), err)
 	}
+	m.revoked(rec.Node.ID, protocol.NodeCredentialEveryAPI, "")
+	m.credential(false, rec.Node, protocol.NodeCredential{Kind: protocol.NodeCredentialEveryAPI})
 	return m.save(n, func(rec *store.CloudNodeRecord) error {
 		rec.TokenRequested = false
 		return nil
@@ -1287,7 +1388,7 @@ func (m *Manager) destroy(n *node) {
 				err = m.finish(n)
 			}
 			if err == nil && tokenErr == nil {
-				m.event(protocol.HookCloudDestroyed, rec.Node, protocol.HookCloud{Error: rec.Failure})
+				m.event(protocol.HookCloudDestroyed, rec.Node, protocol.HookCloud{CostUSD: m.costOf(id), Error: rec.Failure})
 				return
 			}
 		}
@@ -1297,7 +1398,7 @@ func (m *Manager) destroy(n *node) {
 			message = err.Error()
 			m.o.Logger.Warn("destroy cloud node", "node", id, "error", err)
 			if tries++; tries == destroyFailures {
-				m.event(protocol.HookCloudDestroyFailed, rec.Node, protocol.HookCloud{Error: message})
+				m.event(protocol.HookCloudDestroyFailed, rec.Node, protocol.HookCloud{CostUSD: m.costOf(id), Error: message})
 			}
 		}
 		if err := m.save(n, func(rec *store.CloudNodeRecord) error {

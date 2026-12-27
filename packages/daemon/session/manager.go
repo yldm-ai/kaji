@@ -38,12 +38,14 @@ type Listener struct {
 }
 
 type liveSession struct {
-	mu                  sync.Mutex
-	snap                protocol.SessionSnapshot
-	systemPrompt        string
-	pendingHandoff      string
-	lazyForkHandoff     *forkHandoffMeta
-	handoffInFlight     string
+	mu              sync.Mutex
+	snap            protocol.SessionSnapshot
+	systemPrompt    string
+	pendingHandoff  string
+	lazyForkHandoff *forkHandoffMeta
+	handoffInFlight string
+	// mcpMet are the MCP servers a notice of the running turn named, mcpTold those of the turn before.
+	mcpMet, mcpTold     map[string]bool
 	rewinding           bool
 	dispatchAfterCancel bool
 	cancelTurn          context.CancelFunc
@@ -167,6 +169,8 @@ type Manager struct {
 	workspaceFolders atomic.Pointer[func(workspaceID string) []string]
 	// sharedMcp supplies the MCP servers all sessions of a workspace get (see SetSharedMcpServers).
 	sharedMcp atomic.Pointer[func(workspaceID, sessionID string) map[string]protocol.McpServerConfig]
+	// mcpProblems says why shared servers will not work (see SetSharedMcpProblems).
+	mcpProblems atomic.Pointer[func(workspaceID string) map[string]string]
 	// worktrees lists the worktrees of a repository (see work_folder.go).
 	worktrees atomic.Pointer[func(ctx context.Context, cwd string) ([]protocol.WorktreeEntry, error)]
 	// reading serves read_session and references to sessions on connected hosts (see read_session.go).
@@ -672,6 +676,10 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		la.mu.Unlock()
 		return protocol.SessionSnapshot{}, errChecksNotReady
 	}
+	if src != nil && src.Kind == protocol.SessionMessageKindPolicy && (!la.routineOnlyLocked() || m.turnsHeldLocked(la) || la.limitHoldLocked(limitCfg) != nil) {
+		la.mu.Unlock()
+		return protocol.SessionSnapshot{}, errNothingRoutine
+	}
 	la.continueGuard.observe(src)
 	held := m.turnsHeldLocked(la)
 	if held && src != nil && src.Kind == protocol.SessionMessageKindGoal {
@@ -1013,6 +1021,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveSession, turnID strin
 	}
 	applyOpenLaunch(&turnReq, launch)
 
+	m.tellMcpProblems(la, sink, snap)
 	startedAt := time.Now()
 	res, err := m.runProviderTurn(ctx, la, prov, turnReq, sink)
 	m.endTurn(la, snap, sink, startedAt, res, err, hooks)
@@ -1259,13 +1268,12 @@ func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sy
 		return m.requestPermission(pctx, la, sink, permReq)
 	}
 	req.AskQuestion = func(qctx context.Context, qReq protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
-		sink.passOnText(true)
-		return m.requestQuestion(qctx, la, qReq)
+		return m.requestQuestion(qctx, la, sink, qReq)
 	}
 	return req
 }
 
-func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, req protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, sink *managerSink, req protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
 	if req.ID == "" {
 		req.ID = "qst-" + uuid.NewString()[:8]
 	}
@@ -1275,6 +1283,7 @@ func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, req prot
 	if req.CreatedAt.IsZero() {
 		req.CreatedAt = time.Now().UTC()
 	}
+	row := sink.asked(req)
 	la.mu.Lock()
 	if la.questionWaiters == nil {
 		la.questionWaiters = make(map[string]chan protocol.QuestionAnswerRequest)
@@ -1304,8 +1313,10 @@ func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, req prot
 	select {
 	case <-ctx.Done():
 		m.clearPendingQuestion(la, req.ID)
+		row.left()
 		return protocol.QuestionAnswerRequest{}, ctx.Err()
 	case ans := <-ch:
+		row.answered(ans)
 		return ans, nil
 	}
 }
@@ -1386,6 +1397,7 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 	auto := la.snap.Mode == protocol.SessionModeAuto
 	rules, cwd := la.snap.PermissionRules, la.snap.Cwd
 	readOnly, mode := la.snap.ReadOnly, la.snap.Mode
+	snap := la.snap
 	la.mu.Unlock()
 	if readOnly {
 		if resp, done := readOnlyDecision(req, mode, cwd); done {
@@ -1406,6 +1418,12 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 	if err := ctx.Err(); err != nil {
 		// The turn ended while plugins answered; nobody is left to review the request or answer a card.
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, err
+	}
+	if low := m.approvesLowRisk(snap, req); low || m.needsNoQuestion(snap, req) {
+		if low {
+			log.Printf("auto approve: session %s %s %s", snap.ID, req.ToolName, req.ID)
+		}
+		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionAllowOnce}, nil
 	}
 	if auto {
 		// Auto mode classifies before "allow always" applies, so one allow-always on a shell tool cannot switch off review of every later command.

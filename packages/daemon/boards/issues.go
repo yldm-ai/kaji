@@ -15,11 +15,181 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// maxIssueTitle is how long a title may be on GitHub, in characters, with some room.
-const maxIssueTitle = 250
+const (
+	// maxIssueTitle is how long a title may be on GitHub, in characters, with some room.
+	maxIssueTitle   = 250
+	issueMarkPrefix = "<!-- kaji:"
+	issueMarkSuffix = " -->"
+)
 
 // issueMark is written, unseen, into an issue that is opened from a card, so that the issue can be found when the answer to the request got lost.
-func issueMark(cardID string) string { return "<!-- kaji:" + cardID + " -->" }
+func issueMark(cardID string) string { return issueMarkPrefix + cardID + issueMarkSuffix }
+
+func boardColIdx(s protocol.WorkspaceBoardStatus) int {
+	switch s {
+	case protocol.BoardTodo:
+		return 0
+	case protocol.BoardInProgress:
+		return 1
+	case protocol.BoardInReview:
+		return 2
+	case protocol.BoardDone:
+		return 3
+	default:
+		return -1
+	}
+}
+
+// syncCardCache caches project-wide issue ownership and per-column tail order for a single sync batch.
+// Every lookup under d.mu validates d.cardGen == gen and refreshes once if any concurrent mutation intervened.
+type syncCardCache struct {
+	projectID     string
+	boardID       string
+	gen           uint64
+	issuesLoaded  bool
+	knownByURL    map[string]protocol.BoardCard
+	knownByRefNoU map[issueRefKey]protocol.BoardCard
+	knownByRefAll map[issueRefKey]protocol.BoardCard
+	lastOrder     [4]float64
+	hasOrder      [4]bool
+}
+
+func (c *syncCardCache) recordCardOrder(card protocol.BoardCard) {
+	if idx := boardColIdx(card.Status); idx >= 0 {
+		if !c.hasOrder[idx] || card.Order > c.lastOrder[idx] {
+			c.lastOrder[idx] = card.Order
+			c.hasOrder[idx] = true
+		}
+	}
+}
+
+func (c *syncCardCache) recordCardIssue(card protocol.BoardCard) {
+	if card.Issue == nil {
+		return
+	}
+	if card.Issue.URL != "" {
+		if c.knownByURL == nil {
+			c.knownByURL = make(map[string]protocol.BoardCard, 16)
+		}
+		c.knownByURL[normIssueURL(card.Issue.URL)] = card
+	} else {
+		if c.knownByRefNoU == nil {
+			c.knownByRefNoU = make(map[issueRefKey]protocol.BoardCard, 8)
+		}
+		c.knownByRefNoU[issueRefKey{provider: card.Issue.Provider, ref: lowerIssueRef(*card.Issue)}] = card
+	}
+	if c.knownByRefAll != nil {
+		c.knownByRefAll[issueRefKey{provider: card.Issue.Provider, ref: lowerIssueRef(*card.Issue)}] = card
+	}
+}
+
+func (c *syncCardCache) ensureIssuesLocked(d *Dispatcher) error {
+	if c.issuesLoaded && d.cardGen == c.gen {
+		return nil
+	}
+	return c.refreshAllLocked(d)
+}
+
+func (c *syncCardCache) refreshOrdersLocked(d *Dispatcher) error {
+	cards, err := d.store.ListBoardCards(c.boardID)
+	if err != nil {
+		return err
+	}
+	c.lastOrder = [4]float64{}
+	c.hasOrder = [4]bool{}
+	for i := range cards {
+		c.recordCardOrder(cards[i])
+	}
+	c.issuesLoaded = false
+	c.knownByURL = nil
+	c.knownByRefNoU = nil
+	c.knownByRefAll = nil
+	c.gen = d.cardGen
+	return nil
+}
+
+func (c *syncCardCache) refreshAllLocked(d *Dispatcher) error {
+	boards, err := d.store.ListBoards(c.projectID)
+	if err != nil {
+		return err
+	}
+	c.knownByURL = make(map[string]protocol.BoardCard)
+	c.knownByRefNoU = nil
+	c.knownByRefAll = nil
+	c.lastOrder = [4]float64{}
+	c.hasOrder = [4]bool{}
+	for _, one := range boards {
+		cards, err := d.store.ListBoardCards(one.ID)
+		if err != nil {
+			return err
+		}
+		isSelf := one.ID == c.boardID
+		for i := range cards {
+			card := cards[i]
+			if isSelf {
+				c.recordCardOrder(card)
+			}
+			c.recordCardIssue(card)
+		}
+	}
+	c.issuesLoaded = true
+	c.gen = d.cardGen
+	return nil
+}
+
+func (c *syncCardCache) hasIssueLocked(d *Dispatcher, ref protocol.BoardCardIssue) (bool, error) {
+	if err := c.ensureIssuesLocked(d); err != nil {
+		return false, err
+	}
+	if ref.URL != "" {
+		if _, ok := c.knownByURL[normIssueURL(ref.URL)]; ok {
+			return true, nil
+		}
+		if len(c.knownByRefNoU) > 0 {
+			_, ok := c.knownByRefNoU[issueRefKey{provider: ref.Provider, ref: lowerIssueRef(ref)}]
+			return ok, nil
+		}
+		return false, nil
+	}
+	if c.knownByRefAll == nil {
+		c.knownByRefAll = make(map[issueRefKey]protocol.BoardCard, len(c.knownByURL)+len(c.knownByRefNoU))
+		for _, card := range c.knownByURL {
+			c.knownByRefAll[issueRefKey{provider: card.Issue.Provider, ref: lowerIssueRef(*card.Issue)}] = card
+		}
+		for k, card := range c.knownByRefNoU {
+			c.knownByRefAll[k] = card
+		}
+	}
+	_, ok := c.knownByRefAll[issueRefKey{provider: ref.Provider, ref: lowerIssueRef(ref)}]
+	return ok, nil
+}
+
+func (c *syncCardCache) nextOrderLocked(d *Dispatcher, status protocol.WorkspaceBoardStatus) (float64, error) {
+	idx := boardColIdx(status)
+	if idx < 0 {
+		return d.lastOrder(c.boardID, status, "")
+	}
+	if d.cardGen != c.gen {
+		if err := c.refreshOrdersLocked(d); err != nil {
+			return 0, err
+		}
+	}
+	if !c.hasOrder[idx] {
+		return protocol.BoardOrderBetween(nil, nil), nil
+	}
+	best := c.lastOrder[idx]
+	return protocol.BoardOrderBetween(&best, nil), nil
+}
+
+func (c *syncCardCache) recordSavedLocked(d *Dispatcher, saved protocol.BoardCard) {
+	if saved.BoardID == c.boardID {
+		c.recordCardOrder(saved)
+	}
+	if c.issuesLoaded {
+		c.recordCardIssue(saved)
+	}
+	c.gen = d.cardGen
+}
 
 // SetIssues makes a board follow the issues of its project's repository, or ends that.
 func (d *Dispatcher) SetIssues(ctx context.Context, req protocol.BoardIssuesSetRequest) (protocol.Board, error) {
@@ -76,7 +246,7 @@ func (d *Dispatcher) followIssues(boardID string, follow bool, label string, wri
 				continue
 			}
 			c.Issue = &protocol.BoardCardIssue{Provider: c.Issue.Provider, Identifier: c.Issue.Identifier, Number: c.Issue.Number, URL: c.Issue.URL}
-			saved, err := d.store.SaveBoardCard(c)
+			saved, err := d.saveBoardCardLocked(c)
 			if err != nil {
 				return b, changed, err
 			}
@@ -177,25 +347,40 @@ func (d *Dispatcher) takeIssues(ctx context.Context, b protocol.Board, issues []
 	if len(issues) == 0 {
 		return nil
 	}
-	boards, err := d.store.ListBoards(b.ProjectID)
-	if err != nil {
-		return err
-	}
-	known := map[string]protocol.BoardCard{}
+	cache := &syncCardCache{projectID: b.ProjectID, boardID: b.ID}
 	opening := map[string]protocol.BoardCard{}
-	for _, one := range boards {
-		cards, err := d.store.ListBoardCards(one.ID)
-		if err != nil {
-			return err
-		}
-		for _, c := range cards {
-			switch {
-			case c.Issue != nil && c.Issue.URL != "":
-				known[normIssueURL(c.Issue.URL)] = c
-			case c.Issue == nil && c.OpeningIssue && c.BoardID == b.ID:
-				opening[c.ID] = c
+	d.mu.Lock()
+	boards, err := d.store.ListBoards(b.ProjectID)
+	if err == nil {
+		cache.knownByURL = make(map[string]protocol.BoardCard)
+		for _, one := range boards {
+			cards, cerr := d.store.ListBoardCards(one.ID)
+			if cerr != nil {
+				err = cerr
+				break
+			}
+			isSelf := one.ID == b.ID
+			for i := range cards {
+				c := cards[i]
+				if isSelf {
+					cache.recordCardOrder(c)
+				}
+				switch {
+				case c.Issue != nil:
+					cache.recordCardIssue(c)
+				case c.OpeningIssue && isSelf:
+					opening[c.ID] = c
+				}
 			}
 		}
+		if err == nil {
+			cache.issuesLoaded = true
+			cache.gen = d.cardGen
+		}
+	}
+	d.mu.Unlock()
+	if err != nil {
+		return err
 	}
 	slices.SortStableFunc(issues, func(x, y git.FeedIssue) int { return cmp.Compare(x.Number, y.Number) })
 	var failed error
@@ -203,8 +388,8 @@ func (d *Dispatcher) takeIssues(ctx context.Context, b protocol.Board, issues []
 		if c, ok := openedFrom(opening, issue); ok {
 			delete(opening, c.ID)
 			err = d.linkIssue(c.ID, issue.ForgeIssue)
-		} else if c, ok := known[normIssueURL(issue.URL)]; !ok {
-			err = d.addFollowedCard(ctx, b, issue)
+		} else if c, ok := cache.knownByURL[normIssueURL(issue.URL)]; !ok {
+			err = d.addFollowedCard(ctx, b, issue, cache)
 		} else if c.BoardID == b.ID {
 			err = d.followIssue(c.ID, issue.ForgeIssue)
 		} else {
@@ -223,16 +408,29 @@ func (d *Dispatcher) takeIssues(ctx context.Context, b protocol.Board, issues []
 
 // openedFrom finds the card that issue was opened from, among those whose request to open one was not answered.
 func openedFrom(opening map[string]protocol.BoardCard, issue git.FeedIssue) (protocol.BoardCard, bool) {
-	for id, c := range opening {
-		if strings.Contains(issue.Body, issueMark(id)) {
+	if len(opening) == 0 {
+		return protocol.BoardCard{}, false
+	}
+	body := issue.Body
+	for {
+		start := strings.Index(body, issueMarkPrefix)
+		if start < 0 {
+			return protocol.BoardCard{}, false
+		}
+		rest := body[start+len(issueMarkPrefix):]
+		end := strings.Index(rest, issueMarkSuffix)
+		if end < 0 {
+			return protocol.BoardCard{}, false
+		}
+		if c, ok := opening[rest[:end]]; ok {
 			return c, true
 		}
+		body = rest
 	}
-	return protocol.BoardCard{}, false
 }
 
 // addFollowedCard makes a card of an open issue that the board follows and has none for yet.
-func (d *Dispatcher) addFollowedCard(ctx context.Context, b protocol.Board, issue git.FeedIssue) error {
+func (d *Dispatcher) addFollowedCard(ctx context.Context, b protocol.Board, issue git.FeedIssue, cache *syncCardCache) error {
 	if issue.State == "closed" || !b.Issues.Follows(issue.ForgeIssue) {
 		return nil
 	}
@@ -253,13 +451,16 @@ func (d *Dispatcher) addFollowedCard(ctx context.Context, b protocol.Board, issu
 		d.mu.Unlock()
 		return err
 	}
-	if _, ok, err := d.issueCard(b.ProjectID, ref); err != nil || ok {
+	if ok, ierr := cache.hasIssueLocked(d, ref); ierr != nil || ok {
 		d.mu.Unlock()
-		return err
+		return ierr
 	}
 	c.ID, c.Status = newCardID(), protocol.BoardTodo
-	if c.Order, err = d.lastOrder(b.ID, protocol.BoardTodo, ""); err == nil {
-		c, err = d.store.SaveBoardCard(c)
+	if c.Order, err = cache.nextOrderLocked(d, protocol.BoardTodo); err == nil {
+		c, err = d.saveBoardCardLocked(c)
+		if err == nil {
+			cache.recordSavedLocked(d, c)
+		}
 	}
 	d.mu.Unlock()
 	if err == nil {
@@ -306,7 +507,7 @@ func (d *Dispatcher) changeIssueCard(cardID string, change func(*protocol.BoardC
 		d.mu.Unlock()
 		return nil
 	}
-	saved, err := d.store.SaveBoardCard(c)
+	saved, err := d.saveBoardCardLocked(c)
 	d.mu.Unlock()
 	if err == nil {
 		d.mirror(saved)

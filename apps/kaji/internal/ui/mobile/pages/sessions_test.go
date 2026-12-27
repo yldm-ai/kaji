@@ -1,0 +1,116 @@
+//go:build !js
+
+package pages
+
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// startSessions mounts the page on a phone that follows the sessions of its host and of one more.
+func startSessions(t *testing.T, own, other []protocol.SessionSnapshot, opts ...nsgotest.Option) (*nsgotest.App, *state.AppState) {
+	t.Helper()
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		cx.Effect(func() {
+			if s.ConnStatus.Get() != "connected" {
+				cx.Untrack(func() { s.ConnStatus.Set("connected") })
+			}
+		})
+		ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto})
+		navigation.Mount(s)
+		s.Sessions.Set(own)
+		s.RemoteSessions.Set(map[string]state.RemoteHost{"studio": {ID: "studio", Name: "Studio", ServerID: "srv-studio", Status: state.RemoteOnline, Sessions: other}})
+		return core.View{Style: phone.Fill, Children: []core.Node{PhoneSessions(cx, s)}}
+	}, append([]nsgotest.Option{nsgotest.Size(390, 844)}, opts...)...)
+	app.Settle()
+	return app, s
+}
+
+func sessionsSample() (own, other []protocol.SessionSnapshot) {
+	used := func(a *protocol.SessionSnapshot) { a.LastSequence, a.Title = 1, "Task of "+a.WorkspaceID }
+	return []protocol.SessionSnapshot{controlTalk("a", 1, used, controlWorks), controlTalk("b", 2, used, controlAsks("ls")), controlTalk("c", 3, used)},
+		[]protocol.SessionSnapshot{controlTalk("d", 4, used, controlDone(protocol.AttentionError)), controlTalk("e", 5, used, func(a *protocol.SessionSnapshot) { a.Archived = true })}
+}
+
+func TestSessionsPageFiltersAndCopies(t *testing.T) {
+	app, _ := startSessions(t, func() []protocol.SessionSnapshot { a, _ := sessionsSample(); return a }(), func() []protocol.SessionSnapshot { _, b := sessionsSample(); return b }())
+	row := func(id string) string { return "id:sessions-row-session-" + id }
+	for chip, want := range map[string]string{"running": "a", "needs-input": "b", "done": "c", "failed": "d", "archived": "e"} {
+		tab := "id:sessions-chips-" + chip
+		if label := app.Find(tab).Props.Label; label[len(label)-1] != '1' {
+			t.Errorf("%s is labelled %q, want a count of 1", chip, label)
+		}
+		app.Press(tab)
+		app.Settle()
+		for _, id := range []string{"a", "b", "c", "d", "e"} {
+			if got := app.Exists(row(id)); got != (id == want) {
+				t.Errorf("under %s: %s shows = %v", chip, id, got)
+			}
+		}
+	}
+	app.Press("id:sessions-chips-all")
+	app.Settle()
+	if label := app.Find("id:sessions-chips-all").Props.Label; label != "All, 5" {
+		t.Errorf("All is labelled %q", label)
+	}
+	if label := app.Find(row("d")).Props.Label; label[:len("Task of d, Failed · Studio, ")] != "Task of d, Failed · Studio, " {
+		t.Errorf("a row of another host says %q", label)
+	}
+	app.Press("id:sessions-copy-session-d")
+	app.Settle()
+	if app.Clipboard != "session-d" {
+		t.Errorf("copied %q", app.Clipboard)
+	}
+}
+
+// The rows keep their places while the list is read further down.
+func TestSessionsPageHoldsItsOrder(t *testing.T) {
+	var own []protocol.SessionSnapshot
+	for i := range 40 {
+		own = append(own, controlTalk(fmt.Sprintf("%02d", i), 10+i))
+	}
+	app, s := startSessions(t, own, nil)
+	y := func(id string) core.Points { return app.Find("id:sessions-row-session-" + id).WindowFrame().Origin.Y }
+	app.ScrollTo("id:sessions-list", core.Point{Y: 200})
+	before := y("04")
+	next := append([]protocol.SessionSnapshot(nil), own...)
+	next[30].UpdatedAt = time.Now()
+	app.Post(func() { s.Sessions.Set(next) })
+	app.Settle()
+	if got := y("04"); got != before {
+		t.Fatalf("the row moved from %v to %v", before, got)
+	}
+	app.ScrollTo("id:sessions-list", core.Point{})
+	app.Advance(time.Second)
+	if y("30") > y("00") {
+		t.Fatal("back at the top the news should stand first")
+	}
+}
+
+func TestSessionsPageFits(t *testing.T) {
+	for _, tag := range []string{"en", "ja", "zh-Hans"} {
+		for _, scale := range []float32{1, 1.6} {
+			own, other := sessionsSample()
+			own[0].Title = "Rewrite the way the daemon keeps every provider's turns across a restart"
+			app, _ := startSessions(t, own, other, nsgotest.Environment(core.Environment{Locale: tag, FontScale: scale}), nsgotest.Size(320, 640))
+			for _, id := range []string{"sessions-row-session-a", "sessions-copy-session-a"} {
+				f := app.Find("id:" + id).WindowFrame()
+				if f.Size.Width < 44 || f.Size.Height < 44 || f.Origin.X < 0 || f.Origin.X+f.Size.Width > 320.5 {
+					t.Errorf("%s at %v: %s is %+v", tag, scale, id, f)
+				}
+			}
+			app.Screenshot(fmt.Sprintf("sessions-%s-%v", tag, scale))
+		}
+	}
+}

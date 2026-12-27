@@ -401,6 +401,12 @@ func (l *taskLedger) apply(r *protocol.TaskRecord, ev protocol.HookEvent) {
 			r.Failure = cmp.Or(why, r.Failure)
 		}
 		r.AddEvent(protocol.TaskEvent{At: ev.Time, Type: ev.Type, Detail: why})
+	case protocol.HookSessionAnswered:
+		asked := ""
+		if len(ev.Needs) > 0 {
+			asked = protocol.TaskSummary(ev.Needs[0].Text)
+		}
+		r.AddEvent(protocol.TaskEvent{At: ev.Time, Type: ev.Type, Detail: asked})
 	case protocol.HookPRMerged, protocol.HookPRReviewRequested:
 		if ev.PullRequest != nil {
 			r.AddEvent(protocol.TaskEvent{At: ev.Time, Type: ev.Type, Detail: strings.TrimSpace(ev.PullRequest.Label() + " " + strings.Join(ev.PullRequest.Reviewers, ", "))})
@@ -471,7 +477,7 @@ func taskPhase(snap protocol.SessionSnapshot, state string) string {
 func taskNeeds(snap protocol.SessionSnapshot) []protocol.TaskNeed {
 	var out []protocol.TaskNeed
 	for _, p := range snap.PendingPermissions {
-		out = append(out, protocol.TaskNeed{Kind: "permission", Text: protocol.TaskSummary(cmp.Or(p.Title, p.Command, p.Description, p.ToolName)), Since: p.CreatedAt.UTC()})
+		out = append(out, protocol.TaskNeed{Kind: "permission", Text: protocol.TaskSummary(cmp.Or(protocol.ToolLabel(p.Title), p.Command, p.Description, protocol.ToolLabel(p.ToolName))), Since: p.CreatedAt.UTC()})
 	}
 	for _, q := range snap.PendingQuestions {
 		text := q.Title
