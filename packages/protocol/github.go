@@ -107,7 +107,7 @@ func (c ProjectsConfig) Validate() error {
 type WorktreesConfig struct {
 	// Root is the folder new worktrees go to, as <repository>-wt-<branch>. Without one each goes beside its repository.
 	Root string `json:"root" yaml:"root,omitempty"`
-	// BranchPrefix begins the names Kaji gives to new branches, such as "evan/". Without one a name begins with DefaultBranchPrefix until the model has found a better name.
+	// BranchPrefix begins the names Kaji gives to new branches, such as "mei/". Without one a name begins with DefaultBranchPrefix until the model has found a better name.
 	BranchPrefix string `json:"branchPrefix" yaml:"branch_prefix,omitempty"`
 	// Base is the branch new work starts from and goes back to, in every repository that has it. The others use their own default branch.
 	Base string `json:"base" yaml:"base,omitempty"`

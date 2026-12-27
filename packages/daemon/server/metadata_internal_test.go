@@ -85,7 +85,7 @@ func TestAutoNameKeepsTheStatusGitCouldNotRead(t *testing.T) {
 	d.providers().Register(metadataFakeProvider{})
 	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 		c.MetadataGeneration.Providers = []protocol.MetadataGenerationProvider{{Provider: "fakemeta"}}
-		c.Worktrees.BranchPrefix = "evan/"
+		c.Worktrees.BranchPrefix = "mei/"
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestAutoNameKeepsTheStatusGitCouldNotRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ws.Branch != "evan/feat/greeting-helper" || ws.CheckoutStatus == nil || !ws.CheckoutStatus.Dirty {
+	if ws.Branch != "mei/feat/greeting-helper" || ws.CheckoutStatus == nil || !ws.CheckoutStatus.Dirty {
 		t.Fatalf("branch %q, status %+v", ws.Branch, ws.CheckoutStatus)
 	}
 }

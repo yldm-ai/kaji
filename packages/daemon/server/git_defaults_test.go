@@ -60,12 +60,12 @@ func TestNewWorkFollowsTheGitDefaults(t *testing.T) {
 			t.Errorf("%+v was accepted", bad)
 		}
 	}
-	cfg.Worktrees = protocol.WorktreesConfig{BranchPrefix: " evan/ ", Base: "develop", PushAfterCommit: true}
+	cfg.Worktrees = protocol.WorktreesConfig{BranchPrefix: " mei/ ", Base: "develop", PushAfterCommit: true}
 	saved, err := cl.SetDaemonConfig(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (protocol.WorktreesConfig{BranchPrefix: "evan/", Base: "develop", PushAfterCommit: true}); saved.Worktrees != want {
+	if want := (protocol.WorktreesConfig{BranchPrefix: "mei/", Base: "develop", PushAfterCommit: true}); saved.Worktrees != want {
 		t.Fatalf("saved %+v", saved.Worktrees)
 	}
 	waitFor(t, 10*time.Second, "the project that was there to follow", func() bool { return base(old.ID) == "develop" })
@@ -78,13 +78,13 @@ func TestNewWorkFollowsTheGitDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	ws := made.Workspace
-	if ws.BaseBranch != "develop" || !strings.HasPrefix(ws.Branch, "evan/fix-the-cart-") {
+	if ws.BaseBranch != "develop" || !strings.HasPrefix(ws.Branch, "mei/fix-the-cart-") {
 		t.Errorf("the workspace is on %q from %q", ws.Branch, ws.BaseBranch)
 	}
 	if got, want := gitT(t, ws.Cwd, "rev-parse", "HEAD"), gitT(t, shop, "rev-parse", "develop"); got != want {
 		t.Errorf("the work starts from %s, want %s", got, want)
 	}
-	tree, err := cl.CreateWorktree(ctx, shop, "evan/plain", "", "")
+	tree, err := cl.CreateWorktree(ctx, shop, "mei/plain", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

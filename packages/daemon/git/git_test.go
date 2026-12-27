@@ -94,7 +94,7 @@ func TestGitServiceStatusDiffCommitsWorktree(t *testing.T) {
 
 func TestAutoBranchNamesDoNotCollide(t *testing.T) {
 	svc := NewService()
-	for _, prefix := range []string{"", "evan/", "team-payments/people/evan-h/", strings.Repeat("a", protocol.MaxBranchPrefix)} {
+	for _, prefix := range []string{"", "mei/", "team-payments/people/mei-h/", strings.Repeat("a", protocol.MaxBranchPrefix)} {
 		svc.BranchPrefix = func() string { return prefix }
 		for _, title := range []string{"Lead", "A long task title that does not fit into a directory name"} {
 			a, b := svc.AutoBranchName(title), svc.AutoBranchName(title)
