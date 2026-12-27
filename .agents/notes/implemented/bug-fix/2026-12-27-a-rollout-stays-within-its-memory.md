@@ -34,3 +34,7 @@ A computer that runs `kaji rollout watch` beside virtual machines ran out of mem
 - A commit whose own test prints `signal: killed` and fails is checked twice.
 - systemd stops a whole service by default when the kernel kills one of its processes. The second run needs `OOMPolicy=continue` in the unit. Without it, the restarted watch builds the commit again, because it is still pending.
 - The disk of the rollout needs room for the temporary files, a few gigabytes.
+
+## Verification
+
+`TestCgroupRoom` reads fake limits, `TestBudgetIsShared`, `TestBudgetWaitsForMemory` and `TestSingleLane` cover the budget, `TestKilledCheckRunsOnceMore` a test program that is killed, and `TestSweepRemovesWhatAKilledRolloutLeft` the files. A real build with its check on Linux with 4 processors, `MemoryHigh=8G` and `MemoryMax=10G` had a peak of 3.8 GB in use without file cache, before this change 5.8 GB. It took 468 s, of which 65 s repeated a flaky test, and 375 s without limits.
