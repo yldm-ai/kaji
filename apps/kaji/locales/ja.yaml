@@ -963,9 +963,9 @@ settingsEnterToSendDetail:
 settingsEnterToSendOffDetail:
   message: "Return で改行、{key} で送信します"
 settingsLaunchAtLogin:
-  message: "ログイン時に Kaji を起動"
+  message: "ログイン時に起動"
 settingsLaunchAtLoginRefused:
-  message: "システムがオフのままにしています。システムのログイン項目で Kaji をオンにしてください。"
+  message: "システムがオフのままにしています。システムのログイン項目でアプリをオンにしてください。"
 settingsPrivacy:
   message: "プライバシー"
 settingsCrashReports:
@@ -1179,7 +1179,7 @@ settingsUpdatesTitle:
 settingsCheckUpdates:
   message: アップデートを確認
 settingsUpToDate:
-  message: "Kaji {version} を実行中"
+  message: "{name} {version} を実行中"
 usageTitle:
   message: 使用量とクォータ
 usageSubtitle:

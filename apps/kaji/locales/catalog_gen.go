@@ -289,7 +289,7 @@ var Parameters = map[string][]string{
 	"FolderRepositoryGone":              {"name"},
 	"SettingsEnabledCount":              {"count"},
 	"SettingsVersionDevelopment":        {"version"},
-	"SettingsUpToDate":                  {"version"},
+	"SettingsUpToDate":                  {"name", "version"},
 	"UsageHistoryDays":                  {"count"},
 	"UsageHistorySince":                 {"date"},
 	"ResourcesProcesses":                {"count"},
@@ -1002,7 +1002,7 @@ type Translation struct {
 	FolderRepositoryGone              func(name string) string
 	SettingsEnabledCount              func(count string) string
 	SettingsVersionDevelopment        func(version string) string
-	SettingsUpToDate                  func(version string) string
+	SettingsUpToDate                  func(name string, version string) string
 	UsageHistoryDays                  func(count int) string
 	UsageHistorySince                 func(date string) string
 	ResourcesProcesses                func(count int) string
@@ -10331,8 +10331,8 @@ Translate replies
 The reply that ends a turn shows in the language of the app, the original one press away. Each translation uses the metadata model.
 Press Enter to send
 Send messages on Return; use Shift+Return for a newline
-Start Kaji when you log in
-Your system keeps this off. Turn Kaji on in the system's login items.
+Start when you log in
+Your system keeps this off. Turn the app on in the system's login items.
 Privacy
 Send crash reports
 Reports go to Sentry with the app version, the system and the part of Kaji that failed. Never your code, prompts, terminal output, file paths, or project and host names.
@@ -14507,8 +14507,8 @@ Kaji
 ターンを締めくくる返信をアプリの言語で表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。
 Enter で送信
 Return で送信、Shift+Return で改行します
-ログイン時に Kaji を起動
-システムがオフのままにしています。システムのログイン項目で Kaji をオンにしてください。
+ログイン時に起動
+システムがオフのままにしています。システムのログイン項目でアプリをオンにしてください。
 プライバシー
 クラッシュレポートを送信
 アプリのバージョン、システム、Kaji で問題が起きた箇所を Sentry に送信します。コード、プロンプト、ターミナルの出力、ファイルパス、プロジェクト名、ホスト名は含まれません。
@@ -18683,8 +18683,8 @@ Kaji
 每轮结束时的回复以应用的语言显示，点一下即可查看原文。每次翻译都会使用元数据生成的模型。
 按 Enter 发送
 按回车发送消息，Shift+回车换行
-登录时启动 Kaji
-系统没有允许。请在系统的登录项中打开 Kaji。
+登录时启动
+系统没有允许。请在系统的登录项中打开本应用。
 隐私
 发送崩溃报告
 报告发送到 Sentry，只包含应用版本、系统和 Kaji 出错的位置，不包含代码、提示词、终端输出、文件路径、项目名和主机名。
@@ -22667,7 +22667,7 @@ func init() {
 		i18n.MessageSpec{Key: "folderRepositoryGone", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsEnabledCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsVersionDevelopment", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "settingsUpToDate", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "settingsUpToDate", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "usageHistoryDays", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "usageHistorySince", Params: []i18n.Param{{Name: "date", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "resourcesProcesses", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -33587,14 +33587,14 @@ func (msgs Messages) SettingsEnterToSendOffDetail(key string) string {
 	}
 }
 
-// SettingsLaunchAtLogin says "Start Kaji when you log in"
+// SettingsLaunchAtLogin says "Start when you log in"
 // in the language the app shows under cx.
 func SettingsLaunchAtLogin(cx *core.Scope) string { return textFor(cx, textSettingsLaunchAtLogin) }
 
 // SettingsLaunchAtLogin is the package's SettingsLaunchAtLogin in the language of msgs.
 func (msgs Messages) SettingsLaunchAtLogin() string { return msgs.text(textSettingsLaunchAtLogin) }
 
-// SettingsLaunchAtLoginRefused says "Your system keeps this off. Turn Kaji on in the system's login items."
+// SettingsLaunchAtLoginRefused says "Your system keeps this off. Turn the app on in the system's login items."
 // in the language the app shows under cx.
 func SettingsLaunchAtLoginRefused(cx *core.Scope) string {
 	return textFor(cx, textSettingsLaunchAtLoginRefused)
@@ -34863,49 +34863,49 @@ func SettingsCheckUpdates(cx *core.Scope) string { return textFor(cx, textSettin
 // SettingsCheckUpdates is the package's SettingsCheckUpdates in the language of msgs.
 func (msgs Messages) SettingsCheckUpdates() string { return msgs.text(textSettingsCheckUpdates) }
 
-// SettingsUpToDate says "Running Kaji {version}"
+// SettingsUpToDate says "Running {name} {version}"
 // in the language the app shows under cx.
-func SettingsUpToDate(cx *core.Scope, version string) string {
-	return For(cx).SettingsUpToDate(version)
+func SettingsUpToDate(cx *core.Scope, name string, version string) string {
+	return For(cx).SettingsUpToDate(name, version)
 }
 
 // SettingsUpToDate is the package's SettingsUpToDate in the language of msgs.
-func (msgs Messages) SettingsUpToDate(version string) string {
+func (msgs Messages) SettingsUpToDate(name string, version string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsUpToDate(version))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsUpToDate(name, version))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsUpToDate", version); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsUpToDate", name, version); ok {
 					return t
 				}
 			}
 			if s != nil {
 				if f := (*s)[lang].SettingsUpToDate; f != nil {
-					return f(version)
+					return f(name, version)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsUpToDate", version); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsUpToDate", name, version); ok {
 					return t
 				}
 			}
 			if s != nil {
 				if f := (*s)[Source].SettingsUpToDate; f != nil {
-					return f(version)
+					return f(name, version)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return "Running Kaji " + msgs.arg(version)
+			return "Running " + msgs.arg(name) + " " + msgs.arg(version)
 		case "ja":
-			return "Kaji " + version + " を実行中"
+			return name + " " + version + " を実行中"
 		case "zh-Hans":
-			return "当前版本 Kaji " + version
+			return "当前版本 " + name + " " + version
 		}
 	}
 }
