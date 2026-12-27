@@ -48,8 +48,8 @@ github.com/nsgo-dev/headless-kiln/apps/kiln v0.0.0-20261225202141-90e163662d8c h
 github.com/nsgo-dev/headless-kiln/apps/kiln v0.0.0-20261225202141-90e163662d8c/go.mod h1:FqIFMExqk2VtDbNgSJ712GiWp+hs+WYGfIj7cEloFU0=
 github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226232224-06aaa171e966 h1:8DPBFGHP+TNr6FghQJLx+95+OCB8QXF6So6eqZodc1c=
 github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226232224-06aaa171e966/go.mod h1:fO9Hctbnex4V7bXeKrV0r/VJHnMIovZFUjVlINpok6c=
-github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227054819-b73ce6d338d1 h1:Au3ihm9QaWSsmfnyhx9g5weof8TwW6fFGdAetFOGQTo=
-github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227054819-b73ce6d338d1/go.mod h1:pGQGgbg0ZkNGVseRQ/kBQh0Oh7ofxzYTz5dcMkPnCfw=
+github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227091033-3624b156aff7 h1:CVjfUwBAKL8bi51OM2O0+PGrcrPxqMsvR/Oe+ChbuC0=
+github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227091033-3624b156aff7/go.mod h1:pGQGgbg0ZkNGVseRQ/kBQh0Oh7ofxzYTz5dcMkPnCfw=
 github.com/nsgo-dev/nsgo-media v0.2.1-0.20261225141412-4f6b20dd6638 h1:kWKjCdhU5GG920pIF47EWu4nLJ0gpQ4tW3k0wJT/puc=
 github.com/nsgo-dev/nsgo-media v0.2.1-0.20261225141412-4f6b20dd6638/go.mod h1:hlRVyPrt9sulTNmjmbbKG+9sT/5mxoVt80Z9/V1Ldl0=
 github.com/nsgo-dev/nsgo-stage/audio v0.0.0-20261226112740-47b6bd98a58a h1:fCO1X54FLLjK2fYjXrupi2eHZzy2a89pdXT77iDY4PM=
