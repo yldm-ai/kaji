@@ -380,6 +380,9 @@ func controlMoved(last, next controlView) []string {
 		for _, r := range v.cards() {
 			keys = append(keys, r.Key)
 		}
+		for _, a := range v.Alerts {
+			keys = append(keys, a.Key())
+		}
 		for _, t := range v.Tasks {
 			keys = append(keys, t.Key)
 		}
