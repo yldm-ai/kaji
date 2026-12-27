@@ -53,7 +53,7 @@ func testSlot(cards []SlotCard) *AttentionSlotState {
 		ServerInfo:        core.NewSignal(cx, protocol.ServerInfoPayload{}),
 		RemoteSessions:    core.NewSignalFunc(cx, map[string]RemoteHost(nil), nil),
 	}
-	sl := &AttentionSlotState{app: app, current: core.NewSignal(cx, ""), Next: core.NewSignal(cx, ""), Open: core.NewSignal(cx, false)}
+	sl := &AttentionSlotState{app: app, current: core.NewSignal(cx, ""), AtHand: core.NewSignal(cx, false), held: core.NewSignal(cx, ""), Next: core.NewSignal(cx, ""), Open: core.NewSignal(cx, false)}
 	sl.Cards = core.NewMemoFunc(cx, func() []SlotCard { return cards }, nil)
 	return sl
 }
@@ -75,6 +75,55 @@ func TestAttentionSlotStepWraps(t *testing.T) {
 	if testSlot([]SlotCard{{Key: "a"}}).Step(1) {
 		t.Fatal("one card has nothing to step to")
 	}
+}
+
+// A permission that arrives goes before a question, except for one that the user is about to answer, so an answer never goes to a card that took its place.
+func TestAttentionSlotKeepsTheCardAtHand(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	s := testSlot(nil).app
+	s.SelectedWorkspaceID, s.ActiveHostID = core.NewSignal(s.Scope, "ws"), core.NewSignal(s.Scope, "local")
+	s.Workspaces = core.NewSignalFunc(s.Scope, []protocol.Workspace(nil), nil)
+	s.Compaction = &CompactionState{HandoffOffer: core.NewSignal(s.Scope, "")}
+	sl := newAttentionSlotState(s.Scope, s)
+	question := protocol.SessionQuestionRequest{ID: "q", CreatedAt: t0, Questions: []protocol.SessionQuestionItem{{Header: "Database", Options: []protocol.SessionQuestionOption{{Label: "SQLite"}, {Label: "PostgreSQL"}}}}}
+	asked := []protocol.SessionQuestionRequest{question}
+	permission := func(id string, after time.Duration) protocol.SessionPermissionRequest {
+		return protocol.SessionPermissionRequest{ID: id, CreatedAt: t0.Add(after)}
+	}
+	sequence := int64(0)
+	wait := func(questions []protocol.SessionQuestionRequest, permissions ...protocol.SessionPermissionRequest) {
+		sequence++
+		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "ws", Sequence: sequence, PendingQuestions: questions, PendingPermissions: permissions}})
+	}
+	shows := func(want string) {
+		t.Helper()
+		if c, _, _ := sl.Current(); c.Key != want {
+			t.Errorf("shows %q, want %q", c.Key, want)
+		}
+	}
+	wait(asked)
+	wait(asked, permission("p1", time.Second))
+	shows("permission:p1")
+
+	// The pointer is over the question.
+	wait(asked)
+	sl.AtHand.Set(true)
+	wait(asked, permission("p1", time.Second))
+	shows("question:q")
+	wait(nil, permission("p1", time.Second))
+	shows("permission:p1")
+	wait(nil, permission("p0", -time.Second), permission("p1", time.Second))
+	shows("permission:p1")
+	sl.AtHand.Set(false)
+	shows("permission:p0")
+
+	// The answer is begun, also while the user looks something up elsewhere.
+	wait(asked)
+	s.PickQuestionOption(question, 0, "PostgreSQL")
+	wait(asked, permission("p1", time.Second))
+	shows("question:q")
+	sl.Step(1)
+	shows("permission:p1")
 }
 
 func TestAttentionSlotDenyWithReasonOnlyForPermissions(t *testing.T) {

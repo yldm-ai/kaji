@@ -9417,6 +9417,8 @@ phWorkFailedAt:
   message: "{work} failed"
 phWorkUnpushed:
   message: "Not pushed"
+phWorkUnmerged:
+  message: "Not merged"
 phWorkUncommitted:
   message: "Not committed"
 phWorkModel:

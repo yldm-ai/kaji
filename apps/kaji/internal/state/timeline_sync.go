@@ -179,6 +179,7 @@ func (s *AppState) subscribeSessionEvents(cl *client.Client) {
 
 // restoreTimelineSync runs on every connect: it re-attaches the opened chats with their cursors and catches up only the chats the daemon reports behind.
 func (s *AppState) restoreTimelineSync(cl *client.Client) {
+	s.Scope.Post(s.reloadOpenSubagentTranscript)
 	t := s.tsync
 	ctx, cancel := context.WithTimeout(context.Background(), timelineRequestTimeout)
 	defer cancel()
