@@ -80,6 +80,8 @@ hostPairedFromLink:
   message: "リンクから新しいホストをペアリングしました"
 hostSwitched:
   message: "ホスト {name} に切り替えました"
+hostEnteredElsewhere:
+  message: "{away} が応答しないため、{name} 経由で接続しました。"
 hostError:
   message: 接続エラー
 hostAdd:

@@ -502,6 +502,10 @@ func (s *AppState) SyncBackgroundHosts() {
 			want[h.ID] = h
 		}
 	}
+	// The way to the active host stays open too.
+	if h := s.entries.host; h.ID != "" && h.ID != active {
+		want[h.ID] = h
+	}
 	s.mu.Lock()
 	closed := s.closed
 	s.mu.Unlock()

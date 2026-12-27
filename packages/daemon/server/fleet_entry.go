@@ -55,7 +55,16 @@ func (d *Daemon) fleetHosts() ([]protocol.ConnectedHost, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(list, d.conn.links.Elsewhere(list)...), nil
+	list = append(list, d.conn.links.Elsewhere(list)...)
+	members, err := d.store.FleetMembers()
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		m := members[list[i].ServerID]
+		list[i].EntryAddresses, list[i].EntryKey = m.EntryAddresses, m.EntryKey
+	}
+	return list, nil
 }
 
 // entryHost finds the host that ref means among fleetHosts.

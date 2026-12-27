@@ -24,6 +24,7 @@ func startFleetDaemon(t *testing.T) (*server.Daemon, *client.Client) {
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Fleet: &server.FleetOptions{
 		SelfAddresses: func(protocol.ConnectedHost) []string { return []string{self.Load().(string)} },
 		ShareAddress:  func(h protocol.ConnectedHost) string { return h.URL },
+		SelfEntry:     func() string { return self.Load().(string) },
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -110,5 +111,81 @@ func TestAPhoneOpensTheFleetThroughOneComputer(t *testing.T) {
 	}
 	if len(phone.Hosts.GetUntracked()) != 1 || phone.lastHost.GetUntracked() != saved {
 		t.Errorf("the phone saved %+v", phone.Hosts.GetUntracked())
+	}
+}
+
+// The computer that the phone was paired with goes away. The phone keeps the fleet, whether it showed that computer or another one through it.
+func TestAPhoneKeepsTheFleetWithoutItsComputer(t *testing.T) {
+	for name, linked := range map[string]bool{"on the computer itself": false, "on another one": true} {
+		t.Run(name, func(t *testing.T) {
+			entry, owner := startFleetDaemon(t)
+			sessions := map[string]string{} // by serverId
+			var shows string
+			for _, name := range []string{"Studio", "Build box"} {
+				d, own := startFleetDaemon(t)
+				_, sessions[d.ServerID()] = startTalk(t, own)
+				if _, err := owner.AddHubHost(t.Context(), protocol.ConnectedHost{Name: name, URL: d.WSURL()}); err != nil {
+					t.Fatal(err)
+				}
+				shows = d.ServerID()
+			}
+			inv, err := entry.CreateInvitation(protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
+			if err != nil {
+				t.Fatal(err)
+			}
+			phone, app := startPairingPhone(t)
+			app.Post(func() {
+				MountTestPages(phone)
+				_ = phone.AddHostFromPairing(inv.Link, "Laptop")
+			})
+			app.WaitUntil(20*time.Second, func() bool {
+				return phone.ConnStatus.GetUntracked() == "connected" && len(phone.fleetEntriesByHost()[entry.ServerID()]) == 2
+			})
+			if linked {
+				app.Post(func() {
+					h, _ := phone.connectedHost(shows)
+					phone.ConnectToHubHost(h)
+				})
+				app.WaitUntil(20*time.Second, func() bool {
+					return phone.ConnStatus.GetUntracked() == "connected" && phone.ServerInfo.GetUntracked().ServerID == shows
+				})
+			}
+
+			entry.Close()
+			var there string
+			app.WaitUntil(40*time.Second, func() bool {
+				there = phone.ServerInfo.GetUntracked().ServerID
+				return phone.ConnStatus.GetUntracked() == "connected" && sessions[there] != ""
+			})
+			if linked && there != shows {
+				t.Errorf("the phone left %s for %s", shows, there)
+			}
+			app.WaitUntil(40*time.Second, func() bool {
+				listed := map[string]bool{}
+				for _, a := range phone.Sessions.GetUntracked() {
+					listed[a.ID] = true
+				}
+				for _, h := range core.Untracked(phone.Scope, phone.RemoteHosts) {
+					for _, a := range h.Sessions {
+						listed[a.ID] = h.Status == RemoteOnline
+					}
+				}
+				for _, id := range sessions {
+					if !listed[id] {
+						return false
+					}
+				}
+				return true
+			})
+			if saved := phone.Hosts.GetUntracked(); len(saved) != 1 || saved[0].ID != entry.ServerID() {
+				t.Errorf("the phone saved %+v", saved)
+			}
+
+			// Without the pairing there is no way in any more.
+			app.Post(func() { phone.RemoveHost(entry.ServerID()) })
+			app.WaitUntil(10*time.Second, func() bool {
+				return phone.Client() == nil && phone.ActiveHostID.GetUntracked() == "" && len(phone.fleetEntriesByHost()) == 0
+			})
+		})
 	}
 }

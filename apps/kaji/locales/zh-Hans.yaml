@@ -80,6 +80,8 @@ hostPairedFromLink:
   message: "已通过链接配对新主机"
 hostSwitched:
   message: "已切换到主机 {name}"
+hostEnteredElsewhere:
+  message: "{away} 没有响应，已通过 {name} 连接。"
 hostError:
   message: 连接出错
 hostAdd:

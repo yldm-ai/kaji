@@ -87,6 +87,8 @@ hostPairedFromLink:
   message: "Paired a new host from the link"
 hostSwitched:
   message: "Switched to host {name}"
+hostEnteredElsewhere:
+  message: "{away} does not answer. Connected through {name}."
 hostError:
   message: Connection error
 hostAdd:

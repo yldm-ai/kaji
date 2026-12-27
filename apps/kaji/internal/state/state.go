@@ -174,6 +174,7 @@ type AppState struct {
 	opts                BootOptions
 	workbench           bool // Workbench
 	Tailnet             *tailnet.Node
+	entries             fleetEntriesState
 	lastHost            *core.Persisted[string] // the paired computer a phone connects to when it starts
 
 	// Lifecycle controls the local daemon process, its logs and the CLI install.
@@ -1036,6 +1037,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Rewind = newRewindPreviewState(cx, s)
 	s.Resources = newResourcesState(cx, s)
 	s.Nodes = newNodesState(cx, s)
+	s.initFleetEntries(cx)
 	s.Push = &PushState{app: s}
 	s.RemoteDesktop = newRemoteDesktopState(cx, s)
 	s.Cleanup = newWorkspaceCleanupState(cx, s)
@@ -1236,6 +1238,10 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			return
 		}
 		if s.ActiveHostID.GetUntracked() != shown.ID {
+			if _, saved := s.savedHost(shown.ID); saved {
+				// The app is on its own way again.
+				s.entries.host, s.entries.paired = HostEntry{}, ""
+			}
 			s.Scope.Batch(func() {
 				s.ConnHelp.Set("")
 				s.ConnError.Set("")
@@ -1535,6 +1541,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			}
 			s.sshJoinFailed(host, help, err, cause)
 			s.offerSSHSetup(host)
+			if !refused && entryGivesUp(attempt, err) {
+				s.enterElsewhere(host)
+			}
 			if saved, ok := s.savedHost(host.ID); restore && ok && saved != host {
 				go s.ConnectHost(saved)
 			}
@@ -1931,8 +1940,8 @@ func (s *AppState) ActiveHostName() string {
 			return h.Name
 		}
 	}
-	// One that another computer passes the app on to is not among the hosts it lists itself.
-	if h := s.dialed.Get(); h.ID == id && h.Transport == protocol.SessionTransportVia {
+	// One that is not saved: another computer passes the app on to it, or the app enters by it in place of its own.
+	if h := s.dialed.Get(); h.ID == id && h.Name != "" {
 		return h.Name
 	}
 	for _, h := range s.HubHosts.Get() {
@@ -3426,8 +3435,9 @@ func (s *AppState) RemoveHost(id string) {
 		s.hostExt.endDemo()
 	}
 	s.Browser.forgetComputer(id)
+	standsOn := s.forgetFleetEntries(id)
 	s.SyncBackgroundHosts()
-	if s.ActiveHostID.GetUntracked() != id {
+	if s.ActiveHostID.GetUntracked() != id && !standsOn {
 		return
 	}
 	if len(next) > 0 {
