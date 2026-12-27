@@ -759,7 +759,9 @@ type BotAccessRule struct {
 	Source      BotConnectorKind `json:"source"`
 	Principal   string           `json:"principal"`
 	DisplayName string           `json:"displayName,omitempty"`
-	AddedAt     time.Time        `json:"addedAt"`
+	// MayDecide lets the person answer in the chat what a session of the bot asks its owner. It counts only when NamesPerson.
+	MayDecide bool      `json:"mayDecide,omitempty"`
+	AddedAt   time.Time `json:"addedAt"`
 }
 
 // BotConnector binds an external channel, forge, Google service, webhook, or MCP server to a bot.

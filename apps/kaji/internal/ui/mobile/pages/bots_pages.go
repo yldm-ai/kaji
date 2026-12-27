@@ -215,7 +215,7 @@ func botPhoneAccess(cx *core.Scope, app *state.AppState) core.Node {
 							return screens.ConnectorName(item().Source)
 						}, phone.TypeMeta.Merge(core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pct(50)}), colors.Faint, 1),
 						phone.IconButton{TestID: "bot-access-rule-delete-" + id, Icon: lucide.Trash, Size: 20, Label: func() string { return locales.ActionDelete(cx) + ", " + item().Principal }, Disabled: offline, OnPress: func() { r := item(); app.Bots.RemoveAccessRule(r.BotID, r.ID) }},
-					}}, phone.Hairline(cx, 50)}
+					}}, core.View{Style: core.Style{Padding: core.Edges{Left: 50, Right: phone.Inset}}, Children: []core.Node{screens.MayDecide(cx, app, item, offline)}}, phone.Hairline(cx, 50)}
 				}),
 				phone.ActionRow{TestID: "bot-access-add-row", Icon: lucide.UserRoundPlus, Text: func() string { return locales.BotsWhoCanAskAdd(cx) }, Disabled: offline, OnPress: func() { addRule.Set(true) }},
 				core.Show{When: func() bool { return len(app.Bots.AccessRules.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {

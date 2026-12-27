@@ -1235,9 +1235,13 @@ func newBotAccessCmd() *cobra.Command {
 				cmdutil.PrintOutput(list, func() {
 					rows := make([][]string, len(list))
 					for i, r := range list {
-						rows[i] = []string{r.ID, string(r.Source), r.Principal, cmdutil.OrDash(r.DisplayName)}
+						decides := ""
+						if r.MayDecide && r.NamesPerson() {
+							decides = "yes"
+						}
+						rows[i] = []string{r.ID, string(r.Source), r.Principal, cmdutil.OrDash(r.DisplayName), cmdutil.OrDash(decides)}
 					}
-					cmdutil.PrintTable([]string{"RULE ID", "SOURCE", "PRINCIPAL", "NAME"}, rows)
+					cmdutil.PrintTable([]string{"RULE ID", "SOURCE", "PRINCIPAL", "NAME", "CAN APPROVE"}, rows)
 				})
 				return nil
 			})
@@ -1245,6 +1249,7 @@ func newBotAccessCmd() *cobra.Command {
 	}
 
 	var source, displayName string
+	var mayDecide bool
 	addCmd := &cobra.Command{
 		Use:   "add <bot-id-or-handle> <principal>",
 		Short: "Allow an external requester to ask a bot",
@@ -1256,6 +1261,7 @@ func newBotAccessCmd() *cobra.Command {
 					Source:      protocol.BotConnectorKind(strings.TrimSpace(source)),
 					Principal:   args[1],
 					DisplayName: strings.TrimSpace(displayName),
+					MayDecide:   mayDecide,
 				})
 				if err != nil {
 					return err
@@ -1267,6 +1273,7 @@ func newBotAccessCmd() *cobra.Command {
 	}
 	addCmd.Flags().StringVar(&source, "source", "slack", "Connector source: slack, github, linear, google, webhook, mcp, telegram, discord (for the last two a user ID or @name), plugin (<plugin ID>:<chat ID>)")
 	addCmd.Flags().StringVar(&displayName, "name", "", "Display name for attribution")
+	addCmd.Flags().BoolVar(&mayDecide, "can-approve", false, "Let this person answer approvals and questions of the bot in its chat, each one once. Needs the user ID, not a name")
 
 	removeCmd := &cobra.Command{
 		Use:     "remove <rule-id>",

@@ -4257,6 +4257,12 @@ remoteStopWaiting:
   message: "「{name}」仍在 {host} 上运行，连上那台电脑后会立即停止。"
 remoteStopStopped:
   message: "已停止 {host} 上的「{name}」。"
+chatAnswerAllowed:
+  message: "{who} 在 {service} 中允许了这一次：{subject}"
+chatAnswerDenied:
+  message: "{who} 在 {service} 中拒绝了：{subject}"
+chatAnswerAnswered:
+  message: "{who} 在 {service} 中回答了：{subject} {answer}"
 remoteStopLeft:
   message: "{host} 上的「{name}」已接到别的任务，没有停止。"
 remoteStopOff:
@@ -6484,6 +6490,8 @@ botsWhoCanAskEmpty:
   message: 仅你可以向此机器人提问。
 botsWhoCanAskAdd:
   message: 允许访问
+botsMayDecide:
+  message: 可在聊天中批准
 botsKeepOnlyMe:
   message: 仅限本人
 botsGroupMembers:

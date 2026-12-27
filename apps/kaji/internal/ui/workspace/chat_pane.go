@@ -67,6 +67,9 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 	if s := row.Item.SubagentStop(); s != nil {
 		return remoteStopRow(cx, *s)
 	}
+	if a := row.Item.ChatAnswer; a != nil {
+		return chatAnswerRow(cx, *a)
+	}
 	if row.Item.Handover != nil {
 		return modelHandoverRow(cx, app, row.Item)
 	}
