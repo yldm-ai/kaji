@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -51,6 +52,11 @@ func TestPastSessionsAreTheUsersOwn(t *testing.T) {
 	claude("asked", `{"type":"user","isMeta":true,"cwd":"/w","entrypoint":"cli","message":{"role":"user","content":"Caveat: local commands"}}
 {"type":"user","cwd":"/w","message":{"role":"user","content":"<command-name>/clear</command-name>"}}
 {"type":"user","cwd":"/w","message":{"role":"user","content":[{"type":"text","text":"Add a test"}]}}`)
+	picture := strings.Repeat("a", 1<<20)
+	codex(5, `"originator":"codex-tui","source":"cli"`, `{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_image","image_url":"`+picture+`"},{"type":"input_text","text":"What is on this picture?"}]}}`)
+	claude("picture", `{"type":"user","cwd":"/w","entrypoint":"cli","message":{"role":"user","content":[{"type":"image","source":{"data":"`+picture+`"}},{"type":"text","text":"Match this picture"}]}}`)
+	claude("picture-by-kaji", `{"type":"user","cwd":"/w","entrypoint":"sdk-cli","message":{"role":"user","content":[{"type":"image","source":{"data":"`+picture+`"}}]}}`)
+	claude("nothing-said", `{"type":"api-request-route","provider":"gateway"}`)
 	claude("named", `{"type":"custom-title","customTitle":"Release work"}
 {"type":"user","cwd":"/w","message":{"role":"user","content":"start"}}`)
 
@@ -58,10 +64,10 @@ func TestPastSessionsAreTheUsersOwn(t *testing.T) {
 		p    Provider
 		want []string
 	}{
-		"Codex":       {NewCodexProvider(protocol.ProviderUserConf{}), []string{"Why is the build slow?", "Rename the flag"}},
-		"Claude Code": {NewClaudeProvider(protocol.ProviderUserConf{}), []string{"Add a test", "Release work"}},
+		"Codex":       {NewCodexProvider(protocol.ProviderUserConf{}), []string{"Why is the build slow?", "Rename the flag", "What is on this picture?"}},
+		"Claude Code": {NewClaudeProvider(protocol.ProviderUserConf{}), []string{"Add a test", "Match this picture", "Release work"}},
 	} {
-		list, err := c.p.ListProviderSessions(t.Context(), "/w")
+		list, err := c.p.ListProviderSessions(t.Context(), "")
 		var got []string
 		for _, s := range list {
 			got = append(got, s.Title)
