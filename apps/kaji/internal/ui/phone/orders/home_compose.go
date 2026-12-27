@@ -1,7 +1,6 @@
 package orders
 
 import (
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -198,7 +197,9 @@ func phoneProjectRow(cx *core.Scope, app *state.AppState, item func() state.Home
 	h := app.Home
 	colors := phone.ColorsOf(cx)
 	id := item().Project.ID
-	name := func() string { return companydata.NonEmptyStr(item().Project.Name, filepath.Base(item().Project.Path)) }
+	name := func() string {
+		return companydata.NonEmptyStr(item().Project.Name, companydata.FolderName(item().Project.Path))
+	}
 	selected := func() bool { return picked() == id }
 	detail := func() string {
 		out := []string{companydata.ProjectPlace(item().Project.Path)}

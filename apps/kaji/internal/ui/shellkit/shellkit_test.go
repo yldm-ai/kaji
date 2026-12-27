@@ -66,7 +66,7 @@ func TestTheRepositorySearchReadsTheStateOnTheAppsGoroutine(t *testing.T) {
 		owner = goroutine()
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 		query = core.NewSignal(cx, "")
-		repos = SearchGitHubRepos(cx, st, query.Get, func() bool {
+		repos, _ = SearchGitHubRepos(cx, st, query.Get, func() bool {
 			mu.Lock()
 			defer mu.Unlock()
 			readBy[goroutine()] = true
