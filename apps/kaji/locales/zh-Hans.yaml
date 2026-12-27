@@ -1394,6 +1394,8 @@ searchChatsEmpty:
   message: 输入关键词以搜索历史对话。
 searchChatsNoMatches:
   message: 没有匹配的对话。
+searchChatsUnasked:
+  message: "未能搜索：{computers}"
 searchChatsKindTitle:
   message: 标题
 searchChatsKindMessage:

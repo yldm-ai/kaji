@@ -42,20 +42,26 @@ func ChatSearchSheet(cx *core.Scope, app *state.AppState) core.Node {
 					return locales.SearchChatsNoMatches(cx)
 				})
 			}},
-			core.Each(app.ChatSearchResults.Get, func(m protocol.ChatSearchMatch) string {
-				return fmt.Sprintf("%s:%d:%s:%s", m.SessionID, m.Sequence, m.MatchKind, m.Path)
-			}, func(cx *core.Scope, item func() protocol.ChatSearchMatch, _ func() int) core.Node {
+			core.Each(app.ChatSearchResults.Get, func(m state.ChatMatch) string {
+				return fmt.Sprintf("%s:%s:%d:%s:%s", m.HostID, m.SessionID, m.Sequence, m.MatchKind, m.Path)
+			}, func(cx *core.Scope, item func() state.ChatMatch, _ func() int) core.Node {
 				return chatMatchRow(cx, app, places.Get, item)
 			}),
+			core.Show{When: func() bool { return len(app.ChatSearchUnasked.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
+				colors := phone.ColorsOf(cx)
+				line := phone.Label(func() string { return locales.SearchChatsUnasked(cx, strings.Join(app.ChatSearchUnasked.Get(), ", ")) }, phone.TypeMeta, colors.Muted, 0)
+				line.LiveRegion = core.LiveRegionPolite
+				return core.View{TestID: "chat-search-unasked", Style: core.Style{Padding: core.Symmetric(8, phone.Inset)}, Children: []core.Node{line}}
+			}},
 		)
 	})}}
 }
 
-// chatMatchRow is a match: its conversation, the project that belongs to, and the line that matched unless that is the conversation's title.
-func chatMatchRow(cx *core.Scope, app *state.AppState, places func() map[string]string, item func() protocol.ChatSearchMatch) core.Node {
+// chatMatchRow is a match: its conversation, the project or the other computer that belongs to, and the line that matched unless that is the conversation's title.
+func chatMatchRow(cx *core.Scope, app *state.AppState, places func() map[string]string, item func() state.ChatMatch) core.Node {
 	colors := phone.ColorsOf(cx)
 	m := item()
-	place := func() string { return places()[item().WorkspaceID] }
+	place := func() string { return cmp.Or(item().HostName, places()[item().WorkspaceID]) }
 	line := func() string {
 		if item().MatchKind == protocol.SearchKindTitle {
 			return ""
@@ -72,7 +78,7 @@ func chatMatchRow(cx *core.Scope, app *state.AppState, places func() map[string]
 		Lines:  []core.Node{shown(place, colors.Faint, 1), shown(line, colors.Muted, 2)},
 		Detail: func() string { return strings.Trim(place()+", "+line(), ", ") },
 		OnPress: func() {
-			formdata.OpenChatMatch(app, core.Untracked(cx, item))
+			app.OpenChatMatch(core.Untracked(cx, item))
 		}}
 }
 

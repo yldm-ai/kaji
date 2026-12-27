@@ -1394,6 +1394,8 @@ searchChatsEmpty:
   message: キーワードを入力して検索します。
 searchChatsNoMatches:
   message: 一致するチャットはありません。
+searchChatsUnasked:
+  message: "検索できなかったコンピューター: {computers}"
 searchChatsKindTitle:
   message: タイトル
 searchChatsKindMessage:

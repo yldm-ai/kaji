@@ -175,13 +175,3 @@ func ChatSearchParts(cx *core.Scope, app *state.AppState) (suggestions *core.Mem
 	}, slices.Equal)
 	return suggestions, warnings
 }
-
-// OpenChatMatch shows the conversation a match was found in.
-func OpenChatMatch(app *state.AppState, m protocol.ChatSearchMatch) {
-	app.ChatSearchOpen.Set(false)
-	if m.WorkspaceID != "" {
-		app.SelectWorkspace(m.WorkspaceID)
-	}
-	app.SelectSession(m.SessionID)
-	app.ActivePane.Set(state.PaneChat)
-}

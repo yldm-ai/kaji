@@ -53,26 +53,32 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 											return core.View{
 												Style: core.Style{Padding: core.All(16), AlignItems: core.AlignCenter},
 												Children: []core.Node{
-													theme.Textf(func() string {
-														if strings.TrimSpace(app.ChatSearchQuery.Get()) == "" {
-															return locales.SearchChatsEmpty(cx)
-														}
-														return locales.SearchChatsNoMatches(cx)
-													}, 12.5, ui.Regular, colors.Muted),
+													core.Show{When: app.ChatSearching.Get, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 18, Tint: colors.Muted} }, Else: func(cx *core.Scope) core.Node {
+														return theme.Textf(func() string {
+															if strings.TrimSpace(app.ChatSearchQuery.Get()) == "" {
+																return locales.SearchChatsEmpty(cx)
+															}
+															return locales.SearchChatsNoMatches(cx)
+														}, 12.5, ui.Regular, colors.Muted)
+													}},
 												},
 											}
 										},
 										Else: func(cx *core.Scope) core.Node {
 											return core.Each(app.ChatSearchResults.Get,
-												func(m protocol.ChatSearchMatch) string {
-													return fmt.Sprintf("%s:%d:%s:%s", m.SessionID, m.Sequence, m.MatchKind, m.Path)
+												func(m state.ChatMatch) string {
+													return fmt.Sprintf("%s:%s:%d:%s:%s", m.HostID, m.SessionID, m.Sequence, m.MatchKind, m.Path)
 												},
-												func(cx *core.Scope, item func() protocol.ChatSearchMatch, _ func() int) core.Node {
+												func(cx *core.Scope, item func() state.ChatMatch, _ func() int) core.Node {
 													m := item()
+													host := core.Node(core.Group{})
+													if m.HostName != "" {
+														host = motion.Badge{TestID: "chat-search-host", Text: m.HostName}
+													}
 													return motion.Button{
 														TestID:  "chat-search-result-" + m.SessionID + "-" + strconv.FormatInt(m.Sequence, 10),
 														Label:   m.SessionTitle,
-														OnPress: func(core.PressEvent) { formdata.OpenChatMatch(app, m) },
+														OnPress: func(core.PressEvent) { app.OpenChatMatch(m) },
 														Style: core.Style{
 															Padding:      core.All(10),
 															CornerRadius: 8,
@@ -87,6 +93,7 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 																Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 																Children: []core.Node{
 																	core.Text{Content: m.SessionTitle, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
+																	host,
 																	motion.Badge{Text: chatSearchKindLabel(cx, m.MatchKind), Variant: ui.BadgeAccent},
 																	core.View{
 																		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
@@ -109,6 +116,12 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
+					core.Show{When: func() bool { return len(app.ChatSearchUnasked.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
+						line := theme.Textf(func() string { return locales.SearchChatsUnasked(cx, strings.Join(app.ChatSearchUnasked.Get(), ", ")) }, 12, ui.Regular, colors.Muted)
+						line.TestID = "chat-search-unasked"
+						line.LiveRegion = core.LiveRegionPolite
+						return line
+					}},
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
 						Children: []core.Node{

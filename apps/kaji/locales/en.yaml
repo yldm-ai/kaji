@@ -1431,6 +1431,8 @@ searchChatsEmpty:
   message: Type to search conversation timelines.
 searchChatsNoMatches:
   message: No matching chats.
+searchChatsUnasked:
+  message: "Not searched: {computers}"
 searchChatsKindTitle:
   message: Title
 searchChatsKindMessage:
