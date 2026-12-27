@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -166,14 +167,12 @@ func (d *dingtalk) files(in *chatbot.BotCallbackDataModel) []File {
 }
 
 func (d *dingtalk) openFile(ctx context.Context, code string) (io.ReadCloser, error) {
-	token, err := d.accessToken(ctx)
-	if err != nil {
-		return nil, err
-	}
 	var out struct {
 		URL string `json:"downloadUrl"`
 	}
-	if err := d.call(ctx, d.server+"/v1.0/robot/messageFiles/download", token, map[string]string{"downloadCode": code, "robotCode": d.id}, &out); err != nil {
+	if err := d.withToken(ctx, func(token string) error {
+		return d.call(ctx, d.server+"/v1.0/robot/messageFiles/download", token, map[string]string{"downloadCode": code, "robotCode": d.id}, &out)
+	}); err != nil {
 		return nil, err
 	}
 	u, err := url.Parse(out.URL)
@@ -204,10 +203,6 @@ func (d *dingtalk) SendFile(ctx context.Context, to Address, file Upload) error 
 }
 
 func (d *dingtalk) upload(ctx context.Context, kind string, file Upload) (string, error) {
-	token, err := d.accessToken(ctx)
-	if err != nil {
-		return "", err
-	}
 	var form bytes.Buffer
 	w := multipart.NewWriter(&form)
 	part, err := w.CreateFormFile("media", file.Name)
@@ -224,16 +219,18 @@ func (d *dingtalk) upload(ctx context.Context, kind string, file Upload) (string
 	if store == dingtalkHome {
 		store = dingtalkStore
 	}
-	address := store + "/media/upload?" + url.Values{"access_token": {token}, "type": {kind}}.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, address, &form)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Content-Type", w.FormDataContentType())
 	var out struct {
 		ID string `json:"media_id"`
 	}
-	if err := d.do(req, &out); err != nil {
+	if err := d.withToken(ctx, func(token string) error {
+		address := store + "/media/upload?" + url.Values{"access_token": {token}, "type": {kind}}.Encode()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, address, bytes.NewReader(form.Bytes()))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Content-Type", w.FormDataContentType())
+		return d.do(req, &out)
+	}); err != nil {
 		return "", err
 	}
 	if out.ID == "" {
@@ -310,10 +307,6 @@ func (d *dingtalk) send(ctx context.Context, to Address, text string) error {
 }
 
 func (d *dingtalk) sendAsRobot(ctx context.Context, to Address, key string, param map[string]string) error {
-	token, err := d.accessToken(ctx)
-	if err != nil {
-		return err
-	}
 	values, err := json.Marshal(param)
 	if err != nil {
 		return err
@@ -324,7 +317,28 @@ func (d *dingtalk) sendAsRobot(ctx context.Context, to Address, key string, para
 	} else {
 		body["openConversationId"] = to.Chat
 	}
-	return d.call(ctx, d.server+call, token, body, nil)
+	return d.withToken(ctx, func(token string) error { return d.call(ctx, d.server+call, token, body, nil) })
+}
+
+// withToken does a call with the access token, and once more with a new one when the service no longer takes the first.
+func (d *dingtalk) withToken(ctx context.Context, call func(token string) error) error {
+	token, err := d.accessToken(ctx)
+	if err != nil {
+		return err
+	}
+	err = call(token)
+	if !dingtalkTokenEnded(err) {
+		return err
+	}
+	d.mu.Lock()
+	if d.token == token {
+		d.tokenExpires = time.Time{}
+	}
+	d.mu.Unlock()
+	if token, err = d.accessToken(ctx); err != nil {
+		return err
+	}
+	return call(token)
 }
 
 // accessToken is the token for calls, which holds for two hours.
@@ -402,6 +416,12 @@ func (d *dingtalk) do(req *http.Request, out any) error {
 		return nil
 	}
 	return json.Unmarshal(answer, out)
+}
+
+// dingtalkTokenEnded reports whether a call was refused because of its access token, for which each interface has codes of its own.
+func dingtalkTokenEnded(err error) bool {
+	refused, ok := errors.AsType[*dingtalkError](err)
+	return ok && (refused.status == http.StatusUnauthorized || refused.code == "InvalidAuthentication" || slices.Contains([]int{40001, 40014, 42001}, refused.errcode))
 }
 
 func dingtalkRefusal(err error) error {

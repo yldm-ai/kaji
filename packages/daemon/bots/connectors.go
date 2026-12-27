@@ -390,21 +390,26 @@ func (s *Service) chatOnce(ctx context.Context, conn protocol.BotConnector, id s
 	if id = strings.TrimSpace(id); id != "" {
 		claims = append(claims, "id:"+id)
 	}
-	for _, claim := range claims {
+	// The sender's retry must not be taken for a duplicate of an event the bot never got.
+	release := func(held []string) {
+		for _, claim := range held {
+			_ = s.deps.Store.ReleaseWebhookDelivery(conn.ID, claim)
+		}
+	}
+	for i, claim := range claims {
 		fresh, err := s.deps.Store.ClaimWebhookDelivery(conn.ID, claim, time.Now(), schedule.WebhookReceiptTTL)
 		if err != nil {
+			release(claims[:i])
 			return ConnectorDeliveryResult{}, err
 		}
 		if !fresh {
+			release(claims[:i])
 			return ConnectorDeliveryResult{Ignored: true, Reason: "event was already delivered"}, nil
 		}
 	}
 	res, err := s.Chat(ctx, req)
 	if err != nil {
-		// The sender's retry must not be taken for a duplicate of an event the bot never got.
-		for _, claim := range claims {
-			_ = s.deps.Store.ReleaseWebhookDelivery(conn.ID, claim)
-		}
+		release(claims)
 		return ConnectorDeliveryResult{}, err
 	}
 	return ConnectorDeliveryResult{Chat: &res}, nil
