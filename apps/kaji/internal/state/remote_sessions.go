@@ -566,7 +566,7 @@ func (s *AppState) openOnRemoteHost(hostID, wsID string, open func(wsID string))
 	s.openOnHost(entry, wsID, open)
 }
 
-// remoteHostEntry is the host entry the app connects with to switch to remote host h: the saved host's, or one made from the active daemon's connected host.
+// remoteHostEntry is the host entry the app connects with to switch to remote host h: the saved host's, or one that the entry of the app passes it on to.
 func (s *AppState) remoteHostEntry(h RemoteHost) (HostEntry, bool) {
 	if !h.Hub {
 		for _, e := range s.Hosts.GetUntracked() {
@@ -578,7 +578,7 @@ func (s *AppState) remoteHostEntry(h RemoteHost) (HostEntry, bool) {
 	}
 	for _, c := range s.HubHosts.GetUntracked() {
 		if c.ID == h.ID {
-			return hubHostEntry(c), true
+			return s.hubHostEntry(c), true
 		}
 	}
 	return HostEntry{}, false

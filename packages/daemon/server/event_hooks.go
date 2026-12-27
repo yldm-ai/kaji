@@ -364,6 +364,16 @@ func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 		return
 	}
 	h.stopIdleLocked(sessionID)
+	// Fast path: when a known session keeps its state, progress, kept reason, and has no
+	// permission/question requests or needs-input timestamp changes, nothing is emitted or
+	// stored, so avoid calling controlSession/hookSession (PR refs + workspace + project lookups).
+	if known && state == prev &&
+		len(snap.PendingPermissions) == 0 && len(snap.PendingQuestions) == 0 && len(last.Requests) == 0 &&
+		snap.Progress.Equal(last.Progress) &&
+		sameKept(keptOf(snap), last.Kept) &&
+		(state != protocol.HookStateNeedsInput || sameTime(protocol.SessionHookNeedsInputSince(snap), last.NeedsInputSince)) {
+		return
+	}
 	next := h.d.controlSession(snap)
 	next.State = state
 	if state != protocol.HookStateRunning {

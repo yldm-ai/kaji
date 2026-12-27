@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"fmt"
 	"net/http"
@@ -201,5 +202,46 @@ func TestImportKeepsEveryNote(t *testing.T) {
 		if !slices.Contains(kept, body) {
 			t.Errorf("%s was not imported", name)
 		}
+	}
+}
+
+// TestEventIsTakenAfterItsReceiptCouldNotBeSaved: a delivery leaves two receipts, and one that stays without the other must not turn the sender's retry away.
+func TestEventIsTakenAfterItsReceiptCouldNotBeSaved(t *testing.T) {
+	home := t.TempDir()
+	f := newGroupFixtureAt(t, home, func(context.Context, string) string { return "ok" })
+	_, bots := f.group(t, "Ann")
+	conn, err := f.svc.UpsertConnector(protocol.BotConnector{BotID: bots[0].ID, Kind: protocol.BotConnectorGitHub, Enabled: true, SigningSecret: "test-key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(home, "kaji.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	deliver := func() (ConnectorDeliveryResult, error) {
+		body := []byte(`{"action":"opened","repository":{"full_name":"acme/site"},"sender":{"login":"maya"},"issue":{"number":7,"title":"Broken link"}}`)
+		mac := hmac.New(sha256.New, []byte("test-key"))
+		mac.Write(body)
+		header := http.Header{}
+		header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+		header.Set("X-GitHub-Event", "issues")
+		header.Set("X-GitHub-Delivery", "d-1")
+		return f.svc.HandleConnectorDelivery(t.Context(), bots[0].ID, conn.ID, header, body)
+	}
+	if _, err := db.Exec(`CREATE TRIGGER no_receipt BEFORE INSERT ON webhook_deliveries WHEN NEW.delivery_id LIKE 'id:%' BEGIN SELECT RAISE(ABORT, 'disk is full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := deliver(); err == nil {
+		t.Fatalf("delivery without a receipt = %+v", res)
+	}
+	if _, err := db.Exec(`DROP TRIGGER no_receipt`); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := deliver(); err != nil || res.Chat == nil {
+		t.Fatalf("the retry of an event that was never taken was dropped: %+v, err=%v", res, err)
+	}
+	if res, err := deliver(); err != nil || res.Chat != nil || !res.Ignored {
+		t.Fatalf("the event woke the bot again: %+v, err=%v", res, err)
 	}
 }

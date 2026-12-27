@@ -81,6 +81,7 @@ func chatPane(cx *core.Scope, app *state.AppState, conversation *workspace.Sessi
 			// Child sessions link back to their parent and can detach; the parent's subagents live in the composer track.
 			subagentParentCallout(cx, app),
 			sessionFolderCallout(cx, app),
+			sessionArchivedCallout(cx, app),
 
 			// Conversation viewport
 			conversation.Viewport(cx, "session-conversation", app.Chat.ColumnWidth(760), func(cx *core.Scope) core.Node { return emptyChatState(cx, app) }, func() bool { return true }),
@@ -120,7 +121,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 	workspace.FocusJoinedDraft(cx, app, state.ChatPaneMain, editor, app.ComposerDraft.Get)
 	// What the user types while nothing has the keyboard, as after a click on the transcript, goes to the composer, whichever pane is open beside it. Only Review has letters for keys of its own (j, k, n, p) while nothing has the keyboard, which would swallow a part of what is typed.
 	cx.Effect(func() {
-		if app.ActivePane.Get() != state.PaneDiff && (app.FocusedChatPane.Get() != state.ChatPaneSplit || !app.SessionSplitVisible()) {
+		if !app.PaneOpen(state.PaneDiff) && (app.FocusedChatPane.Get() != state.ChatPaneSplit || !app.SessionSplitVisible()) {
 			cx.FocusOnTyping(editor)
 		}
 	})

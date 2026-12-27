@@ -40,7 +40,6 @@ func titleBar(cx *core.Scope, app *state.AppState) core.Node {
 						theme.Text("Kaji", 15, ui.Semibold, colors.Text),
 					}}
 				}},
-				// Settings has the list of its pages in the sidebar's place.
 				core.Show{When: func() bool { return app.ActiveNav.Get() != state.NavSettings }, Then: func(*core.Scope) core.Node {
 					return toggle("btn-toggle-sidebar", lucide.PanelLeft, locales.SidebarToggle, "sidebar.toggle.left", app.DesktopTasksShown, app.ToggleTasks)
 				}},

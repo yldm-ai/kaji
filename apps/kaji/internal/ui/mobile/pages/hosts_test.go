@@ -224,7 +224,7 @@ func TestPhoneSearchInJapanese(t *testing.T) {
 func TestPhoneSearchFindsOnlyWhatItsPagesShow(t *testing.T) {
 	// These rows wait for a connected computer, or for a choice or data that brings them up.
 	waits := func(id string) bool {
-		return strings.HasPrefix(id, "access.") || strings.HasPrefix(id, "tunnels.") || strings.HasPrefix(id, "daemon.placement") || slices.Contains([]string{"daemon.cluster", "appearance.plugin-theme", "notifications.volume", "metadata.model", "backup-models.add", "general.failed-checks", "cleanup.inactive-action", "about.licenses", "daemon.proxy", "daemon.storage", "skills.repository", "worktrees.folder", "worktrees.branch-prefix", "worktrees.base", "worktrees.push", "prompts.quick-replies", "metadata.suggest-replies", "hosts.addresses"}, id)
+		return strings.HasPrefix(id, "access.") || strings.HasPrefix(id, "tunnels.") || strings.HasPrefix(id, "daemon.placement") || slices.Contains([]string{"daemon.cluster", "appearance.plugin-theme", "notifications.volume", "metadata.model", "backup-models.add", "general.failed-checks", "general.archive-finished", "cleanup.inactive-action", "about.licenses", "daemon.proxy", "daemon.storage", "skills.repository", "worktrees.folder", "worktrees.branch-prefix", "worktrees.base", "worktrees.push", "prompts.quick-replies", "metadata.suggest-replies", "hosts.addresses", "general.computer-use-asks"}, id)
 	}
 	more, _ := startHosts(t, nil, MoreScreen)
 	finds := searchSettings(more)
@@ -356,5 +356,26 @@ func TestPhoneSettingsOfAnUnreadComputer(t *testing.T) {
 	}
 	if app.Enabled("id:settings-metadata-instructions") {
 		t.Error("the instructions of an unread computer take text")
+	}
+}
+
+// The demo is offered while no computer is saved, names itself above the page and is left with one tap.
+func TestDemoIsNamedAndLeftWithOneTap(t *testing.T) {
+	app, s := startHosts(t, nil, func(cx *core.Scope, s *state.AppState) core.Node {
+		return core.Show{When: func() bool { return s.ActiveHostID.Get() == "" }, Then: func(cx *core.Scope) core.Node { return PhoneNoHost(cx, s) }, Else: func(cx *core.Scope) core.Node {
+			return phone.TabHeader(cx, s, func() string { return "Sessions" })
+		}}
+	})
+	app.Press("id:campus-demo")
+	app.WaitFor("id:demo-bar >> text:"+core.Untracked(s.Scope, func() string { return locales.PhoneDemo(s.Scope) }), 5*time.Second)
+	app.Press("id:demo-leave")
+	app.WaitFor("id:campus-demo", 5*time.Second)
+	if app.Exists("id:demo-bar") {
+		t.Error("the demo is still named after it was left")
+	}
+	app.Post(func() { s.Hosts.Set([]state.HostEntry{{ID: "a", Name: "studio", URL: "ws://192.168.1.20:6767/ws"}}) })
+	app.Settle()
+	if app.Exists("id:campus-demo") {
+		t.Error("the demo is offered beside a paired computer")
 	}
 }

@@ -80,6 +80,8 @@ hostPairedFromLink:
   message: "已通过链接配对新主机"
 hostSwitched:
   message: "已切换到主机 {name}"
+hostEnteredElsewhere:
+  message: "{away} 没有响应，已通过 {name} 连接。"
 hostError:
   message: 连接出错
 hostAdd:
@@ -434,6 +436,12 @@ sessionTurnThoughtInCircles:
   message: "模型思考时一直在重复同一段内容，已停止本轮"
 sessionTurnRepeatedCall:
   message: "{tool} 以相同的输入和结果连续运行了 {calls} 次"
+turnServiceAway:
+  message: "暂时连不上模型。"
+turnSignIn:
+  message: "{agent} 尚未登录，或密钥被拒绝。"
+turnNoCredit:
+  message: "{agent} 所用的账号余额不足。"
 turnRetrySeconds:
   message: "暂时连不上模型，{seconds} 秒后重试（第 {attempt}/{limit} 次）"
 turnRetryMinutes:
@@ -1332,6 +1340,12 @@ skillsTitle:
   message: 已发现技能
 skillsSubtitle:
   message: 从当前工作区、~/.claude/skills、~/.codex/skills 及内置目录加载的 SKILL.md 技能。
+skillsFromProject:
+  message: "项目"
+skillsFromUser:
+  message: "你的"
+skillsFromKaji:
+  message: "Kaji"
 skillsEmpty:
   message: 当前工作区未发现技能。
 voiceTitle:
@@ -1418,6 +1432,10 @@ searchChatsEmpty:
   message: 输入关键词以搜索历史对话。
 searchChatsNoMatches:
   message: 没有匹配的对话。
+searchChatsUnasked:
+  message: "未能搜索：{computers}"
+searchChatsArchived:
+  message: 已归档的对话
 searchChatsKindTitle:
   message: 标题
 searchChatsKindMessage:
@@ -2230,6 +2248,8 @@ studioClosedItem:
   message: "已关闭"
 studioMap:
   message: "楼层地图"
+studioPreparingView:
+  message: "正在准备 3D 画面…"
 studioBoard:
   message: "项目看板"
 studioCEO:
@@ -3437,6 +3457,10 @@ settingsKajiTools:
   message: 为会话提供 Kaji 工具
 settingsKajiToolsDesc:
   message: 由 Kaji 启动的会话可以创建子智能体，并管理工作区、终端和定时任务。下一轮对话起生效。
+settingsToolSearch:
+  message: 按需加载工具
+settingsToolSearchDesc:
+  message: 会话开始时只带子智能体工具，其他分组在搜索到时才加载，为上下文留出更多空间。
 settingsToolGroupOrchestration:
   message: 编排
 settingsToolGroupOrchestrationDesc:
@@ -3501,6 +3525,12 @@ providerDiagnostic:
   message: "诊断"
 providerRemove:
   message: "移除"
+providerModelAdd:
+  message: "添加模型"
+providerModelId:
+  message: "模型 ID"
+providerModelRemove:
+  message: "移除 {name}"
 providerShownModels:
   message: "在选择器中显示的模型"
 actionCopy:
@@ -3547,6 +3577,10 @@ backgroundWorkHeartbeat:
   message: "心跳"
 backgroundWorkOther:
   message: "后台"
+backgroundWorkNoOutput:
+  message: "还没有输出"
+backgroundWorkOutput:
+  message: "显示输出"
 backgroundWorkStop:
   message: "停止"
 backgroundWorkStopping:
@@ -3938,7 +3972,7 @@ gitReviews:
 gitReviewsEmpty:
   message: 暂无评审或评论
 diffAllChanges:
-  message: 分支 vs base
+  message: 分支全部更改
 diffIgnoreWhitespace:
   message: 隐藏空白更改
 diffBinaryFile:
@@ -4675,6 +4709,12 @@ daemonKeepAwakePartialNotice:
   message: "正在部分保持电脑唤醒"
 daemonKeepAwakeFailed:
   message: "无法保持唤醒：{reason}"
+settingsAgentIdle:
+  message: 释放空闲智能体的时间
+settingsAgentIdleDesc:
+  message: 释放无事可做的 Claude Code 占用的内存，下一条消息会让它接着原来的对话重新启动。
+settingsAgentIdleNever:
+  message: 从不
 daemonRunningWork:
   message: "运行中的工作"
 daemonRunningWorkDetail:
@@ -5219,6 +5259,10 @@ settingsUsageLimitAutoResume:
   message: 用量上限重置后自动继续
 settingsUsageLimitAutoResumeDetail:
   message: Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续
+settingsArchiveFinished:
+  message: 归档已完成的对话
+settingsArchiveFinishedDetail:
+  message: 改动尚未提交、推送或合并的对话会保留。归档后的对话仍可在对话搜索中找到。
 settingsFailedChecks:
   message: 把失败的检查交给会话
 settingsFailedChecksDetail:
@@ -5333,6 +5377,10 @@ skillsRepoProblemTwice:
   message: "仓库中有另一个同名技能"
 skillsRepoProblemTooLarge:
   message: "文件过多或过大"
+sessionIsArchived:
+  message: 此对话已归档
+sessionRestore:
+  message: 恢复
 sessionArchivedToast:
   message: "已归档 {title}"
 sessionNothingToArchive:
@@ -8859,6 +8907,10 @@ shellAgentCheckLogin:
   message: "检查登录状态"
 shellAgentSignedIn:
   message: "已登录"
+agentSetUp:
+  message: "设置智能体"
+agentSignedOut:
+  message: "{agent} 尚未登录。"
 shellAgentNotSignedIn:
   message: "未能确认登录状态。请重新登录或测试连接。"
 shellAgentLoginDone:
@@ -9557,6 +9609,12 @@ kajiAgentServiceKeyKept:
   message: "留空则沿用已保存的 key"
 kajiAgentServiceKeyAgain:
   message: "请输入这个服务的 key"
+kajiAgentServiceHeaders:
+  message: "请求头"
+kajiAgentServiceHeadersForm:
+  message: "名称: 值"
+kajiAgentServiceHeadersWrong:
+  message: "每行写一个请求头，格式为 名称: 值。"
 shellAgentNoService:
   message: "请先在提供商设置里配置模型服务，然后刷新。"
 nsgoBotConnection:
@@ -9613,6 +9671,8 @@ canvasFailed:
   message: "无法加载画布。"
 nodesTitle:
   message: "节点"
+nodeControl:
+  message: "控制电脑"
 nodeActive:
   message: "运行中"
 nodeDraining:
@@ -9879,3 +9939,9 @@ callMicOn:
   message: "取消麦克风静音"
 callHasMicrophone:
   message: "语音通话正在使用麦克风"
+phoneDemoStart:
+  message: "不连接电脑，先试一试"
+phoneDemo:
+  message: "这是演示"
+phoneDemoLeave:
+  message: "退出"

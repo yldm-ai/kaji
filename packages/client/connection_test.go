@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -359,6 +360,60 @@ func TestRouteDeliversItsLastFrameBeforeItsEnd(t *testing.T) {
 		if _, got, err := rt.Read(t.Context()); err != nil || string(got) != "last" {
 			t.Fatalf("attempt %d: read %q, %v", i, got, err)
 		}
+	}
+}
+
+// A caller of a net.Conn may set, move or clear a deadline while a Read or Write waits, and the waiting one goes by it.
+func TestTunnelDeadlineAppliesToAWaitingCall(t *testing.T) {
+	for _, call := range []struct {
+		name string
+		run  func(*TunnelConn) error
+		set  func(*TunnelConn, time.Time) error
+	}{
+		{"read", func(s *TunnelConn) error { _, err := s.Read(make([]byte, 1)); return err }, (*TunnelConn).SetReadDeadline},
+		{"write", func(s *TunnelConn) error { _, err := s.Write([]byte("x")); return err }, (*TunnelConn).SetWriteDeadline},
+	} {
+		start := func(deadline time.Time) (*TunnelConn, chan error) {
+			nt, _ := newTunnelPeer(t)
+			// Without credit a write waits.
+			s := &TunnelConn{nt: nt, id: 1, opened: true}
+			_ = call.set(s, deadline)
+			done := make(chan error, 1)
+			go func() { done <- call.run(s) }()
+			for waiting := false; !waiting; time.Sleep(time.Millisecond) {
+				nt.mu.Lock()
+				waiting = nt.waiters > 0
+				nt.mu.Unlock()
+			}
+			return s, done
+		}
+		ends := func(what string, done chan error) {
+			select {
+			case err := <-done:
+				if !errors.Is(err, os.ErrDeadlineExceeded) {
+					t.Errorf("%s: %s = %v", call.name, what, err)
+				}
+			case <-time.After(3 * time.Second):
+				t.Errorf("%s: %s does not end it", call.name, what)
+			}
+		}
+		s, done := start(time.Time{})
+		_ = call.set(s, time.Now())
+		ends("a deadline that is set", done)
+
+		s, done = start(time.Now().Add(time.Hour))
+		_ = call.set(s, time.Now().Add(20*time.Millisecond))
+		ends("a deadline that is moved up", done)
+
+		s, done = start(time.Now().Add(200 * time.Millisecond))
+		_ = call.set(s, time.Now().Add(time.Hour))
+		select {
+		case err := <-done:
+			t.Errorf("%s: it ended at a deadline that was put off: %v", call.name, err)
+		case <-time.After(500 * time.Millisecond):
+		}
+		_ = call.set(s, time.Now())
+		ends("a deadline that is set again", done)
 	}
 }
 

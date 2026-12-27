@@ -136,8 +136,8 @@ func TestReadOnlyRequestsCheckTheirPaths(t *testing.T) {
 				t.Errorf("%s with %s: want it refused, got %v", msgType, name, err)
 			}
 		}
-		if msgType == protocol.MsgClientHeartbeat {
-			// Applied on the read loop and never answered; it reads nothing.
+		if msgType == protocol.MsgClientHeartbeat || msgType == protocol.MsgHubRouteFrame {
+			// Applied on the read loop and never answered; they read nothing here.
 			continue
 		}
 		switch scope {

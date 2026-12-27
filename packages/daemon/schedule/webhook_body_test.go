@@ -143,3 +143,25 @@ func TestScheduleOfABot(t *testing.T) {
 		t.Fatalf("after the bot is gone: %+v %+v", got, runs[0])
 	}
 }
+
+// The runs of a bot's schedule go on in its own chat, which is not theirs to archive.
+func TestABotKeepsItsChatAfterARun(t *testing.T) {
+	f := newFixture(t)
+	bot, err := f.st.SaveBot(protocol.Bot{ID: "bot-1", Name: "Luna", Handle: "luna", Dir: t.TempDir(), Provider: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := f.idleSession(t)
+	f.runner.SetBotChat(func(context.Context, string, string, string) (string, error) { return home.ID, nil })
+	sc, err := f.runner.Create(protocol.Schedule{Name: "news", Prompt: "Read the news", Cron: "0 9 * * *", BotID: bot.ID, Cwd: bot.Dir, ArchiveOnFinish: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.runner.RunOnce(sc.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.waitRuns(t, sc.ID, 1)
+	if snap, ok := f.sessions.Get(home.ID); !ok || snap.Archived {
+		t.Fatalf("the bot's chat after the run: found %v, archived %v", ok, snap.Archived)
+	}
+}

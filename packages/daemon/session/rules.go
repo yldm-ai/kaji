@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -40,18 +41,30 @@ func (m *Manager) addStoredRules(req *protocol.CreateSessionRequest) error {
 		project = ws.ProjectID
 	}
 	var rules []protocol.AppliedRule
-	kept := map[string]protocol.StoredRule{}
+	kept := make(map[string]protocol.StoredRule, len(stored))
 	for _, r := range stored {
 		kept[r.ID] = r
 		if r.Applies(project) && !slices.ContainsFunc(req.Config.Rules, func(o protocol.AppliedRule) bool { return o.ID == r.ID && o.Version > r.Version }) {
 			rules = append(rules, r.Applied())
 		}
 	}
+	var seenKeys map[string]struct{}
+	if len(req.Config.Rules) > 0 && len(rules) > 0 {
+		seenKeys = make(map[string]struct{}, len(rules)+len(req.Config.Rules))
+		for _, o := range rules {
+			seenKeys[ruleKey(o.Body)] = struct{}{}
+		}
+	}
 	for _, r := range req.Config.Rules {
 		if own, ok := kept[r.ID]; ok && own.Version >= r.Version {
 			continue
 		}
-		if !slices.ContainsFunc(rules, func(o protocol.AppliedRule) bool { return ruleKey(o.Body) == ruleKey(r.Body) }) {
+		k := ruleKey(r.Body)
+		if seenKeys == nil {
+			seenKeys = make(map[string]struct{}, len(req.Config.Rules))
+		}
+		if _, dup := seenKeys[k]; !dup {
+			seenKeys[k] = struct{}{}
 			rules = append(rules, r)
 		}
 	}
@@ -132,7 +145,76 @@ func (m *Manager) ProposeRule(sessionID, text, reason string) (protocol.RuleProp
 }
 
 // ruleKey is what two wordings of a rule have in common that differ only in case and spacing.
-func ruleKey(text string) string { return strings.ToLower(strings.Join(strings.Fields(text), " ")) }
+func ruleKey(text string) string {
+	// Fast path: already lowercase ASCII with single spaces and no leading/trailing space.
+	clean := len(text) > 0
+	prevSpace := true
+	for i := 0; i < len(text); i++ {
+		b := text[i]
+		if b >= utf8.RuneSelf || (b >= 'A' && b <= 'Z') {
+			clean = false
+			break
+		}
+		if b == ' ' {
+			if prevSpace {
+				clean = false
+				break
+			}
+			prevSpace = true
+		} else if b <= 0x20 {
+			clean = false
+			break
+		} else {
+			prevSpace = false
+		}
+	}
+	if clean && !prevSpace {
+		return text
+	}
+	var b strings.Builder
+	b.Grow(len(text))
+	pendingSpace := false
+	hasWord := false
+	for i := 0; i < len(text); {
+		c := text[i]
+		if c < utf8.RuneSelf {
+			if c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r' {
+				if hasWord {
+					pendingSpace = true
+				}
+				i++
+				continue
+			}
+			if pendingSpace {
+				b.WriteByte(' ')
+				pendingSpace = false
+			}
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			b.WriteByte(c)
+			hasWord = true
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(text[i:])
+		if unicode.IsSpace(r) {
+			if hasWord {
+				pendingSpace = true
+			}
+			i += size
+			continue
+		}
+		if pendingSpace {
+			b.WriteByte(' ')
+			pendingSpace = false
+		}
+		b.WriteRune(unicode.ToLower(r))
+		hasWord = true
+		i += size
+	}
+	return b.String()
+}
 
 // ruleScope is what a rule that a proposes belongs to: its project, or its workspace or the session itself for work without one.
 func (m *Manager) ruleScope(a protocol.SessionSnapshot) string {

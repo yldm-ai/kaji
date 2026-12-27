@@ -207,3 +207,42 @@ func TestGitSSH(t *testing.T) {
 		}
 	}
 }
+
+// TestAccessThatFailedIsTriedAgain: signing in to GitHub, or the right to a repository, often comes after the node.
+func TestAccessThatFailedIsTriedAgain(t *testing.T) {
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		const lib = "https://github.com/acme/lib.git"
+		w.set(func() { w.gitHubErr = errors.New("not signed in. Run gh auth login") })
+		n := order(t, m, protocol.CloudNodeSpec{Repo: testRepo, Image: "base"}, "")
+		pass(time.Minute)
+		onlyNode(t, m, protocol.CloudNodeReady)
+		prepare := func(repo string) (said int) {
+			t.Helper()
+			if err := m.Prepare(t.Context(), n.HostID, repo, func(string) { said++ }); err != nil {
+				t.Fatal(err)
+			}
+			return said
+		}
+		for range 2 {
+			prepare(lib)
+		}
+		missing := onlyNode(t, m, protocol.CloudNodeReady).Missing
+		for _, repo := range []string{"acme/app", "acme/lib"} {
+			if strings.Count(missing, "cannot push to "+repo) != 1 {
+				t.Fatalf("missing = %q", missing)
+			}
+		}
+		w.set(func() { w.gitHubErr = nil })
+		prepare(lib)
+		if missing := onlyNode(t, m, protocol.CloudNodeReady).Missing; strings.Contains(missing, "acme/lib") || !strings.Contains(missing, "cannot push to acme/app: not signed in. Run gh auth login.") {
+			t.Fatalf("missing = %q, deploy keys = %v", missing, w.deployKeys)
+		}
+		prepare(testRepo)
+		if missing := onlyNode(t, m, protocol.CloudNodeReady).Missing; missing != "" || len(w.deployKeys) != 2 {
+			t.Fatalf("missing = %q, deploy keys = %v", missing, w.deployKeys)
+		}
+		if said := prepare(lib) + prepare(testRepo); said != 0 {
+			t.Fatalf("a node with access to both was prepared again: %d", said)
+		}
+	})
+}
