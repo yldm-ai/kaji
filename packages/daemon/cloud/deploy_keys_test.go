@@ -62,4 +62,7 @@ func TestGitHubRepo(t *testing.T) {
 			t.Errorf("%s = %q, want %q", address, got, want)
 		}
 	}
+	if got := SpelledRepo("https://github.com/Acme/App.git"); got != "Acme/App" {
+		t.Errorf("spelled %q", got)
+	}
 }

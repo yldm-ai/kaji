@@ -115,8 +115,10 @@ func (s *AppState) SetDaemonService(on bool) {
 		}
 		if err == nil {
 			s.mu.Lock()
+			previous := s.localDaemon
 			s.localDaemon = nil
 			s.mu.Unlock()
+			previous.Detach()
 		}
 		s.Scope.Post(func() {
 			lc.Service.Set(st)
