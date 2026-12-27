@@ -1,4 +1,4 @@
-.PHONY: dev dev-web dev-phone build-phone test test-app check build cli verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy
+.PHONY: dev dev-web dev-phone build-phone test test-app check build cli changelog verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy
 
 # A shell may still point Go at a temporary directory on an unmounted volume.
 ifeq ($(origin GOTMPDIR),environment)
@@ -52,6 +52,10 @@ build-phone:
 
 cli:
 	go build -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" -o bin/kaji ./apps/cli
+
+# Moves the news in changelog.d into the newest section of CHANGELOG.md.
+changelog:
+	go run ./apps/kaji/internal/changelog/collect apps/kaji/internal/changelog
 
 # The decision notes in .agents/notes. The scripts need Node 22.18 or later, which runs TypeScript as it is.
 NOTES_RUNNER ?= node
