@@ -2170,6 +2170,16 @@ const (
 	textProfilePickerLabel
 	textQuestionSubmit
 	textQuestionOtherPlaceholder
+	textQuestionDecline
+	textQuestionLater
+	textQuestionTakeUp
+	textAskedApproved
+	textAskedRevised
+	textAskedDeclined
+	textAskedUnanswered
+	textAskedSecret
+	textAskedNone
+	textPhoneDeclined
 	textQuestionAttach
 	textPlanApproveBtn
 	textPlanReviseBtn
@@ -6297,6 +6307,16 @@ var keyOfText = [numTexts]string{
 	"profilePickerLabel",
 	"questionSubmit",
 	"questionOtherPlaceholder",
+	"questionDecline",
+	"questionLater",
+	"questionTakeUp",
+	"askedApproved",
+	"askedRevised",
+	"askedDeclined",
+	"askedUnanswered",
+	"askedSecret",
+	"askedNone",
+	"phoneDeclined",
 	"questionAttach",
 	"planApproveBtn",
 	"planReviseBtn",
@@ -10422,6 +10442,16 @@ Quit Kaji
 Profile
 Submit Answer
 Custom answer (optional)…
+Decline
+Later
+Answer
+Plan approved
+Plan sent back
+Declined to answer
+Not answered before the turn ended
+Answered, not kept here
+None of the options
+Declined
 Attach files
 Approve Plan & Execute
 Request Changes
@@ -14547,6 +14577,16 @@ Kaji を終了
 プロファイル
 回答を送信
 カスタム回答（任意）…
+回答しない
+あとで
+回答する
+プランを承認しました
+プランを差し戻しました
+回答しませんでした
+回答する前にターンが終わりました
+回答済み（内容は保存しません）
+どの選択肢も選びませんでした
+回答しませんでした
 ファイルを添付
 計画を承認して実行
 修正を依頼
@@ -18672,6 +18712,16 @@ commit: 需要提交尾注（commit trailers），目前不会筛选任何内容
 配置
 提交回答
 自定义补充说明（可选）…
+不回答
+稍后
+回答
+已批准计划
+已退回计划
+未作回答
+本轮结束前没有回答
+已回答，内容不保存
+未选任何选项
+未作回答
 添加附件
 批准计划并执行
 提出修改意见
@@ -36056,6 +36106,76 @@ func QuestionOtherPlaceholder(cx *core.Scope) string {
 func (msgs Messages) QuestionOtherPlaceholder() string {
 	return msgs.text(textQuestionOtherPlaceholder)
 }
+
+// QuestionDecline says "Decline"
+// in the language the app shows under cx.
+func QuestionDecline(cx *core.Scope) string { return textFor(cx, textQuestionDecline) }
+
+// QuestionDecline is the package's QuestionDecline in the language of msgs.
+func (msgs Messages) QuestionDecline() string { return msgs.text(textQuestionDecline) }
+
+// QuestionLater says "Later"
+// in the language the app shows under cx.
+func QuestionLater(cx *core.Scope) string { return textFor(cx, textQuestionLater) }
+
+// QuestionLater is the package's QuestionLater in the language of msgs.
+func (msgs Messages) QuestionLater() string { return msgs.text(textQuestionLater) }
+
+// QuestionTakeUp says "Answer"
+// in the language the app shows under cx.
+func QuestionTakeUp(cx *core.Scope) string { return textFor(cx, textQuestionTakeUp) }
+
+// QuestionTakeUp is the package's QuestionTakeUp in the language of msgs.
+func (msgs Messages) QuestionTakeUp() string { return msgs.text(textQuestionTakeUp) }
+
+// AskedApproved says "Plan approved"
+// in the language the app shows under cx.
+func AskedApproved(cx *core.Scope) string { return textFor(cx, textAskedApproved) }
+
+// AskedApproved is the package's AskedApproved in the language of msgs.
+func (msgs Messages) AskedApproved() string { return msgs.text(textAskedApproved) }
+
+// AskedRevised says "Plan sent back"
+// in the language the app shows under cx.
+func AskedRevised(cx *core.Scope) string { return textFor(cx, textAskedRevised) }
+
+// AskedRevised is the package's AskedRevised in the language of msgs.
+func (msgs Messages) AskedRevised() string { return msgs.text(textAskedRevised) }
+
+// AskedDeclined says "Declined to answer"
+// in the language the app shows under cx.
+func AskedDeclined(cx *core.Scope) string { return textFor(cx, textAskedDeclined) }
+
+// AskedDeclined is the package's AskedDeclined in the language of msgs.
+func (msgs Messages) AskedDeclined() string { return msgs.text(textAskedDeclined) }
+
+// AskedUnanswered says "Not answered before the turn ended"
+// in the language the app shows under cx.
+func AskedUnanswered(cx *core.Scope) string { return textFor(cx, textAskedUnanswered) }
+
+// AskedUnanswered is the package's AskedUnanswered in the language of msgs.
+func (msgs Messages) AskedUnanswered() string { return msgs.text(textAskedUnanswered) }
+
+// AskedSecret says "Answered, not kept here"
+// in the language the app shows under cx.
+func AskedSecret(cx *core.Scope) string { return textFor(cx, textAskedSecret) }
+
+// AskedSecret is the package's AskedSecret in the language of msgs.
+func (msgs Messages) AskedSecret() string { return msgs.text(textAskedSecret) }
+
+// AskedNone says "None of the options"
+// in the language the app shows under cx.
+func AskedNone(cx *core.Scope) string { return textFor(cx, textAskedNone) }
+
+// AskedNone is the package's AskedNone in the language of msgs.
+func (msgs Messages) AskedNone() string { return msgs.text(textAskedNone) }
+
+// PhoneDeclined says "Declined"
+// in the language the app shows under cx.
+func PhoneDeclined(cx *core.Scope) string { return textFor(cx, textPhoneDeclined) }
+
+// PhoneDeclined is the package's PhoneDeclined in the language of msgs.
+func (msgs Messages) PhoneDeclined() string { return msgs.text(textPhoneDeclined) }
 
 // QuestionAttach says "Attach files"
 // in the language the app shows under cx.
