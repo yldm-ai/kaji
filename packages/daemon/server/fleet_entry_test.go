@@ -143,15 +143,28 @@ func TestAnEntryGoesThroughTheControlComputer(t *testing.T) {
 	}
 
 	// A host that only the control computer has is on every list and in reach too.
-	if err := a.store.DeleteConnectedHost(h.ID); err != nil {
-		t.Fatal(err)
-	}
-	a.conn.links.Sync()
-	a.conn.links.Report(control.ServerID(), []protocol.FleetMember{{ServerID: a.ServerID(), Online: true}, {ServerID: control.ServerID(), Online: true}, {ServerID: b.ServerID(), Name: "Beta", Online: true}, {ServerID: "gone", JoinedAt: 1, RemovedAt: 2}})
-	hosts, err := a.fleetHosts()
-	if err != nil || len(hosts) != 2 || hosts[1].ID != b.ServerID() || hosts[1].Name != "Beta" || hosts[1].Status != "online" {
-		t.Fatalf("a lists %+v, %v", hosts, err)
-	}
+	// An exchange of the fleet that is under way can bring the host back with its address, so it is taken out until it stays out.
+	waitFor(t, 20*time.Second, "a to list the host that only the control computer has", func() bool {
+		stored, err := a.store.ListConnectedHosts()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, back := range stored {
+			if back.ServerID != b.ServerID() {
+				continue
+			}
+			if err := a.store.DeleteConnectedHost(back.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		a.conn.links.Sync()
+		a.conn.links.Report(control.ServerID(), []protocol.FleetMember{{ServerID: a.ServerID(), Online: true}, {ServerID: control.ServerID(), Online: true}, {ServerID: b.ServerID(), Name: "Beta", Online: true}, {ServerID: "gone", JoinedAt: 1, RemovedAt: 2}})
+		hosts, err := a.fleetHosts()
+		if err != nil || len(hosts) != 2 {
+			t.Fatalf("a lists %+v, %v", hosts, err)
+		}
+		return hosts[1].ID == b.ServerID() && hosts[1].Name == "Beta" && hosts[1].Status == "online"
+	})
 	var projects []protocol.Project
 	if err := a.cl.RouteCall(ctx, b.ServerID(), protocol.MsgProjectListReq, nil, &projects); err != nil || len(projects) != 1 || projects[0].ID != b.project.ID {
 		t.Errorf("a host without an address: %+v, %v", projects, err)
