@@ -102,6 +102,11 @@ type WaitingTerminal struct {
 	Workspace protocol.Workspace
 }
 
+// EqualWaitingTerminal reports whether a and b read the same in a list.
+func EqualWaitingTerminal(a, b WaitingTerminal) bool {
+	return a.Terminal.ID == b.Terminal.ID && a.Terminal.Title == b.Terminal.Title && a.Workspace.ID == b.Workspace.ID && a.Workspace.Title == b.Workspace.Title
+}
+
 // WaitingTerminals are the terminals of the active host whose agents wait for the user (tracked), the longest wait first. A phone has none, as it shows no terminals.
 func (h *HomeState) WaitingTerminals() []WaitingTerminal {
 	list := h.app.waitingTerminals.Get()

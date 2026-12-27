@@ -1,6 +1,8 @@
 package sidebar
 
 import (
+	"cmp"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -23,6 +25,33 @@ func allClear(cx *core.Scope) core.Node {
 			theme.Icon(lucide.Coffee, 18, colors.Faint),
 			theme.Textf(func() string { return locales.InboxAllClear(cx) }, 12.5, ui.Medium, colors.Muted),
 			theme.Textf(func() string { return locales.InboxAllClearDetail(cx) }, 11.5, ui.Regular, colors.Faint),
+		},
+	}
+}
+
+// terminalRow is a terminal whose agent waits for the user, above the workspaces that do.
+func terminalRow(cx *core.Scope, app *state.AppState, w func() state.WaitingTerminal) core.Node {
+	colors := ui.ColorsOf(cx)
+	id := w().Terminal.ID
+	title := func() string { return cmp.Or(w().Terminal.Title, id) }
+	return motion.Button{
+		TestID:    "sidebar-terminal-" + id,
+		LabelFunc: title,
+		HintFunc:  func() string { return locales.TerminalAttentionNeedsInput(cx) },
+		OnPress:   func(core.PressEvent) { app.OpenTerminal(w().Workspace.ID, id) },
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 8), CornerRadius: 8, MinWidth: core.Pt(0)},
+		StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
+		Children: []core.Node{
+			theme.Icon(lucide.Terminal, 14, func() core.Color {
+				return theme.AttentionColor(state.AttentionQuestion, cx.Dark(), colors.Faint())
+			}),
+			core.View{
+				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 1},
+				Children: []core.Node{
+					core.Text{ContentFunc: title, MaxLines: 1, Style: core.Style{FontSize: 13}, StyleFunc: theme.Colored(colors.Text)},
+					core.Text{ContentFunc: func() string { return cmp.Or(w().Workspace.Title, w().Workspace.ID) }, MaxLines: 1, Style: core.Style{FontSize: 11}, StyleFunc: theme.Colored(colors.Muted)},
+				},
+			},
 		},
 	}
 }

@@ -689,14 +689,25 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 			}
 			return workspaceRow(cx, app, w, lv, nest)
 		})
+	terminals := func() []state.WaitingTerminal { return nil }
 	if item().Kind == "inbox" && item().Name == state.InboxNeedsYou {
+		filtered := func() bool { return app.SidebarFilter.Get() != "" || app.SelectedLabelID.Get() != "" }
+		terminals = func() []state.WaitingTerminal {
+			if filtered() {
+				return nil
+			}
+			return app.Home.WaitingTerminals()
+		}
 		rowsList := list
-		list = core.Show{
-			When: func() bool {
-				return len(rows()) == 0 && app.SidebarFilter.Get() == "" && app.SelectedLabelID.Get() == ""
+		list = core.Group{
+			core.EachFunc(terminals, func(w state.WaitingTerminal) string { return w.Terminal.ID }, state.EqualWaitingTerminal, func(cx *core.Scope, w func() state.WaitingTerminal, _ func() int) core.Node {
+				return terminalRow(cx, app, w)
+			}),
+			core.Show{
+				When: func() bool { return len(rows()) == 0 && len(terminals()) == 0 && !filtered() },
+				Then: func(cx *core.Scope) core.Node { return allClear(cx) },
+				Else: func(*core.Scope) core.Node { return rowsList },
 			},
-			Then: func(cx *core.Scope) core.Node { return allClear(cx) },
-			Else: func(*core.Scope) core.Node { return rowsList },
 		}
 	}
 	collapsed := func() bool { return sh.SectionCollapsed(item().Key) }
@@ -726,7 +737,7 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 				StyleFunc:   theme.Colored(colors.Muted),
 			},
 			core.Text{
-				ContentFunc: func() string { return strconv.Itoa(len(item().Workspaces)) },
+				ContentFunc: func() string { return strconv.Itoa(len(item().Workspaces) + len(terminals())) },
 				Style:       core.Style{FontSize: 11, FontFamily: ui.Mono},
 				StyleFunc:   theme.Colored(colors.Faint),
 			},

@@ -31,7 +31,3 @@ func equalHomeSectionView(a, b state.HomeSectionView) bool {
 		screens.EqualTimePtr(a.NextWake, b.NextWake) &&
 		slices.EqualFunc(a.Rows, b.Rows, equalHomeRow)
 }
-
-func equalWaitingTerminal(a, b state.WaitingTerminal) bool {
-	return a.Terminal.ID == b.Terminal.ID && a.Terminal.Title == b.Terminal.Title && a.Workspace.ID == b.Workspace.ID && a.Workspace.Title == b.Workspace.Title
-}

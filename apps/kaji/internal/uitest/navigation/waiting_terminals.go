@@ -18,7 +18,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// WaitingTerminals covers an agent in a terminal that waits for the user: the terminal stands in Home's Needs you and in the command center and counts there, opening it ends the wait, and hooks that could not be installed are named in Settings.
+// WaitingTerminals covers an agent in a terminal that waits for the user: the terminal stands in Needs you, on Home and in the sidebar, and in the command center and counts there, opening it ends the wait, and hooks that could not be installed are named in Settings.
 func WaitingTerminals(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
 	// The agents' settings of the computer that runs the test stay as they are; Claude Code's folder is a file, so its hooks cannot be installed.
@@ -91,11 +91,16 @@ func WaitingTerminals(t *testing.T) {
 	if app.Exists("id:home-all-clear") {
 		t.Error("Home says all is clear while a terminal waits")
 	}
+	side := "id:sidebar-terminal-" + info.ID
+	app.WaitFor(side, 3*time.Second)
+	if app.Exists("id:inbox-all-clear") {
+		t.Error("the sidebar says all is clear while a terminal waits")
+	}
 	fixture.ExpireToasts(app)
 	app.Screenshot("waiting-terminals/home")
 
 	app.Post(func() { f.st.CommandOpen.Set(true) })
-	app.WaitFor("text:Terminal needs input", 3*time.Second)
+	app.WaitFor("id:command-center-palette >> text:Terminal needs input", 3*time.Second)
 	app.Settle()
 	app.Screenshot("waiting-terminals/command-center")
 	app.Post(func() { f.st.CommandOpen.Set(false) })
@@ -108,6 +113,8 @@ func WaitingTerminals(t *testing.T) {
 	app.Post(func() { f.st.Home.Show(false) })
 	app.WaitFor("id:home-list", 5*time.Second)
 	app.WaitForGone(row, 5*time.Second)
+	app.WaitForGone(side, 5*time.Second)
+	app.WaitFor("id:inbox-all-clear", 3*time.Second)
 	count("0")
 
 	// The hooks: Settings names the ones that failed and forgets them once they work.

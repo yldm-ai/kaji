@@ -9,7 +9,7 @@ An agent the user runs in a terminal reports through its hooks that it waits for
 ## Decision
 
 - The app keeps the terminals of the connected computer that wait, of every workspace: it reads them once after it connects and then follows the daemon's `terminal_update` events, which already name every terminal.
-- Home's Needs you shows them above its workspaces, the longest wait first, and the command center lists them too. The badge on the app's icon and the count beside Home include them. Opening a terminal ends its wait, as before.
+- Needs you, on Home and in the sidebar, shows them above its workspaces, the longest wait first, and the command center lists them too. A sidebar narrowed by words or a label leaves them out. The badge on the app's icon and the count beside Home include them. Opening a terminal ends its wait, as before.
 - The daemon keeps why the last change of the hooks failed and gives it to clients in `DaemonConfig.TerminalAgentHooksError`. Settings shows it in place of the description of the switch. The change is made before the daemon answers, so the answer already has it.
 
 ## Alternatives considered

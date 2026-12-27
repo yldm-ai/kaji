@@ -498,7 +498,7 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 					return nil
 				}
 				return terminals()
-			}, func(w state.WaitingTerminal) string { return w.Terminal.ID }, equalWaitingTerminal, func(cx *core.Scope, w func() state.WaitingTerminal, _ func() int) core.Node {
+			}, func(w state.WaitingTerminal) string { return w.Terminal.ID }, state.EqualWaitingTerminal, func(cx *core.Scope, w func() state.WaitingTerminal, _ func() int) core.Node {
 				return homeTerminalRow(cx, app, w)
 			}),
 			core.EachFunc(func() []state.HomeRow { return sec().Rows }, func(r state.HomeRow) string { return r.Key }, equalHomeRow, func(cx *core.Scope, row func() state.HomeRow, _ func() int) core.Node {
