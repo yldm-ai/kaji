@@ -244,7 +244,7 @@ func (t *telegram) Send(ctx context.Context, to Address, text string) error {
 	for i, part := range split(text, telegramLimit) {
 		params := &bot.SendMessageParams{ChatID: chat, MessageThreadID: thread, Text: part, LinkPreviewOptions: &models.LinkPreviewOptions{IsDisabled: bot.True()}}
 		// In a group others may have written meanwhile.
-		if i == 0 && chat < 0 {
+		if i == 0 && chat < 0 && message != 0 {
 			params.ReplyParameters = &models.ReplyParameters{MessageID: message, AllowSendingWithoutReply: true}
 		}
 		if err := withRetry(ctx, func() error {

@@ -197,6 +197,31 @@ func TestBotPluginConnector(t *testing.T) {
 		t.Error("every chat of a plugin was allowed at once")
 	}
 	runCLICapture(t, d.Addr(), "bot", "access", "add", "helper", "qq-bridge:room:7", "--source", "plugin")
+	var chats []protocol.BotChat
+	if err := json.Unmarshal([]byte(runCLICapture(t, d.Addr(), "bot", "chats", "helper")), &chats); err != nil || len(chats) != 1 || chats[0].Name != "room:7" || chats[0].Problem == "" {
+		t.Fatalf("chats = %+v, %v", chats, err)
+	}
+	if runCLIError(d.Addr(), "bot", "write", chats[0].Address, "hello") == nil {
+		t.Error("a message went to a plugin that is off")
+	}
+	schedule := func(args ...string) protocol.Schedule {
+		t.Helper()
+		var sc protocol.Schedule
+		if err := json.Unmarshal([]byte(runCLICapture(t, d.Addr(), append([]string{"schedule"}, args...)...)), &sc); err != nil {
+			t.Fatal(err)
+		}
+		return sc
+	}
+	sc := schedule("create", "Report", "--cron", "0 0 1 1 *", "--bot", "helper", "--deliver-to", chats[0].Address)
+	if sc.DeliverTo != chats[0].Address {
+		t.Errorf("schedule = %+v", sc)
+	}
+	if sc = schedule("update", sc.ID, "--deliver-to", "none"); sc.DeliverTo != "" {
+		t.Errorf("schedule = %+v", sc)
+	}
+	if runCLIError(d.Addr(), "schedule", "update", sc.ID, "--deliver-to", "conn-none:1") == nil {
+		t.Error("a schedule took a chat that is not there")
+	}
 	runCLICapture(t, d.Addr(), "plugin", "remove", "qq-bridge")
 	if c := list(); c.Enabled || c.Problem != protocol.BotConnectorProblemPluginGone {
 		t.Errorf("after the plugin was removed: %+v", c)
