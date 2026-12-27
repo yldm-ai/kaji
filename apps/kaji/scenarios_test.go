@@ -143,6 +143,7 @@ func TestKajiOpenAnOldSearchMatch(t *testing.T)    { chat.OpenAnOldSearchMatch(t
 func TestKajiRewindShowsFiles(t *testing.T)        { chat.RewindShowsFiles(t) }
 func TestKajiRewindRestoresPrompt(t *testing.T)    { chat.RewindRestoresPrompt(t) }
 func TestKajiTurnFoldWaitsForReader(t *testing.T)  { chat.TurnFoldWaitsForReader(t) }
+func TestKajiFoldedTurnKeepsNotices(t *testing.T)  { chat.FoldedTurnKeepsNotices(t) }
 func TestKajiComposerSubmenuSurvivesProviderRefresh(t *testing.T) {
 	chat.ComposerSubmenuSurvivesProviderRefresh(t)
 }
@@ -252,6 +253,7 @@ func TestRemoteDesktopPhoneClipboard(t *testing.T)         { hosts.RemoteDesktop
 func TestRemoteDesktopVideoResumes(t *testing.T)           { hosts.RemoteDesktopResumes(t, true) }
 func TestRemoteDesktopFramesResume(t *testing.T)           { hosts.RemoteDesktopResumes(t, false) }
 func TestRemoteDesktopFromPhone(t *testing.T)              { hosts.RemoteDesktopFromPhone(t) }
+func TestSessionAsksForAnApp(t *testing.T)                 { hosts.SessionAsksForAnApp(t) }
 func TestRemoteDesktopFitsAWindow(t *testing.T)            { hosts.RemoteDesktopFitsAWindow(t) }
 func TestSSHHostBootstrapVisualAcceptance(t *testing.T)    { hosts.SSHHostBootstrapVisualAcceptance(t) }
 func TestKajiAddSSHHostInPlace(t *testing.T)               { hosts.AddSSHHostInPlace(t) }

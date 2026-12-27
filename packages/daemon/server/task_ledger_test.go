@@ -315,6 +315,30 @@ func TestTaskLedgerOfRegisteredTasks(t *testing.T) {
 	}
 }
 
+func TestAcceptingATaskSaysWhenItIsNotSaved(t *testing.T) {
+	d, cl, _ := startControlCenter(t, "")
+	if _, err := cl.RegisterControlTask(t.Context(), taskRequest(t, "PROJ-1", "demo")); err != nil {
+		t.Fatal(err)
+	}
+	r := waitTask(t, d, "PROJ-1", "the end", hasStatus(protocol.TaskDone))
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(d.cfgMgr.HomeDir(), "kaji.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, on := range []string{"INSERT", "UPDATE"} {
+		if _, err := db.Exec("CREATE TRIGGER full_" + on + " BEFORE " + on + " ON task_records BEGIN SELECT RAISE(ABORT, 'disk is full'); END"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := cl.AcceptTask(t.Context(), protocol.TaskAcceptRequest{ID: r.ID, Status: protocol.TaskAccepted, By: "me"}); err == nil || !strings.Contains(err.Error(), "disk is full") {
+		t.Errorf("a check that was not saved: %v", err)
+	}
+	if got := ledgerTask(t, d, r.ID); got.Acceptance != nil {
+		t.Errorf("acceptance %+v", got.Acceptance)
+	}
+}
+
 // A task that is placed on another host is one task, under one ID, wherever it is asked about.
 func TestTaskLedgerOfForwardedWork(t *testing.T) {
 	merged := mergeTaskRecords([]protocol.TaskRecord{

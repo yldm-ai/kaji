@@ -65,6 +65,20 @@ type swarmReply struct {
 	Warning string `json:"warning"`
 }
 
+// startSwarmDaemon starts a daemon that takes its computer for one with room for ten workers or twenty painters, whatever else needs memory there while the tests run.
+func startSwarmDaemon(t *testing.T, home string) *Daemon {
+	t.Helper()
+	free := uint64(10 << 30)
+	d, err := Start(Options{HomeDir: home, ListenAddr: "127.0.0.1:0", MachineLoad: func() protocol.MachineStatus {
+		return protocol.MachineStatus{Cores: 8, MemoryAvailable: &free}
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	return d
+}
+
 // liftLoadCap lets a swarm use this computer whatever else runs on it.
 func liftLoadCap(t *testing.T, d *Daemon) {
 	t.Helper()
@@ -268,7 +282,7 @@ func TestSwarmGoesOnAfterADaemonRestart(t *testing.T) {
 	gitT(t, home, "init", "--quiet", "-b", "main", repo)
 	gitT(t, repo, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "--quiet", "--allow-empty", "-m", "base")
 	daemonHome := t.TempDir()
-	d := startTestDaemon(t, daemonHome)
+	d := startSwarmDaemon(t, daemonHome)
 	liftLoadCap(t, d)
 	cl := dialTestClient(t, ctx, client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
 	proj, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: repo})
@@ -293,7 +307,7 @@ func TestSwarmGoesOnAfterADaemonRestart(t *testing.T) {
 	}
 	d.Close()
 
-	d = startTestDaemon(t, daemonHome)
+	d = startSwarmDaemon(t, daemonHome)
 	waitFor(t, 60*time.Second, "the results", func() bool { return len(leadHeard(t, d, lead.ID)) > 0 })
 	heard := leadHeard(t, d, lead.ID)
 	if len(heard) != 1 || !strings.Contains(heard[0], "All 3 sessions") {

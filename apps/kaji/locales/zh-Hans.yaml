@@ -971,9 +971,9 @@ settingsEnterToSendDetail:
 settingsEnterToSendOffDetail:
   message: "回车换行，{key} 发送"
 settingsLaunchAtLogin:
-  message: "登录时启动 Kaji"
+  message: "登录时启动"
 settingsLaunchAtLoginRefused:
-  message: "系统没有允许。请在系统的登录项中打开 Kaji。"
+  message: "系统没有允许。请在系统的登录项中打开本应用。"
 settingsPrivacy:
   message: "隐私"
 settingsCrashReports:
@@ -1191,7 +1191,7 @@ settingsUpdatesTitle:
 settingsCheckUpdates:
   message: 检查更新
 settingsUpToDate:
-  message: "当前版本 Kaji {version}"
+  message: "当前版本 {name} {version}"
 usageTitle:
   message: 用量与配额
 usageSubtitle:
@@ -1479,9 +1479,9 @@ editorReplace:
 editorReplaceAll:
   message: 全部替换
 trayShowWindow:
-  message: 显示 Kaji 主窗口
+  message: "显示 {name} 主窗口"
 trayQuit:
-  message: 退出 Kaji
+  message: "退出 {name}"
 profilePickerLabel:
   message: 配置
 questionSubmit:
@@ -2687,6 +2687,8 @@ boardCardAttach:
   message: 附加文件
 boardCardStart:
   message: 开始
+boardCardStartAgain:
+  message: 重新开始
 boardCardOpenChat:
   message: 打开对话
 boardCardSendBack:
@@ -2737,6 +2739,8 @@ boardPause:
   message: "不自动开始的时段"
 boardPausedUntil:
   message: "暂停至 {time}"
+boardStopped:
+  message: "连续两张失败，已停止"
 boardArchiveOnAccept:
   message: 卡片通过时归档其工作区
 boardGithubProject:
@@ -3355,6 +3359,8 @@ notifyTitleSessionError:
   message: 会话需要处理
 notifyTitleSessionFinished:
   message: 会话已完成
+notifyTitleSnoozeOver:
+  message: 稍后处理的时间到了
 notifySessionFinishedDetail:
   message: 当会话完成一轮回复时
 notifyTitleTerminalNeedsInput:
@@ -4423,6 +4429,10 @@ schedulesTargetNewSession:
   message: "每次新建会话"
 schedulesTargetExistingSession:
   message: "已有会话（心跳）"
+schedulesTargetBot:
+  message: "机器人"
+schedulesBotRequired:
+  message: "请选择机器人"
 schedulesSession:
   message: "会话"
 schedulesSessionRequired:
@@ -5814,7 +5824,7 @@ shellFolderCreated:
 shellClonedInto:
   message: "已克隆到 {path}"
 shellAboutKaji:
-  message: "关于 Kaji"
+  message: "关于 {name}"
 shellAddProject:
   message: "添加项目"
 shellAddSelected:
@@ -6028,7 +6038,7 @@ shellOnboardReviewDraft:
 shellOnboardDefaultAgent:
   message: "默认智能体"
 shellOnboardWelcome:
-  message: "欢迎使用 Kaji"
+  message: "欢迎使用 {name}"
 shellOpen:
   message: "打开"
 shellOpenInNewWindow:
@@ -6839,6 +6849,8 @@ labelsDelete:
   message: 删除标签
 schedulesNamePlaceholder:
   message: 每日安全审查
+schedulesPromptPayload:
+  message: "{body} 是请求正文，{field} 是其中一个字段"
 schedulesPromptPlaceholder:
   message: 运行测试并报告回归
 botsGroupMemoryPlaceholder:
@@ -7023,6 +7035,16 @@ settingsSessionComputerUse:
   message: "允许会话操作这台电脑"
 settingsSessionComputerUseDetail:
   message: "会话和机器人可以查看屏幕并操作鼠标和键盘；操作时屏幕顶部会显示圆点"
+settingsComputerUseAsks:
+  message: "会话使用应用前先询问"
+computerAppUse:
+  message: "在这台电脑上使用 {app}"
+computerAppAllowSession:
+  message: "在此会话中允许"
+computerAppAllowed:
+  message: "已在此会话中允许"
+computerAppAlwaysScope:
+  message: "此后任何会话在这台电脑上使用 {app} 前都不再询问。允许的应用列在设置中。"
 settingsRemoteDesktopScreen:
   message: "屏幕录制"
 settingsRemoteDesktopInput:

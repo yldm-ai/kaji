@@ -176,8 +176,21 @@ func (m *Manager) lookAtUsageLimitLocked(la *liveSession, delay time.Duration) {
 			return
 		}
 		la.mu.Unlock()
+		if gate := m.resumeGate.Load(); gate != nil && !(*gate)(sessionID, runID) {
+			la.mu.Lock()
+			if lim := la.snap.UsageLimit; lim.WaitingForReset() && lim.RunID == runID {
+				m.lookAtUsageLimitLocked(la, laterLook)
+			}
+			la.mu.Unlock()
+			return
+		}
 		_ = m.resumeAfterUsageLimit(sessionID, runID, false)
 	})
+}
+
+// SetResumeGate registers who decides whether a session may go on with its limited turn runID at the reset. One that may not is asked for again at the next look at the clock. "Resume now" does not ask.
+func (m *Manager) SetResumeGate(gate func(sessionID, runID string) bool) {
+	m.resumeGate.Store(&gate)
 }
 
 // untilUsageResume is how long lim's continuation still waits by the wall clock, which goes on while the machine sleeps.
