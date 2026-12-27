@@ -531,6 +531,25 @@ func (d *android) pressKey(key string, modifiers []string) error {
 	return d.shell("input", "keyevent", code)
 }
 
+// Press presses a button on the side of the device. An emulator can also be turned.
+func (d *android) Press(button string) error {
+	switch button {
+	case protocol.RemoteDeviceVolumeUp:
+		return d.shell("input", "keyevent", "KEYCODE_VOLUME_UP")
+	case protocol.RemoteDeviceVolumeDown:
+		return d.shell("input", "keyevent", "KEYCODE_VOLUME_DOWN")
+	case protocol.RemoteDeviceTurn:
+		if !strings.HasPrefix(d.serial, "emulator-") {
+			return errors.New("a real device cannot be turned from here")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), adbTimeout)
+		defer cancel()
+		_, err := d.command(ctx, "emu", "rotate")
+		return err
+	}
+	return fmt.Errorf("an Android device has no button %q", button)
+}
+
 func isKeyChar(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }

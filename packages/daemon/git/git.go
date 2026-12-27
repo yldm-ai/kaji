@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/sync/singleflight"
 )
@@ -94,14 +95,14 @@ func execGit(ctx context.Context, cwd string, env []string, args ...string) (str
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = gitGrace
-	stopWithChildren(cmd)
+	procgroup.StopSession(cmd)
 	err := cmd.Run()
 	// ErrWaitDelay is a git that succeeded, while a process its hook left in the background still holds the output.
 	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
 		return stdout.String(), nil
 	}
 	if ctx.Err() != nil {
-		killChildren(cmd)
+		procgroup.KillSession(cmd)
 		err = ctx.Err()
 	}
 	return stdout.String(), &gitCmdError{args: args, stdout: stdout.String(), stderr: stderr.String(), err: err}

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/usage"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -22,6 +23,19 @@ func (r *Registry) profile(id string) (*profileProvider, bool) {
 	}
 	pp, ok := p.(*profileProvider)
 	return pp, ok
+}
+
+// CodexUsage asks Codex what is left of the plan of the account the provider uses.
+func (r *Registry) CodexUsage(ctx context.Context, providerID string) (usage.Observation, error) {
+	pp, ok := r.profile(providerID)
+	if !ok || pp.routed || everyAPITool(pp.launch.Command) != "" {
+		return usage.Observation{}, fmt.Errorf("%q has no Codex account", providerID)
+	}
+	codex, ok := pp.base.(*CodexProvider)
+	if !ok {
+		return usage.Observation{}, fmt.Errorf("%q has no Codex account", providerID)
+	}
+	return codex.ReadUsage(ctx, pp.launch)
 }
 
 // Refresh re-discovers one provider's models, modes and controls and returns its updated snapshot.

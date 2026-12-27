@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gives a release that does not build the desktop app the desktop files of the latest release, and prints the desktop versions they are of.
+# Gives a release that does not build the desktop app the desktop files of the latest release, and prints the desktop versions they are of. It also takes the hint for Windows out of the install script, built or copied.
 #
 #   carry-desktop.sh TARGETS FOLDER
 #
@@ -11,6 +11,14 @@ targets=$1
 folder=$2
 all=macos_arm64,linux_x64,linux_arm64
 if [[ -n "$targets" && "$targets" != "$all" ]]; then echo "\"$targets\" are not the desktop targets of Kaji. Use $all or \"\"." >&2; exit 1; fi
+
+# NSGo's install script sends Windows to install.ps1, which no release has. A copy carried from an earlier release says so too.
+unname_windows() {
+  local file="$folder/install.sh"
+  [[ -f "$file" ]] || return 0
+  sed 's/; on Windows run: [^"]*"/"/' "$file" > "$file.new"
+  mv "$file.new" "$file"
+}
 
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 # check fails unless the folder holds what its signed list names. An app that finds the list but not the package could not update.
@@ -32,6 +40,7 @@ if [[ -n "$targets" ]]; then
     if ! grep -q "^  $target:" "$folder/nsgo-update.yaml"; then echo "::error::nsgo-update.yaml names no package for $target." >&2; exit 1; fi
   done
   check
+  unname_windows
   exit
 fi
 
@@ -77,6 +86,8 @@ done <<< "$assets"
 if [[ -n "$cache" ]]; then
   for kept in "$cache"/*; do [[ "$used" == *" ${kept##*/} "* ]] || rm -f "$kept"; done
 fi
+
+unname_windows
 
 # A missing file would break downloads and updates for everybody, so the release stops here.
 for pattern in "${patterns[@]:0:needed}"; do

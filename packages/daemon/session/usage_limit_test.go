@@ -70,6 +70,21 @@ func TestClassifyUsageLimit(t *testing.T) {
 	}
 }
 
+// The weekly limit of one model says nothing about a session on another one.
+func TestUsageLimitIgnoresTheWindowsOfOtherModels(t *testing.T) {
+	now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+	soon, later := now.Add(2*time.Hour), now.Add(90*time.Hour)
+	windows := []protocol.UsageMetric{
+		{ID: "five_hour", UsedPercent: 100, ResetAt: soon.Format(time.RFC3339)},
+		{ID: "weekly_opus", UsedPercent: 100, ResetAt: later.Format(time.RFC3339), Model: "opus"},
+	}
+	for model, want := range map[string]time.Time{"claude-sonnet-5": soon, "": soon, "claude-Opus-5-6": later} {
+		if got, limited := classifyUsageLimit(&providers.UsageLimitError{Message: "limit"}, windowsOfModel(windows, model), now); !limited || !got.Equal(want) {
+			t.Errorf("%q waits until %v, want %v", model, got, want)
+		}
+	}
+}
+
 // limitProvider fails its first turns on an account usage limit and records every prompt it receives.
 type limitProvider struct {
 	providers.Provider

@@ -52,6 +52,7 @@
 - The test of an MCP server also shows its tools with what each one does, folded under the server, and so does `kaji mcp test`.
 - Sessions that may control a Mac can press buttons, choose menu items and fill in fields by name instead of guessing from a picture, without moving your pointer; password apps, System Settings and Kaji itself stay off limits.
 - A goal that the agent reports as reached now ends also when its reason has a brace or a code fence in it, instead of starting another turn.
+- Usage also shows Claude's weekly limits for Opus and Sonnet, finds the limits of Codex and Claude Code when Kaji cannot read their sign-in, and stays up to date for Antigravity while you use it.
 - Importing a session of Codex or Claude Code lists only those you began there yourself, up to 100 each, by what you asked first, and opens one in the workspace of its folder instead of the one on screen.
 - A session tells you when a shared MCP server gives its agent no tools, because it lacks a secret, its sign-in ended or it did not start, and Settings shows it too; several servers can be added there by pasting their `mcpServers` JSON.
 - An agent that cannot reopen a conversation gets the chat history with each message instead of forgetting all that was said, and the chat tells you so.
@@ -212,6 +213,7 @@
 - In a short window the Review tab keeps its room for the diff: the comments fold to one line under it, which opens them.
 - The daemon's process number shows as a whole number, and a folder with several repositories no longer offers a Push that does nothing.
 - A change of thousands of files opens, scrolls and hides its tests at once, on the desktop and on the phone, without the long wait of before.
+- The keys for the next and the previous change stop at every change again in a review of more than 12 files, where they could pass over files that were off the screen.
 - An open file or diff keeps its place when you change the code size, and the demo workspace opens on a busy computer too.
 - Files open in a workspace are up to date when you return to it, and one with unsaved edits says that it changed on disk.
 - The panel under the commit graph is always about the commit you picked: it no longer shows the files of the one before, and offers to try again when a commit cannot be read.
@@ -308,10 +310,12 @@
 - A locked Mac that you control from Kaji now asks for its password in the language of the app, with the user name filled in.
 - When a locked Mac cannot be unlocked from Kaji because its Screen Sharing is off, the remote desktop says so and names the setting to turn on.
 - The remote desktop starts the iOS simulators and Android emulators of the other computer from a menu at the top right, shows them and shuts them down again; `kaji simulator` does the same in a terminal.
+- While the remote desktop shows a phone, tablet or simulator, a menu saves a screenshot, changes the volume and turns a simulator; `kaji simulator press` and `kaji simulator screenshot` do it in a terminal.
 
 ### Connected computers
 
 - Settings > Daemon writes all projects, conversations, settings and saved keys to one encrypted file and brings such a file in on another computer; before it replaces anything it says when and by which Kaji the file was made, and the import can be undone.
+- A daemon is one process again and updates itself in place, so running scripts now also go on with their output during an update; `kaji daemon update` and `kaji daemon rollback` replace the commands of `kaji cluster`.
 - Kaji no longer comes for Windows: new releases have the desktop app and the command line for macOS and Linux.
 - After one `kaji host credentials enable`, every computer that joins gets an EveryAPI token with a limit and deploy keys for its repositories by itself, and loses them when you remove it; `kaji host credentials` lists who has what.
 - Phones, browsers and other computers connect to Kaji over the network once they are paired or with its password, so pair a device again if it is refused; `kaji host add` now takes the sign-in from a pairing link.
@@ -324,7 +328,7 @@
 - Every daemon serves a web page at `/status` that shows the live state of itself and all computers it is connected to.
 - The `/status` page charts the last half hour of each computer, says with numbers why one gets no automatic tasks, and can be filtered, sorted and searched in light and dark, on a phone too.
 - A computer with a CPU or memory limit of 10% or less takes automatic tasks again after it once reached that limit.
-- Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
+- Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back its daemon.
 - A new window opens on the computer you are looking at also when that needs a token or SSH.
 - Adding an SSH host keeps the dialog open until the host is connected, says why it is not, and installs Kaji there when it is missing.
 - Automatic placement no longer takes idle computers for busy after a burst of work, and a task waits up to five minutes for a computer whose CPU is busy instead of failing after 30 seconds.
@@ -401,6 +405,7 @@
 ### Command line
 
 - On a Mac, `kaji ui screenshot` needs no Screen Recording permission any more, also over SSH and after updates, and the other `kaji ui` commands ask once for Kaji itself instead of for the command.
+- `kaji ui tree` and `kaji ui wait` also work while the screen of the Mac is locked, and the commands that cannot work then say so.
 - `kaji rollout` brings a merge to your computers minutes sooner: it builds only for the platforms your computers have, or those in `rollout.platforms`, runs the tests at the same time, skips them when a merge changes nothing they reach, and logs how long each took.
 - `kaji demo` always starts with its sample work; it sometimes showed none.
 - `kaji demo` no longer reads or shows the usage of the accounts signed in on your computer.
@@ -458,7 +463,6 @@
 - Kaji lets the display turn off again: the campus, the office, the city, the beach and the canvas of a swarm kept it on for as long as they were open, on a phone too.
 - An open Kaji uses less of the processor: the portrait beside a page comes to rest after two seconds, and scenes slow down after a minute with nobody at the computer, stand still after five, and take less work for each frame they draw.
 - The cleaning by itself also keeps a worktree in which a program still runs, one that another workspace uses, changes that Git was told not to show, and a branch whose commits are nowhere else.
-- Kaji is an app on Linux too, for x64 and arm64: as a `.deb` and an AppImage, which find their updates like the one on macOS.
 
 ## 0.1.1 - 2026-12-25
 

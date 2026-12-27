@@ -1,0 +1,180 @@
+package state
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// answerAfter gives the answer to the one request of kind that ask makes only after leave ran.
+func answerAfter(app *nsgotest.App, d *surfaceDaemon, kind string, ask, leave func()) {
+	release := d.hold(kind)
+	asked := d.times(kind)
+	ask()
+	app.WaitUntil(5*time.Second, func() bool { return d.times(kind) == asked+1 })
+	leave()
+	release()
+	settleAnswers(app)
+}
+
+// Variables written for a workspace the user has left do not show as the next one's.
+func TestAnswersAboutTheWorkspaceLeftAreNotTheNextOnes(t *testing.T) {
+	app, s, d := startSurfaceApp(t)
+	d.reply(protocol.MsgWorkspaceEnvSetReq, protocol.WorkspaceEnvResponse{Env: map[string]string{"TOKEN": "of a"}, DotEnvPath: "/a/.env"})
+	s.SelectWorkspace("a")
+	value := "of a"
+	answerAfter(app, d, protocol.MsgWorkspaceEnvSetReq, func() { s.SaveWorkspaceEnv(protocol.Workspace{ID: "a", Cwd: "/a"}, "TOKEN", &value, false) }, func() { s.SelectWorkspace("b") })
+	if env, path := s.WorkspaceEnv.GetUntracked(), s.WorkspaceEnvPath.GetUntracked(); len(env) != 0 || path != "" {
+		t.Errorf("b shows the variables %v of %q", env, path)
+	}
+}
+
+// A side chat that took a while to start does not open over the conversation the user went to meanwhile.
+func TestSlowSideChatStaysWithItsConversation(t *testing.T) {
+	app, s, d := startSurfaceApp(t)
+	d.reply(protocol.MsgSessionSideChatCreateReq, protocol.SideChatCreateResponse{Session: protocol.SessionSnapshot{ID: "side", WorkspaceID: "a", SideChatOf: "session-a"}})
+	s.SelectWorkspace("a")
+	app.Settle()
+	start := func() { s.StartSideChat("session-a", "", nil) }
+	answerAfter(app, d, protocol.MsgSessionSideChatCreateReq, start, func() { s.SelectWorkspace("b") })
+	if id, pane := s.SideChatID.GetUntracked(), s.SplitPane.GetUntracked(); id != "" || pane == PaneSideChat {
+		t.Fatalf("b shows side chat %q in pane %q", id, pane)
+	}
+	if s.sessionUntracked("side") == nil {
+		t.Fatal("the side chat is not listed under its conversation")
+	}
+	s.SelectWorkspace("a")
+	app.Settle()
+	answerAfter(app, d, protocol.MsgSessionSideChatCreateReq, start, func() {})
+	if id := s.SideChatID.GetUntracked(); id != "side" {
+		t.Fatalf("the conversation the user stayed in shows side chat %q", id)
+	}
+}
+
+// Sending an element picked in the browser adds its picture to what the composer already holds.
+func TestDesignPickKeepsTheComposersAttachments(t *testing.T) {
+	app, s, d := startSurfaceApp(t)
+	s.SelectWorkspace("a")
+	app.Settle()
+	s.PendingAttachments.Set([]protocol.SessionAttachment{{Type: "file", Name: "notes.md", Path: "notes.md"}})
+	app.Settle()
+	if !s.SendDesignPickToSession(BrowserElementPick{Selector: "#save", Tag: "button", ScreenshotData: "aGk="}, "make it larger") {
+		t.Fatal("nothing went out")
+	}
+	app.WaitUntil(5*time.Second, func() bool { return len(d.promptsTo("session-a")) == 1 })
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !slices.Equal(d.attached, []string{"notes.md", "design-mode.png"}) {
+		t.Fatalf("the message carries %q", d.attached)
+	}
+}
+
+// A card the daemon would not move goes back to its column.
+func TestCardGoesBackWhenTheDaemonDoesNotMoveIt(t *testing.T) {
+	app, s, d := startSurfaceApp(t)
+	s.Workspaces.Set([]protocol.Workspace{{ID: "a", Cwd: "/a", BoardStatus: protocol.BoardTodo}})
+	answerAfter(app, d, protocol.MsgWorkspaceBoardStatusReq, func() { s.SetWorkspaceBoardStatus("a", protocol.BoardDone) }, func() {
+		if got := s.workspaceByID("a").BoardStatus; got != protocol.BoardDone {
+			t.Errorf("the card shows in %q while it moves", got)
+		}
+	})
+	if got := s.workspaceByID("a").BoardStatus; got != protocol.BoardTodo {
+		t.Fatalf("the card stays in %q", got)
+	}
+}
+
+// A mode the session did not take does not stay in the composer, where the user would think it works that way.
+func TestComposerShowsTheModeTheSessionKept(t *testing.T) {
+	app, s, d := startSurfaceApp(t)
+	s.Sessions.Set([]protocol.SessionSnapshot{{ID: "session-a", WorkspaceID: "a", Provider: "claude", Model: "opus", Mode: "bypassPermissions"}})
+	s.SelectWorkspace("a")
+	app.Settle()
+	answerAfter(app, d, protocol.MsgUpdateSessionReq, func() { s.SelectComposerMode("plan") }, func() {})
+	if got := s.ComposerMode.GetUntracked(); got != "bypassPermissions" {
+		t.Fatalf("the composer shows mode %q", got)
+	}
+}
+
+// What was saved for a bot the user has left does not show on the next bot's page, whose editor would write it there.
+func TestBotPageShowsOnlyItsOwnBot(t *testing.T) {
+	app, s, d := startSurfaceApp(t)
+	b := s.Bots
+	d.reply(protocol.MsgBotMemoryGetReq, protocol.BotMemorySnapshot{BotID: "one", Soul: "I am one"})
+	d.reply(protocol.MsgBotAccessListReq, map[string]any{"rules": []protocol.BotAccessRule{{ID: "rule", BotID: "one"}}})
+	d.reply(protocol.MsgBotSoulSetReq, protocol.BotMemorySnapshot{BotID: "one", Soul: "I am one again"})
+	b.SelectBot("one")
+	app.WaitUntil(5*time.Second, func() bool { return b.Memory.GetUntracked() != nil && len(b.AccessRules.GetUntracked()) == 1 })
+
+	// The next bot's details do not load.
+	d.fail("not answered", protocol.MsgBotMemoryGetReq, protocol.MsgBotAccessListReq)
+	answerAfter(app, d, protocol.MsgBotSoulSetReq, func() { b.SaveSoul("one", "I am one again") }, func() { b.SelectBot("two") })
+	if snap := b.Memory.GetUntracked(); snap != nil {
+		t.Errorf("bot two shows the soul %q of %q", snap.Soul, snap.BotID)
+	}
+	if rules := b.AccessRules.GetUntracked(); len(rules) != 0 {
+		t.Errorf("bot two shows the rules %+v", rules)
+	}
+
+	// The editors may still hold the text of the bot before.
+	asked := d.times(protocol.MsgBotSoulSetReq)
+	b.SaveSoul("two", "I am one")
+	settleAnswers(app)
+	if d.times(protocol.MsgBotSoulSetReq) != asked {
+		t.Error("the soul of one was written over that of two")
+	}
+}
+
+func TestKeepOnlyMeLeavesTheNextBotsRules(t *testing.T) {
+	app, s, d := startSurfaceApp(t)
+	b := s.Bots
+	d.reply(protocol.MsgBotAccessOwnerOnlyReq, map[string]any{})
+	b.SelectBot("one")
+	settleAnswers(app)
+	d.reply(protocol.MsgBotAccessListReq, map[string]any{"rules": []protocol.BotAccessRule{{ID: "rule", BotID: "two"}}})
+	answerAfter(app, d, protocol.MsgBotAccessOwnerOnlyReq, func() { b.KeepOnlyMe("one") }, func() {
+		b.SelectBot("two")
+		app.WaitUntil(5*time.Second, func() bool { return len(b.AccessRules.GetUntracked()) == 1 })
+	})
+	if len(b.AccessRules.GetUntracked()) != 1 {
+		t.Fatal("bot two seems to have no rules")
+	}
+}
+
+func TestDeletedWorkItemLeavesTheGroupsList(t *testing.T) {
+	app, s, d := startSurfaceApp(t)
+	b := s.Bots
+	d.reply(protocol.MsgBotItemDeleteReq, map[string]any{})
+	b.SelectGroup("group")
+	settleAnswers(app)
+	b.GroupItems.Set([]protocol.BotItem{{ID: "gone", GroupID: "group"}, {ID: "kept", GroupID: "group"}})
+	b.DeleteItem("gone")
+	app.WaitUntil(5*time.Second, func() bool {
+		list := b.GroupItems.GetUntracked()
+		return len(list) == 1 && list[0].ID == "kept"
+	})
+}
+
+// The group page's editor may still hold the shared memory of the group before.
+func TestGroupMemoryIsNotSavedBeforeItIsLoaded(t *testing.T) {
+	app, s, d := startSurfaceApp(t)
+	b := s.Bots
+	d.reply(protocol.MsgBotGroupMemorySetReq, protocol.BotGroupMemorySnapshot{GroupID: "group", SharedMemory: "ours"})
+	d.fail("not answered", protocol.MsgBotGroupMemoryGetReq)
+	b.SelectGroup("group")
+	settleAnswers(app)
+	b.SaveGroupMemory("group", "of another group")
+	settleAnswers(app)
+	if n := d.times(protocol.MsgBotGroupMemorySetReq); n != 0 {
+		t.Fatalf("the shared memory was written over %d times", n)
+	}
+
+	b.GroupMemory.Set(&protocol.BotGroupMemorySnapshot{GroupID: "group"})
+	b.SaveGroupMemory("group", "ours")
+	app.WaitUntil(5*time.Second, func() bool {
+		snap := b.GroupMemory.GetUntracked()
+		return snap != nil && snap.SharedMemory == "ours"
+	})
+}

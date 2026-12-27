@@ -3,8 +3,6 @@
 package scripts
 
 import (
-	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,10 +53,7 @@ func eventually(t *testing.T, what string, ok func() bool) {
 
 func TestAdoptedScriptIsShownAndStopped(t *testing.T) {
 	old, next, cwd, started := adoptionPair(t, `"echo token hunter2; sleep 60"`)
-	src := func(context.Context) ([]Snapshot, error) { return old.Own(), nil }
-	if err := next.Adopt(src); err != nil {
-		t.Fatal(err)
-	}
+	next.Adopt(old.Handed())
 	if st := only(t, next, cwd); !st.Running || st.PID != started.PID || st.Port != started.Port {
 		t.Fatalf("adopted %+v, started %+v", st, started)
 	}
@@ -69,54 +64,56 @@ func TestAdoptedScriptIsShownAndStopped(t *testing.T) {
 	if want := "token " + protocol.RedactedMarker("TOKEN") + "\n"; err != nil || out.Output != want || out.Skipped != 0 {
 		t.Fatalf("output %+v, %v, want %q", out, err, want)
 	}
-	// It belongs to the daemon that started it, so a third one asks that one.
-	if own := next.Own(); len(own) != 0 {
-		t.Fatalf("own scripts %+v", own)
-	}
-	next.StopOwn()
-	if !only(t, next, cwd).Running {
-		t.Fatal("StopOwn stopped an adopted script")
-	}
 	if err := next.Stop("w", cwd, "dev"); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the script ends in both", func() bool { return !only(t, next, cwd).Running && !old.Own()[0].Status.Running })
+	eventually(t, "the script ends", func() bool { return !only(t, next, cwd).Running })
 }
 
 func TestRestartingAnAdoptedScriptKeepsItsPort(t *testing.T) {
 	old, next, cwd, started := adoptionPair(t, `"sleep 60"`)
-	if err := next.Adopt(func(context.Context) ([]Snapshot, error) { return old.Own(), nil }); err != nil {
-		t.Fatal(err)
-	}
+	next.Adopt(old.Handed())
 	again, err := next.Start("w", cwd, "dev")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again.PID == started.PID || again.Port != started.Port || old.Own()[0].Status.Running {
+	if again.PID == started.PID || again.Port != started.Port || !again.Running {
 		t.Fatalf("restarted %+v, was %+v", again, started)
-	}
-	if own := next.Own(); len(own) != 1 || !own[0].Status.Running {
-		t.Fatalf("own scripts %+v", own)
 	}
 }
 
-func TestAdoptedScriptEndsWithItsDaemon(t *testing.T) {
-	old, next, cwd, _ := adoptionPair(t, `"sleep 60"`)
-	list := old.Own()
-	calls := 0
-	err := next.Adopt(func(context.Context) ([]Snapshot, error) {
-		if calls++; calls == 1 {
-			return list, nil
-		}
-		return nil, errors.New("connection refused")
-	})
-	if err != nil {
+func TestNothingAScriptWritesIsLostWhileItIsHandedOver(t *testing.T) {
+	old, next, cwd, _ := adoptionPair(t, `"echo one; sleep 1; echo two; exit 3"`)
+	handed := old.Handed()
+	if len(handed) != 1 || !handed[0].Status.Running {
+		t.Fatalf("handed over %+v", handed)
+	}
+	// It writes and ends while no daemon reads.
+	eventually(t, "the script ends", func() bool { return !old.Handed()[0].Status.Running })
+	next.Adopt(old.Handed())
+	eventually(t, "the end is told", func() bool { return !only(t, next, cwd).Running })
+	st := only(t, next, cwd)
+	if st.ExitCode == nil || *st.ExitCode != 3 || !strings.Contains(st.OutputTail, "one\ntwo\n") {
+		t.Fatalf("after the end: %+v", st)
+	}
+}
+
+func TestAnEndedScriptIsNotHandedOver(t *testing.T) {
+	cwd := t.TempDir()
+	if err := os.WriteFile(filepath.Join(cwd, "kaji.yaml"), []byte("scripts:\n  - id: dev\n    command: exit 0\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the script counts as ended", func() bool {
-		st := only(t, next, cwd)
-		return !st.Running && strings.Contains(st.OutputTail, "lost the daemon")
-	})
+	m := NewManager(nil)
+	t.Cleanup(m.Close)
+	if _, err := m.Start("w", cwd, "dev"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the script ends", func() bool { return !only(t, m, cwd).Running })
+	eventually(t, "the end is reported", func() bool { return closed(m.running["w:dev"].ended) })
+	m.HandOver()
+	if handed := m.Handed(); len(handed) != 0 {
+		t.Fatalf("handed over %+v", handed)
+	}
 }
 
 func TestScriptsOfADirectoryWithoutWorkspaceAreAdopted(t *testing.T) {
@@ -140,9 +137,7 @@ func TestScriptsOfADirectoryWithoutWorkspaceAreAdopted(t *testing.T) {
 		return ""
 	})
 	old.HandOver()
-	if err := next.Adopt(func(context.Context) ([]Snapshot, error) { return old.Own(), nil }); err != nil {
-		t.Fatal(err)
-	}
+	next.Adopt(old.Handed())
 	running := func(m *Manager, workspaceID, dir string) bool {
 		list, err := m.ListStatuses(workspaceID, dir)
 		if err != nil || len(list) != 1 {
