@@ -19,6 +19,9 @@ import (
 // telegramLimit is the longest message Telegram takes.
 const telegramLimit = 4096
 
+// telegramRich is how much of an answer goes into one message with formatting. Telegram takes 32768 characters, but also only 500 paragraphs, list items and rows of tables.
+const telegramRich = 16000
+
 // telegramPhoto is the largest picture Telegram takes as a photo.
 const telegramPhoto = 10 << 20
 
@@ -241,16 +244,45 @@ func (t *telegram) Send(ctx context.Context, to Address, text string) error {
 		return err
 	}
 	chat, thread, message := telegramAddress(to)
-	for i, part := range split(text, telegramLimit) {
-		params := &bot.SendMessageParams{ChatID: chat, MessageThreadID: thread, Text: part, LinkPreviewOptions: &models.LinkPreviewOptions{IsDisabled: bot.True()}}
-		// In a group others may have written meanwhile.
-		if i == 0 && chat < 0 && message != 0 {
-			params.ReplyParameters = &models.ReplyParameters{MessageID: message, AllowSendingWithoutReply: true}
+	var reply *models.ReplyParameters
+	// In a group others may have written meanwhile.
+	if chat < 0 && message != 0 {
+		reply = &models.ReplyParameters{MessageID: message, AllowSendingWithoutReply: true}
+	}
+	plain := func(text string) error {
+		for _, part := range split(text, telegramLimit) {
+			params := &bot.SendMessageParams{ChatID: chat, MessageThreadID: thread, Text: part, ReplyParameters: reply, LinkPreviewOptions: &models.LinkPreviewOptions{IsDisabled: bot.True()}}
+			if err := withRetry(ctx, func() error {
+				_, err := b.SendMessage(ctx, params)
+				return err
+			}, telegramAgain); err != nil {
+				return err
+			}
+			reply = nil
 		}
-		if err := withRetry(ctx, func() error {
-			_, err := b.SendMessage(ctx, params)
-			return err
-		}, telegramAgain); err != nil {
+		return nil
+	}
+	if telegramBlocks(text) == nil {
+		return plain(text)
+	}
+	for _, part := range splitMarkdown(text, telegramRich) {
+		blocks := telegramBlocks(part)
+		if blocks != nil {
+			params := &bot.SendRichMessageParams{ChatID: chat, MessageThreadID: thread, RichMessage: models.InputRichMessage{Blocks: blocks}, ReplyParameters: reply}
+			err := withRetry(ctx, func() error {
+				_, err := b.SendRichMessage(ctx, params)
+				return err
+			}, telegramAgain)
+			if err == nil {
+				reply = nil
+				continue
+			}
+			// Telegram refuses what is too long, too deep or too wide for it.
+			if !errors.Is(err, bot.ErrorBadRequest) {
+				return err
+			}
+		}
+		if err := plain(part); err != nil {
 			return err
 		}
 	}
