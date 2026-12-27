@@ -570,6 +570,8 @@ type AppState struct {
 	Speech *SpeechState
 	// Call is the voice call with a session.
 	Call *CallState
+	// Talk is the message said while the phone's microphone is held.
+	Talk *HoldTalk
 
 	// Workspace shell UI (sidebar grouping, tab layouts, shortcuts, onboarding, changelog, window state)
 	Shell *ShellUIState
@@ -1078,6 +1080,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.initCloudflare(cx)
 	s.initLocalVoice(cx)
 	s.Call = newCallState(cx, s)
+	s.Talk = newHoldTalk(cx, s)
 	if opts.Tailnet == nil {
 		s.Live = newLiveState(cx, s)
 	}

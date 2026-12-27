@@ -9620,6 +9620,11 @@ phThreadCamera:
 phThreadVideo:
   message: "Video"
   description: "Adds a video from the photo library to a message."
+phThreadVoice:
+  message: "Voice conversation"
+phThreadTalkEdit:
+  message: "Edit"
+  description: "A button while the microphone is held: the words go into the message box to be edited."
 phThreadFile:
   message: "File"
 phThreadProjectFile:

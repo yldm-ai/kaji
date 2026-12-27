@@ -9421,6 +9421,10 @@ phThreadCamera:
   message: "拍照"
 phThreadVideo:
   message: "视频"
+phThreadVoice:
+  message: "语音对话"
+phThreadTalkEdit:
+  message: "编辑"
 phThreadFile:
   message: "文件"
 phThreadProjectFile:

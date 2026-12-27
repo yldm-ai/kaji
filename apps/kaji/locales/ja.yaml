@@ -9421,6 +9421,10 @@ phThreadCamera:
   message: "カメラ"
 phThreadVideo:
   message: "動画"
+phThreadVoice:
+  message: "音声会話"
+phThreadTalkEdit:
+  message: "編集"
 phThreadFile:
   message: "ファイル"
 phThreadProjectFile:

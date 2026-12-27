@@ -63,11 +63,14 @@ type phoneComposer struct {
 	whole phone.WholeDraft
 	// Each is a sheet: what to add, how to send, and what else to do with the draft.
 	adding, choosing, more, later *core.Signal[bool]
+	// zone is what letting go of the microphone does, and the refs are the buttons a finger can slide to.
+	zone                 *core.Signal[talkZone]
+	talkDrop, talkToEdit *core.Ref
 }
 
 func newPhoneComposer(cx *core.Scope, t *phoneThread) *phoneComposer {
 	sheet := func() *core.Signal[bool] { return core.NewSignal(cx, false) }
-	return &phoneComposer{t: t, editor: &core.Ref{}, text: core.NewSignal(cx, composerLine), tools: core.NewSignal(cx, core.Points(0)), width: core.NewSignal(cx, cx.Env().Window().Width), focused: sheet(), steer: sheet(), adding: sheet(), choosing: sheet(), more: sheet(), later: sheet()}
+	return &phoneComposer{t: t, editor: &core.Ref{}, text: core.NewSignal(cx, composerLine), tools: core.NewSignal(cx, core.Points(0)), width: core.NewSignal(cx, cx.Env().Window().Width), focused: sheet(), steer: sheet(), adding: sheet(), choosing: sheet(), more: sheet(), later: sheet(), zone: core.NewSignal(cx, talkSend), talkDrop: &core.Ref{}, talkToEdit: &core.Ref{}}
 }
 
 func (c *phoneComposer) blur() {
@@ -199,6 +202,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 			return st
 		}, Children: []core.Node{
 			c.promptRecall(cx, app, c.t.Timeline.GetUntracked),
+			core.Show{When: func() bool { return app.Talk.Phase.Get() != "" }, Then: c.talkCard},
 			core.Show{When: c.focused.Get, Then: func(cx *core.Scope) core.Node {
 				return shortcuts.ComposerBindings(app, func(id string) { workspace.RunComposerAction(app, id) })
 			}},
@@ -378,10 +382,10 @@ func (c *phoneComposer) field(cx *core.Scope, open func() bool) core.Node {
 	}
 }
 
-// mic dictates on a press and opens the spoken conversation when held.
+// mic dictates on a press. Held, it takes a message that goes as it is let go.
 func (c *phoneComposer) mic(cx *core.Scope) core.Node {
 	app, colors := c.t.App, c.t.colors
-	return base.Button{TestID: "composer-mic", LabelFunc: func() string {
+	return c.held(cx, base.Button{TestID: "composer-mic", LabelFunc: func() string {
 		switch {
 		case app.Speech.Phase.Get() == state.VoicePhasePreparing:
 			return locales.ActionCancel(cx)
@@ -389,19 +393,22 @@ func (c *phoneComposer) mic(cx *core.Scope) core.Node {
 			return locales.ComposerVoiceStop(cx)
 		}
 		return locales.ComposerVoice(cx)
-	}, OnPress: func(core.PressEvent) { app.ToggleVoiceDictation(cx) }, OnLongPress: func(core.PressEvent) { app.VoiceOverlayOpen.Set(true) },
+	}, OnPress: func(core.PressEvent) { app.ToggleVoiceDictation(cx) }, OnLongPress: func(core.PressEvent) { c.talk(cx) },
 		Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: phone.Pressed(cx),
 		Children: []core.Node{theme.IconOf(func() *core.SVG {
-			if app.VoiceRecording.Get() {
+			if app.VoiceRecording.Get() && app.Talk.Phase.Get() == "" {
 				return lucide.MicOff()
 			}
 			return lucide.Mic()
 		}, 22, func() core.Color {
-			if app.VoiceRecording.Get() {
+			switch {
+			case app.Talk.Phase.Get() != "":
+				return colors.AccentFill()
+			case app.VoiceRecording.Get():
 				return colors.Danger()
 			}
 			return colors.Muted()
-		})}}
+		})}})
 }
 
 // stop ends the turn. At rest it is a disc beside the field.
@@ -729,6 +736,7 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 			rows = append(rows, phone.ActionRow{TestID: "btn-attach-file", Icon: lucide.Paperclip, Text: words(locales.PhThreadFile), OnPress: leave(c.adding, func() {
 				cx.PickFiles(core.PickFilesOptions{Multiple: true, Title: locales.ComposerAttach(cx)}, attachFiles)
 			})},
+				phone.ActionRow{TestID: "composer-voice", Icon: lucide.AudioLines, Text: words(locales.PhThreadVoice), OnPress: leave(c.adding, func() { app.VoiceOverlayOpen.Set(true) })},
 				phone.ActionRow{TestID: "composer-add-mention", Icon: lucide.AtSign, Text: words(locales.PhThreadProjectFile), OnPress: insert("@")},
 			)
 			// A command only counts at the start of a message.

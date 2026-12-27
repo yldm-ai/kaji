@@ -346,6 +346,9 @@ var Parameters = map[string][]string{
 	"ContextCompactions":                {"count"},
 	"AutoCompactDefaultAt":              {"percent"},
 	"AutoCompactAt":                     {"percent"},
+	"ExplorerShareSelected":             {"count"},
+	"ExplorerShareDownloading":          {"count"},
+	"ExplorerShareFailed":               {"name", "error_"},
 	"ExplorerSaveDownloading":           {"name"},
 	"ExplorerSaveFailed":                {"name", "error_"},
 	"ExplorerSaveTooLarge":              {"name", "size", "limit"},
@@ -817,6 +820,7 @@ var Parameters = map[string][]string{
 	"PhThreadSearched":                  {"count"},
 	"PhThreadUsed":                      {"count"},
 	"PhThreadAllowed":                   {"count"},
+	"PhThreadNew":                       {"count"},
 	"PhThreadSteps":                     {"count"},
 	"PhThreadEarlier":                   {"count"},
 	"PhThreadAllFiles":                  {"count"},
@@ -1094,6 +1098,9 @@ type Translation struct {
 	ContextCompactions                func(count int) string
 	AutoCompactDefaultAt              func(percent string) string
 	AutoCompactAt                     func(percent string) string
+	ExplorerShareSelected             func(count int) string
+	ExplorerShareDownloading          func(count int) string
+	ExplorerShareFailed               func(name string, error_ string) string
 	ExplorerSaveDownloading           func(name string) string
 	ExplorerSaveFailed                func(name string, error_ string) string
 	ExplorerSaveTooLarge              func(name string, size string, limit string) string
@@ -1565,6 +1572,7 @@ type Translation struct {
 	PhThreadSearched                  func(count int) string
 	PhThreadUsed                      func(count int) string
 	PhThreadAllowed                   func(count int) string
+	PhThreadNew                       func(count int) string
 	PhThreadSteps                     func(count int) string
 	PhThreadEarlier                   func(count int) string
 	PhThreadAllFiles                  func(count int) string
@@ -2467,6 +2475,7 @@ const (
 	textExplorerRevealFinder
 	textExplorerSaveToComputer
 	textExplorerSaveToDevice
+	textExplorerShare
 	textChatDropFilesTitle
 	textChatDropFilesHint
 	textStudioAppOffer
@@ -5718,6 +5727,9 @@ const (
 	textPhThreadRewindAsk
 	textPhThreadPhoto
 	textPhThreadCamera
+	textPhThreadVideo
+	textPhThreadVoice
+	textPhThreadTalkEdit
 	textPhThreadFile
 	textPhThreadProjectFile
 	textPhThreadCommand
@@ -6742,6 +6754,7 @@ var keyOfText = [numTexts]string{
 	"explorerRevealFinder",
 	"explorerSaveToComputer",
 	"explorerSaveToDevice",
+	"explorerShare",
 	"chatDropFilesTitle",
 	"chatDropFilesHint",
 	"studioAppOffer",
@@ -9993,6 +10006,9 @@ var keyOfText = [numTexts]string{
 	"phThreadRewindAsk",
 	"phThreadPhoto",
 	"phThreadCamera",
+	"phThreadVideo",
+	"phThreadVoice",
+	"phThreadTalkEdit",
 	"phThreadFile",
 	"phThreadProjectFile",
 	"phThreadCommand",
@@ -11015,6 +11031,7 @@ Rename…
 Reveal in file manager
 Save to this computer…
 Save to this device…
+Share…
 Drop files to attach
 Images and source files will be uploaded to the active session
 The 3D world is an app of its own now, Kaji Studio.
@@ -14266,6 +14283,9 @@ Go back to here
 Go back to this message?
 Photo
 Camera
+Video
+Voice conversation
+Edit
 File
 Project file
 Command
@@ -15288,6 +15308,7 @@ HTML をコピー
 ファイルマネージャーで表示
 このコンピュータに保存…
 このデバイスに保存…
+共有…
 ファイルをドロップして添付
 画像やソースファイルがアクティブなセッションに添付されます
 3D の世界は、独立したアプリ Kaji Studio になりました。
@@ -18539,6 +18560,9 @@ https:// または http:// で始まるアドレスを入力してください
 このメッセージまで戻しますか？
 写真
 カメラ
+動画
+音声会話
+編集
 ファイル
 プロジェクトのファイル
 コマンド
@@ -19561,6 +19585,7 @@ Kaji 没有麦克风或语音识别的权限。
 在访达 / 文件管理器中显示
 存到这台电脑…
 存到此设备…
+分享…
 松开即可附加文件
 图片与源码文件将自动上传并附加到当前会话
 3D 世界现在是一个独立的应用：Kaji Studio。
@@ -22812,6 +22837,9 @@ Kaji 运行时，会话需要你就会在此设备上通知。
 回到这条消息？
 照片
 拍照
+视频
+语音对话
+编辑
 文件
 项目文件
 命令
@@ -23279,6 +23307,9 @@ func init() {
 		i18n.MessageSpec{Key: "contextCompactions", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "autoCompactDefaultAt", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "autoCompactAt", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "explorerShareSelected", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "explorerShareDownloading", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "explorerShareFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerSaveDownloading", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerSaveFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerSaveTooLarge", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "size", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
@@ -23750,6 +23781,7 @@ func init() {
 		i18n.MessageSpec{Key: "phThreadSearched", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadUsed", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadAllowed", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "phThreadNew", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadSteps", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadEarlier", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadAllFiles", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -24395,6 +24427,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.AutoCompactAt != nil {
 		s.AutoCompactAt = t.AutoCompactAt
+	}
+	if t.ExplorerShareSelected != nil {
+		s.ExplorerShareSelected = t.ExplorerShareSelected
+	}
+	if t.ExplorerShareDownloading != nil {
+		s.ExplorerShareDownloading = t.ExplorerShareDownloading
+	}
+	if t.ExplorerShareFailed != nil {
+		s.ExplorerShareFailed = t.ExplorerShareFailed
 	}
 	if t.ExplorerSaveDownloading != nil {
 		s.ExplorerSaveDownloading = t.ExplorerSaveDownloading
@@ -25808,6 +25849,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhThreadAllowed != nil {
 		s.PhThreadAllowed = t.PhThreadAllowed
+	}
+	if t.PhThreadNew != nil {
+		s.PhThreadNew = t.PhThreadNew
 	}
 	if t.PhThreadSteps != nil {
 		s.PhThreadSteps = t.PhThreadSteps
@@ -40710,6 +40754,202 @@ func ExplorerSaveToDevice(cx *core.Scope) string { return textFor(cx, textExplor
 
 // ExplorerSaveToDevice is the package's ExplorerSaveToDevice in the language of msgs.
 func (msgs Messages) ExplorerSaveToDevice() string { return msgs.text(textExplorerSaveToDevice) }
+
+// ExplorerShare says "Share…"
+// in the language the app shows under cx.
+func ExplorerShare(cx *core.Scope) string { return textFor(cx, textExplorerShare) }
+
+// ExplorerShare is the package's ExplorerShare in the language of msgs.
+func (msgs Messages) ExplorerShare() string { return msgs.text(textExplorerShare) }
+
+// ExplorerShareSelected says "{count, plural, one {Share # file} other {Share # files}}"
+// in the language the app shows under cx.
+func ExplorerShareSelected(cx *core.Scope, count int) string {
+	return For(cx).ExplorerShareSelected(count)
+}
+
+// ExplorerShareSelected is the package's ExplorerShareSelected in the language of msgs.
+func (msgs Messages) ExplorerShareSelected(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerShareSelected(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "explorerShareSelected", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ExplorerShareSelected; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "explorerShareSelected", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ExplorerShareSelected; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Share ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" file")
+			default:
+				b.WriteString("Share ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" files")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件を共有")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("分享 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个文件")
+			}
+			return b.String()
+		}
+	}
+}
+
+// ExplorerShareDownloading says "{count, plural, one {Fetching # file…} other {Fetching # files…}}"
+// in the language the app shows under cx.
+func ExplorerShareDownloading(cx *core.Scope, count int) string {
+	return For(cx).ExplorerShareDownloading(count)
+}
+
+// ExplorerShareDownloading is the package's ExplorerShareDownloading in the language of msgs.
+func (msgs Messages) ExplorerShareDownloading(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerShareDownloading(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "explorerShareDownloading", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ExplorerShareDownloading; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "explorerShareDownloading", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ExplorerShareDownloading; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Fetching ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" file…")
+			default:
+				b.WriteString("Fetching ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" files…")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件のファイルを取得中…")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("正在获取 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个文件…")
+			}
+			return b.String()
+		}
+	}
+}
+
+// ExplorerShareFailed says "Could not share {name}: {error}"
+// in the language the app shows under cx.
+func ExplorerShareFailed(cx *core.Scope, name string, error_ string) string {
+	return For(cx).ExplorerShareFailed(name, error_)
+}
+
+// ExplorerShareFailed is the package's ExplorerShareFailed in the language of msgs.
+func (msgs Messages) ExplorerShareFailed(name string, error_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerShareFailed(name, error_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "explorerShareFailed", name, error_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ExplorerShareFailed; f != nil {
+					return f(name, error_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "explorerShareFailed", name, error_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ExplorerShareFailed; f != nil {
+					return f(name, error_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Could not share " + msgs.arg(name) + ": " + msgs.arg(error_)
+		case "ja":
+			return name + " を共有できませんでした: " + error_
+		case "zh-Hans":
+			return "无法分享 " + name + "：" + error_
+		}
+	}
+}
 
 // ExplorerSaveDownloading says "Downloading {name}…"
 // in the language the app shows under cx.
@@ -89396,6 +89636,62 @@ func (msgs Messages) PhThreadAllowed(count int) string {
 	}
 }
 
+// PhThreadNew says "{count, plural, one {# new} other {# new}}"
+// in the language the app shows under cx.
+//
+// A button in a conversation: how many messages arrived out of sight.
+func PhThreadNew(cx *core.Scope, count int) string { return For(cx).PhThreadNew(count) }
+
+// PhThreadNew is the package's PhThreadNew in the language of msgs.
+func (msgs Messages) PhThreadNew(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhThreadNew(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phThreadNew", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhThreadNew; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phThreadNew", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhThreadNew; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" new")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" new")
+			}
+			return b.String()
+		case "ja":
+			return "新着" + i18n.FormatNumber("ja", float64(count)) + "件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 条新消息"
+		}
+	}
+}
+
 // PhThreadSteps says "{count, plural, one {# step} other {# steps}}"
 // in the language the app shows under cx.
 func PhThreadSteps(cx *core.Scope, count int) string { return For(cx).PhThreadSteps(count) }
@@ -89810,6 +90106,31 @@ func PhThreadCamera(cx *core.Scope) string { return textFor(cx, textPhThreadCame
 
 // PhThreadCamera is the package's PhThreadCamera in the language of msgs.
 func (msgs Messages) PhThreadCamera() string { return msgs.text(textPhThreadCamera) }
+
+// PhThreadVideo says "Video"
+// in the language the app shows under cx.
+//
+// Adds a video from the photo library to a message.
+func PhThreadVideo(cx *core.Scope) string { return textFor(cx, textPhThreadVideo) }
+
+// PhThreadVideo is the package's PhThreadVideo in the language of msgs.
+func (msgs Messages) PhThreadVideo() string { return msgs.text(textPhThreadVideo) }
+
+// PhThreadVoice says "Voice conversation"
+// in the language the app shows under cx.
+func PhThreadVoice(cx *core.Scope) string { return textFor(cx, textPhThreadVoice) }
+
+// PhThreadVoice is the package's PhThreadVoice in the language of msgs.
+func (msgs Messages) PhThreadVoice() string { return msgs.text(textPhThreadVoice) }
+
+// PhThreadTalkEdit says "Edit"
+// in the language the app shows under cx.
+//
+// A button while the microphone is held: the words go into the message box to be edited.
+func PhThreadTalkEdit(cx *core.Scope) string { return textFor(cx, textPhThreadTalkEdit) }
+
+// PhThreadTalkEdit is the package's PhThreadTalkEdit in the language of msgs.
+func (msgs Messages) PhThreadTalkEdit() string { return msgs.text(textPhThreadTalkEdit) }
 
 // PhThreadFile says "File"
 // in the language the app shows under cx.
