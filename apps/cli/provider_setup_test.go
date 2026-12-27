@@ -190,7 +190,7 @@ func TestCLIAddsAnotherModelService(t *testing.T) {
 	}
 	runCLICapture(t, d.Addr(), "provider", "set-model", "kaji-at-home", "local", "--pictures", "no")
 	runCLICapture(t, d.Addr(), "provider", "set-model", "kaji-at-home", "hidden", "--pictures", "yes", "--describe-pictures")
-	if out := runCLICapture(t, d.Addr(), "provider", "models", "kaji-at-home"); !strings.Contains(out, "PICTURES") || !strings.Contains(out, "yes") || !strings.Contains(out, "no") {
+	if out := models(); !strings.Contains(out, "PICTURES") || !strings.Contains(out, "yes") || !strings.Contains(out, "no") {
 		t.Errorf("which models see pictures is not among %q", out)
 	}
 	if err := runCLIError(d.Addr(), "provider", "set-model", "kaji-at-home", "local", "--pictures", "maybe"); err == nil {
