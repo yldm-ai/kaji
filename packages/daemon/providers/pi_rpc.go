@@ -155,10 +155,17 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		}
 		args = append(args, "--session", req.Resume.ProviderSessionID)
 	}
+	routed := piThroughEveryAPI(req.Launch)
+	if routed {
+		if root := p.sessionRoot(); root != "" {
+			args = append(args, "--session-dir", root)
+		}
+		req.Model = strings.TrimPrefix(req.Model, piEveryAPIProvider+"/")
+	}
 	if req.SystemPrompt != "" {
 		args = append(args, "--append-system-prompt", req.SystemPrompt)
 	}
-	if req.Model != "" && req.Model != "default" {
+	if req.Model != "" && req.Model != "default" && !routed {
 		args = append(args, "--model", req.Model)
 	}
 
@@ -182,6 +189,12 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	var stderrBuf lockedBuffer
 	cmd.Stderr = &stderrBuf
 	applyLaunch(cmd, req)
+	if routed && req.Model != "" && req.Model != "default" {
+		if cmd.Env == nil {
+			cmd.Env = os.Environ()
+		}
+		cmd.Env = append(cmd.Env, piEveryAPIModelEnv+"="+req.Model)
+	}
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, fmt.Errorf("start %s: %w", p.spec.ID, err)
 	}
@@ -522,7 +535,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	}
 
 	// 2. Apply explicit model / thinking level if requested.
-	if req.Model != "" && req.Model != "default" && strings.Contains(req.Model, "/") {
+	if !routed && req.Model != "" && req.Model != "default" && strings.Contains(req.Model, "/") {
 		parts := strings.SplitN(req.Model, "/", 2)
 		_, _ = call("set_model", map[string]any{
 			"provider": parts[0],
@@ -693,17 +706,25 @@ func buildPiPromptAndImages(cwd, prompt string, attachments []protocol.SessionAt
 	return text, images
 }
 
-func (p *PiRPCProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
+// sessionRoot is the folder in which Pi or OMP keeps its sessions, "" when there is no home folder to look in.
+func (p *PiRPCProvider) sessionRoot() string {
+	if p.sessionDir != "" {
+		return expandHome(p.sessionDir)
+	}
+	if envDir := os.Getenv("PI_CODING_AGENT_SESSION_DIR"); envDir != "" && p.spec.ID == "pi" {
+		return envDir
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, p.spec.SessionDirName, "agent", "sessions")
+}
+
+func (p *PiRPCProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
+	root := p.sessionRoot()
+	if root == "" {
 		return nil, nil
-	}
-	root := filepath.Join(home, p.spec.SessionDirName, "agent", "sessions")
-	if envDir := os.Getenv("PI_CODING_AGENT_SESSION_DIR"); envDir != "" && p.spec.ID == "pi" {
-		root = envDir
-	}
-	if p.sessionDir != "" {
-		root = expandHome(p.sessionDir)
 	}
 	var out []protocol.ProviderSessionSummary
 	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, werr error) error {
