@@ -18,7 +18,7 @@ import (
 
 // ComposerPowerTools covers the composer power tools: the prompt stash and its restore confirmation, starting a session in the background, quoting a selected response, lists that go on, referencing another session, the send options menu and large pastes.
 func ComposerPowerTools(t *testing.T) {
-	app, _ := fixture.StartTestApp(t, 1280, 820)
+	app, d := fixture.StartTestApp(t, 1280, 820)
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
@@ -122,6 +122,24 @@ func ComposerPowerTools(t *testing.T) {
 	app.WaitFor("id:quote-selection", 3*time.Second)
 	app.Press("id:quote-selection")
 	app.WaitFor("id:composer-context-attachment-response_quote", 3*time.Second)
+
+	// A saved prompt that is about a selection takes the selected words to the composer.
+	app.Clear("id:session-composer")
+	if _, err := fixture.DialTestDaemon(t, d).UpsertPrompt(context.Background(), protocol.SavedPrompt{Name: "plain-words", Title: "In plain words", Body: "Say this in plain words:\n\n{{selection}}"}); err != nil {
+		t.Fatal(err)
+	}
+	app.SelectTextRange("id:assistant-message >> nth=0", "text:/Analysis for/", 0, "text:/Analysis for/", 12)
+	app.WaitFor("id:selection-prompts", 3*time.Second)
+	app.Press("id:selection-prompts")
+	app.WaitFor("id:selection-prompt-plain-words", 5*time.Second)
+	app.Settle()
+	app.Screenshot("composer-power/07-selection-prompts")
+	app.Press("id:selection-prompt-plain-words")
+	app.WaitUntil(5*time.Second, func() bool { return composerText() != "" })
+	// The selection is Markdown, so the words may carry their marks.
+	if got := composerText(); !strings.HasPrefix(got, "Say this in plain words:\n\n") || !strings.Contains(got, "Analysis for") {
+		t.Fatalf("composer = %q", got)
+	}
 
 	// 7. A new line continues a list, and one in an empty item ends it.
 	app.Clear("id:session-composer")

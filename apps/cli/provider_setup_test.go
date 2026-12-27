@@ -95,6 +95,8 @@ func TestCLIProviderConfigureAndVerify(t *testing.T) {
 	f.fails("does not offer that model", "provider", "verify", "kaji/nosuch")
 
 	f.fails("unknown --api", "provider", "configure", "kaji", "--api", "nosuch")
+	f.fails("unknown --service", "provider", "configure", "kaji", "--service", "nosuch")
+	f.fails("--service or --url", "provider", "configure", "kaji", "--service", "ollama", "--url", url)
 	f.fails("--url must start", "provider", "configure", "kaji", "--url", "ftp://x")
 	f.fails("NSGo Bot", "provider", "configure", "kaji", "--address", "bot.example.com")
 	f.fails("no service to configure", "provider", "configure", "claude", "--url", url)
@@ -114,6 +116,12 @@ func TestCLIProviderConfigureAndVerify(t *testing.T) {
 	f.ok(&out, "provider", "configure", "kaji", "--url", stranger.URL+"/v1")
 	if len(leaked) != 0 || out.Models != 1 {
 		t.Fatalf("the new service got the old key %d times; configure = %+v", len(leaked), out)
+	}
+
+	// A service by its name brings its address and API. Whether LM Studio runs on this computer does not matter.
+	_, _ = runCLI(t, "--host", f.d.Addr(), "provider", "configure", "kaji", "--service", "lmstudio")
+	if named, _ := protocol.ModelServiceByID("lmstudio"); options()[protocol.KajiAgentOptionBaseURL] != named.BaseURL || options()[protocol.KajiAgentOptionAPI] != named.API {
+		t.Fatalf("--service lmstudio stored %v", options())
 	}
 
 	f.ok(&out, "provider", "configure", "kaji", "--remove-key", "--url", "")

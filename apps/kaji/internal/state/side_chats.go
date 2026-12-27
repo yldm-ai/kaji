@@ -174,7 +174,7 @@ func (s *AppState) CloseSideChat() {
 	id := s.SideChatID.GetUntracked()
 	s.releaseSideChatPane(id)
 	if side := s.sessionUntracked(id); side != nil && side.SideChatOf != "" && s.sideChatUnused(*side) {
-		s.deleteSideChat(id)
+		s.DeleteSession(id)
 	}
 }
 
@@ -205,9 +205,11 @@ func (s *AppState) sideChatUnused(a protocol.SessionSnapshot) bool {
 	return true
 }
 
-func (s *AppState) deleteSideChat(id string) {
-	cl := s.Client()
+// DeleteSession removes a session of the active host for good, with its side chats, messages, checkpoints and pictures. What it changed in files stays.
+func (s *AppState) DeleteSession(id string) {
+	cl, host := s.Client(), s.ActiveHostID.GetUntracked()
 	if cl == nil {
+		s.NotifyError(locales.DaemonNotConnected(s.Scope))
 		return
 	}
 	go func() {
@@ -217,6 +219,9 @@ func (s *AppState) deleteSideChat(id string) {
 		s.Scope.Post(func() {
 			if err != nil {
 				s.NotifyError(err.Error())
+				return
+			}
+			if s.ActiveHostID.GetUntracked() != host {
 				return
 			}
 			s.removeSession(id)

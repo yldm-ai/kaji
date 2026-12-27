@@ -200,6 +200,28 @@ func (t *phoneThread) selectSheet(cx *core.Scope) core.Node {
 					app.AskAboutInSideChat(text)
 				}}
 			}},
+			core.Show{When: func() bool {
+				return app.Translations.Available() && t.selecting.row.Get().Item.Type == protocol.TimelineAssistantMessage
+			}, Then: func(cx *core.Scope) core.Node {
+				return phone.Button{TestID: "selection-translate", Icon: lucide.Languages, Text: func() string { return locales.TranslateReply(cx) }, Disabled: func() bool { return selected() == "" || !phone.Online(app) }, OnPress: func() {
+					text := core.Untracked(cx, selected)
+					t.selecting.close()
+					app.Translations.TranslatePassage(core.Untracked(cx, t.SessionID), text)
+				}}
+			}},
+			core.Show{When: func() bool {
+				return selected() != "" && t.selecting.row.Get().Item.Type == protocol.TimelineAssistantMessage
+			}, Then: func(cx *core.Scope) core.Node {
+				return core.Each(app.Prompts.OnSelection, func(sp protocol.SavedPrompt) string { return sp.Name }, func(cx *core.Scope, item func() protocol.SavedPrompt, _ func() int) core.Node {
+					name := item().Name
+					return phone.Button{TestID: "selection-prompt-" + name, Icon: lucide.Sparkles, Text: func() string { return item().DisplayTitle() }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() {
+						text := core.Untracked(cx, selected)
+						t.selecting.close()
+						app.Prompts.InsertAbout(name, text)
+						app.Shell.FocusComposer.Set(true)
+					}}
+				})
+			}},
 		}},
 	}}
 }

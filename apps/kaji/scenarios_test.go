@@ -132,6 +132,7 @@ func TestKajiComposerPictures(t *testing.T)        { chat.ComposerPictures(t) }
 func TestKajiLargeComposer(t *testing.T)           { chat.LargeComposer(t) }
 func TestKajiComposerPromptLinks(t *testing.T)     { chat.ComposerPromptLinks(t) }
 func TestKajiPictureMarkup(t *testing.T)           { chat.PictureMarkup(t) }
+func TestKajiFoundPictureMarkup(t *testing.T)      { chat.FoundPictureMarkup(t) }
 func TestKajiPictureViewer(t *testing.T)           { chat.PictureViewer(t) }
 func TestKajiCodeInReplies(t *testing.T)           { chat.CodeInReplies(t) }
 func TestKajiReadAloud(t *testing.T)               { chat.ReadAloud(t) }
@@ -363,6 +364,7 @@ func TestKajiMcpDirectory(t *testing.T)             { settings.McpDirectory(t) }
 func TestKajiDarkModeVisualAcceptance(t *testing.T) { settings.DarkModeVisualAcceptance(t) }
 func TestKajiReadableColors(t *testing.T)           { settings.ReadableColors(t) }
 func TestKajiCodeFont(t *testing.T)                 { settings.CodeFont(t) }
+func TestKajiTerminalProfiles(t *testing.T)         { settings.TerminalProfiles(t) }
 func TestKajiProviderCatalogVisualAcceptance(t *testing.T) {
 	settings.ProviderCatalogVisualAcceptance(t)
 }
@@ -411,8 +413,10 @@ func TestKajiSettingsStudio(t *testing.T)            { settings.SettingsStudio(t
 func TestKajiSettingsStudioFollowsHost(t *testing.T) { settings.SettingsStudioFollowsHost(t) }
 func TestKajiSettingsStudioReadOnly(t *testing.T)    { settings.SettingsStudioReadOnly(t) }
 func TestKajiShortcutScopes(t *testing.T)            { settings.ShortcutScopes(t) }
+func TestKajiReachKeys(t *testing.T)                 { settings.ReachKeys(t) }
 func TestKajiReturnKey(t *testing.T)                 { settings.ReturnKey(t) }
 func TestKajiInterfaceSize(t *testing.T)             { settings.InterfaceSize(t) }
+func TestKajiTextSizeKeys(t *testing.T)              { settings.TextSizeKeys(t) }
 func TestKajiInterfaceSizePhone(t *testing.T)        { settings.InterfaceSizePhone(t) }
 func TestKajiUsageHistory(t *testing.T)              { settings.UsageHistory(t) }
 func TestKajiUsagePaceAndPinsVisualAcceptance(t *testing.T) {

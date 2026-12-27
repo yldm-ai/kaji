@@ -555,6 +555,31 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						OnChange: func(v bool) { _ = app.TranslateReplies.Set(v) },
 					},
 				}),
+				settingItem(cx, app, "general.translate-into", motion.FormRow{
+					TitleFunc: func() string { return locales.SettingsTranslateInto(cx) },
+					Control: motion.Select[string]{
+						TestID:     "settings-translate-into",
+						LabelFunc:  func() string { return locales.SettingsTranslateInto(cx) },
+						Searchable: true,
+						Value:      app.TranslateInto.Get,
+						OnChange:   func(v string) { _ = app.TranslateInto.Set(v) },
+						OptionsFunc: func() []ui.Option[string] {
+							opts := []ui.Option[string]{{Label: locales.SettingsTranslateIntoApp(cx)}}
+							for _, l := range state.TranslationLanguages {
+								opts = append(opts, ui.Option[string]{TestID: "settings-translate-into-" + l.Tag, Value: l.Tag, Label: l.Name})
+							}
+							return opts
+						},
+					},
+				}),
+				settingItem(cx, app, "general.translate-both", motion.FormRow{
+					TitleFunc: func() string { return locales.SettingsTranslateBoth(cx) },
+					Control: motion.Switch{
+						TestID:   "settings-translate-both",
+						Checked:  app.TranslateBoth.Get,
+						OnChange: func(v bool) { _ = app.TranslateBoth.Set(v) },
+					},
+				}),
 				browserSearchRow(cx, app),
 				settingsAtComputer(cx, settingItem(cx, app, "general.enter-to-send", motion.FormRow{
 					TitleFunc: func() string { return locales.SettingsEnterToSend(cx) },
@@ -821,7 +846,7 @@ func settingsAppearance(cx *core.Scope, app *state.AppState) core.Node {
 		Children: []core.Node{
 			settingItem(cx, app, "appearance.color-theme", core.View{Style: core.Style{Padding: core.All(12)}, Children: []core.Node{shellkit.ThemePicker(cx, app)}}),
 		},
-	}, settingsAtComputer(cx, settingsTerminal(cx, app)), settingsBesideList(cx, settingsChatDisplay(cx, app))}
+	}, settingsAtComputer(cx, settingsTerminal(cx, app)), settingsTerminalProfiles(cx, app), settingsBesideList(cx, settingsChatDisplay(cx, app))}
 }
 
 func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
@@ -873,12 +898,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 					TestID:   "settings-interface-size",
 					Value:    app.InterfaceSize.Get,
 					OnChange: func(v int) { _ = app.InterfaceSize.Set(v) },
-					Options: []ui.Option[int]{
-						{Value: 13, Label: "13 pt"},
-						{Value: 14, Label: "14 pt"},
-						{Value: 15, Label: "15 pt"},
-						{Value: 16, Label: "16 pt"},
-					},
+					Options:  pointSizes(state.InterfaceSizes),
 				},
 			}),
 			settingItem(cx, app, "appearance.code-size", motion.FormRow{
@@ -886,12 +906,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 				Control: motion.Select[int]{
 					Value:    app.CodeSize.Get,
 					OnChange: func(v int) { _ = app.CodeSize.Set(v) },
-					Options: []ui.Option[int]{
-						{Value: 12, Label: "12 pt"},
-						{Value: 13, Label: "13 pt"},
-						{Value: 14, Label: "14 pt"},
-						{Value: 15, Label: "15 pt"},
-					},
+					Options:  pointSizes(state.CodeSizes),
 				},
 			}),
 			interfaceFontRow(cx, app),
@@ -1831,4 +1846,13 @@ func centeredEmpty(cx *core.Scope, model string, text func() string, action core
 		},
 		Children: children,
 	}
+}
+
+// pointSizes offers text sizes to choose from.
+func pointSizes(sizes []int) []ui.Option[int] {
+	out := make([]ui.Option[int], len(sizes))
+	for i, size := range sizes {
+		out[i] = ui.Option[int]{Value: size, Label: strconv.Itoa(size) + " pt"}
+	}
+	return out
 }

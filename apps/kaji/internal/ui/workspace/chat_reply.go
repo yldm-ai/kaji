@@ -114,7 +114,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 						Extensions:   []textview.Extension{reviewdata.RedactedExtension},
 						RenderCustom: reviewdata.RedactedChip,
 					}),
-					quoteSelectionButton(cx, selection, func(text string) {
+					quoteSelectionButton(cx, app, selection, func(text string) {
 						app.AttachResponseQuote(core.Untracked(cx, sessionID), itemFn().Item.ID, text)
 					}, app.AskAboutInSideChat),
 				},
