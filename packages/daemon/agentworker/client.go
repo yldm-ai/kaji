@@ -118,12 +118,6 @@ func (c *client) begin() {
 	go c.run()
 	go func() {
 		<-c.conn.Drained()
-		if !c.isDetached() && c.host.opts.Link.Down() {
-			// The worker goes on, and this daemon is about to end.
-			c.host.Detach()
-			c.detach()
-			return
-		}
 		c.end()
 	}()
 }

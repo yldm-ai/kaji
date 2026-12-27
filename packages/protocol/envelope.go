@@ -107,8 +107,8 @@ type ServerFeatures struct {
 	UpdateGate bool `json:"updateGate,omitempty"`
 	// ArenaChecks means an arena can judge its entries with a command and the daemon remembers whose work was kept.
 	ArenaChecks bool `json:"arenaChecks,omitempty"`
-	// Cluster advertises daemon.cluster.get_status.request and daemon.cluster.action.request.
-	Cluster bool `json:"cluster,omitempty"`
+	// DaemonVersion advertises daemon.version.get_status.request and daemon.version.action.request.
+	DaemonVersion bool `json:"daemonVersion,omitempty"`
 	// AgentWorker advertises session.worker.get.request, on hosts where sessions run in worker processes.
 	AgentWorker bool `json:"sessionWorker,omitempty"`
 	// Placement means the daemon reports its load and follows CreateWorkspaceRequest.Placement.
@@ -137,6 +137,8 @@ type ServerFeatures struct {
 	RemoteDesktopFit bool `json:"remoteDesktopFit,omitempty"`
 	// RemoteSimulators advertises remote_desktop.simulators.request and remote_desktop.simulator.set.request.
 	RemoteSimulators bool `json:"remoteSimulators,omitempty"`
+	// RemoteDeviceButtons advertises remote_desktop.device.press.request and remote_desktop.device.shot.request.
+	RemoteDeviceButtons bool `json:"remoteDeviceButtons,omitempty"`
 	// ProjectIcons advertises project.icon.request.
 	ProjectIcons bool `json:"projectIcons,omitempty"`
 	// ProjectSetupSuggest advertises project.setup.suggest.request.
