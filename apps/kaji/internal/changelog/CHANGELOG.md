@@ -51,6 +51,7 @@
 - The test of an MCP server also shows its tools with what each one does, folded under the server, and so does `kaji mcp test`.
 - Sessions that may control a Mac can press buttons, choose menu items and fill in fields by name instead of guessing from a picture, without moving your pointer; password apps, System Settings and Kaji itself stay off limits.
 - A goal that the agent reports as reached now ends also when its reason has a brace or a code fence in it, instead of starting another turn.
+- Importing a session of Codex or Claude Code lists only those you began there yourself, up to 100 each, by what you asked first, and opens one in the workspace of its folder instead of the one on screen.
 
 ### Swarms and parallel work
 

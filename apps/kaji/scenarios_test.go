@@ -338,6 +338,7 @@ func TestKajiSidebarModeMigration(t *testing.T)  { navigation.SidebarModeMigrati
 func TestKajiWorkspaceMuteLabels(t *testing.T)   { navigation.WorkspaceMuteLabels(t) }
 
 func TestKajiSecretsRedactionVisual(t *testing.T)   { settings.SecretsRedactionVisual(t) }
+func TestKajiImportGoesToItsFolder(t *testing.T)    { sessions.ImportGoesToItsFolder(t) }
 func TestKajiSharedMcpServers(t *testing.T)         { settings.SharedMcpServers(t) }
 func TestKajiMcpDirectory(t *testing.T)             { settings.McpDirectory(t) }
 func TestKajiDarkModeVisualAcceptance(t *testing.T) { settings.DarkModeVisualAcceptance(t) }
