@@ -1,6 +1,3 @@
-appName:
-  message: Kaji
-  description: The application name.
 NSCameraUsageDescription:
   message: Scan the code your computer shows to pair with it.
   description: Why the system asks for this permission (iOS and macOS).
@@ -6564,7 +6561,7 @@ botsChatTokenRefused:
 botsChatAppRefused:
   message: "{service} refused the App ID or the secret."
 botsFeishuNeeds:
-  message: "In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection."
+  message: "In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection. For files it also needs im:message:readonly and im:resource."
 botsDingtalkNeeds:
   message: "In its developer console the app needs a robot in Stream mode, and a published version."
 botsChatTaken:
@@ -7038,6 +7035,12 @@ remoteDesktopPrivateLifted:
   message: "Someone at the computer made its screen visible again."
 remoteDesktopVisibleAgain:
   message: "The computer's screen is visible again."
+remoteDesktopSimulators:
+  message: "Simulators"
+remoteSimulatorShutDown:
+  message: "Shut down"
+remoteSimulatorForeign:
+  message: "Kaji didn't start this one, so something else may be using it."
 remoteDesktopFit:
   message: "Fit the window in front to this screen"
 remoteDesktopKeyboard:
