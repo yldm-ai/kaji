@@ -2,6 +2,7 @@ package client
 
 import (
 	"bytes"
+	"reflect"
 	"time"
 	"unsafe"
 
@@ -1124,5 +1125,1094 @@ func parseFastStreamEvent(data []byte, ev *protocol.SessionStreamEvent) bool {
 			ev.Row.Item.Interrupted = arena.copyJSON(row.item.interrupted)
 		}
 	}
+	return true
+}
+
+var (
+	fetchTimelineRespFastDecode = reflect.TypeOf(protocol.FetchTimelineResponse{}).NumField() == 14 &&
+		reflect.TypeOf(protocol.TimelineCursor{}).NumField() == 2
+	terminalInfoFastDecode = reflect.TypeOf(protocol.TerminalInfo{}).NumField() == 16 &&
+		reflect.TypeOf(protocol.TerminalActivity{}).NumField() == 3
+	fileUpdateFastDecode = reflect.TypeOf(protocol.FileUpdatePayload{}).NumField() == 2 &&
+		reflect.TypeOf(protocol.FileVersion{}).NumField() == 9
+)
+
+func internTimelineDirection(b []byte) (protocol.TimelineDirection, bool) {
+	switch string(b) {
+	case string(protocol.TimelineDirectionTail):
+		return protocol.TimelineDirectionTail, true
+	case string(protocol.TimelineDirectionBefore):
+		return protocol.TimelineDirectionBefore, true
+	case string(protocol.TimelineDirectionAfter):
+		return protocol.TimelineDirectionAfter, true
+	default:
+		return "", false
+	}
+}
+
+func scanFastTimelineCursor(data []byte, i int, cur *protocol.TimelineCursor) (present bool, next int, ok bool) {
+	if i+4 <= len(data) && string(data[i:i+4]) == "null" {
+		return false, i + 4, true
+	}
+	if i >= len(data) || data[i] != '{' {
+		return false, i, false
+	}
+	*cur = protocol.TimelineCursor{}
+	i = skipJSONSpaces(data, i+1)
+	if i < len(data) && data[i] == '}' {
+		return true, i + 1, true
+	}
+	for {
+		key, knext, kok := scanPlainJSONString(data, i)
+		if !kok {
+			return false, i, false
+		}
+		i = skipJSONSpaces(data, knext)
+		if i >= len(data) || data[i] != ':' {
+			return false, i, false
+		}
+		i = skipJSONSpaces(data, i+1)
+		switch string(key) {
+		case "epoch":
+			v, vnext, vok := parseFastInt64(data, i)
+			if !vok {
+				return false, i, false
+			}
+			cur.Epoch = int(v)
+			i = vnext
+		case "seq":
+			v, vnext, vok := parseFastInt64(data, i)
+			if !vok {
+				return false, i, false
+			}
+			cur.Seq = v
+			i = vnext
+		default:
+			return false, i, false
+		}
+		i = skipJSONSpaces(data, i)
+		if i >= len(data) {
+			return false, i, false
+		}
+		if data[i] == ',' {
+			i = skipJSONSpaces(data, i+1)
+			continue
+		}
+		if data[i] == '}' {
+			return true, i + 1, true
+		}
+		return false, i, false
+	}
+}
+
+// parseFastFetchTimelineResponse decodes common FetchTimelineResponse pages without reflection,
+// sharing a single string arena and packed ToolCallDetail/exitCode slabs across all rows.
+// Returns false (resetting *out) when any row contains complex nested fields or \uXXXX escapes
+// so callers fall back cleanly to encoding/json.
+func parseFastFetchTimelineResponse(data []byte, out *protocol.FetchTimelineResponse) bool {
+	if !fetchTimelineRespFastDecode {
+		return false
+	}
+	*out = protocol.FetchTimelineResponse{}
+	i := skipJSONSpaces(data, 0)
+	if i >= len(data) || data[i] != '{' {
+		return false
+	}
+	i = skipJSONSpaces(data, i+1)
+	if i < len(data) && data[i] == '}' {
+		return skipJSONSpaces(data, i+1) == len(data)
+	}
+
+	var (
+		sessionIDRaw   rawJSONStr
+		directionRaw   rawJSONStr
+		epoch          int
+		hasMore        bool
+		lastSeq        int64
+		reset          bool
+		staleCursor    bool
+		hasOlder       bool
+		hasNewer       bool
+		foundSeq       int64
+		hasStartCursor bool
+		startCursor    protocol.TimelineCursor
+		hasEndCursor   bool
+		endCursor      protocol.TimelineCursor
+		rowsSeen       bool
+		rowsNonNil     bool
+		stackRows      [64]rawTimelineRow
+		rawRows        = stackRows[:0]
+		retiredSeqs    []int64
+		retiredSeen    bool
+		retiredNonNil  bool
+	)
+
+	for {
+		key, knext, kok := scanPlainJSONString(data, i)
+		if !kok {
+			return false
+		}
+		i = skipJSONSpaces(data, knext)
+		if i >= len(data) || data[i] != ':' {
+			return false
+		}
+		i = skipJSONSpaces(data, i+1)
+		switch string(key) {
+		case "sessionId":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return false
+			}
+			sessionIDRaw = val
+			i = vnext
+		case "epoch":
+			v, vnext, vok := parseFastInt64(data, i)
+			if !vok {
+				return false
+			}
+			epoch = int(v)
+			i = vnext
+		case "rows":
+			rowsSeen = true
+			if i+4 <= len(data) && string(data[i:i+4]) == "null" {
+				rowsNonNil = false
+				rawRows = rawRows[:0]
+				i += 4
+			} else if i < len(data) && data[i] == '[' {
+				rowsNonNil = true
+				rawRows = rawRows[:0]
+				i = skipJSONSpaces(data, i+1)
+				if i < len(data) && data[i] == ']' {
+					i++
+				} else {
+					for {
+						var r rawTimelineRow
+						vnext, vok := scanFastTimelineRow(data, i, &r)
+						if !vok {
+							return false
+						}
+						rawRows = append(rawRows, r)
+						i = skipJSONSpaces(data, vnext)
+						if i >= len(data) {
+							return false
+						}
+						if data[i] == ',' {
+							i = skipJSONSpaces(data, i+1)
+							continue
+						}
+						if data[i] == ']' {
+							i++
+							break
+						}
+						return false
+					}
+				}
+			} else {
+				return false
+			}
+		case "hasMore":
+			v, vnext, vok := scanFastBool(data, i)
+			if !vok {
+				return false
+			}
+			hasMore = v
+			i = vnext
+		case "lastSequence":
+			v, vnext, vok := parseFastInt64(data, i)
+			if !vok {
+				return false
+			}
+			lastSeq = v
+			i = vnext
+		case "direction":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return false
+			}
+			directionRaw = val
+			i = vnext
+		case "reset":
+			v, vnext, vok := scanFastBool(data, i)
+			if !vok {
+				return false
+			}
+			reset = v
+			i = vnext
+		case "staleCursor":
+			v, vnext, vok := scanFastBool(data, i)
+			if !vok {
+				return false
+			}
+			staleCursor = v
+			i = vnext
+		case "startCursor":
+			present, vnext, vok := scanFastTimelineCursor(data, i, &startCursor)
+			if !vok {
+				return false
+			}
+			hasStartCursor = present
+			i = vnext
+		case "endCursor":
+			present, vnext, vok := scanFastTimelineCursor(data, i, &endCursor)
+			if !vok {
+				return false
+			}
+			hasEndCursor = present
+			i = vnext
+		case "hasOlder":
+			v, vnext, vok := scanFastBool(data, i)
+			if !vok {
+				return false
+			}
+			hasOlder = v
+			i = vnext
+		case "hasNewer":
+			v, vnext, vok := scanFastBool(data, i)
+			if !vok {
+				return false
+			}
+			hasNewer = v
+			i = vnext
+		case "retiredSequences":
+			retiredSeen = true
+			if i+4 <= len(data) && string(data[i:i+4]) == "null" {
+				retiredNonNil = false
+				retiredSeqs = nil
+				i += 4
+			} else if i < len(data) && data[i] == '[' {
+				retiredNonNil = true
+				retiredSeqs = retiredSeqs[:0]
+				i = skipJSONSpaces(data, i+1)
+				if i < len(data) && data[i] == ']' {
+					i++
+				} else {
+					for {
+						v, vnext, vok := parseFastInt64(data, i)
+						if !vok {
+							return false
+						}
+						retiredSeqs = append(retiredSeqs, v)
+						i = skipJSONSpaces(data, vnext)
+						if i >= len(data) {
+							return false
+						}
+						if data[i] == ',' {
+							i = skipJSONSpaces(data, i+1)
+							continue
+						}
+						if data[i] == ']' {
+							i++
+							break
+						}
+						return false
+					}
+				}
+			} else {
+				return false
+			}
+		case "foundSequence":
+			v, vnext, vok := parseFastInt64(data, i)
+			if !vok {
+				return false
+			}
+			foundSeq = v
+			i = vnext
+		default:
+			return false
+		}
+		i = skipJSONSpaces(data, i)
+		if i >= len(data) {
+			return false
+		}
+		if data[i] == ',' {
+			i = skipJSONSpaces(data, i+1)
+			continue
+		}
+		if data[i] == '}' {
+			if skipJSONSpaces(data, i+1) != len(data) {
+				return false
+			}
+			break
+		}
+		return false
+	}
+
+	var (
+		dirInterned    protocol.TimelineDirection
+		hasDirInterned bool
+	)
+	totalStr := len(sessionIDRaw.raw)
+	if len(directionRaw.raw) > 0 {
+		if !directionRaw.escaped {
+			dirInterned, hasDirInterned = internTimelineDirection(directionRaw.raw)
+		}
+		if !hasDirInterned {
+			totalStr += len(directionRaw.raw)
+		}
+	}
+
+	detailCount := 0
+	exitCodeCount := 0
+	for idx := range rawRows {
+		r := &rawRows[idx]
+		if !r.present {
+			continue
+		}
+		if sessionIDRaw.escaped || r.sessionID.escaped || len(r.sessionID.raw) == 0 || !bytes.Equal(r.sessionID.raw, sessionIDRaw.raw) {
+			totalStr += len(r.sessionID.raw)
+		}
+		it := &r.item
+		totalStr += len(it.id.raw) + len(it.turnID.raw) + len(it.providerMessageID.raw) +
+			len(it.text.raw) + len(it.callID.raw) + len(it.toolName.raw) +
+			len(it.errorCode.raw) + len(it.fromProvider.raw) + len(it.toProvider.raw) +
+			len(it.checkpointRef.raw) + len(it.endCheckpointRef.raw) + len(it.turnModel.raw) +
+			len(it.pluginID.raw) + len(it.title.raw) + len(it.visualID.raw)
+		if len(it.toolStatus.raw) > 0 {
+			if it.toolStatus.escaped {
+				totalStr += len(it.toolStatus.raw)
+			} else if _, ok := internToolCallStatus(it.toolStatus.raw); !ok {
+				totalStr += len(it.toolStatus.raw)
+			}
+		}
+		if len(it.severity.raw) > 0 {
+			if it.severity.escaped {
+				totalStr += len(it.severity.raw)
+			} else if _, ok := internSeverity(it.severity.raw); !ok {
+				totalStr += len(it.severity.raw)
+			}
+		}
+		if len(it.interrupted.raw) > 0 {
+			if it.interrupted.escaped {
+				totalStr += len(it.interrupted.raw)
+			} else if _, ok := internInterrupted(it.interrupted.raw); !ok {
+				totalStr += len(it.interrupted.raw)
+			}
+		}
+		if it.detail.present {
+			detailCount++
+			d := &it.detail
+			if d.hasExitCode {
+				exitCodeCount++
+			}
+			if len(d.typ.raw) > 0 {
+				if d.typ.escaped {
+					totalStr += len(d.typ.raw)
+				} else if _, ok := internToolCallDetailType(d.typ.raw); !ok {
+					totalStr += len(d.typ.raw)
+				}
+			}
+			totalStr += len(d.command.raw) + len(d.cwd.raw) + len(d.output.raw) +
+				len(d.filePath.raw) + len(d.oldString.raw) + len(d.newString.raw) +
+				len(d.content.raw) + len(d.query.raw) + len(d.url.raw) +
+				len(d.subAgentID.raw) + len(d.description.raw)
+		}
+	}
+
+	var arena strArena
+	if totalStr > 0 {
+		arena.buf = make([]byte, totalStr)
+	}
+	out.SessionID = arena.copyJSON(sessionIDRaw)
+	out.Epoch = epoch
+	out.HasMore = hasMore
+	out.LastSequence = lastSeq
+	if hasDirInterned {
+		out.Direction = dirInterned
+	} else {
+		out.Direction = protocol.TimelineDirection(arena.copyJSON(directionRaw))
+	}
+	out.Reset = reset
+	out.StaleCursor = staleCursor
+	out.HasOlder = hasOlder
+	out.HasNewer = hasNewer
+	out.FoundSequence = foundSeq
+	if hasStartCursor && hasEndCursor {
+		cursors := [2]protocol.TimelineCursor{startCursor, endCursor}
+		out.StartCursor = &cursors[0]
+		out.EndCursor = &cursors[1]
+	} else {
+		if hasStartCursor {
+			c := startCursor
+			out.StartCursor = &c
+		}
+		if hasEndCursor {
+			c := endCursor
+			out.EndCursor = &c
+		}
+	}
+	if retiredSeen {
+		if retiredNonNil && retiredSeqs == nil {
+			out.RetiredSequences = []int64{}
+		} else {
+			out.RetiredSequences = retiredSeqs
+		}
+	}
+	if rowsSeen && rowsNonNil {
+		if len(rawRows) == 0 {
+			out.Rows = []protocol.TimelineRow{}
+		} else {
+			rows := make([]protocol.TimelineRow, len(rawRows))
+			var details []protocol.ToolCallDetail
+			if detailCount > 0 {
+				details = make([]protocol.ToolCallDetail, detailCount)
+			}
+			var exitCodes []int
+			if exitCodeCount > 0 {
+				exitCodes = make([]int, exitCodeCount)
+			}
+			dIdx := 0
+			eIdx := 0
+			for idx := range rawRows {
+				r := &rawRows[idx]
+				if !r.present {
+					continue
+				}
+				dst := &rows[idx]
+				if !sessionIDRaw.escaped && !r.sessionID.escaped && len(r.sessionID.raw) > 0 && bytes.Equal(r.sessionID.raw, sessionIDRaw.raw) {
+					dst.SessionID = out.SessionID
+				} else {
+					dst.SessionID = arena.copyJSON(r.sessionID)
+				}
+				dst.Epoch = r.epoch
+				dst.Sequence = r.sequence
+				dst.Retired = r.retired
+				dst.Timestamp = r.timestamp
+				it := &r.item
+				dit := &dst.Item
+				dit.Type = internTimelineItemType(it.typ)
+				dit.ID = arena.copyJSON(it.id)
+				dit.TurnID = arena.copyJSON(it.turnID)
+				dit.ProviderMessageID = arena.copyJSON(it.providerMessageID)
+				dit.Text = arena.copyJSON(it.text)
+				dit.CallID = arena.copyJSON(it.callID)
+				dit.ToolName = arena.copyJSON(it.toolName)
+				if len(it.toolStatus.raw) > 0 {
+					if !it.toolStatus.escaped {
+						if st, ok := internToolCallStatus(it.toolStatus.raw); ok {
+							dit.ToolStatus = st
+						} else {
+							dit.ToolStatus = protocol.ToolCallStatus(arena.copyJSON(it.toolStatus))
+						}
+					} else {
+						dit.ToolStatus = protocol.ToolCallStatus(arena.copyJSON(it.toolStatus))
+					}
+				}
+				if it.detail.present {
+					d := &it.detail
+					dd := &details[dIdx]
+					dIdx++
+					dit.Detail = dd
+					if len(d.typ.raw) > 0 {
+						if !d.typ.escaped {
+							if dt, ok := internToolCallDetailType(d.typ.raw); ok {
+								dd.Type = dt
+							} else {
+								dd.Type = protocol.ToolCallDetailType(arena.copyJSON(d.typ))
+							}
+						} else {
+							dd.Type = protocol.ToolCallDetailType(arena.copyJSON(d.typ))
+						}
+					}
+					dd.Command = arena.copyJSON(d.command)
+					dd.Cwd = arena.copyJSON(d.cwd)
+					if d.hasExitCode {
+						exitCodes[eIdx] = d.exitCode
+						dd.ExitCode = &exitCodes[eIdx]
+						eIdx++
+					}
+					dd.Output = arena.copyJSON(d.output)
+					dd.FilePath = arena.copyJSON(d.filePath)
+					dd.OldString = arena.copyJSON(d.oldString)
+					dd.NewString = arena.copyJSON(d.newString)
+					dd.Content = arena.copyJSON(d.content)
+					dd.Query = arena.copyJSON(d.query)
+					dd.URL = arena.copyJSON(d.url)
+					dd.SubAgentID = arena.copyJSON(d.subAgentID)
+					dd.Description = arena.copyJSON(d.description)
+				}
+				dit.ErrorCode = arena.copyJSON(it.errorCode)
+				if len(it.severity.raw) > 0 {
+					if !it.severity.escaped {
+						if sv, ok := internSeverity(it.severity.raw); ok {
+							dit.Severity = sv
+						} else {
+							dit.Severity = arena.copyJSON(it.severity)
+						}
+					} else {
+						dit.Severity = arena.copyJSON(it.severity)
+					}
+				}
+				dit.FromProvider = arena.copyJSON(it.fromProvider)
+				dit.ToProvider = arena.copyJSON(it.toProvider)
+				dit.CheckpointRef = arena.copyJSON(it.checkpointRef)
+				dit.EndCheckpointRef = arena.copyJSON(it.endCheckpointRef)
+				dit.TurnDurationMs = it.turnDurationMs
+				dit.TurnModel = arena.copyJSON(it.turnModel)
+				dit.Streaming = it.streaming
+				dit.PluginID = arena.copyJSON(it.pluginID)
+				dit.Title = arena.copyJSON(it.title)
+				dit.VisualID = arena.copyJSON(it.visualID)
+				dit.VisualHeight = it.visualHeight
+				if len(it.interrupted.raw) > 0 {
+					if !it.interrupted.escaped {
+						if iv, ok := internInterrupted(it.interrupted.raw); ok {
+							dit.Interrupted = iv
+						} else {
+							dit.Interrupted = arena.copyJSON(it.interrupted)
+						}
+					} else {
+						dit.Interrupted = arena.copyJSON(it.interrupted)
+					}
+				}
+			}
+			out.Rows = rows
+		}
+	}
+	return true
+}
+
+// parseFastSessionDeleted parses {"sessionId":"..."} with zero reflection.
+func parseFastSessionDeleted(data []byte) (string, bool) {
+	i := skipJSONSpaces(data, 0)
+	if i >= len(data) || data[i] != '{' {
+		return "", false
+	}
+	i = skipJSONSpaces(data, i+1)
+	if i < len(data) && data[i] == '}' {
+		return "", skipJSONSpaces(data, i+1) == len(data)
+	}
+	var sessionID rawJSONStr
+	for {
+		key, knext, kok := scanPlainJSONString(data, i)
+		if !kok {
+			return "", false
+		}
+		i = skipJSONSpaces(data, knext)
+		if i >= len(data) || data[i] != ':' {
+			return "", false
+		}
+		i = skipJSONSpaces(data, i+1)
+		if string(key) == "sessionId" {
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return "", false
+			}
+			sessionID = val
+			i = vnext
+		} else {
+			return "", false
+		}
+		i = skipJSONSpaces(data, i)
+		if i >= len(data) {
+			return "", false
+		}
+		if data[i] == ',' {
+			i = skipJSONSpaces(data, i+1)
+			continue
+		}
+		if data[i] == '}' {
+			if skipJSONSpaces(data, i+1) != len(data) {
+				return "", false
+			}
+			if !sessionID.escaped {
+				return string(sessionID.raw), true
+			}
+			var arena strArena
+			arena.buf = make([]byte, len(sessionID.raw))
+			return arena.copyJSON(sessionID), true
+		}
+		return "", false
+	}
+}
+
+func internTerminalActivityState(b []byte) (string, bool) {
+	switch string(b) {
+	case protocol.TerminalActivityWorking:
+		return protocol.TerminalActivityWorking, true
+	case protocol.TerminalActivityIdle:
+		return protocol.TerminalActivityIdle, true
+	default:
+		return "", false
+	}
+}
+
+func internFileVersionStatus(b []byte) (string, bool) {
+	switch string(b) {
+	case protocol.FileVersionReady:
+		return protocol.FileVersionReady, true
+	case protocol.FileVersionMissing:
+		return protocol.FileVersionMissing, true
+	case protocol.FileVersionError:
+		return protocol.FileVersionError, true
+	default:
+		return "", false
+	}
+}
+
+func internFileKind(b []byte) (string, bool) {
+	switch string(b) {
+	case protocol.FileKindText:
+		return protocol.FileKindText, true
+	case protocol.FileKindImage:
+		return protocol.FileKindImage, true
+	case protocol.FileKindBinary:
+		return protocol.FileKindBinary, true
+	default:
+		return "", false
+	}
+}
+
+// parseFastTerminalInfo decodes TerminalInfo push events without reflection into a single packed arena.
+func parseFastTerminalInfo(data []byte, out *protocol.TerminalInfo) bool {
+	if !terminalInfoFastDecode {
+		return false
+	}
+	*out = protocol.TerminalInfo{}
+	i := skipJSONSpaces(data, 0)
+	if i >= len(data) || data[i] != '{' {
+		return false
+	}
+	i = skipJSONSpaces(data, i+1)
+	if i < len(data) && data[i] == '}' {
+		return skipJSONSpaces(data, i+1) == len(data)
+	}
+	var (
+		idRaw, wsRaw, titleRaw, cwdRaw, shellRaw, profileRaw rawJSONStr
+		rows, cols                                           int
+		slot                                                 uint8
+		active, busy, cmdRunning, named                      bool
+		hasExitCode                                          bool
+		exitCode                                             int
+		createdAt                                            time.Time
+		hasActivity                                          bool
+		actStateRaw, actReasonRaw                            rawJSONStr
+		actChangedAt                                         int64
+	)
+	for {
+		key, knext, kok := scanPlainJSONString(data, i)
+		if !kok {
+			return false
+		}
+		i = skipJSONSpaces(data, knext)
+		if i >= len(data) || data[i] != ':' {
+			return false
+		}
+		i = skipJSONSpaces(data, i+1)
+		switch string(key) {
+		case "id":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return false
+			}
+			idRaw, i = val, vnext
+		case "workspaceId":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return false
+			}
+			wsRaw, i = val, vnext
+		case "title":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return false
+			}
+			titleRaw, i = val, vnext
+		case "cwd":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return false
+			}
+			cwdRaw, i = val, vnext
+		case "shell":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return false
+			}
+			shellRaw, i = val, vnext
+		case "rows":
+			v, vnext, vok := parseFastInt64(data, i)
+			if !vok {
+				return false
+			}
+			rows, i = int(v), vnext
+		case "cols":
+			v, vnext, vok := parseFastInt64(data, i)
+			if !vok {
+				return false
+			}
+			cols, i = int(v), vnext
+		case "slot":
+			v, vnext, vok := parseFastInt64(data, i)
+			if !vok || v < 0 || v > 255 {
+				return false
+			}
+			slot, i = uint8(v), vnext
+		case "active":
+			v, vnext, vok := scanFastBool(data, i)
+			if !vok {
+				return false
+			}
+			active, i = v, vnext
+		case "busy":
+			v, vnext, vok := scanFastBool(data, i)
+			if !vok {
+				return false
+			}
+			busy, i = v, vnext
+		case "exitCode":
+			if i+4 <= len(data) && string(data[i:i+4]) == "null" {
+				hasExitCode = false
+				i += 4
+			} else {
+				v, vnext, vok := parseFastInt64(data, i)
+				if !vok {
+					return false
+				}
+				hasExitCode, exitCode, i = true, int(v), vnext
+			}
+		case "createdAt":
+			val, vnext, vok := scanPlainJSONString(data, i)
+			if !vok {
+				return false
+			}
+			t, tok := parseFastRFC3339UTC(val)
+			if !tok {
+				return false
+			}
+			createdAt, i = t, vnext
+		case "activity":
+			if i+4 <= len(data) && string(data[i:i+4]) == "null" {
+				hasActivity = false
+				i += 4
+			} else if i < len(data) && data[i] == '{' {
+				hasActivity = true
+				actStateRaw, actReasonRaw, actChangedAt = rawJSONStr{}, rawJSONStr{}, 0
+				i = skipJSONSpaces(data, i+1)
+				if i < len(data) && data[i] == '}' {
+					i++
+				} else {
+					for {
+						ak, anext, aok := scanPlainJSONString(data, i)
+						if !aok {
+							return false
+						}
+						i = skipJSONSpaces(data, anext)
+						if i >= len(data) || data[i] != ':' {
+							return false
+						}
+						i = skipJSONSpaces(data, i+1)
+						switch string(ak) {
+						case "state":
+							val, vnext, vok := scanFastJSONString(data, i)
+							if !vok {
+								return false
+							}
+							actStateRaw, i = val, vnext
+						case "attentionReason":
+							val, vnext, vok := scanFastJSONString(data, i)
+							if !vok {
+								return false
+							}
+							actReasonRaw, i = val, vnext
+						case "changedAt":
+							v, vnext, vok := parseFastInt64(data, i)
+							if !vok {
+								return false
+							}
+							actChangedAt, i = v, vnext
+						default:
+							return false
+						}
+						i = skipJSONSpaces(data, i)
+						if i >= len(data) {
+							return false
+						}
+						if data[i] == ',' {
+							i = skipJSONSpaces(data, i+1)
+							continue
+						}
+						if data[i] == '}' {
+							i++
+							break
+						}
+						return false
+					}
+				}
+			} else {
+				return false
+			}
+		case "commandRunning":
+			v, vnext, vok := scanFastBool(data, i)
+			if !vok {
+				return false
+			}
+			cmdRunning, i = v, vnext
+		case "profileId":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return false
+			}
+			profileRaw, i = val, vnext
+		case "named":
+			v, vnext, vok := scanFastBool(data, i)
+			if !vok {
+				return false
+			}
+			named, i = v, vnext
+		default:
+			return false
+		}
+		i = skipJSONSpaces(data, i)
+		if i >= len(data) {
+			return false
+		}
+		if data[i] == ',' {
+			i = skipJSONSpaces(data, i+1)
+			continue
+		}
+		if data[i] == '}' {
+			if skipJSONSpaces(data, i+1) != len(data) {
+				return false
+			}
+			break
+		}
+		return false
+	}
+
+	var (
+		actStateInterned    string
+		hasActStateInterned bool
+	)
+	totalStr := len(idRaw.raw) + len(wsRaw.raw) + len(titleRaw.raw) + len(cwdRaw.raw) + len(shellRaw.raw) + len(profileRaw.raw)
+	if hasActivity {
+		if len(actStateRaw.raw) > 0 && !actStateRaw.escaped {
+			actStateInterned, hasActStateInterned = internTerminalActivityState(actStateRaw.raw)
+		}
+		if !hasActStateInterned {
+			totalStr += len(actStateRaw.raw)
+		}
+		totalStr += len(actReasonRaw.raw)
+	}
+	var arena strArena
+	if totalStr > 0 {
+		arena.buf = make([]byte, totalStr)
+	}
+	out.ID = arena.copyJSON(idRaw)
+	out.WorkspaceID = arena.copyJSON(wsRaw)
+	out.Title = arena.copyJSON(titleRaw)
+	out.Cwd = arena.copyJSON(cwdRaw)
+	out.Shell = arena.copyJSON(shellRaw)
+	out.Rows = rows
+	out.Cols = cols
+	out.Slot = slot
+	out.Active = active
+	out.Busy = busy
+	if hasExitCode {
+		ec := exitCode
+		out.ExitCode = &ec
+	}
+	out.CreatedAt = createdAt
+	if hasActivity {
+		act := &protocol.TerminalActivity{ChangedAt: actChangedAt}
+		if hasActStateInterned {
+			act.State = actStateInterned
+		} else {
+			act.State = arena.copyJSON(actStateRaw)
+		}
+		act.AttentionReason = arena.copyJSON(actReasonRaw)
+		out.Activity = act
+	}
+	out.CommandRunning = cmdRunning
+	out.ProfileID = arena.copyJSON(profileRaw)
+	out.Named = named
+	return true
+}
+
+// parseFastFileUpdate decodes FileUpdatePayload push events without reflection into a single string arena.
+func parseFastFileUpdate(data []byte, out *protocol.FileUpdatePayload) bool {
+	if !fileUpdateFastDecode {
+		return false
+	}
+	*out = protocol.FileUpdatePayload{}
+	i := skipJSONSpaces(data, 0)
+	if i >= len(data) || data[i] != '{' {
+		return false
+	}
+	i = skipJSONSpaces(data, i+1)
+	if i < len(data) && data[i] == '}' {
+		return skipJSONSpaces(data, i+1) == len(data)
+	}
+	var (
+		subIDRaw                                                             rawJSONStr
+		statusRaw, cwdRaw, pathRaw, modRaw, revRaw, kindRaw, mimeRaw, errRaw rawJSONStr
+		size                                                                 int64
+	)
+	for {
+		key, knext, kok := scanPlainJSONString(data, i)
+		if !kok {
+			return false
+		}
+		i = skipJSONSpaces(data, knext)
+		if i >= len(data) || data[i] != ':' {
+			return false
+		}
+		i = skipJSONSpaces(data, i+1)
+		switch string(key) {
+		case "subscriptionId":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return false
+			}
+			subIDRaw, i = val, vnext
+		case "version":
+			if i >= len(data) || data[i] != '{' {
+				return false
+			}
+			i = skipJSONSpaces(data, i+1)
+			if i < len(data) && data[i] == '}' {
+				i++
+			} else {
+				for {
+					vk, vnext, vok := scanPlainJSONString(data, i)
+					if !vok {
+						return false
+					}
+					i = skipJSONSpaces(data, vnext)
+					if i >= len(data) || data[i] != ':' {
+						return false
+					}
+					i = skipJSONSpaces(data, i+1)
+					switch string(vk) {
+					case "status":
+						val, n, ok := scanFastJSONString(data, i)
+						if !ok {
+							return false
+						}
+						statusRaw, i = val, n
+					case "cwd":
+						val, n, ok := scanFastJSONString(data, i)
+						if !ok {
+							return false
+						}
+						cwdRaw, i = val, n
+					case "path":
+						val, n, ok := scanFastJSONString(data, i)
+						if !ok {
+							return false
+						}
+						pathRaw, i = val, n
+					case "size":
+						v, n, ok := parseFastInt64(data, i)
+						if !ok {
+							return false
+						}
+						size, i = v, n
+					case "modifiedAt":
+						val, n, ok := scanFastJSONString(data, i)
+						if !ok {
+							return false
+						}
+						modRaw, i = val, n
+					case "revision":
+						val, n, ok := scanFastJSONString(data, i)
+						if !ok {
+							return false
+						}
+						revRaw, i = val, n
+					case "kind":
+						val, n, ok := scanFastJSONString(data, i)
+						if !ok {
+							return false
+						}
+						kindRaw, i = val, n
+					case "mimeType":
+						val, n, ok := scanFastJSONString(data, i)
+						if !ok {
+							return false
+						}
+						mimeRaw, i = val, n
+					case "error":
+						val, n, ok := scanFastJSONString(data, i)
+						if !ok {
+							return false
+						}
+						errRaw, i = val, n
+					default:
+						return false
+					}
+					i = skipJSONSpaces(data, i)
+					if i >= len(data) {
+						return false
+					}
+					if data[i] == ',' {
+						i = skipJSONSpaces(data, i+1)
+						continue
+					}
+					if data[i] == '}' {
+						i++
+						break
+					}
+					return false
+				}
+			}
+		default:
+			return false
+		}
+		i = skipJSONSpaces(data, i)
+		if i >= len(data) {
+			return false
+		}
+		if data[i] == ',' {
+			i = skipJSONSpaces(data, i+1)
+			continue
+		}
+		if data[i] == '}' {
+			if skipJSONSpaces(data, i+1) != len(data) {
+				return false
+			}
+			break
+		}
+		return false
+	}
+
+	var (
+		statusInterned, kindInterned       string
+		hasStatusInterned, hasKindInterned bool
+	)
+	totalStr := len(subIDRaw.raw) + len(cwdRaw.raw) + len(pathRaw.raw) + len(modRaw.raw) + len(revRaw.raw) + len(mimeRaw.raw) + len(errRaw.raw)
+	if len(statusRaw.raw) > 0 && !statusRaw.escaped {
+		statusInterned, hasStatusInterned = internFileVersionStatus(statusRaw.raw)
+	}
+	if !hasStatusInterned {
+		totalStr += len(statusRaw.raw)
+	}
+	if len(kindRaw.raw) > 0 && !kindRaw.escaped {
+		kindInterned, hasKindInterned = internFileKind(kindRaw.raw)
+	}
+	if !hasKindInterned {
+		totalStr += len(kindRaw.raw)
+	}
+	var arena strArena
+	if totalStr > 0 {
+		arena.buf = make([]byte, totalStr)
+	}
+	out.SubscriptionID = arena.copyJSON(subIDRaw)
+	if hasStatusInterned {
+		out.Version.Status = statusInterned
+	} else {
+		out.Version.Status = arena.copyJSON(statusRaw)
+	}
+	out.Version.Cwd = arena.copyJSON(cwdRaw)
+	out.Version.Path = arena.copyJSON(pathRaw)
+	out.Version.Size = size
+	out.Version.ModifiedAt = arena.copyJSON(modRaw)
+	out.Version.Revision = arena.copyJSON(revRaw)
+	if hasKindInterned {
+		out.Version.Kind = kindInterned
+	} else {
+		out.Version.Kind = arena.copyJSON(kindRaw)
+	}
+	out.Version.MimeType = arena.copyJSON(mimeRaw)
+	out.Version.Error = arena.copyJSON(errRaw)
 	return true
 }

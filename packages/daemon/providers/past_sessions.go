@@ -3,12 +3,15 @@
 package providers
 
 import (
+	"bytes"
 	"encoding/json"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -63,6 +66,14 @@ func cleanWindowsFolder(dir string) string {
 	return path.Clean(strings.ReplaceAll(dir, `\`, "/"))
 }
 
+var (
+	codexMetaOriginatorBytes = []byte(`"originator"`)
+	codexMetaSourceBytes     = []byte(`"source"`)
+	codexMetaCwdBytes        = []byte(`"cwd"`)
+	codexMetaUserBytes       = []byte(`"user`)
+	codexSubagentBytes       = []byte(`"subagent"`)
+)
+
 // readCodexSessionMeta reads where a rollout file's thread runs and what the user asked first. byKaji is set for a thread Kaji started or another thread did, which nobody began in Codex.
 func readCodexSessionMeta(path string) (cwd, title string, byKaji bool) {
 	f, err := openCodexRollout(path)
@@ -75,6 +86,13 @@ func readCodexSessionMeta(path string) (cwd, title string, byKaji bool) {
 	for line := range stdiorpc.NewLineReader(f).Lines() {
 		if lines++; lines > pastSessionHeadLines || cwd != "" && title != "" {
 			break
+		}
+		if !bytes.Contains(line, codexMetaOriginatorBytes) &&
+			!bytes.Contains(line, codexMetaSourceBytes) &&
+			(cwd != "" || !bytes.Contains(line, codexMetaCwdBytes)) &&
+			(title != "" || !bytes.Contains(line, codexMetaUserBytes)) &&
+			!bytes.Contains(line, unicodeEscapeBytes) {
+			continue
 		}
 		var row struct {
 			Cwd     string `json:"cwd"`
@@ -92,7 +110,7 @@ func readCodexSessionMeta(path string) (cwd, title string, byKaji bool) {
 			continue
 		}
 		p := row.Payload
-		if p.Originator == codexClientName || strings.HasPrefix(string(p.Source), "{") && strings.Contains(string(p.Source), `"subagent"`) {
+		if p.Originator == codexClientName || len(p.Source) > 0 && p.Source[0] == '{' && bytes.Contains(p.Source, codexSubagentBytes) {
 			return "", "", true
 		}
 		if cwd == "" {
@@ -120,9 +138,65 @@ func readCodexSessionMeta(path string) (cwd, title string, byKaji bool) {
 
 // firstAsk is text as a title, or "" for what an agent wrote in the user's place, which starts with a tag.
 func firstAsk(text string) string {
-	text = strings.Join(strings.Fields(text), " ")
-	if strings.HasPrefix(text, "<") {
+	const maxRunes = 72
+	// Skip leading whitespace before allocating or copying.
+	i := 0
+	for i < len(text) {
+		c := text[i]
+		if c < utf8.RuneSelf {
+			if c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f' {
+				i++
+				continue
+			}
+			break
+		}
+		r, sz := utf8.DecodeRuneInString(text[i:])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		i += sz
+	}
+	if i >= len(text) || text[i] == '<' {
 		return ""
 	}
-	return sessionTitle(text)
+	var b strings.Builder
+	b.Grow(min(len(text)-i, maxRunes+4))
+	runes := 0
+	inSpace := false
+	for i < len(text) {
+		var r rune
+		var sz int
+		if c := text[i]; c < utf8.RuneSelf {
+			if c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f' {
+				inSpace = true
+				i++
+				continue
+			}
+			r, sz = rune(c), 1
+		} else {
+			r, sz = utf8.DecodeRuneInString(text[i:])
+			if unicode.IsSpace(r) {
+				inSpace = true
+				i += sz
+				continue
+			}
+		}
+		if inSpace {
+			if runes == maxRunes {
+				b.WriteString("…")
+				return b.String()
+			}
+			b.WriteByte(' ')
+			runes++
+			inSpace = false
+		}
+		if runes == maxRunes {
+			b.WriteString("…")
+			return b.String()
+		}
+		b.WriteString(text[i : i+sz])
+		runes++
+		i += sz
+	}
+	return b.String()
 }

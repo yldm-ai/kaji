@@ -521,12 +521,26 @@ func (e *Engine) ListRuns(workflowID string, limit int) ([]protocol.WorkflowRun,
 	if err != nil {
 		return nil, err
 	}
-	for _, run := range slices.Concat(open, unseen) {
-		if !slices.ContainsFunc(runs, func(r protocol.WorkflowRun) bool { return r.ID == run.ID }) {
-			runs = append(runs, run)
+	if len(open) == 0 && len(unseen) == 0 {
+		return runs, nil
+	}
+	seen := make(map[string]struct{}, len(runs)+len(open)+len(unseen))
+	for i := range runs {
+		seen[runs[i].ID] = struct{}{}
+	}
+	added := false
+	for _, list := range [2][]protocol.WorkflowRun{open, unseen} {
+		for _, run := range list {
+			if _, ok := seen[run.ID]; !ok {
+				seen[run.ID] = struct{}{}
+				runs = append(runs, run)
+				added = true
+			}
 		}
 	}
-	slices.SortStableFunc(runs, func(a, b protocol.WorkflowRun) int { return b.StartedAt.Compare(a.StartedAt) })
+	if added {
+		slices.SortStableFunc(runs, func(a, b protocol.WorkflowRun) int { return b.StartedAt.Compare(a.StartedAt) })
+	}
 	return runs, nil
 }
 
