@@ -104,6 +104,21 @@ func TestRoutineAnswers(t *testing.T) {
 			t.Errorf("%+v: %q, %v, want %q", c.form.Questions, got, ok, c.want)
 		}
 	}
+	// What an option says it does counts like a sentence beside the question.
+	for _, c := range []struct {
+		question, description, want string
+	}{
+		{"Should I continue?", "Go on with the refactoring", "Yes"},
+		{"Should I continue?", "Drops the old table and creates it again", ""},
+		{"Should I push the branch?", "Your next pull request will show it", "Yes"},
+		{"Should I push the branch?", "This deploys to production", ""},
+	} {
+		q := form(c.question, "Yes", "No")
+		q.Questions[0].Options[0].Description = c.description
+		if got, ok := RoutineAnswers(q); ok != (c.want != "") || got["Next"] != c.want {
+			t.Errorf("%q with %q: %q, %v, want %q", c.question, c.description, got, ok, c.want)
+		}
+	}
 	plan := form("Should I continue?")
 	plan.Kind = "plan"
 	two := form("Should I push?")
