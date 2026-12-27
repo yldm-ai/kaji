@@ -24,7 +24,7 @@ func OfferThroughAnyTLS(offer protocol.PairingOffer, link string) (protocol.Pair
 	if err := t.Check(); err != nil {
 		return offer, "", err
 	}
-	offer.TailnetURL, offer.DirectURL = "", t.URI()
+	offer.TailnetURL, offer.DirectURL, offer.Addresses = "", t.URI(), ""
 	encoded, err := relay.EncodePairingURL(offer)
 	return offer, encoded, err
 }

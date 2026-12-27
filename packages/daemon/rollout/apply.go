@@ -65,6 +65,9 @@ type ApplyOptions struct {
 	Retry bool
 }
 
+// appManaged is why a daemon that the Kaji app started gets no build: the app brings its own, and replacing it from here would restart the app's daemon under its user.
+const appManaged = "the Kaji app on that computer updates this daemon; update the app there"
+
 // Apply offers a build to the daemon of this computer, which replaces itself by it and goes back when it does not come up. Apply then watches its health, and ends it when it stops answering, after which the previous build starts.
 func Apply(ctx context.Context, o ApplyOptions) Result {
 	home, err := config.ResolveHomeDir(o.Home)
@@ -78,7 +81,7 @@ func Apply(ctx context.Context, o ApplyOptions) Result {
 	case !ok:
 		return Result{Outcome: Skipped, Detail: "no daemon is running"}
 	case inst.DesktopManaged:
-		return Result{Outcome: Skipped, Version: inst.Version, Detail: "the desktop app manages this daemon"}
+		return Result{Outcome: Skipped, Version: inst.Version, Detail: appManaged}
 	case !inst.Healthy:
 		return Result{Outcome: Waiting, Version: inst.Version, Detail: "the daemon does not answer"}
 	}
@@ -89,7 +92,7 @@ func Apply(ctx context.Context, o ApplyOptions) Result {
 	if inst.BuildSHA256 == o.SHA256 {
 		return Result{Outcome: Current, Version: from}
 	}
-	st, err := versions(ctx, inst)
+	st, err := versions(ctx, home, inst)
 	if err != nil {
 		return Result{Outcome: Waiting, Version: from, Detail: err.Error()}
 	}
@@ -112,7 +115,7 @@ func Apply(ctx context.Context, o ApplyOptions) Result {
 
 	err = selfupdate.Offer(home, devrelease.DaemonTarget{Binary: o.Binary, SHA256: o.SHA256, Revision: o.Commit, Version: o.Version, Repo: repoOf(o.Version)})
 	if err == nil {
-		err = deploy(ctx, inst)
+		err = deploy(ctx, home, inst)
 	}
 	if err != nil {
 		return Result{Outcome: Waiting, Version: from, Detail: err.Error()}
@@ -144,10 +147,10 @@ const (
 	returnTimeout = 90 * time.Second
 )
 
-func versions(ctx context.Context, inst control.Instance) (st protocol.DaemonVersions, err error) {
+func versions(ctx context.Context, home string, inst control.Instance) (st protocol.DaemonVersions, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	cl, err := devrelease.Connect(ctx, inst)
+	cl, err := devrelease.Connect(ctx, home, inst)
 	if err != nil {
 		return st, err
 	}
@@ -158,10 +161,10 @@ func versions(ctx context.Context, inst control.Instance) (st protocol.DaemonVer
 	return cl.DaemonVersions(ctx)
 }
 
-func deploy(ctx context.Context, inst control.Instance) error {
+func deploy(ctx context.Context, home string, inst control.Instance) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	cl, err := devrelease.Connect(ctx, inst)
+	cl, err := devrelease.Connect(ctx, home, inst)
 	if err != nil {
 		return err
 	}
@@ -189,7 +192,7 @@ func outcome(ctx context.Context, home string, inst control.Instance, before *pr
 			return protocol.DaemonRollout{}, errEnded
 		}
 		if err == nil && ok && now.Healthy {
-			if st, err := versions(ctx, now); err == nil && st.Rollout != nil && st.Rollout.To == o.Version && st.Rollout.State != protocol.RolloutRunning && (before == nil || !before.StartedAt.Equal(st.Rollout.StartedAt)) {
+			if st, err := versions(ctx, home, now); err == nil && st.Rollout != nil && st.Rollout.To == o.Version && st.Rollout.State != protocol.RolloutRunning && (before == nil || !before.StartedAt.Equal(st.Rollout.StartedAt)) {
 				return *st.Rollout, nil
 			}
 		}

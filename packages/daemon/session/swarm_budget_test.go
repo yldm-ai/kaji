@@ -5,6 +5,7 @@ package session
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -56,6 +57,34 @@ func heardOfSwarm(t *testing.T, st *store.Store, leadID string) (out []string) {
 		}
 	}
 	return out
+}
+
+// TestLeadHearsOfTheLimitWhenWorkersEndTogether ends all workers of a stopped swarm at the same moment: the one message about them still names the limit.
+func TestLeadHearsOfTheLimitWhenWorkersEndTogether(t *testing.T) {
+	m, st, _ := budgetManager(t, protocol.DaemonConfig{})
+	stop := &protocol.TurnLimit{Kind: protocol.LimitSwarmTime, Limit: 1}
+	for range 100 {
+		lead := budgetSession(t, m, "", "Lead")
+		sw, err := m.OpenSwarm(store.Swarm{CallerSessionID: lead.ID}, slices.Repeat([]store.SwarmTask{{Title: "a", Prompt: "p"}}, 30))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, queued, _, _ := m.SwarmState(sw.ID)
+		m.orch.mu.Lock()
+		cur := m.orch.swarms[sw.ID]
+		cur.Stop, cur.StoppedAt = stop, new(time.Now().UTC())
+		m.orch.swarms[sw.ID] = cur
+		m.orch.mu.Unlock()
+		var wg sync.WaitGroup
+		for _, sub := range queued {
+			wg.Go(func() { m.dropForBudget(sub, stop) })
+		}
+		wg.Wait()
+		waitFor(t, "the message", func() bool { return len(heardOfSwarm(t, st, lead.ID)) > 0 })
+		if heard := heardOfSwarm(t, st, lead.ID); len(heard) != 1 || !strings.Contains(heard[0], stop.Text()) {
+			t.Fatalf("the lead was not told of the limit: %q", heard)
+		}
+	}
 }
 
 func TestSwarmEndsWhenItsMoneyIsSpent(t *testing.T) {

@@ -293,6 +293,46 @@ func TestClaudeSessionInterruptKeepsProcess(t *testing.T) {
 	}
 }
 
+// A kept process goes on as long as what plugins ask of the launch holds for it.
+func TestClaudeSessionStartsAgainForAnotherLaunch(t *testing.T) {
+	c := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: writeClaudeSessionWrapper(t)})
+	base := TurnRequest{SessionID: "a", Cwd: t.TempDir(), Prompt: "hi", LaunchEnv: map[string]string{"FIRST_ONLY": "1", "REGION": "eu"},
+		AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+			return "", context.Canceled
+		}}
+	t.Cleanup(func() { c.CloseSession("a") })
+	var last *claudeSession
+	for _, step := range []struct {
+		name  string
+		env   map[string]string
+		wrap  []string
+		fresh bool
+	}{
+		{"first launch", base.LaunchEnv, nil, true},
+		{"without what only the first launch had", map[string]string{"REGION": "eu"}, nil, false},
+		{"another value", map[string]string{"REGION": "us"}, nil, true},
+		{"a new variable", map[string]string{"REGION": "us", "TOKEN": "x"}, nil, true},
+		{"a wrapper", map[string]string{"REGION": "us", "TOKEN": "x"}, []string{"/usr/bin/env"}, true},
+		{"the same wrapper", map[string]string{"REGION": "us", "TOKEN": "x"}, []string{"/usr/bin/env"}, false},
+	} {
+		req := base
+		req.LaunchEnv, req.Wrap = step.env, step.wrap
+		if last != nil {
+			req.Resume = &protocol.SessionPersistenceHandle{ProviderSessionID: "sess-live"}
+		}
+		if _, err := c.RunTurn(t.Context(), req, newRecordingSink()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		c.sessions.mu.Lock()
+		cur := c.sessions.bySession["a"]
+		c.sessions.mu.Unlock()
+		if cur == nil || (cur != last) != step.fresh {
+			t.Errorf("%s: new process = %v, want %v", step.name, cur != last, step.fresh)
+		}
+		last = cur
+	}
+}
+
 func TestClaudeSessionTurnOnExitedProcessIsRefusedAndRetried(t *testing.T) {
 	bin := writeClaudeSessionWrapper(t)
 	cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin})
@@ -472,5 +512,44 @@ func TestSubagentModelFollowsItsAnswers(t *testing.T) {
 		if got := models(step.model, step.typ); !slices.Equal(got, step.want) {
 			t.Errorf("step %d reports %q, want %q", i, got, step.want)
 		}
+	}
+}
+
+// Claude waits for the answer to every request it makes, and says when it no longer needs one.
+func TestClaudeRequestsAreAnsweredOrWithdrawn(t *testing.T) {
+	const done = `echo '{"type":"assistant","message":{"content":[{"type":"text","text":"done"}]},"session_id":"s"}'
+echo '{"type":"result","subtype":"success","session_id":"s"}'
+while read -r line; do :; done
+`
+	for _, tc := range []struct{ name, body string }{
+		{"a question of an MCP server", `echo '{"type":"control_request","request_id":"e1","request":{"subtype":"elicitation","mcp_server_name":"m","message":"Which one?"}}'
+await '"action":"decline"'
+`},
+		{"a request Kaji does not know", `echo '{"type":"control_request","request_id":"u1","request":{"subtype":"from_a_later_version"}}'
+await '"subtype":"error"'
+`},
+		{"a withdrawn permission", `echo '{"type":"control_request","request_id":"p1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}'
+while [ ! -e "$ASKED" ]; do sleep 0.05; done
+echo '{"type":"control_cancel_request","request_id":"p1"}'
+while [ ! -e "$ASKED.over" ]; do sleep 0.05; done
+`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: scriptedAgent(t, "await '\"user\"'\n"+tc.body+done)})
+			t.Cleanup(func() { cl.CloseSession("se-1") })
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			asked := filepath.Join(t.TempDir(), "asked")
+			res, err := cl.RunTurn(ctx, TurnRequest{SessionID: "se-1", Cwd: t.TempDir(), Prompt: "hi", Env: map[string]string{"ASKED": asked},
+				AskPermission: func(ctx context.Context, _ protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+					_ = os.WriteFile(asked, nil, 0o600)
+					<-ctx.Done()
+					_ = os.WriteFile(asked+".over", nil, 0o600)
+					return protocol.PermissionDeny, ctx.Err()
+				}}, newRecordingSink())
+			if err != nil || res.LastText != "done" {
+				t.Fatalf("text = %q, err = %v", res.LastText, err)
+			}
+		})
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/cloud"
+	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
 	"github.com/yldm-ai/kaji/packages/daemon/nodecreds"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -101,7 +102,7 @@ func (d *Daemon) projectRemotes(context.Context) []string {
 	var out []string
 	for _, p := range projects {
 		if p.RemoteURL != "" {
-			out = append(out, withoutLogin(p.RemoteURL))
+			out = append(out, gitremote.WithoutLogin(p.RemoteURL))
 		}
 	}
 	return out

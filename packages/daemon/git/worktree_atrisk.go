@@ -43,6 +43,9 @@ func IsRegenerableDirName(name string) bool {
 	return ok
 }
 
+// WatchCanaryPrefix starts the name of the file that the daemon puts into a folder for a moment to see whether its watcher reports it. It is nobody's work.
+const WatchCanaryPrefix = "kaji-watch-canary-"
+
 var (
 	disposableFileNameSet  = map[string]struct{}{".DS_Store": {}, "Thumbs.db": {}, "desktop.ini": {}, ".eslintcache": {}}
 	disposableFileSuffixes = []string{".pyc", ".pyo", ".tsbuildinfo", ".log"}
@@ -219,6 +222,9 @@ func isRegenerableEntry(name string, isDir bool) bool {
 		return IsRegenerableDirName(name)
 	}
 	if _, ok := disposableFileNameSet[name]; ok {
+		return true
+	}
+	if strings.HasPrefix(name, WatchCanaryPrefix) {
 		return true
 	}
 	for _, suffix := range disposableFileSuffixes {

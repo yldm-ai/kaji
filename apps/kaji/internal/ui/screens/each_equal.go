@@ -163,6 +163,7 @@ func EqualPermissionRequest(a, b protocol.SessionPermissionRequest) bool {
 		a.Resolved == b.Resolved &&
 		a.Decision == b.Decision &&
 		slices.Equal(a.AlwaysRules, b.AlwaysRules) &&
+		companydata.EqualPtr(a.App, b.App) &&
 		companydata.EqualPtr(a.AutoReview, b.AutoReview)
 }
 
@@ -348,6 +349,7 @@ func EqualSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		a.ReadOnly == b.ReadOnly &&
 		equalMoveProposalPtr(a.MoveProposal, b.MoveProposal) &&
 		slices.Equal(a.RuleProposals, b.RuleProposals) &&
+		companydata.EqualPtr(a.SkillProposal, b.SkillProposal) &&
 		companydata.EqualPtr(a.AutoCompact, b.AutoCompact) &&
 		slices.Equal(a.PermissionRules, b.PermissionRules) &&
 		a.CompactionCount == b.CompactionCount &&

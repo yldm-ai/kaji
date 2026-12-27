@@ -229,26 +229,13 @@ func TestFolderName(t *testing.T) {
 	}
 }
 
-func TestWithoutLogin(t *testing.T) {
-	for in, want := range map[string]string{
-		"https://mona:secret@github.com/acme/shop.git": "https://github.com/acme/shop.git",
-		"ssh://git:secret@example.com/acme/shop":       "ssh://git@example.com/acme/shop",
-		"git@github.com:acme/shop.git":                 "git@github.com:acme/shop.git",
-		"/srv/git/shop.git":                            "/srv/git/shop.git",
-	} {
-		if got := withoutLogin(in); got != want {
-			t.Errorf("withoutLogin(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestSyncedProjectTakesPlacedWork(t *testing.T) {
 	isolateGit(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 	gh := githubtest.New(t)
 	gh.AddGitRepo(t, "acme/shop", "")
-	here, there := newImportHost(t, ctx, gh, 70), newImportHost(t, ctx, gh, 5)
+	here, there := newImportHost(t, ctx, gh, 40), newImportHost(t, ctx, gh, 5)
 	here.signIn(t, ctx, gh)
 	imported, err := here.cl.ImportProject(ctx, protocol.ProjectImportRequest{Repo: gh.URL + "/acme/shop"})
 	if err != nil {

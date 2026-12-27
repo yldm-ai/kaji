@@ -55,9 +55,9 @@ func (r Root) Render(cx *core.Scope) core.Node {
 
 	welcome(cx, app)
 	// Every page the app opens is pushed over the one that shows, so there is nothing to bring to the front.
-	approot.OpenNotifications(cx, app, true, func() {})
+	approot.OpenNotifications(cx, app, true, func() {}, func() {})
 	approot.WatchLinks(cx, app)
-	approot.OpenLinks(cx, app)
+	approot.OpenLinks(cx, app, func() {})
 	stack.WatchReturn(cx)
 
 	run := func(id string) bool { return approot.RunAction(cx, app, id) }
@@ -66,6 +66,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	if core.Untracked(cx, cx.Env().Idiom) != core.IdiomTablet {
 		sheets = sheetui.New()
 		workspace.RuleView.Provide(cx, reviewui.RuleSheet)
+		workspace.SkillView.Provide(cx, reviewui.SkillSheet)
 	}
 	return core.View{
 		TestID: "kaji-root",

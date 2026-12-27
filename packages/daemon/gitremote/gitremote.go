@@ -434,3 +434,22 @@ func (r Remote) effectivePort() string {
 	}
 	return r.Port
 }
+
+// WithoutLogin is address without a password, and without a user name unless ssh needs it. It also works on an address that is no valid URL, such as one with a bare % in the password.
+func WithoutLogin(address string) string {
+	scheme, rest, ok := strings.Cut(address, "://")
+	if !ok {
+		return address
+	}
+	host, _, _ := strings.Cut(rest, "/")
+	at := strings.LastIndexByte(host, '@')
+	if at < 0 {
+		return address
+	}
+	login := ""
+	if strings.HasSuffix(strings.ToLower(scheme), "ssh") {
+		user, _, _ := strings.Cut(host[:at], ":")
+		login = user + "@"
+	}
+	return scheme + "://" + login + rest[at+1:]
+}

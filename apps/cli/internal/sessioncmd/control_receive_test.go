@@ -54,6 +54,12 @@ func TestControlReceive(t *testing.T) {
 		t.Fatalf("%+v, %v", resp, err)
 	}
 	_ = resp.Body.Close()
+	// A client that only connected must not make the end of the receiver an error.
+	silent, err := net.Dial("tcp", f.listen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
 	stop()
 	select {
 	case err := <-done:

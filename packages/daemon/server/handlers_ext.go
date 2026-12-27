@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -45,8 +46,9 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 	case protocol.MsgSessionQueueRemoveReq:
 		var req protocol.QueueRemoveRequest
 		_ = json.Unmarshal(sm.Data, &req)
+		before, _ := d.sessions.Get(req.SessionID)
 		ag, err := d.sessions.RemoveQueuedMessage(req.SessionID, req.MessageID)
-		if err == nil && ag.Labels[protocol.LabelShip] == req.MessageID {
+		if ship := ag.Labels[protocol.LabelShip]; err == nil && ship != "" && slices.ContainsFunc(before.QueuedMessages, func(q protocol.QueuedMessage) bool { return q.ID == req.MessageID && q.ClientMessageID == ship }) {
 			// Its turn never comes, so nothing else would end the ship.
 			ag, err = d.sessions.Update(protocol.UpdateSessionRequest{SessionID: ag.ID, Labels: map[string]string{protocol.LabelShip: ""}})
 		}
@@ -211,6 +213,9 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		if (req.Action == "" || req.Action == protocol.WorktreeActionBranchOff) && req.CheckoutSource == nil && strings.TrimSpace(req.RefName) == "" {
 			// A plain branch-off goes through the plugin worktree lifecycle (worktree.create.before/after, worktree managers).
 			var wtDir, branch string
+			if req.BaseBranch == "" {
+				req.BaseBranch = d.git.ChosenBase(ctx, req.RepoRoot)
+			}
 			wtDir, branch, err = d.createWorktreeWithPlugins(ctx, req.RepoRoot, req.Branch, req.BaseBranch, req.TargetDir)
 			res = protocol.WorktreeCreateResult{Path: wtDir, Branch: branch, BaseBranch: req.BaseBranch}
 		} else {

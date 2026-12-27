@@ -2,11 +2,14 @@ package state
 
 import (
 	"errors"
+	"log/slog"
 	"net"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
@@ -45,13 +48,30 @@ func dialReason(err error) string {
 	if errors.As(err, &unreachable) {
 		return unreachable.Error()
 	}
+	var name *client.HostNameError
+	if errors.As(err, &name) {
+		return name.Error()
+	}
 	return err.Error()
+}
+
+// hostNameHelp says what brings a computer back that answers but not to the name in its address, or "".
+func (s *AppState) hostNameHelp(err error) string {
+	var name *client.HostNameError
+	if !errors.As(err, &name) {
+		return ""
+	}
+	return locales.ConnHostName(s.Scope, name.Name)
 }
 
 // connFailed shows why attempt of dial seq failed; again tells whether the app keeps trying. A retry it made by itself shows the failure only once the host has been away for reconnectGrace.
 func (s *AppState) connFailed(seq uint64, help, detail string, attempt int, again bool) {
 	if s.shownDial != seq {
 		return
+	}
+	// The app dials again and again, and one line for each reason is enough.
+	if detail != s.ConnError.GetUntracked() {
+		slog.Warn("No connection", "host", s.ActiveHostID.GetUntracked(), "err", detail)
 	}
 	s.ConnHelp.Set(help)
 	s.ConnError.Set(detail)

@@ -55,6 +55,8 @@ type liveSession struct {
 	finishChans         []chan struct{}
 	// handover is open while a message taken from the queue has not started its turn yet: the session already reads as idle although that work is still to come. Waiters hold on until it closes.
 	handover chan struct{}
+	// stopHandover is set when the session was stopped while handover is open: the turn that message starts is stopped at once.
+	stopHandover bool
 	// withdrawn holds, by ID, a channel for every queued message that was withdrawn or whose sender waits for it; withdrawing the message closes it.
 	withdrawn map[string]chan struct{}
 	env       map[string]string
@@ -69,6 +71,8 @@ type liveSession struct {
 	retrying bool
 	// usage tracks the running turn's usage-limit evidence and the armed continuation at reset (see usage_limit.go).
 	usage usageLimitState
+	// continues is set when the previous daemon ended the session's turn and this one goes on with it (see goes_on.go). It never changes.
+	continues *continuation
 	// backup tracks the models that failed on the running work (see backup_model.go).
 	backup backupState
 	// goal tracks the running turn's goal progress evidence (see goal.go).
@@ -95,6 +99,9 @@ type liveSession struct {
 	stoppedTurnID, cutTurnID string
 	// abortedTurnID is the turn Abort was called on; stoppedTurnID may also be one the scheduler paused.
 	abortedTurnID string
+	// promptSpoken and promptStallMinutes are the settings the running turn's prompt was sent with, for when the daemon sends it again.
+	promptSpoken       bool
+	promptStallMinutes *int
 	// subagentsDone reports the session's end to its followers when no turn follows its last background subagent (see awaitOwnTurnLocked).
 	subagentsDone *time.Timer
 	// waitCheck looks again at what the session waits for (see waiting.go).
@@ -153,6 +160,8 @@ type Manager struct {
 	// usageWindows and autoResumeDefault feed usage-limit recovery (see usage_limit.go).
 	usageWindows      func(provider string) []protocol.UsageMetric
 	autoResumeDefault func() bool
+	// resumeGate is asked before a session continues at the reset of its usage limit (see SetResumeGate).
+	resumeGate atomic.Pointer[func(sessionID, runID string) bool]
 	// autoReviewer is the model reviewer of the auto permission mode (see auto_review.go). It is atomic because it is read while a turn waits on a permission.
 	autoReviewer atomic.Pointer[autoreview.Generator]
 	// titleGen writes session titles after the first turn and on regenerate (see titles.go).
@@ -163,6 +172,9 @@ type Manager struct {
 	recaps atomic.Pointer[recapWriter]
 	// suggestReplies writes the replies suggested after a turn (see suggested_replies.go).
 	suggestReplies atomic.Pointer[ReplySuggester]
+	// skillCheck and skillAnswers are for the skills sessions propose (see skill_proposal.go).
+	skillCheck   func(protocol.SkillProposal) (protocol.SkillProposal, error)
+	skillAnswers sync.Mutex
 	// secrets supplies workspace secrets for provider env and output redaction (see secrets.go).
 	secrets atomic.Pointer[SecretSource]
 	// worktreeEnv supplies the port and paths of a workspace's worktree for provider env (see SetWorktreeEnv).
@@ -221,6 +233,10 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 	for _, a := range unreadable {
 		m.unreadable[a.ID] = a.ParentID
 	}
+	held, err := st.RestartHeldSessions()
+	if err != nil {
+		return nil, err
+	}
 	for _, a := range existing {
 		if a.Finish == nil && a.LastSequence > 0 && !a.Archived && protocol.SessionStateFinished(protocol.SessionHookState(a)) {
 			// The daemon that saved it did not note when it finished; its last change is the closest there is.
@@ -251,8 +267,9 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		if settleRecoveredRuntime(&a, live) {
 			a, _ = st.SaveSession(a)
 		}
-		// The restart cut the goal's turn short without a verdict, so the goal waits for the user to resume it; a goal waiting for its usage limit keeps waiting.
-		if !resumes && a.Goal != nil && a.Goal.Status == protocol.GoalActive && pauseGoalLocked(&a) {
+		// Nobody goes on with the goal's turn, which ended without a verdict, so the goal waits for the user to resume it. After an update the turn goes on, or the next one was only held; a goal waiting for its usage limit keeps waiting.
+		goesOn := resumes || a.Labels[resumeOnStartupLabel] == "true" || slices.Contains(held, a.ID)
+		if !goesOn && a.Goal != nil && a.Goal.Status == protocol.GoalActive && pauseGoalLocked(&a) {
 			a, _ = st.SaveSession(a)
 		}
 		// A permission request ends with the daemon that asked it, and a turn that goes on asks again.
@@ -269,6 +286,9 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
 			scheduleRun:     a.Labels[protocol.LabelScheduleRun],
 			reattaching:     live,
+		}
+		if !a.Archived && a.Labels[resumeOnStartupLabel] == "true" && a.Labels["kaji.bot_role"] != "studio" {
+			la.continues = &continuation{done: make(chan struct{})}
 		}
 		if a.Usage != nil && (live || (a.Persistence != nil && m.keepsSessionCost(a.Provider))) {
 			// The session's cost counter goes on where it was.
@@ -766,8 +786,12 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		return saved, nil
 	}
 
+	stopped := queued && la.stopHandover
+	if stopped {
+		la.stopHandover = false
+	}
 	if isCompactionSource(src) {
-		return m.startCompactionLocked(la, req.Text, src.Event)
+		return m.startCompactionLocked(la, req.Text, src.Event, stopped)
 	}
 
 	if src == nil && protocol.IsDefaultSessionTitle(la.snap.Title) && !la.snap.UserTitled() {
@@ -798,8 +822,13 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	la.snap.AttentionRequired = false
 	la.snap.AttentionReason = ""
 	la.snap.AttentionTimestamp = nil
+	la.promptSpoken, la.promptStallMinutes = req.Spoken, req.TurnStallMinutes
 	ctx, cancel := context.WithCancel(context.Background())
 	la.cancelTurn = cancel
+	if stopped {
+		m.markStoppedLocked(la)
+		cancel()
+	}
 	snap := la.snap
 	m.swarmTurnBegan(snap.ID)
 	la.mu.Unlock()
@@ -1189,6 +1218,7 @@ func (m *Manager) requeueLateSteers(la *liveSession, undelivered []string) {
 
 // newSink returns the sink that stores and streams the output of turn turnID.
 func (m *Manager) newSink(la *liveSession, snap protocol.SessionSnapshot, turnID string) *managerSink {
+	calls := m.limitConfig().TurnRepeatCalls
 	s := &managerSink{
 		mgr:       m,
 		la:        la,
@@ -1197,7 +1227,8 @@ func (m *Manager) newSink(la *liveSession, snap protocol.SessionSnapshot, turnID
 		turnID:    turnID,
 		tools:     make(map[string]*protocol.TimelineRow),
 		red:       m.redactorFor(snap.WorkspaceID),
-		repeat:    repeatGuard{max: m.limitConfig().TurnRepeatCalls},
+		repeat:    repeatGuard{max: calls},
+		thinking:  thinkingGuard{off: calls <= 0},
 	}
 	if turnID != "" {
 		la.mu.Lock()
@@ -1210,6 +1241,9 @@ func (m *Manager) newSink(la *liveSession, snap protocol.SessionSnapshot, turnID
 // endTurn settles a turn its provider returned from.
 func (m *Manager) endTurn(la *liveSession, snap protocol.SessionSnapshot, sink *managerSink, startedAt time.Time, res providers.TurnResult, err error, hooks LifecycleHooks) {
 	turnID := sink.turnID
+	if m.leaveCutTurn(la, sink, res, err) {
+		return
+	}
 	if errors.Is(err, providers.ErrTurnDetached) {
 		sink.leave()
 		la.mu.Lock()
@@ -1447,6 +1481,15 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 		req.AutoReview = review
 	}
 	req.AlwaysRules = autoreview.CommandRules(req, cwd)
+	resp, err := m.askPermission(ctx, la, req)
+	if err == nil && resp.Decision == protocol.PermissionAllowAlways {
+		resp.Decision = m.addPermissionRules(la, req, resp.Scope)
+	}
+	return resp, err
+}
+
+// askPermission shows req to the user and waits for the answer.
+func (m *Manager) askPermission(ctx context.Context, la *liveSession, req protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
 	la.mu.Lock()
 	ch := make(chan protocol.PermissionResponseRequest, 1)
 	la.permWaiters[req.ID] = ch
@@ -1476,9 +1519,6 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 		m.clearPendingPermission(la, req.ID, "canceled")
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, ctx.Err()
 	case resp := <-ch:
-		if resp.Decision == protocol.PermissionAllowAlways {
-			resp.Decision = m.addPermissionRules(la, req, resp.Scope)
-		}
 		return resp, nil
 	}
 }
@@ -1626,6 +1666,9 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	switch {
 	case errors.Is(turnErr, context.Canceled):
 		la.snap.Status = protocol.SessionStatusIdle
+		if stopped {
+			la.dropResumeMarkLocked()
+		}
 		if la.dispatchAfterCancel && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
 			if held {
 				m.noteHeldLocked(la)
@@ -1788,7 +1831,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 
 	m.broadcastUpdate(saved)
 	if attention != "" {
-		m.broadcastAttention(AttentionSignal{Session: saved, Reason: attention, UnreadSince: saved.AttentionTimestamp})
+		m.broadcastAttention(AttentionSignal{Session: saved, TurnID: turnID, Reason: attention, UnreadSince: saved.AttentionTimestamp})
 	}
 	for _, ch := range waiters {
 		close(ch)
@@ -1818,18 +1861,29 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 // beginHandoverLocked marks a message as taken from the queue but not started; the returned func ends that once the message was delivered. The caller holds la.mu.
 func (la *liveSession) beginHandoverLocked() func() {
 	ch := make(chan struct{})
-	la.handover = ch
+	la.handover, la.stopHandover = ch, false
 	return func() {
 		la.mu.Lock()
 		if la.handover == ch {
-			la.handover = nil
+			la.handover, la.stopHandover = nil, false
 		}
 		la.mu.Unlock()
 		close(ch)
 	}
 }
 
-// Abort cancels a running turn.
+// markStoppedLocked records that somebody stops the running turn and returns what cancels it, or nil when none runs. Caller holds la.mu.
+func (m *Manager) markStoppedLocked(la *liveSession) context.CancelFunc {
+	if la.cancelTurn != nil {
+		la.stoppedTurnID = la.snap.ActiveTurnID
+		la.abortedTurnID = la.snap.ActiveTurnID
+		// Whoever stops a worker means it, also when the scheduler was about to pause it only.
+		m.keepSwarmWorker(la.snap.ID)
+	}
+	return la.cancelTurn
+}
+
+// Abort cancels a running turn, or the one that a message on its way from the queue is about to start.
 func (m *Manager) Abort(sessionID string) error {
 	m.mu.RLock()
 	la, ok := m.sessions[sessionID]
@@ -1838,12 +1892,9 @@ func (m *Manager) Abort(sessionID string) error {
 		return fmt.Errorf("session %q not found", sessionID)
 	}
 	la.mu.Lock()
-	cancel := la.cancelTurn
-	if cancel != nil {
-		la.stoppedTurnID = la.snap.ActiveTurnID
-		la.abortedTurnID = la.snap.ActiveTurnID
-		// Whoever stops a worker means it, also when the scheduler was about to pause it only.
-		m.keepSwarmWorker(sessionID)
+	cancel := m.markStoppedLocked(la)
+	if cancel == nil && la.handover != nil {
+		la.stopHandover = true
 	}
 	la.mu.Unlock()
 	if cancel != nil {
@@ -2231,6 +2282,31 @@ func (m *Manager) LastReply(sessionID string) string {
 	return b.String()
 }
 
+// TurnReply is the reply that turn turnID ended with, "" when the agent said nothing in it, so that nobody takes the words of an earlier turn for its result. Without a turn it is LastReply.
+func (m *Manager) TurnReply(sessionID, turnID string) string {
+	if turnID == "" {
+		return m.LastReply(sessionID)
+	}
+	rows, err := m.store.TurnRows(sessionID, turnID)
+	if err != nil {
+		return ""
+	}
+	said := func(r protocol.TimelineRow) bool { return r.Item.Type == protocol.TimelineAssistantMessage }
+	end := len(rows)
+	for end > 0 && !said(rows[end-1]) {
+		end--
+	}
+	start := end
+	for start > 0 && said(rows[start-1]) {
+		start--
+	}
+	var b strings.Builder
+	for _, r := range rows[start:end] {
+		b.WriteString(r.Item.Text)
+	}
+	return b.String()
+}
+
 func (m *Manager) FetchTimeline(req protocol.FetchTimelineRequest) (protocol.FetchTimelineResponse, error) {
 	m.saveText(req.SessionID)
 	if req.Direction != "" {
@@ -2278,6 +2354,8 @@ type managerSink struct {
 	lingerTimer *time.Timer
 	// repeat finds a turn stuck on one tool call.
 	repeat repeatGuard
+	// thinking finds one stuck on one thought.
+	thinking thinkingGuard
 	// earlier holds the rows a turn taken up again after a daemon restart already has, indexed for O(1) FIFO matching (see reattach.go).
 	earlier *earlierRows
 	// shownLen is the byte length of the text those rows had, by sequence.
@@ -2304,6 +2382,10 @@ func (s *managerSink) updateLastSeq(seq int64) {
 func (s *managerSink) OnReasoningDelta(text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.turnID != "" && s.thinking.add(text) {
+		// Stopping waits for the provider, which calls this from its own stream.
+		go s.mgr.stopRepeatingTurn(s.la, s.sessionID, s.turnID, protocol.TurnRepeat{})
+	}
 	if s.red != nil {
 		text = s.reasoning().Write(text)
 	}
@@ -2361,6 +2443,7 @@ func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.Tool
 	}
 	s.tools[callID] = &row
 	s.repeat.started(callID, detail, time.Now())
+	s.thinking.calledTool()
 	s.updateLastSeq(row.Sequence)
 	rowCopy := row
 	s.mgr.broadcastStream(protocol.SessionStreamEvent{

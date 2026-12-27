@@ -217,6 +217,9 @@ func (m *Manager) saveProbe(h *protocol.ConnectedHost, found func(*protocol.Conn
 	*h = saved
 }
 
+// maxHealthAnswer bounds what a probe reads of the answer to /health, which is one short JSON object.
+const maxHealthAnswer = 4 << 10
+
 func (m *Manager) probeOneHost(ctx context.Context, h *protocol.ConnectedHost) {
 	healthURL := wsToHealthURL(h.URL)
 	httpCli := m.httpCli
@@ -265,22 +268,25 @@ func (m *Manager) probeOneHost(ctx context.Context, h *protocol.ConnectedHost) {
 		ServerID string `json:"serverId"`
 		Version  string `json:"version"`
 	}
-	_ = json.NewDecoder(resp.Body).Decode(&info)
-	_, _ = io.Copy(io.Discard, resp.Body)
+	answer := io.LimitReader(resp.Body, maxHealthAnswer)
+	_ = json.NewDecoder(answer).Decode(&info)
+	_, _ = io.Copy(io.Discard, answer)
 	_ = resp.Body.Close()
 	now := time.Now().UTC()
 	latency := now.Sub(start).Milliseconds()
 	m.saveProbe(h, func(h *protocol.ConnectedHost) {
 		h.LatencyMs = latency
+		h.Error = ""
 		if resp.StatusCode != http.StatusOK {
 			h.Status = "offline"
 			return
 		}
-		h.Status = "online"
-		// A pinned identity changes only when the user replaces it, so that the link can refuse another daemon at this address.
-		if h.ServerID == "" {
-			h.ServerID = info.ServerID
+		// Only the link pins an identity, when it connects. A probe compares the answer with it, as another daemon at this address is not this host.
+		if h.ServerID != "" && h.ServerID != info.ServerID {
+			h.Status, h.Error = LinkError, identityChanged(h.ServerID, info.ServerID)
+			return
 		}
+		h.Status = "online"
 		h.Version = info.Version
 		h.LastSeenAt = &now
 	})

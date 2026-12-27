@@ -11,9 +11,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// WindowLimits keep a window at a width its layout has room in: Kaji Desktop's sidebar, the rail of tools and 280 points for each side of a split stand beside each other.
+// Desktop keeps the task list and two 280-point panes visible. Files and Ports move into the sheet when the panel no longer fits.
 var (
-	WindowLimits       = core.WindowConstraints{MinWidth: sidebarWidth + 40 + 2*280}
+	WindowLimits       = core.WindowConstraints{MinWidth: sidebarWidth + 2*280}
 	StudioWindowLimits = core.WindowConstraints{MinWidth: 600}
 )
 
@@ -47,7 +47,7 @@ func installNewWindow(cx *core.Scope, app *state.AppState, studio StudioLayout) 
 
 // windowOptions starts a new window on the active host, with what it takes to connect to it, and knows this computer's daemon for when the user goes back to that.
 func windowOptions(app *state.AppState) state.BootOptions {
-	opts := state.BootOptions{SkipFirstRun: true, LocalHomeDir: app.DaemonHome(), Tailnet: app.Tailnet, Cloudflare: app.Cloudflare.Shared()}
+	opts := state.BootOptions{FurtherWindow: true, SkipFirstRun: true, LocalHomeDir: app.DaemonHome(), Tailnet: app.Tailnet, Cloudflare: app.Cloudflare.Shared()}
 	active := app.ActiveHostID.GetUntracked()
 	for _, h := range app.Hosts.GetUntracked() {
 		if h.IsLocal {

@@ -321,7 +321,7 @@ func TestStreetClearance(t *testing.T) {
 func TestWalkFromCampusToStreetStops(t *testing.T) {
 	for _, offset := range []float32{-2.3, -.8, 0, .8, 2.3} {
 		for v := range count {
-			w := Crossing{Offset: offset}.walker()
+			w := arriving(Crossing{Offset: offset})
 			w.visit(v, false)
 			for i := 0; i < 180 && len(w.route) > 0; i++ {
 				w.step(1.0/30, 0, 0, false)

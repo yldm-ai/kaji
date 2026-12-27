@@ -41,12 +41,13 @@ func FollowPreferences(cx *core.Scope, app *state.AppState, look func(variant st
 	})
 }
 
-// OpenNotifications takes the user to what a pressed notification is about, with reveal bringing the page to the front, and answers the session from a notification's buttons and its reply. owner is false in a second window: every window hears a choice, and the one that showed the notification answers it.
-func OpenNotifications(cx *core.Scope, app *state.AppState, owner bool, reveal func()) {
+// OpenNotifications takes the user to what a pressed notification is about, with front showing a hidden window first and reveal bringing the page to the front, and answers the session from a notification's buttons and its reply. owner is false in a second window: every window hears a choice, and the one that showed the notification answers it.
+func OpenNotifications(cx *core.Scope, app *state.AppState, owner bool, front, reveal func()) {
 	cx.OnNotificationPress(func(id string) {
 		if !owner {
 			return
 		}
+		front()
 		app.LeaveForLink()
 		// The studio's orders open where the player is, also on the map.
 		if strings.HasPrefix(id, "studio:") {
@@ -66,8 +67,9 @@ func WatchLinks(cx *core.Scope, app *state.AppState) {
 }
 
 // OpenLinks handles kaji://pair?..., kaji://session/<id> and kaji://terminal/<workspace>/<id> deep links (paseo:// too), session links (kaji://h/<serverId>/session/<sessionId>), prompt links and the links of the app icon's menu, and takes what other apps share. desktop.OnOpenLinks and mobile.OnOpenLinks register into the same handler list, which hands every link to each handler: one registration serves both, where two opened each link twice.
-func OpenLinks(cx *core.Scope, app *state.AppState) {
+func OpenLinks(cx *core.Scope, app *state.AppState, front func()) {
 	desktop.OnOpenLinks(cx, func(links []string) {
+		front()
 		app.Cloudflare.Leave(func() {
 			for _, u := range links {
 				openLink(cx, app, u)

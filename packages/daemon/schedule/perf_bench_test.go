@@ -5,6 +5,7 @@ package schedule
 import (
 	"fmt"
 	"net/http"
+	"reflect"
 	"strconv"
 	"sync"
 	"testing"
@@ -362,7 +363,7 @@ func TestExtractWebhookEventFastPathParity(t *testing.T) {
 	for _, tc := range ghCases {
 		t.Run("github/"+tc.name, func(t *testing.T) {
 			got := ExtractWebhookEvent(protocol.WebhookPresetGitHub, ghHeaders, []byte(tc.body), now)
-			if got != tc.want {
+			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("got %+v, want %+v", got, tc.want)
 			}
 		})
@@ -376,7 +377,7 @@ func TestExtractWebhookEventFastPathParity(t *testing.T) {
 		Source: protocol.ScheduleTriggerWebhook, Event: "merge_request", Action: "opened",
 		DeliveryID: "gl-uuid-1", Repository: "grp/svc", Number: 19, Sender: "dev", HeadSha: "deadbeef", ReceivedAt: now,
 	}
-	if gotGL != wantGL {
+	if !reflect.DeepEqual(gotGL, wantGL) {
 		t.Fatalf("gitlab got %+v, want %+v", gotGL, wantGL)
 	}
 }
