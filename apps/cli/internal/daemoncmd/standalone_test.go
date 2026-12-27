@@ -83,7 +83,7 @@ func connectTo(t *testing.T, ctx context.Context, home string) (*client.Client, 
 	if err != nil || !ok || !inst.Healthy {
 		t.Fatalf("find the daemon: %+v, %v, %v", inst, ok, err)
 	}
-	cl, err := devrelease.Connect(ctx, inst)
+	cl, err := devrelease.Connect(ctx, home, inst)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func (s *standaloneTest) roll(action string, target devrelease.DaemonTarget) pro
 	}
 	for {
 		if inst, ok, err := control.Find(s.home); err == nil && ok && inst.Healthy {
-			if cl, err := devrelease.Connect(s.ctx, inst); err == nil {
+			if cl, err := devrelease.Connect(s.ctx, s.home, inst); err == nil {
 				st, err := cl.DaemonVersions(s.ctx)
 				_ = cl.Close()
 				if r := st.Rollout; err == nil && r != nil && r.State != protocol.RolloutRunning && (before.Rollout == nil || !r.StartedAt.Equal(before.Rollout.StartedAt)) {

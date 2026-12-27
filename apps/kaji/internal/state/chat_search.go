@@ -97,7 +97,7 @@ func (s *AppState) SearchChats(query string) {
 	s.Scope.Run(func() { s.Scope.AfterFunc(chatSearchPause, ask) })
 }
 
-// OpenChatMatch opens the conversation of a match, on its own computer.
+// OpenChatMatch opens the conversation of a match at the message that matched, on its own computer.
 func (s *AppState) OpenChatMatch(m ChatMatch) {
 	s.ChatSearchOpen.Set(false)
 	open := func(workspace string) {
@@ -106,6 +106,10 @@ func (s *AppState) OpenChatMatch(m ChatMatch) {
 		}
 		s.SelectSession(m.SessionID)
 		s.ActivePane.Set(PaneChat)
+		// A title belongs to no message.
+		if m.Sequence > 0 {
+			s.JumpToTimelinePrompt(m.SessionID, m.Sequence)
+		}
 	}
 	if m.HostID == "" {
 		open(m.WorkspaceID)

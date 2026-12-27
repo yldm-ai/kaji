@@ -421,6 +421,9 @@ func (m *Manager) autonomousDone(la *liveSession, snap protocol.SessionSnapshot,
 	return func(res providers.TurnResult, turnErr error) {
 		once.Do(func() {
 			cancel()
+			if m.leaveCutTurn(la, sink, res, turnErr) {
+				return
+			}
 			model := snap.Model
 			if model == "" {
 				model = snap.Provider

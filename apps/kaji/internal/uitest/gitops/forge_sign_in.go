@@ -36,12 +36,9 @@ func ForgeSignIn(t *testing.T) {
 	app.Press("id:btn-settings-back")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 
-	// The daemon asks gh again a few seconds after it had no account.
-	app.WaitUntil(20*time.Second, func() bool {
-		fixture.ShowDocument(app, "chat")
-		fixture.ShowDocument(app, "git")
-		return !app.Exists("id:forge-sign-in-hint")
-	})
+	// The pane stays open and asks again by itself.
+	fixture.ShowDocument(app, "git")
+	app.WaitForGone("id:pane-git >> id:forge-sign-in-hint", 20*time.Second)
 }
 
 // ForgeSignInTerminal: the hint's button opens a terminal of the workspace that runs the sign-in.

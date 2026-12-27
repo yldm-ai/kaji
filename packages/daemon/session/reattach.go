@@ -4,6 +4,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"log"
 	"strings"
 	"time"
@@ -22,6 +23,37 @@ func (la *liveSession) dropResumeMarkLocked() {
 	if la.snap.Labels[resumeOnStartupLabel] != "" {
 		la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{resumeOnStartupLabel: ""})
 	}
+}
+
+// leaveCutTurn leaves a turn that ended with err because its daemon closes, and reports whether it did. The session stays at work, and the next daemon ends the turn and goes on with it (see ResumeRecoveredSessions), so nobody hears of a failure that is none: no schedule, workflow, board, goal, parent or phone.
+func (m *Manager) leaveCutTurn(la *liveSession, sink *managerSink, res providers.TurnResult, err error) bool {
+	if err == nil || errors.Is(err, providers.ErrTurnDetached) || !m.closing.Load() {
+		return false
+	}
+	turnID := sink.turnID
+	la.mu.Lock()
+	if la.snap.ActiveTurnID != turnID || la.snap.Labels[resumeOnStartupLabel] != "true" || la.stoppedTurnID == turnID || la.stalledTurnID == turnID {
+		la.mu.Unlock()
+		return false
+	}
+	la.mu.Unlock()
+	sink.leave()
+	la.mu.Lock()
+	m.recordUsageLocked(la, turnID, &res)
+	if res.Persistence != nil {
+		la.snap.Persistence = res.Persistence
+	}
+	if res.Usage != nil {
+		la.snap.Usage = res.Usage
+	}
+	m.settleHandoffLocked(la, &res, err)
+	m.requeueSteersLocked(la, append(res.Undelivered, la.closeSteeringLocked()...))
+	if saved, err := m.store.SaveSession(la.snap); err == nil {
+		la.snap = saved
+	}
+	la.mu.Unlock()
+	m.leaveTurn(sink.sessionID, turnID)
+	return true
 }
 
 // survivingSession reports whether the provider session of a session loaded at daemon start goes on in a worker (live), and whether its active turn does too (resumes).

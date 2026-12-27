@@ -6,6 +6,7 @@ import (
 	"container/list"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -99,6 +100,7 @@ func (c *commitDiffCache) set(key commitDiffKey, stamp gitAttrStamp, resp protoc
 		return
 	}
 	stored := cloneCommitDiffResponse(resp, "")
+	stored.Files = ownDiffFiles(resp.Files)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.entries == nil {
@@ -195,10 +197,7 @@ func (c *branchDiffCache) set(key branchDiffKey, stamp gitAttrStamp, files []pro
 	if diffFilesSizeBytes(files) > maxCachedBranchDiffBytes {
 		return
 	}
-	var stored []protocol.CheckoutDiffFile
-	if files != nil {
-		stored = slices.Clone(files)
-	}
+	stored := ownDiffFiles(files)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.entries == nil {
@@ -228,6 +227,17 @@ func (c *branchDiffCache) set(key branchDiffKey, stamp gitAttrStamp, files []pro
 		c.lru.Remove(oldest)
 		delete(c.entries, oldest.Value.(*cachedBranchDiff).key)
 	}
+}
+
+// ownDiffFiles copies files for a cache. Their names and patches are parts of git's output, which has the changes a diff leaves out too, such as those of a large generated file, and a part keeps all of it in memory. The contents are read one by one and shared with the blob cache.
+func ownDiffFiles(files []protocol.CheckoutDiffFile) []protocol.CheckoutDiffFile {
+	out := slices.Clone(files)
+	for i := range out {
+		f := &out[i]
+		f.Path, f.OldPath, f.Patch = strings.Clone(f.Path), strings.Clone(f.OldPath), strings.Clone(f.Patch)
+		f.OldBlob, f.NewBlob = strings.Clone(f.OldBlob), strings.Clone(f.NewBlob)
+	}
+	return out
 }
 
 func diffFilesSizeBytes(files []protocol.CheckoutDiffFile) int {

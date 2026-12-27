@@ -630,7 +630,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 			if sh.OnboardingCompanyOnly() {
 				return locales.ShellOnboardCompany(cx)
 			}
-			return locales.ShellOnboardWelcome(cx)
+			return locales.ShellOnboardWelcome(cx, core.App().Name)
 		},
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {

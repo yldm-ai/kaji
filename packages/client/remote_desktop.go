@@ -2,7 +2,9 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -12,6 +14,13 @@ import (
 func (c *Client) RemoteDesktopStatus(ctx context.Context) (protocol.RemoteDesktopStatus, error) {
 	var out protocol.RemoteDesktopStatus
 	err := c.Call(ctx, protocol.MsgRemoteDesktopStatusReq, nil, &out)
+	return out, err
+}
+
+// ForgetComputerApp has sessions on the daemon's machine ask again before they use the app id.
+func (c *Client) ForgetComputerApp(ctx context.Context, id string) (protocol.RemoteDesktopStatus, error) {
+	var out protocol.RemoteDesktopStatus
+	err := c.Call(ctx, protocol.MsgRemoteDesktopForgetAppReq, protocol.RemoteDesktopForgetAppRequest{ID: id}, &out)
 	return out, err
 }
 
@@ -45,7 +54,16 @@ func (c *Client) StartRemoteDesktop(ctx context.Context, req protocol.RemoteDesk
 	}
 	c.rdStreams[s.ID] = s
 	c.mu.Unlock()
-	if err := c.Call(ctx, protocol.MsgRemoteDesktopStartReq, req, &s.Info); err != nil {
+	reply, err := c.startOnDaemon(ctx, protocol.MsgRemoteDesktopStartReq, req, nil, func(protocol.SessionMessage) {
+		// The daemon would go on capturing the screen for as long as this client stays connected.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = s.Stop(ctx)
+	})
+	if err == nil && len(reply.Data) > 0 {
+		err = json.Unmarshal(reply.Data, &s.Info)
+	}
+	if err != nil {
 		c.endRemoteDesktop(s.ID, err.Error())
 		return nil, err
 	}

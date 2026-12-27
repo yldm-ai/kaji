@@ -309,7 +309,7 @@ func (d *Daemon) createWorkspaceWorktree(ctx context.Context, repoRoot string, r
 		wreq.CheckoutSource = &protocol.ChangeRequestCheckoutSource{Kind: "change_request", Number: req.PRNumber}
 	}
 	if wreq.Branch == "" && wreq.CheckoutSource == nil && wreq.Action != protocol.WorktreeActionCheckout {
-		wreq.Branch = git.AutoBranchName(nonEmptyStr(req.Title, req.InitialPrompt))
+		wreq.Branch = d.git.AutoBranchName(nonEmptyStr(req.Title, req.InitialPrompt))
 	}
 	if (wreq.Action == "" || wreq.Action == protocol.WorktreeActionBranchOff) && wreq.CheckoutSource == nil && strings.TrimSpace(wreq.RefName) == "" {
 		// A plain branch-off goes through the plugin worktree lifecycle (worktree.create.before/after, worktree managers), which also applies worktree-include and the legacy onWorktreeCreate hook.
@@ -470,8 +470,9 @@ func (d *Daemon) archiveWorktree(ctx context.Context, req protocol.WorktreeArchi
 	if err != nil {
 		return res, nil
 	}
+	// A workspace can be a folder of the worktree, which is gone as well.
 	for _, ws := range list {
-		if ws.Archived || !sameCheckoutPath(ws.Cwd, res.Path) {
+		if ws.Archived || !insideCheckout(ws.Cwd, res.Path) {
 			continue
 		}
 		if saved, err := d.archiveWorkspace(ws, false, false); err == nil {
@@ -481,21 +482,24 @@ func (d *Daemon) archiveWorktree(ctx context.Context, req protocol.WorktreeArchi
 	return res, nil
 }
 
-// sameCheckoutPath compares a stored workspace path with a worktree path that may no longer exist on disk, resolving symlinks in the parent directories (such as macOS's /var -> /private/var).
-func sameCheckoutPath(a, b string) bool {
-	if filepath.Clean(a) == filepath.Clean(b) {
-		return true
-	}
-	resolve := func(p string) string {
-		if r, err := filepath.EvalSymlinks(p); err == nil {
-			return r
+// insideCheckout reports whether the stored workspace path cwd is the folder root or lies in it. Neither may exist any more, so links are resolved in the part of each path that does (such as macOS's /var -> /private/var).
+func insideCheckout(cwd, root string) bool {
+	rel, err := filepath.Rel(resolveExisting(root), resolveExisting(cwd))
+	return err == nil && filepath.IsLocal(rel)
+}
+
+func resolveExisting(path string) string {
+	path = filepath.Clean(path)
+	for dir, rest := path, ""; ; {
+		if r, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(r, rest)
 		}
-		if dir, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
-			return filepath.Join(dir, filepath.Base(p))
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return path
 		}
-		return filepath.Clean(p)
+		dir, rest = parent, filepath.Join(filepath.Base(dir), rest)
 	}
-	return resolve(a) == resolve(b)
 }
 
 // handleChangeRequestSessionRPC implements PR checkout trust, PR timelines, session PR watches and worktree archive RPCs.

@@ -16,7 +16,9 @@ import (
 // AttentionSignal announces that a session finished, failed or started waiting for permission. The daemon turns it into per-client notifications and pushes.
 type AttentionSignal struct {
 	Session protocol.SessionSnapshot
-	Reason  string // protocol.AttentionFinished | AttentionError | AttentionPermission
+	// TurnID is the turn a finish is about, "" when that is not known.
+	TurnID string
+	Reason string // protocol.AttentionFinished | AttentionError | AttentionPermission
 	// UnreadSince is the timestamp of the unread attention this signal belongs to, so repeated finishes of an unread session notify once. Nil for permission prompts.
 	UnreadSince *time.Time
 	// Message replaces the notification body when set: what a silent scheduled run reports through schedule_notify, or why a schedule's pre-run gate failed.

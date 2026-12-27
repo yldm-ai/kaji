@@ -238,6 +238,14 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 							},
 							profiles.Menu(cx, false),
 							motion.IconButton{
+								TestID:    "browser-open-system",
+								Icon:      lucide.ExternalLink,
+								Size:      26,
+								Disabled:  func() bool { return !br.OpensInSystem(activeID()) },
+								LabelFunc: func() string { return locales.LinkOpenInSystem(cx) },
+								OnPress:   func() { br.OpenInSystem(core.Untracked(cx, activeID)) },
+							},
+							motion.IconButton{
 								TestID:    "browser-mobile-toggle",
 								Icon:      lucide.Smartphone,
 								Size:      26,

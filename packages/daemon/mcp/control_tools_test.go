@@ -21,6 +21,10 @@ func (*controlScreen) Apps() []remotedesktop.App {
 	return []remotedesktop.App{{PID: 1, Name: "Editor", BundleID: "org.example.editor"}, {PID: 2, Name: "Mail", BundleID: "com.apple.mail"}, {PID: 3, Name: "System Settings", BundleID: "com.apple.systempreferences"}, {PID: 4, Name: "Kaji", BundleID: "dev.yldm.kaji"}}
 }
 
+func (c *controlScreen) FrontApp() (remotedesktop.App, bool)      { return c.Apps()[0], true }
+func (c *controlScreen) AppAt(int, int) (remotedesktop.App, bool) { return c.Apps()[0], true }
+func (*controlScreen) Activate(remotedesktop.App)                 {}
+
 func (c *controlScreen) Controls(app remotedesktop.App, menus bool, match func(*remotedesktop.Control) bool, limit int, _ time.Time) ([]remotedesktop.Control, bool, error) {
 	all := []remotedesktop.Control{
 		{Role: "toolbar", Name: app.Name + " tools", Bounds: image.Rect(0, 0, 1280, 40), Actions: []string{"show menu"}},

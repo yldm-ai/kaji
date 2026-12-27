@@ -56,7 +56,7 @@ func CrossHostSearch(t *testing.T) {
 	app.Press(match)
 	app.WaitForGone("id:chat-search-dialog", 3*time.Second)
 	app.WaitFor("id:workspace-surface", 20*time.Second)
-	app.WaitFor("text:/Run shell verification/", 20*time.Second)
+	app.WaitFor("text:/Run shell verification/ >> nth=0", 20*time.Second)
 
 	// 3. With the build server gone the search says so.
 	s.remote.Close()

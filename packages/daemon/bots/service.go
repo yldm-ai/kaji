@@ -21,6 +21,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/chatapp"
+	"github.com/yldm-ai/kaji/packages/daemon/cronwake"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -137,7 +138,7 @@ func NewService(deps Deps) *Service {
 func (s *Service) Start() {
 	s.recoverWorkers()
 	s.recoverStudio()
-	s.recordReports(time.Now())
+	s.recordReports(time.Now().In(cronwake.Zone()))
 	go s.backgroundLoop()
 	s.wakeQueue()
 	s.PluginsChanged()
@@ -171,6 +172,13 @@ func (s *Service) Close() {
 
 func (s *Service) backgroundLoop() {
 	defer close(s.doneCh)
+	// A check that waits for its session must not hold up the end of the daemon.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		<-s.stopCh
+		cancel()
+	}()
 	ticker := time.NewTicker(10 * time.Minute)
 	defer ticker.Stop()
 	sweep := time.NewTicker(30 * time.Second)
@@ -178,7 +186,7 @@ func (s *Service) backgroundLoop() {
 	var practice func(error)
 	runPractice := func() {
 		if practice != nil {
-			if err := s.practiceStep(time.Now()); err != nil {
+			if err := s.practiceStep(time.Now().In(cronwake.Zone())); err != nil {
 				practice(err)
 			}
 		}
@@ -189,7 +197,7 @@ func (s *Service) backgroundLoop() {
 			return
 		case <-s.reportWake:
 			s.lastReport = ""
-			s.recordReports(time.Now())
+			s.recordReports(time.Now().In(cronwake.Zone()))
 		case practice = <-s.practiceStart:
 			runPractice()
 		case <-s.queueWake:
@@ -198,17 +206,17 @@ func (s *Service) backgroundLoop() {
 		case now := <-sweep.C:
 			runPractice()
 			s.dispatchQueue()
-			s.recordReports(now)
+			s.recordReports(now.In(cronwake.Zone()))
 			s.watchStep(now)
 			// The settings can switch bots off as a whole.
 			s.syncChats()
 		case now := <-ticker.C:
-			s.runPeriodicChecks(now)
+			s.runPeriodicChecks(ctx, now.In(cronwake.Zone()))
 		}
 	}
 }
 
-func (s *Service) runPeriodicChecks(now time.Time) {
+func (s *Service) runPeriodicChecks(ctx context.Context, now time.Time) {
 	if !s.botsEnabled() {
 		return
 	}
@@ -223,7 +231,7 @@ func (s *Service) runPeriodicChecks(now time.Time) {
 		if b.LookAroundEnabled && b.LookAroundHours > 0 && isWeekdayWorkHour(now) {
 			due := b.LastLookAroundAt == nil || now.Sub(*b.LastLookAroundAt) >= time.Duration(b.LookAroundHours)*time.Hour
 			if due {
-				_, _ = s.RunLookAround(context.Background(), b.ID)
+				_, _ = s.RunLookAround(ctx, b.ID)
 			}
 		}
 		if b.MemoryUpkeep != "" && b.MemoryUpkeep != protocol.BotMemoryUpkeepOff {
@@ -233,7 +241,7 @@ func (s *Service) runPeriodicChecks(now time.Time) {
 			}
 			due := b.LastMemoryUpkeepAt == nil || now.Sub(*b.LastMemoryUpkeepAt) >= minGap
 			if due && now.Hour() >= 3 {
-				_, _ = s.RunMemoryUpkeep(context.Background(), b.ID)
+				_, _ = s.RunMemoryUpkeep(ctx, b.ID)
 			}
 		}
 	}
