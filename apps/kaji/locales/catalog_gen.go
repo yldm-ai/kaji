@@ -735,6 +735,8 @@ var Parameters = map[string][]string{
 	"RewindGitCheckpoint":               {"ref"},
 	"BrowserForwardDenied":              {"host", "role"},
 	"BrowserForwardFailed":              {"port", "host", "error_"},
+	"MenuAbout":                         {"name"},
+	"MenuHide":                          {"name"},
 	"TranslateFailed":                   {"error_"},
 	"EventSessionFinished":              {"name"},
 	"EventSessionErrored":               {"name"},
@@ -1487,6 +1489,8 @@ type Translation struct {
 	RewindGitCheckpoint               func(ref string) string
 	BrowserForwardDenied              func(host string, role string) string
 	BrowserForwardFailed              func(port string, host string, error_ string) string
+	MenuAbout                         func(name string) string
+	MenuHide                          func(name string) string
 	TranslateFailed                   func(error_ string) string
 	EventSessionFinished              func(name string) string
 	EventSessionErrored               func(name string) string
@@ -4538,6 +4542,13 @@ const (
 	textReportProblemOpen
 	textMenuView
 	textMenuToggleFullScreen
+	textMenuWindow
+	textMenuMinimize
+	textMenuZoom
+	textMenuBringAllToFront
+	textMenuServices
+	textMenuHideOthers
+	textMenuShowAll
 	textBotsGroupSettings
 	textBotsGroupRoutingLabel
 	textBotsGroupRoutingLead
@@ -8832,6 +8843,13 @@ var keyOfText = [numTexts]string{
 	"reportProblemOpen",
 	"menuView",
 	"menuToggleFullScreen",
+	"menuWindow",
+	"menuMinimize",
+	"menuZoom",
+	"menuBringAllToFront",
+	"menuServices",
+	"menuHideOthers",
+	"menuShowAll",
 	"botsGroupSettings",
 	"botsGroupRoutingLabel",
 	"botsGroupRoutingLead",
@@ -13124,6 +13142,13 @@ Report a problem
 Open GitHub
 View
 Toggle Full Screen
+Window
+Minimize
+Zoom
+Bring All to Front
+Services
+Hide Others
+Show All
 Group settings
 Reply mode
 Smart lead
@@ -17416,6 +17441,13 @@ Webhook URL
 GitHub を開く
 表示
 フルスクリーン切替
+ウインドウ
+しまう
+拡大/縮小
+すべてを手前に移動
+サービス
+ほかを非表示
+すべてを表示
 グループ設定
 返信モード
 リード協調
@@ -21708,6 +21740,13 @@ Webhook 地址
 打开 GitHub
 视图
 切换全屏
+窗口
+最小化
+缩放
+前置全部窗口
+服务
+隐藏其他
+全部显示
 群聊设置
 回复模式
 主控协作
@@ -23771,6 +23810,8 @@ func init() {
 		i18n.MessageSpec{Key: "rewindGitCheckpoint", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserForwardDenied", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}, {Name: "role", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserForwardFailed", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "menuAbout", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "menuHide", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "translateFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "eventSessionFinished", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "eventSessionErrored", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -25669,6 +25710,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BrowserForwardFailed != nil {
 		s.BrowserForwardFailed = t.BrowserForwardFailed
+	}
+	if t.MenuAbout != nil {
+		s.MenuAbout = t.MenuAbout
+	}
+	if t.MenuHide != nil {
+		s.MenuHide = t.MenuHide
 	}
 	if t.TranslateFailed != nil {
 		s.TranslateFailed = t.TranslateFailed
@@ -75845,6 +75892,145 @@ func MenuToggleFullScreen(cx *core.Scope) string { return textFor(cx, textMenuTo
 
 // MenuToggleFullScreen is the package's MenuToggleFullScreen in the language of msgs.
 func (msgs Messages) MenuToggleFullScreen() string { return msgs.text(textMenuToggleFullScreen) }
+
+// MenuWindow says "Window"
+// in the language the app shows under cx.
+func MenuWindow(cx *core.Scope) string { return textFor(cx, textMenuWindow) }
+
+// MenuWindow is the package's MenuWindow in the language of msgs.
+func (msgs Messages) MenuWindow() string { return msgs.text(textMenuWindow) }
+
+// MenuMinimize says "Minimize"
+// in the language the app shows under cx.
+func MenuMinimize(cx *core.Scope) string { return textFor(cx, textMenuMinimize) }
+
+// MenuMinimize is the package's MenuMinimize in the language of msgs.
+func (msgs Messages) MenuMinimize() string { return msgs.text(textMenuMinimize) }
+
+// MenuZoom says "Zoom"
+// in the language the app shows under cx.
+func MenuZoom(cx *core.Scope) string { return textFor(cx, textMenuZoom) }
+
+// MenuZoom is the package's MenuZoom in the language of msgs.
+func (msgs Messages) MenuZoom() string { return msgs.text(textMenuZoom) }
+
+// MenuBringAllToFront says "Bring All to Front"
+// in the language the app shows under cx.
+func MenuBringAllToFront(cx *core.Scope) string { return textFor(cx, textMenuBringAllToFront) }
+
+// MenuBringAllToFront is the package's MenuBringAllToFront in the language of msgs.
+func (msgs Messages) MenuBringAllToFront() string { return msgs.text(textMenuBringAllToFront) }
+
+// MenuAbout says "About {name}"
+// in the language the app shows under cx.
+func MenuAbout(cx *core.Scope, name string) string { return For(cx).MenuAbout(name) }
+
+// MenuAbout is the package's MenuAbout in the language of msgs.
+func (msgs Messages) MenuAbout(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MenuAbout(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "menuAbout", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].MenuAbout; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "menuAbout", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].MenuAbout; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "About " + msgs.arg(name)
+		case "ja":
+			return name + " について"
+		case "zh-Hans":
+			return "关于 " + name
+		}
+	}
+}
+
+// MenuServices says "Services"
+// in the language the app shows under cx.
+func MenuServices(cx *core.Scope) string { return textFor(cx, textMenuServices) }
+
+// MenuServices is the package's MenuServices in the language of msgs.
+func (msgs Messages) MenuServices() string { return msgs.text(textMenuServices) }
+
+// MenuHide says "Hide {name}"
+// in the language the app shows under cx.
+func MenuHide(cx *core.Scope, name string) string { return For(cx).MenuHide(name) }
+
+// MenuHide is the package's MenuHide in the language of msgs.
+func (msgs Messages) MenuHide(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MenuHide(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "menuHide", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].MenuHide; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "menuHide", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].MenuHide; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Hide " + msgs.arg(name)
+		case "ja":
+			return name + " を非表示"
+		case "zh-Hans":
+			return "隐藏 " + name
+		}
+	}
+}
+
+// MenuHideOthers says "Hide Others"
+// in the language the app shows under cx.
+func MenuHideOthers(cx *core.Scope) string { return textFor(cx, textMenuHideOthers) }
+
+// MenuHideOthers is the package's MenuHideOthers in the language of msgs.
+func (msgs Messages) MenuHideOthers() string { return msgs.text(textMenuHideOthers) }
+
+// MenuShowAll says "Show All"
+// in the language the app shows under cx.
+func MenuShowAll(cx *core.Scope) string { return textFor(cx, textMenuShowAll) }
+
+// MenuShowAll is the package's MenuShowAll in the language of msgs.
+func (msgs Messages) MenuShowAll() string { return msgs.text(textMenuShowAll) }
 
 // BotsGroupSettings says "Group settings"
 // in the language the app shows under cx.
