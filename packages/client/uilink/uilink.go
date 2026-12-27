@@ -34,7 +34,7 @@ const (
 	maxAnswer   = 256 << 20
 )
 
-// ErrNoLink reports an app that does not listen, as one from before this package.
+// ErrNoLink reports an app that does not listen or does not know the request, as an older one.
 var ErrNoLink = errors.New("the Kaji app does not take requests from the kaji command")
 
 // Command is a kaji ui command for one window. Flags are complete, as in --name=Settings.
@@ -53,12 +53,37 @@ type Result struct {
 	Code   int    `json:"code"`
 }
 
+// Bounds is a place in points, from the top left of the window.
+type Bounds struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
+// Element is a control as kaji ui tree lists it. Path is its place in the tree: "0" is the window and "0.2" the third control in it.
+type Element struct {
+	Path     string   `json:"path"`
+	Role     string   `json:"role"`
+	ID       string   `json:"id,omitempty"`
+	Name     string   `json:"name,omitempty"`
+	Value    string   `json:"value,omitempty"`
+	Bounds   Bounds   `json:"bounds"`
+	Focused  bool     `json:"focused,omitempty"`
+	Disabled bool     `json:"disabled,omitempty"`
+	Selected bool     `json:"selected,omitempty"`
+	Expanded bool     `json:"expanded,omitempty"`
+	Actions  []string `json:"actions,omitempty"`
+}
+
 // App answers the requests, each on a goroutine of its own.
 type App interface {
 	// Windows returns the window numbers of the app.
 	Windows() []int
 	// Screenshot returns a PNG of a window.
 	Screenshot(ctx context.Context, window int) ([]byte, error)
+	// Tree returns the controls of a window, parents first, and their values when values is set, but never that of a password field.
+	Tree(ctx context.Context, window int, values bool) ([]Element, error)
 	Run(ctx context.Context, c Command) (Result, error)
 }
 
@@ -130,6 +155,20 @@ func handler(app App) http.Handler {
 		w.Header().Set("Content-Type", "image/png")
 		_, _ = w.Write(png)
 	})
+	mux.HandleFunc("GET /tree", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		window, err := strconv.Atoi(q.Get("window"))
+		if err != nil {
+			http.Error(w, "expected a window number", http.StatusBadRequest)
+			return
+		}
+		tree, err := app.Tree(r.Context(), window, q.Get("values") == "true")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			return
+		}
+		answer(w, tree)
+	})
 	mux.HandleFunc("POST /command", func(w http.ResponseWriter, r *http.Request) {
 		var c Command
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequest)).Decode(&c); err != nil {
@@ -190,6 +229,8 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) ([]by
 	switch resp.StatusCode {
 	case http.StatusOK:
 		return data, nil
+	case http.StatusNotFound:
+		return nil, ErrNoLink
 	case http.StatusUnprocessableEntity:
 		return nil, errors.New(strings.TrimSpace(string(data)))
 	}
@@ -209,6 +250,16 @@ func (c *Client) Windows(ctx context.Context) ([]int, error) {
 // Screenshot returns a PNG of a window.
 func (c *Client) Screenshot(ctx context.Context, window int) ([]byte, error) {
 	return c.do(ctx, http.MethodPost, "/screenshot?window="+strconv.Itoa(window), nil)
+}
+
+// Tree returns the controls of a window.
+func (c *Client) Tree(ctx context.Context, window int, values bool) ([]Element, error) {
+	data, err := c.do(ctx, http.MethodGet, fmt.Sprintf("/tree?window=%d&values=%t", window, values), nil)
+	if err != nil {
+		return nil, err
+	}
+	var out []Element
+	return out, json.Unmarshal(data, &out)
 }
 
 // Run has the app run a command.

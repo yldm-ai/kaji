@@ -36,6 +36,7 @@ Agents you manage are now called sessions.
 - Kaji shows its current winged K everywhere in the phone and desktop apps, also as the app icon on Linux and in the tray; the old "Classic" Dock icon is gone.
 - PDF, Word and PowerPoint files open in the desktop and phone apps as the pages and slides they are, with search, zoom, an outline and passwords for PDFs; the pencil at the top right edits an Office document as before, and the eye shows a workbook with its charts.
 - On a Mac, `kaji ui screenshot` needs no Screen Recording permission any more, also over SSH and after updates, and the other `kaji ui` commands ask once for Kaji itself instead of for the command.
+- `kaji ui tree` and `kaji ui wait` also work while the screen of the Mac is locked, and the commands that cannot work then say so.
 - Every task you give out on any of your computers has a lasting record that `kaji tasks list` and `kaji tasks show` read and the control page lists: who gave it out, where it runs, its pull request, whether it was checked and why it failed, also after its session was archived or a computer went away.
 - Cloud nodes at AWS and Google Cloud come with Claude Code, Codex, Antigravity and the tools of the project's language, signed in through EveryAPI with a token that belongs to the node alone and ends with it.
 - Phones, browsers and other computers connect to Kaji over the network once they are paired or with its password, so pair a device again if it is refused; `kaji host add` now takes the sign-in from a pairing link.

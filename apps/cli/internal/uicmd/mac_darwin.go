@@ -52,6 +52,7 @@ type api struct {
 	index                               func(id, int) id
 	list                                func(uint32, uint32) id
 	trusted, captureAllowed             func() bool
+	session                             func() id
 	application                         func(int32) id
 	attr                                func(id, id, *id) int32
 	attrs                               func(id, id, uint32, *id) int32
@@ -89,7 +90,7 @@ func (a *api) load() error {
 		"CFRelease": &a.release, "CFRetain": &a.retain, "CFGetTypeID": &a.typeID, "CFStringGetTypeID": &a.stringID,
 		"CFArrayGetTypeID": &a.arrayID, "CFBooleanGetTypeID": &a.boolID, "CFNumberGetTypeID": &a.numberID,
 		"CFArrayGetCount": &a.count, "CFArrayGetValueAtIndex": &a.index, "CFEqual": &a.equal,
-		"CGWindowListCopyWindowInfo": &a.list, "AXIsProcessTrusted": &a.trusted, "CGPreflightScreenCaptureAccess": &a.captureAllowed,
+		"CGWindowListCopyWindowInfo": &a.list, "AXIsProcessTrusted": &a.trusted, "CGSessionCopyCurrentDictionary": &a.session, "CGPreflightScreenCaptureAccess": &a.captureAllowed,
 		"AXUIElementCreateApplication": &a.application, "AXUIElementCopyAttributeValue": &a.attr,
 		"AXUIElementCopyMultipleAttributeValues": &a.attrs, "AXUIElementCopyActionNames": &a.actions,
 		"AXUIElementPerformAction": &a.perform, "AXUIElementSetAttributeValue": &a.set,
@@ -109,6 +110,20 @@ func (a *api) load() error {
 		}
 	}
 	return nil
+}
+
+// locked reports whether the screen of the user's session is locked. macOS then gives other programs the app itself in place of each of its windows, so Accessibility finds none.
+func (a *api) locked() bool {
+	d := a.session()
+	if d == 0 {
+		return false
+	}
+	defer a.release(d)
+	return screenLocked(d)
+}
+
+func screenLocked(session id) bool {
+	return objc.Send[bool](field(session, "CGSSessionScreenIsLocked"), sel("boolValue"))
 }
 
 type window struct {
@@ -225,7 +240,8 @@ const panelLayer = 25
 func (a *api) windows(o options) ([]window, error) {
 	owners := a.apps()
 	known := map[int][]int{}
-	if !a.trusted() {
+	sees := a.trusted() && !a.locked()
+	if !sees {
 		known = appWindows(slices.Collect(maps.Keys(owners)))
 	}
 	list := a.list(0, 0)
@@ -253,7 +269,7 @@ func (a *api) windows(o options) ([]window, error) {
 		if o.window != 0 && o.window != w.Window {
 			continue
 		}
-		// Without Accessibility the app itself says which windows are real, also those that are not on the screen.
+		// Without Accessibility and while the screen is locked the app itself says which windows are real, also those that are not on the screen.
 		if numbers, ok := known[pid]; ok {
 			if slices.Contains(numbers, w.Window) {
 				out = append(out, w)
@@ -261,11 +277,11 @@ func (a *api) windows(o options) ([]window, error) {
 			continue
 		}
 		// The menu bar icon is at the panels' level too, and only the accessibility tree tells them apart.
-		if w.Panel && (!a.trusted() || number(d, "kCGWindowIsOnscreen") == 0) {
+		if w.Panel && (!sees || number(d, "kCGWindowIsOnscreen") == 0) {
 			continue
 		}
 		// WindowServer also reports off-screen menu bars, drag proxies and dismissed panels. Match real AX windows when available.
-		if (w.Title == "" || w.Panel) && a.trusted() {
+		if (w.Title == "" || w.Panel) && sees {
 			app := a.application(int32(pid))
 			if app == 0 {
 				continue
@@ -373,6 +389,16 @@ func selectWindow(wins []window, o options) (window, error) {
 	return selected, nil
 }
 
+var errNoTarget = errors.New("specify --name, --id, --role or --path")
+
+func printElements(found []element) {
+	cmdutil.PrintOutput(found, func() {
+		for _, v := range found {
+			fmt.Println(v.String())
+		}
+	})
+}
+
 func run(op string, args []string, o options) (err error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -402,6 +428,21 @@ func run(op string, args []string, o options) (err error) {
 	if err != nil {
 		return err
 	}
+	// The menu bar stays readable while the screen is locked.
+	if op != "screenshot" && !o.menu && a.locked() {
+		if op != "tree" && op != "wait" {
+			return errLocked
+		}
+		if op == "wait" && !o.targeted() {
+			return errNoTarget
+		}
+		found, err := a.find(func() ([]element, error) { return appTree(context.Background(), w, o) }, o, op == "wait", time.Now().Add(o.timeout))
+		if err != nil {
+			return err
+		}
+		printElements(found)
+		return nil
+	}
 	if op != "screenshot" && !a.trusted() {
 		return handOver(w, op, args, o)
 	}
@@ -427,7 +468,7 @@ func run(op string, args []string, o options) (err error) {
 	}
 	defer a.release(app)
 	if op == "wait" && !o.targeted() {
-		return errors.New("specify --name, --id, --role or --path")
+		return errNoTarget
 	}
 	// During a Space switch macOS can temporarily omit the window from AXWindows. Reading state must never steal focus.
 	deadline := time.Now().Add(o.timeout)
@@ -467,23 +508,15 @@ func run(op string, args []string, o options) (err error) {
 			return errors.New("use either a selector or coordinates")
 		}
 		if op != "tree" && !o.targeted() {
-			return errors.New("specify --name, --id, --role or --path")
+			return errNoTarget
 		}
-		found, err := a.find(root, w, o, op == "wait", deadline)
+		found, err := a.find(func() ([]element, error) { return a.scan(root, w, o) }, o, op == "wait", deadline)
 		if err != nil {
 			return err
 		}
-		defer func() {
-			for _, v := range found {
-				a.release(v.ref)
-			}
-		}()
+		defer a.drop(found)
 		if op == "tree" || op == "wait" {
-			cmdutil.PrintOutput(found, func() {
-				for _, v := range found {
-					fmt.Println(v.String())
-				}
-			})
+			printElements(found)
 			return nil
 		}
 		if len(found) != 1 {

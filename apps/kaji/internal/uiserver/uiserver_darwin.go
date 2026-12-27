@@ -111,6 +111,23 @@ func (s *server) Screenshot(ctx context.Context, window int) ([]byte, error) {
 	}, func(p picture) ([]byte, error) { return p.png, p.err })
 }
 
+// Tree needs no permission and works while the screen is locked, when macOS hides the windows from all other programs.
+func (s *server) Tree(ctx context.Context, window int, values bool) ([]uilink.Element, error) {
+	if _, err := s.scope(window); err != nil {
+		return nil, err
+	}
+	type tree struct {
+		all []uilink.Element
+		err error
+	}
+	return await(ctx, func(done func(tree)) {
+		onMain(func() {
+			all, err := readTree(window, values)
+			done(tree{all, err})
+		})
+	}, func(t tree) ([]uilink.Element, error) { return t.all, t.err })
+}
+
 // await waits for the answer that start gets on the UI goroutine, which never comes when the window closes meanwhile.
 func await[A, T any](ctx context.Context, start func(done func(A)), read func(A) (T, error)) (T, error) {
 	ch := make(chan A, 1)

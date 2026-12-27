@@ -12,21 +12,12 @@ import (
 	"time"
 
 	"github.com/ebitengine/purego/objc"
+	"github.com/yldm-ai/kaji/packages/client/uilink"
 )
 
 type element struct {
-	Path     string   `json:"path"`
-	Role     string   `json:"role"`
-	ID       string   `json:"id,omitempty"`
-	Name     string   `json:"name,omitempty"`
-	Value    string   `json:"value,omitempty"`
-	Bounds   bounds   `json:"bounds"`
-	Focused  bool     `json:"focused,omitempty"`
-	Disabled bool     `json:"disabled,omitempty"`
-	Selected bool     `json:"selected,omitempty"`
-	Expanded bool     `json:"expanded,omitempty"`
-	Actions  []string `json:"actions,omitempty"`
-	ref      id
+	uilink.Element
+	ref id
 }
 
 func (v element) String() string {
@@ -175,17 +166,16 @@ func (a *api) stringValue(v id) string {
 	return ""
 }
 
-func (a *api) find(root id, w window, o options, wait bool, deadline time.Time) ([]element, error) {
+// find returns the controls that scan finds. With wait it scans until there is one, or none with --gone.
+func (a *api) find(scan func() ([]element, error), o options, wait bool, deadline time.Time) ([]element, error) {
 	for {
 		pool := id(objc.GetClass("NSAutoreleasePool")).Send(sel("new"))
-		found, err := a.scan(root, w, o)
+		found, err := scan()
 		pool.Send(sel("drain"))
 		if !wait || err == nil && (len(found) > 0) != o.gone {
 			return found, err
 		}
-		for _, v := range found {
-			a.release(v.ref)
-		}
+		a.drop(found)
 		if time.Now().After(deadline) {
 			if err != nil {
 				return nil, fmt.Errorf("timed out reading control state: %w", err)
@@ -194,6 +184,19 @@ func (a *api) find(root id, w window, o options, wait bool, deadline time.Time) 
 		}
 		time.Sleep(150 * time.Millisecond)
 	}
+}
+
+func (a *api) drop(found []element) {
+	for _, v := range found {
+		if v.ref != 0 {
+			a.release(v.ref)
+		}
+	}
+}
+
+// matches reports whether the selectors of the command line choose v.
+func (o options) matches(v uilink.Element) bool {
+	return (o.id == "" || o.id == v.ID) && (o.name == "" || o.name == v.Name) && (o.role == "" || o.role == v.Role) && (o.path == "" || o.path == v.Path)
 }
 
 // Batch attributes into one cross-process query per element. Keep only matched references alive after traversal.
@@ -234,10 +237,11 @@ func (a *api) scan(root id, w window, o options) ([]element, error) {
 		if name == "" {
 			name = a.stringValue(at(5))
 		}
-		identifier := a.stringValue(at(4))
-		if (o.id == "" || o.id == identifier) && (o.name == "" || o.name == name) && (o.role == "" || o.role == role) && (o.path == "" || o.path == path) {
+		el := element{Element: uilink.Element{Path: path, Role: role, Name: name, ID: a.stringValue(at(4))}}
+		if o.matches(el.Element) {
 			p, size := a.pair(at(8), 1), a.pair(at(9), 2)
-			el := element{ref: a.retain(ref), Path: path, Role: role, Name: name, ID: identifier, Bounds: bounds{p.X - w.Bounds.X, p.Y - w.Bounds.Y, size.X, size.Y}}
+			el.ref = a.retain(ref)
+			el.Bounds = uilink.Bounds{X: p.X - w.Bounds.X, Y: p.Y - w.Bounds.Y, Width: size.X, Height: size.Y}
 			flag := func(i int, want bool) bool {
 				return a.typeID(at(i)) == a.boolID() && objc.Send[bool](at(i), sel("boolValue")) == want
 			}
@@ -267,9 +271,7 @@ func (a *api) scan(root id, w window, o options) ([]element, error) {
 		return nil
 	}
 	if err := walk(root, "0", 0); err != nil {
-		for _, v := range out {
-			a.release(v.ref)
-		}
+		a.drop(out)
 		return nil, err
 	}
 	return out, nil
