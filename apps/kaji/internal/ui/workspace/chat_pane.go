@@ -80,7 +80,7 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 		promptText := core.NewMemo(cx, func() string { return itemFn().Item.Text })
 		hasAttachments := core.NewMemo(cx, func() bool { return len(itemFn().Item.Attachments) > 0 }).Get
 		actions, hovered := sentActions(cx, app, sessionID, itemFn), core.NewSignal(cx, false)
-		bubble := core.Style{MinWidth: core.Pt(0), MaxWidth: core.Pt(540), Margin: core.Edges{Top: 5}, Padding: core.Symmetric(10, 14), Gap: 7, CornerRadius: 14, Borders: core.Edges{Right: 3}}
+		bubble := core.Style{MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), MaxWidth: core.Pt(540), Margin: core.Edges{Top: 5}, Padding: core.Symmetric(10, 14), Gap: 7, CornerRadius: 14, Borders: core.Edges{Right: 3}}
 		if app.Workbench() {
 			bubble.Borders = core.Edges{}
 			bubble.BorderWidth = 1
