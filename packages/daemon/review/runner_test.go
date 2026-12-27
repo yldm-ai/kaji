@@ -369,8 +369,12 @@ func TestReviewStoppedThenAutoSend(t *testing.T) {
 func TestFindingsDoNotStartAStoppedSession(t *testing.T) {
 	f := newReviewFixture(t, true)
 	ctx := context.Background()
-	res, err := f.runner.Request(ctx, protocol.ReviewRunRequest{SessionID: f.target.ID, Focus: "hang forever"}, RequestOptions{})
+	res, err := f.runner.Request(ctx, protocol.ReviewRunRequest{SessionID: f.target.ID}, RequestOptions{})
 	if err != nil {
+		t.Fatal(err)
+	}
+	f.waitRun(t, res.Run.ID, nil)
+	if _, err := f.am.WaitForFinish(ctx, f.target.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := f.runner.AddNote(ctx, NoteInput{ReviewID: res.Run.ID, Path: "a.go", StartLine: 4, Body: "Return the sum of xs."}); err != nil {
@@ -379,13 +383,9 @@ func TestFindingsDoNotStartAStoppedSession(t *testing.T) {
 	if _, err := f.am.SendMessage(protocol.SendSessionMessageRequest{SessionID: f.target.ID, Text: "hang forever"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.runner.Finish(res.Run.ID, "", "One finding.", protocol.ReviewVerdictChangesRequested); err != nil {
-		t.Fatal(err)
+	if run, err := f.runner.Finish(res.Run.ID, "", "One finding.", protocol.ReviewVerdictChangesRequested); err != nil || !run.SendPending {
+		t.Fatalf("Finish = %+v, %v", run, err)
 	}
-	if err := f.am.Abort(res.Run.ReviewerSessionID); err != nil {
-		t.Fatal(err)
-	}
-	f.waitRun(t, res.Run.ID, func(r protocol.ReviewRun) bool { return r.SendPending })
 
 	if err := f.am.Stop(f.target.ID); err != nil {
 		t.Fatal(err)

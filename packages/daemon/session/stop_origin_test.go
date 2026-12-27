@@ -318,3 +318,42 @@ func TestAStoppedLeadFreesNobody(t *testing.T) {
 	}
 	waitFor(t, "the message the user sent on", func() bool { return len(sp.requestsFor(sub)) == 2 })
 }
+
+// A turn can take a while to end after the stop. What the user writes meanwhile runs when it has, unless the user stops once more.
+func TestAMessageRightAfterTheStopRuns(t *testing.T) {
+	for _, again := range []bool{false, true} {
+		alpha := &killedProvider{recordingProvider: recordingProvider{id: "alpha"}, started: make(chan struct{}), release: make(chan struct{})}
+		m, _ := newRewindTestManager(t, alpha)
+		s, err := m.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "alpha"}, Prompt: "one"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-alpha.started
+		if err := m.Stop(s.ID); err != nil {
+			t.Fatal(err)
+		}
+		if snap, err := m.SendMessage(protocol.SendSessionMessageRequest{SessionID: s.ID, Text: "go on"}); err != nil || len(snap.QueuedMessages) != 1 {
+			t.Fatalf("the message does not wait for the turn: %+v, %v", snap.QueuedMessages, err)
+		}
+		if again {
+			if err := m.Stop(s.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		alpha.started = make(chan struct{})
+		close(alpha.release)
+		if !again {
+			select {
+			case <-alpha.started:
+			case <-time.After(5 * time.Second):
+				t.Error("the user's message stays in the queue")
+			}
+			continue
+		}
+		waitFor(t, "the turn to end", stopped(m, s.ID))
+		time.Sleep(50 * time.Millisecond)
+		if snap, _ := m.Get(s.ID); len(snap.QueuedMessages) != 1 || working(m, s.ID) {
+			t.Errorf("the message started after the second stop: %+v", snap)
+		}
+	}
+}
