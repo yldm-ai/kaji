@@ -40,6 +40,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/files"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/githost"
+	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
 	"github.com/yldm-ai/kaji/packages/daemon/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/mcp"
 	"github.com/yldm-ai/kaji/packages/daemon/mcpdirectory"
@@ -527,10 +528,12 @@ func Start(opts Options) (*Daemon, error) {
 		d.trackWorkflowRun(run)
 		d.broadcastSessionEvent(protocol.MsgWorkflowUpdateEvent, run)
 	})
+	d.tidyProjectRemotes()
 	d.terminals = terminal.NewManager(func(info protocol.TerminalInfo) {
 		d.keepAwakeTerminal(info.ID)
 		d.broadcastSessionEvent(protocol.MsgTerminalUpdateEvent, info)
 	})
+	d.terminals.SetLogger(d.logger())
 	if workerBin != "" {
 		d.terminals.SetWorkerLauncher(workerBin, []string{"_pty-worker"}, cfgMgr.HomeDir())
 		d.terminals.RestoreDetached()
@@ -3505,6 +3508,26 @@ func notARepository(dir string) error {
 	return fmt.Errorf("%s is not a Git repository, which a worktree needs", dir)
 }
 
+// tidyProjectRemotes brings the remote addresses that an earlier version saved into the form that createProject saves.
+func (d *Daemon) tidyProjectRemotes() {
+	projects, err := d.store.ListProjects()
+	if err != nil {
+		d.logger().Warn("the projects cannot be read", "err", err)
+		return
+	}
+	for _, p := range projects {
+		if gitremote.WithoutLogin(p.RemoteURL) == p.RemoteURL {
+			continue
+		}
+		if _, _, err := d.store.UpdateProject(p.ID, func(cur *protocol.Project) bool {
+			cur.RemoteURL = gitremote.WithoutLogin(cur.RemoteURL)
+			return true
+		}); err != nil {
+			d.logger().Warn("the remote address of a project cannot be updated", "project", p.ID, "err", err)
+		}
+	}
+}
+
 func (d *Daemon) createProject(ctx context.Context, req protocol.CreateProjectRequest) (protocol.Project, error) {
 	abs, err := filepath.Abs(req.Path)
 	if err != nil {
@@ -3532,7 +3555,7 @@ func (d *Daemon) createProject(ctx context.Context, req protocol.CreateProjectRe
 	}
 	if isGit {
 		proj.DefaultBranch = d.git.DefaultBranch(ctx, abs)
-		proj.RemoteURL = d.git.RemoteURL(ctx, abs)
+		proj.RemoteURL = gitremote.WithoutLogin(d.git.RemoteURL(ctx, abs))
 	}
 	saved, added, err := d.store.AddProject(proj)
 	if added {
