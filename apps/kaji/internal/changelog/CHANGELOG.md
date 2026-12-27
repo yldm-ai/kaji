@@ -5,6 +5,9 @@
 Agents you manage are now called sessions.
 
 - After a merge the worktree stays while something goes on in it or is planned there, such as subagents in the background, a message for later, a schedule or a second open pull request, and a workspace that you take back stays too.
+- On a phone, drawings of an agent are readable, notes no longer cover the text field, a refused microphone says so in words, and the home screen names your conversations as the app does.
+- Kaji no longer comes for Windows: new releases have the desktop app for macOS and the command line for macOS and Linux.
+- The 3D campus and office need far less memory: the pictures on the figures and the furniture are as large as the camera can show, not larger.
 - Several messages sent into a running turn of an agent that takes none, such as Claude Code, now run in the order you sent them.
 - An OPENAI_API_KEY alone no longer makes OpenAI read replies aloud or speak in voice mode, so set the text to speech address in the voice settings if you want that; on a device without speech recognition of its own, dictation now uses whisper.cpp or the voice service set up on the host, or tells you where to choose one.
 - A press on a Mermaid diagram opens it large everywhere, and one that cannot be drawn shows its source from the left, as code does.
@@ -26,13 +29,14 @@ Agents you manage are now called sessions.
 - When a pull request is merged, Kaji removes its worktree and branch and archives its sessions by itself, also if this was switched off before; it keeps a worktree with unsaved work and says why, and Settings can switch it off.
 - When the worktree of a new task cannot be made, one press starts the task in the project's folder instead.
 - Kaji frees disk space by itself, every few hours and when the disk runs low: old versions of its daemon, worktrees of workspaces archived a week ago without unsaved work, build caches over 20 GB and leftover temporary files; `kaji gc --dry-run` shows what would go.
+- Old versions of the daemon and build caches over their limit now go within half an hour also on a busy computer, and a cleaning that an update interrupts is done again instead of being put off for hours.
 - The control center and the event webhook also push when a pull request gets a conflict and when a `kaji rollout` is done or failed, report a low disk at once and a pull request within seconds of the end of the turn that changed it, keep events for a receiver that is away and over a restart of the daemon, and `kaji control test` sends a sample to check the receiver.
 - The control center and the event webhook also push when a pull request can be merged again after a conflict, falls behind its base branch, leaves draft or gets a review with its comments, and when a restart cut off the prompt of a session, and a low disk comes with the space that is left.
 - The control center pushes a pull request that was opened or merged to its webhook within seconds, also without a webhook at GitHub.
 - A click, key press or other browser action that got no answer in time is no longer offered to a session as safe to try again, Claude Code in a terminal shows "needs input" while it waits for a permission, terminal activity also works where the program is called `kaji-cli`, and `kaji --host ssh://user@server` connects.
 - Every worker of a swarm now gets its own worktree and its own pointer on the shared canvas by itself, so you see who is at work also when a swarm writes code, and painters no longer share a checkout.
 - The control center also reports new, changed and archived sessions, permissions, swarms, waiting work, cloud nodes and their budgets, agents that stop working, updates, errors in `config.yaml` and sign-ins that end, each with one plain sentence, and `kaji control digest` answers for all of it at once, so whoever manages the work never has to poll.
-- Kaji shows its current winged K everywhere in the phone and desktop apps, also as the app icon on Windows and Linux and in the tray; the old "Classic" Dock icon is gone.
+- Kaji shows its current winged K everywhere in the phone and desktop apps, also as the app icon on Linux and in the tray; the old "Classic" Dock icon is gone.
 - PDF, Word and PowerPoint files open in the desktop and phone apps as the pages and slides they are, with search, zoom, an outline and passwords for PDFs; the pencil at the top right edits an Office document as before, and the eye shows a workbook with its charts.
 - On a Mac, `kaji ui screenshot` needs no Screen Recording permission any more, also over SSH and after updates, and the other `kaji ui` commands ask once for Kaji itself instead of for the command.
 - Every task you give out on any of your computers has a lasting record that `kaji tasks list` and `kaji tasks show` read and the control page lists: who gave it out, where it runs, its pull request, whether it was checked and why it failed, also after its session was archived or a computer went away.
@@ -372,6 +376,7 @@ Agents you manage are now called sessions.
 - An archived chat can be brought back with Undo for a few seconds, with what you had written in it, and on a phone a swipe past half of a row archives the workspace or marks it done at once.
 - Diagnostics show why a computer does not answer, and the copied report has the reason as well.
 - When two computers or projects have the same name, `kaji hub sync`, `kaji cloud` and a session that moves ask for the ID instead of taking the first one.
+- Sessions that may control a Mac can press buttons, choose menu items and fill in fields by name instead of guessing from a picture, without moving your pointer; password apps, System Settings and Kaji itself stay off limits.
 
 ## 0.1.1 - 2026-12-25
 

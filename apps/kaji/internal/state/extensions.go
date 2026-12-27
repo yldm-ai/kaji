@@ -521,7 +521,7 @@ func (s *AppState) ToggleVoiceDictation(cx *core.Scope) {
 			case text == "" && draft.live() && (errors.Is(err, core.SpeechUnavailable) || errors.Is(err, core.SpeechLanguageUnsupported)):
 				s.listenOnHost()
 			case err != nil:
-				s.NotifyError(err.Error())
+				s.NotifySpeechError(err)
 			}
 		},
 	})

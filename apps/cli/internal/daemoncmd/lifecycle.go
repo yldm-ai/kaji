@@ -741,16 +741,32 @@ func newDaemonConfigCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if config.IsSensitiveKey(path) && ok {
+			hasDefault := false
+			if !ok {
+				if value, hasDefault, err = mgr.DefaultConfigValue(path); err != nil {
+					return err
+				}
+			}
+			if config.IsSensitiveKey(path) && (ok || hasDefault) {
 				value = "[redacted]"
 			} else {
 				value = config.RedactConfigValue(value)
 			}
 			res := map[string]any{"path": path, "set": ok, "value": value}
+			if !ok {
+				res["value"] = nil
+				if hasDefault {
+					res["default"] = value
+				}
+			}
 			cmdutil.PrintOutput(res, func() {
-				if !ok {
+				switch {
+				case !ok && !hasDefault:
 					fmt.Printf("%s is not set\n", path)
 					return
+				case !ok:
+					// Apart from the value, so that a script reads the same as from a value that is set.
+					fmt.Fprintf(os.Stderr, "%s is not set, so the default applies:\n", path)
 				}
 				switch value.(type) {
 				case map[string]any, []any:

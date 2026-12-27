@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -389,9 +390,17 @@ func (s *AppState) AttachResponseQuote(sessionID, itemID, text string) {
 	}
 }
 
-// ResponseQuoteLabel is a quoted excerpt's chip text.
+// ResponseQuoteLabel is a quoted excerpt's chip text, without the signs of its Markdown.
 func ResponseQuoteLabel(a protocol.SessionAttachment) string {
-	return "“" + clipRunes(strings.Join(strings.Fields(a.Data), " "), 48) + "”"
+	return "“" + clipRunes(cmp.Or(protocol.PlainMarkdown(a.Data), strings.Join(strings.Fields(a.Data), " ")), 48) + "”"
+}
+
+// AttachmentName is what a list calls a: a file by its name, and what is quoted by its words, as its Name is the conversation it comes from.
+func AttachmentName(a protocol.SessionAttachment) string {
+	if protocol.IsContextAttachment(a) {
+		return ContextAttachmentLabel(a)
+	}
+	return cmp.Or(a.Name, path.Base(a.Path))
 }
 
 func quoteKey(a protocol.SessionAttachment) string {
