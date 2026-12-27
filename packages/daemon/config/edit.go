@@ -188,23 +188,39 @@ func (m *Manager) GetConfigValue(path string) (value any, ok bool, err error) {
 	if strings.TrimSpace(path) == "" {
 		return cloneAnyMap(tree), true, nil
 	}
+	value, ok = lookupPath(tree, path)
+	return value, ok, nil
+}
+
+// DefaultConfigValue returns what applies at a dotted path that config.yaml does not set; ok is false when nothing does.
+func (m *Manager) DefaultConfigValue(path string) (value any, ok bool, err error) {
+	data, err := yaml.Marshal(m.Config())
+	if err != nil {
+		return nil, false, err
+	}
+	var tree map[string]any
+	if err := yaml.Unmarshal(data, &tree); err != nil {
+		return nil, false, err
+	}
+	maskEnvironment(tree)
+	value, ok = lookupPath(tree, path)
+	return value, ok, nil
+}
+
+// lookupPath returns a copy of the value at a dotted path of tree.
+func lookupPath(tree map[string]any, path string) (any, bool) {
 	var cur any = tree
-	rest := path
-	for {
-		seg, next, hasDot := strings.Cut(rest, ".")
+	for seg := range strings.SplitSeq(path, ".") {
 		obj, isMap := cur.(map[string]any)
 		if !isMap {
-			return nil, false, nil
+			return nil, false
 		}
-		cur, ok = obj[seg]
-		if !ok {
-			return nil, false, nil
+		var ok bool
+		if cur, ok = obj[seg]; !ok {
+			return nil, false
 		}
-		if !hasDot {
-			return cloneAnyValue(cur), true, nil
-		}
-		rest = next
 	}
+	return cloneAnyValue(cur), true
 }
 
 // SetConfigValue writes value at a dotted path of config.yaml, creating intermediate maps, and reloads the manager. The result must still decode into protocol.DaemonConfig with only known keys.
