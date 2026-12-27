@@ -3,10 +3,10 @@
 package worktree
 
 import (
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -80,19 +80,57 @@ func IssueRef(issue protocol.ForgeIssue) string {
 	if issue.Identifier != "" {
 		return issue.Identifier
 	}
-	return fmt.Sprintf("#%d", issue.Number)
+	return "#" + strconv.Itoa(issue.Number)
 }
 
 // RenderIssuePrompt fills the {{provider}} {{ref}} {{title}} {{body}} {{url}} placeholders of tmpl in one pass, so placeholder text inside the issue is left as written.
 func RenderIssuePrompt(tmpl string, issue protocol.ForgeIssue) string {
-	r := strings.NewReplacer(
-		"{{provider}}", issue.Provider,
-		"{{ref}}", IssueRef(issue),
-		"{{title}}", issue.Title,
-		"{{body}}", strings.TrimSpace(issue.Body),
-		"{{url}}", issue.URL,
-	)
-	return strings.TrimSpace(r.Replace(tmpl))
+	if !strings.Contains(tmpl, "{{") {
+		return strings.TrimSpace(tmpl)
+	}
+	var ref, body string
+	refReady, bodyReady := false, false
+	var b strings.Builder
+	b.Grow(len(tmpl) + len(issue.Title) + len(issue.Body) + 32)
+	rest := tmpl
+	for {
+		i := strings.Index(rest, "{{")
+		if i < 0 {
+			b.WriteString(rest)
+			break
+		}
+		b.WriteString(rest[:i])
+		rest = rest[i:]
+		switch {
+		case strings.HasPrefix(rest, "{{provider}}"):
+			b.WriteString(issue.Provider)
+			rest = rest[len("{{provider}}"):]
+		case strings.HasPrefix(rest, "{{ref}}"):
+			if !refReady {
+				ref = IssueRef(issue)
+				refReady = true
+			}
+			b.WriteString(ref)
+			rest = rest[len("{{ref}}"):]
+		case strings.HasPrefix(rest, "{{title}}"):
+			b.WriteString(issue.Title)
+			rest = rest[len("{{title}}"):]
+		case strings.HasPrefix(rest, "{{body}}"):
+			if !bodyReady {
+				body = strings.TrimSpace(issue.Body)
+				bodyReady = true
+			}
+			b.WriteString(body)
+			rest = rest[len("{{body}}"):]
+		case strings.HasPrefix(rest, "{{url}}"):
+			b.WriteString(issue.URL)
+			rest = rest[len("{{url}}"):]
+		default:
+			b.WriteByte('{')
+			rest = rest[1:]
+		}
+	}
+	return strings.TrimSpace(b.String())
 }
 
 // IssueBranchName names the worktree branch of a workspace started from an issue: issue-<number>, or linear-<identifier> for Linear.

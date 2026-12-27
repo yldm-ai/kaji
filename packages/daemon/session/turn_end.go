@@ -23,6 +23,10 @@ func settleOpenRow(it *protocol.TimelineItem) bool {
 			c.Canceled = true
 			it.Compaction = &c
 		}
+	case it.Asked != nil && it.Asked.Outcome == "":
+		asked := *it.Asked
+		asked.Outcome = protocol.QuestionOutcomeUnanswered
+		it.Asked, it.Text = &asked, asked.String()
 	default:
 		return false
 	}

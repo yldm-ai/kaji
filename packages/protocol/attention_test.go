@@ -112,6 +112,10 @@ func TestBuildSessionAttentionNotification(t *testing.T) {
 	if n := BuildSessionAttentionNotification("srv", ag, AttentionPermission, ""); n.Body != "Bash - Run tests" {
 		t.Fatalf("permission body: %q", n.Body)
 	}
+	ag.PendingPermissions[0].ToolName = "mcp__shop__place_order"
+	if n := BuildSessionAttentionNotification("srv", ag, AttentionPermission, ""); n.Body != "Place order · shop - Run tests" {
+		t.Fatalf("an MCP tool in a notification: %+v", n)
+	}
 	ag.PendingPermissions = nil
 	if n := BuildSessionAttentionNotification("srv", ag, AttentionError, ""); n.Body != "Encountered an error." {
 		t.Fatalf("error fallback body: %q", n.Body)

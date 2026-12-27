@@ -592,6 +592,14 @@ func (v View) Render(cx *core.Scope) core.Node {
 						Style: core.Style{Direction: core.Row, Gap: 2},
 						Children: []core.Node{
 							motion.IconButton{
+								TestID:    "btn-explorer-collapse",
+								Icon:      lucide.ListChevronsDownUp,
+								Size:      24,
+								Disabled:  func() bool { return app.ExplorerTab.Get() != "files" || len(expanded.Get()) == 0 },
+								LabelFunc: func() string { return locales.ExplorerCollapseFolders(cx) },
+								OnPress:   func() { expanded.Set(map[string]bool{}) },
+							},
+							motion.IconButton{
 								Icon:      lucide.RefreshCw,
 								Size:      24,
 								LabelFunc: func() string { return locales.ExplorerRefresh(cx) },
@@ -1453,13 +1461,29 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 							}
 						},
 					},
+					// What is in a further folder has no path of its own below the workspace.
+					core.Show{When: func() bool { return app.ExtraDirOf(e.Path) == "" }, Then: func(cx *core.Scope) core.Node {
+						return motion.MenuItem{
+							TextFunc: func() string { return locales.ExplorerCopyPath(cx) },
+							Icon:     lucide.Copy,
+							OnSelect: func() {
+								d.openMenuPath.Set("")
+								cx.SetClipboard(e.Path)
+								app.NotifyInfo(locales.ShellCopied(cx, e.Path))
+							},
+						}
+					}},
 					motion.MenuItem{
-						TextFunc: func() string { return locales.ExplorerCopyPath(cx) },
+						TestID:   "explorer-copy-full-path-" + e.Name,
+						TextFunc: func() string { return locales.ExplorerCopyFullPath(cx) },
 						Icon:     lucide.Copy,
 						OnSelect: func() {
 							d.openMenuPath.Set("")
-							cx.SetClipboard(e.Path)
-							app.NotifyInfo(locales.ShellCopied(cx, e.Path))
+							if ws := app.SelectedWorkspace(); ws != nil {
+								path := state.FullPath(*ws, e.Path)
+								cx.SetClipboard(path)
+								app.NotifyInfo(locales.ShellCopied(cx, path))
+							}
 						},
 					},
 					core.Show{

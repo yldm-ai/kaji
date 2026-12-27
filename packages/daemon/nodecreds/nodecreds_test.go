@@ -206,6 +206,10 @@ func (w *world) age(d time.Duration) {
 
 func TestANodeGetsItsOwnCredentialsAndLosesThemWhenRemoved(t *testing.T) {
 	w := newWorld(t)
+	var reported []string
+	w.m.o.OnCredential = func(issued bool, c protocol.NodeCredential) {
+		reported = append(reported, fmt.Sprintln(issued, c.NodeName, c.Kind, c.Scope))
+	}
 	w.mine = []string{"https://github.com/acme/lib.git", "https://github.com/acme/secret"}
 	w.theirs = []string{"git@github.com:acme/lib.git", "https://github.com/acme/not-mine"}
 	w.round()
@@ -231,6 +235,11 @@ func TestANodeGetsItsOwnCredentialsAndLosesThemWhenRemoved(t *testing.T) {
 	if len(w.rows) != 3 || w.key() != key {
 		t.Fatalf("a second look issued more: %+v", w.rows)
 	}
+	given := []string{"true attic everyapi \n", "true attic github acme/app\n", "true attic github acme/lib\n"}
+	if slices.Sort(reported); !slices.Equal(reported, given) {
+		t.Errorf("reported %q", reported)
+	}
+	reported = nil
 
 	// While GitHub and EveryAPI cannot be reached the record keeps what still works.
 	w.hosts, w.down = nil, errors.New("no network")
@@ -238,10 +247,19 @@ func TestANodeGetsItsOwnCredentialsAndLosesThemWhenRemoved(t *testing.T) {
 	if len(w.live()) != 3 || w.live()[0].Error == "" {
 		t.Fatalf("after a failed revocation: %+v", w.live())
 	}
+	if len(reported) != 0 {
+		t.Errorf("reported a revocation that failed: %q", reported)
+	}
 	w.down = nil
 	w.round()
 	if len(w.live())+len(w.tokens)+len(w.keys) != 0 || len(w.rows) != 3 || w.rows[0].Reason != "the node was removed" {
 		t.Fatalf("after the removal: %+v %v %v", w.rows, w.tokens, w.keys)
+	}
+	for i := range given {
+		given[i] = strings.Replace(given[i], "true", "false", 1)
+	}
+	if slices.Sort(reported); !slices.Equal(reported, given) {
+		t.Errorf("reported %q", reported)
 	}
 }
 

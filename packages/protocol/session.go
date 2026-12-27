@@ -277,6 +277,8 @@ type SessionQuestionItem struct {
 	Options     []SessionQuestionOption `json:"options,omitempty"`
 	// OptionsOnly means the session takes one of Options and no answer in the user's own words. A daemon that does not know it leaves it out.
 	OptionsOnly bool `json:"optionsOnly,omitempty"`
+	// Secret means the answer is a password or the like, which the timeline does not keep.
+	Secret bool `json:"secret,omitempty"`
 }
 
 // QuestionNotes is the key in QuestionAnswerRequest.Answers for text typed beside a form's questions instead of as the answer to one of them.

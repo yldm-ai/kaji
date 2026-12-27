@@ -1040,7 +1040,7 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 								StyleFunc: wrapped,
 								Children: []core.Node{
 									theme.Textf(func() string { return item().Name }, 14, ui.Medium, colors.Text),
-									motion.Badge{TextFunc: func() string { return scheduleCadenceLabel(cx, item()) }},
+									motion.Badge{TextFunc: func() string { return ScheduleCadenceLabel(cx, item()) }},
 									core.Show{
 										When: func() bool { return scheduleDeferred(item()) },
 										Then: func(cx *core.Scope) core.Node {
@@ -1176,8 +1176,8 @@ func scheduleRunBadge(cx *core.Scope, r protocol.ScheduleRun) (string, ui.BadgeV
 	return locales.SchedulesStatusCompleted(cx), ui.BadgeSuccess
 }
 
-// scheduleCadenceLabel localizes interval and event-only cadences; cron cadences show the expression and its time zone.
-func scheduleCadenceLabel(cx *core.Scope, sc protocol.Schedule) string {
+// ScheduleCadenceLabel localizes interval and event-only cadences; cron cadences show the expression and its time zone.
+func ScheduleCadenceLabel(cx *core.Scope, sc protocol.Schedule) string {
 	if sc.EventOnly() {
 		return locales.SchedulesOnEvents(cx)
 	}

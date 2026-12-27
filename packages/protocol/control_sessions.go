@@ -27,7 +27,7 @@ type ControlStuck struct {
 	Text string `json:"text"`
 }
 
-// ControlSessionsRequest chooses the sessions to report; the zero value reports all that are not archived.
+// ControlSessionsRequest chooses the sessions to report; the zero value reports all that are not archived, with what git says.
 type ControlSessionsRequest struct {
 	// SessionIDs are IDs or the start of one.
 	SessionIDs []string `json:"sessionIds,omitempty"`
@@ -40,6 +40,10 @@ type ControlSessionsRequest struct {
 	NeedsInput bool `json:"needsInput,omitempty"`
 	// Local asks for the daemon's own sessions only, as the control center does with its hosts.
 	Local bool `json:"local,omitempty"`
+	// Archived reports the archived sessions too. An offline host's are not known.
+	Archived bool `json:"archived,omitempty"`
+	// Brief leaves out what git says, for a list that is read again and again.
+	Brief bool `json:"brief,omitempty"`
 }
 
 // ControlSessionsResponse has one report for each session, the ones that wait for somebody or are stuck first and the finished ones last.
@@ -98,6 +102,8 @@ type ControlSessionReport struct {
 	ReportedAt          *time.Time `json:"reportedAt,omitempty"`
 	LastActivityAt      *time.Time `json:"lastActivityAt,omitempty"`
 	LastActivitySeconds *int64     `json:"lastActivityAgeSeconds,omitempty"`
+	// UpdatedAt is when the session's record last changed. An offline host's sessions have none.
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 
 	// Needs is what the session needs from somebody, the oldest first.
 	Needs []ControlNeed `json:"needs,omitempty"`
@@ -117,6 +123,64 @@ type ControlNeed struct {
 	AgeSeconds int64 `json:"ageSeconds"`
 	// RequestID is the permission request or the question to answer. Without one the session told of the need itself, and a message to it is the answer.
 	RequestID string `json:"requestId,omitempty"`
+	// Request is all of what is asked for, and Commands are how to answer it. Only events have them.
+	Request  *ControlRequest  `json:"request,omitempty"`
+	Commands *ControlCommands `json:"commands,omitempty"`
+}
+
+// ControlRequest is a permission request, a form of questions or a plan as the session made it, so that it can be decided without a look at the session. Known secrets are masked.
+type ControlRequest struct {
+	// Tool is the tool that asks, and Command, File and Input are what it was called with. Input leaves out what Command says already.
+	Tool        string         `json:"tool,omitempty"`
+	Description string         `json:"description,omitempty"`
+	Command     string         `json:"command,omitempty"`
+	File        string         `json:"file,omitempty"`
+	Input       map[string]any `json:"input,omitempty"`
+	// Directory is where the session works.
+	Directory string `json:"directory,omitempty"`
+	// Reason is why the auto mode did not decide it.
+	Reason    string                `json:"reason,omitempty"`
+	Questions []SessionQuestionItem `json:"questions,omitempty"`
+	Plan      string                `json:"plan,omitempty"`
+	// Shortened says that a part was too long and is cut or left out.
+	Shortened bool `json:"shortened,omitempty"`
+}
+
+// ControlCommands are command lines for the computer whose webhook sent the event.
+type ControlCommands struct {
+	Approve string `json:"approve,omitempty"`
+	Deny    string `json:"deny,omitempty"`
+	// Answer ends with ANSWER, which stands for the answer.
+	Answer string `json:"answer,omitempty"`
+}
+
+// BriefNeeds returns needs without what only events have.
+func BriefNeeds(needs []ControlNeed) []ControlNeed {
+	out := slices.Clone(needs)
+	for i := range out {
+		out[i].Request, out[i].Commands = nil, nil
+	}
+	return out
+}
+
+// WithCommands returns needs of a session with the commands that answer them. on is the --on argument for its host with a leading space, empty for the computer itself.
+func WithCommands(needs []ControlNeed, sessionID, on string) []ControlNeed {
+	out := slices.Clone(needs)
+	for i, n := range out {
+		r := n.Request
+		switch {
+		case n.RequestID == "":
+			out[i].Commands = &ControlCommands{Answer: "kaji send " + sessionID + on + " --no-wait ANSWER"}
+		case r != nil && r.Plan != "":
+			out[i].Commands = &ControlCommands{Approve: "kaji question approve " + sessionID + on + " --question " + n.RequestID, Deny: "kaji question decline " + sessionID + on + " --question " + n.RequestID}
+		case r != nil && len(r.Questions) > 0:
+			answers := strings.TrimSpace(strings.Repeat("ANSWER ", len(r.Questions)))
+			out[i].Commands = &ControlCommands{Answer: "kaji question answer " + sessionID + on + " --question " + n.RequestID + " " + answers, Deny: "kaji question decline " + sessionID + on + " --question " + n.RequestID}
+		case n.Kind == NeedApproval && (r == nil || r.Tool != ""):
+			out[i].Commands = &ControlCommands{Approve: "kaji permit allow " + sessionID + " " + n.RequestID + on, Deny: "kaji permit deny " + sessionID + " " + n.RequestID + on}
+		}
+	}
+	return out
 }
 
 // ControlSessionPullRequest is a change request of a session as it was last read.
