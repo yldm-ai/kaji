@@ -60,6 +60,12 @@ sidebarToggle:
   message: 切换侧边栏
 explorerToggle:
   message: 切换资源管理器
+gitMissingHere:
+  message: "这台电脑没有安装 Git。"
+gitMissingOn:
+  message: "{computer} 没有安装 Git。"
+gitInstall:
+  message: "安装 Git"
 hostLocal:
   message: 本机
 hostConnected:
@@ -971,9 +977,9 @@ settingsEnterToSendDetail:
 settingsEnterToSendOffDetail:
   message: "回车换行，{key} 发送"
 settingsLaunchAtLogin:
-  message: "登录时启动 Kaji"
+  message: "登录时启动"
 settingsLaunchAtLoginRefused:
-  message: "系统没有允许。请在系统的登录项中打开 Kaji。"
+  message: "系统没有允许。请在系统的登录项中打开本应用。"
 settingsPrivacy:
   message: "隐私"
 settingsCrashReports:
@@ -1191,7 +1197,7 @@ settingsUpdatesTitle:
 settingsCheckUpdates:
   message: 检查更新
 settingsUpToDate:
-  message: "当前版本 Kaji {version}"
+  message: "当前版本 {name} {version}"
 usageTitle:
   message: 用量与配额
 usageSubtitle:
@@ -1479,9 +1485,9 @@ editorReplace:
 editorReplaceAll:
   message: 全部替换
 trayShowWindow:
-  message: 显示 Kaji 主窗口
+  message: "显示 {name} 主窗口"
 trayQuit:
-  message: 退出 Kaji
+  message: "退出 {name}"
 profilePickerLabel:
   message: 配置
 questionSubmit:
@@ -5826,7 +5832,7 @@ shellFolderCreated:
 shellClonedInto:
   message: "已克隆到 {path}"
 shellAboutKaji:
-  message: "关于 Kaji"
+  message: "关于 {name}"
 shellAddProject:
   message: "添加项目"
 shellAddSelected:
@@ -6040,7 +6046,7 @@ shellOnboardReviewDraft:
 shellOnboardDefaultAgent:
   message: "默认智能体"
 shellOnboardWelcome:
-  message: "欢迎使用 Kaji"
+  message: "欢迎使用 {name}"
 shellOpen:
   message: "打开"
 shellOpenInNewWindow:
@@ -7037,6 +7043,16 @@ settingsSessionComputerUse:
   message: "允许会话操作这台电脑"
 settingsSessionComputerUseDetail:
   message: "会话和机器人可以查看屏幕并操作鼠标和键盘；操作时屏幕顶部会显示圆点"
+settingsComputerUseAsks:
+  message: "会话使用应用前先询问"
+computerAppUse:
+  message: "在这台电脑上使用 {app}"
+computerAppAllowSession:
+  message: "在此会话中允许"
+computerAppAllowed:
+  message: "已在此会话中允许"
+computerAppAlwaysScope:
+  message: "此后任何会话在这台电脑上使用 {app} 前都不再询问。允许的应用列在设置中。"
 settingsRemoteDesktopScreen:
   message: "屏幕录制"
 settingsRemoteDesktopInput:

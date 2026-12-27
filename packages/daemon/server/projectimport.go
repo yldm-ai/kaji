@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -290,9 +289,12 @@ func (d *Daemon) syncProject(ctx context.Context, req protocol.ProjectSyncReques
 	return resp, nil
 }
 
-// importProjectOn has a connected host make the repository at remote a project of its own, which clones it unless the host has it. The host uses its own access: a login in the address does not go there.
+// importProjectOn has a connected host, or this one for "", make the repository at remote a project of its own, which clones it unless the host has it. The host uses its own access: a login in the address does not go there.
 func (d *Daemon) importProjectOn(ctx context.Context, hostID, remote string) (protocol.ProjectImportResponse, error) {
-	cli, _, err := d.conn.links.Client(hostID)
+	if hostID == "" {
+		return d.importProject(ctx, protocol.ProjectImportRequest{Repo: withoutLogin(remote)})
+	}
+	cli, _, err := d.conn.links.Dial(ctx, hostID)
 	if err != nil {
 		return protocol.ProjectImportResponse{}, err
 	}
@@ -306,22 +308,5 @@ func (d *Daemon) importProjectOn(ctx context.Context, hostID, remote string) (pr
 	// The host ends a clone after GitCloneTimeout and then says so.
 	ctx, cancel := context.WithTimeout(ctx, protocol.GitCloneTimeout+time.Minute)
 	defer cancel()
-	return cli.ImportProject(ctx, protocol.ProjectImportRequest{Repo: withoutLogin(remote)})
-}
-
-// withoutLogin is address without a password, and without a user name unless ssh needs it.
-func withoutLogin(address string) string {
-	if !strings.Contains(address, "://") {
-		return address
-	}
-	u, err := url.Parse(address)
-	if err != nil || u.User == nil {
-		return address
-	}
-	if strings.HasSuffix(u.Scheme, "ssh") {
-		u.User = url.User(u.User.Username())
-	} else {
-		u.User = nil
-	}
-	return u.String()
+	return cli.ImportProject(ctx, protocol.ProjectImportRequest{Repo: gitremote.WithoutLogin(remote)})
 }

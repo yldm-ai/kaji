@@ -97,7 +97,7 @@ func (p *pullRequestEvents) close() {
 // sync watches the repositories of the current sessions. While nobody wants the events it watches for merges in those that have worktrees, which are cleaned up then, or nothing when that is off too.
 func (p *pullRequestEvents) sync(ctx context.Context) {
 	cfg := p.d.cfgMgr.Config()
-	if !cfg.ControlCenter.Enabled && !slices.ContainsFunc(protocol.PullRequestEventTypes, cfg.EventWebhook.Wants) {
+	if !p.d.control.on() && !slices.ContainsFunc(protocol.PullRequestEventTypes, cfg.EventWebhook.Wants) {
 		p.syncMerges(ctx, cfg.PullRequestEvents)
 		p.hook.sync("")
 		p.watcher.Listening(false)

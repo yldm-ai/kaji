@@ -196,6 +196,47 @@ func TestUpdateFollowsTheInstalledRef(t *testing.T) {
 	}
 }
 
+// An update that cannot be registered leaves the installed version in place and at work.
+func TestFailedUpdateKeepsTheInstalledVersion(t *testing.T) {
+	mgr, _ := newTestManager(t)
+	mgr.SetGlobalEnabled(true)
+	repo, _ := pluginRepo(t)
+	manifest := func(version string) string {
+		return "id: review\nname: Review\nversion: " + version + "\nserver:\n  command: [\"sh\", \"server.sh\"]\n"
+	}
+	for name, body := range map[string]string{"kaji-plugin.yaml": manifest("1.0.0"), "server.sh": "read -r init\necho '{\"type\":\"ready\"}'\nexec sleep 60\n"} {
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitRun(t, repo, "add", "-A")
+	gitRun(t, repo, "commit", "-q", "-m", "v1.0.0")
+	installed, err := mgr.installGitForTest(repo, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := mgr.stageGit(t.Context(), "file://"+repo, "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(st.pluginDir, "kaji-plugin.yaml"), []byte("id: ["), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	inst := *installed.Installation
+	if _, err := mgr.activate(st, "review", &inst, true); err == nil {
+		t.Fatal("a checkout with a broken manifest was installed")
+	}
+	if got, err := os.ReadFile(filepath.Join(installed.Path, "kaji-plugin.yaml")); err != nil || string(got) != manifest("1.0.0") {
+		t.Errorf("the installed manifest is now %q, err = %v", got, err)
+	}
+	if proc := mgr.process("review"); proc == nil || !proc.alive() {
+		t.Error("the installed version no longer runs")
+	}
+	if left, _ := filepath.Glob(filepath.Join(mgr.pluginsRoot(), "*.old-*")); len(left) > 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
 // A plugin server that no longer reads its input fills the pipe, which must hold up neither a caller past its deadline nor the end of the plugin.
 func TestPluginThatStopsReadingHoldsNobodyUp(t *testing.T) {
 	mgr, _ := newTestManager(t)

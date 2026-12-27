@@ -40,6 +40,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/files"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/githost"
+	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
 	"github.com/yldm-ai/kaji/packages/daemon/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/mcp"
 	"github.com/yldm-ai/kaji/packages/daemon/mcpdirectory"
@@ -100,7 +101,7 @@ type Options struct {
 	// ResourceSampleInterval and ResourceThresholds override the host pressure sampler's 15s interval and default thresholds (tests).
 	ResourceSampleInterval time.Duration
 	ResourceThresholds     *resources.Thresholds
-	// MachineLoad overrides the machine status that placement measures (tests).
+	// MachineLoad overrides the machine status that placement and swarms measure and that clients are told (tests).
 	MachineLoad func() protocol.MachineStatus
 	// GCBuildCaches and GCDiskFree replace the build caches of the computer and the free space of its disks for garbage collection (tests).
 	GCBuildCaches []string
@@ -165,6 +166,8 @@ type Daemon struct {
 	hub       *hub.Manager
 	// cloud owns the machines that this daemon created in public clouds (see cloud.go).
 	cloud *cloud.Manager
+	// role is conn.fleet for who may ask before there is one.
+	role atomic.Pointer[hub.Fleet]
 	// nodeCreds issues credentials to the connected hosts, and credNode keeps those this computer got from another daemon.
 	nodeCreds *nodecreds.Manager
 	credNode  *nodecreds.Node
@@ -182,6 +185,7 @@ type Daemon struct {
 	hostEvents    *hostEvents
 	tasks         *taskLedger
 	remoteDesktop *remotedesktop.Service
+	computerApps  computerApps
 	// simulators are the installed simulators and emulators, nil where there is no remote desktop to show them.
 	simulators RemoteSimulators
 	// remoteVideo serves a video session on a stream until ctx ends, nil where this daemon cannot; its tickets are apart from the tunnels'.
@@ -530,10 +534,12 @@ func Start(opts Options) (*Daemon, error) {
 		d.trackWorkflowRun(run)
 		d.broadcastSessionEvent(protocol.MsgWorkflowUpdateEvent, run)
 	})
+	d.tidyProjectRemotes()
 	d.terminals = terminal.NewManager(func(info protocol.TerminalInfo) {
 		d.keepAwakeTerminal(info.ID)
 		d.broadcastSessionEvent(protocol.MsgTerminalUpdateEvent, info)
 	})
+	d.terminals.SetLogger(d.logger())
 	if workerBin != "" {
 		d.terminals.SetWorkerLauncher(workerBin, []string{"_pty-worker"}, cfgMgr.HomeDir())
 		d.terminals.RestoreDetached()
@@ -592,7 +598,7 @@ func Start(opts Options) (*Daemon, error) {
 		Ops:            daemonOps{d: d},
 		Boards:         d.boards,
 		Bots:           d.bots,
-		MachineStatus:  func(ctx context.Context) protocol.MachineStatus { return d.resources.MachineStatus(ctx) },
+		MachineStatus:  d.machineStatus,
 		HostLoad:       d.hostLoad,
 		Config:         cfgMgr.Config,
 		Principal:      d.activePrincipal,
@@ -607,7 +613,7 @@ func Start(opts Options) (*Daemon, error) {
 	}); werr == nil {
 		d.watcher = w
 		d.watcher.SetBaseOf(d.storedBaseRef)
-		d.watcher.SetOnDirty(d.files.InvalidateGitStatus)
+		d.watcher.SetOnDirty(d.checkoutChanged)
 		d.watcher.SetOnTouch(func(root string) {
 			d.touchWorkspaceMirrors(root)
 			d.refreshCheckoutDiffs(root)
@@ -2969,7 +2975,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.git.SwitchBranch(ctx, req.Cwd, req.Branch, req.Create)
-		d.files.InvalidateGitStatus(req.Cwd)
+		d.checkoutChanged(req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutSwitchResp, sm.RequestID, rawJSONOKTrue, err)
 
 	case protocol.MsgCheckoutStageReq:
@@ -2979,7 +2985,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.git.Stage(ctx, req.Cwd, req.Paths)
-		d.files.InvalidateGitStatus(req.Cwd)
+		d.checkoutChanged(req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutStageResp, sm.RequestID, rawJSONOKTrue, err)
 
 	case protocol.MsgCheckoutUnstageReq:
@@ -2989,7 +2995,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.git.Unstage(ctx, req.Cwd, req.Paths)
-		d.files.InvalidateGitStatus(req.Cwd)
+		d.checkoutChanged(req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutUnstageResp, sm.RequestID, rawJSONOKTrue, err)
 
 	case protocol.MsgCheckoutDiscardReq:
@@ -2999,7 +3005,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.git.Discard(ctx, req.Cwd, req.Paths)
-		d.files.InvalidateGitStatus(req.Cwd)
+		d.checkoutChanged(req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutDiscardResp, sm.RequestID, rawJSONOKTrue, err)
 
 	case protocol.MsgCheckoutCommitReq:
@@ -3022,7 +3028,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			req.Message = msg
 		}
 		err := d.git.Commit(ctx, req.Cwd, req.Message)
-		d.files.InvalidateGitStatus(req.Cwd)
+		d.checkoutChanged(req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutCommitResp, sm.RequestID, rawJSONOKTrue, err)
 
 	case protocol.MsgCheckoutPushReq:
@@ -3053,7 +3059,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		} else {
 			err = d.git.Pull(ctx, req.Cwd)
 		}
-		d.files.InvalidateGitStatus(req.Cwd)
+		d.checkoutChanged(req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutPullResp, sm.RequestID, rawJSONOKTrue, err)
 
 	case protocol.MsgCheckoutStashReq:
@@ -3064,7 +3070,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		out, err := d.git.Stash(ctx, req.Cwd, req.Action, req.Message)
-		d.files.InvalidateGitStatus(req.Cwd)
+		d.checkoutChanged(req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutStashResp, sm.RequestID, struct {
 			Output string `json:"output"`
 		}{Output: out}, err)
@@ -3426,9 +3432,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, d.clientConfig(d.cfgMgr.Config()), nil)
 
 	case protocol.MsgDaemonConfigSetReq:
-		// A client that predates auto_update, placement, projects, proxy, worktrees, turn_repeat_calls, turn_retries, backup_models, archive_finished_after, quick_replies or addresses sends the config without it, which must not change it.
+		// A client that predates auto_update, placement, projects, proxy, worktrees, turn_repeat_calls, turn_retries, backup_models, archive_finished_after, quick_replies, addresses or computer_use_asks sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
-		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels), ArchiveFinishedAfter: current.ArchiveFinishedAfter, QuickReplies: slices.Clone(current.QuickReplies), Addresses: slices.Clone(current.Addresses)}
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels), ArchiveFinishedAfter: current.ArchiveFinishedAfter, QuickReplies: slices.Clone(current.QuickReplies), Addresses: slices.Clone(current.Addresses), ComputerUseAsks: current.ComputerUseAsks}
 		err := json.Unmarshal(sm.Data, &next)
 		if err == nil {
 			next.Placement, err = placementFromClient(sm.Data, current.Placement)
@@ -3447,9 +3453,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		hooksWereEnabled := d.cfgMgr.Config().EnableTerminalAgentHooks
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			preserveEnvironments(&next, *c)
-			passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, approve := c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.AutoApprove
+			passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, approve, apps := c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.AutoApprove, c.ComputerUseApps
 			config.ApplyChanges(c, current, next)
-			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.AutoApprove = passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, approve
+			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.AutoApprove, c.ComputerUseApps = passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, approve, apps
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
 			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)
@@ -3536,6 +3542,26 @@ func notARepository(dir string) error {
 	return fmt.Errorf("%s is not a Git repository, which a worktree needs", dir)
 }
 
+// tidyProjectRemotes brings the remote addresses that an earlier version saved into the form that createProject saves.
+func (d *Daemon) tidyProjectRemotes() {
+	projects, err := d.store.ListProjects()
+	if err != nil {
+		d.logger().Warn("the projects cannot be read", "err", err)
+		return
+	}
+	for _, p := range projects {
+		if gitremote.WithoutLogin(p.RemoteURL) == p.RemoteURL {
+			continue
+		}
+		if _, _, err := d.store.UpdateProject(p.ID, func(cur *protocol.Project) bool {
+			cur.RemoteURL = gitremote.WithoutLogin(cur.RemoteURL)
+			return true
+		}); err != nil {
+			d.logger().Warn("the remote address of a project cannot be updated", "project", p.ID, "err", err)
+		}
+	}
+}
+
 func (d *Daemon) createProject(ctx context.Context, req protocol.CreateProjectRequest) (protocol.Project, error) {
 	abs, err := filepath.Abs(req.Path)
 	if err != nil {
@@ -3563,7 +3589,7 @@ func (d *Daemon) createProject(ctx context.Context, req protocol.CreateProjectRe
 	}
 	if isGit {
 		proj.DefaultBranch = d.git.BaseBranch(ctx, abs)
-		proj.RemoteURL = d.git.RemoteURL(ctx, abs)
+		proj.RemoteURL = gitremote.WithoutLogin(d.git.RemoteURL(ctx, abs))
 	}
 	saved, added, err := d.store.AddProject(proj)
 	if added {

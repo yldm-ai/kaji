@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Placement across hosts: every daemon reports its live load and enforces its own caps, and the daemon a client talks to starts new work on the least loaded of the hosts it is linked to, itself included.
+// Placement across hosts: every daemon reports its live load and enforces its own caps, and the control computer of the fleet starts new work on the least loaded of them, itself included. The daemon a client talks to asks it.
 const (
 	// MsgHostLoadReq reads the live load of the daemon that answers.
 	MsgHostLoadReq  = "host.load.get.request"
@@ -18,6 +18,9 @@ const (
 	// MsgPlacementStatusReq lists the hosts new work can go to, as the daemon that answers sees them.
 	MsgPlacementStatusReq  = "placement.get_status.request"
 	MsgPlacementStatusResp = "placement.get_status.response"
+	// MsgPlacementPlaceReq has the control computer choose a host for work that another daemon was asked for, and start it there.
+	MsgPlacementPlaceReq  = "placement.place.request"
+	MsgPlacementPlaceResp = "placement.place.response"
 )
 
 // Defaults of PlacementConfig.
@@ -186,6 +189,7 @@ const (
 	PlacementNoProject  = "no_project"
 	PlacementNoProvider = "no_provider"
 	PlacementOtherBase  = "other_base"
+	PlacementNotKnown   = "not_known"
 	PlacementLabels     = "labels" // the host lacks a label the work needs
 	PlacementTaint      = "taint"  // the work does not tolerate a taint of the host
 )
@@ -284,8 +288,36 @@ type PlacementStatus struct {
 	Hosts []PlacementHost `json:"hosts"`
 	// Why says in one line why the next host is next, or why none is.
 	Why string `json:"why,omitempty"`
-	// Last is the last work this daemon placed, nil before the first since it started.
+	// Last is the last work that was placed, nil before the first since the control computer started.
 	Last *PlacementDecision `json:"last,omitempty"`
+	// Control is the computer that places new work, nil for a daemon without other hosts.
+	Control *PlacementControl `json:"control,omitempty"`
+}
+
+// PlacementControl is the control computer as the daemon that answers sees it.
+type PlacementControl struct {
+	ServerID string `json:"serverId"`
+	Name     string `json:"name"`
+	Online   bool   `json:"online"`
+}
+
+// PlacementPlaceRequest is work that may run on any host.
+type PlacementPlaceRequest struct {
+	// ServerID is the daemon that was asked for the work and asks for a host.
+	ServerID  string                 `json:"serverId"`
+	Workspace CreateWorkspaceRequest `json:"workspace"`
+	Want      HostReserveRequest     `json:"want"`
+	// Hosts are the serverIds of the hosts that the asking daemon knows. The work only goes to one of them, because whoever asked follows it from there.
+	Hosts []string `json:"hosts,omitempty"`
+	// Pushed says that the base commit is on the remote, so that a clone has it.
+	Pushed bool `json:"pushed,omitempty"`
+}
+
+// PlacementPlaceResponse is the workspace that was created. With Here, none was: the daemon that asked has to create it itself, with Reservation.
+type PlacementPlaceResponse struct {
+	CreateWorkspaceResponse
+	Here        bool   `json:"here,omitempty"`
+	Reservation string `json:"reservation,omitempty"`
 }
 
 // PlacementDecision is where work was placed and why. The host that Next marks may have refused it, for example because it could not clone the project.
@@ -338,6 +370,8 @@ func PlacementReasonText(reason string, load *HostLoad, rules HostRules) string 
 		return "the agent this work needs is not ready there; install it or sign in"
 	case PlacementNoAgents:
 		return "no agent is ready; install one or sign in"
+	case PlacementNotKnown:
+		return "the computer that asks cannot reach it; ask on the control computer"
 	case PlacementOtherBase:
 		return "the base branch is at another commit there, for example because commits were not pushed"
 	}

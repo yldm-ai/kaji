@@ -61,6 +61,11 @@ type ControlRef interface {
 type ControlsBackend interface {
 	// Apps lists the running apps with a window, the one in front first.
 	Apps() []App
+	// FrontApp is the app that gets the keyboard, and AppAt the one that a click at a place gets.
+	FrontApp() (App, bool)
+	AppAt(x, y int) (App, bool)
+	// Activate puts app in front.
+	Activate(app App)
 	// Controls reads those in the focused window of app, or its menus. It returns what it has by until, at most limit that match, and whether there are more.
 	Controls(app App, menus bool, match func(*Control) bool, limit int, until time.Time) (found []Control, more bool, err error)
 }
@@ -100,6 +105,7 @@ type SeenControl struct {
 
 // controlSet is what a session read last.
 type controlSet struct {
+	app   App
 	refs  []ControlRef
 	timer *time.Timer
 }
@@ -146,7 +152,10 @@ func (s *Service) SessionControls(a Controller, name, search string, menus bool)
 		return ControlList{}, err
 	}
 	if app.private() {
-		return ControlList{}, fmt.Errorf("%s is off limits for sessions; ask the user to do this step", app.Name)
+		return ControlList{}, app.offLimits()
+	}
+	if err := s.allowApp(a, app); err != nil {
+		return ControlList{}, err
 	}
 	search = strings.ToLower(strings.TrimSpace(search))
 	match := func(c *Control) bool {
@@ -157,7 +166,7 @@ func (s *Service) SessionControls(a Controller, name, search string, menus bool)
 		return ControlList{}, err
 	}
 	s.dropControls(a.ID)
-	set := &controlSet{refs: make([]ControlRef, len(found))}
+	set := &controlSet{app: app, refs: make([]ControlRef, len(found))}
 	out := ControlList{App: app, Controls: make([]SeenControl, len(found)), More: more}
 	displays := s.opts.Backend.Displays()
 	for i, c := range found {
@@ -203,6 +212,9 @@ func (s *Service) withControl(a Controller, number int, do func(ControlRef) erro
 	set := s.controls[a.ID]
 	if set == nil || number < 1 || number > len(set.refs) {
 		return errNotRead
+	}
+	if err := s.allowApp(a, set.app); err != nil {
+		return err
 	}
 	return do(set.refs[number-1])
 }

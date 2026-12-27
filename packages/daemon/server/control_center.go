@@ -53,15 +53,15 @@ type controlCenter struct {
 	// mu is taken after the locks of eventHooks.
 	mu     sync.Mutex
 	closed bool
-	// enabled is the role as the hosts were last followed with.
-	enabled        bool
-	hosts          map[string]*controlHost // by connected host ID
-	hostByServerID map[string]*controlHost // reverse index: serverID -> *controlHost
-	tasks          map[string]store.ControlTask
-	taskBySession  map[[2]string]string // reverse index: [serverID, sessionID] -> task key
-	taskOrder      []string             // cached task keys sorted by (RegisteredAt, Key)
-	taskOrderValid bool
-	taskOrderCount int
+	// enabled is the role as the hosts were last followed with, and wanted the setting as it was last read.
+	enabled, wanted bool
+	hosts           map[string]*controlHost // by connected host ID
+	hostByServerID  map[string]*controlHost // reverse index: serverID -> *controlHost
+	tasks           map[string]store.ControlTask
+	taskBySession   map[[2]string]string // reverse index: [serverID, sessionID] -> task key
+	taskOrder       []string             // cached task keys sorted by (RegisteredAt, Key)
+	taskOrderValid  bool
+	taskOrderCount  int
 	// keys serializes what is done to one task; a lock is a full channel.
 	keys map[string]chan struct{}
 	// nextDigest is zero while no digest is due.
@@ -184,6 +184,7 @@ func newControlCenter(d *Daemon, sessions []protocol.ControlSession) *controlCen
 		keys:           map[string]chan struct{}{},
 	}
 	c.stopped, c.stop = context.WithCancel(context.Background())
+	c.wanted = c.config().Enabled
 	c.rollouts = newControlRollouts(c)
 	tasks, err := d.store.ListControlTasks()
 	if err != nil {
@@ -235,12 +236,23 @@ func (c *controlCenter) config() protocol.ControlCenterConfig {
 	return c.d.cfgMgr.Config().ControlCenter
 }
 
+// on reports whether this daemon is the control center: it is set to be one, and is the control computer.
+func (c *controlCenter) on() bool { return c.config().Enabled && c.d.isControl() }
+
 // tick takes up a changed role, reports what has lasted too long, and sends the digest when it is due and says something. The first one goes out a whole interval after the center started or got its webhook.
 func (c *controlCenter) tick(now time.Time) {
 	cfg := c.config()
 	c.mu.Lock()
-	changed := cfg.Enabled != c.enabled
+	chosen := cfg.Enabled && !c.wanted
+	c.wanted = cfg.Enabled
+	changed := c.on() != c.enabled
 	c.mu.Unlock()
+	if chosen && c.d.sharesHosts() && !c.d.isControl() {
+		// Somebody turned the setting on here, after the choice of the other computer.
+		if err := c.d.conn.fleet.Promote(); err != nil {
+			c.d.logger().Error("become the control computer", "error", err)
+		}
+	}
 	if changed {
 		c.hostsChanged()
 	}
@@ -730,7 +742,7 @@ func (c *controlCenter) hostsChanged() {
 	if c.closed {
 		return
 	}
-	c.enabled = c.config().Enabled
+	c.enabled = c.on()
 	var list []protocol.ConnectedHost
 	if c.enabled {
 		var err error
@@ -1162,10 +1174,17 @@ func (c *controlCenter) digest(ctx context.Context) protocol.ControlDigest {
 // handleControlRPC serves control.*. Every daemon can be watched, has pages and reports on its own sessions; the rest needs the role.
 func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	center := func() error {
-		if !d.control.config().Enabled {
-			return errNoControlCenter
+		if !d.control.on() {
+			return d.errNotControl()
 		}
 		return nil
+	}
+	// These are about all hosts. Who may not use the links of this daemon does not get an answer over one either.
+	if resp := map[string]string{
+		protocol.MsgControlStatusReq: protocol.MsgControlStatusResp, protocol.MsgControlTaskRegisterReq: protocol.MsgControlTaskRegisterResp,
+		protocol.MsgControlDigestReq: protocol.MsgControlDigestResp, protocol.MsgControlTestReq: protocol.MsgControlTestResp,
+	}[sm.Type]; resp != "" && client.permissions().has(protocol.PermDaemonManage) && d.passToControl(ctx, client, sm, resp) {
+		return true
 	}
 	switch sm.Type {
 	case protocol.MsgControlWatchReq:
@@ -1196,6 +1215,9 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 		var req protocol.ControlSessionsRequest
 		var res protocol.ControlSessionsResponse
 		err := json.Unmarshal(sm.Data, &req)
+		if err == nil && !req.Local && client.permissions().has(protocol.PermDaemonManage) && d.passToControl(ctx, client, sm, protocol.MsgControlSessionsResp) {
+			return true
+		}
 		if err == nil {
 			res = d.control.sessions(ctx, req)
 		}
@@ -1232,6 +1254,13 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 			res, err = d.control.test(ctx, req.Type)
 		}
 		d.sendSessionReply(client, protocol.MsgControlTestResp, sm.RequestID, res, err)
+	case protocol.MsgControlPromoteReq:
+		var before protocol.PlacementControl
+		if !d.isControl() {
+			_, h, err := d.controlLink()
+			before = protocol.PlacementControl{ServerID: d.conn.fleet.Control(), Name: h.Name, Online: err == nil}
+		}
+		d.sendSessionReply(client, protocol.MsgControlPromoteResp, sm.RequestID, before, d.promote())
 	case protocol.MsgControlPagesReq:
 		d.sendSessionReply(client, protocol.MsgControlPagesResp, sm.RequestID, d.controlPages(ctx), nil)
 	case protocol.MsgControlLinkCreateReq:

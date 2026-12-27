@@ -63,7 +63,15 @@ func (d *Daemon) fleetStatus(ctx context.Context) (protocol.FleetStatus, error) 
 		if st, ok := d.fleet.fresh(); ok {
 			return st, nil
 		}
-		st := d.collectFleetStatus()
+		st, err := protocol.FleetStatus{}, error(nil)
+		if !d.isControl() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*fleetTimeout)
+			st, err = d.controlFleet(ctx)
+			cancel()
+		}
+		if d.isControl() || err != nil {
+			st = d.collectFleetStatus()
+		}
 		d.fleet.mu.Lock()
 		d.fleet.last = st
 		d.fleet.mu.Unlock()
@@ -86,7 +94,7 @@ func (d *Daemon) collectFleetStatus() protocol.FleetStatus {
 		}
 	}
 	// The answer is for everyone who waits, so it does not end with the request that asked first. The placer bounds its own questions.
-	status := d.placementStatus(context.Background())
+	status := d.ownPlacementStatus(context.Background())
 	placed := status.Hosts
 	ctx, cancel := context.WithTimeout(context.Background(), fleetTimeout)
 	defer cancel()

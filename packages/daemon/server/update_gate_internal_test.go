@@ -73,7 +73,7 @@ func TestDaemonBusyCountsWorkflowRunsAndMoves(t *testing.T) {
 	// A hold refuses new moves.
 	d.holdForRestart()
 	defer d.releaseRestartHold("test")
-	if _, err := d.startSessionMove(protocol.SessionMoveRequest{SessionID: "missing"}); err != errRestartHold {
+	if _, err := d.startSessionMove(t.Context(), protocol.SessionMoveRequest{SessionID: "missing"}); err != errRestartHold {
 		t.Fatalf("move during the hold: %v", err)
 	}
 }
