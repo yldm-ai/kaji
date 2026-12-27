@@ -4463,6 +4463,12 @@ terminalFindNext:
   message: 下一个匹配
 terminalFindPrevious:
   message: 上一个匹配
+terminalProfiles:
+  message: "终端配置"
+terminalProfilesHint:
+  message: "每行一个，格式为“名称: 命令”。可从新建终端旁边的菜单启动。"
+terminalProfilesWrong:
+  message: "这一行需要名称和命令: {line}"
 terminalNewFromProfile:
   message: 从配置新建终端
 newWsLaunch:

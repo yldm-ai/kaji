@@ -4463,6 +4463,12 @@ terminalFindNext:
   message: 次の一致
 terminalFindPrevious:
   message: 前の一致
+terminalProfiles:
+  message: "ターミナルのプロファイル"
+terminalProfilesHint:
+  message: "1 行に 1 つ、「名前: コマンド」の形で入力します。新規ターミナルの横のメニューから起動できます。"
+terminalProfilesWrong:
+  message: "名前とコマンドが必要です: {line}"
 terminalNewFromProfile:
   message: プロファイルから新規ターミナル
 newWsLaunch:
