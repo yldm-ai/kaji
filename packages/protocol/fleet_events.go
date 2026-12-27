@@ -683,21 +683,35 @@ func (d *ControlDigest) failures() string {
 
 // AllNeeds is everything that the session waits for, the oldest first: its open requests, and what it said that it needs.
 func (s ControlSession) AllNeeds() []ControlNeed {
-	out := slices.Clone(s.Requests)
+	nReq := len(s.Requests)
+	nProg := 0
 	if s.Progress != nil {
+		nProg = len(s.Progress.Needs)
+	}
+	if nReq == 0 && nProg == 0 {
+		return nil
+	}
+	out := make([]ControlNeed, 0, nReq+nProg)
+	out = append(out, s.Requests...)
+	if nProg > 0 {
 		for _, n := range s.Progress.Needs {
 			out = append(out, ControlNeed{SessionNeed: n})
 		}
 	}
-	slices.SortStableFunc(out, func(a, b ControlNeed) int { return a.Since.Compare(b.Since) })
+	if len(out) > 1 {
+		slices.SortStableFunc(out, func(a, b ControlNeed) int { return a.Since.Compare(b.Since) })
+	}
 	return out
 }
 
 // WithAges returns needs with the age that each has at now.
 func WithAges(needs []ControlNeed, now time.Time) []ControlNeed {
+	if len(needs) == 0 {
+		return slices.Clone(needs)
+	}
 	out := slices.Clone(needs)
 	for i := range out {
-		out[i].AgeSeconds = *ageSeconds(now, &out[i].Since)
+		out[i].AgeSeconds = ageSecondsVal(now, out[i].Since)
 	}
 	return out
 }
