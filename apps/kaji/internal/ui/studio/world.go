@@ -38,6 +38,9 @@ type activeBeam struct {
 type vec = math3d.Vec3
 type world struct {
 	level int
+	// uploads brings the scene to the graphics card, a part with each frame, and is nil once it has arrived. uploaded are the drawables it brings.
+	uploads  *render3d.Uploader
+	uploaded []*scenemodel.Drawable
 	// settled ends the frugal memory use of the last setup, once its first frame is drawn.
 	settled func()
 	// hires is Floor.Hires for the floor in view, which storey furnishes the plan for.
@@ -454,6 +457,9 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 	return built, nil
 }
 
+// uploadPerFrame is how much of a scene goes to the graphics card with each frame.
+const uploadPerFrame = 24 << 20
+
 func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) error {
 	if w.settled != nil {
 		w.settled()
@@ -480,11 +486,10 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) 
 			return err
 		}
 	}
+	w.uploads = render3d.NewUploader(cx, dev, render3d.UploaderOptions{BytesPerFrame: uploadPerFrame, MaxDecodedBytes: 4 * uploadPerFrame})
+	opts.SceneUploader = w.uploads
 	w.renderer, err = scenemodel.NewRenderer(cx, dev, w.built, opts)
-	if err == nil {
-		// The graphics card has its own copy now. Picking needs the positions, which stay, and the screens that show reports are not part of these drawables.
-		w.built.DropUploadedData()
-	}
+	w.uploaded = w.built.Drawables
 	w.built.Drawables = all
 	if err != nil {
 		return err
@@ -497,6 +502,25 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) 
 	}
 	w.setupOffice()
 	return nil
+}
+
+// receive uploads the next part of the scene and reports whether all of it has arrived on the graphics card, before which the renderer draws none of its objects. It is called once a frame, so that the window goes on while hundreds of megabytes are on their way.
+func (w *world) receive() (bool, error) {
+	if w.uploads == nil {
+		return true, nil
+	}
+	w.uploads.Step()
+	if ok, err := w.renderer.SceneReady(); !ok || err != nil {
+		return false, err
+	}
+	_ = w.uploads.Close()
+	w.uploads = nil
+	// The graphics card has its own copy now. Picking needs the positions, which stay, and the screens that show reports are not part of these drawables.
+	all := w.built.Drawables
+	w.built.Drawables = w.uploaded
+	w.built.DropUploadedData()
+	w.built.Drawables, w.uploaded = all, nil
+	return true, nil
 }
 
 func sin(v float32) float32 { return float32(math.Sin(float64(v))) }
@@ -1322,8 +1346,8 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			pool := capacity.Get()
 			upper, look := level.Get().staffed(hires.Get()), company.Get()
 			var generation int
-			// loaded is the device of a scene whose first frame has not been drawn yet.
-			var loaded *gpu.Device
+			// loaded is the device of a scene whose first frame has not been drawn yet, and first that of one whose first frame may still be at work.
+			var loaded, first *gpu.Device
 			// load builds the scene of a new device. The first frame starts it, as there is none while nobody can see the window: behind a locked screen or after a start in the background the scene would hold gigabytes for nothing.
 			var load func()
 			fallback := func() { generation++; chart.Set(true); opening.Set(false) }
@@ -1333,14 +1357,14 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 				OnSuspend: func() { painted.Set(false) },
 				OnDeviceLost: func(gpu.DeviceLostEvent) {
 					generation++
-					load = nil
+					load, loaded, first = nil, nil, nil
 					painted.Set(false)
 					// Its resources went with the device.
 					w.renderer = nil
 				},
 				OnReady: func(dev *gpu.Device) {
 					generation++
-					load = nil
+					load, loaded, first = nil, nil, nil
 					painted.Set(false)
 					if dev.Adapter().API == gpu.APISoftware {
 						fallback()
@@ -1351,8 +1375,9 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 						samples.Set(w.sampleCount())
 						return
 					}
-					// The renderer of an earlier floor went with its view.
+					// The renderer of an earlier floor went with its view, so the plan takes its place.
 					w.renderer = nil
+					chart.Set(true)
 					office := w.office
 					current := generation
 					install := func(scene *scenemodel.Built, err error) {
@@ -1372,7 +1397,6 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 							return
 						}
 						loaded = dev
-						chart.Set(false)
 					}
 					load = func() {
 						if current != generation {
@@ -1392,14 +1416,43 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 						vcx.Post(start)
 					}
 					fw, fh := fr.Size()
-					if chart.GetUntracked() || fw <= 0 || fh <= 0 || w.renderer == nil {
+					if fw <= 0 || fh <= 0 || w.renderer == nil {
 						return
 					}
-					if !w.due(painted.GetUntracked()) {
+					if ok, err := w.receive(); err != nil {
+						fmt.Printf("Skyport renderer: %v\n", err)
+						w.renderer = nil
+						fallback()
+						return
+					} else if !ok {
 						return
 					}
+					if dev := first; dev != nil {
+						// The plan stays until the graphics card has drawn the first frame. After an installation it compiles all shaders for it, which takes many seconds.
+						first = nil
+						current, settled := generation, w.settled
+						go func() {
+							dev.WaitIdle()
+							vcx.Post(func() {
+								if current == generation {
+									ready = true
+									chart.Set(false)
+									painted.Set(true)
+								}
+							})
+							// Loading leaves gigabytes behind, mostly copies of the textures that the GPU has by now. Go would collect them only after the app allocated as much again.
+							debug.FreeOSMemory()
+							settled()
+						}()
+						return
+					}
+					if loaded == nil && chart.GetUntracked() || !w.due(painted.GetUntracked()) {
+						return
+					}
+					first, loaded = loaded, nil
 					view := floor()
 					if err := w.render(fr, view); err != nil {
+						first = nil
 						fallback()
 						fmt.Printf("Skyport frame: %v\n", err)
 						return
@@ -1407,19 +1460,9 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 					if view.Rendered != nil {
 						(*view.Rendered)++
 					}
-					if !painted.GetUntracked() {
+					if first == nil && !painted.GetUntracked() {
 						ready = true
 						painted.Set(true)
-					}
-					if dev := loaded; dev != nil {
-						loaded = nil
-						// Loading leaves gigabytes behind, mostly copies of the textures that the GPU has once it finished this frame. Go would collect them only after the app allocated as much again.
-						settled := w.settled
-						go func() {
-							dev.WaitIdle()
-							debug.FreeOSMemory()
-							settled()
-						}()
 					}
 				},
 				OnError: func(err gpu.Error) { fallback(); fmt.Printf("Skyport GPU: %v\n", err) },
