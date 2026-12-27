@@ -116,6 +116,13 @@ func (v View) Render(cx *core.Scope) core.Node {
 		},
 		Children: []core.Node{
 			motion.QuietSky(colors.Accent), sidebarHeader(cx, app, filterShown, v.OnDismiss),
+			// Keep navigation outside the scroll and the workspace list's focus and hover handling.
+			core.Show{When: app.Workbench, Then: func(cx *core.Scope) core.Node {
+				return core.View{Style: core.Style{FlexShrink: core.NoShrink, Padding: core.Symmetric(2, 8), Gap: 2}, Children: []core.Node{
+					homeRow(cx, app, v.OnDismiss),
+					workbenchDestinations(cx, app),
+				}}
+			}},
 			projectHint(cx, app),
 			filterRow(cx, app, filterShown),
 			// The label the list is filtered by, clearable wherever the filter came from (the list's options, a chip on a row or the workspace header).
@@ -123,7 +130,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 
 			// Workspace list; its layout holds still while the pointer rests on it or the keyboard focus is in it, where its keys walk and decide its rows.
 			core.Scroll{
-				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+				TestID: "sidebar-scroll",
+				Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{
 					core.View{
 						TestID:    "sidebar-list",
@@ -154,10 +162,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 									return shortcuts.ListBindings(app, state.ListSidebar, func(id string) { sh.RunSidebarKey(id) })
 								},
 							},
-							core.Show{When: func() bool { return !v.WithStripe }, Then: func(cx *core.Scope) core.Node { return homeRow(cx, app, v.OnDismiss) }},
-							core.Show{When: app.Workbench, Then: func(cx *core.Scope) core.Node {
-								return workbenchDestinations(cx, app)
-							}},
+							core.Show{When: func() bool { return !v.WithStripe && !app.Workbench() }, Then: func(cx *core.Scope) core.Node { return homeRow(cx, app, v.OnDismiss) }},
 							botsSidebarSection(cx, app, v.OnDismiss),
 							core.Show{
 								When: isEmpty,
@@ -301,7 +306,7 @@ func workbenchDestinations(cx *core.Scope, app *state.AppState) core.Node {
 		}}
 }
 
-// homeRow is the list's first row: Home, with the number of workspaces that wait on the user to act on the hosts Home ranks (state.HomeState.Waiting).
+// homeRow shows how many workspaces on the hosts Home ranks wait on the user.
 func homeRow(cx *core.Scope, app *state.AppState, onDismiss func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	count := func() int { return app.Home.WaitingCount() }
@@ -407,6 +412,17 @@ func emptyList(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// Keep a chosen name. A branch or folder alone says little about the task a click will open.
+func desktopRowTitle(w protocol.Workspace, sessionTitle string) string {
+	if w.UserTitled() || w.Title != protocol.WorkspacePlaceholderTitle(w.Branch, w.Cwd) {
+		return w.Title
+	}
+	if title := strings.TrimSpace(sessionTitle); title != "" && !protocol.IsDefaultSessionTitle(title) {
+		return title
+	}
+	return w.Title
+}
+
 // workspaceRow renders one workspace in three places: its status glyph (its jump number while mod is held), its title, and what it waits on or how long ago it was active, with its line counts. Its branch and where it came from join under the title when the list's Display options show them. nest reports the row's place in the workspace tree of a section that shows it, nil in flat sections.
 func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, lv listView, nest func() sidebar.TreeSlot) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -418,6 +434,12 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 
 	// The status glyph shows the workspace's place in the attention ranking, by shape and color: an unread finish shows a green check until read, a read workspace an empty circle.
 	summary := lv.idx.SummaryFor(cx, wsID)
+	title := core.NewMemo(cx, func() string {
+		if app.Workbench() {
+			return desktopRowTitle(item(), summary().RowSessionTitle)
+		}
+		return item().Title
+	}).Get
 	bucket := core.NewMemo(cx, func() string { return summary().Bucket }).Get
 	kind := core.NewMemo(cx, func() state.AttentionKind {
 		return sidebar.KindFromSummaryNow(item(), summary())
@@ -455,7 +477,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 
 	row := motion.Button{
 		TestID:    "ws-row-" + item().ID,
-		LabelFunc: func() string { return item().Title },
+		LabelFunc: title,
 		Selected:  isPicked,
 		OnPress: func(ev core.PressEvent) {
 			if sh.PressWorkspaceRow(item().ID, ev.Modifiers, cx.Env().AppleKeys(), core.Untracked(cx, lv.order)) {
@@ -494,7 +516,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, MinWidth: core.Pt(0)},
 						Children: []core.Node{
 							core.Text{
-								ContentFunc: func() string { return item().Title },
+								ContentFunc: title,
 								MaxLines:    1,
 								Style:       core.Style{FontSize: 13, FlexShrink: core.Shrink(1)},
 								StyleFunc: func() core.Style {
@@ -520,7 +542,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 							}
 						},
 					},
-					rowDetails(cx, app, item, kind, summary, lv.idx, quiet),
+					rowDetails(cx, app, item, kind, summary, lv.idx, quiet, title),
 				},
 			},
 			rowUnmergedGlyph(cx, item, quiet),
@@ -605,13 +627,16 @@ func rowActivityFromSummary(cx *core.Scope, st sidebar.WsSessionSummary, kind st
 }
 
 // rowDetails is the line under a row's title with what its sessions do, its branch and where it came from, the last two while the list's Display options show them. The activity stands here and not beside the time, where it would take the title's room.
-func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() sidebar.WsSessionSummary, idx *sidebar.SidebarIndex, quiet func() core.Color) core.Node {
+func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() sidebar.WsSessionSummary, idx *sidebar.SidebarIndex, quiet func() core.Color, title func() string) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
+	showBranch := func() bool {
+		return sh.SidebarShowBranch.Get() && (!app.Workbench() || item().Branch == "" || item().Branch != title())
+	}
 	doing := core.NewMemo(cx, func() string { return rowActivityFromSummary(cx, summary(), kind()) })
 	return core.Show{
 		When: func() bool {
-			return sh.SidebarShowBranch.Get() || sh.SidebarShowSource.Get() || app.MultiHost() || doing.Get() != ""
+			return showBranch() || sh.SidebarShowSource.Get() || app.MultiHost() || doing.Get() != ""
 		},
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
@@ -628,7 +653,7 @@ func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 						return core.Text{TestID: "ws-owner-" + item().ID, ContentFunc: app.ActiveHostName, MaxLines: 1, Style: core.Style{FontSize: 11, MaxWidth: core.Pt(88)}, StyleFunc: theme.Colored(colors.Muted)}
 					}},
 					core.Show{
-						When: sh.SidebarShowBranch.Get,
+						When: showBranch,
 						Then: func(cx *core.Scope) core.Node {
 							return core.Text{
 								TestID: "ws-branch-" + item().ID,

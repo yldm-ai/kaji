@@ -496,7 +496,7 @@ func (s *AppState) OpenNotificationTarget(id string, opened func()) {
 		if pages := s.Shell.Pages; pages != nil {
 			pages.OpenStudioOrders()
 		} else {
-			s.OpenStudio()
+			s.OpenMission(strings.TrimPrefix(id, "studio:"))
 		}
 	case strings.HasPrefix(id, "session:"):
 		s.openPressed(&pressedTarget{session: strings.TrimPrefix(id, "session:"), opened: opened})

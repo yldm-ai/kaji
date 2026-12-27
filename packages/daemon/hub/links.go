@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -155,10 +156,14 @@ func (m *LinkManager) SetStanding(fn func(protocol.ConnectedHost) bool) {
 func (m *LinkManager) Report(from string, members []protocol.FleetMember) {
 	reported := make(map[string]protocol.FleetMember, len(members))
 	for _, f := range members {
-		reported[f.ServerID] = protocol.FleetMember{ServerID: f.ServerID, Online: f.Online, Version: f.Version}
+		// The control computer names all of its hosts. A member without a name is one that nobody can reach any more, such as an earlier installation that nobody removed.
+		if f.Left() || f.ServerID == m.localServerID || f.Name == "" {
+			continue
+		}
+		reported[f.ServerID] = protocol.FleetMember{ServerID: f.ServerID, Name: f.Name, Online: f.Online, Version: f.Version}
 	}
 	m.mu.Lock()
-	same := maps.EqualFunc(m.reported, reported, func(a, b protocol.FleetMember) bool { return a.Online == b.Online && a.Version == b.Version })
+	same := maps.EqualFunc(m.reported, reported, func(a, b protocol.FleetMember) bool { return a.Online == b.Online && a.Version == b.Version && a.Name == b.Name })
 	m.reported, m.reporter = reported, from
 	m.mu.Unlock()
 	if !same {
@@ -182,6 +187,25 @@ func (m *LinkManager) Reachable(serverID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.reported[serverID].Online
+}
+
+// Elsewhere lists the hosts that the control computer reported and that are not in known. Only the control computer reaches them, so they have no address here, and their ID is the serverId.
+func (m *LinkManager) Elsewhere(known []protocol.ConnectedHost) []protocol.ConnectedHost {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []protocol.ConnectedHost
+	for id, f := range m.reported {
+		if slices.ContainsFunc(known, func(h protocol.ConnectedHost) bool { return h.ServerID == id }) {
+			continue
+		}
+		h := protocol.ConnectedHost{ID: id, Name: cmp.Or(f.Name, id), ServerID: id, Version: f.Version, Status: LinkOffline, FromFleet: true}
+		if f.Online {
+			h.Status = LinkOnline
+		}
+		out = append(out, h)
+	}
+	slices.SortFunc(out, func(a, b protocol.ConnectedHost) int { return strings.Compare(a.ID, b.ID) })
+	return out
 }
 
 // SetEventHandler registers fn to receive the push events linked hosts send this daemon (from the links' read goroutines), such as workspace.mirror.changed for the mirrors it subscribed to.

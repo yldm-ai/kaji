@@ -67,7 +67,7 @@ export function createChart() {
   root.className = "chart";
   root.append(plot, empty, tip);
 
-  let metric = null, points = [], width = 0, height = 0, start = 0, end = 1;
+  let frozen = false, metric = null, points = [], width = 0, height = 0, start = 0, end = 1;
   let hold = null; // {x} while a pointer is over the chart, {at} while the keyboard reads it
 
   const x = at => SIDE + (at - start) / (end - start) * (width - 2 * SIDE);
@@ -75,9 +75,11 @@ export function createChart() {
   const xy = p => `${x(p.at).toFixed(1)} ${y(p.value).toFixed(1)}`;
 
   function draw() {
-    const drawn = metric && points.length > 1 && width > 0;
+    const drawn = metric && points.length >= (frozen ? 1 : 2) && width > 0;
     if (!drawn) return showHeld();
-    const floor = height - BOTTOM, cut = y(metric.limit) + 1.25; // a line that lies on its limit is over it
+    const floor = height - BOTTOM, cut = Number.isFinite(metric.limit) ? y(metric.limit) + 1.25 : 0; // a line that lies on its limit is over it
+    limit.style.display = Number.isFinite(metric.limit) ? "" : "none";
+    now.style.display = frozen && metric.value === null ? "none" : "";
     const step = (end - start) / Math.max(1, width / 5);
     const parts = runs(metric.series).map(r => thin(r, step));
     plot.setAttribute("viewBox", `0 0 ${width} ${height}`);
@@ -106,6 +108,10 @@ export function createChart() {
 
   function showHeld() {
     const on = hold !== null && metric && points.length > 1 && width > 0;
+    if (on && frozen && hold.x != null && Math.abs(x(points[heldIndex()].at) - hold.x) > (width - 2 * SIDE) / 20) {
+      root.classList.remove("holding");
+      return;
+    }
     root.classList.toggle("holding", !!on);
     if (!on) return;
     const p = points[heldIndex()], px = x(p.at);
@@ -148,16 +154,20 @@ export function createChart() {
 
   return {
     el: root,
-    update(m, t) {
-      metric = m;
+    update(m, t, snapshot = false) {
+      frozen = snapshot;
       points = m.series.filter(p => p.value !== null && Number.isFinite(p.at));
-      const ready = points.length > 1;
+      // Some hosts report aggregate CPU above 100%. Keep the entire spike
+      // visible without turning the default axis ceiling into an alert.
+      const max = points.reduce((top, p) => Math.max(top, p.value), m.max);
+      metric = { ...m, max, limit: m.limitText === "–" ? Infinity : m.limit };
+      const ready = points.length >= (frozen ? 1 : 2);
       if (ready) { start = m.series[0].at; end = Math.max(start + 1, m.series.at(-1).at); }
       root.classList.toggle("none", !ready);
-      const missing = m.value === null || !m.known ? t.noReading : t.collecting;
+      const missing = frozen ? t.panel.noSamples : m.value === null || !m.known ? t.noReading : t.collecting;
       if (empty.textContent !== missing) empty.textContent = missing;
       plot.setAttribute("aria-label", [`${m.label} ${m.value === null ? t.noReading : m.text}`, t.limitLine(m.limitText), ready ? t.lastMinutes(minutesOf(m.series)) : missing].join(", "));
-      if (ready) plot.setAttribute("tabindex", "0"); else plot.removeAttribute("tabindex");
+      if (points.length > 1) plot.setAttribute("tabindex", "0"); else plot.removeAttribute("tabindex");
       draw();
     },
   };

@@ -154,6 +154,9 @@ func Workbench(t *testing.T) {
 	app.Press("id:nav-settings")
 	app.WaitForGone("id:left-sidebar", 3*time.Second)
 	app.Settle()
+	if app.Exists("id:btn-toggle-sidebar") {
+		t.Fatal("settings still offers to toggle the hidden workspace list")
+	}
 	list, page := app.Find("id:settings-column").WindowFrame(), app.Find("id:settings-detail-host").WindowFrame()
 	if page.Origin.X < list.Origin.X+list.Size.Width || app.Exists("id:settings-constellation") {
 		t.Fatalf("the settings %+v are not beside their list %+v", page, list)
@@ -186,7 +189,9 @@ func HasNoWorld(t *testing.T) {
 	}
 	app.Post(toggleTools)
 	app.WaitFor("id:welcome-import-session", 3*time.Second)
-	app.WaitFor("id:nav-studio", 3*time.Second)
+	if offered := fixture.ReadState(app, st.OffersStudio); app.Exists("id:nav-studio") != offered {
+		t.Errorf("Kaji Studio shows in the sidebar: %t, want %t on this system", !offered, offered)
+	}
 	world := []string{"id:campus-journal", "id:campus-desk", "id:campus-ribbon", "id:campus-explore", "id:atelier-belt", "id:journal-guide-art", "id:sky-compass", "id:studio-surface", "id:observatory-telescope", "id:relay-chart", "id:settings-constellation"}
 	for _, nav := range []state.NavSection{state.NavHome, state.NavProjects, state.NavFleet, state.NavBotHub, state.NavAutomations, state.NavSettings, state.NavStudio} {
 		switch nav {

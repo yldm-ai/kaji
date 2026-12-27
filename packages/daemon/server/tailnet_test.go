@@ -6,6 +6,9 @@ import (
 	"bytes"
 	"context"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -55,6 +58,22 @@ func TestTailnetPairing(t *testing.T) {
 	if err != nil || !tailnet.ValidEndpoint(offer.TailnetURL) || offer.DirectURL != "" {
 		t.Fatal("expected a tailnet-only invitation")
 	}
+	if entry, key, ok := d.selfEntry(ctx); !ok || !slices.Contains(protocol.SealedURLs(entry), offer.TailnetURL) || key != offer.DaemonPublicKey {
+		t.Fatalf("the fleet hears of the entry %q, %v", entry, ok)
+	}
+	// While a node that is signed in starts, as after an update, the fleet keeps the address it knows.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "preferences.json"), []byte(`{"enabled":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	starting := &Daemon{cfgMgr: d.cfgMgr, startedAt: time.Now(), conn: &connectedHostsState{tailnet: tailnet.New(dir, "kaji-host", nil)}}
+	if entry, _, ok := starting.selfEntry(ctx); ok {
+		t.Fatalf("a node that has not started yet gives %q as its address", entry)
+	}
+	starting.startedAt = time.Now().Add(-time.Hour)
+	if _, _, ok := starting.selfEntry(ctx); !ok {
+		t.Fatal("a node that is signed out keeps the other addresses from the fleet")
+	}
 	opts := client.Options{URL: offer.TailnetURL, Dialer: client.TailnetDialer(phone, offer.TailnetURL, offer.DaemonPublicKey)}
 	reject := func() {
 		t.Helper()
@@ -82,11 +101,11 @@ func TestTailnetPairing(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Larger than one Noise record, so both directions send chunked frames.
-	dir, payload := t.TempDir(), bytes.Repeat([]byte("kaji-e2ee"), 10*1024)
-	if err := paired.UploadFile(ctx, dir, "blob.bin", "application/octet-stream", payload); err != nil {
+	folder, payload := t.TempDir(), bytes.Repeat([]byte("kaji-e2ee"), 10*1024)
+	if err := paired.UploadFile(ctx, folder, "blob.bin", "application/octet-stream", payload); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := paired.DownloadFile(ctx, dir, "blob.bin"); err != nil || !bytes.Equal(got, payload) {
+	if got, err := paired.DownloadFile(ctx, folder, "blob.bin"); err != nil || !bytes.Equal(got, payload) {
 		t.Fatalf("download over the tailnet: %d bytes, %v", len(got), err)
 	}
 	if err := local.RevokePrincipal(ctx, info.Access.PrincipalID); err != nil {

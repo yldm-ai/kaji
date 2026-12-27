@@ -327,6 +327,9 @@ func profileModelDefinition(m protocol.ProviderProfileModel, known *protocol.Age
 		if md.Description == "" {
 			md.Description = known.Description
 		}
+		if md.Label == "" {
+			md.Label = known.Label
+		}
 	}
 	if md.Label == "" {
 		md.Label = m.ID

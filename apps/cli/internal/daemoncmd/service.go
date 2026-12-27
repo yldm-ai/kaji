@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"time"
 
@@ -33,6 +34,7 @@ func newDaemonServiceCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			exe = serviceBinary(exe)
 			var st service.Status
 			if takeover {
 				st, err = installDaemonService(cmdutil.FlagHome, exe, listen)
@@ -114,6 +116,17 @@ func newDaemonServiceCmd() *cobra.Command {
 
 	cmd.AddCommand(install, uninstall, status)
 	return cmd
+}
+
+// serviceBinary is the path a service starts exe by. The app of an AppImage keeps its commands in a folder for each version and drops the old ones, with the link "current" to the newest beside them (apps/kaji/internal/localdaemon), so a service names the link.
+func serviceBinary(exe string) string {
+	link := filepath.Join(filepath.Dir(filepath.Dir(exe)), "current", filepath.Base(exe))
+	a, errA := os.Stat(link)
+	b, errB := os.Stat(exe)
+	if errA == nil && errB == nil && os.SameFile(a, b) {
+		return link
+	}
+	return exe
 }
 
 // installDaemonService installs the service for home, stopping a running daemon over its shutdown RPC first with its terminals kept when it supports that.
