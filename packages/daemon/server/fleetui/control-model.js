@@ -126,12 +126,34 @@ export function controlModel(data, t, language) {
   };
 }
 
+// Each row belongs to one segment. A running session that asks for input
+// remains running here, but also matches the separate needs-input filter.
+export function workState(row) {
+  if (row.finished) return "finished";
+  if (row.old) return "stale";
+  if (row.state === "running" || row.state === "failed") return row.state;
+  if (["needs_input", "waiting", "waiting_input", "waiting_reset"].includes(row.state)) return "waiting";
+  return "other";
+}
+
+export const segments = ["running", "waiting", "failed", "finished", "stale", "other"];
+
+export function breakdown(rows, host) {
+  const counts = Object.fromEntries(segments.map(k => [k, 0]));
+  for (const row of rows) if (host === null || host === row.host) counts[workState(row)]++;
+  return counts;
+}
+
+export function watchlist(model, pins) {
+  return [model.sessions, model.tasks, model.ledger].flatMap(list => list.filter(row => pins.has(row.key)));
+}
+
 function matchesState(row, filter) {
   if (filter === "all") return true;
   if (filter === "attention") return row.attention;
   if (filter === "stuck") return row.stuck;
   if (filter === "late") return row.late;
-  if (filter === "finished") return row.finished;
+  if (segments.includes(filter)) return workState(row) === filter;
   if (row.old) return false;
   // A session can ask for an answer while it is still running.
   return row.state === filter || (filter === "needs_input" && row.needsAnswer);

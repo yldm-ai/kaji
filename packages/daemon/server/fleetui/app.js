@@ -137,8 +137,10 @@ async function refresh() {
     const next = await read(mine.signal);
     if (request !== mine) return;
     if (next.status) {
+      // A successful HTTP response can still contain the last cached sample.
+      // Measure how long we have seen it without relying on synchronized clocks.
+      if (control || !next.status.collectedAt || next.status.collectedAt !== status?.collectedAt) readAt = new Date();
       status = next.status;
-      readAt = new Date();
       signedOut = false;
     } else {
       focusPassword = !signedOut || submitted;
@@ -177,12 +179,16 @@ const age = () => (readAt ? Date.now() - readAt : 0);
 function drawShell() {
   const was = phase, time = readAt ? clock.format(readAt) : "", focused = document.activeElement;
   phase = signedOut ? "signin" : paused ? "paused" : failures ? "lost" : status ? "live" : "loading";
-  header.update({ phase, time, busy: Boolean(request), age: age() > old ? duration(age() / 1000, t) : "", language, theme: prefs.theme }, t);
-  lost.update(t.lost, t.retry, request !== null);
+  const elapsed = age() > old ? duration(age() / 1000, t) : "";
+  const frozen = phase === "live" && !!elapsed;
+  const warning = phase === "lost" ? t.lost : frozen ? t.panel.frozen + " · " + elapsed : "";
+  header.update({ phase, time, busy: Boolean(request), age: elapsed, language, theme: prefs.theme }, t);
+  lost.update(warning, t.retry, request !== null);
+  page?.warn?.(warning || (paused ? t.paused : ""));
   signIn.update({ error: denied ? t.denied : failures ? t.lost : "", denied, linkOnly, busy: request !== null }, t);
   loading.textContent = t.loading;
-  const focusLeaves = (phase !== "lost" && lost.el.contains(focused)) || (phase !== "signin" && signIn.el.contains(focused));
-  lost.el.hidden = phase !== "lost";
+  const focusLeaves = (!warning && lost.el.contains(focused)) || (phase !== "signin" && signIn.el.contains(focused));
+  lost.el.hidden = !warning;
   signIn.el.hidden = phase !== "signin";
   loading.hidden = phase !== "loading";
   document.getElementById("app").classList.toggle("ui-stale", phase === "lost" || age() > old);
