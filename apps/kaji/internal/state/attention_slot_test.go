@@ -85,7 +85,7 @@ func TestAttentionSlotKeepsTheCardAtHand(t *testing.T) {
 	s.SelectedWorkspaceID, s.ActiveHostID = core.NewSignal(s.Scope, "ws"), core.NewSignal(s.Scope, "local")
 	s.Workspaces = core.NewSignalFunc(s.Scope, []protocol.Workspace(nil), nil)
 	s.Compaction = &CompactionState{HandoffOffer: core.NewSignal(s.Scope, "")}
-	s.SplitPane, s.SplitSessionID = core.NewSignal(s.Scope, PaneKind("")), core.NewSignal(s.Scope, "")
+	s.SinglePane, s.SplitPane, s.SplitSessionID = core.NewSignal(s.Scope, false), core.NewSignal(s.Scope, PaneKind("")), core.NewSignal(s.Scope, "")
 	sl := newAttentionSlotState(s.Scope, s)
 	question := protocol.SessionQuestionRequest{ID: "q", CreatedAt: t0, Questions: []protocol.SessionQuestionItem{{Header: "Database", Options: []protocol.SessionQuestionOption{{Label: "SQLite"}, {Label: "PostgreSQL"}}}}}
 	asked := []protocol.SessionQuestionRequest{question}
@@ -135,7 +135,7 @@ func TestAttentionSlotCoversTheSplit(t *testing.T) {
 	s.SelectedWorkspaceID, s.ActiveHostID = core.NewSignal(s.Scope, "ws"), core.NewSignal(s.Scope, "local")
 	s.Workspaces = core.NewSignalFunc(s.Scope, []protocol.Workspace(nil), nil)
 	s.Compaction = &CompactionState{HandoffOffer: core.NewSignal(s.Scope, "")}
-	s.SplitPane, s.SplitSessionID = core.NewSignal(s.Scope, PaneKind("")), core.NewSignal(s.Scope, "")
+	s.SinglePane, s.SplitPane, s.SplitSessionID = core.NewSignal(s.Scope, false), core.NewSignal(s.Scope, PaneKind("")), core.NewSignal(s.Scope, "")
 	sl := newAttentionSlotState(s.Scope, s)
 	permission := func(id string, after time.Duration) []protocol.SessionPermissionRequest {
 		return []protocol.SessionPermissionRequest{{ID: id, CreatedAt: t0.Add(after)}}
