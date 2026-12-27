@@ -58,7 +58,7 @@ func NewService(opts Options) *Service {
 	return &Service{opts: opts, tickets: make(map[string]ticket), sessions: make(map[*session]struct{})}
 }
 
-// IssueTicket creates a single-use ticket for owner (the issuing session id).
+// IssueTicket creates a single-use ticket for owner.
 func (s *Service) IssueTicket(owner string) protocol.NetTunnelTicket {
 	var b [32]byte
 	_, _ = rand.Read(b[:])
@@ -110,15 +110,20 @@ func (s *Service) RedeemTicket(tok string) (string, bool) {
 
 // RevokeOwner drops an owner's unused tickets and closes its sessions.
 func (s *Service) RevokeOwner(owner string) {
+	s.RevokeOwners(func(o string) bool { return o == owner })
+}
+
+// RevokeOwners is RevokeOwner for every owner that match accepts.
+func (s *Service) RevokeOwners(match func(owner string) bool) {
 	s.mu.Lock()
 	for tok, t := range s.tickets {
-		if t.owner == owner {
+		if match(t.owner) {
 			delete(s.tickets, tok)
 		}
 	}
 	var victims []*session
 	for sess := range s.sessions {
-		if sess.owner == owner {
+		if match(sess.owner) {
 			victims = append(victims, sess)
 		}
 	}

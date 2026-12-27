@@ -538,7 +538,7 @@ func (d *Daemon) disconnectClients(current *wsClient, req protocol.DisconnectCli
 	}
 	for _, c := range targets {
 		// Tunnels opened with this session's tickets go with it.
-		d.conn.net.RevokeOwner(c.id)
+		d.conn.net.RevokeOwner(netTunnelOwner(c))
 		_ = c.transport.Close(websocket.StatusPolicyViolation, "disconnected by host")
 	}
 	return len(targets), nil
@@ -767,6 +767,17 @@ func (d *Daemon) closeRoute(owner *wsClient, routeID string) error {
 	return nil
 }
 
+// endClientRoutes ends every route of a client that stays connected; pumpRoute then tells it about each.
+func (d *Daemon) endClientRoutes(owner *wsClient) {
+	d.conn.routesMu.Lock()
+	defer d.conn.routesMu.Unlock()
+	for _, rt := range d.conn.routes {
+		if rt.owner == owner {
+			rt.cancel()
+		}
+	}
+}
+
 // closeClientRoutes releases every route a disconnected client owned.
 func (d *Daemon) closeClientRoutes(owner *wsClient) {
 	if d.conn == nil {
@@ -876,7 +887,7 @@ func (d *Daemon) handleConnectedHostsRPC(ctx context.Context, client *wsClient, 
 		return true
 
 	case protocol.MsgNetTunnelTicketReq:
-		t := d.conn.net.IssueTicket(client.id)
+		t := d.conn.net.IssueTicket(netTunnelOwner(client))
 		d.sendSessionReply(client, protocol.MsgNetTunnelTicketResp, sm.RequestID, t, nil)
 		return true
 	}

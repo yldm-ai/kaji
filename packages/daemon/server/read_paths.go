@@ -184,7 +184,8 @@ func decodeRequestPaths(data []byte) (requestPaths, bool) {
 		i++
 		kStart := i
 		for i < len(data) && data[i] != '"' {
-			if data[i] == '\\' || data[i] < 0x20 {
+			// encoding/json also matches a few letters outside ASCII with those of a field's name.
+			if data[i] == '\\' || data[i] < 0x20 || data[i] >= 0x80 {
 				return req, false
 			}
 			i++

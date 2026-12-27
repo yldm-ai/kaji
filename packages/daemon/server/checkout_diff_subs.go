@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"maps"
 	"path/filepath"
 	"sync"
 	"time"
@@ -139,6 +140,14 @@ func (d *Daemon) unsubscribeCheckoutDiff(client *wsClient, id string) bool {
 		return true
 	}
 	return false
+}
+
+// dropCheckoutDiffs ends every subscription of client.
+func (d *Daemon) dropCheckoutDiffs(client *wsClient) {
+	reg := &d.diffSubs
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	maps.DeleteFunc(reg.byID, func(_ string, s *checkoutDiffSub) bool { return s.client == client })
 }
 
 // refreshCheckoutDiffs recomputes the subscriptions whose checkout is root (all of them when root is empty) and pushes the ones that changed. Subscriptions of closed clients are dropped.

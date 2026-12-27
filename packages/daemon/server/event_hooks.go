@@ -203,6 +203,13 @@ func (h *eventHooks) record(ev protocol.HookEvent, webhook bool) {
 	}
 }
 
+// unwatch ends what watch began.
+func (h *eventHooks) unwatch(client *wsClient) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.watchers, client)
+}
+
 // watch sends client every event from now on. The state and the missed events in the answer end where those begin.
 func (h *eventHooks) watch(client *wsClient, req protocol.ControlWatchRequest) protocol.ControlWatchResponse {
 	h.mu.Lock()

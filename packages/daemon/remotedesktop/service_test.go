@@ -312,7 +312,7 @@ func TestStopAllTellsClientsAndStopClientIsQuiet(t *testing.T) {
 	_, _ = s.Start(Owner{ClientID: "b", Send: b.send}, protocol.RemoteDesktopStartRequest{StreamID: 1})
 	a.next(t)
 	b.next(t)
-	s.StopClient("a")
+	s.StopClient("a", "")
 	if !s.ScreenWatched() {
 		t.Fatal("the other client still watches")
 	}
@@ -406,7 +406,7 @@ func TestEndOfStreamReleasesWhatItHolds(t *testing.T) {
 				t.Fatal(err)
 			}
 			waitCalls(t, fb, c.pressed)
-			s.StopClient("c")
+			s.StopClient("c", "")
 			waitCalls(t, fb, c.want)
 		})
 	}
@@ -422,7 +422,7 @@ func TestEndOfStreamReleasesWhatItHolds(t *testing.T) {
 			}
 		}
 		before := waitCalls(t, fb, "up left")
-		s.StopClient("c")
+		s.StopClient("c", "")
 		time.Sleep(30 * time.Millisecond)
 		if after := fb.callsSnapshot(); len(after) != len(before) {
 			t.Fatalf("calls after the end: %q", after[len(before):])

@@ -283,9 +283,9 @@ func (s *Service) Stop(clientID string, streamID uint32) error {
 	return nil
 }
 
-// StopClient ends every stream of a client, when its socket closes.
-func (s *Service) StopClient(clientID string) {
-	s.stopWhere(func(st *stream) bool { return st.key.client == clientID }, "")
+// StopClient ends every stream of a client: when its socket closes, or, telling it the reason, when it may no longer control this computer.
+func (s *Service) StopClient(clientID, reason string) {
+	s.stopWhere(func(st *stream) bool { return st.key.client == clientID }, reason)
 }
 
 // StopStreams ends every stream, telling each client why, when the host turns remote desktop off; sessions operating the computer go on.
