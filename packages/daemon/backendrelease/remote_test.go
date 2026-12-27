@@ -4,6 +4,8 @@ package backendrelease
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
@@ -88,6 +92,34 @@ func TestFetchForAnotherPlatform(t *testing.T) {
 	if left, err := os.ReadDir(filepath.Dir(got.Path)); err != nil || len(left) != 0 {
 		t.Fatalf("a rejected download left %v, %v", left, err)
 	}
+}
+
+// TestStalledDownloadEnds: a server that stops sending but keeps the connection must not keep the updater from ever looking again.
+func TestStalledDownloadEnds(t *testing.T) {
+	real := releaseHTTP.Transport
+	t.Cleanup(func() { releaseHTTP.Transport = real })
+	synctest.Test(t, func(t *testing.T) {
+		releaseHTTP.Transport = roundTrip(func(req *http.Request) (*http.Response, error) {
+			body, sent := io.Pipe()
+			go func() {
+				for range 10 {
+					_, _ = sent.Write([]byte("slow "))
+					time.Sleep(time.Minute)
+				}
+				<-req.Context().Done()
+				sent.CloseWithError(req.Context().Err())
+			}()
+			return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
+		})
+		ctx, cancel := context.WithTimeout(t.Context(), 24*time.Hour)
+		defer cancel()
+		var got bytes.Buffer
+		started := time.Now()
+		_, err := Release{Tag: "v1.0.0.0", Size: 1 << 20}.write(ctx, &got, sshtunnel.Platform{OS: "linux", Arch: "arm64"})
+		if !errors.Is(err, errStalled) || got.Len() != 50 || time.Since(started) > time.Hour {
+			t.Fatalf("got %q after %s: %v", got.String(), time.Since(started), err)
+		}
+	})
 }
 
 func TestLatest(t *testing.T) {

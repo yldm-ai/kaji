@@ -48,6 +48,8 @@ func check(ctx context.Context, key updatekey.PublicKey, version, platform strin
 	if tag == "" {
 		return Release{}, errors.New("invalid release version")
 	}
+	ctx, cancel := context.WithTimeout(ctx, latestHTTP.Timeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, download+tag+"/"+Index, nil)
 	if err != nil {
 		return Release{}, err
