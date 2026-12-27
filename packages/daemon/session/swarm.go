@@ -490,11 +490,12 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 		reached = time.Now()
 		child = res.Session
 		child.ID, child.Title = sub.ChildSessionID, cmp.Or(child.Title, r.Title)
-		if usd := remoteCost(child); usd > sub.CostUSD {
+		if usd, unknown := remoteCost(child); usd > sub.CostUSD || unknown && !sub.CostUnknown {
 			m.editSwarmTask(sub.ID, func(s *store.FinishSubscription) bool {
 				ok := s.ChildSessionID == sub.ChildSessionID
 				if ok {
-					s.CostUSD = usd
+					s.CostUSD = max(s.CostUSD, usd)
+					s.CostUnknown = s.CostUnknown || unknown
 				}
 				return ok
 			})

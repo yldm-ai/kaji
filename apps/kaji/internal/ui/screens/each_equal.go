@@ -298,6 +298,7 @@ func equalSessionLimitsPtr(a, b *protocol.SessionLimits) bool {
 		companydata.EqualPtr(a.MaxCostUSD, b.MaxCostUSD) &&
 		companydata.EqualPtr(a.Budget, b.Budget) &&
 		a.CostUsedUSD == b.CostUsedUSD &&
+		a.CostUnknown == b.CostUnknown &&
 		companydata.EqualPtr(a.Stop, b.Stop)
 }
 

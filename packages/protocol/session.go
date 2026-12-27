@@ -62,14 +62,16 @@ type AgentSelectOption struct {
 
 // AgentModelDefinition describes a model exposed by a provider.
 type AgentModelDefinition struct {
-	Provider                string              `json:"provider"`
-	ID                      string              `json:"id"`
-	Aliases                 []string            `json:"aliases,omitempty"`
-	IsSelectable            bool                `json:"isSelectable,omitempty"`
-	Label                   string              `json:"label"`
-	Description             string              `json:"description,omitempty"`
-	IsDefault               bool                `json:"isDefault,omitempty"`
-	ContextWindowMaxTokens  int                 `json:"contextWindowMaxTokens,omitempty"`
+	Provider               string   `json:"provider"`
+	ID                     string   `json:"id"`
+	Aliases                []string `json:"aliases,omitempty"`
+	IsSelectable           bool     `json:"isSelectable,omitempty"`
+	Label                  string   `json:"label"`
+	Description            string   `json:"description,omitempty"`
+	IsDefault              bool     `json:"isDefault,omitempty"`
+	ContextWindowMaxTokens int      `json:"contextWindowMaxTokens,omitempty"`
+	// Price is what the model costs, for an agent that works out its cost from it; nil when nobody knows.
+	Price                   *ModelPrice         `json:"price,omitempty"`
 	ThinkingOptions         []AgentSelectOption `json:"thinkingOptions,omitempty"`
 	DefaultThinkingOptionID string              `json:"defaultThinkingOptionId,omitempty"`
 	Legacy                  bool                `json:"legacy,omitempty"`
@@ -138,12 +140,14 @@ type SessionPersistenceHandle struct {
 // SessionUsage captures token and cost metrics of a turn. The tokens are those of all requests the turn made; TotalCostUSD is a running total that goes on over turns.
 type SessionUsage struct {
 	// InputTokens leaves out what the model read from its cache, which CachedInputTokens counts and which costs a fraction of it.
-	InputTokens            int     `json:"inputTokens,omitempty"`
-	CachedInputTokens      int     `json:"cachedInputTokens,omitempty"`
-	OutputTokens           int     `json:"outputTokens,omitempty"`
-	TotalCostUSD           float64 `json:"totalCostUsd,omitempty"`
-	ContextWindowMaxTokens int     `json:"contextWindowMaxTokens,omitempty"`
-	ContextWindowUsed      int     `json:"contextWindowUsedTokens,omitempty"`
+	InputTokens       int     `json:"inputTokens,omitempty"`
+	CachedInputTokens int     `json:"cachedInputTokens,omitempty"`
+	OutputTokens      int     `json:"outputTokens,omitempty"`
+	TotalCostUSD      float64 `json:"totalCostUsd,omitempty"`
+	// CostUnknown says that the cost of some of the turn is not known, so that TotalCostUSD leaves it out.
+	CostUnknown            bool `json:"costUnknown,omitempty"`
+	ContextWindowMaxTokens int  `json:"contextWindowMaxTokens,omitempty"`
+	ContextWindowUsed      int  `json:"contextWindowUsedTokens,omitempty"`
 }
 
 // SessionMetric is a provider-owned label/value row.

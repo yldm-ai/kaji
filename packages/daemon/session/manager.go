@@ -1748,7 +1748,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	if stalled {
 		turnErr = la.stallErr
 	}
-	m.recordUsageLocked(la, turnID, res)
+	costUnknown := m.recordUsageLocked(la, turnID, res, turnErr == nil)
 	cut := turnErr != nil
 	if cut {
 		la.cutTurnID = turnID
@@ -1854,6 +1854,10 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		la.backup = backupState{}
 	}
 	heldStop := m.settleTurnLimitsLocked(la, turnID, res, turnErr, limitCfg)
+	var unknownRow *protocol.TimelineItem
+	if costUnknown {
+		unknownRow = la.costUnknownRowLocked(turnID, res, limitCfg)
+	}
 	limitHeld := la.snap.Limits != nil && la.snap.Limits.Stop.Holds()
 	if limitHeld && nextQueued != nil {
 		// The cost cap or budget holds the next turn, so the queue stays as it was until the limit is raised.
@@ -1973,6 +1977,9 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			Usage:     u,
 			Timestamp: time.Now().UTC(),
 		})
+	}
+	if unknownRow != nil {
+		m.recordLimitRow(la, *unknownRow)
 	}
 	if heldStop != nil {
 		m.recordLimitRow(la, limitStopItem(*heldStop))

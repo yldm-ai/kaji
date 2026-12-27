@@ -1568,6 +1568,10 @@ func appendSessionLimitsJSONFast(dst []byte, l *protocol.SessionLimits) ([]byte,
 			return dst, false
 		}
 	}
+	if l.CostUnknown {
+		comma()
+		dst = append(dst, `"costUnknown":true`...)
+	}
 	if l.Stop != nil {
 		comma()
 		st := l.Stop
@@ -2119,6 +2123,15 @@ func parseSessionLimitsFast(s string, i int, l *protocol.SessionLimits) (int, bo
 			}
 			if !isNull {
 				l.CostUsedUSD = v
+			}
+			i = n
+		case "costUnknown":
+			v, isNull, n, ok := parseJSONBoolValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				l.CostUnknown = v
 			}
 			i = n
 		case "stop":

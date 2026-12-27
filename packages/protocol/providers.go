@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -36,6 +37,59 @@ type ProviderProfileModel struct {
 	Description     string                          `json:"description,omitempty" yaml:"description,omitempty"`
 	IsDefault       bool                            `json:"isDefault,omitempty" yaml:"is_default,omitempty"`
 	ThinkingOptions []ProviderProfileThinkingOption `json:"thinkingOptions,omitempty" yaml:"thinking_options,omitempty"`
+	// ContextWindow is how many tokens the model's context holds; 0 leaves it to the provider.
+	ContextWindow int `json:"contextWindow,omitempty" yaml:"context_window,omitempty"`
+	// Price is what the model costs, for an agent that works out its cost from it; nil leaves it to the provider.
+	Price *ModelPrice `json:"price,omitempty" yaml:"price,omitempty"`
+}
+
+// ModelPrice is what a model costs, in USD for a million tokens. A price of zeros is that of a free model.
+type ModelPrice struct {
+	Input  float64 `json:"input" yaml:"input"`
+	Output float64 `json:"output" yaml:"output"`
+	// CachedInput and CacheWrite are for input read from a prompt cache and written to it; 0 means as much as Input.
+	CachedInput float64 `json:"cachedInput,omitempty" yaml:"cached_input,omitempty"`
+	CacheWrite  float64 `json:"cacheWrite,omitempty" yaml:"cache_write,omitempty"`
+}
+
+// Validate checks that no price is negative or no number.
+func (p ModelPrice) Validate() error {
+	for _, v := range []float64{p.Input, p.Output, p.CachedInput, p.CacheWrite} {
+		if err := validateUSD("model price", v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ValidateModels checks what the user entered for the models.
+func (c ProviderUserConf) ValidateModels() error {
+	for _, m := range slices.Concat(c.Models, c.AdditionalModels) {
+		if m.ContextWindow < 0 {
+			return fmt.Errorf("model %s: the context window must not be negative", m.ID)
+		}
+		if m.Price == nil {
+			continue
+		}
+		if err := m.Price.Validate(); err != nil {
+			return fmt.Errorf("model %s: %w", m.ID, err)
+		}
+	}
+	return nil
+}
+
+// SetModel changes the entry of the model id with edit, listing the model if there is none.
+func (c *ProviderUserConf) SetModel(id string, edit func(*ProviderProfileModel)) {
+	for _, list := range []*[]ProviderProfileModel{&c.Models, &c.AdditionalModels} {
+		if i := slices.IndexFunc(*list, func(m ProviderProfileModel) bool { return m.ID == id }); i >= 0 {
+			*list = slices.Clone(*list)
+			edit(&(*list)[i])
+			return
+		}
+	}
+	m := ProviderProfileModel{ID: id}
+	edit(&m)
+	c.AdditionalModels = append(slices.Clone(c.AdditionalModels), m)
 }
 
 // AddModel lists the model id, which the provider does not report itself. A profile with a choice of shown models shows it too.

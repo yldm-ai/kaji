@@ -684,7 +684,7 @@ type DaemonConfig struct {
 	QuickReplies []string `json:"quickReplies" yaml:"quick_replies,omitempty"`
 	// TurnMaxMinutes stops a running turn after this many minutes (0 disables, at most MaxTurnMaxMinutes); time spent waiting for the user or with the machine asleep does not count. Sessions can override it (SessionLimits).
 	TurnMaxMinutes int `json:"turnMaxMinutes,omitempty" yaml:"turn_max_minutes,omitempty"`
-	// TurnMaxCostUSD stops a running turn once its reported cost reaches this many USD (0 disables); providers that report no cost are not limited.
+	// TurnMaxCostUSD stops a running turn once its reported cost reaches this many USD (0 disables). A turn whose cost is not known is not limited, and the session says so.
 	TurnMaxCostUSD float64 `json:"turnMaxCostUsd,omitempty" yaml:"turn_max_cost_usd,omitempty"`
 	// SessionMaxCostUSD holds a session's next turn once its lifetime reported cost reaches this many USD (0 disables), until the user raises its cap.
 	SessionMaxCostUSD float64 `json:"sessionMaxCostUsd,omitempty" yaml:"session_max_cost_usd,omitempty"`

@@ -123,7 +123,7 @@ func (m *Manager) endSubscription(sub store.FinishSubscription, child protocol.S
 		n.retries = sub.Retries
 	}
 	report := formatFinishNotificationBody(child, n, m.lastTurnReply(child.ID, turnID))
-	cost := m.workerCost(sub, child)
+	cost, unknown := m.workerCost(sub, child)
 	m.orch.mu.Lock()
 	cur, ok := m.orch.subs[sub.ID]
 	if !ok || cur.Done {
@@ -146,6 +146,7 @@ func (m *Manager) endSubscription(sub store.FinishSubscription, child protocol.S
 		report = fmt.Sprintf("Session %s (%s) %s, as you were told before.", child.ID, child.Title, n.reason)
 	}
 	cur.Done, cur.Report, cur.FollowingSince, cur.Pausing, cur.CostUSD = true, report, nil, nil, cost
+	cur.CostUnknown = cur.CostUnknown || unknown
 	m.orch.subs[cur.ID] = cur
 	m.stopFollowTimerLocked(cur.ID)
 	m.orch.mu.Unlock()

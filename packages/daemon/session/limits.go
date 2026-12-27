@@ -30,6 +30,10 @@ const maxLineageDepth = 64
 type limitState struct {
 	// lastCost is the provider's last reported cost; a turn's cost is the growth of this counter, and a drop means the provider's counter restarted.
 	lastCost float64
+	// tellsUnknown is whether the agent of the last turn says itself when it cannot tell a cost.
+	tellsUnknown bool
+	// unknownTold is the agent and model of which the user was told that their cost is not known.
+	unknownTold string
 	// waive is the limit kind the next turn may run past once ("Continue once").
 	waive string
 }
@@ -176,6 +180,10 @@ func budgetNote(b protocol.ChildBudget) string {
 
 // watchTurnLimits starts the limit bookkeeping of a turn that just started. Every turn is registered, so its cost counts toward the session's cap and budget even without a turn limit; waive is the limit "Continue once" lifted for this turn.
 func (m *Manager) watchTurnLimits(la *liveSession, snap protocol.SessionSnapshot, turnID, waive string, cfg protocol.DaemonConfig) {
+	tells := m.tellsUnknownCost(snap.Provider)
+	la.mu.Lock()
+	la.limits.tellsUnknown = tells
+	la.mu.Unlock()
 	minutes := snap.Limits.TurnMinutes(cfg)
 	if waive == protocol.LimitTurnTime {
 		minutes = 0
@@ -287,8 +295,18 @@ func (m *Manager) keepsSessionCost(provider string) bool {
 	return ok && k.KeepsSessionCost()
 }
 
-// noteTurnUsage counts the cost a provider reported mid-turn toward the running turn, warns once at LimitWarnPercent of its cost limit and stops it at the limit. Usage without cost (a provider that reports only tokens) never counts, so cost limits do not apply to such providers.
+// noteTurnUsage counts the cost a provider reported mid-turn toward the running turn, warns once at LimitWarnPercent of its cost limit and stops it at the limit. Usage whose cost is not known cannot count: the user hears once that the limits do not hold for it.
 func (m *Manager) noteTurnUsage(la *liveSession, turnID string, u protocol.SessionUsage) {
+	if u.CostUnknown {
+		cfg := m.limitConfig()
+		la.mu.Lock()
+		la.usage.spend.costUnknown = true
+		row := la.costUnknownRowLocked(turnID, nil, cfg)
+		la.mu.Unlock()
+		if row != nil {
+			m.recordLimitRow(la, *row)
+		}
+	}
 	if u.TotalCostUSD <= 0 {
 		return
 	}
@@ -300,6 +318,7 @@ func (m *Manager) noteTurnUsage(la *liveSession, turnID string, u protocol.Sessi
 	}
 	la.limits.lastCost = u.TotalCostUSD
 	la.usage.spend.cost += delta
+	la.usage.spend.told = true
 	automation := la.snap.Labels[protocol.LabelAutomation]
 	la.mu.Unlock()
 	m.noteAutomationCost(automation, delta)

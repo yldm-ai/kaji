@@ -421,6 +421,7 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 		sh.writeUint64(uint64(a.Usage.CachedInputTokens))
 		sh.writeUint64(uint64(a.Usage.OutputTokens))
 		sh.writeFloat64(a.Usage.TotalCostUSD)
+		sh.writeBool(a.Usage.CostUnknown)
 		sh.writeUint64(uint64(a.Usage.ContextWindowMaxTokens))
 		sh.writeUint64(uint64(a.Usage.ContextWindowUsed))
 	}
@@ -571,6 +572,7 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 			sh.writeFloat64(l.Budget.CostUsedUSD)
 		}
 		sh.writeFloat64(l.CostUsedUSD)
+		sh.writeBool(l.CostUnknown)
 		if l.Stop == nil {
 			sh.writeByte(0)
 		} else {

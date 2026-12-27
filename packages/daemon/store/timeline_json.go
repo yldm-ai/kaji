@@ -82,6 +82,13 @@ func appendSessionUsageJSONFast(dst []byte, u *protocol.SessionUsage) ([]byte, b
 		}
 		wrote = true
 	}
+	if u.CostUnknown {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"costUnknown":true`...)
+		wrote = true
+	}
 	if u.ContextWindowMaxTokens != 0 {
 		if wrote {
 			dst = append(dst, ',')
@@ -987,6 +994,15 @@ func parseSessionUsageFast(s string, i int, u *protocol.SessionUsage) (int, bool
 			}
 			if !isNull {
 				u.TotalCostUSD = v
+			}
+			i = n
+		case "costUnknown":
+			v, isNull, n, ok := parseJSONBoolValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				u.CostUnknown = v
 			}
 			i = n
 		case "contextWindowMaxTokens":

@@ -282,6 +282,8 @@ func providerProfileModelEqual(a, b protocol.ProviderProfileModel) bool {
 		a.Label == b.Label &&
 		a.Description == b.Description &&
 		a.IsDefault == b.IsDefault &&
+		a.ContextWindow == b.ContextWindow &&
+		(a.Price == b.Price || a.Price != nil && b.Price != nil && *a.Price == *b.Price) &&
 		slices.Equal(a.ThinkingOptions, b.ThinkingOptions)
 }
 

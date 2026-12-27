@@ -19,6 +19,11 @@ type SessionCostKeeper interface {
 	KeepsSessionCost() bool
 }
 
+// CostTeller is implemented by providers that say with SessionUsage.CostUnknown when they cannot tell a cost, so that without it a turn that cost nothing was free. Of the others a turn that used something and told no cost counts as one of unknown cost.
+type CostTeller interface {
+	TellsUnknownCost() bool
+}
+
 // SteeringProvider is implemented by providers that can take a message into a running turn through TurnRequest.SteerCh.
 type SteeringProvider interface {
 	SupportsSteering() bool

@@ -325,6 +325,7 @@ func profileModelDefinition(m protocol.ProviderProfileModel, known *protocol.Age
 	md := protocol.AgentModelDefinition{ID: m.ID, Label: m.Label, Description: m.Description, IsDefault: m.IsDefault, IsSelectable: true}
 	if known != nil {
 		md.ContextWindowMaxTokens = known.ContextWindowMaxTokens
+		md.Price = known.Price
 		md.ThinkingOptions = known.ThinkingOptions
 		md.DefaultThinkingOptionID = known.DefaultThinkingOptionID
 		if md.Description == "" {
@@ -336,6 +337,12 @@ func profileModelDefinition(m protocol.ProviderProfileModel, known *protocol.Age
 	}
 	if md.Label == "" {
 		md.Label = m.ID
+	}
+	if m.ContextWindow > 0 {
+		md.ContextWindowMaxTokens = m.ContextWindow
+	}
+	if m.Price != nil {
+		md.Price = m.Price
 	}
 	if len(m.ThinkingOptions) > 0 {
 		md.ThinkingOptions = nil
@@ -489,6 +496,12 @@ func (p *profileProvider) SupportsSteering() bool {
 func (p *profileProvider) KeepsSessionCost() bool {
 	k, ok := p.base.(SessionCostKeeper)
 	return ok && k.KeepsSessionCost()
+}
+
+// TellsUnknownCost forwards whether the base provider says when it cannot tell a cost.
+func (p *profileProvider) TellsUnknownCost() bool {
+	t, ok := p.base.(CostTeller)
+	return ok && t.TellsUnknownCost()
 }
 
 // StopBackgroundWork forwards a background work stop to the base provider; the session manager checks for it on the registered (wrapped) provider.

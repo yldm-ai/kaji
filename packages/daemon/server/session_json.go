@@ -314,6 +314,13 @@ func appendSessionUsageJSONFast(dst []byte, u *protocol.SessionUsage) ([]byte, b
 		}
 		wrote = true
 	}
+	if u.CostUnknown {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"costUnknown":true`...)
+		wrote = true
+	}
 	if u.ContextWindowMaxTokens != 0 {
 		if wrote {
 			dst = append(dst, ',')
@@ -1388,6 +1395,10 @@ func appendSessionLimitsJSONFast(dst []byte, l *protocol.SessionLimits) ([]byte,
 		if dst, ok = appendJSONFloat64(dst, l.CostUsedUSD); !ok {
 			return dst, false
 		}
+	}
+	if l.CostUnknown {
+		comma()
+		dst = append(dst, `"costUnknown":true`...)
 	}
 	if l.Stop != nil {
 		comma()
