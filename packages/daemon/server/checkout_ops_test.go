@@ -57,7 +57,8 @@ func startCheckoutDaemon(t *testing.T) (*Daemon, *client.Client, context.Context
 		t.Fatal(err)
 	}
 	t.Cleanup(d.Close)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	// This only ends a test that hangs. Some tests make more than twenty worktrees, which takes a busy machine longer than half a minute.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	t.Cleanup(cancel)
 	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
 	if err := cl.Connect(ctx); err != nil {

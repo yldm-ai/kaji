@@ -92,15 +92,19 @@ func (r *ReviewsState) call(op func(ctx context.Context, cl *client.Client) (pro
 	}()
 }
 
-// Start asks for a review of sessionID's changes in scope with the checks named (all that apply when none) and focus; a review of the session still running takes the request instead of a second reviewer.
+// Start asks for a review of sessionID's changes in scope with the checks named (all that apply when none) and focus; a review of the session still running takes the request instead of a second reviewer. The focus of a refused request goes back into the session's composer as a /review command.
 func (r *ReviewsState) Start(sessionID string, scope protocol.ReviewScope, checks []string, focus string) {
 	if sessionID == "" {
 		r.app.NotifyError(locales.ReviewNeedsSession(r.app.Scope))
 		return
 	}
 	attached := false
+	draft := r.app.Chat.SessionDraftKey(sessionID)
 	r.call(func(ctx context.Context, cl *client.Client) (protocol.ReviewRun, error) {
 		res, err := cl.RunReview(ctx, protocol.ReviewRunRequest{SessionID: sessionID, Scope: scope, Checks: checks, Focus: focus})
+		if err != nil && focus != "" {
+			r.app.Scope.Post(func() { r.app.Chat.RestoreDraft(draft, "/review "+focus, nil) })
+		}
 		attached = res.Attached
 		return res.Run, err
 	}, func(protocol.ReviewRun) {
@@ -173,7 +177,7 @@ func (r *ReviewsState) OpenInDiff(run protocol.ReviewRun) {
 	app.DiffMode.Set(mode)
 	app.SelectedDiffPath.Set("")
 	if app.SplitPane.GetUntracked() != PaneDiff {
-		app.ActivePane.Set(PaneDiff)
+		app.ShowPane(PaneDiff)
 	}
 }
 

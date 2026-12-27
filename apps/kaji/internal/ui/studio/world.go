@@ -531,12 +531,13 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 	}
 	if office {
 		furnishLounge(doc, company)
+		if err := capacity.expand(doc); err != nil {
+			return nil, err
+		}
 	} else {
 		files = campusStreet(doc, files)
 	}
-	if err := capacity.expand(doc); err != nil {
-		return nil, err
-	}
+	keepStage(doc, office)
 	var stageAssets *scenemodel.Assets
 	if embedded {
 		if office {
@@ -1457,6 +1458,8 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 						samples.Set(w.sampleCount())
 						return
 					}
+					// The renderer of an earlier floor went with its view.
+					w.renderer = nil
 					office := w.office
 					current := generation
 					install := func(scene *scenemodel.Built, err error) {
@@ -1482,15 +1485,11 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 						if current != generation {
 							return
 						}
-						if opening.GetUntracked() && !ready || activeAssets.Load() != nil {
-							// Decode and assemble a private CPU scene. Only the live view may upload it to its GPU device.
-							go func() {
-								scene, err := prepareLevel(office, pool, upper, look)
-								vcx.Post(func() { install(scene, err) })
-							}()
-							return
-						}
-						install(prepareLevel(office, pool, upper, look))
+						// Decode and assemble a private CPU scene, so that the window goes on. Only the live view may upload it to its GPU device.
+						go func() {
+							scene, err := prepareLevel(office, pool, upper, look)
+							vcx.Post(func() { install(scene, err) })
+						}()
 					}
 				},
 				OnFrame: func(fr *gpu.Frame) {

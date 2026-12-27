@@ -1,7 +1,6 @@
 package state
 
 import (
-	"maps"
 	"slices"
 	"strings"
 
@@ -99,6 +98,9 @@ func (s *AppState) answerCard(c SlotCard, approved bool) bool {
 		return false
 	}
 	q := c.DraftQuestion()
+	if approved && !s.questionReady(q) {
+		return false
+	}
 	if c.HostID == "" {
 		if approved {
 			s.SubmitQuestion(q)
@@ -109,16 +111,10 @@ func (s *AppState) answerCard(c SlotCard, approved bool) bool {
 	}
 	a := s.QuestionAnswerOf(q)
 	req := protocol.QuestionAnswerRequest{SessionID: c.Session.ID, QuestionID: c.Question.ID, Approved: approved}
-	if q.Kind == QuestionKindPlan {
+	if q.Kind == QuestionKindPlan || !approved {
 		req.Feedback = strings.TrimSpace(a.Notes)
 	} else {
-		req.Answers = maps.Clone(a.Picked)
-		if notes := strings.TrimSpace(a.Notes); notes != "" {
-			if req.Answers == nil {
-				req.Answers = make(map[string]string, 1)
-			}
-			req.Answers[protocol.QuestionNotes] = notes
-		}
+		req.Answers = a.formAnswers()
 		req.Attachments = s.remoteQuestionAttachments(q.ID)
 	}
 	s.routeToRemote(h, protocol.MsgSessionQuestionAnswerReq, req, func(a *protocol.SessionSnapshot) {

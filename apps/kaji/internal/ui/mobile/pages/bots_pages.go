@@ -24,7 +24,7 @@ type phoneFiles struct {
 	label, nameHint, bodyHint    func() string
 	empty                        func() string
 	files                        func() []phoneFile
-	write                        func(name, body string)
+	write                        func(name, body string, failed func())
 	delete                       func(name string)
 }
 
@@ -57,8 +57,14 @@ func (f phoneFiles) Render(cx *core.Scope, app *state.AppState) core.Node {
 			phone.Field{TestID: f.name, Value: name.Get, OnChange: name.Set, Mono: true, Placeholder: f.nameHint, Disabled: func() bool { return editing.Get() != "" }},
 			phone.Editor{TestID: f.body, Value: body.Get, OnChange: body.Set, Label: f.bodyHint, Placeholder: f.bodyHint},
 			phone.Button{TestID: f.save, Kind: phone.Primary, Text: func() string { return locales.ActionSave(cx) }, Disabled: off, OnPress: func() {
-				f.write(strings.TrimSpace(name.GetUntracked()), body.GetUntracked())
 				shut()
+				// The sheet keeps its text until another file is opened, so one that was not saved comes back with it.
+				sent := []string{name.GetUntracked(), body.GetUntracked()}
+				f.write(strings.TrimSpace(sent[0]), sent[1], func() {
+					if !open.GetUntracked() && name.GetUntracked() == sent[0] && body.GetUntracked() == sent[1] {
+						open.Set(true)
+					}
+				})
 			}},
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				file := editing.Get()
@@ -74,6 +80,12 @@ func (f phoneFiles) Render(cx *core.Scope, app *state.AppState) core.Node {
 	}}
 }
 
+// reopen closes a sheet whose form has been sent and emptied. The function it returns opens it again with its text.
+func reopen(sheet *core.Signal[bool], putBack func()) (failed func()) {
+	sheet.Set(false)
+	return func() { putBack(); sheet.Set(true) }
+}
+
 // phoneDraft is a whole file edited on its page, and what can be done with it.
 func phoneDraft(cx *core.Scope, title func() string, editor phone.Editor, actions ...core.Node) core.Node {
 	editor.Label = title
@@ -84,9 +96,10 @@ func phoneDraft(cx *core.Scope, title func() string, editor phone.Editor, action
 }
 
 // botPhoneMemory is what a bot reads before every task: its soul, its memory, topics and skills.
-func botPhoneMemory(cx *core.Scope, app *state.AppState) core.Node {
+func botPhoneMemory(cx *core.Scope, app *state.AppState, open func() protocol.Bot) core.Node {
 	colors := phone.ColorsOf(cx)
-	soul, memory := screens.BotMemoryDrafts(cx, app)
+	saved := func() *protocol.BotMemorySnapshot { return app.Bots.MemoryOf(open().ID) }
+	soul, memory := screens.BotMemoryDrafts(cx, saved)
 	id := func() string {
 		if b := app.Bots.SelectedBot(); b != nil {
 			return b.ID
@@ -95,19 +108,20 @@ func botPhoneMemory(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	bot := func() string { return core.Untracked(cx, id) }
 	snapshot := func() protocol.BotMemorySnapshot {
-		if s := app.Bots.Memory.Get(); s != nil {
+		if s := saved(); s != nil {
 			return *s
 		}
 		return protocol.BotMemorySnapshot{}
 	}
 	offline := func() bool { return !phone.Online(app) }
+	unread := func() bool { return saved() == nil }
 	save := func(testID string, same func() bool, press func()) core.Node {
-		return phone.Button{TestID: testID, Text: func() string { return locales.ActionSave(cx) }, Disabled: func() bool { return offline() || same() }, OnPress: press}
+		return phone.Button{TestID: testID, Text: func() string { return locales.ActionSave(cx) }, Disabled: func() bool { return offline() || unread() || same() }, OnPress: press}
 	}
 	return phone.Column("bot-memory-tab",
-		phoneDraft(cx, func() string { return locales.BotsSoulTitle(cx) }, phone.Editor{TestID: "bot-soul-editor", Value: soul.Get, OnChange: soul.Set},
+		phoneDraft(cx, func() string { return locales.BotsSoulTitle(cx) }, phone.Editor{TestID: "bot-soul-editor", Value: soul.Get, OnChange: soul.Set, Disabled: unread},
 			save("bot-soul-save-btn", func() bool { return soul.Get() == snapshot().Soul }, func() { app.Bots.SaveSoul(bot(), soul.GetUntracked()) })),
-		phoneDraft(cx, func() string { return locales.BotsMemoryTitle(cx) }, phone.Editor{TestID: "bot-memory-editor", Value: memory.Get, OnChange: memory.Set},
+		phoneDraft(cx, func() string { return locales.BotsMemoryTitle(cx) }, phone.Editor{TestID: "bot-memory-editor", Value: memory.Get, OnChange: memory.Set, Disabled: unread},
 			save("bot-memory-save-btn", func() bool { return memory.Get() == snapshot().Memory }, func() { app.Bots.SaveMemory(bot(), memory.GetUntracked()) }),
 			phone.Button{TestID: "bot-memory-upkeep-btn", Text: func() string { return locales.BotsMemoryUpkeep(cx) }, Busy: app.Bots.UpkeepBusy.Get, Disabled: offline, OnPress: func() { app.Bots.RunMemoryUpkeep(bot()) }},
 			core.Show{When: func() bool { return snapshot().CanUndoMemory }, Then: func(cx *core.Scope) core.Node {
@@ -129,7 +143,7 @@ func botPhoneMemory(cx *core.Scope, app *state.AppState) core.Node {
 				}
 				return out
 			},
-			write: func(n, body string) { app.Bots.SaveTopic(bot(), n, body) }, delete: func(n string) { app.Bots.SaveTopic(bot(), n, "") },
+			write: func(n, body string, failed func()) { app.Bots.SaveTopic(bot(), n, body, failed) }, delete: func(n string) { app.Bots.SaveTopic(bot(), n, "", nil) },
 		}.Render(cx, app),
 		phoneFiles{
 			title: "bot-skills-list", name: "bot-skill-slug", body: "bot-skill-content", save: "bot-skill-save-btn", add: "bot-skill-add",
@@ -142,7 +156,7 @@ func botPhoneMemory(cx *core.Scope, app *state.AppState) core.Node {
 				}
 				return out
 			},
-			write: func(n, body string) { app.Bots.SaveSkill(bot(), n, body) }, delete: func(n string) { app.Bots.SaveSkill(bot(), n, "") },
+			write: func(n, body string, failed func()) { app.Bots.SaveSkill(bot(), n, body, failed) }, delete: func(n string) { app.Bots.SaveSkill(bot(), n, "", nil) },
 		}.Render(cx, app),
 	)
 }
@@ -224,10 +238,7 @@ func botPhoneAccess(cx *core.Scope, app *state.AppState) core.Node {
 				if b == nil {
 					return
 				}
-				app.Bots.UpsertConnector(login.Fill(protocol.BotConnector{BotID: b.ID, Kind: protocol.BotConnectorKind(kind.GetUntracked()), Enabled: true, ChannelOrRepo: strings.TrimSpace(target.GetUntracked())}), nil)
-				target.Set("")
-				login.Clear()
-				addConnector.Set(false)
+				app.Bots.UpsertConnector(login.Fill(protocol.BotConnector{BotID: b.ID, Kind: protocol.BotConnectorKind(kind.GetUntracked()), Enabled: true, ChannelOrRepo: strings.TrimSpace(target.GetUntracked())}), reopen(addConnector, login.Take(target)))
 			}},
 		)}},
 		phone.Sheet{TestID: "bot-access-sheet", Open: addRule.Get, OnClose: func() { addRule.Set(false) }, Title: func() string { return locales.BotsWhoCanAskAdd(cx) }, Children: []core.Node{phone.Pad(10,
@@ -239,10 +250,7 @@ func botPhoneAccess(cx *core.Scope, app *state.AppState) core.Node {
 				if b == nil {
 					return
 				}
-				app.Bots.AddAccessRule(protocol.BotAccessRule{BotID: b.ID, Source: protocol.BotConnectorKind(source.GetUntracked()), Principal: strings.TrimSpace(principal.GetUntracked()), DisplayName: strings.TrimSpace(name.GetUntracked())})
-				principal.Set("")
-				name.Set("")
-				addRule.Set(false)
+				app.Bots.AddAccessRule(protocol.BotAccessRule{BotID: b.ID, Source: protocol.BotConnectorKind(source.GetUntracked()), Principal: strings.TrimSpace(principal.GetUntracked()), DisplayName: strings.TrimSpace(name.GetUntracked())}, reopen(addRule, screens.TakeDraft(principal, name)))
 			}},
 		)}},
 	)

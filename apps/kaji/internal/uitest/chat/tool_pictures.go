@@ -27,6 +27,7 @@ func ToolPictures(t *testing.T) {
 			app.Press("id:session-conversation >> id:tool-group >> nth=0")
 		}
 		app.WaitFor("id:tool-picture >> nth=1 >> role:image", 5*time.Second)
+		app.WaitFor("id:session-conversation >> text:Take screenshot · browser", 3*time.Second)
 		app.ScrollIntoView("id:tool-picture >> nth=1")
 		app.Settle()
 		app.Screenshot("tool-pictures/desktop")
@@ -47,6 +48,7 @@ func ToolPictures(t *testing.T) {
 		app.WaitFor("id:thread-steps", 10*time.Second)
 		app.Press("id:thread-steps")
 		app.WaitFor("id:thread-steps-sheet >> id:tool-picture >> nth=1 >> role:image", 5*time.Second)
+		app.WaitFor("id:thread-steps-sheet >> text:Take screenshot · browser", 3*time.Second)
 		app.Settle()
 		app.Screenshot("tool-pictures/phone")
 		app.Press("id:thread-steps-sheet >> id:tool-picture >> nth=1")

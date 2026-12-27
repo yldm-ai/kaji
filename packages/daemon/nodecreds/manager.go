@@ -685,9 +685,13 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 			continue
 		}
 		for _, old := range of(c.Kind, c.Scope) {
-			if has := have.HasEveryAPI || slices.ContainsFunc(s.Tools, func(t protocol.NodeToolCredential) bool {
-				return t.Name == c.Scope && slices.Contains(have.HasFiles, t.File)
-			}); has && old.InstalledAt != nil {
+			has := have.HasEveryAPI
+			if c.Kind == protocol.NodeCredentialTool {
+				has = slices.ContainsFunc(s.Tools, func(t protocol.NodeToolCredential) bool {
+					return t.Name == c.Scope && slices.Contains(have.HasFiles, t.File)
+				})
+			}
+			if has && old.InstalledAt != nil {
 				// What runs with it goes on until it expires.
 				old.Replaced = true
 				err = errors.Join(err, m.o.Store.SaveNodeCredential(old))

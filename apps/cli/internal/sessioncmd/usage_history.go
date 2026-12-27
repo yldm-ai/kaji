@@ -13,7 +13,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
@@ -128,15 +127,6 @@ func appendUsageSpaces(dst []byte, n int) []byte {
 	return dst
 }
 
-func usageRuneLen(s string) int {
-	for i := 0; i < len(s); i++ {
-		if s[i] >= utf8.RuneSelf {
-			return utf8.RuneCountInString(s)
-		}
-	}
-	return len(s)
-}
-
 func int64Digits(v int64) int {
 	n := 1
 	if v < 0 {
@@ -170,14 +160,13 @@ func writeUsageHistory(w io.Writer, groups []protocol.UsageTotal, by string, sin
 		_, _ = io.WriteString(w, "No turn ended in these days.\n")
 		return
 	}
-	header0 := strings.ToUpper(by)
-	var widths [6]int
-	widths[0] = max(usageRuneLen(header0), len("total"))
-	widths[1] = len("TURNS")
-	widths[2] = len("INPUT")
-	widths[3] = len("CACHED")
-	widths[4] = len("OUTPUT")
-	widths[5] = len("COST")
+	headers := [6]string{strings.ToUpper(by), "TURNS", "INPUT", "CACHED", "OUTPUT", "COST"}
+	widths := [6]int{0: len("total"), 5: len("-")}
+	if !cmdutil.FlagNoHeaders {
+		for i, h := range headers {
+			widths[i] = max(widths[i], len(h))
+		}
+	}
 
 	total := protocol.UsageTotal{Key: "total"}
 	var costScratch [32]byte
@@ -188,7 +177,7 @@ func writeUsageHistory(w io.Writer, groups []protocol.UsageTotal, by string, sin
 		total.CachedInputTokens += g.CachedInputTokens
 		total.OutputTokens += g.OutputTokens
 		total.CostUSD += g.CostUSD
-		if l := usageRuneLen(g.Key); l > widths[0] {
+		if l := cmdutil.Columns(g.Key); l > widths[0] {
 			widths[0] = l
 		}
 		if l := int64Digits(int64(g.Turns)); l > widths[1] {
@@ -237,8 +226,8 @@ func writeUsageHistory(w io.Writer, groups []protocol.UsageTotal, by string, sin
 	if cap(buf) < est {
 		buf = make([]byte, 0, est)
 	}
-	writeCellStr := func(col int, s string, runeLen int) {
-		buf = appendUsageSpaces(buf, widths[col]-runeLen)
+	writeCellStr := func(col int, s string) {
+		buf = appendUsageSpaces(buf, widths[col]-cmdutil.Columns(s))
 		buf = append(buf, s...)
 	}
 	writeCellInt := func(col int, v int64) {
@@ -247,17 +236,15 @@ func writeUsageHistory(w io.Writer, groups []protocol.UsageTotal, by string, sin
 		buf = appendUsageSpaces(buf, widths[col]-len(d))
 		buf = append(buf, d...)
 	}
-	// Header row
-	writeCellStr(0, header0, usageRuneLen(header0))
-	writeCellStr(1, "TURNS", 5)
-	writeCellStr(2, "INPUT", 5)
-	writeCellStr(3, "CACHED", 6)
-	writeCellStr(4, "OUTPUT", 6)
-	writeCellStr(5, "COST", 4)
-	buf = append(buf, '\n')
+	if !cmdutil.FlagNoHeaders {
+		for i, h := range headers {
+			writeCellStr(i, h)
+		}
+		buf = append(buf, '\n')
+	}
 
 	writeRow := func(g *protocol.UsageTotal) {
-		writeCellStr(0, g.Key, usageRuneLen(g.Key))
+		writeCellStr(0, g.Key)
 		writeCellInt(1, int64(g.Turns))
 		writeCellInt(2, g.InputTokens)
 		writeCellInt(3, g.CachedInputTokens)

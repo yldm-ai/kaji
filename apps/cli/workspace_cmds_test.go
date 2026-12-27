@@ -768,7 +768,7 @@ func TestCLIHostWaiting(t *testing.T) {
 	h := linkHost(t, d, remote, "Build Server")
 	addr := d.Addr()
 	runCLICapture(t, addr, "run", "--provider", "demo", "--cwd", t.TempDir(), "say hello")
-	runCLICapture(t, remote.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "please run shell check with permission")
+	runCLICapture(t, remote.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "please publish with permission")
 
 	type wait struct{ WorkspaceID, SessionID, Reason string }
 	type host struct {

@@ -139,6 +139,16 @@ func TestEventWebhookReportsSessions(t *testing.T) {
 	if last := failed[len(failed)-1]; last.Turn == nil || last.Turn.Error == "" {
 		t.Fatalf("session.failed = %+v, want the error", last)
 	}
+	// The state can come before or after the end of the turn.
+	stopped := func(ev protocol.HookEvent) bool {
+		return ev.State == protocol.HookStateFailed || ev.State == protocol.HookStateWaitingReset
+	}
+	if !slices.ContainsFunc(failed, stopped) {
+		failed = until(t, events, ag.ID, stopped)
+	}
+	if ev := failed[slices.IndexFunc(failed, stopped)]; ev.Error == "" || !strings.Contains(ev.Summary, "Reason: ") {
+		t.Errorf("%s %s = error %q, summary %q; want the reason", ev.Type, ev.State, ev.Error, ev.Summary)
+	}
 }
 
 // A session that compacts its context after its last turn is done only after that, so the end of the turn is reported twice.

@@ -22,10 +22,12 @@ import (
 
 // visual is an HTML page a session published with render_visual, which the daemon stored in the workspace. The desktop's card and the phone's share it.
 type visual struct {
-	cx     *core.Scope
-	app    *state.AppState
-	item   protocol.TimelineItem
-	Height core.Points
+	cx   *core.Scope
+	app  *state.AppState
+	item protocol.TimelineItem
+	// session is the conversation the visual stands in.
+	session string
+	Height  core.Points
 	// page is "" until it is read, and failed is on when its file is gone, as in an archived worktree.
 	Page   *core.Signal[string]
 	failed *core.Signal[bool]
@@ -34,8 +36,9 @@ type visual struct {
 }
 
 // NewVisual reads the page through file.read, so every client can show it.
-func NewVisual(cx *core.Scope, app *state.AppState, item protocol.TimelineItem) visual {
-	v := visual{cx: cx, app: app, item: item, Height: core.Points(protocol.ClampVisualHeight(item.VisualHeight)), Page: core.NewSignal(cx, ""), failed: core.NewSignal(cx, false), Link: core.NewSignal(cx, "")}
+func NewVisual(cx *core.Scope, app *state.AppState, row protocol.TimelineRow) visual {
+	item := row.Item
+	v := visual{cx: cx, app: app, item: item, session: row.SessionID, Height: core.Points(protocol.ClampVisualHeight(item.VisualHeight)), Page: core.NewSignal(cx, ""), failed: core.NewSignal(cx, false), Link: core.NewSignal(cx, "")}
 	ws, cl := core.Untracked(cx, app.SelectedWorkspace), app.Client()
 	if cl == nil || ws == nil || item.VisualID == "" {
 		v.failed.Set(true)
@@ -76,15 +79,22 @@ func (v visual) Away() string {
 	return ""
 }
 
-// openLink asks about a link the page posts. A page's own scripts can post too, so every link waits for the user's confirmation, one at a time.
-func (v visual) OpenLink(data string) {
-	var msg visualLinkMessage
-	if json.Unmarshal([]byte(data), &msg) != nil || v.Link.GetUntracked() != "" {
-		return
+// Posted takes what the page posts: a link to open, or words for the message box, for which it returns true. A page's own scripts can post too, so nothing happens without the user: every link waits for a confirmation, one at a time, and the words wait to be sent.
+func (v visual) Posted(data string) bool {
+	var msg visualMessage
+	if json.Unmarshal([]byte(data), &msg) != nil {
+		return false
+	}
+	if msg.Prompt != "" {
+		return v.app.SuggestPrompt(v.session, msg.Prompt)
+	}
+	if v.Link.GetUntracked() != "" {
+		return false
 	}
 	if u, err := url.Parse(msg.URL); err == nil && (u.Scheme == "https" || u.Scheme == "http" || u.Scheme == "mailto") {
 		v.Link.Set(msg.URL)
 	}
+	return false
 }
 
 func (v visual) FollowLink() {
@@ -109,9 +119,15 @@ func (v visual) Save() {
 // visualTimelineCard shows a visual (t3code html-renders) in a sandboxed web view with expand, copy and save actions, and a placeholder when its file is gone.
 func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() protocol.TimelineRow) core.Node {
 	colors := ui.ColorsOf(cx)
-	item := itemFn().Item
-	v := NewVisual(cx, app, item)
+	row := itemFn()
+	item := row.Item
+	v := NewVisual(cx, app, row)
 	expanded := core.NewSignal(cx, false)
+	posted := func(data string) {
+		if v.Posted(data) {
+			expanded.Set(false)
+		}
+	}
 	height, title := v.Height, item.Title
 
 	card := core.View{
@@ -160,7 +176,7 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 				Then: func(cx *core.Scope) core.Node {
 					return VisualWebView(cx, "visual-webview-"+item.VisualID, v.Page.Get, func() core.Style {
 						return core.Style{Height: core.Pt(height), Width: core.Pct(100)}
-					}, v.OpenLink)
+					}, posted)
 				},
 				Else: func(cx *core.Scope) core.Node {
 					return core.View{
@@ -221,7 +237,7 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 								h = max(win.Height-220, 200)
 							}
 							return core.Style{Width: core.Pct(100), Height: core.Pt(h), CornerRadius: 6}
-						}, v.OpenLink)
+						}, posted)
 					},
 				},
 			},
@@ -269,9 +285,10 @@ func (visualAccess) Allows(core.AccessRequest) bool { return true }
 func (visualAccess) WebHosts() []string             { return nil }
 func (visualAccess) WebSchemes() []string           { return nil }
 
-// visualLinkMessage is what the link script posts for a pressed link.
-type visualLinkMessage struct {
-	URL string `json:"kajiVisualLink"`
+// visualMessage is what the script posts for a pressed link, or for words the page has for the message box.
+type visualMessage struct {
+	URL    string `json:"kajiVisualLink"`
+	Prompt string `json:"kajiVisualPrompt"`
 }
 
 // VisualWebView shows a visual's page in an incognito web view held to visualAccess, with the theme and link script running before the page's own.
@@ -304,10 +321,11 @@ func visualThemeVars(cx *core.Scope) [][2]string {
 	}
 }
 
-// visualScript sets the root's data-theme, a viewport as wide as the view and a stylesheet of theme variables before the page's own markup, so the page's styles and its own viewport follow them and win over the defaults. Without a viewport a phone lays the page out for a desktop's width and shows it too small to read. The script also posts link presses to the app as visualLinkMessage, as the page may not navigate or open windows itself.
+// visualScript sets the root's data-theme, a viewport as wide as the view and a stylesheet of theme variables before the page's own markup, so the page's styles and its own viewport follow them and win over the defaults. Without a viewport a phone lays the page out for a desktop's width and shows it too small to read. The script also posts link presses to the app as visualMessage, as the page may not navigate or open windows itself, and gives the page kaji.prompt, which puts words into the message box when the user pressed something.
 const visualScript = `(function(){var theme=%s,css=%s;
 function apply(root){root.setAttribute('data-theme',theme);var s=document.createElement('style');s.textContent=css;root.insertBefore(s,root.firstChild);var v=document.createElement('meta');v.name='viewport';v.content='width=device-width, initial-scale=1';root.insertBefore(v,s);}
 if(document.documentElement){apply(document.documentElement);}else{new MutationObserver(function(_,o){if(document.documentElement){o.disconnect();apply(document.documentElement);}}).observe(document,{childList:true});}
+window.kaji={prompt:function(t){if(navigator.userActivation&&!navigator.userActivation.isActive)return;if(window.nsgo)window.nsgo.postMessage(JSON.stringify({kajiVisualPrompt:String(t)}));}};
 document.addEventListener('click',function(e){var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;var h=a.getAttribute('href')||'';if(h.charAt(0)==='#'||/^javascript:/i.test(h))return;e.preventDefault();if(window.nsgo)window.nsgo.postMessage(JSON.stringify({kajiVisualLink:a.href}));},true);})();`
 
 // visualPageScript follows the theme: when it changes, the web view loads the page again with the new script.

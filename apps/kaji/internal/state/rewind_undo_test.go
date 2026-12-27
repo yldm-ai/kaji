@@ -47,3 +47,26 @@ func TestRewindOfFilesOffersUndo(t *testing.T) {
 		})
 	}
 }
+
+// The dialog that /rewind opens starts with the last message and goes to those before it, past the agent's answers.
+func TestARewindStepsThroughTheMessages(t *testing.T) {
+	s, _, _ := newResendTest(t)
+	s.RewindTargetRow = core.NewSignal[*protocol.TimelineRow](s.Scope, nil)
+	if !s.RewindLastPrompt() || s.RewindTargetRow.GetUntracked().Sequence != 3 {
+		t.Fatalf("starts with %+v", s.RewindTargetRow.GetUntracked())
+	}
+	can := func(delta int) bool {
+		return core.Untracked(s.Scope, func() bool { return s.CanStepRewind(delta) })
+	}
+	if can(1) || !can(-1) {
+		t.Fatalf("from the last message: later %v, earlier %v", can(1), can(-1))
+	}
+	s.StepRewind(-1)
+	if got := s.RewindTargetRow.GetUntracked(); got.Sequence != 1 || can(-1) || !can(1) {
+		t.Fatalf("one message back is %+v, earlier %v, later %v", got, can(-1), can(1))
+	}
+	s.StepRewind(-1)
+	if got := s.RewindTargetRow.GetUntracked().Sequence; got != 1 {
+		t.Fatalf("before the first message comes %d", got)
+	}
+}

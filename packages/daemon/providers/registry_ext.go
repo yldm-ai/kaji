@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/usage"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -22,6 +23,27 @@ func (r *Registry) profile(id string) (*profileProvider, bool) {
 	}
 	pp, ok := p.(*profileProvider)
 	return pp, ok
+}
+
+// SessionLister is the provider that lists the sessions of id: the one it derives from when both keep them in the same store, otherwise id itself.
+func (r *Registry) SessionLister(id string) string {
+	if pp, ok := r.profile(id); ok && pp.sharesSessions() {
+		return pp.kind
+	}
+	return id
+}
+
+// CodexUsage asks Codex what is left of the plan of the account the provider uses.
+func (r *Registry) CodexUsage(ctx context.Context, providerID string) (usage.Observation, error) {
+	pp, ok := r.profile(providerID)
+	if !ok || pp.routed || everyAPITool(pp.launch.Command) != "" {
+		return usage.Observation{}, fmt.Errorf("%q has no Codex account", providerID)
+	}
+	codex, ok := pp.base.(*CodexProvider)
+	if !ok {
+		return usage.Observation{}, fmt.Errorf("%q has no Codex account", providerID)
+	}
+	return codex.ReadUsage(ctx, pp.launch)
 }
 
 // Refresh re-discovers one provider's models, modes and controls and returns its updated snapshot.
@@ -186,6 +208,7 @@ func (r *Registry) Diagnostic(ctx context.Context, providerID string) (protocol.
 		cat, err := cp.FetchCatalog(pctx, pp.launch)
 		cancel()
 		elapsed := time.Since(started).Round(time.Millisecond)
+		err = pp.explainCodexLaunch(err, pp.launch.Env["PATH"])
 		if err != nil {
 			add("Catalog probe", fmt.Sprintf("failed after %s: %s", elapsed, err.Error()), "danger")
 		} else {
