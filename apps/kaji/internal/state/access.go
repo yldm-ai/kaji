@@ -107,6 +107,11 @@ func (s *AppState) saveAndConnectHost(host HostEntry) {
 		s.forgetHostCredential(previous)
 		return true
 	})
+	if host.Transport != HostTransportDemo {
+		// The demo goes, with all it showed, once there is a computer.
+		hosts = slices.DeleteFunc(hosts, func(h HostEntry) bool { return h.Transport == HostTransportDemo })
+		s.hostExt.endDemo()
+	}
 	s.saveHostCredential(&host)
 	hosts = append(hosts, host)
 	s.Hosts.Set(hosts)

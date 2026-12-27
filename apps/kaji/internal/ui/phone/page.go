@@ -96,6 +96,19 @@ func TabHeader(cx *core.Scope, app *state.AppState, title func() string, actions
 	return core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(56), Padding: core.Edges{Left: Inset, Right: 8}}, Children: kids},
 		OfflineBar(cx, app),
+		demoBar(cx, app),
+	}}
+}
+
+// demoBar says that what the page shows is the demo, and ends it.
+func demoBar(cx *core.Scope, app *state.AppState) core.Node {
+	return core.Show{When: app.InDemo, Then: func(cx *core.Scope) core.Node {
+		colors := ColorsOf(cx)
+		return core.View{TestID: "demo-bar", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 11, MinHeight: core.Pt(52), Margin: core.Edges{Left: DeckInset, Right: DeckInset, Bottom: 4}, Padding: core.Edges{Left: 14, Right: 6}, FlexShrink: core.NoShrink}.Merge(Rounded(RadiusCard)), StyleFunc: theme.Filled(colors.Surface2), Children: []core.Node{
+			theme.Icon(lucide.FlaskConical, 19, colors.Muted),
+			Label(func() string { return locales.PhoneDemo(cx) }, TypeBody.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 1),
+			TextAction(cx, "demo-leave", func() string { return locales.PhoneDemoLeave(cx) }, app.LeaveDemo),
+		}}
 	}}
 }
 

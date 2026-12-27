@@ -9815,3 +9815,9 @@ callMicOn:
   message: "Unmute microphone"
 callHasMicrophone:
   message: "The voice call is using the microphone"
+phoneDemoStart:
+  message: "Try it without a computer"
+phoneDemo:
+  message: "This is a demo"
+phoneDemoLeave:
+  message: "Leave"

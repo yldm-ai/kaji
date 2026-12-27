@@ -5690,6 +5690,9 @@ const (
 	textCallMicOff
 	textCallMicOn
 	textCallHasMicrophone
+	textPhoneDemoStart
+	textPhoneDemo
+	textPhoneDemoLeave
 	numTexts
 )
 
@@ -9824,6 +9827,9 @@ var keyOfText = [numTexts]string{
 	"callMicOff",
 	"callMicOn",
 	"callHasMicrophone",
+	"phoneDemoStart",
+	"phoneDemo",
+	"phoneDemoLeave",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -13956,6 +13962,9 @@ Turn speaker on
 Mute microphone
 Unmute microphone
 The voice call is using the microphone
+Try it without a computer
+This is a demo
+Leave
 `)
 
 // textsJa are the messages without arguments in ja, one a line.
@@ -18088,6 +18097,9 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 マイクをミュート
 マイクのミュートを解除
 音声通話がマイクを使用中です
+コンピューターなしで試す
+これはデモです
+終了
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -22220,6 +22232,9 @@ CPU 上限
 麦克风静音
 取消麦克风静音
 语音通话正在使用麦克风
+不连接电脑，先试一试
+这是演示
+退出
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -91225,6 +91240,27 @@ func CallHasMicrophone(cx *core.Scope) string { return textFor(cx, textCallHasMi
 
 // CallHasMicrophone is the package's CallHasMicrophone in the language of msgs.
 func (msgs Messages) CallHasMicrophone() string { return msgs.text(textCallHasMicrophone) }
+
+// PhoneDemoStart says "Try it without a computer"
+// in the language the app shows under cx.
+func PhoneDemoStart(cx *core.Scope) string { return textFor(cx, textPhoneDemoStart) }
+
+// PhoneDemoStart is the package's PhoneDemoStart in the language of msgs.
+func (msgs Messages) PhoneDemoStart() string { return msgs.text(textPhoneDemoStart) }
+
+// PhoneDemo says "This is a demo"
+// in the language the app shows under cx.
+func PhoneDemo(cx *core.Scope) string { return textFor(cx, textPhoneDemo) }
+
+// PhoneDemo is the package's PhoneDemo in the language of msgs.
+func (msgs Messages) PhoneDemo() string { return msgs.text(textPhoneDemo) }
+
+// PhoneDemoLeave says "Leave"
+// in the language the app shows under cx.
+func PhoneDemoLeave(cx *core.Scope) string { return textFor(cx, textPhoneDemoLeave) }
+
+// PhoneDemoLeave is the package's PhoneDemoLeave in the language of msgs.
+func (msgs Messages) PhoneDemoLeave() string { return msgs.text(textPhoneDemoLeave) }
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {

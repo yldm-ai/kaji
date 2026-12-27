@@ -26,6 +26,7 @@ import (
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/demohost"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/office"
@@ -1294,7 +1295,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		URL:        dialURL,
 		ClientType: protocol.ClientDesktop,
 		AuthToken:  s.authTokenFor(host, dialURL),
-		Dialer:     s.tailnetDialer(host),
+		Dialer:     s.dialer(host),
 		ClientName: deviceName(),
 		Platform:   runtime.GOOS,
 	}, client.EventHandlers{
@@ -3353,6 +3354,9 @@ func (s *AppState) RemoveHost(id string) {
 	s.Hosts.Set(next)
 	s.persistRemoteHosts(next)
 	s.closeSSHProxy(id)
+	if id == demohost.ID {
+		s.hostExt.endDemo()
+	}
 	s.SyncBackgroundHosts()
 	if s.ActiveHostID.GetUntracked() != id {
 		return
@@ -3429,9 +3433,6 @@ func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
 }
 
 func (s *AppState) tailnetDialer(host HostEntry) func(context.Context) (relay.Transport, error) {
-	if host.Transport != protocol.SessionTransportTailscale {
-		return nil
-	}
 	return client.TailnetDialer(s.Tailnet, host.URL, host.PubKey)
 }
 

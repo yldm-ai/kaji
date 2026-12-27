@@ -9728,3 +9728,9 @@ callMicOn:
   message: "マイクのミュートを解除"
 callHasMicrophone:
   message: "音声通話がマイクを使用中です"
+phoneDemoStart:
+  message: "コンピューターなしで試す"
+phoneDemo:
+  message: "これはデモです"
+phoneDemoLeave:
+  message: "終了"

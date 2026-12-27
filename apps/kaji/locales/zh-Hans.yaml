@@ -9643,3 +9643,9 @@ callMicOn:
   message: "取消麦克风静音"
 callHasMicrophone:
   message: "语音通话正在使用麦克风"
+phoneDemoStart:
+  message: "不连接电脑，先试一试"
+phoneDemo:
+  message: "这是演示"
+phoneDemoLeave:
+  message: "退出"
