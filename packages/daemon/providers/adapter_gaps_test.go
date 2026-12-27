@@ -44,6 +44,41 @@ func TestPiFailedRequestFailsTheTurn(t *testing.T) {
 	}
 }
 
+// Pi compacts and goes on after agent_end, and says with agent_settled when it is done. The turn lasts until then, or the compaction would be cut off with the process.
+func TestPiTurnLastsUntilPiSettles(t *testing.T) {
+	const (
+		full   = `{"type":"agent_end","messages":[{"role":"assistant","content":[],"stopReason":"error","errorMessage":"the context is full"}],"willRetry":false}`
+		ended  = `{"type":"agent_end","messages":[{"role":"assistant","content":[{"type":"text","text":"hello"}],"stopReason":"stop"}],"willRetry":false}`
+		hello  = `{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"hello"}}`
+		packed = `{"type":"compaction_start","reason":"threshold"}` + "\n" + `{"type":"compaction_end","reason":"threshold","result":{"summary":"s","tokensBefore":99500}}`
+		done   = `{"type":"agent_settled","aborted":false}`
+	)
+	for _, tc := range []struct {
+		name, disposition string
+		events            []string
+		text              string
+		compactions       int
+	}{
+		{"compacts after the answer", "started", []string{hello, ended, packed, done}, "hello", 1},
+		{"goes on after a full context", "started", []string{full, packed, hello, ended, done}, "hello", 1},
+		{"a command answered", "handled", nil, "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := exitAfter(t, []string{
+				`{"id":"kaji-1","type":"response","command":"get_state","success":true,"data":{}}`,
+				`{"id":"kaji-2","type":"response","command":"get_session_stats","success":true,"data":{}}`,
+				strings.Join(append([]string{`{"id":"kaji-3","type":"response","command":"prompt","success":true,"data":{"disposition":"` + tc.disposition + `"}}`}, tc.events...), "\n"),
+				`{"id":"kaji-4","type":"response","command":"get_session_stats","success":true,"data":{"tokens":{"input":7}}}`,
+			}, "", 0)
+			sink := newRecordingSink()
+			res, err := NewPiRPCProvider(PiRPCProviderSpec{ID: "pi", Label: "Pi", Command: "pi"}, protocol.ProviderUserConf{BinaryPath: bin}).RunTurn(t.Context(), TurnRequest{SessionID: "a", Cwd: t.TempDir(), Prompt: "hi"}, sink)
+			if err != nil || res.LastText != tc.text || len(sink.compacted) != tc.compactions || res.Usage == nil {
+				t.Fatalf("text = %q, err = %v, compactions = %d, usage = %+v", res.LastText, err, len(sink.compacted), res.Usage)
+			}
+		})
+	}
+}
+
 // The protocol wants lists here. Gemini CLI and Qwen Code refuse the whole session over a null.
 func TestACPMcpServersSendListsNotNull(t *testing.T) {
 	b, err := json.Marshal(buildACPMcpServers(map[string]protocol.McpServerConfig{"local": {Command: "run"}, "remote": {URL: "http://127.0.0.1/mcp"}}))
