@@ -44,7 +44,7 @@ jobs:
             exit 1
           fi
           echo "STUDIO_VERSION=$version" >> "$GITHUB_ENV"
-          backend=$(sed -nE 's/^version: *//p' apps/kaji/nsgo.yaml)
+          backend=$(.github/scripts/backend-version.sh "$GITHUB_SHA")
           server=github.com/yldm-ai/kaji/packages/daemon/server
           client=github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon
           echo "KAJI_LDFLAGS=-X $client.backendVersion=$backend -X $server.Version=$backend -X $server.Channel=release -X $server.Commit=$GITHUB_SHA" >> "$GITHUB_ENV"
