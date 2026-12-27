@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 )
 
 // harnessExitGrace is how long a provider process whose output ended may take to exit, and how long a child it left behind may hold its stderr open.
@@ -27,11 +29,7 @@ func harnessCommand(ctx context.Context, bin string, args ...string) (cmd *exec.
 // oneShotCommand is the command of a turn that is one process, which ends with ctx together with what it started: the agent itself may be a child of a launcher such as npx, and would go on and keep the output open.
 func oneShotCommand(ctx context.Context, bin string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, bin, args...)
-	isolateProcessGroup(cmd)
-	cmd.Cancel = func() error {
-		killProcessGroup(cmd)
-		return nil
-	}
+	procgroup.KillOnCancel(cmd)
 	cmd.WaitDelay = harnessExitGrace
 	return cmd
 }
@@ -53,7 +51,7 @@ func harnessExitError(ctx context.Context, label string, err error, cmd *exec.Cm
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	kill := time.AfterFunc(harnessExitGrace, func() { killProcessGroup(cmd) })
+	kill := time.AfterFunc(harnessExitGrace, func() { procgroup.Kill(cmd) })
 	<-drained
 	waitErr := waitHarness(cmd)
 	kill.Stop()

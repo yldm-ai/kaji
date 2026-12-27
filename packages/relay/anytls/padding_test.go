@@ -88,6 +88,14 @@ func TestInvalidPaddingIsRefused(t *testing.T) {
 	mustPadding(t, initialPadding)
 }
 
+// The scheme comes from the server, and only the first packets of a session are padded, so a line for a packet that no session reaches is left out.
+func TestPaddingOfAPacketNobodySends(t *testing.T) {
+	p := mustPadding(t, "stop=4\n1=100-100\n9223372036854775806=30-30")
+	if len(p.packets) != 2 {
+		t.Fatalf("%d packets are kept, want 2", len(p.packets))
+	}
+}
+
 func FuzzPadding(f *testing.F) {
 	f.Add(initialPadding, 2, 300)
 	f.Fuzz(func(t *testing.T, text string, n, size int) {
@@ -96,7 +104,7 @@ func FuzzPadding(f *testing.F) {
 			return
 		}
 		data := appendFrame(nil, cmdPSH, 1, make([]byte, size))
-		if len(p.packets[n]) > 64 {
+		if n >= 0 && n < len(p.packets) && len(p.packets[n]) > 64 {
 			return
 		}
 		var joined []byte

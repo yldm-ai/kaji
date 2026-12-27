@@ -522,3 +522,104 @@ func TestSelfAddressesNeedNoCredential(t *testing.T) {
 		}
 	}
 }
+
+// TestNarrowedGrantEndsWhatItStarted takes grants from a connected device, which must stop getting what it asked for under them.
+func TestNarrowedGrantEndsWhatItStarted(t *testing.T) {
+	ctx, rt := newReadTest(t)
+	d := rt.d
+	inv, err := d.CreateInvitation(protocol.CreateInvitationRequest{Permissions: protocol.AllDaemonPermissions})
+	if err != nil {
+		t.Fatal(err)
+	}
+	device, err := dialAs(t, d, inv.Offer.AuthToken, client.EventHandlers{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	term, err := rt.owner.CreateTerminal(ctx, protocol.CreateTerminalRequest{Cwd: rt.repo, Rows: 24, Cols: 80})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := device.OpenTerminalConn(ctx, term.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := device.SubscribeFile(ctx, rt.repo, "main.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := device.SubscribeCheckoutDiff(ctx, protocol.CheckoutDiffSubscribeRequest{Cwd: rt.repo}, func(protocol.CheckoutDiffResponse) {}); err != nil {
+		t.Fatal(err)
+	}
+	if err := device.Call(ctx, protocol.MsgControlWatchReq, protocol.ControlWatchRequest{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := device.ListConnectedClients(ctx, false, true); err != nil {
+		t.Fatal(err)
+	}
+	principal := device.ServerInfo().Access.PrincipalID
+	socket := d.sessionsForPrincipal(principal)[0]
+	running := func() (out []string) {
+		socket.mu.Lock()
+		for name, on := range map[string]bool{"terminal": len(socket.termDetach) > 0, "file": len(socket.fileSubs) > 0, "clients": socket.clientsSub} {
+			if on {
+				out = append(out, name)
+			}
+		}
+		socket.mu.Unlock()
+		d.diffSubs.mu.Lock()
+		for _, s := range d.diffSubs.byID {
+			if s.client == socket {
+				out = append(out, "diff")
+			}
+		}
+		d.diffSubs.mu.Unlock()
+		d.eventHooks.mu.Lock()
+		if _, ok := d.eventHooks.watchers[socket]; ok {
+			out = append(out, "events")
+		}
+		d.eventHooks.mu.Unlock()
+		slices.Sort(out)
+		return out
+	}
+	for _, step := range []struct {
+		perms []protocol.DaemonPermission
+		want  []string
+	}{
+		{protocol.AllDaemonPermissions, []string{"clients", "diff", "events", "file", "terminal"}},
+		{[]protocol.DaemonPermission{protocol.PermDaemonRead, protocol.PermWorkspaceRead}, []string{"diff", "events", "file", "terminal"}},
+		{[]protocol.DaemonPermission{protocol.PermDaemonRead}, nil},
+	} {
+		if _, err := rt.owner.UpdatePrincipal(ctx, protocol.UpdatePrincipalRequest{PrincipalID: principal, Permissions: step.perms}); err != nil {
+			t.Fatal(err)
+		}
+		if got := running(); !slices.Equal(got, step.want) {
+			t.Errorf("with %v the device still gets %v, want %v", step.perms, got, step.want)
+		}
+	}
+	if !device.Connected() {
+		t.Error("the device was disconnected")
+	}
+}
+
+// TestUploadOfNoSizeIsRefused begins an upload with a size below zero, after which the connection must still work.
+func TestUploadOfNoSizeIsRefused(t *testing.T) {
+	d := startTestDaemon(t, t.TempDir())
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	conn, err := client.DialTransport(ctx, d.WSURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(websocket.StatusNormalClosure, "")
+	meta, _ := json.Marshal(protocol.FileBeginMeta{Cwd: t.TempDir(), Path: "a.txt", Size: -1})
+	for range 2 {
+		if err := conn.Write(ctx, websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpBegin, 1, meta)); err != nil {
+			t.Fatal(err)
+		}
+		_, data, err := conn.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f, err := protocol.DecodeFileTransferFrame(data); err != nil || f.Opcode != protocol.FileOpError {
+			t.Fatalf("answer %+v, %v", f, err)
+		}
+	}
+}

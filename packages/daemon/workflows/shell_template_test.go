@@ -94,6 +94,16 @@ func TestRenderShellRefusals(t *testing.T) {
 			t.Errorf("%q: %v, want %q", command, err, want)
 		}
 	}
+	// The line that ends a text may come from several values, or from a value and what stands beside it.
+	c = &evalContext{vars: map[string]string{"a": "EN", "b": "D\ny", "line": "x\n", "none": ""}}
+	for _, command := range []string{"cat <<'END'\n{{a}}{{b}}\nEND", "cat <<'END'\n{{a}}D\nEND", "cat <<'END'\n{{line}}END\nEND", "cat <<-\"END\"\n\t{{none}}{{a}}{{b}}\nEND"} {
+		if text, _, err := renderShell(command, c); err == nil || !strings.Contains(err.Error(), "ends the text") {
+			t.Errorf("%q = %q, %v", command, text, err)
+		}
+	}
+	if text, _, err := renderShell("cat <<'END'\n{{a}}\nEND", c); err != nil || text != "cat <<'END'\nEN\nEND" {
+		t.Errorf("a text with a part of its delimiter = %q, %v", text, err)
+	}
 	if text, env, err := renderShell("echo {{", c); text != "echo {{" || env != nil || err != nil {
 		t.Errorf("a command without a template = %q %v %v", text, env, err)
 	}
