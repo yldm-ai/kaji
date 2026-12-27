@@ -1,0 +1,104 @@
+//go:build !js
+
+package session
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// Work that goes on by itself: a session that stopped at its usage limit continues at the reset, and one whose turn a closing daemon ended continues in the next daemon. Whoever started that work, a schedule or a workflow, follows it here until it is really over.
+
+// continuation is the turn a session gets because the previous daemon ended the one it had. done is closed once that turn was started, or could not be, which is err.
+type continuation struct {
+	done chan struct{}
+	err  error
+}
+
+func (c *continuation) pending() bool {
+	if c == nil {
+		return false
+	}
+	select {
+	case <-c.done:
+		return false
+	default:
+		return true
+	}
+}
+
+// GoesOn reports whether the session is at work, or goes on by itself with the work it was given last: at the reset of its usage limit, or after a restart of the daemon.
+func (m *Manager) GoesOn(sessionID string) bool {
+	la, ok := m.lookup(sessionID)
+	if !ok {
+		return false
+	}
+	la.mu.Lock()
+	defer la.mu.Unlock()
+	if la.snap.Archived {
+		return false
+	}
+	return la.snap.Status == protocol.SessionStatusRunning || la.snap.Status == protocol.SessionStatusInitializing || la.snap.UsageLimit.WaitingForReset() || la.continues.pending()
+}
+
+// WaitForRestart blocks until a session whose turn the previous daemon ended got its next one, and returns at once for any other. The error says why the session does not go on, or is that of ctx.
+func (m *Manager) WaitForRestart(ctx context.Context, sessionID string) error {
+	la, ok := m.lookup(sessionID)
+	if !ok || la.continues == nil {
+		return nil
+	}
+	select {
+	case <-la.continues.done:
+		return la.continues.err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// WaitForWork is WaitForFinish for whoever gave the session its work: it also waits while the session goes on by itself. It returns the error of a session that was to go on after a restart and could not.
+func (m *Manager) WaitForWork(ctx context.Context, sessionID string) (protocol.WaitForFinishResponse, error) {
+	if err := m.WaitForRestart(ctx, sessionID); err != nil {
+		snap, _ := m.Get(sessionID)
+		if ctx.Err() != nil {
+			return protocol.WaitForFinishResponse{Session: snap, TimedOut: true}, nil
+		}
+		return protocol.WaitForFinishResponse{Session: snap}, err
+	}
+	for {
+		res, err := m.WaitForFinish(ctx, sessionID)
+		if err != nil || res.TimedOut || res.Session.Status != protocol.SessionStatusError {
+			return res, err
+		}
+		if !m.WaitForResume(ctx, sessionID) {
+			res.TimedOut = ctx.Err() != nil
+			return res, nil
+		}
+	}
+}
+
+// StopWork ends the work of a session: its turn, or its wait for a usage limit to reset.
+func (m *Manager) StopWork(sessionID string) {
+	if _, waiting := m.PendingResume(sessionID); waiting {
+		off := false
+		_, _ = m.SetUsageLimit(protocol.SessionUsageLimitSetRequest{SessionID: sessionID, AutoResume: &off})
+		return
+	}
+	_ = m.Abort(sessionID)
+}
+
+// releaseContinuations lets everybody go on who waits for a session of the previous daemon. failed has the sessions whose next turn could not start.
+func (m *Manager) releaseContinuations(failed map[string]error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for id, la := range m.sessions {
+		if !la.continues.pending() {
+			continue
+		}
+		if err := failed[id]; err != nil {
+			la.continues.err = fmt.Errorf("the session could not go on after the daemon restarted: %w", err)
+		}
+		close(la.continues.done)
+	}
+}

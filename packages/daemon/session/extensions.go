@@ -184,6 +184,7 @@ func (m *Manager) ResumeRecoveredSessions(resumePrompt string) int {
 	}
 	m.mu.RUnlock()
 
+	failed := map[string]error{}
 	for id, turnID := range cutTurns {
 		req := protocol.SendSessionMessageRequest{SessionID: id, Text: resumePrompt}
 		if row, ok := m.unansweredPrompt(id, turnID); ok {
@@ -205,8 +206,10 @@ func (m *Manager) ResumeRecoveredSessions(resumePrompt string) int {
 		// Ahead of the prompts that waited behind the interrupted turn.
 		if _, err := m.deliverPrompt(req, "", nil, true); err != nil {
 			log.Printf("session %s: continue after the restart: %v", id, err)
+			failed[id] = err
 		}
 	}
+	m.releaseContinuations(failed)
 	m.reportCutChildren()
 	return len(cutTurns)
 }
