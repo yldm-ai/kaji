@@ -85,6 +85,9 @@ func newMcpLsCmd() *cobra.Command {
 						if s.SignedIn {
 							state += ", signed in"
 						}
+						if s.Problem != "" {
+							state += ", " + s.Problem
+						}
 						rows[i] = []string{s.Name, state, s.Config.Type, cmdutil.OneLine(mcpTarget(s.Config), 80)}
 					}
 					cmdutil.PrintTable([]string{"NAME", "STATE", "TYPE", "COMMAND OR URL"}, rows)

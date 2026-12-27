@@ -162,6 +162,12 @@ var errDestroying = errors.New("the node is being destroyed")
 
 // NewManager returns a manager that does nothing until Start.
 func NewManager(o Options) *Manager {
+	if o.Config == nil {
+		o.Config = func() map[string]protocol.CloudProviderConfig { return nil }
+	}
+	if o.Pool == nil {
+		o.Pool = func() protocol.CloudPool { return protocol.CloudPool{} }
+	}
 	m := &Manager{o: o, quotes: map[string]quote{}, nodes: map[string]*node{}, waiting: map[string]time.Time{}}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	return m
@@ -239,8 +245,18 @@ func (m *Manager) provider(id string) (Provider, error) {
 func (m *Manager) Status() (protocol.CloudStatus, error) {
 	out := protocol.CloudStatus{Providers: make([]protocol.CloudProvider, len(catalog))}
 	now := time.Now()
+	cfg := m.o.Config()
+	pool := m.o.Pool()
+	var provCfgsBuf [8]protocol.CloudProviderConfig
+	var provCfgs []protocol.CloudProviderConfig
+	if len(catalog) <= len(provCfgsBuf) {
+		provCfgs = provCfgsBuf[:len(catalog)]
+	} else {
+		provCfgs = make([]protocol.CloudProviderConfig, len(catalog))
+	}
 	for i, e := range catalog {
-		e, c := m.configured(e)
+		e, c := configuredWith(e, cfg)
+		provCfgs[i] = c
 		_, ok, err := m.o.Secrets.GetInternal(e.credKey)
 		if err != nil {
 			return out, err
@@ -255,13 +271,29 @@ func (m *Manager) Status() (protocol.CloudStatus, error) {
 				p.Image = autoImage
 			}
 		}
-		m.mu.Lock()
-		p.Budget = m.budgetStatus(e.ID, c, now)
-		m.mu.Unlock()
 		out.Providers[i] = p
 	}
 	m.mu.RLock()
-	out.Pool = m.poolStatus()
+	budgets, spendErr := m.allBudgetsLocked(pool, now)
+	if spendErr != nil {
+		m.o.Logger.Warn("read cloud spend", "error", spendErr)
+	} else {
+		for i := range catalog {
+			out.Providers[i].Budget = budgetToStatus(budgets[i], provCfgs[i])
+		}
+	}
+	if pool.Enabled {
+		if spendErr != nil {
+			out.Pool = m.poolStatusWithBudget(pool, budget{}, spendErr, now)
+		} else if idx, ok := catalogIdxByID[pool.Provider]; ok {
+			out.Pool = m.poolStatusWithBudget(pool, budgets[idx], nil, now)
+		} else {
+			b, err := m.budgetLocked(pool.Provider, now)
+			out.Pool = m.poolStatusWithBudget(pool, b, err, now)
+		}
+	} else {
+		out.Pool = m.poolStatusWithBudget(pool, budget{}, nil, now)
+	}
 	out.Nodes = make([]protocol.CloudNode, 0, len(m.nodes))
 	for _, n := range m.nodes {
 		out.Nodes = append(out.Nodes, n.rec.Node)

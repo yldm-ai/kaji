@@ -101,7 +101,13 @@ func HomeConfigPicker(cx *core.Scope, app *state.AppState, face func(icon func()
 				if len(models) > 0 {
 					models = append([]core.Node{ui.MenuLabel{Text: locales.ModelFavorites(cx)}}, append(models, ui.MenuSeparator{})...)
 				}
-				for _, m := range p.Models {
+				models = append(models, motion.MenuItem{
+					TestID:   "home-model-default",
+					Text:     locales.ComposerModelDefault(cx),
+					Checked:  func() bool { return h.Config.Get().Model == "" },
+					OnSelect: func() { h.SetModel("") },
+				})
+				for _, m := range state.VisibleModels(*p, core.Untracked(cx, h.Config.Get).Model) {
 					id := m.ID
 					models = append(models, motion.MenuItem{
 						TestID:   "home-model-" + id,

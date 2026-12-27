@@ -578,6 +578,8 @@ type AppState struct {
 
 	// Regenerate title on sessions and workspaces
 	Titles *TitlesState
+	// StudioApp opens Kaji Studio.
+	StudioApp *StudioAppState
 
 	// Workspace mirrors of connected hosts into local checkouts, and the Mirror to local checkout sheet
 	Mirror *MirrorState
@@ -943,6 +945,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.StudioCompany = newStudioCompanyState(cx, s)
 	s.Compaction = newCompactionState(cx)
 	s.Titles = newTitlesState(cx, s)
+	s.StudioApp = newStudioAppState(cx, s)
 	s.Reviews = newReviewsState(cx, s)
 	s.Prompts = newPromptsState(cx, s)
 	s.Improver = newPromptImprover(cx, s)
@@ -2520,6 +2523,7 @@ func (s *AppState) SteerActiveSession(text string) {
 	if cl == nil || agID == "" || text == "" {
 		return
 	}
+	waits := core.Untracked(s.Scope, func() bool { return s.SelectedSessionRunning() && !s.SelectedSessionSteers() })
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -2530,6 +2534,10 @@ func (s *AppState) SteerActiveSession(text string) {
 		}
 		s.Scope.Post(func() {
 			s.upsertSession(ag)
+			if waits {
+				s.NotifyInfo(locales.ComposerSteerWaits(s.Scope))
+				return
+			}
 			s.NotifyInfo(locales.SessionSteered(s.Scope))
 		})
 	}()

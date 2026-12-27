@@ -8,6 +8,7 @@ import (
 	"mime"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -161,22 +162,49 @@ func QuestionAnswerKey(item protocol.SessionQuestionItem) string {
 	return cmp.Or(item.Header, item.Question)
 }
 
-// QuestionAnswerOf returns q's answer so far (tracked). Until the user picks, each single-choice question has its first option picked.
+// QuestionAnswerOf returns q's answer so far (tracked). Nothing is picked until the user picks, so an answer never holds a choice that nobody made.
 func (s *AppState) QuestionAnswerOf(q protocol.SessionQuestionRequest) QuestionAnswer {
-	if a, ok := s.QuestionAnswers.Get()[q.ID]; ok {
-		return a
+	return s.QuestionAnswers.Get()[q.ID]
+}
+
+// QuestionAnswered reports whether q's answer can be sent (tracked): a plan always, a form with notes, or once each of its questions has a pick, words or a file. A multiple choice may stay empty, as none of its options is an answer too.
+func (s *AppState) QuestionAnswered(q protocol.SessionQuestionRequest) bool {
+	return s.unansweredQuestion(q) < 0
+}
+
+// unansweredQuestion is the index of the first of q's questions that still needs an answer (tracked), or -1.
+func (s *AppState) unansweredQuestion(q protocol.SessionQuestionRequest) int {
+	a := s.QuestionAnswerOf(q)
+	if q.Kind == QuestionKindPlan || strings.TrimSpace(a.Notes) != "" {
+		return -1
 	}
-	var picked map[string]string
-	for i := range q.Questions {
-		item := &q.Questions[i]
-		if len(item.Options) > 0 && !item.MultiSelect {
-			if picked == nil {
-				picked = make(map[string]string, len(q.Questions))
-			}
-			picked[QuestionAnswerKey(*item)] = item.Options[0].Label
+	return slices.IndexFunc(q.Questions, func(item protocol.SessionQuestionItem) bool {
+		key := QuestionAnswerKey(item)
+		return (!item.MultiSelect || len(item.Options) == 0) && strings.TrimSpace(a.Picked[key]) == "" && len(s.QuestionAttachments(q.ID, key)) == 0
+	})
+}
+
+// questionReady is QuestionAnswered for sending: the digit keys go to the question that still needs an answer.
+func (s *AppState) questionReady(q protocol.SessionQuestionRequest) bool {
+	i := core.Untracked(s.Scope, func() int { return s.unansweredQuestion(q) })
+	if i >= 0 {
+		s.updateQuestionAnswer(q, func(a *QuestionAnswer) { a.Active = i })
+	}
+	return i < 0
+}
+
+// formAnswers are a form's answers for its request: what was picked or typed for each question, and the notes.
+func (a QuestionAnswer) formAnswers() map[string]string {
+	answers := make(map[string]string, len(a.Picked)+1)
+	for key, text := range a.Picked {
+		if strings.TrimSpace(text) != "" {
+			answers[key] = text
 		}
 	}
-	return QuestionAnswer{Picked: picked}
+	if notes := strings.TrimSpace(a.Notes); notes != "" {
+		answers[protocol.QuestionNotes] = notes
+	}
+	return answers
 }
 
 // updateQuestionAnswer replaces q's answer with what edit makes of a copy of it.
@@ -232,12 +260,28 @@ func (s *AppState) PickQuestionOption(q protocol.SessionQuestionRequest, index i
 	})
 }
 
+// ToggleQuestionOption is a press on option label of q's question index in a form: it picks the option, or takes the pick back, also of a single choice.
+func (s *AppState) ToggleQuestionOption(q protocol.SessionQuestionRequest, index int, label string) {
+	if index < 0 || index >= len(q.Questions) {
+		return
+	}
+	key := QuestionAnswerKey(q.Questions[index])
+	if a := core.Untracked(s.Scope, func() QuestionAnswer { return s.QuestionAnswerOf(q) }); q.Questions[index].MultiSelect || a.Picked[key] != label {
+		s.PickQuestionOption(q, index, label)
+		return
+	}
+	s.updateQuestionAnswer(q, func(a *QuestionAnswer) {
+		a.Active = index
+		delete(a.Picked, key)
+	})
+}
+
 // SetQuestionAnswer sets the typed answer to q's question index.
 func (s *AppState) SetQuestionAnswer(q protocol.SessionQuestionRequest, index int, text string) {
 	s.updateQuestionAnswer(q, func(a *QuestionAnswer) { a.Picked[QuestionAnswerKey(q.Questions[index])] = text })
 }
 
-// PickQuestionDigit picks option n (from 1) of the question q's digit keys answer, and sends the answer when that was a single choice on its last question. It reports whether n named an option.
+// PickQuestionDigit picks option n (from 1) of the question q's digit keys answer, and sends the answer when that was a single choice on its last question and the others have theirs. It reports whether n named an option.
 func (s *AppState) PickQuestionDigit(q protocol.SessionQuestionRequest, n int) bool {
 	i := core.Untracked(s.Scope, func() QuestionAnswer { return s.QuestionAnswerOf(q) }).Active
 	if q.Kind == QuestionKindPlan || i >= len(q.Questions) || n < 1 || n > len(q.Questions[i].Options) {
@@ -259,28 +303,24 @@ func (s *AppState) SetQuestionNotes(q protocol.SessionQuestionRequest, notes str
 // QuestionKindPlan is the kind of a pending question that asks to approve a plan.
 const QuestionKindPlan = "plan"
 
-// SubmitQuestion sends q's answer: a form's picks with its notes and attachments, or a plan's approval with its feedback.
+// SubmitQuestion sends q's answer: a form's picks with its notes and attachments, once it can be sent (QuestionAnswered), or a plan's approval with its feedback.
 func (s *AppState) SubmitQuestion(q protocol.SessionQuestionRequest) {
+	if !s.questionReady(q) {
+		return
+	}
 	a := core.Untracked(s.Scope, func() QuestionAnswer { return s.QuestionAnswerOf(q) })
-	notes := strings.TrimSpace(a.Notes)
 	req := protocol.QuestionAnswerRequest{SessionID: q.SessionID, QuestionID: q.ID, Approved: true}
 	if q.Kind == QuestionKindPlan {
-		req.Feedback = notes
+		req.Feedback = strings.TrimSpace(a.Notes)
 		s.AnswerQuestion(req)
 		return
 	}
-	req.Answers = maps.Clone(a.Picked)
-	if notes != "" {
-		if req.Answers == nil {
-			req.Answers = make(map[string]string, 1)
-		}
-		req.Answers[protocol.QuestionNotes] = notes
-	}
+	req.Answers = a.formAnswers()
 	req.Attachments = s.QuestionDraftAttachments(q.ID)
 	s.AnswerQuestion(req)
 }
 
-// DeclineQuestion answers q with a refusal: a plan goes back for revision with its feedback.
+// DeclineQuestion answers q with a refusal, for which the notes give the reason: a plan goes back for revision, and a form stays without an answer.
 func (s *AppState) DeclineQuestion(q protocol.SessionQuestionRequest) {
 	a := core.Untracked(s.Scope, func() QuestionAnswer { return s.QuestionAnswerOf(q) })
 	s.AnswerQuestion(protocol.QuestionAnswerRequest{SessionID: q.SessionID, QuestionID: q.ID, Feedback: strings.TrimSpace(a.Notes)})
