@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -451,6 +452,31 @@ func TestWriteNeverShowsHalfAFile(t *testing.T) {
 		}
 		if got, err := os.ReadFile(path); err != nil || len(got) != len(data) {
 			t.Fatalf("read %d of %d bytes, %v", len(got), len(data), err)
+		}
+	}
+}
+
+func TestSavesOfOneVersionTogetherWriteOnce(t *testing.T) {
+	root := t.TempDir()
+	svc := NewService()
+	for round := range 60 {
+		rev := svc.Version(root, "a.txt").Revision
+		var written atomic.Int32
+		var wg sync.WaitGroup
+		for i := range 8 {
+			wg.Go(func() {
+				switch res := svc.Save(root, "a.txt", fmt.Sprintf("round %d by %d\n", round, i), rev); res.Status {
+				case protocol.FileSaveWritten:
+					written.Add(1)
+				case protocol.FileSaveConflict:
+				default:
+					t.Errorf("save = %+v", res)
+				}
+			})
+		}
+		wg.Wait()
+		if n := written.Load(); n != 1 {
+			t.Fatalf("round %d: %d saves of the same version were written, want 1", round, n)
 		}
 	}
 }

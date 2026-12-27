@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -228,6 +229,9 @@ func (s *Service) save(root, rel string, data []byte, expectedRevision string, b
 
 var errChangedMeanwhile = errors.New("the file changed meanwhile")
 
+// checkedMu is held from the check of a replaced file to its rename, so of two saves that expect the same version one finds the other's.
+var checkedMu sync.Mutex
+
 // replaceFile writes data to the file full, or to the file it leads to when it is a link, through a temporary file and a rename, so the file always holds either its old content or all of the new. check, unless nil, can still call it off right before the rename.
 func replaceFile(full string, data []byte, mode os.FileMode, check func() error) error {
 	if target, err := filepath.EvalSymlinks(full); err == nil {
@@ -250,6 +254,8 @@ func replaceFile(full string, data []byte, mode os.FileMode, check func() error)
 	}
 	_ = os.Chmod(tmp, mode)
 	if check != nil {
+		checkedMu.Lock()
+		defer checkedMu.Unlock()
 		if err := check(); err != nil {
 			return err
 		}
