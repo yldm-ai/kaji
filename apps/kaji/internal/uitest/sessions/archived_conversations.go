@@ -43,7 +43,7 @@ func ArchivedConversations(t *testing.T) {
 		}
 		return a.Archived
 	}
-	open := func() {
+	open := func(picture bool) {
 		t.Helper()
 		if _, err := cl.UpdateSession(ctx, protocol.UpdateSessionRequest{SessionID: id, Title: "Cache research"}); err != nil {
 			t.Fatal(err)
@@ -61,7 +61,9 @@ func ArchivedConversations(t *testing.T) {
 		app.WaitFor("id:chat-search-archived >> text:Archived", 3*time.Second)
 		app.HoverOut()
 		app.Settle()
-		app.Screenshot("archived-conversations/search")
+		if picture {
+			app.Screenshot("archived-conversations/search")
+		}
 		app.Press(match)
 		app.WaitForGone("id:chat-search-dialog", 3*time.Second)
 		app.WaitFor("id:session-archived-callout", 5*time.Second)
@@ -69,7 +71,7 @@ func ArchivedConversations(t *testing.T) {
 	}
 
 	// 1. Reading an archived conversation leaves it where it is, Restore brings it back.
-	open()
+	open(true)
 	app.Settle()
 	app.Screenshot("archived-conversations/open")
 	if !archived() {
@@ -82,7 +84,7 @@ func ArchivedConversations(t *testing.T) {
 	}
 
 	// 2. So does a message in it.
-	open()
+	open(false)
 	app.Type("id:session-composer-input", "one more thing")
 	app.Key("enter")
 	app.WaitForGone("id:session-archived-callout", 5*time.Second)
