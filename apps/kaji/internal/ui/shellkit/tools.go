@@ -29,15 +29,18 @@ func tools(cx *core.Scope, app *state.AppState) [][]tool {
 		icon, label := PaneMeta(cx, k)
 		panes = append(panes, tool{state.PaneTool(k), icon, func(*core.Scope) string { return label() }})
 	}
-	return [][]tool{{
-		{string(state.NavProjects), lucide.BookOpen, locales.NavProjects},
-		{string(state.NavStudio), lucide.Gamepad2, locales.NavStudio},
-		{string(state.NavFleet), lucide.Telescope, locales.NavFleet},
-		{string(state.NavBotHub), lucide.Crown, locales.BotsSectionTitle},
-		{string(state.NavAutomations), lucide.Timer, locales.NavAutomations},
-		{state.ToolTerminalDock, lucide.SquareTerminal, locales.TerminalToolWindow},
-		{state.ToolFocusMode, lucide.Maximize, locales.ShellFocusMode},
-	}, more, panes}
+	places := []tool{{string(state.NavProjects), lucide.BookOpen, locales.NavProjects}}
+	if app.OffersStudio() {
+		places = append(places, tool{string(state.NavStudio), lucide.Gamepad2, locales.NavStudio})
+	}
+	places = append(places,
+		tool{string(state.NavFleet), lucide.Telescope, locales.NavFleet},
+		tool{string(state.NavBotHub), lucide.Crown, locales.BotsSectionTitle},
+		tool{string(state.NavAutomations), lucide.Timer, locales.NavAutomations},
+		tool{state.ToolTerminalDock, lucide.SquareTerminal, locales.TerminalToolWindow},
+		tool{state.ToolFocusMode, lucide.Maximize, locales.ShellFocusMode},
+	)
+	return [][]tool{places, more, panes}
 }
 
 // HiddenTools counts what this build has and the user hid (tracked).
