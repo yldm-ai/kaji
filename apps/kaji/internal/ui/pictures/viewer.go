@@ -11,7 +11,6 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
@@ -115,7 +114,7 @@ func (v *viewer) header(cx *core.Scope) []core.Node {
 	}
 	marking := core.Show{
 		When: func() bool {
-			return v.current().Attachment != nil && !v.app.CompactLayout.Get() && cx.Env().CanRenderDrawings()
+			return v.current().Attachment != nil && !v.app.SinglePane.Get() && cx.Env().CanRenderDrawings()
 		},
 		Then: func(cx *core.Scope) core.Node {
 			return motion.IconButton{TestID: "lightbox-markup", Icon: lucide.Pencil, LabelFunc: func() string { return locales.MarkupTitle(cx) }, OnPress: func() {
@@ -149,7 +148,7 @@ func (v *viewer) tool(cx *core.Scope, id string, icon func() *core.SVG, label fu
 	}
 	name, disabled := func() string { return label(cx) }, func() bool { return !ready() }
 	if v.touch {
-		return phone.IconButton{TestID: id, Icon: shown, Label: name, Disabled: disabled, OnPress: press}
+		return touchButton(cx, motion.IconButton{TestID: id, Icon: shown, LabelFunc: name, Disabled: disabled, OnPress: press})
 	}
 	return motion.IconButton{TestID: id, Icon: shown, LabelFunc: name, Disabled: disabled, OnPress: press}
 }
@@ -263,4 +262,13 @@ func (v *viewer) share(cx *core.Scope) {
 			v.app.NotifyError(err.Error())
 		}
 	})
+}
+
+var TouchButton = core.NewKey[func(motion.IconButton) core.Node]("kaji.pictures.touchButton", nil)
+
+func touchButton(cx *core.Scope, b motion.IconButton) core.Node {
+	if draw := TouchButton.Use(cx); draw != nil {
+		return draw(b)
+	}
+	return b
 }

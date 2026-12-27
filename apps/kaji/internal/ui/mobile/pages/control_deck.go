@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
@@ -68,7 +69,7 @@ func (c *controlPage) card(cx *core.Scope, item func() state.ControlRequest, _ f
 		}},
 		OnOpen: func() {
 			if req.Kind == state.ControlAccept {
-				c.app.Shell.OpenStudioOrder(req.Mission.ID)
+				navigation.Of(c.app.Shell).OpenStudioOrder(req.Mission.ID)
 				return
 			}
 			c.app.Control.Open(core.Untracked(cx, row))

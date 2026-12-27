@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"slices"
 	"strings"
 	"time"
 
@@ -102,8 +101,8 @@ func (s *AppState) conversationOpen(id string) bool {
 	if a := s.Session(id); a == nil || a.Archived {
 		return false
 	}
-	if s.CompactLayout.Get() {
-		return s.SelectedSessionID.Get() == id && slices.ContainsFunc(s.Shell.PhoneRoutes(), PhoneRoute.ofWorkspace)
+	if s.SinglePane.Get() {
+		return s.SelectedSessionID.Get() == id && s.Shell.Pages != nil && s.Shell.Pages.HasWorkspace()
 	}
 	return s.ActiveNav.Get() == NavWorkspace && (s.SelectedSessionID.Get() == id || s.SessionSplitVisible() && s.SplitSessionID.Get() == id)
 }

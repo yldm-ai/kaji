@@ -22,7 +22,7 @@ func (d *Daemon) wireAutoReview() {
 		if req.Provider != "" {
 			current = &metadata.Candidate{Provider: req.Provider, Model: req.Model}
 		}
-		src := d.providers
+		src := d.providers()
 		candidates := metadata.ResolveCandidates(src.Snapshots(ctx), selection, current)
 		return metadata.GenerateWithFallback(ctx, src, req.Cwd, req.Prompt, autoreview.Schema, autoreview.ValidateVerdict, candidates, autoreview.ReviewTimeout)
 	})

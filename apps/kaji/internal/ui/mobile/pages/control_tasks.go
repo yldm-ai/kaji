@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
@@ -85,7 +86,7 @@ func (c *controlPage) taskSheet(cx *core.Scope) core.Node {
 					}, OnPress: func() {
 						if h.RestoreDispatch(key()) {
 							leave()
-							app.Shell.OpenCompose(state.ComposeTarget{})
+							navigation.Of(app.Shell).OpenCompose(navigation.ComposeTarget{})
 						}
 					}},
 					core.Show{When: func() bool { return task().RepairTarget() != "" }, Then: func(cx *core.Scope) core.Node {

@@ -18,9 +18,13 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Root is the app of the device a test runs as: the phone's on a phone or a tablet, which a test chooses with nsgotest.Idiom, and otherwise the desktop's, however narrow its window.
+// Root is the app of the device a test runs as: the phone's on a phone or a tablet, which a headless test chooses with nsgotest.Idiom, and otherwise the desktop's, however narrow its window.
 func Root(cx *core.Scope, opts state.BootOptions) core.Node {
-	if handheld(cx) {
+	return rootFor(cx, opts, cx.Env().Idiom())
+}
+
+func rootFor(cx *core.Scope, opts state.BootOptions, idiom core.Idiom) core.Node {
+	if handheld(idiom) {
 		return mobile.RootWithOptions(cx, opts)
 	}
 	return shell.RootWithOptions(cx, opts)
@@ -28,14 +32,13 @@ func Root(cx *core.Scope, opts state.BootOptions) core.Node {
 
 // RootOf is Root over app, for a test that needs its state.
 func RootOf(cx *core.Scope, app *state.AppState) core.Node {
-	if handheld(cx) {
+	if handheld(cx.Env().Idiom()) {
 		return mobile.Root{App: app}
 	}
 	return shell.Root{App: app}
 }
 
-func handheld(cx *core.Scope) bool {
-	idiom := cx.Env().Idiom()
+func handheld(idiom core.Idiom) bool {
 	return idiom == core.IdiomPhone || idiom == core.IdiomTablet
 }
 

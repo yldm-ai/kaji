@@ -290,13 +290,11 @@ type AppState struct {
 	TaskDrawer *core.Signal[string]
 	// FocusedChatPane is the chat whose composer last held the keyboard: ChatPaneMain or ChatPaneSplit.
 	FocusedChatPane *core.Signal[string]
-	// ComposerHeight is how much of a phone's screen the composer on it takes from the bottom, zero while none shows.
-	ComposerHeight *core.Signal[core.Points]
 	// SplitDraft and SplitAttachments are the split composer's draft, stored per session as the main composer's (see ChatUXState).
 	SplitDraft       *core.Signal[string]
 	SplitAttachments *core.Signal[[]protocol.SessionAttachment]
-	// CompactLayout is on in the phone's app, which has its own navigation (mobile_shell.go) and no split pane. That app sets it as it starts; the desktop never does, however narrow its window.
-	CompactLayout *core.Signal[bool]
+	// SinglePane disables split views, persistent side panels and desktop navigation history.
+	SinglePane *core.Signal[bool]
 	// recentSessions are the sessions shown in the main view, most recent first, for the split toggle.
 	recentSessions     []string
 	lastSelected       string
@@ -738,10 +736,9 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		OpenToolPanes:        core.NewSignalFunc(cx, []PaneKind(nil), nil),
 		TaskDrawer:           core.NewSignal(cx, ""),
 		FocusedChatPane:      core.NewSignal(cx, ChatPaneMain),
-		ComposerHeight:       core.NewSignal(cx, core.Points(0)),
 		SplitDraft:           core.NewSignal(cx, ""),
 		SplitAttachments:     core.NewSignalFunc(cx, []protocol.SessionAttachment(nil), nil),
-		CompactLayout:        core.NewSignal(cx, false),
+		SinglePane:           core.NewSignal(cx, false),
 		ComposerDraft:        core.NewSignal(cx, ""),
 		ComposerProvider:     core.NewSignal(cx, "demo"),
 		ComposerModel:        core.NewSignal(cx, ""),
@@ -1378,11 +1375,11 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				}
 				if filepath.Clean(ws.Cwd) == filepath.Clean(cwd) {
 					// A chosen repository that stopped being one is not shown as a folder without git: the refresh finds out and goes back to the list.
-					if s.ActiveRepository() == "" || isRepositoryRoot(status) {
+					if s.ActiveRepository() == "" || isChosenRepository(s.ActiveRepository(), status) {
 						s.setCheckoutStatus(status)
 					}
 					s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
-				} else if filepath.Clean(folder.Cwd) == filepath.Clean(cwd) {
+				} else if filepath.Clean(folder.Cwd) == filepath.Clean(cwd) || slices.Contains(folder.ExtraDirs, cwd) {
 					// The files, the scripts and the list of repositories are the folder's.
 					s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 				}
@@ -1903,9 +1900,10 @@ func (s *AppState) SelectWorkspace(wsID string) {
 	var foundSession string
 
 	s.Scope.Batch(func() {
-		if s.Shell != nil && s.CompactLayout.GetUntracked() {
-			// A phone opens the conversation, whatever lay over it or was open beside it.
-			s.Shell.leaveOverlays()
+		if s.Shell != nil && s.SinglePane.GetUntracked() {
+			if pages := s.Shell.Pages; pages != nil {
+				pages.LeaveOverlays()
+			}
 			s.ActivePane.Set(PaneChat)
 		}
 		s.SelectedWorkspaceID.Set(wsID)
@@ -2086,8 +2084,9 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 	if cl == nil || cwd == "" {
 		return
 	}
-	gitCwd, repository := cwd, ""
+	gitCwd, repository, further := cwd, "", false
 	if ws := s.SelectedWorkspace(); ws != nil && ws.ID == wsID {
+		further = len(ws.ExtraDirs) > 0
 		if repository = s.ActiveRepository(); repository != "" {
 			cwd, baseBranch = ws.Cwd, ""
 			gitCwd = s.GitWorkspace().Cwd
@@ -2139,9 +2138,9 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 		var listed, gone bool
 		var err error
 		if repository == "" {
-			st, repositories, listed, err = readCheckout(ctx, cl, cwd, baseBranch, repositoriesKnown)
+			st, repositories, listed, err = readCheckout(ctx, cl, cwd, baseBranch, further, repositoriesKnown)
 		} else {
-			st, repositories, listed, gone, err = readRepository(ctx, cl, cwd, repository, repositoriesKnown)
+			st, repositories, listed, gone, err = readRepository(ctx, cl, cwd, repository, further, repositoriesKnown)
 		}
 		return func() {
 			if err != nil {
@@ -2163,7 +2162,7 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 			switch {
 			case listed:
 				s.showRepositories(repositories)
-			case repository == "" && st.IsGitRepo && repositoriesKnown:
+			case repository == "" && st.IsGitRepo && !further && repositoriesKnown:
 				s.FolderRepositories.Set(protocol.FolderRepositories{})
 			case repositoriesKnown:
 				s.refreshRepositories()
@@ -3763,8 +3762,10 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 	}
 	s.voiceTurnEnded(ev)
 	s.Call.follow(ev)
-	if h := s.turnHaptic(ev); h != 0 {
-		s.Scope.PlayHaptic(h)
+	if s.Shell != nil && s.Shell.Pages != nil {
+		if h := s.Shell.Pages.TurnHaptic(ev); h != 0 {
+			s.Scope.PlayHaptic(h)
+		}
 	}
 	if ev.Type == protocol.StreamTurnCompleted {
 		if ws := s.SelectedWorkspace(); ws != nil {

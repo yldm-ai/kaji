@@ -85,7 +85,7 @@ func (s *AppState) ShowTerminals() { s.deskWanted.Set(s.SelectedWorkspaceID.GetU
 func (s *AppState) watchTerminalDesk(cx *core.Scope) {
 	key := core.NewMemo(cx, func() deskKey {
 		ws := s.SelectedWorkspaceID.Get()
-		if ws == "" || s.CompactLayout.Get() || s.deskWanted.Get() != ws {
+		if ws == "" || s.SinglePane.Get() || s.deskWanted.Get() != ws {
 			return deskKey{}
 		}
 		dock, _ := ShortcutActionByID("terminal.dock")

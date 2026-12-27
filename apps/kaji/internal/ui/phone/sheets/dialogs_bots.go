@@ -11,22 +11,13 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// NewBotForm is what the new bot dialog and its phone sheet share.
-type NewBotForm struct {
-	Name, Handle, Purpose, Provider, Permission, Category, ImportDir, ImportReply *core.Signal[string]
-
-	Templates              func() []protocol.BotTemplate
-	Providers, Permissions func() []ui.Option[string]
-	Use                    func(protocol.BotTemplate)
-	Create, Scan, Apply    func()
-}
-
 // NewBotSheet is newBotDialog on a phone. A template is taken by its row, as there is nothing more to say about it.
-func NewBotSheet(cx *core.Scope, app *state.AppState, f NewBotForm) core.Node {
+func NewBotSheet(cx *core.Scope, app *state.AppState, f formdata.NewBotForm) core.Node {
 	bots := app.Bots
 	offline := func() bool { return !phone.Online(app) }
 	tabs := func() []ui.Option[string] {
@@ -82,7 +73,7 @@ func NewBotSheet(cx *core.Scope, app *state.AppState, f NewBotForm) core.Node {
 }
 
 // botTemplates lists the templates of the chosen kind.
-func botTemplates(cx *core.Scope, app *state.AppState, f NewBotForm) core.Node {
+func botTemplates(cx *core.Scope, app *state.AppState, f formdata.NewBotForm) core.Node {
 	kinds := func() []phone.Chip {
 		return []phone.Chip{
 			{ID: "all", Text: locales.BotsTemplateCatAll(cx)}, {ID: "coding", Text: locales.BotsTemplateCatCoding(cx)}, {ID: "releases", Text: locales.BotsTemplateCatReleases(cx)},
@@ -132,18 +123,8 @@ func botImportPlan(cx *core.Scope, app *state.AppState, apply func()) core.Node 
 	}
 }
 
-// NewBotGroupForm is what the new bot group dialog and its phone sheet share.
-type NewBotGroupForm struct {
-	Name, Purpose, Routing, Lead *core.Signal[string]
-	Members                      func() []string
-	Toggle                       func(botID string)
-	Routings, LeadOptions        func() []ui.Option[string]
-	Leads                        func() bool
-	Create                       func()
-}
-
 // NewBotGroupSheet is newBotGroupDialog on a phone.
-func NewBotGroupSheet(cx *core.Scope, app *state.AppState, f NewBotGroupForm) core.Node {
+func NewBotGroupSheet(cx *core.Scope, app *state.AppState, f formdata.NewBotGroupForm) core.Node {
 	bots, colors := app.Bots, phone.ColorsOf(cx)
 	return phone.Sheet{TestID: "new-bot-group-dialog", Open: bots.NewBotGroupOpen.Get, OnClose: func() { bots.NewBotGroupOpen.Set(false) }, Title: func() string { return locales.BotsNewGroup(cx) }, Children: []core.Node{
 		sheetPart(
@@ -161,7 +142,7 @@ func NewBotGroupSheet(cx *core.Scope, app *state.AppState, f NewBotGroupForm) co
 		}},
 		core.Each(bots.Bots.Get, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, b func() protocol.Bot, _ func() int) core.Node {
 			bot := core.Untracked(cx, b)
-			face := phone.FaceAvatar{Size: phone.AvatarQueue, Face: func() string { return phone.BotFace(app, b()) }}
+			face := phone.FaceAvatar{Size: phone.AvatarQueue, Face: func() string { return portraits.BotFace(app, b()) }}
 			return core.Group{
 				checkRow(cx, "bot-group-member-"+bot.Handle, face, func() string { return b().Name }, func() string { return b().Purpose }, phone.TypeMeta, func() bool { return slices.Contains(f.Members(), bot.ID) }, func(bool) { f.Toggle(bot.ID) }),
 				phone.Hairline(cx, phone.LabelEdge),
