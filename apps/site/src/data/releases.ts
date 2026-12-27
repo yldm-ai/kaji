@@ -5,14 +5,18 @@ export const GITHUB_URL = `https://github.com/${GITHUB_REPO}`;
 export const RELEASES_URL = `${GITHUB_URL}/releases`;
 export const LATEST_RELEASE_URL = `${RELEASES_URL}/latest`;
 const LATEST_FILES = `${LATEST_RELEASE_URL}/download`;
+/** Kaji Studio has a release of its own that keeps its address and gathers its files. */
+export const STUDIO_RELEASE_URL = `${RELEASES_URL}/tag/studio-feed`;
 
 export type Platform = "macos" | "linux";
-export type PackageFormat = "dmg" | "x64" | "arm64";
+export type Product = "kaji" | "studio";
+export type PackageFormat = "dmg" | "debX64" | "debArm64" | "appImageX64" | "appImageArm64";
 
 export const INSTALL_COMMANDS = {
-  macos: `curl -fsSL ${LATEST_FILES}/install.sh | sh`,
-  // Kaji has no desktop app on Linux, only the background service.
-  linux: `curl -fL --create-dirs -o ~/.local/bin/kaji-cli ${LATEST_FILES}/kaji-cli-linux-$(uname -m | sed "s/x86_64/amd64/;s/aarch64/arm64/") && chmod +x ~/.local/bin/kaji-cli && ~/.local/bin/kaji-cli daemon service install`,
+  // The desktop app, on macOS and on Linux.
+  app: `curl -fsSL ${LATEST_FILES}/install.sh | sh`,
+  // The background service alone, for a computer without a desktop.
+  service: `curl -fL --create-dirs -o ~/.local/bin/kaji-cli ${LATEST_FILES}/kaji-cli-linux-$(uname -m | sed "s/x86_64/amd64/;s/aarch64/arm64/") && chmod +x ~/.local/bin/kaji-cli && ~/.local/bin/kaji-cli daemon service install`,
 } as const;
 
 /** The command line tool has the same file name in every release, so GitHub's "latest" address works without the API. */
@@ -23,12 +27,19 @@ export const CLI_FILES: { platform: Platform; name: string; url: string }[] = [
   { platform: "linux", name: "Linux (ARM64)", url: `${LATEST_FILES}/kaji-cli-linux-arm64` },
 ];
 
-export const PACKAGES: Record<Platform, { format: PackageFormat; file: RegExp }[]> = {
-  macos: [{ format: "dmg", file: /-macos-arm64\.dmg$/ }],
+export const PACKAGES: Record<Platform, { format: PackageFormat; ending: string }[]> = {
+  macos: [{ format: "dmg", ending: "-macos-arm64.dmg" }],
   linux: [
-    { format: "x64", file: /^kaji-cli-linux-amd64$/ },
-    { format: "arm64", file: /^kaji-cli-linux-arm64$/ },
+    { format: "debX64", ending: "-linux-x64.deb" },
+    { format: "debArm64", ending: "-linux-arm64.deb" },
+    { format: "appImageX64", ending: "-linux-x64.AppImage" },
+    { format: "appImageArm64", ending: "-linux-arm64.AppImage" },
   ],
+};
+
+const INSTALLER_NAMES: Record<Product, RegExp> = {
+  kaji: /^kaji-(\d+(?:\.\d+)+)-/,
+  studio: /^kaji-studio-(\d+(?:\.\d+)+)-/,
 };
 
 export interface ReleaseFile {
@@ -75,18 +86,25 @@ export const ReleaseSchema = {
   },
 };
 
+/** The newest file of a product in a release, which may hold those of several versions. */
 export function findFile(
   release: Release | undefined,
   platform: Platform,
   format?: PackageFormat,
+  product: Product = "kaji",
 ): ReleaseFile | undefined {
   const wanted = PACKAGES[platform].find((item) => !format || item.format === format);
-  return release?.assets.find((asset) => wanted?.file.test(asset.name));
+  if (!wanted) return undefined;
+  return release?.assets
+    .filter((asset) => asset.name.endsWith(wanted.ending) && installerVersion(asset, product))
+    .sort((a, b) =>
+      installerVersion(b, product)!.localeCompare(installerVersion(a, product)!, "en", { numeric: true }),
+    )[0];
 }
 
 /** The version in the name of an installer. A release that builds only the commands carries the installers of an earlier one. */
-export function installerVersion(file: ReleaseFile): string | undefined {
-  return /^kaji-(\d+(?:\.\d+)+)-/.exec(file.name)?.[1];
+export function installerVersion(file: ReleaseFile, product: Product = "kaji"): string | undefined {
+  return INSTALLER_NAMES[product].exec(file.name)?.[1];
 }
 
 /** The desktop platform of a browser, or undefined on systems Kaji has no release for, such as phones, tablets and Windows. */
@@ -107,65 +125,67 @@ interface ReleaseState {
 
 const EMPTY_RELEASE_STATE: ReleaseState = { data: undefined, isError: false };
 
-let releaseState: ReleaseState = EMPTY_RELEASE_STATE;
-let releaseFetchedAt = 0;
-let releaseInFlight: Promise<void> | undefined;
-const releaseListeners = new Set<() => void>();
+class ReleaseStore {
+  private state = EMPTY_RELEASE_STATE;
+  private fetchedAt = 0;
+  private inFlight: Promise<void> | undefined;
+  private readonly listeners = new Set<() => void>();
 
-function notifyReleaseListeners() {
-  for (const listener of releaseListeners) listener();
-}
+  constructor(private readonly path: string) {}
 
-function subscribeRelease(listener: () => void) {
-  releaseListeners.add(listener);
-  return () => {
-    releaseListeners.delete(listener);
+  readonly subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
   };
-}
 
-function getReleaseSnapshot(): ReleaseState {
-  return releaseState;
-}
+  readonly snapshot = () => this.state;
 
-function getServerReleaseSnapshot(): ReleaseState {
-  return EMPTY_RELEASE_STATE;
-}
+  private async fetchOnce(): Promise<Release> {
+    const response = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/${this.path}`, {
+      headers: { Accept: "application/vnd.github+json" },
+    });
+    if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
+    return ReleaseSchema.parse(await response.json());
+  }
 
-async function fetchLatestReleaseOnce(): Promise<Release> {
-  const response = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
-    headers: { Accept: "application/vnd.github+json" },
-  });
-  if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
-  return ReleaseSchema.parse(await response.json());
-}
+  ensure() {
+    if (this.inFlight) return;
+    if (this.state.data && Date.now() - this.fetchedAt < RELEASE_STALE_MS) return;
 
-function ensureLatestRelease() {
-  if (releaseInFlight) return;
-  if (releaseState.data && Date.now() - releaseFetchedAt < RELEASE_STALE_MS) return;
-
-  releaseInFlight = (async () => {
-    try {
-      let data: Release;
+    this.inFlight = (async () => {
       try {
-        data = await fetchLatestReleaseOnce();
+        let data: Release;
+        try {
+          data = await this.fetchOnce();
+        } catch {
+          data = await this.fetchOnce();
+        }
+        this.fetchedAt = Date.now();
+        this.state = { data, isError: false };
       } catch {
-        data = await fetchLatestReleaseOnce();
+        this.state = { data: this.state.data, isError: true };
+      } finally {
+        this.inFlight = undefined;
+        for (const listener of this.listeners) listener();
       }
-      releaseFetchedAt = Date.now();
-      releaseState = { data, isError: false };
-    } catch {
-      releaseState = { data: releaseState.data, isError: true };
-    } finally {
-      releaseInFlight = undefined;
-      notifyReleaseListeners();
-    }
-  })();
+    })();
+  }
 }
 
-export function useLatestRelease(enabled = true): ReleaseState {
-  const state = useSyncExternalStore(subscribeRelease, getReleaseSnapshot, getServerReleaseSnapshot);
+const STORES: Record<Product, ReleaseStore> = {
+  kaji: new ReleaseStore("latest"),
+  studio: new ReleaseStore("tags/studio-feed"),
+};
+
+const serverSnapshot = () => EMPTY_RELEASE_STATE;
+
+export function useLatestRelease(enabled = true, product: Product = "kaji"): ReleaseState {
+  const store = STORES[product];
+  const state = useSyncExternalStore(store.subscribe, store.snapshot, serverSnapshot);
   useEffect(() => {
-    if (enabled) ensureLatestRelease();
-  }, [enabled]);
+    if (enabled) store.ensure();
+  }, [enabled, store]);
   return state;
 }
