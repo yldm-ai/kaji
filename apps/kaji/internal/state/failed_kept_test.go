@@ -13,7 +13,7 @@ import (
 // A /steer the daemon refuses comes back to the composer it was typed in, and without a session it stays a message.
 func TestRefusedSteerCommandComesBack(t *testing.T) {
 	s, d, q := newPromptTestState(t)
-	s.Commands = core.NewSignalFunc(s.Scope, []protocol.CommandSuggestion(nil), nil)
+	s.Commands = core.NewSignalFunc(s.Scope, []protocol.SlashCommand(nil), nil)
 	s.Prompts = newPromptsState(s.Scope, s)
 	s.ComposerDraft.Set("/steer use the other key")
 	s.SendPrompt("/steer use the other key")
