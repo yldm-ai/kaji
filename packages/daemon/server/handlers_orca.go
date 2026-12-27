@@ -550,25 +550,35 @@ func (d *Daemon) handleArenaAdopt(ctx context.Context, req protocol.ArenaAdoptRe
 		resp.Message = fmt.Sprintf("Adopted %s as winner", winner.Title)
 	}
 
-	_, statusErr := d.changeWorkspace(winner.ID, func(ws *protocol.Workspace) { ws.BoardStatus = protocol.BoardDone })
+	// The merge stands whatever happens from here on, so every step that fails is told with it.
+	var problems []string
+	if _, err := d.changeWorkspace(winner.ID, func(ws *protocol.Workspace) { ws.BoardStatus = protocol.BoardDone }); err != nil {
+		problems = append(problems, fmt.Sprintf("it could not be marked as done: %v", err))
+	}
 	if err := d.recordArena(winner); err != nil {
 		d.logger().Warn("arena result not recorded", "arena", winner.ArenaGroupID, "err", err)
 	}
 
 	// Optionally archive competing workspaces in the same Arena group.
 	if req.ArchiveLosers && winner.ArenaGroupID != "" {
-		all, _ := d.store.ListWorkspaces(false)
+		all, err := d.store.ListWorkspaces(false)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("the other workspaces could not be archived: %v", err))
+		}
 		for _, other := range all {
 			if other.ID != winner.ID && other.ArenaGroupID == winner.ArenaGroupID && !other.Archived {
-				if saved, err := d.archiveWorkspace(other, false, false); err == nil {
-					resp.ArchivedIDs = append(resp.ArchivedIDs, saved.ID)
+				saved, err := d.archiveWorkspace(other, false, false)
+				if err != nil {
+					problems = append(problems, fmt.Sprintf("%q could not be archived: %v", other.Title, err))
+					continue
 				}
+				resp.ArchivedIDs = append(resp.ArchivedIDs, saved.ID)
 			}
 		}
 	}
 
-	if statusErr != nil {
-		return resp, fmt.Errorf("%s, but it could not be marked as done: %w", resp.Message, statusErr)
+	if len(problems) > 0 {
+		return resp, fmt.Errorf("%s, but %s", resp.Message, strings.Join(problems, "; "))
 	}
 	return resp, nil
 }

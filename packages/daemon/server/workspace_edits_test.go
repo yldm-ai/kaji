@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -216,5 +217,71 @@ func TestSavingAProjectFromAnOldCopyKeepsWhatTheDaemonRecorded(t *testing.T) {
 	}
 	if _, err := cl.UpdateProject(ctx, edited); err == nil {
 		t.Fatal("saving a removed project brought it back")
+	}
+}
+
+// alterStore runs a statement on the database of a running daemon, past the store.
+func alterStore(t *testing.T, d *Daemon, statement string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(d.cfgMgr.HomeDir(), "kaji.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(statement); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// breakWorkspaceList makes every read of the list of workspaces fail, while single workspaces can still be read and saved.
+func breakWorkspaceList(t *testing.T, d *Daemon, ws protocol.Workspace) {
+	t.Helper()
+	alterStore(t, d, `INSERT INTO workspaces(id, cwd, data, updated_at) VALUES (NULL, '', '{}', 0)`)
+	// A saved change drops the list the store keeps in memory.
+	editTitle(t, d, ws.ID)
+	if _, _, err := d.store.ScanWorkspaces(false); err == nil {
+		t.Fatal("the workspaces can still be read")
+	}
+}
+
+func TestAdoptingAnArenaWinnerNamesTheLanesLeftOpen(t *testing.T) {
+	_, d, winner := editsFixture(t)
+	proj, _, err := d.store.GetProject(winner.ProjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lanes := []protocol.Workspace{winner}
+	for _, name := range []string{"stuck", "free"} {
+		created, err := d.createWorkspace(t.Context(), protocol.CreateWorkspaceRequest{Cwd: proj.Path, CreateWorktree: true, BranchName: "feat/" + name, Title: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lanes = append(lanes, created.Workspace)
+	}
+	for _, lane := range lanes {
+		if _, ok, err := d.store.UpdateWorkspace(lane.ID, func(ws *protocol.Workspace) bool {
+			ws.ArenaGroupID = "arena"
+			return true
+		}); err != nil || !ok {
+			t.Fatalf("join the arena: %v, %v", ok, err)
+		}
+	}
+	writeFile(t, winner.Cwd, "app.txt", "two\n")
+	gitCmd(t, winner.Cwd, "commit", "-am", "two")
+	stuck, free := lanes[1], lanes[2]
+	alterStore(t, d, `CREATE TRIGGER keep_open BEFORE UPDATE ON workspaces WHEN NEW.id = '`+stuck.ID+`' AND NEW.archived = 1 BEGIN SELECT RAISE(ABORT, 'write failed'); END`)
+
+	req := protocol.ArenaAdoptRequest{WinnerWorkspaceID: winner.ID, ArchiveLosers: true}
+	resp, err := d.handleArenaAdopt(t.Context(), req)
+	if !slices.Equal(resp.ArchivedIDs, []string{free.ID}) {
+		t.Fatalf("archived %v, want only %s", resp.ArchivedIDs, free.ID)
+	}
+	if err == nil || !strings.HasPrefix(err.Error(), "Merged feat/cart into repo, but ") || !strings.Contains(err.Error(), `"stuck" could not be archived`) || !strings.Contains(err.Error(), "write failed") {
+		t.Fatalf("adopt with a lane that stays open: %v", err)
+	}
+
+	breakWorkspaceList(t, d, winner)
+	if _, err := d.handleArenaAdopt(t.Context(), req); err == nil || !strings.Contains(err.Error(), "the other workspaces could not be archived") {
+		t.Fatalf("adopt without the list of workspaces: %v", err)
 	}
 }
