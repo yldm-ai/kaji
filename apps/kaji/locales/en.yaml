@@ -6162,6 +6162,12 @@ shellCopyResume:
   message: "Copy resume command"
 shellCustomize:
   message: "Customize"
+shellTextLarger:
+  message: "Larger text"
+shellTextSmaller:
+  message: "Smaller text"
+shellTextDefault:
+  message: "Default text size"
 shellCycleTheme:
   message: "Cycle theme"
 shellDiscard:

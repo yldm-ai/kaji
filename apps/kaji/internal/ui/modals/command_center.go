@@ -387,6 +387,12 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			sh.ToggleFocusMode()
 		case id == "action:cycle-theme":
 			sh.CycleTheme()
+		case id == "action:text-larger":
+			app.StepTextSize(1)
+		case id == "action:text-smaller":
+			app.StepTextSize(-1)
+		case id == "action:text-default":
+			app.ResetTextSize()
 		case id == "action:whats-new":
 			sh.ChangelogOpen.Set(true)
 		case id == "action:onboarding":
@@ -1101,6 +1107,9 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 		base.CommandItem{ID: "action:toggle-explorer", Label: locales.ExplorerToggle(cx), Group: actions, Icon: lucide.PanelRight()},
 		base.CommandItem{ID: "action:focus-mode", Label: locales.ShellFocusMode(cx), Group: actions, Icon: lucide.Maximize(), Checked: sh.FocusMode.Get()},
 		base.CommandItem{ID: "action:cycle-theme", Label: locales.ShellCycleTheme(cx), Group: actions, Icon: lucide.Palette()},
+		base.CommandItem{ID: "action:text-larger", Label: locales.ShellTextLarger(cx), Keywords: []string{"zoom in", "font size"}, Group: actions, Icon: lucide.AArrowUp()},
+		base.CommandItem{ID: "action:text-smaller", Label: locales.ShellTextSmaller(cx), Keywords: []string{"zoom out", "font size"}, Group: actions, Icon: lucide.AArrowDown()},
+		base.CommandItem{ID: "action:text-default", Label: locales.ShellTextDefault(cx), Keywords: []string{"zoom", "font size", "reset"}, Group: actions, Icon: lucide.ALargeSmall()},
 		base.CommandItem{ID: "action:whats-new", Label: locales.ShellWhatsNew(cx), Keywords: kwWhatsNew, Group: actions, Icon: lucide.Gift()},
 		base.CommandItem{ID: "action:onboarding", Label: locales.ShellOnboardWelcome(cx, core.App().Name), Keywords: kwOnboarding, Group: actions, Icon: lucide.Compass()},
 	)
@@ -1995,6 +2004,9 @@ var commandShortcuts = map[string]string{
 	"action:toggle-explorer": "sidebar.toggle.right",
 	"action:focus-mode":      "view.toggle.focus",
 	"action:cycle-theme":     "theme.cycle",
+	"action:text-larger":     state.ActionTextLarger,
+	"action:text-smaller":    state.ActionTextSmaller,
+	"action:text-default":    state.ActionTextDefault,
 	"action:session-split":   "session.split.toggle",
 	"action:split-pane":      "split.review",
 	"nav:settings":           "settings.open",
