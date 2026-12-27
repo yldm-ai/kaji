@@ -357,6 +357,13 @@ func NarrowWindow(t *testing.T) {
 	if config.Size.Width <= 0 || mic.Size.Width <= 0 || config.Origin.X+config.Size.Width > mic.Origin.X+1 {
 		t.Fatalf("composer controls at minimum width: config %+v, microphone %+v", config, mic)
 	}
+	if app.Exists("id:composer-mode-label") {
+		t.Fatal("permission badge crowds the model button in a narrow split")
+	}
+	app.Press("id:composer-config")
+	fixture.WaitState(t, app, 3*time.Second, st.Chat.ConfigOpen.GetUntracked)
+	app.Key("escape")
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return !st.Chat.ConfigOpen.GetUntracked() })
 	app.Type("id:session-composer", "Describe main.go")
 	app.Key("enter")
 	app.WaitFor("text:Received prompt: Describe main.go", 15*time.Second)

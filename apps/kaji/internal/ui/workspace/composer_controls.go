@@ -132,18 +132,26 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 		return strings.Join(parts, " · ")
 	}
 
+	// Measure the available slot, independent of the contents that collapse inside it.
+	var space *core.Signal[core.Points]
 	if face == nil {
 		var mode core.Node = core.Group{}
 		if app.Workbench() {
-			mode = core.Show{When: func() bool { return len(modes()) > 0 }, Then: func(cx *core.Scope) core.Node {
-				return core.Text{TestID: "composer-mode-label", ContentFunc: modeLabel, MaxLines: 1, Style: core.Style{FontSize: 11.5, FontWeight: ui.Medium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Padding: core.Symmetric(3, 7), CornerRadius: 6}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted(), Background: colors.Background()} }}
+			space = core.NewSignal(cx, core.Points(0))
+			mode = core.Show{When: func() bool { return space.Get() >= 240 && len(modes()) > 0 }, Then: func(cx *core.Scope) core.Node {
+				return core.Text{TestID: "composer-mode-label", ContentFunc: modeLabel, MaxLines: 1, Style: core.Style{FontSize: 11.5, FontWeight: ui.Medium, FlexShrink: core.NoShrink, MaxWidth: core.Pt(120), Padding: core.Symmetric(3, 7), CornerRadius: 6}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted(), Background: colors.Background()} }}
 			}}
 		}
 		face = &motion.MenuFace{
 			TestID: "composer-config-face",
 			Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(4, 8), CornerRadius: 6, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100), Overflow: core.Hidden},
 			StyleFunc: func() core.Style {
-				return core.Style{Hover: &core.Style{Background: colors.Hover()}}
+				s := core.Style{Hover: &core.Style{Background: colors.Hover()}}
+				if space != nil && space.Get() < 110 {
+					s.Padding = core.Symmetric(5, 3)
+					s.Gap = 3
+				}
+				return s
 			},
 			Children: []core.Node{
 				// SVGFunc keeps the chip's brand mark in step with the selected provider.
@@ -157,15 +165,17 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 					Style:     core.Style{Width: core.Pt(13), Height: core.Pt(13), FlexShrink: core.NoShrink},
 					StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 				},
-				core.Text{
-					ContentFunc: func() string { return summary(app.Workbench()) },
-					MaxLines:    1,
-					Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-					StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
-				},
+				core.Show{When: func() bool { return space == nil || space.Get() >= 110 }, Then: func(cx *core.Scope) core.Node {
+					return core.Text{
+						ContentFunc: func() string { return summary(app.Workbench()) },
+						MaxLines:    1,
+						Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+						StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+					}
+				}},
 				mode,
 				// What subagents run shows only when it differs from this session.
-				core.Show{When: func() bool { return subagentModelLabel(app) != "" }, Then: func(cx *core.Scope) core.Node {
+				core.Show{When: func() bool { return (space == nil || space.Get() >= 240) && subagentModelLabel(app) != "" }, Then: func(cx *core.Scope) core.Node {
 					return core.Text{
 						TestID:      "composer-subagents-chosen",
 						ContentFunc: func() string { return locales.ComposerSubagents(cx, subagentModelLabel(app)) },
@@ -178,7 +188,7 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 			},
 		}
 	}
-	return motion.Menu{
+	menu := motion.Menu{
 		TestID: "composer-config",
 		LabelFunc: func() string {
 			if app.Workbench() {
@@ -385,6 +395,14 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 				}
 			}),
 		},
+	}
+	if space == nil {
+		return menu
+	}
+	return core.View{
+		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)},
+		OnLayout: func(b core.Bounds) { space.Set(b.Size.Width) },
+		Children: []core.Node{menu},
 	}
 }
 

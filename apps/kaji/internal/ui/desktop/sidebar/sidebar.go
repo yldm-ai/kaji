@@ -279,10 +279,10 @@ func workbenchHeader(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 	label := theme.Textf(func() string { return locales.NewWorkspace(cx) }, 13, ui.Medium, colors.Text)
 	label.MaxLines, label.Style.FlexShrink, label.Style.MinWidth = 1, core.Shrink(1), core.Pt(0)
 	return core.View{TestID: "sidebar-header",
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Edges{Top: 12, Right: 10, Bottom: 8, Left: 12}, FlexShrink: core.NoShrink},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Edges{Top: 12, Right: 8, Bottom: 8, Left: 8}, FlexShrink: core.NoShrink},
 		Children: []core.Node{
 			motion.Button{TestID: "sidebar-new", LabelFunc: func() string { return locales.NewWorkspace(cx) }, Tooltip: core.Text{ContentFunc: shortcuts.Tooltip(cx, app, "workspace.new")}, OnPress: func(core.PressEvent) { app.Home.Show(true) },
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(34), Padding: core.Symmetric(0, 10), FlexGrow: 1, MinWidth: core.Pt(0), CornerRadius: 8, BorderWidth: 1},
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(34), Padding: core.Symmetric(0, 6), FlexGrow: 1, MinWidth: core.Pt(0), CornerRadius: 8, BorderWidth: 1},
 				StyleFunc: func() core.Style {
 					return core.Style{Background: colors.Background(), BorderColor: colors.Line(), Hover: &core.Style{Background: colors.Hover()}}
 				},
