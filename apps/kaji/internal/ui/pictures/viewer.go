@@ -108,21 +108,19 @@ func (v *viewer) header(cx *core.Scope) []core.Node {
 	closing := v.tool(cx, "picture-close", lucide.X, locales.ActionClose, func() bool { return true }, func(func()) { v.close() })
 	copying := v.tool(cx, "picture-copy", lucide.Copy, locales.ActionCopy, ready, func(done func()) { v.copy(cx, done) })
 	saving := v.tool(cx, "picture-save", lucide.Download, locales.ActionSave, ready, func(done func()) { v.save(cx, done) })
-	if v.touch {
-		sharing := v.tool(cx, "picture-share", lucide.Share2, locales.PictureShare, ready, func(func()) { v.share(cx) })
-		return []core.Node{closing, words, copying, file(saving), file(sharing)}
-	}
 	marking := core.Show{
-		When: func() bool {
-			return v.current().Attachment != nil && !v.app.SinglePane.Get() && cx.Env().CanRenderDrawings()
-		},
+		When: func() bool { return v.current().Attachment != nil && cx.Env().CanRenderDrawings() },
 		Then: func(cx *core.Scope) core.Node {
-			return motion.IconButton{TestID: "lightbox-markup", Icon: lucide.Pencil, LabelFunc: func() string { return locales.MarkupTitle(cx) }, OnPress: func() {
+			return v.tool(cx, "lightbox-markup", lucide.Pencil, locales.MarkupTitle, func() bool { return true }, func(func()) {
 				att := *core.Untracked(cx, v.current).Attachment
 				v.close()
 				v.app.MarkUpComposerPicture(att)
-			}}
+			})
 		},
+	}
+	if v.touch {
+		sharing := v.tool(cx, "picture-share", lucide.Share2, locales.PictureShare, ready, func(func()) { v.share(cx) })
+		return []core.Node{closing, words, marking, copying, file(saving), file(sharing)}
 	}
 	return []core.Node{words, marking, copying, file(saving), closing}
 }
