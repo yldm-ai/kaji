@@ -1256,6 +1256,10 @@ usageHistoryProjects:
   message: "项目"
 usageHistoryDays:
   message: "{count} 天"
+usageHistoryYear:
+  message: "1 年"
+usageHistoryAll:
+  message: "全部时间"
 usageHistoryEmpty:
   message: "这段时间没有结束的轮次。"
 usageHistoryNoProject:
