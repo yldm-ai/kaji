@@ -353,6 +353,33 @@ func scanWorkflowRuns(rows *sql.Rows) ([]protocol.WorkflowRun, error) {
 func (s *Store) SaveConnectedHost(h protocol.ConnectedHost) (protocol.ConnectedHost, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.saveConnectedHost(h)
+}
+
+// UpdateConnectedHost conditionally updates the latest saved host and reports whether it did, so two changes made at the same time both last. A host that is gone stays gone, and the returned one is then empty. The callback runs under the store lock and must not call the store.
+func (s *Store) UpdateConnectedHost(id string, change func(*protocol.ConnectedHost) bool) (protocol.ConnectedHost, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var raw []byte
+	err := s.db.QueryRow(`SELECT data FROM connected_hosts WHERE id = ?`, id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return protocol.ConnectedHost{}, false, nil
+	}
+	if err != nil {
+		return protocol.ConnectedHost{}, false, err
+	}
+	var h protocol.ConnectedHost
+	if err := json.Unmarshal(raw, &h); err != nil {
+		return protocol.ConnectedHost{}, false, err
+	}
+	if !change(&h) {
+		return h, false, nil
+	}
+	saved, err := s.saveConnectedHost(h)
+	return saved, err == nil, err
+}
+
+func (s *Store) saveConnectedHost(h protocol.ConnectedHost) (protocol.ConnectedHost, error) {
 	now := time.Now().UTC()
 	if h.CreatedAt.IsZero() {
 		h.CreatedAt = now
