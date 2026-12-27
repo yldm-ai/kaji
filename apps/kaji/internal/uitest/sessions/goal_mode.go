@@ -155,8 +155,8 @@ func GoalModeChip(t *testing.T) {
 	app.WaitUntil(3*time.Second, func() bool {
 		return app.Exists("id:goal-so-far") && strings.HasPrefix(app.Find("id:goal-so-far").Text, "Turn 1/1")
 	})
-	if got := app.Find("id:goal-start").Text; got != "Save and resume" {
-		t.Fatalf("the button says %q", got)
+	if !app.Exists("id:goal-start >> text:Save and resume") {
+		t.Fatal("the form does not say that the goal goes on")
 	}
 	app.Clear("id:goal-turns")
 	app.Type("id:goal-turns", "9")
