@@ -42,6 +42,10 @@ func (m *MockProvider) runDemoCanvas(ctx context.Context, req TurnRequest, sink 
 		}
 		return "", nil
 	}
+	// Kaji's message about a swarm that ended names the swarm and what its workers painted. It is no wish for another one.
+	if strings.Contains(req.Prompt, "sessions you gathered are done.") {
+		return "", nil
+	}
 	low := strings.ToLower(req.Prompt)
 	if !strings.Contains(low, "swarm") || !strings.Contains(low, "paint") {
 		return "", nil
