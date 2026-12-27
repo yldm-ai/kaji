@@ -127,8 +127,11 @@ func TestDemoAnswers(t *testing.T) {
 	}
 	until(t, "the reply of the new session", func() bool { return latest(made.Session.ID).Status == protocol.SessionStatusIdle })
 
-	if _, err := cl.ListSchedules(t.Context()); !protocol.IsUnsupportedRPCError(err) {
-		t.Fatalf("what the demo does not have is answered with %v", err)
+	if list, err := cl.ListSchedules(t.Context()); err != nil || len(list) != 0 {
+		t.Fatalf("what the demo does not have: %v, %v", list, err)
+	}
+	if err := cl.Push(t.Context(), "/demo/calendar"); err == nil || !strings.Contains(err.Error(), languages["en"].cannot) {
+		t.Fatalf("what the demo cannot do is answered with %v", err)
 	}
 }
 

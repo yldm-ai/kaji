@@ -370,10 +370,10 @@ func asks(kind string) bool {
 // readers are how the names of requests end that only read.
 var readers = []string{"list", "get", "status", "read", "search", "messages", "snapshot", "history", "templates", "operations", "staff", "reports", "standings", "runs", "running", "branches", "commits", "info", "logs", "activity", "files", "brief", "runtime", "recent", "suggestions", "checks", "accounts", "events"}
 
-// running is how many sessions work.
+// running is how many sessions work and wait for nobody.
 func (h *Host) running() (n int) {
 	for _, s := range h.sessions {
-		if s.ActiveTurnID != "" {
+		if s.ActiveTurnID != "" && len(s.PendingPermissions)+len(s.PendingQuestions) == 0 {
 			n++
 		}
 	}

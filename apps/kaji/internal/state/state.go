@@ -3494,6 +3494,9 @@ func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
 }
 
 func (s *AppState) tailnetDialer(host HostEntry) func(context.Context) (relay.Transport, error) {
+	if host.Transport != protocol.SessionTransportTailscale {
+		return nil
+	}
 	return client.TailnetDialer(s.Tailnet, host.URL, host.PubKey)
 }
 
