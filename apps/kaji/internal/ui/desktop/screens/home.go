@@ -33,8 +33,10 @@ func HomeScreen(cx *core.Scope, app *state.AppState, dispatchOpen bool) core.Nod
 		Children: []core.Node{
 			screens.ScreenHeader(cx, app, lucide.Compass, func() string { return locales.NavHome(cx) }, homePaneActions(cx, app)),
 			core.Show{
-				// A host with workspaces but no projects still triages them.
-				When: func() bool { return len(app.Projects.Get()) > 0 || len(app.Workspaces.Get()) > 0 },
+				// A host with workspaces but no projects still triages them, and one with only automations shows what became of them.
+				When: func() bool {
+					return len(app.Projects.Get()) > 0 || len(app.Workspaces.Get()) > 0 || len(app.AutomationAlerts()) > 0
+				},
 				Then: func(cx *core.Scope) core.Node { return homeBody(cx, app, dispatchOpen) },
 				Else: func(cx *core.Scope) core.Node { return homeEmpty(cx, app) },
 			},
@@ -330,6 +332,7 @@ func homeList(cx *core.Scope, app *state.AppState) core.Node {
 							core.Show{When: func() bool { return h.PendingWhileFrozen() > 0 }, Then: func(cx *core.Scope) core.Node {
 								return motion.Action{TestID: "home-show-new", Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string { return locales.HomeNewWhileFrozen(cx, h.PendingWhileFrozen()) }, OnPress: func() { h.Freeze(state.FreezePointer|state.FreezeFocus, false); h.FocusDispatch.Set(true) }}
 							}},
+							homeAlerts(cx, app),
 							core.EachFunc(h.Sections.Get, func(s state.HomeSectionView) string { return s.Key }, equalHomeSectionView, func(cx *core.Scope, sec func() state.HomeSectionView, _ func() int) core.Node {
 								return homeSection(cx, app, sec, projectNames.Get, isSelected, snoozeOpen)
 							}),
@@ -528,7 +531,7 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 				},
 			},
 			core.Show{
-				When: func() bool { return key == state.HomeNeedsYou && sec().Count == 0 },
+				When: func() bool { return key == state.HomeNeedsYou && sec().Count == 0 && len(app.AutomationAlerts()) == 0 },
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						TestID: "home-all-clear",

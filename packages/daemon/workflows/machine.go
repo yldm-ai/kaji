@@ -624,10 +624,12 @@ func (e *Engine) driveMachine(ctx context.Context, wf protocol.WorkflowSpec, run
 		if status == "failed" && reason != "" {
 			run.Error = reason
 		}
+		run.Unseen = status == "failed"
 		if outputs != nil {
 			run.Outputs = outputs
 		}
 		persist()
+		e.settleUnseen(run)
 	}
 
 	runCtx := ctx
@@ -1460,6 +1462,7 @@ func (e *Engine) RecoverMachineRuns() {
 			run.Status = "failed"
 			run.Error = "workflow definition no longer exists"
 			run.FinishedAt = &now
+			run.Unseen = true
 			_ = e.store.SaveWorkflowRun(run)
 			continue
 		}

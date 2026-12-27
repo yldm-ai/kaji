@@ -39,3 +39,8 @@ func (c *Client) UninstallAgentSkills(ctx context.Context) (protocol.AgentSkills
 func (c *Client) ResolveWorkflowGateWithNote(ctx context.Context, runID, choice, note, actor string) error {
 	return c.Call(ctx, protocol.MsgWorkflowGateResolveReq, protocol.WorkflowGateResolveRequest{RunID: runID, Choice: choice, Note: note, Actor: actor}, nil)
 }
+
+// MarkAutomationSeen says that the user has seen how the runs of a schedule or a workflow ended.
+func (c *Client) MarkAutomationSeen(ctx context.Context, req protocol.AutomationSeenRequest) error {
+	return c.Call(ctx, protocol.MsgAutomationSeenReq, req, nil)
+}

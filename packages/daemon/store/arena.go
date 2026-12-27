@@ -3,6 +3,7 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -29,31 +30,53 @@ func (s *Store) migrateArena() error {
 
 // SaveArenaResult records a decided arena, in place of an earlier record of the same one.
 func (s *Store) SaveArenaResult(r protocol.ArenaResult) error {
-	b, err := json.Marshal(r)
+	pb, b, err := encodePooledJSON(&r)
 	if err != nil {
 		return err
 	}
+	defer putPooledJSON(pb)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err = s.db.Exec(`INSERT INTO arena_results(group_id, project_id, decided_at, data) VALUES (?, ?, ?, ?) ON CONFLICT(group_id) DO UPDATE SET decided_at = excluded.decided_at, data = excluded.data`, r.GroupID, r.ProjectID, r.DecidedAt.UnixNano(), string(b))
+	if s.stmts != nil && s.stmts.saveArenaResult != nil {
+		_, err = s.stmts.saveArenaResult.Exec(r.GroupID, r.ProjectID, r.DecidedAt.UnixNano(), bytesToString(b))
+	} else {
+		_, err = s.db.Exec(`INSERT INTO arena_results(group_id, project_id, decided_at, data) VALUES (?, ?, ?, ?) ON CONFLICT(group_id) DO UPDATE SET decided_at = excluded.decided_at, data = excluded.data`, r.GroupID, r.ProjectID, r.DecidedAt.UnixNano(), bytesToString(b))
+	}
 	return err
 }
 
 // ArenaResults returns the latest decided arenas of a project, or of all projects with an empty id, newest first.
 func (s *Store) ArenaResults(projectID string) ([]protocol.ArenaResult, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM arena_results WHERE ? = '' OR project_id = ? ORDER BY decided_at DESC LIMIT ?`, projectID, projectID, maxArenaResults)
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if projectID == "" {
+		if s.stmts != nil && s.stmts.arenaResultsAll != nil {
+			rows, err = s.stmts.arenaResultsAll.Query(maxArenaResults)
+		} else {
+			rows, err = s.roDB().Query(`SELECT data FROM arena_results ORDER BY decided_at DESC LIMIT ?`, maxArenaResults)
+		}
+	} else {
+		if s.stmts != nil && s.stmts.arenaResultsByProject != nil {
+			rows, err = s.stmts.arenaResultsByProject.Query(projectID, maxArenaResults)
+		} else {
+			rows, err = s.roDB().Query(`SELECT data FROM arena_results WHERE project_id = ? ORDER BY decided_at DESC LIMIT ?`, projectID, maxArenaResults)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []protocol.ArenaResult
+	var raw []byte
+	scanArgs := []any{&raw}
 	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		var r protocol.ArenaResult
-		if err := json.Unmarshal([]byte(raw), &r); err != nil {
+		if err := json.Unmarshal(raw, &r); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

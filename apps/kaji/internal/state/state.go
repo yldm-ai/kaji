@@ -1345,7 +1345,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		URL:        dialURL,
 		ClientType: protocol.ClientDesktop,
 		AuthToken:  s.authTokenFor(host, dialURL),
-		Dialer:     s.hostDialer(host, noLAN),
+		Dialer:     s.dialerFor(host, noLAN),
 		ClientName: deviceName(),
 		Platform:   runtime.GOOS,
 	}, client.EventHandlers{
@@ -1495,6 +1495,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				s.onTerminalAttention(ev)
 				s.handleTerminalAttention(ev)
 			})
+		},
+		OnAutomationAttention: func(ev protocol.AutomationAttentionEvent) {
+			onHost(func() { s.handleAutomationAttention(ev) })
 		},
 		OnPluginsChanged: func(list []protocol.PluginManifest) {
 			s.Scope.Post(func() {
@@ -3140,6 +3143,7 @@ func (s *AppState) CheckoutPath(file string) string {
 
 // OpenFile loads a workspace file into a tab in the multi-tab Editor pane. While the host is unreachable it opens the copy kept from the last time the file was viewed (file_cache.go).
 func (s *AppState) OpenFile(relPath string) {
+	s.leaveTerminal()
 	s.EditorReveal.Set(EditorReveal{})
 	s.setSourceView(relPath, false)
 	cl := s.Client()

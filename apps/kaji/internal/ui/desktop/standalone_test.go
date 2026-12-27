@@ -19,7 +19,7 @@ func TestStandaloneConsole(t *testing.T) {
 	view := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		a = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true, LaunchStudio: true})
 		return Root{App: a}
-	}, nsgotest.Size(1280, 800), nsgotest.Idiom(core.IdiomDesktop))
+	}, nsgotest.Size(1280, 800), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	view.Settle()
 	var nav state.NavSection
 	readNav := func() { nav = a.ActiveNav.GetUntracked() }
@@ -47,7 +47,7 @@ func TestStudioMissing(t *testing.T) {
 	var installed atomic.Bool
 	view := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return Root{App: state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})}
-	}, nsgotest.Size(1280, 800), nsgotest.Idiom(core.IdiomDesktop))
+	}, nsgotest.Size(1280, 800), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	view.OpenURL = func(url string) bool { return url != state.StudioURL || installed.Load() }
 	view.Settle()
 	view.Press("id:nav-studio")

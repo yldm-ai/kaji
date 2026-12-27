@@ -3475,6 +3475,10 @@ notifyTitleSessionError:
   message: Session needs attention
 notifyTitleSessionFinished:
   message: Session finished
+notifyTitleAutomationFailed:
+  message: "Automation failed"
+notifyTitleAutomationApproval:
+  message: "Automation needs approval"
 notifyTitleSnoozeOver:
   message: Back from snooze
 notifySessionFinishedDetail:

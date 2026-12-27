@@ -540,7 +540,7 @@ func (s *Store) saveProject(p protocol.Project) (protocol.Project, error) {
 		`, p.ID, p.Path, p.Name, bytesToString(b), p.Sequence, now.UnixNano())
 	}
 	if err == nil && s.cache != nil {
-		s.cache.setProject(p.ID, p.Path, p.Name, b)
+		s.cache.setProjectParsed(p)
 	}
 	return p, err
 }
@@ -559,10 +559,9 @@ func (s *Store) AddProject(p protocol.Project) (saved protocol.Project, added bo
 func (s *Store) GetProject(id string) (protocol.Project, bool, error) {
 	var gen uint64
 	if s.cache != nil {
-		raw, ok, g := s.cache.getProject(id)
+		p, ok, g := s.cache.getProjectParsed(id)
 		if ok {
-			var p protocol.Project
-			return p, true, json.Unmarshal(raw, &p)
+			return p, true, nil
 		}
 		gen = g
 	}
@@ -584,7 +583,7 @@ func (s *Store) GetProject(id string) (protocol.Project, bool, error) {
 		return p, true, err
 	}
 	if s.cache != nil {
-		s.cache.cacheProjectRead(gen, p.ID, p.Path, p.Name, raw)
+		s.cache.cacheProjectReadParsed(gen, p)
 	}
 	return p, true, nil
 }
@@ -592,10 +591,9 @@ func (s *Store) GetProject(id string) (protocol.Project, bool, error) {
 func (s *Store) FindProjectByPath(path string) (protocol.Project, bool, error) {
 	var gen uint64
 	if s.cache != nil {
-		raw, ok, g := s.cache.getProjectByPath(path)
+		p, ok, g := s.cache.getProjectByPathParsed(path)
 		if ok {
-			var p protocol.Project
-			return p, true, json.Unmarshal(raw, &p)
+			return p, true, nil
 		}
 		gen = g
 	}
@@ -617,7 +615,7 @@ func (s *Store) FindProjectByPath(path string) (protocol.Project, bool, error) {
 		return p, true, err
 	}
 	if s.cache != nil {
-		s.cache.cacheProjectRead(gen, p.ID, p.Path, p.Name, raw)
+		s.cache.cacheProjectReadParsed(gen, p)
 	}
 	return p, true, nil
 }
@@ -630,11 +628,31 @@ func (s *Store) ListProjects() ([]protocol.Project, error) {
 
 // ScanProjects is ListProjects that also returns the projects it leaves out.
 func (s *Store) ScanProjects() ([]protocol.Project, []UnreadableRow, error) {
-	rows, err := s.roDB().Query(`SELECT id, '', path, data FROM projects ORDER BY name ASC`)
+	var cacheGen uint64
+	if s.cache != nil {
+		if list, unreadable, hit, gen := s.cache.getProjectList(); hit {
+			return list, unreadable, nil
+		} else {
+			cacheGen = gen
+		}
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listProjects != nil {
+		rows, err = s.stmts.listProjects.Query()
+	} else {
+		rows, err = s.roDB().Query(`SELECT id, '', path, data FROM projects ORDER BY name ASC`)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
-	return scanRecords[protocol.Project](s, "projects", rows)
+	list, unreadable, err := scanRecords[protocol.Project](s, "projects", rows)
+	if err == nil && s.cache != nil {
+		s.cache.setProjectList(cacheGen, list, unreadable)
+	}
+	return list, unreadable, err
 }
 
 func (s *Store) DeleteProject(id string) error {

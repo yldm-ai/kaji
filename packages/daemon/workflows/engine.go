@@ -508,7 +508,52 @@ func (e *Engine) Delete(id string) error {
 }
 
 func (e *Engine) ListRuns(workflowID string, limit int) ([]protocol.WorkflowRun, error) {
-	return e.store.ListWorkflowRuns(workflowID, limit)
+	runs, err := e.store.ListWorkflowRuns(workflowID, limit)
+	if err != nil || workflowID != "" {
+		return runs, err
+	}
+	// A run that needs the user is in the list of all runs however many of other workflows came after it.
+	open, err := e.store.ListUnfinishedWorkflowRuns("")
+	if err != nil {
+		return nil, err
+	}
+	unseen, err := e.store.ListUnseenWorkflowRuns("")
+	if err != nil {
+		return nil, err
+	}
+	for _, run := range slices.Concat(open, unseen) {
+		if !slices.ContainsFunc(runs, func(r protocol.WorkflowRun) bool { return r.ID == run.ID }) {
+			runs = append(runs, run)
+		}
+	}
+	slices.SortStableFunc(runs, func(a, b protocol.WorkflowRun) int { return b.StartedAt.Compare(a.StartedAt) })
+	return runs, nil
+}
+
+// settleUnseen notes, once a run succeeded, that the earlier failures of its workflow need nobody any more.
+func (e *Engine) settleUnseen(run protocol.WorkflowRun) {
+	if run.Status != "completed" {
+		return
+	}
+	if err := e.MarkSeen(run.WorkflowID); err != nil {
+		log.Printf("workflow %s: mark its failures seen: %v", run.WorkflowID, err)
+	}
+}
+
+// MarkSeen notes that the user has seen how the runs of the workflow ended.
+func (e *Engine) MarkSeen(workflowID string) error {
+	runs, err := e.store.ListUnseenWorkflowRuns(workflowID)
+	if err != nil {
+		return err
+	}
+	for _, run := range runs {
+		run.Unseen = false
+		if err := e.store.SaveWorkflowRun(run); err != nil {
+			return err
+		}
+		e.notify(run)
+	}
+	return nil
 }
 
 // cronStart starts the run of a cron trigger. While an earlier run of the workflow is not over it starts none, unless the workflow says itself what happens to several runs about one subject: approvals that nobody gives at night would pile up. The history says what was skipped, and why a start failed.
@@ -525,7 +570,7 @@ func (e *Engine) cronStart(workflowID, cwd string) {
 	}
 	if _, err := e.Run(workflowID, cwd, nil); err != nil {
 		now := time.Now().UTC()
-		e.record(protocol.WorkflowRun{ID: "wfrun-" + uuid.NewString()[:8], WorkflowID: wf.ID, Name: wf.Name, Status: "failed", Cwd: cwd, Steps: []protocol.WorkflowStepRun{}, Error: err.Error(), StartedAt: now, FinishedAt: &now})
+		e.record(protocol.WorkflowRun{ID: "wfrun-" + uuid.NewString()[:8], WorkflowID: wf.ID, Name: wf.Name, Status: "failed", Cwd: cwd, Steps: []protocol.WorkflowStepRun{}, Error: err.Error(), StartedAt: now, FinishedAt: &now, Unseen: true})
 	}
 }
 
@@ -810,7 +855,7 @@ func (e *Engine) failRun(run protocol.WorkflowRun, reason error) {
 			st.Status, st.Error, st.FinishedAt = "failed", reason.Error(), &now
 		}
 	}
-	run.Status, run.Error, run.FinishedAt, run.PendingGate = "failed", reason.Error(), &now, nil
+	run.Status, run.Error, run.FinishedAt, run.PendingGate, run.Unseen = "failed", reason.Error(), &now, nil, true
 	_ = e.store.SaveWorkflowRun(run)
 	e.notify(run)
 }
@@ -930,10 +975,12 @@ func (e *Engine) executeRunFrom(ctx context.Context, wf protocol.WorkflowSpec, r
 	case runErr != nil:
 		run.Status = "failed"
 		run.Error = runErr.Error()
+		run.Unseen = true
 	default:
 		run.Status = "completed"
 	}
 	persist()
+	e.settleUnseen(run)
 }
 
 func (e *Engine) runGateStep(

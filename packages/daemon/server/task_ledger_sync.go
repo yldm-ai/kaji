@@ -234,14 +234,17 @@ func (l *taskLedger) hostList() []protocol.TaskHost {
 	now := time.Now().UTC()
 	l.syncMu.Lock()
 	defer l.syncMu.Unlock()
-	out := make([]protocol.TaskHost, 0, len(l.hosts)+1)
+	out := make([]protocol.TaskHost, 1, len(l.hosts)+1)
+	out[0] = protocol.TaskHost{ServerID: l.serverID, Name: l.name, Online: true, SyncedAt: &now}
 	for _, h := range l.hosts {
 		out = append(out, h.TaskHost)
 	}
-	slices.SortFunc(out, func(a, b protocol.TaskHost) int {
-		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.HostID, b.HostID))
-	})
-	return append([]protocol.TaskHost{{ServerID: l.serverID, Name: l.name, Online: true, SyncedAt: &now}}, out...)
+	if len(out) > 2 {
+		slices.SortFunc(out[1:], func(a, b protocol.TaskHost) int {
+			return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.HostID, b.HostID))
+		})
+	}
+	return out
 }
 
 // all returns the records of the fleet, one for each task, the last changed first.
@@ -259,6 +262,7 @@ func (l *taskLedger) all() ([]protocol.TaskRecord, []protocol.TaskHost, error) {
 	}
 	now := time.Now()
 	records = mergeTaskRecords(records)
+	needKeys := false
 	for i := range records {
 		r := &records[i]
 		at := r.ServerID
@@ -271,12 +275,22 @@ func (l *taskLedger) all() ([]protocol.TaskRecord, []protocol.TaskHost, error) {
 		}
 		r.HostOffline = !known || !h.Online
 		if r.Key == "" {
-			r.Key = l.d.control.taskKeyOf(r.ServerID, r.SessionID)
+			needKeys = true
 		}
 		for n := range r.Needs {
 			// The clock of a host can be ahead.
 			r.Needs[n].AgeSeconds = int64(max(0, now.Sub(r.Needs[n].Since)) / time.Second)
 		}
+	}
+	if needKeys {
+		c := l.d.control
+		c.mu.Lock()
+		for i := range records {
+			if records[i].Key == "" {
+				records[i].Key = c.taskOfLocked(records[i].ServerID, records[i].SessionID)
+			}
+		}
+		c.mu.Unlock()
 	}
 	slices.SortFunc(records, func(a, b protocol.TaskRecord) int {
 		return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt), cmp.Compare(a.ID, b.ID))

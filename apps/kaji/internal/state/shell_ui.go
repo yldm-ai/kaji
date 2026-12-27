@@ -1332,12 +1332,3 @@ func JoinHostPath(dir, name string) string {
 	}
 	return strings.TrimRight(dir, `/\`) + sep + name
 }
-
-// OpenStudio keeps the console's navigation in place when Studio runs in a separate app.
-func (s *AppState) OpenStudio() {
-	if launch := s.Shell.LaunchStudio; launch != nil {
-		launch()
-		return
-	}
-	s.ActiveNav.Set(NavStudio)
-}

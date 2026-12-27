@@ -3385,6 +3385,10 @@ notifyTitleSessionError:
   message: 会话需要处理
 notifyTitleSessionFinished:
   message: 会话已完成
+notifyTitleAutomationFailed:
+  message: "自动化失败了"
+notifyTitleAutomationApproval:
+  message: "自动化在等你批准"
 notifyTitleSnoozeOver:
   message: 稍后处理的时间到了
 notifySessionFinishedDetail:
@@ -3972,7 +3976,7 @@ gitReviews:
 gitReviewsEmpty:
   message: 暂无评审或评论
 diffAllChanges:
-  message: 分支 vs base
+  message: 分支全部更改
 diffIgnoreWhitespace:
   message: 隐藏空白更改
 diffBinaryFile:

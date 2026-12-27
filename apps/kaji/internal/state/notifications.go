@@ -160,11 +160,11 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 	})
 }
 
-// initBadge keeps the count on the app's icon (the Dock's on macOS) at the number of workspaces that wait on the user to act (HomeState.Waiting), setting it only when the number changes.
+// initBadge keeps the count on the app's icon (the Dock's on macOS) at the number of workspaces that wait on the user to act (HomeState.Waiting) and of workflow runs that wait for an approval, setting it only when the number changes.
 func (s *AppState) initBadge(cx *core.Scope) {
 	last := -1
 	cx.Effect(func() {
-		n := s.Home.waitingCount()
+		n := s.Home.WaitingCount()
 		cx.Untrack(func() {
 			if n != last {
 				last = n
