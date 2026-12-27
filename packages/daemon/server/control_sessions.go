@@ -44,8 +44,8 @@ type branchRead struct {
 	git    protocol.ControlSessionGit
 }
 
-// sessions reports on the sessions that req chooses, of this daemon and of all hosts: the control center asks those that it follows, and any other daemon, which has no control center to ask, asks the hosts with the rights of the client. A host that cannot be asked is reported as last known.
-func (c *controlCenter) sessions(ctx context.Context, client *wsClient, req protocol.ControlSessionsRequest) protocol.ControlSessionsResponse {
+// sessions reports on the sessions that req chooses, of this daemon and of all hosts: the control center asks those that it follows, and any other daemon, which has no control center to ask, asks the hosts with the rights of the client. A host that cannot be asked is reported as last known. silent is the serverId of one that just did not answer and is not asked again, or empty.
+func (c *controlCenter) sessions(ctx context.Context, client *wsClient, req protocol.ControlSessionsRequest, silent string) protocol.ControlSessionsResponse {
 	cfg := c.config()
 	// The config was validated when it was read.
 	needsAfter, _ := cfg.StuckAfter()
@@ -71,7 +71,7 @@ func (c *controlCenter) sessions(ctx context.Context, client *wsClient, req prot
 	c.mu.Lock()
 	hosts := c.hostsLocked()
 	for _, h := range others {
-		if !h.Disabled && h.ServerID != "" {
+		if !h.Disabled && h.ServerID != "" && h.ServerID != silent {
 			hosts = append(hosts, &controlHost{id: h.ID, serverID: h.ServerID, name: h.Name, online: h.Status == hub.LinkOnline})
 		}
 	}
@@ -175,11 +175,19 @@ func (c *controlCenter) sessions(ctx context.Context, client *wsClient, req prot
 // controlSessions answers sm, whose data is req, with the reports of the control computer when there is another one. That one may not know this daemon, or only what it last knew before it lost the way to it, without the archived sessions. Then this daemon reports on its own.
 func (d *Daemon) controlSessions(ctx context.Context, client *wsClient, sm protocol.SessionMessage, req protocol.ControlSessionsRequest) (res protocol.ControlSessionsResponse, err error) {
 	if req.Local {
-		return d.control.sessions(ctx, client, req), nil
+		return d.control.sessions(ctx, client, req, ""), nil
 	}
+	// What the control computer did not use is left for the answer of this one, which reports a host that takes longer as last known.
+	ctx, cancel := context.WithTimeout(ctx, controlAnswerTimeout+controlGitTimeout)
+	defer cancel()
+	start := time.Now()
 	out, asked, err := d.askControl(ctx, client, sm)
 	if !asked {
-		return d.control.sessions(ctx, client, req), nil
+		silent := ""
+		if time.Since(start) >= controlAnswerTimeout {
+			silent = d.conn.fleet.Control()
+		}
+		return d.control.sessions(ctx, client, req, silent), nil
 	}
 	if err == nil {
 		err = json.Unmarshal(out, &res)
@@ -197,7 +205,7 @@ func (d *Daemon) controlSessions(ctx context.Context, client *wsClient, sm proto
 		req.Host = ""
 		res.Sessions = slices.DeleteFunc(res.Sessions, mine)
 	}
-	if own := d.control.sessions(ctx, nil, req).Sessions; len(own) > 0 {
+	if own := d.control.sessions(ctx, nil, req, "").Sessions; len(own) > 0 {
 		res.Sessions = append(res.Sessions, own...)
 		protocol.SortControlSessions(res.Sessions)
 	}

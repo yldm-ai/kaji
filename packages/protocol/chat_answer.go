@@ -60,12 +60,15 @@ func (k BotConnectorKind) ChatName() string {
 	return string(k)
 }
 
+// telegramChannels is the ID under which Telegram hands on what any channel posts into the group that is linked to it.
+const telegramChannels = "777000"
+
 // NamesPerson reports whether the rule is for one person by the ID that the chat service gave them. A name can go to somebody else, a rule for everybody is for no one, and who writes in the chats of a plugin is only what the plugin says.
 func (r BotAccessRule) NamesPerson() bool {
 	who := strings.TrimSpace(r.Principal)
 	switch r.Source {
 	case BotConnectorTelegram, BotConnectorDiscord:
-		return who != "" && strings.Trim(who, "0123456789") == ""
+		return who != "" && strings.Trim(who, "0123456789") == "" && (r.Source != BotConnectorTelegram || who != telegramChannels)
 	case BotConnectorFeishu, BotConnectorLark:
 		return strings.HasPrefix(who, "ou_")
 	case BotConnectorDingTalk:

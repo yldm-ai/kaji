@@ -13,6 +13,10 @@ type ProxyConfig struct {
 	URL string `json:"url" yaml:"url,omitempty"`
 	// Bypass lists hosts, domains and networks reached directly, separated by commas. The host itself always is.
 	Bypass string `json:"bypass" yaml:"bypass,omitempty"`
+	// CAFile is a PEM file on the host with certificates that the daemon and what it starts trust besides those of the system, for networks that open encrypted connections to inspect them. It counts without a proxy too.
+	CAFile string `json:"caFile" yaml:"ca_file,omitempty"`
+	// CAPending means programs the daemon starts follow CAFile as it is now, and the daemon's own requests will after a restart.
+	CAPending bool `json:"caPending,omitempty" yaml:"-"`
 	// PasswordSet means the daemon keeps a password for URL.
 	PasswordSet bool `json:"passwordSet,omitempty" yaml:"-"`
 }
