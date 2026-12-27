@@ -3906,7 +3906,7 @@ func startAgentWorkers(workerBin, home string, opts Options) *agentworker.Host {
 	if workerBin == "" || opts.StudioPractice {
 		return nil
 	}
-	host, err := agentworker.NewHost(agentworker.HostOptions{Command: []string{workerBin, "_agent-worker"}, Dir: filepath.Join(home, "agent-workers"), Version: Version})
+	host, err := agentworker.NewHost(agentworker.HostOptions{Command: []string{workerBin, "_agent-worker"}, Dir: filepath.Join(home, "agent-workers"), OwnSlice: true, Version: Version})
 	if err != nil {
 		log.Printf("sessions run in the daemon: %v", err)
 		return nil
