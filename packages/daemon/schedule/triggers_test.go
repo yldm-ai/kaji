@@ -338,3 +338,41 @@ func TestPRTriggerFollowsScheduleState(t *testing.T) {
 		t.Fatalf("deleted trigger still armed: %v", err)
 	}
 }
+
+// An event whose run found its session at work counts for the run limit once it runs, and not before.
+func TestWebhookLimitCountsAWaitingEventOnce(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	f := newFixture(t)
+	clk := f.useClock(t)
+	ag, dir := f.idleSession(t), t.TempDir()
+	sc, err := f.runner.Create(protocol.Schedule{
+		Name: "builds", Prompt: "p", TargetSessionID: ag.ID, Cwd: dir,
+		Webhook: &protocol.ScheduleWebhookTrigger{MaxRuns: 1},
+		PreRun:  &protocol.ScheduleHook{Command: "while [ ! -e go ]; do sleep 0.05; done", TimeoutMs: 20000},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := f.runner.TriggerWebhook(sc.ID, webhookEvent("a", "push", ""), nil); err != nil || res != protocol.WebhookResultQueued {
+		t.Fatalf("event: %q %v", res, err)
+	}
+	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.Webhook.Dispatched == 1 })
+	if _, err := f.sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "hang forever"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.waitRuntime(t, func(rt protocol.ScheduleRuntimeSnapshot) bool { return rt.SlotsInUse == 0 })
+	got, _ := f.runner.Get(sc.ID)
+	if got.Paused || got.Webhook.Dispatched != 0 {
+		t.Fatalf("after an event that could not run yet: paused %v, %d dispatched", got.Paused, got.Webhook.Dispatched)
+	}
+	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.Deferred != nil })
+	f.abortAndWait(t, ag.ID)
+	f.runner.reconcile(clk.Advance(2*time.Minute), false)
+	runs := f.waitRuns(t, sc.ID, 1)
+	if got, _ = f.runner.Get(sc.ID); !got.Paused || got.Webhook.Dispatched != 1 || runs[0].Trigger == nil || runs[0].Trigger.DeliveryID != "a" {
+		t.Fatalf("after the event ran: %+v %+v, run %+v", got, got.Webhook, runs[0])
+	}
+}
