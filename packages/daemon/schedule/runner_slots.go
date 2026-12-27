@@ -29,6 +29,8 @@ type inflightRun struct {
 	resetAt *time.Time
 	// resumes is the limited turn that the run got a slot for again, so that it can go on.
 	resumes string
+	// counted means that the run's event counted for the webhook's MaxRuns, and tripped that it reached them, which paused the schedule.
+	counted, tripped bool
 }
 
 // errBusy is a heartbeat target that cannot take a prompt now; reason is a protocol.ScheduleDefer* value.
@@ -257,11 +259,11 @@ func (r *Runner) deferRun(scheduleID, reason string) {
 	r.pushRuntime()
 }
 
-// deferStarted defers a run that took a slot but found its session busy only at dispatch: its record is dropped and its slot released. The event that started it, if any, goes back to the queue (behind events that arrived meanwhile), since the run never reached its session.
+// deferStarted defers a run that took a slot but found its session busy only at dispatch: its record is dropped and its slot released. The event that started it, if any, goes back to the queue, since the run never reached its session.
 func (r *Runner) deferStarted(scheduleID string, run protocol.ScheduleRun, reason string) {
 	_ = r.store.DeleteScheduleRun(run.ID)
 	if run.Trigger != nil {
-		_, _ = r.store.EnqueueScheduleTrigger(scheduleID, *run.Trigger, maxQueuedTriggers+1)
+		r.giveBack(scheduleID, *run.Trigger)
 	}
 	r.reportRunActivity(run.ID, false)
 	r.mu.Lock()

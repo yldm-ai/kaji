@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -132,6 +133,8 @@ func readConfigHosts(path, home, configFile string) (ConfigHosts, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), sshResolveTimeout)
 	defer cancel()
 	bin, lookErr := exec.LookPath("ssh")
+	var unresolved atomic.Bool
+	unresolved.Store(lookErr != nil)
 	var g errgroup.Group
 	g.SetLimit(sshResolveParallelism)
 	for i, alias := range r.order {
@@ -140,13 +143,20 @@ func readConfigHosts(path, home, configFile string) (ConfigHosts, error) {
 			continue
 		}
 		g.Go(func() error {
-			if h, err := resolveConfigHost(ctx, bin, configFile, alias, local); err == nil {
-				out.Hosts[i] = h
+			h, err := resolveConfigHost(ctx, bin, configFile, alias, local)
+			if err != nil {
+				unresolved.Store(true)
+				return nil
 			}
+			out.Hosts[i] = h
 			return nil
 		})
 	}
 	_ = g.Wait()
+	// ssh may answer the next time without any change to the files, for example after a command of the config that took too long.
+	if unresolved.Load() {
+		return out, nil
+	}
 
 	sshConfigCacheMu.Lock()
 	if len(sshConfigCache) > 64 {

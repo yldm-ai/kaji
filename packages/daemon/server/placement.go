@@ -40,6 +40,8 @@ const (
 	reserveTimeout = 45 * time.Second
 	// forwardTimeout bounds the creation on another host, whose worktree may be a large checkout.
 	forwardTimeout = 10 * time.Minute
+	// askTimeout bounds the answer of the control computer, which may let the work wait, clone the project and create the worktree. It ends the wait itself long before.
+	askTimeout = time.Hour
 )
 
 // startPlacement begins to follow the load of this host and of the connected ones.
@@ -185,6 +187,13 @@ func (d *Daemon) handlePlacementRPC(ctx context.Context, client *wsClient, sm pr
 			res, err = d.placeFor(ctx, client, req)
 		}
 		d.sendSessionReply(client, protocol.MsgPlacementPlaceResp, sm.RequestID, res, err)
+	case protocol.MsgPlacementGiveUpReq:
+		var req protocol.PlacementGiveUpRequest
+		err := json.Unmarshal(sm.Data, &req)
+		if err == nil {
+			d.conn.asks.giveUp(placeAskKey(req.ServerID, req.IdempotencyKey))
+		}
+		d.sendSessionReply(client, protocol.MsgPlacementGiveUpResp, sm.RequestID, struct{}{}, err)
 	case protocol.MsgHostReserveReq:
 		var req protocol.HostReserveRequest
 		var res protocol.HostReserveResponse

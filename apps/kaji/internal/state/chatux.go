@@ -22,8 +22,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// FileUploadMaxBytes is the largest file the app uploads as a prompt attachment (Paseo attachments/upload-limit.ts).
-const FileUploadMaxBytes = 50 * 1024 * 1024
+// FileUploadMaxBytes is the largest file the app uploads as a prompt attachment. The daemon takes uploads as large as the files it hands out, and refuses a larger one.
+const FileUploadMaxBytes = protocol.MaxFileDownloadBytes
 
 // draftPersistDelay batches composer keystrokes into one storage write.
 const draftPersistDelay = 400 * time.Millisecond
