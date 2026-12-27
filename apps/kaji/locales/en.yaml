@@ -9192,11 +9192,11 @@ phoneNewConversation:
 phControlAll:
   message: "All"
 phControlWaiting:
-  message: "Needs you"
+  message: "Needs input"
 phControlRunning:
   message: "Running"
-phControlNew:
-  message: "New"
+phControlFinished:
+  message: "Done"
 phControlFailed:
   message: "Failed"
 phControlSnoozed:
