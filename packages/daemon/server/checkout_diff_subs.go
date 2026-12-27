@@ -27,6 +27,8 @@ type checkoutDiffSub struct {
 	req     protocol.CheckoutDiffSubscribeRequest
 	lastSig [sha256.Size]byte
 	running bool
+	// missed says that the checkout changed while running, so the diff being computed may lack the change.
+	missed bool
 }
 
 // checkoutDiffSubs tracks live diff subscriptions. Its zero value is ready to use.
@@ -83,6 +85,12 @@ func (s *checkoutDiffSub) answer(diff protocol.CheckoutDiffResponse) protocol.Ch
 	return diff
 }
 
+// settleLocked ends a computation of the diff and reports whether the checkout changed meanwhile.
+func (s *checkoutDiffSub) settleLocked() (missed bool) {
+	missed, s.running, s.missed = s.missed, false, false
+	return missed
+}
+
 // subscribeCheckoutDiff registers a subscription, returns the initial diff, and starts watching its checkout.
 func (d *Daemon) subscribeCheckoutDiff(ctx context.Context, client *wsClient, req protocol.CheckoutDiffSubscribeRequest) (protocol.CheckoutDiffSubscribeResponse, error) {
 	if req.Cwd == "" {
@@ -111,21 +119,33 @@ func (d *Daemon) subscribeCheckoutDiff(ctx context.Context, client *wsClient, re
 		return protocol.CheckoutDiffSubscribeResponse{}, errors.New("too many diff subscriptions")
 	}
 
-	diff, err := d.computeSubscribedDiff(ctx, req)
-	if err != nil {
-		return protocol.CheckoutDiffSubscribeResponse{}, err
-	}
-	sub := &checkoutDiffSub{id: req.SubscriptionID, client: client, root: absRoot(req.Cwd), req: req, lastSig: diffSignature(diff)}
+	// Registered before the diff is read, so a change meanwhile counts as missed.
+	sub := &checkoutDiffSub{id: req.SubscriptionID, client: client, root: absRoot(req.Cwd), req: req, running: true}
 	reg.mu.Lock()
 	reg.byID[sub.id] = sub
 	startTicker := !reg.ticking
 	reg.ticking = true
 	reg.mu.Unlock()
+	if startTicker {
+		go d.runDiffFallbackRefresh()
+	}
 	if d.watcher != nil {
 		d.watcher.Watch(req.Cwd)
 	}
-	if startTicker {
-		go d.runDiffFallbackRefresh()
+	diff, err := d.computeSubscribedDiff(ctx, req)
+	reg.mu.Lock()
+	if err != nil {
+		if reg.byID[sub.id] == sub {
+			delete(reg.byID, sub.id)
+		}
+		reg.mu.Unlock()
+		return protocol.CheckoutDiffSubscribeResponse{}, err
+	}
+	sub.lastSig = diffSignature(diff)
+	missed := sub.settleLocked()
+	reg.mu.Unlock()
+	if missed {
+		go d.refreshCheckoutDiffs(sub.root)
 	}
 	return protocol.CheckoutDiffSubscribeResponse{SubscriptionID: sub.id, Diff: sub.answer(diff)}, nil
 }
@@ -154,7 +174,11 @@ func (d *Daemon) refreshCheckoutDiffs(root string) {
 			delete(reg.byID, id)
 			continue
 		}
-		if s.running || (root != "" && s.root != root) {
+		if root != "" && s.root != root {
+			continue
+		}
+		if s.running {
+			s.missed = s.missed || root != ""
 			continue
 		}
 		s.running = true
@@ -169,6 +193,7 @@ func (d *Daemon) refreshCheckoutDiffs(root string) {
 		err  error
 	}
 	computed := make(map[diffRequestKey]diffResult, len(due))
+	missed := make(map[string]struct{})
 	for _, s := range due {
 		key := diffKeyFor(s.req)
 		res, ok := computed[key]
@@ -183,8 +208,10 @@ func (d *Daemon) refreshCheckoutDiffs(root string) {
 			computed[key] = res
 		}
 		reg.mu.Lock()
-		s.running = false
-		_, live := reg.byID[s.id]
+		if s.settleLocked() {
+			missed[s.root] = struct{}{}
+		}
+		live := reg.byID[s.id] == s
 		changed := false
 		if res.err == nil && live && res.sig != s.lastSig {
 			s.lastSig = res.sig
@@ -194,6 +221,9 @@ func (d *Daemon) refreshCheckoutDiffs(root string) {
 		if changed {
 			d.sendSessionReply(s.client, protocol.MsgCheckoutDiffUpdateEvent, "", protocol.CheckoutDiffUpdate{SubscriptionID: s.id, Diff: s.answer(res.diff)}, nil)
 		}
+	}
+	for r := range missed {
+		go d.refreshCheckoutDiffs(r)
 	}
 }
 
