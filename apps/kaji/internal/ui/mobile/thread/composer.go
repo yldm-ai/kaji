@@ -531,9 +531,25 @@ func (c *phoneComposer) modelFace(cx *core.Scope, fit func() toolFit) *motion.Me
 	)}
 }
 
+// steerText names what steering does here: a message joins the turn, or runs right after it for an agent that takes none in between.
+func (c *phoneComposer) steerText(cx *core.Scope) string {
+	if c.t.App.SelectedSessionSteers() {
+		return locales.PhThreadSteer(cx)
+	}
+	return locales.ComposerSendNext(cx)
+}
+
+// steerIcon goes with steerText.
+func (c *phoneComposer) steerIcon() *core.SVG {
+	if c.t.App.SelectedSessionSteers() {
+		return lucide.Navigation()
+	}
+	return lucide.ListStart()
+}
+
 func (c *phoneComposer) howText(cx *core.Scope) string {
 	if c.steers() {
-		return locales.PhThreadSteer(cx)
+		return c.steerText(cx)
 	}
 	return locales.PhThreadQueue(cx)
 }
@@ -547,7 +563,7 @@ func (c *phoneComposer) how(cx *core.Scope, fit func() toolFit) core.Node {
 		}, Else: func(*core.Scope) core.Node {
 			return theme.IconOf(func() *core.SVG {
 				if c.steers() {
-					return lucide.Navigation()
+					return c.steerIcon()
 				}
 				return lucide.Clock()
 			}, toolMark, colors.Muted)
@@ -702,7 +718,7 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 			return core.Group(kids)
 		})}},
 		phone.Sheet{TestID: "composer-how-sheet", Open: c.choosing.Get, OnClose: func() { c.choosing.Set(false) }, Title: func() string { return c.howText(cx) }, NoTitle: true, Children: []core.Node{phone.Actions(cx,
-			phone.ActionRow{TestID: "composer-send-steer", Icon: lucide.Navigation, Text: words(locales.PhThreadSteer), Checked: c.steers, Disabled: func() bool { return len(app.PendingAttachments.Get()) > 0 }, OnPress: leave(c.choosing, func() { c.steer.Set(true) })},
+			phone.ActionRow{TestID: "composer-send-steer", Icon: c.steerIcon, Text: func() string { return c.steerText(cx) }, Checked: c.steers, Disabled: func() bool { return len(app.PendingAttachments.Get()) > 0 }, OnPress: leave(c.choosing, func() { c.steer.Set(true) })},
 			phone.ActionRow{TestID: "composer-send-queue", Icon: lucide.Clock, Text: words(locales.PhThreadQueue), Checked: func() bool { return !c.steers() }, OnPress: leave(c.choosing, func() { c.steer.Set(false) })},
 		)}},
 		phone.Sheet{TestID: "composer-later-sheet", Open: c.later.Get, OnClose: func() { c.later.Set(false) }, Title: words(locales.ComposerSendLater), Children: []core.Node{core.Show{When: c.later.Get, Then: func(cx *core.Scope) core.Node {

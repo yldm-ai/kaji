@@ -5311,6 +5311,10 @@ composerSendAndNew:
   message: 发送并新建会话
 composerSendSteer:
   message: 引导进行中的回合
+composerSendNext:
+  message: "本回合结束后立即执行"
+composerSteerWaits:
+  message: "此智能体在回合进行中不接收消息，将在本回合结束后立即执行"
 sessionSteered:
   message: "消息已发送"
 composerSteerQueued:

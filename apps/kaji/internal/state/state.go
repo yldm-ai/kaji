@@ -2515,6 +2515,7 @@ func (s *AppState) SteerActiveSession(text string) {
 	if cl == nil || agID == "" || text == "" {
 		return
 	}
+	waits := core.Untracked(s.Scope, func() bool { return s.SelectedSessionRunning() && !s.SelectedSessionSteers() })
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -2525,6 +2526,10 @@ func (s *AppState) SteerActiveSession(text string) {
 		}
 		s.Scope.Post(func() {
 			s.upsertSession(ag)
+			if waits {
+				s.NotifyInfo(locales.ComposerSteerWaits(s.Scope))
+				return
+			}
 			s.NotifyInfo(locales.SessionSteered(s.Scope))
 		})
 	}()

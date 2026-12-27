@@ -5426,6 +5426,11 @@ composerSendAndNew:
   message: Send and start new session
 composerSendSteer:
   message: Steer running turn
+composerSendNext:
+  message: "Run right after this turn"
+  description: "Send menu and phone, in place of steering, for an agent that takes no message into a running turn: the message goes before the others that wait."
+composerSteerWaits:
+  message: "This agent takes no messages during a turn, so yours runs right after it"
 sessionSteered:
   message: "Message sent"
 composerSteerQueued:
