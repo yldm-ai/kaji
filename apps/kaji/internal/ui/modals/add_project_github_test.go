@@ -135,9 +135,10 @@ func TestSignOutOfGitHub(t *testing.T) {
 	}
 }
 
-// TestAFailedRepositoryListIsNotAskedForAgain signs in to a GitHub that lists no repositories, and leaves the dialog open on the error.
+// TestAFailedRepositoryListIsNotAskedForAgain signs in to a GitHub that cannot list the repositories, leaves the dialog open on the error, and asks again once GitHub can.
 func TestAFailedRepositoryListIsNotAskedForAgain(t *testing.T) {
 	gh := githubtest.New(t)
+	gh.AddGitRepo(t, "mona/rocket", "To the moon")
 	api, err := url.Parse(gh.URL)
 	if err != nil {
 		t.Fatal(err)

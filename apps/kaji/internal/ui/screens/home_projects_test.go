@@ -19,7 +19,7 @@ func TestAProjectOfAWindowsHostShowsItsFolder(t *testing.T) {
 		}
 		return projectCard(cx, st, item, func() core.Points { return 400 }, func(string) {})
 	}, nsgotest.Size(400, 200), nsgotest.Idiom(core.IdiomDesktop))
-	for _, text := range []string{"text:shop", "text:C:/work"} {
+	for _, text := range []string{`text:"shop"`, `text:"C:/work"`} {
 		if !app.Exists(text) {
 			t.Errorf("the card does not show %s", text)
 		}

@@ -40,7 +40,6 @@ func TestARefusedLabelKeepsItsName(t *testing.T) {
 			app, st, release, asked := startRefusing(t, idiom, protocol.MsgLabelUpdateReq, labelManagerDialog)
 			holdToasts(app, st)
 			app.Post(func() {
-				st.Labels.Set([]protocol.WorkspaceLabel{{ID: "l1", Name: "backend", Color: "blue"}})
 				st.LabelManagerOpen.Set(true)
 			})
 			app.WaitFor("id:label-name-input", 3*time.Second)
@@ -60,6 +59,9 @@ func TestARefusedLabelKeepsItsName(t *testing.T) {
 				return
 			}
 			before := asked.Load()
+			// The host listed its labels when it connected.
+			app.Post(func() { st.Labels.Set([]protocol.WorkspaceLabel{{ID: "l1", Name: "backend", Color: "blue"}}) })
+			app.WaitFor("id:label-row-backend", 3*time.Second)
 			app.Press("id:label-row-backend")
 			app.WaitFor("id:label-edit-name", 3*time.Second)
 			app.Clear("id:label-edit-name")

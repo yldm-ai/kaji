@@ -23,7 +23,7 @@ func TestAProjectWithoutANameIsCalledByItsFolder(t *testing.T) {
 			core.View{TestID: "chips", Children: []core.Node{w.chips(cx)}},
 		}}
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
-	for _, text := range []string{"id:row >> text:shop", "id:chips >> text:shop"} {
+	for _, text := range []string{`id:row >> text:"shop"`, `id:chips >> text:"shop"`} {
 		if !app.Exists(text) {
 			t.Errorf("%s is missing", text)
 		}
