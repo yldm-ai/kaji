@@ -52,6 +52,7 @@
 - The test of an MCP server also shows its tools with what each one does, folded under the server, and so does `kaji mcp test`.
 - Sessions that may control a Mac can press buttons, choose menu items and fill in fields by name instead of guessing from a picture, without moving your pointer; password apps, System Settings and Kaji itself stay off limits.
 - A goal that the agent reports as reached now ends also when its reason has a brace or a code fence in it, instead of starting another turn.
+- Usage also shows Claude's weekly limits for Opus and Sonnet, finds the limits of Codex and Claude Code when Kaji cannot read their sign-in, and stays up to date for Antigravity while you use it.
 - Importing a session of Codex or Claude Code lists only those you began there yourself, up to 100 each, by what you asked first, and opens one in the workspace of its folder instead of the one on screen.
 - A session tells you when a shared MCP server gives its agent no tools, because it lacks a secret, its sign-in ended or it did not start, and Settings shows it too; several servers can be added there by pasting their `mcpServers` JSON.
 - An agent that cannot reopen a conversation gets the chat history with each message instead of forgetting all that was said, and the chat tells you so.
@@ -221,9 +222,6 @@
 - Undo after deleting a file takes back exactly that deletion, also when another one came after it, and brings back what you had typed and not saved.
 - The header switches Changes and Git to the repository of a further folder of the workspace, and back.
 - All folders of the file tree and all projects of the sidebar can be collapsed at once, and the menu of a file also copies its absolute path.
-- Discarding all changes, or going on with a mirrored workspace, no longer deletes files that only a discarded change of `.gitignore` ignored.
-- Two saves of the same file at the same moment no longer overwrite one another: the second one is told that the file changed.
-- Repositories that use SHA-256 show their first commit and the changes before it.
 
 ### Terminal
 
@@ -235,8 +233,6 @@
 - A terminal that prints faster than the connection can carry no longer cuts off the computer: it catches up with its current screen, while chat and Git go on.
 - Terminals can keep faint text readable: Settings > Appearance > Terminal has a minimum contrast, which is off at first and also comes along when you import the look of Ghostty.
 - Lines and pictures that programs draw in a terminal show in one piece, without a grid of seams.
-- A command that ends at once, such as a quick command of a terminal profile, no longer runs twice and shows its output.
-- On Linux, the list of ports names the program and its workspace also for programs with a space in their name, such as the server of Next.js.
 
 ### Browser
 
@@ -313,6 +309,7 @@
 - A locked Mac that you control from Kaji now asks for its password in the language of the app, with the user name filled in.
 - When a locked Mac cannot be unlocked from Kaji because its Screen Sharing is off, the remote desktop says so and names the setting to turn on.
 - The remote desktop starts the iOS simulators and Android emulators of the other computer from a menu at the top right, shows them and shuts them down again; `kaji simulator` does the same in a terminal.
+- While the remote desktop shows a phone, tablet or simulator, a menu saves a screenshot, changes the volume and turns a simulator; `kaji simulator press` and `kaji simulator screenshot` do it in a terminal.
 
 ### Connected computers
 
