@@ -4379,6 +4379,8 @@ const (
 	textGitNoCommits
 	textModelBadgeReasoning
 	textBrowserWebViewUnavailable
+	textBrowserFileElsewhere
+	textBrowserOpenFile
 	textVoiceSTTEndpoint
 	textVoiceTTSEndpoint
 	textPushTokenLabel
@@ -8587,6 +8589,8 @@ var keyOfText = [numTexts]string{
 	"gitNoCommits",
 	"modelBadgeReasoning",
 	"browserWebViewUnavailable",
+	"browserFileElsewhere",
+	"browserOpenFile",
 	"voiceSTTEndpoint",
 	"voiceTTSEndpoint",
 	"pushTokenLabel",
@@ -12793,6 +12797,8 @@ no answer in time
 No Git commits in this workspace
 Reasoning
 Built-in WebView is unavailable on this target
+This file is in none of the open workspaces.
+Open in Browser
 Speech to text address
 Text to speech address
 Token
@@ -16999,6 +17005,8 @@ PR 説明
 このワークスペースに Git コミットはありません
 推論
 このターゲットでは内蔵 WebView を利用できません
+このファイルは、開いているどのワークスペースにもありません。
+ブラウザーで開く
 文字起こしの接続先
 読み上げの接続先
 トークン
@@ -21205,6 +21213,8 @@ PR 描述
 此工作区暂无 Git 提交
 推理
 当前平台不支持内置 WebView
+此文件不在任何已打开的工作区中。
+在浏览器中打开
 语音转文字接口地址
 文字转语音接口地址
 推送令牌
@@ -72915,6 +72925,22 @@ func BrowserWebViewUnavailable(cx *core.Scope) string {
 func (msgs Messages) BrowserWebViewUnavailable() string {
 	return msgs.text(textBrowserWebViewUnavailable)
 }
+
+// BrowserFileElsewhere says "This file is in none of the open workspaces."
+// in the language the app shows under cx.
+func BrowserFileElsewhere(cx *core.Scope) string { return textFor(cx, textBrowserFileElsewhere) }
+
+// BrowserFileElsewhere is the package's BrowserFileElsewhere in the language of msgs.
+func (msgs Messages) BrowserFileElsewhere() string { return msgs.text(textBrowserFileElsewhere) }
+
+// BrowserOpenFile says "Open in Browser"
+// in the language the app shows under cx.
+//
+// Opens an HTML file of the workspace in the browser pane of the app.
+func BrowserOpenFile(cx *core.Scope) string { return textFor(cx, textBrowserOpenFile) }
+
+// BrowserOpenFile is the package's BrowserOpenFile in the language of msgs.
+func (msgs Messages) BrowserOpenFile() string { return msgs.text(textBrowserOpenFile) }
 
 // BrowserForwardDenied says "This device may not open pages that run on {host}. To allow it, pair it again there with {role} access."
 // in the language the app shows under cx.

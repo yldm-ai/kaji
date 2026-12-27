@@ -467,6 +467,9 @@ func (f *phoneFiles) fileRows(cx *core.Scope) core.Node {
 			core.Show{When: f.outline.Available, Then: func(cx *core.Scope) core.Node {
 				return row("editor-outline", lucide.ListTree, locales.DocumentOutline, func() { f.outlined.Set(true) })
 			}},
+			core.Show{When: func() bool { return state.WebPageFile(app.OpenFilePath.Get()) && cx.Env().HasWebView() }, Then: func(cx *core.Scope) core.Node {
+				return row("editor-open-browser", lucide.Globe, locales.BrowserOpenFile, func() { app.OpenFileInBrowser(app.OpenFilePath.GetUntracked()) })
+			}},
 			row("editor-attach", lucide.Paperclip, locales.ExplorerAttachChat, func() { f.attach(cx, protocol.FileEntry{Path: app.OpenFilePath.GetUntracked()}) }),
 			row("editor-copy-path", lucide.Copy, locales.ExplorerCopyPath, func() { cx.SetClipboard(app.OpenFilePath.GetUntracked()); cx.PlayHaptic(core.HapticLight) }),
 			row("editor-reveal-in-files", lucide.FolderOpen, locales.EditorRevealInFiles, func() {

@@ -6768,6 +6768,11 @@ rewindGitCheckpoint:
   message: "Git checkpoint: {ref}"
 browserWebViewUnavailable:
   message: Built-in WebView is unavailable on this target
+browserFileElsewhere:
+  message: "This file is in none of the open workspaces."
+browserOpenFile:
+  message: "Open in Browser"
+  description: "Opens an HTML file of the workspace in the browser pane of the app."
 browserForwardDenied:
   message: "This device may not open pages that run on {host}. To allow it, pair it again there with {role} access."
 browserForwardFailed:
