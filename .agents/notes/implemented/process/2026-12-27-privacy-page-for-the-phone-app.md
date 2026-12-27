@@ -1,4 +1,6 @@
-# A privacy page for Kaji on iPhone and iPad
+# Agent Note: A privacy page for Kaji on iPhone and iPad
+
+Status: implemented
 
 ## Problem
 

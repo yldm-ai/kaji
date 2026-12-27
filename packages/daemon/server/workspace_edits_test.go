@@ -298,7 +298,8 @@ func alterStore(t *testing.T, d *Daemon, statement string) {
 // breakWorkspaceList makes every read of the list of workspaces fail, while single workspaces can still be read and saved.
 func breakWorkspaceList(t *testing.T, d *Daemon, ws protocol.Workspace) {
 	t.Helper()
-	alterStore(t, d, `INSERT INTO workspaces(id, cwd, data, updated_at) VALUES (NULL, '', '{}', 0)`)
+	// The store names a record that does not parse by its ID, so one without an ID fails the whole list.
+	alterStore(t, d, `INSERT INTO workspaces(id, cwd, data, updated_at) VALUES (NULL, '', '{', 0)`)
 	// A saved change drops the list the store keeps in memory.
 	editTitle(t, d, ws.ID)
 	if _, _, err := d.store.ScanWorkspaces(false); err == nil {
@@ -322,7 +323,7 @@ func TestAdoptingAnArenaWinnerNamesTheLanesLeftOpen(t *testing.T) {
 	}
 	for _, lane := range lanes {
 		if _, ok, err := d.store.UpdateWorkspace(lane.ID, func(ws *protocol.Workspace) bool {
-			ws.ArenaGroupID = "arena"
+			ws.ArenaGroupID, ws.ArenaStart = "arena", d.git.BranchCommit(t.Context(), ws.Cwd, ws.Branch)
 			return true
 		}); err != nil || !ok {
 			t.Fatalf("join the arena: %v, %v", ok, err)
