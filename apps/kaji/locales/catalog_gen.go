@@ -2147,6 +2147,9 @@ const (
 	textProfilesApply
 	textSkillsTitle
 	textSkillsSubtitle
+	textSkillsFromProject
+	textSkillsFromUser
+	textSkillsFromKaji
 	textSkillsEmpty
 	textVoiceTitle
 	textVoiceSettingsSaved
@@ -6362,6 +6365,9 @@ var keyOfText = [numTexts]string{
 	"profilesApply",
 	"skillsTitle",
 	"skillsSubtitle",
+	"skillsFromProject",
+	"skillsFromUser",
+	"skillsFromKaji",
 	"skillsEmpty",
 	"voiceTitle",
 	"voiceSettingsSaved",
@@ -10575,6 +10581,9 @@ System prompt instructions…
 Apply
 Discovered Skills
 SKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and built-ins.
+Project
+Yours
+Kaji
 No skills discovered for this workspace.
 Voice, Dictation & Two-Way Speech
 Voice settings saved
@@ -14788,6 +14797,9 @@ YAML を保存
 適用
 検出済みスキル
 ワークスペース・~/.claude/skills・~/.codex/skills・組み込みから読み込まれた SKILL.md。
+プロジェクト
+自分用
+Kaji
 このワークスペースでスキルが見つかりませんでした。
 音声・ディクテーション・双方向会話
 音声設定を保存しました
@@ -19001,6 +19013,9 @@ YAML 工作流编辑器
 应用
 已发现技能
 从当前工作区、~/.claude/skills、~/.codex/skills 及内置目录加载的 SKILL.md 技能。
+项目
+你的
+Kaji
 当前工作区未发现技能。
 语音、听写与双工对话
 语音设置已保存
@@ -35923,6 +35938,27 @@ func SkillsSubtitle(cx *core.Scope) string { return textFor(cx, textSkillsSubtit
 
 // SkillsSubtitle is the package's SkillsSubtitle in the language of msgs.
 func (msgs Messages) SkillsSubtitle() string { return msgs.text(textSkillsSubtitle) }
+
+// SkillsFromProject says "Project"
+// in the language the app shows under cx.
+func SkillsFromProject(cx *core.Scope) string { return textFor(cx, textSkillsFromProject) }
+
+// SkillsFromProject is the package's SkillsFromProject in the language of msgs.
+func (msgs Messages) SkillsFromProject() string { return msgs.text(textSkillsFromProject) }
+
+// SkillsFromUser says "Yours"
+// in the language the app shows under cx.
+func SkillsFromUser(cx *core.Scope) string { return textFor(cx, textSkillsFromUser) }
+
+// SkillsFromUser is the package's SkillsFromUser in the language of msgs.
+func (msgs Messages) SkillsFromUser() string { return msgs.text(textSkillsFromUser) }
+
+// SkillsFromKaji says "Kaji"
+// in the language the app shows under cx.
+func SkillsFromKaji(cx *core.Scope) string { return textFor(cx, textSkillsFromKaji) }
+
+// SkillsFromKaji is the package's SkillsFromKaji in the language of msgs.
+func (msgs Messages) SkillsFromKaji() string { return msgs.text(textSkillsFromKaji) }
 
 // SkillsEmpty says "No skills discovered for this workspace."
 // in the language the app shows under cx.

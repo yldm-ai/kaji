@@ -298,6 +298,8 @@ type AgentSkill struct {
 	Source      string `json:"source"` // "workspace" | "user" | "builtin"
 	Path        string `json:"path,omitempty"`
 	Content     string `json:"content,omitempty"`
+	// Agents are the provider IDs of the agents known to read the folders the skill is in, whether they are installed or not.
+	Agents []string `json:"agents,omitempty"`
 }
 
 // --- GitHub Forge & Worktree ---
