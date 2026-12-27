@@ -1282,6 +1282,10 @@ usageHistoryProjects:
   message: "Projects"
 usageHistoryDays:
   message: "{count, plural, one {# day} other {# days}}"
+usageHistoryYear:
+  message: "1 year"
+usageHistoryAll:
+  message: "All time"
 usageHistoryEmpty:
   message: "No turn ended in these days."
 usageHistoryNoProject:

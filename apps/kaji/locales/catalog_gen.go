@@ -2170,6 +2170,8 @@ const (
 	textUsageHistorySpend
 	textUsageHistoryModels
 	textUsageHistoryProjects
+	textUsageHistoryYear
+	textUsageHistoryAll
 	textUsageHistoryEmpty
 	textUsageHistoryNoProject
 	textUsageHistoryDefaultModel
@@ -6445,6 +6447,8 @@ var keyOfText = [numTexts]string{
 	"usageHistorySpend",
 	"usageHistoryModels",
 	"usageHistoryProjects",
+	"usageHistoryYear",
+	"usageHistoryAll",
 	"usageHistoryEmpty",
 	"usageHistoryNoProject",
 	"usageHistoryDefaultModel",
@@ -10718,6 +10722,8 @@ Turns
 Spend
 Models
 Projects
+1 year
+All time
 No turn ended in these days.
 No project
 Default model
@@ -14991,6 +14997,8 @@ Kaji が管理するローカルサービスが必要です。
 費用
 モデル
 プロジェクト
+1年
+全期間
 この期間に終わったターンはありません。
 プロジェクトなし
 既定のモデル
@@ -19264,6 +19272,8 @@ Token
 费用
 模型
 项目
+1 年
+全部时间
 这段时间没有结束的轮次。
 无项目
 默认模型
@@ -36072,6 +36082,20 @@ func (msgs Messages) UsageHistoryDays(count int) string {
 		}
 	}
 }
+
+// UsageHistoryYear says "1 year"
+// in the language the app shows under cx.
+func UsageHistoryYear(cx *core.Scope) string { return textFor(cx, textUsageHistoryYear) }
+
+// UsageHistoryYear is the package's UsageHistoryYear in the language of msgs.
+func (msgs Messages) UsageHistoryYear() string { return msgs.text(textUsageHistoryYear) }
+
+// UsageHistoryAll says "All time"
+// in the language the app shows under cx.
+func UsageHistoryAll(cx *core.Scope) string { return textFor(cx, textUsageHistoryAll) }
+
+// UsageHistoryAll is the package's UsageHistoryAll in the language of msgs.
+func (msgs Messages) UsageHistoryAll() string { return msgs.text(textUsageHistoryAll) }
 
 // UsageHistoryEmpty says "No turn ended in these days."
 // in the language the app shows under cx.
