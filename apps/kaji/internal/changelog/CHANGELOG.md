@@ -43,6 +43,7 @@
 - The list of subagents names the model that really answers for each of Claude's subagents, next to its type.
 - A turn that makes the same call 20 times in a row with the same result is stopped instead of running on; `turn_repeat_calls` in the daemon's settings changes the number, and 0 turns it off.
 - Models you mark with the star in the model browser stand above all others there, in the model menu of the message box and on Home, and choosing one switches to its agent too.
+- The search of the model browser finds a model however you spell its name, such as "opus55" or "claude opus" for Opus 5.5
 - Settings > MCP servers and a project's settings find servers in the official MCP registry: a result shows who published it and the whole command or address, and fills in the form, where keys go to the secrets; `kaji mcp search` lists them.
 - A session profile you add, change or delete works in new sessions at once, not only after the daemon starts again.
 - Updating a plugin works for annotated Git tags, leaves a switched-off plugin off without starting it, and no longer waits for programs its build left running.
