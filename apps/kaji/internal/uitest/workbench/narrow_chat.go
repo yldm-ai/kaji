@@ -3,6 +3,7 @@
 package workbench
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/desktop"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // insideTheChat fails the test when something in the view with TestID id is cut off by the edges of the conversation.
@@ -39,30 +41,33 @@ func ChatBesideTools(t *testing.T) {
 	app.Settle()
 	app.Screenshot("chat-beside-tools/01-review")
 
-	send := func(text string) {
-		t.Helper()
-		app.Type("id:session-composer", text)
-		app.Key("enter")
-		fixture.WaitState(t, app, 5*time.Second, func() bool { return st.ComposerDraft.GetUntracked() == "" })
-	}
-	send("Please publish the package once the checks of the last change are through")
+	app.Type("id:session-composer", "Please publish the package once the checks of the last change are through")
+	app.Key("enter")
 	app.WaitFor("id:permission-card", 20*time.Second)
-	send("Then write the notes of the release and send them to me for a last look")
-	send("Tag it")
+	// While a request waits, what is typed answers it, so other clients queue the messages.
+	cl := fixture.DialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	session := fixture.ReadState(app, st.SelectedSessionID.GetUntracked)
+	for _, text := range []string{"Then write the notes of the release and send them to me for a last look", "Tag it"} {
+		if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: session, Text: text, Queue: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	fixture.WaitState(t, app, 5*time.Second, func() bool {
 		s := st.SelectedSession()
 		return s != nil && len(s.QueuedMessages) == 2
 	})
 	app.Settle()
 	app.Screenshot("chat-beside-tools/02-waiting")
-	for _, id := range []string{"permission-card", "session-composer"} {
+	for _, id := range []string{"permission-card", "session-composer", "composer-tray", "session-conversation"} {
 		insideTheChat(t, app, id)
 	}
 
 	app.Resize(desktop.WindowLimits.MinWidth, 700)
 	app.Settle()
 	app.Screenshot("chat-beside-tools/03-smallest-window")
-	for _, id := range []string{"permission-card", "session-composer"} {
+	for _, id := range []string{"permission-card", "session-composer", "composer-tray", "session-conversation"} {
 		insideTheChat(t, app, id)
 	}
 	if pane := fixture.ReadState(app, st.ActivePane.GetUntracked); pane != state.PaneChat {

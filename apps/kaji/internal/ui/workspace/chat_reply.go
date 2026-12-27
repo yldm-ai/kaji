@@ -167,7 +167,8 @@ func replySpeaker(cx *core.Scope, app *state.AppState, sessionID func() string) 
 		return sessionID()
 	}
 	return core.View{TestID: "reply-speaker", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Padding: core.Symmetric(4, 0)}, Children: []core.Node{
-		motion.Portrait("ken", 34), theme.Textf(speaker, 14, ui.Semibold, ui.ColorsOf(cx).Accent),
+		motion.Portrait("ken", 34),
+		core.Text{ContentFunc: speaker, MaxLines: 1, Style: core.Style{FontSize: 14, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Accent)},
 		core.View{Style: core.Style{Height: core.Pt(1), FlexGrow: 1, Background: core.RGBA(0xcca65e, .48)}},
 	}}
 }
