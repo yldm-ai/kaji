@@ -19,7 +19,7 @@ func (d *Daemon) wireSessionReader() {
 		if req.Provider != "" {
 			current = &metadata.Candidate{Provider: req.Provider, Model: req.Model}
 		}
-		src := d.providers
+		src := d.providers()
 		candidates := preferCandidate(metadata.ResolveCandidates(src.Snapshots(ctx), d.cfgMgr.Config().MetadataGeneration, current), current)
 		return metadata.GenerateWithFallback(ctx, src, req.Cwd, req.Prompt, session.SessionReadSchema, session.ValidateSessionReadReply, candidates, metadata.DefaultTimeout)
 	})

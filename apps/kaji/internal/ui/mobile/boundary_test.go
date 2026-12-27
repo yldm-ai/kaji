@@ -56,12 +56,13 @@ func TestImportBoundaries(t *testing.T) {
 				if in(imported, ui+"desktop") && !in(pkg, ui+"desktop") && pkg != ui+"shell" {
 					t.Errorf("%s imports desktop presentation %s outside the layout selector", path, imported)
 				}
-				if in(pkg, ui+"desktop") && (in(imported, ui+"phone") || in(imported, ui+"shell")) {
+				if in(imported, ui+"phone") && !in(pkg, ui+"phone") && !in(pkg, ui+"mobile") && pkg != app+"/mobile" {
+					t.Errorf("%s imports phone presentation %s outside the phone app", path, imported)
+				}
+				if in(pkg, ui+"desktop") && in(imported, ui+"shell") {
 					t.Errorf("%s imports %s from the desktop layout", path, imported)
 				}
-			}
-			// Each shell belongs to one executable. The tests may start either.
-			if !strings.HasSuffix(path, "_test.go") && !in(pkg, app+"/internal/uitest") {
+				// Each shell belongs to one executable. The tests may start either.
 				if in(imported, ui+"mobile") && !in(pkg, ui+"mobile") && pkg != app+"/mobile" {
 					t.Errorf("%s imports the phone's shell, which only the phone's app may", path)
 				}
@@ -88,7 +89,7 @@ func TestImportBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"mobile", "mobile/pages", "mobile/spaces", "mobile/thread", "desktop/screens", "desktop/sidebar", "desktop/workspace", "phone/sheets", "shell", "hostview", "approot"} {
+	for _, name := range []string{"mobile", "mobile/pages", "mobile/spaces", "mobile/thread", "desktop/screens", "desktop/sidebar", "desktop/workspace", "phone/sheets", "phone/navigation", "phone/palette", "shell", "hostview", "approot"} {
 		if !seen[ui+name] {
 			t.Errorf("found no files of internal/ui/%s, so the test checks nothing", name)
 		}

@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -125,9 +126,9 @@ func workMic(cx *core.Scope, w *WorkCompose) core.Node {
 	})
 	// A page opened to be dictated to listens as soon as it knows who the text goes to.
 	cx.Effect(func() {
-		if w.App.Shell.ComposeDictate.Get() && w.To.Get().Key != "" {
+		if navigation.Of(w.App.Shell).ComposeDictate.Get() && w.To.Get().Key != "" {
 			cx.Untrack(func() {
-				w.App.Shell.ComposeDictate.Set(false)
+				navigation.Of(w.App.Shell).ComposeDictate.Set(false)
 				if !listening.Get() {
 					// Under the page: what this effect starts would stop as it runs again.
 					cx.Run(press)
@@ -261,16 +262,16 @@ func (w *WorkCompose) Sheets(cx *core.Scope) core.Node {
 		}),
 		phoneBranchPicker(cx, w.App, w.Branches, shut(w.Branches)),
 		phone.Sheet{TestID: "compose-check-sheet", Open: w.Checking.Get, OnClose: shut(w.Checking), Title: func() string { return locales.StudioCheck(cx) }, Children: []core.Node{
-			phone.Pad(0, phone.Field{TestID: "studio-check", Mono: true, Value: w.Form.Check.get, OnChange: w.Form.Check.set, OnSubmit: shut(w.Checking), Placeholder: func() string { return locales.StudioCheckHint(cx) }}),
+			phone.Pad(0, phone.Field{TestID: "studio-check", Mono: true, Value: w.Form.Check.Get, OnChange: w.Form.Check.Set, OnSubmit: shut(w.Checking), Placeholder: func() string { return locales.StudioCheckHint(cx) }}),
 			core.Each(w.checks, func(c string) string { return c }, func(cx *core.Scope, c func() string, i func() int) core.Node {
-				return phone.ActionRow{TestID: "compose-check-" + strconv.Itoa(i()), Icon: lucide.Terminal, Text: c, Checked: func() bool { return w.Form.Check.get() == c() }, OnPress: func() {
-					w.Form.Check.set(c())
+				return phone.ActionRow{TestID: "compose-check-" + strconv.Itoa(i()), Icon: lucide.Terminal, Text: c, Checked: func() bool { return w.Form.Check.Get() == c() }, OnPress: func() {
+					w.Form.Check.Set(c())
 					shut(w.Checking)()
 				}}
 			}),
 		}},
 		phone.Sheet{TestID: "compose-options-sheet", Open: w.Options.Get, OnClose: shut(w.Options), Title: func() string { return locales.PhWorkOptions(cx) }, Children: []core.Node{
-			core.Show{When: func() bool { return w.To.Get().Order() }, Then: func(cx *core.Scope) core.Node { return w.Form.options(cx, w) }, Else: w.sessionOptions},
+			core.Show{When: func() bool { return w.To.Get().Order() }, Then: func(cx *core.Scope) core.Node { return options(cx, w) }, Else: w.sessionOptions},
 		}},
 	}
 }
@@ -291,7 +292,7 @@ func (w *WorkCompose) sessionOptions(cx *core.Scope) core.Node {
 			line(lucide.Copy, locales.PhWorkCopies, companydata.HomeCountPicker(cx, app, phone.PickerFace(cx, nil, func() string { return strconv.Itoa(h.Count.Get()) }, core.Style{}))),
 			phone.ActionRow{TestID: "home-dispatch-host", Icon: lucide.Monitor, Text: func() string { return locales.HomeHost(cx) }, Value: func() string { return phone.HostName(app) }, Push: true, OnPress: func() {
 				w.Close()
-				app.Shell.HostsOpen.Set(true)
+				navigation.Of(app.Shell).HostsOpen.Set(true)
 			}},
 		),
 		phoneDispatchRecords(cx, h),

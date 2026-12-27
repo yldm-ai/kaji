@@ -85,8 +85,7 @@ func TestPressedNotificationWaitsForItsHost(t *testing.T) {
 		app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
 			s = NewAppState(cx, BootOptions{DaemonURL: url, SkipFirstRun: true})
 			s.Hosts.Update(func(hosts []HostEntry) []HostEntry { return append(hosts[:len(hosts):len(hosts)], more...) })
-			s.CompactLayout.Set(true)
-			s.Shell.SelectMobileTab(MobileTabControl)
+			MountTestPages(s).Control()
 			s.WatchPendingSessionLinks(cx)
 			cx.Post(func() { s.OpenNotificationTarget(target, func() { *opened++ }) })
 			return ui.Toasts{Toaster: s.Toasts}
@@ -106,8 +105,8 @@ func TestPressedNotificationWaitsForItsHost(t *testing.T) {
 		answer()
 		app.WaitUntil(10*time.Second, func() bool { return *opened == 1 })
 		app.Settle()
-		if got := s.SelectedSessionID.GetUntracked(); got != "session-one" || s.Shell.PhoneTop().Page != PhoneThread {
-			t.Fatalf("shows session %q on %+v", got, s.Shell.PhoneTop())
+		if got := s.SelectedSessionID.GetUntracked(); got != "session-one" || s.Shell.Pages.Position().Page != "thread" {
+			t.Fatalf("shows session %q on %+v", got, s.Shell.Pages.Position())
 		}
 	})
 	t.Run("terminal", func(t *testing.T) {
@@ -121,13 +120,13 @@ func TestPressedNotificationWaitsForItsHost(t *testing.T) {
 	})
 	t.Run("the user goes elsewhere", func(t *testing.T) {
 		app, s, answer, opened := start(t, "session:session-one")
-		s.Shell.OpenSettings()
+		MountTestPages(s).Settings()
 		app.Settle()
 		answer()
 		app.WaitUntil(10*time.Second, listed(s))
 		app.Settle()
-		if *opened != 0 || s.Shell.PhoneTop().Page != PhoneSettings {
-			t.Fatalf("left the settings for %+v", s.Shell.PhoneTop())
+		if *opened != 0 || s.Shell.Pages.Position().Page != "settings" {
+			t.Fatalf("left the settings for %+v", s.Shell.Pages.Position())
 		}
 	})
 	t.Run("gone", func(t *testing.T) {

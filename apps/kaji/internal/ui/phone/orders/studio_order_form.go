@@ -7,7 +7,6 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
@@ -15,70 +14,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// FormText is a text of the order form, which lives in the draft of the picked project and department.
-type FormText struct {
-	get func() string
-	set func(string)
-}
-
-func NewFormText(get func() string, set func(string)) FormText { return FormText{get: get, set: set} }
-
-func SignalText(s *core.Signal[string]) FormText { return FormText{s.Get, s.Set} }
-
-// OrderForm is an order as the phone's Compose page writes it: the office's own drafts, choices and gates.
-type OrderForm struct {
-	App  *state.AppState
-	Game *state.StudioState
-
-	Company    func() protocol.StudioProfile
-	Floors     func() int
-	Floor      *core.Signal[int]
-	Room       func() companydata.StudioRoom
-	PickFloor  func(int)
-	PickRoom   func(int)
-	RoomLead   func(companydata.StudioRoom) string
-	Continuing func() bool
-	StartOver  func()
-	Project    *core.Signal[string]
-
-	// ordering is on while Compose writes an order, and aim points it at a project, a department and who leads.
-	Ordering *core.Signal[bool]
-	Aim      func(project, room string, level int, lead string)
-	// blocked says why the order cannot go although it is written, "" when it can.
-	Blocked func() string
-
-	Lead      *core.Signal[string]
-	Candidate func() protocol.Bot
-	LeadName  func() string
-	PickLead  func(string)
-	Swarm     func() bool // the lead is AGY's own swarm
-	Seats     func() int
-	SetSeats  func(int)
-
-	Brief, Criteria, Check, DesignCheck, QualityCheck FormText
-
-	Native, Kickoff                    *core.Signal[bool]
-	Members, Parallel, Quotas, Budget  FormText
-	SwarmHint                          func() string
-	CanCycle                           func() bool
-	Cycling, Managed, Recruit, Release *core.Signal[bool]
-	CycleHint                          func() string
-	Objective, CycleBudget, CycleTurns FormText
-	TurnMinutes, CheckMinutes, Heads   FormText
-	Signals, Rounds, Repairs, Watch    FormText
-
-	Dispatch                                                            func(delivery, enqueue, cycle bool)
-	CannotDispatch, CannotDeliver, CannotQueue, CannotSave, CannotCycle func() bool
-
-	Save       func()
-	Plans      func() []companydata.StudioPlan
-	PlanPlace  func(companydata.StudioPlan) string
-	LoadPlan   func(companydata.StudioPlan)
-	DeletePlan func(string)
-}
-
 // options are the parts of an order besides its text, its project and who does it: where it lands and who leads, what must hold when it is done, how many work on it, and what else can become of it.
-func (f OrderForm) options(cx *core.Scope, w *WorkCompose) core.Node {
+func options(cx *core.Scope, w *WorkCompose) core.Node {
+	f := w.Form
 	app := f.App
 	const none, departments, leads = 0, 1, 2
 	sheet := core.NewSignal(cx, none)
@@ -89,15 +27,15 @@ func (f OrderForm) options(cx *core.Scope, w *WorkCompose) core.Node {
 	inset := func(children ...core.Node) core.Node {
 		return core.View{Style: core.Style{Gap: 14, Padding: core.Symmetric(12, phone.Inset)}, Children: children}
 	}
-	field := func(id string, label, hint func() string, text FormText) phone.OrderField {
-		return phone.OrderField{TestID: id, Label: label, Hint: hint, Value: text.get, OnChange: text.set}
+	field := func(id string, label, hint func() string, text companydata.FormText) phone.OrderField {
+		return phone.OrderField{TestID: id, Label: label, Hint: hint, Value: text.Get, OnChange: text.Set}
 	}
-	command := func(id string, label, hint func(*core.Scope) string, text FormText) core.Node {
+	command := func(id string, label, hint func(*core.Scope) string, text companydata.FormText) core.Node {
 		in := field(id, say(label), say(hint), text)
 		in.Mono = true
 		return in
 	}
-	number := func(id string, label, hint func() string, text FormText) core.Node {
+	number := func(id string, label, hint func() string, text companydata.FormText) core.Node {
 		in := field(id, label, hint, text)
 		in.Number = true
 		return in
@@ -111,7 +49,7 @@ func (f OrderForm) options(cx *core.Scope, w *WorkCompose) core.Node {
 			field("studio-quotas", say(locales.StudioQuotas), nil, f.Quotas),
 			number("studio-budget", say(locales.StudioBudgetUSD), f.SwarmHint, f.Budget),
 			phone.OrderBleed(phone.OrderSwitch{TestID: "studio-kickoff", Text: say(locales.StudioKickoff), Note: func() string {
-				n, _ := strconv.Atoi(strings.TrimSpace(f.Members.get()))
+				n, _ := strconv.Atoi(strings.TrimSpace(f.Members.Get()))
 				return fmt.Sprintf("%s · %d + %s", locales.StudioTurns(cx), 2+2*n, locales.StudioExtraTurns(cx))
 			}, On: f.Kickoff.Get, OnChange: f.Kickoff.Set}),
 		)
@@ -222,14 +160,14 @@ func (f OrderForm) options(cx *core.Scope, w *WorkCompose) core.Node {
 					}),
 				}}
 			}},
-			phone.OrderField{TestID: "studio-criteria", Label: say(locales.StudioCriteria), Value: f.Criteria.get, OnChange: f.Criteria.set, Multiline: true},
+			phone.OrderField{TestID: "studio-criteria", Label: say(locales.StudioCriteria), Value: f.Criteria.Get, OnChange: f.Criteria.Set, Multiline: true},
 		),
 		core.Show{When: func() bool { return !f.Swarm() }, Then: func(cx *core.Scope) core.Node {
 			return core.Group{phone.OrderRule(cx), phone.OrderSwitch{TestID: "studio-native", Icon: lucide.Network, Text: say(locales.StudioNative), On: f.Native.Get, OnChange: f.Native.Set}, native}
 		}},
 		core.Show{When: f.CanCycle, Then: func(cx *core.Scope) core.Node {
 			return core.Group{phone.OrderRule(cx), phone.OrderSwitch{TestID: "studio-cycle", Icon: lucide.GitBranch, Text: say(locales.StudioCycle), On: f.Cycling.Get, OnChange: func(on bool) {
-				f.Objective.set("")
+				f.Objective.Set("")
 				f.Managed.Set(false)
 				f.Cycling.Set(on)
 			}}, cycle}
@@ -238,15 +176,16 @@ func (f OrderForm) options(cx *core.Scope, w *WorkCompose) core.Node {
 		core.Show{When: func() bool { return len(f.Plans()) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "studio-plans", Children: []core.Node{
 				phone.SectionHeader(cx, say(locales.StudioPlans), func() string { return strconv.Itoa(len(f.Plans())) }),
-				core.View{Children: []core.Node{core.Each(f.Plans, func(p companydata.StudioPlan) string { return p.ID }, f.plan(w))}},
+				core.View{Children: []core.Node{core.Each(f.Plans, func(p companydata.StudioPlan) string { return p.ID }, w.plan())}},
 			}}
 		}},
-		f.sheets(cx, w, sheet, departments, leads),
+		w.sheets(cx, sheet, departments, leads),
 	}}
 }
 
 // plan is an order saved for later: a press brings it back into the form, and deleting it takes a second press.
-func (f OrderForm) plan(w *WorkCompose) func(*core.Scope, func() companydata.StudioPlan, func() int) core.Node {
+func (w *WorkCompose) plan() func(*core.Scope, func() companydata.StudioPlan, func() int) core.Node {
+	f := w.Form
 	return func(cx *core.Scope, item func() companydata.StudioPlan, _ func() int) core.Node {
 		id, confirm := item().ID, core.NewSignal(cx, false)
 		return core.Group{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: []core.Node{
@@ -264,7 +203,8 @@ func (f OrderForm) plan(w *WorkCompose) func(*core.Scope, func() companydata.Stu
 }
 
 // sheets are the options' lists: a department on one of the company's floors, and a lead.
-func (f OrderForm) sheets(cx *core.Scope, w *WorkCompose, sheet *core.Signal[int], departments, leads int) core.Node {
+func (w *WorkCompose) sheets(cx *core.Scope, sheet *core.Signal[int], departments, leads int) core.Node {
+	f := w.Form
 	shut := func() { sheet.Set(0) }
 	of := func(kind int, title func(*core.Scope) string, children ...core.Node) core.Node {
 		return phone.Sheet{TestID: fmt.Sprintf("studio-sheet-%d", kind), Open: func() bool { return sheet.Get() == kind }, OnClose: shut, Title: func() string { return title(cx) }, Children: children}

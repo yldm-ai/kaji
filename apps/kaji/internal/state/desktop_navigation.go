@@ -1,11 +1,11 @@
 package state
 
 import (
-	"github.com/yldm-ai/kaji/packages/protocol"
 	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Each window remembers locations on its current host. Only navigation signals belong here, never transcript updates, drafts or running operations.
@@ -50,7 +50,7 @@ func (sh *ShellUIState) watchDesktopNavigation(cx *core.Scope) {
 	cx.Effect(func() {
 		host := app.ActiveHostID.Get()
 		loc := desktopLocation{nav: app.ActiveNav.Get().Canonical()}
-		if app.CompactLayout.Get() {
+		if app.SinglePane.Get() {
 			sh.TerminalDock.Set("")
 			return
 		}
@@ -93,7 +93,7 @@ func (sh *ShellUIState) updateHistoryButtons() {
 // Navigate skips workspaces and sessions that have disappeared. Revisiting an editor only selects a buffer that is still open.
 func (sh *ShellUIState) Navigate(delta int) bool {
 	app, h := sh.app, &sh.history
-	if (delta != -1 && delta != 1) || app.CompactLayout.GetUntracked() || h.host != app.ActiveHostID.GetUntracked() {
+	if (delta != -1 && delta != 1) || app.SinglePane.GetUntracked() || h.host != app.ActiveHostID.GetUntracked() {
 		return false
 	}
 	for i := h.index + delta; i >= 0 && i < len(h.entries); i += delta {
@@ -171,7 +171,7 @@ func (loc desktopLocation) available(app *AppState) bool {
 
 // TerminalDock holds the owning workspace ID. Hiding the panel detaches its view without killing the daemon PTY.
 func (s *AppState) DockAvailable() bool {
-	return !s.CompactLayout.Get() && s.ActiveNav.Get() == NavWorkspace && s.SelectedWorkspaceID.Get() != "" && s.ActivePane.Get() != PaneTerminal && s.SplitPane.Get() != PaneTerminal
+	return !s.SinglePane.Get() && s.ActiveNav.Get() == NavWorkspace && s.SelectedWorkspaceID.Get() != "" && s.ActivePane.Get() != PaneTerminal && s.SplitPane.Get() != PaneTerminal
 }
 
 func (s *AppState) DockVisible() bool {

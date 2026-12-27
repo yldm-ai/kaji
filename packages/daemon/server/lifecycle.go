@@ -233,7 +233,7 @@ func (d *Daemon) diagWorkspaceSection() string {
 }
 
 func (d *Daemon) diagProviderSection(ctx context.Context) string {
-	list := d.providers.Snapshots(ctx)
+	list := d.providers().Snapshots(ctx)
 	ready := 0
 	var unavailable []string
 	for _, p := range list {

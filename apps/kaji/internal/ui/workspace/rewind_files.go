@@ -13,7 +13,7 @@ import (
 )
 
 // RewindFiles says what going back to a message does to the files, or why they cannot go back. Nothing stands there until the host has told.
-func RewindFiles(cx *core.Scope, app *state.AppState) core.Node {
+func RewindFiles(cx *core.Scope, app *state.AppState, size core.Points) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{When: func() bool { return app.Rewind.Result.Get() != nil }, Then: func(cx *core.Scope) core.Node {
 		preview := func() protocol.RewindPreview {
@@ -21,10 +21,6 @@ func RewindFiles(cx *core.Scope, app *state.AppState) core.Node {
 				return *p
 			}
 			return protocol.RewindPreview{}
-		}
-		size := core.Points(12)
-		if cx.Env().Idiom() == core.IdiomPhone {
-			size = 14
 		}
 		line := theme.Textf(func() string { return rewindSummary(cx, preview()) }, size, ui.Regular, colors.Muted)
 		line.TestID = "rewind-files-summary"

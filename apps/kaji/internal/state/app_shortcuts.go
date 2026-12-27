@@ -28,11 +28,8 @@ func ParseComposeLink(raw string) (dictate, ok bool) {
 
 // OpenComposeLink opens the page of a new conversation, which starts listening with dictate. A wide window has Home's composer instead.
 func (s *AppState) OpenComposeLink(dictate bool) {
-	if s.CompactLayout.GetUntracked() {
-		s.Scope.Batch(func() {
-			s.Shell.OpenCompose(ComposeTarget{})
-			s.Shell.ComposeDictate.Set(dictate)
-		})
+	if pages := s.Shell.Pages; pages != nil {
+		pages.Compose(dictate)
 		return
 	}
 	s.ActiveNav.Set(NavHome)
@@ -42,7 +39,9 @@ func (s *AppState) OpenComposeLink(dictate bool) {
 // LeaveForLink closes what would cover the page a link or a notification is about to open: the page of a new conversation, whose draft stays, and the pictures.
 func (s *AppState) LeaveForLink() {
 	s.Scope.Batch(func() {
-		s.Shell.ComposeOpen.Set(false)
+		if pages := s.Shell.Pages; pages != nil {
+			pages.CloseCompose()
+		}
 		s.PictureShow.Set(nil)
 	})
 }

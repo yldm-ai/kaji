@@ -459,7 +459,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			}
 		case id == "tab:copy-path":
 			if ws := app.SelectedWorkspace(); ws != nil {
-				p := filepath.Join(ws.Cwd, filepath.FromSlash(app.OpenFilePath.GetUntracked()))
+				p := state.FullPath(*ws, app.OpenFilePath.GetUntracked())
 				cx.SetClipboard(p)
 				app.NotifyInfo(locales.ShellCopied(cx, p))
 			}
@@ -552,7 +552,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		return wasNarrowed
 	})
 	ref := &base.CommandRef{}
-	tabs := core.Show{When: func() bool { return !narrowed.Get() && !app.CompactLayout.Get() }, Then: func(cx *core.Scope) core.Node {
+	tabs := core.Show{When: func() bool { return !narrowed.Get() && !app.SinglePane.Get() }, Then: func(cx *core.Scope) core.Node {
 		return searchTabs(cx, app, func() paletteScope { return scope.Get().Scope }, func(next paletteScope) {
 			raw := query.GetUntracked()
 			if pq := parsePaletteQuery(raw); pq.Scope != scopeAll && pq.Scope != next {
@@ -1597,7 +1597,7 @@ func verbItems(cx *core.Scope, app *state.AppState, needsUser bool) []base.Comma
 		running = a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing
 	}
 	ship := false
-	if inWorkspace && !app.CompactLayout.Get() {
+	if inWorkspace && !app.SinglePane.Get() {
 		primary, _ := app.Ship.Action()
 		ship = primary.Kind != state.ShipNone && !primary.Disabled() && !primary.AboutSession()
 	}

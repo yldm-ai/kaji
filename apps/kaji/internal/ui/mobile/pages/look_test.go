@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	orderui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/orders"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -38,7 +39,7 @@ func (r *phoneHostRig) wantLine(what string, want ...string) {
 }
 
 func TestComposeLinesUpPeopleBeforeProviders(t *testing.T) {
-	r := startCompose(t, state.ComposeTarget{Staff: "mia"})
+	r := startCompose(t, navigation.ComposeTarget{Staff: "mia"})
 	r.wantLine("Mia was asked", "staff-mia", "staff-ken", "session-codex", "session-claude", orderui.WorkAll)
 	if f := r.Find("id:compose-to-staff-mia").WindowFrame(); f.Origin.X < 0 || f.Origin.X+f.Size.Width > 390 {
 		t.Fatalf("the chosen one is out of sight: %v", f)
@@ -50,7 +51,7 @@ func TestComposeTakesInWhoComesLate(t *testing.T) {
 	r := startPhoneHost(t, nil, nil, PhoneCompose)
 	staff := r.s.Shell.Studio.GetUntracked().Staff
 	r.s.Providers.Set(phoneHostProviders[:1])
-	r.s.Shell.OpenCompose(state.ComposeTarget{Provider: "codex"})
+	navigation.Of(r.s.Shell).OpenCompose(navigation.ComposeTarget{Provider: "codex"})
 	r.wantLine("before the host has said much", "session-codex", orderui.WorkAll)
 	r.s.Providers.Set(phoneHostProviders)
 	r.wantLine("after the providers", "session-codex", "session-claude", orderui.WorkAll)
@@ -59,10 +60,10 @@ func TestComposeTakesInWhoComesLate(t *testing.T) {
 	r.wantLine("after the staff", "session-codex", "session-claude", "staff-ken", orderui.WorkAll)
 
 	// The page waits for the person it was opened for.
-	r.s.Shell.ComposeOpen.Set(false)
+	navigation.Of(r.s.Shell).ComposeOpen.Set(false)
 	staff.Set(nil)
 	r.Settle()
-	r.s.Shell.OpenCompose(state.ComposeTarget{Staff: "ken"})
+	navigation.Of(r.s.Shell).OpenCompose(navigation.ComposeTarget{Staff: "ken"})
 	r.wantLine("before Ken is known", "session-codex", "session-claude", orderui.WorkAll)
 	if r.Enabled("id:home-dispatch-send") {
 		t.Fatal("a text for nobody can be sent")
@@ -79,7 +80,7 @@ func TestComposeWaitsForTheDefaultSession(t *testing.T) {
 	r := startPhoneHost(t, nil, nil, PhoneCompose)
 	r.s.Providers.Set(nil)
 	r.Settle()
-	r.s.Shell.OpenCompose(state.ComposeTarget{})
+	navigation.Of(r.s.Shell).OpenCompose(navigation.ComposeTarget{})
 	r.Settle()
 	r.s.Providers.Set(phoneHostProviders)
 	r.Settle()
@@ -106,7 +107,7 @@ func TestComposeKeepsWhatWasTypedBeforeTheHostAnswered(t *testing.T) {
 			t.Fatal("the host has no project")
 		}
 		r.s.Projects.Set(nil)
-		r.s.Shell.OpenCompose(state.ComposeTarget{Provider: "codex"})
+		navigation.Of(r.s.Shell).OpenCompose(navigation.ComposeTarget{Provider: "codex"})
 		r.Settle()
 		r.Type("id:home-dispatch-input", "Pl")
 		r.s.Projects.Set(projects)
@@ -120,15 +121,15 @@ func TestComposeKeepsWhatWasTypedBeforeTheHostAnswered(t *testing.T) {
 	t.Run("staff", func(t *testing.T) {
 		r := startPhoneHost(t, nil, nil, PhoneCompose)
 		r.s.Home.SetDraft("For a session")
-		r.s.Shell.OpenCompose(state.ComposeTarget{Staff: "ken"})
+		navigation.Of(r.s.Shell).OpenCompose(navigation.ComposeTarget{Staff: "ken"})
 		r.Settle()
 		r.s.Shell.Studio.GetUntracked().Staff.Set([]protocol.StudioEmployee{{ID: "ken", Name: "Ken", Room: "engineering"}})
 		text(r, "")
-		r.s.Shell.ComposeOpen.Set(false)
+		navigation.Of(r.s.Shell).ComposeOpen.Set(false)
 		r.s.Shell.Studio.GetUntracked().Staff.Set(nil)
 		r.s.Home.SetDraft("")
 		r.Settle()
-		r.s.Shell.OpenCompose(state.ComposeTarget{Staff: "ken"})
+		navigation.Of(r.s.Shell).OpenCompose(navigation.ComposeTarget{Staff: "ken"})
 		r.Settle()
 		r.Type("id:home-dispatch-input", "Plan")
 		r.s.Shell.Studio.GetUntracked().Staff.Set([]protocol.StudioEmployee{{ID: "ken", Name: "Ken", Room: "engineering"}})
@@ -149,7 +150,7 @@ func TestComposeLeadsModelIsARow(t *testing.T) {
 	for _, tag := range phoneLanguages {
 		sessions, ready := phoneCompany()
 		r := startPhoneHost(t, sessions, ready, PhoneCompose, nsgotest.Size(320, 640), nsgotest.Environment(core.Environment{Locale: tag}))
-		r.s.Shell.OpenCompose(state.ComposeTarget{Staff: "mia"})
+		navigation.Of(r.s.Shell).OpenCompose(navigation.ComposeTarget{Staff: "mia"})
 		r.Settle()
 		r.Advance(time.Second)
 		r.Press("id:compose-options")
@@ -263,14 +264,14 @@ func TestControlNarrowDeckKeepsItsWords(t *testing.T) {
 // The keyboard comes up with the page, and on a phone on its side it leaves room for the text and what sends it. The recipients and the choices make way until it is gone.
 func TestComposeSendsAboveTheKeyboard(t *testing.T) {
 	const keyboard = 200
-	for name, to := range map[string]state.ComposeTarget{"session": {Provider: "codex"}, "person": {Staff: "mia"}} {
+	for name, to := range map[string]navigation.ComposeTarget{"session": {Provider: "codex"}, "person": {Staff: "mia"}} {
 		t.Run(name, func(t *testing.T) {
 			env := func(keyboard core.Points) core.Environment {
 				return core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, Locale: "en", KeyboardHeight: keyboard}
 			}
 			sessions, ready := phoneCompany()
 			r := startPhoneHost(t, sessions, ready, PhoneCompose, nsgotest.Size(844, 390), nsgotest.Environment(env(keyboard)))
-			r.s.Shell.OpenCompose(to)
+			navigation.Of(r.s.Shell).OpenCompose(to)
 			r.Settle()
 			r.Advance(time.Second)
 			parts := []string{"home-dispatch-input", "home-dispatch-send"}

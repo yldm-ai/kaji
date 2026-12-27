@@ -10,7 +10,6 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -31,7 +30,7 @@ func MobileComesBack(t *testing.T) {
 		if entry != "" {
 			entries[kept] = entry
 		}
-		return fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, nsgotest.Size(390, 844), nsgotest.Environment(env), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(entries))
+		return startPhoneOn(t, d, nsgotest.Environment(env), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(entries))
 	}
 
 	app := start("")
