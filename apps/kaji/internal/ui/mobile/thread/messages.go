@@ -278,7 +278,8 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 		return phoneNote(cx, workspace.TurnLimitIcon(*lim), colors.Waiting, func() string { return workspace.TurnLimitText(cx, *lim) })
 	}
 	if r := first.Item.Retry; r != nil {
-		return core.View{TestID: "turn-retry-notice", Children: []core.Node{phoneNote(cx, lucide.RefreshCw, colors.Waiting, func() string { return withReason(workspace.TurnRetryText(cx, *r), r.Error) })}}
+		text := workspace.TurnRetryText(cx, app, first)
+		return core.View{TestID: "turn-retry-notice", Children: []core.Node{phoneNote(cx, lucide.RefreshCw, colors.Waiting, func() string { return withReason(text(), r.Error) })}}
 	}
 	if h := first.Item.Handover; h != nil {
 		return core.View{TestID: "model-handover-row", Children: []core.Node{phoneNote(cx, lucide.ArrowRightLeft, colors.Waiting, func() string { return withReason(workspace.ModelHandoverText(cx, app, first.Item), h.Error) })}}
@@ -338,6 +339,11 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 		return phoneNote(cx, lucide.MessageSquareX, colors.Faint, func() string { return workspace.PromptCanceledText(cx, item()) })
 	case protocol.TimelineTurnInterrupted:
 		return PhoneTurnInterrupted(cx, item)
+	case protocol.TimelineQuestion:
+		text := func() string { return workspace.AskedText(cx, item().Asked) }
+		return core.Show{When: func() bool { return text() != "" }, Then: func(cx *core.Scope) core.Node {
+			return phoneNote(cx, lucide.MessageCircleQuestionMark, colors.Faint, text)
+		}}
 	case protocol.TimelineVisual:
 		return t.visual(cx, first.Item)
 	case protocol.TimelineRestack:
@@ -549,7 +555,9 @@ func (t *phoneThread) work(cx *core.Scope, item func() chatview.PhoneEntry) core
 			}
 			return ""
 		}
-		said := func() string { return cmp.Or(title(), call().Item.ToolName, locales.SessionStatusRunning(cx)) }
+		said := func() string {
+			return cmp.Or(title(), protocol.ToolLabel(call().Item.ToolName), locales.SessionStatusRunning(cx))
+		}
 		now := workspace.EverySecond(cx)
 		lastLine := func() string {
 			if d := call().Item.Detail; d != nil {

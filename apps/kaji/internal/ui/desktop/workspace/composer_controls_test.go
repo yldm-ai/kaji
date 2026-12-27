@@ -4,6 +4,7 @@ package workspace
 
 import (
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
@@ -59,8 +60,18 @@ func TestComposerSaysWhatReturnDoes(t *testing.T) {
 	app.Post(func() { s.Shell.SetShortcut("composer.send.alternate", "") })
 	says(queues)
 	app.Post(func() { s.Shell.ResetShortcut("composer.send.alternate") })
+	// The menu names what the alternate way to send does with each of them.
+	sends := func(want string) {
+		t.Helper()
+		app.Press("id:composer-send-options")
+		app.WaitFor("id:composer-send-steer >> text:"+want, 3*time.Second)
+		app.Key("escape")
+		app.WaitForGone("id:composer-send-steer", 3*time.Second)
+	}
+	sends("Steer running turn")
 	agent("queues", protocol.SessionStatusRunning)
 	says(queues)
+	sends("Run right after this turn")
 	// With "Press Enter to send" off, Return starts a line, and the text names the key that sends.
 	app.Post(func() { _ = s.EnterToSend.Set(false) })
 	says("⌘↩ queues a message for after this turn")

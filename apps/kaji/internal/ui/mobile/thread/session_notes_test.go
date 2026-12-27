@@ -14,17 +14,22 @@ import (
 func TestPhoneSessionNotes(t *testing.T) {
 	const overloaded = "API Error: 529 Overloaded"
 	retry := protocol.TurnRetry{Attempt: 1, Max: 3, WaitSeconds: 30, Error: overloaded}
-	rows := append(loginTurn(),
-		protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, ID: "r", Severity: "warning", Text: retry.Text(), Retry: &retry},
-		protocol.TimelineItem{Type: protocol.TimelineModelBackup, ID: "h", Text: "written by the daemon", FromProvider: "claude", ToProvider: "codex", Handover: &protocol.ModelHandover{FromModel: "opus", ToModel: "gpt-5", Error: overloaded}},
-	)
+	waits := protocol.TurnRetry{Attempt: 2, Max: 3, WaitSeconds: 2 * 3600, Error: overloaded}
+	rows := func(r protocol.TurnRetry) []protocol.TimelineItem {
+		return append(loginTurn(),
+			protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, ID: "r", Severity: "warning", Text: r.Text(), Retry: &r},
+			protocol.TimelineItem{Type: protocol.TimelineModelBackup, ID: "h", Text: "written by the daemon", FromProvider: "claude", ToProvider: "codex", Handover: &protocol.ModelHandover{FromModel: "opus", ToModel: "gpt-5", Error: overloaded}},
+		)
+	}
 	for lang, want := range map[string][]string{
-		"en":      {"Trying again in 30 s", "goes on"},
-		"ja":      {"30 秒後", "続けます"},
-		"zh-Hans": {"30 秒后", "继续"},
+		"en":      {"\\(retry 1 of 3\\)", "goes on", "Trying again in 1\\d\\d min"},
+		"ja":      {"再試行 1 / 3", "続けます", "1\\d\\d 分後"},
+		"zh-Hans": {"重试 1/3", "继续", "1\\d\\d 分钟后"},
 	} {
 		t.Run(lang, func(t *testing.T) {
-			s := startPhone(t, core.Environment{Locale: lang, FontScale: 1.3}, core.Size{Width: 320, Height: 640}, rows, PhoneView)
+			env, size := core.Environment{Locale: lang, FontScale: 1.3}, core.Size{Width: 320, Height: 640}
+			startPhone(t, env, size, rows(waits), PhoneView).WaitFor("id:turn-retry-notice >> text:/"+want[2]+"/", 3*time.Second)
+			s := startPhone(t, env, size, rows(retry), PhoneView)
 			for i, id := range []string{"turn-retry-notice", "model-handover-row"} {
 				s.WaitFor("id:"+id+" >> text:/(?s)"+want[i]+".*"+overloaded+"/", 3*time.Second)
 			}

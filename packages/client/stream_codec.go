@@ -13,6 +13,19 @@ type packedTimelineRow struct {
 	buf [512]byte
 }
 
+type packedToolCallRow struct {
+	row      protocol.TimelineRow
+	detail   protocol.ToolCallDetail
+	exitCode int
+	buf      [512]byte
+}
+
+type packedToolCallRowLarge struct {
+	row      protocol.TimelineRow
+	detail   protocol.ToolCallDetail
+	exitCode int
+}
+
 type strArena struct {
 	buf []byte
 	off int
@@ -299,6 +312,196 @@ func internInterrupted(b []byte) (string, bool) {
 	}
 }
 
+func internToolCallDetailType(b []byte) (protocol.ToolCallDetailType, bool) {
+	switch string(b) {
+	case string(protocol.ToolDetailShell):
+		return protocol.ToolDetailShell, true
+	case string(protocol.ToolDetailRead):
+		return protocol.ToolDetailRead, true
+	case string(protocol.ToolDetailEdit):
+		return protocol.ToolDetailEdit, true
+	case string(protocol.ToolDetailWrite):
+		return protocol.ToolDetailWrite, true
+	case string(protocol.ToolDetailSearch):
+		return protocol.ToolDetailSearch, true
+	case string(protocol.ToolDetailFetch):
+		return protocol.ToolDetailFetch, true
+	case string(protocol.ToolDetailSubAgent):
+		return protocol.ToolDetailSubAgent, true
+	case string(protocol.ToolDetailPlainText):
+		return protocol.ToolDetailPlainText, true
+	case string(protocol.ToolDetailPlan):
+		return protocol.ToolDetailPlan, true
+	case string(protocol.ToolDetailUnknown):
+		return protocol.ToolDetailUnknown, true
+	default:
+		return "", false
+	}
+}
+
+type rawToolCallDetail struct {
+	present     bool
+	typ         rawJSONStr
+	command     rawJSONStr
+	cwd         rawJSONStr
+	hasExitCode bool
+	exitCode    int
+	output      rawJSONStr
+	filePath    rawJSONStr
+	oldString   rawJSONStr
+	newString   rawJSONStr
+	content     rawJSONStr
+	query       rawJSONStr
+	url         rawJSONStr
+	subAgentID  rawJSONStr
+	description rawJSONStr
+}
+
+func scanFastToolCallDetail(data []byte, i int, d *rawToolCallDetail) (int, bool) {
+	if i+4 <= len(data) && string(data[i:i+4]) == "null" {
+		*d = rawToolCallDetail{}
+		return i + 4, true
+	}
+	if i >= len(data) || data[i] != '{' {
+		return i, false
+	}
+	*d = rawToolCallDetail{present: true}
+	i = skipJSONSpaces(data, i+1)
+	if i < len(data) && data[i] == '}' {
+		return i + 1, true
+	}
+	for {
+		key, next, ok := scanPlainJSONString(data, i)
+		if !ok {
+			return i, false
+		}
+		i = skipJSONSpaces(data, next)
+		if i >= len(data) || data[i] != ':' {
+			return i, false
+		}
+		i = skipJSONSpaces(data, i+1)
+		switch string(key) {
+		case "type":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return i, false
+			}
+			d.typ = val
+			i = vnext
+		case "command":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return i, false
+			}
+			d.command = val
+			i = vnext
+		case "cwd":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return i, false
+			}
+			d.cwd = val
+			i = vnext
+		case "exitCode":
+			if i+4 <= len(data) && string(data[i:i+4]) == "null" {
+				d.hasExitCode = false
+				i += 4
+			} else {
+				v, vnext, vok := parseFastInt64(data, i)
+				if !vok {
+					return i, false
+				}
+				d.hasExitCode = true
+				d.exitCode = int(v)
+				i = vnext
+			}
+		case "output":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return i, false
+			}
+			d.output = val
+			i = vnext
+		case "filePath":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return i, false
+			}
+			d.filePath = val
+			i = vnext
+		case "oldString":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return i, false
+			}
+			d.oldString = val
+			i = vnext
+		case "newString":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return i, false
+			}
+			d.newString = val
+			i = vnext
+		case "content":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return i, false
+			}
+			d.content = val
+			i = vnext
+		case "query":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return i, false
+			}
+			d.query = val
+			i = vnext
+		case "url":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return i, false
+			}
+			d.url = val
+			i = vnext
+		case "subAgentId":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return i, false
+			}
+			d.subAgentID = val
+			i = vnext
+		case "description":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return i, false
+			}
+			d.description = val
+			i = vnext
+		case "rawInput":
+			if i+4 <= len(data) && string(data[i:i+4]) == "null" {
+				i += 4
+			} else {
+				return i, false
+			}
+		default:
+			return i, false
+		}
+		i = skipJSONSpaces(data, i)
+		if i >= len(data) {
+			return i, false
+		}
+		if data[i] == ',' {
+			i = skipJSONSpaces(data, i+1)
+			continue
+		}
+		if data[i] == '}' {
+			return i + 1, true
+		}
+		return i, false
+	}
+}
+
 type rawTimelineItem struct {
 	typ               []byte
 	id                rawJSONStr
@@ -308,6 +511,7 @@ type rawTimelineItem struct {
 	callID            rawJSONStr
 	toolName          rawJSONStr
 	toolStatus        rawJSONStr
+	detail            rawToolCallDetail
 	errorCode         rawJSONStr
 	severity          rawJSONStr
 	fromProvider      rawJSONStr
@@ -408,6 +612,12 @@ func scanFastTimelineItem(data []byte, i int, item *rawTimelineItem) (int, bool)
 				return i, false
 			}
 			item.toolStatus = val
+			i = vnext
+		case "detail":
+			vnext, vok := scanFastToolCallDetail(data, i, &item.detail)
+			if !vok {
+				return i, false
+			}
 			i = vnext
 		case "errorCode":
 			val, vnext, vok := scanFastJSONString(data, i)
@@ -737,6 +947,8 @@ func parseFastStreamEvent(data []byte, ev *protocol.SessionStreamEvent) bool {
 	var (
 		toolStatusInterned  protocol.ToolCallStatus
 		hasToolStatusIntern bool
+		detailTypeInterned  protocol.ToolCallDetailType
+		hasDetailTypeIntern bool
 		severityInterned    string
 		hasSeverityIntern   bool
 		interruptInterned   string
@@ -769,6 +981,21 @@ func parseFastStreamEvent(data []byte, ev *protocol.SessionStreamEvent) bool {
 				totalStr += len(row.item.toolStatus.raw)
 			}
 		}
+		if row.item.detail.present {
+			d := &row.item.detail
+			if len(d.typ.raw) > 0 {
+				if !d.typ.escaped {
+					detailTypeInterned, hasDetailTypeIntern = internToolCallDetailType(d.typ.raw)
+				}
+				if !hasDetailTypeIntern {
+					totalStr += len(d.typ.raw)
+				}
+			}
+			totalStr += len(d.command.raw) + len(d.cwd.raw) + len(d.output.raw) +
+				len(d.filePath.raw) + len(d.oldString.raw) + len(d.newString.raw) +
+				len(d.content.raw) + len(d.query.raw) + len(d.url.raw) +
+				len(d.subAgentID.raw) + len(d.description.raw)
+		}
 		if len(row.item.severity.raw) > 0 {
 			if !row.item.severity.escaped {
 				severityInterned, hasSeverityIntern = internSeverity(row.item.severity.raw)
@@ -788,8 +1015,23 @@ func parseFastStreamEvent(data []byte, ev *protocol.SessionStreamEvent) bool {
 	}
 
 	var arena strArena
+	var exitCodePtr *int
 	if row.present {
-		if totalStr <= len(packedTimelineRow{}.buf) {
+		if row.item.detail.present {
+			if totalStr <= len(packedToolCallRow{}.buf) {
+				p := new(packedToolCallRow)
+				arena.buf = p.buf[:]
+				ev.Row = &p.row
+				ev.Row.Item.Detail = &p.detail
+				exitCodePtr = &p.exitCode
+			} else {
+				p := new(packedToolCallRowLarge)
+				ev.Row = &p.row
+				ev.Row.Item.Detail = &p.detail
+				exitCodePtr = &p.exitCode
+				arena.buf = make([]byte, totalStr)
+			}
+		} else if totalStr <= len(packedTimelineRow{}.buf) {
 			p := new(packedTimelineRow)
 			arena.buf = p.buf[:]
 			ev.Row = &p.row
@@ -834,6 +1076,30 @@ func parseFastStreamEvent(data []byte, ev *protocol.SessionStreamEvent) bool {
 			ev.Row.Item.ToolStatus = toolStatusInterned
 		} else {
 			ev.Row.Item.ToolStatus = protocol.ToolCallStatus(arena.copyJSON(row.item.toolStatus))
+		}
+		if row.item.detail.present {
+			d := &row.item.detail
+			dst := ev.Row.Item.Detail
+			if hasDetailTypeIntern {
+				dst.Type = detailTypeInterned
+			} else {
+				dst.Type = protocol.ToolCallDetailType(arena.copyJSON(d.typ))
+			}
+			dst.Command = arena.copyJSON(d.command)
+			dst.Cwd = arena.copyJSON(d.cwd)
+			if d.hasExitCode {
+				*exitCodePtr = d.exitCode
+				dst.ExitCode = exitCodePtr
+			}
+			dst.Output = arena.copyJSON(d.output)
+			dst.FilePath = arena.copyJSON(d.filePath)
+			dst.OldString = arena.copyJSON(d.oldString)
+			dst.NewString = arena.copyJSON(d.newString)
+			dst.Content = arena.copyJSON(d.content)
+			dst.Query = arena.copyJSON(d.query)
+			dst.URL = arena.copyJSON(d.url)
+			dst.SubAgentID = arena.copyJSON(d.subAgentID)
+			dst.Description = arena.copyJSON(d.description)
 		}
 		ev.Row.Item.ErrorCode = arena.copyJSON(row.item.errorCode)
 		if hasSeverityIntern {

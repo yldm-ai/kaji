@@ -33,6 +33,7 @@ type ompFormField struct {
 	required    bool
 	value       string // text fields
 	placeholder string
+	secret      bool
 }
 
 type ompHTMLForm struct {
@@ -438,7 +439,7 @@ func (r *ompFormReader) control(c *html.Node, wrapping *string) {
 		return
 	}
 	ph, _ := attrOf(c, "placeholder")
-	r.fields = append(r.fields, &ompFormField{name: name, prompt: r.prompt(label), value: value, placeholder: ph, required: required})
+	r.fields = append(r.fields, &ompFormField{name: name, prompt: r.prompt(label), value: value, placeholder: ph, required: required, secret: typ == "password"})
 }
 
 // detachedLabel is the label of a control outside a wrapping <label>: <label for>, then aria-label, then title.
@@ -684,7 +685,7 @@ func ompFieldQuestionFor(f *ompFormField) ompFieldQuestion {
 	if f.choice {
 		return ompChoiceQuestion(f)
 	}
-	q := protocol.SessionQuestionItem{Header: f.name, Question: f.prompt}
+	q := protocol.SessionQuestionItem{Header: f.name, Question: f.prompt, Secret: f.secret}
 	if q.Question == "" {
 		q.Question = f.name
 	}

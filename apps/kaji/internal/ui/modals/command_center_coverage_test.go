@@ -195,10 +195,10 @@ func TestAttentionSlotPaletteRows(t *testing.T) {
 	}
 	// The permission on show: its verbs and the stepper.
 	want("approve", "approve_always", "deny", "next", "prev")
-	// The question on show: answer and its two options.
+	// The question on show has no answer to send yet: its two options and the way to decline it.
 	ui.Post(func() { app.Slot.Step(1) })
 	ui.Settle()
-	want("approve", "option.1", "option.2", "next", "prev")
+	want("deny", "option.1", "option.2", "next", "prev")
 }
 
 func TestHomeListPaletteRows(t *testing.T) {
