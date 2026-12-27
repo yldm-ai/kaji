@@ -130,6 +130,13 @@ func TestManagerActivityEnvAndReports(t *testing.T) {
 	if v, ok := updates.Load(info.ID); !ok || v.(protocol.TerminalInfo).Activity == nil {
 		t.Fatal("activity changes are published as terminal updates")
 	}
+	// dash drops what arrives before it has handled the interrupt, so the next command waits until the shell runs commands again.
+	waitUntil(t, "the shell after the interrupt", func() bool {
+		if err := m.WriteInput(info.ID, []byte("echo re''ady\n")); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Contains(captureText(t, m, info.ID), "ready")
+	})
 	// An agent that was killed reports nothing, but the shell says that its command ended.
 	if err := m.ReportActivity(info.ID, token, protocol.HookActivityRunning); err != nil {
 		t.Fatal(err)
