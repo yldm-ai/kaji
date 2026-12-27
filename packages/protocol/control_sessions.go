@@ -306,7 +306,7 @@ func (r *ControlSessionReport) summarize(now time.Time) string {
 	case r.State == HookStateWaiting && r.WaitingFor != "":
 		head += " for " + r.WaitingFor
 	case r.State == HookStateFailed && r.Error != "":
-		head += ": " + oneLine(r.Error, maxProgressLine)
+		head += ": " + oneLine(r.Error, maxEventError)
 	}
 	if p := r.reportedPhase(); p != "" && p != PhaseDone {
 		head += ", " + p

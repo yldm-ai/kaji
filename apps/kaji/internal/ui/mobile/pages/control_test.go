@@ -5,6 +5,7 @@ package pages
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -101,8 +102,29 @@ func (r *controlRig) wantOpened(what, id string) {
 	}
 }
 
+// wantCounts fails unless the filters by status show want, and their numbers add up to that of all.
+func (r *controlRig) wantCounts(what string, want map[string]string) {
+	r.t.Helper()
+	sum, all := 0, 0
+	for id, n := range want {
+		label := r.Find("id:control-chips-" + id).Props.Label
+		if !strings.HasSuffix(label, ", "+n) {
+			r.t.Errorf("%s: chip %s reads %q, want %s", what, id, label, n)
+		}
+		got, _ := strconv.Atoi(label[strings.LastIndex(label, " ")+1:])
+		if id == "all" {
+			all = got
+		} else {
+			sum += got
+		}
+	}
+	if sum != all {
+		r.t.Errorf("%s: the statuses add up to %d of %d", what, sum, all)
+	}
+}
+
 func controlTalk(id string, minutes int, change ...func(*protocol.SessionSnapshot)) protocol.SessionSnapshot {
-	a := protocol.SessionSnapshot{ID: "session-" + id, WorkspaceID: id, Provider: "claude", Status: protocol.SessionStatusIdle, LastAssistantText: "All of it is in place now. The rest follows.", UpdatedAt: time.Now().Add(-time.Duration(minutes) * time.Minute)}
+	a := protocol.SessionSnapshot{ID: "session-" + id, WorkspaceID: id, Provider: "claude", Status: protocol.SessionStatusIdle, LastSequence: 1, LastAssistantText: "All of it is in place now. The rest follows.", UpdatedAt: time.Now().Add(-time.Duration(minutes) * time.Minute)}
 	for _, c := range change {
 		c(&a)
 	}
@@ -287,16 +309,13 @@ func TestControlCardThatArrivesLeavesRowsUntapped(t *testing.T) {
 
 func TestControlQuietAndBusy(t *testing.T) {
 	r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10), controlTalk("b", 20, controlWorks)})
-	if r.Exists("id:control-chips") {
-		t.Fatal("a quiet page needs no filters")
-	}
+	r.wantCounts("a quiet page", map[string]string{"all": "2", "running": "1", "waiting": "0", "done": "1", "failed": "0", "archived": "0"})
 	r.set(func() {
 		r.put([]protocol.SessionSnapshot{controlTalk("a", 10), controlTalk("b", 20, controlWorks), controlTalk("c", 1, controlDone(protocol.AttentionError))})
 	})
-	for id, want := range map[string]bool{"all": true, "waiting": false, "running": true, "new": false, "failed": true, "snoozed": false} {
-		if got := r.Exists("id:control-chips-" + id); got != want {
-			t.Errorf("chip %s shows = %v, want %v", id, got, want)
-		}
+	r.wantCounts("with a failure", map[string]string{"all": "3", "running": "1", "waiting": "0", "done": "1", "failed": "1", "archived": "0"})
+	if r.Enabled("id:control-chips-waiting") || r.Exists("id:control-chips-snoozed") || r.Exists("id:control-chips-queued") {
+		t.Error("a status nothing has cannot be chosen, and what nothing is put away under does not show")
 	}
 	r.Press("id:control-chips-running")
 	r.Settle()
@@ -310,6 +329,49 @@ func TestControlQuietAndBusy(t *testing.T) {
 	r.wantOrder("before anything is typed", r.order()...)
 }
 
+// Each row says which status it has, on which host it is and which session it shows, and the archive comes after what goes on.
+func TestControlRowsSayTheirStatus(t *testing.T) {
+	put := func(a *protocol.SessionSnapshot) { a.Archived = true }
+	sessions := []protocol.SessionSnapshot{
+		controlTalk("a", 10), controlTalk("b", 20, controlWorks), controlTalk("c", 30, controlDone(protocol.AttentionError)),
+		controlTalk("d", 40, func(a *protocol.SessionSnapshot) { a.Goal = &protocol.SessionGoal{Status: protocol.GoalPaused} }),
+	}
+	for i := range controlArchived + 5 {
+		sessions = append(sessions, controlTalk(fmt.Sprintf("old-%02d", i), i, put))
+	}
+	r := startControl(t, sessions)
+	r.set(func() {
+		r.s.Hosts.Set([]state.HostEntry{{ID: r.s.ActiveHostID.Get(), Name: "Studio"}})
+		r.s.RemoteSessions.Set(map[string]state.RemoteHost{"mini": {ID: "mini", Name: "Mini", Workspaces: []protocol.Workspace{{ID: "m", Title: "Talk m"}}, Sessions: []protocol.SessionSnapshot{controlTalk("m", 50, controlWorks)}}})
+	})
+	r.wantCounts("at first", map[string]string{"all": "40", "running": "2", "waiting": "1", "done": "1", "failed": "1", "archived": "35"})
+	for row, want := range map[string][]string{
+		"workspace:a": {"Done", "Studio", "session-a"}, "workspace:b": {"Running", "Studio", "session-b"}, "workspace:c": {"Failed", "Studio", "session-c"},
+		"workspace:d": {"Needs input", "Studio", "session-d"}, "workspace:mini:m": {"Running", "Mini", "session-m"}, "archived:session-old-00": {"Archived", "Studio", "session-old-00"},
+	} {
+		label := r.Find("id:control-row-" + row).Props.Label
+		for _, w := range want {
+			if !strings.Contains(label, w) || !r.Exists("id:control-status-"+row+" >> text:"+w) {
+				t.Errorf("row %s reads %q and does not show %q", row, label, w)
+			}
+		}
+	}
+	rows := func() int { return len(r.Query("id:control-threads >> text:Archived")) }
+	if got := rows(); got != controlArchived {
+		t.Fatalf("%d archived sessions show, want %d", got, controlArchived)
+	}
+	r.Press("id:control-chips-archived")
+	r.Settle()
+	r.wantOrder("under Archived no other")
+	r.Press("id:control-archive-more")
+	r.Settle()
+	if got := rows(); got != controlArchived+5 || r.Exists("id:control-archive-more") {
+		t.Fatalf("%d archived sessions show after Show more", got)
+	}
+	r.Press("id:control-row-archived:session-old-01")
+	r.wantOpened("an archived session", "old-01")
+}
+
 func TestControlWhileTheHostIsAway(t *testing.T) {
 	r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlAsks("go test ./...")), controlTalk("b", 20, controlWorks), controlTalk("c", 30, controlDone(protocol.AttentionError))})
 	r.conn = "disconnected"
@@ -318,8 +380,10 @@ func TestControlWhileTheHostIsAway(t *testing.T) {
 	if len(r.s.Control.Deck.Get()) != 0 || r.Exists("id:request-allow") {
 		t.Fatal("nothing can be answered while the host is away")
 	}
-	if r.Exists("id:control-chips-running") {
-		t.Fatal("nothing is known to run while the host is away")
+	// The rows keep the last known status, and say that the host is away.
+	r.wantCounts("while the host is away", map[string]string{"all": "3", "running": "1", "waiting": "1", "done": "0", "failed": "1", "archived": "0"})
+	if got := r.Find("id:control-row-workspace:b").Props.Label; !strings.Contains(got, "Running") || !strings.Contains(got, "Offline") {
+		t.Fatalf("the row says %q", got)
 	}
 	// A message written now waits on the phone, and has a filter of its own.
 	r.set(func() {
@@ -341,15 +405,13 @@ func TestControlWhileTheHostIsAway(t *testing.T) {
 	r.wantOpened("what the phone has can still be read", "b")
 }
 
-// The filter of what runs comes back with the host, also when nothing on the list changed meanwhile.
-func TestControlRunningComesBackWithTheHost(t *testing.T) {
+// What ran as the host went away stays under Running with it, so that the numbers go on to add up.
+func TestControlCountsStayWhileTheHostIsAway(t *testing.T) {
 	r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10), controlTalk("b", 20, controlWorks), controlTalk("c", 30, controlDone(protocol.AttentionError))})
 	for _, conn := range []string{"connected", "error", "connected"} {
 		r.conn = conn
 		r.set(func() { r.s.ConnStatus.Set(conn) })
-		if got, want := r.Exists("id:control-chips-running"), conn == "connected"; got != want {
-			t.Fatalf("with the host %s the filter of what runs shows = %v, want %v", conn, got, want)
-		}
+		r.wantCounts("with the host "+conn, map[string]string{"all": "3", "running": "1", "waiting": "0", "done": "1", "failed": "1", "archived": "0"})
 	}
 	r.Press("id:control-chips-running")
 	r.Settle()

@@ -48,21 +48,40 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 		}
 		return opts.ScopeID()
 	}
+	closeForm := func() {
+		editing.Set(nil)
+		name.Set("")
+		value.Set("")
+		reveal.Set(false)
+	}
+	// place is the computer and scope the section shows. A secret typed for one of them, and an answer about it, does not belong to the next.
+	place := ""
 	reload := func() {
 		if opts.Effective != nil {
 			return
 		}
-		app.ListSecrets(opts.Scope, scopeID(), listed.Set)
-	}
-	if opts.Effective == nil {
-		cx.Effect(func() {
-			id := scopeID()
-			_ = app.ServerInfo.Get()
-			if opts.Scope == protocol.SecretScopeDaemon || id != "" {
-				cx.Untrack(func() { app.ListSecrets(opts.Scope, id, listed.Set) })
+		asked := place
+		app.ListSecrets(opts.Scope, scopeID(), func(list []protocol.SecretInfo) {
+			if place == asked {
+				listed.Set(list)
 			}
 		})
 	}
+	cx.Effect(func() {
+		id := scopeID()
+		_ = app.ServerInfo.Get()
+		now := app.ActiveHostID.Get() + "/" + id
+		cx.Untrack(func() {
+			if now != place {
+				place = now
+				listed.Set(nil)
+				closeForm()
+			}
+			if opts.Scope == protocol.SecretScopeDaemon || id != "" {
+				reload()
+			}
+		})
+	})
 	rows := func() []protocol.SecretInfo {
 		if opts.Effective != nil {
 			return opts.Effective()
@@ -81,20 +100,17 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 		reveal.Set(false)
 		editing.Set(&d)
 	}
-	closeForm := func() {
-		editing.Set(nil)
-		name.Set("")
-		value.Set("")
-		reveal.Set(false)
-	}
 	save := func() {
 		n, v := name.GetUntracked(), value.GetUntracked()
 		if !protocol.ValidSecretName(n) || len(v) < protocol.MinSecretValueLen {
 			return
 		}
+		sent := place
 		app.SaveSecret(protocol.SecretSetRequest{Scope: opts.Scope, ScopeID: scopeID(), Name: n, Value: v}, func() {
-			closeForm()
-			reload()
+			if place == sent {
+				closeForm()
+				reload()
+			}
 		})
 	}
 

@@ -177,7 +177,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			// Diff toolbar
-			equipment(cx, state.PaneDiff, instrumentOpen, toggleInstrument, core.View{
+			equipment(cx, app, state.PaneDiff, instrumentOpen, toggleInstrument, core.View{
 				Style: core.Style{
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,

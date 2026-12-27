@@ -161,6 +161,7 @@ type AppState struct {
 	Scope               *core.Scope
 	Toasts              *ui.Toaster
 	opts                BootOptions
+	workbench           bool // Workbench
 	Tailnet             *tailnet.Node
 	lastHost            *core.Persisted[string] // the paired computer a phone connects to when it starts
 
@@ -244,6 +245,7 @@ type AppState struct {
 	// RefusedHostID is the computer that answered the last dial and did not take the credential, which pairing it again replaces.
 	RefusedHostID *core.Signal[string]
 	dialed        *core.Signal[HostEntry] // DialedHost
+	pairedByLink  string                  // the computer of a pairing link that was opened, until it answers (OpenPairingLink)
 	ConnHelp      *core.Signal[string]    // what the user has to do before the host can answer, or "" while waiting or reconnecting is enough
 	ServerInfo    *core.Signal[protocol.ServerInfoPayload]
 	DaemonConfig  *core.Signal[protocol.DaemonConfig]
@@ -1441,7 +1443,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				s.ActiveBrowserCmd.Set(&cp)
 				if cmd.Action == "navigate" && cmd.URL != "" {
 					s.BrowserURL.Set(cmd.URL)
-					s.ActivePane.Set(PaneBrowser)
+					s.ShowPane(PaneBrowser)
 				}
 			})
 		},
@@ -1506,6 +1508,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			help := cmp.Or(s.protocolHelp(host, err), s.sshHelp(host, cause), s.anyTLSHelp(host, cause))
 			s.connFailed(seq, help, dialReason(cause), attempt, !stop)
 			s.RefusedHostID.Set(refusedID)
+			if refusedID != "" {
+				s.pairedByLink = ""
+			}
 			s.sshJoinFailed(host, help, err, cause)
 			s.offerSSHSetup(host)
 			if saved, ok := s.savedHost(host.ID); restore && ok && saved != host {
@@ -1551,6 +1556,10 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		s.ConnError.Set("")
 		s.ConnHelp.Set("")
 		s.RefusedHostID.Set("")
+		if s.pairedByLink == host.ID {
+			s.pairedByLink = ""
+			s.NotifyInfo(locales.HostPairedFromLink(s.Scope))
+		}
 		s.ConnGen.Set(s.ConnGen.GetUntracked() + 1)
 		s.sshJoinConnected(host.ID)
 		s.resubscribeOpenFiles()
@@ -2353,22 +2362,12 @@ func (s *AppState) handleSlashCommand(text string) bool {
 	switch cmd {
 	case "/mode":
 		if len(fields) >= 2 {
-			mode := fields[1]
-			s.ComposerMode.Set(mode)
-			if agID := s.SelectedSessionID.GetUntracked(); agID != "" {
-				s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: agID, Mode: mode})
-			}
-			s.NotifyInfo(locales.ComposerModeSet(s.Scope, mode))
+			s.switchModeByName(text, rawArgs)
 			return true
 		}
 	case "/handoff":
 		if len(fields) >= 2 {
-			target := fields[1]
-			s.ComposerProvider.Set(target)
-			if agID := s.SelectedSessionID.GetUntracked(); agID != "" {
-				s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: agID, Provider: target})
-			}
-			s.NotifyInfo(locales.ComposerHandedOff(s.Scope, target))
+			s.handOffByName(text, rawArgs)
 			return true
 		}
 	case "/goal":
@@ -2681,29 +2680,6 @@ func (s *AppState) failureReason(err error) string {
 		return locales.HostAnswerTimeout(s.Scope)
 	}
 	return err.Error()
-}
-
-func (s *AppState) UpdateActiveSession(req protocol.UpdateSessionRequest) {
-	cl := s.Client()
-	if cl == nil || req.SessionID == "" {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		ag, err := cl.UpdateSession(ctx, req)
-		s.Scope.Post(func() {
-			if err == nil {
-				s.upsertSession(ag)
-				return
-			}
-			s.NotifyError(s.failureReason(err))
-			// The composer already shows the choice, so it goes back to what the session works with.
-			if kept := s.sessionUntracked(req.SessionID); kept != nil && s.SelectedSessionID.GetUntracked() == req.SessionID {
-				s.composeLike(*kept)
-			}
-		})
-	}()
 }
 
 // ResolvePermission answers a session's permission request with dec. An "always" covers only the command when the request names what it does.
@@ -3046,9 +3022,9 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 					s.SelectSession(resp.Session.ID)
 				}
 				if terminal {
-					s.ActivePane.Set(PaneTerminal)
+					s.ShowPane(PaneTerminal)
 				} else if pane != "" {
-					s.ActivePane.Set(pane)
+					s.ShowPane(pane)
 				}
 			}
 			if onCreated == nil || onCreated() {
@@ -3132,7 +3108,7 @@ func (s *AppState) OpenFile(relPath string) {
 		if tab.Path == relPath {
 			s.SwitchOpenFile(relPath)
 			if s.ActivePane.GetUntracked() != PaneEditor && s.SplitPane.GetUntracked() != PaneEditor {
-				s.ActivePane.Set(PaneEditor)
+				s.ShowPane(PaneEditor)
 			}
 			return
 		}
@@ -3200,7 +3176,7 @@ func (s *AppState) showOpenFileTab(tab OpenFileTab) bool {
 	s.OpenFileContent.Set(tab.Content)
 	s.OpenFileOriginal.Set(tab.Original)
 	if s.ActivePane.GetUntracked() != PaneEditor && s.SplitPane.GetUntracked() != PaneEditor {
-		s.ActivePane.Set(PaneEditor)
+		s.ShowPane(PaneEditor)
 	}
 	return !found
 }
