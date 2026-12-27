@@ -225,10 +225,7 @@ func TestControlPermissions(t *testing.T) {
 	id := runTurn(t, host, "hello")
 	req := protocol.ControlTaskRegisterRequest{SessionID: id}
 	waitFor(t, 20*time.Second, "the session to be known", func() bool {
-		_, err := center.control.bindTask(t.Context(), "managed", req, true)
+		_, err := center.control.bindTask(t.Context(), "managed", req)
 		return err == nil
 	})
-	if task, err := center.control.bindTask(t.Context(), "member", req, false); err == nil || !strings.Contains(err.Error(), "has a session") {
-		t.Errorf("bound over a link without daemon.manage: %+v, %v", task, err)
-	}
 }

@@ -219,6 +219,8 @@ kaji control promote     # on the computer that is to have the role
 
 If the control computer is gone, sessions go on and every other computer starts new work itself until you run that command on one of them. The former control computer steps down when it is back. The webhook, node credentials, cloud pools and `kaji rollout watch` are settings of one computer: set them up on the new one too.
 
+Every computer opens the whole fleet. An app or phone that is connected to one of them lists the sessions, approvals and hosts of all, and opens and answers them through that one, so it needs no way of its own to the others. It has the same rights on all of them: a device that may only look on the computer it is paired with may only look everywhere.
+
 ### Automatic placement
 
 `kaji run --on auto` starts a session in a new worktree on the least loaded host of the fleet, which the control computer chooses. Labels say what a host is, and taints keep work off it that was not meant for it:
@@ -753,7 +755,7 @@ The hammer opens the current district’s tools. Choose **Return to the map** to
 
 ### Pair a phone
 
-Talk to Luna at the Signal house on the computer to start pairing. On the phone, choose a saved computer or tap **Add host** and enter the pairing link.
+Talk to Luna at the Signal house on the computer to start pairing. On the phone, choose a saved computer or tap **Add host** and enter the pairing link. One computer is enough for a fleet: the phone reaches [the others through it](#the-control-computer).
 
 The phone opens on **Control**. What waits for you comes first, as cards: allow a command, answer a question or accept an order there. Everything that works for you stands below as conversations, and the chips above the list show only what waits, runs, is new or has failed. Swipe a row to mark it done, put it off or stop it.
 

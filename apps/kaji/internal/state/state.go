@@ -106,6 +106,9 @@ type HostEntry struct {
 	DaemonPort int    `json:"daemonPort,omitempty"`
 	// TunnelPassword is the password of the AnyTLS server (Transport == HostTransportAnyTLS). The keychain keeps it like Token; URL is the anytls:// URI without it.
 	TunnelPassword string `json:"-"`
+	// Via is the saved host whose daemon passes the app on to this one (Transport == protocol.SessionTransportVia), which it knows by ServerID. Such a host has no address of its own and is never saved.
+	Via      string `json:"via,omitempty"`
+	ServerID string `json:"serverId,omitempty"`
 }
 
 // OpenFileTab tracks one open file inside the multi-tab code editor.
@@ -1927,6 +1930,10 @@ func (s *AppState) ActiveHostName() string {
 		if h.ID == id {
 			return h.Name
 		}
+	}
+	// One that another computer passes the app on to is not among the hosts it lists itself.
+	if h := s.dialed.Get(); h.ID == id && h.Transport == protocol.SessionTransportVia {
+		return h.Name
 	}
 	for _, h := range s.HubHosts.Get() {
 		if h.ID == id {

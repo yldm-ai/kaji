@@ -297,7 +297,28 @@ func (f *Fleet) Receive(ctx context.Context, in protocol.FleetSync) (protocol.Fl
 			break
 		}
 	}
-	return protocol.FleetSync{ServerID: f.cfg.ServerID, Members: members}, nil
+	res := protocol.FleetSync{ServerID: f.cfg.ServerID, Members: members}
+	if len(members) > 1 || members[0].ServerID != in.ServerID {
+		res.Others = f.others()
+	}
+	return res, nil
+}
+
+// others are the hosts of the control computer that are no members, as only it can sign in to them.
+func (f *Fleet) others() (out []protocol.FleetMember) {
+	if f.Control() != f.cfg.ServerID {
+		return nil
+	}
+	hosts, err := f.cfg.Store.ListConnectedHosts()
+	if err != nil {
+		return nil
+	}
+	for _, h := range f.cfg.Links.Overlay(hosts) {
+		if h.ServerID != "" && !h.Disabled && ownedByOneDaemon(h) {
+			out = append(out, protocol.FleetMember{ServerID: h.ServerID, Name: h.Name, Online: h.Status == LinkOnline, Version: h.Version})
+		}
+	}
+	return out
 }
 
 func needsFleetMerge(known map[string]protocol.FleetMember, want protocol.FleetMember) bool {
@@ -416,7 +437,7 @@ func (f *Fleet) apply(in protocol.FleetSync) error {
 	}
 	f.controlChanged(changed)
 	if in.ServerID == control {
-		f.cfg.Links.Report(in.ServerID, in.Members)
+		f.cfg.Links.Report(in.ServerID, slices.Concat(in.Members, in.Others))
 	}
 	return nil
 }

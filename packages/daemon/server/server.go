@@ -360,12 +360,15 @@ type wsClient struct {
 	fileUploads   map[uint32]*pendingFileUpload
 	labelSub      bool
 
-	meta             connMeta
-	connectedAt      time.Time
-	appVersion       string
-	principalID      string
-	principalName    string
-	perms            sessionPermissions
+	meta          connMeta
+	connectedAt   time.Time
+	appVersion    string
+	principalID   string
+	principalName string
+	perms         sessionPermissions
+	// limited says that a hello limited this connection to limit.
+	limited          bool
+	limit            sessionPermissions
 	issuedCredential string
 	subs             clientSubscriptions
 	presence         *protocol.ClientHeartbeat // latest client_heartbeat; nil until the client sends one
@@ -1508,6 +1511,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			McpDirectory:             true,
 			Addresses:                true,
 			FleetSync:                d.sharesHosts(),
+			FleetEntry:               true,
 			NodeCredentials:          !d.opts.StudioPractice,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},

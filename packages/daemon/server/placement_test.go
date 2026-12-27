@@ -198,13 +198,8 @@ func TestPlacementKeepsWorkHereThatOthersCannotDo(t *testing.T) {
 		t.Errorf("the other host got %d workspaces", len(list))
 	}
 
-	// A client without the right to manage the daemon must not reach other hosts through it.
 	gitT(t, here.repo, "push", "--quiet", "origin", "main")
-	resp, err := here.placeKeyed(ctx, nil, here.request("Hello"), "", false)
-	if err != nil || resp.Host != nil {
-		t.Errorf("a limited client was placed on %+v, %v", resp.Host, err)
-	}
-	if resp, err = here.placeKeyed(ctx, nil, here.request("Hello"), "", true); err != nil || resp.Host == nil {
+	if resp, err := here.placeKeyed(ctx, nil, here.request("Hello"), ""); err != nil || resp.Host == nil {
 		t.Errorf("the pushed branch was not placed on the idle host: %v", err)
 	}
 }
