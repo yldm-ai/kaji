@@ -7035,6 +7035,16 @@ settingsSessionComputerUse:
   message: "セッションにこのコンピュータの操作を許可"
 settingsSessionComputerUseDetail:
   message: "セッションとボットが画面を見てマウスとキーボードを操作できます。操作中は画面上部にドットが表示されます"
+settingsComputerUseAsks:
+  message: "セッションがアプリを使う前に確認"
+computerAppUse:
+  message: "このコンピュータで {app} を使う"
+computerAppAllowSession:
+  message: "このセッションで許可"
+computerAppAllowed:
+  message: "このセッションで許可しました"
+computerAppAlwaysScope:
+  message: "今後どのセッションも、このコンピュータで {app} を使う前に確認しません。許可したアプリは設定に表示されます。"
 settingsRemoteDesktopScreen:
   message: "画面収録"
 settingsRemoteDesktopInput:

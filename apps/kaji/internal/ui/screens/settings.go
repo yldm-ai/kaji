@@ -646,9 +646,9 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						}
 					}),
 				settingsOptions(cx, app, "settings-control", lucide.ShieldCheck, locales.SettingsComputerAccess,
-					[]string{"general.browser-tools", "general.remote-desktop", "general.session-computer-use"},
+					[]string{"general.browser-tools", "general.remote-desktop", "general.session-computer-use", "general.computer-use-asks"},
 					func(cfg protocol.DaemonConfig) []bool {
-						return []bool{cfg.BrowserTools, cfg.RemoteDesktop, cfg.SessionComputerUse}
+						return []bool{cfg.BrowserTools, cfg.RemoteDesktop, cfg.SessionComputerUse, cfg.ComputerUseAsks}
 					},
 					func(cx *core.Scope) core.Node {
 						return core.Group{

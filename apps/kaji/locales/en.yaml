@@ -7198,6 +7198,16 @@ settingsSessionComputerUse:
   message: "Let sessions control this computer"
 settingsSessionComputerUseDetail:
   message: "Sessions and bots can see the screen and use the mouse and keyboard; a dot at the top of the screen shows while one does"
+settingsComputerUseAsks:
+  message: "Ask before a session uses an app"
+computerAppUse:
+  message: "Use {app} on this computer"
+computerAppAllowSession:
+  message: "Allow in this session"
+computerAppAllowed:
+  message: "Allowed in this session"
+computerAppAlwaysScope:
+  message: "No session will ask again before it uses {app} on this computer. Settings lists the allowed apps."
 settingsRemoteDesktopScreen:
   message: "Screen recording"
 settingsRemoteDesktopInput:

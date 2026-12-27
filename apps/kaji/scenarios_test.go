@@ -252,6 +252,7 @@ func TestRemoteDesktopPhoneClipboard(t *testing.T)         { hosts.RemoteDesktop
 func TestRemoteDesktopVideoResumes(t *testing.T)           { hosts.RemoteDesktopResumes(t, true) }
 func TestRemoteDesktopFramesResume(t *testing.T)           { hosts.RemoteDesktopResumes(t, false) }
 func TestRemoteDesktopFromPhone(t *testing.T)              { hosts.RemoteDesktopFromPhone(t) }
+func TestSessionAsksForAnApp(t *testing.T)                 { hosts.SessionAsksForAnApp(t) }
 func TestRemoteDesktopFitsAWindow(t *testing.T)            { hosts.RemoteDesktopFitsAWindow(t) }
 func TestSSHHostBootstrapVisualAcceptance(t *testing.T)    { hosts.SSHHostBootstrapVisualAcceptance(t) }
 func TestKajiAddSSHHostInPlace(t *testing.T)               { hosts.AddSSHHostInPlace(t) }

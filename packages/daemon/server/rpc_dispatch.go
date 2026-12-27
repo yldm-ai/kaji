@@ -701,6 +701,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	},
 		protocol.MsgRemoteDesktopStatusReq,
 		protocol.MsgRemoteDesktopPermissionsReq,
+		protocol.MsgRemoteDesktopForgetAppReq,
 		protocol.MsgRemoteDesktopStartReq,
 		protocol.MsgRemoteDesktopVideoReq,
 		protocol.MsgRemoteDesktopStopReq,
