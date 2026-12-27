@@ -2313,6 +2313,7 @@ const (
 	textCompactionCanceled
 	textCompactionHandoff
 	textCompactionSessionLost
+	textCompactionNeverReopens
 	textCompactUnsupportedTitle
 	textCompactUnsupportedMessage
 	textCompactStartFresh
@@ -6440,6 +6441,7 @@ var keyOfText = [numTexts]string{
 	"compactionCanceled",
 	"compactionHandoff",
 	"compactionSessionLost",
+	"compactionNeverReopens",
 	"compactUnsupportedTitle",
 	"compactUnsupportedMessage",
 	"compactStartFresh",
@@ -10565,6 +10567,7 @@ Compaction failed
 Compaction canceled
 Started a fresh session with the chat history
 The agent no longer had its copy of this conversation.
+This agent cannot reopen a conversation, so it gets the chat history with every message.
 This provider cannot compact natively
 Start a fresh session seeded with this conversation's chat history instead? The conversation stays as it is.
 Start fresh with a handoff
@@ -14690,6 +14693,7 @@ HTML をコピー
 圧縮をキャンセルしました
 会話履歴で新しいセッションを開始しました
 エージェント側にこの会話の記録が残っていませんでした。
+このエージェントは会話を再開できないため、メッセージごとにチャット履歴を渡します。
 このプロバイダーはネイティブの圧縮に対応していません
 代わりに、この会話の履歴を引き継いだ新しいセッションを開始しますか？会話はそのまま残ります。
 引き継いで新しく開始
@@ -18815,6 +18819,7 @@ Kaji 没有麦克风或语音识别的权限。
 已取消压缩
 已用对话记录开始新会话
 智能体那边已没有这段对话的记录。
+此智能体无法重新打开对话，因此每条消息都会附上聊天记录。
 此提供商不支持原生压缩
 改为开始一个新会话，并用这段对话的记录作为开头？当前对话保持不变。
 用交接开始新会话
@@ -38503,6 +38508,13 @@ func CompactionSessionLost(cx *core.Scope) string { return textFor(cx, textCompa
 
 // CompactionSessionLost is the package's CompactionSessionLost in the language of msgs.
 func (msgs Messages) CompactionSessionLost() string { return msgs.text(textCompactionSessionLost) }
+
+// CompactionNeverReopens says "This agent cannot reopen a conversation, so it gets the chat history with every message."
+// in the language the app shows under cx.
+func CompactionNeverReopens(cx *core.Scope) string { return textFor(cx, textCompactionNeverReopens) }
+
+// CompactionNeverReopens is the package's CompactionNeverReopens in the language of msgs.
+func (msgs Messages) CompactionNeverReopens() string { return msgs.text(textCompactionNeverReopens) }
 
 // CompactUnsupportedTitle says "This provider cannot compact natively"
 // in the language the app shows under cx.

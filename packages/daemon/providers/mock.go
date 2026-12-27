@@ -391,12 +391,9 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	}
 	sink.OnUsage(usage)
 	return TurnResult{
-		Persistence: &protocol.SessionPersistenceHandle{
-			Provider:          "demo",
-			ProviderSessionID: "demo-" + req.SessionID,
-		},
-		Usage:    &usage,
-		LastText: summary,
+		Persistence: demoHandle(req),
+		Usage:       &usage,
+		LastText:    summary,
 	}, nil
 }
 

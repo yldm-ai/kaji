@@ -1814,6 +1814,8 @@ compactionHandoff:
   message: 会話履歴で新しいセッションを開始しました
 compactionSessionLost:
   message: エージェント側にこの会話の記録が残っていませんでした。
+compactionNeverReopens:
+  message: このエージェントは会話を再開できないため、メッセージごとにチャット履歴を渡します。
 compactUnsupportedTitle:
   message: このプロバイダーはネイティブの圧縮に対応していません
 compactUnsupportedMessage:
