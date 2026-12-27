@@ -13,6 +13,7 @@
 
 ### Agents and models
 
+- Claude Code now receives your answers to its question forms; it used to be told that you had not answered.
 - Codex sessions from more than about two weeks ago can be imported again: Codex packs their files, and Kaji now reads those too.
 - Rules you adopt are now kept by the computer and reach every session it starts, also those of boards, schedules, workflows and the `kaji` command, and Settings > Profiles & Skills lets you write, change and delete them; `kaji rule` does the same on the command line.
 - Adding a skill also takes the address of its page on skills.sh, or the install command copied from there, and shows that skill only.
@@ -336,6 +337,7 @@
 
 ### Control center
 
+- Sessions that were given their work read, fetch and run tests without waiting for you, unless `auto_approve` is off; everything else is sent to the control center's webhook at once with the exact request and the commands that allow or deny it.
 - Sessions that were given their work push their branch and open a pull request without asking; when one still asks only that, the control center answers and records it, and real decisions wait for you as before.
 - `kaji control receive install` keeps the events of a control center in a file, each one once and over restarts of either side, and the events now say what came out of a finished session, what fills a disk that runs low, what a cloud node has cost, and when access was given or taken back.
 - The control center and the event webhook also push when a pull request gets a conflict and when a `kaji rollout` is done or failed, report a low disk at once and a pull request within seconds of the end of the turn that changed it, keep events for a receiver that is away and over a restart of the daemon, and `kaji control test` sends a sample to check the receiver.
