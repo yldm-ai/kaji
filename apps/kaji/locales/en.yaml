@@ -9561,6 +9561,8 @@ nodeUptime:
   message: "Up {duration}"
 nodeSessions:
   message: "{count, plural, one {# session} other {# sessions}}"
+nodeAppBehind:
+  message: "v{version} is out. Update the Kaji app on that computer."
 nodeWorkers:
   message: "{count, plural, one {# worker} other {# workers}}"
 nodesActive:

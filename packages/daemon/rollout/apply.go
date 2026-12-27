@@ -66,6 +66,9 @@ type ApplyOptions struct {
 	Retry bool
 }
 
+// appManaged is why a daemon that the Kaji app started gets no build: the app brings its own, and replacing it from here would restart the app's daemon under its user.
+const appManaged = "the Kaji app on that computer updates this daemon; update the app there"
+
 // Apply offers a build to the load balancer of this computer, which rolls it in and goes back by itself when it does not come up or crashes. Apply then watches its health and goes back when it stops answering.
 func Apply(ctx context.Context, o ApplyOptions) Result {
 	home, err := config.ResolveHomeDir(o.Home)
@@ -79,7 +82,7 @@ func Apply(ctx context.Context, o ApplyOptions) Result {
 	case !ok:
 		return Result{Outcome: Skipped, Detail: "no daemon is running"}
 	case inst.DesktopManaged:
-		return Result{Outcome: Skipped, Version: inst.Version, Detail: "the desktop app manages this daemon"}
+		return Result{Outcome: Skipped, Version: inst.Version, Detail: appManaged}
 	case inst.BalancerPID == 0:
 		return Result{Outcome: Skipped, Version: inst.Version, Detail: "the daemon runs without a load balancer"}
 	case !inst.Healthy:

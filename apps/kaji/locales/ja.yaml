@@ -9391,6 +9391,8 @@ nodeUptime:
   message: "稼働 {duration}"
 nodeSessions:
   message: "セッション {count} 件"
+nodeAppBehind:
+  message: "v{version} が出ています。そのコンピューターで Kaji アプリをアップデートしてください。"
 nodeWorkers:
   message: "ワーカー {count} 件"
 nodesActive:

@@ -32,6 +32,30 @@ func TestNodePhase(t *testing.T) {
 	}
 }
 
+// Only a daemon that nobody but the app on its computer can update is told apart as behind, and only a release counts as newer.
+func TestNodesBehind(t *testing.T) {
+	app, service := &protocol.DaemonStatus{DesktopManaged: true}, &protocol.DaemonStatus{}
+	for _, tc := range []struct {
+		name  string
+		own   string
+		nodes []Node
+		want  string
+	}{
+		{"another computer has a newer release", "0.1.0", []Node{{Version: "0.1.1.4", Status: app}, {Version: "v0.2.0", Status: service}}, "0.2.0"},
+		{"this app is newer", "0.2.0.3", []Node{{Version: "0.2.0.1", Status: app}}, "0.2.0.3"},
+		{"same release", "0.2.0", []Node{{Version: "v0.2.0", Status: app}}, ""},
+		{"newer than all", "0.1.0", []Node{{Version: "0.2.0", Status: app}, {Version: "0.1.9", Status: service}}, ""},
+		{"updated from here", "0.2.0", []Node{{Version: "0.1.0", Status: service}}, ""},
+		{"only a development build is newer", "0.3.0-dev.5", []Node{{Version: "0.2.0", Status: app}}, ""},
+		{"out of reach", "0.2.0", []Node{{Version: "0.1.0"}}, ""},
+		{"no version known", "", []Node{{Status: app}}, ""},
+	} {
+		if markBehind(tc.nodes, tc.own); tc.nodes[0].Behind != tc.want {
+			t.Errorf("%s: behind %q, want %q", tc.name, tc.nodes[0].Behind, tc.want)
+		}
+	}
+}
+
 // One slow answer keeps the last reading, several in a row fail the daemon, and the charts keep the newest NodeHistory readings.
 func TestNodeReadingFollow(t *testing.T) {
 	busy, total, avail := 40.0, uint64(100), uint64(25)

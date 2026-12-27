@@ -118,7 +118,7 @@ func (n sshNode) Roll(ctx context.Context, b Build, retry bool) Result {
 	case !probe.DaemonRunning:
 		return Result{Outcome: Skipped, Detail: "no daemon is running"}
 	case probe.DesktopManaged:
-		return Result{Outcome: Skipped, Version: probe.DaemonVersion, Detail: "the desktop app manages this daemon"}
+		return Result{Outcome: Skipped, Version: probe.DaemonVersion, Detail: appManaged}
 	case !ok:
 		return Result{Outcome: Skipped, Version: probe.DaemonVersion, Detail: "no build for " + platform}
 	}

@@ -817,6 +817,7 @@ var Parameters = map[string][]string{
 	"CanvasLeft":                        {"count"},
 	"NodeUptime":                        {"duration"},
 	"NodeSessions":                      {"count"},
+	"NodeAppBehind":                     {"version"},
 	"NodeWorkers":                       {"count"},
 	"NodesActive":                       {"active", "total"},
 	"NodeCores":                         {"count"},
@@ -1511,6 +1512,7 @@ type Translation struct {
 	CanvasLeft                        func(count int) string
 	NodeUptime                        func(duration string) string
 	NodeSessions                      func(count int) string
+	NodeAppBehind                     func(version string) string
 	NodeWorkers                       func(count int) string
 	NodesActive                       func(active string, total string) string
 	NodeCores                         func(count int) string
@@ -22932,6 +22934,7 @@ func init() {
 		i18n.MessageSpec{Key: "canvasLeft", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "nodeUptime", Params: []i18n.Param{{Name: "duration", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "nodeSessions", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "nodeAppBehind", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "nodeWorkers", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "nodesActive", Params: []i18n.Param{{Name: "active", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "nodeCores", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -24936,6 +24939,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.NodeSessions != nil {
 		s.NodeSessions = t.NodeSessions
+	}
+	if t.NodeAppBehind != nil {
+		s.NodeAppBehind = t.NodeAppBehind
 	}
 	if t.NodeWorkers != nil {
 		s.NodeWorkers = t.NodeWorkers
@@ -88447,6 +88453,51 @@ func (msgs Messages) NodeSessions(count int) string {
 			return "セッション " + i18n.FormatNumber("ja", float64(count)) + " 件"
 		case "zh-Hans":
 			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个会话"
+		}
+	}
+}
+
+// NodeAppBehind says "v{version} is out. Update the Kaji app on that computer."
+// in the language the app shows under cx.
+func NodeAppBehind(cx *core.Scope, version string) string { return For(cx).NodeAppBehind(version) }
+
+// NodeAppBehind is the package's NodeAppBehind in the language of msgs.
+func (msgs Messages) NodeAppBehind(version string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.NodeAppBehind(version))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "nodeAppBehind", version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].NodeAppBehind; f != nil {
+					return f(version)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "nodeAppBehind", version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].NodeAppBehind; f != nil {
+					return f(version)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "v" + msgs.arg(version) + " is out. Update the Kaji app on that computer."
+		case "ja":
+			return "v" + version + " が出ています。そのコンピューターで Kaji アプリをアップデートしてください。"
+		case "zh-Hans":
+			return "已有 v" + version + "。请在那台电脑上更新 Kaji 应用。"
 		}
 	}
 }
