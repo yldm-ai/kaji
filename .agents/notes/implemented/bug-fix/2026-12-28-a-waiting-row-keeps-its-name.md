@@ -18,6 +18,12 @@ What a workspace waits for from the user, such as an approval, stays in the last
 
 - **Let the last place shrink**: then the wait would be cut to "Waiting for…", without the count that makes it useful.
 
+## Consequences
+
+- The name of a waiting workspace has the same room as that of a working one.
+- While a workspace waits for other sessions or a lock, its row does not show the branch.
+- The phone's list still has the wait in the status text, because its rows have no second line.
+
 ## Verification
 
 `TestWaitingWorkspaceKeepsItsName` compares the name of a waiting row with that of a working one. `TestKajiWaitingSessions` reads the line in the app.
