@@ -499,6 +499,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgPlacementStatusReq:              reqDaemonRead,
 	protocol.MsgFleetStatusReq:                  reqDaemonRead,
 	protocol.MsgPlacementPlaceReq:               reqDaemonManage,
+	protocol.MsgPlacementGiveUpReq:              reqDaemonManage,
 	protocol.MsgControlPromoteReq:               reqDaemonManage,
 	protocol.MsgCloudStatusReq:                  reqDaemonRead,
 	protocol.MsgCloudActivityReq:                reqDaemonRead,
