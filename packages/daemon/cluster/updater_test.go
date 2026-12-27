@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -33,10 +34,14 @@ func (f *fakeReleases) updater(home, version string) *Updater {
 		Latest: func(context.Context) (string, error) { return f.latest, f.latestErr },
 		Fetch: func(_ context.Context, v string) (devrelease.DaemonTarget, error) {
 			f.fetched = append(f.fetched, v)
-			return devrelease.DaemonTarget{Binary: "/kaji-" + v, Version: v, Repo: backendrelease.Repository}, nil
+			bin := filepath.Join(home, "kaji-"+v)
+			return devrelease.DaemonTarget{Binary: bin, Version: v, Repo: backendrelease.Repository}, os.WriteFile(bin, nil, 0o700)
 		},
 		Replace: func(_ context.Context, target devrelease.DaemonTarget) error {
 			f.replaced = append(f.replaced, target.Version)
+			if _, err := os.Stat(target.Binary); err != nil {
+				return err
+			}
 			return f.replaceErr
 		},
 		Failed: func(version, reason string, rolledBack bool) {
@@ -105,6 +110,23 @@ func TestUpdaterWaitsForABusyDaemon(t *testing.T) {
 	u.Step(t.Context())
 	if f.replaced[2] != "0.1.0.7" {
 		t.Fatalf("replaced %v", f.replaced)
+	}
+}
+
+// TestUpdaterFetchesACleanedUpDownloadAgain: garbage collection keeps a release that waits for the daemon only for a day.
+func TestUpdaterFetchesACleanedUpDownloadAgain(t *testing.T) {
+	home := t.TempDir()
+	f := &fakeReleases{latest: "0.1.0.6", replaceErr: &BusyError{Reasons: []string{"1 kiln job"}}}
+	u := f.updater(home, "0.1.0.5")
+	u.Step(t.Context())
+	expect(t, u, f, protocol.AutoUpdateWaiting, 1, 1)
+	if err := os.Remove(filepath.Join(home, "kaji-0.1.0.6")); err != nil {
+		t.Fatal(err)
+	}
+	u.Step(t.Context())
+	expect(t, u, f, protocol.AutoUpdateWaiting, 2, 2)
+	if len(f.failed) != 0 {
+		t.Fatalf("reported %q", f.failed)
 	}
 }
 
