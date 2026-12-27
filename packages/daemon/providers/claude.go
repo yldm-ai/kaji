@@ -333,10 +333,14 @@ func (c *ClaudeProvider) handleClaudeControlTool(
 			SessionID: req.SessionID,
 			Kind:      "question",
 			Title:     "Claude needs your input",
-			Questions: items,
+			Questions: answeredApart(items),
 		})
 		if err != nil {
 			replyDeny("User canceled question")
+			return
+		}
+		if ans.Declined() {
+			replyDeny(declinedAnswer(ans))
 			return
 		}
 		updated := make(map[string]any, len(input)+1)
