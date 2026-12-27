@@ -373,6 +373,10 @@ type AppState struct {
 	ScriptsError     *core.Signal[string]
 	Terminals        *core.Signal[[]protocol.TerminalInfo]
 	terminalRevision uint64
+
+	// sideChatOpening is what the field of the side chat that opens next starts with (TakeSideChatOpening).
+	sideChatOpening string
+
 	scriptRevision   uint64
 	ActiveTerminalID *core.Signal[string]
 	// TerminalDesk shows the selected workspace's terminals on the desktop, nil until they are to be shown and the daemon answered. TerminalTab is its active tab and TerminalLayout how it arranges the panes.

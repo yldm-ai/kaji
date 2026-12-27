@@ -32,7 +32,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 	}, nil)
 	cx.Effect(func() {
 		app.SideChatID.Get()
-		draft.Set("")
+		draft.Set(app.TakeSideChatOpening())
 	})
 	title := func() string {
 		if side := app.SideChat(); side != nil {

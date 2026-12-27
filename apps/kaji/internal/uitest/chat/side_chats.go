@@ -4,6 +4,7 @@ package chat
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -136,4 +137,19 @@ func SideChats(t *testing.T) {
 	if n := len(sideChats(t, cl)); n != 1 {
 		t.Fatalf("closing an unused side chat left %d side chats", n)
 	}
+
+	// 5. A side chat about a selection of a reply has it quoted in its field. A target reports real selections only, so this step runs headless.
+	if !fixture.Headless() {
+		return
+	}
+	app.SelectTextRange("id:assistant-message >> nth=0", "text:/Analysis for/", 0, "text:/Analysis for/", 12)
+	app.WaitFor("id:ask-selection", 3*time.Second)
+	app.Settle()
+	app.Screenshot("side-chats/04-selection")
+	app.Press("id:ask-selection")
+	app.WaitForGone("id:ask-selection", 3*time.Second)
+	app.WaitFor("id:pane-side-chat", 5*time.Second)
+	app.WaitUntil(3*time.Second, func() bool { return strings.HasPrefix(app.Find("id:side-chat-composer-input").Text, "> Analysis for") })
+	app.Settle()
+	app.Screenshot("side-chats/05-about-the-selection")
 }

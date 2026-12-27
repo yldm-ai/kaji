@@ -109,7 +109,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 					}),
 					quoteSelectionButton(cx, selection, func(text string) {
 						app.AttachResponseQuote(core.Untracked(cx, sessionID), itemFn().Item.ID, text)
-					}),
+					}, app.AskAboutInSideChat),
 				},
 			},
 			translation.line(cx),

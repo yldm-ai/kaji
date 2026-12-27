@@ -181,7 +181,7 @@ func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline
 					app.OpenFilePath.Get()
 					selection.Set(core.TextSelection{})
 				})
-				quote = quoteSelectionButton(cx, selection, func(text string) { app.QuoteOpenFile(text, 0) })
+				quote = quoteSelectionButton(cx, selection, func(text string) { app.QuoteOpenFile(text, 0) }, nil)
 			}
 			// Another document starts at its first section.
 			cx.Effect(func() {

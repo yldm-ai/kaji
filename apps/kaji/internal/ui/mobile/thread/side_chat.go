@@ -25,7 +25,7 @@ func sideChatSheet(cx *core.Scope, app *state.AppState) core.Node {
 	cx.Effect(func() {
 		if id := app.SideChatID.Get(); id != "" && id != shown.GetUntracked() {
 			shown.Set(id)
-			draft.Set("")
+			draft.Set(app.TakeSideChatOpening())
 		}
 	})
 	side := func() protocol.SessionSnapshot {

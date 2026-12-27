@@ -96,8 +96,34 @@ func (s *AppState) AskInSideChat() {
 	s.StartSideChat(parent, text, attachments)
 }
 
+// AskAboutInSideChat opens an empty side chat beside the selected session with excerpt quoted in its field, to ask about it.
+func (s *AppState) AskAboutInSideChat(excerpt string) {
+	parent := s.sideChatParent()
+	if parent == "" {
+		s.NotifyError(locales.SideChatNeedsSession(s.Scope))
+		return
+	}
+	excerpt, _ = protocol.ClipResponseQuote(excerpt)
+	if excerpt != "" {
+		excerpt = "> " + strings.ReplaceAll(excerpt, "\n", "\n> ") + "\n\n"
+	}
+	s.startSideChat(parent, "", nil, excerpt)
+}
+
+// TakeSideChatOpening is what the field of the side chat that just opened starts with, once.
+func (s *AppState) TakeSideChatOpening() string {
+	text := s.sideChatOpening
+	s.sideChatOpening = ""
+	return text
+}
+
 // StartSideChat creates a side chat beside parentID, sending prompt when it is not empty, and opens it in the side pane. A question that fails to start goes back into the parent's composer as a /side command, ready to send again.
 func (s *AppState) StartSideChat(parentID, prompt string, attachments []protocol.SessionAttachment) {
+	s.startSideChat(parentID, prompt, attachments, "")
+}
+
+// startSideChat is StartSideChat with opening in the field of the side chat.
+func (s *AppState) startSideChat(parentID, prompt string, attachments []protocol.SessionAttachment, opening string) {
 	prompt = strings.TrimSpace(prompt)
 	restore := func(err error) {
 		s.NotifyError(err.Error())
@@ -120,6 +146,7 @@ func (s *AppState) StartSideChat(parentID, prompt string, attachments []protocol
 				return
 			}
 			s.upsertSession(side)
+			s.sideChatOpening = opening
 			s.OpenSideChat(side.ID)
 		})
 	}()
