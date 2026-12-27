@@ -97,7 +97,9 @@ func (o *recordingOps) MirrorWorkspaceStatus(workspaceID, _ string, status proto
 	})
 }
 
-func (o *recordingOps) DefaultProvider() string { return "claude" }
+func (o *recordingOps) DefaultAgent(string) protocol.ProjectAgent {
+	return protocol.ProjectAgent{Provider: "claude"}
+}
 
 func (o *recordingOps) ProviderModes(string) []protocol.SessionMode {
 	return []protocol.SessionMode{{ID: "default"}, {ID: "full-access"}}

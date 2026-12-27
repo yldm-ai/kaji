@@ -47,20 +47,23 @@ func TestBoardHelpers(t *testing.T) {
 	}
 
 	b := Board{Provider: "claude", Model: "opus", ModeID: "plan", ThinkingOptionID: "high"}
-	if cfg := BoardCardSessionConfig(b, BoardCard{Title: "T"}, "codex"); cfg.Provider != "claude" || cfg.Model != "opus" || cfg.Mode != "plan" || cfg.ThinkingOption != "high" || cfg.Title != "T" {
+	if cfg := BoardCardSessionConfig(b, BoardCard{Title: "T"}, ProjectAgent{Provider: "codex", Model: "small"}); cfg.Provider != "claude" || cfg.Model != "opus" || cfg.Mode != "plan" || cfg.ThinkingOption != "high" || cfg.Title != "T" {
 		t.Errorf("board settings: %+v", cfg)
 	}
-	if cfg := BoardCardSessionConfig(b, BoardCard{Provider: "codex"}, ""); cfg.Provider != "codex" || cfg.Model != "" || cfg.Mode != "" || cfg.ThinkingOption != "" {
+	if cfg := BoardCardSessionConfig(b, BoardCard{Provider: "codex"}, ProjectAgent{}); cfg.Provider != "codex" || cfg.Model != "" || cfg.Mode != "" || cfg.ThinkingOption != "" {
 		t.Errorf("a card on another provider inherits the board's model settings: %+v", cfg)
 	}
-	if cfg := BoardCardSessionConfig(b, BoardCard{ThinkingOptionID: "low"}, ""); cfg.Model != "opus" || cfg.ThinkingOption != "low" {
+	if cfg := BoardCardSessionConfig(b, BoardCard{ThinkingOptionID: "low"}, ProjectAgent{}); cfg.Model != "opus" || cfg.ThinkingOption != "low" {
 		t.Errorf("a card with a thinking level of its own: %+v", cfg)
 	}
-	if cfg := BoardCardSessionConfig(b, BoardCard{Provider: "codex", ThinkingOptionID: "low"}, ""); cfg.ThinkingOption != "low" {
+	if cfg := BoardCardSessionConfig(b, BoardCard{Provider: "codex", ThinkingOptionID: "low"}, ProjectAgent{}); cfg.ThinkingOption != "low" {
 		t.Errorf("a card on another provider with a thinking level of its own: %+v", cfg)
 	}
-	if cfg := BoardCardSessionConfig(Board{}, BoardCard{}, "codex"); cfg.Provider != "codex" {
-		t.Errorf("default provider: %+v", cfg)
+	if cfg := BoardCardSessionConfig(Board{}, BoardCard{}, ProjectAgent{Provider: "codex", Model: "small"}); cfg.Provider != "codex" || cfg.Model != "small" {
+		t.Errorf("the project's agent: %+v", cfg)
+	}
+	if cfg := BoardCardSessionConfig(Board{Model: "large"}, BoardCard{}, ProjectAgent{Provider: "codex", Model: "small"}); cfg.Provider != "codex" || cfg.Model != "large" {
+		t.Errorf("a board with a model of its own: %+v", cfg)
 	}
 }
 

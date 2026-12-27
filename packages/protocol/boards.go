@@ -400,14 +400,17 @@ func BoardCardRunPrompt(c BoardCard) string {
 	return c.Title
 }
 
-// BoardCardSessionConfig is the session a card starts: the card's provider, model, mode and thinking level over the board's, else defaultProvider. The board's model, mode and thinking settings belong to the board's provider, so a card on another provider does not inherit them.
-func BoardCardSessionConfig(b Board, c BoardCard, defaultProvider string) SessionConfig {
+// BoardCardSessionConfig is the session a card starts: the card's provider, model, mode and thinking level over the board's, else those of fallback. The board's model, mode and thinking settings belong to the board's provider, so a card on another provider does not inherit them.
+func BoardCardSessionConfig(b Board, c BoardCard, fallback ProjectAgent) SessionConfig {
 	provider := c.Provider
 	if provider == "" {
 		provider = b.Provider
 	}
 	if provider == "" {
-		provider = defaultProvider
+		provider = fallback.Provider
+		if b.Model == "" {
+			b.Model = fallback.Model
+		}
 	}
 	cfg := SessionConfig{Provider: provider, Model: c.Model, Mode: c.ModeID, ThinkingOption: c.ThinkingOptionID, Title: c.Title}
 	if c.Provider == "" || c.Provider == b.Provider {

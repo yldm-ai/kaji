@@ -32,7 +32,7 @@ func (boardToolOps) IssuePrompt(_ context.Context, _ protocol.Board, issue proto
 	return "Resolve: " + issue.Title
 }
 func (boardToolOps) MirrorWorkspaceStatus(string, string, protocol.WorkspaceBoardStatus) {}
-func (boardToolOps) DefaultProvider() string                                             { return "" }
+func (boardToolOps) DefaultAgent(string) protocol.ProjectAgent                           { return protocol.ProjectAgent{} }
 func (boardToolOps) ProviderModes(string) []protocol.SessionMode                         { return nil }
 func (boardToolOps) ScheduleCapReached() bool                                            { return false }
 func (boardToolOps) ParseProject(context.Context, protocol.Board, string) (protocol.BoardProject, error) {
