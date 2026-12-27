@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/officefloor"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -18,7 +19,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -58,8 +58,16 @@ func stationIcon(r companydata.StudioRoom, kind func() string, level func() int,
 	})
 }
 
-// StudioGame is the company's office. With out it builds no scene: it fills out with what the phone's pages of the company read and do.
-func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews, leave func()) core.Node {
+// Scene is the 3D office. The app that shows it passes it in, so an app that only reads the company links no scene and none of its files.
+type Scene struct {
+	// View draws the floor and the controls over it. talk gets a seat or one of the events of officefloor, and arrive the room the player walked into.
+	View func(cx *core.Scope, floor func() officefloor.Floor, talk func(int), arrive func(room string), controls ...core.Node) core.Node
+	// Footprints are the bounds of a floor's rooms, from 0 to 1 on each axis.
+	Footprints func(level int) [][4]float32
+}
+
+// StudioGame is the company's office. With out it builds no scene and needs none: it fills out with what the phone's pages of the company read and do.
+func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companydata.OrderViews, leave func()) core.Node {
 	terminal := out != nil
 	var game *state.StudioState
 	if terminal {
@@ -124,7 +132,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews
 	}
 	controlFocusRoom := core.NewSignal(cx, "")
 	controlFocusSeat := core.NewSignal(cx, -1)
-	controlBeams := core.NewSignalFunc(cx, []studio.CommandBeam(nil), func(a, b []studio.CommandBeam) bool { return false })
+	controlBeams := core.NewSignalFunc(cx, []officefloor.CommandBeam(nil), func(a, b []officefloor.CommandBeam) bool { return false })
 	emitBeam := func(fromRoom, toRoom string, toSeat int, beamKind string) {
 		if toRoom == "" {
 			return
@@ -133,7 +141,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews
 		if len(list) >= 24 {
 			list = list[len(list)-23:]
 		}
-		list = append(list, studio.CommandBeam{
+		list = append(list, officefloor.CommandBeam{
 			ID:       companydata.NewBeamID(),
 			FromRoom: fromRoom,
 			ToRoom:   toRoom,
@@ -566,7 +574,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews
 		}
 		return total
 	}
-	progress := func() studio.Floor { return projectProgress(items(), find(baseID.Get())) }
+	progress := func() officefloor.Floor { return projectProgress(items(), find(baseID.Get())) }
 	departmentDone := func(i int) bool {
 		report := progress()
 		if report.Company {
@@ -611,7 +619,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews
 	crews := crewMemo(cx, visibleWork, resting, func() string { return "" }, func() string { return company().Lead(0) }, func(r companydata.StudioRoom) string {
 		return companydata.StudioFloorRoom(kind(), r, floorIndex.Get()).Title(cx)
 	})
-	present := core.NewMemoFunc(cx, func() *[12]studio.Crew {
+	present := core.NewMemoFunc(cx, func() *[12]officefloor.Crew {
 		base := officeAttendance(crews.Get(), shifts.Get())
 		if upper() {
 			copy := *base
@@ -624,8 +632,8 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews
 		assignWorkloads(&floor, staff, list)
 		enrichFloorStatuses(&floor, items(), app.Sessions.Get(), time.Now())
 		return &floor
-	}, func(a, b *[12]studio.Crew) bool { return *a == *b })
-	crewOf := func(i int) studio.Crew { return present.Get()[i] }
+	}, func(a, b *[12]officefloor.Crew) bool { return *a == *b })
+	crewOf := func(i int) officefloor.Crew { return present.Get()[i] }
 	linking := core.NewSignal(cx, false)
 	collapsed := core.NewSignal(cx, false)
 	executiveTitle := func(level int) string {
@@ -634,14 +642,14 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews
 		}
 		return locales.StudioCEO(cx)
 	}
-	floor := core.NewMemo(cx, func() studio.Floor {
+	floor := core.NewMemo(cx, func() officefloor.Floor {
 		if inWing() {
 			it := current()
 			idx := it.Studio.Level
 			crews := wingCrews(it, wings()[wingIndex.Get()], func(r companydata.StudioRoom) string { return companydata.StudioFloorRoom(kind(), r, idx).Title(cx) })
 			c := crews[wingRoom.Get()]
 			prefs := house.Get()
-			return studio.Floor{Kind: kind(), Floors: floors(), Hires: company().Hires, Hints: aimHints(cx), SeatLabels: seatLabels(cx), Wing: wingIndex.Get() + 1, WingOverview: overview.Get(), Office: true, Explore: true, Level: idx, Upper: idx > 0, FirstPerson: firstPerson.Get(), Finish: prefs.Finish[idx], Furniture: prefs.Furniture[idx], Evening: prefs.Evening[idx], HidePlants: prefs.HidePlants[idx], Room: c.Room, Names: c.Names, Active: c.Active, Selected: max(0, c.Active), Crews: crews, Product: it.WorkspaceID, Board: locales.StudioNativeBoard(cx), Executive: executiveTitle(idx)}
+			return officefloor.Floor{Kind: kind(), Floors: floors(), Hires: company().Hires, Hints: aimHints(cx), SeatLabels: seatLabels(cx), Wing: wingIndex.Get() + 1, WingOverview: overview.Get(), Office: true, Explore: true, Level: idx, Upper: idx > 0, FirstPerson: firstPerson.Get(), Finish: prefs.Finish[idx], Furniture: prefs.Furniture[idx], Evening: prefs.Evening[idx], HidePlants: prefs.HidePlants[idx], Room: c.Room, Names: c.Names, Active: c.Active, Selected: max(0, c.Active), Crews: crews, Product: it.WorkspaceID, Board: locales.StudioNativeBoard(cx), Executive: executiveTitle(idx)}
 		}
 		c := crewOf(room.Get())
 		focus := selected.Get()
@@ -657,7 +665,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews
 		report := progress()
 		prefs := house.Get()
 		idx := floorIndex.Get()
-		f := studio.Floor{Walk: exitWalk.Get(), Kind: kind(), Floors: floors(), Hires: company().Hires, Hints: aimHints(cx), SeatLabels: seatLabels(cx), FirstPerson: firstPerson.Get(), Finish: prefs.Finish[idx], Furniture: prefs.Furniture[idx], HidePlants: prefs.HidePlants[idx], Product: find(baseID.Get()).WorkspaceID, Evening: house.Get().Evening[floorIndex.Get()], Level: idx, Upper: idx > 0, Room: c.Room, Selected: max(0, focus), Active: c.Active, Names: c.Names, Menu: menu.Get(), Closeup: menu.Get() && (panelMode.Get() == profile || panelMode.Get() == personnel && employee.Get().ID != "") && focus >= 0, Office: true, Crews: present.Get(), Explore: true, Board: locales.StudioBoard(cx) + "  " + report.Progress(), Executive: executiveTitle(idx), ControlRoom: controlRoom.Get(), FocusRoom: controlFocusRoom.Get(), FocusSeat: controlFocusSeat.Get(), SelectedEmployee: controlSelectedID.Get(), CommandBeams: studio.NewCommandBeams(controlBeams.Get()...)}
+		f := officefloor.Floor{Walk: exitWalk.Get(), Kind: kind(), Floors: floors(), Hires: company().Hires, Hints: aimHints(cx), SeatLabels: seatLabels(cx), FirstPerson: firstPerson.Get(), Finish: prefs.Finish[idx], Furniture: prefs.Furniture[idx], HidePlants: prefs.HidePlants[idx], Product: find(baseID.Get()).WorkspaceID, Evening: house.Get().Evening[floorIndex.Get()], Level: idx, Upper: idx > 0, Room: c.Room, Selected: max(0, focus), Active: c.Active, Names: c.Names, Menu: menu.Get(), Closeup: menu.Get() && (panelMode.Get() == profile || panelMode.Get() == personnel && employee.Get().ID != "") && focus >= 0, Office: true, Crews: present.Get(), Explore: true, Board: locales.StudioBoard(cx) + "  " + report.Progress(), Executive: executiveTitle(idx), ControlRoom: controlRoom.Get(), FocusRoom: controlFocusRoom.Get(), FocusSeat: controlFocusSeat.Get(), SelectedEmployee: controlSelectedID.Get(), CommandBeams: officefloor.NewCommandBeams(controlBeams.Get()...)}
 		if !controlRoom.Get() && !collapsed.Get() && cx.Env().Window().Width >= 920 && cx.Env().Window().Height >= 610 {
 			f.MapTitle = locales.StudioMap(cx)
 		}
@@ -2672,9 +2680,9 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews
 	open := func(i int) {
 		if inWing() {
 			switch i {
-			case studio.ToggleCamera:
+			case officefloor.ToggleCamera:
 				toggleCamera()
-			case studio.LiftA, studio.LiftB, studio.ToggleAtlas, studio.ProjectBoard, studio.LiveBoard, studio.Playtest, studio.CEOOffice:
+			case officefloor.LiftA, officefloor.LiftB, officefloor.ToggleAtlas, officefloor.ProjectBoard, officefloor.LiveBoard, officefloor.Playtest, officefloor.CEOOffice:
 				leaveWing()
 			default:
 				for _, pod := range wings()[wingIndex.Get()] {
@@ -2689,13 +2697,13 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews
 		}
 		if controlRoom.GetUntracked() {
 			switch i {
-			case studio.ToggleControlRoom:
+			case officefloor.ToggleControlRoom:
 				toggleControlRoom()
-			case studio.ProjectBoard, studio.CEOOffice:
+			case officefloor.ProjectBoard, officefloor.CEOOffice:
 				controlSelectedID.Set("")
 				controlFocusRoom.Set("")
 				controlFocusSeat.Set(-1)
-			case studio.Department:
+			case officefloor.Department:
 				controlFocusSeat.Set(-1)
 				if rm := controlFocusRoom.GetUntracked(); rm != "" {
 					if idx := slices.IndexFunc(companydata.Rooms, func(r companydata.StudioRoom) bool { return r.ID == rm }); idx >= 0 {
@@ -2730,39 +2738,39 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews
 			return
 		}
 		switch i {
-		case studio.ToggleControlRoom:
+		case officefloor.ToggleControlRoom:
 			toggleControlRoom()
-		case studio.LeaveOffice:
+		case officefloor.LeaveOffice:
 			if leave != nil {
 				leave()
 			}
-		case studio.ResumeFloor:
+		case officefloor.ResumeFloor:
 			menu.Set(false)
-		case studio.ToggleCamera:
+		case officefloor.ToggleCamera:
 			toggleCamera()
-		case studio.LiftReady:
+		case officefloor.LiftReady:
 			if liftPhase.Get() == boarding {
 				liftPhase.Set(inCar)
 			}
-		case studio.LiftTransfer:
+		case officefloor.LiftTransfer:
 			if liftPhase.Get() == departing {
 				switchFloor(true)
 			}
-		case studio.LiftDone:
+		case officefloor.LiftDone:
 			menu.Set(false)
 			departmentView()
-		case studio.LiftA, studio.LiftB:
+		case officefloor.LiftA, officefloor.LiftB:
 			// A one-floor company has no other floor to pick.
 			if floors() == 1 {
 				return
 			}
-			liftCar.Set(studio.LiftA - i + 1)
+			liftCar.Set(officefloor.LiftA - i + 1)
 			openPanel(liftPanel)
-		case studio.ToggleAtlas:
+		case officefloor.ToggleAtlas:
 			openPanel(directory)
-		case studio.LiveBoard, studio.Playtest:
+		case officefloor.LiveBoard, officefloor.Playtest:
 			openPanel(liveBoard)
-		case studio.MeetingTable:
+		case officefloor.MeetingTable:
 			if !hasDraft() {
 				chooseRoom(slices.IndexFunc(companydata.Rooms, func(r companydata.StudioRoom) bool { return r.ID == "meeting" }))
 				startBrief()
@@ -2770,17 +2778,17 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews
 				kickoff.Set(true)
 			}
 			openPanel(department)
-		case studio.Library:
+		case officefloor.Library:
 			openPanel(libraryPanel)
-		case studio.Operations:
+		case officefloor.Operations:
 			openPanel(operationsPanel)
-		case studio.ProjectBoard:
+		case officefloor.ProjectBoard:
 			todayOnly.Set(false)
 			openPanel(board)
-		case studio.CEOOffice:
+		case officefloor.CEOOffice:
 			filter.Set(0)
 			openPanel(executive)
-		case studio.Department:
+		case officefloor.Department:
 			openPanel(department)
 		default:
 			selected.Set(i)
@@ -3292,7 +3300,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews
 				return stacked(small("studio-all-history", lucide.NotebookPen, func() string { return locales.StudioHistory(cx) }, func() { todayOnly.Set(false) }), history)
 			}
 			return stacked(theme.Textf(func() string { return projectName() + " · " + progress().Progress() }, 15, ui.Semibold, gold),
-				core.View{Style: row, Children: append([]core.Node{small("studio-library", lucide.NotebookPen, func() string { return locales.StudioProjectLibrary(cx) }, func() { openPanel(libraryPanel) }), small("studio-ops", lucide.CalendarClock, func() string { return locales.NavAutomations(cx) }, func() { openPanel(operationsPanel) }), small("studio-meeting", lucide.MessageCircle, func() string { return locales.StudioMeeting(cx) }, func() { open(studio.MeetingTable) })}, googleEntry(func() { openPanel(googlePanel) })...)}, lobby, history)
+				core.View{Style: row, Children: append([]core.Node{small("studio-library", lucide.NotebookPen, func() string { return locales.StudioProjectLibrary(cx) }, func() { openPanel(libraryPanel) }), small("studio-ops", lucide.CalendarClock, func() string { return locales.NavAutomations(cx) }, func() { openPanel(operationsPanel) }), small("studio-meeting", lucide.MessageCircle, func() string { return locales.StudioMeeting(cx) }, func() { open(officefloor.MeetingTable) })}, googleEntry(func() { openPanel(googlePanel) })...)}, lobby, history)
 		case inbox:
 			return queue
 		case personnel:
@@ -3620,7 +3628,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews
 					})
 				}
 				layers = append(layers,
-					core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(max(top+studio.MinimapHeight+14, win.Height*.36)), Right: core.Pt(16), Width: core.Pt(studio.MinimapWidth), Padding: core.All(12), Background: surface, CornerRadius: 16, Gap: 10}, Children: []core.Node{
+					core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(max(top+officefloor.MinimapHeight+14, win.Height*.36)), Right: core.Pt(16), Width: core.Pt(officefloor.MinimapWidth), Padding: core.All(12), Background: surface, CornerRadius: 16, Gap: 10}, Children: []core.Node{
 						motion.Button{TestID: "studio-task-list", LabelFunc: func() string { return locales.WorkspaceTasks(cx) }, OnPress: func(core.PressEvent) { filter.Set(0); openPanel(inbox) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(26)}, Children: []core.Node{theme.Icon(lucide.ListChecks, 18, gold), theme.Textf(func() string { return locales.WorkspaceTasks(cx) }, 14, ui.Semibold, white), core.View{Style: core.Style{FlexGrow: 1}}, theme.Icon(lucide.ChevronRight, 15, muted)}},
 						core.View{Style: core.Style{Direction: core.Row, Background: core.RGB(0x192e4b), CornerRadius: 10}, Children: []core.Node{
 							stat("studio-hud-running", locales.StudioRunning, func(s officeSummary) int { return s.running }, teal, 4),
@@ -3780,7 +3788,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews
 	return core.View{TestID: "studio-surface", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Overflow: core.Hidden, Background: colors.Background()}, Children: []core.Node{
 		core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Overflow: core.Hidden}, Children: []core.Node{
 			// The live board covers the whole office, so the office leaves the accessibility tree with it.
-			core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, AccessibilityElementsHidden: func() bool { return menu.Get() && panelMode.Get() == liveBoard }, Children: []core.Node{studio.View(cx, floor, open, func(id string) {
+			core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, AccessibilityElementsHidden: func() bool { return menu.Get() && panelMode.Get() == liveBoard }, Children: []core.Node{scene.View(cx, floor, open, func(id string) {
 				if controlRoom.GetUntracked() {
 					controlFocusRoom.Set(id)
 					return
@@ -3797,7 +3805,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews
 			},
 				wingHeader, wingHUD, hud, controlOverlay, panel, liftPicker)}},
 			core.Show{When: func() bool { return menu.Get() && panelMode.Get() == liveBoard }, Then: func(cx *core.Scope) core.Node {
-				return studioLiveBoard(cx, &rendered, func(now time.Time) wallStats {
+				return studioLiveBoard(cx, scene.Footprints, &rendered, func(now time.Time) wallStats {
 					s := wallSnapshot(items(), house.Get(), company(), total(), now)
 					s.level = floorIndex.Get()
 					s.room = currentRoom().Title(cx)
@@ -3826,8 +3834,8 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *companydata.OrderViews
 
 // crewMemo keeps the office crews of every room. Crews compare by value, so an item update that changes nobody's seat or status leaves the floor untouched.
 // reception names the general manager who greets visitors in the lobby.
-func crewMemo(cx *core.Scope, items func() []protocol.BotItem, resting func() []protocol.Bot, project, reception func() string, title func(companydata.StudioRoom) string) *core.Memo[*[12]studio.Crew] {
-	return core.NewMemoFunc(cx, func() *[12]studio.Crew { return studioCrews(items(), resting(), project(), reception(), title) }, func(a, b *[12]studio.Crew) bool { return *a == *b })
+func crewMemo(cx *core.Scope, items func() []protocol.BotItem, resting func() []protocol.Bot, project, reception func() string, title func(companydata.StudioRoom) string) *core.Memo[*[12]officefloor.Crew] {
+	return core.NewMemoFunc(cx, func() *[12]officefloor.Crew { return studioCrews(items(), resting(), project(), reception(), title) }, func(a, b *[12]officefloor.Crew) bool { return *a == *b })
 }
 
 func officeDesks(list []protocol.BotItem) map[string]protocol.BotItem {
@@ -3846,8 +3854,8 @@ func officeDesks(list []protocol.BotItem) map[string]protocol.BotItem {
 	return desks
 }
 
-func studioCrews(items []protocol.BotItem, resting []protocol.Bot, project, reception string, title func(companydata.StudioRoom) string) *[12]studio.Crew {
-	var crews [12]studio.Crew
+func studioCrews(items []protocol.BotItem, resting []protocol.Bot, project, reception string, title func(companydata.StudioRoom) string) *[12]officefloor.Crew {
+	var crews [12]officefloor.Crew
 	list := companydata.OfficeItems(items, "")
 	if project != "" {
 		list = slices.DeleteFunc(list, func(it protocol.BotItem) bool { return it.Studio.ProjectID != project })
@@ -3871,7 +3879,7 @@ func studioCrews(items []protocol.BotItem, resting []protocol.Bot, project, rece
 		}
 	}
 	for i, r := range companydata.Rooms {
-		c := studio.Crew{Room: r.ID, Title: title(r), Active: -1}
+		c := officefloor.Crew{Room: r.ID, Title: title(r), Active: -1}
 		switch r.Kind {
 		case companydata.RoomLobby:
 			c.Names[0], c.Phase = reception, "reception"
@@ -3908,7 +3916,7 @@ func studioCrews(items []protocol.BotItem, resting []protocol.Bot, project, rece
 		if it.Status != protocol.BotItemNeedsYou || it.Studio.Phase != "review" {
 			continue
 		}
-		if n := slices.IndexFunc(crews[:], func(c studio.Crew) bool { return c.Job == it.ID && c.Names[0] != "" }); n >= 0 {
+		if n := slices.IndexFunc(crews[:], func(c officefloor.Crew) bool { return c.Job == it.ID && c.Names[0] != "" }); n >= 0 {
 			crews[n].Reporting = true
 			break
 		}
@@ -3917,7 +3925,7 @@ func studioCrews(items []protocol.BotItem, resting []protocol.Bot, project, rece
 }
 
 // A preview has no employee ID and does not count as a hire. Keep its look in the floor snapshot without mutating the published roster.
-func previewOfficeLead(f *studio.Floor, index int, name string) {
+func previewOfficeLead(f *officefloor.Floor, index int, name string) {
 	rooms := *f.Crews
 	rooms[index].Looks[0] = protocol.DefaultStudioLeadLook(f.Room, name) + 1
 	f.Names[0], f.Crews = name, &rooms
@@ -3925,7 +3933,7 @@ func previewOfficeLead(f *studio.Floor, index int, name string) {
 
 // Accepted teams stay at their desks. Failures remain actionable even when no session started.
 // Only reuse events already delivered for this assignment. Never attach another terminal or request a session history for a display.
-func applyScreenActivity(report *studio.ScreenReport, it protocol.BotItem, rows []protocol.TimelineRow) {
+func applyScreenActivity(report *officefloor.ScreenReport, it protocol.BotItem, rows []protocol.TimelineRow) {
 	for i := len(rows) - 1; i >= 0; i-- {
 		row := rows[i]
 		d := row.Item.Detail
@@ -3942,15 +3950,15 @@ func applyScreenActivity(report *studio.ScreenReport, it protocol.BotItem, rows 
 			title, body = "TERMINAL", d.Output
 		}
 		if strings.TrimSpace(body) != "" {
-			report.Source, report.Output = title, studio.TerminalExcerpt(body)
+			report.Source, report.Output = title, officefloor.TerminalExcerpt(body)
 			return
 		}
 	}
 }
 
-func assignmentReport(it protocol.BotItem) studio.ScreenReport {
+func assignmentReport(it protocol.BotItem) officefloor.ScreenReport {
 	m := it.Studio
-	report := studio.ScreenReport{Number: it.Number, Tasks: len(m.Tasks)}
+	report := officefloor.ScreenReport{Number: it.Number, Tasks: len(m.Tasks)}
 	for _, task := range m.Tasks {
 		switch task.Status {
 		case "integrated":
@@ -3974,12 +3982,12 @@ func assignmentReport(it protocol.BotItem) studio.ScreenReport {
 			report.Check = "FAILED"
 		}
 		report.Source = "CHECK OUTPUT"
-		report.Output = studio.TerminalExcerpt(strings.TrimSpace(e.Failure + "\n" + e.Output))
+		report.Output = officefloor.TerminalExcerpt(strings.TrimSpace(e.Failure + "\n" + e.Output))
 	}
 	return report
 }
 
-func seatCrew(c *studio.Crew, it protocol.BotItem) {
+func seatCrew(c *officefloor.Crew, it protocol.BotItem) {
 	m := it.Studio
 	if m == nil {
 		return
@@ -4060,8 +4068,8 @@ func summarizeOffice(items []protocol.BotItem, bots []protocol.Bot, now time.Tim
 	return s
 }
 
-func projectProgress(items []protocol.BotItem, base protocol.BotItem) studio.Floor {
-	var f studio.Floor
+func projectProgress(items []protocol.BotItem, base protocol.BotItem) officefloor.Floor {
+	var f officefloor.Floor
 	if base.Studio != nil && base.Studio.Cycle != "" {
 		f.Company = true
 		for _, it := range items {
@@ -4181,7 +4189,7 @@ func officeRoster(items []protocol.BotItem, bots []protocol.Bot) []officeEmploye
 	return out
 }
 
-func officeAttendance(crews *[12]studio.Crew, off map[string]string) *[12]studio.Crew {
+func officeAttendance(crews *[12]officefloor.Crew, off map[string]string) *[12]officefloor.Crew {
 	if len(off) == 0 {
 		return crews
 	}
@@ -4201,12 +4209,12 @@ func officeAttendance(crews *[12]studio.Crew, off map[string]string) *[12]studio
 }
 
 // officeStaffFloor places permanent staff even before their first job. A delivery reserves the meeting table, then returns each participant to their department.
-func officeStaffFloor(base *[12]studio.Crew, staff []protocol.StudioEmployee, all, scoped []protocol.BotItem) *[12]studio.Crew {
+func officeStaffFloor(base *[12]officefloor.Crew, staff []protocol.StudioEmployee, all, scoped []protocol.BotItem) *[12]officefloor.Crew {
 	if len(staff) == 0 {
 		return base
 	}
 	out := *base
-	byRoom := map[string]*studio.Crew{}
+	byRoom := map[string]*officefloor.Crew{}
 	records := map[string]protocol.StudioEmployee{}
 	for _, p := range staff {
 		records[p.ID] = p
@@ -4259,9 +4267,9 @@ func officeStaffFloor(base *[12]studio.Crew, staff []protocol.StudioEmployee, al
 		if meeting := byRoom["meeting"]; meeting != nil {
 			product := byRoom[m.Room]
 			if product != nil && product.Job == job.ID {
-				*meeting = studio.Crew{Room: meeting.Room, Title: meeting.Title, Active: -1}
+				*meeting = officefloor.Crew{Room: meeting.Room, Title: meeting.Title, Active: -1}
 				seatCrew(meeting, job)
-				*product = studio.Crew{Room: product.Room, Title: product.Title, Active: -1}
+				*product = officefloor.Crew{Room: product.Room, Title: product.Title, Active: -1}
 				for n, id := range meeting.Employees {
 					if p, ok := records[id]; ok {
 						meeting.Names[n], meeting.Looks[n] = p.Name, p.Look+1
@@ -4305,10 +4313,10 @@ func officeStaffFloor(base *[12]studio.Crew, staff []protocol.StudioEmployee, al
 }
 
 // Count each queued task once, even when its lead and executor appear at different desks.
-func assignWorkloads(floor *[12]studio.Crew, staff []protocol.StudioEmployee, scoped []protocol.BotItem) {
-	byRoom := map[string]*studio.Crew{}
+func assignWorkloads(floor *[12]officefloor.Crew, staff []protocol.StudioEmployee, scoped []protocol.BotItem) {
+	byRoom := map[string]*officefloor.Crew{}
 	for i := range floor {
-		floor[i].Workload = studio.Workload{}
+		floor[i].Workload = officefloor.Workload{}
 		byRoom[floor[i].Room] = &floor[i]
 	}
 	home := map[string]string{}

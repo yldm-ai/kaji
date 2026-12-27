@@ -233,6 +233,7 @@ func (b *BrowserState) watch(cx *core.Scope) {
 	})
 	b.followUses(cx)
 	b.followSight(cx)
+	b.keepTabs(cx)
 	cx.Effect(func() {
 		host := b.app.ActiveHostID.Get()
 		cx.Untrack(func() { b.hostChanged(host) })

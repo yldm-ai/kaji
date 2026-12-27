@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo-game/pkg/scene3d"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/officefloor"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -383,7 +384,16 @@ func TestDepartmentPlans(t *testing.T) {
 	for level := range 5 {
 		total := 0
 		for _, r := range building(level, level > 0).Rooms {
-			total += DeskCapacity(level, r.ID, protocol.MaxStudioHires)
+			total += officefloor.DeskCapacity(level, r.ID, protocol.MaxStudioHires)
+			for hires := range protocol.MaxStudioHires + 2 {
+				want := 0
+				if r.Kind == "desk" {
+					want = min(r.Stations, r.seatsFor(hires))
+				}
+				if got := officefloor.DeskCapacity(level, r.ID, hires); got != want {
+					t.Errorf("%dF %s hires %d: the desk table says %d, the scene has %d", level+1, r.ID, hires, got, want)
+				}
+			}
 			if r.Kind == "desk" && (r.Stations < 1 || r.Stations > len(r.Seats)) {
 				t.Fatalf("invalid seats %d/%s", level, r.ID)
 			}
@@ -417,7 +427,7 @@ func TestHiresFurnishDesks(t *testing.T) {
 				if got := r.furnished(); got != want {
 					t.Fatalf("%dF %s hires %d: %d seats, want %d", level+1, r.ID, hires, got, want)
 				}
-				if got := DeskCapacity(level, r.ID, hires); got != min(r.Stations, want) {
+				if got := officefloor.DeskCapacity(level, r.ID, hires); got != min(r.Stations, want) {
 					t.Fatalf("%dF %s hires %d: capacity %d", level+1, r.ID, hires, got)
 				}
 				chairs := 0
