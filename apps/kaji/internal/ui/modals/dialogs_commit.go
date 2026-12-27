@@ -135,7 +135,7 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 		if cl == nil || at.Cwd == "" {
 			return
 		}
-		cwd, sel, now := at.Cwd, selection(), visit
+		cwd, sel, now, before := at.Cwd, selection(), visit, message.GetUntracked()
 		generating.Set(true)
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), commitRequestTimeout)
@@ -154,7 +154,10 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 					app.NotifyError(err.Error())
 					return
 				}
-				message.Set(msg)
+				// What the user wrote while the message was on its way stays.
+				if message.GetUntracked() == before {
+					message.Set(msg)
+				}
 			})
 		}()
 	}
