@@ -231,7 +231,8 @@ func (f *Fleet) round(heard map[string]told, all bool) map[string]told {
 		f.cfg.Logger.Warn("read the fleet", "error", err)
 		return heard
 	}
-	raw, _ := json.Marshal(protocol.FleetSync{Members: members, Devices: devices})
+	others := f.others()
+	raw, _ := json.Marshal(protocol.FleetSync{Members: members, Others: others, Devices: devices})
 	what := string(raw)
 	next := map[string]told{}
 	var mu sync.Mutex
@@ -252,7 +253,7 @@ func (f *Fleet) round(heard map[string]told, all bool) map[string]told {
 		wg.Go(func() {
 			ctx, cancel := context.WithTimeout(f.ctx, fleetCallTimeout)
 			defer cancel()
-			req := protocol.FleetSync{ServerID: f.cfg.ServerID, Members: slices.Clone(members), Devices: devices}
+			req := protocol.FleetSync{ServerID: f.cfg.ServerID, Members: slices.Clone(members), Others: others, Devices: devices}
 			for i := range req.Members {
 				if req.Members[i].ServerID == f.cfg.ServerID {
 					req.Members[i].Addresses = f.cfg.SelfAddresses(ctx, o.host)
