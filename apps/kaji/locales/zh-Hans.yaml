@@ -3549,6 +3549,10 @@ backgroundWorkHeartbeat:
   message: "心跳"
 backgroundWorkOther:
   message: "后台"
+backgroundWorkNoOutput:
+  message: "还没有输出"
+backgroundWorkOutput:
+  message: "显示输出"
 backgroundWorkStop:
   message: "停止"
 backgroundWorkStopping:

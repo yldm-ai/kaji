@@ -125,6 +125,10 @@ func BackgroundWorkAndSubagentTracks(t *testing.T) {
 	app.WaitFor("id:background-work-item-demo-watch", 3*time.Second)
 	app.WaitFor("text:go test ./... -run Watch -count=1", 3*time.Second)
 	app.Screenshot("after-background-panel")
+	app.Press("id:background-work-output-demo-watch")
+	app.WaitFor("id:background-output-demo-watch >> text:/Waiting for changes/", 5*time.Second)
+	app.Settle()
+	app.Screenshot("after-background-output")
 	app.Press("id:background-work-stop-demo-watch")
 	app.WaitForGone("id:track-pill-background", 5*time.Second)
 

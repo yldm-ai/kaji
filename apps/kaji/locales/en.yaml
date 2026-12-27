@@ -3648,6 +3648,10 @@ backgroundWorkHeartbeat:
   message: "Heartbeat"
 backgroundWorkOther:
   message: "Background"
+backgroundWorkNoOutput:
+  message: "Nothing written yet"
+backgroundWorkOutput:
+  message: "Show the output"
 backgroundWorkStop:
   message: "Stop"
 backgroundWorkStopping:

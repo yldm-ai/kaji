@@ -102,6 +102,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	// Background work and provider subagents
 	protocol.MsgBackgroundWorkListReq:       reqReadOrHub,
 	protocol.MsgAgentWorkerReq:              reqWorkspaceRead,
+	protocol.MsgBackgroundWorkOutputReq:     reqReadOrHub,
 	protocol.MsgBackgroundWorkStopReq:       reqWorkspaceWrite,
 	protocol.MsgProviderSubagentsListReq:    reqReadOrHub,
 	protocol.MsgProviderSubagentTimelineReq: reqReadOrHub,
