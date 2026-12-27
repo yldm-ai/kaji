@@ -684,6 +684,9 @@ func piRunError(ev map[string]any) error {
 	return errors.New(cmp.Or(firstString(last, "errorMessage"), "the model request failed"))
 }
 
+// piChoiceWait is how long a session in full access waits for the user to pick one of the choices of an extension.
+const piChoiceWait = 5 * time.Minute
+
 func (p *PiRPCProvider) handleExtensionUIRequest(ctx context.Context, raw map[string]any, req TurnRequest, sendJSON func(any) error) {
 	id, _ := raw["id"].(string)
 	method, _ := raw["method"].(string)
@@ -707,6 +710,12 @@ func (p *PiRPCProvider) handleExtensionUIRequest(ctx context.Context, raw map[st
 		defer cancel()
 	}
 	if options, _ := raw["options"].([]any); method == "select" || len(options) > 0 {
+		if req.heldMode() == protocol.SessionModeFullAccess {
+			// Work in full access often runs with nobody there, as on a schedule. It goes on without the choice.
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, piChoiceWait)
+			defer cancel()
+		}
 		reply := map[string]any{"type": "extension_ui_response", "id": id}
 		if picked, ok := askPiChoice(ctx, id, strings.TrimSpace(title+"\n\n"+message), options, req); ok {
 			reply["value"] = picked

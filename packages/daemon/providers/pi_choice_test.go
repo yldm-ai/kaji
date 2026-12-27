@@ -6,6 +6,7 @@ import (
 	"context"
 	"reflect"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -68,5 +69,51 @@ func TestPiGoesOnWithoutAnAnswer(t *testing.T) {
 	}, func(v any) error { got, _ = v.(map[string]any); return nil })
 	if got["cancelled"] != true || time.Since(start) > 10*time.Second {
 		t.Errorf("Pi hears %v after %s", got, time.Since(start))
+	}
+}
+
+// Nobody sits in front of a session in full access that a schedule started. A choice waits for a while there, and the work goes on without it. In every other mode it waits as a permission does.
+func TestAChoiceNobodyMakes(t *testing.T) {
+	for mode, want := range map[string]time.Duration{protocol.SessionModeFullAccess: piChoiceWait, protocol.SessionModeDefault: 24 * time.Hour} {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 24*time.Hour)
+			defer cancel()
+			var got map[string]any
+			start := time.Now()
+			(&PiRPCProvider{}).handleExtensionUIRequest(ctx, map[string]any{"id": "1", "method": "select", "title": "Which one?", "options": []any{"Allow", "Deny"}}, TurnRequest{
+				Mode: mode,
+				AskQuestion: func(ctx context.Context, _ protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+					<-ctx.Done()
+					return protocol.QuestionAnswerRequest{}, ctx.Err()
+				},
+			}, func(v any) error { got, _ = v.(map[string]any); return nil })
+			if got["cancelled"] != true || got["value"] != nil || time.Since(start) != want {
+				t.Errorf("%s: Pi hears %v after %s, want none after %s", mode, got, time.Since(start), want)
+			}
+		})
+	}
+}
+
+// The whole turn of a Pi in full access ends when nobody answers.
+func TestPiTurnGoesOnWithoutAChoice(t *testing.T) {
+	bin := writeHelperWrapper(t, "pi")
+	p := NewPiRPCProvider(PiRPCProviderSpec{ID: "pi", Label: "Pi", Command: bin, Args: []string{"--mode", "rpc"}}, protocol.ProviderUserConf{BinaryPath: bin})
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	asked := false
+	sink := newRecordingSink()
+	_, err := p.RunTurn(ctx, TurnRequest{
+		Cwd: t.TempDir(), Prompt: "let me choose", Mode: protocol.SessionModeFullAccess,
+		AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+			return protocol.PermissionAllowOnce, nil
+		},
+		AskQuestion: func(ctx context.Context, _ protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+			asked = true
+			<-ctx.Done()
+			return protocol.QuestionAnswerRequest{}, ctx.Err()
+		},
+	}, sink)
+	if err != nil || !asked || sink.assistant != "picked <nil>, cancelled true" {
+		t.Errorf("asked %v, answer %q, %v", asked, sink.assistant, err)
 	}
 }
