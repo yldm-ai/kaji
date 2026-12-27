@@ -70,7 +70,7 @@ func snapshotTree(ctx context.Context, cwd string, partial bool) (string, error)
 	if !seeded {
 		base := "HEAD"
 		if _, err := runGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
-			base = emptyTreeObjectID
+			base = emptyTree(ctx, top)
 		}
 		if _, err := runGitEnv(ctx, top, env, "read-tree", base); err != nil {
 			return "", err

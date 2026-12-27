@@ -705,9 +705,11 @@ func (s *Service) commitDiffUncached(ctx context.Context, cwd string, layout rep
 
 	resp.Sha = full
 	resp.Subject = strings.TrimSpace(parts[2])
-	parent := emptyTreeObjectID
+	parent := ""
 	if pFields := strings.Fields(parts[1]); len(pFields) > 0 {
 		parent = pFields[0]
+	} else {
+		parent = emptyTree(ctx, cwd)
 	}
 	spec := diffSpec{args: []string{"diff", parent, full}, oldRef: parent, newRef: full}
 	// A single file asked for by path loads in full, even a large generated one.
