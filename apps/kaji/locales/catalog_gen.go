@@ -46419,7 +46419,7 @@ func BrowserDesignSend(cx *core.Scope) string { return textFor(cx, textBrowserDe
 // BrowserDesignSend is the package's BrowserDesignSend in the language of msgs.
 func (msgs Messages) BrowserDesignSend() string { return msgs.text(textBrowserDesignSend) }
 
-// BrowserDesignSendAll says "{count, plural, other {Send # changes}}"
+// BrowserDesignSendAll says "{count, plural, one {Send # change} other {Send # changes}}"
 // in the language the app shows under cx.
 func BrowserDesignSendAll(cx *core.Scope, count int) string {
 	return For(cx).BrowserDesignSendAll(count)
@@ -46459,6 +46459,10 @@ func (msgs Messages) BrowserDesignSendAll(count int) string {
 		case "", "en":
 			var b strings.Builder
 			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Send ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" change")
 			default:
 				b.WriteString("Send ")
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))

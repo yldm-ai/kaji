@@ -3017,7 +3017,7 @@ browserDesignInstruction:
 browserDesignSend:
   message: Send to Session
 browserDesignSendAll:
-  message: "{count, plural, other {Send # changes}}"
+  message: "{count, plural, one {Send # change} other {Send # changes}}"
 browserDesignArea:
   message: "Area"
 explorerPorts:
