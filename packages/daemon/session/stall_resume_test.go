@@ -12,19 +12,19 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// longTurnProvider is a limitProvider whose turns, once they run, go on until the test ends.
-type longTurnProvider struct {
+// heldTurnProvider is a limitProvider whose turns, once they run, go on until the test ends.
+type heldTurnProvider struct {
 	*limitProvider
 	release chan struct{}
 }
 
-func newLongTurnProvider(t *testing.T, failures int) longTurnProvider {
-	p := longTurnProvider{&limitProvider{Provider: providers.NewMockProvider(), failures: failures, resetAt: time.Now().Add(time.Hour)}, make(chan struct{})}
+func newLongTurnProvider(t *testing.T, failures int) heldTurnProvider {
+	p := heldTurnProvider{&limitProvider{Provider: providers.NewMockProvider(), failures: failures, resetAt: time.Now().Add(time.Hour)}, make(chan struct{})}
 	t.Cleanup(func() { close(p.release) })
 	return p
 }
 
-func (p longTurnProvider) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+func (p heldTurnProvider) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
 	res, err := p.limitProvider.RunTurn(ctx, req, sink)
 	if err == nil {
 		<-p.release
