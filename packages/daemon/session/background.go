@@ -262,7 +262,7 @@ func (m *Manager) publishBackgroundWork(sessionID string) {
 		return
 	}
 	la.snap.BackgroundWork = items
-	saved, err := m.store.SaveSession(la.snap)
+	saved, err := m.saveLocked(la)
 	if err == nil {
 		la.snap = saved
 	}
@@ -378,7 +378,8 @@ func (m *Manager) startAutonomousTurn(sessionID, turnID string) (context.Context
 		la.mu.Unlock()
 		return nil, nil, nil, false
 	}
-	if la.deleted {
+	// A rewind or a move works on the conversation, which must not go on meanwhile.
+	if la.deleted || la.rewinding || movePromptErrLocked(la) != nil {
 		la.mu.Unlock()
 		return nil, nil, nil, false
 	}
@@ -426,6 +427,8 @@ func (m *Manager) autonomousDone(la *liveSession, snap protocol.SessionSnapshot,
 			}
 			sink.finalize(time.Since(startedAt).Milliseconds(), model, res.Usage)
 			m.finishTurn(la, sink.turnID, &res, turnErr)
+			// The provider calls this from the session that is closed then.
+			go m.releaseArchived(la)
 		})
 	}
 }
@@ -524,7 +527,7 @@ func (m *Manager) upsertProviderSubagent(la *liveSession, providerID string, ev 
 	if next.Background && next.Status.Finished() && !prev.Status.Finished() && !runsSubagents(la.snap) {
 		m.awaitOwnTurnLocked(la)
 	}
-	saved, err := m.store.SaveSession(la.snap)
+	saved, err := m.saveLocked(la)
 	if err == nil {
 		la.snap = saved
 	}
@@ -618,7 +621,7 @@ func (m *Manager) DismissProviderSubagents(req protocol.ProviderSubagentDismissR
 	}
 	if changed {
 		la.snap.ProviderSubagents = subs
-		if saved, err := m.store.SaveSession(la.snap); err == nil {
+		if saved, err := m.saveLocked(la); err == nil {
 			la.snap = saved
 		}
 	}
@@ -645,7 +648,7 @@ func (m *Manager) Detach(sessionID string) (protocol.SessionSnapshot, error) {
 	la.snap.ParentSessionID = ""
 	// The switch that lets a side chat work belongs to side chats, so the session would be held to reading for good.
 	la.snap.SideChatOf, la.snap.ReadOnly = "", false
-	saved, err := m.store.SaveSession(la.snap)
+	saved, err := m.saveLocked(la)
 	if err == nil {
 		la.snap = saved
 	}
@@ -724,6 +727,16 @@ func (m *Manager) releaseIdleRuntime(snap protocol.SessionSnapshot) {
 		return
 	}
 	m.releaseProviderSession(snap.ID, snap.Provider)
+}
+
+// releaseArchived closes the provider session of a session that was archived while the turn that just ended was running, unless something goes on in it.
+func (m *Manager) releaseArchived(la *liveSession) {
+	la.mu.Lock()
+	snap, skip := la.snap, la.deleted || la.handover != nil
+	la.mu.Unlock()
+	if !skip {
+		m.releaseIdleRuntime(snap)
+	}
 }
 
 // forgetSessionRuntime releases everything live about a deleted session, including its provider subagent transcripts.

@@ -144,6 +144,10 @@
 - A new session or a fork that takes a while to start no longer replaces the conversation you have opened meanwhile.
 - Two windows no longer bring back or remove each other's unsent messages, and sessions you read in one stay read in the other.
 - A message sent into a running turn reaches the session once when the connection drops before the answer comes back.
+- A session you delete while it works stays deleted, instead of coming back when Kaji's daemon starts again, and what waited in its queue no longer runs.
+- Another agent you choose while a session compacts its conversation takes over with that conversation, instead of starting with a session it does not know.
+- Archiving a session while it works also ends the background commands its agent left running, once the turn is done.
+- Stop holds what waits in the queue also when you press it just as the turn ends by itself.
 - A stop that does not reach the computer says so, and the phone's stop button is off while the computer is away.
 - A reason you wrote for a denial comes back into the message box when the denial does not reach the computer.
 - What you type into a question form now also reaches Codex, Muse and OMP.

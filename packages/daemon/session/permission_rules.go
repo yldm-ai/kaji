@@ -83,7 +83,7 @@ func (m *Manager) addPermissionRules(la *liveSession, req protocol.SessionPermis
 		}
 	}
 	la.snap.PermissionRules = rules
-	saved, err := m.store.SaveSession(la.snap)
+	saved, err := m.saveLocked(la)
 	if err == nil {
 		la.snap = saved
 	}

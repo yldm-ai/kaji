@@ -175,7 +175,8 @@ func (m *Manager) Rewind(req protocol.RewindSessionRequest) (protocol.SessionSna
 			}
 		}
 		switch {
-		case native:
+		case native && la.snap.Provider == snap.Provider:
+			// A session switched to another provider meanwhile starts over like one without a native rewind.
 			la.snap.Persistence = nativeHandle
 		case plan.dropTurns > 0 || plan.partialTurn || plan.crossesSwitch:
 			// The provider session still holds the removed turns: start over with what the timeline keeps.

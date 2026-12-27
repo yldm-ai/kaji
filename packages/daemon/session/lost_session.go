@@ -56,7 +56,7 @@ func (m *Manager) startOver(la *liveSession, sink *managerSink, req *providers.T
 	la.snap.Persistence = nil
 	m.setPendingHandoffLocked(la, handoff)
 	la.handoffInFlight = handoff
-	if saved, err := m.store.SaveSession(la.snap); err == nil {
+	if saved, err := m.saveLocked(la); err == nil {
 		la.snap = saved
 	}
 	la.mu.Unlock()
