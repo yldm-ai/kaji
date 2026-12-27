@@ -1872,6 +1872,8 @@ chatFilesAttached:
   message: "{count, plural, other {已添加 # 个附件}}"
 chatDropFilesHint:
   message: 图片与源码文件将自动上传并附加到当前会话
+studioLaunchFailed:
+  message: "无法打开 Kaji Studio，请确认已安装。"
 navStudio:
   message: "CEO 工作室"
 studioEndShift:
@@ -6093,6 +6095,12 @@ composerSessionLinkCopied:
 
 composerCopySessionLink:
   message: 复制会话链接
+
+sessionIdCopied:
+  message: 已复制会话 ID
+
+sessionIdCopy:
+  message: "复制会话 ID {id}"
 
 composerSessionRefArchived:
   message: 已归档

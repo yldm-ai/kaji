@@ -29,6 +29,8 @@ func PhoneView(cx *core.Scope, app *state.AppState) core.Node {
 		ofWorkspace(cx, app, func(cx *core.Scope) core.Node {
 			return core.View{TestID: "workspace-surface", Style: phone.Fill, Children: []core.Node{
 				t.header(cx),
+				t.sessionLine(cx),
+				core.Show{When: t.Conv.SearchOpen, Then: t.findBar},
 				phone.OfflineBar(cx, app),
 				phoneNotices(cx, app),
 				t.transcript(cx),
@@ -201,12 +203,17 @@ func (t *phoneThread) header(cx *core.Scope) core.Node {
 			OnTitle:  func() { navigation.Of(app.Shell).OpenContact(core.Untracked(cx, row).Contact()) },
 			TitleID:  "thread-contact",
 			Waiting:  app.Control.WaitingElsewhere,
-			Lined:    true,
 			Trailing: t.diffButton(cx),
 			Back:     phone.Back(cx, app),
 		},
-		core.Show{When: t.Conv.SearchOpen, Then: t.findBar},
 	}}
+}
+
+// sessionLine is the id of the session on screen, on the edge of the page's text, and the hairline under the header.
+func (t *phoneThread) sessionLine(cx *core.Scope) core.Node {
+	return core.View{Style: core.Style{Direction: core.Row, Padding: core.Symmetric(0, phone.Inset), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
+		return core.Style{BorderColors: core.EdgeColors{Bottom: t.colors.Line()}}
+	}, Children: []core.Node{phone.SessionID(cx, t.App, "thread-session-id", t.App.SelectedSessionID.Get)}}
 }
 
 // countsLabel says the same to assistive technology.
