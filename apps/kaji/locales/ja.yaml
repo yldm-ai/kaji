@@ -6062,6 +6062,12 @@ composerSessionLinkCopied:
 composerCopySessionLink:
   message: セッションのリンクをコピー
 
+sessionIdCopied:
+  message: セッションIDをコピーしました
+
+sessionIdCopy:
+  message: "セッションID {id} をコピー"
+
 composerSessionRefArchived:
   message: アーカイブ済み
 
