@@ -9,7 +9,7 @@ A user can have several accounts at one provider, each with credits of its own, 
 ## Decision
 
 - **An account is a name under its provider**: `cloud.<provider>.accounts.<name>` in config.yaml, written `gcp/work` in commands, `cloud_pool.accounts`, budgets and events (`CloudAccountRef`). The settings directly under the provider are its default account, whose name is the provider alone. Configurations, stored credentials and ledger rows from before therefore keep their meaning without a migration.
-- **A named account takes what it leaves out from its provider** (`CloudAccountConfig`), the amount of the daily budget included. Each account counts against its own budget.
+- **A named account takes what it leaves out from its provider** (`CloudAccountConfig`). Each account counts against its own budget. An account that names none gets the amount of its provider, but at most 30 USD: a budget raised to 500 USD for one account would otherwise come again with every account that is added.
 - **An account has to be configured before it can be signed in to.** A mistyped name would otherwise become an account with a budget of 30 USD.
 - **An account that leaves the configuration keeps its credentials and nodes**, with a budget of 0. Its nodes can still be found and destroyed, its nodes of the pool stop, and it stays listed while it has nodes or had some today.
 - **`cloud_pool.accounts` lists what the pool may use.** Without it the pool uses AWS, as before, so an account that is only added for `kaji cloud create` spends nothing by itself.

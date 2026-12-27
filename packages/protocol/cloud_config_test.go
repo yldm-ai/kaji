@@ -75,6 +75,13 @@ func TestCloudAccounts(t *testing.T) {
 	if !known || c.Region != "eu-west-1" || c.DailyBudget() != 10 || c.EveryAPIQuota() != 0 || c.Accounts != nil {
 		t.Errorf("work = %+v, %v", c, known)
 	}
+	clouds["gcp"] = CloudProviderConfig{DailyBudgetUSD: new(500.0), Accounts: map[string]CloudProviderConfig{"work": {}, "large": {DailyBudgetUSD: new(200.0)}}}
+	if c, _ := CloudAccountConfig(clouds, "gcp", "work"); c.DailyBudget() != DefaultCloudDailyBudgetUSD {
+		t.Errorf("the raised budget of the provider went to another account: %v", c.DailyBudget())
+	}
+	if c, _ := CloudAccountConfig(clouds, "gcp", "large"); c.DailyBudget() != 200 {
+		t.Errorf("an account's own budget = %v", c.DailyBudget())
+	}
 	if c, _ := CloudAccountConfig(clouds, "aws", "free"); c.Region != "us-east-1" || c.DailyBudget() != 0 {
 		t.Errorf("free = %+v", c)
 	}

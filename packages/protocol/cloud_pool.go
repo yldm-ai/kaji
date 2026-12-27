@@ -113,7 +113,7 @@ var cloudPoolDefaults = map[string]struct {
 }{
 	"aws": {DefaultAWSRegion, DefaultAWSInstanceType, map[string]float64{
 		"t3.small": 0.0272, "t3.medium": 0.0544, "t3.large": 0.1088, "t3.xlarge": 0.2176,
-		"c7i.large": 0.11235, "c7i.xlarge": 0.2247,
+		"c7i.large": 0.11235, "c7i.xlarge": 0.2247, "c7i.2xlarge": 0.4494,
 	}, 0.096, 0.005},
 	"gcp": {DefaultGCPRegion, DefaultGCPInstanceType, map[string]float64{
 		"e2-small": 0.0215, "e2-medium": 0.043, "e2-standard-2": 0.086, "e2-standard-4": 0.172,
@@ -231,6 +231,12 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 		cloud, _ := CloudAccountConfig(clouds, a.Provider, a.Account)
 		defaults := cloudPoolDefaults[a.Provider]
 		a.Region, a.DefaultType, a.DailyCapUSD = cmp.Or(cloud.Region, defaults.region), cmp.Or(cloud.InstanceType, defaults.machineType), cloud.DailyBudget()
+		if cloud.InstanceType == "" && len(cloud.AllowedTypes) > 0 && !slices.Contains(cloud.AllowedTypes, CloudAnyType) && !slices.Contains(cloud.AllowedTypes, a.DefaultType) {
+			// The cheapest that the account allows.
+			if i := slices.IndexFunc(names, func(name string) bool { return slices.Contains(cloud.AllowedTypes, name) }); i >= 0 {
+				a.DefaultType = names[i]
+			}
+		}
 		if _, ok := p.Types[a.DefaultType]; !ok {
 			// The cheapest that the pool may create there.
 			cheapest := slices.IndexFunc(names, func(name string) bool { return CloudTypeProvider(name) == a.Provider })

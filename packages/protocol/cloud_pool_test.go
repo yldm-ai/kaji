@@ -23,10 +23,10 @@ func TestCloudPoolDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Enabled || len(p.Accounts) != 1 || p.Accounts[0] != (CloudPoolAccount{Provider: "aws", Region: "ap-northeast-1", DefaultType: "t3.large", DailyCapUSD: 30}) || p.DailyAlertUSD != 20 || p.HourlyCapUSD != 3 || p.IdleDestroy != 30*time.Minute {
+	if p.Enabled || len(p.Accounts) != 1 || p.Accounts[0] != (CloudPoolAccount{Provider: "aws", Region: "ap-northeast-1", DefaultType: DefaultAWSInstanceType, DailyCapUSD: 30}) || p.DailyAlertUSD != 20 || p.HourlyCapUSD != 3 || p.IdleDestroy != 30*time.Minute {
 		t.Fatalf("defaults = %+v", p)
 	}
-	if len(p.Types) != 6 || p.Types["t3.large"] != 0.1088 || p.Types["c7i.xlarge"] != 0.2247 {
+	if len(p.Types) != 7 || p.Types["c7i.2xlarge"] != 0.4494 {
 		t.Fatalf("types = %v", p.Types)
 	}
 	for _, s := range settings {
@@ -72,6 +72,16 @@ func TestCloudPoolTypesDecide(t *testing.T) {
 	}
 }
 
+func TestCloudPoolHonorsAWSAllowedTypesForDefault(t *testing.T) {
+	p, _, err := CloudPoolConfig{}.Resolve(map[string]CloudProviderConfig{"aws": {AllowedTypes: []string{"t3.small"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Accounts[0].DefaultType; got != "t3.small" {
+		t.Fatalf("default type = %q, want t3.small", got)
+	}
+}
+
 func TestCloudPoolRefusesWhatItCannotUse(t *testing.T) {
 	for doc, want := range map[string]string{
 		"github: token":                                   "deploy_key or off",
@@ -107,7 +117,7 @@ func TestCloudPoolAccounts(t *testing.T) {
 		{Provider: "gcp", Account: "work", Region: "us-central1", DefaultType: "e2-medium", DailyCapUSD: 5},
 		{Provider: "aws", Region: DefaultAWSRegion, DefaultType: DefaultAWSInstanceType, DailyCapUSD: DefaultCloudDailyBudgetUSD},
 	}
-	if !slices.Equal(p.Accounts, want) || len(p.Types) != 12 || p.DiskGBMonthUSD["gcp"] == p.DiskGBMonthUSD["aws"] {
+	if !slices.Equal(p.Accounts, want) || len(p.Types) != 13 || p.DiskGBMonthUSD["gcp"] == p.DiskGBMonthUSD["aws"] {
 		t.Fatalf("pool = %+v", p)
 	}
 	if !slices.Contains(settings, CloudPoolSetting{Path: "cloud.gcp.accounts.work.daily_budget_usd", Value: "5", Source: SettingConfig}) {

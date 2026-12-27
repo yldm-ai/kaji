@@ -196,7 +196,7 @@ kaji daemon config set cloud_pool.accounts '[gcp/work, gcp/private, aws]'
 kaji cloud pool                                                         # the accounts, types and budgets the pool uses
 ```
 
-- A name has lower case letters, digits and dashes. An account takes every setting that it leaves out from its provider, the size of the daily budget included. It never shares the budget itself.
+- A name has lower case letters, digits and dashes. An account takes every setting that it leaves out from its provider. Its daily budget is its own: without `daily_budget_usd` it is that of the provider, but at most 30 USD.
 - The pool creates each new node in the account of `cloud_pool.accounts` that has the most of today's budget left, and goes on with the next one when an account has no budget, credentials or machine. An account that you add to the list while the pool is on is used at once.
 - `cloud_pool.types` replaces the machine types of all providers, so it needs at least one for each provider in the list.
 - Budgets limit spending per day. Kaji does not know how much credit an account has left.

@@ -31,8 +31,9 @@ type CloudProjectConfig struct {
 
 // The defaults of the providers that the pool works with.
 const (
-	DefaultAWSRegion       = "ap-northeast-1"
-	DefaultAWSInstanceType = "t3.large"
+	DefaultAWSRegion = "ap-northeast-1"
+	// DefaultAWSInstanceType has eight vCPUs, which gives compile-heavy work room to use the Go toolchain in parallel without a setting for each node.
+	DefaultAWSInstanceType = "c7i.2xlarge"
 	DefaultGCPRegion       = "asia-northeast1"
 	DefaultGCPInstanceType = "e2-standard-2"
 )
@@ -85,7 +86,7 @@ func UnknownCloudAccount(provider, account string) error {
 	return fmt.Errorf("there is no cloud account %q; add it with its budget first: kaji daemon config set %s.daily_budget_usd <amount>", CloudAccountRef(provider, account), CloudConfigPath(provider, account))
 }
 
-// CloudAccountConfig returns the settings of an account. A named one takes from its provider what it leaves out. known is false for a named account that is not configured (any more): it keeps the settings of the provider and has a budget of 0, so that nothing new is created there.
+// CloudAccountConfig returns the settings of an account. A named one takes from its provider what it leaves out, but a budget of at most DefaultCloudDailyBudgetUSD. known is false for a named account that is not configured (any more): it keeps the settings of the provider and has a budget of 0, so that nothing new is created there.
 func CloudAccountConfig(clouds map[string]CloudProviderConfig, provider, account string) (c CloudProviderConfig, known bool) {
 	c = clouds[provider]
 	accounts := c.Accounts
@@ -99,7 +100,8 @@ func CloudAccountConfig(clouds map[string]CloudProviderConfig, provider, account
 		return c, false
 	}
 	c.Region, c.InstanceType, c.Image = cmp.Or(a.Region, c.Region), cmp.Or(a.InstanceType, c.InstanceType), cmp.Or(a.Image, c.Image)
-	c.DailyBudgetUSD, c.EveryAPIQuotaUSD = cmp.Or(a.DailyBudgetUSD, c.DailyBudgetUSD), cmp.Or(a.EveryAPIQuotaUSD, c.EveryAPIQuotaUSD)
+	// A raised budget was meant for one account: it must not repeat itself with every account that is added.
+	c.DailyBudgetUSD, c.EveryAPIQuotaUSD = cmp.Or(a.DailyBudgetUSD, new(min(c.DailyBudget(), DefaultCloudDailyBudgetUSD))), cmp.Or(a.EveryAPIQuotaUSD, c.EveryAPIQuotaUSD)
 	if len(a.AllowedTypes) > 0 {
 		c.AllowedTypes = a.AllowedTypes
 	}
