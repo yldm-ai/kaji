@@ -16,6 +16,7 @@ import (
 
 // StudioHostSwitch adds and switches hosts from the Studio's company panel, which shows the company of the active host alone.
 func StudioHostSwitch(t *testing.T) {
+	fixture.InStudio(t)
 	opts := []nsgotest.Option{fixture.FocusingViews(), nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil)}
 	if fixture.Headless() {
 		opts = append(opts, nsgotest.NoGPU())

@@ -83,6 +83,7 @@ func WindowPicture(t *testing.T) {
 	if got := app.Permissions[core.PermissionScreenRecording]; got != core.PermissionNotAsked {
 		t.Fatalf("recording a key asked for the permission: %v", got)
 	}
+	fixture.LeaveSettings(app)
 	app.Press("id:nav-home")
 	app.WaitFor("id:home-dispatch-input", 3*time.Second)
 

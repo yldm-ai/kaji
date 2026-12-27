@@ -26,6 +26,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/heldfolder"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/sync/singleflight"
@@ -88,10 +89,16 @@ var (
 	worktreeRemoveTimeout = 10 * time.Minute
 	// gitGrace is how long git has to stop after it was asked to, and how long a process a hook left running may hold on to git's output.
 	gitGrace = 5 * time.Second
+	// folderPatience is how long git waits for a folder that does not open before it is not started there.
+	folderPatience = 5 * time.Second
 )
 
 // execGit runs git once. The end of ctx asks git and what it started to stop, so git removes its locks, and kills what is still there after gitGrace.
 func execGit(ctx context.Context, cwd string, env []string, args ...string) (string, *gitCmdError) {
+	// Git would wait for the folder too, and what waits in there may not even be killed.
+	if err := heldfolder.Check(ctx, cwd, folderPatience); err != nil {
+		return "", &gitCmdError{args: args, err: err}
+	}
 	cmd := gitbin.Command(ctx, args...)
 	cmd.Dir = cwd
 	cmd.Env = env
