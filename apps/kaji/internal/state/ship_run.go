@@ -154,9 +154,9 @@ func (sh *ShipState) Unreviewed() bool {
 	return !t.Running() && t.Stat != nil && t.Stat.Files > 0 && sh.reviewed.Get()[sessionID].TurnID != t.TurnID
 }
 
-// hasRemote reports that the project of ws, a GitWorkspace, was registered with an origin remote, which a branch without an upstream still pushes to. A repository chosen in a folder is not registered, so its status st tells.
+// hasRemote reports an origin remote of ws, a GitWorkspace, which a branch without an upstream still pushes to. Its status st tells, and with an older daemon the project does, as it was registered: a remote that came later is missing there, and so is a repository chosen in a folder.
 func (sh *ShipState) hasRemote(ws *protocol.Workspace, st *protocol.CheckoutStatus) bool {
-	if sh.app.ActiveRepository() != "" {
+	if st.HasOrigin || sh.app.ActiveRepository() != "" {
 		return st.HasOrigin
 	}
 	for _, p := range sh.app.Projects.Get() {
