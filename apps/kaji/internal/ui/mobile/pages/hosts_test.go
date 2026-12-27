@@ -358,3 +358,24 @@ func TestPhoneSettingsOfAnUnreadComputer(t *testing.T) {
 		t.Error("the instructions of an unread computer take text")
 	}
 }
+
+// The demo is offered while no computer is saved, names itself above the page and is left with one tap.
+func TestDemoIsNamedAndLeftWithOneTap(t *testing.T) {
+	app, s := startHosts(t, nil, func(cx *core.Scope, s *state.AppState) core.Node {
+		return core.Show{When: func() bool { return s.ActiveHostID.Get() == "" }, Then: func(cx *core.Scope) core.Node { return PhoneNoHost(cx, s) }, Else: func(cx *core.Scope) core.Node {
+			return phone.TabHeader(cx, s, func() string { return "Sessions" })
+		}}
+	})
+	app.Press("id:campus-demo")
+	app.WaitFor("id:demo-bar >> text:"+core.Untracked(s.Scope, func() string { return locales.PhoneDemo(s.Scope) }), 5*time.Second)
+	app.Press("id:demo-leave")
+	app.WaitFor("id:campus-demo", 5*time.Second)
+	if app.Exists("id:demo-bar") {
+		t.Error("the demo is still named after it was left")
+	}
+	app.Post(func() { s.Hosts.Set([]state.HostEntry{{ID: "a", Name: "studio", URL: "ws://192.168.1.20:6767/ws"}}) })
+	app.Settle()
+	if app.Exists("id:campus-demo") {
+		t.Error("the demo is offered beside a paired computer")
+	}
+}
