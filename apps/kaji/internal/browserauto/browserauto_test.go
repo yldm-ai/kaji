@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"strings"
 	"testing"
@@ -245,5 +246,42 @@ func TestCropPNGWithinKeepsTheTopToFitBudget(t *testing.T) {
 	}
 	if _, _, _, _, err := CropPNGWithin(full, 10); err == nil {
 		t.Fatal("a budget no row fits should fail")
+	}
+}
+
+// The view can be resized between two frames, and the canvas is reused: what no frame covers stays empty instead of showing the page captured before.
+func TestStitchLeavesNothingOfAnEarlierCapture(t *testing.T) {
+	frame := func(w, h int, c color.Color) []byte {
+		t.Helper()
+		img := image.NewNRGBA(image.Rect(0, 0, w, h))
+		draw.Draw(img, img.Bounds(), image.NewUniform(c), image.Point{}, draw.Src)
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, img); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	for name, alpha := range map[string]uint8{"opaque": 255, "translucent": 200} {
+		earlier := frame(20, 20, color.NRGBA{R: 255, A: alpha})
+		wide, narrow := frame(20, 20, color.NRGBA{B: 255, A: alpha}), frame(10, 20, color.NRGBA{B: 255, A: alpha})
+		stitch := func(a, b []byte) image.Image {
+			t.Helper()
+			out, _, _, _, err := StitchPNGWithin([]Segment{{PNG: a}, {PNG: b, OffsetY: 20}}, 20, 1<<20)
+			if err != nil {
+				t.Fatal(err)
+			}
+			img, err := png.Decode(bytes.NewReader(out))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return img
+		}
+		// A pool may drop what it is given, so one round alone proves nothing.
+		for range 50 {
+			stitch(earlier, earlier)
+			if got := color.NRGBAModel.Convert(stitch(wide, narrow).At(15, 30)).(color.NRGBA); got.R != 0 {
+				t.Fatalf("%s: the uncovered part shows the earlier capture: %+v", name, got)
+			}
+		}
 	}
 }

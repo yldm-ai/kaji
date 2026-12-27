@@ -152,6 +152,6 @@ func NewBotGroupSheet(cx *core.Scope, app *state.AppState, f formdata.NewBotGrou
 		core.Show{When: f.Leads, Then: func(cx *core.Scope) core.Node {
 			return core.Group{phone.Hairline(cx, phone.LabelEdge), sheetPick{TestID: "new-bot-group-lead", Icon: lucide.Crown, Text: func() string { return locales.BotsGroupLeadLabel(cx) }, Options: f.LeadOptions, Value: f.Lead.Get, OnChange: f.Lead.Set}}
 		}},
-		sheetEnd(phone.Button{TestID: "new-bot-group-submit", Kind: phone.Primary, Text: func() string { return locales.ActionCreate(cx) }, Disabled: func() bool { return strings.TrimSpace(f.Name.Get()) == "" || !phone.Online(app) }, OnPress: f.Create}),
+		sheetEnd(phone.Button{TestID: "new-bot-group-submit", Kind: phone.Primary, Text: func() string { return locales.ActionCreate(cx) }, Disabled: func() bool { return strings.TrimSpace(f.Name.Get()) == "" || !phone.Online(app) }, Busy: app.Bots.Busy.Get, OnPress: f.Create}),
 	}}
 }

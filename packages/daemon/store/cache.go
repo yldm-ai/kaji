@@ -32,6 +32,7 @@ type agentIndexMeta struct {
 // storeCache holds in-memory read caches and sequence watermarks for Store.
 // Every mutating Store method updates or invalidates affected entries before
 // releasing s.mu. Read paths acquire mu.RLock without blocking SQLite writers.
+// A read path queries SQLite without s.mu, so a write can commit between its query and its fill. It takes the generation the getter returned on the miss and hands it to the fill, which drops a record read before the last write.
 type storeCache struct {
 	mu sync.RWMutex
 
@@ -39,6 +40,7 @@ type storeCache struct {
 	projectsByID    map[string][]byte
 	projectsByPath  map[string][]byte
 	projectNameByID map[string]string
+	projectGen      uint64
 
 	// Parsed workspace caches (deep-cloned on read via cloneWorkspace; invalidated on any workspace write/delete).
 	workspacesParsed       map[string]protocol.Workspace
@@ -86,12 +88,14 @@ type storeCache struct {
 
 	// Per-(parent, subagent) max sequence watermark.
 	subagentMaxSeq map[[2]string]int64
+	subagentGen    uint64
 
 	// Per-bot max bot_items.number watermark.
 	botItemMaxNum map[string]int
 
 	// Authenticated principal cache keyed by raw credential string (bounded).
 	credPrincipals map[string]protocol.AccessPrincipal
+	credGen        uint64
 
 	// Schedules cache (parsed, deep-cloned on read; invalidated on SaveSchedule/DeleteSchedule).
 	scheduleGen       uint64
@@ -981,6 +985,7 @@ func cloneWorkspaces(src []protocol.Workspace) []protocol.Workspace {
 func (c *storeCache) clearAll() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.projectGen++
 	clear(c.projectsByID)
 	clear(c.projectsByPath)
 	clear(c.projectNameByID)
@@ -1014,8 +1019,10 @@ func (c *storeCache) clearAll() {
 	clear(c.searchCache)
 	c.sessionFilesGen++
 	clear(c.sessionFilesCache)
+	c.subagentGen++
 	clear(c.subagentMaxSeq)
 	clear(c.botItemMaxNum)
+	c.credGen++
 	clear(c.credPrincipals)
 	c.scheduleGen++
 	clear(c.schedulesParsed)
@@ -1065,11 +1072,12 @@ func (c *storeCache) clearAll() {
 	clear(c.secretsByScope)
 }
 
-func (c *storeCache) getProject(id string) ([]byte, bool) {
+func (c *storeCache) getProject(id string) ([]byte, bool, uint64) {
 	c.mu.RLock()
 	b, ok := c.projectsByID[id]
+	gen := c.projectGen
 	c.mu.RUnlock()
-	return b, ok
+	return b, ok, gen
 }
 
 func (c *storeCache) getProjectName(id string) (string, bool) {
@@ -1086,16 +1094,32 @@ func (c *storeCache) getWorkspaceProjectID(id string) (string, bool) {
 	return pid, ok
 }
 
-func (c *storeCache) getProjectByPath(path string) ([]byte, bool) {
+func (c *storeCache) getProjectByPath(path string) ([]byte, bool, uint64) {
 	c.mu.RLock()
 	b, ok := c.projectsByPath[path]
+	gen := c.projectGen
 	c.mu.RUnlock()
-	return b, ok
+	return b, ok, gen
 }
 
 func (c *storeCache) setProject(id, path, name string, raw []byte) {
 	cp := slices.Clone(raw)
 	c.mu.Lock()
+	c.projectGen++
+	c.storeProjectLocked(id, path, name, cp)
+	c.mu.Unlock()
+}
+
+func (c *storeCache) cacheProjectRead(gen uint64, id, path, name string, raw []byte) {
+	cp := slices.Clone(raw)
+	c.mu.Lock()
+	if c.projectGen == gen {
+		c.storeProjectLocked(id, path, name, cp)
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) storeProjectLocked(id, path, name string, cp []byte) {
 	// If path changed for this id, clear path index so stale path doesn't linger.
 	if _, existed := c.projectsByID[id]; existed {
 		clear(c.projectsByPath)
@@ -1105,11 +1129,11 @@ func (c *storeCache) setProject(id, path, name string, raw []byte) {
 	if path != "" {
 		c.projectsByPath[path] = cp
 	}
-	c.mu.Unlock()
 }
 
 func (c *storeCache) deleteProject(id string) {
 	c.mu.Lock()
+	c.projectGen++
 	delete(c.projectsByID, id)
 	delete(c.projectNameByID, id)
 	clear(c.projectsByPath)
@@ -1121,14 +1145,15 @@ func (c *storeCache) deleteProject(id string) {
 	c.mu.Unlock()
 }
 
-func (c *storeCache) getWorkspaceParsed(id string) (protocol.Workspace, bool) {
+func (c *storeCache) getWorkspaceParsed(id string) (protocol.Workspace, bool, uint64) {
 	c.mu.RLock()
 	w, ok := c.workspacesParsed[id]
+	gen := c.wsListGen
 	c.mu.RUnlock()
 	if !ok {
-		return protocol.Workspace{}, false
+		return protocol.Workspace{}, false, gen
 	}
-	return cloneWorkspace(w), true
+	return cloneWorkspace(w), true, gen
 }
 
 func (c *storeCache) getWorkspaceList(includeArchived bool) ([]protocol.Workspace, []UnreadableRow, bool, uint64) {
@@ -1312,12 +1337,14 @@ func (c *storeCache) setWorkspace(w protocol.Workspace) (metaChanged bool) {
 	return metaChanged
 }
 
-func (c *storeCache) cacheWorkspaceRead(w protocol.Workspace) {
+func (c *storeCache) cacheWorkspaceRead(gen uint64, w protocol.Workspace) {
 	cw := cloneWorkspace(w)
 	c.mu.Lock()
-	c.workspacesParsed[w.ID] = cw
-	c.wsProjectID[w.ID] = w.ProjectID
-	c.wsMeta[w.ID] = wsTitleMeta{title: w.Title, branch: w.Branch}
+	if c.wsListGen == gen {
+		c.workspacesParsed[w.ID] = cw
+		c.wsProjectID[w.ID] = w.ProjectID
+		c.wsMeta[w.ID] = wsTitleMeta{title: w.Title, branch: w.Branch}
+	}
 	c.mu.Unlock()
 }
 
@@ -1362,17 +1389,18 @@ func (c *storeCache) setWorkspaceMeta(id string, m wsTitleMeta) {
 	c.mu.Unlock()
 }
 
-func (c *storeCache) getAgent(id string) (cachedAgent, bool) {
+func (c *storeCache) getAgent(id string) (cachedAgent, bool, uint64) {
 	c.mu.RLock()
 	entry, ok := c.agentsByID[id]
+	gen := c.agentListGen
 	c.mu.RUnlock()
 	if !ok {
-		return cachedAgent{}, false
+		return cachedAgent{}, false, gen
 	}
 	if !entry.hasRaw {
 		entry.snap = cloneSessionSnapshot(entry.snap)
 	}
-	return entry, true
+	return entry, true, gen
 }
 
 func (c *storeCache) getAgentCloneMeta(id string) (workspaceID string, epoch int, ok bool) {
@@ -1433,9 +1461,25 @@ func (c *storeCache) setAgentList(workspaceID string, includeArchived bool, gen 
 	c.mu.Unlock()
 }
 
-func (c *storeCache) setAgent(a protocol.SessionSnapshot, raw []byte, mutate bool) {
+func (c *storeCache) setAgent(a protocol.SessionSnapshot, raw []byte) {
 	entry := makeCachedAgent(a, raw)
 	c.mu.Lock()
+	c.storeAgentLocked(a, entry)
+	c.agentListGen++
+	clear(c.agentLists)
+	c.mu.Unlock()
+}
+
+func (c *storeCache) cacheAgentRead(gen uint64, a protocol.SessionSnapshot, raw []byte) {
+	entry := makeCachedAgent(a, raw)
+	c.mu.Lock()
+	if c.agentListGen == gen {
+		c.storeAgentLocked(a, entry)
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) storeAgentLocked(a protocol.SessionSnapshot, entry cachedAgent) {
 	c.agentsByID[a.ID] = entry
 	am := c.agentMeta[a.ID]
 	if am.workspaceID != a.WorkspaceID {
@@ -1444,11 +1488,6 @@ func (c *storeCache) setAgent(a protocol.SessionSnapshot, raw []byte, mutate boo
 	am.workspaceID = a.WorkspaceID
 	am.cwd = a.Cwd
 	c.agentMeta[a.ID] = am
-	if mutate {
-		c.agentListGen++
-		clear(c.agentLists)
-	}
-	c.mu.Unlock()
 }
 
 func (c *storeCache) getAgentMeta(id string) (agentIndexMeta, bool) {
@@ -1535,11 +1574,21 @@ func (c *storeCache) invalidateAgentsAndWorkspaces() {
 	c.mu.Unlock()
 }
 
-func (c *storeCache) getTimelineMaxSeq(agentID string) (int64, bool) {
+func (c *storeCache) getTimelineMaxSeq(agentID string) (int64, bool, uint64) {
 	c.mu.RLock()
 	v, ok := c.timelineMaxSeq[agentID]
+	gen := c.timelineGen[agentID]
 	c.mu.RUnlock()
-	return v, ok
+	return v, ok, gen
+}
+
+func (c *storeCache) cacheTimelineMaxSeqRead(gen uint64, agentID string, seq int64) {
+	c.mu.Lock()
+	// A writer sets the watermark before it bumps the generation, so one that is there is never older than seq.
+	if _, ok := c.timelineMaxSeq[agentID]; !ok && c.timelineGen[agentID] == gen {
+		c.timelineMaxSeq[agentID] = seq
+	}
+	c.mu.Unlock()
 }
 
 func (c *storeCache) setTimelineMaxSeq(agentID string, seq int64) {
@@ -1548,11 +1597,21 @@ func (c *storeCache) setTimelineMaxSeq(agentID string, seq int64) {
 	c.mu.Unlock()
 }
 
-func (c *storeCache) getTimelineHeadSeq(agentID string) (int64, bool) {
+func (c *storeCache) getTimelineHeadSeq(agentID string) (int64, bool, uint64) {
 	c.mu.RLock()
 	v, ok := c.timelineHeadSeq[agentID]
+	gen := c.timelineGen[agentID]
 	c.mu.RUnlock()
-	return v, ok
+	return v, ok, gen
+}
+
+func (c *storeCache) cacheTimelineHeadSeqRead(gen uint64, agentID string, seq int64) {
+	c.mu.Lock()
+	// A writer sets the watermark before it bumps the generation, so one that is there is never older than seq.
+	if _, ok := c.timelineHeadSeq[agentID]; !ok && c.timelineGen[agentID] == gen {
+		c.timelineHeadSeq[agentID] = seq
+	}
+	c.mu.Unlock()
 }
 
 func (c *storeCache) setTimelineHeadSeq(agentID string, seq int64) {
@@ -1563,25 +1622,37 @@ func (c *storeCache) setTimelineHeadSeq(agentID string, seq int64) {
 
 func (c *storeCache) invalidateTimelineHeadSeq(agentID string) {
 	c.mu.Lock()
+	c.timelineGen[agentID]++
 	delete(c.timelineHeadSeq, agentID)
 	c.mu.Unlock()
 }
 
-func (c *storeCache) getSubagentMaxSeq(parentID, subagentID string) (int64, bool) {
+func (c *storeCache) getSubagentMaxSeq(parentID, subagentID string) (int64, bool, uint64) {
 	c.mu.RLock()
 	v, ok := c.subagentMaxSeq[[2]string{parentID, subagentID}]
+	gen := c.subagentGen
 	c.mu.RUnlock()
-	return v, ok
+	return v, ok, gen
+}
+
+func (c *storeCache) cacheSubagentMaxSeqRead(gen uint64, parentID, subagentID string, seq int64) {
+	c.mu.Lock()
+	if c.subagentGen == gen {
+		c.subagentMaxSeq[[2]string{parentID, subagentID}] = seq
+	}
+	c.mu.Unlock()
 }
 
 func (c *storeCache) setSubagentMaxSeq(parentID, subagentID string, seq int64) {
 	c.mu.Lock()
+	c.subagentGen++
 	c.subagentMaxSeq[[2]string{parentID, subagentID}] = seq
 	c.mu.Unlock()
 }
 
 func (c *storeCache) deleteSubagentParent(parentID string) {
 	c.mu.Lock()
+	c.subagentGen++
 	for k := range c.subagentMaxSeq {
 		if k[0] == parentID {
 			delete(c.subagentMaxSeq, k)
@@ -1630,28 +1701,43 @@ func cloneAccessPrincipal(p protocol.AccessPrincipal) protocol.AccessPrincipal {
 	return p
 }
 
-func (c *storeCache) getPrincipalForCred(cred string) (protocol.AccessPrincipal, bool) {
+func (c *storeCache) getPrincipalForCred(cred string) (protocol.AccessPrincipal, bool, uint64) {
 	c.mu.RLock()
 	p, ok := c.credPrincipals[cred]
+	gen := c.credGen
 	c.mu.RUnlock()
 	if !ok {
-		return protocol.AccessPrincipal{}, false
+		return protocol.AccessPrincipal{}, false, gen
 	}
-	return cloneAccessPrincipal(p), true
+	return cloneAccessPrincipal(p), true, gen
+}
+
+func (c *storeCache) cachePrincipalRead(gen uint64, cred string, p protocol.AccessPrincipal) {
+	cp := cloneAccessPrincipal(p)
+	c.mu.Lock()
+	if c.credGen == gen {
+		c.storePrincipalLocked(cred, cp)
+	}
+	c.mu.Unlock()
 }
 
 func (c *storeCache) setPrincipalForCred(cred string, p protocol.AccessPrincipal) {
 	cp := cloneAccessPrincipal(p)
 	c.mu.Lock()
+	c.storePrincipalLocked(cred, cp)
+	c.mu.Unlock()
+}
+
+func (c *storeCache) storePrincipalLocked(cred string, cp protocol.AccessPrincipal) {
 	if len(c.credPrincipals) >= 256 {
 		clear(c.credPrincipals)
 	}
 	c.credPrincipals[cred] = cp
-	c.mu.Unlock()
 }
 
 func (c *storeCache) clearCredPrincipals() {
 	c.mu.Lock()
+	c.credGen++
 	clear(c.credPrincipals)
 	c.mu.Unlock()
 }

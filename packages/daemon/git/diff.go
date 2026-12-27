@@ -30,6 +30,7 @@ const (
 	fileContentMaxBytes  = 512 * 1024
 	binarySniffBytes     = 8000
 	emptyTreeObjectID    = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+	emptyTreeSHA256      = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
 	diffRefWorktree      = ""
 	diffRefIndex         = ":0"
 	diffStatusUntracked  = "untracked"
@@ -294,7 +295,7 @@ func (s *Service) diffWithOptionsUncached(ctx context.Context, respCwd, cwd stri
 		}
 		tracked, err := s.trackedDiff(ctx, cwd, narrow(diffSpec{args: []string{"diff", base, "HEAD"}, oldRef: base, newRef: "HEAD"}), ws, budget)
 		if err != nil {
-			if ctx.Err() == nil && s.headOrEmptyTree(ctx, cwd) == emptyTreeObjectID {
+			if ctx.Err() == nil && s.headOrEmptyTree(ctx, cwd) != "HEAD" {
 				// Nothing has been committed yet.
 				break
 			}
@@ -538,13 +539,24 @@ func (s *Service) resolvesToCommit(ctx context.Context, cwd, ref string) bool {
 func (s *Service) headOrEmptyTree(ctx context.Context, cwd string) string {
 	if layout, ok := s.repoLayout(ctx, cwd); ok {
 		if h, ok := readDirectHeadOrEmptyTree(layout); ok {
+			if h == emptyTreeObjectID {
+				return emptyTree(ctx, cwd)
+			}
 			return h
 		}
 	}
 	if _, err := runGit(ctx, cwd, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
-		return emptyTreeObjectID
+		return emptyTree(ctx, cwd)
 	}
 	return "HEAD"
+}
+
+// emptyTree returns the ID of git's empty tree in the repository of cwd, which depends on its hash.
+func emptyTree(ctx context.Context, cwd string) string {
+	if out, err := runGit(ctx, cwd, "hash-object", "-t", "tree", "--stdin"); err == nil {
+		return strings.TrimSpace(out)
+	}
+	return emptyTreeObjectID
 }
 
 // patchFlags keep patches in git's own format, whatever the user has git show them, such as the output of difftastic.
@@ -720,7 +732,7 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 			if f.OldPath != "" {
 				oldPath = f.OldPath
 			}
-			if f.Status != diffStatusAdded && spec.oldRef != "" && spec.oldRef != emptyTreeObjectID {
+			if f.Status != diffStatusAdded && spec.oldRef != "" && spec.oldRef != emptyTreeObjectID && spec.oldRef != emptyTreeSHA256 {
 				sp := f.OldBlob
 				if sp == "" {
 					sp = refObjectSpec(spec.oldRef, oldPath)

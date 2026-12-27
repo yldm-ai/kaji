@@ -146,6 +146,11 @@ func TestSortAndDedupeAndLsofParsing(t *testing.T) {
 		t.Fatalf("unexpected ssParsed: %+v", ssParsed)
 	}
 
+	spaced := parseSSPorts([]byte("LISTEN 0 511 *:3000 *:* users:((\"next-server (v1\",pid=303,fd=21))\n"))
+	if len(spaced) != 1 || spaced[0].PID != 303 || spaced[0].Process != "next-server (v1" {
+		t.Fatalf("a program whose name has a space = %+v", spaced)
+	}
+
 	// Verify SortAndDedupe keeps the first duplicate stably.
 	stable := SortAndDedupe([]protocol.ListeningPort{
 		{Port: 3000, PID: 10, Process: "first"},

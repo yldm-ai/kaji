@@ -29,7 +29,9 @@ type feishuSent struct {
 	Reply, Chat string
 	Text        string
 	InThread    bool
-	UUID        string
+	// Key is that of the picture or file it shows.
+	Key  string
+	UUID string
 }
 
 // fakeFeishu is the part of the Feishu Open Platform that Kaji uses.
@@ -85,7 +87,9 @@ func newFakeFeishu(t *testing.T) *fakeFeishu {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		var content struct {
-			Text string `json:"text"`
+			Text  string `json:"text"`
+			Image string `json:"image_key"`
+			File  string `json:"file_key"`
 		}
 		_ = json.Unmarshal([]byte(in.Content), &content)
 		if out.Reply != "" && out.Reply == f.gone {
@@ -93,6 +97,7 @@ func newFakeFeishu(t *testing.T) *fakeFeishu {
 			return
 		}
 		out.Chat, out.Text, out.InThread, out.UUID = in.ReceiveID, content.Text, in.InThread, in.UUID
+		out.Key = content.Image + content.File
 		f.sent <- out
 		answer(w, http.StatusOK, map[string]any{"code": 0, "msg": "ok", "data": map[string]any{"message_id": "om_answer"}})
 	}
@@ -105,6 +110,20 @@ func newFakeFeishu(t *testing.T) *fakeFeishu {
 	}))
 	mux.HandleFunc("POST /open-apis/im/v1/messages/{message}/reply", signed(func(w http.ResponseWriter, r *http.Request) {
 		take(w, r, feishuSent{Reply: r.PathValue("message")})
+	}))
+	mux.HandleFunc("GET /open-apis/im/v1/messages/{message}/resources/{key}", signed(func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("key") == "gone" {
+			answer(w, http.StatusBadRequest, map[string]any{"code": 234001, "msg": "invalid"})
+			return
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		fmt.Fprint(w, r.URL.Query().Get("type"), " ", r.PathValue("key"), " of ", r.PathValue("message"))
+	}))
+	mux.HandleFunc("POST /open-apis/im/v1/images", signed(func(w http.ResponseWriter, r *http.Request) {
+		answer(w, http.StatusOK, map[string]any{"code": 0, "data": map[string]string{"image_key": "img_" + r.FormValue("image_type")}})
+	}))
+	mux.HandleFunc("POST /open-apis/im/v1/files", signed(func(w http.ResponseWriter, r *http.Request) {
+		answer(w, http.StatusOK, map[string]any{"code": 0, "data": map[string]string{"file_key": "file_" + r.FormValue("file_type") + "_" + r.FormValue("file_name")}})
 	}))
 	mux.HandleFunc("POST /callback/ws/endpoint", func(w http.ResponseWriter, r *http.Request) {
 		var in larkws.BootstrapRequest
@@ -265,9 +284,9 @@ func TestFeishuConversation(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Error("the message was not confirmed")
 	}
-	fs.write(feishuWrite{from: "ou_7", chat: "oc_1", kind: "image", content: map[string]string{"image_key": "img"}})
-	if m := fs.answer(t); !strings.Contains(m.Text, "Only text") {
-		t.Errorf("answer to a picture = %+v", m)
+	fs.write(feishuWrite{from: "ou_7", chat: "oc_1", kind: "sticker", content: map[string]string{"file_key": "sticker"}})
+	if m := fs.answer(t); !strings.Contains(m.Text, "cannot be read") {
+		t.Errorf("answer to a sticker = %+v", m)
 	}
 }
 

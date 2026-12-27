@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -30,11 +31,19 @@ type fakeTelegram struct {
 	taken   bool
 	next    int
 	flood   atomic.Bool
+	// files are the files that people sent, by ID.
+	files map[string]string
 }
 
 func newFakeTelegram(t *testing.T) *fakeTelegram {
-	f := &fakeTelegram{updates: make(chan string, 16), sent: make(chan map[string]string, 16)}
+	f := &fakeTelegram{updates: make(chan string, 16), sent: make(chan map[string]string, 16), files: map[string]string{}}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if id, ok := strings.CutPrefix(r.URL.Path, "/file/bot"+telegramToken+"/"); ok {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			fmt.Fprint(w, f.files[id])
+			return
+		}
 		token, method, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/bot"), "/")
 		fail := func(code int) {
 			w.WriteHeader(code)
@@ -64,8 +73,13 @@ func newFakeTelegram(t *testing.T) *fakeTelegram {
 				fmt.Fprint(w, `{"ok":true,"result":[]}`)
 			case <-r.Context().Done():
 			}
-		case "sendMessage":
-			got := map[string]string{}
+		case "getFile":
+			fmt.Fprintf(w, `{"ok":true,"result":{"file_id":"x","file_unique_id":"x","file_path":%q}}`, r.FormValue("file_id"))
+		case "sendMessage", "sendPhoto", "sendDocument":
+			got := map[string]string{"method": method}
+			for _, files := range r.MultipartForm.File {
+				got["file"] = files[0].Filename
+			}
 			for k, v := range r.MultipartForm.Value {
 				got[k] = v[0]
 			}
@@ -81,16 +95,23 @@ func newFakeTelegram(t *testing.T) *fakeTelegram {
 
 // write is a message from a person; chat is negative for a group.
 func (f *fakeTelegram) write(from, chat int64, text string) {
+	f.writeWith(from, chat, text, nil)
+}
+
+// writeWith is write with further parts of the message.
+func (f *fakeTelegram) writeWith(from, chat int64, text string, more map[string]any) {
 	f.next++
 	kind := "private"
 	if chat < 0 {
 		kind = "supergroup"
 	}
-	b, _ := json.Marshal(map[string]any{"update_id": f.next, "message": map[string]any{
+	m := map[string]any{
 		"message_id": f.next, "date": 1, "text": text,
 		"from": map[string]any{"id": from, "first_name": fmt.Sprintf("Person %d", from), "username": fmt.Sprintf("user%d", from)},
 		"chat": map[string]any{"id": chat, "type": kind, "title": "Team"},
-	}})
+	}
+	maps.Copy(m, more)
+	b, _ := json.Marshal(map[string]any{"update_id": f.next, "message": m})
 	f.updates <- string(b)
 }
 

@@ -295,8 +295,8 @@ Senders POST to the endpoint URL and sign each delivery according to the endpoin
 						fmt.Println("No webhook endpoints.")
 						return
 					}
-					fmt.Printf("%-28s %-26s %-18s %-8s %s\n", "ENDPOINT", "TARGET", "SENDER", "SECRET", "URL")
-					for _, ep := range hooks {
+					rows := make([][]string, len(hooks))
+					for i, ep := range hooks {
 						target := ep.TargetKind + ":" + ep.TargetID
 						if ep.TargetName != "" {
 							target = ep.TargetName
@@ -310,8 +310,9 @@ Senders POST to the endpoint URL and sign each delivery according to the endpoin
 						case ep.SecretRevealed:
 							secret = "shown"
 						}
-						fmt.Printf("%-28s %-26s %-18s %-8s %s\n", ep.ID, target, ep.Preset, secret, ep.URL())
+						rows[i] = []string{ep.ID, target, ep.Preset, secret, ep.URL()}
 					}
+					cmdutil.PrintTable([]string{"ENDPOINT", "TARGET", "SENDER", "SECRET", "URL"}, rows)
 				})
 				return nil
 			})

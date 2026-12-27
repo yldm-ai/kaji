@@ -181,8 +181,8 @@ func retryPrompt(basePrompt string, errs []string) string {
 	}, "\n")
 }
 
-// Generate runs the prompt/validate/re-prompt loop and returns the first conforming JSON value.
-func Generate(ctx context.Context, caller Caller, prompt string, schema *Schema, maxRetries int) (any, error) {
+// Generate runs the prompt/validate/re-prompt loop and returns the first conforming JSON value as the session wrote it, since decoding would round large numbers.
+func Generate(ctx context.Context, caller Caller, prompt string, schema *Schema, maxRetries int) (json.RawMessage, error) {
 	if maxRetries < 0 {
 		maxRetries = 0
 	}
@@ -196,16 +196,20 @@ func Generate(ctx context.Context, caller Caller, prompt string, schema *Schema,
 			return nil, err
 		}
 		lastResponse = resp
+		var raw json.RawMessage
 		var parsed any
-		dec := json.NewDecoder(strings.NewReader(ExtractJSON(resp)))
-		if err := dec.Decode(&parsed); err != nil {
+		err = json.NewDecoder(strings.NewReader(ExtractJSON(resp))).Decode(&raw)
+		if err == nil {
+			err = json.Unmarshal(raw, &parsed)
+		}
+		if err != nil {
 			lastErrs = []string{"Invalid JSON: " + err.Error()}
 			attempt = retryPrompt(base, lastErrs)
 			continue
 		}
 		errs := schema.Validate(parsed)
 		if len(errs) == 0 {
-			return parsed, nil
+			return raw, nil
 		}
 		lastErrs = errs
 		attempt = retryPrompt(base, lastErrs)
