@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"cmp"
 	"context"
 	"strings"
 	"time"
@@ -15,6 +16,38 @@ import (
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+// skillSource says where a discovered skill comes from.
+func skillSource(cx *core.Scope, source string) string {
+	switch source {
+	case "workspace":
+		return locales.SkillsFromProject(cx)
+	case "user":
+		return locales.SkillsFromUser(cx)
+	case "builtin":
+		return locales.SkillsFromKaji(cx)
+	}
+	return source
+}
+
+// skillWhere names the installed agents that read a discovered skill and its folder, "" for one of Kaji's own.
+func skillWhere(app *state.AppState, sk protocol.AgentSkill) string {
+	var parts []string
+	for _, id := range sk.Agents {
+		if p := app.ProviderByID(id); p != nil && p.Status == protocol.ProviderStatusReady {
+			parts = append(parts, cmp.Or(p.Label, id))
+		}
+	}
+	where := strings.Join(parts, ", ")
+	if sk.Path == "" {
+		return where
+	}
+	folder := tildePath(strings.TrimSuffix(strings.TrimSuffix(sk.Path, "SKILL.md"), "/"))
+	if where == "" {
+		return folder
+	}
+	return where + " · " + folder
+}
 
 // settingsBundledSkills manages the orchestration skills the daemon installs into agent provider skill folders (Paseo's Settings > Skills).
 func settingsBundledSkills(cx *core.Scope, app *state.AppState) core.Node {

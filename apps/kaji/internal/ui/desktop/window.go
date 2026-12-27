@@ -11,9 +11,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// WindowLimits keep a window at a width its layout has room in: Kaji Desktop's sidebar, the rail of tools and 280 points for each side of a split stand beside each other.
+// Desktop keeps the task list and two 280-point panes visible. Files and Ports move into the sheet when the panel no longer fits.
 var (
-	WindowLimits       = core.WindowConstraints{MinWidth: sidebarWidth + 40 + 2*280}
+	WindowLimits       = core.WindowConstraints{MinWidth: sidebarWidth + 2*280}
 	StudioWindowLimits = core.WindowConstraints{MinWidth: 600}
 )
 

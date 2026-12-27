@@ -11,13 +11,13 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -42,6 +42,9 @@ func IsRegenerableDirName(name string) bool {
 	_, ok := regenerableDirSet[name]
 	return ok
 }
+
+// WatchCanaryPrefix starts the name of the file that the daemon puts into a folder for a moment to see whether its watcher reports it. It is nobody's work.
+const WatchCanaryPrefix = "kaji-watch-canary-"
 
 var (
 	disposableFileNameSet  = map[string]struct{}{".DS_Store": {}, "Thumbs.db": {}, "desktop.ini": {}, ".eslintcache": {}}
@@ -137,7 +140,7 @@ func (s *Service) atRiskLocalFiles(ctx context.Context, worktreeDir, mainCheckou
 func listIgnoredPaths(ctx context.Context, worktreeDir string, maxPaths int) ([]string, bool) {
 	lctx, stop := context.WithCancel(ctx)
 	defer stop()
-	cmd := exec.CommandContext(lctx, "git", "--no-optional-locks", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--no-empty-directory")
+	cmd := gitbin.Command(lctx, "--no-optional-locks", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--no-empty-directory")
 	cmd.Dir = worktreeDir
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -219,6 +222,9 @@ func isRegenerableEntry(name string, isDir bool) bool {
 		return IsRegenerableDirName(name)
 	}
 	if _, ok := disposableFileNameSet[name]; ok {
+		return true
+	}
+	if strings.HasPrefix(name, WatchCanaryPrefix) {
 		return true
 	}
 	for _, suffix := range disposableFileSuffixes {

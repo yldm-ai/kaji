@@ -26,6 +26,7 @@ import (
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/demohost"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/office"
@@ -105,6 +106,9 @@ type HostEntry struct {
 	DaemonPort int    `json:"daemonPort,omitempty"`
 	// TunnelPassword is the password of the AnyTLS server (Transport == HostTransportAnyTLS). The keychain keeps it like Token; URL is the anytls:// URI without it.
 	TunnelPassword string `json:"-"`
+	// Via is the saved host whose daemon passes the app on to this one (Transport == protocol.SessionTransportVia), which it knows by ServerID. Such a host has no address of its own and is never saved.
+	Via      string `json:"via,omitempty"`
+	ServerID string `json:"serverId,omitempty"`
 }
 
 // OpenFileTab tracks one open file inside the multi-tab code editor.
@@ -118,6 +122,7 @@ type OpenFileTab struct {
 	Revision       string
 	Kind           string // text | image | binary
 	Binary         bool
+	Whole          bool   // a text over the editor's limit shows because the user asked for it: Content is all of it, to read only
 	Data           []byte // image and Office tabs: the file's bytes, nil until they are loaded
 	DataError      string // why Data could not be loaded
 	SubscriptionID string
@@ -128,6 +133,9 @@ type OpenFileTab struct {
 }
 
 func (t OpenFileTab) Dirty() bool { return t.Content != t.Original }
+
+// LargeText reports whether the file is a text over the size the daemon hands out for editing, which it sends without its content.
+func (t OpenFileTab) LargeText() bool { return t.Binary && t.Kind == protocol.FileKindText }
 
 // Office reports whether the tab shows an Office document. Its Content is then not the file's text but the edits made since Data was loaded (office.Edits), so that unsaved changes, Revert and conflicts work as they do for text.
 func (t OpenFileTab) Office() bool { return t.Binary && office.KindOf(t.Path) != "" }
@@ -166,6 +174,7 @@ type AppState struct {
 	opts                BootOptions
 	workbench           bool // Workbench
 	Tailnet             *tailnet.Node
+	entries             fleetEntriesState
 	lastHost            *core.Persisted[string] // the paired computer a phone connects to when it starts
 
 	// Lifecycle controls the local daemon process, its logs and the CLI install.
@@ -1020,6 +1029,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 
 	s.Shell = newShellUIState(cx, s)
 	s.watchReading(cx)
+	s.watchForGit(cx)
 	s.watchTerminalDesk(cx)
 	s.Control = newControlState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)
@@ -1027,6 +1037,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Rewind = newRewindPreviewState(cx, s)
 	s.Resources = newResourcesState(cx, s)
 	s.Nodes = newNodesState(cx, s)
+	s.initFleetEntries(cx)
 	s.Push = &PushState{app: s}
 	s.RemoteDesktop = newRemoteDesktopState(cx, s)
 	s.Cleanup = newWorkspaceCleanupState(cx, s)
@@ -1227,6 +1238,10 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			return
 		}
 		if s.ActiveHostID.GetUntracked() != shown.ID {
+			if _, saved := s.savedHost(shown.ID); saved {
+				// The app is on its own way again.
+				s.entries.host, s.entries.paired = HostEntry{}, ""
+			}
 			s.Scope.Batch(func() {
 				s.ConnHelp.Set("")
 				s.ConnError.Set("")
@@ -1526,6 +1541,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			}
 			s.sshJoinFailed(host, help, err, cause)
 			s.offerSSHSetup(host)
+			if !refused && entryGivesUp(attempt, err) {
+				s.enterElsewhere(host)
+			}
 			if saved, ok := s.savedHost(host.ID); restore && ok && saved != host {
 				go s.ConnectHost(saved)
 			}
@@ -1921,6 +1939,10 @@ func (s *AppState) ActiveHostName() string {
 		if h.ID == id {
 			return h.Name
 		}
+	}
+	// One that is not saved: another computer passes the app on to it, or the app enters by it in place of its own.
+	if h := s.dialed.Get(); h.ID == id && h.Name != "" {
+		return h.Name
 	}
 	for _, h := range s.HubHosts.Get() {
 		if h.ID == id {
@@ -3409,9 +3431,13 @@ func (s *AppState) RemoveHost(id string) {
 	s.Hosts.Set(next)
 	s.persistRemoteHosts(next)
 	s.closeSSHProxy(id)
+	if id == demohost.ID {
+		s.hostExt.endDemo()
+	}
 	s.Browser.forgetComputer(id)
+	standsOn := s.forgetFleetEntries(id)
 	s.SyncBackgroundHosts()
-	if s.ActiveHostID.GetUntracked() != id {
+	if s.ActiveHostID.GetUntracked() != id && !standsOn {
 		return
 	}
 	if len(next) > 0 {

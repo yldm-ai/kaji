@@ -55,6 +55,10 @@ func (s placementSource) Hosts() []placement.Host {
 	name, _ := os.Hostname()
 	self := s.d.cfgMgr.ServerID()
 	out := []placement.Host{{ServerID: self, Name: name, Online: true}}
+	if !s.d.isControl() {
+		// The control computer looks after the others.
+		return out
+	}
 	hosts, err := s.d.listHosts()
 	if err != nil {
 		return out
@@ -161,7 +165,26 @@ func (d *Daemon) handlePlacementRPC(ctx context.Context, client *wsClient, sm pr
 	case protocol.MsgHostLoadReq:
 		d.sendSessionReply(client, protocol.MsgHostLoadResp, sm.RequestID, d.hostLoad(ctx), nil)
 	case protocol.MsgPlacementStatusReq:
-		d.sendSessionReply(client, protocol.MsgPlacementStatusResp, sm.RequestID, d.placementStatus(ctx), nil)
+		status := d.placementStatus
+		if client.viaLink() {
+			status = d.ownPlacementStatus
+		}
+		d.sendSessionReply(client, protocol.MsgPlacementStatusResp, sm.RequestID, status(ctx), nil)
+	case protocol.MsgFleetStatusReq:
+		if client.viaLink() && !d.isControl() {
+			d.sendSessionReply(client, protocol.MsgFleetStatusResp, sm.RequestID, d.collectFleetStatus(), nil)
+			return true
+		}
+		res, err := d.fleetStatus(ctx)
+		d.sendSessionReply(client, protocol.MsgFleetStatusResp, sm.RequestID, res, err)
+	case protocol.MsgPlacementPlaceReq:
+		var req protocol.PlacementPlaceRequest
+		var res protocol.PlacementPlaceResponse
+		err := json.Unmarshal(sm.Data, &req)
+		if err == nil {
+			res, err = d.placeFor(ctx, client, req)
+		}
+		d.sendSessionReply(client, protocol.MsgPlacementPlaceResp, sm.RequestID, res, err)
 	case protocol.MsgHostReserveReq:
 		var req protocol.HostReserveRequest
 		var res protocol.HostReserveResponse
@@ -244,7 +267,7 @@ func (d *Daemon) createWorkspaceTask(ctx context.Context, client *wsClient, req 
 	return resp, err
 }
 
-// placeWorkspace creates a workspace on the least loaded host that can do the work. The response, the log and placement.get_status say why it was that one.
+// placeWorkspace creates a workspace on the least loaded host that can do the work. The control computer chooses among the hosts, and any other daemon asks it. The response, the log and placement.get_status say why it was that one.
 func (d *Daemon) placeWorkspace(ctx context.Context, client *wsClient, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
 	key, err := protocol.NormalizeIdempotencyKey(req.IdempotencyKey)
 	if err != nil {
@@ -254,10 +277,8 @@ func (d *Daemon) placeWorkspace(ctx context.Context, client *wsClient, req proto
 	if err := rules.Validate(); err != nil {
 		return protocol.CreateWorkspaceResponse{}, err
 	}
-	// A client that may not manage this daemon may not use its links either. The tools of this daemon have no client.
-	links := client == nil || client.permissions().has(protocol.PermDaemonManage)
 	if key == "" {
-		return d.placeKeyed(ctx, client, req, "", links)
+		return d.placeKeyed(ctx, client, req, "")
 	}
 	// Two requests with one key must not choose two hosts.
 	type placed struct {
@@ -266,7 +287,7 @@ func (d *Daemon) placeWorkspace(ctx context.Context, client *wsClient, req proto
 	}
 	place := func() (any, error, bool) {
 		return d.placing.Do(key, func() (any, error) {
-			resp, err := d.placeKeyed(ctx, client, req, key, links)
+			resp, err := d.placeKeyed(ctx, client, req, key)
 			return placed{resp, rules}, err
 		})
 	}
@@ -286,7 +307,7 @@ func sameRules(a, b protocol.HostRules) bool {
 	return maps.Equal(a.NodeSelector, b.NodeSelector) && slices.Equal(a.Tolerations, b.Tolerations)
 }
 
-func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.CreateWorkspaceRequest, key string, links bool) (resp protocol.CreateWorkspaceResponse, err error) {
+func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.CreateWorkspaceRequest, key string) (resp protocol.CreateWorkspaceResponse, err error) {
 	want := protocol.HostReserveRequest{Provider: req.Placement.Provider, HostRules: req.Placement.HostRules}
 	if req.InitialSession != nil {
 		want.Provider = cmp.Or(want.Provider, req.InitialSession.Provider)
@@ -312,23 +333,15 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 			resp.PlacedBecause = r.Why
 			return resp, err
 		}
-		if ok && !links {
-			return resp, errors.New("this work was placed on another host, which this client may not reach")
+		if ok && r.ByControl {
+			job := &placeJob{want: want, key: key, say: d.placementNews(client, req.Subscribe, key)}
+			ask := protocol.PlacementPlaceRequest{ServerID: d.cfgMgr.ServerID(), Workspace: req, Hosts: d.knownHosts()}
+			d.describeMove(ctx, &req, &want)
+			ask.Want, ask.Pushed = want, d.git.IsPushed(ctx, d.workspaceRequestDir(req), want.BaseCommit)
+			return d.askToPlace(ctx, client, protocol.ConnectedHost{ID: r.HostID, Name: r.HostName}, ask, job)
 		}
 		if ok {
 			return d.forwardWorkspace(ctx, req, r, "")
-		}
-	}
-	said := ""
-	say := func(format string, args ...any) {
-		msg := fmt.Sprintf(format, args...)
-		if msg == said {
-			return
-		}
-		said = msg
-		d.logger().Info("placing new work", "status", msg)
-		if client != nil && req.Subscribe {
-			d.sendClientEvent(client, protocol.MsgPlacementUpdate, protocol.PlacementUpdate{IdempotencyKey: key, Message: msg})
 		}
 	}
 	var labels map[string]string
@@ -337,20 +350,80 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 		labelTask(&req, labels)
 	}
 	task = d.tasks.dispatch(req)
-	work := d.hostEvents.place(req, want.Provider)
-	defer func() { work.done(resp, err, ctx.Err() != nil) }()
-	movable := links && d.describeMove(ctx, &req, &want)
+	job := &placeJob{movable: d.describeMove(ctx, &req, &want), key: key, labels: labels, say: d.placementNews(client, req.Subscribe, key)}
+	job.want, job.pushed = want, func() bool { return d.git.IsPushed(ctx, d.workspaceRequestDir(req), want.BaseCommit) }
+	away := ""
+	if job.movable && !d.isControl() {
+		resp, err := d.placeByControl(ctx, client, req, job)
+		if !errors.Is(err, errControlAway) {
+			return resp, err
+		}
+		_, h, _ := d.controlLink()
+		away = ", as " + h.Name + ", which places new work, does not answer"
+	}
+	job.work = d.hostEvents.place(req, want.Provider)
+	defer func() { job.work.done(resp, err, ctx.Err() != nil) }()
+	_, receipt, reservation, err := d.chooseHost(ctx, job)
+	if err != nil {
+		return resp, err
+	}
+	if receipt.HostID != "" {
+		return d.forwardWorkspace(ctx, req, receipt, reservation)
+	}
+	req.Reservation = reservation
+	resp, err = d.createWorkspaceHere(ctx, client, req)
+	resp.PlacedBecause = receipt.Why + away
+	return resp, err
+}
+
+// placeJob is work that looks for a host.
+type placeJob struct {
+	want protocol.HostReserveRequest
+	// movable is work that another host can do too.
+	movable bool
+	// askedBy is set for work that another daemon asked for, whose project may not be here: the serverIds of the hosts that daemon can reach.
+	askedBy []string
+	// pushed reports whether the base commit is on the remote.
+	pushed func() bool
+	// key is where the receipt goes, "" for none.
+	key    string
+	labels map[string]string
+	say    func(format string, args ...any)
+	work   *placementWork
+}
+
+// placementNews returns a function that logs what work waits for and tells the client, if that wants to know.
+func (d *Daemon) placementNews(client *wsClient, subscribed bool, key string) func(format string, args ...any) {
+	said := ""
+	return func(format string, args ...any) {
+		msg := fmt.Sprintf(format, args...)
+		if msg == said {
+			return
+		}
+		said = msg
+		d.logger().Info("placing new work", "status", msg)
+		if client != nil && subscribed {
+			d.sendClientEvent(client, protocol.MsgPlacementUpdate, protocol.PlacementUpdate{IdempotencyKey: key, Message: msg})
+		}
+	}
+}
+
+// chooseHost reserves room on the least loaded host that can do the work of job, and waits for one if it has to. An empty receipt.HostID is this host.
+func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.Host, receipt store.PlacementReceipt, reservation string, err error) {
+	want, movable, say, work := job.want, job.movable, job.say, job.work
+	fail := func(err error) (placement.Host, store.PlacementReceipt, string, error) {
+		return host, receipt, "", err
+	}
 	refused := map[string]string{}
 	// noClone holds why a host could not clone the project.
 	noClone := map[string]error{}
-	dir := d.workspaceRequestDir(req)
 	start := time.Now()
 	asked := false
 	// cloned is the host that cloned the project for this work. While it only has no room for the moment, no other host makes a clone too.
 	cloned := ""
 	hasClone := false
 	var skipped []string
-	waitKey := cmp.Or(key, uuid.NewString())
+	waitKey := cmp.Or(job.key, uuid.NewString())
 	for {
 		for _, id := range skipped {
 			delete(refused, id)
@@ -364,11 +437,15 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 			if h.ID != "" && !movable || lasting(refused[h.ID]) {
 				continue
 			}
+			if job.askedBy != nil && !slices.Contains(job.askedBy, h.ServerID) {
+				refused[h.ID] = protocol.PlacementNotKnown
+				continue
+			}
 			if h.ID != "" {
 				began := time.Now()
 				if err := d.cloud.Prepare(ctx, h.ID, want.RemoteURL, func(text string) { say("%s: %s", h.Name, text) }); err != nil {
 					if ctx.Err() != nil {
-						return resp, ctx.Err()
+						return fail(ctx.Err())
 					}
 					refused[h.ID], noClone[h.ID] = protocol.PlacementNoProject, err
 					d.logger().Warn("cloud node could not be prepared for new work", "host", h.Name, "err", err)
@@ -376,14 +453,14 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 				}
 				start = start.Add(time.Since(began))
 			}
-			res, err := d.reserveOn(ctx, h, want)
+			res, err := d.reserveOn(ctx, h, want, job.askedBy != nil)
 			if err != nil {
 				refused[h.ID] = protocol.PlacementNoAnswer
 				d.logger().Warn("host did not answer a reservation", "host", h.Name, "err", err)
 				continue
 			}
 			d.conn.placer.Note(h.ID, res.Load)
-			if res.Reason == protocol.PlacementNoProject && !d.git.IsPushed(ctx, dir, want.BaseCommit) {
+			if res.Reason == protocol.PlacementNoProject && !job.pushed() {
 				// A clone would lack the commit too.
 				res.Reason = protocol.PlacementOtherBase
 			}
@@ -397,7 +474,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 				say("%s is cloning the project", h.Name)
 				if _, err := d.importProjectOn(ctx, h.ID, want.RemoteURL); err != nil {
 					if ctx.Err() != nil {
-						return resp, ctx.Err()
+						return fail(ctx.Err())
 					}
 					refused[h.ID], noClone[h.ID] = protocol.PlacementNoProject, err
 					d.logger().Warn("host could not clone the project for new work", "host", h.Name, "err", err)
@@ -406,7 +483,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 				cloned, hasClone = h.ID, true
 				// The wait is for hosts without room, so the time a clone took does not count.
 				start = start.Add(time.Since(began))
-				if res, err = d.reserveOn(ctx, h, want); err != nil {
+				if res, err = d.reserveOn(ctx, h, want, job.askedBy != nil); err != nil {
 					refused[h.ID] = protocol.PlacementNoAnswer
 					d.logger().Warn("host did not answer a reservation", "host", h.Name, "err", err)
 					continue
@@ -417,27 +494,21 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 				refused[h.ID] = res.Reason
 				continue
 			}
-			receipt := store.PlacementReceipt{HostID: h.ID, HostName: h.Name, ProjectID: res.ProjectID, BaseBranch: want.BaseBranch, Why: "the work can only run on this host", TaskLabels: labels, HostRules: want.HostRules}
+			receipt = store.PlacementReceipt{HostID: h.ID, HostName: h.Name, ProjectID: res.ProjectID, BaseBranch: want.BaseBranch, Why: "the work can only run on this host", TaskLabels: job.labels, HostRules: want.HostRules}
 			if movable {
 				st := d.conn.placer.StatusFor(want.HostRules)
 				receipt.Why = whyPlaced(c, order, st, passedOver(st, refused, noClone, want.HostRules), want.HostRules)
 			}
-			if key != "" {
-				if err := d.store.SavePlacementReceipt(key, receipt); err != nil {
-					return resp, err
+			if job.key != "" {
+				if err := d.store.SavePlacementReceipt(job.key, receipt); err != nil {
+					return fail(err)
 				}
 			}
 			say("Starting on %s", h.Name)
 			work.chosen(h.Name, receipt.Why)
 			d.conn.lastPlaced.Store(&protocol.PlacementDecision{At: time.Now().UTC(), Host: h.Name, Why: receipt.Why})
 			d.logger().Info("placed new work", "host", h.Name, "why", receipt.Why)
-			if h.ID == "" {
-				req.Reservation = res.ID
-				resp, err := d.createWorkspaceHere(ctx, client, req)
-				resp.PlacedBecause = receipt.Why
-				return resp, err
-			}
-			return d.forwardWorkspace(ctx, req, receipt, res.ID)
+			return h, receipt, res.ID, nil
 		}
 		st := d.conn.placer.StatusFor(want.HostRules)
 		waits, barred, busy := false, false, false
@@ -464,7 +535,8 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 			limit = max(limit, placementBusyWait)
 		}
 		coming, noNode := false, ""
-		if movable && (!waits || time.Since(start) > placementGrowAfter) {
+		// Only this daemon can reach a new cloud node.
+		if movable && job.askedBy == nil && (!waits || time.Since(start) > placementGrowAfter) {
 			coming, noNode = d.growCloud(waitKey, want, st, refused)
 		}
 		if coming {
@@ -475,7 +547,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 			if noNode != "" {
 				err = fmt.Errorf("%w; no cloud node was created either: %s", err, noNode)
 			}
-			return resp, err
+			return fail(err)
 		}
 		if coming {
 			node := cmp.Or(d.cloud.Coming(), "asking for its price")
@@ -488,7 +560,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 		}
 		select {
 		case <-ctx.Done():
-			return resp, ctx.Err()
+			return fail(ctx.Err())
 		case <-time.After(placementRetry):
 		}
 	}
@@ -532,13 +604,23 @@ func (d *Daemon) describeMove(ctx context.Context, req *protocol.CreateWorkspace
 	return want.BaseCommit != ""
 }
 
-func (d *Daemon) reserveOn(ctx context.Context, h placement.Host, want protocol.HostReserveRequest) (res protocol.HostReserveResponse, err error) {
+func (d *Daemon) reserveOn(ctx context.Context, h placement.Host, want protocol.HostReserveRequest, foreign bool) (res protocol.HostReserveResponse, err error) {
 	ctx, cancel := context.WithTimeout(ctx, reserveTimeout)
 	defer cancel()
+	if h.ID == "" && foreign {
+		return d.reserve(ctx, want)
+	}
 	if h.ID == "" {
 		return d.reserve(ctx, protocol.HostReserveRequest{Provider: want.Provider, HostRules: want.HostRules})
 	}
 	return res, d.conn.links.Call(ctx, h.ID, protocol.MsgHostReserveReq, want, &res)
+}
+
+// placedElsewhere is req as the host that r names gets it. What belongs to the daemon that was asked stays out.
+func placedElsewhere(req protocol.CreateWorkspaceRequest, r store.PlacementReceipt, reservation string) protocol.CreateWorkspaceRequest {
+	req.ProjectID, req.Cwd, req.BaseBranch, req.Reservation = r.ProjectID, "", r.BaseBranch, reservation
+	req.Subscribe, req.CallerSessionID, req.Issue = false, "", nil
+	return req
 }
 
 // forwardWorkspace creates the workspace on a connected host.
@@ -546,8 +628,7 @@ func (d *Daemon) forwardWorkspace(ctx context.Context, req protocol.CreateWorksp
 	if req.IdempotencyKey == "" {
 		req.IdempotencyKey = "placed-" + uuid.NewString()
 	}
-	req.ProjectID, req.Cwd, req.BaseBranch, req.Reservation = r.ProjectID, "", r.BaseBranch, reservation
-	req.Subscribe, req.CallerSessionID, req.Issue = false, "", nil
+	req = placedElsewhere(req, r, reservation)
 	ctx, cancel := context.WithTimeout(ctx, forwardTimeout)
 	defer cancel()
 	if err := d.callAcrossRelink(ctx, r.HostID, protocol.MsgCreateWorkspaceReq, req, &resp); err != nil {
@@ -562,7 +643,7 @@ func (d *Daemon) forwardWorkspace(ctx context.Context, req protocol.CreateWorksp
 // lasting reports whether a refusal is about the work itself, which waiting does not change.
 func lasting(reason string) bool {
 	switch reason {
-	case protocol.PlacementNoProject, protocol.PlacementNoProvider, protocol.PlacementNoAgents, protocol.PlacementNoGit, protocol.PlacementOtherBase, protocol.PlacementLabels, protocol.PlacementTaint:
+	case protocol.PlacementNoProject, protocol.PlacementNoProvider, protocol.PlacementNoAgents, protocol.PlacementNoGit, protocol.PlacementOtherBase, protocol.PlacementNotKnown, protocol.PlacementLabels, protocol.PlacementTaint:
 		return true
 	}
 	return false

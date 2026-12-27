@@ -26,6 +26,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/city"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
 var assets = studioassets.Files
@@ -1255,6 +1256,8 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	frame := core.NewSignal(cx, 0)
 	chart := core.NewSignal(cx, true)
 	opening := core.NewSignal(cx, w.office)
+	// late says that the first picture takes long enough to tell the user why.
+	late := core.NewSignal(cx, false)
 	var elapsed, fade float32
 	ready := false
 	// Keep the illustrated portrait until the first drawable at this size is ready.
@@ -1350,7 +1353,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			var loaded, first *gpu.Device
 			// load builds the scene of a new device. The first frame starts it, as there is none while nobody can see the window: behind a locked screen or after a start in the background the scene would hold gigabytes for nothing.
 			var load func()
-			fallback := func() { generation++; chart.Set(true); opening.Set(false) }
+			fallback := func() { generation++; chart.Set(true); opening.Set(false); late.Set(false) }
 			// A lost device calls OnReady again, which builds the scene anew, so the view keeps no copies of its textures and buffers in memory.
 			return gpu.View(vcx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, SampleCount: samples.Get(),
 				OnResize:  func(int, int) { painted.Set(false) },
@@ -1378,6 +1381,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 					// The renderer of an earlier floor went with its view, so the plan takes its place.
 					w.renderer = nil
 					chart.Set(true)
+					late.Set(false)
 					office := w.office
 					current := generation
 					install := func(scene *scenemodel.Built, err error) {
@@ -1402,6 +1406,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 						if current != generation {
 							return
 						}
+						vcx.AfterFunc(preparingAfter, func() { late.Set(current == generation && chart.GetUntracked()) })
 						// Decode and assemble a private CPU scene, so that the window goes on. Only the live view may upload it to its GPU device.
 						go func() {
 							scene, err := prepareLevel(office, pool, upper, look)
@@ -1437,6 +1442,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 								if current == generation {
 									ready = true
 									chart.Set(false)
+									late.Set(false)
 									painted.Set(true)
 								}
 							})
@@ -1542,8 +1548,25 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			}
 			drawOpening(d, size, t)
 		}}
-	}})
+	}}, preparing(id, func() bool { return late.Get() && !floor().Portrait }))
 	return root
+}
+
+// preparingAfter is how long the first picture of a scene may take before a line says what the user waits for. Loading takes less, but the first start after an installation compiles all shaders.
+const preparingAfter = 2 * time.Second
+
+// preparing is the line over the plan or the opening while the first picture is on its way.
+func preparing(id string, when func() bool) core.Node {
+	return core.Show{When: when, Then: func(cx *core.Scope) core.Node {
+		light := func() core.Color { return core.RGB(0xf2f4fc) }
+		line := theme.Textf(func() string { return locales.StudioPreparingView(cx) }, 14, ui.Medium, light)
+		line.LiveRegion = core.LiveRegionPolite
+		return core.View{TestID: id + "-preparing", Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(120), AlignItems: core.AlignCenter, PointerEvents: core.PointerEventsNone}, Children: []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(10, 18), CornerRadius: 20, Background: core.RGBA(0x0b1a31, .92)}, Children: []core.Node{
+				ui.Spinner{Size: 16, Tint: light}, line,
+			}},
+		}}
+	}}
 }
 
 // frustumClassifyAABB returns -1 if b is completely outside f, +1 if completely inside, and 0 if intersecting.

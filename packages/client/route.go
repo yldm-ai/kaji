@@ -32,9 +32,14 @@ type RouteTransport struct {
 
 // OpenRoute opens a routed session to hostID (a connected host id, serverId or name) on this client's daemon.
 func (c *Client) OpenRoute(ctx context.Context, hostID string) (*RouteTransport, error) {
+	return c.OpenRouteWith(ctx, protocol.HostRouteOpenRequest{HostID: hostID})
+}
+
+// OpenRouteWith is OpenRoute with all that the request can say.
+func (c *Client) OpenRouteWith(ctx context.Context, req protocol.HostRouteOpenRequest) (*RouteTransport, error) {
 	rt := &RouteTransport{parent: c, in: make(chan routeFrame, 1024), done: make(chan struct{})}
 	// The route is known before the next frame is read: the host may hang up right behind the reply, and nothing else would end the route.
-	reply, err := c.startOnDaemon(ctx, protocol.MsgHubRouteOpenReq, protocol.HostRouteOpenRequest{HostID: hostID}, rt.opened, c.closeUnusedRoute)
+	reply, err := c.startOnDaemon(ctx, protocol.MsgHubRouteOpenReq, req, rt.opened, c.closeUnusedRoute)
 	if err == nil {
 		var res protocol.HostRouteOpenResponse
 		err = json.Unmarshal(reply.Data, &res)
