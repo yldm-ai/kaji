@@ -47,6 +47,7 @@ type reading struct {
 	asking   bool
 	// history is nil until the host has answered once.
 	history *history
+	spans   placementHistory
 }
 
 // Candidate is a host that takes work, with the load it was judged by.
@@ -192,6 +193,15 @@ func (p *Placer) refresh(ctx context.Context) {
 		}
 	}
 	p.mu.Lock()
+	// Record the decision after the round, including hosts we could not ask.
+	// An interrupted caller does not establish that a host failed.
+	if ctx.Err() == nil {
+		now := p.now()
+		for i, h := range p.hosts {
+			r := p.hostReadings[i]
+			r.spans.observe(now.Unix(), reasonFor(h, r, now, anyWork), &r.load)
+		}
+	}
 	p.refreshingActive = false
 	p.mu.Unlock()
 }

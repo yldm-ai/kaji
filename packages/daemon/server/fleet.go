@@ -104,6 +104,7 @@ func (d *Daemon) collectFleetStatus() protocol.FleetStatus {
 		wg.Go(func() {
 			h := known[p.ID]
 			n := protocol.FleetNode{ID: p.ID, ServerID: p.ServerID, Name: p.Name, Version: h.Version, Load: p.Load, History: d.conn.placer.History(p.ID), Reason: p.Reason, Next: p.Next, Control: status.Control != nil && status.Control.ServerID == p.ServerID}
+			n.PlacementHistory = d.conn.placer.PlacementHistory(p.ID)
 			var s fleetHostStatus
 			var err error
 			switch {
