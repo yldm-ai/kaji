@@ -22,7 +22,7 @@ func ReachKeys(t *testing.T) {
 
 	app.Key("mod+k")
 	app.WaitFor("id:command-center-palette", 3*time.Second)
-	app.Type("id:command-center-palette >> role:textbox", "Write a message")
+	app.Type("id:command-center-palette >> role:textbox", "write a mess")
 	app.WaitFor("id:command-center-palette >> text:Write a message", 3*time.Second)
 	app.Settle()
 	app.Screenshot("reach-keys/command-center")
