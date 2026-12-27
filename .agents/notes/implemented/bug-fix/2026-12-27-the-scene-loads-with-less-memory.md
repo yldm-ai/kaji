@@ -31,6 +31,11 @@ After [the pictures became smaller](2026-12-27-smaller-scene-pictures.md) the ap
 
 ## Verification
 
-TABLE
+Footprint of a process that opens one stage at 3024 by 1898 pixels with every seat taken, on an Apple silicon Mac, three runs each. Before is main at 8274f0afc:
+
+| | Campus, before | Campus, now | Office, before | Office, now |
+| --- | --- | --- | --- | --- |
+| Highest while loading | 2.24 to 2.29 GB | 1.83 to 1.85 GB | 4.56 to 4.70 GB | 3.87 to 3.96 GB |
+| 9 seconds without drawing | 1.19 to 1.23 GB | 0.94 to 0.96 GB | 2.28 to 2.29 GB | 1.65 to 1.66 GB |
 
 `TestLoadLean` checks that scenes that load at the same time leave the garbage collection as they found it.
