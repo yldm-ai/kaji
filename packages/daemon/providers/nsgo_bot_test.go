@@ -169,7 +169,7 @@ func TestNSGoBotTurn(t *testing.T) {
 		b.Apply(turn, agent.Event{Type: agent.ThinkingDelta, Segment: "s1", Text: "Look first."})
 		b.Run(turn, "s2", "List the files", "notes.txt")
 		b.Say(turn, "s3", "There is one file: notes.txt.")
-		b.Apply(turn, agent.Event{Type: agent.Usage, Input: 120, Output: 7})
+		b.Apply(turn, agent.Event{Type: agent.Usage, Input: 120, Cached: 80, Output: 7})
 		b.Finish(turn, "")
 	})
 	// What others said to the bot is not part of this turn, even the same words.
@@ -188,7 +188,7 @@ func TestNSGoBotTurn(t *testing.T) {
 	if len(sink.tools) != 1 || sink.tools["turn-2/s2"] != protocol.ToolCallCompleted {
 		t.Errorf("tools = %v", sink.tools)
 	}
-	if res.Usage.InputTokens != 120 || res.Usage.OutputTokens != 7 || res.Usage.ContextWindowMaxTokens != 100000 {
+	if res.Usage.InputTokens != 40 || res.Usage.CachedInputTokens != 80 || res.Usage.OutputTokens != 7 || res.Usage.ContextWindowMaxTokens != 100000 {
 		t.Errorf("usage = %+v", res.Usage)
 	}
 	if res.Model != "Studio Large" {
