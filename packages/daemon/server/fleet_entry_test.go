@@ -30,6 +30,11 @@ func TestEveryComputerOpensTheWholeFleet(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
 	defer cancel()
 	control, a, b := newControlledHosts(t, ctx)
+	// An installation that nobody removed from the fleet and nobody reaches any more is no host for anyone.
+	if err := control.store.JoinFleet("kaji-gone"); err != nil {
+		t.Fatal(err)
+	}
+	control.conn.fleet.Exchange()
 	all := map[string]*placedHost{"control": control, "a": a, "b": b}
 	started := map[string]string{} // session by serverId
 	for name, h := range all {
@@ -260,4 +265,31 @@ func must[T any](v T, err error) T {
 		panic(err)
 	}
 	return v
+}
+
+// Only the control computer signs in to a cloud node. The others keep it on their lists whoever began the last exchange, and open it through the control computer.
+func TestEveryComputerOpensACloudNode(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	control, a, _ := newControlledHosts(t, ctx)
+	node := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	if _, err := control.store.SaveConnectedHost(protocol.ConnectedHost{ID: "cloud-1", Name: "Cloud", URL: node.WSURL()}); err != nil {
+		t.Fatal(err)
+	}
+	control.conn.links.Sync()
+	waitFor(t, 20*time.Second, "the control computer to reach the node", func() bool {
+		return control.conn.links.Overlay([]protocol.ConnectedHost{{ID: "cloud-1"}})[0].Status == "online"
+	})
+	phone := a.phone(t, ctx, protocol.PresetOperator)
+	for name, exchange := range map[string]func(){"control": control.conn.fleet.Exchange, "worker": a.conn.fleet.Exchange} {
+		exchange()
+		hosts, err := phone.ListHubHosts(ctx)
+		if i := slices.IndexFunc(hosts, func(h protocol.ConnectedHost) bool { return h.ServerID == node.ServerID() }); err != nil || i < 0 || hosts[i].Name != "Cloud" || hosts[i].Status != "online" {
+			t.Errorf("after an exchange by the %s, a worker lists %+v, %v", name, hosts, err)
+		}
+		var projects []protocol.Project
+		if err := phone.RouteCall(ctx, node.ServerID(), protocol.MsgProjectListReq, nil, &projects); err != nil {
+			t.Errorf("after an exchange by the %s: %v", name, err)
+		}
+	}
 }
