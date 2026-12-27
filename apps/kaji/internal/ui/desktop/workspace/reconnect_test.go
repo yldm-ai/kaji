@@ -57,7 +57,7 @@ func TestConversationReadsItsPicturesOnceTheHostIsBack(t *testing.T) {
 	s.state.TimelineSignal("far").Set([]protocol.TimelineRow{
 		row(1, protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: "Look", Attachments: []protocol.SessionAttachment{{Type: "image", Name: "sent.png", MimeType: "image/png", Path: "/other/.kaji/sent.png"}}}),
 		row(2, protocol.TimelineItem{Type: protocol.TimelineVisual, VisualID: "chart", Title: "Chart"}),
-		row(3, protocol.TimelineItem{Type: protocol.TimelineToolCall, ToolName: "shot", ToolCallID: "c", ToolStatus: protocol.ToolCallCompleted, Detail: &protocol.ToolCallDetail{Pictures: []protocol.ToolPicture{{ID: "p1"}}}}),
+		row(3, protocol.TimelineItem{Type: protocol.TimelineToolCall, ToolName: "shot", CallID: "c", ToolStatus: protocol.ToolCallCompleted, Detail: &protocol.ToolCallDetail{Pictures: []protocol.ToolPicture{{ID: "p1"}}}}),
 		row(4, protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: "![Plan](docs/plan.png)"}),
 	})
 	s.state.TimelineView("far").Loaded.Set(true)
@@ -99,7 +99,6 @@ func TestConversationReadsItsPicturesOnceTheHostIsBack(t *testing.T) {
 
 // TestDiffReadsItsPicturesOnceTheHostIsBack unfolds a changed picture while the host is away.
 func TestDiffReadsItsPicturesOnceTheHostIsBack(t *testing.T) {
-	shown := false
 	var show func()
 	s, host := startLive(t, func(cx *core.Scope, app *state.AppState) core.Node {
 		on := core.NewSignal(cx, false)

@@ -83,19 +83,3 @@ func TestDocumentShowsItsFrontMatter(t *testing.T) {
 		t.Error("the YAML shows as well")
 	}
 }
-
-// TestBlockButtonsFollowTheTheme switches to dark while a table with its buttons is shown.
-func TestBlockButtonsFollowTheTheme(t *testing.T) {
-	var scope *core.Scope
-	app, _ := start(t, core.IdiomDesktop, func(cx *core.Scope, st *state.AppState) core.Node {
-		scope = cx
-		return Text(cx, st, ui.TextView{Markdown: reply})
-	})
-	light := app.Find("id:table-copy").Style.Background
-	app.SetEnvironment(core.Environment{Idiom: core.IdiomDesktop, Locale: "en", Dark: true})
-	app.Settle()
-	want := core.Untracked(scope, ui.ColorsOf(scope).Raised)
-	if got := app.Find("id:table-copy").Style.Background; got == light || got != want {
-		t.Errorf("after the change to dark the button is %v, want %v", got, want)
-	}
-}

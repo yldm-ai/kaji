@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/base64"
 	"path/filepath"
-	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"

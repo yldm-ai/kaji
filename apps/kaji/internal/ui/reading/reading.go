@@ -214,7 +214,8 @@ func button(cx *core.Scope, id string, icon func() *core.SVG, label func(*core.S
 	if ui.Touch(cx) {
 		b.Size, b.IconSize = touchSize, 16
 	} else {
-		b.Style = core.Style{BorderWidth: 1, CornerRadius: ui.RadiusSmall, Background: core.ThemeColor("raised"), BorderColor: core.ColorBorder}
+		c := colors.Now()
+		b.Style = core.Style{BorderWidth: 1, CornerRadius: ui.RadiusSmall, Background: c.Raised, BorderColor: c.Border}
 	}
 	return b
 }

@@ -310,18 +310,24 @@ func TestMcpFormOutlivesARefresh(t *testing.T) {
 	}
 }
 
+// startMcp is the section of the MCP servers of a project that has none.
+func startMcp(t *testing.T) *fakehost.App {
+	t.Helper()
+	r, _ := startScoped(t, protocol.MsgMcpServerListReq, func(string) any { return protocol.McpServerListResponse{} }, func(cx *core.Scope, s *state.AppState, project func() string) core.Node {
+		return mcpview.Section(cx, s, mcpview.Options{TestID: "mcp", Title: func() string { return "Servers" }, Scope: protocol.SecretScopeProject, ScopeID: project})
+	})
+	return r
+}
+
 // TestPastedMcpServersKeepWhatWasRefused saves three servers at once, of which the host takes one.
 func TestPastedMcpServersKeepWhatWasRefused(t *testing.T) {
 	const pasted = `{"mcpServers": {"docs": {"url": "https://docs.example/mcp"}, "files": {"command": "files-mcp"}, "wiki": {"url": "https://wiki.example/mcp"}}}`
-	r := fakehost.Start(t, func(h *fakehost.Host) {
-		h.Answer(protocol.MsgMcpServerSetReq, func(req json.RawMessage) (any, string) {
-			if strings.Contains(string(req), `"files"`) {
-				return protocol.McpServerSetResponse{}, ""
-			}
-			return nil, "the disk is full"
-		})
-	}, func(cx *core.Scope, s *state.AppState) core.Node {
-		return mcpview.Section(cx, s, mcpview.Options{TestID: "mcp", Title: func() string { return "Servers" }, Scope: protocol.SecretScopeDaemon})
+	r := startMcp(t)
+	r.Host.Answer(protocol.MsgMcpServerSetReq, func(req json.RawMessage) (any, string) {
+		if strings.Contains(string(req), `"files"`) {
+			return protocol.McpServerSetResponse{}, ""
+		}
+		return nil, "the disk is full"
 	})
 	r.WaitFor("id:mcp-add", 5*time.Second)
 	r.Press("id:mcp-add")
@@ -343,13 +349,10 @@ func TestPastedMcpServersKeepWhatWasRefused(t *testing.T) {
 // TestSavedMcpServerClosesOnlyItsOwnForm cancels the form of a server on its way to the host and writes the next one.
 func TestSavedMcpServerClosesOnlyItsOwnForm(t *testing.T) {
 	saved := make(chan struct{})
-	r := fakehost.Start(t, func(h *fakehost.Host) {
-		h.Answer(protocol.MsgMcpServerSetReq, func(json.RawMessage) (any, string) {
-			<-saved
-			return protocol.McpServerSetResponse{}, ""
-		})
-	}, func(cx *core.Scope, s *state.AppState) core.Node {
-		return mcpview.Section(cx, s, mcpview.Options{TestID: "mcp", Title: func() string { return "Servers" }, Scope: protocol.SecretScopeDaemon})
+	r := startMcp(t)
+	r.Host.Answer(protocol.MsgMcpServerSetReq, func(json.RawMessage) (any, string) {
+		<-saved
+		return protocol.McpServerSetResponse{}, ""
 	})
 	write := func(name string) {
 		r.WaitFor("id:mcp-add", 5*time.Second)
