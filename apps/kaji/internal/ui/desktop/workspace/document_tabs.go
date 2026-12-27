@@ -15,11 +15,33 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// The two strips line up across the divider, even when the conversation only has a draft.
+func tabStripHeight(app *state.AppState) core.Points {
+	if app.Workbench() {
+		return 42
+	}
+	return 36
+}
+
+func tabStripStyle(app *state.AppState) core.Style {
+	return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinWidth: core.Pt(0), Height: core.Pt(tabStripHeight(app)), FlexShrink: core.NoShrink, Padding: core.Symmetric(0, 5), Borders: core.Edges{Bottom: 1}, Gap: 3}
+}
+
 // The strip belongs to the main panel. A split and the file explorer have their own controls.
 func documentTabs(cx *core.Scope, app *state.AppState, c *workspace.SessionConversation) core.Node {
 	colors := ui.ColorsOf(cx)
+	// Fit one complete tab before scrolling the rest. Keep the new-tab button reachable even when the strip overflows.
+	tabWidth := core.NewSignal(cx, core.Points(210))
+	scroll := core.Scroll{Horizontal: true, Style: core.Style{MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}}
+	var gap core.Node = core.View{Style: core.Style{FlexGrow: 1}}
+	if app.Workbench() {
+		scroll.Style.FlexGrow = 1
+		scroll.Style.FlexBasis = core.Pt(0)
+		scroll.OnLayout = func(b core.Bounds) { tabWidth.Set(min(210, max(64, b.Size.Width-3))) }
+		gap = core.Group{}
+	}
 	tabs := []core.Node{
-		sessionTabs(cx, app),
+		sessionTabs(cx, app, tabWidth.Get),
 		// An active session already owns a tab. Keep the draft reachable when no session is selected.
 		core.Show{When: func() bool { return app.SelectedSession() == nil }, Then: func(cx *core.Scope) core.Node {
 			return documentTab(cx, app, state.PaneChat)
@@ -29,16 +51,15 @@ func documentTabs(cx *core.Scope, app *state.AppState, c *workspace.SessionConve
 	if !app.Workbench() {
 		tabs = append(tabs, toolTabs(cx, app, app.OpenToolPanes.Get))
 	}
+	scroll.Children = []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: tabs}}
 	return core.View{
 		TestID:    "workspace-documents",
-		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinWidth: core.Pt(0), Height: core.Pt(36), FlexShrink: core.NoShrink, Padding: core.Symmetric(0, 5), Borders: core.Edges{Bottom: 1}, Gap: 3},
+		Style:     tabStripStyle(app),
 		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
 		Children: []core.Node{
-			core.Scroll{Horizontal: true, Style: core.Style{MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []core.Node{
-				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: tabs},
-			}},
+			scroll,
 			newDocumentMenu(cx, app),
-			core.View{Style: core.Style{FlexGrow: 1}},
+			gap,
 			canvasButton(cx, app),
 			core.Show{When: func() bool { return app.ActivePane.Get() == state.PaneChat && app.SelectedSession() != nil }, Then: func(cx *core.Scope) core.Node {
 				rewind := func() {
@@ -64,7 +85,7 @@ func besideTabs(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{When: func() bool { return app.Workbench() && state.ToolPane(app.SplitPane.Get()) }, Then: func(cx *core.Scope) core.Node {
 		return core.View{
 			TestID:    "workbench-tools",
-			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinWidth: core.Pt(0), Height: core.Pt(36), FlexShrink: core.NoShrink, Padding: core.Symmetric(0, 5), Borders: core.Edges{Bottom: 1}, Gap: 3},
+			Style:     tabStripStyle(app),
 			StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
 			Children: []core.Node{
 				core.Scroll{Horizontal: true, Style: core.Style{MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), FlexGrow: 1}, Children: []core.Node{
@@ -129,11 +150,17 @@ func tabFrame(cx *core.Scope, app *state.AppState, active func() bool, children 
 			})
 		}
 	})
+	if app.Workbench() {
+		return core.View{Ref: ref, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(30), Padding: core.Edges{Right: 3}, CornerRadius: 7, FlexShrink: core.NoShrink},
+			StyleFunc: func() core.Style {
+				if selected.Get() {
+					return core.Style{Background: colors.Now().Selection}
+				}
+				return core.Style{}
+			}, Children: children}
+	}
 	return core.View{Ref: ref, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(35), Padding: core.Edges{Right: 3, Top: 2}, Borders: core.Edges{Bottom: 2}, FlexShrink: core.NoShrink},
 		StyleFunc: func() core.Style {
-			if selected.Get() && app.Workbench() {
-				return core.Style{Background: colors.Surface(), BorderColors: core.EdgeColors{Bottom: colors.Accent()}}
-			}
 			if selected.Get() {
 				return core.Style{Background: colors.Now().Selection, CornerRadius: 14, BorderColors: core.EdgeColors{Bottom: colors.Accent()}}
 			}
@@ -180,7 +207,7 @@ func newDocumentMenu(cx *core.Scope, app *state.AppState) core.Node {
 		LabelFunc: func() string { return locales.PaneNewTab(cx) }, Face: headerMenuFace(cx, "ws-new-tab-icon", lucide.Plus, nil, open.Get), Children: items}
 }
 
-func sessionTabs(cx *core.Scope, app *state.AppState) core.Node {
+func sessionTabs(cx *core.Scope, app *state.AppState, tabWidth func() core.Points) core.Node {
 	colors := ui.ColorsOf(cx)
 	workspaceSessions := core.NewMemoFunc(cx, func() []protocol.SessionSnapshot {
 		wsID := app.SelectedWorkspaceID.Get()
@@ -228,16 +255,16 @@ func sessionTabs(cx *core.Scope, app *state.AppState) core.Node {
 				OnPress:   func(core.PressEvent) { app.SelectSession(item().ID); app.OpenPane(state.PaneChat) },
 				Style: core.Style{
 					Direction:  core.Row,
-					MaxWidth:   core.Pt(210),
 					AlignItems: core.AlignCenter,
 					Gap:        6,
 					Padding:    core.Symmetric(4, 10),
 				},
 				StyleFunc: func() core.Style {
+					color := colors.Muted()
 					if active() {
-						return core.Style{Color: colors.Text()}
+						color = colors.Text()
 					}
-					return core.Style{Color: colors.Muted()}
+					return core.Style{Color: color, MaxWidth: core.Pt(tabWidth())}
 				},
 				Children: []core.Node{
 					core.View{

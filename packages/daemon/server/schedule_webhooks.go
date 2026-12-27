@@ -85,9 +85,10 @@ func (d *Daemon) handleScheduleWebhook(w http.ResponseWriter, r *http.Request) {
 		webhookReply(w, http.StatusTooManyRequests, "error", "rate limit reached; retry later")
 		return
 	}
+	payload = schedule.WebhookBody(r.Header, payload)
 	ev := schedule.ExtractWebhookEvent(ep.Preset, r.Header, payload, now)
 	if waiting, ok := d.webhookTests.LoadAndDelete(ev.DeliveryID); ok {
-		result, err := d.dispatchWebhook(ep, ev, true)
+		result, err := d.dispatchWebhook(ep, ev, payload, true)
 		if err != nil {
 			webhookReply(w, http.StatusInternalServerError, "error", "could not look up the target")
 			return
@@ -121,7 +122,7 @@ func (d *Daemon) handleScheduleWebhook(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	result, err := d.dispatchWebhook(ep, ev, false)
+	result, err := d.dispatchWebhook(ep, ev, payload, false)
 	if err != nil {
 		if ev.DeliveryID != "" {
 			// The sender's retry must not be taken for a duplicate of a delivery that was never accepted.
@@ -253,13 +254,13 @@ func (d *Daemon) webhookFilters(ep store.WebhookEndpoint) ([]string, error) {
 }
 
 // dispatchWebhook hands a verified event to the schedule or workflow the endpoint targets and returns its outcome; preview only tells the outcome.
-func (d *Daemon) dispatchWebhook(ep store.WebhookEndpoint, ev protocol.ScheduleRunTrigger, preview bool) (string, error) {
+func (d *Daemon) dispatchWebhook(ep store.WebhookEndpoint, ev protocol.ScheduleRunTrigger, body []byte, preview bool) (string, error) {
 	switch ep.TargetKind {
 	case protocol.WebhookTargetSchedule:
 		if preview {
 			return d.schedules.PreviewWebhook(ep.TargetID, ev)
 		}
-		return d.schedules.TriggerWebhook(ep.TargetID, ev)
+		return d.schedules.TriggerWebhook(ep.TargetID, ev, body)
 	case protocol.WebhookTargetWorkflow:
 		wf, ok, err := d.store.GetWorkflow(ep.TargetID)
 		if err != nil {

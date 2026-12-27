@@ -15,7 +15,7 @@ import (
 
 // fetchSwarmBranch brings the commits of a finished swarm worker from its host into the repository of the session that started it, over the host link and without a push. It uses the package a workspace mirror downloads and takes only its commits.
 func (d *Daemon) fetchSwarmBranch(ctx context.Context, child store.RemoteChild, branch string) (string, error) {
-	cli, _, err := d.conn.links.Client(child.ServerID)
+	cli, _, err := d.conn.links.Dial(ctx, child.ServerID)
 	if err != nil {
 		return "", err
 	}

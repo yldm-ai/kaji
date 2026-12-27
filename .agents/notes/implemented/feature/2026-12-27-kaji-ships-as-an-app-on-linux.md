@@ -1,4 +1,4 @@
-# Agent Note: Kaji and Kaji Studio are apps for Linux
+# Agent Note: Kaji is an app for Linux
 
 Status: implemented
 
@@ -8,7 +8,7 @@ A release had the desktop app for macOS only. NSGo builds the app for Linux as w
 
 ## Decision
 
-- Kaji and Kaji Studio are released for `macos_arm64`, `linux_x64` and `linux_arm64` together, or not at all. NSGo writes one signed `nsgo-update.yaml` for the targets of one build. A list of macOS alone would replace it, and the Linux apps would find no update any more. `carry-desktop.sh` and `backend-release.yml` refuse anything between.
+- Kaji is released for `macos_arm64`, `linux_x64` and `linux_arm64` together, or not at all. NSGo writes one signed `nsgo-update.yaml` for the targets of one build. A list of macOS alone would replace it, and the Linux apps would find no update any more. `carry-desktop.sh` and `backend-release.yml` refuse anything between. Kaji Studio stays an app for macOS only.
 - The Linux packages may come from another computer, which needs no key: `nsgo sign updates` adds what its unsigned list names to the one of the Mac and signs it. The key stays on the Mac, and so does the certificate of Apple.
 - Each Linux target has a `.deb` and an AppImage. An installed copy takes the kind it came as from the list. NSGo can write a package for Arch as well (`linux.packages`), but each package is about 200 MB that every release downloads and uploads again, and the AppImage runs on Arch too.
 - A release that builds no app carries the Linux files as it carries those of macOS. `carry-desktop.sh` then compares every package the signed list names with its SHA-256, and stops the release when one is missing or another file. It does the same for a release that did build the app.
@@ -23,7 +23,7 @@ A release had the desktop app for macOS only. NSGo builds the app for Linux as w
 ## Consequences
 
 - A release that builds the app needs more time and space, and each release after it holds the Linux files too.
-- AppImageUpdate finds Kaji through the latest release. It is turned off for Kaji Studio, whose releases are never the latest of the repository. The updates in the app work for both.
+- AppImageUpdate finds Kaji through the latest release, as the app itself does.
 - Nothing removes an AppImage and its menu entry but the user.
 
 ## Verification

@@ -25,7 +25,7 @@ dev:
 
 build:
   output: dist
-  targets: [macos_arm64, linux_x64, linux_arm64, web]
+  targets: [macos_arm64, web]
 
 i18n:
   dir: ../locales
@@ -52,20 +52,6 @@ apple:
     NSPhotoLibraryAddUsageDescription: Save pictures from your sessions to your photos.
     NSAppTransportSecurity:
       NSAllowsLocalNetworking: true
-
-linux:
-  # Distributions without Debian packages take the AppImage.
-  packages: [deb, appimage]
-  # AppImageUpdate would look in the latest release of the repository, which is Kaji's. The app itself reads the feed above.
-  appimage_update: ""
-  summary: See your coding agents at work in a 3D office
-  license: LicenseRef-proprietary
-  categories: [Development]
-  desktop:
-    Keywords: agent;ai;claude;codex;office;3d;
-  # NSGo names GTK 4 and WebKitGTK 6 itself. Without these the app starts too, but has no repositories, sound and video, 3D pictures or file dialogs.
-  recommends:
-    deb: [git, gstreamer1.0-plugins-good, gstreamer1.0-libav, libegl1, libgles2, libgl1-mesa-dri, xdg-desktop-portal-gtk]
 
 licenses:
   allow:
