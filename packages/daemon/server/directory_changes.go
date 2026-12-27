@@ -674,6 +674,12 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 		sh.writeByte(1)
 		sh.hashValue(reflect.ValueOf(a.Finish).Elem(), false)
 	}
+	if a.TurnStallMinutes == nil {
+		sh.writeByte(0)
+	} else {
+		sh.writeByte(1)
+		sh.writeUint64(uint64(*a.TurnStallMinutes))
+	}
 	return sh.sum()
 }
 

@@ -896,6 +896,9 @@ func cloneSessionSnapshot(a protocol.SessionSnapshot) protocol.SessionSnapshot {
 		a.Labels = maps.Clone(a.Labels)
 	}
 	a.FilesBeforeRewind = slices.Clone(a.FilesBeforeRewind)
+	if a.TurnStallMinutes != nil {
+		a.TurnStallMinutes = new(*a.TurnStallMinutes)
+	}
 	if a.ProviderOptions != nil {
 		a.ProviderOptions = cloneAnyMap(a.ProviderOptions)
 	}

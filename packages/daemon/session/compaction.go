@@ -106,7 +106,7 @@ func (m *Manager) queueOverflowCompactionLocked(la *liveSession, in compactionIn
 			Attachments:      attachments,
 			CreatedAt:        time.Now().UTC(),
 			Source:           &protocol.SessionMessageSource{Kind: protocol.SessionMessageKindCompactRetry, SessionID: la.snap.ID},
-			TurnStallMinutes: la.promptStallMinutes,
+			TurnStallMinutes: la.snap.TurnStallMinutes,
 			Spoken:           la.promptSpoken,
 		}
 	}

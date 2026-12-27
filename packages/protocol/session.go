@@ -440,6 +440,8 @@ type SessionSnapshot struct {
 	WorkFolder string `json:"workFolder,omitempty"`
 	// Finish is set while the session is done or closed, and on one the daemon archived for that; nil from daemons that do not say.
 	Finish *SessionFinish `json:"finish,omitempty"`
+	// TurnStallMinutes is SendSessionMessageRequest.TurnStallMinutes of the prompt that started the running or the latest turn, for when the daemon goes on with it after a restart or a usage limit.
+	TurnStallMinutes *int `json:"turnStallMinutes,omitempty"`
 }
 
 // SessionWaitingOn names what wakes a session that ended its turn to wait.

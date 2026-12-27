@@ -1143,6 +1143,10 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		}
 		dst = append(dst, '}')
 	}
+	if a.TurnStallMinutes != nil {
+		dst = append(dst, `,"turnStallMinutes":`...)
+		dst = strconv.AppendInt(dst, int64(*a.TurnStallMinutes), 10)
+	}
 	return append(dst, '}'), true
 }
 
