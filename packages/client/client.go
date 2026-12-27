@@ -1068,6 +1068,13 @@ func (c *Client) Connect(ctx context.Context) error {
 		}
 		info.SessionProtocol = version
 		c.mu.Lock()
+		if c.lost {
+			// The connection ended before it counted as connected, so the read loop reported nothing and only this error tells the caller.
+			c.mu.Unlock()
+			cancel()
+			_ = transport.Close(websocket.StatusNormalClosure, "connect failed")
+			return <-errCh
+		}
 		c.info = info
 		c.connected = true
 		c.connectedAtomic.Store(true)
@@ -1142,8 +1149,10 @@ func (c *Client) Close() error {
 	}
 	c.endAllRemoteDesktopLocked("")
 	routes := c.takeRoutesLocked()
+	dictations := c.takeDictationsLocked()
 	c.mu.Unlock()
 	failRoutes(routes, errors.New("parent connection closed"))
+	failDictations(dictations, errors.New("the connection was closed"))
 
 	for _, tc := range terms {
 		tc.closeLocal()
@@ -1232,12 +1241,7 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, live *
 			if context.Cause(ctx) == errSilent {
 				err = errSilent
 			}
-			if !gotInfo {
-				select {
-				case errCh <- err:
-				default:
-				}
-			}
+			errCh <- err
 			c.mu.Lock()
 			wasConnected := c.connected
 			c.connected = false
@@ -1268,11 +1272,13 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, live *
 			}
 			c.endAllRemoteDesktopLocked(RemoteDesktopConnectionLost)
 			routes := c.takeRoutesLocked()
+			dictations := c.takeDictationsLocked()
 			c.mu.Unlock()
 			for _, tc := range terms {
 				tc.closeLocal()
 			}
 			failRoutes(routes, err)
+			failDictations(dictations, fmt.Errorf("the connection was lost: %w", err))
 			if wasConnected && c.handlers.OnDisconnect != nil {
 				c.handlers.OnDisconnect(err)
 			}

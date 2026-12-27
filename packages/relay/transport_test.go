@@ -87,6 +87,52 @@ func TestNoiseNKOverWebSocket(t *testing.T) {
 	}
 }
 
+// A message says its length first. One that goes past it is refused when it does.
+func TestSecureReadStopsAtTheAnnouncedLength(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	kp, err := GenerateKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := make(chan error, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			read <- err
+			return
+		}
+		defer conn.CloseNow()
+		st, err := HandshakeServer(ctx, conn, kp)
+		if err == nil {
+			_, _, err = st.Read(ctx)
+		}
+		read <- err
+	}))
+	defer srv.Close()
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	peer, err := HandshakeClient(ctx, conn, kp.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, flags := range []byte{recordFlagFirst, 0} {
+		sealed, _, err := peer.ch.sealRecordInPlace(nil, FrameBinary, flags, 10, []byte("ten bytes!"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := conn.Write(ctx, websocket.MessageBinary, sealed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := <-read; err == nil || !strings.Contains(err.Error(), "length mismatch") {
+		t.Fatalf("Read = %v, want a length mismatch", err)
+	}
+}
+
 // A large frame reports its pieces while it arrives, over either transport.
 func TestReadReportsAFrameWhileItArrives(t *testing.T) {
 	kp, err := GenerateKeyPair()

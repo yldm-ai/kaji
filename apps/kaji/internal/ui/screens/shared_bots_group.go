@@ -11,6 +11,7 @@ type BotGroupPage struct {
 	ReplyTo            *core.Signal[*protocol.BotGroupMessage]
 	EditName, EditDesc *core.Signal[string]
 	MemDraft           *core.Signal[string]
+	MemReady           func() bool
 	Members            *core.Memo[[]protocol.Bot]
 	Active             *core.Memo[[]protocol.SessionSnapshot]
 	NeedsYou           func() int

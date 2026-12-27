@@ -345,7 +345,7 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 			return phoneNote(cx, lucide.MessageCircleQuestionMark, colors.Faint, text)
 		}}
 	case protocol.TimelineVisual:
-		return t.visual(cx, first.Item)
+		return t.visual(cx, first)
 	case protocol.TimelineRestack:
 		return t.restack(cx, row)
 	case protocol.TimelinePlugin:
