@@ -270,6 +270,26 @@ func LeavesTerminal(t *testing.T) {
 	left("a session's tab")
 }
 
+// ReviewKeepsItsKeys types while nothing has the keyboard: beside the review, whose letters are keys, nothing goes to the message, and without it the text is the message again.
+func ReviewKeepsItsKeys(t *testing.T) {
+	app, d, _ := start(t, 1440, 900)
+	openDemo(t, app, d)
+	const composer = "id:session-composer-input"
+	app.Press("id:workbench-review")
+	app.WaitFor("id:workbench-tools >> id:tab-diff", 5*time.Second)
+	app.WaitFor("id:pane-diff", 5*time.Second)
+	app.Key("x")
+	app.Settle()
+	if v := app.Find(composer); v.Text != "" || v.Focused {
+		t.Fatalf("typing beside the review made the message %q, focused %v", v.Text, v.Focused)
+	}
+	app.Press("id:workbench-review")
+	app.WaitForGone("id:pane-diff", 5*time.Second)
+	app.Key("h")
+	app.Key("i")
+	app.WaitUntil(3*time.Second, func() bool { v := app.Find(composer); return v.Text == "hi" && v.Focused })
+}
+
 // NarrowWindow makes the window as narrow as it goes with a file open: it stays an editor's window, and wide again it is as before.
 func NarrowWindow(t *testing.T) {
 	app, d, st := start(t, 1440, 900)
