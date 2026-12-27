@@ -276,3 +276,74 @@ case "$*" in *--input-format*) await never;; esac
 		})
 	}
 }
+
+// An agent that refuses the turn ends it, also when a child of its launcher still holds the output open.
+func TestRefusedTurnEndsWhileAChildHoldsTheOutput(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		make func(string) Provider
+		body string
+	}{
+		{"acp", fakeACPProvider, `await initialize
+echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+await session/new
+echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"no such model"}}'
+`},
+		{"pi", fakePiProvider, fakePiHandshake + `echo '{"id":"kaji-3","type":"response","command":"prompt","success":false,"error":"no such model"}'
+`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := scriptedAgent(t, "sleep 20 &\n"+tc.body+"await never\n")
+			start := time.Now()
+			_, err := tc.make(bin).RunTurn(t.Context(), TurnRequest{SessionID: "a", Cwd: t.TempDir(), Prompt: "hi"}, newRecordingSink())
+			if err == nil || !strings.Contains(err.Error(), "no such model") {
+				t.Fatalf("err = %v", err)
+			}
+			if took := time.Since(start); took > 15*time.Second {
+				t.Fatalf("the refused turn ended only after %s", took)
+			}
+		})
+	}
+}
+
+// Stopping a turn that is one process also stops the agent behind a launcher, which else goes on and keeps the output open.
+func TestStoppedOneShotTurnStopsTheAgentBehindItsLauncher(t *testing.T) {
+	t.Setenv("KAJI_CODEX_TRANSPORT", "exec")
+	for name, p := range map[string]func(string) Provider{
+		"claude": func(bin string) Provider { return NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin}) },
+		"codex":  func(bin string) Provider { return NewCodexProvider(protocol.ProviderUserConf{BinaryPath: bin}) },
+		"plain": func(bin string) Provider {
+			return NewACPProvider(ACPProviderSpec{ID: "fake", Label: "Fake", Command: "fake"}, protocol.ProviderUserConf{BinaryPath: bin})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			started, went := filepath.Join(dir, "started"), filepath.Join(dir, "went-on")
+			bin := scriptedAgent(t, `(echo > "$STARTED"; sleep 6; echo > "$WENT"; sleep 14) &
+wait
+`)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			go func() {
+				for ctx.Err() == nil {
+					if _, err := os.Stat(started); err == nil {
+						cancel()
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+			}()
+			start := time.Now()
+			_, err := p(bin).RunTurn(ctx, TurnRequest{SessionID: "a", Cwd: dir, Prompt: "hi", Env: map[string]string{"STARTED": started, "WENT": went}}, newRecordingSink())
+			if err == nil {
+				t.Fatal("the stopped turn succeeded")
+			}
+			if took := time.Since(start); took > 15*time.Second {
+				t.Errorf("the stopped turn went on for %s", took)
+			}
+			time.Sleep(time.Until(start.Add(8 * time.Second)))
+			if _, err := os.Stat(went); err == nil {
+				t.Error("the agent went on after the turn was stopped")
+			}
+		})
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/officefloor"
 )
 
 func checkFiniteStance(t *testing.T, label string, st stance) {
@@ -166,7 +167,7 @@ func TestControlRoomNewSkeletalAnimations(t *testing.T) {
 
 func TestControlRoomCommandBeamsAndStrips(t *testing.T) {
 	// Verify Floor remains comparable with CommandBeams set.
-	beams := NewCommandBeams(CommandBeam{ID: 1, FromRoom: "@ceo", ToRoom: "engineering", ToSeat: 0, Kind: "dispatch", Duration: 2.0})
+	beams := officefloor.NewCommandBeams(CommandBeam{ID: 1, FromRoom: "@ceo", ToRoom: "engineering", ToSeat: 0, Kind: "dispatch", Duration: 2.0})
 	f1 := Floor{Office: true, Room: "lobby", ControlRoom: true, CommandBeams: beams}
 	f2 := f1
 	if f1 != f2 {
