@@ -221,6 +221,9 @@
 - Undo after deleting a file takes back exactly that deletion, also when another one came after it, and brings back what you had typed and not saved.
 - The header switches Changes and Git to the repository of a further folder of the workspace, and back.
 - All folders of the file tree and all projects of the sidebar can be collapsed at once, and the menu of a file also copies its absolute path.
+- Discarding all changes, or going on with a mirrored workspace, no longer deletes files that only a discarded change of `.gitignore` ignored.
+- Two saves of the same file at the same moment no longer overwrite one another: the second one is told that the file changed.
+- Repositories that use SHA-256 show their first commit and the changes before it.
 
 ### Terminal
 
@@ -232,6 +235,8 @@
 - A terminal that prints faster than the connection can carry no longer cuts off the computer: it catches up with its current screen, while chat and Git go on.
 - Terminals can keep faint text readable: Settings > Appearance > Terminal has a minimum contrast, which is off at first and also comes along when you import the look of Ghostty.
 - Lines and pictures that programs draw in a terminal show in one piece, without a grid of seams.
+- A command that ends at once, such as a quick command of a terminal profile, no longer runs twice and shows its output.
+- On Linux, the list of ports names the program and its workspace also for programs with a space in their name, such as the server of Next.js.
 
 ### Browser
 
