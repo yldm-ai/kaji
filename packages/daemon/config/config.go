@@ -559,6 +559,9 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if _, err := cfg.ArchiveFinishedDelay(); err != nil {
 		return err
 	}
+	if _, err := cfg.ApprovesLowRisk(); err != nil {
+		return err
+	}
 	if err := cfg.ControlCenter.Validate(); err != nil {
 		return err
 	}

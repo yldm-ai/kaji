@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/office"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -42,7 +44,7 @@ const (
 // NewPhoneStudio reads the active host's company for the lifetime of cx.
 func NewPhoneStudio(cx *core.Scope, app *state.AppState) *orderui.PhoneStudio {
 	s := &orderui.PhoneStudio{}
-	screens.StudioGame(cx, app, s.Views(cx, app), nil)
+	office.StudioGame(cx, app, s.Views(cx, app), nil)
 	return s
 }
 

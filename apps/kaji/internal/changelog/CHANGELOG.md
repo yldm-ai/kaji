@@ -6,13 +6,14 @@
 - This version cannot open the data of earlier versions: start with a new Kaji folder and pair your devices again.
 - Update the desktop app, the command line, remote computers and the phone together, since they cannot connect to earlier versions.
 - Kaji no longer comes for Windows: new releases have the desktop app for macOS and the command line for macOS and Linux.
-- On phones, Kaji is an app of its own for following sessions, approving, starting work and notifications: terminals, scripts, browser profiles and editing files are now only on the computer, where a narrow window keeps the desktop layout.
+- On iPhone and iPad, Kaji is an app of its own for following sessions, approving, starting work and notifications: terminals, scripts, browser profiles and editing files are now only on the computer, where a narrow window keeps the desktop layout, as the page in any browser does, on a phone too.
 - You can call the agent of a session: the phone button above the conversation opens a voice call in which your words reach the agent as you say them and its replies are spoken, with keys for the speaker, the microphone and hanging up; the speech goes through the EveryAPI account of the computer that runs the session.
 - Claude Code and Codex can use several accounts side by side: add one under the agent in Settings > Providers, and it signs in and keeps its settings and conversations on its own.
 - A bot can answer in Telegram and Discord: give it the token of a bot made there, in the bot’s settings or with `kaji bots connector add`, and only the people you allow get an answer.
 
 ### Agents and models
 
+- Claude Code now receives your answers to its question forms; it used to be told that you had not answered.
 - Codex sessions from more than about two weeks ago can be imported again: Codex packs their files, and Kaji now reads those too.
 - Rules you adopt are now kept by the computer and reach every session it starts, also those of boards, schedules, workflows and the `kaji` command, and Settings > Profiles & Skills lets you write, change and delete them; `kaji rule` does the same on the command line.
 - Adding a skill also takes the address of its page on skills.sh, or the install command copied from there, and shows that skill only.
@@ -70,6 +71,7 @@
 ### Chat
 
 - A change of agent, model or mode that the computer refuses now says so and puts the message box back on what the session really runs, and `/handoff` and `/mode` with a wrong name list the names there are.
+- A session shows its ID under its title on the phone, where a tap copies it, and the session menus on the phone and the desktop show and copy it too.
 - Several messages sent into a running turn of an agent that takes none, such as Claude Code, now run in the order you sent them.
 - An OPENAI_API_KEY alone no longer makes OpenAI read replies aloud or speak in voice mode, so set the text to speech address in the voice settings if you want that; on a device without speech recognition of its own, dictation now uses whisper.cpp or the voice service set up on the host, or tells you where to choose one.
 - A press on a Mermaid diagram opens it large everywhere, and one that cannot be drawn shows its source from the left, as code does.
@@ -136,8 +138,11 @@
 - The quick replies of the message box are your own list, in Settings > Prompts, and the same on the computer and the phone, where the pencil after the last one opens the list.
 - Going back to a message keeps the files as they were before: Undo files in the message that follows, or `kaji session rewind <id> --undo` later, brings back what you or another session had changed since.
 - Undo keeps working in the message box after Kaji itself changed its text.
+- Find in a conversation goes back through all of it until something matches, instead of only through what is loaded.
 
 ### Workspaces and projects
+
+- Kaji Desktop opens the ADE console directly, and the Studio button launches Kaji Studio, where the same console is available inside the 3D world.
 
 - After a merge the worktree stays while something goes on in it or is planned there, such as subagents in the background, a message for later, a schedule or a second open pull request, and a workspace that you take back stays too.
 - Labels, projects, automations and waiting messages no longer disappear for a while when they change at the moment the app reads its lists again.
@@ -203,6 +208,7 @@
 - Files and folders move within the file tree: drag one onto a folder, or use Cut and Paste in its menu; open files stay open with what you typed, and Undo brings them back.
 - Undo after deleting a file takes back exactly that deletion, also when another one came after it, and brings back what you had typed and not saved.
 - The header switches Changes and Git to the repository of a further folder of the workspace, and back.
+- All folders of the file tree and all projects of the sidebar can be collapsed at once, and the menu of a file also copies its absolute path.
 
 ### Terminal
 
@@ -265,6 +271,9 @@
 - The Home Screen widget starts a new conversation too, and no longer only opens Kaji while nothing runs.
 - When your phone has closed Kaji in the background, it opens again on the conversation you left within the last hour.
 - On a phone, hold Send to send a message later; what waits stands at the end of the conversation with its time, to send now, edit or withdraw.
+- The phone moves a session to another computer, starts a loop or a side chat from a menu, marks commits that are not merged yet, and comes back to the conversation also when its changes or a file lay over it.
+- On the phone you can change a message you sent or send it again, draw on a picture before it goes out, and quote lines you select in a file.
+- Allow once and Deny on a notification also work after the phone ended the app or you restarted it, and Kaji says when an answer from a notification came too late.
 
 ### Remote desktop
 
@@ -333,7 +342,9 @@
 
 ### Control center
 
+- Sessions that were given their work read, fetch and run tests without waiting for you, unless `auto_approve` is off; everything else is sent to the control center's webhook at once with the exact request and the commands that allow or deny it.
 - Sessions that were given their work push their branch and open a pull request without asking; when one still asks only that, the control center answers and records it, and real decisions wait for you as before.
+- `kaji control receive install` keeps the events of a control center in a file, each one once and over restarts of either side, and the events now say what came out of a finished session, what fills a disk that runs low, what a cloud node has cost, and when access was given or taken back.
 - The control center and the event webhook also push when a pull request gets a conflict and when a `kaji rollout` is done or failed, report a low disk at once and a pull request within seconds of the end of the turn that changed it, keep events for a receiver that is away and over a restart of the daemon, and `kaji control test` sends a sample to check the receiver.
 - The control center and the event webhook also push when a pull request can be merged again after a conflict, falls behind its base branch, leaves draft or gets a review with its comments, and when a restart cut off the prompt of a session, and a low disk comes with the space that is left.
 - The control center pushes a pull request that was opened or merged to its webhook within seconds, also without a webhook at GitHub.
@@ -375,6 +386,7 @@
 - On a Mac, `kaji ui screenshot` needs no Screen Recording permission any more, also over SSH and after updates, and the other `kaji ui` commands ask once for Kaji itself instead of for the command.
 - `kaji rollout` brings a merge to your computers minutes sooner: it builds only for the platforms your computers have, or those in `rollout.platforms`, runs the tests at the same time, skips them when a merge changes nothing they reach, and logs how long each took.
 - `kaji demo` always starts with its sample work; it sometimes showed none.
+- `kaji demo` no longer reads or shows the usage of the accounts signed in on your computer.
 - On macOS and Linux, the `kaji` command in `~/.local/bin` becomes the daemon's version each time the daemon is updated or starts, `kaji --version` works, and when the versions still differ one line says which command makes them the same.
 - `kaji` without a command welcomes you with KAJI in big colorful letters, the state of the daemon, how busy each of your computers is, which agents are ready and the commands to start with, and never hangs; commands say in plain words when the daemon does not answer instead of waiting forever, and the settings of earlier versions are taken over by themselves.
 - `kaji run --on auto` says what the work waits for, and goes on when an update replaces the daemon in the meantime instead of ending without a word.
@@ -397,6 +409,8 @@
 
 - What's new begins with a few highlights and folds everything else under headings with their number of entries.
 - The 3D campus and office need far less memory: the pictures on the figures and the furniture are as large as the camera can show, not larger.
+- The 3D campus no longer keeps the furniture and the staff of the office in memory while you are outside.
+- The shadows of the 3D office take 100 MB less graphics memory and look the same.
 - The desktop web app can open the plaza without running out of memory during startup.
 - Kaji frees disk space by itself, every few hours and when the disk runs low: old versions of its daemon, worktrees of workspaces archived a week ago without unsaved work, build caches over 20 GB and leftover temporary files; `kaji gc --dry-run` shows what would go.
 - Old versions of the daemon and build caches over their limit now go within half an hour also on a busy computer, and a cleaning that an update interrupts is done again instead of being put off for hours.
