@@ -35,7 +35,8 @@ exec ssh -i "$dir/keys/$repo" -o IdentitiesOnly=yes "$@"
 const gitHubHostKey = "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
 
 // openRepo gives a node a deploy key for a GitHub repository. The private key is made on the node and never leaves it.
-func (m *Manager) openRepo(ctx context.Context, n *node, target sshtunnel.Target, repo string) error {
+func (m *Manager) openRepo(ctx context.Context, n *node, target sshtunnel.Target, address string) error {
+	repo, spelled := gitHubRepo(address), SpelledRepo(address)
 	ctx, cancel := context.WithTimeout(ctx, keysTimeout)
 	defer cancel()
 	id := m.record(n).Node.ID
@@ -70,10 +71,14 @@ cat "$dir/keys/`+file+`.pub"`))
 	if err := m.o.DeployKeys.RemoveKey(ctx, repo, tokenName(id)); err != nil {
 		return err
 	}
+	if err := m.issued(m.record(n), protocol.NodeCredential{Kind: protocol.NodeCredentialGitHub, Scope: repo}); err != nil {
+		return err
+	}
 	if err := m.o.DeployKeys.AddKey(ctx, repo, tokenName(id), public); err != nil {
 		return err
 	}
-	_, err = m.o.Run(ctx, target, `git config --global core.sshCommand "$HOME/.config/kaji-node/git-ssh" && git config --global --replace-all url."git@github.com:`+repo+`".insteadOf "https://github.com/`+repo+`"`+"\n")
+	m.credential(true, m.record(n).Node, protocol.NodeCredential{Kind: protocol.NodeCredentialGitHub, Scope: repo})
+	_, err = m.o.Run(ctx, target, `git config --global core.sshCommand "$HOME/.config/kaji-node/git-ssh" && git config --global --replace-all url."git@github.com:`+repo+`".insteadOf "https://github.com/`+repo+`" && { [ `+spelled+` = `+repo+` ] || git config --global --add url."git@github.com:`+repo+`".insteadOf "https://github.com/`+spelled+`"; }`+"\n")
 	return err
 }
 
@@ -96,7 +101,7 @@ func (m *Manager) openRepos(ctx context.Context, n *node, target sshtunnel.Targe
 			continue
 		}
 		m.detail(n, "Getting access to "+repo)
-		if err := m.openRepo(ctx, n, target, repo); err != nil {
+		if err := m.openRepo(ctx, n, target, address); err != nil {
 			notes = append(notes, noAccess(repo, err))
 		}
 	}
@@ -205,7 +210,10 @@ func (m *Manager) removeDeployKeys(n *node) error {
 		if e := m.o.DeployKeys.RemoveKey(ctx, repo, tokenName(rec.Node.ID)); e != nil {
 			failed = append(failed, repo)
 			err = errors.Join(err, fmt.Errorf("the deploy key %s of %s could not be removed: %w", tokenName(rec.Node.ID), repo, e))
+			continue
 		}
+		m.revoked(rec.Node.ID, protocol.NodeCredentialGitHub, repo)
+		m.credential(false, rec.Node, protocol.NodeCredential{Kind: protocol.NodeCredentialGitHub, Scope: repo})
 	}
 	return errors.Join(err, m.save(n, func(rec *store.CloudNodeRecord) error {
 		rec.DeployRepos = strings.Join(failed, " ")
@@ -261,7 +269,7 @@ func (m *Manager) Prepare(ctx context.Context, host, repo string, say func(strin
 	if open {
 		say("Getting access to " + name)
 		// The repository may be public, so a clone can still work.
-		if err := m.openRepo(ctx, n, target, name); err != nil {
+		if err := m.openRepo(ctx, n, target, repo); err != nil {
 			m.o.Logger.Warn("cloud node without access to a repository", "node", rec.Node.ID, "repo", name, "error", err)
 			return m.change(n, func(rec *store.CloudNodeRecord) {
 				rec.Node.Missing = strings.TrimSpace(rec.Node.Missing + " " + noAccess(name, err))

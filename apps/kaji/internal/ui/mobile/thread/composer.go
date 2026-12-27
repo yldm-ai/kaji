@@ -5,6 +5,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -15,7 +16,9 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
@@ -59,12 +62,12 @@ type phoneComposer struct {
 	// whole waits for the word the keyboard composes before the draft goes.
 	whole phone.WholeDraft
 	// Each is a sheet: what to add, how to send, and what else to do with the draft.
-	adding, choosing, more *core.Signal[bool]
+	adding, choosing, more, later *core.Signal[bool]
 }
 
 func newPhoneComposer(cx *core.Scope, t *phoneThread) *phoneComposer {
 	sheet := func() *core.Signal[bool] { return core.NewSignal(cx, false) }
-	return &phoneComposer{t: t, editor: &core.Ref{}, text: core.NewSignal(cx, composerLine), tools: core.NewSignal(cx, core.Points(0)), width: core.NewSignal(cx, cx.Env().Window().Width), focused: sheet(), steer: sheet(), adding: sheet(), choosing: sheet(), more: sheet()}
+	return &phoneComposer{t: t, editor: &core.Ref{}, text: core.NewSignal(cx, composerLine), tools: core.NewSignal(cx, core.Points(0)), width: core.NewSignal(cx, cx.Env().Window().Width), focused: sheet(), steer: sheet(), adding: sheet(), choosing: sheet(), more: sheet(), later: sheet()}
 }
 
 func (c *phoneComposer) blur() {
@@ -183,7 +186,9 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 	plus := func(cx *core.Scope) core.Node {
 		return phone.IconButton{TestID: "composer-add", Icon: lucide.Plus, Size: 24, Tint: colors.Text, Label: func() string { return locales.ComposerAttach(cx) }, OnPress: func() { c.adding.Set(true) }}
 	}
-	return core.View{TestID: "session-composer", OnLayout: func(b core.Bounds) { c.width.Set(b.Size.Width) }, OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
+	height := navigation.Of(app.Shell).ComposerHeight
+	cx.Cleanup(func() { height.Set(0) })
+	return core.View{TestID: "session-composer", OnLayout: func(b core.Bounds) { c.width.Set(b.Size.Width); height.Set(b.Size.Height) }, OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
 		Style: core.Style{FlexShrink: core.NoShrink, AlignItems: core.AlignCenter}, StyleFunc: func() core.Style {
 			st := core.Style{Padding: core.Edges{Top: 6, Right: 8, Bottom: 8, Left: 8}, PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}, Background: colors.Background()}
 			if cx.Env().KeyboardHeight() > 0 {
@@ -239,6 +244,14 @@ func (c *phoneComposer) quickReplies(cx *core.Scope) core.Node {
 	app, colors := c.t.App, c.t.colors
 	return core.Scroll{Behavior: phone.Typing, TestID: "composer-quick-replies", Horizontal: true, HideIndicator: true, Style: core.Style{Height: core.Pt(44), FlexShrink: core.NoShrink}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Left: 8, Right: 8}}, Children: []core.Node{
+			core.Each(app.SuggestedReplies.List, func(reply string) string { return reply }, func(cx *core.Scope, item func() string, _ func() int) core.Node {
+				return base.Button{TestID: "suggested-reply", LabelFunc: item, OnPress: func(core.PressEvent) {
+					app.UpdateComposerDraft(item())
+					c.editor.Focus()
+				}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(36), Padding: core.Symmetric(0, 11)}.Merge(phone.Rounded(phone.RadiusBox)), StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Surface2(), Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(-2)}
+				}, Children: []core.Node{theme.Icon(lucide.Sparkles, 15, colors.Muted), phone.Label(item, phone.TypeBody.Merge(core.Style{MaxWidth: core.Pt(280)}), colors.Text, 1)}}
+			}),
 			core.Each(func() []string { return app.QuickReplies(locales.For(cx)) }, func(phrase string) string { return phrase }, func(cx *core.Scope, item func() string, _ func() int) core.Node {
 				return base.Button{TestID: "composer-quick-reply-" + item(), LabelFunc: item, OnPress: func(core.PressEvent) {
 					app.UpdateComposerDraft(item())
@@ -247,6 +260,13 @@ func (c *phoneComposer) quickReplies(cx *core.Scope) core.Node {
 					return core.Style{Background: colors.Surface2(), Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(-2)}
 				}, Children: []core.Node{theme.Icon(lucide.MessageCircle, 15, colors.Muted), phone.Label(item, phone.TypeBody.Merge(core.Style{MaxWidth: core.Pt(220)}), colors.Text, 1)}}
 			}),
+			core.Show{When: app.CanEditQuickReplies, Then: func(cx *core.Scope) core.Node {
+				return base.Button{TestID: "composer-quick-replies-edit", LabelFunc: func() string { return locales.QuickRepliesEdit(cx) }, OnPress: func(core.PressEvent) {
+					app.OpenSetting("prompts.quick-replies")
+				}, Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Width: core.Pt(44), Height: core.Pt(44)}, StyleFunc: func() core.Style {
+					return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(-2)}
+				}, Children: []core.Node{theme.Icon(lucide.Pencil, 17, colors.Muted)}}
+			}},
 		}},
 	}}
 }
@@ -595,6 +615,9 @@ func attachmentWords(att protocol.SessionAttachment) (name, detail string) {
 	switch {
 	case protocol.IsForgeAttachment(att):
 		return "#" + strconv.Itoa(att.Number), att.Name
+	case att.Type == protocol.AttachmentResponseQuote, att.Type == protocol.AttachmentSideChatResult:
+		// Its name is what it quotes.
+		return state.ContextAttachmentLabel(att), ""
 	case protocol.IsContextAttachment(att):
 		return state.ContextAttachmentLabel(att), reviewui.OneLine(att.Data)
 	}
@@ -667,14 +690,14 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 				for _, o := range m.ThinkingOptions {
 					efforts = append(efforts, phone.ActionRow{TestID: "composer-effort-" + o.ID, Text: func() string { return o.Label }, Checked: func() bool { return app.ComposerThinking.Get() == o.ID }, OnPress: leave(c.adding, func() { app.SelectComposerThinking(o.ID) })})
 				}
-				kids = append(kids, phone.CardTitle(cx, words(locales.ComposerThinking)), phone.Actions(cx, efforts...))
+				kids = append(kids, phone.SheetTitle(cx, words(locales.ComposerThinking)), phone.Actions(cx, efforts...))
 			}
 			if p := app.ComposerProviderEntry(); p != nil && len(p.Modes) > 0 {
 				var modes []core.Node
 				for _, m := range p.Modes {
 					modes = append(modes, phone.ActionRow{TestID: "composer-mode-" + m.ID, Text: func() string { return m.Label }, Checked: func() bool { return app.ComposerMode.Get() == m.ID }, OnPress: leave(c.adding, func() { app.SelectComposerMode(m.ID) })})
 				}
-				kids = append(kids, phone.CardTitle(cx, words(locales.PhThreadPermissions)), phone.Actions(cx, modes...))
+				kids = append(kids, phone.SheetTitle(cx, words(locales.PhThreadPermissions)), phone.Actions(cx, modes...))
 			}
 			return core.Group(kids)
 		})}},
@@ -682,9 +705,27 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 			phone.ActionRow{TestID: "composer-send-steer", Icon: lucide.Navigation, Text: words(locales.PhThreadSteer), Checked: c.steers, Disabled: func() bool { return len(app.PendingAttachments.Get()) > 0 }, OnPress: leave(c.choosing, func() { c.steer.Set(true) })},
 			phone.ActionRow{TestID: "composer-send-queue", Icon: lucide.Clock, Text: words(locales.PhThreadQueue), Checked: func() bool { return !c.steers() }, OnPress: leave(c.choosing, func() { c.steer.Set(false) })},
 		)}},
+		phone.Sheet{TestID: "composer-later-sheet", Open: c.later.Get, OnClose: func() { c.later.Set(false) }, Title: words(locales.ComposerSendLater), Children: []core.Node{core.Show{When: c.later.Get, Then: func(cx *core.Scope) core.Node {
+			now := time.Now()
+			var times []core.Node
+			for _, preset := range state.SnoozePresets(now) {
+				times = append(times, phone.ActionRow{TestID: "composer-later-" + preset.ID, Text: func() string { return shellkit.SnoozePresetName(cx, preset.ID) }, Value: func() string { return shellkit.WakeLabel(cx, preset.Until, now) }, OnPress: leave(c.later, func() {
+					// It waits at the end of the conversation.
+					c.t.Conv.JumpToLatest()
+					app.SendLater(app.SelectedSessionID.GetUntracked(), preset.Until)
+				})})
+			}
+			return phone.Actions(cx, append(times, phone.ActionRow{TestID: "composer-later-custom", Text: words(locales.InboxSnoozeCustom), OnPress: leave(c.later, func() {
+				c.t.Conv.JumpToLatest()
+				app.Shell.SendLaterSession.Set(app.SelectedSessionID.GetUntracked())
+			})})...)
+		}}}},
 		phone.Sheet{TestID: "composer-more-sheet", Open: c.more.Get, OnClose: func() { c.more.Set(false) }, Title: words(locales.ComposerSendOptions), NoTitle: true, Children: []core.Node{
 			phone.Actions(cx,
 				phone.ActionRow{TestID: "composer-send-and-new", Icon: lucide.SquarePen, Text: words(locales.PhThreadSendNew), Disabled: empty, OnPress: leave(c.more, func() { app.SendPromptToNewSession(app.ComposerDraft.GetUntracked()) })},
+				core.Show{When: func() bool { return app.SelectedSessionID.Get() != "" }, Then: func(*core.Scope) core.Node {
+					return phone.ActionRow{TestID: "composer-send-later", Icon: lucide.CalendarClock, Text: words(locales.ComposerSendLater), Disabled: empty, OnPress: leave(c.more, func() { c.later.Set(true) })}
+				}},
 				phone.ActionRow{TestID: "composer-stash-prompt", Icon: lucide.Archive, Text: words(locales.PhThreadStash), Disabled: empty, OnPress: leave(c.more, func() { app.Chat.StashComposer() })},
 				core.Show{When: app.Improver.Available, Then: func(*core.Scope) core.Node {
 					return phone.ActionRow{TestID: "composer-improve-prompt", Icon: lucide.WandSparkles, Text: words(locales.ImprovePrompt), Disabled: func() bool { return !app.Improver.Offered() }, OnPress: leave(c.more, app.Improver.Improve)}
@@ -692,7 +733,7 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 				phone.ActionRow{TestID: "composer-send-more", Icon: lucide.Ellipsis, Text: words(locales.ComposerSendMore), OnPress: leave(c.more, app.Shell.OpenComposerCommands)},
 			),
 			core.Show{When: func() bool { return len(app.Chat.StashEntries()) > 0 }, Then: func(cx *core.Scope) core.Node {
-				return core.Group{phone.CardTitle(cx, words(locales.ComposerStashList)), core.Each(app.Chat.StashEntries, func(e state.PromptStashEntry) string { return e.ID }, func(cx *core.Scope, e func() state.PromptStashEntry, i func() int) core.Node {
+				return core.Group{phone.SheetTitle(cx, words(locales.ComposerStashList)), core.Each(app.Chat.StashEntries, func(e state.PromptStashEntry) string { return e.ID }, func(cx *core.Scope, e func() state.PromptStashEntry, i func() int) core.Node {
 					id, n := core.Untracked(cx, e).ID, strconv.Itoa(core.Untracked(cx, i))
 					return asideRow{TestID: "composer-stash-entry-" + n, Icon: theme.Icon(lucide.ArchiveRestore, 20, c.t.colors.Muted), Text: func() string {
 						return cmp.Or(state.PromptStashSnippet(e()), locales.ComposerStashAttachments(cx, len(e().Attachments)))
@@ -703,7 +744,7 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 				})}
 			}},
 			core.Show{When: func() bool { return len(app.Prompts.List.Get()) > 0 && app.SelectedWorkspaceID.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-				return core.Group{phone.CardTitle(cx, words(locales.SavedPromptsSection)), core.Each(app.Prompts.List.Get, func(p protocol.SavedPrompt) string { return p.Name }, func(cx *core.Scope, p func() protocol.SavedPrompt, _ func() int) core.Node {
+				return core.Group{phone.SheetTitle(cx, words(locales.SavedPromptsSection)), core.Each(app.Prompts.List.Get, func(p protocol.SavedPrompt) string { return p.Name }, func(cx *core.Scope, p func() protocol.SavedPrompt, _ func() int) core.Node {
 					name := core.Untracked(cx, p).Name
 					return phone.ActionRow{TestID: "composer-prompt-" + name, Icon: lucide.ScrollText, Text: func() string { return p().DisplayTitle() }, Value: func() string { return "/" + name }, OnPress: leave(c.more, func() { app.Prompts.Start(name, state.PromptRun, nil) })}
 				})}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/boards"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
@@ -122,6 +123,24 @@ func (d *Daemon) handleBoardsRPC(ctx context.Context, client *wsClient, sm proto
 		var req protocol.BoardProjectAddRequest
 		if err = json.Unmarshal(sm.Data, &req); err == nil {
 			out, err = d.boards.AddToProject(ctx, req.CardID)
+		}
+	case protocol.MsgBoardIssuesSetReq:
+		respType = protocol.MsgBoardIssuesSetResp
+		var req protocol.BoardIssuesSetRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = d.boards.SetIssues(ctx, req)
+		}
+	case protocol.MsgBoardIssuesSyncReq:
+		respType = protocol.MsgBoardIssuesSyncResp
+		var req protocol.BoardIssuesSyncRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = d.boards.SyncIssues(ctx, req.BoardID)
+		}
+	case protocol.MsgBoardIssueOpenReq:
+		respType = protocol.MsgBoardIssueOpenResp
+		var req protocol.BoardIssueOpenRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = d.boards.OpenIssue(ctx, req.CardID)
 		}
 	default:
 		return false
@@ -260,6 +279,46 @@ func (o boardOps) AddItem(ctx context.Context, b protocol.Board, p git.GitHubPro
 	return o.d.git.AddToGitHubProject(ctx, dir, b.Project.Host, p, "", c.Title, strings.TrimSpace(body))
 }
 
+func (o boardOps) ReadIssues(ctx context.Context, b protocol.Board, label string, since time.Time) (git.IssueFeed, error) {
+	dir, err := o.dir(b)
+	if err != nil {
+		return git.IssueFeed{}, err
+	}
+	return o.d.git.ReadIssueFeed(ctx, dir, label, since)
+}
+
+func (o boardOps) NewestIssues(ctx context.Context, b protocol.Board) ([]git.FeedIssue, error) {
+	dir, err := o.dir(b)
+	if err != nil {
+		return nil, err
+	}
+	return o.d.git.NewestIssues(ctx, dir)
+}
+
+func (o boardOps) ReadIssue(ctx context.Context, b protocol.Board, number int) (protocol.ForgeIssue, error) {
+	dir, err := o.dir(b)
+	if err != nil {
+		return protocol.ForgeIssue{}, err
+	}
+	return o.d.git.ReadIssue(ctx, dir, number)
+}
+
+func (o boardOps) OpenIssue(ctx context.Context, b protocol.Board, title, body, label string) (protocol.ForgeIssue, error) {
+	dir, err := o.dir(b)
+	if err != nil {
+		return protocol.ForgeIssue{}, err
+	}
+	return o.d.git.OpenIssue(ctx, dir, title, body, label)
+}
+
+func (o boardOps) CloseIssue(ctx context.Context, b protocol.Board, number int) error {
+	dir, err := o.dir(b)
+	if err != nil {
+		return err
+	}
+	return o.d.git.CloseIssue(ctx, dir, number)
+}
+
 func (o boardOps) Session(sessionID string) (protocol.SessionSnapshot, bool) {
 	return o.d.sessions.Get(sessionID)
 }
@@ -301,7 +360,7 @@ func (o boardOps) MirrorWorkspaceStatus(workspaceID, cardID string, status proto
 func (o boardOps) DefaultProvider() string { return o.d.cfgMgr.Config().DefaultProvider }
 
 func (o boardOps) ProviderModes(providerID string) []protocol.SessionMode {
-	p, ok := o.d.providers.Get(providerID)
+	p, ok := o.d.providers().Get(providerID)
 	if !ok {
 		return nil
 	}

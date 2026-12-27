@@ -10,7 +10,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
@@ -69,8 +68,11 @@ func DesktopFullWorkflow(t *testing.T) {
 	app.WaitFor("id:pane-terminal", 3*time.Second)
 	app.WaitFor("id:btn-kill-terminal", 5*time.Second)
 	app.Settle()
-	if ship, segs := app.Find("id:ship-primary").WindowFrame(), app.Find("id:workspace-documents").WindowFrame(); ship.Origin.Y+ship.Size.Height > segs.Origin.Y+1 {
-		t.Fatalf("workspace header primary action %+v overlaps pane segments %+v when 4 tool tabs are open", ship, segs)
+	// A synced branch shows only the menu. Measure the toolbar group in either state.
+	ship := app.Find("id:ws-header >> id:ship-action").WindowFrame()
+	segs := app.Find("id:workspace-documents").WindowFrame()
+	if ship.Size.Height <= 0 || segs.Size.Height <= 0 || ship.Origin.Y+ship.Size.Height > segs.Origin.Y+1 {
+		t.Fatalf("expected workspace actions %+v above the document tabs %+v with four tools open", ship, segs)
 	}
 	app.Screenshot("07-desktop-terminal")
 
@@ -134,7 +136,7 @@ func PhaseADVisualAcceptance(t *testing.T) {
 	t.Cleanup(func() { d.Close() })
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{
+		return fixture.Root(cx, state.BootOptions{
 			DaemonURL:      d.WSURL(),
 			AutoStartLocal: false,
 			SkipFirstRun:   true,

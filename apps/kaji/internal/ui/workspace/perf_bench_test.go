@@ -112,7 +112,7 @@ func BenchmarkBrowserConsoleMerge200(b *testing.B) {
 			b.Fatal("expected merged lines")
 		}
 		if i%8 == 0 {
-			_ = ConsoleWords(merged)
+			_ = consoleWords(merged)
 		}
 	}
 }

@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	rich "github.com/nsgo-dev/nsgo-rich"
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/i18n"
@@ -16,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/reading"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -55,6 +55,9 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 	replyText := core.NewMemo(cx, translation.Text)
 	selection := core.NewSignalFunc(cx, core.TextSelection{}, nil)
 	reviewing := core.NewSignal(cx, false)
+	spokenKey := func() string { return state.SpokenKey(sessionID(), itemFn().Item.ID) }
+	beingRead := core.NewMemo(cx, func() bool { return app.ReadingAloud.Get() == spokenKey() }).Get
+	read := func() { app.ToggleReadAloud(core.Untracked(cx, spokenKey), replyText.GetUntracked()) }
 	actions := []replyAction{
 		{id: "copy", icon: lucide.Copy, label: locales.SessionCopyMessage, run: func() {
 			cx.SetClipboard(replyText.GetUntracked())
@@ -62,7 +65,8 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 		}},
 		{id: "translate", icon: lucide.Languages, label: translation.Label, shown: translation.Offered, run: func() { translation.Toggle(cx) }},
 		{id: "rule", icon: lucide.BookOpen, label: locales.TaskRuleReview, run: func() { reviewing.Set(true) }},
-		{id: "read", icon: lucide.Volume2, label: locales.ChatReadAloud, run: func() { app.SpeakText(replyText.GetUntracked()) }},
+		{id: "read", icon: lucide.Volume2, label: locales.ChatReadAloud, shown: func() bool { return !beingRead() }, run: read},
+		{id: "read-stop", icon: lucide.Square, label: locales.ChatReadAloudStop, shown: beingRead, run: read},
 		{id: "fork", icon: lucide.GitFork, label: locales.ChatForkFromHere, run: func() {
 			if id := core.Untracked(cx, sessionID); id != "" {
 				app.ForkSession(id, itemFn().Sequence)
@@ -89,21 +93,20 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 			core.View{
 				Style: core.Style{Position: core.Relative},
 				Children: []core.Node{
-					ui.TextView{
+					reading.Text(cx, app, ui.TextView{
 						TestID:          "assistant-message",
 						MarkdownFunc:    replyText.Get,
 						Options:         textview.Options{Streaming: row.Item.Streaming},
 						FadeIn:          140 * time.Millisecond,
 						Selectable:      true,
 						OnTextSelection: selection.Set,
-						Plugins:         rich.Plugins(),
-						StyleOf:         theme.CodeText(app),
 						OnLinkPress:     func(e textview.LinkPressEvent) { reviewdata.OpenReplyLink(app, e.URL) },
 						LinkMenu:        referenceLinkMenu(cx, app, func(url string) chatview.Link { return chatview.ClassifyLink(url, reviewdata.WorkspaceRoot(app)) }),
 						RenderImage:     func(cx *core.Scope, img textview.Image) core.Node { return reviewdata.ReplyImage(cx, app, img) },
+						OnImagePress:    func(img textview.Image) { reviewdata.OpenReplyImage(app, core.Untracked(cx, sessionID), img) },
 						Extensions:      []textview.Extension{reviewdata.RedactedExtension},
 						RenderCustom:    reviewdata.RedactedChip,
-					},
+					}),
 					quoteSelectionButton(cx, selection, func(text string) {
 						app.AttachResponseQuote(core.Untracked(cx, sessionID), itemFn().Item.ID, text)
 					}),

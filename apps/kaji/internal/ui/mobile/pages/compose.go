@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	orderui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/orders"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -13,7 +14,7 @@ import (
 
 // PhoneCompose is what the compose key opens over any page (ShellUIState.ComposeOpen), for the person, session or project ShellUIState.ComposeTo names. It keeps its text until the host has taken it.
 func PhoneCompose(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) core.Node {
-	sh, h := app.Shell, app.Home
+	sh, h := navigation.Of(app.Shell), app.Home
 	closed := func() *core.Signal[bool] { return core.NewSignal(cx, false) }
 	w := &orderui.WorkCompose{
 		App: app, Form: s.Orders.Form, Desk: s.Control,
@@ -36,7 +37,7 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) c
 			cx.Untrack(func() {
 				h.FocusDispatch.Set(false)
 				if !sh.ComposeOpen.Get() {
-					sh.OpenCompose(state.ComposeTarget{Provider: h.Config.Get().Provider})
+					sh.OpenCompose(navigation.ComposeTarget{Provider: h.Config.Get().Provider})
 				} else if w.To.Get().Provider == "" {
 					w.Choose(cx, orderui.WorkAgent(h.Config.Get().Provider))
 				}
@@ -67,7 +68,8 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) c
 			for _, part := range []*core.Signal[bool]{w.Finding, w.Projects, w.Branches, w.Checking, w.Options} {
 				part.Set(false)
 			}
-			sh.ComposeTo.Set(state.ComposeTarget{})
+			sh.ComposeTo.Set(navigation.ComposeTarget{})
+			sh.ComposeDictate.Set(false)
 		})
 	})
 	// The page may open before the host has said who there is. Who comes later joins the line, and is chosen if the page waits for them.

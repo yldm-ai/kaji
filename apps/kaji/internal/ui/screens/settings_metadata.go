@@ -7,7 +7,6 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	prefsui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/preferences"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -128,6 +127,20 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			}),
+			core.Show{When: app.SuggestedReplies.Available, Then: func(cx *core.Scope) core.Node {
+				return settingItem(cx, app, "metadata.suggest-replies", motion.FormRow{
+					TitleFunc:  func() string { return locales.MetadataSuggestReplies(cx) },
+					DetailFunc: func() string { return locales.MetadataSuggestRepliesHint(cx) },
+					Control: motion.Switch{
+						TestID:    "settings-metadata-suggest-replies",
+						LabelFunc: func() string { return locales.MetadataSuggestReplies(cx) },
+						Checked:   func() bool { return app.DaemonConfig.Get().MetadataGeneration.SuggestReplies },
+						OnChange: func(on bool) {
+							save(func(c *protocol.MetadataGenerationConfig) { c.SuggestReplies = on }, nil)
+						},
+					},
+				})
+			}},
 			settingItem(cx, app, "metadata.titles-follow", motion.FormRow{
 				TitleFunc:  func() string { return locales.MetadataTitlesFollow(cx) },
 				DetailFunc: func() string { return locales.MetadataTitlesFollowHint(cx) },
@@ -144,7 +157,7 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 				Style: core.Style{Gap: 8, Padding: core.Symmetric(10, 12)},
 				Children: []core.Node{
 					theme.Textf(func() string { return locales.MetadataInstructions(cx) }, 13, ui.Medium, ui.ColorsOf(cx).Text),
-					prefsui.SettingsPlain(cx, theme.Textf(func() string { return locales.MetadataInstructionsHint(cx) }, 12, ui.Regular, ui.ColorsOf(cx).Muted)),
+					SettingsPlain(cx, theme.Textf(func() string { return locales.MetadataInstructionsHint(cx) }, 12, ui.Regular, ui.ColorsOf(cx).Muted)),
 					motion.Input{
 						TestID:          "settings-metadata-instructions",
 						Value:           instructions.Get,
@@ -196,4 +209,12 @@ func readyModelOptions(app *state.AppState) []ui.Option[string] {
 		}
 	}
 	return out
+}
+
+// SettingsPlain is a text that explains the control beside it, which only a wide page has room to say.
+func SettingsPlain(cx *core.Scope, text core.Node) core.Node {
+	if motion.Look.Use(cx) != nil {
+		return core.Group{}
+	}
+	return text
 }

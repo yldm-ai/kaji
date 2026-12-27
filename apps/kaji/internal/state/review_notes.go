@@ -85,7 +85,7 @@ func newReviewNotesState(cx *core.Scope, s *AppState) *ReviewNotesState {
 		newContent string
 	}
 	var (
-		prevSelPtr   uintptr
+		prevSelPtr   sliceID
 		prevSelLen   int
 		prevFiles    []anchoredFileStamp
 		prevFileIdx  map[string]int
@@ -305,7 +305,12 @@ func (r *ReviewNotesState) Selected() []protocol.ReviewNote {
 	notes := r.byWorkspace.Get()[r.app.SelectedWorkspaceID.Get()]
 	repository := r.app.ActiveRepository()
 	if repository == "" {
-		return notes
+		ws := r.app.SelectedWorkspace()
+		if ws == nil || len(ws.ExtraDirs) == 0 {
+			return notes
+		}
+		// Those on files of a further folder are about its repository.
+		return slices.DeleteFunc(slices.Clone(notes), func(n protocol.ReviewNote) bool { return r.app.ExtraDirOf(n.File) != "" })
 	}
 	var out []protocol.ReviewNote
 	for _, n := range notes {
@@ -454,7 +459,7 @@ func (r *ReviewNotesState) Delete(id string) {
 
 // ClearAll deletes every note Selected returns.
 func (r *ReviewNotesState) ClearAll() {
-	if r.app.ActiveRepository() != "" {
+	if ws := r.app.SelectedWorkspace(); r.app.ActiveRepository() != "" || ws != nil && len(ws.ExtraDirs) > 0 {
 		var ids []string
 		for _, n := range r.Selected() {
 			ids = append(ids, n.ID)

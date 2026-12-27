@@ -3,6 +3,7 @@ package state
 import (
 	"reflect"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -15,7 +16,7 @@ const (
 	LiveWidgetKind = "sessions"
 	// liveWidgetRefresh is how old the time a widget shows may grow while the app runs.
 	liveWidgetRefresh = 5 * time.Minute
-	// liveWidgetRows is how many sessions a medium widget lists.
+	// liveWidgetRows is how many sessions a medium widget lists at the standard text sizes.
 	liveWidgetRows = 3
 )
 
@@ -69,7 +70,7 @@ func (l *LiveState) publishWidget(v liveView) {
 }
 
 func makeLiveWidgetKey(v liveView, list []liveSession) liveWidgetKey {
-	key := liveWidgetKey{lang: v.lang, count: len(list)}
+	key := liveWidgetKey{lang: v.lang, count: len(list), shown: v.widgetRows}
 	for i := 0; i < len(list) && i < liveWidgetRows; i++ {
 		a := list[i]
 		since := a.timer(v.now)
@@ -85,10 +86,21 @@ func makeLiveWidgetKey(v liveView, list []liveSession) liveWidgetKey {
 	return key
 }
 
+// widgetRowsAt is how many sessions a medium widget lists at the system's text size, whatever the app's own is. The system draws a widget's text in that size and cuts what does not fit at both ends.
+func widgetRowsAt(scale float32) int {
+	switch {
+	case scale > 1.5:
+		return 1
+	case scale > 1.15:
+		return 2
+	}
+	return liveWidgetRows
+}
+
 // widgetEntry is the widget at one time; a stale one keeps the titles and says when they were true, without colors or running clocks.
 func (l *LiveState) widgetEntry(v liveView, list []liveSession, asOf string, stale bool) widget.Entry {
 	small, medium := l.widgetSmall(v, list, asOf, stale), l.widgetMedium(v, list, asOf, stale)
-	e := widget.Entry{View: small, Families: map[widget.Family]widget.View{widget.Small: small, widget.Medium: medium}}
+	e := widget.Entry{View: small, Families: map[widget.Family]widget.View{widget.Small: small, widget.Medium: medium}, URL: composeLink}
 	if len(list) > 0 {
 		e.URL = BuildSessionDeepLink(list[0].ServerID, list[0].ID)
 	}
@@ -121,7 +133,16 @@ func liveEmpty(words locales.Messages, asOf string) widget.View {
 	return widget.Column{Style: widget.Style{Gap: 4, AlignItems: widget.AlignStart, FillWidth: true, FillHeight: true}, Children: []widget.View{
 		widget.Text{Content: words.LiveNone(), Style: widget.Style{TextStyle: widget.Headline, MaxLines: 3}},
 		widget.Spacer{},
+		liveCompose(words),
 		liveCaption(asOf, widget.Secondary),
+	}}
+}
+
+// liveCompose opens the page of a new conversation. A small widget has one link alone, its entry's.
+func liveCompose(words locales.Messages) widget.View {
+	return widget.Row{Style: widget.Style{Gap: 4, Link: composeLink}, Children: []widget.View{
+		widget.Symbol{Name: "plus", Style: widget.Style{TextStyle: widget.Caption, FontWeight: core.FontWeightSemibold}},
+		widget.Text{Content: words.PhoneNewConversation(), Style: widget.Style{TextStyle: widget.Caption, FontWeight: core.FontWeightSemibold, MaxLines: 1}},
 	}}
 }
 
@@ -131,8 +152,9 @@ func (l *LiveState) widgetSmall(v liveView, list []liveSession, asOf string, sta
 	}
 	a := list[0]
 	views := []widget.View{
-		widget.Row{Style: widget.Style{Gap: 6}, Children: []widget.View{liveDot(a.Kind, stale), liveCaption(liveStateWord(v.words, a.Kind), widget.Secondary)}},
-		widget.Text{Content: a.Title, Style: widget.Style{TextStyle: widget.Headline, MaxLines: 3}},
+		widget.Row{Style: widget.Style{Gap: 6}, Children: []widget.View{liveDot(a.Kind, stale), widget.Text{Content: a.Title, Style: widget.Style{TextStyle: widget.Headline, MaxLines: 3}}}},
+		// The state has the whole width: beside the dot "Waiting for approval" was cut.
+		widget.Text{Content: liveStateWord(v.words, a.Kind), Style: widget.Style{TextStyle: widget.Caption, Color: widget.Secondary, MaxLines: 2}},
 		widget.Spacer{},
 	}
 	if n := len(list) - 1; n > 0 {
@@ -150,7 +172,8 @@ func (l *LiveState) widgetMedium(v liveView, list []liveSession, asOf string, st
 		return liveEmpty(v.words, asOf)
 	}
 	var rows []widget.View
-	for _, a := range list[:min(len(list), liveWidgetRows)] {
+	shown := min(len(list), v.widgetRows)
+	for _, a := range list[:shown] {
 		row := []widget.View{
 			liveDot(a.Kind, stale),
 			widget.Column{Style: widget.Style{Gap: 1, AlignItems: widget.AlignStart, FillWidth: true}, Children: []widget.View{
@@ -163,9 +186,11 @@ func (l *LiveState) widgetMedium(v liveView, list []liveSession, asOf string, st
 		}
 		rows = append(rows, widget.Row{Style: widget.Style{Gap: 8, FillWidth: true, Link: BuildSessionDeepLink(a.ServerID, a.ID)}, Children: row})
 	}
-	foot := []widget.View{liveCaptionFill(asOf, widget.AlignEnd)}
-	if n := len(list) - liveWidgetRows; n > 0 {
-		foot = append([]widget.View{liveCaption(v.words.LiveMore(strconv.Itoa(n)), widget.Secondary)}, foot...)
+	// A row offers its texts equal shares of its width, so the count and the time share one, and the link beside them is not cut.
+	last := asOf
+	if n := len(list) - shown; n > 0 {
+		last = strings.Trim(v.words.LiveMore(strconv.Itoa(n))+" · "+asOf, " ·")
 	}
-	return widget.Column{Style: widget.Style{Gap: 7, AlignItems: widget.AlignStart, FillWidth: true, FillHeight: true}, Children: append(rows, widget.Spacer{}, widget.Row{Style: widget.Style{FillWidth: true}, Children: foot})}
+	foot := []widget.View{liveCompose(v.words), liveCaptionFill(last, widget.AlignEnd)}
+	return widget.Column{Style: widget.Style{Gap: 7, AlignItems: widget.AlignStart, FillWidth: true, FillHeight: true}, Children: append(rows, widget.Spacer{}, widget.Row{Style: widget.Style{Gap: 8, FillWidth: true}, Children: foot})}
 }

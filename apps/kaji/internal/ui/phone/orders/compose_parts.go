@@ -13,8 +13,8 @@ import (
 	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
@@ -104,11 +104,11 @@ func workMic(cx *core.Scope, w *WorkCompose) core.Node {
 		s, err := cx.StartSpeech(core.SpeechOptions{Interim: true, OnResult: func(text string, _ bool) { w.Write(to, before+text) }, OnEnd: func(_ string, err error) {
 			listening.Set(false)
 			if err != nil {
-				w.App.NotifyError(err.Error())
+				w.App.NotifySpeechError(err)
 			}
 		}})
 		if err != nil {
-			w.App.NotifyError(err.Error())
+			w.App.NotifySpeechError(err)
 			return
 		}
 		session = s
@@ -123,6 +123,18 @@ func workMic(cx *core.Scope, w *WorkCompose) core.Node {
 				session.Stop()
 			}
 		})
+	})
+	// A page opened to be dictated to listens as soon as it knows who the text goes to.
+	cx.Effect(func() {
+		if navigation.Of(w.App.Shell).ComposeDictate.Get() && w.To.Get().Key != "" {
+			cx.Untrack(func() {
+				navigation.Of(w.App.Shell).ComposeDictate.Set(false)
+				if !listening.Get() {
+					// Under the page: what this effect starts would stop as it runs again.
+					cx.Run(press)
+				}
+			})
+		}
 	})
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		icon, tint, label := lucide.Mic, colors.Text, func() string { return locales.ComposerVoice(cx) }
@@ -250,35 +262,27 @@ func (w *WorkCompose) Sheets(cx *core.Scope) core.Node {
 		}),
 		phoneBranchPicker(cx, w.App, w.Branches, shut(w.Branches)),
 		phone.Sheet{TestID: "compose-check-sheet", Open: w.Checking.Get, OnClose: shut(w.Checking), Title: func() string { return locales.StudioCheck(cx) }, Children: []core.Node{
-			phone.Pad(0, phone.Field{TestID: "studio-check", Mono: true, Value: w.Form.Check.get, OnChange: w.Form.Check.set, OnSubmit: shut(w.Checking), Placeholder: func() string { return locales.StudioCheckHint(cx) }}),
+			phone.Pad(0, phone.Field{TestID: "studio-check", Mono: true, Value: w.Form.Check.Get, OnChange: w.Form.Check.Set, OnSubmit: shut(w.Checking), Placeholder: func() string { return locales.StudioCheckHint(cx) }}),
 			core.Each(w.checks, func(c string) string { return c }, func(cx *core.Scope, c func() string, i func() int) core.Node {
-				return phone.ActionRow{TestID: "compose-check-" + strconv.Itoa(i()), Icon: lucide.Terminal, Text: c, Checked: func() bool { return w.Form.Check.get() == c() }, OnPress: func() {
-					w.Form.Check.set(c())
+				return phone.ActionRow{TestID: "compose-check-" + strconv.Itoa(i()), Icon: lucide.Terminal, Text: c, Checked: func() bool { return w.Form.Check.Get() == c() }, OnPress: func() {
+					w.Form.Check.Set(c())
 					shut(w.Checking)()
 				}}
 			}),
 		}},
 		phone.Sheet{TestID: "compose-options-sheet", Open: w.Options.Get, OnClose: shut(w.Options), Title: func() string { return locales.PhWorkOptions(cx) }, Children: []core.Node{
-			core.Show{When: func() bool { return w.To.Get().Order() }, Then: func(cx *core.Scope) core.Node { return w.Form.options(cx, w) }, Else: w.sessionOptions},
+			core.Show{When: func() bool { return w.To.Get().Order() }, Then: func(cx *core.Scope) core.Node { return options(cx, w) }, Else: w.sessionOptions},
 		}},
 	}
 }
 
-// sessionOptions are what a session's task may set besides its project and branch: the computer, the model and its mode, how many work on it side by side, and the project's own tools.
+// sessionOptions are what a session's task may set besides its project and branch: the computer, the model and its mode and how many work on it side by side.
 func (w *WorkCompose) sessionOptions(cx *core.Scope) core.Node {
 	app, h, colors := w.App, w.App.Home, phone.ColorsOf(cx)
 	line := func(icon phone.Icon, label func(*core.Scope) string, value core.Node) core.Node {
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Edges{Left: phone.Inset, Right: 8}}, Children: []core.Node{
 			theme.IconOf(icon, 21, colors.Muted), phone.Label(func() string { return label(cx) }, phone.TypeLabel.Merge(core.Style{FlexGrow: 1, FlexShrink: core.NoShrink}), colors.Text, 1), value,
 		}}
-	}
-	tools := []core.Node{}
-	for _, pane := range []state.PaneKind{state.PaneTerminal, state.PaneDiff, state.PaneScripts} {
-		icon, label := shellkit.PaneMeta(cx, pane)
-		tools = append(tools, phone.ActionRow{TestID: "home-tool-" + string(pane), Icon: icon, Text: label, Push: true, Disabled: func() bool { return h.Project() == nil || !phone.Online(app) }, OnPress: func() {
-			w.Close()
-			h.OpenProjectPane(pane)
-		}})
 	}
 	return core.View{Style: core.Style{Padding: core.Edges{Bottom: 8}}, Children: []core.Node{
 		phone.Actions(cx,
@@ -288,11 +292,9 @@ func (w *WorkCompose) sessionOptions(cx *core.Scope) core.Node {
 			line(lucide.Copy, locales.PhWorkCopies, companydata.HomeCountPicker(cx, app, phone.PickerFace(cx, nil, func() string { return strconv.Itoa(h.Count.Get()) }, core.Style{}))),
 			phone.ActionRow{TestID: "home-dispatch-host", Icon: lucide.Monitor, Text: func() string { return locales.HomeHost(cx) }, Value: func() string { return phone.HostName(app) }, Push: true, OnPress: func() {
 				w.Close()
-				app.Shell.HostsOpen.Set(true)
+				navigation.Of(app.Shell).HostsOpen.Set(true)
 			}},
 		),
-		phone.SectionHeader(cx, func() string { return locales.HomeProjectTools(cx) }, nil),
-		phone.Actions(cx, tools...),
 		phoneDispatchRecords(cx, h),
 	}}
 }

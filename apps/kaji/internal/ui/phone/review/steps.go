@@ -12,6 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -186,6 +187,7 @@ func StepRow(cx *core.Scope, app *state.AppState, step func() chatview.Step, who
 			core.Each(func() []protocol.TodoItem { return step().Row().Item.Todos }, func(it protocol.TodoItem) string { return it.ID + it.Content }, func(cx *core.Scope, it func() protocol.TodoItem, _ func() int) core.Node { return todoLine(cx, it) }),
 		}})
 	}
+	kids = append(kids, reviewdata.ToolPictures(cx, app, func() protocol.TimelineRow { return step().Row() }, core.Style{Padding: core.Edges{Left: StepEdge, Right: phone.Inset, Bottom: 12}}))
 	output := func() string { return strings.TrimRight(detail().Output, "\n") }
 	lineCount := func() int { return strings.Count(output(), "\n") + 1 }
 	kids = append(kids, core.Show{When: func() bool { return step().Failed() && output() != "" }, Then: func(cx *core.Scope) core.Node {
@@ -261,7 +263,7 @@ func openStep(app *state.AppState, s chatview.Step) {
 	for i, r := range s.Rows {
 		seqs[i] = strconv.FormatInt(r.Sequence, 10)
 	}
-	app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "output:"+r.SessionID+":"+strings.Join(seqs, ","))
+	navigation.Of(app.Shell).OpenPhoneDetail(navigation.PhoneThreadDetail, "output:"+r.SessionID+":"+strings.Join(seqs, ","))
 }
 
 // TailLines returns at most the last n newline-separated lines of s without allocating.

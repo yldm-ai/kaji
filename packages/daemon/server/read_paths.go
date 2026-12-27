@@ -56,7 +56,7 @@ var readPathScopes = scopesByRequest(map[readPathScope][]string{
 		protocol.MsgDirSuggestReq, protocol.MsgFetchProviderSessionsReq,
 	},
 	readCwdOrNone: {
-		protocol.MsgFileContentSearchReq, protocol.MsgScriptListReq, protocol.MsgScriptOutputReq, protocol.MsgPortsListReq, protocol.MsgSkillListReq, protocol.MsgProviderCommandsReq, protocol.MsgListCommandsReq,
+		protocol.MsgFileContentSearchReq, protocol.MsgScriptListReq, protocol.MsgScriptOutputReq, protocol.MsgPortsListReq, protocol.MsgSkillListReq, protocol.MsgProviderCommandsReq, protocol.MsgSubagentDefinitionsReq, protocol.MsgListCommandsReq,
 	},
 	readCwdFile:      {protocol.MsgFileListReq, protocol.MsgFileReadReq, protocol.MsgFileVersionReq, protocol.MsgFileSubscribeReq},
 	readDir:          {protocol.MsgDirSyncManifestReq},
@@ -79,7 +79,7 @@ var readPathScopes = scopesByRequest(map[readPathScope][]string{
 		protocol.MsgBotImportScanReq, protocol.MsgBotListReq, protocol.MsgBotGetReq, protocol.MsgBotTemplatesReq, protocol.MsgBotMemoryGetReq, protocol.MsgBotItemListReq, protocol.MsgBotLookAroundReq, protocol.MsgBotSuggestionListReq,
 		protocol.MsgBotGroupListReq, protocol.MsgBotGroupMessagesReq, protocol.MsgBotGroupMemoryGetReq, protocol.MsgBotConnectorListReq, protocol.MsgStudioOperationsReq, protocol.MsgStudioReportsReq, protocol.MsgStudioStaffReq,
 		// Host, providers and connections
-		protocol.MsgDaemonStatusReq, protocol.MsgDaemonConfigGetReq, protocol.MsgDiagnosticsReq, protocol.MsgDaemonLogsReq, protocol.MsgDaemonBusyReq, protocol.MsgClusterStatusReq, protocol.MsgHostLoadReq, protocol.MsgPlacementStatusReq, protocol.MsgCloudStatusReq, protocol.MsgCloudActivityReq, protocol.MsgControlWatchReq, protocol.MsgControlStatusReq, protocol.MsgControlSessionsReq, protocol.MsgControlHostReq, protocol.MsgControlDigestReq, protocol.MsgControlPagesReq, protocol.MsgTaskListReq, protocol.MsgTaskGetReq, protocol.MsgTaskSyncReq, protocol.MsgMachineStatusReq, protocol.MsgResourcesSnapshotReq, protocol.MsgRemoteDesktopStatusReq, protocol.MsgKeepAwakeGetReq,
+		protocol.MsgDaemonStatusReq, protocol.MsgDaemonConfigGetReq, protocol.MsgDiagnosticsReq, protocol.MsgDaemonLogsReq, protocol.MsgDaemonBusyReq, protocol.MsgClusterStatusReq, protocol.MsgHostLoadReq, protocol.MsgPlacementStatusReq, protocol.MsgCloudStatusReq, protocol.MsgCloudActivityReq, protocol.MsgNodeCredentialsListReq, protocol.MsgControlWatchReq, protocol.MsgControlStatusReq, protocol.MsgControlSessionsReq, protocol.MsgControlHostReq, protocol.MsgControlDigestReq, protocol.MsgControlPagesReq, protocol.MsgTaskListReq, protocol.MsgTaskGetReq, protocol.MsgTaskSyncReq, protocol.MsgMachineStatusReq, protocol.MsgResourcesSnapshotReq, protocol.MsgRemoteDesktopStatusReq, protocol.MsgKeepAwakeGetReq, protocol.MsgStorageUsageReq,
 		protocol.MsgProfileListReq, protocol.MsgAgentSkillsStatusReq, protocol.MsgRepositorySkillListReq, protocol.MsgSessionPreferencesGetReq, protocol.MsgProvidersListReq, protocol.MsgProviderCheckUpdatesReq, protocol.MsgProviderRefreshReq, protocol.MsgProviderDiagnosticReq, protocol.MsgProviderUpdateCheckReq, protocol.MsgACPCatalogListReq, protocol.MsgUsageSnapshotReq, protocol.MsgUsageHistoryReq,
 		protocol.MsgTunnelStatusReq, protocol.MsgTunnelProvidersReq, protocol.MsgTunnelExposuresReq, protocol.MsgHubHostsReq, protocol.MsgPushRegisterReq, protocol.MsgPushUnregisterReq, protocol.MsgPushListReq, protocol.MsgPushTestReq, protocol.MsgSpeechStatusReq, protocol.MsgSpeechLocalModelsListReq,
 		protocol.MsgKilnStatusReq, protocol.MsgGoogleWorkStatusReq, protocol.MsgGoogleWorkRecentReq, protocol.MsgGoogleWorkMailReviewReq,
@@ -592,6 +592,9 @@ func (d *Daemon) fillReadRoots(sc *readRootsScratch, workspaces []protocol.Works
 	for i := range workspaces {
 		collectCached(workspaces[i].Cwd)
 		collectCached(workspaces[i].OriginalWorkDir)
+		for _, dir := range workspaces[i].ExtraDirs {
+			collectCached(dir)
+		}
 	}
 	d.rootRealMu.RUnlock()
 

@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,10 @@ const (
 	gcTick = time.Minute
 	// gcLowDiskRetry spaces the collections of a disk that stays low, since what one left behind the next one mostly leaves too.
 	gcLowDiskRetry = 30 * time.Minute
+	// gcUpkeepInterval is how often old daemon builds and build caches are looked at. A busy host installs a build with every merge and fills a cache with tens of gigabytes an hour, which gc.interval_hours is too long for.
+	gcUpkeepInterval = 30 * time.Minute
+	// gcLowDiskUpkeep replaces it while a disk is low: builds that run fill the space that a collection freed within half an hour.
+	gcLowDiskUpkeep = 10 * time.Minute
 )
 
 var errGCRunning = errors.New("a garbage collection is already in progress")
@@ -43,13 +48,20 @@ type collector struct {
 	// started is when StartGC began, zero when nothing collects by itself.
 	started time.Time
 	record  gcRecord
+	// caches are the build caches of the last collection, whose disks can be others than that of the home.
+	caches []string
 }
 
 type gcRecord struct {
-	LastRunAt       *time.Time          `json:"lastRunAt,omitempty"`
+	LastRunAt *time.Time `json:"lastRunAt,omitempty"`
+	// UpkeepAt is when daemon builds and caches were last collected, by whichever collection, and Version the daemon that did it.
+	UpkeepAt        *time.Time          `json:"upkeepAt,omitempty"`
+	Version         string              `json:"version,omitempty"`
 	Errors          []string            `json:"errors,omitempty"`
 	LastFreed       *protocol.GCSummary `json:"lastFreed,omitempty"`
 	TotalFreedBytes int64               `json:"totalFreedBytes"`
+	// Merged are the worktrees of merged pull requests that are still there, by workspace.
+	Merged map[string]mergedKept `json:"merged,omitempty"`
 }
 
 func newCollector(home string) *collector {
@@ -79,20 +91,28 @@ func (d *Daemon) gcStatus() protocol.GCStatus {
 	defer g.mu.Unlock()
 	st := protocol.GCStatus{Auto: cfg.Auto, Running: g.running, LastRunAt: g.record.LastRunAt, Errors: g.record.Errors, LastFreed: g.record.LastFreed, TotalFreedBytes: g.record.TotalFreedBytes}
 	if cfg.Auto && !g.started.IsZero() {
-		next := g.dueLocked(cfg).UTC()
+		next := g.dueLocked(cfg)
+		if upkeep := g.upkeepDueLocked(); upkeep.Before(next) {
+			next = upkeep
+		}
+		next = next.UTC()
 		st.NextRunAt = &next
 	}
+	for _, k := range g.record.Merged {
+		st.MergedKept = append(st.MergedKept, k.GCKept)
+	}
+	slices.SortFunc(st.MergedKept, func(a, b protocol.GCKept) int { return cmp.Compare(a.Path, b.Path) })
 	return st
 }
 
-// StartGC collects by itself until ctx or the daemon ends: every gc.interval_hours, and at once when a disk has less than gc.low_disk_gb left. The process that serves a home calls it; a daemon that is only started, as in tests, leaves the caches of the computer alone.
+// StartGC collects by itself until ctx or the daemon ends: every gc.interval_hours, and at once when a disk has less than gc.low_disk_gb left. In between, and after a new version took over, it only looks at daemon builds and caches. The process that serves a home calls it; a daemon that is only started, as in tests, leaves the caches of the computer alone.
 func (d *Daemon) StartGC(ctx context.Context) {
 	started := time.Now()
 	d.gc.mu.Lock()
 	d.gc.started = started
 	d.gc.mu.Unlock()
 	go func() {
-		var lastLow time.Time
+		var lastLow, lastMerged, last time.Time
 		tick := time.NewTicker(gcTick)
 		defer tick.Stop()
 		for {
@@ -104,23 +124,42 @@ func (d *Daemon) StartGC(ctx context.Context) {
 			case <-tick.C:
 			}
 			now, cfg := time.Now(), d.cfgMgr.Config().GC
-			if !cfg.Auto || now.Sub(started) < gcStartupDelay {
+			if now.Sub(started) < gcStartupDelay {
 				continue
 			}
-			trigger := ""
-			switch {
-			case now.Sub(lastLow) >= gcLowDiskRetry && d.gcDiskLow(cfg):
-				trigger, lastLow = protocol.GCTriggerLowDisk, now
-			case !now.Before(d.gc.due(cfg)):
-				trigger = protocol.GCTriggerScheduled
-			default:
+			if now.Sub(lastMerged) >= mergedRetry {
+				lastMerged = now
+				d.retryMergedWorktrees(ctx)
+			}
+			if !cfg.Auto {
 				continue
+			}
+			trigger := d.gc.trigger(cfg, now, last, lastLow, d.gcDiskLow(cfg))
+			if trigger == "" {
+				continue
+			}
+			last = now
+			if trigger == protocol.GCTriggerLowDisk {
+				lastLow = now
 			}
 			if _, err := d.collectGarbage(ctx, trigger, false); err != nil && ctx.Err() == nil && !errors.Is(err, errGCRunning) {
 				d.logger().Warn("garbage collection", "trigger", trigger, "err", err)
 			}
 		}
 	}()
+}
+
+// trigger says which collection to start now, "" for none. last is when this process started the last one, and lastLow the last one for a low disk.
+func (g *collector) trigger(cfg protocol.GCConfig, now, last, lastLow time.Time, low bool) string {
+	switch {
+	case low && now.Sub(lastLow) >= gcLowDiskRetry:
+		return protocol.GCTriggerLowDisk
+	case !now.Before(g.due(cfg)):
+		return protocol.GCTriggerScheduled
+	case !now.Before(g.upkeepDue()), low && now.Sub(last) >= gcLowDiskUpkeep:
+		return protocol.GCTriggerUpkeep
+	}
+	return ""
 }
 
 // due is when the next scheduled collection is: an interval after the last one, also when the daemon restarted since.
@@ -134,6 +173,22 @@ func (g *collector) dueLocked(cfg protocol.GCConfig) time.Time {
 	next, interval := g.started.Add(gcStartupDelay), time.Duration(cfg.IntervalHours)*time.Hour
 	if last := g.record.LastRunAt; last != nil && last.Add(interval).After(next) && !last.After(time.Now()) {
 		next = last.Add(interval)
+	}
+	return next
+}
+
+// upkeepDue is when daemon builds and caches are looked at next.
+func (g *collector) upkeepDue() time.Time {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.upkeepDueLocked()
+}
+
+func (g *collector) upkeepDueLocked() time.Time {
+	next := g.started.Add(gcStartupDelay)
+	// A new version leaves the build before the previous one behind, so it does not wait.
+	if last := g.record.UpkeepAt; last != nil && g.record.Version == Version && last.Add(gcUpkeepInterval).After(next) && !last.After(time.Now()) {
+		next = last.Add(gcUpkeepInterval)
 	}
 	return next
 }
@@ -162,6 +217,9 @@ func (d *Daemon) gcDiskLow(cfg protocol.GCConfig) bool {
 	if cache, err := os.UserCacheDir(); err == nil {
 		dirs = append(dirs, cache)
 	}
+	d.gc.mu.Lock()
+	dirs = append(dirs, d.gc.caches...)
+	d.gc.mu.Unlock()
 	for _, dir := range dirs {
 		if free, ok := d.gcDiskFree(dir); ok && free < uint64(cfg.LowDiskGB)<<30 {
 			return true
@@ -170,7 +228,7 @@ func (d *Daemon) gcDiskLow(cfg protocol.GCConfig) bool {
 	return false
 }
 
-// collectGarbage removes what nothing needs any more, or with dryRun only finds it. Each kind is collected on its own, so what fails for one is reported and the others go on.
+// collectGarbage removes what nothing needs any more, or with dryRun only finds it. With protocol.GCTriggerUpkeep it leaves worktrees and temporary files alone. Each kind is collected on its own, so what fails for one is reported and the others go on.
 func (d *Daemon) collectGarbage(ctx context.Context, trigger string, dryRun bool) (protocol.GCReport, error) {
 	g := d.gc
 	g.mu.Lock()
@@ -201,15 +259,23 @@ func (d *Daemon) collectGarbage(ctx context.Context, trigger string, dryRun bool
 			rep.Errors = append(rep.Errors, err.Error())
 		}
 	}
+	upkeep := trigger == protocol.GCTriggerUpkeep
+	if upkeep {
+		cfg.TempHours = 0
+	}
 	add(collectFiles(ctx, home, cfg, dryRun))
-	if cfg.ArchivedWorktreeDays > 0 && ctx.Err() == nil {
+	if !upkeep && ctx.Err() == nil {
 		items, kept, err := d.collectWorktrees(ctx, cfg.ArchivedWorktreeDays, dryRun)
 		rep.Kept = kept
 		add(items, err)
 	}
 	// The caches come last: on a low disk they only give what the rest did not.
 	if cfg.BuildCacheMaxGB > 0 {
-		for _, dir := range d.gcBuildCaches(ctx) {
+		caches := d.gcBuildCaches(ctx)
+		g.mu.Lock()
+		g.caches = caches
+		g.mu.Unlock()
+		for _, dir := range caches {
 			if ctx.Err() != nil {
 				break
 			}
@@ -226,20 +292,37 @@ func (d *Daemon) collectGarbage(ctx context.Context, trigger string, dryRun bool
 	}
 	rep.DiskFree, _ = d.gcDiskFree(home)
 	rep.FinishedAt = time.Now().UTC()
-	if err := ctx.Err(); err != nil {
+	complete := ctx.Err() == nil
+	if !complete {
 		rep.Errors = append(rep.Errors, "stopped before it was done")
 	}
 	if !dryRun {
-		d.gcDone(rep)
+		d.gcDone(rep, complete)
 	}
 	return rep, nil
 }
 
-// gcDone records a collection, logs it and reports freed space as an event.
-func (d *Daemon) gcDone(rep protocol.GCReport) {
+func (g *collector) saveLocked() error {
+	data, err := json.Marshal(g.record)
+	if err != nil {
+		return err
+	}
+	return config.WriteFileAtomic(g.path, data, 0o600)
+}
+
+// gcDone records a collection, logs it and reports freed space as an event. One that was not complete, because an update replaced the daemon meanwhile, stays due for the next daemon.
+func (d *Daemon) gcDone(rep protocol.GCReport, complete bool) {
 	g := d.gc
 	g.mu.Lock()
-	g.record.LastRunAt, g.record.Errors = &rep.FinishedAt, rep.Errors
+	if complete {
+		g.record.UpkeepAt, g.record.Version = &rep.FinishedAt, Version
+		if rep.Trigger != protocol.GCTriggerUpkeep {
+			g.record.LastRunAt, g.record.Errors = &rep.FinishedAt, rep.Errors
+		} else if len(rep.Errors) > 0 {
+			// Without any, those about what it does not look at stay.
+			g.record.Errors = rep.Errors
+		}
+	}
 	var freed *protocol.GCSummary
 	if rep.FreedBytes > 0 {
 		sum := rep.Summary()
@@ -247,10 +330,7 @@ func (d *Daemon) gcDone(rep protocol.GCReport) {
 		g.record.LastFreed = freed
 		g.record.TotalFreedBytes += rep.FreedBytes
 	}
-	data, err := json.Marshal(g.record)
-	if err == nil {
-		err = config.WriteFileAtomic(g.path, data, 0o600)
-	}
+	err := g.saveLocked()
 	g.mu.Unlock()
 	if err != nil {
 		d.logger().Warn("remember the garbage collection", "err", err)
@@ -264,9 +344,9 @@ func (d *Daemon) gcDone(rep protocol.GCReport) {
 	}
 }
 
-// collectWorktrees removes the worktrees of workspaces that were archived days ago, by the rules of workspace cleanup: uncommitted and unpushed work, local files, running sessions and pinned workspaces keep theirs, and so do projects with cleanup switched off.
+// collectWorktrees removes the worktrees of merged pull requests and of workspaces that were archived days ago, 0 for none, by the rules of workspace cleanup: uncommitted and unpushed work, local files, running sessions and pinned workspaces keep theirs, and so do projects with cleanup switched off.
 func (d *Daemon) collectWorktrees(ctx context.Context, days int, dryRun bool) (items []protocol.GCItem, kept []protocol.GCKept, err error) {
-	mode := cleanupMode{archivedDays: days}
+	mode := cleanupMode{gc: true, archivedDays: days}
 	if !dryRun {
 		run, err := d.cleanUpWorkspaces(ctx, protocol.CleanupTriggerGC, nil, mode)
 		var errs []error
@@ -278,7 +358,7 @@ func (d *Daemon) collectWorktrees(ctx context.Context, days int, dryRun bool) (i
 			case protocol.CleanupRemoved:
 				items = append(items, protocol.GCItem{Kind: protocol.GCWorktree, Path: row.Path, Bytes: row.SizeBytes, WorkspaceID: row.WorkspaceID, Title: row.Title})
 			case protocol.CleanupKept:
-				kept = append(kept, protocol.GCKept{Path: row.Path, WorkspaceID: row.WorkspaceID, Title: row.Title, Keep: row.Keep, DaysLeft: row.DaysLeft})
+				kept = append(kept, protocol.GCKept{Path: row.Path, WorkspaceID: row.WorkspaceID, Title: row.Title, Keep: row.Keep, DaysLeft: row.DaysLeft, PullRequest: row.PullRequest})
 			case protocol.CleanupFailed:
 				errs = append(errs, errors.New(row.Title+": "+row.Error))
 			}
@@ -289,7 +369,8 @@ func (d *Daemon) collectWorktrees(ctx context.Context, days int, dryRun bool) (i
 	if err != nil {
 		return nil, nil, err
 	}
-	targets, err := d.archivedTargets()
+	targets, err := d.gcTargets()
+	merged := d.newMergedReader()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -297,9 +378,16 @@ func (d *Daemon) collectWorktrees(ctx context.Context, days int, dryRun bool) (i
 		if ctx.Err() != nil {
 			break
 		}
+		ws = merged.read(ctx, ws, false)
 		_, v, _ := d.evaluateWorkspace(ctx, cc, ws, mode, time.Now().UTC())
 		if v.action != protocol.CleanupDelete {
-			kept = append(kept, protocol.GCKept{Path: ws.Cwd, WorkspaceID: ws.ID, Title: ws.Title, Keep: v.keep, DaysLeft: v.daysLeft})
+			if !cleanupUnwatched(v.keep) {
+				k := protocol.GCKept{Path: ws.Cwd, WorkspaceID: ws.ID, Title: ws.Title, Keep: v.keep, DaysLeft: v.daysLeft}
+				if v.reason == protocol.CleanupReasonMerged {
+					k.PullRequest = cleanupStoredPR(ws).URL
+				}
+				kept = append(kept, k)
+			}
 			continue
 		}
 		size := worktree.MeasureSpace(ctx, ws.Cwd, cleanupSizeBudget).TotalBytes
@@ -308,10 +396,10 @@ func (d *Daemon) collectWorktrees(ctx context.Context, days int, dryRun bool) (i
 	return items, kept, nil
 }
 
-// archivedTargets lists the archived workspaces whose worktree is still on the disk.
-func (d *Daemon) archivedTargets() ([]protocol.Workspace, error) {
+// gcTargets lists the workspaces with a worktree on the disk that are archived or under the merged rule.
+func (d *Daemon) gcTargets() ([]protocol.Workspace, error) {
 	targets, err := d.cleanupTargets("")
-	return slices.DeleteFunc(targets, func(ws protocol.Workspace) bool { return !ws.Archived }), err
+	return slices.DeleteFunc(targets, func(ws protocol.Workspace) bool { return !ws.Archived && !d.workspaceMergedRuleOn(ws) }), err
 }
 
 // handleGCRPC serves gc.run.

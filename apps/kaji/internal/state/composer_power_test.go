@@ -67,6 +67,7 @@ func newComposerTestWindow(store *core.Store, post func(func())) *AppState {
 		Sessions:            core.NewSignalFunc(cx, []protocol.SessionSnapshot(nil), nil),
 		Workspaces:          core.NewSignalFunc(cx, []protocol.Workspace(nil), nil),
 		Providers:           core.NewSignalFunc(cx, []protocol.ProviderSnapshotEntry(nil), nil),
+		Subagents:           core.NewSignalFunc(cx, []protocol.SubagentDefinition(nil), nil),
 		SplitPane:           core.NewSignal(cx, PaneKind("")),
 		SplitSessionID:      core.NewSignal(cx, ""),
 		SplitDraft:          core.NewSignal(cx, ""),
@@ -231,6 +232,17 @@ func TestLargePasteIsSuppressedAndSessionMentionsAttach(t *testing.T) {
 	}
 	if got := s.SessionRefCandidates("login"); len(got) != 1 || got[0].Ref != "se-1" {
 		t.Fatalf("candidates = %+v", got)
+	}
+}
+
+// What is quoted is named by its words, without the signs of Markdown, and never by the conversation it comes from.
+func TestQuoteNames(t *testing.T) {
+	quote := protocol.SessionAttachment{Type: protocol.AttachmentResponseQuote, Name: "Summarize the checkout page", Data: "### Analysis for `storefront`\n\n- **Two** entries"}
+	if got, want := AttachmentName(quote), "“Analysis for storefront Two entries”"; got != want {
+		t.Errorf("the quote is called %q, want %q", got, want)
+	}
+	if got := LaterPreview(protocol.LaterMessage{Attachments: []protocol.SessionAttachment{quote, {Type: "image", Name: "IMG_0004.jpg"}}}); got != "“Analysis for storefront Two entries” · IMG_0004.jpg" {
+		t.Errorf("a waiting message with a quote is called %q", got)
 	}
 }
 

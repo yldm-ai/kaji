@@ -1,0 +1,456 @@
+//go:build !js
+
+package nodecreds
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/yldm-ai/kaji/packages/daemon/cloud"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// world is an issuing daemon with its accounts and one node, whose Node is the real one.
+type world struct {
+	t *testing.T
+	m *Manager
+
+	mu       sync.Mutex
+	rows     []protocol.NodeCredential
+	tokens   map[string]float64
+	keys     map[string]string // "repo title" to the public key
+	hosts    []protocol.ConnectedHost
+	settings protocol.NodeCredentials
+	clouds   []string
+	mine     []string
+	down     error // of every account
+	refuse   error // of the node, for Install
+
+	node     *Node
+	home     string
+	signedIn bool
+	theirs   []string
+	masked   string
+}
+
+func (w *world) SaveNodeCredential(c protocol.NodeCredential) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if i := slices.IndexFunc(w.rows, func(o protocol.NodeCredential) bool { return o.ID == c.ID }); i >= 0 {
+		w.rows[i] = c
+	} else {
+		w.rows = append([]protocol.NodeCredential{c}, w.rows...)
+	}
+	return nil
+}
+
+func (w *world) DeleteNodeCredential(id string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.rows = slices.DeleteFunc(w.rows, func(o protocol.NodeCredential) bool { return o.ID == id })
+	return nil
+}
+
+func (w *world) ListNodeCredentials() ([]protocol.NodeCredential, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.rows), nil
+}
+
+func (w *world) IssueFor(_ context.Context, name, address string, quota float64, ttl time.Duration) (cloud.Token, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.down != nil {
+		return cloud.Token{}, w.down
+	}
+	if address != "" || ttl != protocol.NodeCredentialTTL {
+		w.t.Errorf("token for %q and %s", address, ttl)
+	}
+	w.tokens[name] = quota
+	return cloud.Token{Key: "sk-everyapi-" + name, Gateway: "https://gateway.example"}, nil
+}
+
+func (w *world) Revoke(_ context.Context, name string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.down == nil {
+		delete(w.tokens, name)
+	}
+	return w.down
+}
+
+func (w *world) AddKey(_ context.Context, repo, title, public string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.down == nil {
+		w.keys[repo+" "+title] = public
+	}
+	return w.down
+}
+
+func (w *world) RemoveKey(_ context.Context, repo, title string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.down == nil {
+		delete(w.keys, repo+" "+title)
+	}
+	return w.down
+}
+
+func (w *world) List() ([]protocol.ConnectedHost, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.hosts), nil
+}
+func (w *world) Supports(string) bool { return true }
+
+func (w *world) Call(ctx context.Context, _, msgType string, req, out any) error {
+	b, _ := json.Marshal(req)
+	switch msgType {
+	case protocol.MsgNodeCredentialsPrepareReq:
+		var in protocol.NodePrepareRequest
+		_ = json.Unmarshal(b, &in)
+		resp, err := w.node.Prepare(ctx, in)
+		*out.(*protocol.NodePrepareResponse) = resp
+		return err
+	case protocol.MsgNodeCredentialsInstallReq:
+		if w.refuse != nil {
+			return w.refuse
+		}
+		var in protocol.NodeInstallRequest
+		_ = json.Unmarshal(b, &in)
+		return w.node.Install(ctx, in)
+	}
+	var in protocol.NodeClearRequest
+	_ = json.Unmarshal(b, &in)
+	return w.node.Clear(ctx, in.Issuer)
+}
+
+func newWorld(t *testing.T) *world {
+	w := &world{
+		t: t, tokens: map[string]float64{}, keys: map[string]string{}, home: t.TempDir(),
+		hosts:    []protocol.ConnectedHost{{ID: "host-1", ServerID: "kaji-n1", Name: "attic", URL: "ssh://me@attic", Status: "online"}},
+		settings: protocol.NodeCredentials{Enabled: true, QuotaUSD: 50, DeployKeys: true, InstallAgents: true, Repos: []string{"Acme/App"}},
+	}
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	os.Unsetenv("XDG_CONFIG_HOME")
+	w.node = NewNode(NodeOptions{
+		Dir: filepath.Join(w.home, ".kaji", "node-credentials"), Home: w.home, EveryAPIFile: filepath.Join(w.home, ".config", "everyapi", "credentials.json"),
+		SignedInToGitHub: func(context.Context) bool { return w.signedIn }, Projects: func(context.Context) []string { return w.theirs },
+		Mask: func(_, v string) { w.masked = v }, Install: func(context.Context, string, string) error { return nil },
+	})
+	w.m = NewManager(Options{
+		Store: w, Tokens: w, DeployKeys: w, Hosts: w, Self: "kaji-main", Node: NewNode(NodeOptions{Dir: t.TempDir()}), Left: func() bool { return false },
+		Settings:   func() protocol.NodeCredentials { w.mu.Lock(); defer w.mu.Unlock(); return w.settings },
+		Projects:   func(context.Context) []string { return w.mine },
+		CloudNodes: func() ([]string, error) { return w.clouds, nil },
+		RunTool: func(_ context.Context, command string, env []string) (string, error) {
+			name := strings.TrimPrefix(env[0], "KAJI_CREDENTIAL_NAME=")
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			if command == "issue" {
+				w.tokens[name] = 0
+				return "token=" + name + "\n", nil
+			}
+			delete(w.tokens, name)
+			return "", nil
+		},
+		Logger: slog.New(slog.DiscardHandler),
+	})
+	return w
+}
+
+// round does what one minute later would happen.
+func (w *world) round() {
+	w.m.mu.Lock()
+	for _, n := range w.m.nodes {
+		n.next = time.Time{}
+	}
+	w.m.mu.Unlock()
+	w.m.round()
+	w.m.wg.Wait()
+}
+
+func (w *world) key() string {
+	b, _ := os.ReadFile(w.node.o.EveryAPIFile)
+	var file map[string]string
+	_ = json.Unmarshal(b, &file)
+	if file["access_token"] != "" {
+		w.t.Error("the node can manage the account")
+	}
+	return file["relay_key"]
+}
+
+func (w *world) live() []protocol.NodeCredential { list, _ := w.m.live(""); return list }
+
+// age makes everything issued so far older.
+func (w *world) age(d time.Duration) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for i := range w.rows {
+		w.rows[i].IssuedAt, w.rows[i].ExpiresAt = w.rows[i].IssuedAt.Add(-d), w.rows[i].ExpiresAt.Add(-d)
+	}
+}
+
+func TestANodeGetsItsOwnCredentialsAndLosesThemWhenRemoved(t *testing.T) {
+	w := newWorld(t)
+	var reported []string
+	w.m.o.OnCredential = func(issued bool, c protocol.NodeCredential) {
+		reported = append(reported, fmt.Sprintln(issued, c.NodeName, c.Kind, c.Scope))
+	}
+	w.mine = []string{"https://github.com/acme/lib.git", "https://github.com/acme/secret"}
+	w.theirs = []string{"git@github.com:acme/lib.git", "https://github.com/acme/not-mine"}
+	w.round()
+	key := w.key()
+	if len(w.tokens) != 1 || w.tokens[strings.TrimPrefix(key, "sk-everyapi-")] != 50 || w.masked != key {
+		t.Fatalf("tokens = %v, the node has %q", w.tokens, key)
+	}
+	// The configured one and the one both have, not what either has alone.
+	if len(w.keys) != 2 || w.keys["acme/app kaji-node-n1"] == "" || w.keys["acme/lib kaji-node-n1"] == "" {
+		t.Fatalf("keys = %v", w.keys)
+	}
+	for _, c := range w.live() {
+		if c.Node != "kaji-n1" || c.NodeName != "attic" || c.InstalledAt == nil || c.ExpiresAt.IsZero() {
+			t.Errorf("recorded %+v", c)
+		}
+	}
+	list, _ := w.m.List()
+	b, _ := json.Marshal(list)
+	if strings.Contains(string(b), key) || len(list.Nodes) != 1 || len(list.Nodes[0].Missing) > 0 {
+		t.Errorf("list = %s", b)
+	}
+	w.round()
+	if len(w.rows) != 3 || w.key() != key {
+		t.Fatalf("a second look issued more: %+v", w.rows)
+	}
+	given := []string{"true attic everyapi \n", "true attic github acme/app\n", "true attic github acme/lib\n"}
+	if slices.Sort(reported); !slices.Equal(reported, given) {
+		t.Errorf("reported %q", reported)
+	}
+	reported = nil
+
+	// While GitHub and EveryAPI cannot be reached the record keeps what still works.
+	w.hosts, w.down = nil, errors.New("no network")
+	w.round()
+	if len(w.live()) != 3 || w.live()[0].Error == "" {
+		t.Fatalf("after a failed revocation: %+v", w.live())
+	}
+	if len(reported) != 0 {
+		t.Errorf("reported a revocation that failed: %q", reported)
+	}
+	w.down = nil
+	w.round()
+	if len(w.live())+len(w.tokens)+len(w.keys) != 0 || len(w.rows) != 3 || w.rows[0].Reason != "the node was removed" {
+		t.Fatalf("after the removal: %+v %v %v", w.rows, w.tokens, w.keys)
+	}
+	for i := range given {
+		given[i] = strings.Replace(given[i], "true", "false", 1)
+	}
+	if slices.Sort(reported); !slices.Equal(reported, given) {
+		t.Errorf("reported %q", reported)
+	}
+}
+
+func TestTheUsersOwnSignInsStay(t *testing.T) {
+	w := newWorld(t)
+	w.signedIn = true
+	own := `{"access_token":"theirs","relay_key":"sk-theirs"}`
+	if err := os.MkdirAll(filepath.Dir(w.node.o.EveryAPIFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(w.node.o.EveryAPIFile, []byte(own), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.round()
+	b, _ := os.ReadFile(w.node.o.EveryAPIFile)
+	if len(w.rows) != 0 || string(b) != own {
+		t.Fatalf("issued %+v, the file is %s", w.rows, b)
+	}
+	list, _ := w.m.List()
+	if !slices.Equal(list.Nodes[0].Own, []string{"everyapi", "github"}) {
+		t.Errorf("node = %+v", list.Nodes[0])
+	}
+	if _, err := os.Stat(filepath.Join(w.home, ".gitconfig")); err == nil {
+		t.Error("git was set up for a user who has access")
+	}
+}
+
+func TestTokensAreRenewedAndEndByThemselves(t *testing.T) {
+	w := newWorld(t)
+	w.round()
+	first := w.key()
+	w.age(31 * 24 * time.Hour)
+	w.round()
+	if w.key() == first || len(w.tokens) != 2 {
+		t.Fatalf("after 31 days: %v", w.tokens)
+	}
+	w.age(7 * 24 * time.Hour)
+	w.round()
+	if len(w.tokens) != 1 || w.tokens[strings.TrimPrefix(w.key(), "sk-everyapi-")] != 50 || len(w.keys) != 1 {
+		t.Fatalf("after 38 days: %v %v", w.tokens, w.keys)
+	}
+	// A computer that is away for long loses its access, also to GitHub, whose keys have no end.
+	w.hosts[0].Status = "offline"
+	w.age(38 * 24 * time.Hour)
+	w.round()
+	if len(w.tokens)+len(w.keys) != 0 {
+		t.Fatalf("away for 38 days: %v %v", w.tokens, w.keys)
+	}
+	w.hosts[0].Status = "online"
+	w.round()
+	if len(w.tokens) != 1 || len(w.keys) != 1 {
+		t.Fatalf("back again: %v %v", w.tokens, w.keys)
+	}
+}
+
+func TestLosingTokensDoesNotGetAroundTheLimit(t *testing.T) {
+	w := newWorld(t)
+	for range 6 {
+		w.round()
+		_ = os.Remove(w.node.o.EveryAPIFile)
+	}
+	n := 0
+	for _, c := range w.rows {
+		if c.Kind == protocol.NodeCredentialEveryAPI {
+			n++
+		}
+	}
+	list, _ := w.m.List()
+	if n != maxIssues || len(w.tokens) != 1 || len(list.Nodes[0].Missing) != 1 {
+		t.Fatalf("issued %d, live %v, missing %v", n, w.tokens, list.Nodes[0].Missing)
+	}
+}
+
+func TestWhatANodeDoesNotTakeIsRevoked(t *testing.T) {
+	w := newWorld(t)
+	w.refuse = errors.New("disk full")
+	w.round()
+	if len(w.tokens)+len(w.keys)+len(w.live()) != 0 {
+		t.Fatalf("still there: %v %v %+v", w.tokens, w.keys, w.live())
+	}
+	w.refuse = nil
+	w.down = errors.New("signed out")
+	w.round()
+	w.down = nil
+	w.round()
+	if len(w.tokens) != 1 || len(w.keys) != 1 || len(w.live()) != 2 {
+		t.Fatalf("after the errors: %v %v %+v", w.tokens, w.keys, w.live())
+	}
+}
+
+func TestTurningItOffClearsTheNode(t *testing.T) {
+	w := newWorld(t)
+	w.settings.Tools = []protocol.NodeToolCredential{{Name: "npm", Issue: "issue", Revoke: "revoke", File: ".npmrc"}}
+	w.round()
+	b, _ := os.ReadFile(filepath.Join(w.home, ".npmrc"))
+	if !strings.HasPrefix(string(b), "token=kaji-node-n1-") || len(w.tokens) != 2 {
+		t.Fatalf(".npmrc = %q, tokens = %v", b, w.tokens)
+	}
+	w.settings.Enabled = false
+	w.round()
+	if len(w.live())+len(w.tokens)+len(w.keys) != 0 {
+		t.Fatalf("still there: %v %v", w.tokens, w.keys)
+	}
+	config, _ := os.ReadFile(filepath.Join(w.home, ".gitconfig"))
+	for _, path := range []string{w.node.o.EveryAPIFile, w.node.o.Dir, filepath.Join(w.home, ".npmrc")} {
+		if _, err := os.Stat(path); err == nil {
+			t.Errorf("%s is still there", path)
+		}
+	}
+	if strings.Contains(string(config), "gitconfig") {
+		t.Errorf(".gitconfig = %s", config)
+	}
+}
+
+func TestAFileOfTheUserIsNotReplaced(t *testing.T) {
+	w := newWorld(t)
+	w.settings.Tools = []protocol.NodeToolCredential{{Name: "npm", Issue: "issue", Revoke: "revoke", File: ".npmrc"}}
+	path := filepath.Join(w.home, ".npmrc")
+	if err := os.WriteFile(path, []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.round()
+	if b, _ := os.ReadFile(path); string(b) != "mine" {
+		t.Fatalf(".npmrc = %q", b)
+	}
+}
+
+func TestCredentialsNeedALinkNobodyCanRead(t *testing.T) {
+	for address, want := range map[string]bool{
+		"ssh://me@attic": true, "wss://kaji.example/ws": true, "ws://127.0.0.1:6767/ws": true, "ws://100.80.1.2:6767/ws": true,
+		"ws://192.168.1.20:6767/ws": false, "ws://attic:6767/ws": false, "ws://100.example.com/ws": false,
+	} {
+		if Private(address) != want {
+			t.Errorf("Private(%s) = %v", address, !want)
+		}
+	}
+	w := newWorld(t)
+	w.hosts[0].URL = "ws://192.168.1.20:6767/ws"
+	w.round()
+	if len(w.rows) != 0 {
+		t.Fatalf("issued %+v", w.rows)
+	}
+}
+
+func TestCredentialsOfAForgottenCloudNodeAreRevoked(t *testing.T) {
+	w := newWorld(t)
+	w.settings.Enabled, w.hosts, w.clouds = false, nil, []string{"cloud-a"}
+	for range 2 { // a repeated step records nothing twice
+		if err := w.m.CloudIssued(protocol.NodeCredential{Node: "cloud-a", Kind: protocol.NodeCredentialGitHub, Name: "kaji-node-a", Scope: "acme/app"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.keys["acme/app kaji-node-a"] = "key"
+	w.round()
+	if len(w.rows) != 1 || len(w.keys) != 1 {
+		t.Fatalf("a node that exists: %+v %v", w.rows, w.keys)
+	}
+	w.clouds = nil
+	w.round()
+	if len(w.keys) != 0 || w.rows[0].RevokedAt == nil {
+		t.Fatalf("a node that is gone: %+v %v", w.rows, w.keys)
+	}
+}
+
+// TestGitUsesTheKeyOfTheRepository runs git itself, with an ssh that tells which key it got.
+func TestGitUsesTheKeyOfTheRepository(t *testing.T) {
+	w := newWorld(t)
+	w.settings.Repos = []string{"Acme/App", "acme/lib"}
+	w.round()
+	bin := t.TempDir()
+	log := filepath.Join(bin, "log")
+	if err := os.WriteFile(filepath.Join(bin, "ssh"), fmt.Appendf(nil, "#!/bin/sh\necho \"$*\" >>'%s'\nexit 1\n", log), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for address, want := range map[string]string{
+		"https://github.com/Acme/App.git":  "keys/acme+app",
+		"https://github.com/acme/app":      "keys/acme+app",
+		"git@github.com:acme/lib.git":      "keys/acme+lib",
+		"ssh://git@github.com/acme/lib":    "keys/acme+lib",
+		"https://github.com/acme/lib-docs": "keys/acme+lib", // public: any key reads it
+		"git@gitlab.com:acme/app.git":      "",
+		"git@github.com:other/repo.git":    "",
+	} {
+		_ = os.Remove(log)
+		cmd := exec.Command("git", "ls-remote", address)
+		cmd.Dir = w.home
+		cmd.Env = append(os.Environ(), "HOME="+w.home, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "GIT_TERMINAL_PROMPT=0")
+		_ = cmd.Run()
+		b, _ := os.ReadFile(log)
+		if len(b) == 0 || want == "" && strings.Contains(string(b), "-i ") || want != "" && !strings.Contains(string(b), want+" ") {
+			t.Errorf("%s: ssh got %q, want the key %q", address, b, want)
+		}
+	}
+}

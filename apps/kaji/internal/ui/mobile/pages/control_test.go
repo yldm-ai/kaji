@@ -3,6 +3,7 @@
 package pages
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -38,8 +40,8 @@ func startControl(t *testing.T, sessions []protocol.SessionSnapshot, opts ...nsg
 			}
 		})
 		ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto})
-		s.CompactLayout.Set(true)
-		s.Shell.SelectMobileTab(state.MobileTabControl)
+		navigation.Mount(s)
+		navigation.Of(s.Shell).SelectMobileTab(navigation.MobileTabControl)
 		s.Projects.Set([]protocol.Project{{ID: "kaji", Name: "kaji"}})
 		r.put(sessions)
 		return core.View{Style: phone.Fill, Children: []core.Node{PhoneControl(cx, s, nil)}}
@@ -91,7 +93,7 @@ func (r *controlRig) wantOrder(what string, want ...string) {
 func (r *controlRig) wantOpened(what, id string) {
 	r.t.Helper()
 	got := ""
-	if top := r.s.Shell.PhoneTop(); top.Page != "" {
+	if top := navigation.Of(r.s.Shell).PhoneTop(); top.Page != "" {
 		got = r.s.SelectedWorkspaceID.Get()
 	}
 	if got != id {
@@ -339,6 +341,21 @@ func TestControlWhileTheHostIsAway(t *testing.T) {
 	r.wantOpened("what the phone has can still be read", "b")
 }
 
+// The filter of what runs comes back with the host, also when nothing on the list changed meanwhile.
+func TestControlRunningComesBackWithTheHost(t *testing.T) {
+	r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10), controlTalk("b", 20, controlWorks), controlTalk("c", 30, controlDone(protocol.AttentionError))})
+	for _, conn := range []string{"connected", "error", "connected"} {
+		r.conn = conn
+		r.set(func() { r.s.ConnStatus.Set(conn) })
+		if got, want := r.Exists("id:control-chips-running"), conn == "connected"; got != want {
+			t.Fatalf("with the host %s the filter of what runs shows = %v, want %v", conn, got, want)
+		}
+	}
+	r.Press("id:control-chips-running")
+	r.Settle()
+	r.wantOrder("under Running", "b")
+}
+
 // A message for a computer the phone does not show waits as visibly as one for the computer it shows.
 func TestControlShowsWhatWaitsForAnotherHost(t *testing.T) {
 	r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10)})
@@ -359,7 +376,7 @@ func TestControlTabAgainScrollsToTheTop(t *testing.T) {
 	r := startControl(t, sessions)
 	r.Advance(time.Second)
 	r.ScrollTo("id:control-list", core.Point{Y: 400})
-	r.set(func() { r.s.Shell.SelectMobileTab(state.MobileTabControl) })
+	r.set(func() { navigation.Of(r.s.Shell).SelectMobileTab(navigation.MobileTabControl) })
 	r.Advance(time.Second)
 	if y := r.Find("id:control-list").Offset.Y; y > 1 {
 		t.Fatalf("the list stands at %v after its tab was chosen again", y)
@@ -377,12 +394,51 @@ func TestControlSwipeAndMenu(t *testing.T) {
 	}
 	r.Press("id:control-menu-open-workspace:b")
 	r.wantOpened("Open", "b")
-	r.set(func() { r.s.Shell.SelectMobileTab(state.MobileTabControl) })
+	r.set(func() { navigation.Of(r.s.Shell).SelectMobileTab(navigation.MobileTabControl) })
 	r.Advance(time.Second)
 	r.SwipeAction("id:control-row-workspace:a", "control-snooze-workspace:a")
 	r.Advance(time.Second)
 	if !r.Exists("id:ws-snooze-1h-a") {
 		t.Fatal("Later does not ask until when")
+	}
+}
+
+// A swipe past half of a row is Done, which Undo takes back. What nothing takes back, as stopping work, waits for a tap.
+func TestControlFullSwipe(t *testing.T) {
+	r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlDone(protocol.AttentionFinished)), controlTalk("b", 20, controlWorks)})
+	// Without a host, Stop says so with a toast, which takes the number after the one before.
+	var toast, stopped int
+	number := func() (n int) {
+		if _, err := fmt.Sscanf(r.s.Toasts.Show(ui.ToastContent{Title: "mark"}), "toast-%d", &n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	swipe := func(id string, by core.Points) {
+		toast = number()
+		r.Pan("id:control-row-workspace:"+id, core.Point{X: -40}, core.Point{X: -by})
+		r.Advance(time.Second)
+		stopped = number() - toast - 1
+	}
+	swipe("a", 160)
+	if r.s.Shell.IsCompleted("a") {
+		t.Fatal("a short swipe is Done")
+	}
+	swipe("b", 300)
+	if stopped != 0 {
+		t.Fatal("a full swipe stops the work")
+	}
+	r.Press("id:control-stop-workspace:b")
+	if n := number() - toast; n != 3 {
+		t.Fatalf("Stop behind the row shows %d toasts, want one", n-2)
+	}
+	swipe("a", 300)
+	if !r.s.Shell.IsCompleted("a") {
+		t.Fatal("a full swipe is not Done")
+	}
+	r.set(func() { r.s.Shell.UndoLast() })
+	if r.s.Shell.IsCompleted("a") {
+		t.Fatal("Undo does not take Done back")
 	}
 }
 

@@ -58,7 +58,7 @@ func NewManager(st *store.Store) *Manager {
 	}
 	return &Manager{
 		store:   st,
-		httpCli: &http.Client{Timeout: 6 * time.Second, Transport: transport},
+		httpCli: &http.Client{Timeout: 6 * time.Second, Transport: transport, CheckRedirect: client.SameServerOnly},
 	}
 }
 
@@ -1394,15 +1394,9 @@ func (m *Manager) syncRemoteDirectory(ctx context.Context, req protocol.Director
 	if err != nil {
 		return protocol.DirectorySyncResult{}, err
 	}
-	var target *protocol.ConnectedHost
-	for i := range hosts {
-		if hosts[i].ID == req.TargetHostID || strings.EqualFold(hosts[i].Name, req.TargetHostID) {
-			target = &hosts[i]
-			break
-		}
-	}
-	if target == nil {
-		return protocol.DirectorySyncResult{}, fmt.Errorf("connected host %q not found", req.TargetHostID)
+	target, err := protocol.FindConnectedHost(hosts, req.TargetHostID)
+	if err != nil {
+		return protocol.DirectorySyncResult{}, err
 	}
 	dialURL := strings.TrimSpace(target.URL)
 	if dialURL == "" {
@@ -1712,14 +1706,18 @@ func (m *Manager) listPushDevicesCached() ([]protocol.PushDevice, error) {
 		return devs, nil
 	}
 	m.pushMu.RUnlock()
+	// The lock is held while the devices are read, so that one that registers meanwhile drops this list after it is kept, not before.
+	m.pushMu.Lock()
+	defer m.pushMu.Unlock()
+	if m.pushLoaded {
+		return m.pushDevices, nil
+	}
 	devs, err := m.store.ListPushDevices()
 	if err != nil {
 		return nil, err
 	}
-	m.pushMu.Lock()
 	m.pushDevices = devs
 	m.pushLoaded = true
-	m.pushMu.Unlock()
 	return devs, nil
 }
 

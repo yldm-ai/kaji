@@ -13,6 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	prefsui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/preferences"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -25,7 +26,8 @@ func startHosts(t *testing.T, hosts []state.HostEntry, page func(*core.Scope, *s
 	var s *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s = state.NewAppState(cx, state.BootOptions{SkipFirstRun: true})
-		s.CompactLayout.Set(true)
+		navigation.Mount(s)
+		UseDestinations(cx)
 		s.Hosts.Set(hosts)
 		return core.View{Style: phone.Fill, Children: []core.Node{page(cx, s)}}
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
@@ -82,7 +84,7 @@ func TestPhoneSettingsLeaveOutDesktopTools(t *testing.T) {
 	section := func(id string) *nsgotest.App {
 		app, _ := startHosts(t, []state.HostEntry{{ID: "a", Name: "studio", URL: "ws://192.168.1.20:6767/ws"}}, func(cx *core.Scope, s *state.AppState) core.Node {
 			s.SettingsSection.Set(id)
-			s.Shell.MoreDetailOpen.Set(true)
+			s.Shell.DetailOpen.Set(true)
 			return PhoneSettingsPage(cx, s, id)
 		})
 		if !app.Exists("id:settings-page-" + id) {
@@ -169,7 +171,8 @@ func TestPhoneSearchLeavesOutTheComputersOwnSettings(t *testing.T) {
 	}
 	narrow := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
-		s.CompactLayout.Set(true)
+		navigation.Mount(s)
+		UseDestinations(cx)
 		return core.View{Style: phone.Fill, Children: []core.Node{MoreScreen(cx, s)}}
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	narrow.Settle()
@@ -212,7 +215,7 @@ func TestPhoneSearchInJapanese(t *testing.T) {
 func TestPhoneSearchFindsOnlyWhatItsPagesShow(t *testing.T) {
 	// These rows wait for a connected computer, or for a choice or data that brings them up.
 	waits := func(id string) bool {
-		return strings.HasPrefix(id, "access.") || strings.HasPrefix(id, "tunnels.") || strings.HasPrefix(id, "daemon.placement") || slices.Contains([]string{"daemon.cluster", "appearance.plugin-theme", "notifications.volume", "metadata.model", "backup-models.add", "general.failed-checks", "cleanup.inactive-action", "about.licenses", "daemon.proxy", "skills.repository", "worktrees.folder", "prompts.quick-replies"}, id)
+		return strings.HasPrefix(id, "access.") || strings.HasPrefix(id, "tunnels.") || strings.HasPrefix(id, "daemon.placement") || slices.Contains([]string{"daemon.cluster", "appearance.plugin-theme", "notifications.volume", "metadata.model", "backup-models.add", "general.failed-checks", "cleanup.inactive-action", "about.licenses", "daemon.proxy", "daemon.storage", "skills.repository", "worktrees.folder", "prompts.quick-replies", "metadata.suggest-replies"}, id)
 	}
 	more, _ := startHosts(t, nil, MoreScreen)
 	finds := searchSettings(more)
@@ -221,7 +224,7 @@ func TestPhoneSearchFindsOnlyWhatItsPagesShow(t *testing.T) {
 	for _, sec := range state.SettingsSections {
 		app, s := startHosts(t, nil, func(cx *core.Scope, s *state.AppState) core.Node {
 			s.SettingsSection.Set(sec.ID)
-			s.Shell.MoreDetailOpen.Set(true)
+			s.Shell.DetailOpen.Set(true)
 			return PhoneSettingsPage(cx, s, sec.ID)
 		})
 		for _, e := range state.SettingsIndex {
@@ -282,7 +285,7 @@ func startSettings(t *testing.T, section string) (*nsgotest.App, *state.AppState
 	t.Helper()
 	app, s := startHosts(t, nil, func(cx *core.Scope, s *state.AppState) core.Node {
 		s.SettingsSection.Set(section)
-		s.Shell.MoreDetailOpen.Set(true)
+		s.Shell.DetailOpen.Set(true)
 		return PhoneSettingsPage(cx, s, section)
 	})
 	app.Resize(320, 720)

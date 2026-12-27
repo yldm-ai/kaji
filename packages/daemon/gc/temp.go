@@ -13,11 +13,11 @@ import (
 	"time"
 )
 
-// tempNames are the temporary files and directories that one operation makes and removes again, so an old one was left by a process that was killed. Names whose files a running session, a worker or a user may still need are left out on purpose: kaji-mcp-, kaji-picture-, kaji-agent-, kaji-cluster-, kaji-demo- and kaji-prompt-.
-var tempNames = regexp.MustCompile(`^(go-build\d+|kaji-(snapshot|photo|check|start|playtest|release-test|swarm)-.+|kaji-task-.+\.patch|kaji-stt-\d+\.wav)$`)
+// tempNames are the temporary files and directories that one operation makes and removes again, so an old one was left by a process that was killed. Names whose files a running session, a worker or a user may still need are left out on purpose: kaji-mcp-, kaji-picture-, kaji-agent-, kaji-cluster-, kaji-demo- and kaji-prompt-. The number is what os.MkdirTemp appends, so a folder that somebody named kaji-check-results stays.
+var tempNames = regexp.MustCompile(`^(go-build\d+|kaji-(snapshot|photo|check|start|playtest|release-test|swarm)-\d+|kaji-task-\d+\.patch|kaji-stt-\d+\.wav)$`)
 
 // storeTempNames are the leftovers of installing a daemon version, in the directory that holds the versions.
-var storeTempNames = regexp.MustCompile(`^\.(trial|package|source)-.+$`)
+var storeTempNames = regexp.MustCompile(`^\.(trial|package|source|receiving)-.+$`)
 
 // partialNames are downloads of a daemon version that did not finish.
 var partialNames = regexp.MustCompile(`^download-.+$`)

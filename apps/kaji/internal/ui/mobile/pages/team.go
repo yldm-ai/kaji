@@ -8,13 +8,17 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/office"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	orderui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/orders"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -123,7 +127,7 @@ func (t workTeam) add(cx *core.Scope) core.Node {
 	return core.Group{
 		phone.IconButton{TestID: "bots-add-open", Icon: lucide.UserRoundPlus, Tint: phone.ColorsOf(cx).Text, Label: title, OnPress: func() { open.Set(true) }},
 		phone.Sheet{TestID: "bots-add", Open: open.Get, OnClose: func() { open.Set(false) }, Title: title, NoTitle: true, Children: []core.Node{phone.Actions(cx,
-			phone.ActionRow{TestID: "team-hire", Icon: lucide.UserRoundPlus, Text: title, Disabled: func() bool { return away() || !t.desk.Deps.Game.Ready.Get() }, OnPress: pick(func() { app.Shell.OpenPhoneDetail(state.PhoneTeamDetail, teamHire) })},
+			phone.ActionRow{TestID: "team-hire", Icon: lucide.UserRoundPlus, Text: title, Disabled: func() bool { return away() || !t.desk.Deps.Game.Ready.Get() }, OnPress: pick(func() { navigation.Of(app.Shell).OpenPhoneDetail(navigation.PhoneTeamDetail, teamHire) })},
 			phone.ActionRow{TestID: "bots-header-new-btn", Icon: lucide.Bot, Text: func() string { return locales.PhWorkNewBot(cx) }, Disabled: away, OnPress: pick(func() { app.Bots.OpenNewBot("templates") })},
 			phone.ActionRow{TestID: "bots-header-new-group-btn", Icon: lucide.UsersRound, Text: func() string { return locales.PhWorkNewGroup(cx) }, Disabled: away, OnPress: pick(func() { app.Bots.NewBotGroupOpen.Set(true) })},
 			phone.ActionRow{TestID: "bots-header-import-btn", Icon: lucide.FolderInput, Text: func() string { return locales.BotsModalTabImport(cx) }, Disabled: away, OnPress: pick(func() { app.Bots.OpenNewBot("import") })},
@@ -178,19 +182,19 @@ func (t workTeam) tiles(cx *core.Scope) core.Node {
 				return locales.PhWorkToAccept(cx, strconv.Itoa(n))
 			}
 			return ""
-		}, colors.Waiting, t.app.Shell.OpenStudioOrders),
+		}, colors.Waiting, navigation.Of(t.app.Shell).OpenStudioOrders),
 		tile("groups", lucide.MessageCircleMore, locales.PhWorkGroups, func() string {
 			if n := len(t.app.Bots.Groups.Get()); n > 0 {
 				return locales.PhWorkGroupCount(cx, n)
 			}
 			return ""
-		}, colors.Muted, func() { t.app.Shell.OpenPhoneDetail(state.PhoneTeamDetail, teamGroups) }),
+		}, colors.Muted, func() { navigation.Of(t.app.Shell).OpenPhoneDetail(navigation.PhoneTeamDetail, teamGroups) }),
 		tile("operations", lucide.ChartNoAxesColumn, locales.PhWorkOperations, func() string {
 			if n := week(); n > 0 {
 				return locales.PhWorkWeek(cx, strconv.Itoa(n))
 			}
 			return ""
-		}, colors.Muted, func() { t.app.Shell.OpenPhoneDetail(state.PhoneTeamDetail, teamOperations) }),
+		}, colors.Muted, func() { navigation.Of(t.app.Shell).OpenPhoneDetail(navigation.PhoneTeamDetail, teamOperations) }),
 	}}
 }
 
@@ -311,7 +315,7 @@ func (t workTeam) open(e companydata.ControlEmployee) {
 	case e.StaffRecord == nil && e.BotID != "":
 		t.app.Bots.SelectBot(e.BotID)
 	default:
-		t.app.Shell.OpenContact(e.ID)
+		navigation.Of(t.app.Shell).OpenContact(e.ID)
 	}
 }
 
@@ -355,7 +359,7 @@ func (t workTeam) keep(cx *core.Scope, id func() string) func() companydata.Cont
 	}, nil).Get
 }
 
-// PhoneTeamDetail is a page of the company's own, opened with ShellUIState.OpenPhoneDetail(state.PhoneTeamDetail, id). Every id it knows has its case here.
+// PhoneTeamDetail is a page of the company's own, opened with ShellUIState.OpenPhoneDetail(navigation.PhoneTeamDetail, id). Every id it knows has its case here.
 func PhoneTeamDetail(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio, id string) core.Node {
 	t := workTeam{app: app, desk: s.Control, orders: s.Orders}
 	switch id {
@@ -425,9 +429,9 @@ func groupFaces(cx *core.Scope, app *state.AppState, size core.Points, members f
 		return core.Show{When: func() bool { return len(members()) > i }, Then: func(cx *core.Scope) core.Node {
 			a := phone.FaceAvatar{Size: small, Face: func() string {
 				if m := members(); i < len(m) {
-					return phone.BotFace(app, m[i])
+					return portraits.BotFace(app, m[i])
 				}
-				return phone.BotFace(app, protocol.Bot{})
+				return portraits.BotFace(app, protocol.Bot{})
 			}}
 			if i > 0 {
 				a.Badge = badge
@@ -446,7 +450,7 @@ func (t workTeam) hire(cx *core.Scope) core.Node {
 	level, room := core.NewSignal(cx, d.FloorIndex.GetUntracked()), core.NewSignal(cx, "product")
 	look := core.NewSignal(cx, 0)
 	name, skill, provider, model := core.NewSignal(cx, ""), core.NewSignal(cx, ""), core.NewSignal(cx, ""), core.NewSignal(cx, "")
-	colleagues := func() []protocol.StudioEmployee { return screens.FloorStaff(d.Game.Staff.Get(), level.Get()) }
+	colleagues := func() []protocol.StudioEmployee { return office.FloorStaff(d.Game.Staff.Get(), level.Get()) }
 	core.Untracked(cx, func() bool { look.Set(protocol.DefaultStudioHireLook(room.Get(), colleagues())); return true })
 	choosing := core.NewSignal(cx, false)
 	off := func() bool {
@@ -465,7 +469,7 @@ func (t workTeam) hire(cx *core.Scope) core.Node {
 					return core.Style{BorderColor: colors.AccentText()}
 				}
 				return core.Style{BorderColor: core.Transparent}
-			}, Children: []core.Node{phone.FaceAvatar{Size: phone.AvatarRow, Face: func() string { return phone.Face(protocol.StudioEmployee{Look: i}) }}}}
+			}, Children: []core.Node{phone.FaceAvatar{Size: phone.AvatarRow, Face: func() string { return portraits.Face(protocol.StudioEmployee{Look: i}) }}}}
 	}
 	return core.View{TestID: "team-hire-page", Style: phone.Fill, Children: []core.Node{
 		phone.PageHeader(cx, func() string { return locales.PhWorkHire(cx) }, back, nil),

@@ -12,7 +12,6 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
@@ -22,13 +21,13 @@ import (
 
 // UsageDialog shows over the current destination of a wide window while UsageOpen is on: multi-provider quota utilization windows, token totals, and USD spend, and on its Resources tab the memory and CPU of every session, terminal and script. Closing it leaves the user where they were. The compact layout has a page of it (PhoneUsage).
 func UsageDialog(cx *core.Scope, app *state.AppState) core.Node {
-	compact := phoneLayout(cx, app)
+
 	cx.Effect(func() {
 		if app.UsageOpen.Get() {
 			cx.Untrack(func() { app.RefreshUsage(false) })
 		}
 	})
-	return core.Show{When: func() bool { return !compact.Get() }, Then: func(cx *core.Scope) core.Node { return usageDialog(cx, app, func() { RefreshUsage(app) }) }}
+	return usageDialog(cx, app, func() { RefreshUsage(app) })
 }
 
 // RefreshUsage reads what the open tab shows again.
@@ -276,7 +275,7 @@ func usageCardWith(cx *core.Scope, app *state.AppState, colors ui.Colors, compac
 								},
 							},
 							core.Show{When: compact, Then: func(cx *core.Scope) core.Node {
-								return phone.Label(func() string { return usageview.StatusLabel(cx, item().Status) }, phone.TypeMeta, colors.Muted, 1)
+								return Pages.Use(cx).Status(cx, func() string { return usageview.StatusLabel(cx, item().Status) })
 							}, Else: func(cx *core.Scope) core.Node {
 								return motion.Badge{TextFunc: func() string { return usageview.StatusLabel(cx, item().Status) }}
 							}},

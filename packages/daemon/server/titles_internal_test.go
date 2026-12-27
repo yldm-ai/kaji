@@ -18,7 +18,7 @@ func TestTitleProvenanceAndRegenerate(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	d.providers.Register(metadataFakeProvider{})
+	d.providers().Register(metadataFakeProvider{})
 	// Manual mode keeps the test from reaching any real CLI installed on the host.
 	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 		c.MetadataGeneration.Providers = []protocol.MetadataGenerationProvider{{Provider: "fakemeta"}}

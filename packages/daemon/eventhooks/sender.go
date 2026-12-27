@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -57,9 +58,9 @@ type Sender struct {
 	// file keeps the waiting events; empty keeps them in memory only.
 	file string
 
-	mu     sync.Mutex
-	seq    int64
-	closed bool
+	mu      sync.Mutex
+	numbers numbers
+	closed  bool
 	// queue holds the waiting events, and first the one being sent when sending is set.
 	queue   []protocol.HookEvent
 	sending bool
@@ -94,16 +95,10 @@ var (
 	hdrContentTypeJSON     = []string{"application/json"}
 	hdrUserAgentKaji       = []string{"Kaji"}
 	genericTimestampHeader = schedule.WebhookTimestampHeader(protocol.WebhookPresetGenericHMAC)
-	postScratchPool        = sync.Pool{
-		New: func() any {
-			return &postScratch{
-				hdr: make(http.Header, 6),
-			}
-		},
-	}
 )
 
-type postScratch struct {
+// postRequest is one request with its body and headers. It is made anew for each: the transport may still read an earlier one after Do returned an error.
+type postRequest struct {
 	req  http.Request
 	body bytesReadCloser
 	hdr  http.Header
@@ -130,12 +125,13 @@ func newSender(serverID, file string, read func() protocol.EventWebhookConfig, l
 		client: &http.Client{Timeout: attemptTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		wake:   make(chan struct{}, 1), closing: make(chan struct{}), ctx: ctx, cancel: cancel, done: make(chan struct{}),
 	}
+	s.numbers.load(s.numbersFile(), log)
 	s.load()
 	go s.run()
 	return s
 }
 
-// load takes up the events that the last run did not deliver. They keep their IDs, and are numbered as the first ones of this run.
+// load takes up the events that the last run did not deliver, with their IDs and numbers. Those of a version whose numbers did not last get new ones.
 func (s *Sender) load() {
 	if s.file == "" {
 		return
@@ -152,10 +148,26 @@ func (s *Sender) load() {
 		s.queue = nil
 	}
 	for i := range s.queue {
-		s.seq++
-		s.queue[i].Sequence = s.seq
+		if s.queue[i].Stream != s.numbers.Stream {
+			s.numbers.next(&s.queue[i])
+		}
 	}
+	s.saveNumbersLocked()
 	s.onDisk = true
+}
+
+func (s *Sender) numbersFile() string {
+	if s.file == "" {
+		return ""
+	}
+	return strings.TrimSuffix(s.file, ".json") + "-numbers.json"
+}
+
+// saveNumbersLocked keeps the numbers ahead of those in use on disk.
+func (s *Sender) saveNumbersLocked() {
+	if err := s.numbers.save(s.numbersFile(), false); err != nil {
+		s.log.Warn("event webhook: save the numbers of the events", "error", err)
+	}
 }
 
 // saveLocked writes the waiting events down, or removes the file when there are none.
@@ -188,7 +200,7 @@ func (s *Sender) Wants(eventType string) bool { return s.config().Wants(eventTyp
 func (s *Sender) Sequence() int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.seq
+	return s.numbers.Sequence
 }
 
 // Emit queues ev and numbers it. It fills in the ID, the time and the server unless ev has them, as an event of another daemon does. It never blocks.
@@ -207,8 +219,8 @@ func (s *Sender) Emit(ev protocol.HookEvent) {
 	if s.closed {
 		return
 	}
-	s.seq++
-	ev.Sequence = s.seq
+	s.numbers.next(&ev)
+	s.saveNumbersLocked()
 	ev.Summary = ev.Describe()
 	waiting := len(s.queue)
 	if s.sending {
@@ -326,6 +338,9 @@ func (s *Sender) run() {
 func (s *Sender) keep() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.numbers.save(s.numbersFile(), true); err != nil {
+		s.log.Warn("event webhook: save the numbers of the events", "error", err)
+	}
 	if len(s.queue) == 0 {
 		return
 	}
@@ -422,15 +437,7 @@ func (s *Sender) send(ctx context.Context, cfg protocol.EventWebhookConfig, d de
 	if err != nil {
 		return 0, backoff.Permanent(errors.New("invalid URL"))
 	}
-	sc := postScratchPool.Get().(*postScratch)
-	defer func() {
-		sc.body.Reset(nil)
-		sc.req = http.Request{}
-		clear(sc.hdr)
-		clear(sc.vals[:])
-		postScratchPool.Put(sc)
-	}()
-
+	sc := &postRequest{hdr: make(http.Header, 6)}
 	sc.req = *tmpl.WithContext(ctx)
 	sc.body.Reset(d.body)
 	sc.req.Body = &sc.body

@@ -214,7 +214,7 @@ func (o daemonOps) NotifyScheduleRun(sessionID, message string) (protocol.Schedu
 }
 
 func (o daemonOps) ProviderSnapshots(ctx context.Context) []protocol.ProviderSnapshotEntry {
-	return o.d.providers.Snapshots(ctx)
+	return o.d.providers().Snapshots(ctx)
 }
 
 // Config returns the daemon's current configuration.

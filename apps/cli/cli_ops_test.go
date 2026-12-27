@@ -52,6 +52,25 @@ func runCLI(t *testing.T, args ...string) (string, error) {
 	return <-done, runErr
 }
 
+func TestCLIDaemonStorage(t *testing.T) {
+	t.Setenv("KAJI_HOST", "")
+	t.Setenv("KAJI_HOME", "")
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	out, err := runCLI(t, "--host", d.WSURL(), "daemon", "storage")
+	if err != nil || !strings.Contains(out, "database") || !strings.Contains(out, "total") || !strings.Contains(out, "Free on the disk") {
+		t.Fatalf("daemon storage = %q %v", out, err)
+	}
+	out, err = runCLI(t, "--host", d.WSURL(), "-o", "json", "daemon", "storage", "--tidy")
+	var tidied protocol.StorageTidied
+	if err != nil || json.Unmarshal([]byte(out), &tidied) != nil || tidied.Usage.Total == 0 {
+		t.Fatalf("daemon storage --tidy = %q %v", out, err)
+	}
+}
+
 func TestCLISessionOpsEndToEnd(t *testing.T) {
 	t.Setenv("KAJI_HOST", "")
 	t.Setenv("KAJI_HOME", "")
@@ -314,6 +333,23 @@ func TestListSaysTheState(t *testing.T) {
 	}
 	if _, err = runCLI(t, "--host", host, "ls", "--status", "idle"); err == nil || !strings.Contains(err.Error(), "waiting_input") {
 		t.Fatalf("--status idle: %v", err)
+	}
+}
+
+func TestConfigGetShowsTheDefault(t *testing.T) {
+	home := t.TempDir()
+	if _, err := runCLI(t, "--home", home, "daemon", "config", "unset", "gc"); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(home, "config.yaml")); err != nil || strings.Contains(string(b), "gc:") {
+		t.Fatalf("config.yaml = %s, %v", b, err)
+	}
+	out, err := runCLI(t, "--home", home, "daemon", "config", "get", "gc")
+	if err != nil || !strings.Contains(out, "auto: true") || !strings.Contains(out, "build_cache_max_gb: 20") {
+		t.Fatalf("get gc = %q, %v", out, err)
+	}
+	if out, err = runCLI(t, "--home", home, "daemon", "config", "get", "no_such_setting"); err != nil || !strings.Contains(out, "is not set") {
+		t.Fatalf("get no_such_setting = %q, %v", out, err)
 	}
 }
 

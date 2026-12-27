@@ -1,6 +1,11 @@
 package protocol
 
-import "time"
+import (
+	"cmp"
+	"fmt"
+	"strings"
+	"time"
+)
 
 // GitCloneTimeout bounds a clone on the host. Whoever asks for one waits a little longer, to hear how it ended.
 const GitCloneTimeout = 30 * time.Minute
@@ -478,6 +483,31 @@ type ConnectedHost struct {
 	FromFleet bool `json:"fromFleet,omitempty"`
 }
 
+// FindConnectedHost returns the host that ref means: its ID or server ID, or its name in any case. A name that several hosts share is an error, since a guess could send files or a session to the wrong computer.
+func FindConnectedHost(hosts []ConnectedHost, ref string) (ConnectedHost, error) {
+	ref = strings.TrimSpace(ref)
+	var named []ConnectedHost
+	for _, h := range hosts {
+		if ref != "" && (h.ID == ref || h.ServerID == ref) {
+			return h, nil
+		}
+		if strings.EqualFold(h.Name, ref) {
+			named = append(named, h)
+		}
+	}
+	switch {
+	case ref == "" || len(named) == 0:
+		return ConnectedHost{}, fmt.Errorf("connected host %q not found", ref)
+	case len(named) == 1:
+		return named[0], nil
+	}
+	ids := make([]string, len(named))
+	for i, h := range named {
+		ids[i] = cmp.Or(h.ID, h.ServerID)
+	}
+	return ConnectedHost{}, fmt.Errorf("%d connected hosts are called %q, use an ID: %s", len(named), ref, strings.Join(ids, ", "))
+}
+
 type DirectorySyncRequest struct {
 	SourceDir    string   `json:"sourceDir"`
 	TargetDir    string   `json:"targetDir"`
@@ -583,8 +613,10 @@ type SpeechStatus struct {
 	Model       string `json:"model,omitempty"`
 	Voice       string `json:"voice,omitempty"`
 	// Per-site resolution (dictation / voiceMode) and the local model directory.
-	Dictation      *SpeechSiteStatus `json:"dictation,omitempty"`
-	VoiceMode      *SpeechSiteStatus `json:"voiceMode,omitempty"`
+	Dictation *SpeechSiteStatus `json:"dictation,omitempty"`
+	VoiceMode *SpeechSiteStatus `json:"voiceMode,omitempty"`
+	// ReadAloud has the voice only. Hosts that do not know SpeechSiteReadAloud leave it out.
+	ReadAloud      *SpeechSiteStatus `json:"readAloud,omitempty"`
 	LocalModelsDir string            `json:"localModelsDir,omitempty"`
 }
 
@@ -592,7 +624,7 @@ type SpeechTranscribeRequest struct {
 	AudioBase64 string `json:"audioBase64"`
 	MimeType    string `json:"mimeType,omitempty"` // "audio/wav" | "audio/webm"
 	Language    string `json:"language,omitempty"`
-	Site        string `json:"site,omitempty"` // "dictation" (default) | "voiceMode"
+	Site        string `json:"site,omitempty"` // "dictation" (default) | "voiceMode" | "dictationStandIn" | "voiceModeStandIn"
 }
 
 type SpeechTranscribeResponse struct {
@@ -603,7 +635,7 @@ type SpeechTranscribeResponse struct {
 type SpeechSynthesizeRequest struct {
 	Text  string `json:"text"`
 	Voice string `json:"voice,omitempty"`
-	Site  string `json:"site,omitempty"` // "voiceMode" (default) | "dictation"
+	Site  string `json:"site,omitempty"` // "voiceMode" (default) | "readAloud" | "dictation" | "call"
 }
 
 type SpeechSynthesizeResponse struct {

@@ -20,7 +20,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo-terminal/pkg/workspace"
 	"github.com/nsgo-dev/nsgo/audio"
-	"github.com/nsgo-dev/nsgo/base/terminal"
+	"github.com/nsgo-dev/nsgo/audio/voice"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/microphone"
 	"github.com/nsgo-dev/nsgo/mobile"
@@ -130,20 +130,11 @@ func (t OpenFileTab) Dirty() bool { return t.Content != t.Original }
 // Office reports whether the tab shows an Office document. Its Content is then not the file's text but the edits made since Data was loaded (office.Edits), so that unsaved changes, Revert and conflicts work as they do for text.
 func (t OpenFileTab) Office() bool { return t.Binary && office.KindOf(t.Path) != "" }
 
-// LiveTerminal holds an attached NSGo terminal.Terminal backed by a daemon TerminalConn.
-type LiveTerminal struct {
-	Info    protocol.TerminalInfo
-	Conn    *client.TerminalConn
-	Session *terminal.Terminal
-
-	searchMu sync.Mutex
-	onSearch func(terminal.SearchStatus)
-}
-
 // BootOptions configures how AppState initializes (used by both production main and nsgotest).
 type BootOptions struct {
 	BackendKey        updatekey.PublicKey
-	LaunchStudio      bool
+	LaunchStudio      bool // Enter the office directly, including practice builds.
+	StudioApp         bool // The independent Studio client shares the daemon but has its own release stream.
 	LocalRevision     string
 	LaunchSession     *SessionDeepLink
 	DaemonURL         string // if set, connects directly without spawning an embedded daemon
@@ -157,7 +148,9 @@ type BootOptions struct {
 	CacheViewedFiles  bool             // keep viewed files for offline reading on a desktop build too; phones always do
 	Cloudflare        *CloudflareLogin // a secondary window shares the first window's, so signing out in one signs out in all
 	CloudflareHTTP    *http.Client     // sends the requests to Cloudflare, for tests that answer them in the process
-	Host              *HostEntry       // the host to connect to first, when that is not this computer: a secondary window opens on the first window's
+	// OpenCallSound stands in for the microphone and the speakers of voice calls, for tests on a platform, where nsgotest opens the real ones.
+	OpenCallSound func(voice.Config) (CallSound, error)
+	Host          *HostEntry // the host to connect to first, when that is not this computer: a secondary window opens on the first window's
 }
 
 // AppState is the central reactive state graph for the entire Kaji NSGo app.
@@ -273,10 +266,15 @@ type AppState struct {
 	// workspaceWrites and sessionWrites number the local workspace and session writes for RefreshAll (workspace_writes.go).
 	workspaceWrites writeLog
 	sessionWrites   writeLog
+	// projectWrites, labelWrites and scheduleWrites do the same for these lists. refreshes counts the refreshes.
+	projectWrites, labelWrites, scheduleWrites writeLog
+	refreshes                                  uint64
 	// sessionLists counts the session lists RefreshAll has read.
 	sessionLists int
 	// pluginPushes counts the plugin lists the daemon pushed; a RefreshAll list read before the latest push is older than it and dropped.
-	pluginPushes   int
+	pluginPushes int
+	// hubHostPushes counts the lists of connected hosts the daemon pushed, for refreshTunnelsAndHub.
+	hubHostPushes  int
 	providerPushes int
 
 	// Active Workspace State
@@ -296,8 +294,8 @@ type AppState struct {
 	// SplitDraft and SplitAttachments are the split composer's draft, stored per session as the main composer's (see ChatUXState).
 	SplitDraft       *core.Signal[string]
 	SplitAttachments *core.Signal[[]protocol.SessionAttachment]
-	// CompactLayout mirrors the shell's compact breakpoint: compact windows show no split pane.
-	CompactLayout *core.Signal[bool]
+	// SinglePane disables split views, persistent side panels and desktop navigation history.
+	SinglePane *core.Signal[bool]
 	// recentSessions are the sessions shown in the main view, most recent first, for the split toggle.
 	recentSessions     []string
 	lastSelected       string
@@ -378,7 +376,7 @@ type AppState struct {
 	terminalRevision uint64
 	scriptRevision   uint64
 	ActiveTerminalID *core.Signal[string]
-	// TerminalDesk shows the selected workspace's terminals on every layout but the compact one, nil until they are to be shown and the daemon answered. TerminalTab is its active tab and TerminalLayout how it arranges the panes.
+	// TerminalDesk shows the selected workspace's terminals on the desktop, nil until they are to be shown and the daemon answered. TerminalTab is its active tab and TerminalLayout how it arranges the panes.
 	TerminalDesk *core.Signal[*TerminalDesk]
 	// TerminalClose asks to confirm closing a terminal that still runs something, nil when nothing is asked.
 	TerminalClose  *core.Signal[*TerminalCloseRequest]
@@ -418,7 +416,10 @@ type AppState struct {
 	// SelectedProfileID is the session profile the next session started from the composer gets, on the active host; "" for none.
 	SelectedProfileID *core.Signal[string]
 	Skills            *core.Signal[[]protocol.AgentSkill]
-	UsageSnapshots    *core.Signal[[]protocol.UsageSnapshot]
+	// Subagents are those a message to the composer's provider can call in the selected workspace, and subagentsOf says which provider and directory they were read for.
+	Subagents      *core.Signal[[]protocol.SubagentDefinition]
+	subagentsOf    protocol.SubagentDefinitionsRequest
+	UsageSnapshots *core.Signal[[]protocol.UsageSnapshot]
 	// usageAsked numbers RefreshUsage's requests and usageShown is the newest whose answer UsageSnapshots holds, so an older answer landing late does not replace a newer one; usageInFlight counts the requests not answered yet. usageReadAt is when the shown reading was asked for; a snapshot's own FetchedAt also moves when a running session reports a window.
 	usageAsked, usageInFlight atomic.Int64
 	usageShown                int64
@@ -446,6 +447,7 @@ type AppState struct {
 	InspectedToolRow          *core.Signal[*protocol.TimelineRow]
 	RewindTargetRow           *core.Signal[*protocol.TimelineRow]
 	LightboxAttachment        *core.Signal[*protocol.SessionAttachment]
+	PictureShow               *core.Signal[*PictureShow] // what the picture viewer shows, nil while it is closed
 	Markup                    *core.Signal[*PictureMarkup]
 	ModelBrowserOpen          *core.Signal[bool]
 	ImportSessionOpen         *core.Signal[bool]
@@ -459,6 +461,7 @@ type AppState struct {
 	VoiceLevel          *core.Signal[float32]
 	VoiceMuted          *core.Signal[bool]
 	VoiceSpeaking       *core.Signal[bool]
+	ReadingAloud        *core.Signal[string] // what is read aloud, by SpokenKey, and empty when nothing is
 	ShortcutsDialogOpen *core.Signal[bool]
 	ContextWindowOpen   *core.Signal[bool]
 	DiagnosticsOpen     *core.Signal[bool]
@@ -525,6 +528,8 @@ type AppState struct {
 
 	// Streaming dictation, voice-mode phase and assistant session, and local speech models.
 	Speech *SpeechState
+	// Call is the voice call with a session.
+	Call *CallState
 
 	// Workspace shell UI (sidebar grouping, tab layouts, shortcuts, onboarding, changelog, window state)
 	Shell *ShellUIState
@@ -578,36 +583,35 @@ type AppState struct {
 	Deploys *DeployState
 	// Translations shows replies in the language of the app (see translations.go).
 	Translations *TranslationsState
+	// SuggestedReplies are what the user may want to say next (see suggested_replies.go).
+	SuggestedReplies *SuggestedRepliesState
 
 	// hostAhead is how far the active host's clock is ahead of this device's (see host_clock.go).
 	hostAhead *core.Signal[time.Duration]
 
 	// Per-session timelines & live PTY sessions
-	mu                   sync.Mutex
-	timelines            map[string]*core.Signal[[]protocol.TimelineRow]
-	liveTerms            map[string]*LiveTerminal
-	attachingTerms       map[string]bool
-	pendingReattachHost  string
-	pendingReattachTerms map[string]struct{}
-	resolvedPerms        map[string]struct{}
-	issuedTokens         map[string]string // host ID -> device credential issued by a redeemed pairing invitation
-	repairing            *HostEntry        // a saved host being paired again, whose entry in Hosts stays until the daemon has taken the new code
-	speechSession        *core.SpeechSession
-	audioOut             *audio.Output
-	micStream            *microphone.Stream
-	micSamples           []int16
-	client               *client.Client
-	clientHostID         string
-	localDaemon          *localdaemon.Handle
-	reconnectSeq         uint64
-	retrySeq             uint64        // the dial whose next try waits for its time, while it equals reconnectSeq
-	directoryLimit       time.Duration // how long the directory and the workspaces may each take to arrive in a refresh
-	refreshRetry         refreshRetry
-	launchMu             sync.Mutex    // held while this computer's daemon starts
-	launched             chan struct{} // tells WatchHostDaemon that launchLocalDaemon found a daemon
-	launchedURL          string        // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
-	shownDial            uint64        // the dial the connection's status is about (UI goroutine)
-	connStopped          bool          // the last dial failed and is not tried again by itself (UI goroutine)
+	mu             sync.Mutex
+	timelines      map[string]*core.Signal[[]protocol.TimelineRow]
+	resolvedPerms  map[string]struct{}
+	issuedTokens   map[string]string // host ID -> device credential issued by a redeemed pairing invitation
+	repairing      *HostEntry        // a saved host being paired again, whose entry in Hosts stays until the daemon has taken the new code
+	speechSession  *core.SpeechSession
+	audioOut       *audio.Output
+	stopReading    context.CancelFunc // ends what is read aloud
+	micStream      *microphone.Stream
+	micSamples     []int16
+	client         *client.Client
+	clientHostID   string
+	localDaemon    *localdaemon.Handle
+	reconnectSeq   uint64
+	retrySeq       uint64        // the dial whose next try waits for its time, while it equals reconnectSeq
+	directoryLimit time.Duration // how long the directory and the workspaces may each take to arrive in a refresh
+	refreshRetry   refreshRetry
+	launchMu       sync.Mutex    // held while this computer's daemon starts
+	launched       chan struct{} // tells WatchHostDaemon that launchLocalDaemon found a daemon
+	launchedURL    string        // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
+	shownDial      uint64        // the dial the connection's status is about (UI goroutine)
+	connStopped    bool          // the last dial failed and is not tried again by itself (UI goroutine)
 	// localNetworkOK records that Local Network access was granted in this run, so later connections skip asking.
 	localNetworkOK bool
 	// scheduleRunsFor is the schedule whose history ScheduleRuns shows, and scheduleRunsSeq the newest load of it, so an older reply never replaces a newer one.
@@ -737,7 +741,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		FocusedChatPane:      core.NewSignal(cx, ChatPaneMain),
 		SplitDraft:           core.NewSignal(cx, ""),
 		SplitAttachments:     core.NewSignalFunc(cx, []protocol.SessionAttachment(nil), nil),
-		CompactLayout:        core.NewSignal(cx, false),
+		SinglePane:           core.NewSignal(cx, false),
 		ComposerDraft:        core.NewSignal(cx, ""),
 		ComposerProvider:     core.NewSignal(cx, "demo"),
 		ComposerModel:        core.NewSignal(cx, ""),
@@ -774,6 +778,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		Profiles:             core.NewSignalFunc(cx, []protocol.SessionProfile(nil), nil),
 		SelectedProfileID:    core.NewSignal(cx, ""),
 		Skills:               core.NewSignalFunc(cx, []protocol.AgentSkill(nil), nil),
+		Subagents:            core.NewSignalFunc(cx, []protocol.SubagentDefinition(nil), nil),
 		UsageSnapshots:       core.NewSignalFunc(cx, []protocol.UsageSnapshot(nil), nil),
 		Workflows:            core.NewSignalFunc(cx, []protocol.WorkflowSpec(nil), nil),
 		WorkflowRuns:         core.NewSignalFunc(cx, []protocol.WorkflowRun(nil), nil),
@@ -799,6 +804,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		InspectedToolRow:     core.NewSignal[*protocol.TimelineRow](cx, nil),
 		RewindTargetRow:      core.NewSignal[*protocol.TimelineRow](cx, nil),
 		LightboxAttachment:   core.NewSignal[*protocol.SessionAttachment](cx, nil),
+		PictureShow:          core.NewSignal[*PictureShow](cx, nil),
 		Markup:               core.NewSignal[*PictureMarkup](cx, nil),
 		ModelBrowserOpen:     core.NewSignal(cx, false),
 		ImportSessionOpen:    core.NewSignal(cx, false),
@@ -810,6 +816,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		VoiceLevel:           core.NewSignal(cx, float32(0)),
 		VoiceMuted:           core.NewSignal(cx, false),
 		VoiceSpeaking:        core.NewSignal(cx, false),
+		ReadingAloud:         core.NewSignal(cx, ""),
 		ShortcutsDialogOpen:  core.NewSignal(cx, false),
 		ContextWindowOpen:    core.NewSignal(cx, false),
 		DiagnosticsOpen:      core.NewSignal(cx, false),
@@ -849,9 +856,6 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		tsync:                newTimelineSync(),
 		directoryLimit:       30 * time.Second,
 		launched:             make(chan struct{}, 1),
-		liveTerms:            make(map[string]*LiveTerminal),
-		attachingTerms:       make(map[string]bool),
-		pendingReattachTerms: make(map[string]struct{}),
 		Lifecycle:            newDaemonLifecycle(cx),
 	}
 	s.DiffIgnoreWhitespace = core.NewSignal(cx, false)
@@ -878,7 +882,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	{
 		var (
 			tree          sessionTreeIndex
-			treePtr       uintptr
+			treePtr       sliceID
 			treeLen       int
 			treeUpsertSeq uint64
 			treeBuilt     bool
@@ -997,6 +1001,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.checkAfterWake(cx)
 
 	s.Shell = newShellUIState(cx, s)
+	s.watchReading(cx)
 	s.watchTerminalDesk(cx)
 	s.Control = newControlState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)
@@ -1011,10 +1016,14 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Mirror = newMirrorState(cx, s)
 	s.Deploys = newDeployState(cx, s)
 	s.Translations = newTranslationsState(cx, s)
+	s.SuggestedReplies = newSuggestedRepliesState(cx, s)
 	s.initSessionSplit(cx)
-	s.initLocalUpdate(cx)
+	if !opts.StudioApp {
+		s.initLocalUpdate(cx)
+	}
 	s.initCloudflare(cx)
 	s.initLocalVoice(cx)
+	s.Call = newCallState(cx, s)
 	if opts.Tailnet == nil {
 		s.Live = newLiveState(cx, s)
 	}
@@ -1077,23 +1086,10 @@ func (s *AppState) shutdown() {
 	s.reconnectSeq++
 	cl := s.client
 	ld := s.localDaemon
-	terms := make([]*LiveTerminal, 0, len(s.liveTerms))
-	for _, lt := range s.liveTerms {
-		terms = append(terms, lt)
-	}
-	s.liveTerms = make(map[string]*LiveTerminal)
 	s.client = nil
 	s.localDaemon = nil
 	s.mu.Unlock()
 
-	for _, lt := range terms {
-		if lt.Session != nil {
-			_ = lt.Session.Close()
-		}
-		if lt.Conn != nil {
-			_ = lt.Conn.Close()
-		}
-	}
 	if cl != nil {
 		_ = cl.Close()
 	}
@@ -1174,39 +1170,6 @@ func (s *AppState) ConnectHost(host HostEntry) {
 	s.connectHostAttempt(host, 0)
 }
 
-func (s *AppState) resetLiveTerminalsLocked(hostID string, sameHost bool) []*LiveTerminal {
-	if !sameHost {
-		s.pendingReattachHost = ""
-		s.pendingReattachTerms = make(map[string]struct{})
-	} else if len(s.liveTerms) > 0 {
-		if s.pendingReattachHost != hostID {
-			s.pendingReattachHost = hostID
-			s.pendingReattachTerms = make(map[string]struct{})
-		}
-		for id := range s.liveTerms {
-			s.pendingReattachTerms[id] = struct{}{}
-		}
-	}
-	terms := make([]*LiveTerminal, 0, len(s.liveTerms))
-	for _, lt := range s.liveTerms {
-		terms = append(terms, lt)
-	}
-	s.liveTerms = make(map[string]*LiveTerminal)
-	s.attachingTerms = make(map[string]bool)
-	return terms
-}
-
-func closeLiveTerminals(terms []*LiveTerminal) {
-	for _, lt := range terms {
-		if lt.Session != nil {
-			_ = lt.Session.Close()
-		}
-		if lt.Conn != nil {
-			_ = lt.Conn.Close()
-		}
-	}
-}
-
 func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	s.mu.Lock()
 	if s.closed {
@@ -1220,10 +1183,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	}
 	old := s.client
 	s.client = nil
-	sameHost := s.clientHostID == host.ID || s.pendingReattachHost == host.ID
-	staleTerms := s.resetLiveTerminalsLocked(host.ID, sameHost)
 	s.mu.Unlock()
-	closeLiveTerminals(staleTerms)
 	if old != nil {
 		_ = old.Close()
 	}
@@ -1420,11 +1380,11 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				}
 				if filepath.Clean(ws.Cwd) == filepath.Clean(cwd) {
 					// A chosen repository that stopped being one is not shown as a folder without git: the refresh finds out and goes back to the list.
-					if s.ActiveRepository() == "" || isRepositoryRoot(status) {
+					if s.ActiveRepository() == "" || isChosenRepository(s.ActiveRepository(), status) {
 						s.setCheckoutStatus(status)
 					}
 					s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
-				} else if filepath.Clean(folder.Cwd) == filepath.Clean(cwd) {
+				} else if filepath.Clean(folder.Cwd) == filepath.Clean(cwd) || slices.Contains(folder.ExtraDirs, cwd) {
 					// The files, the scripts and the list of repositories are the folder's.
 					s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 				}
@@ -1574,6 +1534,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		if _, saved := s.savedHost(host.ID); saved && s.lastHost != nil && !host.IsLocal && s.lastHost.GetUntracked() != host.ID {
 			_ = s.lastHost.Set(host.ID)
 		}
+		s.newConnection()
 		s.Chat.connectPreferences(cl)
 		s.ConnStatus.Set("connected")
 		s.ConnError.Set("")
@@ -1647,12 +1608,12 @@ func (s *AppState) refreshAll(done func()) {
 	}
 	cmdProvider := s.ComposerProvider.GetUntracked()
 	cmdCwd := s.selectedWorkspaceCwdUntracked()
-	wsSince := s.workspaceWrites.count.Load()
-	agSince := s.sessionWrites.count.Load()
+	at := s.beginRefresh()
 	plugSince := s.pluginPushes
 	providersSince, providerReads := s.providerPushes, s.providerReads
 	s.LoadSessionPRRefs()
 	s.loadRunningScripts(cl)
+	s.loadSubagents(cl)
 	go func() {
 		// What the app cannot do without has its own time each, so that one slow answer does not take it from the others.
 		dirCtx, dirCancel := context.WithTimeout(context.Background(), s.directoryLimit)
@@ -1677,11 +1638,11 @@ func (s *AppState) refreshAll(done func()) {
 				return
 			}
 			s.Scope.Batch(func() {
-				if projErr == nil {
-					s.Projects.Set(projects)
+				if projErr == nil && s.projectWrites.land(at.number) {
+					s.Projects.Set(mergeListed(projects, s.Projects.GetUntracked(), &s.projectWrites, at.projects, func(p protocol.Project) (string, int64) { return p.ID, p.Sequence }, true))
 				}
-				if wsErr == nil {
-					merged := s.mergeWorkspaceSnapshot(workspaces, wsSince)
+				if wsErr == nil && s.workspaceWrites.land(at.number) {
+					merged := s.mergeWorkspaceSnapshot(workspaces, at.workspaces)
 					known := map[string]protocol.Workspace{}
 					for _, w := range s.Workspaces.GetUntracked() {
 						known[w.ID] = w
@@ -1698,36 +1659,13 @@ func (s *AppState) refreshAll(done func()) {
 				if projErr == nil && wsErr == nil {
 					s.Home.directoryLoaded()
 				}
-				if lblErr == nil {
-					s.Labels.Set(labels)
+				if lblErr == nil && s.labelWrites.land(at.number) {
+					s.Labels.Set(mergeListed(labels, s.Labels.GetUntracked(), &s.labelWrites, at.labels, func(l protocol.WorkspaceLabel) (string, int64) { return l.ID, l.Sequence }, true))
 				}
-				if agErr == nil {
-					// Merge with live pushed snapshots so a slower ListSessions RPC never clobbers
-					// newer PendingPermissions / status updates received via OnSessionUpdate.
-					existing := make(map[string]protocol.SessionSnapshot)
-					for _, cur := range s.Sessions.GetUntracked() {
-						existing[cur.ID] = cur
-					}
-					merged := make([]protocol.SessionSnapshot, 0, len(sessions))
-					for _, fetched := range sessions {
-						if s.trackVoiceSession(fetched) {
-							continue
-						}
-						fetched = s.stripResolvedPermissions(fetched)
-						if cur, ok := existing[fetched.ID]; ok {
-							cur = s.stripResolvedPermissions(cur)
-							staleFetched := cur.Sequence > fetched.Sequence ||
-								(fetched.Sequence == cur.Sequence && fetched.Status == protocol.SessionStatusRunning &&
-									(len(cur.PendingPermissions) > len(fetched.PendingPermissions) || len(cur.PendingQuestions) > len(fetched.PendingQuestions)))
-							if staleFetched {
-								merged = append(merged, cur)
-								continue
-							}
-						}
-						merged = append(merged, fetched)
-					}
+				if agErr == nil && s.sessionWrites.land(at.number) {
+					merged := slices.DeleteFunc(sessions, s.trackVoiceSession)
 					s.sessionLists++
-					s.Sessions.Set(s.mergeSessionSnapshot(merged, agSince))
+					s.Sessions.Set(s.mergeSessionSnapshot(merged, at.sessions))
 				}
 				if provErr == nil && len(provs) > 0 && providersSince == s.providerPushes {
 					s.setProviders(provs, providerReads)
@@ -1735,8 +1673,8 @@ func (s *AppState) refreshAll(done func()) {
 				if cmdErr == nil {
 					s.Commands.Set(cmds)
 				}
-				if schedErr == nil {
-					s.Schedules.Set(scheds)
+				if schedErr == nil && s.scheduleWrites.land(at.number) {
+					s.Schedules.Set(mergeListed(scheds, s.Schedules.GetUntracked(), &s.scheduleWrites, at.schedules, func(sc protocol.Schedule) (string, int64) { return sc.ID, 0 }, false))
 				}
 				if plugErr == nil && s.pluginPushes == plugSince {
 					s.Plugins.Set(plugs)
@@ -1762,8 +1700,6 @@ func (s *AppState) refreshAll(done func()) {
 					if ws := s.workspaceByID(wsID); ws != nil {
 						s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 					}
-				} else if s.hasPendingReattachTerms() {
-					s.reattachHostTerminals(cl)
 				}
 			}
 			if len(s.UsageSnapshots.GetUntracked()) == 0 {
@@ -1969,9 +1905,10 @@ func (s *AppState) SelectWorkspace(wsID string) {
 	var foundSession string
 
 	s.Scope.Batch(func() {
-		if s.Shell != nil && s.CompactLayout.GetUntracked() {
-			// A phone opens the conversation, whatever lay over it or was open beside it.
-			s.Shell.leaveOverlays()
+		if s.Shell != nil && s.SinglePane.GetUntracked() {
+			if pages := s.Shell.Pages; pages != nil {
+				pages.LeaveOverlays()
+			}
 			s.ActivePane.Set(PaneChat)
 		}
 		s.SelectedWorkspaceID.Set(wsID)
@@ -2092,9 +2029,13 @@ func (s *AppState) leaveWorkspace() {
 
 // SelectSession switches to a specific session and fetches its authoritative timeline.
 func (s *AppState) SelectSession(sessionID string) {
+	provider := s.ComposerProvider.GetUntracked()
 	s.Scope.Batch(func() { s.showSession(sessionID) })
 	if sessionID != "" {
 		s.LoadTimeline(sessionID)
+	}
+	if s.ComposerProvider.GetUntracked() != provider {
+		s.RefreshComposerCommands()
 	}
 }
 
@@ -2148,8 +2089,9 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 	if cl == nil || cwd == "" {
 		return
 	}
-	gitCwd, repository := cwd, ""
+	gitCwd, repository, further := cwd, "", false
 	if ws := s.SelectedWorkspace(); ws != nil && ws.ID == wsID {
+		further = len(ws.ExtraDirs) > 0
 		if repository = s.ActiveRepository(); repository != "" {
 			cwd, baseBranch = ws.Cwd, ""
 			gitCwd = s.GitWorkspace().Cwd
@@ -2201,9 +2143,9 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 		var listed, gone bool
 		var err error
 		if repository == "" {
-			st, repositories, listed, err = readCheckout(ctx, cl, cwd, baseBranch, repositoriesKnown)
+			st, repositories, listed, err = readCheckout(ctx, cl, cwd, baseBranch, further, repositoriesKnown)
 		} else {
-			st, repositories, listed, gone, err = readRepository(ctx, cl, cwd, repository, repositoriesKnown)
+			st, repositories, listed, gone, err = readRepository(ctx, cl, cwd, repository, further, repositoriesKnown)
 		}
 		return func() {
 			if err != nil {
@@ -2225,7 +2167,7 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 			switch {
 			case listed:
 				s.showRepositories(repositories)
-			case repository == "" && st.IsGitRepo && repositoriesKnown:
+			case repository == "" && st.IsGitRepo && !further && repositoriesKnown:
 				s.FolderRepositories.Set(protocol.FolderRepositories{})
 			case repositoriesKnown:
 				s.refreshRepositories()
@@ -2312,7 +2254,7 @@ func (s *AppState) setCheckoutStatus(st protocol.CheckoutStatus) {
 	s.CheckoutStatus.Set(&st)
 }
 
-// noteCheckoutStatus gives every workspace in cwd the status the daemon read there, so that its row and the question before an archive go by what is on disk now. The daemon reads it against the default branch, so a workspace keeps the base it has.
+// noteCheckoutStatus gives every workspace in cwd the status the daemon read there, so that its row and the question before an archive go by what is on disk now. An older daemon reads it against the default branch, so a workspace keeps the base it has.
 func (s *AppState) noteCheckoutStatus(cwd string, st protocol.CheckoutStatus) {
 	list := slices.Clone(s.Workspaces.GetUntracked())
 	changed := false
@@ -2408,6 +2350,8 @@ func (s *AppState) handleSlashCommand(text string) bool {
 	case "/goal":
 		s.handleGoalCommand(text, rawArgs)
 		return true
+	case "/loop":
+		return s.handleLoopCommand(s.SelectedSessionID.GetUntracked(), text, rawArgs, len(s.PendingAttachments.GetUntracked()), func() { s.ComposerDraft.Set(text) })
 	case "/fork":
 		if agID := s.SelectedSessionID.GetUntracked(); agID != "" {
 			s.ForkSession(agID, 0)
@@ -2760,7 +2704,7 @@ func (s *AppState) resolveLocalPermission(req protocol.PermissionResponseRequest
 					}
 				}
 				out[i].PendingPermissions = rem
-				out[i].Sequence++
+				s.sessionWrites.mark(sessionID)
 				out[i].UpdatedAt = time.Now().UTC()
 			}
 		}
@@ -2808,7 +2752,7 @@ func (s *AppState) RemovePermissionRule(sessionID, ruleID string) {
 	}()
 }
 
-// restorePermission puts p back at place at of session sessionID's requests after an answer that did not reach the host. The Sequence goes back too, or RefreshAll would keep the local snapshot over the host's.
+// restorePermission puts p back at place at of session sessionID's requests after an answer that did not reach the host.
 func (s *AppState) restorePermission(sessionID string, at int, p protocol.SessionPermissionRequest) {
 	s.Sessions.Update(func(list []protocol.SessionSnapshot) []protocol.SessionSnapshot {
 		out := slices.Clone(list)
@@ -2818,7 +2762,6 @@ func (s *AppState) restorePermission(sessionID string, at int, p protocol.Sessio
 				continue
 			}
 			a.PendingPermissions = slices.Insert(slices.Clone(a.PendingPermissions), min(at, len(a.PendingPermissions)), p)
-			a.Sequence--
 		}
 		return out
 	})
@@ -2967,7 +2910,8 @@ func (s *AppState) StartDemoWorkspace(done func(error)) {
 			return
 		}
 
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		// The workspace shows in the list also when its answer comes too late to open it, so a busy computer gets time.
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		resp, err := cl.CreateDemoWorkspace(ctx)
 		s.Scope.Post(func() {
@@ -3299,7 +3243,6 @@ func (s *AppState) killTerminal(id string, done func()) {
 				s.NotifyError(err.Error())
 				return
 			}
-			s.releaseLiveTerminal(id)
 			if s.SelectedWorkspaceID.GetUntracked() == ws {
 				s.dropTerminal(id)
 			}
@@ -3480,109 +3423,11 @@ func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
 			case err != nil:
 				s.NotifyError(err.Error())
 			default:
-				s.showNewTerminal(cl, info)
+				// The desk gives it a tab.
+				s.activateTerminal(info)
 			}
 		})
 	}()
-}
-
-// showNewTerminal shows a terminal the daemon has just started.
-func (s *AppState) showNewTerminal(cl *client.Client, info protocol.TerminalInfo) {
-	if s.CompactLayout.GetUntracked() {
-		s.attachTerminal(cl, info, false)
-		return
-	}
-	// The desk gives it a tab.
-	s.activateTerminal(info)
-}
-
-// AttachTerminal connects an NSGo base/terminal.Session to a daemon terminal slot via TerminalConn, for the compact layout's page.
-func (s *AppState) AttachTerminal(info protocol.TerminalInfo) {
-	if cl := s.Client(); cl != nil {
-		s.attachTerminal(cl, info, false)
-	}
-}
-
-func (s *AppState) reattachTerminal(cl *client.Client, info protocol.TerminalInfo) {
-	s.attachTerminal(cl, info, true)
-}
-
-func (s *AppState) attachTerminal(cl *client.Client, info protocol.TerminalInfo, reattach bool) {
-	s.mu.Lock()
-	if _, exists := s.liveTerms[info.ID]; exists {
-		s.mu.Unlock()
-		s.postTerminalResult(cl, info, nil, reattach)
-		return
-	}
-	if s.attachingTerms[info.ID] {
-		s.mu.Unlock()
-		return
-	}
-	s.attachingTerms[info.ID] = true
-	s.mu.Unlock()
-
-	go func() {
-		defer func() {
-			s.mu.Lock()
-			delete(s.attachingTerms, info.ID)
-			s.mu.Unlock()
-		}()
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		tc, err := cl.OpenTerminalConn(ctx, info.ID)
-		if err != nil {
-			s.postTerminalResult(cl, info, err, reattach)
-			return
-		}
-		lt := &LiveTerminal{Info: info, Conn: tc}
-		sess, err := terminal.New(terminal.Options{
-			Conn:        tc,
-			CursorBlink: true,
-			OnSearch:    lt.searchChanged,
-		})
-		if err != nil {
-			_ = tc.Close()
-			s.postTerminalResult(cl, info, err, reattach)
-			return
-		}
-		s.mu.Lock()
-		if s.client != cl || s.closed {
-			s.mu.Unlock()
-			_ = sess.Close()
-			_ = tc.Close()
-			return
-		}
-		lt.Session = sess
-		s.liveTerms[info.ID] = lt
-		s.mu.Unlock()
-		s.postTerminalResult(cl, info, nil, reattach)
-	}()
-}
-
-func (s *AppState) postTerminalResult(cl *client.Client, info protocol.TerminalInfo, err error, reattach bool) {
-	s.Scope.Post(func() {
-		if s.Client() != cl {
-			return
-		}
-		if err != nil {
-			s.NotifyError(err.Error())
-			return
-		}
-		if reattach {
-			s.upsertTerminal(info)
-			if s.ActiveTerminalID.GetUntracked() == "" && (info.WorkspaceID == "" || info.WorkspaceID == s.SelectedWorkspaceID.GetUntracked()) {
-				s.ActiveTerminalID.Set(info.ID)
-			}
-			return
-		}
-		s.activateTerminal(info)
-	})
-}
-
-func (s *AppState) LiveTerminal(id string) *LiveTerminal {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.liveTerms[id]
 }
 
 func (s *AppState) tailnetDialer(host HostEntry) func(context.Context) (relay.Transport, error) {
@@ -3683,6 +3528,11 @@ func (s *AppState) NotifyError(msg string) {
 
 func (s *AppState) upsertProject(p protocol.Project) {
 	list := append([]protocol.Project(nil), s.Projects.GetUntracked()...)
+	i := slices.IndexFunc(list, func(have protocol.Project) bool { return have.ID == p.ID })
+	if i >= 0 && s.projectWrites.late(p.ID, list[i].Sequence, p.Sequence) {
+		return
+	}
+	s.projectWrites.mark(p.ID)
 	for i := range list {
 		if list[i].ID == p.ID {
 			list[i] = p
@@ -3695,8 +3545,12 @@ func (s *AppState) upsertProject(p protocol.Project) {
 }
 
 func (s *AppState) upsertWorkspace(w protocol.Workspace) {
-	s.workspaceWrites.mark(w.ID)
 	list := append([]protocol.Workspace(nil), s.Workspaces.GetUntracked()...)
+	i := slices.IndexFunc(list, func(have protocol.Workspace) bool { return have.ID == w.ID })
+	if i >= 0 && s.workspaceWrites.late(w.ID, list[i].Sequence, w.Sequence) {
+		return
+	}
+	s.workspaceWrites.mark(w.ID)
 	for i := range list {
 		if list[i].ID == w.ID {
 			prev := list[i]
@@ -3712,7 +3566,15 @@ func (s *AppState) upsertWorkspace(w protocol.Workspace) {
 }
 
 func (s *AppState) upsertLabel(l protocol.WorkspaceLabel) {
+	if s.labelWrites.gone[l.ID] {
+		return
+	}
 	list := append([]protocol.WorkspaceLabel(nil), s.Labels.GetUntracked()...)
+	i := slices.IndexFunc(list, func(have protocol.WorkspaceLabel) bool { return have.ID == l.ID })
+	if i >= 0 && s.labelWrites.late(l.ID, list[i].Sequence, l.Sequence) {
+		return
+	}
+	s.labelWrites.mark(l.ID)
 	for i := range list {
 		if list[i].ID == l.ID {
 			list[i] = l
@@ -3744,16 +3606,20 @@ func (s *AppState) stripResolvedPermissions(a protocol.SessionSnapshot) protocol
 }
 
 func (s *AppState) upsertSession(a protocol.SessionSnapshot) {
-	if s.trackVoiceSession(a) {
+	if s.sessionWrites.gone[a.ID] || s.trackVoiceSession(a) {
 		return
 	}
 	a = s.stripResolvedPermissions(a)
+	list := s.Sessions.GetUntracked()
+	idx := s.sessionIdx.findSession(list, a.ID)
+	if idx >= 0 && s.sessionWrites.late(a.ID, list[idx].Sequence, a.Sequence) {
+		return
+	}
 	s.sessionWrites.mark(a.ID)
 	if a.Archived {
 		s.releaseSideChatPane(a.ID)
 	}
-	list := s.Sessions.GetUntracked()
-	if idx := s.sessionIdx.findSession(list, a.ID); idx >= 0 {
+	if idx >= 0 {
 		prev := &list[idx]
 		prevBadge := !prev.Archived && sessionAttentionPtr(prev) <= AttentionUsageLimited
 		newBadge := !a.Archived && sessionAttentionPtr(&a) <= AttentionUsageLimited
@@ -3795,6 +3661,7 @@ func (s *AppState) upsertSession(a protocol.SessionSnapshot) {
 }
 
 func (s *AppState) removeSession(id string) {
+	s.sessionWrites.remove(id)
 	list := s.Sessions.GetUntracked()
 	next := make([]protocol.SessionSnapshot, 0, len(list))
 	for _, a := range list {
@@ -3899,8 +3766,11 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 		s.noteLiveTimelineRowDelta(*ev.Row, rowIdx, rows)
 	}
 	s.voiceTurnEnded(ev)
-	if h := s.turnHaptic(ev); h != 0 {
-		s.Scope.PlayHaptic(h)
+	s.Call.follow(ev)
+	if s.Shell != nil && s.Shell.Pages != nil {
+		if h := s.Shell.Pages.TurnHaptic(ev); h != 0 {
+			s.Scope.PlayHaptic(h)
+		}
 	}
 	if ev.Type == protocol.StreamTurnCompleted {
 		if ws := s.SelectedWorkspace(); ws != nil {
@@ -3908,7 +3778,7 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 			// The turn may have cloned one.
 			s.SearchRepositories()
 		}
-		if s.VoiceModeEnabled.GetUntracked() && (ev.SessionID == s.SelectedSessionID.GetUntracked() || ev.SessionID == s.Speech.VoiceSessionID()) {
+		if !s.Call.active() && s.VoiceModeEnabled.GetUntracked() && (ev.SessionID == s.SelectedSessionID.GetUntracked() || ev.SessionID == s.Speech.VoiceSessionID()) {
 			rows := s.TimelineSignal(ev.SessionID).GetUntracked()
 			for i := len(rows) - 1; i >= 0; i-- {
 				if rows[i].Item.Type == protocol.TimelineAssistantMessage && strings.TrimSpace(rows[i].Item.Text) != "" {
@@ -3966,6 +3836,7 @@ func (s *AppState) upsertSchedule(sc protocol.Schedule) {
 	if shown {
 		s.LoadScheduleRuns(sc.ID)
 	}
+	s.scheduleWrites.mark(sc.ID)
 	list := append([]protocol.Schedule(nil), s.Schedules.GetUntracked()...)
 	for i := range list {
 		if list[i].ID == sc.ID {

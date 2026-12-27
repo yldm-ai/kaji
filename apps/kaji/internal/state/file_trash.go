@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -44,9 +45,13 @@ func (s *AppState) DeleteEntry(rel string, forGood bool, changed func(), noTrash
 				}
 				return
 			}
+			var unsaved []OpenFileTab
 			if here {
 				for _, t := range s.OpenFiles.GetUntracked() {
 					if t.Path == rel || strings.HasPrefix(t.Path, rel+"/") {
+						if t.Dirty() {
+							unsaved = append(unsaved, t)
+						}
 						s.CloseOpenFile(t.Path)
 					}
 				}
@@ -57,14 +62,19 @@ func (s *AppState) DeleteEntry(rel string, forGood bool, changed func(), noTrash
 				return
 			}
 			sh := s.Shell
-			seq := sh.offerUndo(func() { s.restoreEntry(host, id, cwd, rel, undoID, changed) })
-			s.Toasts.Show(ui.ToastContent{Title: locales.ExplorerTrashed(s.Scope, rel), Action: locales.ShellUndo(s.Scope), OnAction: func() { sh.runUndo(seq) }, Duration: undoWindow, OnClose: func() { sh.closeUndo(seq) }})
+			undo := func() { s.restoreEntry(host, id, cwd, rel, undoID, unsaved, changed) }
+			seq := sh.offerUndo(undo)
+			// The button takes back its own deletion, also when another one came after it.
+			s.Toasts.Show(ui.ToastContent{Title: locales.ExplorerTrashed(s.Scope, rel), Action: locales.ShellUndo(s.Scope), OnAction: func() {
+				sh.closeUndo(seq)
+				undo()
+			}, Duration: undoWindow, OnClose: func() { sh.closeUndo(seq) }})
 		})
 	}()
 }
 
-// restoreEntry puts rel, which DeleteEntry moved to the trash of host as undoID, back into the workspace id.
-func (s *AppState) restoreEntry(host, id, cwd, rel, undoID string, changed func()) {
+// restoreEntry puts rel, which DeleteEntry moved to the trash of host as undoID, back into the workspace id, and opens again the tabs whose text was not saved.
+func (s *AppState) restoreEntry(host, id, cwd, rel, undoID string, unsaved []OpenFileTab, changed func()) {
 	cl := s.Client()
 	if cl == nil || s.ActiveHostID.GetUntracked() != host {
 		s.NotifyError(locales.DaemonNotConnected(s.Scope))
@@ -81,6 +91,13 @@ func (s *AppState) restoreEntry(host, id, cwd, rel, undoID string, changed func(
 			}
 			s.NotifyInfo(locales.ExplorerRestored(s.Scope, rel))
 			if s.SelectedWorkspaceID.GetUntracked() == id && s.ActiveHostID.GetUntracked() == host {
+				for _, t := range unsaved {
+					if !slices.ContainsFunc(s.OpenFiles.GetUntracked(), func(o OpenFileTab) bool { return o.Path == t.Path }) {
+						t.SubscriptionID = ""
+						s.OpenFiles.Set(append(slices.Clone(s.OpenFiles.GetUntracked()), t))
+						s.subscribeOpenFile(cl, cwd, t.Path)
+					}
+				}
 				changed()
 			}
 		})

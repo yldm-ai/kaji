@@ -159,7 +159,7 @@ func (m *Manager) loadOrchestration() error {
 	if err != nil {
 		return err
 	}
-	groups := make(map[string]bool)
+	groups, callers := make(map[string]bool), make(map[string]string)
 	for _, sub := range subs {
 		if m.Gone(sub.CallerSessionID) || (sub.Remote == nil && sub.Queued == nil && m.Gone(sub.ChildSessionID)) {
 			_ = m.store.DeleteFinishSubscription(sub.ID)
@@ -180,15 +180,18 @@ func (m *Manager) loadOrchestration() error {
 			time.AfterFunc(m.orch.ownTurnGrace, func() { m.reportSettled(sub.ChildSessionID) })
 		}
 		if sub.GroupID != "" {
-			groups[sub.GroupID] = true
+			groups[sub.GroupID], callers[sub.GroupID] = true, sub.CallerSessionID
 		}
 	}
 	if err := m.loadSwarms(groups); err != nil {
 		return err
 	}
-	for id := range groups {
-		// The daemon may have stopped between the last child's end and the message about it.
-		time.AfterFunc(0, func() { m.deliverGathered(id) })
+	for id, caller := range callers {
+		// The daemon may have stopped between the last child's end and the message about it, or restoreWorker ends the last child right now. Either way a caller that was cut off as well goes on only when the user says so.
+		time.AfterFunc(0, func() {
+			callerCut, _ := m.cutByExit(caller)
+			m.sendGathered(id, callerCut)
+		})
 	}
 	return m.loadParentQuestions()
 }
@@ -347,6 +350,20 @@ func (m *Manager) providerCanSteer(providerID string) bool {
 // SetWorktreeEnv installs what sessions learn about the worktree of their workspace, such as the port that is its own; other workspaces have nothing to tell.
 func (m *Manager) SetWorktreeEnv(fn func(workspaceID string) map[string]string) {
 	m.worktreeEnv.Store(&fn)
+}
+
+// SetWorkspaceFolders installs what tells sessions of the further folders of their workspace.
+func (m *Manager) SetWorkspaceFolders(fn func(workspaceID string) []string) {
+	m.workspaceFolders.Store(&fn)
+}
+
+// foldersOf are the further folders of a session's workspace that its provider is to work in.
+func (m *Manager) foldersOf(snap protocol.SessionSnapshot) []string {
+	fn := m.workspaceFolders.Load()
+	if fn == nil || snap.WorkspaceID == "" {
+		return nil
+	}
+	return (*fn)(snap.WorkspaceID)
 }
 
 // withWorktreeEnv layers the session's configured environment over that of its worktree, as a workspace's own variables do for its scripts.
@@ -546,6 +563,7 @@ func (m *Manager) interruptWith(req protocol.SendSessionMessageRequest, messageI
 		Source:          src,
 		// A message that interrupts the turn keeps its own stall limit.
 		TurnStallMinutes: req.TurnStallMinutes,
+		Spoken:           req.Spoken,
 	}
 	la.snap.QueuedMessages = append([]protocol.QueuedMessage{msg}, la.snap.QueuedMessages...)
 	la.dispatchAfterCancel = true
@@ -614,6 +632,8 @@ func daemonSourceAttr(src *protocol.SessionMessageSource) string {
 		return "lock"
 	case protocol.SessionMessageKindChecks:
 		return "change-request"
+	case protocol.SessionMessageKindPolicy:
+		return "policy"
 	}
 	return ""
 }

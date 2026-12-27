@@ -20,6 +20,10 @@ type cleanupInput struct {
 	sessionRunning  bool
 	terminalRunning bool
 	setupRunning    bool
+	// goesOn is true when a session there is between two turns and continues by itself.
+	goesOn bool
+	// planned is true when something is to happen there later.
+	planned bool
 	// shared is true when another active workspace uses the same directory.
 	shared bool
 	// scheduleRun is the status of the schedule run that created the workspace, empty when no run did.
@@ -28,10 +32,14 @@ type cleanupInput struct {
 	// swarmTaken is true when only swarm workers that are done worked here and their lead has the work.
 	swarmTaken bool
 	git        protocol.WorkspaceCleanupGit
+	// unlanded is true when HEAD has commits that its merged pull request does not have and the base branch neither.
+	unlanded bool
 	// localFiles is nil until the gitignored files were checked.
 	localFiles *protocol.AtRiskLocalFiles
 	// nested is nil until the worktree was searched for other repositories.
 	nested *protocol.NestedRepositories
+	// processRunning is true when a program works in the worktree that Kaji did not start or that a session left running, or when that could not be found out.
+	processRunning bool
 }
 
 // cleanupMode distinguishes the rule runner from a user who picked workspaces by hand; force is the user's "delete anyway".
@@ -40,7 +48,8 @@ type cleanupMode struct {
 	force  bool
 	// merged is the moment a pull request turned out to be merged: the work that just ended there is what the rule waits for, so it does not count as recent activity.
 	merged bool
-	// archivedDays is set by garbage collection: only the worktrees of workspaces that were archived that many days ago go, whichever rules are on.
+	// gc is garbage collection: of the rules only the merged one counts, and the worktrees of workspaces that were archived archivedDays ago go as well, 0 for none.
+	gc           bool
 	archivedDays int
 }
 
@@ -51,7 +60,7 @@ type cleanupVerdict struct {
 	daysLeft int
 }
 
-// evaluateCleanup is the one decision every cleanup entry point shares (Orca evaluateWorkspaceCleanup): which rule matches, then the first protection that keeps the workspace. Hand-picked workspaces skip the rule and policy checks, and force lifts only the protections of local work.
+// evaluateCleanup is the one decision every cleanup entry point shares (Orca evaluateWorkspaceCleanup): which rule matches, then the first protection that keeps the workspace. Hand-picked workspaces skip the rule and policy checks, and force lifts only the protections of local work and of programs in the folder.
 func evaluateCleanup(in cleanupInput, rules protocol.WorkspaceCleanupRules, source protocol.WorkspaceCleanupPolicySource, now time.Time, mode cleanupMode) cleanupVerdict {
 	if in.ws.Kind != protocol.WorkspaceKindWorktree || in.mainCheckout {
 		return cleanupVerdict{action: protocol.CleanupKeep, keep: protocol.KeepNotRemovable}
@@ -60,15 +69,15 @@ func evaluateCleanup(in cleanupInput, rules protocol.WorkspaceCleanupRules, sour
 		switch {
 		case source == protocol.CleanupPolicyProjectOff:
 			return cleanupVerdict{action: protocol.CleanupKeep, keep: protocol.KeepProjectOff}
-		case mode.archivedDays == 0 && !rules.AnyEnabled():
+		case !mode.gc && !rules.AnyEnabled():
 			return cleanupVerdict{action: protocol.CleanupKeep, keep: protocol.KeepRulesOff}
 		case in.ws.Pinned:
 			return cleanupVerdict{action: protocol.CleanupKeep, keep: protocol.KeepPinned}
 		}
 	}
 	v := matchCleanupRule(in, rules, now)
-	if mode.archivedDays > 0 {
-		v = matchArchived(in, mode.archivedDays, now)
+	if mode.gc {
+		v = matchGC(in, rules, mode.archivedDays, now)
 	}
 	if v.action == protocol.CleanupKeep {
 		if !mode.manual {
@@ -79,12 +88,17 @@ func evaluateCleanup(in cleanupInput, rules protocol.WorkspaceCleanupRules, sour
 	keep := func(cause protocol.WorkspaceCleanupKeepCause) cleanupVerdict {
 		return cleanupVerdict{action: protocol.CleanupKeep, reason: v.reason, keep: cause}
 	}
-	if !mode.manual && !mode.merged && now.Sub(in.lastActivity) < cleanupGrace {
+	recent := !mode.manual && !mode.merged && now.Sub(in.lastActivity) < cleanupGrace
+	if recent && v.reason != protocol.CleanupReasonMerged {
 		return keep(protocol.KeepRecentlyActive)
 	}
 	switch {
 	case in.sessionRunning:
 		return keep(protocol.KeepSessionRunning)
+	case !mode.manual && in.goesOn:
+		return keep(protocol.KeepSessionRunning)
+	case !mode.manual && in.planned:
+		return keep(protocol.KeepPlanned)
 	case in.terminalRunning:
 		return keep(protocol.KeepTerminalRunning)
 	case in.setupRunning:
@@ -115,8 +129,15 @@ func evaluateCleanup(in cleanupInput, rules protocol.WorkspaceCleanupRules, sour
 	case keepWhen != protocol.KeepWhenUncommitted && in.git.Unpushed > 0 && v.reason != protocol.CleanupReasonSwarmWorker:
 		// A lead often merges its workers before it pushes, so the swarm rule does not wait for the push. It only matches when the lead's branch or the default branch contains these commits, and the deletion keeps the worker's own branch unless git finds it merged, so no commit becomes unreachable.
 		return keep(protocol.KeepUnpushed)
+	case v.reason == protocol.CleanupReasonMerged && in.unlanded:
+		return keep(protocol.KeepUnmerged)
 	case keepWhen == protocol.KeepWhenAnyLocalFiles && in.localFiles != nil && in.localFiles.Risky():
 		return keep(protocol.KeepLocalFiles)
+	case in.processRunning:
+		return keep(protocol.KeepProcessRunning)
+	case recent:
+		// After a merge the work that keeps the worktree is reported, and it matters more than the hour.
+		return keep(protocol.KeepRecentlyActive)
 	}
 	return v
 }
@@ -127,7 +148,7 @@ func matchCleanupRule(in cleanupInput, rules protocol.WorkspaceCleanupRules, now
 		return cleanupVerdict{action: protocol.CleanupDelete, reason: reason}
 	}
 	switch {
-	case rules.Merged && in.git.PRState == "merged":
+	case rules.Merged && mergedMatches(in):
 		return del(protocol.CleanupReasonMerged)
 	case rules.FinishedScheduleRuns && in.scheduleRun != "" && in.scheduleRun != protocol.ScheduleRunRunning:
 		return del(protocol.CleanupReasonScheduleRun)
@@ -150,9 +171,25 @@ func matchCleanupRule(in cleanupInput, rules protocol.WorkspaceCleanupRules, now
 	return cleanupVerdict{action: action, reason: protocol.CleanupReasonInactive}
 }
 
-// matchArchived is the rule of garbage collection.
-func matchArchived(in cleanupInput, days int, now time.Time) cleanupVerdict {
-	if !in.ws.Archived {
+// mergedMatches reports whether the pull request of the workspace was merged. A workspace that the user brought back after that stays, and so does one that was made after it, to look at what was merged or because the branch got a second life.
+func mergedMatches(in cleanupInput) bool {
+	if in.git.PRState != "merged" {
+		return false
+	}
+	if in.ws.Archived {
+		return true
+	}
+	pr := cleanupStoredPR(in.ws)
+	before := pr != nil && pr.MergedAt != nil && pr.MergedAt.Before(in.ws.CreatedAt)
+	return !before && (in.ws.AutoArchivedPRURL == "" || in.ws.AutoArchivedPRURL != in.git.PRURL)
+}
+
+// matchGC is the rule of garbage collection: the pull request was merged, or the workspace was archived days ago.
+func matchGC(in cleanupInput, rules protocol.WorkspaceCleanupRules, days int, now time.Time) cleanupVerdict {
+	if rules.Merged && mergedMatches(in) {
+		return cleanupVerdict{action: protocol.CleanupDelete, reason: protocol.CleanupReasonMerged}
+	}
+	if !in.ws.Archived || days == 0 {
 		return cleanupVerdict{action: protocol.CleanupKeep, keep: protocol.KeepNoRule}
 	}
 	if left := idleDaysLeft(in, days, now); left > 0 {

@@ -1,4 +1,4 @@
-.PHONY: dev dev-web test test-app check build cli verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy
+.PHONY: dev dev-web dev-phone build-phone test test-app check build cli verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy
 
 # A shell may still point Go at a temporary directory on an unmounted volume.
 ifeq ($(origin GOTMPDIR),environment)
@@ -10,7 +10,7 @@ endif
 endif
 endif
 
-# The NSGo target of this machine, such as macos_arm64 or linux_x64; override with TARGET=windows_x64 or a comma-separated list.
+# The NSGo target of this machine, such as macos_arm64 or linux_x64; override with TARGET=web or a comma-separated list.
 TARGET ?= $(subst darwin,macos,$(shell go env GOOS))_$(subst amd64,x64,$(shell go env GOARCH))
 
 # Local builds carry a version after the newest release, the same in the app and its CLI: the app replaces a running daemon of another version.
@@ -22,6 +22,10 @@ dev: cli
 
 dev-web:
 	go tool nsgo dev -target web apps/kaji
+
+# The phone's app on an iOS simulator or device, which needs Xcode.
+dev-phone:
+	go tool nsgo dev -target ios apps/kaji/mobile
 
 test:
 	go test ./packages/protocol/...
@@ -37,10 +41,14 @@ test-app:
 
 check:
 	go tool nsgo check apps/kaji
+	go tool nsgo check apps/kaji/mobile
 
 # "-sign -" signs a Mac build ad hoc: without it NSGo leaves the app unsigned and only writes its entitlements beside it.
 build:
 	go tool nsgo build -target $(TARGET) -sign - -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION) -X $(SERVER).Commit=$$(git rev-parse HEAD)" apps/kaji
+
+build-phone:
+	go tool nsgo build -target ios -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" apps/kaji/mobile
 
 cli:
 	go build -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" -o bin/kaji ./apps/cli

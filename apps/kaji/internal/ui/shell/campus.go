@@ -5,6 +5,8 @@ import (
 	"math"
 	"slices"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -91,11 +93,9 @@ type journey struct {
 	startInTools *core.Persisted[bool]
 	party        *party
 	visited      *core.Persisted[[]string]
-	// fromControlRoom marks the return from the control room a narrow window showed in place of the world.
-	fromControlRoom bool
-	guideWMemo      *core.Memo[core.Points]
-	hasGuideMemo    *core.Memo[bool]
-	bannerHMemo     *core.Memo[core.Points]
+	guideWMemo   *core.Memo[core.Points]
+	hasGuideMemo *core.Memo[bool]
+	bannerHMemo  *core.Memo[core.Points]
 }
 
 func newJourney(cx *core.Scope, app *state.AppState) *journey {
@@ -144,15 +144,6 @@ func newJourney(cx *core.Scope, app *state.AppState) *journey {
 		last = nav
 		j.outing.Set(campusGrounds)
 		cx.Untrack(func() {
-			if app.CompactLayout.Get() {
-				// The world stays closed until the window is wide again, and then opens at the desk of the page the user left.
-				j.journal.Set(nav != state.NavStudio)
-				return
-			}
-			if j.fromControlRoom {
-				j.fromControlRoom = false
-				return
-			}
 			j.speaking.Set(-1)
 			j.here.Set(nav.Canonical())
 			if nav == state.NavHome && j.entry == studio.LeaveOffice {
@@ -164,7 +155,7 @@ func newJourney(cx *core.Scope, app *state.AppState) *journey {
 		})
 	})
 	cx.Effect(func() {
-		if app.Home.FocusDispatch.Get() && app.HomeShown() && !app.CompactLayout.Get() {
+		if app.Home.FocusDispatch.Get() && app.HomeShown() {
 			cx.Untrack(func() { j.setJournal(true) })
 		}
 	})
@@ -176,13 +167,11 @@ func newJourney(cx *core.Scope, app *state.AppState) *journey {
 
 func (j *journey) setJournal(on bool) {
 	j.outing.Set(campusGrounds)
-	if !on && !j.app.CompactLayout.GetUntracked() {
+	if !on {
 		j.details.Set(false)
 		j.message.Set(false)
 		j.app.SidebarOpen.Set(false)
 		j.app.ExplorerOpen.Set(false)
-	}
-	if !on {
 		j.explored.Set(true)
 	}
 	j.journal.Set(on)
@@ -232,7 +221,7 @@ func (j *journey) desk(nav state.NavSection) {
 	}
 	if nav == state.NavSettings {
 		// Entering from the map starts at the relay. A pinned section calls OpenSetting immediately afterwards.
-		j.app.Shell.MoreDetailOpen.Set(false)
+		j.app.Shell.DetailOpen.Set(false)
 	}
 	j.app.ActiveNav.Set(nav)
 	j.here.Set(nav)
@@ -242,7 +231,7 @@ func (j *journey) desk(nav state.NavSection) {
 // icon is a district's crest. The Studio shows a gamepad for a game studio and an office building for the host's other company types, matching the sidebar stripe; reading the profile tracks it, so a memo or Dynamic that builds the crest redraws it when the profile loads.
 func (j *journey) icon(d location) func() *core.SVG {
 	if d.nav == state.NavStudio {
-		return studio.KindIcon(j.app.StudioCompany.Profile.Get().Kind)
+		return company.KindIcon(j.app.StudioCompany.Profile.Get().Kind)
 	}
 	return d.icon
 }

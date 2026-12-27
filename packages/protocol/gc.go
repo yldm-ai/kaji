@@ -26,7 +26,7 @@ const (
 type GCConfig struct {
 	// Auto collects by itself. Without it only `kaji gc` does.
 	Auto bool `yaml:"auto"`
-	// IntervalHours is the time between two scheduled collections.
+	// IntervalHours is the time between two scheduled collections of everything. Daemon builds and build caches are looked at more often.
 	IntervalHours int `yaml:"interval_hours"`
 	// LowDiskGB collects at once when a disk that Kaji uses has less free space than this; 0 never does.
 	LowDiskGB int `yaml:"low_disk_gb"`
@@ -73,7 +73,7 @@ type GCKind string
 const (
 	GCDaemonBuild GCKind = "daemon_build" // an installed daemon version
 	GCDownload    GCKind = "download"     // a downloaded one
-	GCWorktree    GCKind = "worktree"     // the worktree of an archived workspace
+	GCWorktree    GCKind = "worktree"     // the worktree of a merged pull request or an archived workspace
 	GCBuildCache  GCKind = "build_cache"  // the entries of a build or test cache that were not used for the longest time
 	GCTemp        GCKind = "temp"         // temporary files of something that ended without removing them
 )
@@ -86,6 +86,8 @@ const (
 	GCTriggerScheduled = "scheduled"
 	GCTriggerLowDisk   = "low_disk"
 	GCTriggerManual    = "manual"
+	// GCTriggerUpkeep only looks at daemon builds and build caches, which grow too fast for the schedule.
+	GCTriggerUpkeep = "upkeep"
 )
 
 // GCItem is one thing that went, or would go.
@@ -103,13 +105,25 @@ type GCItem struct {
 	Title       string `json:"title,omitempty"`
 }
 
-// GCKept is the worktree of an archived workspace that stays.
+// GCKept is the worktree of an archived workspace or of a merged pull request that stays.
 type GCKept struct {
 	Path        string                    `json:"path"`
 	WorkspaceID string                    `json:"workspaceId"`
 	Title       string                    `json:"title,omitempty"`
 	Keep        WorkspaceCleanupKeepCause `json:"keep"`
 	DaysLeft    int                       `json:"daysLeft,omitempty"`
+	// PullRequest is the URL of the merged pull request, empty when the workspace was only archived.
+	PullRequest string `json:"pullRequest,omitempty"`
+	// Error is set instead of Keep when the worktree could not be removed.
+	Error string `json:"error,omitempty"`
+}
+
+// Why says in plain words why the worktree stays.
+func (k GCKept) Why() string {
+	if k.Error != "" {
+		return k.Error
+	}
+	return k.Keep.Text()
 }
 
 // GCRunRequest starts a collection.
@@ -156,11 +170,13 @@ type GCSummary struct {
 type GCStatus struct {
 	Auto    bool `json:"auto"`
 	Running bool `json:"running,omitempty"`
-	// LastRunAt is when the last collection ended, whether or not it found anything; Errors is what went wrong in it.
+	// LastRunAt is when the last collection of everything ended, whether or not it found anything; one that was interrupted does not count. Errors is what went wrong in the last one, also when it only looked at builds and caches, and NextRunAt is when either is due.
 	LastRunAt *time.Time `json:"lastRunAt,omitempty"`
 	Errors    []string   `json:"errors,omitempty"`
 	NextRunAt *time.Time `json:"nextRunAt,omitempty"`
 	// LastFreed is the last collection that freed space.
 	LastFreed       *GCSummary `json:"lastFreed,omitempty"`
 	TotalFreedBytes int64      `json:"totalFreedBytes"`
+	// MergedKept are the worktrees of merged pull requests that are still there.
+	MergedKept []GCKept `json:"mergedKept,omitempty"`
 }

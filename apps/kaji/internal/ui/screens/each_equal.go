@@ -71,6 +71,7 @@ func EqualWorkspace(a, b protocol.Workspace) bool {
 		a.ArenaCheck.Equal(b.ArenaCheck) &&
 		slices.Equal(a.ArchivedSessionIDs, b.ArchivedSessionIDs) &&
 		slices.Equal(a.RepositoryWorktrees, b.RepositoryWorktrees) &&
+		slices.Equal(a.ExtraDirs, b.ExtraDirs) &&
 		equalWorktreeRemovalErrorPtr(a.WorktreeRemovalError, b.WorktreeRemovalError) &&
 		a.WorktreePort == b.WorktreePort &&
 		a.SetupBlocked == b.SetupBlocked &&
@@ -141,7 +142,8 @@ func equalQueuedMessage(a, b protocol.QueuedMessage) bool {
 		companydata.EqualTime(a.CreatedAt, b.CreatedAt) &&
 		a.ClientMessageID == b.ClientMessageID &&
 		companydata.EqualPtr(a.Source, b.Source) &&
-		companydata.EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes)
+		companydata.EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes) &&
+		a.Spoken == b.Spoken
 }
 
 func equalLaterMessage(a, b protocol.LaterMessage) bool {
@@ -342,6 +344,7 @@ func EqualSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		a.LastAssistantText == b.LastAssistantText &&
 		companydata.EqualPtr(a.Recap, b.Recap) &&
 		a.SideChatOf == b.SideChatOf &&
+		a.ReadOnly == b.ReadOnly &&
 		equalMoveProposalPtr(a.MoveProposal, b.MoveProposal) &&
 		slices.Equal(a.RuleProposals, b.RuleProposals) &&
 		companydata.EqualPtr(a.AutoCompact, b.AutoCompact) &&
@@ -572,6 +575,7 @@ func equalToolCallDetailPtr(a, b *protocol.ToolCallDetail) bool {
 		a.URL == b.URL &&
 		a.SubAgentID == b.SubAgentID &&
 		a.Description == b.Description &&
+		slices.Equal(a.Pictures, b.Pictures) &&
 		equalAnyMap(a.RawInput, b.RawInput)
 }
 

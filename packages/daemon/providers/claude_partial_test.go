@@ -300,7 +300,7 @@ while read -r line; do
   echo '{"type":"result","subtype":"success","session_id":"s1"}'
 done
 `
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+	if err := writeProgram(bin, script); err != nil {
 		t.Fatal(err)
 	}
 	argsLog := filepath.Join(dir, "args")
@@ -355,7 +355,7 @@ echo '{"type":"assistant","session_id":"s1","message":{"id":"m1","content":[{"ty
 echo "fatal: out of memory in claude $*" >&2
 exit 1
 `
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+	if err := writeProgram(bin, script); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PROMPT_LOG", prompts)

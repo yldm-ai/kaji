@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -39,15 +40,15 @@ type profileProvider struct {
 	everyAPIExtends string
 
 	// ctx is the owning registry's lifetime; probes stop when it is canceled.
-	ctx            context.Context
-	mu             sync.Mutex
-	catalog        *ProviderCatalog
-	catalogAt      time.Time
-	catalogErr     string
-	refreshing     bool
-	refreshDone    chan struct{}
-	remapSrcPtr    uintptr
-	remapSrcLen    int
+	ctx         context.Context
+	mu          sync.Mutex
+	catalog     *ProviderCatalog
+	catalogAt   time.Time
+	catalogErr  string
+	refreshing  bool
+	refreshDone chan struct{}
+	// remapSrc is the list of base that remappedModels was made from. Keeping it keeps its memory from being given to another list, which would pass for the same one.
+	remapSrc       []protocol.AgentModelDefinition
 	remappedModels []protocol.AgentModelDefinition
 }
 
@@ -200,20 +201,17 @@ func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatal
 			}
 		}
 		if needCopy {
-			srcPtr := uintptr(unsafe.Pointer(unsafe.SliceData(snap.Models)))
-			srcLen := len(snap.Models)
+			src := snap.Models
 			p.mu.Lock()
-			if p.remapSrcPtr == srcPtr && p.remapSrcLen == srcLen && p.remappedModels != nil {
+			if len(p.remapSrc) == len(src) && unsafe.SliceData(p.remapSrc) == unsafe.SliceData(src) {
 				snap.Models = p.remappedModels
 				p.mu.Unlock()
 			} else {
-				models := make([]protocol.AgentModelDefinition, srcLen)
-				copy(models, snap.Models)
+				models := slices.Clone(src)
 				for i := range models {
 					models[i].Provider = p.id
 				}
-				p.remapSrcPtr = srcPtr
-				p.remapSrcLen = srcLen
+				p.remapSrc = src
 				p.remappedModels = models
 				p.mu.Unlock()
 				snap.Models = models

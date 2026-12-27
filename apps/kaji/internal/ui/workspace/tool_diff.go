@@ -30,18 +30,16 @@ func toolDiff(cx *core.Scope, app *state.AppState, detail func() *protocol.ToolC
 	// The view does not size itself to its lines, so it begins as high as they can be and takes their height once it knows it.
 	lines := core.Untracked(cx, func() int { return strings.Count(before(), "\n") + strings.Count(after(), "\n") + 2 })
 	height := core.NewSignal(cx, min(core.Points(lines*toolDiffLine), toolDiffHeight))
-	return atCodeSize(app, func(cx *core.Scope, size core.Points) core.Node {
-		return uidiff.View{
-			TestID: "tool-diff", OldValue: before, NewValue: after, LanguageFunc: lang,
-			Unified: true, NoLineNumbers: true, SoftWrap: true, Selectable: true, Indicators: basediff.IndicatorClassic,
-			FontFamily: app.CodeFamily(), FontSize: size, LineHeight: toolDiffLine,
-			OnScroll: func(e core.ScrollEvent) {
-				if h := e.ContentSize.Height; h > 0 {
-					height.Set(min(h, toolDiffHeight))
-				}
-			},
-			Style:     core.Style{Width: core.Pct(100)},
-			StyleFunc: func() core.Style { return core.Style{Height: core.Pt(height.Get())} },
-		}
-	})
+	return uidiff.View{
+		TestID: "tool-diff", OldValue: before, NewValue: after, LanguageFunc: lang,
+		Unified: true, NoLineNumbers: true, SoftWrap: true, Selectable: true, Indicators: basediff.IndicatorClassic,
+		FontFamily: app.CodeFamily(), FontSizeFunc: app.CodeFontSize, LineHeight: toolDiffLine,
+		OnScroll: func(e core.ScrollEvent) {
+			if h := e.ContentSize.Height; h > 0 {
+				height.Set(min(h, toolDiffHeight))
+			}
+		},
+		Style:     core.Style{Width: core.Pct(100)},
+		StyleFunc: func() core.Style { return core.Style{Height: core.Pt(height.Get())} },
+	}
 }

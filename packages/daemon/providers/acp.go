@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -213,14 +214,22 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	conn := stdiorpc.New(stdin, stdout, stdiorpc.Options{Name: "acp", Handle: func(r *stdiorpc.Request) {
 		switch r.Method {
 		case "session/update":
-			p.handleACPSessionNotification(r.Params, sink, &lastText, seenTools, toolCalls, mcpNames, &stateMu, &state, &usage, replaying.Load(), onCommands)
+			p.handleACPSessionNotification(r.Params, sink, &lastText, seenTools, toolCalls, mcpNames, req.Pictures, &stateMu, &state, &usage, replaying.Load(), onCommands)
 		case "session/request_permission":
 			go p.handleACPPermission(ctx, r, req, sink)
 		case "fs/read_text_file":
-			go p.handleACPReadTextFile(r, req.Cwd)
-		case "fs/write_text_file":
-			go p.handleACPWriteTextFile(r, req.Cwd)
-		case "terminal/create", "terminal/output", "terminal/wait_for_exit", "terminal/kill", "terminal/release":
+			go p.handleACPReadTextFile(r, req.Cwd, req.ExtraDirs...)
+		case "fs/write_text_file", "terminal/create":
+			if req.ReadOnly {
+				_ = r.Reply(nil, errReadOnlyTurn)
+				return
+			}
+			if r.Method == "terminal/create" {
+				go terminals.handle(r.Method, r.Params, r.Reply)
+				return
+			}
+			go p.handleACPWriteTextFile(r, req.Cwd, req.ExtraDirs...)
+		case "terminal/output", "terminal/wait_for_exit", "terminal/kill", "terminal/release":
 			go terminals.handle(r.Method, r.Params, r.Reply)
 		default:
 			if r.Notif && p.vendor.notification != nil && p.vendor.notification(r.Method, r.Params, sink) {
@@ -269,17 +278,24 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 		mcpList = []any{}
 	}
 
+	inFolders := func(params map[string]any) map[string]any {
+		if len(req.ExtraDirs) > 0 && acpTakesDirectories(initRaw) {
+			params["additionalDirectories"] = req.ExtraDirs
+		}
+		return params
+	}
+
 	// 2. Open or resume ACP session
 	providerSessionID := ""
 	if req.Resume != nil && req.Resume.ProviderSessionID != "" {
 		var refused error
 		replaying.Store(true)
 		for _, method := range acpResumeMethods(initRaw) {
-			raw, err := call(method, map[string]any{
+			raw, err := call(method, inFolders(map[string]any{
 				"sessionId":  req.Resume.ProviderSessionID,
 				"cwd":        req.Cwd,
 				"mcpServers": mcpList,
-			})
+			}))
 			if err != nil {
 				if !acpUnknownMethod(err) {
 					refused = err
@@ -304,10 +320,10 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 		}
 	}
 	if providerSessionID == "" {
-		raw, err := call("session/new", map[string]any{
+		raw, err := call("session/new", inFolders(map[string]any{
 			"cwd":        req.Cwd,
 			"mcpServers": mcpList,
-		})
+		}))
 		if err != nil {
 			err = exitError(err)
 			stop()
@@ -1688,6 +1704,7 @@ func (p *ACPProvider) handleACPSessionNotification(
 	seenTools map[string]bool,
 	toolCalls map[string]*ACPToolCall,
 	mcpNames []string,
+	pictures PictureStore,
 	stateMu *sync.Mutex,
 	st *acpSessionState,
 	usage *protocol.SessionUsage,
@@ -1731,7 +1748,7 @@ func (p *ACPProvider) handleACPSessionNotification(
 			if fp.hasRawOutput {
 				rawOutputVal = fp.rawOutputStr
 			}
-			p.dispatchACPToolCall(&fp.update, fp.title, fp.rawInputMap, rawInputVal, rawOutputVal, fp.hasRawInput, fp.hasRawOutput, sink, seenTools, toolCalls, mcpNames)
+			p.dispatchACPToolCall(&fp.update, fp.title, fp.rawInputMap, rawInputVal, rawOutputVal, fp.hasRawInput, fp.hasRawOutput, sink, seenTools, toolCalls, mcpNames, pictures)
 			return
 		}
 	}
@@ -1765,7 +1782,7 @@ func (p *ACPProvider) handleACPSessionNotification(
 		if replaying {
 			return
 		}
-		p.handleACPTypedToolCall(u, sink, seenTools, toolCalls, mcpNames)
+		p.handleACPTypedToolCall(u, sink, seenTools, toolCalls, mcpNames, pictures)
 	case "plan":
 		if replaying || len(u.Entries) == 0 {
 			return
@@ -1834,6 +1851,7 @@ func (p *ACPProvider) handleACPTypedToolCall(
 	seenTools map[string]bool,
 	toolCalls map[string]*ACPToolCall,
 	mcpNames []string,
+	pictures PictureStore,
 ) {
 	var rawInputMap map[string]any
 	var rawInputVal any
@@ -1851,7 +1869,7 @@ func (p *ACPProvider) handleACPTypedToolCall(
 	if u.Title != nil {
 		title = *u.Title
 	}
-	p.dispatchACPToolCall(u, title, rawInputMap, rawInputVal, rawOutputVal, hasRawInput, hasRawOutput, sink, seenTools, toolCalls, mcpNames)
+	p.dispatchACPToolCall(u, title, rawInputMap, rawInputVal, rawOutputVal, hasRawInput, hasRawOutput, sink, seenTools, toolCalls, mcpNames, pictures)
 }
 
 func (p *ACPProvider) dispatchACPToolCall(
@@ -1866,6 +1884,7 @@ func (p *ACPProvider) dispatchACPToolCall(
 	seenTools map[string]bool,
 	toolCalls map[string]*ACPToolCall,
 	mcpNames []string,
+	pictures PictureStore,
 ) {
 	callID := u.ToolCallID
 	if callID == "" {
@@ -1892,6 +1911,9 @@ func (p *ACPProvider) dispatchACPToolCall(
 	}
 	if detail == nil {
 		detail = acpToolDetail(call)
+	}
+	if u.Status == "completed" || u.Status == "failed" {
+		detail.Pictures = pictures.keep(call.Content)
 	}
 	if prev != nil {
 		*prev = call
@@ -2008,7 +2030,8 @@ func acpResumeMethods(initResult json.RawMessage) []string {
 	return []string{"session/load"}
 }
 
-func resolveACPPath(cwd, requested string) (string, error) {
+// resolveACPPath finds the file an agent names, which must lie in cwd or in one of the further folders of its workspace.
+func resolveACPPath(cwd, requested string, extra ...string) (string, error) {
 	if strings.TrimSpace(requested) == "" {
 		return "", errors.New("empty path")
 	}
@@ -2022,8 +2045,11 @@ func resolveACPPath(cwd, requested string) (string, error) {
 	} else {
 		target = filepath.Clean(filepath.Join(absCwd, requested))
 	}
-	rel, err := filepath.Rel(absCwd, target)
-	if err != nil || !filepath.IsLocal(rel) {
+	inside := func(dir string) bool {
+		rel, err := filepath.Rel(dir, target)
+		return err == nil && filepath.IsLocal(rel)
+	}
+	if !inside(absCwd) && !slices.ContainsFunc(extra, inside) {
 		return "", fmt.Errorf("path %q escapes workspace %q", requested, absCwd)
 	}
 	if store.OwnFile(target) {
@@ -2032,14 +2058,14 @@ func resolveACPPath(cwd, requested string) (string, error) {
 	return target, nil
 }
 
-func (p *ACPProvider) handleACPReadTextFile(r *stdiorpc.Request, cwd string) {
+func (p *ACPProvider) handleACPReadTextFile(r *stdiorpc.Request, cwd string, extra ...string) {
 	var params struct {
 		Path  string `json:"path"`
 		Line  int    `json:"line,omitempty"`
 		Limit int    `json:"limit,omitempty"`
 	}
 	_ = json.Unmarshal(r.Params, &params)
-	target, err := resolveACPPath(cwd, params.Path)
+	target, err := resolveACPPath(cwd, params.Path, extra...)
 	if err != nil {
 		_ = r.Reply(nil, stdiorpc.InvalidParams(err.Error()))
 		return
@@ -2068,13 +2094,13 @@ func (p *ACPProvider) handleACPReadTextFile(r *stdiorpc.Request, cwd string) {
 	_ = r.Reply(map[string]any{"content": content}, nil)
 }
 
-func (p *ACPProvider) handleACPWriteTextFile(r *stdiorpc.Request, cwd string) {
+func (p *ACPProvider) handleACPWriteTextFile(r *stdiorpc.Request, cwd string, extra ...string) {
 	var params struct {
 		Path    string `json:"path"`
 		Content string `json:"content"`
 	}
 	_ = json.Unmarshal(r.Params, &params)
-	target, err := resolveACPPath(cwd, params.Path)
+	target, err := resolveACPPath(cwd, params.Path, extra...)
 	if err != nil {
 		_ = r.Reply(nil, stdiorpc.InvalidParams(err.Error()))
 		return
@@ -2198,6 +2224,9 @@ func buildACPPromptBlocks(req TurnRequest) []map[string]any {
 	}
 	return blocks
 }
+
+// errReadOnlyTurn refuses what an agent asks Kaji to change during a turn held to reading.
+var errReadOnlyTurn = errors.New("this side chat only reads: files cannot be written and commands cannot be run")
 
 func (p *ACPProvider) handleACPPermission(ctx context.Context, r *stdiorpc.Request, req TurnRequest, sink EventSink) {
 	var params struct {

@@ -32,7 +32,7 @@ kaji tasks list             # every task given out on any connected host; --stat
 kaji tasks show <id>        # one task: who gave it out, branch, pull request, acceptance, failure, history
 kaji control link           # makes a sign-in link for the control and status pages on a phone; needs control_center.listen
 kaji usage                  # provider usage snapshots
-kaji gc --dry-run           # what garbage collection would remove from the disk, and which archived worktrees stay and why
+kaji gc --dry-run           # what garbage collection would remove from the disk, and which worktrees stay and why
 ```
 
 ## Files
@@ -55,7 +55,7 @@ Read the narrowest useful slice and redact credentials, pairing links, tokens, a
 
 ## Changing state
 
-Do not restart the daemon, edit config, update software, or expose a network listener without the user's explicit permission. On macOS and Linux, running turns and terminals go on across a restart. On Windows the app waits until the sessions are idle, but `kaji daemon restart` cuts running turns short, including the one doing the diagnosis. `kaji daemon busy` lists what a restart would interrupt.
+Do not restart the daemon, edit config, update software, or expose a network listener without the user's explicit permission. On macOS and Linux, running turns and terminals go on across a restart. `kaji daemon busy` lists what a restart would interrupt.
 
 ## Escalate with evidence
 

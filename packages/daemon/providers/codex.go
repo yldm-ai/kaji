@@ -345,7 +345,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			serverName := firstString(params, "serverName")
 			// Auto-accept in full-access mode and for Kaji's own built-in MCP server
 			// (which already enforces Kaji's guardrails and read-only role filters).
-			if req.Mode == "full-access" || serverName == "kaji" {
+			if req.heldMode() == "full-access" || serverName == "kaji" {
 				reply(map[string]any{"action": "accept", "content": map[string]any{}, "_meta": nil})
 				return
 			}
@@ -475,6 +475,9 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				return
 			}
 			if name, status, detail, ok := codexToolItem(item); ok {
+				if msg.Method == "item/completed" {
+					detail.Pictures = req.Pictures.keepCodex(item)
+				}
 				if !seenTools[id] {
 					seenTools[id] = true
 					sink.OnToolCallStart(id, name, detail)
@@ -601,7 +604,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	// 2. Start or resume thread. Auto keeps default's on-request approvals in the workspace-write sandbox, so approval requests reach Kaji's auto review.
 	approvalPolicy := "on-request"
 	sandbox := "workspace-write"
-	switch req.Mode {
+	switch req.heldMode() {
 	case "plan":
 		sandbox = "read-only"
 	case "full-access":
@@ -938,7 +941,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 		args = append(args, "-c", fmt.Sprintf("model_reasoning_effort=%q", req.ThinkingOption))
 	}
 	args = append(args, codexMcpConfigArgs(req.McpServers)...)
-	switch req.Mode {
+	switch req.heldMode() {
 	case "plan":
 		args = append(args, "--sandbox", "read-only")
 	case "full-access":
@@ -1016,6 +1019,9 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 			itype, _ := item["type"].(string)
 			id, _ := item["id"].(string)
 			if name, status, detail, ok := codexToolItem(item); ok {
+				if typ == "item.completed" {
+					detail.Pictures = req.Pictures.keepCodex(item)
+				}
 				if !seenTools[id] {
 					seenTools[id] = true
 					sink.OnToolCallStart(id, name, detail)
@@ -1099,16 +1105,23 @@ func (c *CodexProvider) ListProviderSessions(ctx context.Context, cwd string) ([
 		return nil, err
 	}
 	var out []protocol.ProviderSessionSummary
+	seen := map[string]bool{}
 	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(d.Name(), ".jsonl") {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		// While Codex packs or unpacks a file, both can be there.
+		name, ok := codexRolloutName(d.Name())
+		if !ok || seen[name] {
 			return nil
 		}
 		info, err := d.Info()
 		if err != nil {
 			return nil
 		}
-		sid := codexThreadID(strings.TrimSuffix(d.Name(), ".jsonl"))
-		sessCwd := readCodexSessionCwd(path)
+		seen[name] = true
+		sid := codexThreadID(name)
+		sessCwd := withoutExtendedPrefix(readCodexSessionCwd(path))
 		if cwd != "" && sessCwd != "" && filepath.Clean(sessCwd) != filepath.Clean(cwd) {
 			return nil
 		}
@@ -1130,8 +1143,16 @@ func (c *CodexProvider) ListProviderSessions(ctx context.Context, cwd string) ([
 	return out, nil
 }
 
+// withoutExtendedPrefix drops the prefix \\?\ with which Codex can write a folder on Windows, so that it is the same folder as the workspace's.
+func withoutExtendedPrefix(dir string) string {
+	if share, ok := strings.CutPrefix(dir, `\\?\UNC\`); ok {
+		return `\\` + share
+	}
+	return strings.TrimPrefix(dir, `\\?\`)
+}
+
 func readCodexSessionCwd(path string) string {
-	f, err := os.Open(path)
+	f, err := openCodexRollout(path)
 	if err != nil {
 		return ""
 	}

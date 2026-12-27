@@ -4,6 +4,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -11,5 +12,5 @@ import (
 
 // BotAvatar is the bot as every list draws it.
 func BotAvatar(app *state.AppState, bot func() protocol.Bot, size core.Points, badge func() phone.Badge) phone.FaceAvatar {
-	return phone.FaceAvatar{Face: func() string { return phone.BotFace(app, bot()) }, Size: size, Badge: badge}
+	return phone.FaceAvatar{Face: func() string { return portraits.BotFace(app, bot()) }, Size: size, Badge: badge}
 }

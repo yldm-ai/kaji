@@ -68,7 +68,7 @@ func writeClaudeSessionWrapper(t *testing.T) string {
 	}
 	script := filepath.Join(t.TempDir(), "fake-claude-session.sh")
 	body := fmt.Sprintf("#!/bin/sh\nexport KAJI_CLAUDE_SESSION_HELPER=1\nexec %q -test.run=TestClaudeSessionHelper -- \"$@\"\n", exe)
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+	if err := writeProgram(script, body); err != nil {
 		t.Fatal(err)
 	}
 	return script

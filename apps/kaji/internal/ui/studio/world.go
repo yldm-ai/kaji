@@ -3,12 +3,14 @@ package studio
 
 import (
 	"fmt"
-	"github.com/yldm-ai/kaji/packages/protocol"
 	"io/fs"
 	"math"
 	"runtime/debug"
 	"sync"
 	"time"
+
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
+	"github.com/yldm-ai/kaji/packages/protocol"
 
 	"github.com/nsgo-dev/nsgo-game/pkg/gameloop"
 	"github.com/nsgo-dev/nsgo-game/pkg/input"
@@ -91,15 +93,7 @@ const (
 	SeatCelebrating = "celebrating"
 )
 
-// CommandBeam describes an animated 3D dispatch or transfer arc shown on the office floor.
-type CommandBeam struct {
-	ID       uint64
-	FromRoom string  // "" or "@ceo" starts from the central executive hub
-	ToRoom   string  // target room ID
-	ToSeat   int     // -1 targets room center; 0..3 targets a specific seat
-	Kind     string  // "command" | "dispatch" | "reassign" | "broadcast" | "approve"
-	Duration float32 // seconds; <= 0 defaults to 3.0
-}
+type CommandBeam = company.CommandBeam
 
 // NewCommandBeams returns a comparable pointer for Floor.CommandBeams.
 func NewCommandBeams(beams ...CommandBeam) *[]CommandBeam {
@@ -201,6 +195,10 @@ type world struct {
 	// view is what the last step showed of the player and the camera, and still how long neither has moved.
 	view  sight
 	still float32
+	// steps counts the steps of the loop, and drawn is the count the last GPU frame showed.
+	steps, drawn uint64
+	// quiet is how long the portrait has shown the same people without a move.
+	quiet float32
 }
 
 // The scene follows the player at liveRate. People and screens that only animate in place need restRate, as the city and the beach run, and each frame poses and skins the whole cast, so the rate is most of what an open office costs.
@@ -208,6 +206,8 @@ const (
 	liveRate  = 60
 	restRate  = 30
 	restAfter = .4
+	// portraitLive is how long the portrait beside a page moves after the page opened or its people changed. Then it is a picture, which costs nothing.
+	portraitLive = 2
 )
 
 type sight struct {
@@ -236,6 +236,24 @@ func (w *world) pace(dt float32, f Floor) int {
 		return liveRate
 	}
 	return restRate
+}
+
+// settle counts how long the portrait has been quiet, after pace.
+func (w *world) settle(dt float32, f Floor) {
+	if f.Portrait && w.still >= restAfter {
+		w.quiet += dt
+	} else {
+		w.quiet = 0
+	}
+}
+
+// due says whether a GPU frame has a new step to show, and counts it as shown. The display may ask more often than the loop steps, as while something else in the window moves.
+func (w *world) due(painted bool) bool {
+	if painted && w.steps == w.drawn {
+		return false
+	}
+	w.drawn = w.steps
+	return true
 }
 
 // frame places a room's set: the origin of its back edge and the yaw that turns its front, local +Z, toward the player.
@@ -1339,7 +1357,10 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	// sleep and let the loop follow the OS lifecycle across backgrounding.
 	// A gpu.View renders on every display frame, so without MatchDisplayToRate a 120 Hz display draws each step twice.
 	var loop *gameloop.Loop
-	loop = &gameloop.Loop{Rate: liveRate, OnDemand: true, MatchDisplayToRate: true, Idle: func() bool { return chart.GetUntracked() && floor().Portrait }, Update: func(dt time.Duration) {
+	var limit func(rate int) int
+	loop = &gameloop.Loop{Rate: liveRate, OnDemand: true, MatchDisplayToRate: true, AllowDisplaySleep: true, Idle: func() bool {
+		return floor().Portrait && (chart.GetUntracked() || painted.GetUntracked() && w.quiet >= portraitLive)
+	}, Update: func(dt time.Duration) {
 		f := floor()
 		if opening.GetUntracked() {
 			elapsed += float32(dt.Seconds())
@@ -1351,10 +1372,24 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			}
 		}
 		w.step(float32(dt.Seconds()), f, talk)
-		loop.Rate = w.pace(float32(dt.Seconds()), f)
+		loop.Rate = limit(w.pace(float32(dt.Seconds()), f))
+		w.settle(float32(dt.Seconds()), f)
+		w.steps++
 		frame.Set(frame.GetUntracked() + 1)
 	}}
+	limit = motion.StopWhileAway(cx, loop)
 	loop.Run(cx)
+	var posed Floor
+	cx.Effect(func() {
+		// The floor is made anew whenever an agent does something, mostly with the same people in it.
+		f := floor()
+		if f.Portrait == posed.Portrait && f.Room == posed.Room && f.Names == posed.Names && f.Active == posed.Active {
+			return
+		}
+		posed = f
+		w.quiet = 0
+		loop.MarkDirty()
+	})
 	fill := core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)}
 	var width, height float32
 	canvas := &core.Ref{}
@@ -1466,6 +1501,9 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 					}
 					fw, fh := fr.Size()
 					if chart.GetUntracked() || fw <= 0 || fh <= 0 || w.renderer == nil {
+						return
+					}
+					if !w.due(painted.GetUntracked()) {
 						return
 					}
 					view := floor()

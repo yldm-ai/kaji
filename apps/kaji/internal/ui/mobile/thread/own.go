@@ -52,7 +52,7 @@ func (t *phoneThread) ownSheet(cx *core.Scope) core.Node {
 			core.EachFunc(t.own, func(r protocol.TimelineRow) int64 { return r.Sequence }, reviewdata.EqualTimelineRow, func(cx *core.Scope, row func() protocol.TimelineRow, _ func() int) core.Node {
 				seq := core.Untracked(cx, row).Sequence
 				return core.Group{
-					phone.ActionRow{TestID: "thread-own-" + strconv.FormatInt(seq, 10), Text: func() string { return workspace.PromptPreview(row().Item.Text) }, Value: func() string { return workspace.MessageWhen(cx, row().Timestamp) }, Checked: func() bool { return seq == at }, OnPress: func() {
+					phone.ActionRow{TestID: "thread-own-" + strconv.FormatInt(seq, 10), Text: func() string { return workspace.PromptPreview(row().Item.Text) }, Value: func() string { return workspace.MessageWhen(cx, row().Timestamp) }, ValueWhole: true, Checked: func() bool { return seq == at }, OnPress: func() {
 						t.owned.Set(false)
 						t.JumpToPrompt(seq)
 					}},

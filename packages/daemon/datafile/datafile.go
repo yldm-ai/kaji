@@ -6,7 +6,9 @@ package datafile
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +22,7 @@ import (
 	"time"
 
 	"filippo.io/age"
+	"github.com/yldm-ai/kaji/packages/daemon/agentworker"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/secrets"
@@ -67,14 +70,58 @@ type Manifest struct {
 	MadeAt   time.Time `json:"madeAt"`
 }
 
+const (
+	exportDir = ".export-*"
+	importDir = ".import-*"
+	// exportAge is far longer than an export takes, so a folder of that age belongs to one that was killed.
+	exportAge = 24 * time.Hour
+)
+
+// removeLeftovers removes the folders in home of an export or import that ended before it could do so itself.
+func removeLeftovers(home, pattern string, age time.Duration) error {
+	found, err := filepath.Glob(filepath.Join(home, pattern))
+	for _, dir := range found {
+		info, statErr := os.Lstat(dir)
+		if statErr != nil || !info.IsDir() || time.Since(info.ModTime()) < age {
+			continue
+		}
+		err = errors.Join(err, os.RemoveAll(dir))
+	}
+	return err
+}
+
+type stoppable struct {
+	ctx context.Context
+	r   io.Reader
+	w   io.Writer
+}
+
+func (s stoppable) Read(p []byte) (int, error) {
+	if err := s.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return s.r.Read(p)
+}
+
+func (s stoppable) Write(p []byte) (int, error) {
+	if err := s.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return s.w.Write(p)
+}
+
 // Export writes the data of the daemon in mgr's home directory to w. The daemon may be running.
-func Export(w io.Writer, mgr *config.Manager, version, password string) (Manifest, error) {
+func Export(ctx context.Context, w io.Writer, mgr *config.Manager, version, password string) (Manifest, error) {
+	w = stoppable{ctx: ctx, w: w}
 	m := Manifest{Format: format, Version: version, ServerID: mgr.ServerID(), MadeAt: time.Now().UTC().Truncate(time.Second)}
 	if len(password) < MinPassword {
 		return m, fmt.Errorf("the password needs at least %d characters", MinPassword)
 	}
 	home := mgr.HomeDir()
-	dir, err := os.MkdirTemp(home, ".export-*")
+	if err := removeLeftovers(home, exportDir, exportAge); err != nil {
+		return m, err
+	}
+	dir, err := os.MkdirTemp(home, exportDir)
 	if err != nil {
 		return m, err
 	}
@@ -175,7 +222,8 @@ func addFile(tw *tar.Writer, name, from string) error {
 	if err != nil {
 		return err
 	}
-	if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: info.Size(), ModTime: info.ModTime()}); err != nil {
+	// Of the permissions only the one to run a script means anything on another computer.
+	if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600 | int64(info.Mode()&0o100), Size: info.Size(), ModTime: info.ModTime()}); err != nil {
 		return err
 	}
 	// A conversation may grow meanwhile. What is added after this moment is not part of the file.
@@ -212,13 +260,17 @@ type File struct {
 	dir      string
 }
 
-// Open decrypts and checks a file for the daemon in home. Nothing that daemon uses is touched. Close it afterwards.
-func Open(r io.Reader, home, version, password string) (*File, error) {
+// Open decrypts and checks a file for the daemon in home. Nothing that daemon uses is touched. The caller holds the home directory's instance lock, and closes the file afterwards.
+func Open(ctx context.Context, r io.Reader, home, version, password string) (*File, error) {
+	r = stoppable{ctx: ctx, r: r}
 	identity, err := age.NewScryptIdentity(password)
 	if err != nil {
 		return nil, err
 	}
 	plain, err := age.Decrypt(r, identity)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if err != nil {
 		var wrong *age.NoIdentityMatchError
 		if errors.As(err, &wrong) {
@@ -233,13 +285,16 @@ func Open(r io.Reader, home, version, password string) (*File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the file is damaged: %w", err)
 	}
-	dir, err := os.MkdirTemp(home, ".import-*")
+	if err := removeLeftovers(home, importDir, 0); err != nil {
+		return nil, err
+	}
+	dir, err := os.MkdirTemp(home, importDir)
 	if err != nil {
 		return nil, err
 	}
 	f := &File{home: home, dir: dir}
 	if err := f.unpack(zr, version); err != nil {
-		return nil, errors.Join(err, f.Close())
+		return nil, errors.Join(cmp.Or(ctx.Err(), err), f.Close())
 	}
 	return f, nil
 }
@@ -305,7 +360,7 @@ func unpackFile(root *os.Root, h *tar.Header, from io.Reader) error {
 		}
 	}
 	name := filepath.FromSlash(h.Name)
-	out, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	out, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600|h.FileInfo().Mode()&0o100)
 	if err != nil {
 		return err
 	}
@@ -340,8 +395,19 @@ func (f *File) Apply(mgr *config.Manager, goOn bool) (Result, error) {
 	if err = errors.Join(err, st.Close()); err != nil {
 		return res, err
 	}
+	if err := noAgents(f.home); err != nil {
+		return res, err
+	}
 	res.Kept, err = swap(f.home, f.dir)
 	return res, err
+}
+
+// noAgents refuses while an agent goes on without its daemon. What it says is for the present data, and the daemon ends an agent whose session it does not know.
+func noAgents(home string) error {
+	if n := len(agentworker.Working(filepath.Join(home, "agent-workers"))); n > 0 {
+		return fmt.Errorf("%d of the agents here have not ended yet: start Kaji and let them finish or stop them, then stop it and wait a minute", n)
+	}
+	return nil
 }
 
 func (f *File) prepare(st *store.Store, mgr *config.Manager, goOn bool, res *Result) error {
@@ -443,6 +509,9 @@ func (f *File) takeHostSecrets(st *store.Store) error {
 
 // Undo brings the data back that the last import replaced, and keeps the present data in its place. The caller holds the home directory's instance lock.
 func Undo(home string) (kept string, err error) {
+	if err := noAgents(home); err != nil {
+		return "", err
+	}
 	entries, err := os.ReadDir(filepath.Join(home, "backups"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
@@ -453,9 +522,9 @@ func Undo(home string) (kept string, err error) {
 			continue
 		}
 		if kept, err = swap(home, dir); err != nil {
-			return kept, err
+			return "", err
 		}
-		return kept, os.Remove(dir)
+		return kept, os.RemoveAll(dir)
 	}
 	return "", errors.New("there is no import to undo")
 }
@@ -469,30 +538,12 @@ func swap(home, from string) (kept string, err error) {
 	name := keptPrefix + time.Now().UTC().Format(keptTime)
 	for i := 2; ; i++ {
 		kept = filepath.Join(backups, name)
-		if err := os.Mkdir(kept, 0o700); err == nil {
+		if _, err := os.Lstat(kept); errors.Is(err, fs.ErrNotExist) {
 			break
-		} else if !errors.Is(err, fs.ErrExist) {
+		} else if err != nil {
 			return "", err
 		}
 		name = fmt.Sprintf("%s%s-%d", keptPrefix, time.Now().UTC().Format(keptTime), i)
 	}
-	type step struct{ from, to string }
-	var done []step
-	for _, dirs := range [][2]string{{home, kept}, {from, home}} {
-		for _, name := range moved {
-			s := step{filepath.Join(dirs[0], name), filepath.Join(dirs[1], name)}
-			err := os.Rename(s.from, s.to)
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			if err != nil {
-				for _, d := range slices.Backward(done) {
-					err = errors.Join(err, os.Rename(d.to, d.from))
-				}
-				return "", errors.Join(err, os.Remove(kept))
-			}
-			done = append(done, s)
-		}
-	}
-	return kept, nil
+	return kept, config.SwapData(home, from, kept, moved)
 }

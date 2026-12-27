@@ -28,7 +28,7 @@ func chatShown(s *AppState) bool { return s.shownChat() != "" }
 
 // shownChat is the conversation on screen that the keyboard is for, the split's when its composer last held the keyboard or nothing else shows one, and "" when none is on screen (tracked).
 func (s *AppState) shownChat() string {
-	if s.CompactLayout.Get() || s.ActiveNav.Get() != NavWorkspace {
+	if s.SinglePane.Get() || s.ActiveNav.Get() != NavWorkspace {
 		return ""
 	}
 	main := s.ActivePane.Get() == PaneChat && s.SelectedSessionID.Get() != ""

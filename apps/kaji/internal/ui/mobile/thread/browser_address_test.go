@@ -86,6 +86,18 @@ func TestThePageLeavesATypedAddressAlone(t *testing.T) {
 			load(moved)
 			shows("after the page sent it elsewhere", moved)
 
+			if name == "desktop" {
+				// Where a press takes the focus off the field first, a finger on "Go" leaves the bar before it is heard.
+				write()
+				app.Focus("id:browser-mobile-toggle")
+				shows("as the press takes the focus", moved)
+				app.Press("id:browser-go-btn")
+				shows("once the button is heard", typed)
+				load(moved)
+				app.Press("id:browser-go-btn")
+				shows("after a press without a word typed", moved)
+			}
+
 			write()
 			app.Post(func() { s.Browser.OpenTab("w", first, true, false) })
 			shows("with another tab in front", first)

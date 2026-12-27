@@ -35,6 +35,8 @@ type DaemonLifecycle struct {
 	Updates *DaemonUpdates
 	// Cluster is the active host's daemons (see daemon_cluster.go).
 	Cluster *DaemonCluster
+	// Storage is what the active host's daemon keeps on the disk (see daemon_storage.go).
+	Storage *DaemonStorage
 
 	// Mode is the local daemon's localdaemon.Mode, "stopped" after the user stops it, or "" before launch and for remote hosts.
 	Mode   *core.Signal[string]
@@ -83,6 +85,7 @@ func newDaemonLifecycle(cx *core.Scope) *DaemonLifecycle {
 		KeepAwake:          core.NewSignal(cx, protocol.KeepAwakeStatus{}),
 		Updates:            newDaemonUpdates(cx),
 		Cluster:            newDaemonCluster(cx),
+		Storage:            newDaemonStorage(cx),
 		Mode:               core.NewSignal(cx, ""),
 		PID:                core.NewSignal(cx, 0),
 		Status:             core.NewSignalFunc(cx, map[string]any(nil), nil),
@@ -115,7 +118,8 @@ func (s *AppState) launchLocalDaemon(resolveEnv bool) (string, error) {
 		PreferManaged: true,
 		OwnHome:       own,
 		ConnectOnly:   !manage,
-		AppVersion:    core.App().Version,
+		AppVersion:    localdaemon.BundledVersion(),
+		Studio:        s.opts.StudioApp,
 	})
 	if err != nil {
 		return "", err
@@ -125,8 +129,15 @@ func (s *AppState) launchLocalDaemon(resolveEnv bool) (string, error) {
 		localdaemon.PublishShown(ld)
 	}
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		ld.Close()
+		return "", context.Canceled
+	}
+	previous := s.localDaemon
 	s.localDaemon = ld
 	s.mu.Unlock()
+	previous.Detach()
 	mode, pid, pending := string(ld.Mode()), ld.PID(), ld.PendingUpdate()
 	s.Scope.Post(func() {
 		lc.Home.Set(ld.Home())

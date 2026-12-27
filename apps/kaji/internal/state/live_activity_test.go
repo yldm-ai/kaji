@@ -51,6 +51,70 @@ func TestLiveSessionsOf(t *testing.T) {
 }
 
 // The timer runs from the turn's start as the computer says it, and not at all when it does not: a request, a message or a reconnection during a turn says nothing about its start.
+// The menu of the app's icon, the widgets and the Live Activity call a conversation what the app's lists call it.
+func TestLiveSessionsAreNamedAsInTheApp(t *testing.T) {
+	named := protocol.Workspace{ID: "w1", Title: "Checkout page", Branch: "main", TitleSource: protocol.TitleSourceAuto}
+	fresh := protocol.Workspace{ID: "w1", Title: "main", Branch: "main"}
+	lead := protocol.SessionSnapshot{ID: "lead", Title: "Summarize it", WorkspaceID: "w1", Status: protocol.SessionStatusRunning, UpdatedAt: liveNow}
+	second := lead
+	second.ID, second.Title = "second", "Review it"
+	child := lead
+	child.ID, child.Title, child.ParentSessionID = "child", "Run the tests", "lead"
+	child.PendingPermissions = []protocol.SessionPermissionRequest{liveAsk("p1", "ls")}
+	for _, c := range []struct {
+		name     string
+		space    protocol.Workspace
+		sessions []protocol.SessionSnapshot
+		want     string
+	}{
+		{"alone in its workspace", named, []protocol.SessionSnapshot{lead}, "Checkout page"},
+		{"in a workspace without a name of its own", fresh, []protocol.SessionSnapshot{lead}, "Summarize it"},
+		{"beside another", named, []protocol.SessionSnapshot{lead, second}, "Summarize it, Review it"},
+		{"with a session under it that asks", named, []protocol.SessionSnapshot{lead, child}, "Run the tests"},
+	} {
+		var got []string
+		for _, a := range liveSessionsOf("srv", []protocol.Workspace{c.space}, c.sessions, liveNow) {
+			got = append(got, a.Title)
+		}
+		if strings.Join(got, ", ") != c.want {
+			t.Errorf("a conversation %s is called %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// Large text leaves room for fewer rows, and the foot then counts those left out, in one text with the time.
+func TestMediumWidgetInLargeText(t *testing.T) {
+	list := make([]liveSession, 5)
+	for i := range list {
+		list[i] = liveSession{ID: string(rune('a' + i)), Title: "Title " + string(rune('a'+i)), Kind: AttentionWorking}
+	}
+	for scale, want := range map[float32]struct {
+		rows int
+		foot string
+	}{1: {3, "2 more running · as of 06:34"}, 1.35: {2, "3 more running · as of 06:34"}, 2: {1, "4 more running · as of 06:34"}} {
+		v := liveView{words: locales.In("en"), now: liveNow, widgetRows: widgetRowsAt(scale)}
+		shown := fmt.Sprintf("%+v", (&LiveState{}).widgetMedium(v, list, "as of 06:34", false))
+		if got := strings.Count(shown, "Title "); got != want.rows || !strings.Contains(shown, want.foot) {
+			t.Errorf("at %v the widget lists %d sessions, want %d with %q: %s", scale, got, want.rows, want.foot, shown)
+		}
+	}
+}
+
+// The state stands on its own line in a small widget, whose width it needs.
+func TestSmallWidgetGivesTheStateItsLine(t *testing.T) {
+	v := liveView{words: locales.In("en"), now: liveNow}
+	small, ok := (&LiveState{}).widgetSmall(v, []liveSession{{ID: "a", Title: "Fix login 401", Kind: AttentionPermission}}, "as of 06:34", false).(widget.Column)
+	if !ok {
+		t.Fatal("the small widget is no column")
+	}
+	for _, view := range small.Children {
+		if text, ok := view.(widget.Text); ok && text.Content == "Waiting for approval" {
+			return
+		}
+	}
+	t.Errorf("the state shares its line: %+v", small)
+}
+
 func TestLiveSessionsSince(t *testing.T) {
 	began := liveNow.Add(-40 * time.Minute)
 	since := func(a protocol.SessionSnapshot) time.Time {
@@ -496,6 +560,10 @@ func TestLiveActivityFollowsSettings(t *testing.T) {
 	if shown := fmt.Sprintf("%+v", entries); len(entries) != 2 || entries[1].Date.IsZero() || strings.Contains(shown, "git status") || !strings.Contains(shown, "Check the build") || entries[0].URL == "" {
 		t.Fatalf("widget timeline: %s", shown)
 	}
+	// A small widget opens the session, and a medium one a new conversation as well.
+	if medium := fmt.Sprintf("%+v", entries[0].Families[widget.Medium]); entries[0].URL == composeLink || !strings.Contains(medium, composeLink) {
+		t.Fatalf("the widget opens %q, a medium one shows %s", entries[0].URL, medium)
+	}
 	if n := len(l.app.LiveActivities()); n != 0 {
 		t.Fatalf("%d activities while the switch is off", n)
 	}
@@ -937,5 +1005,25 @@ func BenchmarkLiveSessionsOf_200WS_500Sessions(b *testing.B) {
 		if len(got) != 10 {
 			b.Fatalf("len=%d", len(got))
 		}
+	}
+}
+
+// An update of a session is word from its computer, so what the Lock Screen says is current as of then, not as of when a session last came or went.
+func TestAnUpdateConfirmsTheSessions(t *testing.T) {
+	l := startLiveTest(t, nil)
+	a := l.ask("Check the build")
+	l.app.WaitUntil(20*time.Second, func() bool { _, c := l.last(); return c.Title == "Check the build" })
+	host := func() *liveHost { return l.state.Live.hosts[l.state.ServerInfo.GetUntracked().ServerID] }
+	before := host().confirmed
+	l.app.Advance(2 * time.Second)
+	l.app.Post(func() {
+		i := slices.IndexFunc(l.state.Sessions.GetUntracked(), func(s protocol.SessionSnapshot) bool { return s.ID == a.ID })
+		next := l.state.Sessions.GetUntracked()[i]
+		next.Title = "Check the release build"
+		l.state.upsertSession(next)
+	})
+	l.app.Settle()
+	if got := host().confirmed; !got.After(before) {
+		t.Errorf("after the update the sessions are confirmed as of %v, as before it", got)
 	}
 }

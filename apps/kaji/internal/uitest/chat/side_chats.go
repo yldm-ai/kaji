@@ -10,7 +10,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -43,7 +42,7 @@ func SideChats(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 	}, nsgotest.Size(1440, 860), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Storage(map[string]string{
 		"kaji.language": `{"version":0,"value":"en"}`,
 	}))
@@ -85,6 +84,23 @@ func SideChats(t *testing.T) {
 	app.WaitFor("id:track-pill-side-chats", 3*time.Second)
 	app.Settle()
 	app.Screenshot("side-chats/01-side-pane")
+
+	// It only reads until the switch under its message box allows more, for this side chat alone.
+	readOnly := func(want bool) {
+		t.Helper()
+		app.WaitUntil(5*time.Second, func() bool {
+			list := sideChats(t, cl)
+			return len(list) == 1 && list[0].ReadOnly == want
+		})
+	}
+	readOnly(true)
+	app.Press("id:side-chat-allow-changes")
+	readOnly(false)
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:side-chat-allow-changes").Props.Checked })
+	app.Settle()
+	app.Screenshot("side-chats/01b-may-change")
+	app.Press("id:side-chat-allow-changes")
+	readOnly(true)
 
 	// 2. Add to chat, enabled once the answer has finished streaming, puts it into the parent's composer as a quoted chip.
 	app.WaitUntil(10*time.Second, func() bool { return app.Enabled("id:side-chat-add-to-chat") })

@@ -12,7 +12,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -77,7 +76,7 @@ func AcceptAutomations(t *testing.T) {
 	t.Cleanup(func() { d.Close() })
 	fixture.InstallDemoPlugin(t, d.WSURL(), true)
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 	}, nsgotest.Size(1280, 900), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	cl := fixture.DialTestDaemon(t, d)
 
@@ -177,6 +176,21 @@ func AcceptAutomations(t *testing.T) {
 		return len(list) == 1 && list[0].Name == "Nightly triage v2" && list[0].ID == sc.ID
 	})
 	app.WaitFor(card+" >> text:Nightly triage v2", 3*time.Second)
+
+	// ---- Profile: it takes the place of the provider, and clearing it brings a provider back ----
+	app.Press("id:schedule-edit-" + sc.ID)
+	app.WaitFor("id:sched-profile", 3*time.Second)
+	pickSelectOption(t, app, "sched-profile", "Demo Explorer")
+	app.WaitForGone("id:sched-provider", 3*time.Second)
+	app.Settle()
+	app.Screenshot("accept-automations-05-schedule-profile")
+	app.Press("id:sched-create-submit")
+	app.WaitForGone("id:sched-name", 5*time.Second)
+	acceptWaitDaemon(t, "schedule starts from a profile", func() bool {
+		list := acceptSchedules(t, cl)
+		return len(list) == 1 && list[0].ProfileID != "" && list[0].Provider == ""
+	})
+	app.WaitFor(card+" >> text:/Demo Explorer/", 3*time.Second)
 
 	// ---- Heartbeat target: an existing session must be chosen ----
 	app.Press("id:schedules-new-btn")

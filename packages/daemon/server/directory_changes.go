@@ -238,8 +238,8 @@ func (sh *structHasher) writeStringMap(m map[string]string, omitempty bool) {
 // hashing automatically falls back to reflection until the typed hasher is updated.
 var (
 	projectTypedFast   = reflect.TypeOf(protocol.Project{}).NumField() == 18
-	workspaceTypedFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 41
-	sessionTypedFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 57 &&
+	workspaceTypedFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 42
+	sessionTypedFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 59 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.SessionWaitingOn{}).NumField() == 3 &&
@@ -335,6 +335,7 @@ func (sh *structHasher) hashWorkspace(w *protocol.Workspace) valueFingerprint {
 	}
 	sh.writeStringSlice(w.ArchivedSessionIDs, true)
 	sh.writeStringSlice(w.RepositoryWorktrees, true)
+	sh.writeStringSlice(w.ExtraDirs, true)
 	if w.WorktreeRemovalError == nil {
 		sh.writeByte(0)
 	} else {
@@ -504,6 +505,7 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 		sh.writeTime(a.Recap.CreatedAt)
 	}
 	sh.writeString(a.SideChatOf)
+	sh.writeBool(a.ReadOnly)
 	if a.MoveProposal == nil {
 		sh.writeByte(0)
 	} else {
@@ -567,6 +569,7 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 	sh.writeTimePtr(a.MutedUntil)
 	sh.writeString(a.ProfileID)
 	sh.writeString(a.ProfileName)
+	sh.writeStringSlice(a.FilesBeforeRewind, true)
 	sh.writeString(a.WorkFolder)
 	if a.Finish == nil {
 		sh.writeByte(0)

@@ -8,6 +8,8 @@ NSSpeechRecognitionUsageDescription:
   message: 話した内容を文字にします。
 NSLocalNetworkUsageDescription:
   message: 同じネットワーク上のパソコンに接続します。
+NSPhotoLibraryAddUsageDescription:
+  message: セッションの画像を写真に保存します。
 languageName:
   message: 日本語
 language:
@@ -798,6 +800,8 @@ scriptsOpenBrowser:
   message: "{address} をブラウザで開く"
 sidebarScriptsRunning:
   message: "実行中: {names}"
+sidebarUnmerged:
+  message: "{count, plural, other {{base} に未マージのコミット # 件}}"
 scriptsConfigure:
   message: セッションに設定してもらう
 scriptsConfigFailed:
@@ -818,6 +822,8 @@ projectsName:
   message: 名前
 projectsWorktreeSetup:
   message: Worktree セットアップコマンド
+projectsUseSetup:
+  message: このコマンドを使う
 projectsSharedPaths:
   message: 共有ディレクトリ
 projectsCleanup:
@@ -926,6 +932,10 @@ terminalCursorUnderline:
   message: "下線"
 terminalCursorBlink:
   message: "カーソルを点滅"
+terminalContrast:
+  message: "最小コントラスト"
+terminalContrastOff:
+  message: "プログラムのまま"
 terminalImport:
   message: "ほかのターミナルから読み込む"
 terminalImportDetail:
@@ -1512,6 +1522,10 @@ rewindDoneFiles:
   message: "ファイルを巻き戻しました"
 rewindDoneBoth:
   message: "会話とファイルを巻き戻しました"
+rewindUndoFiles:
+  message: "ファイルを元に戻す"
+rewindFilesUndone:
+  message: "ファイルを巻き戻し前に戻しました"
 subagentsTitle:
   message: サブエージェント
 modelBrowserTitle:
@@ -1554,8 +1568,14 @@ voiceStateListening:
   message: 聞き取り中…
 voiceListeningToast:
   message: "聞き取り中…マイクに向かって話してください"
+speechRefused:
+  message: "Kajiにはマイクまたは音声認識の使用が許可されていません。"
+speechNotHeard:
+  message: "何も聞き取れませんでした。"
+speechFailed:
+  message: "音声認識が止まりました。もう一度お試しください。"
 voiceDictationFallback:
-  message: "音声入力をオンにしましたが、この環境ではネイティブの音声認識を使えません"
+  message: "このデバイスでは音声認識を開始できません。「設定 > 音声」で「サーバー（Whisper）」を選ぶか、文字起こしの接続先を設定してください。"
 voiceAudioInvalid:
   message: "受信した音声データが無効です: {error}"
 voicePlaybackFailed:
@@ -1618,6 +1638,22 @@ providerInstallOutput:
   message: インストールログ
 lightboxTitle:
   message: 添付ファイルプレビュー
+pictureFit:
+  message: "全体を表示"
+pictureExpand:
+  message: "大きく表示"
+pictureNext:
+  message: "次の画像"
+picturePrevious:
+  message: "前の画像"
+pictureShare:
+  message: "共有"
+pictureUnreadable:
+  message: "この画像を表示できません"
+pictureDiagram:
+  message: "図"
+pictureTable:
+  message: "表"
 markupTitle:
   message: 画像に書き込む
 markupBox:
@@ -1699,7 +1735,9 @@ workspaceRestoredPartial:
 chatFindPlaceholder:
   message: 会話内を検索…
 chatExportMarkdown:
-  message: 会話を Markdown でエクスポート
+  message: 会話を Markdown でコピー
+chatSaveFile:
+  message: 会話をファイルに保存…
 chatExportedToast:
   message: 会話の Markdown をクリップボードにコピーしました
 visualExpand:
@@ -1808,6 +1846,10 @@ explorerAttachChat:
   message: チャットに添付
 explorerCopyPath:
   message: 相対パスをコピー
+explorerCopyFullPath:
+  message: 絶対パスをコピー
+explorerCollapseFolders:
+  message: すべてのフォルダを折りたたむ
 explorerRename:
   message: 名前を変更…
 explorerRevealFinder:
@@ -1830,6 +1872,8 @@ chatFilesAttached:
   message: "{count, plural, other {# 件のファイルを添付しました}}"
 chatDropFilesHint:
   message: 画像やソースファイルがアクティブなセッションに添付されます
+studioLaunchFailed:
+  message: "Kaji Studio を開けません。インストールされているか確認してください。"
 navStudio:
   message: "CEO スタジオ"
 studioEndShift:
@@ -2519,16 +2563,22 @@ cleanupKeepSessionRunning:
   message: セッションが実行中
 cleanupKeepTerminalRunning:
   message: ターミナルでコマンドを実行中
+cleanupKeepProcessRunning:
+  message: フォルダーでプログラムが実行中
 cleanupKeepSetupRunning:
   message: セットアップを実行中
 cleanupKeepScheduleRunning:
   message: スケジュール実行中
+cleanupKeepPlanned:
+  message: ここで予定されている作業があります
 cleanupKeepSharedWorktree:
   message: 別のワークスペースがこのフォルダを使用中
 cleanupKeepOpenPR:
   message: プルリクエストがオープン
 cleanupKeepUnpushed:
   message: 未プッシュのコミットあり
+cleanupKeepUnmerged:
+  message: マージされていないコミットあり
 cleanupKeepLocalFiles:
   message: メインのチェックアウトにないローカルファイルあり
 cleanupKeepNestedRepository:
@@ -2627,6 +2677,10 @@ boardModel:
   message: モデル
 boardBaseBranch:
   message: ベースブランチ
+boardPause:
+  message: "自動で開始しない時間帯"
+boardPausedUntil:
+  message: "{time} まで停止中"
 boardArchiveOnAccept:
   message: カードの承認時にワークスペースをアーカイブ
 boardGithubProject:
@@ -2645,6 +2699,26 @@ boardCardAddToProject:
   message: "GitHub プロジェクトに追加"
 boardCardByHand:
   message: "手動で開始"
+boardIssues:
+  message: "リポジトリの Issue を取り込む"
+boardIssuesLabel:
+  message: "このラベルが付いたものだけ"
+boardIssuesWrite:
+  message: "カードの完了時に Issue を閉じ、カードから Issue を作成できるようにする"
+boardIssuesSync:
+  message: "新しい Issue を確認"
+boardIssuesFailed:
+  message: "Issue を同期できませんでした: {error}"
+boardIssuesMore:
+  message: "新しい未解決の Issue だけを取り込みました。ラベルで絞り込めます。"
+boardCardClosesIssue:
+  message: "完了すると {issue} を閉じます"
+boardCardClosingIssue:
+  message: "{issue} を閉じています…"
+boardCardNewIssue:
+  message: "Issue を作成"
+boardCardNewIssueAsk:
+  message: "このカードのタイトルと本文は、リポジトリを見られる全員に公開されます。"
 sidebarActiveFirst:
   message: アクティブ優先
 sidebarHideAutomation:
@@ -2673,6 +2747,10 @@ sidebarManageLabels:
   message: "ラベルを管理…"
 sidebarNested:
   message: "子ワークスペースを入れ子にする"
+sidebarCollapseProjects:
+  message: "すべてのプロジェクトを折りたたむ"
+sidebarExpandProjects:
+  message: "すべてのプロジェクトを展開"
 sidebarProjectHint:
   message: "プロジェクト別に表示しますか？"
 sidebarStatusApproval:
@@ -3477,6 +3555,8 @@ connAnyTLSCertificate:
   message: "AnyTLS サーバーの証明書は信頼されていません。自分のサーバーの証明書であれば、このフィンガープリントでパソコンを追加し直してください：{fingerprint}"
 connLocalNetworkDenied:
   message: "ローカルネットワークへのアクセスがないため {host} に接続できません。「設定 > プライバシーとセキュリティ > ローカルネットワーク」で Kaji をオンにしてください。"
+sideChatAllowChanges:
+  message: "変更を許可"
 sideChatAwaitingInput:
   message: "サイドチャットがあなたの回答を待っています"
 sessionSplitOpen:
@@ -3961,6 +4041,10 @@ metadataRecaps:
   message: "戻ったときの要約"
 metadataRecapsHint:
   message: "5分以上動きのなかったセッションを開くと、現在の状況を1〜2文で示します"
+metadataSuggestReplies:
+  message: "返信を提案"
+metadataSuggestRepliesHint:
+  message: "表示中のセッションのターンが終わるたびに、送りたくなりそうな返信を最大 3 つ示します。毎回小さなリクエストを使います。選んで送るのは自分です。"
 metadataTitlesFollow:
   message: "タイトルを会話に合わせる"
 metadataTitlesFollowHint:
@@ -4679,6 +4763,38 @@ clusterRollBackTitle:
   message: "v{version} に戻しますか？"
 clusterRollBackText:
   message: "ロードバランサーがすべての作業を前のバージョンへ移し、自動更新は現在のバージョンをスキップします。セッション、ターミナル、スクリプトは動き続けますが、データベースは新しいバージョンが変更した状態のままです。"
+daemonStorage:
+  message: "ストレージ"
+daemonStorageShow:
+  message: "使用量を表示"
+storageConversations:
+  message: "会話"
+storageSearch:
+  message: "検索インデックス"
+storageDatabase:
+  message: "データベースのその他"
+storageCopies:
+  message: "データベースのコピー"
+storageVersions:
+  message: "デーモンのバージョン"
+storageProjects:
+  message: "クローンしたプロジェクト"
+storageBots:
+  message: "ボット"
+storageModels:
+  message: "ローカルモデル"
+storageOther:
+  message: "その他"
+storageTotal:
+  message: "合計"
+storageFree:
+  message: "ディスクの空き"
+storageAtLeast:
+  message: "{size} 以上"
+storageTidy:
+  message: "{size} を解放"
+storageTidied:
+  message: "{size} を解放しました"
 daemonLogs:
   message: "ログ"
 daemonViewLogs:
@@ -5223,6 +5339,8 @@ quickRepliesEdit:
   message: "クイック返信を編集…"
 quickRepliesHint:
   message: "1 行に 1 つずつ入力します。空にすると標準の返信に戻ります。"
+suggestedReplies:
+  message: "返信の提案"
 quickReplyContinue:
   message: "続けて"
 quickReplyGoAhead:
@@ -5509,6 +5627,34 @@ goalNeedsSession:
   message: ゴールを設定するセッションを選択してください
 goalNoAttachments:
   message: /goal には添付ファイルを付けられません
+loopTitle:
+  message: "プロンプトを繰り返す"
+loopFor:
+  message: "最長"
+loopStart:
+  message: "ループを開始"
+loopStop:
+  message: "ループを停止"
+loopRuns:
+  message: "{count} 回実行"
+loopRunsOf:
+  message: "{max} 回中 {done} 回実行"
+loopCount:
+  message: "ループ {count} 件"
+loopEnds:
+  message: "{time} に終了"
+loopUntil:
+  message: "「{condition}」まで"
+loopUntilExample:
+  message: "デプロイが公開された"
+loopNeedsSession:
+  message: "プロンプトを繰り返すセッションを選択してください"
+loopNoAttachments:
+  message: "/loop には添付ファイルを付けられません"
+schedulesUntil:
+  message: "終了条件"
+homeStartInPlace:
+  message: "ワークツリーなしで開始"
 goalCommandUsage:
   message: "/goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します"
 usageDurationDaysHours:
@@ -6436,6 +6582,12 @@ chatCopiedResponse:
   message: 応答をコピーしました
 chatReadAloud:
   message: 読み上げ
+chatReadAloudStop:
+  message: 読み上げを停止
+readAloudNothing:
+  message: 読み上げる内容がありません
+readAloudNoVoice:
+  message: このデバイスにはこの言語の音声がありません
 translateReply:
   message: "翻訳"
 translateShowOriginal:
@@ -6570,8 +6722,28 @@ remoteDesktopScroll:
   message: "スクロール"
 remoteDesktopDrag:
   message: "ドラッグ"
+remoteDesktopModeTrackpad:
+  message: "トラックパッドモード：指でポインタを動かし、タップでその位置をクリックします"
+remoteDesktopTrackpad:
+  message: "トラックパッド"
 remoteDesktopOptions:
   message: "画面のオプション"
+remoteDesktopClipTake:
+  message: "{host}からコピー"
+remoteDesktopClipGive:
+  message: "このクリップボードを{host}に送る"
+remoteDesktopClipTaken:
+  message: "コピーしました"
+remoteDesktopClipGiven:
+  message: "{host}のクリップボードに入れました。向こうでペーストしてください。"
+remoteDesktopClipEmpty:
+  message: "このクリップボードにはテキストも画像もありません"
+remoteDesktopFull:
+  message: "全画面"
+remoteDesktopFullLeave:
+  message: "全画面を終了"
+remoteDesktopSaving:
+  message: "データ通信量を減らす"
 remoteDesktopSound:
   message: "サウンド"
 remoteDesktopSharp:
@@ -6608,6 +6780,8 @@ remoteDesktopDismiss:
   message: "閉じる"
 remoteDesktopConnecting:
   message: "接続中…"
+remoteDesktopReconnecting:
+  message: "再接続中…"
 remoteDesktopLocked:
   message: "{host}はロックされています"
 remoteDesktopUnlockHint:
@@ -8977,12 +9151,8 @@ phThreadScope:
   message: "表示する変更"
 phThreadFiles:
   message: "{count}ファイル"
-phThreadDeleteAsk:
-  message: "{name} を削除しますか？"
 phThreadDiscardAsk:
   message: "{name} の変更を破棄しますか？"
-phThreadNoTerminal:
-  message: "ターミナルはありません"
 # Phone, Compose, Team, orders and a contact's page (phWork*)
 phWorkWhat:
   message: "何をしますか？"
@@ -9313,6 +9483,20 @@ settingsPlacementTaintsDetail:
   message: "これらをすべて許容する自動タスクだけがここで開始されます。カンマで区切ります。"
 settingsPlacementDefault:
   message: "既定"
+editorViewEdit:
+  message: "編集"
+documentFitWidth:
+  message: "幅に合わせる"
+documentPageFailed:
+  message: "このページは表示できません。"
+documentNeedsPassword:
+  message: "この文書を開くにはパスワードが必要です。"
+documentWrongPassword:
+  message: "パスワードが違います。もう一度お試しください。"
+documentDamaged:
+  message: "この文書は破損しています。"
+documentTooLarge:
+  message: "この文書は大きすぎて表示できません。"
 officeLoading:
   message: "文書を開いています…"
 officeProtected:
@@ -9466,6 +9650,10 @@ explorerMoveTo:
   message: "{folder} へ移動"
 explorerMoveToTop:
   message: "最上位へ移動"
+explorerAddFolder:
+  message: "ワークスペースにフォルダを追加"
+explorerRemoveFolder:
+  message: "ワークスペースから外す"
 explorerAddPreparing:
   message: "ファイルを準備しています…"
 explorerAddProgress:
@@ -9514,3 +9702,21 @@ cloudflareNotForgotten:
   message: "キーチェーンからトークンを削除できませんでした：{reason}"
 cloudflareNotRead:
   message: "キーチェーンを読み取れません：{reason}"
+callStart:
+  message: "通話"
+callPanel:
+  message: "{name} との通話"
+callConnecting:
+  message: "接続中…"
+callHangUp:
+  message: "通話を終了"
+callSpeakerOff:
+  message: "スピーカーをオフ"
+callSpeakerOn:
+  message: "スピーカーをオン"
+callMicOff:
+  message: "マイクをミュート"
+callMicOn:
+  message: "マイクのミュートを解除"
+callHasMicrophone:
+  message: "音声通話がマイクを使用中です"

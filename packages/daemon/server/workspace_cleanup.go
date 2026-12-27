@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,7 +16,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/resources"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/daemon/workflows"
 	"github.com/yldm-ai/kaji/packages/daemon/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -92,7 +95,34 @@ const cwdSharedSentinel = "\x00shared"
 type cleanupWSRuntime struct {
 	lastActivity    time.Time
 	agentRunning    bool
+	goesOn          bool
+	planned         bool
+	processRunning  bool
 	terminalRunning bool
+}
+
+// addSession counts a session of the workspace.
+func (rt *cleanupWSRuntime) addSession(a *protocol.SessionSnapshot) {
+	if a.UpdatedAt.After(rt.lastActivity) {
+		rt.lastActivity = a.UpdatedAt
+	}
+	if a.Archived {
+		return
+	}
+	if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing || protocol.SessionNeedsInput(*a) {
+		rt.agentRunning = true
+	}
+	// Between two turns a session looks idle, although its subagents, the sessions it waits for or its goal bring it back.
+	goal := a.Goal != nil && (a.Goal.Status == protocol.GoalActive || a.Goal.Status == protocol.GoalUsageLimited)
+	if goal || protocol.SessionWorking(*a) || len(a.QueuedMessages) > 0 || a.UsageLimit.WaitingForReset() {
+		rt.goesOn = true
+	}
+	if len(a.LaterMessages) > 0 {
+		rt.planned = true
+	}
+	if len(a.BackgroundWork) > 0 {
+		rt.processRunning = true
+	}
 }
 
 // cleanupContext is what one evaluation pass reads once for every workspace.
@@ -110,6 +140,8 @@ type cleanupContext struct {
 	// Pre-indexed maps built once in loadCleanupContext to avoid O(W^2) samePath scans and 4*W List calls.
 	cwdOwner  map[string]string
 	wsRuntime map[string]cleanupWSRuntime
+	// workFolders are the folders outside of their own workspace in which sessions are at work, plannedFolders those in which schedules and workflow runs go on.
+	workFolders, plannedFolders []string
 }
 
 func (d *Daemon) loadCleanupContext() (cleanupContext, error) {
@@ -130,19 +162,38 @@ func (d *Daemon) loadCleanupContext() (cleanupContext, error) {
 	for _, p := range unreadable {
 		cc.unreadableProjects[p.ID] = true
 	}
-	if schedules, err := d.store.ListSchedules(); err == nil {
-		for _, sc := range schedules {
-			runs, err := d.store.ListScheduleRuns(sc.ID, 200)
-			if err != nil {
-				continue
+	// What is planned protects a worktree, so without it nothing is cleaned up.
+	schedules, err := d.store.ListSchedules()
+	if err != nil {
+		return cc, err
+	}
+	planned := map[string]bool{}
+	for _, sc := range schedules {
+		if !sc.Completed {
+			planned[sc.WorkspaceID], planned[sc.TargetSessionID] = true, true
+			if !sc.TargetsSession() {
+				cc.plannedFolders = append(cc.plannedFolders, sc.Cwd)
 			}
-			for _, r := range runs {
-				if r.WorkspaceID != "" {
-					cc.scheduleRuns[r.WorkspaceID] = r.Status
-				}
+		}
+		runs, err := d.store.ListScheduleRuns(sc.ID, 200)
+		if err != nil {
+			return cc, err
+		}
+		for _, r := range runs {
+			if r.WorkspaceID != "" {
+				cc.scheduleRuns[r.WorkspaceID] = r.Status
 			}
 		}
 	}
+	workflowRuns, err := d.store.ListUnfinishedWorkflowRuns("")
+	if err != nil {
+		return cc, err
+	}
+	for _, r := range workflowRuns {
+		planned[r.ID] = true
+		cc.plannedFolders = append(cc.plannedFolders, r.Cwd)
+	}
+	delete(planned, "")
 	if cc.active, cc.unreadableActive, err = d.store.ScanWorkspaces(false); err != nil {
 		return cc, err
 	}
@@ -172,15 +223,16 @@ func (d *Daemon) loadCleanupContext() (cleanupContext, error) {
 	cc.wsRuntime = make(map[string]cleanupWSRuntime, len(cc.active))
 	for i := range allSessions {
 		a := &allSessions[i]
+		if a.WorkFolder != "" && !a.Archived && protocol.SessionWorking(*a) {
+			cc.workFolders = append(cc.workFolders, a.WorkFolder)
+		}
 		if a.WorkspaceID == "" {
 			continue
 		}
 		rt := cc.wsRuntime[a.WorkspaceID]
-		if a.UpdatedAt.After(rt.lastActivity) {
-			rt.lastActivity = a.UpdatedAt
-		}
-		if !a.Archived && (a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing || protocol.SessionNeedsInput(*a)) {
-			rt.agentRunning = true
+		rt.addSession(a)
+		if !a.Archived && (planned[a.ID] || planned[a.Labels[workflows.LabelWorkflowRun]]) {
+			rt.planned = true
 		}
 		cc.wsRuntime[a.WorkspaceID] = rt
 	}
@@ -197,6 +249,13 @@ func (d *Daemon) loadCleanupContext() (cleanupContext, error) {
 			rt.terminalRunning = true
 		}
 		cc.wsRuntime[t.WorkspaceID] = rt
+	}
+	for i := range cc.active {
+		if ws := &cc.active[i]; planned[ws.ID] || ws.SnoozedUntil != nil {
+			rt := cc.wsRuntime[ws.ID]
+			rt.planned = true
+			cc.wsRuntime[ws.ID] = rt
+		}
 	}
 	return cc, nil
 }
@@ -282,19 +341,19 @@ func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws prot
 			if rt.agentRunning {
 				in.sessionRunning = true
 			}
+			in.goesOn, in.planned, in.processRunning = rt.goesOn, rt.planned, rt.processRunning
 			if rt.terminalRunning {
 				in.terminalRunning = true
 			}
 		}
 	} else {
+		rt := cleanupWSRuntime{lastActivity: last}
 		for _, a := range d.sessions.List(ws.ID, true) {
-			if a.UpdatedAt.After(last) {
-				last = a.UpdatedAt
-			}
-			if !a.Archived && (a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing || protocol.SessionNeedsInput(a)) {
-				in.sessionRunning = true
-			}
+			rt.addSession(&a)
 		}
+		last = rt.lastActivity
+		in.sessionRunning = in.sessionRunning || rt.agentRunning
+		in.goesOn, in.planned, in.processRunning = rt.goesOn, rt.planned, rt.processRunning
 		for _, t := range d.terminals.List(ws.ID) {
 			if t.CreatedAt.After(last) {
 				last = t.CreatedAt
@@ -305,6 +364,9 @@ func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws prot
 		}
 	}
 	in.lastActivity = last
+	inside := func(dir string) bool { return usesFolder(dir, ws) }
+	in.goesOn = in.goesOn || slices.ContainsFunc(cc.workFolders, inside)
+	in.planned = in.planned || slices.ContainsFunc(cc.plannedFolders, inside)
 
 	if cc.cwdOwner != nil {
 		if ws.Cwd != "" {
@@ -342,6 +404,14 @@ func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws prot
 	in.git.Additions, in.git.Deletions = st.Status.Additions, st.Status.Deletions
 	in.git.Unpushed = st.Unpushed
 	in.git.UpstreamGone = st.UpstreamGone
+	if pr := cleanupStoredPR(ws); in.git.PRState == "merged" && st.Known {
+		base, head := cmp.Or(pr.BaseBranch, ws.BaseBranch), st.Status.HeadSHA
+		in.unlanded = !d.inPullRequest(ctx, ws.Cwd, head, pr) && !d.git.LandedIn(ctx, ws.Cwd, head, base)
+		if pr.HeadSHA == "" && in.unlanded {
+			// The forge did not say which commits it merged, so only the base branch can tell.
+			in.unlanded = !d.git.BranchContains(ctx, ws.Cwd, base, head)
+		}
+	}
 	if rules, _ := cc.rules(ws); rules.FinishedSwarmWorkers && st.Known {
 		in.swarmTaken = d.swarmWorkTaken(ctx, ws, st.Status)
 	}
@@ -360,6 +430,11 @@ func (d *Daemon) cleanupGitState(ctx context.Context, cwd, base string, pr *prot
 		st.Unpushed = 0
 	}
 	return st
+}
+
+// inPullRequest reports whether the pull request pr has commit, going by its head as the forge has it.
+func (d *Daemon) inPullRequest(ctx context.Context, cwd, commit string, pr *protocol.PullRequestInfo) bool {
+	return pr != nil && commit != "" && pr.HeadSHA != "" && (commit == pr.HeadSHA || d.git.IsAncestor(ctx, cwd, commit, pr.HeadSHA))
 }
 
 func cleanupStoredPR(ws protocol.Workspace) *protocol.PullRequestInfo {
@@ -388,7 +463,7 @@ func (d *Daemon) workspaceLastActivity(ws protocol.Workspace) time.Time {
 	return last
 }
 
-// evaluateWorkspace gathers the evidence of one workspace and decides; a deletion first looks for other repositories inside the worktree and, under keep_when any_local_files, checks the gitignored files only the worktree holds.
+// evaluateWorkspace gathers the evidence of one workspace and decides; a deletion first looks for other repositories inside the worktree, under keep_when any_local_files for gitignored files only the worktree holds, and for other workspaces and programs that work in it.
 func (d *Daemon) evaluateWorkspace(ctx context.Context, cc cleanupContext, ws protocol.Workspace, mode cleanupMode, now time.Time) (cleanupInput, cleanupVerdict, protocol.WorkspaceCleanupRules) {
 	rules, source := cc.rules(ws)
 	in := d.cleanupEvidence(ctx, cc, ws)
@@ -401,6 +476,16 @@ func (d *Daemon) evaluateWorkspace(ctx context.Context, cc cleanupContext, ws pr
 	if v.action == protocol.CleanupDelete && !mode.force && rules.EffectiveKeepWhen() == protocol.KeepWhenAnyLocalFiles {
 		files := d.workspaceLocalFilesAtRisk(ctx, ws)
 		in.localFiles = &files
+		v = evaluateCleanup(in, rules, source, now, mode)
+	}
+	if v.action == protocol.CleanupDelete {
+		// Also a workspace in a folder of the worktree, or one that got there through a link.
+		used, err := d.worktreeUsedByOtherWorkspace(ws)
+		in.shared = used || err != nil
+		if !mode.force {
+			name, err := resources.WorkingIn(ctx, ws.Cwd, d.resourceOwners())
+			in.processRunning = in.processRunning || err != nil || name != ""
+		}
 		v = evaluateCleanup(in, rules, source, now, mode)
 	}
 	return in, v, rules
@@ -529,7 +614,7 @@ func (d *Daemon) cleanUpWorkspaces(ctx context.Context, trigger string, ids []st
 	}
 	manual := mode.manual
 	var targets []protocol.Workspace
-	if manual {
+	if len(ids) > 0 {
 		for _, id := range ids {
 			ws, ok, err := d.store.GetWorkspace(id)
 			if err != nil || !ok {
@@ -540,20 +625,42 @@ func (d *Daemon) cleanUpWorkspaces(ctx context.Context, trigger string, ids []st
 		}
 	} else {
 		list := func() ([]protocol.Workspace, error) { return d.cleanupTargets("") }
-		if mode.archivedDays > 0 {
-			list = d.archivedTargets
+		if mode.gc {
+			list = d.gcTargets
 		}
 		if targets, err = list(); err != nil {
 			return run, err
 		}
 	}
+	merged := d.newMergedReader()
 	for _, ws := range targets {
 		if ctx.Err() != nil {
 			break
 		}
+		if !manual && ws.Archived && !isDir(ws.Cwd) {
+			continue
+		}
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		if mode.gc {
+			ws = merged.read(ctx, ws, true)
+		}
 		_, v, rules := d.evaluateWorkspace(ctx, cc, ws, mode, time.Now().UTC())
+		if v.action != protocol.CleanupKeep {
+			// A run can take minutes, so what the user did since it began counts: a workspace taken back, a session started.
+			cur, ok, err := d.store.GetWorkspace(ws.ID)
+			fresh, freshErr := d.loadCleanupContext()
+			if err != nil || !ok || freshErr != nil {
+				cancel()
+				continue
+			}
+			cc, ws = fresh, cur
+			_, v, rules = d.evaluateWorkspace(ctx, cc, ws, mode, time.Now().UTC())
+		}
 		row := protocol.WorkspaceCleanupRunRow{WorkspaceID: ws.ID, ProjectID: ws.ProjectID, Title: ws.Title, Branch: ws.Branch, Path: ws.Cwd, Reason: v.reason}
+		if pr := cleanupStoredPR(ws); pr != nil && v.reason == protocol.CleanupReasonMerged {
+			// It is recorded with the archive, so that the workspace stays when the user brings it back.
+			row.PullRequest, ws.AutoArchivedPRURL = pr.URL, pr.URL
+		}
 		switch v.action {
 		case protocol.CleanupKeep:
 			row.Outcome, row.Keep, row.DaysLeft = protocol.CleanupKept, v.keep, v.daysLeft
@@ -576,7 +683,8 @@ func (d *Daemon) cleanUpWorkspaces(ctx context.Context, trigger string, ids []st
 		}
 	}
 	finishCleanupRun(&run)
-	if trigger == protocol.CleanupTriggerGC && run.Removed == 0 && run.Failed == 0 {
+	d.noteMergedWorktrees(run, ids, ctx.Err() == nil)
+	if (trigger == protocol.CleanupTriggerGC || trigger == protocol.CleanupTriggerMerged) && run.Removed == 0 && run.Failed == 0 {
 		// It runs often, and a receipt that says nothing would push out one that does.
 		return run, nil
 	}
@@ -674,11 +782,23 @@ func (d *Daemon) deleteForCleanup(ctx context.Context, ws protocol.Workspace, ru
 	row.Outcome = protocol.CleanupRemoved
 	d.forgetSpace(ws.ID)
 	if branch := d.cleanupDeletableBranch(ws); branch != "" {
-		dir := d.worktreeSourceCheckout(ws)
-		if err := d.git.DeleteLandedBranch(ctx, dir, branch, ws.BaseBranch); err != nil {
+		dir, merged := d.worktreeSourceCheckout(ws), mergedHead(ws)
+		if commit := d.git.BranchCommit(ctx, dir, branch); row.Reason == protocol.CleanupReasonMerged && d.inPullRequest(ctx, dir, commit, cleanupStoredPR(ws)) {
+			// The forge merged this commit, also when the pull request got more of them elsewhere.
+			merged = commit
+		}
+		if err := d.git.DeleteLandedBranch(ctx, dir, branch, ws.BaseBranch, merged); err != nil {
 			row.BranchKept, row.BranchError, row.BranchCommit = branch, err.Error(), d.git.BranchCommit(ctx, dir, branch)
 		}
 	}
+}
+
+// mergedHead is the head of the merged pull request last seen for ws, "" when there is none.
+func mergedHead(ws protocol.Workspace) string {
+	if pr := cleanupStoredPR(ws); pr != nil && strings.EqualFold(pr.State, "merged") {
+		return pr.HeadSHA
+	}
+	return ""
 }
 
 // cleanupDeletableBranch is the workspace's own branch when cleanup may try to delete it: not the base branch and not used by another workspace.

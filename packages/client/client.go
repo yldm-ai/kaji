@@ -1266,7 +1266,7 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, live *
 				close(fs.ch)
 				delete(c.fileStreams, id)
 			}
-			c.endAllRemoteDesktopLocked("the connection to the computer was lost")
+			c.endAllRemoteDesktopLocked(RemoteDesktopConnectionLost)
 			routes := c.takeRoutesLocked()
 			c.mu.Unlock()
 			for _, tc := range terms {
@@ -2429,6 +2429,12 @@ func (c *Client) DownloadFileRange(ctx context.Context, cwd, relPath string, off
 // DownloadFileVersion downloads the version of cwd/relPath with the given blob id, as a CheckoutDiffFile names them.
 func (c *Client) DownloadFileVersion(ctx context.Context, cwd, relPath, blob string) ([]byte, error) {
 	data, _, err := c.download(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath, Blob: blob})
+	return data, err
+}
+
+// DownloadToolPicture downloads the picture id that a tool returned in a session. One with a side longer than maxSide comes smaller, unless maxSide is 0.
+func (c *Client) DownloadToolPicture(ctx context.Context, sessionID, id string, maxSide int) ([]byte, error) {
+	data, _, err := c.download(ctx, protocol.FileBeginMeta{SessionID: sessionID, Picture: id, MaxSide: maxSide})
 	return data, err
 }
 

@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -638,7 +639,7 @@ func (s *AppState) sendSessionMessage(sessionID, text string, attachments []prot
 	s.Scope.Post(func() { s.upsertSession(ag) })
 }
 
-// ArchiveSession archives a session (Paseo /exit) and moves the selection to another session of its workspace, else to a new-session draft.
+// ArchiveSession archives a session (Paseo /exit) and moves the selection to another session of its workspace, else to a new-session draft. While its toast offers Undo, what was written in the session's composer stays.
 func (s *AppState) ArchiveSession(sessionID string) {
 	cl := s.Client()
 	if cl == nil || sessionID == "" {
@@ -651,7 +652,8 @@ func (s *AppState) ArchiveSession(sessionID string) {
 			break
 		}
 	}
-	if s.SelectedSessionID.GetUntracked() == sessionID {
+	opened := s.SelectedSessionID.GetUntracked() == sessionID
+	if opened {
 		next := ""
 		for _, a := range s.Sessions.GetUntracked() {
 			if a.ID != sessionID && a.WorkspaceID == target.WorkspaceID && !a.Archived && a.ParentSessionID == "" {
@@ -665,7 +667,12 @@ func (s *AppState) ArchiveSession(sessionID string) {
 			s.SelectedSessionID.Set("")
 		}
 	}
+	host := s.ActiveHostID.GetUntracked()
 	draft, read := s.Chat.SessionDraftKey(sessionID), s.Chat.Read.key(sessionID)
+	forget := func() {
+		s.Chat.dropDraft(draft)
+		s.Chat.Read.forget(read)
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -675,10 +682,56 @@ func (s *AppState) ArchiveSession(sessionID string) {
 				s.NotifyError(err.Error())
 				return
 			}
-			s.Chat.dropDraft(draft)
-			s.Chat.Read.forget(read)
+			if s.ActiveHostID.GetUntracked() != host {
+				// The app moved to another computer meanwhile, whose sessions are other ones.
+				forget()
+				return
+			}
 			s.upsertSession(snap)
-			s.NotifyInfo(locales.SessionArchivedToast(s.Scope, nonEmptyString(snap.Title, target.Title)))
+			undone := false
+			undo := func() {
+				if !undone {
+					undone = true
+					s.unarchiveSession(host, sessionID, opened)
+				}
+			}
+			seq := s.Shell.offerUndo(undo)
+			s.Toasts.Show(ui.ToastContent{Title: locales.SessionArchivedToast(s.Scope, nonEmptyString(snap.Title, target.Title)), Action: locales.ShellUndo(s.Scope), OnAction: func() {
+				s.Shell.closeUndo(seq)
+				undo()
+			}, Duration: undoWindow, OnClose: func() {
+				s.Shell.closeUndo(seq)
+				if !undone {
+					forget()
+				}
+			}})
+		})
+	}()
+}
+
+// unarchiveSession takes back the archive of a session of host. It shows the session again when show is set or no other one took its place.
+func (s *AppState) unarchiveSession(host, sessionID string, show bool) {
+	cl := s.Client()
+	if cl == nil || s.ActiveHostID.GetUntracked() != host {
+		s.NotifyError(locales.DaemonNotConnected(s.Scope))
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		snap, err := cl.ArchiveSession(ctx, sessionID, false)
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			if s.ActiveHostID.GetUntracked() != host {
+				return
+			}
+			s.upsertSession(snap)
+			if s.SelectedWorkspaceID.GetUntracked() == snap.WorkspaceID && (show || s.SelectedSessionID.GetUntracked() == "") {
+				s.SelectSession(sessionID)
+			}
 		})
 	}()
 }

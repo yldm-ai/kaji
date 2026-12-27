@@ -96,6 +96,107 @@ func TestPruneCacheRemovesTheLeastRecentlyUsed(t *testing.T) {
 	}
 }
 
+// Two hours of grace once left a cache of 78 GB whole while the disk filled up, and 78 of 84 GB on a host with a limit of 20.
+func TestPruneCacheGrace(t *testing.T) {
+	now, ctx := time.Now(), context.Background()
+	const block = 4096
+	for _, c := range []struct {
+		name        string
+		limit, free int64
+		// goes is how many of the oldest entries are removed.
+		goes  int
+		short int64
+	}{
+		{"over the limit", block, 0, 2, 3 * block},
+		{"low disk", 100 * block, 3 * block, 3, 0},
+		{"low disk that is short of everything", 100 * block, 100 * block, 4, 96 * block},
+		{"both, with the disk satisfied", block, block, 2, 3 * block},
+	} {
+		dir := t.TempDir()
+		var entries []string
+		for i, minutes := range []int{119, 92, 88, 32, 28, 0} {
+			entries = append(entries, write(t, entry(dir, i, "-d"), 100, now.Add(-time.Duration(minutes)*time.Minute)))
+		}
+		plan, err := PruneCache(ctx, dir, c.limit, c.free, now, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := PruneCache(ctx, dir, c.limit, c.free, now, false)
+		if err != nil || res != plan || res.Files != c.goes || res.Short != c.short {
+			t.Errorf("%s: %+v, %v; the dry run said %+v", c.name, res, err, plan)
+		}
+		for i, path := range entries {
+			if gone(path) != (i < c.goes) {
+				t.Errorf("%s: entry %d gone = %v", c.name, i, gone(path))
+			}
+		}
+	}
+}
+
+// An executable that root put there with sudo cannot be removed, now or later, so it is no error.
+func TestPruneCachePassesOverWhatIsNotOurs(t *testing.T) {
+	if os.Geteuid() <= 0 {
+		t.Skip("needs a user whom permissions stop")
+	}
+	now := time.Now()
+	old := now.Add(-100 * time.Hour)
+	dir := t.TempDir()
+	program := entry(dir, 1, "-d")
+	write(t, filepath.Join(program, "tool"), 10, old)
+	touch(t, program, old)
+	if err := os.Chmod(program, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(program, 0o700) })
+	ours := write(t, entry(dir, 2, "-d"), 10, old)
+	res, err := PruneCache(context.Background(), dir, 1, 0, now, false)
+	if err != nil || res.Files != 1 || !gone(ours) || gone(program) {
+		t.Fatalf("%+v, %v", res, err)
+	}
+}
+
+// A daemon that the system started may not find the go command. The cache is then where `go env -w` moved it, such as beside the checkouts of a build machine, and the one from before it moved still takes space.
+func TestBuildCachesWithoutTheGoCommand(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"HOME", "LocalAppData", "AppData"} {
+		t.Setenv(name, home)
+	}
+	for _, name := range []string{"PATH", "GOCACHE", "GOENV", "GOLANGCI_LINT_CACHE", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"} {
+		t.Setenv(name, "")
+	}
+	user, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, moved := filepath.Join(user, "go-build"), filepath.Join(home, "rbuild-sys", "gocache")
+	for _, dir := range []string{before, moved, filepath.Join(config, "go")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := BuildCaches(context.Background()); !slices.Equal(got, []string{before}) {
+		t.Fatalf("without settings: %v", got)
+	}
+	settings := "# GOCACHE=/nowhere\nGOFLAGS=-trimpath\nGOCACHE=" + moved + "\n"
+	if err := os.WriteFile(filepath.Join(config, "go", "env"), []byte(settings), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := BuildCaches(context.Background()); !slices.Equal(got, []string{moved, before}) {
+		t.Fatalf("moved by go env -w: %v", got)
+	}
+	t.Setenv("GOENV", "off")
+	if got := BuildCaches(context.Background()); !slices.Equal(got, []string{before}) {
+		t.Fatalf("with the settings off: %v", got)
+	}
+}
+
 func TestPruneCacheDoesNotFollowLinks(t *testing.T) {
 	now := time.Now()
 	dir, outside := t.TempDir(), t.TempDir()
@@ -127,11 +228,14 @@ func TestPruneTemp(t *testing.T) {
 		dir(tmp, "kaji-snapshot-1", old),
 		write(t, filepath.Join(tmp, "kaji-task-1.patch"), 10, old),
 		dir(builds, ".package-daemon-1", old),
+		write(t, filepath.Join(builds, ".receiving-1"), 10, old),
 		write(t, filepath.Join(builds, "downloads", "v0.1.0.1", "download-1"), 10, old),
 	}
 	busy := dir(tmp, "go-build99", old)
 	stays := []string{
 		busy,
+		dir(tmp, "kaji-check-results", old),
+		write(t, filepath.Join(tmp, "kaji-task-parser.patch"), 10, old),
 		dir(tmp, "go-build77", now),
 		write(t, filepath.Join(tmp, "kaji-task-2.patch"), 10, now),
 		// Files that a session, a worker or the user may still need.

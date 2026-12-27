@@ -75,6 +75,7 @@ type giteaPRAPI struct {
 	State     string `json:"state"`
 	Draft     *bool  `json:"draft"`
 	Merged    bool   `json:"merged"`
+	MergedAt  string `json:"merged_at"`
 	Mergeable *bool  `json:"mergeable"`
 	// MergeCommitSHA is null until the pull request is merged.
 	MergeCommitSHA string     `json:"merge_commit_sha"`
@@ -232,6 +233,7 @@ func (g giteaForge) apiToPR(p giteaPRAPI) *protocol.PullRequestInfo {
 		URL:        p.HTMLURL,
 		HeadBranch: p.Head.Ref,
 		HeadSHA:    p.Head.SHA,
+		MergedAt:   forgeTime(p.MergedAt),
 		BaseBranch: p.Base.Ref,
 		Draft:      draft,
 		Mergeable:  p.Mergeable,
@@ -583,14 +585,8 @@ func (g giteaForge) GetIssue(ctx context.Context, cwd string, number int) (*prot
 	if is.Number == 0 {
 		return nil, fmt.Errorf("issue #%d not found", number)
 	}
-	out := &protocol.ForgeIssue{Provider: g.id, Number: is.Number, Identifier: "#" + strconv.Itoa(is.Number), Title: is.Title, Body: is.Body, State: mapGiteaState(is.State), URL: is.HTMLURL, UpdatedAt: parseForgeTime(is.UpdatedAt)}
-	if is.User != nil {
-		out.Author = is.User.Login
-	}
-	for _, l := range is.Labels {
-		out.Labels = append(out.Labels, l.Name)
-	}
-	return out, nil
+	out := g.toFeed(is)
+	return &out, nil
 }
 
 // teaLogin is one `tea login list -o json` row.

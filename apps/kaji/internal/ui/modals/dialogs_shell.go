@@ -15,7 +15,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
@@ -26,8 +25,8 @@ import (
 
 // bulkArchiveDialog confirms archiving several workspaces when some could lose work (Paseo confirmRiskyBulkWorktreeArchive).
 func bulkArchiveDialog(cx *core.Scope, app *state.AppState) core.Node {
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.BulkArchiveSheet(cx, app)
+	if s := sheetViews.Use(cx); s != nil {
+		return s.BulkArchive(cx, app)
 	}
 	sh := app.Shell
 	return motion.AlertDialog{
@@ -70,8 +69,8 @@ func bulkArchiveDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 // dirtyCloseDialog confirms closing editor tabs with unsaved edits.
 func dirtyCloseDialog(cx *core.Scope, app *state.AppState) core.Node {
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.DirtyCloseSheet(cx, app)
+	if s := sheetViews.Use(cx); s != nil {
+		return s.DirtyClose(cx, app)
 	}
 	sh := app.Shell
 	return motion.AlertDialog{
@@ -331,8 +330,8 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return locales.ShellAddProject(cx)
 	}
 
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.AddProjectSheet(cx, app, sheetui.AddProjectForm{
+	if s := sheetViews.Use(cx); s != nil {
+		return s.AddProject(cx, app, formdata.AddProjectForm{
 			Folder: folder, Repo: repo, CloneDir: cloneDir, Parent: parent, Name: name, Github: github,
 			Err: errText.Get, Busy: busy.Get, Tabs: tabs, SetTab: setTab, Tab: tab,
 			Submit: submit, SubmitLabel: submitLabel, Close: func() { setOpen(false) }, Added: added,
@@ -618,8 +617,8 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 		}
 	}
 
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.OnboardingSheet(cx, app, sheetui.OnboardingForm{
+	if s := sheetViews.Use(cx); s != nil {
+		return s.Onboarding(cx, app, formdata.OnboardingForm{
 			Title: stepTitle, Busy: busy.Get, Failure: failure.Get, NextLabel: nextLabel, Next: next, RunDemo: runDemo, Close: closeWizard,
 			Back: func() { failure.Set(""); sh.MoveOnboarding(-1) },
 		})
@@ -1127,8 +1126,8 @@ func changelogDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return releases[:n]
 	}
 	more := func() { shown.Update(func(v int) int { return v + 10 }) }
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.ChangelogSheet(cx, app, visible, func() bool { return shown.Get() < len(releases) }, more)
+	if s := sheetViews.Use(cx); s != nil {
+		return s.Changelog(cx, app, visible, func() bool { return shown.Get() < len(releases) }, more)
 	}
 	return motion.Dialog{
 		TestID:    "changelog-dialog",
@@ -1165,10 +1164,22 @@ func changelogDialog(cx *core.Scope, app *state.AppState) core.Node {
 									if r.Highlights != "" {
 										children = append(children, ui.TextView{Markdown: r.Highlights, Selectable: true})
 									}
-									for _, s := range r.Sections {
-										children = append(children,
-											theme.Textf(func() string { return s.Title }, 13, ui.Semibold, colors.Text),
-											ui.TextView{Markdown: s.Body, Selectable: true})
+									if len(r.Sections) > 0 {
+										groups := make([]core.Node, len(r.Sections))
+										for i, s := range r.Sections {
+											open := core.NewSignal(cx, false)
+											count := strconv.Itoa(s.Entries())
+											groups[i] = ui.Collapsible{
+												TestID: "changelog-group-" + strconv.Itoa(i), Open: open.Get, OnOpenChange: open.Set,
+												Variant: ui.CollapsibleArrowLeft, Text: s.Title + ", " + count,
+												Trigger: []core.Node{
+													theme.Textf(func() string { return s.Title }, 13, ui.Semibold, colors.Text),
+													theme.Textf(func() string { return count }, 12, ui.Regular, colors.Muted),
+												},
+												Content: ui.TextView{Markdown: s.Body, Selectable: true},
+											}
+										}
+										children = append(children, core.View{Style: core.Style{Gap: 2, Padding: core.Edges{Left: 3}}, Children: groups}) // room for the focus ring, which the scroll view cuts
 									}
 									return core.View{TestID: "changelog-release-" + r.Version, Style: core.Style{Gap: 8}, Children: children}
 								}),

@@ -13,7 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/pictures"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -29,9 +29,12 @@ type Root struct {
 	OpenDesk func(state.NavSection)
 	// RunAction performs a keyboard action from state.ShortcutActions by id and reports whether it applied, for the command center's rows of actions.
 	RunAction func(id string) bool
+	// Sheets draw the dialogs on a phone; nil leaves them dialogs.
+	Sheets *formdata.Sheets
 }
 
 func (r Root) Render(cx *core.Scope) core.Node {
+	sheetViews.Provide(cx, r.Sheets)
 	return core.Group{
 		commandCenter(cx, r.App, r.RunAction),
 		paneWorkspacePicker(cx, r.App),
@@ -57,6 +60,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		toolCallDetailsDialog(cx, r.App),
 		rewindModalDialog(cx, r.App),
 		attachmentLightboxDialog(cx, r.App),
+		pictures.Viewer(cx, r.App),
 		pictureMarkupDialog(cx, r.App),
 		modelBrowserDialog(cx, r.App),
 		importSessionDialog(cx, r.App),
@@ -64,11 +68,13 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		workspaceRenameDialog(cx, r.App),
 		snoozeCustomDialog(cx, r.App),
 		sendLaterDialog(cx, r.App),
+		loopDialog(cx, r.App),
 		projectEditDialog(cx, r.App),
 		shortcutsDialog(cx, r.App),
 		contextWindowDetailsDialog(cx, r.App),
 		diagnosticsDialog(cx, r.App),
 		daemonLogsDialog(cx, r.App),
+		daemonStorageDialog(cx, r.App),
 		arenaLauncherDialog(cx, r.App),
 		bulkArchiveDialog(cx, r.App),
 		keptBranchesDialog(cx, r.App),
@@ -118,6 +124,9 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 	launchOptions := func() []ui.Option[string] {
 		opts := []ui.Option[string]{{Value: formdata.LaunchChat, Label: locales.NewWsLaunchChat(cx)}}
 		for _, k := range shellkit.WorkspacePanes {
+			if !app.HasPane(k) {
+				continue
+			}
 			switch k {
 			case state.PaneChat:
 				continue
@@ -129,7 +138,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		}
 		for _, p := range app.TerminalProfiles() {
-			if p.Default || p.ID == "" {
+			if p.Default || p.ID == "" || !app.HasPane(state.PaneTerminal) {
 				continue
 			}
 			label := p.Name
@@ -232,8 +241,8 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.NewWorkspaceSheet(cx, app, sheetui.NewWorkspaceForm{
+	if s := sheetViews.Use(cx); s != nil {
+		return s.NewWorkspace(cx, app, formdata.NewWorkspaceForm{
 			Path: pathVal, Title: titleVal, Branch: branchVal, Prompt: promptVal,
 			Worktree: useWorktree.Get, SetWorktree: setWorktree,
 			Launches: launchOptions, Launch: effectiveLaunch, SetLaunch: launchVal.Set,
@@ -358,7 +367,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 	scanned := core.NewSignal(cx, scanResult{})
 	// What follows a computer that was added, and a code that was scanned. The phone's sheet stays open until the computer answers and submits a scan by itself.
 	added, read := func() { app.AddHostOpen.Set(false) }, func() {}
-	phone := cx.Env().Idiom() == core.IdiomPhone
+	sheets := sheetViews.Use(cx)
 	var scanGeneration uint64
 	scan := func() {
 		scanGeneration++
@@ -381,7 +390,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			// Keep the single-use invitation out of visible inputs, the keyboard and clipboard.
 			host := offer.Hostname
-			if phone {
+			if sheets != nil {
 				host = state.ReadableHostName(host, offer.DirectURL+offer.TailnetURL)
 			}
 			if host == "" {
@@ -482,7 +491,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 				return
 			}
 			name := strings.TrimSpace(nameVal.GetUntracked())
-			if name == "" && phone && e == nil {
+			if name == "" && sheets != nil && e == nil {
 				name = state.ReadableHostName(offer.Hostname, offer.DirectURL+offer.TailnetURL)
 			}
 			err = app.AddHostFromPairing(input, name)
@@ -503,8 +512,8 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 		added()
 	}
 
-	if phone {
-		return sheetui.AddHostSheet(cx, app, sheetui.AddHostForm{
+	if sheets != nil {
+		return sheets.AddHost(cx, app, formdata.AddHostForm{
 			Name: nameVal, Link: urlVal, Err: errVal, TailnetReady: tailnetReady,
 			Scanned: func() (string, string) { r := scanned.Get(); return r.link, r.host },
 			Forget:  func() { scanned.Set(scanResult{}) },
@@ -734,8 +743,8 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.PairDeviceSheet(cx, app, qrBytes.Get, caption, copyLink)
+	if s := sheetViews.Use(cx); s != nil {
+		return s.PairDevice(cx, app, qrBytes.Get, caption, copyLink)
 	}
 	return motion.Dialog{
 		TestID:    "pair-device-dialog",
@@ -820,8 +829,8 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 	archiveKeep := func() { archive(false) }
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.ArchiveConfirmSheet(cx, app, archive)
+	if s := sheetViews.Use(cx); s != nil {
+		return s.ArchiveConfirm(cx, app, archive)
 	}
 	folder := motion.AlertDialog{
 		TestID:          "archive-confirm-dialog",

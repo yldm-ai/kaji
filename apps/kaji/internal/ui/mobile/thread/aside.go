@@ -1,7 +1,6 @@
 package thread
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -12,7 +11,9 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
@@ -75,7 +76,7 @@ func (t *phoneThread) earlierWork(cx *core.Scope) core.Node {
 						return locales.PhThreadAcceptedYesterday(cx)
 					}
 					return locales.PhThreadAcceptedOn(cx, fmt.Sprintf("%d/%d", int(at.Local().Month()), at.Local().Day()))
-				}, func() { app.Shell.OpenStudioOrder(id) })
+				}, func() { navigation.Of(app.Shell).OpenStudioOrder(id) })
 			}),
 		}}
 	}}
@@ -108,7 +109,7 @@ func (t *phoneThread) pending(cx *core.Scope) core.Node {
 		core.EachFunc(queued, func(m protocol.QueuedMessage) string { return app.ActiveHostID.Get() + owner() + m.ID }, workspace.EqualQueuedMessage, func(cx *core.Scope, msg func() protocol.QueuedMessage, index func() int) core.Node {
 			session, m := core.Untracked(cx, owner), core.Untracked(cx, msg)
 			busy := func() bool { return app.QueueMoving(session) || app.SelectedSessionMoved() || !phone.Online(app) }
-			return pendingBubble(cx, "queue-row-"+m.ID, "queue-sheet", func() string { return messageText(msg().Text, attachmentNames(msg().Attachments)) }, func() string { return locales.PhThreadPending(cx) }, func(cx *core.Scope) []phone.ActionRow {
+			return pendingBubble(cx, "queue-row-"+m.ID, "queue-sheet", func() string { return messageText(msg().Text, attachmentNames(msg().Attachments)) }, func() string { return locales.PhThreadPending(cx) }, nil, func(cx *core.Scope) []phone.ActionRow {
 				move := func(id string, icon phone.Icon, text func(*core.Scope) string, by int) phone.ActionRow {
 					return phone.ActionRow{TestID: id, Icon: icon, Text: func() string { return text(cx) }, Disabled: busy, OnPress: func() {
 						if all, i := core.Untracked(cx, queued), core.Untracked(cx, index)+by; i >= 0 && i < len(all) {
@@ -139,17 +140,54 @@ func (t *phoneThread) pending(cx *core.Scope) core.Node {
 		}),
 		core.EachFunc(app.Outbox.ForComposer, func(e state.OutboxEntry) string { return e.ID }, workspace.EqualOutboxEntry, func(cx *core.Scope, entry func() state.OutboxEntry, _ func() int) core.Node {
 			id := core.Untracked(cx, entry).ID
-			return pendingBubble(cx, "tray-outbox", "outbox-drawer", func() string { return entry().Summary() }, func() string { return locales.OutboxWaiting(cx) }, func(cx *core.Scope) []phone.ActionRow {
+			return pendingBubble(cx, "tray-outbox", "outbox-drawer", func() string { return entry().Summary() }, func() string { return locales.OutboxWaiting(cx) }, nil, func(cx *core.Scope) []phone.ActionRow {
 				return []phone.ActionRow{{TestID: "outbox-cancel", Icon: lucide.Undo2, Text: func() string { return locales.PhThreadWithdraw(cx) }, OnPress: func() { app.Outbox.Cancel(id) }}}
 			})
 		}),
+		t.scheduled(cx),
 	}
+}
+
+// scheduled are the messages that wait for their time, the next one first. Each says when it goes, or why it did not.
+func (t *phoneThread) scheduled(cx *core.Scope) core.Node {
+	app, colors := t.App, t.colors
+	return core.EachFunc(func() []protocol.LaterMessage {
+		if a := t.Session(); a != nil {
+			return a.LaterMessages
+		}
+		return nil
+	}, func(m protocol.LaterMessage) string { return app.ActiveHostID.Get() + t.SessionID() + m.ID }, workspace.EqualLaterMessage, func(cx *core.Scope, msg func() protocol.LaterMessage, _ func() int) core.Node {
+		session, id := core.Untracked(cx, t.SessionID), core.Untracked(cx, msg).ID
+		offline := func() bool { return !phone.Online(app) }
+		when := func() string {
+			if m := msg(); m.Error == "" {
+				return shellkit.WakeLabel(cx, m.SendAt, cx.WallTime())
+			}
+			return locales.LaterNotSent(cx, msg().Error)
+		}
+		tint := func() core.Color {
+			if msg().Error != "" {
+				return colors.Danger()
+			}
+			return colors.Muted()
+		}
+		return pendingBubble(cx, "later-row-"+id, "later-sheet", func() string { return messageText(msg().Text, attachmentNames(msg().Attachments)) }, when, phone.Label(when, phone.TypeMeta, tint, 2), func(cx *core.Scope) []phone.ActionRow {
+			return []phone.ActionRow{
+				{TestID: "later-send-now", Icon: lucide.Send, Text: func() string { return locales.PhThreadSendNow(cx) }, Disabled: offline, OnPress: func() { app.SendLaterNow(session, id) }},
+				{TestID: "later-edit", Icon: lucide.Pencil, Text: func() string { return locales.PhThreadEdit(cx) }, Disabled: offline, OnPress: func() {
+					app.EditLater(session, core.Untracked(cx, msg))
+					app.Shell.FocusComposer.Set(true)
+				}},
+				{TestID: "later-withdraw", Icon: lucide.X, Danger: true, Text: func() string { return locales.PhThreadWithdraw(cx) }, Disabled: offline, OnPress: func() { app.WithdrawLater(session, core.Untracked(cx, msg)) }},
+			}
+		})
+	})
 }
 
 func attachmentNames(all []protocol.SessionAttachment) []string {
 	out := make([]string, len(all))
 	for i, a := range all {
-		out[i] = cmp.Or(a.Name, state.ContextAttachmentLabel(a))
+		out[i] = state.AttachmentName(a)
 	}
 	return out
 }
@@ -159,8 +197,8 @@ func messageText(text string, names []string) string {
 	return strings.TrimSpace(strings.Join(append([]string{text}, names...), "\n"))
 }
 
-// pendingBubble is a message that is not sent yet: the user's bubble, faded, with a clock. A tap opens what can still be done about it.
-func pendingBubble(cx *core.Scope, id, sheet string, text, why func() string, rows func(*core.Scope) []phone.ActionRow) core.Node {
+// pendingBubble is a message that is not sent yet: the user's bubble, faded, with a clock. A tap opens what can still be done about it. note, when not nil, stands under it.
+func pendingBubble(cx *core.Scope, id, sheet string, text, why func() string, note core.Node, rows func(*core.Scope) []phone.ActionRow) core.Node {
 	colors := phone.ColorsOf(cx)
 	open := core.NewSignal(cx, false)
 	return core.View{Style: core.Style{AlignItems: core.AlignEnd, Padding: core.Edges{Left: 44}}, Children: []core.Node{
@@ -169,6 +207,7 @@ func pendingBubble(cx *core.Scope, id, sheet string, text, why func() string, ro
 				core.View{Style: core.Style{Height: core.Pt(41), JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(lucide.Clock, 16, colors.Faint)}},
 				core.View{Style: core.Style{Opacity: core.Alpha(.55), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pt(bubbleWidth)}, Children: []core.Node{phoneBubble(cx, text, func(*core.Scope) core.Node { return core.Group{} })}},
 			}},
+		note,
 		phone.Sheet{TestID: sheet, Open: open.Get, OnClose: func() { open.Set(false) }, Title: why, Children: []core.Node{
 			phone.Pad(0, core.View{Style: core.Style{Padding: core.Edges{Bottom: 8}}, Children: []core.Node{phone.Label(text, phone.TypeBody, colors.Muted, 3)}}),
 			core.Dynamic(func(cx *core.Scope) core.Node {
@@ -184,13 +223,13 @@ func pendingBubble(cx *core.Scope, id, sheet string, text, why func() string, ro
 	}}
 }
 
-// asideCount is how many things go on beside the turn: a goal, work in the background, sub-agents and side chats (tracked).
+// asideCount is how many things go on beside the turn: a goal, loops, work in the background, sub-agents and side chats (tracked).
 func (t *phoneThread) asideCount() int {
 	a := t.Session()
 	if a == nil {
 		return 0
 	}
-	n := len(a.BackgroundWork) + len(workspace.ChildSessions(t.App, a.ID)) + len(workspace.VisibleProviderSubagents(a)) + len(t.App.SideChatsOf(a.ID))
+	n := len(a.BackgroundWork) + len(workspace.ChildSessions(t.App, a.ID)) + len(workspace.VisibleProviderSubagents(a)) + len(t.App.SideChatsOf(a.ID)) + len(t.App.Loops(a.ID))
 	if a.Goal != nil {
 		n++
 	}
@@ -206,6 +245,8 @@ func (t *phoneThread) beside(cx *core.Scope) core.Node {
 				switch subs := workspace.VisibleProviderSubagents(a); {
 				case a.Goal != nil:
 					return a.Goal.Objective
+				case len(t.App.Loops(a.ID)) > 0:
+					return workspace.LoopTitle(cx, t.App.Loops(a.ID))
 				case len(a.BackgroundWork) > 0:
 					return backgroundTitle(cx, a.BackgroundWork[0])
 				case len(subs) > 0:
@@ -256,7 +297,7 @@ func (r asideRow) Render(cx *core.Scope) core.Node {
 	}}
 }
 
-// besideSheet lists the goal, the work in the background, the sub-agents and the side chats of the session.
+// besideSheet lists the goal, the loops, the work in the background, the sub-agents and the side chats of the session.
 func (t *phoneThread) besideSheet(cx *core.Scope) core.Node {
 	app, colors := t.App, t.colors
 	session := func() protocol.SessionSnapshot {
@@ -296,6 +337,22 @@ func (t *phoneThread) besideSheet(cx *core.Scope) core.Node {
 				phone.Hairline(cx, reviewui.StepEdge),
 			}
 		}},
+		core.Each(func() []protocol.Schedule { return app.Loops(session().ID) }, func(sc protocol.Schedule) string { return sc.ID }, func(cx *core.Scope, sc func() protocol.Schedule, _ func() int) core.Node {
+			id := core.Untracked(cx, sc).ID
+			return core.Group{
+				asideRow{TestID: "loop-row-" + id, Icon: icon(lucide.Repeat), Text: func() string { return sc().Prompt }, Detail: func() string { return workspace.LoopDetail(cx, sc(), cx.WallTime()) }},
+				phone.ActionRow{TestID: "loop-pause-" + id, Icon: lucide.CirclePause, Text: func() string {
+					if sc().Paused {
+						return locales.SchedulesResume(cx)
+					}
+					return locales.SchedulesPause(cx)
+				}, OnPress: func() { cur := core.Untracked(cx, sc); app.SetSchedulePaused(cur, !cur.Paused) }},
+				core.Show{When: app.HasLoops, Then: func(cx *core.Scope) core.Node {
+					return phone.ActionRow{TestID: "loop-stop-" + id, Icon: lucide.X, Danger: true, Text: func() string { return locales.LoopStop(cx) }, OnPress: func() { app.StopLoop(id) }}
+				}},
+				phone.Hairline(cx, reviewui.StepEdge),
+			}
+		}),
 		core.EachFunc(func() []protocol.BackgroundWorkItem { return session().BackgroundWork }, func(it protocol.BackgroundWorkItem) string { return it.ID + it.StopToken }, workspace.EqualBackgroundWorkItem, func(cx *core.Scope, it func() protocol.BackgroundWorkItem, _ func() int) core.Node {
 			now, stopping := workspace.EverySecond(cx), core.NewSignal(cx, false)
 			first := core.Untracked(cx, it)
