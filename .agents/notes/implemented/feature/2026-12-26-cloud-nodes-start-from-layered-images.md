@@ -38,6 +38,7 @@ A cloud node on plain Ubuntu has no agent CLI, no EveryAPI and no compiler, so p
 - A token that cannot be revoked keeps the node in the list, not its machine. `destroy --forget` drops the node, and the token ends by its expiry.
 - Repositories with several languages get the first one of Go, Rust, Python and Node; `kaji.yaml` decides otherwise.
 - The EveryAPI CLI prints its list of tokens for people only. The daemon reads the ID from that text, so a change of it makes nodes come up without a token.
+- A key is recognized by its characters and length, not by a prefix. The CLI prints and stores what the gateway answers, which is 48 letters and digits without the `sk-everyapi-` that its help shows. Asking for `sk-` refused every key, so no node could sign in.
 
 ## Verification
 
