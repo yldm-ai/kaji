@@ -16,6 +16,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"golang.org/x/text/unicode/norm"
 )
 
 const (
@@ -250,12 +251,16 @@ func (w *workspaceWalkCache) invalidate(absDir string) {
 	w.mu.Unlock()
 }
 
+// composed writes accents and voicing marks as one character with their letter, as people type them and Git names files. macOS apps name the files they save with the marks apart, which looks the same.
+func composed(s string) string { return norm.NFC.String(s) }
+
+// asciiLowerString returns s in lower case and composed, quickly for ASCII.
 func asciiLowerString(s string) string {
 	hasUpper := false
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if c >= 0x80 {
-			return strings.ToLower(s)
+			return composed(strings.ToLower(s))
 		}
 		if c >= 'A' && c <= 'Z' {
 			hasUpper = true
@@ -390,7 +395,7 @@ func (s *Service) Search(root, query string, limit int) ([]protocol.FileEntry, e
 	if err != nil {
 		return nil, err
 	}
-	q := strings.ToLower(strings.TrimSpace(query))
+	q := composed(strings.ToLower(strings.TrimSpace(query)))
 	if q == "" {
 		return []protocol.FileEntry{}, nil
 	}
@@ -592,7 +597,7 @@ func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string) ([][]wa
 					continue
 				}
 				rel := relPrefix + name
-				if len(ignored) > 0 && ignored[rel] {
+				if len(ignored) > 0 && ignored[composed(rel)] {
 					continue
 				}
 				if isDir {
@@ -647,7 +652,7 @@ func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string) ([][]wa
 				continue
 			}
 			rel := relPrefix + name
-			if len(ignored) > 0 && ignored[rel] {
+			if len(ignored) > 0 && ignored[composed(rel)] {
 				continue
 			}
 			if isDir {
@@ -683,7 +688,7 @@ func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string) ([][]wa
 		if isDir && IsSkippedDir(name) {
 			continue
 		}
-		if len(ignored) > 0 && ignored[name] {
+		if len(ignored) > 0 && ignored[composed(name)] {
 			continue
 		}
 		if isDir {
@@ -757,7 +762,7 @@ func walkWorkspace(ctx context.Context, absRoot string, fn func(rel string, d os
 		if d.IsDir() && IsSkippedDir(d.Name()) {
 			return filepath.SkipDir
 		}
-		if ignored[rel] {
+		if ignored[composed(rel)] {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
@@ -1012,7 +1017,7 @@ func hasAncestorDotGit(absRoot string) bool {
 	}
 }
 
-// GitIgnoredPaths lists untracked ignored files and directories (directories without their trailing slash), empty outside a Git work tree.
+// GitIgnoredPaths lists untracked ignored files and directories (directories without their trailing slash), empty outside a Git work tree. Each is there as Git names it and composed.
 func GitIgnoredPaths(absRoot string) map[string]bool {
 	out := make(map[string]bool)
 	if !hasAncestorDotGit(absRoot) {
@@ -1031,7 +1036,7 @@ func GitIgnoredPaths(absRoot string) map[string]bool {
 	for p := range strings.SplitSeq(stdout.String(), "\x00") {
 		p = strings.TrimSuffix(p, "/")
 		if p != "" {
-			out[p] = true
+			out[p], out[composed(p)] = true, true
 		}
 	}
 	return out

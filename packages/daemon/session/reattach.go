@@ -165,7 +165,7 @@ func (m *Manager) resumeTurn(la *liveSession, snap protocol.SessionSnapshot, sys
 			}
 		}
 	}
-	m.watchTurn(la, snap.ID, turnID, nil)
+	m.watchTurn(la, snap.ID, turnID, snap.TurnStallMinutes)
 	m.watchTurnLimits(la, snap, turnID, "", m.limitConfig())
 	steerCh, stopSteering := m.openSteering(la, snap.Provider, rows)
 	req.SteerCh = steerCh
