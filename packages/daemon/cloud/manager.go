@@ -189,14 +189,30 @@ func (m *Manager) Start() error {
 	if err != nil {
 		return err
 	}
+	now := time.Now()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, rec := range recs {
 		// The prices in the configuration may have changed while the daemon was off.
-		if err := m.o.Store.SetCloudRate(rec.Node.ID, rec.Node.Spec.Provider, time.Now(), rate(m.o.Pool(), rec)); err != nil {
+		if err := m.o.Store.SetCloudRate(rec.Node.ID, rec.Node.Spec.Provider, now, rate(m.o.Pool(), rec)); err != nil {
 			m.o.Logger.Error("save what a cloud node costs", "node", rec.Node.ID, "error", err)
 		}
 		m.launch(rec)
+	}
+	// Open spend spans for nodes that are no longer in cloud_nodes would otherwise accrue phantom cost against the budget on every later day.
+	if spans, err := m.o.Store.ListCloudSpend(now); err != nil {
+		m.o.Logger.Warn("read cloud spend", "error", err)
+	} else {
+		for _, s := range spans {
+			if !s.End.IsZero() || m.nodes[s.NodeID] != nil {
+				continue
+			}
+			if err := m.o.Store.SetCloudRate(s.NodeID, s.Provider, now, 0); err != nil {
+				m.o.Logger.Warn("close cloud spend of a missing node", "node", s.NodeID, "provider", s.Provider, "error", err)
+			} else {
+				m.o.Logger.Warn("closed cloud spend of a missing node", "node", s.NodeID, "provider", s.Provider)
+			}
+		}
 	}
 	m.wg.Go(m.govern)
 	return nil
