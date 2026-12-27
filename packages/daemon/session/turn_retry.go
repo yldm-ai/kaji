@@ -134,7 +134,7 @@ func (m *Manager) waitToRetry(ctx context.Context, la *liveSession, sink *manage
 	la.retrying = true
 	// A daemon that ends during the wait continues the agent's conversation at its next start.
 	la.snap.Persistence = handle
-	if saved, err := m.store.SaveSession(la.snap); err == nil {
+	if saved, err := m.saveLocked(la); err == nil {
 		la.snap = saved
 	}
 	la.mu.Unlock()

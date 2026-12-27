@@ -243,7 +243,7 @@ func builtinProvider(kind string, conf protocol.ProviderUserConf, home string) P
 			Command:        "pi",
 			Args:           []string{"--mode", "rpc"},
 			DocsURL:        "https://pi.dev",
-			InstallCommand: "npm install -g @mariozechner/pi-coding-agent",
+			InstallCommand: "npm install -g @earendil-works/pi-coding-agent",
 			SessionDirName: ".pi",
 			Models: []protocol.AgentModelDefinition{
 				{Provider: "pi", ID: "default", Label: "Pi Default", IsDefault: true, IsSelectable: true},

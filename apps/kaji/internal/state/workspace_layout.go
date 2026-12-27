@@ -245,6 +245,20 @@ func (sh *ShellUIState) restoreWorkspaceSession(wsID string) {
 	}
 }
 
+// keepUnsavedFiles adds tabs with unsaved text to what workspace wsID, which is not on screen, shows when the user is back.
+func (sh *ShellUIState) keepUnsavedFiles(wsID string, tabs []OpenFileTab) {
+	sess := sh.sessions[wsID]
+	if sess == nil {
+		return
+	}
+	for _, t := range tabs {
+		if !slices.ContainsFunc(sess.openFiles, func(o OpenFileTab) bool { return o.Path == t.Path }) {
+			t.SubscriptionID = ""
+			sess.openFiles = append(slices.Clone(sess.openFiles), t)
+		}
+	}
+}
+
 func (sh *ShellUIState) applyPanes(l WorkspaceLayout) {
 	// A layout saved before tool panes were tracked has them only as the shown panes.
 	// Restore only supported documents, retaining the first occurrence of each tab.

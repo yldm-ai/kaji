@@ -25,22 +25,11 @@ func (m *Manager) UpdateHost(req protocol.UpdateConnectedHostRequest) (protocol.
 	if h == nil {
 		return protocol.ConnectedHost{}, fmt.Errorf("connected host %q not found", req.ID)
 	}
-	if req.Name != nil {
-		if name := strings.TrimSpace(*req.Name); name != "" {
-			h.Name = name
-		}
-	}
+	address := ""
 	if req.URL != nil {
-		if h.URL, err = hostURL(*req.URL); err != nil {
+		if address, err = hostURL(*req.URL); err != nil {
 			return protocol.ConnectedHost{}, err
 		}
-		h.FromFleet = false
-	}
-	if req.AuthToken != nil {
-		h.AuthToken = *req.AuthToken
-	}
-	if req.Disabled != nil {
-		h.Disabled = *req.Disabled
 	}
 	if req.ReplaceIdentity {
 		// The daemon with the old identity is gone, so the other daemons should not keep it either.
@@ -49,8 +38,32 @@ func (m *Manager) UpdateHost(req protocol.UpdateConnectedHostRequest) (protocol.
 				return protocol.ConnectedHost{}, err
 			}
 		}
-		h.ServerID = ""
 	}
-	h.Error = ""
-	return m.store.SaveConnectedHost(*h)
+	// Applied to the host as it is saved now: a probe or its link may have written to it since it was read.
+	saved, updated, err := m.store.UpdateConnectedHost(req.ID, func(h *protocol.ConnectedHost) bool {
+		if req.Name != nil {
+			if name := strings.TrimSpace(*req.Name); name != "" {
+				h.Name = name
+			}
+		}
+		if req.URL != nil {
+			h.URL = address
+			h.FromFleet = false
+		}
+		if req.AuthToken != nil {
+			h.AuthToken = *req.AuthToken
+		}
+		if req.Disabled != nil {
+			h.Disabled = *req.Disabled
+		}
+		if req.ReplaceIdentity {
+			h.ServerID = ""
+		}
+		h.Error = ""
+		return true
+	})
+	if err == nil && !updated {
+		err = fmt.Errorf("connected host %q not found", req.ID)
+	}
+	return saved, err
 }
