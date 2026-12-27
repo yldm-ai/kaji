@@ -12,4 +12,5 @@
 
 - A snooze until a time of your own now takes every workspace you marked on Home, not only the one whose menu you opened.
 - The sidebar grouped by time also has the switch to archived workspaces.
+- The switch that nests workspaces under their parents now changes the sidebar at once.
 - The tray, the menus and notifications bring Kaji's window to the front when other windows cover it.
