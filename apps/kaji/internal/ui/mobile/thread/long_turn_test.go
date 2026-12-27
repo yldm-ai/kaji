@@ -103,3 +103,35 @@ func BenchmarkLongTurnIdleFrame(b *testing.B) {
 		})
 	}
 }
+
+// The phone lists the steps of the turn that runs from rows it keeps. The result of a step that comes after later steps and a step that is edited still reach the open list.
+func TestTheOpenStepsOfALongTurnShowWhatChangesLate(t *testing.T) {
+	rows := longTurn(12, 0, true)
+	app, piece := startLongTurn(t, rows, "collapseTurns")
+	app.Click("id:thread-working")
+	app.Settle()
+	piece(1)
+	if !app.Exists("id:thread-steps-sheet >> text:go test ./pkg4") {
+		t.Fatalf("the steps are not listed: %q", app.Texts())
+	}
+	app.Post(func() {
+		edited := *rows[5].Item.Detail
+		edited.Command = "go test ./edited"
+		rows[5].Item.Detail = &edited
+	})
+	piece(2)
+	if !app.Exists("id:thread-steps-sheet >> text:go test ./edited") || app.Exists("id:thread-steps-sheet >> text:go test ./pkg4") {
+		t.Errorf("the edited step is not shown: %q", app.Texts())
+	}
+	before := strings.Join(app.Texts(), "\n")
+	app.Post(func() {
+		exit := 3
+		failed := *rows[7].Item.Detail
+		failed.ExitCode = &exit
+		rows[7].Item.ToolStatus, rows[7].Item.Detail = protocol.ToolCallFailed, &failed
+	})
+	piece(2)
+	if after := strings.Join(app.Texts(), "\n"); after == before {
+		t.Errorf("the failed step looks as before: %q", after)
+	}
+}

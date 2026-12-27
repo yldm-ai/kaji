@@ -132,14 +132,27 @@ func allocated(lay func([]protocol.TimelineRow) int, rows []protocol.TimelineRow
 
 // What is kept follows every change of the timeline: rows that are replaced, removed, put between others and added, also when two conversations take turns.
 func TestKeptRowsFollowTheTimeline(t *testing.T) {
-	first, second := longTurn(40, 3, longTurns[2].last), longTurn(50, 0, longTurns[0].last)
+	first, second := longTurn(80, 3, longTurns[2].last), longTurn(90, 0, longTurns[0].last)
+	// A turn that is over comes from the cache of settled turns.
+	over := projections[0]
+	over.name, over.shown = "over", func(rows []protocol.TimelineRow) []*protocol.TimelineRow {
+		var out []*protocol.TimelineRow
+		for _, e := range ProjectReading(rows, DisplayCollapseToolCalls, false, nil, nil, nil) {
+			out = append(out, e.Calls...)
+			if e.Row != nil {
+				out = append(out, e.Row)
+			}
+		}
+		return out
+	}
+	shownIn := append(slices.Clone(projections), over)
 	for i := range second {
 		second[i].SessionID = "b"
 	}
 	check := func(what string) {
 		t.Helper()
 		for _, rows := range [][]protocol.TimelineRow{first, second} {
-			for _, p := range projections {
+			for _, p := range shownIn {
 				shown := p.shown(rows)
 				slices.SortFunc(shown, func(a, b *protocol.TimelineRow) int { return cmp.Compare(a.Sequence, b.Sequence) })
 				if len(shown) != len(rows) {
