@@ -15,4 +15,4 @@ A card could run on another agent, model or mode than its board, but always thou
 
 ## Verification
 
-`TestBoardCardSessionConfig`, `TestDispatcherProviderChangeFitsTheCardsThatFollowTheBoard`, `TestBoardCardModeCeiling`, `TestCLIBoardProviderChangeDropsTheOldModel` and `TestKajiBoardSettings`, which picks a level in the card and reads it from the session the card starts.
+`TestBoardHelpers`, `TestDispatcherProviderChangeFitsTheCardsThatFollowTheBoard`, `TestBoardCardModeCeiling`, `TestCLIBoardProviderChangeDropsTheOldModel` and `TestKajiBoardSettings`, which picks a level in the card and reads it from the session the card starts.
