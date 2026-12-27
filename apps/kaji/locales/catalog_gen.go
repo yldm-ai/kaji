@@ -2068,6 +2068,8 @@ const (
 	textSettingsEnterToSendDetail
 	textSettingsLaunchAtLogin
 	textSettingsLaunchAtLoginRefused
+	textSettingsShowInDock
+	textSettingsShowInDockDetail
 	textSettingsStartHidden
 	textSettingsPrivacy
 	textSettingsCrashReports
@@ -6356,6 +6358,8 @@ var keyOfText = [numTexts]string{
 	"settingsEnterToSendDetail",
 	"settingsLaunchAtLogin",
 	"settingsLaunchAtLoginRefused",
+	"settingsShowInDock",
+	"settingsShowInDockDetail",
 	"settingsStartHidden",
 	"settingsPrivacy",
 	"settingsCrashReports",
@@ -10642,6 +10646,8 @@ Press Enter to send
 Send messages on Return; use Shift+Return for a newline
 Start when you log in
 Your system keeps this off. Turn the app on in the system's login items.
+Show Kaji in the Dock
+Without it, Kaji is in the menu bar only, and not in the app switcher.
 Start without a window at login
 Privacy
 Send crash reports
@@ -14928,6 +14934,8 @@ Enter で送信
 Return で送信、Shift+Return で改行します
 ログイン時に起動
 システムがオフのままにしています。システムのログイン項目でアプリをオンにしてください。
+Dock に Kaji を表示
+オフにすると、Kaji はメニューバーだけに表示され、アプリスイッチャーにも出ません。
 ログイン時はウインドウを開かずに起動
 プライバシー
 クラッシュレポートを送信
@@ -19214,6 +19222,8 @@ Kaji
 按回车发送消息，Shift+回车换行
 登录时启动
 系统没有允许。请在系统的登录项中打开本应用。
+在 Dock 中显示 Kaji
+关闭后，Kaji 只在菜单栏显示，也不会出现在应用切换器中。
 登录时启动后不打开窗口
 隐私
 发送崩溃报告
@@ -34729,6 +34739,24 @@ func SettingsLaunchAtLoginRefused(cx *core.Scope) string {
 // SettingsLaunchAtLoginRefused is the package's SettingsLaunchAtLoginRefused in the language of msgs.
 func (msgs Messages) SettingsLaunchAtLoginRefused() string {
 	return msgs.text(textSettingsLaunchAtLoginRefused)
+}
+
+// SettingsShowInDock says "Show Kaji in the Dock"
+// in the language the app shows under cx.
+func SettingsShowInDock(cx *core.Scope) string { return textFor(cx, textSettingsShowInDock) }
+
+// SettingsShowInDock is the package's SettingsShowInDock in the language of msgs.
+func (msgs Messages) SettingsShowInDock() string { return msgs.text(textSettingsShowInDock) }
+
+// SettingsShowInDockDetail says "Without it, Kaji is in the menu bar only, and not in the app switcher."
+// in the language the app shows under cx.
+func SettingsShowInDockDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsShowInDockDetail)
+}
+
+// SettingsShowInDockDetail is the package's SettingsShowInDockDetail in the language of msgs.
+func (msgs Messages) SettingsShowInDockDetail() string {
+	return msgs.text(textSettingsShowInDockDetail)
 }
 
 // SettingsStartHidden says "Start without a window at login"

@@ -1043,6 +1043,10 @@ settingsLaunchAtLogin:
   message: "Start when you log in"
 settingsLaunchAtLoginRefused:
   message: "Your system keeps this off. Turn the app on in the system's login items."
+settingsShowInDock:
+  message: "Show Kaji in the Dock"
+settingsShowInDockDetail:
+  message: "Without it, Kaji is in the menu bar only, and not in the app switcher."
 settingsStartHidden:
   message: "Start without a window at login"
 settingsPrivacy:

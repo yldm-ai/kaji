@@ -1002,6 +1002,10 @@ settingsLaunchAtLogin:
   message: "登录时启动"
 settingsLaunchAtLoginRefused:
   message: "系统没有允许。请在系统的登录项中打开本应用。"
+settingsShowInDock:
+  message: "在 Dock 中显示 Kaji"
+settingsShowInDockDetail:
+  message: "关闭后，Kaji 只在菜单栏显示，也不会出现在应用切换器中。"
 settingsStartHidden:
   message: "登录时启动后不打开窗口"
 settingsPrivacy:

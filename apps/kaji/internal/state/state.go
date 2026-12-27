@@ -207,6 +207,8 @@ type AppState struct {
 	// ShowWorkspaceTabs shows the row of open workspace tabs under the workspace header; the sidebar and the workspace tab keys reach them without it.
 	ShowWorkspaceTabs *core.Persisted[bool]
 	EnterToSend       *core.Persisted[bool]
+	// HideDock keeps Kaji out of the Dock and the app switcher of a Mac, where its icon in the menu bar then leads to it.
+	HideDock *core.Persisted[bool]
 	// StartHidden has a start at login open no window.
 	StartHidden     *core.Persisted[bool]
 	RemoteHostsPref *core.Persisted[string] // JSON-encoded remote HostEntry slice
@@ -730,6 +732,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		TerminalLook:         core.NewPersisted(cx, "kaji.terminalLook", TerminalLook{}, core.PersistOptions{}),
 		ShowWorkspaceTabs:    core.NewPersisted(cx, "kaji.showWorkspaceTabs", false, core.PersistOptions{}),
 		EnterToSend:          core.NewPersisted(cx, "kaji.enterToSend", true, core.PersistOptions{}),
+		HideDock:             core.NewPersisted(cx, "kaji.hideDock", false, core.PersistOptions{}),
 		StartHidden:          core.NewPersisted(cx, "kaji.startHidden", false, core.PersistOptions{}),
 		RemoteHostsPref:      core.NewPersisted(cx, "kaji.remoteHosts", "", core.PersistOptions{}),
 		UsagePinsPref:        core.NewPersisted(cx, "kaji.usagePins", []UsagePin(nil), core.PersistOptions{}),

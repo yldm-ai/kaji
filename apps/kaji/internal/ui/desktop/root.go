@@ -214,6 +214,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			},
 		})
 		keepWithoutWindow(cx, app, window, tray)
+		followDock(cx, app, window)
 		// The menu is rebuilt when a shortcut is rebound, so its key equivalents (which take the key before the window's bindings) follow the user's overrides.
 		key := app.Shell.ShortcutCombo
 		cx.Effect(func() {
