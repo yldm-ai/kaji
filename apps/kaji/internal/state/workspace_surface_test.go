@@ -22,7 +22,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/relay"
 )
 
-// surfaceDaemon is a relay.Transport to a daemon with two worktrees of one repository, /a and /b, /empty, where there is nothing, and /folder, which holds the repositories api and web, that fails or keeps back the requests it is told to.
+// surfaceDaemon is a relay.Transport to a daemon with two worktrees of one repository, /a and /b, /empty, where there is nothing, /folder, which holds the repositories api and web, and /plain, a folder without git until it is made a repository, that fails or keeps back the requests it is told to.
 type surfaceDaemon struct {
 	toClient chan []byte
 	done     chan struct{}
@@ -42,6 +42,7 @@ type surfaceDaemon struct {
 	attached []string
 	// replies answer requests of the kinds this daemon has no answer of its own for, as they are when the request arrives.
 	replies map[string]any
+	started        bool                // /plain is a repository
 }
 
 func (d *surfaceDaemon) Read(ctx context.Context) (websocket.MessageType, []byte, error) {
@@ -110,12 +111,23 @@ func (d *surfaceDaemon) Write(_ context.Context, _ websocket.MessageType, data [
 		if name == "folder" || d.isGone(req.Cwd) {
 			st = protocol.CheckoutStatus{Cwd: req.Cwd}
 		}
+		if name == "plain" && !d.isStarted() {
+			st = protocol.CheckoutStatus{Cwd: req.Cwd}
+		}
 		reply.Data, _ = json.Marshal(st)
+	case protocol.MsgCheckoutInitReq:
+		d.mu.Lock()
+		d.started = d.fails[sm.Type] == ""
+		d.mu.Unlock()
+		reply.Data, _ = json.Marshal(protocol.CheckoutStatus{Cwd: req.Cwd, IsGitRepo: true, Branch: "main"})
 	case protocol.MsgFolderRepositoriesReq:
 		at := func(path, branch string) protocol.FolderRepository {
 			return protocol.FolderRepository{Path: path, Status: protocol.CheckoutStatus{Cwd: req.Cwd + "/" + path, IsGitRepo: true, Branch: branch}}
 		}
 		list := slices.DeleteFunc([]protocol.FolderRepository{at("api", "main"), at("web", "next")}, func(r protocol.FolderRepository) bool { return d.isGone(r.Status.Cwd) })
+		if name == "plain" {
+			list = []protocol.FolderRepository{}
+		}
 		reply.Data, _ = json.Marshal(protocol.FolderRepositories{Cwd: req.Cwd, Repositories: list})
 	case protocol.MsgCheckoutDiffReq:
 		reply.Data, _ = json.Marshal(protocol.CheckoutDiffResponse{Cwd: req.Cwd, Files: []protocol.CheckoutDiffFile{{Path: name + ".txt", Status: "modified"}}})
@@ -280,6 +292,12 @@ func (d *surfaceDaemon) lastCwd(kind string) string {
 		return all[len(all)-1]
 	}
 	return ""
+}
+
+func (d *surfaceDaemon) isStarted() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.started
 }
 
 func (d *surfaceDaemon) isGone(cwd string) bool {

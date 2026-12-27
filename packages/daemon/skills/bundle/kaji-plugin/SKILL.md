@@ -1,6 +1,6 @@
 ---
 name: kaji-plugin
-description: Write, install, and debug Kaji plugins that add slash commands, lifecycle hooks, panels, and themes. Use when the user wants to create or change a Kaji plugin or automate something with plugin hooks.
+description: Write, install, and debug Kaji plugins that add slash commands, lifecycle hooks, panels, themes, and chat services for bots. Use when the user wants to create or change a Kaji plugin or automate something with plugin hooks.
 user-invocable: true
 ---
 
@@ -43,6 +43,35 @@ metadata:
 - Environment: `KAJI_PLUGIN_ID`, `KAJI_PLUGIN_DIR`, `KAJI_HOOK`, `KAJI_CWD`, `KAJI_ARGS`.
 - A JSON payload arrives on stdin (for commands: `command`, `args`, `cwd`; for `onWorktreeCreate`: `repoRoot`, `worktreeDir`, `branch`, `baseBranch`).
 - Scripts must finish within 15 seconds. Script paths must stay inside the plugin directory.
+
+## Chat services for bots
+
+A plugin with a server process can connect a chat service that Kaji does not know itself, so that bots answer there. Declare it in the manifest. Without this, every chat message of the plugin is refused.
+
+```yaml
+server:
+  command: ["node", "server.mjs"]
+chat:
+  service: QQ
+```
+
+The process speaks one JSON object per line on stdin and stdout. After it sent `ready`, it brings a message with:
+
+```json
+{"type": "chat.message", "requestId": "1", "chatMessage": {"chat": {"id": "g42", "name": "Team"}, "group": true, "thread": "", "id": "m1", "from": {"name": "Ann"}, "text": "What is new?", "files": [{"path": "in/photo.jpg", "name": "photo.jpg", "mimeType": "image/jpeg"}]}}
+```
+
+- `chat.id` and `id` are required, must stay the same for the same chat and message, and hold no spaces. In a group, bring only what is meant for the bot, such as a mention.
+- `files` are read from `KAJI_PLUGIN_DATA_DIR` only, shortly after the message. Remove them after an hour or so. Set `voice` for a voice message, and `text` for what the service understood of it.
+- Kaji answers `chat.message.result` or `chat.message.error`. It does not say whether the chat may ask. A person allows each chat in the settings of the bot, by its ID.
+
+Kaji sends these, and each but `chat.typing` needs a `result` or an `error` with its `requestId`:
+
+- `chat.send` with `chatId`, `threadId`, `replyTo` and `text` of any length. Split it as the service needs.
+- `chat.send_file` with `path`, `name` and `mimeType` instead of `text`. The file is gone after the answer.
+- `chat.typing`, every few seconds while an answer is being written.
+
+Connect a bot with `kaji bots connector add <bot> plugin --plugin <plugin ID>`. `kaji bots connector list <bot>` shows the chats that wrote and are not allowed yet.
 
 ## Workflows on hooks
 

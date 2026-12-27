@@ -34,6 +34,7 @@ var legacyVisibleActions = []struct {
 	{"btn-toggle-archived", locales.SidebarArchived},
 	{"nav-home", locales.NavHome},
 	{"nav-fleet", locales.NavFleet},
+	{"nav-studio", locales.NavStudio},
 	{"nav-projects", locales.NavProjects},
 	{"nav-sessions", locales.PaletteResumeSession},
 	{"nav-schedules", locales.NavSchedules},

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -57,12 +56,8 @@ func wallMasthead(d *core.Drawing, size core.Size, title string) {
 	d.SetFillColor(core.RGB(wallIce)).FillText(title, mid-tw/2, h/2+6, font)
 }
 
-var floorOutlines = func() (out [protocol.StudioFloors][][4]float32) {
-	for i := range out {
-		out[i] = studio.OfficeFootprints(i)
-	}
-	return
-}()
+// floorPlans are the room bounds of every floor, as Scene.Footprints gives them.
+type floorPlans [protocol.StudioFloors][][4]float32
 
 type towerMotion struct {
 	seconds float32
@@ -130,7 +125,7 @@ func animateTower(cx *core.Scope, mode, selection *core.Signal[int], level func(
 }
 
 // Project the room layouts of the company's floors onto separate glass slabs, from 1F up to the top active floor. The active storey has a larger gap and a turquoise edge.
-func drawOfficeTower(d *core.Drawing, x, y, width, height float32, current, floors int, m towerMotion) []wallHit {
+func drawOfficeTower(d *core.Drawing, plans *floorPlans, x, y, width, height float32, current, floors int, m towerMotion) []wallHit {
 	k := min(width/510, height/405)
 	bands := make([]wallHit, floors)
 	d.Save().BeginPath().Rect(x+6, y, width-12, height).Clip().Translate(x+width/2, y+height/2).Scale(k, k)
@@ -171,7 +166,7 @@ func drawOfficeTower(d *core.Drawing, x, y, width, height float32, current, floo
 	for _, u := range []float32{-156, -86, 0, 86, 156} {
 		wallLine(d, core.RGBA(wallCyan, .23), 1, u, -152, u, 138)
 	}
-	for i, rooms := range floorOutlines[:floors] {
+	for i, rooms := range plans[:floors] {
 		t := easeTower((m.seconds - .095*float32(i)) / .72)
 		if t == 0 {
 			continue

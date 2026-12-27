@@ -46,7 +46,7 @@ const (
 // NewPhoneStudio reads the active host's company for the lifetime of cx.
 func NewPhoneStudio(cx *core.Scope, app *state.AppState) *orderui.PhoneStudio {
 	s := &orderui.PhoneStudio{}
-	office.StudioGame(cx, app, s.Views(cx, app), nil)
+	office.StudioGame(cx, app, office.Scene{}, s.Views(cx, app), nil)
 	return s
 }
 

@@ -1,0 +1,11 @@
+version: 1
+default_locale: en-US
+app_store:
+  bundle_id: ai.yldm.kaji
+  app_id: "6852615400"
+  platform: ios
+  # The first three numbers of the version in ../nsgo.yaml at the time of the release: Apple takes no fourth.
+  version: 0.2.1
+  primary_category: DEVELOPER_TOOLS
+  secondary_category: PRODUCTIVITY
+  release_type: manual

@@ -152,23 +152,22 @@ func TestRefusedMessageGoesBackToItsPage(t *testing.T) {
 		{"bot", "id:bot-chat-input", "the disk is full", "luna", "otto", openBot, func() { r.State.Bots.ChatWithOptions("luna", "Read my mail", false) }},
 		{"group", "id:bot-group-composer", "the group is paused", "docs", "ops", showGroup, func() { r.State.Bots.SendGroupMessage("docs", "Read my mail", "") }},
 	} {
-		t.Run(c.name, func(t *testing.T) {
-			expect := func(where, want string) {
-				t.Helper()
-				r.WaitFor(c.field, 5*time.Second)
-				r.Settle()
-				if got := r.Find(c.field).Text; got != want {
-					t.Errorf("%s: the field reads %q, want %q", where, got, want)
-				}
+		// No subtest: the pages belong to this goroutine.
+		expect := func(where, want string) {
+			t.Helper()
+			r.WaitFor(c.field, 5*time.Second)
+			r.Settle()
+			if got := r.Find(c.field).Text; got != want {
+				t.Errorf("%s, %s: the field reads %q, want %q", c.name, where, got, want)
 			}
-			c.open(c.other)
-			c.send()
-			r.WaitFor("text:"+c.why, 5*time.Second)
-			expect("the page open meanwhile", "")
-			c.open(c.from)
-			expect("its own page", "Read my mail")
-			c.open(c.other)
-			expect("the other page afterwards", "")
-		})
+		}
+		c.open(c.other)
+		c.send()
+		r.WaitFor("text:"+c.why, 5*time.Second)
+		expect("the page open meanwhile", "")
+		c.open(c.from)
+		expect("its own page", "Read my mail")
+		c.open(c.other)
+		expect("the other page afterwards", "")
 	}
 }
