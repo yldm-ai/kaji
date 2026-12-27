@@ -64,9 +64,9 @@ func RowBadge(r state.ControlRow) Badge {
 		return Approve
 	case state.AttentionQuestion:
 		return Question
-	case state.AttentionFailed, state.AttentionUsageLimited:
+	case state.AttentionFailed:
 		return Failed
-	case state.AttentionWorking:
+	case state.AttentionWorking, state.AttentionUsageLimited:
 		return Working
 	}
 	return NoBadge

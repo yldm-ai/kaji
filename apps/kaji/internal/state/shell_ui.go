@@ -343,12 +343,12 @@ func (sh *ShellUIState) OpenWorkspaceSearch() {
 
 // --- Sidebar sections ---
 
-// GroupingNow is how the workspace list is grouped (tracked): as the user chose, else by status, or by project in the compact layout, whose Home already lists the same workspaces by status.
+// GroupingNow is how the workspace list is grouped (tracked): as the user chose, else by status, or by project in Kaji Desktop and in the compact layout, whose Home already lists the same workspaces by status.
 func (sh *ShellUIState) GroupingNow() string {
 	if mode := sh.SidebarGrouping.Get(); mode != "" {
 		return mode
 	}
-	if sh.app.SinglePane.Get() {
+	if sh.app.SinglePane.Get() || sh.app.Workbench() {
 		return SidebarGroupProject
 	}
 	return SidebarGroupStatus
@@ -1289,6 +1289,8 @@ func ResumeCommand(a protocol.SessionSnapshot) string {
 		return "hermes --resume " + sid
 	case "pi":
 		return "pi --session " + sid
+	case protocol.EveryAPIPiProviderID:
+		return "everyapi use pi -- --session " + sid
 	case "omp":
 		return "omp --session " + sid
 	case "opencode":

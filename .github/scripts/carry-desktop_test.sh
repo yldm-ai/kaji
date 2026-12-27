@@ -55,6 +55,28 @@ for file in "$CARRY_CACHE"/*; do echo damaged > "$file"; done
 diff -r "$dir/third" "$dir/fourth"
 unset CARRY_CACHE
 
+# The install script names no Windows, whether it is carried or was just built.
+cat > "$LATEST/install.sh" <<'SH'
+#!/bin/sh
+case "$(uname -s)" in
+  Darwin) ;;
+  *)
+    fail "no package for $(uname -s); on Windows run: irm https://github.com/$repository/releases/latest/download/install.ps1 | iex"
+    ;;
+esac
+SH
+mkdir "$dir/built"
+cp "$LATEST/install.sh" "$dir/built/install.sh"
+"$script" '' "$dir/named" >/dev/null
+"$script" macos_arm64 "$dir/built" >/dev/null
+for file in "$dir/named/install.sh" "$dir/built/install.sh"; do
+  sh -n "$file"
+  if grep -iE 'windows|\.ps1' "$file" >&2 || ! grep -qF 'fail "no package for $(uname -s)"' "$file"; then
+    echo "$file still names Windows" >&2
+    exit 1
+  fi
+done
+
 rm "$LATEST/install.sh"
 if "$script" '' "$dir/incomplete" >/dev/null 2>&1; then
   echo 'a latest release without install.sh was accepted' >&2
