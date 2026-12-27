@@ -38,7 +38,7 @@ A cloud node is a virtual machine with its own kaji daemon. It joins the connect
 
 A node costs money only after you accept its price, or once you approved the pool: ` + "`kaji cloud pool enable`" + ` lets the daemon create nodes of listed machine types for work that no host has room for.
 
-Every provider has a daily budget, 30 USD per UTC day unless cloud.<provider>.daily_budget_usd says otherwise. A node that you approve has to fit into it for whole days. Nodes of the pool take what is left and stop when it is used up.
+Every provider has a daily budget, per UTC day 500 USD at gcp and 30 USD elsewhere unless cloud.<provider>.daily_budget_usd says otherwise. A node that you approve has to fit into it for whole days. Nodes of the pool take what is left and stop when it is used up.
 
 cloud.<provider> in config.yaml also holds region, instance_type, allowed_types, images and image, and cloud_pool holds what only the pool needs. Change them with "kaji daemon config set".`,
 	}

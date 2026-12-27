@@ -7,8 +7,19 @@ import (
 	"strings"
 )
 
-// DefaultCloudDailyBudgetUSD is the daily budget of a cloud provider whose configuration names none. Every provider has its own; none is shared.
-const DefaultCloudDailyBudgetUSD = 30
+// DefaultCloudDailyBudgetUSD is the daily budget of a cloud provider whose configuration names none, and DefaultGCPDailyBudgetUSD that of Google Cloud. Every provider has its own; none is shared.
+const (
+	DefaultCloudDailyBudgetUSD = 30
+	DefaultGCPDailyBudgetUSD   = 500
+)
+
+// DefaultCloudDailyBudget is the daily budget of a provider whose configuration names none.
+func DefaultCloudDailyBudget(provider string) float64 {
+	if provider == "gcp" {
+		return DefaultGCPDailyBudgetUSD
+	}
+	return DefaultCloudDailyBudgetUSD
+}
 
 // CloudAnyType in AllowedTypes allows every machine type.
 const CloudAnyType = "*"
@@ -45,7 +56,7 @@ type CloudProviderConfig struct {
 	InstanceType string `yaml:"instance_type,omitempty"`
 	// AllowedTypes are the machine types that may be created; CloudAnyType allows all.
 	AllowedTypes []string `yaml:"allowed_types,omitempty"`
-	// DailyBudgetUSD limits what the provider's machines may cost per UTC day. Zero creates nothing; without a value it is DefaultCloudDailyBudgetUSD.
+	// DailyBudgetUSD limits what the provider's machines may cost per UTC day. Zero creates nothing; without a value it is DefaultCloudDailyBudget.
 	DailyBudgetUSD *float64 `yaml:"daily_budget_usd,omitempty"`
 	// Images maps the name of an image layer, such as base or go, to the provider's image; {arch} in it becomes amd64 or arm64. A name with a region, such as go@ap-northeast-1, is for that region only and goes before the plain one.
 	Images map[string]string `yaml:"images,omitempty"`
@@ -55,10 +66,10 @@ type CloudProviderConfig struct {
 	EveryAPIQuotaUSD *float64 `yaml:"everyapi_quota_usd,omitempty"`
 }
 
-// DailyBudget is the budget with its default.
-func (c CloudProviderConfig) DailyBudget() float64 {
+// DailyBudget is the budget with the default of the provider that c configures.
+func (c CloudProviderConfig) DailyBudget(provider string) float64 {
 	if c.DailyBudgetUSD == nil {
-		return DefaultCloudDailyBudgetUSD
+		return DefaultCloudDailyBudget(provider)
 	}
 	return *c.DailyBudgetUSD
 }
@@ -96,7 +107,7 @@ func ValidateCloudConfig(cfg map[string]CloudProviderConfig) error {
 		if !slices.Contains(CloudProviderIDs, id) {
 			return fmt.Errorf("cloud.%s: unknown cloud provider; choose one of %s", id, strings.Join(CloudProviderIDs, ", "))
 		}
-		if b := c.DailyBudget(); !(b >= 0) || math.IsInf(b, 0) {
+		if b := c.DailyBudget(id); !(b >= 0) || math.IsInf(b, 0) {
 			return fmt.Errorf("cloud.%s.daily_budget_usd must be an amount in USD, or 0 to create nothing", id)
 		}
 		if q := c.EveryAPIQuota(); !(q >= 0) || math.IsInf(q, 0) {

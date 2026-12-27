@@ -283,7 +283,7 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 func (c CloudPoolPrices) resolve(id string, provider CloudProviderConfig) (p CloudPoolCloud, settings []CloudPoolSetting, err error) {
 	p = defaultCloudPoolCloud(id)
 	add := func(path string, set bool, value string) { settings = append(settings, poolSetting(path, set, value)) }
-	p.Region, p.DefaultType, p.DailyCapUSD = cmp.Or(provider.Region, p.Region), cmp.Or(provider.InstanceType, p.DefaultType), provider.DailyBudget()
+	p.Region, p.DefaultType, p.DailyCapUSD = cmp.Or(provider.Region, p.Region), cmp.Or(provider.InstanceType, p.DefaultType), provider.DailyBudget(id)
 	if len(c.Types) > 0 {
 		p.Types = c.Types
 	}

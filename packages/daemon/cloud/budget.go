@@ -180,8 +180,8 @@ func (m *Manager) allBudgetsLocked(pool protocol.CloudPool, now time.Time) ([]bu
 	return out, nil
 }
 
-func budgetToStatus(b budget, c protocol.CloudProviderConfig) *protocol.CloudBudget {
-	limit := c.DailyBudget()
+func budgetToStatus(provider string, b budget, c protocol.CloudProviderConfig) *protocol.CloudBudget {
+	limit := c.DailyBudget(provider)
 	reserved := b.spent + b.fixed*b.rest.Hours()
 	st := &protocol.CloudBudget{DailyUSD: limit, SpentUSD: b.spent, HourlyUSD: b.fixed + b.pool, Uncounted: b.uncounted, ResetsAt: b.ends}
 	st.ReservedUSD = max(reserved, min(reserved+b.pool*b.rest.Hours(), limit))
@@ -195,12 +195,12 @@ func (m *Manager) budgetStatus(provider string, c protocol.CloudProviderConfig, 
 		m.o.Logger.Warn("read cloud spend", "error", err)
 		return nil
 	}
-	return budgetToStatus(b, c)
+	return budgetToStatus(provider, b, c)
 }
 
 // admit checks that a machine the user approves fits into its provider's budget today and on every later day, even if nobody destroys it. The nodes of the pool make room for it, so only what they have cost already counts. It needs m.mu.
 func (m *Manager) admit(n protocol.CloudNode, e catalogEntry, c protocol.CloudProviderConfig, now time.Time) error {
-	limit := c.DailyBudget()
+	limit := c.DailyBudget(e.ID)
 	if limit == 0 {
 		return fmt.Errorf("the daily budget for %s is 0; raise cloud.%s.daily_budget_usd with `kaji daemon config set`", e.Name, e.ID)
 	}
@@ -233,7 +233,7 @@ func (m *Manager) Budgets(now time.Time) []protocol.HookCloud {
 	var out []protocol.HookCloud
 	for i, e := range catalog {
 		_, c := configuredWith(e, cfg)
-		b := budgetToStatus(budgets[i], c)
+		b := budgetToStatus(e.ID, budgets[i], c)
 		if b.SpentUSD > 0 || b.ReservedUSD > 0 || b.Uncounted > 0 {
 			out = append(out, protocol.HookCloud{Provider: e.ID, Budget: b})
 		}

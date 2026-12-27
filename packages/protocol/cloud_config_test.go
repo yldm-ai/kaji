@@ -42,10 +42,13 @@ func TestValidateCloudConfig(t *testing.T) {
 	if got := c.Layers(); !slices.Equal(got, []string{"base", "go"}) {
 		t.Errorf("layers = %v", got)
 	}
-	if b := (CloudProviderConfig{}).DailyBudget(); b != DefaultCloudDailyBudgetUSD {
+	if b := (CloudProviderConfig{}).DailyBudget("gcp"); b != 500 {
+		t.Errorf("default budget of Google Cloud = %v", b)
+	}
+	if b := (CloudProviderConfig{}).DailyBudget("aws"); b != 30 {
 		t.Errorf("default budget = %v", b)
 	}
-	if b := usd(0).DailyBudget(); b != 0 {
+	if b := usd(0).DailyBudget("gcp"); b != 0 {
 		t.Errorf("a budget of 0 became %v", b)
 	}
 }

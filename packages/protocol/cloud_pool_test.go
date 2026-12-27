@@ -149,6 +149,10 @@ func TestCloudPoolCloudsAreSeparate(t *testing.T) {
 			t.Errorf("%s = %+v, want %+v", path, got[path], want)
 		}
 	}
+	p, _, err = CloudPoolConfig{Clouds: []string{"aws", "gcp"}}.Resolve(nil)
+	if a, g := p.Cloud("aws").DailyCapUSD, p.Cloud("gcp").DailyCapUSD; err != nil || a != 30 || g != 500 {
+		t.Errorf("default daily budgets = %v and %v, %v; want 30 and 500", a, g, err)
+	}
 	// The file keeps the form that is documented.
 	b, err := yaml.Marshal(CloudPoolConfig{Enabled: true})
 	if err != nil || string(b) != "enabled: true\n" {

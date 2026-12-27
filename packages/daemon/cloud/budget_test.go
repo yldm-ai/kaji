@@ -70,7 +70,7 @@ var (
 func TestBudgetsAreSeparate(t *testing.T) {
 	bubble(t, func(t *testing.T, w *world, m *Manager) {
 		signIn(t, w, m)
-		wantBudget(t, m, "gcp", protocol.DefaultCloudDailyBudgetUSD, 0, 0)
+		wantBudget(t, m, "gcp", 500, 0, 0)
 		for range 5 {
 			if _, err := buy(t, m, atAWS); err != nil {
 				t.Fatal(err)
@@ -80,7 +80,7 @@ func TestBudgetsAreSeparate(t *testing.T) {
 			t.Fatalf("a sixth node at AWS: %v", err)
 		}
 		wantBudget(t, m, "aws", 30, 0, 30)
-		wantBudget(t, m, "gcp", 30, 0, 0)
+		wantBudget(t, m, "gcp", 500, 0, 0)
 		if _, err := buy(t, m, atGCP); err != nil {
 			t.Fatalf("AWS used up the budget of Google Cloud: %v", err)
 		}
@@ -113,13 +113,13 @@ func TestDestroyedNodesCountUntilTheDayEnds(t *testing.T) {
 		if nodes := nodesOf(t, m); len(nodes) != 0 {
 			t.Fatalf("left over: %+v", nodes)
 		}
-		wantBudget(t, m, "gcp", 30, 2, 2)
+		wantBudget(t, m, "gcp", 500, 2, 2)
 		m.Close()
 
 		m = w.manager(t, dir)
 		defer m.Close()
 		pass(time.Hour)
-		wantBudget(t, m, "gcp", 30, 2, 2)
+		wantBudget(t, m, "gcp", 500, 2, 2)
 		w.limit("gcp", 7)
 		if _, err := buy(t, m, atGCP); err != nil { // 2 USD and 15 hours for 3.75 USD
 			t.Fatal(err)

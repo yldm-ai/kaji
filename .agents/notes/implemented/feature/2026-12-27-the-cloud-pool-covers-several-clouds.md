@@ -29,7 +29,8 @@ On the wire, `pool.clouds` has each cloud with why it gets no node now. `pool.pr
 
 ## Consequences
 
-- With the defaults, both clouds together can cost 60 USD a day.
+- With the defaults, both clouds together can cost 530 USD a day: 30 at AWS and 500 at Google Cloud, the amounts the owner of the project set. The hourly cap of 3 USD keeps the pool alone at 72 USD a day at each, so the rest at Google Cloud is for nodes that somebody approves.
+- The default budget of Google Cloud holds without the pool too, for nodes that are approved one by one.
 - A price list for another region has to be set for each cloud. A type that costs more than its list says is refused, and the work goes to the other cloud.
 - A cloud is chosen by the price of its usual machine, not by the size: a small type at one cloud wins over a large one at the other.
 - An approved node at Google Cloud reserves slightly more of its budget than before, since its disk and address count now.

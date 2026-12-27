@@ -281,8 +281,8 @@ func (m *Manager) Status() (protocol.CloudStatus, error) {
 	if spendErr != nil {
 		m.o.Logger.Warn("read cloud spend", "error", spendErr)
 	} else {
-		for i := range catalog {
-			out.Providers[i].Budget = budgetToStatus(budgets[i], provCfgs[i])
+		for i, e := range catalog {
+			out.Providers[i].Budget = budgetToStatus(e.ID, budgets[i], provCfgs[i])
 		}
 	}
 	out.Pool = m.poolStatus(pool, out.Providers, budgets, spendErr, now)
