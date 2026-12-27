@@ -5151,6 +5151,8 @@ browserProfileOf:
   message: "ブラウザのプロファイル: {name}"
 browserProfileDefault:
   message: "デフォルト"
+browserProfileThrough:
+  message: "{name} 経由"
 browserProfileNew:
   message: "新しいプロファイル"
 browserProfileRename:

@@ -29,6 +29,9 @@ func staying(list []BrowserProfile) []BrowserProfile {
 
 // ProfileName is the name of a profile (tracked).
 func (b *BrowserState) ProfileName(id string) string {
+	if host, through := throughHost(id); through {
+		return b.throughName(host)
+	}
 	for _, p := range b.profiles.Get() {
 		if p.ID == id {
 			return p.Name
@@ -86,7 +89,12 @@ func (b *BrowserState) UseProfile(tabID, profile string) {
 		return
 	}
 	b.refStore.Clear(tabID)
-	b.updateTab(tabID, func(t *BrowserTab) { t.Profile, t.CanGoBack, t.CanGoForward = profile, false, false })
+	b.updateTab(tabID, func(t *BrowserTab) {
+		t.Profile, t.CanGoBack, t.CanGoForward = profile, false, false
+		if !t.Away {
+			t.HostID = ""
+		}
+	})
 	if tab.SourceURL != "" && !tab.Away {
 		b.load(tabID, tab.URL)
 	}

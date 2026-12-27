@@ -567,6 +567,7 @@ var Parameters = map[string][]string{
 	"BrowserDownloadFailed":             {"name", "error_"},
 	"BrowserDownloadsHeld":              {"address"},
 	"BrowserProfileOf":                  {"name"},
+	"BrowserProfileThrough":             {"name"},
 	"BrowserProfileSignOutTitle":        {"name"},
 	"BrowserProfileSignedOut":           {"name"},
 	"BrowserProfileSignOutFailed":       {"name", "error_"},
@@ -1282,6 +1283,7 @@ type Translation struct {
 	BrowserDownloadFailed             func(name string, error_ string) string
 	BrowserDownloadsHeld              func(address string) string
 	BrowserProfileOf                  func(name string) string
+	BrowserProfileThrough             func(name string) string
 	BrowserProfileSignOutTitle        func(name string) string
 	BrowserProfileSignedOut           func(name string) string
 	BrowserProfileSignOutFailed       func(name string, error_ string) string
@@ -23099,6 +23101,7 @@ func init() {
 		i18n.MessageSpec{Key: "browserDownloadFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserDownloadsHeld", Params: []i18n.Param{{Name: "address", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserProfileOf", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "browserProfileThrough", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserProfileSignOutTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserProfileSignedOut", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserProfileSignOutFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
@@ -24624,6 +24627,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BrowserProfileOf != nil {
 		s.BrowserProfileOf = t.BrowserProfileOf
+	}
+	if t.BrowserProfileThrough != nil {
+		s.BrowserProfileThrough = t.BrowserProfileThrough
 	}
 	if t.BrowserProfileSignOutTitle != nil {
 		s.BrowserProfileSignOutTitle = t.BrowserProfileSignOutTitle
@@ -61619,6 +61625,55 @@ func BrowserProfileDefault(cx *core.Scope) string { return textFor(cx, textBrows
 
 // BrowserProfileDefault is the package's BrowserProfileDefault in the language of msgs.
 func (msgs Messages) BrowserProfileDefault() string { return msgs.text(textBrowserProfileDefault) }
+
+// BrowserProfileThrough says "Through {name}"
+// in the language the app shows under cx.
+//
+// A browser profile whose pages load through the computer {name}, from its network.
+func BrowserProfileThrough(cx *core.Scope, name string) string {
+	return For(cx).BrowserProfileThrough(name)
+}
+
+// BrowserProfileThrough is the package's BrowserProfileThrough in the language of msgs.
+func (msgs Messages) BrowserProfileThrough(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BrowserProfileThrough(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "browserProfileThrough", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BrowserProfileThrough; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "browserProfileThrough", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BrowserProfileThrough; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Through " + msgs.arg(name)
+		case "ja":
+			return name + " 経由"
+		case "zh-Hans":
+			return "经由 " + name
+		}
+	}
+}
 
 // BrowserProfileNew says "New profile"
 // in the language the app shows under cx.
