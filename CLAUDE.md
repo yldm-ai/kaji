@@ -4,8 +4,10 @@
 
 Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps/` and `packages/`:
 
+- `apps/kaji/studio`: Kaji Studio, the 3D world with the desktop's console inside, an NSGo project in the module of `apps/kaji` with its own bundle ID, `studio-v` tags and update feed. Only it mounts `internal/ui/shell` and the 3D scenes.
 - `apps/kaji/mobile`: The app for iPhone and iPad, an NSGo project in the module of `apps/kaji` with the shared code of its `internal/`. Terminals, scripts and file editing stay out of it.
 - `apps/kaji`: NSGo app for macOS, Linux and the browser (`nsgo.yaml`, `assets/`, `locales/`, `resources/`, `internal/`). Declares `tool github.com/nsgo-dev/nsgo/cmd/nsgo`.
+- `apps/kaji/tools/kaji-stage`: A module of its own without private dependencies: the program that renders the preview of a 3D model.
 - `apps/cli`: Standalone `kaji` CLI and daemon runner (also bundled into desktop builds as `kaji-cli` via `apps/kaji/nsgo.yaml`).
 - `apps/site`: Official Kaji website built with TanStack Start/Router/Query, Tailwind CSS v4, and Vite+ (`vp`).
 - `packages/protocol`: Wire protocol types, codecs, and shared `diffrank` subpackage.
@@ -13,6 +15,8 @@ Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps
 - `packages/relay`: Embedded Tailscale node, AnyTLS client, end-to-end encryption and pairing offers.
 - `packages/client`: Go client SDK and WebSocket driver.
 - `packages/daemon`: Pure-Go self-hosted daemon and its subsystems.
+
+Imports go one way: `protocol` and `sshtunnel` import nothing else of Kaji, `relay` only `protocol`, `client` only these three, and `daemon` may import all four. The client is linked into phones and browsers, so only its tests may import the daemon. Inside the daemon, `server` puts the subsystems together and they do not import it (`rollout`, which starts one to check a build, does). What several subsystems need goes into `packages/daemon/internal/`.
 
 ## Dependencies
 
