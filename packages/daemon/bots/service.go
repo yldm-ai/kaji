@@ -927,6 +927,7 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 			sent, err := s.askSession(existing.ID, turnPrompt, outside)
 			return protocol.BotChatResponse{Bot: b, Session: sent}, err
 		}
+		s.endChat(outside.conversation)
 	}
 
 	if !reused {
