@@ -232,3 +232,26 @@ func ChatConnectorState(cx *core.Scope, app *state.AppState, item func() protoco
 			}),
 	}
 }
+
+// MayDecide is the switch that lets a person answer in chats what the bot asks its owner. Rules that do not name a person by ID have none.
+func MayDecide(cx *core.Scope, app *state.AppState, rule func() protocol.BotAccessRule, disabled func() bool) core.Node {
+	checked, pressed, failed := PressedSwitch(cx, func() bool { return rule().MayDecide })
+	return core.Show{
+		When: func() bool { return rule().NamesPerson() },
+		Then: func(cx *core.Scope) core.Node {
+			label := func() string { return locales.BotsMayDecide(cx) }
+			return core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8, Padding: core.Symmetric(4, 0)},
+				Children: []core.Node{
+					core.Text{ContentFunc: label, Style: core.Style{FontSize: 12.5}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)},
+					motion.Switch{TestID: "bot-access-rule-decides-" + rule().ID, LabelFunc: label, Checked: checked, Disabled: disabled, OnChange: func(v bool) {
+						r := rule()
+						r.MayDecide = v
+						pressed(v)
+						app.Bots.AddAccessRule(r, failed)
+					}},
+				},
+			}
+		},
+	}
+}
