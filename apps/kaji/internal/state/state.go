@@ -375,31 +375,17 @@ type AppState struct {
 	runningScripts  *core.Signal[[]protocol.ScriptStatus]
 	runningRevision uint64
 	// ScriptsError says what is wrong with the selected workspace's kaji.yaml, "" when nothing is.
-<<<<<<< HEAD
 	ScriptsError         *core.Signal[string]
 	Terminals            *core.Signal[[]protocol.TerminalInfo]
 	waitingTerminals     *core.Signal[[]protocol.TerminalInfo] // of every workspace of the active host (waiting_terminals.go)
 	terminalRevision     uint64
 	waitingTerminalReads waitingTerminalReads
-	scriptRevision       uint64
-	ActiveTerminalID     *core.Signal[string]
-||||||| e4a518ee3
-	ScriptsError     *core.Signal[string]
-	Terminals        *core.Signal[[]protocol.TerminalInfo]
-	terminalRevision uint64
-	scriptRevision   uint64
-	ActiveTerminalID *core.Signal[string]
-=======
-	ScriptsError     *core.Signal[string]
-	Terminals        *core.Signal[[]protocol.TerminalInfo]
-	terminalRevision uint64
 
 	// sideChatOpening is what the field of the side chat that opens next starts with (TakeSideChatOpening).
 	sideChatOpening string
 
 	scriptRevision   uint64
 	ActiveTerminalID *core.Signal[string]
->>>>>>> origin/main
 	// TerminalDesk shows the selected workspace's terminals on the desktop, nil until they are to be shown and the daemon answered. TerminalTab is its active tab and TerminalLayout how it arranges the panes.
 	TerminalDesk *core.Signal[*TerminalDesk]
 	// TerminalClose asks to confirm closing a terminal that still runs something, nil when nothing is asked.
