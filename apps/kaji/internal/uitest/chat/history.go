@@ -179,6 +179,8 @@ func FindInOlderTurns(t *testing.T) {
 	app.Press("id:btn-chat-find")
 	app.WaitFor("id:chat-find", 3*time.Second)
 	app.Type("id:chat-find-input", "follow-up 12")
+	// The text rests on the test's clock before older turns are searched.
+	app.Advance(time.Second)
 	app.WaitFor("id:chat-find >> text:/^1 of [1-9]/", 10*time.Second)
 	app.Settle()
 	app.Screenshot("find-older/01-found")
@@ -190,6 +192,7 @@ func FindInOlderTurns(t *testing.T) {
 	app.Clear("id:chat-find-input")
 	app.Type("id:chat-find-input", "no turn says this")
 	app.WaitFor("id:chat-find >> text:No results", 3*time.Second)
+	app.Advance(time.Second)
 	time.Sleep(time.Second)
 	app.Settle()
 	if app.Exists(first) {
@@ -199,6 +202,7 @@ func FindInOlderTurns(t *testing.T) {
 	// The match before the first loaded one is in reach of Previous.
 	app.Clear("id:chat-find-input")
 	app.Type("id:chat-find-input", "follow-up 0")
+	app.Advance(time.Second)
 	app.WaitUntil(10*time.Second, func() bool { return app.Exists("text:Follow-up 09") })
 	for range 20 {
 		app.Settle()
@@ -206,7 +210,8 @@ func FindInOlderTurns(t *testing.T) {
 			break
 		}
 		app.Press("id:chat-find-previous")
-		time.Sleep(400 * time.Millisecond)
+		app.Advance(400 * time.Millisecond)
+		time.Sleep(200 * time.Millisecond)
 	}
 	if !app.Exists(first) {
 		t.Fatal("Previous does not get to the first turn")
