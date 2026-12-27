@@ -291,6 +291,8 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 	}
 
 	switch {
+	case caps.Role == protocol.HostRoleControl:
+		l.Reason = protocol.PlacementControlOnly
 	case caps.Disabled:
 		l.Reason = protocol.PlacementOff
 	case r.Draining:

@@ -36,7 +36,7 @@ func WorkspaceHeader(t *testing.T) {
 	if header.Size.Height > 52 {
 		t.Fatalf("header is %v pt tall, want one row", header.Size.Height)
 	}
-	for _, id := range []string{"btn-toggle-sidebar", "ws-breadcrumbs", "btn-branch-switcher", "ws-header-status", "ship-action", "ws-header-more"} {
+	for _, id := range []string{"ws-breadcrumbs", "btn-branch-switcher", "ws-header-status", "ship-action", "ws-header-more"} {
 		f := app.Find("id:ws-header >> id:" + id).WindowFrame()
 		if mid := f.Origin.Y + f.Size.Height/2; mid < header.Origin.Y || mid > header.Origin.Y+header.Size.Height {
 			t.Fatalf("%s is outside the header's row: %+v in %+v", id, f, header)
@@ -84,12 +84,13 @@ func WorkspaceHeader(t *testing.T) {
 	app.Press("id:session-tab-" + session.ID)
 	app.WaitFor("id:pane-chat", 3*time.Second)
 
-	// 3. mod+j opens the terminal as a temporary tab; closing the tab removes it and goes back to the chat.
+	// 3. mod+j opens the terminal below the chat, and closes it again.
 	app.Key("mod+j")
-	app.WaitFor("id:pane-terminal", 5*time.Second)
-	app.WaitFor("id:workspace-documents >> id:tab-terminal", 3*time.Second)
-	app.Press("id:tab-close-terminal")
-	app.WaitForGone("id:tab-terminal", 3*time.Second)
+	app.WaitFor("id:terminal-dock >> id:pane-terminal", 5*time.Second)
+	if !app.Exists("id:pane-chat") {
+		t.Fatal("the terminal took the place of the chat")
+	}
+	app.Press("id:workbench-terminal")
 	app.WaitForGone("id:pane-terminal", 3*time.Second)
 	app.WaitFor("id:pane-chat", 3*time.Second)
 
@@ -98,6 +99,9 @@ func WorkspaceHeader(t *testing.T) {
 	app.WaitFor("id:pane-diff", 3*time.Second)
 	app.Key("mod+alt+1")
 	app.WaitFor("id:pane-chat", 3*time.Second)
+	// It opened beside the chat, where the key that splits closes it.
+	app.Key("mod+\\")
+	app.WaitForGone("id:split-pane-host", 3*time.Second)
 
 	// The ⋯ menu's board status names the column chosen in it.
 	app.Press("id:ws-header-more")

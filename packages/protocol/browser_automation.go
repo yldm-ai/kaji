@@ -41,15 +41,17 @@ const (
 	BrowserCmdScroll     = "scroll"
 	BrowserCmdResize     = "resize"
 	BrowserCmdCloseTab   = "close_tab"
+	BrowserCmdRead       = "read"
+	BrowserCmdDialog     = "dialog"
 )
 
-// BrowserAutomationCommandNames lists every command a browser host may support, in Paseo's order.
+// BrowserAutomationCommandNames lists every command a browser host may support, Paseo's first and in its order.
 var BrowserAutomationCommandNames = []string{
 	BrowserCmdListTabs, BrowserCmdNewTab, BrowserCmdSnapshot, BrowserCmdClick, BrowserCmdFill,
 	BrowserCmdWait, BrowserCmdType, BrowserCmdKeypress, BrowserCmdNavigate, BrowserCmdBack,
 	BrowserCmdForward, BrowserCmdReload, BrowserCmdScreenshot, BrowserCmdUpload, BrowserCmdSelect,
 	BrowserCmdHover, BrowserCmdDrag, BrowserCmdLogs, BrowserCmdEvaluate, BrowserCmdScroll,
-	BrowserCmdResize, BrowserCmdCloseTab,
+	BrowserCmdResize, BrowserCmdCloseTab, BrowserCmdRead, BrowserCmdDialog,
 }
 
 // Browser automation error codes.
@@ -77,6 +79,8 @@ const (
 	BrowserUploadMaxBytes       = 5 << 20 // base64 must fit the 8 MB outbound session frame budget
 	// BrowserScreenshotMaxBytes caps a screenshot PNG: its base64 inside the host's response, and again inside an E2EE frame, must stay under the daemon's 16 MB websocket read limit, which otherwise closes the whole UI connection.
 	BrowserScreenshotMaxBytes = 8 << 20
+	// BrowserReadMaxChars is how much Markdown of a page one browser_read returns.
+	BrowserReadMaxChars = 40_000
 )
 
 // BrowserHostRegistration is sent by a UI client that can host browser tabs.
@@ -131,6 +135,9 @@ type BrowserAutomationCommand struct {
 	DeltaY      float64             `json:"deltaY,omitempty"`
 	Width       int                 `json:"width,omitempty"`
 	Height      int                 `json:"height,omitempty"`
+	Whole       bool                `json:"whole,omitempty"`
+	Offset      int                 `json:"offset,omitempty"`
+	Accept      bool                `json:"accept,omitempty"`
 }
 
 // BrowserAutomationRequest is pushed from the daemon to the browser host that should run Command.
@@ -208,6 +215,13 @@ type BrowserAutomationResult struct {
 	Snapshot  string                `json:"snapshot,omitempty"`
 	Truncated bool                  `json:"truncated,omitempty"`
 	Stats     *BrowserSnapshotStats `json:"stats,omitempty"`
+
+	// Markdown is a part of the page from character Offset of Length on; the next part starts at Next, 0 when this is the last one.
+	Markdown string `json:"markdown,omitempty"`
+	Offset   int    `json:"offset,omitempty"`
+	Length   int    `json:"length,omitempty"`
+	Next     int    `json:"next,omitempty"`
+	Accept   bool   `json:"accept,omitempty"`
 
 	Ref       string   `json:"ref,omitempty"`
 	SourceRef string   `json:"sourceRef,omitempty"`
@@ -402,6 +416,13 @@ func ValidateBrowserCommand(cmd *BrowserAutomationCommand) error {
 		}
 		if cmd.MaxEntries < 0 || cmd.MaxEntries > BrowserLogsMaxEntries {
 			return fmt.Errorf("maxEntries must be between 1 and %d", BrowserLogsMaxEntries)
+		}
+	case BrowserCmdRead:
+		if err := optRef(cmd.Ref); err != nil {
+			return err
+		}
+		if cmd.Offset < 0 {
+			return errors.New("offset must not be negative")
 		}
 	case BrowserCmdResize:
 		if cmd.Width <= 0 || cmd.Height <= 0 {

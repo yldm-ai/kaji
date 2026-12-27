@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/heldfolder"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -106,7 +107,7 @@ func (m *Manager) queueOverflowCompactionLocked(la *liveSession, in compactionIn
 			Attachments:      attachments,
 			CreatedAt:        time.Now().UTC(),
 			Source:           &protocol.SessionMessageSource{Kind: protocol.SessionMessageKindCompactRetry, SessionID: la.snap.ID},
-			TurnStallMinutes: la.promptStallMinutes,
+			TurnStallMinutes: la.snap.TurnStallMinutes,
 			Spoken:           la.promptSpoken,
 		}
 	}
@@ -309,7 +310,7 @@ func (s *managerSink) OnCompactionStart() {
 
 // OnCompaction implements providers.CompactionSink: it ends the row of the compaction the agent began, or records one that the agent only tells of now.
 func (s *managerSink) OnCompaction(d protocol.CompactionDetail) {
-	d.Error = s.red.Redact(d.Error)
+	d.Kept, d.Error = s.red.Redact(d.Kept), s.red.Redact(d.Error)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.passOnTextLocked(true)
@@ -373,6 +374,10 @@ func (m *Manager) executeCompaction(ctx context.Context, la *liveSession, turnID
 	sessionEnv := la.env
 	la.mu.Unlock()
 	startedAt := time.Now()
+	if err := heldfolder.Check(ctx, snap.Cwd, folderPatience); err != nil {
+		m.finishCompaction(la, turnID, row, startedAt, nil, err)
+		return
+	}
 
 	prov, ok := m.getRegistry().Get(snap.Provider)
 	if !ok {
@@ -438,7 +443,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 			if c.BeforeTokens > 0 {
 				detail.BeforeTokens = c.BeforeTokens
 			}
-			detail.AfterTokens = c.AfterTokens
+			detail.AfterTokens, detail.Kept = c.AfterTokens, m.redactorFor(la.snap.WorkspaceID).Redact(c.Kept)
 		}
 		usage = res.Usage
 	}

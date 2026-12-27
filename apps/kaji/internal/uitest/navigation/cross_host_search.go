@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
@@ -32,6 +33,8 @@ func CrossHostSearch(t *testing.T) {
 	app := startCrossHostApp(t, s)
 	waitPermission(t, app, s.remoteCli, s.deploy.Session.ID)
 	app.WaitFor("id:home-dispatch-input", 15*time.Second)
+	// A search asks the computers the app knows of when it starts.
+	app.WaitFor("id:home-row-"+state.RemoteHostKey(s.host.ID, s.deploy.Workspace.ID), 15*time.Second)
 
 	// 1. A conversation of the active computer has no computer named.
 	app.Key("mod+shift+f")
