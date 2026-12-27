@@ -1,7 +1,7 @@
 name: Publish desktop release
 # release-on-main.yml, which is started by hand, tags main and starts this workflow on the tag. A pushed tag does not start it, so a GitHub release made by hand stays as it is. For a tag that exists: `gh workflow run backend-release.yml --ref <tag>`.
 #
-# The repository variable KAJI_DESKTOP_TARGETS lists the desktop apps a release builds, of which macos_arm64 is the only one. Without it a release builds only the commands for macOS and Linux and carries over the desktop files of the release before it.
+# The repository variable KAJI_DESKTOP_TARGETS lists the desktop apps a release builds. It is macos_arm64,linux_x64,linux_arm64, all at once, see .github/scripts/carry-desktop.sh. Without it a release builds only the commands for macOS and Linux and carries over the desktop files of the release before it.
 on:
   workflow_dispatch:
 
@@ -47,8 +47,8 @@ jobs:
           git merge-base --is-ancestor HEAD origin/main
           # Four numbers: routine updates raise only the last one (v0.1.0.1, v0.1.0.2).
           [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){3}$ ]]
-          if [[ -n "$DESKTOP_TARGETS" && "$DESKTOP_TARGETS" != macos_arm64 ]]; then
-            echo "::error::KAJI_DESKTOP_TARGETS is \"$DESKTOP_TARGETS\". Use macos_arm64, or delete the variable to build no desktop app."
+          if [[ -n "$DESKTOP_TARGETS" && "$DESKTOP_TARGETS" != macos_arm64,linux_x64,linux_arm64 ]]; then
+            echo "::error::KAJI_DESKTOP_TARGETS is \"$DESKTOP_TARGETS\". Use macos_arm64,linux_x64,linux_arm64, or delete the variable to build no desktop app."
             exit 1
           fi
           server=github.com/yldm-ai/kaji/packages/daemon/server
@@ -108,8 +108,7 @@ jobs:
           fi
           "$RUNNER_TEMP/nsgo" build -channel direct -version "$version" -sign "$IDENTITY" -target "$DESKTOP_TARGETS" \
             -ldflags "$ldflags" apps/kaji
-          # NSGo writes the install script for Windows on every build, and Kaji has no Windows app.
-          rm -f apps/kaji/dist/releases/install.ps1
+          .github/scripts/finish-desktop.sh apps/kaji/dist/releases
       - name: Check the macOS signature and notarization
         if: contains(env.DESKTOP_TARGETS, 'macos_arm64')
         env:

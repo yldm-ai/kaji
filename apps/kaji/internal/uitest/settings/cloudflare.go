@@ -99,7 +99,7 @@ func Cloudflare(t *testing.T) {
 	app.Press("id:cloudflare-sign-out")
 	app.WaitFor("id:cloudflare-sign-in >> id:token", 5*time.Second)
 	// The destination under the page is the one the menu asks for.
-	app.ChooseMenu("Kaji", "Settings")
+	app.ChooseMenu(core.App().Name, "Settings")
 	app.WaitForGone("id:cloudflare-page", 3*time.Second)
 	app.WaitFor("id:settings-cloudflare", 3*time.Second)
 }

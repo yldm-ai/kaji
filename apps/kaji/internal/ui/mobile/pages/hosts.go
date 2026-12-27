@@ -180,6 +180,9 @@ func PhoneNoHost(cx *core.Scope, app *state.AppState) core.Node {
 				}, Else: func(cx *core.Scope) core.Node {
 					return phone.Button{TestID: "campus-add-host", Kind: phone.Primary, Icon: lucide.Link, Text: func() string { return locales.PhonePairingLink(cx) }, OnPress: paste}
 				}},
+				core.Show{When: func() bool { return !saved() }, Then: func(cx *core.Scope) core.Node {
+					return phone.Button{TestID: "campus-demo", Kind: phone.Plain, Text: func() string { return locales.PhoneDemoStart(cx) }, OnPress: app.StartDemo}
+				}},
 			}},
 		}}
 	})

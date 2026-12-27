@@ -60,6 +60,12 @@ sidebarToggle:
   message: 切换侧边栏
 explorerToggle:
   message: 切换资源管理器
+gitMissingHere:
+  message: "这台电脑没有安装 Git。"
+gitMissingOn:
+  message: "{computer} 没有安装 Git。"
+gitInstall:
+  message: "安装 Git"
 hostLocal:
   message: 本机
 hostConnected:
@@ -74,6 +80,8 @@ hostPairedFromLink:
   message: "已通过链接配对新主机"
 hostSwitched:
   message: "已切换到主机 {name}"
+hostEnteredElsewhere:
+  message: "{away} 没有响应，已通过 {name} 连接。"
 hostError:
   message: 连接出错
 hostAdd:
@@ -424,6 +432,8 @@ sessionTurnStalledTools:
   message: "仍在运行：{tools}"
 sessionTurnRepeated:
   message: "一直在重复同一次调用，已停止本轮"
+sessionTurnThoughtInCircles:
+  message: "模型思考时一直在重复同一段内容，已停止本轮"
 sessionTurnRepeatedCall:
   message: "{tool} 以相同的输入和结果连续运行了 {calls} 次"
 turnRetrySeconds:
@@ -969,9 +979,9 @@ settingsEnterToSendDetail:
 settingsEnterToSendOffDetail:
   message: "回车换行，{key} 发送"
 settingsLaunchAtLogin:
-  message: "登录时启动 Kaji"
+  message: "登录时启动"
 settingsLaunchAtLoginRefused:
-  message: "系统没有允许。请在系统的登录项中打开 Kaji。"
+  message: "系统没有允许。请在系统的登录项中打开本应用。"
 settingsPrivacy:
   message: "隐私"
 settingsCrashReports:
@@ -1189,7 +1199,7 @@ settingsUpdatesTitle:
 settingsCheckUpdates:
   message: 检查更新
 settingsUpToDate:
-  message: "当前版本 Kaji {version}"
+  message: "当前版本 {name} {version}"
 usageTitle:
   message: 用量与配额
 usageSubtitle:
@@ -1324,6 +1334,12 @@ skillsTitle:
   message: 已发现技能
 skillsSubtitle:
   message: 从当前工作区、~/.claude/skills、~/.codex/skills 及内置目录加载的 SKILL.md 技能。
+skillsFromProject:
+  message: "项目"
+skillsFromUser:
+  message: "你的"
+skillsFromKaji:
+  message: "Kaji"
 skillsEmpty:
   message: 当前工作区未发现技能。
 voiceTitle:
@@ -1477,9 +1493,9 @@ editorReplace:
 editorReplaceAll:
   message: 全部替换
 trayShowWindow:
-  message: 显示 Kaji 主窗口
+  message: "显示 {name} 主窗口"
 trayQuit:
-  message: 退出 Kaji
+  message: "退出 {name}"
 profilePickerLabel:
   message: 配置
 questionSubmit:
@@ -2222,6 +2238,8 @@ studioClosedItem:
   message: "已关闭"
 studioMap:
   message: "楼层地图"
+studioPreparingView:
+  message: "正在准备 3D 画面…"
 studioBoard:
   message: "项目看板"
 studioCEO:
@@ -2685,6 +2703,8 @@ boardCardAttach:
   message: 附加文件
 boardCardStart:
   message: 开始
+boardCardStartAgain:
+  message: 重新开始
 boardCardOpenChat:
   message: 打开对话
 boardCardSendBack:
@@ -2735,6 +2755,8 @@ boardPause:
   message: "不自动开始的时段"
 boardPausedUntil:
   message: "暂停至 {time}"
+boardStopped:
+  message: "连续两张失败，已停止"
 boardArchiveOnAccept:
   message: 卡片通过时归档其工作区
 boardGithubProject:
@@ -2855,6 +2877,8 @@ browserDesignHint:
   message: 点击页面任意元素即可捕获其选择器、HTML 与计算样式并发送给会话。
 browserDesignCaptureSample:
   message: 捕获当前元素
+browserDesignNothing:
+  message: "未能选取元素，请在页面中点击一个元素。"
 browserDesignInstruction:
   message: 输入希望会话修改的视觉或交互细节…
 browserDesignSend:
@@ -3351,6 +3375,8 @@ notifyTitleSessionError:
   message: 会话需要处理
 notifyTitleSessionFinished:
   message: 会话已完成
+notifyTitleSnoozeOver:
+  message: 稍后处理的时间到了
 notifySessionFinishedDetail:
   message: 当会话完成一轮回复时
 notifyTitleTerminalNeedsInput:
@@ -3531,6 +3557,10 @@ backgroundWorkHeartbeat:
   message: "心跳"
 backgroundWorkOther:
   message: "后台"
+backgroundWorkNoOutput:
+  message: "还没有输出"
+backgroundWorkOutput:
+  message: "显示输出"
 backgroundWorkStop:
   message: "停止"
 backgroundWorkStopping:
@@ -4219,6 +4249,12 @@ editorRevealInFiles:
   message: 在文件中显示
 editorBinaryFile:
   message: 这是二进制文件，无法显示。
+editorLargeFile:
+  message: 此文本过大，无法编辑。
+editorShowAnyway:
+  message: 仍然显示
+editorFileTooLarge:
+  message: 此文本过大，无法显示。
 editorTableEmpty:
   message: 这个文件是空的。
 mediaUnavailable:
@@ -4413,6 +4449,10 @@ schedulesTargetNewSession:
   message: "每次新建会话"
 schedulesTargetExistingSession:
   message: "已有会话（心跳）"
+schedulesTargetBot:
+  message: "机器人"
+schedulesBotRequired:
+  message: "请选择机器人"
 schedulesSession:
   message: "会话"
 schedulesSessionRequired:
@@ -5151,6 +5191,8 @@ browserProfileOf:
   message: "浏览器配置方案：{name}"
 browserProfileDefault:
   message: "默认"
+browserProfileThrough:
+  message: "经由 {name}"
 browserProfileNew:
   message: "新建配置方案"
 browserProfileRename:
@@ -5727,6 +5769,26 @@ goalTurnRowOf:
   message: "目标第 {turn}/{max} 轮"
 goalAchieved:
   message: "目标已达成 · {count, plural, other {# 轮}} · {duration}"
+goalSet:
+  message: "设置目标…"
+goalChange:
+  message: "修改目标…"
+goalObjective:
+  message: "持续工作直到"
+goalObjectiveExample:
+  message: "测试全部通过，并且没有 lint 警告"
+goalMaxTurns:
+  message: "回合上限"
+goalMaxTokens:
+  message: "token 上限"
+goalNoLimit:
+  message: "不限"
+goalNoLimitHint:
+  message: "留空表示不限"
+goalStart:
+  message: "开始"
+goalSaveAndResume:
+  message: "保存并继续"
 goalNeedsSession:
   message: 先选择一个会话再设置目标
 goalNoAttachments:
@@ -5759,8 +5821,6 @@ schedulesUntil:
   message: "结束条件"
 homeStartInPlace:
   message: "不用 worktree 启动"
-goalCommandUsage:
-  message: "/goal <目标> 设置目标；/goal pause、resume 或 clear 控制目标"
 usageDurationDaysHours:
   message: "{days}天{hours}小时"
 usageDurationHoursMinutes:
@@ -5784,7 +5844,7 @@ shellFolderCreated:
 shellClonedInto:
   message: "已克隆到 {path}"
 shellAboutKaji:
-  message: "关于 Kaji"
+  message: "关于 {name}"
 shellAddProject:
   message: "添加项目"
 shellAddSelected:
@@ -5998,7 +6058,7 @@ shellOnboardReviewDraft:
 shellOnboardDefaultAgent:
   message: "默认智能体"
 shellOnboardWelcome:
-  message: "欢迎使用 Kaji"
+  message: "欢迎使用 {name}"
 shellOpen:
   message: "打开"
 shellOpenInNewWindow:
@@ -6592,6 +6652,11 @@ rewindGitCheckpoint:
   message: "Git 检查点：{ref}"
 browserWebViewUnavailable:
   message: 当前平台不支持内置 WebView
+browserFileElsewhere:
+  message: "此文件不在任何已打开的工作区中。"
+browserOpenFile:
+  message: "在浏览器中打开"
+  description: "Opens an HTML file of the workspace in the browser pane of the app."
 browserForwardDenied:
   message: "此设备无权打开在 {host} 上运行的页面。要允许，请在 {host} 上以“{role}”权限重新配对。"
 browserForwardFailed:
@@ -6804,6 +6869,8 @@ labelsDelete:
   message: 删除标签
 schedulesNamePlaceholder:
   message: 每日安全审查
+schedulesPromptPayload:
+  message: "{body} 是请求正文，{field} 是其中一个字段"
 schedulesPromptPlaceholder:
   message: 运行测试并报告回归
 botsGroupMemoryPlaceholder:
@@ -6988,6 +7055,16 @@ settingsSessionComputerUse:
   message: "允许会话操作这台电脑"
 settingsSessionComputerUseDetail:
   message: "会话和机器人可以查看屏幕并操作鼠标和键盘；操作时屏幕顶部会显示圆点"
+settingsComputerUseAsks:
+  message: "会话使用应用前先询问"
+computerAppUse:
+  message: "在这台电脑上使用 {app}"
+computerAppAllowSession:
+  message: "在此会话中允许"
+computerAppAllowed:
+  message: "已在此会话中允许"
+computerAppAlwaysScope:
+  message: "此后任何会话在这台电脑上使用 {app} 前都不再询问。允许的应用列在设置中。"
 settingsRemoteDesktopScreen:
   message: "屏幕录制"
 settingsRemoteDesktopInput:
@@ -9550,6 +9627,8 @@ canvasFailed:
   message: "无法加载画布。"
 nodesTitle:
   message: "节点"
+nodeControl:
+  message: "控制电脑"
 nodeActive:
   message: "运行中"
 nodeDraining:
@@ -9816,3 +9895,9 @@ callMicOn:
   message: "取消麦克风静音"
 callHasMicrophone:
   message: "语音通话正在使用麦克风"
+phoneDemoStart:
+  message: "不连接电脑，先试一试"
+phoneDemo:
+  message: "这是演示"
+phoneDemoLeave:
+  message: "退出"

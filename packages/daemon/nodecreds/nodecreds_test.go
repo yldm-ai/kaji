@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -393,6 +394,47 @@ func TestALostToolCredentialIsRevoked(t *testing.T) {
 	}
 }
 
+func TestTheControlComputerReplacesAnotherIssuer(t *testing.T) {
+	w := newWorld(t)
+	control := "kaji-main"
+	w.node.o.Control = func() string { return control }
+	w.round()
+	first := w.key()
+	ctx := t.Context()
+	ask := func(issuer string) (protocol.NodePrepareResponse, error) {
+		return w.node.Prepare(ctx, protocol.NodePrepareRequest{Issuer: issuer, EveryAPI: true, Repos: []string{"Acme/App"}})
+	}
+	if _, err := ask("kaji-next"); err == nil {
+		t.Error("a node takes credentials from two issuers")
+	}
+	control = "kaji-next"
+	w.m.o.Paused = func() bool { return true }
+	before := len(w.live())
+	if resp, err := ask("kaji-next"); err != nil || !resp.HasEveryAPI {
+		t.Fatalf("the new issuer was told %+v, %v", resp, err)
+	}
+	if w.key() != first {
+		t.Error("the node lost its token before it has another one")
+	}
+	if err := w.node.Install(ctx, protocol.NodeInstallRequest{Issuer: "kaji-next", EveryAPI: &protocol.NodeEveryAPIKey{Key: "sk-everyapi-next", Gateway: "https://gateway.example"}}); err != nil {
+		t.Fatal(err)
+	}
+	// The one before neither renews nor takes back at once, and has no say on the node any more.
+	w.round()
+	if w.key() != "sk-everyapi-next" || len(w.live()) != before {
+		t.Errorf("key %q, %d credentials of the former issuer, want %d", w.key(), len(w.live()), before)
+	}
+	if err := w.node.Clear(ctx, "kaji-main"); err == nil {
+		t.Error("the former issuer cleared the node")
+	}
+	// What it issued still ends.
+	w.age(protocol.NodeCredentialTTL + time.Hour)
+	w.round()
+	if n := len(w.live()); n != 0 {
+		t.Errorf("%d credentials of the former issuer never end", n)
+	}
+}
+
 func TestAFileOfTheUserIsNotReplaced(t *testing.T) {
 	w := newWorld(t)
 	w.settings.Tools = []protocol.NodeToolCredential{{Name: "npm", Issue: "issue", Revoke: "revoke", File: ".npmrc"}}
@@ -480,5 +522,58 @@ func TestInstallerThatLeavesAProcessBehindSucceeds(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	if err := installProgram(t.Context(), "kaji-test-program", "sleep 6 & printf '#!/bin/sh\\n' > '"+bin+"/kaji-test-program'; chmod +x '"+bin+"/kaji-test-program'"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The computer may stop between a file and the record that it is Kaji's.
+func TestAnInterruptedInstallGoesOn(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a folder that cannot be written to")
+	}
+	w := newWorld(t)
+	const tool = ".tool/token"
+	install := func(token string) error {
+		return w.node.Install(t.Context(), protocol.NodeInstallRequest{
+			Issuer: "kaji-main", EveryAPI: &protocol.NodeEveryAPIKey{Gateway: "https://example.com", Key: token},
+			Files: []protocol.NodeFile{{Path: tool, Content: token}},
+		})
+	}
+	if err := install("one"); err != nil {
+		t.Fatal(err)
+	}
+	for path, content := range map[string]string{
+		w.node.o.EveryAPIFile: `{"api_base":"https://example.com","relay_key":"two"}`,
+		w.node.path(tool):     "two",
+	} {
+		// The install gets as far as this file, which is then written as if the computer had stopped right after it.
+		if err := os.Chmod(filepath.Dir(path), 0o500); err != nil {
+			t.Fatal(err)
+		}
+		err := install("two")
+		if e := os.Chmod(filepath.Dir(path), 0o700); e != nil {
+			t.Fatal(e)
+		}
+		if err == nil {
+			t.Fatalf("wrote %s in a folder that is read-only", path)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if resp, err := w.node.Prepare(t.Context(), protocol.NodePrepareRequest{Issuer: "kaji-main"}); err != nil || resp.OwnEveryAPI || !resp.HasEveryAPI || !slices.Contains(resp.HasFiles, tool) {
+			t.Errorf("after a stop at %s the node says %+v, %v", filepath.Base(path), resp, err)
+		}
+		if err := install("one"); err != nil {
+			t.Errorf("after a stop at %s: %v", filepath.Base(path), err)
+		}
+	}
+	// What the user writes is still the user's.
+	if err := os.WriteFile(w.node.path(tool), []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := install("two"); err == nil {
+		t.Error("a file of the user was replaced")
+	}
+	if b, _ := os.ReadFile(w.node.path(tool)); string(b) != "mine" {
+		t.Errorf("the file of the user = %q", b)
 	}
 }

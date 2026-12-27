@@ -84,11 +84,11 @@ func ListPage(cx *core.Scope, page func(*core.Scope) core.Node) core.Node {
 
 // TabHeader is the header of a tab's root page: its title, the computer it shows, the page's own actions and the user's portrait, which opens Settings. The title stays whole: a long name of a computer is cut first, and very large text gets smaller. The bar that says the computer is offline stands under it.
 func TabHeader(cx *core.Scope, app *state.AppState, title func() string, actions ...core.Node) core.Node {
-	// tight says that the title and the actions leave no room for the computer's name. The room does not depend on what stands in it.
-	tight := core.NewSignal(cx, false)
+	// room is what the title and the actions leave for the computer. It does not depend on what stands in it.
+	room := core.NewSignal(cx, hostChevronRoom)
 	kids := []core.Node{
 		core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, AdjustsFontSizeToFit: true, MinimumFontScale: .5, Style: TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: theme.Colored(ColorsOf(cx).Text)},
-		core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(Target)}, OnLayout: func(b core.Bounds) { tight.Set(b.Size.Width < hostNameRoom) }, Children: []core.Node{hostScope(cx, app, func() bool { return !tight.Get() })}},
+		core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(Target)}, OnLayout: func(b core.Bounds) { room.Set(b.Size.Width) }, Children: []core.Node{hostScope(cx, app, room.Get)}},
 	}
 	kids = append(append(kids, actions...), base.Button{TestID: "open-settings", LabelFunc: func() string { return locales.NavSettings(cx) }, OnPress: func(core.PressEvent) { navigation.Of(app.Shell).OpenSettings() },
 		Style: core.Style{Width: core.Pt(Target), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: Pressed(cx),
@@ -96,6 +96,19 @@ func TabHeader(cx *core.Scope, app *state.AppState, title func() string, actions
 	return core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(56), Padding: core.Edges{Left: Inset, Right: 8}}, Children: kids},
 		OfflineBar(cx, app),
+		demoBar(cx, app),
+	}}
+}
+
+// demoBar says that what the page shows is the demo, and ends it.
+func demoBar(cx *core.Scope, app *state.AppState) core.Node {
+	return core.Show{When: app.InDemo, Then: func(cx *core.Scope) core.Node {
+		colors := ColorsOf(cx)
+		return core.View{TestID: "demo-bar", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 11, MinHeight: core.Pt(52), Margin: core.Edges{Left: DeckInset, Right: DeckInset, Bottom: 4}, Padding: core.Edges{Left: 14, Right: 6}, FlexShrink: core.NoShrink}.Merge(Rounded(RadiusCard)), StyleFunc: theme.Filled(colors.Surface2), Children: []core.Node{
+			theme.Icon(lucide.FlaskConical, 19, colors.Muted),
+			Label(func() string { return locales.PhoneDemo(cx) }, TypeBody.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 1),
+			TextAction(cx, "demo-leave", func() string { return locales.PhoneDemoLeave(cx) }, app.LeaveDemo),
+		}}
 	}}
 }
 
@@ -153,13 +166,19 @@ func HostName(app *state.AppState) string {
 	return id
 }
 
-// hostNameRoom is the least room in which a few letters of a computer's name stand beside its dot and chevron.
-const hostNameRoom core.Points = 84
+const (
+	// hostNameRoom is the least room in which a few letters of a computer's name stand beside its dot.
+	hostNameRoom core.Points = 63
+	// hostChevronRoom is the least room in which the chevron stands behind the name without cutting it to those few letters.
+	hostChevronRoom core.Points = 106
+)
 
-// hostScope names the computer the page shows, with a dot that goes out while it does not answer, and opens the list of paired ones. The name gives way where not even its first letters fit, and the label still says it.
-func hostScope(cx *core.Scope, app *state.AppState, named func() bool) core.Node {
+// hostScope names the computer the page shows, with a dot that goes out while it does not answer, and opens the list of paired ones. Where room is short the chevron gives way first. The name does where not even its first letters fit, and the label still says it.
+func hostScope(cx *core.Scope, app *state.AppState, room func() core.Points) core.Node {
 	colors := ColorsOf(cx)
 	name := func() string { return HostName(app) }
+	named := core.NewMemo(cx, func() bool { return room() >= hostNameRoom }).Get
+	chevron := core.NewMemo(cx, func() bool { return !named() || room() >= hostChevronRoom }).Get
 	return base.Button{TestID: "home-host", LabelFunc: func() string { return locales.HomeHost(cx) + ", " + name() }, OnPress: func(core.PressEvent) { navigation.Of(app.Shell).HostsOpen.Set(true) },
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(Target), Padding: core.Symmetric(0, 6), FlexShrink: core.Shrink(1), MinWidth: core.Pt(Target)}, StyleFunc: Pressed(cx), Children: []core.Node{
 			core.View{Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 3.5, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
@@ -170,7 +189,7 @@ func hostScope(cx *core.Scope, app *state.AppState, named func() bool) core.Node
 			}},
 			core.Show{When: named, Then: func(*core.Scope) core.Node {
 				return Label(name, TypeScope.Merge(core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pt(96)}), colors.Muted, 1)
-			}}, theme.Icon(lucide.ChevronDown, 15, colors.Muted),
+			}}, core.Show{When: chevron, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.ChevronDown, 15, colors.Muted) }},
 		}}
 }
 

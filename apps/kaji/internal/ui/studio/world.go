@@ -26,6 +26,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/city"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
 var assets = studioassets.Files
@@ -38,6 +39,8 @@ type activeBeam struct {
 type vec = math3d.Vec3
 type world struct {
 	level int
+	// settled ends the frugal memory use of the last setup, once its first frame is drawn.
+	settled func()
 	// hires is Floor.Hires for the floor in view, which storey furnishes the plan for.
 	hires                     int
 	wing                      int
@@ -335,9 +338,7 @@ func prepareLevel(office bool, capacity staffCapacity, plan *officeLayout, compa
 }
 
 var (
-	embeddedOfficeAssets = sync.OnceValue(func() *scenemodel.Assets { return scenemodel.NewAssets(assets) })
-	embeddedCampusAssets = sync.OnceValue(func() *scenemodel.Assets { return scenemodel.NewAssets(streetFiles{assets}) })
-	embeddedSceneDoc     = sync.OnceValue(func() *sceneformat.SceneDoc {
+	embeddedSceneDoc = sync.OnceValue(func() *sceneformat.SceneDoc {
 		data, err := assets.ReadFile("office.scene.yaml")
 		if err != nil {
 			panic(err)
@@ -349,6 +350,11 @@ var (
 		return doc
 	})
 )
+
+// loadAssets returns the models in files for one scene. Each scene loads its own, which takes a fraction of a second, because setup frees them once the graphics card has them.
+func loadAssets(files fs.FS) *scenemodel.Assets {
+	return scenemodel.NewAssets(files).KeepImagesPacked()
+}
 
 func cloneObjectDocs(src []sceneformat.ObjectDoc) []sceneformat.ObjectDoc {
 	if len(src) == 0 {
@@ -389,6 +395,7 @@ func cloneSceneDoc(src *sceneformat.SceneDoc) *sceneformat.SceneDoc {
 }
 
 func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeLayout, company string) (*scenemodel.Built, error) {
+	defer loadLean()()
 	company = companyLook(company)
 	upper := plan.level > 0
 	embedded := files == assets
@@ -420,16 +427,10 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 		files = campusStreet(doc, files)
 	}
 	keepStage(doc, office)
-	var stageAssets *scenemodel.Assets
-	if embedded {
-		if office {
-			stageAssets = embeddedOfficeAssets()
-		} else {
-			stageAssets = embeddedCampusAssets()
-		}
-	} else {
-		stageAssets = scenemodel.NewAssets(files)
+	if embedded && !office {
+		files = streetFiles{assets}
 	}
+	stageAssets := loadAssets(files)
 	if !office {
 		if err := city.PrepareDayStreet(stageAssets, doc.Environment); err != nil {
 			return nil, err
@@ -455,6 +456,13 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 }
 
 func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) error {
+	if w.settled != nil {
+		w.settled()
+	}
+	w.settled = sync.OnceFunc(loadLean())
+	if cx != nil {
+		cx.Cleanup(w.settled)
+	}
 	w.scn = nil
 	if w.crowd != nil {
 		clear(w.crowd.rigs)
@@ -474,6 +482,10 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) 
 		}
 	}
 	w.renderer, err = scenemodel.NewRenderer(cx, dev, w.built, opts)
+	if err == nil {
+		// The graphics card has its own copy now. Picking needs the positions, which stay, and the screens that show reports are not part of these drawables.
+		w.built.DropUploadedData()
+	}
 	w.built.Drawables = all
 	if err != nil {
 		return err
@@ -1220,6 +1232,8 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	frame := core.NewSignal(cx, 0)
 	chart := core.NewSignal(cx, true)
 	opening := core.NewSignal(cx, w.office)
+	// late says that the first picture takes long enough to tell the user why.
+	late := core.NewSignal(cx, false)
 	var elapsed, fade float32
 	ready := false
 	// Keep the illustrated portrait until the first drawable at this size is ready.
@@ -1311,25 +1325,25 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			pool := capacity.Get()
 			upper, look := level.Get().staffed(hires.Get()), company.Get()
 			var generation int
-			// loaded is the device of a scene whose first frame has not been drawn yet.
-			var loaded *gpu.Device
+			// loaded is the device of a scene whose first frame has not been drawn yet, and first that of one whose first frame may still be at work.
+			var loaded, first *gpu.Device
 			// load builds the scene of a new device. The first frame starts it, as there is none while nobody can see the window: behind a locked screen or after a start in the background the scene would hold gigabytes for nothing.
 			var load func()
-			fallback := func() { generation++; chart.Set(true); opening.Set(false) }
+			fallback := func() { generation++; chart.Set(true); opening.Set(false); late.Set(false) }
 			// A lost device calls OnReady again, which builds the scene anew, so the view keeps no copies of its textures and buffers in memory.
 			return gpu.View(vcx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, SampleCount: samples.Get(),
 				OnResize:  func(int, int) { painted.Set(false) },
 				OnSuspend: func() { painted.Set(false) },
 				OnDeviceLost: func(gpu.DeviceLostEvent) {
 					generation++
-					load = nil
+					load, loaded, first = nil, nil, nil
 					painted.Set(false)
 					// Its resources went with the device.
 					w.renderer = nil
 				},
 				OnReady: func(dev *gpu.Device) {
 					generation++
-					load = nil
+					load, loaded, first = nil, nil, nil
 					painted.Set(false)
 					if dev.Adapter().API == gpu.APISoftware {
 						fallback()
@@ -1340,8 +1354,10 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 						samples.Set(w.sampleCount())
 						return
 					}
-					// The renderer of an earlier floor went with its view.
+					// The renderer of an earlier floor went with its view, so the plan takes its place.
 					w.renderer = nil
+					chart.Set(true)
+					late.Set(false)
 					office := w.office
 					current := generation
 					install := func(scene *scenemodel.Built, err error) {
@@ -1361,12 +1377,12 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 							return
 						}
 						loaded = dev
-						chart.Set(false)
 					}
 					load = func() {
 						if current != generation {
 							return
 						}
+						vcx.AfterFunc(preparingAfter, func() { late.Set(current == generation && chart.GetUntracked()) })
 						// Decode and assemble a private CPU scene, so that the window goes on. Only the live view may upload it to its GPU device.
 						go func() {
 							scene, err := prepareLevel(office, pool, upper, look)
@@ -1381,14 +1397,36 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 						vcx.Post(start)
 					}
 					fw, fh := fr.Size()
-					if chart.GetUntracked() || fw <= 0 || fh <= 0 || w.renderer == nil {
+					if fw <= 0 || fh <= 0 || w.renderer == nil {
 						return
 					}
-					if !w.due(painted.GetUntracked()) {
+					if dev := first; dev != nil {
+						// The plan stays until the graphics card has drawn the first frame. After an installation it compiles all shaders for it, which takes many seconds.
+						first = nil
+						current, settled := generation, w.settled
+						go func() {
+							dev.WaitIdle()
+							vcx.Post(func() {
+								if current == generation {
+									ready = true
+									chart.Set(false)
+									late.Set(false)
+									painted.Set(true)
+								}
+							})
+							// Loading leaves gigabytes behind, mostly copies of the textures that the GPU has by now. Go would collect them only after the app allocated as much again.
+							debug.FreeOSMemory()
+							settled()
+						}()
 						return
 					}
+					if loaded == nil && chart.GetUntracked() || !w.due(painted.GetUntracked()) {
+						return
+					}
+					first, loaded = loaded, nil
 					view := floor()
 					if err := w.render(fr, view); err != nil {
+						first = nil
 						fallback()
 						fmt.Printf("Skyport frame: %v\n", err)
 						return
@@ -1396,17 +1434,9 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 					if view.Rendered != nil {
 						(*view.Rendered)++
 					}
-					if !painted.GetUntracked() {
+					if first == nil && !painted.GetUntracked() {
 						ready = true
 						painted.Set(true)
-					}
-					if dev := loaded; dev != nil {
-						loaded = nil
-						// Loading leaves gigabytes behind, mostly copies of the textures that the GPU has once it finished this frame. Go would collect them only after the app allocated as much again.
-						go func() {
-							dev.WaitIdle()
-							debug.FreeOSMemory()
-						}()
 					}
 				},
 				OnError: func(err gpu.Error) { fallback(); fmt.Printf("Skyport GPU: %v\n", err) },
@@ -1486,8 +1516,25 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			}
 			drawOpening(d, size, t)
 		}}
-	}})
+	}}, preparing(id, func() bool { return late.Get() && !floor().Portrait }))
 	return root
+}
+
+// preparingAfter is how long the first picture of a scene may take before a line says what the user waits for. Loading takes less, but the first start after an installation compiles all shaders.
+const preparingAfter = 2 * time.Second
+
+// preparing is the line over the plan or the opening while the first picture is on its way.
+func preparing(id string, when func() bool) core.Node {
+	return core.Show{When: when, Then: func(cx *core.Scope) core.Node {
+		light := func() core.Color { return core.RGB(0xf2f4fc) }
+		line := theme.Textf(func() string { return locales.StudioPreparingView(cx) }, 14, ui.Medium, light)
+		line.LiveRegion = core.LiveRegionPolite
+		return core.View{TestID: id + "-preparing", Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(120), AlignItems: core.AlignCenter, PointerEvents: core.PointerEventsNone}, Children: []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(10, 18), CornerRadius: 20, Background: core.RGBA(0x0b1a31, .92)}, Children: []core.Node{
+				ui.Spinner{Size: 16, Tint: light}, line,
+			}},
+		}}
+	}}
 }
 
 // frustumClassifyAABB returns -1 if b is completely outside f, +1 if completely inside, and 0 if intersecting.

@@ -14,12 +14,13 @@ require (
 	github.com/getsentry/sentry-go v0.50.1
 	github.com/google/uuid v1.6.0
 	github.com/jackmordaunt/icns/v3 v3.0.1
+	github.com/kardianos/xls v0.1.0
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226232224-06aaa171e966
 	github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261226095549-32c782675888
 	github.com/nsgo-dev/nsgo-deployer v0.2.0
-	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261226212338-bb4ad00d6eb5
+	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227054819-b73ce6d338d1
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261224062050-c77c7bc403e0
 	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261224213006-ed1ffe2e1735
 	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261225175745-74ad2cdd66b0
@@ -278,6 +279,7 @@ require (
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm v1.3.230 // indirect
 	github.com/tetratelabs/wazero v1.12.0 // indirect
 	github.com/thesyncim/gopus v0.2.11 // indirect
+	github.com/thlib/go-timezone-local v0.1.0 // indirect
 	github.com/tidwall/gjson v1.14.4 // indirect
 	github.com/tidwall/match v1.1.1 // indirect
 	github.com/tidwall/pretty v1.2.1 // indirect

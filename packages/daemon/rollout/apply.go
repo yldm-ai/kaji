@@ -92,7 +92,7 @@ func Apply(ctx context.Context, o ApplyOptions) Result {
 	if inst.BuildSHA256 == o.SHA256 {
 		return Result{Outcome: Current, Version: from}
 	}
-	st, err := versions(ctx, inst)
+	st, err := versions(ctx, home, inst)
 	if err != nil {
 		return Result{Outcome: Waiting, Version: from, Detail: err.Error()}
 	}
@@ -115,7 +115,7 @@ func Apply(ctx context.Context, o ApplyOptions) Result {
 
 	err = selfupdate.Offer(home, devrelease.DaemonTarget{Binary: o.Binary, SHA256: o.SHA256, Revision: o.Commit, Version: o.Version, Repo: repoOf(o.Version)})
 	if err == nil {
-		err = deploy(ctx, inst)
+		err = deploy(ctx, home, inst)
 	}
 	if err != nil {
 		return Result{Outcome: Waiting, Version: from, Detail: err.Error()}
@@ -147,10 +147,10 @@ const (
 	returnTimeout = 90 * time.Second
 )
 
-func versions(ctx context.Context, inst control.Instance) (st protocol.DaemonVersions, err error) {
+func versions(ctx context.Context, home string, inst control.Instance) (st protocol.DaemonVersions, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	cl, err := devrelease.Connect(ctx, inst)
+	cl, err := devrelease.Connect(ctx, home, inst)
 	if err != nil {
 		return st, err
 	}
@@ -161,10 +161,10 @@ func versions(ctx context.Context, inst control.Instance) (st protocol.DaemonVer
 	return cl.DaemonVersions(ctx)
 }
 
-func deploy(ctx context.Context, inst control.Instance) error {
+func deploy(ctx context.Context, home string, inst control.Instance) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	cl, err := devrelease.Connect(ctx, inst)
+	cl, err := devrelease.Connect(ctx, home, inst)
 	if err != nil {
 		return err
 	}
@@ -181,6 +181,9 @@ var errHangs = errors.New("the new daemon stopped answering")
 // answerTimeout is how long a new daemon has, beyond the time it is watched, to say that it took over.
 const answerTimeout = 10 * time.Second
 
+// busyTimeout is how long the last health check of a new daemon waits for its answer.
+const busyTimeout = 30 * time.Second
+
 // outcome waits until the replacement of the daemon inst that started after before has ended, across the change of daemons.
 func outcome(ctx context.Context, home string, inst control.Instance, before *protocol.DaemonRollout, o ApplyOptions) (protocol.DaemonRollout, error) {
 	ctx, cancel := context.WithTimeout(ctx, takeoverTimeout)
@@ -192,7 +195,7 @@ func outcome(ctx context.Context, home string, inst control.Instance, before *pr
 			return protocol.DaemonRollout{}, errEnded
 		}
 		if err == nil && ok && now.Healthy {
-			if st, err := versions(ctx, now); err == nil && st.Rollout != nil && st.Rollout.To == o.Version && st.Rollout.State != protocol.RolloutRunning && (before == nil || !before.StartedAt.Equal(st.Rollout.StartedAt)) {
+			if st, err := versions(ctx, home, now); err == nil && st.Rollout != nil && st.Rollout.To == o.Version && st.Rollout.State != protocol.RolloutRunning && (before == nil || !before.StartedAt.Equal(st.Rollout.StartedAt)) {
 				return *st.Rollout, nil
 			}
 		}
@@ -223,7 +226,7 @@ func gaveUp(r *protocol.DaemonRollout, version string) string {
 	return fmt.Sprintf("%s: %s", errWentBack, r.Error)
 }
 
-// soak watches the daemon that replaced before for o.Soak. A daemon that misses a check has until the end to answer again.
+// soak watches the daemon that replaced before for o.Soak. A daemon that misses a check has until the end to answer again, and then busyTimeout.
 func soak(ctx context.Context, home string, before control.Instance, o ApplyOptions) error {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -240,7 +243,8 @@ func soak(ctx context.Context, home string, before control.Instance, o ApplyOpti
 			healthy = false
 		}
 		if !time.Now().Before(end) {
-			if healthy {
+			// One check gives up after a second, which a healthy daemon can need on a computer that is very busy.
+			if healthy || (err == nil && ok && inst.Version == o.Version && inst.Answers(busyTimeout)) {
 				return nil
 			}
 			return fmt.Errorf("%s stopped answering health checks", o.Version)

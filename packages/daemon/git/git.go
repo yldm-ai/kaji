@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/sync/singleflight"
@@ -91,7 +92,7 @@ var (
 
 // execGit runs git once. The end of ctx asks git and what it started to stop, so git removes its locks, and kills what is still there after gitGrace.
 func execGit(ctx context.Context, cwd string, env []string, args ...string) (string, *gitCmdError) {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := gitbin.Command(ctx, args...)
 	cmd.Dir = cwd
 	cmd.Env = env
 	var stdout, stderr bytes.Buffer
@@ -344,6 +345,7 @@ func (s *Service) localStatus(ctx context.Context, cwd string, baseBranch string
 	}
 	layout, ok := s.repoLayout(ctx, cwd)
 	if !ok {
+		st.GitMissing = gitbin.Missing()
 		return st, ctx.Err()
 	}
 	if ctx.Err() != nil {
@@ -415,6 +417,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 		out, err = runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "--untracked-files=normal", "-z")
 	}
 	if err == nil {
+		// The status is kept with its workspace, so what goes into it is copied: a part of out would keep the whole listing in memory.
 		for pos := 0; pos < len(out); {
 			var line string
 			if idx := strings.IndexByte(out[pos:], 0); idx >= 0 {
@@ -430,12 +433,12 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 			switch {
 			case strings.HasPrefix(line, "# branch.oid "):
 				if oid := strings.TrimSpace(line[len("# branch.oid "):]); oid != "(initial)" {
-					st.HeadSHA = oid
+					st.HeadSHA = strings.Clone(oid)
 				}
 			case strings.HasPrefix(line, "# branch.head "):
-				st.Branch = strings.TrimSpace(line[len("# branch.head "):])
+				st.Branch = strings.Clone(strings.TrimSpace(line[len("# branch.head "):]))
 			case strings.HasPrefix(line, "# branch.upstream "):
-				st.Upstream = strings.TrimSpace(line[len("# branch.upstream "):])
+				st.Upstream = strings.Clone(strings.TrimSpace(line[len("# branch.upstream "):]))
 			case strings.HasPrefix(line, "# branch.ab "):
 				rest := strings.TrimSpace(line[len("# branch.ab "):])
 				if sp := strings.IndexByte(rest, ' '); sp > 0 {
@@ -491,7 +494,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 					if line[k] == ' ' {
 						spaces++
 						if spaces == 10 {
-							st.ConflictFiles = append(st.ConflictFiles, line[k+1:])
+							st.ConflictFiles = append(st.ConflictFiles, strings.Clone(line[k+1:]))
 							break
 						}
 					}

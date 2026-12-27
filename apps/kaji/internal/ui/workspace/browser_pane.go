@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -124,12 +125,14 @@ function snapshot(el){
   };
 }
 window.__kajiDesignCapture=function(){
-  var el=document.querySelector('h1,button,a,main,section')||document.body;
+  var el=window.__kajiDesignOver;
+  if(!el||!el.isConnected)el=document.querySelector('h1,button,a,main,section')||document.body;
   return JSON.stringify(snapshot(el));
 };
 window.__kajiDesignMove=function(e){
   var el=document.elementFromPoint(e.clientX,e.clientY);
   if(!el||el.id==='__kaji_design_box')return;
+  window.__kajiDesignOver=el;
   var r=el.getBoundingClientRect();
   box.style.left=r.left+'px';box.style.top=r.top+'px';box.style.width=r.width+'px';box.style.height=r.height+'px';
 };
@@ -188,45 +191,24 @@ return 'design-mode-disabled';
 
 	captureActiveElement := func() {
 		var done atomic.Bool
-		fallbackPick := func() {
-			if !done.CompareAndSwap(false, true) {
-				return
+		nothing := func() {
+			if done.CompareAndSwap(false, true) {
+				app.NotifyInfo(locales.BrowserDesignNothing(cx))
 			}
-			u := app.BrowserURL.GetUntracked()
-			pick := state.BrowserElementPick{
-				Tag:      "section",
-				Selector: "main > section.hero",
-				Text:     state.BrowserURLLabel(u),
-				HTML:     `<section class="hero"><h1>` + state.BrowserURLLabel(u) + `</h1></section>`,
-				Styles: map[string]string{
-					"display":      "flex",
-					"fontSize":     "16px",
-					"padding":      "24px",
-					"borderRadius": "12px",
-				},
-				URL: u,
-			}
-			pick.Rect.W = 640
-			pick.Rect.H = 220
-			cx.Capture(activeRef(), func(png []byte, err error) {
-				if err == nil && len(png) > 0 {
-					pick.ScreenshotData = base64.StdEncoding.EncodeToString(png)
-				}
-				cx.Post(func() { app.BrowserPickedElement.Set(&pick) })
-			})
 		}
-		// The timer fires on its own goroutine, and fallbackPick reads the active tab's signals.
-		time.AfterFunc(700*time.Millisecond, func() { cx.Post(fallbackPick) })
-		evalActive(`(function(){ if(window.__kajiDesignCapture){return window.__kajiDesignCapture();} return ''; })()`, func(out string, err error) {
+		// A page that hangs never answers.
+		cx.AfterFunc(5*time.Second, nothing)
+		// A page that was opened after design mode came on does not have the script yet.
+		evalActive("(function(){ "+designModeEnableJS+"; return window.__kajiDesignCapture(); })()", func(out string, err error) {
 			// Evaluate answers with the result as JSON, and the capture returns its message already stringified: the message is the JSON string's value.
 			var msg string
-			if err == nil && json.Unmarshal([]byte(out), &msg) == nil && strings.Contains(msg, "kaji-design-pick") {
-				if done.CompareAndSwap(false, true) {
-					cx.Post(func() { handleWebMessage(core.Untracked(cx, activeID), msg) })
-				}
+			if err != nil || json.Unmarshal([]byte(out), &msg) != nil || !strings.Contains(msg, "kaji-design-pick") {
+				cx.Post(nothing)
 				return
 			}
-			fallbackPick()
+			if done.CompareAndSwap(false, true) {
+				cx.Post(func() { handleWebMessage(core.Untracked(cx, activeID), msg) })
+			}
 		})
 	}
 
@@ -253,12 +235,9 @@ return 'design-mode-disabled';
 	lastURL := app.BrowserURL.GetUntracked()
 
 	navigate := func(raw string) {
-		u := strings.TrimSpace(raw)
+		u := state.BrowserAddress(raw)
 		if u == "" {
 			return
-		}
-		if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
-			u = "http://" + u
 		}
 		bar.sent(u)
 		lastURL = u
