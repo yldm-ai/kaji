@@ -27,7 +27,7 @@ type Sheets struct {
 	DirtyClose      func(cx *core.Scope, app *state.AppState) core.Node
 	Goal            func(cx *core.Scope, form GoalForm) core.Node
 	ImportSession   func(cx *core.Scope, app *state.AppState) core.Node
-	LabelManager    func(cx *core.Scope, app *state.AppState, name, color *core.Signal[string], create func()) core.Node
+	LabelManager    func(cx *core.Scope, app *state.AppState, name, color *core.Signal[string], saving func() bool, create func()) core.Node
 	Loop            func(cx *core.Scope, form LoopForm) core.Node
 	ModelBrowser    func(cx *core.Scope, app *state.AppState) core.Node
 	NewBot          func(cx *core.Scope, app *state.AppState, f NewBotForm) core.Node

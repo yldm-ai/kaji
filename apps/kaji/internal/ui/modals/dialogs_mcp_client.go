@@ -29,10 +29,14 @@ func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 	days := core.NewSignal(cx, protocol.DefaultMCPClientDays)
 	created := core.NewSignal(cx, (*protocol.CreateMCPClientResponse)(nil))
 	creating := core.NewSignal(cx, false)
+	// visit counts the times the dialog was closed. A sign-in asked for before that shows no more: its token may allow more than what is chosen now. It is still in Settings > Access, where it can be revoked.
+	visit := 0
 
 	setOpen := func(open bool) {
 		app.MCPClientDialogOpen.Set(open)
 		if !open {
+			visit++
+			creating.Set(false)
 			created.Set(nil)
 			name.Set("")
 			preset.Set(protocol.MCPClientSupervised)
@@ -46,19 +50,21 @@ func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 			return
 		}
 		creating.Set(true)
+		now := visit
 		req := protocol.CreateMCPClientRequest{Name: strings.TrimSpace(name.GetUntracked()), Preset: preset.GetUntracked(), ExpiresInDays: days.GetUntracked()}
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 			defer cancel()
 			res, err := cl.CreateMCPClient(ctx, req)
 			app.Scope.Post(func() {
-				creating.Set(false)
+				if now == visit {
+					creating.Set(false)
+				}
 				if err != nil {
 					app.NotifyError(err.Error())
 					return
 				}
-				// A dialog closed while the request was in flight starts over when reopened; the sign-in still shows in Settings > Access, where it can be revoked.
-				if !app.MCPClientDialogOpen.GetUntracked() {
+				if now != visit || !app.MCPClientDialogOpen.GetUntracked() {
 					return
 				}
 				created.Set(&res)

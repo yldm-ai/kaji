@@ -143,9 +143,10 @@ func TestAFailedRepositoryListIsNotAskedForAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	var asked atomic.Int32
+	var mended atomic.Bool
 	forward := httputil.NewSingleHostReverseProxy(api)
 	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/user/repos") {
+		if strings.HasSuffix(r.URL.Path, "/user/repos") && !mended.Load() {
 			asked.Add(1)
 			http.Error(w, `{"message":"unicorn"}`, http.StatusBadGateway)
 			return
@@ -168,5 +169,12 @@ func TestAFailedRepositoryListIsNotAskedForAgain(t *testing.T) {
 	}
 	if n := asked.Load(); n >= first+4 {
 		t.Errorf("the failed list was asked for %d more times without a word typed", n-first)
+	}
+	mended.Store(true)
+	app.WaitFor("id:add-project-github-retry", 3*time.Second)
+	app.Press("id:add-project-github-retry")
+	app.WaitFor("id:add-project-github-repo-mona/rocket", 30*time.Second)
+	if app.Exists("id:add-project-github-retry") {
+		t.Error("the list that arrived can still be asked for again")
 	}
 }
