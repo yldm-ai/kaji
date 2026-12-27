@@ -108,6 +108,10 @@ const (
 	MsgBotConnectorRotateKeyResp = "bot.connector.rotate_key.response"
 	MsgBotConnectorDeleteReq     = "bot.connector.delete.request"
 	MsgBotConnectorDeleteResp    = "bot.connector.delete.response"
+	MsgBotChatListReq            = "bot.chat.list.request"
+	MsgBotChatListResp           = "bot.chat.list.response"
+	MsgBotChatSendReq            = "bot.chat.send.request"
+	MsgBotChatSendResp           = "bot.chat.send.response"
 
 	MsgBotImportScanReq   = "bot.import.scan.request"
 	MsgBotImportScanResp  = "bot.import.scan.response"
@@ -802,6 +806,38 @@ type BotConnectorCaller struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	Username string `json:"username,omitempty"`
+}
+
+// BotChat is a chat in a chat service that a bot may write to without being asked: somebody who may ask the bot wrote there.
+type BotChat struct {
+	// Address names the chat in BotChatSendRequest and in Schedule.DeliverTo.
+	Address string           `json:"address"`
+	BotID   string           `json:"botId"`
+	BotName string           `json:"botName"`
+	Kind    BotConnectorKind `json:"kind"`
+	// AccountLabel is the bot in the chat service, or the plugin that brings the chats.
+	AccountLabel string `json:"accountLabel,omitempty"`
+	// Name is the group, or the person in a conversation with the bot alone.
+	Name  string `json:"name"`
+	Group bool   `json:"group,omitempty"`
+	// Problem says why nothing can be sent there now: one of the BotConnectorProblem values.
+	Problem string `json:"problem,omitempty"`
+}
+
+// MaxBotChatFileBytes is how much all files of a BotChatSendRequest may hold together.
+const MaxBotChatFileBytes = 10 << 20
+
+// BotChatSendRequest writes to a chat for a bot, with text, files or both.
+type BotChatSendRequest struct {
+	Address string        `json:"address"`
+	Text    string        `json:"text,omitempty"`
+	Files   []BotChatFile `json:"files,omitempty"`
+}
+
+// BotChatFile is a file for a chat.
+type BotChatFile struct {
+	Name string `json:"name"`
+	Data []byte `json:"data"`
 }
 
 // BotConnectorRotateKeyResponse returns the updated connector and newly minted webhook secret once.

@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -104,6 +105,31 @@ func PluginChats(t *testing.T) {
 		text, err := os.ReadFile(sent)
 		return err == nil && len(text) > 0
 	})
+
+	// A schedule sends its answer there without having been asked.
+	sc, err := cl.CreateSchedule(ctx, protocol.Schedule{Name: "Morning report", Cron: "0 0 1 1 *", Prompt: "Report", BotID: b.ID, Cwd: b.Dir, Provider: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.OpenAutomationsTab(app, "schedules")
+	app.WaitFor("id:schedule-edit-"+sc.ID, 10*time.Second)
+	app.Press("id:schedule-edit-" + sc.ID)
+	app.WaitFor("id:sched-deliver-to", 10*time.Second)
+	pickSelectOption(t, app, "sched-deliver-to", "Team (QQ Bridge, Helper)")
+	app.Settle()
+	app.Screenshot("plugin-chats/schedule")
+	app.Press("id:sched-create-submit")
+	app.WaitForGone("id:sched-name", 5*time.Second)
+	app.Press("id:schedule-card-" + sc.ID + " >> text:Run now")
+	if run := fixture.WaitScheduleRun(t, cl, sc.ID, 1); run.Status != protocol.ScheduleRunCompleted || run.DeliveryError != "" {
+		t.Fatalf("run: %+v", run)
+	}
+	if text, err := os.ReadFile(sent); err != nil || !strings.Contains(string(text), `"replyTo":""`) {
+		t.Fatalf("the answer of the schedule did not reach the chat: %v\n%s", err, text)
+	}
+	app.Press("id:sidebar-bot-" + b.Handle)
+	app.WaitFor("id:bot-tab-access", 5*time.Second)
+	app.Press("id:bot-tab-access")
 
 	if err := cl.RemovePlugin(ctx, "qq-bridge"); err != nil {
 		t.Fatal(err)
