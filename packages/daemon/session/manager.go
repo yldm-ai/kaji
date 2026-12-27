@@ -956,6 +956,10 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 	m.followMessage(req, src)
 	la.snap.MoveProposal = nil
 	la.resumeProgressLocked(src, text)
+	if src == nil && la.snap.Labels[startedByLabel] != "" {
+		// The user goes on with it.
+		la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{startedByLabel: ""})
+	}
 	msg := protocol.QueuedMessage{
 		ID:               "q-" + uuid.NewString()[:8],
 		Text:             text,

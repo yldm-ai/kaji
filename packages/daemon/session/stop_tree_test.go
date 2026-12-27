@@ -167,6 +167,26 @@ func TestStopLeavesTheUsersSessions(t *testing.T) {
 	}
 }
 
+// A message into the running turn of a subagent makes that one the user's too.
+func TestStopLeavesASubagentTheUserSteered(t *testing.T) {
+	m, sp, _ := newOrchestrationManager(t)
+	lead := createChild(t, m, "", "Lead")
+	startLead(t, m, sp, lead.ID)
+	sub := startWorker(t, m, sp, lead.ID, "Alpha")
+	if _, err := m.Steer(protocol.SteerSessionRequest{SessionID: sub, Text: "look at the tests first"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Stop(lead.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the lead to stop", stopped(m, lead.ID))
+	time.Sleep(50 * time.Millisecond)
+	if snap, _ := m.Get(sub); snap.ActiveTurnID == "" || len(sp.requestsFor(sub)) != 1 {
+		t.Fatal("the subagent the user steered was stopped with its lead")
+	}
+	sp.release(sub)
+}
+
 func TestAStoppedSessionStartsNobody(t *testing.T) {
 	m, sp, _ := newOrchestrationManager(t)
 	lead := createChild(t, m, "", "Lead")
