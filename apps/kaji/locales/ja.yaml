@@ -432,6 +432,8 @@ turnRetrySeconds:
   message: "モデルに接続できませんでした。{seconds} 秒後に再試行します（{attempt}/{limit} 回目）"
 turnRetryMinutes:
   message: "モデルに接続できませんでした。{minutes} 分後に再試行します（{attempt}/{limit} 回目）"
+turnRetryOver:
+  message: "モデルに接続できませんでした（再試行 {attempt} / {limit}）"
 turnLimitTimeNotice:
   message: "ターンの時間上限：残り {left} 分（上限 {limit} 分）"
 turnLimitCostNotice:
@@ -1536,6 +1538,12 @@ rewindFilesNoCheckpoint:
   message: "ファイルは戻せません: このメッセージのチェックポイントがありません"
 rewindFilesInsideTurn:
   message: "ファイルは戻せません: 実行中のターンに送られたメッセージです"
+rewindFilesUnknown:
+  message: "ファイルがどうなるか確認できませんでした"
+rewindEarlier:
+  message: "前のメッセージ"
+rewindLater:
+  message: "次のメッセージ"
 rewindDoneConversation:
   message: "会話を巻き戻しました"
 rewindDoneFiles:

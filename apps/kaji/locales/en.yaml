@@ -449,6 +449,9 @@ turnRetrySeconds:
 turnRetryMinutes:
   message: "The model could not be reached. Trying again in {minutes} min ({attempt} of {limit})"
   description: The same notice as turnRetrySeconds for a wait of a minute or more.
+turnRetryOver:
+  message: "The model could not be reached (retry {attempt} of {limit})"
+  description: The same notice as turnRetrySeconds once the wait is over.
 turnLimitTimeNotice:
   message: "Turn time limit: {left} of {limit} minutes left"
   description: Timeline warning when a turn used most of its wall-time limit.
@@ -1573,6 +1576,12 @@ rewindFilesNoCheckpoint:
   message: "The files stay: there is no checkpoint for this message"
 rewindFilesInsideTurn:
   message: "The files stay: this message was sent into a running turn"
+rewindFilesUnknown:
+  message: "Kaji could not find out what would happen to the files"
+rewindEarlier:
+  message: "Earlier message"
+rewindLater:
+  message: "Later message"
 rewindDoneConversation:
   message: "Rewound the conversation"
 rewindDoneFiles:
