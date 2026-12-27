@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -208,7 +209,10 @@ func (s *Service) IsPrivateFile(ctx context.Context, dir, rel string) bool {
 	return err == nil && strings.Trim(out, "\x00") == ""
 }
 
-// excludeSharedLink adds the anchored link path to the repository's info/exclude, which every worktree shares. The main checkout already ignores the directory, so the entry changes nothing there.
+// excludeMu is held while info/exclude is read and added to: worktrees that are made together share the file.
+var excludeMu sync.Mutex
+
+// excludeSharedLink adds the anchored link path to the repository's info/exclude, which every worktree shares. The main checkout already ignores the directory, so the entry changes nothing there. The file is only ever added to, as the user's own rules are in it.
 func excludeSharedLink(ctx context.Context, worktreeDir, rel string) error {
 	out, err := runGit(ctx, worktreeDir, "rev-parse", "--git-path", "info/exclude")
 	if err != nil {
@@ -218,7 +222,9 @@ func excludeSharedLink(ctx context.Context, worktreeDir, rel string) error {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(worktreeDir, path)
 	}
-	line := "/" + rel
+	line := "/" + ignorePattern.Replace(rel)
+	excludeMu.Lock()
+	defer excludeMu.Unlock()
 	existing, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -228,16 +234,19 @@ func excludeSharedLink(ctx context.Context, worktreeDir, rel string) error {
 			return nil
 		}
 	}
-	var buf bytes.Buffer
-	buf.Write(existing)
+	entry := line + "\n"
 	if len(existing) > 0 && !bytes.HasSuffix(existing, []byte("\n")) {
-		buf.WriteByte('\n')
+		entry = "\n" + entry
 	}
-	buf.WriteString(line + "\n")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, buf.Bytes(), 0o644)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(entry)
+	return errors.Join(err, f.Close())
 }
 
 // isSharedLinkTo reports whether link is a symlink (or Windows junction) resolving to the same directory as target.
