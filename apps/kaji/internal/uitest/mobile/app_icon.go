@@ -14,14 +14,14 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// MobileAppIconMenu starts from the menu of the app's icon: a new conversation, one that listens at once, and the session that waits for the user.
+// MobileAppIconMenu starts from the menu of the app's icon: a new conversation, one that listens at once, and the session that waits for the user, by its name in the app's lists. That one opens over the page of a new conversation, which keeps what was written.
 func MobileAppIconMenu(t *testing.T) {
 	d := fixture.StartTestDaemon(t)
 	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{Locale: "en", Speech: true}), nsgotest.Idiom(core.IdiomPhone), nsgotest.Widgets(true), nsgotest.AppShortcuts())
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	const title = "Check the build"
-	res, err := fixture.DialTestDaemon(t, d).CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: title, InitialSession: &protocol.SessionConfig{Provider: "demo", Title: title}, InitialPrompt: "Run shell verification with permission"})
+	res, err := fixture.DialTestDaemon(t, d).CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: title, InitialSession: &protocol.SessionConfig{Provider: "demo", Title: "Run shell verification with permission"}, InitialPrompt: "Run shell verification with permission"})
 	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
@@ -52,9 +52,10 @@ func MobileAppIconMenu(t *testing.T) {
 	app.HearSpeech("fix the login page", true)
 	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:home-dispatch-input").Text == "fix the login page" })
 	app.EndSpeech("")
-	app.Press("id:compose-close")
-	app.WaitForGone("id:compose-close", 5*time.Second)
 
 	app.OpenShortcut(waits)
 	app.WaitFor("id:session-composer", 10*time.Second)
+	app.WaitForGone("id:compose-close", 5*time.Second)
+	app.OpenShortcut("compose")
+	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:home-dispatch-input").Text == "fix the login page" })
 }

@@ -366,6 +366,7 @@ func TestKajiFirstRunReadOnlyDevice(t *testing.T)         { settings.FirstRunRea
 func TestKajiKeymapMigrationWhatsNew(t *testing.T)        { settings.KeymapMigrationWhatsNew(t) }
 func TestKajiKeymapMigrationNewUser(t *testing.T)         { settings.KeymapMigrationNewUser(t) }
 func TestKajiKeymapMigrationNotOnPhones(t *testing.T)     { settings.KeymapMigrationNotOnPhones(t) }
+func TestKajiWhatsNew(t *testing.T)                       { settings.WhatsNew(t) }
 func TestKajiCloudflare(t *testing.T)                     { settings.Cloudflare(t) }
 func TestKajiCloudflareLeaving(t *testing.T)              { settings.CloudflareLeaving(t) }
 func TestKajiCloudflareUnsaved(t *testing.T)              { settings.CloudflareUnsaved(t) }

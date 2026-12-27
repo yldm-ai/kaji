@@ -198,14 +198,14 @@ kaji cluster load                                           # load and free slot
 
 ### Disk space
 
-The daemon removes what Kaji leaves on the disk and nothing needs any more: every 6 hours, and within a minute when a disk it uses has less than 15 GB free.
+The daemon removes what Kaji leaves on the disk and nothing needs any more: every 6 hours, and within a minute when a disk it uses has less than 15 GB free. Old daemon builds and build caches grow faster than that on a busy host, so it looks at those every 30 minutes and after each update of itself. None of this has to be set up: without a `gc` section in `config.yaml` the defaults below apply. A collection that an update interrupts is done again by the new daemon.
 
 | What goes | Setting | Default |
 | --- | --- | --- |
 | daemon builds and downloads other than the current and the previous one | | always |
 | worktrees and branches of merged pull requests | `auto_archive_on_merge` | on |
 | worktrees of workspaces archived this many days ago | `gc.archived_worktree_days` | 7 |
-| the least recently used part of the Go build and test cache and of the golangci-lint cache, when one is larger than this | `gc.build_cache_max_gb` | 20 |
+| the least recently used part of the Go build and test cache (wherever `GOCACHE` or `go env -w` puts it) and of the golangci-lint cache, when one is larger than this | `gc.build_cache_max_gb` | 20 |
 | temporary files that Kaji and Go builds left behind this many hours ago | `gc.temp_hours` | 24 |
 
 ```bash
@@ -220,7 +220,7 @@ kaji-cli daemon config set gc.auto false               # only on request
 
 When a pull request is merged, the daemon archives its workspace with the sessions in it and removes the worktree and the branch, usually within a minute and without waiting for the schedule. While a session or a terminal is at work there it waits until an hour after that. When unsaved work keeps the worktree, `kaji-cli daemon status` and the event `worktree.cleanup` say which, and the worktree goes by itself about an hour after the work is dealt with. `kaji-cli daemon config set auto_archive_on_merge false` switches this off.
 
-A worktree stays when it has uncommitted changes, commits that are nowhere else or were made after the merge, ignored files that only exist there, an open pull request, or a session, terminal or setup at work, when its workspace is pinned, and when workspace cleanup is off for its project. Its branch stays unless its work is in the base branch. A build that a process still runs from stays too, and so does a newer one that the daemon may be about to switch to. On a low disk the caches shrink below their limit until half as much again as `gc.low_disk_gb` is free, but they never lose what was used in the last 2 hours.
+A worktree stays when it has uncommitted changes, commits that are nowhere else or were made after the merge, ignored files that only exist there, an open pull request, or a session, terminal or setup at work, when its workspace is pinned, and when workspace cleanup is off for its project. Its branch stays unless its work is in the base branch. A build that a process still runs from stays too, and so does a newer one that the daemon may be about to switch to. On a low disk the caches shrink below their limit until half as much again as `gc.low_disk_gb` is free, but they never lose what was used in the last 2 hours. A host that builds a lot within that time therefore has larger caches than the limit, and `kaji-cli gc --dry-run` says by how much.
 
 ### Finished sessions
 
@@ -572,7 +572,7 @@ kaji rollout status                    # the last rollout and what each host run
 
 A host that is busy or out of reach is tried again every minute. Kaji is found in `~/.kaji/bin`, as a service, on the `PATH` or in `~/.local/bin`, and the home of the daemon that runs there is used. Hosts that were not added over SSH, have no Kaji, are managed by the desktop app or are pinned with `kaji daemon swap` (unless you pass `--replace-pinned`) are left alone; `kaji rollout status` says why. Desktop apps are not built.
 
-To choose the platforms yourself, set `rollout.platforms` or pass `--platforms linux/amd64,darwin/arm64`; `darwin/arm64`, `darwin/amd64`, `linux/amd64` and `linux/arm64` can be built, and Windows cannot. While a host never told which platform it has, all four are built.
+To choose the platforms yourself, set `rollout.platforms` or pass `--platforms linux/amd64,darwin/arm64`; `darwin/arm64`, `darwin/amd64`, `linux/amd64` and `linux/arm64` can be built. While a host never told which platform it has, all four are built.
 
 By default each host receives the build over its SSH connection, and nobody else gets it. To let the hosts download it from a bucket, or to publish it, choose a target. `--target ssh`, `r2`, `github` or `release` overrides the setting for one command:
 
@@ -678,7 +678,7 @@ Kaji is a native reimplementation of [Paseo](https://github.com/getpaseo/paseo) 
 The Go workspace contains runnable apps (`apps/`) and shared libraries (`packages/`).
 
 - **`apps/kaji/mobile/`** — The app for iOS, Android and a phone's browser, an NSGo project of its own (`main.go`, `nsgo.yaml`) over the shared code in `apps/kaji/internal/`. It is for looking at sessions, answering and approving, starting work and notifications. Phones and tablets keep the control room and its tabs in both orientations. Terminals, scripts and editing files are on the desktop
-- **`apps/kaji/`** — Native NSGo app for macOS, Windows, Linux and a computer's browser (`main.go`, `nsgo.yaml`, `assets/`, `locales/`, `resources/`, `internal/`):
+- **`apps/kaji/`** — Native NSGo app for macOS, Linux and a computer's browser (`main.go`, `nsgo.yaml`, `assets/`, `locales/`, `resources/`, `internal/`):
   - Left sidebar with multi-host switcher, workspace labels, git diff stats, status dots, context menus, and Command Center (`⌘K`)
   - Desktop task navigator with the main chat pinned above collapsible Working and Completed lists. Select a subtask to switch chats, open it in split view, or inspect a provider transcript. Hiding the sidebar restores individual chat tabs.
   - Orca-style Agent Bots home with Needs You and Working Now queues, Fleet/Kanban supervision, parallel worktree Arena comparison, and one-click lane adoption
@@ -762,14 +762,14 @@ New versions reach daemons in one of two ways, and somebody starts both:
 
   It tags the newest commit of `main` and starts `backend-release.yml` on the tag to build, sign, notarize and publish it. Releases are published one at a time and in order. Standalone daemons that run an official release [replace themselves](#standalone-daemons) with the new version.
 
-A release builds the `kaji-cli` commands for macOS and Linux. The repository variable `KAJI_DESKTOP_TARGETS` lists the desktop apps to build as well, and desktop apps then offer the new version:
+A release builds the `kaji-cli` commands for macOS and Linux. With the repository variable `KAJI_DESKTOP_TARGETS` it builds the macOS app as well, and installed apps then offer the new version:
 
 ```sh
 gh variable set KAJI_DESKTOP_TARGETS --body macos_arm64   # the macOS app
 gh variable delete KAJI_DESKTOP_TARGETS                   # none
 ```
 
-A desktop app that is not built keeps the installer of the release before, which is attached to the new release again, so downloads and the update check of installed apps go on working.
+When the macOS app is not built, the installer of the release before is attached to the new release again, so downloads and the update check of installed apps go on working.
 
 When a release fails, nothing is published and all daemons stay as they are. If the cause needs a fix, merge it and run `gh workflow run release-on-main.yml` again. To start a failed release of an existing tag again, use `gh run rerun <run> --failed`. To take back a bad release, revert it on `main` and release again: daemons only move to higher versions.
 

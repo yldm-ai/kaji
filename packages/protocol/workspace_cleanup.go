@@ -224,10 +224,12 @@ const (
 	KeepProcessRunning  WorkspaceCleanupKeepCause = "process_running"
 	KeepSetupRunning    WorkspaceCleanupKeepCause = "setup_running"
 	KeepScheduleRunning WorkspaceCleanupKeepCause = "schedule_running"
-	KeepSharedWorktree  WorkspaceCleanupKeepCause = "shared_worktree"
-	KeepOpenPR          WorkspaceCleanupKeepCause = "open_pr"
-	KeepUncommitted     WorkspaceCleanupKeepCause = "uncommitted"
-	KeepUnpushed        WorkspaceCleanupKeepCause = "unpushed"
+	// KeepPlanned is work that goes on there later: a message with a time, a schedule, a workflow run that waits, or a workspace that was snoozed.
+	KeepPlanned        WorkspaceCleanupKeepCause = "planned"
+	KeepSharedWorktree WorkspaceCleanupKeepCause = "shared_worktree"
+	KeepOpenPR         WorkspaceCleanupKeepCause = "open_pr"
+	KeepUncommitted    WorkspaceCleanupKeepCause = "uncommitted"
+	KeepUnpushed       WorkspaceCleanupKeepCause = "unpushed"
 	// KeepUnmerged is a branch whose work is on a remote but not in its base branch. It keeps a finished session, and the worktree of a merged pull request that has commits from after the merge.
 	KeepUnmerged   WorkspaceCleanupKeepCause = "unmerged"
 	KeepLocalFiles WorkspaceCleanupKeepCause = "local_files"
@@ -257,6 +259,8 @@ func (k WorkspaceCleanupKeepCause) Text() string {
 		return "used within the last hour"
 	case KeepSessionRunning:
 		return "a session is at work"
+	case KeepPlanned:
+		return "something is planned there for later"
 	case KeepTerminalRunning:
 		return "a terminal runs a command"
 	case KeepProcessRunning:

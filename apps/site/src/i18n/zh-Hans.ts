@@ -22,8 +22,8 @@ export const zhHans: Messages = {
       description: "在终端里启动智能体、处理请求、审查改动、安排定时任务。每条命令都有示例。",
     },
     download: {
-      title: "下载 Kaji：macOS、Windows 和 Linux",
-      description: "下载最新版 Kaji：macOS 和 Windows 桌面应用、Linux 后台服务，以及独立命令行工具。",
+      title: "下载 Kaji：macOS 和 Linux",
+      description: "下载最新版 Kaji：macOS 桌面应用、Linux 后台服务，以及独立命令行工具。",
     },
   },
   nav: {
@@ -58,7 +58,7 @@ export const zhHans: Messages = {
       lead: "Kaji 把 Claude Code、Codex、OpenCode 和其他几十种智能体放进一个桌面应用。它们可以互相派活，每一轮改了什么你都看得到。",
       download: "下载 {platform} 版",
       downloadAny: "下载 Kaji",
-      platforms: "桌面应用支持 macOS 和 Windows，智能体也能在 Linux 上运行",
+      platforms: "桌面应用支持 macOS，智能体也能在 Linux 上运行",
       imageAlt: "Kaji 工作区，包含智能体对话、项目文件和工具栏",
     },
     agents: {
@@ -270,21 +270,18 @@ export const zhHans: Messages = {
     unavailable: "无法获取最新版本信息，请到 GitHub 下载。",
     forYou: "适合这台电脑",
     macos: { name: "macOS", requires: "Apple 芯片，macOS 13 或更高版本" },
-    windows: { name: "Windows", requires: "64 位 x86", note: "安装程序尚未签名，Windows 可能会提示发布者未知。" },
     linux: {
       name: "Linux",
       requires: "只有后台服务，没有桌面应用",
-      note: "智能体在 Linux 电脑上运行。在 Mac 或 Windows 的 Kaji 里通过 SSH 或 Tailscale 连接过去操作。",
+      note: "智能体在 Linux 电脑上运行。在 Mac 的 Kaji 里通过 SSH 或 Tailscale 连接过去操作。",
     },
-    formats: { dmg: "磁盘映像", exe: "安装程序", x64: "64 位 x86", arm64: "64 位 ARM" },
+    formats: { dmg: "磁盘映像", x64: "64 位 x86", arm64: "64 位 ARM" },
     terminal: "从终端安装",
     terminalLinux: "Linux",
-    terminalWindows: "Windows PowerShell",
     cli: "只要命令行工具",
     cliText: "单个文件，适合服务器和脚本。桌面应用已经自带。",
     phone: "手机",
     phoneText: "目前还没有 iPhone 或 Android 版本。",
-    updates:
-      "Kaji 会自动更新。在 macOS 和 Linux 上，后台服务重启时智能体和终端会继续运行；在 Windows 上，它会等到智能体都空闲再重启。",
+    updates: "Kaji 会自动更新。后台服务重启时智能体和终端会继续运行。",
   },
 };

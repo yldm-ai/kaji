@@ -15,22 +15,20 @@ updates:
   automatic: true
   automatic_downloads: true
 
-# Every icon shows the wing mark of assets/wings/ice.svg: macOS, Windows and Linux use it as it is, on its inset rounded tile, and Icon.png (the web) comes from ice-ios.svg. Dev builds pick up assets/AppIcon-dev.icns (sunset.svg) and assets/Icon-dev.png (sunset-ios.svg) on their own, so that their warm colors tell them from a release.
+# Every icon shows the wing mark of assets/wings/ice.svg: macOS and Linux use it as it is, on its inset rounded tile, and Icon.png (the web) comes from ice-ios.svg. Dev builds pick up assets/AppIcon-dev.icns (sunset.svg) and assets/Icon-dev.png (sunset-ios.svg) on their own, so that their warm colors tell them from a release.
 icon:
   apple: assets/AppIcon.icns
   png: assets/Icon.png
-  windows: assets/IconDesktop.png
   linux: assets/IconDesktop.png
 
 dev:
   target: native
   icon:
-    windows: assets/IconDesktop-dev.png
     linux: assets/IconDesktop-dev.png
 
 build:
   output: dist
-  targets: [macos_arm64, windows_x64, web]
+  targets: [macos_arm64, web]
 
 i18n:
   dir: locales
