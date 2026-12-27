@@ -294,6 +294,24 @@ func TestGarbageCollectionSchedule(t *testing.T) {
 	if got := g.due(cfg); !got.Equal(start.Add(5 * time.Hour)) {
 		t.Fatalf("an hour after the last one = %v", got.Sub(start))
 	}
+	// A low disk does not wait for it, and between two full collections it gets short ones.
+	g.record.UpkeepAt, g.record.Version = &start, Version
+	for _, c := range []struct {
+		now, last, lastLow time.Duration
+		low                bool
+		want               string
+	}{
+		{now: 20 * time.Minute, last: 0, lastLow: -time.Hour, want: ""},
+		{now: 20 * time.Minute, last: 0, lastLow: -time.Hour, low: true, want: protocol.GCTriggerLowDisk},
+		{now: 20 * time.Minute, last: 15 * time.Minute, lastLow: 15 * time.Minute, low: true, want: ""},
+		{now: 25 * time.Minute, last: 15 * time.Minute, lastLow: 15 * time.Minute, low: true, want: protocol.GCTriggerUpkeep},
+		{now: 30 * time.Minute, last: 0, lastLow: -time.Hour, want: protocol.GCTriggerUpkeep},
+		{now: 5 * time.Hour, last: 5*time.Hour - time.Minute, lastLow: -time.Hour, want: protocol.GCTriggerScheduled},
+	} {
+		if got := g.trigger(cfg, start.Add(c.now), start.Add(c.last), start.Add(c.lastLow), c.low); got != c.want {
+			t.Errorf("%+v: got %q", c, got)
+		}
+	}
 	// A changed interval counts at once.
 	if got := g.due(protocol.GCConfig{IntervalHours: 12}); !got.Equal(start.Add(11 * time.Hour)) {
 		t.Fatalf("with a longer interval = %v", got.Sub(start))
