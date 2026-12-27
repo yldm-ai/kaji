@@ -2,6 +2,7 @@
 package mcpview
 
 import (
+	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -319,25 +320,45 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 				}),
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				sent := place
-				saved := func(s protocol.SharedMcpServer) {
-					if place != sent {
-						return
-					}
-					editing.Set(nil)
-					finding.Set(false)
-					find.reset()
-					reload()
-					if !s.Disabled {
-						test(s)
-					}
-				}
 				if d := editing.Get(); d != nil {
-					return form(cx, opts.TestID, *d, func() { editing.Set(nil) }, func(list ...protocol.SharedMcpServer) {
+					// The user may have cancelled this form and be writing the next one when its answer comes.
+					open := func() bool { return editing.GetUntracked() == d }
+					saved := func(list ...protocol.SharedMcpServer) {
+						reload()
 						for _, s := range list {
-							app.SaveMcpServer(s, func() { saved(s) })
+							if !s.Disabled {
+								test(s)
+							}
 						}
+					}
+					finish := func() {
+						if open() {
+							editing.Set(nil)
+							finding.Set(false)
+							find.reset()
+						}
+					}
+					return form(cx, opts.TestID, *d, func() { editing.Set(nil) }, func(list []protocol.SharedMcpServer, keep func(refused []protocol.SharedMcpServer)) {
+						app.SaveMcpServers(list, func(done, refused []protocol.SharedMcpServer) {
+							if place != sent {
+								return
+							}
+							if len(refused) == 0 {
+								finish()
+							} else if len(done) > 0 && open() {
+								keep(refused)
+							}
+							if len(done) > 0 {
+								saved(done...)
+							}
+						})
 					}, func(s protocol.SharedMcpServer, text state.McpDraft, values map[string]string) error {
-						return app.AddMcpServer(s, text, *d.setup, values, saved)
+						return app.AddMcpServer(s, text, *d.setup, values, func(s protocol.SharedMcpServer) {
+							if place == sent {
+								finish()
+								saved(s)
+							}
+						})
 					})
 				}
 				if finding.Get() {
@@ -391,8 +412,8 @@ type draft struct {
 	setup *state.McpSetup
 }
 
-// form adds a server or changes one, whose name then stays: the command or URL on one line, its variables or headers below. For a server of the directory it also says who published it and asks for the values it needs, and add saves it. The servers of a pasted mcpServers object fill the form, or are saved together when there are several.
-func form(cx *core.Scope, testID string, d draft, cancel func(), save func(...protocol.SharedMcpServer), add func(protocol.SharedMcpServer, state.McpDraft, map[string]string) error) core.Node {
+// form adds a server or changes one, whose name then stays: the command or URL on one line, its variables or headers below. For a server of the directory it also says who published it and asks for the values it needs, and add saves it. The servers of a pasted mcpServers object fill the form, or are saved together when there are several; save hands the ones the host refused to keep, which leaves them in the form.
+func form(cx *core.Scope, testID string, d draft, cancel func(), save func(list []protocol.SharedMcpServer, keep func(refused []protocol.SharedMcpServer)), add func(protocol.SharedMcpServer, state.McpDraft, map[string]string) error) core.Node {
 	colors := ui.ColorsOf(cx)
 	srv, setup := d.srv, d.setup
 	adding := setup != nil || srv.Name == ""
@@ -413,6 +434,21 @@ func form(cx *core.Scope, testID string, d draft, cancel func(), save func(...pr
 	}
 	// pasted are the servers of an mcpServers object in the target field when it has several.
 	pasted := core.NewSignalFunc(cx, map[string]protocol.McpServerConfig(nil), nil)
+	fill := func(servers map[string]protocol.McpServerConfig) {
+		names := slices.Sorted(maps.Keys(servers))
+		switch len(names) {
+		case 0:
+		case 1:
+			srv.Config = servers[names[0]]
+			text := state.McpDraftOf(srv.Config)
+			name.Set(names[0])
+			target.Set(text.Target)
+			values.Set(text.Values)
+		default:
+			name.Set(strings.Join(names, ", "))
+			pasted.Set(servers)
+		}
+	}
 	setTarget := func(v string) {
 		changed(target)(v)
 		if len(pasted.GetUntracked()) > 0 {
@@ -430,19 +466,22 @@ func form(cx *core.Scope, testID string, d draft, cancel func(), save func(...pr
 			problem.Set(err.Error())
 			return
 		}
-		names := slices.Sorted(maps.Keys(servers))
-		switch len(names) {
-		case 0:
-		case 1:
-			srv.Config = servers[names[0]]
-			text := state.McpDraftOf(srv.Config)
-			name.Set(names[0])
-			target.Set(text.Target)
-			values.Set(text.Values)
-		default:
-			name.Set(strings.Join(names, ", "))
-			pasted.Set(servers)
+		fill(servers)
+	}
+	// keep leaves only the refused ones of the servers sent, unless the user has written something else since.
+	keep := func(sent string, refused []protocol.SharedMcpServer) {
+		if target.GetUntracked() != sent {
+			return
 		}
+		servers := make(map[string]protocol.McpServerConfig, len(refused))
+		for _, s := range refused {
+			servers[s.Name] = s.Config
+		}
+		pasted.Set(nil)
+		if text, err := json.MarshalIndent(map[string]any{"mcpServers": servers}, "", "  "); err == nil {
+			target.Set(string(text))
+		}
+		fill(servers)
 	}
 	isURL := core.NewMemo(cx, func() bool { return state.McpDraft{Target: target.Get()}.IsURL() }).Get
 	submit := func() {
@@ -457,7 +496,8 @@ func form(cx *core.Scope, testID string, d draft, cancel func(), save func(...pr
 				next.Name, next.Config = n, servers[n]
 				list = append(list, next)
 			}
-			save(list...)
+			sent := target.GetUntracked()
+			save(list, func(refused []protocol.SharedMcpServer) { keep(sent, refused) })
 			return
 		}
 		n := name.GetUntracked()
@@ -476,7 +516,7 @@ func form(cx *core.Scope, testID string, d draft, cancel func(), save func(...pr
 			}
 			err = add(next, text, given)
 		} else if next.Config, err = text.Config(srv.Config); err == nil {
-			save(next)
+			save([]protocol.SharedMcpServer{next}, func([]protocol.SharedMcpServer) {})
 		}
 		var input state.McpInputError
 		switch {

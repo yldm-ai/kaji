@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -19,9 +20,9 @@ func EverySecond(cx *core.Scope) func() time.Time {
 
 func MessageClock(at time.Time) string { return at.Local().Format("15:04") }
 
-// MessageWhen is a day and a time, by name for today and yesterday.
-func MessageWhen(cx *core.Scope, at time.Time) string {
-	switch DaysAgo(cx.WallTime(), at) {
+// MessageWhen is a day and a time, by name for today and yesterday (tracked).
+func MessageWhen(cx *core.Scope, app *state.AppState, at time.Time) string {
+	switch DaysAgo(app.Today(), at) {
 	case 0:
 		return locales.PhThreadToday(cx, MessageClock(at))
 	case 1:

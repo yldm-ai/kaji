@@ -85,7 +85,7 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 		actions, hovered := sentActions(cx, app, sessionID, itemFn), core.NewSignal(cx, false)
 		bubble := core.Style{MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), MaxWidth: core.Pt(540), Margin: core.Edges{Top: 5}, Padding: core.Symmetric(10, 14), Gap: 7, CornerRadius: 14, Borders: core.Edges{Right: 3}}
 		promptStyle := core.Style{FontSize: 14}
-		head := sentHead(cx, itemFn, actions, hovered.Get, app.Workbench())
+		head := sentHead(cx, app, itemFn, actions, hovered.Get, app.Workbench())
 		var above, below core.Node = head, core.Group{}
 		if app.Workbench() {
 			above, below = core.Group{}, head
