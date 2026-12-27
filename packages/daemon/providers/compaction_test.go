@@ -125,6 +125,18 @@ func TestAgentsOwnCompactionIsReported(t *testing.T) {
 			t.Fatalf("compactions = %+v, want %+v alone", sink.compacted, want)
 		}
 	})
+	t.Run("muse", func(t *testing.T) {
+		sink, before, after := newRecordingSink(), 182000.0, 31000.0
+		turn := &museTurn{sink: sink, started: map[string]bool{}, compactions: make(chan msp.Item, 1)}
+		turn.emit(msp.Item{Kind: "compaction", ItemID: "a", Status: "inProgress"}, "")
+		turn.emit(msp.Item{Kind: "compaction", ItemID: "a", Status: "failed", FailureReason: "overloaded"}, "")
+		done := msp.Item{Kind: "compaction", ItemID: "b", Status: "completed", Outcome: "compacted", TokensBefore: &before, TokensAfter: &after}
+		turn.emit(done, "")
+		turn.emit(done, "")
+		if want := (protocol.CompactionDetail{Trigger: protocol.CompactionAuto, BeforeTokens: 182000, AfterTokens: 31000}); len(sink.compacted) != 1 || sink.compacted[0] != want {
+			t.Fatalf("compactions = %+v, want %+v alone", sink.compacted, want)
+		}
+	})
 	const item = `{"method":"item/completed","params":{"threadId":"th","turnId":"tu","item":{"type":"contextCompaction","id":"c"}}}`
 	const notice = `{"method":"thread/compacted","params":{"threadId":"th","turnId":"tu"}}`
 	for name, events := range map[string]string{"by its item": item, "by a notification": notice, "both ways": item + "\n" + notice} {

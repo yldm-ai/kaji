@@ -4,7 +4,7 @@ Status: implemented
 
 ## Problem
 
-Claude Code and Codex compact their context by themselves in the middle of a long turn, once the window is almost full. Both say so in their stream, and Kaji dropped it. The agent then went on from a summary, had forgotten details the user had given, and nothing in the chat explained why. Kaji showed only the compactions it had asked for.
+Claude Code and Codex compact their context by themselves in the middle of a long turn, once the window is almost full. Both say so in their stream, and Kaji dropped it. The agent then went on from a summary, had forgotten details the user had given, and nothing in the chat explained why. Kaji showed only the compactions it had asked for. For Pi and Muse a line said that a compaction began, and nothing said how it ended.
 
 ## Decision
 
@@ -16,7 +16,7 @@ An agent worker passes the compaction on as an event of its own. The version of 
 
 ## Alternatives considered
 
-- **A notice, as for Pi and Muse**: a line of text does not say how much was dropped, does not count, and looks like any other message. The two keep theirs, because they announce the compaction when it begins and Kaji hears nothing of its result.
+- **A notice**: a line of text does not say how much was dropped, does not count, and looks like any other message. Pi and Muse keep the one at the beginning, since a compaction can take a minute in which nothing else moves, and get the row at the end.
 - **Tell it from a falling context gauge**: the gauge also falls after a rewind and with a change of the model.
 
 ## Consequences
