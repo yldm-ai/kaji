@@ -216,6 +216,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				Command:     cmdStr,
 				Input:       params,
 				CreatedAt:   time.Now().UTC(),
+				Whole:       wholeCall("CodexBash", params),
 			}
 			var decision protocol.PermissionDecision = protocol.PermissionAllowOnce
 			if req.AskPermission != nil {

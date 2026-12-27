@@ -1256,6 +1256,10 @@ usageHistoryProjects:
   message: "プロジェクト"
 usageHistoryDays:
   message: "{count}日"
+usageHistoryYear:
+  message: "1年"
+usageHistoryAll:
+  message: "全期間"
 usageHistoryEmpty:
   message: "この期間に終わったターンはありません。"
 usageHistoryNoProject:
@@ -1834,6 +1838,14 @@ chatExportMarkdown:
   message: 会話を Markdown でコピー
 chatSaveFile:
   message: 会話をファイルに保存…
+chatSaveTitle:
+  message: 会話を保存
+chatSaveMessages:
+  message: メッセージ
+chatSaveWhole:
+  message: 思考とツールも含める
+chatSaveJSON:
+  message: すべてを JSON で
 chatExportedToast:
   message: 会話の Markdown をクリップボードにコピーしました
 visualExpand:
@@ -4469,6 +4481,12 @@ terminalFindNext:
   message: 次の一致
 terminalFindPrevious:
   message: 前の一致
+terminalProfiles:
+  message: "ターミナルのプロファイル"
+terminalProfilesHint:
+  message: "1 行に 1 つ、「名前: コマンド」の形で入力します。新規ターミナルの横のメニューから起動できます。"
+terminalProfilesWrong:
+  message: "名前とコマンドが必要です: {line}"
 terminalNewFromProfile:
   message: プロファイルから新規ターミナル
 newWsLaunch:

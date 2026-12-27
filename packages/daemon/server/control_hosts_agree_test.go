@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"io"
 	"net"
 	"strings"
@@ -206,4 +207,57 @@ func TestLedgerHostsAreThoseOfTheCenter(t *testing.T) {
 	b.h.online, b.h.cli, b.h.err = false, nil, "connection reset"
 	b.c.mu.Unlock()
 	check("a host that was lost", false, "connection reset")
+}
+
+// A control computer that is connected but silent does not use up the time of those who ask another one about the fleet: they hear that it does not answer, or get what that one knows.
+func TestSilentControlComputerIsNotWaitedForToTheEnd(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	all := startPlacedHosts(t, ctx, 8, "control", "a")
+	control, a := all[0], all[1]
+	p := newSilentProxy(t, control.Addr())
+	if _, err := a.cl.AddHubHost(ctx, protocol.ConnectedHost{Name: "control", URL: p.url()}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 20*time.Second, "the link", func() bool { return len(a.conn.links.Online()) == 1 })
+	if _, err := control.cl.ControlPromote(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 20*time.Second, "a to follow the control computer", func() bool {
+		_, _, err := a.controlLink()
+		return !a.isControl() && err == nil
+	})
+	if _, err := a.cl.ControlDigest(ctx, false); err != nil {
+		t.Fatalf("the digest before: %v", err)
+	}
+	session := runTurn(t, a.Daemon, "hello")
+	close(p.silent)
+
+	// The CLI waits this long.
+	const patience = 15 * time.Second
+	var wg sync.WaitGroup
+	ask := func(what string, check func(ctx context.Context) error, want string) {
+		wg.Go(func() {
+			ctx, cancel := context.WithTimeout(ctx, patience)
+			defer cancel()
+			start := time.Now()
+			err := check(ctx)
+			if took := time.Since(start); took > controlAnswerTimeout+3*time.Second {
+				t.Errorf("%s took %s", what, took)
+			}
+			if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+				t.Errorf("%s: %v, want %q", what, err, want)
+			}
+		})
+	}
+	ask("digest", func(ctx context.Context) error { _, err := a.cl.ControlDigest(ctx, false); return err }, "does not answer")
+	ask("status", func(ctx context.Context) error { _, err := a.cl.ControlStatus(ctx); return err }, "does not answer")
+	ask("sessions", func(ctx context.Context) error {
+		res, err := a.cl.ControlSessions(ctx, protocol.ControlSessionsRequest{})
+		if err == nil && (len(res.Sessions) != 1 || res.Sessions[0].SessionID != session) {
+			t.Errorf("sessions = %+v", res.Sessions)
+		}
+		return err
+	}, "")
+	wg.Wait()
 }

@@ -64,6 +64,19 @@ func UsageHistoryDays(now time.Time, n int) []time.Time {
 	return starts
 }
 
+// usageHistoryMonths is how far back UsageHistoryMonths reaches: ten years, longer than any daemon has recorded.
+const usageHistoryMonths = 120
+
+// UsageHistoryMonths are the periods for all that was ever recorded: the beginnings of the months in now's time zone, this one included, oldest first.
+func UsageHistoryMonths(now time.Time) []time.Time {
+	y, m, _ := now.Date()
+	starts := make([]time.Time, usageHistoryMonths)
+	for i := range starts {
+		starts[i] = time.Date(y, m-usageHistoryMonths+1+time.Month(i), 1, 0, 0, 0, 0, now.Location())
+	}
+	return starts
+}
+
 // UsageTotal sums the rows of a UsageHistory that share Key.
 type UsageTotal struct {
 	Key               string  `json:"key"`

@@ -5,6 +5,7 @@ package sessioncmd
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -64,6 +65,7 @@ func formatLocalDateOnly(t time.Time) string {
 // usageHistoryKeys name the groups of kaji usage history --by.
 var usageHistoryKeys = map[string]func(protocol.UsageHistoryRow) string{
 	"day":      func(r protocol.UsageHistoryRow) string { return formatLocalDateOnly(r.Start) },
+	"month":    func(r protocol.UsageHistoryRow) string { return formatLocalDateOnly(r.Start)[:len("2006-01")] },
 	"provider": func(r protocol.UsageHistoryRow) string { return r.Provider },
 	"model":    func(r protocol.UsageHistoryRow) string { return r.Provider + "/" + cmp.Or(r.Model, "default") },
 	"project":  func(r protocol.UsageHistoryRow) string { return cmp.Or(r.Project, r.ProjectID, "-") },
@@ -71,16 +73,23 @@ var usageHistoryKeys = map[string]func(protocol.UsageHistoryRow) string{
 
 func newUsageHistoryCmd() *cobra.Command {
 	var days int
+	var all bool
 	var by string
 	cmd := &cobra.Command{
 		Use:   "history",
-		Short: "Show the tokens and spend of past turns by day, provider, model or project",
-		Long:  "Show the tokens and spend of the turns that ended in the last days, today included, by day, provider, model or project. Input leaves out what the model read from its cache, which has a column of its own. Deleted sessions stay counted.",
+		Short: "Show the tokens and spend of past turns by day, month, provider, model or project",
+		Long:  "Show the tokens and spend of the turns that ended in the last days, today included, or with --all of every recorded turn, by day, month, provider, model or project. Input leaves out what the model read from its cache, which has a column of its own. Deleted sessions stay counted.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			key := usageHistoryKeys[by]
 			if key == nil {
-				return fmt.Errorf("--by takes day, provider, model or project, not %q", by)
+				return fmt.Errorf("--by takes day, month, provider, model or project, not %q", by)
+			}
+			if all && by == "day" {
+				if cmd.Flags().Changed("by") {
+					return errors.New("--all counts by month, not by day: use --by month")
+				}
+				by, key = "month", usageHistoryKeys["month"]
 			}
 			if days < 1 || days > protocol.MaxUsageHistoryPeriods {
 				return fmt.Errorf("--days takes 1 to %d", protocol.MaxUsageHistoryPeriods)
@@ -92,12 +101,16 @@ func newUsageHistoryCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			history, err := cl.UsageHistory(ctx, protocol.UsageHistoryDays(time.Now(), days))
+			starts := protocol.UsageHistoryDays(time.Now(), days)
+			if all {
+				starts = protocol.UsageHistoryMonths(time.Now())
+			}
+			history, err := cl.UsageHistory(ctx, starts)
 			if err != nil {
 				return err
 			}
 			rows := history.Totals(key)
-			if by != "day" {
+			if by != "day" && by != "month" {
 				protocol.SortUsageTotals(rows)
 			}
 			ids := make([]string, len(rows))
@@ -109,7 +122,9 @@ func newUsageHistoryCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().IntVar(&days, "days", 30, "Number of days, today included")
-	cmd.Flags().StringVar(&by, "by", "day", "Group by day, provider, model or project")
+	cmd.Flags().BoolVar(&all, "all", false, "Count every recorded turn")
+	cmd.MarkFlagsMutuallyExclusive("all", "days")
+	cmd.Flags().StringVar(&by, "by", "day", "Group by day, month, provider, model or project")
 	cmdutil.AddOnFlag(cmd)
 	return cmd
 }
