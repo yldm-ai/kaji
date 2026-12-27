@@ -1825,6 +1825,58 @@ func marshalSessionEvent(eventType string, data any) ([]byte, error) {
 			}
 			pe.scratch = buf[:0]
 		}
+	case protocol.TerminalInfo:
+		buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+		buf = appendFastString(buf, eventType)
+		buf = append(buf, `,"data":`...)
+		if next, ok := appendTerminalInfoJSONFast(buf, &x); ok {
+			next = append(next, `}}`...)
+			pe.scratch = next
+			out := cloneSliceExact(next)
+			putSessionEncoder(pe)
+			return out, nil
+		}
+		pe.scratch = buf[:0]
+	case *protocol.TerminalInfo:
+		if x != nil {
+			buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+			buf = appendFastString(buf, eventType)
+			buf = append(buf, `,"data":`...)
+			if next, ok := appendTerminalInfoJSONFast(buf, x); ok {
+				next = append(next, `}}`...)
+				pe.scratch = next
+				out := cloneSliceExact(next)
+				putSessionEncoder(pe)
+				return out, nil
+			}
+			pe.scratch = buf[:0]
+		}
+	case protocol.FileUpdatePayload:
+		buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+		buf = appendFastString(buf, eventType)
+		buf = append(buf, `,"data":`...)
+		if next, ok := appendFileUpdatePayloadJSONFast(buf, &x); ok {
+			next = append(next, `}}`...)
+			pe.scratch = next
+			out := cloneSliceExact(next)
+			putSessionEncoder(pe)
+			return out, nil
+		}
+		pe.scratch = buf[:0]
+	case *protocol.FileUpdatePayload:
+		if x != nil {
+			buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+			buf = appendFastString(buf, eventType)
+			buf = append(buf, `,"data":`...)
+			if next, ok := appendFileUpdatePayloadJSONFast(buf, x); ok {
+				next = append(next, `}}`...)
+				pe.scratch = next
+				out := cloneSliceExact(next)
+				putSessionEncoder(pe)
+				return out, nil
+			}
+			pe.scratch = buf[:0]
+		}
 	}
 	pe.buf.WriteString(`{"type":"session","payload":{"type":`)
 	if err := pe.writeString(eventType); err != nil {
@@ -3854,7 +3906,7 @@ func startAgentWorkers(workerBin, home string, opts Options) *agentworker.Host {
 	if workerBin == "" || opts.StudioPractice {
 		return nil
 	}
-	host, err := agentworker.NewHost(agentworker.HostOptions{Command: []string{workerBin, "_agent-worker"}, Dir: filepath.Join(home, "agent-workers"), Version: Version})
+	host, err := agentworker.NewHost(agentworker.HostOptions{Command: []string{workerBin, "_agent-worker"}, Dir: filepath.Join(home, "agent-workers"), OwnSlice: true, Version: Version})
 	if err != nil {
 		log.Printf("sessions run in the daemon: %v", err)
 		return nil

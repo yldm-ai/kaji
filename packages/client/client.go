@@ -1499,24 +1499,28 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 		}
 	case protocol.MsgSessionDeletedEvent:
 		if c.handlers.OnSessionDeleted != nil {
-			var m struct {
-				SessionID string `json:"sessionId"`
-			}
-			if json.Unmarshal(sm.Data, &m) == nil {
-				c.handlers.OnSessionDeleted(m.SessionID)
+			if id, ok := parseFastSessionDeleted(sm.Data); ok {
+				c.handlers.OnSessionDeleted(id)
+			} else {
+				var m struct {
+					SessionID string `json:"sessionId"`
+				}
+				if json.Unmarshal(sm.Data, &m) == nil {
+					c.handlers.OnSessionDeleted(m.SessionID)
+				}
 			}
 		}
 	case protocol.MsgSessionStreamEvent:
 		if c.handlers.OnStreamEvent != nil {
 			var ev protocol.SessionStreamEvent
-			if json.Unmarshal(sm.Data, &ev) == nil {
+			if parseFastStreamEvent(sm.Data, &ev) || json.Unmarshal(sm.Data, &ev) == nil {
 				c.handlers.OnStreamEvent(ev)
 			}
 		}
 	case protocol.MsgTerminalUpdateEvent:
 		if c.handlers.OnTerminalUpdate != nil {
 			var ti protocol.TerminalInfo
-			if json.Unmarshal(sm.Data, &ti) == nil {
+			if parseFastTerminalInfo(sm.Data, &ti) || json.Unmarshal(sm.Data, &ti) == nil {
 				c.handlers.OnTerminalUpdate(ti)
 			}
 		}
@@ -1607,7 +1611,7 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 	case protocol.MsgFileUpdateEvent:
 		if c.handlers.OnFileUpdate != nil {
 			var ev protocol.FileUpdatePayload
-			if json.Unmarshal(sm.Data, &ev) == nil {
+			if parseFastFileUpdate(sm.Data, &ev) || json.Unmarshal(sm.Data, &ev) == nil {
 				c.handlers.OnFileUpdate(ev)
 			}
 		}
@@ -2019,8 +2023,17 @@ func (c *Client) WaitForQueuedMessage(ctx context.Context, sessionID, messageID 
 }
 
 func (c *Client) FetchTimeline(ctx context.Context, req protocol.FetchTimelineRequest) (protocol.FetchTimelineResponse, error) {
+	resp, err := c.roundTrip(ctx, protocol.MsgFetchTimelineReq, req)
+	if err != nil {
+		return protocol.FetchTimelineResponse{}, err
+	}
 	var out protocol.FetchTimelineResponse
-	return out, c.Call(ctx, protocol.MsgFetchTimelineReq, req, &out)
+	if len(resp.Data) > 0 && !parseFastFetchTimelineResponse(resp.Data, &out) {
+		if err := json.Unmarshal(resp.Data, &out); err != nil {
+			return protocol.FetchTimelineResponse{}, err
+		}
+	}
+	return out, nil
 }
 
 func (c *Client) ResolvePermission(ctx context.Context, req protocol.PermissionResponseRequest) error {

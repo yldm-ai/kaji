@@ -3,12 +3,14 @@ package office
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/officefloor"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fakehost"
@@ -41,7 +43,7 @@ type officeApp struct {
 }
 
 // startOffice mounts the office on a host with one mission.
-func startOffice(t *testing.T, item protocol.BotItem, ready func(*fakehost.Host)) *officeApp {
+func startOffice(t *testing.T, item protocol.BotItem, ready func(*fakehost.Host), opts ...nsgotest.Option) *officeApp {
 	t.Helper()
 	o := &officeApp{}
 	o.App = fakehost.Start(t, func(h *fakehost.Host) {
@@ -56,7 +58,7 @@ func startOffice(t *testing.T, item protocol.BotItem, ready func(*fakehost.Host)
 			return core.View{Style: core.Style{FlexGrow: 1}, Children: controls}
 		}, Footprints: func(int) [][4]float32 { return nil }}
 		return core.View{Style: core.Style{Height: core.Pt(1400)}, Children: []core.Node{StudioGame(cx, s, scene, nil, func() {})}}
-	})
+	}, opts...)
 	o.WaitUntil(10*time.Second, func() bool { return len(o.State.Bots.StudioItems.GetUntracked()) == 1 })
 	o.Settle()
 	return o
@@ -287,5 +289,36 @@ func TestTodayEndsAtMidnight(t *testing.T) {
 	o.FastForward(13 * time.Hour)
 	if got := accepted(); !strings.HasSuffix(got, " 0") {
 		t.Fatalf("on the next day the office shows %q", got)
+	}
+}
+
+// An order that was written and not sent is there again in its department after the app was closed, and gone once it was sent.
+func TestOfficeKeepsAnUnsentOrder(t *testing.T) {
+	const brief = "Plan the summer sale"
+	storage := map[string]string{}
+	open := func() *officeApp {
+		o := startOffice(t, deskMission("m", 0, protocol.BotItemInProgress, protocol.StudioMission{Phase: "building"}), nil, nsgotest.Storage(maps.Clone(storage)))
+		// The mission sits in another room, so the meeting room has a form for a new order.
+		o.Post(func() { o.talk(officefloor.MeetingTable) })
+		o.WaitFor("id:studio-brief", 5*time.Second)
+		return o
+	}
+	kept := func(o *officeApp) string {
+		text, _ := o.Storage().GetItem("kaji.composerDrafts")
+		storage["kaji.composerDrafts"] = text
+		return text
+	}
+	o := open()
+	o.Type("id:studio-brief", brief)
+	o.WaitUntil(5*time.Second, func() bool { return strings.Contains(kept(o), brief) })
+
+	o = open()
+	if got := o.Find("id:studio-brief").Text; got != brief {
+		t.Fatalf("the order reads %q after the app was closed, want %q", got, brief)
+	}
+	o.Clear("id:studio-brief")
+	o.WaitUntil(5*time.Second, func() bool { return !strings.Contains(kept(o), brief) })
+	if got := open().Find("id:studio-brief").Text; got != "" {
+		t.Fatalf("an order that was taken away is back: %q", got)
 	}
 }

@@ -106,7 +106,7 @@ func navItem(cx *core.Scope, app *state.AppState, narrow func() bool, testID str
 		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(5, 8), CornerRadius: 7, MinWidth: core.Pt(0)},
 		StyleFunc: func() core.Style {
 			if app.Workbench() {
-				s := core.Style{Height: core.Pt(36), Width: core.Pt(36), JustifyContent: core.JustifyCenter, Color: colors.Muted(), Hover: &core.Style{Background: colors.Hover(), Color: colors.Text()}}
+				s := core.Style{Height: core.Pt(38), Width: core.Pt(38), CornerRadius: 10, JustifyContent: core.JustifyCenter, Color: colors.Muted(), Hover: &core.Style{Background: colors.Hover(), Color: colors.Text()}}
 				if selected() {
 					s.Background = colors.Now().Selection
 					s.Color = colors.Accent()

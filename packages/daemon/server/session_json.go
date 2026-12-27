@@ -242,7 +242,7 @@ func appendJSONStringMap(dst []byte, m map[string]string) []byte {
 
 // Field-count guards ensure that adding fields to protocol structs safely falls back to encoding/json.
 var (
-	timelineItemFastEncode = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 40 &&
+	timelineItemFastEncode = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 41 &&
 		reflect.TypeOf(protocol.ToolCallDetail{}).NumField() == 15 &&
 		reflect.TypeOf(protocol.TurnRepeat{}).NumField() == 2 &&
 		reflect.TypeOf(protocol.TurnRetry{}).NumField() == 4 &&
@@ -273,6 +273,10 @@ var (
 	connectedClientFastEncode    = reflect.TypeOf(protocol.ConnectedClient{}).NumField() == 14
 	usageHistoryFastEncode       = reflect.TypeOf(protocol.UsageHistory{}).NumField() == 2 && reflect.TypeOf(protocol.UsageHistoryRow{}).NumField() == 10
 	remoteDesktopInputFastDecode = reflect.TypeOf(protocol.RemoteDesktopInput{}).NumField() == 13
+	terminalInfoFastEncode       = reflect.TypeOf(protocol.TerminalInfo{}).NumField() == 16 &&
+		reflect.TypeOf(protocol.TerminalActivity{}).NumField() == 3
+	fileUpdatePayloadFastEncode = reflect.TypeOf(protocol.FileUpdatePayload{}).NumField() == 2 &&
+		reflect.TypeOf(protocol.FileVersion{}).NumField() == 9
 )
 
 func appendSessionUsageJSONFast(dst []byte, u *protocol.SessionUsage) ([]byte, bool) {
@@ -396,7 +400,7 @@ func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, 
 		len(it.Todos) > 0 ||
 		it.Stall != nil ||
 		it.Limit != nil ||
-		it.RemoteStop != nil ||
+		it.RemoteStop != nil || it.RemoteRuns != nil ||
 		len(it.PluginData) > 0 ||
 		it.Goal != nil ||
 		it.AutoReview != nil ||
@@ -1612,6 +1616,107 @@ func appendConnectedClientSplitJSON(dst []byte, cc *protocol.ConnectedClient) (o
 	}
 	dst = append(dst, '}')
 	return dst, boolOff, true
+}
+
+func appendTerminalInfoJSONFast(dst []byte, ti *protocol.TerminalInfo) ([]byte, bool) {
+	if !terminalInfoFastEncode {
+		return dst, false
+	}
+	var ok bool
+	dst = append(dst, `{"id":`...)
+	dst = appendJSONString(dst, ti.ID)
+	dst = append(dst, `,"workspaceId":`...)
+	dst = appendJSONString(dst, ti.WorkspaceID)
+	dst = append(dst, `,"title":`...)
+	dst = appendJSONString(dst, ti.Title)
+	dst = append(dst, `,"cwd":`...)
+	dst = appendJSONString(dst, ti.Cwd)
+	dst = append(dst, `,"shell":`...)
+	dst = appendJSONString(dst, ti.Shell)
+	dst = append(dst, `,"rows":`...)
+	dst = strconv.AppendInt(dst, int64(ti.Rows), 10)
+	dst = append(dst, `,"cols":`...)
+	dst = strconv.AppendInt(dst, int64(ti.Cols), 10)
+	dst = append(dst, `,"slot":`...)
+	dst = strconv.AppendUint(dst, uint64(ti.Slot), 10)
+	if ti.Active {
+		dst = append(dst, `,"active":true`...)
+	} else {
+		dst = append(dst, `,"active":false`...)
+	}
+	if ti.Busy {
+		dst = append(dst, `,"busy":true`...)
+	}
+	if ti.ExitCode != nil {
+		dst = append(dst, `,"exitCode":`...)
+		dst = strconv.AppendInt(dst, int64(*ti.ExitCode), 10)
+	}
+	dst = append(dst, `,"createdAt":`...)
+	if dst, ok = appendJSONTime(dst, ti.CreatedAt); !ok {
+		return dst, false
+	}
+	if a := ti.Activity; a != nil {
+		dst = append(dst, `,"activity":{"state":`...)
+		dst = appendJSONString(dst, a.State)
+		if a.AttentionReason != "" {
+			dst = append(dst, `,"attentionReason":`...)
+			dst = appendJSONString(dst, a.AttentionReason)
+		}
+		dst = append(dst, `,"changedAt":`...)
+		dst = strconv.AppendInt(dst, a.ChangedAt, 10)
+		dst = append(dst, '}')
+	}
+	if ti.CommandRunning {
+		dst = append(dst, `,"commandRunning":true`...)
+	}
+	if ti.ProfileID != "" {
+		dst = append(dst, `,"profileId":`...)
+		dst = appendJSONString(dst, ti.ProfileID)
+	}
+	if ti.Named {
+		dst = append(dst, `,"named":true`...)
+	}
+	return append(dst, '}'), true
+}
+
+func appendFileUpdatePayloadJSONFast(dst []byte, fu *protocol.FileUpdatePayload) ([]byte, bool) {
+	if !fileUpdatePayloadFastEncode {
+		return dst, false
+	}
+	v := &fu.Version
+	dst = append(dst, `{"subscriptionId":`...)
+	dst = appendJSONString(dst, fu.SubscriptionID)
+	dst = append(dst, `,"version":{"status":`...)
+	dst = appendJSONString(dst, v.Status)
+	dst = append(dst, `,"cwd":`...)
+	dst = appendJSONString(dst, v.Cwd)
+	dst = append(dst, `,"path":`...)
+	dst = appendJSONString(dst, v.Path)
+	if v.Size != 0 {
+		dst = append(dst, `,"size":`...)
+		dst = strconv.AppendInt(dst, v.Size, 10)
+	}
+	if v.ModifiedAt != "" {
+		dst = append(dst, `,"modifiedAt":`...)
+		dst = appendJSONString(dst, v.ModifiedAt)
+	}
+	if v.Revision != "" {
+		dst = append(dst, `,"revision":`...)
+		dst = appendJSONString(dst, v.Revision)
+	}
+	if v.Kind != "" {
+		dst = append(dst, `,"kind":`...)
+		dst = appendJSONString(dst, v.Kind)
+	}
+	if v.MimeType != "" {
+		dst = append(dst, `,"mimeType":`...)
+		dst = appendJSONString(dst, v.MimeType)
+	}
+	if v.Error != "" {
+		dst = append(dst, `,"error":`...)
+		dst = appendJSONString(dst, v.Error)
+	}
+	return append(dst, "}}"...), true
 }
 
 // --- Zero-reflection ClientHeartbeat JSON decoder ---

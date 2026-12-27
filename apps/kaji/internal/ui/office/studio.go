@@ -221,6 +221,12 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 	type assignmentDraft struct {
 		brief, criteria, check, designCheck, qualityCheck *core.Signal[string]
 		planID                                            string
+		// keptBrief and keptCriteria are what this window last read or stored of the two, which another window may have changed since.
+		keptBrief, keptCriteria string
+	}
+	// orderKey names a field of the order for k among the texts that are kept until they are sent.
+	orderKey := func(k draftKey, field string) string {
+		return fmt.Sprintf("order:%s:%s:%s:%d:%s", k.workspace, k.project, k.room, k.floor, field)
 	}
 	plans := core.NewPersisted(cx, "kaji.studio.plans."+app.ActiveHostID.Get(), []companydata.StudioPlan{}, core.PersistOptions{})
 	storePlans := func(list []companydata.StudioPlan) bool {
@@ -391,10 +397,28 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 	draft := func() *assignmentDraft {
 		key := draftKey{find(baseID.Get()).WorkspaceID, project.Get(), currentRoom().ID, floorIndex.Get()}
 		if drafts[key] == nil {
-			drafts[key] = &assignmentDraft{qualityCheck: core.NewSignal(cx, ""), designCheck: core.NewSignal(cx, ""), check: core.NewSignal(cx, ""), brief: core.NewSignal(cx, ""), criteria: core.NewSignal(cx, "")}
+			brief, criteria := app.Chat.StoredText(orderKey(key, "brief")), app.Chat.StoredText(orderKey(key, "criteria"))
+			drafts[key] = &assignmentDraft{qualityCheck: core.NewSignal(cx, ""), designCheck: core.NewSignal(cx, ""), check: core.NewSignal(cx, ""), brief: core.NewSignal(cx, brief), criteria: core.NewSignal(cx, criteria), keptBrief: brief, keptCriteria: criteria}
 		}
 		return drafts[key]
 	}
+	cx.Effect(func() {
+		// The draft on screen is one of them from here on.
+		draft()
+		for k, d := range drafts {
+			brief, criteria := d.brief.Get(), d.criteria.Get()
+			cx.Untrack(func() {
+				if brief != d.keptBrief {
+					d.keptBrief = brief
+					app.Chat.StoreText(orderKey(k, "brief"), brief)
+				}
+				if criteria != d.keptCriteria {
+					d.keptCriteria = criteria
+					app.Chat.StoreText(orderKey(k, "criteria"), criteria)
+				}
+			})
+		}
+	})
 	brief := func() string { return draft().brief.Get() }
 	criteria := func() string { return draft().criteria.Get() }
 	check := func() string { return draft().check.Get() }
