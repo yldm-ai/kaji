@@ -346,6 +346,101 @@ func TestSessionsAskForEachApp(t *testing.T) {
 	<-res
 }
 
+func TestForgetComputerAppRevokesSessionGrantCaseInsensitively(t *testing.T) {
+	screen := &twoAppScreen{fakeScreen: &fakeScreen{}, front: mailApp}
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: screen})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	cfg, err := cl.GetDaemonConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.SessionComputerUse, cfg.ComputerUseAsks = true, true
+	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	connect := func() (string, *sdkmcp.ClientSession) {
+		t.Helper()
+		ag, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, &sdkmcp.StreamableClientTransport{Endpoint: "http://" + d.Addr() + "/mcp/sessions", HTTPClient: &http.Client{Transport: asSession(ag.ID)}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.Close() })
+		return ag.ID, s
+	}
+	call := func(s *sdkmcp.ClientSession, name string, args map[string]any) chan *sdkmcp.CallToolResult {
+		out := make(chan *sdkmcp.CallToolResult, 1)
+		go func() {
+			res, err := s.CallTool(ctx, &sdkmcp.CallToolParams{Name: name, Arguments: args})
+			if err != nil {
+				t.Error(err)
+				res = &sdkmcp.CallToolResult{IsError: true}
+			}
+			out <- res
+		}()
+		return out
+	}
+	answer := func(session, app string, decision protocol.PermissionDecision) {
+		t.Helper()
+		for range 200 {
+			snap, err := cl.GetSession(ctx, session)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(snap.PendingPermissions) == 1 {
+				p := snap.PendingPermissions[0]
+				if p.App == nil || p.App.Name != app {
+					t.Fatalf("asked %+v, want %s", p, app)
+				}
+				if err := cl.ResolvePermission(ctx, protocol.PermissionResponseRequest{SessionID: session, PermissionID: p.ID, Decision: decision}); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatalf("session %s was not asked for %s", session, app)
+	}
+
+	// Session one allows Notes for this session; session two allows Notes for every session.
+	one, s1 := connect()
+	res := call(s1, "computer_click", map[string]any{"x": 10, "y": 10})
+	answer(one, "Notes", protocol.PermissionAllowOnce)
+	if r := <-res; r.IsError {
+		t.Fatalf("session one allow_once failed: %q", toolText(r))
+	}
+
+	two, s2 := connect()
+	res = call(s2, "computer_click", map[string]any{"x": 10, "y": 10})
+	answer(two, "Notes", protocol.PermissionAllowAlways)
+	if r := <-res; r.IsError {
+		t.Fatalf("session two allow_always failed: %q", toolText(r))
+	}
+
+	// Forgetting Notes with different casing must revoke session one's allow_once grant too.
+	if st, err := cl.ForgetComputerApp(ctx, "com.apple.notes"); err != nil || len(st.Apps) != 0 {
+		t.Fatalf("forget: %+v, %v", st.Apps, err)
+	}
+	res = call(s1, "computer_click", map[string]any{"x": 10, "y": 10})
+	answer(one, "Notes", protocol.PermissionDeny)
+	if r := <-res; !r.IsError {
+		t.Fatal("session one still used Notes after it was forgotten with lowercase ID")
+	}
+}
+
 // asSession sends every MCP request as that session's.
 type asSession string
 

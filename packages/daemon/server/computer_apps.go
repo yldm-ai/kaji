@@ -26,6 +26,7 @@ type computerApps struct {
 }
 
 func (c *computerApps) allowOnce(sessionID, app string) {
+	app = strings.ToLower(app)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.once == nil {
@@ -38,12 +39,14 @@ func (c *computerApps) allowOnce(sessionID, app string) {
 }
 
 func (c *computerApps) allowedOnce(sessionID, app string) bool {
+	app = strings.ToLower(app)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.once[sessionID][app]
 }
 
 func (c *computerApps) forget(app string) {
+	app = strings.ToLower(app)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, apps := range c.once {
@@ -83,7 +86,7 @@ func (c daemonComputerTools) AskForApps(ctx context.Context, a remotedesktop.Con
 }
 
 func (d *Daemon) askForComputerApp(ctx context.Context, a remotedesktop.Controller, app remotedesktop.App) error {
-	_, err, _ := d.computerApps.asking.Do(a.ID+"\x00"+app.ID(), func() (any, error) {
+	_, err, _ := d.computerApps.asking.Do(a.ID+"\x00"+strings.ToLower(app.ID()), func() (any, error) {
 		if d.computerAppAllowed(a, app) {
 			return nil, nil
 		}
