@@ -192,7 +192,7 @@ require (
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261227091132-92011e41aa5b // indirect
-	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227092957-53cea4b73095 // indirect
+	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227202344-87870b97149f // indirect
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261226231511-d73002638a6d // indirect
 	github.com/ollama/ollama v0.40.26 // indirect
 	github.com/open-dingtalk/dingtalk-stream-sdk-go v0.9.2-beta.1 // indirect
