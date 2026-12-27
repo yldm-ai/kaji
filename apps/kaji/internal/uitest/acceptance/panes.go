@@ -218,7 +218,6 @@ func AcceptPanes(t *testing.T) {
 	fixture.ShowToolPane(app, "terminal")
 	app.WaitFor("id:pane-terminal", 3*time.Second)
 	app.WaitFor("id:btn-kill-terminal", 8*time.Second)
-	app.WaitFor("id:tab-close-terminal", 3*time.Second)
 	terms := func() []protocol.TerminalInfo {
 		l, err := cl.ListTerminals(ctx, wsID)
 		if err != nil {
@@ -358,8 +357,8 @@ func AcceptPanes(t *testing.T) {
 		return err == nil && !has
 	})
 
-	// Every tool pane opened has a closable document tab.
-	for _, k := range []string{"scripts", "browser", "terminal", "editor"} {
+	// Every tool beside the conversation has a closable tab, and closing the one on screen closes the split.
+	for _, k := range []string{"browser", "editor", "scripts"} {
 		app.WaitFor("id:tab-close-"+k, 3*time.Second)
 		app.Press("id:tab-close-" + k)
 		app.WaitForGone("id:tab-close-"+k, 3*time.Second)
@@ -375,14 +374,14 @@ func AcceptPanes(t *testing.T) {
 	app.WaitForGone("id:split-pane-host", 3*time.Second)
 
 	// Explorer toggle hides and shows the right panel.
-	app.Press("id:btn-toggle-explorer")
+	app.Press("id:workbench-files")
 	app.WaitForGone("id:right-explorer", 3*time.Second)
+	app.Press("id:workbench-files")
+	app.WaitFor("id:right-explorer", 3*time.Second)
 	app.Press("id:explorer-tab-ports")
 	app.WaitFor("id:explorer-ports-panel", 3*time.Second)
-	app.Press("id:explorer-tab-ports")
-	app.WaitForGone("id:right-explorer", 3*time.Second)
 	app.Press("id:explorer-tab-files")
-	app.WaitFor("id:right-explorer", 3*time.Second)
+	app.WaitForGone("id:explorer-ports-panel", 3*time.Second)
 
 	// ---- Status bar ----
 	if _, err := cl.ArchiveWorkspace(ctx, wsID, false, true); err != nil {

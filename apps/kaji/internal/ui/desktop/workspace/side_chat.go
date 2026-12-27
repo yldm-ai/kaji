@@ -213,9 +213,11 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 							return core.Group{
 								motion.IconButton{TestID: "side-chat-attach", Icon: lucide.Paperclip, Size: 26, LabelFunc: func() string { return locales.QuestionAttach(cx) }, OnPress: func() {
 									cx.PickFiles(core.PickFilesOptions{Multiple: true, Title: locales.QuestionAttach(cx)}, func(files []core.File, err error) {
-										if err == nil {
-											attach(files)
+										if err != nil {
+											app.NotifyError(err.Error())
+											return
 										}
+										attach(files)
 									})
 								}},
 								allowChanges(cx, app, app.SideChat),

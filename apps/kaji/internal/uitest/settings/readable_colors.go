@@ -61,9 +61,9 @@ func ReadableColors(t *testing.T) {
 	for _, l := range looks {
 		t.Run(l.name, func(t *testing.T) {
 			app := start(t, l.appearance, l.variant, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop))
-			palette, dark := theme.CampusTheme(l.variant).Light, l.appearance == "dark"
+			palette, dark := theme.DesktopTheme(l.variant).Light, l.appearance == "dark"
 			if dark {
-				palette = theme.CampusTheme(l.variant).Dark
+				palette = theme.DesktopTheme(l.variant).Dark
 			}
 			count := "id:sidebar-bot-needs-you-" + bot.Handle + " >> text:1"
 			app.WaitFor(count, 10*time.Second)

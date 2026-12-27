@@ -290,6 +290,9 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 		}
 		return core.View{TestID: "remote-stop-row", Children: []core.Node{phoneNote(cx, icon, color, func() string { return workspace.RemoteStopText(cx, *s) })}}
 	}
+	if a := first.Item.ChatAnswer; a != nil {
+		return core.View{TestID: "chat-answer-row", Children: []core.Node{phoneNote(cx, workspace.ChatAnswerIcon(*a), colors.Faint, func() string { return workspace.ChatAnswerText(cx, *a) })}}
+	}
 	if h := first.Item.Handover; h != nil {
 		return core.View{TestID: "model-handover-row", Children: []core.Node{phoneNote(cx, lucide.ArrowRightLeft, colors.Waiting, func() string { return withReason(workspace.ModelHandoverText(cx, app, first.Item), h.Error) })}}
 	}
@@ -303,7 +306,7 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 	case protocol.TimelineUsageResumed:
 		return phoneNote(cx, lucide.TimerReset, colors.Faint, func() string { return locales.UsageLimitResumed(cx) })
 	case protocol.TimelineCompaction:
-		return phoneNote(cx, lucide.FoldVertical, colors.Faint, func() string {
+		return t.compaction(cx, row, func() string {
 			d := protocol.CompactionDetail{Trigger: protocol.CompactionManual}
 			if c := item().Compaction; c != nil {
 				d = *c
@@ -416,6 +419,24 @@ func (t *phoneThread) event(cx *core.Scope, row func() protocol.TimelineRow) cor
 			OnPress: func(core.PressEvent) { app.OpenEventSource(core.Untracked(cx, t.SessionID), core.Untracked(cx, row)) },
 			Style:   core.Style{MinHeight: core.Pt(phone.Target), JustifyContent: core.JustifyCenter}, StyleFunc: phone.Pressed(cx), Children: []core.Node{note}}
 	}, Else: func(*core.Scope) core.Node { return note }}
+}
+
+// compaction is the line of a compaction, which opens what the agent wrote down to go on from.
+func (t *phoneThread) compaction(cx *core.Scope, row func() protocol.TimelineRow, text func() string) core.Node {
+	app, colors := t.App, t.colors
+	kept := workspace.KeptText(cx, app, t.SessionID, row)
+	note := func() core.Node { return phoneNote(cx, lucide.FoldVertical, colors.Faint, text) }
+	return core.Show{When: kept.Has, Then: func(cx *core.Scope) core.Node {
+		return core.View{Children: []core.Node{
+			base.Button{TestID: "compaction-open", LabelFunc: text, Expanded: kept.Open, OnPress: func(core.PressEvent) { kept.Toggle() }, StyleFunc: phone.Pressed(cx),
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, MinHeight: core.Pt(phone.Target)}, Children: []core.Node{
+					core.View{Style: phone.Grow, Children: []core.Node{note()}}, theme.IconOf(kept.Chevron, 18, colors.Faint),
+				}},
+			core.Show{When: kept.Open, Then: func(cx *core.Scope) core.Node {
+				return core.View{TestID: "compaction-kept", Style: core.Style{Padding: core.Edges{Left: 27, Bottom: 8}}, Children: []core.Node{reviewui.PhoneText(cx, app, kept.Text, false, true, nil)}}
+			}},
+		}}
+	}, Else: func(*core.Scope) core.Node { return note() }}
 }
 
 // phoneNote is a line of the transcript that nobody said: what happened to the turn.

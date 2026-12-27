@@ -12,12 +12,21 @@ const consoleGlobal = "__KAJI_BROWSER_RUNTIME__"
 // ConsoleMessage is the type of the message a page sends the app when its console, its color scheme or whether text is selected in it changed: page tells one load of a page from the next, errors is how many errors it has had, dark whether it draws in the dark scheme, and selected whether text is selected. The text itself stays in the page until the user asks for it.
 const ConsoleMessage = "kaji-console"
 
-// RuntimeScript runs before each page's own scripts. It keeps the last console messages and page errors for browser_logs and the console, tells the app about new ones a few times a second at most, and while an automation command runs it answers JavaScript dialogs as Paseo's host does (alerts accepted; confirm and prompt dismissed) and records them for the command's result. Outside commands the page's dialogs behave as usual.
+// RuntimeScript runs before each page's own scripts. It keeps the last console messages and page errors for browser_logs and the console, tells the app about new ones a few times a second at most, and while an automation command runs it answers JavaScript dialogs as Paseo's host does (alerts accepted; confirm and prompt dismissed) and records them for the command's result. An answer given ahead (AnswerDialogScript) takes the place of the dismissal, for one dialog. Outside commands the page's dialogs behave as usual.
 const RuntimeScript = `(() => {
   if (window.` + consoleGlobal + `) return;
   const logs = [];
   const dialogs = [];
   let active = 0;
+  // answer is what the next confirm or prompt gets: for five minutes while a command runs, and for ten seconds after the command that followed it, because a page may ask late. The user's own clicks at any other time are asked as usual.
+  let answer = null;
+  const now = performance.now.bind(performance);
+  const take = () => {
+    if (!answer || now() > (active > 0 ? answer.at + 300000 : answer.late)) return null;
+    const a = answer;
+    answer = null;
+    return a;
+  };
   let seq = 0, errors = 0, waiting = false, selected = false;
   const page = Date.now().toString(36) + Math.random().toString(36).slice(2);
   const later = window.setTimeout.bind(window);
@@ -73,15 +82,22 @@ const RuntimeScript = `(() => {
     if (dialogs.length < 20) dialogs.push(d);
   };
   window.alert = function (message) { if (active > 0) { record('alert', message, 'accepted'); return; } return originalAlert.apply(window, arguments); };
-  window.confirm = function (message) { if (active > 0) { record('confirm', message, 'dismissed'); return false; } return originalConfirm.apply(window, arguments); };
-  window.prompt = function (message, defaultValue) { if (active > 0) { record('prompt', message, 'dismissed', defaultValue); return null; } return originalPrompt.apply(window, arguments); };
+  window.confirm = function (message) { const a = take(); if (a) { record('confirm', message, a.accept ? 'accepted' : 'dismissed'); return a.accept; } if (active > 0) { record('confirm', message, 'dismissed'); return false; } return originalConfirm.apply(window, arguments); };
+  window.prompt = function (message, defaultValue) { const a = take(); if (a) { record('prompt', message, a.accept ? 'accepted' : 'dismissed', defaultValue); return a.accept ? a.text || String(defaultValue === undefined ? '' : defaultValue) : null; } if (active > 0) { record('prompt', message, 'dismissed', defaultValue); return null; } return originalPrompt.apply(window, arguments); };
   Object.defineProperty(window, '` + consoleGlobal + `', {
     configurable: false,
     enumerable: false,
     value: {
       logs,
       begin() { active += 1; return true; },
-      end() { active = Math.max(0, active - 1); return dialogs.splice(0); }
+      end() {
+        active = Math.max(0, active - 1);
+        // The first end is that of the command that gave the answer.
+        if (answer && answer.given) answer.late = now() + 10000;
+        else if (answer) answer.given = true;
+        return dialogs.splice(0);
+      },
+      answer(accept, text) { answer = { accept, text, at: now(), late: 0, given: false }; return true; }
     }
   });
   document.addEventListener('selectionchange', () => {
@@ -105,6 +121,12 @@ const BeginCommandScript = `(() => { const rt = window.` + consoleGlobal + `; re
 
 // EndCommandScript ends the command and returns the dialogs it handled.
 const EndCommandScript = `(() => { const rt = window.` + consoleGlobal + `; return rt ? rt.end() : []; })()`
+
+// AnswerDialogScript decides how the page's next confirm or prompt is answered. It returns false in a page without the runtime.
+func AnswerDialogScript(accept bool, text string) string {
+	quoted, _ := json.Marshal(text)
+	return fmt.Sprintf(`(() => { const rt = window.%s; return rt ? rt.answer(%t, %s) : false; })()`, consoleGlobal, accept, quoted)
+}
 
 // ParseDialogs reads EndCommandScript's result.
 func ParseDialogs(resultJSON string) []protocol.BrowserDialogEvent {

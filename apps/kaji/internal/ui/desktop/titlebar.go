@@ -14,9 +14,10 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-const titleBarHeight core.Points = 48
+// TitleBarHeight is the height of Kaji Desktop's title bar. Its windows open with it, so that the system centers its own buttons on the bar's.
+const TitleBarHeight core.Points = 48
 
-func barHeight(cx *core.Scope) core.Points { return max(titleBarHeight, desktop.TitleBar(cx).Top) }
+func barHeight(cx *core.Scope) core.Points { return max(TitleBarHeight, desktop.TitleBar(cx).Top) }
 
 // Workspace actions share the native title bar. Search stays one click away on every page.
 func titleBar(cx *core.Scope, app *state.AppState) core.Node {

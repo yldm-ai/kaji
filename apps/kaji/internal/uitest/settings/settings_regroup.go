@@ -47,6 +47,7 @@ func settingItemIDs(v *nsgotest.View) []string {
 
 // SettingsRegroup: Settings groups secondary destinations and keeps common sections visible; Models & permissions holds auto review, the limits, auto-compact and metadata generation; every setting row a section shows is in state.SettingsIndex under that section; an old section id still opens its section; a setting id scrolls its row into view and highlights it for a moment; and a destination saved as Plugins lands on Settings → Plugins.
 func SettingsRegroup(t *testing.T) {
+	fixture.InStudio(t)
 	app, st := startSettingsApp(t, 1280, 820, nil)
 	app.WaitFor("id:home-surface", 5*time.Second)
 
@@ -245,6 +246,7 @@ func SettingsPhoneGroups(t *testing.T) {
 }
 
 func SettingsDisclosure(t *testing.T) {
+	fixture.InStudio(t)
 	app, st := startSettingsApp(t, 1280, 820, nil)
 	app.WaitFor("id:home-surface", 5*time.Second)
 	app.Key("mod+,")

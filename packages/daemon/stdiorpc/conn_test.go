@@ -527,3 +527,28 @@ func TestReadArenaNotificationIsolation(t *testing.T) {
 		}
 	}
 }
+
+// A peer that hangs stops reading, and a prompt with a picture is larger than the pipe to it.
+func TestCallEndsWithItsContextWhileThePeerDoesNotRead(t *testing.T) {
+	c, _ := newPair(t, Options{})
+	ctx, cancel := context.WithCancel(context.Background())
+	answered := make(chan error, 2)
+	for _, method := range []string{"session/prompt", "session/set_mode"} {
+		go func() {
+			_, err := c.Call(ctx, method, nil)
+			answered <- err
+		}()
+	}
+	time.Sleep(20 * time.Millisecond)
+	cancel()
+	for range 2 {
+		select {
+		case err := <-answered:
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("err = %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("a call goes on after its context was canceled")
+		}
+	}
+}

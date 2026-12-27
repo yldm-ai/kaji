@@ -22,10 +22,10 @@ const (
 )
 
 func searchLimit(n int) int {
-	if n <= 0 || n > searchMaxLimit {
+	if n <= 0 {
 		return searchDefaultLimit
 	}
-	return n
+	return min(n, searchMaxLimit)
 }
 
 // SearchTimeline answers a session search query (protocol.ParseSearchQuery): fields over session and workspace state narrow the sessions in memory, then the store matches text and touched files among them. req.WorkspaceID is a hard scope that query fields only narrow. A query of fields alone lists the matching sessions.
