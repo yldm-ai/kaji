@@ -3,7 +3,8 @@ import { fleetModel } from "./model.js";
 import { createCard, createOverview } from "./view.js";
 import { createScope } from "./scope.js";
 import { createTrends } from "./trends.js";
-import { el, button, icon, put, keyed, say } from "./dom.js";
+import { createAlerts } from "./alerts.js";
+import { el, button, icon, put } from "./dom.js";
 
 const down = h => h.state === "failed" || h.state === "offline";
 const running = h => !down(h) && h.metrics.some(m => m.key === "sessions" && m.value > 0);
@@ -18,44 +19,6 @@ export const sorts = {
   load: (a, b) => (b.placement?.used ?? -1) - (a.placement?.used ?? -1),
   name: (a, b) => a.name.localeCompare(b.name, document.documentElement.lang, { numeric: true }),
 };
-
-// Keep fleet-wide alerts visible when search or a host filter hides the problem.
-function createAlerts(open) {
-  const label = el("span"), count = el("b"), parts = new Map();
-  const head = el("h2", "", icon("bell").el, label, count);
-  const list = el("div", "alerts-list"), note = el("span");
-  const clear = el("div", "alerts-clear", icon("done").el, note);
-  const root = el("section", "alerts", head, list, clear);
-  function create() {
-    let current;
-    const name = el("b"), state = el("span"), reading = el("strong");
-    const item = button("incident", () => open(current), el("i"), el("span", "", name, state), reading, icon("arrow").el);
-    return {
-      el: item,
-      update(h) {
-        current = h;
-        const metric = h.metrics.find(m => m.key === h.placement?.reason);
-        item.classList.toggle("critical", down(h) || h.rollout?.state === "failed");
-        say(name, h.name);
-        say(state, h.stateLabel);
-        say(reading, metric?.text || "");
-        put(item, "title", [h.name, h.problem || h.placement?.detail || h.stateLabel].join(" · "));
-      },
-    };
-  }
-  return {
-    el: root,
-    update(items, t) {
-      say(label, t.panel.alerts);
-      say(count, String(items.length));
-      say(note, t.panel.noAlerts);
-      clear.hidden = !!items.length;
-      list.hidden = !items.length;
-      items.sort((a, b) => Number(down(b)) - Number(down(a)));
-      keyed(list, parts, items, create, (part, h) => part.update(h));
-    },
-  };
-}
 
 export function createStatus(prefs, choose) {
   let query = "", shown = [], pointerInside = false, fleet, t;
@@ -120,7 +83,7 @@ export function createStatus(prefs, choose) {
     const { hosts } = fleet;
     const previous = host;
     host = scope.update(hosts.map(h => ({ key: h.serverId, name: h.name })), t);
-    incidents.update(hosts.filter(h => h.attention), t);
+    incidents.update(fleet, t);
     const scoped = hosts.filter(h => host === null || host === h.serverId);
     const filter = host === null ? prefs.filter : "all";
     const counts = Object.fromEntries(Object.entries(filters).map(([key, match]) => [key, scoped.filter(match).length]));

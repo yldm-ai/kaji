@@ -20,6 +20,7 @@
 .readonly .ui-icon { width: 14px; }
 .ui-live { gap: 9px; color: var(--muted); font-size: 13px; }
 .ui-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 4px color-mix(in srgb,var(--green) 12%,transparent); }
+.ui-live.ui-old { color: var(--waiting); }
 .ui-old .ui-dot, [data-phase=paused] .ui-dot { background: var(--faint); box-shadow: none; }
 [data-phase=lost] .ui-dot { background: var(--failed); box-shadow: none; }
 .ui-stale :is(.dashboard, .scope, .sheet) { filter: grayscale(1); }

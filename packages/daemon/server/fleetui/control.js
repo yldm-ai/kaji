@@ -1,10 +1,39 @@
-import { controlModel, groups } from "./control-model.js";
+import { breakdown, controlModel, groups, segments, watchlist } from "./control-model.js";
 import { createSearch, createNotice, picker } from "./controls.js";
 import { el, icon, button, say, put, keyed } from "./dom.js";
 import { stored } from "./storage.js";
 import { createInspector, progressBar, hostSummary } from "./inspect.js";
 import { createScope } from "./scope.js";
 import { createOverview } from "./view.js";
+
+function createDistribution(onSelect) {
+  const title = el("span"), bar = el("div", "segments"), labels = el("div", "segment-labels");
+  const parts = segments.map(key => {
+    const part = el("i"), label = el("span"), count = el("b");
+    const pick = button("segment", () => onSelect(key), el("i"), label, count);
+    part.dataset.state = pick.dataset.state = key;
+    bar.append(part);
+    labels.append(pick);
+    return { part, label, count, pick, key };
+  });
+  const root = el("div", "distribution", el("div", "distribution-title", title, bar), labels);
+  return {
+    el: root,
+    update(rows, host, texts, active, t) {
+      const counts = breakdown(rows, host);
+      say(title, t.panel.distribution);
+      root.hidden = !Object.values(counts).some(Boolean);
+      for (const { part, label, count, pick, key } of parts) {
+        const n = counts[key];
+        part.hidden = pick.hidden = !n;
+        part.style.flexGrow = String(n);
+        say(label, texts[key]);
+        say(count, String(n));
+        put(pick, "aria-pressed", String(active === key));
+      }
+    },
+  };
+}
 
 function createRow(select) {
   let current;
@@ -16,7 +45,7 @@ function createRow(select) {
   const root = el("li", "work-row", action);
   return {
     el: root,
-    update(row, selected, pins, t) {
+    update(row, selected, pins, t, mixed) {
       current = row;
       const tone = row.old ? "old" : row.state;
       put(root, "data-tone", tone);
@@ -25,7 +54,8 @@ function createRow(select) {
       pinned.toggleAttribute("hidden", !pins.has(row.key));
       mark.show(({ failed: "failed", running: "pulse", needs_input: "chat", done: "done", archived: "ledger", closed: "done" })[tone] || "clock");
       say(title, row.title);
-      say(info, row.info);
+      const kind = row.kind === "sessions" ? t.sessions : t.work[row.kind];
+      say(info, mixed ? [kind, row.info].filter(Boolean).join(" · ") : row.info);
       say(alert, row.alert || "");
       say(state, row.label);
       progress.hidden = row.percent == null || row.finished;
@@ -38,9 +68,9 @@ function createGroup(select) {
   const rows = new Map(), list = el("ul");
   return {
     el: list,
-    update(items, selected, pins, t) {
+    update(items, selected, pins, t, mixed) {
       list.hidden = !items.length;
-      keyed(list, rows, items, () => createRow(select), (part, row) => part.update(row, selected, pins, t));
+      keyed(list, rows, items, () => createRow(select), (part, row) => part.update(row, selected, pins, t, mixed));
     },
   };
 }
@@ -62,21 +92,27 @@ export function createControl() {
   const overview = createOverview(true, shortcut), off = el("h2"), enable = el("p");
   const command = el("code", "", "kaji daemon config set control_center.enabled true");
   const notice = el("section", "unavailable", icon("panels").el, off, enable, command);
-  const tabs = ["sessions", "tasks", "ledger"].map(key => {
+  // The count on each tab should match the list that opening it reveals.
+  function filterFor(key) {
+    if (tab === key) return filter;
+    return key === "watch" || ["late", "stuck", "attention"].includes(filter) ? "all" : filter;
+  }
+  const tabs = ["sessions", "tasks", "ledger", "watch"].map(key => {
     const label = el("span"), count = el("span", "ui-count");
     const item = button("ui-chip", () => {
       if (tab !== key) {
-        tab = key;
         selected = null;
-        if (["late", "stuck", "attention"].includes(filter)) filter = "all";
+        filter = filterFor(key);
+        tab = key;
       }
       draw();
-    }, label, count);
+    }, key === "watch" && icon("pin").el, label, count);
+    if (key === "watch") item.classList.add("watch");
     return { key, label, count, item };
   });
   const search = createSearch(value => { query = value; draw(); });
-  const states = picker("filter", ["all", "attention", "needs_input", "running", "failed", "finished", "stuck", "late", "pinned"], value => {
-    if (["attention", "late", "stuck"].includes(value)) tab = value === "late" ? "tasks" : "sessions";
+  const states = picker("filter", ["all", "attention", "needs_input", ...segments, "stuck", "late", "pinned"], value => {
+    if (tab !== "watch" && ["attention", "late", "stuck"].includes(value)) tab = value === "late" ? "tasks" : "sessions";
     filter = value;
     draw();
   });
@@ -92,11 +128,19 @@ export function createControl() {
   });
   const empty = createNotice("ui-empty", () => { scope.clear(); reset(); draw(); search.focus(); });
   const list = el("section", "work-list", priority, urgent.el, others, current.el, history, empty.el);
+  const distribution = createDistribution(key => {
+    const active = tab === "sessions" && filter === key;
+    reset();
+    tab = "sessions";
+    if (!active) filter = key;
+    draw();
+  });
   const capacity = el("span"), resources = el("div", "resources");
   const hosts = el("details", "host-health", el("summary", "", icon("server").el, capacity, icon("chevron").el), resources);
+  const overviewRow = el("div", "work-summary", distribution.el, hosts);
   let hostStamp = "";
   const board = el("div", "work-board", list, inspector.dock);
-  const root = el("div", "dashboard control", notice, overview.el, hosts, toolbar, board, inspector.dialog);
+  const root = el("div", "dashboard control", notice, overview.el, overviewRow, toolbar, board, inspector.dialog);
 
   function reset() {
     selected = null;
@@ -140,22 +184,27 @@ export function createControl() {
       resources.replaceChildren(...scoped.map(h => hostSummary(h, t)));
     }
     search.update(t.find);
-    states.update(t.allStates, { ...w.states, ...p, all: t.allStates, finished: t.finished }, filter);
+    const labels = { ...w.states, ...p, all: t.allStates, finished: t.finished };
+    distribution.update(model.sessions, host, labels, tab === "sessions" ? filter : "", t);
+    states.update(t.allStates, labels, filter);
     states.el.classList.toggle("filtered", filter !== "all");
     order.update(t.sort, p, sort);
     let rows;
+    const watch = watchlist(model, pins);
     for (const { key, label, count, item } of tabs) {
       put(item, "aria-pressed", String(tab === key));
-      say(label, key === "sessions" ? t.sessions : w[key]);
-      const mode = tab !== key && ["late", "stuck", "attention"].includes(filter) ? "all" : filter;
-      const found = groups(model[key], host, query, mode, sort === "sortRecent", pins);
+      say(label, key === "sessions" ? t.sessions : key === "watch" ? p.watch : w[key]);
+      put(item, "title", label.textContent);
+      const mode = filterFor(key);
+      const found = groups(key === "watch" ? watch : model[key], host, query, mode, sort === "sortRecent", pins);
       say(count, String(found.urgent.length + found.current.length + found.past.length));
+      if (key === "watch") put(item, "aria-label", p.watch + " · " + count.textContent);
       if (tab === key) rows = found;
     }
     priority.hidden = !rows.urgent.length;
     say(priority, (tab === "tasks" ? p.overdueTasks : w.attention) + " · " + rows.urgent.length);
     others.hidden = !rows.urgent.length || !rows.current.length;
-    say(others, tab === "tasks" ? w.tasks : t.others);
+    say(others, tab === "watch" ? p.pinned : tab === "tasks" ? w.tasks : t.others);
     history.hidden = !rows.past.length;
     history.open = folds.has(tab);
     say(finished, w.older(rows.past.length));
@@ -164,16 +213,16 @@ export function createControl() {
     if (selected && row?.key !== selected && !inspector.dialog.open) inspector.dock.scrollTop = 0;
     if (selected && row?.key !== selected) inspector.dialog.close();
     selected = row?.key ?? null;
-    urgent.update(rows.urgent, selected, pins, t);
-    current.update(rows.current, selected, pins, t);
+    urgent.update(rows.urgent, selected, pins, t, tab === "watch");
+    current.update(rows.current, selected, pins, t, tab === "watch");
     past.update(rows.past, selected, pins, t);
     inspector.update(row, row ? model : { hosts: scoped }, t, pins);
     empty.el.hidden = !!(rows.urgent.length || rows.current.length || rows.past.length);
     const filtered = host !== null || query.trim() || filter !== "all";
-    empty.update(filtered ? t.noResults : { sessions: w.none, tasks: t.noTasks, ledger: t.noLedger }[tab], filtered ? t.reset : "");
+    empty.update(filtered ? t.noResults : { sessions: w.none, tasks: t.noTasks, ledger: t.noLedger, watch: p.watchEmpty }[tab], filtered ? t.reset : "");
   }
   return {
-    el: root, scope: scope.el, focusSearch: () => !inspector.dialog.open && search.focus(),
+    el: root, scope: scope.el, warn: inspector.warn, focusSearch: () => !inspector.dialog.open && search.focus(),
     dispose() {
       stored.set("sessionStorage", pinKey, "");
       inspector.dispose();
@@ -182,7 +231,7 @@ export function createControl() {
       t = texts;
       model = controlModel(data, t, document.documentElement.lang);
       notice.hidden = !data.unavailable;
-      toolbar.hidden = board.hidden = overview.el.hidden = !notice.hidden;
+      toolbar.hidden = board.hidden = overview.el.hidden = overviewRow.hidden = !notice.hidden;
       say(off, t.work.off);
       say(enable, t.work.enable);
       draw();

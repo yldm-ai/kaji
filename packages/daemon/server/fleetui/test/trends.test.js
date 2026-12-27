@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { historyOf, samplesCSV, plotSpan } from "../trends.js";
+import { historyOf, samplesCSV, plotSpan, readingAt } from "../trends.js";
 
 const end = Date.parse("2026-12-26T12:00:00Z");
 const sample = (seconds, value) => ({ at: end - seconds * 1000, value });
@@ -38,4 +38,20 @@ test("a short history fills a common axis that grows up to the selected range", 
   assert.equal(plotSpan([a], end, 5), 40000);
   assert.equal(plotSpan([a, b], end, 5), 120000);
   assert.equal(plotSpan([{ series }], end, 5), 300000);
+});
+
+test("peak time is the most recent match in the window, even for zero", () => {
+  const data = [{ ...host, metrics: [{ key: "cpu", known: true, series: [sample(10, 0), sample(0, 0)] }] }];
+  const [row] = historyOf(data, "cpu", end, 5);
+  assert.equal(row.peakAt, end);
+  assert.equal(row.peak, 0);
+  assert.equal(historyOf(data, "cpu", end + 600000, 5)[0].peakAt, null);
+});
+
+test("a locked time reads the closest sample without filling missing values", () => {
+  assert.equal(readingAt(series, end - 300000), 0);
+  assert.equal(readingAt(series, end - 13000), null);
+  assert.equal(readingAt(series, end - 120000), null);
+  assert.equal(readingAt(series, end), 18);
+  assert.equal(readingAt([], end), null);
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { controlModel, groups, lookupCommand, pullRequestURL, relatedWork } from "../control-model.js";
+import { breakdown, controlModel, groups, lookupCommand, pullRequestURL, relatedWork, watchlist } from "../control-model.js";
 import { words } from "../words.js";
 
 const online = { serverId: "a", name: "Build", online: true, placement: { load: { slots: 3, running: 1 } } };
@@ -145,4 +145,32 @@ test("an overdue task brings its session to the front on its own host", () => {
   assert.deepEqual(groups(m.sessions, null, "").urgent, [m.sessions[1]]);
   assert.equal(m.sessions[1].alert, words.en.panel.late);
   assert.equal(groups(m.tasks, null, "", "late").urgent.length, 1);
+});
+
+test("the segments count each session once and filter the matching rows", () => {
+  const m = controlModel({
+    hosts: [{ ...online, sessions: ["running", "failed", "waiting_input", "needs_input", "done", "queued"].map(state => session(state, state)) },
+      { ...offline, sessions: [session("running", "running")] }],
+    needsInput: [wait("a", "running", 500)],
+  }, words.en, "en");
+  const counts = breakdown(m.sessions, null);
+  assert.deepEqual(counts, { running: 1, waiting: 2, failed: 1, finished: 1, stale: 1, other: 1 });
+  assert.equal(breakdown(m.sessions, "b").running, 0);
+  for (const [state, n] of Object.entries(counts)) {
+    const match = groups(m.sessions, null, "", state);
+    assert.equal(match.urgent.length + match.current.length, n);
+  }
+});
+
+test("the watchlist joins the three types of work without mixing IDs or hosts", () => {
+  const m = controlModel({
+    hosts: [online, offline].map(h => ({ ...h, sessions: [session("same", "done")] })),
+    tasks: [{ serverId: "a", key: "same", state: "running" }],
+    ledger: [{ serverId: "a", id: "same", status: "archived" }],
+  }, words.en, "en");
+  const rows = [m.sessions[1], m.tasks[0], m.ledger[0]], pins = new Set(rows.map(r => r.key));
+  assert.deepEqual(watchlist(m, pins), rows);
+  assert.equal(groups(watchlist(m, pins), null, "", "all", false, pins).past.length, 0);
+  pins.delete(m.tasks[0].key);
+  assert.deepEqual(watchlist(m, pins), [m.sessions[1], m.ledger[0]]);
 });
