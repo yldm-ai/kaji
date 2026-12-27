@@ -1,6 +1,8 @@
 package shellkit
 
 import (
+	"slices"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -40,15 +42,41 @@ func tools(cx *core.Scope, app *state.AppState) [][]tool {
 	}, more, panes}
 }
 
+var hideableToolIDs = [...]string{
+	string(state.NavProjects),
+	string(state.NavStudio),
+	string(state.NavFleet),
+	string(state.NavBotHub),
+	string(state.NavAutomations),
+	state.ToolTerminalDock,
+	state.ToolFocusMode,
+	state.ToolImportSession,
+	state.ToolRemoteDesktop,
+	"pane.design",
+	"pane.diff",
+	"pane.git",
+	"pane.editor",
+	"pane.terminal",
+	"pane.browser",
+	"pane.scripts",
+	"pane.repository",
+	"pane.deploy",
+}
+
 // HiddenTools counts what this build has and the user hid (tracked).
 func HiddenTools(cx *core.Scope, app *state.AppState) int {
+	hidden := app.Shell.HiddenTools.Get()
+	if len(hidden) == 0 {
+		return 0
+	}
 	n := 0
-	for _, group := range tools(cx, app) {
-		for _, t := range group {
-			if !app.Shell.ToolShown(t.id) {
-				n++
-			}
+	for _, id := range hideableToolIDs {
+		if slices.Contains(hidden, id) {
+			n++
 		}
+	}
+	if app.Cloudflare != nil && slices.Contains(hidden, state.ToolCloudflare) {
+		n++
 	}
 	return n
 }

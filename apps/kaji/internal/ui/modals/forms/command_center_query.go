@@ -51,19 +51,18 @@ func FindFoldAnchor(lowerNeedle string) int {
 	return spaceIdx
 }
 
-// ContainsFoldASCIIAnchored reports whether strings.Contains(strings.ToLower(s), lowerNeedle) for a pre-verified ASCII lowerNeedle with precomputed anchorIdx from findFoldAnchor.
+// ContainsFoldASCIIAnchored reports whether strings.Contains(strings.ToLower(s), lowerNeedle) for a pre-verified ASCII lowerNeedle with precomputed anchorIdx from FindFoldAnchor.
 func ContainsFoldASCIIAnchored(s, lowerNeedle string, anchorIdx int) bool {
 	n := len(lowerNeedle)
 	if n == 0 {
 		return true
 	}
-	if !IsASCII(s) {
-		return strings.Contains(strings.ToLower(s), lowerNeedle)
-	}
 	if len(s) < n {
 		return false
 	}
 	if anchorIdx >= 0 {
+		// lowerNeedle[anchorIdx] is a non-letter ASCII byte; no non-ASCII rune lowercases to it,
+		// so IndexByte rejecting the anchor proves no match exists without pre-scanning s for ASCII.
 		anchor := lowerNeedle[anchorIdx]
 		tail := n - anchorIdx - 1
 		searchStart := anchorIdx
@@ -80,6 +79,9 @@ func ContainsFoldASCIIAnchored(s, lowerNeedle string, anchorIdx int) bool {
 					continue
 				}
 				b := s[start+j]
+				if b >= utf8.RuneSelf {
+					return strings.Contains(strings.ToLower(s), lowerNeedle)
+				}
 				nb := lowerNeedle[j]
 				if nb >= 'a' && nb <= 'z' {
 					if (b | 0x20) != nb {
@@ -98,22 +100,35 @@ func ContainsFoldASCIIAnchored(s, lowerNeedle string, anchorIdx int) bool {
 		}
 		return false
 	}
-	// All needle bytes are ASCII letters 'a'..'z'; for 7-bit ASCII s, (b|0x20) == nb iff b is nb or its uppercase.
+	// All needle bytes are ASCII letters 'a'..'z'. Scan s in a single pass, falling back to strings.ToLower only if a non-ASCII byte is encountered.
 	first := lowerNeedle[0]
 	limit := len(s) - n
 	for i := 0; i <= limit; i++ {
-		if (s[i] | 0x20) != first {
+		b := s[i]
+		if b >= utf8.RuneSelf {
+			return strings.Contains(strings.ToLower(s), lowerNeedle)
+		}
+		if (b | 0x20) != first {
 			continue
 		}
 		matched := true
 		for j := 1; j < n; j++ {
-			if (s[i+j] | 0x20) != lowerNeedle[j] {
+			bj := s[i+j]
+			if bj >= utf8.RuneSelf {
+				return strings.Contains(strings.ToLower(s), lowerNeedle)
+			}
+			if (bj | 0x20) != lowerNeedle[j] {
 				matched = false
 				break
 			}
 		}
 		if matched {
 			return true
+		}
+	}
+	for i := limit + 1; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return strings.Contains(strings.ToLower(s), lowerNeedle)
 		}
 	}
 	return false

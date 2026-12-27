@@ -127,7 +127,7 @@ func newControlState(cx *core.Scope, s *AppState) *ControlState {
 		return holdDeck(deck, c.held.Get())
 	}, nil)
 	c.initArchive(cx)
-	c.counts = core.NewMemoFunc(cx, c.count, nil)
+	c.counts = core.NewMemoFunc(cx, c.count, maps.Equal[map[ControlFilter]int])
 	// The filter that has nothing left to show gives way to the whole list.
 	cx.Effect(func() {
 		f := c.Filter.Get()

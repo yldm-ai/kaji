@@ -305,13 +305,7 @@ func (b *BotsState) BotHomeSession(bot protocol.Bot) *protocol.SessionSnapshot {
 	if bot.HomeSessionID == "" {
 		return nil
 	}
-	for _, ag := range b.app.Sessions.Get() {
-		if ag.ID == bot.HomeSessionID {
-			cp := ag
-			return &cp
-		}
-	}
-	return nil
+	return b.app.Session(bot.HomeSessionID)
 }
 
 // StopSession aborts a running bot home or worker session turn.
@@ -322,13 +316,15 @@ func (b *BotsState) BotWorkers(botID string) []protocol.SessionSnapshot {
 	if botID == "" {
 		return nil
 	}
+	sessions := b.app.Sessions.Get()
 	var out []protocol.SessionSnapshot
-	for _, ag := range b.app.Sessions.Get() {
+	for i := range sessions {
+		ag := &sessions[i]
 		if ag.Archived || ag.Labels == nil {
 			continue
 		}
 		if ag.Labels["kaji.bot_id"] == botID && ag.Labels["kaji.bot_role"] == "worker" {
-			out = append(out, ag)
+			out = append(out, *ag)
 		}
 	}
 	return out
