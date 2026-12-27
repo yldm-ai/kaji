@@ -21,6 +21,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd"
 	"github.com/yldm-ai/kaji/packages/daemon/service"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 type id = objc.ID
@@ -127,17 +128,12 @@ type window struct {
 	app            id
 }
 
-// kajiBundle accepts the main app and its separately installed variants, such as Kaji Studio (dev.yldm.kaji.studio.practice).
-func kajiBundle(bundle string) bool {
-	return bundle == "dev.yldm.kaji" || strings.HasPrefix(bundle, "dev.yldm.kaji.")
-}
-
 func (a *api) apps() map[int]id {
 	running := id(objc.GetClass("NSWorkspace")).Send(sel("sharedWorkspace")).Send(sel("runningApplications"))
 	owners := map[int]id{}
 	for i := 0; i < a.count(running); i++ {
 		app := a.index(running, i)
-		if kajiBundle(text(app.Send(sel("bundleIdentifier")))) {
+		if protocol.IsKajiApp(text(app.Send(sel("bundleIdentifier")))) {
 			owners[int(objc.Send[int32](app, sel("processIdentifier")))] = app
 		}
 	}

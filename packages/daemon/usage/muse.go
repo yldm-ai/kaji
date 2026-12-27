@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -860,10 +861,10 @@ func antigravityDuration(window string) int64 {
 	return 0
 }
 
-// probeAntigravity runs `agy -p /usage`. Each run refreshes the quota on Google's backend, which publishes no safe polling interval, so it only runs when the user asks for a refresh; other snapshots reuse the last reading.
+// probeAntigravity runs `agy -p /usage`. Each run refreshes the quota on Google's backend, which publishes no safe polling interval, so it runs when the user asks for a refresh, and by itself only after Antigravity was used and at most every agentEvery; other snapshots reuse the last reading.
 func (s *Service) probeAntigravity(ctx context.Context, agg localAgg, force bool) reading {
 	snap := baseSnap("antigravity", "Antigravity", agg)
-	if !force {
+	if !force && (!s.agentDue("antigravity") || !s.antigravityUsed()) {
 		if prev, ok := s.cachedSnapshot("antigravity"); ok {
 			prev.InputTokens, prev.OutputToken, prev.CostUSD, prev.Sessions = agg.inTok, agg.outTok, agg.cost, agg.sessions
 			return reading{UsageSnapshot: prev}
@@ -871,11 +872,22 @@ func (s *Service) probeAntigravity(ctx context.Context, agg localAgg, force bool
 		snap.Error = "Refresh to read Antigravity usage"
 		return snap
 	}
+	read := s.askAntigravity(ctx, snap, agg)
+	if !force && read.Status != "ok" {
+		return s.lastOf(read, agg)
+	}
+	return read
+}
+
+func (s *Service) askAntigravity(ctx context.Context, snap reading, agg localAgg) reading {
 	bin, err := exec.LookPath(s.binary("agy"))
 	if err != nil {
 		return fallbackLocal(snap, agg, protocol.UsageErrorNotInstalled, "Antigravity (agy) is not installed")
 	}
-	out, err := exec.CommandContext(ctx, bin, "-p", "/usage", "--output-format", "json").Output()
+	cmd := exec.CommandContext(ctx, bin, "-p", "/usage", "--output-format", "json")
+	cmd.Env = append(os.Environ(), "AGY_CLI_DISABLE_AUTO_UPDATE=true")
+	out, err := cmd.Output()
+	s.agentAsked("antigravity")
 	if err != nil {
 		snap.Status = "error"
 		snap.Error = "Antigravity usage command failed or timed out. Check that agy is signed in."

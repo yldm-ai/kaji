@@ -46,3 +46,16 @@ func TestExpandMcpSecrets(t *testing.T) {
 		t.Error("the stored configuration was changed")
 	}
 }
+
+func TestParseMcpServers(t *testing.T) {
+	got, ok, err := ParseMcpServers([]byte(`{"mcpServers": {"notes": {"command": "notes-mcp", "args": ["-v"]}, "docs": {"type": "streamable-http", "url": "https://example.com/mcp"}}}`))
+	want := map[string]McpServerConfig{"notes": {Type: "stdio", Command: "notes-mcp", Args: []string{"-v"}}, "docs": {Type: "http", URL: "https://example.com/mcp"}}
+	if err != nil || !ok || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, %v, %v", got, ok, err)
+	}
+	for text, form := range map[string]bool{`{"mcpServers": {"docs": {}}}`: true, `{"servers": {}}`: false, `{"mcpServ`: false, "npx docs": false} {
+		if _, ok, err := ParseMcpServers([]byte(text)); err == nil || ok != form {
+			t.Errorf("%s: ok %v, err %v", text, ok, err)
+		}
+	}
+}

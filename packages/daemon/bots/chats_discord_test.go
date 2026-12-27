@@ -25,6 +25,7 @@ const (
 
 type discordSent struct {
 	Channel   string
+	File      string `json:"-"`
 	Content   string `json:"content"`
 	Nonce     string `json:"nonce"`
 	Reference *struct {
@@ -56,7 +57,12 @@ func newFakeDiscord(t *testing.T) *fakeDiscord {
 			return
 		}
 		got := discordSent{Channel: r.PathValue("channel")}
-		_ = json.NewDecoder(r.Body).Decode(&got)
+		if r.ParseMultipartForm(1<<20) == nil {
+			_ = json.Unmarshal([]byte(r.FormValue("payload_json")), &got)
+			got.File = r.MultipartForm.File["files[0]"][0].Filename
+		} else {
+			_ = json.NewDecoder(r.Body).Decode(&got)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		if got.Reference != nil && got.Channel == f.gone {
 			w.WriteHeader(http.StatusBadRequest)
@@ -66,6 +72,7 @@ func newFakeDiscord(t *testing.T) *fakeDiscord {
 		f.sent <- got
 		fmt.Fprintf(w, `{"id":"900","channel_id":%q,"content":"","timestamp":"2026-01-01T00:00:00Z","type":0,"author":{"id":%q,"username":"helper","bot":true}}`, got.Channel, discordBot)
 	})
+	mux.HandleFunc("GET /attachments/{name}", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "content of ", r.PathValue("name")) })
 	mux.HandleFunc("POST /channels/{channel}/typing", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	f.Server = httptest.NewServer(mux)
 	t.Cleanup(func() { stop(); f.Close() })
@@ -134,6 +141,9 @@ func (f *fakeDiscord) write(from, channel, guild, text string, mentions ...strin
 		people = append(people, map[string]any{"id": id, "username": "name" + id})
 	}
 	m["mentions"] = people
+	if name, ok := strings.CutPrefix(text, "file:"); ok {
+		m["content"], m["attachments"] = "", []any{map[string]any{"id": "3", "filename": name, "size": 10, "url": f.URL + "/attachments/" + name}}
+	}
 	if guild != "" {
 		m["guild_id"] = guild
 	}

@@ -1,6 +1,7 @@
 package remotedesktop
 
 import (
+	"bytes"
 	"errors"
 	"image"
 	"strings"
@@ -17,6 +18,7 @@ type fakePhone struct {
 	w, h   int
 	gone   bool
 	inputs []protocol.RemoteDesktopInput
+	pushed []string
 	block  chan struct{}
 }
 
@@ -51,6 +53,13 @@ func (p *fakePhone) Input(in protocol.RemoteDesktopInput) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.inputs = append(p.inputs, in)
+	return nil
+}
+
+func (p *fakePhone) Press(button string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.pushed = append(p.pushed, button)
 	return nil
 }
 
@@ -174,5 +183,48 @@ func TestSessionOnDevice(t *testing.T) {
 	}
 	if _, err := s.SessionScreenshot(a, ds[0].ID); err == nil || !strings.Contains(err.Error(), "computer_displays") {
 		t.Fatalf("a phone that is gone: %v", err)
+	}
+}
+
+func TestDeviceButtonsAndPicture(t *testing.T) {
+	phone := &fakePhone{w: 400, h: 800}
+	enabled := on()
+	s := New(Options{Backend: newFake(200, 100), Devices: phone, Enabled: enabled.Load})
+	if err := s.PressDevice(protocol.FirstDeviceDisplayID, protocol.RemoteDeviceVolumeUp); err != nil || len(phone.pushed) != 1 || phone.pushed[0] != protocol.RemoteDeviceVolumeUp {
+		t.Fatalf("press: %v, the phone got %q", err, phone.pushed)
+	}
+	shot, err := s.DeviceShot(protocol.FirstDeviceDisplayID)
+	if err != nil || shot.MIMEType != "image/png" {
+		t.Fatalf("picture: %q, %v", shot.MIMEType, err)
+	}
+	if c, _, err := image.DecodeConfig(bytes.NewReader(shot.Data)); err != nil || c.Width != 400 || c.Height != 800 {
+		t.Fatalf("the picture is %dx%d, %v", c.Width, c.Height, err)
+	}
+	// The machine's own screen has neither.
+	if err := s.PressDevice(0, protocol.RemoteDeviceVolumeUp); err == nil {
+		t.Error("pressed a button of the machine")
+	}
+	if _, err := s.DeviceShot(0); err == nil {
+		t.Error("took a picture of the machine")
+	}
+	enabled.Store(false)
+	if err := s.PressDevice(protocol.FirstDeviceDisplayID, protocol.RemoteDeviceTurn); !errors.Is(err, ErrDisabled) {
+		t.Errorf("press while turned off: %v", err)
+	}
+	if _, err := s.DeviceShot(protocol.FirstDeviceDisplayID); !errors.Is(err, ErrDisabled) {
+		t.Errorf("picture while turned off: %v", err)
+	}
+	if len(phone.pushed) != 1 {
+		t.Errorf("the phone got %q", phone.pushed)
+	}
+}
+
+func TestLargeDevicePictureIsJPEG(t *testing.T) {
+	shot, err := encodeShot(image.NewRGBA(image.Rect(0, 0, 30, 20)), 10)
+	if err != nil || shot.MIMEType != "image/jpeg" {
+		t.Fatalf("%q, %v", shot.MIMEType, err)
+	}
+	if c, format, err := image.DecodeConfig(bytes.NewReader(shot.Data)); err != nil || format != "jpeg" || c.Width != 30 {
+		t.Fatalf("%s of %d, %v", format, c.Width, err)
 	}
 }

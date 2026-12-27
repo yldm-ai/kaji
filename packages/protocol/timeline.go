@@ -32,6 +32,8 @@ const (
 	TimelineRestack TimelineItemType = "restack"
 	// TimelineTurnInterrupted closes a turn that ended before it was done, without an error of its own: Interrupted says why, TurnDurationMs how long it ran, and Text the same in English.
 	TimelineTurnInterrupted TimelineItemType = "turn_interrupted"
+	// TimelineQuestion is a form of questions or a plan the session put to the user, with the answer once there is one: Asked holds both, and Text the same in English.
+	TimelineQuestion TimelineItemType = "question"
 )
 
 // Reasons of a TimelineTurnInterrupted row.
@@ -162,6 +164,8 @@ type TimelineItem struct {
 	Restack *Restack `json:"restack,omitempty"`
 	// Interrupted is the reason of a TimelineTurnInterrupted row.
 	Interrupted string `json:"interrupted,omitempty"`
+	// Asked details a TimelineQuestion row.
+	Asked *AskedQuestion `json:"asked,omitempty"`
 }
 
 // TurnDiffStat summarizes what one session turn changed in its checkout, between its start and end checkpoints.

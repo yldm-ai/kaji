@@ -234,6 +234,9 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 		if err != nil {
 			return TurnResult{}, err
 		}
+		if ans.Declined() {
+			extraNotes += "\n- Went on without an answer"
+		}
 		for k, v := range ans.Answers {
 			extraNotes += fmt.Sprintf("\n- Selected **%s**: `%s`", k, v)
 		}
@@ -391,12 +394,9 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	}
 	sink.OnUsage(usage)
 	return TurnResult{
-		Persistence: &protocol.SessionPersistenceHandle{
-			Provider:          "demo",
-			ProviderSessionID: "demo-" + req.SessionID,
-		},
-		Usage:    &usage,
-		LastText: summary,
+		Persistence: demoHandle(req),
+		Usage:       &usage,
+		LastText:    summary,
 	}, nil
 }
 
