@@ -129,7 +129,7 @@ func TestTelegramSendsFiles(t *testing.T) {
 
 	answers <- "Here: ![chart](outbox/chart.png) and [the report](<" + filepath.Join(b.Dir, "outbox", "report v2.txt") + ">). See [this](https://example.com)."
 	tg.write(7, 7, "report?")
-	if m := tg.answer(t); m["text"] != "Here:  and the report. See [this](https://example.com)." {
+	if m := tg.answer(t); !strings.Contains(m["rich_message"], `"text":["Here:  and the report. See ",`) || !strings.Contains(m["rich_message"], `"url":"https://example.com"`) {
 		t.Errorf("answer = %v", m)
 	}
 	if m := tg.answer(t); m["method"] != "sendPhoto" || m["file"] != "chart.png" || m["chat_id"] != "7" {
@@ -142,7 +142,7 @@ func TestTelegramSendsFiles(t *testing.T) {
 	// Nothing outside of the outbox goes out, nor a saved secret.
 	answers <- "[soul](outbox/../SOUL.md) [link](outbox/link.md) [keys](outbox/keys.txt) [none](outbox/none.txt)"
 	tg.write(7, 7, "all of it")
-	if m := tg.answer(t); m["text"] != "[soul](outbox/../SOUL.md) link keys none" {
+	if m := tg.answer(t); !strings.Contains(m["rich_message"], `"text":["soul (outbox/../SOUL.md) link keys none"]`) {
 		t.Errorf("answer = %v", m)
 	}
 	if m := tg.answer(t); m["method"] != "sendMessage" || m["text"] != "Could not send link.md, keys.txt, none.txt." {
