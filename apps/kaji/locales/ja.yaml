@@ -1,5 +1,3 @@
-appName:
-  message: Kaji
 NSCameraUsageDescription:
   message: パソコンに表示されたコードを読み取ってペアリングします。
 NSMicrophoneUsageDescription:
