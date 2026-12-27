@@ -64,11 +64,11 @@ func MobileComesBack(t *testing.T) {
 	again.WaitFor("id:contact-more", 3*time.Second)
 	again.Press("id:contact-more")
 	again.WaitFor("id:contact-loop", 3*time.Second)
-	again.Press("id:contact-loop")
-	again.WaitFor("id:loop-dialog", 3*time.Second)
 	if again.Exists("id:contact-move") {
 		t.Fatal("a session can be moved where there is no other computer")
 	}
+	again.Press("id:contact-loop")
+	again.WaitFor("id:loop-dialog", 3*time.Second)
 	again.Key("escape")
 	again.WaitForGone("id:loop-dialog", 3*time.Second)
 	if got := again.Find("id:session-composer-input").Text; got != "And the cookie?" {
