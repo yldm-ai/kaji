@@ -3,6 +3,7 @@
 package navigation
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -63,5 +64,7 @@ func CrossHostSearch(t *testing.T) {
 	app.WaitFor("id:chat-search-dialog", 3*time.Second)
 	app.Clear("id:chat-search-input")
 	app.Type("id:chat-search-input", "shell")
-	app.WaitFor("id:chat-search-unasked >> text:/Build Server/", 20*time.Second)
+	if v := app.WaitFor("id:chat-search-unasked", 20*time.Second); !strings.Contains(v.Text, "Build Server") {
+		t.Fatalf("the search says %q", v.Text)
+	}
 }
