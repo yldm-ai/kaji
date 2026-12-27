@@ -104,3 +104,56 @@ func TestFolderRemovalLeavesAFolderOpenedMeanwhile(t *testing.T) {
 		t.Fatalf("the folder nobody uses any more is still there: %v", err)
 	}
 }
+
+// A creation or an archive may still end while the daemon stops. Nothing would end the commands it starts then.
+func TestNoWorktreeCommandsOnceTheDaemonStops(t *testing.T) {
+	repo, marks := filepath.Join(t.TempDir(), "shop"), t.TempDir()
+	if err := os.Mkdir(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	teardown := filepath.Join(marks, "teardown")
+	if err := os.WriteFile(filepath.Join(repo, "paseo.json"), []byte(`{"worktree": {"setup": "true", "teardown": "touch '`+teardown+`'"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-b", "main"}, {"add", "-A"}, {"-c", "user.name=Test", "-c", "user.email=test@kaji.dev", "commit", "-m", "init"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %s", args, out)
+		}
+	}
+	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	created, err := d.createWorkspace(t.Context(), protocol.CreateWorkspaceRequest{Cwd: repo, CreateWorktree: true, BranchName: "feat/cart"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.runWorkspaceSetupRequest(created.Workspace.ID); err != nil {
+		t.Fatal(err)
+	}
+	d.stopWorkspaceSetup(created.Workspace.ID)
+	ws, _, err := d.store.GetWorkspace(created.Workspace.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.lifecycle.stopAll()
+	if d.startWorkspaceSetup(ws) {
+		d.stopWorkspaceSetup(ws.ID)
+		t.Error("a setup was started")
+	}
+	if _, err := d.archiveWorkspace(ws, true, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.waitWorktreeRemoval(ws.ID); err == nil {
+		t.Error("the removal does not say that it did not happen")
+	}
+	if _, err := os.Stat(teardown); err == nil {
+		t.Error("the teardown ran")
+	}
+	if !isDir(ws.Cwd) {
+		t.Error("the worktree was deleted")
+	}
+}
