@@ -162,7 +162,7 @@ func (m *Manager) HostsOnline(ids []string) {
 
 // StartElsewhere writes a subagent down before its host is asked for it, and refuses one of a session that was stopped.
 func (m *Manager) StartElsewhere(sub store.RemoteSubagent) error {
-	if m.stops.has(sub.LeadSessionID) {
+	if m.starterStopped(sub.LeadSessionID, sub.Operation) {
 		return errSenderStopped
 	}
 	m.elsewhere.mu.Lock()
@@ -179,7 +179,7 @@ func (m *Manager) StartedElsewhere(sub store.RemoteSubagent, err error) error {
 		m.elsewhere.mu.Unlock()
 		return err
 	}
-	if m.stops.has(sub.LeadSessionID) {
+	if m.starterStopped(sub.LeadSessionID, sub.Operation) {
 		m.stopElsewhere(sub, sub.LeadSessionID)
 		return cmp.Or(err, errSenderStopped)
 	}
@@ -210,11 +210,15 @@ func (m *Manager) SpeakElsewhere(ctx context.Context, leadID, ref string) (sentF
 }
 
 // SpokeElsewhere notes what a session sent to its subagent on another host.
-func (m *Manager) SpokeElsewhere(ref, text string) {
+func (m *Manager) SpokeElsewhere(leadID, ref, text string) {
+	operation := m.OperationOf(leadID)
 	m.elsewhere.mu.Lock()
 	defer m.elsewhere.mu.Unlock()
 	if sub, ok := m.elsewhere.subs[ref]; ok {
 		sub.LastPrompt, sub.EndedBefore = protocol.PreviewText(text), nil
+		if sub.LeadSessionID == leadID {
+			sub.Operation = operation
+		}
 		if rec, ok := m.recordElsewhere(sub); ok {
 			sub.EndedBefore = rec.FinishedAt
 		}

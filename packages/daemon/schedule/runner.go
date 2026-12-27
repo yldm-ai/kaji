@@ -88,7 +88,9 @@ type Runner struct {
 	// prTriggers polls the change requests of schedules with a PR trigger; nil until SetPRTriggers.
 	prTriggers PRTriggers
 	// botChat routes bot-owned schedules (sc.BotID != "") through the bot service so SOUL.md, MEMORY.md, and bot MCP tools apply.
-	botChat func(ctx context.Context, botID, prompt, source string) (string, error)
+	botChat func(ctx context.Context, botID, prompt, source, sentFor string) (string, error)
+	// chats takes the answers of schedules with DeliverTo.
+	chats atomic.Pointer[Chats]
 	// restartHold defers due runs and refuses manual ones while the daemon settles for a restart.
 	restartHold bool
 	// resumed holds the runs of the previous daemon whose session's turn goes on, until ResumeRuns waits for them.
@@ -214,10 +216,35 @@ func (r *Runner) SetNotifyAvailable(fn func(providerID, sessionID string) bool) 
 
 // SetBotChat installs the callback that dispatches bot-owned schedules (sc.BotID != "")
 // through the bot's home session so its SOUL.md, MEMORY.md, and bot MCP tools apply.
-func (r *Runner) SetBotChat(fn func(ctx context.Context, botID, prompt, source string) (string, error)) {
+func (r *Runner) SetBotChat(fn func(ctx context.Context, botID, prompt, source, sentFor string) (string, error)) {
 	r.mu.Lock()
 	r.botChat = fn
 	r.mu.Unlock()
+}
+
+// Chats are the chats that the bots may write to.
+type Chats interface {
+	// CheckChat reports whether a chat can get answers.
+	CheckChat(address string) error
+	// DeliverRun sends the answer of a finished run to a chat.
+	DeliverRun(ctx context.Context, address string, run protocol.SessionSnapshot, answer string) error
+}
+
+// SetChats connects the chats that Schedule.DeliverTo names.
+func (r *Runner) SetChats(c Chats) {
+	r.chats.Store(&c)
+}
+
+// deliver sends the answer of a finished run to the chat of its schedule, and returns why it did not arrive. The owner sees failed runs in Kaji, and a silent run writes when it has something to tell.
+func (r *Runner) deliver(sc protocol.Schedule, run protocol.ScheduleRun, session protocol.SessionSnapshot, answer string) string {
+	chats := r.chats.Load()
+	if sc.DeliverTo == "" || chats == nil || sc.Silent && !r.runNotified(run.ID) {
+		return ""
+	}
+	if err := (*chats).DeliverRun(r.ctx, sc.DeliverTo, session, answer); err != nil {
+		return err.Error()
+	}
+	return ""
 }
 
 // silentIfNotifiable clears sc.Silent for this run when its session cannot call schedule_notify, so the run neither carries the silent instruction nor suppresses its finish notification.
@@ -414,6 +441,23 @@ func (r *Runner) load(id string) (protocol.Schedule, bool, error) {
 	return r.store.GetSchedule(id)
 }
 
+// validateDelivery keeps the saved chat for an app that does not know Schedule.DeliverTo, and checks another one.
+func (r *Runner) validateDelivery(sc *protocol.Schedule, kept protocol.Schedule) error {
+	switch sc.DeliverTo = strings.TrimSpace(sc.DeliverTo); sc.DeliverTo {
+	case "", kept.DeliverTo:
+		sc.DeliverTo = kept.DeliverTo
+		return nil
+	case protocol.ScheduleDeliverNone:
+		sc.DeliverTo = ""
+		return nil
+	}
+	chats := r.chats.Load()
+	if chats == nil {
+		return errors.New("no bot is connected to a chat service")
+	}
+	return (*chats).CheckChat(sc.DeliverTo)
+}
+
 // validate normalizes user-editable fields and rejects invalid cadence, timezone, limits or targets. kept is the stored schedule, or the zero one for a new schedule: its target session and directory are not re-checked, so a schedule whose session was archived or whose directory is gone can still be paused, renamed or deleted.
 func (r *Runner) validate(sc *protocol.Schedule, kept protocol.Schedule) error {
 	sc.Prompt = strings.TrimSpace(sc.Prompt)
@@ -423,6 +467,9 @@ func (r *Runner) validate(sc *protocol.Schedule, kept protocol.Schedule) error {
 	sc.TargetSessionID = strings.TrimSpace(sc.TargetSessionID)
 	sc.Until = strings.TrimSpace(sc.Until)
 	sc.ProfileID = strings.TrimSpace(sc.ProfileID)
+	if err := r.validateDelivery(sc, kept); err != nil {
+		return err
+	}
 	if sc.Prompt == "" {
 		return errors.New("schedule prompt is required")
 	}
@@ -1092,8 +1139,14 @@ func runPrompt(sc protocol.Schedule, run protocol.ScheduleRun) string {
 	if run.Trigger != nil {
 		prompt += "\n\n" + frameTrigger(*run.Trigger, tag)
 	}
+	if sc.DeliverTo != "" {
+		prompt += deliveryInstruction
+	}
 	return withSilentInstruction(sc, prompt+untilInstruction(sc))
 }
+
+// deliveryInstruction tells a run that people outside Kaji read its answer.
+const deliveryInstruction = "\n\n---\n[Delivery]\nYour final answer is also sent to a chat outside Kaji, as plain text. Write it so that it can be read there on its own. To send a file with it, save the file in outbox/ in your working directory and put a Markdown link to outbox/ and its name into the answer."
 
 // silentRunInstruction is the per-run suffix of a silent schedule's prompt (Cindy's buildSilentRunInstruction): the session learns that a successful run stays quiet and how to ask for the user.
 const silentRunInstruction = "\n\n---\n[Silent scheduled run]\nSuccessful runs do not notify the user. Your progress and results stay visible in this chat. If this run needs the user's attention, call the Kaji `schedule_notify` tool with a short message saying what they should look at."
@@ -1225,10 +1278,17 @@ func (r *Runner) dispatch(sc protocol.Schedule, run protocol.ScheduleRun, ops Wo
 	var sessionID string
 	var err error
 	if sc.BotID != "" && botChat != nil {
-		if _, ok, lookup := r.store.GetBot(sc.BotID); lookup == nil && !ok {
+		bot, ok, lookup := r.store.GetBot(sc.BotID)
+		if lookup == nil && !ok {
 			return r.finish(sc.ID, run, protocol.ScheduleRunFailed, "", "the bot of this schedule was deleted", true)
 		}
-		sessionID, err = botChat(r.ctx, sc.BotID, runPrompt(sc, run), "schedule:"+sc.ID)
+		if run.Manual {
+			r.sessions.LiftStop(bot.HomeSessionID)
+		}
+		sessionID, err = botChat(r.ctx, sc.BotID, runPrompt(sc, run), "schedule:"+sc.ID, protocol.ScheduleRunSource(run.ID))
+		if errors.Is(err, session.ErrStopped) {
+			err = errBusy{sessionID: bot.HomeSessionID, reason: protocol.ScheduleDeferStopped}
+		}
 	} else if sc.TargetsSession() {
 		sessionID, err = r.promptTargetSession(sc, run)
 	} else {
@@ -1380,6 +1440,12 @@ func (r *Runner) promptTargetSession(sc protocol.Schedule, run protocol.Schedule
 	if reason := r.sessionBusy(snap); reason != "" {
 		return "", errBusy{sessionID: snap.ID, reason: reason}
 	}
+	if run.Manual {
+		// The user asks for it now.
+		r.sessions.LiftStop(snap.ID)
+	} else if r.sessions.Stopped(snap.ID) {
+		return "", errBusy{sessionID: snap.ID, reason: protocol.ScheduleDeferStopped}
+	}
 	labels := runLabels(sc, runID)
 	if !sc.Silent {
 		// An empty value removes a silent label an earlier round of this session may have left.
@@ -1389,7 +1455,7 @@ func (r *Runner) promptTargetSession(sc protocol.Schedule, run protocol.Schedule
 		return "", err
 	}
 	body := buildFireBody(sc, run)
-	ag, err := r.sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: snap.ID, Text: body, TurnStallMinutes: r.stallOverride()})
+	ag, err := r.sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: snap.ID, Text: body, TurnStallMinutes: r.stallOverride(), SentFor: protocol.ScheduleRunSource(runID)})
 	if err == nil {
 		if queuedID := queuedPrompt(ag, body); queuedID != "" {
 			// The session started a turn between the busy check and the send. A run never waits in a session's queue, where it would hold its slot doing nothing, so the prompt is withdrawn and the run deferred.
@@ -1440,6 +1506,7 @@ func (r *Runner) launchNewSession(sc protocol.Schedule, run *protocol.ScheduleRu
 			ProfileID:      sc.ProfileID,
 			Title:          title,
 			Labels:         runLabels(sc, run.ID),
+			StartedBy:      protocol.ScheduleRunSource(run.ID),
 		},
 		Prompt:           runPrompt(sc, *run),
 		TurnStallMinutes: r.stallOverride(),
@@ -1466,7 +1533,8 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 		t := time.AfterFunc(max(0, limit-r.now().Sub(run.StartedAt)), func() {
 			if r.ctx.Err() == nil {
 				stopped.Store(true)
-				r.sessions.StopWork(run.SessionID)
+				// What the user does in the session, or started there, goes on.
+				r.sessions.StopOperation(run.SessionID, protocol.ScheduleRunSource(run.ID))
 			}
 		})
 		defer t.Stop()
@@ -1487,6 +1555,10 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 		status, summary, errText = protocol.ScheduleRunFailed, "", runStopped
 	}
 	run.Met = status == protocol.ScheduleRunCompleted && conditionMet(sc.Until, summary)
+	if status == protocol.ScheduleRunCompleted {
+		// Before the session and its workspace are archived, because the answer may link files there.
+		run.DeliveryError = r.deliver(sc, run, waitRes.Session, summary)
+	}
 	switch {
 	case sc.Silent:
 		// A quiet round of a new-session schedule is archived with its workspace unless someone engaged with it meanwhile; an alerted or failed round stays visible whatever ArchiveOnFinish says.

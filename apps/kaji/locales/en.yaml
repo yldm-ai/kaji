@@ -4807,6 +4807,8 @@ schedulesDeferredUsageLimit:
   message: "Usage limit reached, retry {time}"
 schedulesDeferredDaemonRestart:
   message: "Daemon restarting for an update, retry {time}"
+schedulesDeferredStopped:
+  message: "Paused by the stop until you write to the session"
 scriptsHealthPending:
   message: "Starting"
 scriptsHealthHealthy:
@@ -6061,6 +6063,15 @@ loopNoAttachments:
 schedulesUntil:
   message: "Until"
   description: "Field with the condition, in the user's words, that ends a schedule or a loop."
+schedulesDeliverTo:
+  message: "Send answers to"
+  description: "Field of a schedule: the chat in Telegram, Discord or another service that gets the answer of each run."
+schedulesDeliverUnknown:
+  message: "This chat is not available"
+  description: "Choice in the field for the chat that gets the answers, when the saved chat is not among those that can be written to."
+schedulesNotDelivered:
+  message: "Not delivered: {reason}"
+  description: "Detail of a finished run whose answer did not reach the chat. {reason} is an error text."
 homeStartInPlace:
   message: "Start without a worktree"
   description: "Beside Try again when the worktree of a new task could not be made: the task then works in the folder of the project itself."

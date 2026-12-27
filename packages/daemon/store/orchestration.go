@@ -81,6 +81,8 @@ type Swarm struct {
 	// ID is the GroupID of the swarm's finish subscriptions.
 	ID              string `json:"id"`
 	CallerSessionID string `json:"callerSessionId"`
+	// Operation is what the caller worked on as it started the swarm.
+	Operation string `json:"operation,omitempty"`
 	// RepoDir is the caller's checkout, and BaseSHA, RemoteURL and Pushed the commit its workers start from.
 	RepoDir   string                 `json:"repoDir"`
 	BaseSHA   string                 `json:"baseSha,omitempty"`
@@ -122,6 +124,8 @@ type RemoteSubagent struct {
 	HostName      string `json:"hostName"`
 	SessionID     string `json:"sessionId"`
 	LeadSessionID string `json:"leadSessionId"`
+	// Operation is what the lead works on with it.
+	Operation string `json:"operation,omitempty"`
 	Title         string `json:"title,omitempty"`
 	// LastPrompt previews the last text that the lead sent it. An older host shows by it whether somebody else wrote to it since.
 	LastPrompt string    `json:"lastPrompt,omitempty"`

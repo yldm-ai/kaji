@@ -1,6 +1,9 @@
 package protocol
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // SessionMessage wraps every RPC request, RPC response, and push event inside Envelope{Type: "session"}.
 type SessionMessage struct {
@@ -295,6 +298,8 @@ type CreateSessionRequest struct {
 	Subscribe bool `json:"subscribe,omitempty"`
 	// CallerSessionID names the session creating this one; it becomes the parent and lends its workspace when none is given.
 	CallerSessionID string `json:"callerSessionId,omitempty"`
+	// Operation is the piece of work of the starting session that this session is for, when its creation took longer than this request; empty means the one that session is at now.
+	Operation string `json:"-"`
 	// NotifyOnFinish tells the caller session when the new session finishes, errors, needs permission or is closed.
 	NotifyOnFinish bool `json:"notifyOnFinish,omitempty"`
 	// TurnStallMinutes overrides the daemon's turn_stall_minutes for the turn Prompt starts; 0 disables the stall watchdog for it.
@@ -302,6 +307,21 @@ type CreateSessionRequest struct {
 	// Budget limits what the new session may spend; nil gives a session created by another session the daemon's child_session_default_budget.
 	Budget *ChildBudget `json:"budget,omitempty"`
 }
+
+const (
+	// SentForDaemon is SendSessionMessageRequest.SentFor of a message that the daemon sends by itself.
+	SentForDaemon = "daemon"
+	// StartedByUser is SessionConfig.StartedBy of a session that the user started for another one.
+	StartedByUser = "user"
+	// scheduleRunSource is what ScheduleRunSource begins with.
+	scheduleRunSource = "schedule:"
+)
+
+// ScheduleRunSource names a run of a schedule as the one who starts a session or sends a message.
+func ScheduleRunSource(runID string) string { return scheduleRunSource + runID }
+
+// IsScheduleRunSource reports whether source is a ScheduleRunSource.
+func IsScheduleRunSource(source string) bool { return strings.HasPrefix(source, scheduleRunSource) }
 
 type SendSessionMessageRequest struct {
 	SessionID       string              `json:"sessionId"`
@@ -311,7 +331,7 @@ type SendSessionMessageRequest struct {
 	Queue           bool                `json:"queue,omitempty"`
 	// SourceSessionID marks the message as sent by another session.
 	SourceSessionID string `json:"sourceSessionId,omitempty"`
-	// SentFor is the reference (SessionRef) of the session on another host that sends the message, so that it does not count as the user's.
+	// SentFor says whose message this is when it is neither the user's nor shown as one of another session: the ID of the session that started the recipient or, on another host, the reference (SessionRef) of the session that sends it, ScheduleRunSource of a run, or SentForDaemon.
 	SentFor string `json:"sentFor,omitempty"`
 	// ActiveTurnBehavior is queue, steer or interrupt; empty queues.
 	ActiveTurnBehavior string `json:"activeTurnBehavior,omitempty"`

@@ -352,7 +352,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 				return res, nil, err
 			}
 			createReq.SessionID, createReq.Config.StartedBy = "se-"+uuid.NewString()[:8], am.SelfRef(c.caller)
-			sub := s.remote.subagent(in.ServerID, createReq.SessionID, c.caller, cmp.Or(in.Title, protocol.DeriveSessionTitle(prompt)), prompt)
+			sub := s.remote.subagent(in.ServerID, createReq.SessionID, c.caller, am.OperationOf(c.caller), cmp.Or(in.Title, protocol.DeriveSessionTitle(prompt)), prompt)
 			if err := am.StartElsewhere(sub); err != nil {
 				return nil, nil, err
 			}
@@ -432,7 +432,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 			}
 			res, _, err := s.remote.forward(ctx, in.ServerID, protocol.MsgSendSessionMsgReq, protocol.SendSessionMessageRequest{SessionID: in.SessionID, Text: in.Text, SentFor: sentFor})
 			if err == nil && c.caller != "" {
-				am.SpokeElsewhere(ref, in.Text)
+				am.SpokeElsewhere(c.caller, ref, in.Text)
 			}
 			return res, nil, err
 		}
@@ -775,6 +775,8 @@ func (s *Server) placeSession(ctx context.Context, c *catalog, req protocol.Crea
 	if c.caller != "" {
 		req.Config.Labels, req.Config.StartedBy = withDispatcher(req.Config.Labels, c.caller), s.sessions.SelfRef(c.caller)
 	}
+	// Placing it can take longer than the caller works on this.
+	operation := s.sessions.OperationOf(c.caller)
 	resp, err := place(ctx, ws)
 	if err != nil {
 		return nil, nil, err
@@ -789,7 +791,7 @@ func (s *Server) placeSession(ctx context.Context, c *catalog, req protocol.Crea
 	if resp.Host != nil {
 		out["host"], out["server_id"] = resp.Host.Name, resp.Host.ServerID
 		if resp.Session != nil && c.caller != "" {
-			sub := s.remote.subagent(cmp.Or(resp.Host.ServerID, resp.Host.ID), resp.Session.ID, c.caller, resp.Session.Title, req.Prompt)
+			sub := s.remote.subagent(cmp.Or(resp.Host.ServerID, resp.Host.ID), resp.Session.ID, c.caller, operation, resp.Session.Title, req.Prompt)
 			if err := s.sessions.StartedElsewhere(sub, nil); err != nil {
 				return nil, nil, err
 			}

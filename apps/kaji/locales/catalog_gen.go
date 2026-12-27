@@ -661,6 +661,7 @@ var Parameters = map[string][]string{
 	"LoopCount":                         {"count"},
 	"LoopEnds":                          {"time_"},
 	"LoopUntil":                         {"condition"},
+	"SchedulesNotDelivered":             {"reason"},
 	"UsageDurationDaysHours":            {"days", "hours"},
 	"UsageDurationHoursMinutes":         {"hours", "minutes"},
 	"UsageDurationMinutes":              {"minutes"},
@@ -1402,6 +1403,7 @@ type Translation struct {
 	LoopCount                         func(count int) string
 	LoopEnds                          func(time_ string) string
 	LoopUntil                         func(condition string) string
+	SchedulesNotDelivered             func(reason string) string
 	UsageDurationDaysHours            func(days string, hours string) string
 	UsageDurationHoursMinutes         func(hours string, minutes string) string
 	UsageDurationMinutes              func(minutes string) string
@@ -3664,6 +3666,7 @@ const (
 	textSchedulesRunQuiet
 	textSchedulesRunAlerted
 	textSchedulesRunInterrupted
+	textSchedulesDeferredStopped
 	textScriptsHealthPending
 	textScriptsHealthHealthy
 	textScriptsHealthUnhealthy
@@ -4127,6 +4130,8 @@ const (
 	textLoopNeedsSession
 	textLoopNoAttachments
 	textSchedulesUntil
+	textSchedulesDeliverTo
+	textSchedulesDeliverUnknown
 	textHomeStartInPlace
 	textShellUndo
 	textShellAddProject
@@ -7932,6 +7937,7 @@ var keyOfText = [numTexts]string{
 	"schedulesRunQuiet",
 	"schedulesRunAlerted",
 	"schedulesRunInterrupted",
+	"schedulesDeferredStopped",
 	"scriptsHealthPending",
 	"scriptsHealthHealthy",
 	"scriptsHealthUnhealthy",
@@ -8395,6 +8401,8 @@ var keyOfText = [numTexts]string{
 	"loopNeedsSession",
 	"loopNoAttachments",
 	"schedulesUntil",
+	"schedulesDeliverTo",
+	"schedulesDeliverUnknown",
 	"homeStartInPlace",
 	"shellUndo",
 	"shellAddProject",
@@ -12198,6 +12206,7 @@ Skipped
 Quiet
 Alerted
 Interrupted
+Paused by the stop until you write to the session
 Starting
 Healthy
 Unreachable
@@ -12661,6 +12670,8 @@ The deploy is live
 Select a session to repeat a prompt in it
 /loop does not take attachments
 Until
+Send answers to
+This chat is not available
 Start without a worktree
 Undo
 Add project
@@ -16464,6 +16475,7 @@ URL
 サイレント
 通知済み
 中断
+停止により一時停止中。セッションに送信すると再開します
 起動中
 正常
 応答なし
@@ -16927,6 +16939,8 @@ Kaji が予期せず終了したため、このターンは完了していませ
 プロンプトを繰り返すセッションを選択してください
 /loop には添付ファイルを付けられません
 終了条件
+回答の送信先
+このチャットは利用できません
 ワークツリーなしで開始
 元に戻す
 プロジェクトを追加
@@ -20730,6 +20744,7 @@ Pull Request
 静默
 已提醒
 已中断
+已随停止暂停，给会话发消息后继续
 启动中
 正常
 无响应
@@ -21193,6 +21208,8 @@ token 上限
 先选择一个会话再重复提示词
 /loop 不能带附件
 结束条件
+回答发送到
+这个聊天不可用
 不用 worktree 启动
 撤销
 添加项目
@@ -23545,6 +23562,7 @@ func init() {
 		i18n.MessageSpec{Key: "loopCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "loopEnds", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "loopUntil", Params: []i18n.Param{{Name: "condition", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "schedulesNotDelivered", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "usageDurationDaysHours", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamString}, {Name: "hours", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "usageDurationHoursMinutes", Params: []i18n.Param{{Name: "hours", Kind: i18n.ParamString}, {Name: "minutes", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "usageDurationMinutes", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
@@ -25284,6 +25302,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.LoopUntil != nil {
 		s.LoopUntil = t.LoopUntil
+	}
+	if t.SchedulesNotDelivered != nil {
+		s.SchedulesNotDelivered = t.SchedulesNotDelivered
 	}
 	if t.UsageDurationDaysHours != nil {
 		s.UsageDurationDaysHours = t.UsageDurationDaysHours
@@ -58208,6 +58229,17 @@ func (msgs Messages) SchedulesDeferredDaemonRestart(time_ string) string {
 	}
 }
 
+// SchedulesDeferredStopped says "Paused by the stop until you write to the session"
+// in the language the app shows under cx.
+func SchedulesDeferredStopped(cx *core.Scope) string {
+	return textFor(cx, textSchedulesDeferredStopped)
+}
+
+// SchedulesDeferredStopped is the package's SchedulesDeferredStopped in the language of msgs.
+func (msgs Messages) SchedulesDeferredStopped() string {
+	return msgs.text(textSchedulesDeferredStopped)
+}
+
 // ScriptsHealthPending says "Starting"
 // in the language the app shows under cx.
 func ScriptsHealthPending(cx *core.Scope) string { return textFor(cx, textScriptsHealthPending) }
@@ -68908,6 +68940,73 @@ func SchedulesUntil(cx *core.Scope) string { return textFor(cx, textSchedulesUnt
 
 // SchedulesUntil is the package's SchedulesUntil in the language of msgs.
 func (msgs Messages) SchedulesUntil() string { return msgs.text(textSchedulesUntil) }
+
+// SchedulesDeliverTo says "Send answers to"
+// in the language the app shows under cx.
+//
+// Field of a schedule: the chat in Telegram, Discord or another service that gets the answer of each run.
+func SchedulesDeliverTo(cx *core.Scope) string { return textFor(cx, textSchedulesDeliverTo) }
+
+// SchedulesDeliverTo is the package's SchedulesDeliverTo in the language of msgs.
+func (msgs Messages) SchedulesDeliverTo() string { return msgs.text(textSchedulesDeliverTo) }
+
+// SchedulesDeliverUnknown says "This chat is not available"
+// in the language the app shows under cx.
+//
+// Choice in the field for the chat that gets the answers, when the saved chat is not among those that can be written to.
+func SchedulesDeliverUnknown(cx *core.Scope) string { return textFor(cx, textSchedulesDeliverUnknown) }
+
+// SchedulesDeliverUnknown is the package's SchedulesDeliverUnknown in the language of msgs.
+func (msgs Messages) SchedulesDeliverUnknown() string { return msgs.text(textSchedulesDeliverUnknown) }
+
+// SchedulesNotDelivered says "Not delivered: {reason}"
+// in the language the app shows under cx.
+//
+// Detail of a finished run whose answer did not reach the chat. {reason} is an error text.
+func SchedulesNotDelivered(cx *core.Scope, reason string) string {
+	return For(cx).SchedulesNotDelivered(reason)
+}
+
+// SchedulesNotDelivered is the package's SchedulesNotDelivered in the language of msgs.
+func (msgs Messages) SchedulesNotDelivered(reason string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesNotDelivered(reason))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "schedulesNotDelivered", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SchedulesNotDelivered; f != nil {
+					return f(reason)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "schedulesNotDelivered", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SchedulesNotDelivered; f != nil {
+					return f(reason)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Not delivered: " + msgs.arg(reason)
+		case "ja":
+			return "送信できませんでした: " + reason
+		case "zh-Hans":
+			return "没有送达：" + reason
+		}
+	}
+}
 
 // HomeStartInPlace says "Start without a worktree"
 // in the language the app shows under cx.

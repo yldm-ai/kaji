@@ -175,7 +175,7 @@ type SessionConfig struct {
 	ProfileID string `json:"profileId,omitempty"`
 	// NoRules starts the session without the user's rules, so that it judges on its own.
 	NoRules bool `json:"noRules,omitempty"`
-	// StartedBy is the reference (SessionRef) of the session that starts this one to work for it, when the request does not go to the daemon of that session or can end up on another one.
+	// StartedBy says who starts the session to work for them when that is not CreateSessionRequest.CallerSessionID: another session, by its reference (SessionRef) when the request can go to another host, ScheduleRunSource of a run, or StartedByUser.
 	StartedBy string `json:"startedBy,omitempty"`
 }
 

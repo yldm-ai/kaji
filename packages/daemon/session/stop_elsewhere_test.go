@@ -229,6 +229,80 @@ func TestNoNoticeAboutAFinishedSubagent(t *testing.T) {
 		t.Errorf("the conversation says %q", got)
 	}
 	// The ledger has not heard of what it was asked since.
-	m.SpokeElsewhere(sub.Ref(), "and the folders")
+	m.SpokeElsewhere(sub.LeadSessionID, sub.Ref(), "and the folders")
 	waitFor(t, "the notice", func() bool { return remoteStops(t, m, sub.LeadSessionID) == "waiting" })
+}
+
+// The time limit of a schedule ends what its run started, here as elsewhere, and a creation that outlasts it is stopped as well.
+func TestOneOperationIsStoppedElsewhere(t *testing.T) {
+	m, _, _, host, sub := newFarManager(t)
+	run := protocol.ScheduleRunSource("run-1")
+	ofRun, late := sub, sub
+	ofRun.SessionID, ofRun.Operation = "se-run", run
+	late.SessionID, late.Operation = "se-late", run
+	if err := errors.Join(m.StartElsewhere(ofRun), m.StartElsewhere(late)); err != nil {
+		t.Fatal(err)
+	}
+	m.StopOperation(sub.LeadSessionID, run)
+	waitFor(t, "the stop of the run's subagents", func() bool {
+		return strings.Contains(host.heard(), "se-run") && strings.Contains(host.heard(), "se-late")
+	})
+	if err := m.StartedElsewhere(late, nil); !errors.Is(err, errSenderStopped) {
+		t.Errorf("a subagent that came after the time limit: %v", err)
+	}
+	if strings.Contains(host.heard(), "se-far") || m.Stopped(sub.LeadSessionID) {
+		t.Errorf("what the user started was stopped too: %s", host.heard())
+	}
+}
+
+// What counts on the host of the subagent: who started it is on another host, and only the user there takes it over.
+func TestASubagentOfAnotherHost(t *testing.T) {
+	m, sp, _ := newOrchestrationManager(t)
+	m.SetHostID("kaji-far")
+	const lead = "kaji-here/se-lead"
+	create := func(title string) string {
+		t.Helper()
+		s, err := m.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "scripted", Title: title, StartedBy: lead}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.ID
+	}
+	sub, unused := create("Alpha"), create("Unused")
+	sp.gate(sub)
+	if _, err := m.SendFirstPrompt(protocol.SendSessionMessageRequest{SessionID: sub, Text: "count the files"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "its turn", func() bool { return len(sp.requestsFor(sub)) == 1 })
+	if left, err := m.StopStarted(sub, "kaji-here/se-other"); err != nil || !left {
+		t.Fatalf("a session that did not start it stopped it: %t, %v", left, err)
+	}
+	if left, err := m.StopStarted(sub, lead); err != nil || left {
+		t.Fatalf("StopStarted = %t, %v", left, err)
+	}
+	waitFor(t, "it to stop", stopped(m, sub))
+	sp.release(sub)
+	sp.gate(sub)
+
+	// The lead writes again once its user has.
+	if _, err := m.SendMessage(protocol.SendSessionMessageRequest{SessionID: sub, Text: "and the folders", SentFor: lead}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "its second turn", func() bool { return len(sp.requestsFor(sub)) == 2 })
+	if _, err := m.SendMessage(protocol.SendSessionMessageRequest{SessionID: sub, Text: "I go on", ActiveTurnBehavior: protocol.ActiveTurnQueue}); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := m.StopStarted(sub, lead); err != nil || !left {
+		t.Errorf("the user's session was stopped: %t, %v", left, err)
+	}
+
+	// The stop came between the creation and its first prompt.
+	m.holdStopped(unused, nil)
+	if _, err := m.SendFirstPrompt(protocol.SendSessionMessageRequest{SessionID: unused, Text: "count the files"}); !errors.Is(err, errSenderStopped) {
+		t.Errorf("the first prompt of a stopped subagent: %v", err)
+	}
+	if _, ok := m.Get(unused); ok {
+		t.Error("the empty session stays")
+	}
+	sp.release(sub)
 }

@@ -325,7 +325,7 @@ func NewRunCmd() *cobra.Command {
 				}
 				sessionID := ag.ID
 				err := cl.resend(rctx, func() (err error) {
-					ag, err = cl.SendMessage(rctx, protocol.SendSessionMessageRequest{SessionID: sessionID, Attachments: attachments, ClientMessageID: key})
+					ag, err = cl.SendMessage(rctx, protocol.SendSessionMessageRequest{SessionID: sessionID, Attachments: attachments, ClientMessageID: key, SentFor: target.callerSessionID})
 					return err
 				})
 				return ag, err

@@ -349,16 +349,13 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 
 	// Apply mode, model and thinking level through the session's own modes, models and config options.
 	if providerSessionID != "" {
-		stateMu.Lock()
-		snapshot := state
-		stateMu.Unlock()
-		for _, step := range acpSelectionCalls(&snapshot, providerSessionID, req) {
+		apply := func(step acpCall) {
 			raw, err := call(step.method, step.params)
 			if err != nil {
 				if !step.bestEffort {
 					sink.OnNotice("warning", fmt.Sprintf("%s: %s", p.spec.Label, err.Error()))
 				}
-				continue
+				return
 			}
 			if step.method == "session/set_config_option" {
 				stateMu.Lock()
@@ -366,6 +363,20 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 				stateMu.Unlock()
 			}
 		}
+		stateMu.Lock()
+		snapshot := state
+		stateMu.Unlock()
+		for _, step := range acpSelectionCalls(&snapshot, providerSessionID, req) {
+			apply(step)
+		}
+		// Each model has levels of its own and starts with one of them, so the level comes after the model.
+		stateMu.Lock()
+		step, refused := acpThinkingCall(&state, p.spec.Label, providerSessionID, req.ThinkingOption)
+		stateMu.Unlock()
+		if step != nil {
+			apply(*step)
+		}
+		tellRefusals(sink, req.Resume, result.Persistence, refused)
 	}
 
 	// 3. Send prompt turn with system prompt & attachments

@@ -550,7 +550,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		}
 	}
 	resMu.Lock()
-	tellPiRefusals(sink, req.Resume, result.Persistence, refused)
+	tellRefusals(sink, req.Resume, result.Persistence, refused)
 	resMu.Unlock()
 
 	var runErr error

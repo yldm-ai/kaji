@@ -4695,6 +4695,8 @@ schedulesDeferredUsageLimit:
   message: "已达用量上限，{time} 重试"
 schedulesDeferredDaemonRestart:
   message: "守护进程正在为更新重启，{time} 重试"
+schedulesDeferredStopped:
+  message: "已随停止暂停，给会话发消息后继续"
 scriptsHealthPending:
   message: "启动中"
 scriptsHealthHealthy:
@@ -5915,6 +5917,12 @@ loopNoAttachments:
   message: "/loop 不能带附件"
 schedulesUntil:
   message: "结束条件"
+schedulesDeliverTo:
+  message: "回答发送到"
+schedulesDeliverUnknown:
+  message: "这个聊天不可用"
+schedulesNotDelivered:
+  message: "没有送达：{reason}"
 homeStartInPlace:
   message: "不用 worktree 启动"
 usageDurationDaysHours:

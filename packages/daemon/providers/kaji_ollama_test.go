@@ -29,6 +29,7 @@ type fakeOllama struct {
 	loads                       []int
 	chats                       []map[string]any
 	openAI                      int
+	efforts                     []any
 	answer                      func(n int) []string
 }
 
@@ -85,6 +86,7 @@ func newFakeOllama(t *testing.T, own, memory, chosen int, answer func(n int) []s
 			}
 		case "/v1/chat/completions":
 			f.openAI++
+			f.efforts = append(f.efforts, req["reasoning_effort"])
 			w.Header().Set("Content-Type", "text/event-stream")
 			for _, chunk := range kajiSays("Hello from the other address.") {
 				fmt.Fprintf(w, "data: %s\n\n", chunk)
@@ -148,6 +150,44 @@ func TestKajiAgentGivesALocalModelRoom(t *testing.T) {
 	}
 }
 
+// A local model that thinks by itself stops when the session says off, whatever its name is, and whoever chose its context.
+func TestKajiAgentTurnsThinkingOff(t *testing.T) {
+	for _, chosen := range []int{0, 12000} {
+		f := newFakeOllama(t, 4096, 1<<20, chosen, func(int) []string { return ollamaSays("Hello.") })
+		p := NewKajiProvider(protocol.ProviderUserConf{Options: map[string]any{protocol.KajiAgentOptionBaseURL: f.URL + "/v1"}}, t.TempDir())
+		turn := func(level string, resume *protocol.SessionPersistenceHandle) ([]string, *protocol.SessionPersistenceHandle) {
+			sink := newRecordingSink()
+			res, err := p.RunTurn(kajiTestContext(t), TurnRequest{Cwd: t.TempDir(), Prompt: "Say hello", Model: "qwen3:8b", ThinkingOption: level, Mode: "full-access", Resume: resume, Background: noBackground{}, Options: p.conf.Options}, sink)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return sink.notices, res.Persistence
+		}
+		notices, handle := turn("off", nil)
+		again, handle := turn("off", handle)
+		louder, _ := turn("high", handle)
+		var got []any
+		if chosen == 0 {
+			for _, chat := range f.chats {
+				got = append(got, chat["think"])
+			}
+			// This one thinks all the same, which the session hears once.
+			if len(notices) != 1 || !strings.Contains(notices[0], "qwen3:8b") || len(again)+len(louder) != 0 {
+				t.Errorf("notices %q, then %q and %q", notices, again, louder)
+			}
+		} else {
+			got = f.efforts
+		}
+		want := "[false false high]"
+		if chosen > 0 {
+			want = "[none none high]"
+		}
+		if fmt.Sprint(got) != want {
+			t.Errorf("with the context %d the model was told %v, want %s", chosen, got, want)
+		}
+	}
+}
+
 func TestKajiAgentTakesTheContextThereIs(t *testing.T) {
 	hello := func(int) []string { return ollamaSays("Hello.") }
 	for _, c := range []struct {
@@ -176,9 +216,9 @@ func TestOllamaRefusalsReachTheAgent(t *testing.T) {
 	f := newFakeOllama(t, 4096, 1<<20, 0, func(n int) []string {
 		return []string{`{"message":{"role":"assistant","content":"Half"},"done":false}`, `{"error":"the runner stopped"}`}
 	})
-	turn, window, err := ollamaFor(t.Context(), kajiService{api: builtin.APIChat, baseURL: f.URL + "/v1"}, "qwen3:8b")
-	if err != nil || turn == nil || window != 32768 {
-		t.Fatalf("ollamaFor = %v, %d, %v", turn, window, err)
+	turn, window, is, err := ollamaFor(t.Context(), kajiService{api: builtin.APIChat, baseURL: f.URL + "/v1"}, "qwen3:8b")
+	if err != nil || turn == nil || window != 32768 || !is {
+		t.Fatalf("ollamaFor = %v, %d, %t, %v", turn, window, is, err)
 	}
 	ask := func() (int, string) {
 		t.Helper()

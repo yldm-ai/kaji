@@ -4695,6 +4695,8 @@ schedulesDeferredUsageLimit:
   message: "使用量の上限、{time} に再試行"
 schedulesDeferredDaemonRestart:
   message: "デーモンが更新のため再起動中、{time} に再試行"
+schedulesDeferredStopped:
+  message: "停止により一時停止中。セッションに送信すると再開します"
 scriptsHealthPending:
   message: "起動中"
 scriptsHealthHealthy:
@@ -5915,6 +5917,12 @@ loopNoAttachments:
   message: "/loop には添付ファイルを付けられません"
 schedulesUntil:
   message: "終了条件"
+schedulesDeliverTo:
+  message: "回答の送信先"
+schedulesDeliverUnknown:
+  message: "このチャットは利用できません"
+schedulesNotDelivered:
+  message: "送信できませんでした: {reason}"
 homeStartInPlace:
   message: "ワークツリーなしで開始"
 usageDurationDaysHours:

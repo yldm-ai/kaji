@@ -557,12 +557,18 @@ func (m *Manager) interruptWith(req protocol.SendSessionMessageRequest, messageI
 	if !ok {
 		return protocol.SessionSnapshot{}, fmt.Errorf("session %q not found", req.SessionID)
 	}
+	about := m.operationBehind(src)
 	la.mu.Lock()
 	cancel := la.cancelTurn
 	if cancel == nil {
 		la.mu.Unlock()
 		return m.deliverMessage(req, messageID, src)
 	}
+	if m.senderStoppedLocked(la, src, req.SentFor) {
+		la.mu.Unlock()
+		return protocol.SessionSnapshot{}, errSenderStopped
+	}
+	m.arriveLocked(la, src, req.SentFor, about)
 	msg := protocol.QueuedMessage{
 		ID:              "q-" + uuid.NewString()[:8],
 		Text:            req.Text,
@@ -1367,7 +1373,8 @@ func (m *Manager) deliverNotice(sub store.FinishSubscription, child protocol.Ses
 
 // tellCaller sends a session a notice. With wait it starts no turn: the notice stays in the queue behind the next one.
 func (m *Manager) tellCaller(callerID, text string, src *protocol.SessionMessageSource, wait bool) {
-	if !wait {
+	// Nor does one about an operation that was stopped.
+	if !wait && !m.stops.hasEnded(m.operationBehind(src)) {
 		_, _ = m.sendMessage(protocol.SendSessionMessageRequest{SessionID: callerID, Text: text}, src)
 		return
 	}

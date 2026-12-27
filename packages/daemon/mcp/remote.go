@@ -84,9 +84,9 @@ func (r *remoteHostsRef) host(ref string) (serverID, name string) {
 }
 
 // subagent is what the lead's daemon keeps of a session that the lead starts on the host ref.
-func (r *remoteHostsRef) subagent(ref, sessionID, leadID, title, prompt string) store.RemoteSubagent {
+func (r *remoteHostsRef) subagent(ref, sessionID, leadID, operation, title, prompt string) store.RemoteSubagent {
 	serverID, name := r.host(ref)
-	return store.RemoteSubagent{ServerID: serverID, HostName: name, SessionID: sessionID, LeadSessionID: leadID, Title: title, LastPrompt: protocol.PreviewText(prompt), CreatedAt: time.Now().UTC()}
+	return store.RemoteSubagent{ServerID: serverID, HostName: name, SessionID: sessionID, LeadSessionID: leadID, Operation: operation, Title: title, LastPrompt: protocol.PreviewText(prompt), CreatedAt: time.Now().UTC()}
 }
 
 // forward runs a tool on a remote host when serverID names one; ok is false when the call should run locally.
