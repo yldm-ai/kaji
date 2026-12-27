@@ -4474,6 +4474,11 @@ const (
 	textRemoteDesktopSimulators
 	textRemoteSimulatorShutDown
 	textRemoteSimulatorForeign
+	textRemoteDeviceMenu
+	textRemoteDeviceShot
+	textRemoteDeviceTurn
+	textRemoteDeviceVolumeUp
+	textRemoteDeviceVolumeDown
 	textRemoteDesktopFit
 	textRemoteDesktopKeyboard
 	textRemoteDesktopUndo
@@ -8658,6 +8663,11 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopSimulators",
 	"remoteSimulatorShutDown",
 	"remoteSimulatorForeign",
+	"remoteDeviceMenu",
+	"remoteDeviceShot",
+	"remoteDeviceTurn",
+	"remoteDeviceVolumeUp",
+	"remoteDeviceVolumeDown",
 	"remoteDesktopFit",
 	"remoteDesktopKeyboard",
 	"remoteDesktopUndo",
@@ -12840,6 +12850,11 @@ The computer's screen is visible again.
 Simulators
 Shut down
 Kaji didn't start this one, so something else may be using it.
+Device
+Save a screenshot
+Turn left
+Volume up
+Volume down
 Fit the window in front to this screen
 Keyboard
 Undo
@@ -17022,6 +17037,11 @@ URL をコピー
 シミュレータ
 終了
 Kaji が起動したものではないため、ほかで使用中かもしれません。
+デバイス
+スクリーンショットを保存
+左に回転
+音量を上げる
+音量を下げる
 手前のウインドウをこの画面に合わせる
 キーボード
 取り消す
@@ -21204,6 +21224,11 @@ Webhook 地址
 模拟器
 关机
 它不是由 Kaji 启动的，可能正被其他程序使用。
+设备
+保存截图
+向左旋转
+调高音量
+调低音量
 让最前面的窗口适应这块屏幕
 键盘
 撤销
@@ -74259,6 +74284,41 @@ func RemoteSimulatorForeign(cx *core.Scope) string { return textFor(cx, textRemo
 
 // RemoteSimulatorForeign is the package's RemoteSimulatorForeign in the language of msgs.
 func (msgs Messages) RemoteSimulatorForeign() string { return msgs.text(textRemoteSimulatorForeign) }
+
+// RemoteDeviceMenu says "Device"
+// in the language the app shows under cx.
+func RemoteDeviceMenu(cx *core.Scope) string { return textFor(cx, textRemoteDeviceMenu) }
+
+// RemoteDeviceMenu is the package's RemoteDeviceMenu in the language of msgs.
+func (msgs Messages) RemoteDeviceMenu() string { return msgs.text(textRemoteDeviceMenu) }
+
+// RemoteDeviceShot says "Save a screenshot"
+// in the language the app shows under cx.
+func RemoteDeviceShot(cx *core.Scope) string { return textFor(cx, textRemoteDeviceShot) }
+
+// RemoteDeviceShot is the package's RemoteDeviceShot in the language of msgs.
+func (msgs Messages) RemoteDeviceShot() string { return msgs.text(textRemoteDeviceShot) }
+
+// RemoteDeviceTurn says "Turn left"
+// in the language the app shows under cx.
+func RemoteDeviceTurn(cx *core.Scope) string { return textFor(cx, textRemoteDeviceTurn) }
+
+// RemoteDeviceTurn is the package's RemoteDeviceTurn in the language of msgs.
+func (msgs Messages) RemoteDeviceTurn() string { return msgs.text(textRemoteDeviceTurn) }
+
+// RemoteDeviceVolumeUp says "Volume up"
+// in the language the app shows under cx.
+func RemoteDeviceVolumeUp(cx *core.Scope) string { return textFor(cx, textRemoteDeviceVolumeUp) }
+
+// RemoteDeviceVolumeUp is the package's RemoteDeviceVolumeUp in the language of msgs.
+func (msgs Messages) RemoteDeviceVolumeUp() string { return msgs.text(textRemoteDeviceVolumeUp) }
+
+// RemoteDeviceVolumeDown says "Volume down"
+// in the language the app shows under cx.
+func RemoteDeviceVolumeDown(cx *core.Scope) string { return textFor(cx, textRemoteDeviceVolumeDown) }
+
+// RemoteDeviceVolumeDown is the package's RemoteDeviceVolumeDown in the language of msgs.
+func (msgs Messages) RemoteDeviceVolumeDown() string { return msgs.text(textRemoteDeviceVolumeDown) }
 
 // RemoteDesktopFit says "Fit the window in front to this screen"
 // in the language the app shows under cx.
