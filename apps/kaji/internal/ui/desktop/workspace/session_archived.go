@@ -44,7 +44,7 @@ func sessionArchivedCallout(cx *core.Scope, app *state.AppState) core.Node {
 				motion.Action{
 					TestID:   "session-delete",
 					TextFunc: func() string { return locales.SessionDelete(cx) },
-					Icon:     lucide.Trash2,
+					Icon:     lucide.Trash,
 					Variant:  ui.ButtonGhost,
 					Size:     ui.SizeSmall,
 					OnPress:  func() { asked.Set(core.Untracked(cx, app.SelectedSession)) },

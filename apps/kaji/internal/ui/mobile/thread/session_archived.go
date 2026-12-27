@@ -19,7 +19,7 @@ func phoneArchivedNotice(cx *core.Scope, app *state.AppState) core.Node {
 			phoneNotice{TestID: "session-archived", Icon: lucide.Archive, Tint: phone.ColorsOf(cx).Muted, Text: func() string { return locales.SessionIsArchived(cx) },
 				ActionID: "session-restore", Action: func() string { return locales.SessionRestore(cx) }, Run: func() { app.RestoreSession(app.SelectedSessionID.GetUntracked()) },
 				More: func() []phone.ActionRow {
-					return []phone.ActionRow{{TestID: "session-delete", Icon: lucide.Trash2, Danger: true, Text: func() string { return locales.SessionDelete(cx) }, OnPress: func() {
+					return []phone.ActionRow{{TestID: "session-delete", Icon: lucide.Trash, Danger: true, Text: func() string { return locales.SessionDelete(cx) }, OnPress: func() {
 						if a := core.Untracked(cx, app.SelectedSession); a != nil {
 							id, title = a.ID, a.Title
 							sure.Set(true)
