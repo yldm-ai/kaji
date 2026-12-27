@@ -27,3 +27,9 @@ age_rating:
   violence_realistic: NONE
   violence_realistic_prolonged_graphic_or_sadistic: NONE
 content_rights: DOES_NOT_USE_THIRD_PARTY_CONTENT
+# The owner's answers of 27 December 2026. Go's TLS, Noise and NaCl boxes for paired computers, and Tailscale's WireGuard are published standard algorithms beside those of iOS. France stays out here and in pricing.yaml until its encryption declaration is filed.
+encryption:
+  app_description: Kaji shows and controls coding agents that run on the user's own computer. It encrypts the connection to that computer with TLS and, after pairing, end to end with published standard algorithms.
+  contains_proprietary_cryptography: false
+  contains_third_party_cryptography: true
+  available_on_french_store: false
