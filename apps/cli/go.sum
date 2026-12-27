@@ -515,8 +515,8 @@ github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646/go.mod h1:jpp1/29i3P1S
 github.com/niemeyer/pretty v0.0.0-20200227124842-a10e7caefd8e/go.mod h1:zD1mROLANZcx1PVRCS0qkT7pwLkGfwJo4zjcN/Tysno=
 github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226172736-dc562d39eb3f h1:0+OxAC6Y6Vy2D7LZX2INrVJ+kU3T9nEZeSVt25YhkiE=
 github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226172736-dc562d39eb3f/go.mod h1:fO9Hctbnex4V7bXeKrV0r/VJHnMIovZFUjVlINpok6c=
-github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261226232138-e8e9e9708a62 h1:WHbyGOfGelIG1F7fjAjI1VCzoeNiyuJk5wtq0TqRkbU=
-github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261226232138-e8e9e9708a62/go.mod h1:IgUWxi87zi+OC8j4ReUpA/bKaET9eUV7qmdSbwrlwcw=
+github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924 h1:3xG1okppmMEwa9bis8aXF+6De6VIUZwxdO7tpzCvJqw=
+github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924/go.mod h1:EY5WvQQSubuvKayf2dCzUo38emcab79PpwJLntd5bPI=
 github.com/nsgo-dev/nsgo-deployer v0.2.0 h1:yG4rXwHcMp9b/Gjdoo4MNCF5iW2R+lXMVtxf8aK38/Y=
 github.com/nsgo-dev/nsgo-deployer v0.2.0/go.mod h1:3oWoDNyM6JLJq0pMwIyMi3MnRgUgPLVMwScmaCLYV9c=
 github.com/nsgo-dev/nsgo-media v0.2.1-0.20261224062050-c77c7bc403e0 h1:oAq36IMtJExHyvQaMHk9bd3sBuGFcyCVuvgWPABDNyk=
