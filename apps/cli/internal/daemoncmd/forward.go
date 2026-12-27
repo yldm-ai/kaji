@@ -65,7 +65,7 @@ func forwards(root *cobra.Command, args []string) bool {
 			return false
 		}
 		switch strings.TrimPrefix(c.CommandPath(), root.Name()+" ") {
-		case "daemon run", "daemon service", "rollout apply":
+		case "daemon run", "daemon rehearse", "daemon service", "rollout apply":
 			return false
 		}
 	}

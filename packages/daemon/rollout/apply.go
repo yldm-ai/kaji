@@ -8,14 +8,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
-	"github.com/yldm-ai/kaji/packages/daemon/cluster"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/selfupdate"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -66,7 +65,7 @@ type ApplyOptions struct {
 	Retry bool
 }
 
-// Apply offers a build to the load balancer of this computer, which rolls it in and goes back by itself when it does not come up or crashes. Apply then watches its health and goes back when it stops answering.
+// Apply offers a build to the daemon of this computer, which replaces itself by it and goes back when it does not come up. Apply then watches its health, and ends it when it stops answering, after which the previous build starts.
 func Apply(ctx context.Context, o ApplyOptions) Result {
 	home, err := config.ResolveHomeDir(o.Home)
 	if err != nil {
@@ -80,8 +79,6 @@ func Apply(ctx context.Context, o ApplyOptions) Result {
 		return Result{Outcome: Skipped, Detail: "no daemon is running"}
 	case inst.DesktopManaged:
 		return Result{Outcome: Skipped, Version: inst.Version, Detail: "the desktop app manages this daemon"}
-	case inst.BalancerPID == 0:
-		return Result{Outcome: Skipped, Version: inst.Version, Detail: "the daemon runs without a load balancer"}
 	case !inst.Healthy:
 		return Result{Outcome: Waiting, Version: inst.Version, Detail: "the daemon does not answer"}
 	}
@@ -92,13 +89,12 @@ func Apply(ctx context.Context, o ApplyOptions) Result {
 	if inst.BuildSHA256 == o.SHA256 {
 		return Result{Outcome: Current, Version: from}
 	}
-	balancer, err := cluster.Find(ctx, home, inst.BalancerPID)
+	st, err := versions(ctx, inst)
 	if err != nil {
 		return Result{Outcome: Waiting, Version: from, Detail: err.Error()}
 	}
-	st, err := balancer.Status(ctx)
-	if err != nil {
-		return Result{Outcome: Waiting, Version: from, Detail: err.Error()}
+	if st.Managed {
+		return Result{Outcome: Skipped, Version: from, Detail: "this daemon cannot replace itself"}
 	}
 	if why := gaveUp(st.Rollout, o.Version); why != "" && !o.Retry {
 		return Result{Outcome: Failed, Version: from, Detail: why}
@@ -114,45 +110,131 @@ func Apply(ctx context.Context, o ApplyOptions) Result {
 		return Result{Outcome: Skipped, Version: from, Detail: "the daemon is pinned to a build selected by hand (--replace-pinned replaces it)"}
 	}
 
-	err = balancer.Replace(ctx, protocol.ClusterDeploy, devrelease.DaemonTarget{Binary: o.Binary, SHA256: o.SHA256, Revision: o.Commit, Version: o.Version, Repo: repoOf(o.Version)})
-	var busy *cluster.BusyError
-	if errors.As(err, &busy) {
-		return Result{Outcome: Waiting, Version: from, Detail: err.Error()}
+	err = selfupdate.Offer(home, devrelease.DaemonTarget{Binary: o.Binary, SHA256: o.SHA256, Revision: o.Commit, Version: o.Version, Repo: repoOf(o.Version)})
+	if err == nil {
+		err = deploy(ctx, inst)
 	}
 	if err != nil {
-		return Result{Outcome: Failed, From: from, Version: runningVersion(home), Detail: err.Error()}
+		return Result{Outcome: Waiting, Version: from, Detail: err.Error()}
 	}
-	if err := soak(ctx, home, balancer, o); err != nil {
+	r, err := outcome(ctx, home, inst, st.Rollout, o)
+	switch {
+	case errors.Is(err, errEnded), errors.Is(err, errHangs):
+		return Result{Outcome: Failed, From: from, Detail: goBack(ctx, home, inst, o, err).Error(), Version: runningVersion(home)}
+	case err != nil:
+		return Result{Outcome: Waiting, From: from, Version: runningVersion(home), Detail: err.Error()}
+	case r.State == protocol.RolloutWaiting:
+		return Result{Outcome: Waiting, Version: from, Detail: r.Error}
+	case r.State == protocol.RolloutFailed:
+		return Result{Outcome: Failed, From: from, Version: runningVersion(home), Detail: r.Error}
+	}
+	if err := soak(ctx, home, inst, o); err != nil {
 		if ctx.Err() == nil {
-			err = goBack(ctx, home, balancer, o, err)
+			err = goBack(ctx, home, inst, o, err)
 		}
 		return Result{Outcome: Failed, From: from, Version: runningVersion(home), Detail: err.Error()}
 	}
 	return Result{Outcome: Rolled, From: from, Version: o.Version}
 }
 
-// errWentBack is returned by soak when the load balancer already brought the previous version back.
-var errWentBack = errors.New("the load balancer went back to the previous version")
+const (
+	// takeoverTimeout covers the rehearsal and the start with a large database.
+	takeoverTimeout = 5 * time.Minute
+	// returnTimeout covers the pause that launchd makes before it starts a service again.
+	returnTimeout = 90 * time.Second
+)
 
-// gaveUp says why version is known to fail behind this balancer, or "". A busy daemon is not a failure, although a balancer that does not know protocol.ClusterDeploy records it as one.
-func gaveUp(r *protocol.ClusterRollout, version string) string {
-	if r == nil || r.To != version || r.State != protocol.RolloutFailed || strings.HasPrefix(r.Error, "busy: ") {
+func versions(ctx context.Context, inst control.Instance) (st protocol.DaemonVersions, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cl, err := devrelease.Connect(ctx, inst)
+	if err != nil {
+		return st, err
+	}
+	defer cl.Close()
+	if !cl.ServerInfo().Features.DaemonVersion {
+		return st, fmt.Errorf("the daemon %s still runs behind a load balancer and cannot replace itself; install this build by hand once", inst.Version)
+	}
+	return cl.DaemonVersions(ctx)
+}
+
+func deploy(ctx context.Context, inst control.Instance) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cl, err := devrelease.Connect(ctx, inst)
+	if err != nil {
+		return err
+	}
+	defer cl.Close()
+	return cl.DaemonVersionAction(ctx, protocol.DaemonDeploy)
+}
+
+// errEnded means that the new daemon ended and that nothing starts one again by itself.
+var errEnded = errors.New("the new daemon crashed")
+
+// errHangs means that the new daemon runs and does not answer.
+var errHangs = errors.New("the new daemon stopped answering")
+
+// answerTimeout is how long a new daemon has, beyond the time it is watched, to say that it took over.
+const answerTimeout = 10 * time.Second
+
+// outcome waits until the replacement of the daemon inst that started after before has ended, across the change of daemons.
+func outcome(ctx context.Context, home string, inst control.Instance, before *protocol.DaemonRollout, o ApplyOptions) (protocol.DaemonRollout, error) {
+	ctx, cancel := context.WithTimeout(ctx, takeoverTimeout)
+	defer cancel()
+	var tookOver time.Time
+	for {
+		now, ok, err := control.Find(home)
+		if err == nil && !ok && !inst.ServiceManaged {
+			return protocol.DaemonRollout{}, errEnded
+		}
+		if err == nil && ok && now.Healthy {
+			if st, err := versions(ctx, now); err == nil && st.Rollout != nil && st.Rollout.To == o.Version && st.Rollout.State != protocol.RolloutRunning && (before == nil || !before.StartedAt.Equal(st.Rollout.StartedAt)) {
+				return *st.Rollout, nil
+			}
+		}
+		if err == nil && ok && now.Version == o.Version {
+			if tookOver.IsZero() {
+				tookOver = time.Now()
+			}
+			if time.Since(tookOver) > o.Soak+answerTimeout {
+				return protocol.DaemonRollout{}, errHangs
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return protocol.DaemonRollout{}, fmt.Errorf("the daemon did not say what became of %s: %w", o.Version, ctx.Err())
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
+// errWentBack is returned by soak when the previous version is already back.
+var errWentBack = errors.New("the daemon went back to the previous version")
+
+// gaveUp says why version is known to fail here, or "".
+func gaveUp(r *protocol.DaemonRollout, version string) string {
+	if r == nil || r.To != version || r.State != protocol.RolloutFailed {
 		return ""
 	}
 	return fmt.Sprintf("%s: %s", errWentBack, r.Error)
 }
 
-// soak watches the new daemon for o.Soak. A daemon that misses a check has until the end to answer again.
-func soak(ctx context.Context, home string, balancer *cluster.Client, o ApplyOptions) error {
+// soak watches the daemon that replaced before for o.Soak. A daemon that misses a check has until the end to answer again.
+func soak(ctx context.Context, home string, before control.Instance, o ApplyOptions) error {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for end := time.Now().Add(o.Soak); ; {
 		inst, ok, err := control.Find(home)
-		healthy := err == nil && ok && inst.Healthy && inst.Version == o.Version
-		if st, serr := balancer.Status(ctx); serr == nil {
-			if why := gaveUp(st.Rollout, o.Version); why != "" {
-				return fmt.Errorf("%w: %s", errWentBack, st.Rollout.Error)
+		if err == nil && !ok && !before.ServiceManaged {
+			return errEnded
+		}
+		healthy := err == nil && ok && inst.Healthy
+		if healthy && inst.Version != o.Version {
+			if why := gaveUp(selfupdate.LoadRecord(home).Rollout, o.Version); why != "" {
+				return errors.New(why)
 			}
+			healthy = false
 		}
 		if !time.Now().Before(end) {
 			if healthy {
@@ -168,27 +250,37 @@ func soak(ctx context.Context, home string, balancer *cluster.Client, o ApplyOpt
 	}
 }
 
-// goBack brings the version back that the build replaced, unless the balancer did it already, and returns cause with what came of it.
-func goBack(ctx context.Context, home string, balancer *cluster.Client, o ApplyOptions, cause error) error {
-	if errors.Is(cause, errWentBack) {
+// goBack ends a daemon that hangs, so that the next start brings the version back that it replaced (see selfupdate.Record.Crashed), and returns cause with what came of it. before is the daemon as it ran before.
+func goBack(ctx context.Context, home string, before control.Instance, o ApplyOptions, cause error) error {
+	inst, ok, err := control.Find(home)
+	if ok && err == nil && inst.Version != o.Version {
 		return cause
 	}
-	sel, err := devrelease.LoadDaemonSelection(home)
-	if err == nil && sel.Current.Binary != o.Binary {
-		err = errors.New("another build was selected meanwhile")
+	if ok && err == nil {
+		// Not a stop on request, which would count in favor of the build.
+		var p *os.Process
+		if p, err = os.FindProcess(inst.PID); err == nil {
+			err = p.Kill()
+		}
 	}
-	prev := sel.Previous
-	if err == nil {
-		prev.Binary, _, err = devrelease.VerifyDaemonTarget(home, prev)
+	if err == nil && !before.ServiceManaged {
+		_, err = control.Start(control.StartOptions{Home: home, Binary: before.Executable, Args: []string{"--listen", before.ListenAddr}, Timeout: returnTimeout})
 	}
-	if err == nil {
-		prev.ID = ""
-		err = balancer.Replace(ctx, protocol.ClusterRollBack, prev)
+	for end := time.Now().Add(returnTimeout); err == nil; {
+		if now, ok, ferr := control.Find(home); ferr == nil && ok && now.Healthy && now.Version != o.Version {
+			return fmt.Errorf("%w; went back to %s", cause, now.Version)
+		}
+		if time.Now().After(end) {
+			err = errors.New("no daemon answers")
+			break
+		}
+		select {
+		case <-ctx.Done():
+			err = ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
 	}
-	if err != nil {
-		return fmt.Errorf("%w; going back failed: %w", cause, err)
-	}
-	return fmt.Errorf("%w; went back to %s", cause, prev.Version)
+	return fmt.Errorf("%w; going back failed: %w", cause, err)
 }
 
 func runningVersion(home string) string {

@@ -43,6 +43,7 @@ type savedControlHost struct {
 	Stalled         map[string]time.Time               `json:"stalled,omitempty"`
 	UnderPressure   bool                               `json:"underPressure,omitempty"`
 	DiskLow         string                             `json:"diskLow,omitempty"`
+	Severe          bool                               `json:"severe,omitempty"`
 }
 
 func (c *controlCenter) stateFile() string {
@@ -81,7 +82,7 @@ func (c *controlCenter) loadState(now time.Time) {
 		return
 	}
 	c.local.stopped, c.local.stalled = own.Stopped, own.Stalled
-	c.local.escalated, c.local.underPressure, c.local.diskLow = own.Escalated, own.UnderPressure, own.DiskLow
+	c.local.escalated, c.local.underPressure, c.local.diskLow, c.local.severe = own.Escalated, own.UnderPressure, own.DiskLow, own.Severe
 	c.resume = own.Sessions
 }
 
@@ -94,7 +95,7 @@ func (c *controlCenter) restoreLocked(h *controlHost, serverID string) {
 	}
 	h.epoch, h.seq, h.load, h.reportedOffline = old.Epoch, old.Sequence, old.Load, old.ReportedOffline
 	h.stopped, h.stalled = old.Stopped, old.Stalled
-	h.escalated, h.underPressure, h.diskLow = old.Escalated, old.UnderPressure, old.DiskLow
+	h.escalated, h.underPressure, h.diskLow, h.severe = old.Escalated, old.UnderPressure, old.DiskLow, old.Severe
 	if old.Sessions != nil {
 		h.sessions = old.Sessions
 	}
@@ -145,7 +146,7 @@ func (c *controlCenter) saveState() {
 	for _, h := range c.hostsLocked() {
 		s := savedControlHost{
 			ServerID: h.serverID, Epoch: h.epoch, Sequence: h.seq, Sessions: h.sessions, Load: h.load,
-			ReportedOffline: h.reportedOffline, Stopped: h.stopped, Escalated: h.escalated, Stalled: h.stalled, UnderPressure: h.underPressure, DiskLow: h.diskLow,
+			ReportedOffline: h.reportedOffline, Stopped: h.stopped, Escalated: h.escalated, Stalled: h.stalled, UnderPressure: h.underPressure, DiskLow: h.diskLow, Severe: h.severe,
 		}
 		if h == c.local && c.resume != nil {
 			s.Sessions = c.resume

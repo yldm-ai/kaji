@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -24,6 +25,8 @@ import (
 const (
 	// discordLimit is the longest message Discord takes from a bot.
 	discordLimit = 2000
+	// discordFile is the largest file Discord takes where nobody pays for more.
+	discordFile  = 10 << 20
 	discordClose = 5 * time.Second
 )
 
@@ -56,6 +59,9 @@ func NewDiscord(token, server string) App {
 
 func (d *discordApp) Listen(ctx context.Context, ready func(Account), got func(Message)) error {
 	ended := make(chan error, 1)
+	// The connection must go on while a file is read.
+	take, stop := inOrder(ctx, got)
+	defer stop()
 	// The library calls the handler from one goroutine per connection, and only one connection is open.
 	var me snowflake.ID
 	g := gateway.New(d.token, func(_ gateway.Gateway, _ gateway.EventType, _ int, event gateway.EventData) {
@@ -65,7 +71,7 @@ func (d *discordApp) Listen(ctx context.Context, ready func(Account), got func(M
 			ready(Account{Name: "@" + e.User.Username, URL: discordInvite(me)})
 		case gateway.EventMessageCreate:
 			if m, ok := discordMessage(e.Message, me); ok {
-				got(m)
+				take(m)
 			}
 		}
 	}, func(_ gateway.Gateway, err error) { ended <- err },
@@ -99,7 +105,7 @@ func (d *discordApp) Listen(ctx context.Context, ready func(Account), got func(M
 
 // discordInvite is the page that adds the bot to a server, with only the permissions it needs to answer. The bot has the ID of its application.
 func discordInvite(me snowflake.ID) string {
-	allow := discord.PermissionViewChannel | discord.PermissionSendMessages | discord.PermissionSendMessagesInThreads | discord.PermissionReadMessageHistory
+	allow := discord.PermissionViewChannel | discord.PermissionSendMessages | discord.PermissionSendMessagesInThreads | discord.PermissionReadMessageHistory | discord.PermissionAttachFiles
 	return fmt.Sprintf("https://discord.com/oauth2/authorize?client_id=%s&scope=bot&permissions=%d", me, int64(allow))
 }
 
@@ -130,7 +136,34 @@ func discordMessage(m discord.Message, me snowflake.ID) (Message, bool) {
 		names = append(names, "<@"+u.ID.String()+">", name, "<@!"+u.ID.String()+">", name)
 	}
 	out.Text = strings.TrimSpace(strings.NewReplacer(names...).Replace(m.Content))
+	for _, a := range m.Attachments {
+		f := File{Name: a.Filename, Voice: m.Flags.Has(discord.MessageFlagIsVoiceMessage), open: func(ctx context.Context) (io.ReadCloser, error) {
+			if a.Size > MaxFile {
+				return nil, ErrFileSize
+			}
+			return openAddress(ctx, a.URL)
+		}}
+		if a.ContentType != nil {
+			f.MimeType = *a.ContentType
+		}
+		out.Files = append(out.Files, f)
+	}
 	return out, true
+}
+
+func (d *discordApp) SendFile(ctx context.Context, to Address, file Upload) error {
+	if len(file.Data) > discordFile {
+		return ErrFileSize
+	}
+	channel, _, err := discordAddress(to)
+	if err != nil {
+		return err
+	}
+	nonce := rand.Text()[:25]
+	return withRetry(ctx, func() error {
+		_, err := d.rest.CreateMessage(channel, discord.MessageCreate{Files: []*discord.File{discord.NewFile(file.Name, "", file.reader())}, Nonce: nonce, EnforceNonce: true}, rest.WithCtx(ctx))
+		return err
+	}, discordAgain)
 }
 
 func (d *discordApp) Send(ctx context.Context, to Address, text string) error {

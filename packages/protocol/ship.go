@@ -41,7 +41,7 @@ const (
 	ShipTestCommandField = "test_command"
 )
 
-// LabelShip marks a session whose ship prompt is queued or running; its value is the user message ID of that prompt, and the daemon removes it when the turn the prompt started ends.
+// LabelShip marks a session whose ship prompt is queued or running; its value is the user message ID of that prompt, and the daemon removes it when the turn the prompt started ends or the prompt is taken out of the queue.
 const LabelShip = "kaji.ship"
 
 // Message ID prefixes of the prompts Ship and Restack send, so their user rows can be found again.

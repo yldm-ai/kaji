@@ -26,7 +26,7 @@ func newFilterBench(t *testing.T, events string) *filterBench {
 	d, cl, got := startControlCenter(t, events)
 	c := d.control
 	c.stop()
-	h := &controlHost{id: "h", serverID: "srv-h", name: "alpha", online: true, ready: true, cli: cl, epoch: "one", sessions: map[string]protocol.ControlSession{}}
+	h := &controlHost{id: "h", serverID: "srv-h", name: "alpha", online: true, ready: true, cli: cl, epoch: "one", followedSince: time.Now(), sessions: map[string]protocol.ControlSession{}}
 	c.mu.Lock()
 	c.hosts[h.id] = h
 	c.rebuildHostServerIndexLocked()
@@ -94,8 +94,31 @@ func (b *filterBench) want(what string, want ...string) []protocol.HookEvent {
 	return evs
 }
 
+// Without pressure_after a severe shortage is sent at once, and once however often it comes and goes.
+func TestControlCenterSendsSeverePressureAtOnce(t *testing.T) {
+	b := newFilterBench(t, "[host.pressure]")
+	b.load(protocol.PressureWarning)
+	b.want("a warning")
+	b.load(protocol.PressureSevere)
+	b.want("severe", "host.pressure severe")
+	for range 5 {
+		b.load(protocol.PressureNone)
+		b.load(protocol.PressureSevere)
+	}
+	b.want("jitter")
+	b.load(protocol.PressureNone)
+	b.want("just over")
+	b.check(time.Now().Add(6 * time.Minute))
+	b.want("over for long", "host.pressure none")
+	b.disk(protocol.PressureWarning)
+	b.want("a low disk", "host.pressure warning")
+	b.load(protocol.PressureSevere)
+	b.want("a severe shortage of something else", "host.pressure severe")
+}
+
 func TestControlCenterSendsOnlySustainedPressure(t *testing.T) {
 	b := newFilterBench(t, "[host.pressure]")
+	b.set("pressure_after", "5m")
 	now := time.Now()
 	for range 20 {
 		b.load(protocol.PressureWarning)

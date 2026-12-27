@@ -14,7 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ResolveSession accepts a full ID, an ID prefix (with or without the "se-" prefix) or an exact title, like Paseo's session lookup.
+// ResolveSession accepts a full ID, an ID prefix (with or without the "se-" prefix) or an exact title, like Paseo's session lookup. What names one session by its title and another by its ID is ambiguous, since IDs are made of letters and digits that a short title can have too.
 func ResolveSession(ctx context.Context, cl *client.Client, ref string) (protocol.SessionSnapshot, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
@@ -31,32 +31,26 @@ func ResolveSession(ctx context.Context, cl *client.Client, ref string) (protoco
 }
 
 func matchSession(list []protocol.SessionSnapshot, ref string) (protocol.SessionSnapshot, error) {
-	var byPrefix, byTitle []protocol.SessionSnapshot
+	var found []protocol.SessionSnapshot
 	for _, a := range list {
 		if a.ID == ref {
 			return a, nil
 		}
-		if strings.HasPrefix(a.ID, ref) || strings.HasPrefix(a.ID, "se-"+ref) {
-			byPrefix = append(byPrefix, a)
-		}
-		if strings.EqualFold(strings.TrimSpace(a.Title), ref) {
-			byTitle = append(byTitle, a)
+		if strings.HasPrefix(a.ID, ref) || strings.HasPrefix(a.ID, "se-"+ref) || strings.EqualFold(strings.TrimSpace(a.Title), ref) {
+			found = append(found, a)
 		}
 	}
-	for _, cands := range [][]protocol.SessionSnapshot{byPrefix, byTitle} {
-		switch len(cands) {
-		case 0:
-			continue
-		case 1:
-			return cands[0], nil
-		default:
-			ids := make([]string, len(cands))
-			for i, c := range cands {
-				ids[i] = c.ID
-			}
-			sort.Strings(ids)
-			return protocol.SessionSnapshot{}, fmt.Errorf("session %q is ambiguous: %s", ref, strings.Join(ids, ", "))
+	switch len(found) {
+	case 0:
+	case 1:
+		return found[0], nil
+	default:
+		ids := make([]string, len(found))
+		for i, a := range found {
+			ids[i] = a.ID
 		}
+		sort.Strings(ids)
+		return protocol.SessionSnapshot{}, fmt.Errorf("session %q is ambiguous: %s", ref, strings.Join(ids, ", "))
 	}
 	return protocol.SessionSnapshot{}, fmt.Errorf("session not found: %s (use \"kaji ls -a%s\" to list sessions)", ref, OnArg())
 }

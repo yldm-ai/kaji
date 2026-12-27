@@ -51,6 +51,13 @@ func phoneFilesPage(cx *core.Scope, app *state.AppState) core.Node {
 		at: core.NewSignal(cx, protocol.FileEntry{}), menu: flag(false), tools: flag(false), outlined: flag(false), outline: workspace.NewDocumentOutline(cx, app)}
 	f.outline.Separate = cx.Env().Idiom() == core.IdiomPhone
 	f.follow(cx)
+	workspace.QuoteBar.Provide(cx, func(selected func() bool, quote func()) core.Node {
+		return core.Show{When: selected, Then: func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{FlexShrink: core.NoShrink, Padding: core.Symmetric(8, phone.Inset), PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}}, Children: []core.Node{
+				phone.Button{TestID: "quote-selection", Icon: lucide.TextQuote, Text: func() string { return locales.ComposerQuote(cx) }, OnPress: quote},
+			}}
+		}}
+	})
 	open := func() bool { return app.OpenFilePath.Get() != "" }
 	list := func() bool { return f.listing.Get() || !open() }
 	phone.InPage(cx, func() bool { return !list() && f.listed.Get() }, func() { f.listing.Set(true) })

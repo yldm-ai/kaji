@@ -455,6 +455,8 @@ func (c workContact) tools(cx *core.Scope) core.Node {
 				return locales.PhWorkUncommitted(cx)
 			case st.Ahead > 0:
 				return locales.PhWorkUnpushed(cx)
+			case st.Unmerged > 0:
+				return locales.PhWorkUnmerged(cx)
 			}
 			return ""
 		}),
@@ -716,6 +718,16 @@ func (c workContact) menu(cx *core.Scope) core.Node {
 					}},
 					item("export", lucide.Copy, say(locales.ChatExportMarkdown), talk(app.CopyActiveConversation)),
 					item("save", lucide.Download, say(locales.ChatSaveFile), talk(app.SaveActiveConversation)),
+					core.Show{When: app.HasLoops, Then: func(*core.Scope) core.Node {
+						return item("loop", lucide.Repeat, say(locales.LoopTitle), talk(func() { app.AskLoop(core.Untracked(cx, c.own).ID) }))
+					}},
+					core.Show{When: func() bool {
+						_, _, _, moved := protocol.SessionMovedTo(c.own())
+						return !moved && len(app.SessionMove.Hosts()) > 0
+					}, Then: func(*core.Scope) core.Node {
+						return item("move", lucide.ArrowRightLeft, say(locales.SessionMoveAction), talk(func() { app.SessionMove.Open(core.Untracked(cx, c.own).ID, "", "") }))
+					}},
+					item("side-chat", lucide.MessageSquarePlus, say(locales.SideChatAsk), talk(app.AskInSideChat)),
 					item("copy-link", lucide.Link, say(locales.ComposerCopySessionLink), func(protocol.Workspace) { app.CopySessionLink(core.Untracked(cx, c.own).ID) }),
 				}
 			}},

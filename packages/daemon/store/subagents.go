@@ -57,7 +57,7 @@ func (s *Store) UpsertProviderSubagentRow(parentSessionID, subagentID string, it
 	}
 	var maxSeq int64
 	if s.cache != nil {
-		if cached, ok := s.cache.getSubagentMaxSeq(parentSessionID, subagentID); ok {
+		if cached, ok, _ := s.cache.getSubagentMaxSeq(parentSessionID, subagentID); ok {
 			maxSeq = cached
 		} else if err := s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM provider_subagent_rows WHERE parent_session_id = ? AND subagent_id = ?`, parentSessionID, subagentID).Scan(&maxSeq); err != nil {
 			return protocol.TimelineRow{}, err
@@ -108,16 +108,19 @@ func (s *Store) FetchProviderSubagentTimeline(parentSessionID, subagentID string
 		out = out[:limit]
 	}
 	var lastSeq int64
+	var gen uint64
 	if s.cache != nil {
-		if cached, ok := s.cache.getSubagentMaxSeq(parentSessionID, subagentID); ok {
+		cached, ok, g := s.cache.getSubagentMaxSeq(parentSessionID, subagentID)
+		if ok {
 			return out, hasMore, cached, nil
 		}
+		gen = g
 	}
 	if err := s.roDB().QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM provider_subagent_rows WHERE parent_session_id = ? AND subagent_id = ?`, parentSessionID, subagentID).Scan(&lastSeq); err != nil {
 		return nil, false, 0, err
 	}
 	if s.cache != nil {
-		s.cache.setSubagentMaxSeq(parentSessionID, subagentID, lastSeq)
+		s.cache.cacheSubagentMaxSeqRead(gen, parentSessionID, subagentID, lastSeq)
 	}
 	return out, hasMore, lastSeq, nil
 }

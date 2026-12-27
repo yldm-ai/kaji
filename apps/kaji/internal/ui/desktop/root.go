@@ -67,8 +67,13 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			}
 		})
 	}
-	approot.FollowPreferences(cx, app, theme.CampusTheme)
-	motion.Flat.Provide(cx, func() bool { return false })
+	look := theme.CampusTheme
+	if r.Studio == nil {
+		app.UseWorkbench()
+		look = theme.DesktopTheme
+	}
+	approot.FollowPreferences(cx, app, look)
+	motion.Flat.Provide(cx, app.Workbench)
 
 	// Update desktop window title to reflect active workspace.
 	cx.Effect(func() {
@@ -167,7 +172,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		screens.QuickTask(cx, app)
 		screens.WindowPicture(cx, app)
 		tray := desktop.NewTray(cx, desktop.TrayOptions{
-			Tooltip: locales.AppName(cx),
+			Tooltip: core.App().Name,
 			Width:   28,
 			View: func(tcx *core.Scope) core.Node {
 				return core.View{
@@ -228,7 +233,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			}
 			desktop.SetApplicationMenu(cx, []desktop.MenuItem{
 				{
-					Label: locales.AppName(cx),
+					Label: core.App().Name,
 					Items: []desktop.MenuItem{
 						{Label: locales.SettingsCheckUpdates(cx), OnSelect: func() { updater.Check(cx) }},
 						{Label: locales.ShellWhatsNew(cx), OnSelect: func() {
@@ -345,15 +350,21 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				Style:  core.Style{Animated: destinationMotion, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
 				StyleFunc: func() core.Style {
 					if top := desktop.TitleBar(cx).Top; top > 0 && len(app.RemoteDesktop.ControlledBy()) > 0 {
-						return core.Style{Padding: core.Edges{Top: top}, Background: core.RGB(0x102039)}
+						bar := core.RGB(0x102039)
+						if app.Workbench() {
+							bar = colors.Inset()
+						}
+						return core.Style{Padding: core.Edges{Top: top}, Background: bar}
 					}
 					return core.Style{}
 				},
 				Children: []core.Node{
 					screens.RemoteControlNotice(cx, app), surface.Content,
-					// Keep the scene under the native controls and reserve just their height for dragging.
-					core.View{TestID: "window-drag", Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn}, StyleFunc: func() core.Style {
-						return core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(0), Height: core.Pt(desktop.TitleBar(cx).Top)}
+					// Keep the scene under the native controls and reserve just their height for dragging. Kaji Desktop drags by its title bar, whose buttons this would cover.
+					core.Show{When: func() bool { return !app.Workbench() }, Then: func(cx *core.Scope) core.Node {
+						return core.View{TestID: "window-drag", Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn}, StyleFunc: func() core.Style {
+							return core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(0), Height: core.Pt(desktop.TitleBar(cx).Top)}
+						}}
 					}},
 				},
 			},

@@ -52,6 +52,20 @@ func Loops(t *testing.T) {
 		app.Key("enter")
 	}
 
+	// From the session's menu it opens with nothing written, and leaves nothing.
+	app.Press("id:chat-more")
+	app.WaitFor("id:chat-more-loop", 3*time.Second)
+	app.Press("id:chat-more-loop")
+	app.WaitFor("id:loop-dialog", 3*time.Second)
+	if got := app.Find("id:loop-prompt").Text; got != "" {
+		t.Fatalf("the dialog of the menu opens with %q", got)
+	}
+	app.Key("escape")
+	app.WaitForGone("id:loop-dialog", 3*time.Second)
+	if got := app.Find("id:session-composer-input").Text; got != "" {
+		t.Fatalf("the message is %q after the dialog was left", got)
+	}
+
 	// Leaving the dialog puts the command back.
 	command("/loop 5m Check the build")
 	app.WaitFor("id:loop-dialog", 3*time.Second)

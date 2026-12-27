@@ -1,0 +1,47 @@
+//go:build !js
+
+package thread
+
+import (
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// TestPhoneBranchNameOutlivesARefusal has the host refuse a branch from the sheets of the phone, as git does for a name that is taken.
+func TestPhoneBranchNameOutlivesARefusal(t *testing.T) {
+	s, host := startLive(t, nil, func(cx *core.Scope, app *state.AppState) core.Node {
+		return core.Group{phoneGitPage(cx, app), ui.Toasts{Toaster: app.Toasts}}
+	})
+	s.state.CheckoutStatus.Set(&protocol.CheckoutStatus{Cwd: "/work", IsGitRepo: true, Branch: "fix"})
+	s.Settle()
+	refused := func(id, name, kind string) {
+		t.Helper()
+		s.WaitFor("id:"+id+"-input", 3*time.Second)
+		s.Clear("id:" + id + "-input")
+		s.Type("id:"+id+"-input", name)
+		// The page itself says which of its loads the host refused.
+		s.state.Toasts.DismissAll()
+		s.Settle()
+		before := len(s.Query("text:refused"))
+		s.Press("id:" + id + "-submit")
+		s.WaitUntil(3*time.Second, func() bool { return host.count(kind) == 1 })
+		s.WaitUntil(3*time.Second, func() bool { return len(s.Query("text:refused")) > before })
+		s.Settle()
+		if !s.Exists("id:"+id+"-input") || s.Find("id:"+id+"-input").Text != name {
+			t.Errorf("%s lost the name the host refused", id)
+		}
+	}
+	s.state.Ship.RenameOpen.Set(true)
+	refused("git-rename-branch", "feat/session", protocol.MsgCheckoutRenameBranchReq)
+	s.state.Ship.RenameOpen.Set(false)
+	s.WaitForGone("id:git-rename-branch-input", 3*time.Second)
+	s.Press("id:git-branch-select")
+	s.WaitFor("id:git-new-branch-btn", 3*time.Second)
+	s.Press("id:git-new-branch-btn")
+	refused("git-new-branch", "feat/login", protocol.MsgCheckoutSwitchReq)
+}

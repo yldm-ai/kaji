@@ -8,7 +8,6 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
 // FollowPreferences keeps NSGo's appearance, language and theme in step with the user's choices. A plugin's color theme replaces the palette roles it names and takes precedence over look, the shell's own theme for a dark variant.
@@ -105,9 +104,7 @@ func openLink(cx *core.Scope, app *state.AppState, u string) {
 		return
 	}
 	if strings.Contains(u, "pair") {
-		if err := app.AddHostFromPairing(u, ""); err == nil {
-			app.NotifyInfo(locales.HostPairedFromLink(cx))
-		} else {
+		if err := app.OpenPairingLink(u); err != nil {
 			app.NotifyError(err.Error())
 		}
 	}
