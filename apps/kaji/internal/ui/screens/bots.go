@@ -399,7 +399,8 @@ func BotProfileSection(cx *core.Scope, app *state.AppState) core.Node {
 			motion.FormRow{
 				TitleFunc: func() string { return locales.ComposerModel(cx) },
 				Control: motion.Select[string]{
-					TestID: "bot-model-select",
+					TestID:     "bot-model-select",
+					Searchable: true,
 					Value: func() string {
 						if b := app.Bots.SelectedBot(); b != nil {
 							return b.Model
