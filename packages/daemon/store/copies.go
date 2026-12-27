@@ -148,7 +148,11 @@ func CopyDaily(homeDir string, room func(bytes int64) bool) (made bool, err erro
 	if entries, err := os.ReadDir(copyDir(homeDir)); err == nil {
 		for _, e := range entries {
 			at, reason, ok := parseCopyName(e.Name())
-			if ok && reason == "daily" && (time.Since(at) < dailyCopyEvery || !written.After(at)) {
+			if !ok || reason != "daily" {
+				continue
+			}
+			// One dated later than now was made while the clock was ahead, and says nothing about today.
+			if age := time.Since(at); age >= 0 && (age < dailyCopyEvery || !written.After(at)) {
 				return false, nil
 			}
 		}

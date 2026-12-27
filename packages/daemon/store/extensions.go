@@ -309,7 +309,7 @@ func (s *Store) ListWorkflowRuns(workflowID string, limit int) ([]protocol.Workf
 
 // ListUnfinishedWorkflowRuns returns the runs of workflowID, or of every workflow when it is "", that are queued, running or waiting, newest first. Such a run may be older than any number of finished ones.
 func (s *Store) ListUnfinishedWorkflowRuns(workflowID string) ([]protocol.WorkflowRun, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM workflow_runs WHERE (? = '' OR workflow_id = ?) AND json_extract(data, '$.status') IN ('queued', 'running', 'waiting_gate') ORDER BY started_at DESC`, workflowID, workflowID)
+	rows, err := s.roDB().Query(`SELECT data FROM workflow_runs WHERE (? = '' OR workflow_id = ?) AND CASE WHEN json_valid(data) THEN json_extract(data, '$.status') IN ('queued', 'running', 'waiting_gate') END ORDER BY started_at DESC`, workflowID, workflowID)
 	if err != nil {
 		return nil, err
 	}
