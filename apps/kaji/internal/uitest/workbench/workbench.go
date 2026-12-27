@@ -232,7 +232,7 @@ func LeavesTerminal(t *testing.T) {
 	fixture.WaitState(t, app, 10*time.Second, func() bool { return st.ActiveTerminalID.GetUntracked() != "" })
 	inTerminal := func() {
 		t.Helper()
-		app.Press("id:terminal-active")
+		app.Press("id:terminal-active-screen")
 		fixture.WaitState(t, app, 3*time.Second, func() bool { return st.FocusedTerminalID.GetUntracked() == st.ActiveTerminalID.GetUntracked() })
 	}
 	left := func(what string) {
