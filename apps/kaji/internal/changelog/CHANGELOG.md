@@ -52,6 +52,7 @@
 - The test of an MCP server also shows its tools with what each one does, folded under the server, and so does `kaji mcp test`.
 - Sessions that may control a Mac can press buttons, choose menu items and fill in fields by name instead of guessing from a picture, without moving your pointer; password apps, System Settings and Kaji itself stay off limits.
 - A goal that the agent reports as reached now ends also when its reason has a brace or a code fence in it, instead of starting another turn.
+- Importing a session of Codex or Claude Code lists only those you began there yourself, up to 100 each, by what you asked first, and opens one in the workspace of its folder instead of the one on screen.
 - A session tells you when a shared MCP server gives its agent no tools, because it lacks a secret, its sign-in ended or it did not start, and Settings shows it too; several servers can be added there by pasting their `mcpServers` JSON.
 - An agent that cannot reopen a conversation gets the chat history with each message instead of forgetting all that was said, and the chat tells you so.
 

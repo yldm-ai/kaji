@@ -381,7 +381,7 @@ func TestSessionTitlesStayReadable(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"type":"user","cwd":"/w","message":{"role":"user","content":"`+prompt+`"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, title := readClaudeSessionMeta(path); title != want {
+	if _, title, _ := readClaudeSessionMeta(path); title != want {
 		t.Errorf("claude title = %q", title)
 	}
 	if _, title := readPiSessionMeta(path); title != want {
