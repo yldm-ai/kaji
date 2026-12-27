@@ -336,9 +336,9 @@ func (c pluginChats) SendFile(ctx context.Context, to chatapp.Address, file chat
 	return c.call(ctx, "chat.send_file", to, map[string]any{"path": path, "name": name, "mimeType": http.DetectContentType(file.Data)})
 }
 
-func (c pluginChats) Typing(_ context.Context, to chatapp.Address) error {
+func (c pluginChats) Typing(ctx context.Context, to chatapp.Address) error {
 	if proc := c.mgr.process(c.id); proc != nil {
-		return proc.send(chatCall("chat.typing", to, nil))
+		return proc.sendContext(ctx, chatCall("chat.typing", to, nil))
 	}
 	return nil
 }

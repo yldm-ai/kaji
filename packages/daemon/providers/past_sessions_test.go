@@ -78,6 +78,21 @@ func TestPastSessionsAreTheUsersOwn(t *testing.T) {
 	}
 }
 
+// A picture in the first message makes a line of megabytes, after which the name of the session is still read.
+func TestPiSessionThatBeganWithAPicture(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	body := `{"type":"session","cwd":"/my-app"}
+{"type":"message","message":{"role":"user","content":[{"type":"image","data":"` + strings.Repeat("A", 1<<20) + `"}]}}
+{"type":"session_info","name":"Fix the layout"}
+`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if cwd, title := readPiSessionMeta(path); cwd != "/my-app" || title != "Fix the layout" {
+		t.Errorf("folder %q, title %.80q", cwd, title)
+	}
+}
+
 func TestPastSessionsAreTheNewest(t *testing.T) {
 	var files []pastSessionFile
 	for i := range pastSessionLimit + 50 {
