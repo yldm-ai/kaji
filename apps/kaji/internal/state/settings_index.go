@@ -132,6 +132,7 @@ var SettingsIndex = []SettingEntry{
 	{"appearance.plugin-theme", SettingsAppearance, locales.Messages.PluginsColorTheme, []string{"theme", "plugin"}},
 	{"appearance.interface-size", SettingsAppearance, locales.Messages.SettingsInterfaceSize, []string{"font", "zoom", "size"}},
 	{"appearance.code-size", SettingsAppearance, locales.Messages.SettingsCodeSize, []string{"font", "editor", "size"}},
+	{"appearance.interface-font", SettingsAppearance, locales.Messages.SettingsInterfaceFont, []string{"font", "family", "typeface"}},
 	{"appearance.code-font", SettingsAppearance, locales.Messages.SettingsCodeFont, []string{"font", "family", "editor", "monospace"}},
 	{"appearance.chat-width", SettingsAppearance, locales.Messages.SettingsChatWidth, []string{"chat", "conversation", "wide", "width"}},
 	{"appearance.desktop-pet", SettingsAppearance, locales.Messages.PetTitle, []string{"companion", "character", "mascot", "floating"}},

@@ -971,6 +971,8 @@ settingsInterfaceSize:
   message: Interface size
 settingsCodeSize:
   message: Code size
+settingsInterfaceFont:
+  message: "Interface font"
 settingsCodeFont:
   message: Code font
 settingsChatWidth:

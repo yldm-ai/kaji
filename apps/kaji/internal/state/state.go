@@ -200,6 +200,8 @@ type AppState struct {
 	CodeFont *core.Persisted[string]
 	// BrowserSearch is the address of the service that words typed into the browser's address bar go to, "" for none (BrowserAddress).
 	BrowserSearch *core.Persisted[string]
+	// InterfaceFont is the name of the font of the interface, "" for the system's (InterfaceFamily).
+	InterfaceFont *core.Persisted[string]
 	// TerminalLook is how terminals look on this device.
 	TerminalLook *core.Persisted[TerminalLook]
 	// ShowWorkspaceTabs shows the row of open workspace tabs under the workspace header; the sidebar and the workspace tab keys reach them without it.
@@ -724,6 +726,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
 		CodeFont:             core.NewPersisted(cx, "kaji.codeFont", "", core.PersistOptions{}),
 		BrowserSearch:        core.NewPersisted(cx, "kaji.browserSearch", "", core.PersistOptions{}),
+		InterfaceFont:        core.NewPersisted(cx, "kaji.interfaceFont", "", core.PersistOptions{}),
 		TerminalLook:         core.NewPersisted(cx, "kaji.terminalLook", TerminalLook{}, core.PersistOptions{}),
 		ShowWorkspaceTabs:    core.NewPersisted(cx, "kaji.showWorkspaceTabs", false, core.PersistOptions{}),
 		EnterToSend:          core.NewPersisted(cx, "kaji.enterToSend", true, core.PersistOptions{}),

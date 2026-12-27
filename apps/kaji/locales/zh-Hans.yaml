@@ -930,6 +930,8 @@ settingsInterfaceSize:
   message: 界面字号
 settingsCodeSize:
   message: 代码字号
+settingsInterfaceFont:
+  message: "界面字体"
 settingsCodeFont:
   message: 代码字体
 settingsChatWidth:
