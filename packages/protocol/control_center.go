@@ -243,6 +243,8 @@ type ControlSession struct {
 	// Cut says that the last restart of its daemon cut its prompt off.
 	Cut      *HookPromptCut   `json:"cut,omitempty"`
 	Progress *SessionProgress `json:"progress,omitempty"`
+	// Result is what came out of the session, in the state done.
+	Result *HookResult `json:"result,omitempty"`
 	// ProgressAt is the last sign of progress: a report, a change of the to-do list or of the state, or the start of a turn. A daemon too old to say leaves it out.
 	ProgressAt *time.Time `json:"progressAt,omitempty"`
 }

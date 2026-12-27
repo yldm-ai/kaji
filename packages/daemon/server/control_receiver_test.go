@@ -1,0 +1,341 @@
+//go:build !js
+
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/cloud"
+	"github.com/yldm-ai/kaji/packages/daemon/eventhooks"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/resources"
+	"github.com/yldm-ai/kaji/packages/daemon/rolloutlog"
+	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/sshtunnel"
+)
+
+// receiverBench is a webhook address behind which a receiver can be stopped and started again.
+type receiverBench struct {
+	t    *testing.T
+	path string
+	url  string
+	mu   sync.Mutex
+	r    *eventhooks.Receiver
+}
+
+func newReceiverBench(t *testing.T) *receiverBench {
+	b := &receiverBench{t: t, path: filepath.Join(t.TempDir(), "events.jsonl")}
+	b.start()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if b.r == nil {
+			// As when nothing listens: no answer.
+			panic(http.ErrAbortHandler)
+		}
+		b.r.ServeHTTP(w, r)
+	}))
+	t.Cleanup(func() { srv.Close(); b.stop() })
+	b.url = srv.URL
+	return b
+}
+
+func (b *receiverBench) start() {
+	b.t.Helper()
+	r, err := eventhooks.OpenReceiver(b.path, "", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	b.mu.Lock()
+	b.r = r
+	b.mu.Unlock()
+}
+
+func (b *receiverBench) stop() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.r != nil {
+		b.r.Close()
+		b.r = nil
+	}
+}
+
+func (b *receiverBench) bodies() (out []string) {
+	b.t.Helper()
+	data, err := os.ReadFile(b.path)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	for line := range strings.Lines(string(data)) {
+		var l struct{ Body string }
+		if !strings.HasSuffix(line, "\n") {
+			break
+		}
+		if err := json.Unmarshal([]byte(line), &l); err != nil {
+			b.t.Fatalf("line %q: %v", line, err)
+		}
+		out = append(out, l.Body)
+	}
+	return out
+}
+
+func (b *receiverBench) wait(what string, want func(protocol.HookEvent) bool) (got protocol.HookEvent) {
+	b.t.Helper()
+	defer func() {
+		if b.t.Failed() {
+			b.t.Logf("the file has:\n%s", strings.Join(b.bodies(), "\n"))
+		}
+	}()
+	waitFor(b.t, 40*time.Second, what, func() bool {
+		for _, body := range b.bodies() {
+			var ev protocol.HookEvent
+			if err := json.Unmarshal([]byte(body), &ev); err != nil {
+				b.t.Fatal(err)
+			}
+			if want(ev) {
+				got = ev
+				return true
+			}
+		}
+		return false
+	})
+	return got
+}
+
+func (b *receiverBench) waitType(typ string) protocol.HookEvent {
+	b.t.Helper()
+	return b.wait(typ, func(ev protocol.HookEvent) bool { return ev.Type == typ })
+}
+
+type fakeNodeTokens struct{}
+
+func (fakeNodeTokens) Issue(context.Context, string, string, float64) (cloud.Token, error) {
+	return cloud.Token{Key: "sk-node-secret"}, nil
+}
+
+func (fakeNodeTokens) Revoke(context.Context, string) error { return nil }
+
+// Each event a manager was missing is made by what it is about, goes through a daemon and its webhook and is in the file of a receiver. After restarts of both sides nothing is there twice and the numbers go on.
+func TestControlEventsReachTheReceiverOnce(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	// The disk of the home and that of the test files are then the same one.
+	t.Setenv("HOME", t.TempDir())
+	recv := newReceiverBench(t)
+	machine := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	home, cache := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(cache, "big"), make([]byte, 8<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("control_center:\n  enabled: true\n  webhook_url: "+recv.url+"\ncloud:\n  aws:\n    daily_budget_usd: 10\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	full := resources.DefaultThresholds()
+	full.DiskEnter, full.DiskSevere, full.DiskExit = 1<<62, 1<<62, 1<<62
+	start := func() (*Daemon, *client.Client) {
+		mock := providers.NewMockProvider()
+		mock.StepDelay = time.Millisecond
+		d, err := Start(Options{HomeDir: home, ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{mock}, GCBuildCaches: []string{cache}, ResourceThresholds: &full, Cloud: &CloudOptions{
+			Open:        func(string, map[string]string) (cloud.Provider, error) { return &nodeProvider, nil },
+			Installable: func(string) error { return nil },
+			Install:     func(context.Context, sshtunnel.Target, func(string)) error { return nil },
+			Run:         func(context.Context, sshtunnel.Target, string) (string, error) { return "", nil },
+			Tokens:      fakeNodeTokens{},
+			HostURL:     func(string) string { return machine.WSURL() },
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(d.Close)
+		return d, dialTestClient(t, ctx, client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	}
+	d, cl := start()
+
+	// host disk severe with what fills it
+	ev := recv.waitType(protocol.HookHostPressure)
+	if use := ev.Host.DiskUse; ev.Host.Level != protocol.PressureSevere || len(use) == 0 || use[0].Kind != protocol.DiskUseCache || use[0].Bytes != 8<<20 || !strings.Contains(ev.Summary, "the most is in "+use[0].Path) {
+		t.Errorf("disk: %+v, %q", ev.Host, ev.Summary)
+	}
+
+	// session completed with its result and pull request
+	const pull = "https://github.com/acme/app/pull/7"
+	id := runTurn(t, d, "hello")
+	ev = recv.wait("the reply as the result", func(ev protocol.HookEvent) bool { return ev.Type == protocol.HookSessionIdle && ev.Session.ID == id })
+	if ev.Result == nil || ev.Result.Summary == "" || !strings.Contains(ev.Summary, "Result: ") {
+		t.Errorf("result: %+v, %q", ev.Result, ev.Summary)
+	}
+	reported := resultOf(protocol.SessionSnapshot{LastAssistantText: "Bye."}, protocol.ControlSession{State: protocol.HookStateDone, Progress: &protocol.SessionProgress{Phase: protocol.PhaseDone, Activity: "Login works", PullRequest: pull}})
+	if reported == nil || reported.Summary != "Login works" || len(reported.PullRequests) != 1 || reported.PullRequests[0] != pull {
+		t.Errorf("reported result: %+v", reported)
+	}
+
+	// a question that nobody answers for ten minutes
+	asks := runTurn(t, d, "ask me a question")
+	recv.wait("the question", func(ev protocol.HookEvent) bool {
+		return ev.Type == protocol.HookSessionQuestion && ev.Session.ID == asks
+	})
+	d.control.tick(time.Now().Add(9 * time.Minute))
+	d.control.tick(time.Now().Add(11 * time.Minute))
+	ev = recv.waitType(protocol.HookSessionStuck)
+	if ev.Session.ID != asks || ev.Stuck == nil || ev.Stuck.Reason != protocol.StuckNoAnswer || len(ev.Needs) == 0 {
+		t.Errorf("escalation: %+v", ev)
+	}
+
+	// credentials of a link, and of a cloud node
+	link, err := cl.CreateControlLink(ctx, protocol.CreateControlLinkRequest{Name: "phone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	about := func(typ, id string) func(protocol.HookEvent) bool {
+		return func(ev protocol.HookEvent) bool { return ev.Type == typ && ev.Auth.ID == id }
+	}
+	if ev = recv.wait("the link", about(protocol.HookAuthIssued, link.Principal.ID)); ev.Auth.ExpiresAt == nil || !strings.Contains(ev.Summary, "phone was issued") {
+		t.Errorf("issued: %+v, %q", ev.Auth, ev.Summary)
+	}
+	if err := cl.RevokePrincipal(ctx, link.Principal.ID); err != nil {
+		t.Fatal(err)
+	}
+	if ev = recv.wait("its end", about(protocol.HookAuthRevoked, link.Principal.ID)); !strings.Contains(ev.Summary, "phone was revoked") {
+		t.Errorf("revoked: %q", ev.Summary)
+	}
+	if err := cl.CloudLogin(ctx, protocol.CloudLoginRequest{Provider: "aws", Credentials: map[string]string{"accessKeyId": "AKIA", "secretAccessKey": "s3cret"}}); err != nil {
+		t.Fatal(err)
+	}
+	order := func(name, image string) protocol.CloudNode {
+		t.Helper()
+		q, err := cl.CloudQuote(ctx, protocol.CloudQuoteRequest{Spec: protocol.CloudNodeSpec{Provider: "aws", Name: name, Image: image}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := cl.CloudApprove(ctx, protocol.CloudApproveRequest{QuoteID: q.ID, Hourly: q.Price.Hourly, Currency: q.Price.Currency})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	node := func(typ, name string) protocol.HookEvent {
+		t.Helper()
+		return recv.wait(typ+" of "+name, func(ev protocol.HookEvent) bool { return ev.Type == typ && ev.Cloud.Name == name })
+	}
+	order("builder", protocol.CloudStockImage)
+	node(protocol.HookCloudCreated, "builder")
+	node(protocol.HookCloudReady, "builder")
+	if err := cl.CloudDestroy(ctx, protocol.CloudDestroyRequest{NodeID: "builder", Force: true}); err != nil {
+		t.Fatal(err)
+	}
+	if ev = node(protocol.HookCloudDestroyed, "builder"); ev.Cloud.CostUSD == nil || *ev.Cloud.CostUSD <= 0 || *ev.Cloud.CostUSD > 0.1 || !strings.Contains(ev.Summary, "It has cost ") {
+		t.Errorf("destroyed: %+v, %q", ev.Cloud, ev.Summary)
+	}
+	// The daemon behind this one has no EveryAPI, so the node gets its token and loses it again.
+	signed := "kaji-node-" + order("signed", "").ID
+	recv.wait("the node's token", about(protocol.HookAuthIssued, signed))
+	recv.wait("the end of the node's token", about(protocol.HookAuthRevoked, signed))
+	node(protocol.HookCloudDestroyed, "signed")
+
+	// the budget is used up
+	now := time.Now()
+	if err := d.store.SetCloudRate("old", "aws", now, 1e6); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.store.SetCloudRate("old", "aws", now.Add(time.Minute), 0); err != nil {
+		t.Fatal(err)
+	}
+	d.hostEvents.check(ctx, now.Add(2*time.Minute))
+	recv.wait("the budget", func(ev protocol.HookEvent) bool {
+		return ev.Type == protocol.HookCloudBudget && ev.Cloud.Percent == 100
+	})
+
+	// a rollout fails, as `kaji rollout` records it
+	if err := rolloutlog.Append(home, protocol.HookRolloutFailed, protocol.HookRollout{Commit: "abc", Version: "9.9.9", Error: "the host did not answer"}); err != nil {
+		t.Fatal(err)
+	}
+	if ev = recv.waitType(protocol.HookRolloutFailed); ev.Rollout.Error == "" {
+		t.Errorf("rollout: %+v", ev.Rollout)
+	}
+
+	// The receiver restarts, gets all of it again and keeps nothing twice.
+	waitFor(t, 20*time.Second, "all events to be delivered", func() bool { return d.control.sender.Delivery().Waiting == 0 })
+	recv.stop()
+	before := recv.bodies()
+	recv.start()
+	for _, body := range before {
+		resp, err := http.Post(recv.url, "application/json", strings.NewReader(body))
+		if err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("a replay was answered with %v, %v", resp, err)
+		}
+		_ = resp.Body.Close()
+	}
+	if after := recv.bodies(); len(after) != len(before) {
+		t.Errorf("%d events became %d after a replay", len(before), len(after))
+	}
+
+	// What happens while the receiver is away arrives once it is back, over a restart of the daemon as well.
+	recv.stop()
+	if _, err := cl.CreateControlLink(ctx, protocol.CreateControlLinkRequest{Name: "tablet"}); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	d, _ = start()
+	recv.start()
+	recv.wait("the event of the outage", func(ev protocol.HookEvent) bool {
+		return ev.Type == protocol.HookAuthIssued && strings.Contains(ev.Auth.Name, "tablet")
+	})
+	last := runTurn(t, d, "hello again")
+	recv.wait("an event after both restarts", func(ev protocol.HookEvent) bool {
+		return ev.Type == protocol.HookSessionIdle && ev.Session.ID == last
+	})
+
+	ids, hosts, stream := map[string]bool{}, map[string]int64{}, ""
+	for i, body := range recv.bodies() {
+		if strings.Contains(body, "sk-node-secret") || strings.Contains(body, link.Token) {
+			t.Errorf("an event has a credential: %s", body)
+		}
+		var ev protocol.HookEvent
+		if err := json.NewDecoder(bytes.NewReader([]byte(body))).Decode(&ev); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			stream = ev.Stream
+		}
+		if ids[ev.ID] || ev.Stream == "" || ev.Stream != stream || ev.Sequence != int64(i+1) || ev.HostSequence != hosts[ev.ServerID]+1 {
+			t.Errorf("event %d, %s: id %s, stream %s, sequence %d, of the host %d after %d", i, ev.Type, ev.ID, ev.Stream, ev.Sequence, ev.HostSequence, hosts[ev.ServerID])
+		}
+		ids[ev.ID], hosts[ev.ServerID] = true, ev.HostSequence
+	}
+}
+
+var nodeProvider fakeCloudProvider
+
+func TestDiskUseNamesTheWorkspace(t *testing.T) {
+	d, cl, _ := startControlCenter(t, "[host.pressure]")
+	d.opts.GCBuildCaches = []string{}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "video"), make([]byte, 64<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.CreateWorkspace(t.Context(), protocol.CreateWorkspaceRequest{Cwd: dir}); err != nil {
+		t.Fatal(err)
+	}
+	use := d.diskUse(t.Context(), dir)
+	if len(use) < 2 || use[0].Kind != protocol.DiskUseWorkspace || use[0].WorkspaceID == "" || use[0].Bytes < 64<<20 || use[1].Kind != protocol.DiskUseHome {
+		t.Fatalf("disk use = %+v", use)
+	}
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	if use := d.diskUse(ended, dir); len(use) != 0 {
+		t.Errorf("measured without time: %+v", use)
+	}
+}
