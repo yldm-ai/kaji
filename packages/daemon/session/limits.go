@@ -537,10 +537,8 @@ func (m *Manager) resumeAfterLimit(sessionID string, continueTurn bool) error {
 	if snap.Status == protocol.SessionStatusRunning || snap.Status == protocol.SessionStatusInitializing {
 		return nil
 	}
-	if m.stops.has(sessionID) {
-		// The user stopped it since, so it waits for a message.
-		return nil
-	}
+	// Who lets it go on past its limit speaks to it.
+	m.LiftStop(sessionID)
 	if len(snap.QueuedMessages) > 0 {
 		_, err := m.PromoteQueuedMessageNow(sessionID, snap.QueuedMessages[0].ID)
 		return err

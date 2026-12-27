@@ -198,8 +198,8 @@ func (m *Manager) stopTree(sessionID string, seen map[string]bool) (worked bool,
 	if la, ok := m.lookup(sessionID); ok {
 		la.mu.Lock()
 		provider := la.snap.Provider
-		// A prompt that waits would have begun by itself.
-		worked = worked || len(la.snap.QueuedMessages) > 0
+		// It would have gone on by itself with a prompt that waits, or with what it waits for.
+		worked = worked || len(la.snap.QueuedMessages) > 0 || la.snap.WaitingOn != nil
 		la.mu.Unlock()
 		if m.hasBackgroundSubagents(sessionID) {
 			worked = true
@@ -214,6 +214,7 @@ func (m *Manager) stopTree(sessionID string, seen map[string]bool) (worked bool,
 		if child, ok := m.Get(sessionID); ok {
 			for _, sub := range m.subsForChild(sessionID) {
 				if sub.FollowingSince != nil {
+					worked = true
 					m.endSubscription(sub, child, finishNotice{reason: "was canceled", event: protocol.SessionNotificationErrored}, "")
 				}
 			}
