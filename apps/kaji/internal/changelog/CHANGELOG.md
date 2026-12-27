@@ -389,6 +389,7 @@
 
 - What's new begins with a few highlights and folds everything else under headings with their number of entries.
 - The 3D campus and office need far less memory: the pictures on the figures and the furniture are as large as the camera can show, not larger.
+- The desktop web app can open the plaza without running out of memory during startup.
 - Kaji frees disk space by itself, every few hours and when the disk runs low: old versions of its daemon, worktrees of workspaces archived a week ago without unsaved work, build caches over 20 GB and leftover temporary files; `kaji gc --dry-run` shows what would go.
 - Old versions of the daemon and build caches over their limit now go within half an hour also on a busy computer, and a cleaning that an update interrupts is done again instead of being put off for hours.
 - Kaji shows its current winged K everywhere in the phone and desktop apps, also as the app icon on Linux and in the tray; the old "Classic" Dock icon is gone.
