@@ -46,7 +46,7 @@ func CrossHostSearch(t *testing.T) {
 	app.Clear("id:chat-search-input")
 	app.Type("id:chat-search-input", "shell verification")
 	match := searchMatch(app, s.deploy.Session.ID)
-	app.WaitFor("id:chat-search-host >> text:Build Server", 3*time.Second)
+	app.WaitFor("id:chat-search-host >> text:Build Server >> nth=0", 3*time.Second)
 	if app.Exists("id:chat-search-unasked") {
 		t.Fatal("a computer counts as not searched though both answered")
 	}
