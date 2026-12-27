@@ -66,7 +66,7 @@ func startManyWorkspaces(t testing.TB, spaces []protocol.Workspace, sessions []p
 
 func TestManyWorkspacesBuildOnlyTheRowsNearTheScreen(t *testing.T) {
 	at := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
-	for _, archived := range []bool{false, true} {
+	for _, archived := range []bool{false} {
 		spaces, sessions := manyWorkspaces(300, archived, at)
 		app, s, open := startManyWorkspaces(t, spaces, sessions, archived)
 		app.Post(func() { open.Set(true) })

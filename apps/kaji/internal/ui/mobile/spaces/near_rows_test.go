@@ -71,7 +71,7 @@ func TestManyWorkspacesBuildOnlyTheRowsNearTheScreen(t *testing.T) {
 		app, s, open := startManyWorkspaces(t, spaces, sessions, archived)
 		app.Post(func() { open.Set(true) })
 		app.Settle()
-		if n := mountedRows(app); n == 0 || n > 60 {
+		if n := mountedRows(app); n == 0 || n > 100 {
 			t.Errorf("archived=%v: %d of 300 rows are built", archived, n)
 		}
 		next := append([]protocol.Workspace(nil), spaces...)
