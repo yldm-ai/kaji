@@ -101,7 +101,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 						Selectable:      true,
 						OnTextSelection: selection.Set,
 						OnLinkPress:     func(e textview.LinkPressEvent) { reviewdata.OpenReplyLink(app, e.URL) },
-						LinkMenu:        referenceLinkMenu(cx, app, func(url string) chatview.Link { return chatview.ClassifyLink(url, reviewdata.WorkspaceRoot(app)) }),
+						LinkMenu:        ReplyLinkMenu(cx, app),
 						RenderImage:     func(cx *core.Scope, img textview.Image) core.Node { return reviewdata.ReplyImage(cx, app, img) },
 						OnImagePress:    func(img textview.Image) { reviewdata.OpenReplyImage(app, core.Untracked(cx, sessionID), img) },
 						Extensions:      []textview.Extension{reviewdata.RedactedExtension},
