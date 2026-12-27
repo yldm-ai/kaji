@@ -78,6 +78,9 @@ type Service struct {
 	keychainBlocked map[string]bool
 	// furtherAccounts lists the accounts besides the first of each agent, whose quota is read too.
 	furtherAccounts func() []Account
+	// codexUsage asks Codex itself, and askedAt is when an agent was last started for its quota.
+	codexUsage func(ctx context.Context, provider string) (Observation, error)
+	askedAt    map[string]time.Time
 	// flight joins requests for the same reading, and collecting lets one reading run at a time.
 	flight     singleflight.Group
 	collecting sync.Mutex
@@ -94,6 +97,7 @@ func NewService(st *store.Store) *Service {
 		httpCli:   &http.Client{Timeout: 5 * time.Second},
 
 		keychainBlocked: map[string]bool{},
+		askedAt:         map[string]time.Time{},
 	}
 }
 
@@ -293,8 +297,8 @@ func (s *Service) collect(ctx context.Context, forceRefresh bool) []protocol.Usa
 			return s.probeClaude(c, Account{Provider: "claude", Label: "Claude Code"}, localByProv["claude"], forceRefresh)
 		}},
 		{pluginID: "codex-usage-source", fn: func(c context.Context) reading {
-			return s.probeCodex(c, Account{Provider: "codex", Label: "OpenAI Codex"}, localByProv["codex"])
-		}},
+			return s.probeCodex(c, Account{Provider: "codex", Label: "OpenAI Codex"}, localByProv["codex"], forceRefresh)
+		}, timeout: 10 * time.Second},
 		{pluginID: "cursor-usage-source", fn: func(c context.Context) reading { return s.probeCursor(c, localByProv["cursor"], forceRefresh) }},
 		{pluginID: "kimi-usage-source", fn: func(c context.Context) reading { return s.probeKimi(c, localByProv["kimi"]) }},
 		{pluginID: "opencode-go-usage-source", fn: func(c context.Context) reading { return s.probeOpenCodeGo(c, localByProv["opencode"]) }},
@@ -317,7 +321,7 @@ func (s *Service) collect(ctx context.Context, forceRefresh bool) []protocol.Usa
 			case "claude":
 				collectors = append(collectors, collector{pluginID: "claude-usage-source", fn: func(c context.Context) reading { return s.probeClaude(c, a, localByProv[a.Provider], forceRefresh) }})
 			case "codex":
-				collectors = append(collectors, collector{pluginID: "codex-usage-source", fn: func(c context.Context) reading { return s.probeCodex(c, a, localByProv[a.Provider]) }})
+				collectors = append(collectors, collector{pluginID: "codex-usage-source", fn: func(c context.Context) reading { return s.probeCodex(c, a, localByProv[a.Provider], forceRefresh) }, timeout: 10 * time.Second})
 			}
 		}
 	}
@@ -434,16 +438,13 @@ func accountOf(credentials ...string) string {
 	return string(out[:])
 }
 
-// keepWindows returns r with the quota of prev when r failed for the account prev was read for and a window of prev has not reset yet. The time of the reading stays with it, and the error says why it is not newer.
+// keepWindows returns r with the quota of prev when r failed for the account prev was read for and a window of prev has not reset yet, unless r found newer ones elsewhere. The time of the reading stays with it, and the error says why it is not newer.
 func (r reading) keepWindows(prev protocol.UsageSnapshot, account string, now time.Time) reading {
 	if r.Status != "error" || r.account == "" || r.account != account {
 		return r
 	}
-	for _, m := range prev.Metrics {
-		if at, ok := parseRFC3339Fast(m.ResetAt); ok && at.After(now) {
-			r.Plan, r.UsedPercent, r.ResetAt, r.Metrics, r.FetchedAt = prev.Plan, prev.UsedPercent, prev.ResetAt, prev.Metrics, prev.FetchedAt
-			return r
-		}
+	if current(prev.Metrics, now) && (!hasQuota(r.UsageSnapshot) || prev.FetchedAt.After(r.FetchedAt)) {
+		r.Plan, r.UsedPercent, r.ResetAt, r.Metrics, r.FetchedAt = prev.Plan, prev.UsedPercent, prev.ResetAt, prev.Metrics, prev.FetchedAt
 	}
 	return r
 }
@@ -540,6 +541,14 @@ func claudeKeychainService(dir string) string {
 }
 
 func (s *Service) probeClaude(ctx context.Context, a Account, agg localAgg, force bool) reading {
+	snap := s.askClaude(ctx, a, agg, force)
+	if snap.Status == "ok" && len(snap.Metrics) > 0 && snap.Plan != protocol.UsagePlanLocalHistory {
+		return snap
+	}
+	return snap.noteOfClaude(a.Dir, time.Now())
+}
+
+func (s *Service) askClaude(ctx context.Context, a Account, agg localAgg, force bool) reading {
 	snap := baseSnap(a.Provider, a.Label, agg)
 	var credBytes []byte
 	if a.Dir == "" {
@@ -575,47 +584,23 @@ func (s *Service) probeClaude(ctx context.Context, a Account, agg localAgg, forc
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.Claude, nil)
 	req.Header.Set("Authorization", "Bearer "+cred.ClaudeAiOauth.AccessToken)
 	req.Header.Set("anthropic-beta", "oauth-2025-04-20")
-	var raw struct {
-		FiveHour *struct {
-			Utilization float64 `json:"utilization"`
-			ResetsAt    string  `json:"resets_at"`
-		} `json:"five_hour"`
-		SevenDay *struct {
-			Utilization float64 `json:"utilization"`
-			ResetsAt    string  `json:"resets_at"`
-		} `json:"seven_day"`
-	}
+	var raw map[string]json.RawMessage
 	if s.request(req, &snap, agg, &raw) {
 		snap.Status = "ok"
-		if raw.FiveHour != nil {
-			snap.UsedPercent = raw.FiveHour.Utilization
-			snap.ResetAt = raw.FiveHour.ResetsAt
-			snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
-				ID:              "five_hour",
-				Label:           "5-hour window",
-				ShortLabel:      "5h",
-				UsedPercent:     raw.FiveHour.Utilization,
-				ResetAt:         raw.FiveHour.ResetsAt,
-				DurationSeconds: 5 * 3600,
-				Summary:         true,
-			})
-		}
-		if raw.SevenDay != nil {
-			snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
-				ID:              "weekly",
-				Label:           "7-day window",
-				ShortLabel:      "wk",
-				UsedPercent:     raw.SevenDay.Utilization,
-				ResetAt:         raw.SevenDay.ResetsAt,
-				DurationSeconds: 7 * 86400,
-				Summary:         true,
-			})
-		}
+		snap.headline(claudeMetrics(raw))
 	}
 	return snap
 }
 
-func (s *Service) probeCodex(ctx context.Context, a Account, agg localAgg) reading {
+func (s *Service) probeCodex(ctx context.Context, a Account, agg localAgg, force bool) reading {
+	snap := s.readCodex(ctx, a, agg)
+	if snap.ErrorCode == protocol.UsageErrorExpired || snap.ErrorCode == protocol.UsageErrorNoCredentials || snap.Plan == protocol.UsagePlanLocalHistory {
+		return s.askCodex(ctx, snap, agg, force)
+	}
+	return snap
+}
+
+func (s *Service) readCodex(ctx context.Context, a Account, agg localAgg) reading {
 	snap := baseSnap(a.Provider, a.Label, agg)
 	codexHome := cmp.Or(a.Dir, os.Getenv("CODEX_HOME"))
 	if codexHome == "" {

@@ -336,6 +336,8 @@ type UsageMetric struct {
 	ShortLabel string `json:"shortLabel,omitempty"`
 	// DurationSeconds is the full length of the quota window when known; the app forecasts pace from it.
 	DurationSeconds int64 `json:"durationSeconds,omitempty"`
+	// Model names the model family a window counts alone ("opus"), empty for a window that holds for every model.
+	Model string `json:"model,omitempty"`
 	// Summary marks windows shown in the sidebar usage summary until the user pins windows of their own.
 	Summary bool `json:"summary,omitempty"`
 }
