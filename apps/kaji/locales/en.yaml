@@ -830,6 +830,16 @@ browserMobileToggle:
   message: Mobile view
 browserUrlPlaceholder:
   message: Enter URL (e.g. http://localhost:3000)
+browserSearchPlaceholder:
+  message: "Search or enter URL"
+settingsBrowserSearch:
+  message: "Search from the address bar"
+settingsBrowserSearchOff:
+  message: "Off"
+settingsBrowserSearchOwn:
+  message: "Own service"
+settingsBrowserSearchAddress:
+  message: "Address"
 browserGo:
   message: Go
 scriptsRun:
