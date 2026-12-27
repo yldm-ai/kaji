@@ -147,14 +147,14 @@ func TestPhoneRowsBesideTheTurnSayHowTheyStand(t *testing.T) {
 	s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: 390, Height: 844}, loginTurn(), PhoneView)
 	s.state.Sessions.Update(func(all []protocol.SessionSnapshot) []protocol.SessionSnapshot {
 		a := all[0]
-		a.ProviderSubagents = []protocol.ProviderSubagent{{ID: "sub", ParentSessionID: "a", Description: "Read the session package", Title: "Explore", Status: protocol.ProviderSubagentRunning}}
+		a.ProviderSubagents = []protocol.ProviderSubagent{{ID: "sub", ParentSessionID: "a", Description: "Read the session package", Title: "Explore", Status: protocol.ProviderSubagentRunning, CreatedAt: time.Now().Add(-5 * time.Minute)}}
 		return []protocol.SessionSnapshot{a, {ID: "child", ParentSessionID: "a", WorkspaceID: "w", Cwd: "/work", Title: "Write the tests", Provider: "claude", Status: protocol.SessionStatusError}}
 	})
 	s.WaitFor("id:thread-beside", 3*time.Second)
 	s.Press("id:thread-beside")
 	s.WaitFor("id:subagent-open-child", 3*time.Second)
 	s.spoken(t, "subagent-open-child", "Write the tests, Failed")
-	s.spoken(t, "provider-subagent-open-sub", "Read the session package, Running · Explore")
+	s.spoken(t, "provider-subagent-open-sub", "Read the session package, Running · Explore · 5 min")
 }
 
 func TestPhoneSetupStepsSayHowTheyWent(t *testing.T) {
