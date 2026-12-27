@@ -27,7 +27,7 @@ type ControlStuck struct {
 	Text string `json:"text"`
 }
 
-// ControlSessionsRequest chooses the sessions to report; the zero value reports all that are not archived.
+// ControlSessionsRequest chooses the sessions to report; the zero value reports all that are not archived, with what git says.
 type ControlSessionsRequest struct {
 	// SessionIDs are IDs or the start of one.
 	SessionIDs []string `json:"sessionIds,omitempty"`
@@ -40,6 +40,10 @@ type ControlSessionsRequest struct {
 	NeedsInput bool `json:"needsInput,omitempty"`
 	// Local asks for the daemon's own sessions only, as the control center does with its hosts.
 	Local bool `json:"local,omitempty"`
+	// Archived reports the archived sessions too. An offline host's are not known.
+	Archived bool `json:"archived,omitempty"`
+	// Brief leaves out what git says, for a list that is read again and again.
+	Brief bool `json:"brief,omitempty"`
 }
 
 // ControlSessionsResponse has one report for each session, the ones that wait for somebody or are stuck first and the finished ones last.
@@ -98,6 +102,8 @@ type ControlSessionReport struct {
 	ReportedAt          *time.Time `json:"reportedAt,omitempty"`
 	LastActivityAt      *time.Time `json:"lastActivityAt,omitempty"`
 	LastActivitySeconds *int64     `json:"lastActivityAgeSeconds,omitempty"`
+	// UpdatedAt is when the session's record last changed. An offline host's sessions have none.
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 
 	// Needs is what the session needs from somebody, the oldest first.
 	Needs []ControlNeed `json:"needs,omitempty"`

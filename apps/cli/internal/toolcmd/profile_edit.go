@@ -4,7 +4,6 @@ package toolcmd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -229,27 +228,9 @@ func readMcpServers(path, what string) (map[string]protocol.McpServerConfig, err
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", what, err)
 	}
-	var file struct {
-		McpServers *map[string]protocol.McpServerConfig `json:"mcpServers"`
-	}
-	if err := json.Unmarshal(b, &file); err != nil {
+	servers, _, err := protocol.ParseMcpServers(b)
+	if err != nil {
 		return nil, fmt.Errorf("%s %s: %w", what, path, err)
-	}
-	if file.McpServers == nil {
-		return nil, fmt.Errorf(`%s %s has no "mcpServers" object`, what, path)
-	}
-	servers := *file.McpServers
-	for name, s := range servers {
-		if (s.Command == "") == (s.URL == "") {
-			return nil, fmt.Errorf("%s %s: server %q needs either a command or a url", what, path, name)
-		}
-		if s.Type == "" {
-			s.Type = "stdio"
-			if s.URL != "" {
-				s.Type = "http"
-			}
-			servers[name] = s
-		}
 	}
 	return servers, nil
 }

@@ -229,6 +229,16 @@ func (s *AppState) SelectedSessionRunning() bool {
 	return a != nil && (a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing)
 }
 
+// SelectedSessionSteers reports whether a message can join the running turn of the session on screen (tracked). One sent into any other goes first among those that wait for the turn's end.
+func (s *AppState) SelectedSessionSteers() bool {
+	a := s.SelectedSession()
+	if a == nil {
+		return false
+	}
+	p := s.ProviderByID(a.Provider)
+	return p != nil && p.Steers
+}
+
 // dispatchComposer sends the composer's prompt as how says.
 func (s *AppState) dispatchComposer(text string, attachments []protocol.SessionAttachment, how sendMode) {
 	switch how {

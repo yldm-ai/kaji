@@ -1,0 +1,313 @@
+package state
+
+import (
+	"cmp"
+	"context"
+	"hash/fnv"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// sessionListPoll is how often the shown list asks the hosts again. What the app itself follows of their sessions shows at once; this brings the archived ones and those of hosts only a control center reaches.
+const sessionListPoll = time.Minute
+
+// SessionCategory is a chip over the phone's list of sessions. Every session is in exactly one besides SessionsAll, so that their counts add up to its.
+type SessionCategory string
+
+const (
+	SessionsAll        SessionCategory = "all"
+	SessionsRunning    SessionCategory = "running"
+	SessionsNeedsInput SessionCategory = "needs-input"
+	SessionsDone       SessionCategory = "done"
+	SessionsFailed     SessionCategory = "failed"
+	SessionsArchived   SessionCategory = "archived"
+)
+
+// SessionCategories lists the chips in the order they show.
+var SessionCategories = []SessionCategory{SessionsAll, SessionsRunning, SessionsNeedsInput, SessionsDone, SessionsFailed, SessionsArchived}
+
+// CategoryOf is the category of a session in state, one of the protocol.HookState constants. What goes on by itself counts as running, also a state that only a newer daemon knows.
+func CategoryOf(state string) SessionCategory {
+	switch state {
+	case protocol.HookStateNeedsInput, protocol.HookStateWaitingInput:
+		return SessionsNeedsInput
+	case protocol.HookStateDone, protocol.HookStateClosed:
+		return SessionsDone
+	case protocol.HookStateFailed:
+		return SessionsFailed
+	case protocol.HookStateArchived:
+		return SessionsArchived
+	}
+	return SessionsRunning
+}
+
+// SessionEntry is one session of the list.
+type SessionEntry struct {
+	// ServerID is the daemon that has the session, and HostName what the user calls it.
+	ServerID, HostName string
+	ID, Title          string
+	Provider           string
+	// State is one of the protocol.HookState constants, the last known one while Offline.
+	State   string
+	Updated time.Time
+	Offline bool
+	// Known says that the app has a connection of its own to the host, or one through the active host, so that it can open the session.
+	Known bool
+}
+
+// Key tells the entry from those of other hosts.
+func (e SessionEntry) Key() string { return e.ServerID + "/" + e.ID }
+
+// In reports whether the entry shows under c.
+func (e SessionEntry) In(c SessionCategory) bool { return c == SessionsAll || CategoryOf(e.State) == c }
+
+// CountSessions is how many entries show under each category.
+func CountSessions(list []SessionEntry) map[SessionCategory]int {
+	out := map[SessionCategory]int{SessionsAll: len(list)}
+	for _, e := range list {
+		out[CategoryOf(e.State)]++
+	}
+	return out
+}
+
+// sessionSource is a host the app reaches: what it follows of the host's sessions, and what the host last answered to control.sessions.request, which from a control center covers its hosts too.
+type sessionSource struct {
+	serverID, name string
+	offline        bool
+	sessions       []protocol.SessionSnapshot
+	reports        []protocol.ControlSessionReport
+}
+
+// mergeSessions lists each session of the sources once, the one that changed last first. What a reachable host says goes before what is remembered of it, then the newer record, then the app's own.
+func mergeSessions(sources []sessionSource) []SessionEntry {
+	known := make(map[string]sessionSource, len(sources))
+	for _, s := range sources {
+		known[s.serverID] = s
+	}
+	byKey := map[string]SessionEntry{}
+	add := func(e SessionEntry) {
+		if have, ok := byKey[e.Key()]; ok && (e.Offline && !have.Offline || e.Offline == have.Offline && have.Updated.After(e.Updated)) {
+			return
+		}
+		byKey[e.Key()] = e
+	}
+	for _, s := range sources {
+		for i := range s.reports {
+			r := &s.reports[i]
+			e := SessionEntry{ServerID: cmp.Or(r.ServerID, s.serverID), HostName: r.HostName, ID: r.SessionID, Title: r.Title, Provider: r.Provider, State: r.State, Offline: r.HostOffline || s.offline}
+			for _, at := range []*time.Time{r.UpdatedAt, r.LastActivityAt, r.ProgressAt} {
+				if at != nil {
+					e.Updated = *at
+					break
+				}
+			}
+			add(e)
+		}
+	}
+	for _, s := range sources {
+		for i := range s.sessions {
+			a := &s.sessions[i]
+			add(SessionEntry{ServerID: s.serverID, HostName: s.name, ID: a.ID, Title: a.Title, Provider: a.Provider, State: protocol.SessionHookState(*a), Updated: a.UpdatedAt, Offline: s.offline})
+		}
+	}
+	out := make([]SessionEntry, 0, len(byKey))
+	for _, e := range byKey {
+		if s, ok := known[e.ServerID]; ok {
+			e.HostName, e.Known = s.name, true
+		}
+		out = append(out, e)
+	}
+	slices.SortFunc(out, func(a, b SessionEntry) int {
+		return cmp.Or(b.Updated.Compare(a.Updated), strings.Compare(a.Key(), b.Key()))
+	})
+	return out
+}
+
+// SessionList is every session of every host, for the page that shows it.
+type SessionList struct {
+	app *AppState
+	cx  *core.Scope
+	// Entries are the sessions, the one that changed last first (tracked).
+	Entries *core.Memo[[]SessionEntry]
+	// reports are the answers by host, and failed the hosts whose last request got none.
+	reports *core.Signal[map[string][]protocol.ControlSessionReport]
+	failed  *core.Signal[map[string]bool]
+	// asking counts the hosts that have not answered yet, again says that the list is wanted once more after them, and done hears that it is there.
+	asking int
+	again  bool
+	done   []func()
+	gone   bool
+}
+
+// NewSessionList lists the sessions while cx lives, and keeps asking the hosts for them while shown.
+func NewSessionList(cx *core.Scope, app *AppState, shown func() bool) *SessionList {
+	l := &SessionList{app: app, cx: cx, reports: core.NewSignalFunc(cx, map[string][]protocol.ControlSessionReport{}, nil), failed: core.NewSignalFunc(cx, map[string]bool{}, maps.Equal[map[string]bool])}
+	cx.Cleanup(func() { l.gone = true })
+	l.Entries = core.NewMemoFunc(cx, func() []SessionEntry { return mergeSessions(l.sources()) }, slices.Equal[[]SessionEntry])
+	// A host that comes back is asked at once, and so is everybody when a session leaves what the app follows: it was archived or deleted, which only the host can tell.
+	followed := core.NewMemo(cx, func() uint64 {
+		var sum uint64
+		add := func(parts ...string) {
+			h := fnv.New64a()
+			for _, p := range parts {
+				_, _ = h.Write([]byte(p + "\x00"))
+			}
+			sum += h.Sum64()
+		}
+		for _, s := range l.sources() {
+			if !s.offline {
+				add("host", s.serverID)
+			}
+			for i := range s.sessions {
+				if !s.sessions[i].Archived {
+					add(s.serverID, s.sessions[i].ID)
+				}
+			}
+		}
+		return sum
+	}).Get
+	on := core.NewMemo(cx, shown).Get
+	cx.Effect(func() {
+		followed()
+		if on() {
+			cx.Untrack(func() { l.Refresh(nil) })
+		}
+	})
+	var tick func()
+	tick = func() {
+		if core.Untracked(cx, on) {
+			l.Refresh(nil)
+		}
+		cx.AfterFunc(sessionListPoll, tick)
+	}
+	cx.AfterFunc(sessionListPoll, tick)
+	return l
+}
+
+// sources are the active host and the others the app reaches (tracked).
+func (l *SessionList) sources() []sessionSource {
+	s := l.app
+	reports := l.reports.Get()
+	id := s.ActiveHostID.Get()
+	// While the host is dialed only its last answer says which daemon it is. A daemon's reports on its own sessions have no host ID.
+	server := s.ServerInfo.Get().ServerID
+	if i := slices.IndexFunc(reports[id], func(r protocol.ControlSessionReport) bool { return r.HostID == "" && r.ServerID != "" }); server == "" && i >= 0 {
+		server = reports[id][i].ServerID
+	}
+	out := []sessionSource{{serverID: cmp.Or(server, id), name: s.ActiveHostName(), offline: s.ConnStatus.Get() != "connected", sessions: s.Sessions.Get(), reports: reports[id]}}
+	for _, h := range s.RemoteHosts() {
+		out = append(out, sessionSource{serverID: cmp.Or(h.ServerID, h.ID), name: h.Name, offline: h.Status == RemoteOffline, sessions: h.Sessions, reports: reports[h.ID]})
+	}
+	return out
+}
+
+// Missing names the hosts of which sessions can be missing (tracked): one that did not answer, or that is away and nothing is known of.
+func (l *SessionList) Missing() []string {
+	failed, listed := l.failed.Get(), map[string]bool{}
+	for _, e := range l.Entries.Get() {
+		listed[e.ServerID] = true
+	}
+	var out []string
+	if failed[l.app.ActiveHostID.Get()] {
+		out = append(out, l.app.ActiveHostName())
+	}
+	for _, h := range l.app.RemoteHosts() {
+		if failed[h.ID] || h.Status == RemoteOffline && !listed[cmp.Or(h.ServerID, h.ID)] {
+			out = append(out, h.Name)
+		}
+	}
+	return out
+}
+
+// Refresh asks every host the app reaches for its sessions, and runs done, if set, once all have answered or failed to. Each is asked and not only the active one, as any of them can be the control center of hosts the others do not know.
+func (l *SessionList) Refresh(done func()) {
+	if done != nil {
+		l.done = append(l.done, done)
+	}
+	if l.asking > 0 {
+		l.again = true
+		return
+	}
+	s := l.app
+	req := protocol.ControlSessionsRequest{Archived: true, Brief: true}
+	ask := func(id string, call func(ctx context.Context, out *protocol.ControlSessionsResponse) error) {
+		l.asking++
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), remoteSessionsTimeout)
+			defer cancel()
+			var res protocol.ControlSessionsResponse
+			err := call(ctx, &res)
+			s.Scope.Post(func() {
+				if !l.gone {
+					l.answered(id, res.Sessions, err)
+				}
+			})
+		}()
+	}
+	if cl := s.HostClient(s.ActiveHostID.GetUntracked()); cl != nil && s.ConnStatus.GetUntracked() == "connected" {
+		ask(s.ActiveHostID.GetUntracked(), func(ctx context.Context, out *protocol.ControlSessionsResponse) error {
+			return cl.Call(ctx, protocol.MsgControlSessionsReq, req, out)
+		})
+	}
+	for _, h := range core.Untracked(l.cx, s.RemoteHosts) {
+		if h.Status != RemoteOffline {
+			ask(h.ID, func(ctx context.Context, out *protocol.ControlSessionsResponse) error {
+				return s.callRemoteHost(ctx, h, protocol.MsgControlSessionsReq, req, out)
+			})
+		}
+	}
+	if l.asking == 0 {
+		l.finish()
+	}
+}
+
+func (l *SessionList) answered(id string, sessions []protocol.ControlSessionReport, err error) {
+	l.cx.Batch(func() {
+		failed := maps.Clone(l.failed.GetUntracked())
+		delete(failed, id)
+		if err != nil {
+			// What it said before stays.
+			failed[id] = true
+		} else {
+			reports := maps.Clone(l.reports.GetUntracked())
+			reports[id] = sessions
+			l.reports.Set(reports)
+		}
+		l.failed.Set(failed)
+	})
+	if l.asking--; l.asking > 0 {
+		return
+	}
+	if l.again {
+		l.again = false
+		l.Refresh(nil)
+		return
+	}
+	l.finish()
+}
+
+func (l *SessionList) finish() {
+	done := l.done
+	l.done = nil
+	for _, f := range done {
+		f()
+	}
+}
+
+// Open shows the session of e on its host, which becomes the active one. It reports false when the app does not reach the host.
+func (l *SessionList) Open(e SessionEntry) bool {
+	s := l.app
+	if e.ServerID == cmp.Or(s.ServerInfo.GetUntracked().ServerID, s.ActiveHostID.GetUntracked()) && s.OpenSession(e.ID) {
+		return true
+	}
+	if !e.Known || e.Offline {
+		return false
+	}
+	s.OpenSessionDeepLink(SessionDeepLink{ServerID: e.ServerID, SessionID: e.ID})
+	return true
+}

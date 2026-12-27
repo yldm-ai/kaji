@@ -711,7 +711,12 @@ func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.Home
 			core.Show{
 				When: func() bool { return offers("deny") },
 				Then: func(cx *core.Scope) core.Node {
-					return small("home-deny-"+key, func() string { return locales.PermissionDeny(cx) }, ui.ButtonOutline, func() { app.DenyCard(row().Card) })
+					return small("home-deny-"+key, func() string {
+						if c := row().Card; c.Kind == state.SlotQuestion && c.Question.Kind != state.QuestionKindPlan {
+							return locales.QuestionDecline(cx)
+						}
+						return locales.PermissionDeny(cx)
+					}, ui.ButtonOutline, func() { app.DenyCard(row().Card) })
 				},
 			},
 			core.Show{
