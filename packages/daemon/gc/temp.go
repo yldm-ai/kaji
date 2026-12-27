@@ -17,7 +17,7 @@ import (
 var tempNames = regexp.MustCompile(`^(go-build\d+|kaji-(snapshot|photo|check|start|playtest|release-test|swarm)-\d+|kaji-task-\d+\.patch|kaji-stt-\d+\.wav)$`)
 
 // storeTempNames are the leftovers of installing a daemon version, in the directory that holds the versions.
-var storeTempNames = regexp.MustCompile(`^\.(trial|package|source)-.+$`)
+var storeTempNames = regexp.MustCompile(`^\.(trial|package|source|receiving)-.+$`)
 
 // partialNames are downloads of a daemon version that did not finish.
 var partialNames = regexp.MustCompile(`^download-.+$`)

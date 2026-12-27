@@ -3,21 +3,18 @@
 #
 #   carry-desktop.sh TARGETS FOLDER
 #
-# TARGETS is the comma-separated list of the NSGo desktop targets the release builds, "" for none. The website, install.sh, install.ps1 and the update check of installed apps all read releases/latest/download/, so each release has to hold an installer for every platform, if only an earlier one.
+# TARGETS is the NSGo desktop target the release builds: macos_arm64, or "" for none. The website, install.sh and the update check of installed apps all read releases/latest/download/, so each release has to hold the macOS installer, if only an earlier one. Only the files named here are carried: what an earlier release had for another platform, such as Windows, stays behind.
 # With CARRY_CACHE set to a folder, the files are kept there under their SHA-256, and the next release takes those that did not change from it.
 set -euo pipefail
-targets=",$1,"
+targets=$1
 folder=$2
+[[ "$targets" != macos_arm64 ]] || exit 0
+if [[ -n "$targets" ]]; then echo "\"$targets\" is not a desktop target of Kaji. Use macos_arm64 or \"\"." >&2; exit 1; fi
 
-patterns=()
-[[ "$targets" == *,macos_arm64,* ]] || patterns+=('kaji-*-macos-arm64.dmg*' 'appcast-macos_arm64.xml*' 'install.sh')
-[[ "$targets" == *,windows_x64,* ]] || patterns+=('kaji-*-windows-x64-setup.exe*' 'appcast-windows_x64.xml*' 'install.ps1' 'kaji-cli-windows-amd64.exe')
-# The app reads the installers of its platform from this signed list. One built now lists only the platforms built now, which installed apps of the other platforms read as "up to date".
-[[ "$targets" != ,, ]] || patterns+=('nsgo-update.yaml*')
-(( ${#patterns[@]} )) || exit 0
+# The app reads its installers from the signed list nsgo-update.yaml.
+patterns=('kaji-*-macos-arm64.dmg*' 'appcast-macos_arm64.xml*' 'install.sh' 'nsgo-update.yaml*')
 
 mkdir -p "$folder"
-# NSGo writes the install scripts of all platforms on every build, for the version it builds. The one of a platform that is not built would ask for an installer nobody uploads, so the carried one takes its place.
 # A connection to GitHub's storage sometimes slows to a crawl while a new one is fast, so curl gives up below 200 kB/s and goes on from there with a new one.
 download() {
   local file="$folder/$1" try
@@ -63,10 +60,7 @@ for pattern in "${patterns[@]}"; do
     exit 1
   fi
 done
-for file in "$folder"/kaji-*-macos-arm64.dmg "$folder"/kaji-*-windows-x64-setup.exe; do
+for file in "$folder"/kaji-*-macos-arm64.dmg; do
   name=${file##*/kaji-}
-  case "$name" in
-    *-macos-arm64.dmg) [[ "$targets" == *,macos_arm64,* ]] || echo "macOS ${name%-macos-arm64.dmg}" ;;
-    *-windows-x64-setup.exe) [[ "$targets" == *,windows_x64,* ]] || echo "Windows ${name%-windows-x64-setup.exe}" ;;
-  esac
+  echo "macOS ${name%-macos-arm64.dmg}"
 done

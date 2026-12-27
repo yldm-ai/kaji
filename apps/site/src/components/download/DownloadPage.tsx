@@ -18,7 +18,7 @@ import { pill } from "../ui/Button";
 import { Command } from "../ui/Command";
 import { usePlatform } from "./usePlatform";
 
-const PLATFORMS: Platform[] = ["macos", "windows", "linux"];
+const PLATFORMS: Platform[] = ["macos", "linux"];
 
 const megabyteFormatters = new Map<string, Intl.NumberFormat>();
 const dateFormatters = new Map<string, Intl.DateTimeFormat>();
@@ -75,7 +75,7 @@ export function DownloadPage() {
       </PageHeader>
 
       <section className="bg-linear-to-b from-pale to-white pb-20">
-        <ul className="wrap relative -mt-14 grid gap-5 lg:grid-cols-3">
+        <ul className="wrap relative -mt-14 grid gap-5 lg:grid-cols-2">
           {PLATFORMS.map((platform) => {
             const text = t.download[platform];
             const mine = platform === current;
@@ -129,8 +129,6 @@ export function DownloadPage() {
             <Command command={INSTALL_COMMANDS.macos} />
             <h3 className="mt-5 mb-2 font-sans font-semibold">{t.download.terminalLinux}</h3>
             <Command command={INSTALL_COMMANDS.linux} />
-            <h3 className="mt-5 mb-2 font-sans font-semibold">{t.download.terminalWindows}</h3>
-            <Command command={INSTALL_COMMANDS.windows} />
           </div>
           <div>
             <h2 className="text-2xl font-semibold sm:text-3xl">{t.download.cli}</h2>
