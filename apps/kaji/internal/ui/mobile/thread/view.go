@@ -60,6 +60,8 @@ type phoneThread struct {
 	// steps is the turn whose steps the sheet lists, and beside whether the sheet of what goes on beside the turn is open.
 	steps             *core.Signal[int64]
 	stepsOpen, asides *core.Signal[bool]
+	// endingSwarm is the swarm that the question about its end is on, "" for none.
+	endingSwarm *core.Signal[string]
 	// request is what the workspace asks, and requestBox where it stands in the transcript. offset and height are the transcript's.
 	request        *core.Ref
 	requestBox     *core.Signal[core.Bounds]
@@ -78,7 +80,7 @@ func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
 		colors:              phone.ColorsOf(cx),
 		held:                core.NewSignal(cx, int64(0)),
 		menu:                newThreadSheet(cx), selecting: newThreadSheet(cx), rewinding: newThreadSheet(cx), forking: newThreadSheet(cx), ruling: newThreadSheet(cx), details: newThreadSheet(cx),
-		steps: core.NewSignal(cx, int64(0)), stepsOpen: core.NewSignal(cx, false), asides: core.NewSignal(cx, false), owned: core.NewSignal(cx, false),
+		steps: core.NewSignal(cx, int64(0)), stepsOpen: core.NewSignal(cx, false), asides: core.NewSignal(cx, false), endingSwarm: core.NewSignal(cx, ""), owned: core.NewSignal(cx, false),
 		request: &core.Ref{}, requestBox: core.NewSignal(cx, core.Bounds{}), offset: core.NewSignal(cx, core.Points(0)), height: core.NewSignal(cx, core.Points(0)),
 		answered: core.NewSignalFunc(cx, state.HeldAnswer{}, nil),
 	}
@@ -135,6 +137,7 @@ func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
 			}
 			t.stepsOpen.Set(false)
 			t.asides.Set(false)
+			t.endingSwarm.Set("")
 			t.owned.Set(false)
 			t.composer.steer.Set(false)
 			t.answered.Set(state.HeldAnswer{})

@@ -3467,6 +3467,40 @@ backgroundWorkStop:
   message: "停止"
 backgroundWorkStopping:
   message: "正在停止…"
+swarmProgress:
+  message: "蜂群 {done}/{total}"
+swarmTitle:
+  message: "蜂群"
+swarmBudget:
+  message: "{cost} / {maxCost}，{minutes} / {maxMinutes} 分钟"
+swarmCounts:
+  message: "{running} 个运行中，{waiting} 个等待中"
+swarmTaskRunning:
+  message: "运行中"
+swarmTaskWaiting:
+  message: "等待中"
+swarmTaskDone:
+  message: "已完成"
+swarmTaskRetries:
+  message: "{count, plural, other {已重试 # 次}}"
+swarmWaitLimit:
+  message: "其他工作者完成后开始"
+swarmWaitRoom:
+  message: "有电脑空闲时开始"
+swarmWaitHost:
+  message: "目前没有电脑能接手"
+swarmWaitRetry:
+  message: "失败，稍后自动继续"
+swarmWaitRetryAt:
+  message: "失败，{time} 自动继续"
+swarmEnd:
+  message: "结束蜂群"
+swarmEnding:
+  message: "正在结束…"
+swarmEndTitle:
+  message: "结束这个蜂群？"
+swarmEndMessage:
+  message: "等待中的任务会取消，运行中的工作者会停止。已提交的内容保留在各自的分支上。"
 subagentsPill:
   message: "{count} 个子智能体"
 subagentsRunning:

@@ -633,6 +633,9 @@ func Start(opts Options) (*Daemon, error) {
 			d.retireSessionPush(protocol.SessionSnapshot{ID: sessionID})
 			d.broadcastSessionEvent(protocol.MsgSessionDeletedEvent, map[string]string{"sessionId": sessionID})
 		},
+		OnSwarm: func(protocol.SwarmEvent, *protocol.TurnLimit) {
+			d.broadcastSessionEvent(protocol.MsgSwarmsChangedEvent, struct{}{})
+		},
 	})
 	d.watchAgentWorkers()
 	d.startLocks()
@@ -1463,6 +1466,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			TranslateReplies:         true,
 			SuggestReplies:           true,
 			SwarmStatus:              true,
+			SwarmEnd:                 true,
 			McpDirectory:             true,
 			FleetSync:                d.sharesHosts(),
 		},

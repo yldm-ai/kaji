@@ -399,6 +399,11 @@ var Parameters = map[string][]string{
 	"ProviderBasedOn":                   {"name"},
 	"TrackTasksProgress":                {"completed", "total"},
 	"BackgroundWorkPill":                {"count"},
+	"SwarmProgress":                     {"done", "total"},
+	"SwarmBudget":                       {"cost", "maxCost", "minutes", "maxMinutes"},
+	"SwarmCounts":                       {"running", "waiting"},
+	"SwarmTaskRetries":                  {"count"},
+	"SwarmWaitRetryAt":                  {"time_"},
 	"SubagentsPill":                     {"count"},
 	"SubagentsRunning":                  {"count"},
 	"SubagentDetachMessage":             {"title"},
@@ -1092,6 +1097,11 @@ type Translation struct {
 	ProviderBasedOn                   func(name string) string
 	TrackTasksProgress                func(completed string, total string) string
 	BackgroundWorkPill                func(count int) string
+	SwarmProgress                     func(done string, total string) string
+	SwarmBudget                       func(cost string, maxCost string, minutes string, maxMinutes string) string
+	SwarmCounts                       func(running string, waiting string) string
+	SwarmTaskRetries                  func(count int) string
+	SwarmWaitRetryAt                  func(time_ string) string
 	SubagentsPill                     func(count int) string
 	SubagentsRunning                  func(count string) string
 	SubagentDetachMessage             func(title string) string
@@ -3069,6 +3079,18 @@ const (
 	textBackgroundWorkOther
 	textBackgroundWorkStop
 	textBackgroundWorkStopping
+	textSwarmTitle
+	textSwarmTaskRunning
+	textSwarmTaskWaiting
+	textSwarmTaskDone
+	textSwarmWaitLimit
+	textSwarmWaitRoom
+	textSwarmWaitHost
+	textSwarmWaitRetry
+	textSwarmEnd
+	textSwarmEnding
+	textSwarmEndTitle
+	textSwarmEndMessage
 	textSubagentsArchiveFinished
 	textSubagentOpen
 	textSubagentArchive
@@ -7196,6 +7218,18 @@ var keyOfText = [numTexts]string{
 	"backgroundWorkOther",
 	"backgroundWorkStop",
 	"backgroundWorkStopping",
+	"swarmTitle",
+	"swarmTaskRunning",
+	"swarmTaskWaiting",
+	"swarmTaskDone",
+	"swarmWaitLimit",
+	"swarmWaitRoom",
+	"swarmWaitHost",
+	"swarmWaitRetry",
+	"swarmEnd",
+	"swarmEnding",
+	"swarmEndTitle",
+	"swarmEndMessage",
 	"subagentsArchiveFinished",
 	"subagentOpen",
 	"subagentArchive",
@@ -11321,6 +11355,18 @@ Heartbeat
 Background
 Stop
 Stopping…
+Swarm
+Running
+Waiting
+Done
+Starts when another worker is done
+Starts when a computer has room
+No computer can take it now
+Failed, goes on by itself soon
+End swarm
+Ending…
+End this swarm?
+Waiting tasks are dropped and running workers are stopped. What they committed stays on their branches.
 Archive finished
 Open
 Archive
@@ -15446,6 +15492,18 @@ MCP サーバー（JSON）
 バックグラウンド
 停止
 停止中…
+スウォーム
+実行中
+待機中
+完了
+ほかのワーカーが終わると始まります
+コンピューターに空きができると始まります
+今は引き受けられるコンピューターがありません
+失敗しました。まもなく自動で再開します
+スウォームを終了
+終了しています…
+このスウォームを終了しますか？
+待機中のタスクは取り消され、実行中のワーカーは停止します。コミット済みの内容はそれぞれのブランチに残ります。
 完了分をアーカイブ
 開く
 アーカイブ
@@ -19571,6 +19629,18 @@ Shell
 后台
 停止
 正在停止…
+蜂群
+运行中
+等待中
+已完成
+其他工作者完成后开始
+有电脑空闲时开始
+目前没有电脑能接手
+失败，稍后自动继续
+结束蜂群
+正在结束…
+结束这个蜂群？
+等待中的任务会取消，运行中的工作者会停止。已提交的内容保留在各自的分支上。
 归档已完成
 打开
 归档
@@ -22482,6 +22552,11 @@ func init() {
 		i18n.MessageSpec{Key: "providerBasedOn", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "trackTasksProgress", Params: []i18n.Param{{Name: "completed", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "backgroundWorkPill", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "swarmProgress", Params: []i18n.Param{{Name: "done", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "swarmBudget", Params: []i18n.Param{{Name: "cost", Kind: i18n.ParamString}, {Name: "maxCost", Kind: i18n.ParamString}, {Name: "minutes", Kind: i18n.ParamString}, {Name: "maxMinutes", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "swarmCounts", Params: []i18n.Param{{Name: "running", Kind: i18n.ParamString}, {Name: "waiting", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "swarmTaskRetries", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "swarmWaitRetryAt", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "subagentsPill", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "subagentsRunning", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "subagentDetachMessage", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
@@ -23649,6 +23724,21 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BackgroundWorkPill != nil {
 		s.BackgroundWorkPill = t.BackgroundWorkPill
+	}
+	if t.SwarmProgress != nil {
+		s.SwarmProgress = t.SwarmProgress
+	}
+	if t.SwarmBudget != nil {
+		s.SwarmBudget = t.SwarmBudget
+	}
+	if t.SwarmCounts != nil {
+		s.SwarmCounts = t.SwarmCounts
+	}
+	if t.SwarmTaskRetries != nil {
+		s.SwarmTaskRetries = t.SwarmTaskRetries
+	}
+	if t.SwarmWaitRetryAt != nil {
+		s.SwarmWaitRetryAt = t.SwarmWaitRetryAt
 	}
 	if t.SubagentsPill != nil {
 		s.SubagentsPill = t.SubagentsPill
@@ -47692,6 +47782,348 @@ func BackgroundWorkStopping(cx *core.Scope) string { return textFor(cx, textBack
 
 // BackgroundWorkStopping is the package's BackgroundWorkStopping in the language of msgs.
 func (msgs Messages) BackgroundWorkStopping() string { return msgs.text(textBackgroundWorkStopping) }
+
+// SwarmProgress says "Swarm {done}/{total}"
+// in the language the app shows under cx.
+//
+// Chip above the composer: how many tasks of the swarm the session started are done.
+func SwarmProgress(cx *core.Scope, done string, total string) string {
+	return For(cx).SwarmProgress(done, total)
+}
+
+// SwarmProgress is the package's SwarmProgress in the language of msgs.
+func (msgs Messages) SwarmProgress(done string, total string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SwarmProgress(done, total))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "swarmProgress", done, total); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SwarmProgress; f != nil {
+					return f(done, total)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "swarmProgress", done, total); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SwarmProgress; f != nil {
+					return f(done, total)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Swarm " + msgs.arg(done) + "/" + msgs.arg(total)
+		case "ja":
+			return "スウォーム " + done + "/" + total
+		case "zh-Hans":
+			return "蜂群 " + done + "/" + total
+		}
+	}
+}
+
+// SwarmTitle says "Swarm"
+// in the language the app shows under cx.
+func SwarmTitle(cx *core.Scope) string { return textFor(cx, textSwarmTitle) }
+
+// SwarmTitle is the package's SwarmTitle in the language of msgs.
+func (msgs Messages) SwarmTitle() string { return msgs.text(textSwarmTitle) }
+
+// SwarmBudget says "{cost} of {maxCost}, {minutes} of {maxMinutes} min"
+// in the language the app shows under cx.
+//
+// What a swarm used of the money and the time it may use.
+func SwarmBudget(cx *core.Scope, cost string, maxCost string, minutes string, maxMinutes string) string {
+	return For(cx).SwarmBudget(cost, maxCost, minutes, maxMinutes)
+}
+
+// SwarmBudget is the package's SwarmBudget in the language of msgs.
+func (msgs Messages) SwarmBudget(cost string, maxCost string, minutes string, maxMinutes string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SwarmBudget(cost, maxCost, minutes, maxMinutes))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "swarmBudget", cost, maxCost, minutes, maxMinutes); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SwarmBudget; f != nil {
+					return f(cost, maxCost, minutes, maxMinutes)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "swarmBudget", cost, maxCost, minutes, maxMinutes); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SwarmBudget; f != nil {
+					return f(cost, maxCost, minutes, maxMinutes)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(cost) + " of " + msgs.arg(maxCost) + ", " + msgs.arg(minutes) + " of " + msgs.arg(maxMinutes) + " min"
+		case "ja":
+			return cost + " / " + maxCost + "、" + minutes + " / " + maxMinutes + " 分"
+		case "zh-Hans":
+			return cost + " / " + maxCost + "，" + minutes + " / " + maxMinutes + " 分钟"
+		}
+	}
+}
+
+// SwarmCounts says "{running} running, {waiting} waiting"
+// in the language the app shows under cx.
+func SwarmCounts(cx *core.Scope, running string, waiting string) string {
+	return For(cx).SwarmCounts(running, waiting)
+}
+
+// SwarmCounts is the package's SwarmCounts in the language of msgs.
+func (msgs Messages) SwarmCounts(running string, waiting string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SwarmCounts(running, waiting))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "swarmCounts", running, waiting); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SwarmCounts; f != nil {
+					return f(running, waiting)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "swarmCounts", running, waiting); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SwarmCounts; f != nil {
+					return f(running, waiting)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(running) + " running, " + msgs.arg(waiting) + " waiting"
+		case "ja":
+			return "実行中 " + running + "、待機中 " + waiting
+		case "zh-Hans":
+			return running + " 个运行中，" + waiting + " 个等待中"
+		}
+	}
+}
+
+// SwarmTaskRunning says "Running"
+// in the language the app shows under cx.
+func SwarmTaskRunning(cx *core.Scope) string { return textFor(cx, textSwarmTaskRunning) }
+
+// SwarmTaskRunning is the package's SwarmTaskRunning in the language of msgs.
+func (msgs Messages) SwarmTaskRunning() string { return msgs.text(textSwarmTaskRunning) }
+
+// SwarmTaskWaiting says "Waiting"
+// in the language the app shows under cx.
+func SwarmTaskWaiting(cx *core.Scope) string { return textFor(cx, textSwarmTaskWaiting) }
+
+// SwarmTaskWaiting is the package's SwarmTaskWaiting in the language of msgs.
+func (msgs Messages) SwarmTaskWaiting() string { return msgs.text(textSwarmTaskWaiting) }
+
+// SwarmTaskDone says "Done"
+// in the language the app shows under cx.
+func SwarmTaskDone(cx *core.Scope) string { return textFor(cx, textSwarmTaskDone) }
+
+// SwarmTaskDone is the package's SwarmTaskDone in the language of msgs.
+func (msgs Messages) SwarmTaskDone() string { return msgs.text(textSwarmTaskDone) }
+
+// SwarmTaskRetries says "{count, plural, one {tried again once} other {tried again # times}}"
+// in the language the app shows under cx.
+func SwarmTaskRetries(cx *core.Scope, count int) string { return For(cx).SwarmTaskRetries(count) }
+
+// SwarmTaskRetries is the package's SwarmTaskRetries in the language of msgs.
+func (msgs Messages) SwarmTaskRetries(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SwarmTaskRetries(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "swarmTaskRetries", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SwarmTaskRetries; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "swarmTaskRetries", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SwarmTaskRetries; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("tried again once")
+			default:
+				b.WriteString("tried again ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" times")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("再試行 ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 回")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("已重试 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 次")
+			}
+			return b.String()
+		}
+	}
+}
+
+// SwarmWaitLimit says "Starts when another worker is done"
+// in the language the app shows under cx.
+func SwarmWaitLimit(cx *core.Scope) string { return textFor(cx, textSwarmWaitLimit) }
+
+// SwarmWaitLimit is the package's SwarmWaitLimit in the language of msgs.
+func (msgs Messages) SwarmWaitLimit() string { return msgs.text(textSwarmWaitLimit) }
+
+// SwarmWaitRoom says "Starts when a computer has room"
+// in the language the app shows under cx.
+func SwarmWaitRoom(cx *core.Scope) string { return textFor(cx, textSwarmWaitRoom) }
+
+// SwarmWaitRoom is the package's SwarmWaitRoom in the language of msgs.
+func (msgs Messages) SwarmWaitRoom() string { return msgs.text(textSwarmWaitRoom) }
+
+// SwarmWaitHost says "No computer can take it now"
+// in the language the app shows under cx.
+func SwarmWaitHost(cx *core.Scope) string { return textFor(cx, textSwarmWaitHost) }
+
+// SwarmWaitHost is the package's SwarmWaitHost in the language of msgs.
+func (msgs Messages) SwarmWaitHost() string { return msgs.text(textSwarmWaitHost) }
+
+// SwarmWaitRetry says "Failed, goes on by itself soon"
+// in the language the app shows under cx.
+func SwarmWaitRetry(cx *core.Scope) string { return textFor(cx, textSwarmWaitRetry) }
+
+// SwarmWaitRetry is the package's SwarmWaitRetry in the language of msgs.
+func (msgs Messages) SwarmWaitRetry() string { return msgs.text(textSwarmWaitRetry) }
+
+// SwarmWaitRetryAt says "Failed, goes on by itself at {time}"
+// in the language the app shows under cx.
+func SwarmWaitRetryAt(cx *core.Scope, time_ string) string { return For(cx).SwarmWaitRetryAt(time_) }
+
+// SwarmWaitRetryAt is the package's SwarmWaitRetryAt in the language of msgs.
+func (msgs Messages) SwarmWaitRetryAt(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SwarmWaitRetryAt(time_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "swarmWaitRetryAt", time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SwarmWaitRetryAt; f != nil {
+					return f(time_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "swarmWaitRetryAt", time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SwarmWaitRetryAt; f != nil {
+					return f(time_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Failed, goes on by itself at " + msgs.arg(time_)
+		case "ja":
+			return "失敗しました。" + time_ + " に自動で再開します"
+		case "zh-Hans":
+			return "失败，" + time_ + " 自动继续"
+		}
+	}
+}
+
+// SwarmEnd says "End swarm"
+// in the language the app shows under cx.
+func SwarmEnd(cx *core.Scope) string { return textFor(cx, textSwarmEnd) }
+
+// SwarmEnd is the package's SwarmEnd in the language of msgs.
+func (msgs Messages) SwarmEnd() string { return msgs.text(textSwarmEnd) }
+
+// SwarmEnding says "Ending…"
+// in the language the app shows under cx.
+func SwarmEnding(cx *core.Scope) string { return textFor(cx, textSwarmEnding) }
+
+// SwarmEnding is the package's SwarmEnding in the language of msgs.
+func (msgs Messages) SwarmEnding() string { return msgs.text(textSwarmEnding) }
+
+// SwarmEndTitle says "End this swarm?"
+// in the language the app shows under cx.
+func SwarmEndTitle(cx *core.Scope) string { return textFor(cx, textSwarmEndTitle) }
+
+// SwarmEndTitle is the package's SwarmEndTitle in the language of msgs.
+func (msgs Messages) SwarmEndTitle() string { return msgs.text(textSwarmEndTitle) }
+
+// SwarmEndMessage says "Waiting tasks are dropped and running workers are stopped. What they committed stays on their branches."
+// in the language the app shows under cx.
+func SwarmEndMessage(cx *core.Scope) string { return textFor(cx, textSwarmEndMessage) }
+
+// SwarmEndMessage is the package's SwarmEndMessage in the language of msgs.
+func (msgs Messages) SwarmEndMessage() string { return msgs.text(textSwarmEndMessage) }
 
 // SubagentsPill says "{count, plural, one {# subagent} other {# subagents}}"
 // in the language the app shows under cx.

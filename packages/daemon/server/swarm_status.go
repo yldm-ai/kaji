@@ -8,7 +8,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// handleSwarmRPC serves swarm.*, which only reads.
+// handleSwarmRPC serves swarm.*.
 func (d *Daemon) handleSwarmRPC(client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgSwarmStatusReq:
@@ -22,6 +22,13 @@ func (d *Daemon) handleSwarmRPC(client *wsClient, sm protocol.SessionMessage) bo
 			res.Events, err = d.sessions.SwarmEvents(req)
 		}
 		d.sendSessionReply(client, protocol.MsgSwarmEventsResp, sm.RequestID, res, err)
+	case protocol.MsgSwarmEndReq:
+		var req protocol.SwarmEndRequest
+		err := json.Unmarshal(sm.Data, &req)
+		if err == nil {
+			err = d.sessions.EndSwarm(req.SwarmID)
+		}
+		d.sendSessionReply(client, protocol.MsgSwarmEndResp, sm.RequestID, struct{}{}, err)
 	default:
 		return false
 	}

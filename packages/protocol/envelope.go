@@ -195,6 +195,8 @@ type ServerFeatures struct {
 	SuggestReplies bool `json:"suggestReplies,omitempty"`
 	// SwarmStatus advertises swarm.status.request and swarm.events.request.
 	SwarmStatus bool `json:"swarmStatus,omitempty"`
+	// SwarmEnd advertises swarm.end.request and swarms.changed.
+	SwarmEnd bool `json:"swarmEnd,omitempty"`
 	// McpDirectory advertises mcp_directory.search.request.
 	McpDirectory bool `json:"mcpDirectory,omitempty"`
 	// FleetSync advertises hub.fleet.sync.request.

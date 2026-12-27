@@ -989,7 +989,7 @@ type finishNotice struct {
 	permission  *protocol.SessionPermissionRequest
 	// held is the cost cap or budget that keeps the child from taking another turn.
 	held *protocol.TurnLimit
-	// budget is the limit of its swarm that stopped the child or kept it from starting.
+	// budget is the end of its swarm that stopped the child or kept it from starting.
 	budget *protocol.TurnLimit
 	// lastReply is the last response of a child on another host, whose timeline is not here.
 	lastReply string

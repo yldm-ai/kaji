@@ -145,6 +145,7 @@ func (t *phoneThread) sheets(cx *core.Scope) core.Node {
 		t.stepsSheet(cx),
 		t.ownSheet(cx),
 		t.besideSheet(cx),
+		swarmEndDialog(cx, t.App, t.endingSwarm),
 		sideChatSheet(cx, app),
 		subagentTranscript(cx, app),
 	}

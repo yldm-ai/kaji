@@ -459,6 +459,8 @@ func TestKajiCommandOutputEnd(t *testing.T) { chat.CommandOutputEnd(t) }
 
 func TestKajiVisualRepliesVisualAcceptance(t *testing.T) { chat.VisualRepliesVisualAcceptance(t) }
 func TestKajiSwarmCanvas(t *testing.T)                   { chat.SwarmCanvas(t) }
+func TestKajiSwarmPanel(t *testing.T)                    { sessions.SwarmPanel(t) }
+func TestKajiPhoneSwarm(t *testing.T)                    { sessions.PhoneSwarm(t) }
 
 func TestKajiTurnEnds(t *testing.T) { chat.TurnEnds(t) }
 

@@ -147,7 +147,7 @@ func (m *Manager) takeUpSwarmTask(subID string, ok func(store.SwarmTask) bool) b
 		}
 		t := *s.Queued
 		resumed = t.Resume
-		t.Starting, t.Resume, t.NotBefore, t.Waiting = false, false, nil, ""
+		t.Starting, t.Resume, t.NotBefore, t.Waiting, t.Cause = false, false, nil, "", ""
 		s.Task, s.Queued, s.StartedAt = &t, nil, &now
 		sub = *s
 		return true
@@ -343,7 +343,7 @@ func (m *Manager) restartSwarmTask(sub store.FinishSubscription, why string, edi
 			return false
 		}
 		fresh := *t
-		fresh.Starting, fresh.Resume, fresh.NotBefore, fresh.Waiting = false, false, nil, ""
+		fresh.Starting, fresh.Resume, fresh.NotBefore, fresh.Waiting, fresh.Cause = false, false, nil, "", ""
 		edit(s)
 		s.Queued, s.Task, s.Remote, s.Branch = &fresh, nil, nil, ""
 		s.StartedAt, s.Pausing, s.FollowingSince = nil, nil, nil
@@ -361,8 +361,8 @@ func (m *Manager) restartSwarmTask(sub store.FinishSubscription, why string, edi
 	return true
 }
 
-// SetSwarmTaskWaiting notes why a queued task gets no worker now. The log hears of it when the reason changes.
-func (m *Manager) SetSwarmTaskWaiting(subID, why string) {
+// SetSwarmTaskWaiting notes why a queued task gets no worker now, as one of the protocol's causes and in words. The log hears of it when the reason changes.
+func (m *Manager) SetSwarmTaskWaiting(subID, cause, why string) {
 	if why = sentence(why); why != "" {
 		why = strings.ToUpper(why[:1]) + why[1:]
 	}
@@ -372,7 +372,7 @@ func (m *Manager) SetSwarmTaskWaiting(subID, why string) {
 			return false
 		}
 		t := *s.Queued
-		t.Waiting = why
+		t.Waiting, t.Cause = why, cause
 		s.Queued = &t
 		sub = *s
 		return true

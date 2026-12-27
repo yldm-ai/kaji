@@ -3,6 +3,7 @@
 package session
 
 import (
+	"context"
 	"slices"
 	"time"
 
@@ -10,7 +11,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// The workers of a swarm share one budget of money and time. When it is used up the swarm ends: tasks without a worker are dropped, workers are stopped where they are, and the lead hears of all in the usual message. See .agents/notes/implemented/feature/2026-12-26-a-swarm-has-a-budget.md.
+// The workers of a swarm share one budget of money and time. When it is used up the swarm ends: tasks without a worker are dropped, workers are stopped where they are, and the lead hears of all in the usual message. A swarm that the user ends goes the same way. See .agents/notes/implemented/feature/2026-12-26-a-swarm-has-a-budget.md.
 
 const (
 	// swarmBudgetCheck is how often a swarm at work is measured against its budget.
@@ -177,21 +178,12 @@ func (m *Manager) CheckSwarmBudget(swarmID string) bool {
 		default:
 			return false
 		}
-		m.orch.mu.Lock()
-		cur, known := m.orch.swarms[swarmID]
-		first := known && cur.Stop == nil
-		if first {
-			cur.Stop, cur.StoppedAt = &stop, new(time.Now().UTC())
-			m.orch.swarms[swarmID] = cur
-			_ = m.store.SaveSwarm(cur)
-		}
-		m.orch.mu.Unlock()
-		if !known {
+		var first, known bool
+		if sw, first, known = m.markSwarmStopped(swarmID, stop); !known {
 			return false
 		}
-		sw = cur
 		if first {
-			m.broadcastSwarm(protocol.SwarmEvent{At: *cur.StoppedAt, SwarmID: swarmID, CallerSessionID: cur.CallerSessionID}, &stop)
+			m.broadcastSwarm(protocol.SwarmEvent{At: *sw.StoppedAt, SwarmID: swarmID, CallerSessionID: sw.CallerSessionID}, &stop)
 		}
 		if lead, ok := m.lookup(sw.CallerSessionID); ok && first {
 			m.recordLimitRow(lead, limitStopItem(stop))
@@ -211,9 +203,56 @@ func (m *Manager) CheckSwarmBudget(swarmID string) bool {
 	return true
 }
 
-// budgetNotice is what the lead hears of a worker that its swarm's budget stopped.
+// markSwarmStopped notes what ends a swarm. first is false when something else had ended it before.
+func (m *Manager) markSwarmStopped(swarmID string, stop protocol.TurnLimit) (sw store.Swarm, first, known bool) {
+	m.orch.mu.Lock()
+	defer m.orch.mu.Unlock()
+	sw, known = m.orch.swarms[swarmID]
+	if first = known && sw.Stop == nil; first {
+		sw.Stop, sw.StoppedAt = &stop, new(time.Now().UTC())
+		m.orch.swarms[swarmID] = sw
+		_ = m.store.SaveSwarm(sw)
+	}
+	return sw, first, known
+}
+
+// EndSwarm ends a swarm for the user, as its budget would: tasks without a worker are dropped, workers are stopped where they are, and the lead hears what is done. A swarm that is already ending goes on with that.
+func (m *Manager) EndSwarm(swarmID string) error {
+	_, subs, ok := m.swarmWithSubs(swarmID)
+	if !ok || !slices.ContainsFunc(subs, func(s store.FinishSubscription) bool { return !s.Done }) {
+		return ErrSwarmOver
+	}
+	_, first, known := m.markSwarmStopped(swarmID, protocol.TurnLimit{StopID: newStopID(), Kind: protocol.LimitSwarmEnded})
+	if !known {
+		return ErrSwarmOver
+	}
+	m.CheckSwarmBudget(swarmID)
+	if hosts := m.remoteSessions(); first && hosts != nil {
+		// watchRemote asks each host too, but only once the question it holds open there is answered.
+		for _, sub := range subs {
+			if r := sub.Remote; r != nil && !sub.Done && sub.Queued == nil {
+				go func() {
+					ctx, cancel := context.WithTimeout(context.Background(), remoteWait)
+					defer cancel()
+					_ = hosts.Call(ctx, r.ServerID, protocol.MsgAbortSessionReq, map[string]string{"sessionId": r.SessionID}, nil)
+				}()
+			}
+		}
+	}
+	return nil
+}
+
+// swarmStopReason says why a swarm ended before its work was done.
+func swarmStopReason(stop *protocol.TurnLimit) string {
+	if stop.Kind == protocol.LimitSwarmEnded {
+		return "the user ended the swarm"
+	}
+	return "the swarm used up its budget"
+}
+
+// budgetNotice is what the lead hears of a worker that was stopped with its swarm.
 func budgetNotice(stop *protocol.TurnLimit) finishNotice {
-	return finishNotice{reason: "was stopped: the swarm used up its budget", event: protocol.SessionNotificationFinished, budget: stop}
+	return finishNotice{reason: "was stopped: " + swarmStopReason(stop), event: protocol.SessionNotificationFinished, budget: stop}
 }
 
 // dropForBudget ends a task that waits for its worker to start or to go on.
@@ -224,7 +263,7 @@ func (m *Manager) dropForBudget(sub store.FinishSubscription, stop *protocol.Tur
 		child = protocol.SessionSnapshot{ID: sub.ChildSessionID, Title: sub.Queued.Title}
 	}
 	if !sub.Queued.Resume {
-		n.reason = "was not started: the swarm used up its budget"
+		n.reason = "was not started: " + swarmStopReason(stop)
 	}
 	if sub.Remote == nil {
 		m.endSubscription(sub, child, n, "")
@@ -256,6 +295,11 @@ func (m *Manager) stopSwarmWorker(sub store.FinishSubscription, stop protocol.Tu
 	la.mu.Lock()
 	snap, between := la.snap, la.handover != nil
 	la.mu.Unlock()
+	if snap.ActiveTurnID != "" && stop.Kind == protocol.LimitSwarmEnded {
+		// The same as if the user had stopped each worker, which leaves no limit in its conversation.
+		_ = m.Abort(snap.ID)
+		return
+	}
 	if snap.ActiveTurnID != "" {
 		m.limits.mu.Lock()
 		r := m.limits.runs[snap.ID]

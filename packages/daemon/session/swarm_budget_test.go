@@ -289,3 +289,95 @@ func TestStoppedSwarmDoesNotWaitForAHostThatIsGone(t *testing.T) {
 		t.Fatalf("message: %s", got)
 	}
 }
+
+func TestTheUserEndsASwarm(t *testing.T) {
+	m, st, _ := budgetManager(t, protocol.DaemonConfig{})
+	m.SetSwarmBudgetClock(5*time.Millisecond, time.Minute)
+	changed := make(chan protocol.SwarmEvent, 20)
+	m.Subscribe("end-test", Listener{OnSwarm: func(ev protocol.SwarmEvent, stop *protocol.TurnLimit) {
+		if stop != nil {
+			t.Errorf("told of a budget: %+v", stop)
+		}
+		changed <- ev
+	}})
+	lead := budgetSession(t, m, "", "Lead")
+	a, b := budgetSession(t, m, lead.ID, "a"), budgetSession(t, m, lead.ID, "b")
+	sw, err := m.OpenSwarm(store.Swarm{CallerSessionID: lead.ID}, []store.SwarmTask{{Title: "a", Prompt: "p"}, {Title: "b", Prompt: "p"}, {Title: "c", Prompt: "p"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, queued, _, _ := m.SwarmState(sw.ID)
+	for i, w := range []string{a.ID, b.ID} {
+		m.PlaceSwarmTask(queued[i].ID, SwarmWorker{Branch: "kaji/" + queued[i].Queued.Title})
+		m.editSwarmTask(queued[i].ID, func(s *store.FinishSubscription) bool { s.ChildSessionID = w; return true })
+		m.SwarmTaskStarted(queued[i].ID)
+	}
+	deliver(t, m, a.ID, "cost:3")
+	waitFor(t, "a to end", func() bool { return m.taskNow(queued[0].ID).Done })
+	deliver(t, m, b.ID, "hang")
+	waitFor(t, "b to work", func() bool { snap, _ := m.Get(b.ID); return snap.ActiveTurnID != "" })
+
+	if err := m.EndSwarm("fg-gone"); !errors.Is(err, ErrSwarmOver) {
+		t.Fatalf("a swarm nobody has: %v", err)
+	}
+	if err := m.EndSwarm(sw.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the message", func() bool { return len(heardOfSwarm(t, st, lead.ID)) > 0 })
+	heard := heardOfSwarm(t, st, lead.ID)
+	if len(heard) != 1 {
+		t.Fatalf("the lead was told %d times: %q", len(heard), heard)
+	}
+	for _, want := range []string{"All 3 sessions", "The user ended the swarm.", "unless the user asks for it", "(a) finished", "(b) was stopped: the user ended the swarm", "branch kaji/b", "(c) was not started: the user ended the swarm"} {
+		if !strings.Contains(heard[0], want) {
+			t.Errorf("the message lacks %q: %s", want, heard[0])
+		}
+	}
+	if strings.Contains(heard[0], "raise the limit") {
+		t.Errorf("the message speaks of a limit: %s", heard[0])
+	}
+	// Stopped by the user, no conversation shows a limit or an error.
+	for _, id := range []string{lead.ID, b.ID} {
+		if _, rows := limitRows(t, m, id); len(rows) != 0 {
+			t.Errorf("limits in the conversation of %s: %+v", id, rows)
+		}
+	}
+	if snap := waitSettled(t, m, b.ID); snap.Status == protocol.SessionStatusError || snap.LastError != "" {
+		t.Errorf("the stopped worker: %s %q", snap.Status, snap.LastError)
+	}
+	for title, want := range map[string]string{"a": "queued started finished", "b": "queued started stopped", "c": "queued stopped"} {
+		if got := eventKinds(t, st, title); got != want {
+			t.Errorf("log of %s: %s, want %s", title, got, want)
+		}
+	}
+	waitFor(t, "the swarm to be forgotten", func() bool { return len(m.Swarms()) == 0 })
+	if err := m.EndSwarm(sw.ID); !errors.Is(err, ErrSwarmOver) {
+		t.Errorf("a second time: %v", err)
+	}
+	if len(changed) == 0 {
+		t.Error("nobody was told of the change")
+	}
+}
+
+func TestTheUserEndsASwarmOnAnotherHost(t *testing.T) {
+	m, sp, _ := newOrchestrationManager(t)
+	m.orch.remotePoll = time.Millisecond
+	host := &budgetHost{cost: 1}
+	m.SetRemoteSessions(host)
+	lead := createChild(t, m, "", "Lead")
+	swarmID, _ := oneWorker(t, m, lead.ID, "kaji-far/se-far", &store.RemoteChild{ServerID: "kaji-far", HostName: "far", SessionID: "se-far", Title: "Far"})
+	if err := m.EndSwarm(swarmID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the message", func() bool { return len(sp.requestsFor(lead.ID)) == 1 })
+	for _, want := range []string{"(Far) was stopped: the user ended the swarm", "(b) was not started"} {
+		if got := sp.requestsFor(lead.ID)[0].Prompt; !strings.Contains(got, want) {
+			t.Errorf("the message lacks %q: %s", want, got)
+		}
+	}
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	if !host.stopped {
+		t.Error("the host was not asked to stop its worker")
+	}
+}

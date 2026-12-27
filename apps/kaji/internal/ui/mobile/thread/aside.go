@@ -223,13 +223,13 @@ func pendingBubble(cx *core.Scope, id, sheet string, text, why func() string, no
 	}}
 }
 
-// asideCount is how many things go on beside the turn: a goal, loops, work in the background, sub-agents and side chats (tracked).
+// asideCount is how many things go on beside the turn: a goal, loops, swarms, work in the background, sub-agents and side chats (tracked).
 func (t *phoneThread) asideCount() int {
 	a := t.Session()
 	if a == nil {
 		return 0
 	}
-	n := len(a.BackgroundWork) + len(workspace.ChildSessions(t.App, a.ID)) + len(workspace.VisibleProviderSubagents(a)) + len(t.App.SideChatsOf(a.ID)) + len(t.App.Loops(a.ID))
+	n := len(a.BackgroundWork) + len(workspace.ChildSessions(t.App, a.ID)) + len(workspace.VisibleProviderSubagents(a)) + len(t.App.SideChatsOf(a.ID)) + len(t.App.Loops(a.ID)) + len(t.App.SwarmsOf(a.ID))
 	if a.Goal != nil {
 		n++
 	}
@@ -240,6 +240,9 @@ func (t *phoneThread) asideCount() int {
 func (t *phoneThread) beside(cx *core.Scope) core.Node {
 	return core.Show{When: func() bool { return t.asideCount() > 0 }, Then: func(cx *core.Scope) core.Node {
 		return threadLine{TestID: "thread-beside", Icon: lucide.Workflow, Tint: t.colors.Muted, Text: func() string {
+			if swarms := t.App.SwarmsOf(t.SessionID()); len(swarms) > 0 {
+				return workspace.SwarmProgress(cx, swarms)
+			}
 			// A single one says what it is.
 			if a := t.Session(); a != nil && t.asideCount() == 1 {
 				switch subs := workspace.VisibleProviderSubagents(a); {
@@ -297,7 +300,7 @@ func (r asideRow) Render(cx *core.Scope) core.Node {
 	}}
 }
 
-// besideSheet lists the goal, the loops, the work in the background, the sub-agents and the side chats of the session.
+// besideSheet lists the goal, the loops, the swarms, the work in the background, the sub-agents and the side chats of the session.
 func (t *phoneThread) besideSheet(cx *core.Scope) core.Node {
 	app, colors := t.App, t.colors
 	session := func() protocol.SessionSnapshot {
@@ -353,6 +356,7 @@ func (t *phoneThread) besideSheet(cx *core.Scope) core.Node {
 				phone.Hairline(cx, reviewui.StepEdge),
 			}
 		}),
+		t.swarmRows(cx),
 		core.EachFunc(func() []protocol.BackgroundWorkItem { return session().BackgroundWork }, func(it protocol.BackgroundWorkItem) string { return it.ID + it.StopToken }, workspace.EqualBackgroundWorkItem, func(cx *core.Scope, it func() protocol.BackgroundWorkItem, _ func() int) core.Node {
 			now, stopping := workspace.EverySecond(cx), core.NewSignal(cx, false)
 			first := core.Untracked(cx, it)

@@ -3467,6 +3467,40 @@ backgroundWorkStop:
   message: "停止"
 backgroundWorkStopping:
   message: "停止中…"
+swarmProgress:
+  message: "スウォーム {done}/{total}"
+swarmTitle:
+  message: "スウォーム"
+swarmBudget:
+  message: "{cost} / {maxCost}、{minutes} / {maxMinutes} 分"
+swarmCounts:
+  message: "実行中 {running}、待機中 {waiting}"
+swarmTaskRunning:
+  message: "実行中"
+swarmTaskWaiting:
+  message: "待機中"
+swarmTaskDone:
+  message: "完了"
+swarmTaskRetries:
+  message: "{count, plural, other {再試行 # 回}}"
+swarmWaitLimit:
+  message: "ほかのワーカーが終わると始まります"
+swarmWaitRoom:
+  message: "コンピューターに空きができると始まります"
+swarmWaitHost:
+  message: "今は引き受けられるコンピューターがありません"
+swarmWaitRetry:
+  message: "失敗しました。まもなく自動で再開します"
+swarmWaitRetryAt:
+  message: "失敗しました。{time} に自動で再開します"
+swarmEnd:
+  message: "スウォームを終了"
+swarmEnding:
+  message: "終了しています…"
+swarmEndTitle:
+  message: "このスウォームを終了しますか？"
+swarmEndMessage:
+  message: "待機中のタスクは取り消され、実行中のワーカーは停止します。コミット済みの内容はそれぞれのブランチに残ります。"
 subagentsPill:
   message: "サブエージェント {count}"
 subagentsRunning:

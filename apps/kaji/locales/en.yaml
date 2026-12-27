@@ -3562,6 +3562,42 @@ backgroundWorkStop:
   message: "Stop"
 backgroundWorkStopping:
   message: "Stopping…"
+swarmProgress:
+  message: "Swarm {done}/{total}"
+  description: "Chip above the composer: how many tasks of the swarm the session started are done."
+swarmTitle:
+  message: "Swarm"
+swarmBudget:
+  message: "{cost} of {maxCost}, {minutes} of {maxMinutes} min"
+  description: "What a swarm used of the money and the time it may use."
+swarmCounts:
+  message: "{running} running, {waiting} waiting"
+swarmTaskRunning:
+  message: "Running"
+swarmTaskWaiting:
+  message: "Waiting"
+swarmTaskDone:
+  message: "Done"
+swarmTaskRetries:
+  message: "{count, plural, one {tried again once} other {tried again # times}}"
+swarmWaitLimit:
+  message: "Starts when another worker is done"
+swarmWaitRoom:
+  message: "Starts when a computer has room"
+swarmWaitHost:
+  message: "No computer can take it now"
+swarmWaitRetry:
+  message: "Failed, goes on by itself soon"
+swarmWaitRetryAt:
+  message: "Failed, goes on by itself at {time}"
+swarmEnd:
+  message: "End swarm"
+swarmEnding:
+  message: "Ending…"
+swarmEndTitle:
+  message: "End this swarm?"
+swarmEndMessage:
+  message: "Waiting tasks are dropped and running workers are stopped. What they committed stays on their branches."
 subagentsPill:
   message: "{count, plural, one {# subagent} other {# subagents}}"
 subagentsRunning:

@@ -19,3 +19,8 @@ func (c *Client) SwarmEvents(ctx context.Context, req protocol.SwarmEventsReques
 	err := c.Call(ctx, protocol.MsgSwarmEventsReq, req, &out)
 	return out.Events, err
 }
+
+// EndSwarm ends a swarm: its waiting tasks are dropped, its workers are stopped and its lead hears what is done (ServerFeatures.SwarmEnd).
+func (c *Client) EndSwarm(ctx context.Context, swarmID string) error {
+	return c.Call(ctx, protocol.MsgSwarmEndReq, protocol.SwarmEndRequest{SwarmID: swarmID}, nil)
+}

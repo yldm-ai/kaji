@@ -28,6 +28,7 @@ type detachRef struct {
 const (
 	trackTasks      = "tasks"
 	trackBackground = "background"
+	trackSwarm      = "swarm"
 	trackSubagents  = "subagents"
 	trackSideChats  = "side_chats"
 )
@@ -90,15 +91,18 @@ func trackPill(cx *core.Scope, testID string, icon func() *core.SVG, text func()
 	}
 }
 
-// composerTrackSet is the selected session's tracks the composer tray shows as pills — the latest task list, the session's background work, its subagents and its side chats — each opening its panel, plus the subagent transcript and detach dialogs.
+// composerTrackSet is the selected session's tracks the composer tray shows as pills — the latest task list, the session's background work, the swarms it started, its subagents and its side chats — each opening its panel, plus the subagent transcript and detach dialogs.
 type composerTrackSet struct {
 	app          *state.AppState
 	todos        func() []protocol.TodoItem
 	bgItems      func() []protocol.BackgroundWorkItem
+	swarms       func() []protocol.SwarmInfo
 	children     func() []protocol.SessionSnapshot
 	sideChats    func() []protocol.SessionSnapshot
 	providerSubs func() []protocol.ProviderSubagent
 	detachTarget *core.Signal[detachRef]
+	// endingSwarm is the swarm that the question about its end is on, "" for none.
+	endingSwarm *core.Signal[string]
 }
 
 func newComposerTracks(cx *core.Scope, app *state.AppState, timeline func() []protocol.TimelineRow) *composerTrackSet {
@@ -159,10 +163,12 @@ func newComposerTracks(cx *core.Scope, app *state.AppState, timeline func() []pr
 			}
 			return nil
 		},
+		swarms:       workspace.SwarmsMemo(cx, app, app.SelectedSessionID.Get),
 		children:     children,
 		sideChats:    sideChats,
 		providerSubs: providerSubs,
 		detachTarget: core.NewSignal(cx, detachRef{}),
+		endingSwarm:  core.NewSignal(cx, ""),
 	}
 }
 
@@ -205,6 +211,8 @@ func (t *composerTrackSet) has(track string) bool {
 		return len(t.todos()) > 0
 	case trackBackground:
 		return len(t.bgItems()) > 0
+	case trackSwarm:
+		return len(t.swarms()) > 0
 	case trackSubagents:
 		return t.subagentCount() > 0
 	case trackSideChats:
@@ -244,6 +252,7 @@ func (t *composerTrackSet) pills(cx *core.Scope, active func(track string) bool,
 			}
 			return false
 		}),
+		pill(trackSwarm, "track-pill-swarm", lucide.Network, func() string { return workspace.SwarmProgress(cx, t.swarms()) }, func() bool { return true }),
 		pill(trackSubagents, "track-pill-subagents", lucide.Workflow, func() string {
 			text := locales.SubagentsPill(cx, t.subagentCount())
 			if n := t.runningSubagents(); n > 0 {
@@ -279,6 +288,7 @@ func (t *composerTrackSet) panel(cx *core.Scope, open func() string) core.Node {
 				Children: []core.Node{
 					motion.Reveal{When: func() bool { return open() == trackTasks }, Then: func(cx *core.Scope) core.Node { return taskListPanel(cx, t.todos) }},
 					motion.Reveal{When: func() bool { return open() == trackBackground }, Then: func(cx *core.Scope) core.Node { return backgroundWorkPanel(cx, t.app, t.bgItems) }},
+					motion.Reveal{When: func() bool { return open() == trackSwarm }, Then: func(cx *core.Scope) core.Node { return swarmPanel(cx, t.app, t.swarms, t.endingSwarm) }},
 					motion.Reveal{When: func() bool { return open() == trackSubagents }, Then: func(cx *core.Scope) core.Node {
 						return subagentsPanel(cx, t.app, t.children, t.providerSubs, t.finishedSubagents, t.detachTarget)
 					}},
@@ -289,11 +299,12 @@ func (t *composerTrackSet) panel(cx *core.Scope, open func() string) core.Node {
 	}
 }
 
-// dialogs are the subagent transcript and the detach confirmation the subagents panel opens.
+// dialogs are the subagent transcript and the detach confirmation the subagents panel opens, and the question before a swarm ends.
 func (t *composerTrackSet) dialogs(cx *core.Scope) core.Node {
 	detachTarget, app := t.detachTarget, t.app
 	return core.Group{
 		workspace.SubagentTranscriptDialog(cx, app),
+		swarmEndDialog(cx, app, t.endingSwarm),
 		motion.AlertDialog{
 			TestID:    "subagent-detach-dialog",
 			Open:      func() bool { return detachTarget.Get().ID != "" },

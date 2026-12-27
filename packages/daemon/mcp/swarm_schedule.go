@@ -146,7 +146,7 @@ func (p *swarmScheduler) round(ctx context.Context, s *Server, swarmID string, f
 	}
 	if len(running) >= limit && !slices.ContainsFunc(queued, preempts) {
 		for _, sub := range queued {
-			s.sessions.SetSwarmTaskWaiting(sub.ID, waitReason(sub, atLimit(limit)))
+			s.noteWaiting(sub.ID, waitReason(sub, atLimit(limit)))
 		}
 		return
 	}
@@ -170,7 +170,7 @@ func (p *swarmScheduler) round(ctx context.Context, s *Server, swarmID string, f
 	}
 	var starts []start
 	// waits and fails say what becomes of the tasks that get no worker now.
-	waits, fails := map[string]string{}, map[string]string{}
+	waits, fails := map[string]wait{}, map[string]string{}
 	var urgent []store.FinishSubscription
 	if k := f.kept; k != nil && (time.Since(k.at) > p.patience || !slices.ContainsFunc(queued, func(sub store.FinishSubscription) bool { return sub.ID == k.taskID })) {
 		f.kept = nil
@@ -182,7 +182,7 @@ func (p *swarmScheduler) round(ctx context.Context, s *Server, swarmID string, f
 	}
 	for _, sub := range queued {
 		if delayed(sub) {
-			waits[sub.ID] = waitReason(sub, "")
+			waits[sub.ID] = waitReason(sub, wait{})
 			continue
 		}
 		if len(running)+len(starts) >= limit {
@@ -192,19 +192,19 @@ func (p *swarmScheduler) round(ctx context.Context, s *Server, swarmID string, f
 		}
 		r.consider(sub)
 		must := len(running)+len(starts) == 0
-		host, why, missing := r.choose(sub, must)
+		host, w, missing := r.choose(sub, must)
 		if missing {
 			if at, ok := f.lost[sub.ID]; !ok {
 				f.lost[sub.ID] = time.Now()
 			} else if time.Since(at) > p.patience {
-				fails[sub.ID] = why
+				fails[sub.ID] = w.why
 				continue
 			}
 		} else {
 			delete(f.lost, sub.ID)
 		}
 		if host == nil {
-			waits[sub.ID] = why
+			waits[sub.ID] = w
 			urgent = append(urgent, sub)
 			continue // a later task may be smaller or go to another host
 		}
@@ -216,8 +216,8 @@ func (p *swarmScheduler) round(ctx context.Context, s *Server, swarmID string, f
 	for _, sub := range queued {
 		if why := fails[sub.ID]; why != "" {
 			s.sessions.FailSwarmTask(sub, why)
-		} else if why := waits[sub.ID]; why != "" {
-			s.sessions.SetSwarmTaskWaiting(sub.ID, why)
+		} else if w := waits[sub.ID]; w.why != "" {
+			s.noteWaiting(sub.ID, w)
 		}
 	}
 
@@ -256,15 +256,22 @@ func delayed(sub store.FinishSubscription) bool {
 	return sub.Queued.NotBefore != nil && time.Until(*sub.Queued.NotBefore) > 0
 }
 
-func atLimit(limit int) string {
-	return fmt.Sprintf("the swarm may run %d workers at once, and they are all taken", limit)
+// wait is why a task gets no worker now: one of the protocol's causes, and the words for it.
+type wait struct{ cause, why string }
+
+func atLimit(limit int) wait {
+	return wait{protocol.SwarmWaitLimit, fmt.Sprintf("the swarm may run %d workers at once, and they are all taken", limit)}
 }
 
-func waitReason(sub store.FinishSubscription, why string) string {
+func waitReason(sub store.FinishSubscription, w wait) wait {
 	if delayed(sub) {
-		return "its worker failed and goes on after a pause"
+		return wait{protocol.SwarmWaitRetry, "its worker failed and goes on after a pause"}
 	}
-	return why
+	return w
+}
+
+func (s *Server) noteWaiting(taskID string, w wait) {
+	s.sessions.SetSwarmTaskWaiting(taskID, w.cause, w.why)
 }
 
 // victims lists the workers a task may have paused, the one to pause first at the front: the least urgent, and of those the one that did the least since it went on.
@@ -360,7 +367,7 @@ func (h *swarmHost) mismatch(t store.SwarmTask) string {
 }
 
 // choose finds the host for the task the hosts were last measured against. Without one it says why, and whether that is because no host can take the task at all rather than for want of room. must places the task without room too. The caller holds p.mu.
-func (r *swarmRound) choose(sub store.FinishSubscription, must bool) (host *swarmHost, why string, missing bool) {
+func (r *swarmRound) choose(sub store.FinishSubscription, must bool) (host *swarmHost, w wait, missing bool) {
 	t := sub.Queued
 	if t.Resume || t.Host != "" {
 		var h *swarmHost
@@ -368,18 +375,18 @@ func (r *swarmRound) choose(sub store.FinishSubscription, must bool) (host *swar
 		case t.Resume:
 			if h = r.host(hostID(sub)); h == nil || h.offline {
 				// The one who follows the worker decides when its host is lost.
-				return nil, "its worker is on " + sub.Remote.HostName + ", which is not connected", false
+				return nil, wait{protocol.SwarmWaitHost, "its worker is on " + sub.Remote.HostName + ", which is not connected"}, false
 			}
 			if h.down != "" {
-				return nil, "its worker is on " + h.name + ", which cannot take workers: " + h.down, true
+				return nil, wait{protocol.SwarmWaitHost, "its worker is on " + h.name + ", which cannot take workers: " + h.down}, true
 			}
 		default:
 			var err error
 			if h, err = r.pinned(t.Host); err != nil {
-				return nil, "it needs host " + t.Host + ", which is not connected", true
+				return nil, wait{protocol.SwarmWaitHost, "it needs host " + t.Host + ", which is not connected"}, true
 			}
 			if why := cmp.Or(h.skip, h.unfit); why != "" {
-				return nil, "it needs host " + h.name + ", which cannot take workers: " + why, h.unfit != keptUnfit
+				return nil, wait{protocol.SwarmWaitHost, "it needs host " + h.name + ", which cannot take workers: " + why}, h.unfit != keptUnfit
 			}
 		}
 		c := *h
@@ -387,23 +394,23 @@ func (r *swarmRound) choose(sub store.FinishSubscription, must bool) (host *swar
 			c.skip = ""
 		}
 		if h.unfit != "" || (!must && !c.room(r.maxLoad)) {
-			return nil, "host " + h.name + " has no room for it: " + cmp.Or(h.unfit, h.crowded()), false
+			return nil, wait{protocol.SwarmWaitRoom, "host " + h.name + " has no room for it: " + cmp.Or(h.unfit, h.crowded())}, false
 		}
 		h.take()
-		return h, "", false
+		return h, wait{}, false
 	}
 	if h := placeWithRoom(r.hosts, r.maxLoad); h != nil {
-		return h, "", false
+		return h, wait{}, false
 	}
 	if must {
 		if h := placeWorker(r.hosts); h != nil {
-			return h, "", false
+			return h, wait{}, false
 		}
 	}
 	if slices.ContainsFunc(r.hosts, func(h *swarmHost) bool { return h.usable() || (h.skip == "" && h.unfit == keptUnfit) }) {
-		return nil, "no host that can take it has room", false
+		return nil, wait{protocol.SwarmWaitRoom, "no host that can take it has room"}, false
 	}
-	return nil, r.nobody(), true
+	return nil, wait{protocol.SwarmWaitHost, r.nobody()}, true
 }
 
 // nobody says why no host can take the task they were last measured against.
@@ -772,7 +779,7 @@ func (r *swarmRound) resume(ctx context.Context, sub store.FinishSubscription) {
 		r.s.sessions.FailSwarmTask(sub, err.Error())
 		return
 	}
-	r.s.sessions.SetSwarmTaskWaiting(sub.ID, "its worker could not be reached: "+err.Error())
+	r.s.noteWaiting(sub.ID, wait{protocol.SwarmWaitHost, "its worker could not be reached: " + err.Error()})
 }
 
 // makeWorkspace creates a task's worktree on host, which first clones the repository when it does not have it.

@@ -17,12 +17,17 @@ import (
 
 func TestSwarmStatusAndEventsRPC(t *testing.T) {
 	d := startTestDaemon(t, t.TempDir())
-	cl, err := dialAs(t, d, "", client.EventHandlers{})
+	changed := make(chan struct{}, 100)
+	cl, err := dialAs(t, d, "", client.EventHandlers{OnEvent: func(sm protocol.SessionMessage) {
+		if sm.Type == protocol.MsgSwarmsChangedEvent {
+			changed <- struct{}{}
+		}
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cl.ServerInfo().Features.SwarmStatus {
-		t.Fatal("the daemon does not advertise swarmStatus")
+	if f := cl.ServerInfo().Features; !f.SwarmStatus || !f.SwarmEnd {
+		t.Fatal("the daemon does not advertise swarmStatus and swarmEnd")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -46,6 +51,21 @@ func TestSwarmStatusAndEventsRPC(t *testing.T) {
 	}
 	if two := swarms[0].Tasks[1]; two.State != protocol.SwarmStateRunning || two.Host != "far" || two.SessionID == "" {
 		t.Errorf("a task on another host: %+v", two)
+	}
+	select {
+	case <-changed:
+	case <-ctx.Done():
+		t.Error("no client heard of the new swarm")
+	}
+
+	if err := cl.EndSwarm(ctx, sw.ID); err != nil {
+		t.Fatal(err)
+	}
+	if swarms, err = cl.SwarmStatus(ctx); err != nil || (len(swarms) == 1 && (swarms[0].Budget.Stop == nil || swarms[0].Budget.Stop.Kind != protocol.LimitSwarmEnded)) {
+		t.Errorf("after the end: %+v, %v", swarms, err)
+	}
+	if err := cl.EndSwarm(ctx, "fg-gone"); err == nil {
+		t.Error("a swarm nobody has was ended")
 	}
 
 	for i := range 6 {
@@ -99,5 +119,8 @@ func TestSwarmRPCsNeedWhatListingSessionsNeeds(t *testing.T) {
 		if newSessionPermissions(nil).allowsInbound(msg) {
 			t.Errorf("a client without permissions may send %s", msg)
 		}
+	}
+	if viewer.allowsInbound(protocol.MsgSwarmEndReq) {
+		t.Error("a viewer may end a swarm")
 	}
 }

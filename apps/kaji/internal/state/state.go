@@ -262,6 +262,10 @@ type AppState struct {
 	Plugins          *core.Signal[[]protocol.PluginManifest]
 	ProviderSessions *core.Signal[[]protocol.ProviderSessionSummary]
 
+	// Swarms are the swarms at work on the active host, oldest first (swarms.go). swarmsReading and swarmsStale keep to one read at a time.
+	Swarms                     *core.Signal[[]protocol.SwarmInfo]
+	swarmsReading, swarmsStale bool
+
 	// workspaceWrites and sessionWrites number the local workspace and session writes for RefreshAll (workspace_writes.go).
 	workspaceWrites writeLog
 	sessionWrites   writeLog
@@ -726,6 +730,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		Providers:            core.NewSignalFunc(cx, []protocol.ProviderSnapshotEntry(nil), nil),
 		Commands:             core.NewSignalFunc(cx, []protocol.SlashCommand(nil), nil),
 		Schedules:            core.NewSignalFunc(cx, []protocol.Schedule(nil), nil),
+		Swarms:               core.NewSignalFunc(cx, []protocol.SwarmInfo(nil), nil),
 		Plugins:              core.NewSignalFunc(cx, []protocol.PluginManifest(nil), nil),
 		ProviderSessions:     core.NewSignalFunc(cx, []protocol.ProviderSessionSummary(nil), nil),
 		SelectedWorkspaceID:  core.NewSignal(cx, ""),

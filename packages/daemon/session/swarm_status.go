@@ -68,7 +68,7 @@ func (m *Manager) swarmTaskState(sub store.FinishSubscription) protocol.SwarmTas
 		st.State = protocol.SwarmStateWaiting
 		// The reason is from before room was found for a worker that is starting.
 		if !sub.Queued.Starting {
-			st.Reason, st.NotBefore = sub.Queued.Waiting, sub.Queued.NotBefore
+			st.Reason, st.Cause, st.NotBefore = sub.Queued.Waiting, sub.Queued.Cause, sub.Queued.NotBefore
 		}
 	}
 	return st

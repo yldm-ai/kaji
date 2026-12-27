@@ -72,6 +72,8 @@ type SwarmTask struct {
 	NotBefore *time.Time `json:"notBefore,omitempty"`
 	// Waiting says why the task has no worker at work, as last looked at.
 	Waiting string `json:"waiting,omitempty"`
+	// Cause is the protocol's name for that reason, empty from an older daemon.
+	Cause string `json:"cause,omitempty"`
 }
 
 // Swarm is what the workers of one swarm have in common. It lives until the message about all of them is out, so a restarted daemon can start the workers that are still queued.

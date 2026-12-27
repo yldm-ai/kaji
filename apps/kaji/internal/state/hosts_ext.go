@@ -347,6 +347,7 @@ func (s *AppState) afterHostConnected(cl *client.Client) {
 	}()
 	s.Scope.Post(s.SyncBackgroundHosts)
 	s.Scope.Post(s.Mirror.Refresh)
+	s.Scope.Post(s.refreshSwarms)
 	s.Resources.loadPressure(cl)
 	s.RemoteDesktop.afterConnect(cl)
 	s.StudioCompany.load(cl)
@@ -423,6 +424,8 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		if json.Unmarshal(sm.Data, &st) == nil {
 			s.Scope.Post(func() { s.RemoteDesktop.applySessionsEvent(st) })
 		}
+	case protocol.MsgSwarmsChangedEvent:
+		s.Scope.Post(s.refreshSwarms)
 	case protocol.MsgCanvasFrameEvent:
 		s.applyCanvasFrame(sm)
 	case protocol.MsgHostPressureEvent:
@@ -470,6 +473,7 @@ func (s *AppState) swapHostLists(id string) {
 	s.Sessions.Set(slices.Clone(next.Sessions))
 	s.Labels.Set(nil)
 	s.Schedules.Set(nil)
+	s.Swarms.Set(nil)
 	s.Terminals.Set(nil)
 	s.Bots.StudioItems.Set(nil)
 	// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.

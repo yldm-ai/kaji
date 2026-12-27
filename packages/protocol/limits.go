@@ -38,6 +38,8 @@ const (
 	// LimitSwarmCost and LimitSwarmTime stop all workers of a swarm that used up its budget.
 	LimitSwarmCost = "swarm_cost"
 	LimitSwarmTime = "swarm_time"
+	// LimitSwarmEnded marks a swarm that the user ended. It has no measure and stands in no conversation.
+	LimitSwarmEnded = "swarm_ended"
 )
 
 // Limit measures: what a TurnLimit's Limit and Used count.
@@ -65,9 +67,9 @@ func (l *TurnLimit) Holds() bool {
 	return l != nil && (l.Kind == LimitCostCap || l.Kind == LimitBudget)
 }
 
-// OfSwarm reports whether the limit is one of a whole swarm, which no setting of a single session raises.
+// OfSwarm reports whether the stop is one of a whole swarm, which no setting of a single session raises.
 func (l *TurnLimit) OfSwarm() bool {
-	return l != nil && (l.Kind == LimitSwarmCost || l.Kind == LimitSwarmTime)
+	return l != nil && (l.Kind == LimitSwarmCost || l.Kind == LimitSwarmTime || l.Kind == LimitSwarmEnded)
 }
 
 // ChildBudget is what a session may spend over its life: turns, input and output tokens, and cost. A zero limit is no limit. Lead sessions give one to the sessions they create; the daemon's child_session_default_budget applies when they do not.
@@ -118,6 +120,8 @@ func (l TurnLimit) Text() string {
 		return fmt.Sprintf("Swarm cost limit reached (%s of %s used) — its workers were stopped", amount(l.Used), amount(l.Limit))
 	case LimitSwarmTime:
 		return fmt.Sprintf("Swarm time limit reached (%s) — its workers were stopped", amount(l.Limit))
+	case LimitSwarmEnded:
+		return "The user ended the swarm"
 	}
 	return "Budget used up: " + amount(l.Limit)
 }
