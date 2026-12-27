@@ -21,7 +21,7 @@ Kaji lets you run AI coding agents on your computer or a remote host. Follow the
 
 ## Install Kaji
 
-Kaji supports Linux, macOS and iOS. Linux runs the daemon and the CLI, macOS also has the desktop app, and an iPhone or iPad connects to a computer that runs Kaji, see [Pair a phone](#pair-a-phone).
+Kaji supports Linux, macOS and iOS. macOS and Linux have the desktop app, the daemon and the CLI, and an iPhone or iPad connects to a computer that runs Kaji, see [Pair a phone](#pair-a-phone).
 
 The desktop app includes the CLI and manages a local daemon for you. Choose the standalone CLI only if you want to run Kaji from a terminal without installing the app.
 
@@ -29,8 +29,8 @@ The desktop app includes the CLI and manages a local daemon for you. Choose the 
 | --- | --- | --- |
 | macOS · Apple silicon | [DMG](https://kaji.yldm.ai/download) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-darwin-arm64) |
 | macOS · Intel | None | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-darwin-amd64) |
-| Linux · x64 | None, [run the daemon](#linux) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-linux-amd64) |
-| Linux · arm64 | None, [run the daemon](#linux) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-linux-arm64) |
+| Linux · x64 | [Install script, .deb or AppImage](#linux) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-linux-amd64) |
+| Linux · arm64 | [Install script, .deb or AppImage](#linux) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-linux-arm64) |
 
 On macOS, open the signed and notarized DMG and drag Kaji to Applications.
 
@@ -38,7 +38,13 @@ To check a standalone CLI download, run `chmod +x kaji-cli && ./kaji-cli version
 
 ### Linux
 
-Kaji has no desktop app for Linux. A Linux computer runs the daemon and your sessions, and you work with it from Kaji on a Mac. The easiest way is to install it [over SSH](#another-computer-over-ssh) from there. To install it on the Linux computer itself, put `kaji-cli` in `~/.local/bin`, make it executable and run `kaji-cli daemon service install`. `kaji-cli daemon pair` then prints a link that connects another computer.
+```sh
+curl -fsSL https://github.com/yldm-ai/kaji/releases/latest/download/install.sh | sh
+```
+
+On a computer with a desktop the script installs the app: the `.deb` on Debian and Ubuntu, elsewhere the AppImage, in `~/Applications` and in the menu. Both are also in the [latest release](https://github.com/yldm-ai/kaji/releases/latest). The app needs GTK 4.14 or newer, as in Ubuntu 24.04, Debian 13, Fedora and Arch, and it updates itself.
+
+On a server the script puts only `kaji-cli` into `~/.local/bin`. Run `~/.local/bin/kaji-cli daemon service install` to start the daemon, which runs your sessions, and `~/.local/bin/kaji-cli daemon pair` for a link that connects another computer. You can also install it [over SSH](#another-computer-over-ssh) from Kaji on your computer. `KAJI_INSTALL=app` or `KAJI_INSTALL=cli` before `sh` chooses for the script.
 
 The daemon updates itself, see [Updates](#standalone-daemons).
 
@@ -108,7 +114,7 @@ A build without a GitHub app of its own needs `--client-id` once, with the clien
 
 ### Credentials for connected hosts
 
-One command gives every connected host credentials of its own, now and whenever one joins. Run it once, on the computer that is signed in with `everyapi auth login` and `gh auth login`:
+One command gives every connected host credentials of its own, now and whenever one joins. Run it once, on the [control computer](#the-control-computer), signed in there with `everyapi auth login` and `gh auth login`:
 
 ```sh
 kaji host credentials enable --quota 50 --repo owner/repo
@@ -201,9 +207,25 @@ kaji daemon config set cloud.gcp.images '{go: "my-go-{arch}", cuda: projects/sha
 
 At AWS an image is an ID or a value of the tag `kaji-image`. At Google Cloud it is a family in your project or `projects/PROJECT/global/images/[family/]NAME`. An image of your own has to be made from Ubuntu with cloud-init. Run `cloud-init clean` before you save it, and leave credentials out. The daemon's AWS credentials need `ec2:DescribeImages`.
 
+### The control computer
+
+One computer of a fleet is the control computer. It places new work, runs the [control center](#control-center), issues credentials and keeps a link to every host. The others run sessions, report to it and pass your questions on, so `kaji cluster load`, `kaji tasks` and `kaji control status` give the same answer everywhere.
+
+The first computer on which you add a host has the role. `kaji cluster load` names it, and one command moves it:
+
+```bash
+kaji control promote     # on the computer that is to have the role
+```
+
+If the control computer is gone, sessions go on and every other computer starts new work itself until you run that command on one of them. The former control computer steps down when it is back. The webhook, node credentials, cloud pools and `kaji rollout watch` are settings of one computer: set them up on the new one too.
+
+Every computer opens the whole fleet. An app or phone that is connected to one of them lists the sessions, approvals and hosts of all, and opens and answers them through that one, so it needs no way of its own to the others. It has the same rights on all of them: a device that may only look on the computer it is paired with may only look everywhere.
+
+The phone also keeps the fleet when the computer it is paired with goes away: it enters by another one, at any address where that one takes paired devices: at home, over Tailscale, or one you added in Settings. For that, at least one more computer has to listen for other devices (`--listen 0.0.0.0:6767`) or be signed in to Tailscale with `kaji daemon tailscale login`. To revoke a device on one computer revokes it on all.
+
 ### Automatic placement
 
-`kaji run --on auto` starts a session in a new worktree on the least loaded of this host and its connected ones. Labels say what a host is, and taints keep work off it that was not meant for it:
+`kaji run --on auto` starts a session in a new worktree on the least loaded host of the fleet, which the control computer chooses. Labels say what a host is, and taints keep work off it that was not meant for it:
 
 ```bash
 kaji daemon config set placement.labels gpu=yes,zone=home   # on the host; os and arch are always there
@@ -302,7 +324,7 @@ Events arrive one at a time and in order. While the receiver cannot be reached t
 
 ### Control center
 
-Whoever gives out work to several computers, a person or a manager agent, can follow all of it in one place. Any daemon can be the control center: it follows its connected hosts (`kaji-cli hub`) over the links it already has, so the hosts need no configuration, only a Kaji that knows the feature. Where work runs does not change.
+Whoever gives out work to several computers, a person or a manager agent, can follow all of it in one place. The [control computer](#the-control-computer) follows its connected hosts over the links it already has, so the hosts need no configuration. Turning the setting on makes a computer the control computer.
 
 ```bash
 kaji-cli daemon config set control_center.enabled true
@@ -488,7 +510,7 @@ A need stays open until somebody writes to the session or it reports that it is 
 
 #### Task ledger
 
-Every daemon keeps a record of each task that one of its sessions was given, with or without a key, and copies the records of its connected hosts. So each of them can tell what became of a task, also after its session was archived or deleted, after a restart, and while its host is away. A record has the task's ID, title and the beginning of its prompt, who gave it out, its host, provider, model, session, branch and worktree, its status with phase, progress and open questions, its pull requests with their merge commits, the outcome of its acceptance check, its times, why it failed and its history. Sessions from before the ledger are taken in when the daemon starts.
+Every daemon keeps a record of each task that one of its sessions was given, with or without a key, and the control computer copies the records of all hosts. Every daemon asks it, so each can tell what became of a task, also after its session was archived or deleted, after a restart, and while its host is away. A record has the task's ID, title and the beginning of its prompt, who gave it out, its host, provider, model, session, branch and worktree, its status with phase, progress and open questions, its pull requests with their merge commits, the outcome of its acceptance check, its times, why it failed and its history. Sessions from before the ledger are taken in when the daemon starts.
 
 ```bash
 kaji-cli tasks list --status running,needs-input        # queued, running, needs-input, done, failed or archived
@@ -572,7 +594,7 @@ kaji-cli control status   # whether the port is open, and the last delivery of e
 
 #### Control page on a phone
 
-`/control` is a page for a phone with the sessions that need you, the tasks and the sessions of each host. It only shows them; nothing can be changed there. It and `/status` are on the daemon's own port, and can be opened to a network on a port of their own:
+`/control` is a read-only page for phones and computers. Sessions waiting for an answer and failed sessions come first. Search by title, host or ID and filter by host or state across Sessions, Tasks and Task ledger. Select a session to see its progress, test counts, pull requests and related tasks. Select a state in the session breakdown to filter the list. Pin work to follow it across all three lists in the Watchlist for this tab, or copy the command to inspect it in a terminal. The pin beside a row works without opening its details. In the Watchlist, select **Updates** to see changes since pinning or marking the filtered results as seen. Reloading starts a fresh comparison. On a phone, tap the row with the online count to see capacity. It and `/status` are on the daemon's own port, and can be opened to a network on a port of their own:
 
 ```bash
 kaji-cli daemon config set control_center.listen 0.0.0.0:6768   # every address; or one, such as the Tailscale one
@@ -613,7 +635,7 @@ The service manager (launchd or systemd) starts a daemon again that crashed, and
 
 The `kaji` command follows the daemon. On macOS and Linux, a daemon that runs as a service, or for the default home, links an existing `~/.local/bin/kaji` to its own build each time it starts, so `kaji --version` names the version of the daemon after every update. It leaves a program that is not Kaji alone. `kaji daemon link-cli` does it at once and also creates the command. An installed file elsewhere is not replaced. When that file is an older release than the build the daemon updated itself to, it hands every command to that build, so both have one version and `kaji daemon status` shows one. After a rollback it goes back with the daemon. To run the installed file itself, set `KAJI_NO_FORWARD=1`. A build of your own runs itself when you call it by its path. Command lines from before this existed cannot do it: install a current release over them once.
 
-Every daemon also serves a web page with the live state of itself and all hosts it is connected to: version, state, sessions, workers, uptime, about how many more sessions fit now, what limits it and what to do about it, charts of CPU, memory and running sessions over the last half hour, and the last change to another version. Open `http://127.0.0.1:6767/status` on its computer, or from elsewhere after `ssh -L 6767:127.0.0.1:6767 <host>`. It asks for the daemon's password if there is one. The same data is at `/status.json`. To open it on a phone, see [the control page](#control-page-on-a-phone). In the app, **Settings → Hosts** shows it.
+Every daemon also serves a web page with the live state of itself and all hosts it is connected to: version, state, sessions, workers, uptime, about how many more sessions fit now, what limits it and what to do about it, charts of CPU, memory and running sessions over the last half hour, and the last change to another version. Select a total to filter the list or an alert to open the affected host. The alert list covers the whole fleet even while you look at one host. Select **Since opening** to review up to 50 alert changes seen since the page opened. Select an entry or the pulse icon beside an active alert to compare the readings and limits at that observation with current readings. The charts show up to five minutes leading up to the event. Compare current, average and peak readings over 5, 15 or 30 minutes and download the samples as CSV. Select a peak to compare hosts at that moment, or cycle through the metrics every 15 seconds. Expand a host to see its limits, uptime and last version change, or to open its work in Control. Both pages let you pause updates and share your language and appearance settings. Open `http://127.0.0.1:6767/status` on its computer, or from elsewhere after `ssh -L 6767:127.0.0.1:6767 <host>`. It asks for the daemon's password if there is one. The same data is at `/status.json`. To open it on a phone, see [the control page](#control-page-on-a-phone). In the app, **Settings → Hosts** shows it.
 
 **Settings → Daemon → Version** in the app shows which version the connected computer runs and its last change. It also updates and rolls back. On a server without the app, or for another host with `--host`, use the CLI:
 
@@ -735,7 +757,7 @@ The hammer opens the current district’s tools. Choose **Return to the map** to
 
 ### Pair a phone
 
-Talk to Luna at the Signal house on the computer to start pairing. On the phone, choose a saved computer or tap **Add host** and enter the pairing link.
+Talk to Luna at the Signal house on the computer to start pairing. On the phone, choose a saved computer or tap **Add host** and enter the pairing link. One computer is enough for a fleet: the phone reaches [the others through it](#the-control-computer).
 
 The phone opens on **Control**. What waits for you comes first, as cards: allow a command, answer a question or accept an order there. Everything that works for you stands below as conversations, and the chips above the list show only what waits, runs, is new or has failed. Swipe a row to mark it done, put it off or stop it.
 
@@ -791,7 +813,7 @@ The Go workspace contains runnable apps (`apps/`) and shared libraries (`package
 - **`packages/daemon/`** — Pure-Go self-hosted daemon:
   - SQLite (`modernc.org/sqlite`) owned session timelines, directory sync sequences, workspace labels, schedules, and plugins
   - Multi-provider agent runtime (`claude`, `codex`, `acp`, `demo`) with permission flow, prompt queueing, rewind, and fork
-  - Built-in MCP orchestration server (`/mcp/sessions`) via `github.com/modelcontextprotocol/go-sdk`, injected into every launched session with a per-session capability token: subagents, `send_session_prompt` with queue/steer/interrupt, finish/error/permission notifications back to the parent, workspaces, scripts, terminals, schedules and providers (tool groups and per-provider `kaji_tools` policies in `config.yaml`); Paseo's `browser_*` tools (tabs, ARIA snapshots with element refs, ref actions, waits, logs, screenshots) are brokered to registered browser hosts and enabled by the `browser_tools` setting; session processes also get `KAJI_SESSION_ID`, `KAJI_SESSION_CWD` and `KAJI_WORKSPACE_ID`, so `kaji run` / `kaji send` from inside a session act as that session
+  - Built-in MCP orchestration server (`/mcp/sessions`) via `github.com/modelcontextprotocol/go-sdk`, injected into every launched session with a per-session capability token: subagents, `send_session_prompt` with queue/steer/interrupt, finish/error/permission notifications back to the parent, workspaces, scripts, terminals, schedules and providers (tool groups, `kaji_tool_search` and per-provider `kaji_tools` policies in `config.yaml`); Paseo's `browser_*` tools (tabs, ARIA snapshots with element refs, ref actions, waits, logs, screenshots) are brokered to registered browser hosts and enabled by the `browser_tools` setting; session processes also get `KAJI_SESSION_ID`, `KAJI_SESSION_CWD` and `KAJI_WORKSPACE_ID`, so `kaji run` / `kaji send` from inside a session act as that session
   - Real PTY terminal manager (`creack/pty`), Git/worktree service, workspace file explorer, script runner, and a cron/interval scheduler for new-session schedules and heartbeats that re-prompt an existing session (time zones, max runs, expiry, per-run workspaces, archive on finish), plus event triggers: signed inbound webhooks (`POST /hooks/schedules/<endpoint>`, GitHub, GitLab token or generic HMAC presets) for schedules and `webhook:` workflows, and pull request change triggers
   - Metadata generation: one-shot structured LLM calls through the configured providers draft commit messages, pull request text, and first-prompt workspace titles and worktree branch names (Automatic or Manual model list, host-wide and per-project `paseo.json` / `kaji.yaml` instructions)
   - Connected hosts and remote access: pairing over an embedded Tailscale node with end-to-end encryption, connected-devices list with disconnect, persistent links to other daemons with serverId pinning and routed sessions (`hub.route.*`, MCP `list_hosts` + `server_id` delegation), per-port tunnel exposures with workspace script tunnels, a multiplexed TCP network tunnel (`kaji forward`), and SSH hosts in the app (`ssh -W`)
@@ -850,14 +872,20 @@ New versions reach daemons in one of two ways, and somebody starts both:
 
   It tags the newest commit of `main` and starts `backend-release.yml` on the tag to build, sign, notarize and publish it. Releases are published one at a time and in order. Standalone daemons that run an official release [replace themselves](#standalone-daemons) with the new version.
 
-A release builds the `kaji-cli` commands for macOS and Linux. With the repository variable `KAJI_DESKTOP_TARGETS` it builds the macOS app as well, and installed apps then offer the new version:
+A release builds the `kaji-cli` commands for macOS and Linux. With the repository variable `KAJI_DESKTOP_TARGETS` it builds the desktop app for macOS and Linux as well, and installed apps then offer the new version:
 
 ```sh
-gh variable set KAJI_DESKTOP_TARGETS --body macos_arm64   # the macOS app
-gh variable delete KAJI_DESKTOP_TARGETS                   # none
+gh variable set KAJI_DESKTOP_TARGETS --body macos_arm64,linux_x64,linux_arm64   # all desktop apps
+gh variable delete KAJI_DESKTOP_TARGETS                                      # none
 ```
 
-When the macOS app is not built, the installer of the release before is attached to the new release again, so downloads and the update check of installed apps go on working.
+A Mac can also leave the Linux packages to a Linux computer, which gets no key. Build the same commit and version there with `nsgo build -channel direct -target linux_x64,linux_arm64`. Copy its packages into the folder of the Mac's build, and its `nsgo-update.yaml` too, as `linux.yaml`. Then add them to the signed list:
+
+```sh
+nsgo sign updates -o nsgo-update.yaml -app dev.yldm.kaji -version 0.2.1.120 linux.yaml && rm linux.yaml
+```
+
+It is all of them or none, because the signed list of a release names the packages of all. When they are not built, the installers of the release before are attached to the new release again, so downloads and the update check of installed apps go on working.
 
 When a release fails, nothing is published and all daemons stay as they are. If the cause needs a fix, merge it and run `gh workflow run release-on-main.yml` again. To start a failed release of an existing tag again, use `gh run rerun <run> --failed`. To take back a bad release, revert it on `main` and release again: daemons only move to higher versions.
 

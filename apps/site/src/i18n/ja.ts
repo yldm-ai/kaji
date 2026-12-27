@@ -25,7 +25,8 @@ export const ja: Messages = {
     },
     download: {
       title: "Kaji のダウンロード（macOS、Linux）",
-      description: "macOS と Linux 向けの最新の Kaji と Kaji Studio、単体のコマンドラインツールを配布しています。",
+      description:
+        "macOS と Linux 向けの最新の Kaji、macOS 向けの Kaji Studio、単体のコマンドラインツールを配布しています。",
     },
     privacy: {
       title: "iPhone / iPad 版 Kaji のプライバシー",

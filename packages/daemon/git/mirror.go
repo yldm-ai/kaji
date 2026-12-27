@@ -11,11 +11,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -81,7 +82,7 @@ func streamGit(ctx context.Context, cwd string, w io.Writer, args ...string) err
 		ctx, cancel = context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
 	}
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := gitbin.Command(ctx, args...)
 	cmd.Dir = cwd
 	cmd.Env = gitEnv()
 	var stderr bytes.Buffer
@@ -207,7 +208,7 @@ func (s *Service) CheckMirrorBranch(ctx context.Context, top, branch string, kno
 	return nil
 }
 
-// ApplyMirror makes the checkout at top equal the mirrored workspace: it brings in the commits (from bundle, or the remote when bundle is ""), discards what the previous apply left in the working tree, points the mirror branch at the source HEAD and checks it out, then applies the tracked changes (patchFile) and untracked files (tarFile), either of which may be "". The caller has checked that the working tree holds nothing but the previous apply, whose commit was applied; ignored files are kept. A mirror branch with commits of the user's own is refused before anything changes. It returns the branch and the untracked entries it left out.
+// ApplyMirror makes the checkout at top equal the mirrored workspace: it brings in the commits (from bundle, or the remote when bundle is ""), discards what the previous apply left in the working tree, points the mirror branch at the source HEAD and checks it out, then applies the tracked changes (patchFile) and untracked files (tarFile), either of which may be "". The caller has checked that the working tree holds nothing but the previous apply, whose commit was applied; files of the user's are kept. A mirror branch with commits of the user's own is refused before anything changes, and an untracked file of the user's that the workspace has too is refused before anything new is written. It returns the branch and the untracked entries it left out.
 func (s *Service) ApplyMirror(ctx context.Context, top string, g protocol.SessionMoveGit, applied, bundle, patchFile, tarFile string) (string, []protocol.SessionMoveSkipped, error) {
 	if _, err := s.fetchMoveCommits(ctx, top, g, bundle); err != nil {
 		return "", nil, err
@@ -216,33 +217,54 @@ func (s *Service) ApplyMirror(ctx context.Context, top string, g protocol.Sessio
 	if err := s.CheckMirrorBranch(ctx, top, branch, applied, g.HeadSHA); err != nil {
 		return "", nil, err
 	}
-	if err := discardWorkingTree(ctx, top); err != nil {
+	if err := discardMirrored(ctx, top); err != nil {
 		return "", nil, err
 	}
-	if _, err := runGit(ctx, top, "checkout", "--quiet", "--no-track", "-B", branch, g.HeadSHA); err != nil {
+	patched, err := patchedNames(ctx, top, patchFile)
+	if err != nil {
 		return "", nil, err
+	}
+	untracked, err := untrackedNames(tarFile)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := checkIncoming(ctx, top, slices.Concat(patched, untracked)); err != nil {
+		return "", nil, err
+	}
+	if _, err := runGit(ctx, top, "checkout", "--quiet", "--no-overwrite-ignore", "--no-track", "-B", branch, g.HeadSHA); err != nil {
+		return "", nil, checkoutOwnFileError(err)
 	}
 	// Without the record the commits of an unpushed source would look like the user's own once the source rewrites them.
 	if _, err := runGit(ctx, top, "config", mirrorHeadKey(branch), g.HeadSHA); err != nil {
 		return "", nil, err
 	}
-	skipped, err := s.ApplyMoveChanges(ctx, top, patchFile, tarFile)
+	created := slices.DeleteFunc(patched, func(name string) bool {
+		_, err := os.Lstat(filepath.Join(top, filepath.FromSlash(name)))
+		return err == nil
+	})
+	if _, err := s.ApplyMoveChanges(ctx, top, patchFile, ""); err != nil {
+		return "", nil, err
+	}
+	if err := writeMirrorFiles(ctx, top, append(created, untracked...)); err != nil {
+		return "", nil, err
+	}
+	skipped, err := s.ApplyMoveChanges(ctx, top, "", tarFile)
 	return branch, skipped, err
 }
 
-// RestoreMirrorTarget discards a mirror's working tree in top and checks out branch again, or head detached when branch is "".
+// RestoreMirrorTarget discards a mirror's working tree in top and checks out branch again, or head detached when branch is "". A file of the user's that this would overwrite is refused.
 func (s *Service) RestoreMirrorTarget(ctx context.Context, top, branch, head string) error {
-	if err := discardWorkingTree(ctx, top); err != nil {
+	if err := discardMirrored(ctx, top); err != nil {
 		return err
 	}
 	if branch != "" {
-		_, err := runGit(ctx, top, "checkout", "--quiet", branch)
+		_, err := runGit(ctx, top, "checkout", "--quiet", "--no-overwrite-ignore", branch)
 		return err
 	}
 	if head == "" {
 		return nil
 	}
-	_, err := runGit(ctx, top, "checkout", "--quiet", "--detach", head)
+	_, err := runGit(ctx, top, "checkout", "--quiet", "--no-overwrite-ignore", "--detach", head)
 	return err
 }
 
@@ -252,15 +274,22 @@ func discardWorkingTree(ctx context.Context, top string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := runGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
-		if _, err := runGit(ctx, top, "reset", "--hard", "--quiet"); err != nil {
-			return err
-		}
+	if err := resetToHead(ctx, top); err != nil {
+		return err
 	}
 	kept, err := keepIgnored(ctx, top, ignored)
 	if err != nil {
 		return err
 	}
 	_, err = runGit(ctx, top, append([]string{"clean", "-fd", "--quiet"}, kept...)...)
+	return err
+}
+
+// resetToHead takes back the changes of tracked files; a repository without a commit has none.
+func resetToHead(ctx context.Context, top string) error {
+	if _, err := runGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
+		return nil
+	}
+	_, err := runGit(ctx, top, "reset", "--hard", "--quiet")
 	return err
 }

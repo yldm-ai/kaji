@@ -105,6 +105,9 @@ type kajiService struct {
 	api     builtin.API
 	baseURL string
 	apiKey  string
+	headers map[string]string
+	// badHeaders says what is wrong with the headers.
+	badHeaders error
 }
 
 func newKajiService(env map[string]string, options map[string]any) kajiService {
@@ -116,6 +119,7 @@ func newKajiService(env map[string]string, options map[string]any) kajiService {
 	if s.api == "" {
 		s.api = builtin.APIChat
 	}
+	s.headers, s.badHeaders = protocol.ParseHeaderLines(env[protocol.KajiAgentHeadersEnv])
 	return s
 }
 
@@ -136,11 +140,11 @@ func (s kajiService) check() error {
 			return errors.New("the service URL must start with http:// or https://")
 		}
 	}
-	return nil
+	return s.badHeaders
 }
 
 func (s kajiService) model(id string) builtin.ModelConfig {
-	return builtin.ModelConfig{ID: id, Model: id, API: s.api, BaseURL: s.baseURL, APIKey: s.apiKey, Images: true}
+	return builtin.ModelConfig{ID: id, Model: id, API: s.api, BaseURL: s.baseURL, APIKey: s.apiKey, Headers: s.headers, Images: true}
 }
 
 // models asks the service which models it offers.
@@ -171,6 +175,9 @@ func (s kajiService) models(ctx context.Context) ([]protocol.AgentModelDefinitio
 	} else if s.apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+s.apiKey)
 	}
+	for name, value := range s.headers {
+		req.Header.Set(name, value)
+	}
 	resp, err := kajiModelListClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("list models: %w", err)
@@ -198,16 +205,23 @@ func (s kajiService) models(ctx context.Context) ([]protocol.AgentModelDefinitio
 		if label == "" {
 			label = m.ID
 		}
-		def := protocol.AgentModelDefinition{Provider: protocol.KajiAgentProviderID, ID: m.ID, Label: label, IsSelectable: true, IsDefault: len(out) == 0, DefaultThinkingOptionID: "medium"}
-		if spec, ok := builtin.LookupModelSpec("", m.ID); ok {
-			def.ContextWindowMaxTokens = int(spec.ContextWindow)
-		}
-		for _, e := range builtin.DefaultEfforts {
-			def.ThinkingOptions = append(def.ThinkingOptions, protocol.AgentSelectOption{ID: e, Label: strings.ToUpper(e[:1]) + e[1:], IsDefault: e == "medium"})
-		}
+		def, _ := (*KajiProvider)(nil).DescribeModel(m.ID)
+		def.Label, def.IsDefault = label, len(out) == 0
 		out = append(out, def)
 	}
 	return out, nil
+}
+
+// DescribeModel returns what is known of a model from its name alone, for one that the service does not list.
+func (*KajiProvider) DescribeModel(id string) (protocol.AgentModelDefinition, bool) {
+	def := protocol.AgentModelDefinition{Provider: protocol.KajiAgentProviderID, ID: id, Label: id, IsSelectable: true, DefaultThinkingOptionID: "medium"}
+	if spec, ok := builtin.LookupModelSpec("", id); ok {
+		def.ContextWindowMaxTokens = int(spec.ContextWindow)
+	}
+	for _, e := range builtin.DefaultEfforts {
+		def.ThinkingOptions = append(def.ThinkingOptions, protocol.AgentSelectOption{ID: e, Label: strings.ToUpper(e[:1]) + e[1:], IsDefault: e == "medium"})
+	}
+	return def, true
 }
 
 func (p *KajiProvider) FetchCatalog(ctx context.Context, launch LaunchOverride) (ProviderCatalog, error) {
@@ -300,7 +314,7 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	// Variables the user or Kaji set for this agent reach its commands; secrets the daemon happened to inherit do not.
 	given := make(map[string]string)
 	for k, v := range req.Launch.Env {
-		if k != protocol.KajiAgentAPIKeyEnv {
+		if k != protocol.KajiAgentAPIKeyEnv && k != protocol.KajiAgentHeadersEnv {
 			given[k] = expandHome(v)
 		}
 	}
@@ -465,7 +479,8 @@ func (t *kajiTurn) event(ev agent.Event) {
 		t.sink.OnToolCallUpdate(ev.Segment, status, t.output(ev.Segment, ev.Text))
 	case agent.Usage:
 		t.mu.Lock()
-		t.usage.InputTokens += int(ev.Input)
+		t.usage.InputTokens += int(ev.Input - ev.Cached)
+		t.usage.CachedInputTokens += int(ev.Cached)
 		t.usage.OutputTokens += int(ev.Output)
 		t.usage.ContextWindowUsed = int(ev.Tokens)
 		t.usage.ContextWindowMaxTokens = t.window

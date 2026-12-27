@@ -11,7 +11,7 @@ import (
 
 // The settings form of the built-in agent sends its key alone, because the daemon never tells it the other variables.
 func TestKajiAgentKeyKeepsTheOtherVariables(t *testing.T) {
-	const key = protocol.KajiAgentAPIKeyEnv
+	const key, headers = protocol.KajiAgentAPIKeyEnv, protocol.KajiAgentHeadersEnv
 	config := func(env map[string]string) protocol.DaemonConfig {
 		return protocol.DaemonConfig{Providers: map[string]protocol.ProviderUserConf{"kaji": {Env: env}}}
 	}
@@ -24,6 +24,9 @@ func TestKajiAgentKeyKeepsTheOtherVariables(t *testing.T) {
 		{"the first key", nil, map[string]string{key: "new"}, map[string]string{key: "new"}},
 		{"the key removed", map[string]string{key: "old", "A": "1"}, map[string]string{key: ""}, map[string]string{"A": "1"}},
 		{"another secret alone", map[string]string{protocol.NSGoBotAccessEnv: "old", "A": "1"}, map[string]string{protocol.NSGoBotAccessEnv: "new"}, map[string]string{protocol.NSGoBotAccessEnv: "new", "A": "1"}},
+		{"key and headers", map[string]string{key: "old", "A": "1"}, map[string]string{key: "new", headers: "X-A: 1"}, map[string]string{key: "new", headers: "X-A: 1", "A": "1"}},
+		{"a kept header, a new and a removed one", map[string]string{key: "old", headers: "X-A: 1\nX-B: 2\n"}, map[string]string{headers: "X-A: " + protocol.KeptHeaderValue + "\nX-C: 3\nX-D: " + protocol.KeptHeaderValue}, map[string]string{key: "old", headers: "X-A: 1\nX-C: 3\n"}},
+		{"the headers removed", map[string]string{key: "old", headers: "X-A: 1"}, map[string]string{headers: ""}, map[string]string{key: "old"}},
 		{"a whole environment", map[string]string{key: "old", "A": "1"}, map[string]string{key: "new", "B": "2"}, map[string]string{key: "new", "B": "2"}},
 	} {
 		previous := config(maps.Clone(c.previous))
@@ -61,5 +64,33 @@ func TestPublicConfigSaysWhetherASecretIsSaved(t *testing.T) {
 		if public.Providers["kaji"].HasSecret {
 			t.Errorf("env %v: the flag was kept", c.env)
 		}
+	}
+}
+
+// The key and the headers were entered for one service, so another one gets neither, also when an older client does not know that there are headers.
+func TestAnotherServiceGetsNoSecrets(t *testing.T) {
+	const key, headers = protocol.KajiAgentAPIKeyEnv, protocol.KajiAgentHeadersEnv
+	config := func(url string, env map[string]string) protocol.DaemonConfig {
+		return protocol.DaemonConfig{Providers: map[string]protocol.ProviderUserConf{"kaji-home": {Extends: "kaji", Options: map[string]any{protocol.KajiAgentOptionBaseURL: url}, Env: env}}}
+	}
+	saved := map[string]string{key: "old", headers: "X-A: 1", "A": "1"}
+	for _, c := range []struct {
+		url        string
+		sent, want map[string]string
+	}{
+		{"https://one.example.com/other/v1", nil, saved},
+		{"https://two.example.com/v1", nil, map[string]string{"A": "1"}},
+		{"https://two.example.com/v1", map[string]string{key: "new"}, map[string]string{key: "new", "A": "1"}},
+		{"https://two.example.com/v1", map[string]string{headers: "X-A: " + protocol.KeptHeaderValue}, map[string]string{"A": "1"}},
+	} {
+		next := config(c.url, c.sent)
+		preserveEnvironments(&next, config("https://one.example.com/v1", saved))
+		if got := next.Providers["kaji-home"].Env; !maps.Equal(got, c.want) {
+			t.Errorf("%s with %v: env = %v, want %v", c.url, c.sent, got, c.want)
+		}
+	}
+	public := publicDaemonConfig(config("", saved)).Providers["kaji-home"]
+	if len(public.HeaderNames) != 1 || public.HeaderNames[0] != "X-A" || public.Env != nil {
+		t.Errorf("clients see %+v", public)
 	}
 }

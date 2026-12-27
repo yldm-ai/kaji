@@ -3,10 +3,10 @@ package protocol
 import (
 	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -269,7 +269,18 @@ func (p *SessionProgress) Resumed(answered bool) *SessionProgress {
 }
 
 func (p *SessionProgress) isEmpty() bool {
-	return p == nil || reflect.DeepEqual(*p, SessionProgress{ReportedAt: p.ReportedAt})
+	if p == nil {
+		return true
+	}
+	return p.Phase == "" &&
+		p.Activity == "" &&
+		p.Percent == nil &&
+		p.Step == 0 &&
+		p.Steps == 0 &&
+		p.Needs == nil &&
+		p.PullRequest == "" &&
+		p.Tests == nil &&
+		p.Todo == nil
 }
 
 // WithTodos returns p with the state of the session's to-do list, and whether that is news. An empty list takes it away.
@@ -305,7 +316,42 @@ func (p *SessionProgress) WithTodos(todos []TodoItem, now time.Time) (*SessionPr
 }
 
 // Equal reports whether p and o say the same.
-func (p *SessionProgress) Equal(o *SessionProgress) bool { return p == o || reflect.DeepEqual(p, o) }
+func (p *SessionProgress) Equal(o *SessionProgress) bool {
+	if p == o {
+		return true
+	}
+	if p == nil || o == nil {
+		return false
+	}
+	if p.Phase != o.Phase ||
+		p.Activity != o.Activity ||
+		p.Step != o.Step ||
+		p.Steps != o.Steps ||
+		p.PullRequest != o.PullRequest {
+		return false
+	}
+	if (p.Percent == nil) != (o.Percent == nil) || (p.Percent != nil && *p.Percent != *o.Percent) {
+		return false
+	}
+	if (p.ReportedAt == nil) != (o.ReportedAt == nil) || (p.ReportedAt != nil && *p.ReportedAt != *o.ReportedAt) {
+		return false
+	}
+	if (p.Tests == nil) != (o.Tests == nil) || (p.Tests != nil && *p.Tests != *o.Tests) {
+		return false
+	}
+	if (p.Todo == nil) != (o.Todo == nil) || (p.Todo != nil && *p.Todo != *o.Todo) {
+		return false
+	}
+	if len(p.Needs) != len(o.Needs) || (p.Needs == nil) != (o.Needs == nil) {
+		return false
+	}
+	for i := range p.Needs {
+		if p.Needs[i] != o.Needs[i] {
+			return false
+		}
+	}
+	return true
+}
 
 // UpdatedAt is when p last changed by a report or by the to-do list; zero when p is nil.
 func (p *SessionProgress) UpdatedAt() time.Time {
@@ -352,9 +398,137 @@ func (p *SessionProgress) Now() (activity string, percent *int, step, steps int)
 
 // oneLine puts text on one line of at most limit characters.
 func oneLine(text string, limit int) string {
-	text = strings.Join(strings.Fields(text), " ")
-	if utf8.RuneCountInString(text) <= limit {
+	return collapseLine(text, limit, false, false)
+}
+
+// collapseLine collapses runs of whitespace (and control characters when dropControl is set)
+// into single ASCII spaces, trims leading/trailing runs, and truncates to at most limit runes
+// with a trailing ellipsis. Clean strings within limit return text with zero allocations.
+func collapseLine(text string, limit int, dropControl, dropInvalidUTF8 bool) string {
+	if text == "" {
+		return ""
+	}
+	// Fast path: check if text is already clean and within limit runes.
+	clean := true
+	runes := 0
+	prevSpace := true // reject leading space
+	for i := 0; i < len(text); {
+		b := text[i]
+		if b < utf8.RuneSelf {
+			if b == ' ' {
+				if prevSpace {
+					clean = false
+					break
+				}
+				prevSpace = true
+			} else if b <= 0x20 || (dropControl && b == 0x7f) {
+				clean = false
+				break
+			} else {
+				prevSpace = false
+			}
+			runes++
+			if runes > limit {
+				clean = false
+				break
+			}
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(text[i:])
+		if r == utf8.RuneError && size == 1 && dropInvalidUTF8 {
+			clean = false
+			break
+		}
+		if unicode.IsSpace(r) || (dropControl && unicode.IsControl(r)) {
+			clean = false
+			break
+		}
+		prevSpace = false
+		runes++
+		if runes > limit {
+			clean = false
+			break
+		}
+		i += size
+	}
+	if clean && !prevSpace {
 		return text
 	}
-	return strings.TrimSpace(string([]rune(text)[:limit-1])) + "…"
+
+	// Single-pass builder path.
+	capHint := len(text)
+	if maxHint := limit * 4; capHint > maxHint && maxHint > 0 {
+		capHint = maxHint
+	}
+	buf := make([]byte, 0, capHint+4)
+	outRunes := 0
+	cutLen := 0
+	pendingSpace := false
+	hasWord := false
+	for i := 0; i < len(text); {
+		var r rune
+		var size int
+		b := text[i]
+		if b < utf8.RuneSelf {
+			r, size = rune(b), 1
+			if b == ' ' || b == '\t' || b == '\n' || b == '\v' || b == '\f' || b == '\r' || (dropControl && (b < 0x20 || b == 0x7f)) {
+				if hasWord {
+					pendingSpace = true
+				}
+				i++
+				continue
+			}
+		} else {
+			r, size = utf8.DecodeRuneInString(text[i:])
+			if r == utf8.RuneError && size == 1 && dropInvalidUTF8 {
+				i++
+				continue
+			}
+			if unicode.IsSpace(r) || (dropControl && unicode.IsControl(r)) {
+				if hasWord {
+					pendingSpace = true
+				}
+				i += size
+				continue
+			}
+		}
+		if pendingSpace {
+			if outRunes == limit {
+				// Overflow: truncating at cutLen (limit-1 runes).
+				buf = buf[:cutLen]
+				if len(buf) > 0 && buf[len(buf)-1] == ' ' {
+					buf = buf[:len(buf)-1]
+				}
+				buf = append(buf, "…"...)
+				return string(buf)
+			}
+			buf = append(buf, ' ')
+			outRunes++
+			if outRunes == limit-1 {
+				cutLen = len(buf)
+			}
+			pendingSpace = false
+		}
+		if outRunes == limit {
+			buf = buf[:cutLen]
+			if len(buf) > 0 && buf[len(buf)-1] == ' ' {
+				buf = buf[:len(buf)-1]
+			}
+			buf = append(buf, "…"...)
+			return string(buf)
+		}
+		if b < utf8.RuneSelf {
+			buf = append(buf, b)
+		} else {
+			buf = utf8.AppendRune(buf, r)
+		}
+		outRunes++
+		if outRunes == limit-1 {
+			cutLen = len(buf)
+		}
+		hasWord = true
+		i += size
+	}
+	return string(buf)
 }

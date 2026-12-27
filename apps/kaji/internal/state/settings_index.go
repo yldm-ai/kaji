@@ -120,6 +120,7 @@ var SettingsIndex = []SettingEntry{
 	{"general.failed-checks", SettingsGeneral, locales.Messages.SettingsFailedChecks, []string{"ci", "checks", "pull request", "pipeline"}},
 	{"general.usage-limit-auto-resume", SettingsGeneral, locales.Messages.SettingsUsageLimitAutoResume, []string{"usage limit", "resume", "quota"}},
 	{"general.review-auto-send", SettingsGeneral, locales.Messages.SettingsReviewAutoSend, []string{"review", "findings"}},
+	{"general.archive-finished", SettingsGeneral, locales.Messages.SettingsArchiveFinished, []string{"archive", "archived", "finished", "done", "cleanup"}},
 	{"updates.check", SettingsGeneral, locales.Messages.SettingsCheckUpdates, []string{"update", "version"}},
 	{"updates.mode", SettingsGeneral, locales.Messages.UpdateMode, []string{"update", "automatic"}},
 	{"updates.channel", SettingsGeneral, locales.Messages.UpdateChannel, []string{"update", "beta", "stable"}},
@@ -199,6 +200,7 @@ var SettingsIndex = []SettingEntry{
 	{"rules", SettingsProfiles, locales.Messages.TaskRuleManage, []string{"rules", "memory", "instructions"}},
 
 	{"session-tools.enabled", SettingsSessionTools, locales.Messages.SettingsKajiTools, []string{"mcp", "tools", "orchestration"}},
+	{"session-tools.search", SettingsSessionTools, locales.Messages.SettingsToolSearch, []string{"mcp", "tool search", "context", "deferred", "tokens"}},
 	{"session-tools.group-" + protocol.KajiToolGroupOrchestration, SettingsSessionTools, locales.Messages.SettingsToolGroupOrchestration, []string{"mcp", "subagents", "queues"}},
 	{"session-tools.group-" + protocol.KajiToolGroupWorkspace, SettingsSessionTools, locales.Messages.SettingsToolGroupWorkspace, []string{"mcp", "scripts", "terminals"}},
 	{"session-tools.group-" + protocol.KajiToolGroupSchedules, SettingsSessionTools, locales.Messages.SettingsToolGroupSchedules, []string{"mcp", "schedules"}},
@@ -273,6 +275,7 @@ var SettingsIndex = []SettingEntry{
 	{"daemon.running-work", SettingsDaemon, locales.Messages.DaemonRunningWork, []string{"daemon", "update", "busy"}},
 	{"daemon.update-restarts", SettingsDaemon, locales.Messages.DaemonUpdateRestartsPerDay, []string{"daemon", "update", "restart"}},
 	{"daemon.proxy", SettingsDaemon, locales.Messages.SettingsProxy, []string{"proxy", "network", "http", "https", "socks", "vpn", "firewall"}},
+	{"daemon.agent-idle", SettingsDaemon, locales.Messages.SettingsAgentIdle, []string{"idle", "memory", "process", "claude code", "timeout"}},
 	{"daemon.resource-warnings", SettingsDaemon, locales.Messages.SettingsHostPressure, []string{"memory", "disk", "cpu"}},
 	{"daemon.placement", SettingsDaemon, locales.Messages.SettingsPlacementAccept, []string{"automatic", "load", "balance", "tasks"}},
 	{"daemon.placement-sessions", SettingsDaemon, locales.Messages.SettingsPlacementSessions, []string{"limit", "cap", "concurrent"}},
@@ -304,8 +307,12 @@ func HostSettingID(section, host string) string {
 	return section + ".target-" + host
 }
 
-// HasSetting reports whether this device shows the setting with ID id of SettingsIndex.
+// HasSetting reports whether this device shows id, a section of SettingsSections or a setting of SettingsIndex (tracked).
 func (s *AppState) HasSetting(id string) bool {
+	if id == SettingsStudio || strings.HasPrefix(id, SettingsStudio+".") {
+		// All of it is about the office in Kaji Studio and the work ordered there.
+		return s.OffersStudio()
+	}
 	switch id {
 	case "about.local-update":
 		return s.LocalUpdate != nil
@@ -358,6 +365,9 @@ func (s *AppState) OpenSetting(id string) {
 	s.Scope.Batch(func() {
 		if id != "" {
 			section, setting := ResolveSetting(id)
+			if !core.Untracked(s.Scope, func() bool { return s.HasSetting(section) }) {
+				section, setting = SettingsGeneral, ""
+			}
 			s.SettingsSection.Set(section)
 			s.highlightSetting(setting)
 			if s.Shell != nil {

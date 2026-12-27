@@ -128,6 +128,11 @@ func DispatchForm(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus,
 							return large.Button(cx, "home-dispatch-large", ref)
 						},
 					},
+					core.Show{When: app.NoAgentReady, Then: func(cx *core.Scope) core.Node { return noAgentNotice(cx, app) }},
+					// Later on a failed turn says so in its conversation.
+					core.Show{When: func() bool { return len(app.Sessions.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
+						return SignedOutNotice(cx, app, app.OpenProviderDetails)
+					}},
 					core.Show{When: h.HasUnassigned, Then: func(cx *core.Scope) core.Node {
 						return motion.Action{TestID: "home-carry", Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string { return locales.ComposerRestorePrompt(cx) }, OnPress: h.CarryUnassigned}
 					}},
@@ -136,6 +141,15 @@ func DispatchForm(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus,
 			},
 		},
 	}
+}
+
+// noAgentNotice says that no agent can take the task and leads to the wizard's step that sets one up.
+func noAgentNotice(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{TestID: "home-no-agent", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
+		theme.Textf(func() string { return locales.ShellOnboardNoAgents(cx) }, 13, ui.Regular, colors.Text),
+		motion.Action{TestID: "home-set-up-agent", TextFunc: func() string { return locales.AgentSetUp(cx) }, Icon: lucide.Bot, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { app.Shell.StartOnboarding([]int{state.OnboardingProviders}) }},
+	}}
 }
 
 // HomeChip is the face of a dispatch bar picker: an icon, the current choice and a chevron.
@@ -215,7 +229,7 @@ func homeHostMenu(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 // FirstTask uses the project draft and the same durable dispatch as Home. Only Home shows the full attachment and multi-session controls.
-func FirstTask(cx *core.Scope, app *state.AppState, busy func() bool, runDemo, finish func()) core.Node {
+func FirstTask(cx *core.Scope, app *state.AppState, busy func() bool, runDemo, finish func(), signIn func(id string)) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
 	ready := func() bool {
@@ -262,8 +276,9 @@ func FirstTask(cx *core.Scope, app *state.AppState, busy func() bool, runDemo, f
 						PlaceholderFunc: func() string { return locales.HomeDispatchPlaceholder(cx) }},
 					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 6}, Children: []core.Node{
 						HomeConfigMenu(cx, app),
-						core.Show{When: func() bool { p := h.Project(); return p != nil && p.IsGitRepo }, Then: func(cx *core.Scope) core.Node { return homeWorktreeSwitch(cx, app) }},
+						core.Show{When: func() bool { p := h.Project(); return h.GitMissing.Get() || p != nil && p.IsGitRepo }, Then: func(cx *core.Scope) core.Node { return homeWorktreeSwitch(cx, app) }},
 					}},
+					SignedOutNotice(cx, app, signIn),
 					core.Show{When: func() bool { return h.Config.Get().Provider != "demo" }, Then: func(cx *core.Scope) core.Node {
 						return theme.Textf(func() string { return locales.ShellOnboardCharges(cx) }, 12, ui.Regular, colors.Muted)
 					}},
@@ -295,19 +310,26 @@ func HomeConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
 func homeWorktreeSwitch(cx *core.Scope, app *state.AppState) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
-	return core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(0, 6), FlexShrink: core.NoShrink},
-		Children: []core.Node{
-			theme.Icon(lucide.GitBranch, 13, colors.Muted),
-			motion.Switch{
-				TestID:    "home-worktree",
-				Size:      ui.SizeSmall,
-				Checked:   h.Worktree.Get,
-				OnChange:  h.SetWorktree,
-				LabelFunc: func() string { return locales.HomeWorktree(cx) },
+	return core.Show{When: h.GitMissing.Get, Then: func(cx *core.Scope) core.Node { return homeGitMissing(cx, app) }, Else: func(*core.Scope) core.Node {
+		return core.View{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(0, 6), FlexShrink: core.NoShrink},
+			Children: []core.Node{
+				theme.Icon(lucide.GitBranch, 13, colors.Muted),
+				motion.Switch{
+					TestID:    "home-worktree",
+					Size:      ui.SizeSmall,
+					Checked:   h.Worktree.Get,
+					OnChange:  h.SetWorktree,
+					LabelFunc: func() string { return locales.HomeWorktree(cx) },
+				},
 			},
-		},
-	}
+		}
+	}}
+}
+
+// homeGitMissing stands where the task gets its worktree, which needs git.
+func homeGitMissing(cx *core.Scope, app *state.AppState) core.Node {
+	return motion.Action{TestID: "home-git-missing", Icon: lucide.GitBranch, TextFunc: func() string { return workspace.GitMissingText(cx, app) }, LabelFunc: func() string { return workspace.GitMissingText(cx, app) + " " + locales.GitInstall(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { cx.OpenURL(state.GitGuide, nil) }}
 }
 
 // homeCountMenu picks how many sessions run the task; more than one starts an arena of that many lanes.

@@ -607,7 +607,7 @@ type TodoList struct {
 	} `json:"items"`
 }
 
-// TokenUsage is the payload of session/tokenUsage.
+// TokenUsage is the payload of session/tokenUsage, one for each completion of the model. PromptTokens count cached input too.
 type TokenUsage struct {
 	Cumulative struct {
 		PromptTokens    float64  `json:"promptTokens"`

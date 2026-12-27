@@ -166,6 +166,8 @@ type Daemon struct {
 	hub       *hub.Manager
 	// cloud owns the machines that this daemon created in public clouds (see cloud.go).
 	cloud *cloud.Manager
+	// role is conn.fleet for who may ask before there is one.
+	role atomic.Pointer[hub.Fleet]
 	// nodeCreds issues credentials to the connected hosts, and credNode keeps those this computer got from another daemon.
 	nodeCreds *nodecreds.Manager
 	credNode  *nodecreds.Node
@@ -219,6 +221,8 @@ type Daemon struct {
 	awakeTerminals sync.Mutex
 	// gate tracks the work that blocks a restart and the prepare_restart hold (see update_gate.go).
 	gate updateGate
+	// openRuns tells a run that begins to wait for an approval from one that waited already.
+	openRuns openWorkflowRuns
 
 	browserMu      sync.Mutex
 	browserWaiters map[string]chan protocol.BrowserCommandResult
@@ -358,12 +362,15 @@ type wsClient struct {
 	fileUploads   map[uint32]*pendingFileUpload
 	labelSub      bool
 
-	meta             connMeta
-	connectedAt      time.Time
-	appVersion       string
-	principalID      string
-	principalName    string
-	perms            sessionPermissions
+	meta          connMeta
+	connectedAt   time.Time
+	appVersion    string
+	principalID   string
+	principalName string
+	perms         sessionPermissions
+	// limited says that a hello limited this connection to limit.
+	limited          bool
+	limit            sessionPermissions
 	issuedCredential string
 	subs             clientSubscriptions
 	presence         *protocol.ClientHeartbeat // latest client_heartbeat; nil until the client sends one
@@ -517,6 +524,7 @@ func Start(opts Options) (*Daemon, error) {
 	am.SetSharedMcpProblems(d.sharedMcpProblems)
 	am.SetWorktreeLister(d.git.ListWorktrees)
 	am.SetHandoffTokenBudget(func() int { return d.cfgMgr.Config().EffectiveHandoffTokenBudget() })
+	am.SetAgentIdleRelease(func() time.Duration { return cfgMgr.Config().AgentIdleRelease() })
 	am.SetTurnStallMinutes(func() int { return cfgMgr.Config().TurnStallMinutes })
 	am.SetLimitConfig(cfgMgr.Config)
 	d.initPluginRuntime()
@@ -531,6 +539,7 @@ func Start(opts Options) (*Daemon, error) {
 		d.keepAwakeWorkflowRun(run)
 		d.trackWorkflowRun(run)
 		d.broadcastSessionEvent(protocol.MsgWorkflowUpdateEvent, run)
+		d.noteWorkflowRun(run)
 	})
 	d.tidyProjectRemotes()
 	d.terminals = terminal.NewManager(func(info protocol.TerminalInfo) {
@@ -564,6 +573,7 @@ func Start(opts Options) (*Daemon, error) {
 		return nil, err
 	}
 	d.schedules = sched
+	sched.SetTroubleListener(d.noteScheduleTrouble)
 	sched.SetWorkspaceOps(scheduleWorkspaceOps{d: d})
 	sched.SetNotifyAvailable(d.scheduleNotifyAvailable)
 	sched.SetLimits(func() protocol.SchedulesConfig { return cfgMgr.Config().Schedules })
@@ -1428,6 +1438,8 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ChildSessionModel:        true,
 			BackupModels:             true,
 			QuickReplies:             true,
+			KajiToolSearch:           true,
+			AgentIdle:                true,
 			SendFailedChecks:         true,
 			DispatchAttachments:      true,
 			TaskRules:                true,
@@ -1461,6 +1473,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Proxy:                    true,
 			ProxyTest:                true,
 			WorktreeFolder:           true,
+			ArchiveFinished:          true,
 			GitDefaults:              true,
 			CloudNodes:               true,
 			ControlCenter:            true,
@@ -1506,7 +1519,9 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			McpDirectory:             true,
 			Addresses:                true,
 			FleetSync:                d.sharesHosts(),
+			FleetEntry:               true,
 			NodeCredentials:          !d.opts.StudioPractice,
+			ModelHeaders:             true,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),
@@ -2621,8 +2636,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		servers, _ := d.store.ListMcpServers(protocol.SecretScopeProject, req.ProjectID)
-		err := d.store.DeleteProject(req.ProjectID)
+		schedules, err := d.projectSchedules(req.ProjectID)
 		if err == nil {
+			err = d.store.DeleteProject(req.ProjectID)
+		}
+		if err == nil {
+			err = d.pauseSchedules(schedules)
 			for _, srv := range servers {
 				err = errors.Join(err, d.endMcpSignIn(ctx, srv))
 			}
@@ -3430,9 +3449,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, d.clientConfig(d.cfgMgr.Config()), nil)
 
 	case protocol.MsgDaemonConfigSetReq:
-		// A client that predates auto_update, placement, projects, proxy, worktrees, turn_repeat_calls, turn_retries, backup_models, archive_finished_after, quick_replies, addresses or computer_use_asks sends the config without it, which must not change it.
+		// A client that predates auto_update, placement, projects, proxy, worktrees, turn_repeat_calls, turn_retries, backup_models, archive_finished_after, quick_replies, addresses, computer_use_asks, kaji_tool_search or agent_idle_minutes sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
-		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels), ArchiveFinishedAfter: current.ArchiveFinishedAfter, QuickReplies: slices.Clone(current.QuickReplies), Addresses: slices.Clone(current.Addresses), ComputerUseAsks: current.ComputerUseAsks}
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels), ArchiveFinishedAfter: current.ArchiveFinishedAfter, QuickReplies: slices.Clone(current.QuickReplies), Addresses: slices.Clone(current.Addresses), ComputerUseAsks: current.ComputerUseAsks, KajiToolSearch: current.KajiToolSearch, AgentIdleMinutes: current.AgentIdleMinutes}
 		err := json.Unmarshal(sm.Data, &next)
 		if err == nil {
 			next.Placement, err = placementFromClient(sm.Data, current.Placement)

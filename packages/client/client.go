@@ -33,6 +33,8 @@ type Options struct {
 	Platform          string // optional platform reported in hello clientInfo
 	// Dialer, when set, replaces the WebSocket dial (used for routed sessions through another daemon and for Tailscale hosts).
 	Dialer func(ctx context.Context) (relay.Transport, error)
+	// Permissions, when set, limits the session to these (protocol.Envelope.Permissions).
+	Permissions []protocol.DaemonPermission
 }
 
 // EventHandlers receives asynchronous server push events.
@@ -59,6 +61,8 @@ type EventHandlers struct {
 	// OnSessionAttention and OnTerminalAttention hear attention events; ShouldNotify marks the one client picked to show a notification.
 	OnSessionAttention  func(protocol.SessionAttentionEvent)
 	OnTerminalAttention func(protocol.TerminalAttentionEvent)
+	// OnAutomationAttention receives the failures and approvals of schedules and workflows.
+	OnAutomationAttention func(protocol.AutomationAttentionEvent)
 	// OnWorkspaceSetupProgress receives workspace_setup_progress snapshots of worktree setup runs.
 	OnWorkspaceSetupProgress func(protocol.WorkspaceSetupProgress)
 	// OnEvent receives every push event that has no dedicated handler above.
@@ -309,6 +313,8 @@ func internSessionMsgType(b []byte) string {
 		return protocol.MsgSessionAttentionEvent
 	case protocol.MsgTerminalAttentionEvent:
 		return protocol.MsgTerminalAttentionEvent
+	case protocol.MsgAutomationAttentionEvent:
+		return protocol.MsgAutomationAttentionEvent
 	case protocol.MsgFileUpdateEvent:
 		return protocol.MsgFileUpdateEvent
 	case protocol.MsgHubRouteFrame:
@@ -930,6 +936,13 @@ func encodeSessionFrameID(msgType string, reqID uint64, data any) ([]byte, error
 	return out, err
 }
 
+// Idle reports whether no call waits for an answer.
+func (c *Client) Idle() bool {
+	c.pendingMu.Lock()
+	defer c.pendingMu.Unlock()
+	return len(c.pending) == 0
+}
+
 type pendingFileStream struct {
 	ch chan protocol.FileTransferFrame
 }
@@ -1030,6 +1043,7 @@ func (c *Client) Connect(ctx context.Context) error {
 		AppVersion:         c.opts.AppVersion,
 		AuthToken:          c.opts.AuthToken,
 		ClientInfo:         c.helloClientInfo(),
+		Permissions:        c.opts.Permissions,
 		Capabilities: &protocol.ClientCapabilities{
 			OwnedSubscriptions: !c.opts.BroadcastDelivery,
 			BinaryTerminal:     true,
@@ -1197,6 +1211,10 @@ func (c *Client) writeLocked(ctx context.Context, msgType websocket.MessageType,
 	// A write to a connection the other side just dropped can still succeed locally.
 	if h == nil || c.lostAtomic.Load() {
 		return errors.New("not connected")
+	}
+	// The daemon would end the connection, and with it everything else that is under way.
+	if most := relay.MaxMessage(h.tr); len(data) > most {
+		return fmt.Errorf("the request has %s, and the host takes at most %s at once", protocol.FormatBytes(uint64(len(data))), protocol.FormatBytes(uint64(most)))
 	}
 	h.live.wrote(len(data))
 	return h.tr.Write(ctx, msgType, data)
@@ -1563,6 +1581,13 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 			var ev protocol.TerminalAttentionEvent
 			if json.Unmarshal(sm.Data, &ev) == nil {
 				c.handlers.OnTerminalAttention(ev)
+			}
+		}
+	case protocol.MsgAutomationAttentionEvent:
+		if c.handlers.OnAutomationAttention != nil {
+			var ev protocol.AutomationAttentionEvent
+			if json.Unmarshal(sm.Data, &ev) == nil {
+				c.handlers.OnAutomationAttention(ev)
 			}
 		}
 	case protocol.MsgWorkspaceSetupProgressEvent:

@@ -1,0 +1,37 @@
+package pages
+
+import (
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	uiworkspace "github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+)
+
+// alert is a schedule or a workflow that failed or waits for an approval.
+func (c *controlPage) alert(cx *core.Scope, alert func() state.AutomationAlert, _ func() int) core.Node {
+	app := c.app
+	key, kind := alert().Key(), alert().Kind
+	tint := c.colors.Danger
+	var end core.Node
+	if kind == state.AttentionFailed {
+		end = phone.IconButton{TestID: "control-alert-done-" + key, Icon: lucide.Check, Size: 20, Label: func() string { return locales.InboxMarkDone(cx) }, OnPress: func() { app.DismissAutomationAlert(core.Untracked(cx, alert)) }}
+	} else {
+		tint = c.colors.Waiting
+	}
+	return phone.Notice{
+		TestID: "control-alert-" + key, Icon: theme.AttentionGlyph(kind), Tint: tint, End: end,
+		Title: func() string { return alert().Name },
+		Children: []core.Node{
+			phone.Label(func() string { return alert().Text }, phone.TypeBody, c.colors.Muted, 3),
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween}, Children: []core.Node{
+				phone.Label(func() string {
+					return phone.Spoken(theme.AttentionLabel(cx, kind), uiworkspace.MessageWhen(cx, alert().At))
+				}, phone.TypeMeta, c.colors.Faint, 1),
+				phone.TextAction(cx, "control-alert-open-"+key, func() string { return locales.ShellOpen(cx) }, func() { app.OpenAutomationAlert(core.Untracked(cx, alert)) }),
+			}},
+		},
+	}
+}

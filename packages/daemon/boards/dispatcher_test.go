@@ -34,9 +34,10 @@ type recordingOps struct {
 	project   fakeProject
 	changes   []protocol.BoardChanged
 	repo      fakeRepo
+	removed   bool // the project of the boards is no longer in Kaji
 }
 
-func (o *recordingOps) ProjectExists(string) bool { return true }
+func (o *recordingOps) ProjectExists(string) bool { return !o.removed }
 
 func (o *recordingOps) StartWorkspace(ctx context.Context, _ protocol.Board, c protocol.BoardCard) error {
 	o.mu.Lock()
@@ -583,5 +584,22 @@ func TestDispatcherIssueCard(t *testing.T) {
 	}
 	if c, err := d.UpsertCard(protocol.BoardCard{BoardID: b.ID, Title: "Plain", Issue: card.Issue}); err != nil || c.Issue != nil {
 		t.Fatalf("a plain card claims an issue: %+v %v", c, err)
+	}
+}
+
+// Auto-run leaves the cards of a project that was removed as they are.
+func TestAutoRunLeavesTheBoardOfARemovedProject(t *testing.T) {
+	d, ops, b := newTestDispatcher(t)
+	card, err := d.UpsertCard(protocol.BoardCard{BoardID: b.ID, Title: "One"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.SetAutoRun(protocol.BoardAutoRunSetRequest{BoardID: b.ID, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	ops.removed, ops.failStart = true, errors.New("project not found")
+	d.autoRun()
+	if got, err := d.Card(card.ID); err != nil || got.Error != "" || got.Status != protocol.BoardTodo {
+		t.Fatalf("card: %v %+v", err, got)
 	}
 }

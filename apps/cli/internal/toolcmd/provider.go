@@ -363,7 +363,7 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 	})
 
 	cmd.AddCommand(modelsCmd, diagnosticCmd, refreshCmd, installCmd, checkCmd, updateCmd, commandsCmd, agentsCmd, acpCmd)
-	cmd.AddCommand(newProviderConfigureCmd(), newProviderVerifyCmd(), newProviderAnotherCmd())
+	cmd.AddCommand(newProviderConfigureCmd(), newProviderVerifyCmd(), newProviderAnotherCmd(), newProviderAddModelCmd(), newProviderRemoveModelCmd())
 }
 
 // printProviderOptions lists what --option can set on a provider's agents: each option's key, its values and the models that have it.

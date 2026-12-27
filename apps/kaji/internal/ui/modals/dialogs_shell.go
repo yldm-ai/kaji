@@ -481,6 +481,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 			cx.Untrack(func() {
 				draft.reset(company.Profile.Get())
 				managing.Set(false)
+				setup.Set("")
 				rebase = false
 				busy.Set(false)
 				failure.Set("")
@@ -561,7 +562,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 			if sh.MoveOnboarding(1) {
 				return
 			}
-			full := !sh.OnboardingCompanyOnly()
+			full := !sh.OnboardingOneStep()
 			complete()
 			if full {
 				app.Home.Show(len(app.Projects.GetUntracked()) > 0)
@@ -627,8 +628,8 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 		TestID: "onboarding-dialog",
 		Open:   sh.OnboardingOpen.Get,
 		TitleFunc: func() string {
-			if sh.OnboardingCompanyOnly() {
-				return locales.ShellOnboardCompany(cx)
+			if sh.OnboardingOneStep() {
+				return stepTitle()
 			}
 			return locales.ShellOnboardWelcome(cx, core.App().Name)
 		},
@@ -700,7 +701,11 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 						}),
 						page(state.OnboardingProjects, func(cx *core.Scope) core.Node { return onboardingProjects(cx, app) }),
 						page(state.OnboardingPhone, func(cx *core.Scope) core.Node {
-							return onboardingSummary(cx, app, busy.Get, failure.Get, runDemo, next)
+							return onboardingSummary(cx, app, busy.Get, failure.Get, runDemo, next, func(id string) {
+								settingUp.Set(false)
+								setup.Set(id)
+								step.Set(state.OnboardingProviders)
+							})
 						}),
 					},
 				},
@@ -715,7 +720,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 				OnPress:  skip,
 			},
 			core.Show{
-				When: func() bool { return sh.OnboardingPosition() > 0 },
+				When: func() bool { return sh.OnboardingPosition() > 0 || setup.Get() != "" || managing.Get() },
 				Then: func(cx *core.Scope) core.Node {
 					return motion.Action{
 						TestID:   "onboarding-back",
@@ -983,7 +988,7 @@ func onboardingProviders(cx *core.Scope, app *state.AppState, manage func(), con
 		core.Show{When: func() bool { return len(app.Providers.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
 			return theme.Textf(func() string { return locales.ShellOnboardNoAgents(cx) }, 13, ui.Regular, colors.Muted)
 		}},
-		core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
+		core.Each(app.AgentsToSetUp, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
 			func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
 				id := item().Provider
 				ready := func() bool { return item().Enabled && item().Status == protocol.ProviderStatusReady }
@@ -1072,7 +1077,7 @@ func onboardingProjects(cx *core.Scope, app *state.AppState) core.Node {
 	}}
 }
 
-func onboardingSummary(cx *core.Scope, app *state.AppState, busy func() bool, failure func() string, runDemo, finish func()) core.Node {
+func onboardingSummary(cx *core.Scope, app *state.AppState, busy func() bool, failure func() string, runDemo, finish func(), signIn func(id string)) core.Node {
 	colors := ui.ColorsOf(cx)
 	row := func(icon func() *core.SVG, label func(*core.Scope) string, value func() string) core.Node {
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
@@ -1098,7 +1103,7 @@ func onboardingSummary(cx *core.Scope, app *state.AppState, busy func() bool, fa
 			}),
 		}},
 		core.Show{When: func() bool { return app.ServerInfo.Get().Access.Allows(protocol.PermWorkspaceManage) }, Then: func(cx *core.Scope) core.Node {
-			return screens.FirstTask(cx, app, busy, runDemo, finish)
+			return screens.FirstTask(cx, app, busy, runDemo, finish, signIn)
 		}},
 		core.Show{When: func() bool { return failure() != "" }, Then: func(cx *core.Scope) core.Node {
 			return theme.Textf(failure, 12, ui.Regular, colors.Danger)

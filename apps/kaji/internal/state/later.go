@@ -18,7 +18,7 @@ func (s *AppState) SendLater(sessionID string, at time.Time) {
 	}
 	text := strings.TrimSpace(s.ComposerDraft.GetUntracked())
 	attachments := append([]protocol.SessionAttachment(nil), s.PendingAttachments.GetUntracked()...)
-	if text == "" && len(attachments) == 0 {
+	if text == "" && len(attachments) == 0 || s.Chat.waitsForUpload(s.Chat.ActiveDraftKey()) {
 		return
 	}
 	cl := s.Client()

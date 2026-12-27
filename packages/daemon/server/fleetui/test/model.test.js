@@ -59,6 +59,7 @@ test("the fixture in every language", () => {
 test("each host of the fixture", () => {
   const [build, oracle, pro, studio, air, ci, gpu, black] = fleetModel(fixture, words.en).hosts;
   assert.ok(build.self && build.key === "self" && !oracle.self);
+  assert.ok(build.control && !oracle.control);
   assert.equal(build.uptime, "3d 4h");
   assert.equal(build.rollout.title, "Replaced v0.2.0.128 with v0.2.0.129");
   assert.ok(build.metrics.every(m => m.series.length >= 180 && !m.over));
@@ -255,4 +256,15 @@ test("a load that is no longer read says how old it is", () => {
   const [cpu, , sessions] = one(node({ reason: "no_answer", history: [sample(-50_000), sample(-40_000)], status: { runningSessions: 2 } })).metrics;
   assert.deepEqual([cpu.text, cpu.over, cpu.series[0].value, sessions.text], ["–", false, 5, "2"]);
   assert.equal(silent({ load: null }).detail, "no load reading yet");
+});
+
+test("totals exclude stale loads and agree with the current session reading", () => {
+  const nodes = [
+    node({ state: "offline", load: load({ running: 5, queued: 2 }) }),
+    node({ id: "b", state: "failed", status: { runningSessions: 3 } }),
+    node({ id: "c", reason: "no_answer", load: load({ queued: 4 }), status: { runningSessions: 2 } }),
+  ];
+  const { summary } = fleetModel({ collectedAt: fixture.collectedAt, nodes }, words.en);
+  assert.equal(summary.running, 2);
+  assert.equal(summary.queued, 0);
 });

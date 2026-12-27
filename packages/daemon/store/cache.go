@@ -36,11 +36,23 @@ type agentIndexMeta struct {
 type storeCache struct {
 	mu sync.RWMutex
 
-	// Raw JSON caches (deep isolation via json.Unmarshal on read; zero aliasing risk).
-	projectsByID    map[string][]byte
-	projectsByPath  map[string][]byte
-	projectNameByID map[string]string
-	projectGen      uint64
+	// Parsed project caches (deep-cloned on read via cloneProject; invalidated on save/delete).
+	projectGen            uint64
+	projectsByID          map[string]protocol.Project
+	projectsByPath        map[string]protocol.Project
+	projectNameByID       map[string]string
+	projectListValid      bool
+	projectList           []protocol.Project
+	projectListUnreadable []UnreadableRow
+
+	// Session PR refs cache keyed by sessionID (bounded; caches empty lists too; invalidated on Save/Delete).
+	prRefsGen       uint64
+	prRefsBySession map[string][]protocol.SessionPRRef
+
+	// Stored rules cache (invalidated on SaveRule and DeleteProject).
+	rulesGen   uint64
+	rulesValid bool
+	rules      []protocol.StoredRule
 
 	// Parsed workspace caches (deep-cloned on read via cloneWorkspace; invalidated on any workspace write/delete).
 	workspacesParsed       map[string]protocol.Workspace
@@ -249,9 +261,10 @@ type botSugListKey struct {
 
 func newStoreCache() *storeCache {
 	return &storeCache{
-		projectsByID:        make(map[string][]byte),
-		projectsByPath:      make(map[string][]byte),
+		projectsByID:        make(map[string]protocol.Project),
+		projectsByPath:      make(map[string]protocol.Project),
 		projectNameByID:     make(map[string]string),
+		prRefsBySession:     make(map[string][]protocol.SessionPRRef),
 		workspacesParsed:    make(map[string]protocol.Workspace),
 		wsProjectID:         make(map[string]string),
 		agentsByID:          make(map[string]cachedAgent),
@@ -788,13 +801,74 @@ func sessionCacheable(a *protocol.SessionSnapshot) bool {
 	return len(a.PendingPermissions) == 0 &&
 		len(a.PendingQuestions) == 0 &&
 		len(a.QueuedMessages) == 0 &&
-		len(a.ProviderOptions) == 0 &&
 		len(a.BackgroundWork) == 0 &&
-		len(a.ProviderSubagents) == 0 &&
-		a.UsageLimit == nil &&
-		a.Goal == nil &&
-		a.Progress == nil &&
-		a.Limits == nil
+		len(a.ProviderSubagents) == 0
+}
+
+func cloneIntPtr(p *int) *int {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func cloneFloat64Ptr(p *float64) *float64 {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func cloneSessionProgress(p *protocol.SessionProgress) *protocol.SessionProgress {
+	if p == nil {
+		return nil
+	}
+	cp := *p
+	if cp.Percent != nil {
+		cp.Percent = cloneIntPtr(cp.Percent)
+	}
+	if cp.Needs != nil {
+		cp.Needs = slices.Clone(cp.Needs)
+	}
+	if cp.Tests != nil {
+		t := *cp.Tests
+		cp.Tests = &t
+	}
+	if cp.ReportedAt != nil {
+		cp.ReportedAt = cloneTimePtr(cp.ReportedAt)
+	}
+	if cp.Todo != nil {
+		td := *cp.Todo
+		cp.Todo = &td
+	}
+	return &cp
+}
+
+func cloneSessionLimits(l *protocol.SessionLimits) *protocol.SessionLimits {
+	if l == nil {
+		return nil
+	}
+	cp := *l
+	if cp.TurnMaxMinutes != nil {
+		cp.TurnMaxMinutes = cloneIntPtr(cp.TurnMaxMinutes)
+	}
+	if cp.TurnMaxCostUSD != nil {
+		cp.TurnMaxCostUSD = cloneFloat64Ptr(cp.TurnMaxCostUSD)
+	}
+	if cp.MaxCostUSD != nil {
+		cp.MaxCostUSD = cloneFloat64Ptr(cp.MaxCostUSD)
+	}
+	if cp.Budget != nil {
+		b := *cp.Budget
+		cp.Budget = &b
+	}
+	if cp.Stop != nil {
+		s := *cp.Stop
+		cp.Stop = &s
+	}
+	return &cp
 }
 
 func cloneSessionSnapshot(a protocol.SessionSnapshot) protocol.SessionSnapshot {
@@ -822,6 +896,9 @@ func cloneSessionSnapshot(a protocol.SessionSnapshot) protocol.SessionSnapshot {
 		a.Labels = maps.Clone(a.Labels)
 	}
 	a.FilesBeforeRewind = slices.Clone(a.FilesBeforeRewind)
+	if a.ProviderOptions != nil {
+		a.ProviderOptions = cloneAnyMap(a.ProviderOptions)
+	}
 	if a.TurnStartedAt != nil {
 		a.TurnStartedAt = cloneTimePtr(a.TurnStartedAt)
 	}
@@ -831,6 +908,22 @@ func cloneSessionSnapshot(a protocol.SessionSnapshot) protocol.SessionSnapshot {
 			cp.SessionIDs = slices.Clone(cp.SessionIDs)
 		}
 		a.WaitingOn = &cp
+	}
+	if a.UsageLimit != nil {
+		cp := *a.UsageLimit
+		cp.ResetAt = cloneTimePtr(cp.ResetAt)
+		a.UsageLimit = &cp
+	}
+	if a.Goal != nil {
+		cp := *a.Goal
+		cp.ResetAt = cloneTimePtr(cp.ResetAt)
+		a.Goal = &cp
+	}
+	if a.Progress != nil {
+		a.Progress = cloneSessionProgress(a.Progress)
+	}
+	if a.Limits != nil {
+		a.Limits = cloneSessionLimits(a.Limits)
 	}
 	if a.Recap != nil {
 		cp := *a.Recap
@@ -993,6 +1086,14 @@ func (c *storeCache) clearAll() {
 	clear(c.projectsByID)
 	clear(c.projectsByPath)
 	clear(c.projectNameByID)
+	c.projectListValid = false
+	c.projectList = nil
+	c.projectListUnreadable = nil
+	c.prRefsGen++
+	clear(c.prRefsBySession)
+	c.rulesGen++
+	c.rulesValid = false
+	c.rules = nil
 	clear(c.workspacesParsed)
 	clear(c.wsProjectID)
 	c.wsListGen++
@@ -1076,12 +1177,54 @@ func (c *storeCache) clearAll() {
 	clear(c.secretsByScope)
 }
 
-func (c *storeCache) getProject(id string) ([]byte, bool, uint64) {
+func cloneProject(p protocol.Project) protocol.Project {
+	if p.Scripts != nil {
+		scripts := make([]protocol.ScriptConfig, len(p.Scripts))
+		copy(scripts, p.Scripts)
+		for i := range scripts {
+			if scripts[i].Env != nil {
+				scripts[i].Env = maps.Clone(scripts[i].Env)
+			}
+		}
+		p.Scripts = scripts
+	}
+	if p.AllowedSetupHashes != nil {
+		p.AllowedSetupHashes = slices.Clone(p.AllowedSetupHashes)
+	}
+	if p.SharedPaths != nil {
+		p.SharedPaths = slices.Clone(p.SharedPaths)
+	}
+	if p.Cleanup != nil {
+		cp := *p.Cleanup
+		if cp.Rules != nil {
+			r := *cp.Rules
+			cp.Rules = &r
+		}
+		p.Cleanup = &cp
+	}
+	return p
+}
+
+func cloneProjects(src []protocol.Project) []protocol.Project {
+	if src == nil {
+		return nil
+	}
+	out := make([]protocol.Project, len(src))
+	for i := range src {
+		out[i] = cloneProject(src[i])
+	}
+	return out
+}
+
+func (c *storeCache) getProjectParsed(id string) (protocol.Project, bool, uint64) {
 	c.mu.RLock()
-	b, ok := c.projectsByID[id]
+	p, ok := c.projectsByID[id]
 	gen := c.projectGen
 	c.mu.RUnlock()
-	return b, ok, gen
+	if !ok {
+		return protocol.Project{}, false, gen
+	}
+	return cloneProject(p), true, gen
 }
 
 func (c *storeCache) getProjectName(id string) (string, bool) {
@@ -1098,54 +1241,188 @@ func (c *storeCache) getWorkspaceProjectID(id string) (string, bool) {
 	return pid, ok
 }
 
-func (c *storeCache) getProjectByPath(path string) ([]byte, bool, uint64) {
+func (c *storeCache) getProjectByPathParsed(path string) (protocol.Project, bool, uint64) {
 	c.mu.RLock()
-	b, ok := c.projectsByPath[path]
+	p, ok := c.projectsByPath[path]
 	gen := c.projectGen
 	c.mu.RUnlock()
-	return b, ok, gen
+	if !ok {
+		return protocol.Project{}, false, gen
+	}
+	return cloneProject(p), true, gen
 }
 
-func (c *storeCache) setProject(id, path, name string, raw []byte) {
-	cp := slices.Clone(raw)
-	c.mu.Lock()
-	c.projectGen++
-	c.storeProjectLocked(id, path, name, cp)
-	c.mu.Unlock()
+func (c *storeCache) getProjectList() ([]protocol.Project, []UnreadableRow, bool, uint64) {
+	c.mu.RLock()
+	gen := c.projectGen
+	if c.projectListValid {
+		list := cloneProjects(c.projectList)
+		unreadable := slices.Clone(c.projectListUnreadable)
+		c.mu.RUnlock()
+		return list, unreadable, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, nil, false, gen
 }
 
-func (c *storeCache) cacheProjectRead(gen uint64, id, path, name string, raw []byte) {
-	cp := slices.Clone(raw)
+func (c *storeCache) setProjectList(gen uint64, list []protocol.Project, unreadable []UnreadableRow) {
+	clonedList := cloneProjects(list)
+	clonedUnreadable := slices.Clone(unreadable)
 	c.mu.Lock()
 	if c.projectGen == gen {
-		c.storeProjectLocked(id, path, name, cp)
+		c.projectList = clonedList
+		c.projectListUnreadable = clonedUnreadable
+		c.projectListValid = true
+		for i := range clonedList {
+			p := clonedList[i]
+			c.projectsByID[p.ID] = p
+			c.projectNameByID[p.ID] = p.Name
+			if p.Path != "" {
+				c.projectsByPath[p.Path] = p
+			}
+		}
 	}
 	c.mu.Unlock()
 }
 
-func (c *storeCache) storeProjectLocked(id, path, name string, cp []byte) {
-	// If path changed for this id, clear path index so stale path doesn't linger.
-	if _, existed := c.projectsByID[id]; existed {
-		clear(c.projectsByPath)
+func (c *storeCache) setProjectParsed(p protocol.Project) {
+	cp := cloneProject(p)
+	c.mu.Lock()
+	c.projectGen++
+	c.projectListValid = false
+	c.projectList = nil
+	c.projectListUnreadable = nil
+	c.storeProjectParsedLocked(cp)
+	c.mu.Unlock()
+}
+
+func (c *storeCache) cacheProjectReadParsed(gen uint64, p protocol.Project) {
+	cp := cloneProject(p)
+	c.mu.Lock()
+	if c.projectGen == gen {
+		c.storeProjectParsedLocked(cp)
 	}
-	c.projectsByID[id] = cp
-	c.projectNameByID[id] = name
-	if path != "" {
-		c.projectsByPath[path] = cp
+	c.mu.Unlock()
+}
+
+func (c *storeCache) storeProjectParsedLocked(cp protocol.Project) {
+	if prev, existed := c.projectsByID[cp.ID]; existed && prev.Path != cp.Path {
+		delete(c.projectsByPath, prev.Path)
+	}
+	c.projectsByID[cp.ID] = cp
+	c.projectNameByID[cp.ID] = cp.Name
+	if cp.Path != "" {
+		c.projectsByPath[cp.Path] = cp
 	}
 }
 
 func (c *storeCache) deleteProject(id string) {
 	c.mu.Lock()
 	c.projectGen++
+	c.projectListValid = false
+	c.projectList = nil
+	c.projectListUnreadable = nil
+	if prev, ok := c.projectsByID[id]; ok && prev.Path != "" {
+		delete(c.projectsByPath, prev.Path)
+	}
 	delete(c.projectsByID, id)
 	delete(c.projectNameByID, id)
-	clear(c.projectsByPath)
+	c.rulesGen++
+	c.rulesValid = false
+	c.rules = nil
 	c.mcpServersGen++
 	delete(c.mcpServersByScope, mcpScopeKey{scope: protocol.SecretScopeProject, scopeID: id})
 	c.secretsGen++
 	delete(c.secretsByScope, secretScopeKey{scope: string(protocol.SecretScopeProject), scopeID: id})
 	c.invalidateSettledRulesScopeLocked(id)
+	c.mu.Unlock()
+}
+
+const maxPRRefsCacheEntries = 2048
+
+func cloneSessionPRRefs(src []protocol.SessionPRRef) []protocol.SessionPRRef {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]protocol.SessionPRRef, len(src))
+	copy(out, src)
+	for i := range out {
+		if out[i].CheckedAt != nil {
+			out[i].CheckedAt = cloneTimePtr(out[i].CheckedAt)
+		}
+		if out[i].Status != nil {
+			st := *out[i].Status
+			if st.Checks != nil {
+				st.Checks = slices.Clone(st.Checks)
+			}
+			if st.Mergeable != nil {
+				st.Mergeable = cloneBoolPtr(st.Mergeable)
+			}
+			out[i].Status = &st
+		}
+	}
+	return out
+}
+
+func (c *storeCache) getSessionPRRefs(sessionID string) ([]protocol.SessionPRRef, bool, uint64) {
+	c.mu.RLock()
+	gen := c.prRefsGen
+	refs, ok := c.prRefsBySession[sessionID]
+	if ok {
+		cloned := cloneSessionPRRefs(refs)
+		c.mu.RUnlock()
+		return cloned, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setSessionPRRefs(sessionID string, gen uint64, refs []protocol.SessionPRRef) {
+	cloned := cloneSessionPRRefs(refs)
+	c.mu.Lock()
+	if c.prRefsGen == gen {
+		if len(c.prRefsBySession) >= maxPRRefsCacheEntries {
+			clear(c.prRefsBySession)
+		}
+		c.prRefsBySession[sessionID] = cloned
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) invalidateSessionPRRefs(sessionID string) {
+	c.mu.Lock()
+	c.prRefsGen++
+	delete(c.prRefsBySession, sessionID)
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getRules() ([]protocol.StoredRule, bool, uint64) {
+	c.mu.RLock()
+	gen := c.rulesGen
+	if c.rulesValid {
+		cloned := slices.Clone(c.rules)
+		c.mu.RUnlock()
+		return cloned, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setRules(gen uint64, rules []protocol.StoredRule) {
+	cloned := slices.Clone(rules)
+	c.mu.Lock()
+	if c.rulesGen == gen {
+		c.rules = cloned
+		c.rulesValid = true
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) invalidateRules() {
+	c.mu.Lock()
+	c.rulesGen++
+	c.rulesValid = false
+	c.rules = nil
 	c.mu.Unlock()
 }
 
@@ -1776,6 +2053,10 @@ func cloneSchedule(sc protocol.Schedule) protocol.Schedule {
 	if sc.PRTrigger != nil {
 		cp := *sc.PRTrigger
 		sc.PRTrigger = &cp
+	}
+	if sc.Trouble != nil {
+		cp := *sc.Trouble
+		sc.Trouble = &cp
 	}
 	return sc
 }
@@ -2623,6 +2904,12 @@ type preparedStmts struct {
 	insertSettledRule           *sql.Stmt
 	upsertControlTask           *sql.Stmt
 	deleteControlTask           *sql.Stmt
+	upsertSessionPRRef          *sql.Stmt
+	deleteSessionPRRefs         *sql.Stmt
+	upsertRule                  *sql.Stmt
+	saveTaskRecord              *sql.Stmt
+	replaceTaskCopy             *sql.Stmt
+	saveArenaResult             *sql.Stmt
 	maxBotItemNum               *sql.Stmt
 	selectSearchText            *sql.Stmt
 	updateSearchText            *sql.Stmt
@@ -2707,6 +2994,19 @@ type preparedStmts struct {
 	retiredTimelineSeqs     *sql.Stmt
 	listSecrets             *sql.Stmt
 	getSecret               *sql.Stmt
+	listProjects            *sql.Stmt
+	listSessionPRRefsBySess *sql.Stmt
+	listSessionPRRefsAll    *sql.Stmt
+	listSessionPRRefsByURL  *sql.Stmt
+	listRules               *sql.Stmt
+	taskRevision            *sql.Stmt
+	taskRecordsAfter        *sql.Stmt
+	taskRecordsAll          *sql.Stmt
+	ownTaskRecords          *sql.Stmt
+	taskRecordByID          *sql.Stmt
+	taskRecordOfSession     *sql.Stmt
+	arenaResultsAll         *sql.Stmt
+	arenaResultsByProject   *sql.Stmt
 }
 
 func (s *Store) prepareHotStmts() error {
@@ -2752,6 +3052,12 @@ func (s *Store) prepareHotStmts() error {
 	prep(w, &ps.insertSettledRule, `INSERT INTO settled_rules(scope_id, rule, settled_at) VALUES (?, ?, ?) ON CONFLICT(scope_id, rule) DO NOTHING`)
 	prep(w, &ps.upsertControlTask, `INSERT INTO control_tasks(key, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
 	prep(w, &ps.deleteControlTask, `DELETE FROM control_tasks WHERE key = ?`)
+	prep(w, &ps.upsertSessionPRRef, `INSERT INTO session_pr_refs(session_id, url, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(session_id, url) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
+	prep(w, &ps.deleteSessionPRRefs, `DELETE FROM session_pr_refs WHERE session_id = ?`)
+	prep(w, &ps.upsertRule, `INSERT INTO rules(id, project_id, data, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id, data=excluded.data`)
+	prep(w, &ps.saveTaskRecord, `INSERT INTO task_records(server_id, id, session_id, rev, data) VALUES (?1, ?2, ?3, max(?4, (SELECT coalesce(max(rev), 0) + 1 FROM task_records WHERE server_id = ?1)), ?5) ON CONFLICT(server_id, id) DO UPDATE SET session_id=excluded.session_id, rev=excluded.rev, data=excluded.data`)
+	prep(w, &ps.replaceTaskCopy, `UPDATE task_records SET data = ? WHERE server_id = ? AND id = ?`)
+	prep(w, &ps.saveArenaResult, `INSERT INTO arena_results(group_id, project_id, decided_at, data) VALUES (?, ?, ?, ?) ON CONFLICT(group_id) DO UPDATE SET decided_at = excluded.decided_at, data = excluded.data`)
 	prep(w, &ps.maxBotItemNum, `SELECT COALESCE(MAX(number), 0) FROM bot_items WHERE bot_id = ?`)
 	prep(w, &ps.selectSearchText, `SELECT kind, text FROM session_search_text WHERE session_id = ? AND seq = ? AND kind != ?`)
 	prep(w, &ps.updateSearchText, `UPDATE session_search_text SET text = ?, ts = ? WHERE session_id = ? AND seq = ? AND kind = ?`)
@@ -2835,6 +3141,19 @@ func (s *Store) prepareHotStmts() error {
 	prep(r, &ps.retiredTimelineSeqs, `SELECT seq FROM timeline_rows WHERE session_id = ? AND retired = 1 AND epoch = ? ORDER BY seq ASC`)
 	prep(r, &ps.listSecrets, `SELECT id, scope, scope_id, name, nonce, ciphertext, created_at, updated_at FROM secrets WHERE scope = ? AND scope_id = ? ORDER BY name ASC`)
 	prep(r, &ps.getSecret, `SELECT id, scope, scope_id, name, nonce, ciphertext, created_at, updated_at FROM secrets WHERE scope = ? AND scope_id = ? AND name = ?`)
+	prep(r, &ps.listProjects, `SELECT id, '', path, data FROM projects ORDER BY name ASC`)
+	prep(r, &ps.listSessionPRRefsBySess, `SELECT data FROM session_pr_refs WHERE session_id = ? ORDER BY rowid ASC`)
+	prep(r, &ps.listSessionPRRefsAll, `SELECT data FROM session_pr_refs ORDER BY rowid ASC`)
+	prep(r, &ps.listSessionPRRefsByURL, `SELECT data FROM session_pr_refs WHERE url = ? ORDER BY rowid ASC`)
+	prep(r, &ps.listRules, `SELECT id, project_id, '', data FROM rules ORDER BY created_at, id`)
+	prep(r, &ps.taskRevision, `SELECT coalesce(max(rev), 0) FROM task_records WHERE server_id = ?`)
+	prep(r, &ps.taskRecordsAfter, `SELECT data, rev FROM task_records WHERE server_id = ? AND rev > ? ORDER BY rev LIMIT ?`)
+	prep(r, &ps.taskRecordsAll, `SELECT data, rev FROM task_records`)
+	prep(r, &ps.ownTaskRecords, `SELECT data, rev FROM task_records WHERE server_id = ?`)
+	prep(r, &ps.taskRecordByID, `SELECT data, rev FROM task_records WHERE server_id = ? AND id = ?`)
+	prep(r, &ps.taskRecordOfSession, `SELECT data, rev FROM task_records WHERE server_id = ? AND session_id = ? ORDER BY rev DESC LIMIT 1`)
+	prep(r, &ps.arenaResultsAll, `SELECT data FROM arena_results ORDER BY decided_at DESC LIMIT ?`)
+	prep(r, &ps.arenaResultsByProject, `SELECT data FROM arena_results WHERE project_id = ? ORDER BY decided_at DESC LIMIT ?`)
 	if s.searchFTS {
 		prep(r, &ps.searchTextFTSSingleTerm, `
 			SELECT s.session_id, s.seq, s.kind, s.ts
@@ -2874,6 +3193,9 @@ func (ps *preparedStmts) closeReadStmts() {
 		ps.usageMinEnded, ps.usageRecordsSince, ps.usageRecordsAll, ps.usageHistoryUniform, ps.usageTokens,
 		ps.listMcpServers, ps.listCloudNodes, ps.isRuleSettled, ps.listControlTasks, ps.retiredTimelineSeqs,
 		ps.listSecrets, ps.getSecret,
+		ps.listProjects, ps.listSessionPRRefsBySess, ps.listSessionPRRefsAll, ps.listSessionPRRefsByURL,
+		ps.listRules, ps.taskRevision, ps.taskRecordsAfter, ps.taskRecordsAll, ps.ownTaskRecords,
+		ps.taskRecordByID, ps.taskRecordOfSession, ps.arenaResultsAll, ps.arenaResultsByProject,
 	} {
 		if st != nil {
 			_ = st.Close()
@@ -2893,7 +3215,8 @@ func (ps *preparedStmts) closeWriteStmts() {
 		ps.upsertBot, ps.upsertBotItem, ps.upsertBotSuggestion, ps.upsertPlugin,
 		ps.insertUsageRecord, ps.upsertMcpServer, ps.deleteMcpServer,
 		ps.upsertCloudNode, ps.deleteCloudNode, ps.insertSettledRule,
-		ps.upsertControlTask, ps.deleteControlTask, ps.maxBotItemNum,
+		ps.upsertControlTask, ps.deleteControlTask, ps.upsertSessionPRRef, ps.deleteSessionPRRefs,
+		ps.upsertRule, ps.saveTaskRecord, ps.replaceTaskCopy, ps.saveArenaResult, ps.maxBotItemNum,
 		ps.selectSearchText, ps.updateSearchText, ps.deleteSearchText, ps.insertSearchText, ps.insertSearchTextBatch64,
 		ps.deleteAgentFileTool, ps.insertAgentFile, ps.insertAgentFileBatch64,
 		ps.cloneSrcMeta, ps.cloneSrcMetaMax, ps.cloneTimelineFull, ps.cloneTimelineMax,

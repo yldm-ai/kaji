@@ -194,7 +194,8 @@ func (s *AppState) mergeSessionSnapshot(fetched []protocol.SessionSnapshot, sinc
 	}
 	var created []protocol.SessionSnapshot
 	for _, a := range current {
-		if !listed[a.ID] && s.sessionWrites.last[a.ID] > since {
+		// An archived session is in no list, so the one being read stays here for as long as it is on screen.
+		if !listed[a.ID] && (s.sessionWrites.last[a.ID] > since || a.Archived && a.ID == s.SelectedSessionID.GetUntracked()) {
 			created = append(created, a)
 		}
 	}
