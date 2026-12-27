@@ -114,12 +114,11 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 		}
 		return fmt.Sprintf("%s: %s", locales.ProfilePickerLabel(cx), profileLabel())
 	})
-	// The chip cuts its end first where it is narrow: the mode goes before the thinking effort, and the model stays longest.
-	summary := func() string {
+	// Keep the full provider and permission in the accessible name even on a split pane.
+	summary := func(compact bool) string {
 		parts := []string{providerLabel(), modelLabel()}
-		if app.Workbench() && app.SplitPane.Get() != "" && modelLabel() != "" && provider() != nil && model() != nil {
-			// With half a pane, lead with the model and keep the provider's name in the accessible label.
-			parts[0], parts[1] = parts[1], parts[0]
+		if compact && model() != nil && modelLabel() != "" {
+			parts = parts[1:]
 		}
 		if options := thinking(); len(options) > 1 {
 			cur := app.ComposerThinking.Get()
@@ -127,20 +126,23 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 				parts = append(parts, options[i].Label)
 			}
 		}
-		if len(modes()) > 0 {
+		if !compact && len(modes()) > 0 {
 			parts = append(parts, modeLabel())
 		}
 		return strings.Join(parts, " · ")
 	}
 
 	if face == nil {
+		var mode core.Node = core.Group{}
+		if app.Workbench() {
+			mode = core.Show{When: func() bool { return len(modes()) > 0 }, Then: func(cx *core.Scope) core.Node {
+				return core.Text{TestID: "composer-mode-label", ContentFunc: modeLabel, MaxLines: 1, Style: core.Style{FontSize: 11.5, FontWeight: ui.Medium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Padding: core.Symmetric(3, 7), CornerRadius: 6}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted(), Background: colors.Background()} }}
+			}}
+		}
 		face = &motion.MenuFace{
 			TestID: "composer-config-face",
 			Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(4, 8), CornerRadius: 6, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100), Overflow: core.Hidden},
 			StyleFunc: func() core.Style {
-				if app.Workbench() {
-					return core.Style{Background: colors.Inset(), BorderWidth: 1, BorderColor: colors.Line(), Hover: &core.Style{Background: colors.Hover()}}
-				}
 				return core.Style{Hover: &core.Style{Background: colors.Hover()}}
 			},
 			Children: []core.Node{
@@ -156,11 +158,12 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 					StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 				},
 				core.Text{
-					ContentFunc: summary,
+					ContentFunc: func() string { return summary(app.Workbench()) },
 					MaxLines:    1,
 					Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 					StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 				},
+				mode,
 				// What subagents run shows only when it differs from this session.
 				core.Show{When: func() bool { return subagentModelLabel(app) != "" }, Then: func(cx *core.Scope) core.Node {
 					return core.Text{
@@ -179,7 +182,7 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 		TestID: "composer-config",
 		LabelFunc: func() string {
 			if app.Workbench() {
-				return locales.ComposerSessionConfig(cx) + ", " + summary()
+				return locales.ComposerSessionConfig(cx) + ", " + summary(false)
 			}
 			return locales.ComposerSessionConfig(cx)
 		},

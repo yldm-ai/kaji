@@ -18,6 +18,10 @@ import (
 
 // BarsHeight keeps floating panels clear of the workspace toolbar and document tabs.
 func BarsHeight(app *state.AppState) core.Points {
+	if app.Workbench() {
+		// The window already accounts for the title bar.
+		return tabStripHeight(app)
+	}
 	return headerHeight(app) + tabStripHeight(app)
 }
 
@@ -72,7 +76,7 @@ func DesktopHeader(cx *core.Scope, app *state.AppState) core.Node {
 		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(0, 10), Height: core.Pt(headerHeight(app)), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
 		StyleFunc: func() core.Style {
 			if app.Workbench() {
-				return core.Style{Background: colors.Background(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+				return core.Style{BorderColors: core.EdgeColors{Bottom: core.Transparent}}
 			}
 			return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Border()}}
 		},
@@ -108,6 +112,9 @@ func headerBreadcrumbs(cx *core.Scope, app *state.AppState, short func() bool) c
 			return location{}
 		}
 		loc := location{app.ActiveHostID.Get(), app.ActiveHostName(), ws.ProjectID, app.ProjectName(ws.ProjectID), ws.ID, ws.Title, short()}
+		if app.Workbench() && loc.project != "" && !ws.UserTitled() && ws.Title == ws.Branch {
+			loc.title = loc.project
+		}
 		return loc
 	})
 	return core.Dynamic(func(cx *core.Scope) core.Node {
@@ -130,7 +137,9 @@ func headerBreadcrumbs(cx *core.Scope, app *state.AppState, short func() bool) c
 			app.OpenProjects(state.ProjectsTabList)
 		}
 		title := loc.title
-		if !loc.short && loc.project != loc.title {
+		if app.Workbench() && !loc.short && loc.project != "" && loc.title != loc.project {
+			title = loc.project + "  /  " + loc.title
+		} else if !app.Workbench() && !loc.short && loc.project != loc.title {
 			title = strings.Join(items, " / ")
 		}
 		open := core.NewSignal(cx, false)

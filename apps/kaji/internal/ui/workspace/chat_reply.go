@@ -87,6 +87,10 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 	fileLinks := core.NewMemoFunc(cx, func() []string { return ExtractFileLinkTokens(itemFn().Item.Text) }, slices.Equal)
 	metrics := core.NewMemo(cx, func() string { return turnMetrics(itemFn().Item) })
 	hasDuration := core.NewMemo(cx, func() bool { return itemFn().Item.TurnDurationMs > 0 }).Get
+	var styles textview.Styles
+	if app.Workbench() {
+		styles = textview.Styles{textview.PartParagraph: core.Style{FontSize: 15, LineHeight: 24}}
+	}
 	return core.Group{
 		ui.ContextMenu{Children: menu, Trigger: chat.Message{Children: []core.Node{
 			core.Show{When: firstMemo, Then: func(cx *core.Scope) core.Node { return replySpeaker(cx, app, sessionID) }},
@@ -95,6 +99,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 				Children: []core.Node{
 					reading.Text(cx, app, ui.TextView{
 						TestID:          "assistant-message",
+						Styles:          styles,
 						MarkdownFunc:    replyText.Get,
 						Options:         textview.Options{Streaming: row.Item.Streaming},
 						FadeIn:          140 * time.Millisecond,
@@ -169,7 +174,7 @@ func replySpeaker(cx *core.Scope, app *state.AppState, sessionID func() string) 
 			}
 			return ""
 		})
-		return core.View{TestID: "reply-speaker", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 0)}, Children: []core.Node{
+		return core.View{TestID: "reply-speaker", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Top: 6, Bottom: 10}}, Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				id := provider.Get()
 				return theme.ProviderMark{Provider: id, Extends: app.ProviderExtends(id), Size: 18}

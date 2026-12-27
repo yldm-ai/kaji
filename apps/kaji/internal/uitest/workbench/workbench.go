@@ -74,6 +74,15 @@ func Workbench(t *testing.T) {
 	app.Settle()
 	chatInTheMiddle(t, app, st, "desktop-explorer-panel")
 	app.Screenshot("workbench/02-conversation")
+	app.Find("id:workbench-titlebar >> id:ws-header")
+	if app.Exists("id:workspace-surface >> id:ws-header") {
+		t.Fatal("workspace actions take a second toolbar")
+	}
+	rail := app.Find("id:workbench-navigation").WindowFrame()
+	list := app.Find("id:sidebar-scroll").WindowFrame()
+	if rail.Origin.X+rail.Size.Width > list.Origin.X+1 || rail.Size.Height < list.Size.Height {
+		t.Fatalf("navigation %+v does not sit beside the list %+v", rail, list)
+	}
 	if app.Exists("id:right-tool-stripe") {
 		t.Fatal("the separate tool rail takes space from the conversation")
 	}
@@ -337,6 +346,10 @@ func NarrowWindow(t *testing.T) {
 	app.Resize(desktop.WindowLimits.MinWidth, 700)
 	app.Settle()
 	app.Screenshot("workbench/12-narrow")
+	search, header, review := app.Find("id:workbench-command").WindowFrame(), app.Find("id:ws-header").WindowFrame(), app.Find("id:workbench-review").WindowFrame()
+	if search.Origin.X+search.Size.Width > header.Origin.X+1 || header.Origin.X+header.Size.Width > review.Origin.X+1 || header.Size.Width < 360 {
+		t.Fatalf("workspace header %+v between search %+v and review %+v", header, search, review)
+	}
 	if !app.Exists("id:ade-console") || !app.Exists("id:primary-pane-host") {
 		t.Fatal("the conversation is gone from a narrow window")
 	}

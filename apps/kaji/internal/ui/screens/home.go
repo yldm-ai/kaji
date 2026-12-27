@@ -37,23 +37,22 @@ func DispatchForm(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus,
 			core.View{
 				Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760), Gap: 8, BorderWidth: 1, CornerRadius: 17},
 				StyleFunc: func() core.Style {
+					if app.Workbench() {
+						return core.Style{BorderColor: core.Transparent}
+					}
 					rim := colors.Border()
 					if focused.Get() {
 						rim = colors.Accent()
 					}
-					st := core.Style{Background: colors.Inset(), BorderColor: rim, Padding: core.Symmetric(10, 12)}
-					if !app.Workbench() {
-						st.Gradients = []core.Gradient{core.LinearGradient(124, ui.Alpha(colors.Accent(), .12), core.Transparent)}
-					}
-					return st
+					return core.Style{Background: colors.Inset(), BorderColor: rim, Padding: core.Symmetric(10, 12), Gradients: []core.Gradient{core.LinearGradient(124, ui.Alpha(colors.Accent(), .12), core.Transparent)}}
 				},
 				Children: []core.Node{
 					core.View{
 						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6},
 						Children: []core.Node{
-							motion.Miniature("commission", 54, 38),
+							core.Show{When: func() bool { return !app.Workbench() }, Then: func(*core.Scope) core.Node { return motion.Miniature("commission", 54, 38) }},
 							homeHostMenu(cx, app),
-							theme.Text("◆", 11, ui.Medium, colors.Accent),
+							core.Show{When: app.Workbench, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.ChevronRight, 13, colors.Faint) }, Else: func(*core.Scope) core.Node { return theme.Text("◆", 11, ui.Medium, colors.Accent) }},
 							homeProjectMenu(cx, app),
 							homeBranchPicker(cx, app),
 							core.View{Style: core.Style{FlexGrow: 1}},

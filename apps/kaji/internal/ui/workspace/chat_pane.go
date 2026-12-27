@@ -75,21 +75,26 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 		hasAttachments := core.NewMemo(cx, func() bool { return len(itemFn().Item.Attachments) > 0 }).Get
 		actions, hovered := sentActions(cx, app, sessionID, itemFn), core.NewSignal(cx, false)
 		bubble := core.Style{MinWidth: core.Pt(0), MaxWidth: core.Pt(540), Margin: core.Edges{Top: 5}, Padding: core.Symmetric(10, 14), Gap: 7, CornerRadius: 14, Borders: core.Edges{Right: 3}}
+		promptStyle := core.Style{FontSize: 14}
+		head := sentHead(cx, itemFn, actions, hovered.Get, app.Workbench())
+		var above, below core.Node = head, core.Group{}
 		if app.Workbench() {
+			above, below = core.Group{}, head
+			promptStyle = core.Style{FontSize: 15, LineHeight: 23}
 			bubble.Borders = core.Edges{}
-			bubble.BorderWidth = 1
-			bubble.CornerRadius = 12
+			bubble.MaxWidth = core.Pct(88)
+			bubble.CornerRadius = 16
 			bubble.Padding = core.Symmetric(12, 16)
 		}
 		message := chat.Message{
 			Outgoing: true,
 			Children: []core.Node{
-				sentHead(cx, itemFn, actions, hovered.Get),
+				above,
 				core.View{
 					Style: bubble,
 					StyleFunc: func() core.Style {
 						if app.Workbench() {
-							return core.Style{Background: colors.Surface(), BorderColor: colors.Line(), Color: colors.Text()}
+							return core.Style{Background: ui.Mix(colors.Background(), colors.Accent(), 0.10), Color: colors.Text()}
 						}
 						return core.Style{Background: ui.Alpha(colors.Accent(), .12), BorderColors: core.EdgeColors{Right: colors.Accent()}, Color: colors.Text()}
 					},
@@ -101,7 +106,7 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 								return ui.TextView{
 									DocumentFunc: func() textview.Document { return PlainDocument(promptText.Get()) },
 									Selectable:   true,
-									Styles:       textview.Styles{textview.PartParagraph: core.Style{FontSize: 14}},
+									Styles:       textview.Styles{textview.PartParagraph: promptStyle},
 								}
 							},
 						},
@@ -166,6 +171,7 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 						},
 					},
 				},
+				below,
 			},
 		}
 		menu := make([]core.Node, 0, len(actions))
