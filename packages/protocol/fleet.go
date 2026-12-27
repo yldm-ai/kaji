@@ -46,6 +46,8 @@ type FleetNode struct {
 	// Reason says why the host gets no automatically placed work, and Next marks the one that gets the next.
 	Reason string `json:"reason,omitempty"`
 	Next   bool   `json:"next,omitempty"`
+	// Control marks the control computer of a fleet of several hosts.
+	Control bool `json:"control,omitempty"`
 	// Versions is nil for a daemon that something else replaces.
 	Versions *DaemonVersions `json:"versions,omitempty"`
 }

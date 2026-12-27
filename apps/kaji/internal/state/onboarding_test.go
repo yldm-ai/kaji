@@ -40,17 +40,17 @@ func TestOnboardingMovesThroughItsOwnSteps(t *testing.T) {
 	}
 }
 
-func TestCompanyOnlyOnboardingKeepsTheClientsProgress(t *testing.T) {
+func TestOneStepOnboardingKeepsTheClientsProgress(t *testing.T) {
 	sh := newKeymapShell(map[string]string{"kaji.onboardingCompleted": `{"version":0,"value":true}`, "kaji.lastSeenRelease": `{"version":0,"value":"0.1.0"}`})
 	sh.StartOnboarding([]int{OnboardingCompany})
-	if !sh.OnboardingCompanyOnly() || sh.OnboardingPosition() != 0 || sh.MoveOnboarding(1) {
-		t.Fatal("the company-only wizard is not a single Company step")
+	if !sh.OnboardingOneStep() || sh.OnboardingPosition() != 0 || sh.MoveOnboarding(1) {
+		t.Fatal("the wizard for the company is not a single Company step")
 	}
 	sh.FinishOnboarding("0.2.0")
 	if sh.OnboardingOpen.GetUntracked() || sh.LastSeenRelease.GetUntracked() != "0.1.0" || sh.KeymapNoticeSeen.GetUntracked() {
-		t.Fatal("closing the company-only wizard marked release notes or the key comparison as seen")
+		t.Fatal("closing a wizard of one step marked release notes or the key comparison as seen")
 	}
-	if sh.OnboardingCompanyOnly() {
-		t.Fatal("the next wizard would still be company-only")
+	if sh.OnboardingOneStep() {
+		t.Fatal("the next wizard would still have one step")
 	}
 }

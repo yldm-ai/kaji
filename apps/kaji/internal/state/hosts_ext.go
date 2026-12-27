@@ -178,7 +178,7 @@ func hostKey(h HostEntry) string {
 var errHostNeedsPairing = errors.New("host has no address; pair it again over Tailscale")
 
 func (h HostEntry) needsPairing() bool {
-	return h.URL == "" && !h.IsLocal && h.Transport != HostTransportSSH
+	return h.URL == "" && !h.IsLocal && h.Transport != HostTransportSSH && h.Transport != protocol.SessionTransportVia
 }
 
 // lacksTunnelPassword reports an AnyTLS host whose password the keychain no longer has.
@@ -234,6 +234,9 @@ func (s *AppState) resolveDialURL(host HostEntry) (string, error) {
 	if host.Transport != HostTransportSSH {
 		if host.needsPairing() {
 			return "", errHostNeedsPairing
+		}
+		if host.Transport == protocol.SessionTransportVia {
+			return "ws://routed/ws", nil // hostDialer opens the connection
 		}
 		return host.dialURL()
 	}
@@ -501,6 +504,10 @@ func (s *AppState) SyncBackgroundHosts() {
 		if h.ID != active && h.listedInBackground() {
 			want[h.ID] = h
 		}
+	}
+	// The way to the active host stays open too.
+	if h := s.entries.host; h.ID != "" && h.ID != active {
+		want[h.ID] = h
 	}
 	s.mu.Lock()
 	closed := s.closed

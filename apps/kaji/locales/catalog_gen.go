@@ -176,6 +176,7 @@ func For(cx *core.Scope) Messages {
 var Parameters = map[string][]string{
 	"GitMissingOn":                      {"computer"},
 	"HostSwitched":                      {"name"},
+	"HostEnteredElsewhere":              {"away", "name"},
 	"HostRemoveTitle":                   {"name"},
 	"MachineLoad":                       {"value"},
 	"MachineCPU":                        {"value"},
@@ -231,6 +232,8 @@ var Parameters = map[string][]string{
 	"SessionTurnStalled":                {"minutes"},
 	"SessionTurnStalledTools":           {"tools"},
 	"SessionTurnRepeatedCall":           {"tool", "calls"},
+	"TurnSignIn":                        {"agent"},
+	"TurnNoCredit":                      {"agent"},
 	"TurnRetrySeconds":                  {"seconds", "attempt", "limit"},
 	"TurnRetryMinutes":                  {"minutes", "attempt", "limit"},
 	"TurnRetryOver":                     {"attempt", "limit"},
@@ -755,6 +758,7 @@ var Parameters = map[string][]string{
 	"StudioCheckMinutesHint":            {"minutes"},
 	"ShellOnboardHeadcount":             {"count"},
 	"SettingsStudioRepairRounds":        {"count"},
+	"AgentSignedOut":                    {"agent"},
 	"PhoneNextPerson":                   {"name"},
 	"PhoneMessage":                      {"name"},
 	"PhoneOffline":                      {"host"},
@@ -900,6 +904,7 @@ type Translation struct {
 	Texts                             map[string]string
 	GitMissingOn                      func(computer string) string
 	HostSwitched                      func(name string) string
+	HostEnteredElsewhere              func(away string, name string) string
 	HostRemoveTitle                   func(name string) string
 	MachineLoad                       func(value string) string
 	MachineCPU                        func(value string) string
@@ -955,6 +960,8 @@ type Translation struct {
 	SessionTurnStalled                func(minutes string) string
 	SessionTurnStalledTools           func(tools string) string
 	SessionTurnRepeatedCall           func(tool string, calls string) string
+	TurnSignIn                        func(agent string) string
+	TurnNoCredit                      func(agent string) string
 	TurnRetrySeconds                  func(seconds string, attempt string, limit string) string
 	TurnRetryMinutes                  func(minutes string, attempt string, limit string) string
 	TurnRetryOver                     func(attempt string, limit string) string
@@ -1479,6 +1486,7 @@ type Translation struct {
 	StudioCheckMinutesHint            func(minutes string) string
 	ShellOnboardHeadcount             func(count int) string
 	SettingsStudioRepairRounds        func(count int) string
+	AgentSignedOut                    func(agent string) string
 	PhoneNextPerson                   func(name string) string
 	PhoneMessage                      func(name string) string
 	PhoneOffline                      func(host string) string
@@ -1783,6 +1791,7 @@ const (
 	textSessionCopyMessage
 	textSessionTurnRepeated
 	textSessionTurnThoughtInCircles
+	textTurnServiceAway
 	textTurnLimitSwarmDetail
 	textTurnLimitHeldDetail
 	textTurnLimitRaise
@@ -2165,6 +2174,9 @@ const (
 	textProfilesApply
 	textSkillsTitle
 	textSkillsSubtitle
+	textSkillsFromProject
+	textSkillsFromUser
+	textSkillsFromKaji
 	textSkillsEmpty
 	textVoiceTitle
 	textVoiceSettingsSaved
@@ -2564,6 +2576,7 @@ const (
 	textStudioSyncing
 	textStudioClosedItem
 	textStudioMap
+	textStudioPreparingView
 	textStudioBoard
 	textStudioCEO
 	textStudioRecruit
@@ -3116,6 +3129,8 @@ const (
 	textSettingsSessionTools
 	textSettingsKajiTools
 	textSettingsKajiToolsDesc
+	textSettingsToolSearch
+	textSettingsToolSearchDesc
 	textSettingsToolGroupOrchestration
 	textSettingsToolGroupOrchestrationDesc
 	textSettingsToolGroupWorkspace
@@ -3161,6 +3176,8 @@ const (
 	textBackgroundWorkMonitor
 	textBackgroundWorkHeartbeat
 	textBackgroundWorkOther
+	textBackgroundWorkNoOutput
+	textBackgroundWorkOutput
 	textBackgroundWorkStop
 	textBackgroundWorkStopping
 	textSubagentsArchiveFinished
@@ -3631,6 +3648,9 @@ const (
 	textDaemonKeepAwakeActive
 	textDaemonKeepAwakePartial
 	textDaemonKeepAwakePartialNotice
+	textSettingsAgentIdle
+	textSettingsAgentIdleDesc
+	textSettingsAgentIdleNever
 	textDaemonRunningWork
 	textDaemonRunningWorkDetail
 	textDaemonBusyIdle
@@ -5465,6 +5485,7 @@ const (
 	textShellAgentLogin
 	textShellAgentCheckLogin
 	textShellAgentSignedIn
+	textAgentSetUp
 	textShellAgentNotSignedIn
 	textShellAgentLoginDone
 	textShellAgentLoginHost
@@ -5749,6 +5770,7 @@ const (
 	textCanvasNone
 	textCanvasFailed
 	textNodesTitle
+	textNodeControl
 	textNodeActive
 	textNodeDraining
 	textNodeUpdating
@@ -6007,6 +6029,7 @@ var keyOfText = [numTexts]string{
 	"sessionCopyMessage",
 	"sessionTurnRepeated",
 	"sessionTurnThoughtInCircles",
+	"turnServiceAway",
 	"turnLimitSwarmDetail",
 	"turnLimitHeldDetail",
 	"turnLimitRaise",
@@ -6389,6 +6412,9 @@ var keyOfText = [numTexts]string{
 	"profilesApply",
 	"skillsTitle",
 	"skillsSubtitle",
+	"skillsFromProject",
+	"skillsFromUser",
+	"skillsFromKaji",
 	"skillsEmpty",
 	"voiceTitle",
 	"voiceSettingsSaved",
@@ -6788,6 +6814,7 @@ var keyOfText = [numTexts]string{
 	"studioSyncing",
 	"studioClosedItem",
 	"studioMap",
+	"studioPreparingView",
 	"studioBoard",
 	"studioCEO",
 	"studioRecruit",
@@ -7340,6 +7367,8 @@ var keyOfText = [numTexts]string{
 	"settingsSessionTools",
 	"settingsKajiTools",
 	"settingsKajiToolsDesc",
+	"settingsToolSearch",
+	"settingsToolSearchDesc",
 	"settingsToolGroupOrchestration",
 	"settingsToolGroupOrchestrationDesc",
 	"settingsToolGroupWorkspace",
@@ -7385,6 +7414,8 @@ var keyOfText = [numTexts]string{
 	"backgroundWorkMonitor",
 	"backgroundWorkHeartbeat",
 	"backgroundWorkOther",
+	"backgroundWorkNoOutput",
+	"backgroundWorkOutput",
 	"backgroundWorkStop",
 	"backgroundWorkStopping",
 	"subagentsArchiveFinished",
@@ -7855,6 +7886,9 @@ var keyOfText = [numTexts]string{
 	"daemonKeepAwakeActive",
 	"daemonKeepAwakePartial",
 	"daemonKeepAwakePartialNotice",
+	"settingsAgentIdle",
+	"settingsAgentIdleDesc",
+	"settingsAgentIdleNever",
 	"daemonRunningWork",
 	"daemonRunningWorkDetail",
 	"daemonBusyIdle",
@@ -9689,6 +9723,7 @@ var keyOfText = [numTexts]string{
 	"shellAgentLogin",
 	"shellAgentCheckLogin",
 	"shellAgentSignedIn",
+	"agentSetUp",
 	"shellAgentNotSignedIn",
 	"shellAgentLoginDone",
 	"shellAgentLoginHost",
@@ -9973,6 +10008,7 @@ var keyOfText = [numTexts]string{
 	"canvasNone",
 	"canvasFailed",
 	"nodesTitle",
+	"nodeControl",
 	"nodeActive",
 	"nodeDraining",
 	"nodeUpdating",
@@ -10229,6 +10265,7 @@ Delete
 Copy
 Stuck repeating the same call — turn stopped
 The model kept repeating itself while thinking — turn stopped
+The model could not be reached.
 The swarm ended: running workers were stopped and waiting tasks were dropped. The limit is in Settings > Models & permissions > Limits.
 New messages wait in the queue until the limit is raised.
 Raise limit
@@ -10611,6 +10648,9 @@ System prompt instructions…
 Apply
 Discovered Skills
 SKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and built-ins.
+Project
+Yours
+Kaji
 No skills discovered for this workspace.
 Voice, Dictation & Two-Way Speech
 Voice settings saved
@@ -11010,6 +11050,7 @@ Live
 Syncing
 Closed
 Floor map
+Preparing the 3D view…
 Project board
 CEO office
 Hire a specialist
@@ -11562,6 +11603,8 @@ No sessions running
 Session tools
 Kaji tools for sessions
 Sessions launched by Kaji can create subagents and manage workspaces, terminals and schedules. Takes effect on the next turn.
+Find tools when needed
+Sessions start with the tools for subagents and load the other groups once they look for them, which leaves more of the context free.
 Orchestration
 Sessions, queues and providers
 Workspaces
@@ -11607,6 +11650,8 @@ Shell
 Monitor
 Heartbeat
 Background
+Nothing written yet
+Show the output
 Stop
 Stopping…
 Archive finished
@@ -12077,6 +12122,9 @@ While sessions run
 Keeping the computer awake
 Keeping the computer awake, unless a desktop on it puts it to sleep
 Partly keeping the computer awake
+Release quiet agents after
+Frees the memory of a Claude Code that has nothing to do. The next message starts it again where it was.
+Never
 Running work
 An update restarts the daemon only after this work ends. Terminals stay open across the restart.
 Idle
@@ -13911,6 +13959,7 @@ CLI still not found. Check the host’s PATH or set the executable in provider s
 Sign in
 Check sign-in
 Signed in
+Set up an agent
 Sign-in could not be confirmed. Sign in again or test the connection.
 Sign-in command completed. Test the connection to check model access.
 Run on the agent host
@@ -14195,6 +14244,7 @@ Show names
 No swarm has a canvas in this workspace.
 The canvas could not be loaded.
 Nodes
+Control computer
 Active
 Draining
 Updating
@@ -14451,6 +14501,7 @@ git サブモジュールを含むリポジトリは移動できません。
 コピー
 同じ呼び出しを繰り返していたため、このターンを停止しました
 モデルが思考中に同じ内容を繰り返していたため、このターンを停止しました
+モデルに接続できませんでした。
 スウォームは終了しました。実行中のワーカーは停止され、待機中のタスクは取り消されました。上限は「設定」>「モデルと権限」>「上限」で変更できます。
 上限が引き上げられるまで、新しいメッセージはキューで待機します。
 上限を引き上げる
@@ -14833,6 +14884,9 @@ YAML を保存
 適用
 検出済みスキル
 ワークスペース・~/.claude/skills・~/.codex/skills・組み込みから読み込まれた SKILL.md。
+プロジェクト
+自分用
+Kaji
 このワークスペースでスキルが見つかりませんでした。
 音声・ディクテーション・双方向会話
 音声設定を保存しました
@@ -15232,6 +15286,7 @@ Go ヒープ
 読み込み中
 完了
 フロアマップ
+3D 画面を準備中…
 プロジェクトボード
 社長室
 専門職を採用
@@ -15784,6 +15839,8 @@ Kaji 実行中のみ
 セッションツール
 セッションに Kaji ツールを提供
 Kaji が起動したセッションがサブエージェントを作成し、ワークスペース・ターミナル・スケジュールを管理できます。次のターンから反映されます。
+必要なツールだけ読み込む
+セッションはサブエージェント用のツールで始まり、ほかのグループは検索したときに読み込みます。その分、コンテキストに空きができます。
 オーケストレーション
 セッション、キュー、プロバイダー
 ワークスペース
@@ -15829,6 +15886,8 @@ MCP サーバー（JSON）
 モニター
 ハートビート
 バックグラウンド
+まだ出力はありません
+出力を表示
 停止
 停止中…
 完了分をアーカイブ
@@ -16299,6 +16358,9 @@ Kaji を閉じてもセッションが動き続けます
 スリープを防止しています
 スリープを防止していますが、デスクトップ環境がスリープさせることがあります
 スリープを一部防止しています
+待機中のエージェントを終了するまで
+することのない Claude Code のメモリを解放します。次のメッセージで続きから再開します。
+終了しない
 実行中の作業
 更新によるデーモンの再起動は、この作業が終わるまで待ちます。ターミナルは再起動後も開いたままです。
 アイドル
@@ -18133,6 +18195,7 @@ CLI が見つかりません。ホストの PATH を確認するか、プロバ�
 ログイン
 ログイン状態を確認
 ログイン済み
+エージェントを設定
 ログインを確認できません。再ログインするか接続をテストしてください。
 ログイン操作が終了しました。接続をテストしてモデルの利用権限を確認してください。
 エージェントのホストで実行
@@ -18417,6 +18480,7 @@ URL、キー、モデルは別になります。
 このワークスペースにはスウォームのキャンバスがありません。
 キャンバスを読み込めませんでした。
 ノード
+管理用コンピューター
 稼働中
 停止準備中
 アップデート中
@@ -18673,6 +18737,7 @@ Kaji 的守护进程没有确认已停止。再次部署前请先查看运行状
 复制
 一直在重复同一次调用，已停止本轮
 模型思考时一直在重复同一段内容，已停止本轮
+暂时连不上模型。
 蜂群已结束：运行中的工作者已停止，等待中的任务已取消。可在“设置”>“模型与权限”>“上限”中调整上限。
 新消息会留在队列中，直到上限被调高。
 调高上限
@@ -19055,6 +19120,9 @@ YAML 工作流编辑器
 应用
 已发现技能
 从当前工作区、~/.claude/skills、~/.codex/skills 及内置目录加载的 SKILL.md 技能。
+项目
+你的
+Kaji
 当前工作区未发现技能。
 语音、听写与双工对话
 语音设置已保存
@@ -19454,6 +19522,7 @@ Go 堆内存
 同步中
 已关闭
 楼层地图
+正在准备 3D 画面…
 项目看板
 总裁办公室
 招聘员工
@@ -20006,6 +20075,8 @@ Kaji 运行时有效
 会话工具
 为会话提供 Kaji 工具
 由 Kaji 启动的会话可以创建子智能体，并管理工作区、终端和定时任务。下一轮对话起生效。
+按需加载工具
+会话开始时只带子智能体工具，其他分组在搜索到时才加载，为上下文留出更多空间。
 编排
 会话、消息队列和提供商
 工作区
@@ -20051,6 +20122,8 @@ Shell
 监视
 心跳
 后台
+还没有输出
+显示输出
 停止
 正在停止…
 归档已完成
@@ -20521,6 +20594,9 @@ Pull Request
 正在保持电脑唤醒
 正在保持电脑唤醒，但电脑上的桌面环境仍可能让它睡眠
 正在部分保持电脑唤醒
+释放空闲智能体的时间
+释放无事可做的 Claude Code 占用的内存，下一条消息会让它接着原来的对话重新启动。
+从不
 运行中的工作
 更新只会在这些工作结束后重启守护进程。终端在重启后保持打开。
 空闲
@@ -22355,6 +22431,7 @@ Dock 图标
 登录
 检查登录状态
 已登录
+设置智能体
 未能确认登录状态。请重新登录或测试连接。
 登录命令已完成。请测试连接以确认模型权限。
 请在智能体所在的主机上执行
@@ -22639,6 +22716,7 @@ API key
 此工作区中没有蜂群的画布。
 无法加载画布。
 节点
+控制电脑
 运行中
 排空中
 更新中
@@ -22806,6 +22884,7 @@ func init() {
 	Catalog.Define(keyOfText[:],
 		i18n.MessageSpec{Key: "gitMissingOn", Params: []i18n.Param{{Name: "computer", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "hostSwitched", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "hostEnteredElsewhere", Params: []i18n.Param{{Name: "away", Kind: i18n.ParamString}, {Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "hostRemoveTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "machineLoad", Params: []i18n.Param{{Name: "value", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "machineCPU", Params: []i18n.Param{{Name: "value", Kind: i18n.ParamString}}},
@@ -22861,6 +22940,8 @@ func init() {
 		i18n.MessageSpec{Key: "sessionTurnStalled", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionTurnStalledTools", Params: []i18n.Param{{Name: "tools", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionTurnRepeatedCall", Params: []i18n.Param{{Name: "tool", Kind: i18n.ParamString}, {Name: "calls", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "turnSignIn", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "turnNoCredit", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnRetrySeconds", Params: []i18n.Param{{Name: "seconds", Kind: i18n.ParamString}, {Name: "attempt", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnRetryMinutes", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}, {Name: "attempt", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnRetryOver", Params: []i18n.Param{{Name: "attempt", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
@@ -23385,6 +23466,7 @@ func init() {
 		i18n.MessageSpec{Key: "studioCheckMinutesHint", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellOnboardHeadcount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "settingsStudioRepairRounds", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "agentSignedOut", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneNextPerson", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneMessage", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneOffline", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
@@ -23559,6 +23641,9 @@ func Supply(lang string, t Translation) {
 	if t.HostSwitched != nil {
 		s.HostSwitched = t.HostSwitched
 	}
+	if t.HostEnteredElsewhere != nil {
+		s.HostEnteredElsewhere = t.HostEnteredElsewhere
+	}
 	if t.HostRemoveTitle != nil {
 		s.HostRemoveTitle = t.HostRemoveTitle
 	}
@@ -23723,6 +23808,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SessionTurnRepeatedCall != nil {
 		s.SessionTurnRepeatedCall = t.SessionTurnRepeatedCall
+	}
+	if t.TurnSignIn != nil {
+		s.TurnSignIn = t.TurnSignIn
+	}
+	if t.TurnNoCredit != nil {
+		s.TurnNoCredit = t.TurnNoCredit
 	}
 	if t.TurnRetrySeconds != nil {
 		s.TurnRetrySeconds = t.TurnRetrySeconds
@@ -25296,6 +25387,9 @@ func Supply(lang string, t Translation) {
 	if t.SettingsStudioRepairRounds != nil {
 		s.SettingsStudioRepairRounds = t.SettingsStudioRepairRounds
 	}
+	if t.AgentSignedOut != nil {
+		s.AgentSignedOut = t.AgentSignedOut
+	}
 	if t.PhoneNextPerson != nil {
 		s.PhoneNextPerson = t.PhoneNextPerson
 	}
@@ -26116,6 +26210,53 @@ func (msgs Messages) HostSwitched(name string) string {
 			return "ホスト " + name + " に切り替えました"
 		case "zh-Hans":
 			return "已切换到主机 " + name
+		}
+	}
+}
+
+// HostEnteredElsewhere says "{away} does not answer. Connected through {name}."
+// in the language the app shows under cx.
+func HostEnteredElsewhere(cx *core.Scope, away string, name string) string {
+	return For(cx).HostEnteredElsewhere(away, name)
+}
+
+// HostEnteredElsewhere is the package's HostEnteredElsewhere in the language of msgs.
+func (msgs Messages) HostEnteredElsewhere(away string, name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HostEnteredElsewhere(away, name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "hostEnteredElsewhere", away, name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].HostEnteredElsewhere; f != nil {
+					return f(away, name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "hostEnteredElsewhere", away, name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].HostEnteredElsewhere; f != nil {
+					return f(away, name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(away) + " does not answer. Connected through " + msgs.arg(name) + "."
+		case "ja":
+			return away + " が応答しないため、" + name + " 経由で接続しました。"
+		case "zh-Hans":
+			return away + " 没有响应，已通过 " + name + " 连接。"
 		}
 	}
 }
@@ -29762,6 +29903,109 @@ func (msgs Messages) SessionTurnRepeatedCall(tool string, calls string) string {
 			return tool + " が同じ入力と結果で " + calls + " 回続けて実行されました"
 		case "zh-Hans":
 			return tool + " 以相同的输入和结果连续运行了 " + calls + " 次"
+		}
+	}
+}
+
+// TurnServiceAway says "The model could not be reached."
+// in the language the app shows under cx.
+//
+// Error of a turn that ended because the model service was out of reach, broken or overloaded. The agent's own message follows in small print.
+func TurnServiceAway(cx *core.Scope) string { return textFor(cx, textTurnServiceAway) }
+
+// TurnServiceAway is the package's TurnServiceAway in the language of msgs.
+func (msgs Messages) TurnServiceAway() string { return msgs.text(textTurnServiceAway) }
+
+// TurnSignIn says "{agent} is not signed in, or its key was refused."
+// in the language the app shows under cx.
+//
+// Error of a turn the service refused for a missing or wrong sign-in. A button to sign in follows.
+func TurnSignIn(cx *core.Scope, agent string) string { return For(cx).TurnSignIn(agent) }
+
+// TurnSignIn is the package's TurnSignIn in the language of msgs.
+func (msgs Messages) TurnSignIn(agent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnSignIn(agent))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "turnSignIn", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TurnSignIn; f != nil {
+					return f(agent)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "turnSignIn", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TurnSignIn; f != nil {
+					return f(agent)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(agent) + " is not signed in, or its key was refused."
+		case "ja":
+			return agent + " にサインインしていないか、キーが拒否されました。"
+		case "zh-Hans":
+			return agent + " 尚未登录，或密钥被拒绝。"
+		}
+	}
+}
+
+// TurnNoCredit says "The account of {agent} has no credit left."
+// in the language the app shows under cx.
+//
+// Error of a turn the service refused because the account has no money or quota left. A button to the agent's settings follows, where another account or key can be used.
+func TurnNoCredit(cx *core.Scope, agent string) string { return For(cx).TurnNoCredit(agent) }
+
+// TurnNoCredit is the package's TurnNoCredit in the language of msgs.
+func (msgs Messages) TurnNoCredit(agent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnNoCredit(agent))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "turnNoCredit", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TurnNoCredit; f != nil {
+					return f(agent)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "turnNoCredit", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TurnNoCredit; f != nil {
+					return f(agent)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The account of " + msgs.arg(agent) + " has no credit left."
+		case "ja":
+			return agent + " のアカウントの残高がありません。"
+		case "zh-Hans":
+			return agent + " 所用的账号余额不足。"
 		}
 	}
 }
@@ -36076,6 +36320,27 @@ func SkillsSubtitle(cx *core.Scope) string { return textFor(cx, textSkillsSubtit
 // SkillsSubtitle is the package's SkillsSubtitle in the language of msgs.
 func (msgs Messages) SkillsSubtitle() string { return msgs.text(textSkillsSubtitle) }
 
+// SkillsFromProject says "Project"
+// in the language the app shows under cx.
+func SkillsFromProject(cx *core.Scope) string { return textFor(cx, textSkillsFromProject) }
+
+// SkillsFromProject is the package's SkillsFromProject in the language of msgs.
+func (msgs Messages) SkillsFromProject() string { return msgs.text(textSkillsFromProject) }
+
+// SkillsFromUser says "Yours"
+// in the language the app shows under cx.
+func SkillsFromUser(cx *core.Scope) string { return textFor(cx, textSkillsFromUser) }
+
+// SkillsFromUser is the package's SkillsFromUser in the language of msgs.
+func (msgs Messages) SkillsFromUser() string { return msgs.text(textSkillsFromUser) }
+
+// SkillsFromKaji says "Kaji"
+// in the language the app shows under cx.
+func SkillsFromKaji(cx *core.Scope) string { return textFor(cx, textSkillsFromKaji) }
+
+// SkillsFromKaji is the package's SkillsFromKaji in the language of msgs.
+func (msgs Messages) SkillsFromKaji() string { return msgs.text(textSkillsFromKaji) }
+
 // SkillsEmpty says "No skills discovered for this workspace."
 // in the language the app shows under cx.
 func SkillsEmpty(cx *core.Scope) string { return textFor(cx, textSkillsEmpty) }
@@ -41440,6 +41705,13 @@ func StudioMap(cx *core.Scope) string { return textFor(cx, textStudioMap) }
 
 // StudioMap is the package's StudioMap in the language of msgs.
 func (msgs Messages) StudioMap() string { return msgs.text(textStudioMap) }
+
+// StudioPreparingView says "Preparing the 3D view…"
+// in the language the app shows under cx.
+func StudioPreparingView(cx *core.Scope) string { return textFor(cx, textStudioPreparingView) }
+
+// StudioPreparingView is the package's StudioPreparingView in the language of msgs.
+func (msgs Messages) StudioPreparingView() string { return msgs.text(textStudioPreparingView) }
 
 // StudioBoard says "Project board"
 // in the language the app shows under cx.
@@ -48201,6 +48473,20 @@ func SettingsKajiToolsDesc(cx *core.Scope) string { return textFor(cx, textSetti
 // SettingsKajiToolsDesc is the package's SettingsKajiToolsDesc in the language of msgs.
 func (msgs Messages) SettingsKajiToolsDesc() string { return msgs.text(textSettingsKajiToolsDesc) }
 
+// SettingsToolSearch says "Find tools when needed"
+// in the language the app shows under cx.
+func SettingsToolSearch(cx *core.Scope) string { return textFor(cx, textSettingsToolSearch) }
+
+// SettingsToolSearch is the package's SettingsToolSearch in the language of msgs.
+func (msgs Messages) SettingsToolSearch() string { return msgs.text(textSettingsToolSearch) }
+
+// SettingsToolSearchDesc says "Sessions start with the tools for subagents and load the other groups once they look for them, which leaves more of the context free."
+// in the language the app shows under cx.
+func SettingsToolSearchDesc(cx *core.Scope) string { return textFor(cx, textSettingsToolSearchDesc) }
+
+// SettingsToolSearchDesc is the package's SettingsToolSearchDesc in the language of msgs.
+func (msgs Messages) SettingsToolSearchDesc() string { return msgs.text(textSettingsToolSearchDesc) }
+
 // SettingsToolGroupOrchestration says "Orchestration"
 // in the language the app shows under cx.
 func SettingsToolGroupOrchestration(cx *core.Scope) string {
@@ -49049,6 +49335,20 @@ func BackgroundWorkOther(cx *core.Scope) string { return textFor(cx, textBackgro
 
 // BackgroundWorkOther is the package's BackgroundWorkOther in the language of msgs.
 func (msgs Messages) BackgroundWorkOther() string { return msgs.text(textBackgroundWorkOther) }
+
+// BackgroundWorkNoOutput says "Nothing written yet"
+// in the language the app shows under cx.
+func BackgroundWorkNoOutput(cx *core.Scope) string { return textFor(cx, textBackgroundWorkNoOutput) }
+
+// BackgroundWorkNoOutput is the package's BackgroundWorkNoOutput in the language of msgs.
+func (msgs Messages) BackgroundWorkNoOutput() string { return msgs.text(textBackgroundWorkNoOutput) }
+
+// BackgroundWorkOutput says "Show the output"
+// in the language the app shows under cx.
+func BackgroundWorkOutput(cx *core.Scope) string { return textFor(cx, textBackgroundWorkOutput) }
+
+// BackgroundWorkOutput is the package's BackgroundWorkOutput in the language of msgs.
+func (msgs Messages) BackgroundWorkOutput() string { return msgs.text(textBackgroundWorkOutput) }
 
 // BackgroundWorkStop says "Stop"
 // in the language the app shows under cx.
@@ -57352,6 +57652,27 @@ func (msgs Messages) DaemonKeepAwakeFailed(reason string) string {
 		}
 	}
 }
+
+// SettingsAgentIdle says "Release quiet agents after"
+// in the language the app shows under cx.
+func SettingsAgentIdle(cx *core.Scope) string { return textFor(cx, textSettingsAgentIdle) }
+
+// SettingsAgentIdle is the package's SettingsAgentIdle in the language of msgs.
+func (msgs Messages) SettingsAgentIdle() string { return msgs.text(textSettingsAgentIdle) }
+
+// SettingsAgentIdleDesc says "Frees the memory of a Claude Code that has nothing to do. The next message starts it again where it was."
+// in the language the app shows under cx.
+func SettingsAgentIdleDesc(cx *core.Scope) string { return textFor(cx, textSettingsAgentIdleDesc) }
+
+// SettingsAgentIdleDesc is the package's SettingsAgentIdleDesc in the language of msgs.
+func (msgs Messages) SettingsAgentIdleDesc() string { return msgs.text(textSettingsAgentIdleDesc) }
+
+// SettingsAgentIdleNever says "Never"
+// in the language the app shows under cx.
+func SettingsAgentIdleNever(cx *core.Scope) string { return textFor(cx, textSettingsAgentIdleNever) }
+
+// SettingsAgentIdleNever is the package's SettingsAgentIdleNever in the language of msgs.
+func (msgs Messages) SettingsAgentIdleNever() string { return msgs.text(textSettingsAgentIdleNever) }
 
 // DaemonRunningWork says "Running work"
 // in the language the app shows under cx.
@@ -84583,6 +84904,60 @@ func ShellAgentSignedIn(cx *core.Scope) string { return textFor(cx, textShellAge
 // ShellAgentSignedIn is the package's ShellAgentSignedIn in the language of msgs.
 func (msgs Messages) ShellAgentSignedIn() string { return msgs.text(textShellAgentSignedIn) }
 
+// AgentSetUp says "Set up an agent"
+// in the language the app shows under cx.
+func AgentSetUp(cx *core.Scope) string { return textFor(cx, textAgentSetUp) }
+
+// AgentSetUp is the package's AgentSetUp in the language of msgs.
+func (msgs Messages) AgentSetUp() string { return msgs.text(textAgentSetUp) }
+
+// AgentSignedOut says "{agent} is not signed in."
+// in the language the app shows under cx.
+//
+// The agent's own command said so. A button to sign in follows.
+func AgentSignedOut(cx *core.Scope, agent string) string { return For(cx).AgentSignedOut(agent) }
+
+// AgentSignedOut is the package's AgentSignedOut in the language of msgs.
+func (msgs Messages) AgentSignedOut(agent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentSignedOut(agent))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentSignedOut", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].AgentSignedOut; f != nil {
+					return f(agent)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentSignedOut", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].AgentSignedOut; f != nil {
+					return f(agent)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(agent) + " is not signed in."
+		case "ja":
+			return agent + " にログインしていません。"
+		case "zh-Hans":
+			return agent + " 尚未登录。"
+		}
+	}
+}
+
 // ShellAgentNotSignedIn says "Sign-in could not be confirmed. Sign in again or test the connection."
 // in the language the app shows under cx.
 func ShellAgentNotSignedIn(cx *core.Scope) string { return textFor(cx, textShellAgentNotSignedIn) }
@@ -90997,6 +91372,13 @@ func NodesTitle(cx *core.Scope) string { return textFor(cx, textNodesTitle) }
 
 // NodesTitle is the package's NodesTitle in the language of msgs.
 func (msgs Messages) NodesTitle() string { return msgs.text(textNodesTitle) }
+
+// NodeControl says "Control computer"
+// in the language the app shows under cx.
+func NodeControl(cx *core.Scope) string { return textFor(cx, textNodeControl) }
+
+// NodeControl is the package's NodeControl in the language of msgs.
+func (msgs Messages) NodeControl() string { return msgs.text(textNodeControl) }
 
 // NodeActive says "Active"
 // in the language the app shows under cx.
