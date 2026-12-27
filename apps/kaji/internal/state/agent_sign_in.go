@@ -2,6 +2,7 @@ package state
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -234,4 +235,32 @@ func readSignIn(program, out string, err error) SignIn {
 		return SignedOut
 	}
 	return SignInUnknown
+}
+
+// NoAgentReady reports that the active host has no agent that can take a task, and that this client may set one up there (tracked). The demo agent does not count, as it only plays back what it was given.
+func (s *AppState) NoAgentReady() bool {
+	list := s.Providers.Get()
+	return len(list) > 0 && s.ConnStatus.Get() == "connected" && s.ServerInfo.Get().Access.Allows(protocol.PermDaemonManage) &&
+		!slices.ContainsFunc(list, func(p protocol.ProviderSnapshotEntry) bool {
+			// One that is still being looked for may turn out to be there.
+			return p.Provider != "demo" && p.Enabled && (p.Status == protocol.ProviderStatusReady || p.Status == protocol.ProviderStatusLoading)
+		})
+}
+
+// AgentsToSetUp are the active host's agents in the order that gets a new user to work soonest: those that are ready, those that only want a key, then those to install (tracked).
+func (s *AppState) AgentsToSetUp() []protocol.ProviderSnapshotEntry {
+	rank := func(p protocol.ProviderSnapshotEntry) int {
+		switch {
+		case p.Provider == "demo":
+			return 3
+		case p.Enabled && p.Status == protocol.ProviderStatusReady:
+			return 0
+		case p.IsKajiAgent():
+			return 1
+		}
+		return 2
+	}
+	list := slices.Clone(s.Providers.Get())
+	slices.SortStableFunc(list, func(a, b protocol.ProviderSnapshotEntry) int { return cmp.Compare(rank(a), rank(b)) })
+	return list
 }

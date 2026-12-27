@@ -5485,6 +5485,7 @@ const (
 	textShellAgentLogin
 	textShellAgentCheckLogin
 	textShellAgentSignedIn
+	textAgentSetUp
 	textShellAgentNotSignedIn
 	textShellAgentLoginDone
 	textShellAgentLoginHost
@@ -9722,6 +9723,7 @@ var keyOfText = [numTexts]string{
 	"shellAgentLogin",
 	"shellAgentCheckLogin",
 	"shellAgentSignedIn",
+	"agentSetUp",
 	"shellAgentNotSignedIn",
 	"shellAgentLoginDone",
 	"shellAgentLoginHost",
@@ -13957,6 +13959,7 @@ CLI still not found. Check the host’s PATH or set the executable in provider s
 Sign in
 Check sign-in
 Signed in
+Set up an agent
 Sign-in could not be confirmed. Sign in again or test the connection.
 Sign-in command completed. Test the connection to check model access.
 Run on the agent host
@@ -18192,6 +18195,7 @@ CLI が見つかりません。ホストの PATH を確認するか、プロバ�
 ログイン
 ログイン状態を確認
 ログイン済み
+エージェントを設定
 ログインを確認できません。再ログインするか接続をテストしてください。
 ログイン操作が終了しました。接続をテストしてモデルの利用権限を確認してください。
 エージェントのホストで実行
@@ -22427,6 +22431,7 @@ Dock 图标
 登录
 检查登录状态
 已登录
+设置智能体
 未能确认登录状态。请重新登录或测试连接。
 登录命令已完成。请测试连接以确认模型权限。
 请在智能体所在的主机上执行
@@ -84898,6 +84903,13 @@ func ShellAgentSignedIn(cx *core.Scope) string { return textFor(cx, textShellAge
 
 // ShellAgentSignedIn is the package's ShellAgentSignedIn in the language of msgs.
 func (msgs Messages) ShellAgentSignedIn() string { return msgs.text(textShellAgentSignedIn) }
+
+// AgentSetUp says "Set up an agent"
+// in the language the app shows under cx.
+func AgentSetUp(cx *core.Scope) string { return textFor(cx, textAgentSetUp) }
+
+// AgentSetUp is the package's AgentSetUp in the language of msgs.
+func (msgs Messages) AgentSetUp() string { return msgs.text(textAgentSetUp) }
 
 // AgentSignedOut says "{agent} is not signed in."
 // in the language the app shows under cx.
