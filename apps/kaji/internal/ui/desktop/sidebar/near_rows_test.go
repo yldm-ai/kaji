@@ -57,7 +57,7 @@ func startManyWorkspaces(t testing.TB, spaces []protocol.Workspace, sessions []p
 		s.Sessions.Set(sessions)
 		s.ShowArchived.Set(archived)
 		return core.View{TestID: "page", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
-			return dragdrop.Area{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{View{App: s}}}
+			return dragdrop.Area{Children: []core.Node{View{App: s}}}
 		}}}}
 	}, nsgotest.Size(260, 800), nsgotest.Idiom(core.IdiomDesktop))
 	app.Settle()
