@@ -190,7 +190,7 @@ type AppState struct {
 	PetHidden      *core.Signal[bool]
 	AppearancePref *core.Persisted[string] // "system" | "light" | "dark"
 	PluginTheme    *core.Persisted[string] // "" | "<pluginId>/<themeId>"
-	LanguagePref   *core.Persisted[string] // "" | "en" | "zh-Hans" | "ja"
+	LanguagePref   *core.Persisted[string] // "" (the system's) | "en" | "zh-Hans" | "ja"
 	// TranslateReplies translates the reply that ends a turn of an open conversation into the language of the app without a press.
 	TranslateReplies *core.Persisted[bool]
 	// InterfaceSize is the text size of the interface in points, DefaultInterfaceSize for texts as they are written, and CodeSize that of the file editor, terminals and a computer's diffs, whatever the interface size (CodeFontSize).
@@ -714,7 +714,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		PetPlace:             core.NewPersisted(cx, "kaji.pet.place", PetPlace{}, core.PersistOptions{}),
 		PetHidden:            core.NewSignal(cx, false),
 		AppearancePref:       core.NewPersisted(cx, "kaji.appearance", "dark", core.PersistOptions{}),
-		LanguagePref:         core.NewPersisted(cx, "kaji.language", defaultLanguage(cx), core.PersistOptions{}),
+		LanguagePref:         core.NewPersisted(cx, "kaji.language", "", core.PersistOptions{}),
 		TranslateReplies:     core.NewPersisted(cx, "kaji.translateReplies", false, core.PersistOptions{}),
 		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", DefaultInterfaceSize, core.PersistOptions{}),
 		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
