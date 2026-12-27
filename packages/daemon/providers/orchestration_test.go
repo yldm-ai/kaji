@@ -3,9 +3,15 @@
 package providers
 
 import (
+	"fmt"
+	"maps"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -33,13 +39,65 @@ func TestCodexMcpConfig(t *testing.T) {
 		t.Fatal("no servers should produce no config")
 	}
 
-	args := codexMcpConfigArgs(servers)
+	if runtime.GOOS == "windows" {
+		return // where a server gets its environment from Codex itself
+	}
+	args, env := codexMcpConfigArgs(servers)
 	wantArgs := []string{
-		"-c", `mcp_servers.docs={args = ['--stdio'], command = 'docs-mcp', env = {A = '1'}}`,
-		"-c", `mcp_servers.kaji={http_headers = {Authorization = 'Bearer tok'}, url = 'http://127.0.0.1:6767/mcp/sessions?callerSessionId=se-1'}`,
+		"-c", `mcp_servers.docs={args = ['-c', 'export A="$KAJI_MCP_TOKEN_1"; unset KAJI_MCP_TOKEN_1; exec "$0" "$@"', 'docs-mcp', '--stdio'], command = '/bin/sh', env_vars = ['KAJI_MCP_TOKEN_1']}`,
+		"-c", `mcp_servers.kaji={env_http_headers = {Authorization = 'KAJI_MCP_TOKEN_2'}, url = 'http://127.0.0.1:6767/mcp/sessions?callerSessionId=se-1'}`,
 	}
 	if !slices.Equal(args, wantArgs) {
 		t.Fatalf("args mismatch:\n got %q\nwant %q", args, wantArgs)
+	}
+	if want := map[string]string{"KAJI_MCP_TOKEN_1": "1", "KAJI_MCP_TOKEN_2": "Bearer tok"}; !maps.Equal(env, want) {
+		t.Fatalf("env = %q, want %q", env, want)
+	}
+}
+
+// The command that Codex is told to start for a stdio server gives it its arguments and variables as configured.
+func TestCodexExecStartsServersWithTheirEnvironment(t *testing.T) {
+	server := scriptedAgent(t, `printf '%s|' "$@" "$API_KEY" "$EMPTY" "$(env | grep -c KAJI_MCP_TOKEN)"`)
+	values := map[string]string{"API_KEY": `it's "$HOME" and a \ `, "EMPTY": "", "with.dot": "x"}
+	table := map[string]any{"env": values}
+	var env []string
+	codexServerEnv(table, protocol.McpServerConfig{Type: "stdio", Command: server, Args: []string{"--a b", "$c"}, Env: values}, func(v string) string {
+		name := fmt.Sprintf("KAJI_MCP_TOKEN_%d", len(env)+1)
+		env = append(env, name+"="+v)
+		return name
+	})
+	cmd := exec.Command(table["command"].(string), table["args"].([]string)...)
+	cmd.Env = append(os.Environ(), env...)
+	out, err := cmd.CombinedOutput()
+	if want := "--a b|$c|" + values["API_KEY"] + "||0|"; err != nil || string(out) != want {
+		t.Fatalf("the server got %q, want %q, err = %v", out, want, err)
+	}
+	if rest := table["env"]; !reflect.DeepEqual(rest, map[string]string{"with.dot": "x"}) {
+		t.Fatalf("left to Codex: %v", rest)
+	}
+}
+
+// A turn on the exec transport configures its MCP servers by the names of variables, which its process has.
+func TestCodexExecNamesTheVariablesOfItsServers(t *testing.T) {
+	t.Setenv("KAJI_CODEX_TRANSPORT", "exec")
+	dir := t.TempDir()
+	log := filepath.Join(dir, "log")
+	bin := scriptedAgent(t, `printf '%s\n' "$@" > "$LOG.args"; env | grep "^KAJI_MCP_TOKEN" > "$LOG.env"
+echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
+`)
+	_, err := NewCodexProvider(protocol.ProviderUserConf{BinaryPath: bin}).RunTurn(t.Context(), TurnRequest{SessionID: "a", Cwd: dir, Prompt: "hi", Env: map[string]string{"LOG": log}, McpServers: map[string]protocol.McpServerConfig{
+		"web":  {Type: "http", URL: "http://127.0.0.1/mcp", Headers: map[string]string{"Authorization": "header-value"}},
+		"docs": {Type: "stdio", Command: "docs-mcp", Env: map[string]string{"API_KEY": "env-value"}},
+	}}, newRecordingSink())
+	if err != nil {
+		t.Fatal(err)
+	}
+	args, _ := os.ReadFile(log + ".args")
+	env, _ := os.ReadFile(log + ".env")
+	for _, value := range []string{"header-value", "env-value"} {
+		if strings.Contains(string(args), value) || !strings.Contains(string(env), value) {
+			t.Errorf("%s: args\n%s\nvariables\n%s", value, args, env)
+		}
 	}
 }
 

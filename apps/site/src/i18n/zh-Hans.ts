@@ -23,7 +23,7 @@ export const zhHans: Messages = {
     },
     download: {
       title: "下载 Kaji：macOS 和 Linux",
-      description: "下载最新版 Kaji：macOS 桌面应用、Linux 后台服务，以及独立命令行工具。",
+      description: "下载适用于 macOS 和 Linux 的最新版 Kaji 与 Kaji Studio，以及独立命令行工具。",
     },
     privacy: {
       title: "iPhone 和 iPad 版 Kaji 的隐私说明",
@@ -63,7 +63,7 @@ export const zhHans: Messages = {
       lead: "Kaji 把 Claude Code、Codex、OpenCode 和其他几十种智能体放进一个桌面应用。它们可以互相派活，每一轮改了什么你都看得到。",
       download: "下载 {platform} 版",
       downloadAny: "下载 Kaji",
-      platforms: "桌面应用支持 macOS，智能体也能在 Linux 上运行",
+      platforms: "支持 macOS 和 Linux",
       imageAlt: "Kaji 工作区，包含智能体对话、项目文件和工具栏",
     },
     agents: {
@@ -277,12 +277,19 @@ export const zhHans: Messages = {
     macos: { name: "macOS", requires: "Apple 芯片，macOS 13 或更高版本" },
     linux: {
       name: "Linux",
-      requires: "只有后台服务，没有桌面应用",
-      note: "智能体在 Linux 电脑上运行。在 Mac 的 Kaji 里通过 SSH 或 Tailscale 连接过去操作。",
+      requires: "64 位 x86 或 ARM，GTK 4.14 或更高版本（Ubuntu 24.04、Debian 13）",
     },
-    formats: { dmg: "磁盘映像", x64: "64 位 x86", arm64: "64 位 ARM" },
+    formats: {
+      dmg: "磁盘映像",
+      debX64: "deb，x86",
+      debArm64: "deb，ARM",
+      appImageX64: "AppImage，x86",
+      appImageArm64: "AppImage，ARM",
+    },
+    studio: "Kaji Studio",
+    studioText: "智能体工作的 3D 世界。它是独立的应用，可以从 Kaji 打开。",
     terminal: "从终端安装",
-    terminalLinux: "Linux",
+    terminalLinux: "没有桌面的 Linux",
     cli: "只要命令行工具",
     cliText: "单个文件，适合服务器和脚本。桌面应用已经自带。",
     phone: "手机",
