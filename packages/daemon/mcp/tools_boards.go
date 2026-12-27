@@ -213,7 +213,7 @@ func (s *Server) registerBoardTools(c *catalog) {
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "start_board_card",
-		Description: "Start a To do board card: Kaji creates its own worktree workspace titled after the card and a session that runs the card's prompt with the card's (else the board's) provider. The card moves to review with the session's last message when the session finishes",
+		Description: "Start a To do board card: Kaji creates its own worktree workspace titled after the card and a session that runs the card's prompt with the card's (else the board's) provider. The card moves to review with the session's last message when the session finishes. A card that is in progress or in review without a working session starts over the same way, in a new workspace",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in startBoardCardInput) (*sdkmcp.CallToolResult, any, error) {
 		card, err := bd.Card(in.CardID)
 		if err != nil {

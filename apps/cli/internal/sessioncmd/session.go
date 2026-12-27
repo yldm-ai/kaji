@@ -1400,11 +1400,16 @@ func NewDeleteSessionCmd() *cobra.Command {
 				Status    string `json:"status"`
 			}
 			var results []deleted
-			for _, a := range targets {
+			var failed error
+			for i, a := range targets {
 				if err := cl.DeleteSession(ctx, a.ID); err != nil {
-					return fmt.Errorf("delete %s: %w", a.ID, err)
+					failed = cmdutil.StoppedAt("delete "+a.ID, err, len(targets)-i-1)
+					break
 				}
 				results = append(results, deleted{SessionID: a.ID, Status: "deleted"})
+			}
+			if failed != nil && len(results) == 0 {
+				return failed
 			}
 			cmdutil.PrintOutput(results, func() {
 				if len(results) == 0 {
@@ -1415,7 +1420,7 @@ func NewDeleteSessionCmd() *cobra.Command {
 					fmt.Printf("Deleted %s\n", r.SessionID)
 				}
 			})
-			return nil
+			return failed
 		},
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "Delete all sessions")

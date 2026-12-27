@@ -1,0 +1,23 @@
+version: 1
+# The contact stays out of the repository, which is public. It is entered in App Store Connect.
+demo_account_required: false
+notes: |-
+  HOW TO TRY THE APP WITHOUT A COMPUTER
+  1. Open the app. The first page is "Computers".
+  2. Tap "Try it without a computer". The app shows a demo: two projects and four sessions. A bar at the top says "This is a demo", and "Leave" ends it.
+  3. Open "Control". One session asks for permission to run a command: tap "Allow once" or "Deny". Another one asks a question: choose an answer.
+  4. Open a session, write a message and send it. The reply is a fixed text of the demo. The button with the square stops it.
+  5. Open the changes of the finished session and tap a line to comment on it.
+  The demo runs inside the app and sends nothing over the network. There are no accounts and nothing to buy.
+
+  WHAT THE APP IS
+  Kaji is the remote control of a free program with the same name that the user installs on their own Mac or Linux computer (https://kaji.yldm.ai). Coding agents run on that computer. The app downloads and runs no code.
+
+  REMOTE DESKTOP
+  A paired computer can show its own screen in the app and take taps and typing. It is a computer that the user owns and has paired. The app has no store, catalog or streaming service of its own.
+
+  PERMISSIONS
+  Camera: reads the pairing code. Microphone and speech recognition: dictation and talking in a session. Local network: reaches the paired computer. Add to photos: saves a picture from a session. Each is asked for only when the user uses that function.
+
+  ENCRYPTION
+  Connections to the paired computer use published standard algorithms beside those of iOS.

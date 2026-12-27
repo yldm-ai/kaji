@@ -152,7 +152,7 @@ func BackgroundWorkAndSubagentTracks(t *testing.T) {
 	app.Press("id:track-pill-subagents")
 	app.WaitFor("id:track-panel-subagents", 3*time.Second)
 	app.WaitFor("id:subagent-row-"+child.ID, 3*time.Second)
-	app.WaitFor("id:provider-subagent-row-"+subID, 3*time.Second)
+	app.WaitFor("id:provider-subagent-row-"+subID+" >> text:/Explore · kaji-fast · [0-9]+s/", 3*time.Second)
 	app.WaitFor("id:subagents-archive-finished", 3*time.Second)
 	app.Settle()
 	app.Screenshot("after-subagents-panel")

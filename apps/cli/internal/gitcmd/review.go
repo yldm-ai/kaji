@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"time"
 
@@ -143,11 +144,12 @@ func waitForReview(ctx context.Context, cl *client.Client, run protocol.ReviewRu
 		if err != nil {
 			return run, err
 		}
-		for _, r := range runs {
-			if r.ID == run.ID {
-				run = r
-			}
+		i := slices.IndexFunc(runs, func(r protocol.ReviewRun) bool { return r.ID == run.ID })
+		if i < 0 {
+			// The daemon lists only a workspace's newest reviews, and none of a workspace that is gone.
+			return run, fmt.Errorf("review %s is no longer among the reviews of its workspace, so its end cannot be seen; its reviewer is session %s", run.ID, run.ReviewerSessionID)
 		}
+		run = runs[i]
 	}
 	return run, nil
 }

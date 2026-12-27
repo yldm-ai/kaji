@@ -394,6 +394,47 @@ func TestALostToolCredentialIsRevoked(t *testing.T) {
 	}
 }
 
+func TestTheControlComputerReplacesAnotherIssuer(t *testing.T) {
+	w := newWorld(t)
+	control := "kaji-main"
+	w.node.o.Control = func() string { return control }
+	w.round()
+	first := w.key()
+	ctx := t.Context()
+	ask := func(issuer string) (protocol.NodePrepareResponse, error) {
+		return w.node.Prepare(ctx, protocol.NodePrepareRequest{Issuer: issuer, EveryAPI: true, Repos: []string{"Acme/App"}})
+	}
+	if _, err := ask("kaji-next"); err == nil {
+		t.Error("a node takes credentials from two issuers")
+	}
+	control = "kaji-next"
+	w.m.o.Paused = func() bool { return true }
+	before := len(w.live())
+	if resp, err := ask("kaji-next"); err != nil || !resp.HasEveryAPI {
+		t.Fatalf("the new issuer was told %+v, %v", resp, err)
+	}
+	if w.key() != first {
+		t.Error("the node lost its token before it has another one")
+	}
+	if err := w.node.Install(ctx, protocol.NodeInstallRequest{Issuer: "kaji-next", EveryAPI: &protocol.NodeEveryAPIKey{Key: "sk-everyapi-next", Gateway: "https://gateway.example"}}); err != nil {
+		t.Fatal(err)
+	}
+	// The one before neither renews nor takes back at once, and has no say on the node any more.
+	w.round()
+	if w.key() != "sk-everyapi-next" || len(w.live()) != before {
+		t.Errorf("key %q, %d credentials of the former issuer, want %d", w.key(), len(w.live()), before)
+	}
+	if err := w.node.Clear(ctx, "kaji-main"); err == nil {
+		t.Error("the former issuer cleared the node")
+	}
+	// What it issued still ends.
+	w.age(protocol.NodeCredentialTTL + time.Hour)
+	w.round()
+	if n := len(w.live()); n != 0 {
+		t.Errorf("%d credentials of the former issuer never end", n)
+	}
+}
+
 func TestAFileOfTheUserIsNotReplaced(t *testing.T) {
 	w := newWorld(t)
 	w.settings.Tools = []protocol.NodeToolCredential{{Name: "npm", Issue: "issue", Revoke: "revoke", File: ".npmrc"}}

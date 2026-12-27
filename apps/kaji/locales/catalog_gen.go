@@ -174,6 +174,7 @@ func For(cx *core.Scope) Messages {
 // its method, for code that calls the messages by name, such as a
 // binding that declares them to another language.
 var Parameters = map[string][]string{
+	"GitMissingOn":                      {"computer"},
 	"HostSwitched":                      {"name"},
 	"HostRemoveTitle":                   {"name"},
 	"MachineLoad":                       {"value"},
@@ -290,7 +291,7 @@ var Parameters = map[string][]string{
 	"FolderRepositoryGone":              {"name"},
 	"SettingsEnabledCount":              {"count"},
 	"SettingsVersionDevelopment":        {"version"},
-	"SettingsUpToDate":                  {"version"},
+	"SettingsUpToDate":                  {"name", "version"},
 	"UsageHistoryDays":                  {"count"},
 	"UsageHistorySince":                 {"date"},
 	"ResourcesProcesses":                {"count"},
@@ -303,6 +304,8 @@ var Parameters = map[string][]string{
 	"SessionFilesOlder":                 {"count"},
 	"ContentSearchSummary":              {"results", "files"},
 	"ContentSearchSummaryTruncated":     {"results", "files"},
+	"TrayShowWindow":                    {"name"},
+	"TrayQuit":                          {"name"},
 	"QuestionRemoveAttachment":          {"name"},
 	"QuestionAttachmentLimit":           {"count"},
 	"RewindFilesChange":                 {"count"},
@@ -652,6 +655,7 @@ var Parameters = map[string][]string{
 	"ShellProjectsAdded":                {"count"},
 	"ShellFolderCreated":                {"path"},
 	"ShellClonedInto":                   {"path"},
+	"ShellAboutKaji":                    {"name"},
 	"ShellAddSelected":                  {"count"},
 	"ShellArchiveCountTitle":            {"count"},
 	"ShellArchiveSelected":              {"count"},
@@ -663,6 +667,7 @@ var Parameters = map[string][]string{
 	"HomeSessionCount":                  {"count"},
 	"HomeMoreSessions":                  {"count"},
 	"HomeWakes":                         {"time_"},
+	"ShellOnboardWelcome":               {"name"},
 	"ShellSelectedCount":                {"count"},
 	"ShellSessionCount":                 {"count"},
 	"ShellShortcutTaken":                {"key", "action"},
@@ -721,6 +726,7 @@ var Parameters = map[string][]string{
 	"ChatTurnTokens":                    {"read", "written"},
 	"ChatTurnCost":                      {"cost"},
 	"ExplorerEntryActions":              {"name"},
+	"SchedulesPromptPayload":            {"body", "field"},
 	"RemoteDesktopDisplay":              {"n"},
 	"RemoteDesktopClipTake":             {"host"},
 	"RemoteDesktopClipGive":             {"host"},
@@ -733,6 +739,8 @@ var Parameters = map[string][]string{
 	"RemoteDesktopScreenLabel":          {"name"},
 	"RemoteDesktopDotBy":                {"name"},
 	"RemoteDesktopBeingControlledBy":    {"name"},
+	"ComputerAppUse":                    {"app"},
+	"ComputerAppAlwaysScope":            {"app"},
 	"SettingsRemoteDesktopAsksOnHost":   {"host"},
 	"DesignTooLarge":                    {"limit"},
 	"LogoSkipped":                       {"formats"},
@@ -890,6 +898,7 @@ var Parameters = map[string][]string{
 // catalog.
 type Translation struct {
 	Texts                             map[string]string
+	GitMissingOn                      func(computer string) string
 	HostSwitched                      func(name string) string
 	HostRemoveTitle                   func(name string) string
 	MachineLoad                       func(value string) string
@@ -1006,7 +1015,7 @@ type Translation struct {
 	FolderRepositoryGone              func(name string) string
 	SettingsEnabledCount              func(count string) string
 	SettingsVersionDevelopment        func(version string) string
-	SettingsUpToDate                  func(version string) string
+	SettingsUpToDate                  func(name string, version string) string
 	UsageHistoryDays                  func(count int) string
 	UsageHistorySince                 func(date string) string
 	ResourcesProcesses                func(count int) string
@@ -1019,6 +1028,8 @@ type Translation struct {
 	SessionFilesOlder                 func(count string) string
 	ContentSearchSummary              func(results int, files int) string
 	ContentSearchSummaryTruncated     func(results int, files int) string
+	TrayShowWindow                    func(name string) string
+	TrayQuit                          func(name string) string
 	QuestionRemoveAttachment          func(name string) string
 	QuestionAttachmentLimit           func(count string) string
 	RewindFilesChange                 func(count int) string
@@ -1368,6 +1379,7 @@ type Translation struct {
 	ShellProjectsAdded                func(count int) string
 	ShellFolderCreated                func(path string) string
 	ShellClonedInto                   func(path string) string
+	ShellAboutKaji                    func(name string) string
 	ShellAddSelected                  func(count int) string
 	ShellArchiveCountTitle            func(count int) string
 	ShellArchiveSelected              func(count int) string
@@ -1379,6 +1391,7 @@ type Translation struct {
 	HomeSessionCount                  func(count int) string
 	HomeMoreSessions                  func(count int) string
 	HomeWakes                         func(time_ string) string
+	ShellOnboardWelcome               func(name string) string
 	ShellSelectedCount                func(count int) string
 	ShellSessionCount                 func(count int) string
 	ShellShortcutTaken                func(key string, action string) string
@@ -1437,6 +1450,7 @@ type Translation struct {
 	ChatTurnTokens                    func(read string, written string) string
 	ChatTurnCost                      func(cost string) string
 	ExplorerEntryActions              func(name string) string
+	SchedulesPromptPayload            func(body string, field string) string
 	RemoteDesktopDisplay              func(n string) string
 	RemoteDesktopClipTake             func(host string) string
 	RemoteDesktopClipGive             func(host string) string
@@ -1449,6 +1463,8 @@ type Translation struct {
 	RemoteDesktopScreenLabel          func(name string) string
 	RemoteDesktopDotBy                func(name string) string
 	RemoteDesktopBeingControlledBy    func(name string) string
+	ComputerAppUse                    func(app string) string
+	ComputerAppAlwaysScope            func(app string) string
 	SettingsRemoteDesktopAsksOnHost   func(host string) string
 	DesignTooLarge                    func(limit string) string
 	LogoSkipped                       func(formats string) string
@@ -1637,6 +1653,8 @@ const (
 	textSidebarArchived
 	textSidebarToggle
 	textExplorerToggle
+	textGitMissingHere
+	textGitInstall
 	textHostLocal
 	textHostConnected
 	textHostConnecting
@@ -2217,8 +2235,6 @@ const (
 	textEditorReplacePlaceholder
 	textEditorReplace
 	textEditorReplaceAll
-	textTrayShowWindow
-	textTrayQuit
 	textProfilePickerLabel
 	textQuestionSubmit
 	textQuestionOtherPlaceholder
@@ -2548,6 +2564,7 @@ const (
 	textStudioSyncing
 	textStudioClosedItem
 	textStudioMap
+	textStudioPreparingView
 	textStudioBoard
 	textStudioCEO
 	textStudioRecruit
@@ -2762,6 +2779,7 @@ const (
 	textBoardCardPrompt
 	textBoardCardAttach
 	textBoardCardStart
+	textBoardCardStartAgain
 	textBoardCardOpenChat
 	textBoardCardSendBack
 	textBoardCardSendBackPlaceholder
@@ -2785,6 +2803,7 @@ const (
 	textBoardModel
 	textBoardBaseBranch
 	textBoardPause
+	textBoardStopped
 	textBoardArchiveOnAccept
 	textBoardGithubProject
 	textBoardGithubProjectOther
@@ -3065,6 +3084,7 @@ const (
 	textNotifySessionErrorDetail
 	textNotifyTitleSessionError
 	textNotifyTitleSessionFinished
+	textNotifyTitleSnoozeOver
 	textNotifySessionFinishedDetail
 	textNotifyTitleTerminalNeedsInput
 	textNotifyTerminalNeedsInputDetail
@@ -3513,6 +3533,8 @@ const (
 	textSchedulesTarget
 	textSchedulesTargetNewSession
 	textSchedulesTargetExistingSession
+	textSchedulesTargetBot
+	textSchedulesBotRequired
 	textSchedulesSession
 	textSchedulesSessionRequired
 	textSchedulesProvider
@@ -4037,7 +4059,6 @@ const (
 	textSchedulesUntil
 	textHomeStartInPlace
 	textShellUndo
-	textShellAboutKaji
 	textShellAddProject
 	textShellSession
 	textShellArchiveProject
@@ -4133,7 +4154,6 @@ const (
 	textShellOnboardCharges
 	textShellOnboardReviewDraft
 	textShellOnboardDefaultAgent
-	textShellOnboardWelcome
 	textShellOpen
 	textShellOpenInNewWindow
 	textShellPanes
@@ -4555,6 +4575,9 @@ const (
 	textSettingsRemoteDesktopDetail
 	textSettingsSessionComputerUse
 	textSettingsSessionComputerUseDetail
+	textSettingsComputerUseAsks
+	textComputerAppAllowSession
+	textComputerAppAllowed
 	textSettingsRemoteDesktopScreen
 	textSettingsRemoteDesktopInput
 	textSettingsRemoteDesktopGranted
@@ -5729,6 +5752,7 @@ const (
 	textCanvasNone
 	textCanvasFailed
 	textNodesTitle
+	textNodeControl
 	textNodeActive
 	textNodeDraining
 	textNodeUpdating
@@ -5817,6 +5841,9 @@ const (
 	textCallMicOff
 	textCallMicOn
 	textCallHasMicrophone
+	textPhoneDemoStart
+	textPhoneDemo
+	textPhoneDemoLeave
 	numTexts
 )
 
@@ -5854,6 +5881,8 @@ var keyOfText = [numTexts]string{
 	"sidebarArchived",
 	"sidebarToggle",
 	"explorerToggle",
+	"gitMissingHere",
+	"gitInstall",
 	"hostLocal",
 	"hostConnected",
 	"hostConnecting",
@@ -6434,8 +6463,6 @@ var keyOfText = [numTexts]string{
 	"editorReplacePlaceholder",
 	"editorReplace",
 	"editorReplaceAll",
-	"trayShowWindow",
-	"trayQuit",
 	"profilePickerLabel",
 	"questionSubmit",
 	"questionOtherPlaceholder",
@@ -6765,6 +6792,7 @@ var keyOfText = [numTexts]string{
 	"studioSyncing",
 	"studioClosedItem",
 	"studioMap",
+	"studioPreparingView",
 	"studioBoard",
 	"studioCEO",
 	"studioRecruit",
@@ -6979,6 +7007,7 @@ var keyOfText = [numTexts]string{
 	"boardCardPrompt",
 	"boardCardAttach",
 	"boardCardStart",
+	"boardCardStartAgain",
 	"boardCardOpenChat",
 	"boardCardSendBack",
 	"boardCardSendBackPlaceholder",
@@ -7002,6 +7031,7 @@ var keyOfText = [numTexts]string{
 	"boardModel",
 	"boardBaseBranch",
 	"boardPause",
+	"boardStopped",
 	"boardArchiveOnAccept",
 	"boardGithubProject",
 	"boardGithubProjectOther",
@@ -7282,6 +7312,7 @@ var keyOfText = [numTexts]string{
 	"notifySessionErrorDetail",
 	"notifyTitleSessionError",
 	"notifyTitleSessionFinished",
+	"notifyTitleSnoozeOver",
 	"notifySessionFinishedDetail",
 	"notifyTitleTerminalNeedsInput",
 	"notifyTerminalNeedsInputDetail",
@@ -7730,6 +7761,8 @@ var keyOfText = [numTexts]string{
 	"schedulesTarget",
 	"schedulesTargetNewSession",
 	"schedulesTargetExistingSession",
+	"schedulesTargetBot",
+	"schedulesBotRequired",
 	"schedulesSession",
 	"schedulesSessionRequired",
 	"schedulesProvider",
@@ -8254,7 +8287,6 @@ var keyOfText = [numTexts]string{
 	"schedulesUntil",
 	"homeStartInPlace",
 	"shellUndo",
-	"shellAboutKaji",
 	"shellAddProject",
 	"shellSession",
 	"shellArchiveProject",
@@ -8350,7 +8382,6 @@ var keyOfText = [numTexts]string{
 	"shellOnboardCharges",
 	"shellOnboardReviewDraft",
 	"shellOnboardDefaultAgent",
-	"shellOnboardWelcome",
 	"shellOpen",
 	"shellOpenInNewWindow",
 	"shellPanes",
@@ -8772,6 +8803,9 @@ var keyOfText = [numTexts]string{
 	"settingsRemoteDesktopDetail",
 	"settingsSessionComputerUse",
 	"settingsSessionComputerUseDetail",
+	"settingsComputerUseAsks",
+	"computerAppAllowSession",
+	"computerAppAllowed",
 	"settingsRemoteDesktopScreen",
 	"settingsRemoteDesktopInput",
 	"settingsRemoteDesktopGranted",
@@ -9946,6 +9980,7 @@ var keyOfText = [numTexts]string{
 	"canvasNone",
 	"canvasFailed",
 	"nodesTitle",
+	"nodeControl",
 	"nodeActive",
 	"nodeDraining",
 	"nodeUpdating",
@@ -10034,6 +10069,9 @@ var keyOfText = [numTexts]string{
 	"callMicOff",
 	"callMicOn",
 	"callHasMicrophone",
+	"phoneDemoStart",
+	"phoneDemo",
+	"phoneDemoLeave",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -10069,6 +10107,8 @@ Active
 Archived
 Toggle sidebar
 Toggle explorer
+Git is not installed on this computer.
+Install Git
 Local
 Connected
 Connecting...
@@ -10418,8 +10458,8 @@ Translate replies
 The reply that ends a turn shows in the language of the app, the original one press away. Each translation uses the metadata model.
 Press Enter to send
 Send messages on Return; use Shift+Return for a newline
-Start Kaji when you log in
-Your system keeps this off. Turn Kaji on in the system's login items.
+Start when you log in
+Your system keeps this off. Turn the app on in the system's login items.
 Privacy
 Send crash reports
 Reports go to Sentry with the app version, the system and the part of Kaji that failed. Never your code, prompts, terminal output, file paths, or project and host names.
@@ -10649,8 +10689,6 @@ Find in file…
 Replace with…
 Replace
 Replace All
-Show Kaji
-Quit Kaji
 Profile
 Submit Answer
 Custom answer (optional)…
@@ -10980,6 +11018,7 @@ Live
 Syncing
 Closed
 Floor map
+Preparing the 3D view…
 Project board
 CEO office
 Hire a specialist
@@ -11194,6 +11233,7 @@ Title
 Prompt
 Attach files
 Start
+Start again
 Open chat
 Send back
 What should change?
@@ -11217,6 +11257,7 @@ Provider
 Model
 Base branch
 No automatic starts between
+stopped after two failures
 Archive the workspace when a card is accepted
 GitHub project
 Another project…
@@ -11497,6 +11538,7 @@ Session errored
 When a session stops with an error
 Session needs attention
 Session finished
+Back from snooze
 When a session completes a turn
 Terminal needs input
 When an agent in a terminal is waiting for input
@@ -11945,6 +11987,8 @@ Time zone
 Target
 New session each run
 Existing session (heartbeat)
+Bot
+Choose a bot
 Session
 Choose the session to send the prompt to
 Provider
@@ -12469,7 +12513,6 @@ Select a session to repeat a prompt in it
 Until
 Start without a worktree
 Undo
-About Kaji
 Add project
 Session
 Archive project workspaces
@@ -12565,7 +12608,6 @@ Summarize this project and explain how to run it. Do not edit any files.
 This task uses your provider account and may incur charges.
 Finish setup to review attachments or multiple sessions on Home before sending.
 Default agent
-Welcome to Kaji
 Open
 Open in new window
 Panes
@@ -12987,6 +13029,9 @@ Allow remote control
 Paired devices with manage access can see this computer's screen and use its mouse and keyboard
 Let sessions control this computer
 Sessions and bots can see the screen and use the mouse and keyboard; a dot at the top of the screen shows while one does
+Ask before a session uses an app
+Allow in this session
+Allowed in this session
 Screen recording
 Accessibility: mouse and keyboard
 Allowed
@@ -14161,6 +14206,7 @@ Show names
 No swarm has a canvas in this workspace.
 The canvas could not be loaded.
 Nodes
+Control computer
 Active
 Draining
 Updating
@@ -14249,6 +14295,9 @@ Turn speaker on
 Mute microphone
 Unmute microphone
 The voice call is using the microphone
+Try it without a computer
+This is a demo
+Leave
 `)
 
 // textsJa are the messages without arguments in ja, one a line.
@@ -14284,6 +14333,8 @@ var textsJa = i18n.NewTextLines(`
 アーカイブ済み
 サイドバー切替
 エクスプローラー切替
+このコンピューターには Git がインストールされていません。
+Git をインストール
 ローカル
 接続済み
 接続中...
@@ -14633,8 +14684,8 @@ Kaji
 ターンを締めくくる返信をアプリの言語で表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。
 Enter で送信
 Return で送信、Shift+Return で改行します
-ログイン時に Kaji を起動
-システムがオフのままにしています。システムのログイン項目で Kaji をオンにしてください。
+ログイン時に起動
+システムがオフのままにしています。システムのログイン項目でアプリをオンにしてください。
 プライバシー
 クラッシュレポートを送信
 アプリのバージョン、システム、Kaji で問題が起きた箇所を Sentry に送信します。コード、プロンプト、ターミナルの出力、ファイルパス、プロジェクト名、ホスト名は含まれません。
@@ -14864,8 +14915,6 @@ PR を更新
 置換後の文字列…
 置換
 すべて置換
-Kaji を表示
-Kaji を終了
 プロファイル
 回答を送信
 カスタム回答（任意）…
@@ -15195,6 +15244,7 @@ Go ヒープ
 読み込み中
 完了
 フロアマップ
+3D 画面を準備中…
 プロジェクトボード
 社長室
 専門職を採用
@@ -15409,6 +15459,7 @@ Git の状態が不明
 プロンプト
 ファイルを添付
 開始
+もう一度開始
 チャットを開く
 差し戻す
 何を直しますか？
@@ -15432,6 +15483,7 @@ Git の状態が不明
 モデル
 ベースブランチ
 自動で開始しない時間帯
+2 件続けて失敗したため停止中
 カードの承認時にワークスペースをアーカイブ
 GitHub プロジェクト
 別のプロジェクト…
@@ -15712,6 +15764,7 @@ Kaji の通知は有効です
 セッションがエラーで停止したとき
 セッションの対応が必要
 セッションが完了
+スヌーズが終了
 セッションがターンを完了したとき
 ターミナルが入力を待機
 ターミナル内のエージェントが入力を待っているとき
@@ -16160,6 +16213,8 @@ worktree を削除
 対象
 毎回新しいセッション
 既存のセッション（ハートビート）
+ボット
+ボットを選んでください
 セッション
 プロンプトを送るセッションを選択してください
 プロバイダー
@@ -16684,7 +16739,6 @@ Kaji が予期せず終了したため、このターンは完了していませ
 終了条件
 ワークツリーなしで開始
 元に戻す
-Kaji について
 プロジェクトを追加
 セッション
 プロジェクトのワークスペースをアーカイブ
@@ -16780,7 +16834,6 @@ Kaji Demo Agent がこのホストに一時プロジェクトを作成し、内�
 プロバイダーのアカウントを使用します。料金が発生する場合があります。
 設定を完了し、ホームで添付ファイルやセッション数を確認してから送信してください。
 既定のエージェント
-Kaji へようこそ
 開く
 新しいウインドウで開く
 ペイン
@@ -17202,6 +17255,9 @@ Kaji が起動したものではないため、ほかで使用中かもしれま
 管理権限を持つペアリング済みのデバイスが、このコンピュータの画面を見てマウスとキーボードを操作できます
 セッションにこのコンピュータの操作を許可
 セッションとボットが画面を見てマウスとキーボードを操作できます。操作中は画面上部にドットが表示されます
+セッションがアプリを使う前に確認
+このセッションで許可
+このセッションで許可しました
 画面収録
 アクセシビリティ：マウスとキーボード
 許可済み
@@ -18376,6 +18432,7 @@ URL、キー、モデルは別になります。
 このワークスペースにはスウォームのキャンバスがありません。
 キャンバスを読み込めませんでした。
 ノード
+管理用コンピューター
 稼働中
 停止準備中
 アップデート中
@@ -18464,6 +18521,9 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 マイクをミュート
 マイクのミュートを解除
 音声通話がマイクを使用中です
+コンピューターなしで試す
+これはデモです
+終了
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -18499,6 +18559,8 @@ var textsZhHans = i18n.NewTextLines(`
 已归档
 切换侧边栏
 切换资源管理器
+这台电脑没有安装 Git。
+安装 Git
 本机
 已连接
 连接中...
@@ -18848,8 +18910,8 @@ Kaji
 每轮结束时的回复以应用的语言显示，点一下即可查看原文。每次翻译都会使用元数据生成的模型。
 按 Enter 发送
 按回车发送消息，Shift+回车换行
-登录时启动 Kaji
-系统没有允许。请在系统的登录项中打开 Kaji。
+登录时启动
+系统没有允许。请在系统的登录项中打开本应用。
 隐私
 发送崩溃报告
 报告发送到 Sentry，只包含应用版本、系统和 Kaji 出错的位置，不包含代码、提示词、终端输出、文件路径、项目名和主机名。
@@ -19079,8 +19141,6 @@ commit: 需要提交尾注（commit trailers），目前不会筛选任何内容
 替换为…
 替换
 全部替换
-显示 Kaji 主窗口
-退出 Kaji
 配置
 提交回答
 自定义补充说明（可选）…
@@ -19410,6 +19470,7 @@ Go 堆内存
 同步中
 已关闭
 楼层地图
+正在准备 3D 画面…
 项目看板
 总裁办公室
 招聘员工
@@ -19624,6 +19685,7 @@ Git 保留了这些分支，因为它们尚未合并。删除后，仅存在于�
 提示词
 附加文件
 开始
+重新开始
 打开对话
 退回
 需要修改什么？
@@ -19647,6 +19709,7 @@ Git 保留了这些分支，因为它们尚未合并。删除后，仅存在于�
 模型
 基准分支
 不自动开始的时段
+连续两张失败，已停止
 卡片通过时归档其工作区
 GitHub 项目
 其他项目…
@@ -19927,6 +19990,7 @@ Kaji 通知已开启
 当会话因错误停止时
 会话需要处理
 会话已完成
+稍后处理的时间到了
 当会话完成一轮回复时
 终端等待输入
 当终端中的智能体等待输入时
@@ -20375,6 +20439,8 @@ PR 合并后立即删除对应的 worktree
 目标
 每次新建会话
 已有会话（心跳）
+机器人
+请选择机器人
 会话
 请选择接收提示词的会话
 提供商
@@ -20899,7 +20965,6 @@ token 上限
 结束条件
 不用 worktree 启动
 撤销
-关于 Kaji
 添加项目
 会话
 归档该项目的工作区
@@ -20995,7 +21060,6 @@ Kaji 演示智能体会在这台主机上创建并总结一个临时项目，无
 此任务会使用你的提供商账号，可能产生费用。
 请先完成设置，在首页确认附件或会话数量后再发送。
 默认智能体
-欢迎使用 Kaji
 打开
 在新窗口中打开
 面板
@@ -21417,6 +21481,9 @@ Webhook 地址
 已配对且有管理权限的设备可以查看这台电脑的屏幕并操作鼠标和键盘
 允许会话操作这台电脑
 会话和机器人可以查看屏幕并操作鼠标和键盘；操作时屏幕顶部会显示圆点
+会话使用应用前先询问
+在此会话中允许
+已在此会话中允许
 屏幕录制
 辅助功能：鼠标和键盘
 已允许
@@ -22591,6 +22658,7 @@ API key
 此工作区中没有蜂群的画布。
 无法加载画布。
 节点
+控制电脑
 运行中
 排空中
 更新中
@@ -22679,6 +22747,9 @@ CPU 上限
 麦克风静音
 取消麦克风静音
 语音通话正在使用麦克风
+不连接电脑，先试一试
+这是演示
+退出
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -22753,6 +22824,7 @@ func textFor(cx *core.Scope, i int) string {
 // Register the catalog's message schema for runtime partial merges.
 func init() {
 	Catalog.Define(keyOfText[:],
+		i18n.MessageSpec{Key: "gitMissingOn", Params: []i18n.Param{{Name: "computer", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "hostSwitched", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "hostRemoveTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "machineLoad", Params: []i18n.Param{{Name: "value", Kind: i18n.ParamString}}},
@@ -22869,7 +22941,7 @@ func init() {
 		i18n.MessageSpec{Key: "folderRepositoryGone", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsEnabledCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsVersionDevelopment", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "settingsUpToDate", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "settingsUpToDate", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "usageHistoryDays", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "usageHistorySince", Params: []i18n.Param{{Name: "date", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "resourcesProcesses", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -22882,6 +22954,8 @@ func init() {
 		i18n.MessageSpec{Key: "sessionFilesOlder", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "contentSearchSummary", Params: []i18n.Param{{Name: "results", Kind: i18n.ParamInt}, {Name: "files", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "contentSearchSummaryTruncated", Params: []i18n.Param{{Name: "results", Kind: i18n.ParamInt}, {Name: "files", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "trayShowWindow", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "trayQuit", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "questionRemoveAttachment", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "questionAttachmentLimit", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "rewindFilesChange", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -23231,6 +23305,7 @@ func init() {
 		i18n.MessageSpec{Key: "shellProjectsAdded", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellFolderCreated", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellClonedInto", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "shellAboutKaji", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellAddSelected", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellArchiveCountTitle", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellArchiveSelected", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -23242,6 +23317,7 @@ func init() {
 		i18n.MessageSpec{Key: "homeSessionCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "homeMoreSessions", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "homeWakes", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "shellOnboardWelcome", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellSelectedCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellSessionCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellShortcutTaken", Params: []i18n.Param{{Name: "key", Kind: i18n.ParamString}, {Name: "action", Kind: i18n.ParamString}}},
@@ -23300,6 +23376,7 @@ func init() {
 		i18n.MessageSpec{Key: "chatTurnTokens", Params: []i18n.Param{{Name: "read", Kind: i18n.ParamString}, {Name: "written", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "chatTurnCost", Params: []i18n.Param{{Name: "cost", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerEntryActions", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "schedulesPromptPayload", Params: []i18n.Param{{Name: "body", Kind: i18n.ParamString}, {Name: "field", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopDisplay", Params: []i18n.Param{{Name: "n", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopClipTake", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopClipGive", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
@@ -23312,6 +23389,8 @@ func init() {
 		i18n.MessageSpec{Key: "remoteDesktopScreenLabel", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopDotBy", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopBeingControlledBy", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "computerAppUse", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "computerAppAlwaysScope", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsRemoteDesktopAsksOnHost", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "designTooLarge", Params: []i18n.Param{{Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "logoSkipped", Params: []i18n.Param{{Name: "formats", Kind: i18n.ParamString}}},
@@ -23494,6 +23573,9 @@ func Supply(lang string, t Translation) {
 		maps.Copy(next, *old)
 	}
 	s := next[lang]
+	if t.GitMissingOn != nil {
+		s.GitMissingOn = t.GitMissingOn
+	}
 	if t.HostSwitched != nil {
 		s.HostSwitched = t.HostSwitched
 	}
@@ -23880,6 +23962,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ContentSearchSummaryTruncated != nil {
 		s.ContentSearchSummaryTruncated = t.ContentSearchSummaryTruncated
+	}
+	if t.TrayShowWindow != nil {
+		s.TrayShowWindow = t.TrayShowWindow
+	}
+	if t.TrayQuit != nil {
+		s.TrayQuit = t.TrayQuit
 	}
 	if t.QuestionRemoveAttachment != nil {
 		s.QuestionRemoveAttachment = t.QuestionRemoveAttachment
@@ -24928,6 +25016,9 @@ func Supply(lang string, t Translation) {
 	if t.ShellClonedInto != nil {
 		s.ShellClonedInto = t.ShellClonedInto
 	}
+	if t.ShellAboutKaji != nil {
+		s.ShellAboutKaji = t.ShellAboutKaji
+	}
 	if t.ShellAddSelected != nil {
 		s.ShellAddSelected = t.ShellAddSelected
 	}
@@ -24960,6 +25051,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.HomeWakes != nil {
 		s.HomeWakes = t.HomeWakes
+	}
+	if t.ShellOnboardWelcome != nil {
+		s.ShellOnboardWelcome = t.ShellOnboardWelcome
 	}
 	if t.ShellSelectedCount != nil {
 		s.ShellSelectedCount = t.ShellSelectedCount
@@ -25135,6 +25229,9 @@ func Supply(lang string, t Translation) {
 	if t.ExplorerEntryActions != nil {
 		s.ExplorerEntryActions = t.ExplorerEntryActions
 	}
+	if t.SchedulesPromptPayload != nil {
+		s.SchedulesPromptPayload = t.SchedulesPromptPayload
+	}
 	if t.RemoteDesktopDisplay != nil {
 		s.RemoteDesktopDisplay = t.RemoteDesktopDisplay
 	}
@@ -25170,6 +25267,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RemoteDesktopBeingControlledBy != nil {
 		s.RemoteDesktopBeingControlledBy = t.RemoteDesktopBeingControlledBy
+	}
+	if t.ComputerAppUse != nil {
+		s.ComputerAppUse = t.ComputerAppUse
+	}
+	if t.ComputerAppAlwaysScope != nil {
+		s.ComputerAppAlwaysScope = t.ComputerAppAlwaysScope
 	}
 	if t.SettingsRemoteDesktopAsksOnHost != nil {
 		s.SettingsRemoteDesktopAsksOnHost = t.SettingsRemoteDesktopAsksOnHost
@@ -25890,6 +25993,65 @@ func ExplorerToggle(cx *core.Scope) string { return textFor(cx, textExplorerTogg
 
 // ExplorerToggle is the package's ExplorerToggle in the language of msgs.
 func (msgs Messages) ExplorerToggle() string { return msgs.text(textExplorerToggle) }
+
+// GitMissingHere says "Git is not installed on this computer."
+// in the language the app shows under cx.
+func GitMissingHere(cx *core.Scope) string { return textFor(cx, textGitMissingHere) }
+
+// GitMissingHere is the package's GitMissingHere in the language of msgs.
+func (msgs Messages) GitMissingHere() string { return msgs.text(textGitMissingHere) }
+
+// GitMissingOn says "Git is not installed on {computer}."
+// in the language the app shows under cx.
+func GitMissingOn(cx *core.Scope, computer string) string { return For(cx).GitMissingOn(computer) }
+
+// GitMissingOn is the package's GitMissingOn in the language of msgs.
+func (msgs Messages) GitMissingOn(computer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitMissingOn(computer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "gitMissingOn", computer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].GitMissingOn; f != nil {
+					return f(computer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "gitMissingOn", computer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].GitMissingOn; f != nil {
+					return f(computer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Git is not installed on " + msgs.arg(computer) + "."
+		case "ja":
+			return computer + " には Git がインストールされていません。"
+		case "zh-Hans":
+			return computer + " 没有安装 Git。"
+		}
+	}
+}
+
+// GitInstall says "Install Git"
+// in the language the app shows under cx.
+func GitInstall(cx *core.Scope) string { return textFor(cx, textGitInstall) }
+
+// GitInstall is the package's GitInstall in the language of msgs.
+func (msgs Messages) GitInstall() string { return msgs.text(textGitInstall) }
 
 // HostLocal says "Local"
 // in the language the app shows under cx.
@@ -33872,14 +34034,14 @@ func (msgs Messages) SettingsEnterToSendOffDetail(key string) string {
 	}
 }
 
-// SettingsLaunchAtLogin says "Start Kaji when you log in"
+// SettingsLaunchAtLogin says "Start when you log in"
 // in the language the app shows under cx.
 func SettingsLaunchAtLogin(cx *core.Scope) string { return textFor(cx, textSettingsLaunchAtLogin) }
 
 // SettingsLaunchAtLogin is the package's SettingsLaunchAtLogin in the language of msgs.
 func (msgs Messages) SettingsLaunchAtLogin() string { return msgs.text(textSettingsLaunchAtLogin) }
 
-// SettingsLaunchAtLoginRefused says "Your system keeps this off. Turn Kaji on in the system's login items."
+// SettingsLaunchAtLoginRefused says "Your system keeps this off. Turn the app on in the system's login items."
 // in the language the app shows under cx.
 func SettingsLaunchAtLoginRefused(cx *core.Scope) string {
 	return textFor(cx, textSettingsLaunchAtLoginRefused)
@@ -35162,49 +35324,49 @@ func SettingsCheckUpdates(cx *core.Scope) string { return textFor(cx, textSettin
 // SettingsCheckUpdates is the package's SettingsCheckUpdates in the language of msgs.
 func (msgs Messages) SettingsCheckUpdates() string { return msgs.text(textSettingsCheckUpdates) }
 
-// SettingsUpToDate says "Running Kaji {version}"
+// SettingsUpToDate says "Running {name} {version}"
 // in the language the app shows under cx.
-func SettingsUpToDate(cx *core.Scope, version string) string {
-	return For(cx).SettingsUpToDate(version)
+func SettingsUpToDate(cx *core.Scope, name string, version string) string {
+	return For(cx).SettingsUpToDate(name, version)
 }
 
 // SettingsUpToDate is the package's SettingsUpToDate in the language of msgs.
-func (msgs Messages) SettingsUpToDate(version string) string {
+func (msgs Messages) SettingsUpToDate(name string, version string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsUpToDate(version))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsUpToDate(name, version))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsUpToDate", version); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsUpToDate", name, version); ok {
 					return t
 				}
 			}
 			if s != nil {
 				if f := (*s)[lang].SettingsUpToDate; f != nil {
-					return f(version)
+					return f(name, version)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsUpToDate", version); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsUpToDate", name, version); ok {
 					return t
 				}
 			}
 			if s != nil {
 				if f := (*s)[Source].SettingsUpToDate; f != nil {
-					return f(version)
+					return f(name, version)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return "Running Kaji " + msgs.arg(version)
+			return "Running " + msgs.arg(name) + " " + msgs.arg(version)
 		case "ja":
-			return "Kaji " + version + " を実行中"
+			return name + " " + version + " を実行中"
 		case "zh-Hans":
-			return "当前版本 Kaji " + version
+			return "当前版本 " + name + " " + version
 		}
 	}
 }
@@ -36793,19 +36955,95 @@ func EditorReplaceAll(cx *core.Scope) string { return textFor(cx, textEditorRepl
 // EditorReplaceAll is the package's EditorReplaceAll in the language of msgs.
 func (msgs Messages) EditorReplaceAll() string { return msgs.text(textEditorReplaceAll) }
 
-// TrayShowWindow says "Show Kaji"
+// TrayShowWindow says "Show {name}"
 // in the language the app shows under cx.
-func TrayShowWindow(cx *core.Scope) string { return textFor(cx, textTrayShowWindow) }
+func TrayShowWindow(cx *core.Scope, name string) string { return For(cx).TrayShowWindow(name) }
 
 // TrayShowWindow is the package's TrayShowWindow in the language of msgs.
-func (msgs Messages) TrayShowWindow() string { return msgs.text(textTrayShowWindow) }
+func (msgs Messages) TrayShowWindow(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TrayShowWindow(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "trayShowWindow", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TrayShowWindow; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "trayShowWindow", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TrayShowWindow; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Show " + msgs.arg(name)
+		case "ja":
+			return name + " を表示"
+		case "zh-Hans":
+			return "显示 " + name + " 主窗口"
+		}
+	}
+}
 
-// TrayQuit says "Quit Kaji"
+// TrayQuit says "Quit {name}"
 // in the language the app shows under cx.
-func TrayQuit(cx *core.Scope) string { return textFor(cx, textTrayQuit) }
+func TrayQuit(cx *core.Scope, name string) string { return For(cx).TrayQuit(name) }
 
 // TrayQuit is the package's TrayQuit in the language of msgs.
-func (msgs Messages) TrayQuit() string { return msgs.text(textTrayQuit) }
+func (msgs Messages) TrayQuit(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TrayQuit(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "trayQuit", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TrayQuit; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "trayQuit", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TrayQuit; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Quit " + msgs.arg(name)
+		case "ja":
+			return name + " を終了"
+		case "zh-Hans":
+			return "退出 " + name
+		}
+	}
+}
 
 // ProfilePickerLabel says "Profile"
 // in the language the app shows under cx.
@@ -41223,6 +41461,13 @@ func StudioMap(cx *core.Scope) string { return textFor(cx, textStudioMap) }
 // StudioMap is the package's StudioMap in the language of msgs.
 func (msgs Messages) StudioMap() string { return msgs.text(textStudioMap) }
 
+// StudioPreparingView says "Preparing the 3D view…"
+// in the language the app shows under cx.
+func StudioPreparingView(cx *core.Scope) string { return textFor(cx, textStudioPreparingView) }
+
+// StudioPreparingView is the package's StudioPreparingView in the language of msgs.
+func (msgs Messages) StudioPreparingView() string { return msgs.text(textStudioPreparingView) }
+
 // StudioBoard says "Project board"
 // in the language the app shows under cx.
 func StudioBoard(cx *core.Scope) string { return textFor(cx, textStudioBoard) }
@@ -43769,6 +44014,13 @@ func BoardCardStart(cx *core.Scope) string { return textFor(cx, textBoardCardSta
 // BoardCardStart is the package's BoardCardStart in the language of msgs.
 func (msgs Messages) BoardCardStart() string { return msgs.text(textBoardCardStart) }
 
+// BoardCardStartAgain says "Start again"
+// in the language the app shows under cx.
+func BoardCardStartAgain(cx *core.Scope) string { return textFor(cx, textBoardCardStartAgain) }
+
+// BoardCardStartAgain is the package's BoardCardStartAgain in the language of msgs.
+func (msgs Messages) BoardCardStartAgain() string { return msgs.text(textBoardCardStartAgain) }
+
 // BoardCardOpenChat says "Open chat"
 // in the language the app shows under cx.
 func BoardCardOpenChat(cx *core.Scope) string { return textFor(cx, textBoardCardOpenChat) }
@@ -44027,6 +44279,15 @@ func (msgs Messages) BoardPausedUntil(time_ string) string {
 		}
 	}
 }
+
+// BoardStopped says "stopped after two failures"
+// in the language the app shows under cx.
+//
+// Beside the auto-run switch once the last cards failed one after the other, until the user starts one or sets auto-run again.
+func BoardStopped(cx *core.Scope) string { return textFor(cx, textBoardStopped) }
+
+// BoardStopped is the package's BoardStopped in the language of msgs.
+func (msgs Messages) BoardStopped() string { return msgs.text(textBoardStopped) }
 
 // BoardArchiveOnAccept says "Archive the workspace when a card is accepted"
 // in the language the app shows under cx.
@@ -47540,6 +47801,13 @@ func NotifyTitleSessionFinished(cx *core.Scope) string {
 func (msgs Messages) NotifyTitleSessionFinished() string {
 	return msgs.text(textNotifyTitleSessionFinished)
 }
+
+// NotifyTitleSnoozeOver says "Back from snooze"
+// in the language the app shows under cx.
+func NotifyTitleSnoozeOver(cx *core.Scope) string { return textFor(cx, textNotifyTitleSnoozeOver) }
+
+// NotifyTitleSnoozeOver is the package's NotifyTitleSnoozeOver in the language of msgs.
+func (msgs Messages) NotifyTitleSnoozeOver() string { return msgs.text(textNotifyTitleSnoozeOver) }
 
 // NotifySessionFinishedDetail says "When a session completes a turn"
 // in the language the app shows under cx.
@@ -55433,6 +55701,20 @@ func SchedulesTargetExistingSession(cx *core.Scope) string {
 func (msgs Messages) SchedulesTargetExistingSession() string {
 	return msgs.text(textSchedulesTargetExistingSession)
 }
+
+// SchedulesTargetBot says "Bot"
+// in the language the app shows under cx.
+func SchedulesTargetBot(cx *core.Scope) string { return textFor(cx, textSchedulesTargetBot) }
+
+// SchedulesTargetBot is the package's SchedulesTargetBot in the language of msgs.
+func (msgs Messages) SchedulesTargetBot() string { return msgs.text(textSchedulesTargetBot) }
+
+// SchedulesBotRequired says "Choose a bot"
+// in the language the app shows under cx.
+func SchedulesBotRequired(cx *core.Scope) string { return textFor(cx, textSchedulesBotRequired) }
+
+// SchedulesBotRequired is the package's SchedulesBotRequired in the language of msgs.
+func (msgs Messages) SchedulesBotRequired() string { return msgs.text(textSchedulesBotRequired) }
 
 // SchedulesSession says "Session"
 // in the language the app shows under cx.
@@ -67800,12 +68082,50 @@ func (msgs Messages) ShellClonedInto(path string) string {
 	}
 }
 
-// ShellAboutKaji says "About Kaji"
+// ShellAboutKaji says "About {name}"
 // in the language the app shows under cx.
-func ShellAboutKaji(cx *core.Scope) string { return textFor(cx, textShellAboutKaji) }
+func ShellAboutKaji(cx *core.Scope, name string) string { return For(cx).ShellAboutKaji(name) }
 
 // ShellAboutKaji is the package's ShellAboutKaji in the language of msgs.
-func (msgs Messages) ShellAboutKaji() string { return msgs.text(textShellAboutKaji) }
+func (msgs Messages) ShellAboutKaji(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellAboutKaji(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "shellAboutKaji", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ShellAboutKaji; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "shellAboutKaji", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ShellAboutKaji; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "About " + msgs.arg(name)
+		case "ja":
+			return name + " について"
+		case "zh-Hans":
+			return "关于 " + name
+		}
+	}
+}
 
 // ShellAddProject says "Add project"
 // in the language the app shows under cx.
@@ -69203,12 +69523,52 @@ func (msgs Messages) ShellOnboardDefaultAgent() string {
 	return msgs.text(textShellOnboardDefaultAgent)
 }
 
-// ShellOnboardWelcome says "Welcome to Kaji"
+// ShellOnboardWelcome says "Welcome to {name}"
 // in the language the app shows under cx.
-func ShellOnboardWelcome(cx *core.Scope) string { return textFor(cx, textShellOnboardWelcome) }
+func ShellOnboardWelcome(cx *core.Scope, name string) string {
+	return For(cx).ShellOnboardWelcome(name)
+}
 
 // ShellOnboardWelcome is the package's ShellOnboardWelcome in the language of msgs.
-func (msgs Messages) ShellOnboardWelcome() string { return msgs.text(textShellOnboardWelcome) }
+func (msgs Messages) ShellOnboardWelcome(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellOnboardWelcome(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "shellOnboardWelcome", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ShellOnboardWelcome; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "shellOnboardWelcome", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ShellOnboardWelcome; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Welcome to " + msgs.arg(name)
+		case "ja":
+			return name + " へようこそ"
+		case "zh-Hans":
+			return "欢迎使用 " + name
+		}
+	}
+}
 
 // ShellOpen says "Open"
 // in the language the app shows under cx.
@@ -74560,6 +74920,53 @@ func (msgs Messages) SchedulesNamePlaceholder() string {
 	return msgs.text(textSchedulesNamePlaceholder)
 }
 
+// SchedulesPromptPayload says "{body} is the request body, {field} one of its fields"
+// in the language the app shows under cx.
+func SchedulesPromptPayload(cx *core.Scope, body string, field string) string {
+	return For(cx).SchedulesPromptPayload(body, field)
+}
+
+// SchedulesPromptPayload is the package's SchedulesPromptPayload in the language of msgs.
+func (msgs Messages) SchedulesPromptPayload(body string, field string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesPromptPayload(body, field))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "schedulesPromptPayload", body, field); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SchedulesPromptPayload; f != nil {
+					return f(body, field)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "schedulesPromptPayload", body, field); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SchedulesPromptPayload; f != nil {
+					return f(body, field)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(body) + " is the request body, " + msgs.arg(field) + " one of its fields"
+		case "ja":
+			return body + " はリクエスト本文、" + field + " はその中の項目です"
+		case "zh-Hans":
+			return body + " 是请求正文，" + field + " 是其中一个字段"
+		}
+	}
+}
+
 // SchedulesPromptPlaceholder says "Run tests and report regressions"
 // in the language the app shows under cx.
 func SchedulesPromptPlaceholder(cx *core.Scope) string {
@@ -75768,6 +76175,119 @@ func SettingsSessionComputerUseDetail(cx *core.Scope) string {
 // SettingsSessionComputerUseDetail is the package's SettingsSessionComputerUseDetail in the language of msgs.
 func (msgs Messages) SettingsSessionComputerUseDetail() string {
 	return msgs.text(textSettingsSessionComputerUseDetail)
+}
+
+// SettingsComputerUseAsks says "Ask before a session uses an app"
+// in the language the app shows under cx.
+func SettingsComputerUseAsks(cx *core.Scope) string { return textFor(cx, textSettingsComputerUseAsks) }
+
+// SettingsComputerUseAsks is the package's SettingsComputerUseAsks in the language of msgs.
+func (msgs Messages) SettingsComputerUseAsks() string { return msgs.text(textSettingsComputerUseAsks) }
+
+// ComputerAppUse says "Use {app} on this computer"
+// in the language the app shows under cx.
+func ComputerAppUse(cx *core.Scope, app string) string { return For(cx).ComputerAppUse(app) }
+
+// ComputerAppUse is the package's ComputerAppUse in the language of msgs.
+func (msgs Messages) ComputerAppUse(app string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComputerAppUse(app))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "computerAppUse", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ComputerAppUse; f != nil {
+					return f(app)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "computerAppUse", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ComputerAppUse; f != nil {
+					return f(app)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Use " + msgs.arg(app) + " on this computer"
+		case "ja":
+			return "このコンピュータで " + app + " を使う"
+		case "zh-Hans":
+			return "在这台电脑上使用 " + app
+		}
+	}
+}
+
+// ComputerAppAllowSession says "Allow in this session"
+// in the language the app shows under cx.
+func ComputerAppAllowSession(cx *core.Scope) string { return textFor(cx, textComputerAppAllowSession) }
+
+// ComputerAppAllowSession is the package's ComputerAppAllowSession in the language of msgs.
+func (msgs Messages) ComputerAppAllowSession() string { return msgs.text(textComputerAppAllowSession) }
+
+// ComputerAppAllowed says "Allowed in this session"
+// in the language the app shows under cx.
+func ComputerAppAllowed(cx *core.Scope) string { return textFor(cx, textComputerAppAllowed) }
+
+// ComputerAppAllowed is the package's ComputerAppAllowed in the language of msgs.
+func (msgs Messages) ComputerAppAllowed() string { return msgs.text(textComputerAppAllowed) }
+
+// ComputerAppAlwaysScope says "No session will ask again before it uses {app} on this computer. Settings lists the allowed apps."
+// in the language the app shows under cx.
+func ComputerAppAlwaysScope(cx *core.Scope, app string) string {
+	return For(cx).ComputerAppAlwaysScope(app)
+}
+
+// ComputerAppAlwaysScope is the package's ComputerAppAlwaysScope in the language of msgs.
+func (msgs Messages) ComputerAppAlwaysScope(app string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComputerAppAlwaysScope(app))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "computerAppAlwaysScope", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ComputerAppAlwaysScope; f != nil {
+					return f(app)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "computerAppAlwaysScope", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ComputerAppAlwaysScope; f != nil {
+					return f(app)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "No session will ask again before it uses " + msgs.arg(app) + " on this computer. Settings lists the allowed apps."
+		case "ja":
+			return "今後どのセッションも、このコンピュータで " + app + " を使う前に確認しません。許可したアプリは設定に表示されます。"
+		case "zh-Hans":
+			return "此后任何会话在这台电脑上使用 " + app + " 前都不再询问。允许的应用列在设置中。"
+		}
+	}
 }
 
 // SettingsRemoteDesktopScreen says "Screen recording"
@@ -90519,6 +91039,13 @@ func NodesTitle(cx *core.Scope) string { return textFor(cx, textNodesTitle) }
 // NodesTitle is the package's NodesTitle in the language of msgs.
 func (msgs Messages) NodesTitle() string { return msgs.text(textNodesTitle) }
 
+// NodeControl says "Control computer"
+// in the language the app shows under cx.
+func NodeControl(cx *core.Scope) string { return textFor(cx, textNodeControl) }
+
+// NodeControl is the package's NodeControl in the language of msgs.
+func (msgs Messages) NodeControl() string { return msgs.text(textNodeControl) }
+
 // NodeActive says "Active"
 // in the language the app shows under cx.
 func NodeActive(cx *core.Scope) string { return textFor(cx, textNodeActive) }
@@ -93420,6 +93947,27 @@ func CallHasMicrophone(cx *core.Scope) string { return textFor(cx, textCallHasMi
 
 // CallHasMicrophone is the package's CallHasMicrophone in the language of msgs.
 func (msgs Messages) CallHasMicrophone() string { return msgs.text(textCallHasMicrophone) }
+
+// PhoneDemoStart says "Try it without a computer"
+// in the language the app shows under cx.
+func PhoneDemoStart(cx *core.Scope) string { return textFor(cx, textPhoneDemoStart) }
+
+// PhoneDemoStart is the package's PhoneDemoStart in the language of msgs.
+func (msgs Messages) PhoneDemoStart() string { return msgs.text(textPhoneDemoStart) }
+
+// PhoneDemo says "This is a demo"
+// in the language the app shows under cx.
+func PhoneDemo(cx *core.Scope) string { return textFor(cx, textPhoneDemo) }
+
+// PhoneDemo is the package's PhoneDemo in the language of msgs.
+func (msgs Messages) PhoneDemo() string { return msgs.text(textPhoneDemo) }
+
+// PhoneDemoLeave says "Leave"
+// in the language the app shows under cx.
+func PhoneDemoLeave(cx *core.Scope) string { return textFor(cx, textPhoneDemoLeave) }
+
+// PhoneDemoLeave is the package's PhoneDemoLeave in the language of msgs.
+func (msgs Messages) PhoneDemoLeave() string { return msgs.text(textPhoneDemoLeave) }
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {

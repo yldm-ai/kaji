@@ -473,6 +473,7 @@ func (m *Manager) applyProviderSubagent(sessionID, providerID string, ev provide
 		if !m.upsertProviderSubagent(la, providerID, providers.SubagentEvent{Type: providers.SubagentUpsert, ID: ev.ID}) {
 			return
 		}
+		m.noteSubagentItem(la, ev.ID, *ev.Item)
 		row, err := m.store.UpsertProviderSubagentRow(sessionID, ev.ID, *ev.Item)
 		if err != nil {
 			return
@@ -485,6 +486,33 @@ func (m *Manager) applyProviderSubagent(sessionID, providerID string, ev provide
 			Timestamp:  row.Timestamp,
 		})
 	}
+}
+
+// noteSubagentItem follows what a running subagent does by the entries of its timeline. A call keeps its activity until the next one or until the model writes again, since most calls take a moment. Like the activity of a session it is told to the clients and not saved.
+func (m *Manager) noteSubagentItem(la *liveSession, id string, item protocol.TimelineItem) {
+	var kind protocol.ActivityKind
+	switch item.Type {
+	case protocol.TimelineToolCall:
+		if item.ToolStatus != protocol.ToolCallRunning && item.ToolStatus != protocol.ToolCallWaiting {
+			return
+		}
+		kind = callActivity(item.ToolName, item.Detail)
+	case protocol.TimelineReasoning, protocol.TimelineAssistantMessage:
+	default:
+		return
+	}
+	la.mu.Lock()
+	i := slices.IndexFunc(la.snap.ProviderSubagents, func(s protocol.ProviderSubagent) bool { return s.ID == id })
+	if la.deleted || i < 0 || la.snap.ProviderSubagents[i].Status.Finished() || la.snap.ProviderSubagents[i].Activity == kind {
+		la.mu.Unlock()
+		return
+	}
+	// Snapshots handed out before share the list.
+	la.snap.ProviderSubagents = slices.Clone(la.snap.ProviderSubagents)
+	la.snap.ProviderSubagents[i].Activity = kind
+	snap := la.snap
+	la.mu.Unlock()
+	m.broadcastUpdate(snap)
 }
 
 // upsertProviderSubagent merges a descriptor change and reports whether the parent is still live.
@@ -531,6 +559,9 @@ func (m *Manager) upsertProviderSubagent(la *liveSession, providerID string, ev 
 		next.Status = ev.Status
 	}
 	next.Background = next.Background || ev.Background
+	if next.Status.Finished() {
+		next.Activity = ""
+	}
 	if idx >= 0 && next == prev {
 		la.mu.Unlock()
 		return true
@@ -780,6 +811,7 @@ func settleRecoveredRuntime(a *protocol.SessionSnapshot, live bool) bool {
 	for i := range a.ProviderSubagents {
 		if a.ProviderSubagents[i].Status == protocol.ProviderSubagentRunning {
 			a.ProviderSubagents[i].Status = protocol.ProviderSubagentFailed
+			a.ProviderSubagents[i].Activity = ""
 			changed = true
 		}
 	}

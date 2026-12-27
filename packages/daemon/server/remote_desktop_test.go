@@ -6,12 +6,16 @@ import (
 	"context"
 	"encoding/json"
 	"image"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/mcp"
+	"github.com/yldm-ai/kaji/packages/daemon/remotedesktop"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -173,4 +177,178 @@ func TestRemoteDesktopOverTheSocket(t *testing.T) {
 	if !strings.Contains(stream.Reason(), "turned off") {
 		t.Fatalf("end reason %q", stream.Reason())
 	}
+}
+
+// twoAppScreen is that display with a notes app on the left half and a mail app, in front, on the right one.
+type twoAppScreen struct {
+	*fakeScreen
+	mu    sync.Mutex
+	front remotedesktop.App
+}
+
+var (
+	notesApp = remotedesktop.App{PID: 1, Name: "Notes", BundleID: "com.apple.Notes"}
+	mailApp  = remotedesktop.App{PID: 2, Name: "Mail", BundleID: "com.apple.mail"}
+	kajiApp  = remotedesktop.App{PID: 3, Name: "Kaji", BundleID: "dev.yldm.kaji"}
+)
+
+func (*twoAppScreen) Apps() []remotedesktop.App { return []remotedesktop.App{mailApp, notesApp} }
+func (s *twoAppScreen) FrontApp() (remotedesktop.App, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.front, true
+}
+func (*twoAppScreen) AppAt(x, _ int) (remotedesktop.App, bool) {
+	if x < 100 {
+		return notesApp, true
+	}
+	return mailApp, true
+}
+func (s *twoAppScreen) Activate(app remotedesktop.App) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.front = app
+}
+func (*twoAppScreen) Controls(remotedesktop.App, bool, func(*remotedesktop.Control) bool, int, time.Time) ([]remotedesktop.Control, bool, error) {
+	return nil, false, nil
+}
+
+func TestSessionsAskForEachApp(t *testing.T) {
+	screen := &twoAppScreen{fakeScreen: &fakeScreen{}, front: mailApp}
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: screen})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	set := func(change func(*protocol.DaemonConfig)) {
+		t.Helper()
+		cfg, err := cl.GetDaemonConfig(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		change(&cfg)
+		if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(func(c *protocol.DaemonConfig) { c.SessionComputerUse, c.ComputerUseAsks = true, true })
+	connect := func() (string, *sdkmcp.ClientSession) {
+		t.Helper()
+		ag, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, &sdkmcp.StreamableClientTransport{Endpoint: "http://" + d.Addr() + "/mcp/sessions", HTTPClient: &http.Client{Transport: asSession(ag.ID)}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.Close() })
+		return ag.ID, s
+	}
+	call := func(s *sdkmcp.ClientSession, name string, args map[string]any) chan *sdkmcp.CallToolResult {
+		out := make(chan *sdkmcp.CallToolResult, 1)
+		go func() {
+			res, err := s.CallTool(ctx, &sdkmcp.CallToolParams{Name: name, Arguments: args})
+			if err != nil {
+				t.Error(err)
+				res = &sdkmcp.CallToolResult{IsError: true}
+			}
+			out <- res
+		}()
+		return out
+	}
+	inKaji := false
+	answer := func(session, app string, decision protocol.PermissionDecision) {
+		t.Helper()
+		for {
+			snap, err := cl.GetSession(ctx, session)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(snap.PendingPermissions) == 1 {
+				p := snap.PendingPermissions[0]
+				if p.App == nil || p.App.Name != app {
+					t.Fatalf("asked %+v, want %s", p, app)
+				}
+				if inKaji {
+					screen.Activate(kajiApp)
+				}
+				if err := cl.ResolvePermission(ctx, protocol.PermissionResponseRequest{SessionID: session, PermissionID: p.ID, Decision: decision}); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	typed := func() int {
+		screen.fakeScreen.mu.Lock()
+		defer screen.fakeScreen.mu.Unlock()
+		return len(screen.texts)
+	}
+
+	one, tools := connect()
+	res := call(tools, "computer_type", map[string]any{"text": "hi"})
+	answer(one, "Mail", protocol.PermissionDeny)
+	if r := <-res; !r.IsError || !strings.Contains(toolText(r), "did not let this session use Mail") || typed() != 0 {
+		t.Fatalf("denied: %q", toolText(r))
+	}
+
+	// Answered in Kaji's own window, the app comes back to the front before it gets the text.
+	res = call(tools, "computer_type", map[string]any{"text": "hi"})
+	inKaji = true
+	answer(one, "Mail", protocol.PermissionAllowOnce)
+	inKaji = false
+	if r := <-res; r.IsError || typed() != 1 {
+		t.Fatalf("allowed: %q", toolText(r))
+	}
+
+	// A drag from one app to the other needs both, and the one just allowed is not asked for again.
+	res = call(tools, "computer_drag", map[string]any{"fromX": 10, "fromY": 10, "toX": 150, "toY": 10})
+	answer(one, "Notes", protocol.PermissionAllowAlways)
+	if r := <-res; r.IsError {
+		t.Fatalf("drag: %q", toolText(r))
+	}
+	st, err := cl.RemoteDesktopStatus(ctx)
+	if err != nil || !st.KnowsApps || len(st.Apps) != 1 || st.Apps[0].ID != "com.apple.Notes" {
+		t.Fatalf("status %+v %v", st, err)
+	}
+	// Saving the settings, which do not name the apps, keeps them.
+	set(func(c *protocol.DaemonConfig) { c.BrowserTools = true })
+
+	two, other := connect()
+	if r := <-call(other, "computer_click", map[string]any{"x": 10, "y": 10}); r.IsError {
+		t.Fatalf("an app allowed for all sessions: %q", toolText(r))
+	}
+	res = call(other, "computer_click", map[string]any{"x": 150, "y": 10})
+	answer(two, "Mail", protocol.PermissionDeny)
+	if r := <-res; !r.IsError {
+		t.Fatal("another session used what one session was allowed")
+	}
+
+	if st, err = cl.ForgetComputerApp(ctx, "com.apple.notes"); err != nil || len(st.Apps) != 0 {
+		t.Fatalf("after taking it back: %+v %v", st.Apps, err)
+	}
+	if _, err := cl.ForgetComputerApp(ctx, "com.apple.notes"); err == nil {
+		t.Fatal("took back an app that is not on the list")
+	}
+	res = call(other, "computer_click", map[string]any{"x": 10, "y": 10})
+	answer(two, "Notes", protocol.PermissionDeny)
+	<-res
+}
+
+// asSession sends every MCP request as that session's.
+type asSession string
+
+func (id asSession) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set(mcp.SessionIDHeader, string(id))
+	return http.DefaultTransport.RoundTrip(r)
 }

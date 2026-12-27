@@ -67,6 +67,12 @@ sidebarToggle:
   message: Toggle sidebar
 explorerToggle:
   message: Toggle explorer
+gitMissingHere:
+  message: "Git is not installed on this computer."
+gitMissingOn:
+  message: "Git is not installed on {computer}."
+gitInstall:
+  message: "Install Git"
 hostLocal:
   message: Local
 hostConnected:
@@ -1008,9 +1014,9 @@ settingsEnterToSendDetail:
 settingsEnterToSendOffDetail:
   message: "Return starts a new line; {key} sends"
 settingsLaunchAtLogin:
-  message: "Start Kaji when you log in"
+  message: "Start when you log in"
 settingsLaunchAtLoginRefused:
-  message: "Your system keeps this off. Turn Kaji on in the system's login items."
+  message: "Your system keeps this off. Turn the app on in the system's login items."
 settingsPrivacy:
   message: "Privacy"
 settingsCrashReports:
@@ -1228,7 +1234,7 @@ settingsUpdatesTitle:
 settingsCheckUpdates:
   message: Check for updates
 settingsUpToDate:
-  message: "Running Kaji {version}"
+  message: "Running {name} {version}"
 usageTitle:
   message: Usage & Quotas
 usageSubtitle:
@@ -1516,9 +1522,9 @@ editorReplace:
 editorReplaceAll:
   message: Replace All
 trayShowWindow:
-  message: Show Kaji
+  message: "Show {name}"
 trayQuit:
-  message: Quit Kaji
+  message: "Quit {name}"
 profilePickerLabel:
   message: Profile
 questionSubmit:
@@ -2265,6 +2271,8 @@ studioClosedItem:
   message: "Closed"
 studioMap:
   message: "Floor map"
+studioPreparingView:
+  message: "Preparing the 3D view…"
 studioBoard:
   message: "Project board"
 studioCEO:
@@ -2728,6 +2736,8 @@ boardCardAttach:
   message: Attach files
 boardCardStart:
   message: Start
+boardCardStartAgain:
+  message: Start again
 boardCardOpenChat:
   message: Open chat
 boardCardSendBack:
@@ -2780,6 +2790,9 @@ boardPause:
 boardPausedUntil:
   message: "paused until {time}"
   description: "Beside the auto-run switch while the board is in such hours; time is when they end."
+boardStopped:
+  message: "stopped after two failures"
+  description: "Beside the auto-run switch once the last cards failed one after the other, until the user starts one or sets auto-run again."
 boardArchiveOnAccept:
   message: Archive the workspace when a card is accepted
 boardGithubProject:
@@ -3441,6 +3454,8 @@ notifyTitleSessionError:
   message: Session needs attention
 notifyTitleSessionFinished:
   message: Session finished
+notifyTitleSnoozeOver:
+  message: Back from snooze
 notifySessionFinishedDetail:
   message: When a session completes a turn
 notifyTitleTerminalNeedsInput:
@@ -4530,6 +4545,10 @@ schedulesTargetNewSession:
   message: "New session each run"
 schedulesTargetExistingSession:
   message: "Existing session (heartbeat)"
+schedulesTargetBot:
+  message: "Bot"
+schedulesBotRequired:
+  message: "Choose a bot"
 schedulesSession:
   message: "Session"
 schedulesSessionRequired:
@@ -5956,7 +5975,7 @@ shellFolderCreated:
 shellClonedInto:
   message: "Cloned into {path}"
 shellAboutKaji:
-  message: "About Kaji"
+  message: "About {name}"
 shellAddProject:
   message: "Add project"
 shellAddSelected:
@@ -6182,7 +6201,7 @@ shellOnboardReviewDraft:
 shellOnboardDefaultAgent:
   message: "Default agent"
 shellOnboardWelcome:
-  message: "Welcome to Kaji"
+  message: "Welcome to {name}"
 shellOpen:
   message: "Open"
 shellOpenInNewWindow:
@@ -7004,6 +7023,8 @@ labelsDelete:
   message: Delete label
 schedulesNamePlaceholder:
   message: Daily security review
+schedulesPromptPayload:
+  message: "{body} is the request body, {field} one of its fields"
 schedulesPromptPlaceholder:
   message: Run tests and report regressions
 botsGroupMemoryPlaceholder:
@@ -7189,6 +7210,16 @@ settingsSessionComputerUse:
   message: "Let sessions control this computer"
 settingsSessionComputerUseDetail:
   message: "Sessions and bots can see the screen and use the mouse and keyboard; a dot at the top of the screen shows while one does"
+settingsComputerUseAsks:
+  message: "Ask before a session uses an app"
+computerAppUse:
+  message: "Use {app} on this computer"
+computerAppAllowSession:
+  message: "Allow in this session"
+computerAppAllowed:
+  message: "Allowed in this session"
+computerAppAlwaysScope:
+  message: "No session will ask again before it uses {app} on this computer. Settings lists the allowed apps."
 settingsRemoteDesktopScreen:
   message: "Screen recording"
 settingsRemoteDesktopInput:
@@ -9768,6 +9799,8 @@ canvasFailed:
   message: "The canvas could not be loaded."
 nodesTitle:
   message: "Nodes"
+nodeControl:
+  message: "Control computer"
 nodeActive:
   message: "Active"
 nodeDraining:
@@ -10036,3 +10069,9 @@ callMicOn:
   message: "Unmute microphone"
 callHasMicrophone:
   message: "The voice call is using the microphone"
+phoneDemoStart:
+  message: "Try it without a computer"
+phoneDemo:
+  message: "This is a demo"
+phoneDemoLeave:
+  message: "Leave"

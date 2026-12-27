@@ -85,6 +85,8 @@ func TestCopyBeside(t *testing.T) {
 		t.Errorf("a link to what was left out leads nowhere: %v", err)
 	}
 
+	// The daemon that watches the folder has just put its probe there.
+	writeFolderFile(t, dir, WatchCanaryPrefix+"1a2b3c4d", "")
 	if files := s.BesideAtRisk(context.Background(), dir, folder, repos); files.Risky() {
 		t.Fatalf("fresh copies at risk: %+v", files)
 	}
