@@ -174,7 +174,13 @@ func HasNoWorld(t *testing.T) {
 	app, _, st := start(t, 1280, 820)
 	world := []string{"id:campus-journal", "id:campus-desk", "id:campus-ribbon", "id:campus-explore", "id:atelier-belt", "id:journal-guide-art", "id:sky-compass", "id:studio-surface", "id:observatory-telescope", "id:relay-chart", "id:settings-constellation"}
 	for _, nav := range []state.NavSection{state.NavHome, state.NavProjects, state.NavFleet, state.NavBotHub, state.NavAutomations, state.NavSettings, state.NavStudio} {
-		app.Post(func() { st.ActiveNav.Set(nav) })
+		switch nav {
+		case state.NavProjects, state.NavFleet, state.NavAutomations:
+			app.Press("id:workbench-navigation >> id:nav-" + string(nav))
+			fixture.WaitState(t, app, 3*time.Second, func() bool { return st.ActiveNav.GetUntracked() == nav })
+		default:
+			app.Post(func() { st.ActiveNav.Set(nav) })
+		}
 		app.Settle()
 		if nav != state.NavStudio && nav != state.NavHome {
 			app.Screenshot("workbench/page-" + string(nav))
@@ -218,6 +224,9 @@ func NarrowWindow(t *testing.T) {
 	if config.Size.Width <= 0 || mic.Size.Width <= 0 || config.Origin.X+config.Size.Width > mic.Origin.X+1 {
 		t.Fatalf("composer controls at minimum width: config %+v, microphone %+v", config, mic)
 	}
+	app.Type("id:session-composer", "Describe main.go")
+	app.Key("enter")
+	app.WaitFor("text:Received prompt: Describe main.go", 15*time.Second)
 	app.Resize(1440, 900)
 	app.Settle()
 	chatInTheMiddle(t, app, st, "workbench-tools")
