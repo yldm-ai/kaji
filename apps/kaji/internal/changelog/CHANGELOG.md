@@ -72,6 +72,7 @@
 
 - A form with the questions of an agent starts with nothing chosen, on the computer and the phone, so what you type goes out alone and no option goes along that you did not pick.
 - A question of an agent can be declined, with a reason if you like, or put aside until later, and the conversation keeps what was asked and what you answered.
+- A tool of an MCP server is named in words with its server beside it, such as "Take screenshot · browser", in chats, approvals and notifications.
 - What a sub-agent did opens from its transcript, also a sub-agent that it started itself, on the desktop and the phone, and an open transcript no longer misses what happened while the connection was away.
 - A permission request that arrives while you are about to answer a question waits behind it and no longer takes its place over the message box.
 - A session shows its ID under its title on the phone, where a tap copies it, and the session menus on the phone and the desktop show and copy it too.
@@ -254,6 +255,7 @@
 - A phone lets you feel when the turn you are watching ends, and differently when it failed.
 - Hold the icon of the phone app to start a conversation, to dictate one at once, or to open the session that waits for you.
 - On an iPad and an unfolded phone, the lists stay on the left while a conversation, a computer or a page of Settings opens beside them; turning or folding keeps your draft and your place.
+- On phones, a new page in the header of Control lists every session of all your computers, sorted into Running, Needs input, Done, Failed and Archived, and a tap on a session's ID copies it.
 - On phones, the new Hosts tab shows the load of every computer and starts a session on the one you pick, and the bell in Control opens one page for notifications and push addresses.
 - Phone message copy now matches the readable assistant reply shown on screen while keeping user prompts verbatim.
 - On phones, the message field of a conversation shows again while you are not writing in it.

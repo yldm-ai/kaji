@@ -8998,6 +8998,29 @@ phControlDate:
   message: "{month}/{day}"
 phControlDiscard:
   message: "このタスクを破棄しますか？"
+# Phone, the list of all sessions (phSessions*)
+phSessionsAll:
+  message: "すべてのセッション"
+phSessionsNeedsInput:
+  message: "要対応"
+phSessionsDone:
+  message: "完了"
+phSessionsWaiting:
+  message: "待機中"
+phSessionsWaitingReset:
+  message: "上限のリセット待ち"
+phSessionsAsks:
+  message: "回答待ち"
+phSessionsForYou:
+  message: "メッセージ待ち"
+phSessionsCopy:
+  message: "セッション ID {id} をコピー"
+phSessionsCopied:
+  message: "セッション ID をコピーしました"
+phSessionsMissing:
+  message: "{hosts} のセッションが不足している可能性があります"
+phSessionsAway:
+  message: "このコンピュータには現在接続できません"
 # Phone, a conversation and its pages (phThread*)
 phThreadMessage:
   message: "メッセージ"
