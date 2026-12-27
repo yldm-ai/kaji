@@ -264,7 +264,7 @@
 - The Home Screen widget starts a new conversation too, and no longer only opens Kaji while nothing runs.
 - When your phone has closed Kaji in the background, it opens again on the conversation you left within the last hour.
 - On a phone, hold Send to send a message later; what waits stands at the end of the conversation with its time, to send now, edit or withdraw.
-- The phone moves a session to another computer, starts a loop from a menu, marks commits that are not merged yet, and comes back to the conversation also when its changes or a file lay over it.
+- The phone moves a session to another computer, starts a loop or a side chat from a menu, marks commits that are not merged yet, and comes back to the conversation also when its changes or a file lay over it.
 
 ### Remote desktop
 

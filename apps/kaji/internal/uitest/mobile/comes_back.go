@@ -74,6 +74,16 @@ func MobileComesBack(t *testing.T) {
 	if got := again.Find("id:session-composer-input").Text; got != "And the cookie?" {
 		t.Fatalf("the message is %q after the loop was left", got)
 	}
+
+	// A side chat takes what is written as its question.
+	again.Press("id:thread-contact")
+	again.WaitFor("id:contact-more", 3*time.Second)
+	again.Press("id:contact-more")
+	again.WaitFor("id:contact-side-chat", 3*time.Second)
+	again.Press("id:contact-side-chat")
+	again.WaitFor("id:compact-side-chat-sheet >> id:side-chat-conversation >> text:And the cookie?", 10*time.Second)
+	again.Key("escape")
+	again.WaitForGone("id:compact-side-chat-sheet", 3*time.Second)
 	again.Press("id:btn-mobile-back")
 	again.WaitForGone("id:session-conversation", 5*time.Second)
 	again.WaitFor("id:tab-bar", 5*time.Second)

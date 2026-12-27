@@ -726,6 +726,7 @@ func (c workContact) menu(cx *core.Scope) core.Node {
 					}, Then: func(*core.Scope) core.Node {
 						return item("move", lucide.ArrowRightLeft, say(locales.SessionMoveAction), talk(func() { app.SessionMove.Open(core.Untracked(cx, c.own).ID, "", "") }))
 					}},
+					item("side-chat", lucide.MessageSquarePlus, say(locales.SideChatAsk), talk(app.AskInSideChat)),
 					item("copy-link", lucide.Link, say(locales.ComposerCopySessionLink), func(protocol.Workspace) { app.CopySessionLink(core.Untracked(cx, c.own).ID) }),
 				}
 			}},
