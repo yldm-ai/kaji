@@ -1024,7 +1024,7 @@ func (h *HomeState) waitingCount() int {
 	return n + len(h.WaitingTerminals())
 }
 
-// WaitingCount returns the number of workspaces and terminals waiting on the user across reachable hosts, without materializing or sorting RankedWorkspace slices, and of the active host's workflow runs that wait for an approval (tracked).
+// WaitingCount returns the number of workspaces and terminals waiting on the user across reachable hosts, without materializing or sorting RankedWorkspace slices, and of the workflow runs on them that wait for an approval (tracked).
 func (h *HomeState) WaitingCount() int { return h.waitingCount() + h.app.automationsWaiting() }
 
 // HasWaiting reports whether at least one workspace on any reachable host, or a terminal, waits on the user (tracked).
