@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -483,7 +484,7 @@ func (u *ChatUXState) dropDraft(key string) {
 	}
 }
 
-// applyProviderPreference selects the model, mode and thinking level last used with provider, else the provider's first model.
+// applyProviderPreference selects the model, mode and thinking level last used with provider, else the provider's first model and default mode.
 func (u *ChatUXState) applyProviderPreference(provider string) {
 	s := u.app
 	pref := u.Preferences.GetUntracked().ProviderPreferences[provider]
@@ -499,9 +500,7 @@ func (u *ChatUXState) applyProviderPreference(provider string) {
 	if model != "" {
 		s.ComposerModel.Set(model)
 	}
-	if pref.Mode != "" {
-		s.ComposerMode.Set(pref.Mode)
-	}
+	s.ComposerMode.Set(cmp.Or(pref.Mode, s.defaultModeOf(provider)))
 	if t := pref.ThinkingByModel[model]; t != "" {
 		s.ComposerThinking.Set(t)
 	}

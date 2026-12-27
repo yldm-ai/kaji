@@ -537,7 +537,7 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 	}
 	mode := req.Config.Mode
 	if mode == "" {
-		mode = "default"
+		mode = m.startMode(providerID, req.CallerSessionID)
 	}
 	sessionID := strings.TrimSpace(req.SessionID)
 	if sessionID == "" {
