@@ -74,14 +74,23 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 		promptText := core.NewMemo(cx, func() string { return itemFn().Item.Text })
 		hasAttachments := core.NewMemo(cx, func() bool { return len(itemFn().Item.Attachments) > 0 }).Get
 		actions, hovered := sentActions(cx, app, sessionID, itemFn), core.NewSignal(cx, false)
+		bubble := core.Style{MinWidth: core.Pt(0), MaxWidth: core.Pt(540), Margin: core.Edges{Top: 5}, Padding: core.Symmetric(10, 14), Gap: 7, CornerRadius: 14, Borders: core.Edges{Right: 3}}
+		if app.Workbench() {
+			bubble.Borders = core.Edges{}
+			bubble.BorderWidth = 1
+			bubble.CornerRadius = 12
+			bubble.Padding = core.Symmetric(12, 16)
+		}
 		message := chat.Message{
 			Outgoing: true,
 			Children: []core.Node{
 				sentHead(cx, itemFn, actions, hovered.Get),
 				core.View{
-					Style: core.Style{MinWidth: core.Pt(0), MaxWidth: core.Pt(540), Margin: core.Edges{Top: 5}, Padding: core.Symmetric(10, 14), Gap: 7, CornerRadius: 14, Borders: core.Edges{Right: 3}},
+					Style: bubble,
 					StyleFunc: func() core.Style {
-						colors := ui.ColorsOf(cx)
+						if app.Workbench() {
+							return core.Style{Background: colors.Surface(), BorderColor: colors.Line(), Color: colors.Text()}
+						}
 						return core.Style{Background: ui.Alpha(colors.Accent(), .12), BorderColors: core.EdgeColors{Right: colors.Accent()}, Color: colors.Text()}
 					},
 					Children: []core.Node{
@@ -325,13 +334,19 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 							Children: []core.Node{
 								theme.IconOf(func() *core.SVG {
-									if tItem().Status == "completed" {
+									switch tItem().Status {
+									case "completed":
 										return lucide.CircleCheck()
+									case "in_progress":
+										return lucide.CircleDot()
 									}
 									return lucide.Circle()
 								}, 14, func() core.Color {
-									if tItem().Status == "completed" {
+									switch tItem().Status {
+									case "completed":
 										return theme.StatusSuccess(cx.Dark())
+									case "in_progress":
+										return colors.Accent()
 									}
 									return colors.Muted()
 								}),

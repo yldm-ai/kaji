@@ -16,7 +16,7 @@ func TestLeadGivesASwarmASmallerBudgetOnly(t *testing.T) {
 	b.refuse("kaji daemon config set swarm_max_minutes 121", map[string]any{"maxMinutes": 121}, part("a", nil))
 	b.refuse("must be above 0", map[string]any{"maxCostUsd": -1}, part("a", nil))
 
-	b.am.SetSwarmBudgetClock(10*time.Millisecond, 100*time.Millisecond)
+	b.am.SetSwarmBudgetClock(10*time.Millisecond, time.Hour)
 	var res swarmResult
 	call(t, b.cs, "swarm", map[string]any{"tasks": []any{part("a", nil), part("b", nil)}, "maxMinutes": 10}, &res)
 	if res.MaxMinutes != 10 || res.MaxCostUSD != protocol.DefaultSwarmMaxCostUSD || res.Queued != 1 {
@@ -24,11 +24,15 @@ func TestLeadGivesASwarmASmallerBudgetOnly(t *testing.T) {
 	}
 	b.works("a")
 	var now swarmStatus
-	call(t, b.cs, "update_swarm", map[string]any{}, &now)
-	if now.Budget.MaxMinutes != 10 || now.Budget.Minutes <= 0 || now.Budget.Stop != nil {
+	b.until("time at work", func() bool {
+		call(t, b.cs, "update_swarm", map[string]any{}, &now)
+		return now.Budget.Minutes > 0
+	})
+	if now.Budget.MaxMinutes != 10 || now.Budget.Stop != nil {
 		t.Fatalf("%+v", now.Budget)
 	}
-	// When the time is over a stops, and its place does not go to b.
+	// When the time is over, here because a minute is short from now on, a stops, and its place does not go to b.
+	b.am.SetSwarmBudgetClock(10*time.Millisecond, time.Millisecond)
 	b.until("the end of the swarm", func() bool { return len(b.am.Swarms()) == 0 })
 	b.works()
 	log := strings.Join(b.log(), "\n")

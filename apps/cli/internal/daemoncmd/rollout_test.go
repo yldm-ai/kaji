@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/rollout"
@@ -65,6 +66,14 @@ func TestRolloutAppliesABuild(t *testing.T) {
 
 	first, second := release("0.1.0.0"), options(release("0.2.0.0"), "0.2.0.0")
 	expect(second, rollout.Skipped, "", "no daemon")
+	// With a password, as when it listens on every address, a daemon admits nobody who brings no credential.
+	mgr, err := config.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.SetPassword("not told to the rollout"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := control.Start(control.StartOptions{Home: home, Binary: first, Args: []string{"--listen", "127.0.0.1:0"}, Timeout: time.Minute}); err != nil {
 		t.Fatal(err)
 	}

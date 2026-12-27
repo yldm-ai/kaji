@@ -101,6 +101,8 @@ type ServerFeatures struct {
 	StudioProfile bool `json:"studioProfile,omitempty"`
 	// WebhookLog means webhook endpoints keep a delivery log, take a test delivery, and know senders that make their own secret (WebhookSenderSecret).
 	WebhookLog bool `json:"webhookLog,omitempty"`
+	// WebhookPayload means a schedule's prompt can take the request body of its webhook with {{payload}} (ScheduleRunTrigger.Payload).
+	WebhookPayload bool `json:"webhookPayload,omitempty"`
 	// DaemonLifecycle advertises restart_server_request, shutdown_server_request, diagnostics.request and daemon.logs.request.
 	DaemonLifecycle bool `json:"daemonLifecycle,omitempty"`
 	// TerminalsSurviveRestart means terminals run in detached PTY workers that outlive a daemon restart.
@@ -123,6 +125,8 @@ type ServerFeatures struct {
 	ProxyTest bool `json:"proxyTest,omitempty"`
 	// WorktreeFolder means the daemon keeps and follows DaemonConfig.Worktrees.
 	WorktreeFolder bool `json:"worktreeFolder,omitempty"`
+	// GitDefaults means WorktreesConfig has a branch prefix, a base branch and PushAfterCommit.
+	GitDefaults bool `json:"gitDefaults,omitempty"`
 	// CloudNodes advertises the cloud.* requests.
 	CloudNodes bool `json:"cloudNodes,omitempty"`
 	// ControlCenter advertises the control.* requests.
@@ -163,6 +167,8 @@ type ServerFeatures struct {
 	BoardProjects bool `json:"boardProjects,omitempty"`
 	// BoardPause means a board can have hours in which it starts nothing (BoardAutoRunSetRequest.Pause).
 	BoardPause bool `json:"boardPause,omitempty"`
+	// BoardRestart means a card that has started can be started over (BoardCardStartRequest).
+	BoardRestart bool `json:"boardRestart,omitempty"`
 	// BoardIssues advertises the board.issues.* requests and board.issue.open.request.
 	BoardIssues bool `json:"boardIssues,omitempty"`
 	// Loops advertises the schedule.loop.* requests and schedules that end on a condition (Schedule.Until).

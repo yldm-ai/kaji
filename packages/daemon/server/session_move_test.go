@@ -5,6 +5,9 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -15,7 +18,9 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -71,8 +76,8 @@ func newMoveFixture(t *testing.T, ctx context.Context, dstHasProject bool) moveF
 	gitT(t, f.srcRepo, "add", ".")
 	gitT(t, f.srcRepo, "commit", "--quiet", "-m", "retry failed invoices")
 
-	f.src = startTestDaemon(t, t.TempDir())
-	f.dst = startTestDaemon(t, t.TempDir())
+	f.src = startSwarmDaemon(t, t.TempDir())
+	f.dst = startSwarmDaemon(t, t.TempDir())
 	f.srcCli = dialTestClient(t, ctx, client.Options{URL: f.src.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
 	dstCli := dialTestClient(t, ctx, client.Options{URL: f.dst.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
 	if dstHasProject {
@@ -312,6 +317,69 @@ func TestSessionMoveSurvivesALostLink(t *testing.T) {
 	}
 	if _, ok := f.dst.sessions.Get(done.Result.SessionID); !ok {
 		t.Fatal("moved session missing on the destination")
+	}
+}
+
+// The source asks again when the daemon of the destination is replaced during an import. What the first attempt left must neither fail the second one nor stay behind.
+func TestSessionImportAfterTheDaemonWasReplaced(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	f := newMoveFixture(t, ctx, true)
+	const copyID = "mv-replaced"
+	importOnce := func() protocol.SessionImportResult {
+		t.Helper()
+		dir := f.dst.moveStagingDir(copyID)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		snap, err := f.src.git.BuildMoveSnapshot(ctx, f.srcRepo, git.MoveSnapshotOptions{Dir: dir, MaxBytes: protocol.MaxSessionMoveBytes, MaxFiles: protocol.MaxSessionMoveFiles})
+		if err != nil || len(snap.Blockers) > 0 {
+			t.Fatalf("snapshot %+v, %v", snap.Blockers, err)
+		}
+		items, err := f.src.sessions.MoveTimeline(f.session.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		timeline, err := json.Marshal(items)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, protocol.SessionMovePartTimeline), timeline, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(timeline)
+		res, err := f.dst.importSession(ctx, protocol.SessionImportRequest{
+			CopyID: copyID, Mode: protocol.SessionMoveModeMove, SourceServerID: f.src.ServerID(), Session: f.session, Git: snap.Git,
+			Parts: append(snap.Parts, protocol.SessionMovePart{Name: protocol.SessionMovePartTimeline, Size: int64(len(timeline)), SHA256: hex.EncodeToString(sum[:])}),
+		})
+		if err != nil {
+			t.Fatalf("import: %v", err)
+		}
+		return res
+	}
+	first := importOnce()
+	for _, left := range []string{"the workspace", "the workspace and the session"} {
+		if left == "the workspace" {
+			if err := f.dst.sessions.Delete(first.SessionID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := f.dst.store.SaveSessionImport(store.SessionImportRecord{CopyID: copyID, Status: store.SessionImportRunning}); err != nil {
+			t.Fatal(err)
+		}
+		again := importOnce()
+		if again.Branch != "feature/retry-invoices" || again.SessionID != first.SessionID {
+			t.Errorf("after an attempt that left %s: %+v", left, again)
+		}
+		if b, err := os.ReadFile(filepath.Join(again.Cwd, "invoice.go")); err != nil || !strings.Contains(string(b), "MaxRetries") {
+			t.Errorf("after an attempt that left %s: invoice.go = %q, %v", left, b, err)
+		}
+		if snap, ok := f.dst.sessions.Get(again.SessionID); !ok || snap.Archived || snap.Cwd != again.Cwd {
+			t.Errorf("after an attempt that left %s: session %v, archived %v, in %s", left, ok, snap.Archived, snap.Cwd)
+		}
+		if list := gitT(t, f.dstRepo, "worktree", "list"); strings.Count(list, "\n") != 1 {
+			t.Errorf("after an attempt that left %s:\n%s", left, list)
+		}
 	}
 }
 

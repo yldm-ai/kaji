@@ -16,6 +16,11 @@ The app showed a new agent, model, mode, thinking level or option in the message
 
 - Showing the new choice only after the answer: every press would feel late on a remote host.
 
+## Consequences
+
+- A new choice still shows before the host has answered, so a refused one is visible until the refusal arrives.
+- The message of a handoff, a mode or a profile comes only with the host's answer.
+
 ## Verification
 
 - `TestARefusedModelGoesBackAndSaysSo` and `TestHandoffSaysItOnceItHappened` in the app's state.
