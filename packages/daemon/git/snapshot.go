@@ -3,7 +3,9 @@
 package git
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -46,19 +48,9 @@ func SnapshotTree(ctx context.Context, cwd string) (string, error) {
 
 // snapshotTree is SnapshotTree. With partial it leaves out the files git cannot add, such as one that only another user may read or a repository without a commit, instead of failing.
 func snapshotTree(ctx context.Context, cwd string, partial bool) (string, error) {
-	paths, err := runGit(ctx, cwd, "rev-parse", "--show-toplevel", "--path-format=absolute", "--git-path", "index")
+	top, real, err := resolveSnapshotPaths(ctx, cwd)
 	if err != nil {
 		return "", err
-	}
-	top, real, _ := strings.Cut(strings.TrimSpace(paths), "\n")
-	if strings.Contains(real, "\n") {
-		// The folder has a line break in its name, so each path is asked for alone.
-		if top, err = runGit(ctx, cwd, "rev-parse", "--show-toplevel"); err != nil {
-			return "", err
-		}
-		top = strings.TrimSpace(top)
-		real, _ = runGit(ctx, top, "rev-parse", "--path-format=absolute", "--git-path", "index")
-		real = strings.TrimSpace(real)
 	}
 	dir, err := os.MkdirTemp("", "kaji-snapshot-")
 	if err != nil {
@@ -69,10 +61,14 @@ func snapshotTree(ctx context.Context, cwd string, partial bool) (string, error)
 	env := []string{"GIT_INDEX_FILE=" + index}
 
 	seeded := false
+	var seededRaw []byte
 	// The copy keeps the index's modification time: git trusts a cached stat only for files last modified before the index was written ("racy git"), so a fresh mtime would hide a same-size edit made in the second the index was last written. The time is read first, so an index rewritten meanwhile only makes git rehash more.
 	if info, err := os.Stat(real); err == nil {
 		if raw, err := os.ReadFile(real); err == nil && os.WriteFile(index, raw, 0o600) == nil {
-			seeded = os.Chtimes(index, info.ModTime(), info.ModTime()) == nil
+			if os.Chtimes(index, info.ModTime(), info.ModTime()) == nil {
+				seeded = true
+				seededRaw = raw
+			}
 		}
 	}
 	if !seeded {
@@ -84,9 +80,11 @@ func snapshotTree(ctx context.Context, cwd string, partial bool) (string, error)
 			return "", err
 		}
 	}
-	// git add takes a file marked as unchanged for what the index has, whatever is on the disk, and restoring writes over it all the same.
-	if err := clearAssumeUnchanged(ctx, top, env); err != nil {
-		return "", err
+	// git add takes a file marked as unchanged for what the index has, whatever is on the disk, and restoring writes over it all the same. Only invoke git ls-files when the copied index could contain an assume-unchanged entry.
+	if seeded && indexMayHaveAssumeUnchanged(seededRaw) {
+		if err := clearAssumeUnchanged(ctx, top, env); err != nil {
+			return "", err
+		}
 	}
 	add := []string{"add", "-A"}
 	if partial {
@@ -113,6 +111,154 @@ func snapshotTree(ctx context.Context, cwd string, partial bool) (string, error)
 		return "", err
 	}
 	return strings.TrimSpace(tree), nil
+}
+
+// resolveSnapshotPaths locates the worktree root and index file without spawning git in the common case, falling back to git rev-parse for unusual layouts or GIT_* overrides.
+func resolveSnapshotPaths(ctx context.Context, cwd string) (string, string, error) {
+	if top, idx, ok := fastResolveSnapshotPaths(cwd); ok {
+		return top, idx, nil
+	}
+	paths, err := runGit(ctx, cwd, "rev-parse", "--show-toplevel", "--path-format=absolute", "--git-path", "index")
+	if err != nil {
+		return "", "", err
+	}
+	top, real, _ := strings.Cut(strings.TrimSpace(paths), "\n")
+	if strings.Contains(real, "\n") {
+		// The folder has a line break in its name, so each path is asked for alone.
+		if top, err = runGit(ctx, cwd, "rev-parse", "--show-toplevel"); err != nil {
+			return "", "", err
+		}
+		top = strings.TrimSpace(top)
+		real, _ = runGit(ctx, top, "rev-parse", "--path-format=absolute", "--git-path", "index")
+		real = strings.TrimSpace(real)
+	}
+	return top, real, nil
+}
+
+func fastResolveSnapshotPaths(cwd string) (string, string, bool) {
+	for _, k := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"} {
+		if os.Getenv(k) != "" {
+			return "", "", false
+		}
+	}
+	dir, err := filepath.Abs(cwd)
+	if err != nil {
+		return "", "", false
+	}
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+	for {
+		dotGit := filepath.Join(dir, ".git")
+		info, err := os.Lstat(dotGit)
+		if err == nil {
+			var gitDir string
+			if info.IsDir() {
+				gitDir = dotGit
+			} else if info.Mode().IsRegular() {
+				raw, readErr := os.ReadFile(dotGit)
+				if readErr != nil {
+					return "", "", false
+				}
+				line := strings.TrimSpace(string(raw))
+				target, ok := strings.CutPrefix(line, "gitdir:")
+				if !ok {
+					return "", "", false
+				}
+				target = strings.TrimSpace(target)
+				if target == "" {
+					return "", "", false
+				}
+				if !filepath.IsAbs(target) {
+					target = filepath.Join(dir, target)
+				}
+				gitDir = filepath.Clean(target)
+			} else {
+				return "", "", false
+			}
+			if _, headErr := os.Stat(filepath.Join(gitDir, "HEAD")); headErr != nil {
+				return "", "", false
+			}
+			cfgDir := gitDir
+			if common, err := os.ReadFile(filepath.Join(gitDir, "commondir")); err == nil {
+				c := strings.TrimSpace(string(common))
+				if c != "" {
+					if !filepath.IsAbs(c) {
+						c = filepath.Join(gitDir, c)
+					}
+					cfgDir = filepath.Clean(c)
+				}
+			}
+			cfg, err := os.ReadFile(filepath.Join(cfgDir, "config"))
+			if err != nil {
+				return "", "", false
+			}
+			// Fall back to git when core.worktree or bare settings could alter the worktree root.
+			if bytes.Contains(cfg, []byte("worktree")) {
+				return "", "", false
+			}
+			return dir, filepath.Join(gitDir, "index"), true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", "", false
+		}
+		dir = parent
+	}
+}
+
+// indexMayHaveAssumeUnchanged scans a raw Git index (v2/v3, SHA-1) and returns false only when every entry parses cleanly and none has CE_VALID (0x8000, assume-unchanged). Any unknown format or parse discrepancy returns true so the caller falls back to git ls-files.
+func indexMayHaveAssumeUnchanged(raw []byte) bool {
+	if len(raw) < 12+20 || string(raw[:4]) != "DIRC" {
+		return true
+	}
+	version := binary.BigEndian.Uint32(raw[4:8])
+	if version != 2 && version != 3 {
+		return true
+	}
+	count := binary.BigEndian.Uint32(raw[8:12])
+	off := 12
+	for range count {
+		entryStart := off
+		if off+62 > len(raw) {
+			return true
+		}
+		flags := binary.BigEndian.Uint16(raw[off+60 : off+62])
+		if flags&0x8000 != 0 {
+			return true
+		}
+		nameStart := off + 62
+		if version == 3 && flags&0x4000 != 0 {
+			nameStart = off + 64
+			if nameStart >= len(raw) {
+				return true
+			}
+		}
+		nul := bytes.IndexByte(raw[nameStart:], 0)
+		if nul <= 0 {
+			return true
+		}
+		if nameLen := int(flags & 0x0fff); nameLen < 0x0fff && nul != nameLen {
+			return true
+		}
+		off = entryStart + ((nameStart + nul - entryStart + 8) &^ 7)
+		if off > len(raw) {
+			return true
+		}
+	}
+	if off+20 == len(raw) {
+		return false
+	}
+	// Verify the first extension header signature if extensions follow the entry table.
+	if off+8+20 <= len(raw) {
+		for _, b := range raw[off : off+4] {
+			if !((b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')) {
+				return true
+			}
+		}
+		return false
+	}
+	return true
 }
 
 // clearAssumeUnchanged lets the private index of env look at the files that the user marked with git update-index --assume-unchanged.

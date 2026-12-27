@@ -37,8 +37,8 @@ func TestCheckpointStartsFewProcesses(t *testing.T) {
 		commit               bool
 		processes            int
 	}{
-		{"commit", "repo", "sha1", true, 6},
-		{"SHA-256", "repo", "sha256", true, 6},
+		{"commit", "repo", "sha1", true, 4},
+		{"SHA-256", "repo", "sha256", true, 5},
 		{"no commit", "repo", "sha1", false, 0},
 		{"SHA-256 without a commit", "repo", "sha256", false, 0},
 		{"line break in the name", "re\npo", "sha1", true, 0},

@@ -48,6 +48,12 @@ type Manifest struct {
 	Version string `json:"Version,omitempty"`
 }
 
+type digestCacheKey struct {
+	path    string
+	size    int64
+	modTime int64
+}
+
 var (
 	digestBufPool = sync.Pool{
 		New: func() any {
@@ -60,7 +66,12 @@ var (
 			return sha256.New()
 		},
 	}
+	digestCacheMu sync.RWMutex
+	digestCache   = map[digestCacheKey]string{}
 )
+
+// digestCacheMinSize restricts in-memory Digest caching to large binaries so small files rewritten in place in tests always hash fresh bytes.
+const digestCacheMinSize = 1 << 20
 
 func Hash(data []byte) string {
 	sum := sha256.Sum256(data)
@@ -77,6 +88,22 @@ func Digest(path string) (string, error) {
 		return "", err
 	}
 	defer f.Close()
+	var (
+		cacheKey  digestCacheKey
+		cacheable bool
+	)
+	if info, statErr := f.Stat(); statErr == nil && info.Mode().IsRegular() && info.Size() >= digestCacheMinSize {
+		if abs, absErr := filepath.Abs(path); absErr == nil {
+			cacheKey = digestCacheKey{path: abs, size: info.Size(), modTime: info.ModTime().UnixNano()}
+			cacheable = true
+			digestCacheMu.RLock()
+			cached, ok := digestCache[cacheKey]
+			digestCacheMu.RUnlock()
+			if ok {
+				return cached, nil
+			}
+		}
+	}
 	h := sha256Pool.Get().(hash.Hash)
 	h.Reset()
 	bufPtr := digestBufPool.Get().(*[]byte)
@@ -92,7 +119,16 @@ func Digest(path string) (string, error) {
 	sha256Pool.Put(h)
 	var dst [sha256.Size * 2]byte
 	hex.Encode(dst[:], sum[:])
-	return string(dst[:]), nil
+	out := string(dst[:])
+	if cacheable {
+		digestCacheMu.Lock()
+		if len(digestCache) >= 64 {
+			clear(digestCache)
+		}
+		digestCache[cacheKey] = out
+		digestCacheMu.Unlock()
+	}
+	return out, nil
 }
 
 func Binary(dir, name string) string {

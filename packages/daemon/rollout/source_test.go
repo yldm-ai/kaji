@@ -220,19 +220,29 @@ func TestCheckReusesUnchangedTestBinaries(t *testing.T) {
 	}
 	counter := filepath.Join(t.TempDir(), "runs")
 	c1 := commit(map[string]string{
-		"go.work":                         "go 1.27\n\nuse (\n\t./apps/cli\n\t./apps/kaji\n\t./packages/daemon\n)\n",
-		"packages/daemon/go.mod":          "module github.com/yldm-ai/kaji/packages/daemon\n\ngo 1.27\n",
-		"packages/daemon/a/embed.txt":     "v1",
-		"packages/daemon/a/a.go":          "package a\n\nimport _ \"embed\"\n\n//go:embed embed.txt\nvar Text string\n",
-		"packages/daemon/a/a_test.go":     fmt.Sprintf("package a\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestA(t *testing.T) {\n\tf, err := os.OpenFile(%q, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)\n\tif err != nil { t.Fatal(err) }\n\t_, _ = f.WriteString(\"a\")\n\t_ = f.Close()\n\tif Text == \"\" { t.Fatal(\"empty\") }\n}\n", counter),
-		"packages/daemon/b/b_test.go":     "package b\n\nimport (\n\t\"testing\"\n\t\"github.com/yldm-ai/kaji/packages/daemon/a\"\n)\n\nfunc TestB(t *testing.T) {\n\tif a.Text != \"v1\" && a.Text != \"v2\" { t.Fatalf(\"got %q\", a.Text) }\n}\n",
-		"packages/daemon/c/c_test.go":     "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) {}\n",
+		"go.work":                           "go 1.27\n\nuse (\n\t./apps/cli\n\t./apps/kaji\n\t./packages/daemon\n)\n",
+		"packages/daemon/go.mod":            "module github.com/yldm-ai/kaji/packages/daemon\n\ngo 1.27\n",
+		"packages/daemon/a/embed.txt":       "v1",
+		"packages/daemon/a/testdata/in.txt": "d1",
+		"packages/daemon/a/a.go":            "package a\n\nimport _ \"embed\"\n\n//go:embed embed.txt\nvar Text string\n",
+		"packages/daemon/a/a_test.go":       fmt.Sprintf("package a\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestA(t *testing.T) {\n\tf, err := os.OpenFile(%q, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)\n\tif err != nil { t.Fatal(err) }\n\t_, _ = f.WriteString(\"a\")\n\t_ = f.Close()\n\tif Text == \"\" { t.Fatal(\"empty\") }\n\tif data, err := os.ReadFile(\"testdata/in.txt\"); err != nil || len(data) == 0 { t.Fatal(err) }\n}\n", counter),
+		"packages/daemon/b/b_test.go":       "package b\n\nimport (\n\t\"testing\"\n\t\"github.com/yldm-ai/kaji/packages/daemon/a\"\n)\n\nfunc TestB(t *testing.T) {\n\tif a.Text != \"v1\" && a.Text != \"v2\" { t.Fatalf(\"got %q\", a.Text) }\n}\n",
+		"packages/daemon/c/c_test.go":       "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) {}\n",
 	})
 	c2 := commit(map[string]string{
 		"packages/daemon/c/c_test.go": "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) { _ = 1 }\n",
 	})
 	c3 := commit(map[string]string{
 		"packages/daemon/a/embed.txt": "v2",
+	})
+	c4 := commit(map[string]string{
+		"packages/daemon/a/testdata/in.txt": "d2",
+	})
+	c5 := commit(map[string]string{
+		"apps/kaji/nsgo.yaml": "name: Kaji\nversion: 0.2.0.1\n",
+	})
+	c6 := commit(map[string]string{
+		"packages/daemon/c/c_test.go": "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) { t.Fatal(\"boom\") }\n",
 	})
 
 	var logged string
@@ -247,34 +257,69 @@ func TestCheckReusesUnchangedTestBinaries(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// First check compiles all 3 packages.
+	// First check compiles and runs all 3 packages.
 	if err := s.Check(t.Context(), c1); err != nil {
 		t.Fatalf("c1: %v", err)
 	}
-	if !strings.Contains(logged, "3 test programs (3 compiled, 0 cached)") {
+	if !strings.Contains(logged, "3 test programs (3 compiled, 0 cached, 0 unchanged)") {
 		t.Errorf("c1 log: %q", logged)
 	}
-	// Second check changes only package c: a and b reuse cached binaries, and a's test still runs.
+	// Second check changes only package c: a and b are unchanged and skipped, while c compiles and runs.
 	logged = ""
 	if err := s.Check(t.Context(), c2); err != nil {
 		t.Fatalf("c2: %v", err)
 	}
-	if !strings.Contains(logged, "3 test programs (1 compiled, 2 cached)") {
+	if !strings.Contains(logged, "3 test programs (1 compiled, 0 cached, 2 unchanged)") {
 		t.Errorf("c2 log: %q", logged)
 	}
-	if ran, err := os.ReadFile(counter); err != nil || string(ran) != "aa" {
-		t.Errorf("cached test binary did not execute: got %q, %v", ran, err)
+	if ran, err := os.ReadFile(counter); err != nil || string(ran) != "a" {
+		t.Errorf("unchanged package a should have been skipped: got %q, %v", ran, err)
 	}
-	// Third check changes embedded file in a: both a and transitive dependent b recompile, c stays cached, stale entries are pruned.
+	// Third check changes embedded file in a: both a and transitive dependent b recompile and re-run, c stays skipped, stale entries are pruned.
 	logged = ""
 	if err := s.Check(t.Context(), c3); err != nil {
 		t.Fatalf("c3: %v", err)
 	}
-	if !strings.Contains(logged, "3 test programs (2 compiled, 1 cached)") {
+	if !strings.Contains(logged, "3 test programs (2 compiled, 0 cached, 1 unchanged)") {
 		t.Errorf("c3 log: %q", logged)
+	}
+	if ran, err := os.ReadFile(counter); err != nil || string(ran) != "aa" {
+		t.Errorf("package a should have re-run after embed change: got %q, %v", ran, err)
+	}
+	// Fourth check changes only testdata in a: a and b re-run from cached binaries without recompiling, while c stays skipped.
+	logged = ""
+	if err := s.Check(t.Context(), c4); err != nil {
+		t.Fatalf("c4: %v", err)
+	}
+	if !strings.Contains(logged, "3 test programs (0 compiled, 2 cached, 1 unchanged)") {
+		t.Errorf("c4 log: %q", logged)
+	}
+	if ran, err := os.ReadFile(counter); err != nil || string(ran) != "aaa" {
+		t.Errorf("package a should have re-run after testdata change: got %q, %v", ran, err)
+	}
+	// Fifth check changes a repo-level shared file (apps/kaji/nsgo.yaml): all 3 packages re-run from cached binaries without recompiling.
+	logged = ""
+	if err := s.Check(t.Context(), c5); err != nil {
+		t.Fatalf("c5: %v", err)
+	}
+	if !strings.Contains(logged, "3 test programs (0 compiled, 3 cached, 0 unchanged)") {
+		t.Errorf("c5 log: %q", logged)
+	}
+	if ran, err := os.ReadFile(counter); err != nil || string(ran) != "aaaa" {
+		t.Errorf("package a should have re-run after shared file change: got %q, %v", ran, err)
 	}
 	if entries, err := os.ReadDir(filepath.Join(s.Dir, "test-bins")); err != nil || len(entries) != 3 {
 		t.Errorf("test-bins entries = %d, %v, want 3", len(entries), err)
+	}
+	if entries, err := os.ReadDir(filepath.Join(s.Dir, "test-passed")); err != nil || len(entries) != 3 {
+		t.Errorf("test-passed entries = %d, %v, want 3", len(entries), err)
+	}
+	// Sixth check fails in c: c never gets a pass marker and still fails when checked again.
+	if err := s.Check(t.Context(), c6); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("c6 first: %v", err)
+	}
+	if err := s.Check(t.Context(), c6); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("c6 second: %v", err)
 	}
 }
 

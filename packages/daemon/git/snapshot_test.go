@@ -246,3 +246,48 @@ func TestRestorePreviewNamesWhatRestoringWrites(t *testing.T) {
 		t.Fatalf("a checkpoint git no longer holds: ok=%v err=%v", ok, err)
 	}
 }
+
+func TestSnapshotFastPathAndAssumeUnchanged(t *testing.T) {
+	r := newTestRepo(t)
+	r.write("tracked.txt", "before\n")
+	r.commitAll("add tracked")
+
+	// Normal repo fast path resolves the same paths as git rev-parse and sees zero assume-unchanged flags.
+	top, idx, ok := fastResolveSnapshotPaths(r.dir)
+	if !ok || filepath.Clean(top) != filepath.Clean(r.dir) || filepath.Clean(idx) != filepath.Join(r.dir, ".git", "index") {
+		t.Fatalf("fastResolveSnapshotPaths = (%q, %q, %v)", top, idx, ok)
+	}
+	raw, err := os.ReadFile(idx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if indexMayHaveAssumeUnchanged(raw) {
+		t.Fatal("clean index reported as having assume-unchanged entries")
+	}
+
+	// Linked worktree fast path resolves its own index path.
+	wt := filepath.Join(t.TempDir(), "wt")
+	r.git("worktree", "add", "-q", "-b", "wt-branch", wt)
+	wtTop, wtIdx, ok := fastResolveSnapshotPaths(wt)
+	if !ok || filepath.Clean(wtTop) != filepath.Clean(wt) || !filepath.IsAbs(wtIdx) {
+		t.Fatalf("worktree fastResolveSnapshotPaths = (%q, %q, %v)", wtTop, wtIdx, ok)
+	}
+
+	// Marking a file assume-unchanged is detected in the index and SnapshotTree still captures disk edits.
+	r.git("update-index", "--assume-unchanged", "tracked.txt")
+	raw, err = os.ReadFile(idx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !indexMayHaveAssumeUnchanged(raw) {
+		t.Fatal("assume-unchanged entry was not detected in index")
+	}
+	r.write("tracked.txt", "after\n")
+	tree, err := SnapshotTree(r.ctx, r.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.git("show", tree+":tracked.txt"); got != "after" {
+		t.Fatalf("snapshot missed assume-unchanged edit: got %q", got)
+	}
+}
