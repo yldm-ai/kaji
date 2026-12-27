@@ -37,19 +37,24 @@ func (s *AppState) watchForGit(cx *core.Scope) {
 			s.Home.GitMissing.Set(false)
 			return
 		}
-		id, path, cl := p.ID, p.Path, s.Client()
-		if cl == nil {
-			return
-		}
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			defer cancel()
-			st, err := cl.CheckoutStatus(ctx, path, "")
-			s.Scope.Post(func() {
-				if cur := core.Untracked(s.Scope, s.Home.Project); err == nil && s.Client() == cl && cur != nil && cur.ID == id {
-					s.Home.GitMissing.Set(st.GitMissing)
-				}
-			})
-		}()
+		s.lookForGitOn(p.ID, p.Path)
 	})
+}
+
+// lookForGitOn asks the computer of Home's project, id at path, whether it has git.
+func (s *AppState) lookForGitOn(id, path string) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		st, err := cl.CheckoutStatus(ctx, path, "")
+		s.Scope.Post(func() {
+			if cur := core.Untracked(s.Scope, s.Home.Project); err == nil && s.Client() == cl && cur != nil && cur.ID == id {
+				s.Home.GitMissing.Set(st.GitMissing)
+			}
+		})
+	}()
 }
