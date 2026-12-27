@@ -120,6 +120,8 @@ func TestGroupMentionNamesOneMember(t *testing.T) {
 		{Handle: "second-scout", Name: "Scout Two"},
 		{Handle: "ming", Name: "小明"},
 		{Handle: "mingming", Name: "小明明"},
+		// A damaged record can lack the handle.
+		{Name: "Blank"},
 	}
 	for text, want := range map[string][]string{
 		"@Reviewer please look":         {"reviewer"},
@@ -132,6 +134,8 @@ func TestGroupMentionNamesOneMember(t *testing.T) {
 		"请@小明看一下":                       {"ming"},
 		"write to a@scout.dev":          nil,
 		"@reviewer, then @Rev, @rev, @": {"reviewer", "rev"},
+		"@":                             nil,
+		"@ nobody, @- nobody":           nil,
 	} {
 		if got := MatchGroupMemberMentions(text, members); !reflect.DeepEqual(got, want) {
 			t.Errorf("MatchGroupMemberMentions(%q) = %v, want %v", text, got, want)
