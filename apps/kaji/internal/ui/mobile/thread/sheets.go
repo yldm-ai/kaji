@@ -51,7 +51,12 @@ func (t *phoneThread) actions(cx *core.Scope, row protocol.TimelineRow) []phone.
 		action("message-select", lucide.TextCursorInput, locales.PhThreadSelectText, func() { t.selecting.show(row) }),
 	}
 	if item.Type == protocol.TimelineUserMessage {
-		return append(rows, action("message-copy-prompt-link", lucide.Link, locales.ComposerCopyPromptLink, func() {
+		return append(rows, action("message-edit", lucide.Pencil, locales.MessageEdit, func() {
+			app.Chat.EditMessage(id, row)
+			app.Shell.FocusComposer.Set(true)
+		}), action("message-resend", lucide.RotateCw, locales.MessageResend, func() {
+			app.ResendMessage(state.MessageResend{SessionID: id, Seq: row.Sequence, Text: state.SentText(row), Attachments: item.Attachments})
+		}), action("message-copy-prompt-link", lucide.Link, locales.ComposerCopyPromptLink, func() {
 			cx.SetClipboard(app.MessagePromptLink(id, item.Text))
 			app.NotifyInfo(locales.ComposerPromptLinkCopied(cx))
 		}))
