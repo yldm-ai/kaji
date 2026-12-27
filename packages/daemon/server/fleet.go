@@ -17,7 +17,7 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
-// fleetFiles is the page: index.html at protocol.FleetPath and the files it loads below it.
+// fleetFiles serves the shared shell at /status and /control, with assets under /status/.
 // A pattern does not reach into directories, so the tests and their data stay out.
 //
 //go:embed fleetui/index.html fleetui/*.css fleetui/*.js

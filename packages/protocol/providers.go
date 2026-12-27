@@ -38,6 +38,37 @@ type ProviderProfileModel struct {
 	ThinkingOptions []ProviderProfileThinkingOption `json:"thinkingOptions,omitempty" yaml:"thinking_options,omitempty"`
 }
 
+// AddModel lists the model id, which the provider does not report itself. A profile with a choice of shown models shows it too.
+func (c *ProviderUserConf) AddModel(id, label string) {
+	if i := slices.IndexFunc(c.AdditionalModels, func(m ProviderProfileModel) bool { return m.ID == id }); i >= 0 {
+		c.AdditionalModels = slices.Clone(c.AdditionalModels)
+		c.AdditionalModels[i].Label = label
+	} else {
+		c.AdditionalModels = append(slices.Clone(c.AdditionalModels), ProviderProfileModel{ID: id, Label: label})
+	}
+	if len(c.ShownModels) > 0 && !slices.Contains(c.ShownModels, id) {
+		c.ShownModels = append(slices.Clone(c.ShownModels), id)
+	}
+}
+
+// RemoveModel takes away a model that AddModel listed and reports whether there was one.
+func (c *ProviderUserConf) RemoveModel(id string) bool {
+	if !c.HasAddedModel(id) {
+		return false
+	}
+	c.AdditionalModels = slices.DeleteFunc(slices.Clone(c.AdditionalModels), func(m ProviderProfileModel) bool { return m.ID == id })
+	c.ShownModels = slices.DeleteFunc(slices.Clone(c.ShownModels), func(shown string) bool { return shown == id })
+	if c.DefaultModel == id {
+		c.DefaultModel = ""
+	}
+	return true
+}
+
+// HasAddedModel reports whether the model id was listed by hand.
+func (c ProviderUserConf) HasAddedModel(id string) bool {
+	return slices.ContainsFunc(c.AdditionalModels, func(m ProviderProfileModel) bool { return m.ID == id })
+}
+
 // ProviderProfileThinkingOption is a thinking/reasoning level declared on a profile model.
 type ProviderProfileThinkingOption struct {
 	ID          string `json:"id" yaml:"id"`
@@ -233,7 +264,9 @@ func (p ProviderSnapshotEntry) IsKajiAgent() bool {
 
 // How providers.kaji names its model service. The key is an environment variable, because the daemon seals those and never sends them back to a client.
 const (
-	KajiAgentAPIKeyEnv     = "KAJI_AGENT_API_KEY"
+	KajiAgentAPIKeyEnv = "KAJI_AGENT_API_KEY"
+	// KajiAgentHeadersEnv holds further headers of each request to the service, one "Name: value" a line.
+	KajiAgentHeadersEnv    = "KAJI_AGENT_HEADERS"
 	KajiAgentOptionBaseURL = "baseUrl"
 	// KajiAgentOptionAPI is the protocol the service speaks: one of the KajiAgentAPI values, KajiAgentAPIChat when unset.
 	KajiAgentOptionAPI = "api"
@@ -273,4 +306,4 @@ const (
 )
 
 // ProviderSecretEnvs are the variables a settings form sends alone, because it never sees the others of the profile.
-var ProviderSecretEnvs = []string{KajiAgentAPIKeyEnv, NSGoBotAccessEnv}
+var ProviderSecretEnvs = []string{KajiAgentAPIKeyEnv, KajiAgentHeadersEnv, NSGoBotAccessEnv}

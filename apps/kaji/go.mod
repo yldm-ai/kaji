@@ -22,7 +22,7 @@ require (
 	github.com/nsgo-dev/nsgo-deployer v0.2.0
 	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227054819-b73ce6d338d1
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261224062050-c77c7bc403e0
-	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261224213006-ed1ffe2e1735
+	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261227090954-095140850168
 	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261225175745-74ad2cdd66b0
 	github.com/nsgo-dev/nsgo-remote v0.0.0-20261226172922-b05b6e1579b3
 	github.com/nsgo-dev/nsgo-rich v0.0.0-20261223043626-e039798f9d03
@@ -41,6 +41,7 @@ require (
 	github.com/yldm-ai/kaji/packages/relay v0.0.0
 	github.com/yldm-ai/kaji/packages/sshtunnel v0.0.0
 	golang.org/x/image v0.49.0
+	golang.org/x/mod v0.44.0
 	golang.org/x/net v0.65.0
 	mvdan.cc/sh/v3 v3.15.0
 	tailscale.com v1.106.7
@@ -319,7 +320,6 @@ require (
 	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4 // indirect
 	golang.org/x/exp/typeparams v0.0.0-20260811152304-ee035b5b010f // indirect
-	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect

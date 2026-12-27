@@ -1208,6 +1208,10 @@ func (c *Client) writeLocked(ctx context.Context, msgType websocket.MessageType,
 	if h == nil || c.lostAtomic.Load() {
 		return errors.New("not connected")
 	}
+	// The daemon would end the connection, and with it everything else that is under way.
+	if most := relay.MaxMessage(h.tr); len(data) > most {
+		return fmt.Errorf("the request has %s, and the host takes at most %s at once", protocol.FormatBytes(uint64(len(data))), protocol.FormatBytes(uint64(most)))
+	}
 	h.live.wrote(len(data))
 	return h.tr.Write(ctx, msgType, data)
 }

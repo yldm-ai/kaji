@@ -436,6 +436,12 @@ sessionTurnThoughtInCircles:
   message: "モデルが思考中に同じ内容を繰り返していたため、このターンを停止しました"
 sessionTurnRepeatedCall:
   message: "{tool} が同じ入力と結果で {calls} 回続けて実行されました"
+turnServiceAway:
+  message: "モデルに接続できませんでした。"
+turnSignIn:
+  message: "{agent} にサインインしていないか、キーが拒否されました。"
+turnNoCredit:
+  message: "{agent} のアカウントの残高がありません。"
 turnRetrySeconds:
   message: "モデルに接続できませんでした。{seconds} 秒後に再試行します（{attempt}/{limit} 回目）"
 turnRetryMinutes:
@@ -3515,6 +3521,12 @@ providerDiagnostic:
   message: "診断"
 providerRemove:
   message: "削除"
+providerModelAdd:
+  message: "モデルを追加"
+providerModelId:
+  message: "モデル ID"
+providerModelRemove:
+  message: "{name} を削除"
 providerShownModels:
   message: "ピッカーに表示するモデル"
 actionCopy:
@@ -8883,6 +8895,10 @@ shellAgentCheckLogin:
   message: "ログイン状態を確認"
 shellAgentSignedIn:
   message: "ログイン済み"
+agentSetUp:
+  message: "エージェントを設定"
+agentSignedOut:
+  message: "{agent} にログインしていません。"
 shellAgentNotSignedIn:
   message: "ログインを確認できません。再ログインするか接続をテストしてください。"
 shellAgentLoginDone:
@@ -9581,6 +9597,12 @@ kajiAgentServiceKeyKept:
   message: "空欄なら保存済みのキーを使います"
 kajiAgentServiceKeyAgain:
   message: "このサービスのキーを入力してください"
+kajiAgentServiceHeaders:
+  message: "リクエストヘッダー"
+kajiAgentServiceHeadersForm:
+  message: "名前: 値"
+kajiAgentServiceHeadersWrong:
+  message: "リクエストヘッダーは 1 行に 1 つ、「名前: 値」の形で入力してください。"
 shellAgentNoService:
   message: "プロバイダー設定でモデルサービスを設定してから更新してください。"
 nsgoBotConnection:

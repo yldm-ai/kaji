@@ -436,6 +436,12 @@ sessionTurnThoughtInCircles:
   message: "模型思考时一直在重复同一段内容，已停止本轮"
 sessionTurnRepeatedCall:
   message: "{tool} 以相同的输入和结果连续运行了 {calls} 次"
+turnServiceAway:
+  message: "暂时连不上模型。"
+turnSignIn:
+  message: "{agent} 尚未登录，或密钥被拒绝。"
+turnNoCredit:
+  message: "{agent} 所用的账号余额不足。"
 turnRetrySeconds:
   message: "暂时连不上模型，{seconds} 秒后重试（第 {attempt}/{limit} 次）"
 turnRetryMinutes:
@@ -3515,6 +3521,12 @@ providerDiagnostic:
   message: "诊断"
 providerRemove:
   message: "移除"
+providerModelAdd:
+  message: "添加模型"
+providerModelId:
+  message: "模型 ID"
+providerModelRemove:
+  message: "移除 {name}"
 providerShownModels:
   message: "在选择器中显示的模型"
 actionCopy:
@@ -8883,6 +8895,10 @@ shellAgentCheckLogin:
   message: "检查登录状态"
 shellAgentSignedIn:
   message: "已登录"
+agentSetUp:
+  message: "设置智能体"
+agentSignedOut:
+  message: "{agent} 尚未登录。"
 shellAgentNotSignedIn:
   message: "未能确认登录状态。请重新登录或测试连接。"
 shellAgentLoginDone:
@@ -9581,6 +9597,12 @@ kajiAgentServiceKeyKept:
   message: "留空则沿用已保存的 key"
 kajiAgentServiceKeyAgain:
   message: "请输入这个服务的 key"
+kajiAgentServiceHeaders:
+  message: "请求头"
+kajiAgentServiceHeadersForm:
+  message: "名称: 值"
+kajiAgentServiceHeadersWrong:
+  message: "每行写一个请求头，格式为 名称: 值。"
 shellAgentNoService:
   message: "请先在提供商设置里配置模型服务，然后刷新。"
 nsgoBotConnection:

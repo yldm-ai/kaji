@@ -450,6 +450,15 @@ sessionTurnThoughtInCircles:
 sessionTurnRepeatedCall:
   message: "{tool} ran {calls} times in a row with the same input and result"
   description: Names the tool call a stopped turn kept repeating.
+turnServiceAway:
+  message: "The model could not be reached."
+  description: Error of a turn that ended because the model service was out of reach, broken or overloaded. The agent's own message follows in small print.
+turnSignIn:
+  message: "{agent} is not signed in, or its key was refused."
+  description: Error of a turn the service refused for a missing or wrong sign-in. A button to sign in follows.
+turnNoCredit:
+  message: "The account of {agent} has no credit left."
+  description: Error of a turn the service refused because the account has no money or quota left. A button to the agent's settings follows, where another account or key can be used.
 turnRetrySeconds:
   message: "The model could not be reached. Trying again in {seconds} s ({attempt} of {limit})"
   description: Timeline notice of a turn that failed because the model service was overloaded or the connection dropped, and is tried again after a wait.
@@ -3614,6 +3623,12 @@ providerDiagnostic:
   message: "Diagnostics"
 providerRemove:
   message: "Remove"
+providerModelAdd:
+  message: "Add a model"
+providerModelId:
+  message: "Model ID"
+providerModelRemove:
+  message: "Remove {name}"
 providerShownModels:
   message: "Models shown in pickers"
 actionCopy:
@@ -9062,6 +9077,11 @@ shellAgentCheckLogin:
   message: "Check sign-in"
 shellAgentSignedIn:
   message: "Signed in"
+agentSetUp:
+  message: "Set up an agent"
+agentSignedOut:
+  message: "{agent} is not signed in."
+  description: The agent's own command said so. A button to sign in follows.
 shellAgentNotSignedIn:
   message: "Sign-in could not be confirmed. Sign in again or test the connection."
 shellAgentLoginDone:
@@ -9761,6 +9781,12 @@ kajiAgentServiceKeyKept:
   message: "Leave empty to keep the saved key"
 kajiAgentServiceKeyAgain:
   message: "Enter the key for this service"
+kajiAgentServiceHeaders:
+  message: "Request headers"
+kajiAgentServiceHeadersForm:
+  message: "Name: value"
+kajiAgentServiceHeadersWrong:
+  message: "Write each request header on a line of its own, as Name: value."
 shellAgentNoService:
   message: "Set up a model service in Provider settings, then refresh."
 nsgoBotConnection:

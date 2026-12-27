@@ -232,6 +232,8 @@ var Parameters = map[string][]string{
 	"SessionTurnStalled":                {"minutes"},
 	"SessionTurnStalledTools":           {"tools"},
 	"SessionTurnRepeatedCall":           {"tool", "calls"},
+	"TurnSignIn":                        {"agent"},
+	"TurnNoCredit":                      {"agent"},
 	"TurnRetrySeconds":                  {"seconds", "attempt", "limit"},
 	"TurnRetryMinutes":                  {"minutes", "attempt", "limit"},
 	"TurnRetryOver":                     {"attempt", "limit"},
@@ -408,6 +410,7 @@ var Parameters = map[string][]string{
 	"AgentUpdatesBusy":                  {"names"},
 	"ProviderUpdateAvailable":           {"version"},
 	"ProviderBasedOn":                   {"name"},
+	"ProviderModelRemove":               {"name"},
 	"TrackTasksProgress":                {"completed", "total"},
 	"BackgroundWorkPill":                {"count"},
 	"SubagentsPill":                     {"count"},
@@ -756,6 +759,7 @@ var Parameters = map[string][]string{
 	"StudioCheckMinutesHint":            {"minutes"},
 	"ShellOnboardHeadcount":             {"count"},
 	"SettingsStudioRepairRounds":        {"count"},
+	"AgentSignedOut":                    {"agent"},
 	"PhoneNextPerson":                   {"name"},
 	"PhoneMessage":                      {"name"},
 	"PhoneOffline":                      {"host"},
@@ -957,6 +961,8 @@ type Translation struct {
 	SessionTurnStalled                func(minutes string) string
 	SessionTurnStalledTools           func(tools string) string
 	SessionTurnRepeatedCall           func(tool string, calls string) string
+	TurnSignIn                        func(agent string) string
+	TurnNoCredit                      func(agent string) string
 	TurnRetrySeconds                  func(seconds string, attempt string, limit string) string
 	TurnRetryMinutes                  func(minutes string, attempt string, limit string) string
 	TurnRetryOver                     func(attempt string, limit string) string
@@ -1133,6 +1139,7 @@ type Translation struct {
 	AgentUpdatesBusy                  func(names string) string
 	ProviderUpdateAvailable           func(version string) string
 	ProviderBasedOn                   func(name string) string
+	ProviderModelRemove               func(name string) string
 	TrackTasksProgress                func(completed string, total string) string
 	BackgroundWorkPill                func(count int) string
 	SubagentsPill                     func(count int) string
@@ -1481,6 +1488,7 @@ type Translation struct {
 	StudioCheckMinutesHint            func(minutes string) string
 	ShellOnboardHeadcount             func(count int) string
 	SettingsStudioRepairRounds        func(count int) string
+	AgentSignedOut                    func(agent string) string
 	PhoneNextPerson                   func(name string) string
 	PhoneMessage                      func(name string) string
 	PhoneOffline                      func(host string) string
@@ -1785,6 +1793,7 @@ const (
 	textSessionCopyMessage
 	textSessionTurnRepeated
 	textSessionTurnThoughtInCircles
+	textTurnServiceAway
 	textTurnLimitSwarmDetail
 	textTurnLimitHeldDetail
 	textTurnLimitRaise
@@ -3148,6 +3157,8 @@ const (
 	textProviderCheckUpdate
 	textProviderDiagnostic
 	textProviderRemove
+	textProviderModelAdd
+	textProviderModelId
 	textProviderShownModels
 	textActionCopy
 	textAcpCatalogTitle
@@ -5478,6 +5489,7 @@ const (
 	textShellAgentLogin
 	textShellAgentCheckLogin
 	textShellAgentSignedIn
+	textAgentSetUp
 	textShellAgentNotSignedIn
 	textShellAgentLoginDone
 	textShellAgentLoginHost
@@ -5739,6 +5751,9 @@ const (
 	textKajiAgentServiceKey
 	textKajiAgentServiceKeyKept
 	textKajiAgentServiceKeyAgain
+	textKajiAgentServiceHeaders
+	textKajiAgentServiceHeadersForm
+	textKajiAgentServiceHeadersWrong
 	textShellAgentNoService
 	textNsgoBotConnection
 	textNsgoBotAddress
@@ -6021,6 +6036,7 @@ var keyOfText = [numTexts]string{
 	"sessionCopyMessage",
 	"sessionTurnRepeated",
 	"sessionTurnThoughtInCircles",
+	"turnServiceAway",
 	"turnLimitSwarmDetail",
 	"turnLimitHeldDetail",
 	"turnLimitRaise",
@@ -7384,6 +7400,8 @@ var keyOfText = [numTexts]string{
 	"providerCheckUpdate",
 	"providerDiagnostic",
 	"providerRemove",
+	"providerModelAdd",
+	"providerModelId",
 	"providerShownModels",
 	"actionCopy",
 	"acpCatalogTitle",
@@ -9714,6 +9732,7 @@ var keyOfText = [numTexts]string{
 	"shellAgentLogin",
 	"shellAgentCheckLogin",
 	"shellAgentSignedIn",
+	"agentSetUp",
 	"shellAgentNotSignedIn",
 	"shellAgentLoginDone",
 	"shellAgentLoginHost",
@@ -9975,6 +9994,9 @@ var keyOfText = [numTexts]string{
 	"kajiAgentServiceKey",
 	"kajiAgentServiceKeyKept",
 	"kajiAgentServiceKeyAgain",
+	"kajiAgentServiceHeaders",
+	"kajiAgentServiceHeadersForm",
+	"kajiAgentServiceHeadersWrong",
 	"shellAgentNoService",
 	"nsgoBotConnection",
 	"nsgoBotAddress",
@@ -10255,6 +10277,7 @@ Delete
 Copy
 Stuck repeating the same call — turn stopped
 The model kept repeating itself while thinking — turn stopped
+The model could not be reached.
 The swarm ended: running workers were stopped and waiting tasks were dropped. The limit is in Settings > Models & permissions > Limits.
 New messages wait in the queue until the limit is raised.
 Raise limit
@@ -11618,6 +11641,8 @@ Refresh models
 Check for updates
 Diagnostics
 Remove
+Add a model
+Model ID
 Models shown in pickers
 Copy
 ACP agents
@@ -13948,6 +13973,7 @@ CLI still not found. Check the host’s PATH or set the executable in provider s
 Sign in
 Check sign-in
 Signed in
+Set up an agent
 Sign-in could not be confirmed. Sign in again or test the connection.
 Sign-in command completed. Test the connection to check model access.
 Run on the agent host
@@ -14209,6 +14235,9 @@ Service URL
 API key
 Leave empty to keep the saved key
 Enter the key for this service
+Request headers
+Name: value
+Write each request header on a line of its own, as Name: value.
 Set up a model service in Provider settings, then refresh.
 Connection
 Address
@@ -14489,6 +14518,7 @@ git サブモジュールを含むリポジトリは移動できません。
 コピー
 同じ呼び出しを繰り返していたため、このターンを停止しました
 モデルが思考中に同じ内容を繰り返していたため、このターンを停止しました
+モデルに接続できませんでした。
 スウォームは終了しました。実行中のワーカーは停止され、待機中のタスクは取り消されました。上限は「設定」>「モデルと権限」>「上限」で変更できます。
 上限が引き上げられるまで、新しいメッセージはキューで待機します。
 上限を引き上げる
@@ -15852,6 +15882,8 @@ Kaji が起動したセッションがサブエージェントを作成し、ワ
 アップデートを確認
 診断
 削除
+モデルを追加
+モデル ID
 ピッカーに表示するモデル
 コピー
 ACP エージェント
@@ -18182,6 +18214,7 @@ CLI が見つかりません。ホストの PATH を確認するか、プロバ�
 ログイン
 ログイン状態を確認
 ログイン済み
+エージェントを設定
 ログインを確認できません。再ログインするか接続をテストしてください。
 ログイン操作が終了しました。接続をテストしてモデルの利用権限を確認してください。
 エージェントのホストで実行
@@ -18443,6 +18476,9 @@ API の種類
 API キー
 空欄なら保存済みのキーを使います
 このサービスのキーを入力してください
+リクエストヘッダー
+名前: 値
+リクエストヘッダーは 1 行に 1 つ、「名前: 値」の形で入力してください。
 プロバイダー設定でモデルサービスを設定してから更新してください。
 接続
 アドレス
@@ -18723,6 +18759,7 @@ Kaji 的守护进程没有确认已停止。再次部署前请先查看运行状
 复制
 一直在重复同一次调用，已停止本轮
 模型思考时一直在重复同一段内容，已停止本轮
+暂时连不上模型。
 蜂群已结束：运行中的工作者已停止，等待中的任务已取消。可在“设置”>“模型与权限”>“上限”中调整上限。
 新消息会留在队列中，直到上限被调高。
 调高上限
@@ -20086,6 +20123,8 @@ Pull Request
 检查更新
 诊断
 移除
+添加模型
+模型 ID
 在选择器中显示的模型
 复制
 ACP 智能体
@@ -22416,6 +22455,7 @@ Dock 图标
 登录
 检查登录状态
 已登录
+设置智能体
 未能确认登录状态。请重新登录或测试连接。
 登录命令已完成。请测试连接以确认模型权限。
 请在智能体所在的主机上执行
@@ -22677,6 +22717,9 @@ Token
 API key
 留空则沿用已保存的 key
 请输入这个服务的 key
+请求头
+名称: 值
+每行写一个请求头，格式为 名称: 值。
 请先在提供商设置里配置模型服务，然后刷新。
 连接
 地址
@@ -22924,6 +22967,8 @@ func init() {
 		i18n.MessageSpec{Key: "sessionTurnStalled", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionTurnStalledTools", Params: []i18n.Param{{Name: "tools", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionTurnRepeatedCall", Params: []i18n.Param{{Name: "tool", Kind: i18n.ParamString}, {Name: "calls", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "turnSignIn", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "turnNoCredit", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnRetrySeconds", Params: []i18n.Param{{Name: "seconds", Kind: i18n.ParamString}, {Name: "attempt", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnRetryMinutes", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}, {Name: "attempt", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnRetryOver", Params: []i18n.Param{{Name: "attempt", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
@@ -23100,6 +23145,7 @@ func init() {
 		i18n.MessageSpec{Key: "agentUpdatesBusy", Params: []i18n.Param{{Name: "names", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerUpdateAvailable", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerBasedOn", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "providerModelRemove", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "trackTasksProgress", Params: []i18n.Param{{Name: "completed", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "backgroundWorkPill", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "subagentsPill", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -23448,6 +23494,7 @@ func init() {
 		i18n.MessageSpec{Key: "studioCheckMinutesHint", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellOnboardHeadcount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "settingsStudioRepairRounds", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "agentSignedOut", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneNextPerson", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneMessage", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneOffline", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
@@ -23789,6 +23836,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SessionTurnRepeatedCall != nil {
 		s.SessionTurnRepeatedCall = t.SessionTurnRepeatedCall
+	}
+	if t.TurnSignIn != nil {
+		s.TurnSignIn = t.TurnSignIn
+	}
+	if t.TurnNoCredit != nil {
+		s.TurnNoCredit = t.TurnNoCredit
 	}
 	if t.TurnRetrySeconds != nil {
 		s.TurnRetrySeconds = t.TurnRetrySeconds
@@ -24317,6 +24370,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ProviderBasedOn != nil {
 		s.ProviderBasedOn = t.ProviderBasedOn
+	}
+	if t.ProviderModelRemove != nil {
+		s.ProviderModelRemove = t.ProviderModelRemove
 	}
 	if t.TrackTasksProgress != nil {
 		s.TrackTasksProgress = t.TrackTasksProgress
@@ -25361,6 +25417,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SettingsStudioRepairRounds != nil {
 		s.SettingsStudioRepairRounds = t.SettingsStudioRepairRounds
+	}
+	if t.AgentSignedOut != nil {
+		s.AgentSignedOut = t.AgentSignedOut
 	}
 	if t.PhoneNextPerson != nil {
 		s.PhoneNextPerson = t.PhoneNextPerson
@@ -29875,6 +29934,109 @@ func (msgs Messages) SessionTurnRepeatedCall(tool string, calls string) string {
 			return tool + " が同じ入力と結果で " + calls + " 回続けて実行されました"
 		case "zh-Hans":
 			return tool + " 以相同的输入和结果连续运行了 " + calls + " 次"
+		}
+	}
+}
+
+// TurnServiceAway says "The model could not be reached."
+// in the language the app shows under cx.
+//
+// Error of a turn that ended because the model service was out of reach, broken or overloaded. The agent's own message follows in small print.
+func TurnServiceAway(cx *core.Scope) string { return textFor(cx, textTurnServiceAway) }
+
+// TurnServiceAway is the package's TurnServiceAway in the language of msgs.
+func (msgs Messages) TurnServiceAway() string { return msgs.text(textTurnServiceAway) }
+
+// TurnSignIn says "{agent} is not signed in, or its key was refused."
+// in the language the app shows under cx.
+//
+// Error of a turn the service refused for a missing or wrong sign-in. A button to sign in follows.
+func TurnSignIn(cx *core.Scope, agent string) string { return For(cx).TurnSignIn(agent) }
+
+// TurnSignIn is the package's TurnSignIn in the language of msgs.
+func (msgs Messages) TurnSignIn(agent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnSignIn(agent))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "turnSignIn", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TurnSignIn; f != nil {
+					return f(agent)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "turnSignIn", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TurnSignIn; f != nil {
+					return f(agent)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(agent) + " is not signed in, or its key was refused."
+		case "ja":
+			return agent + " にサインインしていないか、キーが拒否されました。"
+		case "zh-Hans":
+			return agent + " 尚未登录，或密钥被拒绝。"
+		}
+	}
+}
+
+// TurnNoCredit says "The account of {agent} has no credit left."
+// in the language the app shows under cx.
+//
+// Error of a turn the service refused because the account has no money or quota left. A button to the agent's settings follows, where another account or key can be used.
+func TurnNoCredit(cx *core.Scope, agent string) string { return For(cx).TurnNoCredit(agent) }
+
+// TurnNoCredit is the package's TurnNoCredit in the language of msgs.
+func (msgs Messages) TurnNoCredit(agent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnNoCredit(agent))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "turnNoCredit", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TurnNoCredit; f != nil {
+					return f(agent)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "turnNoCredit", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TurnNoCredit; f != nil {
+					return f(agent)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The account of " + msgs.arg(agent) + " has no credit left."
+		case "ja":
+			return agent + " のアカウントの残高がありません。"
+		case "zh-Hans":
+			return agent + " 所用的账号余额不足。"
 		}
 	}
 }
@@ -48956,6 +49118,67 @@ func ProviderRemove(cx *core.Scope) string { return textFor(cx, textProviderRemo
 
 // ProviderRemove is the package's ProviderRemove in the language of msgs.
 func (msgs Messages) ProviderRemove() string { return msgs.text(textProviderRemove) }
+
+// ProviderModelAdd says "Add a model"
+// in the language the app shows under cx.
+func ProviderModelAdd(cx *core.Scope) string { return textFor(cx, textProviderModelAdd) }
+
+// ProviderModelAdd is the package's ProviderModelAdd in the language of msgs.
+func (msgs Messages) ProviderModelAdd() string { return msgs.text(textProviderModelAdd) }
+
+// ProviderModelId says "Model ID"
+// in the language the app shows under cx.
+func ProviderModelId(cx *core.Scope) string { return textFor(cx, textProviderModelId) }
+
+// ProviderModelId is the package's ProviderModelId in the language of msgs.
+func (msgs Messages) ProviderModelId() string { return msgs.text(textProviderModelId) }
+
+// ProviderModelRemove says "Remove {name}"
+// in the language the app shows under cx.
+func ProviderModelRemove(cx *core.Scope, name string) string {
+	return For(cx).ProviderModelRemove(name)
+}
+
+// ProviderModelRemove is the package's ProviderModelRemove in the language of msgs.
+func (msgs Messages) ProviderModelRemove(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderModelRemove(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "providerModelRemove", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProviderModelRemove; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "providerModelRemove", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProviderModelRemove; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Remove " + msgs.arg(name)
+		case "ja":
+			return name + " を削除"
+		case "zh-Hans":
+			return "移除 " + name
+		}
+	}
+}
 
 // ProviderShownModels says "Models shown in pickers"
 // in the language the app shows under cx.
@@ -84773,6 +84996,60 @@ func ShellAgentSignedIn(cx *core.Scope) string { return textFor(cx, textShellAge
 // ShellAgentSignedIn is the package's ShellAgentSignedIn in the language of msgs.
 func (msgs Messages) ShellAgentSignedIn() string { return msgs.text(textShellAgentSignedIn) }
 
+// AgentSetUp says "Set up an agent"
+// in the language the app shows under cx.
+func AgentSetUp(cx *core.Scope) string { return textFor(cx, textAgentSetUp) }
+
+// AgentSetUp is the package's AgentSetUp in the language of msgs.
+func (msgs Messages) AgentSetUp() string { return msgs.text(textAgentSetUp) }
+
+// AgentSignedOut says "{agent} is not signed in."
+// in the language the app shows under cx.
+//
+// The agent's own command said so. A button to sign in follows.
+func AgentSignedOut(cx *core.Scope, agent string) string { return For(cx).AgentSignedOut(agent) }
+
+// AgentSignedOut is the package's AgentSignedOut in the language of msgs.
+func (msgs Messages) AgentSignedOut(agent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentSignedOut(agent))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentSignedOut", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].AgentSignedOut; f != nil {
+					return f(agent)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentSignedOut", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].AgentSignedOut; f != nil {
+					return f(agent)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(agent) + " is not signed in."
+		case "ja":
+			return agent + " にログインしていません。"
+		case "zh-Hans":
+			return agent + " 尚未登录。"
+		}
+	}
+}
+
 // ShellAgentNotSignedIn says "Sign-in could not be confirmed. Sign in again or test the connection."
 // in the language the app shows under cx.
 func ShellAgentNotSignedIn(cx *core.Scope) string { return textFor(cx, textShellAgentNotSignedIn) }
@@ -90748,6 +91025,35 @@ func KajiAgentServiceKeyAgain(cx *core.Scope) string {
 // KajiAgentServiceKeyAgain is the package's KajiAgentServiceKeyAgain in the language of msgs.
 func (msgs Messages) KajiAgentServiceKeyAgain() string {
 	return msgs.text(textKajiAgentServiceKeyAgain)
+}
+
+// KajiAgentServiceHeaders says "Request headers"
+// in the language the app shows under cx.
+func KajiAgentServiceHeaders(cx *core.Scope) string { return textFor(cx, textKajiAgentServiceHeaders) }
+
+// KajiAgentServiceHeaders is the package's KajiAgentServiceHeaders in the language of msgs.
+func (msgs Messages) KajiAgentServiceHeaders() string { return msgs.text(textKajiAgentServiceHeaders) }
+
+// KajiAgentServiceHeadersForm says "Name: value"
+// in the language the app shows under cx.
+func KajiAgentServiceHeadersForm(cx *core.Scope) string {
+	return textFor(cx, textKajiAgentServiceHeadersForm)
+}
+
+// KajiAgentServiceHeadersForm is the package's KajiAgentServiceHeadersForm in the language of msgs.
+func (msgs Messages) KajiAgentServiceHeadersForm() string {
+	return msgs.text(textKajiAgentServiceHeadersForm)
+}
+
+// KajiAgentServiceHeadersWrong says "Write each request header on a line of its own, as Name: value."
+// in the language the app shows under cx.
+func KajiAgentServiceHeadersWrong(cx *core.Scope) string {
+	return textFor(cx, textKajiAgentServiceHeadersWrong)
+}
+
+// KajiAgentServiceHeadersWrong is the package's KajiAgentServiceHeadersWrong in the language of msgs.
+func (msgs Messages) KajiAgentServiceHeadersWrong() string {
+	return msgs.text(textKajiAgentServiceHeadersWrong)
 }
 
 // ShellAgentNoService says "Set up a model service in Provider settings, then refresh."

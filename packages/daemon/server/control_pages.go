@@ -3,12 +3,8 @@
 package server
 
 import (
-	"bytes"
 	"cmp"
 	"context"
-	"crypto/sha256"
-	_ "embed"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,17 +22,6 @@ import (
 
 // The control and status pages, and the ways to reach them. They are on the daemon's own port, and on control_center.listen for the phone on the LAN or the tailnet: opening the daemon's own port to a network would open the whole daemon, which without a password makes everyone its owner.
 
-//go:embed page.css
-var pageCSS []byte
-
-//go:embed page.js
-var pageJS []byte
-
-//go:embed control.html
-var controlHTML []byte
-
-var controlPage = newWebPage(controlHTML)
-
 const (
 	// controlDataMaxAge is how long an answer serves everyone who asks, as fleetMaxAge does.
 	controlDataMaxAge = 2 * time.Second
@@ -51,40 +36,11 @@ var (
 	errPageNotReady = errors.New("the daemon is starting")
 )
 
-// webPage is a page with its style and script inlined, and the policy that lets nothing else run.
-type webPage struct {
-	html []byte
-	csp  string
-}
-
-func newWebPage(html []byte) webPage {
-	html = bytes.Replace(html, []byte("/*page.css*/"), pageCSS, 1)
-	html = bytes.Replace(html, []byte("/*page.js*/"), pageJS, 1)
-	hash := func(tag string) string {
-		_, rest, _ := bytes.Cut(html, []byte("<"+tag+">"))
-		body, _, _ := bytes.Cut(rest, []byte("</"+tag+">"))
-		sum := sha256.Sum256(body)
-		return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
-	}
-	return webPage{html: html, csp: "default-src 'none'; style-src " + hash("style") + "; script-src " + hash("script") + "; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}
-}
-
-// ServeHTTP serves the page, which holds no data and so needs no sign-in.
-func (p webPage) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
-	h := w.Header()
-	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Cache-Control", "no-cache")
-	h.Set("Content-Security-Policy", p.csp)
-	h.Set("Referrer-Policy", "no-referrer")
-	h.Set("X-Content-Type-Options", "nosniff")
-	_, _ = w.Write(p.html)
-}
-
 // handlePages adds the pages to mux. exposed says that a network reaches them, so every reader needs a token.
 func (d *Daemon) handlePages(mux *http.ServeMux, exposed bool) {
 	mux.HandleFunc("GET "+protocol.FleetPath, d.handleFleetPage)
 	mux.HandleFunc("GET "+protocol.FleetPath+"/{file}", d.handleFleetFile)
-	mux.Handle("GET "+protocol.ControlPath, controlPage)
+	mux.HandleFunc("GET "+protocol.ControlPath, d.handleFleetPage)
 	mux.Handle("GET "+protocol.FleetDataPath, d.pageData(exposed, func(ctx context.Context) (any, error) { return d.fleetStatus(ctx) }))
 	mux.Handle("GET "+protocol.ControlDataPath, d.pageData(exposed, func(ctx context.Context) (any, error) { return d.pages.controlStatus(ctx) }))
 }

@@ -1,4 +1,6 @@
-# A demo inside the phone app
+# Agent Note: A demo inside the phone app
+
+Status: implemented
 
 ## Problem
 

@@ -230,4 +230,17 @@ func MobileWork(t *testing.T) {
 	ja.WaitFor("id:studio-order-form", 3*time.Second)
 	fits("studio-department", "studio-lead")
 	ja.Screenshot("work/ja-options")
+
+	// 6. The list beside a conversation on a tablet is as narrow, and English has the longest name for a tile.
+	en := start(core.Size{Width: 320, Height: 640}, fixture.EnglishStorage(nil))
+	fixture.PressMobileTab(en, "tab-team")
+	en.WaitFor("id:team-operations", 6*time.Second)
+	en.Settle()
+	for id, name := range map[string]string{"team-orders": "Orders", "team-groups": "Groups", "team-operations": "Operations"} {
+		tile, text := en.Find("id:"+id).WindowFrame(), en.Find("id:"+id+" >> text:"+name).WindowFrame()
+		if text.Origin.X+text.Size.Width > tile.Origin.X+tile.Size.Width-11 || tile.Origin.X+tile.Size.Width > 305 {
+			t.Fatalf("%s does not hold its name: %v in %v", id, text, tile)
+		}
+	}
+	en.Screenshot("work/en-team-narrow")
 }

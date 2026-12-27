@@ -225,6 +225,8 @@ type ServerFeatures struct {
 	FleetSync bool `json:"fleetSync,omitempty"`
 	// NodeCredentials advertises node.credentials.prepare.request.
 	NodeCredentials bool `json:"nodeCredentials,omitempty"`
+	// ModelHeaders means Kaji's own agent sends the headers in KajiAgentHeadersEnv, and a KeptHeaderValue in them keeps the saved value.
+	ModelHeaders bool `json:"modelHeaders,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.
