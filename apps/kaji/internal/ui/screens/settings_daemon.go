@@ -78,7 +78,7 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 		}),
 		settingItem(cx, app, "daemon.version", motion.FormRow{
 			TitleFunc: func() string { return locales.DaemonVersionLabel(cx) },
-			Value:     func() string { return app.ServerInfo.Get().Version },
+			Value:     func() string { return cmp.Or(app.ServerInfo.Get().Version, "—") },
 		}),
 		settingItem(cx, app, "daemon.host-machine", motion.FormRow{
 			TitleFunc: func() string { return locales.DaemonHostMachine(cx) },

@@ -567,12 +567,14 @@ type conn struct {
 func (c *conn) end() { c.once.Do(func() { close(c.done) }) }
 
 func (c *conn) put(e protocol.Envelope) {
-	data, err := json.Marshal(e)
-	if err != nil {
-		return
+	if data, err := json.Marshal(e); err == nil {
+		c.send(websocket.MessageText, data)
 	}
+}
+
+func (c *conn) send(kind websocket.MessageType, data []byte) {
 	c.mu.Lock()
-	c.queue = append(c.queue, frame{websocket.MessageText, data})
+	c.queue = append(c.queue, frame{kind, data})
 	c.mu.Unlock()
 	select {
 	case c.ready <- struct{}{}:
@@ -606,11 +608,15 @@ func (c *conn) Read(ctx context.Context) (websocket.MessageType, []byte, error) 
 	}
 }
 
-func (c *conn) Write(_ context.Context, _ websocket.MessageType, data []byte) error {
+func (c *conn) Write(_ context.Context, kind websocket.MessageType, data []byte) error {
 	select {
 	case <-c.done:
 		return io.ErrClosedPipe
 	default:
+	}
+	if kind == websocket.MessageBinary {
+		c.download(data)
+		return nil
 	}
 	var e protocol.Envelope
 	if err := json.Unmarshal(data, &e); err != nil {
