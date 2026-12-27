@@ -132,6 +132,16 @@ func TestFetchesOnceAndGoesOn(t *testing.T) {
 			t.Fatalf("page %q", get(b, "/"))
 		}
 		b.Turn(false)
+
+		// One that is older does not, even when a release offers it.
+		older := build("1.0.0.1")
+		c := newTest(t, home, "1.0.0.3", older)
+		c.Turn(true)
+		synctest.Wait()
+		if got := c.Status(); got != (protocol.WebUIStatus{State: protocol.WebUIReady, Version: "1.0.0.2"}) || older.downloads != 0 {
+			t.Fatalf("status %+v, %d downloads", got, older.downloads)
+		}
+		c.Turn(false)
 	})
 	left, err := os.ReadDir(filepath.Join(home, "web-app"))
 	if err != nil || len(left) != 2 {

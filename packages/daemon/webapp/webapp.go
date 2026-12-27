@@ -179,7 +179,8 @@ func (a *App) update(ctx context.Context, have installed) error {
 	if err != nil {
 		return err
 	}
-	if app.SHA256 == have.SHA256 {
+	// An older one never takes the place of a newer one that fits, such as after a downgrade of the daemon.
+	if app.SHA256 == have.SHA256 || have.Version != "" && !backendrelease.Newer(app.Version, have.Version) {
 		return a.serve(have)
 	}
 	ctx, cancel := context.WithTimeout(ctx, downloadLimit)
