@@ -42,6 +42,10 @@ func panelShows(s *nsgotest.Surface) bool {
 // QuickTask covers the panel a system-wide key opens: it has no key until the user records one in Settings, which refuses a key without a modifier; the key shows and hides the panel; the panel shares Home's draft; sending from it, by its button or by key, starts the task and leaves the window on the page it was; the panel then shows the answer, takes one more question, says when the agent waits for the user, and opens the task in Kaji or takes a new one; and its composer follows a change of the app's language.
 func QuickTask(t *testing.T) {
 	view, opts, cl, _ := homeTestApp(t, 1440, 900, nil)
+	// The agents of the computer that runs the test may be signed out.
+	if _, err := cl.UpdateSessionPreferences(t.Context(), protocol.SessionPreferenceChange{Provider: "demo"}); err != nil {
+		t.Fatal(err)
+	}
 	// On Linux and Windows a test sees the app's other windows only when it starts the app as main does.
 	app := nsgotest.StartApp(t, func(root *core.Scope) { root.SetMainView(view) }, opts...)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

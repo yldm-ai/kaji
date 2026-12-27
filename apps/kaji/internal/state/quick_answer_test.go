@@ -9,12 +9,12 @@ import (
 func TestQuickAnswerBelongsToItsHostAndSession(t *testing.T) {
 	h := dispatchHome(t, mapBackend{})
 	s := h.app
-	h.quick.Set(QuickAnswer{Key: "k", Text: "how many boats?"})
+	h.quick.Set(QuickAnswer{Key: "k", HostID: "local", Text: "how many boats?"})
 	if h.QuickAnswer().Key != "k" {
 		t.Fatal("a task that is still being started has no place in the panel")
 	}
 	s.Sessions.Set([]protocol.SessionSnapshot{{ID: "s1"}})
-	h.quick.Set(QuickAnswer{Key: "k", SessionID: "s1"})
+	h.quick.Set(QuickAnswer{Key: "k", HostID: "local", SessionID: "s1"})
 	if got := h.quickOnScreen(); got != "" {
 		t.Errorf("%q counts as on screen while the panel is hidden", got)
 	}
@@ -26,7 +26,7 @@ func TestQuickAnswerBelongsToItsHostAndSession(t *testing.T) {
 	if h.QuickAnswer() != (QuickAnswer{}) {
 		t.Error("the answer of another computer shows")
 	}
-	s.ActiveHostID.Set("")
+	s.ActiveHostID.Set("local")
 	s.Sessions.Set(nil)
 	if h.QuickAnswer() != (QuickAnswer{}) {
 		t.Error("the answer of a deleted session shows")
