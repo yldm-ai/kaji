@@ -276,3 +276,32 @@ case "$*" in *--input-format*) await never;; esac
 		})
 	}
 }
+
+// An agent that refuses the turn ends it, also when a child of its launcher still holds the output open.
+func TestRefusedTurnEndsWhileAChildHoldsTheOutput(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		make func(string) Provider
+		body string
+	}{
+		{"acp", fakeACPProvider, `await initialize
+echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+await session/new
+echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"no such model"}}'
+`},
+		{"pi", fakePiProvider, fakePiHandshake + `echo '{"id":"kaji-3","type":"response","command":"prompt","success":false,"error":"no such model"}'
+`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := scriptedAgent(t, "sleep 20 &\n"+tc.body+"await never\n")
+			start := time.Now()
+			_, err := tc.make(bin).RunTurn(t.Context(), TurnRequest{SessionID: "a", Cwd: t.TempDir(), Prompt: "hi"}, newRecordingSink())
+			if err == nil || !strings.Contains(err.Error(), "no such model") {
+				t.Fatalf("err = %v", err)
+			}
+			if took := time.Since(start); took > 15*time.Second {
+				t.Fatalf("the refused turn ended only after %s", took)
+			}
+		})
+	}
+}

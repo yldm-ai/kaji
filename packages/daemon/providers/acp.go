@@ -244,10 +244,11 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	exitError := func(err error) error {
 		return harnessExitError(ctx, p.spec.Label, err, cmd, conn.Drained(), &stderrBuf)
 	}
-	// stop ends the turn's process after a failed handshake: the read loop drains before Wait closes stdout.
+	// stop ends the turn's process after a failed handshake: the read loop drains before Wait closes stdout. A child that outlives its launcher (npx, uvx) may hold the output open, so end bounds the wait.
 	stop := func() {
 		_ = conn.Close()
 		_ = cmd.Process.Kill()
+		end()
 		<-conn.Drained()
 		_ = cmd.Wait()
 	}

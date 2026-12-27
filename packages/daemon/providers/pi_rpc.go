@@ -543,6 +543,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 			err = exitError(err)
 			_ = stdin.Close()
 			_ = cmd.Process.Kill()
+			end()
 			<-readDone
 			_ = cmd.Wait()
 			return result, piCompactError(err)
@@ -566,6 +567,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 			err = exitError(err)
 			_ = stdin.Close()
 			_ = cmd.Process.Kill()
+			end()
 			<-readDone
 			_ = cmd.Wait()
 			resMu.Lock()

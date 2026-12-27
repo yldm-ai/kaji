@@ -194,10 +194,12 @@ func (t *acpTerminal) exitStatus() map[string]any {
 
 // acpTerminals tracks the terminals created during one ACP turn; every terminal is killed when the turn ends.
 type acpTerminals struct {
-	mu  sync.Mutex
-	m   map[string]*acpTerminal
-	cwd string
-	env []string
+	mu sync.Mutex
+	m  map[string]*acpTerminal
+	// closed is set when the turn ended, after which no command may start.
+	closed bool
+	cwd    string
+	env    []string
 }
 
 func newACPTerminals(cwd string, env []string) *acpTerminals {
@@ -295,11 +297,17 @@ func (ts *acpTerminals) create(command string, args []string, cwd string, limit 
 	term := &acpTerminal{cmd: cmd, limit: limit, running: true, done: make(chan struct{})}
 	cmd.Stdout = term
 	cmd.Stderr = term
+	tid := "term-" + uuid.NewString()[:8]
+	// Started under the lock, so closeAll sees every command that runs.
+	ts.mu.Lock()
+	if ts.closed {
+		ts.mu.Unlock()
+		return "", errors.New("terminal/create: the turn has ended")
+	}
 	if err := cmd.Start(); err != nil {
+		ts.mu.Unlock()
 		return "", err
 	}
-	tid := "term-" + uuid.NewString()[:8]
-	ts.mu.Lock()
 	ts.m[tid] = term
 	ts.mu.Unlock()
 	go func() {
@@ -332,6 +340,7 @@ func (t *acpTerminal) kill() {
 // closeAll kills every terminal still running when the turn ends.
 func (ts *acpTerminals) closeAll() {
 	ts.mu.Lock()
+	ts.closed = true
 	terms := make([]*acpTerminal, 0, len(ts.m))
 	for _, t := range ts.m {
 		terms = append(terms, t)
