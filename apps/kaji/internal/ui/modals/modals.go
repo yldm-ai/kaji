@@ -56,6 +56,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		chatSearchDialog(cx, r.App),
 		contentSearchDialog(cx, r.App),
 		sessionFilesDialog(cx, r.App),
+		saveConversationDialog(cx, r.App),
 		labelManagerDialog(cx, r.App),
 		toolCallDetailsDialog(cx, r.App),
 		rewindModalDialog(cx, r.App),

@@ -945,6 +945,13 @@ nsgo sign updates -o nsgo-update.yaml -app dev.yldm.kaji -version 0.2.1.120 linu
 
 It is all of them or none, because the signed list of a release names the packages of all. When they are not built, the installers of the release before are attached to the new release again, so downloads and the update check of installed apps go on working.
 
+Such a release also needs the [web app](#kaji-in-the-browser-of-a-computer-without-the-app), which the releases after it carry on in the same way. The workflow builds it. For a build of your own, with the version and the protocol version that `kaji version --json` prints:
+
+```sh
+nsgo build -target web -installers=false -version 0.2.1.120 -output /tmp/web apps/kaji
+.github/scripts/pack-web.sh nsgo 0.2.1.120 2 /tmp/web/Kaji-0.2.1.120-web apps/kaji/dist/releases
+```
+
 When a release fails, nothing is published and all daemons stay as they are. If the cause needs a fix, merge it and run `gh workflow run release-on-main.yml` again. To start a failed release of an existing tag again, use `gh run rerun <run> --failed`. To take back a bad release, revert it on `main` and release again: daemons only move to higher versions.
 
 A change that raises `MinProtocolVersion` shuts out the apps, tools and daemons of earlier releases, so it also needs a new MAJOR.MINOR.PATCH in `apps/kaji/nsgo.yaml` and `apps/kaji/mobile/nsgo.yaml`; the release is refused otherwise. Standalone daemons do not install such a release by themselves. Install it on all your devices together.

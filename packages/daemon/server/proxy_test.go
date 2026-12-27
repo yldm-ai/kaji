@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -129,6 +130,71 @@ func TestConfigFromAnOlderClientKeepsTheProxy(t *testing.T) {
 	}
 	if got := d.cfgMgr.Config().Proxy.Bypass; got != "example.com" {
 		t.Errorf("bypass = %q", got)
+	}
+}
+
+// Programs trust the file of the settings at once. The daemon itself does from its next start on, which the config says.
+func TestOwnCertificates(t *testing.T) {
+	for _, name := range []string{"NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "GIT_SSL_CAINFO", "CODEX_CA_CERTIFICATE"} {
+		t.Setenv(name, "")
+	}
+	site := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer site.Close()
+	home := t.TempDir()
+	file, broken := filepath.Join(home, "company.pem"), filepath.Join(home, "broken.pem")
+	if err := os.WriteFile(file, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: site.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(broken, []byte("nothing"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := startTestDaemon(t, home)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	if !cl.ServerInfo().Features.OwnCertificates {
+		t.Fatal("the daemon does not say that it takes certificates")
+	}
+	cfg, err := cl.GetDaemonConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := func(file string) (protocol.ProxyConfig, error) {
+		cfg.Proxy.CAFile = file
+		saved, err := cl.SetDaemonConfig(ctx, cfg)
+		return saved.Proxy, err
+	}
+	if _, err := set(broken); err == nil || d.cfgMgr.Config().Proxy.CAFile != "" {
+		t.Fatalf("a file without a certificate is kept as %q: %v", d.cfgMgr.Config().Proxy.CAFile, err)
+	}
+	got, err := set(file)
+	if err != nil || got.CAFile != file || !got.CAPending {
+		t.Fatalf("saved %+v: %v", got, err)
+	}
+	if env := os.Getenv("NODE_EXTRA_CA_CERTS"); env != file {
+		t.Fatalf("programs get %q", env)
+	}
+	// A client from before the setting sends the proxy without it.
+	if err := cl.Call(ctx, protocol.MsgDaemonConfigSetReq, map[string]any{"proxy": map[string]any{"url": "", "bypass": "example.com"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.cfgMgr.Config().Proxy; got.CAFile != file || got.Bypass != "example.com" {
+		t.Fatalf("an older client leaves %+v", got)
+	}
+	// The file is gone, and other settings are saved all the same.
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	cfg.HostPressureWarnings = !cfg.HostPressureWarnings
+	if _, err := set(file); err != nil || d.cfgMgr.Config().HostPressureWarnings != cfg.HostPressureWarnings {
+		t.Fatalf("without the file: %v, the other setting is %v", err, d.cfgMgr.Config().HostPressureWarnings)
+	}
+	if got, err = set(""); err != nil || got.CAPending || os.Getenv("NODE_EXTRA_CA_CERTS") != "" {
+		t.Fatalf("without a file %+v, programs get %q: %v", got, os.Getenv("NODE_EXTRA_CA_CERTS"), err)
 	}
 }
 
