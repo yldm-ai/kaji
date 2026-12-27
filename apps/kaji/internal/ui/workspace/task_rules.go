@@ -163,7 +163,7 @@ func NewRuleForm(cx *core.Scope, app *state.AppState, p state.RuleSuggestion, cl
 // RuleDialog reviews p before it becomes a rule. Closing it keeps p for later.
 func RuleDialog(cx *core.Scope, app *state.AppState, p state.RuleSuggestion, close func()) core.Node {
 	f := NewRuleForm(cx, app, p, close)
-	if sheet := ruleLook.Use(cx); sheet != nil {
+	if sheet := RuleView.Use(cx); sheet != nil {
 		return sheet(cx, f, func() bool { return true })
 	}
 	colors := ui.ColorsOf(cx)

@@ -1846,6 +1846,10 @@ explorerAttachChat:
   message: 附加到对话
 explorerCopyPath:
   message: 复制相对路径
+explorerCopyFullPath:
+  message: 复制绝对路径
+explorerCollapseFolders:
+  message: 折叠所有文件夹
 explorerRename:
   message: 重命名…
 explorerRevealFinder:
@@ -2741,6 +2745,10 @@ sidebarManageLabels:
   message: "管理标签…"
 sidebarNested:
   message: "嵌套子工作区"
+sidebarCollapseProjects:
+  message: "折叠所有项目"
+sidebarExpandProjects:
+  message: "展开所有项目"
 sidebarProjectHint:
   message: "按项目分组？"
 sidebarStatusApproval:
@@ -9555,6 +9563,10 @@ explorerMoveTo:
   message: "移到 {folder}"
 explorerMoveToTop:
   message: "移到最上层"
+explorerAddFolder:
+  message: "将文件夹加入工作区"
+explorerRemoveFolder:
+  message: "从工作区移除"
 explorerAddPreparing:
   message: "正在准备文件…"
 explorerAddProgress:

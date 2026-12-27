@@ -55,6 +55,9 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 		case protocol.HookSessionPermission:
 			ev.State, ev.NeedsInputSince = protocol.HookStateNeedsInput, &now
 			ev.Needs = []protocol.ControlNeed{{SessionNeed: protocol.SessionNeed{Kind: protocol.NeedApproval, Text: "a sample command", Since: now}, RequestID: "request-sample"}}
+		case protocol.HookSessionAnswered:
+			ev.State, ev.Answer = protocol.HookStateNeedsInput, protocol.RoutineAnswer
+			ev.Needs = []protocol.ControlNeed{{SessionNeed: protocol.SessionNeed{Kind: protocol.NeedApproval, Text: "Should I push the branch and open a pull request?", Since: now, Routine: true}}}
 		case protocol.HookSessionPromptCut:
 			ev.State, ev.Cut = protocol.HookStateWaitingInput, &protocol.HookPromptCut{At: now, Queued: 1}
 		case protocol.HookSessionCreated:
@@ -68,6 +71,7 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 			ev.State, ev.Progress = protocol.HookStateRunning, &protocol.SessionProgress{Phase: protocol.PhaseTesting, Activity: "A sample activity", Step: 1, Steps: 2, ReportedAt: &now}
 		default:
 			ev.State, ev.PreviousState = protocol.HookStateDone, protocol.HookStateRunning
+			ev.Result = &protocol.HookResult{Summary: "A sample result", PullRequests: []string{"https://github.com/example/app/pull/1"}}
 		}
 	case "host":
 		switch eventType {
@@ -80,7 +84,7 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 		case protocol.HookHostGC:
 			ev.GC = &protocol.GCSummary{Trigger: protocol.GCTriggerManual, At: now, FreedBytes: 2e9, Freed: map[protocol.GCKind]int64{}, DiskFree: 50e9}
 		case protocol.HookHostPressure:
-			ev.Host = &protocol.HookHost{Level: protocol.PressureWarning, Pressure: &protocol.HostPressure{Kind: protocol.PressureDisk, Severity: protocol.PressureWarning, Since: now}, Machine: protocol.MachineStatus{Disks: []protocol.DiskStatus{{Role: protocol.DiskRoleHome, Path: "/", Free: 4e9, Total: 500e9}}}}
+			ev.Host = &protocol.HookHost{Level: protocol.PressureWarning, Pressure: &protocol.HostPressure{Kind: protocol.PressureDisk, Severity: protocol.PressureWarning, Since: now}, Machine: protocol.MachineStatus{Disks: []protocol.DiskStatus{{Role: protocol.DiskRoleHome, Path: "/", Free: 4e9, Total: 500e9}}}, DiskUse: []protocol.HookDiskUse{{Kind: protocol.DiskUseCache, Path: "/sample/go-build", Bytes: 120e9}}}
 		}
 	case "worktree":
 		ev.Cleanup = &protocol.HookCleanup{WorkspaceID: session.WorkspaceID, Title: session.Title, Path: "/sample/app-feat-sample", Branch: session.Branch, PullRequest: "https://github.com/example/app/pull/1", Outcome: protocol.CleanupKept, Keep: protocol.KeepUncommitted, Why: protocol.KeepUncommitted.Text()}
@@ -138,6 +142,9 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 		if eventType == protocol.HookCloudStepFailed || eventType == protocol.HookCloudDestroyFailed {
 			ev.Cloud.Error = "a sample error"
 		}
+		if eventType == protocol.HookCloudPaused || eventType == protocol.HookCloudDestroyed || eventType == protocol.HookCloudDestroyFailed {
+			ev.Cloud.CostUSD = new(1.25)
+		}
 	case "daemon":
 		ev.Daemon = &protocol.HookDaemon{Version: "0.0.0.1"}
 		switch eventType {
@@ -150,7 +157,7 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 		}
 	case "auth":
 		ev.Auth = &protocol.HookAuth{Kind: protocol.AuthDevice, ID: "sample", Name: "the access of a sample device", ExpiresAt: &now}
-		if eventType == protocol.HookAuthExpiring {
+		if eventType == protocol.HookAuthExpiring || eventType == protocol.HookAuthIssued {
 			ev.Auth.ExpiresAt = new(now.Add(72 * time.Hour))
 		}
 	case "rollout":

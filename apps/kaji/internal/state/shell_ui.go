@@ -171,30 +171,11 @@ type ShellUIState struct {
 	// StepPrompt is raised to go to another prompt of a conversation (chat.prompt.previous and .next); the conversation goes there and clears it.
 	StepPrompt *core.Signal[PromptStep]
 
-	// MoreOpen shows the compact layout's settings list (OpenSettings).
-	MoreOpen *core.Signal[bool]
-	// MoreDetailOpen shows a detail in the compact layout: a Settings section's page, a project's details in the list's place, or under NavStudio the company's orders.
-	MoreDetailOpen *core.Signal[bool]
-	// StudioOrder is the mission whose page shows while the orders do, or "" for their list.
-	StudioOrder *core.Signal[string]
-	// HostsOpen shows the compact layout's list of paired computers, and ComposeOpen the page of the tab bar's compose key, which starts with what ComposeTo names.
-	HostsOpen   *core.Signal[bool]
-	ComposeOpen *core.Signal[bool]
-	ComposeTo   *core.Signal[ComposeTarget]
-	// ComposeDictate has that page start listening once it is known who the text goes to.
-	ComposeDictate *core.Signal[bool]
-	// StaffID is the contact whose page shows under NavStudio in the compact layout (OpenContact), "" for none.
-	StaffID *core.Signal[string]
-	// Studio is the company state the compact layout's pages share (StudioFor), nil on a wide window.
-	Studio *core.Signal[*StudioState]
-	// PhoneColumns is set while the compact layout is wide enough to keep the tabs beside the pages they push.
-	PhoneColumns *core.Signal[bool]
-	// phoneTab, phoneRoutes and phoneDetail are the compact layout's root tab, the pages over it and the detail page on top (watchPhone). phoneTab tells of the tab chosen again too, which scrolls its page to the top.
-	phoneTab    *core.Signal[MobileTab]
-	phoneRoutes *core.Signal[[]PhoneRoute]
-	phoneDetail *core.Signal[PhoneRoute]
-	// FindInThread asks the compact layout's conversation to open its search, once it is the page on top.
-	FindInThread *core.Signal[bool]
+	// Pages is supplied by a shell with its own navigation stack.
+	Pages PageNavigation
+	// DetailOpen shows the selected item in a list and detail view.
+	DetailOpen *core.Signal[bool]
+	Studio     *core.Signal[*StudioState]
 
 	OnboardingOpen *core.Signal[bool]
 	OnboardingStep *core.Signal[int]
@@ -287,20 +268,8 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		FocusAttentionSlot:        core.NewSignal(cx, false),
 		FocusComposer:             core.NewSignal(cx, false),
 		StepPrompt:                core.NewSignal(cx, PromptStep{}),
-		MoreOpen:                  core.NewSignal(cx, false),
-		MoreDetailOpen:            core.NewSignal(cx, false),
-		StudioOrder:               core.NewSignal(cx, ""),
-		HostsOpen:                 core.NewSignal(cx, false),
-		ComposeOpen:               core.NewSignal(cx, false),
-		StaffID:                   core.NewSignal(cx, ""),
-		ComposeTo:                 core.NewSignal(cx, ComposeTarget{}),
-		ComposeDictate:            core.NewSignal(cx, false),
+		DetailOpen:                core.NewSignal(cx, false),
 		Studio:                    core.NewSignal[*StudioState](cx, nil),
-		phoneTab:                  core.NewSignalFunc(cx, MobileTabControl, nil),
-		PhoneColumns:              core.NewSignal(cx, false),
-		phoneRoutes:               core.NewSignalFunc(cx, []PhoneRoute(nil), slices.Equal[[]PhoneRoute]),
-		FindInThread:              core.NewSignal(cx, false),
-		phoneDetail:               core.NewSignal(cx, PhoneRoute{}),
 		OnboardingOpen:            core.NewSignal(cx, false),
 		OnboardingStep:            core.NewSignal(cx, OnboardingAppearance),
 		OnboardingSteps:           core.NewSignalFunc(cx, onboardingReplay, slices.Equal[[]int]),
@@ -336,7 +305,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		_ = sh.ShortcutOverrides.Set(next)
 	}
 	sh.TaskFamily = core.NewMemoFunc(cx, func() TaskFamily {
-		if app.ActiveNav.Get() != NavWorkspace || app.CompactLayout.Get() || !app.SidebarOpen.Get() || sh.SelectionActive() {
+		if app.ActiveNav.Get() != NavWorkspace || app.SinglePane.Get() || !app.SidebarOpen.Get() || sh.SelectionActive() {
 			return TaskFamily{}
 		}
 		return BuildTaskFamily(app.Sessions.Get(), app.SelectedSessionID.Get())
@@ -348,7 +317,6 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 	sh.watchLayout(cx)
 	sh.watchToolPanes(cx)
 	sh.watchSidebarFreeze(cx)
-	sh.watchPhone(cx)
 	sh.watchDesktopNavigation(cx)
 	return sh
 }
@@ -376,7 +344,7 @@ func (sh *ShellUIState) GroupingNow() string {
 	if mode := sh.SidebarGrouping.Get(); mode != "" {
 		return mode
 	}
-	if sh.app.CompactLayout.Get() {
+	if sh.app.SinglePane.Get() {
 		return SidebarGroupProject
 	}
 	return SidebarGroupStatus
@@ -408,6 +376,40 @@ func (sh *ShellUIState) ToggleSection(key string) {
 		}
 		if !found {
 			next = append(next, key)
+		}
+		return next
+	})
+}
+
+// ProjectsFolded reports whether the sidebar shows only the names of all its projects (tracked).
+func (sh *ShellUIState) ProjectsFolded() bool {
+	found := false
+	for _, sec := range sh.SidebarSections() {
+		if sec.Kind != "project" {
+			continue
+		}
+		if !sh.SectionCollapsed(sec.Key) {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
+// FoldProjects folds all projects of the sidebar to their names or opens them again, and remembers it across launches.
+func (sh *ShellUIState) FoldProjects(fold bool) {
+	var keys []string
+	sh.app.Scope.Untrack(func() {
+		for _, sec := range sh.SidebarSections() {
+			if sec.Kind == "project" {
+				keys = append(keys, sec.Key)
+			}
+		}
+	})
+	_ = sh.CollapsedSections.Update(func(list []string) []string {
+		next := slices.DeleteFunc(slices.Clone(list), func(k string) bool { return slices.Contains(keys, k) })
+		if fold {
+			next = append(next, keys...)
 		}
 		return next
 	})

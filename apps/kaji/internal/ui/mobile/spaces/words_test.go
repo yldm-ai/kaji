@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -17,8 +18,7 @@ func TestPhoneSpacesWords(t *testing.T) {
 	var s *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
-		s.CompactLayout.Set(true)
-		s.Shell.SelectMobileTab(state.MobileTabSpaces)
+		navigation.Mount(s).SelectMobileTab(navigation.MobileTabSpaces)
 		s.Projects.Set([]protocol.Project{{ID: "kaji", Name: "kaji"}})
 		s.Workspaces.Set([]protocol.Workspace{{ID: "a", Title: "Notes", ProjectID: "kaji", Kind: protocol.WorkspaceKindDirectory}})
 		return core.View{Style: phone.Fill, Children: []core.Node{PhoneView(cx, s)}}

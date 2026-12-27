@@ -58,14 +58,6 @@ func BenchmarkCampusTheme(b *testing.B) {
 	}
 }
 
-func BenchmarkPhoneTheme(b *testing.B) {
-	b.ReportAllocs()
-	for b.Loop() {
-		_ = PhoneTheme("")
-		_ = PhoneTheme("claude")
-	}
-}
-
 func BenchmarkVariantTheme(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {

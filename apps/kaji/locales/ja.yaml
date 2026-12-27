@@ -1846,6 +1846,10 @@ explorerAttachChat:
   message: チャットに添付
 explorerCopyPath:
   message: 相対パスをコピー
+explorerCopyFullPath:
+  message: 絶対パスをコピー
+explorerCollapseFolders:
+  message: すべてのフォルダを折りたたむ
 explorerRename:
   message: 名前を変更…
 explorerRevealFinder:
@@ -2741,6 +2745,10 @@ sidebarManageLabels:
   message: "ラベルを管理…"
 sidebarNested:
   message: "子ワークスペースを入れ子にする"
+sidebarCollapseProjects:
+  message: "すべてのプロジェクトを折りたたむ"
+sidebarExpandProjects:
+  message: "すべてのプロジェクトを展開"
 sidebarProjectHint:
   message: "プロジェクト別に表示しますか？"
 sidebarStatusApproval:
@@ -9640,6 +9648,10 @@ explorerMoveTo:
   message: "{folder} へ移動"
 explorerMoveToTop:
   message: "最上位へ移動"
+explorerAddFolder:
+  message: "ワークスペースにフォルダを追加"
+explorerRemoveFolder:
+  message: "ワークスペースから外す"
 explorerAddPreparing:
   message: "ファイルを準備しています…"
 explorerAddProgress:

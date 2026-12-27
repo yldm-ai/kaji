@@ -111,7 +111,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 	case protocol.MsgProviderCheckUpdatesReq:
 		var req protocol.ProviderTargetRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		snaps := d.providers.CheckUpdates(ctx, req.Force)
+		snaps := d.providers().CheckUpdates(ctx, req.Force)
 		d.sendSessionReply(client, protocol.MsgProviderCheckUpdatesResp, sm.RequestID, snaps, nil)
 		return true
 
@@ -120,7 +120,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			Provider string `json:"provider"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		out, err := d.providers.InstallProvider(ctx, req.Provider)
+		out, err := d.providers().InstallProvider(ctx, req.Provider)
 		d.sendSessionReply(client, protocol.MsgProviderInstallResp, sm.RequestID, map[string]any{
 			"provider": req.Provider,
 			"output":   out,
@@ -416,8 +416,13 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		var err error
 		if d.cloud.OwnsHost(req.ID) {
 			err = errors.New("this host is a cloud node, whose machine costs money until it is destroyed; run `kaji cloud destroy` instead")
-		} else if err = d.hub.RemoveHostFromFleet(req.ID); err == nil {
-			d.conn.links.Sync()
+		} else {
+			// While it can still be reached.
+			d.nodeCreds.Release(ctx, req.ID)
+			if err = d.hub.RemoveHostFromFleet(req.ID); err == nil {
+				d.conn.links.Sync()
+				d.nodeCreds.Wake()
+			}
 		}
 		d.sendSessionReply(client, protocol.MsgHubRemoveResp, sm.RequestID, rawJSONRemovedTrue, err)
 		return true

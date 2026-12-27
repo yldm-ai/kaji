@@ -10,6 +10,8 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
 	prefsui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/preferences"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -49,6 +51,7 @@ var settingsOpens = map[string]bool{
 // settingsLook draws the forms of the settings pages as the phone's own: cards of rows with the kit's switch, and a page of check marks behind a choice.
 func settingsLook(app *state.AppState) *motion.FormLook {
 	return &motion.FormLook{
+		Swatch:     palette.Swatch,
 		Section:    settingsFormSection,
 		Row:        func(cx *core.Scope, r motion.FormRow) core.Node { return settingsFormRow(cx, app, r) },
 		Switch:     settingsFormSwitch,
@@ -407,7 +410,7 @@ func settingsOpenChoice(cx *core.Scope, app *state.AppState, c motion.Choice) fu
 	cx.Cleanup(func() { settingsChoices.Delete(key) })
 	return func() {
 		settingsChoices.Store(key, c)
-		app.Shell.OpenPhoneDetail(state.PhoneSettingsDetail, settingsChoicePage+c.TestID)
+		navigation.Of(app.Shell).OpenPhoneDetail(navigation.PhoneSettingsDetail, settingsChoicePage+c.TestID)
 	}
 }
 

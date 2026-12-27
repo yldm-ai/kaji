@@ -234,7 +234,7 @@ func TestCloudflareStaysWhileKajiNavigates(t *testing.T) {
 	if s.ActiveNav.GetUntracked() != NavWorkspace || s.SelectedWorkspaceID.GetUntracked() != "two" {
 		t.Error("the place under the page did not change")
 	}
-	app.Post(func() { s.CompactLayout.Set(true) })
+	app.Post(func() { s.SinglePane.Set(true) })
 	app.Settle()
 	if !s.Cloudflare.Showing() {
 		t.Error("another layout closed the page")

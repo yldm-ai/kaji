@@ -2325,6 +2325,8 @@ const (
 	textDiagnosticsCopied
 	textExplorerAttachChat
 	textExplorerCopyPath
+	textExplorerCopyFullPath
+	textExplorerCollapseFolders
 	textExplorerRename
 	textExplorerRevealFinder
 	textExplorerSaveToComputer
@@ -2743,6 +2745,8 @@ const (
 	textSidebarShowFilter
 	textSidebarManageLabels
 	textSidebarNested
+	textSidebarCollapseProjects
+	textSidebarExpandProjects
 	textSidebarProjectHint
 	textSidebarStatusApproval
 	textSidebarStatusQuestion
@@ -5661,6 +5665,8 @@ const (
 	textReferenceCopy
 	textExplorerAddFiles
 	textExplorerMoveToTop
+	textExplorerAddFolder
+	textExplorerRemoveFolder
 	textExplorerAddPreparing
 	textExplorerAddStop
 	textExplorerAddRetry
@@ -6450,6 +6456,8 @@ var keyOfText = [numTexts]string{
 	"diagnosticsCopied",
 	"explorerAttachChat",
 	"explorerCopyPath",
+	"explorerCopyFullPath",
+	"explorerCollapseFolders",
 	"explorerRename",
 	"explorerRevealFinder",
 	"explorerSaveToComputer",
@@ -6868,6 +6876,8 @@ var keyOfText = [numTexts]string{
 	"sidebarShowFilter",
 	"sidebarManageLabels",
 	"sidebarNested",
+	"sidebarCollapseProjects",
+	"sidebarExpandProjects",
 	"sidebarProjectHint",
 	"sidebarStatusApproval",
 	"sidebarStatusQuestion",
@@ -9786,6 +9796,8 @@ var keyOfText = [numTexts]string{
 	"referenceCopy",
 	"explorerAddFiles",
 	"explorerMoveToTop",
+	"explorerAddFolder",
+	"explorerRemoveFolder",
 	"explorerAddPreparing",
 	"explorerAddStop",
 	"explorerAddRetry",
@@ -10573,6 +10585,8 @@ Copy diagnostics JSON
 Diagnostics report copied to clipboard
 Attach to chat
 Copy relative path
+Copy absolute path
+Collapse all folders
 Rename…
 Reveal in file manager
 Save to this computer…
@@ -10991,6 +11005,8 @@ Source
 Filter by title
 Manage labels…
 Nest child workspaces
+Collapse all projects
+Expand all projects
 Group by project?
 Approval
 Question
@@ -13909,6 +13925,8 @@ Withdraw message
 Copy as reference
 Add files…
 Move to top level
+Add folder to workspace
+Remove from workspace
 Getting the files ready…
 Stop
 Try again
@@ -14696,6 +14714,8 @@ HTML をコピー
 診断レポートをクリップボードにコピーしました
 チャットに添付
 相対パスをコピー
+絶対パスをコピー
+すべてのフォルダを折りたたむ
 名前を変更…
 ファイルマネージャーで表示
 このコンピュータに保存…
@@ -15114,6 +15134,8 @@ CLI で作成されたものを隠す
 タイトルで絞り込む
 ラベルを管理…
 子ワークスペースを入れ子にする
+すべてのプロジェクトを折りたたむ
+すべてのプロジェクトを展開
 プロジェクト別に表示しますか？
 承認待ち
 質問
@@ -18032,6 +18054,8 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 参照としてコピー
 ファイルを追加…
 最上位へ移動
+ワークスペースにフォルダを追加
+ワークスペースから外す
 ファイルを準備しています…
 停止
 再試行
@@ -18819,6 +18843,8 @@ Kaji 没有麦克风或语音识别的权限。
 已复制诊断报告到剪贴板
 附加到对话
 复制相对路径
+复制绝对路径
+折叠所有文件夹
 重命名…
 在访达 / 文件管理器中显示
 存到这台电脑…
@@ -19237,6 +19263,8 @@ GitHub 项目
 按标题筛选
 管理标签…
 嵌套子工作区
+折叠所有项目
+展开所有项目
 按项目分组？
 待批准
 有提问
@@ -22155,6 +22183,8 @@ CPU 上限
 复制为引用
 添加文件…
 移到最上层
+将文件夹加入工作区
+从工作区移除
 正在准备文件…
 停止
 重试
@@ -38790,6 +38820,20 @@ func ExplorerCopyPath(cx *core.Scope) string { return textFor(cx, textExplorerCo
 // ExplorerCopyPath is the package's ExplorerCopyPath in the language of msgs.
 func (msgs Messages) ExplorerCopyPath() string { return msgs.text(textExplorerCopyPath) }
 
+// ExplorerCopyFullPath says "Copy absolute path"
+// in the language the app shows under cx.
+func ExplorerCopyFullPath(cx *core.Scope) string { return textFor(cx, textExplorerCopyFullPath) }
+
+// ExplorerCopyFullPath is the package's ExplorerCopyFullPath in the language of msgs.
+func (msgs Messages) ExplorerCopyFullPath() string { return msgs.text(textExplorerCopyFullPath) }
+
+// ExplorerCollapseFolders says "Collapse all folders"
+// in the language the app shows under cx.
+func ExplorerCollapseFolders(cx *core.Scope) string { return textFor(cx, textExplorerCollapseFolders) }
+
+// ExplorerCollapseFolders is the package's ExplorerCollapseFolders in the language of msgs.
+func (msgs Messages) ExplorerCollapseFolders() string { return msgs.text(textExplorerCollapseFolders) }
+
 // ExplorerRename says "Rename…"
 // in the language the app shows under cx.
 func ExplorerRename(cx *core.Scope) string { return textFor(cx, textExplorerRename) }
@@ -43377,6 +43421,20 @@ func SidebarNested(cx *core.Scope) string { return textFor(cx, textSidebarNested
 
 // SidebarNested is the package's SidebarNested in the language of msgs.
 func (msgs Messages) SidebarNested() string { return msgs.text(textSidebarNested) }
+
+// SidebarCollapseProjects says "Collapse all projects"
+// in the language the app shows under cx.
+func SidebarCollapseProjects(cx *core.Scope) string { return textFor(cx, textSidebarCollapseProjects) }
+
+// SidebarCollapseProjects is the package's SidebarCollapseProjects in the language of msgs.
+func (msgs Messages) SidebarCollapseProjects() string { return msgs.text(textSidebarCollapseProjects) }
+
+// SidebarExpandProjects says "Expand all projects"
+// in the language the app shows under cx.
+func SidebarExpandProjects(cx *core.Scope) string { return textFor(cx, textSidebarExpandProjects) }
+
+// SidebarExpandProjects is the package's SidebarExpandProjects in the language of msgs.
+func (msgs Messages) SidebarExpandProjects() string { return msgs.text(textSidebarExpandProjects) }
 
 // SidebarProjectHint says "Group by project?"
 // in the language the app shows under cx.
@@ -90079,6 +90137,20 @@ func ExplorerMoveToTop(cx *core.Scope) string { return textFor(cx, textExplorerM
 
 // ExplorerMoveToTop is the package's ExplorerMoveToTop in the language of msgs.
 func (msgs Messages) ExplorerMoveToTop() string { return msgs.text(textExplorerMoveToTop) }
+
+// ExplorerAddFolder says "Add folder to workspace"
+// in the language the app shows under cx.
+func ExplorerAddFolder(cx *core.Scope) string { return textFor(cx, textExplorerAddFolder) }
+
+// ExplorerAddFolder is the package's ExplorerAddFolder in the language of msgs.
+func (msgs Messages) ExplorerAddFolder() string { return msgs.text(textExplorerAddFolder) }
+
+// ExplorerRemoveFolder says "Remove from workspace"
+// in the language the app shows under cx.
+func ExplorerRemoveFolder(cx *core.Scope) string { return textFor(cx, textExplorerRemoveFolder) }
+
+// ExplorerRemoveFolder is the package's ExplorerRemoveFolder in the language of msgs.
+func (msgs Messages) ExplorerRemoveFolder() string { return msgs.text(textExplorerRemoveFolder) }
 
 // ExplorerAddPreparing says "Getting the files ready…"
 // in the language the app shows under cx.

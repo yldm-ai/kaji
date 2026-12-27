@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
-
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -15,7 +14,7 @@ func TestRepositoryPaneAvailability(t *testing.T) {
 	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
 	s := &AppState{
 		Scope:               cx,
-		CompactLayout:       core.NewSignal(cx, false),
+		SinglePane:          core.NewSignal(cx, false),
 		SelectedWorkspaceID: core.NewSignal(cx, "ws"),
 		ActivePane:          core.NewSignal(cx, PaneChat),
 		SplitPane:           core.NewSignal(cx, PaneKind("")),
@@ -42,7 +41,7 @@ func TestRepositoryPaneAvailability(t *testing.T) {
 			s.ServerInfo.Set(info)
 		},
 		"a plain folder":   func() { s.CheckoutStatus.Set(&protocol.CheckoutStatus{}) },
-		"a compact window": func() { s.CompactLayout.Set(true) },
+		"a compact window": func() { s.SinglePane.Set(true) },
 		"no workspace":     func() { s.SelectedWorkspaceID.Set("") },
 	} {
 		change()
@@ -51,7 +50,7 @@ func TestRepositoryPaneAvailability(t *testing.T) {
 		}
 		s.ServerInfo.Set(full)
 		s.CheckoutStatus.Set(&protocol.CheckoutStatus{IsGitRepo: true})
-		s.CompactLayout.Set(false)
+		s.SinglePane.Set(false)
 		s.SelectedWorkspaceID.Set("ws")
 	}
 }

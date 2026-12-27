@@ -1884,6 +1884,10 @@ explorerAttachChat:
   message: Attach to chat
 explorerCopyPath:
   message: Copy relative path
+explorerCopyFullPath:
+  message: Copy absolute path
+explorerCollapseFolders:
+  message: Collapse all folders
 explorerRename:
   message: Rename…
 explorerRevealFinder:
@@ -2793,6 +2797,10 @@ sidebarManageLabels:
   message: "Manage labels…"
 sidebarNested:
   message: "Nest child workspaces"
+sidebarCollapseProjects:
+  message: "Collapse all projects"
+sidebarExpandProjects:
+  message: "Expand all projects"
 sidebarProjectHint:
   message: "Group by project?"
 sidebarStatusApproval:
@@ -9725,6 +9733,10 @@ explorerMoveTo:
   message: "Move to {folder}"
 explorerMoveToTop:
   message: "Move to top level"
+explorerAddFolder:
+  message: "Add folder to workspace"
+explorerRemoveFolder:
+  message: "Remove from workspace"
 explorerAddPreparing:
   message: "Getting the files ready…"
 explorerAddProgress:

@@ -54,8 +54,8 @@ func TestSwarmWorkersGetWorktreeAndPointer(t *testing.T) {
 	defer cancel()
 	f := newMoveFixture(t, ctx, true)
 	gate := make(chan struct{})
-	f.src.providers.Register(holder{gate: gate})
-	f.dst.providers.Register(holder{gate: gate})
+	f.src.providers().Register(holder{gate: gate})
+	f.dst.providers().Register(holder{gate: gate})
 	liftLoadCap(t, f.src)
 	gitT(t, f.srcRepo, "push", "--quiet", "origin", "feature/retry-invoices")
 	lead, err := f.srcCli.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: f.session.WorkspaceID, Cwd: f.srcRepo, Config: protocol.SessionConfig{Provider: "committer", Mode: "full-access", Title: "Lead"}})
@@ -129,7 +129,7 @@ func TestPaintersGetWorktrees(t *testing.T) {
 	liftLoadCap(t, d)
 	gate := make(chan struct{})
 	close(gate)
-	d.providers.Register(holder{gate: gate})
+	d.providers().Register(holder{gate: gate})
 	cl := dialTestClient(t, ctx, client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
 	for _, commits := range []bool{true, false} {
 		name := map[bool]string{true: "full", false: "empty"}[commits]

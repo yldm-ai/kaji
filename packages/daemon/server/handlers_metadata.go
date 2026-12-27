@@ -25,7 +25,7 @@ func (d *Daemon) metadataService() *metadata.Service {
 	d.metadataSvcOnce.Do(func() {
 		d.metadataSvc = metadata.NewService(
 			d.git,
-			func() metadata.ProviderSource { return d.providers },
+			func() metadata.ProviderSource { return d.providers() },
 			func() protocol.MetadataGenerationConfig { return d.cfgMgr.Config().MetadataGeneration },
 		)
 	})
