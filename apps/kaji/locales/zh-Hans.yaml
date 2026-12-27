@@ -1085,7 +1085,7 @@ confirmDeleteTitle:
 confirmDeleteDesc:
   message: 此操作无法撤销。
 welcomeTitle:
-  message: 欢迎使用 Kaji
+  message: "欢迎使用 {name}"
 welcomeSubtitle:
   message: 统一原生界面，驾驭 Claude Code、Codex、OpenCode、Cursor、Kimi、Pi 及 ACP 编程智能体。
 welcomeGetStarted:

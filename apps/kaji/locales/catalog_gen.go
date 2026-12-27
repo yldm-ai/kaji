@@ -287,6 +287,7 @@ var Parameters = map[string][]string{
 	"SettingsProviderCustomInvalid":     {"error_"},
 	"SettingsProviderPathSaved":         {"name"},
 	"PairDeviceHost":                    {"host"},
+	"WelcomeTitle":                      {"name"},
 	"FolderRepositories":                {"count"},
 	"FolderRepositoryChanged":           {"count"},
 	"FolderRepositoryAhead":             {"count"},
@@ -1025,6 +1026,7 @@ type Translation struct {
 	SettingsProviderCustomInvalid     func(error_ string) string
 	SettingsProviderPathSaved         func(name string) string
 	PairDeviceHost                    func(host string) string
+	WelcomeTitle                      func(name string) string
 	FolderRepositories                func(count int) string
 	FolderRepositoryChanged           func(count int) string
 	FolderRepositoryAhead             func(count int) string
@@ -2080,7 +2082,6 @@ const (
 	textPairDeviceLinkCopied
 	textConfirmDeleteTitle
 	textConfirmDeleteDesc
-	textWelcomeTitle
 	textWelcomeSubtitle
 	textWelcomeGetStarted
 	textWelcomeStartDemo
@@ -6348,7 +6349,6 @@ var keyOfText = [numTexts]string{
 	"pairDeviceLinkCopied",
 	"confirmDeleteTitle",
 	"confirmDeleteDesc",
-	"welcomeTitle",
 	"welcomeSubtitle",
 	"welcomeGetStarted",
 	"welcomeStartDemo",
@@ -10614,7 +10614,6 @@ Waiting for the daemon's pairing offer…
 Pairing link copied
 Delete item?
 This action cannot be undone.
-Welcome to Kaji
 One native workspace for Claude Code, Codex, OpenCode, Cursor, Kimi, Pi, and ACP coding agents.
 Open a project
 Try interactive demo workspace
@@ -14880,7 +14879,6 @@ QR コードをスキャン
 ペアリングリンクをコピーしました
 削除しますか？
 この操作は取り消せません。
-Kaji へようこそ
 Claude Code、Codex、OpenCode、Cursor、Kimi、Pi、ACP エージェントをひとつのネイティブ環境で。
 プロジェクトを開く
 インタラクティブデモを試す
@@ -19146,7 +19144,6 @@ Tailscale 未连接
 已复制配对链接
 确认删除？
 此操作无法撤销。
-欢迎使用 Kaji
 统一原生界面，驾驭 Claude Code、Codex、OpenCode、Cursor、Kimi、Pi 及 ACP 编程智能体。
 打开项目
 体验交互式演示工作区
@@ -23165,6 +23162,7 @@ func init() {
 		i18n.MessageSpec{Key: "settingsProviderCustomInvalid", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsProviderPathSaved", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pairDeviceHost", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "welcomeTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "folderRepositories", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "folderRepositoryChanged", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "folderRepositoryAhead", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -24153,6 +24151,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PairDeviceHost != nil {
 		s.PairDeviceHost = t.PairDeviceHost
+	}
+	if t.WelcomeTitle != nil {
+		s.WelcomeTitle = t.WelcomeTitle
 	}
 	if t.FolderRepositories != nil {
 		s.FolderRepositories = t.FolderRepositories
@@ -34956,12 +34957,50 @@ func ConfirmDeleteDesc(cx *core.Scope) string { return textFor(cx, textConfirmDe
 // ConfirmDeleteDesc is the package's ConfirmDeleteDesc in the language of msgs.
 func (msgs Messages) ConfirmDeleteDesc() string { return msgs.text(textConfirmDeleteDesc) }
 
-// WelcomeTitle says "Welcome to Kaji"
+// WelcomeTitle says "Welcome to {name}"
 // in the language the app shows under cx.
-func WelcomeTitle(cx *core.Scope) string { return textFor(cx, textWelcomeTitle) }
+func WelcomeTitle(cx *core.Scope, name string) string { return For(cx).WelcomeTitle(name) }
 
 // WelcomeTitle is the package's WelcomeTitle in the language of msgs.
-func (msgs Messages) WelcomeTitle() string { return msgs.text(textWelcomeTitle) }
+func (msgs Messages) WelcomeTitle(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WelcomeTitle(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "welcomeTitle", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].WelcomeTitle; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "welcomeTitle", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].WelcomeTitle; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Welcome to " + msgs.arg(name)
+		case "ja":
+			return name + " へようこそ"
+		case "zh-Hans":
+			return "欢迎使用 " + name
+		}
+	}
+}
 
 // WelcomeSubtitle says "One native workspace for Claude Code, Codex, OpenCode, Cursor, Kimi, Pi, and ACP coding agents."
 // in the language the app shows under cx.

@@ -1085,7 +1085,7 @@ confirmDeleteTitle:
 confirmDeleteDesc:
   message: この操作は取り消せません。
 welcomeTitle:
-  message: Kaji へようこそ
+  message: "{name} へようこそ"
 welcomeSubtitle:
   message: Claude Code、Codex、OpenCode、Cursor、Kimi、Pi、ACP エージェントをひとつのネイティブ環境で。
 welcomeGetStarted:
