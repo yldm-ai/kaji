@@ -19,7 +19,7 @@ import (
 // ReviewCommentColumn covers the Review pane's comment column and keys: the pane opens on the branch against its base, j and k step through the files, c and mod+enter write a note there, mod+enter sends the comments to the session on screen, the pull request's threads show beside the notes with their own mark and leave under the Local filter, and → composer quotes a comment into the session's draft.
 func ReviewCommentColumn(t *testing.T) {
 	fakePRLoopGitHubCLI(t, t.TempDir())
-	app, d := fixture.StartTestApp(t, 1440, 900, nsgotest.Environment(core.Environment{HardwareKeyboard: true}))
+	app, d := fixture.StartTestApp(t, 1840, 900, nsgotest.Environment(core.Environment{HardwareKeyboard: true}))
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
@@ -172,7 +172,7 @@ func ReviewCommentColumn(t *testing.T) {
 // ReviewThreadsMovedToReview covers the PR pane's thread line: the card counts the open review threads and opens the Review pane's comment column on them.
 func ReviewThreadsMovedToReview(t *testing.T) {
 	fakePRLoopGitHubCLI(t, t.TempDir())
-	app, d := fixture.StartTestApp(t, 1440, 900)
+	app, d := fixture.StartTestApp(t, 1840, 900)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)

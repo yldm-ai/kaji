@@ -78,7 +78,13 @@ func MobileSessions(t *testing.T) {
 		t.Fatalf("All is labelled %q", label)
 	}
 	for id, want := range map[string]string{put: "Archived", there: "Studio", beyond: "Build Server"} {
-		if label := app.Find("id:sessions-row-" + id).Props.Label; !strings.Contains(label, want) {
+		// A computer's session can be listed a moment before the name that this phone's computer gives it.
+		var label string
+		app.WaitUntil(5*time.Second, func() bool {
+			label = app.Find("id:sessions-row-" + id).Props.Label
+			return strings.Contains(label, want)
+		})
+		if !strings.Contains(label, want) {
 			t.Fatalf("the row of %s says %q, want %s", id, label, want)
 		}
 	}
@@ -90,20 +96,20 @@ func MobileSessions(t *testing.T) {
 	// The phone has no way of its own to the far computer: its own computer passes on to the center, which reaches it.
 	fixture.ExpireToasts(app)
 	app.Press("id:sessions-row-" + beyond)
-	app.WaitUntil(20*time.Second, func() bool { return st.SelectedSessionID.GetUntracked() == beyond })
+	fixture.WaitState(t, app, 20*time.Second, func() bool { return st.SelectedSessionID.GetUntracked() == beyond })
 	app.WaitFor("id:mobile-workspace-header", 10*time.Second)
 	fixture.ExpireToasts(app)
 	app.Back()
 	app.WaitFor("id:sessions-page", 5*time.Second)
 
 	app.Press("id:sessions-row-" + own)
-	app.WaitUntil(20*time.Second, func() bool { return st.SelectedSessionID.GetUntracked() == own })
+	fixture.WaitState(t, app, 20*time.Second, func() bool { return st.SelectedSessionID.GetUntracked() == own })
 	app.WaitFor("id:mobile-workspace-header", 10*time.Second)
 	fixture.ExpireToasts(app)
 	app.Back()
 	app.WaitFor("id:sessions-page", 5*time.Second)
 	app.WaitUntil(20*time.Second, func() bool { return app.Exists("id:sessions-row-" + there) })
 	app.Press("id:sessions-row-" + there)
-	app.WaitUntil(20*time.Second, func() bool { return st.SelectedSessionID.GetUntracked() == there })
+	fixture.WaitState(t, app, 20*time.Second, func() bool { return st.SelectedSessionID.GetUntracked() == there })
 	app.WaitFor("id:mobile-workspace-header", 10*time.Second)
 }
