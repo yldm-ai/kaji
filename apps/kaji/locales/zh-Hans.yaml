@@ -2873,6 +2873,8 @@ mcpName:
   message: "名称"
 mcpTarget:
   message: "命令或 URL"
+mcpTargetOrJSON:
+  message: "命令、URL 或 mcpServers JSON"
 mcpVariables:
   message: "环境变量，每行一个"
 mcpHeaders:
@@ -2891,6 +2893,8 @@ mcpSignOut:
   message: "退出登录"
 mcpNeedsSignIn:
   message: "需要登录"
+mcpSignInOver:
+  message: "登录已失效"
 mcpSigningIn:
   message: "请在浏览器打开的页面上登录"
 mcpTesting:

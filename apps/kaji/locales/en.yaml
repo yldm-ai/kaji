@@ -2929,6 +2929,8 @@ mcpName:
   message: "Name"
 mcpTarget:
   message: "Command or URL"
+mcpTargetOrJSON:
+  message: "Command, URL or mcpServers JSON"
 mcpVariables:
   message: "Environment variables, one per line"
 mcpHeaders:
@@ -2947,6 +2949,8 @@ mcpSignOut:
   message: "Sign out"
 mcpNeedsSignIn:
   message: "Asks for a sign-in"
+mcpSignInOver:
+  message: "The sign-in has ended"
 mcpSigningIn:
   message: "Sign in on the page that opened in your browser"
 mcpTesting:
