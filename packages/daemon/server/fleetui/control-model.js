@@ -137,6 +137,9 @@ export function controlModel(data, t, language) {
   const online = info.filter(h => h.online);
   return {
     hosts: info, sessions, tasks: registered, ledger,
+    // The reasons of each item by the ID that inbox.js gives its rows.
+    inbox: new Map((data.inbox?.items || []).map(i => [
+      i.sessionId ? sessionKey(i, i.sessionId) : i.taskKey ? "tasks:" + sessionKey(i, i.taskKey) : "ledger:" + sessionKey(i, i.recordId), i.reasons])),
     readings: new Map(hosts.map(h => [hostKey(h), hostReadings(currentLoad(h), t)])),
     summary: {
       hosts: hosts.length, online: online.length,

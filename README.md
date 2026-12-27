@@ -484,6 +484,8 @@ A manager agent can run everything from these events and never has to ask at an 
 kaji-cli control digest --json    # sessions, tasks, hosts, pull requests and the rollout in one answer
 ```
 
+`needsInput` lists the sessions that wait for an answer, also those of an offline host with their last known state. `inbox` is what the inbox of the control page counts and is usually more: `total` has the failures, failed checks, overdue and nearly due tasks and sessions that go on only when someone says so too, and leaves out offline hosts. Its `needsInput` says how many of them are in the first list, `reasons` counts them by reason, and `items` names each. What a browser has snoozed is missing only from the count in that browser.
+
 `hosts[].details` has the state behind the events above, read from each host at that moment: the `providers` and whether they are ready, `cloudNodes` and `cloudBudgets`, the `queue` of work without a host, the `swarms` with what they have used, the `update`, the `configError`, and the sign-ins in `auth` that end. For a host that is away it is the last known state. `kaji-cli control status` shows the same as text.
 
 #### Progress of sessions

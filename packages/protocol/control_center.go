@@ -377,6 +377,8 @@ type ControlStatus struct {
 	TaskLedger *ControlLedger `json:"taskLedger,omitempty"`
 	// NeedsInput lists the sessions that wait for an answer, registered as a task or not, the longest wait first.
 	NeedsInput []ControlNeedsInput `json:"needsInput"`
+	// Inbox is what the control page counts as its inbox; nil from an older version, and when the task ledger could not be read.
+	Inbox *ControlInbox `json:"inbox,omitempty"`
 	// Repositories are the GitHub repositories whose pull requests are watched.
 	Repositories []WatchedRepository `json:"repositories,omitempty"`
 	// Rollout is the newest version on its way to the hosts, and where it is live by now.
@@ -394,6 +396,8 @@ type ControlDigest struct {
 	Hosts      []ControlDigestHost `json:"hosts"`
 	// NeedsInput lists the sessions that wait for an answer, registered as a task or not, the longest wait first.
 	NeedsInput []ControlNeedsInput `json:"needsInput"`
+	// Inbox is what the control page counts as its inbox; nil from an older version, and when the task ledger could not be read.
+	Inbox *ControlInbox `json:"inbox,omitempty"`
 	// Sessions has the sessions in the same shape as control.sessions.response, apart from those that finished more than a day ago, which FinishedEarlier counts.
 	Sessions        []ControlSessionReport `json:"sessions"`
 	FinishedEarlier int                    `json:"finishedEarlier,omitempty"`
