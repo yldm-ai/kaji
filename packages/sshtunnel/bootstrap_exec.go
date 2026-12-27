@@ -3,6 +3,7 @@
 package sshtunnel
 
 import (
+	"bytes"
 	"bufio"
 	"context"
 	"crypto/sha256"
@@ -138,6 +139,35 @@ func Run(ctx context.Context, t Target, script string) (output string, err error
 		return output, &ScriptError{ExitCode: exit.ExitCode(), Output: output}
 	}
 	return output, sshError(stderr, err)
+}
+
+// RunKaji runs the kaji whose daemon runs on a host, in the home of that daemon, and returns what it printed.
+func RunKaji(ctx context.Context, t Target, args ...string) ([]byte, error) {
+	probe, err := ProbeDaemon(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	if !probe.Installed || !probe.DaemonRunning {
+		return nil, errors.New("no daemon is running")
+	}
+	command, err := installCommand(append([]string{probe.Home, probe.Command}, args...))
+	if err != nil {
+		return nil, err
+	}
+	sshArgs, err := t.sshArgs(command)
+	if err != nil {
+		return nil, err
+	}
+	const script = `unset KAJI_HOST; export KAJI_HOME="$1"; kaji=$2; shift 2; exec "$kaji" "$@" </dev/null`
+	var out bytes.Buffer
+	stderr, err := runSSH(ctx, sshArgs, strings.NewReader(script+"\n"), &out)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		return nil, sshError(stderr, err)
+	}
+	return out.Bytes(), nil
 }
 
 // LocalCLI describes the kaji binary at path for streaming to hosts of this machine's platform.
