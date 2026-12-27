@@ -6,12 +6,14 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localbuild"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
@@ -283,6 +285,16 @@ func bundledSiblingCLI() string {
 			exe = resolved
 		}
 		dir := filepath.Dir(exe)
+		if inAppImage(dir) {
+			root, err := commandsRoot()
+			if err == nil {
+				dir, err = keepCommands(root, dir, core.App().Version)
+			}
+			if err != nil {
+				slog.Error("could not keep the commands of the AppImage", "error", err)
+				return
+			}
+		}
 		candidates := []string{filepath.Join(dir, "kaji-cli"), filepath.Join(dir, "kaji-cli.exe")}
 		if matches, _ := filepath.Glob(filepath.Join(dir, "*.kaji-cli")); len(matches) > 0 {
 			candidates = append(matches, candidates...)

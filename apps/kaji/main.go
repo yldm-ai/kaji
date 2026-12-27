@@ -58,7 +58,7 @@ func main() {
 		fmt.Printf("%s %d", developmentRevision, protocol.ProtocolVersion)
 		return
 	}
-	if localbuild.Forward() {
+	if runCommand(os.Args[1:]) || localbuild.Forward() {
 		return
 	}
 	nsgo.Run(appMain(Root), nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.WindowTitleBar(core.TitleBarHidden, 0), nsgo.WindowConstraints(ade.WindowLimits), nsgo.LaunchFiles(launchProjectPaths))
