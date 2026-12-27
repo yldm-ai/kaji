@@ -223,7 +223,9 @@ func TestReadOnlyPrincipalNamesOnlyReadableDirectories(t *testing.T) {
 func TestPrincipalSessionModeCeilingCoversWaitingWork(t *testing.T) {
 	srv, am, _ := newTestServer(t, protocol.DaemonConfig{})
 	dir := t.TempDir()
-	cs := connectPrincipal(t, srv, presetPrincipal(t, protocol.MCPClientSupervised))
+	client := presetPrincipal(t, protocol.MCPClientSupervised)
+	client.Permissions = append(slices.Clone(client.Permissions), protocol.PermAutomationManage)
+	cs := connectPrincipal(t, srv, client)
 	for _, tc := range []struct {
 		mode    string
 		refused bool
