@@ -288,7 +288,6 @@
 
 ### Connected computers
 
-- An app opened from the Finder, the Dock or a menu connects to a Kaji daemon that already runs at once, instead of first waiting for your shell to start.
 - After one `kaji host credentials enable`, every computer that joins gets an EveryAPI token with a limit and deploy keys for its repositories by itself, and loses them when you remove it; `kaji host credentials` lists who has what.
 - Phones, browsers and other computers connect to Kaji over the network once they are paired or with its password, so pair a device again if it is refused; `kaji host add` now takes the sign-in from a pairing link.
 - The desktop app, Kaji Studio included, shows the daemon that runs on the computer by itself, so sessions and swarms started from the terminal or another computer appear in it at once; Settings > Daemon turns an app with a Kaji home of its own back to that.
@@ -397,6 +396,7 @@
 
 ### Settings and speed
 
+- An app opened from the Finder, the Dock or a menu connects to a Kaji daemon that already runs at once, instead of first waiting for your shell to start.
 - What's new begins with a few highlights and folds everything else under headings with their number of entries.
 - The 3D campus and office need far less memory: the pictures on the figures and the furniture are as large as the camera can show, not larger.
 - The desktop web app can open the plaza without running out of memory during startup.
