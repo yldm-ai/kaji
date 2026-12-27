@@ -1,0 +1,31 @@
+# Agent Note: The web app comes beside the command
+
+Status: implemented
+
+## Problem
+
+The daemon can serve the app to a browser, but only the Docker image has the web build in its binary. The released `kaji` answered `--web-ui` with "this kaji binary has no web UI", so a server without a second computer could not be used with the app. `serve_web_ui` in `config.yaml` was on by default and did nothing.
+
+## Decision
+
+- The web app is a file of its own in a release, `kaji-web.yaml` names it, signed with the key of the updates. `backendrelease.Web` checks the list and `packages/daemon/webapp` fetches the archive, keeps it in `web-app` below the Kaji home and serves it.
+- `web_ui.enabled` turns it on, off by default. `kaji daemon web-ui on|off` sets it and says what came of it, and it applies while the daemon runs. `--web-ui` does the same for one start. A web build given with `--web-ui-dir` or built in goes first.
+- Nothing changes about the address or who may connect: the files are served where the daemon already listens, under its host name and origin rules, and the connection behind them signs in as before.
+- The app ID in the signed list ends with the protocol version the app speaks. The daemon takes an app whose version lies between its own oldest and newest.
+- When the daemon's release has none that fits, `kaji daemon web-ui`, `kaji daemon status` and the page at the daemon's address say so. An app that was fetched before and still fits is served on. The daemon looks again after a minute, and then less and less often up to once an hour.
+
+## Alternatives considered
+
+- **Build the web app into every released command (`-tags webui`)**: the four commands of a release are 141 to 159 MB each and go to every computer at each automatic release, whether it serves the app or not. Each of these releases would have to build the app for the browser, which needs the desktop app's private modules that the release service does without.
+- **Take the app from the newest release instead of the daemon's own**: then the same daemon could get another app from one day to the next. The own release never changes, so one look is enough once it is there.
+- **Use `serve_web_ui`**: it is on in the config of everybody, so the app would be served everywhere at once.
+
+## Consequences
+
+- The app can be older than the daemon, as the desktop app can. The protocol versions say whether they understand each other.
+- NSGo's signed lists file everything under a desktop system. The archive is the same for each, and the daemon asks for the one of `linux_x64`.
+- A daemon on a computer without access to GitHub cannot fetch it. `--web-ui-dir` serves a folder copied there.
+
+## Verification
+
+`packages/daemon/webapp`: fetched once, replaced by the next, kept when the next release has none or one that does not fit, tried again after an error, nothing written outside its folder. `TestSignedWebApp` signs with the release command and refuses another signer, a changed list and another protocol. `TestWebAppIsOffUntilAsked` turns it on in a running daemon.
