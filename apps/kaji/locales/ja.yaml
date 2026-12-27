@@ -1948,6 +1948,8 @@ explorerCopyPath:
   message: 相対パスをコピー
 explorerCopyFullPath:
   message: 絶対パスをコピー
+explorerExpandFolders:
+  message: フォルダを 1 階層開く
 explorerCollapseFolders:
   message: すべてのフォルダを折りたたむ
 explorerRename:

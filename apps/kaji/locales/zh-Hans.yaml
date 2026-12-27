@@ -1948,6 +1948,8 @@ explorerCopyPath:
   message: 复制相对路径
 explorerCopyFullPath:
   message: 复制绝对路径
+explorerExpandFolders:
+  message: 再展开一层文件夹
 explorerCollapseFolders:
   message: 折叠所有文件夹
 explorerRename:

@@ -710,6 +710,24 @@ func TestCLIFailedTurnsExitWithAnError(t *testing.T) {
 	f.failsWith(&res, "turn failed", "wait", id)
 	f.failsWith(&res, "turn failed", "session", "side-chat", id, "usage limit")
 
+	// Several at once: the answers come in the order given, each session once, and one that failed fails the command.
+	other := f.run("--cwd", dir, "gamma")
+	f.ok(nil, "send", other, "--no-wait", "delta")
+	var all []sessioncmd.WaitResult
+	f.failsWith(&all, "1 of 2 sessions did not end with an answer", "wait", id, other, id)
+	if len(all) != 2 || all[0].SessionID != id || all[0].Status != "error" || all[1].SessionID != other || all[1].Status != "done" || !strings.Contains(all[1].Message, "delta") {
+		t.Fatalf("wait for two sessions = %+v", all)
+	}
+	f.ok(nil, "send", other, "--no-wait", "please hang forever")
+	f.fails("is running", "archive", id, other)
+	if f.session(id).Archived {
+		t.Fatal("a session was archived although another one named with it was running")
+	}
+	f.ok(nil, "archive", "--force", id, other)
+	if !f.session(id).Archived || !f.session(other).Archived {
+		t.Fatal("not both sessions are archived")
+	}
+
 	id = f.run("--cwd", dir, "beta")
 	f.ok(nil, "send", id, "--no-wait", "please hang forever")
 	f.failsWith(&res, "did not finish within", "wait", id, "--timeout", "1s")

@@ -1993,6 +1993,8 @@ explorerCopyPath:
   message: Copy relative path
 explorerCopyFullPath:
   message: Copy absolute path
+explorerExpandFolders:
+  message: Expand folders by one level
 explorerCollapseFolders:
   message: Collapse all folders
 explorerRename:

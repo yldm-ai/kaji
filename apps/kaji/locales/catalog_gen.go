@@ -2481,6 +2481,7 @@ const (
 	textExplorerAttachChat
 	textExplorerCopyPath
 	textExplorerCopyFullPath
+	textExplorerExpandFolders
 	textExplorerCollapseFolders
 	textExplorerRename
 	textExplorerRevealFinder
@@ -6775,6 +6776,7 @@ var keyOfText = [numTexts]string{
 	"explorerAttachChat",
 	"explorerCopyPath",
 	"explorerCopyFullPath",
+	"explorerExpandFolders",
 	"explorerCollapseFolders",
 	"explorerRename",
 	"explorerRevealFinder",
@@ -11067,6 +11069,7 @@ Diagnostics report copied to clipboard
 Attach to chat
 Copy relative path
 Copy absolute path
+Expand folders by one level
 Collapse all folders
 Rename…
 Reveal in file manager
@@ -15359,6 +15362,7 @@ HTML をコピー
 チャットに添付
 相対パスをコピー
 絶対パスをコピー
+フォルダを 1 階層開く
 すべてのフォルダを折りたたむ
 名前を変更…
 ファイルマネージャーで表示
@@ -19651,6 +19655,7 @@ Kaji 没有麦克风或语音识别的权限。
 附加到对话
 复制相对路径
 复制绝对路径
+再展开一层文件夹
 折叠所有文件夹
 重命名…
 在访达 / 文件管理器中显示
@@ -40889,6 +40894,13 @@ func ExplorerCopyFullPath(cx *core.Scope) string { return textFor(cx, textExplor
 
 // ExplorerCopyFullPath is the package's ExplorerCopyFullPath in the language of msgs.
 func (msgs Messages) ExplorerCopyFullPath() string { return msgs.text(textExplorerCopyFullPath) }
+
+// ExplorerExpandFolders says "Expand folders by one level"
+// in the language the app shows under cx.
+func ExplorerExpandFolders(cx *core.Scope) string { return textFor(cx, textExplorerExpandFolders) }
+
+// ExplorerExpandFolders is the package's ExplorerExpandFolders in the language of msgs.
+func (msgs Messages) ExplorerExpandFolders() string { return msgs.text(textExplorerExpandFolders) }
 
 // ExplorerCollapseFolders says "Collapse all folders"
 // in the language the app shows under cx.
