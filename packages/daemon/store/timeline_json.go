@@ -23,7 +23,7 @@ var timelineItemCodecFast = reflect.TypeOf(protocol.TimelineItem{}).NumField() =
 	reflect.TypeOf(protocol.TurnRetry{}).NumField() == 4 &&
 	reflect.TypeOf(protocol.ModelHandover{}).NumField() == 3 &&
 	reflect.TypeOf(protocol.TurnDiffStat{}).NumField() == 4 &&
-	reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6
+	reflect.TypeOf(protocol.SessionUsage{}).NumField() == 7
 
 // appendJSONFloat64 formats f matching Go's encoding/json floatEncoder rules.
 func appendJSONFloat64(dst []byte, f float64) ([]byte, bool) {

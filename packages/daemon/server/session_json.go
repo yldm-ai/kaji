@@ -248,9 +248,9 @@ var (
 		reflect.TypeOf(protocol.TurnRetry{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.ModelHandover{}).NumField() == 3 &&
 		reflect.TypeOf(protocol.TurnDiffStat{}).NumField() == 4 &&
-		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6
+		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 7
 	timelineRowFastEncode     = reflect.TypeOf(protocol.TimelineRow{}).NumField() == 6
-	streamEventFastEncode     = reflect.TypeOf(protocol.SessionStreamEvent{}).NumField() == 12 && reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6
+	streamEventFastEncode     = reflect.TypeOf(protocol.SessionStreamEvent{}).NumField() == 12 && reflect.TypeOf(protocol.SessionUsage{}).NumField() == 7
 	fetchTimelineFastEncode   = reflect.TypeOf(protocol.FetchTimelineResponse{}).NumField() == 14
 	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 61 &&
 		reflect.TypeOf(protocol.SessionFinish{}).NumField() == 3 &&
@@ -259,11 +259,11 @@ var (
 		reflect.TypeOf(protocol.SessionNeed{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionTestResults{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.SessionTodoProgress{}).NumField() == 4 &&
-		reflect.TypeOf(protocol.SessionLimits{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.SessionLimits{}).NumField() == 7 &&
 		reflect.TypeOf(protocol.ChildBudget{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.TurnLimit{}).NumField() == 7 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
-		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 7 &&
 		reflect.TypeOf(protocol.SessionWaitingOn{}).NumField() == 3 &&
 		reflect.TypeOf(protocol.SessionRecap{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.RuleProposal{}).NumField() == 4 &&

@@ -244,11 +244,11 @@ var (
 		reflect.TypeOf(protocol.SessionNeed{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionTestResults{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.SessionTodoProgress{}).NumField() == 4 &&
-		reflect.TypeOf(protocol.SessionLimits{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.SessionLimits{}).NumField() == 7 &&
 		reflect.TypeOf(protocol.ChildBudget{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.TurnLimit{}).NumField() == 7 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
-		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 7 &&
 		reflect.TypeOf(protocol.SessionWaitingOn{}).NumField() == 3 &&
 		reflect.TypeOf(protocol.SessionRecap{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.RuleProposal{}).NumField() == 4 &&
