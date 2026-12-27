@@ -72,14 +72,15 @@ func TestKajiDiscardLegacyZoomedBounds(t *testing.T) {
 	}
 }
 
+// Without a choice of its own, a computer starts in the language of the system.
 func TestKajiDefaultLanguage(t *testing.T) {
 	app, _ := fixture.StartTestApp(t, 1280, 820,
-		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}),
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "ja"}),
 		nsgotest.Storage(map[string]string{"kaji.campus.startInTools": `{"version":0,"value":true}`}))
 	app.WaitFor("id:home-surface", 5*time.Second)
 	app.Settle()
 	app.Screenshot("window/default-language")
-	app.WaitFor("id:campus-ribbon >> text:/星门广场/", 3*time.Second)
+	app.WaitFor("id:campus-ribbon >> text:/星の広場/", 3*time.Second)
 }
 
 func TestKajiSavedLanguage(t *testing.T) {
