@@ -133,8 +133,6 @@ func pictureSession(t *testing.T, address, model string) (dir string, try func(a
 	}
 }
 
-func resultText(res *sdkmcp.CallToolResult) string { return res.Content[0].(*sdkmcp.TextContent).Text }
-
 func TestMakePictureWritesTheFileAndShowsIt(t *testing.T) {
 	made := testPicture(t, "png", 1536, 512)
 	service, asked := pictureServer(t, sendPicture(made))
