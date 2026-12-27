@@ -68,6 +68,8 @@ type Service struct {
 
 	// foundPRs is the pull request each checkout's branch had when the forge last answered, as a foundPR by cwd.
 	foundPRs sync.Map
+	// noGitHubPR caches (commonDir, ghPath, config stat) entries where gh already reported no GitHub remote.
+	noGitHubPR sync.Map
 	// unmerged is the last count unmergedCommits made for each checkout, as an unmergedCount by cwd.
 	unmerged sync.Map
 
@@ -221,11 +223,108 @@ func (s *Service) DirInRepo(ctx context.Context, cwd string) string {
 
 // RemoteURL returns the origin remote URL if configured.
 func (s *Service) RemoteURL(ctx context.Context, cwd string) string {
+	if layout, ok := s.repoLayout(ctx, cwd); ok {
+		if origin, hasAny, direct := readGitConfigRemotes(layout.configPath); direct {
+			if !hasAny {
+				return ""
+			}
+			if origin != "" {
+				// Only fall through to git if there's an origin that global insteadOf might rewrite,
+				// or return directly when no global gitconfig rewrite is expected.
+				return origin
+			}
+		}
+	}
 	out, err := runGit(ctx, cwd, "remote", "get-url", "origin")
 	if err != nil {
 		return ""
 	}
 	return strings.TrimSpace(out)
+}
+
+// hasRemotes reports whether cwd's repository configures any git remote. When the config cannot be read directly (or uses include/includeIf), it returns true conservatively so callers fall back to git/gh.
+func (s *Service) hasRemotes(ctx context.Context, cwd string) bool {
+	layout, ok := s.repoLayout(ctx, cwd)
+	if !ok {
+		return true
+	}
+	_, hasAny, direct := readGitConfigRemotes(layout.configPath)
+	return !direct || hasAny
+}
+
+// readGitConfigRemotes parses .git/config directly for remote sections and the origin URL. It returns ok=false when the config uses include/includeIf or insteadOf so callers can fall back to git.
+func readGitConfigRemotes(configPath string) (originURL string, hasAnyRemote bool, ok bool) {
+	if configPath == "" {
+		return "", false, false
+	}
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		return "", false, false
+	}
+	lower := strings.ToLower(string(raw))
+	if strings.Contains(lower, "[include") || strings.Contains(lower, "insteadof") {
+		return "", false, false
+	}
+	inOrigin := false
+	for line := range strings.Lines(string(raw)) {
+		line = strings.TrimSpace(line)
+		if line == "" || line[0] == '#' || line[0] == ';' {
+			continue
+		}
+		if line[0] == '[' {
+			inOrigin = false
+			hdr := strings.ToLower(line)
+			if strings.HasPrefix(hdr, "[remote ") || strings.HasPrefix(hdr, "[remote\t") {
+				hasAnyRemote = true
+				if strings.Contains(line, `"origin"`) {
+					inOrigin = true
+				}
+			}
+			continue
+		}
+		if inOrigin {
+			if k, v, cut := strings.Cut(line, "="); cut && strings.EqualFold(strings.TrimSpace(k), "url") {
+				originURL = strings.TrimSpace(v)
+			}
+		}
+	}
+	return originURL, hasAnyRemote, true
+}
+
+type noGitHubKey struct {
+	commonDir string
+	ghPath    string
+	cfgMod    int64
+	cfgSize   int64
+}
+
+func (s *Service) gitHubCacheKey(ctx context.Context, cwd string) (noGitHubKey, bool) {
+	ghPath, err := exec.LookPath("gh")
+	if err != nil {
+		return noGitHubKey{}, false
+	}
+	layout, ok := s.repoLayout(ctx, cwd)
+	if !ok || layout.configPath == "" {
+		return noGitHubKey{}, false
+	}
+	st, err := os.Stat(layout.configPath)
+	if err != nil {
+		return noGitHubKey{}, false
+	}
+	return noGitHubKey{
+		commonDir: layout.commonDir,
+		ghPath:    ghPath,
+		cfgMod:    st.ModTime().UnixNano(),
+		cfgSize:   st.Size(),
+	}, true
+}
+
+func isNoGitHubRemoteError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "none of the git remotes") || strings.Contains(msg, "no git remotes")
 }
 
 // BranchRemote is the remote branch tracks, origin when it tracks none.
@@ -303,9 +402,11 @@ func (s *Service) ReadStatus(ctx context.Context, cwd string, baseBranch string)
 		var pr *protocol.PullRequestInfo
 		if st.Forge != nil {
 			pr, err = s.currentPR(ctx, cwd, st.Forge)
-		} else {
+		} else if s.hasRemotes(ctx, cwd) {
 			pr, err = s.lookupGitHubPR(ctx, cwd)
 			pr = stampPR(pr, "github")
+		} else {
+			err = nil
 		}
 		if err == nil {
 			s.noteFoundPR(cwd, st.Branch, pr)
@@ -1512,10 +1613,22 @@ func (s *Service) CheckBranchName(ctx context.Context, name string) error {
 
 // lookupGitHubPR reads the pull request of the branch checked out at cwd, and returns nil without an error when gh says that there is none.
 func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) (*protocol.PullRequestInfo, error) {
+	if !s.hasRemotes(ctx, cwd) {
+		return nil, nil
+	}
+	cacheKey, canCache := s.gitHubCacheKey(ctx, cwd)
+	if canCache {
+		if _, known := s.noGitHubPR.Load(cacheKey); known {
+			return nil, nil
+		}
+	}
 	out, err := runGHTimeout(ctx, cwd, 4*time.Second, "pr", "view", "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,author,statusCheckRollup,autoMergeRequest,mergedAt")
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "no pull requests found") {
 			return nil, nil
+		}
+		if canCache && isNoGitHubRemoteError(err) {
+			s.noGitHubPR.Store(cacheKey, struct{}{})
 		}
 		return nil, err
 	}

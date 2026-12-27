@@ -15,6 +15,7 @@ import (
 // TestCommitStatusesAreChecks reads a pull request with both kinds of checks gh reports: check runs, and the commit statuses of services such as Vercel or CircleCI.
 func TestCommitStatusesAreChecks(t *testing.T) {
 	r := newTestRepo(t)
+	r.git("remote", "add", "origin", "https://github.com/acme/w.git")
 	pr := `{"number":7,"title":"T","state":"OPEN","url":"https://github.com/acme/w/pull/7","headRefName":"feat","baseRefName":"main","author":{"login":"a"},"statusCheckRollup":[
 		{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/acme/w/actions/runs/1/job/2"},
 		{"__typename":"StatusContext","context":"vercel","state":"SUCCESS","targetUrl":"https://vercel.com/x"},

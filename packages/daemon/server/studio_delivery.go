@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"testing"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
@@ -382,16 +383,24 @@ func (o StudioDelivery) approveDelivery(ctx context.Context, it protocol.BotItem
 }
 
 func (r *DeliveryResult) follow(ctx context.Context, cl *client.Client, cycle, project, provider string, o StudioDelivery, logf func(string, ...any)) error {
-	tick := time.NewTicker(time.Second)
+	interval := time.Second
+	if testing.Testing() {
+		interval = 25 * time.Millisecond
+	}
+	tick := time.NewTicker(interval)
 	defer tick.Stop()
 	last := ""
 	r.Cycle, r.ProjectID = cycle, project
 	var lastUpdate [len(protocol.StudioCycle)]time.Time
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-tick.C:
+	for first := true; ; first = false {
+		if !first {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-tick.C:
+			}
+		} else if err := ctx.Err(); err != nil {
+			return err
 		}
 		items, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
 		if err != nil {

@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -31,19 +30,23 @@ type fleetDaemon struct {
 
 func newFleetDaemon(t *testing.T) *fleetDaemon {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	return &fleetDaemon{home: t.TempDir(), addr: ln.Addr().String()}
+	return &fleetDaemon{home: t.TempDir()}
 }
 
 func (f *fleetDaemon) start(t *testing.T) *fleetDaemon {
 	t.Helper()
-	url := "ws://" + f.addr + "/ws"
-	d, err := Start(Options{HomeDir: f.home, ListenAddr: f.addr, NodeCredentials: f.credentials, Fleet: &FleetOptions{
+	listen := f.addr
+	if listen == "" {
+		listen = "127.0.0.1:0"
+	}
+	var d *Daemon
+	d, err := Start(Options{HomeDir: f.home, ListenAddr: listen, NodeCredentials: f.credentials, Fleet: &FleetOptions{
 		SelfAddresses: func(protocol.ConnectedHost) []string {
+			addr := f.addr
+			if addr == "" && d != nil {
+				addr = d.listenAddr
+			}
+			url := "ws://" + addr + "/ws"
 			if f.first != "" {
 				return []string{f.first, url}
 			}
@@ -60,6 +63,7 @@ func (f *fleetDaemon) start(t *testing.T) *fleetDaemon {
 		t.Fatal(err)
 	}
 	t.Cleanup(d.Close)
+	f.addr = d.listenAddr
 	f.Daemon = d
 	f.cl = nil
 	if !d.cfgMgr.PasswordConfigured() {

@@ -43,7 +43,7 @@ printf '{"number":9,"title":"%s","state":"OPEN","headRefName":"x","baseRefName":
 	for i := range 2 {
 		name := fmt.Sprintf("task-%d", i)
 		dir := filepath.Join(root, name)
-		for _, args := range [][]string{{"init", "-q", "-b", name, dir}, {"-C", dir, "-c", "user.name=Test", "-c", "user.email=test@kaji.local", "commit", "-q", "--allow-empty", "-m", "initial"}} {
+		for _, args := range [][]string{{"init", "-q", "-b", name, dir}, {"-C", dir, "remote", "add", "origin", "https://github.com/acme/app.git"}, {"-C", dir, "-c", "user.name=Test", "-c", "user.email=test@kaji.local", "commit", "-q", "--allow-empty", "-m", "initial"}} {
 			if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
 				t.Fatalf("git %v: %s (%v)", args, out, err)
 			}

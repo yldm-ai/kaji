@@ -85,11 +85,11 @@ func startPlacedHosts(t *testing.T, ctx context.Context, maxSessions int, names 
 			gitT(t, h.repo, "push", "--quiet", "origin", "main")
 		}
 		f := newFleetDaemon(t)
-		url := "ws://" + f.addr + "/ws"
-		d, err := Start(Options{HomeDir: f.home, ListenAddr: f.addr, MachineLoad: h.load, Fleet: &FleetOptions{
-			SelfAddresses: func(protocol.ConnectedHost) []string { return []string{url} },
+		var d *Daemon
+		d, err := Start(Options{HomeDir: f.home, ListenAddr: "127.0.0.1:0", MachineLoad: h.load, Fleet: &FleetOptions{
+			SelfAddresses: func(protocol.ConnectedHost) []string { return []string{d.WSURL()} },
 			ShareAddress:  func(h protocol.ConnectedHost) string { return h.URL },
-			SelfEntry:     func() string { return f.addr },
+			SelfEntry:     func() string { return d.listenAddr },
 		}})
 		if err != nil {
 			t.Fatal(err)

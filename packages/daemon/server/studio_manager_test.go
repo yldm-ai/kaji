@@ -185,19 +185,18 @@ func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 // studioPatience is how long a company may take to get somewhere. It only ends a test that hangs: a stage starts dozens of processes, so its time depends on the computer and on what else runs there.
 const studioPatience = 3 * time.Minute
 
-func TestStudioManagedCompany(t *testing.T) {
-	// Starting processes is what takes the time, and macOS gets slower at it the more daemons do it at once.
-	slots := make(chan struct{}, 4)
-	for _, scenario := range []string{"approved", "bad-verdict", "failed-twice", "repairs", "checkout-drift", "restart", "restart-drift", "takeover", "strategy", "delivery", "preapproved", "watch"} {
-		t.Run(scenario, func(t *testing.T) {
-			// Each has a daemon of its own and spends its time waiting.
-			t.Parallel()
-			slots <- struct{}{}
-			defer func() { <-slots }()
-			testStudioManagedCompany(t, scenario)
-		})
-	}
-}
+func TestStudioManagedCompany_Approved(t *testing.T)      { testStudioManagedCompany(t, "approved") }
+func TestStudioManagedCompany_BadVerdict(t *testing.T)    { testStudioManagedCompany(t, "bad-verdict") }
+func TestStudioManagedCompany_FailedTwice(t *testing.T)   { testStudioManagedCompany(t, "failed-twice") }
+func TestStudioManagedCompany_Repairs(t *testing.T)       { testStudioManagedCompany(t, "repairs") }
+func TestStudioManagedCompany_CheckoutDrift(t *testing.T) { testStudioManagedCompany(t, "checkout-drift") }
+func TestStudioManagedCompany_Restart(t *testing.T)       { testStudioManagedCompany(t, "restart") }
+func TestStudioManagedCompany_RestartDrift(t *testing.T)  { testStudioManagedCompany(t, "restart-drift") }
+func TestStudioManagedCompany_Takeover(t *testing.T)      { testStudioManagedCompany(t, "takeover") }
+func TestStudioManagedCompany_Strategy(t *testing.T)      { testStudioManagedCompany(t, "strategy") }
+func TestStudioManagedCompany_Delivery(t *testing.T)      { testStudioManagedCompany(t, "delivery") }
+func TestStudioManagedCompany_Preapproved(t *testing.T)   { testStudioManagedCompany(t, "preapproved") }
+func TestStudioManagedCompany_Watch(t *testing.T)         { testStudioManagedCompany(t, "watch") }
 
 func testStudioManagedCompany(t *testing.T, scenario string) {
 	p := &companyProvider{peers: make(chan struct{}), invalidReply: scenario == "bad-verdict"}

@@ -152,7 +152,7 @@ func TestStatusKeepsThePullRequestWhileTheForgeIsSilent(t *testing.T) {
 	}
 	ctx := context.Background()
 	repo, bin := t.TempDir(), t.TempDir()
-	for _, args := range [][]string{{"init", "-q", "-b", "feat/seven"}, {"-c", "user.name=Test", "-c", "user.email=test@kaji.dev", "commit", "-q", "--allow-empty", "-m", "initial"}} {
+	for _, args := range [][]string{{"init", "-q", "-b", "feat/seven"}, {"remote", "add", "origin", "https://github.com/acme/app.git"}, {"-c", "user.name=Test", "-c", "user.email=test@kaji.dev", "commit", "-q", "--allow-empty", "-m", "initial"}} {
 		if _, err := runGit(ctx, repo, args...); err != nil {
 			t.Fatal(err)
 		}

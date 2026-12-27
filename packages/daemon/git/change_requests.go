@@ -1447,6 +1447,15 @@ func httpURL(raw string) string {
 
 // PullRequestForCheckout looks up the pull request of the branch checked out at cwd, returning a RateLimitError when GitHub throttles the read and (nil, nil) when the branch has no pull request.
 func (s *Service) PullRequestForCheckout(ctx context.Context, cwd string) (*protocol.PullRequestInfo, error) {
+	if !s.hasRemotes(ctx, cwd) {
+		return nil, nil
+	}
+	cacheKey, canCache := s.gitHubCacheKey(ctx, cwd)
+	if canCache {
+		if _, known := s.noGitHubPR.Load(cacheKey); known {
+			return nil, nil
+		}
+	}
 	out, err := runGHTimeout(ctx, cwd, 10*time.Second, "pr", "view", "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,author,statusCheckRollup,mergedAt")
 	if err != nil {
 		msg := strings.ToLower(err.Error())
@@ -1460,6 +1469,8 @@ func (s *Service) PullRequestForCheckout(ctx context.Context, cwd string) (*prot
 		case strings.Contains(msg, "no pull requests found"):
 			s.noteFoundPR(cwd, "", nil)
 			return nil, nil
+		case canCache && isNoGitHubRemoteError(err):
+			s.noGitHubPR.Store(cacheKey, struct{}{})
 		}
 		return nil, err
 	}
