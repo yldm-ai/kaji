@@ -13,7 +13,7 @@ An agent that is installed counts as ready. A new user whose Claude Code was not
 - Only the agent's own words count as signed out: `loggedIn` in the answer of Claude Code, "Not logged in" of Codex, the command to sign in that EveryAPI names. Any other failure, a timeout or an agent without such a command stays "not checked", and then the pages say nothing.
 - Claude Code before 2.1.41 has no `auth` command and would take the words for a prompt, so its version is read first.
 - A provider with a saved key or a command of its own is not judged, as its sessions may run without this account.
-- While the agent is signed out, "Sign in" is the main button of its setup and the connection test the second one.
+- While the agent is signed out, "Sign in" is the main button of its setup. The connection test, which may cost money, is always a second one, as the wizard has its "Next".
 
 ## Alternatives considered
 

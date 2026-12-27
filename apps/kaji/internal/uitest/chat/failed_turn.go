@@ -28,13 +28,14 @@ for line in sys.stdin:
     if m.get("type") == "control_request":
         emit({"type": "control_response", "response": {"subtype": "success", "request_id": m["request_id"]}})
     if m.get("type") == "user":
-        text = "Invalid API key · Please run /login"
+        poor = "invoice" in json.dumps(m)
+        text = "Credit balance is too low" if poor else "Invalid API key · Please run /login"
         emit({"type": "system", "subtype": "init", "session_id": "s1"})
-        emit({"type": "assistant", "error": "authentication_failed", "session_id": "s1", "message": {"id": "synthetic", "content": [{"type": "text", "text": text}]}})
+        emit({"type": "assistant", "error": "billing_error" if poor else "authentication_failed", "session_id": "s1", "message": {"id": "synthetic", "content": [{"type": "text", "text": text}]}})
         emit({"type": "result", "subtype": "success", "is_error": True, "result": text, "session_id": "s1"})
 `
 
-// FailedTurn covers the first errors of a new user: one whose model could not be reached is tried again with a press and is in the conversation once, and one without a sign-in names the agent and leads to where it signs in.
+// FailedTurn covers the first errors of a new user: one whose model could not be reached is tried again with a press and is in the conversation once, one without a sign-in names the agent and leads to where it signs in, and one without credit says whose account is empty.
 func FailedTurn(t *testing.T) {
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(signedOutClaude), 0o755); err != nil {
@@ -125,4 +126,11 @@ func FailedTurn(t *testing.T) {
 	app.WaitForGone("id:provider-detail-dialog", 3*time.Second)
 	app.Press("id:btn-settings-back")
 	app.WaitFor("id:chat-sign-in", 5*time.Second)
+
+	// 3. The account is empty: the error says whose it is and leads to that agent.
+	open("Billing", protocol.SessionConfig{Provider: "claude", Title: "Bookkeeper"}, "Check the invoice")
+	app.WaitFor("text:"+locales.In("en").TurnNoCredit("Claude Code"), 20*time.Second)
+	app.WaitFor("text:Credit balance is too low", 3*time.Second)
+	app.Press("id:chat-agent-account")
+	app.WaitFor("id:provider-detail-dialog", 10*time.Second)
 }

@@ -247,9 +247,13 @@ func (m *Manager) stopTurn(la *liveSession, sessionID, turnID string, settled <-
 	la.stalledTurnID = turnID
 	la.stallErr = cause
 	providerID := la.snap.Provider
+	// Another turn may run once the lock is free, so this one is stopped by its own cancel.
+	cancel := m.markStoppedLocked(la)
 	la.mu.Unlock()
 
-	_ = m.Abort(sessionID)
+	if cancel != nil {
+		cancel()
+	}
 	timer := time.NewTimer(grace)
 	defer timer.Stop()
 	select {

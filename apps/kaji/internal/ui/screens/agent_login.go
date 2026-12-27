@@ -162,11 +162,6 @@ func mainWhen(cx *core.Scope, on func() bool, button motion.Action) core.Node {
 	})
 }
 
-// VerifyAgent is the button that sends the provider id a test, the main action unless signing in comes first.
-func VerifyAgent(cx *core.Scope, app *state.AppState, id string, disabled func() bool, verify func()) core.Node {
-	return mainWhen(cx, func() bool { return app.SignInOf(id) != state.SignedOut }, motion.Action{TestID: "onboarding-agent-verify", TextFunc: func() string { return locales.ShellAgentVerify(cx) }, Disabled: disabled, OnPress: verify})
-}
-
 // SignedOutNotice says that the agent new sessions start with is not signed in, and leads to its sign-in. It asks the agent's own command in the background and shows nothing until that says so.
 func SignedOutNotice(cx *core.Scope, app *state.AppState, signIn func(id string)) core.Node {
 	colors := ui.ColorsOf(cx)
