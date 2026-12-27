@@ -52,6 +52,11 @@ const (
 // TaskStatuses lists every status in the order of the lifecycle.
 var TaskStatuses = []string{TaskQueued, TaskRunning, TaskNeedsInput, TaskDone, TaskFailed, TaskArchived}
 
+// TaskStatusEnded reports whether nothing more is expected of a task with the status.
+func TaskStatusEnded(status string) bool {
+	return status == TaskDone || status == TaskFailed || status == TaskArchived
+}
+
 // ParseTaskStatus reads a status as a person types it.
 func ParseTaskStatus(s string) (string, error) {
 	status := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(s)), "_", "-")

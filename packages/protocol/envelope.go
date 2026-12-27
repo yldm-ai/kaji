@@ -201,6 +201,8 @@ type ServerFeatures struct {
 	McpDirectory bool `json:"mcpDirectory,omitempty"`
 	// FleetSync advertises hub.fleet.sync.request.
 	FleetSync bool `json:"fleetSync,omitempty"`
+	// NodeCredentials advertises node.credentials.prepare.request.
+	NodeCredentials bool `json:"nodeCredentials,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.

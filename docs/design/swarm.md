@@ -107,6 +107,8 @@ Every swarm has a canvas with a pointer per worker. With `canvas` in the call, t
 
 **Pointers come and go with the workers.** A pointer appears when a worker starts, rests at the bottom until its first stroke, and leaves once the worker is done and everything is drawn. When the worker was stopped, failed or was deleted it leaves at once, without what it still had to draw. When it goes on, after an error, a restart or a message of the user, the same pointer comes back, also after its swarm has ended. Colors and starting places are spread evenly for any number.
 
+Painting and looking never ask the user for permission, in any mode of the worker, and neither does a report of progress. Codex still asks where it asks for every MCP tool.
+
 A painter waits for its model and its pointer most of the time. It counts as a quarter of a core and 512 MB.
 
 **A still picture costs nothing.** While no pointer has anything to do, the board's clock stands still and the picture is not saved again. New strokes, a new pointer or one that leaves start it.

@@ -152,6 +152,17 @@ func (m *Manager) watchSwarmBudget(swarmID string) {
 	}
 }
 
+// SaveSwarmTime saves how long every swarm worked so far. The daemon calls it before it closes the store, so that only a crash loses time.
+func (m *Manager) SaveSwarmTime() {
+	m.orch.mu.Lock()
+	defer m.orch.mu.Unlock()
+	for _, sw := range m.orch.swarms {
+		if sw.Worked > 0 {
+			_ = m.store.SaveSwarm(sw)
+		}
+	}
+}
+
 // swarmWorkerWorks reports whether a task has a worker that does not wait for the user. What one on another host waits for is not known here.
 func (m *Manager) swarmWorkerWorks(sub store.FinishSubscription) bool {
 	if sub.Done || sub.Queued != nil {

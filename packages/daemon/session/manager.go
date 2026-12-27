@@ -672,6 +672,10 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		la.mu.Unlock()
 		return protocol.SessionSnapshot{}, errChecksNotReady
 	}
+	if src != nil && src.Kind == protocol.SessionMessageKindPolicy && (!la.routineOnlyLocked() || m.turnsHeldLocked(la) || la.limitHoldLocked(limitCfg) != nil) {
+		la.mu.Unlock()
+		return protocol.SessionSnapshot{}, errNothingRoutine
+	}
 	la.continueGuard.observe(src)
 	held := m.turnsHeldLocked(la)
 	if held && src != nil && src.Kind == protocol.SessionMessageKindGoal {
@@ -1386,6 +1390,7 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 	auto := la.snap.Mode == protocol.SessionModeAuto
 	rules, cwd := la.snap.PermissionRules, la.snap.Cwd
 	readOnly, mode := la.snap.ReadOnly, la.snap.Mode
+	snap := la.snap
 	la.mu.Unlock()
 	if readOnly {
 		if resp, done := readOnlyDecision(req, mode, cwd); done {
@@ -1406,6 +1411,9 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 	if err := ctx.Err(); err != nil {
 		// The turn ended while plugins answered; nobody is left to review the request or answer a card.
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, err
+	}
+	if m.needsNoQuestion(snap, req) {
+		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionAllowOnce}, nil
 	}
 	if auto {
 		// Auto mode classifies before "allow always" applies, so one allow-always on a shell tool cannot switch off review of every later command.

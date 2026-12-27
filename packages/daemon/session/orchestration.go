@@ -632,6 +632,8 @@ func daemonSourceAttr(src *protocol.SessionMessageSource) string {
 		return "lock"
 	case protocol.SessionMessageKindChecks:
 		return "change-request"
+	case protocol.SessionMessageKindPolicy:
+		return "policy"
 	}
 	return ""
 }
