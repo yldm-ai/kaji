@@ -4669,6 +4669,12 @@ daemonKeepAwakePartialNotice:
   message: "スリープを一部防止しています"
 daemonKeepAwakeFailed:
   message: "スリープを防止できません: {reason}"
+settingsAgentIdle:
+  message: 待機中のエージェントを終了するまで
+settingsAgentIdleDesc:
+  message: することのない Claude Code のメモリを解放します。次のメッセージで続きから再開します。
+settingsAgentIdleNever:
+  message: 終了しない
 daemonRunningWork:
   message: "実行中の作業"
 daemonRunningWorkDetail:

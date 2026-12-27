@@ -26,8 +26,6 @@ import (
 )
 
 const (
-	// claudeSessionIdleTimeout releases a Claude process that has no turn, no background task and no running subagent.
-	claudeSessionIdleTimeout = 10 * time.Minute
 	// claudeInterruptGrace is how long an interrupted turn may take to settle before the process is killed.
 	claudeInterruptGrace = 8 * time.Second
 	// claudeStopTimeout bounds a stop_task request and the wait for the task to leave the inventory.
@@ -677,14 +675,18 @@ func (s *claudeSession) finishTurn(turn *claudeTurn, err error) {
 	}
 }
 
+// armIdleLocked releases the process once it had no turn, no background task and no running subagent for the time its last turn asked for.
 func (s *claudeSession) armIdleLocked() {
 	if s.closing {
 		return
 	}
 	if s.idleTimer != nil {
 		s.idleTimer.Stop()
+		s.idleTimer = nil
 	}
-	s.idleTimer = time.AfterFunc(claudeSessionIdleTimeout, s.idleCheck)
+	if after := cmp.Or(s.lastReq.IdleRelease, protocol.DefaultAgentIdleMinutes*time.Minute); after > 0 {
+		s.idleTimer = time.AfterFunc(after, s.idleCheck)
+	}
 }
 
 func (s *claudeSession) idleCheck() {

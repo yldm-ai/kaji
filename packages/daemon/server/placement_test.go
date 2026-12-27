@@ -355,6 +355,7 @@ func TestConfigFromAnOlderClientKeepsTheCaps(t *testing.T) {
 	cfg.BackupModels = []protocol.BackupModel{{Provider: "demo", Model: "kaji-careful"}}
 	cfg.QuickReplies = []string{"Run the tests"}
 	cfg.Worktrees.Root = t.TempDir()
+	cfg.AgentIdleMinutes = 30
 	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -367,6 +368,7 @@ func TestConfigFromAnOlderClientKeepsTheCaps(t *testing.T) {
 	delete(old, "backupModels")
 	delete(old, "quickReplies")
 	delete(old, "worktrees")
+	delete(old, "agentIdleMinutes")
 	if err := cl.Call(ctx, protocol.MsgDaemonConfigSetReq, old, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -387,6 +389,9 @@ func TestConfigFromAnOlderClientKeepsTheCaps(t *testing.T) {
 	}
 	if got := d.cfgMgr.Config().Worktrees; got != cfg.Worktrees {
 		t.Errorf("worktrees are now %+v", got)
+	}
+	if got := d.cfgMgr.Config().AgentIdleMinutes; got != 30 {
+		t.Errorf("agent_idle_minutes is now %d", got)
 	}
 	cfg.BackupModels = append(cfg.BackupModels, cfg.BackupModels[0])
 	if _, err := cl.SetDaemonConfig(ctx, cfg); err == nil {

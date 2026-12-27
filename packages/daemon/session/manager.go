@@ -153,6 +153,8 @@ type Manager struct {
 	usageObserver usageObserverFunc
 	// handoffBudget reads the configured chat-history handoff budget (see provider_switch.go). It is atomic because it is read while session locks are held.
 	handoffBudget atomic.Pointer[func() int]
+	// agentIdle reads how long a quiet agent process stays (DaemonConfig.AgentIdleRelease).
+	agentIdle atomic.Pointer[func() time.Duration]
 	// stall aborts running turns that stop making progress (see stall.go).
 	stall turnStallWatch
 	// limits stops turns at their time and cost limits and holds sessions at their cost cap or budget (see limits.go).
@@ -1263,6 +1265,9 @@ func (m *Manager) endTurn(la *liveSession, snap protocol.SessionSnapshot, sink *
 	m.releaseArchived(la)
 }
 
+// SetAgentIdleRelease sets where the time is read from that an agent's process may stay without work; each turn takes the value of its start along.
+func (m *Manager) SetAgentIdleRelease(fn func() time.Duration) { m.agentIdle.Store(&fn) }
+
 // turnRequest builds the provider request of turn turnID from the session's settings, with permission and question prompts routed through sink; the caller adds the prompt.
 func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sysPrompt string, sessionEnv map[string]string, turnID string, sink *managerSink) providers.TurnRequest {
 	dirs := m.foldersOf(snap)
@@ -1287,6 +1292,9 @@ func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sy
 		// Studio stops its assignments when the daemon restarts, so their turns must not go on without it.
 		Detachable: snap.Labels["kaji.bot_role"] != "studio",
 		ReadOnly:   snap.ReadOnly,
+	}
+	if fn := m.agentIdle.Load(); fn != nil {
+		req.IdleRelease = (*fn)()
 	}
 	if snap.ReadOnly {
 		req.SystemPrompt = strings.TrimSpace(readOnlyInstructions + "\n\n" + sysPrompt)

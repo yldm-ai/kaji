@@ -293,6 +293,47 @@ func TestClaudeSessionInterruptKeepsProcess(t *testing.T) {
 	}
 }
 
+// A process goes once it was quiet for the time its last turn asked for, and stays when that turn asked for it.
+func TestClaudeSessionIdleRelease(t *testing.T) {
+	for name, tc := range map[string]struct {
+		after    time.Duration
+		released bool
+	}{
+		"soon":    {time.Millisecond, true},
+		"never":   {-1, false},
+		"default": {0, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &claudeSession{provider: NewClaudeProvider(protocol.ProviderUserConf{}), stdin: nopWriteCloser{&lockedBuffer{}}, cancel: func() {}, exited: make(chan struct{})}
+			close(s.exited)
+			s.lastReq.IdleRelease = tc.after
+			s.mu.Lock()
+			s.armIdleLocked()
+			armed := s.idleTimer != nil
+			s.mu.Unlock()
+			if armed == (tc.after < 0) {
+				t.Fatalf("timer armed: %t", armed)
+			}
+			released := func() bool {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				return s.closing
+			}
+			for end := time.Now().Add(5 * time.Second); tc.released && !released() && time.Now().Before(end); {
+				time.Sleep(time.Millisecond)
+			}
+			if released() != tc.released {
+				t.Fatalf("released: %t", released())
+			}
+			s.mu.Lock()
+			if s.idleTimer != nil {
+				s.idleTimer.Stop()
+			}
+			s.mu.Unlock()
+		})
+	}
+}
+
 func TestClaudeSessionTurnOnExitedProcessIsRefusedAndRetried(t *testing.T) {
 	bin := writeClaudeSessionWrapper(t)
 	cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin})
