@@ -441,6 +441,30 @@ func (b *BotsState) LoadChats() {
 	}()
 }
 
+// HasChatSettings reports whether a chat can have a project and instructions (tracked).
+func (b *BotsState) HasChatSettings() bool { return b.app.ServerInfo.Get().Features.BotChatSettings }
+
+// SetChat saves the project and the instructions of a chat.
+func (b *BotsState) SetChat(req protocol.BotChatSetRequest, failed func()) {
+	cl := b.app.Client()
+	if cl == nil {
+		b.refused(locales.DaemonNotConnected(b.app.Scope), failed)
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, err := cl.SetBotChat(ctx, req)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.refused(err.Error(), failed)
+				return
+			}
+			b.LoadChats()
+		})
+	}()
+}
+
 // Refresh fetches bots, groups, and built-in templates from the daemon.
 func (b *BotsState) Refresh() {
 	cl := b.app.Client()
@@ -518,6 +542,9 @@ func (b *BotsState) LoadBotDetails(botID string) {
 				}
 				if cErr == nil {
 					b.Connectors.Set(conns)
+					if slices.ContainsFunc(conns, func(c protocol.BotConnector) bool { return c.Kind.ChatService() }) {
+						b.LoadChats()
+					}
 				}
 			})
 		})
@@ -559,6 +586,7 @@ func (b *BotsState) ApplyBotChanged(ev protocol.BotChangedEvent) {
 	if b.SelectedBotID.GetUntracked() == ev.BotID && b.HasChatServices() {
 		// What a chat connector reports, as who was refused, comes with this event.
 		b.loadConnectors(ev.BotID)
+		b.LoadChats()
 	}
 	if ev.Bot.IsPrimary {
 		for i := range list {

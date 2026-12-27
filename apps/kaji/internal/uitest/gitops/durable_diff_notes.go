@@ -25,7 +25,7 @@ func startDiffNotesApp(t *testing.T, d *server.Daemon) *nsgotest.App {
 	t.Helper()
 	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
-	}, fixture.EnglishStorage(nil), nsgotest.Size(1280, 820), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(core.IdiomDesktop))
+	}, fixture.EnglishStorage(nil), nsgotest.Size(1280, 480), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(core.IdiomDesktop))
 }
 
 // openDiffNotesWorkspace opens the workspace's diff pane on app.go.
@@ -123,7 +123,7 @@ func DurableDiffNotesVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:diff-comment-input", 3*time.Second)
 	const written = "Keep the package doc next to the type."
 	app.Type("id:diff-comment-input", written)
-	// What is not saved yet waits while the chat or another workspace is on screen, which has none of its own.
+	// What is not saved yet waits while the review is closed or another workspace is on screen, which has none of its own.
 	kept := func() {
 		t.Helper()
 		app.WaitFor("id:diff-comment-input", 5*time.Second)
@@ -132,9 +132,9 @@ func DurableDiffNotesVisualAcceptance(t *testing.T) {
 		}
 		app.WaitFor("id:pane-diff >> text:app.go L1", 3*time.Second)
 	}
-	fixture.ShowDocument(app, "chat")
+	app.Press("id:workbench-review")
 	app.WaitForGone("id:pane-diff", 3*time.Second)
-	fixture.ShowDocument(app, "diff")
+	app.Press("id:workbench-review")
 	app.WaitFor("id:diff-file-app.go >> id:diff-viewer", 5*time.Second)
 	app.Settle()
 	app.Screenshot("durable-diff-notes/draft-kept")

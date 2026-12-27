@@ -471,6 +471,10 @@ func cloneTimelineRows(src []protocol.TimelineRow) []protocol.TimelineRow {
 			cp := *it.RemoteRuns
 			it.RemoteRuns = &cp
 		}
+		if it.ChatAnswer != nil {
+			cp := *it.ChatAnswer
+			it.ChatAnswer = &cp
+		}
 		if it.Limit != nil {
 			cp := *it.Limit
 			it.Limit = &cp
@@ -904,6 +908,9 @@ func cloneSessionSnapshot(a protocol.SessionSnapshot) protocol.SessionSnapshot {
 		a.Labels = maps.Clone(a.Labels)
 	}
 	a.FilesBeforeRewind = slices.Clone(a.FilesBeforeRewind)
+	if a.TurnStallMinutes != nil {
+		a.TurnStallMinutes = new(*a.TurnStallMinutes)
+	}
 	if a.ProviderOptions != nil {
 		a.ProviderOptions = cloneAnyMap(a.ProviderOptions)
 	}

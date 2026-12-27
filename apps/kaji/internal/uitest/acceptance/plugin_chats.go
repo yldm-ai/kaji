@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -104,6 +105,34 @@ func PluginChats(t *testing.T) {
 	acceptBotsWait(t, app, "an answer in the chat", func(context.Context) bool {
 		text, err := os.ReadFile(sent)
 		return err == nil && len(text) > 0
+	})
+
+	// The chat gets a project and instructions of its own.
+	shop := t.TempDir()
+	project, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: shop, Name: "Shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	chats, err := cl.ListBotChats(ctx, b.ID)
+	if err != nil || len(chats) != 1 {
+		t.Fatalf("chats: %+v, %v", chats, err)
+	}
+	chat := chats[0].Address
+	app.WaitFor("id:bot-chat-edit-"+chat, 10*time.Second)
+	app.Press("id:bot-chat-edit-" + chat)
+	app.WaitFor("id:bot-chat-prompt-"+chat, 5*time.Second)
+	pickSelectOption(t, app, "bot-chat-project-"+chat, "Shop")
+	app.Type("id:bot-chat-prompt-"+chat, "Answer in one sentence.")
+	app.Settle()
+	app.Screenshot("plugin-chats/chat-project")
+	app.Press("id:bot-chat-save-" + chat)
+	app.WaitForGone("id:bot-chat-prompt-"+chat, 5*time.Second)
+	app.WaitFor("id:bot-chat-"+chat+" >> text:Team · Shop", 5*time.Second)
+	acceptBotsWait(t, app, "the chat answers in the project", func(ctx context.Context) bool {
+		list, err := cl.ListSessions(ctx, "", false)
+		return err == nil && slices.ContainsFunc(list, func(a protocol.SessionSnapshot) bool {
+			return a.Labels["kaji.bot_chat_project"] == project.ID && filepath.Base(a.Cwd) == filepath.Base(shop)
+		})
 	})
 
 	// A schedule sends its answer there without having been asked.

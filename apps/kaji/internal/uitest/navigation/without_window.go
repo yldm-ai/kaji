@@ -13,7 +13,6 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -41,7 +40,7 @@ func startWindowApp(t *testing.T, env core.Environment, storage map[string]strin
 		root.SetMainView(func(cx *core.Scope) core.Node {
 			a.window = desktop.CurrentWindow(cx)
 			a.st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-			return shell.Root{App: a.st}
+			return fixture.RootOf(cx, a.st)
 		})
 	}, nsgotest.Size(1280, 820), nsgotest.Environment(env), fixture.EnglishStorage(storage))
 	a.NotificationAnswer = core.NotificationsGranted

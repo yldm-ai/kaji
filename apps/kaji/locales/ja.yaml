@@ -438,6 +438,8 @@ sessionTurnRepeatedCall:
   message: "{tool} が同じ入力と結果で {calls} 回続けて実行されました"
 turnServiceAway:
   message: "モデルに接続できませんでした。"
+turnFolderHeld:
+  message: "プロジェクトのフォルダーを開けませんでした。コンピューターに Kaji のアクセス許可を求める画面が出ていれば、そこで答えてからもう一度お試しください。"
 turnSignIn:
   message: "{agent} にサインインしていないか、キーが拒否されました。"
 turnNoCredit:
@@ -4255,6 +4257,12 @@ remoteStopWaiting:
   message: "「{name}」は {host} でまだ実行中です。接続でき次第、停止します。"
 remoteStopStopped:
   message: "{host} の「{name}」を停止しました。"
+chatAnswerAllowed:
+  message: "{who} が {service} で一度だけ許可しました: {subject}"
+chatAnswerDenied:
+  message: "{who} が {service} で拒否しました: {subject}"
+chatAnswerAnswered:
+  message: "{who} が {service} で回答しました: {subject} {answer}"
 remoteStopLeft:
   message: "{host} の「{name}」は別の作業を受けているため、停止しませんでした。"
 remoteStopOff:
@@ -6482,6 +6490,12 @@ botsWhoCanAskEmpty:
   message: あなただけがこのボットに質問できます。
 botsWhoCanAskAdd:
   message: 許可を追加
+botsChatEdit:
+  message: 編集
+botsChatPrompt:
+  message: このチャットへの指示
+botsMayDecide:
+  message: チャットで承認できる
 botsKeepOnlyMe:
   message: 自分のみに制限
 botsGroupMembers:

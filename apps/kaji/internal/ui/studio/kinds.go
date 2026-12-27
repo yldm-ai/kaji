@@ -460,7 +460,7 @@ func softwareFrame(kind string, s sketch, frame int) {
 		s.header("APP   /   DASHBOARD")
 		s.rect(0, 38, 150, 394, scrPanel)
 		for i, item := range []string{"OVERVIEW", "USERS", "EVENTS", "RELEASES", "SETTINGS"} {
-			if i == frame*5/movieFrames%5 {
+			if i == frame/24%5 {
 				s.rect(0, 54+i*44, 150, 32, 0x304367)
 			}
 			s.label(16, 58+i*44, 2, scrMuted, item)
@@ -622,11 +622,11 @@ func agencyFrame(kind string, s sketch, frame int) {
 	switch kind {
 	case "play":
 		s.header("CLIENT   /   DECK")
-		n, p := frame/10, frame%10
+		n, p := frame/20, frame%20
 		w := 640
-		if p >= 8 {
+		if p >= 16 {
 			// The slide turns edge-on before the next one.
-			w = 640 * (10 - p) / 2
+			w = 640 * (20 - p) / 4
 		}
 		x := 64 + (640-w)/2
 		s.rect(x, 56, w, 340, scrPaper)
@@ -846,7 +846,7 @@ func contentFrame(kind string, s sketch, frame int) {
 		}
 	case "wall4", "lobby":
 		brandFilm(kind, s, frame, "ON AIR", "SEASON 2", func(x, y int) {
-			if frame/8%2 == 0 {
+			if frame/15%2 == 0 {
 				s.disc(float32(x+42), float32(y+42), 18, scrRed)
 			}
 			s.label(x+66, y+28, 2, scrWhite, "LIVE")
@@ -883,10 +883,10 @@ func brandFilm(kind string, s sketch, frame int, line, tag string, mark func(x, 
 
 // companyFilm is a movie sheet (movieColumns x movieFrames/movieColumns frames) of a lobby, play or wall4 program for a company type other than a game studio, at flightFilm's frame size so the panels keep their texture budget.
 func companyFilm(company, kind string) image.Image {
-	w, h := 192, 108
+	w, h := 320, 180
 	crop := image.Rect(0, 0, 768, 432)
 	if kind == "lobby" {
-		h, crop.Max.Y = 54, 216
+		h, crop.Max.Y = 90, 216
 	}
 	sheet := image.NewRGBA(image.Rect(0, 0, w*movieColumns, h*(movieFrames/movieColumns)))
 	canvas := image.NewRGBA(crop.Union(image.Rect(0, 0, 768, 432)))

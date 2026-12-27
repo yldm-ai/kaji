@@ -17,3 +17,9 @@ func (c *Client) PlacementStatus(ctx context.Context) (protocol.PlacementStatus,
 	var out protocol.PlacementStatus
 	return out, c.Call(ctx, protocol.MsgPlacementStatusReq, nil, &out)
 }
+
+// ChangePlacement changes parts of the daemon's placement config and returns the config after it.
+func (c *Client) ChangePlacement(ctx context.Context, change protocol.PlacementChange) (protocol.PlacementConfig, error) {
+	var out protocol.PlacementConfig
+	return out, c.Call(ctx, protocol.MsgPlacementSetReq, change, &out)
+}
