@@ -145,7 +145,7 @@ func TestQuietIDsFastMatchesJSON(t *testing.T) {
 	}
 }
 
-func TestCellRuneWidthSWARParity(t *testing.T) {
+func TestCellColumnsSWARParity(t *testing.T) {
 	ref := func(s string) (int, bool, bool) {
 		ascii := true
 		for i := 0; i < len(s); i++ {
@@ -160,7 +160,14 @@ func TestCellRuneWidthSWARParity(t *testing.T) {
 		if ascii {
 			return len(s), true, true
 		}
-		return len([]rune(s)), false, true
+		columns := 0
+		for _, r := range s {
+			columns++
+			if r > 0x2E80 {
+				columns++
+			}
+		}
+		return columns, false, true
 	}
 	samples := []string{
 		"", "a", "1234567", "12345678", "123456789",
@@ -174,10 +181,10 @@ func TestCellRuneWidthSWARParity(t *testing.T) {
 		"ascii-prefix-日本語-suffix",
 	}
 	for _, s := range samples {
-		gw, ga, gok := cellRuneWidth(s)
+		gw, ga, gok := cellColumns(s)
 		ww, wa, wok := ref(s)
 		if gw != ww || ga != wa || gok != wok {
-			t.Errorf("cellRuneWidth(%q) = (%d,%v,%v), want (%d,%v,%v)", s, gw, ga, gok, ww, wa, wok)
+			t.Errorf("cellColumns(%q) = (%d,%v,%v), want (%d,%v,%v)", s, gw, ga, gok, ww, wa, wok)
 		}
 	}
 }

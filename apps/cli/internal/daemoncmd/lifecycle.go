@@ -30,7 +30,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// RunDaemonForeground runs a daemon that listens itself until SIGINT/SIGTERM or a shutdown RPC, and replaces the process on a restart RPC. The desktop app's daemon runs like this, because the app replaces it; see RunDaemon for the others.
+// RunDaemonForeground runs a daemon that listens itself until SIGINT/SIGTERM or a shutdown RPC, and replaces the process on a restart RPC. The desktop app's daemon runs like this, because the app replaces it, and so does every daemon on Windows; see RunDaemon for the others.
 func RunDaemonForeground(listen string, desktopManaged, serviceManaged bool, webHandler http.Handler, practice bool) error {
 	prepareDaemonEnv()
 	intents := make(chan server.LifecycleIntent, 1)
@@ -79,12 +79,13 @@ func RunDaemonForeground(listen string, desktopManaged, serviceManaged bool, web
 
 // NewDaemonLifecycleCmds returns the commands that manage the daemon process. bundledCLI finds the CLI of the running desktop app that uses a home.
 func NewDaemonLifecycleCmds(bundledCLI func(home string) (string, error)) []*cobra.Command {
-	return []*cobra.Command{
+	return append(newDaemonVersionCmds(),
 		newDaemonStartCmd(),
 		newDaemonStopCmd(),
 		newDaemonRestartCmd(),
 		newDaemonReloadCmd(),
 		newDaemonSwapCmd(bundledCLI),
+		NewDaemonRehearseCmd(),
 		newDaemonUpgradeCmd(),
 		newDaemonLogsCmd(),
 		newDaemonDiagnosticsCmd(),
@@ -97,7 +98,7 @@ func NewDaemonLifecycleCmds(bundledCLI func(home string) (string, error)) []*cob
 		newDaemonBackupCmd(),
 		newDaemonExportCmd(), newDaemonImportCmd(),
 		newDaemonStorageCmd(),
-	}
+	)
 }
 
 // NewRootDaemonAliases mirrors Paseo's root shortcuts (start, status, restart, reload) for the daemon commands.
@@ -239,7 +240,7 @@ func NewDaemonStatusCmd() *cobra.Command {
 						endpointNote = " (configured; the daemon of this home does not run)"
 					}
 				}
-				printCluster(out["rpc"])
+				printVersions(out["rpc"])
 				fmt.Printf("Endpoint: %s%s\n", out["endpoint"], endpointNote)
 				if online {
 					fmt.Printf("RPC:      online · serverId=%v · sessions=%v · terminals=%v · uptime=%.0fs\n", st["serverId"], st["sessions"], st["terminals"], st["uptimeSec"])
