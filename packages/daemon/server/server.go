@@ -1486,6 +1486,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			TerminalQuotes:           true,
 			WorkspaceFolders:         true,
 			ImprovePrompts:           true,
+			StartRepository:          true,
 			TranslateReplies:         true,
 			SuggestReplies:           true,
 			SwarmStatus:              true,
@@ -2916,6 +2917,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.watcher.Watch(req.Cwd)
 		}
 		st := d.git.Status(ctx, req.Cwd, d.baseRefFor(req.Cwd, req.BaseBranch))
+		d.noteRepository(ctx, st)
 		d.sendSessionReply(client, protocol.MsgCheckoutStatusResp, sm.RequestID, st, nil)
 
 	case protocol.MsgCheckoutDiffReq:

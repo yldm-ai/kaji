@@ -143,3 +143,46 @@ func TestOlderDaemonLeavesTheFolderAsItWas(t *testing.T) {
 		t.Fatal("the refusal is shown")
 	}
 }
+
+func TestStartRepository(t *testing.T) {
+	app, s, d := startSurfaceApp(t)
+	info := s.ServerInfo.GetUntracked()
+	info.Features.StartRepository = true
+	info.Access = &protocol.SessionAccess{Permissions: []protocol.DaemonPermission{protocol.PermWorkspaceWrite}}
+	s.ServerInfo.Set(info)
+	s.Workspaces.Set(append(s.Workspaces.GetUntracked(), protocol.Workspace{ID: "folder", Cwd: "/folder"}, protocol.Workspace{ID: "plain", Cwd: "/plain"}))
+	s.SelectWorkspace("folder")
+	app.WaitUntil(5*time.Second, func() bool { return len(repositoryPaths(s)) == 2 })
+	if s.StartsRepository() {
+		t.Fatal("a folder that holds repositories offers to become one")
+	}
+	s.SelectWorkspace("plain")
+	app.WaitUntil(5*time.Second, s.StartsRepository)
+
+	// Not in the home folder, not on a host from before this, and not for a guest who only reads.
+	for _, other := range []func(*protocol.ServerInfoPayload){func(i *protocol.ServerInfoPayload) { i.HomeDir = "/plain/" }, func(i *protocol.ServerInfoPayload) { i.Features.StartRepository = false }, func(i *protocol.ServerInfoPayload) { i.Access = nil }} {
+		changed := info
+		other(&changed)
+		s.ServerInfo.Set(changed)
+		if s.StartsRepository() {
+			t.Fatalf("offered on %+v", changed)
+		}
+	}
+	s.ServerInfo.Set(info)
+
+	d.fail("no space left", protocol.MsgCheckoutInitReq)
+	s.StartRepository()
+	app.WaitUntil(5*time.Second, func() bool { return s.StartingRepository.GetUntracked() == "" })
+	if !s.StartsRepository() {
+		t.Fatal("a repository that could not be made cannot be tried again")
+	}
+	d.fail("", protocol.MsgCheckoutInitReq)
+	s.StartRepository()
+	app.WaitUntil(5*time.Second, func() bool {
+		st := s.CheckoutStatus.GetUntracked()
+		return st != nil && st.IsGitRepo && st.Branch == "branch-plain"
+	})
+	if s.StartsRepository() || d.times(protocol.MsgCheckoutInitReq) != 2 {
+		t.Fatalf("offers = %v after %d requests", s.StartsRepository(), d.times(protocol.MsgCheckoutInitReq))
+	}
+}
