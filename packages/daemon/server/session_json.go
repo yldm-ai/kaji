@@ -393,7 +393,8 @@ func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, 
 		it.AutoReview != nil ||
 		it.Compaction != nil ||
 		it.Cancel != nil ||
-		it.Restack != nil {
+		it.Restack != nil ||
+		it.Asked != nil {
 		return dst, false
 	}
 	dst = append(dst, `{"type":`...)

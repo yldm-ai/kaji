@@ -1259,13 +1259,12 @@ func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sy
 		return m.requestPermission(pctx, la, sink, permReq)
 	}
 	req.AskQuestion = func(qctx context.Context, qReq protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
-		sink.passOnText(true)
-		return m.requestQuestion(qctx, la, qReq)
+		return m.requestQuestion(qctx, la, sink, qReq)
 	}
 	return req
 }
 
-func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, req protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, sink *managerSink, req protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
 	if req.ID == "" {
 		req.ID = "qst-" + uuid.NewString()[:8]
 	}
@@ -1275,6 +1274,7 @@ func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, req prot
 	if req.CreatedAt.IsZero() {
 		req.CreatedAt = time.Now().UTC()
 	}
+	row := sink.asked(req)
 	la.mu.Lock()
 	if la.questionWaiters == nil {
 		la.questionWaiters = make(map[string]chan protocol.QuestionAnswerRequest)
@@ -1304,8 +1304,10 @@ func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, req prot
 	select {
 	case <-ctx.Done():
 		m.clearPendingQuestion(la, req.ID)
+		row.left()
 		return protocol.QuestionAnswerRequest{}, ctx.Err()
 	case ans := <-ch:
+		row.answered(ans)
 		return ans, nil
 	}
 }

@@ -692,6 +692,11 @@ func (c *requestCard) question() []core.Node {
 	default:
 		form = append(form, reply(notes, func(v string) { c.App.SetQuestionNotes(q, v) }, off, send))
 	}
+	if len(q.Questions) > 0 {
+		form = append(form, Button{TestID: c.TestID + "-decline", Kind: Plain, Text: func() string { return locales.QuestionDecline(cx) }, Disabled: c.off, OnPress: c.guarded(func() {
+			c.answer(locales.PhoneDeclined(cx), false, func() bool { return c.App.DenyCard(c.Request.Card) })
+		})})
+	}
 	return append(asked, c.answers(core.View{Style: core.Style{Gap: 10}, Children: form}))
 }
 

@@ -317,6 +317,10 @@ func (c *ClaudeProvider) handleClaudeControlTool(
 			replyDeny("User canceled question")
 			return
 		}
+		if ans.Declined() {
+			replyDeny(declinedAnswer(ans))
+			return
+		}
 		updated := make(map[string]any, len(input)+1)
 		for k, v := range input {
 			updated[k] = v

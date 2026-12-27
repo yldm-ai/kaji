@@ -338,6 +338,11 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 		return phoneNote(cx, lucide.MessageSquareX, colors.Faint, func() string { return workspace.PromptCanceledText(cx, item()) })
 	case protocol.TimelineTurnInterrupted:
 		return PhoneTurnInterrupted(cx, item)
+	case protocol.TimelineQuestion:
+		text := func() string { return workspace.AskedText(cx, item().Asked) }
+		return core.Show{When: func() bool { return text() != "" }, Then: func(cx *core.Scope) core.Node {
+			return phoneNote(cx, lucide.MessageCircleQuestionMark, colors.Faint, text)
+		}}
 	case protocol.TimelineVisual:
 		return t.visual(cx, first.Item)
 	case protocol.TimelineRestack:

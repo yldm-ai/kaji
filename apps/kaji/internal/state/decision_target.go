@@ -111,7 +111,7 @@ func (s *AppState) answerCard(c SlotCard, approved bool) bool {
 	}
 	a := s.QuestionAnswerOf(q)
 	req := protocol.QuestionAnswerRequest{SessionID: c.Session.ID, QuestionID: c.Question.ID, Approved: approved}
-	if q.Kind == QuestionKindPlan {
+	if q.Kind == QuestionKindPlan || !approved {
 		req.Feedback = strings.TrimSpace(a.Notes)
 	} else {
 		req.Answers = a.formAnswers()

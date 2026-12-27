@@ -320,7 +320,7 @@ func (s *AppState) SubmitQuestion(q protocol.SessionQuestionRequest) {
 	s.AnswerQuestion(req)
 }
 
-// DeclineQuestion answers q with a refusal: a plan goes back for revision with its feedback.
+// DeclineQuestion answers q with a refusal, for which the notes give the reason: a plan goes back for revision, and a form stays without an answer.
 func (s *AppState) DeclineQuestion(q protocol.SessionQuestionRequest) {
 	a := core.Untracked(s.Scope, func() QuestionAnswer { return s.QuestionAnswerOf(q) })
 	s.AnswerQuestion(protocol.QuestionAnswerRequest{SessionID: q.SessionID, QuestionID: q.ID, Feedback: strings.TrimSpace(a.Notes)})

@@ -244,6 +244,14 @@ func TestAChoiceTakesAnAnswerInOnesOwnWords(t *testing.T) {
 		t.Fatalf("the tap answered %q", got)
 	}
 
+	// Or none of it is answered.
+	app, _ = startQuestion(t, item)
+	app.Press("id:request-decline")
+	app.Settle()
+	if !app.Exists("id:request-outcome") || !app.Exists("text:Declined") {
+		t.Fatal("a question cannot be declined")
+	}
+
 	// A session that takes its options only gets no words it would drop.
 	item.OptionsOnly = true
 	app, _ = startQuestion(t, item)

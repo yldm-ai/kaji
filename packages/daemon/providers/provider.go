@@ -73,6 +73,15 @@ func questionNote(questions []protocol.SessionQuestionItem, answers map[string]s
 	return strings.TrimSpace(answers[protocol.QuestionNotes])
 }
 
+// declinedAnswer tells the session that the user answered none of its questions, with the reason if there is one.
+func declinedAnswer(ans protocol.QuestionAnswerRequest) string {
+	text := "The user chose not to answer."
+	if reason := strings.TrimSpace(ans.Feedback); reason != "" {
+		text = "The user chose not to answer and says: " + reason
+	}
+	return text + "\nDo not ask the same again. Go on as far as you can without the answer and say what you assumed."
+}
+
 // EventSink receives real-time normalized events from a provider during a turn.
 type EventSink interface {
 	OnReasoningDelta(text string)

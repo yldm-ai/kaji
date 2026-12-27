@@ -1507,6 +1507,26 @@ questionSubmit:
   message: Submit Answer
 questionOtherPlaceholder:
   message: Custom answer (optional)…
+questionDecline:
+  message: Decline
+questionLater:
+  message: Later
+questionTakeUp:
+  message: Answer
+askedApproved:
+  message: Plan approved
+askedRevised:
+  message: Plan sent back
+askedDeclined:
+  message: Declined to answer
+askedUnanswered:
+  message: Not answered before the turn ended
+askedSecret:
+  message: Answered, not kept here
+askedNone:
+  message: None of the options
+phoneDeclined:
+  message: Declined
 questionAttach:
   message: "Attach files"
 questionRemoveAttachment:

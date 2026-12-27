@@ -331,7 +331,8 @@ func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, 
 		it.AutoReview != nil ||
 		it.Compaction != nil ||
 		it.Cancel != nil ||
-		it.Restack != nil {
+		it.Restack != nil ||
+		it.Asked != nil {
 		return dst, false
 	}
 
@@ -556,6 +557,8 @@ func internTimelineItemType(s string) protocol.TimelineItemType {
 		return protocol.TimelineRestack
 	case string(protocol.TimelineTurnInterrupted):
 		return protocol.TimelineTurnInterrupted
+	case string(protocol.TimelineQuestion):
+		return protocol.TimelineQuestion
 	default:
 		return protocol.TimelineItemType(s)
 	}

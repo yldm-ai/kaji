@@ -1005,7 +1005,7 @@ func (t *museTurn) question(q msp.Question) {
 	}
 	ans, err := t.req.AskQuestion(t.ctx, qr)
 	if err != nil || !ans.Approved {
-		reason := ans.Feedback
+		reason := declinedAnswer(ans)
 		if err != nil {
 			reason = err.Error()
 		}

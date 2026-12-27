@@ -362,7 +362,7 @@ func controlDecided(cx *core.Scope, m protocol.BotItem) string {
 // controlDoing says what the session of rows does, the tool it called last, and what it did last once its host is gone. It is empty while the session thinks or writes.
 func controlDoing(cx *core.Scope, rows []protocol.TimelineRow, now bool) string {
 	i := len(rows) - 1
-	for i >= 0 && (rows[i].Retired || rows[i].Item.Type == protocol.TimelineTodo || rows[i].Item.Type == protocol.TimelineNotification || rows[i].Item.Type == protocol.TimelineAutoReview) {
+	for i >= 0 && (rows[i].Retired || rows[i].Item.Type == protocol.TimelineTodo || rows[i].Item.Type == protocol.TimelineNotification || rows[i].Item.Type == protocol.TimelineAutoReview || rows[i].Item.Type == protocol.TimelineQuestion) {
 		i--
 	}
 	if i < 0 || rows[i].Item.Type != protocol.TimelineToolCall || rows[i].Item.Detail == nil {

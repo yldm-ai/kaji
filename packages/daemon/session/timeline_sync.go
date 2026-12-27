@@ -152,7 +152,7 @@ func (w *jsonCountWriter) Write(p []byte) (int, error) {
 // when the row contains arbitrary map/struct fields that require exact JSON measurement.
 func timelineRowMaxJSONBytes(r *protocol.TimelineRow) (int, bool) {
 	it := &r.Item
-	if it.Restack != nil || len(it.PluginData) > 0 {
+	if it.Restack != nil || it.Asked != nil || len(it.PluginData) > 0 {
 		return 0, false
 	}
 	if u := it.TurnUsage; u != nil {

@@ -234,6 +234,9 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 		if err != nil {
 			return TurnResult{}, err
 		}
+		if ans.Declined() {
+			extraNotes += "\n- Went on without an answer"
+		}
 		for k, v := range ans.Answers {
 			extraNotes += fmt.Sprintf("\n- Selected **%s**: `%s`", k, v)
 		}

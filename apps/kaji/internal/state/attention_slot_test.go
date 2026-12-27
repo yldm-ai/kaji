@@ -54,7 +54,7 @@ func testSlot(cards []SlotCard) *AttentionSlotState {
 		ServerInfo:        core.NewSignal(cx, protocol.ServerInfoPayload{}),
 		RemoteSessions:    core.NewSignalFunc(cx, map[string]RemoteHost(nil), nil),
 	}
-	sl := &AttentionSlotState{app: app, current: core.NewSignal(cx, ""), Next: core.NewSignal(cx, ""), Open: core.NewSignal(cx, false)}
+	sl := &AttentionSlotState{app: app, current: core.NewSignal(cx, ""), Next: core.NewSignal(cx, ""), Open: core.NewSignal(cx, false), aside: core.NewSignalFunc[map[string]bool](cx, nil, nil)}
 	sl.Cards = core.NewMemoFunc(cx, func() []SlotCard { return cards }, nil)
 	return sl
 }
@@ -104,6 +104,33 @@ func TestAttentionSlotDenyWithReasonOnlyForPermissions(t *testing.T) {
 	}
 	if got := p.app.ComposerDraft.GetUntracked(); got != "not on this branch" {
 		t.Fatalf("offline decision lost the reason: %q", got)
+	}
+}
+
+// A question that was put aside answers no key before it shows again, and the ones beside it stay as they are.
+func TestAQuestionPutAsideTakesNoAnswerUnseen(t *testing.T) {
+	q := protocol.SessionQuestionRequest{ID: "q", Kind: "question", Questions: []protocol.SessionQuestionItem{{Header: "Database", Options: []protocol.SessionQuestionOption{{Label: "SQLite"}, {Label: "PostgreSQL"}}}}}
+	sl := testSlot([]SlotCard{{Key: "question:q", Kind: SlotQuestion, Session: protocol.SessionSnapshot{ID: "a"}, Question: q}, {Key: "question:r", Kind: SlotQuestion}})
+	sl.app.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", PendingQuestions: []protocol.SessionQuestionRequest{q}}})
+	aside := func(key string) bool { return core.Untracked(sl.app.Scope, func() bool { return sl.Aside(key) }) }
+	offers := func() bool {
+		return core.Untracked(sl.app.Scope, func() bool { return sl.Offers("attention.deny") || sl.Offers("attention.option.1") })
+	}
+	if !offers() {
+		t.Fatal("a question on show can be declined")
+	}
+	for name, key := range map[string]func() bool{"a digit": func() bool { return sl.Option(1) }, "decline": sl.Deny, "approve": func() bool { return sl.Approve(false) }} {
+		sl.PutAside("question:r", true)
+		sl.PutAside("question:q", true)
+		if !aside("question:q") || offers() {
+			t.Fatalf("%s: the question is not put aside", name)
+		}
+		if !key() || aside("question:q") || !aside("question:r") {
+			t.Errorf("%s does not show the question again, and only that one", name)
+		}
+		if a := core.Untracked(sl.app.Scope, func() QuestionAnswer { return sl.app.QuestionAnswerOf(q) }); len(a.Picked) != 0 {
+			t.Errorf("%s picked %v unseen", name, a.Picked)
+		}
 	}
 }
 

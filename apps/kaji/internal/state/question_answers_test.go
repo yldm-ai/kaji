@@ -67,3 +67,19 @@ func TestNotesAloneAnswerAForm(t *testing.T) {
 		t.Fatalf("answers = %v, want the words alone", req.Answers)
 	}
 }
+
+// A refusal carries the words that were typed as its reason, and nothing that was picked before.
+func TestDecliningAFormSendsNoAnswer(t *testing.T) {
+	s, d, _ := newPromptTestState(t)
+	s.QuestionAnswers = core.NewSignalFunc(s.Scope, map[string]QuestionAnswer(nil), nil)
+	s.QuestionDrafts = core.NewSignalFunc(s.Scope, questionDraftMap(nil), nil)
+	q := protocol.SessionQuestionRequest{ID: "q1", SessionID: "se-1", Questions: []protocol.SessionQuestionItem{{Header: "Database", Options: []protocol.SessionQuestionOption{{Label: "SQLite"}}}}}
+	s.PickQuestionOption(q, 0, "SQLite")
+	s.SetQuestionNotes(q, " Not before Monday ")
+	s.DeclineQuestion(q)
+	var req protocol.QuestionAnswerRequest
+	d.next(t, &req)
+	if !req.Declined() || req.Feedback != "Not before Monday" {
+		t.Fatalf("request = %+v", req)
+	}
+}

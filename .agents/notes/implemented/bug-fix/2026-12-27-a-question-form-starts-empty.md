@@ -27,4 +27,4 @@ A form with the questions of an agent showed the first option of every single ch
 
 - `TestNotesAloneAnswerAForm`, `TestTypedAnswersGoUnderTheirQuestions` and `TestPickQuestionDigitAdvancesThroughSingleChoices` in `internal/state`.
 - `TestEachOpenQuestionHasItsOwnField` and `TestAChoiceTakesAnAnswerInOnesOwnWords` in `internal/ui/phone`.
-- `TestKajiDesktopWorkflow` sees that the button is off until an option is chosen.
+- `TestKajiDeepParityVisualAcceptance` sees that the button is off until an option is chosen.

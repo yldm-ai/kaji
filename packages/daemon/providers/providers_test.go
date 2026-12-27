@@ -781,6 +781,33 @@ func TestCodexGetsTheTextTypedBesideAQuestion(t *testing.T) {
 	}
 }
 
+// A refusal is no empty answer: the agent hears that nobody chose, with the reason when there is one.
+func TestARefusedFormReachesTheAgentAsOne(t *testing.T) {
+	declined := func(_ context.Context, req protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+		return protocol.QuestionAnswerRequest{QuestionID: req.ID, Feedback: "ask me tomorrow"}, nil
+	}
+	const want = "The user chose not to answer and says: ask me tomorrow"
+
+	sink := newRecordingSink()
+	_, err := NewCodexProvider(protocol.ProviderUserConf{BinaryPath: writeHelperWrapper(t, "codex-app-server")}).RunTurn(context.Background(), TurnRequest{
+		Cwd: t.TempDir(), Prompt: "deploy", AskQuestion: declined,
+		AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+			return protocol.PermissionAllowOnce, nil
+		},
+	}, sink)
+	if err != nil || !strings.Contains(sink.assistant, " answer="+want) {
+		t.Errorf("Codex: %q, %v", sink.assistant, err)
+	}
+
+	var line any
+	NewClaudeProvider(protocol.ProviderUserConf{}).handleClaudeControlTool(context.Background(), "r1", "AskUserQuestion",
+		map[string]any{"questions": []any{map[string]any{"question": "Where?"}}}, TurnRequest{AskQuestion: declined}, func(v any) { line = v })
+	b, err := json.Marshal(line)
+	if err != nil || !strings.Contains(string(b), `"behavior":"deny"`) || !strings.Contains(string(b), want) {
+		t.Errorf("Claude Code: %s, %v", b, err)
+	}
+}
+
 func TestCodexHandsBackASteerTheAppServerRefused(t *testing.T) {
 	p := NewCodexProvider(protocol.ProviderUserConf{BinaryPath: writeHelperWrapper(t, "codex-app-server-steer")})
 	steerCh := make(chan string, 1)
