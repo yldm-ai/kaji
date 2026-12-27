@@ -43,6 +43,8 @@ type recordingSink struct {
 	usage     *protocol.SessionUsage
 	observed  []usage.Observation
 	compacted []protocol.CompactionDetail
+	// compacting counts the compactions that began.
+	compacting int
 }
 
 func newRecordingSink() *recordingSink {
@@ -83,6 +85,12 @@ func (s *recordingSink) OnNotice(severity, text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.notices = append(s.notices, severity+":"+text)
+}
+
+func (s *recordingSink) OnCompactionStart() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.compacting++
 }
 
 func (s *recordingSink) OnCompaction(d protocol.CompactionDetail) {
@@ -658,8 +666,8 @@ func TestPiRPCProviderRoundTrip(t *testing.T) {
 	if !askedPerm {
 		t.Fatal("expected Pi extension_ui_request permission callback")
 	}
-	if want := (protocol.CompactionDetail{Trigger: protocol.CompactionAuto, BeforeTokens: 182000}); len(sink.compacted) != 1 || sink.compacted[0] != want {
-		t.Fatalf("compactions = %+v, want %+v alone", sink.compacted, want)
+	if want := []protocol.CompactionDetail{{Trigger: protocol.CompactionAuto, Error: "overloaded"}, {Trigger: protocol.CompactionAuto, BeforeTokens: 182000}}; sink.compacting != 2 || !slices.Equal(sink.compacted, want) || len(sink.notices) != 0 {
+		t.Fatalf("%d compactions began and ended as %+v, want %+v without the notices %q", sink.compacting, sink.compacted, want, sink.notices)
 	}
 	if sink.assistant != "pi-reply-ok" {
 		t.Fatalf("unexpected Pi reply: %q", sink.assistant)

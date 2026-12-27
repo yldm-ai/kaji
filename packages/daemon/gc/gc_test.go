@@ -96,7 +96,7 @@ func TestPruneCacheRemovesTheLeastRecentlyUsed(t *testing.T) {
 	}
 }
 
-// Two hours of grace once left a cache of 78 GB whole while the disk filled up, and 78 of 84 GB on a host with a limit of 20.
+// Go refreshes the time of an entry at most hourly, so one that looks 59 minutes old may have been read a moment ago. A shorter grace on a low disk once took the standard library from a release that was compiling.
 func TestPruneCacheGrace(t *testing.T) {
 	now, ctx := time.Now(), context.Background()
 	const block = 4096
@@ -108,13 +108,13 @@ func TestPruneCacheGrace(t *testing.T) {
 		short int64
 	}{
 		{"over the limit", block, 0, 2, 3 * block},
-		{"low disk", 100 * block, 3 * block, 3, 0},
-		{"low disk that is short of everything", 100 * block, 100 * block, 4, 96 * block},
-		{"both, with the disk satisfied", block, block, 2, 3 * block},
+		{"low disk", 100 * block, block, 1, 0},
+		{"low disk that is short of everything", 100 * block, 100 * block, 2, 98 * block},
+		{"both", block, 3 * block, 2, 3 * block},
 	} {
 		dir := t.TempDir()
 		var entries []string
-		for i, minutes := range []int{119, 92, 88, 32, 28, 0} {
+		for i, minutes := range []int{180, 121, 119, 59, 31, 0} {
 			entries = append(entries, write(t, entry(dir, i, "-d"), 100, now.Add(-time.Duration(minutes)*time.Minute)))
 		}
 		plan, err := PruneCache(ctx, dir, c.limit, c.free, now, true)

@@ -37,8 +37,8 @@ func WaitingSessions(t *testing.T) {
 		t.Helper()
 		app.WaitFor("id:sidebar-group-inbox:working >> id:ws-row-"+workspaceID, 8*time.Second)
 		app.WaitUntil(5*time.Second, func() bool {
-			state := "id:ws-state-" + workspaceID
-			return app.Exists(state) && app.Find(state).Text == text
+			activity := "id:ws-activity-" + workspaceID
+			return app.Exists(activity) && app.Find(activity).Text == text
 		})
 	}
 

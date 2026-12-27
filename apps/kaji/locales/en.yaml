@@ -9562,6 +9562,8 @@ phThreadSearched:
   message: "{count, plural, one {searched once} other {searched # times}}"
 phThreadUsed:
   message: "{count, plural, one {used # tool} other {used # tools}}"
+phThreadAllowed:
+  message: "{count, plural, one {# action} other {# actions}} approved automatically"
 phThreadSteps:
   message: "{count, plural, one {# step} other {# steps}}"
 phThreadEarlier:

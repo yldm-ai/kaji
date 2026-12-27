@@ -2,6 +2,7 @@ package chatview
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,6 +20,8 @@ const (
 	PhoneRow PhoneKind = iota
 	// PhoneWork is everything the session did in one turn, in one row.
 	PhoneWork
+	// PhoneAllowed is what auto mode and plugins let through in one turn, in one row.
+	PhoneAllowed
 	// PhoneFiles is what a finished turn changed.
 	PhoneFiles
 	// PhoneTime says when the conversation went on after a pause.
@@ -31,7 +34,7 @@ type PhoneEntry struct {
 	Key string
 	// Row is the row of a PhoneRow, and for PhoneFiles the one that carries the turn's diff.
 	Row *protocol.TimelineRow
-	// Turn is the sequence of the row the turn of a PhoneWork starts with, and Steps what the session did in it, oldest first: its tool calls, thoughts and task lists, and once the turn is folded what it said before its answer.
+	// Turn is the sequence of the row the turn of a PhoneWork or PhoneAllowed starts with. Steps is what the session did in it, oldest first: its tool calls, thoughts and task lists, and once the turn is folded what it said before its answer. For a PhoneAllowed they are the decisions.
 	Turn  int64
 	Steps []*protocol.TimelineRow
 	// Elapsed is how long a finished turn took.
@@ -56,6 +59,7 @@ func PhoneTurns(rows []protocol.TimelineRow, open, working bool, unfolded func(t
 
 func appendPhoneTurn(out, rest []PhoneEntry, turn []*protocol.TimelineRow, open, working bool, unfolded func(int64) bool) ([]PhoneEntry, []PhoneEntry) {
 	id := turn[0].Sequence
+	allowed := PhoneEntry{Kind: PhoneAllowed, Key: allowedKey(id), Turn: id}
 	work := PhoneEntry{Kind: PhoneWork, Key: workKey(id), Turn: id, Live: working, Elapsed: turn[len(turn)-1].Timestamp.Sub(turn[0].Timestamp)}
 	if isTurnTriggerPtr(turn[0]) {
 		out = append(out, PhoneEntry{Kind: PhoneRow, Key: rowKey(turn[0].Sequence), Row: turn[0]})
@@ -75,6 +79,8 @@ func appendPhoneTurn(out, rest []PhoneEntry, turn []*protocol.TimelineRow, open,
 		}
 		switch {
 		case i == 0 && isTurnTriggerPtr(r):
+		case isAllowedPtr(r):
+			allowed.Steps = append(allowed.Steps, r)
 		case isStepPtr(r), fold && r.Item.Type == protocol.TimelineAssistantMessage && i < answer:
 			if contiguous {
 				if stepStart < 0 {
@@ -101,7 +107,13 @@ func appendPhoneTurn(out, rest []PhoneEntry, turn []*protocol.TimelineRow, open,
 	if shown && fold {
 		out = append(out, work)
 	}
+	if fold && len(allowed.Steps) > 0 {
+		out = append(out, allowed)
+	}
 	out = append(out, rest...)
+	if !fold && len(allowed.Steps) > 0 {
+		out = append(out, allowed)
+	}
 	if shown && !fold {
 		out = append(out, work)
 	}
@@ -110,6 +122,14 @@ func appendPhoneTurn(out, rest []PhoneEntry, turn []*protocol.TimelineRow, open,
 	}
 	return out, rest
 }
+
+// isAllowedPtr reports whether r says that auto mode or a plugin let an action through, which nobody has to read unless they look for it.
+func isAllowedPtr(r *protocol.TimelineRow) bool {
+	a := r.Item.AutoReview
+	return r.Item.Type == protocol.TimelineAutoReview && a != nil && !a.Notice && a.Decision == protocol.AutoReviewAllow
+}
+
+func allowedKey(turn int64) string { return "a:" + strconv.FormatInt(turn, 10) }
 
 // isStep reports whether r is part of what the session did rather than something it says to the user.
 func isStep(r protocol.TimelineRow) bool {
