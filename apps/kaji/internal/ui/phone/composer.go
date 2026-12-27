@@ -35,7 +35,7 @@ func (c Composer) Render(cx *core.Scope) core.Node {
 	send := func() { whole.Take(field, c.OnSend) }
 	return core.View{Style: core.Style{Padding: core.Edges{Top: 6, Right: 8, Bottom: 8, Left: 8}, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Background: colors.Background()} }, Children: []core.Node{
 		core.View{TestID: c.TestID + "-box", Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Width: core.Pct(100), MaxWidth: core.Pt(MaxWidth), Padding: core.Edges{Left: 15}}, StyleFunc: func() core.Style { return MessageField(colors) }, Children: []core.Node{
-			base.Input{TestID: c.TestID, Ref: field, Value: c.Value, OnChange: c.OnChange, LabelFunc: c.Placeholder, PlaceholderFunc: c.Placeholder, Disabled: c.Disabled, Multiline: true, SubmitBehavior: enter, OnSubmit: func(string) { send() }, OnCompositionChange: whole.Composition,
+			base.Input{TestID: c.TestID, Ref: field, Value: c.Value, OnChange: c.OnChange, LabelFunc: c.Placeholder, PlaceholderFunc: c.Placeholder, Disabled: c.Disabled, Multiline: true, ContinueLists: true, SubmitBehavior: enter, OnSubmit: func(string) { send() }, OnCompositionChange: whole.Composition,
 				Style: TypeComposer.Merge(Grow).Merge(core.Style{Padding: core.Edges{Top: 9, Right: 10, Bottom: 10}, MinHeight: core.Pt(Target), MaxHeight: core.Pt(144)}),
 				StyleFunc: func() core.Style {
 					return core.Style{Color: colors.Text(), PlaceholderColor: colors.Faint(), CaretColor: colors.Waiting(), SelectionColor: cx.Palette().Selection}

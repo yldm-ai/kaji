@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,17 +38,24 @@ const (
 	maxAge   = 24 * time.Hour
 	// maxRetryDelay is also about how long the events wait after an unreachable receiver is back.
 	maxRetryDelay = 15 * time.Second
+	// backlogSettle is how long a new summary of old events waits for more of them: a host whose link is back sends what it has at once.
+	backlogSettle = time.Second
+	// latencySamples is how many deliveries the latency is taken from.
+	latencySamples = 1000
 )
 
 // errClosing ends the attempts of an event that the next run of the daemon delivers.
 var errClosing = errors.New("the daemon is stopping")
+
+// errOutdated ends the attempts of an event that the summary of old events takes in.
+var errOutdated = errors.New("the event is too old")
 
 type cachedUnixSec struct {
 	sec int64
 	str string
 }
 
-// Sender posts events one at a time, in the order they were emitted. An event that fails is retried before the next one is sent. What is not delivered when the daemon stops waits in a file for its next start.
+// Sender posts events one at a time, in the order they were emitted. An event that fails is retried before the next one is sent. What is not delivered when the daemon stops waits in a file for its next start. What gets older than protocol.StaleEventAge is counted in one summary instead, unless it is a failure.
 type Sender struct {
 	serverID   string
 	config     func() protocol.EventWebhookConfig
@@ -68,6 +76,11 @@ type Sender struct {
 	onDisk      bool
 	deliveredAt time.Time
 	lastError   string
+	// settled is when a summary of old events may go out.
+	settled time.Time
+	// took has the time from event to receiver of the last deliveries, and tookNext where the next one goes once it is full.
+	took     []time.Duration
+	tookNext int
 	// wake tells run of a new event, and closing that Close was called.
 	wake    chan struct{}
 	closing chan struct{}
@@ -110,6 +123,8 @@ type delivery struct {
 	body          []byte
 	// at is when the event happened; an unreachable receiver is tried until it is too long ago.
 	at time.Time
+	// outdated reports whether the event should no longer be sent as it is; nil never does.
+	outdated func() bool
 }
 
 // New starts a sender, which first sends what file has from the last run. read is called for every event, so a changed config applies at once.
@@ -226,6 +241,9 @@ func (s *Sender) Emit(ev protocol.HookEvent) {
 	if s.sending {
 		waiting--
 	}
+	if waiting >= s.size && s.sweepLocked(time.Now()) {
+		waiting = len(s.queue)
+	}
 	if waiting >= s.size {
 		s.log.Warn("event webhook: event dropped, too many are waiting", "event", ev.Type, "id", ev.ID)
 		return
@@ -244,7 +262,7 @@ func (s *Sender) Emit(ev protocol.HookEvent) {
 func (s *Sender) Delivery() protocol.WebhookDelivery {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := protocol.WebhookDelivery{Waiting: len(s.queue), Error: s.lastError}
+	out := protocol.WebhookDelivery{Waiting: len(s.queue), Error: s.lastError, Latency: protocol.NewEventLatency(s.took)}
 	if !s.deliveredAt.IsZero() {
 		at := s.deliveredAt.UTC()
 		out.DeliveredAt = &at
@@ -284,17 +302,71 @@ func (s *Sender) Close(grace time.Duration) {
 	s.cancel()
 }
 
+// sweepLocked replaces the waiting events that are too old with one summary at the end of the queue, which takes in an earlier one, and reports whether there were any. The event being sent stays.
+func (s *Sender) sweepLocked(now time.Time) bool {
+	first := 0
+	if s.sending {
+		first = 1
+	}
+	if !slices.ContainsFunc(s.queue[first:], func(ev protocol.HookEvent) bool { return ev.Stale(now) }) {
+		return false
+	}
+	backlog, summarized := &protocol.HookBacklog{}, false
+	queue := slices.Clone(s.queue[:first])
+	for _, ev := range s.queue[first:] {
+		if ev.Backlog == nil && !ev.Stale(now) {
+			queue = append(queue, ev)
+			continue
+		}
+		summarized = summarized || ev.Backlog != nil
+		backlog.Add(&ev)
+	}
+	// A new ID and number each time: the receiver may have an earlier summary although its answer got lost.
+	sum := protocol.HookEvent{ID: uuid.NewString(), Type: protocol.HookEventsBacklog, Time: now.UTC(), ServerID: s.serverID, Backlog: backlog}
+	s.numbers.next(&sum)
+	s.saveNumbersLocked()
+	sum.Summary = sum.Describe()
+	s.queue = append(queue, sum)
+	if !summarized {
+		s.settled = now.Add(backlogSettle)
+	}
+	if s.onDisk {
+		s.saveLocked()
+	}
+	return true
+}
+
+// outdated reports whether ev, which could not be delivered yet, has to go through sweepLocked: it got too old, or is a summary and more events did.
+func (s *Sender) outdated(ev protocol.HookEvent) bool {
+	now := time.Now()
+	if ev.Backlog == nil {
+		return ev.Stale(now)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.queue, func(ev protocol.HookEvent) bool { return ev.Stale(now) })
+}
+
 // next waits for the first waiting event. It returns false once the sender is closed and nothing is left to try.
 func (s *Sender) next() (protocol.HookEvent, bool) {
 	for {
 		s.mu.Lock()
+		closed := s.closed
 		if len(s.queue) > 0 {
+			s.sweepLocked(time.Now())
 			ev := s.queue[0]
+			if wait := time.Until(s.settled); ev.Backlog != nil && wait > 0 && !closed {
+				s.mu.Unlock()
+				select {
+				case <-time.After(wait):
+				case <-s.closing:
+				}
+				continue
+			}
 			s.sending = true
 			s.mu.Unlock()
 			return ev, s.ctx.Err() == nil
 		}
-		closed := s.closed
 		s.mu.Unlock()
 		if closed {
 			return protocol.HookEvent{}, false
@@ -316,7 +388,13 @@ func (s *Sender) run() {
 		}
 		body, err := json.Marshal(ev)
 		if err == nil {
-			err = s.deliver(delivery{id: ev.ID, eventType: ev.Type, body: body, at: ev.Time})
+			err = s.deliver(delivery{id: ev.ID, eventType: ev.Type, body: body, at: ev.Time, outdated: func() bool { return s.outdated(ev) }})
+		}
+		if errors.Is(err, errOutdated) {
+			s.mu.Lock()
+			s.sending = false
+			s.mu.Unlock()
+			continue
 		}
 		if err != nil && (errors.Is(err, errClosing) || s.ctx.Err() != nil) {
 			return
@@ -332,6 +410,19 @@ func (s *Sender) run() {
 		}
 		s.mu.Unlock()
 	}
+}
+
+// measure remembers how long an event took. The clock of the host it is from can be ahead.
+func (s *Sender) measure(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d = max(d, 0)
+	if len(s.took) < latencySamples {
+		s.took = append(s.took, d)
+		return
+	}
+	s.took[s.tookNext] = d
+	s.tookNext = (s.tookNext + 1) % latencySamples
 }
 
 // keep saves what is left when the sender ends.
@@ -359,6 +450,9 @@ func (s *Sender) deliver(d delivery) error {
 	for answers := 0; ; {
 		code, err := s.post(d)
 		s.note(code, err)
+		if err == nil && code != 0 && !d.at.IsZero() && d.eventType != protocol.HookEventsBacklog {
+			s.measure(time.Since(d.at))
+		}
 		if err == nil {
 			return nil
 		}
@@ -395,6 +489,9 @@ func (s *Sender) deliver(d delivery) error {
 			return errClosing
 		case <-t.C:
 		}
+		if d.outdated != nil && d.outdated() {
+			return errOutdated
+		}
 	}
 }
 
@@ -425,7 +522,7 @@ func (s *Sender) requestTemplate(rawURL string) (*http.Request, error) {
 // post makes one attempt, unless the event was switched off while it waited.
 func (s *Sender) post(d delivery) (int, error) {
 	cfg := s.config()
-	if !cfg.Wants(d.eventType) {
+	if !cfg.Wants(d.eventType) && (cfg.URL == "" || d.eventType != protocol.HookEventsBacklog) {
 		return 0, nil
 	}
 	return s.send(s.ctx, cfg, d)

@@ -394,7 +394,7 @@ func FirstRunCompanyNarrow(t *testing.T) {
 	}
 }
 
-// ExistingUserCompany: a client that finished onboarding before, connecting to a host that never set up its company, gets the company step alone ahead of What's New. The host's refusal to close a floor someone works on shows on the step and keeps it open; the saved company never asks again.
+// ExistingUserCompany: a client that finished onboarding before, connecting to a host that never set up its company, gets the company step alone. What's New stays away, since Kaji Desktop announces the releases. The host's refusal to close a floor someone works on shows on the step and keeps it open; the saved company never asks again.
 func ExistingUserCompany(t *testing.T) {
 	d := fixture.StartTestDaemon(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -429,8 +429,10 @@ func ExistingUserCompany(t *testing.T) {
 	if p, _ := fixture.StudioCompany(t, d); p.Revision != 1 || p.Floors != 5 {
 		t.Fatalf("the company setup saved %+v", p)
 	}
-	// The release notes the client has not seen follow once the company is set up.
-	app.WaitFor("id:changelog-dialog", 5*time.Second)
+	app.Settle()
+	if app.Exists("id:changelog-dialog") {
+		t.Fatal("Studio opened the release notes of Kaji Desktop")
+	}
 }
 
 // SecondClientSkipsCompany: a fresh client on a host another client already set up goes from its language straight to its own appearance.

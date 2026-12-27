@@ -4,6 +4,7 @@ package worktree
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -198,8 +199,10 @@ func portFromScript(req PortRequest) (int, error) {
 		"PASEO_BRANCH_NAME="+req.Branch,
 		"PASEO_WORKTREE_PATH="+req.Cwd,
 	)
+	// What the script left running in the background may hold its output for good.
+	cmd.WaitDelay = 2 * time.Second
 	out, err := cmd.Output()
-	if err != nil {
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return 0, fmt.Errorf("service port script %q failed: %w", script, err)
 	}
 	if len(out) > 1024 {

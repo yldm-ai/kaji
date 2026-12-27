@@ -16,7 +16,7 @@ The pages come from [nsgo-office](https://github.com/nsgo-dev/nsgo-office), in `
 - **One set of controls for all formats**, built on the interfaces of the root package. The pane's find bar drives the viewer's search. On phones the pages are zoomed with two fingers, and the outline and the zoom buttons are left out.
 - **The phone only reads.** It has the same switch, but the editor's view shows the document without letting it be changed, as the phone's app changes no files.
 - **Links** go through `chatview.ClassifyDocumentLink`, as those of Markdown documents: web links and files of the workspace open, nothing else.
-- **The browser build does without it.** nsgo-office is private and the repository is public, so the web build and the Docker image have to compile without access. `document_view_js.go` leaves Office documents in the editor and PDFs to be saved, and the Dockerfile puts an empty module in its place, as for nsgo-voice.
+- **The browser build does without it.** nsgo-office is private and the repository is public, so the web build and the Docker image have to compile without access. `document_view_js.go` leaves Office documents in the editor and PDFs to be saved, and the Dockerfile puts an empty module in its place, as for nsgo-voice. That module has an empty package for each one the app imports, since `nsgo build` lists the app's packages for the build computer and falls back to `go mod tidy`, which needs the real module, when one is missing.
 - **Trusted builds read the module with `NSGO_OFFICE_READ_TOKEN`**, in the action `private-modules`. `release-on-main.yml` starts no release while the secret is missing, so no version is used up.
 
 ## Alternatives considered

@@ -67,4 +67,12 @@ func FavoriteModels(t *testing.T) {
 	app.WaitFor("id:home-favorite-gpt-6-luna", 3*time.Second)
 	app.Press("id:home-favorite-gpt-6-luna")
 	app.WaitFor("id:home-config-face >> text:/GPT-6-Luna/", 3*time.Second)
+	app.Press("id:home-config")
+	app.WaitFor("id:home-model", 3*time.Second)
+	app.Press("id:home-model")
+	app.WaitFor("id:home-model-default", 3*time.Second)
+	app.Settle()
+	app.Screenshot("favorite-models/after-home-menu")
+	app.Press("id:home-model-default")
+	app.WaitFor("id:home-config-face >> text:/Default/", 3*time.Second)
 }

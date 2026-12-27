@@ -52,6 +52,10 @@
 - The test of an MCP server also shows its tools with what each one does, folded under the server, and so does `kaji mcp test`.
 - Sessions that may control a Mac can press buttons, choose menu items and fill in fields by name instead of guessing from a picture, without moving your pointer; password apps, System Settings and Kaji itself stay off limits.
 - A goal that the agent reports as reached now ends also when its reason has a brace or a code fence in it, instead of starting another turn.
+- Usage also shows Claude's weekly limits for Opus and Sonnet, finds the limits of Codex and Claude Code when Kaji cannot read their sign-in, and stays up to date for Antigravity while you use it.
+- Importing a session of Codex or Claude Code lists only those you began there yourself, up to 100 each, by what you asked first, and opens one in the workspace of its folder instead of the one on screen.
+- A session tells you when a shared MCP server gives its agent no tools, because it lacks a secret, its sign-in ended or it did not start, and Settings shows it too; several servers can be added there by pasting their `mcpServers` JSON.
+- An agent that cannot reopen a conversation gets the chat history with each message instead of forgetting all that was said, and the chat tells you so.
 
 ### Swarms and parallel work
 
@@ -70,6 +74,9 @@
 
 ### Chat
 
+- A side chat starts with four times as much of the conversation beside it, so it can answer about more than the last turn, and text selected in a reply can be asked about in one, on the phone too. On the desktop its messages take files.
+- The model menu on Home has "Default", which leaves the model to the agent, and no longer lists the models you hid in Settings.
+- "@" in the message box finds files and folders anywhere in the workspace, where it knew only those in its top folder.
 - Rewind shows the message it goes back to and steps to earlier ones, a conversation can be copied or saved before it has loaded, and the notice of a retry counts down.
 - For an agent that takes no messages during a turn, such as Claude Code, the menu beside Send and the phone now say that your message runs right after the turn, where they promised to steer or interrupt it.
 - A form with the questions of an agent starts with nothing chosen, on the computer and the phone, so what you type goes out alone and no option goes along that you did not pick.
@@ -206,6 +213,7 @@
 - In a short window the Review tab keeps its room for the diff: the comments fold to one line under it, which opens them.
 - The daemon's process number shows as a whole number, and a folder with several repositories no longer offers a Push that does nothing.
 - A change of thousands of files opens, scrolls and hides its tests at once, on the desktop and on the phone, without the long wait of before.
+- The keys for the next and the previous change stop at every change again in a review of more than 12 files, where they could pass over files that were off the screen.
 - An open file or diff keeps its place when you change the code size, and the demo workspace opens on a busy computer too.
 - Files open in a workspace are up to date when you return to it, and one with unsaved edits says that it changed on disk.
 - The panel under the commit graph is always about the commit you picked: it no longer shows the files of the one before, and offers to try again when a commit cannot be read.
@@ -256,7 +264,6 @@
 - Scroll up in a long conversation on a phone and a new button lists your own messages, each of which leads back to its turn.
 - A phone lets you feel when the turn you are watching ends, and differently when it failed.
 - Hold the icon of the phone app to start a conversation, to dictate one at once, or to open the session that waits for you.
-- On an iPad, Kaji starts in the language of the system instead of in Chinese, and Settings no longer offers updates on an iPhone or iPad, where the App Store brings them.
 - On an iPad and an unfolded phone, the lists stay on the left while a conversation, a computer or a page of Settings opens beside them; turning or folding keeps your draft and your place.
 - On phones, a new page in the header of Control lists every session of all your computers, sorted into Running, Needs input, Done, Failed and Archived, and a tap on a session's ID copies it.
 - On phones, the new Hosts tab shows the load of every computer and starts a session on the one you pick, and the bell in Control opens one page for notifications and push addresses.
@@ -303,9 +310,13 @@
 - On a Mac with Xcode, remote desktop and the sessions that may use it also show and operate the iOS simulators that run.
 - A locked Mac that you control from Kaji now asks for its password in the language of the app, with the user name filled in.
 - When a locked Mac cannot be unlocked from Kaji because its Screen Sharing is off, the remote desktop says so and names the setting to turn on.
+- The remote desktop starts the iOS simulators and Android emulators of the other computer from a menu at the top right, shows them and shuts them down again; `kaji simulator` does the same in a terminal.
+- While the remote desktop shows a phone, tablet or simulator, a menu saves a screenshot, changes the volume and turns a simulator; `kaji simulator press` and `kaji simulator screenshot` do it in a terminal.
 
 ### Connected computers
 
+- Settings > Daemon writes all projects, conversations, settings and saved keys to one encrypted file and brings such a file in on another computer; before it replaces anything it says when and by which Kaji the file was made, and the import can be undone.
+- A daemon is one process again and updates itself in place, so running scripts now also go on with their output during an update; `kaji daemon update` and `kaji daemon rollback` replace the commands of `kaji cluster`.
 - Kaji no longer comes for Windows: new releases have the desktop app for macOS and the command line for macOS and Linux.
 - After one `kaji host credentials enable`, every computer that joins gets an EveryAPI token with a limit and deploy keys for its repositories by itself, and loses them when you remove it; `kaji host credentials` lists who has what.
 - Phones, browsers and other computers connect to Kaji over the network once they are paired or with its password, so pair a device again if it is refused; `kaji host add` now takes the sign-in from a pairing link.
@@ -318,7 +329,7 @@
 - Every daemon serves a web page at `/status` that shows the live state of itself and all computers it is connected to.
 - The `/status` page charts the last half hour of each computer, says with numbers why one gets no automatic tasks, and can be filtered, sorted and searched in light and dark, on a phone too.
 - A computer with a CPU or memory limit of 10% or less takes automatic tasks again after it once reached that limit.
-- Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
+- Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back its daemon.
 - A new window opens on the computer you are looking at also when that needs a token or SSH.
 - Adding an SSH host keeps the dialog open until the host is connected, says why it is not, and installs Kaji there when it is missing.
 - Automatic placement no longer takes idle computers for busy after a burst of work, and a task waits up to five minutes for a computer whose CPU is busy instead of failing after 30 seconds.
@@ -354,6 +365,7 @@
 
 - Sessions that were given their work read, fetch and run tests without waiting for you, unless `auto_approve` is off; everything else is sent to the control center's webhook at once with the exact request and the commands that allow or deny it.
 - Sessions that were given their work push their branch and open a pull request without asking; when one still asks only that, the control center answers and records it, and real decisions wait for you as before.
+- `kaji control follow` prints each event of a control center once, also after a restart; events over 30 minutes old arrive as one summary instead of one by one, except failures, and `kaji control status` shows how long events take to arrive.
 - `kaji control receive install` keeps the events of a control center in a file, each one once and over restarts of either side, and the events now say what came out of a finished session, what fills a disk that runs low, what a cloud node has cost, and when access was given or taken back.
 - The control center and the event webhook also push when a pull request gets a conflict and when a `kaji rollout` is done or failed, report a low disk at once and a pull request within seconds of the end of the turn that changed it, keep events for a receiver that is away and over a restart of the daemon, and `kaji control test` sends a sample to check the receiver.
 - The control center and the event webhook also push when a pull request can be merged again after a conflict, falls behind its base branch, leaves draft or gets a review with its comments, and when a restart cut off the prompt of a session, and a low disk comes with the space that is left.
@@ -382,6 +394,7 @@
 - The studio reads the whole report of an employee who worked for a long time, instead of stopping the assignment because no report came back.
 - A bot in Slack answers a message once, and people who may not ask it no longer make Slack stop its events.
 - Notes that several bots write to a memory at the same moment are all kept, and importing a bot keeps notes of the same name and notes with names in any script.
+- Bots in Telegram, Discord, Feishu, Lark and DingTalk also read the photos, files and voice messages people send them, and can send pictures and files back; voice messages need speech to text set up on that computer, except in DingTalk.
 - A bot can also answer in Feishu, Lark and DingTalk: give it the ID and the secret of an app made in their developer console, in the bot’s settings or with `kaji bots connector add`.
 - Bots in chat services hold their allow list more strictly, keep what strangers write apart from their instructions, and answer again after you change their token or service.
 - A board that starts its cards by itself can rest at the hours you set in its settings, such as `22-6`; what runs goes on, and you can still start a card yourself. `kaji board autorun --pause` does the same.
@@ -394,6 +407,7 @@
 ### Command line
 
 - On a Mac, `kaji ui screenshot` needs no Screen Recording permission any more, also over SSH and after updates, and the other `kaji ui` commands ask once for Kaji itself instead of for the command.
+- `kaji ui tree` and `kaji ui wait` also work while the screen of the Mac is locked, and the commands that cannot work then say so.
 - `kaji rollout` brings a merge to your computers minutes sooner: it builds only for the platforms your computers have, or those in `rollout.platforms`, runs the tests at the same time, skips them when a merge changes nothing they reach, and logs how long each took.
 - `kaji demo` always starts with its sample work; it sometimes showed none.
 - `kaji demo` no longer reads or shows the usage of the accounts signed in on your computer.

@@ -69,6 +69,7 @@ type world struct {
 	tokenErr   error
 	unready    map[string]string // providers that do not work on a node, with the reason
 	deployKeys map[string]string
+	addingKey  func(context.Context) // runs before a deploy key is added
 	gitHubErr  error
 	pool       protocol.CloudPoolConfig
 	signInErr  error
@@ -275,7 +276,10 @@ func (w *world) Call(_ context.Context, id, msgType string, req, out any) error 
 	return nil
 }
 
-func (w *world) AddKey(_ context.Context, repo, title, publicKey string) error {
+func (w *world) AddKey(ctx context.Context, repo, title, publicKey string) error {
+	if w.addingKey != nil {
+		w.addingKey(ctx)
+	}
 	defer w.lock()()
 	if w.gitHubErr == nil {
 		w.deployKeys[repo+" "+title] = publicKey

@@ -13,19 +13,38 @@ import (
 	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 	"github.com/nsgo-dev/nsgo/core"
 	xdraw "golang.org/x/image/draw"
-	"golang.org/x/image/font"
 	"golang.org/x/image/font/basicfont"
-	"golang.org/x/image/math/fixed"
 	"golang.org/x/image/vector"
 )
 
-func fillRGBARect(img *image.RGBA, x, y, w, h, rgb int) {
-	b := img.Bounds()
-	x0, y0 := max(b.Min.X, x), max(b.Min.Y, y)
-	x1, y1 := min(b.Max.X, x+w), min(b.Max.Y, y+h)
+var (
+	face7x13Mask = basicfont.Face7x13.Mask.(*image.Alpha)
+
+	// Precomputed exact x/image/draw NearestNeighbor source indices for 768x432 -> 224x126 movie tiles:
+	// sx = (2*dx + 1) * sw / (2*dw), sy = (2*dy + 1) * sh / (2*dh).
+	nn768to224X = func() [224]int {
+		var t [224]int
+		for dx := range t {
+			t[dx] = int((2*uint64(dx)+1)*768/(2*224)) * 4
+		}
+		return t
+	}()
+	nn432to126Y = func() [126]int {
+		var t [126]int
+		for dy := range t {
+			t[dy] = int((2*uint64(dy) + 1) * 432 / (2 * 126))
+		}
+		return t
+	}()
+)
+
+func fillRGBARectClipped(img *image.RGBA, clip image.Rectangle, x, y, w, h, rgb int) {
+	x0, y0 := max(clip.Min.X, x), max(clip.Min.Y, y)
+	x1, y1 := min(clip.Max.X, x+w), min(clip.Max.Y, y+h)
 	if x0 >= x1 || y0 >= y1 {
 		return
 	}
+	b := img.Bounds()
 	r, g, bl := uint8(rgb>>16), uint8(rgb>>8), uint8(rgb)
 	stride := img.Stride
 	pix := img.Pix
@@ -38,6 +57,157 @@ func fillRGBARect(img *image.RGBA, x, y, w, h, rgb int) {
 		dstRow := pix[(yy-b.Min.Y)*stride+(x0-b.Min.X)*4 : (yy-b.Min.Y)*stride+(x1-b.Min.X)*4]
 		copy(dstRow, firstRow)
 	}
+}
+
+func fillRGBARect(img *image.RGBA, x, y, w, h, rgb int) {
+	fillRGBARectClipped(img, img.Bounds(), x, y, w, h, rgb)
+}
+
+// drawBasicLabel draws str directly onto img using basicfont.Face7x13 scaled by an integer factor,
+// matching font.Drawer + xdraw.NearestNeighbor.Scale(..., draw.Over) bit-for-bit with zero allocations.
+func drawBasicLabel(img *image.RGBA, x, y, scale, rgb int, str string) {
+	if len(str) == 0 || scale <= 0 {
+		return
+	}
+	b := img.Bounds()
+	if y >= b.Max.Y || y+13*scale <= b.Min.Y || x >= b.Max.X || x+7*len(str)*scale <= b.Min.X {
+		return
+	}
+	rCol, gCol, bCol := uint8(rgb>>16), uint8(rgb>>8), uint8(rgb)
+	pix := img.Pix
+	stride := img.Stride
+	mPix := face7x13Mask.Pix
+	mStride := face7x13Mask.Stride
+	cx := 0
+	for _, r := range str {
+		glyphIdx := 95
+		if r >= 0x20 && r < 0x7f {
+			glyphIdx = int(r - 0x20)
+		}
+		gx0 := x + cx*scale
+		cx += 7
+		if gx0 >= b.Max.X {
+			break
+		}
+		if gx0+6*scale <= b.Min.X {
+			continue
+		}
+		baseRow := glyphIdx * 13
+		for gy := range 13 {
+			dy0 := y + gy*scale
+			dy1 := dy0 + scale
+			if dy1 <= b.Min.Y || dy0 >= b.Max.Y {
+				continue
+			}
+			if dy0 < b.Min.Y {
+				dy0 = b.Min.Y
+			}
+			if dy1 > b.Max.Y {
+				dy1 = b.Max.Y
+			}
+			mRow := mPix[(baseRow+gy)*mStride:]
+			for gx := range 6 {
+				if mRow[gx] == 0 {
+					continue
+				}
+				dx0 := gx0 + gx*scale
+				dx1 := dx0 + scale
+				if dx1 <= b.Min.X || dx0 >= b.Max.X {
+					continue
+				}
+				if dx0 < b.Min.X {
+					dx0 = b.Min.X
+				}
+				if dx1 > b.Max.X {
+					dx1 = b.Max.X
+				}
+				for yy := dy0; yy < dy1; yy++ {
+					off := (yy-b.Min.Y)*stride + (dx0-b.Min.X)*4
+					for xx := dx0; xx < dx1; xx++ {
+						pix[off] = rCol
+						pix[off+1] = gCol
+						pix[off+2] = bCol
+						pix[off+3] = 255
+						off += 4
+					}
+				}
+			}
+		}
+	}
+}
+
+func restoreRGBARect(dst, src *image.RGBA, r image.Rectangle) {
+	r = r.Intersect(dst.Bounds()).Intersect(src.Bounds())
+	if r.Empty() {
+		return
+	}
+	wBytes := r.Dx() * 4
+	dMinX, dMinY := dst.Rect.Min.X, dst.Rect.Min.Y
+	sMinX, sMinY := src.Rect.Min.X, src.Rect.Min.Y
+	for yy := r.Min.Y; yy < r.Max.Y; yy++ {
+		dOff := (yy-dMinY)*dst.Stride + (r.Min.X-dMinX)*4
+		sOff := (yy-sMinY)*src.Stride + (r.Min.X-sMinX)*4
+		copy(dst.Pix[dOff:dOff+wBytes], src.Pix[sOff:sOff+wBytes])
+	}
+}
+
+func copyTile224x126(sheet *image.RGBA, tileX, tileY int, tile *image.RGBA) {
+	const rowBytes = 224 * 4
+	for dy := range 126 {
+		dOff := (tileY+dy)*sheet.Stride + tileX*4
+		sOff := dy * tile.Stride
+		copy(sheet.Pix[dOff:dOff+rowBytes], tile.Pix[sOff:sOff+rowBytes])
+	}
+}
+
+func scaleNN768x432To224x126(dst *image.RGBA, dstX, dstY int, src *image.RGBA) {
+	scaleNN768x432To224x126Region(dst, dstX, dstY, src, 0, 0, 224, 126)
+}
+
+// scaleNN768x432To224x126Region scales destination sub-rect [dx0, dx1) x [dy0, dy1) using precomputed
+// exact NearestNeighbor coordinates, avoiding divisions and untouched background work.
+func scaleNN768x432To224x126Region(dst *image.RGBA, dstX, dstY int, src *image.RGBA, dx0, dy0, dx1, dy1 int) {
+	dPix := dst.Pix
+	dStride := dst.Stride
+	sPix := src.Pix
+	sStride := src.Stride
+	for dy := dy0; dy < dy1; dy++ {
+		sRow := sPix[nn432to126Y[dy]*sStride:]
+		dOff := (dstY+dy)*dStride + (dstX+dx0)*4
+		for dx := dx0; dx < dx1; dx++ {
+			sxOff := nn768to224X[dx]
+			dPix[dOff] = sRow[sxOff]
+			dPix[dOff+1] = sRow[sxOff+1]
+			dPix[dOff+2] = sRow[sxOff+2]
+			dPix[dOff+3] = sRow[sxOff+3]
+			dOff += 4
+		}
+	}
+}
+
+// dstBoundsForSrc768x432 returns the inclusive-exclusive destination tile pixel range [dx0, dx1) x [dy0, dy1)
+// whose NearestNeighbor samples fall inside srcRect.
+func dstBoundsForSrc768x432(srcRect image.Rectangle) (dx0, dy0, dx1, dy1 int) {
+	dx0, dx1 = 224, 0
+	for dx, sxOff := range nn768to224X {
+		sx := sxOff >> 2
+		if sx >= srcRect.Min.X && sx < srcRect.Max.X {
+			if dx < dx0 {
+				dx0 = dx
+			}
+			dx1 = dx + 1
+		}
+	}
+	dy0, dy1 = 126, 0
+	for dy, sy := range nn432to126Y {
+		if sy >= srcRect.Min.Y && sy < srcRect.Max.Y {
+			if dy < dy0 {
+				dy0 = dy
+			}
+			dy1 = dy + 1
+		}
+	}
+	return dx0, dy0, dx1, dy1
 }
 
 // Atlas rows keep status changes on the existing per-draw UV path without rebuilding GPU textures.
@@ -79,27 +249,8 @@ func displayFrame(company, kind string, art map[string]image.Image, frame int) *
 		return img
 	}
 	const navy, slate, white, muted, cyan, green, gold, coral = 0x101626, 0x202b43, 0xf2f4fc, 0x96aec8, 0x65c9ff, 0x62e5c1, 0xffca79, 0xff8392
-	var inkBuf image.Uniform
-	var glyphBuf *image.RGBA
 	rect := func(x, y, w, h, c int) { fillRGBARect(img, x, y, w, h, c) }
-	label := func(x, y, s, c int, str string) {
-		gw := 7 * len(str)
-		if gw == 0 {
-			return
-		}
-		if glyphBuf == nil || glyphBuf.Bounds().Dx() < gw {
-			glyphBuf = image.NewRGBA(image.Rect(0, 0, max(gw, 256), 14))
-		} else {
-			for yy := range 14 {
-				clear(glyphBuf.Pix[yy*glyphBuf.Stride : yy*glyphBuf.Stride+gw*4])
-			}
-		}
-		sub := glyphBuf.SubImage(image.Rect(0, 0, gw, 14)).(*image.RGBA)
-		inkBuf.C = color.RGBA{R: uint8(c >> 16), G: uint8(c >> 8), B: uint8(c), A: 255}
-		pen := font.Drawer{Dst: sub, Src: &inkBuf, Face: basicfont.Face7x13, Dot: fixed.P(0, 11)}
-		pen.DrawString(str)
-		xdraw.NearestNeighbor.Scale(img, image.Rect(x, y, x+s*gw, y+14*s), sub, sub.Bounds(), draw.Over, nil)
-	}
+	label := func(x, y, s, c int, str string) { drawBasicLabel(img, x, y, s, c, str) }
 	portrait := func(id string, x, y, w, h int) {
 		src := art[id]
 		if src == nil {
@@ -455,47 +606,43 @@ type displayCacheKey struct {
 
 var displayTexCache sync.Map // map[displayCacheKey]*scenemodel.Texture
 
-// buildAudioSheet builds the 120-frame audio mixing sheet by rendering static waveforms once and reusing a single frame buffer.
+// buildAudioSheet builds the 120-frame audio mixing sheet by pre-scaling the static base tile once
+// and updating only the VU meter and playhead dirty regions per frame.
 func buildAudioSheet() *image.RGBA {
 	const width, height = 224, 126
 	const navy, slate, white, cyan, green, gold, coral = 0x101626, 0x202b43, 0xf2f4fc, 0x65c9ff, 0x62e5c1, 0xffca79, 0xff8392
 	base := image.NewRGBA(image.Rect(0, 0, 768, 432))
-	var inkBuf image.Uniform
-	glyphBuf := image.NewRGBA(image.Rect(0, 0, 256, 14))
-	label := func(dst *image.RGBA, x, y, s, c int, str string) {
-		gw := 7 * len(str)
-		if gw == 0 {
-			return
-		}
-		for yy := range 14 {
-			clear(glyphBuf.Pix[yy*glyphBuf.Stride : yy*glyphBuf.Stride+gw*4])
-		}
-		sub := glyphBuf.SubImage(image.Rect(0, 0, gw, 14)).(*image.RGBA)
-		inkBuf.C = color.RGBA{R: uint8(c >> 16), G: uint8(c >> 8), B: uint8(c), A: 255}
-		pen := font.Drawer{Dst: sub, Src: &inkBuf, Face: basicfont.Face7x13, Dot: fixed.P(0, 11)}
-		pen.DrawString(str)
-		xdraw.NearestNeighbor.Scale(dst, image.Rect(x, y, x+s*gw, y+14*s), sub, sub.Bounds(), draw.Over, nil)
-	}
 	fillRGBARect(base, 0, 0, 768, 432, navy)
 	fillRGBARect(base, 0, 0, 768, 38, slate)
-	label(base, 17, 6, 2, white, "YLDM")
-	label(base, 651, 7, 2, cyan, "STUDIO")
-	label(base, 132, 7, 2, white, "MIX   /   DEMO   48 kHz")
+	drawBasicLabel(base, 17, 6, 2, white, "YLDM")
+	drawBasicLabel(base, 651, 7, 2, cyan, "STUDIO")
+	drawBasicLabel(base, 132, 7, 2, white, "MIX   /   DEMO   48 kHz")
 	trackColors := [4]int{cyan, gold, green, coral}
 	for i, track := range [4]string{"DIALOG", "FOLEY", "AMBIENCE", "SCORE"} {
 		y := 60 + i*84
 		c := trackColors[i]
-		label(base, 16, y+18, 2, c, track)
+		drawBasicLabel(base, 16, y+18, 2, c, track)
 		fillRGBARect(base, 154, y, 584, 74, slate)
 		for j := range 190 {
 			h := 2 + ((j*43+i*21)%31)*((j+37*i)%29)/29
 			fillRGBARect(base, 162+j*3, y+37-h, 2, h*2, c)
 		}
 	}
+	baseTile := image.NewRGBA(image.Rect(0, 0, width, height))
+	scaleNN768x432To224x126(baseTile, 0, 0, base)
+
+	vuRect := image.Rect(18, 120, 18+4*29, 120+3*84+6)
+	vuDX0, vuDY0, vuDX1, vuDY1 := dstBoundsForSrc768x432(vuRect)
+
 	buf := image.NewRGBA(base.Bounds())
+	copy(buf.Pix, base.Pix)
 	sheet := image.NewRGBA(image.Rect(0, 0, movieColumns*width, movieFrames/movieColumns*height))
+	var prevHeadRect image.Rectangle
 	for i := range movieFrames {
-		copy(buf.Pix, base.Pix)
+		if i > 0 {
+			restoreRGBARect(buf, base, vuRect)
+			restoreRGBARect(buf, base, prevHeadRect)
+		}
 		for track := range 4 {
 			level := int(16 + 12*math.Sin(float64(i)*math.Pi*8/movieFrames+float64(track)*2))
 			for j := range level {
@@ -506,56 +653,145 @@ func buildAudioSheet() *image.RGBA {
 				fillRGBARect(buf, 18+4*j, 120+track*84, 3, 6, tone)
 			}
 		}
+		headX := 157 + i*568/movieFrames
 		fillRGBARect(buf, 162+i*568/movieFrames, 47, 4, 353, white)
-		fillRGBARect(buf, 157+i*568/movieFrames, 43, 14, 9, white)
+		fillRGBARect(buf, headX, 43, 14, 9, white)
+		headRect := image.Rect(headX, 43, headX+14, 400)
+		prevHeadRect = headRect
+
 		x, y := i%movieColumns*width, i/movieColumns*height
-		xdraw.NearestNeighbor.Scale(sheet, image.Rect(x, y, x+width, y+height), buf, buf.Bounds(), draw.Src, nil)
+		copyTile224x126(sheet, x, y, baseTile)
+		scaleNN768x432To224x126Region(sheet, x, y, buf, vuDX0, vuDY0, vuDX1, vuDY1)
+		hDX0, hDY0, hDX1, hDY1 := dstBoundsForSrc768x432(headRect)
+		scaleNN768x432To224x126Region(sheet, x, y, buf, hDX0, hDY0, hDX1, hDY1)
 	}
 	return sheet
 }
 
-// buildMarketingSheet builds the 120-frame game-studio gem turntable sheet by reusing static grid & rasterizer across frames.
+// buildMarketingSheet builds the 120-frame game-studio gem turntable sheet by pre-scaling the static grid once
+// and only updating the gem and angle-readout dirty regions per frame.
 func buildMarketingSheet() *image.RGBA {
 	const width, height = 224, 126
 	const navy, slate, white, cyan = 0x101626, 0x202b43, 0xf2f4fc, 0x65c9ff
 	base := image.NewRGBA(image.Rect(0, 0, 768, 432))
-	var inkBuf image.Uniform
-	glyphBuf := image.NewRGBA(image.Rect(0, 0, 256, 14))
-	label := func(dst *image.RGBA, x, y, s, c int, str string) {
-		gw := 7 * len(str)
-		if gw == 0 {
-			return
-		}
-		for yy := range 14 {
-			clear(glyphBuf.Pix[yy*glyphBuf.Stride : yy*glyphBuf.Stride+gw*4])
-		}
-		sub := glyphBuf.SubImage(image.Rect(0, 0, gw, 14)).(*image.RGBA)
-		inkBuf.C = color.RGBA{R: uint8(c >> 16), G: uint8(c >> 8), B: uint8(c), A: 255}
-		pen := font.Drawer{Dst: sub, Src: &inkBuf, Face: basicfont.Face7x13, Dot: fixed.P(0, 11)}
-		pen.DrawString(str)
-		xdraw.NearestNeighbor.Scale(dst, image.Rect(x, y, x+s*gw, y+14*s), sub, sub.Bounds(), draw.Over, nil)
-	}
 	fillRGBARect(base, 0, 0, 768, 432, navy)
 	fillRGBARect(base, 0, 0, 768, 38, slate)
-	label(base, 17, 6, 2, white, "YLDM")
-	label(base, 651, 7, 2, cyan, "STUDIO")
-	label(base, 155, 6, 2, white, "STARPORT  /  GEM TURNTABLE")
+	drawBasicLabel(base, 17, 6, 2, white, "YLDM")
+	drawBasicLabel(base, 651, 7, 2, cyan, "STUDIO")
+	drawBasicLabel(base, 155, 6, 2, white, "STARPORT  /  GEM TURNTABLE")
 	for i := range 16 {
 		fillRGBARect(base, 10+i*36, 46, 1, 338, slate)
 	}
 	for i := range 10 {
 		fillRGBARect(base, 0, 54+i*36, 564, 1, slate)
 	}
-	label(base, 604, 98, 2, cyan, "PREVIEW")
+	drawBasicLabel(base, 604, 98, 2, cyan, "PREVIEW")
+
+	baseTile := image.NewRGBA(image.Rect(0, 0, width, height))
+	scaleNN768x432To224x126(baseTile, 0, 0, base)
+
+	gemRect := image.Rect(134, 45, 434, 395)
+	degRect := image.Rect(606, 177, 606+2*7*7, 177+2*14)
+	gDX0, gDY0, gDX1, gDY1 := dstBoundsForSrc768x432(gemRect)
+	dDX0, dDY0, dDX1, dDY1 := dstBoundsForSrc768x432(degRect)
+
 	buf := image.NewRGBA(base.Bounds())
+	copy(buf.Pix, base.Pix)
 	raster := vector.NewRasterizer(0, 0)
 	sheet := image.NewRGBA(image.Rect(0, 0, movieColumns*width, movieFrames/movieColumns*height))
 	for i := range movieFrames {
-		copy(buf.Pix, base.Pix)
-		label(buf, 606, 177, 2, white, fmt.Sprintf("%03d DEG", i*360/movieFrames))
+		if i > 0 {
+			restoreRGBARect(buf, base, gemRect)
+			restoreRGBARect(buf, base, degRect)
+		}
+		drawBasicLabel(buf, 606, 177, 2, white, fmt.Sprintf("%03d DEG", i*360/movieFrames))
 		drawGemWith(buf, i, raster)
 		x, y := i%movieColumns*width, i/movieColumns*height
-		xdraw.NearestNeighbor.Scale(sheet, image.Rect(x, y, x+width, y+height), buf, buf.Bounds(), draw.Src, nil)
+		copyTile224x126(sheet, x, y, baseTile)
+		scaleNN768x432To224x126Region(sheet, x, y, buf, gDX0, gDY0, gDX1, gDY1)
+		scaleNN768x432To224x126Region(sheet, x, y, buf, dDX0, dDY0, dDX1, dDY1)
+	}
+	return sheet
+}
+
+// buildCompanyMarketingSheet builds the 120-frame marketing movie sheet for non-game companies
+// without allocating 120 full-size 768x432 frames.
+func buildCompanyMarketingSheet(company string) *image.RGBA {
+	const width, height = 224, 126
+	sheet := image.NewRGBA(image.Rect(0, 0, movieColumns*width, movieFrames/movieColumns*height))
+	if company == protocol.StudioKindContent {
+		canvas := image.NewRGBA(image.Rect(0, 0, 768, 432))
+		s := newSketch(canvas, company)
+		for i := range movieFrames {
+			contentFrame("marketing", s, i)
+			x, y := i%movieColumns*width, i/movieColumns*height
+			scaleNN768x432To224x126(sheet, x, y, canvas)
+		}
+		return sheet
+	}
+	// Software and agency marketing screens have a completely static left panel;
+	// only the right turntable card and degree readout change across frames.
+	base := image.NewRGBA(image.Rect(0, 0, 768, 432))
+	bs := newSketch(base, company)
+	if company == protocol.StudioKindAgency {
+		bs.header("SOCIAL   /   CAMPAIGN")
+		for k := range 9 {
+			x, y := 24+k%3*172, 50+k/3*124
+			if k%2 == 0 {
+				bs.backdrop(x, y, 160, 114, float64(k)/8)
+			} else {
+				bs.rect(x, y, 160, 114, []int{scrCoral, scrGold, scrBlue, scrGreen}[k/2%4])
+				bs.rect(x+16, y+40, 110, 14, scrPaper)
+			}
+		}
+	} else {
+		bs.header("LANDING PAGE   /   BUILDER")
+		bs.rect(24, 52, 520, 360, 0xe9eef7)
+		bs.rect(24, 52, 520, 150, scrBlue)
+		bs.rect(48, 84, 280, 22, scrWhite)
+		bs.rect(48, 118, 210, 12, 0xb9c6da)
+		bs.rect(48, 150, 120, 34, scrGold)
+		for k := range 3 {
+			bs.rect(48+k*166, 224, 150, 160, 0xffffff)
+			bs.disc(float32(78+k*166), 256, 16, []int{scrCyan, scrGreen, scrCoral}[k])
+			bs.lines(62+k*166, 290, 120, 4, 20, 0xb9c6da, k)
+		}
+	}
+	bs.label(604, 98, 2, scrCyan, "PREVIEW")
+
+	baseTile := image.NewRGBA(image.Rect(0, 0, width, height))
+	scaleNN768x432To224x126(baseTile, 0, 0, base)
+
+	turnRect := image.Rect(595, 175, 730, 365)
+	tDX0, tDY0, tDX1, tDY1 := dstBoundsForSrc768x432(turnRect)
+
+	buf := image.NewRGBA(base.Bounds())
+	copy(buf.Pix, base.Pix)
+	s := newSketch(buf, company)
+	for i := range movieFrames {
+		if i > 0 {
+			restoreRGBARect(buf, base, turnRect)
+		}
+		if company == protocol.StudioKindAgency {
+			turn(s, i, func(w int, front bool) {
+				c := scrCoral
+				if !front {
+					c = scrGold
+				}
+				s.rect(660-w/2, 200, w, 160, c)
+				s.rect(660-w/2, 190, w, 10, scrPaper)
+			})
+		} else {
+			turn(s, i, func(w int, front bool) {
+				s.rect(660-w/2, 210, w, 150, 0x2a3550)
+				if front {
+					s.rect(660-w/2+6, 218, max(0, w-12), 134, scrCyan)
+				}
+			})
+		}
+		x, y := i%movieColumns*width, i/movieColumns*height
+		copyTile224x126(sheet, x, y, baseTile)
+		scaleNN768x432To224x126Region(sheet, x, y, buf, tDX0, tDY0, tDX1, tDY1)
 	}
 	return sheet
 }
@@ -588,14 +824,7 @@ func workstationDisplay(company, kind string, art map[string]image.Image) *scene
 			tex.Image = buildMarketingSheet()
 			break
 		}
-		const width, height = 224, 126
-		sheet := image.NewRGBA(image.Rect(0, 0, movieColumns*width, movieFrames/movieColumns*height))
-		for i := range movieFrames {
-			x, y := i%movieColumns*width, i/movieColumns*height
-			src := displayFrame(company, kind, art, i)
-			xdraw.NearestNeighbor.Scale(sheet, image.Rect(x, y, x+width, y+height), src, src.Bounds(), draw.Src, nil)
-		}
-		tex.Image = sheet
+		tex.Image = buildCompanyMarketingSheet(company)
 	case "engineering", "ops", "security":
 		tex.Image = displayFrame(company, kind, art, 12)
 	default:
@@ -660,6 +889,7 @@ func drawGemWith(dst *image.RGBA, frame int, raster *vector.Rasterizer) {
 		ring[i] = [2]float32{284 + 136*float32(math.Sin(angle)), 191 + 39*float32(math.Cos(angle))}
 	}
 	ring[6] = ring[0]
+	gemClip := image.Rect(134, 45, 434, 395)
 	var src image.Uniform
 	for i := range 6 {
 		a, b := ring[i], ring[i+1]
@@ -667,10 +897,24 @@ func drawGemWith(dst *image.RGBA, frame int, raster *vector.Rasterizer) {
 			if ((b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(284-a[0]) > 0) != (j == 1) {
 				continue
 			}
-			raster.Reset(300, 350)
-			raster.MoveTo(a[0]-134, a[1]-45)
-			raster.LineTo(b[0]-134, b[1]-45)
-			raster.LineTo(150, y-45)
+			minX := min(a[0], b[0], 284)
+			maxX := max(a[0], b[0], 284)
+			minY := min(a[1], b[1], y)
+			maxY := max(a[1], b[1], y)
+			tb := image.Rect(
+				int(math.Floor(float64(minX))),
+				int(math.Floor(float64(minY))),
+				int(math.Ceil(float64(maxX))),
+				int(math.Ceil(float64(maxY))),
+			).Intersect(gemClip)
+			if tb.Empty() {
+				continue
+			}
+			ox, oy := float32(tb.Min.X), float32(tb.Min.Y)
+			raster.Reset(tb.Dx(), tb.Dy())
+			raster.MoveTo(a[0]-ox, a[1]-oy)
+			raster.LineTo(b[0]-ox, b[1]-oy)
+			raster.LineTo(284-ox, y-oy)
 			raster.ClosePath()
 			v := uint8(45 + int(b[0]-a[0]+136)/2)
 			c := color.RGBA{v / 2, v, 239, 255}
@@ -681,7 +925,7 @@ func drawGemWith(dst *image.RGBA, frame int, raster *vector.Rasterizer) {
 				c = color.RGBA{255, v, 90, 255}
 			}
 			src.C = c
-			raster.Draw(dst, image.Rect(134, 45, 434, 395), &src, image.Point{})
+			raster.Draw(dst, tb, &src, image.Point{})
 		}
 	}
 }

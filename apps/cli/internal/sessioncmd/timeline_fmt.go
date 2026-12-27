@@ -592,6 +592,7 @@ type timelineWriter struct {
 	includeEvents bool
 
 	openSeq      int64 // sequence of the text row currently streaming, 0 when none
+	openStreamed bool  // true while openSeq is actively streaming and marked streamed
 	denseBase    int64 // base sequence for denseState/denseStored/densePrinted (valid when len(denseState) > 0)
 	denseState   []uint8
 	denseStored  []int
@@ -766,11 +767,12 @@ func (t *timelineWriter) ensureBuf() {
 
 // closeChain ends an open streaming text line.
 func (t *timelineWriter) closeChain() {
-	if t.openSeq != 0 {
-		if !t.jsonLines {
+	if t.openStreamed || t.openSeq != 0 {
+		if !t.jsonLines && t.openSeq != 0 {
 			_, _ = io.WriteString(t.w, "\n")
 		}
 		t.openSeq = 0
+		t.openStreamed = false
 	}
 }
 
@@ -867,9 +869,11 @@ func (t *timelineWriter) rememberRows(rows []protocol.TimelineRow) {
 		if r.Item.Type == protocol.TimelineAssistantMessage || r.Item.Type == protocol.TimelineReasoning {
 			t.markStreamed(r.Sequence)
 			t.setStored(r.Sequence, len(r.Item.Text))
+			continue
 		}
 		if r.Item.Type == protocol.TimelineToolCall {
 			t.setToolStatus(r.Sequence, r.Item.ToolStatus)
+			continue
 		}
 		t.setPrinted(r.Sequence, digestBytes(t.renderIntoBuf(&r.Item)), printedHint)
 	}
@@ -956,14 +960,15 @@ func (t *timelineWriter) handleRow(row *protocol.TimelineRow, delta string) {
 			}
 			delta = item.Text[known:]
 		}
-		if t.openSeq != row.Sequence {
+		if !t.openStreamed || t.openSeq != row.Sequence {
 			t.closeChain()
 			t.openSeq = row.Sequence
 			if !t.jsonLines && item.Type == protocol.TimelineReasoning && !t.isStreamed(row.Sequence) {
 				_, _ = io.WriteString(t.w, "[Thought] ")
 			}
+			t.markStreamed(row.Sequence)
+			t.openStreamed = true
 		}
-		t.markStreamed(row.Sequence)
 		if t.jsonLines {
 			t.emitItemJSONText(item, delta)
 			return
