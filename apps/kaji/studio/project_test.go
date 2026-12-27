@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	ade "github.com/yldm-ai/kaji/apps/kaji/internal/ui/desktop"
+	"github.com/yldm-ai/kaji/packages/protocol"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -31,7 +32,7 @@ func TestStudioProject(t *testing.T) {
 	if err = yaml.Unmarshal(data, &cfg); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Name != "Kaji Studio" || cfg.ID != "dev.yldm.kaji.studio" || cfg.Version == "" || cfg.Release.Prefix != "studio-v" || !strings.HasSuffix(cfg.Updates.Feed, "/studio-feed/") {
+	if cfg.Name != "Kaji Studio" || cfg.ID != protocol.StudioAppID || cfg.Version == "" || cfg.Release.Prefix != "studio-v" || !strings.HasSuffix(cfg.Updates.Feed, "/studio-feed/") {
 		t.Fatalf("Studio lost its own identity or updates: %+v", cfg)
 	}
 	target, err := url.Parse(ade.StudioURL)
