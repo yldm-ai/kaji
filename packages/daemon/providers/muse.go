@@ -254,7 +254,9 @@ type museTurn struct {
 	hasUsage bool
 	// base is the session's token count before this turn, unknown (nil) on a session Kaji resumes without having counted it; total is the latest one.
 	base, total *protocol.SessionUsage
-	outcomes    chan museTurnOutcome
+	// prompt is the input of this turn so far, cached included, and cached what of it came from the cache. Muse tells the cached part of each completion, but no sum of it.
+	prompt, cached int
+	outcomes       chan museTurnOutcome
 	// compactions hears compaction items that settled, and compaction records the one a requested compaction produced (see muse_compact.go).
 	compactions    chan msp.Item
 	compaction     *protocol.CompactionDetail
@@ -516,8 +518,11 @@ func (t *museTurn) turnInput(ctx context.Context, prompt string, attachments []p
 		var other []protocol.SessionAttachment
 		images := false
 		for _, a := range attachments {
-			if pic, ok := openPicture(t.req.Cwd, a); ok {
-				input = append(input, map[string]any{"type": "image", "base64Data": pic.base64(), "mediaType": pic.MimeType})
+			if parts, ok := openPictures(t.req.Cwd, a); ok {
+				for _, pic := range parts {
+					input = append(input, map[string]any{"type": "image", "base64Data": pic.base64(), "mediaType": pic.MimeType})
+				}
+				prompt = withPartsNote(prompt, a, len(parts))
 				images = true
 				continue
 			}
@@ -676,7 +681,12 @@ func (t *museTurn) notify(n msp.Notification) {
 		}
 		t.total = &total
 		used := tokensSince(*t.base, total)
-		t.usage.InputTokens, t.usage.CachedInputTokens, t.usage.OutputTokens = used.InputTokens, used.CachedInputTokens, used.OutputTokens
+		if u.Usage != nil && u.Usage.CachedTokens != nil && used.InputTokens > t.prompt {
+			t.cached += min(int(*u.Usage.CachedTokens), used.InputTokens-t.prompt)
+		}
+		t.prompt = used.InputTokens
+		cached := min(max(t.cached, used.CachedInputTokens), used.InputTokens)
+		t.usage.InputTokens, t.usage.CachedInputTokens, t.usage.OutputTokens = used.InputTokens-cached, cached, used.OutputTokens
 		if u.Cumulative.Cost != nil && !u.Cumulative.Cost.Partial {
 			t.usage.TotalCostUSD = u.Cumulative.Cost.USD
 		}

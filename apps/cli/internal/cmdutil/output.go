@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"github.com/mattn/go-runewidth"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -92,6 +93,24 @@ func PrintDone(action, id, sentence string) {
 	PrintOutput(res, func() { fmt.Println(sentence) })
 }
 
+// StoppedAt is the error of a command that did several things in turn and ended at one that failed. left is how many it did not try. The command prints what it did before.
+func StoppedAt(what string, err error, left int) error {
+	if left > 0 {
+		return fmt.Errorf("%s: %w (%d more not tried)", what, err, left)
+	}
+	return fmt.Errorf("%s: %w", what, err)
+}
+
+// outputErr is why the last result could not be written as data.
+var outputErr error
+
+// OutputError returns why a result could not be written as data, once.
+func OutputError() error {
+	err := outputErr
+	outputErr = nil
+	return err
+}
+
 func writeOutput(w io.Writer, v any, human func()) {
 	// The daemon answers an empty list with null, which would break a script that iterates the output.
 	if rv := reflect.ValueOf(v); rv.Kind() == reflect.Slice && rv.IsNil() {
@@ -99,14 +118,18 @@ func writeOutput(w io.Writer, v any, human func()) {
 	}
 	switch OutputFormat() {
 	case FormatJSON:
-		b, _ := json.MarshalIndent(v, "", "  ")
+		b, err := json.MarshalIndent(v, "", "  ")
+		if err != nil {
+			outputErr = fmt.Errorf("write the result: %w", err)
+			return
+		}
 		b = append(b, '\n')
 		_, _ = w.Write(b)
 		return
 	case FormatYAML:
 		b, err := ToYAML(v)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
+			outputErr = fmt.Errorf("write the result: %w", err)
 			return
 		}
 		_, _ = w.Write(b)
@@ -131,10 +154,38 @@ func ToYAML(v any) ([]byte, error) {
 		return nil, err
 	}
 	var generic any
-	if err := json.Unmarshal(raw, &generic); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&generic); err != nil {
 		return nil, err
 	}
-	return yaml.Marshal(generic)
+	return yaml.Marshal(yamlNumbers(generic))
+}
+
+// yamlNumbers replaces the numbers of a decoded JSON value by Go ones, whole numbers as integers: as a float64, 1234567 would print as 1.234567e+06 and a large one change.
+func yamlNumbers(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		for k, e := range v {
+			v[k] = yamlNumbers(e)
+		}
+	case []any:
+		for i, e := range v {
+			v[i] = yamlNumbers(e)
+		}
+	case json.Number:
+		if n, err := v.Int64(); err == nil {
+			return n
+		}
+		if n, err := strconv.ParseUint(v.String(), 10, 64); err == nil {
+			return n
+		}
+		if f, err := v.Float64(); err == nil {
+			return f
+		}
+		return v.String()
+	}
+	return v
 }
 
 // quietKeys are the fields that identify a result, the most specific first: a script's ID names it, its workspace only says where it runs.
@@ -959,9 +1010,14 @@ func appendSpaces(dst []byte, n int) []byte {
 	return dst
 }
 
-// cellRuneWidth returns the rune count of s (matching text/tabwriter's cell width), whether s is pure ASCII,
-// and false if s contains control bytes that require tabwriter's special handling (\t, \n, \v, \f, \xff).
-func cellRuneWidth(s string) (width int, isASCII bool, ok bool) {
+// terminalColumns measures text as a terminal shows it, where a Chinese, Japanese or Korean character takes two columns. Characters of ambiguous width count as one whatever the locale says.
+var terminalColumns = &runewidth.Condition{StrictEmojiNeutral: true}
+
+// Columns returns the terminal columns that s takes.
+func Columns(s string) int { return terminalColumns.StringWidth(s) }
+
+// cellColumns returns the terminal columns s takes, whether s is pure ASCII, and false if s contains control bytes that require tabwriter's special handling (\t, \n, \v, \f, \xff).
+func cellColumns(s string) (width int, isASCII bool, ok bool) {
 	n := len(s)
 	i := 0
 	// SWAR 8-byte printable ASCII fast path: all bytes in [0x20..0x7f] pass in 3 instructions.
@@ -993,7 +1049,7 @@ slow:
 	if ascii {
 		return n, true, true
 	}
-	return utf8.RuneCountInString(s), false, true
+	return terminalColumns.StringWidth(s), false, true
 }
 
 func writeTable(w io.Writer, headers []string, rows [][]string) {
@@ -1030,7 +1086,7 @@ func writeTableFast(w io.Writer, headers []string, rows [][]string) bool {
 	allASCII := true
 	if !FlagNoHeaders {
 		for j, c := range headers {
-			cw, ascii, ok := cellRuneWidth(c)
+			cw, ascii, ok := cellColumns(c)
 			if !ok {
 				return false
 			}
@@ -1049,7 +1105,7 @@ func writeTableFast(w io.Writer, headers []string, rows [][]string) bool {
 			return false
 		}
 		for j, c := range r {
-			cw, ascii, ok := cellRuneWidth(c)
+			cw, ascii, ok := cellColumns(c)
 			if !ok {
 				return false
 			}
@@ -1104,7 +1160,7 @@ func writeTableFast(w io.Writer, headers []string, rows [][]string) bool {
 					cw := len(c)
 					for k := 0; k < len(c); k++ {
 						if c[k] >= utf8.RuneSelf {
-							cw = utf8.RuneCountInString(c)
+							cw = terminalColumns.StringWidth(c)
 							break
 						}
 					}

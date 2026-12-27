@@ -33,7 +33,7 @@ func TestNoPlatformSDK(t *testing.T) {
 			case ".":
 				other = append(other, "shell", "office", "studio", "city", "beach")
 			case "./mobile":
-				other = []string{"shell", "desktop"}
+				other = []string{"shell", "desktop", "studio", "city", "beach"}
 			}
 			var console, world bool
 			for pkg := range strings.FieldsSeq(string(out)) {
@@ -42,8 +42,8 @@ func TestNoPlatformSDK(t *testing.T) {
 						t.Errorf("%s depends on %s", build, pkg)
 					}
 				}
-				if app == "." && (pkg == "github.com/yldm-ai/kaji-assets/runtime/studio" || pkg == "github.com/yldm-ai/kaji-assets/runtime/city") {
-					t.Errorf("Desktop bundles %s", pkg)
+				if app != "./studio" && (pkg == "github.com/yldm-ai/kaji-assets/runtime/studio" || pkg == "github.com/yldm-ai/kaji-assets/runtime/city") {
+					t.Errorf("%s bundles %s", build, pkg)
 				}
 				console = console || pkg == root+"desktop"
 				world = world || pkg == root+"shell"

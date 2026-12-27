@@ -306,11 +306,21 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 			Then: func(cx *core.Scope) core.Node {
 				return core.View{TestID: "settings-page-" + id, Style: core.Style{Gap: 16}, Children: []core.Node{
 					core.Show{When: func() bool { return layout == nil }, Then: func(cx *core.Scope) core.Node {
-						label, group, _ := SettingsSectionInfo(cx, sec)
+						label := func() string { return SettingsSectionViews[id].Label(cx) }
+						group := func() string {
+							if sec.Group == "" {
+								return ""
+							}
+							return settingsGroupLabel(cx, sec.Group)
+						}
+						title := colors.Accent
+						if app.Workbench() {
+							title = colors.Text
+						}
 						return core.View{TestID: "sigil-" + id, Style: core.Style{Direction: core.Row, Gap: 12, AlignItems: core.AlignCenter}, Children: []core.Node{
-							motion.Miniature(stationInstrument(id), 84, 74),
+							core.Show{When: func() bool { return !app.Workbench() }, Then: func(*core.Scope) core.Node { return motion.Miniature(stationInstrument(id), 84, 74) }},
 							core.View{Style: core.Style{FlexGrow: 1, Gap: 2}, Children: []core.Node{
-								core.Show{When: func() bool { return group != "" && group != label }, Then: func(*core.Scope) core.Node { return theme.Text(group, 11, ui.Medium, colors.Muted) }}, theme.Text(label, 18, ui.Semibold, colors.Accent),
+								core.Show{When: func() bool { return group() != "" && group() != label() }, Then: func(*core.Scope) core.Node { return theme.Textf(group, 11, ui.Medium, colors.Muted) }}, theme.Textf(label, 18, ui.Semibold, title),
 							}},
 							core.Show{When: wide, Then: func(cx *core.Scope) core.Node {
 								return motion.Action{TestID: "relay-return", Icon: lucide.Radio, TextFunc: func() string { return locales.CampusRelay(cx) }, Variant: ui.ButtonOutline, OnPress: func() { pageOpen.Set(false) }}
@@ -343,7 +353,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 				Then: func(cx *core.Scope) core.Node { return layout.Settings(cx, app) },
 			},
 			core.Show{
-				When: func() bool { return layout == nil },
+				When: func() bool { return layout == nil && !app.Workbench() },
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{TestID: "settings-constellation", Style: core.Style{FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
 						if chart() {
@@ -371,6 +381,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 				return core.View{
 					Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0)},
 					Children: []core.Node{
+						core.Show{When: func() bool { return layout == nil && app.Workbench() }, Then: func(cx *core.Scope) core.Node { return settingsColumn(cx, app) }},
 						// Settings detail column (max 720pt)
 						core.Scroll{
 							Ref:   scroll.scroll,
@@ -520,7 +531,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{
 		motion.FormSection{
 			TitleFunc: sectionTitle(cx, locales.SettingsGeneral),
-			Children: []core.Node{
+			Children: append([]core.Node{
 				settingItem(cx, app, "general.language", motion.FormRow{
 					TitleFunc: func() string { return locales.Language(cx) },
 					Control: motion.Select[string]{
@@ -557,8 +568,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						OnChange: func(v bool) { _ = app.EnterToSend.Set(v) },
 					},
 				})),
-				launchAtLoginRow(cx, app),
-			},
+			}, launchAtLoginRows(cx, app)...),
 		},
 		hostSettings(cx, app, motion.FormSection{
 			// These belong to the active host's daemon, the rest of the page to this app.
@@ -570,19 +580,28 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 			},
 			Children: []core.Node{
 				settingsOptions(cx, app, "settings-automation", lucide.Workflow, locales.SettingsSessionAutomation,
-					[]string{"general.terminal-hooks", "general.usage-limit-auto-resume", "general.failed-checks", "general.review-auto-send"},
+					[]string{"general.terminal-hooks", "general.usage-limit-auto-resume", "general.failed-checks", "general.review-auto-send", "general.archive-finished"},
 					func(cfg protocol.DaemonConfig) []bool {
 						on := []bool{cfg.EnableTerminalAgentHooks, cfg.UsageLimitAutoResume, cfg.Review.AutoSend}
 						if app.ServerInfo.Get().Features.SendFailedChecks {
 							on = append(on, cfg.SendFailedChecks)
+						}
+						if app.ServerInfo.Get().Features.ArchiveFinished {
+							delay, _ := cfg.ArchiveFinishedDelay()
+							on = append(on, delay > 0)
 						}
 						return on
 					},
 					func(cx *core.Scope) core.Node {
 						return core.Group{
 							settingItem(cx, app, "general.terminal-hooks", motion.FormRow{
-								TitleFunc:  func() string { return locales.SettingsTerminalHooks(cx) },
-								DetailFunc: func() string { return locales.SettingsTerminalHooksDetail(cx) },
+								TitleFunc: func() string { return locales.SettingsTerminalHooks(cx) },
+								DetailFunc: func() string {
+									if failed := app.DaemonConfig.Get().TerminalAgentHooksError; failed != "" {
+										return locales.SettingsTerminalHooksFailed(cx, failed)
+									}
+									return locales.SettingsTerminalHooksDetail(cx)
+								},
 								Control: motion.Switch{
 									TestID:  "settings-terminal-hooks-switch",
 									Checked: func() bool { return app.DaemonConfig.Get().EnableTerminalAgentHooks },
@@ -638,12 +657,13 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 									},
 								},
 							}),
+							core.Show{When: func() bool { return app.ServerInfo.Get().Features.ArchiveFinished }, Then: func(cx *core.Scope) core.Node { return archiveFinished(cx, app) }},
 						}
 					}),
 				settingsOptions(cx, app, "settings-control", lucide.ShieldCheck, locales.SettingsComputerAccess,
-					[]string{"general.browser-tools", "general.remote-desktop", "general.session-computer-use"},
+					[]string{"general.browser-tools", "general.remote-desktop", "general.session-computer-use", "general.computer-use-asks"},
 					func(cfg protocol.DaemonConfig) []bool {
-						return []bool{cfg.BrowserTools, cfg.RemoteDesktop, cfg.SessionComputerUse}
+						return []bool{cfg.BrowserTools, cfg.RemoteDesktop, cfg.SessionComputerUse, cfg.ComputerUseAsks}
 					},
 					func(cx *core.Scope) core.Node {
 						return core.Group{
@@ -666,29 +686,32 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 					}),
 			},
 		}),
-		motion.FormSection{
-			TitleFunc: func() string { return locales.SettingsUpdatesTitle(cx) },
-			Children: []core.Node{
-				settingItem(cx, app, "updates.check", motion.FormRow{
-					TitleFunc: func() string {
-						if app.LocalRevision() != "" {
-							return "Kaji · " + appVersion(cx, app)
-						}
-						return locales.SettingsUpToDate(cx, appVersion(cx, app))
-					},
-					Control: motion.Action{
-						TestID:   "settings-check-updates",
-						TextFunc: func() string { return locales.SettingsCheckUpdates(cx) },
-						Icon:     lucide.RefreshCw,
-						Variant:  ui.ButtonOutline,
-						Size:     ui.SizeSmall,
-						OnPress:  func() { updater.Check(cx) },
-					},
-				}),
-				updateModeRow(cx, app),
-				updateChannelRow(cx, app),
-			},
-		},
+		// The store updates the app on a phone and a tablet, and About has its version.
+		core.Show{When: func() bool { return !SettingsOnTouch(cx) }, Then: func(cx *core.Scope) core.Node {
+			return motion.FormSection{
+				TitleFunc: func() string { return locales.SettingsUpdatesTitle(cx) },
+				Children: []core.Node{
+					settingItem(cx, app, "updates.check", motion.FormRow{
+						TitleFunc: func() string {
+							if app.LocalRevision() != "" {
+								return core.App().Name + " · " + appVersion(cx, app)
+							}
+							return locales.SettingsUpToDate(cx, core.App().Name, appVersion(cx, app))
+						},
+						Control: motion.Action{
+							TestID:   "settings-check-updates",
+							TextFunc: func() string { return locales.SettingsCheckUpdates(cx) },
+							Icon:     lucide.RefreshCw,
+							Variant:  ui.ButtonOutline,
+							Size:     ui.SizeSmall,
+							OnPress:  func() { updater.Check(cx) },
+						},
+					}),
+					updateModeRow(cx, app),
+					updateChannelRow(cx, app),
+				},
+			}
+		}},
 		crashReportsSection(cx, app),
 	}
 }
@@ -697,7 +720,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 func settingsAbout(cx *core.Scope, app *state.AppState) core.Node {
 	noticesOpen := core.NewSignal(cx, false)
 	return core.Group{motion.FormSection{
-		TitleFunc: func() string { return locales.ShellAboutKaji(cx) },
+		TitleFunc: func() string { return locales.ShellAboutKaji(cx, core.App().Name) },
 		Children: []core.Node{
 			settingItem(cx, app, "about.version", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsVersion(cx) },
@@ -715,7 +738,7 @@ func settingsAbout(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			}),
 			settingItem(cx, app, "about.onboarding", motion.FormRow{
-				TitleFunc: func() string { return locales.ShellOnboardWelcome(cx) },
+				TitleFunc: func() string { return locales.ShellOnboardWelcome(cx, core.App().Name) },
 				Control: motion.Action{
 					TestID:   "settings-onboarding",
 					TextFunc: func() string { return locales.ShellOpen(cx) },
@@ -878,6 +901,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 			core.Show{When: func() bool { return pet.Available(cx) }, Then: func(cx *core.Scope) core.Node {
 				return settingItem(cx, app, "appearance.desktop-pet", petSetting(cx, app))
 			}},
+			settingsBesideList(cx, settingItem(cx, app, "appearance.tools", toolsSetting(cx, app))),
 			settingsBesideList(cx, settingItem(cx, app, "appearance.workspace-tabs", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsShowWorkspaceTabs(cx) },
 				Control: motion.Switch{
@@ -1052,6 +1076,9 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 					DetailFunc: func() string { return locales.HostPairSubtitle(cx) },
 					OnPress:    func() { app.PairDialogOpen.Set(true) },
 				})),
+				core.Show{When: func() bool { return app.ServerInfo.Get().Features.Addresses }, Then: func(cx *core.Scope) core.Node {
+					return hostValues{app, []core.Node{settingItem(cx, app, "hosts.addresses", addressesRow(cx, app))}}
+				}},
 			},
 		},
 		settingsAsk(cx, "host-remove-ask", removing),
@@ -1150,7 +1177,8 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 	editingProv := core.NewSignal(cx, "")
 	binOverride := core.NewSignal(cx, "")
 	installLog := core.NewSignal(cx, "")
-	detailProv := core.NewSignal(cx, "")
+	detailProv := app.ProviderDetails
+	cx.Cleanup(func() { detailProv.Set("") })
 	compact := compactMemo(cx)
 	inventory := func() bool { return relayInventory.Use(cx) }
 	acpCatalogOpen := core.NewSignal(cx, false)
@@ -1264,12 +1292,15 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 									AlignItems:     core.AlignCenter,
 									JustifyContent: core.JustifyCenter,
 								}
-								detail := p.Description
-								if p.BinaryPath != "" {
-									detail = tildePath(p.BinaryPath)
-									if p.Version != "" {
-										detail += " · " + p.Version
+								detail := func() string {
+									p := item()
+									if p.BinaryPath == "" {
+										return p.Description
 									}
+									if p.Version != "" {
+										return tildePath(p.BinaryPath) + " · " + p.Version
+									}
+									return tildePath(p.BinaryPath)
 								}
 								updateBadge := core.Show{
 									When: func() bool { return item().UpdateAvailable },
@@ -1377,9 +1408,9 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 											},
 											Else: func(cx *core.Scope) core.Node {
 												return motion.FormRow{
-													Leading: leading,
-													Title:   p.Label,
-													Detail:  detail,
+													Leading:    leading,
+													TitleFunc:  func() string { return item().Label },
+													DetailFunc: detail,
 													Control: core.View{
 														Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 														Children: []core.Node{updateBadge, installBtn, detailBtn, configBtn, statusSlot},
@@ -1633,7 +1664,81 @@ func ScreenHeader(cx *core.Scope, app *state.AppState, _ func() *core.SVG, title
 	if layout := Pages.Use(cx); layout != nil {
 		return layout.Header(cx, title, layout.Back(cx, app), trailing)
 	}
+	if app.Workbench() {
+		return workbenchHeader(cx, app, title, trailing)
+	}
 	return deskHeader(cx, app, trailing)
+}
+
+// workbenchHeader names a page of Kaji Desktop, whose title bar has the sidebar's button and the history. Settings are named over their list (settingsColumn).
+func workbenchHeader(cx *core.Scope, app *state.AppState, title func() string, trailing core.Node) core.Node {
+	if core.Untracked(cx, app.ActiveNav.Get) == state.NavSettings {
+		return core.Group{}
+	}
+	colors := ui.ColorsOf(cx)
+	children := []core.Node{theme.Textf(title, 13, ui.Semibold, colors.Text)}
+	if trailing != nil {
+		children = append(children, trailing)
+	}
+	return core.View{
+		TestID:    "workbench-header",
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8, Height: core.Pt(40), FlexShrink: core.NoShrink, Padding: core.Symmetric(0, 14), Borders: core.Edges{Bottom: 1}},
+		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
+		Children:  children,
+	}
+}
+
+// settingsColumn lists Kaji Desktop's settings at the left, in their groups, as an editor does. Kaji Studio has them as stars over the page.
+func settingsColumn(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	rows := []core.Node{}
+	var previous state.SettingsGroup
+	for _, sec := range state.SettingsSections {
+		if !app.HasSetting(sec.ID) {
+			continue
+		}
+		v := SettingsSectionViews[sec.ID]
+		if sec.Group != previous && sec.Group != "" {
+			heading := theme.Textf(func() string { return settingsGroupLabel(cx, sec.Group) }, 12, ui.Semibold, colors.Muted)
+			heading.Style.Margin = core.Edges{Top: 18, Bottom: 6, Left: 10}
+			rows = append(rows, heading)
+		} else if sec.Group != previous {
+			rows = append(rows, core.View{Style: core.Style{Height: core.Pt(14)}})
+		}
+		previous = sec.Group
+		label := func() string { return v.Label(cx) }
+		selected := func() bool { return app.SettingsSection.Get() == sec.ID }
+		name := theme.Textf(label, 13, ui.Regular, colors.Text)
+		name.MaxLines, name.Style.FlexShrink, name.Style.MinWidth = 1, core.Shrink(1), core.Pt(0)
+		rows = append(rows, motion.Button{TestID: "settings-nav-" + sec.ID, LabelFunc: label, Selected: selected, OnPress: func(core.PressEvent) { app.SettingsSection.Set(sec.ID) },
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Height: core.Pt(33), Padding: core.Symmetric(0, 8), CornerRadius: 6, FlexShrink: core.NoShrink},
+			StyleFunc: func() core.Style {
+				if selected() {
+					return core.Style{Background: colors.Now().Selection}
+				}
+				return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), .06)}}
+			},
+			Children: []core.Node{theme.Icon(v.Icon, 15, colors.Muted), name}})
+	}
+	return core.View{TestID: "settings-column",
+		Style: core.Style{Width: core.Pt(248), FlexShrink: core.NoShrink, MinHeight: core.Pt(0), Borders: core.Edges{Right: 1}},
+		StyleFunc: func() core.Style {
+			return core.Style{Background: theme.SidebarSurface(cx), BorderColors: core.EdgeColors{Right: colors.Line()}}
+		},
+		Children: []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(48), FlexShrink: core.NoShrink, Padding: core.Symmetric(0, 8)}, Children: []core.Node{
+				motion.IconButton{TestID: "btn-settings-back", Icon: lucide.ChevronLeft, Size: 28, LabelFunc: func() string { return locales.ShellBack(cx) }, OnPress: app.LeaveSettings},
+				theme.Textf(func() string { return locales.NavSettings(cx) }, 15, ui.Semibold, colors.Text),
+			}},
+			// With several hosts the pages that set up a daemon say whose.
+			core.Show{When: app.MultiHost, Then: func(cx *core.Scope) core.Node {
+				return core.View{Style: core.Style{Padding: core.Symmetric(4, 8), FlexShrink: core.NoShrink}, Children: []core.Node{settingsHostSwitcher(cx, app)}}
+			}},
+			core.Scroll{TestID: "settings-column-list", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+				core.View{Style: core.Style{Padding: core.Edges{Left: 8, Right: 8, Bottom: 16}, Gap: 1}, Children: rows},
+			}},
+		},
+	}
 }
 
 func deskHeader(cx *core.Scope, app *state.AppState, trailing core.Node) core.Node {

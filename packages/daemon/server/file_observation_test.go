@@ -445,3 +445,42 @@ func TestWorkspaceWatcherSharesOneBudget(t *testing.T) {
 		t.Errorf("%d files are open, want about %d", open, 2*cost)
 	}
 }
+
+// Removing a worktree ends its watches. When the workspace gets its worktree back, edits in it have to be seen again at once and not only by the rescan.
+func TestWorkspaceWatcherObservesAFolderThatIsBack(t *testing.T) {
+	repo := initRepo(t)
+	tree := filepath.Join(filepath.Dir(repo), filepath.Base(repo)+"-tree")
+	runGitCmd(t, repo, "worktree", "add", "-b", "feature", tree)
+	var rec statusRecorder
+	w, err := newWorkspaceWatcher(git.NewService(), rec.record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	w.Watch(tree)
+	waitForCanary(t, w, tree)
+	runGitCmd(t, repo, "worktree", "remove", tree)
+	watched := func() bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		_, ok := w.roots[tree].dirs[tree]
+		return ok
+	}
+	for deadline := time.Now().Add(5 * time.Second); watched(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the removal was not noticed")
+		}
+	}
+	w.Watch(tree)
+	if watched() {
+		t.Fatal("a folder that does not exist is watched")
+	}
+	runGitCmd(t, repo, "worktree", "add", tree, "feature")
+	w.Watch(tree)
+	waitForCanary(t, w, tree)
+	time.Sleep(4 * watchDebounce)
+	if err := os.WriteFile(filepath.Join(tree, "src", "deep", "a.go"), []byte("package changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec.waitFor(t, tree, func(st protocol.CheckoutStatus) bool { return st.Dirty })
+}

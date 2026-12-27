@@ -16,8 +16,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/demohost"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
@@ -153,8 +155,13 @@ type hostExtState struct {
 	mu  sync.Mutex
 	ssh map[string]sshProxy
 	bg  map[string]*backgroundHost
+	// roads are the ways to the paired hosts by ID (host_roads.go).
+	roads map[string]*hostRoads
+	// ready are connections by host ID that wait for the next dial (conn_lost.go).
+	ready map[string]relay.Transport
 	// setups holds the running and finished setups by SSH target (host_upgrade.go).
 	setups map[string]*hostSetup
+	demo   *demohost.Host // demo.go
 }
 
 // sshTarget returns the validated SSH target of a host.
@@ -171,7 +178,7 @@ func hostKey(h HostEntry) string {
 var errHostNeedsPairing = errors.New("host has no address; pair it again over Tailscale")
 
 func (h HostEntry) needsPairing() bool {
-	return h.URL == "" && !h.IsLocal && h.Transport != HostTransportSSH
+	return h.URL == "" && !h.IsLocal && h.Transport != HostTransportSSH && h.Transport != protocol.SessionTransportVia
 }
 
 // lacksTunnelPassword reports an AnyTLS host whose password the keychain no longer has.
@@ -227,6 +234,9 @@ func (s *AppState) resolveDialURL(host HostEntry) (string, error) {
 	if host.Transport != HostTransportSSH {
 		if host.needsPairing() {
 			return "", errHostNeedsPairing
+		}
+		if host.Transport == protocol.SessionTransportVia {
+			return "ws://routed/ws", nil // hostDialer opens the connection
 		}
 		return host.dialURL()
 	}
@@ -347,6 +357,7 @@ func (s *AppState) afterHostConnected(cl *client.Client) {
 	}()
 	s.Scope.Post(s.SyncBackgroundHosts)
 	s.Scope.Post(s.Mirror.Refresh)
+	s.Scope.Post(s.refreshSwarms)
 	s.Resources.loadPressure(cl)
 	s.RemoteDesktop.afterConnect(cl)
 	s.StudioCompany.load(cl)
@@ -423,6 +434,8 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		if json.Unmarshal(sm.Data, &st) == nil {
 			s.Scope.Post(func() { s.RemoteDesktop.applySessionsEvent(st) })
 		}
+	case protocol.MsgSwarmsChangedEvent:
+		s.Scope.Post(s.refreshSwarms)
 	case protocol.MsgCanvasFrameEvent:
 		s.applyCanvasFrame(sm)
 	case protocol.MsgHostPressureEvent:
@@ -470,7 +483,9 @@ func (s *AppState) swapHostLists(id string) {
 	s.Sessions.Set(slices.Clone(next.Sessions))
 	s.Labels.Set(nil)
 	s.Schedules.Set(nil)
+	s.Swarms.Set(nil)
 	s.Terminals.Set(nil)
+	s.forgetWaitingTerminals()
 	s.Bots.StudioItems.Set(nil)
 	// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
 	s.HubHosts.Set(nil)
@@ -494,6 +509,10 @@ func (s *AppState) SyncBackgroundHosts() {
 		if h.ID != active && h.listedInBackground() {
 			want[h.ID] = h
 		}
+	}
+	// The way to the active host stays open too.
+	if h := s.entries.host; h.ID != "" && h.ID != active {
+		want[h.ID] = h
 	}
 	s.mu.Lock()
 	closed := s.closed
@@ -594,10 +613,11 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 				URL:        dialURL,
 				ClientType: protocol.ClientDesktop,
 				AuthToken:  s.authTokenFor(host, dialURL),
-				Dialer:     s.tailnetDialer(host),
+				Dialer:     s.dialerFor(host, false),
 				ClientName: deviceName(),
 				Platform:   runtime.GOOS,
 			}, client.EventHandlers{
+				OnServerInfo: func(info protocol.ServerInfoPayload) { s.noteAddresses(host, info.Addresses) },
 				OnWorkspaceUpdate: func(w protocol.Workspace) {
 					pushed(func() {
 						s.upsertHostWorkspace(host, w)

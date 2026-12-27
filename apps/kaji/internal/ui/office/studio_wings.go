@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/officefloor"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -45,7 +45,7 @@ func swarmWings(m *protocol.StudioMission, hires int) []swarmWing {
 				wings = append(wings, swarmWing{})
 				for _, id := range []string{"engineering", "launch", "ops", "marketing", "design", "product", "data", "support", "security"} {
 					index := slices.IndexFunc(companydata.Rooms, func(r companydata.StudioRoom) bool { return r.ID == id })
-					if index >= 0 && studio.DeskCapacity(m.Level, id, hires) > 0 {
+					if index >= 0 && officefloor.DeskCapacity(m.Level, id, hires) > 0 {
 						free = append(free, index)
 					}
 				}
@@ -55,7 +55,7 @@ func swarmWings(m *protocol.StudioMission, hires int) []swarmWing {
 			}
 			best, size := 0, 0
 			for j, room := range free {
-				capacity := studio.DeskCapacity(m.Level, companydata.Rooms[room].ID, hires)
+				capacity := officefloor.DeskCapacity(m.Level, companydata.Rooms[room].ID, hires)
 				if size == 0 || (size < len(left) && capacity > size) || (size >= len(left) && capacity >= len(left) && capacity < size) {
 					best, size = j, capacity
 				}
@@ -75,10 +75,10 @@ func swarmWings(m *protocol.StudioMission, hires int) []swarmWing {
 	return wings
 }
 
-func wingCrews(it protocol.BotItem, pods swarmWing, title func(companydata.StudioRoom) string) *[12]studio.Crew {
-	var crews [12]studio.Crew
+func wingCrews(it protocol.BotItem, pods swarmWing, title func(companydata.StudioRoom) string) *[12]officefloor.Crew {
+	var crews [12]officefloor.Crew
 	for i, r := range companydata.Rooms {
-		crews[i] = studio.Crew{Room: r.ID, Title: title(r), Active: -1}
+		crews[i] = officefloor.Crew{Room: r.ID, Title: title(r), Active: -1}
 	}
 	m := it.Studio
 	for desk, pod := range pods {

@@ -1,7 +1,9 @@
 package screens
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,6 +18,9 @@ import (
 )
 
 func LocalizedConnectorHint(cx *core.Scope, c protocol.BotConnector, handle string) string {
+	if c.Kind == protocol.BotConnectorPlugin {
+		return locales.BotsPluginHint(cx, cmp.Or(c.AccountLabel, c.AppID))
+	}
 	if c.Kind.ChatService() {
 		if c.AccountLabel == "" {
 			return locales.BotsChatConnecting(cx, ConnectorName(c.Kind))
@@ -163,6 +168,21 @@ func BotDeleteDialog(cx *core.Scope, app *state.AppState, confirmDeleteID *core.
 // BotMessagesShown is how much of a bot's conversation its page shows.
 const BotMessagesShown = 30
 
+// PerSelection builds a page or panel anew for each bot, group or board that id names, so what was typed for one is not sent to or saved for the next.
+func PerSelection(id func() string, build func(*core.Scope) core.Node) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		id()
+		return core.Untracked(cx, func() core.Node { return build(cx) })
+	})
+}
+
+// BotChatDraft is the message being written to the bot or group id, which is there again when its page is.
+func BotChatDraft(cx *core.Scope, app *state.AppState, id string) *core.Signal[string] {
+	draft := core.NewSignal(cx, app.Bots.ChatDrafts[id])
+	cx.Effect(func() { app.Bots.ChatDrafts[id] = draft.Get() })
+	return draft
+}
+
 func LastOf[T any](list []T, n int) []T { return list[max(0, len(list)-n):] }
 
 // BotRows is the whole conversation, of which botMessages is the end (tracked).
@@ -189,8 +209,25 @@ func BotRows(app *state.AppState, b protocol.Bot) []protocol.TimelineRow {
 	return msgs
 }
 
-// BotMemoryDrafts are the edits of the open bot's soul and memory.
-func BotMemoryDrafts(cx *core.Scope, app *state.AppState) (soulDraft, memDraft *core.Signal[string]) {
+// TakeDraft empties the fields of a form that has been sent. The function it returns puts their text back, unless the form has been used since.
+func TakeDraft(fields ...*core.Signal[string]) (putBack func()) {
+	texts := make([]string, len(fields))
+	for i, f := range fields {
+		texts[i] = f.GetUntracked()
+		f.Set("")
+	}
+	return func() {
+		if slices.ContainsFunc(fields, func(f *core.Signal[string]) bool { return f.GetUntracked() != "" }) {
+			return
+		}
+		for i, f := range fields {
+			f.Set(texts[i])
+		}
+	}
+}
+
+// BotMemoryDrafts are the edits of the soul and memory saved holds, nil until they have been read.
+func BotMemoryDrafts(cx *core.Scope, saved func() *protocol.BotMemorySnapshot) (soulDraft, memDraft *core.Signal[string]) {
 	soulDraft, memDraft = core.NewSignal(cx, ""), core.NewSignal(cx, "")
 	// A snapshot replaces a draft only while it holds what was last loaded for the same bot, so one that lands after the user started typing (a slow first load, or a reload after an upkeep or a save of the other draft) does not throw the edit away.
 	var loadedBot, loadedSoul, loadedMem string
@@ -201,7 +238,7 @@ func BotMemoryDrafts(cx *core.Scope, app *state.AppState) (soulDraft, memDraft *
 		}
 	}
 	cx.Effect(func() {
-		if snap := app.Bots.Memory.Get(); snap != nil {
+		if snap := saved(); snap != nil {
 			cx.Untrack(func() {
 				sameBot := snap.BotID == loadedBot
 				loadedBot = snap.BotID

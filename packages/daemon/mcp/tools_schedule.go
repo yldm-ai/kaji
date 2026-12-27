@@ -10,6 +10,7 @@ import (
 	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/yldm-ai/kaji/packages/daemon/cronwake"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -117,7 +118,7 @@ func applyCadence(sc *protocol.Schedule, in scheduleCadenceInput, allowEmpty boo
 	case cronExpr != "" && every != "" || at != "" && cronExpr+every != "":
 		return errors.New("set only one of cron, every or at")
 	case at != "":
-		loc := time.Local
+		loc := cronwake.Zone()
 		if tz := strings.TrimSpace(in.Timezone); tz != "" {
 			l, err := time.LoadLocation(tz)
 			if err != nil {
@@ -415,6 +416,9 @@ func (s *Server) registerScheduleTools(c *catalog) {
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in createHeartbeatInput) (*sdkmcp.CallToolResult, any, error) {
 		target, err := callerOr(in.SessionID)
 		if err != nil {
+			return nil, nil, err
+		}
+		if err := c.checkSessionMode(s.sessions, target); err != nil {
 			return nil, nil, err
 		}
 		sc := protocol.Schedule{Name: strings.TrimSpace(in.Name), Prompt: in.Prompt, TargetSessionID: target, MaxRuns: in.MaxRuns, Until: in.Until}

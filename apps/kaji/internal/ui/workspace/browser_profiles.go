@@ -149,13 +149,17 @@ func (p *BrowserProfiles) Menu(cx *core.Scope, named bool) core.Node {
 					id := core.Untracked(cx, item).ID
 					return motion.MenuItem{TestID: "browser-profile-" + id, TextFunc: func() string { return item().Name }, Checked: func() bool { return p.Current() == id }, OnSelect: choose(func() { p.Use(cx, id) })}
 				}),
+				core.Show{When: func() bool { return p.App.Browser.ThroughProfile() != "" }, Then: func(cx *core.Scope) core.Node {
+					through := p.App.Browser.ThroughProfile
+					return motion.MenuItem{TestID: "browser-profile-through", TextFunc: func() string { return p.App.Browser.ProfileName(through()) }, Checked: func() bool { return p.Current() == through() }, OnSelect: choose(func() { p.Use(cx, core.Untracked(cx, through)) })}
+				}},
 				ui.MenuSeparator{},
 				motion.MenuItem{TestID: "browser-profile-new", Icon: lucide.Plus, TextFunc: func() string { return locales.BrowserProfileNew(cx) + "…" }, OnSelect: choose(func() { p.Ask(cx, ProfileNew) })},
-				core.Show{When: func() bool { return p.Current() != "" }, Then: func(cx *core.Scope) core.Node {
+				core.Show{When: func() bool { return state.OwnProfile(p.Current()) }, Then: func(cx *core.Scope) core.Node {
 					return motion.MenuItem{TestID: "browser-profile-rename", Icon: lucide.Pencil, TextFunc: func() string { return locales.BrowserProfileRename(cx) + "…" }, OnSelect: choose(func() { p.Ask(cx, ProfileRename) })}
 				}},
 				motion.MenuItem{TestID: "browser-profile-sign-out", Icon: lucide.LogOut, TextFunc: func() string { return locales.BrowserProfileSignOut(cx) + "…" }, OnSelect: choose(func() { p.Ask(cx, ProfileSignOut) })},
-				core.Show{When: func() bool { return p.Current() != "" }, Then: func(cx *core.Scope) core.Node {
+				core.Show{When: func() bool { return state.OwnProfile(p.Current()) }, Then: func(cx *core.Scope) core.Node {
 					return motion.MenuItem{TestID: "browser-profile-delete", Icon: lucide.Trash, Variant: ui.MenuItemDanger, TextFunc: func() string { return locales.BrowserProfileDelete(cx) + "…" }, OnSelect: choose(func() { p.Ask(cx, ProfileDelete) })}
 				}},
 			},

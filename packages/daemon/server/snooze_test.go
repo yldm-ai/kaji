@@ -138,6 +138,16 @@ func TestWorkspaceSnoozeLifecycle(t *testing.T) {
 	soon := time.Now().Add(300 * time.Millisecond)
 	snooze(protocol.WorkspaceSnoozeRequest{Until: &soon})
 	waitWoken("the wake timer")
+	for {
+		ev := next()
+		if ev.Reason != protocol.AttentionBack {
+			continue
+		}
+		if !ev.ShouldNotify || ev.SessionID != sessionID || ev.Notification.Title != "Back from snooze · Snooze" {
+			t.Fatalf("the end of the snooze: %+v", ev)
+		}
+		break
+	}
 
 	// Clear wakes at once, and archiving drops a snooze.
 	snooze(protocol.WorkspaceSnoozeRequest{Until: &later})
@@ -154,5 +164,16 @@ func TestWorkspaceSnoozeLifecycle(t *testing.T) {
 	}
 	if _, err := cl.SetWorkspaceSnooze(ctx, protocol.WorkspaceSnoozeRequest{WorkspaceID: wsID, Until: &later}); err == nil {
 		t.Fatal("an archived workspace cannot be snoozed")
+	}
+}
+
+// A timer stands still while a Mac sleeps, so the wait for a wake time tomorrow reads the clock again and again.
+func TestSnoozeWaitReadsTheClockAgain(t *testing.T) {
+	now := time.Date(2026, 12, 1, 18, 0, 0, 0, time.UTC)
+	if got := snoozeWait(now, now.Add(15*time.Hour)); got > time.Minute {
+		t.Errorf("a workspace that is back in the morning waits for %v", got)
+	}
+	if got := snoozeWait(now, now.Add(20*time.Second)); got != 20*time.Second {
+		t.Errorf("a short wait = %v", got)
 	}
 }

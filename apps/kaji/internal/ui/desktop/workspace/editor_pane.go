@@ -32,13 +32,16 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 
 	outline := workspace.NewDocumentOutline(cx, app)
 	find := newEditorFind(cx, app)
+	canFind := func() bool {
+		return find.Available() || workspace.DocumentOpen(app) || workspace.MarkdownFindAvailable(app)
+	}
 	instrumentOpen, toggleInstrument := instrumentState(cx)
 	return core.View{
 		TestID: "pane-editor",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			// Multi-tab strip + Save/Revert actions
-			equipment(cx, state.PaneEditor, instrumentOpen, toggleInstrument, core.View{
+			equipment(cx, app, state.PaneEditor, instrumentOpen, toggleInstrument, core.View{
 				Style: core.Style{
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,
@@ -161,13 +164,16 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 										LabelFunc: func() string { return locales.EditorRevealInFiles(cx) },
 										OnPress:   func() { app.RevealInExplorer(app.OpenFilePath.GetUntracked()) },
 									},
+									core.Show{When: func() bool { return state.WebPageFile(app.OpenFilePath.Get()) && cx.Env().HasWebView() }, Then: func(cx *core.Scope) core.Node {
+										return motion.IconButton{TestID: "editor-open-browser", Icon: lucide.Globe, Size: 26, LabelFunc: func() string { return locales.BrowserOpenFile(cx) }, OnPress: func() { app.OpenFileInBrowser(app.OpenFilePath.GetUntracked()) }}
+									}},
 									wrapLinesButton(cx, app, "editor-wrap-lines", func() bool { return !find.Available() }),
 									motion.IconButton{
 										TestID:    "editor-find-toggle",
 										Icon:      lucide.Search,
 										Size:      26,
-										Selected:  func() bool { return app.PaneFindOpen.Get() && (find.Available() || workspace.DocumentOpen(app)) },
-										Disabled:  func() bool { return !find.Available() && !workspace.DocumentOpen(app) },
+										Selected:  func() bool { return app.PaneFindOpen.Get() && canFind() },
+										Disabled:  func() bool { return !canFind() },
 										LabelFunc: func() string { return shortcuts.Label(cx, "pane.find") },
 										Tooltip:   shortcuts.Tooltip(cx, app, "pane.find"),
 										OnPress:   func() { app.PaneFindOpen.Update(func(v bool) bool { return !v }) },

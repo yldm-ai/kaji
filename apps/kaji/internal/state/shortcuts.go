@@ -22,7 +22,7 @@ type ShortcutAction struct {
 	Live func(app *AppState) bool
 	// InText binds the key in a text input too, though it is one of the keys that move the caret there: the composer has the focus most of the time.
 	InText bool
-	// Run performs the action and reports whether it applied. An action without one is performed by the shell's dispatcher (internal/ui/shell/actions.go), so an area registers its new actions with their handlers in its own shortcuts_<area>.go.
+	// Run performs the action and reports whether it applied. An action without one is performed by the shell's dispatcher (internal/ui/frame/actions.go), so an area registers its new actions with their handlers in its own shortcuts_<area>.go.
 	Run func(app *AppState) bool
 }
 
@@ -189,12 +189,18 @@ var coreShortcuts = []ShortcutAction{
 	{ID: "session.split.toggle", Default: "mod+shift+\\", Group: ShortcutGroupSession},
 }
 
+var shortcutActionByID = func() map[string]int {
+	m := make(map[string]int, len(ShortcutActions))
+	for i := range ShortcutActions {
+		m[ShortcutActions[i].ID] = i
+	}
+	return m
+}()
+
 // ShortcutActionByID returns the action with id.
 func ShortcutActionByID(id string) (ShortcutAction, bool) {
-	for _, a := range ShortcutActions {
-		if a.ID == id {
-			return a, true
-		}
+	if i, ok := shortcutActionByID[id]; ok {
+		return ShortcutActions[i], true
 	}
 	return ShortcutAction{}, false
 }
@@ -202,13 +208,18 @@ func ShortcutActionByID(id string) (ShortcutAction, bool) {
 // ShortcutCombo returns the key bound to action id (tracked): its override when set, "" when unassigned or when the user gave its default to another action where both work, else its default.
 func (sh *ShellUIState) ShortcutCombo(id string) string {
 	overrides := sh.ShortcutOverrides.Get()
-	if combo, ok := overrides[id]; ok {
-		return combo
+	if len(overrides) > 0 {
+		if combo, ok := overrides[id]; ok {
+			return combo
+		}
 	}
 	a, _ := ShortcutActionByID(id)
+	if len(overrides) == 0 || a.Default == "" {
+		return a.Default
+	}
 	// A default yields to a key the user gave another action where both work, so a key bound before a later default arrived (mod+9 before workspace.jump.9) keeps doing what the user chose.
 	for other, combo := range overrides {
-		if b, ok := ShortcutActionByID(other); ok && other != id && a.Default != "" && strings.EqualFold(combo, a.Default) && a.SharesKeysWith(b) {
+		if b, ok := ShortcutActionByID(other); ok && other != id && strings.EqualFold(combo, a.Default) && a.SharesKeysWith(b) {
 			return ""
 		}
 	}

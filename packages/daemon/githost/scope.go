@@ -9,13 +9,13 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 )
 
 // scope is where one workspace's commands and files may be: its repository's worktrees and git directories.
@@ -52,7 +52,7 @@ func openScope(ctx context.Context, cwd string) (*scope, error) {
 	gitCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	git := func(args ...string) (string, error) {
-		cmd := exec.CommandContext(gitCtx, "git", args...)
+		cmd := gitbin.Command(gitCtx, args...)
 		cmd.Dir, cmd.Env = dir, environ()
 		out, err := cmd.Output()
 		return string(out), err
@@ -488,7 +488,7 @@ func (s *scope) newWorktree(dir, path string) error {
 	return fmt.Errorf("a new worktree goes beside the repository's others, and %s is elsewhere", path)
 }
 
-// remoteEnv is what a command that talks to a remote needs in addition so that it fails where ssh would ask for a password or a host key. On Windows the question would go to a hidden console and wait there for good. Elsewhere commands have no terminal to ask on, see stopWithChildren.
+// remoteEnv is what a command that talks to a remote needs in addition so that it fails where ssh would ask for a password or a host key. On Windows the question would go to a hidden console and wait there for good. Elsewhere commands have no terminal to ask on, see procgroup.StopSession.
 func remoteEnv(ctx context.Context, goos, dir string) []string {
 	if goos != "windows" {
 		return nil

@@ -229,7 +229,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(50)}, Children: []core.Node{
 						plus(cx),
 						core.View{OnLayout: func(b core.Bounds) { c.tools.Set(b.Size.Width) }, Style: phone.Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter}), Children: []core.Node{
-							workspace.ComposerConfigMenu(cx, app, c.modelFace(cx, fit)),
+							workspace.ComposerConfigMenu(cx, app, nil, c.modelFace(cx, fit)),
 							core.Show{When: app.SelectedSessionRunning, Then: func(cx *core.Scope) core.Node { return c.how(cx, fit) }},
 						}},
 						core.Show{When: app.SelectedSessionRunning, Then: func(cx *core.Scope) core.Node { return c.stop(cx, false) }},
@@ -324,7 +324,7 @@ func (c *phoneComposer) field(cx *core.Scope, open func() bool) core.Node {
 		return min(max(composerLine*core.Points(env.FontScale()), c.text.Get()), limit)
 	}
 	var shown []chat.Suggestion
-	input := base.Input{TestID: "session-composer-input", Ref: c.editor, Value: app.ComposerDraft.Get, OnChange: app.UpdateComposerDraft, OnPaste: app.AttachPasted, Multiline: true, SubmitBehavior: enter, OnSubmit: func(string) { c.deliver(cx) }, OnCompositionChange: c.whole.Composition,
+	input := base.Input{TestID: "session-composer-input", Ref: c.editor, Value: app.ComposerDraft.Get, OnChange: app.UpdateComposerDraft, OnPaste: app.AttachPasted, Multiline: true, ContinueLists: true, SubmitBehavior: enter, OnSubmit: func(string) { c.deliver(cx) }, OnCompositionChange: c.whole.Composition,
 		LabelFunc: func() string { return locales.PhThreadMessage(cx) }, PlaceholderFunc: func() string { return c.placeholder(cx) },
 		Suggest: suggest, Role: core.RoleCombobox, Expanded: listed.Get,
 		OnFocus:             func() { c.focused.Set(true) },
@@ -772,6 +772,9 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 				phone.ActionRow{TestID: "composer-send-and-new", Icon: lucide.SquarePen, Text: words(locales.PhThreadSendNew), Disabled: empty, OnPress: leave(c.more, func() { app.SendPromptToNewSession(app.ComposerDraft.GetUntracked()) })},
 				core.Show{When: func() bool { return app.SelectedSessionID.Get() != "" }, Then: func(*core.Scope) core.Node {
 					return phone.ActionRow{TestID: "composer-send-later", Icon: lucide.CalendarClock, Text: words(locales.ComposerSendLater), Disabled: empty, OnPress: leave(c.more, func() { c.later.Set(true) })}
+				}},
+				core.Show{When: func() bool { return app.SelectedSession() != nil }, Then: func(cx *core.Scope) core.Node {
+					return phone.ActionRow{TestID: "composer-goal", Icon: lucide.Goal, Text: func() string { return workspace.GoalActionLabel(cx, app.SelectedSession()) }, OnPress: leave(c.more, func() { app.OpenGoalDialog(app.SelectedSessionID.GetUntracked(), app.ComposerDraft.GetUntracked()) })}
 				}},
 				phone.ActionRow{TestID: "composer-stash-prompt", Icon: lucide.Archive, Text: words(locales.PhThreadStash), Disabled: empty, OnPress: leave(c.more, func() { app.Chat.StashComposer() })},
 				core.Show{When: app.Improver.Available, Then: func(*core.Scope) core.Node {

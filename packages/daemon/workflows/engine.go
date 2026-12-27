@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"os"
 	"os/exec"
@@ -19,7 +20,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/robfig/cron/v3"
 	"github.com/yldm-ai/kaji/packages/daemon/cronwake"
-	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -44,7 +45,11 @@ type Engine struct {
 	hookIndexLoaded bool
 	// stopWake ends the cronwake watch that catches cron triggers up after the host slept.
 	stopWake context.CancelFunc
-	closing  atomic.Bool
+	// missedStarts queues the cron starts that came while no daemon ran, oldest first. Only the watch of the clock takes from it.
+	missedStarts []missedStart
+	closing      atomic.Bool
+	// waits holds what ends each wait for a time, for reconcileCron.
+	waits map[chan struct{}]time.Time
 	// startedAt tells the runs of an earlier daemon from this engine's own.
 	startedAt time.Time
 	// holdOver is closed when the restart hold ends; nil while there is none. parked holds the runs waiting for it, and onParked hears each of them.
@@ -64,6 +69,7 @@ func NewEngine(st *store.Store, am *session.Manager, onUpdate func(protocol.Work
 		gates:     make(map[string]*pendingGate),
 		subjects:  make(map[string]string),
 		parked:    make(map[string]bool),
+		waits:     make(map[chan struct{}]time.Time),
 		startedAt: time.Now(),
 		cron:      cron.New(),
 		cronJobs:  make(map[string]cron.EntryID),
@@ -72,8 +78,9 @@ func NewEngine(st *store.Store, am *session.Manager, onUpdate func(protocol.Work
 	e.cron.Start()
 	wakeCtx, stopWake := context.WithCancel(context.Background())
 	e.stopWake = stopWake
-	go cronwake.Watch(wakeCtx, e.reconcileCron)
 	e.ReloadCronTriggers()
+	e.findMissedStarts()
+	go cronwake.Watch(wakeCtx, e.reconcileCron)
 	e.RecoverWaitingGates()
 	return e
 }
@@ -140,7 +147,29 @@ func (e *Engine) RecoverWaitingGates() {
 	}
 }
 
-// reconcileCron runs each cron trigger missed while the host slept once, and re-arms the triggers after a sleep.
+// waitUntil waits for a time by the wall clock, or returns the error of ctx. A Go timer stands still while the host sleeps, so reconcileCron ends a wait whose time passed meanwhile.
+func (e *Engine) waitUntil(ctx context.Context, at time.Time) error {
+	over := make(chan struct{})
+	e.mu.Lock()
+	e.waits[over] = at
+	e.mu.Unlock()
+	defer func() {
+		e.mu.Lock()
+		delete(e.waits, over)
+		e.mu.Unlock()
+	}()
+	timer := time.NewTimer(time.Until(at))
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+	case <-over:
+	}
+	return nil
+}
+
+// reconcileCron runs each cron trigger missed while the host slept once, re-arms the triggers after a sleep, and ends the waits that are over.
 func (e *Engine) reconcileCron(now time.Time, slept bool) {
 	e.mu.Lock()
 	if e.closing.Load() {
@@ -148,9 +177,88 @@ func (e *Engine) reconcileCron(now time.Time, slept bool) {
 		return
 	}
 	missed := cronwake.Reconcile(e.cron, e.cronJobs, now, slept)
+	for over, at := range e.waits {
+		if !at.After(now) {
+			delete(e.waits, over)
+			close(over)
+		}
+	}
 	e.mu.Unlock()
 	for _, job := range missed {
 		go job.Run()
+	}
+	e.makeUpStart()
+}
+
+// missedStart is a workflow that should have started while no daemon ran, and since when it did not.
+type missedStart struct {
+	workflowID string
+	from       time.Time
+	at         time.Time
+}
+
+// findMissedStarts looks for the cron starts that came while no daemon ran. The schedule runner writes down until when one did; what an older daemon left is not made up for.
+func (e *Engine) findMissedStarts() {
+	if e.store == nil {
+		return
+	}
+	seen, err := e.store.SchedulesSeen()
+	if err != nil || seen.IsZero() {
+		return
+	}
+	list, err := e.store.ListWorkflows()
+	if err != nil {
+		return
+	}
+	for _, wf := range list {
+		from := seen
+		if wf.UpdatedAt.After(from) {
+			from = wf.UpdatedAt
+		}
+		if at, ok := e.missed(wf, from); ok {
+			e.missedStarts = append(e.missedStarts, missedStart{workflowID: wf.ID, from: from, at: at})
+		}
+	}
+	slices.SortStableFunc(e.missedStarts, func(a, b missedStart) int { return a.at.Compare(b.at) })
+}
+
+// missed returns the cron start of wf that nobody was there for after from, when it did not run since.
+func (e *Engine) missed(wf protocol.WorkflowSpec, from time.Time) (time.Time, bool) {
+	expr, ok := cutPrefixFold(strings.TrimSpace(wf.Trigger), "cron:")
+	if !ok {
+		return time.Time{}, false
+	}
+	spec, err := cronwake.Parse(strings.TrimSpace(expr), "")
+	if err != nil {
+		return time.Time{}, false
+	}
+	if runs, err := e.store.ListWorkflowRuns(wf.ID, 1); err != nil {
+		return time.Time{}, false
+	} else if len(runs) == 1 {
+		last := runs[0].StartedAt
+		if fin := runs[0].FinishedAt; fin != nil {
+			last = *fin
+		}
+		if last.After(from) {
+			from = last
+		}
+	}
+	return cronwake.Missed(spec, from, time.Now())
+}
+
+// makeUpStart starts one workflow that was missed; the next one follows at the next look at the clock.
+func (e *Engine) makeUpStart() {
+	for len(e.missedStarts) > 0 {
+		next := e.missedStarts[0]
+		e.missedStarts = e.missedStarts[1:]
+		wf, ok, err := e.store.GetWorkflow(next.workflowID)
+		if err != nil || !ok {
+			continue
+		}
+		if _, still := e.missed(wf, next.from); still {
+			e.cronStart(wf.ID, wf.Cwd)
+			return
+		}
 	}
 }
 
@@ -188,10 +296,8 @@ func (e *Engine) ReloadCronTriggers() {
 		}
 		id := wf.ID
 		cwd := wf.Cwd
-		entryID, err := e.cron.AddFunc(expr, func() {
-			_, _ = e.Run(id, cwd, nil)
-		})
-		if err == nil {
+		if spec, err := cronwake.Parse(expr, ""); err == nil {
+			entryID := e.cron.Schedule(spec, cron.FuncJob(func() { e.cronStart(id, cwd) }))
 			e.mu.Lock()
 			e.cronJobs[id] = entryID
 			e.mu.Unlock()
@@ -233,7 +339,8 @@ func (e *Engine) syncWorkflowTriggers(wf protocol.WorkflowSpec) {
 	if e.cron != nil && strings.HasPrefix(strings.ToLower(trig), "cron:") {
 		if expr := strings.TrimSpace(trig[5:]); expr != "" {
 			id, cwd := wf.ID, wf.Cwd
-			if entryID, err := e.cron.AddFunc(expr, func() { _, _ = e.Run(id, cwd, nil) }); err == nil {
+			if spec, err := cronwake.Parse(expr, ""); err == nil {
+				entryID := e.cron.Schedule(spec, cron.FuncJob(func() { e.cronStart(id, cwd) }))
 				e.mu.Lock()
 				e.cronJobs[id] = entryID
 				e.mu.Unlock()
@@ -367,7 +474,7 @@ func (e *Engine) Save(wf protocol.WorkflowSpec) (protocol.WorkflowSpec, error) {
 func (e *Engine) Delete(id string) error {
 	// Under the lock that startNextQueued claims under, so no run both starts and counts as canceled.
 	e.mu.Lock()
-	runs, err := e.store.ListWorkflowRuns(id, 200)
+	runs, err := e.store.ListUnfinishedWorkflowRuns(id)
 	if err == nil {
 		err = e.store.DeleteWorkflow(id)
 	}
@@ -401,7 +508,100 @@ func (e *Engine) Delete(id string) error {
 }
 
 func (e *Engine) ListRuns(workflowID string, limit int) ([]protocol.WorkflowRun, error) {
-	return e.store.ListWorkflowRuns(workflowID, limit)
+	runs, err := e.store.ListWorkflowRuns(workflowID, limit)
+	if err != nil || workflowID != "" {
+		return runs, err
+	}
+	// A run that needs the user is in the list of all runs however many of other workflows came after it.
+	open, err := e.store.ListUnfinishedWorkflowRuns("")
+	if err != nil {
+		return nil, err
+	}
+	unseen, err := e.store.ListUnseenWorkflowRuns("")
+	if err != nil {
+		return nil, err
+	}
+	for _, run := range slices.Concat(open, unseen) {
+		if !slices.ContainsFunc(runs, func(r protocol.WorkflowRun) bool { return r.ID == run.ID }) {
+			runs = append(runs, run)
+		}
+	}
+	slices.SortStableFunc(runs, func(a, b protocol.WorkflowRun) int { return b.StartedAt.Compare(a.StartedAt) })
+	return runs, nil
+}
+
+// settleUnseen notes, once a run succeeded, that the earlier failures of its workflow need nobody any more.
+func (e *Engine) settleUnseen(run protocol.WorkflowRun) {
+	if run.Status != "completed" {
+		return
+	}
+	if err := e.MarkSeen(run.WorkflowID); err != nil {
+		log.Printf("workflow %s: mark its failures seen: %v", run.WorkflowID, err)
+	}
+}
+
+// MarkSeen notes that the user has seen how the runs of the workflow ended.
+func (e *Engine) MarkSeen(workflowID string) error {
+	runs, err := e.store.ListUnseenWorkflowRuns(workflowID)
+	if err != nil {
+		return err
+	}
+	for _, run := range runs {
+		run.Unseen = false
+		if err := e.store.SaveWorkflowRun(run); err != nil {
+			return err
+		}
+		e.notify(run)
+	}
+	return nil
+}
+
+// cronStart starts the run of a cron trigger. While an earlier run of the workflow is not over it starts none, unless the workflow says itself what happens to several runs about one subject: approvals that nobody gives at night would pile up. The history says what was skipped, and why a start failed.
+func (e *Engine) cronStart(workflowID, cwd string) {
+	wf, ok, err := e.store.GetWorkflow(workflowID)
+	if err != nil || !ok {
+		return
+	}
+	if wf.Subject == nil {
+		if open, err := e.store.ListUnfinishedWorkflowRuns(workflowID); err == nil && len(open) > 0 {
+			e.skipCronStart(wf, open[0])
+			return
+		}
+	}
+	if _, err := e.Run(workflowID, cwd, nil); err != nil {
+		now := time.Now().UTC()
+		e.record(protocol.WorkflowRun{ID: "wfrun-" + uuid.NewString()[:8], WorkflowID: wf.ID, Name: wf.Name, Status: "failed", Cwd: cwd, Steps: []protocol.WorkflowStepRun{}, Error: err.Error(), StartedAt: now, FinishedAt: &now, Unseen: true})
+	}
+}
+
+// skipCronStart notes in the history that a start was skipped because of open. The skips in a row are one entry, so that they do not push the run that waits out of the list.
+func (e *Engine) skipCronStart(wf protocol.WorkflowSpec, open protocol.WorkflowRun) {
+	now := time.Now().UTC()
+	run := protocol.WorkflowRun{ID: "wfrun-" + uuid.NewString()[:8], WorkflowID: wf.ID, Name: wf.Name, Cwd: open.Cwd, Steps: []protocol.WorkflowStepRun{}, StartedAt: now}
+	if last, err := e.store.ListWorkflowRuns(wf.ID, 1); err == nil && len(last) == 1 && last[0].Status == "skipped" {
+		run = last[0]
+	}
+	run.Status, run.FinishedAt = "skipped", &now
+	run.Skips++
+	zone := cronwake.Zone()
+	what := "still runs"
+	if open.Status == "waiting_gate" {
+		what = "still waits for an approval"
+	}
+	run.Error = fmt.Sprintf("Skipped, because the run of %s %s.", open.StartedAt.In(zone).Format("Jan 2 15:04"), what)
+	if run.Skips > 1 {
+		run.Error = fmt.Sprintf("Skipped %d times, last at %s, because the run of %s %s.", run.Skips, now.In(zone).Format("Jan 2 15:04"), open.StartedAt.In(zone).Format("Jan 2 15:04"), what)
+	}
+	e.record(run)
+}
+
+// record saves a run that was over at once.
+func (e *Engine) record(run protocol.WorkflowRun) {
+	if err := e.store.SaveWorkflowRun(run); err != nil {
+		log.Printf("workflow %s: record %s run: %v", run.WorkflowID, run.Status, err)
+		return
+	}
+	e.notify(run)
 }
 
 // Run starts asynchronous execution of a saved workflow and immediately returns the initial WorkflowRun.
@@ -607,7 +807,7 @@ func (e *Engine) waitRestartHold(ctx context.Context, runID string) bool {
 	}
 }
 
-// RecoverStepRuns takes up the linear runs the previous daemon left running: a run waiting for a session whose turn outlived that daemon waits on, a run between two steps continues with the next one, and any other fails, since repeating a step that was cut short may not be safe. The owner calls it once, together with RecoverMachineRuns.
+// RecoverStepRuns takes up the linear runs the previous daemon left running: a run waiting for a session that goes on (see session.Manager.GoesOn) waits on, a run between two steps continues with the next one, and any other fails, since repeating a step that was cut short may not be safe. The owner calls it once, together with RecoverMachineRuns.
 func (e *Engine) RecoverStepRuns() {
 	if e.store == nil {
 		return
@@ -655,7 +855,7 @@ func (e *Engine) failRun(run protocol.WorkflowRun, reason error) {
 			st.Status, st.Error, st.FinishedAt = "failed", reason.Error(), &now
 		}
 	}
-	run.Status, run.Error, run.FinishedAt, run.PendingGate = "failed", reason.Error(), &now, nil
+	run.Status, run.Error, run.FinishedAt, run.PendingGate, run.Unseen = "failed", reason.Error(), &now, nil, true
 	_ = e.store.SaveWorkflowRun(run)
 	e.notify(run)
 }
@@ -665,9 +865,7 @@ func (e *Engine) resumableStep(run protocol.WorkflowRun) (int, bool) {
 	for i, st := range run.Steps {
 		switch {
 		case st.Status == "running" && st.Kind == "session" && st.SessionID != "":
-			// The session manager settled every turn that ended with the previous daemon, so a running session is still at this step.
-			ag, ok := e.sessions.Get(st.SessionID)
-			return i, ok && ag.Status == protocol.SessionStatusRunning
+			return i, e.sessions.GoesOn(st.SessionID)
 		case st.Status == "pending":
 			// Every step before it is settled and it has not started.
 			return i, true
@@ -777,10 +975,12 @@ func (e *Engine) executeRunFrom(ctx context.Context, wf protocol.WorkflowSpec, r
 	case runErr != nil:
 		run.Status = "failed"
 		run.Error = runErr.Error()
+		run.Unseen = true
 	default:
 		run.Status = "completed"
 	}
 	persist()
+	e.settleUnseen(run)
 }
 
 func (e *Engine) runGateStep(
@@ -952,13 +1152,13 @@ func (e *Engine) runStep(
 			}
 		}
 		sr.SessionID = sessionID
-		res, err := e.sessions.WaitForFinish(stepCtx, sessionID)
+		res, err := e.sessions.WaitForWork(stepCtx, sessionID)
 		if err != nil {
 			return finish("failed", err)
 		}
 		if res.TimedOut {
 			if !e.closing.Load() {
-				_ = e.sessions.Abort(sessionID)
+				e.sessions.StopWork(sessionID)
 			}
 			return finish("failed", stepCtx.Err())
 		}
@@ -1036,13 +1236,11 @@ func (e *Engine) runStep(
 		if secs <= 0 {
 			secs = 1
 		}
-		select {
-		case <-stepCtx.Done():
-			return finish("failed", stepCtx.Err())
-		case <-time.After(time.Duration(secs) * time.Second):
-			sr.Output = fmt.Sprintf("waited %ds", secs)
-			return finish("completed", nil)
+		if err := e.waitUntil(stepCtx, time.Now().Add(time.Duration(secs)*time.Second)); err != nil {
+			return finish("failed", err)
 		}
+		sr.Output = fmt.Sprintf("waited %ds", secs)
+		return finish("completed", nil)
 
 	default:
 		return finish("failed", fmt.Errorf("unsupported workflow step kind %q", step.Kind))
@@ -1056,11 +1254,7 @@ func shellCommand(ctx context.Context, command, cwd string, env []string) *exec.
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
 	}
-	providers.IsolateProcessGroup(cmd)
-	cmd.Cancel = func() error {
-		providers.KillProcessGroup(cmd)
-		return nil
-	}
+	procgroup.KillOnCancel(cmd)
 	// A process the command left running may hold its output open.
 	cmd.WaitDelay = 2 * time.Second
 	return cmd

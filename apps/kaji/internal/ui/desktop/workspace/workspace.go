@@ -29,16 +29,23 @@ type View struct {
 var toolDetails = core.NewKey[func() bool]("kaji.toolDetails", func() bool { return true })
 
 // Keep the controls mounted while the instrument is closed. The editor and terminal retain their own focus and state.
-func equipment(cx *core.Scope, kind state.PaneKind, open func() bool, toggle func(), controls core.View) core.Node {
+func equipment(cx *core.Scope, app *state.AppState, kind state.PaneKind, open func() bool, toggle func(), controls core.View) core.Node {
 	_, title := shellkit.PaneMeta(cx, kind)
 	id := "equipment-" + string(kind)
 	colors := ui.ColorsOf(cx)
 	controls.TestID = id + "-actions"
 	controls.Style.Borders = core.Edges{}
-	controls.Style.CornerRadius = 14
+	if app.Workbench() {
+		controls.Style.Borders = core.Edges{Bottom: 1}
+	} else {
+		controls.Style.CornerRadius = 14
+	}
 	controls.StyleFunc = func() core.Style {
 		if !open() {
 			return core.Style{Display: core.DisplayNone}
+		}
+		if app.Workbench() {
+			return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 		}
 		return core.Style{Gradients: []core.Gradient{core.LinearGradient(95, ui.Alpha(colors.Accent(), .13), ui.Alpha(colors.Inset(), .82))}}
 	}
@@ -289,7 +296,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 												app.SideChatID.Get()
 											})},
 											Children: []core.Node{
-												paneSwitch(app, app.SplitPane.Get, false, renderPane),
+												besideTabs(cx, app), paneSwitch(app, app.SplitPane.Get, false, renderPane),
 											},
 										},
 										{
@@ -300,14 +307,14 @@ func (v View) Render(cx *core.Scope) core.Node {
 											Visible: func() bool { return !explorerSheet() && app.ExplorerOpen.Get() },
 											Style:   core.Style{MinHeight: core.Pt(0)},
 											Children: []core.Node{
-												explorer.View{App: app, FullWidth: true, WithStripe: true},
+												explorer.View{App: app, FullWidth: true, WithStripe: !app.Workbench()},
 											},
 										},
 									},
 								},
 							},
 						}),
-						core.Show{When: func() bool { return details() || app.ExplorerOpen.Get() }, Then: func(cx *core.Scope) core.Node { return explorer.ToolStripe(cx, app) }},
+						core.Show{When: func() bool { return !app.Workbench() && (details() || app.ExplorerOpen.Get()) }, Then: func(cx *core.Scope) core.Node { return explorer.ToolStripe(cx, app) }},
 					}},
 
 					// Keep the sheet mounted while it animates out. NSGo mounts the content only while the sheet is visible.
@@ -336,21 +343,29 @@ func filesSheet(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// perWorkspace builds a tool again for every workspace chosen, so what was typed or loaded for one never shows, or is sent, for another.
+func perWorkspace(app *state.AppState, build func(*core.Scope, *state.AppState) core.Node) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		app.SelectedWorkspaceID.Get()
+		return core.Untracked(cx, func() core.Node { return build(cx, app) })
+	})
+}
+
 // toolPane is one of the workspace's tools. The chats keep a conversation of their own.
 func toolPane(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.Node {
 	switch kind {
 	case state.PaneTerminal:
-		return terminalPane(cx, app, "")
+		return terminalPane(cx, app, false)
 	case state.PaneEditor:
 		return editorPane(cx, app)
 	case state.PaneDiff:
 		return repositoriesOr(cx, app, "pane-diff", diffPane)
 	case state.PaneGit:
-		return repositoriesOr(cx, app, "pane-git", gitPane)
+		return repositoriesOr(cx, app, "pane-git", func(_ *core.Scope, app *state.AppState) core.Node { return perWorkspace(app, gitPane) })
 	case state.PaneBrowser:
 		return BrowserPane(cx, app)
 	case state.PaneScripts:
-		return scriptsPane(cx, app)
+		return perWorkspace(app, scriptsPane)
 	case state.PaneDeploy:
 		return workspace.DeployPane(cx, app)
 	case state.PaneCanvas:

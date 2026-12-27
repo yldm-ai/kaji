@@ -25,6 +25,7 @@ type LaunchOptions struct {
 	ConnectOnly   bool
 	AppVersion    string
 	StartTimeout  time.Duration
+	Environment   func()
 }
 
 func Launch(LaunchOptions) (*Handle, error) { return nil, errUnsupported }
@@ -62,7 +63,9 @@ func ManagedSupported() bool { return false }
 
 func Running(homeDir string) string                 { return "" }
 func LocalCredential(homeDir, target string) string { return "" }
+func Logs(string, int) (string, []string, error)    { return "", nil, errUnsupported }
 func HasOwnHome() bool                              { return false }
 func PublishShown(h *Handle)                        {}
+func LinkStage(h *Handle) error                     { return nil }
 func Elsewhere(attached string) string              { return "" }
 func ServiceElsewhere(home string) bool             { return false }

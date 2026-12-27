@@ -32,6 +32,7 @@ require (
 	github.com/distribution/reference v0.6.0
 	github.com/ebitengine/purego v0.11.3
 	github.com/fsnotify/fsnotify v1.10.1
+	github.com/gabriel-vasile/mimetype v1.4.17
 	github.com/go-telegram/bot v1.32.0
 	github.com/go-vgo/robotgo v1.3.9
 	github.com/godbus/dbus/v5 v5.2.4
@@ -40,25 +41,26 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674
 	github.com/hashicorp/golang-lru/v2 v2.0.7
-	github.com/inetaf/tcpproxy v0.0.0-20260515195445-c159a6051109
 	github.com/joho/godotenv v1.5.1
 	github.com/klauspost/compress v1.20.3
 	github.com/kovidgoyal/imaging v1.11.0
 	github.com/larksuite/oapi-sdk-go/v3 v3.15.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226232224-06aaa171e966
-	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924
-	github.com/nsgo-dev/nsgo-deployer v0.2.0
+	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261227092902-1fc0a9fe462f
+	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227081532-fa8abc716ec1
+	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261226231535-c1a4f41f8e6b
 	github.com/ollama/ollama v0.40.26
 	github.com/open-dingtalk/dingtalk-stream-sdk-go v0.9.2-beta.1
 	github.com/pelletier/go-toml/v2 v2.4.3
-	github.com/pires/go-proxyproto v0.15.0
+	github.com/pion/opus v0.2.0
+	github.com/pires/go-proxyproto v0.15.0 // indirect
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/sergeymakinen/go-ico v1.0.0
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/sourcegraph/jsonrpc2 v0.2.5
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.230
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm v1.3.230
+	github.com/thlib/go-timezone-local v0.1.0
 	github.com/tklauser/go-sysconf v0.4.0
 	github.com/volcengine/volcengine-go-sdk v1.2.77
 	github.com/yldm-ai/kaji/packages/client v0.0.0
@@ -76,6 +78,7 @@ require (
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.45.0
 	google.golang.org/api v0.319.0
+	gopkg.in/ini.v1 v1.67.0
 	modernc.org/sqlite v1.64.0
 	mvdan.cc/sh/v3 v3.15.0
 	tailscale.com v1.106.7
@@ -283,7 +286,6 @@ require (
 	google.golang.org/grpc v1.86.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/inf.v0 v0.9.1 // indirect
-	gopkg.in/ini.v1 v1.67.0 // indirect
 	gopkg.in/yaml.v2 v2.4.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 	gvisor.dev/gvisor v0.0.0-20261117040555-0303b2605d5e // indirect

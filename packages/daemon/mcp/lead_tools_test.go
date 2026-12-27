@@ -19,6 +19,31 @@ func deferredConfig() protocol.DaemonConfig {
 	}}
 }
 
+// The setting of the host decides for a provider whose own policy names no mode.
+func TestToolSearchOfTheHost(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cfg  protocol.DaemonConfig
+		want bool
+	}{
+		"off":                       {protocol.DaemonConfig{}, false},
+		"on":                        {protocol.DaemonConfig{KajiToolSearch: true}, true},
+		"policy without a mode":     {protocol.DaemonConfig{KajiToolSearch: true, Providers: map[string]protocol.ProviderUserConf{"demo": {KajiTools: &protocol.KajiToolsPolicy{DisabledTools: []string{"list_sessions"}}}}}, true},
+		"provider lists every tool": {protocol.DaemonConfig{KajiToolSearch: true, Providers: map[string]protocol.ProviderUserConf{"demo": {KajiTools: &protocol.KajiToolsPolicy{Mode: protocol.KajiToolsModeAll}}}}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, am, _ := newTestServer(t, tc.cfg)
+			snap, err := am.Create(protocol.CreateSessionRequest{WorkspaceID: "ws-1", Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			names := srv.ToolNames(snap.ID)
+			if slices.Contains(names, "tool_search") != tc.want || slices.Contains(names, "create_terminal") == tc.want || !slices.Contains(names, "create_session") {
+				t.Fatalf("tools = %v, tool search wanted: %t", names, tc.want)
+			}
+		})
+	}
+}
+
 func TestDeferredToolSearchLoadsGroups(t *testing.T) {
 	srv, am, ops := newTestServer(t, deferredConfig())
 	lead, err := am.Create(protocol.CreateSessionRequest{WorkspaceID: "ws-1", Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})

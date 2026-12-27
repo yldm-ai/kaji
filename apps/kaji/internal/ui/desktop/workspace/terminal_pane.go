@@ -26,29 +26,32 @@ func workspacePanels(cx *core.Scope, app *state.AppState, body core.Node) core.N
 			{TestID: "terminal-dock", MinSize: 130, MaxSize: 520, Size: sh.TerminalHeight.Get, OnResize: sh.TerminalHeight.Set, Visible: app.DockVisible,
 				Style: core.Style{MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
 				Children: []core.Node{core.Show{When: app.DockVisible, Then: func(cx *core.Scope) core.Node {
-					return terminalPane(cx, app, sh.TerminalDock.GetUntracked())
+					return terminalPane(cx, app, true)
 				}}},
 			},
 		},
 	}
 }
 
-// showTerminals asks for the desk of the workspace whose Terminal pane or dock this is, starts a shell in a workspace without any, and clears the attention of the terminals on screen. gone reports that the view no longer belongs to a workspace.
-func showTerminals(cx *core.Scope, app *state.AppState, gone func(workspace string) bool) {
+// showTerminals asks for the desk of the selected workspace, starts a shell in a workspace without any, and clears the attention of the terminals on screen. The dock stays on screen from one workspace to another whose terminals show too. A change of the workspace can reach the effects before a dock that goes away, which then no longer shows anything.
+func showTerminals(cx *core.Scope, app *state.AppState, dock bool) {
+	shown := core.NewMemo(cx, func() string {
+		if dock && !app.DockVisible() {
+			return ""
+		}
+		return app.SelectedWorkspaceID.Get()
+	})
 	cx.Effect(func() {
-		ws := app.SelectedWorkspaceID.Get()
-		cx.Untrack(func() {
-			if ws != "" && !gone(ws) {
-				app.ShowTerminals()
-			}
-		})
+		if shown.Get() != "" {
+			cx.Untrack(app.ShowTerminals)
+		}
 	})
 	cx.Effect(func() {
 		if app.TerminalDesk.Get() == nil {
 			return
 		}
 		cx.Untrack(func() {
-			if gone(app.SelectedWorkspaceID.GetUntracked()) || len(app.Terminals.GetUntracked()) > 0 {
+			if shown.Get() == "" || len(app.Terminals.GetUntracked()) > 0 {
 				return
 			}
 			// A workspace created with a terminal launch target starts that profile's terminal.
@@ -96,14 +99,13 @@ func terminalTabKey(t state.TerminalTab) string {
 	return t.ID
 }
 
-// terminalPane shows the workspace's terminals in tabs of nested splits, under Kaji's own toolbar.
-func terminalPane(cx *core.Scope, app *state.AppState, dockOwner string) core.Node {
+// terminalPane shows the workspace's terminals in tabs of nested splits, under Kaji's own toolbar, as a pane or in the dock.
+func terminalPane(cx *core.Scope, app *state.AppState, dock bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	renameID := core.NewSignal(cx, "")
 	renameDraft := core.NewSignal(cx, "")
 
-	// A workspace change can reach the effect before the old dock unmounts.
-	showTerminals(cx, app, func(ws string) bool { return dockOwner != "" && (ws != dockOwner || !app.DockVisible()) })
+	showTerminals(cx, app, dock)
 
 	hasTerminals := core.NewMemo(cx, func() bool { return len(terminalTabs(app)) > 0 })
 	do := func(a workspace.Action) func() {
@@ -119,7 +121,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, dockOwner string) core.No
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			// Terminal tabs toolbar
-			equipment(cx, state.PaneTerminal, instrumentOpen, toggleInstrument, core.View{
+			equipment(cx, app, state.PaneTerminal, instrumentOpen, toggleInstrument, core.View{
 				Style: core.Style{
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,
@@ -251,7 +253,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, dockOwner string) core.No
 									}
 								},
 							},
-							core.Show{When: func() bool { return dockOwner != "" }, Then: func(cx *core.Scope) core.Node {
+							core.Show{When: func() bool { return dock }, Then: func(cx *core.Scope) core.Node {
 								return motion.IconButton{TestID: "terminal-dock-hide", Icon: lucide.Minus, LabelFunc: func() string { return locales.TerminalDockHide(cx) }, OnPress: func() { app.Shell.TerminalDock.Set("") }}
 							}},
 						},

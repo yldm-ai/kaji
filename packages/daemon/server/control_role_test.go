@@ -1,0 +1,279 @@
+//go:build !js
+
+package server
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// newControlledHosts starts three hosts, of which the first is the control computer.
+func newControlledHosts(t *testing.T, ctx context.Context) (control, a, b *placedHost) {
+	t.Helper()
+	all := startPlacedHosts(t, ctx, 8, "control", "a", "b")
+	control, a, b = all[0], all[1], all[2]
+	control.link(t, ctx, "Alpha", a)
+	control.link(t, ctx, "Beta", b)
+	waitFor(t, 20*time.Second, "the others to follow the control computer", func() bool {
+		for _, h := range all[1:] {
+			if _, _, err := h.controlLink(); h.isControl() || err != nil {
+				return false
+			}
+			if list, err := h.listHosts(); err != nil || len(list) != 2 || list[0].Status != "online" || list[1].Status != "online" {
+				return false
+			}
+		}
+		return control.isControl()
+	})
+	return control, a, b
+}
+
+func TestTheControlComputerPlacesTheWorkOfTheOthers(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	control, a, b := newControlledHosts(t, ctx)
+	control.cpu.Store(40)
+	a.cpu.Store(50)
+	b.cpu.Store(5)
+	for name, h := range map[string]*placedHost{"control": control, "a": a, "b": b} {
+		h.setPlacement(t, ctx, func(c *protocol.PlacementConfig) { c.Labels = map[string]string{"host": name} })
+	}
+	control.conn.placer.Refresh(ctx)
+	// place asks a for work, which only the host with the label may do unless that is "".
+	place := func(key, label string) protocol.CreateWorkspaceResponse {
+		t.Helper()
+		req := a.request("Hello")
+		req.IdempotencyKey = key
+		if label != "" {
+			req.Placement.NodeSelector = map[string]string{"host": label}
+		}
+		resp, err := a.cl.CreateWorkspace(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	count := func(h *placedHost) int {
+		t.Helper()
+		list, err := h.store.ListWorkspaces(true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(list)
+	}
+
+	// On a third host, which the one that was asked has no link to.
+	first := place("to-b", "")
+	if h := first.Host; h == nil || h.ServerID != b.ServerID() || h.ID != a.hostIDOf(b.ServerID()) || !strings.HasPrefix(first.PlacedBecause, "Beta at ") {
+		t.Fatalf("placed on %+v because %q, want Beta", first.Host, first.PlacedBecause)
+	}
+	if ws, ok, _ := b.store.GetWorkspace(first.Workspace.ID); !ok || ws.ProjectID != b.project.ID {
+		t.Errorf("Beta has %+v", ws)
+	}
+	// On the control computer itself.
+	if resp := place("to-control", "control"); resp.Host == nil || resp.Host.ServerID != control.ServerID() || resp.Host.ID != a.hostIDOf(control.ServerID()) || resp.PlacedBecause == "" || count(control) != 1 {
+		t.Errorf("placed on %+v because %q, want the control computer", resp.Host, resp.PlacedBecause)
+	}
+	// Where it was asked for.
+	resp := place("to-a", "a")
+	if ws, ok, _ := a.store.GetWorkspace(resp.Workspace.ID); resp.Host != nil || !ok || ws.ProjectID != a.project.ID || resp.PlacedBecause == "" {
+		t.Errorf("placed on %+v because %q, want the host that was asked", resp.Host, resp.PlacedBecause)
+	}
+	if l := a.hostLoad(ctx); l.Reserved != 0 {
+		t.Errorf("%d reservations are left", l.Reserved)
+	}
+	// Asked again, the work is where it was.
+	if again := place("to-b", ""); again.Workspace.ID != first.Workspace.ID || again.Host == nil || again.Host.ServerID != b.ServerID() {
+		t.Errorf("a retry made %q on %+v", again.Workspace.ID, again.Host)
+	}
+	if again := place("to-a", "a"); again.Workspace.ID != resp.Workspace.ID || again.Host != nil {
+		t.Errorf("a retry made %q on %+v", again.Workspace.ID, again.Host)
+	}
+	if x, y, z := count(control), count(a), count(b); x != 1 || y != 1 || z != 1 {
+		t.Errorf("%d, %d and %d workspaces, want one on each", x, y, z)
+	}
+
+	st, err := a.cl.PlacementStatus(ctx)
+	if err != nil || len(st.Hosts) != 3 || st.Hosts[0].ID != "" || st.Hosts[0].ServerID != a.ServerID() || st.Control == nil || st.Control.ServerID != control.ServerID() || !st.Control.Online || st.Last == nil {
+		t.Errorf("status %+v, %v", st, err)
+	}
+	if fleet, err := a.fleetStatus(ctx); err != nil || len(fleet.Nodes) != 3 || fleet.Nodes[0].ID != "" || fleet.Nodes[0].ServerID != a.ServerID() || fleet.Nodes[0].Control || !slices.ContainsFunc(fleet.Nodes, func(n protocol.FleetNode) bool { return n.Control && n.ServerID == control.ServerID() }) {
+		t.Errorf("fleet %+v, %v", fleet, err)
+	}
+	// Only the control computer looks at the others.
+	if got := a.conn.placer.Status(ctx); len(got.Hosts) != 1 {
+		t.Errorf("a worker follows %d hosts", len(got.Hosts))
+	}
+}
+
+// Whoever asked follows the work from the daemon that was asked, so it goes to no host which that one cannot reach.
+func TestWorkStaysWhereTheAskingComputerCanFollow(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	control, a, b := newControlledHosts(t, ctx)
+	b.setPlacement(t, ctx, func(c *protocol.PlacementConfig) { c.Labels = map[string]string{"host": "b"} })
+	control.conn.placer.Refresh(ctx)
+	ask := protocol.PlacementPlaceRequest{ServerID: a.ServerID(), Workspace: a.request("Hello"), Pushed: true, Want: protocol.HostReserveRequest{Provider: "demo"}}
+	if !a.describeMove(ctx, &ask.Workspace, &ask.Want) {
+		t.Fatal("the work cannot move")
+	}
+	ask.Workspace.IdempotencyKey = "anywhere"
+	if res, err := control.placeFor(ctx, nil, ask); err != nil || res.Host == nil || res.Host.ServerID == b.ServerID() {
+		t.Errorf("placed on %+v, %v", res.Host, err)
+	}
+	ask.Workspace.IdempotencyKey, ask.Want.HostRules.NodeSelector = "only-b", map[string]string{"host": "b"}
+	if _, err := control.placeFor(ctx, nil, ask); err == nil || !strings.Contains(err.Error(), "cannot reach it") {
+		t.Errorf("work for a host that the asking computer cannot reach: %v", err)
+	}
+	ask.Workspace.IdempotencyKey, ask.Hosts = "known-b", []string{b.ServerID()}
+	if res, err := control.placeFor(ctx, nil, ask); err != nil || res.Host == nil || res.Host.ServerID != b.ServerID() {
+		t.Errorf("placed on %+v, %v; want b", res.Host, err)
+	}
+}
+
+// While no host has room, the work waits at the control computer, but only as long as somebody waits for it.
+func TestWaitingWorkEndsWithWhoAskedForIt(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	control, a, b := newControlledHosts(t, ctx)
+	all := []*placedHost{control, a, b}
+	for _, h := range all {
+		h.cpu.Store(95)
+	}
+	control.conn.placer.Refresh(ctx)
+	waiting := func() (n int) {
+		control.conn.asks.mu.Lock()
+		defer control.conn.asks.mu.Unlock()
+		return len(control.conn.asks.ends)
+	}
+	ask := func(ctx context.Context, key string) chan error {
+		req, done := a.request("Hello"), make(chan error, 1)
+		req.IdempotencyKey = key
+		go func() { _, err := a.placeWorkspace(ctx, nil, req); done <- err }()
+		waitFor(t, 20*time.Second, key+" to wait", func() bool { return waiting() == 1 })
+		return done
+	}
+	gone, leave := context.WithCancel(ctx)
+	left := ask(gone, "left")
+	leave()
+	if err := <-left; err == nil {
+		t.Fatal("work was started without room for it")
+	}
+	waitFor(t, 5*time.Second, "the control computer to stop waiting", func() bool { return waiting() == 0 })
+
+	stayed := ask(ctx, "stayed")
+	for _, h := range all {
+		h.cpu.Store(5)
+	}
+	if err := <-stayed; err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, h := range all {
+		list, err := h.store.ListWorkspaces(true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		count += len(list)
+	}
+	if count != 1 {
+		t.Errorf("%d workspaces were made, want the one that somebody waited for", count)
+	}
+}
+
+func TestWorkGoesOnWithoutTheControlComputer(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	control, a, b := newControlledHosts(t, ctx)
+	control.Close()
+	waitFor(t, 20*time.Second, "the loss of the control computer", func() bool { _, _, err := a.controlLink(); return err != nil })
+	resp, err := a.cl.CreateWorkspace(ctx, a.request("Hello"))
+	if err != nil || resp.Host != nil || !strings.HasSuffix(resp.PlacedBecause, ", which places new work, does not answer") {
+		t.Fatalf("placed on %+v because %q, %v", resp.Host, resp.PlacedBecause, err)
+	}
+	if st, err := a.cl.PlacementStatus(ctx); err != nil || st.Control == nil || st.Control.Online || !strings.Contains(st.Why, "does not answer") {
+		t.Errorf("status %+v, %v", st, err)
+	}
+	if _, err := a.cl.ControlStatus(ctx); err == nil || !strings.Contains(err.Error(), "kaji control promote") {
+		t.Errorf("control status: %v", err)
+	}
+
+	before, err := b.cl.ControlPromote(ctx)
+	if err != nil || before.ServerID != control.ServerID() || before.Online {
+		t.Fatalf("promote: %+v, %v", before, err)
+	}
+	if !b.isControl() || !b.control.on() {
+		t.Fatal("the promoted computer has not taken over")
+	}
+	waitFor(t, 40*time.Second, "the other computer to follow", func() bool {
+		_, _, err := a.controlLink()
+		return err == nil && a.conn.fleet.Control() == b.ServerID()
+	})
+	a.cpu.Store(70)
+	b.cpu.Store(5)
+	b.conn.placer.Refresh(ctx)
+	if resp, err = a.cl.CreateWorkspace(ctx, a.request("Hello")); err != nil || resp.Host == nil || resp.Host.ServerID != b.ServerID() {
+		t.Errorf("placed on %+v, %v; want the new control computer", resp.Host, err)
+	}
+}
+
+// One daemon is the control computer, only it has a link to every other one, and one that comes back does not take the role again.
+func TestThereIsOneControlComputer(t *testing.T) {
+	d := startFleet(t, 4)
+	for i, name := range []string{"b", "c", "d"} {
+		d[0].add(t, name, d[i+1])
+	}
+	wantMesh(t, d...)
+	follow := func(control *fleetDaemon, others ...*fleetDaemon) {
+		t.Helper()
+		waitFor(t, 60*time.Second, "one control computer", func() bool {
+			for _, o := range others {
+				if _, _, err := o.controlLink(); err != nil || o.conn.fleet.Control() != control.ServerID() || o.control.on() {
+					return false
+				}
+			}
+			return control.isControl()
+		})
+	}
+	follow(d[0], d[1:]...)
+	waitFor(t, 20*time.Second, "the workers to need no link to each other", func() bool {
+		for _, o := range d[1:] {
+			for _, other := range d[1:] {
+				if h, ok := o.host(t, other); o != other && (!ok || h.Status != "online" || o.conn.fleet.Standing(h)) {
+					return false
+				}
+			}
+		}
+		return true
+	})
+	d[0].Close()
+	if _, err := d[1].cl.ControlPromote(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	follow(d[1], d[2], d[3])
+	d[0].start(t)
+	follow(d[1], d[0], d[2], d[3])
+}
+
+// A link that another daemon opened gets this daemon's own answer, so that two daemons that disagree about the role do not ask each other.
+func TestALinkIsNotPassedOn(t *testing.T) {
+	d := startFleet(t, 2)
+	d[0].add(t, "b", d[1])
+	wantMesh(t, d...)
+	waitFor(t, 10*time.Second, "the role", func() bool { return !d[1].isControl() })
+	link := dialTestClient(t, t.Context(), client.Options{URL: d[1].WSURL(), ClientType: protocol.ClientCLI, ClientName: "Kaji host link"}, client.EventHandlers{})
+	st, err := link.PlacementStatus(t.Context())
+	if err != nil || len(st.Hosts) != 1 {
+		t.Errorf("a link was answered with %+v, %v", st, err)
+	}
+	var fleet protocol.FleetStatus
+	if err := link.Call(t.Context(), protocol.MsgFleetStatusReq, nil, &fleet); err != nil || len(fleet.Nodes) != 1 {
+		t.Errorf("a link was answered with %+v, %v", fleet, err)
+	}
+}

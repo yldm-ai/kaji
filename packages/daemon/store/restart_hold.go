@@ -30,6 +30,16 @@ func (s *Store) AddRestartHeldSession(sessionID string) error {
 func (s *Store) TakeRestartHeldSessions() ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	ids, err := s.RestartHeldSessions()
+	if err != nil {
+		return nil, err
+	}
+	_, err = s.db.Exec(`DELETE FROM restart_held_sessions`)
+	return ids, err
+}
+
+// RestartHeldSessions returns the recorded sessions, oldest first.
+func (s *Store) RestartHeldSessions() ([]string, error) {
 	rows, err := s.roDB().Query(`SELECT session_id FROM restart_held_sessions ORDER BY held_at`)
 	if err != nil {
 		return nil, err
@@ -44,9 +54,5 @@ func (s *Store) TakeRestartHeldSessions() ([]string, error) {
 		ids = append(ids, id)
 	}
 	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	_, err = s.db.Exec(`DELETE FROM restart_held_sessions`)
-	return ids, err
+	return ids, rows.Err()
 }

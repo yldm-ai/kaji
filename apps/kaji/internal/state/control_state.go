@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 const (
@@ -33,6 +34,10 @@ type ControlState struct {
 	held     *core.Signal[map[string]HeldAnswer]
 	next     *core.Signal[ControlNext]
 	clock    *TurnClock
+	// Archive are the archived sessions of every host (tracked), the last changed first, nil on a wide window. They are no part of Rows, whose readers mean work that goes on.
+	Archive *core.Memo[[]ControlRow]
+	counts  *core.Memo[map[ControlFilter]int]
+	archive controlArchiveState
 	// stopNext ends the offer of next.
 	stopNext func() bool
 }
@@ -42,7 +47,6 @@ type controlRowIndex struct {
 	byKey         map[string]int
 	byLocalWS     map[string]int
 	byLocalMainWS map[string]int
-	counts        map[ControlFilter]int
 	waiting       int
 }
 
@@ -52,11 +56,12 @@ func buildControlRowIndex(rows []ControlRow) *controlRowIndex {
 		byKey:         make(map[string]int, len(rows)),
 		byLocalWS:     make(map[string]int, len(rows)),
 		byLocalMainWS: make(map[string]int, len(rows)),
-		counts:        CountControl(rows),
 	}
-	ix.waiting = ix.counts[ControlWaiting]
 	for i := range rows {
 		r := &rows[i]
+		if r.Waits() {
+			ix.waiting++
+		}
 		if _, exists := ix.byKey[r.Key]; !exists {
 			ix.byKey[r.Key] = i
 		}
@@ -121,10 +126,12 @@ func newControlState(cx *core.Scope, s *AppState) *ControlState {
 		}
 		return holdDeck(deck, c.held.Get())
 	}, nil)
+	c.initArchive(cx)
+	c.counts = core.NewMemoFunc(cx, c.count, maps.Equal[map[ControlFilter]int])
 	// The filter that has nothing left to show gives way to the whole list.
 	cx.Effect(func() {
 		f := c.Filter.Get()
-		if f != ControlAll && len(c.Rows.Get()) > 0 && c.Counts()[f] == 0 {
+		if f != ControlAll && c.Counts()[f] == 0 && len(c.Rows.Get())+len(c.Archive.Get()) > 0 {
 			cx.Untrack(func() { c.Filter.Set(ControlAll) })
 		}
 	})
@@ -164,20 +171,36 @@ func (sh *ShellUIState) completedWorkspaces() map[string]bool {
 	return sh.computeCompletedSet()
 }
 
-// Counts is how many rows each filter shows (tracked).
-func (c *ControlState) Counts() map[ControlFilter]int {
-	if c.rowIndex != nil {
-		return c.rowIndex.Get().counts
+// Counts is how many rows each filter shows (tracked), with the archive and the new conversations that have no workspace yet. Those of ControlStatuses add up to that of ControlAll. All readers share the map.
+func (c *ControlState) Counts() map[ControlFilter]int { return c.counts.Get() }
+
+func (c *ControlState) count() map[ControlFilter]int {
+	counts := CountControl(c.Rows.Get())
+	add := func(f ControlFilter, n int) {
+		counts[f] += n
+		counts[ControlAll] += n
 	}
-	return CountControl(c.Rows.Get())
+	add(ControlArchived, len(c.Archive.Get()))
+	if h := c.app.Home; h != nil {
+		for _, d := range h.Dispatches() {
+			add(ControlStatus(h.DispatchStatus(d)), 1)
+		}
+	}
+	return counts
 }
 
-// Waiting is how many rows wait on the user (tracked): what the Control tab's dot and the chip count.
+// Waiting is how many rows ask the user something (tracked), which the Control tab's dot shows. The filter ControlWaiting also has those that came to a stop and go on once the user writes.
 func (c *ControlState) Waiting() int {
 	if c.rowIndex != nil {
 		return c.rowIndex.Get().waiting
 	}
-	return c.Counts()[ControlWaiting]
+	n := 0
+	for _, r := range c.Rows.Get() {
+		if r.Waits() {
+			n++
+		}
+	}
+	return n
 }
 
 // Threads are the rows below the deck under the filter (tracked).
@@ -372,6 +395,8 @@ func (c *ControlState) Next(row string) (ControlRow, bool) {
 func (c *ControlState) Open(r ControlRow) {
 	s := c.app
 	switch {
+	case r.Status == protocol.TaskArchived:
+		s.openArchived(r)
 	case r.HostID != "":
 		s.OpenRemoteAttention(r.HostID, r.Workspace.ID)
 	case r.Session.ID != "" && s.OpenSession(r.Session.ID):
@@ -381,7 +406,7 @@ func (c *ControlState) Open(r ControlRow) {
 		if pages := s.Shell.Pages; pages != nil {
 			pages.OpenStudioOrder(r.Mission.ID)
 		} else {
-			s.OpenStudio()
+			s.OpenMission(r.Mission.ID)
 		}
 	}
 }

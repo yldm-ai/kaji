@@ -51,6 +51,8 @@ type RequestCard struct {
 	Avatar     core.Node
 	Name, Work func() string
 	Queue      core.Node
+	// Status stands under the deck's head, nil for none.
+	Status core.Node
 	// Note stands under a permission's command.
 	Note core.Node
 	// OnOpen shows the request in full: its conversation, or its order.
@@ -281,7 +283,11 @@ func (r RequestCard) Render(cx *core.Scope) core.Node {
 	if r.Place == InThread {
 		pad = core.Edges{Top: 13, Left: 14, Right: 14, Bottom: 14}
 	}
-	return core.View{TestID: r.TestID + "-card", Role: core.RoleGroup, LabelFunc: func() string { return RequestKind(cx, r.Request) }, Style: core.Style{Padding: pad, Gap: 12}.Merge(Rounded(RadiusDeck)), StyleFunc: theme.Filled(c.colors.Surface), Children: append([]core.Node{c.head()}, body...)}
+	head := []core.Node{c.head()}
+	if r.Status != nil {
+		head = append(head, r.Status)
+	}
+	return core.View{TestID: r.TestID + "-card", Role: core.RoleGroup, LabelFunc: func() string { return RequestKind(cx, r.Request) }, Style: core.Style{Padding: pad, Gap: 12}.Merge(Rounded(RadiusDeck)), StyleFunc: theme.Filled(c.colors.Surface), Children: append(head, body...)}
 }
 
 // guard has the card ignore taps for a moment, as what is under the finger has just changed.
@@ -439,6 +445,10 @@ func (c *requestCard) permission() []core.Node {
 		}
 		out = append(out, box)
 	}
+	once, allowed := locales.PermissionAllowOnce, locales.PhoneAllowedOnce
+	if p.App != nil {
+		once, allowed = locales.ComputerAppAllowSession, locales.ComputerAppAllowed
+	}
 	if d := strings.TrimSpace(p.Description); d != "" && d != text && c.Place == InThread {
 		out = append(out, Label(func() string { return d }, TypeBody, colors.Muted, 0))
 	}
@@ -462,7 +472,7 @@ func (c *requestCard) permission() []core.Node {
 				whole.Set(true)
 			})}
 		}, Else: func(cx *core.Scope) core.Node {
-			return Button{TestID: c.TestID + "-allow", Kind: Primary, Grow: true, Text: func() string { return locales.PermissionAllowOnce(cx) }, Disabled: c.off, OnPress: c.guarded(func() { decide(locales.PhoneAllowedOnce(cx), true, protocol.PermissionAllowOnce) })}
+			return Button{TestID: c.TestID + "-allow", Kind: Primary, Grow: true, Text: func() string { return once(cx) }, Disabled: c.off, OnPress: c.guarded(func() { decide(allowed(cx), true, protocol.PermissionAllowOnce) })}
 		}}),
 	)
 	if c.Place != InThread {
@@ -495,6 +505,9 @@ func (c *requestCard) always(cx *core.Scope, allow func(func() bool) func()) []c
 	tool := func() bool { return c.App.DecidePermission(card, protocol.PermissionAllowAlways, "") }
 	ask := func() string { return locales.PhoneAlwaysAllowAsk(cx, protocol.ToolLabel(p.ToolName)) }
 	scope := func() string { return locales.PhoneAlwaysAllowScope(cx, protocol.ToolLabel(p.ToolName)) }
+	if p.App != nil {
+		scope = func() string { return locales.ComputerAppAlwaysScope(cx, p.App.Name) }
+	}
 	if len(p.AlwaysRules) == 0 {
 		if p.ToolName == "" {
 			return nil

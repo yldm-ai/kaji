@@ -89,6 +89,8 @@ const (
 	MsgWorkflowCancelResp      = "workflow.cancel.response"
 	MsgWorkflowGateResolveReq  = "workflow.gate.resolve.request"
 	MsgWorkflowGateResolveResp = "workflow.gate.resolve.response"
+	MsgAutomationSeenReq       = "automation.seen.request"
+	MsgAutomationSeenResp      = "automation.seen.response"
 	MsgWorkflowUpdateEvent     = "workflow_update"
 
 	// Network Tunnels (Tailscale Funnel / Cloudflared)
@@ -184,6 +186,7 @@ type ChatSearchMatch struct {
 	SessionTitle string `json:"sessionTitle"`
 	WorkspaceID  string `json:"workspaceId"`
 	Provider     string `json:"provider"`
+	Archived     bool   `json:"archived,omitempty"`
 	Sequence     int64  `json:"sequence"`
 	ItemType     string `json:"itemType"`
 	// MatchKind is what matched: SearchKindTitle, SearchKindMessage, SearchKindTool or SearchKindFile; Path is the touched file of a file match.
@@ -298,6 +301,8 @@ type AgentSkill struct {
 	Source      string `json:"source"` // "workspace" | "user" | "builtin"
 	Path        string `json:"path,omitempty"`
 	Content     string `json:"content,omitempty"`
+	// Agents are the provider IDs of the agents known to read the folders the skill is in, whether they are installed or not.
+	Agents []string `json:"agents,omitempty"`
 }
 
 // --- GitHub Forge & Worktree ---
@@ -336,6 +341,8 @@ type UsageMetric struct {
 	ShortLabel string `json:"shortLabel,omitempty"`
 	// DurationSeconds is the full length of the quota window when known; the app forecasts pace from it.
 	DurationSeconds int64 `json:"durationSeconds,omitempty"`
+	// Model names the model family a window counts alone ("opus"), empty for a window that holds for every model.
+	Model string `json:"model,omitempty"`
 	// Summary marks windows shown in the sidebar usage summary until the user pins windows of their own.
 	Summary bool `json:"summary,omitempty"`
 }
@@ -439,7 +446,7 @@ type WorkflowRun struct {
 	ID          string             `json:"id"`
 	WorkflowID  string             `json:"workflowId"`
 	Name        string             `json:"name"`
-	Status      string             `json:"status"` // "queued" | "running" | "waiting_gate" | "completed" | "failed" | "canceled"
+	Status      string             `json:"status"` // "queued" | "running" | "waiting_gate" | "completed" | "failed" | "canceled" | "skipped"
 	Cwd         string             `json:"cwd"`
 	Variables   map[string]string  `json:"variables,omitempty"`
 	Steps       []WorkflowStepRun  `json:"steps"`
@@ -447,6 +454,10 @@ type WorkflowRun struct {
 	Error       string             `json:"error,omitempty"`
 	StartedAt   time.Time          `json:"startedAt"`
 	FinishedAt  *time.Time         `json:"finishedAt,omitempty"`
+	// Skips is how many starts of a cron trigger in a row a "skipped" run stands for.
+	Skips int `json:"skips,omitempty"`
+	// Unseen is set on a failed run until the user has seen it or a later run of the workflow succeeds.
+	Unseen bool `json:"unseen,omitempty"`
 
 	WorkflowMachineRunFields
 }
@@ -481,6 +492,9 @@ type ConnectedHost struct {
 	Error         string     `json:"error,omitempty"`    // last link error (identity mismatch, auth, unreachable)
 	// FromFleet marks a host that another daemon told this one about, not a user.
 	FromFleet bool `json:"fromFleet,omitempty"`
+	// EntryAddresses and EntryKey are where a paired device can enter the fleet by this host instead, see FleetMember.
+	EntryAddresses string `json:"entryAddresses,omitempty"`
+	EntryKey       string `json:"entryKey,omitempty"`
 }
 
 // FindConnectedHost returns the host that ref means: its ID or server ID, or its name in any case. A name that several hosts share is an error, since a guess could send files or a session to the wrong computer.

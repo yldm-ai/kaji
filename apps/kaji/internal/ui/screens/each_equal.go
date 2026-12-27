@@ -163,6 +163,7 @@ func EqualPermissionRequest(a, b protocol.SessionPermissionRequest) bool {
 		a.Resolved == b.Resolved &&
 		a.Decision == b.Decision &&
 		slices.Equal(a.AlwaysRules, b.AlwaysRules) &&
+		companydata.EqualPtr(a.App, b.App) &&
 		companydata.EqualPtr(a.AutoReview, b.AutoReview)
 }
 
@@ -207,6 +208,7 @@ func equalBackgroundWorkItem(a, b protocol.BackgroundWorkItem) bool {
 		companydata.EqualTime(a.StartedAt, b.StartedAt) &&
 		a.CanStop == b.CanStop &&
 		a.StopToken == b.StopToken &&
+		a.HasOutput == b.HasOutput &&
 		a.Idle == b.Idle
 }
 
@@ -223,6 +225,7 @@ func equalProviderSubagent(a, b protocol.ProviderSubagent) bool {
 		a.Subtitle == b.Subtitle &&
 		a.Dismissed == b.Dismissed &&
 		a.Background == b.Background &&
+		a.Activity == b.Activity &&
 		companydata.EqualTime(a.CreatedAt, b.CreatedAt) &&
 		companydata.EqualTime(a.UpdatedAt, b.UpdatedAt)
 }
@@ -348,6 +351,7 @@ func EqualSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		a.ReadOnly == b.ReadOnly &&
 		equalMoveProposalPtr(a.MoveProposal, b.MoveProposal) &&
 		slices.Equal(a.RuleProposals, b.RuleProposals) &&
+		companydata.EqualPtr(a.SkillProposal, b.SkillProposal) &&
 		companydata.EqualPtr(a.AutoCompact, b.AutoCompact) &&
 		slices.Equal(a.PermissionRules, b.PermissionRules) &&
 		a.CompactionCount == b.CompactionCount &&

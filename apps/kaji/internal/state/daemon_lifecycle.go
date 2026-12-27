@@ -33,10 +33,12 @@ type DaemonLifecycle struct {
 	KeepAwake *core.Signal[protocol.KeepAwakeStatus]
 	// Updates is the local daemon's pending update and the active host's busy report (see daemon_update.go).
 	Updates *DaemonUpdates
-	// Cluster is the active host's daemons (see daemon_cluster.go).
+	// Cluster is the version of the active host's daemon (see daemon_cluster.go).
 	Cluster *DaemonCluster
 	// Storage is what the active host's daemon keeps on the disk (see daemon_storage.go).
 	Storage *DaemonStorage
+	// Data moves all data of the local daemon to a file and back (see data_file.go).
+	Data *DataFile
 
 	// Mode is the local daemon's localdaemon.Mode, "stopped" after the user stops it, or "" before launch and for remote hosts.
 	Mode   *core.Signal[string]
@@ -86,6 +88,7 @@ func newDaemonLifecycle(cx *core.Scope) *DaemonLifecycle {
 		Updates:            newDaemonUpdates(cx),
 		Cluster:            newDaemonCluster(cx),
 		Storage:            newDaemonStorage(cx),
+		Data:               newDataFile(cx),
 		Mode:               core.NewSignal(cx, ""),
 		PID:                core.NewSignal(cx, 0),
 		Status:             core.NewSignalFunc(cx, map[string]any(nil), nil),
@@ -105,10 +108,11 @@ func newDaemonLifecycle(cx *core.Scope) *DaemonLifecycle {
 	return lc
 }
 
-// launchLocalDaemon resolves the login-shell environment (once) and starts or adopts the local daemon, returning its WebSocket URL. It runs off the engine goroutine.
+// launchLocalDaemon adopts or starts the local daemon, returning its WebSocket URL. With resolveEnv it also reads the login-shell environment, which takes as long as the user's shell needs to start: a daemon that is started waits for it, one that runs already is connected to at once. It runs off the engine goroutine.
 func (s *AppState) launchLocalDaemon(resolveEnv bool) (string, error) {
+	var env func()
 	if resolveEnv && shellenv.NeedsResolve() {
-		shellenv.Apply(slog.Default())
+		env = sync.OnceFunc(func() { shellenv.Apply(slog.Default()) })
 	}
 	lc := s.Lifecycle
 	keep, manage, own := lc.prefs()
@@ -120,11 +124,20 @@ func (s *AppState) launchLocalDaemon(resolveEnv bool) (string, error) {
 		ConnectOnly:   !manage,
 		AppVersion:    localdaemon.BundledVersion(),
 		Studio:        s.opts.StudioApp,
+		Environment:   env,
 	})
+	if env != nil {
+		go env()
+	}
 	if err != nil {
 		return "", err
 	}
 	ld.SetKeepRunning(keep)
+	if s.opts.StudioApp {
+		if err := localdaemon.LinkStage(ld); err != nil {
+			slog.Warn("the daemon cannot render films", "error", err)
+		}
+	}
 	if s.opts.LocalHomeDir == "" {
 		localdaemon.PublishShown(ld)
 	}
@@ -240,14 +253,17 @@ func (s *AppState) StopLocalDaemon() {
 		return
 	}
 	lc.Busy.Set("stop")
+	shown := s.ActiveHostID.GetUntracked() == "local"
 	go func() {
-		// Cancel any automatic reconnect loop while the user explicitly stops the local daemon.
-		s.mu.Lock()
-		s.reconnectSeq++
-		s.mu.Unlock()
+		// The app does not dial the daemon the user stops. Another computer on screen keeps its retries.
+		if shown {
+			s.mu.Lock()
+			s.reconnectSeq++
+			s.mu.Unlock()
+		}
 		err := ld.Stop()
 		s.mu.Lock()
-		if s.localDaemon == ld {
+		if err == nil && s.localDaemon == ld {
 			s.localDaemon = nil
 		}
 		s.mu.Unlock()
@@ -255,6 +271,10 @@ func (s *AppState) StopLocalDaemon() {
 			lc.Busy.Set("")
 			if err != nil {
 				s.NotifyError(err.Error())
+				// It may still run, and its connection gave up its retries above.
+				if shown && s.ActiveHostID.GetUntracked() == "local" {
+					s.Reconnect()
+				}
 				return
 			}
 			lc.Mode.Set("stopped")
@@ -294,17 +314,50 @@ func (s *AppState) StartLocalDaemon() {
 	}()
 }
 
-// LoadDaemonLogs fetches the tail of the active host's daemon log into LogLines.
+// logTailLines is how many lines of the daemon log the app shows.
+const logTailLines = 200
+
+// OwnsDaemonLog reports whether the log of the active host is a file of this computer that the app knows (tracked).
+func (s *AppState) OwnsDaemonLog() bool {
+	return s.ActiveHostID.Get() == localHostID && s.opts.AutoStartLocal && s.opts.DaemonURL == "" && localdaemon.Supported()
+}
+
+// CanReadDaemonLogs reports whether the log of the active host can be shown (tracked).
+func (s *AppState) CanReadDaemonLogs() bool {
+	return s.ConnStatus.Get() == "connected" || s.OwnsDaemonLog()
+}
+
+// OpenDaemonLogs shows the end of the active host's daemon log.
+func (s *AppState) OpenDaemonLogs() {
+	s.Lifecycle.LogPath.Set("")
+	s.Lifecycle.LogLines.Set(nil)
+	s.Lifecycle.LogsOpen.Set(true)
+	s.LoadDaemonLogs()
+}
+
+// LoadDaemonLogs reads the end of the active host's daemon log into LogLines: from the daemon, or from the file while this computer's does not run.
 func (s *AppState) LoadDaemonLogs() {
 	cl := s.Client()
-	if cl == nil {
+	owns := core.Untracked(s.Scope, s.OwnsDaemonLog)
+	if cl == nil && !owns {
 		return
 	}
+	host := s.ActiveHostID.GetUntracked()
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		res, err := cl.DaemonLogs(ctx, 200)
+		var res protocol.DaemonLogsResponse
+		err := errNotConnected
+		if cl != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			res, err = cl.DaemonLogs(ctx, logTailLines)
+			cancel()
+		}
+		if err != nil && owns {
+			res.Path, res.Lines, err = localdaemon.Logs(s.DaemonHome(), logTailLines)
+		}
 		s.Scope.Post(func() {
+			if s.ActiveHostID.GetUntracked() != host {
+				return
+			}
 			if err != nil {
 				s.NotifyError(err.Error())
 				return
@@ -313,6 +366,16 @@ func (s *AppState) LoadDaemonLogs() {
 			s.Lifecycle.LogLines.Set(res.Lines)
 		})
 	}()
+}
+
+// RevealDaemonLog shows the log in this computer's file manager. The log of the app itself is beside it.
+func (s *AppState) RevealDaemonLog() {
+	path := s.Lifecycle.LogPath.GetUntracked()
+	s.Scope.RevealFile(path, func(err error) {
+		if err != nil {
+			s.NotifyError(locales.ExplorerRevealFailed(s.Scope, filepath.Base(path), err.Error()))
+		}
+	})
 }
 
 // FetchDaemonDiagnostics returns the active host's diagnostic report. It blocks; call it off the engine goroutine.

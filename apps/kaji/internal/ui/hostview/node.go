@@ -169,10 +169,14 @@ func PhaseColor(cx *core.Scope, p state.NodePhase) core.Color {
 	return ui.ColorsOf(cx).Muted()
 }
 
-// About is the daemon's version and uptime, and whether it is too old to say more.
+// About is whether it is the control computer, the daemon's version and uptime, and whether it is too old to say more.
 func About(cx *core.Scope, n state.Node) string {
-	var parts [3]string
+	var parts [4]string
 	count := 0
+	if n.Control {
+		parts[count] = locales.NodeControl(cx)
+		count++
+	}
 	if n.Version != "" {
 		if n.Version[0] == 'v' {
 			parts[count] = n.Version
@@ -189,16 +193,7 @@ func About(cx *core.Scope, n state.Node) string {
 		parts[count] = locales.MachineNeedsUpdate(cx)
 		count++
 	}
-	switch count {
-	case 0:
-		return ""
-	case 1:
-		return parts[0]
-	case 2:
-		return parts[0] + " · " + parts[1]
-	default:
-		return parts[0] + " · " + parts[1] + " · " + parts[2]
-	}
+	return strings.Join(parts[:count], " · ")
 }
 
 // FreeSlots says how many more sessions fit now, and nothing for a daemon that does not tell.
@@ -241,6 +236,8 @@ func PlacementWords(cx *core.Scope, p protocol.PlacementHost) string {
 		return locales.PlacementMemory(cx, Percent(float64(caps.MaxMemoryPercent)))
 	case protocol.PlacementDisk:
 		return locales.PlacementDisk(cx, state.FormatBytes(uint64(caps.MinFreeDiskGB)<<30))
+	case protocol.PlacementNoSlot:
+		return locales.PlacementNoSlot(cx)
 	case protocol.PlacementTaint:
 		return locales.PlacementTainted(cx, strings.Join(caps.Taints, ", "))
 	case protocol.PlacementLabels:

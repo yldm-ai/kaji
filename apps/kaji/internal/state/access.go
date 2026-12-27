@@ -107,11 +107,25 @@ func (s *AppState) saveAndConnectHost(host HostEntry) {
 		s.forgetHostCredential(previous)
 		return true
 	})
+	if host.Transport != HostTransportDemo {
+		// The demo goes, with all it showed, once there is a computer.
+		hosts = slices.DeleteFunc(hosts, func(h HostEntry) bool { return h.Transport == HostTransportDemo })
+		s.hostExt.endDemo()
+	}
 	s.saveHostCredential(&host)
 	hosts = append(hosts, host)
 	s.Hosts.Set(hosts)
 	s.persistRemoteHosts(hosts)
 	go s.ConnectHost(host)
+}
+
+// OpenPairingLink pairs with the computer of a pairing link that was opened outside the app. It says so once the computer took the code: a link works once, and the computer may not be reachable.
+func (s *AppState) OpenPairingLink(link string) error {
+	if err := s.AddHostFromPairing(link, ""); err != nil {
+		return err
+	}
+	s.pairedByLink = s.dialed.GetUntracked().ID
+	return nil
 }
 
 // authTokenFor picks the hello token for a host: a device credential issued during this run, the stored token, or (for the local daemon) the 0600 local credential that daemon published in its home directory.

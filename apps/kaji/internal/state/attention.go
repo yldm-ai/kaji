@@ -175,6 +175,7 @@ func (s *AppState) initAttention(cx *core.Scope) {
 	s.QuestionAnswers = core.NewSignalFunc(cx, map[string]QuestionAnswer{}, nil)
 	s.initNotificationRetirement(cx)
 	s.initBadge(cx)
+	s.initAutomationNotices(cx)
 
 	focusedSession := func() string {
 		if s.ActiveNav.Get() != NavWorkspace {
@@ -189,7 +190,7 @@ func (s *AppState) initAttention(cx *core.Scope) {
 		if s.ActiveNav.Get() != NavWorkspace {
 			return ""
 		}
-		if s.ActivePane.Get() == PaneTerminal || s.SplitPane.Get() == PaneTerminal {
+		if s.ActivePane.Get() == PaneTerminal || s.SplitPane.Get() == PaneTerminal || s.workbenchDock() {
 			return s.ActiveTerminalID.Get()
 		}
 		return ""
@@ -426,6 +427,8 @@ func (s *AppState) handleSessionAttention(ev protocol.SessionAttentionEvent) {
 		title = locales.NotifyTitleSessionPermission(cx)
 	case protocol.AttentionError:
 		title = locales.NotifyTitleSessionError(cx)
+	case protocol.AttentionBack:
+		title = locales.NotifyTitleSnoozeOver(cx)
 	default:
 		title = locales.NotifyTitleSessionFinished(cx)
 	}
@@ -434,6 +437,15 @@ func (s *AppState) handleSessionAttention(ev protocol.SessionAttentionEvent) {
 		if a.ID == ev.SessionID {
 			sessionTitle = a.Title
 			break
+		}
+	}
+	if ev.Reason == protocol.AttentionBack {
+		// The workspace was snoozed, not the session.
+		for _, w := range s.Workspaces.GetUntracked() {
+			if w.ID == ev.WorkspaceID && strings.TrimSpace(w.Title) != "" {
+				sessionTitle = w.Title
+				break
+			}
 		}
 	}
 	if strings.TrimSpace(sessionTitle) != "" {
@@ -478,14 +490,14 @@ func (s *AppState) handleTerminalAttention(ev protocol.TerminalAttentionEvent) {
 	}, nil)
 }
 
-// OpenNotificationTarget routes Studio notices, session IDs and terminal links to their destination, and runs opened once the session or the terminal shows, which may take until the host has listed it.
+// OpenNotificationTarget routes Studio notices, session IDs, terminal links and automations to their destination, and runs opened once the session or the terminal shows, which may take until the host has listed it.
 func (s *AppState) OpenNotificationTarget(id string, opened func()) {
 	switch {
 	case strings.HasPrefix(id, "studio:"):
 		if pages := s.Shell.Pages; pages != nil {
 			pages.OpenStudioOrders()
 		} else {
-			s.OpenStudio()
+			s.OpenMission(strings.TrimPrefix(id, "studio:"))
 		}
 	case strings.HasPrefix(id, "session:"):
 		s.openPressed(&pressedTarget{session: strings.TrimPrefix(id, "session:"), opened: opened})
@@ -506,6 +518,10 @@ func (s *AppState) OpenNotificationTarget(id string, opened func()) {
 			return
 		}
 		s.openPressed(&pressedTarget{workspace: wsID, terminal: termID, opened: opened})
+	case strings.HasPrefix(id, "automation:"):
+		kind, _, _ := strings.Cut(strings.TrimPrefix(id, "automation:"), ":")
+		s.openAutomation(kind)
+		opened()
 	}
 }
 
@@ -514,6 +530,7 @@ func (s *AppState) OpenSession(sessionID string) bool {
 	list := s.Sessions.GetUntracked()
 	if idx := s.sessionIdx.findSession(list, sessionID); idx >= 0 {
 		a := list[idx]
+		s.leaveTerminal()
 		s.SelectWorkspace(a.WorkspaceID)
 		s.SelectSession(a.ID)
 		s.ActivePane.Set(PaneChat)

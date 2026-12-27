@@ -159,6 +159,9 @@ func (d *Daemon) redeemInvitation(token string, clientType protocol.ClientType) 
 		return admission{}, fmt.Errorf("redeem invitation: %w", err)
 	}
 	d.accessEvent(protocol.HookAuthIssued, p)
+	if d.conn != nil {
+		d.conn.fleet.Wake()
+	}
 	return admission{principalID: p.ID, principalName: p.Name, permissions: p.Permissions, issued: credential}, nil
 }
 
@@ -171,11 +174,21 @@ func (c *wsClient) applyAdmission(adm admission, env protocol.Envelope) {
 	c.appVersion = env.AppVersion
 	c.principalID = adm.principalID
 	c.principalName = adm.principalName
+	if env.Permissions != nil {
+		limit := newSessionPermissions(env.Permissions)
+		if c.limited {
+			limit &= c.limit
+		}
+		c.limited, c.limit = true, limit
+	}
 	c.setAuthLocked(true, newSessionPermissions(adm.permissions))
 	c.issuedCredential = adm.issued
 }
 
 func (c *wsClient) setAuthLocked(authenticated bool, perms sessionPermissions) {
+	if c.limited {
+		perms &= c.limit
+	}
 	c.authenticated = authenticated
 	c.perms = perms
 	c.authFlag.Store(authenticated)
@@ -284,11 +297,14 @@ func (d *Daemon) handleAccessSessionRPC(client *wsClient, sm protocol.SessionMes
 		if err == nil && !ok {
 			err = errors.New("principal not found")
 		}
+		var ended []*wsClient
 		if err == nil {
-			d.closePrincipalSessions(req.ID, "credential revoked")
+			ended = d.lockOut(req.ID)
 		}
 		d.accessMu.Unlock()
 		if err == nil {
+			d.endRevoked(req.ID, ended, "credential revoked")
+			d.conn.fleet.Wake()
 			revoked.ID = req.ID
 			d.accessEvent(protocol.HookAuthRevoked, revoked)
 		}
@@ -399,9 +415,10 @@ func reachableAddr(addr string) string {
 	return net.JoinHostPort(ips[i].String(), port)
 }
 
-// Do not send a tailnet invitation token to any alternate address.
+// pairingOffer is how another device reaches this daemon. With Kaji's own Tailscale node it has no DirectURL, whose connection is not encrypted; those to the Addresses are, so nobody at another computer's address gets the token.
 func (d *Daemon) pairingOffer() protocol.PairingOffer {
 	offer := d.cfgMgr.PairingOffer(reachableAddr(d.listenAddr))
+	offer.Addresses = d.addresses()
 	if d.conn != nil && d.conn.tailnet != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
@@ -430,34 +447,137 @@ func (d *Daemon) updatePrincipal(client *wsClient, req protocol.UpdatePrincipalR
 	if !client.permissions().covers(perms) {
 		return protocol.AccessPrincipal{}, errors.New("cannot grant permissions this session does not hold")
 	}
+	p, live, err := d.savePrincipalGrants(req, perms)
+	if err != nil {
+		return p, err
+	}
+	d.endNarrowed(p, live)
+	d.conn.fleet.Wake()
+	return p, nil
+}
+
+// savePrincipalGrants stores the new grants and applies them to the live sessions of the principal, which it returns.
+func (d *Daemon) savePrincipalGrants(req protocol.UpdatePrincipalRequest, perms []protocol.DaemonPermission) (protocol.AccessPrincipal, []*wsClient, error) {
 	d.accessMu.Lock()
 	defer d.accessMu.Unlock()
 	p, ok, err := d.store.GetPrincipal(req.PrincipalID)
 	if err != nil {
-		return p, err
+		return p, nil, err
 	}
 	if !ok {
-		return p, errors.New("principal not found")
+		return p, nil, errors.New("principal not found")
 	}
 	p.Permissions = perms
 	if name := strings.TrimSpace(req.Name); name != "" {
 		p.Name = name
 	}
-	if err := d.store.SavePrincipal(p); err != nil {
-		return p, err
+	if err := d.store.ChangePrincipal(p); err != nil {
+		return p, nil, err
 	}
-	// Live sessions narrow (or widen) to the new grants immediately.
-	for _, c := range d.sessionsForPrincipal(p.ID) {
+	live := d.applyGrants(p)
+	p.Online = len(live) > 0
+	return p, live, nil
+}
+
+// applyGrants narrows or widens the live sessions of p to its grants and returns them. The caller holds accessMu, and calls endNarrowed without it.
+func (d *Daemon) applyGrants(p protocol.AccessPrincipal) []*wsClient {
+	live := d.sessionsForPrincipal(p.ID)
+	for _, c := range live {
 		c.mu.Lock()
-		c.setAuthLocked(c.authenticated, newSessionPermissions(perms))
+		c.setAuthLocked(c.authenticated, newSessionPermissions(p.Permissions))
 		c.principalName = p.Name
 		c.mu.Unlock()
-		if !slices.Contains(perms, protocol.PermTunnelManage) {
-			d.conn.net.RevokeOwner(c.id)
-		}
 	}
-	p.Online = len(d.sessionsForPrincipal(p.ID)) > 0
-	return p, nil
+	return live
+}
+
+// endNarrowed ends what p may no longer do.
+func (d *Daemon) endNarrowed(p protocol.AccessPrincipal, live []*wsClient) {
+	if !slices.Contains(p.Permissions, protocol.PermTunnelManage) {
+		d.revokePrincipalTunnels(p.ID)
+	}
+	for _, c := range live {
+		d.endLostGrants(c)
+	}
+}
+
+// lockOut takes all rights from the live sessions of a principal that is gone and returns them. The caller holds accessMu, and calls endRevoked without it.
+func (d *Daemon) lockOut(principalID string) []*wsClient {
+	live := d.sessionsForPrincipal(principalID)
+	for _, c := range live {
+		c.mu.Lock()
+		c.setAuthLocked(false, 0)
+		c.mu.Unlock()
+	}
+	return live
+}
+
+// endRevoked closes the sessions of a principal that is gone, with what they started.
+func (d *Daemon) endRevoked(principalID string, live []*wsClient, reason string) {
+	d.revokePrincipalTunnels(principalID)
+	for _, c := range live {
+		d.endLostGrants(c)
+		// A peer that does not answer holds this up for seconds.
+		go c.transport.Close(websocket.StatusPolicyViolation, reason)
+	}
+}
+
+// endLostGrants ends what a session started under a grant it no longer has and that goes on without another request: what is sent to it, and what runs on a socket of its own. Call it without accessMu, as a stream takes a moment to end.
+func (d *Daemon) endLostGrants(c *wsClient) {
+	// A session on another host has the rights that this one began it with. The device opens it again with those it has now.
+	d.endClientRoutes(c)
+	d.endUngranted(c)
+}
+
+// serveRequest answers a request that was let in while the client had the rights admitted. When it lost some of them since, what the request started came too late for endLostGrants.
+func (d *Daemon) serveRequest(ctx context.Context, c *wsClient, sm protocol.SessionMessage, admitted sessionPermissions) {
+	d.handleSessionRPC(ctx, c, sm)
+	if admitted&^c.permissions() != 0 {
+		// openRoute looks at the rights by itself.
+		d.endUngranted(c)
+	}
+}
+
+func (d *Daemon) endUngranted(c *wsClient) {
+	perms := c.permissions()
+	if !perms.has(protocol.PermDaemonManage) {
+		d.remoteDesktop.StopClient(c.id, "this device may no longer control this computer")
+		d.plugins.ReleaseOwner(c.id)
+	}
+	if !perms.has(protocol.PermWorkspaceWrite) {
+		d.browserTools.UnregisterConnection(c.id)
+	}
+	if !perms.has(protocol.PermTunnelManage) {
+		d.conn.net.RevokeOwner(netTunnelOwner(c))
+	}
+	if !perms.has(protocol.PermWorkspaceRead) {
+		d.eventHooks.unwatch(c)
+		d.dropCheckoutDiffs(c)
+	}
+	var ended []func()
+	c.mu.Lock()
+	if !perms.has(protocol.PermAccessManage) {
+		c.clientsSub = false
+	}
+	if !perms.has(protocol.PermWorkspaceRead) {
+		ended = c.takeSubscriptionsLocked()
+	}
+	c.mu.Unlock()
+	for _, fn := range ended {
+		fn()
+	}
+}
+
+// netTunnelOwner names the owner of the network tunnels a client opens: its principal and its connection. A tunnel has a socket of its own and can outlive that connection.
+func netTunnelOwner(c *wsClient) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.principalID + "/" + c.id
+}
+
+// revokePrincipalTunnels ends the network tunnels of a principal, also those whose connection is gone.
+func (d *Daemon) revokePrincipalTunnels(principalID string) {
+	d.conn.net.RevokeOwners(func(owner string) bool { return strings.HasPrefix(owner, principalID+"/") })
 }
 
 func (d *Daemon) listPrincipals() ([]protocol.AccessPrincipal, error) {
@@ -494,17 +614,6 @@ func (d *Daemon) sessionsForPrincipal(id string) []*wsClient {
 		}
 	}
 	return out
-}
-
-// closePrincipalSessions disconnects every live socket of a revoked principal, with the network tunnels opened from it.
-func (d *Daemon) closePrincipalSessions(id, reason string) {
-	for _, c := range d.sessionsForPrincipal(id) {
-		c.mu.Lock()
-		c.setAuthLocked(false, 0)
-		c.mu.Unlock()
-		d.conn.net.RevokeOwner(c.id)
-		_ = c.transport.Close(websocket.StatusPolicyViolation, reason)
-	}
 }
 
 // connMetaFor classifies a direct peer: "local" (loopback), "tailscale", or "direct".

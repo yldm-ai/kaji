@@ -203,6 +203,13 @@ func (h *eventHooks) record(ev protocol.HookEvent, webhook bool) {
 	}
 }
 
+// unwatch ends what watch began.
+func (h *eventHooks) unwatch(client *wsClient) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.watchers, client)
+}
+
 // watch sends client every event from now on. The state and the missed events in the answer end where those begin.
 func (h *eventHooks) watch(client *wsClient, req protocol.ControlWatchRequest) protocol.ControlWatchResponse {
 	h.mu.Lock()
@@ -271,6 +278,9 @@ func sameKept(a, b *protocol.SessionKept) bool {
 func (d *Daemon) controlSession(a protocol.SessionSnapshot) protocol.ControlSession {
 	s := protocol.ControlSession{HookSession: d.hookSession(a), State: protocol.SessionHookState(a), NeedsInputSince: protocol.SessionHookNeedsInputSince(a), Requests: d.askedNeeds(a), Progress: a.Progress, ProgressAt: sessionProgressAt(a)}
 	s.Result = resultOf(a, s)
+	if s.State == protocol.HookStateFailed || s.State == protocol.HookStateWaitingReset {
+		s.Error = eventError(a.LastError)
+	}
 	return s
 }
 
@@ -325,7 +335,7 @@ func (h *eventHooks) turnSettled(ev session.TurnSettled) {
 	typ, turn := protocol.HookSessionFinished, &protocol.HookTurn{ID: ev.TurnID, Outcome: protocol.HookTurnCompleted, Continues: ev.Continues}
 	switch {
 	case ev.Failed:
-		typ, turn.Outcome, turn.Error = protocol.HookSessionFailed, protocol.HookTurnFailed, ev.Session.LastError
+		typ, turn.Outcome, turn.Error = protocol.HookSessionFailed, protocol.HookTurnFailed, eventError(ev.Session.LastError)
 	case ev.Canceled:
 		turn.Outcome = protocol.HookTurnCanceled
 	case !ev.Continues:
@@ -354,12 +364,22 @@ func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 		return
 	}
 	h.stopIdleLocked(sessionID)
+	// Fast path: when a known session keeps its state, progress, kept reason, and has no
+	// permission/question requests or needs-input timestamp changes, nothing is emitted or
+	// stored, so avoid calling controlSession/hookSession (PR refs + workspace + project lookups).
+	if known && state == prev &&
+		len(snap.PendingPermissions) == 0 && len(snap.PendingQuestions) == 0 && len(last.Requests) == 0 &&
+		snap.Progress.Equal(last.Progress) &&
+		sameKept(keptOf(snap), last.Kept) &&
+		(state != protocol.HookStateNeedsInput || sameTime(protocol.SessionHookNeedsInputSince(snap), last.NeedsInputSince)) {
+		return
+	}
 	next := h.d.controlSession(snap)
 	next.State = state
 	if state != protocol.HookStateRunning {
 		next.Cut = last.Cut
 	}
-	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &next.HookSession, State: state, PreviousState: prev, NeedsInputSince: next.NeedsInputSince, Progress: next.Progress, Result: next.Result}
+	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &next.HookSession, State: state, PreviousState: prev, NeedsInputSince: next.NeedsInputSince, Progress: next.Progress, Result: next.Result, Error: next.Error}
 	if state == protocol.HookStateNeedsInput {
 		ev.Needs = protocol.WithAges(next.AllNeeds(), time.Now())
 	}

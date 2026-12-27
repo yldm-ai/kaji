@@ -5,6 +5,7 @@ package providers
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -16,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -53,6 +55,8 @@ type TurnRequest struct {
 	Wrap      []string
 	// ReadOnly holds the turn to reading, whatever Mode says: the harness gets no tool that changes files and runs no command that could. A harness that cannot be told so still asks before such a call, and AskPermission refuses it.
 	ReadOnly bool
+	// IdleRelease is how long a harness process that outlives its turns stays without work; 0 means protocol.DefaultAgentIdleMinutes, and a negative one keeps it.
+	IdleRelease time.Duration
 }
 
 // heldMode is the mode for a harness that has one for reading only.
@@ -243,7 +247,7 @@ func builtinProvider(kind string, conf protocol.ProviderUserConf, home string) P
 			Command:        "pi",
 			Args:           []string{"--mode", "rpc"},
 			DocsURL:        "https://pi.dev",
-			InstallCommand: "npm install -g @mariozechner/pi-coding-agent",
+			InstallCommand: "npm install -g @earendil-works/pi-coding-agent",
 			SessionDirName: ".pi",
 			Models: []protocol.AgentModelDefinition{
 				{Provider: "pi", ID: "default", Label: "Pi Default", IsDefault: true, IsSelectable: true},
@@ -685,6 +689,9 @@ func (r *Registry) Snapshots(ctx context.Context) []protocol.ProviderSnapshotEnt
 	return out
 }
 
+// installOutputGrace is how long the output of an installer that ended is read on.
+const installOutputGrace = 2 * time.Second
+
 // InstallProvider executes a provider's advertised install command safely and returns output.
 func (r *Registry) InstallProvider(ctx context.Context, providerID string) (string, error) {
 	p, ok := r.Get(providerID)
@@ -698,8 +705,11 @@ func (r *Registry) InstallProvider(ctx context.Context, providerID string) (stri
 	tctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(tctx, "sh", "-c", snap.InstallCommand)
+	procgroup.KillOnCancel(cmd)
+	// What the installer left running in the background may hold its output for good, which is not the installer's failure.
+	cmd.WaitDelay = installOutputGrace
 	out, err := cmd.CombinedOutput()
-	if err != nil {
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return string(out), fmt.Errorf("install %s: %s (%w)", providerID, strings.TrimSpace(string(out)), err)
 	}
 	return strings.TrimSpace(string(out)), nil

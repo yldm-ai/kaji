@@ -28,6 +28,7 @@ const (
 	presetOnce       = "once"
 	targetNewSession = "new-session"
 	targetSession    = "session"
+	targetBot        = "bot"
 )
 
 var cadencePresets = []struct {
@@ -56,6 +57,7 @@ type scheduleForm struct {
 	timezone  *core.Signal[string]
 	target    *core.Signal[string]
 	sessionID *core.Signal[string]
+	botID     *core.Signal[string]
 	// profile is the session profile new sessions start from; empty means the provider, model, mode and thinking level below.
 	profile  *core.Signal[string]
 	provider *core.Signal[string]
@@ -90,6 +92,7 @@ func newScheduleForm(cx *core.Scope) *scheduleForm {
 		timezone:  core.NewSignal(cx, ""),
 		target:    core.NewSignal(cx, targetNewSession),
 		sessionID: core.NewSignal(cx, ""),
+		botID:     core.NewSignal(cx, ""),
 		profile:   core.NewSignal(cx, ""),
 		provider:  core.NewSignal(cx, ""),
 		model:     core.NewSignal(cx, ""),
@@ -131,6 +134,7 @@ func (f *scheduleForm) reset(defaultProvider string) {
 	f.timezone.Set("")
 	f.target.Set(targetNewSession)
 	f.sessionID.Set("")
+	f.botID.Set("")
 	f.profile.Set("")
 	f.provider.Set(defaultProvider)
 	f.model.Set("")
@@ -185,12 +189,15 @@ func (f *scheduleForm) load(sc protocol.Schedule) {
 			}
 		}
 	}
-	if sc.TargetsSession() {
+	f.botID.Set(sc.BotID)
+	f.sessionID.Set(sc.TargetSessionID)
+	switch {
+	case sc.BotID != "":
+		f.target.Set(targetBot)
+	case sc.TargetsSession():
 		f.target.Set(targetSession)
-		f.sessionID.Set(sc.TargetSessionID)
-	} else {
+	default:
 		f.target.Set(targetNewSession)
-		f.sessionID.Set("")
 	}
 	f.profile.Set(sc.ProfileID)
 	f.provider.Set(sc.Provider)
@@ -223,7 +230,7 @@ func (f *scheduleForm) load(sc protocol.Schedule) {
 }
 
 // apply writes the form onto base (the edited schedule, or a new one) and validates what the daemon would otherwise reject late.
-func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, timeLimitLabel, preRunTimeoutLabel, sessionRequired, webhookMaxRunsLabel string, triggerRequired error) (protocol.Schedule, error) {
+func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, timeLimitLabel, preRunTimeoutLabel, sessionRequired, botRequired, webhookMaxRunsLabel string, triggerRequired error) (protocol.Schedule, error) {
 	sc := base
 	sc.At = nil
 	sc.Name = strings.TrimSpace(f.name.GetUntracked())
@@ -257,7 +264,18 @@ func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, timeLimitLabe
 		}
 		sc.Timezone = strings.TrimSpace(f.timezone.GetUntracked())
 	}
-	if f.target.GetUntracked() == targetSession {
+	target := f.target.GetUntracked()
+	if target != targetBot {
+		sc.BotID = ""
+	}
+	if target == targetBot {
+		// The bot brings its own folder, provider, model and permissions to each run.
+		sc.BotID, sc.TargetSessionID, sc.IsHeartbeat = f.botID.GetUntracked(), "", false
+		if sc.BotID == "" {
+			return sc, errors.New(botRequired)
+		}
+		sc.Isolation, sc.ArchiveOnFinish = protocol.ScheduleIsolationNone, false
+	} else if target == targetSession {
 		// An empty target would silently save a new-session schedule instead of a heartbeat.
 		if strings.TrimSpace(f.sessionID.GetUntracked()) == "" {
 			return sc, errors.New(sessionRequired)
@@ -367,18 +385,21 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 	openCreate := func() {
 		studioDraft = nil
 		form.reset(defaultScheduleProvider(app))
+		app.Bots.Refresh()
 		showForm.Set(true)
 	}
 	openEdit := func(sc protocol.Schedule) {
 		studioDraft = nil
 		form.load(sc)
 		form.loadEndpoint(app, sc)
+		app.Bots.Refresh()
 		showForm.Set(true)
 	}
 
+	saving := core.NewSignal(cx, false)
 	submit := func() {
 		cl := app.Client()
-		if cl == nil {
+		if cl == nil || saving.GetUntracked() {
 			return
 		}
 		editingID := form.editingID.GetUntracked()
@@ -402,7 +423,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			base.Cwd = ws.Cwd
 			base.WorkspaceID = ws.ID
 		}
-		sc, err := form.apply(base, locales.SchedulesMaxRuns(cx), locales.SchedulesTimeLimit(cx), locales.SchedulesPreRunTimeout(cx), locales.SchedulesSessionRequired(cx), locales.SchedulesWebhookMaxRuns(cx), errNoTrigger(cx))
+		sc, err := form.apply(base, locales.SchedulesMaxRuns(cx), locales.SchedulesTimeLimit(cx), locales.SchedulesPreRunTimeout(cx), locales.SchedulesSessionRequired(cx), locales.SchedulesBotRequired(cx), locales.SchedulesWebhookMaxRuns(cx), errNoTrigger(cx))
 		if err != nil {
 			app.NotifyError(err.Error())
 			return
@@ -417,6 +438,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		if sc.Webhook != nil && protocol.WebhookSenderSecret(sc.Webhook.Preset) {
 			senderSecret = strings.TrimSpace(form.senderSecret.GetUntracked())
 		}
+		saving.Set(true)
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -427,7 +449,10 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				saved, err = cl.CreateSchedule(ctx, sc)
 			}
 			if err != nil {
-				app.Scope.Post(func() { app.NotifyError(err.Error()) })
+				app.Scope.Post(func() {
+					saving.Set(false)
+					app.NotifyError(err.Error())
+				})
 				return
 			}
 			var secretErr error
@@ -435,6 +460,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				secretErr = cl.SetWebhookSecret(ctx, saved.Webhook.EndpointID, senderSecret)
 			}
 			app.Scope.Post(func() {
+				saving.Set(false)
 				if secretErr != nil {
 					app.NotifyError(secretErr.Error())
 				}
@@ -478,9 +504,15 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 					TitleFunc: func() string { return locales.SchedulesTarget(cx) },
 					Control: formControl(motion.Select[string]{
 						TestID: "sched-target",
-						Options: []ui.Option[string]{
-							{Value: targetNewSession, LabelFunc: func() string { return locales.SchedulesTargetNewSession(cx) }},
-							{Value: targetSession, LabelFunc: func() string { return locales.SchedulesTargetExistingSession(cx) }},
+						OptionsFunc: func() []ui.Option[string] {
+							out := []ui.Option[string]{
+								{Value: targetNewSession, LabelFunc: func() string { return locales.SchedulesTargetNewSession(cx) }},
+								{Value: targetSession, LabelFunc: func() string { return locales.SchedulesTargetExistingSession(cx) }},
+							}
+							if len(app.Bots.Bots.Get()) > 0 || form.target.Get() == targetBot {
+								out = append(out, ui.Option[string]{Value: targetBot, LabelFunc: func() string { return locales.SchedulesTargetBot(cx) }})
+							}
+							return out
 						},
 						Value:     form.target.Get,
 						OnChange:  form.target.Set,
@@ -507,6 +539,26 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 						OnChange:   form.sessionID.Set,
 						Searchable: true,
 						LabelFunc:  func() string { return locales.SchedulesSession(cx) },
+						Style:      core.Style{Width: core.Pct(100)},
+					}),
+				}
+			},
+			"bot": func(cx *core.Scope) core.Node {
+				return motion.FormRow{
+					TitleFunc: func() string { return locales.SchedulesTargetBot(cx) },
+					Control: formControl(motion.Select[string]{
+						TestID: "sched-bot",
+						OptionsFunc: func() []ui.Option[string] {
+							var out []ui.Option[string]
+							for _, b := range app.Bots.Bots.Get() {
+								out = append(out, ui.Option[string]{Value: b.ID, Label: b.Name})
+							}
+							return out
+						},
+						Value:      form.botID.Get,
+						OnChange:   form.botID.Set,
+						Searchable: true,
+						LabelFunc:  func() string { return locales.SchedulesTargetBot(cx) },
 						Style:      core.Style{Width: core.Pct(100)},
 					}),
 				}
@@ -761,7 +813,13 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			"prompt": func(cx *core.Scope) core.Node {
 				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesPrompt(cx) },
-					Control:   formControl(motion.Input{TestID: "sched-prompt", Value: form.prompt.Get, OnChange: form.prompt.Set, Multiline: true, PlaceholderFunc: func() string { return locales.SchedulesPromptPlaceholder(cx) }, LabelFunc: func() string { return locales.SchedulesPrompt(cx) }}),
+					DetailFunc: func() string {
+						if form.webhook.Get() == "" || form.preset.Get() == presetOnce || !app.ServerInfo.Get().Features.WebhookPayload {
+							return ""
+						}
+						return locales.SchedulesPromptPayload(cx, "{{payload}}", "{{payload.issue.title}}")
+					},
+					Control: formControl(motion.Input{TestID: "sched-prompt", Value: form.prompt.Get, OnChange: form.prompt.Set, Multiline: true, PlaceholderFunc: func() string { return locales.SchedulesPromptPlaceholder(cx) }, LabelFunc: func() string { return locales.SchedulesPrompt(cx) }}),
 				}
 			},
 		}
@@ -770,8 +828,8 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		}
 		visibleRows := func() []string {
 			keys := []string{"name", "target"}
-			if !isNewSession() {
-				keys = append(keys, "session")
+			if target := form.target.Get(); target != targetNewSession {
+				keys = append(keys, target)
 			}
 			keys = append(keys, "cadence")
 			switch form.preset.Get() {
@@ -823,7 +881,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			}
 			return append(keys, "silent", "prompt")
 		}
-		rowOrder := []string{"name", "target", "session", "cadence", "cron", "interval", "at", "timezone",
+		rowOrder := []string{"name", "target", targetSession, targetBot, "cadence", "cron", "interval", "at", "timezone",
 			"webhook", "webhookEvents", "webhookMaxRuns", "webhookURL", "webhookSecret", "webhookSenderSecret", "webhookDeliveries", "prURL", "prChange",
 			"profile", "provider", "model", "mode", "thinking", "isolation", "archive", "maxRuns", "until", "timeLimit", "preRun", "preRunTimeout", "silent", "prompt"}
 		rows := make([]core.Node, 0, len(rowOrder)+1)
@@ -852,6 +910,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 							},
 							Variant: ui.ButtonPrimary,
 							Size:    ui.SizeSmall,
+							Busy:    saving.Get,
 							OnPress: submit,
 						},
 					},
@@ -987,6 +1046,8 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 				}
 			}
 			parts = append(parts, locales.SchedulesSession(cx)+": "+title)
+		} else if i := slices.IndexFunc(app.Bots.Bots.Get(), func(b protocol.Bot) bool { return b.ID == sc.BotID }); i >= 0 {
+			parts = append(parts, locales.SchedulesTargetBot(cx)+": "+app.Bots.Bots.Get()[i].Name)
 		} else if i := slices.IndexFunc(app.Profiles.Get(), func(p protocol.SessionProfile) bool { return p.ID == sc.ProfileID }); i >= 0 {
 			parts = append(parts, app.Profiles.Get()[i].Name)
 		} else if sc.Provider != "" {

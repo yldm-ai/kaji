@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -134,7 +135,7 @@ func (h *HomeState) takeDispatch() (HomeDispatch, bool) {
 	key := homeKey(host, p)
 	b := h.dispatches.GetUntracked().copy()
 	text := b.Drafts[key]
-	if strings.TrimSpace(text) == "" || h.uploading.GetUntracked()[key] > 0 {
+	if strings.TrimSpace(text) == "" || s.Chat.waitsForUpload(homeUploadKey(key)) {
 		return HomeDispatch{}, false
 	}
 	cfg := h.Config.GetUntracked()
@@ -190,6 +191,14 @@ func (h *HomeState) AllDispatches() []HomeDispatch { return h.dispatches.Get().R
 
 func (h *HomeState) Running(key string) bool { return h.running.Get()[key] }
 
+// DispatchStatus is the status of a conversation whose workspace is not there yet, one of the protocol.Task constants: it is being made, or could not be.
+func (h *HomeState) DispatchStatus(r HomeDispatch) string {
+	if h.Running(r.Key) {
+		return protocol.TaskRunning
+	}
+	return protocol.TaskFailed
+}
+
 func (h *HomeState) CanDispatch(r HomeDispatch) bool {
 	p := h.Project()
 	return !h.Running(r.Key) && r.HostID == h.app.ActiveHostID.Get() && p != nil && p.ID == r.ProjectID && p.Path == r.Path
@@ -227,18 +236,23 @@ func (h *HomeState) RestoreDispatch(key string) bool {
 	return true
 }
 
+// RepairSetting is the page that has to do with an error whose kind nobody named, by the words in it, "" when none does. The connection an error without a stage speaks of is the agent's to its model, not one to a computer.
 func RepairSetting(message string, stage protocol.CreationStage) string {
-	msg := strings.ToLower(message)
+	words := map[string]bool{}
+	for _, w := range strings.FieldsFunc(strings.ToLower(message), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		words[w] = true
+	}
+	has := func(any ...string) bool { return slices.ContainsFunc(any, func(w string) bool { return words[w] }) }
 	switch {
-	case strings.Contains(msg, "daemon"), strings.Contains(msg, "protocol version"):
+	case has("daemon"), has("protocol") && has("version"):
 		return "daemon.status"
-	case strings.Contains(msg, "ssh"), strings.Contains(msg, "connection"), strings.Contains(msg, "offline"):
+	case has("ssh", "offline"), stage != "" && has("connection"):
 		return SettingsHosts
-	case strings.Contains(msg, "api key"), strings.Contains(msg, "credentials"), strings.Contains(msg, "provider"), strings.Contains(msg, "login"), strings.Contains(msg, "auth"):
+	case has("api") && has("key"), has("credentials", "provider", "providers", "login", "auth", "authenticate", "authentication", "unauthorized"):
 		return SettingsProviders
-	case strings.Contains(msg, "model"):
+	case has("model", "models"):
 		return SettingsModels
-	case strings.Contains(msg, "worktree"):
+	case has("worktree", "worktrees"):
 		return SettingsWorktrees
 	case stage == protocol.CreationStageSession:
 		return SettingsProviders

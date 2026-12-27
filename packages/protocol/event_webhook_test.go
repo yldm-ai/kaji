@@ -40,6 +40,7 @@ func TestSessionHookStateBetweenTurns(t *testing.T) {
 		"goal at its budget":        {func(a *SessionSnapshot) { a.Goal = &SessionGoal{Status: GoalBudgetLimited} }, HookStateWaitingInput},
 		"proposed move":             {func(a *SessionSnapshot) { a.MoveProposal = &SessionMoveProposal{} }, HookStateWaitingInput},
 		"proposed rule":             {func(a *SessionSnapshot) { a.RuleProposals = make([]RuleProposal, 1) }, HookStateWaitingInput},
+		"proposed skill":            {func(a *SessionSnapshot) { a.SkillProposal = &SkillProposal{} }, HookStateWaitingInput},
 		"rule of a closed session":  {func(a *SessionSnapshot) { a.RuleProposals, a.Status = make([]RuleProposal, 1), SessionStatusClosed }, HookStateWaitingInput},
 		"cut off by a restart":      {func(a *SessionSnapshot) { a.LastError = "interrupted" }, HookStateWaitingInput},
 		"stopped at its limit":      {func(a *SessionSnapshot) { a.Limits = &SessionLimits{Stop: &TurnLimit{}} }, HookStateWaitingInput},

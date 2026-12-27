@@ -3,6 +3,7 @@
 package cloud
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -136,6 +137,33 @@ func TestPrepareForAnotherProject(t *testing.T) {
 	})
 }
 
+// TestDestroyWaitsForAKeyBeingAdded: the account behind the deploy keys keeps every key that nobody removes, long after the node is gone.
+func TestDestroyWaitsForAKeyBeingAdded(t *testing.T) {
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		n := order(t, m, protocol.CloudNodeSpec{Image: "base"}, "")
+		pass(time.Minute)
+		onlyNode(t, m, protocol.CloudNodeReady)
+		w.addingKey = func(ctx context.Context) {
+			select {
+			case <-ctx.Done():
+			case <-time.After(30 * time.Second):
+			}
+		}
+		done := make(chan error, 1)
+		go func() { done <- m.Prepare(t.Context(), n.HostID, testRepo, func(string) {}) }()
+		pass(time.Second)
+		if err := m.Destroy(t.Context(), protocol.CloudDestroyRequest{NodeID: n.ID, Force: true}); err != nil {
+			t.Fatal(err)
+		}
+		pass(time.Hour)
+		// Access to a repository is not needed for a node to be prepared, so the outcome does not matter here.
+		<-done
+		if len(nodesOf(t, m)) != 0 || len(w.machines) != 0 || len(w.deployKeys) != 0 {
+			t.Fatalf("nodes = %v, machines = %v, deploy keys = %v", nodesOf(t, m), w.machines, w.deployKeys)
+		}
+	})
+}
+
 func shell(t *testing.T, script string, env ...string) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -178,4 +206,43 @@ func TestGitSSH(t *testing.T) {
 			t.Errorf("%s uses %q, want %s", command, got, want)
 		}
 	}
+}
+
+// TestAccessThatFailedIsTriedAgain: signing in to GitHub, or the right to a repository, often comes after the node.
+func TestAccessThatFailedIsTriedAgain(t *testing.T) {
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		const lib = "https://github.com/acme/lib.git"
+		w.set(func() { w.gitHubErr = errors.New("not signed in. Run gh auth login") })
+		n := order(t, m, protocol.CloudNodeSpec{Repo: testRepo, Image: "base"}, "")
+		pass(time.Minute)
+		onlyNode(t, m, protocol.CloudNodeReady)
+		prepare := func(repo string) (said int) {
+			t.Helper()
+			if err := m.Prepare(t.Context(), n.HostID, repo, func(string) { said++ }); err != nil {
+				t.Fatal(err)
+			}
+			return said
+		}
+		for range 2 {
+			prepare(lib)
+		}
+		missing := onlyNode(t, m, protocol.CloudNodeReady).Missing
+		for _, repo := range []string{"acme/app", "acme/lib"} {
+			if strings.Count(missing, "cannot push to "+repo) != 1 {
+				t.Fatalf("missing = %q", missing)
+			}
+		}
+		w.set(func() { w.gitHubErr = nil })
+		prepare(lib)
+		if missing := onlyNode(t, m, protocol.CloudNodeReady).Missing; strings.Contains(missing, "acme/lib") || !strings.Contains(missing, "cannot push to acme/app: not signed in. Run gh auth login.") {
+			t.Fatalf("missing = %q, deploy keys = %v", missing, w.deployKeys)
+		}
+		prepare(testRepo)
+		if missing := onlyNode(t, m, protocol.CloudNodeReady).Missing; missing != "" || len(w.deployKeys) != 2 {
+			t.Fatalf("missing = %q, deploy keys = %v", missing, w.deployKeys)
+		}
+		if said := prepare(lib) + prepare(testRepo); said != 0 {
+			t.Fatalf("a node with access to both was prepared again: %d", said)
+		}
+	})
 }

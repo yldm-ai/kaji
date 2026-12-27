@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Placement across hosts: every daemon reports its live load and enforces its own caps, and the daemon a client talks to starts new work on the least loaded of the hosts it is linked to, itself included.
+// Placement across hosts: every daemon reports its live load and enforces its own caps, and the control computer of the fleet starts new work on the least loaded of them, itself included. The daemon a client talks to asks it.
 const (
 	// MsgHostLoadReq reads the live load of the daemon that answers.
 	MsgHostLoadReq  = "host.load.get.request"
@@ -18,6 +18,12 @@ const (
 	// MsgPlacementStatusReq lists the hosts new work can go to, as the daemon that answers sees them.
 	MsgPlacementStatusReq  = "placement.get_status.request"
 	MsgPlacementStatusResp = "placement.get_status.response"
+	// MsgPlacementPlaceReq has the control computer choose a host for work that another daemon was asked for, and start it there.
+	MsgPlacementPlaceReq  = "placement.place.request"
+	MsgPlacementPlaceResp = "placement.place.response"
+	// MsgPlacementGiveUpReq ends the wait of a MsgPlacementPlaceReq whose sender does not wait any more, as the loss of its connection would.
+	MsgPlacementGiveUpReq  = "placement.give_up.request"
+	MsgPlacementGiveUpResp = "placement.give_up.response"
 )
 
 // Defaults of PlacementConfig.
@@ -43,6 +49,7 @@ type PlacementConfig struct {
 	// MinFreeDiskGB is the free space that must be left on every volume with workspaces and on the one new worktrees go to.
 	MinFreeDiskGB int `json:"minFreeDiskGb,omitempty" yaml:"min_free_disk_gb,omitempty"`
 	// SessionCores, SessionMemoryGB and SessionDiskGB are what one more session is expected to take. Divided into the room that is left below the caps, they give the number of sessions that can start now.
+	// 0 is the default, or half of what the caps allow on a machine too small for that.
 	// They are sent when they are 0 too, for the reason that Labels are.
 	SessionCores    float64 `json:"sessionCores" yaml:"session_cores,omitempty"`
 	SessionMemoryGB float64 `json:"sessionMemoryGb" yaml:"session_memory_gb,omitempty"`
@@ -79,8 +86,16 @@ func (c PlacementConfig) Effective(cores int, memoryTotal uint64) PlacementConfi
 		}
 		return def
 	}
-	c.SessionCores = estimate(c.SessionCores, DefaultPlacementSessionCores)
-	c.SessionMemoryGB = estimate(c.SessionMemoryGB, DefaultPlacementSessionMemoryGB)
+	// A small machine would have no room for a session of the default size even while it is idle.
+	sessionCores, sessionMemoryGB := DefaultPlacementSessionCores, DefaultPlacementSessionMemoryGB
+	if cores > 0 {
+		sessionCores = min(sessionCores, float64(cores)*float64(c.MaxCPUPercent)/100/2)
+	}
+	if memoryTotal > 0 {
+		sessionMemoryGB = min(sessionMemoryGB, float64(memoryTotal)/(1<<30)*float64(c.MaxMemoryPercent)/100/2)
+	}
+	c.SessionCores = estimate(c.SessionCores, sessionCores)
+	c.SessionMemoryGB = estimate(c.SessionMemoryGB, sessionMemoryGB)
 	c.SessionDiskGB = estimate(c.SessionDiskGB, DefaultPlacementSessionDiskGB)
 	return c
 }
@@ -167,6 +182,7 @@ const (
 	PlacementCPU      = "cpu"
 	PlacementMemory   = "memory"
 	PlacementDisk     = "disk"
+	PlacementNoSlot   = "no_slot" // below every cap, but one more session does not fit
 	PlacementOffline  = "offline"
 	PlacementOutdated = "outdated" // the daemon predates placement
 	PlacementNoAnswer = "no_answer"
@@ -176,6 +192,7 @@ const (
 	PlacementNoProject  = "no_project"
 	PlacementNoProvider = "no_provider"
 	PlacementOtherBase  = "other_base"
+	PlacementNotKnown   = "not_known"
 	PlacementLabels     = "labels" // the host lacks a label the work needs
 	PlacementTaint      = "taint"  // the work does not tolerate a taint of the host
 )
@@ -274,8 +291,42 @@ type PlacementStatus struct {
 	Hosts []PlacementHost `json:"hosts"`
 	// Why says in one line why the next host is next, or why none is.
 	Why string `json:"why,omitempty"`
-	// Last is the last work this daemon placed, nil before the first since it started.
+	// Last is the last work that was placed, nil before the first since the control computer started.
 	Last *PlacementDecision `json:"last,omitempty"`
+	// Control is the computer that places new work, nil for a daemon without other hosts.
+	Control *PlacementControl `json:"control,omitempty"`
+}
+
+// PlacementControl is the control computer as the daemon that answers sees it.
+type PlacementControl struct {
+	ServerID string `json:"serverId"`
+	Name     string `json:"name"`
+	Online   bool   `json:"online"`
+}
+
+// PlacementPlaceRequest is work that may run on any host.
+type PlacementPlaceRequest struct {
+	// ServerID is the daemon that was asked for the work and asks for a host.
+	ServerID  string                 `json:"serverId"`
+	Workspace CreateWorkspaceRequest `json:"workspace"`
+	Want      HostReserveRequest     `json:"want"`
+	// Hosts are the serverIds of the hosts that the asking daemon knows. The work only goes to one of them, because whoever asked follows it from there.
+	Hosts []string `json:"hosts,omitempty"`
+	// Pushed says that the base commit is on the remote, so that a clone has it.
+	Pushed bool `json:"pushed,omitempty"`
+}
+
+// PlacementGiveUpRequest names a PlacementPlaceRequest by its sender and the idempotency key of its workspace.
+type PlacementGiveUpRequest struct {
+	ServerID       string `json:"serverId"`
+	IdempotencyKey string `json:"idempotencyKey"`
+}
+
+// PlacementPlaceResponse is the workspace that was created. With Here, none was: the daemon that asked has to create it itself, with Reservation.
+type PlacementPlaceResponse struct {
+	CreateWorkspaceResponse
+	Here        bool   `json:"here,omitempty"`
+	Reservation string `json:"reservation,omitempty"`
 }
 
 // PlacementDecision is where work was placed and why. The host that Next marks may have refused it, for example because it could not clone the project.
@@ -314,6 +365,8 @@ func PlacementReasonText(reason string, load *HostLoad, rules HostRules) string 
 			return "too little disk space is free"
 		}
 		return fmt.Sprintf("%d GB of disk space is free, and %d GB must stay free", *l.DiskFree>>30, caps.MinFreeDiskGB)
+	case PlacementNoSlot:
+		return "has no free slot" + slotShortage(&l)
 	case PlacementOffline:
 		return "offline"
 	case PlacementOutdated:
@@ -326,10 +379,36 @@ func PlacementReasonText(reason string, load *HostLoad, rules HostRules) string 
 		return "the agent this work needs is not ready there; install it or sign in"
 	case PlacementNoAgents:
 		return "no agent is ready; install one or sign in"
+	case PlacementNotKnown:
+		return "the computer that asks cannot reach it; ask on the control computer"
 	case PlacementOtherBase:
 		return "the base branch is at another commit there, for example because commits were not pushed"
 	}
 	return "did not answer"
+}
+
+// slotShortage names the readings that leave no room for one more session, "" without any.
+func slotShortage(l *HostLoad) string {
+	if l.LoadPerCore() > 1 {
+		return fmt.Sprintf(": its load average is %.0f on %d cores", *l.Load1, l.Cores)
+	}
+	var used []string
+	if l.CPUPercent != nil {
+		used = append(used, fmt.Sprintf("CPU %.0f%% of %d%%", *l.CPUPercent, l.Caps.MaxCPUPercent))
+	}
+	if l.MemoryPercent != nil {
+		used = append(used, fmt.Sprintf("memory %.0f%% of %d%%", *l.MemoryPercent, l.Caps.MaxMemoryPercent))
+	}
+	if l.DiskFree != nil {
+		used = append(used, fmt.Sprintf("%d GB of disk space free, of which %d GB must stay free", *l.DiskFree>>30, l.Caps.MinFreeDiskGB))
+	}
+	if l.Reserved > 0 {
+		used = append(used, fmt.Sprintf("%d about to start", l.Reserved))
+	}
+	if len(used) == 0 {
+		return ""
+	}
+	return ": what is left below its caps is too little for one more session (" + strings.Join(used, ", ") + ")"
 }
 
 // overCap names a reading that reached its cap. The host stays closed until the reading is clearly below it, so it may be under the cap again.

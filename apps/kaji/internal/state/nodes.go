@@ -5,9 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
+	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -33,7 +36,9 @@ const nodesTimeout = 8 * time.Second
 type Node struct {
 	ID, Name, ServerID string
 	Hub                bool
-	Phase              NodePhase
+	// Control marks the control computer of the active daemon's fleet.
+	Control bool
+	Phase   NodePhase
 	// Version is the daemon's version, also when only the link or the handshake told it.
 	Version string
 	// Status and Machine are the last answers, nil for a daemon that is out of reach or did not give one.
@@ -43,11 +48,13 @@ type Node struct {
 	CPU, Memory, Load []float64
 	// NeedsUpdate marks a daemon that predates machine.status.
 	NeedsUpdate bool
+	// Behind is the newer release that another of the computers or this app has, for a daemon that only the Kaji app on its own computer updates. It is "" otherwise.
+	Behind string
 	// Placement is what the active daemon knows about placing work on this one. A saved host it has no link to has the reason NodeNotLinked and its own load. It is nil while nothing is known.
 	Placement *protocol.PlacementHost
-	// Cluster has the daemons behind the node's address, nil before the first answer and for a daemon that predates it.
-	Cluster *protocol.ClusterStatus
-	// CanManage is whether the app may drain and replace them.
+	// Versions says what can take the place of the node's daemon, nil before the first answer and for a daemon that predates it.
+	Versions *protocol.DaemonVersions
+	// CanManage is whether the app may replace the daemon.
 	CanManage bool
 	// Error says why the phase is NodeFailed, "" when the app does not know.
 	Error string
@@ -145,13 +152,15 @@ type NodesState struct {
 	readings *core.Signal[map[string]nodeReading]
 	// placement is the active daemon's view of the hosts it places work on, by server ID.
 	placement *core.Signal[map[string]protocol.PlacementHost]
-	inFlight  map[string]bool
-	clusters  nodeClusters
-	watch     nodesWatch
+	// control is the serverId of the control computer, "" while there is none.
+	control  *core.Signal[string]
+	inFlight map[string]bool
+	clusters nodeClusters
+	watch    nodesWatch
 }
 
 func newNodesState(cx *core.Scope, app *AppState) *NodesState {
-	return &NodesState{app: app, readings: core.NewSignalFunc(cx, map[string]nodeReading{}, nil), placement: core.NewSignalFunc(cx, map[string]protocol.PlacementHost(nil), nil), inFlight: map[string]bool{}, clusters: newNodeClusters(cx)}
+	return &NodesState{app: app, readings: core.NewSignalFunc(cx, map[string]nodeReading{}, nil), placement: core.NewSignalFunc(cx, map[string]protocol.PlacementHost(nil), nil), control: core.NewSignal(cx, ""), inFlight: map[string]bool{}, clusters: newNodeClusters(cx)}
 }
 
 // remoteReachable reports whether the app has a way to ask remote host id now (tracked).
@@ -164,6 +173,7 @@ func (n *NodesState) remoteReachable(id string) bool {
 func (n *NodesState) List() []Node {
 	s := n.app
 	readings, placement, clusters := n.readings.Get(), n.placement.Get(), n.clusters.answers.Get()
+	control := n.control.Get()
 	remote := s.RemoteSessions.Get()
 	active := s.ActiveHostID.Get()
 	info := s.ServerInfo.Get()
@@ -175,18 +185,29 @@ func (n *NodesState) List() []Node {
 	if len(hubs) > 0 {
 		seen = make(map[string]bool, len(hosts))
 	}
+	activeCanManage := info.Access.Allows(protocol.PermDaemonManage)
+	s.hostExt.mu.Lock()
+	hasBG := len(s.hostExt.bg) > 0
+	s.hostExt.mu.Unlock()
 	add := func(node Node, f nodeFacts) {
 		r, answered := readings[node.ID]
 		node.Phase, node.Error = nodePhase(f, r, answered)
 		if f.reachable {
 			node.Status, node.Machine, node.NeedsUpdate = r.status, r.machine, r.outdated
 			node.CPU, node.Memory, node.Load = r.cpu, r.memory, r.load
-			node.Cluster, node.CanManage = clusters[node.ID].status, n.canManage(node, active)
+			var manage bool
+			if node.Hub || node.ID == active {
+				manage = activeCanManage
+			} else if hasBG {
+				manage = n.canManageRemote(node.ID)
+			}
+			node.Versions, node.CanManage = clusters[node.ID].status, manage
 			if r.status != nil {
 				node.Version = cmp.Or(r.status.Version, node.Version)
 			}
 		}
 		if node.ServerID != "" {
+			node.Control = node.ServerID == control
 			if seen != nil {
 				seen[node.ServerID] = true
 			}
@@ -233,7 +254,33 @@ func (n *NodesState) List() []Node {
 		}
 		add(Node{ID: h.ID, Name: cmp.Or(h.Name, h.ID), ServerID: h.ServerID, Hub: true, Version: h.Version}, f)
 	}
+	markBehind(out, localdaemon.BundledVersion())
+	for i := range hosts {
+		// The app shows the update of its own daemon itself.
+		if hosts[i].IsLocal {
+			out[i].Behind = ""
+		}
+	}
 	return out
+}
+
+// markBehind sets Behind, given the version that this app has. Only a release counts as newer, as a development build is nothing the other computer could get.
+func markBehind(nodes []Node, own string) {
+	newest := ""
+	release := func(v string) {
+		if v != "" && !strings.ContainsAny(v, "-+") && (newest == "" || backendrelease.Downgrade(v, newest)) {
+			newest = v
+		}
+	}
+	release(own)
+	for i := range nodes {
+		release(nodes[i].Version)
+	}
+	for i := range nodes {
+		if n := &nodes[i]; n.Status != nil && n.Status.DesktopManaged && backendrelease.Downgrade(newest, n.Version) {
+			n.Behind = strings.TrimPrefix(newest, "v")
+		}
+	}
 }
 
 // Refresh asks every daemon in reach for its status. One that still owes an answer is not asked again. Runs on the UI goroutine.
@@ -269,6 +316,7 @@ func (n *NodesState) refreshPlacement() {
 	cl := s.Client()
 	if cl == nil || s.ConnStatus.GetUntracked() != "connected" || !s.ServerInfo.GetUntracked().Features.Placement {
 		n.placement.Set(nil)
+		n.control.Set("")
 		return
 	}
 	if n.inFlight[placementAsk] {
@@ -292,6 +340,11 @@ func (n *NodesState) refreshPlacement() {
 				}
 			}
 			n.placement.Set(next)
+			control := ""
+			if st.Control != nil {
+				control = st.Control.ServerID
+			}
+			n.control.Set(control)
 		})
 	}()
 }

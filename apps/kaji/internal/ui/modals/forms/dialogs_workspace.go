@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -26,7 +27,7 @@ type ModelBrowserEntry struct {
 	Model           protocol.AgentModelDefinition
 }
 
-// ModelBrowserEntries are the models of every provider that answer query (tracked).
+// ModelBrowserEntries are the models of every provider that answer query (tracked): those with the query in their name, else those with each of its words in it however the name is spelled.
 func ModelBrowserEntries(app *state.AppState, query string) []ModelBrowserEntry {
 	q := ToLowerFast(strings.TrimSpace(query))
 	providers := app.Providers.Get()
@@ -74,6 +75,23 @@ func ModelBrowserEntries(app *state.AppState, query string) []ModelBrowserEntry 
 			keyBytes += len(p.Provider) + 1 + len(m.ID)
 		}
 	}
+	if len(pairs) == 0 && q != "" {
+		if words := modelWords(q); len(words) > 0 {
+			for pi := range providers {
+				p := &providers[pi]
+				if len(p.Models) == 0 {
+					continue
+				}
+				pClean := lettersAndDigits(cmp.Or(p.Label, p.Provider))
+				for mi := range p.Models {
+					if m := &p.Models[mi]; namesModelWithProvider(words, pClean, m) {
+						pairs = append(pairs, idxPair{pi, mi})
+						keyBytes += len(p.Provider) + 1 + len(m.ID)
+					}
+				}
+			}
+		}
+	}
 	if len(pairs) == 0 {
 		return nil
 	}
@@ -106,6 +124,69 @@ func ModelBrowserEntries(app *state.AppState, query string) []ModelBrowserEntry 
 		off = end
 	}
 	return out
+}
+
+// modelWords are the words of a lowercase query with only their letters and digits, so that "opus55" and "opus 5.5" ask for the same model.
+func modelWords(q string) []string {
+	var words []string
+	for _, w := range strings.Fields(q) {
+		if w = lettersAndDigits(w); w != "" {
+			words = append(words, w)
+		}
+	}
+	return words
+}
+
+// namesModel reports whether every word is part of the provider's name or of the model's name or ID, whatever separates their letters and digits.
+func namesModel(words []string, provider string, m *protocol.AgentModelDefinition) bool {
+	return namesModelWithProvider(words, lettersAndDigits(provider), m)
+}
+
+func namesModelWithProvider(words []string, providerClean string, m *protocol.AgentModelDefinition) bool {
+	labelClean := lettersAndDigits(m.Label)
+	idClean := lettersAndDigits(m.ID)
+	for _, w := range words {
+		if !strings.Contains(providerClean, w) && !strings.Contains(labelClean, w) && !strings.Contains(idClean, w) {
+			return false
+		}
+	}
+	return true
+}
+
+func lettersAndDigits(s string) string {
+	// Fast path for ASCII strings to avoid unicode.IsLetter/IsDigit and strings.Map closure overhead.
+	if IsASCII(s) {
+		var buf [64]byte
+		var out []byte
+		if len(s) <= len(buf) {
+			out = buf[:0]
+		} else {
+			out = make([]byte, 0, len(s))
+		}
+		same := true
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			switch {
+			case c >= 'a' && c <= 'z', c >= '0' && c <= '9':
+				out = append(out, c)
+			case c >= 'A' && c <= 'Z':
+				out = append(out, c+('a'-'A'))
+				same = false
+			default:
+				same = false
+			}
+		}
+		if same {
+			return s
+		}
+		return string(out)
+	}
+	return strings.Map(func(r rune) rune {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			return -1
+		}
+		return unicode.ToLower(r)
+	}, s)
 }
 
 // ChooseBrowsedModel puts the composer and the open session on e and closes the browser.
@@ -201,18 +282,29 @@ func FilterSessions(sessions []protocol.ProviderSessionSummary, q string) []prot
 	return out
 }
 
-// importSession goes on with s in the workspace the list was opened for and shows its conversation. done runs once the host has answered.
+// ImportProviderSession goes on with s in the workspace of its folder, which it opens when there is none, and shows its conversation. A folder that is gone leaves the workspace the list was opened for. done runs once the host has answered.
 func ImportProviderSession(app *state.AppState, s protocol.ProviderSessionSummary, done func()) {
 	cl := app.Client()
 	if cl == nil {
 		done()
 		return
 	}
-	target := app.ImportSessionInto.GetUntracked()
-	wsID := cmp.Or(target, app.SelectedWorkspaceID.GetUntracked())
+	wsID := cmp.Or(app.ImportSessionInto.GetUntracked(), app.SelectedWorkspaceID.GetUntracked())
+	folder := func(dir string) string { return strings.TrimRight(dir, `/\`) }
+	known := s.Cwd == ""
+	for _, w := range app.Workspaces.GetUntracked() {
+		if s.Cwd != "" && !w.Archived && folder(w.Cwd) == folder(s.Cwd) && (!known || w.ID == app.SelectedWorkspaceID.GetUntracked()) {
+			wsID, known = w.ID, true
+		}
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
+		if !known {
+			if made, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: s.Cwd}); err == nil {
+				wsID = made.Workspace.ID
+			}
+		}
 		ag, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{
 			WorkspaceID: wsID,
 			Cwd:         s.Cwd,
@@ -226,8 +318,13 @@ func ImportProviderSession(app *state.AppState, s protocol.ProviderSessionSummar
 				return
 			}
 			app.ImportSessionOpen.Set(false)
-			if target != "" {
-				app.SelectWorkspace(target)
+			app.ProviderSessions.Update(func(list []protocol.ProviderSessionSummary) []protocol.ProviderSessionSummary {
+				return slices.DeleteFunc(slices.Clone(list), func(o protocol.ProviderSessionSummary) bool {
+					return o.Provider == s.Provider && o.ProviderSessionID == s.ProviderSessionID
+				})
+			})
+			if wsID != "" {
+				app.SelectWorkspace(wsID)
 			}
 			app.SelectSession(ag.ID)
 			app.ActiveNav.Set(state.NavWorkspace)

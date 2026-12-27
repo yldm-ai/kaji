@@ -37,7 +37,8 @@ type phoneGit struct {
 	menu, merge, branches, bases, naming, review, requests *core.Signal[bool]
 	name                                                   *core.Signal[string]
 	open                                                   *core.Signal[[]protocol.PullRequestInfo]
-	loading                                                *core.Signal[bool]
+	// loading is the open pull requests on their way, and creating a new branch.
+	loading, creating *core.Signal[bool]
 	// into is how the branch is about to be merged into its base, and merging whether that is asked.
 	into    *core.Signal[string]
 	merging *core.Signal[bool]
@@ -47,7 +48,7 @@ func phoneGitPage(cx *core.Scope, app *state.AppState) core.Node {
 	sheet := func() *core.Signal[bool] { return core.NewSignal(cx, false) }
 	g := &phoneGit{app: app, colors: phone.ColorsOf(cx), ops: workspace.NewGitOps(cx, app, func() { app.Scope.Post(func() { workspace.RefreshCheckout(app) }) }, ui.NewSelection(cx, false)), ship: newPhoneShip(cx, app),
 		menu: sheet(), merge: sheet(), branches: sheet(), bases: sheet(), naming: sheet(), review: sheet(), requests: sheet(),
-		name: core.NewSignal(cx, ""), open: core.NewSignalFunc(cx, []protocol.PullRequestInfo(nil), nil), loading: sheet(), into: core.NewSignal(cx, ""), merging: sheet()}
+		name: core.NewSignal(cx, ""), open: core.NewSignalFunc(cx, []protocol.PullRequestInfo(nil), nil), loading: sheet(), creating: sheet(), into: core.NewSignal(cx, ""), merging: sheet()}
 	return core.View{TestID: "pane-git", Style: phone.Fill, Children: []core.Node{
 		toolHeader(cx, app, state.PaneGit, phone.IconButton{TestID: "git-more", Icon: lucide.Ellipsis, Label: reviewdata.Saying(cx, locales.WorkspaceHeaderMore), OnPress: func() { g.menu.Set(true) }}),
 		phone.OfflineBar(cx, app),
@@ -402,7 +403,7 @@ func (g *phoneGit) branchRows(open *core.Signal[bool], id string, current func()
 }
 
 // nameSheet asks for one name, with below between it and the button.
-func nameSheet(cx *core.Scope, id string, open *core.Signal[bool], title func(*core.Scope) string, name *core.Signal[string], action func(*core.Scope) string, run func(), below ...core.Node) core.Node {
+func nameSheet(cx *core.Scope, id string, open *core.Signal[bool], title func(*core.Scope) string, name *core.Signal[string], action func(*core.Scope) string, busy func() bool, run func(), below ...core.Node) core.Node {
 	blank := func() bool { return strings.TrimSpace(name.Get()) == "" }
 	return phone.Sheet{TestID: id + "-sheet", Open: open.Get, OnClose: func() { open.Set(false) }, Title: reviewdata.Saying(cx, title), Children: []core.Node{phone.Pad(10,
 		phone.Field{TestID: id + "-input", Exact: true, Value: name.Get, OnChange: name.Set, Placeholder: reviewdata.Saying(cx, title), OnSubmit: func() {
@@ -411,7 +412,7 @@ func nameSheet(cx *core.Scope, id string, open *core.Signal[bool], title func(*c
 			}
 		}},
 		core.Group(below),
-		phone.Button{TestID: id + "-submit", Kind: phone.Primary, Text: reviewdata.Saying(cx, action), Disabled: blank, OnPress: run},
+		phone.Button{TestID: id + "-submit", Kind: phone.Primary, Text: reviewdata.Saying(cx, action), Busy: busy, Disabled: blank, OnPress: run},
 	)}}
 }
 
@@ -426,13 +427,21 @@ func (g *phoneGit) sheets(cx *core.Scope) core.Node {
 				return st.Branch
 			}
 			return ""
-		}, func(b string) { app.SwitchWorkspaceBranch(b, false) }))}},
+		}, func(b string) { app.SwitchWorkspaceBranch(b, false, func(bool) {}) }))}},
 		phone.Sheet{TestID: "git-bases", Open: g.bases.Get, OnClose: closes(g.bases), Title: reviewdata.Saying(cx, locales.GitBaseBranch), Children: []core.Node{core.Func(g.branchRows(g.bases, "git-base-", ops.BaseBranch, func(b string) { ops.SetBaseBranch(cx, b) }))}},
-		nameSheet(cx, "git-new-branch", g.naming, locales.GitNewBranch, g.name, locales.ActionCreate, func() {
-			g.naming.Set(false)
-			app.SwitchWorkspaceBranch(g.name.GetUntracked(), true)
+		nameSheet(cx, "git-new-branch", g.naming, locales.GitNewBranch, g.name, locales.ActionCreate, g.creating.Get, func() {
+			if g.creating.GetUntracked() {
+				return
+			}
+			g.creating.Set(true)
+			app.SwitchWorkspaceBranch(g.name.GetUntracked(), true, func(ok bool) {
+				g.creating.Set(false)
+				if ok {
+					g.naming.Set(false)
+				}
+			})
 		}),
-		nameSheet(cx, "git-rename-branch", ops.ShowRename, locales.GitRenameBranch, ops.RenameText, locales.ActionRename, func() { ops.RenameBranch(cx) }),
+		nameSheet(cx, "git-rename-branch", ops.ShowRename, locales.GitRenameBranch, ops.RenameText, locales.ActionRename, ops.Renaming.Get, func() { ops.RenameBranch(cx) }),
 		phoneConfirm(cx, "git-merge-base", g.merging, func(cx *core.Scope) string {
 			if g.into.Get() == protocol.MergeMethodSquash {
 				return locales.GitSquashIntoBase(cx, ops.BaseBranch())

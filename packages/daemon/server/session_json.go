@@ -251,9 +251,17 @@ var (
 		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6
 	timelineRowFastEncode     = reflect.TypeOf(protocol.TimelineRow{}).NumField() == 6
 	streamEventFastEncode     = reflect.TypeOf(protocol.SessionStreamEvent{}).NumField() == 12 && reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6
-	fetchTimelineFastEncode   = reflect.TypeOf(protocol.FetchTimelineResponse{}).NumField() == 13
-	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 59 &&
+	fetchTimelineFastEncode   = reflect.TypeOf(protocol.FetchTimelineResponse{}).NumField() == 14
+	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 60 &&
 		reflect.TypeOf(protocol.SessionFinish{}).NumField() == 3 &&
+		reflect.TypeOf(protocol.SessionKept{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.SessionProgress{}).NumField() == 10 &&
+		reflect.TypeOf(protocol.SessionNeed{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.SessionTestResults{}).NumField() == 5 &&
+		reflect.TypeOf(protocol.SessionTodoProgress{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.SessionLimits{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.ChildBudget{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.TurnLimit{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.SessionWaitingOn{}).NumField() == 3 &&
@@ -739,6 +747,10 @@ func appendFetchTimelineResponseJSONFast(dst []byte, resp *protocol.FetchTimelin
 		}
 		dst = append(dst, ']')
 	}
+	if resp.FoundSequence != 0 {
+		dst = append(dst, `,"foundSequence":`...)
+		dst = strconv.AppendInt(dst, resp.FoundSequence, 10)
+	}
 	return append(dst, '}'), true
 }
 
@@ -927,10 +939,8 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		len(a.ProviderSubagents) > 0 ||
 		a.UsageLimit != nil ||
 		a.Goal != nil ||
-		a.Progress != nil ||
-		a.Limits != nil ||
 		a.MoveProposal != nil ||
-		(a.Finish != nil && a.Finish.Kept != nil) ||
+		a.SkillProposal != nil ||
 		laterMessagesHaveAttachments(a.LaterMessages) {
 		return dst, false
 	}
@@ -1037,6 +1047,18 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		dst = append(dst, `,"waitingOn":`...)
 		dst = appendWaitingOnJSONFast(dst, a.WaitingOn)
 	}
+	if a.Progress != nil {
+		dst = append(dst, `,"progress":`...)
+		if dst, ok = appendSessionProgressJSONFast(dst, a.Progress); !ok {
+			return dst, false
+		}
+	}
+	if a.Limits != nil {
+		dst = append(dst, `,"limits":`...)
+		if dst, ok = appendSessionLimitsJSONFast(dst, a.Limits); !ok {
+			return dst, false
+		}
+	}
 	if a.LastUserText != "" {
 		dst = append(dst, `,"lastUserText":`...)
 		dst = appendJSONString(dst, a.LastUserText)
@@ -1112,8 +1134,276 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		if dst, ok = appendJSONTime(dst, a.Finish.At); !ok {
 			return dst, false
 		}
+		if a.Finish.Kept != nil {
+			dst = append(dst, `,"kept":`...)
+			dst = appendSessionKeptJSONFast(dst, a.Finish.Kept)
+		}
 		if a.Finish.AutoArchived {
 			dst = append(dst, `,"autoArchived":true`...)
+		}
+		dst = append(dst, '}')
+	}
+	return append(dst, '}'), true
+}
+
+func appendSessionKeptJSONFast(dst []byte, k *protocol.SessionKept) []byte {
+	dst = append(dst, `{"cause":`...)
+	dst = appendJSONString(dst, string(k.Cause))
+	if k.Commits != 0 {
+		dst = append(dst, `,"commits":`...)
+		dst = strconv.AppendInt(dst, int64(k.Commits), 10)
+	}
+	if k.PullRequest != 0 {
+		dst = append(dst, `,"pullRequest":`...)
+		dst = strconv.AppendInt(dst, int64(k.PullRequest), 10)
+	}
+	if k.Branch != "" {
+		dst = append(dst, `,"branch":`...)
+		dst = appendJSONString(dst, k.Branch)
+	}
+	return append(dst, '}')
+}
+
+func appendSessionProgressJSONFast(dst []byte, p *protocol.SessionProgress) ([]byte, bool) {
+	dst = append(dst, '{')
+	wrote := false
+	comma := func() {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		wrote = true
+	}
+	var ok bool
+	if p.Phase != "" {
+		comma()
+		dst = append(dst, `"phase":`...)
+		dst = appendJSONString(dst, p.Phase)
+	}
+	if p.Activity != "" {
+		comma()
+		dst = append(dst, `"activity":`...)
+		dst = appendJSONString(dst, p.Activity)
+	}
+	if p.Percent != nil {
+		comma()
+		dst = append(dst, `"percent":`...)
+		dst = strconv.AppendInt(dst, int64(*p.Percent), 10)
+	}
+	if p.Step != 0 {
+		comma()
+		dst = append(dst, `"step":`...)
+		dst = strconv.AppendInt(dst, int64(p.Step), 10)
+	}
+	if p.Steps != 0 {
+		comma()
+		dst = append(dst, `"steps":`...)
+		dst = strconv.AppendInt(dst, int64(p.Steps), 10)
+	}
+	if len(p.Needs) > 0 {
+		comma()
+		dst = append(dst, `"needs":[`...)
+		for i := range p.Needs {
+			if i > 0 {
+				dst = append(dst, ',')
+			}
+			n := &p.Needs[i]
+			dst = append(dst, `{"kind":`...)
+			dst = appendJSONString(dst, n.Kind)
+			dst = append(dst, `,"text":`...)
+			dst = appendJSONString(dst, n.Text)
+			dst = append(dst, `,"since":`...)
+			if dst, ok = appendJSONTime(dst, n.Since); !ok {
+				return dst, false
+			}
+			if n.Routine {
+				dst = append(dst, `,"routine":true`...)
+			}
+			dst = append(dst, '}')
+		}
+		dst = append(dst, ']')
+	}
+	if p.PullRequest != "" {
+		comma()
+		dst = append(dst, `"pullRequest":`...)
+		dst = appendJSONString(dst, p.PullRequest)
+	}
+	if p.Tests != nil {
+		comma()
+		t := p.Tests
+		dst = append(dst, `"tests":{`...)
+		tw := false
+		if t.Passed != 0 {
+			dst = append(dst, `"passed":`...)
+			dst = strconv.AppendInt(dst, int64(t.Passed), 10)
+			tw = true
+		}
+		if t.Failed != 0 {
+			if tw {
+				dst = append(dst, ',')
+			}
+			dst = append(dst, `"failed":`...)
+			dst = strconv.AppendInt(dst, int64(t.Failed), 10)
+			tw = true
+		}
+		if t.Skipped != 0 {
+			if tw {
+				dst = append(dst, ',')
+			}
+			dst = append(dst, `"skipped":`...)
+			dst = strconv.AppendInt(dst, int64(t.Skipped), 10)
+			tw = true
+		}
+		if t.Summary != "" {
+			if tw {
+				dst = append(dst, ',')
+			}
+			dst = append(dst, `"summary":`...)
+			dst = appendJSONString(dst, t.Summary)
+			tw = true
+		}
+		if tw {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"at":`...)
+		if dst, ok = appendJSONTime(dst, t.At); !ok {
+			return dst, false
+		}
+		dst = append(dst, '}')
+	}
+	if p.ReportedAt != nil {
+		comma()
+		dst = append(dst, `"reportedAt":`...)
+		if dst, ok = appendJSONTime(dst, *p.ReportedAt); !ok {
+			return dst, false
+		}
+	}
+	if p.Todo != nil {
+		comma()
+		td := p.Todo
+		dst = append(dst, `"todo":{"done":`...)
+		dst = strconv.AppendInt(dst, int64(td.Done), 10)
+		dst = append(dst, `,"total":`...)
+		dst = strconv.AppendInt(dst, int64(td.Total), 10)
+		if td.Current != "" {
+			dst = append(dst, `,"current":`...)
+			dst = appendJSONString(dst, td.Current)
+		}
+		dst = append(dst, `,"at":`...)
+		if dst, ok = appendJSONTime(dst, td.At); !ok {
+			return dst, false
+		}
+		dst = append(dst, '}')
+	}
+	return append(dst, '}'), true
+}
+
+func appendSessionLimitsJSONFast(dst []byte, l *protocol.SessionLimits) ([]byte, bool) {
+	dst = append(dst, '{')
+	wrote := false
+	comma := func() {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		wrote = true
+	}
+	var ok bool
+	if l.TurnMaxMinutes != nil {
+		comma()
+		dst = append(dst, `"turnMaxMinutes":`...)
+		dst = strconv.AppendInt(dst, int64(*l.TurnMaxMinutes), 10)
+	}
+	if l.TurnMaxCostUSD != nil {
+		comma()
+		dst = append(dst, `"turnMaxCostUsd":`...)
+		if dst, ok = appendJSONFloat64(dst, *l.TurnMaxCostUSD); !ok {
+			return dst, false
+		}
+	}
+	if l.MaxCostUSD != nil {
+		comma()
+		dst = append(dst, `"maxCostUsd":`...)
+		if dst, ok = appendJSONFloat64(dst, *l.MaxCostUSD); !ok {
+			return dst, false
+		}
+	}
+	if l.Budget != nil {
+		comma()
+		b := l.Budget
+		dst = append(dst, `"budget":{`...)
+		bw := false
+		bComma := func() {
+			if bw {
+				dst = append(dst, ',')
+			}
+			bw = true
+		}
+		if b.Turns != 0 {
+			bComma()
+			dst = append(dst, `"turns":`...)
+			dst = strconv.AppendInt(dst, int64(b.Turns), 10)
+		}
+		if b.Tokens != 0 {
+			bComma()
+			dst = append(dst, `"tokens":`...)
+			dst = strconv.AppendInt(dst, int64(b.Tokens), 10)
+		}
+		if b.CostUSD != 0 {
+			bComma()
+			dst = append(dst, `"costUsd":`...)
+			if dst, ok = appendJSONFloat64(dst, b.CostUSD); !ok {
+				return dst, false
+			}
+		}
+		if b.TurnsUsed != 0 {
+			bComma()
+			dst = append(dst, `"turnsUsed":`...)
+			dst = strconv.AppendInt(dst, int64(b.TurnsUsed), 10)
+		}
+		if b.TokensUsed != 0 {
+			bComma()
+			dst = append(dst, `"tokensUsed":`...)
+			dst = strconv.AppendInt(dst, int64(b.TokensUsed), 10)
+		}
+		if b.CostUsedUSD != 0 {
+			bComma()
+			dst = append(dst, `"costUsedUsd":`...)
+			if dst, ok = appendJSONFloat64(dst, b.CostUsedUSD); !ok {
+				return dst, false
+			}
+		}
+		dst = append(dst, '}')
+	}
+	if l.CostUsedUSD != 0 {
+		comma()
+		dst = append(dst, `"costUsedUsd":`...)
+		if dst, ok = appendJSONFloat64(dst, l.CostUsedUSD); !ok {
+			return dst, false
+		}
+	}
+	if l.Stop != nil {
+		comma()
+		st := l.Stop
+		dst = append(dst, `"stop":{`...)
+		if st.StopID != "" {
+			dst = append(dst, `"stopId":`...)
+			dst = appendJSONString(dst, st.StopID)
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"kind":`...)
+		dst = appendJSONString(dst, st.Kind)
+		dst = append(dst, `,"measure":`...)
+		dst = appendJSONString(dst, st.Measure)
+		dst = append(dst, `,"limit":`...)
+		if dst, ok = appendJSONFloat64(dst, st.Limit); !ok {
+			return dst, false
+		}
+		dst = append(dst, `,"used":`...)
+		if dst, ok = appendJSONFloat64(dst, st.Used); !ok {
+			return dst, false
+		}
+		if st.TurnID != "" {
+			dst = append(dst, `,"turnId":`...)
+			dst = appendJSONString(dst, st.TurnID)
 		}
 		dst = append(dst, '}')
 	}

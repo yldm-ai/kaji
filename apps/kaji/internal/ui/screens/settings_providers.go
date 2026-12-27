@@ -32,7 +32,13 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 	check := core.NewSignal[*protocol.ProviderUpdateCheck](cx, nil)
 
 	entry := func() *protocol.ProviderSnapshotEntry { return app.ProviderByID(providerID.Get()) }
-	isKajiAgent := func() bool { p := entry(); return p != nil && p.IsKajiAgent() }
+	// kajiAgentID is the provider whose model service is set up here, "" for one that runs a program.
+	kajiAgentID := core.NewMemo(cx, func() string {
+		if p := entry(); p != nil && p.IsKajiAgent() {
+			return p.Provider
+		}
+		return ""
+	})
 	isNSGoBot := func() bool { p := entry(); return p != nil && p.IsNSGoBot() }
 	needsNoProgram := func() bool { p := entry(); return p != nil && p.NeedsNoProgram() }
 	// report puts the error of an action, or none as it starts, in place of what the last one said.
@@ -226,12 +232,13 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 							},
 						},
 					},
-					core.Show{
-						When: isKajiAgent,
-						Then: func(cx *core.Scope) core.Node {
-							return kajiAgentServiceForm(cx, app, providerID.GetUntracked(), busy, report)
-						},
-					},
+					// Adding a service leads from one form to the next, so each has its own.
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						if id := kajiAgentID.Get(); id != "" {
+							return KajiAgentServiceForm(cx, app, id, busy, report)
+						}
+						return core.Group{}
+					}),
 					core.Show{
 						When: isNSGoBot,
 						Then: func(cx *core.Scope) core.Node {
@@ -239,13 +246,16 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 						},
 					},
 					core.Show{
-						When: func() bool { p := entry(); return p != nil && p.AccountDir != "" },
+						When: func() bool {
+							p := entry()
+							return p != nil && (p.AccountDir != "" || p.BinaryPath != "" && signsIn(p.Provider))
+						},
 						Then: func(cx *core.Scope) core.Node {
 							return agentAccount(cx, app, *app.ProviderByID(providerID.GetUntracked()), busy, begin, report)
 						},
 					},
 					core.Show{
-						When: func() bool { p := entry(); return p != nil && protocol.ProviderAccountEnv(p.Provider) != "" },
+						When: func() bool { p := entry(); return p != nil && protocol.ProviderTakesAnother(p.Provider) },
 						Then: func(cx *core.Scope) core.Node {
 							return agentAccountForm(cx, app, providerID.GetUntracked(), busy, report, func(provider string) {
 								reset()
@@ -388,7 +398,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 						},
 					},
 					core.Show{
-						When: func() bool { p := entry(); return p != nil && len(p.Models) > 0 },
+						When: func() bool { p := entry(); return p != nil && (len(p.Models) > 0 || takesModels(*p)) },
 						Then: func(cx *core.Scope) core.Node {
 							return motion.FormSection{
 								TitleFunc: func() string { return locales.ProviderShownModels(cx) },
@@ -412,15 +422,39 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 															}
 															return item().ID
 														},
-														Control: motion.Checkbox{
-															TestID:    "provider-model-" + item().ID,
-															LabelFunc: func() string { return item().Label },
-															Checked:   func() bool { return isShown(item().ID) },
-															OnChange:  func(on bool) { toggleShown(item().ID, on) },
+														Control: core.View{
+															Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+															Children: []core.Node{
+																core.Show{
+																	When: func() bool { return app.DaemonConfig.Get().Providers[providerID.Get()].HasAddedModel(item().ID) },
+																	Then: func(cx *core.Scope) core.Node {
+																		return motion.IconButton{
+																			TestID:    "provider-model-remove-" + item().ID,
+																			Icon:      lucide.Trash,
+																			Size:      24,
+																			LabelFunc: func() string { return locales.ProviderModelRemove(cx, item().Label) },
+																			OnPress: func() {
+																				id := item().ID
+																				app.SaveProviderConf(providerID.GetUntracked(), func(c *protocol.ProviderUserConf) { c.RemoveModel(id) })
+																			},
+																		}
+																	},
+																},
+																motion.Checkbox{
+																	TestID:    "provider-model-" + item().ID,
+																	LabelFunc: func() string { return item().Label },
+																	Checked:   func() bool { return isShown(item().ID) },
+																	OnChange:  func(on bool) { toggleShown(item().ID, on) },
+																},
+															},
 														},
 													}
 												}),
 										},
+									},
+									core.Show{
+										When: func() bool { p := entry(); return p != nil && takesModels(*p) },
+										Then: func(cx *core.Scope) core.Node { return providerModelForm(cx, app, entry) },
 									},
 								},
 							}

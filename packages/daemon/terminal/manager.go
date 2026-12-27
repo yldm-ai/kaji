@@ -8,13 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"math"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm-ai/kaji/packages/daemon/workerlink"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -22,6 +23,9 @@ const maxScrollbackBytes = 256 * 1024
 
 // titleDebounce lets a quick command's title settle before clients see it, as Paseo's TERMINAL_TITLE_DEBOUNCE_MS.
 const titleDebounce = 150 * time.Millisecond
+
+// endsWithDaemonNotice is the first line of a terminal that a restart or an update of the daemon ends, while it keeps the others.
+const endsWithDaemonNotice = "\x1b[2mKaji could not start a process of its own for this terminal, so it ends when Kaji restarts or updates.\x1b[0m\r\n"
 
 type ptyProcess struct {
 	Shell  string
@@ -83,11 +87,11 @@ type Manager struct {
 	nextSlot       uint8
 	onUpdate       func(protocol.TerminalInfo)
 	workerBin      string
-	workerLink     workerlink.Dialer
 	workerBaseArgs []string
 	stateDir       string
 	activityURL    string
 	hookCLI        string
+	log            *slog.Logger
 	onActivity     func(info protocol.TerminalInfo, previous *protocol.TerminalActivity)
 }
 
@@ -96,14 +100,15 @@ func NewManager(onUpdate func(protocol.TerminalInfo)) *Manager {
 		sessions: make(map[string]*session),
 		nextSlot: 1,
 		onUpdate: onUpdate,
+		log:      slog.New(slog.DiscardHandler),
 	}
 }
 
-// SetWorkerLink sets how detached PTY workers are reached; by default directly. Call it before RestoreDetached.
-func (m *Manager) SetWorkerLink(link workerlink.Dialer) {
+// SetLogger sets where the manager reports terminals that could not start as they should.
+func (m *Manager) SetLogger(log *slog.Logger) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.workerLink = link
+	m.log = log
+	m.mu.Unlock()
 }
 
 // SetWorkerLauncher enables detached PTY workers that survive daemon restarts.
@@ -167,6 +172,11 @@ func (m *Manager) newSession(info protocol.TerminalInfo, proc *ptyProcess, token
 			running = true
 		case 'A', 'D':
 			running = false
+			// An agent that crashed or was killed ran no hook for the end of its turn, but the shell is back at its prompt.
+			if s.activity.interrupt() {
+				s.info.Activity, s.info.Busy = nil, false
+				s.oscChanged = true
+			}
 		}
 		if running != s.info.CommandRunning {
 			s.info.CommandRunning = running
@@ -190,6 +200,19 @@ func (m *Manager) applyPendingTitle(s *session) {
 	if m.onUpdate != nil {
 		m.onUpdate(info)
 	}
+}
+
+// takeSlotLocked returns the first slot from want on that no open terminal has, since the frames of a terminal name it by its slot alone. The caller holds m.mu.
+func (m *Manager) takeSlotLocked(want uint8) (uint8, error) {
+	for range math.MaxUint8 {
+		want = max(want, 1) // 0 is no slot
+		if m.slots[want] == nil {
+			m.nextSlot = want + 1
+			return want, nil
+		}
+		want++
+	}
+	return 0, errors.New("too many terminals are open; close one first")
 }
 
 func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.TerminalProfile) (protocol.TerminalInfo, error) {
@@ -218,16 +241,17 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 		}
 	}
 	m.mu.Lock()
-	slot := m.nextSlot
-	m.nextSlot++
-	if m.nextSlot == 0 {
-		m.nextSlot = 1
+	slot, err := m.takeSlotLocked(m.nextSlot)
+	if err != nil {
+		m.mu.Unlock()
+		return protocol.TerminalInfo{}, err
 	}
-	workerBin, workerLink := m.workerBin, m.workerLink
+	workerBin := m.workerBin
 	workerArgs := append([]string(nil), m.workerBaseArgs...)
 	stateDir := m.stateDir
 	activityURL := m.activityURL
 	hookCLI := m.hookCLI
+	log := m.log
 	m.mu.Unlock()
 
 	id := "term-" + uuid.NewString()[:8]
@@ -267,12 +291,10 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 		ProfileID:   req.ProfileID,
 	}
 
-	var (
-		proc *ptyProcess
-		err  error
-	)
-	if workerBin != "" && stateDir != "" {
-		proc, err = spawnDetachedWorker(workerLink, workerBin, workerArgs, stateDir, info, args, env, workerState{Token: token, ManualTitle: named})
+	var proc *ptyProcess
+	var workerErr error
+	if detachedWorkersSupported && workerBin != "" && stateDir != "" {
+		proc, workerErr = spawnDetachedWorker(workerBin, workerArgs, stateDir, info, args, env, workerState{Token: token, ManualTitle: named})
 	}
 	if proc == nil {
 		proc, err = startPTY(shell, args, req.Cwd, env, rows, cols)
@@ -285,6 +307,11 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 	}
 
 	s := m.newSession(info, proc, token)
+	if workerErr != nil {
+		log.Warn("a terminal runs inside the daemon and ends with it, since its own process did not start", "terminal", id, "err", workerErr)
+		s.scrollback.Write([]byte(endsWithDaemonNotice))
+		s.emu.Feed([]byte(endsWithDaemonNotice))
+	}
 	m.mu.Lock()
 	m.sessions[id] = s
 	if m.slots[info.Slot] == nil {

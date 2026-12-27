@@ -69,12 +69,14 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		snoozeCustomDialog(cx, r.App),
 		sendLaterDialog(cx, r.App),
 		loopDialog(cx, r.App),
+		goalDialog(cx, r.App),
 		projectEditDialog(cx, r.App),
 		shortcutsDialog(cx, r.App),
 		contextWindowDetailsDialog(cx, r.App),
 		diagnosticsDialog(cx, r.App),
 		daemonLogsDialog(cx, r.App),
 		daemonStorageDialog(cx, r.App),
+		dataFileDialog(cx, r.App),
 		arenaLauncherDialog(cx, r.App),
 		bulkArchiveDialog(cx, r.App),
 		keptBranchesDialog(cx, r.App),
@@ -695,7 +697,7 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			offer, err := cl.GetPairingOffer(ctx)
-			if tailnet.Supported && err == nil && offer.TailnetURL == "" && (strings.HasPrefix(offer.DirectURL, "ws://127.") || strings.HasPrefix(offer.DirectURL, "ws://localhost:") || strings.HasPrefix(offer.DirectURL, "ws://[::1]:")) {
+			if tailnet.Supported && err == nil && offer.TailnetURL == "" && offer.Addresses == "" && (strings.HasPrefix(offer.DirectURL, "ws://127.") || strings.HasPrefix(offer.DirectURL, "ws://localhost:") || strings.HasPrefix(offer.DirectURL, "ws://[::1]:")) {
 				return
 			}
 			var inv protocol.CreateInvitationResponse

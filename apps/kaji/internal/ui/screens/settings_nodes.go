@@ -72,6 +72,9 @@ func nodeCard(cx *core.Scope, app *state.AppState, item func() state.Node, compa
 			core.Show{When: func() bool { return hostview.About(cx, item()) != "" }, Then: func(cx *core.Scope) core.Node {
 				return nodeText(func() string { return hostview.About(cx, item()) }, colors.Muted, 1, 16)
 			}},
+			core.Show{When: func() bool { return item().Behind != "" }, Then: func(cx *core.Scope) core.Node {
+				return nodeText(func() string { return locales.NodeAppBehind(cx, item().Behind) }, func() core.Color { return theme.StatusWarning(cx.Dark()) }, 3, 16)
+			}},
 			core.Show{When: func() bool { return item().Error != "" }, Then: func(cx *core.Scope) core.Node {
 				return nodeText(func() string { return item().Error }, func() core.Color { return theme.StatusDanger(cx.Dark()) }, 3, 16)
 			}},
@@ -112,7 +115,7 @@ func nodeCard(cx *core.Scope, app *state.AppState, item func() state.Node, compa
 		core.Show{When: func() bool { return item().Placement != nil }, Then: func(cx *core.Scope) core.Node {
 			return nodePlacement(cx, id+"-placement", item)
 		}},
-		core.Show{When: func() bool { c := item().Cluster; return c != nil && c.BalancerPID != 0 }, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { v := item().Versions; return v != nil && !v.Managed }, Then: func(cx *core.Scope) core.Node {
 			return nodeDaemons(cx, app, id+"-cluster", item, compact)
 		}},
 	}}

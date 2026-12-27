@@ -67,7 +67,7 @@ func composerTray(cx *core.Scope, app *state.AppState, timeline func() []protoco
 		return st != nil && (st.Additions > 0 || st.Deletions > 0 || st.Dirty)
 	}
 	shown := func() bool {
-		for _, item := range []string{trayOutbox, trayQueue, trayLater, trayGoal, trayLoop, trackTasks, trackBackground, trackSubagents, trackSideChats} {
+		for _, item := range []string{trayOutbox, trayQueue, trayLater, trayGoal, trayLoop, trackTasks, trackBackground, trackSwarm, trackSubagents, trackSideChats} {
 			if has(item) {
 				return true
 			}
@@ -155,7 +155,7 @@ func diffPill(cx *core.Scope, app *state.AppState) core.Node {
 		TestID:    "composer-diff-pill",
 		LabelFunc: func() string { return locales.ComposerViewDiff(cx) },
 		OnPress: func(core.PressEvent) {
-			app.ActivePane.Set(state.PaneDiff)
+			app.ShowPane(state.PaneDiff)
 		},
 		Style: core.Style{
 			Direction:    core.Row,

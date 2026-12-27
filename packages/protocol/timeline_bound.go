@@ -463,6 +463,7 @@ func (m *directMeasure) measureItem(item *TimelineItem) {
 		m.addStr(5, c.Error, false)
 		m.addScalar(8, c.Canceled)
 		m.addScalar(11, c.SessionLost)
+		m.addStr(12, c.NeverReopens, false)
 	}
 	if c := item.Cancel; c != nil {
 		m.hasComplex = true

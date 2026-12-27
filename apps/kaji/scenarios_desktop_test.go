@@ -9,6 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/hosts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/navigation"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/settings"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/workbench"
 )
 
 func TestDesktopPet(t *testing.T)      { settings.DesktopPet(t) }
@@ -20,6 +21,8 @@ func TestDesktopPetOpensRemoteSession(t *testing.T) {
 }
 
 func TestKajiServiceDaemonFound(t *testing.T) { hosts.ServiceDaemonFound(t) }
+
+func TestKajiLogsWithoutADaemon(t *testing.T) { hosts.LogsWithoutADaemon(t) }
 
 func TestKajiDaemonHomeSwitch(t *testing.T) { hosts.DaemonHomeSwitch(t) }
 
@@ -46,3 +49,12 @@ func TestKajiRepositoryViewFinishesWriteAfterItsTabCloses(t *testing.T) {
 func TestKajiRepositoryViewFinishesWriteAfterReconnect(t *testing.T) {
 	gitops.RepositoryViewFinishesWriteAfterReconnect(t)
 }
+
+func TestKajiDesktopWorkbench(t *testing.T)      { workbench.Workbench(t) }
+func TestKajiDesktopHasNoWorld(t *testing.T)     { workbench.HasNoWorld(t) }
+func TestKajiDesktopNarrowWindow(t *testing.T)   { workbench.NarrowWindow(t) }
+func TestKajiDesktopLeavesTerminal(t *testing.T) { workbench.LeavesTerminal(t) }
+func TestKajiDesktopTerminalsStay(t *testing.T)  { workbench.TerminalsStay(t) }
+func TestKajiDesktopReviewKeys(t *testing.T)     { workbench.ReviewKeepsItsKeys(t) }
+func TestKajiDesktopLight(t *testing.T)          { workbench.Light(t) }
+func TestKajiChatBesideTools(t *testing.T)       { workbench.ChatBesideTools(t) }

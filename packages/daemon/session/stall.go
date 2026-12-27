@@ -247,9 +247,13 @@ func (m *Manager) stopTurn(la *liveSession, sessionID, turnID string, settled <-
 	la.stalledTurnID = turnID
 	la.stallErr = cause
 	providerID := la.snap.Provider
+	// Another turn may run once the lock is free, so this one is stopped by its own cancel.
+	cancel := m.markStoppedLocked(la)
 	la.mu.Unlock()
 
-	_ = m.Abort(sessionID)
+	if cancel != nil {
+		cancel()
+	}
 	timer := time.NewTimer(grace)
 	defer timer.Stop()
 	select {
@@ -323,9 +327,10 @@ func turnErrorItem(turnID string, turnErr error) protocol.TimelineItem {
 		item.ErrorCode = protocol.ErrorCodeTurnStalled
 		item.Stall = &protocol.TurnStall{Minutes: e.minutes, InFlightTools: e.tools}
 	case *turnRepeatedError:
-		repeat := e.repeat
 		item.ErrorCode = protocol.ErrorCodeTurnRepeated
-		item.Repeat = &repeat
+		if repeat := e.repeat; repeat.Calls > 0 {
+			item.Repeat = &repeat
+		}
 	case *turnLimitError:
 		lim := e.limit
 		item.ErrorCode = protocol.ErrorCodeTurnLimit

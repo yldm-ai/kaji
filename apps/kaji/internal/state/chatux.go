@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"maps"
 	"mime"
@@ -21,8 +22,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// FileUploadMaxBytes is the largest file the app uploads as a prompt attachment (Paseo attachments/upload-limit.ts).
-const FileUploadMaxBytes = 50 * 1024 * 1024
+// FileUploadMaxBytes is the largest file the app uploads as a prompt attachment. The daemon takes uploads as large as the files it hands out, and refuses a larger one.
+const FileUploadMaxBytes = protocol.MaxFileDownloadBytes
 
 // draftPersistDelay batches composer keystrokes into one storage write.
 const draftPersistDelay = 400 * time.Millisecond
@@ -355,6 +356,8 @@ type ComposerUpload struct {
 	// Error says why the file did not arrive, "" while it is on its way.
 	Error string
 	key   string
+	// arrived puts the file into the draft. It is set once the file is in the workspace, where it waits for the files attached before it.
+	arrived func()
 	// again uploads the file once more.
 	again func()
 }
@@ -395,7 +398,30 @@ func (u *ChatUXState) CancelUpload(id string) bool {
 		return false
 	}
 	u.uploads.Set(next)
+	u.takeArrived(cur[slices.IndexFunc(cur, func(up ComposerUpload) bool { return up.ID == id })].key)
 	return true
+}
+
+// takeArrived puts the files that arrived into draft key in the order they were attached in, so a small file waits for a larger one before it. One that failed holds none back.
+func (u *ChatUXState) takeArrived(key string) {
+	var left []ComposerUpload
+	var arrived []func()
+	waits := false
+	for _, up := range u.uploads.GetUntracked() {
+		if up.key == key && up.arrived != nil && !waits {
+			arrived = append(arrived, up.arrived)
+			continue
+		}
+		waits = waits || up.key == key && up.arrived == nil && up.Error == ""
+		left = append(left, up)
+	}
+	if len(arrived) == 0 {
+		return
+	}
+	u.uploads.Set(left)
+	for _, put := range arrived {
+		put()
+	}
 }
 
 // RetryUpload sends a file that did not arrive once more.
@@ -503,6 +529,11 @@ func (s *AppState) RememberComposerSelection() {
 
 // dispatchPrompt sends text with attachments to the selected session, or creates one with them; how says whether a new session opens or starts in the background, and whether a running session is steered (see composer_power.go). A send that fails puts the message back into the composer it came from, or offers to for a background start; restoreText false restores the attachments only, for prompts the app wrote itself. A message written while the host is disconnected, or whose send was cut off by a dropped connection, waits in the host's outbox under the same ID until the host connects again.
 func (s *AppState) dispatchPrompt(text string, attachments []protocol.SessionAttachment, restoreText bool, how sendMode) {
+	s.dispatchPromptOr(text, attachments, restoreText, how, nil)
+}
+
+// dispatchPromptOr is dispatchPrompt for a caller with something of its own to put back: refused, when not nil, runs on the UI thread when the message did not arrive and does not wait in the outbox either.
+func (s *AppState) dispatchPromptOr(text string, attachments []protocol.SessionAttachment, restoreText bool, how sendMode, refused func()) {
 	key := s.Chat.ActiveDraftKey()
 	host := s.ActiveHostID.GetUntracked()
 	wsID := s.SelectedWorkspaceID.GetUntracked()
@@ -559,6 +590,9 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.SessionAtt
 			if outboxRetryable(err) {
 				s.Outbox.Enqueue(host, outboxEntry())
 				return
+			}
+			if refused != nil {
+				refused()
 			}
 			restored := ""
 			if restoreText {
@@ -711,6 +745,20 @@ func (s *AppState) ArchiveSession(sessionID string) {
 
 // unarchiveSession takes back the archive of a session of host. It shows the session again when show is set or no other one took its place.
 func (s *AppState) unarchiveSession(host, sessionID string, show bool) {
+	s.unarchive(host, sessionID, func(snap protocol.SessionSnapshot) {
+		if s.SelectedWorkspaceID.GetUntracked() == snap.WorkspaceID && (show || s.SelectedSessionID.GetUntracked() == "") {
+			s.SelectSession(sessionID)
+		}
+	})
+}
+
+// RestoreSession takes the archived session on screen back into the lists.
+func (s *AppState) RestoreSession(sessionID string) {
+	s.unarchive(s.ActiveHostID.GetUntracked(), sessionID, nil)
+}
+
+// unarchive takes a session of host out of the archive and calls done (nil for nothing) once the app has it.
+func (s *AppState) unarchive(host, sessionID string, done func(protocol.SessionSnapshot)) {
 	cl := s.Client()
 	if cl == nil || s.ActiveHostID.GetUntracked() != host {
 		s.NotifyError(locales.DaemonNotConnected(s.Scope))
@@ -729,8 +777,8 @@ func (s *AppState) unarchiveSession(host, sessionID string, show bool) {
 				return
 			}
 			s.upsertSession(snap)
-			if s.SelectedWorkspaceID.GetUntracked() == snap.WorkspaceID && (show || s.SelectedSessionID.GetUntracked() == "") {
-				s.SelectSession(sessionID)
+			if done != nil {
+				done(snap)
 			}
 		})
 	}()
@@ -768,10 +816,7 @@ func (s *AppState) ReplaceSessionWithDraft(sessionID string) {
 
 // composeLike sets the composer up as session a is, also where a leaves the choice to its provider. What the composer last held can be another session's.
 func (s *AppState) composeLike(a protocol.SessionSnapshot) {
-	profile := ""
-	if slices.ContainsFunc(s.Profiles.GetUntracked(), func(p protocol.SessionProfile) bool { return p.ID == a.ProfileID }) {
-		profile = a.ProfileID
-	}
+	profile := s.knownProfile(a.ProfileID)
 	s.Scope.Batch(func() {
 		s.ComposerProvider.Set(a.Provider)
 		s.ComposerModel.Set(a.Model)
@@ -780,6 +825,14 @@ func (s *AppState) composeLike(a protocol.SessionSnapshot) {
 		s.ComposerOptions.Set(a.ProviderOptions)
 		s.SelectedProfileID.Set(profile)
 	})
+}
+
+// knownProfile is id while the host has that profile, else "".
+func (s *AppState) knownProfile(id string) string {
+	if slices.ContainsFunc(s.Profiles.GetUntracked(), func(p protocol.SessionProfile) bool { return p.ID == id }) {
+		return id
+	}
+	return ""
 }
 
 // StartNewSessionDraft opens the selected workspace's new-session draft with the create-session preferences.
@@ -939,33 +992,48 @@ func (s *AppState) uploadAttachment(key, cwd, name, mimeType string, data []byte
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
 	}
+	relUpload := protocol.AttachmentUploadPath(name)
+	s.trackUpload(key, name, mimeType, data, local, func() (func([]byte) error, error) {
+		cl := s.Client()
+		if cl == nil {
+			return nil, errors.New(locales.DaemonNotConnected(s.Scope))
+		}
+		return func(data []byte) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			return cl.UploadFile(ctx, cwd, relUpload, mimeType, data)
+		}, nil
+	}, func(sent []byte) {
+		// The upload belongs to the composer it was attached in, even if the user switched sessions meanwhile.
+		s.Chat.appendAttachment(key, attachmentFor(name, mimeType, relUpload, sent))
+	})
+}
+
+// trackUpload sends a file with what open returns, and hands it to arrived, in the order the files of a composer were attached in. Until then it stands in the draft of composer key, also after it failed, to be sent again or removed.
+func (s *AppState) trackUpload(key, name, mimeType string, data []byte, local string, open func() (func([]byte) error, error), arrived func([]byte)) {
 	up := ComposerUpload{ID: uuid.NewString(), Name: name, key: key}
 	if strings.HasPrefix(mimeType, "image/") && len(data) > 0 {
 		up.Preview = data
 	}
 	up.again = func() {
 		up.Error = ""
-		cl := s.Client()
-		if cl == nil {
-			up.Error = locales.DaemonNotConnected(s.Scope)
+		send, err := open()
+		if err != nil {
+			up.Error = err.Error()
 			s.NotifyError(up.Error)
 			s.Chat.putUpload(up)
 			return
 		}
 		s.Chat.putUpload(up)
 		go func() {
-			relUpload := protocol.AttachmentUploadPath(name)
 			var err error
 			sent := data
 			if local != "" {
 				sent, err = os.ReadFile(local)
 			}
 			if err == nil {
-				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-				defer cancel()
-				err = cl.UploadFile(ctx, cwd, relUpload, mimeType, sent)
+				err = send(sent)
 			}
-			att := attachmentFor(name, mimeType, relUpload, sent)
 			s.Scope.Post(func() {
 				if _, ok := s.Chat.upload(up.ID); !ok {
 					return
@@ -973,12 +1041,11 @@ func (s *AppState) uploadAttachment(key, cwd, name, mimeType string, data []byte
 				if err != nil {
 					up.Error = err.Error()
 					s.NotifyError(locales.ComposerAttachmentFailed(s.Scope, name, up.Error))
-					s.Chat.putUpload(up)
-					return
+				} else {
+					up.arrived = func() { arrived(sent) }
 				}
-				s.Chat.CancelUpload(up.ID)
-				// The upload belongs to the composer it was attached in, even if the user switched sessions meanwhile.
-				s.Chat.appendAttachment(key, att)
+				s.Chat.putUpload(up)
+				s.Chat.takeArrived(key)
 			})
 		}()
 	}

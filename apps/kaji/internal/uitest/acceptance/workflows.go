@@ -4,6 +4,9 @@ package acceptance
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -280,7 +283,7 @@ func DeepParityVisualAcceptance(t *testing.T) {
 	app.Press("id:question-submit-btn")
 	app.WaitForGone("id:question-form-card", 5*time.Second)
 	app.WaitFor("id:session-conversation >> text:Which persistence backend should we target?", 5*time.Second)
-	app.WaitFor("id:session-conversation >> text:SQLite WAL", 5*time.Second)
+	app.WaitFor("id:session-conversation >> text:SQLite WAL >> nth=0", 5*time.Second)
 	app.Screenshot("27-desktop-question-answered")
 
 	// A form can be refused with a reason, and both stay in the conversation.
@@ -301,7 +304,7 @@ func DeepParityVisualAcceptance(t *testing.T) {
 	app.Screenshot("28-desktop-plan-approval-card")
 	app.Press("id:plan-approve-btn")
 	app.WaitForGone("id:plan-approval-card", 5*time.Second)
-	app.WaitFor("text:Plan approved", 5*time.Second)
+	app.WaitFor("text:/^Plan approved$/", 5*time.Second)
 
 	// 4. Realtime Voice Overlay with live 7-bar volume meter, a long press on the composer's microphone
 	app.LongPress("id:composer-mic")
@@ -359,6 +362,11 @@ func DeepParityVisualAcceptance(t *testing.T) {
 }
 
 func OrcaFeaturesVisualAcceptance(t *testing.T) {
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(`<!doctype html><title>Checkout</title><h1>Your order</h1><button>Pay now</button>`))
+	}))
+	defer page.Close()
 	app, _ := fixture.StartTestApp(t, 1280, 820)
 
 	// Start from interactive demo git workspace so Arena spawns real isolated git worktrees!
@@ -396,9 +404,20 @@ func OrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:pane-browser", 5*time.Second)
 
 	// 4. Browser Design Mode element capture inspector card
+	app.Type("id:browser-url-input", page.URL)
+	app.Press("id:browser-go-btn")
+	if !fixture.Headless() {
+		app.WaitFor("id:browser-tab-1 >> text:Checkout", 15*time.Second)
+	}
+	app.Settle()
 	app.Press("id:btn-browser-design-mode")
 	app.WaitFor("id:browser-design-bar", 3*time.Second)
 	app.Press("id:btn-browser-design-pick")
+	if fixture.Headless() {
+		webView := "id:" + webViewOf(app.FindMounted("id:browser-tab-stack"))
+		app.AnswerScript(webView, `"design-mode-enabled"`, "")
+		app.AnswerScript(webView, `"{\"type\":\"kaji-design-pick\",\"tag\":\"body\",\"selector\":\"body\"}"`, "")
+	}
 	app.WaitFor("id:browser-design-card", 5*time.Second)
 	app.Type("id:browser-design-instruction-input", "Increase spacing and align CTA button")
 	app.Screenshot("40-desktop-browser-design-mode")
@@ -432,4 +451,17 @@ func OrcaFeaturesVisualAcceptance(t *testing.T) {
 	}
 	app.Settle()
 	app.Screenshot("43-desktop-terminal-split")
+}
+
+// webViewOf is the test ID of the web view shown in v: it ends in the ID of its tab, which the app chose.
+func webViewOf(v *nsgotest.View) string {
+	if id := v.Props.TestID; strings.HasPrefix(id, "browser-webview-") {
+		return id
+	}
+	for _, c := range v.Children {
+		if id := webViewOf(c); id != "" {
+			return id
+		}
+	}
+	return ""
 }

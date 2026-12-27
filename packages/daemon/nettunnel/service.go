@@ -58,7 +58,7 @@ func NewService(opts Options) *Service {
 	return &Service{opts: opts, tickets: make(map[string]ticket), sessions: make(map[*session]struct{})}
 }
 
-// IssueTicket creates a single-use ticket for owner (the issuing session id).
+// IssueTicket creates a single-use ticket for owner.
 func (s *Service) IssueTicket(owner string) protocol.NetTunnelTicket {
 	var b [32]byte
 	_, _ = rand.Read(b[:])
@@ -97,6 +97,10 @@ func (s *Service) purgeLocked(now time.Time) {
 func (s *Service) RedeemTicket(tok string) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.redeemLocked(tok)
+}
+
+func (s *Service) redeemLocked(tok string) (string, bool) {
 	t, ok := s.tickets[tok]
 	if !ok {
 		return "", false
@@ -110,15 +114,20 @@ func (s *Service) RedeemTicket(tok string) (string, bool) {
 
 // RevokeOwner drops an owner's unused tickets and closes its sessions.
 func (s *Service) RevokeOwner(owner string) {
+	s.RevokeOwners(func(o string) bool { return o == owner })
+}
+
+// RevokeOwners is RevokeOwner for every owner that match accepts.
+func (s *Service) RevokeOwners(match func(owner string) bool) {
 	s.mu.Lock()
 	for tok, t := range s.tickets {
-		if t.owner == owner {
+		if match(t.owner) {
 			delete(s.tickets, tok)
 		}
 	}
 	var victims []*session
 	for sess := range s.sessions {
-		if sess.owner == owner {
+		if match(sess.owner) {
 			victims = append(victims, sess)
 		}
 	}
@@ -137,16 +146,34 @@ func (s *Service) ActiveSessions() int {
 
 // Serve runs a tunnel session on transport until the socket closes.
 func (s *Service) Serve(ctx context.Context, transport relay.Transport, owner string) {
-	sess := newSession(ctx, s.opts, transport, owner)
 	s.mu.Lock()
-	s.sessions[sess] = struct{}{}
+	serve := s.listLocked(ctx, transport, owner)
 	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		delete(s.sessions, sess)
-		s.mu.Unlock()
-	}()
-	sess.run()
+	serve()
+}
+
+// ServeTicket consumes a ticket like RedeemTicket and returns what serves the session of its owner, which has to be called. The session is listed before the ticket is gone, so whoever revokes the owner finds one of the two.
+func (s *Service) ServeTicket(ctx context.Context, transport relay.Transport, tok string) (serve func(), ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	owner, ok := s.redeemLocked(tok)
+	if !ok {
+		return nil, false
+	}
+	return s.listLocked(ctx, transport, owner), true
+}
+
+func (s *Service) listLocked(ctx context.Context, transport relay.Transport, owner string) (serve func()) {
+	sess := newSession(ctx, s.opts, transport, owner)
+	s.sessions[sess] = struct{}{}
+	return func() {
+		defer func() {
+			s.mu.Lock()
+			delete(s.sessions, sess)
+			s.mu.Unlock()
+		}()
+		sess.run()
+	}
 }
 
 // Close drops all tickets and closes every session.

@@ -1,6 +1,3 @@
-appName:
-  message: Kaji
-  description: The application name.
 NSCameraUsageDescription:
   message: Scan the code your computer shows to pair with it.
   description: Why the system asks for this permission (iOS and macOS).
@@ -70,6 +67,12 @@ sidebarToggle:
   message: Toggle sidebar
 explorerToggle:
   message: Toggle explorer
+gitMissingHere:
+  message: "Git is not installed on this computer."
+gitMissingOn:
+  message: "Git is not installed on {computer}."
+gitInstall:
+  message: "Install Git"
 hostLocal:
   message: Local
 hostConnected:
@@ -84,6 +87,8 @@ hostPairedFromLink:
   message: "Paired a new host from the link"
 hostSwitched:
   message: "Switched to host {name}"
+hostEnteredElsewhere:
+  message: "{away} does not answer. Connected through {name}."
 hostError:
   message: Connection error
 hostAdd:
@@ -440,9 +445,20 @@ sessionTurnStalledTools:
 sessionTurnRepeated:
   message: "Stuck repeating the same call — turn stopped"
   description: Error shown when a running turn was stopped because it made one tool call over and over.
+sessionTurnThoughtInCircles:
+  message: "The model kept repeating itself while thinking — turn stopped"
 sessionTurnRepeatedCall:
   message: "{tool} ran {calls} times in a row with the same input and result"
   description: Names the tool call a stopped turn kept repeating.
+turnServiceAway:
+  message: "The model could not be reached."
+  description: Error of a turn that ended because the model service was out of reach, broken or overloaded. The agent's own message follows in small print.
+turnSignIn:
+  message: "{agent} is not signed in, or its key was refused."
+  description: Error of a turn the service refused for a missing or wrong sign-in. A button to sign in follows.
+turnNoCredit:
+  message: "The account of {agent} has no credit left."
+  description: Error of a turn the service refused because the account has no money or quota left. A button to the agent's settings follows, where another account or key can be used.
 turnRetrySeconds:
   message: "The model could not be reached. Trying again in {seconds} s ({attempt} of {limit})"
   description: Timeline notice of a turn that failed because the model service was overloaded or the connection dropped, and is tried again after a wait.
@@ -886,6 +902,10 @@ projectsShipPrompt:
   message: Ship prompt
 projectsRemove:
   message: Remove project
+projectsRemoveTitle:
+  message: "Remove {name}?"
+projectsRemoveDetail:
+  message: Its settings, secrets and MCP servers are deleted for good, while its files stay on disk.
 projectsSaved:
   message: Project saved
 schedulesEmpty:
@@ -984,6 +1004,14 @@ terminalImported:
   message: "Imported the look of {app}"
 terminalImportFailed:
   message: "Could not import from {app}: {error}"
+settingsTools:
+  message: "Tools to show"
+settingsToolsAll:
+  message: "All"
+settingsToolsHidden:
+  message: "{count} hidden"
+settingsAddresses:
+  message: "Other addresses for pairing"
 settingsShowWorkspaceTabs:
   message: "Workspace tabs"
 settingsTranslateReplies:
@@ -997,9 +1025,11 @@ settingsEnterToSendDetail:
 settingsEnterToSendOffDetail:
   message: "Return starts a new line; {key} sends"
 settingsLaunchAtLogin:
-  message: "Start Kaji when you log in"
+  message: "Start when you log in"
 settingsLaunchAtLoginRefused:
-  message: "Your system keeps this off. Turn Kaji on in the system's login items."
+  message: "Your system keeps this off. Turn the app on in the system's login items."
+settingsStartHidden:
+  message: "Start without a window at login"
 settingsPrivacy:
   message: "Privacy"
 settingsCrashReports:
@@ -1118,6 +1148,10 @@ folderRepositoryBehind:
   message: "{count, plural, one {# commit to pull} other {# commits to pull}}"
 folderRepositoryGone:
   message: "This folder no longer has the repository {name}."
+gitNoRepository:
+  message: "This folder has no Git repository."
+gitStartRepository:
+  message: "Create Repository"
 folderRepositoriesAll:
   message: "All repositories"
 folderRepositoryLimits:
@@ -1213,7 +1247,7 @@ settingsUpdatesTitle:
 settingsCheckUpdates:
   message: Check for updates
 settingsUpToDate:
-  message: "Running Kaji {version}"
+  message: "Running {name} {version}"
 usageTitle:
   message: Usage & Quotas
 usageSubtitle:
@@ -1348,6 +1382,12 @@ skillsTitle:
   message: Discovered Skills
 skillsSubtitle:
   message: SKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and built-ins.
+skillsFromProject:
+  message: "Project"
+skillsFromUser:
+  message: "Yours"
+skillsFromKaji:
+  message: "Kaji"
 skillsEmpty:
   message: No skills discovered for this workspace.
 voiceTitle:
@@ -1434,6 +1474,10 @@ searchChatsEmpty:
   message: Type to search conversation timelines.
 searchChatsNoMatches:
   message: No matching chats.
+searchChatsUnasked:
+  message: "Not searched: {computers}"
+searchChatsArchived:
+  message: Archived conversations
 searchChatsKindTitle:
   message: Title
 searchChatsKindMessage:
@@ -1501,9 +1545,9 @@ editorReplace:
 editorReplaceAll:
   message: Replace All
 trayShowWindow:
-  message: Show Kaji
+  message: "Show {name}"
 trayQuit:
-  message: Quit Kaji
+  message: "Quit {name}"
 profilePickerLabel:
   message: Profile
 questionSubmit:
@@ -1620,6 +1664,15 @@ chatNothingToExport:
   message: "No conversation to export"
 composerFreshConversation:
   message: "Started a fresh conversation"
+sessionNotChanged:
+  message: "The session was not changed: {reason}"
+  description: The host refused a change of a session's agent, model, mode or options, or could not be asked. reason is its own words.
+composerNoSuchMode:
+  message: "There is no mode \"{name}\" here. It has: {modes}"
+  description: After /mode with a name the agent does not have.
+composerNoSuchAgent:
+  message: "There is no agent \"{name}\" ready. Ready are: {agents}"
+  description: After /handoff with a name no ready agent has.
 composerHandedOff:
   message: "Handed off to {provider}"
 composerModeSet:
@@ -1881,6 +1934,8 @@ compactionHandoff:
   message: Started a fresh session with the chat history
 compactionSessionLost:
   message: The agent no longer had its copy of this conversation.
+compactionNeverReopens:
+  message: This agent cannot reopen a conversation, so it gets the chat history with every message.
 compactUnsupportedTitle:
   message: This provider cannot compact natively
 compactUnsupportedMessage:
@@ -1943,6 +1998,20 @@ studioAppOffer:
   message: "The 3D world is an app of its own now, Kaji Studio."
 studioAppPage:
   message: "Download page"
+studioAppDownload:
+  message: "Download"
+studioAppProgress:
+  message: "{loaded} of {total}"
+studioAppDrag:
+  message: "Drag Kaji Studio into Applications."
+studioAppOpen:
+  message: "Open Kaji Studio"
+studioAppNone:
+  message: "There is no Kaji Studio for this computer yet."
+studioAppFailed:
+  message: "Could not get Kaji Studio: {reason}"
+studioAppNoInstaller:
+  message: "no app opens this kind of file"
 studioPageFailed:
   message: "Could not open {address}."
 navStudio:
@@ -2239,6 +2308,8 @@ studioClosedItem:
   message: "Closed"
 studioMap:
   message: "Floor map"
+studioPreparingView:
+  message: "Preparing the 3D view…"
 studioBoard:
   message: "Project board"
 studioCEO:
@@ -2702,6 +2773,8 @@ boardCardAttach:
   message: Attach files
 boardCardStart:
   message: Start
+boardCardStartAgain:
+  message: Start again
 boardCardOpenChat:
   message: Open chat
 boardCardSendBack:
@@ -2754,6 +2827,9 @@ boardPause:
 boardPausedUntil:
   message: "paused until {time}"
   description: "Beside the auto-run switch while the board is in such hours; time is when they end."
+boardStopped:
+  message: "stopped after two failures"
+  description: "Beside the auto-run switch once the last cards failed one after the other, until the user starts one or sets auto-run again."
 boardArchiveOnAccept:
   message: Archive the workspace when a card is accepted
 boardGithubProject:
@@ -2889,6 +2965,8 @@ browserDesignHint:
   message: Click any element in the page to capture its selector, HTML, and computed CSS for your session.
 browserDesignCaptureSample:
   message: Pick active element
+browserDesignNothing:
+  message: "No element could be picked. Click one in the page."
 browserDesignInstruction:
   message: Describe the visual tweak you want…
 browserDesignSend:
@@ -2927,6 +3005,8 @@ mcpName:
   message: "Name"
 mcpTarget:
   message: "Command or URL"
+mcpTargetOrJSON:
+  message: "Command, URL or mcpServers JSON"
 mcpVariables:
   message: "Environment variables, one per line"
 mcpHeaders:
@@ -2945,6 +3025,8 @@ mcpSignOut:
   message: "Sign out"
 mcpNeedsSignIn:
   message: "Asks for a sign-in"
+mcpSignInOver:
+  message: "The sign-in has ended"
 mcpSigningIn:
   message: "Sign in on the page that opened in your browser"
 mcpTesting:
@@ -3409,6 +3491,12 @@ notifyTitleSessionError:
   message: Session needs attention
 notifyTitleSessionFinished:
   message: Session finished
+notifyTitleAutomationFailed:
+  message: "Automation failed"
+notifyTitleAutomationApproval:
+  message: "Automation needs approval"
+notifyTitleSnoozeOver:
+  message: Back from snooze
 notifySessionFinishedDetail:
   message: When a session completes a turn
 notifyTitleTerminalNeedsInput:
@@ -3488,6 +3576,10 @@ settingsKajiTools:
   message: Kaji tools for sessions
 settingsKajiToolsDesc:
   message: Sessions launched by Kaji can create subagents and manage workspaces, terminals and schedules. Takes effect on the next turn.
+settingsToolSearch:
+  message: Find tools when needed
+settingsToolSearchDesc:
+  message: Sessions start with the tools for subagents and load the other groups once they look for them, which leaves more of the context free.
 settingsToolGroupOrchestration:
   message: Orchestration
 settingsToolGroupOrchestrationDesc:
@@ -3555,6 +3647,12 @@ providerDiagnostic:
   message: "Diagnostics"
 providerRemove:
   message: "Remove"
+providerModelAdd:
+  message: "Add a model"
+providerModelId:
+  message: "Model ID"
+providerModelRemove:
+  message: "Remove {name}"
 providerShownModels:
   message: "Models shown in pickers"
 actionCopy:
@@ -3601,10 +3699,50 @@ backgroundWorkHeartbeat:
   message: "Heartbeat"
 backgroundWorkOther:
   message: "Background"
+backgroundWorkNoOutput:
+  message: "Nothing written yet"
+backgroundWorkOutput:
+  message: "Show the output"
 backgroundWorkStop:
   message: "Stop"
 backgroundWorkStopping:
   message: "Stopping…"
+swarmProgress:
+  message: "Swarm {done}/{total}"
+  description: "Chip above the composer: how many tasks of the swarm the session started are done."
+swarmTitle:
+  message: "Swarm"
+swarmBudget:
+  message: "{cost} of {maxCost}, {minutes} of {maxMinutes} min"
+  description: "What a swarm used of the money and the time it may use."
+swarmCounts:
+  message: "{running} running, {waiting} waiting"
+swarmTaskRunning:
+  message: "Running"
+swarmTaskWaiting:
+  message: "Waiting"
+swarmTaskDone:
+  message: "Done"
+swarmTaskRetries:
+  message: "{count, plural, one {tried again once} other {tried again # times}}"
+swarmWaitLimit:
+  message: "Starts when another worker is done"
+swarmWaitRoom:
+  message: "Starts when a computer has room"
+swarmWaitHost:
+  message: "No computer can take it now"
+swarmWaitRetry:
+  message: "Failed, goes on by itself soon"
+swarmWaitRetryAt:
+  message: "Failed, goes on by itself at {time}"
+swarmEnd:
+  message: "End swarm"
+swarmEnding:
+  message: "Ending…"
+swarmEndTitle:
+  message: "End this swarm?"
+swarmEndMessage:
+  message: "Waiting tasks are dropped and running workers are stopped. What they committed stays on their branches."
 subagentsPill:
   message: "{count, plural, one {# subagent} other {# subagents}}"
 subagentsRunning:
@@ -3681,6 +3819,8 @@ connAnyTLSRefused:
   message: "The AnyTLS server hung up. Check the AnyTLS password."
 connAnyTLSCertificate:
   message: "The AnyTLS server's certificate is not trusted. If it is your server's own, add the computer again with this fingerprint: {fingerprint}"
+connHostName:
+  message: "The computer answers, but does not know itself as {name}. Use its IP address, or add the name there in Settings > Hosts > Other addresses for pairing."
 connLocalNetworkDenied:
   message: "Kaji can't reach {host} without Local Network access. Turn it on in Settings > Privacy & Security > Local Network."
 sideChatAllowChanges:
@@ -4289,6 +4429,12 @@ editorRevealInFiles:
   message: Reveal in files
 editorBinaryFile:
   message: This file is binary and cannot be shown.
+editorLargeFile:
+  message: This text is too large to edit.
+editorShowAnyway:
+  message: Show anyway
+editorFileTooLarge:
+  message: This text is too large to show.
 editorTableEmpty:
   message: This file is empty.
 mediaUnavailable:
@@ -4396,10 +4542,20 @@ settingsTerminalHooks:
   message: Terminal agent hooks
 settingsTerminalHooksDetail:
   message: Status and notifications from Claude Code, Codex and OpenCode running in terminals. Installs hooks in their config files.
+settingsTerminalHooksFailed:
+  message: "Some hooks could not be changed: {reason}"
 settingsWorktreeFolder:
   message: Folder for new worktrees
 settingsWorktreeFolderDefault:
   message: Beside the repository
+settingsBranchPrefix:
+  message: Prefix of new branches
+settingsBaseBranch:
+  message: Base branch
+settingsBaseBranchDefault:
+  message: The default branch of each repository
+settingsPushAfterCommit:
+  message: Push after each commit
 settingsCleanupTitle:
   message: Workspace cleanup
 settingsCleanupMerged:
@@ -4478,6 +4634,10 @@ schedulesTargetNewSession:
   message: "New session each run"
 schedulesTargetExistingSession:
   message: "Existing session (heartbeat)"
+schedulesTargetBot:
+  message: "Bot"
+schedulesBotRequired:
+  message: "Choose a bot"
 schedulesSession:
   message: "Session"
 schedulesSessionRequired:
@@ -4714,6 +4874,12 @@ daemonKeepAwakePartialNotice:
   message: "Partly keeping the computer awake"
 daemonKeepAwakeFailed:
   message: "Could not keep awake: {reason}"
+settingsAgentIdle:
+  message: Release quiet agents after
+settingsAgentIdleDesc:
+  message: Frees the memory of a Claude Code that has nothing to do. The next message starts it again where it was.
+settingsAgentIdleNever:
+  message: Never
 daemonRunningWork:
   message: "Running work"
 daemonRunningWorkDetail:
@@ -4813,47 +4979,25 @@ daemonRunAsService:
 daemonRunAsServiceDetail:
   message: "Starts the daemon at login with launchd or systemd and restarts it after a crash, without the app"
 clusterTitle:
-  message: "Running daemons"
-clusterBalancer:
-  message: "Load balancer"
-clusterBalancerDetail:
-  message: "Clients and workers connect only to it, and it picks the daemon for each of them"
-clusterAlone:
-  message: "Does all work, without a load balancer"
-clusterActive:
-  message: "Active"
-clusterDraining:
-  message: "Draining"
+  message: "Version"
 clusterUpdating:
   message: "Updating"
 clusterWaiting:
   message: "Waiting"
 clusterFailed:
   message: "Failed"
-clusterNewWork:
-  message: "The load balancer sends all work here"
-clusterDrainingDetail:
-  message: "The load balancer sends no work here; leaves when its scripts end"
-clusterStandbyDetail:
-  message: "Starting; the load balancer sends work here once it is ready"
 clusterUptime:
   message: "up {time}"
-clusterWorkers:
-  message: "{count, plural, one {# worker} other {# workers}}"
-clusterTerminals:
-  message: "{count, plural, one {# terminal} other {# terminals}}"
-clusterScripts:
-  message: "{count, plural, one {# script} other {# scripts}}"
 clusterLastChange:
   message: "Last change"
 clusterRolloutRunning:
-  message: "The load balancer is moving work from v{from} to v{to}"
+  message: "Changing from v{from} to v{to}"
 clusterRolloutWaiting:
-  message: "The load balancer moves work to v{to} once the daemon is free ({reason})"
+  message: "Changes to v{to} once the daemon is free ({reason})"
 clusterRolloutFailed:
-  message: "The load balancer did not move work to v{to}: {reason}"
+  message: "Did not change to v{to}: {reason}"
 clusterRolloutDone:
-  message: "The load balancer moved work from v{from} to v{to}"
+  message: "Changed from v{from} to v{to}"
 clusterUpdates:
   message: "Daemon updates"
 clusterUnmanaged:
@@ -4880,26 +5024,76 @@ clusterUpdateSoon:
   message: "The first check runs soon"
 clusterUpdateNow:
   message: "Update now"
-clusterDrain:
-  message: "Drain"
 clusterRollBack:
   message: "Roll back"
-clusterStopScripts:
-  message: "Stop scripts"
-clusterDrainTitle:
-  message: "Drain this daemon?"
-clusterDrainActiveText:
-  message: "The load balancer moves all work to a fresh daemon of the same version. Sessions, terminals and scripts go on, and open connections reconnect."
-clusterDrainScriptsText:
-  message: "{count, plural, one {This stops the # script it still runs, and the daemon leaves.} other {This stops the # scripts it still runs, and the daemon leaves.}}"
 clusterRollBackTitle:
   message: "Roll back to v{version}?"
 clusterRollBackText:
-  message: "The load balancer moves all work to the previous version, and automatic updates skip the current one. Sessions, terminals and scripts go on, but your database stays as the newer version left it."
+  message: "The daemon goes back to the previous version, and automatic updates skip the current one. Sessions, terminals and scripts go on, but your database stays as the newer version left it."
 daemonStorage:
   message: "Storage"
 daemonStorageShow:
   message: "Show usage"
+dataFileTitle:
+  message: "All data"
+dataFileDetail:
+  message: "Projects, conversations, settings and saved keys in one encrypted file"
+dataFileElsewhere:
+  message: "This daemon was not started by Kaji. Import with kaji daemon import."
+dataFileExport:
+  message: "Export data"
+dataFileImport:
+  message: "Import data"
+dataFileExportHint:
+  message: "Choose a password of at least 8 characters. Without it nobody can open the file, not even you."
+dataFilePassword:
+  message: "Password"
+dataFileAgain:
+  message: "Password again"
+dataFileChoose:
+  message: "Choose where…"
+dataFileOpen:
+  message: "Open"
+dataFileExported:
+  message: "Wrote {file}. Keep the password."
+dataFileMade:
+  message: "Made on {date} by Kaji {version}"
+dataFileReplaces:
+  message: "It replaces the projects, conversations, settings and saved keys on this computer. They are kept, and you can undo the import."
+dataFileMoved:
+  message: "The other computer no longer runs Kaji"
+dataFileMovedDetail:
+  message: "Schedules, bots and waiting messages go on here"
+dataFileBusy:
+  message: "Something is still running here. Let it finish or stop it first."
+dataFileReplace:
+  message: "Replace"
+dataFileImported:
+  message: "The data is here."
+dataFileUndone:
+  message: "The data from before the import is back."
+dataFileStopped:
+  message: "So that nothing runs twice, these are paused or left out: {list}"
+dataFileMissing:
+  message: "Folders of projects that this computer does not have:"
+dataFileSchedules:
+  message: "{count, plural, one {# schedule} other {# schedules}}"
+dataFileBots:
+  message: "{count, plural, one {# bot} other {# bots}}"
+dataFileBoards:
+  message: "{count, plural, one {# board} other {# boards}}"
+dataFileGoals:
+  message: "{count, plural, one {# goal} other {# goals}}"
+dataFileWorkflows:
+  message: "{count, plural, one {# workflow run} other {# workflow runs}}"
+dataFileTimedWorkflows:
+  message: "{count, plural, one {# workflow with fixed times} other {# workflows with fixed times}}"
+dataFileMessages:
+  message: "{count, plural, one {# waiting message} other {# waiting messages}}"
+dataFileExportShort:
+  message: "Export…"
+dataFileImportShort:
+  message: "Import…"
 storageConversations:
   message: "Conversations"
 storageSearch:
@@ -5110,6 +5304,10 @@ pluginsReload:
   message: "Reload"
 pluginsReloaded:
   message: "Plugin reloaded"
+pluginsChatTitle:
+  message: "Chats"
+pluginsChat:
+  message: "It can bring messages from {service} to your bots. No chat gets an answer until you allow it."
 pluginsInstalledToast:
   message: "Plugin installed"
 pluginsLogs:
@@ -5196,6 +5394,9 @@ browserProfileOf:
 browserProfileDefault:
   message: "Default"
   description: "Name of the browser profile every page uses unless another is chosen."
+browserProfileThrough:
+  message: "Through {name}"
+  description: "A browser profile whose pages load through the computer {name}, from its network."
 browserProfileNew:
   message: "New profile"
 browserProfileRename:
@@ -5238,6 +5439,10 @@ settingsUsageLimitAutoResume:
   message: Continue after usage limits reset
 settingsUsageLimitAutoResumeDetail:
   message: When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets
+settingsArchiveFinished:
+  message: Archive finished conversations
+settingsArchiveFinishedDetail:
+  message: A conversation stays while its work is not committed, pushed or merged. The chat search also finds archived ones.
 settingsFailedChecks:
   message: Send failed checks to the session
 settingsFailedChecksDetail:
@@ -5352,6 +5557,10 @@ skillsRepoProblemTwice:
   message: "Another skill of the repository has the same name"
 skillsRepoProblemTooLarge:
   message: "It has too many or too large files"
+sessionIsArchived:
+  message: This conversation is archived
+sessionRestore:
+  message: Restore
 sessionArchivedToast:
   message: "Archived {title}"
 sessionNothingToArchive:
@@ -5780,6 +5989,30 @@ goalTurnRowOf:
   message: "Goal turn {turn}/{max}"
 goalAchieved:
   message: "Goal achieved · {count, plural, one {# turn} other {# turns}} · {duration}"
+goalSet:
+  message: "Set a goal…"
+  description: "Send menu and phone: opens the dialog that gives the session a goal it keeps working toward."
+goalChange:
+  message: "Change goal…"
+goalObjective:
+  message: "Work until"
+  description: "Field of the goal dialog: the condition the session works toward, turn after turn."
+goalObjectiveExample:
+  message: "The tests pass and the linter is clean"
+  description: "Example of a condition in an empty field."
+goalMaxTurns:
+  message: "Stop after turns"
+goalMaxTokens:
+  message: "Stop after tokens"
+goalNoLimit:
+  message: "No limit"
+goalNoLimitHint:
+  message: "Empty means no limit"
+goalStart:
+  message: "Start"
+goalSaveAndResume:
+  message: "Save and resume"
+  description: "Button of the goal dialog for a goal that stopped at its limit."
 goalNeedsSession:
   message: Select a session to give it a goal
 goalNoAttachments:
@@ -5822,8 +6055,6 @@ schedulesUntil:
 homeStartInPlace:
   message: "Start without a worktree"
   description: "Beside Try again when the worktree of a new task could not be made: the task then works in the folder of the project itself."
-goalCommandUsage:
-  message: "/goal <objective> sets a goal; /goal pause, resume or clear controls it"
 usageDurationDaysHours:
   message: "{days}d {hours}h"
 usageDurationHoursMinutes:
@@ -5847,7 +6078,7 @@ shellFolderCreated:
 shellClonedInto:
   message: "Cloned into {path}"
 shellAboutKaji:
-  message: "About Kaji"
+  message: "About {name}"
 shellAddProject:
   message: "Add project"
 shellAddSelected:
@@ -6073,7 +6304,7 @@ shellOnboardReviewDraft:
 shellOnboardDefaultAgent:
   message: "Default agent"
 shellOnboardWelcome:
-  message: "Welcome to Kaji"
+  message: "Welcome to {name}"
 shellOpen:
   message: "Open"
 shellOpenInNewWindow:
@@ -6478,9 +6709,21 @@ botsChatTokenRefused:
 botsChatAppRefused:
   message: "{service} refused the App ID or the secret."
 botsFeishuNeeds:
-  message: "In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection."
+  message: "In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection. For files it also needs im:message:readonly and im:resource."
 botsDingtalkNeeds:
   message: "In its developer console the app needs a robot in Stream mode, and a published version."
+botsPluginPick:
+  message: "Choose a plugin"
+botsPluginNone:
+  message: "No installed plugin connects a chat service."
+botsPluginHint:
+  message: "Answers in the chats of {name} that you allow"
+botsPluginGone:
+  message: "The plugin {name} is not installed any more."
+botsPluginOff:
+  message: "The plugin {name} is switched off."
+botsPluginNoChats:
+  message: "The plugin {name} brings no chat messages."
 botsChatTaken:
   message: "Another program already receives the messages of this bot."
 botsAccessPrincipalPlaceholder:
@@ -6661,6 +6904,11 @@ rewindGitCheckpoint:
   message: "Git checkpoint: {ref}"
 browserWebViewUnavailable:
   message: Built-in WebView is unavailable on this target
+browserFileElsewhere:
+  message: "This file is in none of the open workspaces."
+browserOpenFile:
+  message: "Open in Browser"
+  description: "Opens an HTML file of the workspace in the browser pane of the app."
 browserForwardDenied:
   message: "This device may not open pages that run on {host}. To allow it, pair it again there with {role} access."
 browserForwardFailed:
@@ -6878,6 +7126,8 @@ labelsDelete:
   message: Delete label
 schedulesNamePlaceholder:
   message: Daily security review
+schedulesPromptPayload:
+  message: "{body} is the request body, {field} one of its fields"
 schedulesPromptPlaceholder:
   message: Run tests and report regressions
 botsGroupMemoryPlaceholder:
@@ -6952,6 +7202,22 @@ remoteDesktopPrivateLifted:
   message: "Someone at the computer made its screen visible again."
 remoteDesktopVisibleAgain:
   message: "The computer's screen is visible again."
+remoteDesktopSimulators:
+  message: "Simulators"
+remoteSimulatorShutDown:
+  message: "Shut down"
+remoteSimulatorForeign:
+  message: "Kaji didn't start this one, so something else may be using it."
+remoteDeviceMenu:
+  message: "Device"
+remoteDeviceShot:
+  message: "Save a screenshot"
+remoteDeviceTurn:
+  message: "Turn left"
+remoteDeviceVolumeUp:
+  message: "Volume up"
+remoteDeviceVolumeDown:
+  message: "Volume down"
 remoteDesktopFit:
   message: "Fit the window in front to this screen"
 remoteDesktopKeyboard:
@@ -7047,6 +7313,16 @@ settingsSessionComputerUse:
   message: "Let sessions control this computer"
 settingsSessionComputerUseDetail:
   message: "Sessions and bots can see the screen and use the mouse and keyboard; a dot at the top of the screen shows while one does"
+settingsComputerUseAsks:
+  message: "Ask before a session uses an app"
+computerAppUse:
+  message: "Use {app} on this computer"
+computerAppAllowSession:
+  message: "Allow in this session"
+computerAppAllowed:
+  message: "Allowed in this session"
+computerAppAlwaysScope:
+  message: "No session will ask again before it uses {app} on this computer. Settings lists the allowed apps."
 settingsRemoteDesktopScreen:
   message: "Screen recording"
 settingsRemoteDesktopInput:
@@ -7185,6 +7461,18 @@ ruleProposalTitle:
   message: "Rule for later sessions in this project?"
 ruleProposalDecline:
   message: "Not needed"
+skillProposalTitle:
+  message: "Skill for later sessions?"
+skillProposalReview:
+  message: "Review"
+skillProposalName:
+  message: "Name"
+skillProposalWhen:
+  message: "When to use it"
+skillProposalInstructions:
+  message: "Instructions"
+skillsFromSession:
+  message: "From a session"
 taskRuleReview:
   message: "Review as rule"
 taskRuleBasis:
@@ -7560,7 +7848,7 @@ stageReady:
 stageCover:
   message: "Video cover"
 stageMissing:
-  message: "Install the desktop edition with kaji-stage to render videos."
+  message: "Install Kaji Studio, which brings the renderer, to make videos."
 kilnNew:
   message: "Start from a template"
 kilnArcade:
@@ -8859,6 +9147,11 @@ shellAgentCheckLogin:
   message: "Check sign-in"
 shellAgentSignedIn:
   message: "Signed in"
+agentSetUp:
+  message: "Set up an agent"
+agentSignedOut:
+  message: "{agent} is not signed in."
+  description: The agent's own command said so. A button to sign in follows.
 shellAgentNotSignedIn:
   message: "Sign-in could not be confirmed. Sign in again or test the connection."
 shellAgentLoginDone:
@@ -9125,11 +9418,11 @@ phoneNewConversation:
 phControlAll:
   message: "All"
 phControlWaiting:
-  message: "Needs you"
+  message: "Needs input"
 phControlRunning:
   message: "Running"
-phControlNew:
-  message: "New"
+phControlFinished:
+  message: "Done"
 phControlFailed:
   message: "Failed"
 phControlSnoozed:
@@ -9558,6 +9851,12 @@ kajiAgentServiceKeyKept:
   message: "Leave empty to keep the saved key"
 kajiAgentServiceKeyAgain:
   message: "Enter the key for this service"
+kajiAgentServiceHeaders:
+  message: "Request headers"
+kajiAgentServiceHeadersForm:
+  message: "Name: value"
+kajiAgentServiceHeadersWrong:
+  message: "Write each request header on a line of its own, as Name: value."
 shellAgentNoService:
   message: "Set up a model service in Provider settings, then refresh."
 nsgoBotConnection:
@@ -9572,6 +9871,10 @@ nsgoBotAccessKept:
   message: "Leave empty to keep the saved code"
 agentAccount:
   message: "Account"
+kajiAgentServiceAnother:
+  message: "Add another model service"
+kajiAgentServiceAnotherHint:
+  message: "It has its own URL, key and models."
 agentAccountAnother:
   message: "Add another account"
 agentAccountName:
@@ -9610,6 +9913,8 @@ canvasFailed:
   message: "The canvas could not be loaded."
 nodesTitle:
   message: "Nodes"
+nodeControl:
+  message: "Control computer"
 nodeActive:
   message: "Active"
 nodeDraining:
@@ -9624,6 +9929,8 @@ nodeUptime:
   message: "Up {duration}"
 nodeSessions:
   message: "{count, plural, one {# session} other {# sessions}}"
+nodeAppBehind:
+  message: "v{version} is out. Update the Kaji app on that computer."
 nodeWorkers:
   message: "{count, plural, one {# worker} other {# workers}}"
 nodesActive:
@@ -9666,6 +9973,8 @@ placementMemory:
   message: "No automatic tasks: no memory left below {limit}"
 placementDisk:
   message: "No automatic tasks: too little disk space, {size} must stay free"
+placementNoSlot:
+  message: "No automatic tasks: no room for one more session now"
 placementTainted:
   message: "Only tasks that tolerate the taints {taints}"
 placementNoLabel:
@@ -9690,14 +9999,12 @@ placementNotLinked:
   message: "No automatic tasks: not linked to the current computer"
 placementLimits:
   message: "Limits: CPU {cpu}, memory {memory}, {disk} disk free"
-nodeDrainTitle:
-  message: "Drain the daemon with PID {pid} on {host}?"
 nodeRollBackTitle:
   message: "Roll back {host} to v{version}?"
 nodeUpdateTitle:
   message: "Update the daemon on {host} now?"
 nodeUpdateText:
-  message: "Kaji looks for the newest release, and the load balancer moves all work to it. Sessions, terminals and scripts go on, and open connections reconnect."
+  message: "Kaji looks for the newest release and installs it. Sessions, terminals and scripts go on, and open connections reconnect."
 settingsPlacement:
   message: "Automatic tasks"
 settingsPlacementAccept:
@@ -9876,3 +10183,9 @@ callMicOn:
   message: "Unmute microphone"
 callHasMicrophone:
   message: "The voice call is using the microphone"
+phoneDemoStart:
+  message: "Try it without a computer"
+phoneDemo:
+  message: "This is a demo"
+phoneDemoLeave:
+  message: "Leave"

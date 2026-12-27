@@ -25,6 +25,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/sync/singleflight"
 )
@@ -41,6 +43,9 @@ type Service struct {
 	GitHubURL string
 	// WorktreeRoot returns the folder new worktrees go to, "" for beside their repository (see WorktreeDir).
 	WorktreeRoot func() string
+	// BranchPrefix and Base return the user's protocol.WorktreesConfig.BranchPrefix and Base, "" for none (see AutoBranchName and BaseBranch).
+	BranchPrefix func() string
+	Base         func() string
 
 	fetches singleflight.Group
 	// fetchedAt is when FetchUpstream last brought each remote-tracking branch up to date.
@@ -87,21 +92,21 @@ var (
 
 // execGit runs git once. The end of ctx asks git and what it started to stop, so git removes its locks, and kills what is still there after gitGrace.
 func execGit(ctx context.Context, cwd string, env []string, args ...string) (string, *gitCmdError) {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := gitbin.Command(ctx, args...)
 	cmd.Dir = cwd
 	cmd.Env = env
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = gitGrace
-	stopWithChildren(cmd)
+	procgroup.StopSession(cmd)
 	err := cmd.Run()
 	// ErrWaitDelay is a git that succeeded, while a process its hook left in the background still holds the output.
 	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
 		return stdout.String(), nil
 	}
 	if ctx.Err() != nil {
-		killChildren(cmd)
+		procgroup.KillSession(cmd)
 		err = ctx.Err()
 	}
 	return stdout.String(), &gitCmdError{args: args, stdout: stdout.String(), stderr: stderr.String(), err: err}
@@ -177,7 +182,8 @@ func (e *gitCmdError) Error() string {
 	if msg == "" {
 		msg = e.err.Error()
 	}
-	return fmt.Sprintf("git %s: %s", strings.Join(e.args, " "), msg)
+	// An address among the arguments, or one that git repeats, may carry the login it is used with.
+	return addressLoginRe.ReplaceAllString(fmt.Sprintf("git %s: %s", strings.Join(e.args, " "), msg), "://")
 }
 
 func (e *gitCmdError) Unwrap() error { return e.err }
@@ -339,6 +345,7 @@ func (s *Service) localStatus(ctx context.Context, cwd string, baseBranch string
 	}
 	layout, ok := s.repoLayout(ctx, cwd)
 	if !ok {
+		st.GitMissing = gitbin.Missing()
 		return st, ctx.Err()
 	}
 	if ctx.Err() != nil {
@@ -410,6 +417,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 		out, err = runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "--untracked-files=normal", "-z")
 	}
 	if err == nil {
+		// The status is kept with its workspace, so what goes into it is copied: a part of out would keep the whole listing in memory.
 		for pos := 0; pos < len(out); {
 			var line string
 			if idx := strings.IndexByte(out[pos:], 0); idx >= 0 {
@@ -425,12 +433,12 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 			switch {
 			case strings.HasPrefix(line, "# branch.oid "):
 				if oid := strings.TrimSpace(line[len("# branch.oid "):]); oid != "(initial)" {
-					st.HeadSHA = oid
+					st.HeadSHA = strings.Clone(oid)
 				}
 			case strings.HasPrefix(line, "# branch.head "):
-				st.Branch = strings.TrimSpace(line[len("# branch.head "):])
+				st.Branch = strings.Clone(strings.TrimSpace(line[len("# branch.head "):]))
 			case strings.HasPrefix(line, "# branch.upstream "):
-				st.Upstream = strings.TrimSpace(line[len("# branch.upstream "):])
+				st.Upstream = strings.Clone(strings.TrimSpace(line[len("# branch.upstream "):]))
 			case strings.HasPrefix(line, "# branch.ab "):
 				rest := strings.TrimSpace(line[len("# branch.ab "):])
 				if sp := strings.IndexByte(rest, ' '); sp > 0 {
@@ -486,7 +494,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 					if line[k] == ' ' {
 						spaces++
 						if spaces == 10 {
-							st.ConflictFiles = append(st.ConflictFiles, line[k+1:])
+							st.ConflictFiles = append(st.ConflictFiles, strings.Clone(line[k+1:]))
 							break
 						}
 					}
@@ -510,7 +518,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 	if needTrackedNumstat && !preDiffDone {
 		head := "HEAD"
 		if st.HeadSHA == "" {
-			head = emptyTreeObjectID
+			head = emptyTree(ctx, cwd)
 		}
 		wg.Add(1)
 		go func() {
@@ -752,7 +760,7 @@ func (s *Service) Commits(ctx context.Context, req protocol.CheckoutCommitsReque
 	}
 	out, err := runGit(ctx, cwd, args...)
 	if err != nil {
-		if ctx.Err() == nil && s.headOrEmptyTree(ctx, cwd) == emptyTreeObjectID {
+		if ctx.Err() == nil && s.headOrEmptyTree(ctx, cwd) != "HEAD" {
 			// Nothing has been committed yet.
 			return nil, nil
 		}
@@ -997,12 +1005,23 @@ func (s *Service) Discard(ctx context.Context, cwd string, paths []string) error
 			return fmt.Errorf("%s matches no file git knows and no untracked file; nothing was discarded", strings.TrimPrefix(spec, ":(literal)"))
 		}
 	}
+	var ignored map[string]bool
 	if len(tracked) > 0 {
+		if len(untracked) > 0 {
+			if ignored, err = ignoredEntries(ctx, root); err != nil {
+				return err
+			}
+		}
 		if _, err := runGit(ctx, cwd, slices.Concat([]string{"checkout", "--"}, tracked, except)...); err != nil {
 			return err
 		}
 	}
 	if len(untracked) > 0 {
+		kept, err := keepIgnored(ctx, root, ignored)
+		if err != nil {
+			return err
+		}
+		ignore = append(ignore, kept...)
 		if _, err := runGit(ctx, cwd, slices.Concat([]string{"clean", "-fd"}, ignore, []string{"--"}, untracked)...); err != nil {
 			return err
 		}
@@ -1219,7 +1238,7 @@ func (s *Service) WorktreeStartCommit(ctx context.Context, repoRoot, baseBranch 
 // AddWorktree creates a new git worktree on branch, which starts from the revision start (HEAD when empty) unless it exists already. flags are more options for git worktree add.
 func (s *Service) AddWorktree(ctx context.Context, repoRoot, branch, start, targetDir string, flags ...string) (string, error) {
 	if branch == "" {
-		branch = AutoBranchName("workspace")
+		branch = s.AutoBranchName("workspace")
 	}
 	if targetDir == "" {
 		targetDir = s.WorktreeDir(repoRoot, branch)
@@ -1417,12 +1436,15 @@ func (s *Service) refuseLosingWork(ctx context.Context, worktreeDir string) erro
 
 var nonSlugRe = regexp.MustCompile(`[^a-z0-9]+`)
 
+// maxSlug is how long the part of a worktree directory's name that comes from its branch can be.
+const maxSlug = 40
+
 func sanitizeSlug(input string) string {
 	s := strings.ToLower(strings.TrimSpace(input))
 	s = nonSlugRe.ReplaceAllString(s, "-")
 	s = strings.Trim(s, "-")
-	if len(s) > 40 {
-		s = strings.TrimRight(s[:40], "-")
+	if len(s) > maxSlug {
+		s = strings.TrimRight(s[:maxSlug], "-")
 	}
 	if s == "" {
 		return "task"
@@ -1430,13 +1452,58 @@ func sanitizeSlug(input string) string {
 	return s
 }
 
-// AutoBranchName derives a clean kaji/<slug> branch name from a task title or prompt. Tasks with the same title get different names, and the name is short enough that sanitizeSlug keeps its random end when it names the worktree directory.
-func AutoBranchName(prompt string) string {
-	slug := sanitizeSlug(prompt)
-	if len(slug) > 26 {
-		slug = strings.TrimRight(slug[:26], "-")
+// AutoBranchName derives a clean branch name from a task title or prompt, behind the prefix the user chose or kaji/. Tasks with the same title get different names, and the name is short enough that sanitizeSlug keeps its random end when it names the worktree directory.
+func (s *Service) AutoBranchName(prompt string) string {
+	prefix, id := s.chosenBranchPrefix(), uuid.NewString()[:8]
+	if prefix == "" {
+		prefix = protocol.DefaultBranchPrefix
 	}
-	return "kaji/" + slug + "-" + uuid.NewString()[:8]
+	slug, room := sanitizeSlug(prompt), maxSlug-len(id)-1-len(prefix)
+	if len(slug) > room {
+		slug = strings.TrimRight(slug[:max(room, 0)], "-")
+	}
+	if slug == "" {
+		return prefix + id
+	}
+	return prefix + slug + "-" + id
+}
+
+// PrefixedBranchName is name behind the prefix the user chose, and name itself without one.
+func (s *Service) PrefixedBranchName(name string) string {
+	prefix := s.chosenBranchPrefix()
+	return prefix + strings.TrimPrefix(name, prefix)
+}
+
+func (s *Service) chosenBranchPrefix() string {
+	if s.BranchPrefix == nil {
+		return ""
+	}
+	return s.BranchPrefix()
+}
+
+// BaseBranch is the branch new work in repo starts from when nobody names one: the one the user chose when repo has it, else the repository's default branch.
+func (s *Service) BaseBranch(ctx context.Context, repo string) string {
+	if base := s.ChosenBase(ctx, repo); base != "" {
+		return base
+	}
+	return s.DefaultBranch(ctx, repo)
+}
+
+// ChosenBase is the branch the user chose for new work when repo has it, else "".
+func (s *Service) ChosenBase(ctx context.Context, repo string) string {
+	if s.Base == nil {
+		return ""
+	}
+	base := s.Base()
+	if base == "" || !s.HasBranch(ctx, repo, base) {
+		return ""
+	}
+	return base
+}
+
+// CheckBranchName refuses a name git does not take for a branch.
+func (s *Service) CheckBranchName(ctx context.Context, name string) error {
+	return validateBranchName(ctx, "", name)
 }
 
 // lookupGitHubPR reads the pull request of the branch checked out at cwd, and returns nil without an error when gh says that there is none.

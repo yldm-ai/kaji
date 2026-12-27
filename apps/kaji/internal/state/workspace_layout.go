@@ -27,6 +27,8 @@ type WorkspaceLayout struct {
 	ToolPanes []PaneKind `json:"toolPanes,omitempty"`
 	// Terminals is the arrangement of the terminal tabs and their splits (AppState.TerminalLayout).
 	Terminals *workspace.Layout `json:"terminals,omitempty"`
+	// Dock is whether Kaji Desktop shows the terminals below the conversation.
+	Dock bool `json:"dock,omitempty"`
 }
 
 // workspaceSession is everything a workspace shows while the app runs, kept when the user switches away so its unsaved editor tabs, composer draft and panes come back as they were.
@@ -70,12 +72,13 @@ func (sh *ShellUIState) watchLayout(cx *core.Scope) {
 		ratio := app.SplitRatio.Get()
 		tools := app.OpenToolPanes.Get()
 		terminals := app.TerminalLayout.Get()
+		dock := sh.TerminalDock.Get()
 		cx.Untrack(func() {
 			wsID := app.SelectedWorkspaceID.GetUntracked()
 			if wsID == "" || sh.switching || sh.pendingRestore[wsID] {
 				return
 			}
-			sh.storeLayout(wsID, WorkspaceLayout{ActivePane: active, SplitPane: split, OpenFiles: sh.layoutFiles(wsID, tabs), ActiveFile: cur, SideChat: sideChat, SplitSession: splitSession, SplitRatio: ratio, ToolPanes: tools, Terminals: terminals})
+			sh.storeLayout(wsID, WorkspaceLayout{ActivePane: active, SplitPane: split, OpenFiles: sh.layoutFiles(wsID, tabs), ActiveFile: cur, SideChat: sideChat, SplitSession: splitSession, SplitRatio: ratio, ToolPanes: tools, Terminals: terminals, Dock: app.workbench && dock == wsID})
 		})
 	})
 }
@@ -113,7 +116,7 @@ func (sh *ShellUIState) storeLayoutWithKey(key string, l WorkspaceLayout) {
 
 func sameLayout(a, b WorkspaceLayout) bool {
 	return a.ActivePane == b.ActivePane && a.SplitPane == b.SplitPane && a.ActiveFile == b.ActiveFile && a.SideChat == b.SideChat && a.SplitSession == b.SplitSession && a.SplitRatio == b.SplitRatio &&
-		slices.Equal(a.OpenFiles, b.OpenFiles) && slices.Equal(a.ToolPanes, b.ToolPanes) && sameTerminalLayout(a.Terminals, b.Terminals)
+		slices.Equal(a.OpenFiles, b.OpenFiles) && slices.Equal(a.ToolPanes, b.ToolPanes) && sameTerminalLayout(a.Terminals, b.Terminals) && a.Dock == b.Dock
 }
 
 // PurgeWorkspaceLayout forgets an archived workspace's tabs, as Paseo's purgeWorkspace does.
@@ -153,6 +156,7 @@ func (sh *ShellUIState) saveWorkspaceSession(wsID string) {
 		SplitRatio:   app.SplitRatio.GetUntracked(),
 		ToolPanes:    app.OpenToolPanes.GetUntracked(),
 		Terminals:    app.TerminalLayout.GetUntracked(),
+		Dock:         app.workbench && sh.TerminalDock.GetUntracked() == wsID,
 	}
 	var openFilesCopy []OpenFileTab
 	if len(tabs) > 0 {
@@ -245,6 +249,20 @@ func (sh *ShellUIState) restoreWorkspaceSession(wsID string) {
 	}
 }
 
+// keepUnsavedFiles adds tabs with unsaved text to what workspace wsID, which is not on screen, shows when the user is back.
+func (sh *ShellUIState) keepUnsavedFiles(wsID string, tabs []OpenFileTab) {
+	sess := sh.sessions[wsID]
+	if sess == nil {
+		return
+	}
+	for _, t := range tabs {
+		if !slices.ContainsFunc(sess.openFiles, func(o OpenFileTab) bool { return o.Path == t.Path }) {
+			t.SubscriptionID = ""
+			sess.openFiles = append(slices.Clone(sess.openFiles), t)
+		}
+	}
+}
+
 func (sh *ShellUIState) applyPanes(l WorkspaceLayout) {
 	// A layout saved before tool panes were tracked has them only as the shown panes.
 	// Restore only supported documents, retaining the first occurrence of each tab.
@@ -274,6 +292,13 @@ func (sh *ShellUIState) applyPanes(l WorkspaceLayout) {
 	} else {
 		sh.app.SplitSessionID.Set("")
 	}
+	// A window saved while it was narrow, or by Kaji Studio, may have a tool in the conversation's place.
+	if sh.app.workbench && ToolPane(active) {
+		if split == "" && active != PaneTerminal {
+			split = active
+		}
+		active = PaneChat
+	}
 	nextTools := withShownToolPanes(tools, active, split)
 	// Publish the three signals together so the previous workspace’s split can never be reopened in this one.
 	sh.app.Scope.Batch(func() {
@@ -281,6 +306,13 @@ func (sh *ShellUIState) applyPanes(l WorkspaceLayout) {
 		sh.app.SplitPane.Set(split)
 		if !slices.Equal(sh.app.OpenToolPanes.GetUntracked(), nextTools) {
 			sh.app.OpenToolPanes.Set(nextTools)
+		}
+		if sh.app.workbench {
+			dock := ""
+			if l.Dock && !sh.app.SinglePane.GetUntracked() {
+				dock = sh.app.SelectedWorkspaceID.GetUntracked()
+			}
+			sh.TerminalDock.Set(dock)
 		}
 	})
 	if split == PaneSideChat {
@@ -439,6 +471,9 @@ func (sh *ShellUIState) TogglePane(k PaneKind) bool {
 	app := sh.app
 	if app.SelectedWorkspaceID.GetUntracked() == "" {
 		return false
+	}
+	if app.workbench && ToolPane(k) {
+		return app.toggleBeside(k)
 	}
 	cur := app.ActivePane.GetUntracked()
 	if app.ActiveNav.GetUntracked() != NavWorkspace || cur != k {

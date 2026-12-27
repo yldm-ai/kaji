@@ -378,6 +378,9 @@ func FleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 													return ""
 												}, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Muted)}
 											}},
+											core.Show{When: func() bool { return autoRun() && current().AutoRun.PausedUntil == nil && current().AutoRun.Stopped }, Then: func(cx *core.Scope) core.Node {
+												return core.Text{TestID: "board-stopped", ContentFunc: func() string { return locales.BoardStopped(cx) }, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Danger)}
+											}},
 										},
 									},
 									// How many run at once says nothing until some do, and a narrow row has no room to say what the number is.
@@ -427,7 +430,10 @@ func FleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 			motion.Reveal{
 				When: func() bool { return settingsOpen.Get() && hasBoard() },
 				Then: func(cx *core.Scope) core.Node {
-					return boardSettingsPanel(cx, app, current(), func() { settingsOpen.Set(false) })
+					id := core.NewMemo(cx, func() string { return current().ID })
+					return PerSelection(id.Get, func(cx *core.Scope) core.Node {
+						return boardSettingsPanel(cx, app, current(), func() { settingsOpen.Set(false) })
+					})
 				},
 			},
 		},
@@ -741,6 +747,7 @@ func BoardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard,
 	provider := core.NewSignal(cx, card.Provider)
 	model := core.NewSignal(cx, card.Model)
 	attachments := core.NewSignalFunc(cx, slices.Clone(card.Attachments), nil)
+	uploading := core.NewSignal(cx, 0)
 	return core.View{
 		TestID: "board-card-form",
 		Style:  core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Gap: 8},
@@ -768,7 +775,13 @@ func BoardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard,
 								for _, f := range files {
 									paths = append(paths, f.Path)
 								}
-								attachments.Set(append(slices.Clone(attachments.GetUntracked()), state.CardAttachments(paths)...))
+								uploading.Set(uploading.GetUntracked() + len(paths))
+								app.Boards.AttachFiles(paths, func(att protocol.SessionAttachment, ok bool) {
+									uploading.Set(uploading.GetUntracked() - 1)
+									if ok {
+										attachments.Set(append(slices.Clone(attachments.GetUntracked()), att))
+									}
+								})
 							})
 						},
 					},
@@ -796,7 +809,7 @@ func BoardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard,
 						TextFunc: func() string { return locales.ActionSave(cx) },
 						Variant:  ui.ButtonPrimary,
 						Size:     ui.SizeSmall,
-						Disabled: func() bool { return strings.TrimSpace(title.Get()) == "" },
+						Disabled: func() bool { return strings.TrimSpace(title.Get()) == "" || uploading.Get() > 0 },
 						OnPress: func() {
 							next := card
 							next.Title, next.Prompt = title.GetUntracked(), prompt.GetUntracked()
@@ -846,10 +859,14 @@ func BoardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 		}
 		a, ok := cardSession()
 		switch {
-		case !ok:
+		case !ok && app.Boards.Starting(c):
 			return locales.BoardCardStarting(cx)
+		case !ok:
+			return ""
 		case a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing:
 			return locales.BoardCardRunning(cx)
+		case a.UsageLimit.WaitingForReset():
+			return locales.AttentionUsageLimited(cx)
 		}
 		return locales.BoardCardIdle(cx)
 	}
@@ -1067,6 +1084,12 @@ func boardCardActions(cx *core.Scope, app *state.AppState, item func() protocol.
 				When: func() bool { return status() == protocol.BoardTodo && !item().Started() },
 				Then: func(cx *core.Scope) core.Node {
 					return motion.Action{TestID: "board-card-start-" + id, TextFunc: func() string { return locales.BoardCardStart(cx) }, Icon: lucide.Play, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { app.Boards.Start(id) }}
+				},
+			},
+			core.Show{
+				When: func() bool { return app.Boards.CanStartAgain(item()) },
+				Then: func(cx *core.Scope) core.Node {
+					return motion.Action{TestID: "board-card-start-again-" + id, TextFunc: func() string { return locales.BoardCardStartAgain(cx) }, Icon: lucide.RotateCcw, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() { app.Boards.Start(id) }}
 				},
 			},
 			core.Show{

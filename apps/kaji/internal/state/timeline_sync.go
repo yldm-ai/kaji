@@ -45,6 +45,8 @@ type TimelineView struct {
 	Loaded  *core.Signal[bool]
 	Status  *core.Signal[TimelineSyncStatus]
 	Prompts *core.Signal[[]protocol.TimelinePrompt]
+	// NotInOlder is the text that Find looked for in the turns before the chat's first row and that no message there holds.
+	NotInOlder *core.Signal[string]
 	// RevealSeq asks the chat to scroll the row with this sequence into view; the chat sets it back to 0.
 	RevealSeq *core.Signal[int64]
 	// jumpTo is the sequence that older pages are read back to until RevealSeq can ask for it, 0 when there is none. Only the UI thread uses it.
@@ -73,6 +75,8 @@ type timelineSync struct {
 	subMu     sync.Mutex
 	sub       *client.Subscription
 	subClient *client.Client
+	// detached is set, under subMu, while the last replacement failed: a chat opened since gets no live rows until one succeeds.
+	detached bool
 }
 
 func newTimelineSync() *timelineSync {
@@ -101,6 +105,7 @@ func (s *AppState) TimelineView(sessionID string) *TimelineView {
 		Loaded:       core.NewSignal(s.Scope, false),
 		Status:       core.NewSignal(s.Scope, TimelineSynced),
 		Prompts:      core.NewSignalFunc(s.Scope, []protocol.TimelinePrompt(nil), nil),
+		NotInOlder:   core.NewSignal(s.Scope, ""),
 		RevealSeq:    core.NewSignal(s.Scope, int64(0)),
 	}
 	t.views[sessionID] = v
@@ -123,7 +128,9 @@ func (s *AppState) openTimeline(sessionID string) {
 	go func() {
 		if first {
 			// Attach before reading, so a row committed in between arrives live.
-			s.syncTimelineSubscription(cl)
+			if s.syncTimelineSubscription(cl) != nil {
+				s.scheduleTimelineRetry(cl, sessionID)
+			}
 		}
 		if hasWindow {
 			s.catchUpTimeline(cl, sessionID, false, TimelineSynced)
@@ -147,25 +154,40 @@ func (s *AppState) forgetTimeline(sessionID string) {
 		view.Loaded.Set(false)
 	}
 	if cl := s.Client(); cl != nil && wasOpen {
-		go s.syncTimelineSubscription(cl)
+		go func() { _ = s.syncTimelineSubscription(cl) }()
 	}
 }
 
 // syncTimelineSubscription replaces the daemon timeline subscription with one naming every opened chat, releasing the previous one only after the new one is attached.
-func (s *AppState) syncTimelineSubscription(cl *client.Client) {
+func (s *AppState) syncTimelineSubscription(cl *client.Client) error {
+	s.tsync.subMu.Lock()
+	defer s.tsync.subMu.Unlock()
+	return s.replaceTimelineSubscription(cl)
+}
+
+// repairTimelineSubscription is syncTimelineSubscription when the last replacement failed, and nothing otherwise.
+func (s *AppState) repairTimelineSubscription(cl *client.Client) error {
+	s.tsync.subMu.Lock()
+	defer s.tsync.subMu.Unlock()
+	if !s.tsync.detached {
+		return nil
+	}
+	return s.replaceTimelineSubscription(cl)
+}
+
+// replaceTimelineSubscription is syncTimelineSubscription with subMu held.
+func (s *AppState) replaceTimelineSubscription(cl *client.Client) error {
 	t := s.tsync
-	t.subMu.Lock()
-	defer t.subMu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), timelineRequestTimeout)
 	defer cancel()
 	sub, _, err := cl.SubscribeTimelines(ctx, t.openedIDs(), nil)
-	if err != nil {
-		return
+	if t.detached = err != nil; err != nil {
+		return err
 	}
-	prev := t.replaceSubscription(cl, sub)
-	if prev != nil {
+	if prev := t.replaceSubscription(cl, sub); prev != nil {
 		_ = prev.Release(ctx)
 	}
+	return nil
 }
 
 // subscribeSessionEvents opts a fresh connection into every subscribable session event. It runs before the connect's initial lists, so an update committed between a list and the subscription is not lost.
@@ -195,11 +217,12 @@ func (s *AppState) restoreTimelineSync(cl *client.Client) {
 	t.mu.Unlock()
 	if len(ids) == 0 {
 		t.replaceSubscription(cl, nil)
+		t.detached = false
 		t.subMu.Unlock()
 		return
 	}
 	sub, resp, err := cl.SubscribeTimelines(ctx, ids, cursors)
-	if err == nil {
+	if t.detached = err != nil; err == nil {
 		// The previous subscription died with its socket; nothing to release.
 		t.replaceSubscription(cl, sub)
 	}
@@ -353,8 +376,17 @@ func (s *AppState) scheduleTimelineRetry(cl *client.Client, sessionID string) {
 		if !opened || s.Client() != cl || !cl.Connected() {
 			return
 		}
-		s.catchUpTimeline(cl, sessionID, true, TimelineSynced)
+		s.retryTimeline(cl, sessionID, TimelineSynced)
 	})
+}
+
+// retryTimeline attaches the live rows again if that failed, and then reads what the chat missed.
+func (s *AppState) retryTimeline(cl *client.Client, sessionID string, status TimelineSyncStatus) {
+	if s.repairTimelineSubscription(cl) != nil {
+		s.scheduleTimelineRetry(cl, sessionID)
+		return
+	}
+	s.catchUpTimeline(cl, sessionID, true, status)
 }
 
 // RetryTimelineSync is the chat's manual retry after a failed catch-up.
@@ -365,7 +397,7 @@ func (s *AppState) RetryTimelineSync(sessionID string) {
 	}
 	s.tsync.resetRetry(sessionID)
 	s.TimelineView(sessionID).Status.Set(TimelineUpdating)
-	go s.catchUpTimeline(cl, sessionID, true, TimelineUpdating)
+	go s.retryTimeline(cl, sessionID, TimelineUpdating)
 }
 
 // installTimelineTail replaces the chat's rows with a tail page, keeping live rows newer than the page when the epoch is unchanged. Runs on the UI thread.
@@ -394,6 +426,8 @@ func (s *AppState) installTimelineTail(cl *client.Client, sessionID string, resp
 	view.HasOlder.Set(resp.HasOlder)
 	view.Loaded.Set(true)
 	view.Status.Set(TimelineSynced)
+	// A jump to a message of a chat that was not read yet waits for its rows.
+	s.continueJump(sessionID)
 	if len(rows) > len(resp.Rows) {
 		// Live rows beyond the page may hide a gap; a forward page settles it.
 		go s.catchUpTimeline(cl, sessionID, false, TimelineSynced)
@@ -514,17 +548,20 @@ func (s *AppState) placeLiveTimelineRowAt(rows []protocol.TimelineRow, row proto
 
 // LoadOlderTimeline prepends one older page of whole turns; the chat keeps the reader's place.
 func (s *AppState) LoadOlderTimeline(sessionID string) {
-	s.loadOlderTimeline(sessionID)
+	s.loadOlderTimeline(sessionID, "")
 }
 
-// JumpToTimelinePrompt loads the history back to a prompt and scrolls the chat to it.
+// FindInOlderTurns reads the history before the chat's first row back to the latest message that holds text, as Find searches only the rows the chat holds. When there is none, NotInOlder names the text, so it is not asked for again. A host that is too old to look for the text sends one page after the other.
+func (s *AppState) FindInOlderTurns(sessionID, text string) {
+	s.loadOlderTimeline(sessionID, text)
+}
+
+// JumpToTimelinePrompt loads the history back to a prompt or another message and scrolls the chat to it, once the chat is read when it was not yet.
 func (s *AppState) JumpToTimelinePrompt(sessionID string, seq int64) {
 	view := s.TimelineView(sessionID)
 	view.jumpTo = seq
-	// A page that is being read goes on with the jump itself.
-	if !view.LoadingOlder.GetUntracked() {
-		s.continueJump(sessionID)
-	}
+	// The first page and an older one that are being read go on with the jump themselves.
+	s.continueJump(sessionID)
 }
 
 // continueJump reveals the message the chat jumps to, reads the next older page when it does not reach back to it yet, or says that the message is gone. A page of a long history holds as many bytes as one message to the app may, so a jump can take several.
@@ -532,11 +569,11 @@ func (s *AppState) continueJump(sessionID string) {
 	view := s.TimelineView(sessionID)
 	seq := view.jumpTo
 	rows := s.TimelineSignal(sessionID).GetUntracked()
-	if seq == 0 {
+	if seq == 0 || !view.Loaded.GetUntracked() || view.LoadingOlder.GetUntracked() {
 		return
 	}
 	if len(rows) > 0 && rows[0].Sequence > seq && view.HasOlder.GetUntracked() {
-		if !s.loadOlderTimeline(sessionID) {
+		if !s.loadOlderTimeline(sessionID, "") {
 			view.jumpTo = 0
 		}
 		return
@@ -550,8 +587,8 @@ func (s *AppState) continueJump(sessionID string) {
 	}
 }
 
-// loadOlderTimeline reads the page before the chat's first row, or as many rows as reach back to the message the chat jumps to. It is false when nothing can be read now.
-func (s *AppState) loadOlderTimeline(sessionID string) bool {
+// loadOlderTimeline reads the page before the chat's first row, or as many rows as reach back to the message the chat jumps to or, with find, to the latest one that holds this text. It is false when nothing can be read now.
+func (s *AppState) loadOlderTimeline(sessionID, find string) bool {
 	cl := s.Client()
 	view := s.TimelineView(sessionID)
 	rows := s.TimelineSignal(sessionID).GetUntracked()
@@ -581,11 +618,15 @@ func (s *AppState) loadOlderTimeline(sessionID string) bool {
 			Cursor:     &cursor,
 			Limit:      limit,
 			WholeTurns: true,
+			Find:       find,
 		})
 		s.Scope.Post(func() {
 			view.LoadingOlder.Set(false)
 			if err != nil {
 				view.jumpTo = 0
+				if find != "" {
+					view.NotInOlder.Set(find)
+				}
 				s.NotifyError(err.Error())
 				return
 			}
@@ -599,6 +640,17 @@ func (s *AppState) loadOlderTimeline(sessionID string) bool {
 			// A page requested from a range the chat no longer starts at is stale.
 			if len(cur) == 0 || cur[0].Sequence != first {
 				return
+			}
+			if find != "" && resp.FoundSequence == 0 {
+				// An older host does not look for the text and sends an ordinary page. Find goes on with the next one until the text is in it.
+				if len(resp.Rows) == 0 || slices.ContainsFunc(resp.Rows, func(r protocol.TimelineRow) bool {
+					return strings.Contains(strings.ToLower(r.Item.Text), strings.ToLower(find))
+				}) {
+					view.NotInOlder.Set(find)
+				}
+				if len(resp.Rows) == 0 {
+					return
+				}
 			}
 			older := make([]protocol.TimelineRow, 0, len(resp.Rows)+len(cur))
 			for _, r := range resp.Rows {

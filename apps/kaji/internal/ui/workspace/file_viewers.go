@@ -17,6 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/modelview"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/pictures"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/reading"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -35,6 +36,8 @@ const (
 	viewTable    = "table"
 	viewModel    = "model"
 	viewBinary   = "binary"
+	viewLarge    = "large"    // a text over the size for editing, until the user asks to see it
+	viewWhole    = "whole"    // such a text, to read
 	viewOffice   = "office"   // the editor of an Office document
 	viewDocument = "document" // its pages
 	viewMedia    = "media"
@@ -66,6 +69,12 @@ func activeView(app *state.AppState) string {
 	if state.MediaKind(t.Path) != "" {
 		return viewMedia
 	}
+	if t.Whole {
+		return viewWhole
+	}
+	if t.LargeText() {
+		return viewLarge
+	}
 	if t.Binary {
 		return viewBinary
 	}
@@ -76,13 +85,18 @@ func activeView(app *state.AppState) string {
 	return viewSource
 }
 
+// MarkdownFindAvailable is true only in the standalone editor's rendered Markdown view.
+func MarkdownFindAvailable(app *state.AppState) bool {
+	return app.Workbench() && activeView(app) == viewMarkdown
+}
+
 // DocumentOpen reports whether the pages of a PDF or an Office document show, which have a search of their own (tracked).
 func DocumentOpen(app *state.AppState) bool {
 	if !documentViews {
 		return false
 	}
 	view := activeView(app)
-	return view == viewDocument || view == viewMedia && state.MediaKind(app.OpenFilePath.Get()) == state.MediaPDF
+	return view == viewDocument || view == viewMedia && state.MediaKind(app.OpenFilePath.Get()) == state.MediaDocument
 }
 
 // TwoViewers reports whether t can be shown rendered and as its source, or for an Office document as pages and in its editor.
@@ -133,6 +147,44 @@ func editorModel(cx *core.Scope, app *state.AppState) core.Node {
 	})
 }
 
+// largeText stands in for a text that is too large to edit and offers to show it.
+func largeText(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	loading := core.NewSignal(cx, false)
+	size := func() int64 {
+		t, _ := app.ActiveOpenFileTab()
+		return t.Size
+	}
+	shows := func() bool { return size() <= protocol.MaxFileDownloadBytes }
+	return core.View{
+		TestID: "editor-large-notice",
+		Style:  core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, Padding: core.All(24)},
+		Children: []core.Node{
+			theme.Icon(lucide.FileText, 24, colors.Muted),
+			theme.Textf(func() string {
+				if shows() {
+					return locales.EditorLargeFile(cx)
+				}
+				return locales.EditorFileTooLarge(cx)
+			}, 13, ui.Regular, colors.Muted),
+			theme.Textf(func() string { return protocol.FormatBytes(uint64(size())) }, 12, ui.Regular, colors.Muted),
+			core.Show{When: shows, Then: func(cx *core.Scope) core.Node {
+				return motion.Action{
+					TestID:   "editor-large-show",
+					TextFunc: func() string { return locales.EditorShowAnyway(cx) },
+					Variant:  ui.ButtonOutline,
+					Size:     ui.SizeSmall,
+					Busy:     loading.Get,
+					OnPress: func() {
+						loading.Set(true)
+						app.ShowLargeText(app.OpenFilePath.GetUntracked(), func() { loading.Set(false) })
+					},
+				}
+			}},
+		},
+	}
+}
+
 // EditorSurface renders the active tab with its viewer. With edits, a source and a document can be changed, and text selected in a source or a Markdown document can go to the composer; the phone's app only reads files. outline is that of a Markdown document, which stands beside it unless the page is a phone's. With find, the source shows its matches.
 func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline, edits bool, find *EditorFind) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -173,6 +225,11 @@ func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline
 		case viewMedia:
 			return editorMedia(cx, app, !edits)
 		case viewMarkdown:
+			var search *textview.Search
+			var findBar core.Node = core.Group{}
+			if app.Workbench() {
+				search, findBar = markdownFind(cx, app)
+			}
 			var selected func(core.TextSelection)
 			var quote, bar core.Node = core.Group{}, nil
 			drawBar := QuoteBar.Use(cx)
@@ -184,7 +241,7 @@ func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline
 					selection.Set(core.TextSelection{})
 				})
 				if edits {
-					quote = quoteSelectionButton(cx, selection, func(text string) { app.QuoteOpenFile(text, 0) })
+					quote = quoteSelectionButton(cx, selection, func(text string) { app.QuoteOpenFile(text, 0) }, nil)
 				} else {
 					text := func() string { s := selection.Get(); return cmp.Or(s.Markdown, s.Text) }
 					bar = drawBar(func() bool { return strings.TrimSpace(text()) != "" }, func() {
@@ -215,6 +272,7 @@ func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline
 						Children: []core.Node{core.View{Style: core.Style{Position: core.Relative}, Children: []core.Node{
 							reading.Document(cx, app, ui.TextView{
 								TestID:          "editor-markdown-text",
+								Search:          search,
 								MarkdownFunc:    activeContent,
 								Selectable:      true,
 								OnTextSelection: selected,
@@ -239,10 +297,11 @@ func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline
 					},
 				},
 			}
-			if outline.Separate {
-				return over(document)
+			var content core.Node = document
+			if !outline.Separate {
+				content = outline.beside(cx, document)
 			}
-			return over(outline.beside(cx, document))
+			return core.Group{findBar, over(content)}
 		case viewHTML:
 			return core.Show{
 				When: func() bool { return cx.Env().HasWebView() },
@@ -271,9 +330,11 @@ func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline
 			}
 		case viewBinary:
 			return notice(cx, "editor-binary-notice", lucide.FileX, func() string { return locales.EditorBinaryFile(cx) })
+		case viewLarge:
+			return largeText(cx, app)
 		default:
 			// Each file has an editor of its own: undo in one would take back what was typed in another.
-			return sourceEditor(cx, app, file.Get(), fill, edits, find)
+			return sourceEditor(cx, app, file.Get(), fill, edits, view.Get() == viewWhole, find)
 		}
 	})
 }

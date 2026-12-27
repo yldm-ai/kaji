@@ -109,7 +109,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 					}),
 					quoteSelectionButton(cx, selection, func(text string) {
 						app.AttachResponseQuote(core.Untracked(cx, sessionID), itemFn().Item.ID, text)
-					}),
+					}, app.AskAboutInSideChat),
 				},
 			},
 			translation.line(cx),
@@ -160,6 +160,29 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 }
 
 func replySpeaker(cx *core.Scope, app *state.AppState, sessionID func() string) core.Node {
+	if app.Workbench() {
+		// The session tab already names the conversation. Identify the agent that owns it here.
+		colors := ui.ColorsOf(cx)
+		provider := core.NewMemo(cx, func() string {
+			if a := app.Session(sessionID()); a != nil {
+				return a.Provider
+			}
+			return ""
+		})
+		return core.View{TestID: "reply-speaker", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 0)}, Children: []core.Node{
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				id := provider.Get()
+				return theme.ProviderMark{Provider: id, Extends: app.ProviderExtends(id), Size: 18}
+			}),
+			core.Text{ContentFunc: func() string {
+				id := provider.Get()
+				if p := app.ProviderByID(id); p != nil && p.Label != "" {
+					return p.Label
+				}
+				return id
+			}, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Text)},
+		}}
+	}
 	speaker := func() string {
 		if a := app.Session(sessionID()); a != nil {
 			return reviewdata.NonEmpty(a.Title, a.Provider)
@@ -167,7 +190,8 @@ func replySpeaker(cx *core.Scope, app *state.AppState, sessionID func() string) 
 		return sessionID()
 	}
 	return core.View{TestID: "reply-speaker", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Padding: core.Symmetric(4, 0)}, Children: []core.Node{
-		motion.Portrait("ken", 34), theme.Textf(speaker, 14, ui.Semibold, ui.ColorsOf(cx).Accent),
+		motion.Portrait("ken", 34),
+		core.Text{ContentFunc: speaker, MaxLines: 1, Style: core.Style{FontSize: 14, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Accent)},
 		core.View{Style: core.Style{Height: core.Pt(1), FlexGrow: 1, Background: core.RGBA(0xcca65e, .48)}},
 	}}
 }
@@ -175,7 +199,7 @@ func replySpeaker(cx *core.Scope, app *state.AppState, sessionID func() string) 
 // turnFooter is what the turn changed and what it took, once its final reply carries them, and when that reply came if last says that it is one.
 func turnFooter(cx *core.Scope, app *state.AppState, itemFn func() protocol.TimelineRow, hasDuration func() bool, metrics func() string, last func() bool) core.Node {
 	return core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap, MaxWidth: core.Pct(100)},
 		Children: []core.Node{
 			core.Show{
 				When: hasDuration,
@@ -188,8 +212,9 @@ func turnFooter(cx *core.Scope, app *state.AppState, itemFn func() protocol.Time
 				Then: func(cx *core.Scope) core.Node {
 					return ui.Tooltip{
 						TestID:   "turn-metrics-tip",
+						Style:    core.Style{MaxWidth: core.Pct(100)},
 						TextFunc: func() string { return turnMetricsDetail(cx, itemFn().Item) },
-						Trigger:  core.Text{TestID: "turn-metrics", ContentFunc: metrics, Style: core.Style{FontSize: 11, FontVariant: core.FontTabularNums}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)},
+						Trigger:  core.Text{TestID: "turn-metrics", ContentFunc: metrics, Style: core.Style{FontSize: 11, FontVariant: core.FontTabularNums, MaxWidth: core.Pct(100)}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)},
 					}
 				},
 			},

@@ -3,7 +3,6 @@ package state
 import (
 	"cmp"
 	"context"
-	"encoding/base64"
 	"mime"
 	"os"
 	"path/filepath"
@@ -28,7 +27,11 @@ type BoardsState struct {
 	BoardID   *core.Signal[string]
 	// Column is the one column a compact window shows.
 	Column *core.Signal[protocol.WorkspaceBoardStatus]
+	// loads are the boards being loaded, each with the changes that arrived since it began.
+	loads []*boardLoad
 }
+
+type boardLoad struct{ changes []protocol.BoardChanged }
 
 func newBoardsState(cx *core.Scope, s *AppState) *BoardsState {
 	b := &BoardsState{
@@ -169,39 +172,61 @@ func (b *BoardsState) Load(projectID string) {
 	if cl == nil || projectID == "" {
 		return
 	}
+	load := &boardLoad{}
+	b.loads = append(b.loads, load)
+	done := func() { b.loads = slices.DeleteFunc(b.loads, func(l *boardLoad) bool { return l == load }) }
+	failed := func(err error) {
+		b.app.Scope.Post(func() {
+			done()
+			b.app.NotifyError(err.Error())
+		})
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		boards, err := cl.ListBoards(ctx, projectID)
 		if err != nil {
-			b.app.Scope.Post(func() { b.app.NotifyError(err.Error()) })
+			failed(err)
 			return
 		}
 		cards := make(map[string][]protocol.BoardCard, len(boards))
 		for _, bd := range boards {
 			res, err := cl.ListBoardCards(ctx, bd.ID)
 			if err != nil {
-				b.app.Scope.Post(func() { b.app.NotifyError(err.Error()) })
+				failed(err)
 				return
 			}
 			cards[bd.ID] = res.Cards
 		}
 		b.app.Scope.Post(func() {
+			done()
 			b.app.Scope.Batch(func() {
 				b.setBoards(projectID, boards)
 				for id, list := range cards {
 					b.setCards(id, list)
+				}
+				// The boards are read one after the other, so a change can be newer than what was read.
+				for _, ev := range load.changes {
+					b.show(ev)
 				}
 			})
 		})
 	}()
 }
 
-// apply shows a board.changed event: the board's new settings, its changed and deleted cards, or the board gone.
+// apply shows a board.changed event, now and again after the boards that are being loaded.
 func (b *BoardsState) apply(ev protocol.BoardChanged) {
 	if ev.BoardID == "" {
 		return
 	}
+	for _, l := range b.loads {
+		l.changes = append(l.changes, ev)
+	}
+	b.show(ev)
+}
+
+// show puts a change on the boards: the board's new settings, its changed and deleted cards, or the board gone.
+func (b *BoardsState) show(ev protocol.BoardChanged) {
 	if ev.Deleted {
 		for projectID, list := range b.byProject.GetUntracked() {
 			if i := slices.IndexFunc(list, func(bd protocol.Board) bool { return bd.ID == ev.BoardID }); i >= 0 {
@@ -459,6 +484,23 @@ func (b *BoardsState) SetAutoRun(enabled bool, concurrency int, failed func()) {
 	})
 }
 
+// CanStartAgain reports whether a card that has started can be started over: the daemon knows how, the card is not done, and its chat is not at work (tracked).
+func (b *BoardsState) CanStartAgain(card protocol.BoardCard) bool {
+	if !card.Started() || card.Status == protocol.BoardDone || card.Status == protocol.BoardInReview || !b.app.ServerInfo.Get().Features.BoardRestart {
+		return false
+	}
+	a := b.app.Session(card.SessionID)
+	if a == nil {
+		return !b.Starting(card)
+	}
+	return card.Error != "" && !protocol.SessionWorking(*a) || a.Archived || card.Status == protocol.BoardTodo && !protocol.SessionWorking(*a)
+}
+
+// Starting reports whether the card's session is still being made.
+func (b *BoardsState) Starting(card protocol.BoardCard) bool {
+	return card.Started() && card.Status == protocol.BoardInProgress && b.app.Session(card.SessionID) == nil && time.Since(*card.StartedAt) < protocol.WorktreeTimeout
+}
+
 // HasPause reports whether the daemon knows hours in which a board starts nothing (tracked).
 func (b *BoardsState) HasPause() bool { return b.app.ServerInfo.Get().Features.BoardPause }
 
@@ -614,26 +656,37 @@ func (b *BoardsState) RunInChat(card protocol.BoardCard) {
 	})
 }
 
-// cardImageInlineBytes bounds an image a card carries inline, as the composer's attachments do.
-const cardImageInlineBytes = 512 * 1024
-
-// CardAttachments turns picked files into card attachments: small images travel inline so the card's session sees them, other files by their path on this computer.
-func CardAttachments(paths []string) []protocol.SessionAttachment {
-	var out []protocol.SessionAttachment
-	for _, p := range paths {
-		if p == "" {
+// AttachFiles copies files to the shown project's computer, where the session of a card reads them, as the start page does. done runs on the graph goroutine for each one in the order of paths, with false when it could not be copied.
+func (b *BoardsState) AttachFiles(paths []string, done func(att protocol.SessionAttachment, ok bool)) {
+	projectID := core.Untracked(b.app.Scope, b.CurrentProjectID)
+	projects, host := b.app.Projects.GetUntracked(), b.app.ActiveHostID.GetUntracked()
+	i := slices.IndexFunc(projects, func(p protocol.Project) bool { return p.ID == projectID })
+	var copies []func()
+	for _, path := range paths {
+		if i < 0 || path == "" || !b.app.checkUploadSize(path) {
+			done(protocol.SessionAttachment{}, false)
 			continue
 		}
-		mimeType := mime.TypeByExtension(filepath.Ext(p))
-		att := protocol.SessionAttachment{Type: "file", Name: filepath.Base(p), Path: p, MimeType: mimeType}
-		if strings.HasPrefix(mimeType, "image/") {
-			if info, err := os.Stat(p); err == nil && info.Size() <= cardImageInlineBytes {
-				if data, err := os.ReadFile(p); err == nil {
-					att.Type, att.Data = "image", base64.StdEncoding.EncodeToString(data)
-				}
+		send, attachment := b.app.projectUpload(host, projects[i], filepath.Base(path), cmp.Or(mime.TypeByExtension(filepath.Ext(path)), "application/octet-stream"))
+		copies = append(copies, func() {
+			data, err := os.ReadFile(path)
+			if err == nil {
+				err = send(data)
 			}
-		}
-		out = append(out, att)
+			b.app.Scope.Post(func() {
+				if err != nil {
+					b.app.NotifyError(err.Error())
+					done(protocol.SessionAttachment{}, false)
+					return
+				}
+				done(attachment(data), true)
+			})
+		})
 	}
-	return out
+	// One after the other, so that the card has them in the order they were picked in.
+	go func() {
+		for _, copyFile := range copies {
+			copyFile()
+		}
+	}()
 }

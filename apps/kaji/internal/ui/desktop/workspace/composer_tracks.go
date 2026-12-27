@@ -28,6 +28,7 @@ type detachRef struct {
 const (
 	trackTasks      = "tasks"
 	trackBackground = "background"
+	trackSwarm      = "swarm"
 	trackSubagents  = "subagents"
 	trackSideChats  = "side_chats"
 )
@@ -90,15 +91,18 @@ func trackPill(cx *core.Scope, testID string, icon func() *core.SVG, text func()
 	}
 }
 
-// composerTrackSet is the selected session's tracks the composer tray shows as pills — the latest task list, the session's background work, its subagents and its side chats — each opening its panel, plus the subagent transcript and detach dialogs.
+// composerTrackSet is the selected session's tracks the composer tray shows as pills — the latest task list, the session's background work, the swarms it started, its subagents and its side chats — each opening its panel, plus the subagent transcript and detach dialogs.
 type composerTrackSet struct {
 	app          *state.AppState
 	todos        func() []protocol.TodoItem
 	bgItems      func() []protocol.BackgroundWorkItem
+	swarms       func() []protocol.SwarmInfo
 	children     func() []protocol.SessionSnapshot
 	sideChats    func() []protocol.SessionSnapshot
 	providerSubs func() []protocol.ProviderSubagent
 	detachTarget *core.Signal[detachRef]
+	// endingSwarm is the swarm that the question about its end is on, "" for none.
+	endingSwarm *core.Signal[string]
 }
 
 func newComposerTracks(cx *core.Scope, app *state.AppState, timeline func() []protocol.TimelineRow) *composerTrackSet {
@@ -159,10 +163,12 @@ func newComposerTracks(cx *core.Scope, app *state.AppState, timeline func() []pr
 			}
 			return nil
 		},
+		swarms:       workspace.SwarmsMemo(cx, app, app.SelectedSessionID.Get),
 		children:     children,
 		sideChats:    sideChats,
 		providerSubs: providerSubs,
 		detachTarget: core.NewSignal(cx, detachRef{}),
+		endingSwarm:  core.NewSignal(cx, ""),
 	}
 }
 
@@ -205,6 +211,8 @@ func (t *composerTrackSet) has(track string) bool {
 		return len(t.todos()) > 0
 	case trackBackground:
 		return len(t.bgItems()) > 0
+	case trackSwarm:
+		return len(t.swarms()) > 0
 	case trackSubagents:
 		return t.subagentCount() > 0
 	case trackSideChats:
@@ -244,6 +252,7 @@ func (t *composerTrackSet) pills(cx *core.Scope, active func(track string) bool,
 			}
 			return false
 		}),
+		pill(trackSwarm, "track-pill-swarm", lucide.Network, func() string { return workspace.SwarmProgress(cx, t.swarms()) }, func() bool { return true }),
 		pill(trackSubagents, "track-pill-subagents", lucide.Workflow, func() string {
 			text := locales.SubagentsPill(cx, t.subagentCount())
 			if n := t.runningSubagents(); n > 0 {
@@ -279,6 +288,7 @@ func (t *composerTrackSet) panel(cx *core.Scope, open func() string) core.Node {
 				Children: []core.Node{
 					motion.Reveal{When: func() bool { return open() == trackTasks }, Then: func(cx *core.Scope) core.Node { return taskListPanel(cx, t.todos) }},
 					motion.Reveal{When: func() bool { return open() == trackBackground }, Then: func(cx *core.Scope) core.Node { return backgroundWorkPanel(cx, t.app, t.bgItems) }},
+					motion.Reveal{When: func() bool { return open() == trackSwarm }, Then: func(cx *core.Scope) core.Node { return swarmPanel(cx, t.app, t.swarms, t.endingSwarm) }},
 					motion.Reveal{When: func() bool { return open() == trackSubagents }, Then: func(cx *core.Scope) core.Node {
 						return subagentsPanel(cx, t.app, t.children, t.providerSubs, t.finishedSubagents, t.detachTarget)
 					}},
@@ -289,11 +299,12 @@ func (t *composerTrackSet) panel(cx *core.Scope, open func() string) core.Node {
 	}
 }
 
-// dialogs are the subagent transcript and the detach confirmation the subagents panel opens.
+// dialogs are the subagent transcript and the detach confirmation the subagents panel opens, and the question before a swarm ends.
 func (t *composerTrackSet) dialogs(cx *core.Scope) core.Node {
 	detachTarget, app := t.detachTarget, t.app
 	return core.Group{
 		workspace.SubagentTranscriptDialog(cx, app),
+		swarmEndDialog(cx, app, t.endingSwarm),
 		motion.AlertDialog{
 			TestID:    "subagent-detach-dialog",
 			Open:      func() bool { return detachTarget.Get().ID != "" },
@@ -429,9 +440,9 @@ func backgroundWorkPanel(cx *core.Scope, app *state.AppState, items func() []pro
 									if it.Command != "" && it.Command != title {
 										command = it.Command
 									}
-									return core.View{
-										TestID: "background-work-item-" + it.ID,
-										Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10},
+									open, session := core.NewSignal(cx, false), app.SelectedSessionID.GetUntracked()
+									line := core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10},
 										Children: []core.Node{
 											theme.Icon(workspace.BackgroundKindIcon(it.Kind), 14, colors.Muted),
 											core.View{
@@ -447,6 +458,12 @@ func backgroundWorkPanel(cx *core.Scope, app *state.AppState, items func() []pro
 													theme.Textf(func() string {
 														return workspace.BackgroundKindLabel(cx, item().Kind) + " · " + workspace.FormatElapsed(now.Get().Sub(item().StartedAt))
 													}, 11, ui.Regular, colors.Muted),
+												},
+											},
+											core.Show{
+												When: func() bool { return item().HasOutput },
+												Then: func(cx *core.Scope) core.Node {
+													return motion.IconButton{TestID: "background-work-output-" + it.ID, Icon: lucide.ScrollText, Size: 22, LabelFunc: func() string { return locales.BackgroundWorkOutput(cx) }, Selected: open.Get, OnPress: func() { open.Set(!open.GetUntracked()) }}
 												},
 											},
 											core.Show{
@@ -494,6 +511,14 @@ func backgroundWorkPanel(cx *core.Scope, app *state.AppState, items func() []pro
 											},
 										},
 									}
+									return core.View{
+										TestID: "background-work-item-" + it.ID,
+										Style:  core.Style{Gap: 6},
+										Children: []core.Node{
+											line,
+											core.Show{When: func() bool { return open.Get() && item().HasOutput }, Then: func(cx *core.Scope) core.Node { return workspace.BackgroundOutput(cx, app, session, it.ID) }},
+										},
+									}
 								}),
 						},
 					},
@@ -505,6 +530,16 @@ func backgroundWorkPanel(cx *core.Scope, app *state.AppState, items func() []pro
 
 func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []protocol.SessionSnapshot, providerSubs func() []protocol.ProviderSubagent, finished func() int, detachTarget *core.Signal[detachRef]) core.Node {
 	colors := ui.ColorsOf(cx)
+	now := workspace.EverySecond(cx)
+	timed := func(text string, d time.Duration) string {
+		if d <= 0 {
+			return text
+		}
+		if text != "" {
+			text += " · "
+		}
+		return text + workspace.FormatElapsed(d)
+	}
 	row := func(icon func() *core.SVG, label, secondary func() string, badge core.Node, actions ...core.Node) core.Node {
 		return core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10},
@@ -564,10 +599,12 @@ func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []proto
 										Children: []core.Node{row(theme.ProviderIcon(cx, item().Provider, app.ProviderExtends(item().Provider)),
 											func() string { return item().Title },
 											func() string {
-												if a := item(); a.Model != "" {
-													return a.Provider + " · " + a.Model
+												a := item()
+												text := a.Provider
+												if a.Model != "" {
+													text += " · " + a.Model
 												}
-												return item().Provider
+												return timed(text, workspace.ChildRuns(app, a, now()))
 											},
 											motion.Badge{TextFunc: func() string { return workspace.ChildStatusLabel(cx, item()) }, VariantFunc: func() ui.BadgeVariant { return childStatusVariant(item()) }},
 											motion.IconButton{TestID: "subagent-open-" + id, Icon: lucide.ExternalLink, Size: 22, LabelFunc: func() string { return locales.SubagentOpen(cx) }, OnPress: func() { app.SelectSession(id) }},
@@ -588,8 +625,11 @@ func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []proto
 										TestID: "provider-subagent-row-" + sub.ID,
 										Children: []core.Node{row(lucide.Workflow,
 											func() string { l, _ := reviewdata.SubagentLabel(item()); return l },
-											func() string { _, s := reviewdata.SubagentLabel(item()); return s },
-											motion.Badge{TextFunc: func() string { return reviewdata.SubagentStatusLabel(cx, item().Status) }, VariantFunc: func() ui.BadgeVariant { return workspace.SubagentStatusVariant(item().Status) }},
+											func() string {
+												_, s := reviewdata.SubagentLabel(item())
+												return timed(s, workspace.SubagentRan(app, item(), now()))
+											},
+											motion.Badge{TextFunc: func() string { return workspace.SubagentStatus(cx, item()) }, VariantFunc: func() ui.BadgeVariant { return workspace.SubagentStatusVariant(item().Status) }},
 											motion.IconButton{TestID: "provider-subagent-open-" + sub.ID, Icon: lucide.ExternalLink, Size: 22, LabelFunc: func() string { return locales.SubagentOpen(cx) }, OnPress: func() {
 												app.OpenSubagentTranscript(sub.ParentSessionID, sub.ID)
 											}},

@@ -33,6 +33,8 @@ type Options struct {
 	Platform          string // optional platform reported in hello clientInfo
 	// Dialer, when set, replaces the WebSocket dial (used for routed sessions through another daemon and for Tailscale hosts).
 	Dialer func(ctx context.Context) (relay.Transport, error)
+	// Permissions, when set, limits the session to these (protocol.Envelope.Permissions).
+	Permissions []protocol.DaemonPermission
 }
 
 // EventHandlers receives asynchronous server push events.
@@ -59,6 +61,8 @@ type EventHandlers struct {
 	// OnSessionAttention and OnTerminalAttention hear attention events; ShouldNotify marks the one client picked to show a notification.
 	OnSessionAttention  func(protocol.SessionAttentionEvent)
 	OnTerminalAttention func(protocol.TerminalAttentionEvent)
+	// OnAutomationAttention receives the failures and approvals of schedules and workflows.
+	OnAutomationAttention func(protocol.AutomationAttentionEvent)
 	// OnWorkspaceSetupProgress receives workspace_setup_progress snapshots of worktree setup runs.
 	OnWorkspaceSetupProgress func(protocol.WorkspaceSetupProgress)
 	// OnEvent receives every push event that has no dedicated handler above.
@@ -309,6 +313,8 @@ func internSessionMsgType(b []byte) string {
 		return protocol.MsgSessionAttentionEvent
 	case protocol.MsgTerminalAttentionEvent:
 		return protocol.MsgTerminalAttentionEvent
+	case protocol.MsgAutomationAttentionEvent:
+		return protocol.MsgAutomationAttentionEvent
 	case protocol.MsgFileUpdateEvent:
 		return protocol.MsgFileUpdateEvent
 	case protocol.MsgHubRouteFrame:
@@ -615,7 +621,7 @@ func (pe *pooledClientEncoder) writeCompactValue(v any) error {
 	case protocol.RemoteDesktopInput:
 		return pe.writeRemoteDesktopInput(tv)
 	case protocol.FetchTimelineRequest:
-		if tv.Cursor == nil {
+		if tv.Cursor == nil && tv.Find == "" {
 			return pe.writeFetchTimelineReq(tv)
 		}
 	case map[string]string:
@@ -930,6 +936,13 @@ func encodeSessionFrameID(msgType string, reqID uint64, data any) ([]byte, error
 	return out, err
 }
 
+// Idle reports whether no call waits for an answer.
+func (c *Client) Idle() bool {
+	c.pendingMu.Lock()
+	defer c.pendingMu.Unlock()
+	return len(c.pending) == 0
+}
+
 type pendingFileStream struct {
 	ch chan protocol.FileTransferFrame
 }
@@ -1030,6 +1043,7 @@ func (c *Client) Connect(ctx context.Context) error {
 		AppVersion:         c.opts.AppVersion,
 		AuthToken:          c.opts.AuthToken,
 		ClientInfo:         c.helloClientInfo(),
+		Permissions:        c.opts.Permissions,
 		Capabilities: &protocol.ClientCapabilities{
 			OwnedSubscriptions: !c.opts.BroadcastDelivery,
 			BinaryTerminal:     true,
@@ -1068,6 +1082,13 @@ func (c *Client) Connect(ctx context.Context) error {
 		}
 		info.SessionProtocol = version
 		c.mu.Lock()
+		if c.lost {
+			// The connection ended before it counted as connected, so the read loop reported nothing and only this error tells the caller.
+			c.mu.Unlock()
+			cancel()
+			_ = transport.Close(websocket.StatusNormalClosure, "connect failed")
+			return <-errCh
+		}
 		c.info = info
 		c.connected = true
 		c.connectedAtomic.Store(true)
@@ -1142,8 +1163,10 @@ func (c *Client) Close() error {
 	}
 	c.endAllRemoteDesktopLocked("")
 	routes := c.takeRoutesLocked()
+	dictations := c.takeDictationsLocked()
 	c.mu.Unlock()
 	failRoutes(routes, errors.New("parent connection closed"))
+	failDictations(dictations, errors.New("the connection was closed"))
 
 	for _, tc := range terms {
 		tc.closeLocal()
@@ -1182,12 +1205,23 @@ func (c *Client) writeRaw(ctx context.Context, msgType websocket.MessageType, da
 	return c.writeLocked(wctx, msgType, data)
 }
 
+// tooLargeError refuses a message that the host would not read. Nothing was sent, and the connection goes on.
+type tooLargeError struct{ size, most int }
+
+func (e tooLargeError) Error() string {
+	return fmt.Sprintf("the request has %s, and the host takes at most %s at once", protocol.FormatBytes(uint64(e.size)), protocol.FormatBytes(uint64(e.most)))
+}
+
 // writeLocked writes to the socket, which closes when ctx ends first. The caller holds writeMu.
 func (c *Client) writeLocked(ctx context.Context, msgType websocket.MessageType, data []byte) error {
 	h := c.activeTransport.Load()
 	// A write to a connection the other side just dropped can still succeed locally.
 	if h == nil || c.lostAtomic.Load() {
 		return errors.New("not connected")
+	}
+	// The daemon would end the connection, and with it everything else that is under way.
+	if most := relay.MaxMessage(h.tr); len(data) > most {
+		return tooLargeError{size: len(data), most: most}
 	}
 	h.live.wrote(len(data))
 	return h.tr.Write(ctx, msgType, data)
@@ -1232,12 +1266,7 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, live *
 			if context.Cause(ctx) == errSilent {
 				err = errSilent
 			}
-			if !gotInfo {
-				select {
-				case errCh <- err:
-				default:
-				}
-			}
+			errCh <- err
 			c.mu.Lock()
 			wasConnected := c.connected
 			c.connected = false
@@ -1268,11 +1297,13 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, live *
 			}
 			c.endAllRemoteDesktopLocked(RemoteDesktopConnectionLost)
 			routes := c.takeRoutesLocked()
+			dictations := c.takeDictationsLocked()
 			c.mu.Unlock()
 			for _, tc := range terms {
 				tc.closeLocal()
 			}
 			failRoutes(routes, err)
+			failDictations(dictations, fmt.Errorf("the connection was lost: %w", err))
 			if wasConnected && c.handlers.OnDisconnect != nil {
 				c.handlers.OnDisconnect(err)
 			}
@@ -1559,6 +1590,13 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 				c.handlers.OnTerminalAttention(ev)
 			}
 		}
+	case protocol.MsgAutomationAttentionEvent:
+		if c.handlers.OnAutomationAttention != nil {
+			var ev protocol.AutomationAttentionEvent
+			if json.Unmarshal(sm.Data, &ev) == nil {
+				c.handlers.OnAutomationAttention(ev)
+			}
+		}
 	case protocol.MsgWorkspaceSetupProgressEvent:
 		if c.handlers.OnWorkspaceSetupProgress != nil {
 			var ev protocol.WorkspaceSetupProgress
@@ -1711,7 +1749,8 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 			c.idleRPCs.Put(p)
 		}
 		putTimer(timer)
-		if ctx.Err() != nil {
+		// A request that is too large was refused here, and would be again over a new connection.
+		if ctx.Err() != nil || errors.As(err, new(tooLargeError)) {
 			return protocol.SessionMessage{}, err
 		}
 		return protocol.SessionMessage{}, fmt.Errorf("%w: %v", ErrConnectionLost, err)
@@ -1730,14 +1769,7 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 			}
 			return resp, nil
 		case <-ctx.Done():
-			c.pendingMu.Lock()
-			_, stillPending := c.pending[reqID]
-			delete(c.pending, reqID)
-			c.pendingMu.Unlock()
-			if stillPending {
-				p.onReply = nil
-				c.idleRPCs.Put(p)
-			}
+			c.stopWaiting(reqID, p)
 			return protocol.SessionMessage{}, ctx.Err()
 		}
 	}
@@ -1761,29 +1793,62 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 		}
 		return resp, nil
 	case <-timer.C:
-		c.pendingMu.Lock()
-		_, stillPending := c.pending[reqID]
-		delete(c.pending, reqID)
-		c.pendingMu.Unlock()
-		if stillPending {
-			p.onReply = nil
-			c.idleRPCs.Put(p)
-		}
+		c.stopWaiting(reqID, p)
 		putTimer(timer)
 		return protocol.SessionMessage{}, context.DeadlineExceeded
 	case <-ctx.Done():
 		timer.Stop()
-		c.pendingMu.Lock()
-		_, stillPending := c.pending[reqID]
-		delete(c.pending, reqID)
-		c.pendingMu.Unlock()
-		if stillPending {
-			p.onReply = nil
-			c.idleRPCs.Put(p)
-		}
+		c.stopWaiting(reqID, p)
 		putTimer(timer)
 		return protocol.SessionMessage{}, ctx.Err()
 	}
+}
+
+// stopWaiting ends the wait for a reply that did not come in time. One that onReply takes stays expected, so that onReply still learns what the daemon did.
+func (c *Client) stopWaiting(reqID uint64, p *pendingRPC) {
+	if p.onReply != nil {
+		return
+	}
+	c.pendingMu.Lock()
+	_, stillPending := c.pending[reqID]
+	delete(c.pending, reqID)
+	c.pendingMu.Unlock()
+	if stillPending {
+		c.idleRPCs.Put(p)
+	}
+}
+
+// startOnDaemon sends a request that starts something on the daemon which goes on until it is stopped. started, if set, takes the reply on the read loop, ahead of the frames that follow it. When the caller stops waiting before that, undo takes the reply instead, however late it comes, and has to stop what nobody will use.
+func (c *Client) startOnDaemon(ctx context.Context, msgType string, req any, started, undo func(protocol.SessionMessage)) (protocol.SessionMessage, error) {
+	var mu sync.Mutex
+	var gaveUp bool
+	var running *protocol.SessionMessage
+	reply, err := c.roundTripThen(ctx, msgType, req, func(sm protocol.SessionMessage) {
+		if sm.Type == protocol.MsgRPCError {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if gaveUp {
+			// Not here: the answer to its own request arrives on this loop.
+			go undo(sm)
+			return
+		}
+		running = &sm
+		if started != nil {
+			started(sm)
+		}
+	})
+	if err != nil {
+		mu.Lock()
+		gaveUp = true
+		mu.Unlock()
+		// The reply came just as the caller stopped waiting.
+		if running != nil {
+			go undo(*running)
+		}
+	}
+	return reply, err
 }
 
 // --- High-level typed SDK methods ---

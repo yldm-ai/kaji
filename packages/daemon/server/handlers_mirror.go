@@ -329,11 +329,13 @@ func (d *Daemon) subscribeWorkspaceMirror(client *wsClient, ws protocol.Workspac
 	}
 	sub := src.subs[ws.ID]
 	if sub == nil {
-		sub = &mirrorSourceSub{root: absRoot(ws.Cwd), clients: make(map[*wsClient]struct{})}
+		sub = &mirrorSourceSub{root: absRoot(ws.Cwd), clients: make(map[*wsClient]struct{}), lastFP: fingerprint}
 		src.subs[ws.ID] = sub
+	} else if sub.lastFP != fingerprint {
+		// The other mirrors of the workspace have an older state, so the pending change must not count as known.
+		sub.lastFP = ""
 	}
 	sub.clients[client] = struct{}{}
-	sub.lastFP = fingerprint
 	src.mu.Unlock()
 	if d.watcher != nil {
 		d.watcher.Watch(ws.Cwd)
@@ -492,6 +494,15 @@ func (d *Daemon) handleLinkEvent(hostID string, sm protocol.SessionMessage) {
 		d.tasks.hostTasksChanged(hostID)
 		return
 	}
+	if sm.Type == protocol.MsgPlacementUpdate {
+		var up protocol.PlacementUpdate
+		if json.Unmarshal(sm.Data, &up) == nil {
+			if say, ok := d.conn.placeNews.Load(up.IdempotencyKey); ok {
+				say.(func(string, ...any))("%s", up.Message)
+			}
+		}
+		return
+	}
 	if sm.Type != protocol.MsgWorkspaceMirrorChanged {
 		return
 	}
@@ -512,6 +523,19 @@ func (d *Daemon) handleLinkEvent(hostID string, sm protocol.SessionMessage) {
 	for _, id := range due {
 		d.scheduleMirrorSync(id)
 	}
+}
+
+// mirrorsFrom reports whether a mirror follows a workspace on the host, which takes a link that stays.
+func (d *Daemon) mirrorsFrom(hostID string) bool {
+	rt := &d.mirrors
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	for _, j := range rt.jobs {
+		if m := j.rec.Mirror; m.SourceHostID == hostID && (m.Mode == protocol.MirrorModeLive || m.State != protocol.MirrorApplied) {
+			return true
+		}
+	}
+	return false
 }
 
 // mirrorHostsChanged follows the host links: a source that comes back online resyncs (and so resubscribes) its mirrors, one that drops pauses the mirrors following it.
@@ -858,7 +882,7 @@ func (d *Daemon) startMirror(ctx context.Context, req protocol.MirrorStartReques
 	if err != nil {
 		return protocol.MirrorSnapshot{}, err
 	}
-	cli, _, err := d.conn.links.Client(host.ID)
+	cli, _, err := d.conn.links.Dial(ctx, host.ID)
 	if err != nil {
 		return protocol.MirrorSnapshot{}, err
 	}
@@ -910,6 +934,9 @@ func (d *Daemon) startMirror(ctx context.Context, req protocol.MirrorStartReques
 	if req.DryRun {
 		return snap, nil
 	}
+	if err := d.git.ForgetMirrorFiles(gctx, checkout.Top); err != nil {
+		return protocol.MirrorSnapshot{}, err
+	}
 	statusHash, err := d.git.WorkingStateHash(gctx, checkout.Top)
 	if err != nil {
 		return protocol.MirrorSnapshot{}, err
@@ -931,6 +958,7 @@ func (d *Daemon) startMirror(ctx context.Context, req protocol.MirrorStartReques
 	// The link is up (the source just answered), so losing it later pauses this mirror.
 	rt.online[host.ID] = true
 	rt.mu.Unlock()
+	d.conn.links.Sync()
 	d.broadcastSessionEvent(protocol.MsgMirrorChanged, snap)
 	d.scheduleMirrorSync(snap.ID)
 	return snap, nil
@@ -987,6 +1015,14 @@ func (d *Daemon) pauseMirror(ctx context.Context, req protocol.MirrorPauseReques
 	// Hold the checkout while checking it, so a sync cannot change it in between.
 	j.applyMu.Lock()
 	defer j.applyMu.Unlock()
+	// A sync that ended meanwhile left the checkout in another state than the one read above.
+	rec, ok := d.mirrorRecord(j)
+	if !ok {
+		return protocol.MirrorSnapshot{}, fmt.Errorf("mirror %q not found", req.MirrorID)
+	}
+	if rec.Mirror.State != protocol.MirrorPaused {
+		return rec.Mirror, nil
+	}
 	gctx, cancel := context.WithTimeout(ctx, sessionMoveGitTimeout)
 	defer cancel()
 	statusHash, err := d.git.WorkingStateHash(gctx, rec.Mirror.TargetDir)
@@ -1064,6 +1100,7 @@ func (d *Daemon) stopMirror(ctx context.Context, req protocol.MirrorStopRequest)
 		}
 	}
 	rt.mu.Unlock()
+	defer d.conn.links.Sync()
 	if err := d.store.DeleteMirror(m.ID); err != nil {
 		d.logger().Warn("workspace mirror: delete", "mirror", m.ID, "err", err)
 	}

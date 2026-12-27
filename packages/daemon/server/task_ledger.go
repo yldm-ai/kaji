@@ -3,12 +3,14 @@
 package server
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"maps"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +21,15 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+var taskRecordEqualFast = reflect.TypeOf(protocol.TaskRecord{}).NumField() == 28 &&
+	reflect.TypeOf(protocol.TaskDispatcher{}).NumField() == 3 &&
+	reflect.TypeOf(protocol.TaskProgress{}).NumField() == 3 &&
+	reflect.TypeOf(protocol.TaskNeed{}).NumField() == 4 &&
+	reflect.TypeOf(protocol.TaskPullRequest{}).NumField() == 7 &&
+	reflect.TypeOf(protocol.TaskRollout{}).NumField() == 2 &&
+	reflect.TypeOf(protocol.TaskAcceptance{}).NumField() == 4 &&
+	reflect.TypeOf(protocol.TaskEvent{}).NumField() == 4
 
 const (
 	// taskEventDelay gathers the events of one change, such as a failed turn and the state after it, into one write.
@@ -107,7 +118,7 @@ func (l *taskLedger) close() {
 
 // change queues a change of a session's record; fn may be nil when only the session has to be read again.
 func (l *taskLedger) change(sessionID string, delay time.Duration, fn func(*taskChange)) {
-	if sessionID == "" {
+	if l == nil || sessionID == "" {
 		return
 	}
 	l.queueMu.Lock()
@@ -228,7 +239,20 @@ func (l *taskLedger) record(sessionID string, c taskChange, backfill bool) {
 	case !known:
 		r = l.recordFor(snap)
 	}
-	before, _ := json.Marshal(r)
+	var (
+		beforeRec  protocol.TaskRecord
+		beforeJSON []byte
+	)
+	if known {
+		if taskRecordEqualFast {
+			beforeRec = r
+			if len(r.PullRequests) > 0 {
+				beforeRec.PullRequests = slices.Clone(r.PullRequests)
+			}
+		} else {
+			beforeJSON, _ = json.Marshal(r)
+		}
+	}
 	now := time.Now().UTC()
 	if backfill {
 		now = snap.UpdatedAt.UTC()
@@ -243,20 +267,130 @@ func (l *taskLedger) record(sessionID string, c taskChange, backfill bool) {
 	if live {
 		l.follow(&r, snap, cmp.Or(state, protocol.SessionHookState(snap)), now)
 	}
-	if after, _ := json.Marshal(r); known && string(before) == string(after) {
-		return
+	if known {
+		if taskRecordEqualFast {
+			if taskRecordEqual(&beforeRec, &r) {
+				return
+			}
+		} else if afterJSON, _ := json.Marshal(r); bytes.Equal(beforeJSON, afterJSON) {
+			return
+		}
 	}
 	r.UpdatedAt = now
 	l.save(r)
 }
 
-func (l *taskLedger) save(r protocol.TaskRecord) {
+func taskRecordEqual(a, b *protocol.TaskRecord) bool {
+	if a.ID != b.ID ||
+		a.Key != b.Key ||
+		a.Title != b.Title ||
+		a.Prompt != b.Prompt ||
+		a.DispatchedBy != b.DispatchedBy ||
+		a.ServerID != b.ServerID ||
+		a.HostName != b.HostName ||
+		a.HostOffline != b.HostOffline ||
+		a.Provider != b.Provider ||
+		a.Model != b.Model ||
+		a.SessionID != b.SessionID ||
+		a.WorkspaceID != b.WorkspaceID ||
+		a.Branch != b.Branch ||
+		a.Worktree != b.Worktree ||
+		a.Status != b.Status ||
+		a.Outcome != b.Outcome ||
+		a.Phase != b.Phase ||
+		a.Checkpoint != b.Checkpoint ||
+		a.Failure != b.Failure ||
+		a.ContinuedOn != b.ContinuedOn ||
+		!sameJSONTime(a.CreatedAt, b.CreatedAt) ||
+		!sameJSONTime(a.UpdatedAt, b.UpdatedAt) ||
+		!sameJSONTimePtr(a.FinishedAt, b.FinishedAt) {
+		return false
+	}
+	if (a.Progress == nil) != (b.Progress == nil) || (a.Progress != nil && *a.Progress != *b.Progress) {
+		return false
+	}
+	if (a.Acceptance == nil) != (b.Acceptance == nil) {
+		return false
+	}
+	if a.Acceptance != nil {
+		if a.Acceptance.Status != b.Acceptance.Status ||
+			a.Acceptance.By != b.Acceptance.By ||
+			a.Acceptance.Note != b.Acceptance.Note ||
+			!sameJSONTime(a.Acceptance.At, b.Acceptance.At) {
+			return false
+		}
+	}
+	if len(a.Needs) != len(b.Needs) {
+		return false
+	}
+	for i := range a.Needs {
+		if a.Needs[i].Kind != b.Needs[i].Kind ||
+			a.Needs[i].Text != b.Needs[i].Text ||
+			a.Needs[i].AgeSeconds != b.Needs[i].AgeSeconds ||
+			!sameJSONTime(a.Needs[i].Since, b.Needs[i].Since) {
+			return false
+		}
+	}
+	if len(a.PullRequests) != len(b.PullRequests) {
+		return false
+	}
+	for i := range a.PullRequests {
+		ap, bp := &a.PullRequests[i], &b.PullRequests[i]
+		if ap.URL != bp.URL ||
+			ap.Number != bp.Number ||
+			ap.Title != bp.Title ||
+			ap.State != bp.State ||
+			ap.Checks != bp.Checks ||
+			ap.MergeCommit != bp.MergeCommit ||
+			(ap.Rollout == nil) != (bp.Rollout == nil) {
+			return false
+		}
+		if ap.Rollout != nil && (ap.Rollout.Version != bp.Rollout.Version || !sameJSONTime(ap.Rollout.SeenAt, bp.Rollout.SeenAt)) {
+			return false
+		}
+	}
+	if len(a.History) != len(b.History) {
+		return false
+	}
+	for i := range a.History {
+		if a.History[i].Type != b.History[i].Type ||
+			a.History[i].Status != b.History[i].Status ||
+			a.History[i].Detail != b.History[i].Detail ||
+			!sameJSONTime(a.History[i].At, b.History[i].At) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameJSONTime(a, b time.Time) bool {
+	if !a.Equal(b) {
+		return false
+	}
+	_, ao := a.Zone()
+	_, bo := b.Zone()
+	return ao == bo
+}
+
+func sameJSONTimePtr(a, b *time.Time) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return sameJSONTime(*a, *b)
+}
+
+// save logs an error as well as returning it: most records are written in the background, where nobody waits for the answer.
+func (l *taskLedger) save(r protocol.TaskRecord) error {
 	r.ServerID, r.HostName = l.serverID, l.name
 	if err := l.d.store.SaveTaskRecord(r); err != nil {
 		l.d.logger().Warn("task ledger: save record", "task", r.ID, "error", err)
-		return
+		return err
 	}
 	l.announce()
+	return nil
 }
 
 func isTask(snap protocol.SessionSnapshot, key string) bool {
@@ -671,6 +805,5 @@ func (l *taskLedger) update(id string, fn func(r *protocol.TaskRecord, now time.
 	now := time.Now().UTC()
 	fn(&r, now)
 	r.UpdatedAt = now
-	l.save(r)
-	return r, nil
+	return r, l.save(r)
 }

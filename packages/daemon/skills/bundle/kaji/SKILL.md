@@ -42,7 +42,7 @@ A session is one managed conversation with a coding agent, with an ID such as `s
 
 Keep the `sessionId` returned by `create_session`; every later call needs it.
 
-Some providers start with only the orchestration tools plus `tool_search` and `tool_call`. Search by purpose (`tool_search { query: "terminal" }`) to load the workspace, schedules, pull_requests or browser tools; if they do not show up in your tool list, call them through `tool_call { name, arguments }`.
+Some sessions start with only the orchestration tools plus `tool_search` and `tool_call`. Search by purpose (`tool_search { query: "terminal" }`) to load the workspace, schedules, pull_requests or browser tools; if they do not show up in your tool list, call them through `tool_call { name, arguments }`.
 
 ## Waiting
 
@@ -86,6 +86,7 @@ kaji stop <session-id>
 kaji lock ls                             # who holds and waits for what
 kaji lock acquire --reason "merge" && git push origin main && kaji lock release   # fails while another session holds the lock
 kaji swarm status                       # tasks of the swarms at work: state, host, why one waits
+kaji swarm end fg-1a2b3c4d              # ends a swarm as a whole; only when the user asks for it
 kaji swarm events --limit 50            # what happened to the tasks, newest last; --swarm or --session narrows it
 kaji workspace ls
 kaji workspace current --json             # read the status comment before replacing it
@@ -157,7 +158,7 @@ When you split work across worker worktrees, create them with `create_workspace`
 
 ## Visual replies
 
-Call `render_visual` when a picture answers better than prose: comparisons, benchmark or metric charts, tables with many columns, diagrams, and UI mockups. Keep the reply's text for what the visual does not say. Send one complete HTML document with inline CSS and scripts; chart libraries may load from `https://cdn.jsdelivr.net` or `https://unpkg.com`, but the page cannot fetch data, submit forms, or navigate at runtime, so embed the data in the page. Style it with `var(--kaji-bg)`, `--kaji-surface`, `--kaji-text`, `--kaji-muted`, `--kaji-accent` and `--kaji-border` (or `[data-theme=dark]` selectors) so it follows the user's light or dark theme. `<img>` paths to files in your workspace are inlined, so the visual keeps working after the files move; the stored page must stay under 2 MB. `height` is the card height in points (120 to 640); the user can expand the visual, copy its HTML, or save it.
+Call `render_visual` when a picture answers better than prose: comparisons, benchmark or metric charts, tables with many columns, diagrams, and UI mockups. Keep the reply's text for what the visual does not say. Send one complete HTML document with inline CSS and scripts; chart libraries may load from `https://cdn.jsdelivr.net` or `https://unpkg.com`, but the page cannot fetch data, submit forms, or navigate at runtime, so embed the data in the page. Style it with `var(--kaji-bg)`, `--kaji-surface`, `--kaji-text`, `--kaji-muted`, `--kaji-accent` and `--kaji-border` (or `[data-theme=dark]` selectors) so it follows the user's light or dark theme. `<img>` paths to files in your workspace are inlined, so the visual keeps working after the files move; the stored page must stay under 2 MB. An element with `onclick="kaji.prompt('Compare only the first two')"` offers a follow-up: pressing it puts those words into the user's message box, and the user sends them. `height` is the card height in points (120 to 640); the user can expand the visual, copy its HTML, or save it.
 
 ## Workflows
 

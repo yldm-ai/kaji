@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/applog"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localbuild"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -25,8 +26,10 @@ var projectConfig []byte
 
 func Root(cx *core.Scope) core.Node {
 	opts := state.BootOptions{DaemonURL: os.Getenv("KAJI_DAEMON_URL"), AutoStartLocal: true, LocalRevision: developmentRevision}
+	// Kaji and Kaji Studio are signed with one key.
+	opts.StudioKey, _ = backendrelease.Key(projectConfig)
 	if !core.App().Development && developmentRevision == "" {
-		opts.BackendKey, _ = backendrelease.Key(projectConfig)
+		opts.BackendKey = opts.StudioKey
 	}
 	if opts.DaemonURL == "" {
 		server, session := os.Getenv("KAJI_RESTART_SERVER"), os.Getenv("KAJI_RESTART_SESSION")
@@ -58,7 +61,7 @@ func main() {
 		fmt.Printf("%s %d", developmentRevision, protocol.ProtocolVersion)
 		return
 	}
-	if localbuild.Forward() {
+	if runCommand(os.Args[1:]) || localbuild.Forward() {
 		return
 	}
 	nsgo.Run(appMain(Root), nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.WindowTitleBar(core.TitleBarHidden, 0), nsgo.WindowConstraints(ade.WindowLimits), nsgo.LaunchFiles(launchProjectPaths))
@@ -67,6 +70,7 @@ func main() {
 // The saved regular frame is the restore target of the maximized main window.
 func appMain(view func(cx *core.Scope) core.Node) func(app *core.Scope) {
 	return func(app *core.Scope) {
+		applog.Start()
 		errtrack.Start(app)
 		uiserver.Start(app)
 		desktop.SetMainWindowFrame(app, state.SavedWindowFrame(app))

@@ -19,6 +19,8 @@ type retryTry struct {
 	say, tool   string
 	err         error
 	undelivered []string
+	// forgets marks the conversation as one the agent cannot reopen.
+	forgets bool
 }
 
 var errOverloaded = errors.New("API Error: 529 Overloaded")
@@ -44,8 +46,12 @@ func (p *retryProvider) RunTurn(ctx context.Context, req providers.TurnRequest, 
 	if try.say != "" {
 		sink.OnAssistantDelta(try.say)
 	}
+	handle := &protocol.SessionPersistenceHandle{Provider: "limit-test", ProviderSessionID: "native-1"}
+	if try.forgets {
+		handle.Metadata = map[string]any{"neverReopens": true}
+	}
 	return providers.TurnResult{
-		Persistence: &protocol.SessionPersistenceHandle{Provider: "limit-test", ProviderSessionID: "native-1"},
+		Persistence: handle,
 		Usage:       &protocol.SessionUsage{InputTokens: 100, OutputTokens: 10},
 		Undelivered: try.undelivered,
 	}, try.err
@@ -223,5 +229,39 @@ func TestRowsOfLastTry(t *testing.T) {
 	}
 	if got := rowsOfLastTry([]protocol.TimelineRow{row(1, nil)}); len(got) != 1 {
 		t.Errorf("rows without a retry = %+v", got)
+	}
+}
+
+func TestFailedTurnNamesItsKind(t *testing.T) {
+	for _, c := range []struct {
+		name, code string
+		err        error
+	}{
+		{"overloaded", protocol.ErrorCodeTurnServiceAway, errOverloaded},
+		{"no network", protocol.ErrorCodeTurnServiceAway, errors.New("API Error: Connection error.")},
+		{"wrong key", protocol.ErrorCodeTurnSignIn, errors.New("Invalid API key · Please run /login")},
+		{"named by the agent", protocol.ErrorCodeTurnSignIn, &providers.SignInError{Message: "API Error: 403 Your organization has been disabled."}},
+		{"no credit", protocol.ErrorCodeTurnNoCredit, errors.New("Credit balance is too low")},
+		{"a file about an author", "", errors.New("authors.txt: no space left on device")},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			mgr, _ := newRetryManager(t, 0, retryTry{err: c.err})
+			ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "limit-test"}, Prompt: "fix it"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var last protocol.TimelineItem
+			for deadline := time.Now().Add(10 * time.Second); last.Type != protocol.TimelineError && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+				if rows := activeRows(t, mgr, ag.ID); len(rows) > 0 {
+					last = rows[len(rows)-1].Item
+				}
+			}
+			if last.Type != protocol.TimelineError || last.ErrorCode != c.code || last.Text != c.err.Error() {
+				t.Fatalf("the turn ends with %s %q %q", last.Type, last.ErrorCode, last.Text)
+			}
+			if want := map[string]string{protocol.ErrorCodeTurnSignIn: "limit-test", protocol.ErrorCodeTurnNoCredit: "limit-test"}[c.code]; last.FromProvider != want {
+				t.Fatalf("the error is about %q, want %q", last.FromProvider, want)
+			}
+		})
 	}
 }

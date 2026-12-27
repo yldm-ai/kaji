@@ -89,6 +89,20 @@ func (r progressReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// The largest message each side reads: the clients and the daemon set maxPlainMessage as the read limit of a WebSocket, and a secure message arrives in records of its own.
+const (
+	maxPlainMessage  = 16 << 20
+	maxSecureMessage = 32 << 20
+)
+
+// MaxMessage is the largest message that the other side of t reads.
+func MaxMessage(t Transport) int {
+	if _, plain := t.(RawTransport); plain {
+		return maxPlainMessage
+	}
+	return maxSecureMessage
+}
+
 // RawTransport adapts a plain *websocket.Conn to Transport.
 type RawTransport struct {
 	Conn *websocket.Conn
@@ -274,7 +288,7 @@ func (s *SecureTransport) Read(ctx context.Context) (websocket.MessageType, []by
 		total := binary.BigEndian.Uint32(rec[1:5])
 		chunk := rec[5:]
 		if flags&recordFlagFirst != 0 {
-			if total > 32*1024*1024 {
+			if total > maxSecureMessage {
 				return 0, nil, errors.New("relay record exceeds maximum size")
 			}
 			kind = k
@@ -296,6 +310,9 @@ func (s *SecureTransport) Read(ctx context.Context) (websocket.MessageType, []by
 		}
 		if !started {
 			return 0, nil, errors.New("relay continuation chunk without first chunk")
+		}
+		if len(chunk) > int(expected)-len(assembled) {
+			return 0, nil, fmt.Errorf("relay length mismatch: got more than %d", expected)
 		}
 		assembled = append(assembled, chunk...)
 		if flags&recordFlagFinal != 0 {

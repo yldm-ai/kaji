@@ -40,6 +40,8 @@ type Envelope struct {
 	Payload            json.RawMessage     `json:"payload,omitempty"`
 	Recording          bool                `json:"recording,omitempty"`
 	ClientInfo         *HelloClientInfo    `json:"clientInfo,omitempty"`
+	// Permissions limits the session of a hello to these, whatever its credential would give it. No later hello on the connection widens it again.
+	Permissions []DaemonPermission `json:"permissions,omitempty"`
 }
 
 // ClientCapabilities advertises optional features supported by a connected socket.
@@ -60,6 +62,8 @@ type ServerFeatures struct {
 	ChatBots bool `json:"chatBots,omitempty"`
 	// ChatApps means that these are also the kinds whose NeedsApp is true.
 	ChatApps bool `json:"chatApps,omitempty"`
+	// PluginChats means that BotConnectorPlugin is one of these kinds too.
+	PluginChats bool `json:"pluginChats,omitempty"`
 	// RunningScripts means script.running.request lists the scripts that run in every workspace.
 	RunningScripts bool `json:"runningScripts,omitempty"`
 	// SessionFiles means session.files.request lists the files a session wrote or edited.
@@ -72,6 +76,10 @@ type ServerFeatures struct {
 	BackupModels bool `json:"backupModels,omitempty"`
 	// QuickReplies means the daemon keeps DaemonConfig.QuickReplies.
 	QuickReplies bool `json:"quickReplies,omitempty"`
+	// KajiToolSearch means the daemon keeps DaemonConfig.KajiToolSearch.
+	KajiToolSearch bool `json:"kajiToolSearch,omitempty"`
+	// AgentIdle means the daemon follows DaemonConfig.AgentIdleMinutes.
+	AgentIdle bool `json:"agentIdle,omitempty"`
 	// SendFailedChecks means the daemon follows DaemonConfig.SendFailedChecks.
 	SendFailedChecks    bool `json:"sendFailedChecks,omitempty"`
 	DispatchAttachments bool `json:"dispatchAttachments,omitempty"`
@@ -99,6 +107,8 @@ type ServerFeatures struct {
 	StudioProfile bool `json:"studioProfile,omitempty"`
 	// WebhookLog means webhook endpoints keep a delivery log, take a test delivery, and know senders that make their own secret (WebhookSenderSecret).
 	WebhookLog bool `json:"webhookLog,omitempty"`
+	// WebhookPayload means a schedule's prompt can take the request body of its webhook with {{payload}} (ScheduleRunTrigger.Payload).
+	WebhookPayload bool `json:"webhookPayload,omitempty"`
 	// DaemonLifecycle advertises restart_server_request, shutdown_server_request, diagnostics.request and daemon.logs.request.
 	DaemonLifecycle bool `json:"daemonLifecycle,omitempty"`
 	// TerminalsSurviveRestart means terminals run in detached PTY workers that outlive a daemon restart.
@@ -107,8 +117,8 @@ type ServerFeatures struct {
 	UpdateGate bool `json:"updateGate,omitempty"`
 	// ArenaChecks means an arena can judge its entries with a command and the daemon remembers whose work was kept.
 	ArenaChecks bool `json:"arenaChecks,omitempty"`
-	// Cluster advertises daemon.cluster.get_status.request and daemon.cluster.action.request.
-	Cluster bool `json:"cluster,omitempty"`
+	// DaemonVersion advertises daemon.version.get_status.request and daemon.version.action.request.
+	DaemonVersion bool `json:"daemonVersion,omitempty"`
 	// AgentWorker advertises session.worker.get.request, on hosts where sessions run in worker processes.
 	AgentWorker bool `json:"sessionWorker,omitempty"`
 	// Placement means the daemon reports its load and follows CreateWorkspaceRequest.Placement.
@@ -119,8 +129,12 @@ type ServerFeatures struct {
 	Proxy bool `json:"proxy,omitempty"`
 	// ProxyTest advertises proxy.test.request.
 	ProxyTest bool `json:"proxyTest,omitempty"`
+	// ArchiveFinished means the daemon archives finished sessions after DaemonConfig.ArchiveFinishedAfter.
+	ArchiveFinished bool `json:"archiveFinished,omitempty"`
 	// WorktreeFolder means the daemon keeps and follows DaemonConfig.Worktrees.
 	WorktreeFolder bool `json:"worktreeFolder,omitempty"`
+	// GitDefaults means WorktreesConfig has a branch prefix, a base branch and PushAfterCommit.
+	GitDefaults bool `json:"gitDefaults,omitempty"`
 	// CloudNodes advertises the cloud.* requests.
 	CloudNodes bool `json:"cloudNodes,omitempty"`
 	// ControlCenter advertises the control.* requests.
@@ -135,6 +149,10 @@ type ServerFeatures struct {
 	RemoteDesktopVideo bool `json:"remoteDesktopVideo,omitempty"`
 	// RemoteDesktopFit means a stream can show the window in front in the shape of the client's screen (RemoteDesktopStartRequest.FitWidth).
 	RemoteDesktopFit bool `json:"remoteDesktopFit,omitempty"`
+	// RemoteSimulators advertises remote_desktop.simulators.request and remote_desktop.simulator.set.request.
+	RemoteSimulators bool `json:"remoteSimulators,omitempty"`
+	// RemoteDeviceButtons advertises remote_desktop.device.press.request and remote_desktop.device.shot.request.
+	RemoteDeviceButtons bool `json:"remoteDeviceButtons,omitempty"`
 	// ProjectIcons advertises project.icon.request.
 	ProjectIcons bool `json:"projectIcons,omitempty"`
 	// ProjectSetupSuggest advertises project.setup.suggest.request.
@@ -157,6 +175,8 @@ type ServerFeatures struct {
 	BoardProjects bool `json:"boardProjects,omitempty"`
 	// BoardPause means a board can have hours in which it starts nothing (BoardAutoRunSetRequest.Pause).
 	BoardPause bool `json:"boardPause,omitempty"`
+	// BoardRestart means a card that has started can be started over (BoardCardStartRequest).
+	BoardRestart bool `json:"boardRestart,omitempty"`
 	// BoardIssues advertises the board.issues.* requests and board.issue.open.request.
 	BoardIssues bool `json:"boardIssues,omitempty"`
 	// Loops advertises the schedule.loop.* requests and schedules that end on a condition (Schedule.Until).
@@ -189,18 +209,28 @@ type ServerFeatures struct {
 	TerminalQuotes bool `json:"terminalQuotes,omitempty"`
 	// ImprovePrompts advertises session.metadata.improve_prompt.request.
 	ImprovePrompts bool `json:"improvePrompts,omitempty"`
+	// StartRepository advertises checkout.init.request.
+	StartRepository bool `json:"startRepository,omitempty"`
 	// TranslateReplies advertises session.metadata.translate.request.
 	TranslateReplies bool `json:"translateReplies,omitempty"`
 	// SuggestReplies advertises session.metadata.suggest_replies.request.
 	SuggestReplies bool `json:"suggestReplies,omitempty"`
 	// SwarmStatus advertises swarm.status.request and swarm.events.request.
 	SwarmStatus bool `json:"swarmStatus,omitempty"`
+	// SwarmEnd advertises swarm.end.request and swarms.changed.
+	SwarmEnd bool `json:"swarmEnd,omitempty"`
 	// McpDirectory advertises mcp_directory.search.request.
 	McpDirectory bool `json:"mcpDirectory,omitempty"`
+	// Addresses advertises SealedPath and DaemonConfig.Addresses.
+	Addresses bool `json:"addresses,omitempty"`
+	// FleetEntry means that the daemon passes every device on to the hosts of the fleet, with the rights that the device has here, and that it follows Envelope.Permissions.
+	FleetEntry bool `json:"fleetEntry,omitempty"`
 	// FleetSync advertises hub.fleet.sync.request.
 	FleetSync bool `json:"fleetSync,omitempty"`
 	// NodeCredentials advertises node.credentials.prepare.request.
 	NodeCredentials bool `json:"nodeCredentials,omitempty"`
+	// ModelHeaders means Kaji's own agent sends the headers in KajiAgentHeadersEnv, and a KeptHeaderValue in them keeps the saved value.
+	ModelHeaders bool `json:"modelHeaders,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.
@@ -229,6 +259,8 @@ type ServerInfoPayload struct {
 	Access *SessionAccess `json:"access,omitempty"`
 	// IssuedCredential is set once, when the hello redeemed a pairing invitation: the client stores it and sends it as its auth token from then on.
 	IssuedCredential string `json:"issuedCredential,omitempty"`
+	// Addresses are where this daemon can be reached now, as in PairingOffer, for a client on another computer.
+	Addresses string `json:"addresses,omitempty"`
 }
 
 // MaxOutboundBufferBytes is the per-socket outbound high-water mark (8 MiB).

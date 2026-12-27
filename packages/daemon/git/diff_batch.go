@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -57,13 +59,13 @@ func runGitBounded(ctx context.Context, cwd string, maxBytes int, args ...string
 func execGitBounded(ctx context.Context, cwd string, env []string, maxBytes int, args ...string) (string, bool, *gitCmdError) {
 	cmdCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := exec.CommandContext(cmdCtx, "git", args...)
+	cmd := gitbin.Command(cmdCtx, args...)
 	cmd.Dir = cwd
 	cmd.Env = env
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = gitGrace
-	stopWithChildren(cmd)
+	procgroup.StopSession(cmd)
 	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {
 		return "", false, &gitCmdError{args: args, err: err}
@@ -76,7 +78,7 @@ func execGitBounded(ctx context.Context, cwd string, env []string, maxBytes int,
 	_, readErr := buf.ReadFrom(limited)
 	if buf.Len() > maxBytes {
 		cancel()
-		killChildren(cmd)
+		procgroup.KillSession(cmd)
 		_ = stdoutPipe.Close()
 		_ = cmd.Wait()
 		return "", true, nil
@@ -89,15 +91,15 @@ func execGitBounded(ctx context.Context, cwd string, env []string, maxBytes int,
 		waitErr = readErr
 	}
 	if ctx.Err() != nil {
-		killChildren(cmd)
+		procgroup.KillSession(cmd)
 		waitErr = ctx.Err()
 	}
 	return buf.String(), false, &gitCmdError{args: args, stdout: buf.String(), stderr: stderr.String(), err: waitErr}
 }
 
 var (
-	looseZlibPool   sync.Pool
-	looseBufioPool  = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 8*1024) }}
+	looseZlibPool  sync.Pool
+	looseBufioPool = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 8*1024) }}
 )
 
 // readLooseBlob reads an uncompressed git blob directly from <commonDir>/objects/xx/yyyy...
@@ -215,11 +217,11 @@ func batchReadBlobsWithCache(ctx context.Context, cwd, commonDir string, cache *
 		ctx, cancel = context.WithTimeout(ctx, gitTimeout)
 		defer cancel()
 	}
-	cmd := exec.CommandContext(ctx, "git", "--no-optional-locks", "cat-file", "--batch")
+	cmd := gitbin.Command(ctx, "--no-optional-locks", "cat-file", "--batch")
 	cmd.Dir = cwd
 	cmd.Env = gitEnv()
 	cmd.WaitDelay = gitGrace
-	stopWithChildren(cmd)
+	procgroup.StopSession(cmd)
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

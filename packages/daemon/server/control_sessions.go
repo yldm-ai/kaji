@@ -15,8 +15,8 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/repowatch"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -44,8 +44,8 @@ type branchRead struct {
 	git    protocol.ControlSessionGit
 }
 
-// sessions reports on the sessions that req chooses, of this daemon and, for the control center, of its hosts. A host that cannot be asked is reported as last known.
-func (c *controlCenter) sessions(ctx context.Context, req protocol.ControlSessionsRequest) protocol.ControlSessionsResponse {
+// sessions reports on the sessions that req chooses, of this daemon and of all hosts: the control center asks those that it follows, and any other daemon, which has no control center to ask, asks the hosts with the rights of the client. A host that cannot be asked is reported as last known.
+func (c *controlCenter) sessions(ctx context.Context, client *wsClient, req protocol.ControlSessionsRequest) protocol.ControlSessionsResponse {
 	cfg := c.config()
 	// The config was validated when it was read.
 	needsAfter, _ := cfg.StuckAfter()
@@ -54,21 +54,41 @@ func (c *controlCenter) sessions(ctx context.Context, req protocol.ControlSessio
 
 	type source struct {
 		host     *controlHost
-		cli      *client.Client
+		call     func(ctx context.Context, msgType string, req, out any) error
 		identity protocol.ControlSessionReport
 		err      string
 		reports  []protocol.ControlSessionReport
 		answered bool
 	}
 	var sources []*source
+	var others []protocol.ConnectedHost
+	if client != nil && !req.Local && !c.on() && (c.d.isControl() || !client.viaLink()) {
+		var err error
+		if others, err = c.d.fleetHosts(); err != nil {
+			c.d.logger().Warn("list the hosts for their sessions", "error", err)
+		}
+	}
 	c.mu.Lock()
-	for _, h := range c.hostsLocked() {
+	hosts := c.hostsLocked()
+	for _, h := range others {
+		if !h.Disabled && h.ServerID != "" {
+			hosts = append(hosts, &controlHost{id: h.ID, serverID: h.ServerID, name: h.Name, online: h.Status == hub.LinkOnline})
+		}
+	}
+	for _, h := range hosts {
 		if h != c.local && req.Local || req.Host != "" && !slices.Contains([]string{h.id, h.serverID}, req.Host) && !strings.EqualFold(h.name, req.Host) {
 			continue
 		}
 		s := &source{host: h, identity: protocol.ControlSessionReport{HostID: h.id, ServerID: h.serverID, HostName: h.name, HostOffline: !h.online}}
 		if h != c.local && h.online {
-			s.cli, s.err = h.cli, h.err
+			s.err = h.err
+			if h.cli != nil {
+				s.call = h.cli.Call
+			} else if len(others) > 0 {
+				s.call = func(ctx context.Context, msgType string, req, out any) error {
+					return c.d.callHost(ctx, client, h.serverID, msgType, req, out)
+				}
+			}
 			if h.ready && !h.reportsProgress {
 				s.err = "The host runs an older Kaji; update it to see progress, git and pull request details."
 			}
@@ -83,11 +103,11 @@ func (c *controlCenter) sessions(ctx context.Context, req protocol.ControlSessio
 			switch {
 			case s.host == c.local:
 				s.reports, s.answered = c.d.sessionReports(ctx, req.Archived, req.Brief), true
-			case s.cli != nil && s.err == "":
+			case s.call != nil && s.err == "":
 				ctx, cancel := context.WithTimeout(ctx, controlSessionsTimeout)
 				defer cancel()
 				var res protocol.ControlSessionsResponse
-				err := s.cli.Call(ctx, protocol.MsgControlSessionsReq, protocol.ControlSessionsRequest{Local: true, Archived: req.Archived, Brief: req.Brief}, &res)
+				err := s.call(ctx, protocol.MsgControlSessionsReq, protocol.ControlSessionsRequest{Local: true, Archived: req.Archived, Brief: req.Brief}, &res)
 				if err != nil {
 					s.err = "The host did not answer: " + err.Error()
 				} else {
@@ -167,7 +187,7 @@ func chosen(r *protocol.ControlSessionReport, req protocol.ControlSessionsReques
 func baseReport(s protocol.ControlSession) protocol.ControlSessionReport {
 	r := protocol.ControlSessionReport{
 		SessionID: s.ID, Title: s.Title, ParentSessionID: s.ParentSessionID, Provider: s.Provider, Model: s.Model,
-		WorkspaceID: s.WorkspaceID, Repository: s.Repository, Branch: s.Branch, State: s.State, ProgressAt: s.ProgressAt,
+		WorkspaceID: s.WorkspaceID, Repository: s.Repository, Branch: s.Branch, State: s.State, ProgressAt: s.ProgressAt, Error: s.Error,
 	}
 	r.Activity, r.Percent, r.Step, r.Steps = s.Progress.Now()
 	urls := s.PullRequests
@@ -230,7 +250,16 @@ func quietRank(a protocol.SessionSnapshot) int {
 
 // sessionReport is the report on snap without what git says.
 func (d *Daemon) sessionReport(snap protocol.SessionSnapshot) (protocol.ControlSessionReport, protocol.Workspace) {
-	r := baseReport(d.controlSession(snap))
+	hs, ws, refs := d.hookSessionParts(snap)
+	cs := protocol.ControlSession{
+		HookSession:     hs,
+		State:           protocol.SessionHookState(snap),
+		NeedsInputSince: protocol.SessionHookNeedsInputSince(snap),
+		Requests:        d.askedNeeds(snap),
+		Progress:        snap.Progress,
+		ProgressAt:      sessionProgressAt(snap),
+	}
+	r := baseReport(cs)
 	r.Error, r.WaitingFor = snap.LastError, waitingFor(snap)
 	last, updated := snap.UpdatedAt, snap.UpdatedAt
 	r.UpdatedAt = &updated
@@ -242,17 +271,12 @@ func (d *Daemon) sessionReport(snap protocol.SessionSnapshot) (protocol.ControlS
 		r.Phase = observedPhase(snap)
 	}
 
-	ws, ok, err := d.store.GetWorkspace(snap.WorkspaceID)
-	if err != nil || !ok {
-		ws = protocol.Workspace{}
-	}
 	r.BaseBranch = ws.BaseBranch
 	r.Directory, r.Worktree = snap.Cwd, ws.Kind == protocol.WorkspaceKindWorktree
 	if snap.WorkFolder != "" {
 		r.Directory, r.Worktree = snap.WorkFolder, true
 	}
 
-	refs, _ := d.store.ListSessionPRRefs(snap.ID)
 	for i := range r.PullRequests {
 		p := &r.PullRequests[i]
 		if j := slices.IndexFunc(refs, func(ref protocol.SessionPRRef) bool { return ref.URL == p.URL }); j >= 0 {
@@ -436,9 +460,11 @@ func (d *Daemon) readBranch(ctx context.Context, r *protocol.ControlSessionRepor
 			if reads.m == nil {
 				reads.m = map[string]branchRead{}
 			}
-			for k, old := range reads.m {
-				if time.Since(old.git.ReadAt) > controlFinishedFor {
-					delete(reads.m, k)
+			if len(reads.m) > 64 {
+				for k, old := range reads.m {
+					if time.Since(old.git.ReadAt) > controlFinishedFor {
+						delete(reads.m, k)
+					}
 				}
 			}
 			reads.m[key] = last
@@ -466,37 +492,45 @@ func (k knownPulls) add(list []repowatch.Known) {
 }
 
 func (k knownPulls) fill(r *protocol.ControlSessionReport) {
+	extra := k.bySession[[2]string{r.ServerID, r.SessionID}]
+	if len(r.PullRequests) == 0 && len(extra) == 0 {
+		return
+	}
 	r.PullRequests = slices.Clone(r.PullRequests)
-	for _, p := range k.bySession[[2]string{r.ServerID, r.SessionID}] {
+	for _, p := range extra {
 		if !slices.ContainsFunc(r.PullRequests, func(have protocol.ControlSessionPullRequest) bool { return have.URL == p.URL }) {
 			r.PullRequests = append(r.PullRequests, protocol.ControlSessionPullRequest{Number: p.Number, URL: p.URL})
 		}
 	}
-	for i := range r.PullRequests {
-		p := &r.PullRequests[i]
-		known, ok := k.byURL[p.URL]
-		if !ok {
-			continue
-		}
-		p.Title, p.Draft = cmp.Or(known.Title, p.Title), known.Draft
-		if p.CheckedAt != nil && !known.ReadAt.After(*p.CheckedAt) {
-			continue
-		}
-		p.State, p.CheckedAt, p.BehindBase = cmp.Or(known.State, p.State), &known.ReadAt, known.Behind
-		if known.Mergeable != nil {
-			p.Conflict = !*known.Mergeable
-		}
-		switch {
-		case !known.ChecksKnown:
-		case len(known.Failed) > 0:
-			p.Checks, p.FailedChecks = protocol.ChecksFailed, known.Failed
-		case !known.Settled:
-			p.Checks, p.FailedChecks = protocol.ChecksPending, nil
-		case p.Checks != protocol.ChecksNone:
-			p.Checks, p.FailedChecks = protocol.ChecksPassing, nil
+	if len(k.byURL) > 0 {
+		for i := range r.PullRequests {
+			p := &r.PullRequests[i]
+			known, ok := k.byURL[p.URL]
+			if !ok {
+				continue
+			}
+			p.Title, p.Draft = cmp.Or(known.Title, p.Title), known.Draft
+			if p.CheckedAt != nil && !known.ReadAt.After(*p.CheckedAt) {
+				continue
+			}
+			p.State, p.CheckedAt, p.BehindBase = cmp.Or(known.State, p.State), &known.ReadAt, known.Behind
+			if known.Mergeable != nil {
+				p.Conflict = !*known.Mergeable
+			}
+			switch {
+			case !known.ChecksKnown:
+			case len(known.Failed) > 0:
+				p.Checks, p.FailedChecks = protocol.ChecksFailed, known.Failed
+			case !known.Settled:
+				p.Checks, p.FailedChecks = protocol.ChecksPending, nil
+			case p.Checks != protocol.ChecksNone:
+				p.Checks, p.FailedChecks = protocol.ChecksPassing, nil
+			}
 		}
 	}
-	slices.SortStableFunc(r.PullRequests, func(a, b protocol.ControlSessionPullRequest) int { return cmp.Compare(b.Number, a.Number) })
+	if len(r.PullRequests) > 1 {
+		slices.SortStableFunc(r.PullRequests, func(a, b protocol.ControlSessionPullRequest) int { return cmp.Compare(b.Number, a.Number) })
+	}
 }
 
 // digestSessions leaves out the sessions that finished long ago, and counts them.

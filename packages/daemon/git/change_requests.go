@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -653,7 +654,7 @@ func (s *Service) branchOffPullRequestWorktree(ctx context.Context, req protocol
 	cancel()
 	branch := strings.TrimSpace(req.Branch)
 	if branch == "" {
-		branch = AutoBranchName(fmt.Sprintf("pr-%d", number))
+		branch = s.AutoBranchName(fmt.Sprintf("pr-%d", number))
 	}
 	if err := validateBranchName(ctx, req.RepoRoot, branch); err != nil {
 		return protocol.WorktreeCreateResult{}, err
@@ -772,21 +773,127 @@ func samePath(a, b string) bool {
 	return filepath.Clean(a) == filepath.Clean(b)
 }
 
-const prTimelineQuery = `query($owner: String!, $name: String!, $number: Int!) {
+const prTimelineQuery = `query($owner: String!, $name: String!, $number: Int!, $reviewsAfter: String, $threadsAfter: String) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       number reviewDecision
       comments(last: 100) { nodes { id url body createdAt author { login } } }
-      reviews(first: 100) { nodes { id url body state submittedAt author { login } } }
-      reviewThreads(first: 50) {
+      reviews(first: 100, after: $reviewsAfter) { pageInfo { hasNextPage endCursor } nodes { id url body state submittedAt author { login } } }
+      reviewThreads(first: 50, after: $threadsAfter) {
+        pageInfo { hasNextPage endCursor }
         nodes {
           id isResolved isOutdated path line startLine
-          comments(first: 50) { nodes { id url body createdAt author { login } pullRequestReview { id } } }
+          comments(first: 100) { pageInfo { hasNextPage endCursor } nodes { id url body createdAt author { login } pullRequestReview { id } } }
         }
       }
     }
   }
 }`
+
+// reviewPages is how far the reviews and review threads of a pull request have been read. The queries for them return a page of each.
+type reviewPages struct {
+	reviews, threads string
+}
+
+// args are the arguments of gh that ask for the page after the last one read.
+func (p *reviewPages) args() []string {
+	var args []string
+	if p.reviews != "" {
+		args = append(args, "-f", "reviewsAfter="+p.reviews)
+	}
+	if p.threads != "" {
+		args = append(args, "-f", "threadsAfter="+p.threads)
+	}
+	return args
+}
+
+// read notes the page in body and reports whether another one follows. After the last page of one of the two, its cursor stays at the end, where nothing more comes.
+func (p *reviewPages) read(body []byte) bool {
+	type connection struct {
+		PageInfo struct {
+			HasNextPage bool   `json:"hasNextPage"`
+			EndCursor   string `json:"endCursor"`
+		} `json:"pageInfo"`
+	}
+	var raw struct {
+		Data struct {
+			Repository struct {
+				PullRequest struct {
+					Reviews       connection `json:"reviews"`
+					ReviewThreads connection `json:"reviewThreads"`
+				} `json:"pullRequest"`
+			} `json:"repository"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(body, &raw) != nil {
+		return false
+	}
+	advance := func(at *string, c connection) bool {
+		moved := c.PageInfo.EndCursor != "" && c.PageInfo.EndCursor != *at
+		if moved {
+			*at = c.PageInfo.EndCursor
+		}
+		return moved && c.PageInfo.HasNextPage
+	}
+	moreReviews := advance(&p.reviews, raw.Data.Repository.PullRequest.Reviews)
+	moreThreads := advance(&p.threads, raw.Data.Repository.PullRequest.ReviewThreads)
+	return moreReviews || moreThreads
+}
+
+// threadCommentsQuery reads the comments of a review thread that follow the ones read with it, with the fields of both queries that list threads.
+const threadCommentsQuery = `query($thread: ID!, $commentsAfter: String!) {
+  node(id: $thread) {
+    ... on PullRequestReviewThread {
+      comments(first: 100, after: $commentsAfter) { pageInfo { hasNextPage endCursor } nodes { id url body createdAt publishedAt author { login } pullRequestReview { id } } }
+    }
+  }
+}`
+
+// completeThreads adds to the review threads in body, an answer to a query that lists them, the comments that did not fit into it. query asks GitHub for more with the given arguments of gh.
+func completeThreads(body []byte, query func(args ...string) ([]byte, error)) ([]byte, error) {
+	var doc map[string]any
+	if json.Unmarshal(body, &doc) != nil {
+		return body, nil
+	}
+	threads, _ := jsonAt(doc, "data", "repository", "pullRequest", "reviewThreads", "nodes").([]any)
+	for _, thread := range threads {
+		id, _ := jsonAt(thread, "id").(string)
+		comments, _ := jsonAt(thread, "comments").(map[string]any)
+		after := ""
+		for page := comments; jsonAt(page, "pageInfo", "hasNextPage") == true; {
+			cursor, _ := jsonAt(page, "pageInfo", "endCursor").(string)
+			if cursor == after {
+				break
+			}
+			after = cursor
+			out, err := query("-f", "query="+threadCommentsQuery, "-f", "thread="+id, "-f", "commentsAfter="+after)
+			if err != nil {
+				return nil, err
+			}
+			var answer map[string]any
+			if err := json.Unmarshal(out, &answer); err != nil {
+				return nil, err
+			}
+			if failed, _ := answer["errors"].([]any); len(failed) > 0 {
+				return nil, fmt.Errorf("%v", jsonAt(failed[0], "message"))
+			}
+			page, _ = jsonAt(answer, "data", "node", "comments").(map[string]any)
+			read, _ := comments["nodes"].([]any)
+			more, _ := page["nodes"].([]any)
+			comments["nodes"] = append(read, more...)
+		}
+	}
+	return json.Marshal(doc)
+}
+
+// jsonAt returns the value under keys in decoded JSON, nil when there is none.
+func jsonAt(v any, keys ...string) any {
+	for _, key := range keys {
+		m, _ := v.(map[string]any)
+		v = m[key]
+	}
+	return v
+}
 
 // PRActivity reads a pull request's reviews, conversation comments and inline review threads. number 0 means the PR of the branch checked out at cwd.
 func (s *Service) PRActivity(ctx context.Context, cwd string, number int) (protocol.PRTimeline, error) {
@@ -807,13 +914,36 @@ func (s *Service) PRActivity(ctx context.Context, cwd string, number int) (proto
 	if err != nil {
 		return protocol.PRTimeline{}, err
 	}
-	out, err := runGHTimeout(ctx, cwd, 20*time.Second, "api", "graphql",
-		"-f", "query="+prTimelineQuery,
-		"-f", "owner="+owner, "-f", "name="+name, "-F", "number="+strconv.Itoa(number))
-	if err != nil {
-		return protocol.PRTimeline{}, err
+	var tl protocol.PRTimeline
+	var pages reviewPages
+	query := func(args ...string) ([]byte, error) {
+		return runGHTimeout(ctx, cwd, 20*time.Second, append([]string{"api", "graphql"}, args...)...)
 	}
-	return parsePRActivity(out, number)
+	for first := true; ; first = false {
+		args := []string{"-f", "query=" + prTimelineQuery, "-f", "owner=" + owner, "-f", "name=" + name, "-F", "number=" + strconv.Itoa(number)}
+		out, err := query(append(args, pages.args()...)...)
+		if err != nil {
+			return protocol.PRTimeline{}, err
+		}
+		if out, err = completeThreads(out, query); err != nil {
+			return protocol.PRTimeline{}, err
+		}
+		page, err := parsePRActivity(out, number)
+		if err != nil {
+			return protocol.PRTimeline{}, err
+		}
+		if first {
+			tl = page
+		} else {
+			// Every page repeats the conversation.
+			tl.Items = append(tl.Items, slices.DeleteFunc(page.Items, func(it protocol.PRTimelineItem) bool { return it.Kind == "comment" })...)
+		}
+		if !pages.read(out) {
+			break
+		}
+	}
+	sortTimeline(tl.Items)
+	return tl, nil
 }
 
 type ghAuthor struct {
@@ -1069,7 +1199,7 @@ func RetryAfter(headers http.Header, now time.Time, force bool) (time.Time, bool
 	return time.Time{}, false
 }
 
-const changeRequestSnapshotQuery = `query($owner: String!, $name: String!, $number: Int!) {
+const changeRequestSnapshotQuery = `query($owner: String!, $name: String!, $number: Int!, $reviewsAfter: String, $threadsAfter: String) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       title state headRefOid reviewDecision mergeable mergeStateStatus
@@ -1085,8 +1215,8 @@ const changeRequestSnapshotQuery = `query($owner: String!, $name: String!, $numb
         }
       }
       comments(last: 100) { nodes { id url } }
-      reviews(first: 100) { nodes { id url state submittedAt } }
-      reviewThreads(first: 50) { nodes { id isResolved comments(first: 10) { nodes { id url publishedAt } } } }
+      reviews(first: 100, after: $reviewsAfter) { pageInfo { hasNextPage endCursor } nodes { id url state submittedAt } }
+      reviewThreads(first: 50, after: $threadsAfter) { pageInfo { hasNextPage endCursor } nodes { id isResolved comments(first: 100) { pageInfo { hasNextPage endCursor } nodes { id url publishedAt } } } }
     }
   }
 }`
@@ -1112,34 +1242,70 @@ func (s *Service) ReadGitHubChangeRequest(ctx context.Context, canonical string)
 	if owner == "" || number == 0 {
 		return protocol.ChangeRequestSnapshot{}, fmt.Errorf("invalid change request URL %q", canonical)
 	}
-	args := []string{"api", "graphql", "--include"}
+	command := []string{"api", "graphql", "--include"}
 	if host != "github.com" {
-		args = append(args, "--hostname", host)
+		command = append(command, "--hostname", host)
 	}
-	args = append(args, "-f", "query="+changeRequestSnapshotQuery, "-f", "owner="+owner, "-f", "name="+repo, "-F", "number="+strconv.Itoa(number))
 	wd, _ := os.Getwd()
-	out, runErr := runGHTimeout(ctx, wd, 30*time.Second, args...)
-	status, headers, body := ParseCLIHTTPResponse(string(out))
-	now := time.Now()
-	if status == 403 || status == 429 {
-		resetAt, _ := RetryAfter(headers, now, true)
-		return protocol.ChangeRequestSnapshot{}, &RateLimitError{Host: host, ResetAt: resetAt}
+	// spent is the error to pause the host with once an answer used the last of the quota; nothing more is asked then.
+	var spent *RateLimitError
+	query := func(args ...string) ([]byte, error) {
+		if spent != nil {
+			return nil, spent
+		}
+		out, runErr := runGHTimeout(ctx, wd, 30*time.Second, slices.Concat(command, args)...)
+		status, headers, body := ParseCLIHTTPResponse(string(out))
+		now := time.Now()
+		if status == 403 || status == 429 {
+			resetAt, _ := RetryAfter(headers, now, true)
+			return nil, &RateLimitError{Host: host, ResetAt: resetAt}
+		}
+		if runErr != nil && status == 0 {
+			return nil, runErr
+		}
+		if status >= 400 {
+			return nil, fmt.Errorf("GitHub responded %d for %s", status, canonical)
+		}
+		if resetAt, ok := RetryAfter(headers, now, false); ok {
+			spent = &RateLimitError{Host: host, ResetAt: resetAt}
+		}
+		return []byte(body), nil
 	}
-	if runErr != nil && status == 0 {
-		return protocol.ChangeRequestSnapshot{}, runErr
+	args := []string{"-f", "query=" + changeRequestSnapshotQuery, "-f", "owner=" + owner, "-f", "name=" + repo, "-F", "number=" + strconv.Itoa(number)}
+	var snap protocol.ChangeRequestSnapshot
+	var pages reviewPages
+	for first := true; ; first = false {
+		body, err := query(slices.Concat(args, pages.args())...)
+		if err != nil {
+			return protocol.ChangeRequestSnapshot{}, err
+		}
+		if body, err = completeThreads(body, query); err != nil {
+			return protocol.ChangeRequestSnapshot{}, err
+		}
+		page, err := ParseGitHubChangeRequestSnapshot(body)
+		if err != nil {
+			return protocol.ChangeRequestSnapshot{}, err
+		}
+		if first {
+			snap = page
+		} else {
+			snap.UnresolvedThreads += page.UnresolvedThreads
+			// Every page repeats the conversation.
+			snap.Activity = append(snap.Activity, slices.DeleteFunc(page.Activity, func(a protocol.ChangeRequestActivity) bool { return a.Kind == "comment" })...)
+		}
+		more := pages.read(body)
+		if spent != nil {
+			if more {
+				// A count of only some threads would look like threads that were resolved.
+				snap = protocol.ChangeRequestSnapshot{}
+			}
+			// The read succeeded but used the last of the quota: pause the host before the next poll.
+			return snap, spent
+		}
+		if !more {
+			return snap, nil
+		}
 	}
-	if status >= 400 {
-		return protocol.ChangeRequestSnapshot{}, fmt.Errorf("GitHub responded %d for %s", status, canonical)
-	}
-	snap, err := ParseGitHubChangeRequestSnapshot([]byte(body))
-	if err != nil {
-		return protocol.ChangeRequestSnapshot{}, err
-	}
-	if resetAt, ok := RetryAfter(headers, now, false); ok {
-		// The read succeeded but used the last of the quota: pause the host before the next poll.
-		return snap, &RateLimitError{Host: host, ResetAt: resetAt}
-	}
-	return snap, nil
 }
 
 // ParseGitHubChangeRequestSnapshot converts the snapshot GraphQL response into a ChangeRequestSnapshot.

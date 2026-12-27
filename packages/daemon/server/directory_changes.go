@@ -239,7 +239,14 @@ func (sh *structHasher) writeStringMap(m map[string]string, omitempty bool) {
 var (
 	projectTypedFast   = reflect.TypeOf(protocol.Project{}).NumField() == 18
 	workspaceTypedFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 42
-	sessionTypedFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 59 &&
+	sessionTypedFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 60 &&
+		reflect.TypeOf(protocol.SessionProgress{}).NumField() == 10 &&
+		reflect.TypeOf(protocol.SessionNeed{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.SessionTestResults{}).NumField() == 5 &&
+		reflect.TypeOf(protocol.SessionTodoProgress{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.SessionLimits{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.ChildBudget{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.TurnLimit{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.SessionWaitingOn{}).NumField() == 3 &&
@@ -484,13 +491,97 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 		sh.writeByte(0)
 	} else {
 		sh.writeByte(1)
-		sh.hashValue(reflect.ValueOf(a.Progress).Elem(), false)
+		p := a.Progress
+		sh.writeString(p.Phase)
+		sh.writeString(p.Activity)
+		if p.Percent == nil {
+			sh.writeByte(0)
+		} else {
+			sh.writeByte(1)
+			sh.writeUint64(uint64(*p.Percent))
+		}
+		sh.writeUint64(uint64(p.Step))
+		sh.writeUint64(uint64(p.Steps))
+		if len(p.Needs) == 0 {
+			sh.writeByte(0)
+		} else {
+			sh.writeByte(2)
+			sh.writeUint64(uint64(len(p.Needs)))
+			for i := range p.Needs {
+				sh.writeString(p.Needs[i].Kind)
+				sh.writeString(p.Needs[i].Text)
+				sh.writeTime(p.Needs[i].Since)
+				sh.writeBool(p.Needs[i].Routine)
+			}
+		}
+		sh.writeString(p.PullRequest)
+		if p.Tests == nil {
+			sh.writeByte(0)
+		} else {
+			sh.writeByte(1)
+			sh.writeUint64(uint64(p.Tests.Passed))
+			sh.writeUint64(uint64(p.Tests.Failed))
+			sh.writeUint64(uint64(p.Tests.Skipped))
+			sh.writeString(p.Tests.Summary)
+			sh.writeTime(p.Tests.At)
+		}
+		sh.writeTimePtr(p.ReportedAt)
+		if p.Todo == nil {
+			sh.writeByte(0)
+		} else {
+			sh.writeByte(1)
+			sh.writeUint64(uint64(p.Todo.Done))
+			sh.writeUint64(uint64(p.Todo.Total))
+			sh.writeString(p.Todo.Current)
+			sh.writeTime(p.Todo.At)
+		}
 	}
 	if a.Limits == nil {
 		sh.writeByte(0)
 	} else {
 		sh.writeByte(1)
-		sh.hashValue(reflect.ValueOf(a.Limits).Elem(), false)
+		l := a.Limits
+		if l.TurnMaxMinutes == nil {
+			sh.writeByte(0)
+		} else {
+			sh.writeByte(1)
+			sh.writeUint64(uint64(*l.TurnMaxMinutes))
+		}
+		if l.TurnMaxCostUSD == nil {
+			sh.writeByte(0)
+		} else {
+			sh.writeByte(1)
+			sh.writeFloat64(*l.TurnMaxCostUSD)
+		}
+		if l.MaxCostUSD == nil {
+			sh.writeByte(0)
+		} else {
+			sh.writeByte(1)
+			sh.writeFloat64(*l.MaxCostUSD)
+		}
+		if l.Budget == nil {
+			sh.writeByte(0)
+		} else {
+			sh.writeByte(1)
+			sh.writeUint64(uint64(l.Budget.Turns))
+			sh.writeUint64(uint64(l.Budget.Tokens))
+			sh.writeFloat64(l.Budget.CostUSD)
+			sh.writeUint64(uint64(l.Budget.TurnsUsed))
+			sh.writeUint64(uint64(l.Budget.TokensUsed))
+			sh.writeFloat64(l.Budget.CostUsedUSD)
+		}
+		sh.writeFloat64(l.CostUsedUSD)
+		if l.Stop == nil {
+			sh.writeByte(0)
+		} else {
+			sh.writeByte(1)
+			sh.writeString(l.Stop.StopID)
+			sh.writeString(l.Stop.Kind)
+			sh.writeString(l.Stop.Measure)
+			sh.writeFloat64(l.Stop.Limit)
+			sh.writeFloat64(l.Stop.Used)
+			sh.writeString(l.Stop.TurnID)
+		}
 	}
 	sh.writeString(a.LastUserText)
 	sh.writeString(a.LastAssistantText)
@@ -511,6 +602,12 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 	} else {
 		sh.writeByte(1)
 		sh.hashValue(reflect.ValueOf(a.MoveProposal).Elem(), false)
+	}
+	if a.SkillProposal == nil {
+		sh.writeByte(0)
+	} else {
+		sh.writeByte(1)
+		sh.hashValue(reflect.ValueOf(a.SkillProposal).Elem(), false)
 	}
 	if len(a.RuleProposals) == 0 {
 		sh.writeByte(0)

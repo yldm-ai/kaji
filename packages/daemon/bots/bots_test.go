@@ -9,6 +9,8 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -83,6 +85,56 @@ func TestCreateFromTemplateCreatesFilesSkillsAndPausedSchedules(t *testing.T) {
 	}
 	if !strings.Contains(snap.Soul, "Scout") || len(snap.Skills) != 1 || snap.Skills[0].Slug != "ci-failure-triage" {
 		t.Fatalf("unexpected memory snapshot: %+v", snap)
+	}
+}
+
+// TestUnreadableMemoryIsNotReplaced: a file that cannot be read just then, such as when the daemon has too many files open, is not an empty one.
+func TestUnreadableMemoryIsNotReplaced(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("file modes keep nobody from reading here")
+	}
+	s, _ := newTestBotsService(t)
+	b, err := s.CreateBot(protocol.BotCreateRequest{Name: "Keeper", Handle: "keeper"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := s.UpsertGroup(protocol.BotGroup{Name: "Team", MemberBotIDs: []string{b.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const known = "- The release day is Tuesday"
+	files := []string{filepath.Join(b.Dir, "MEMORY.md"), filepath.Join(g.Dir, "SHARED_MEMORY.md")}
+	for _, path := range files {
+		if err := os.WriteFile(path, []byte(known+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.AppendMemory(protocol.BotTextUpdateRequest{BotID: b.ID, Content: "New"}); err == nil {
+		t.Error("a note was added to a memory that cannot be read")
+	}
+	if _, err := s.RunMemoryUpkeep(t.Context(), b.ID); err == nil {
+		t.Error("a memory that cannot be read was tidied")
+	}
+	if _, err := s.SetGroupMemory(protocol.BotGroupMemoryUpdateRequest{GroupID: g.ID, Mode: "append", Content: "New"}); err == nil {
+		t.Error("a note was added to a shared memory that cannot be read")
+	}
+	readGroupMemorySnapshot(g)
+	for _, path := range files {
+		if err := os.Chmod(path, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(path); err != nil || string(got) != known+"\n" {
+			t.Errorf("%s = %q, %v", filepath.Base(path), got, err)
+		}
+	}
+	if snap, err := s.AppendMemory(protocol.BotTextUpdateRequest{BotID: b.ID, Content: "New"}); err != nil || snap.Memory != known+"\n- New" && snap.Memory != known+"\n- New\n" {
+		t.Errorf("memory = %q, %v", snap.Memory, err)
+	}
+	if got := readGroupMemorySnapshot(g).SharedMemory; got != known+"\n" {
+		t.Errorf("shared memory = %q", got)
 	}
 }
 
@@ -1155,5 +1207,37 @@ func TestWorkerReplyBeforeACompactionIsDelivered(t *testing.T) {
 				t.Fatalf("delivery: %+v, err=%v", got, err)
 			}
 		})
+	}
+}
+
+// TestWorkerThatCannotStartGivesItsWorkspaceBack covers the unknown provider, which only the start of the session finds.
+func TestWorkerThatCannotStartGivesItsWorkspaceBack(t *testing.T) {
+	f := newGroupFixture(t, func(context.Context, string) string { return "ok" })
+	_, bots := f.group(t, "Ann")
+	made, archived := 0, []string{}
+	f.svc.deps.CreateWorkspace = func(context.Context, protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
+		made++
+		return protocol.CreateWorkspaceResponse{Workspace: protocol.Workspace{ID: "ws-new", Cwd: t.TempDir(), Kind: protocol.WorkspaceKindWorktree}}, nil
+	}
+	f.svc.deps.ArchiveWorkspace = func(ctx context.Context, id string, removeWorktree bool) (protocol.Workspace, error) {
+		if !removeWorktree || ctx.Err() != nil {
+			t.Errorf("archive of %s: worktree %v, context %v", id, removeWorktree, ctx.Err())
+		}
+		archived = append(archived, id)
+		return protocol.Workspace{ID: id, Archived: true}, nil
+	}
+	spawn := func(cwd, provider string) error {
+		_, err := f.svc.SpawnWorker(t.Context(), protocol.BotWorkerSpawnRequest{BotID: bots[0].ID, Cwd: cwd, Provider: provider, Prompt: "Fix the link"})
+		return err
+	}
+	if err := spawn("/src/app", "missing"); err == nil || made != 1 || !slices.Equal(archived, []string{"ws-new"}) {
+		t.Fatalf("err = %v, workspaces made %d, archived %v", err, made, archived)
+	}
+	// Without a workspace of its own there is nothing to give back.
+	if err := spawn("", "missing"); err == nil || made != 1 || len(archived) != 1 {
+		t.Fatalf("err = %v, workspaces made %d, archived %v", err, made, archived)
+	}
+	if err := spawn("/src/app", "grouptest"); err != nil || made != 2 || len(archived) != 1 {
+		t.Fatalf("err = %v, workspaces made %d, archived %v", err, made, archived)
 	}
 }

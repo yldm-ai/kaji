@@ -79,6 +79,8 @@ type Options struct {
 	// Node is this computer as a node of another daemon, and Left whether it was removed from the fleet.
 	Node *Node
 	Left func() bool
+	// Paused reports whether another computer looks after the hosts now. Nothing is issued or renewed then, and what was issued ends when it expires or its node is removed; it may be nil.
+	Paused func() bool
 	// OnCredential hears that a node got a credential, once it exists, or that it was taken back; it may be nil.
 	OnCredential func(issued bool, c protocol.NodeCredential)
 	Logger       *slog.Logger
@@ -193,7 +195,7 @@ func (m *Manager) round() {
 		}
 	}
 	m.mu.Unlock()
-	if !s.Enabled {
+	if !s.Enabled || m.o.Paused != nil && m.o.Paused() {
 		return
 	}
 	for _, h := range hosts {
@@ -416,7 +418,7 @@ func (m *Manager) Release(ctx context.Context, host string) {
 // Prepare gives a node access to a repository before work for it goes there.
 func (m *Manager) Prepare(ctx context.Context, host, address string) error {
 	repo := cloud.SpelledRepo(address)
-	if s := m.o.Settings(); !s.Enabled || !s.DeployKeys || repo == "" || strings.HasPrefix(host, cloudPrefix) {
+	if s := m.o.Settings(); m.o.Paused != nil && m.o.Paused() || !s.Enabled || !s.DeployKeys || repo == "" || strings.HasPrefix(host, cloudPrefix) {
 		return nil
 	}
 	hosts, err := m.o.Hosts.List()
@@ -685,9 +687,13 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 			continue
 		}
 		for _, old := range of(c.Kind, c.Scope) {
-			if has := have.HasEveryAPI || slices.ContainsFunc(s.Tools, func(t protocol.NodeToolCredential) bool {
-				return t.Name == c.Scope && slices.Contains(have.HasFiles, t.File)
-			}); has && old.InstalledAt != nil {
+			has := have.HasEveryAPI
+			if c.Kind == protocol.NodeCredentialTool {
+				has = slices.ContainsFunc(s.Tools, func(t protocol.NodeToolCredential) bool {
+					return t.Name == c.Scope && slices.Contains(have.HasFiles, t.File)
+				})
+			}
+			if has && old.InstalledAt != nil {
 				// What runs with it goes on until it expires.
 				old.Replaced = true
 				err = errors.Join(err, m.o.Store.SaveNodeCredential(old))

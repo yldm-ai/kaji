@@ -131,7 +131,8 @@ func NewSSHTunnelCmd() *cobra.Command {
 			if strings.TrimSpace(identity) != "" {
 				sshArgs = append(sshArgs, "-i", identity)
 			}
-			sshArgs = append(sshArgs, target)
+			// "--" keeps a target that starts with "-" from being read as an option.
+			sshArgs = append(sshArgs, "--", target)
 
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()

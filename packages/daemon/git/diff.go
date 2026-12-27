@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -30,6 +31,7 @@ const (
 	fileContentMaxBytes  = 512 * 1024
 	binarySniffBytes     = 8000
 	emptyTreeObjectID    = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+	emptyTreeSHA256      = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
 	diffRefWorktree      = ""
 	diffRefIndex         = ":0"
 	diffStatusUntracked  = "untracked"
@@ -100,6 +102,12 @@ func (b *diffBudget) take(n int) bool {
 // give returns bytes a file took but no longer holds.
 func (b *diffBudget) give(n int) {
 	b.remaining += n
+}
+
+// CheckoutChanged keeps a status or diff that is asked for from now on from being answered by a read that began before, and so may have missed the change of a checkout.
+func (s *Service) CheckoutChanged() {
+	s.statusFlight.renew()
+	s.diffFlight.renew()
 }
 
 func diffOptionsFlightKey(topLevel string, mode protocol.CheckoutDiffMode, opts DiffOptions) string {
@@ -191,6 +199,9 @@ func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOpti
 	layout, headID, ok := s.repoLayoutWithHeadID(ctx, cwd)
 	if !ok {
 		resp.Problem = cwd + " is not a git repository"
+		if gitbin.Missing() {
+			resp.Problem = gitbin.ErrMissing.Error()
+		}
 		return resp, nil
 	}
 	topLevel := layout.topLevel
@@ -294,7 +305,7 @@ func (s *Service) diffWithOptionsUncached(ctx context.Context, respCwd, cwd stri
 		}
 		tracked, err := s.trackedDiff(ctx, cwd, narrow(diffSpec{args: []string{"diff", base, "HEAD"}, oldRef: base, newRef: "HEAD"}), ws, budget)
 		if err != nil {
-			if ctx.Err() == nil && s.headOrEmptyTree(ctx, cwd) == emptyTreeObjectID {
+			if ctx.Err() == nil && s.headOrEmptyTree(ctx, cwd) != "HEAD" {
 				// Nothing has been committed yet.
 				break
 			}
@@ -538,13 +549,24 @@ func (s *Service) resolvesToCommit(ctx context.Context, cwd, ref string) bool {
 func (s *Service) headOrEmptyTree(ctx context.Context, cwd string) string {
 	if layout, ok := s.repoLayout(ctx, cwd); ok {
 		if h, ok := readDirectHeadOrEmptyTree(layout); ok {
+			if h == emptyTreeObjectID {
+				return emptyTree(ctx, cwd)
+			}
 			return h
 		}
 	}
 	if _, err := runGit(ctx, cwd, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
-		return emptyTreeObjectID
+		return emptyTree(ctx, cwd)
 	}
 	return "HEAD"
+}
+
+// emptyTree returns the ID of git's empty tree in the repository of cwd, which depends on its hash.
+func emptyTree(ctx context.Context, cwd string) string {
+	if out, err := runGit(ctx, cwd, "hash-object", "-t", "tree", "--stdin"); err == nil {
+		return strings.TrimSpace(out)
+	}
+	return emptyTreeObjectID
 }
 
 // patchFlags keep patches in git's own format, whatever the user has git show them, such as the output of difftastic.
@@ -720,7 +742,7 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 			if f.OldPath != "" {
 				oldPath = f.OldPath
 			}
-			if f.Status != diffStatusAdded && spec.oldRef != "" && spec.oldRef != emptyTreeObjectID {
+			if f.Status != diffStatusAdded && spec.oldRef != "" && spec.oldRef != emptyTreeObjectID && spec.oldRef != emptyTreeSHA256 {
 				sp := f.OldBlob
 				if sp == "" {
 					sp = refObjectSpec(spec.oldRef, oldPath)

@@ -27,6 +27,14 @@ func GoalStatusLabel(cx *core.Scope, status string) string {
 	return locales.GoalStatusActive(cx)
 }
 
+// GoalActionLabel names what opens a session's goal: to set one, or to change the one it has.
+func GoalActionLabel(cx *core.Scope, a *protocol.SessionSnapshot) string {
+	if a != nil && a.Goal != nil {
+		return locales.GoalChange(cx)
+	}
+	return locales.GoalSet(cx)
+}
+
 // GoalProgress is the chip's turns, tokens and running time, each against its limit when the goal has one.
 func GoalProgress(cx *core.Scope, g protocol.SessionGoal, now time.Time) string {
 	turns := locales.GoalTurns(cx, strconv.Itoa(g.Turns))
@@ -135,7 +143,7 @@ func goalAchievedDivider(cx *core.Scope, itemFn func() protocol.TimelineRow) cor
 							}
 							return locales.GoalAchieved(cx, g.Turns, FormatElapsed(time.Duration(g.DurationMs)*time.Millisecond))
 						},
-						Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.NoShrink},
+						Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextAlign: core.TextAlignCenter},
 						StyleFunc: func() core.Style { return core.Style{Color: success()} },
 					},
 					rule(),

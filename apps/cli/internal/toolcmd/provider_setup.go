@@ -21,10 +21,32 @@ import (
 
 var kajiAgentAPIs = []string{protocol.KajiAgentAPIChat, protocol.KajiAgentAPIResponses, protocol.KajiAgentAPIAnthropic, protocol.KajiAgentAPIGateway}
 
+// newProviderAnotherCmd adds a provider beside one of the same kind.
+func newProviderAnotherCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "add <provider> <name>",
+		Short: "Add another account of Claude Code or Codex, or another model service of Kaji's own agent",
+		Long: `Add another account of claude or codex, with a folder of its own for its sign-in, settings and conversations, or another model service of Kaji's own agent (kaji), with its own URL, key and models:
+  kaji provider add kaji "At home"
+  kaji provider configure kaji-at-home --url http://127.0.0.1:11434/v1`,
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				res, err := cl.AddProviderAccount(ctx, args[0], args[1])
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintDone("added", res.Provider, "Added "+res.Provider)
+				return nil
+			})
+		},
+	}
+}
+
 // newProviderConfigureCmd shows or changes the service a provider reaches instead of running a program: the model service of Kaji's own agent, or an NSGo Bot. Secrets come from stdin or a prompt that does not echo, and the daemon never sends them back.
 func newProviderConfigureCmd() *cobra.Command {
 	var api, serviceURL, address string
-	var key, removeKey, accessCode bool
+	var key, removeKey, headers, accessCode bool
 	cmd := &cobra.Command{
 		Use:   "configure <provider>",
 		Short: "Show or set the model service of Kaji's own agent (kaji), or the address of an NSGo Bot",
@@ -34,18 +56,23 @@ Kaji's own agent works with any OpenAI or Anthropic compatible model service, al
   kaji provider configure kaji --api anthropic --key < key.txt
   kaji provider configure kaji --url http://127.0.0.1:11434/v1
 
+--headers reads further headers of each request from stdin, one "Name: value" a line, in place of the saved ones. The value ` + protocol.KeptHeaderValue + ` keeps the saved one, and empty input removes all of them:
+  kaji provider configure kaji --headers < headers.txt
+
 An NSGo Bot is added with "kaji provider acp add nsgo-bot" first. Its access code is what "nsgo-bot-server connect" prints on the bot's computer:
   kaji provider configure nsgo-bot --address bot.example.com --access-code < code.txt`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			changed := cmd.Flags().Changed
-			serviceFlags := changed("api") || changed("url") || key || removeKey
+			serviceFlags := changed("api") || changed("url") || key || removeKey || headers
 			botFlags := changed("address") || accessCode
 			switch {
 			case changed("api") && !slices.Contains(kajiAgentAPIs, api):
 				return fmt.Errorf("unknown --api %q (use %s)", api, strings.Join(kajiAgentAPIs, ", "))
 			case key && removeKey:
 				return errors.New("pass either --key or --remove-key")
+			case key && headers:
+				return errors.New("--key and --headers both read stdin, so use one after the other")
 			case changed("address") && strings.TrimSpace(address) == "":
 				return errors.New("--address cannot be empty")
 			}
@@ -64,9 +91,9 @@ An NSGo Bot is added with "kaji provider acp add nsgo-bot" first. Its access cod
 				case !p.NeedsNoProgram():
 					return fmt.Errorf("%s runs a program of its own and has no service to configure", p.Provider)
 				case p.IsKajiAgent() && botFlags:
-					return errors.New("--address and --access-code belong to an NSGo Bot; Kaji's own agent takes --api, --url and --key")
+					return errors.New("--address and --access-code belong to an NSGo Bot; Kaji's own agent takes --api, --url, --key and --headers")
 				case p.IsNSGoBot() && serviceFlags:
-					return errors.New("--api, --url and --key belong to Kaji's own agent; an NSGo Bot takes --address and --access-code")
+					return errors.New("--api, --url, --key and --headers belong to Kaji's own agent; an NSGo Bot takes --address and --access-code")
 				}
 				if !serviceFlags && !botFlags {
 					cfg, err := cl.GetDaemonConfig(ctx)
@@ -87,6 +114,18 @@ An NSGo Bot is added with "kaji provider acp add nsgo-bot" first. Its access cod
 					}
 					if secret = strings.TrimSpace(secret); secret == "" {
 						return fmt.Errorf("%s is empty", name)
+					}
+				}
+				headerLines := ""
+				if headers {
+					if !cl.ServerInfo().Features.ModelHeaders {
+						return errors.New("this daemon is too old for request headers: update it first")
+					}
+					if headerLines, err = ReadSecretValue(os.Stdin, os.Stderr, "the request headers"); err != nil {
+						return err
+					}
+					if _, err := protocol.ParseHeaderLines(headerLines); err != nil {
+						return err
 					}
 				}
 				// Read after the prompt, so a change made in the app meanwhile is kept.
@@ -112,13 +151,19 @@ An NSGo Bot is added with "kaji provider acp add nsgo-bot" first. Its access cod
 				if changed("address") {
 					conf.Options[protocol.NSGoBotOptionAddress] = strings.TrimSpace(address)
 				}
-				movedService := p.IsKajiAgent() && kajiServiceOrigin(before) != kajiServiceOrigin(conf.Options)
+				movedService := p.IsKajiAgent() && protocol.KajiAgentServiceOrigin(before) != protocol.KajiAgentServiceOrigin(conf.Options)
 				switch {
 				case accessCode:
 					conf.Env = map[string]string{protocol.NSGoBotAccessEnv: secret}
 				case key || removeKey || movedService:
 					// The saved key belongs to the service it was entered for, so another service does not get it.
 					conf.Env = map[string]string{protocol.KajiAgentAPIKeyEnv: secret}
+				}
+				if headers {
+					if conf.Env == nil {
+						conf.Env = make(map[string]string)
+					}
+					conf.Env[protocol.KajiAgentHeadersEnv] = headerLines
 				}
 				if cfg.Providers == nil {
 					cfg.Providers = make(map[string]protocol.ProviderUserConf)
@@ -129,6 +174,9 @@ An NSGo Bot is added with "kaji provider acp add nsgo-bot" first. Its access cod
 				}
 				if movedService && !key && !removeKey && conf.HasSecret {
 					fmt.Fprintln(os.Stderr, "The service changed, so a saved API key was removed; pass --key if the new one needs a key.")
+				}
+				if movedService && !headers && len(conf.HeaderNames) > 0 {
+					fmt.Fprintln(os.Stderr, "The service changed, so the saved request headers were removed; pass --headers if the new one needs them.")
 				}
 				if p.IsKajiAgent() && secret == "" && (removeKey || movedService) && providerOption(conf.Options, protocol.KajiAgentOptionBaseURL) == "" {
 					// Neither a key nor a URL is left, so there is no service to ask.
@@ -151,6 +199,7 @@ An NSGo Bot is added with "kaji provider acp add nsgo-bot" first. Its access cod
 	f.StringVar(&serviceURL, "url", "", "Base URL of the model service (empty: the vendor's own)")
 	f.BoolVar(&key, "key", false, "Read the API key from stdin or a prompt that does not echo")
 	f.BoolVar(&removeKey, "remove-key", false, "Forget the saved API key")
+	f.BoolVar(&headers, "headers", false, "Read the request headers from stdin, one 'Name: value' a line, in place of the saved ones")
 	f.StringVar(&address, "address", "", "Host name or IP address of the NSGo Bot")
 	f.BoolVar(&accessCode, "access-code", false, "Read the NSGo Bot's access code from stdin or a prompt that does not echo")
 	return cmd
@@ -159,22 +208,6 @@ An NSGo Bot is added with "kaji provider acp add nsgo-bot" first. Its access cod
 func providerOption(options map[string]any, name string) string {
 	value, _ := options[name].(string)
 	return strings.TrimSpace(value)
-}
-
-// kajiServiceOrigin is where Kaji's own agent sends its API key with these options.
-func kajiServiceOrigin(options map[string]any) string {
-	raw := providerOption(options, protocol.KajiAgentOptionBaseURL)
-	if raw == "" {
-		if providerOption(options, protocol.KajiAgentOptionAPI) == protocol.KajiAgentAPIAnthropic {
-			return "https://api.anthropic.com"
-		}
-		return "https://api.openai.com"
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return raw
-	}
-	return strings.ToLower(u.Scheme + "://" + u.Host)
 }
 
 func printProviderService(p protocol.ProviderSnapshotEntry, conf protocol.ProviderUserConf) {
@@ -187,9 +220,13 @@ func printProviderService(p protocol.ProviderSnapshotEntry, conf protocol.Provid
 		out["address"] = providerOption(conf.Options, protocol.NSGoBotOptionAddress)
 	} else {
 		api := cmdutil.FirstNonEmpty(providerOption(conf.Options, protocol.KajiAgentOptionAPI), protocol.KajiAgentAPIChat)
-		service := cmdutil.FirstNonEmpty(providerOption(conf.Options, protocol.KajiAgentOptionBaseURL), kajiServiceOrigin(conf.Options))
+		service := cmdutil.FirstNonEmpty(providerOption(conf.Options, protocol.KajiAgentOptionBaseURL), protocol.KajiAgentServiceOrigin(conf.Options))
 		out["api"], out["url"] = api, service
 		line = api + " at " + service
+		if len(conf.HeaderNames) > 0 {
+			out["headers"] = conf.HeaderNames
+			line += " with " + strings.Join(conf.HeaderNames, ", ")
+		}
 	}
 	cmdutil.PrintOutput(out, func() {
 		fmt.Printf("%s: %s, %s, %d models\n", p.Provider, p.Status, line, len(p.Models))

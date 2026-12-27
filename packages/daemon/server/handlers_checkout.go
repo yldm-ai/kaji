@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -78,6 +79,18 @@ func (d *Daemon) handleCheckoutOpsRPC(ctx context.Context, client *wsClient, sm 
 			d.notifyCheckoutMutation(req.Cwd)
 		}
 		d.sendSessionReply(client, protocol.MsgCheckoutFetchUpstreamResp, sm.RequestID, resp, err)
+		return true
+
+	case protocol.MsgCheckoutInitReq:
+		var req protocol.CheckoutInitRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		var st protocol.CheckoutStatus
+		err := d.git.Init(ctx, req.Cwd)
+		if err == nil {
+			st, err = d.git.ReadStatus(ctx, req.Cwd, "")
+			d.notifyCheckoutMutation(req.Cwd)
+		}
+		d.sendSessionReply(client, protocol.MsgCheckoutInitResp, sm.RequestID, st, err)
 		return true
 
 	case protocol.MsgValidateBranchReq:
@@ -157,17 +170,49 @@ func checkoutOpResponse(cwd string, err error) protocol.CheckoutOpResponse {
 	return protocol.CheckoutOpResponse{Cwd: cwd, Success: err == nil, Error: git.ToCheckoutError(err)}
 }
 
+// checkoutChanged drops what was read of the checkout at cwd before it changed, so nobody who asks from now on is told of the state before.
+func (d *Daemon) checkoutChanged(cwd string) {
+	d.files.InvalidateGitStatus(cwd)
+	d.git.CheckoutChanged()
+}
+
 // notifyCheckoutMutation pushes fresh checkout status and diffs after a git mutation, without waiting for the file watcher.
 func (d *Daemon) notifyCheckoutMutation(cwd string) {
-	d.files.InvalidateGitStatus(cwd)
+	d.checkoutChanged(cwd)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if st, err := d.git.ReadStatus(ctx, cwd, d.storedBaseRef(cwd)); err == nil {
+			d.noteRepository(ctx, st)
 			d.broadcastSessionEvent(protocol.MsgCheckoutStatusEvent, map[string]any{"cwd": cwd, "status": st})
 		}
 		d.refreshCheckoutDiffs(absRoot(cwd))
 	}()
+}
+
+// noteRepository tells the project at the folder of st that it is a git repository, when its folder became one after it was added. A repository without a commit has nothing to make a worktree of, so the project waits for the first one.
+func (d *Daemon) noteRepository(ctx context.Context, st protocol.CheckoutStatus) {
+	if !st.IsGitRepo || st.HeadSHA == "" {
+		return
+	}
+	p, ok, err := d.store.FindProjectByPath(absRootFast(st.Cwd))
+	if err != nil || !ok || p.IsGitRepo {
+		return
+	}
+	branch, remote := d.git.DefaultBranch(ctx, p.Path), gitremote.WithoutLogin(d.git.RemoteURL(ctx, p.Path))
+	saved, changed, err := d.store.UpdateProject(p.ID, func(p *protocol.Project) bool {
+		if p.IsGitRepo {
+			return false
+		}
+		p.IsGitRepo, p.RemoteURL = true, remote
+		if p.DefaultBranch == "" {
+			p.DefaultBranch = branch
+		}
+		return true
+	})
+	if err == nil && changed {
+		d.broadcastSessionEvent(protocol.MsgProjectUpdateEvent, saved)
+	}
 }
 
 // baseRefFor is the base branch a request on cwd means: the one it names, else the one of its workspace, or "" for the repository's default.
@@ -253,8 +298,11 @@ func (d *Daemon) syncWorkspaceBranch(cwd, branch string) {
 		if absRoot(ws.Cwd) != target || ws.Branch == branch {
 			continue
 		}
-		ws.Branch = branch
-		if saved, err := d.store.SaveWorkspace(ws); err == nil {
+		saved, ok, err := d.store.UpdateWorkspace(ws.ID, func(cur *protocol.Workspace) bool {
+			cur.Branch = branch
+			return true
+		})
+		if err == nil && ok {
 			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 		}
 	}

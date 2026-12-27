@@ -27,6 +27,9 @@ const (
 	// MsgControlSessionsReq asks for everything known of each session: of all hosts from the center, and of its own sessions from any other daemon.
 	MsgControlSessionsReq  = "control.sessions.request"
 	MsgControlSessionsResp = "control.sessions.response"
+	// MsgControlPromoteReq makes the daemon that is asked the control computer of its fleet. The answer is a PlacementControl for the one before, empty when there was none.
+	MsgControlPromoteReq  = "control.promote.request"
+	MsgControlPromoteResp = "control.promote.response"
 	// MsgControlDigestReq reads the digest as it is now, and can send it.
 	MsgControlDigestReq  = "control.digest.request"
 	MsgControlDigestResp = "control.digest.response"
@@ -72,6 +75,7 @@ const (
 
 // ControlCenterConfig makes this daemon the control center of its connected hosts.
 type ControlCenterConfig struct {
+	// Enabled makes the daemon the control computer of its fleet when it is turned on. It rests while another computer has that role.
 	Enabled bool `yaml:"enabled,omitempty"`
 	// WebhookURL is where the center reports to; without one its state can only be read.
 	WebhookURL string `yaml:"webhook_url,omitempty"`
@@ -254,6 +258,8 @@ type ControlSession struct {
 	Progress *SessionProgress `json:"progress,omitempty"`
 	// Result is what came out of the session, in the state done.
 	Result *HookResult `json:"result,omitempty"`
+	// Error is why the last turn failed, in the states failed and waiting_reset. An older daemon leaves it out.
+	Error string `json:"error,omitempty"`
 	// ProgressAt is the last sign of progress: a report, a change of the to-do list or of the state, or the start of a turn. A daemon too old to say leaves it out.
 	ProgressAt *time.Time `json:"progressAt,omitempty"`
 }

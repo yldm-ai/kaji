@@ -136,13 +136,14 @@ func TestReadOnlyRequestsCheckTheirPaths(t *testing.T) {
 				t.Errorf("%s with %s: want it refused, got %v", msgType, name, err)
 			}
 		}
-		if msgType == protocol.MsgClientHeartbeat {
-			// Applied on the read loop and never answered; it reads nothing.
+		if msgType == protocol.MsgClientHeartbeat || msgType == protocol.MsgHubRouteFrame {
+			// Applied on the read loop and never answered; they read nothing here.
 			continue
 		}
 		switch scope {
 		case readNoPath:
-			for key, value := range map[string]any{"cwd": rt.outside, "CWD": rt.outside, "path": rt.outside, "dir": rt.outside, "sourceDir": rt.outside, "repoRoot": rt.outside, "paths": []string{rt.outside}} {
+			// encoding/json takes the long s for an s.
+			for key, value := range map[string]any{"cwd": rt.outside, "CWD": rt.outside, "path": rt.outside, "dir": rt.outside, "sourceDir": rt.outside, "ſourceDir": rt.outside, "repoRoot": rt.outside, "paths": []string{rt.outside}} {
 				expectRefused(key, map[string]any{key: value})
 			}
 		case readCwd, readCwdOrNone:

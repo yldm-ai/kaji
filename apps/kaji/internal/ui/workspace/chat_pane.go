@@ -74,14 +74,23 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 		promptText := core.NewMemo(cx, func() string { return itemFn().Item.Text })
 		hasAttachments := core.NewMemo(cx, func() bool { return len(itemFn().Item.Attachments) > 0 }).Get
 		actions, hovered := sentActions(cx, app, sessionID, itemFn), core.NewSignal(cx, false)
+		bubble := core.Style{MinWidth: core.Pt(0), MaxWidth: core.Pt(540), Margin: core.Edges{Top: 5}, Padding: core.Symmetric(10, 14), Gap: 7, CornerRadius: 14, Borders: core.Edges{Right: 3}}
+		if app.Workbench() {
+			bubble.Borders = core.Edges{}
+			bubble.BorderWidth = 1
+			bubble.CornerRadius = 12
+			bubble.Padding = core.Symmetric(12, 16)
+		}
 		message := chat.Message{
 			Outgoing: true,
 			Children: []core.Node{
 				sentHead(cx, itemFn, actions, hovered.Get),
 				core.View{
-					Style: core.Style{MinWidth: core.Pt(0), MaxWidth: core.Pt(540), Margin: core.Edges{Top: 5}, Padding: core.Symmetric(10, 14), Gap: 7, CornerRadius: 14, Borders: core.Edges{Right: 3}},
+					Style: bubble,
 					StyleFunc: func() core.Style {
-						colors := ui.ColorsOf(cx)
+						if app.Workbench() {
+							return core.Style{Background: colors.Surface(), BorderColor: colors.Line(), Color: colors.Text()}
+						}
 						return core.Style{Background: ui.Alpha(colors.Accent(), .12), BorderColors: core.EdgeColors{Right: colors.Accent()}, Color: colors.Text()}
 					},
 					Children: []core.Node{
@@ -241,14 +250,16 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 								theme.Icon(reviewdata.ToolIcon(row.Item.Detail), 14, colors.Muted),
 								core.Text{
 									ContentFunc: toolName,
-									Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium},
+									MaxLines:    1,
+									Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 									StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 								},
 								core.Text{
 									ContentFunc: toolSum,
 									MaxLines:    1,
-									Style:       core.Style{FontSize: 12, FontFamily: ui.Mono, FlexShrink: core.Shrink(1)},
-									StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+									// The file or the command gives way before the name of the tool.
+									Style:     core.Style{FontSize: 12, FontFamily: ui.Mono, FlexShrink: core.Shrink(1000), MinWidth: core.Pt(0)},
+									StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 								},
 							},
 						},
@@ -325,19 +336,25 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 							Children: []core.Node{
 								theme.IconOf(func() *core.SVG {
-									if tItem().Status == "completed" {
+									switch tItem().Status {
+									case "completed":
 										return lucide.CircleCheck()
+									case "in_progress":
+										return lucide.CircleDot()
 									}
 									return lucide.Circle()
 								}, 14, func() core.Color {
-									if tItem().Status == "completed" {
+									switch tItem().Status {
+									case "completed":
 										return theme.StatusSuccess(cx.Dark())
+									case "in_progress":
+										return colors.Accent()
 									}
 									return colors.Muted()
 								}),
 								core.Text{
 									ContentFunc: func() string { return tItem().Content },
-									Style:       core.Style{FontSize: 12.5},
+									Style:       core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 									StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 								},
 							},
@@ -349,15 +366,12 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 	case protocol.TimelineError:
 		message := []core.Node{
 			core.Text{
-				ContentFunc: func() string { return TimelineErrorText(cx, itemFn().Item) },
+				ContentFunc: func() string { return TimelineErrorText(cx, app, itemFn().Item) },
 				Style:       core.Style{FontSize: 12.5},
 				StyleFunc:   func() core.Style { return core.Style{Color: theme.StatusDanger(cx.Dark())} },
 			},
 		}
 		// Error rows never change once appended, so the optional detail line is decided when the row is built.
-		if target := state.RepairSetting(TimelineErrorText(cx, itemFn().Item)+" "+TimelineErrorDetail(cx, itemFn().Item), ""); target != "" {
-			message = append(message, motion.Action{TestID: "chat-repair", TextFunc: func() string { return locales.TaskRepair(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonGhost, OnPress: func() { app.OpenSetting(target) }})
-		}
 		if TimelineErrorDetail(cx, itemFn().Item) != "" {
 			message = append(message, core.Text{
 				ContentFunc: func() string { return TimelineErrorDetail(cx, itemFn().Item) },
@@ -365,6 +379,7 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 				StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 			})
 		}
+		wayOut := failedTurnAction(app, sessionID, row)
 		return core.View{
 			Style: core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 			StyleFunc: func() core.Style {
@@ -373,9 +388,10 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 			Children: []core.Node{
 				theme.Icon(lucide.CircleAlert, 15, func() core.Color { return theme.StatusDanger(cx.Dark()) }),
 				core.View{
-					Style:    core.Style{Direction: core.Column, Gap: 2, FlexShrink: core.Shrink(1)},
+					Style:    core.Style{Direction: core.Column, Gap: 2, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 					Children: message,
 				},
+				wayOut,
 			},
 		}
 

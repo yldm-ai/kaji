@@ -74,6 +74,10 @@ type BoardAutoRun struct {
 	Pause string `json:"pause,omitempty"`
 	// PausedUntil is when the pause hours that auto-run is in now end. The daemon derives it as it sends the board.
 	PausedUntil *time.Time `json:"pausedUntil,omitempty"`
+	// Since is when auto-run was last set, which forgives the failures before it.
+	Since *time.Time `json:"since,omitempty"`
+	// Stopped means that the last cards failed one after the other, so auto-run starts no more until the user starts one, or sets auto-run again. The daemon derives it as it sends the board.
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 // EffectiveConcurrency is Concurrency within its bounds, DefaultBoardAutoRunConcurrency when unset.
@@ -284,7 +288,7 @@ type BoardCardMoveRequest struct {
 	Order  *float64             `json:"order,omitempty"`
 }
 
-// BoardCardStartRequest starts a To do card in its own worktree workspace and session. With SessionID the card runs in that existing session's chat instead: Send sends it the card's prompt, otherwise the caller puts the prompt in the session's composer itself and the card only follows the session.
+// BoardCardStartRequest starts a card in its own worktree workspace and session. One that had started before starts over in new ones, unless its session is at work; that needs a daemon with ServerFeatures.BoardRestart. With SessionID the card runs in that existing session's chat instead: Send sends it the card's prompt, otherwise the caller puts the prompt in the session's composer itself and the card only follows the session.
 type BoardCardStartRequest struct {
 	CardID    string `json:"cardId"`
 	SessionID string `json:"sessionId,omitempty"`

@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/applog"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	ade "github.com/yldm-ai/kaji/apps/kaji/internal/ui/desktop"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
@@ -33,8 +34,9 @@ func main() {
 	}
 	importFromKaji()
 	nsgo.Run(func(app *core.Scope) {
+		applog.Start()
 		uiserver.Start(app)
 		desktop.SetMainWindowFrame(app, state.SavedWindowFrame(app))
 		nsgo.SetMainView(app, Root)
-	}, nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.WindowTitleBar(core.TitleBarHidden, 0), nsgo.WindowConstraints(ade.WindowLimits))
+	}, nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.WindowTitleBar(core.TitleBarHidden, 0), nsgo.WindowConstraints(ade.StudioWindowLimits))
 }

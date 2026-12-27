@@ -361,6 +361,13 @@ func (m *Manager) DeleteProfile(id string) error {
 	return m.store.DeleteProfile(id)
 }
 
+// Which agents read a skill folder, as their documentation says.
+var (
+	agentsFolderReaders        = []string{"codex", "gemini", "opencode", "copilot", "pi", "omp"}
+	claudeFolderReaders        = []string{"claude", "opencode"}
+	projectClaudeFolderReaders = []string{"claude", "opencode", "copilot", "omp"}
+)
+
 // DiscoverSkills scans workspace and user skill folders (*.md / SKILL.md) and includes built-in orchestration skills.
 func (m *Manager) DiscoverSkills(workspaceCwd string) []protocol.AgentSkill {
 	home, homeErr := os.UserHomeDir()
@@ -378,12 +385,12 @@ func (m *Manager) DiscoverSkills(workspaceCwd string) []protocol.AgentSkill {
 	}
 
 	settled := time.Now().Add(-skillsSettle).UnixNano()
-	seen := make(map[string]struct{}, 24)
+	seen := make(map[string]int, 24) // the folder of a skill -> its place in out
 	out := make([]protocol.AgentSkill, 0, 24)
 	checks := make([]statFingerprint, 0, 32)
 	var updatedFiles map[string]cachedSkillFile
 
-	scanDir := func(root, source string) {
+	scanDir := func(root, source string, readers []string) {
 		if root == "" {
 			return
 		}
@@ -401,15 +408,24 @@ func (m *Manager) DiscoverSkills(workspaceCwd string) []protocol.AgentSkill {
 				continue
 			}
 			dirName := e.Name()
-			if _, ok := seen[dirName]; ok {
-				continue
-			}
 			subDir := root + string(filepath.Separator) + dirName
+			at, listed := seen[dirName]
 			skillFile := subDir + string(filepath.Separator) + "SKILL.md"
 			sfp := statPath(skillFile)
 			if !sfp.exists || sfp.isDir {
 				// Track this directory so adding a SKILL.md inside it invalidates the cache.
 				checks = append(checks, statPath(subDir))
+				continue
+			}
+
+			if listed {
+				// The same skill in another folder, where other agents find it.
+				checks = append(checks, sfp)
+				for _, id := range readers {
+					if !slices.Contains(out[at].Agents, id) {
+						out[at].Agents = append(out[at].Agents, id)
+					}
+				}
 				continue
 			}
 
@@ -440,7 +456,7 @@ func (m *Manager) DiscoverSkills(workspaceCwd string) []protocol.AgentSkill {
 			}
 
 			checks = append(checks, sfp)
-			seen[dirName] = struct{}{}
+			seen[dirName] = len(out)
 			out = append(out, protocol.AgentSkill{
 				ID:          source + ":" + dirName,
 				Name:        name,
@@ -448,19 +464,20 @@ func (m *Manager) DiscoverSkills(workspaceCwd string) []protocol.AgentSkill {
 				Source:      source,
 				Path:        skillFile,
 				Content:     content,
+				Agents:      slices.Clone(readers),
 			})
 		}
 	}
 
 	if workspaceCwd != "" {
-		scanDir(filepath.Join(workspaceCwd, ".agents", "skills"), "workspace")
-		scanDir(filepath.Join(workspaceCwd, ".claude", "skills"), "workspace")
-		scanDir(filepath.Join(workspaceCwd, "skills"), "workspace")
+		scanDir(filepath.Join(workspaceCwd, ".agents", "skills"), "workspace", agentsFolderReaders)
+		scanDir(filepath.Join(workspaceCwd, ".claude", "skills"), "workspace", projectClaudeFolderReaders)
+		scanDir(filepath.Join(workspaceCwd, "skills"), "workspace", nil)
 	}
 	if homeErr == nil {
-		scanDir(filepath.Join(home, ".agents", "skills"), "user")
-		scanDir(filepath.Join(home, ".claude", "skills"), "user")
-		scanDir(filepath.Join(home, ".kaji", "skills"), "user")
+		scanDir(filepath.Join(home, ".agents", "skills"), "user", agentsFolderReaders)
+		scanDir(filepath.Join(home, ".claude", "skills"), "user", claudeFolderReaders)
+		scanDir(filepath.Join(home, ".kaji", "skills"), "user", nil)
 	}
 
 	// Built-in Paseo/Kaji orchestration skills

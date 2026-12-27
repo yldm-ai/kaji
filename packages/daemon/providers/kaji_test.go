@@ -90,7 +90,7 @@ func (r kajiModelRequest) text(role string) string {
 
 func kajiSays(text string) []string {
 	content, _ := json.Marshal(text)
-	return []string{fmt.Sprintf(`{"choices":[{"delta":{"content":%s}}]}`, content), `{"choices":[{"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":10}}`}
+	return []string{fmt.Sprintf(`{"choices":[{"delta":{"content":%s}}]}`, content), `{"choices":[{"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":10,"prompt_tokens_details":{"cached_tokens":60}}}`}
 }
 
 func kajiRuns(command string) []string {
@@ -189,6 +189,41 @@ func TestKajiAgentAnthropicModels(t *testing.T) {
 	}
 }
 
+// A service behind a gateway wants headers of its own, in the list of models and in each turn, and the agent's commands do not see them.
+func TestKajiAgentSendsItsHeaders(t *testing.T) {
+	for _, api := range []string{protocol.KajiAgentAPIChat, protocol.KajiAgentAPIAnthropic} {
+		var listed, asked atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("X-Team") != "secret-team" || r.Header.Get("Authorization") != "Token own" {
+				http.Error(w, "no", http.StatusBadRequest)
+				return
+			}
+			if r.Method == http.MethodGet {
+				listed.Add(1)
+				fmt.Fprint(w, `{"data":[{"id":"m"}]}`)
+				return
+			}
+			asked.Add(1)
+			http.Error(w, "enough", http.StatusBadRequest)
+		}))
+		defer srv.Close()
+		env := map[string]string{protocol.KajiAgentAPIKeyEnv: kajiTestKey, protocol.KajiAgentHeadersEnv: "x-team: secret-team\nAuthorization: Token own"}
+		options := map[string]any{protocol.KajiAgentOptionBaseURL: srv.URL, protocol.KajiAgentOptionAPI: api}
+		if models, err := newKajiService(env, options).models(kajiTestContext(t)); err != nil || len(models) != 1 {
+			t.Errorf("%s: models = %v, %v", api, models, err)
+		}
+		p := NewKajiProvider(protocol.ProviderUserConf{Options: options}, t.TempDir())
+		_, _ = p.RunTurn(kajiTestContext(t), TurnRequest{Cwd: t.TempDir(), Prompt: "go", Model: "m", Options: options, Launch: LaunchOverride{Env: env}}, newRecordingSink())
+		if listed.Load() != 1 || asked.Load() == 0 {
+			t.Errorf("%s: %d lists and %d turns had the headers", api, listed.Load(), asked.Load())
+		}
+	}
+	bad := newKajiService(map[string]string{protocol.KajiAgentAPIKeyEnv: "k", protocol.KajiAgentHeadersEnv: "secret-without-name"}, nil).check()
+	if bad == nil || strings.Contains(bad.Error(), "secret-without-name") {
+		t.Errorf("a line that is no header: %v", bad)
+	}
+}
+
 func TestKajiAgentKeepsItsKeyFromRedirects(t *testing.T) {
 	var followed atomic.Bool
 	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { followed.Store(true) }))
@@ -253,7 +288,7 @@ func TestKajiAgentAsksBeforeItRuns(t *testing.T) {
 			if sink.tools["call_1"] != want || res.LastText != "finished" || sink.assistant != "finished" {
 				t.Fatalf("tool = %s, last text = %q, assistant = %q", sink.tools["call_1"], res.LastText, sink.assistant)
 			}
-			if u := res.Usage; u.InputTokens != 150 || u.OutputTokens != 15 || u.ContextWindowUsed != 100 {
+			if u := res.Usage; u.InputTokens != 90 || u.CachedInputTokens != 60 || u.OutputTokens != 15 || u.ContextWindowUsed != 100 {
 				t.Fatalf("usage = %+v", u)
 			}
 		})

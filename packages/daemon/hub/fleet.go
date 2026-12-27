@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -51,7 +52,15 @@ type FleetConfig struct {
 	SelfAddresses func(ctx context.Context, peer protocol.ConnectedHost) []string
 	// ShareAddress returns the URL of a host as another computer can use it, or "" if it must stay here.
 	ShareAddress func(ctx context.Context, h protocol.ConnectedHost) string
-	Logger       *slog.Logger
+	// SelfEntry returns where paired devices can reach this daemon, "" when they cannot. ok is false while that is not known.
+	SelfEntry func(ctx context.Context) (addresses, key string, ok bool)
+	// TakeDevices takes over the paired devices that another daemon of the fleet knows.
+	TakeDevices func(devices []protocol.FleetDevice) error
+	// ForgetDevices is told when this daemon left the fleet.
+	ForgetDevices func()
+	// ControlChanged is told when another computer became the control computer, and may be nil.
+	ControlChanged func()
+	Logger         *slog.Logger
 }
 
 // Fleet gives every daemon the same list of hosts. Over each link, whichever side opened it, two daemons exchange the members they know, so adding a host on one daemon makes it known to all.
@@ -65,6 +74,8 @@ type Fleet struct {
 	// mu makes reading the fleet and applying what another daemon said one step.
 	mu     sync.Mutex
 	closed bool
+	// control is the serverId of the control computer, or "".
+	control string
 	// tried is when the addresses of a host were last tried; a zero time means that this is going on.
 	tried map[string]time.Time
 }
@@ -80,6 +91,72 @@ func ownedByOneDaemon(h protocol.ConnectedHost) bool { return strings.HasPrefix(
 
 // Start begins to exchange fleets over the links.
 func (f *Fleet) Start() { f.wg.Go(f.run) }
+
+// Control returns the serverId of the control computer. A daemon that shares no hosts, or knows of no choice, is its own.
+func (f *Fleet) Control() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.control == "" || !f.cfg.Enabled() {
+		return f.cfg.ServerID
+	}
+	return f.control
+}
+
+// Load reads which computer is the control computer. With claim, this one becomes it when nobody was chosen.
+func (f *Fleet) Load(claim bool) error {
+	f.mu.Lock()
+	known, err := f.cfg.Store.FleetMembers()
+	if err == nil && claim && protocol.FleetControl(known) == "" {
+		if err = f.cfg.Store.SetFleetControl(f.cfg.ServerID); err == nil {
+			known, err = f.cfg.Store.FleetMembers()
+		}
+	}
+	if err != nil {
+		f.mu.Unlock()
+		return err
+	}
+	changed := f.setControl(known)
+	f.mu.Unlock()
+	f.controlChanged(changed)
+	return nil
+}
+
+// Promote makes this computer the control computer. The others learn of it over the links, and one that was it before steps down.
+func (f *Fleet) Promote() error {
+	if err := f.cfg.Store.SetFleetControl(f.cfg.ServerID); err != nil {
+		return err
+	}
+	return f.Load(false)
+}
+
+// setControl takes over the choice in known. The caller holds mu and calls controlChanged without it.
+func (f *Fleet) setControl(known map[string]protocol.FleetMember) bool {
+	c := protocol.FleetControl(known)
+	if known[f.cfg.ServerID].Left() {
+		c = ""
+	}
+	changed := c != f.control
+	f.control = c
+	return changed
+}
+
+func (f *Fleet) controlChanged(changed bool) {
+	if !changed {
+		return
+	}
+	f.cfg.Logger.Info("the control computer of the fleet", "serverId", f.Control())
+	f.cfg.Links.Sync()
+	if f.cfg.ControlChanged != nil {
+		f.cfg.ControlChanged()
+	}
+	f.Wake()
+}
+
+// Standing reports whether this daemon keeps a link to h: the control computer to every host, and the others to the control computer. A host that the control computer does not reach, or has not told of yet, is this daemon's own to look after.
+func (f *Fleet) Standing(h protocol.ConnectedHost) bool {
+	control := f.Control()
+	return control == f.cfg.ServerID || h.ServerID == "" || h.ServerID == control || ownedByOneDaemon(h) || !f.cfg.Links.Reachable(h.ServerID)
+}
 
 // Close ends all exchanges.
 func (f *Fleet) Close() {
@@ -141,20 +218,31 @@ func (f *Fleet) run() {
 
 // round tells each linked daemon about the fleet that has not heard the current state, or every one, and applies the answers.
 func (f *Fleet) round(heard map[string]told, all bool) map[string]told {
-	members, err := f.members(f.ctx)
+	err := f.noteEntry(f.ctx)
+	var members []protocol.FleetMember
+	if err == nil {
+		members, err = f.members(f.ctx)
+	}
+	var devices []protocol.FleetDevice
+	if err == nil && !slices.ContainsFunc(members, func(m protocol.FleetMember) bool { return m.ServerID == f.cfg.ServerID && m.Left() }) {
+		devices, err = f.cfg.Store.FleetDevices()
+	}
 	if err != nil {
 		f.cfg.Logger.Warn("read the fleet", "error", err)
 		return heard
 	}
-	raw, _ := json.Marshal(members)
+	others := f.others()
+	raw, _ := json.Marshal(protocol.FleetSync{Members: members, Others: others, Devices: devices})
 	what := string(raw)
 	next := map[string]told{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
+	added, asked := false, 0
 	for _, o := range f.cfg.Links.online() {
 		if ownedByOneDaemon(o.host) || !o.cli.ServerInfo().Features.FleetSync {
 			continue
 		}
+		asked++
 		now := told{cli: o.cli, what: what}
 		if !all && heard[o.host.ID] == now {
 			mu.Lock()
@@ -165,7 +253,7 @@ func (f *Fleet) round(heard map[string]told, all bool) map[string]told {
 		wg.Go(func() {
 			ctx, cancel := context.WithTimeout(f.ctx, fleetCallTimeout)
 			defer cancel()
-			req := protocol.FleetSync{ServerID: f.cfg.ServerID, Members: slices.Clone(members)}
+			req := protocol.FleetSync{ServerID: f.cfg.ServerID, Members: slices.Clone(members), Others: others, Devices: devices}
 			for i := range req.Members {
 				if req.Members[i].ServerID == f.cfg.ServerID {
 					req.Members[i].Addresses = f.cfg.SelfAddresses(ctx, o.host)
@@ -188,15 +276,41 @@ func (f *Fleet) round(heard map[string]told, all bool) map[string]told {
 			}
 			mu.Lock()
 			next[o.host.ID] = now
+			added = added || !o.host.FromFleet
 			mu.Unlock()
 		})
 	}
 	wg.Wait()
+	// Whoever adds the first host of a fleet is its control computer. By now every other daemon would have named one.
+	if added && len(next) == asked {
+		if err := f.Load(true); err != nil {
+			f.cfg.Logger.Warn("choose the control computer", "error", err)
+		}
+	}
 	return next
 }
 
-// Receive applies what another daemon said and answers with the fleet as this one knows it.
-func (f *Fleet) Receive(ctx context.Context, in protocol.FleetSync) (protocol.FleetSync, error) {
+// noteEntry records where paired devices can reach this daemon, if that changed.
+func (f *Fleet) noteEntry(ctx context.Context) error {
+	if f.cfg.SelfEntry == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	addresses, key, ok := f.cfg.SelfEntry(ctx)
+	if !ok {
+		return nil
+	}
+	known, err := f.cfg.Store.FleetMembers()
+	self := known[f.cfg.ServerID]
+	if err != nil || self.EntryAddresses == addresses && self.EntryKey == key {
+		return err
+	}
+	return f.cfg.Store.MergeFleetMember(protocol.FleetMember{ServerID: f.cfg.ServerID, EntryAddresses: addresses, EntryKey: key, EntryAt: max(time.Now().UnixMilli(), self.EntryAt+1)})
+}
+
+// Receive applies what another daemon said and answers with the fleet as this one knows it. owner says that the other daemon is connected as the owner of this one. Only then its devices count: they get rights here, which it could not give them otherwise.
+func (f *Fleet) Receive(ctx context.Context, in protocol.FleetSync, owner bool) (protocol.FleetSync, error) {
 	if !f.cfg.Enabled() {
 		return protocol.FleetSync{}, ErrHostsPrivate
 	}
@@ -210,6 +324,14 @@ func (f *Fleet) Receive(ctx context.Context, in protocol.FleetSync) (protocol.Fl
 	if err != nil {
 		return protocol.FleetSync{}, err
 	}
+	if owner && len(in.Devices) > 0 && f.cfg.TakeDevices != nil && !slices.ContainsFunc(members, func(m protocol.FleetMember) bool {
+		return m.Left() && (m.ServerID == in.ServerID || m.ServerID == f.cfg.ServerID)
+	}) {
+		if err := f.cfg.TakeDevices(in.Devices); err != nil {
+			return protocol.FleetSync{}, err
+		}
+		f.Wake()
+	}
 	for _, m := range members {
 		if m.ServerID == in.ServerID && m.Left() {
 			// A removed daemon only learns that it was removed.
@@ -218,7 +340,60 @@ func (f *Fleet) Receive(ctx context.Context, in protocol.FleetSync) (protocol.Fl
 			break
 		}
 	}
-	return protocol.FleetSync{ServerID: f.cfg.ServerID, Members: members}, nil
+	res := protocol.FleetSync{ServerID: f.cfg.ServerID, Members: members}
+	if len(members) > 1 || members[0].ServerID != in.ServerID {
+		res.Others = f.others()
+	}
+	return res, nil
+}
+
+// others are the hosts of the control computer that are no members, as only it can sign in to them.
+func (f *Fleet) others() (out []protocol.FleetMember) {
+	if f.Control() != f.cfg.ServerID {
+		return nil
+	}
+	hosts, err := f.cfg.Store.ListConnectedHosts()
+	if err != nil {
+		return nil
+	}
+	for _, h := range f.cfg.Links.Overlay(hosts) {
+		if h.ServerID != "" && !h.Disabled && ownedByOneDaemon(h) {
+			out = append(out, protocol.FleetMember{ServerID: h.ServerID, Name: h.Name, Online: h.Status == LinkOnline, Version: h.Version})
+		}
+	}
+	return out
+}
+
+func needsFleetMerge(known map[string]protocol.FleetMember, want protocol.FleetMember) bool {
+	cur, exists := known[want.ServerID]
+	if !exists {
+		return true
+	}
+	return (want.Name != "" && cur.Name == "") || want.JoinedAt > cur.JoinedAt || want.RemovedAt > cur.RemovedAt || want.ControlAt > cur.ControlAt || want.EntryAt > cur.EntryAt
+}
+
+func applyFleetMergeLocal(known map[string]protocol.FleetMember, want protocol.FleetMember) {
+	cur, exists := known[want.ServerID]
+	if !exists {
+		known[want.ServerID] = want
+		return
+	}
+	if cur.Name == "" && want.Name != "" {
+		cur.Name = want.Name
+	}
+	if want.JoinedAt > cur.JoinedAt {
+		cur.JoinedAt = want.JoinedAt
+	}
+	if want.RemovedAt > cur.RemovedAt {
+		cur.RemovedAt = want.RemovedAt
+	}
+	if want.ControlAt > cur.ControlAt {
+		cur.ControlAt = want.ControlAt
+	}
+	if want.EntryAt > cur.EntryAt {
+		cur.EntryAddresses, cur.EntryKey, cur.EntryAt = want.EntryAddresses, want.EntryKey, want.EntryAt
+	}
+	known[want.ServerID] = cur
 }
 
 // members returns every daemon this one knows of in the order of their IDs, this one without addresses.
@@ -229,7 +404,12 @@ func (f *Fleet) members(ctx context.Context) ([]protocol.FleetMember, error) {
 	if err != nil {
 		return nil, err
 	}
+	known, err := f.cfg.Store.FleetMembers()
+	if err != nil {
+		return nil, err
+	}
 	self := protocol.FleetMember{ServerID: f.cfg.ServerID}
+	dirty := false
 	for _, h := range hosts {
 		if h.ServerID == "" || h.FromFleet || ownedByOneDaemon(h) {
 			continue
@@ -237,25 +417,43 @@ func (f *Fleet) members(ctx context.Context) ([]protocol.FleetMember, error) {
 		// Hosts from before there was a fleet have no times yet. Whoever added a host also put this daemon into the fleet.
 		added := h.CreatedAt.UnixMilli()
 		self.JoinedAt = max(self.JoinedAt, added)
-		if err := f.cfg.Store.MergeFleetMember(protocol.FleetMember{ServerID: h.ServerID, JoinedAt: added}); err != nil {
+		want := protocol.FleetMember{ServerID: h.ServerID, JoinedAt: added}
+		if needsFleetMerge(known, want) {
+			if err := f.cfg.Store.MergeFleetMember(want); err != nil {
+				return nil, err
+			}
+			applyFleetMergeLocal(known, want)
+			dirty = true
+		}
+	}
+	if needsFleetMerge(known, self) {
+		if err := f.cfg.Store.MergeFleetMember(self); err != nil {
+			return nil, err
+		}
+		applyFleetMergeLocal(known, self)
+		dirty = true
+	}
+	if dirty {
+		known, err = f.cfg.Store.FleetMembers()
+		if err != nil {
 			return nil, err
 		}
 	}
-	if err := f.cfg.Store.MergeFleetMember(self); err != nil {
-		return nil, err
-	}
-	known, err := f.cfg.Store.FleetMembers()
-	if err != nil {
-		return nil, err
-	}
-	byServer := map[string]protocol.ConnectedHost{}
+	byServer := make(map[string]protocol.ConnectedHost, len(hosts))
 	for _, h := range hosts {
 		if h.ServerID != "" && !ownedByOneDaemon(h) {
 			byServer[h.ServerID] = h
 		}
 	}
+	online := map[string]string{}
+	if protocol.FleetControl(known) == f.cfg.ServerID {
+		for _, o := range f.cfg.Links.online() {
+			online[o.host.ServerID] = o.cli.ServerInfo().Version
+		}
+	}
 	out := make([]protocol.FleetMember, 0, len(known))
 	for id, m := range known {
+		m.Version, m.Online = online[id], online[id] != ""
 		if h, ok := byServer[id]; ok && !m.Left() {
 			m.Name = h.Name
 			if u := f.cfg.ShareAddress(ctx, h); u != "" {
@@ -277,53 +475,112 @@ func (f *Fleet) apply(in protocol.FleetSync) error {
 		return errors.New("the fleet of the other daemon is too large")
 	}
 	f.mu.Lock()
-	defer f.mu.Unlock()
+	before, err := f.cfg.Store.FleetMembers()
+	if err != nil {
+		f.mu.Unlock()
+		return err
+	}
+	changed, err := f.applyLocked(in)
+	control := f.control
+	after, rerr := f.cfg.Store.FleetMembers()
+	f.mu.Unlock()
+	if err = errors.Join(err, rerr); err != nil {
+		return err
+	}
+	if self := f.cfg.ServerID; !before[self].Left() && after[self].Left() && f.cfg.ForgetDevices != nil {
+		f.cfg.ForgetDevices()
+	}
+	if f.cfg.Links.onChange != nil && !maps.EqualFunc(before, after, func(a, b protocol.FleetMember) bool { return a.EntryAt == b.EntryAt }) {
+		f.cfg.Links.onChange()
+	}
+	f.controlChanged(changed)
+	if in.ServerID == control {
+		f.cfg.Links.Report(in.ServerID, slices.Concat(in.Members, in.Others))
+	}
+	return nil
+}
+
+// applyLocked is apply under mu. It reports whether the control computer is another one now.
+func (f *Fleet) applyLocked(in protocol.FleetSync) (newControl bool, err error) {
 	if f.closed {
-		return context.Canceled
+		return false, context.Canceled
 	}
 	st := f.cfg.Store
-	merge := func(m protocol.FleetMember) error {
-		known := protocol.FleetMember{ServerID: m.ServerID, JoinedAt: m.JoinedAt, RemovedAt: m.RemovedAt}
+	known, err := st.FleetMembers()
+	if err != nil {
+		return false, err
+	}
+	merge := func(m protocol.FleetMember) (bool, error) {
+		want := protocol.FleetMember{ServerID: m.ServerID, JoinedAt: m.JoinedAt, RemovedAt: m.RemovedAt, ControlAt: m.ControlAt}
+		// A daemon knows its own entry best.
+		if m.ServerID != f.cfg.ServerID {
+			want.EntryAddresses, want.EntryKey, want.EntryAt = m.EntryAddresses, m.EntryKey, m.EntryAt
+		}
 		if m.ServerID == f.cfg.ServerID {
 			// This computer then introduces itself with the name its user gave it on the other one.
-			known.Name = fleetName(m.Name)
+			want.Name = fleetName(m.Name)
 		}
-		return st.MergeFleetMember(known)
+		if !needsFleetMerge(known, want) {
+			return false, nil
+		}
+		if err := st.MergeFleetMember(want); err != nil {
+			return false, err
+		}
+		applyFleetMergeLocal(known, want)
+		return true, nil
 	}
 	// The sender first: one that was removed has no say about the others, only about having joined again.
+	senderDirty := false
 	for _, m := range in.Members {
 		if m.ServerID == in.ServerID {
-			if err := merge(m); err != nil {
-				return err
+			wrote, err := merge(m)
+			if err != nil {
+				return false, err
+			}
+			if wrote {
+				senderDirty = true
 			}
 		}
 	}
-	known, err := st.FleetMembers()
-	if err != nil || known[in.ServerID].Left() {
-		return err
+	if senderDirty {
+		if known, err = st.FleetMembers(); err != nil {
+			return false, err
+		}
 	}
+	if known[in.ServerID].Left() {
+		return false, nil
+	}
+	otherDirty := false
 	for _, m := range in.Members {
 		if m.ServerID != "" && m.ServerID != in.ServerID {
-			if err := merge(m); err != nil {
-				return err
+			wrote, err := merge(m)
+			if err != nil {
+				return false, err
+			}
+			if wrote {
+				otherDirty = true
 			}
 		}
 	}
-	if known, err = st.FleetMembers(); err != nil {
-		return err
+	if otherDirty {
+		if known, err = st.FleetMembers(); err != nil {
+			return false, err
+		}
 	}
+	newControl = f.setControl(known)
 	hosts, err := st.ListConnectedHosts()
 	if err != nil {
-		return err
+		return false, err
 	}
 	selfLeft := known[f.cfg.ServerID].Left()
 	changed := false
-	here := map[string]protocol.ConnectedHost{}
-	taken := map[string]bool{}
-	for _, h := range hosts {
+	here := make(map[string]protocol.ConnectedHost, len(hosts))
+	hereIdx := make(map[string]int, len(hosts))
+	taken := make(map[string]bool, len(hosts)*2)
+	for i, h := range hosts {
 		if h.ServerID != "" && !ownedByOneDaemon(h) && (known[h.ServerID].Left() || selfLeft && h.FromFleet) {
 			if err := st.DeleteConnectedHost(h.ID); err != nil {
-				return err
+				return false, err
 			}
 			changed = true
 			continue
@@ -331,6 +588,7 @@ func (f *Fleet) apply(in protocol.FleetSync) error {
 		taken[h.ID], taken[h.URL] = true, true
 		if h.ServerID != "" {
 			here[h.ServerID] = h
+			hereIdx[h.ServerID] = i
 		}
 	}
 	live := f.cfg.Links.Overlay(hosts)
@@ -338,15 +596,21 @@ func (f *Fleet) apply(in protocol.FleetSync) error {
 		if selfLeft || m.ServerID == "" || m.ServerID == f.cfg.ServerID || known[m.ServerID].Left() {
 			continue
 		}
-		addrs := fleetAddresses(m.Addresses)
-		if len(addrs) == 0 {
+		if len(m.Addresses) == 0 {
 			continue
 		}
 		if h, ok := here[m.ServerID]; ok {
-			i := slices.IndexFunc(live, func(l protocol.ConnectedHost) bool { return l.ID == h.ID })
-			if h.FromFleet && !h.Disabled && (live[i].Status == LinkOffline || live[i].Status == LinkError) && (len(addrs) > 1 || addrs[0] != h.URL) {
-				f.findAddress(h, addrs, m.ServerID == in.ServerID)
+			idx, hasLive := hereIdx[m.ServerID]
+			if hasLive && h.FromFleet && !h.Disabled && (live[idx].Status == LinkOffline || live[idx].Status == LinkError) {
+				addrs := fleetAddresses(m.Addresses)
+				if len(addrs) > 0 && (len(addrs) > 1 || addrs[0] != h.URL) {
+					f.findAddress(h, addrs, m.ServerID == in.ServerID)
+				}
 			}
+			continue
+		}
+		addrs := fleetAddresses(m.Addresses)
+		if len(addrs) == 0 {
 			continue
 		}
 		if slices.ContainsFunc(addrs, func(u string) bool { return taken[u] }) {
@@ -361,7 +625,7 @@ func (f *Fleet) apply(in protocol.FleetSync) error {
 			h.ID = "host-" + uuid.NewString()[:8]
 		}
 		if h, err = st.SaveConnectedHost(h); err != nil {
-			return err
+			return false, err
 		}
 		f.cfg.Logger.Info("learned of a host", "host", h.Name, "serverId", h.ServerID, "from", in.ServerID)
 		taken[h.ID], taken[h.URL], here[h.ServerID] = true, true, h
@@ -371,10 +635,11 @@ func (f *Fleet) apply(in protocol.FleetSync) error {
 		}
 	}
 	if changed {
-		f.cfg.Links.Sync()
+		// Sync asks Standing, which needs mu.
+		go f.cfg.Links.Sync()
 		f.Wake()
 	}
-	return nil
+	return newControl, nil
 }
 
 // findAddress tries the addresses of a learned host in the background and saves the first in order at which that very daemon answers. The caller holds mu.
@@ -398,16 +663,20 @@ func (f *Fleet) findAddress(h protocol.ConnectedHost, addrs []string, now bool) 
 			return
 		}
 		// What was saved meanwhile wins: the host may be gone, or the user may have changed it.
-		cur, ok := f.cfg.Links.storedHost(h.ID)
-		if !ok || !cur.FromFleet || cur.ServerID != h.ServerID || cur.URL != h.URL || cur.URL == addrs[best] {
+		_, updated, err := f.cfg.Store.UpdateConnectedHost(h.ID, func(cur *protocol.ConnectedHost) bool {
+			if !cur.FromFleet || cur.ServerID != h.ServerID || cur.URL != h.URL || cur.URL == addrs[best] {
+				return false
+			}
+			cur.URL = addrs[best]
+			return true
+		})
+		if err != nil {
+			f.cfg.Logger.Warn("save the address of a host", "host", h.Name, "error", err)
+		}
+		if !updated {
 			return
 		}
-		cur.URL = addrs[best]
-		if _, err := f.cfg.Store.SaveConnectedHost(cur); err != nil {
-			f.cfg.Logger.Warn("save the address of a host", "host", cur.Name, "error", err)
-			return
-		}
-		f.cfg.Links.Sync()
+		go f.cfg.Links.Sync()
 		f.Wake()
 	})
 }
@@ -431,6 +700,16 @@ func fleetAddresses(in []string) []string {
 }
 
 func fleetName(name string) string {
-	r := []rune(strings.TrimSpace(name))
-	return string(r[:min(len(r), fleetMaxName)])
+	name = strings.TrimSpace(name)
+	if len(name) <= fleetMaxName {
+		return name
+	}
+	n := 0
+	for i := range name {
+		if n == fleetMaxName {
+			return name[:i]
+		}
+		n++
+	}
+	return name
 }

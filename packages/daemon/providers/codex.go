@@ -3,7 +3,6 @@
 package providers
 
 import (
-	"bufio"
 	"bytes"
 	"cmp"
 	"context"
@@ -12,9 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -530,6 +527,10 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 					sink.OnTodos(todos)
 				}
 			}
+		case "mcpServer/startupStatus/updated":
+			if firstString(params, "status") == "failed" {
+				reportMcpFailure(sink, req, firstString(params, "name"), firstString(params, "error"))
+			}
 		case "account/rateLimits/updated":
 			if obs, ok := readCodexRateLimitUsage(params["rateLimits"]); ok {
 				observeUsage(sink, obs)
@@ -601,7 +602,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	initCtx, cancelInit := context.WithTimeout(ctx, initTimeout)
 	defer cancelInit()
 	if _, err := callRPC(initCtx, "initialize", map[string]any{
-		"clientInfo": map[string]any{"name": "kaji", "version": "0.1.0"},
+		"clientInfo": map[string]any{"name": codexClientName, "version": "0.1.0"},
 	}); err != nil {
 		return TurnResult{}, true, exitError(err)
 	}
@@ -818,8 +819,8 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 
 // codexTurnInput is the input of a turn: the prompt with the files it names, then its pictures. Pictures sent alone go without a text item, as models refuse an empty one. Call remove once the turn is over: Codex reads the pictures from their files.
 func codexTurnInput(req TurnRequest) (input []map[string]any, remove func()) {
-	files, rest, remove := pictureFiles(req.Cwd, req.Attachments)
-	if text := appendAttachmentsToPrompt(req.Prompt, rest); text != "" || len(files) == 0 {
+	files, prompt, rest, remove := pictureFiles(req.Cwd, req.Prompt, req.Attachments)
+	if text := appendAttachmentsToPrompt(prompt, rest); text != "" || len(files) == 0 {
 		input = append(input, map[string]any{"type": "text", "text": text})
 	}
 	for _, f := range files {
@@ -946,19 +947,20 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 	if req.ThinkingOption != "" {
 		args = append(args, "-c", fmt.Sprintf("model_reasoning_effort=%q", req.ThinkingOption))
 	}
-	args = append(args, codexMcpConfigArgs(req.McpServers)...)
+	mcpArgs, mcpEnv := codexMcpConfigArgs(req.McpServers)
+	args = append(args, mcpArgs...)
 	switch req.heldMode() {
 	case "plan":
 		args = append(args, "--sandbox", "read-only")
 	case "full-access":
 		args = append(args, "--dangerously-bypass-approvals-and-sandbox")
 	}
-	files, nonImageAttachments, removePictures := pictureFiles(req.Cwd, req.Attachments)
+	files, prompt, nonImageAttachments, removePictures := pictureFiles(req.Cwd, req.Prompt, req.Attachments)
 	defer removePictures()
 	for _, f := range files {
 		args = append(args, "-i", f)
 	}
-	prompt := appendAttachmentsToPrompt(req.Prompt, nonImageAttachments)
+	prompt = appendAttachmentsToPrompt(prompt, nonImageAttachments)
 	if prompt == "" {
 		// The CLI always sends its prompt argument as text, so pictures sent alone are named in it.
 		prompt = appendAttachmentsToPrompt("", req.Attachments)
@@ -972,10 +974,11 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 		args = append(args, prompt)
 	}
 
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := oneShotCommand(ctx, bin, args...)
 	cmd.Dir = req.Cwd
 	req.Launch.apply(cmd)
 	applyTurnEnv(cmd, req.Env)
+	applyTurnEnv(cmd, mcpEnv)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return TurnResult{}, err
@@ -1094,7 +1097,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 		_ = cmd.Wait()
 		return result, fmt.Errorf("reading codex output: %w", readErr)
 	}
-	waitErr := cmd.Wait()
+	waitErr := waitHarness(cmd)
 	if failure != "" && ctx.Err() == nil {
 		return result, errors.New(failure)
 	}
@@ -1105,12 +1108,15 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 	return result, nil
 }
 
+// codexClientName is how Kaji introduces itself to Codex, which notes it in the files of the threads it starts.
+const codexClientName = "kaji"
+
 func (c *CodexProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
 	root, err := codexSessionsDir(c.conf.Env)
 	if err != nil {
 		return nil, err
 	}
-	var out []protocol.ProviderSessionSummary
+	var files []pastSessionFile
 	seen := map[string]bool{}
 	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -1126,27 +1132,16 @@ func (c *CodexProvider) ListProviderSessions(ctx context.Context, cwd string) ([
 			return nil
 		}
 		seen[name] = true
-		sid := codexThreadID(name)
-		sessCwd := withoutExtendedPrefix(readCodexSessionCwd(path))
-		if cwd != "" && sessCwd != "" && filepath.Clean(sessCwd) != filepath.Clean(cwd) {
-			return nil
-		}
-		out = append(out, protocol.ProviderSessionSummary{
-			Provider:          "codex",
-			ProviderSessionID: sid,
-			Cwd:               sessCwd,
-			Title:             "Codex " + sid[:min(14, len(sid))],
-			UpdatedAt:         info.ModTime().UTC(),
-		})
+		files = append(files, pastSessionFile{path, codexThreadID(name), info.ModTime()})
 		return nil
 	})
-	sort.Slice(out, func(i, j int) bool {
-		return out[i].UpdatedAt.After(out[j].UpdatedAt)
-	})
-	if len(out) > 30 {
-		out = out[:30]
-	}
-	return out, nil
+	return newestPastSessions(files, func(f pastSessionFile) (protocol.ProviderSessionSummary, bool) {
+		dir, title, byKaji := readCodexSessionMeta(f.path)
+		if byKaji || dir != "" && !sameFolder(dir, cwd) {
+			return protocol.ProviderSessionSummary{}, false
+		}
+		return protocol.ProviderSessionSummary{Provider: "codex", Cwd: dir, Title: cmp.Or(title, "Codex "+f.id[:min(14, len(f.id))])}, true
+	}), nil
 }
 
 // withoutExtendedPrefix drops the prefix \\?\ with which Codex can write a folder on Windows, so that it is the same folder as the workspace's.
@@ -1155,29 +1150,4 @@ func withoutExtendedPrefix(dir string) string {
 		return `\\` + share
 	}
 	return strings.TrimPrefix(dir, `\\?\`)
-}
-
-func readCodexSessionCwd(path string) string {
-	f, err := openCodexRollout(path)
-	if err != nil {
-		return ""
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 32*1024), 256*1024)
-	for i := 0; i < 10 && sc.Scan(); i++ {
-		var row map[string]any
-		if json.Unmarshal(sc.Bytes(), &row) != nil {
-			continue
-		}
-		if c, _ := row["cwd"].(string); c != "" {
-			return c
-		}
-		if payload, ok := row["payload"].(map[string]any); ok {
-			if c, _ := payload["cwd"].(string); c != "" {
-				return c
-			}
-		}
-	}
-	return ""
 }

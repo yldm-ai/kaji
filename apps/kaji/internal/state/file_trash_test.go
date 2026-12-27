@@ -22,6 +22,8 @@ func startTrashApp(t *testing.T) (app *nsgotest.App, s *AppState, work string) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", "")
+	// The daemon would start the agents installed here, which write to the home folder while it is removed.
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
@@ -90,5 +92,65 @@ func TestUndoOfADeletionBringsBackWhatWasTyped(t *testing.T) {
 		if tab.Path == "a.txt" && tab.Content != "a and more" {
 			t.Fatalf("the tab holds %q", tab.Content)
 		}
+	}
+}
+
+// Undo pressed in another workspace keeps what was typed for when the user is back.
+func TestUndoOfADeletionInAnotherWorkspaceKeepsWhatWasTyped(t *testing.T) {
+	app, s, work := startTrashApp(t)
+	s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Cwd: work}, {ID: "ws-2", Cwd: t.TempDir()}})
+	s.OpenFiles.Set([]OpenFileTab{{Path: "a.txt", Content: "a and more", Original: "a"}, {Path: "b.txt", Content: "b", Original: "b"}})
+	s.OpenFilePath.Set("b.txt")
+	s.trashForTest(t, app, work, "a.txt")
+	s.SelectWorkspace("ws-2")
+	app.Settle()
+	app.Press("id:toast-1-action")
+	app.WaitUntil(10*time.Second, func() bool { _, err := os.Lstat(filepath.Join(work, "a.txt")); return err == nil })
+	settleAnswers(app)
+	for _, tab := range s.OpenFiles.GetUntracked() {
+		t.Fatalf("the other workspace shows %q", tab.Path)
+	}
+	s.SelectWorkspace("ws-1")
+	app.Settle()
+	typed := map[string]string{}
+	for _, tab := range s.OpenFiles.GetUntracked() {
+		typed[tab.Path] = tab.Content
+	}
+	if len(typed) != 2 || typed["a.txt"] != "a and more" {
+		t.Fatalf("back in the workspace its tabs hold %q", typed)
+	}
+}
+
+// Undo of a deletion that cannot be undone still brings back what was typed.
+func TestUndoThatFailsBringsBackWhatWasTyped(t *testing.T) {
+	for name, spoil := range map[string]func(*testing.T, *AppState, string){
+		"another file took its place": func(t *testing.T, _ *AppState, work string) { putFile(t, work, "a.txt", "new") },
+		"no connection": func(_ *testing.T, s *AppState, _ string) {
+			s.mu.Lock()
+			s.client = nil
+			s.mu.Unlock()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app, s, work := startTrashApp(t)
+			s.OpenFiles.Set([]OpenFileTab{{Path: "a.txt", Content: "a and more", Original: "a"}, {Path: "b.txt", Content: "b", Original: "b"}})
+			s.OpenFilePath.Set("a.txt")
+			s.trashForTest(t, app, work, "a.txt")
+			spoil(t, s, work)
+			app.Press("id:toast-1-action")
+			typed := func() bool {
+				for _, tab := range s.OpenFiles.GetUntracked() {
+					if tab.Path == "a.txt" {
+						return tab.Content == "a and more"
+					}
+				}
+				return false
+			}
+			app.WaitUntil(10*time.Second, typed)
+			settleAnswers(app)
+			if data, err := os.ReadFile(filepath.Join(work, "a.txt")); !typed() || err == nil && string(data) == "a" {
+				t.Fatalf("typed text is back: %v, the file holds %q", typed(), data)
+			}
+		})
 	}
 }

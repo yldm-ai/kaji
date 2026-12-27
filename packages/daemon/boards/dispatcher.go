@@ -9,12 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"math/bits"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/cronwake"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -27,6 +29,9 @@ const autoRunTick = time.Minute
 // closeTimeout is how long Close waits for the card auto-run is starting. A closing daemon has stopped git by then.
 const closeTimeout = 2 * time.Minute
 
+// autoRunFailures is how many cards may fail one after the other before auto-run leaves the rest alone. What keeps two from working, such as a full disk or a sign-in that ended, would use up the whole column in one night.
+const autoRunFailures = 2
+
 // Ops is the daemon surface the dispatcher drives.
 type Ops interface {
 	// ProjectExists reports whether a project is registered.
@@ -37,10 +42,12 @@ type Ops interface {
 	IssuePrompt(ctx context.Context, board protocol.Board, issue protocol.ForgeIssue) string
 	// Session returns a session's snapshot.
 	Session(sessionID string) (protocol.SessionSnapshot, bool)
+	// SessionGone reports that a session does not exist, which is not the same as a record that cannot be read.
+	SessionGone(sessionID string) bool
 	// SendMessage sends a session a prompt, queued behind a running turn.
 	SendMessage(sessionID, text string, attachments []protocol.SessionAttachment) error
-	// LastReply is the session's latest reply as markdown.
-	LastReply(sessionID string) string
+	// TurnReply is what the session replied in a turn as markdown, or its latest reply when turnID is empty.
+	TurnReply(sessionID, turnID string) string
 	// ArchiveWorkspace archives a workspace through the normal archive path, keeping its branch and worktree.
 	ArchiveWorkspace(workspaceID string) error
 	// MirrorWorkspaceStatus shows a card's column on the workspace started for it.
@@ -78,7 +85,8 @@ type Dispatcher struct {
 	store *store.Store
 	ops   Ops
 	// mu serializes every read-modify-write of boards and cards.
-	mu sync.Mutex
+	mu      sync.Mutex
+	cardGen uint64 // incremented under mu on every board card write or delete
 	// mirrorMu orders the writes of cards' columns to their workspaces.
 	mirrorMu sync.Mutex
 	// projectMu lets one sync with a GitHub project run at a time. It is taken before mu, which is not held while GitHub answers.
@@ -92,8 +100,16 @@ type Dispatcher struct {
 	done         chan struct{}
 	once         sync.Once
 	now          func() time.Time
-	// pauses holds the end of the pause hours that clients were last told of, by board. Only autoRun uses it.
-	pauses map[string]time.Time
+	// told holds why auto-run waits as clients last heard it, by board. Only autoRun uses it.
+	told map[string]autoRunWait
+	// starting holds the cards whose session is being made. mu guards it.
+	starting map[string]bool
+}
+
+// autoRunWait is why the auto-run of a board starts nothing: its pause hours, or cards that failed.
+type autoRunWait struct {
+	pauseEnd time.Time
+	stopped  bool
 }
 
 // New returns a dispatcher; Start runs auto-run.
@@ -106,7 +122,8 @@ func New(st *store.Store, ops Ops) *Dispatcher {
 		done:  make(chan struct{}),
 		now:   func() time.Time { return time.Now().UTC() },
 
-		pauses: map[string]time.Time{},
+		told:     map[string]autoRunWait{},
+		starting: map[string]bool{},
 
 		projectKick:  make(chan string, 64),
 		projectsDone: make(chan struct{}),
@@ -120,6 +137,8 @@ func (d *Dispatcher) Start() {
 		defer close(d.done)
 		t := time.NewTicker(autoRunTick)
 		defer t.Stop()
+		d.forgiveOldFailures()
+		d.takeBackLost()
 		d.autoRun()
 		for {
 			select {
@@ -127,6 +146,7 @@ func (d *Dispatcher) Start() {
 				return
 			case <-d.kick:
 			case <-t.C:
+				d.takeBackLost()
 			}
 			d.autoRun()
 		}
@@ -246,7 +266,7 @@ func (d *Dispatcher) fitCards(old, now protocol.Board) ([]protocol.BoardCard, er
 			continue
 		}
 		c.Model, c.ModeID = "", mode
-		saved, err := d.store.SaveBoardCard(c)
+		saved, err := d.saveBoardCardLocked(c)
 		if err != nil {
 			return nil, err
 		}
@@ -263,6 +283,9 @@ func (d *Dispatcher) DeleteBoard(boardID string) error {
 		return err
 	}
 	err := d.store.DeleteBoard(boardID)
+	if err == nil {
+		d.cardGen++
+	}
 	d.mu.Unlock()
 	if err == nil {
 		d.ops.Changed(protocol.BoardChanged{BoardID: boardID, Deleted: true})
@@ -270,13 +293,25 @@ func (d *Dispatcher) DeleteBoard(boardID string) error {
 	return err
 }
 
-// timed is a board as clients get it, with the end of the pause hours that its auto-run is in.
+// timed is a board as clients get it, with why its auto-run starts nothing now.
 func (d *Dispatcher) timed(b protocol.Board) protocol.Board {
-	b.AutoRun.PausedUntil = nil
-	if end := d.pauseEnd(b); !end.IsZero() {
-		b.AutoRun.PausedUntil = &end
+	wait := d.autoRunWait(b)
+	b.AutoRun.PausedUntil, b.AutoRun.Stopped = nil, wait.stopped
+	if !wait.pauseEnd.IsZero() {
+		b.AutoRun.PausedUntil = &wait.pauseEnd
 	}
 	return b
+}
+
+func (d *Dispatcher) autoRunWait(b protocol.Board) autoRunWait {
+	if !b.AutoRun.Enabled {
+		return autoRunWait{}
+	}
+	wait := autoRunWait{pauseEnd: d.pauseEnd(b)}
+	if cards, err := d.store.ListBoardCards(b.ID); err == nil {
+		wait.stopped = FailedInARow(cards, b.AutoRun.Since)
+	}
+	return wait
 }
 
 // pauseEnd is when the pause hours of a board's auto-run end, zero when it is off or not in them.
@@ -284,7 +319,7 @@ func (d *Dispatcher) pauseEnd(b protocol.Board) time.Time {
 	if !b.AutoRun.Enabled {
 		return time.Time{}
 	}
-	return b.AutoRun.PauseEnd(d.now().Local()).UTC()
+	return b.AutoRun.PauseEnd(d.now().In(cronwake.Zone())).UTC()
 }
 
 // changed sends a change of a board to clients.
@@ -315,6 +350,8 @@ func (d *Dispatcher) SetAutoRun(req protocol.BoardAutoRunSetRequest) (protocol.B
 		return protocol.Board{}, err
 	}
 	b.AutoRun.Enabled = req.Enabled
+	now := d.now()
+	b.AutoRun.Since = &now
 	if req.Pause != nil {
 		b.AutoRun.Pause = pause
 	}
@@ -494,7 +531,7 @@ func (d *Dispatcher) saveCard(c protocol.BoardCard, projectID string) (protocol.
 			d.mu.Unlock()
 			return protocol.BoardCard{}, err
 		}
-		saved, err = d.store.SaveBoardCard(protocol.BoardCard{
+		saved, err = d.saveBoardCardLocked(protocol.BoardCard{
 			ID: newCardID(), BoardID: c.BoardID, Title: c.Title, Prompt: c.Prompt, Attachments: c.Attachments,
 			Status: protocol.BoardTodo, Order: order, Provider: c.Provider, Model: c.Model, ModeID: c.ModeID, Issue: c.Issue,
 		})
@@ -510,7 +547,7 @@ func (d *Dispatcher) saveCard(c protocol.BoardCard, projectID string) (protocol.
 		}
 		cur.Title, cur.Prompt, cur.Attachments = c.Title, c.Prompt, c.Attachments
 		cur.Provider, cur.Model, cur.ModeID = c.Provider, c.Model, c.ModeID
-		if saved, err = d.store.SaveBoardCard(cur); err != nil {
+		if saved, err = d.saveBoardCardLocked(cur); err != nil {
 			d.mu.Unlock()
 			return protocol.BoardCard{}, err
 		}
@@ -529,7 +566,7 @@ func (d *Dispatcher) DeleteCard(cardID string) error {
 		b, err = d.skipItem(c)
 	}
 	if err == nil {
-		err = d.store.DeleteBoardCard(cardID)
+		err = d.deleteBoardCardLocked(cardID)
 	}
 	d.mu.Unlock()
 	if err != nil {
@@ -562,7 +599,7 @@ func (d *Dispatcher) MoveCard(req protocol.BoardCardMoveRequest) (protocol.Board
 		d.mu.Unlock()
 		return protocol.BoardCard{}, err
 	}
-	saved, err := d.store.SaveBoardCard(c)
+	saved, err := d.saveBoardCardLocked(c)
 	d.mu.Unlock()
 	if err != nil {
 		return protocol.BoardCard{}, err
@@ -591,7 +628,7 @@ func (d *Dispatcher) place(c *protocol.BoardCard, status protocol.WorkspaceBoard
 	return nil
 }
 
-// StartCard starts a To do card: in its own worktree workspace and session, or with req.SessionID in that session's chat. The card enters in progress at once; a failed start returns it to To do with the error.
+// StartCard starts a card: in its own worktree workspace and session, or with req.SessionID in that session's chat. One that had started starts over, unless its session is at work; its old workspace and chat stay. The card enters in progress at once; a failed start returns it to To do with the error.
 func (d *Dispatcher) StartCard(ctx context.Context, req protocol.BoardCardStartRequest) (protocol.BoardCard, error) {
 	d.mu.Lock()
 	c, err := d.card(req.CardID)
@@ -599,10 +636,19 @@ func (d *Dispatcher) StartCard(ctx context.Context, req protocol.BoardCardStartR
 		d.mu.Unlock()
 		return protocol.BoardCard{}, err
 	}
-	if c.Started() {
+	if d.starting[c.ID] {
 		d.mu.Unlock()
-		return protocol.BoardCard{}, errors.New("the card has already started")
+		return protocol.BoardCard{}, errors.New("the card is already starting")
 	}
+	if ag, ok := d.ops.Session(c.SessionID); ok && c.Started() && !ag.Archived && (protocol.SessionWorking(ag) || protocol.SessionNeedsInput(ag)) {
+		d.mu.Unlock()
+		return protocol.BoardCard{}, errors.New("the card's chat is at work: stop it before you start the card again")
+	}
+	if c.Status == protocol.BoardDone {
+		d.mu.Unlock()
+		return protocol.BoardCard{}, errors.New("the card is done: move it back before you start it again")
+	}
+	prev := c
 	b, err := d.board(c.BoardID)
 	if err != nil {
 		d.mu.Unlock()
@@ -631,11 +677,19 @@ func (d *Dispatcher) StartCard(ctx context.Context, req protocol.BoardCardStartR
 		// The IDs are chosen up front and saved with the card, so a turn that settles before the creation returns already finds its card.
 		c.WorkspaceID, c.SessionID = "ws-"+uuid.NewString()[:8], "se-"+uuid.NewString()[:8]
 	}
-	started, err := d.store.SaveBoardCard(c)
+	started, err := d.saveBoardCardLocked(c)
+	if err == nil {
+		d.starting[c.ID] = true
+	}
 	d.mu.Unlock()
 	if err != nil {
 		return protocol.BoardCard{}, err
 	}
+	defer func() {
+		d.mu.Lock()
+		delete(d.starting, started.ID)
+		d.mu.Unlock()
+	}()
 	d.cardsChanged(started)
 
 	var runErr error
@@ -661,12 +715,12 @@ func (d *Dispatcher) StartCard(ctx context.Context, req protocol.BoardCardStartR
 	}
 	cur.Status, cur.Error, cur.StartedAt = protocol.BoardTodo, runErr.Error(), nil
 	if linked.ID == "" {
-		cur.WorkspaceID, cur.SessionID = "", ""
+		cur.WorkspaceID, cur.SessionID = prev.WorkspaceID, prev.SessionID
 	}
 	if order, err := d.firstOrder(cur.BoardID, protocol.BoardTodo, cur.ID); err == nil {
 		cur.Order = order
 	}
-	saved, err := d.store.SaveBoardCard(cur)
+	saved, err := d.saveBoardCardLocked(cur)
 	d.mu.Unlock()
 	if err == nil {
 		d.cardsChanged(saved)
@@ -698,7 +752,7 @@ func (d *Dispatcher) SendBack(req protocol.BoardCardSendBackRequest) (protocol.B
 		}
 	}
 	c.Status, c.Error, c.FinishedAt = protocol.BoardInProgress, "", nil
-	saved, err := d.store.SaveBoardCard(c)
+	saved, err := d.saveBoardCardLocked(c)
 	d.mu.Unlock()
 	if err != nil {
 		return protocol.BoardCard{}, err
@@ -708,7 +762,7 @@ func (d *Dispatcher) SendBack(req protocol.BoardCardSendBackRequest) (protocol.B
 		d.mu.Lock()
 		if cur, cerr := d.card(c.ID); cerr == nil && cur.Status == protocol.BoardInProgress {
 			cur.Status, cur.Order, cur.Error, cur.FinishedAt = prev.Status, prev.Order, prev.Error, prev.FinishedAt
-			saved, _ = d.store.SaveBoardCard(cur)
+			saved, _ = d.saveBoardCardLocked(cur)
 		}
 		d.mu.Unlock()
 		d.mirror(saved)
@@ -742,7 +796,7 @@ func (d *Dispatcher) Accept(req protocol.BoardCardAcceptRequest) (protocol.Board
 	}
 	now := d.now()
 	c.Status, c.FinishedAt = protocol.BoardDone, &now
-	saved, err := d.store.SaveBoardCard(c)
+	saved, err := d.saveBoardCardLocked(c)
 	d.mu.Unlock()
 	if err != nil {
 		return protocol.BoardCard{}, err
@@ -758,9 +812,9 @@ func (d *Dispatcher) Accept(req protocol.BoardCardAcceptRequest) (protocol.Board
 	return d.withNeedsYou(saved), nil
 }
 
-// TurnSettled moves the cards a session runs when its turn ends without more input waiting: a finished turn puts an in-progress card in review with the session's last words, a failed one keeps it in progress with the error.
+// TurnSettled moves the cards a session runs when its turn ends without more input waiting: a finished turn puts an in-progress card in review with the session's last words, a failed one keeps it in progress with the error. A turn that somebody stopped finished nothing, and one that waits for its usage limit goes on by itself.
 func (d *Dispatcher) TurnSettled(ev session.TurnSettled) {
-	if ev.Continues {
+	if ev.Continues || ev.Canceled || ev.Failed && ev.Session.UsageLimit.WaitingForReset() {
 		return
 	}
 	cards, err := d.store.BoardCardsForSession(ev.Session.ID)
@@ -769,7 +823,7 @@ func (d *Dispatcher) TurnSettled(ev session.TurnSettled) {
 	}
 	reply := ""
 	if !ev.Failed {
-		reply = protocol.BoardCardLastMessage(d.ops.LastReply(ev.Session.ID))
+		reply = protocol.BoardCardLastMessage(d.ops.TurnReply(ev.Session.ID, ev.TurnID))
 	}
 	var changed []protocol.BoardCard
 	d.mu.Lock()
@@ -792,7 +846,7 @@ func (d *Dispatcher) TurnSettled(ev session.TurnSettled) {
 				}
 			}
 		}
-		if saved, err := d.store.SaveBoardCard(c); err == nil {
+		if saved, err := d.saveBoardCardLocked(c); err == nil {
 			changed = append(changed, saved)
 		}
 	}
@@ -805,15 +859,17 @@ func (d *Dispatcher) TurnSettled(ev session.TurnSettled) {
 
 // --- Auto-run ---
 
-// autoRun starts the top To do cards of every auto-run board while it has fewer than its concurrency in progress and the schedule runner has run slots left, outside of the board's pause hours. Cards whose last start failed wait for the user to start them again.
+// autoRun starts the top To do cards of every auto-run board while it has fewer than its concurrency in progress and the schedule runner has run slots left, outside of the board's pause hours. Cards whose last start failed wait for the user to start them again, and when autoRunFailures cards failed one after the other, so do the others.
 func (d *Dispatcher) autoRun() {
 	boards, err := d.store.ListBoards("")
 	if err != nil {
 		return
 	}
-	d.tellPauses(boards)
+	d.tellWaits(boards)
+	defer d.tellWaits(boards)
 	for _, b := range boards {
-		if !b.AutoRun.Enabled {
+		// A board outlives its project, and none of its cards can start then.
+		if !b.AutoRun.Enabled || !d.ops.ProjectExists(b.ProjectID) {
 			continue
 		}
 		tried := map[string]bool{}
@@ -839,20 +895,79 @@ func (d *Dispatcher) autoRun() {
 	}
 }
 
-// tellPauses sends clients the boards whose pause hours began or ended since the last round.
-func (d *Dispatcher) tellPauses(boards []protocol.Board) {
+// tellWaits sends clients the boards whose auto-run began or ended to wait since the last round.
+func (d *Dispatcher) tellWaits(boards []protocol.Board) {
 	for _, b := range boards {
-		end := d.pauseEnd(b)
-		if end.Equal(d.pauses[b.ID]) {
+		wait := d.autoRunWait(b)
+		if told := d.told[b.ID]; told.stopped == wait.stopped && told.pauseEnd.Equal(wait.pauseEnd) {
 			continue
 		}
-		if end.IsZero() {
-			delete(d.pauses, b.ID)
+		if wait == (autoRunWait{}) {
+			delete(d.told, b.ID)
 		} else {
-			d.pauses[b.ID] = end
+			d.told[b.ID] = wait
 		}
 		d.changed(protocol.BoardChanged{BoardID: b.ID, Board: &b})
 	}
+}
+
+// takeBackLost returns the cards in progress whose session does not exist to To do: the daemon ended before it was made, or somebody deleted it. Nothing would ever move such a card on.
+func (d *Dispatcher) takeBackLost() {
+	boards, err := d.store.ListBoards("")
+	if err != nil {
+		return
+	}
+	for _, b := range boards {
+		cards, err := d.store.ListBoardCards(b.ID)
+		if err != nil {
+			continue
+		}
+		for _, c := range cards {
+			if d.lost(c) {
+				d.takeBack(c.ID)
+			}
+		}
+	}
+}
+
+func (d *Dispatcher) takeBack(cardID string) {
+	d.mu.Lock()
+	c, err := d.card(cardID)
+	if err != nil || d.starting[cardID] || !d.lost(c) {
+		d.mu.Unlock()
+		return
+	}
+	c.Status, c.Error, c.StartedAt = protocol.BoardTodo, "Its chat is gone. Start the card again.", nil
+	c.WorkspaceID, c.SessionID = "", ""
+	if order, err := d.firstOrder(c.BoardID, protocol.BoardTodo, c.ID); err == nil {
+		c.Order = order
+	}
+	saved, err := d.saveBoardCardLocked(c)
+	d.mu.Unlock()
+	if err == nil {
+		d.cardsChanged(saved)
+	}
+}
+
+// forgiveOldFailures keeps auto-run going on the boards whose cards failed before a daemon knew BoardAutoRun.Since.
+func (d *Dispatcher) forgiveOldFailures() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	boards, err := d.store.ListBoards("")
+	if err != nil {
+		return
+	}
+	now := d.now()
+	for _, b := range boards {
+		if b.AutoRun.Enabled && b.AutoRun.Since == nil {
+			b.AutoRun.Since = &now
+			_, _ = d.store.SaveBoard(b)
+		}
+	}
+}
+
+func (d *Dispatcher) lost(c protocol.BoardCard) bool {
+	return c.Status == protocol.BoardInProgress && c.Started() && c.SessionID != "" && d.ops.SessionGone(c.SessionID)
 }
 
 // nextAutoRunCard is the top To do card a board's auto-run starts next, if the board is on, not in its pause hours and has room.
@@ -864,13 +979,34 @@ func (d *Dispatcher) nextAutoRunCard(boardID string) (protocol.BoardCard, bool) 
 		return protocol.BoardCard{}, false
 	}
 	cards, err := d.store.ListBoardCards(boardID)
-	if err != nil {
+	if err != nil || FailedInARow(cards, b.AutoRun.Since) {
 		return protocol.BoardCard{}, false
 	}
+	// An archived chat does nothing any more.
+	cards = slices.DeleteFunc(cards, func(c protocol.BoardCard) bool {
+		if c.Status != protocol.BoardInProgress || !c.Started() {
+			return false
+		}
+		ag, ok := d.ops.Session(c.SessionID)
+		return ok && ag.Archived
+	})
 	return PickAutoRun(cards, b.AutoRun.EffectiveConcurrency())
 }
 
-// PickAutoRun picks the top To do card that auto-run may start among a board's cards, while fewer than concurrency are in progress (cards waiting on the user count, those that somebody works on without a session do not). Cards whose last start failed and those with ByHand are left for the user.
+// FailedInARow reports whether the cards of a board whose work ended last, after since, all failed, autoRunFailures of them.
+func FailedInARow(cards []protocol.BoardCard, since *time.Time) bool {
+	failed := func(c protocol.BoardCard) bool {
+		return c.Error != "" && (c.Status == protocol.BoardTodo || c.Status == protocol.BoardInProgress)
+	}
+	ended := slices.DeleteFunc(slices.Clone(cards), func(c protocol.BoardCard) bool {
+		worked := c.SessionID != "" && (c.Status == protocol.BoardInReview || c.Status == protocol.BoardDone)
+		return !failed(c) && !worked || since != nil && !c.UpdatedAt.After(*since)
+	})
+	slices.SortFunc(ended, func(a, b protocol.BoardCard) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	return len(ended) >= autoRunFailures && !slices.ContainsFunc(ended[:autoRunFailures], func(c protocol.BoardCard) bool { return !failed(c) })
+}
+
+// PickAutoRun picks the top To do card that auto-run may start among a board's cards, while fewer than concurrency are in progress (cards waiting on the user count; those that somebody works on without a session, and those that failed, do not). Cards whose last start failed and those with ByHand are left for the user.
 func PickAutoRun(cards []protocol.BoardCard, concurrency int) (protocol.BoardCard, bool) {
 	if concurrency <= 0 {
 		return protocol.BoardCard{}, false
@@ -882,7 +1018,7 @@ func PickAutoRun(cards []protocol.BoardCard, concurrency int) (protocol.BoardCar
 		c := &cards[i]
 		switch c.Status {
 		case protocol.BoardInProgress:
-			if !c.Started() {
+			if !c.Started() || c.Error != "" {
 				continue
 			}
 			running++
@@ -1242,6 +1378,22 @@ func (d *Dispatcher) card(id string) (protocol.BoardCard, error) {
 		return protocol.BoardCard{}, fmt.Errorf("card %q not found", id)
 	}
 	return c, nil
+}
+
+func (d *Dispatcher) saveBoardCardLocked(c protocol.BoardCard) (protocol.BoardCard, error) {
+	saved, err := d.store.SaveBoardCard(c)
+	if err == nil {
+		d.cardGen++
+	}
+	return saved, err
+}
+
+func (d *Dispatcher) deleteBoardCardLocked(cardID string) error {
+	err := d.store.DeleteBoardCard(cardID)
+	if err == nil {
+		d.cardGen++
+	}
+	return err
 }
 
 // lastOrder is an Order after every card of a column but skip.

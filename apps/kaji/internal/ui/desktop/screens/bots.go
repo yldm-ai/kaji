@@ -68,11 +68,15 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 			screens.ScreenHeader(cx, app, lucide.Crown, func() string { return locales.BotsSectionTitle(cx) }, headerTrailing),
 			core.Show{
 				When: func() bool { return app.Bots.SelectedGroup() != nil },
-				Then: func(cx *core.Scope) core.Node { return botGroupScreen(cx, app, confirms.Group) },
+				Then: func(cx *core.Scope) core.Node {
+					return screens.PerSelection(app.Bots.SelectedGroupID.Get, func(cx *core.Scope) core.Node { return botGroupScreen(cx, app, confirms.Group) })
+				},
 				Else: func(cx *core.Scope) core.Node {
 					return core.Show{
 						When: func() bool { return app.Bots.SelectedBot() != nil },
-						Then: func(cx *core.Scope) core.Node { return botWorkspaceScreen(cx, app, confirms.DeleteBot) },
+						Then: func(cx *core.Scope) core.Node {
+							return screens.PerSelection(app.Bots.SelectedBotID.Get, func(cx *core.Scope) core.Node { return botWorkspaceScreen(cx, app, confirms.DeleteBot) })
+						},
 						Else: func(cx *core.Scope) core.Node {
 							return core.Show{
 								When: func() bool { return len(app.Bots.Bots.Get()) > 0 || len(app.Bots.Groups.Get()) > 0 },
@@ -110,11 +114,16 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 									core.EachFunc(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, screens.EqualBot,
 										func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 											b0 := item()
+											glow := core.Style{CornerRadius: 28, Hover: &core.Style{Background: core.RGBA(0x52decc, .12)}, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x52decc, .24), core.Transparent)}}
+											plate, name := core.Style{Background: motion.Deep(), BorderWidth: 1, BorderColor: motion.Gilt()}, motion.Gilt
+											if app.Workbench() {
+												glow, plate, name = core.Style{CornerRadius: 10, Hover: &core.Style{Background: ui.Alpha(colors.Text(), .06)}}, core.Style{}, colors.Text
+											}
 											return motion.Button{
 												TestID:    "bots-hub-row-" + b0.Handle,
 												LabelFunc: func() string { return item().Name },
 												OnPress:   func(core.PressEvent) { app.Bots.SelectBot(item().ID) },
-												Style:     core.Style{AlignItems: core.AlignCenter, Width: core.Pt(250), MaxWidth: core.Pct(100), Gap: 6, Padding: core.Symmetric(10, 8), CornerRadius: 28, Hover: &core.Style{Background: core.RGBA(0x52decc, .12)}, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x52decc, .24), core.Transparent)}},
+												Style:     core.Style{AlignItems: core.AlignCenter, Width: core.Pt(250), MaxWidth: core.Pct(100), Gap: 6, Padding: core.Symmetric(10, 8)}.Merge(glow),
 												Children: []core.Node{
 													core.Dynamic(func(cx *core.Scope) core.Node {
 														w := core.Points(162)
@@ -123,8 +132,8 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 														}
 														return motion.Miniature([]string{"party-maker", "party-pilot", "party-scout"}[crc32.ChecksumIEEE([]byte(b0.ID))%3], w, w*1.4)
 													}),
-													core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, CornerRadius: 25, Padding: core.Symmetric(7, 14), Background: motion.Deep(), BorderWidth: 1, BorderColor: motion.Gilt()}, Children: []core.Node{
-														core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 16, Color: motion.Gilt(), FontWeight: core.FontWeightSemibold}},
+													core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, CornerRadius: 25, Padding: core.Symmetric(7, 14)}.Merge(plate), Children: []core.Node{
+														core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 16, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(name)},
 														core.Show{When: func() bool { return item().NeedsYouCount > 0 }, Then: func(cx *core.Scope) core.Node {
 															return motion.Badge{TextFunc: func() string { return strconv.Itoa(item().NeedsYouCount) }, Variant: ui.BadgeAccent}
 														}},
@@ -514,7 +523,8 @@ func botMessages(app *state.AppState, b protocol.Bot) []protocol.TimelineRow {
 
 func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	chatPrompt := core.NewSignal(cx, "")
+	bot := app.Bots.SelectedBotID.GetUntracked()
+	chatPrompt := screens.BotChatDraft(cx, app, bot)
 	pendingNewChat := core.NewSignal(cx, false)
 	workerOpen := core.NewSignal(cx, false)
 	workerPrompt := core.NewSignal(cx, "")
@@ -524,7 +534,7 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 		_ = app.Bots.SelectedBotID.Get()
 		cx.Untrack(func() { pendingNewChat.Set(false) })
 	})
-	app.ReturnUnsent(cx, func() string { return state.UnsentToBot(app.Bots.SelectedBotID.Get()) }, chatPrompt, func(u state.Unsent) { pendingNewChat.Set(u.NewChat) })
+	app.ReturnUnsent(cx, func() string { return state.UnsentToBot(bot) }, chatPrompt, func(u state.Unsent) { pendingNewChat.Set(u.NewChat) })
 
 	needsYou := core.NewMemoFunc(cx, func() []protocol.BotItem {
 		var out []protocol.BotItem
@@ -949,12 +959,12 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 													if b == nil || p == "" {
 														return
 													}
+													putBack := screens.TakeDraft(workerPrompt)
 													app.Bots.SpawnWorker(protocol.BotWorkerSpawnRequest{
 														BotID:     b.ID,
 														ProjectID: workerProject.GetUntracked(),
 														Prompt:    p,
-													})
-													workerPrompt.Set("")
+													}, func() { putBack(); workerOpen.Set(true) })
 													workerOpen.Set(false)
 												},
 											},
@@ -1408,7 +1418,8 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 
 func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	soulDraft, memDraft := screens.BotMemoryDrafts(cx, app)
+	saved := func() *protocol.BotMemorySnapshot { return app.Bots.MemoryOf(app.Bots.SelectedBotID.Get()) }
+	soulDraft, memDraft := screens.BotMemoryDrafts(cx, saved)
 	topicSlug := core.NewSignal(cx, "")
 	topicBody := core.NewSignal(cx, "")
 	skillSlug := core.NewSignal(cx, "")
@@ -1421,7 +1432,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 			// Disk folder path indicator.
 			core.Show{
 				When: func() bool {
-					s := app.Bots.Memory.Get()
+					s := saved()
 					return s != nil && s.Dir != ""
 				},
 				Then: func(cx *core.Scope) core.Node {
@@ -1434,7 +1445,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 							core.Text{
 								TestID: "bot-memory-dir",
 								ContentFunc: func() string {
-									if s := app.Bots.Memory.Get(); s != nil {
+									if s := saved(); s != nil {
 										return locales.BotsFolderLabel(cx) + ": " + s.Dir
 									}
 									return ""
@@ -1448,7 +1459,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 								Size:      22,
 								LabelFunc: func() string { return locales.ActionCopy(cx) },
 								OnPress: func() {
-									if s := app.Bots.Memory.Get(); s != nil && s.Dir != "" {
+									if s := saved(); s != nil && s.Dir != "" {
 										cx.SetClipboard(s.Dir)
 									}
 								},
@@ -1471,6 +1482,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 								TextFunc: func() string { return locales.ActionSave(cx) },
 								Variant:  ui.ButtonPrimary,
 								Size:     ui.SizeSmall,
+								Disabled: func() bool { return saved() == nil },
 								OnPress: func() {
 									if b := app.Bots.SelectedBot(); b != nil {
 										app.Bots.SaveSoul(b.ID, soulDraft.GetUntracked())
@@ -1483,6 +1495,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 						TestID:    "bot-soul-editor",
 						Value:     soulDraft.Get,
 						OnChange:  soulDraft.Set,
+						Disabled:  func() bool { return saved() == nil },
 						Multiline: true,
 						Style:     core.Style{Height: core.Pt(140), FontFamily: ui.Mono},
 					},
@@ -1514,7 +1527,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 									},
 									core.Show{
 										When: func() bool {
-											s := app.Bots.Memory.Get()
+											s := saved()
 											return s != nil && s.CanUndoMemory
 										},
 										Then: func(cx *core.Scope) core.Node {
@@ -1536,6 +1549,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 										TextFunc: func() string { return locales.ActionSave(cx) },
 										Variant:  ui.ButtonPrimary,
 										Size:     ui.SizeSmall,
+										Disabled: func() bool { return saved() == nil },
 										OnPress: func() {
 											if b := app.Bots.SelectedBot(); b != nil {
 												app.Bots.SaveMemory(b.ID, memDraft.GetUntracked())
@@ -1550,19 +1564,20 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 						TestID:    "bot-memory-editor",
 						Value:     memDraft.Get,
 						OnChange:  memDraft.Set,
+						Disabled:  func() bool { return saved() == nil },
 						Multiline: true,
 						Style:     core.Style{Height: core.Pt(130), FontFamily: ui.Mono},
 					},
 					core.Show{
 						When: func() bool {
-							s := app.Bots.Memory.Get()
+							s := saved()
 							return s != nil && strings.TrimSpace(s.LastMemoryDiff) != ""
 						},
 						Then: func(cx *core.Scope) core.Node {
 							return core.Text{
 								TestID: "bot-memory-diff",
 								ContentFunc: func() string {
-									if s := app.Bots.Memory.Get(); s != nil {
+									if s := saved(); s != nil {
 										return s.LastMemoryDiff
 									}
 									return ""
@@ -1582,7 +1597,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 					core.Text{ContentFunc: func() string { return locales.BotsTopicsTitle(cx) }, Style: core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(colors.Text)},
 					core.Show{
 						When: func() bool {
-							s := app.Bots.Memory.Get()
+							s := saved()
 							return s != nil && len(s.Topics) > 0
 						},
 						Then: func(cx *core.Scope) core.Node {
@@ -1590,7 +1605,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{Gap: 4},
 								Children: []core.Node{
 									core.Each(func() []protocol.BotMemoryTopic {
-										if s := app.Bots.Memory.Get(); s != nil {
+										if s := saved(); s != nil {
 											return s.Topics
 										}
 										return nil
@@ -1623,7 +1638,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 														LabelFunc: func() string { return locales.ActionDelete(cx) },
 														OnPress: func() {
 															if b := app.Bots.SelectedBot(); b != nil {
-																app.Bots.SaveTopic(b.ID, item().Slug, "")
+																app.Bots.SaveTopic(b.ID, item().Slug, "", nil)
 															}
 														},
 													},
@@ -1652,9 +1667,8 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 										OnChange: topicBody.Set,
 										OnSubmit: func(string) {
 											if b := app.Bots.SelectedBot(); b != nil && strings.TrimSpace(topicSlug.GetUntracked()) != "" {
-												app.Bots.SaveTopic(b.ID, topicSlug.GetUntracked(), topicBody.GetUntracked())
-												topicSlug.Set("")
-												topicBody.Set("")
+												slug, body := topicSlug.GetUntracked(), topicBody.GetUntracked()
+												app.Bots.SaveTopic(b.ID, slug, body, screens.TakeDraft(topicSlug, topicBody))
 											}
 										},
 										PlaceholderFunc: func() string { return locales.BotsTopicContentPlaceholder(cx) },
@@ -1671,9 +1685,8 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 										Size:     ui.SizeSmall,
 										OnPress: func() {
 											if b := app.Bots.SelectedBot(); b != nil && strings.TrimSpace(topicSlug.GetUntracked()) != "" {
-												app.Bots.SaveTopic(b.ID, topicSlug.GetUntracked(), topicBody.GetUntracked())
-												topicSlug.Set("")
-												topicBody.Set("")
+												slug, body := topicSlug.GetUntracked(), topicBody.GetUntracked()
+												app.Bots.SaveTopic(b.ID, slug, body, screens.TakeDraft(topicSlug, topicBody))
 											}
 										},
 									},
@@ -1692,7 +1705,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 					core.Text{ContentFunc: func() string { return locales.BotsSkillsTitle(cx) }, Style: core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(colors.Text)},
 					core.Show{
 						When: func() bool {
-							s := app.Bots.Memory.Get()
+							s := saved()
 							return s != nil && len(s.Skills) > 0
 						},
 						Then: func(cx *core.Scope) core.Node {
@@ -1700,7 +1713,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{Gap: 4},
 								Children: []core.Node{
 									core.Each(func() []protocol.BotSkillFile {
-										if s := app.Bots.Memory.Get(); s != nil {
+										if s := saved(); s != nil {
 											return s.Skills
 										}
 										return nil
@@ -1733,7 +1746,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 														LabelFunc: func() string { return locales.ActionDelete(cx) },
 														OnPress: func() {
 															if b := app.Bots.SelectedBot(); b != nil {
-																app.Bots.SaveSkill(b.ID, item().Slug, "")
+																app.Bots.SaveSkill(b.ID, item().Slug, "", nil)
 															}
 														},
 													},
@@ -1762,9 +1775,8 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 										OnChange: skillBody.Set,
 										OnSubmit: func(string) {
 											if b := app.Bots.SelectedBot(); b != nil && strings.TrimSpace(skillSlug.GetUntracked()) != "" {
-												app.Bots.SaveSkill(b.ID, skillSlug.GetUntracked(), skillBody.GetUntracked())
-												skillSlug.Set("")
-												skillBody.Set("")
+												slug, body := skillSlug.GetUntracked(), skillBody.GetUntracked()
+												app.Bots.SaveSkill(b.ID, slug, body, screens.TakeDraft(skillSlug, skillBody))
 											}
 										},
 										PlaceholderFunc: func() string { return locales.BotsSkillContentPlaceholder(cx) },
@@ -1781,9 +1793,8 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 										Size:     ui.SizeSmall,
 										OnPress: func() {
 											if b := app.Bots.SelectedBot(); b != nil && strings.TrimSpace(skillSlug.GetUntracked()) != "" {
-												app.Bots.SaveSkill(b.ID, skillSlug.GetUntracked(), skillBody.GetUntracked())
-												skillSlug.Set("")
-												skillBody.Set("")
+												slug, body := skillSlug.GetUntracked(), skillBody.GetUntracked()
+												app.Bots.SaveSkill(b.ID, slug, body, screens.TakeDraft(skillSlug, skillBody))
 											}
 										},
 									},
@@ -1826,7 +1837,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 								OnChange: connKind.Set,
 								Options:  screens.ConnectorKindsOf(cx, app),
 							},
-							screens.ChatLoginFields(connKind, login, core.Style{FlexGrow: 1, MinWidth: core.Pt(160)}),
+							screens.ChatLoginFields(app, connKind, login, core.Style{FlexGrow: 1, MinWidth: core.Pt(160)}),
 							core.View{
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)},
 								Children: []core.Node{
@@ -1846,9 +1857,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 											Kind:          protocol.BotConnectorKind(connKind.GetUntracked()),
 											Enabled:       true,
 											ChannelOrRepo: strings.TrimSpace(connTarget.GetUntracked()),
-										}), nil)
-										connTarget.Set("")
-										login.Clear()
+										}), login.Take(connTarget))
 									}
 								},
 							},
@@ -2079,9 +2088,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 												Source:      protocol.BotConnectorKind(accessSource.GetUntracked()),
 												Principal:   p,
 												DisplayName: strings.TrimSpace(accessName.GetUntracked()),
-											})
-											accessPrincipal.Set("")
-											accessName.Set("")
+											}, screens.TakeDraft(accessPrincipal, accessName))
 										},
 									},
 								},

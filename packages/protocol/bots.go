@@ -3,6 +3,7 @@ package protocol
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -180,11 +181,22 @@ const (
 	BotConnectorLark BotConnectorKind = "lark"
 	// BotConnectorDingTalk is the robot of an app in DingTalk. AppID holds the app's Client ID and SigningSecret its Client Secret.
 	BotConnectorDingTalk BotConnectorKind = "dingtalk"
+	// BotConnectorPlugin brings the messages of a chat service that Kaji does not know itself, through the installed plugin that AppID names. It has no secret. Who Can Ask holds chats instead of people here, each as PluginChatPrincipal, and never everybody.
+	BotConnectorPlugin BotConnectorKind = "plugin"
 )
+
+// PluginChatPrincipal names a chat of a plugin in Who Can Ask. The plugin is part of it, so that no other plugin can bring messages under the same ID.
+func PluginChatPrincipal(pluginID, chat string) string { return pluginID + ":" + chat }
+
+// CutPluginChat is the reverse of PluginChatPrincipal.
+func CutPluginChat(principal string) (pluginID, chat string, ok bool) {
+	pluginID, chat, ok = strings.Cut(principal, ":")
+	return pluginID, chat, ok && pluginID != "" && chat != ""
+}
 
 // ChatService reports whether k connects a bot to people who write to it in another app.
 func (k BotConnectorKind) ChatService() bool {
-	return k == BotConnectorTelegram || k == BotConnectorDiscord || k.NeedsApp()
+	return k == BotConnectorTelegram || k == BotConnectorDiscord || k == BotConnectorPlugin || k.NeedsApp()
 }
 
 // NeedsApp reports whether the bot belongs to an app, which has an ID and a secret instead of one token.
@@ -754,7 +766,7 @@ type BotConnector struct {
 	WebhookURL     string           `json:"webhookUrl,omitempty"`
 	WebhookKeyHint string           `json:"webhookKeyHint,omitempty"`
 	SigningEnabled bool             `json:"signingEnabled,omitempty"`
-	// AppID names the app in a chat service whose bots belong to one. Empty on upsert keeps the saved one.
+	// AppID names the app in a chat service whose bots belong to one, or the plugin of a BotConnectorPlugin. Empty on upsert keeps the saved one.
 	AppID string `json:"appId,omitempty"`
 	// SigningSecret is write-only on upsert (e.g. pasting a Slack/GitHub/Linear signing secret); never echoed back.
 	SigningSecret string            `json:"signingSecret,omitempty"`
@@ -773,9 +785,15 @@ const (
 	BotConnectorProblemToken = "token"
 	// BotConnectorProblemTaken means that another program receives the bot's messages.
 	BotConnectorProblemTaken = "taken"
+	// BotConnectorProblemPluginGone means that the plugin of the connector is not installed. The connector was switched off when it went.
+	BotConnectorProblemPluginGone = "plugin_gone"
+	// BotConnectorProblemPluginOff means that the plugin is switched off.
+	BotConnectorProblemPluginOff = "plugin_off"
+	// BotConnectorProblemPluginChats means that the plugin brings no chat messages, or none any more.
+	BotConnectorProblemPluginChats = "plugin_chats"
 )
 
-// BotConnectorCaller is a person in a chat service. ID never changes there, Username may.
+// BotConnectorCaller is a person in a chat service. ID never changes there, Username may. Of a BotConnectorPlugin it is a chat, whose ID is its PluginChatPrincipal.
 type BotConnectorCaller struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
@@ -1012,54 +1030,70 @@ func HasBroadcastMention(text string) bool {
 	return false
 }
 
-// MatchGroupMemberMentions resolves @handle and @DisplayName mentions against a group's member roster, preserving mention order.
+// MatchGroupMemberMentions resolves @handle and @DisplayName mentions against a group's member roster: first the members named by handle, then those named by display name, each in mention order. One mention names the member whose handle or name is the longest that fits there, so "@Scout Two" is not also a mention of Scout.
 func MatchGroupMemberMentions(text string, members []Bot) []string {
-	if len(members) == 0 || strings.TrimSpace(text) == "" {
+	if len(members) == 0 || strings.IndexByte(text, '@') < 0 {
 		return nil
 	}
-	byHandle := make(map[string]Bot, len(members))
-	for _, m := range members {
-		byHandle[strings.ToLower(m.Handle)] = m
-	}
-	seen := make(map[string]bool)
-	var out []string
-	for _, h := range ExtractBotMentions(text) {
-		if b, ok := byHandle[h]; ok && !seen[b.Handle] {
-			seen[b.Handle] = true
-			out = append(out, b.Handle)
+	byHandle := make(map[string]string, len(members))
+	names := make([]string, len(members))
+	for i, m := range members {
+		if m.Handle != "" {
+			byHandle[strings.ToLower(m.Handle)] = m.Handle
 		}
+		names[i] = strings.ToLower(strings.TrimSpace(m.Name))
 	}
-	// Also match @DisplayName (supports Unicode / Chinese / spaced bot names).
-	lowerText := strings.ToLower(text)
-	for _, m := range members {
-		if seen[m.Handle] {
+	var handles, named []string
+	lower := strings.ToLower(text)
+	for pos := 0; ; {
+		off := strings.IndexByte(lower[pos:], '@')
+		if off < 0 {
+			break
+		}
+		at := pos + off
+		pos = at + 1
+		if at > 0 && isBotMentionPreByte(lower[at-1]) {
 			continue
 		}
-		name := strings.ToLower(strings.TrimSpace(m.Name))
-		if name == "" {
-			continue
+		rest := lower[pos:]
+		word := 0
+		for word < min(len(rest), 32) && isBotMentionWordByte(rest[word]) {
+			word++
 		}
-		needle := "@" + name
-		idx := strings.Index(lowerText, needle)
-		for idx >= 0 {
-			validLeft := idx == 0
-			if !validLeft {
-				prev := lowerText[idx-1]
-				validLeft = !((prev >= 'a' && prev <= 'z') || (prev >= '0' && prev <= '9') || prev == '.' || prev == '_' || prev == '%' || prev == '+' || prev == '-')
+		longest := 0
+		handle, isHandle := byHandle[NormalizeBotHandle(rest[:word])]
+		if isHandle = isHandle && isBotHandleAlnum(rest[0]); isHandle {
+			longest = word
+		}
+		var here []string
+		for i, name := range names {
+			if name == "" || len(name) < longest || !strings.HasPrefix(rest, name) {
+				continue
 			}
-			if validLeft {
-				seen[m.Handle] = true
-				out = append(out, m.Handle)
-				break
+			// A name that ends like a word ends where the word does. Names in scripts without spaces have no such end.
+			if end := len(name); end < len(rest) && isBotMentionWordByte(name[end-1]) && isBotMentionWordByte(rest[end]) {
+				continue
 			}
-			next := strings.Index(lowerText[idx+1:], needle)
-			if next < 0 {
-				break
+			if len(name) > longest {
+				longest, here, isHandle = len(name), here[:0], false
 			}
-			idx = idx + 1 + next
+			here = append(here, members[i].Handle)
+		}
+		if isHandle && !slices.Contains(handles, handle) {
+			handles = append(handles, handle)
+		}
+		for _, h := range here {
+			if !slices.Contains(named, h) {
+				named = append(named, h)
+			}
 		}
 	}
-	return out
+	for _, h := range named {
+		if !slices.Contains(handles, h) {
+			handles = append(handles, h)
+		}
+	}
+	return handles
 }
 
 // FormatBotHowToAsk returns the user-facing "How to ask" line for a connector and bot handle.
@@ -1097,6 +1131,8 @@ func FormatBotHowToAsk(kind BotConnectorKind, handle, target string) string {
 		return "Write to the bot in Lark, or mention it in a group"
 	case BotConnectorDingTalk:
 		return "Write to the robot in DingTalk, or mention it in a group"
+	case BotConnectorPlugin:
+		return "Write in a chat of the plugin that may ask"
 	default:
 		return fmt.Sprintf("Ask @%s in chat", h)
 	}

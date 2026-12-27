@@ -161,12 +161,12 @@ func TestCLISessionOpsEndToEnd(t *testing.T) {
 	if out, err = runCLI(t, "--host", host, "project", "rename", projs[0].ID, "Demo Project"); err != nil || !strings.Contains(out, "Demo Project") {
 		t.Fatalf("project rename = %q %v", out, err)
 	}
-	out, err = runCLI(t, "--host", host, "-q", "workspace", "create", "--path", dir, "--title", "scratch")
+	out, err = runCLI(t, "--host", host, "-q", "workspace", "create", "--path", dir, "--title", "Title to take back")
 	if err != nil {
 		t.Fatalf("workspace create: %v", err)
 	}
 	wsID := strings.TrimSpace(out)
-	if out, err = runCLI(t, "--host", host, "workspace", "rename", wsID, "--reset"); err != nil || strings.Contains(out, "scratch") {
+	if out, err = runCLI(t, "--host", host, "workspace", "rename", wsID, "--reset"); err != nil || strings.Contains(out, "Title to take back") {
 		t.Fatalf("workspace rename --reset = %q %v", out, err)
 	}
 	if out, err = runCLI(t, "--host", host, "workspace", "archive", wsID); err != nil || !strings.Contains(out, wsID+"  archived") {
@@ -204,6 +204,13 @@ func TestCLIPermitFlow(t *testing.T) {
 	var pending []projectcmd.PendingPermission
 	if err := json.Unmarshal([]byte(out), &pending); err != nil || len(pending) != 1 || pending[0].SessionID != res.SessionID {
 		t.Fatalf("permit ls = %q %v", out, err)
+	}
+	// The agent's words for a request do not stand in for the command it asks to run.
+	if !strings.Contains(out, `"command": "npm publish --access public"`) {
+		t.Errorf("permit ls --json does not name the command: %s", out)
+	}
+	if out, err = runCLI(t, "--host", host, "permit", "ls"); err != nil || !strings.Contains(out, "npm publish --access public") {
+		t.Errorf("permit ls = %q %v", out, err)
 	}
 
 	if out, err = runCLI(t, "--host", host, "permit", "deny", res.SessionID, "--all", "--message", "read-only please"); err != nil || !strings.Contains(out, "denied") {

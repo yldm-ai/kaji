@@ -17,7 +17,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -183,19 +185,23 @@ func (s *Service) runClone(ctx context.Context, address string, remote gitremote
 // cloneOnce runs one clone and returns what it printed, without the logins in addresses.
 func cloneOnce(ctx context.Context, bin string, env []string, cwd string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, bin, args...)
+	// gh clones with git as well.
+	if gitbin.Missing() {
+		return "", gitbin.ErrMissing
+	}
 	cmd.Dir = cwd
 	cmd.Env = env
 	var output bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &output, &output
 	cmd.WaitDelay = cloneGrace
-	stopWithChildren(cmd)
+	procgroup.StopSession(cmd)
 	err := cmd.Run()
 	// The clone is done when git is, even if something its hooks started still holds the output.
 	if err == nil || errors.Is(err, exec.ErrWaitDelay) && ctx.Err() == nil {
 		return "", nil
 	}
 	if ctx.Err() != nil {
-		killChildren(cmd)
+		procgroup.KillSession(cmd)
 	}
 	return strings.TrimSpace(addressLoginRe.ReplaceAllString(output.String(), "://")), err
 }

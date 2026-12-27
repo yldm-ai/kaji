@@ -13,6 +13,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -38,8 +39,8 @@ type PIDRecord struct {
 	StartedAt      time.Time `json:"startedAt"`
 	// Executable is the binary the daemon process runs, so the desktop app can start it again when an update's daemon fails to come up.
 	Executable string `json:"executable,omitempty"`
-	// BalancerPID is the process that holds ListenAddr and passes connections on to this daemon; 0 when the daemon listens itself. The record is the balancer's then: it stays while one daemon takes over from another, and the balancer removes it.
-	BalancerPID int `json:"balancerPid,omitempty"`
+	// Replacing is set while the process changes from one version of the daemon to the next and answers nobody.
+	Replacing bool `json:"replacing,omitempty"`
 }
 
 // KeypairFile persists the daemon's static X25519 identity.
@@ -61,8 +62,7 @@ type Manager struct {
 	serverID string
 	keypair  relay.KeyPair
 
-	// configSig tracks config.yaml's last known stat signature so UpdateConfig can skip
-	// re-reading password_hash when no external process modified config.yaml.
+	// configSig tracks config.yaml's last known stat signature so UpdateConfig reads the file again only when something else changed it.
 	configSig fileSig
 	// renamed tells that config.yaml still has names of an earlier version, which SaveMigrated replaces.
 	renamed bool
@@ -103,6 +103,7 @@ func DefaultConfig() protocol.DaemonConfig {
 		ServeWebUI:           true,
 		InjectKajiTools:      true,
 		TurnStallMinutes:     protocol.DefaultTurnStallMinutes,
+		AgentIdleMinutes:     protocol.DefaultAgentIdleMinutes,
 		TurnRepeatCalls:      protocol.DefaultTurnRepeatCalls,
 		TurnRetries:          protocol.DefaultTurnRetries,
 		UsageLimitAutoResume: true,
@@ -188,13 +189,17 @@ func (m *Manager) Config() protocol.DaemonConfig {
 	return m.config
 }
 
-// UpdateConfig atomically persists a new daemon configuration.
+// UpdateConfig atomically persists a new daemon configuration. fn changes the settings as they are in config.yaml, which the user or another process, such as `kaji daemon set-password`, may have edited since this one read it. When that edit cannot be read, nothing is saved over it.
 func (m *Manager) UpdateConfig(fn func(*protocol.DaemonConfig)) (protocol.DaemonConfig, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if sig := statFile(m.configPath()); sig.exists && sig != m.configSig {
+		if err := m.loadOrInitConfig(); err != nil {
+			return m.config, fmt.Errorf("config.yaml was edited and cannot be used, so nothing was saved: %w", err)
+		}
+	}
 	next := m.config
 	next.Providers = maps.Clone(m.config.Providers)
-	next.PasswordHash = m.savedPasswordHashLocked()
 	fn(&next)
 	// The group layout marker is daemon-owned; a client replacing the whole config never carries it.
 	next.KajiToolGroupsVersion, next.MergedCleanupVersion = m.config.KajiToolGroupsVersion, m.config.MergedCleanupVersion
@@ -211,20 +216,18 @@ func (m *Manager) UpdateConfig(fn func(*protocol.DaemonConfig)) (protocol.Daemon
 	return next, nil
 }
 
-// savedPasswordHashLocked is the password hash in config.yaml, which `kaji daemon set-password` writes from another process. A daemon that has not reloaded the file must not write its older one back.
-func (m *Manager) savedPasswordHashLocked() string {
-	path := m.configPath()
-	if m.configSig.exists && statFile(path) == m.configSig {
-		return m.config.PasswordHash
+// ApplyChanges sets in c the settings that differ between from and to as they are in to. A client that changes one setting sends all of them back, and c may have others that changed since the client read them.
+func ApplyChanges(c *protocol.DaemonConfig, from, to protocol.DaemonConfig) {
+	cv, fv, tv := reflect.ValueOf(c).Elem(), reflect.ValueOf(from), reflect.ValueOf(to)
+	for i := range cv.NumField() {
+		f, t := fv.Field(i), tv.Field(i)
+		if k := f.Kind(); (k == reflect.Slice || k == reflect.Map) && f.Len() == 0 && t.Len() == 0 {
+			continue
+		}
+		if !reflect.DeepEqual(f.Interface(), t.Interface()) {
+			cv.Field(i).Set(t)
+		}
 	}
-	var saved struct {
-		PasswordHash string `yaml:"password_hash"`
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil || yaml.Unmarshal(raw, &saved) != nil {
-		return m.config.PasswordHash
-	}
-	return saved.PasswordHash
 }
 
 // Reload rereads config.yaml from disk.
@@ -349,6 +352,14 @@ func (m *Manager) ClearPIDIfOwned(pid int, startedAt time.Time) {
 		return
 	}
 	m.ClearPID()
+}
+
+// MarkReplacing notes in the PID record of process pid that its daemon has closed for the next version.
+func (m *Manager) MarkReplacing(pid int) {
+	if rec, err := m.ReadPID(); err == nil && rec.PID == pid {
+		rec.Replacing = true
+		_ = m.WritePID(rec)
+	}
 }
 
 func (m *Manager) configPath() string {
@@ -508,6 +519,9 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := protocol.ValidateTurnStallMinutes(cfg.TurnStallMinutes); err != nil {
 		return err
 	}
+	if err := protocol.ValidateAgentIdleMinutes(cfg.AgentIdleMinutes); err != nil {
+		return err
+	}
 	if err := protocol.ValidateTurnRepeatCalls(cfg.TurnRepeatCalls); err != nil {
 		return err
 	}
@@ -524,6 +538,9 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 		return err
 	}
 	if err := cfg.Projects.Validate(); err != nil {
+		return err
+	}
+	if err := protocol.CheckAddresses(cfg.Addresses); err != nil {
 		return err
 	}
 	if err := cfg.Proxy.Validate(); err != nil {
@@ -643,6 +660,21 @@ func parseKeypair(b []byte) (relay.KeyPair, error) {
 		return relay.KeyPair{}, err
 	}
 	return relay.KeyPairFromSecret(sec[:])
+}
+
+// writeConfigFile replaces the content of config.yaml. When it is a symbolic link, the file it points to gets the content and the link stays.
+func (m *Manager) writeConfigFile(b []byte) error {
+	path := m.configPath()
+	target, err := filepath.EvalSymlinks(path)
+	if errors.Is(err, os.ErrNotExist) {
+		if _, linkErr := os.Lstat(path); errors.Is(linkErr, os.ErrNotExist) {
+			target, err = path, nil
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("find the file that config.yaml links to: %w", err)
+	}
+	return WriteFileAtomic(target, b, 0o600)
 }
 
 // WriteFileAtomic writes data to a temporary sibling file and atomically renames it into place.

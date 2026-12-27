@@ -14,6 +14,8 @@ import (
 	"unsafe"
 
 	"github.com/google/uuid"
+
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 )
 
 const acpTerminalSlabSize = 32 * 1024
@@ -194,10 +196,12 @@ func (t *acpTerminal) exitStatus() map[string]any {
 
 // acpTerminals tracks the terminals created during one ACP turn; every terminal is killed when the turn ends.
 type acpTerminals struct {
-	mu  sync.Mutex
-	m   map[string]*acpTerminal
-	cwd string
-	env []string
+	mu sync.Mutex
+	m  map[string]*acpTerminal
+	// closed is set when the turn ended, after which no command may start.
+	closed bool
+	cwd    string
+	env    []string
 }
 
 func newACPTerminals(cwd string, env []string) *acpTerminals {
@@ -287,7 +291,7 @@ func (ts *acpTerminals) create(command string, args []string, cwd string, limit 
 	}
 	cmd.Env = withEnv(append([]string(nil), ts.env...))
 	// The command runs in its own process group so kill also stops what a shell line starts (pipelines, background jobs); WaitDelay keeps Wait from blocking on a descendant that escaped the group but still holds the output pipe.
-	isolateProcessGroup(cmd)
+	procgroup.Isolate(cmd)
 	cmd.WaitDelay = 2 * time.Second
 	if limit <= 0 || limit > acpTerminalMaxOutput {
 		limit = acpTerminalMaxOutput
@@ -295,11 +299,17 @@ func (ts *acpTerminals) create(command string, args []string, cwd string, limit 
 	term := &acpTerminal{cmd: cmd, limit: limit, running: true, done: make(chan struct{})}
 	cmd.Stdout = term
 	cmd.Stderr = term
+	tid := "term-" + uuid.NewString()[:8]
+	// Started under the lock, so closeAll sees every command that runs.
+	ts.mu.Lock()
+	if ts.closed {
+		ts.mu.Unlock()
+		return "", errors.New("terminal/create: the turn has ended")
+	}
 	if err := cmd.Start(); err != nil {
+		ts.mu.Unlock()
 		return "", err
 	}
-	tid := "term-" + uuid.NewString()[:8]
-	ts.mu.Lock()
 	ts.m[tid] = term
 	ts.mu.Unlock()
 	go func() {
@@ -325,13 +335,14 @@ func (t *acpTerminal) kill() {
 	running := t.running
 	t.mu.Unlock()
 	if running {
-		killProcessGroup(t.cmd)
+		procgroup.Kill(t.cmd)
 	}
 }
 
 // closeAll kills every terminal still running when the turn ends.
 func (ts *acpTerminals) closeAll() {
 	ts.mu.Lock()
+	ts.closed = true
 	terms := make([]*acpTerminal, 0, len(ts.m))
 	for _, t := range ts.m {
 		terms = append(terms, t)

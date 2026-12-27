@@ -18,10 +18,13 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ComposerConfigMenu is the composer's session configuration chip (session.config): the chip names the provider, model, thinking effort and mode, and its menu picks the provider, and in submenus the model, mode, thinking effort, each of the provider's own options (Paseo composer/session-controls) and the profile, all driven by the provider snapshot. face replaces the chip.
-func ComposerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFace) core.Node {
+// ComposerConfigMenu is the composer's session configuration chip (session.config): the chip names the provider, model, thinking effort and mode, and its menu picks the provider, and in submenus the model, mode, thinking effort, each of the provider's own options (Paseo composer/session-controls) and the profile, all driven by the provider snapshot. While narrow, which may be nil, the chip shows only the mark of the provider. face replaces the chip.
+func ComposerConfigMenu(cx *core.Scope, app *state.AppState, narrow func() bool, face *motion.MenuFace) core.Node {
 	colors := ui.ColorsOf(cx)
 	open := app.Chat.ConfigOpen
+	if narrow == nil {
+		narrow = func() bool { return false }
+	}
 	choose := func(apply func()) func() {
 		return func() {
 			open.Set(false)
@@ -117,6 +120,10 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 	// The chip cuts its end first where it is narrow: the mode goes before the thinking effort, and the model stays longest.
 	summary := func() string {
 		parts := []string{providerLabel(), modelLabel()}
+		if app.Workbench() && app.SplitPane.Get() != "" && modelLabel() != "" && provider() != nil && model() != nil {
+			// With half a pane, lead with the model and keep the provider's name in the accessible label.
+			parts[0], parts[1] = parts[1], parts[0]
+		}
 		if options := thinking(); len(options) > 1 {
 			cur := app.ComposerThinking.Get()
 			if i := slices.IndexFunc(options, func(o protocol.AgentSelectOption) bool { return o.ID == cur }); i >= 0 {
@@ -134,7 +141,14 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 			TestID: "composer-config-face",
 			Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(4, 8), CornerRadius: 6, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100), Overflow: core.Hidden},
 			StyleFunc: func() core.Style {
-				return core.Style{Hover: &core.Style{Background: colors.Hover()}}
+				style := core.Style{Hover: &core.Style{Background: colors.Hover()}}
+				if app.Workbench() {
+					style.Background, style.BorderWidth, style.BorderColor = colors.Inset(), 1, colors.Line()
+				}
+				if narrow() {
+					style.Gap, style.Padding = 3, core.Symmetric(4, 5)
+				}
+				return style
 			},
 			Children: []core.Node{
 				// SVGFunc keeps the chip's brand mark in step with the selected provider.
@@ -148,14 +162,16 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 					Style:     core.Style{Width: core.Pt(13), Height: core.Pt(13), FlexShrink: core.NoShrink},
 					StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 				},
-				core.Text{
-					ContentFunc: summary,
-					MaxLines:    1,
-					Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-					StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
-				},
+				core.Show{When: func() bool { return !narrow() }, Then: func(*core.Scope) core.Node {
+					return core.Text{
+						ContentFunc: summary,
+						MaxLines:    1,
+						Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+						StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+					}
+				}},
 				// What subagents run shows only when it differs from this session.
-				core.Show{When: func() bool { return subagentModelLabel(app) != "" }, Then: func(cx *core.Scope) core.Node {
+				core.Show{When: func() bool { return !narrow() && subagentModelLabel(app) != "" }, Then: func(cx *core.Scope) core.Node {
 					return core.Text{
 						TestID:      "composer-subagents-chosen",
 						ContentFunc: func() string { return locales.ComposerSubagents(cx, subagentModelLabel(app)) },
@@ -169,8 +185,13 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 		}
 	}
 	return motion.Menu{
-		TestID:       "composer-config",
-		LabelFunc:    func() string { return locales.ComposerSessionConfig(cx) },
+		TestID: "composer-config",
+		LabelFunc: func() string {
+			if app.Workbench() {
+				return locales.ComposerSessionConfig(cx) + ", " + summary()
+			}
+			return locales.ComposerSessionConfig(cx)
+		},
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		Placement:    core.PlaceTop,

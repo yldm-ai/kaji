@@ -9,10 +9,8 @@ import { words } from "./words.js";
  * @typedef {{key: "cpu"|"memory"|"sessions", label: string, value: number|null, text: string, limit: number, limitText: string, max: number, over: boolean, known: boolean, series: Point[]}} Metric  known is false without a load reading
  * @typedef {{key: string, label: string, value: string}} Fact
  * @typedef {{kind: "next"|"ready"|"blocked", wrong: boolean, reason: string, title: string, detail: string, action: string, slots: number|null, used: number|null}} Placement  used is the share of its limits, 1 is full; slots is the sessions that fit now, null when that is not known
- * @typedef {{key: string, pid: number, version: string, state: string, stateLabel: string, uptime: string, receives: boolean, facts: Fact[]}} Member
  * @typedef {{state: string, title: string, error: string, action: string}} Rollout
- * @typedef {{balancerPid: number, title: string, members: Member[], rollout: Rollout|null}} Cluster
- * @typedef {{key: string, name: string, self: boolean, state: string, stateLabel: string, icon: string, attention: boolean, version: string, uptime: string, problem: string, action: string, error: string, metrics: Metric[], facts: Fact[], placement: Placement|null, cluster: Cluster|null, search: string}} Host
+ * @typedef {{key: string, name: string, serverId: string, self: boolean, state: string, stateLabel: string, icon: string, attention: boolean, version: string, uptime: string, problem: string, action: string, error: string, metrics: Metric[], facts: Fact[], placement: Placement|null, rollout: Rollout|null, search: string}} Host
  * @typedef {{hosts: number, online: number, attention: string[], running: number, slots: number, queued: number, next: string, nextRoom: string, why: string}} Summary  attention holds names
  * @typedef {{collectedAt: number, summary: Summary, hosts: Host[]}} Fleet
  */
@@ -88,7 +86,7 @@ function metrics(n, now, t) {
 const running = l => (number(l.running) ?? 0) + (number(l.reserved) ?? 0);
 
 // blockedBy says why a host gets no work, with the numbers behind it. A host that reached a cap stays closed until it is clearly below it (reopenPercent, reopenShare and reopenDisk of packages/daemon/placement/gauge.go), so its reading may be fine again.
-function blockedBy(reason, l, t) {
+export function blockedBy(reason, l, t) {
   const caps = l?.caps ?? {};
   const share = (value, limit, name) => {
     if (number(value) === null || !(limit > 0)) return "";
@@ -104,17 +102,18 @@ function blockedBy(reason, l, t) {
     const least = caps.minFreeDiskGb * GB, reopen = least * 1.2;
     if (l.diskFree < reopen) detail = t.reached.disk(free(l.diskFree), needed(l.diskFree < least ? least : reopen));
   }
+  if (reason === "no_slot" && l) detail = room(l, t).detail;
   if (reason === "taint" && caps.taints?.length) detail = t.reached.taint(caps.taints.join(", "));
   return detail || word(t.reasons, reason);
 }
 
 const isDown = n => n.state === "offline" || n.state === "failed";
 
-// A host that is about to restart, or was turned off or tainted on purpose, takes no tasks, but nothing is wrong with it.
-const calmReasons = new Set(["off", "draining", "taint"]);
+// A host that is about to restart, was turned off or tainted on purpose, or has no free slot for the moment takes no tasks, but nothing is wrong with it.
+const calmReasons = new Set(["off", "draining", "taint", "no_slot"]);
 
-// room says how many more sessions fit now and which limit is closest. A session limit alone promises slots that a busy machine does not have, so the share of the closest limit that is left counts for the sessions too. It is an estimate: nobody knows what the next session will need. A daemon that counts its slots itself (freeSlots of packages/daemon/placement/gauge.go) is taken at its word, which can be none while it still takes tasks. One that does not has room for one at least.
-function room(l, t) {
+// room says how many more sessions fit now and which limit is closest. A session limit alone promises slots that a busy machine does not have, so the share of the closest limit that is left counts for the sessions too. It is an estimate: nobody knows what the next session will need. A daemon that counts its slots itself (freeSlots of packages/daemon/placement/gauge.go) is taken at its word. One that does not has room for one at least.
+export function room(l, t) {
   const caps = l?.caps ?? {}, max = caps.maxSessions, taken = running(l ?? {}) + (number(l?.queued) ?? 0), limits = [];
   const limit = (value, cap, text) => number(value) !== null && cap > 0 && limits.push({ share: value / cap, text });
   limit(l?.cpuPercent, caps.maxCpuPercent, () => t.of.cpu(percent(l.cpuPercent), percent(caps.maxCpuPercent)));
@@ -145,7 +144,7 @@ function placement(n, now, t) {
     const last = list(n.history).at(-1)?.at;
     detail = since(last, now, t) ? t.oldReading(since(last, now, t)) : t.noReadingYet;
   }
-  return { kind: "blocked", wrong: !calm, reason, title: calm ? t.blocked : unread ? t.unknownLoad : t.full, detail, action: Object.hasOwn(t.actions, reason) ? t.actions[reason] : "", slots: unread ? null : 0, used: unread ? null : used };
+  return { kind: "blocked", wrong: !calm, reason, title: calm && reason !== "no_slot" ? t.blocked : unread ? t.unknownLoad : t.full, detail, action: Object.hasOwn(t.actions, reason) ? t.actions[reason] : "", slots: unread ? null : 0, used: unread ? null : used };
 }
 
 // badge is the state of a host in a word. A daemon that runs but takes no tasks because something is wrong is not simply online.
@@ -153,29 +152,18 @@ function badge(n, p, t) {
   if (n.state === "draining") return { icon: n.state, label: t.restarting };
   if (n.state !== "active") return { icon: n.state || "", label: stateLabel(n.state, t) };
   if (p?.wrong) return { icon: "trouble", label: Object.hasOwn(t.trouble, p.reason) ? t.trouble[p.reason] : t.blocked };
-  if (n.cluster?.rollout?.state === "failed") return { icon: "trouble", label: t.updateFailed };
+  if (n.versions?.rollout?.state === "failed") return { icon: "trouble", label: t.updateFailed };
   return { icon: "active", label: t.online };
 }
 
 function rolloutTitle(r, t) {
   const label = word(t.rollout, r.state), from = version(r.from), to = version(r.to);
-  // Draining replaces a daemon by one of the same version.
   if (!from || !to || from === to) return [label, to || from].filter(Boolean).join(" ");
   return t.with(label, from, to);
 }
 
-function cluster(c, now, t) {
-  if (!c?.balancerPid) return null;
-  const r = c.rollout;
-  return {
-    balancerPid: c.balancerPid, title: t.balancer(c.balancerPid),
-    members: list(c.members).map(m => ({
-      key: String(m.pid), pid: m.pid, version: version(m.version), state: m.state || "", stateLabel: stateLabel(m.state, t), receives: m.state === "active",
-      uptime: since(m.startedAt, now, t),
-      facts: ["workers", "runningSessions", "terminals", "scripts"].filter(key => number(m[key]) !== null).map(key => ({ key, label: t[key], value: String(m[key]) })),
-    })),
-    rollout: r ? { state: r.state || "", title: rolloutTitle(r, t), error: r.error || "", action: r.state === "failed" ? t.actions.rollout : "" } : null,
-  };
+function rollout(r, t) {
+  return r ? { state: r.state || "", title: rolloutTitle(r, t), error: r.error || "", action: r.state === "failed" ? t.actions.rollout : "" } : null;
 }
 
 function host(n, now, t) {
@@ -193,11 +181,11 @@ function host(n, now, t) {
   }
   const p = placement(n, now, t), name = n.name || n.id || n.serverId || UNKNOWN, { icon, label } = badge(n, p, t);
   return {
-    key: n.id || "self", name, self: !n.id, state: n.state || "", stateLabel: label, icon,
-    attention: isDown(n) || Boolean(p?.wrong) || n.cluster?.rollout?.state === "failed",
+    key: n.id || "self", serverId: n.serverId || n.id || "", name, self: !n.id, control: Boolean(n.control), state: n.state || "", stateLabel: label, icon,
+    attention: isDown(n) || Boolean(p?.wrong) || n.versions?.rollout?.state === "failed",
     version: version(n.version), uptime: s ? duration(s.uptimeSec, t) : "",
     problem: isDown(n) ? t.problems[n.state] : "", action: isDown(n) ? t.actions[n.state] : "", error: n.error || "",
-    metrics: metrics(n, now, t), facts, placement: p, cluster: cluster(n.cluster, now, t),
+    metrics: metrics(n, now, t), facts, placement: p, rollout: rollout(n.versions?.rollout, t),
     search: [name, n.serverId, n.version, label].filter(Boolean).join(" ").toLowerCase(),
   };
 }
@@ -205,13 +193,14 @@ function host(n, now, t) {
 /** @returns {Fleet} */
 export function fleetModel(status, t) {
   const now = Date.parse(status?.collectedAt) || 0, nodes = list(status?.nodes), hosts = nodes.map(n => host(n, now, t));
-  const total = pick => nodes.reduce((sum, n) => sum + (number(pick(n)) ?? 0), 0), next = hosts[nodes.findIndex(n => n.next)];
+  const online = nodes.filter(n => !isDown(n));
+  const total = pick => online.reduce((sum, n) => sum + (number(pick(n)) ?? 0), 0), next = hosts[nodes.findIndex(n => n.next)];
   return {
     collectedAt: now, hosts,
     summary: {
-      hosts: hosts.length, online: nodes.filter(n => !isDown(n)).length, attention: hosts.filter(h => h.attention).map(h => h.name),
-      running: total(n => (n.load ? running(n.load) : n.status?.runningSessions)), slots: hosts.reduce((sum, h) => sum + (h.placement?.slots ?? 0), 0),
-      queued: total(n => n.load?.queued), next: next?.name || "", nextRoom: next?.placement?.title || "", why: status?.why || "",
+      hosts: hosts.length, online: online.length, attention: hosts.filter(h => h.attention).map(h => h.name),
+      running: total(n => (n.load && n.reason !== "no_answer" ? running(n.load) : n.status?.runningSessions)), slots: hosts.reduce((sum, h) => sum + (h.placement?.slots ?? 0), 0),
+      queued: total(n => n.reason === "no_answer" ? 0 : n.load?.queued), next: next?.name || "", nextRoom: next?.placement?.title || "", why: status?.why || "",
     },
   };
 }

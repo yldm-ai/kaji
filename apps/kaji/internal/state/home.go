@@ -84,9 +84,9 @@ func LandingNav(saved string) (NavSection, func(*AppState)) {
 	return nav, open
 }
 
-// defaultLanguage is the language preference of a client that has picked none: the system's on a phone, which has no wizard to ask in, and Simplified Chinese elsewhere.
+// defaultLanguage is the language preference of a client that has picked none: the system's on a phone and a tablet, which have no wizard to ask in, and Simplified Chinese elsewhere.
 func defaultLanguage(cx *core.Scope) string {
-	if cx.Env().Idiom() == core.IdiomPhone {
+	if idiom := cx.Env().Idiom(); idiom == core.IdiomPhone || idiom == core.IdiomTablet {
 		return ""
 	}
 	return "zh-Hans"
@@ -130,13 +130,13 @@ func (s *AppState) LeaveSettings() {
 	s.ActiveNav.Set(nav)
 }
 
-// Home already lists tasks. Pinning a second list there is independent of the workspace sidebar and the phone's Spaces tab.
+// Home already lists tasks. Pinning a second list there is independent of the workspace sidebar and the phone's Spaces tab. The sidebar of Kaji Desktop is the same on every page.
 func (s *AppState) DesktopTasksShown() bool {
-	return s.SidebarOpen.Get() && (!s.HomeShown() || s.Home.pinTasks.Get())
+	return s.SidebarOpen.Get() && (s.workbench || !s.HomeShown() || s.Home.pinTasks.Get())
 }
 
 func (s *AppState) ToggleTasks() {
-	if !s.SinglePane.GetUntracked() && core.Untracked(s.Scope, s.HomeShown) {
+	if !s.workbench && !s.SinglePane.GetUntracked() && core.Untracked(s.Scope, s.HomeShown) {
 		open := !core.Untracked(s.Scope, s.DesktopTasksShown)
 		_ = s.Home.pinTasks.Set(open)
 		if open {
@@ -718,7 +718,6 @@ type HomeState struct {
 
 	dispatches         *core.Persisted[dispatchBook]
 	running            *core.Signal[map[string]bool]
-	uploading          *core.Signal[map[string]int]
 	interaction        uint64
 	directoryReady     bool
 	pendingNewTaskHost string
@@ -763,8 +762,10 @@ type HomeState struct {
 
 	// FocusDispatch, FocusList and FocusReply ask the dispatch bar, the list and the detail pane's reply box to take the keyboard focus; the view lowers them.
 	FocusDispatch *core.Signal[bool]
-	FocusList     *core.Signal[bool]
-	FocusReply    *core.Signal[bool]
+	// GitMissing is on while the computer of the chosen project has no git.
+	GitMissing *core.Signal[bool]
+	FocusList  *core.Signal[bool]
+	FocusReply *core.Signal[bool]
 	// DetailShown is whether the window is wide enough for the detail pane, whose reply box list.reply focuses; the view sets it.
 	DetailShown *core.Signal[bool]
 	// ReplyDrafts are what the reply box holds for each session.
@@ -779,7 +780,6 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 	h := &HomeState{
 		app:            s,
 		dispatches:     core.NewPersisted(cx, "kaji.home.dispatch", dispatchBook{}, core.PersistOptions{}),
-		uploading:      core.NewSignalFunc(cx, map[string]int{}, nil),
 		running:        core.NewSignalFunc(cx, map[string]bool{}, nil),
 		project:        core.NewSignal(cx, ""),
 		pendingProject: core.NewSignal(cx, ""),
@@ -795,6 +795,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		HostFilter:     core.NewPersisted(cx, "kaji.home.hostFilter", "", core.PersistOptions{}),
 		pinTasks:       core.NewPersisted(cx, "kaji.home.pinTasks", false, core.PersistOptions{}),
 		FocusDispatch:  core.NewSignal(cx, false),
+		GitMissing:     core.NewSignal(cx, false),
 		FocusList:      core.NewSignal(cx, false),
 		FocusReply:     core.NewSignal(cx, false),
 		DetailShown:    core.NewSignal(cx, false),
@@ -998,7 +999,7 @@ func (h *HomeState) Waiting() []RankedWorkspace {
 	return out
 }
 
-// waitingCount computes len(h.Waiting()) directly without allocating or sorting RankedWorkspace slices, so badge updates never force full Home ranking recomputation when Home is not shown.
+// waitingCount computes len(h.Waiting()) and the terminals beside them (WaitingTerminals) directly without allocating or sorting RankedWorkspace slices, so badge updates never force full Home ranking recomputation when Home is not shown.
 func (h *HomeState) waitingCount() int {
 	now := time.Now()
 	n := h.app.badgeWS.countBadge(h.app.Workspaces.Get(), h.app.Sessions.Get(), now, &h.app.lastSessionUpsert)
@@ -1008,13 +1009,13 @@ func (h *HomeState) waitingCount() int {
 		}
 		n += BadgeCount(rh.Workspaces, rh.Sessions, now)
 	}
-	return n
+	return n + len(h.WaitingTerminals())
 }
 
-// WaitingCount returns the number of workspaces waiting on the user across reachable hosts without materializing or sorting RankedWorkspace slices (tracked).
-func (h *HomeState) WaitingCount() int { return h.waitingCount() }
+// WaitingCount returns the number of workspaces and terminals waiting on the user across reachable hosts, without materializing or sorting RankedWorkspace slices, and of the active host's workflow runs that wait for an approval (tracked).
+func (h *HomeState) WaitingCount() int { return h.waitingCount() + h.app.automationsWaiting() }
 
-// HasWaiting reports whether at least one workspace on any reachable host waits on the user (tracked).
+// HasWaiting reports whether at least one workspace on any reachable host, or a terminal, waits on the user (tracked).
 func (h *HomeState) HasWaiting() bool { return h.waitingCount() > 0 }
 
 // HostWaits is the most urgent kind of the workspaces that wait on the user on host id, the active host's or another's ID, and whether there is one (tracked).
@@ -1435,11 +1436,16 @@ func (h *HomeState) SetProvider(id string) {
 // ConfigChosen reports whether the user picked the new session's settings, so that they no longer follow the host's defaults.
 func (h *HomeState) ConfigChosen() bool { return h.configChosen }
 
-// SetModel picks the new session's model.
+// SetModel picks the new session's model, with the thinking level last used with it, or leaves the choice to the agent with "". That also forgets the model last used, which would come back with the next session.
 func (h *HomeState) SetModel(id string) {
 	h.configChosen = true
+	provider := h.Config.GetUntracked().Provider
+	if id == "" && provider != "" {
+		h.app.Chat.changePreferences(protocol.SessionPreferenceChange{Provider: provider, Model: &id})
+	}
+	thinking := h.app.Chat.Preferences.GetUntracked().ProviderPreferences[provider].ThinkingByModel[id]
 	h.Config.Update(func(c protocol.SessionConfig) protocol.SessionConfig {
-		c.Model = id
+		c.Model, c.ThinkingOption = id, thinking
 		return c
 	})
 }

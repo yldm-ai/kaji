@@ -24,9 +24,9 @@ func NewControlCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "control",
 		Short: "Follow the sessions of all connected hosts from one control center",
-		Long:  "A control center is a daemon that follows the sessions and the machines of its connected hosts (kaji hub), keeps a register of the tasks given out, and reports to a webhook: what matters at once, and a digest from time to time. Make a daemon one with kaji daemon config set control_center.enabled true and control_center.webhook_url. Hosts need no configuration, and where work runs stays as it is.",
+		Long:  "One computer of a fleet is the control computer: it places new work and follows the others, which ask it. It is the first one that added a host, and `kaji control promote` gives the role to another one, also when the old one is gone. As a control center, its daemon follows the sessions and the machines of its connected hosts (kaji hub), keeps a register of the tasks given out, and reports to a webhook: what matters at once, and a digest from time to time. Make a daemon one with kaji daemon config set control_center.enabled true and control_center.webhook_url. Hosts need no configuration, and where work runs stays as it is.",
 	}
-	cmd.AddCommand(newControlStatusCmd(), newControlSessionsCmd(), newControlRegisterCmd(), newControlDigestCmd(), newControlTestCmd(), newControlReceiveCmd(), newControlLinkCmd())
+	cmd.AddCommand(newControlStatusCmd(), newControlSessionsCmd(), newControlRegisterCmd(), newControlDigestCmd(), newControlTestCmd(), newControlReceiveCmd(), newControlFollowCmd(), newControlLinkCmd(), newControlPromoteCmd())
 	return cmd
 }
 
@@ -38,6 +38,44 @@ func withControlCenter(timeout time.Duration, fn func(ctx context.Context, cl *c
 		}
 		return fn(ctx, cl)
 	})
+}
+
+func newControlPromoteCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "promote",
+		Short: "Make this computer the control computer of the fleet",
+		Long:  "Make the computer whose daemon answers the control computer of its fleet and turn its control center on. Use it to move the role, or when the control computer is gone: sessions go on meanwhile, and every other computer starts new work itself. The others follow within seconds, and a former control computer steps down as soon as it hears of it. The webhook, node credentials, cloud pools and `kaji rollout watch` are settings of one computer, so set them here too.",
+		Args:  cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			return withControlCenter(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				before, err := cl.ControlPromote(ctx)
+				if err != nil {
+					return err
+				}
+				st, err := cl.ControlStatus(ctx)
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(before, func() {
+					switch {
+					case before.ServerID == "":
+						fmt.Println("This is the control computer.")
+					case before.Online:
+						fmt.Printf("This is the control computer now, instead of %s.\n", before.Name)
+					default:
+						fmt.Printf("This is the control computer now. %s does not answer and steps down when it is back.\n", before.Name)
+					}
+					if !st.Webhook {
+						fmt.Println("No webhook is set: kaji daemon config set control_center.webhook_url URL")
+					}
+					if before.ServerID != "" {
+						fmt.Println("Node credentials, cloud pools and `kaji rollout watch` do not move by themselves; set those up here if " + cmp.Or(before.Name, "the other computer") + " had them.")
+					}
+				})
+				return nil
+			})
+		},
+	}
 }
 
 // controlStatus is what kaji control status prints with --json.
@@ -554,6 +592,9 @@ func printDelivery(d *protocol.WebhookDelivery) {
 		last = "last delivery " + d.DeliveredAt.Local().Format("2006-01-02 15:04:05")
 	}
 	fmt.Printf("\nWebhook: %s, %d waiting\n", last, d.Waiting)
+	if d.Latency != nil {
+		fmt.Printf("From event to receiver: %s\n", d.Latency)
+	}
 	if d.Error != "" {
 		fmt.Printf("The last attempt failed: %s\n", cmdutil.OneLine(d.Error, 200))
 	}

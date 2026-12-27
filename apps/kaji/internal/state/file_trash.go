@@ -73,11 +73,31 @@ func (s *AppState) DeleteEntry(rel string, forGood bool, changed func(), noTrash
 	}()
 }
 
-// restoreEntry puts rel, which DeleteEntry moved to the trash of host as undoID, back into the workspace id, and opens again the tabs whose text was not saved.
+// restoreEntry puts rel, which DeleteEntry moved to the trash of host as undoID, back into the workspace id. The tabs whose text was not saved open again, in a workspace the user left for when it is open again, and also when the file does not come back: they are all that is left of it.
 func (s *AppState) restoreEntry(host, id, cwd, rel, undoID string, unsaved []OpenFileTab, changed func()) {
 	cl := s.Client()
+	reopen := func() {
+		if s.ActiveHostID.GetUntracked() != host {
+			return
+		}
+		if s.SelectedWorkspaceID.GetUntracked() != id {
+			s.Shell.keepUnsavedFiles(id, unsaved)
+			return
+		}
+		for _, t := range unsaved {
+			if !slices.ContainsFunc(s.OpenFiles.GetUntracked(), func(o OpenFileTab) bool { return o.Path == t.Path }) {
+				t.SubscriptionID = ""
+				s.OpenFiles.Set(append(slices.Clone(s.OpenFiles.GetUntracked()), t))
+				if cl != nil {
+					s.subscribeOpenFile(cl, cwd, t.Path)
+				}
+			}
+		}
+		changed()
+	}
 	if cl == nil || s.ActiveHostID.GetUntracked() != host {
 		s.NotifyError(locales.DaemonNotConnected(s.Scope))
+		reopen()
 		return
 	}
 	go func() {
@@ -87,19 +107,10 @@ func (s *AppState) restoreEntry(host, id, cwd, rel, undoID string, unsaved []Ope
 		s.Scope.Post(func() {
 			if err != nil {
 				s.NotifyError(err.Error())
-				return
+			} else {
+				s.NotifyInfo(locales.ExplorerRestored(s.Scope, rel))
 			}
-			s.NotifyInfo(locales.ExplorerRestored(s.Scope, rel))
-			if s.SelectedWorkspaceID.GetUntracked() == id && s.ActiveHostID.GetUntracked() == host {
-				for _, t := range unsaved {
-					if !slices.ContainsFunc(s.OpenFiles.GetUntracked(), func(o OpenFileTab) bool { return o.Path == t.Path }) {
-						t.SubscriptionID = ""
-						s.OpenFiles.Set(append(slices.Clone(s.OpenFiles.GetUntracked()), t))
-						s.subscribeOpenFile(cl, cwd, t.Path)
-					}
-				}
-				changed()
-			}
+			reopen()
 		})
 	}()
 }

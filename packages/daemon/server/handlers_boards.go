@@ -203,8 +203,11 @@ func (o boardOps) StartWorkspace(ctx context.Context, b protocol.Board, c protoc
 	if err != nil {
 		return err
 	}
-	ws.BoardCardID, ws.BoardStatus = c.ID, protocol.BoardInProgress
-	if saved, err := o.d.store.SaveWorkspace(ws); err == nil {
+	// The setup of the worktree has started and may have written to the record.
+	if saved, ok, err := o.d.store.UpdateWorkspace(ws.ID, func(cur *protocol.Workspace) bool {
+		cur.BoardCardID, cur.BoardStatus = c.ID, protocol.BoardInProgress
+		return true
+	}); err == nil && ok {
 		ws = saved
 		o.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	}
@@ -323,13 +326,15 @@ func (o boardOps) Session(sessionID string) (protocol.SessionSnapshot, bool) {
 	return o.d.sessions.Get(sessionID)
 }
 
+func (o boardOps) SessionGone(sessionID string) bool { return o.d.sessions.Gone(sessionID) }
+
 func (o boardOps) SendMessage(sessionID, text string, attachments []protocol.SessionAttachment) error {
 	_, err := o.d.sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: sessionID, Text: text, Attachments: attachments})
 	return err
 }
 
-func (o boardOps) LastReply(sessionID string) string {
-	return o.d.sessions.LastReply(sessionID)
+func (o boardOps) TurnReply(sessionID, turnID string) string {
+	return o.d.sessions.TurnReply(sessionID, turnID)
 }
 
 func (o boardOps) ArchiveWorkspace(workspaceID string) error {

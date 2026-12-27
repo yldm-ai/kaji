@@ -2,7 +2,11 @@
 
 package localdaemon
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestSharedClients(t *testing.T) {
 	for _, firstStudio := range []bool{false, true} {
@@ -35,6 +39,24 @@ func TestSwitchingHostsReleasesClient(t *testing.T) {
 	a.Detach()
 	if b.otherActive() {
 		t.Fatal("Studio still owns the old home")
+	}
+}
+
+// An app whose daemon did not stop still counts as one that uses it.
+func TestAFailedStopKeepsTheClient(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "kaji.pid"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := &Handle{mode: ModeManaged, home: home, clients: joinClients(home, true)}
+	defer a.Detach()
+	b := joinClients(home, false)
+	defer b.own.Release()
+	if err := a.Stop(); err == nil {
+		t.Fatal("the daemon was stopped without its record")
+	}
+	if !b.otherActive() {
+		t.Fatal("the app gave up the daemon that it did not stop")
 	}
 }
 

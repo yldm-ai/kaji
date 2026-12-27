@@ -97,7 +97,7 @@ func (p *pullRequestEvents) close() {
 // sync watches the repositories of the current sessions. While nobody wants the events it watches for merges in those that have worktrees, which are cleaned up then, or nothing when that is off too.
 func (p *pullRequestEvents) sync(ctx context.Context) {
 	cfg := p.d.cfgMgr.Config()
-	if !cfg.ControlCenter.Enabled && !slices.ContainsFunc(protocol.PullRequestEventTypes, cfg.EventWebhook.Wants) {
+	if !p.d.control.on() && !slices.ContainsFunc(protocol.PullRequestEventTypes, cfg.EventWebhook.Wants) {
 		p.syncMerges(ctx, cfg.PullRequestEvents)
 		p.hook.sync("")
 		p.watcher.Listening(false)
@@ -334,8 +334,16 @@ func (c *controlCenter) pullOwnerLocked(ev repowatch.Event) (*controlHost, *prot
 
 // hookSession describes a session with the repository, the branch and the change requests it works on.
 func (d *Daemon) hookSession(a protocol.SessionSnapshot) protocol.HookSession {
+	hs, _, _ := d.hookSessionParts(a)
+	return hs
+}
+
+// hookSessionParts returns hookSession together with the workspace and PR refs already fetched,
+// so callers like sessionReport avoid repeating those lookups.
+func (d *Daemon) hookSessionParts(a protocol.SessionSnapshot) (protocol.HookSession, protocol.Workspace, []protocol.SessionPRRef) {
 	out := hookSessionBase(a)
-	if refs, err := d.store.ListSessionPRRefs(a.ID); err == nil {
+	refs, err := d.store.ListSessionPRRefs(a.ID)
+	if err == nil {
 		for _, r := range refs {
 			if r.Origin == protocol.SessionPRRefCreated {
 				out.PullRequests = append(out.PullRequests, r.URL)
@@ -344,11 +352,11 @@ func (d *Daemon) hookSession(a protocol.SessionSnapshot) protocol.HookSession {
 	}
 	out.Dispatched = protocol.SessionDispatched(a, protocol.Workspace{})
 	if a.WorkspaceID == "" {
-		return out
+		return out, protocol.Workspace{}, refs
 	}
 	ws, ok, err := d.store.GetWorkspace(a.WorkspaceID)
 	if err != nil || !ok {
-		return out
+		return out, protocol.Workspace{}, refs
 	}
 	out.Dispatched = protocol.SessionDispatched(a, ws)
 	out.Branch = ws.Branch
@@ -366,13 +374,16 @@ func (d *Daemon) hookSession(a protocol.SessionSnapshot) protocol.HookSession {
 		}
 		out.Repository = gitHubRepository(remote)
 	}
-	return out
+	return out, ws, refs
 }
 
 // gitHubRepository is the owner/name of a remote on github.com, or empty.
 func gitHubRepository(remote string) string {
+	if remote == "" {
+		return ""
+	}
 	r, ok := gitremote.Parse(remote)
-	if !ok || !slices.Contains([]string{"github.com", "www.github.com", "ssh.github.com"}, strings.ToLower(r.Host)) {
+	if !ok || !(strings.EqualFold(r.Host, "github.com") || strings.EqualFold(r.Host, "www.github.com") || strings.EqualFold(r.Host, "ssh.github.com")) {
 		return ""
 	}
 	name := r.Owner() + "/" + r.Repo()

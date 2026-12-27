@@ -127,7 +127,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgArenaStandingsReq,
 	)
 
-	// Lifecycle / Update gate / Cluster / Keep-awake
+	// Lifecycle / Update gate / Version / Keep-awake
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleLifecycleSessionRPC(ctx, c, sm)
 	},
@@ -145,10 +145,10 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgDaemonPrepareRestartCancelReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
-		return d.handleClusterRPC(c, sm)
+		return d.handleVersionRPC(c, sm)
 	},
-		protocol.MsgClusterStatusReq,
-		protocol.MsgClusterActionReq,
+		protocol.MsgDaemonVersionStatusReq,
+		protocol.MsgDaemonVersionActionReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleKeepAwakeRPC(c, sm)
@@ -224,6 +224,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgWorkflowRunsReq,
 		protocol.MsgWorkflowCancelReq,
 		protocol.MsgWorkflowGateResolveReq,
+		protocol.MsgAutomationSeenReq,
 		protocol.MsgTunnelStatusReq,
 		protocol.MsgTunnelStartReq,
 		protocol.MsgTunnelStopReq,
@@ -269,6 +270,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgCheckoutMergeFromBaseReq,
 		protocol.MsgCheckoutRenameBranchReq,
 		protocol.MsgCheckoutFetchUpstreamReq,
+		protocol.MsgCheckoutInitReq,
 		protocol.MsgValidateBranchReq,
 		protocol.MsgCheckoutCommitDiffReq,
 		protocol.MsgCheckoutCommitFileDiffReq,
@@ -487,6 +489,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		return d.handleBackgroundWorkRPC(ctx, c, sm)
 	},
 		protocol.MsgBackgroundWorkListReq,
+		protocol.MsgBackgroundWorkOutputReq,
 		protocol.MsgBackgroundWorkStopReq,
 		protocol.MsgProviderSubagentsListReq,
 		protocol.MsgProviderSubagentTimelineReq,
@@ -600,6 +603,11 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgSessionRuleProposalResolveReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleSkillProposalRPC(c, sm)
+	},
+		protocol.MsgSessionSkillProposalResolveReq,
+	)
+	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleStoredRulesRPC(c, sm)
 	},
 		protocol.MsgRuleListReq,
@@ -642,6 +650,9 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	},
 		protocol.MsgHostLoadReq,
 		protocol.MsgPlacementStatusReq,
+		protocol.MsgFleetStatusReq,
+		protocol.MsgPlacementPlaceReq,
+		protocol.MsgPlacementGiveUpReq,
 		protocol.MsgHostReserveReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
@@ -649,6 +660,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	},
 		protocol.MsgSwarmStatusReq,
 		protocol.MsgSwarmEventsReq,
+		protocol.MsgSwarmEndReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleCloudRPC(ctx, c, sm)
@@ -678,6 +690,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgControlHostReq,
 		protocol.MsgControlTaskRegisterReq,
 		protocol.MsgControlDigestReq,
+		protocol.MsgControlPromoteReq,
 		protocol.MsgControlTestReq,
 		protocol.MsgControlPagesReq,
 		protocol.MsgControlLinkCreateReq,
@@ -695,9 +708,22 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	},
 		protocol.MsgRemoteDesktopStatusReq,
 		protocol.MsgRemoteDesktopPermissionsReq,
+		protocol.MsgRemoteDesktopForgetAppReq,
 		protocol.MsgRemoteDesktopStartReq,
 		protocol.MsgRemoteDesktopVideoReq,
 		protocol.MsgRemoteDesktopStopReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleRemoteSimulatorRPC(ctx, c, sm)
+	},
+		protocol.MsgRemoteSimulatorsReq,
+		protocol.MsgRemoteSimulatorSetReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleRemoteDeviceRPC(c, sm)
+	},
+		protocol.MsgRemoteDevicePressReq,
+		protocol.MsgRemoteDeviceShotReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleSessionMoveRPC(ctx, c, sm)

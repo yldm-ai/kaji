@@ -136,11 +136,34 @@ func runFakeClaudeSession() {
 					map[string]any{"task_id": "bash-1", "task_type": "local_bash"},
 					map[string]any{"task_id": "agent-x", "task_type": "local_agent"},
 				}})
+				emit(map[string]any{"type": "user", "message": map[string]any{"content": []any{
+					map[string]any{"type": "tool_result", "tool_use_id": "toolu_bg", "content": "Command running in background with ID: bash-1. Output is being written to: " + claudeTestOutput + ". You will be notified when it completes."},
+				}}})
 			}
 			emit(map[string]any{"type": "assistant", "message": map[string]any{"content": []any{
 				map[string]any{"type": "text", "text": fmt.Sprintf("turn %d pid %d", turn, os.Getpid())},
 			}}})
 			emit(map[string]any{"type": "result", "subtype": "success", "total_cost_usd": 0.01, "usage": map[string]any{"input_tokens": 10, "output_tokens": 2}})
+		}
+	}
+}
+
+// claudeTestOutput is where the test's Claude says that the background command writes to.
+var claudeTestOutput = filepath.Join(os.TempDir(), "claude tests", "tasks", "bash-1.output")
+
+func TestClaudeOutputFile(t *testing.T) {
+	const told = "Command running in background with ID: b1. " + claudeOutputMark
+	dir := filepath.Join(os.TempDir(), "tasks")
+	for text, want := range map[string]string{
+		told + filepath.Join(dir, "b1.output") + ". You will be notified.": filepath.Join(dir, "b1.output"),
+		told + filepath.Join(dir, "b1.output"):                             filepath.Join(dir, "b1.output"),
+		told + filepath.Join(dir, "b2.output"):                             "",
+		told + "tasks/b1.output":                                           "",
+		told + filepath.Join(dir, "secret") + "\nb1.output":                "",
+		"b1.output": "",
+	} {
+		if got := claudeOutputFile(text, "b1"); got != want {
+			t.Errorf("%q names %q, want %q", text, got, want)
 		}
 	}
 }
@@ -166,7 +189,7 @@ func TestClaudeSessionPersistsAcrossTurnsWithBackgroundWorkAndSubagents(t *testi
 	if !strings.HasPrefix(res1.LastText, "turn 1 pid ") {
 		t.Fatalf("turn 1 text: %q", res1.LastText)
 	}
-	if sink1.tools["toolu_task"] != protocol.ToolCallCompleted || sink1.tools["toolu_bg"] != protocol.ToolCallRunning {
+	if sink1.tools["toolu_task"] != protocol.ToolCallCompleted || sink1.tools["toolu_bg"] != protocol.ToolCallCompleted {
 		t.Fatalf("parent tool cards: %+v", sink1.tools)
 	}
 	if _, leaked := sink1.tools["toolu_child_ls"]; leaked {
@@ -174,7 +197,7 @@ func TestClaudeSessionPersistsAcrossTurnsWithBackgroundWorkAndSubagents(t *testi
 	}
 
 	bg := reporter.lastBackground()
-	if len(bg) != 1 || bg[0].ID != "bash-1" || bg[0].Kind != protocol.BackgroundWorkKindShell || !bg[0].CanStop || bg[0].Command != "sleep 100" || bg[0].Description != "Long sleep" {
+	if len(bg) != 1 || bg[0].ID != "bash-1" || bg[0].Kind != protocol.BackgroundWorkKindShell || !bg[0].CanStop || bg[0].Command != "sleep 100" || bg[0].Description != "Long sleep" || bg[0].OutputFile != claudeTestOutput {
 		t.Fatalf("background inventory must list the shell with its command and skip subagent tasks: %+v", bg)
 	}
 
@@ -290,6 +313,87 @@ func TestClaudeSessionInterruptKeepsProcess(t *testing.T) {
 	res2, err := cl.RunTurn(context.Background(), req, newRecordingSink())
 	if err != nil || !strings.HasPrefix(res2.LastText, "turn 2 pid ") {
 		t.Fatalf("turn after interrupt: %q %v", res2.LastText, err)
+	}
+}
+
+// A kept process goes on as long as what plugins ask of the launch holds for it.
+func TestClaudeSessionStartsAgainForAnotherLaunch(t *testing.T) {
+	c := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: writeClaudeSessionWrapper(t)})
+	base := TurnRequest{SessionID: "a", Cwd: t.TempDir(), Prompt: "hi", LaunchEnv: map[string]string{"FIRST_ONLY": "1", "REGION": "eu"},
+		AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+			return "", context.Canceled
+		}}
+	t.Cleanup(func() { c.CloseSession("a") })
+	var last *claudeSession
+	for _, step := range []struct {
+		name  string
+		env   map[string]string
+		wrap  []string
+		fresh bool
+	}{
+		{"first launch", base.LaunchEnv, nil, true},
+		{"without what only the first launch had", map[string]string{"REGION": "eu"}, nil, false},
+		{"another value", map[string]string{"REGION": "us"}, nil, true},
+		{"a new variable", map[string]string{"REGION": "us", "TOKEN": "x"}, nil, true},
+		{"a wrapper", map[string]string{"REGION": "us", "TOKEN": "x"}, []string{"/usr/bin/env"}, true},
+		{"the same wrapper", map[string]string{"REGION": "us", "TOKEN": "x"}, []string{"/usr/bin/env"}, false},
+	} {
+		req := base
+		req.LaunchEnv, req.Wrap = step.env, step.wrap
+		if last != nil {
+			req.Resume = &protocol.SessionPersistenceHandle{ProviderSessionID: "sess-live"}
+		}
+		if _, err := c.RunTurn(t.Context(), req, newRecordingSink()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		c.sessions.mu.Lock()
+		cur := c.sessions.bySession["a"]
+		c.sessions.mu.Unlock()
+		if cur == nil || (cur != last) != step.fresh {
+			t.Errorf("%s: new process = %v, want %v", step.name, cur != last, step.fresh)
+		}
+		last = cur
+	}
+}
+
+// A process goes once it was quiet for the time its last turn asked for, and stays when that turn asked for it.
+func TestClaudeSessionIdleRelease(t *testing.T) {
+	for name, tc := range map[string]struct {
+		after    time.Duration
+		released bool
+	}{
+		"soon":    {time.Millisecond, true},
+		"never":   {-1, false},
+		"default": {0, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &claudeSession{provider: NewClaudeProvider(protocol.ProviderUserConf{}), stdin: nopWriteCloser{&lockedBuffer{}}, cancel: func() {}, exited: make(chan struct{})}
+			close(s.exited)
+			s.lastReq.IdleRelease = tc.after
+			s.mu.Lock()
+			s.armIdleLocked()
+			armed := s.idleTimer != nil
+			s.mu.Unlock()
+			if armed == (tc.after < 0) {
+				t.Fatalf("timer armed: %t", armed)
+			}
+			released := func() bool {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				return s.closing
+			}
+			for end := time.Now().Add(5 * time.Second); tc.released && !released() && time.Now().Before(end); {
+				time.Sleep(time.Millisecond)
+			}
+			if released() != tc.released {
+				t.Fatalf("released: %t", released())
+			}
+			s.mu.Lock()
+			if s.idleTimer != nil {
+				s.idleTimer.Stop()
+			}
+			s.mu.Unlock()
+		})
 	}
 }
 
@@ -472,5 +576,44 @@ func TestSubagentModelFollowsItsAnswers(t *testing.T) {
 		if got := models(step.model, step.typ); !slices.Equal(got, step.want) {
 			t.Errorf("step %d reports %q, want %q", i, got, step.want)
 		}
+	}
+}
+
+// Claude waits for the answer to every request it makes, and says when it no longer needs one.
+func TestClaudeRequestsAreAnsweredOrWithdrawn(t *testing.T) {
+	const done = `echo '{"type":"assistant","message":{"content":[{"type":"text","text":"done"}]},"session_id":"s"}'
+echo '{"type":"result","subtype":"success","session_id":"s"}'
+while read -r line; do :; done
+`
+	for _, tc := range []struct{ name, body string }{
+		{"a question of an MCP server", `echo '{"type":"control_request","request_id":"e1","request":{"subtype":"elicitation","mcp_server_name":"m","message":"Which one?"}}'
+await '"action":"decline"'
+`},
+		{"a request Kaji does not know", `echo '{"type":"control_request","request_id":"u1","request":{"subtype":"from_a_later_version"}}'
+await '"subtype":"error"'
+`},
+		{"a withdrawn permission", `echo '{"type":"control_request","request_id":"p1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}'
+while [ ! -e "$ASKED" ]; do sleep 0.05; done
+echo '{"type":"control_cancel_request","request_id":"p1"}'
+while [ ! -e "$ASKED.over" ]; do sleep 0.05; done
+`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: scriptedAgent(t, "await '\"user\"'\n"+tc.body+done)})
+			t.Cleanup(func() { cl.CloseSession("se-1") })
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			asked := filepath.Join(t.TempDir(), "asked")
+			res, err := cl.RunTurn(ctx, TurnRequest{SessionID: "se-1", Cwd: t.TempDir(), Prompt: "hi", Env: map[string]string{"ASKED": asked},
+				AskPermission: func(ctx context.Context, _ protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+					_ = os.WriteFile(asked, nil, 0o600)
+					<-ctx.Done()
+					_ = os.WriteFile(asked+".over", nil, 0o600)
+					return protocol.PermissionDeny, ctx.Err()
+				}}, newRecordingSink())
+			if err != nil || res.LastText != "done" {
+				t.Fatalf("text = %q, err = %v", res.LastText, err)
+			}
+		})
 	}
 }

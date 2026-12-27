@@ -15,8 +15,8 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/officefloor"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -28,7 +28,7 @@ type floorDesks struct{ occupied, capacity int }
 func wallOccupancy(staff []protocol.StudioEmployee, p protocol.StudioProfile) [protocol.StudioFloors]floorDesks {
 	var desks [protocol.StudioFloors]floorDesks
 	floors := max(1, min(p.Floors, protocol.StudioFloors))
-	capacity := func(level int, room string) int { return studio.DeskCapacity(level, room, p.Hires) }
+	capacity := func(level int, room string) int { return officefloor.DeskCapacity(level, room, p.Hires) }
 	for level := range floors {
 		for _, r := range companydata.Rooms {
 			desks[level].capacity += capacity(level, r.ID)
@@ -181,7 +181,7 @@ func wallSnapshot(items []protocol.BotItem, prefs companydata.OfficeFloors, p pr
 		})
 	}
 	if len(order) > 1 {
-		slices.SortStableFunc(order, func(a, b wallOrderKey) int {
+		slices.SortFunc(order, func(a, b wallOrderKey) int {
 			if a.upSec != b.upSec {
 				if b.upSec < a.upSec {
 					return -1
@@ -206,7 +206,10 @@ func wallSnapshot(items []protocol.BotItem, prefs companydata.OfficeFloors, p pr
 				}
 				return 1
 			}
-			return strings.Compare(items[b.idx].ID, items[a.idx].ID)
+			if c := strings.Compare(items[b.idx].ID, items[a.idx].ID); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.idx, b.idx)
 		})
 	}
 	recent := make([]protocol.BotItem, len(order))
@@ -225,7 +228,11 @@ func wallSnapshot(items []protocol.BotItem, prefs companydata.OfficeFloors, p pr
 	return s
 }
 
-func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) wallStats, connection func() string, ready func() bool, roomName func(string, int) string, projectLabel func(string) string, assign, openControlRoom, closeBoard func(), open func(string, int)) core.Node {
+func studioLiveBoard(cx *core.Scope, footprints func(level int) [][4]float32, rendered *uint64, snapshot func(time.Time) wallStats, connection func() string, ready func() bool, roomName func(string, int) string, projectLabel func(string) string, assign, openControlRoom, closeBoard func(), open func(string, int)) core.Node {
+	var plans floorPlans
+	for level := range plans {
+		plans[level] = footprints(level)
+	}
 	clock := core.NewSignal(cx, time.Now())
 	day := core.NewSignal(cx, clock.GetUntracked().Format("2006-01-02"))
 	rates := core.NewSignal(cx, [30]int{})
@@ -308,7 +315,7 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 				for level, f := range s.desks[:s.floors] {
 					var depts []string
 					for _, r := range companydata.Rooms {
-						if studio.DeskCapacity(level, r.ID, protocol.MaxStudioHires) > 0 {
+						if officefloor.DeskCapacity(level, r.ID, protocol.MaxStudioHires) > 0 {
 							depts = append(depts, roomName(r.ID, level))
 						}
 					}
@@ -391,7 +398,7 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 			}
 			s := data.Get()
 			if mode.Get() == 4 || (mode.Get() == 0 && len(s.all) == 0) {
-				hits = drawWall(cx, d, size, s, roomName, clock.Get(), true, rates.Get(), selectedFloor.Get(), animation())
+				hits = drawWall(cx, d, size, &plans, s, roomName, clock.Get(), true, rates.Get(), selectedFloor.Get(), animation())
 				return
 			}
 			if mode.Get() == 5 && len(rows.Get()) > 0 {
@@ -402,7 +409,7 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 				hits = drawWallRows(cx, d, size, rows.Get(), page.Get())
 				return
 			}
-			hits = drawWall(cx, d, size, s, roomName, time.Now(), false, [30]int{}, selectedFloor.Get(), animation())
+			hits = drawWall(cx, d, size, &plans, s, roomName, time.Now(), false, [30]int{}, selectedFloor.Get(), animation())
 		}, OnPress: func(e core.PressEvent) {
 			for _, hit := range hits {
 				if y := float32(e.Position.Y); y >= hit.y && y < hit.end {
@@ -440,7 +447,7 @@ func (hit *wallHit) name(d *core.Drawing, node, label, detail string, role core.
 		Bounds: core.Bounds{Origin: core.Point{X: core.Points(hit.left), Y: core.Points(hit.y)}, Size: core.Size{Width: core.Points(hit.right - hit.left), Height: core.Points(hit.end - hit.y)}}})
 }
 
-func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, roomName func(string, int) string, now time.Time, overview bool, rates [30]int, selected int, m towerMotion) []wallHit {
+func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, plans *floorPlans, s wallStats, roomName func(string, int) string, now time.Time, overview bool, rates [30]int, selected int, m towerMotion) []wallHit {
 	w, h := float32(size.Width), float32(size.Height)
 	if w < 1 || h < 1 {
 		return nil
@@ -577,7 +584,7 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 	}
 	center := w / 2
 	space := w - 2*(side+margin)
-	bands := drawOfficeTower(d, margin+side, 33, space, bottom-39, focus, s.floors, m)
+	bands := drawOfficeTower(d, plans, margin+side, 33, space, bottom-39, focus, s.floors, m)
 	for _, b := range bands {
 		b.left *= k
 		b.right *= k

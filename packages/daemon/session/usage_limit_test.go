@@ -70,14 +70,30 @@ func TestClassifyUsageLimit(t *testing.T) {
 	}
 }
 
+// The weekly limit of one model says nothing about a session on another one.
+func TestUsageLimitIgnoresTheWindowsOfOtherModels(t *testing.T) {
+	now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+	soon, later := now.Add(2*time.Hour), now.Add(90*time.Hour)
+	windows := []protocol.UsageMetric{
+		{ID: "five_hour", UsedPercent: 100, ResetAt: soon.Format(time.RFC3339)},
+		{ID: "weekly_opus", UsedPercent: 100, ResetAt: later.Format(time.RFC3339), Model: "opus"},
+	}
+	for model, want := range map[string]time.Time{"claude-sonnet-5": soon, "": soon, "claude-Opus-5-6": later} {
+		if got, limited := classifyUsageLimit(&providers.UsageLimitError{Message: "limit"}, windowsOfModel(windows, model), now); !limited || !got.Equal(want) {
+			t.Errorf("%q waits until %v, want %v", model, got, want)
+		}
+	}
+}
+
 // limitProvider fails its first turns on an account usage limit and records every prompt it receives.
 type limitProvider struct {
 	providers.Provider
 	mu      sync.Mutex
 	prompts []string
-	// failures is how many turns still fail; resetAt is the structured reset each failure reports.
+	// failures is how many turns still fail; resetAt is the structured reset each failure reports. With resetIn the first failure sets resetAt that far ahead, so that a slow start of the turn cannot use the time up.
 	failures int
 	resetAt  time.Time
+	resetIn  time.Duration
 	output   bool
 }
 
@@ -92,10 +108,14 @@ func (p *limitProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotE
 func (p *limitProvider) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
 	p.mu.Lock()
 	p.prompts = append(p.prompts, req.Prompt)
-	fail, output, resetAt := p.failures > 0, p.output, p.resetAt
+	fail, output := p.failures > 0, p.output
 	if fail {
 		p.failures--
+		if p.resetIn > 0 && p.resetAt.IsZero() {
+			p.resetAt = time.Now().Add(p.resetIn)
+		}
 	}
+	resetAt := p.resetAt
 	p.mu.Unlock()
 	if fail {
 		if output {
@@ -111,12 +131,6 @@ func (p *limitProvider) received() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return append([]string(nil), p.prompts...)
-}
-
-func (p *limitProvider) set(failures int, resetAt time.Time) {
-	p.mu.Lock()
-	p.failures, p.resetAt = failures, resetAt
-	p.mu.Unlock()
 }
 
 func newLimitManager(t *testing.T, st *store.Store, p *limitProvider) *Manager {
@@ -169,7 +183,7 @@ func TestUsageLimitContinuesAtResetWithActivityRow(t *testing.T) {
 	useResumeGrace(t, 20*time.Millisecond)
 	st, _ := store.Open(":memory:")
 	t.Cleanup(func() { _ = st.Close() })
-	p := &limitProvider{Provider: providers.NewMockProvider(), failures: 1, output: true, resetAt: time.Now().Add(150 * time.Millisecond)}
+	p := &limitProvider{Provider: providers.NewMockProvider(), failures: 1, output: true, resetIn: 400 * time.Millisecond}
 	mgr := newLimitManager(t, st, p)
 
 	snap := createLimited(t, mgr, "Refactor the parser")
@@ -237,7 +251,7 @@ func TestUsageLimitRearmsAfterRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &limitProvider{Provider: providers.NewMockProvider(), failures: 1, resetAt: time.Now().Add(400 * time.Millisecond)}
+	p := &limitProvider{Provider: providers.NewMockProvider(), failures: 1, resetIn: 400 * time.Millisecond}
 	first := newLimitManager(t, st, p)
 	snap := createLimited(t, first, "Ship it")
 	// The first daemon goes away before the reset; its timer must not be the one that continues the turn.
@@ -270,7 +284,7 @@ func TestUsageLimitCanceledByUserSend(t *testing.T) {
 	useResumeGrace(t, 20*time.Millisecond)
 	st, _ := store.Open(":memory:")
 	t.Cleanup(func() { _ = st.Close() })
-	p := &limitProvider{Provider: providers.NewMockProvider(), failures: 1, resetAt: time.Now().Add(300 * time.Millisecond)}
+	p := &limitProvider{Provider: providers.NewMockProvider(), failures: 1, resetIn: 300 * time.Millisecond}
 	mgr := newLimitManager(t, st, p)
 	snap := createLimited(t, mgr, "First prompt")
 
@@ -326,14 +340,12 @@ func TestUsageLimitDoesNotLoopOnRepeatedWindow(t *testing.T) {
 	useResumeGrace(t, 20*time.Millisecond)
 	st, _ := store.Open(":memory:")
 	t.Cleanup(func() { _ = st.Close() })
-	resetAt := time.Now().Add(100 * time.Millisecond)
-	p := &limitProvider{Provider: providers.NewMockProvider(), failures: 1, resetAt: resetAt}
+	// When the continuation fires, the provider still reports the window it already waited for, now in the past.
+	p := &limitProvider{Provider: providers.NewMockProvider(), failures: 2, resetIn: 400 * time.Millisecond}
 	mgr := newLimitManager(t, st, p)
 	snap := createLimited(t, mgr, "Prompt")
 	firstRun := snap.UsageLimit.RunID
 
-	// After the continuation fires, the provider still reports the window it already waited for, now in the past.
-	p.set(1, resetAt)
 	again := waitSession(t, mgr, snap.ID, func(s protocol.SessionSnapshot) bool { return limited(s) && s.UsageLimit.RunID != firstRun })
 	if again.UsageLimit.AutoResume || again.UsageLimit.ResetAt != nil {
 		t.Fatalf("an expired window must label the failure without arming: %+v", again.UsageLimit)
@@ -369,7 +381,7 @@ func TestUsageLimitClearedByReload(t *testing.T) {
 	useResumeGrace(t, 20*time.Millisecond)
 	st, _ := store.Open(":memory:")
 	t.Cleanup(func() { _ = st.Close() })
-	p := &limitProvider{Provider: providers.NewMockProvider(), failures: 1, resetAt: time.Now().Add(200 * time.Millisecond)}
+	p := &limitProvider{Provider: providers.NewMockProvider(), failures: 1, resetIn: 400 * time.Millisecond}
 	mgr := newLimitManager(t, st, p)
 	snap := createLimited(t, mgr, "Prompt")
 

@@ -24,6 +24,27 @@ func (s *AppState) OpenWebLink(rawURL string) {
 	s.Scope.OpenURL(rawURL, nil)
 }
 
+// OpensInSystem reports whether a tab shows a page that the system's browser can load too (tracked).
+func (b *BrowserState) OpensInSystem(id string) bool {
+	for _, t := range b.Tabs.Get() {
+		if t.ID == id {
+			return !t.Away && t.SourceURL != "" && t.URL != "about:blank"
+		}
+	}
+	return false
+}
+
+// OpenInSystem opens a tab's page in the system's browser. A page that only the connected computer reaches goes there through the tab's forward, which ends with the tab.
+func (b *BrowserState) OpenInSystem(id string) {
+	t, ok := b.Tab(id)
+	if !ok || !core.Untracked(b.app.Scope, func() bool { return b.OpensInSystem(id) }) {
+		return
+	}
+	if src, _ := b.source(id, t.Profile, t.URL); src != "" {
+		b.app.Scope.OpenURL(src, nil)
+	}
+}
+
 // OpenInBrowserTab shows rawURL in Kaji's browser without taking the page of another tab away: in the tab that shows it already, in a blank one, or in a new one.
 func (s *AppState) OpenInBrowserTab(rawURL string) {
 	b, ws := s.Browser, s.SelectedWorkspaceID.GetUntracked()
@@ -43,7 +64,7 @@ func (s *AppState) OpenInBrowserTab(rawURL string) {
 	}
 	s.BrowserURL.Set(rawURL)
 	s.ActiveNav.Set(NavWorkspace)
-	s.ActivePane.Set(PaneBrowser)
+	s.ShowPane(PaneBrowser)
 }
 
 // OpenWindow gives a page's request for a new window a tab beside the page's. One the user did not cause waits for them to open it, as browsers hold back pop-ups.

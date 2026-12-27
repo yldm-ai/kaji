@@ -83,10 +83,13 @@ func (s *AppState) OpenWorkspacePane(id string, k PaneKind) {
 		if pages := s.Shell.Pages; pages != nil {
 			pages.LeaveOverlays()
 		}
-		if s.SplitPane.GetUntracked() == k {
+		if s.SplitPane.GetUntracked() == k && !s.workbench {
 			s.CloseSplit()
 		}
-		s.ActivePane.Set(k)
+		if k != PaneTerminal && s.leaveTerminal() && k == PaneChat {
+			s.Shell.FocusComposer.Set(true)
+		}
+		s.ShowPane(k)
 	})
 }
 

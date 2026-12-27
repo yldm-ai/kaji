@@ -12,7 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// agentAccountForm adds a further account of the agent id, which becomes a provider of its own; added gets that provider.
+// agentAccountForm adds a further account of the agent id, or a further model service of Kaji's own agent, which becomes a provider of its own; added gets that provider.
 func agentAccountForm(cx *core.Scope, app *state.AppState, id string, busy *core.Signal[string], failed, added func(string)) core.Node {
 	name := core.NewSignal(cx, "")
 	add := func() {
@@ -28,12 +28,16 @@ func agentAccountForm(cx *core.Scope, app *state.AppState, id string, busy *core
 			added(provider)
 		})
 	}
+	title, hint := locales.AgentAccountAnother, locales.AgentAccountHint
+	if id == protocol.KajiAgentProviderID {
+		title, hint = locales.KajiAgentServiceAnother, locales.KajiAgentServiceAnotherHint
+	}
 	return motion.FormSection{
-		TitleFunc: func() string { return locales.AgentAccountAnother(cx) },
+		TitleFunc: func() string { return title(cx) },
 		Children: []core.Node{
 			motion.FormRow{
 				TitleFunc:  func() string { return locales.AgentAccountName(cx) },
-				DetailFunc: func() string { return locales.AgentAccountHint(cx) },
+				DetailFunc: func() string { return hint(cx) },
 				Control: core.View{
 					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 					Children: []core.Node{
@@ -61,7 +65,7 @@ func agentAccountForm(cx *core.Scope, app *state.AppState, id string, busy *core
 	}
 }
 
-// agentAccount shows where the account of the provider p is and signs in to it.
+// agentAccount signs in to the provider p, and shows where the account is when p has one of its own.
 func agentAccount(cx *core.Scope, app *state.AppState, p protocol.ProviderSnapshotEntry, busy *core.Signal[string], begin func(string), failed func(string)) core.Node {
 	colors := ui.ColorsOf(cx)
 	refresh := func() {
@@ -73,13 +77,17 @@ func agentAccount(cx *core.Scope, app *state.AppState, p protocol.ProviderSnapsh
 			}
 		})
 	}
+	folder := core.Node(core.Group{})
+	if p.AccountDir != "" {
+		folder = motion.FormRow{
+			TitleFunc: func() string { return locales.AgentAccountFolder(cx) },
+			Control:   core.View{TestID: "agent-account-folder", Children: []core.Node{theme.Textf(func() string { return p.AccountDir }, 13, ui.Regular, colors.Muted)}},
+		}
+	}
 	return motion.FormSection{
 		TitleFunc: func() string { return locales.AgentAccount(cx) },
 		Children: []core.Node{
-			motion.FormRow{
-				TitleFunc: func() string { return locales.AgentAccountFolder(cx) },
-				Control:   core.View{TestID: "agent-account-folder", Children: []core.Node{theme.Textf(func() string { return p.AccountDir }, 13, ui.Regular, colors.Muted)}},
-			},
+			folder,
 			core.View{
 				Style: core.Style{Padding: core.All(12)},
 				Children: []core.Node{AgentLogin(cx, app, p, func(on bool) {

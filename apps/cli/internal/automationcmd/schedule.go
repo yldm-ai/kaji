@@ -203,8 +203,12 @@ func formatOptTime(t *time.Time) string {
 	return t.Local().Format("2006-01-02 15:04")
 }
 
-func printScheduleRow(sc protocol.Schedule) {
-	fmt.Printf("%-16s %-10s %-24s %-22s %-17s %s\n", sc.ID, scheduleStatus(sc), sc.CadenceLabel(), scheduleTarget(sc), formatOptTime(sc.NextRunAt), sc.Name)
+func printSchedules(list []protocol.Schedule) {
+	rows := make([][]string, len(list))
+	for i, sc := range list {
+		rows[i] = []string{sc.ID, scheduleStatus(sc), sc.CadenceLabel(), scheduleTarget(sc), formatOptTime(sc.NextRunAt), sc.Name}
+	}
+	cmdutil.PrintTable([]string{"ID", "STATUS", "CADENCE", "TARGET", "NEXT RUN", "NAME"}, rows)
 }
 
 func withScheduleClient(fn func(ctx context.Context, cl *client.Client) error) error {
@@ -251,7 +255,7 @@ func NewScheduleCmd() *cobra.Command {
 func newScheduleCreateCmd() *cobra.Command {
 	var cadence scheduleCadenceFlags
 	var triggers scheduleTriggerFlags
-	var name, provider, profile, mode, thinking, cwd, isolation, expiresIn, timeLimit, until string
+	var name, bot, provider, profile, mode, thinking, cwd, isolation, expiresIn, timeLimit, until string
 	var maxRuns int
 	var runNow, archiveOnFinish, silent bool
 	var preRun string
@@ -299,7 +303,7 @@ func newScheduleCreateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if cwd == "" && host != "" {
+			if cwd == "" && host != "" && bot == "" {
 				return errors.New("--cwd is required with --host or $KAJI_HOST (the local directory does not exist on the remote daemon)")
 			}
 			if sc.Cwd, err = cmdutil.WorkingDir(cwd); err != nil {
@@ -323,12 +327,20 @@ func newScheduleCreateCmd() *cobra.Command {
 				if err := requireScheduleOnce(cl, sc); err != nil {
 					return err
 				}
-				p, err := scheduleProvider(ctx, cl, &sc)
-				if err != nil {
-					return err
-				}
-				if _, err := cmdutil.CheckProviderChoice(ctx, cl, p, cmdutil.ProviderChoice{Model: sc.Model, Mode: sc.Mode, Thinking: sc.ThinkingOption, Dir: sc.Cwd}); err != nil {
-					return err
+				if bot != "" {
+					b, err := cl.GetBot(ctx, bot)
+					if err != nil {
+						return err
+					}
+					sc.BotID, sc.Cwd, sc.Provider, sc.Model = b.ID, b.Dir, b.Provider, b.Model
+				} else {
+					p, err := scheduleProvider(ctx, cl, &sc)
+					if err != nil {
+						return err
+					}
+					if _, err := cmdutil.CheckProviderChoice(ctx, cl, p, cmdutil.ProviderChoice{Model: sc.Model, Mode: sc.Mode, Thinking: sc.ThinkingOption, Dir: sc.Cwd}); err != nil {
+						return err
+					}
 				}
 				saved, err := cl.CreateSchedule(ctx, sc)
 				if err != nil {
@@ -373,6 +385,7 @@ func newScheduleCreateCmd() *cobra.Command {
 	c.Flags().StringVar(&name, "name", "", "Schedule name")
 	c.Flags().StringVar(&provider, "provider", "claude", "Agent provider, or provider/model (e.g. codex/gpt-6.3-astra)")
 	c.Flags().StringVar(&profile, "profile", "", "Session profile each run's session starts from, by name or ID (see kaji profile ls); other flags override it")
+	c.Flags().StringVar(&bot, "bot", "", "Bot that takes the prompt of each run, by handle or ID; it brings its own folder, provider and permissions")
 	c.Flags().StringVar(&mode, "mode", "", "Provider-specific mode")
 	c.Flags().StringVar(&thinking, "thinking", "", "Thinking option ID")
 	c.Flags().StringVar(&cwd, "cwd", "", "Working directory (default: current; required with --host)")
@@ -384,6 +397,9 @@ func newScheduleCreateCmd() *cobra.Command {
 	c.Flags().StringVar(&until, "until", "", "Complete the schedule once a run finds this condition to hold")
 	c.Flags().StringVar(&timeLimit, "time-limit", "", "Stop a run that takes longer than this (e.g. 45m)")
 	registerPreRunFlags(c, &preRun, &preRunTimeout, &silent)
+	for _, own := range []string{"provider", "profile", "mode", "thinking", "cwd", "isolation", "archive-on-finish"} {
+		c.MarkFlagsMutuallyExclusive("bot", own)
+	}
 	return c
 }
 
@@ -415,10 +431,7 @@ func newScheduleLsCmd() *cobra.Command {
 						fmt.Println("No schedules configured.")
 						return
 					}
-					fmt.Printf("%-16s %-10s %-24s %-22s %-17s %s\n", "ID", "STATUS", "CADENCE", "TARGET", "NEXT RUN", "NAME")
-					for _, sc := range out {
-						printScheduleRow(sc)
-					}
+					printSchedules(out)
 				})
 				return nil
 			})

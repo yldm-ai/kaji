@@ -20,6 +20,13 @@ func (c *Client) StopBackgroundWork(ctx context.Context, sessionID, itemID, stop
 	return out, err
 }
 
+// BackgroundWorkOutput reads the end of what a background work item with HasOutput has written so far.
+func (c *Client) BackgroundWorkOutput(ctx context.Context, sessionID, itemID string) (protocol.BackgroundWorkOutputResponse, error) {
+	var out protocol.BackgroundWorkOutputResponse
+	err := c.Call(ctx, protocol.MsgBackgroundWorkOutputReq, protocol.BackgroundWorkOutputRequest{SessionID: sessionID, ItemID: itemID}, &out)
+	return out, err
+}
+
 // ListProviderSubagents returns the provider-native subagents under a parent session.
 func (c *Client) ListProviderSubagents(ctx context.Context, parentSessionID string, includeDismissed bool) (protocol.ProviderSubagentListResponse, error) {
 	var out protocol.ProviderSubagentListResponse

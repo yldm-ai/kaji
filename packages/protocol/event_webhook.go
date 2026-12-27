@@ -82,7 +82,7 @@ func SessionHookState(a SessionSnapshot) string {
 
 // waitsForInput reports whether a session without a turn or a failure is not done: someone has to write to it, resume it or decide something first. Nothing has asked the user a question, which is SessionNeedsInput.
 func waitsForInput(a SessionSnapshot) bool {
-	if a.MoveProposal != nil || len(a.RuleProposals) > 0 {
+	if a.MoveProposal != nil || a.SkillProposal != nil || len(a.RuleProposals) > 0 {
 		return true
 	}
 	if a.Status == SessionStatusClosed {
@@ -219,7 +219,7 @@ type HookEvent struct {
 	HostName string `json:"hostName,omitempty"`
 	// Stream names the run of numbers that Sequence and HostSequence belong to. It outlives restarts of the sending daemon and is another one only when that lost its numbers, which then start at 1 again. A sample of `kaji control test` has none and no numbers.
 	Stream string `json:"stream,omitempty"`
-	// Sequence counts the events of the stream, and HostSequence those of it that are about ServerID. A gap means that events were lost, or could have been because the sending daemon was killed.
+	// Sequence counts the events of the stream, and HostSequence those of it that are about ServerID. A gap means that events were left out for their age (HookEventsBacklog) or lost, or could have been because the sending daemon was killed.
 	Sequence     int64 `json:"sequence"`
 	HostSequence int64 `json:"hostSequence,omitempty"`
 	// Summary says the event in one plain line.
@@ -268,9 +268,11 @@ type HookEvent struct {
 	Cloud     *HookCloud     `json:"cloud,omitempty"`
 	Daemon    *HookDaemon    `json:"daemon,omitempty"`
 	Auth      *HookAuth      `json:"auth,omitempty"`
+	// Backlog is set on events.backlog.
+	Backlog *HookBacklog `json:"backlog,omitempty"`
 	// Test says that nothing happened: somebody asked for a sample with `kaji control test`.
 	Test bool `json:"test,omitempty"`
-	// Error says why a host is offline, when known.
+	// Error says why a host is offline, when known, and why a session failed, on session.failed and with the states failed and waiting_reset of session.state.
 	Error string `json:"error,omitempty"`
 	// Digest is set on control.digest.
 	Digest *ControlDigest `json:"digest,omitempty"`
@@ -390,6 +392,8 @@ type HookRolloutNode struct {
 type WebhookDelivery struct {
 	// Waiting counts the events that are not delivered yet.
 	Waiting int `json:"waiting"`
+	// Latency is how long the last events took from when they happened until the receiver had them; nil before the first one since the daemon started.
+	Latency *EventLatency `json:"latency,omitempty"`
 	// DeliveredAt is when the receiver last accepted an event, nil before the first one since the daemon started.
 	DeliveredAt *time.Time `json:"deliveredAt,omitempty"`
 	// Error says why the last attempt failed; empty once one succeeded. It leaves the URL out.

@@ -26,6 +26,7 @@ import (
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/demohost"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/office"
@@ -96,6 +97,8 @@ type HostEntry struct {
 	Color         string `json:"color,omitempty"`
 	IsLocal       bool   `json:"isLocal,omitempty"`
 	PubKey        string `json:"pubKey,omitempty"`
+	// Addresses are where the daemon with PubKey said it can be reached, separated by spaces (host_roads.go).
+	Addresses string `json:"addresses,omitempty"`
 	// SSH transport (Transport == HostTransportSSH): the daemon on SSHTarget is reached with `ssh -W` through a loopback proxy.
 	Transport  string `json:"transport,omitempty"`
 	SSHTarget  string `json:"sshTarget,omitempty"`
@@ -103,6 +106,9 @@ type HostEntry struct {
 	DaemonPort int    `json:"daemonPort,omitempty"`
 	// TunnelPassword is the password of the AnyTLS server (Transport == HostTransportAnyTLS). The keychain keeps it like Token; URL is the anytls:// URI without it.
 	TunnelPassword string `json:"-"`
+	// Via is the saved host whose daemon passes the app on to this one (Transport == protocol.SessionTransportVia), which it knows by ServerID. Such a host has no address of its own and is never saved.
+	Via      string `json:"via,omitempty"`
+	ServerID string `json:"serverId,omitempty"`
 }
 
 // OpenFileTab tracks one open file inside the multi-tab code editor.
@@ -116,6 +122,7 @@ type OpenFileTab struct {
 	Revision       string
 	Kind           string // text | image | binary
 	Binary         bool
+	Whole          bool   // a text over the editor's limit shows because the user asked for it: Content is all of it, to read only
 	Data           []byte // image and Office tabs: the file's bytes, nil until they are loaded
 	DataError      string // why Data could not be loaded
 	SubscriptionID string
@@ -127,16 +134,21 @@ type OpenFileTab struct {
 
 func (t OpenFileTab) Dirty() bool { return t.Content != t.Original }
 
+// LargeText reports whether the file is a text over the size the daemon hands out for editing, which it sends without its content.
+func (t OpenFileTab) LargeText() bool { return t.Binary && t.Kind == protocol.FileKindText }
+
 // Office reports whether the tab shows an Office document. Its Content is then not the file's text but the edits made since Data was loaded (office.Edits), so that unsaved changes, Revert and conflicts work as they do for text.
 func (t OpenFileTab) Office() bool { return t.Binary && office.KindOf(t.Path) != "" }
 
 // BootOptions configures how AppState initializes (used by both production main and nsgotest).
 type BootOptions struct {
 	BackendKey        updatekey.PublicKey
-	LaunchStudio      bool // Enter the office directly, including practice builds.
-	StudioApp         bool // The independent Studio client shares the daemon but has its own release stream.
+	StudioKey         updatekey.PublicKey // signs the releases of Kaji Studio
+	LaunchStudio      bool                // Enter the office directly, including practice builds.
+	StudioApp         bool                // The independent Studio client shares the daemon but has its own release stream.
 	LocalRevision     string
 	LaunchSession     *SessionDeepLink
+	FurtherWindow     bool   // another window of the app is open, which keeps the browser tabs that come back after a restart
 	DaemonURL         string // if set, connects directly without spawning an embedded daemon
 	AutoStartLocal    bool   // if true on desktop and DaemonURL=="", starts an embedded daemon
 	LocalHomeDir      string
@@ -161,7 +173,9 @@ type AppState struct {
 	Scope               *core.Scope
 	Toasts              *ui.Toaster
 	opts                BootOptions
+	workbench           bool // Workbench
 	Tailnet             *tailnet.Node
+	entries             fleetEntriesState
 	lastHost            *core.Persisted[string] // the paired computer a phone connects to when it starts
 
 	// Lifecycle controls the local daemon process, its logs and the CLI install.
@@ -189,7 +203,9 @@ type AppState struct {
 	// ShowWorkspaceTabs shows the row of open workspace tabs under the workspace header; the sidebar and the workspace tab keys reach them without it.
 	ShowWorkspaceTabs *core.Persisted[bool]
 	EnterToSend       *core.Persisted[bool]
-	RemoteHostsPref   *core.Persisted[string] // JSON-encoded remote HostEntry slice
+	// StartHidden has a start at login open no window.
+	StartHidden     *core.Persisted[bool]
+	RemoteHostsPref *core.Persisted[string] // JSON-encoded remote HostEntry slice
 	// UsagePinsPref holds the windows pinned to the sidebar usage summary; nil means the default summary windows (see usage.go).
 	UsagePinsPref *core.Persisted[[]UsagePin]
 
@@ -244,6 +260,7 @@ type AppState struct {
 	// RefusedHostID is the computer that answered the last dial and did not take the credential, which pairing it again replaces.
 	RefusedHostID *core.Signal[string]
 	dialed        *core.Signal[HostEntry] // DialedHost
+	pairedByLink  string                  // the computer of a pairing link that was opened, until it answers (OpenPairingLink)
 	ConnHelp      *core.Signal[string]    // what the user has to do before the host can answer, or "" while waiting or reconnecting is enough
 	ServerInfo    *core.Signal[protocol.ServerInfoPayload]
 	DaemonConfig  *core.Signal[protocol.DaemonConfig]
@@ -263,18 +280,27 @@ type AppState struct {
 	Plugins          *core.Signal[[]protocol.PluginManifest]
 	ProviderSessions *core.Signal[[]protocol.ProviderSessionSummary]
 
+	// Swarms are the swarms at work on the active host, oldest first (swarms.go). swarmsReading and swarmsStale keep to one read at a time.
+	Swarms                     *core.Signal[[]protocol.SwarmInfo]
+	swarmsReading, swarmsStale bool
+
 	// workspaceWrites and sessionWrites number the local workspace and session writes for RefreshAll (workspace_writes.go).
 	workspaceWrites writeLog
 	sessionWrites   writeLog
 	// projectWrites, labelWrites and scheduleWrites do the same for these lists. refreshes counts the refreshes.
 	projectWrites, labelWrites, scheduleWrites writeLog
 	refreshes                                  uint64
+	// labelEdits are the labels being assigned to workspaces, by workspace. UI goroutine only.
+	labelEdits map[string][]string
 	// sessionLists counts the session lists RefreshAll has read.
 	sessionLists int
 	// pluginPushes counts the plugin lists the daemon pushed; a RefreshAll list read before the latest push is older than it and dropped.
 	pluginPushes int
 	// hubHostPushes counts the lists of connected hosts the daemon pushed, for refreshTunnelsAndHub.
-	hubHostPushes  int
+	hubHostPushes int
+	// hubRefreshes counts the calls of refreshTunnelsAndHub, and hubRefreshed is the latest of them whose lists were applied.
+	hubRefreshes, hubRefreshed uint64
+
 	providerPushes int
 
 	// Active Workspace State
@@ -338,6 +364,8 @@ type AppState struct {
 	FileViewerPrefs  *core.Persisted[map[string]string] // file extension -> FileViewerPreview | FileViewerSource
 	// FolderRepositories are the git repositories below the open workspace while its folder is none itself.
 	FolderRepositories *core.Signal[protocol.FolderRepositories]
+	// StartingRepository is the folder that StartRepository works on, "" when none.
+	StartingRepository *core.Signal[string]
 	// chosenRepositories maps a workspace ID to the repository the app works with in its folder (see folder_repositories.go).
 	chosenRepositories *core.Persisted[map[string]chosenRepository]
 	// repositoriesAt is when that list was last read, repositoriesDue whether a read waits for its pause to pass, and repositoriesRead numbers the reads, of which only the last shows.
@@ -371,9 +399,15 @@ type AppState struct {
 	runningScripts  *core.Signal[[]protocol.ScriptStatus]
 	runningRevision uint64
 	// ScriptsError says what is wrong with the selected workspace's kaji.yaml, "" when nothing is.
-	ScriptsError     *core.Signal[string]
-	Terminals        *core.Signal[[]protocol.TerminalInfo]
-	terminalRevision uint64
+	ScriptsError         *core.Signal[string]
+	Terminals            *core.Signal[[]protocol.TerminalInfo]
+	waitingTerminals     *core.Signal[[]protocol.TerminalInfo] // of every workspace of the active host (waiting_terminals.go)
+	terminalRevision     uint64
+	waitingTerminalReads waitingTerminalReads
+
+	// sideChatOpening is what the field of the side chat that opens next starts with (TakeSideChatOpening).
+	sideChatOpening string
+
 	scriptRevision   uint64
 	ActiveTerminalID *core.Signal[string]
 	// TerminalDesk shows the selected workspace's terminals on the desktop, nil until they are to be shown and the daemon answered. TerminalTab is its active tab and TerminalLayout how it arranges the panes.
@@ -436,7 +470,8 @@ type AppState struct {
 	unsent                    *core.Signal[map[string]Unsent] // messages the daemon did not take, by the field they go back to (see ReturnUnsent)
 	ChatSearchOpen            *core.Signal[bool]
 	ChatSearchQuery           *core.Signal[string]
-	ChatSearchResults         *core.Signal[[]protocol.ChatSearchMatch]
+	chatSearch                int // counts the searches, so that late answers to an older one are dropped
+	ChatSearchResults         *core.Signal[[]ChatMatch]
 	PaneFindOpen              *core.Signal[bool]
 	PaneFindQuery             *core.Signal[string]
 	EditorReveal              *core.Signal[EditorReveal]
@@ -453,8 +488,13 @@ type AppState struct {
 	ImportSessionOpen         *core.Signal[bool]
 	// ImportSessionInto is the workspace the list of sessions was opened for from a page that stays, "" for the selected one. Choosing a session leads there, and closing the list clears it.
 	ImportSessionInto *core.Signal[string]
-	// ChatSearching is on while the host has not answered the current query.
+	// ProviderDetails is the agent whose details Settings shows, "" for none.
+	ProviderDetails *core.Signal[string]
+	signIns         *core.Signal[map[string]signInCheck]
+	// ChatSearching is on while a computer has not answered the current query.
 	ChatSearching *core.Signal[bool]
+	// ChatSearchUnasked names the computers whose conversations the current query did not reach.
+	ChatSearchUnasked *core.Signal[[]string]
 	// UsageOpen shows the Usage dialog over the current destination.
 	UsageOpen           *core.Signal[bool]
 	VoiceOverlayOpen    *core.Signal[bool]
@@ -574,7 +614,7 @@ type AppState struct {
 
 	// Regenerate title on sessions and workspaces
 	Titles *TitlesState
-	// StudioApp opens Kaji Studio.
+	// StudioApp opens Kaji Studio and gets it where it is missing.
 	StudioApp *StudioAppState
 
 	// Workspace mirrors of connected hosts into local checkouts, and the Mirror to local checkout sheet
@@ -682,6 +722,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		TerminalLook:         core.NewPersisted(cx, "kaji.terminalLook", TerminalLook{}, core.PersistOptions{}),
 		ShowWorkspaceTabs:    core.NewPersisted(cx, "kaji.showWorkspaceTabs", false, core.PersistOptions{}),
 		EnterToSend:          core.NewPersisted(cx, "kaji.enterToSend", true, core.PersistOptions{}),
+		StartHidden:          core.NewPersisted(cx, "kaji.startHidden", false, core.PersistOptions{}),
 		RemoteHostsPref:      core.NewPersisted(cx, "kaji.remoteHosts", "", core.PersistOptions{}),
 		UsagePinsPref:        core.NewPersisted(cx, "kaji.usagePins", []UsagePin(nil), core.PersistOptions{}),
 		NavPref:              core.NewPersisted(cx, "kaji.activeNav", "", core.PersistOptions{}),
@@ -727,6 +768,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		Providers:            core.NewSignalFunc(cx, []protocol.ProviderSnapshotEntry(nil), nil),
 		Commands:             core.NewSignalFunc(cx, []protocol.SlashCommand(nil), nil),
 		Schedules:            core.NewSignalFunc(cx, []protocol.Schedule(nil), nil),
+		Swarms:               core.NewSignalFunc(cx, []protocol.SwarmInfo(nil), nil),
 		Plugins:              core.NewSignalFunc(cx, []protocol.PluginManifest(nil), nil),
 		ProviderSessions:     core.NewSignalFunc(cx, []protocol.ProviderSessionSummary(nil), nil),
 		SelectedWorkspaceID:  core.NewSignal(cx, ""),
@@ -758,6 +800,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		OpenFileOriginal:     core.NewSignal(cx, ""),
 		CheckoutStatus:       core.NewSignal[*protocol.CheckoutStatus](cx, nil),
 		FolderRepositories:   core.NewSignalFunc(cx, protocol.FolderRepositories{}, nil),
+		StartingRepository:   core.NewSignal(cx, ""),
 		chosenRepositories:   core.NewPersisted(cx, "kaji.folderRepository", map[string]chosenRepository{}, core.PersistOptions{}),
 		DiffMode:             core.NewSignal(cx, protocol.DiffModeAll),
 		DiffUnified:          core.NewSignal(cx, false),
@@ -771,6 +814,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		runningScripts:       core.NewSignalFunc(cx, []protocol.ScriptStatus(nil), nil),
 		ScriptsError:         core.NewSignal(cx, ""),
 		Terminals:            core.NewSignalFunc(cx, []protocol.TerminalInfo(nil), nil),
+		waitingTerminals:     core.NewSignalFunc(cx, []protocol.TerminalInfo(nil), nil),
 		ActiveTerminalID:     core.NewSignal(cx, ""),
 		FocusedTerminalID:    core.NewSignal(cx, ""),
 		ScheduleRuns:         core.NewSignalFunc(cx, []protocol.ScheduleRun(nil), nil),
@@ -792,8 +836,9 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		unsent:               core.NewSignalFunc(cx, map[string]Unsent(nil), nil),
 		ChatSearchOpen:       core.NewSignal(cx, false),
 		ChatSearchQuery:      core.NewSignal(cx, ""),
-		ChatSearchResults:    core.NewSignalFunc(cx, []protocol.ChatSearchMatch(nil), nil),
+		ChatSearchResults:    core.NewSignalFunc(cx, []ChatMatch(nil), nil),
 		ChatSearching:        core.NewSignal(cx, false),
+		ChatSearchUnasked:    core.NewSignalFunc(cx, []string(nil), slices.Equal[[]string]),
 		PaneFindOpen:         core.NewSignal(cx, false),
 		PaneFindQuery:        core.NewSignal(cx, ""),
 		EditorReveal:         core.NewSignal(cx, EditorReveal{}),
@@ -809,6 +854,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ModelBrowserOpen:     core.NewSignal(cx, false),
 		ImportSessionOpen:    core.NewSignal(cx, false),
 		ImportSessionInto:    core.NewSignal(cx, ""),
+		ProviderDetails:      core.NewSignal(cx, ""),
+		signIns:              core.NewSignalFunc(cx, map[string]signInCheck{}, nil),
 		UsageOpen:            core.NewSignal(cx, false),
 		AutomationsTab:       core.NewSignal(cx, AutomationsSchedules),
 		ProjectsTab:          core.NewSignal(cx, ProjectsTabList),
@@ -1003,6 +1050,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 
 	s.Shell = newShellUIState(cx, s)
 	s.watchReading(cx)
+	s.watchForGit(cx)
 	s.watchTerminalDesk(cx)
 	s.Control = newControlState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)
@@ -1010,6 +1058,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Rewind = newRewindPreviewState(cx, s)
 	s.Resources = newResourcesState(cx, s)
 	s.Nodes = newNodesState(cx, s)
+	s.initFleetEntries(cx)
 	s.Push = &PushState{app: s}
 	s.RemoteDesktop = newRemoteDesktopState(cx, s)
 	s.Cleanup = newWorkspaceCleanupState(cx, s)
@@ -1210,6 +1259,10 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			return
 		}
 		if s.ActiveHostID.GetUntracked() != shown.ID {
+			if _, saved := s.savedHost(shown.ID); saved {
+				// The app is on its own way again.
+				s.entries.host, s.entries.paired = HostEntry{}, ""
+			}
 			s.Scope.Batch(func() {
 				s.ConnHelp.Set("")
 				s.ConnError.Set("")
@@ -1274,7 +1327,14 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		})
 		return
 	}
-	if lan := lanHost(dialURL); lan != "" && host.Transport != protocol.SessionTransportTailscale && !s.localNetworkAllowed() {
+	lan := lanHost(dialURL)
+	if host.sealed() && lan == "" {
+		for _, way := range s.waysTo(host, false) {
+			lan = cmp.Or(lan, lanHost(way.Name))
+		}
+	}
+	noLAN := lan != "" && !s.localNetworkAllowed()
+	if noLAN && (!host.sealed() || len(s.waysTo(host, true)) == 0) {
 		s.Scope.Post(func() {
 			s.RefusedHostID.Set("")
 			help := locales.ConnLocalNetworkDenied(s.Scope, lan)
@@ -1297,7 +1357,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		URL:        dialURL,
 		ClientType: protocol.ClientDesktop,
 		AuthToken:  s.authTokenFor(host, dialURL),
-		Dialer:     s.tailnetDialer(host),
+		Dialer:     s.dialerFor(host, noLAN),
 		ClientName: deviceName(),
 		Platform:   runtime.GOOS,
 	}, client.EventHandlers{
@@ -1320,6 +1380,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		},
 		OnServerInfo: func(info protocol.ServerInfoPayload) {
 			s.adoptIssuedCredential(host, info.IssuedCredential)
+			s.noteAddresses(host, info.Addresses)
 			onHost(func() { s.ServerInfo.Set(info) })
 		},
 		OnProjectUpdate: func(p protocol.Project) {
@@ -1351,8 +1412,11 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		},
 		OnTerminalUpdate: func(ti protocol.TerminalInfo) {
 			s.Scope.Post(func() {
+				if s.ActiveHostID.GetUntracked() != host.ID {
+					return
+				}
+				s.noteWaitingTerminal(ti)
 				switch {
-				case s.ActiveHostID.GetUntracked() != host.ID:
 				case ti.Active:
 					s.upsertTerminal(ti)
 				default:
@@ -1431,7 +1495,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				s.ActiveBrowserCmd.Set(&cp)
 				if cmd.Action == "navigate" && cmd.URL != "" {
 					s.BrowserURL.Set(cmd.URL)
-					s.ActivePane.Set(PaneBrowser)
+					s.ShowPane(PaneBrowser)
 				}
 			})
 		},
@@ -1446,6 +1510,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				s.onTerminalAttention(ev)
 				s.handleTerminalAttention(ev)
 			})
+		},
+		OnAutomationAttention: func(ev protocol.AutomationAttentionEvent) {
+			onHost(func() { s.handleAutomationAttention(ev) })
 		},
 		OnPluginsChanged: func(list []protocol.PluginManifest) {
 			s.Scope.Post(func() {
@@ -1493,11 +1560,17 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			if s.shownDial != seq {
 				return
 			}
-			help := cmp.Or(s.protocolHelp(host, err), s.sshHelp(host, cause), s.anyTLSHelp(host, cause))
+			help := cmp.Or(s.protocolHelp(host, err), s.hostNameHelp(err), s.sshHelp(host, cause), s.anyTLSHelp(host, cause))
 			s.connFailed(seq, help, dialReason(cause), attempt, !stop)
 			s.RefusedHostID.Set(refusedID)
+			if refusedID != "" {
+				s.pairedByLink = ""
+			}
 			s.sshJoinFailed(host, help, err, cause)
 			s.offerSSHSetup(host)
+			if !refused && entryGivesUp(attempt, err) {
+				s.enterElsewhere(host)
+			}
 			if saved, ok := s.savedHost(host.ID); restore && ok && saved != host {
 				go s.ConnectHost(saved)
 			}
@@ -1541,6 +1614,10 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		s.ConnError.Set("")
 		s.ConnHelp.Set("")
 		s.RefusedHostID.Set("")
+		if s.pairedByLink == host.ID {
+			s.pairedByLink = ""
+			s.NotifyInfo(locales.HostPairedFromLink(s.Scope))
+		}
 		s.ConnGen.Set(s.ConnGen.GetUntracked() + 1)
 		s.sshJoinConnected(host.ID)
 		s.resubscribeOpenFiles()
@@ -1614,6 +1691,7 @@ func (s *AppState) refreshAll(done func()) {
 	providersSince, providerReads := s.providerPushes, s.providerReads
 	s.LoadSessionPRRefs()
 	s.loadRunningScripts(cl)
+	s.loadWaitingTerminals(cl)
 	s.loadSubagents(cl)
 	go func() {
 		// What the app cannot do without has its own time each, so that one slow answer does not take it from the others.
@@ -1825,6 +1903,16 @@ func (s *AppState) SelectedSession() *protocol.SessionSnapshot {
 	return nil
 }
 
+// SelectedSessionArchived reports whether the session on screen is archived (tracked). Its workspace's own notice says it for a session archived along with that.
+func (s *AppState) SelectedSessionArchived() bool {
+	a := s.SelectedSession()
+	if a == nil || !a.Archived {
+		return false
+	}
+	ws := s.SelectedWorkspace()
+	return ws == nil || !ws.Archived
+}
+
 // ProjectName returns the name of project id on the active host, "" for none (tracked).
 func (s *AppState) ProjectName(id string) string {
 	if id == "" {
@@ -1889,6 +1977,10 @@ func (s *AppState) ActiveHostName() string {
 		if h.ID == id {
 			return h.Name
 		}
+	}
+	// One that is not saved: another computer passes the app on to it, or the app enters by it in place of its own.
+	if h := s.dialed.Get(); h.ID == id && h.Name != "" {
+		return h.Name
 	}
 	for _, h := range s.HubHosts.Get() {
 		if h.ID == id {
@@ -2317,6 +2409,9 @@ func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 	attachments := append([]protocol.SessionAttachment(nil), s.PendingAttachments.GetUntracked()...)
 	s.ComposerDraft.Set("")
 	s.PendingAttachments.Set(nil)
+	if a := s.sessionUntracked(s.SelectedSessionID.GetUntracked()); a != nil && a.Archived && how != sendToNew {
+		s.unarchive(s.ActiveHostID.GetUntracked(), a.ID, nil)
+	}
 	s.dispatchComposer(text, attachments, how)
 }
 
@@ -2330,22 +2425,12 @@ func (s *AppState) handleSlashCommand(text string) bool {
 	switch cmd {
 	case "/mode":
 		if len(fields) >= 2 {
-			mode := fields[1]
-			s.ComposerMode.Set(mode)
-			if agID := s.SelectedSessionID.GetUntracked(); agID != "" {
-				s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: agID, Mode: mode})
-			}
-			s.NotifyInfo(locales.ComposerModeSet(s.Scope, mode))
+			s.switchModeByName(text, rawArgs)
 			return true
 		}
 	case "/handoff":
 		if len(fields) >= 2 {
-			target := fields[1]
-			s.ComposerProvider.Set(target)
-			if agID := s.SelectedSessionID.GetUntracked(); agID != "" {
-				s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: agID, Provider: target})
-			}
-			s.NotifyInfo(locales.ComposerHandedOff(s.Scope, target))
+			s.handOffByName(text, rawArgs)
 			return true
 		}
 	case "/goal":
@@ -2409,6 +2494,9 @@ func (s *AppState) handleSlashCommand(text string) bool {
 			case a == nil:
 				s.Prompts.Start("review", PromptRun, map[string]string{"focus": rawArgs})
 			case a.SideChatOf != "" || protocol.IsReviewSession(*a):
+				if rawArgs != "" {
+					s.ComposerDraft.Set(text)
+				}
 				s.NotifyError(locales.ReviewNeedsSession(s.Scope))
 			default:
 				s.Reviews.Start(a.ID, protocol.ReviewScopeBranch, nil, rawArgs)
@@ -2434,7 +2522,8 @@ func (s *AppState) handleSlashCommand(text string) bool {
 		s.DiagnosticsOpen.Set(true)
 		return true
 	case "/steer":
-		if rawArgs != "" {
+		// Without a session there is nothing to steer, and the text goes on as a message like any other.
+		if rawArgs != "" && s.SelectedSessionID.GetUntracked() != "" {
 			s.SteerActiveSession(rawArgs)
 			return true
 		}
@@ -2452,6 +2541,7 @@ func (s *AppState) handleSlashCommand(text string) bool {
 			if ws := s.SelectedWorkspace(); ws != nil {
 				cwd = ws.Cwd
 			}
+			sessionID, draft := s.SelectedSessionID.GetUntracked(), s.Chat.ActiveDraftKey()
 			go func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 				defer cancel()
@@ -2463,10 +2553,13 @@ func (s *AppState) handleSlashCommand(text string) bool {
 				s.Scope.Post(func() {
 					if err != nil {
 						s.NotifyError(err.Error())
+						if rawArgs != "" {
+							s.Chat.RestoreDraft(draft, text, nil)
+						}
 						return
 					}
 					if strings.TrimSpace(res.Prompt) != "" {
-						s.SendRawPrompt(res.Prompt)
+						s.sendPluginPrompt(sessionID, draft, res.Prompt)
 					} else if strings.TrimSpace(res.Stdout) != "" {
 						s.NotifyInfo(res.Stdout)
 					} else {
@@ -2500,6 +2593,23 @@ func (s *AppState) handleSlashCommand(text string) bool {
 	return false
 }
 
+// sendPluginPrompt sends the prompt a plugin command wrote to the composer the command was given in, which the user may have left since: a session gets it all the same, and a draft of a new one keeps it for when the user is back.
+func (s *AppState) sendPluginPrompt(sessionID, draft, prompt string) {
+	switch {
+	case draft == s.Chat.ActiveDraftKey():
+		s.SendRawPrompt(prompt)
+	case sessionID == "":
+		s.Chat.RestoreDraft(draft, prompt, nil)
+	default:
+		go s.sendSessionMessage(sessionID, prompt, nil, newClientMessageID(), func(err error) {
+			s.Scope.Post(func() {
+				s.NotifyError(err.Error())
+				s.Chat.RestoreDraft(draft, prompt, nil)
+			})
+		})
+	}
+}
+
 // SendRawPrompt sends text directly to the active session without slash-command interception.
 func (s *AppState) SendRawPrompt(text string) {
 	text = strings.TrimSpace(text)
@@ -2511,7 +2621,7 @@ func (s *AppState) SendRawPrompt(text string) {
 	s.dispatchPrompt(text, attachments, false, sendForeground)
 }
 
-// SteerActiveSession sends a live mid-turn steering instruction (e.g. Codex turn/steer).
+// SteerActiveSession sends a live mid-turn steering instruction (e.g. Codex turn/steer). One that fails goes back into the session's composer as a /steer command, ready to send again.
 func (s *AppState) SteerActiveSession(text string) {
 	cl := s.Client()
 	agID := s.SelectedSessionID.GetUntracked()
@@ -2520,12 +2630,16 @@ func (s *AppState) SteerActiveSession(text string) {
 		return
 	}
 	waits := core.Untracked(s.Scope, func() bool { return s.SelectedSessionRunning() && !s.SelectedSessionSteers() })
+	draft := s.Chat.SessionDraftKey(agID)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		ag, err := cl.SteerSession(ctx, protocol.SteerSessionRequest{SessionID: agID, Text: text})
 		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			s.Scope.Post(func() {
+				s.NotifyError(err.Error())
+				s.Chat.RestoreDraft(draft, "/steer "+text, nil)
+			})
 			return
 		}
 		s.Scope.Post(func() {
@@ -2545,24 +2659,27 @@ const (
 	GitSwitchTimeout = 35 * time.Minute
 )
 
-// SwitchWorkspaceBranch checks out or creates a branch in the active workspace and refreshes Git state.
-func (s *AppState) SwitchWorkspaceBranch(branch string, create bool) {
+// SwitchWorkspaceBranch checks out or creates a branch in the active workspace and refreshes Git state. done hears whether it did, after a failure has been reported.
+func (s *AppState) SwitchWorkspaceBranch(branch string, create bool, done func(ok bool)) {
 	cl := s.Client()
 	ws := s.GitWorkspace()
 	branch = strings.TrimSpace(branch)
 	if cl == nil || ws == nil || branch == "" {
+		done(false)
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), GitSwitchTimeout)
 		defer cancel()
-		if err := cl.SwitchBranch(ctx, ws.Cwd, branch, create); err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
-			return
-		}
+		err := cl.SwitchBranch(ctx, ws.Cwd, branch, create)
 		s.Scope.Post(func() {
-			s.NotifyInfo(locales.GitBranchSwitched(s.Scope, branch))
-			s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+			if err != nil {
+				s.NotifyError(err.Error())
+			} else {
+				s.NotifyInfo(locales.GitBranchSwitched(s.Scope, branch))
+				s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+			}
+			done(err == nil)
 		})
 	}()
 }
@@ -2626,21 +2743,6 @@ func (s *AppState) failureReason(err error) string {
 		return locales.HostAnswerTimeout(s.Scope)
 	}
 	return err.Error()
-}
-
-func (s *AppState) UpdateActiveSession(req protocol.UpdateSessionRequest) {
-	cl := s.Client()
-	if cl == nil || req.SessionID == "" {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		ag, err := cl.UpdateSession(ctx, req)
-		if err == nil {
-			s.Scope.Post(func() { s.upsertSession(ag) })
-		}
-	}()
 }
 
 // ResolvePermission answers a session's permission request with dec. An "always" covers only the command when the request names what it does.
@@ -2983,9 +3085,9 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 					s.SelectSession(resp.Session.ID)
 				}
 				if terminal {
-					s.ActivePane.Set(PaneTerminal)
+					s.ShowPane(PaneTerminal)
 				} else if pane != "" {
-					s.ActivePane.Set(pane)
+					s.ShowPane(pane)
 				}
 			}
 			if onCreated == nil || onCreated() {
@@ -3057,6 +3159,7 @@ func (s *AppState) CheckoutPath(file string) string {
 
 // OpenFile loads a workspace file into a tab in the multi-tab Editor pane. While the host is unreachable it opens the copy kept from the last time the file was viewed (file_cache.go).
 func (s *AppState) OpenFile(relPath string) {
+	s.leaveTerminal()
 	s.EditorReveal.Set(EditorReveal{})
 	s.setSourceView(relPath, false)
 	cl := s.Client()
@@ -3069,7 +3172,7 @@ func (s *AppState) OpenFile(relPath string) {
 		if tab.Path == relPath {
 			s.SwitchOpenFile(relPath)
 			if s.ActivePane.GetUntracked() != PaneEditor && s.SplitPane.GetUntracked() != PaneEditor {
-				s.ActivePane.Set(PaneEditor)
+				s.ShowPane(PaneEditor)
 			}
 			return
 		}
@@ -3086,6 +3189,9 @@ func (s *AppState) OpenFile(relPath string) {
 		res, err := cl.ReadFile(ctx, cwd, relPath)
 		if err != nil {
 			s.Scope.Post(func() {
+				if !s.workspaceSelected(cwd) {
+					return
+				}
 				if outboxRetryable(err) {
 					s.openOfflineCopy(host, cwd, relPath, err)
 					return
@@ -3100,22 +3206,28 @@ func (s *AppState) OpenFile(relPath string) {
 		}
 		s.Scope.Post(func() {
 			s.ViewedFiles.PutRead(host, cwd, res)
-			if s.showOpenFileTab(openFileTabFrom(res)) {
+			// The tab is one of the files of the workspace on screen, and saving it writes there.
+			if s.workspaceSelected(cwd) && s.showOpenFileTab(openFileTabFrom(res)) {
 				s.subscribeOpenFile(cl, cwd, res.Path)
 			}
 		})
 	}()
 }
 
-// showOpenFileTab puts tab into the editor, replacing an open tab of the same file, and makes it the active one; it reports whether the tab is new.
+// showOpenFileTab puts tab into the editor, replacing an open tab of the same file unless that has unsaved edits, and makes it the active one; it reports whether the tab is new.
 func (s *AppState) showOpenFileTab(tab OpenFileTab) bool {
 	tabs := append([]OpenFileTab(nil), s.OpenFiles.GetUntracked()...)
 	found := false
 	for i := range tabs {
 		if tabs[i].Path == tab.Path {
+			found = true
+			if tabs[i].Dirty() {
+				// Pressed twice, the file is read twice, and the second answer must not take what was typed since the first.
+				tab = tabs[i]
+				break
+			}
 			tab.SubscriptionID = tabs[i].SubscriptionID
 			tabs[i] = tab
-			found = true
 			break
 		}
 	}
@@ -3128,7 +3240,7 @@ func (s *AppState) showOpenFileTab(tab OpenFileTab) bool {
 	s.OpenFileContent.Set(tab.Content)
 	s.OpenFileOriginal.Set(tab.Original)
 	if s.ActivePane.GetUntracked() != PaneEditor && s.SplitPane.GetUntracked() != PaneEditor {
-		s.ActivePane.Set(PaneEditor)
+		s.ShowPane(PaneEditor)
 	}
 	return !found
 }
@@ -3361,8 +3473,13 @@ func (s *AppState) RemoveHost(id string) {
 	s.Hosts.Set(next)
 	s.persistRemoteHosts(next)
 	s.closeSSHProxy(id)
+	if id == demohost.ID {
+		s.hostExt.endDemo()
+	}
+	s.Browser.forgetComputer(id)
+	standsOn := s.forgetFleetEntries(id)
 	s.SyncBackgroundHosts()
-	if s.ActiveHostID.GetUntracked() != id {
+	if s.ActiveHostID.GetUntracked() != id && !standsOn {
 		return
 	}
 	if len(next) > 0 {
@@ -3515,6 +3632,8 @@ func (s *AppState) AddHostFromPairing(input, customName string) error {
 			host.Transport = protocol.SessionTransportTailscale
 			host.URL = offer.TailnetURL
 		}
+		host.useAddresses(offer)
+		s.noteAddresses(host, host.Addresses)
 	}
 	s.saveAndConnectHost(host)
 	return nil

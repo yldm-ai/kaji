@@ -14,19 +14,20 @@ require (
 	github.com/getsentry/sentry-go v0.50.1
 	github.com/google/uuid v1.6.0
 	github.com/jackmordaunt/icns/v3 v3.0.1
+	github.com/kardianos/xls v0.1.0
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226232224-06aaa171e966
-	github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261226095549-32c782675888
-	github.com/nsgo-dev/nsgo-deployer v0.2.0
-	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261226212338-bb4ad00d6eb5
-	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261224062050-c77c7bc403e0
-	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261224213006-ed1ffe2e1735
-	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261225175745-74ad2cdd66b0
-	github.com/nsgo-dev/nsgo-remote v0.0.0-20261226172922-b05b6e1579b3
-	github.com/nsgo-dev/nsgo-rich v0.0.0-20261223043626-e039798f9d03
-	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261226174013-80bd2b5ea89e
-	github.com/nsgo-dev/nsgo-voice v0.0.0-20261219080528-e5c1d4fc79a6
+	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261227092902-1fc0a9fe462f
+	github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261227074329-3865bde18295
+	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261226231535-c1a4f41f8e6b
+	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227091926-92de2ac18764
+	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261226231511-d73002638a6d
+	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261227090954-095140850168
+	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261227024219-bdf8ad7761e4
+	github.com/nsgo-dev/nsgo-remote v0.0.0-20261226192416-a2262feb0f79
+	github.com/nsgo-dev/nsgo-rich v0.0.0-20261226231718-74c263ca9ec5
+	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261226180838-33da44e9e9bc
+	github.com/nsgo-dev/nsgo-voice v0.0.0-20261226231531-7677676ca570
 	github.com/oneo-dev/nsgo-office v0.0.0-20261223170841-36982267eb94
 	github.com/sergeymakinen/go-ico v1.0.0
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
@@ -40,6 +41,7 @@ require (
 	github.com/yldm-ai/kaji/packages/relay v0.0.0
 	github.com/yldm-ai/kaji/packages/sshtunnel v0.0.0
 	golang.org/x/image v0.49.0
+	golang.org/x/mod v0.44.0
 	golang.org/x/net v0.65.0
 	mvdan.cc/sh/v3 v3.15.0
 	tailscale.com v1.106.7
@@ -147,6 +149,7 @@ require (
 	github.com/flynn/noise v1.1.0 // indirect
 	github.com/fsnotify/fsnotify v1.10.1 // indirect
 	github.com/fxamacker/cbor/v2 v2.9.4 // indirect
+	github.com/gabriel-vasile/mimetype v1.4.17 // indirect
 	github.com/gaissmai/bart v0.29.0 // indirect
 	github.com/gdamore/encoding v1.0.1 // indirect
 	github.com/gdamore/tcell/v3 v3.6.0 // indirect
@@ -227,7 +230,7 @@ require (
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646 // indirect
-	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924 // indirect
+	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227081532-fa8abc716ec1 // indirect
 	github.com/ollama/ollama v0.40.26 // indirect
 	github.com/open-dingtalk/dingtalk-stream-sdk-go v0.9.2-beta.1 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect
@@ -235,6 +238,7 @@ require (
 	github.com/pandatix/go-abnf v0.5.5 // indirect
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 	github.com/pierrec/lz4/v4 v4.1.26 // indirect
+	github.com/pion/opus v0.2.0 // indirect
 	github.com/pires/go-proxyproto v0.15.0 // indirect
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c // indirect
 	github.com/pkg/errors v0.9.1 // indirect
@@ -277,6 +281,7 @@ require (
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm v1.3.230 // indirect
 	github.com/tetratelabs/wazero v1.12.0 // indirect
 	github.com/thesyncim/gopus v0.2.11 // indirect
+	github.com/thlib/go-timezone-local v0.1.0 // indirect
 	github.com/tidwall/gjson v1.14.4 // indirect
 	github.com/tidwall/match v1.1.1 // indirect
 	github.com/tidwall/pretty v1.2.1 // indirect
@@ -316,7 +321,6 @@ require (
 	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4 // indirect
 	golang.org/x/exp/typeparams v0.0.0-20260811152304-ee035b5b010f // indirect
-	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect

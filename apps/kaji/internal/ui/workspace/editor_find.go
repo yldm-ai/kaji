@@ -28,9 +28,10 @@ type EditorFind struct {
 // FindQuery is what the bar looks for (tracked).
 func FindQuery(app *state.AppState) string { return strings.TrimSpace(app.PaneFindQuery.Get()) }
 
-// Available reports whether the source of a file shows, the only view with matches to show (tracked).
+// Available reports whether the source editor handles the search. Rendered documents have their own finders.
 func (f *EditorFind) Available() bool {
-	return f.App.OpenFilePath.Get() != "" && activeView(f.App) == viewSource
+	view := activeView(f.App)
+	return f.App.OpenFilePath.Get() != "" && (view == viewSource || view == viewWhole)
 }
 
 // Toggled gives the keyboard to the field, with the selected text to look for, or back to the editor.
@@ -153,28 +154,32 @@ func (f *EditorFind) Bar(cx *core.Scope) core.Node {
 				LabelFunc: func() string { return locales.TerminalFindNext(cx) },
 				OnPress:   f.next,
 			},
-			motion.Input{
-				TestID:          "editor-replace-input",
-				Value:           replacement.Get,
-				OnChange:        replacement.Set,
-				PlaceholderFunc: func() string { return locales.EditorReplacePlaceholder(cx) },
-				LabelFunc:       func() string { return locales.EditorReplacePlaceholder(cx) },
-				Style:           core.Style{FlexGrow: 1, MinWidth: core.Pt(120), Height: core.Pt(26)},
-			},
-			motion.Action{
-				TestID:   "editor-replace-one",
-				TextFunc: func() string { return locales.EditorReplace(cx) },
-				Variant:  ui.ButtonOutline,
-				Size:     ui.SizeSmall,
-				OnPress:  func() { f.Ref.Replace(replacement.GetUntracked()) },
-			},
-			motion.Action{
-				TestID:   "editor-replace-all",
-				TextFunc: func() string { return locales.EditorReplaceAll(cx) },
-				Variant:  ui.ButtonOutline,
-				Size:     ui.SizeSmall,
-				OnPress:  func() { f.Ref.ReplaceAll(replacement.GetUntracked()) },
-			},
+			core.Show{When: func() bool { t, _ := f.App.ActiveOpenFileTab(); return !t.Whole }, Then: func(cx *core.Scope) core.Node {
+				return core.Group{
+					motion.Input{
+						TestID:          "editor-replace-input",
+						Value:           replacement.Get,
+						OnChange:        replacement.Set,
+						PlaceholderFunc: func() string { return locales.EditorReplacePlaceholder(cx) },
+						LabelFunc:       func() string { return locales.EditorReplacePlaceholder(cx) },
+						Style:           core.Style{FlexGrow: 1, MinWidth: core.Pt(120), Height: core.Pt(26)},
+					},
+					motion.Action{
+						TestID:   "editor-replace-one",
+						TextFunc: func() string { return locales.EditorReplace(cx) },
+						Variant:  ui.ButtonOutline,
+						Size:     ui.SizeSmall,
+						OnPress:  func() { f.Ref.Replace(replacement.GetUntracked()) },
+					},
+					motion.Action{
+						TestID:   "editor-replace-all",
+						TextFunc: func() string { return locales.EditorReplaceAll(cx) },
+						Variant:  ui.ButtonOutline,
+						Size:     ui.SizeSmall,
+						OnPress:  func() { f.Ref.ReplaceAll(replacement.GetUntracked()) },
+					},
+				}
+			}},
 			motion.IconButton{
 				Icon:      lucide.X,
 				Size:      22,

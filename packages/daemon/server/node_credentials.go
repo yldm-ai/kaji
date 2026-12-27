@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/cloud"
+	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
 	"github.com/yldm-ai/kaji/packages/daemon/nodecreds"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -32,6 +33,7 @@ func (d *Daemon) newNodeCredentials() *nodecreds.Manager {
 	node := nodecreds.NodeOptions{
 		Dir: filepath.Join(d.cfgMgr.HomeDir(), "node-credentials"), Home: home, EveryAPIFile: providers.EveryAPICredentials(),
 		SignedInToGitHub: d.signedInToGitHub, Projects: d.projectRemotes, Mask: d.secrets.Mask, Changed: d.credentialsChanged,
+		Control: func() string { return d.conn.fleet.Control() },
 	}
 	o := nodecreds.Options{
 		Store: d.store, Tokens: cloud.NewEveryAPI(), DeployKeys: cloud.NewGitHub(), RunTool: runNodeTool, Hosts: credentialHosts{d}, Projects: d.projectRemotes,
@@ -42,6 +44,7 @@ func (d *Daemon) newNodeCredentials() *nodecreds.Manager {
 			s.Enabled = s.Enabled && !d.opts.StudioPractice
 			return s
 		},
+		Paused: func() bool { return !d.isControl() },
 		CloudNodes: func() ([]string, error) {
 			list, err := d.store.ListCloudNodes()
 			ids := make([]string, len(list))
@@ -101,7 +104,7 @@ func (d *Daemon) projectRemotes(context.Context) []string {
 	var out []string
 	for _, p := range projects {
 		if p.RemoteURL != "" {
-			out = append(out, withoutLogin(p.RemoteURL))
+			out = append(out, gitremote.WithoutLogin(p.RemoteURL))
 		}
 	}
 	return out
@@ -112,7 +115,7 @@ func (d *Daemon) credentialsChanged() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		for _, id := range []string{protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID} {
+		for _, id := range []string{protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID, protocol.EveryAPIPiProviderID} {
 			if _, err := d.providers().Refresh(ctx, id); err != nil {
 				d.logger().Debug("look at a provider after its credentials changed", "provider", id, "err", err)
 			}
@@ -126,7 +129,8 @@ func runNodeTool(ctx context.Context, command string, env []string) (string, err
 	cmd.WaitDelay = time.Second
 	var out, problem bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &problem
-	if err := cmd.Run(); err != nil {
+	// A process that the command left in the background may hold its output, which is not the command's failure.
+	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		// Not the standard output, which can hold the credential.
 		text := strings.TrimSpace(problem.String())
 		return "", fmt.Errorf("its command failed: %w: %s", err, text[max(len(text)-300, 0):])
@@ -153,6 +157,9 @@ func (d *Daemon) handleNodeCredentialsRPC(ctx context.Context, client *wsClient,
 	}
 	switch sm.Type {
 	case protocol.MsgNodeCredentialsListReq:
+		if d.passToControl(ctx, client, sm, protocol.MsgNodeCredentialsListResp) {
+			return true
+		}
 		serve(protocol.MsgNodeCredentialsListResp, nil, func() (any, error) { return d.nodeCreds.List() })
 	case protocol.MsgNodeCredentialsPrepareReq:
 		var req protocol.NodePrepareRequest

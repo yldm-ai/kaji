@@ -1,10 +1,12 @@
 package screens
 
 import (
+	"cmp"
 	"context"
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -18,6 +20,14 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+// followDraft puts next, which was just loaded, into draft, unless draft holds an edit of the same thing. loaded is what it was loaded with before.
+func followDraft[T comparable](draft *core.Signal[T], loaded *T, next T, same bool) {
+	if !same || draft.GetUntracked() == *loaded {
+		draft.Set(next)
+	}
+	*loaded = next
+}
 
 // ProjectsScreen keeps the field radio's back stack separate from the archive on the host.
 func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.Node {
@@ -34,38 +44,54 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 		app.Shell.AddProjectOpen.Set(true)
 	}
 
-	selectedProj := core.NewMemo(cx, func() *protocol.Project {
+	selectedProj := core.NewMemoFunc(cx, func() *protocol.Project {
 		id := app.SelectedProjID.Get()
-		for _, p := range app.Projects.Get() {
-			if p.ID == id {
-				cp := p
+		list := app.Projects.Get()
+		for i := range list {
+			if list[i].ID == id {
+				cp := list[i]
 				return &cp
 			}
 		}
-		if list := app.Projects.Get(); len(list) > 0 {
+		if len(list) > 0 {
 			cp := list[0]
 			return &cp
 		}
 		return nil
+	}, func(a, b *protocol.Project) bool {
+		if a == b {
+			return true
+		}
+		if a == nil || b == nil {
+			return false
+		}
+		return companydata.EqualProject(*a, *b)
 	})
 
+	// The projects are read again whenever the app refreshes, which must not take what is being changed.
+	var loaded struct {
+		id, name, setup, shared, shipPrompt string
+		shipMode                            protocol.ShipMode
+		cleanupMode                         protocol.ProjectCleanupMode
+		cleanupRules                        protocol.WorkspaceCleanupRules
+	}
 	cx.Effect(func() {
 		p := selectedProj.Get()
 		cx.Untrack(func() {
 			if p != nil {
-				nameDraft.Set(p.Name)
-				setupDraft.Set(p.WorktreeSetup)
-				sharedDraft.Set(shellkit.SharedPathsText(p.SharedPaths))
-				cleanupModeDraft.Set(protocol.ProjectCleanupInherit)
+				same := p.ID == loaded.id
+				loaded.id = p.ID
+				followDraft(nameDraft, &loaded.name, p.Name, same)
+				followDraft(setupDraft, &loaded.setup, p.WorktreeSetup, same)
+				followDraft(sharedDraft, &loaded.shared, shellkit.SharedPathsText(p.SharedPaths), same)
+				cleanupMode := protocol.ProjectCleanupInherit
 				if p.Cleanup != nil && p.Cleanup.Mode != "" {
-					cleanupModeDraft.Set(p.Cleanup.Mode)
+					cleanupMode = p.Cleanup.Mode
 				}
-				cleanupRulesDraft.Set(app.CleanupRulesFor(*p))
-				shipModeDraft.Set(protocol.ShipBranchPR)
-				if p.ShipMode != "" {
-					shipModeDraft.Set(p.ShipMode)
-				}
-				shipPromptDraft.Set(p.ShipPrompt)
+				followDraft(cleanupModeDraft, &loaded.cleanupMode, cleanupMode, same)
+				followDraft(cleanupRulesDraft, &loaded.cleanupRules, app.CleanupRulesFor(*p), same)
+				followDraft(shipModeDraft, &loaded.shipMode, cmp.Or(p.ShipMode, protocol.ShipBranchPR), same)
+				followDraft(shipPromptDraft, &loaded.shipPrompt, p.ShipPrompt, same)
 			}
 		})
 	})
@@ -75,6 +101,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 	detailOpen := app.Shell.DetailOpen
 	listLevel := func() bool { return !isCompact.Get() || !detailOpen.Get() }
 	editing := core.NewSignal(cx, editOnOpen)
+	removing, removeOpen := core.NewSignalFunc(cx, protocol.Project{}, nil), core.NewSignal(cx, false)
 	detailShown := func() bool {
 		if isCompact.Get() {
 			return detailOpen.Get()
@@ -93,6 +120,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 			}
 		})},
 		Children: []core.Node{
+			projectRemoveDialog(cx, app, removing.Get, removeOpen),
 			ScreenHeader(cx, app, lucide.BookOpen, func() string {
 				if p := selectedProj.Get(); p != nil && !listLevel() {
 					return p.Name
@@ -191,9 +219,11 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 												return Pages.Use(cx).Projects(cx, app)
 											}},
 											core.Show{When: func() bool { return !detailShown() && !isCompact.Get() }, Then: func(cx *core.Scope) core.Node {
+												singleProject := core.NewMemo(cx, func() bool { return len(app.Projects.Get()) == 1 }).Get
+												fewProjects := core.NewMemo(cx, func() bool { return len(app.Projects.Get()) <= 3 }).Get
 												return core.Scroll{TestID: "archive-shelf", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 													core.View{Style: core.Style{Direction: core.Row, Gap: 18, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Padding: core.All(20)}, StyleFunc: func() core.Style {
-														if len(app.Projects.Get()) <= 3 {
+														if fewProjects() {
 															return core.Style{MinHeight: core.Pt(min(650, cx.Env().Window().Height*.65)), AlignItems: core.AlignCenter, AlignContent: core.AlignCenter}
 														}
 														return core.Style{}
@@ -204,12 +234,12 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 																app.SelectedProjID.Set(item().ID)
 																editing.Set(true)
 															}, StyleFunc: func() core.Style {
-																if len(app.Projects.Get()) == 1 {
+																if singleProject() {
 																	return core.Style{Width: core.Pt(380)}
 																}
 																return core.Style{}
 															}, Style: core.Style{Width: core.Pt(238), MaxWidth: core.Pct(100), AlignItems: core.AlignCenter, Gap: 6, Padding: core.All(10), CornerRadius: 24, Hover: &core.Style{Background: core.RGBA(0x55ebcf, .13)}}, Children: []core.Node{
-																core.Show{When: func() bool { return len(app.Projects.Get()) == 1 }, Then: func(cx *core.Scope) core.Node { return motion.Dial(cx, "archive") }, Else: func(*core.Scope) core.Node { return motion.Miniature("archive", 218, 155) }},
+																core.Show{When: singleProject, Then: func(cx *core.Scope) core.Node { return motion.Dial(cx, "archive") }, Else: func(*core.Scope) core.Node { return motion.Miniature("archive", 218, 155) }},
 																core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{
 																	motion.Crest(lucide.BookOpen, 34, selected),
 																	core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 2, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 16, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(colors.Text)},
@@ -389,20 +419,10 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 																					TextFunc: func() string { return locales.ProjectsRemove(cx) },
 																					Variant:  ui.ButtonOutline,
 																					OnPress: func() {
-																						p := selectedProj.GetUntracked()
-																						cl := app.Client()
-																						if p == nil || cl == nil {
-																							return
+																						if p := selectedProj.GetUntracked(); p != nil {
+																							removing.Set(*p)
+																							removeOpen.Set(true)
 																						}
-																						go func() {
-																							ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-																							defer cancel()
-																							if err := cl.RemoveProject(ctx, p.ID); err != nil {
-																								app.Scope.Post(func() { app.NotifyError(err.Error()) })
-																								return
-																							}
-																							app.RefreshAll()
-																						}()
 																					},
 																				},
 																			},
@@ -442,6 +462,41 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 							}
 						},
 					}
+				},
+			},
+		},
+	}
+}
+
+// projectRemoveDialog asks before project is removed, because its secrets and MCP servers cannot be brought back.
+func projectRemoveDialog(cx *core.Scope, app *state.AppState, project func() protocol.Project, open *core.Signal[bool]) core.Node {
+	return motion.AlertDialog{
+		TestID:          "project-remove-dialog",
+		Open:            open.Get,
+		TitleFunc:       func() string { return locales.ProjectsRemoveTitle(cx, project().Name) },
+		DescriptionFunc: func() string { return locales.ProjectsRemoveDetail(cx) },
+		OnOpenChange:    func(o bool, _ base.Reason) { open.Set(o) },
+		Actions: []ui.AlertAction{
+			{TestID: "project-remove-cancel", TextFunc: func() string { return locales.ActionCancel(cx) }, Role: core.AlertCancel, Variant: ui.ButtonGhost, OnPress: func() { open.Set(false) }},
+			{
+				TestID:   "project-remove-confirm",
+				TextFunc: func() string { return locales.ProjectsRemove(cx) },
+				Role:     core.AlertDestructive,
+				OnPress: func() {
+					open.Set(false)
+					cl, id := app.Client(), core.Untracked(cx, project).ID
+					if cl == nil {
+						return
+					}
+					go func() {
+						ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+						defer cancel()
+						if err := cl.RemoveProject(ctx, id); err != nil {
+							app.Scope.Post(func() { app.NotifyError(err.Error()) })
+							return
+						}
+						app.RefreshAll()
+					}()
 				},
 			},
 		},

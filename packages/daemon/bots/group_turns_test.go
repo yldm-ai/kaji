@@ -20,6 +20,8 @@ import (
 type groupProvider struct {
 	started chan string
 	reply   func(ctx context.Context, prompt string) string
+	// files gets the attachments of each turn that has some.
+	files chan []protocol.SessionAttachment
 }
 
 func (p *groupProvider) ID() string { return "grouptest" }
@@ -38,6 +40,9 @@ func (p *groupProvider) ListProviderSessions(context.Context, string) ([]protoco
 
 func (p *groupProvider) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
 	p.started <- req.Prompt
+	if len(req.Attachments) > 0 {
+		p.files <- req.Attachments
+	}
 	if text := p.reply(ctx, req.Prompt); text != "" {
 		sink.OnAssistantDelta(text)
 	}
@@ -57,7 +62,13 @@ type groupFixture struct {
 // newGroupFixture runs groups on a real session manager. The replies of the bots arrive on messages, and each turn end on settled.
 func newGroupFixture(t *testing.T, reply func(ctx context.Context, prompt string) string) *groupFixture {
 	t.Helper()
-	st, err := store.Open(":memory:")
+	return newGroupFixtureAt(t, ":memory:", reply)
+}
+
+// newGroupFixtureAt is newGroupFixture with its database in home.
+func newGroupFixtureAt(t *testing.T, home string, reply func(ctx context.Context, prompt string) string) *groupFixture {
+	t.Helper()
+	st, err := store.Open(home)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +76,7 @@ func newGroupFixture(t *testing.T, reply func(ctx context.Context, prompt string
 	reg := providers.NewRegistry(protocol.DaemonConfig{})
 	f := &groupFixture{
 		store:    st,
-		provider: &groupProvider{started: make(chan string, 64), reply: reply},
+		provider: &groupProvider{started: make(chan string, 64), reply: reply, files: make(chan []protocol.SessionAttachment, 64)},
 		messages: make(chan protocol.BotGroupMessage, 64),
 		settled:  make(chan session.TurnSettled, 64),
 	}

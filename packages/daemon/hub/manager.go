@@ -198,8 +198,27 @@ func (m *Manager) ProbeHosts(ctx context.Context) ([]protocol.ConnectedHost, err
 		}(i)
 	}
 	wg.Wait()
-	return hosts, nil
+	return slices.DeleteFunc(hosts, func(h protocol.ConnectedHost) bool { return h.ID == "" }), nil
 }
+
+// saveProbe records what a probe found on the host as it is saved now, not as it was when the probe began: it may have been renamed, disabled or pinned meanwhile. A probe of an address or with a token that has changed since says nothing about the host. h becomes the saved host, or empty when it was removed.
+func (m *Manager) saveProbe(h *protocol.ConnectedHost, found func(*protocol.ConnectedHost)) {
+	saved, _, err := m.store.UpdateConnectedHost(h.ID, func(cur *protocol.ConnectedHost) bool {
+		if cur.URL != h.URL || cur.AuthToken != h.AuthToken {
+			return false
+		}
+		found(cur)
+		return true
+	})
+	if err != nil {
+		found(h)
+		return
+	}
+	*h = saved
+}
+
+// maxHealthAnswer bounds what a probe reads of the answer to /health, which is one short JSON object.
+const maxHealthAnswer = 4 << 10
 
 func (m *Manager) probeOneHost(ctx context.Context, h *protocol.ConnectedHost) {
 	healthURL := wsToHealthURL(h.URL)
@@ -241,8 +260,7 @@ func (m *Manager) probeOneHost(ctx context.Context, h *protocol.ConnectedHost) {
 	}
 	resp, err := httpCli.Do(req)
 	if err != nil {
-		h.Status = "offline"
-		*h, _ = m.store.SaveConnectedHost(*h)
+		m.saveProbe(h, func(h *protocol.ConnectedHost) { h.Status = "offline" })
 		return
 	}
 	var info struct {
@@ -250,20 +268,28 @@ func (m *Manager) probeOneHost(ctx context.Context, h *protocol.ConnectedHost) {
 		ServerID string `json:"serverId"`
 		Version  string `json:"version"`
 	}
-	_ = json.NewDecoder(resp.Body).Decode(&info)
-	_, _ = io.Copy(io.Discard, resp.Body)
+	answer := io.LimitReader(resp.Body, maxHealthAnswer)
+	_ = json.NewDecoder(answer).Decode(&info)
+	_, _ = io.Copy(io.Discard, answer)
 	_ = resp.Body.Close()
-	h.LatencyMs = time.Since(start).Milliseconds()
-	if resp.StatusCode == http.StatusOK {
-		now := time.Now().UTC()
+	now := time.Now().UTC()
+	latency := now.Sub(start).Milliseconds()
+	m.saveProbe(h, func(h *protocol.ConnectedHost) {
+		h.LatencyMs = latency
+		h.Error = ""
+		if resp.StatusCode != http.StatusOK {
+			h.Status = "offline"
+			return
+		}
+		// Only the link pins an identity, when it connects. A probe compares the answer with it, as another daemon at this address is not this host.
+		if h.ServerID != "" && h.ServerID != info.ServerID {
+			h.Status, h.Error = LinkError, identityChanged(h.ServerID, info.ServerID)
+			return
+		}
 		h.Status = "online"
-		h.ServerID = info.ServerID
 		h.Version = info.Version
 		h.LastSeenAt = &now
-	} else {
-		h.Status = "offline"
-	}
-	*h, _ = m.store.SaveConnectedHost(*h)
+	})
 }
 
 func wsToHealthURL(raw string) string {

@@ -179,3 +179,23 @@ func TestReadConfigHostsCacheInvalidatesOnEdit(t *testing.T) {
 		t.Fatalf("expected 3 hosts after edit, got %+v", updated.Hosts)
 	}
 }
+
+// ssh can fail once, as when a command of the config takes too long, and the files stay as they are.
+func TestReadConfigHostsAsksAgainAfterAFailure(t *testing.T) {
+	bin, home := t.TempDir(), t.TempDir()
+	ready := filepath.Join(home, "ready")
+	writeFile(t, filepath.Join(bin, "ssh"), "#!/bin/sh\n[ -e '"+ready+"' ] || exit 255\necho hostname 10.0.0.5\n")
+	if err := os.Chmod(filepath.Join(bin, "ssh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	cfg := filepath.Join(home, ".ssh", "config")
+	writeFile(t, cfg, "Host box\n")
+	for _, want := range []string{"", "10.0.0.5"} {
+		got, err := ReadConfigHosts(cfg, home)
+		if err != nil || len(got.Hosts) != 1 || got.Hosts[0].HostName != want {
+			t.Fatalf("hosts %+v, %v; want host name %q", got.Hosts, err, want)
+		}
+		writeFile(t, ready, "")
+	}
+}

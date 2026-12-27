@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -219,7 +220,7 @@ type ControlSessionGit struct {
 func (r *ControlSessionReport) Complete(now time.Time, progressAt *time.Time, needsAfter, progressAfter time.Duration) {
 	r.ProgressAgeSeconds, r.LastActivitySeconds = ageSeconds(now, r.ProgressAt), ageSeconds(now, r.LastActivityAt)
 	for i := range r.Needs {
-		r.Needs[i].AgeSeconds = *ageSeconds(now, &r.Needs[i].Since)
+		r.Needs[i].AgeSeconds = ageSecondsVal(now, r.Needs[i].Since)
 	}
 	r.Stuck = nil
 	if len(r.Needs) > 0 && r.State != HookStateDone && r.State != HookStateFailed {
@@ -238,12 +239,16 @@ func (r *ControlSessionReport) reportedPhase() string {
 	return ""
 }
 
+func ageSecondsVal(now, at time.Time) int64 {
+	// The clock of a host can be ahead.
+	return int64(max(0, now.Sub(at)) / time.Second)
+}
+
 func ageSeconds(now time.Time, at *time.Time) *int64 {
 	if at == nil {
 		return nil
 	}
-	// The clock of a host can be ahead.
-	return new(int64(max(0, now.Sub(*at)) / time.Second))
+	return new(ageSecondsVal(now, *at))
 }
 
 // NoAnswer says that a session has waited for an answer since then, if that is at least after; nil otherwise and when after is 0.
@@ -274,16 +279,41 @@ func NoProgress(state, phase string, waits bool, at *time.Time, now time.Time, a
 // PlainAge writes a time span as people say it, in minutes up to a day: under 1m, 12m, 3h 5m, 2d 4h.
 func PlainAge(d time.Duration) string {
 	m := int(d / time.Minute)
-	switch {
-	case m < 1:
+	if m < 1 {
 		return "under 1m"
-	case m < 60:
-		return fmt.Sprintf("%dm", m)
-	case m < 24*60:
-		return strings.TrimSuffix(fmt.Sprintf("%dh %dm", m/60, m%60), " 0m")
+	}
+	var buf [24]byte
+	b := appendPlainAge(buf[:0], m)
+	return string(b)
+}
+
+func appendPlainAge(dst []byte, m int) []byte {
+	if m < 1 {
+		return append(dst, "under 1m"...)
+	}
+	if m < 60 {
+		dst = strconv.AppendInt(dst, int64(m), 10)
+		return append(dst, 'm')
+	}
+	if m < 24*60 {
+		dst = strconv.AppendInt(dst, int64(m/60), 10)
+		dst = append(dst, 'h')
+		if rem := m % 60; rem != 0 {
+			dst = append(dst, ' ')
+			dst = strconv.AppendInt(dst, int64(rem), 10)
+			dst = append(dst, 'm')
+		}
+		return dst
 	}
 	h := m / 60
-	return strings.TrimSuffix(fmt.Sprintf("%dd %dh", h/24, h%24), " 0h")
+	dst = strconv.AppendInt(dst, int64(h/24), 10)
+	dst = append(dst, 'd')
+	if rem := h % 24; rem != 0 {
+		dst = append(dst, ' ')
+		dst = strconv.AppendInt(dst, int64(rem), 10)
+		dst = append(dst, 'h')
+	}
+	return dst
 }
 
 // plainStates says a state in words.
@@ -299,54 +329,83 @@ var plainStates = map[string]string{
 }
 
 func (r *ControlSessionReport) summarize(now time.Time) string {
-	head := cmp.Or(plainStates[r.State], r.State)
+	var b strings.Builder
+	b.Grow(96)
+	var numBuf [32]byte
 	switch {
 	case r.State == HookStateDone && r.reportedPhase() == PhaseDone:
-		head = "Done"
-	case r.State == HookStateWaiting && r.WaitingFor != "":
-		head += " for " + r.WaitingFor
-	case r.State == HookStateFailed && r.Error != "":
-		head += ": " + oneLine(r.Error, maxProgressLine)
+		b.WriteString("Done")
+	default:
+		b.WriteString(cmp.Or(plainStates[r.State], r.State))
+		switch {
+		case r.State == HookStateWaiting && r.WaitingFor != "":
+			b.WriteString(" for ")
+			b.WriteString(r.WaitingFor)
+		case r.State == HookStateFailed && r.Error != "":
+			b.WriteString(": ")
+			b.WriteString(oneLine(r.Error, maxEventError))
+		}
 	}
 	if p := r.reportedPhase(); p != "" && p != PhaseDone {
-		head += ", " + p
+		b.WriteString(", ")
+		b.WriteString(p)
 	}
-	if how := r.ProgressText(); how != "" {
-		head += ", " + how
+	if r.Steps > 0 || r.Percent != nil {
+		b.WriteString(", ")
+		r.writeProgressText(&b, numBuf[:0])
 	}
 	if r.Activity != "" && r.State != HookStateFailed {
-		head += ": " + strings.TrimRight(r.Activity, ".")
+		b.WriteString(": ")
+		b.WriteString(strings.TrimRight(r.Activity, "."))
 	}
-	out := []string{strings.TrimRight(head, ".") + "."}
+	// Trim trailing '.' from head and terminate with '.'.
+	if s := b.String(); strings.HasSuffix(s, ".") {
+		trimmed := strings.TrimRight(s, ".")
+		b.Reset()
+		b.WriteString(trimmed)
+	}
+	b.WriteByte('.')
 	for _, n := range r.Needs {
-		out = append(out, fmt.Sprintf("Needs %s for %s: %s.", needWords(n.Kind), PlainAge(now.Sub(n.Since)), strings.TrimRight(n.Text, ".")))
+		b.WriteString(" Needs ")
+		b.WriteString(needWords(n.Kind))
+		b.WriteString(" for ")
+		b.Write(appendPlainAge(numBuf[:0], int(now.Sub(n.Since)/time.Minute)))
+		b.WriteString(": ")
+		b.WriteString(strings.TrimRight(n.Text, "."))
+		b.WriteByte('.')
 	}
 	for _, p := range r.PullRequests {
-		s := fmt.Sprintf("PR #%d", p.Number)
+		b.WriteString(" PR #")
+		b.Write(strconv.AppendInt(numBuf[:0], int64(p.Number), 10))
 		if p.State != "" {
-			s += " is " + p.State
+			b.WriteString(" is ")
+			b.WriteString(p.State)
 		}
 		if p.State == "open" && p.Checks != "" && p.Checks != ChecksNone {
-			s += ", checks " + p.Checks
+			b.WriteString(", checks ")
+			b.WriteString(p.Checks)
 		}
 		if p.State == "open" && p.Conflict {
-			s += ", conflicts with its base branch"
+			b.WriteString(", conflicts with its base branch")
 		}
 		if p.State == "open" && p.BehindBase {
-			s += ", is behind its base branch"
+			b.WriteString(", is behind its base branch")
 		}
-		out = append(out, s+".")
+		b.WriteByte('.')
 	}
 	if t := r.Tests; t != nil {
-		out = append(out, "Tests: "+strings.TrimRight(t.Plain(), ".")+".")
+		b.WriteString(" Tests: ")
+		b.WriteString(strings.TrimRight(t.Plain(), "."))
+		b.WriteByte('.')
 	}
 	if r.Stuck != nil && r.Stuck.Reason != StuckNoAnswer {
-		out = append(out, r.Stuck.Text)
+		b.WriteByte(' ')
+		b.WriteString(r.Stuck.Text)
 	}
 	if r.HostOffline {
-		out = append(out, "Its host is offline, so this is the last known state.")
+		b.WriteString(" Its host is offline, so this is the last known state.")
 	}
-	return strings.Join(out, " ")
+	return b.String()
 }
 
 // needWords names a kind of need with its article.
@@ -360,37 +419,64 @@ func needWords(kind string) string {
 	return kind
 }
 
-// ProgressText is how far the session is, as in "step 3 of 8" or "40%"; empty when that is not known.
-func (r *ControlSessionReport) ProgressText() string {
-	var parts []string
+func (r *ControlSessionReport) writeProgressText(b *strings.Builder, numBuf []byte) {
+	wrote := false
 	if r.Steps > 0 {
-		parts = append(parts, fmt.Sprintf("step %d of %d", r.Step, r.Steps))
+		b.WriteString("step ")
+		b.Write(strconv.AppendInt(numBuf[:0], int64(r.Step), 10))
+		b.WriteString(" of ")
+		b.Write(strconv.AppendInt(numBuf[:0], int64(r.Steps), 10))
+		wrote = true
 	}
 	if r.Percent != nil {
-		parts = append(parts, fmt.Sprintf("%d%%", *r.Percent))
+		if wrote {
+			b.WriteString(", ")
+		}
+		b.Write(strconv.AppendInt(numBuf[:0], int64(*r.Percent), 10))
+		b.WriteByte('%')
 	}
-	return strings.Join(parts, ", ")
+}
+
+// ProgressText is how far the session is, as in "step 3 of 8" or "40%"; empty when that is not known.
+func (r *ControlSessionReport) ProgressText() string {
+	if r.Steps <= 0 && r.Percent == nil {
+		return ""
+	}
+	var b strings.Builder
+	var numBuf [24]byte
+	r.writeProgressText(&b, numBuf[:0])
+	return b.String()
 }
 
 // Plain is t in words, as in "120 passed, 2 failed (go test ./...)".
 func (t SessionTestResults) Plain() string {
-	var parts []string
-	for _, c := range []struct {
-		n    int
-		what string
-	}{{t.Passed, "passed"}, {t.Failed, "failed"}, {t.Skipped, "skipped"}} {
-		if c.n > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", c.n, c.what))
-		}
-	}
-	counts := strings.Join(parts, ", ")
-	switch {
-	case counts == "":
+	if t.Passed <= 0 && t.Failed <= 0 && t.Skipped <= 0 {
 		return cmp.Or(t.Summary, "no counts given")
-	case t.Summary == "":
-		return counts
 	}
-	return counts + " (" + t.Summary + ")"
+	var b strings.Builder
+	var numBuf [24]byte
+	wrote := false
+	add := func(n int, what string) {
+		if n <= 0 {
+			return
+		}
+		if wrote {
+			b.WriteString(", ")
+		}
+		b.Write(strconv.AppendInt(numBuf[:0], int64(n), 10))
+		b.WriteByte(' ')
+		b.WriteString(what)
+		wrote = true
+	}
+	add(t.Passed, "passed")
+	add(t.Failed, "failed")
+	add(t.Skipped, "skipped")
+	if t.Summary != "" {
+		b.WriteString(" (")
+		b.WriteString(t.Summary)
+		b.WriteByte(')')
+	}
+	return b.String()
 }
 
 // What the checks of a change request say.

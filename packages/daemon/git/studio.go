@@ -7,8 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
+
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 )
 
 var ErrEmptyTask = errors.New("task produced no changes")
@@ -20,7 +21,7 @@ func ApplyTask(ctx context.Context, cwd, base, result string) error {
 		return err
 	}
 	defer os.Remove(patch.Name())
-	cmd := exec.CommandContext(ctx, "git", "diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", base, result, "--")
+	cmd := gitbin.Command(ctx, "diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/", base, result, "--")
 	cmd.Dir, cmd.Env, cmd.Stdout = cwd, gitEnv(), patch
 	err = cmd.Run()
 	closeErr := patch.Close()
@@ -37,9 +38,15 @@ func ApplyTask(ctx context.Context, cwd, base, result string) error {
 	if info.Size() == 0 {
 		return ErrEmptyTask
 	}
+	// In a folder of the repository git apply would skip what the task changed outside of it, without a word.
+	top, err := runGit(ctx, cwd, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return err
+	}
+	top = strings.TrimSuffix(top, "\n")
 	apply := func(flags ...string) error {
 		args := append([]string{"apply", "--binary", "--whitespace=nowarn"}, flags...)
-		_, err := runGit(ctx, cwd, append(args, patch.Name())...)
+		_, err := runGit(ctx, top, append(args, patch.Name())...)
 		return err
 	}
 	if err := apply("--check"); err != nil {

@@ -300,6 +300,10 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			}
 		case strings.HasPrefix(id, "needs:"):
 			openAttention(strings.TrimPrefix(id, "needs:"))
+		case strings.HasPrefix(id, "waiting-terminal:"):
+			if ws, terminal, ok := strings.Cut(strings.TrimPrefix(id, "waiting-terminal:"), ":"); ok {
+				app.OpenTerminal(ws, terminal)
+			}
 		case strings.HasPrefix(id, "recent:"):
 			app.OpenSession(strings.TrimPrefix(id, "recent:"))
 		case id == "verb:snooze":
@@ -348,6 +352,8 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			app.CreateDemoWorkspace()
 		case id == "action:search-chats":
 			app.ChatSearchOpen.Set(true)
+		case id == "action:archived-chats":
+			app.SearchArchivedChats()
 		case id == "action:search-content":
 			app.ContentSearch.Open.Set(true)
 		case id == "action:model-browser":
@@ -400,6 +406,8 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			app.ShowArchived.Update(func(v bool) bool { return !v })
 		case id == "nav:projects":
 			app.ActiveNav.Set(state.NavProjects)
+		case id == "nav:studio":
+			app.OpenStudio()
 		case id == "nav:automations":
 			app.ActiveNav.Set(state.NavAutomations)
 		case id == "nav:schedules":
@@ -1077,6 +1085,7 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 		base.CommandItem{ID: "action:new-bot", Label: locales.BotsNewBot(cx), Keywords: kwBotNew, Group: actions, Icon: lucide.Bot()},
 		base.CommandItem{ID: "action:demo-workspace", Label: locales.PaletteStartDemo(cx), Keywords: kwDemo, Group: actions, Icon: lucide.Sparkles()},
 		base.CommandItem{ID: "action:search-chats", Label: locales.SearchChatsTitle(cx), Group: actions, Icon: lucide.Search()},
+		base.CommandItem{ID: "action:archived-chats", Label: locales.SearchChatsArchived(cx), Group: actions, Icon: lucide.Archive()},
 		base.CommandItem{ID: "action:search-content", Label: locales.ContentSearchTitle(cx), Keywords: kwSearchContent, Group: actions, Icon: lucide.TextSearch()},
 		base.CommandItem{ID: "action:model-browser", Label: locales.ModelBrowserTitle(cx), Group: actions, Icon: lucide.Cpu()},
 		base.CommandItem{ID: "action:import-session", Label: locales.ImportSessionTitle(cx), Group: actions, Icon: lucide.ClockFading()},
@@ -1093,7 +1102,7 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 		base.CommandItem{ID: "action:focus-mode", Label: locales.ShellFocusMode(cx), Group: actions, Icon: lucide.Maximize(), Checked: sh.FocusMode.Get()},
 		base.CommandItem{ID: "action:cycle-theme", Label: locales.ShellCycleTheme(cx), Group: actions, Icon: lucide.Palette()},
 		base.CommandItem{ID: "action:whats-new", Label: locales.ShellWhatsNew(cx), Keywords: kwWhatsNew, Group: actions, Icon: lucide.Gift()},
-		base.CommandItem{ID: "action:onboarding", Label: locales.ShellOnboardWelcome(cx), Keywords: kwOnboarding, Group: actions, Icon: lucide.Compass()},
+		base.CommandItem{ID: "action:onboarding", Label: locales.ShellOnboardWelcome(cx, core.App().Name), Keywords: kwOnboarding, Group: actions, Icon: lucide.Compass()},
 	)
 	if app.SelectedWorkspaceID.Get() != "" {
 		splitPane := app.SplitPane.Get()
@@ -1133,6 +1142,11 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 	out = append(out,
 		base.CommandItem{ID: "nav:projects", Label: locales.NavProjects(cx), Group: navGroup, Icon: lucide.FolderGit2()},
 		base.CommandItem{ID: "nav:bots", Label: locales.BotsSectionTitle(cx), Keywords: kwNavBots, Group: navGroup, Icon: lucide.Bot()},
+	)
+	if app.OffersStudio() {
+		out = append(out, base.CommandItem{ID: "nav:studio", Label: locales.NavStudio(cx), Group: navGroup, Icon: lucide.Gamepad2()})
+	}
+	out = append(out,
 		base.CommandItem{ID: "nav:automations", Label: navAutoKW[0], Group: navGroup, Icon: lucide.Timer()},
 		base.CommandItem{ID: "nav:schedules", Label: locales.NavSchedules(cx), Keywords: navAutoKW, Group: navGroup, Icon: lucide.Clock()},
 		base.CommandItem{ID: "nav:workflows", Label: locales.NavWorkflows(cx), Keywords: navAutoKW, Group: navGroup, Icon: lucide.Workflow()},
@@ -1427,7 +1441,7 @@ func rankedKey(r state.RankedWorkspace) string {
 // paletteRecentMax bounds the empty query's Recent rows.
 const paletteRecentMax = 5
 
-// triageItems are the rows of the empty query: Needs you, numbered for the digits that open them, Recent and the actions that apply now.
+// triageItems are the rows of the empty query: Needs you, numbered for the digits that open them, with the terminals that wait below, Recent and the actions that apply now.
 func triageItems(cx *core.Scope, app *state.AppState, needs []state.RankedWorkspace) []base.CommandItem {
 	group := locales.InboxNeedsYou(cx)
 	var out []base.CommandItem
@@ -1452,6 +1466,16 @@ func triageItems(cx *core.Scope, app *state.AppState, needs []state.RankedWorksp
 			Leading:     attentionGlyph(cx, r.Kind),
 			Trailing:    core.Text{Content: where + host, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1)}), StyleFunc: theme.Colored(ui.ColorsOf(cx).Faint)},
 			Shortcut:    strconv.Itoa(i + 1),
+		})
+	}
+	for _, w := range app.Home.WaitingTerminals() {
+		out = append(out, base.CommandItem{
+			ID:          "waiting-terminal:" + w.Workspace.ID + ":" + w.Terminal.ID,
+			Label:       cmp.Or(w.Terminal.Title, w.Terminal.ID),
+			Description: locales.TerminalAttentionNeedsInput(cx),
+			Group:       group,
+			Leading:     attentionGlyph(cx, state.AttentionQuestion),
+			Trailing:    core.Text{Content: cmp.Or(w.Workspace.Title, w.Workspace.ID), MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1)}), StyleFunc: theme.Colored(ui.ColorsOf(cx).Faint)},
 		})
 	}
 	out = append(out, recentItems(cx, app, waiting)...)
@@ -1773,6 +1797,9 @@ func settingItems(cx *core.Scope, has func(id string) bool) []base.CommandItem {
 	sections := make(map[string]where, len(state.SettingsSections))
 	var out []base.CommandItem
 	for _, sec := range state.SettingsSections {
+		if !has(sec.ID) {
+			continue
+		}
 		label, sectionGroup, icon := screens.SettingsSectionInfo(cx, sec)
 		path := label
 		if sectionGroup != "" && sectionGroup != label {

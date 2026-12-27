@@ -103,6 +103,9 @@ func TestPhoneSettingsLeaveOutDesktopTools(t *testing.T) {
 	if len(section(state.SettingsGeneral).QueryMounted("id:settings-item-general.enter-to-send")) > 0 {
 		t.Error("General offers to send with Return, which starts a new line on a phone")
 	}
+	if len(section(state.SettingsGeneral).QueryMounted("id:settings-check-updates")) > 0 {
+		t.Error("General offers updates, which the store brings to a phone")
+	}
 	if app = section(state.SettingsAppearance); len(app.QueryMounted("id:settings-item-appearance.interface-size")) == 0 || len(app.QueryMounted("id:settings-item-appearance.code-size")) == 0 {
 		t.Error("Appearance leaves out the interface size or the code size")
 	}
@@ -121,6 +124,12 @@ func TestPhoneSettingsLeaveOutDesktopTools(t *testing.T) {
 	app.Settle()
 	if app.Exists("id:settings-result-general.enter-to-send") {
 		t.Error("the search finds sending with Return")
+	}
+	app.Clear("id:settings-search")
+	app.Type("id:settings-search", "beta")
+	app.Settle()
+	if app.Exists("id:settings-result-updates.channel") {
+		t.Error("the search finds the release channel")
 	}
 	app.Clear("id:settings-search")
 	app.Type("id:settings-search", "sync")
@@ -161,7 +170,7 @@ func searchSettings(app *nsgotest.App) func(query, id string) bool {
 
 // A phone has no terminal settings, no daemon of its own, no login and no keys to record, and its Return key only starts a new line, so its search leads to none of them. A narrow window on a computer has them all.
 func TestPhoneSearchLeavesOutTheComputersOwnSettings(t *testing.T) {
-	queries := map[string]string{"terminal.font-size": "terminal", state.SettingsShortcuts: "shortcut", "daemon.service": "login", "daemon.quit-guard": "quit", "daemon.cli": "command line", "general.enter-to-send": "newline", "general.launch-at-login": "startup"}
+	queries := map[string]string{"terminal.font-size": "terminal", state.SettingsShortcuts: "shortcut", "daemon.service": "login", "daemon.quit-guard": "quit", "daemon.cli": "command line", "general.enter-to-send": "newline", "general.launch-at-login": "startup", "general.start-hidden": "tray"}
 	app, _ := startHosts(t, nil, MoreScreen)
 	onPhone := searchSettings(app)
 	for id, query := range queries {
@@ -215,7 +224,7 @@ func TestPhoneSearchInJapanese(t *testing.T) {
 func TestPhoneSearchFindsOnlyWhatItsPagesShow(t *testing.T) {
 	// These rows wait for a connected computer, or for a choice or data that brings them up.
 	waits := func(id string) bool {
-		return strings.HasPrefix(id, "access.") || strings.HasPrefix(id, "tunnels.") || strings.HasPrefix(id, "daemon.placement") || slices.Contains([]string{"daemon.cluster", "appearance.plugin-theme", "notifications.volume", "metadata.model", "backup-models.add", "general.failed-checks", "cleanup.inactive-action", "about.licenses", "daemon.proxy", "daemon.storage", "skills.repository", "worktrees.folder", "prompts.quick-replies", "metadata.suggest-replies"}, id)
+		return strings.HasPrefix(id, "access.") || strings.HasPrefix(id, "tunnels.") || strings.HasPrefix(id, "daemon.placement") || slices.Contains([]string{"daemon.cluster", "appearance.plugin-theme", "notifications.volume", "metadata.model", "backup-models.add", "general.failed-checks", "general.archive-finished", "cleanup.inactive-action", "about.licenses", "daemon.proxy", "daemon.storage", "skills.repository", "worktrees.folder", "worktrees.branch-prefix", "worktrees.base", "worktrees.push", "prompts.quick-replies", "metadata.suggest-replies", "hosts.addresses", "general.computer-use-asks"}, id)
 	}
 	more, _ := startHosts(t, nil, MoreScreen)
 	finds := searchSettings(more)
@@ -347,5 +356,26 @@ func TestPhoneSettingsOfAnUnreadComputer(t *testing.T) {
 	}
 	if app.Enabled("id:settings-metadata-instructions") {
 		t.Error("the instructions of an unread computer take text")
+	}
+}
+
+// The demo is offered while no computer is saved, names itself above the page and is left with one tap.
+func TestDemoIsNamedAndLeftWithOneTap(t *testing.T) {
+	app, s := startHosts(t, nil, func(cx *core.Scope, s *state.AppState) core.Node {
+		return core.Show{When: func() bool { return s.ActiveHostID.Get() == "" }, Then: func(cx *core.Scope) core.Node { return PhoneNoHost(cx, s) }, Else: func(cx *core.Scope) core.Node {
+			return phone.TabHeader(cx, s, func() string { return "Sessions" })
+		}}
+	})
+	app.Press("id:campus-demo")
+	app.WaitFor("id:demo-bar >> text:"+core.Untracked(s.Scope, func() string { return locales.PhoneDemo(s.Scope) }), 5*time.Second)
+	app.Press("id:demo-leave")
+	app.WaitFor("id:campus-demo", 5*time.Second)
+	if app.Exists("id:demo-bar") {
+		t.Error("the demo is still named after it was left")
+	}
+	app.Post(func() { s.Hosts.Set([]state.HostEntry{{ID: "a", Name: "studio", URL: "ws://192.168.1.20:6767/ws"}}) })
+	app.Settle()
+	if app.Exists("id:campus-demo") {
+		t.Error("the demo is offered beside a paired computer")
 	}
 }

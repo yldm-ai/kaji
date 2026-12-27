@@ -16,6 +16,18 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// BarsHeight keeps floating panels clear of the workspace toolbar and document tabs.
+func BarsHeight(app *state.AppState) core.Points {
+	return headerHeight(app) + tabStripHeight(app)
+}
+
+func headerHeight(app *state.AppState) core.Points {
+	if app.Workbench() {
+		return 46
+	}
+	return 40
+}
+
 func DesktopHeader(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	width := core.NewSignal(cx, core.Points(0))
@@ -26,15 +38,10 @@ func DesktopHeader(cx *core.Scope, app *state.AppState) core.Node {
 			StyleFunc: func() core.Style { return core.Style{Background: colors.Line()} },
 		}
 	}
-	return core.View{
-		TestID:   "ws-header",
-		Desktop:  core.DesktopViewProps{WindowDrag: core.WindowDragOff},
-		OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) },
-		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(0, 10), Height: core.Pt(40), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
-		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Border()}}
-		},
-		Children: []core.Node{
+	// Kaji Desktop has these in its title bar, over every page.
+	var navigation core.Node = core.Group{}
+	if !app.Workbench() {
+		navigation = core.Group{
 			motion.IconButton{
 				TestID:    "btn-toggle-sidebar",
 				Icon:      lucide.PanelLeft,
@@ -51,18 +58,39 @@ func DesktopHeader(cx *core.Scope, app *state.AppState) core.Node {
 					return motion.Button{TestID: "ws-active-sigil", LabelFunc: label, Tooltip: core.Text{ContentFunc: label}, OnPress: func(core.PressEvent) { app.CommandOpen.Set(true) }, Children: []core.Node{motion.Crest(icon, 32, func() bool { return true })}}
 				})
 			}},
+		}
+	}
+	space := core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn}, Style: core.Style{FlexGrow: 1, Height: core.Pct(100)}}
+	var before, after core.Node = core.Group{}, space
+	if app.Workbench() {
+		before, after = space, core.Group{}
+	}
+	return core.View{
+		TestID:   "ws-header",
+		Desktop:  core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+		OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) },
+		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(0, 10), Height: core.Pt(headerHeight(app)), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
+		StyleFunc: func() core.Style {
+			if app.Workbench() {
+				return core.Style{Background: colors.Background(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+			}
+			return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Border()}}
+		},
+		Children: []core.Node{
+			navigation,
 			shellkit.TintBar(cx, "ws-header-tint", headerTint(app)),
 			core.View{
 				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(52), FlexShrink: core.Shrink(1), MaxWidth: core.Pt(280)},
 				Children: []core.Node{headerBreadcrumbs(cx, app, shortPath), headerStatusGlyph(cx, app)},
 			},
+			before,
 			headerRun(cx, app),
 			headerAutomations(cx, app),
 			divider(),
 			repositoriesButton(cx, app),
 			branchMenu(cx, app),
 			shipControls(cx, app, shipToolbar),
-			core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn}, Style: core.Style{FlexGrow: 1, Height: core.Pct(100)}},
+			after,
 		},
 	}
 }
@@ -190,7 +218,7 @@ func branchMenu(cx *core.Scope, app *state.AppState) core.Node {
 								Checked: func() bool { st := app.CheckoutStatus.Get(); return st != nil && st.Branch == br },
 								OnSelect: func() {
 									open.Set(false)
-									app.SwitchWorkspaceBranch(br, false)
+									app.SwitchWorkspaceBranch(br, false, func(bool) {})
 								},
 							}
 						}),
@@ -200,7 +228,7 @@ func branchMenu(cx *core.Scope, app *state.AppState) core.Node {
 						Icon:     lucide.Plus,
 						OnSelect: func() {
 							open.Set(false)
-							app.ActivePane.Set(state.PaneGit)
+							app.ShowPane(state.PaneGit)
 						},
 					},
 				},

@@ -24,9 +24,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// callPanelInset is the height of a workspace's toolbar and session tabs, which the panel of a voice call stays below.
-const callPanelInset core.Points = 76
-
 // RootWithOptions builds the adapted app root for both the executable and UI tests.
 func RootWithOptions(cx *core.Scope, opts state.BootOptions) core.Node {
 	// Touch screens get finger-sized controls and narrow windows get sheets for dialogs and menus; NSGo adapts neither unless the app asks.
@@ -67,8 +64,13 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			}
 		})
 	}
-	approot.FollowPreferences(cx, app, theme.CampusTheme)
-	motion.Flat.Provide(cx, func() bool { return false })
+	look := theme.CampusTheme
+	if r.Studio == nil {
+		app.UseWorkbench()
+		look = theme.DesktopTheme
+	}
+	approot.FollowPreferences(cx, app, look)
+	motion.Flat.Provide(cx, app.Workbench)
 
 	// Update desktop window title to reflect active workspace.
 	cx.Effect(func() {
@@ -106,9 +108,13 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	}
 	surface := layout(cx, app)
 	reveal := func() { app.Cloudflare.Leave(surface.Reveal) }
-	// showing is a menu item that shows a place, which the Cloudflare page would cover.
+	window := desktop.CurrentWindow(cx)
+	// showing is a menu item that shows a place, which a hidden window would not show and the Cloudflare page would cover.
 	showing := func(show func()) func() {
-		return func() { app.Cloudflare.Leave(show) }
+		return func() {
+			bringBack(window)
+			app.Cloudflare.Leave(show)
+		}
 	}
 	dispatchAction := func(id string) bool {
 		ok := approot.RunAction(cx, app, id)
@@ -124,19 +130,20 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		installNewWindow(cx, app, r.Studio)
 		rememberWindowFrame(cx, app)
 		showFirstRunSheets(cx, app, surface.Visible, r.Studio != nil)
-		installQuitGuard(cx, app)
+		installQuitGuard(cx, app, window)
 	}
 
 	// Only the primary window owns notifications and the badge, which is state's (AppState.initBadge). OS notifications come from the daemon's session_attention_required events, which pick one device (see state.handleSessionAttention).
-	approot.OpenNotifications(cx, app, !r.Secondary, reveal)
+	approot.OpenNotifications(cx, app, !r.Secondary, func() { bringBack(window) }, reveal)
 	approot.WatchLinks(cx, app)
 	if !r.Secondary {
-		approot.OpenLinks(cx, app)
+		approot.OpenLinks(cx, app, func() { bringBack(window) })
 	}
 
 	if !r.Secondary {
 		// Folders opened from the Finder, the Dock, `kaji open` or the command line select (or create) their workspace.
 		desktop.OnOpenFiles(cx, func(paths []string) {
+			bringBack(window)
 			app.Cloudflare.Leave(func() {
 				for _, p := range paths {
 					if dir := openProjectDir(p); dir != "" {
@@ -161,8 +168,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		pet.Run(cx, app, reveal)
 		screens.QuickTask(cx, app)
 		screens.WindowPicture(cx, app)
-		desktop.NewTray(cx, desktop.TrayOptions{
-			Tooltip: locales.AppName(cx),
+		tray := desktop.NewTray(cx, desktop.TrayOptions{
+			Tooltip: core.App().Name,
 			Width:   28,
 			View: func(tcx *core.Scope) core.Node {
 				return core.View{
@@ -188,25 +195,25 @@ func (r Root) Render(cx *core.Scope) core.Node {
 					items = append(items, desktop.MenuItem{Label: locales.TrayStopRemoteControl(cx), OnSelect: app.RemoteDesktop.StopAll}, desktop.MenuItem{Separator: true})
 				}
 				items = append(items, []desktop.MenuItem{
-					{Label: locales.TrayShowWindow(cx), OnSelect: func() {
-						if w := desktop.CurrentWindow(cx); w != nil {
-							w.Show()
-						}
-					}},
+					{Label: locales.TrayShowWindow(cx, core.App().Name), OnSelect: window.Focus},
 					{Label: locales.NewWorkspace(cx), OnSelect: showing(func() { approot.RunAction(cx, app, "workspace.new") })},
 					{Label: locales.NavUsage(cx), OnSelect: showing(func() { app.UsageOpen.Set(true) })},
 				}...)
 				if app.Cloudflare != nil {
-					items = append(items, desktop.MenuItem{Label: "Cloudflare", OnSelect: app.Cloudflare.Show})
+					items = append(items, desktop.MenuItem{Label: "Cloudflare", OnSelect: func() {
+						bringBack(window)
+						app.Cloudflare.Show()
+					}})
 				}
 				return append(items, []desktop.MenuItem{
 					{Label: locales.NavSettings(cx), OnSelect: showing(func() { app.ActiveNav.Set(state.NavSettings) })},
 					{Label: locales.SettingsCheckUpdates(cx), OnSelect: func() { updater.Check(cx) }},
 					{Separator: true},
-					{Label: locales.TrayQuit(cx), Role: desktop.MenuQuit},
+					{Label: locales.TrayQuit(cx, core.App().Name), Role: desktop.MenuQuit},
 				}...)
 			},
 		})
+		keepWithoutWindow(cx, app, window, tray)
 		// The menu is rebuilt when a shortcut is rebound, so its key equivalents (which take the key before the window's bindings) follow the user's overrides.
 		key := app.Shell.ShortcutCombo
 		cx.Effect(func() {
@@ -223,13 +230,16 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			}
 			desktop.SetApplicationMenu(cx, []desktop.MenuItem{
 				{
-					Label: locales.AppName(cx),
+					Label: core.App().Name,
 					Items: []desktop.MenuItem{
 						{Label: locales.SettingsCheckUpdates(cx), OnSelect: func() { updater.Check(cx) }},
-						{Label: locales.ShellWhatsNew(cx), OnSelect: func() { app.Shell.ChangelogOpen.Set(true) }},
+						{Label: locales.ShellWhatsNew(cx), OnSelect: func() {
+							bringBack(window)
+							app.Shell.ChangelogOpen.Set(true)
+						}},
 						{Label: locales.NavSettings(cx), Shortcut: key("settings.open"), OnSelect: showing(func() { app.ActiveNav.Set(state.NavSettings) })},
 						{Separator: true},
-						{Label: locales.TrayQuit(cx), Role: core.MenuQuit, Shortcut: "mod+q"},
+						{Label: locales.TrayQuit(cx, core.App().Name), Role: core.MenuQuit, Shortcut: "mod+q"},
 					},
 				},
 				{
@@ -261,7 +271,10 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				{
 					Label: locales.MenuView(cx),
 					Items: []desktop.MenuItem{
-						{Label: locales.CommandCenter(cx), Shortcut: key("command-center.toggle"), OnSelect: func() { approot.RunAction(cx, app, "command-center.toggle") }},
+						{Label: locales.CommandCenter(cx), Shortcut: key("command-center.toggle"), OnSelect: func() {
+							bringBack(window)
+							approot.RunAction(cx, app, "command-center.toggle")
+						}},
 						{Label: locales.NavigationBack(cx), Shortcut: key("nav.back"), Disabled: !app.Shell.CanGoBack.Get(), OnSelect: showing(func() { app.Shell.Navigate(-1) })},
 						{Label: locales.NavigationForward(cx), Shortcut: key("nav.forward"), Disabled: !app.Shell.CanGoForward.Get(), OnSelect: showing(func() { app.Shell.Navigate(1) })},
 						{Label: locales.ShellGroupPanes(cx), Items: panes},
@@ -276,16 +289,22 @@ func (r Root) Render(cx *core.Scope) core.Node {
 						{Label: locales.ShellFocusMode(cx), OnSelect: func() { app.Shell.ToggleFocusMode() }},
 						{Label: locales.ShellCycleTheme(cx), OnSelect: func() { app.Shell.CycleTheme() }},
 						{Separator: true},
-						{Label: locales.MenuToggleFullScreen(cx), OnSelect: func() { desktop.ToggleFullScreen(cx) }},
+						{Label: locales.MenuToggleFullScreen(cx), Disabled: !window.Visible(), OnSelect: func() { desktop.ToggleFullScreen(cx) }},
 					},
 				},
 				{
 					Label: locales.ShellSession(cx),
 					Items: []desktop.MenuItem{
-						{Label: locales.SessionNew(cx), Shortcut: key("session.new"), OnSelect: func() { dispatchAction("session.new") }},
+						{Label: locales.SessionNew(cx), Shortcut: key("session.new"), OnSelect: func() {
+							bringBack(window)
+							dispatchAction("session.new")
+						}},
 						{Label: locales.SessionStop(cx), OnSelect: func() { app.StopActiveSession() }},
 						{Separator: true},
-						{Label: locales.HostPair(cx), OnSelect: func() { app.PairDialogOpen.Set(true) }},
+						{Label: locales.HostPair(cx), OnSelect: func() {
+							bringBack(window)
+							app.PairDialogOpen.Set(true)
+						}},
 					},
 				},
 			})
@@ -328,15 +347,21 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				Style:  core.Style{Animated: destinationMotion, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
 				StyleFunc: func() core.Style {
 					if top := desktop.TitleBar(cx).Top; top > 0 && len(app.RemoteDesktop.ControlledBy()) > 0 {
-						return core.Style{Padding: core.Edges{Top: top}, Background: core.RGB(0x102039)}
+						bar := core.RGB(0x102039)
+						if app.Workbench() {
+							bar = colors.Inset()
+						}
+						return core.Style{Padding: core.Edges{Top: top}, Background: bar}
 					}
 					return core.Style{}
 				},
 				Children: []core.Node{
 					screens.RemoteControlNotice(cx, app), surface.Content,
-					// Keep the scene under the native controls and reserve just their height for dragging.
-					core.View{TestID: "window-drag", Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn}, StyleFunc: func() core.Style {
-						return core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(0), Height: core.Pt(desktop.TitleBar(cx).Top)}
+					// Keep the scene under the native controls and reserve just their height for dragging. Kaji Desktop drags by its title bar, whose buttons this would cover.
+					core.Show{When: func() bool { return !app.Workbench() }, Then: func(cx *core.Scope) core.Node {
+						return core.View{TestID: "window-drag", Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn}, StyleFunc: func() core.Style {
+							return core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(0), Height: core.Pt(desktop.TitleBar(cx).Top)}
+						}}
 					}},
 				},
 			},
@@ -345,7 +370,9 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			// Global modals, dialogs & Command Center
 			modals.Root{App: app, RunAction: dispatchAction, OpenDesk: surface.OpenDesk},
 			// A call goes on whatever the user looks at.
-			deskworkspace.CallPanel(cx, app, func() core.Points { return desktop.TitleBar(cx).Top + surface.BannerHeight() + callPanelInset }),
+			deskworkspace.CallPanel(cx, app, func() core.Points {
+				return desktop.TitleBar(cx).Top + surface.BannerHeight() + deskworkspace.BarsHeight(app)
+			}),
 			// Usage shows as a dialog over whatever destination shows.
 			screens.UsageDialog(cx, app),
 			// Remote desktop covers the app while it shows the active host's screen.

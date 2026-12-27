@@ -95,6 +95,8 @@ func (s phoneScreen) Input(in protocol.RemoteDesktopInput) error {
 	return s.f.rec(fmt.Sprintf("%s %.2f,%.2f %s%s", in.Kind, in.X, in.Y, in.Key, in.Text))
 }
 
+func (s phoneScreen) Press(button string) error { return s.f.rec("press " + button) }
+
 type computerRig struct {
 	phone   *fakePhone
 	srv     *Server
@@ -134,8 +136,11 @@ func (c computerService) Displays(a remotedesktop.Controller) ([]protocol.Remote
 func (c computerService) Screenshot(a remotedesktop.Controller, id int) (remotedesktop.SessionShot, error) {
 	return c.s.SessionScreenshot(a, id)
 }
-func (c computerService) Input(a remotedesktop.Controller, id int, in protocol.RemoteDesktopInput) error {
-	return c.s.SessionInput(a, id, in)
+func (c computerService) Input(a remotedesktop.Controller, id int, ins ...protocol.RemoteDesktopInput) error {
+	return c.s.SessionInput(a, id, ins...)
+}
+func (computerService) AskForApps(_ context.Context, _ remotedesktop.Controller, step func() error) error {
+	return step()
 }
 func (c computerService) CanReadControls() bool { return c.s.CanReadControls() }
 func (c computerService) Controls(a remotedesktop.Controller, app, search string, menus bool) (remotedesktop.ControlList, error) {

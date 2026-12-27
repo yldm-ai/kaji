@@ -133,7 +133,8 @@ func (w *Workspace) OwnsWorktree() bool {
 type CheckoutStatus struct {
 	Cwd           string           `json:"cwd"`
 	IsGitRepo     bool             `json:"isGitRepo"`
-	Dir           string           `json:"dir,omitempty"` // where Cwd is below the repository root, "" at the root itself; diffs and ConflictFiles name files from the root
+	GitMissing    bool             `json:"gitMissing,omitempty"` // the computer has no git, so nobody can say whether Cwd is in a repository
+	Dir           string           `json:"dir,omitempty"`        // where Cwd is below the repository root, "" at the root itself; diffs and ConflictFiles name files from the root
 	Branch        string           `json:"branch,omitempty"`
 	BaseBranch    string           `json:"baseBranch,omitempty"`
 	Upstream      string           `json:"upstream,omitempty"`
@@ -458,6 +459,16 @@ type Schedule struct {
 	Webhook *ScheduleWebhookTrigger `json:"webhook,omitempty"`
 	// PRTrigger starts a run when a pull or merge request changes in the chosen way.
 	PRTrigger *SchedulePRTrigger `json:"prTrigger,omitempty"`
+	// Trouble is the latest run that ended badly where no session shows it, until the user has seen it, the schedule is changed or a run succeeds; it is daemon-owned.
+	Trouble *ScheduleTrouble `json:"trouble,omitempty"`
+}
+
+// ScheduleTrouble says how a run of a schedule ended that the user has not seen.
+type ScheduleTrouble struct {
+	RunID  string    `json:"runId"`
+	Status string    `json:"status"` // "failed" | "interrupted"
+	Error  string    `json:"error,omitempty"`
+	At     time.Time `json:"at"`
 }
 
 // ScheduleRun records one execution of a scheduled session.
@@ -511,13 +522,25 @@ type PluginManifest struct {
 	// Settings is the schema the app renders as the plugin's settings form.
 	Settings []PluginSettingField `json:"settings,omitempty" yaml:"settings,omitempty"`
 	// Buttons are declarative actions that invoke a plugin RPC method or slash command.
-	Buttons      []PluginButton      `json:"buttons,omitempty" yaml:"buttons,omitempty"`
+	Buttons []PluginButton `json:"buttons,omitempty" yaml:"buttons,omitempty"`
+	// Chat declares that the server process brings messages of a chat service for bots and sends their answers. Without it such messages are refused.
+	Chat         *PluginChat         `json:"chat,omitempty" yaml:"chat,omitempty"`
 	Installation *PluginInstallation `json:"installation,omitempty" yaml:"installation,omitempty"`
 	// Status and StatusError are runtime-only process state filled on list responses.
 	Status      string `json:"status,omitempty" yaml:"-"`
 	StatusError string `json:"statusError,omitempty" yaml:"-"`
 	// ActiveHooks is runtime-only too: the lifecycle hooks an active plugin answers now, through hook scripts or its server process, in documentation order.
 	ActiveHooks []PluginHook `json:"activeHooks,omitempty" yaml:"-"`
+}
+
+// PluginChat is the chat service that a plugin connects.
+type PluginChat struct {
+	// Service is its name, as people know it.
+	Service string `json:"service" yaml:"service"`
+	// FileTypes are the types of files that can be sent to the service, as "image/png" or "image/*". Empty means every type.
+	FileTypes []string `json:"fileTypes,omitempty" yaml:"fileTypes,omitempty"`
+	// MaxFileSize is the size in bytes of the largest file that can be sent. Zero means that only Kaji's own limit counts.
+	MaxFileSize int64 `json:"maxFileSize,omitempty" yaml:"maxFileSize,omitempty"`
 }
 
 // SlashCommand represents a built-in, provider, or plugin slash command.
@@ -602,10 +625,14 @@ type DaemonConfig struct {
 	ArchiveFinishedAfter string `json:"archiveFinishedAfter" yaml:"archive_finished_after,omitempty"`
 	// Hostnames extends the DNS-rebinding Host allowlist beyond the defaults (localhost, *.localhost, IP literals). A leading dot matches a domain and its subdomains; "*" allows any host.
 	Hostnames []string `json:"hostnames,omitempty" yaml:"hostnames,omitempty"`
+	// Addresses are places where other devices reach this computer that it cannot know itself, such as a name of the user's own or a forwarded port. They go into pairing codes and to the paired apps, and their hosts pass the allowlist of Hostnames.
+	Addresses []string `json:"addresses,omitempty" yaml:"addresses,omitempty"`
 	// CORSAllowedOrigins lists browser origins (or "*") allowed to open WebSockets and call HTTP routes besides same-origin loopback pages.
 	CORSAllowedOrigins []string `json:"corsAllowedOrigins,omitempty" yaml:"cors_allowed_origins,omitempty"`
 	// DisabledKajiToolGroups switches off Kaji MCP tool groups (orchestration, workspace, schedules, pull_requests, browser, computer, visuals) for every session.
 	DisabledKajiToolGroups []string `json:"disabledKajiToolGroups,omitempty" yaml:"disabled_kaji_tool_groups,omitempty"`
+	// KajiToolSearch starts sessions with the orchestration tools and tool_search, which loads the other groups once a session looks for them, for every provider whose KajiToolsPolicy names no mode of its own. Read it through KajiToolsDeferredFor.
+	KajiToolSearch bool `json:"kajiToolSearch" yaml:"kaji_tool_search,omitempty"`
 	// KajiToolGroupsVersion records which tool group layout DisabledKajiToolGroups was written for (see KajiToolGroupsLayoutVersion); the daemon migrates older layouts once on load and owns this field, so it is not exposed to clients.
 	KajiToolGroupsVersion int `json:"-" yaml:"kaji_tool_groups_version,omitempty"`
 	// AskParentTimeoutMinutes bounds how long a child session waits for its parent to reply to ask_parent before it is told to continue on its own; 0 waits indefinitely.
@@ -618,6 +645,8 @@ type DaemonConfig struct {
 	Review ReviewConfig `json:"review" yaml:"review,omitempty"`
 	// EnableTerminalAgentHooks installs Kaji's activity hooks into Claude Code, Codex and OpenCode configs so sessions in terminals report working, finished and needs-input.
 	EnableTerminalAgentHooks bool `json:"enableTerminalAgentHooks" yaml:"enable_terminal_agent_hooks"`
+	// TerminalAgentHooksError says which hooks the daemon could not install or remove, and why, "" when all went well. The daemon sets it for clients; it is no setting.
+	TerminalAgentHooksError string `json:"terminalAgentHooksError,omitempty" yaml:"-"`
 	// PluginsEnabled gates every installed (non-builtin) plugin: processes, hooks and commands.
 	PluginsEnabled bool `json:"pluginsEnabled" yaml:"plugins_enabled"`
 	// BrowserTools lets sessions drive browser tabs through the browser_* MCP tools; off by default, as Paseo's daemon.tools.groups.browser.
@@ -626,11 +655,17 @@ type DaemonConfig struct {
 	RemoteDesktop bool `json:"remoteDesktop" yaml:"remote_desktop"`
 	// SessionComputerUse lets sessions on this daemon see the screen and drive the pointer and keyboard through the computer_* MCP tools; off by default, independent of RemoteDesktop.
 	SessionComputerUse bool `json:"sessionComputerUse" yaml:"session_computer_use"`
+	// ComputerUseAsks has a session ask the user before it acts in an app that is not in ComputerUseApps. It still sees the whole screen. Off by default.
+	ComputerUseAsks bool `json:"computerUseAsks" yaml:"computer_use_asks,omitempty"`
+	// ComputerUseApps are the apps the user allowed for every session. The daemon adds to it when the user says so and clients read it in RemoteDesktopStatus, so that none can bring back an app by saving the settings it saw.
+	ComputerUseApps []ComputerApp `json:"-" yaml:"computer_use_apps,omitempty"`
 	// HandoffTokenBudget caps the chat history, in estimated tokens, that a provider switch, fork or rewind hands to a new provider session (see EffectiveHandoffTokenBudget).
 	HandoffTokenBudget int `json:"handoffTokenBudget,omitempty" yaml:"handoff_token_budget,omitempty"`
 	// TurnStallMinutes stops a running turn that has had no progress events for this many minutes (0 disables, at most MaxTurnStallMinutes). Time spent waiting for the user, running background tasks or with the machine asleep does not count.
 	TurnStallMinutes int `json:"turnStallMinutes" yaml:"turn_stall_minutes"`
-	// TurnRepeatCalls stops a running turn that made one tool call this many times in a row with the same input and the same result (0 disables, else MinTurnRepeatCalls to MaxTurnRepeatCalls). Tools that wait, look for a change or act on a page, a screen or a terminal do not count.
+	// AgentIdleMinutes is how long the process of an agent with nothing to do stays before it is released (0 keeps it, at most MaxAgentIdleMinutes). The next message starts it again with the same conversation.
+	AgentIdleMinutes int `json:"agentIdleMinutes" yaml:"agent_idle_minutes"`
+	// TurnRepeatCalls stops a running turn that made one tool call this many times in a row with the same input and the same result (0 disables, else MinTurnRepeatCalls to MaxTurnRepeatCalls). Tools that wait, look for a change or act on a page, a screen or a terminal do not count. Unless it is 0, a turn whose model repeats one passage while it thinks is stopped too.
 	TurnRepeatCalls int `json:"turnRepeatCalls" yaml:"turn_repeat_calls"`
 	// TurnRetries is how often in a row a running turn is tried again after its agent gave up on an overloaded service or a lost connection (0 disables, at most MaxTurnRetries).
 	TurnRetries int `json:"turnRetries" yaml:"turn_retries"`
@@ -739,7 +774,9 @@ type ProviderUserConf struct {
 	Command     []string          `json:"command,omitempty" yaml:"command,omitempty"` // full argv replacing the default launch command
 	Env         map[string]string `json:"env,omitempty" yaml:"env,omitempty"`
 	// HasSecret tells a client, which never gets Env, that one of ProviderSecretEnvs is saved. The daemon ignores it in what it is sent.
-	HasSecret        bool                   `json:"hasSecret,omitempty" yaml:"-"`
+	HasSecret bool `json:"hasSecret,omitempty" yaml:"-"`
+	// HeaderNames are the names of the headers in KajiAgentHeadersEnv, for the same reason.
+	HeaderNames      []string               `json:"headerNames,omitempty" yaml:"-"`
 	Models           []ProviderProfileModel `json:"models,omitempty" yaml:"models,omitempty"`                      // replaces discovered models
 	AdditionalModels []ProviderProfileModel `json:"additionalModels,omitempty" yaml:"additional_models,omitempty"` // merged into discovered models by id
 	Options          map[string]any         `json:"options,omitempty" yaml:"options,omitempty"`                    // provider option defaults, deep-merged under each session's providerOptions
@@ -779,5 +816,7 @@ type PairingOffer struct {
 	DirectURL        string `json:"directUrl,omitempty"`
 	DaemonPublicKey  string `json:"publicKey"` // base64 X25519 public key
 	RequireProtected bool   `json:"protected,omitempty"`
-	AuthToken        string `json:"token,omitempty"`
+	// Addresses are the places where the daemon can be reached with DaemonPublicKey (SealedURL), separated by spaces: those of the network at home first, then of Tailscale, then the others. An app that does not know them uses DirectURL.
+	Addresses string `json:"addrs,omitempty"`
+	AuthToken string `json:"token,omitempty"`
 }

@@ -1,5 +1,3 @@
-appName:
-  message: Kaji
 NSCameraUsageDescription:
   message: 扫描电脑上显示的二维码来配对。
 NSMicrophoneUsageDescription:
@@ -62,6 +60,12 @@ sidebarToggle:
   message: 切换侧边栏
 explorerToggle:
   message: 切换资源管理器
+gitMissingHere:
+  message: "这台电脑没有安装 Git。"
+gitMissingOn:
+  message: "{computer} 没有安装 Git。"
+gitInstall:
+  message: "安装 Git"
 hostLocal:
   message: 本机
 hostConnected:
@@ -76,6 +80,8 @@ hostPairedFromLink:
   message: "已通过链接配对新主机"
 hostSwitched:
   message: "已切换到主机 {name}"
+hostEnteredElsewhere:
+  message: "{away} 没有响应，已通过 {name} 连接。"
 hostError:
   message: 连接出错
 hostAdd:
@@ -426,8 +432,16 @@ sessionTurnStalledTools:
   message: "仍在运行：{tools}"
 sessionTurnRepeated:
   message: "一直在重复同一次调用，已停止本轮"
+sessionTurnThoughtInCircles:
+  message: "模型思考时一直在重复同一段内容，已停止本轮"
 sessionTurnRepeatedCall:
   message: "{tool} 以相同的输入和结果连续运行了 {calls} 次"
+turnServiceAway:
+  message: "暂时连不上模型。"
+turnSignIn:
+  message: "{agent} 尚未登录，或密钥被拒绝。"
+turnNoCredit:
+  message: "{agent} 所用的账号余额不足。"
 turnRetrySeconds:
   message: "暂时连不上模型，{seconds} 秒后重试（第 {attempt}/{limit} 次）"
 turnRetryMinutes:
@@ -848,6 +862,10 @@ projectsShipPrompt:
   message: 交付提示词
 projectsRemove:
   message: 移除项目
+projectsRemoveTitle:
+  message: "移除 {name}？"
+projectsRemoveDetail:
+  message: 它的设置、密钥和 MCP 服务器会被永久删除，磁盘上的文件保留。
 projectsSaved:
   message: 项目已保存
 schedulesEmpty:
@@ -946,6 +964,14 @@ terminalImported:
   message: "已导入 {app} 的外观"
 terminalImportFailed:
   message: "无法从 {app} 导入：{error}"
+settingsTools:
+  message: "显示的工具"
+settingsToolsAll:
+  message: "全部"
+settingsToolsHidden:
+  message: "已隐藏 {count} 项"
+settingsAddresses:
+  message: "配对用的其他地址"
 settingsShowWorkspaceTabs:
   message: "工作区标签行"
 settingsTranslateReplies:
@@ -959,9 +985,11 @@ settingsEnterToSendDetail:
 settingsEnterToSendOffDetail:
   message: "回车换行，{key} 发送"
 settingsLaunchAtLogin:
-  message: "登录时启动 Kaji"
+  message: "登录时启动"
 settingsLaunchAtLoginRefused:
-  message: "系统没有允许。请在系统的登录项中打开 Kaji。"
+  message: "系统没有允许。请在系统的登录项中打开本应用。"
+settingsStartHidden:
+  message: "登录时启动后不打开窗口"
 settingsPrivacy:
   message: "隐私"
 settingsCrashReports:
@@ -1080,6 +1108,10 @@ folderRepositoryBehind:
   message: "{count, plural, other {# 个提交待拉取}}"
 folderRepositoryGone:
   message: "仓库 {name} 已不在此文件夹中。"
+gitNoRepository:
+  message: "此文件夹中没有 Git 仓库。"
+gitStartRepository:
+  message: "创建仓库"
 folderRepositoriesAll:
   message: "所有仓库"
 folderRepositoryLimits:
@@ -1175,7 +1207,7 @@ settingsUpdatesTitle:
 settingsCheckUpdates:
   message: 检查更新
 settingsUpToDate:
-  message: "当前版本 Kaji {version}"
+  message: "当前版本 {name} {version}"
 usageTitle:
   message: 用量与配额
 usageSubtitle:
@@ -1310,6 +1342,12 @@ skillsTitle:
   message: 已发现技能
 skillsSubtitle:
   message: 从当前工作区、~/.claude/skills、~/.codex/skills 及内置目录加载的 SKILL.md 技能。
+skillsFromProject:
+  message: "项目"
+skillsFromUser:
+  message: "你的"
+skillsFromKaji:
+  message: "Kaji"
 skillsEmpty:
   message: 当前工作区未发现技能。
 voiceTitle:
@@ -1396,6 +1434,10 @@ searchChatsEmpty:
   message: 输入关键词以搜索历史对话。
 searchChatsNoMatches:
   message: 没有匹配的对话。
+searchChatsUnasked:
+  message: "未能搜索：{computers}"
+searchChatsArchived:
+  message: 已归档的对话
 searchChatsKindTitle:
   message: 标题
 searchChatsKindMessage:
@@ -1463,9 +1505,9 @@ editorReplace:
 editorReplaceAll:
   message: 全部替换
 trayShowWindow:
-  message: 显示 Kaji 主窗口
+  message: "显示 {name} 主窗口"
 trayQuit:
-  message: 退出 Kaji
+  message: "退出 {name}"
 profilePickerLabel:
   message: 配置
 questionSubmit:
@@ -1582,6 +1624,12 @@ chatNothingToExport:
   message: "没有可导出的对话"
 composerFreshConversation:
   message: "已开始新对话"
+sessionNotChanged:
+  message: "会话未更改：{reason}"
+composerNoSuchMode:
+  message: "没有名为“{name}”的模式。可用的模式：{modes}"
+composerNoSuchAgent:
+  message: "没有可用的智能体“{name}”。可用的有：{agents}"
 composerHandedOff:
   message: "已交接给 {provider}"
 composerModeSet:
@@ -1842,6 +1890,8 @@ compactionHandoff:
   message: 已用对话记录开始新会话
 compactionSessionLost:
   message: 智能体那边已没有这段对话的记录。
+compactionNeverReopens:
+  message: 此智能体无法重新打开对话，因此每条消息都会附上聊天记录。
 compactUnsupportedTitle:
   message: 此提供商不支持原生压缩
 compactUnsupportedMessage:
@@ -1904,6 +1954,20 @@ studioAppOffer:
   message: "3D 世界现在是一个独立的应用：Kaji Studio。"
 studioAppPage:
   message: "下载页面"
+studioAppDownload:
+  message: "下载"
+studioAppProgress:
+  message: "{loaded} / {total}"
+studioAppDrag:
+  message: "把 Kaji Studio 拖到“应用程序”里。"
+studioAppOpen:
+  message: "打开 Kaji Studio"
+studioAppNone:
+  message: "这台电脑还没有可用的 Kaji Studio。"
+studioAppFailed:
+  message: "无法获取 Kaji Studio：{reason}"
+studioAppNoInstaller:
+  message: "没有应用能打开这种文件"
 studioPageFailed:
   message: "无法打开 {address}。"
 navStudio:
@@ -2200,6 +2264,8 @@ studioClosedItem:
   message: "已关闭"
 studioMap:
   message: "楼层地图"
+studioPreparingView:
+  message: "正在准备 3D 画面…"
 studioBoard:
   message: "项目看板"
 studioCEO:
@@ -2663,6 +2729,8 @@ boardCardAttach:
   message: 附加文件
 boardCardStart:
   message: 开始
+boardCardStartAgain:
+  message: 重新开始
 boardCardOpenChat:
   message: 打开对话
 boardCardSendBack:
@@ -2713,6 +2781,8 @@ boardPause:
   message: "不自动开始的时段"
 boardPausedUntil:
   message: "暂停至 {time}"
+boardStopped:
+  message: "连续两张失败，已停止"
 boardArchiveOnAccept:
   message: 卡片通过时归档其工作区
 boardGithubProject:
@@ -2833,6 +2903,8 @@ browserDesignHint:
   message: 点击页面任意元素即可捕获其选择器、HTML 与计算样式并发送给会话。
 browserDesignCaptureSample:
   message: 捕获当前元素
+browserDesignNothing:
+  message: "未能选取元素，请在页面中点击一个元素。"
 browserDesignInstruction:
   message: 输入希望会话修改的视觉或交互细节…
 browserDesignSend:
@@ -2871,6 +2943,8 @@ mcpName:
   message: "名称"
 mcpTarget:
   message: "命令或 URL"
+mcpTargetOrJSON:
+  message: "命令、URL 或 mcpServers JSON"
 mcpVariables:
   message: "环境变量，每行一个"
 mcpHeaders:
@@ -2889,6 +2963,8 @@ mcpSignOut:
   message: "退出登录"
 mcpNeedsSignIn:
   message: "需要登录"
+mcpSignInOver:
+  message: "登录已失效"
 mcpSigningIn:
   message: "请在浏览器打开的页面上登录"
 mcpTesting:
@@ -3325,6 +3401,12 @@ notifyTitleSessionError:
   message: 会话需要处理
 notifyTitleSessionFinished:
   message: 会话已完成
+notifyTitleAutomationFailed:
+  message: "自动化失败了"
+notifyTitleAutomationApproval:
+  message: "自动化在等你批准"
+notifyTitleSnoozeOver:
+  message: 稍后处理的时间到了
 notifySessionFinishedDetail:
   message: 当会话完成一轮回复时
 notifyTitleTerminalNeedsInput:
@@ -3395,6 +3477,10 @@ settingsKajiTools:
   message: 为会话提供 Kaji 工具
 settingsKajiToolsDesc:
   message: 由 Kaji 启动的会话可以创建子智能体，并管理工作区、终端和定时任务。下一轮对话起生效。
+settingsToolSearch:
+  message: 按需加载工具
+settingsToolSearchDesc:
+  message: 会话开始时只带子智能体工具，其他分组在搜索到时才加载，为上下文留出更多空间。
 settingsToolGroupOrchestration:
   message: 编排
 settingsToolGroupOrchestrationDesc:
@@ -3459,6 +3545,12 @@ providerDiagnostic:
   message: "诊断"
 providerRemove:
   message: "移除"
+providerModelAdd:
+  message: "添加模型"
+providerModelId:
+  message: "模型 ID"
+providerModelRemove:
+  message: "移除 {name}"
 providerShownModels:
   message: "在选择器中显示的模型"
 actionCopy:
@@ -3505,10 +3597,48 @@ backgroundWorkHeartbeat:
   message: "心跳"
 backgroundWorkOther:
   message: "后台"
+backgroundWorkNoOutput:
+  message: "还没有输出"
+backgroundWorkOutput:
+  message: "显示输出"
 backgroundWorkStop:
   message: "停止"
 backgroundWorkStopping:
   message: "正在停止…"
+swarmProgress:
+  message: "蜂群 {done}/{total}"
+swarmTitle:
+  message: "蜂群"
+swarmBudget:
+  message: "{cost} / {maxCost}，{minutes} / {maxMinutes} 分钟"
+swarmCounts:
+  message: "{running} 个运行中，{waiting} 个等待中"
+swarmTaskRunning:
+  message: "运行中"
+swarmTaskWaiting:
+  message: "等待中"
+swarmTaskDone:
+  message: "已完成"
+swarmTaskRetries:
+  message: "{count, plural, other {已重试 # 次}}"
+swarmWaitLimit:
+  message: "其他工作者完成后开始"
+swarmWaitRoom:
+  message: "有电脑空闲时开始"
+swarmWaitHost:
+  message: "目前没有电脑能接手"
+swarmWaitRetry:
+  message: "失败，稍后自动继续"
+swarmWaitRetryAt:
+  message: "失败，{time} 自动继续"
+swarmEnd:
+  message: "结束蜂群"
+swarmEnding:
+  message: "正在结束…"
+swarmEndTitle:
+  message: "结束这个蜂群？"
+swarmEndMessage:
+  message: "等待中的任务会取消，运行中的工作者会停止。已提交的内容保留在各自的分支上。"
 subagentsPill:
   message: "{count} 个子智能体"
 subagentsRunning:
@@ -3585,6 +3715,8 @@ connAnyTLSRefused:
   message: "AnyTLS 服务器断开了连接，请检查 AnyTLS 密码。"
 connAnyTLSCertificate:
   message: "AnyTLS 服务器的证书不受信任。如果这是你自己服务器的证书，请用这个指纹重新添加电脑：{fingerprint}"
+connHostName:
+  message: "电脑有响应，但不接受 {name} 这个名称。请改用它的 IP 地址，或在那台电脑的“设置 > 主机 > 配对用的其他地址”中添加这个名称。"
 connLocalNetworkDenied:
   message: "没有本地网络权限，无法连接 {host}。请在“设置 > 隐私与安全性 > 本地网络”中为 Kaji 打开。"
 sideChatAllowChanges:
@@ -3894,7 +4026,7 @@ gitReviews:
 gitReviewsEmpty:
   message: 暂无评审或评论
 diffAllChanges:
-  message: 分支 vs base
+  message: 分支全部更改
 diffIgnoreWhitespace:
   message: 隐藏空白更改
 diffBinaryFile:
@@ -4191,6 +4323,12 @@ editorRevealInFiles:
   message: 在文件中显示
 editorBinaryFile:
   message: 这是二进制文件，无法显示。
+editorLargeFile:
+  message: 此文本过大，无法编辑。
+editorShowAnyway:
+  message: 仍然显示
+editorFileTooLarge:
+  message: 此文本过大，无法显示。
 editorTableEmpty:
   message: 这个文件是空的。
 mediaUnavailable:
@@ -4295,10 +4433,20 @@ settingsTerminalHooks:
   message: 终端智能体钩子
 settingsTerminalHooksDetail:
   message: 显示终端中运行的 Claude Code、Codex 和 OpenCode 的状态并发送通知。会在它们的配置文件中安装钩子。
+settingsTerminalHooksFailed:
+  message: "部分钩子无法更改：{reason}"
 settingsWorktreeFolder:
   message: 新 worktree 的存放位置
 settingsWorktreeFolderDefault:
   message: 仓库旁边
+settingsBranchPrefix:
+  message: 新分支的前缀
+settingsBaseBranch:
+  message: 基准分支
+settingsBaseBranchDefault:
+  message: 各仓库的默认分支
+settingsPushAfterCommit:
+  message: 每次提交后推送
 settingsCleanupTitle:
   message: 工作区清理
 settingsCleanupMerged:
@@ -4377,6 +4525,10 @@ schedulesTargetNewSession:
   message: "每次新建会话"
 schedulesTargetExistingSession:
   message: "已有会话（心跳）"
+schedulesTargetBot:
+  message: "机器人"
+schedulesBotRequired:
+  message: "请选择机器人"
 schedulesSession:
   message: "会话"
 schedulesSessionRequired:
@@ -4613,6 +4765,12 @@ daemonKeepAwakePartialNotice:
   message: "正在部分保持电脑唤醒"
 daemonKeepAwakeFailed:
   message: "无法保持唤醒：{reason}"
+settingsAgentIdle:
+  message: 释放空闲智能体的时间
+settingsAgentIdleDesc:
+  message: 释放无事可做的 Claude Code 占用的内存，下一条消息会让它接着原来的对话重新启动。
+settingsAgentIdleNever:
+  message: 从不
 daemonRunningWork:
   message: "运行中的工作"
 daemonRunningWorkDetail:
@@ -4712,47 +4870,25 @@ daemonRunAsService:
 daemonRunAsServiceDetail:
   message: "由 launchd 或 systemd 在登录时启动守护进程，崩溃后自动重启，无需打开应用"
 clusterTitle:
-  message: "运行中的守护进程"
-clusterBalancer:
-  message: "负载均衡器"
-clusterBalancerDetail:
-  message: "客户端和工作进程只连接负载均衡器，由它为每个连接选择守护进程"
-clusterAlone:
-  message: "承担所有工作，没有负载均衡器"
-clusterActive:
-  message: "活动"
-clusterDraining:
-  message: "排空中"
+  message: "版本"
 clusterUpdating:
   message: "更新中"
 clusterWaiting:
   message: "等待中"
 clusterFailed:
   message: "失败"
-clusterNewWork:
-  message: "负载均衡器把所有工作分配到这里"
-clusterDrainingDetail:
-  message: "负载均衡器不再分配工作到这里，脚本结束后退出"
-clusterStandbyDetail:
-  message: "正在启动，就绪后负载均衡器会把工作分配到这里"
 clusterUptime:
   message: "已运行 {time}"
-clusterWorkers:
-  message: "{count} 个工作进程"
-clusterTerminals:
-  message: "{count} 个终端"
-clusterScripts:
-  message: "{count} 个脚本"
 clusterLastChange:
   message: "最近一次更换"
 clusterRolloutRunning:
-  message: "负载均衡器正在把工作从 v{from} 转到 v{to}"
+  message: "正在从 v{from} 更换到 v{to}"
 clusterRolloutWaiting:
-  message: "守护进程空闲后，负载均衡器会把工作转到 v{to}（{reason}）"
+  message: "守护进程空闲后会更换到 v{to}（{reason}）"
 clusterRolloutFailed:
-  message: "负载均衡器未能把工作转到 v{to}：{reason}"
+  message: "未能更换到 v{to}：{reason}"
 clusterRolloutDone:
-  message: "负载均衡器已把工作从 v{from} 转到 v{to}"
+  message: "已从 v{from} 更换到 v{to}"
 clusterUpdates:
   message: "守护进程更新"
 clusterUnmanaged:
@@ -4779,26 +4915,76 @@ clusterUpdateSoon:
   message: "即将进行首次检查"
 clusterUpdateNow:
   message: "立即更新"
-clusterDrain:
-  message: "排空"
 clusterRollBack:
   message: "回退"
-clusterStopScripts:
-  message: "停止脚本"
-clusterDrainTitle:
-  message: "要排空此守护进程吗？"
-clusterDrainActiveText:
-  message: "负载均衡器会把所有工作转到同版本的新守护进程。会话、终端和脚本继续运行，已有连接会重新连接。"
-clusterDrainScriptsText:
-  message: "这会停止它仍在运行的 {count} 个脚本，然后守护进程退出。"
 clusterRollBackTitle:
   message: "要回退到 v{version} 吗？"
 clusterRollBackText:
-  message: "负载均衡器会把所有工作转到上一版本，自动更新会跳过当前版本。会话、终端和脚本继续运行，但数据库保持新版本修改后的状态。"
+  message: "守护进程会回到上一版本，自动更新会跳过当前版本。会话、终端和脚本继续运行，但数据库保持新版本修改后的状态。"
 daemonStorage:
   message: "存储空间"
 daemonStorageShow:
   message: "查看占用"
+dataFileTitle:
+  message: "全部数据"
+dataFileDetail:
+  message: "项目、对话、设置和保存的密钥，放在一个加密文件里"
+dataFileElsewhere:
+  message: "这个守护进程不是由 Kaji 启动的，请用 kaji daemon import 导入。"
+dataFileExport:
+  message: "导出数据"
+dataFileImport:
+  message: "导入数据"
+dataFileExportHint:
+  message: "请设置至少 8 个字符的密码。没有密码，任何人都打不开这个文件，你自己也不行。"
+dataFilePassword:
+  message: "密码"
+dataFileAgain:
+  message: "再次输入密码"
+dataFileChoose:
+  message: "选择位置…"
+dataFileOpen:
+  message: "打开"
+dataFileExported:
+  message: "已写入 {file}。请保管好密码。"
+dataFileMade:
+  message: "由 Kaji {version} 于 {date} 生成"
+dataFileReplaces:
+  message: "它会替换这台电脑上的项目、对话、设置和保存的密钥。原来的数据会保留，可以撤销。"
+dataFileMoved:
+  message: "另一台电脑不再运行 Kaji"
+dataFileMovedDetail:
+  message: "定时任务、机器人和等待发送的消息会在这里继续"
+dataFileBusy:
+  message: "这里还有任务在运行，请等它结束或先停止它。"
+dataFileReplace:
+  message: "替换"
+dataFileImported:
+  message: "数据已导入。"
+dataFileUndone:
+  message: "已恢复导入前的数据。"
+dataFileStopped:
+  message: "为避免重复运行，以下内容已暂停或略去：{list}"
+dataFileMissing:
+  message: "这台电脑上没有的项目文件夹："
+dataFileSchedules:
+  message: "{count} 个定时任务"
+dataFileBots:
+  message: "{count} 个机器人"
+dataFileBoards:
+  message: "{count} 个看板"
+dataFileGoals:
+  message: "{count} 个目标"
+dataFileWorkflows:
+  message: "{count} 次工作流运行"
+dataFileTimedWorkflows:
+  message: "{count} 个定时工作流"
+dataFileMessages:
+  message: "{count} 条等待发送的消息"
+dataFileExportShort:
+  message: "导出…"
+dataFileImportShort:
+  message: "导入…"
 storageConversations:
   message: "对话"
 storageSearch:
@@ -5009,6 +5195,10 @@ pluginsReload:
   message: "重新加载"
 pluginsReloaded:
   message: "插件已重新加载"
+pluginsChatTitle:
+  message: "聊天"
+pluginsChat:
+  message: "它可以把 {service} 的消息带给你的机器人。在你允许之前，任何聊天都得不到回答。"
 pluginsInstalledToast:
   message: "插件已安装"
 pluginsLogs:
@@ -5083,6 +5273,8 @@ browserProfileOf:
   message: "浏览器配置方案：{name}"
 browserProfileDefault:
   message: "默认"
+browserProfileThrough:
+  message: "经由 {name}"
 browserProfileNew:
   message: "新建配置方案"
 browserProfileRename:
@@ -5123,6 +5315,10 @@ settingsUsageLimitAutoResume:
   message: 用量上限重置后自动继续
 settingsUsageLimitAutoResumeDetail:
   message: Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续
+settingsArchiveFinished:
+  message: 归档已完成的对话
+settingsArchiveFinishedDetail:
+  message: 改动尚未提交、推送或合并的对话会保留。归档后的对话仍可在对话搜索中找到。
 settingsFailedChecks:
   message: 把失败的检查交给会话
 settingsFailedChecksDetail:
@@ -5237,6 +5433,10 @@ skillsRepoProblemTwice:
   message: "仓库中有另一个同名技能"
 skillsRepoProblemTooLarge:
   message: "文件过多或过大"
+sessionIsArchived:
+  message: 此对话已归档
+sessionRestore:
+  message: 恢复
 sessionArchivedToast:
   message: "已归档 {title}"
 sessionNothingToArchive:
@@ -5659,6 +5859,26 @@ goalTurnRowOf:
   message: "目标第 {turn}/{max} 轮"
 goalAchieved:
   message: "目标已达成 · {count, plural, other {# 轮}} · {duration}"
+goalSet:
+  message: "设置目标…"
+goalChange:
+  message: "修改目标…"
+goalObjective:
+  message: "持续工作直到"
+goalObjectiveExample:
+  message: "测试全部通过，并且没有 lint 警告"
+goalMaxTurns:
+  message: "回合上限"
+goalMaxTokens:
+  message: "token 上限"
+goalNoLimit:
+  message: "不限"
+goalNoLimitHint:
+  message: "留空表示不限"
+goalStart:
+  message: "开始"
+goalSaveAndResume:
+  message: "保存并继续"
 goalNeedsSession:
   message: 先选择一个会话再设置目标
 goalNoAttachments:
@@ -5691,8 +5911,6 @@ schedulesUntil:
   message: "结束条件"
 homeStartInPlace:
   message: "不用 worktree 启动"
-goalCommandUsage:
-  message: "/goal <目标> 设置目标；/goal pause、resume 或 clear 控制目标"
 usageDurationDaysHours:
   message: "{days}天{hours}小时"
 usageDurationHoursMinutes:
@@ -5716,7 +5934,7 @@ shellFolderCreated:
 shellClonedInto:
   message: "已克隆到 {path}"
 shellAboutKaji:
-  message: "关于 Kaji"
+  message: "关于 {name}"
 shellAddProject:
   message: "添加项目"
 shellAddSelected:
@@ -5930,7 +6148,7 @@ shellOnboardReviewDraft:
 shellOnboardDefaultAgent:
   message: "默认智能体"
 shellOnboardWelcome:
-  message: "欢迎使用 Kaji"
+  message: "欢迎使用 {name}"
 shellOpen:
   message: "打开"
 shellOpenInNewWindow:
@@ -6331,9 +6549,21 @@ botsChatTokenRefused:
 botsChatAppRefused:
   message: "{service} 拒绝了 App ID 或密钥。"
 botsFeishuNeeds:
-  message: "在开发者后台，应用需要：启用机器人，发布版本，开通权限 im:message.p2p_msg:readonly、im:message.group_at_msg:readonly、im:message:send_as_bot，并用长连接订阅事件 im.message.receive_v1。"
+  message: "在开发者后台，应用需要：启用机器人，发布版本，开通权限 im:message.p2p_msg:readonly、im:message.group_at_msg:readonly、im:message:send_as_bot，并用长连接订阅事件 im.message.receive_v1。收发文件还需要 im:message:readonly 和 im:resource。"
 botsDingtalkNeeds:
   message: "在开发者后台，应用需要：Stream 模式的机器人，并发布版本。"
+botsPluginPick:
+  message: "选择插件"
+botsPluginNone:
+  message: "没有已安装的插件连接聊天服务。"
+botsPluginHint:
+  message: "在 {name} 中你允许的聊天里回答"
+botsPluginGone:
+  message: "插件 {name} 已不再安装。"
+botsPluginOff:
+  message: "插件 {name} 已关闭。"
+botsPluginNoChats:
+  message: "插件 {name} 不提供聊天消息。"
 botsChatTaken:
   message: "另一个程序已在接收此机器人的消息。"
 botsAccessPrincipalPlaceholder:
@@ -6512,6 +6742,11 @@ rewindGitCheckpoint:
   message: "Git 检查点：{ref}"
 browserWebViewUnavailable:
   message: 当前平台不支持内置 WebView
+browserFileElsewhere:
+  message: "此文件不在任何已打开的工作区中。"
+browserOpenFile:
+  message: "在浏览器中打开"
+  description: "Opens an HTML file of the workspace in the browser pane of the app."
 browserForwardDenied:
   message: "此设备无权打开在 {host} 上运行的页面。要允许，请在 {host} 上以“{role}”权限重新配对。"
 browserForwardFailed:
@@ -6724,6 +6959,8 @@ labelsDelete:
   message: 删除标签
 schedulesNamePlaceholder:
   message: 每日安全审查
+schedulesPromptPayload:
+  message: "{body} 是请求正文，{field} 是其中一个字段"
 schedulesPromptPlaceholder:
   message: 运行测试并报告回归
 botsGroupMemoryPlaceholder:
@@ -6798,6 +7035,22 @@ remoteDesktopPrivateLifted:
   message: "有人在那台电脑前取消了遮挡。"
 remoteDesktopVisibleAgain:
   message: "那台电脑的屏幕已恢复显示。"
+remoteDesktopSimulators:
+  message: "模拟器"
+remoteSimulatorShutDown:
+  message: "关机"
+remoteSimulatorForeign:
+  message: "它不是由 Kaji 启动的，可能正被其他程序使用。"
+remoteDeviceMenu:
+  message: "设备"
+remoteDeviceShot:
+  message: "保存截图"
+remoteDeviceTurn:
+  message: "向左旋转"
+remoteDeviceVolumeUp:
+  message: "调高音量"
+remoteDeviceVolumeDown:
+  message: "调低音量"
 remoteDesktopFit:
   message: "让最前面的窗口适应这块屏幕"
 remoteDesktopKeyboard:
@@ -6892,6 +7145,16 @@ settingsSessionComputerUse:
   message: "允许会话操作这台电脑"
 settingsSessionComputerUseDetail:
   message: "会话和机器人可以查看屏幕并操作鼠标和键盘；操作时屏幕顶部会显示圆点"
+settingsComputerUseAsks:
+  message: "会话使用应用前先询问"
+computerAppUse:
+  message: "在这台电脑上使用 {app}"
+computerAppAllowSession:
+  message: "在此会话中允许"
+computerAppAllowed:
+  message: "已在此会话中允许"
+computerAppAlwaysScope:
+  message: "此后任何会话在这台电脑上使用 {app} 前都不再询问。允许的应用列在设置中。"
 settingsRemoteDesktopScreen:
   message: "屏幕录制"
 settingsRemoteDesktopInput:
@@ -7030,6 +7293,18 @@ ruleProposalTitle:
   message: "要设为此项目后续会话的规则吗？"
 ruleProposalDecline:
   message: "不需要"
+skillProposalTitle:
+  message: "要设为后续会话的技能吗？"
+skillProposalReview:
+  message: "查看"
+skillProposalName:
+  message: "名称"
+skillProposalWhen:
+  message: "何时使用"
+skillProposalInstructions:
+  message: "步骤"
+skillsFromSession:
+  message: "来自会话"
 taskRuleReview:
   message: "审阅为规则"
 taskRuleBasis:
@@ -7405,7 +7680,7 @@ stageReady:
 stageCover:
   message: "影片封面"
 stageMissing:
-  message: "未找到渲染器，请安装包含 kaji-stage 的桌面版。"
+  message: "要生成视频，请安装自带渲染器的 Kaji Studio。"
 kilnNew:
   message: "从模板新建"
 kilnArcade:
@@ -8688,6 +8963,10 @@ shellAgentCheckLogin:
   message: "检查登录状态"
 shellAgentSignedIn:
   message: "已登录"
+agentSetUp:
+  message: "设置智能体"
+agentSignedOut:
+  message: "{agent} 尚未登录。"
 shellAgentNotSignedIn:
   message: "未能确认登录状态。请重新登录或测试连接。"
 shellAgentLoginDone:
@@ -8953,11 +9232,11 @@ phoneNewConversation:
 phControlAll:
   message: "全部"
 phControlWaiting:
-  message: "等你"
+  message: "等待输入"
 phControlRunning:
   message: "进行中"
-phControlNew:
-  message: "新结果"
+phControlFinished:
+  message: "已完成"
 phControlFailed:
   message: "失败"
 phControlSnoozed:
@@ -9386,6 +9665,12 @@ kajiAgentServiceKeyKept:
   message: "留空则沿用已保存的 key"
 kajiAgentServiceKeyAgain:
   message: "请输入这个服务的 key"
+kajiAgentServiceHeaders:
+  message: "请求头"
+kajiAgentServiceHeadersForm:
+  message: "名称: 值"
+kajiAgentServiceHeadersWrong:
+  message: "每行写一个请求头，格式为 名称: 值。"
 shellAgentNoService:
   message: "请先在提供商设置里配置模型服务，然后刷新。"
 nsgoBotConnection:
@@ -9400,6 +9685,10 @@ nsgoBotAccessKept:
   message: "留空则沿用已保存的访问码"
 agentAccount:
   message: "账号"
+kajiAgentServiceAnother:
+  message: "再添加一个模型服务"
+kajiAgentServiceAnotherHint:
+  message: "网址、密钥和模型各自分开。"
 agentAccountAnother:
   message: "再添加一个账号"
 agentAccountName:
@@ -9438,6 +9727,8 @@ canvasFailed:
   message: "无法加载画布。"
 nodesTitle:
   message: "节点"
+nodeControl:
+  message: "控制电脑"
 nodeActive:
   message: "运行中"
 nodeDraining:
@@ -9452,6 +9743,8 @@ nodeUptime:
   message: "已运行 {duration}"
 nodeSessions:
   message: "{count} 个会话"
+nodeAppBehind:
+  message: "已有 v{version}。请在那台电脑上更新 Kaji 应用。"
 nodeWorkers:
   message: "{count} 个工作进程"
 nodesActive:
@@ -9494,6 +9787,8 @@ placementMemory:
   message: "不接收自动任务：内存在上限 {limit} 内已无余量"
 placementDisk:
   message: "不接收自动任务：磁盘空间不足，需保留 {size}"
+placementNoSlot:
+  message: "不接收自动任务：目前没有余量再运行一个会话"
 placementTainted:
   message: "仅接收容忍污点 {taints} 的任务"
 placementNoLabel:
@@ -9518,14 +9813,12 @@ placementNotLinked:
   message: "不接收自动任务：未与当前电脑连接"
 placementLimits:
   message: "上限：CPU {cpu}，内存 {memory}，保留磁盘 {disk}"
-nodeDrainTitle:
-  message: "要排空 {host} 上 PID 为 {pid} 的守护进程吗？"
 nodeRollBackTitle:
   message: "要将 {host} 回退到 v{version} 吗？"
 nodeUpdateTitle:
   message: "要立即更新 {host} 上的守护进程吗？"
 nodeUpdateText:
-  message: "Kaji 会查找最新版本，负载均衡器会把所有工作转到该版本。会话、终端和脚本继续运行，已有连接会重新连接。"
+  message: "Kaji 会查找并安装最新版本。会话、终端和脚本继续运行，已有连接会重新连接。"
 settingsPlacement:
   message: "自动任务"
 settingsPlacementAccept:
@@ -9702,3 +9995,9 @@ callMicOn:
   message: "取消麦克风静音"
 callHasMicrophone:
   message: "语音通话正在使用麦克风"
+phoneDemoStart:
+  message: "不连接电脑，先试一试"
+phoneDemo:
+  message: "这是演示"
+phoneDemoLeave:
+  message: "退出"

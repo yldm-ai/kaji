@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -24,7 +26,7 @@ func runGitEnv(ctx context.Context, cwd string, env []string, args ...string) (s
 
 // runGitInput is runGitEnv with input on standard input.
 func runGitInput(ctx context.Context, cwd string, env []string, input string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := gitbin.Command(ctx, args...)
 	cmd.Dir = cwd
 	cmd.Env = gitEnv(env...)
 	cmd.Stdin = strings.NewReader(input)
@@ -44,11 +46,20 @@ func SnapshotTree(ctx context.Context, cwd string) (string, error) {
 
 // snapshotTree is SnapshotTree. With partial it leaves out the files git cannot add, such as one that only another user may read or a repository without a commit, instead of failing.
 func snapshotTree(ctx context.Context, cwd string, partial bool) (string, error) {
-	top, err := runGit(ctx, cwd, "rev-parse", "--show-toplevel")
+	paths, err := runGit(ctx, cwd, "rev-parse", "--show-toplevel", "--path-format=absolute", "--git-path", "index")
 	if err != nil {
 		return "", err
 	}
-	top = strings.TrimSpace(top)
+	top, real, _ := strings.Cut(strings.TrimSpace(paths), "\n")
+	if strings.Contains(real, "\n") {
+		// The folder has a line break in its name, so each path is asked for alone.
+		if top, err = runGit(ctx, cwd, "rev-parse", "--show-toplevel"); err != nil {
+			return "", err
+		}
+		top = strings.TrimSpace(top)
+		real, _ = runGit(ctx, top, "rev-parse", "--path-format=absolute", "--git-path", "index")
+		real = strings.TrimSpace(real)
+	}
 	dir, err := os.MkdirTemp("", "kaji-snapshot-")
 	if err != nil {
 		return "", err
@@ -58,19 +69,16 @@ func snapshotTree(ctx context.Context, cwd string, partial bool) (string, error)
 	env := []string{"GIT_INDEX_FILE=" + index}
 
 	seeded := false
-	if real, err := runGit(ctx, top, "rev-parse", "--path-format=absolute", "--git-path", "index"); err == nil {
-		real = strings.TrimSpace(real)
-		// The copy keeps the index's modification time: git trusts a cached stat only for files last modified before the index was written ("racy git"), so a fresh mtime would hide a same-size edit made in the second the index was last written. The time is read first, so an index rewritten meanwhile only makes git rehash more.
-		if info, err := os.Stat(real); err == nil {
-			if raw, err := os.ReadFile(real); err == nil && os.WriteFile(index, raw, 0o600) == nil {
-				seeded = os.Chtimes(index, info.ModTime(), info.ModTime()) == nil
-			}
+	// The copy keeps the index's modification time: git trusts a cached stat only for files last modified before the index was written ("racy git"), so a fresh mtime would hide a same-size edit made in the second the index was last written. The time is read first, so an index rewritten meanwhile only makes git rehash more.
+	if info, err := os.Stat(real); err == nil {
+		if raw, err := os.ReadFile(real); err == nil && os.WriteFile(index, raw, 0o600) == nil {
+			seeded = os.Chtimes(index, info.ModTime(), info.ModTime()) == nil
 		}
 	}
 	if !seeded {
 		base := "HEAD"
 		if _, err := runGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
-			base = emptyTreeObjectID
+			base = emptyTree(ctx, top)
 		}
 		if _, err := runGitEnv(ctx, top, env, "read-tree", base); err != nil {
 			return "", err
@@ -148,10 +156,13 @@ func pinSnapshot(ctx context.Context, cwd, ref string, partial bool) (string, er
 // PinTree keeps an already inspected tree reachable without snapshotting a moving working directory twice.
 func PinTree(ctx context.Context, cwd, ref, tree string) (string, error) {
 	args := []string{"commit-tree", tree, "-m", "kaji checkpoint"}
-	if head, err := runGit(ctx, cwd, "rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
-		args = append(args, "-p", strings.TrimSpace(head))
+	out, err := runGitEnv(ctx, cwd, snapshotIdentity, append(args, "-p", "HEAD")...)
+	if err != nil {
+		// Only a repository without a commit has no parent to name.
+		if _, headErr := runGit(ctx, cwd, "rev-parse", "--verify", "--quiet", "HEAD"); headErr != nil {
+			out, err = runGitEnv(ctx, cwd, snapshotIdentity, args...)
+		}
 	}
-	out, err := runGitEnv(ctx, cwd, snapshotIdentity, args...)
 	if err != nil {
 		return "", err
 	}
@@ -197,9 +208,21 @@ func RestorePreview(ctx context.Context, cwd, ref string) (preview protocol.Rewi
 		return protocol.RewindPreview{}, true, err
 	}
 	lines := parseNumstatZ(numstat)
-	fields := strings.Split(status, "\x00")
-	for i := 0; i+1 < len(fields); i += 2 {
-		if fields[i] == "D" {
+	rest := status
+	for len(rest) > 0 {
+		nul1 := strings.IndexByte(rest, 0)
+		if nul1 < 0 {
+			break
+		}
+		code := rest[:nul1]
+		rest = rest[nul1+1:]
+		nul2 := strings.IndexByte(rest, 0)
+		if nul2 < 0 {
+			break
+		}
+		path := rest[:nul2]
+		rest = rest[nul2+1:]
+		if code == "D" {
 			preview.Kept++
 			continue
 		}
@@ -207,8 +230,8 @@ func RestorePreview(ctx context.Context, cwd, ref string) (preview protocol.Rewi
 		if len(preview.Files) == protocol.RewindPreviewFiles {
 			continue
 		}
-		st := lines[fields[i+1]]
-		preview.Files = append(preview.Files, protocol.RewindFile{Path: fields[i+1], Additions: st.add, Deletions: st.del, Binary: st.binary, Restored: fields[i] == "A" && !onDisk(cwd, fields[i+1])})
+		st := lines[path]
+		preview.Files = append(preview.Files, protocol.RewindFile{Path: path, Additions: st.add, Deletions: st.del, Binary: st.binary, Restored: code == "A" && !onDisk(cwd, path)})
 	}
 	return preview, true, nil
 }
@@ -232,9 +255,18 @@ func DeleteRefs(ctx context.Context, cwd, prefix string) error {
 		return err
 	}
 	var refs []string
-	for _, ref := range strings.Split(strings.TrimSpace(out), "\n") {
-		if ref = strings.TrimSpace(ref); ref != "" {
-			refs = append(refs, ref)
+	trimmed := strings.TrimSpace(out)
+	for len(trimmed) > 0 {
+		var line string
+		if nl := strings.IndexByte(trimmed, '\n'); nl >= 0 {
+			line = trimmed[:nl]
+			trimmed = trimmed[nl+1:]
+		} else {
+			line = trimmed
+			trimmed = ""
+		}
+		if line = strings.TrimSpace(line); line != "" {
+			refs = append(refs, line)
 		}
 	}
 	if len(refs) == 0 {
@@ -250,18 +282,19 @@ func DeleteRefs(ctx context.Context, cwd, prefix string) error {
 		defer cancel()
 	}
 	var stdin strings.Builder
+	stdin.Grow(len(out) + len(refs)*9)
 	for _, ref := range refs {
 		stdin.WriteString("delete ")
 		stdin.WriteString(ref)
 		stdin.WriteByte('\x00')
 		stdin.WriteByte('\x00')
 	}
-	cmd := exec.CommandContext(ctx, "git", "update-ref", "-z", "--stdin")
+	cmd := gitbin.Command(ctx, "update-ref", "-z", "--stdin")
 	cmd.Dir = cwd
 	cmd.Env = gitEnv()
 	cmd.Stdin = strings.NewReader(stdin.String())
 	cmd.WaitDelay = gitGrace
-	stopWithChildren(cmd)
+	procgroup.StopSession(cmd)
 	if out, err := cmd.CombinedOutput(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return fmt.Errorf("git update-ref -z --stdin: %s", strings.TrimSpace(string(out)))
 	}

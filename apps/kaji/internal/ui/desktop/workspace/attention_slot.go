@@ -186,6 +186,12 @@ func slotHeader(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// cardTitle has a line at the head of a card go on in the next one where the conversation is narrow.
+func cardTitle(t core.Text) core.Text {
+	t.Style.FlexShrink, t.Style.MinWidth = core.Shrink(1), core.Pt(0)
+	return t
+}
+
 // AttentionCard is card c as the attention slot shows it, for Home's detail pane, which decides the selected row's card with the same buttons.
 func AttentionCard(cx *core.Scope, app *state.AppState, c state.SlotCard) core.Node {
 	return slotCardBody(cx, app, c, func() bool { return false })
@@ -212,6 +218,8 @@ func slotCardBody(cx *core.Scope, app *state.AppState, c state.SlotCard, focused
 		return sessionMovedCard(cx, app, c.Session.ID)
 	case state.SlotRuleProposal:
 		return ruleProposalCard(cx, app, c.Session.ID, strings.TrimPrefix(c.Key, "rule:"))
+	case state.SlotSkillProposal:
+		return skillProposalCard(cx, app, c.Session.ID, strings.TrimPrefix(c.Key, "skill:"))
 	}
 	return core.Group{}
 }
@@ -237,18 +245,34 @@ func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focus
 	decide := func(dec protocol.PermissionDecision) func() {
 		return func() { app.DecidePermission(c, dec, "") }
 	}
+	// In a narrow conversation such a button cuts what it covers, which the tip says in full.
+	always := func(id string, text func() string, press func()) core.Node {
+		return core.View{Style: core.Style{Direction: core.Row, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}, Children: []core.Node{ui.Tooltip{
+			TextFunc: text,
+			Style:    core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+			Trigger: motion.Action{
+				TestID: id, TextFunc: text, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: press,
+				Style:     core.Style{MaxWidth: core.Pct(100), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+				TextStyle: core.Style{NumberOfLines: 1, TextOverflow: core.EllipsizeTail, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+			},
+		}}}
+	}
 	// An agent that puts the command into the tool's name has no tool-wide answer worth offering beside the command's.
 	toolWide := core.Node(core.Group{})
 	if len(p.AlwaysRules) > 0 && p.ToolName != "" && !strings.Contains(p.ToolName, " ") {
-		toolWide = motion.Action{
-			TestID: "perm-allow-always-tool",
-			TextFunc: func() string {
-				return locales.PermissionAllowAlwaysAny(cx, workspace.ClipLabel(protocol.ToolLabel(p.ToolName), 40))
-			},
-			Variant: ui.ButtonSecondary,
-			Size:    ui.SizeSmall,
-			OnPress: decide(protocol.PermissionAllowAlways),
-		}
+		toolWide = always("perm-allow-always-tool", func() string {
+			return locales.PermissionAllowAlwaysAny(cx, workspace.ClipLabel(protocol.ToolLabel(p.ToolName), 40))
+		}, decide(protocol.PermissionAllowAlways))
+	}
+	asked := core.Node(core.Text{
+		Content:   reviewdata.NonEmpty(p.Command, p.Description),
+		Style:     core.Style{FontFamily: ui.Mono, FontSize: 12},
+		StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+	})
+	once := locales.PermissionAllowOnce
+	if p.App != nil {
+		asked = theme.Textf(func() string { return locales.ComputerAppUse(cx, p.App.Name) }, 13, ui.Regular, colors.Muted)
+		once = locales.ComputerAppAllowSession
 	}
 	return core.View{
 		TestID: "permission-card",
@@ -258,32 +282,22 @@ func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focus
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
 					theme.Icon(lucide.ShieldAlert, 16, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
-					theme.Textf(func() string { return locales.PermissionTitle(cx) + " · " + protocol.ToolLabel(p.ToolName) }, 13, ui.Medium, colors.Text),
+					cardTitle(theme.Textf(func() string { return locales.PermissionTitle(cx) + " · " + protocol.ToolLabel(p.ToolName) }, 13, ui.Medium, colors.Text)),
 				},
 			},
-			core.Text{
-				Content:   reviewdata.NonEmpty(p.Command, p.Description),
-				Style:     core.Style{FontFamily: ui.Mono, FontSize: 12},
-				StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
-			},
+			asked,
 			autoReviewNoteRow(cx, p.AutoReview),
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8},
 				Children: []core.Node{
 					slotKeyed(cx, app, focused, "attention.approve", motion.Action{
 						TestID:   "perm-allow-once",
-						TextFunc: func() string { return locales.PermissionAllowOnce(cx) },
+						TextFunc: func() string { return once(cx) },
 						Variant:  ui.ButtonPrimary,
 						Size:     ui.SizeSmall,
 						OnPress:  decide(protocol.PermissionAllowOnce),
 					}),
-					slotKeyed(cx, app, focused, "attention.approve_always", motion.Action{
-						TestID:   "perm-allow-always",
-						TextFunc: func() string { return alwaysAllowText(cx, p) },
-						Variant:  ui.ButtonSecondary,
-						Size:     ui.SizeSmall,
-						OnPress:  func() { app.AlwaysAllowCard(c) },
-					}),
+					slotKeyed(cx, app, focused, "attention.approve_always", always("perm-allow-always", func() string { return alwaysAllowText(cx, p) }, func() { app.AlwaysAllowCard(c) })),
 					toolWide,
 					slotKeyed(cx, app, focused, "attention.deny", motion.Action{
 						TestID:   "perm-deny",
@@ -301,6 +315,8 @@ func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focus
 // alwaysAllowText names what "always allow" covers from then on, so the user sees it before pressing.
 func alwaysAllowText(cx *core.Scope, p protocol.SessionPermissionRequest) string {
 	switch {
+	case p.App != nil:
+		return locales.PhoneAlwaysAllow(cx, workspace.ClipLabel(p.App.Name, 40))
 	case len(p.AlwaysRules) == 0:
 		return locales.PermissionAllowAlways(cx)
 	case p.AlwaysRules[0].Exact:
@@ -356,7 +372,7 @@ func slotKeyed(cx *core.Scope, app *state.AppState, focused func() bool, id stri
 	colors := ui.ColorsOf(cx)
 	key := func() string { return shortcuts.Display(cx, app.Shell.ShortcutCombo(id)) }
 	return core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MaxWidth: core.Pct(100)},
 		Children: []core.Node{
 			core.Show{
 				When: func() bool { return focused() && key() != "" },

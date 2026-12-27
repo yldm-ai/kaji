@@ -98,14 +98,21 @@ func deleteCronWakeState(c *cron.Cron) {
 // wallNow strips the monotonic reading, so elapsed time includes any system sleep.
 func wallNow() time.Time { return time.Now().Round(0) }
 
-// Slept reports whether a tick read at now, after the one read at prev, spanned a system sleep.
-func Slept(prev, now time.Time) bool { return now.Sub(prev) > Tick+SuspendGap }
+// clockBack is how far the clock must be set back to count. After a smaller correction what already ran must not run again.
+const clockBack = time.Hour
 
-// Watch calls reconcile with the wall-clock time every Tick until ctx ends, with whether the host slept since the previous tick.
+// Slept reports whether a tick read at now, after the one read at prev, spanned a system sleep. A clock that was set back far counts too: the cron waits for times by the old clock.
+func Slept(prev, now time.Time) bool {
+	d := now.Sub(prev)
+	return d > Tick+SuspendGap || d < -clockBack
+}
+
+// Watch calls reconcile with the wall-clock time every Tick until ctx ends, with whether the host slept since the previous tick, or was set to another time zone.
 func Watch(ctx context.Context, reconcile func(now time.Time, slept bool)) {
 	t := time.NewTicker(Tick)
 	defer t.Stop()
-	prev := wallNow()
+	lookAtZone()
+	prev, zone := wallNow(), Zone()
 	for {
 		select {
 		case <-ctx.Done():
@@ -113,12 +120,14 @@ func Watch(ctx context.Context, reconcile func(now time.Time, slept bool)) {
 		case <-t.C:
 		}
 		now := wallNow()
-		reconcile(now, Slept(prev, now))
-		prev = now
+		lookAtZone()
+		here := Zone()
+		reconcile(now, Slept(prev, now) || here != zone)
+		prev, zone = now, here
 	}
 }
 
-// Reconcile catches the cron up at now. An entry whose fire is more than Tick in the past missed it while the host slept: its job is returned to run once (missed fires are not replayed one by one). Missed entries, and every entry after a sleep, are added again so their next fire is computed from now and the cron's timer is re-armed. entries maps the caller's keys to entry IDs and is updated in place; the caller holds the lock that guards it and runs the returned jobs after releasing it.
+// Reconcile catches the cron up at now. An entry whose fire is more than Tick in the past, or in the past at all after a sleep, missed it while the host slept: its job is returned to run once (missed fires are not replayed one by one). Missed entries, and every entry after a sleep, are added again so their next fire is computed from now and the cron's timer is re-armed. entries maps the caller's keys to entry IDs and is updated in place; the caller holds the lock that guards it and runs the returned jobs after releasing it.
 func Reconcile(c *cron.Cron, entries map[string]cron.EntryID, now time.Time, slept bool) []cron.Job {
 	if len(entries) == 0 {
 		return nil
@@ -223,7 +232,8 @@ func Reconcile(c *cron.Cron, entries map[string]cron.EntryID, now time.Time, sle
 			continue
 		}
 		e := &all[idx]
-		late := !e.Next.IsZero() && now.Sub(e.Next) > Tick
+		// After a sleep the cron's timer is behind, and adding the entry again moves on past a fire that is due by now.
+		late := !e.Next.IsZero() && (now.Sub(e.Next) > Tick || slept && !e.Next.After(now))
 		if !late && !slept {
 			continue
 		}

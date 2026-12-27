@@ -32,18 +32,53 @@ type RouteTransport struct {
 
 // OpenRoute opens a routed session to hostID (a connected host id, serverId or name) on this client's daemon.
 func (c *Client) OpenRoute(ctx context.Context, hostID string) (*RouteTransport, error) {
-	var res protocol.HostRouteOpenResponse
-	if err := c.Call(ctx, protocol.MsgHubRouteOpenReq, protocol.HostRouteOpenRequest{HostID: hostID}, &res); err != nil {
+	return c.OpenRouteWith(ctx, protocol.HostRouteOpenRequest{HostID: hostID})
+}
+
+// OpenRouteWith is OpenRoute with all that the request can say.
+func (c *Client) OpenRouteWith(ctx context.Context, req protocol.HostRouteOpenRequest) (*RouteTransport, error) {
+	rt := &RouteTransport{parent: c, in: make(chan routeFrame, 1024), done: make(chan struct{})}
+	// The route is known before the next frame is read: the host may hang up right behind the reply, and nothing else would end the route.
+	reply, err := c.startOnDaemon(ctx, protocol.MsgHubRouteOpenReq, req, rt.opened, c.closeUnusedRoute)
+	if err == nil {
+		var res protocol.HostRouteOpenResponse
+		err = json.Unmarshal(reply.Data, &res)
+	}
+	if err != nil {
+		c.mu.Lock()
+		delete(c.routes, rt.routeID)
+		c.mu.Unlock()
+		rt.fail(err)
 		return nil, err
 	}
-	rt := &RouteTransport{parent: c, routeID: res.RouteID, in: make(chan routeFrame, 1024), done: make(chan struct{})}
+	return rt, nil
+}
+
+// closeUnusedRoute closes a route that the daemon opened after its caller stopped waiting. The daemon would keep its connection to the host for as long as this client stays connected.
+func (c *Client) closeUnusedRoute(sm protocol.SessionMessage) {
+	var res protocol.HostRouteOpenResponse
+	if json.Unmarshal(sm.Data, &res) != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = c.Call(ctx, protocol.MsgHubRouteCloseReq, protocol.HostRouteCloseRequest{RouteID: res.RouteID, Reason: "nobody waits for the route"}, nil)
+}
+
+// opened takes the reply to the request that opens the route.
+func (rt *RouteTransport) opened(sm protocol.SessionMessage) {
+	var res protocol.HostRouteOpenResponse
+	if sm.Type == protocol.MsgRPCError || json.Unmarshal(sm.Data, &res) != nil {
+		return
+	}
+	c := rt.parent
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	rt.routeID = res.RouteID
 	if c.routes == nil {
 		c.routes = make(map[string]*RouteTransport)
 	}
 	c.routes[res.RouteID] = rt
-	c.mu.Unlock()
-	return rt, nil
 }
 
 // RouteDialer returns an Options.Dialer that opens a fresh route to hostID through parent for every connection attempt.
@@ -295,6 +330,12 @@ func (rt *RouteTransport) Read(ctx context.Context) (websocket.MessageType, []by
 	case f := <-rt.in:
 		return f.typ, f.data, nil
 	case <-rt.done:
+		// A frame and the end can both have arrived since the look above, and select takes either.
+		select {
+		case f := <-rt.in:
+			return f.typ, f.data, nil
+		default:
+		}
 		rt.mu.Lock()
 		err := rt.err
 		rt.mu.Unlock()

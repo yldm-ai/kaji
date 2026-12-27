@@ -3,7 +3,6 @@ package state
 import (
 	"cmp"
 	"context"
-	"hash/fnv"
 	"maps"
 	"slices"
 	"strings"
@@ -83,33 +82,45 @@ type sessionSource struct {
 	reports        []protocol.ControlSessionReport
 }
 
+type sessionMergeKey struct {
+	serverID string
+	id       string
+}
+
 // mergeSessions lists each session of the sources once, the one that changed last first. What a reachable host says goes before what is remembered of it, then the newer record, then the app's own.
 func mergeSessions(sources []sessionSource) []SessionEntry {
 	known := make(map[string]sessionSource, len(sources))
-	for _, s := range sources {
-		known[s.serverID] = s
+	total := 0
+	for i := range sources {
+		known[sources[i].serverID] = sources[i]
+		total += len(sources[i].reports) + len(sources[i].sessions)
 	}
-	byKey := map[string]SessionEntry{}
+	byKey := make(map[sessionMergeKey]SessionEntry, total)
 	add := func(e SessionEntry) {
-		if have, ok := byKey[e.Key()]; ok && (e.Offline && !have.Offline || e.Offline == have.Offline && have.Updated.After(e.Updated)) {
+		k := sessionMergeKey{serverID: e.ServerID, id: e.ID}
+		if have, ok := byKey[k]; ok && (e.Offline && !have.Offline || e.Offline == have.Offline && have.Updated.After(e.Updated)) {
 			return
 		}
-		byKey[e.Key()] = e
+		byKey[k] = e
 	}
-	for _, s := range sources {
+	for si := range sources {
+		s := &sources[si]
 		for i := range s.reports {
 			r := &s.reports[i]
 			e := SessionEntry{ServerID: cmp.Or(r.ServerID, s.serverID), HostName: r.HostName, ID: r.SessionID, Title: r.Title, Provider: r.Provider, State: r.State, Offline: r.HostOffline || s.offline}
-			for _, at := range []*time.Time{r.UpdatedAt, r.LastActivityAt, r.ProgressAt} {
-				if at != nil {
-					e.Updated = *at
-					break
-				}
+			switch {
+			case r.UpdatedAt != nil:
+				e.Updated = *r.UpdatedAt
+			case r.LastActivityAt != nil:
+				e.Updated = *r.LastActivityAt
+			case r.ProgressAt != nil:
+				e.Updated = *r.ProgressAt
 			}
 			add(e)
 		}
 	}
-	for _, s := range sources {
+	for si := range sources {
+		s := &sources[si]
 		for i := range s.sessions {
 			a := &s.sessions[i]
 			add(SessionEntry{ServerID: s.serverID, HostName: s.name, ID: a.ID, Title: a.Title, Provider: a.Provider, State: protocol.SessionHookState(*a), Updated: a.UpdatedAt, Offline: s.offline})
@@ -123,7 +134,13 @@ func mergeSessions(sources []sessionSource) []SessionEntry {
 		out = append(out, e)
 	}
 	slices.SortFunc(out, func(a, b SessionEntry) int {
-		return cmp.Or(b.Updated.Compare(a.Updated), strings.Compare(a.Key(), b.Key()))
+		if c := b.Updated.Compare(a.Updated); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.ServerID, b.ServerID); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
 	})
 	return out
 }
@@ -150,33 +167,48 @@ func NewSessionList(cx *core.Scope, app *AppState, shown func() bool) *SessionLi
 	cx.Cleanup(func() { l.gone = true })
 	l.Entries = core.NewMemoFunc(cx, func() []SessionEntry { return mergeSessions(l.sources()) }, slices.Equal[[]SessionEntry])
 	// A host that comes back is asked at once, and so is everybody when a session leaves what the app follows: it was archived or deleted, which only the host can tell.
-	followed := core.NewMemo(cx, func() uint64 {
-		var sum uint64
-		add := func(parts ...string) {
-			h := fnv.New64a()
-			for _, p := range parts {
-				_, _ = h.Write([]byte(p + "\x00"))
-			}
-			sum += h.Sum64()
+	fnvPair := func(a, b string) uint64 {
+		const (
+			offset64 = 14695981039346656037
+			prime64  = 1099511628211
+		)
+		h := uint64(offset64)
+		for i := 0; i < len(a); i++ {
+			h ^= uint64(a[i])
+			h *= prime64
 		}
+		h *= prime64 // NUL separator
+		for i := 0; i < len(b); i++ {
+			h ^= uint64(b[i])
+			h *= prime64
+		}
+		h *= prime64 // NUL separator
+		return h
+	}
+	on := core.NewMemo(cx, shown).Get
+	followed := core.NewMemo(cx, func() uint64 {
+		if !on() {
+			return 0
+		}
+		var sum uint64
 		for _, s := range l.sources() {
 			if !s.offline {
-				add("host", s.serverID)
+				sum += fnvPair("host", s.serverID)
 			}
 			for i := range s.sessions {
 				if !s.sessions[i].Archived {
-					add(s.serverID, s.sessions[i].ID)
+					sum += fnvPair(s.serverID, s.sessions[i].ID)
 				}
 			}
 		}
 		return sum
 	}).Get
-	on := core.NewMemo(cx, shown).Get
 	cx.Effect(func() {
-		followed()
-		if on() {
-			cx.Untrack(func() { l.Refresh(nil) })
+		if !on() {
+			return
 		}
+		followed()
+		cx.Untrack(func() { l.Refresh(nil) })
 	})
 	var tick func()
 	tick = func() {
@@ -224,7 +256,7 @@ func (l *SessionList) Missing() []string {
 	return out
 }
 
-// Refresh asks every host the app reaches for its sessions, and runs done, if set, once all have answered or failed to. Each is asked and not only the active one, as any of them can be the control center of hosts the others do not know.
+// Refresh asks the active host for the sessions of its fleet and every other host the app reaches for its own, and runs done, if set, once all have answered or failed to.
 func (l *SessionList) Refresh(done func()) {
 	if done != nil {
 		l.done = append(l.done, done)
@@ -254,8 +286,14 @@ func (l *SessionList) Refresh(done func()) {
 			return cl.Call(ctx, protocol.MsgControlSessionsReq, req, out)
 		})
 	}
+	fleet := map[string]bool{}
+	for _, h := range s.HubHosts.GetUntracked() {
+		fleet[h.ServerID] = h.ServerID != "" && s.ServerInfo.GetUntracked().Features.FleetEntry
+	}
 	for _, h := range core.Untracked(l.cx, s.RemoteHosts) {
-		if h.Status != RemoteOffline {
+		if fleet[h.ServerID] {
+			l.forget(h.ID)
+		} else if h.Status != RemoteOffline {
 			ask(h.ID, func(ctx context.Context, out *protocol.ControlSessionsResponse) error {
 				return s.callRemoteHost(ctx, h, protocol.MsgControlSessionsReq, req, out)
 			})
@@ -263,6 +301,20 @@ func (l *SessionList) Refresh(done func()) {
 	}
 	if l.asking == 0 {
 		l.finish()
+	}
+}
+
+// forget drops what host id answered itself, as another one now answers for it.
+func (l *SessionList) forget(id string) {
+	if l.failed.GetUntracked()[id] {
+		failed := maps.Clone(l.failed.GetUntracked())
+		delete(failed, id)
+		l.failed.Set(failed)
+	}
+	if _, ok := l.reports.GetUntracked()[id]; ok {
+		reports := maps.Clone(l.reports.GetUntracked())
+		delete(reports, id)
+		l.reports.Set(reports)
 	}
 }
 

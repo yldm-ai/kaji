@@ -3,7 +3,10 @@
 package desktop
 
 import (
-	"slices"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -11,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/studioapp"
 )
 
 func TestStandaloneConsole(t *testing.T) {
@@ -19,7 +23,7 @@ func TestStandaloneConsole(t *testing.T) {
 	view := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		a = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true, LaunchStudio: true})
 		return Root{App: a}
-	}, nsgotest.Size(1280, 800), nsgotest.Idiom(core.IdiomDesktop))
+	}, nsgotest.Size(1280, 800), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	view.Settle()
 	var nav state.NavSection
 	readNav := func() { nav = a.ActiveNav.GetUntracked() }
@@ -43,25 +47,50 @@ func TestStandaloneConsole(t *testing.T) {
 	}
 }
 
-func TestStudioMissing(t *testing.T) {
+func TestGetKajiStudio(t *testing.T) {
+	var a *state.AppState
 	var installed atomic.Bool
-	view := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return Root{App: state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})}
-	}, nsgotest.Size(1280, 800), nsgotest.Idiom(core.IdiomDesktop))
-	view.OpenURL = func(url string) bool { return url != state.StudioURL || installed.Load() }
-	view.Settle()
-	view.Press("id:nav-studio")
-	view.WaitFor("id:studio-app-page", 5*time.Second)
-	view.Press("id:studio-app-page")
-	view.WaitForGone("id:studio-app-page", 5*time.Second)
-	if want := []string{state.StudioURL, state.StudioPage}; !slices.Equal(view.OpenedURLs, want) {
-		t.Fatalf("opened %v, want %v", view.OpenedURLs, want)
+	installer := filepath.Join(t.TempDir(), "Kaji Studio.dmg")
+	if err := os.WriteFile(installer, nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
-	// Installed meanwhile, without a restart of Kaji.
+	home, tries := t.TempDir(), 0
+	view := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		a = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", LocalHomeDir: home, SkipFirstRun: true})
+		a.StudioApp.Download = func(_ context.Context, _ string, progress func(loaded, total int64)) (string, error) {
+			if tries++; tries == 1 {
+				return "", errors.New("no network")
+			}
+			progress(1<<20, 1<<20)
+			return installer, nil
+		}
+		return Root{App: a}
+	}, nsgotest.Size(1280, 800), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	view.OpenURL = func(string) bool { return installed.Load() }
+	view.Settle()
+	view.Press("id:nav-studio")
+	view.WaitFor("id:studio-app-get", 5*time.Second)
+	view.Press("id:studio-app-get")
+	view.WaitFor("id:studio-app-page", 5*time.Second)
+	if len(view.OpenedFiles) != 0 {
+		t.Fatalf("opened %v after a failed download", view.OpenedFiles)
+	}
+	view.Press("id:studio-app-get")
+	view.WaitFor("id:studio-app-open", 5*time.Second)
+	if len(view.OpenedFiles) != 1 || view.OpenedFiles[0].Path != installer {
+		t.Fatalf("opened %v", view.OpenedFiles)
+	}
+	view.Press("id:studio-app-open")
+	view.Settle()
+	if !view.Exists("id:studio-app-open") {
+		t.Fatal("the dialog went away before Kaji Studio was installed")
+	}
 	installed.Store(true)
+	view.Press("id:studio-app-open")
+	view.WaitForGone("id:studio-app-dialog", 5*time.Second)
 	view.Press("id:nav-studio")
 	view.Settle()
-	if len(view.OpenedURLs) != 3 || view.OpenedURLs[2] != state.StudioURL || view.Exists("id:studio-app-page") {
+	if view.Exists("id:studio-app-dialog") || view.OpenedURLs[len(view.OpenedURLs)-1] != studioapp.URL {
 		t.Fatalf("the installed Studio did not open: %v", view.OpenedURLs)
 	}
 }

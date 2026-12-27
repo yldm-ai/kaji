@@ -9,7 +9,7 @@ import { usePlatform } from "./usePlatform";
 export function DownloadButton() {
   const { t } = useSite();
   const platform = usePlatform();
-  // Linux has no desktop app, and the page explains what to do there.
+  // Linux has a file for each kind of system, and the page lists them.
   const canDownloadDirectly = Boolean(platform && platform !== "linux");
   const { data } = useLatestRelease(canDownloadDirectly);
   const file = canDownloadDirectly && platform ? findFile(data, platform) : undefined;

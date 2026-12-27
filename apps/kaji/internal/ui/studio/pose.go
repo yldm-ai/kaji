@@ -1373,7 +1373,7 @@ func officeCrews(f Floor, scratch *[13]Crew) []Crew {
 }
 
 // vacate empties the seats from index from on.
-func (c *Crew) vacate(from int) {
+func vacate(c *Crew, from int) {
 	for n := from; n < len(c.Names); n++ {
 		c.Working[n], c.SeatStatuses[n], c.Looks[n], c.Employees[n], c.Names[n], c.Keys[n] = false, "", 0, "", "", ""
 	}

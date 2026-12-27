@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -26,8 +27,6 @@ import (
 )
 
 const (
-	// claudeSessionIdleTimeout releases a Claude process that has no turn, no background task and no running subagent.
-	claudeSessionIdleTimeout = 10 * time.Minute
 	// claudeInterruptGrace is how long an interrupted turn may take to settle before the process is killed.
 	claudeInterruptGrace = 8 * time.Second
 	// claudeStopTimeout bounds a stop_task request and the wait for the task to leave the inventory.
@@ -83,6 +82,8 @@ type claudeTaskInfo struct {
 type claudeToolInput struct {
 	description string
 	command     string
+	// result is the beginning of what the call answered, which names the output file of a command that went to the background.
+	result string
 }
 
 type claudeChildCall struct {
@@ -103,7 +104,8 @@ type claudeSession struct {
 	provider  *ClaudeProvider
 	sessionID string
 	key       string
-	command   string // the binary with its leading arguments, as in claudeSessionStore.noPartial
+	launchEnv map[string]string // what plugins added to the environment of the process
+	command   string            // the binary with its leading arguments, as in claudeSessionStore.noPartial
 
 	cmd     *exec.Cmd
 	cancel  context.CancelFunc
@@ -123,6 +125,7 @@ type claudeSession struct {
 	idleTimer         *time.Timer
 	closing           bool
 	controlWaiters    map[string]chan map[string]any
+	openRequests      map[string]context.CancelFunc // Claude's requests that wait for an answer, by id
 	// rejectedLimits holds the reset time of each rate-limit window a rate_limit_event rejected. It lives on the session rather than the turn: once Claude Code knows a window is rejected it refuses later turns locally without another event.
 	rejectedLimits map[string]time.Time
 
@@ -183,7 +186,7 @@ func claudeSessionKey(bin string, prefix []string, req TurnRequest, partial bool
 	keyReq := req
 	keyReq.Resume = nil
 	args := strings.Join(claudeInteractiveArgs(prefix, keyReq, partial), "\x00")
-	return strings.Join([]string{bin, req.Cwd, args, string(mcp), string(launchEnv), string(turnEnv)}, "\x00")
+	return strings.Join([]string{bin, req.Cwd, args, string(mcp), string(launchEnv), string(turnEnv), strings.Join(req.Wrap, "\x00")}, "\x00")
 }
 
 func claudeInteractiveArgs(prefix []string, req TurnRequest, partial bool) []string {
@@ -253,6 +256,12 @@ func (s *claudeSession) reusableFor(key string, req TurnRequest) bool {
 	if s.key != key || s.closing {
 		return false
 	}
+	// A variable that plugins set for the first launch only is gone from the next turn, which is no reason to start again.
+	for k, v := range req.LaunchEnv {
+		if had, ok := s.launchEnv[k]; !ok || had != v {
+			return false
+		}
+	}
 	want := ""
 	if req.Resume != nil {
 		want = req.Resume.ProviderSessionID
@@ -307,6 +316,7 @@ func (c *ClaudeProvider) startSession(bin string, prefix []string, key string, r
 		provider:       c,
 		sessionID:      req.SessionID,
 		key:            key,
+		launchEnv:      req.LaunchEnv,
 		command:        claudeCommand(bin, prefix),
 		cmd:            cmd,
 		cancel:         cancel,
@@ -315,6 +325,7 @@ func (c *ClaudeProvider) startSession(bin string, prefix []string, key string, r
 		exited:         make(chan struct{}),
 		tmpMCP:         tmpMCP,
 		controlWaiters: make(map[string]chan map[string]any),
+		openRequests:   make(map[string]context.CancelFunc),
 		taskTools:      make(map[string]string),
 		toolInputs:     make(map[string]claudeToolInput),
 		monitorTools:   make(map[string]bool),
@@ -675,14 +686,18 @@ func (s *claudeSession) finishTurn(turn *claudeTurn, err error) {
 	}
 }
 
+// armIdleLocked releases the process once it had no turn, no background task and no running subagent for the time its last turn asked for.
 func (s *claudeSession) armIdleLocked() {
 	if s.closing {
 		return
 	}
 	if s.idleTimer != nil {
 		s.idleTimer.Stop()
+		s.idleTimer = nil
 	}
-	s.idleTimer = time.AfterFunc(claudeSessionIdleTimeout, s.idleCheck)
+	if after := cmp.Or(s.lastReq.IdleRelease, protocol.DefaultAgentIdleMinutes*time.Minute); after > 0 {
+		s.idleTimer = time.AfterFunc(after, s.idleCheck)
+	}
 }
 
 func (s *claudeSession) idleCheck() {
@@ -783,7 +798,28 @@ func (s *claudeSession) handle(ev map[string]any) {
 		}
 		s.trackRateLimitRejection(ev["rate_limit_info"])
 	case "control_request":
-		go s.handleControlRequest(ev)
+		reqID, _ := ev["request_id"].(string)
+		// Kept before the next line is read, which may already withdraw the request.
+		withdrawn, withdraw := context.WithCancel(context.Background())
+		s.mu.Lock()
+		s.openRequests[reqID] = withdraw
+		s.mu.Unlock()
+		go func() {
+			s.handleControlRequest(withdrawn, reqID, ev)
+			s.mu.Lock()
+			delete(s.openRequests, reqID)
+			s.mu.Unlock()
+			withdraw()
+		}()
+	case "control_cancel_request":
+		// Claude no longer waits for the answer, for example because a hook gave it or the subagent that asked was stopped.
+		reqID, _ := ev["request_id"].(string)
+		s.mu.Lock()
+		withdraw := s.openRequests[reqID]
+		s.mu.Unlock()
+		if withdraw != nil {
+			withdraw()
+		}
 	case "control_response":
 		resp, _ := ev["response"].(map[string]any)
 		reqID, _ := resp["request_id"].(string)
@@ -875,10 +911,17 @@ func hasToolResult(ev map[string]any) bool {
 	return false
 }
 
-func (s *claudeSession) handleControlRequest(ev map[string]any) {
-	reqID, _ := ev["request_id"].(string)
+// handleControlRequest answers a request of Claude's, until withdrawn ends. Claude waits for every one of them, so one that Kaji does not know is refused.
+func (s *claudeSession) handleControlRequest(withdrawn context.Context, reqID string, ev map[string]any) {
 	creq, _ := ev["request"].(map[string]any)
-	if subtype, _ := creq["subtype"].(string); subtype != "can_use_tool" {
+	switch subtype, _ := creq["subtype"].(string); subtype {
+	case "can_use_tool":
+	case "elicitation":
+		// Kaji has no form for what an MCP server asks through Claude.
+		s.writeLine(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": reqID, "response": map[string]any{"action": "decline"}}})
+		return
+	default:
+		s.writeLine(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": reqID, "error": "Unsupported control request subtype: " + subtype}})
 		return
 	}
 	toolName, _ := creq["tool_name"].(string)
@@ -887,15 +930,16 @@ func (s *claudeSession) handleControlRequest(ev map[string]any) {
 	turn := s.turn
 	req := s.lastReq
 	s.mu.Unlock()
-	ctx := context.Background()
+	ctx := withdrawn
 	if turn != nil {
 		ctx = turn.ctx
 		req = turn.req
-	} else {
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(withdrawn, cancel)()
+	if turn == nil {
 		// A backgrounded subagent can ask for a tool after the parent turn ended; the prompt lives until the session closes.
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithCancel(context.Background())
-		defer cancel()
 		go func() {
 			select {
 			case <-s.exited:
@@ -904,7 +948,11 @@ func (s *claudeSession) handleControlRequest(ev map[string]any) {
 			}
 		}()
 	}
-	s.provider.handleClaudeControlTool(ctx, reqID, toolName, input, req, s.writeLine)
+	s.provider.handleClaudeControlTool(ctx, reqID, toolName, input, req, func(answer any) {
+		if withdrawn.Err() == nil {
+			s.writeLine(answer)
+		}
+	})
 }
 
 // dispatch maps a main-thread frame to the turn's sink.
@@ -960,15 +1008,23 @@ func (s *claudeSession) dispatch(turn *claudeTurn, typ string, ev map[string]any
 
 // observeTools records Bash/Monitor inputs so background shells show their command and monitors their kind.
 func (s *claudeSession) observeTools(ev map[string]any) {
-	if t, _ := ev["type"].(string); t != "assistant" {
-		return
-	}
 	msg, _ := ev["message"].(map[string]any)
 	content, _ := msg["content"].([]any)
 	changed := false
 	s.mu.Lock()
 	for _, b := range content {
 		block, _ := b.(map[string]any)
+		if block["type"] == "tool_result" {
+			id, _ := block["tool_use_id"].(string)
+			if in, ok := s.toolInputs[id]; ok {
+				if text := stringifyToolContent(block["content"]); strings.Contains(text[:min(len(text), claudeResultHead)], claudeOutputMark) {
+					in.result = strings.Clone(text[:min(len(text), claudeResultHead)])
+					s.toolInputs[id] = in
+					changed = true
+				}
+			}
+			continue
+		}
 		if block["type"] != "tool_use" {
 			continue
 		}
@@ -981,6 +1037,7 @@ func (s *claudeSession) observeTools(ev map[string]any) {
 		next := claudeToolInput{
 			description: strings.TrimSpace(firstString(input, "description")),
 			command:     strings.TrimSpace(firstString(input, "command")),
+			result:      s.toolInputs[id].result,
 		}
 		if name == "Monitor" && !s.monitorTools[id] {
 			s.monitorTools[id] = true
@@ -1006,6 +1063,19 @@ func (s *claudeSession) observeTools(ev map[string]any) {
 func (s *claudeSession) handleSystem(ev map[string]any) {
 	subtype, _ := ev["subtype"].(string)
 	switch subtype {
+	case "init":
+		if turn := s.currentTurn(); turn != nil {
+			list, _ := ev["mcp_servers"].([]any)
+			for _, it := range list {
+				server, _ := it.(map[string]any)
+				switch firstString(server, "status") {
+				case "failed":
+					reportMcpFailure(turn.sink, turn.req, firstString(server, "name"), "")
+				case "needs-auth":
+					reportMcpFailure(turn.sink, turn.req, firstString(server, "name"), "it asks for a sign-in: sign in to it in Settings > MCP servers or with kaji mcp login")
+				}
+			}
+		}
 	case "background_tasks_changed":
 		rawTasks, _ := ev["tasks"].([]any)
 		tasks := make([]claudeTaskInfo, 0, len(rawTasks))
@@ -1362,10 +1432,32 @@ func (s *claudeSession) buildInventoryLocked() []BackgroundWorkInput {
 			if in.command != "" {
 				item.Command = in.command
 			}
+			item.OutputFile = claudeOutputFile(in.result, t.ID)
 		}
 		items = append(items, item)
 	}
 	return items
+}
+
+const (
+	// claudeOutputMark stands before the output file in the answer to a command that goes on in the background.
+	claudeOutputMark = "Output is being written to: "
+	// claudeResultHead is how much of an answer is searched for it.
+	claudeResultHead = 4 << 10
+)
+
+// claudeOutputFile is the file that the answer of a background command names for the output of its task, "" for none. The name of the file is the task's, so a path that only appears in some output is not taken.
+func claudeOutputFile(result, taskID string) string {
+	_, rest, ok := strings.Cut(result, claudeOutputMark)
+	if !ok {
+		return ""
+	}
+	name := taskID + ".output"
+	path, _, ok := strings.Cut(rest, name)
+	if path = filepath.Clean(path + name); !ok || strings.Contains(path, "\n") || !filepath.IsAbs(path) || filepath.Base(path) != name {
+		return ""
+	}
+	return path
 }
 
 func (s *claudeSession) refreshInventoryLocked() ([]BackgroundWorkInput, bool) {
@@ -1450,7 +1542,11 @@ func failedResult(turn *claudeTurn, ev map[string]any) error {
 	if turn.failure == nil && !(strings.Contains(msg, "API Error") && IsPassingError(msg)) {
 		return nil
 	}
-	return errors.New(cmp.Or(msg, assistantText(turn.failure), "Claude Code could not reach the model"))
+	msg = cmp.Or(msg, assistantText(turn.failure), "Claude Code could not reach the model")
+	if kind, _ := turn.failure["error"].(string); kind == "authentication_failed" {
+		return &SignInError{Message: msg}
+	}
+	return errors.New(msg)
 }
 
 // assistantText joins the text blocks of an assistant frame.

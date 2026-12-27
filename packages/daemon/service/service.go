@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Label is the launchd label, the app bundle id (nsgo.yaml) with a .daemon suffix.
@@ -336,10 +337,12 @@ func RenderUnit(s Spec) string {
 		writeSystemdEscapedFrom(&b, s.PathEnv, first, false)
 		b.WriteByte('"')
 	}
+	// These paths take no quotes, but systemd expands % in them too.
+	logPath := strings.ReplaceAll(s.LogPath, "%", "%%")
 	b.WriteString(unitMid)
-	b.WriteString(s.LogPath)
+	b.WriteString(logPath)
 	b.WriteString(unitErrPrefix)
-	b.WriteString(s.LogPath)
+	b.WriteString(logPath)
 	b.WriteString(unitFooter)
 	return b.String()
 }
@@ -357,6 +360,24 @@ func run(name string, args ...string) (string, error) {
 }
 
 func launchdDomain() string { return "gui/" + strconv.Itoa(os.Getuid()) }
+
+// unloadTimeout is how long launchd may take to unload a service: the plist's ExitTimeOut, and some time for a busy computer.
+const unloadTimeout = 45 * time.Second
+
+// reloadAgent loads the definition plist of the job label into the launchd domain, in place of a loaded one. launchd unloads a job once its process has ended, after bootout returned, and refuses to load it until then with an error that does not say so.
+func reloadAgent(domain, label, plist string) error {
+	job := domain + "/" + label
+	_, err := run("launchctl", "print", job)
+	loaded := err == nil
+	if loaded {
+		_, _ = run("launchctl", "bootout", job)
+	}
+	for deadline := time.Now().Add(unloadTimeout); ; time.Sleep(200 * time.Millisecond) {
+		if _, err = run("launchctl", "bootstrap", domain, plist); err == nil || !loaded || time.Now().After(deadline) {
+			return err
+		}
+	}
+}
 
 // Install writes the service definition and (re)loads it, which starts the daemon.
 func Install(s Spec) (Status, error) {
@@ -383,9 +404,7 @@ func Install(s Spec) (Status, error) {
 		return Status{}, err
 	}
 	if goos == "darwin" {
-		// bootout first so a changed definition replaces the loaded one.
-		_, _ = run("launchctl", "bootout", launchdDomain()+"/"+Label)
-		if _, err := run("launchctl", "bootstrap", launchdDomain(), path); err != nil {
+		if err := reloadAgent(launchdDomain(), Label, path); err != nil {
 			return GetStatus(), err
 		}
 	} else {

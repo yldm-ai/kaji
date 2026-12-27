@@ -144,8 +144,7 @@ func isStepPtr(r *protocol.TimelineRow) bool {
 	case protocol.TimelineReasoning, protocol.TimelineTodo:
 		return true
 	case protocol.TimelineToolCall:
-		// That Kaji stopped reporting failed checks waits for the user, who does not open the work of a finished turn to find it.
-		return !isTurnTriggerPtr(r) && r.Item.ToolName != "checks_given_up"
+		return !isTurnTriggerPtr(r) && !isChecksGivenUpPtr(r)
 	}
 	return false
 }

@@ -135,7 +135,9 @@ type ShellUIState struct {
 	KeymapNoticeSeen *core.Persisted[bool]
 	// HiddenProvenance lists the sidebar provenance filters that are on (SidebarHide*).
 	HiddenProvenance *core.Persisted[[]string]
-	completions      *core.Persisted[map[string]string]
+	// HiddenTools lists what the user took out of the tool bar and the menus (Tool*).
+	HiddenTools *core.Persisted[[]string]
+	completions *core.Persisted[map[string]string]
 	// removalsTold is when each worktree the user was told about failed to be deleted, by host and workspace (noteWorktreeRemoval).
 	removalsTold *core.Persisted[map[string]string]
 
@@ -160,6 +162,8 @@ type ShellUIState struct {
 	SendLaterSession *core.Signal[string]
 	// LoopDraft is the loop the open dialog sets up, its SessionID "" while the dialog is closed.
 	LoopDraft *core.Signal[LoopDraft]
+	// GoalDraft is the goal the open dialog sets or changes, its SessionID "" while the dialog is closed.
+	GoalDraft *core.Signal[GoalDraft]
 	// SidebarFrozen is the sidebar layout held while a FreezeReason is on (FreezeSidebar), nil otherwise; freezeHeld is the reasons on, and frozenView what the sidebar showed when the layout was taken (sidebarView).
 	SidebarFrozen *core.Signal[[]SidebarSection]
 	freezeHeld    FreezeReason
@@ -245,6 +249,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		completions:               core.NewPersisted(cx, "kaji.completed", map[string]string{}, core.PersistOptions{}),
 		removalsTold:              core.NewPersisted(cx, "kaji.worktreeRemovalsTold", map[string]string{}, core.PersistOptions{}),
 		HiddenProvenance:          core.NewPersisted(cx, "kaji.sidebarHiddenProvenance", []string(nil), core.PersistOptions{}),
+		HiddenTools:               core.NewPersisted(cx, "kaji.hiddenTools", []string(nil), core.PersistOptions{}),
 		ThemeVariant:              core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{}),
 		ShortcutsRebind:           core.NewSignal(cx, 0),
 		QuickTask:                 core.NewSignalFunc[func()](cx, nil, nil),
@@ -266,6 +271,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		SnoozeCustomWS:            core.NewSignal(cx, ""),
 		SendLaterSession:          core.NewSignal(cx, ""),
 		LoopDraft:                 core.NewSignal(cx, LoopDraft{}),
+		GoalDraft:                 core.NewSignal(cx, GoalDraft{}),
 		FocusAttentionSlot:        core.NewSignal(cx, false),
 		FocusComposer:             core.NewSignal(cx, false),
 		StepPrompt:                core.NewSignal(cx, PromptStep{}),
@@ -340,12 +346,12 @@ func (sh *ShellUIState) OpenWorkspaceSearch() {
 
 // --- Sidebar sections ---
 
-// GroupingNow is how the workspace list is grouped (tracked): as the user chose, else by status, or by project in the compact layout, whose Home already lists the same workspaces by status.
+// GroupingNow is how the workspace list is grouped (tracked): as the user chose, else by status, or by project in Kaji Desktop and in the compact layout, whose Home already lists the same workspaces by status.
 func (sh *ShellUIState) GroupingNow() string {
 	if mode := sh.SidebarGrouping.Get(); mode != "" {
 		return mode
 	}
-	if sh.app.SinglePane.Get() {
+	if sh.app.SinglePane.Get() || sh.app.Workbench() {
 		return SidebarGroupProject
 	}
 	return SidebarGroupStatus
@@ -1146,10 +1152,8 @@ func (sh *ShellUIState) StartOnboarding(steps []int) {
 	sh.OnboardingOpen.Set(true)
 }
 
-// OnboardingCompanyOnly reports that the wizard sets up a new host's company for a client that finished onboarding before.
-func (sh *ShellUIState) OnboardingCompanyOnly() bool {
-	return slices.Equal(sh.OnboardingSteps.Get(), []int{OnboardingCompany})
-}
+// OnboardingOneStep reports that the wizard asks for one thing alone, the company of a new host or an agent, and leaves the client's onboarding as it was.
+func (sh *ShellUIState) OnboardingOneStep() bool { return len(sh.OnboardingSteps.Get()) == 1 }
 
 // OnboardingPosition is the index of the current step in the open wizard, or -1 when the step is not one of its steps.
 func (sh *ShellUIState) OnboardingPosition() int {
@@ -1167,9 +1171,9 @@ func (sh *ShellUIState) MoveOnboarding(delta int) bool {
 	return true
 }
 
-// FinishOnboarding closes the wizard. The company-only wizard leaves the client's onboarding and release notes as they were; any other wizard completes onboarding (CompleteOnboarding).
+// FinishOnboarding closes the wizard. A wizard of one step leaves the client's onboarding and release notes as they were; any other wizard completes onboarding (CompleteOnboarding).
 func (sh *ShellUIState) FinishOnboarding(latestRelease string) {
-	if !sh.OnboardingCompanyOnly() {
+	if !sh.OnboardingOneStep() {
 		sh.CompleteOnboarding(latestRelease)
 		return
 	}
@@ -1286,6 +1290,8 @@ func ResumeCommand(a protocol.SessionSnapshot) string {
 		return "hermes --resume " + sid
 	case "pi":
 		return "pi --session " + sid
+	case protocol.EveryAPIPiProviderID:
+		return "everyapi use pi -- --session " + sid
 	case "omp":
 		return "omp --session " + sid
 	case "opencode":
@@ -1318,20 +1324,12 @@ func RepoFolderName(repo string) string {
 	return name
 }
 
-// JoinHostPath joins a folder name onto a path on the host, keeping the host's separator.
+// JoinHostPath joins a name, or a path with slashes, onto a path on the host, keeping the host's separator.
 func JoinHostPath(dir, name string) string {
 	sep := "/"
 	if strings.Contains(dir, `\`) && !strings.Contains(dir, "/") {
 		sep = `\`
+		name = strings.ReplaceAll(name, "/", sep)
 	}
 	return strings.TrimRight(dir, `/\`) + sep + name
-}
-
-// OpenStudio keeps the console's navigation in place when Studio runs in a separate app.
-func (s *AppState) OpenStudio() {
-	if launch := s.Shell.LaunchStudio; launch != nil {
-		launch()
-		return
-	}
-	s.ActiveNav.Set(NavStudio)
 }

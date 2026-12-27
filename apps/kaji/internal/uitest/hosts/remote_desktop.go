@@ -202,6 +202,13 @@ func (f *fakeHostScreen) reset() {
 func startRemoteDesktopApp(t *testing.T, env core.Environment, w, h core.Points) (*nsgotest.App, *server.Daemon, *state.AppState, *fakeHostScreen) {
 	t.Helper()
 	screen := &fakeHostScreen{}
+	ui, d, app := startAppOnScreen(t, env, w, h, screen)
+	return ui, d, app, screen
+}
+
+// startAppOnScreen is startRemoteDesktopApp for a computer with the given screen.
+func startAppOnScreen(t *testing.T, env core.Environment, w, h core.Points, screen remotedesktop.Backend) (*nsgotest.App, *server.Daemon, *state.AppState) {
+	t.Helper()
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: screen})
 	if err != nil {
 		t.Fatal(err)
@@ -212,7 +219,7 @@ func startRemoteDesktopApp(t *testing.T, env core.Environment, w, h core.Points)
 		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 		return fixture.RootOf(cx, app)
 	}, nsgotest.Size(w, h), nsgotest.Idiom(env.Idiom), nsgotest.Environment(env), fixture.EnglishStorage(nil))
-	return ui, d, app, screen
+	return ui, d, app
 }
 
 // within reports whether an input "move x,y" lands within 3 points of x, y.

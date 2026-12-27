@@ -76,6 +76,7 @@ func newRootCmd() *cobra.Command {
 		}
 		return cmdutil.ValidateOutputFlags()
 	}
+	root.PersistentPostRunE = func(*cobra.Command, []string) error { return cmdutil.OutputError() }
 	cmdutil.RootFlagChanged = func(name string) bool { return root.PersistentFlags().Changed(name) }
 
 	// Top-level Docker-style shortcuts, which reach a connected host as the session group does
@@ -113,6 +114,7 @@ func newRootCmd() *cobra.Command {
 		toolcmd.NewKilnCmd(),
 		toolcmd.NewGoogleCmd(),
 		toolcmd.NewPluginCmd(),
+		toolcmd.NewSimulatorCmd(),
 		sessioncmd.NewCreationCmd(),
 		gitcmd.NewForgeCmd(),
 		gitcmd.NewFileCmd(),

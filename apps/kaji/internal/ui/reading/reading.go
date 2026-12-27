@@ -23,9 +23,10 @@ import (
 )
 
 const (
-	codeGroup  = "reading-code"
-	tableGroup = "reading-table"
-	buttonSize = core.Points(24)
+	codeGroup    = "reading-code"
+	tableGroup   = "reading-table"
+	diagramGroup = "reading-diagram"
+	buttonSize   = core.Points(24)
 	// touchSize is the size of a button for fingers in a line of its own.
 	touchSize = core.Points(36)
 	// tableWidth is the widest a table grows alone in the viewer.
@@ -34,13 +35,24 @@ const (
 	copiedFor = 1600 * time.Millisecond
 )
 
+// overlayStyle positions an action bar over a block and reveals it on hover or focus on pointer devices.
+func overlayStyle(touch bool, group string) core.Style {
+	s := core.Style{Position: core.Absolute, Top: core.Pt(4), Right: core.Pt(4), Padding: core.All(core.Zero), Direction: core.Row, Gap: 4, ZIndex: 1}
+	if !touch {
+		s.Opacity = core.Alpha(0)
+		shown := &core.Style{Opacity: core.Alpha(1)}
+		s.GroupStyle = &core.GroupStyle{Name: group, Hover: shown, FocusWithin: shown}
+	}
+	return s
+}
+
 // Text is v with what every view of Markdown has. What v sets itself stays.
 func Text(cx *core.Scope, app *state.AppState, v ui.TextView) ui.TextView {
 	colors := ui.ColorsOf(cx)
 	if v.Highlighter == nil {
 		v.Highlighter = highlight.New(cx)
 	}
-	v.Plugins = append(Plugins(cx, app), v.Plugins...)
+	v.Plugins = append(plugins(cx, app, v.Selectable), v.Plugins...)
 	// A view with buttons of its own on code places them itself.
 	placed := v.CodeBlockActions != nil
 	if !placed {
@@ -60,16 +72,6 @@ func Text(cx *core.Scope, app *state.AppState, v ui.TextView) ui.TextView {
 			return core.Group{open, copyButton(cx, "table-copy", func() { CopyTable(cx, table) })}
 		}
 	}
-	// A button over text shows while the pointer or the keyboard is in its block.
-	overlay := func(group string) core.Style {
-		s := core.Style{Position: core.Absolute, Top: core.Pt(4), Right: core.Pt(4), Padding: core.All(core.Zero), Direction: core.Row, Gap: 4, ZIndex: 1}
-		if !touch {
-			s.Opacity = core.Alpha(0)
-			shown := &core.Style{Opacity: core.Alpha(1)}
-			s.GroupStyle = &core.GroupStyle{Name: group, Hover: shown, FocusWithin: shown}
-		}
-		return s
-	}
 	own := v.StyleOf
 	v.StyleOf = func(p textview.Part) core.Style {
 		var s core.Style
@@ -80,7 +82,7 @@ func Text(cx *core.Scope, app *state.AppState, v ui.TextView) ui.TextView {
 			s = core.Style{Group: codeGroup}
 		case textview.PartCodeBlockHeader:
 			if !placed {
-				s = overlay(codeGroup)
+				s = overlayStyle(touch, codeGroup)
 			}
 		case textview.PartCodeBlockAction:
 			if placed {
@@ -92,7 +94,7 @@ func Text(cx *core.Scope, app *state.AppState, v ui.TextView) ui.TextView {
 		case textview.PartTableActions:
 			s = core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Padding: core.All(core.Zero)}
 			if !touch {
-				s = overlay(tableGroup)
+				s = overlayStyle(touch, tableGroup)
 			}
 		}
 		if own != nil {
@@ -105,35 +107,68 @@ func Text(cx *core.Scope, app *state.AppState, v ui.TextView) ui.TextView {
 
 // Plugins draw formulas and, in the colors of the app, Mermaid diagrams, which open large. One that cannot be drawn shows its source.
 func Plugins(cx *core.Scope, app *state.AppState) []textview.Plugin {
+	return plugins(cx, app, false)
+}
+
+func plugins(cx *core.Scope, app *state.AppState, selectable bool) []textview.Plugin {
 	colors := ui.ColorsOf(cx)
-	return []textview.Plugin{formula.Plugin(), {CodeLanguage: "mermaid", RenderCode: func(cx *core.Scope, code textview.CodeBlock) core.Node {
-		if _, err := limu.Parse(code.Code, limudiagram.Options{}); err != nil {
-			return source(cx, app, code.Code)
-		}
-		draw := func(cx *core.Scope) core.Node { return Diagram(ui.ColorsOf(cx), code.Code) }
-		// The canvas of a diagram takes every press for the links in it, which work in the viewer.
-		inline := Diagram(colors, code.Code)
-		inline.Style.PointerEvents = core.PointerEventsNone
-		return base.Button{
-			TestID: "diagram-expand", LabelFunc: func() string { return locales.PictureExpand(cx) }, Style: core.Style{CornerRadius: ui.RadiusControl},
-			OnPress: func(core.PressEvent) {
+	touch := ui.Touch(cx)
+	return []textview.Plugin{formula.Plugin(), {
+		CodeLanguage:      "mermaid",
+		SelectableDrawing: selectable,
+		RenderCode: func(cx *core.Scope, code textview.CodeBlock) core.Node {
+			if _, err := limu.Parse(code.Code, limudiagram.Options{}); err != nil {
+				return source(cx, app, code.Code, selectable)
+			}
+			draw := func(cx *core.Scope) core.Node {
+				d := Diagram(ui.ColorsOf(cx), code.Code)
+				d.Selectable = true
+				return d
+			}
+			open := func() {
 				app.OpenPictures([]state.Picture{{Name: locales.PictureDiagram(cx), Draw: draw, Copy: func(cx *core.Scope) { cx.SetClipboard(code.Code) }}}, 0)
-			},
-			Children: []core.Node{inline},
-		}
-	}}}
+			}
+			inline := Diagram(colors, code.Code)
+			if selectable {
+				inline.Selectable = true
+				return core.View{
+					Style: core.Style{Position: core.Relative, Group: diagramGroup},
+					Children: []core.Node{
+						inline,
+						core.View{
+							Style:    overlayStyle(touch, diagramGroup),
+							Children: []core.Node{button(cx, "diagram-expand", lucide.Maximize2, locales.PictureExpand, open)},
+						},
+					},
+				}
+			}
+			// The canvas of a diagram takes every press for the links in it, which work in the viewer.
+			inline.Style.PointerEvents = core.PointerEventsNone
+			return base.Button{
+				TestID:    "diagram-expand",
+				LabelFunc: func() string { return locales.PictureExpand(cx) },
+				Style:     core.Style{CornerRadius: ui.RadiusControl},
+				OnPress:   func(core.PressEvent) { open() },
+				Children:  []core.Node{inline},
+			}
+		},
+	}}
 }
 
 // source is the text of a diagram as code: from the left edge of the room for the diagram, and beyond it sideways.
-func source(cx *core.Scope, app *state.AppState, text string) core.Node {
+func source(cx *core.Scope, app *state.AppState, text string, selectable bool) core.Node {
 	width := textview.BlockWidth(cx)
-	return core.Text{TestID: "diagram-source", Content: text, Style: ui.TypeCode.Merge(core.Style{TextAlign: core.TextAlignStart}), StyleFunc: func() core.Style {
+	t := core.Text{TestID: "diagram-source", Content: text, Style: ui.TypeCode.Merge(core.Style{TextAlign: core.TextAlignStart}), StyleFunc: func() core.Style {
 		s := core.Style{FontFamily: app.CodeFamily()}
 		if width != nil {
 			s.MinWidth = core.Pt(width())
 		}
 		return s
 	}}
+	if selectable {
+		t.Selectable = core.SelectableOn
+	}
+	return t
 }
 
 // Diagram is a Mermaid diagram in the colors of the app. One that cannot be laid out shows its source.
