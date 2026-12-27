@@ -124,7 +124,7 @@ func (d *Daemon) loadReading(ctx context.Context) placement.Reading {
 
 // anyAgentReady reports whether a session could start with some provider. One that is still being looked at counts, so that a daemon that just started does not turn work away.
 func (d *Daemon) anyAgentReady(ctx context.Context) bool {
-	return slices.ContainsFunc(d.providers.Snapshots(ctx), func(p protocol.ProviderSnapshotEntry) bool {
+	return slices.ContainsFunc(d.providers().Snapshots(ctx), func(p protocol.ProviderSnapshotEntry) bool {
 		return p.Enabled && (p.Status == protocol.ProviderStatusReady || p.Status == protocol.ProviderStatusLoading)
 	})
 }
@@ -196,7 +196,7 @@ func (d *Daemon) reserve(ctx context.Context, req protocol.HostReserveRequest) (
 		return protocol.HostReserveResponse{Reason: load.Reason, Load: load}, nil
 	}
 	if req.Provider != "" {
-		p, ok := d.providers.Get(req.Provider)
+		p, ok := d.providers().Get(req.Provider)
 		if !ok {
 			return refuse(protocol.PlacementNoProvider)
 		}

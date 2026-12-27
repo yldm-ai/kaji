@@ -292,7 +292,7 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 	return items, lines.Err()
 }
 
-// ReadSessionHistory parses the rollout file Codex keeps for a thread, ~/.codex/sessions/**/rollout-<time>-<thread>.jsonl, into Kaji's timeline items.
+// ReadSessionHistory parses the rollout file Codex keeps for a thread, ~/.codex/sessions/**/rollout-<time>-<thread>.jsonl or its packed form, into Kaji's timeline items.
 func (c *CodexProvider) ReadSessionHistory(ctx context.Context, providerSessionID, cwd string) ([]protocol.TimelineItem, error) {
 	id := codexThreadID(strings.TrimSpace(providerSessionID))
 	if id == "" {
@@ -302,7 +302,10 @@ func (c *CodexProvider) ReadSessionHistory(ctx context.Context, providerSessionI
 	if err != nil {
 		return nil, err
 	}
-	targetPath := findFile(root, func(name string) bool { return name == id+".jsonl" || strings.HasSuffix(name, "-"+id+".jsonl") })
+	targetPath := findFile(root, func(file string) bool {
+		name, ok := codexRolloutName(file)
+		return ok && (name == id || strings.HasSuffix(name, "-"+id))
+	})
 	if targetPath == "" {
 		return nil, nil
 	}
@@ -345,7 +348,7 @@ type codexHistoryItem struct {
 
 // parseCodexJSONLFile reads a rollout file. Codex writes what the model was sent and answered (response_item) and, next to it, what the user sees (event_msg), so most messages are there twice, and the model's copy also has the project's instructions and the environment as user messages. Which kinds of events a file has depends on the version that wrote it: it shows the events, and from the model's copy only the kinds of messages without any event and the tool calls without one of their own.
 func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
-	f, err := os.Open(path)
+	f, err := openCodexRollout(path)
 	if err != nil {
 		return nil, err
 	}

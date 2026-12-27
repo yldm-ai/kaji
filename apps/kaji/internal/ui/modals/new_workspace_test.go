@@ -14,6 +14,9 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
+	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -74,12 +77,12 @@ func startSlowWorkspace(t *testing.T, idiom core.Idiom) *slowWorkspaceRig {
 	r.App = nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		cx.SetTheme(theme.CampusTheme(""))
 		if idiom == core.IdiomPhone {
-			cx.SetTheme(theme.PhoneTheme(""))
+			cx.SetTheme(palette.PhoneTheme(""))
 		}
 		r.st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		r.st.CompactLayout.Set(idiom == core.IdiomPhone)
 		if idiom == core.IdiomPhone {
-			phoneSheets.Provide(cx, PhoneSheets())
+			navigation.Mount(r.st)
+			sheetViews.Provide(cx, sheetui.New())
 		}
 		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{newWorkspaceDialog(cx, r.st), ui.Toasts{Toaster: r.st.Toasts}}}
 	}, nsgotest.Size(size.Width, size.Height), nsgotest.Idiom(idiom), nsgotest.Environment(core.Environment{Idiom: idiom, Locale: "en"}))

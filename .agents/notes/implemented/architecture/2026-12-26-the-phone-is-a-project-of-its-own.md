@@ -8,13 +8,13 @@ A phone is for looking at sessions, approving, dispatching work and hearing abou
 
 ## Decision
 
-`apps/kaji` is the app for macOS, Linux and the browser, on every device. `apps/kaji/mobile` is the app for iPhone and iPad, and nothing else. Both are NSGo projects in one Go module and share everything under `internal/`.
+`apps/kaji` is the app for macOS, Linux and the browser, on every device. `apps/kaji/mobile` is the app for iPhone and iPad, and nothing else. Both are NSGo projects in one Go module and share the business state, data models and common controls under `internal/`.
 
 - **Each project mounts one shell.** `apps/kaji` mounts `ui/shell`, `apps/kaji/mobile` mounts `ui/mobile`, and neither may depend on the other's. `TestNoPlatformSDK` and `TestImportBoundaries` enforce it. What both do around their shell (the tray, sounds, links that open the app) is in `ui/approot`.
 - **A narrow desktop window is still the desktop.** Its shell has no phone layout at any width, and `shell.WindowLimits` keeps windows at 600 points or more, the width from which the desktop layout has always been used.
-- **The phone has no IDE tools.** Terminal, scripts, environment and secrets, design, browser profiles and developer tools, and every way to change a file by hand are on the desktop only. `phonePanes` in `internal/state/mobile_shell.go` lists the tools a phone has, and `HasPane` is the only question to ask. Whatever opens another tool on a phone shows the conversation of its workspace.
+- **The phone has no IDE tools.** Terminal, scripts, environment and secrets, design, browser profiles and developer tools, and every way to change a file by hand are on the desktop only. `phonePanes` in `internal/ui/phone/navigation/stack.go` lists the tools a phone has, and `HasPane` is the only question to ask. Whatever opens another tool on a phone shows the conversation of its workspace.
 - **Files are read-only on a phone.** It can read, search, attach and save them. Changes to files come from a session.
-- **The mobile root provides the phone's dialogs** (`modals.PhoneSheets`, `workspace.UseSheets`). A screen that opens a dialog must not ask for the idiom or the width: it takes what its root provides.
+- **The root chooses how a screen opens.** The mobile root supplies `screens.PageLook` for pages and `forms.Sheets` for dialogs. Tablets keep the shared dialogs. A change of width can resize a page without changing which app owns it.
 - **Both projects have the same ID and version**, since they replace one app. A test compares them.
 - **iOS is the only target.** The phone's app has no web page: a daemon serves one page, the desktop's, to every browser. Android is not built or checked for now. Its settings in `mobile/nsgo.yaml` and the shared code stay, so building it again takes one target.
 
@@ -31,10 +31,10 @@ A phone is for looking at sessions, approving, dispatching work and hearing abou
 - A phone screen can change without a build of the desktop app, and the other way round.
 - Text selected in a terminal can no longer be quoted on a phone, because the phone has no terminal.
 - A browser can be narrower than 600 points, and the page is cramped there. That is every phone's browser.
-- `ui/phone` is still linked into the desktop, because Settings, Projects, Automations, Fleet, Usage and Cloudflare are pages of both apps and draw their phone form with its parts.
+- The desktop can build without `ui/phone` or `ui/mobile`. A new shared screen that needs a control from the phone has to accept it from the caller. Tests that mount such a page directly must supply the same controls as its root.
 - `mobile/resources/sounds` holds copies of the sounds of the desktop app, because NSGo refuses resources from outside a project (https://github.com/nsgo-dev/nsgo/issues/6432). A test compares them.
 - The phone's app can be built and looked at only on a Mac with Xcode. CI does not build it: it runs its tests and scenarios on the desktop's platform.
 
 ## Verification
 
-The scenarios of `apps/kaji` start the root of the device they imitate, so the phone's run on the mobile root. `TestNarrowWindowStaysTheDesktop`, `TestPhoneShowsTheConversationForADesktopTool` and `TestKajiPhoneFilesAreReadOnly` cover the changed behavior. `TestNoPlatformSDK` resolves the packages of the iOS build. The screens were looked at in a web build before that target was removed, and have not run on an iOS device.
+`TestImportBoundaries` checks source imports across build tags. `TestNoPlatformSDK` checks the full dependency graph of each executable, for the phone's that of the iOS build. Phone scenarios start the mobile root directly. NSGo applies `nsgotest.Idiom` only to headless tests, so a native test window on a Mac would otherwise start the desktop app. `TestNarrowWindowStaysTheDesktop`, `TestPhoneShowsTheConversationForADesktopTool` and `TestKajiPhoneFilesAreReadOnly` cover the changed behavior. The screens were looked at in a web build before that target was removed, and have not run on an iOS device.
