@@ -175,6 +175,8 @@ type SessionConfig struct {
 	ProfileID string `json:"profileId,omitempty"`
 	// NoRules starts the session without the user's rules, so that it judges on its own.
 	NoRules bool `json:"noRules,omitempty"`
+	// StartedBy is the reference (SessionRef) of the session that starts this one to work for it, when the request does not go to the daemon of that session or can end up on another one.
+	StartedBy string `json:"startedBy,omitempty"`
 }
 
 // SessionAttachment represents a file, image, or review context attached to a prompt.
@@ -351,6 +353,8 @@ type QueuedMessage struct {
 	TurnStallMinutes *int `json:"turnStallMinutes,omitempty"`
 	// Spoken is SendSessionMessageRequest.Spoken.
 	Spoken bool `json:"spoken,omitempty"`
+	// SentFor is SendSessionMessageRequest.SentFor.
+	SentFor string `json:"sentFor,omitempty"`
 }
 
 // SessionSnapshot is the daemon's authoritative view of a managed session.

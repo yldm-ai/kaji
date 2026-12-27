@@ -311,6 +311,8 @@ type SendSessionMessageRequest struct {
 	Queue           bool                `json:"queue,omitempty"`
 	// SourceSessionID marks the message as sent by another session.
 	SourceSessionID string `json:"sourceSessionId,omitempty"`
+	// SentFor is the reference (SessionRef) of the session on another host that sends the message, so that it does not count as the user's.
+	SentFor string `json:"sentFor,omitempty"`
 	// ActiveTurnBehavior is queue, steer or interrupt; empty queues.
 	ActiveTurnBehavior string `json:"activeTurnBehavior,omitempty"`
 	// NotifyOnFinish tells the source session when the recipient finishes this work.

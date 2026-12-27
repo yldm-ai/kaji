@@ -19,7 +19,7 @@ import (
 // Stop is about the work, not about one turn: it ends the turn of a session and everything the session started, at every depth, and what is left to be told about that work waits until somebody speaks to the session again. Abort ends one turn only.
 
 const (
-	// startedByLabel names the session that started this one and gave it the work it does. A session the user goes on with loses it.
+	// startedByLabel names the session that started this one and gave it the work it does, by a reference (protocol.SessionRef) when that is on another host. A session the user goes on with loses it.
 	startedByLabel = "kaji.started-by"
 	// stoppedLabel is set from Stop until the next message that may start a turn. It lists the sessions that were stopped with this one, or is "-" without any.
 	stoppedLabel = "kaji.stopped"
@@ -57,7 +57,7 @@ func (m *Manager) Stop(sessionID string) error {
 	if _, ok := m.lookup(sessionID); !ok {
 		return fmt.Errorf("session %q not found", sessionID)
 	}
-	_, err := m.stopTree(sessionID, map[string]bool{})
+	_, err := m.stopTree(sessionID, sessionID, map[string]bool{})
 	return err
 }
 
@@ -66,6 +66,16 @@ func (m *Manager) starterOf(req protocol.CreateSessionRequest) (string, error) {
 	caller, role := req.CallerSessionID, req.Config.Labels["kaji.bot_role"]
 	if role == "studio" {
 		return "", nil
+	}
+	if caller == "" {
+		serverID, id, ok := protocol.ParseSessionRef(req.Config.StartedBy)
+		switch {
+		case !ok || serverID == "":
+			return "", nil
+		case serverID != m.elsewhere.host():
+			return req.Config.StartedBy, nil
+		}
+		caller = id
 	}
 	if caller != "" && m.stops.has(caller) {
 		if role == "" {
@@ -77,8 +87,8 @@ func (m *Manager) starterOf(req protocol.CreateSessionRequest) (string, error) {
 	return caller, nil
 }
 
-// stopTree reports whether anything was at work in the session or under it.
-func (m *Manager) stopTree(sessionID string, seen map[string]bool) (worked bool, err error) {
+// stopTree reports whether anything was at work in the session or under it. root is the session the user stopped.
+func (m *Manager) stopTree(sessionID, root string, seen map[string]bool) (worked bool, err error) {
 	seen[sessionID] = true
 	// First of all, so that nothing that ends or begins from here on starts a turn.
 	m.holdStopped(sessionID, nil)
@@ -114,6 +124,12 @@ func (m *Manager) stopTree(sessionID string, seen map[string]bool) (worked bool,
 			}
 		}
 	}
+	for _, sub := range m.elsewhere.of(sessionID) {
+		if !m.endedElsewhere(sub) {
+			with = append(with, sub.Ref())
+		}
+		m.stopElsewhere(sub, root)
+	}
 	for _, id := range m.startedBy(sessionID) {
 		if seen[id] {
 			continue
@@ -124,7 +140,7 @@ func (m *Manager) stopTree(sessionID string, seen map[string]bool) (worked bool,
 				m.dropSubscription(sub.ID)
 			}
 		}
-		childWorked, childErr := m.stopTree(id, seen)
+		childWorked, childErr := m.stopTree(id, root, seen)
 		if childWorked {
 			with = append(with, id)
 		}
@@ -165,7 +181,7 @@ func (m *Manager) isSwarm(groupID string) bool {
 	return ok
 }
 
-// startedBy lists the sessions that work for sessionID.
+// startedBy lists the sessions of this host that work for sessionID.
 func (m *Manager) startedBy(sessionID string) (ids []string) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -235,9 +251,14 @@ func (m *Manager) senderStoppedLocked(la *liveSession, src *protocol.SessionMess
 }
 
 // takeWorkLocked notes for whom the session works as a prompt starts a turn, ends the hold of a stop and returns the note about that stop for the model. The caller holds la.mu and saves la.snap.
-func (m *Manager) takeWorkLocked(la *liveSession, src *protocol.SessionMessageSource) (note string) {
+func (m *Manager) takeWorkLocked(la *liveSession, src *protocol.SessionMessageSource, sentFor string) (note string) {
 	labels := map[string]string{}
 	switch {
+	case src == nil && sentFor != "":
+		// The session that started it speaks for itself. Any other one changes nothing, as here.
+		if _, id, ok := protocol.ParseSessionRef(sentFor); ok && protocol.ParseTaskDispatcher(la.snap.Labels[protocol.LabelDispatchedBy]).SessionID == id {
+			labels[startedByLabel] = sentFor
+		}
 	case src == nil && !la.firstPrompt:
 		labels[startedByLabel] = ""
 	case src != nil && src.Kind == protocol.SessionMessageKindMessage && src.SessionID == la.snap.ParentSessionID:
@@ -248,7 +269,7 @@ func (m *Manager) takeWorkLocked(la *liveSession, src *protocol.SessionMessageSo
 		labels[stoppedLabel] = ""
 		m.stops.set(la.snap.ID, false)
 		if with != "-" {
-			note = "Your last turn was stopped, and with it these sessions you had started: " + strings.ReplaceAll(with, ",", ", ") + ". Their work so far is kept as they left it. Do not go on with it, by yourself or through them, unless you are asked to."
+			note = "Your last turn was stopped, and with it these sessions you had started: " + strings.ReplaceAll(with, ",", ", ") + ". Their work so far is kept as they left it. Do not go on with it, by yourself or through them, unless you are asked to." + m.stillElsewhere(la.snap.ID)
 		}
 	}
 	for k, v := range labels {

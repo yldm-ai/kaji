@@ -130,8 +130,10 @@ type TimelineItem struct {
 	// Limit details an ErrorCodeTurnLimit row, or a warning notification row of a turn nearing its limit.
 	Limit *TurnLimit `json:"limit,omitempty"`
 	// Retry details a warning notification row of a turn that is tried again after a passing failure.
-	Retry    *TurnRetry `json:"retry,omitempty"`
-	Severity string     `json:"severity,omitempty"` // "info" | "warning" | "error"
+	Retry *TurnRetry `json:"retry,omitempty"`
+	// RemoteStop details a notification row about a subagent on another host that is to stop.
+	RemoteStop *RemoteStop `json:"remoteStop,omitempty"`
+	Severity   string      `json:"severity,omitempty"` // "info" | "warning" | "error"
 	// Handover details a TimelineModelBackup row.
 	Handover *ModelHandover `json:"handover,omitempty"`
 	// FromProvider is the agent a switch or a TimelineModelBackup row leaves, or the one an ErrorCodeTurnSignIn or ErrorCodeTurnNoCredit row is about.

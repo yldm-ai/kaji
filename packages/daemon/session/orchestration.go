@@ -199,6 +199,9 @@ func (m *Manager) loadOrchestration() error {
 			m.sendGathered(id, callerCut)
 		})
 	}
+	if err := m.loadElsewhere(); err != nil {
+		return err
+	}
 	return m.loadParentQuestions()
 }
 
@@ -570,6 +573,7 @@ func (m *Manager) interruptWith(req protocol.SendSessionMessageRequest, messageI
 		// A message that interrupts the turn keeps its own stall limit.
 		TurnStallMinutes: req.TurnStallMinutes,
 		Spoken:           req.Spoken,
+		SentFor:          req.SentFor,
 	}
 	la.snap.QueuedMessages = append([]protocol.QueuedMessage{msg}, la.snap.QueuedMessages...)
 	la.dispatchAfterCancel = true
@@ -1251,6 +1255,7 @@ func (m *Manager) releaseOrchestration(sessionID string) {
 		m.notifyFinishClosed(child)
 	}
 	m.closeParentQuestions(sessionID)
+	m.forgetElsewhere(sessionID)
 	for _, sub := range m.FinishSubscriptions(sessionID) {
 		m.forgetSubscription(sub.ID)
 		m.forgetSwarm(sub.GroupID)

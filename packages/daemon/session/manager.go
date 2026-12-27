@@ -149,6 +149,7 @@ type Manager struct {
 	updates      updateOrder
 	receipts     *messageReceipts
 	stops        stoppedSessions
+	elsewhere    elsewhere
 	orch         *orchestration
 	profiles     *profiles.Manager
 	pictureDir   string
@@ -778,6 +779,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 			Source:           src,
 			TurnStallMinutes: req.TurnStallMinutes,
 			Spoken:           req.Spoken,
+			SentFor:          req.SentFor,
 		}
 		if isCompactionSource(src) {
 			// A compaction runs right after the running turn, ahead of queued prompts, and once however often it is asked for; one already running answers the request.
@@ -829,7 +831,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	budgetNote, waive := la.beginTurnLimitsLocked()
 	stopNote := ""
 	if !stopped {
-		stopNote = m.takeWorkLocked(la, src)
+		stopNote = m.takeWorkLocked(la, src, req.SentFor)
 	}
 	source := la.turnSourceLocked(src, queued)
 	la.beginTurnUsageLocked()
@@ -956,7 +958,7 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 	m.followMessage(req, src)
 	la.snap.MoveProposal = nil
 	la.resumeProgressLocked(src, text)
-	if src == nil && la.snap.Labels[startedByLabel] != "" {
+	if src == nil && req.SentFor == "" && la.snap.Labels[startedByLabel] != "" {
 		// The user goes on with it.
 		la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{startedByLabel: ""})
 	}
@@ -969,6 +971,7 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 		Source:           src,
 		TurnStallMinutes: req.TurnStallMinutes,
 		Spoken:           req.Spoken,
+		SentFor:          req.SentFor,
 	}
 	if la.steerCh == nil || len(la.steerCh) == cap(la.steerCh) || len(req.Attachments) > 0 {
 		la.queueSteerLocked(msg)
@@ -1893,6 +1896,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			Attachments:      nextQueued.Attachments,
 			TurnStallMinutes: nextQueued.TurnStallMinutes,
 			Spoken:           nextQueued.Spoken,
+			SentFor:          nextQueued.SentFor,
 		}, nextQueued.ClientMessageID, nextQueued.Source, true)
 		delivered()
 	}

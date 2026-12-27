@@ -47,6 +47,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgSendSessionMsgReq:              reqWriteOrHub,
 	protocol.MsgCreationSubscribeReq:           reqReadOrHub,
 	protocol.MsgAbortSessionReq:                reqWorkspaceWrite,
+	protocol.MsgStopStartedReq:                 reqWorkspaceWrite,
 	protocol.MsgUpdateSessionReq:               reqWorkspaceWrite,
 	protocol.MsgSessionReloadReq:               reqWorkspaceWrite,
 	protocol.MsgSessionUsageLimitSetReq:        reqWriteOrHub,

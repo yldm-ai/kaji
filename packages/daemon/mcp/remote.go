@@ -3,12 +3,15 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -65,6 +68,25 @@ func (r *remoteHostsRef) placer() Placer {
 func (r *remoteHostsRef) isLocal(serverID string) bool {
 	h := r.get()
 	return serverID == "" || h == nil || h.IsLocal(serverID)
+}
+
+// host returns the serverId and the name of the host that ref names: ref itself when it is not known.
+func (r *remoteHostsRef) host(ref string) (serverID, name string) {
+	if h := r.get(); h != nil {
+		hosts, _ := h.ListHosts()
+		for _, host := range hosts {
+			if ref == host.ID || ref == host.ServerID || strings.EqualFold(ref, host.Name) {
+				return cmp.Or(host.ServerID, host.ID), cmp.Or(host.Name, host.ID)
+			}
+		}
+	}
+	return ref, ref
+}
+
+// subagent is what the lead's daemon keeps of a session that the lead starts on the host ref.
+func (r *remoteHostsRef) subagent(ref, sessionID, leadID, title, prompt string) store.RemoteSubagent {
+	serverID, name := r.host(ref)
+	return store.RemoteSubagent{ServerID: serverID, HostName: name, SessionID: sessionID, LeadSessionID: leadID, Title: title, LastPrompt: protocol.PreviewText(prompt), CreatedAt: time.Now().UTC()}
 }
 
 // forward runs a tool on a remote host when serverID names one; ok is false when the call should run locally.

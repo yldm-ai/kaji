@@ -3,6 +3,7 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -345,8 +347,20 @@ func (s *Server) registerSessionTools(c *catalog) {
 				return nil, nil, errors.New("remote session creation needs workspaceId and provider on the destination host")
 			}
 			createReq.Config.Labels = withDispatcher(in.Labels, c.caller)
+			if c.caller == "" {
+				res, _, err := s.remote.forward(ctx, in.ServerID, protocol.MsgCreateSessionReq, createReq)
+				return res, nil, err
+			}
+			createReq.SessionID, createReq.Config.StartedBy = "se-"+uuid.NewString()[:8], am.SelfRef(c.caller)
+			sub := s.remote.subagent(in.ServerID, createReq.SessionID, c.caller, cmp.Or(in.Title, protocol.DeriveSessionTitle(prompt)), prompt)
+			if err := am.StartElsewhere(sub); err != nil {
+				return nil, nil, err
+			}
 			res, _, err := s.remote.forward(ctx, in.ServerID, protocol.MsgCreateSessionReq, createReq)
-			return res, nil, err
+			if err := am.StartedElsewhere(sub, err); err != nil {
+				return nil, nil, err
+			}
+			return res, nil, nil
 		}
 		if c.caller == "" && workspaceID == "" && strings.TrimSpace(in.Cwd) == "" {
 			return nil, nil, errors.New("cwd or workspaceId is required")
@@ -409,7 +423,17 @@ func (s *Server) registerSessionTools(c *catalog) {
 			}
 			return deliverGroup(am, c.caller, in.SessionID, protocol.SendSessionMessageRequest{Text: in.Text, SourceSessionID: c.caller, NotifyOnFinish: true})
 		}
-		if res, ok, err := s.remote.forward(ctx, in.ServerID, protocol.MsgSendSessionMsgReq, protocol.SendSessionMessageRequest{SessionID: in.SessionID, Text: in.Text}); ok {
+		if !s.remote.isLocal(in.ServerID) {
+			serverID, _ := s.remote.host(in.ServerID)
+			ref := protocol.SessionRef(serverID, in.SessionID)
+			sentFor, err := am.SpeakElsewhere(ctx, c.caller, ref)
+			if err != nil {
+				return nil, nil, err
+			}
+			res, _, err := s.remote.forward(ctx, in.ServerID, protocol.MsgSendSessionMsgReq, protocol.SendSessionMessageRequest{SessionID: in.SessionID, Text: in.Text, SentFor: sentFor})
+			if err == nil && c.caller != "" {
+				am.SpokeElsewhere(ref, in.Text)
+			}
 			return res, nil, err
 		}
 		if err := c.checkSessionMode(am, in.SessionID); err != nil {
@@ -749,7 +773,7 @@ func (s *Server) placeSession(ctx context.Context, c *catalog, req protocol.Crea
 		ws.ProjectID, ws.Cwd = w.ProjectID, w.Cwd
 	}
 	if c.caller != "" {
-		req.Config.Labels = withDispatcher(req.Config.Labels, c.caller)
+		req.Config.Labels, req.Config.StartedBy = withDispatcher(req.Config.Labels, c.caller), s.sessions.SelfRef(c.caller)
 	}
 	resp, err := place(ctx, ws)
 	if err != nil {
@@ -764,6 +788,12 @@ func (s *Server) placeSession(ctx context.Context, c *catalog, req protocol.Crea
 	}
 	if resp.Host != nil {
 		out["host"], out["server_id"] = resp.Host.Name, resp.Host.ServerID
+		if resp.Session != nil && c.caller != "" {
+			sub := s.remote.subagent(cmp.Or(resp.Host.ServerID, resp.Host.ID), resp.Session.ID, c.caller, resp.Session.Title, req.Prompt)
+			if err := s.sessions.StartedElsewhere(sub, nil); err != nil {
+				return nil, nil, err
+			}
+		}
 	}
 	return jsonTextResult(out), nil, nil
 }

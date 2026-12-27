@@ -388,6 +388,7 @@ func (m *Manager) releaseSwarmWorker(child protocol.SessionSnapshot) {
 
 // followRemotes goes on following every remote child after a restart, once the host links are there.
 func (m *Manager) followRemotes() {
+	m.goOnStopping()
 	m.orch.mu.Lock()
 	subs := make([]store.FinishSubscription, 0, len(m.orch.subs))
 	for _, sub := range m.orch.subs {
