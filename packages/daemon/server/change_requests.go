@@ -69,7 +69,7 @@ func (d *Daemon) newChangeRequestRuntime(interval time.Duration) *changeRequestR
 			return ok && !snap.Archived && snap.Status != protocol.SessionStatusClosed
 		},
 		Deliver: func(sessionID, text string) error {
-			_, err := d.sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: sessionID, Text: text})
+			_, err := d.sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: sessionID, Text: text, SentFor: protocol.SentForDaemon})
 			return err
 		},
 		Checks: prwatch.Checks{

@@ -458,11 +458,9 @@ func (l *Library) runNewSession(ctx context.Context, req protocol.PromptRunReque
 		return protocol.PromptRunResponse{}, err
 	}
 	if opts.MessageID != "" {
-		receipt, err := l.sessions.Deliver(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: text, ClientMessageID: opts.MessageID})
-		if err != nil {
+		if ag, err = l.sessions.SendFirstPrompt(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: text, ClientMessageID: opts.MessageID}); err != nil {
 			return protocol.PromptRunResponse{}, err
 		}
-		ag = receipt.Session
 	}
 	return protocol.PromptRunResponse{Session: ag, Text: text, Created: true}, nil
 }
