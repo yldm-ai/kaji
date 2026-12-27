@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/fakehost"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fakehost"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
