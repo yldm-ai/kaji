@@ -2413,6 +2413,10 @@ const (
 	textChatFindPlaceholder
 	textChatExportMarkdown
 	textChatSaveFile
+	textChatSaveTitle
+	textChatSaveMessages
+	textChatSaveWhole
+	textChatSaveJSON
 	textChatExportedToast
 	textVisualExpand
 	textVisualCopyHtml
@@ -6688,6 +6692,10 @@ var keyOfText = [numTexts]string{
 	"chatFindPlaceholder",
 	"chatExportMarkdown",
 	"chatSaveFile",
+	"chatSaveTitle",
+	"chatSaveMessages",
+	"chatSaveWhole",
+	"chatSaveJSON",
 	"chatExportedToast",
 	"visualExpand",
 	"visualCopyHtml",
@@ -10961,6 +10969,10 @@ Some of its files may already be gone.
 Find in conversation…
 Copy conversation as Markdown
 Save conversation as a file…
+Save conversation
+Messages
+With thinking and tools
+Everything as JSON
 Conversation Markdown copied to clipboard
 Expand
 Copy HTML
@@ -15234,6 +15246,10 @@ DOM を検査
 会話内を検索…
 会話を Markdown でコピー
 会話をファイルに保存…
+会話を保存
+メッセージ
+思考とツールも含める
+すべてを JSON で
 会話の Markdown をクリップボードにコピーしました
 拡大
 HTML をコピー
@@ -19507,6 +19523,10 @@ Kaji 没有麦克风或语音识别的权限。
 在当前对话中查找…
 复制对话为 Markdown
 保存对话为文件…
+保存对话
+仅消息
+包含思考和工具内容
+全部内容（JSON）
 已复制对话 Markdown 到剪贴板
 展开
 复制 HTML
@@ -39977,6 +39997,34 @@ func ChatSaveFile(cx *core.Scope) string { return textFor(cx, textChatSaveFile) 
 
 // ChatSaveFile is the package's ChatSaveFile in the language of msgs.
 func (msgs Messages) ChatSaveFile() string { return msgs.text(textChatSaveFile) }
+
+// ChatSaveTitle says "Save conversation"
+// in the language the app shows under cx.
+func ChatSaveTitle(cx *core.Scope) string { return textFor(cx, textChatSaveTitle) }
+
+// ChatSaveTitle is the package's ChatSaveTitle in the language of msgs.
+func (msgs Messages) ChatSaveTitle() string { return msgs.text(textChatSaveTitle) }
+
+// ChatSaveMessages says "Messages"
+// in the language the app shows under cx.
+func ChatSaveMessages(cx *core.Scope) string { return textFor(cx, textChatSaveMessages) }
+
+// ChatSaveMessages is the package's ChatSaveMessages in the language of msgs.
+func (msgs Messages) ChatSaveMessages() string { return msgs.text(textChatSaveMessages) }
+
+// ChatSaveWhole says "With thinking and tools"
+// in the language the app shows under cx.
+func ChatSaveWhole(cx *core.Scope) string { return textFor(cx, textChatSaveWhole) }
+
+// ChatSaveWhole is the package's ChatSaveWhole in the language of msgs.
+func (msgs Messages) ChatSaveWhole() string { return msgs.text(textChatSaveWhole) }
+
+// ChatSaveJSON says "Everything as JSON"
+// in the language the app shows under cx.
+func ChatSaveJSON(cx *core.Scope) string { return textFor(cx, textChatSaveJSON) }
+
+// ChatSaveJSON is the package's ChatSaveJSON in the language of msgs.
+func (msgs Messages) ChatSaveJSON() string { return msgs.text(textChatSaveJSON) }
 
 // ChatExportedToast says "Conversation Markdown copied to clipboard"
 // in the language the app shows under cx.

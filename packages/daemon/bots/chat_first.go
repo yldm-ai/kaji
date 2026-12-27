@@ -273,6 +273,7 @@ func (s *Service) writeChat(ctx context.Context, address, workspaceID, text stri
 	if s.deps.RedactOutput != nil {
 		text = s.deps.RedactOutput(workspaceID, text)
 	}
+	text = protocol.MaskKeys(text)
 	to := chatapp.Address{Chat: c.Chat, Thread: c.Thread}
 	ctx, cancel := context.WithTimeout(ctx, chatSendLimit)
 	defer cancel()

@@ -1,9 +1,21 @@
 package protocol
 
-import "strings"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // ConversationMarkdown formats a session's timeline rows into Markdown, or "" when there are none.
 func ConversationMarkdown(session SessionSnapshot, rows []TimelineRow) string {
+	return conversationMarkdown(session, rows, false)
+}
+
+// ConversationMarkdownFull is ConversationMarkdown with the thinking, what tools were given and what they returned, and what else the timeline says, such as errors.
+func ConversationMarkdownFull(session SessionSnapshot, rows []TimelineRow) string {
+	return conversationMarkdown(session, rows, true)
+}
+
+func conversationMarkdown(session SessionSnapshot, rows []TimelineRow, full bool) string {
 	if len(rows) == 0 {
 		return ""
 	}
@@ -43,7 +55,82 @@ func ConversationMarkdown(session SessionSnapshot, rows []TimelineRow) string {
 			b.WriteString("` (")
 			b.WriteString(string(it.ToolStatus))
 			b.WriteString(")\n\n")
+			if full && it.Detail != nil {
+				writeToolDetail(&b, it.Detail)
+			}
+		case TimelineReasoning:
+			if full && strings.TrimSpace(it.Text) != "" {
+				b.WriteString("## Thinking\n\n")
+				writeQuoted(&b, it.Text)
+			}
+		default:
+			if full && strings.TrimSpace(it.Text) != "" {
+				writeQuoted(&b, it.Text)
+			}
 		}
 	}
 	return b.String()
+}
+
+func writeQuoted(b *strings.Builder, text string) {
+	b.WriteString("> ")
+	b.WriteString(strings.ReplaceAll(strings.TrimSpace(text), "\n", "\n> "))
+	b.WriteString("\n\n")
+}
+
+// writeToolDetail writes what a tool was given and what it returned.
+func writeToolDetail(b *strings.Builder, d *ToolCallDetail) {
+	line := func(name, value string) {
+		if value != "" {
+			b.WriteString(name)
+			b.WriteString(": ")
+			b.WriteString(strings.Join(strings.Fields(value), " "))
+			b.WriteString("\n\n")
+		}
+	}
+	line("File", d.FilePath)
+	line("Search", d.Query)
+	line("Address", d.URL)
+	line("Task", d.Description)
+	writeFenced(b, "sh", d.Command)
+	if d.OldString != "" || d.NewString != "" {
+		var diff strings.Builder
+		for _, part := range []struct{ sign, text string }{{"-", d.OldString}, {"+", d.NewString}} {
+			if part.text != "" {
+				diff.WriteString(part.sign + strings.ReplaceAll(strings.TrimSuffix(part.text, "\n"), "\n", "\n"+part.sign) + "\n")
+			}
+		}
+		writeFenced(b, "diff", diff.String())
+	}
+	if d.Command == "" && d.FilePath == "" && d.Query == "" && d.URL == "" && d.Description == "" && len(d.RawInput) > 0 {
+		if data, err := json.MarshalIndent(d.RawInput, "", "  "); err == nil {
+			writeFenced(b, "json", string(data))
+		}
+	}
+	writeFenced(b, "", d.Content)
+	writeFenced(b, "", d.Output)
+}
+
+// writeFenced writes text as a code block whose fence is longer than any in it.
+func writeFenced(b *strings.Builder, language, text string) {
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	fence := "```"
+	for strings.Contains(text, fence) {
+		fence += "`"
+	}
+	b.WriteString(fence)
+	b.WriteString(language)
+	b.WriteString("\n")
+	b.WriteString(strings.TrimRight(text, "\n"))
+	b.WriteString("\n")
+	b.WriteString(fence)
+	b.WriteString("\n\n")
+}
+
+// ExportedConversation is a whole conversation as JSON has it.
+type ExportedConversation struct {
+	Session SessionSnapshot `json:"session"`
+	Rows    []TimelineRow   `json:"rows"`
 }
