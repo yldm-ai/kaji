@@ -16,6 +16,15 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// How `everyapi use pi` differs from Pi itself: it refuses Pi's --model and takes the model from the environment, where it is not remembered for the user's next launch. It also gives each launch a settings folder that it deletes afterwards, with the sessions in it unless --session-dir names another place.
+const (
+	piEveryAPIProvider = "everyapi"
+	piEveryAPIModelEnv = "EVERYAPI_PI_MODEL"
+)
+
+// piThroughEveryAPI reports whether the launch starts Pi through EveryAPI.
+func piThroughEveryAPI(launch LaunchOverride) bool { return everyAPITool(launch.Command) == "pi" }
+
 // piModelRoleArgs maps OMP's role model options onto its CLI flags (smolModel -> --smol, slowModel -> --slow, planModel -> --plan).
 func piModelRoleArgs(opts map[string]any) []string {
 	var args []string
@@ -238,8 +247,16 @@ func (p *PiRPCProvider) FetchCatalog(ctx context.Context, launch LaunchOverride)
 		_ = json.Unmarshal(stRaw, &configured)
 	}
 	models := make([]protocol.AgentModelDefinition, 0, len(data.Models))
+	routed := piThroughEveryAPI(launch)
 	for _, m := range data.Models {
+		// Pi also lists the models of every other service it finds a key for in the environment.
+		if routed && m.Provider != piEveryAPIProvider {
+			continue
+		}
 		md := mapPiModel(p.spec.ID, m)
+		if routed {
+			md.ID = m.ID
+		}
 		if configured.Model != nil && configured.Model.Provider == m.Provider && configured.Model.ID == m.ID {
 			md.IsDefault = true
 		}
