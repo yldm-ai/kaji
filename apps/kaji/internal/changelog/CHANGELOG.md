@@ -52,6 +52,7 @@
 - The test of an MCP server also shows its tools with what each one does, folded under the server, and so does `kaji mcp test`.
 - Sessions that may control a Mac can press buttons, choose menu items and fill in fields by name instead of guessing from a picture, without moving your pointer; password apps, System Settings and Kaji itself stay off limits.
 - A goal that the agent reports as reached now ends also when its reason has a brace or a code fence in it, instead of starting another turn.
+- Usage also shows Claude's weekly limits for Opus and Sonnet, finds the limits of Codex and Claude Code when Kaji cannot read their sign-in, and stays up to date for Antigravity while you use it.
 - Importing a session of Codex or Claude Code lists only those you began there yourself, up to 100 each, by what you asked first, and opens one in the workspace of its folder instead of the one on screen.
 - A session tells you when a shared MCP server gives its agent no tools, because it lacks a secret, its sign-in ended or it did not start, and Settings shows it too; several servers can be added there by pasting their `mcpServers` JSON.
 - An agent that cannot reopen a conversation gets the chat history with each message instead of forgetting all that was said, and the chat tells you so.
@@ -308,6 +309,7 @@
 - A locked Mac that you control from Kaji now asks for its password in the language of the app, with the user name filled in.
 - When a locked Mac cannot be unlocked from Kaji because its Screen Sharing is off, the remote desktop says so and names the setting to turn on.
 - The remote desktop starts the iOS simulators and Android emulators of the other computer from a menu at the top right, shows them and shuts them down again; `kaji simulator` does the same in a terminal.
+- While the remote desktop shows a phone, tablet or simulator, a menu saves a screenshot, changes the volume and turns a simulator; `kaji simulator press` and `kaji simulator screenshot` do it in a terminal.
 
 ### Connected computers
 
@@ -355,7 +357,6 @@
 - The Cloudflare console opens from More, the command center or Settings > Integrations with an API token, which stays in the keychain of this device; leaving it asks first when something there is not saved.
 - An idle cloud machine is no longer kept, and paid for, because of loose files and tool settings in its home folder.
 - A cloud computer whose order took minutes to go through is found and used, or destroyed if it failed, instead of being left running.
-- Removing a cloud node while a repository is being prepared on it also takes back the access to that repository.
 
 ### Control center
 
@@ -398,7 +399,6 @@
 - A bot that chooses to stay silent no longer posts "[PASS]" or "NO_REPLY" into a group or a chat, alone or beside its answer.
 - `/loop 10m Check the deploy` repeats a prompt in a session with any agent until a number of runs, a time or a condition such as "the deploy is live", with its progress and Stop above the message box, and `kaji loop` does the same from the terminal.
 - A schedule can start its sessions from a session profile, with its instructions and MCP servers, in the schedule form or with `kaji schedule create --profile`.
-- The memory of a bot or a group stays as it is when it cannot be read for a moment, instead of being replaced by the next note.
 
 ### Command line
 
