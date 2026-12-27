@@ -22,12 +22,13 @@ import (
 
 // Phases of a Rollout.
 const (
-	PhaseBuilding  = "building"
-	PhaseUploading = "uploading"
-	PhaseRolling   = "rolling"
-	PhaseWaiting   = "waiting" // some nodes are busy or out of reach; they are tried again
-	PhaseDone      = "done"
-	PhaseFailed    = "failed" // the remaining nodes keep their version until the next commit
+	PhaseBuilding      = "building"
+	PhaseUploading     = "uploading"
+	PhaseRolling       = "rolling"
+	PhaseWaiting       = "waiting" // some nodes are busy or out of reach; they are tried again
+	PhaseDone          = "done"
+	PhaseFailed        = "failed" // the remaining nodes keep their version until the next commit
+	rolloutParallelism = 4
 )
 
 // State is what a watch knows. It is kept in state.json so that a restart goes on where the last one stopped.
@@ -116,6 +117,15 @@ type Runner struct {
 	// ahead are the nodes that the pass over all nodes did not get to yet.
 	ahead   []Node
 	offered string
+	// watching is set in a watch, which builds the next version while the nodes get this one. prepared is how that build went.
+	watching bool
+	prepared *preparedBuild
+}
+
+type preparedBuild struct {
+	commit string
+	build  Build
+	err    error
 }
 
 func statePath(dir string) string   { return filepath.Join(dir, "state.json") }
@@ -160,6 +170,7 @@ func (r *Runner) Watch(ctx context.Context) error {
 	if r.publisher, err = r.newPublisher(); err != nil {
 		return err
 	}
+	r.watching = true
 	if r.publisher != nil {
 		var published sync.WaitGroup
 		published.Go(func() { r.publisher.run(ctx) })
@@ -281,8 +292,16 @@ func (r *Runner) start(ctx context.Context) error {
 	if !again {
 		r.tell(protocol.HookRolloutBuildStarted, ro, nil)
 	}
-	r.Log("building %s", short(commit))
-	build, err := r.Build(ctx, commit)
+	var build Build
+	var err error
+	if p := r.prepared; p != nil && p.commit == commit {
+		r.Log("%s was built during the last rollout", short(commit))
+		build, err = p.build, p.err
+	} else {
+		r.Log("building %s", short(commit))
+		build, err = r.Build(ctx, commit)
+	}
+	r.prepared = nil
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -359,7 +378,7 @@ func (r *Runner) fail(ro *Rollout, why string, node *NodeState) error {
 	return r.save()
 }
 
-// roll offers the build to one node after the other and stops at the first one it fails on, so a bad build reaches one node only.
+// roll offers the build to the first node alone and then to batches of rolloutParallelism nodes. It stops after the first batch with a node that it fails on, so a build that is bad everywhere reaches one node only.
 func (r *Runner) roll(ctx context.Context, build Build) error {
 	ro := r.state.Rollout
 	if err := r.save(); err != nil {
@@ -383,15 +402,27 @@ func (r *Runner) roll(ctx context.Context, build Build) error {
 			return err
 		}
 	}
+	if r.watching {
+		// The version of this build is saved as used by now, and the next one is numbered after it.
+		defer r.prepareNext(ctx, build.Commit)()
+	}
 	waiting := false
 	defer func() { r.ahead = nil }()
-	for i, n := range nodes {
-		r.ahead = nodes[i+1:]
-		// A rollout offers its build to each node once, whatever happened there before. After that the node's own verdict counts, because the answer may have got lost.
-		old, asked := before[n.ID()]
-		res := n.Roll(ctx, build, !asked)
+	for i, end := 0, 0; i < len(nodes); i = end {
+		end = min(i+rolloutParallelism, len(nodes))
+		if i == 0 {
+			end = 1
+		}
+		results := make([]Result, end-i)
+		var workers sync.WaitGroup
+		for j := i; j < end; j++ {
+			workers.Go(func() {
+				_, asked := before[nodes[j].ID()]
+				results[j-i] = nodes[j].Roll(ctx, build, !asked)
+			})
+		}
+		workers.Wait()
 		if ctx.Err() != nil {
-			// Nobody knows how far the node got. The next start asks it. The old results stay for it and the rest.
 			for _, rest := range nodes[i:] {
 				if old, ok := before[rest.ID()]; ok {
 					ro.Nodes = append(ro.Nodes, old)
@@ -399,23 +430,32 @@ func (r *Runner) roll(ctx context.Context, build Build) error {
 			}
 			return errors.Join(ctx.Err(), r.save())
 		}
-		now := NodeState{ID: n.ID(), Name: n.Name(), ServerID: serverIDOf(n), Hostname: hostnameOf(n), At: time.Now(), Result: res}
-		if res.Outcome == Current && old.Outcome == Rolled {
-			// It still has what this rollout gave it.
-			now.Result, now.At = old.Result, old.At
+		var failed *NodeState
+		for j := i; j < end; j++ {
+			n := nodes[j]
+			// What is told about n names the nodes that come after it as well.
+			r.ahead = nodes[j+1:]
+			old := before[n.ID()]
+			res := results[j-i]
+			now := NodeState{ID: n.ID(), Name: n.Name(), ServerID: serverIDOf(n), Hostname: hostnameOf(n), At: time.Now(), Result: res}
+			if res.Outcome == Current && old.Outcome == Rolled {
+				now.Result, now.At = old.Result, old.At
+			}
+			if now.Result != old.Result {
+				r.Log("%s: %s", now.Name, Describe(now.Result))
+			}
+			ro.Nodes = append(ro.Nodes, now)
+			if res.Outcome == Rolled || old.Outcome == Waiting && res.Outcome == Current && res.Version == build.Version {
+				r.tellNode(ro, now)
+			}
+			if res.Outcome == Failed && failed == nil {
+				failed = &now
+			}
+			waiting = waiting || res.Outcome == Waiting
 		}
-		if now.Result != old.Result {
-			r.Log("%s: %s", now.Name, Describe(now.Result))
+		if failed != nil {
+			return r.fail(ro, failed.Name+": "+failed.Detail, failed)
 		}
-		ro.Nodes = append(ro.Nodes, now)
-		if res.Outcome == Rolled || old.Outcome == Waiting && res.Outcome == Current && res.Version == build.Version {
-			// A node whose answer got lost says at the next try that it has the build.
-			r.tellNode(ro, now)
-		}
-		if res.Outcome == Failed {
-			return r.fail(ro, now.Name+": "+res.Detail, &now)
-		}
-		waiting = waiting || res.Outcome == Waiting
 		if err := r.save(); err != nil {
 			return err
 		}
@@ -441,6 +481,55 @@ func (r *Runner) roll(ctx context.Context, build Build) error {
 		r.tell(protocol.HookRolloutDone, ro, nil)
 	}
 	return r.save()
+}
+
+// prepareNext builds what is merged while the nodes get current, once merges pause. The caller calls the function it returns when the nodes have their build: that waits for a build that is under way, as the next rollout needs it in the same directory, and keeps how it went in r.prepared.
+func (r *Runner) prepareNext(ctx context.Context, current string) func() {
+	watch, stop := context.WithCancel(ctx)
+	done := make(chan *preparedBuild, 1)
+	go func() { done <- r.buildNext(ctx, watch, current) }()
+	return func() {
+		stop()
+		if p := <-done; p != nil {
+			r.prepared = p
+		}
+	}
+}
+
+// buildNext waits until merges pause and builds the newest commit. It returns nil when there was none before watch ended. It runs beside a rollout and leaves the state of r alone.
+func (r *Runner) buildNext(ctx, watch context.Context, current string) *preparedBuild {
+	tick := time.NewTicker(r.Poll)
+	defer tick.Stop()
+	var next *Pending
+	for {
+		select {
+		case <-watch.Done():
+			return nil
+		case <-tick.C:
+		}
+		head, err := r.Head(watch)
+		if err != nil || head == current {
+			continue
+		}
+		now := time.Now()
+		switch {
+		case next == nil:
+			next = &Pending{Commit: head, Since: now, Changed: now}
+		case next.Commit != head:
+			next.Commit, next.Changed = head, now
+		}
+		if !next.due(now, r.Quiet, r.Limit) {
+			continue
+		}
+		if err := r.Fetch(watch); err != nil {
+			continue
+		}
+		build, err := r.Build(ctx, head)
+		if ctx.Err() != nil {
+			return nil
+		}
+		return &preparedBuild{commit: head, build: build, err: err}
+	}
 }
 
 // promote hands the build over to become an official release once it works on a node and failed on none. Nodes that are busy or out of reach do not hold it back: their daemons update themselves to it.

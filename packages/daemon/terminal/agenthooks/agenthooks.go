@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -140,7 +141,11 @@ func (p *Provider) Installed(o Options) bool {
 			for _, h := range parseArray(g.get("hooks")) {
 				if p.isOwnHook(h) {
 					found = true
+					break
 				}
+			}
+			if found {
+				break
 			}
 		}
 		if !found {
@@ -212,16 +217,28 @@ func (p *Provider) WindowsCommand(event string) string {
 	return fmt.Sprintf(`if defined KAJI_TERMINAL_ID (if defined KAJI_HOOK_CLI ("%%KAJI_HOOK_CLI%%" %s) else (kaji %s)) else (exit /b 0)`, args, args)
 }
 
+var (
+	kajiHookCLIBytes   = []byte("KAJI_HOOK_CLI")
+	unicodeEscapeBytes = []byte(`\u`)
+)
+
 // isOwnHook reports a command hook Kaji installed: it names KAJI_HOOK_CLI and this provider, so Paseo's hooks and the user's are left alone.
 func (p *Provider) isOwnHook(raw json.RawMessage) bool {
+	if !bytes.Contains(raw, kajiHookCLIBytes) && !bytes.Contains(raw, unicodeEscapeBytes) {
+		return false
+	}
 	h, err := parseObject(raw)
 	if err != nil {
 		return false
 	}
 	marker := "hooks " + shellToken(p.ID)
-	for _, key := range []string{"command", "commandWindows", "command_windows"} {
+	for _, key := range [...]string{"command", "commandWindows", "command_windows"} {
+		val := h.get(key)
+		if len(val) == 0 {
+			continue
+		}
 		var cmd string
-		if json.Unmarshal(h.get(key), &cmd) == nil && strings.Contains(cmd, "KAJI_HOOK_CLI") && strings.Contains(cmd, marker) {
+		if json.Unmarshal(val, &cmd) == nil && strings.Contains(cmd, "KAJI_HOOK_CLI") && strings.Contains(cmd, marker) {
 			return true
 		}
 	}
@@ -293,11 +310,15 @@ func (p *Provider) updateConfig(path string, install bool) (bool, error) {
 		root.remove("hooks")
 	}
 	var out bytes.Buffer
+	out.Grow(len(raw) + 256)
 	if err := json.Indent(&out, root.marshal(), "", "  "); err != nil {
 		return false, err
 	}
 	out.WriteByte('\n')
 	if raw == nil && !install {
+		return false, nil
+	}
+	if raw != nil && bytes.Equal(raw, out.Bytes()) {
 		return false, nil
 	}
 	return writeIfChanged(path, out.Bytes())
@@ -340,6 +361,7 @@ func writeIfChanged(path string, data []byte) (bool, error) {
 // object is a JSON object that keeps its members' order, so editing hooks leaves the rest of a user's settings file as it was.
 type object struct {
 	members []member
+	index   map[string]int
 }
 
 type member struct {
@@ -379,6 +401,9 @@ func parseObject(raw []byte) (*object, error) {
 }
 
 func parseArray(raw json.RawMessage) []json.RawMessage {
+	if len(raw) == 0 {
+		return nil
+	}
 	var out []json.RawMessage
 	if json.Unmarshal(raw, &out) != nil {
 		return nil
@@ -387,6 +412,12 @@ func parseArray(raw json.RawMessage) []json.RawMessage {
 }
 
 func (o *object) get(key string) json.RawMessage {
+	if o.index != nil {
+		if i, ok := o.index[key]; ok {
+			return o.members[i].value
+		}
+		return nil
+	}
 	for _, m := range o.members {
 		if m.key == key {
 			return m.value
@@ -396,6 +427,15 @@ func (o *object) get(key string) json.RawMessage {
 }
 
 func (o *object) set(key string, value json.RawMessage) {
+	if o.index != nil {
+		if i, ok := o.index[key]; ok {
+			o.members[i].value = value
+			return
+		}
+		o.index[key] = len(o.members)
+		o.members = append(o.members, member{key: key, value: value})
+		return
+	}
 	for i := range o.members {
 		if o.members[i].key == key {
 			o.members[i].value = value
@@ -403,33 +443,123 @@ func (o *object) set(key string, value json.RawMessage) {
 		}
 	}
 	o.members = append(o.members, member{key: key, value: value})
+	if len(o.members) > 8 {
+		o.index = make(map[string]int, len(o.members)*2)
+		for i, m := range o.members {
+			o.index[m.key] = i
+		}
+	}
 }
 
 func (o *object) remove(key string) {
-	for i := range o.members {
-		if o.members[i].key == key {
-			o.members = append(o.members[:i], o.members[i+1:]...)
-			return
+	idx := -1
+	if o.index != nil {
+		if i, ok := o.index[key]; ok {
+			idx = i
+		}
+	} else {
+		for i := range o.members {
+			if o.members[i].key == key {
+				idx = i
+				break
+			}
 		}
 	}
+	if idx < 0 {
+		return
+	}
+	o.members = append(o.members[:idx], o.members[idx+1:]...)
+	if o.index != nil {
+		delete(o.index, key)
+		for i := idx; i < len(o.members); i++ {
+			o.index[o.members[i].key] = i
+		}
+	}
+}
+
+func appendJSONStringNoEscapeHTML(dst []byte, s string) []byte {
+	origLen := len(dst)
+	dst = append(dst, '"')
+	start := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 0x20 && c != '"' && c != '\\' && c < 0x80 {
+			continue
+		}
+		if c >= 0x80 {
+			// Fall back to encoding/json for non-ASCII (e.g. U+2028/U+2029/invalid UTF-8).
+			return append(dst[:origLen], mustMarshalSlow(s)...)
+		}
+		if start < i {
+			dst = append(dst, s[start:i]...)
+		}
+		switch c {
+		case '"', '\\':
+			dst = append(dst, '\\', c)
+		case '\n':
+			dst = append(dst, '\\', 'n')
+		case '\r':
+			dst = append(dst, '\\', 'r')
+		case '\t':
+			dst = append(dst, '\\', 't')
+		default:
+			const hex = "0123456789abcdef"
+			dst = append(dst, '\\', 'u', '0', '0', hex[c>>4], hex[c&0xf])
+		}
+		start = i + 1
+	}
+	if start < len(s) {
+		dst = append(dst, s[start:]...)
+	}
+	return append(dst, '"')
 }
 
 func (o *object) marshal() json.RawMessage {
-	var b bytes.Buffer
-	b.WriteByte('{')
+	est := 2
+	for _, m := range o.members {
+		est += len(m.key) + len(m.value) + 4
+	}
+	b := make([]byte, 0, est)
+	b = append(b, '{')
 	for i, m := range o.members {
 		if i > 0 {
-			b.WriteByte(',')
+			b = append(b, ',')
 		}
-		b.Write(mustMarshal(m.key))
-		b.WriteByte(':')
-		b.Write(m.value)
+		b = appendJSONStringNoEscapeHTML(b, m.key)
+		b = append(b, ':')
+		b = append(b, m.value...)
 	}
-	b.WriteByte('}')
-	return b.Bytes()
+	b = append(b, '}')
+	return b
 }
 
 func mustMarshal(v any) json.RawMessage {
+	switch x := v.(type) {
+	case string:
+		return appendJSONStringNoEscapeHTML(make([]byte, 0, len(x)+2), x)
+	case int:
+		return strconv.AppendInt(nil, int64(x), 10)
+	case []json.RawMessage:
+		est := 2
+		for _, el := range x {
+			est += len(el) + 1
+		}
+		b := make([]byte, 0, est)
+		b = append(b, '[')
+		for i, el := range x {
+			if i > 0 {
+				b = append(b, ',')
+			}
+			b = append(b, el...)
+		}
+		b = append(b, ']')
+		return b
+	default:
+		return mustMarshalSlow(v)
+	}
+}
+
+func mustMarshalSlow(v any) json.RawMessage {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)

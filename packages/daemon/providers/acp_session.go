@@ -325,8 +325,8 @@ func acpSelectionCalls(st *acpSessionState, providerSessionID string, req TurnRe
 	var calls []acpCall
 	if mode := req.heldMode(); mode != "" {
 		target := acpModeAlias(st, mode)
-		if target == "" && req.ReadOnly {
-			// Without a mode for reading only, the one that asks lets Kaji refuse what changes something.
+		if target == "" && (req.ReadOnly || mode == protocol.SessionModeFullAccess) {
+			// Without a mode for reading only, or for full access, the one that asks lets Kaji answer: it refuses what changes something, or allows everything.
 			target = acpModeAlias(st, protocol.SessionModeDefault)
 		}
 		modeOpt := st.selectOption("mode")

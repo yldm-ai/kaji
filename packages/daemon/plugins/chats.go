@@ -101,18 +101,36 @@ func takesFile(chat protocol.PluginChat, size int, mimeType string) error {
 	if chat.MaxFileSize > 0 && int64(size) > chat.MaxFileSize {
 		return chatapp.ErrFileSize
 	}
+	if len(chat.FileTypes) == 0 {
+		return nil
+	}
 	mimeType, _, _ = strings.Cut(mimeType, ";")
 	family, _, _ := strings.Cut(mimeType, "/")
-	if len(chat.FileTypes) > 0 && !slices.ContainsFunc(chat.FileTypes, func(kind string) bool {
-		return strings.EqualFold(kind, mimeType) || strings.EqualFold(kind, family+"/*")
-	}) {
-		return chatapp.ErrFileType
+	for _, kind := range chat.FileTypes {
+		if strings.EqualFold(kind, mimeType) {
+			return nil
+		}
+		if len(kind) == len(family)+2 && kind[len(family)] == '/' && kind[len(family)+1] == '*' && strings.EqualFold(kind[:len(family)], family) {
+			return nil
+		}
 	}
-	return nil
+	return chatapp.ErrFileType
 }
 
 func validChatID(id string) bool {
-	return id != "" && len(id) <= chatIDLimit && utf8.ValidString(id) && !strings.ContainsFunc(id, func(r rune) bool { return r == ' ' || !unicode.IsPrint(r) })
+	if id == "" || len(id) > chatIDLimit {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if c >= utf8.RuneSelf {
+			return utf8.ValidString(id) && !strings.ContainsFunc(id, func(r rune) bool { return r == ' ' || !unicode.IsPrint(r) })
+		}
+		if c <= ' ' || c == 0x7f {
+			return false
+		}
+	}
+	return true
 }
 
 func (m *Manager) chatMessageOf(pluginID string, raw json.RawMessage) (chatapp.Message, error) {

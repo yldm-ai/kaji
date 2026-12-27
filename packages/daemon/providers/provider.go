@@ -1030,8 +1030,10 @@ var defaultSessionModes = []protocol.SessionMode{
 	{ID: "default", Label: "Default", Description: "Ask before running risky tools"},
 	{ID: "plan", Label: "Plan", Description: "Read-only exploration and planning"},
 	autoMode,
-	{ID: "full-access", Label: "Full access", Description: "Auto-approve edits and commands"},
+	fullAccessMode,
 }
+
+var fullAccessMode = protocol.SessionMode{ID: protocol.SessionModeFullAccess, Label: "Full access", Description: "Auto-approve edits and commands"}
 
 func defaultModes() []protocol.SessionMode {
 	return defaultSessionModes

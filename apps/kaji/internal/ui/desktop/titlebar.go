@@ -33,6 +33,10 @@ func titleBar(cx *core.Scope, app *state.AppState) core.Node {
 		return core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}
 	}
 	search := func() { app.CommandOpen.Set(true) }
+	unlessHidden := func(tool string, open func() bool, node core.Node) core.Node {
+		return core.Show{When: func() bool { return app.Shell.ToolShown(tool) || open() }, Then: func(*core.Scope) core.Node { return node }}
+	}
+	reviewOpen := func() bool { return app.PaneOpen(state.PaneDiff) }
 	return core.View{TestID: "workbench-titlebar",
 		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 		Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.NoShrink, Borders: core.Edges{Bottom: 1}},
@@ -73,8 +77,8 @@ func titleBar(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{Style: side.Merge(core.Style{JustifyContent: core.JustifyEnd}), StyleFunc: balance, Children: []core.Node{
 				core.Show{When: inWorkspace, Then: func(cx *core.Scope) core.Node {
 					return core.Group{
-						toggle("workbench-review", lucide.GitCompare, locales.PaneSplitReview, "split.review", func() bool { return app.PaneOpen(state.PaneDiff) }, func() { app.Shell.TogglePane(state.PaneDiff) }),
-						toggle("workbench-terminal", lucide.PanelBottom, locales.TerminalToolWindow, "terminal.dock", app.DockVisible, func() { app.Shell.ToggleTerminalDock() }),
+						unlessHidden(state.PaneTool(state.PaneDiff), reviewOpen, toggle("workbench-review", lucide.GitCompare, locales.PaneSplitReview, "split.review", reviewOpen, func() { app.Shell.TogglePane(state.PaneDiff) })),
+						unlessHidden(state.ToolTerminalDock, app.DockVisible, toggle("workbench-terminal", lucide.PanelBottom, locales.TerminalToolWindow, "terminal.dock", app.DockVisible, func() { app.Shell.ToggleTerminalDock() })),
 						toggle("workbench-files", lucide.PanelRight, locales.ExplorerToggle, "sidebar.toggle.right", app.ExplorerOpen.Get, func() { app.ExplorerOpen.Update(func(open bool) bool { return !open }) }),
 					}
 				}},

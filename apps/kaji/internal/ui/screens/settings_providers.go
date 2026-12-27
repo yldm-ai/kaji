@@ -418,7 +418,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 									},
 									core.Scroll{
 										TestID:    "provider-diagnostic-output",
-										Style:     core.Style{MaxHeight: core.Pt(180), Padding: core.All(8), CornerRadius: 6, BorderWidth: 1},
+										Style:     core.Style{MaxHeight: core.Pt(180), FlexShrink: core.NoShrink, Padding: core.All(8), CornerRadius: 6, BorderWidth: 1},
 										StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} },
 										Children:  []core.Node{core.Text{ContentFunc: diagnostic.Get, Style: core.Style{FontFamily: ui.Mono, FontSize: 11.5}}},
 									},
@@ -433,7 +433,8 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 								TitleFunc: func() string { return locales.ProviderShownModels(cx) },
 								Children: []core.Node{
 									core.Scroll{
-										Style: core.Style{MaxHeight: core.Pt(240)},
+										// The form above it is as high as the dialog, which scrolls: the list would give way down to half a row.
+										Style: core.Style{MaxHeight: core.Pt(240), FlexShrink: core.NoShrink},
 										Children: []core.Node{
 											core.Each(func() []protocol.AgentModelDefinition {
 												if p := entry(); p != nil {
