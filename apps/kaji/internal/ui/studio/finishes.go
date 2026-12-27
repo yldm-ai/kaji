@@ -15,14 +15,14 @@ import (
 
 var surfaceMapCache sync.Map // map[string]*scenemodel.Texture
 
-// Small, shared tileable surfaces. Keep the room palette and the evening tint in the material multiplier.
+// Small tileable surfaces, drawn once. Keep the room palette and the evening tint in the material multiplier. Each scene gets a texture of its own over the shared picture, which it may drop.
 func surfaceMap(kind string) *scenemodel.Texture {
-	if cached, ok := surfaceMapCache.Load(kind); ok {
-		return cached.(*scenemodel.Texture)
+	cached, ok := surfaceMapCache.Load(kind)
+	if !ok {
+		cached, _ = surfaceMapCache.LoadOrStore(kind, buildSurfaceMap(kind))
 	}
-	tex := buildSurfaceMap(kind)
-	actual, _ := surfaceMapCache.LoadOrStore(kind, tex)
-	return actual.(*scenemodel.Texture)
+	tex := *cached.(*scenemodel.Texture)
+	return &tex
 }
 
 func buildSurfaceMap(kind string) *scenemodel.Texture {
@@ -169,6 +169,12 @@ func finishSurfaces(scene *scenemodel.Built, company string) func(string) *scene
 			for _, p := range d.Parts {
 				if t := p.Material.BaseColorTexture; t != nil && t.Image != nil {
 					art[d.Node.Name] = t.Image
+					if packed, ok := t.Image.(*render3d.EncodedImage); ok {
+						// The screens draw it many times.
+						if img, err := packed.Decode(); err == nil {
+							art[d.Node.Name] = img
+						}
+					}
 				}
 			}
 		}
