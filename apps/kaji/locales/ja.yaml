@@ -6081,6 +6081,8 @@ homeMoreActions:
   message: "その他の操作"
 homeTryDemo:
   message: "デモを試す"
+homeStarting:
+  message: "Kaji を起動しています"
 homeLastTurn:
   message: "前回のターン"
 homeReply:

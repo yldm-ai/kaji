@@ -6235,6 +6235,8 @@ homeMoreActions:
   message: "More actions"
 homeTryDemo:
   message: "Try demo"
+homeStarting:
+  message: "Starting Kaji"
 homeLastTurn:
   message: "Last turn"
   description: "Heading of the detail pane's summary of the session's last turn."

@@ -32,7 +32,7 @@ func NewMobileTestState(t *testing.T) *AppState {
 	s.SidebarOpen = core.NewSignal(cx, false)
 	s.UsageOpen = core.NewSignal(cx, false)
 	s.SinglePane = core.NewSignal(cx, false)
-	s.Home = &HomeState{app: s, FocusDispatch: core.NewSignal(cx, false)}
+	s.Home = &HomeState{app: s, FocusDispatch: core.NewSignal(cx, false), answered: core.NewSignal(cx, false)}
 	s.Bots = &BotsState{app: s, Bots: core.NewSignalFunc(cx, []protocol.Bot{{ID: "b1"}}, nil), Groups: core.NewSignalFunc(cx, []protocol.BotGroup{{ID: "g1"}}, nil), SelectedBotID: core.NewSignal(cx, ""), SelectedGroupID: core.NewSignal(cx, "")}
 	s.Shell = &ShellUIState{app: s, DetailOpen: core.NewSignal(cx, false)}
 	return s
