@@ -461,11 +461,16 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 // uploadPerFrame is how much of a scene goes to the graphics card with each frame.
 const uploadPerFrame = 24 << 20
 
-func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) error {
+func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) (err error) {
 	if w.settled != nil {
 		w.settled()
 	}
 	w.settled = sync.OnceFunc(loadLean())
+	defer func() {
+		if err != nil {
+			w.settled()
+		}
+	}()
 	if cx != nil {
 		cx.Cleanup(w.settled)
 	}
@@ -475,7 +480,6 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) 
 		clear(w.crowd.posed)
 	}
 	w.built = built
-	var err error
 	opts := w.rendererOptions()
 	// Register the fixed geometry once. Picking and room lighting still use the complete scene.
 	all := w.built.Drawables
@@ -1357,14 +1361,22 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			var waitingFirst bool
 			// load builds the scene of a new device. The first frame starts it, as there is none while nobody can see the window: behind a locked screen or after a start in the background the scene would hold gigabytes for nothing.
 			var load func()
-			fallback := func() { generation++; waitingFirst = false; chart.Set(true); opening.Set(false); late.Set(false) }
+			// unload ends the loading of a scene whose first frame does not come.
+			unload := func() {
+				generation++
+				waitingFirst = false
+				if w.settled != nil {
+					w.settled()
+				}
+			}
+			fallback := func() { unload(); chart.Set(true); opening.Set(false); late.Set(false) }
 			// A lost device calls OnReady again, which builds the scene anew, so the view keeps no copies of its textures and buffers in memory.
 			return gpu.View(vcx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, SampleCount: samples.Get(),
 				OnResize:  func(int, int) { painted.Set(false) },
 				OnSuspend: func() { painted.Set(false) },
 				OnDeviceLost: func(gpu.DeviceLostEvent) {
-					generation++
-					load, loaded, waitingFirst = nil, nil, false
+					unload()
+					load, loaded = nil, nil
 					painted.Set(false)
 					// Its resources went with the device.
 					w.renderer = nil

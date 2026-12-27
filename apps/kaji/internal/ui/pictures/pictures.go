@@ -61,14 +61,27 @@ func read(cx *core.Scope, app *state.AppState, p state.Picture) *core.Signal[con
 		out.Set(contentOf(p.Data))
 		return out
 	}
-	ctx := cx.Context()
-	go func() {
-		c := content{failed: true}
-		if data, err := app.LoadPicture(ctx, p); err == nil && len(data) > 0 {
-			c = contentOf(data)
-		}
-		cx.Post(func() { out.Set(c) })
-	}()
+	// What a lost connection kept back is read with the next one. The viewer asks for a picture while it draws, which the reading outlasts.
+	cx.Run(func() {
+		ctx := cx.Context()
+		cx.Effect(func() {
+			app.ConnGen.Get()
+			if out.GetUntracked().ready() {
+				return
+			}
+			go func() {
+				c := content{failed: true}
+				if data, err := app.LoadPicture(ctx, p); err == nil && len(data) > 0 {
+					c = contentOf(data)
+				}
+				cx.Post(func() {
+					if !out.GetUntracked().ready() {
+						out.Set(c)
+					}
+				})
+			}()
+		})
+	})
 	return out
 }
 

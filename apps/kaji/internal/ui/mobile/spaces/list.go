@@ -447,7 +447,7 @@ func phoneSection(cx *core.Scope, app *state.AppState, item func() state.Sidebar
 		return core.View{TestID: "sidebar-group-" + item().Key, Children: []core.Node{
 			header,
 			core.Show{When: func() bool { return !collapsed() }, Then: func(cx *core.Scope) core.Node {
-				return core.View{Children: []core.Node{core.EachFunc(func() []protocol.Workspace { return item().Workspaces }, func(w protocol.Workspace) string { return w.ID }, sidebar.EqualWorkspace, func(cx *core.Scope, w func() protocol.Workspace, _ func() int) core.Node {
+				return motion.Near[protocol.Workspace, string]{Items: func() []protocol.Workspace { return item().Workspaces }, Key: func(w protocol.Workspace) string { return w.ID }, Equal: sidebar.EqualWorkspace, Height: phoneRowHeight, Row: func(cx *core.Scope, w func() protocol.Workspace) core.Node {
 					slot := func() sidebar.TreeSlot { return sidebar.TreeSlot{} }
 					if nested {
 						slot = func() sidebar.TreeSlot {
@@ -456,7 +456,7 @@ func phoneSection(cx *core.Scope, app *state.AppState, item func() state.Sidebar
 						}
 					}
 					return core.Group{phoneRow(cx, app, w, l, slot, item().Kind != "project"), phoneRule(cx, func() core.Points { return phoneInset(slot) })}
-				})}}
+				}}
 			}},
 		}}
 	}}
@@ -894,8 +894,9 @@ func phoneHostHead(cx *core.Scope, app *state.AppState, item func() state.HostGr
 // phoneHostRows are the workspaces of another computer.
 func phoneHostRows(cx *core.Scope, app *state.AppState, host func() state.HostGroup, onDismiss func()) core.Node {
 	colors := phone.ColorsOf(cx)
-	return core.View{Children: []core.Node{
-		core.EachFunc(func() []state.HostWorkspace { return host().Workspaces }, func(hw state.HostWorkspace) string { return hw.Workspace.ID }, sidebar.EqualHostWorkspace, func(cx *core.Scope, item func() state.HostWorkspace, _ func() int) core.Node {
+	return motion.Near[state.HostWorkspace, string]{
+		Items: func() []state.HostWorkspace { return host().Workspaces }, Key: func(hw state.HostWorkspace) string { return hw.Workspace.ID }, Equal: sidebar.EqualHostWorkspace, Height: phoneRowHeight,
+		Row: func(cx *core.Scope, item func() state.HostWorkspace) core.Node {
 			key := item().HostID + "-" + item().Workspace.ID
 			canMirror := func() bool { return app.Mirror.CanMirror(item().ServerID) }
 			menuOpen := core.NewSignal(cx, false)
@@ -921,8 +922,8 @@ func phoneHostRows(cx *core.Scope, app *state.AppState, host func() state.HostGr
 					app.Mirror.Open(state.MirrorSource{ServerID: w.ServerID, HostName: w.HostName, Workspace: w.Workspace})
 				}}},
 			}, phoneRule(cx, func() core.Points { return phone.Inset })}
-		}),
-	}}
+		},
+	}
 }
 
 // phoneEmpty stands in for the list while there is no workspace, or while what the user narrowed it to leaves none.

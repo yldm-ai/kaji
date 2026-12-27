@@ -3,6 +3,7 @@
 package workspace
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -45,5 +46,34 @@ func TestTaskIconFollowsTheTask(t *testing.T) {
 	app.Settle()
 	if reflect.DeepEqual(before, icon()) {
 		t.Fatal("a completed task still shows the icon of one not started")
+	}
+}
+
+// A hundred tasks scroll in their panel, up to the last one, and take no more room than the panels beside it.
+func TestManyTasksScrollInTheirPanel(t *testing.T) {
+	var many []protocol.TodoItem
+	for i := range 100 {
+		many = append(many, protocol.TodoItem{ID: fmt.Sprint(i), Content: fmt.Sprintf("Task %d", i), Status: "pending"})
+	}
+	var todos *core.Signal[[]protocol.TodoItem]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cx.SetTheme(palette.PhoneTheme(""))
+		todos = core.NewSignalFunc(cx, many[:3], nil)
+		return core.View{Children: []core.Node{taskListPanel(cx, todos.Get)}}
+	}, nsgotest.Size(600, 800))
+	height := func() core.Points { return app.Find("id:track-panel-tasks").WindowFrame().Size.Height }
+	if few := height(); few > 120 {
+		t.Fatalf("three tasks take %v points", few)
+	}
+	app.Post(func() { todos.Set(many) })
+	app.Settle()
+	if all := height(); all > 280 {
+		t.Fatalf("a hundred tasks take %v points", all)
+	}
+	app.ScrollIntoView(`text:"Task 99"`)
+	app.Settle()
+	last, panel := app.Find(`text:"Task 99"`).WindowFrame(), app.Find("id:track-panel-tasks").WindowFrame()
+	if last.Origin.Y+last.Size.Height > panel.Origin.Y+panel.Size.Height+1 {
+		t.Fatalf("the last task ends at %v, below the panel at %v", last, panel)
 	}
 }

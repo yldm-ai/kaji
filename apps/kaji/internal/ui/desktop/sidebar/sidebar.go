@@ -670,16 +670,12 @@ func rowUnmergedGlyph(cx *core.Scope, item func() protocol.Workspace, quiet func
 	}}
 }
 
-// rowActivityFromSummary says what the sessions of a working workspace do, or "" when that is not known or the row's last place already says what they wait for.
+// rowActivityFromSummary says what the sessions of a working workspace do or wait for, or "" when that is not known.
 func rowActivityFromSummary(cx *core.Scope, st sidebar.WsSessionSummary, kind state.AttentionKind) string {
 	if kind != state.AttentionWorking {
 		return ""
 	}
-	doing := sidebar.WorkingLabelFromSummary(cx, st)
-	if doing == sidebar.WaitingLabelFromSummary(cx, st) {
-		return ""
-	}
-	return doing
+	return sidebar.WorkingLabelFromSummary(cx, st)
 }
 
 // rowDetails is the line under a row's title with what its sessions do, its branch and where it came from, the last two while the list's Display options show them. The activity stands here and not beside the time, where it would take the title's room.
@@ -690,6 +686,8 @@ func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 		return sh.SidebarShowBranch.Get() && (!app.Workbench() || item().Branch == "" || item().Branch != title())
 	}
 	doing := core.NewMemo(cx, func() string { return rowActivityFromSummary(cx, summary(), kind()) })
+	// What a workspace waits for is long, and cut it could lose a digit of its count, so it has the line without the branch.
+	waits := core.NewMemo(cx, func() bool { return doing.Get() != "" && doing.Get() == sidebar.WaitingLabelFromSummary(cx, summary()) })
 	return core.Show{
 		When: func() bool {
 			return showBranch() || sh.SidebarShowSource.Get() || app.MultiHost() || doing.Get() != ""
@@ -709,7 +707,7 @@ func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 						return core.Text{TestID: "ws-owner-" + item().ID, ContentFunc: app.ActiveHostName, MaxLines: 1, Style: core.Style{FontSize: 11, MaxWidth: core.Pt(88)}, StyleFunc: theme.Colored(colors.Muted)}
 					}},
 					core.Show{
-						When: showBranch,
+						When: func() bool { return showBranch() && !waits.Get() },
 						Then: func(cx *core.Scope) core.Node {
 							return core.Text{
 								TestID: "ws-branch-" + item().ID,
@@ -768,12 +766,12 @@ func rowLineCounts(cx *core.Scope, item func() protocol.Workspace) core.Node {
 	}
 }
 
-// rowStatus is a row's last place: what the workspace waits on while it waits on the user, on other sessions or on a lock, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active.
+// rowStatus is a row's last place: what the workspace waits on while it waits on the user, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active.
 func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() sidebar.WsSessionSummary, isSelected func() bool, quiet func() core.Color, now func() time.Time) core.Node {
 	colors := ui.ColorsOf(cx)
 	wsID := core.Untracked(cx, item).ID
 	text := core.NewMemo(cx, func() string {
-		return sidebar.RowStatusTextFromSummary(cx, app, item(), summary(), kind(), now(), shellkit.ShortDuration)
+		return sidebar.RowTimeTextFromSummary(cx, app, item(), summary(), kind(), now(), shellkit.ShortDuration)
 	})
 	return core.Text{
 		TestID:      "ws-state-" + wsID,
@@ -793,14 +791,17 @@ func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 	}
 }
 
+// rowHeight is about what a row of the list takes, until it was on screen.
+const rowHeight core.Points = 46
+
 // sidebarSection renders one group: a collapsible header that remembers its state across launches, then its rows.
 func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.SidebarSection, lv listView) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	rows := func() []protocol.Workspace { return item().Workspaces }
 	nested := item().Depth != nil
-	var list core.Node = core.EachFunc(rows, func(w protocol.Workspace) string { return w.ID }, sidebar.EqualWorkspace,
-		func(cx *core.Scope, w func() protocol.Workspace, _ func() int) core.Node {
+	var list core.Node = motion.Near[protocol.Workspace, string]{Items: rows, Key: func(w protocol.Workspace) string { return w.ID }, Equal: sidebar.EqualWorkspace, Height: rowHeight, Gap: 2,
+		Row: func(cx *core.Scope, w func() protocol.Workspace) core.Node {
 			var nest func() sidebar.TreeSlot
 			if nested {
 				nest = func() sidebar.TreeSlot {
@@ -809,7 +810,7 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 				}
 			}
 			return workspaceRow(cx, app, w, lv, nest)
-		})
+		}}
 	terminals := func() []state.WaitingTerminal { return nil }
 	if item().Kind == "inbox" && item().Name == state.InboxNeedsYou {
 		filtered := func() bool { return app.SidebarFilter.Get() != "" || app.SelectedLabelID.Get() != "" }

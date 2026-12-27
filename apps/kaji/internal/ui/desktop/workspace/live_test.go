@@ -29,6 +29,31 @@ type recordingHost struct {
 	// held are the replies kept back for the types in holding, oldest first.
 	holding map[string]bool
 	held    map[string][]func(answer any)
+	// away has the host take no connection, and conns are those it has. files are what a download hands out by its path.
+	away  bool
+	conns map[*websocket.Conn]bool
+	files map[string][]byte
+}
+
+// leave ends the connections and takes no other until comeBack.
+func (h *recordingHost) leave(s liveScene) {
+	h.mu.Lock()
+	h.away = true
+	for c := range h.conns {
+		go c.CloseNow()
+	}
+	h.mu.Unlock()
+	s.WaitUntil(10*time.Second, func() bool { return s.state.ConnStatus.GetUntracked() != "connected" && s.state.Client() == nil })
+	s.Settle()
+}
+
+func (h *recordingHost) comeBack(s liveScene) {
+	h.mu.Lock()
+	h.away = false
+	h.mu.Unlock()
+	s.state.Reconnect()
+	s.WaitUntil(10*time.Second, func() bool { return s.state.ConnStatus.GetUntracked() == "connected" })
+	s.Settle()
 }
 
 // downloads is where a recordingHost writes down the files it is asked for, as requests of a type.
@@ -36,29 +61,53 @@ const downloads = "download"
 
 func newRecordingHost(t *testing.T) *recordingHost {
 	t.Helper()
-	h := &recordingHost{calls: map[string][]json.RawMessage{}, answers: map[string]any{}, holding: map[string]bool{}, held: map[string][]func(any){}}
+	h := &recordingHost{calls: map[string][]json.RawMessage{}, answers: map[string]any{}, holding: map[string]bool{}, held: map[string][]func(any){}, conns: map[*websocket.Conn]bool{}, files: map[string][]byte{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.mu.Lock()
+		away := h.away
+		h.mu.Unlock()
+		if away {
+			http.Error(w, "away", http.StatusServiceUnavailable)
+			return
+		}
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			return
 		}
 		defer conn.CloseNow()
+		h.mu.Lock()
+		h.conns[conn] = true
+		h.mu.Unlock()
+		defer func() {
+			h.mu.Lock()
+			delete(h.conns, conn)
+			h.mu.Unlock()
+		}()
 		for {
 			kind, data, err := conn.Read(r.Context())
 			if err != nil {
 				return
 			}
 			if kind == websocket.MessageBinary {
-				// Its only file is empty.png: any other download is written down and refused.
+				// A download is written down, and refused unless it is of one of the files.
 				if f, err := protocol.DecodeFileTransferFrame(data); err == nil && f.Opcode == protocol.FileOpBegin {
 					h.mu.Lock()
 					h.calls[downloads] = append(h.calls[downloads], json.RawMessage(f.Payload))
+					var asked protocol.FileBeginMeta
+					_ = json.Unmarshal(f.Payload, &asked)
+					file, ok := h.files[asked.Path]
 					h.mu.Unlock()
-					answer := protocol.EncodeFileTransferFrame(protocol.FileOpError, f.StreamID, []byte("no such file"))
-					if strings.Contains(string(f.Payload), "empty.png") {
-						answer = protocol.EncodeFileTransferFrame(protocol.FileOpEnd, f.StreamID, nil)
+					answer := func(op protocol.FileTransferOpcode, payload []byte) {
+						_ = conn.Write(r.Context(), websocket.MessageBinary, protocol.EncodeFileTransferFrame(op, f.StreamID, payload))
 					}
-					_ = conn.Write(r.Context(), websocket.MessageBinary, answer)
+					if !ok {
+						answer(protocol.FileOpError, []byte("no such file"))
+						continue
+					}
+					if len(file) > 0 {
+						answer(protocol.FileOpChunk, file)
+					}
+					answer(protocol.FileOpEnd, nil)
 				}
 				continue
 			}

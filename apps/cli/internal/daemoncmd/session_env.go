@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/yldm-ai/kaji/packages/daemon/localeenv"
 	"github.com/yldm-ai/kaji/packages/daemon/toolpath"
 )
 
@@ -26,6 +27,9 @@ func prepareDaemonEnv() {
 	leaveCallerSession()
 	if err := toolpath.Augment(); err != nil {
 		slog.Warn("complete the PATH of the daemon", "err", err)
+	}
+	if err := localeenv.Complete(); err != nil {
+		slog.Warn("complete the locale of the daemon", "err", err)
 	}
 }
 

@@ -28,7 +28,7 @@ Sessions that were given a fix or a feature finish it and then stop to ask "shou
 
 ## Consequences
 
-- Asks in other languages than English, and ones that name a file or a component, go to a person.
+- Asks in other languages than English, and ones that name a file or a component, go to a person. Which plain wordings were added later is in [waiting sessions get their answers](../bug-fix/2026-12-27-waiting-sessions-get-their-answers.md).
 - A dispatched session that ends its reply with a real question is `needs_input` and no longer `done`, so it is not archived until someone answers.
 - Hosts need this version. Needs from older ones are never marked as routine and are escalated as before.
 - A `control_center.events` list written by hand gets `session.auto_answered` only once it is added; the answers are given all the same.

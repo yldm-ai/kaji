@@ -415,14 +415,17 @@ func googleWorkspace(cx *core.Scope, app *state.AppState, back func()) core.Node
 		if !review || busy {
 			return
 		}
+		// The draft stays until the host has sent it. After a failure it has to be reviewed again, which fails when Gmail sent it after all.
 		d := draft
 		review = false
-		draft = protocol.GoogleWorkDraft{}
 		run(func(op context.Context, cl *client.Client) (func(), error) {
 			if _, err := cl.GoogleWorkMailSend(op, d); err != nil {
 				return nil, err
 			}
-			return func() { status = locales.GoogleWorkSent(cx) }, nil
+			return func() {
+				draft = protocol.GoogleWorkDraft{}
+				status = locales.GoogleWorkSent(cx)
+			}, nil
 		})
 	}
 
