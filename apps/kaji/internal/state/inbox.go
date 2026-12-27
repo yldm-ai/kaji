@@ -567,8 +567,12 @@ func SnoozePresets(now time.Time) []SnoozePreset {
 	}
 	out = append(out, SnoozePreset{ID: SnoozeTomorrow, Until: time.Date(y, m, d+1, 9, 0, 0, 0, loc)})
 	days := (8 - int(now.Weekday())) % 7
-	if days == 0 {
+	switch days {
+	case 0:
 		days = 7
+	case 1:
+		// On a Sunday next week begins tomorrow, at the same time.
+		return out
 	}
 	out = append(out, SnoozePreset{ID: SnoozeNextWeek, Until: time.Date(y, m, d+days, 9, 0, 0, 0, loc)})
 	return out

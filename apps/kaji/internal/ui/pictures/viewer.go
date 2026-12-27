@@ -24,6 +24,9 @@ func Viewer(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{When: func() bool { return app.PictureShow.Get() != nil }, Then: func(cx *core.Scope) core.Node {
 		show := app.PictureShow.GetUntracked()
 		v := &viewer{app: app, pictures: show.Pictures, at: core.NewSignal(cx, show.At), read: map[int]*core.Signal[content]{}, scope: cx, touch: ui.Touch(cx)}
+		if v.touch {
+			cx.DismissKeyboard()
+		}
 		return core.Modal{
 			TestID: "picture-viewer", Presentation: core.ModalFullScreen, Animation: core.ModalFade,
 			LabelFunc:      func() string { return Name(cx, v.current()) },

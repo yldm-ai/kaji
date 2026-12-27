@@ -2211,6 +2211,9 @@ const (
 	textVoiceOverlayTitle
 	textVoiceStateListening
 	textVoiceListeningToast
+	textSpeechRefused
+	textSpeechNotHeard
+	textSpeechFailed
 	textVoiceDictationFallback
 	textVoiceStateThinking
 	textVoiceStateSpeaking
@@ -6332,6 +6335,9 @@ var keyOfText = [numTexts]string{
 	"voiceOverlayTitle",
 	"voiceStateListening",
 	"voiceListeningToast",
+	"speechRefused",
+	"speechNotHeard",
+	"speechFailed",
 	"voiceDictationFallback",
 	"voiceStateThinking",
 	"voiceStateSpeaking",
@@ -10451,6 +10457,9 @@ Filter sessions by title, provider, or path…
 Realtime Voice Session
 Listening…
 Listening… speak into your microphone
+Kaji may not use the microphone or speech recognition.
+Nothing was heard.
+Speech recognition stopped working. Try again.
 Speech recognition can't start on this device. Choose “Server (Whisper)” or set a speech to text address in Settings > Voice.
 Thinking…
 Speaking…
@@ -14570,6 +14579,9 @@ Arena…
 リアルタイム音声セッション
 聞き取り中…
 聞き取り中…マイクに向かって話してください
+Kajiにはマイクまたは音声認識の使用が許可されていません。
+何も聞き取れませんでした。
+音声認識が止まりました。もう一度お試しください。
 このデバイスでは音声認識を開始できません。「設定 > 音声」で「サーバー（Whisper）」を選ぶか、文字起こしの接続先を設定してください。
 思考中…
 読み上げ中…
@@ -18689,6 +18701,9 @@ Arena…
 实时语音对话
 正在聆听…
 正在聆听…请对着麦克风说话
+Kaji 没有麦克风或语音识别的权限。
+没有听到声音。
+语音识别中断了，请再试一次。
 此设备无法启动语音识别。请在“设置 > 语音”中选择“服务端（Whisper）”，或设置语音转文字接口地址。
 思考中…
 正在播报回复…
@@ -36731,6 +36746,27 @@ func VoiceListeningToast(cx *core.Scope) string { return textFor(cx, textVoiceLi
 
 // VoiceListeningToast is the package's VoiceListeningToast in the language of msgs.
 func (msgs Messages) VoiceListeningToast() string { return msgs.text(textVoiceListeningToast) }
+
+// SpeechRefused says "Kaji may not use the microphone or speech recognition."
+// in the language the app shows under cx.
+func SpeechRefused(cx *core.Scope) string { return textFor(cx, textSpeechRefused) }
+
+// SpeechRefused is the package's SpeechRefused in the language of msgs.
+func (msgs Messages) SpeechRefused() string { return msgs.text(textSpeechRefused) }
+
+// SpeechNotHeard says "Nothing was heard."
+// in the language the app shows under cx.
+func SpeechNotHeard(cx *core.Scope) string { return textFor(cx, textSpeechNotHeard) }
+
+// SpeechNotHeard is the package's SpeechNotHeard in the language of msgs.
+func (msgs Messages) SpeechNotHeard() string { return msgs.text(textSpeechNotHeard) }
+
+// SpeechFailed says "Speech recognition stopped working. Try again."
+// in the language the app shows under cx.
+func SpeechFailed(cx *core.Scope) string { return textFor(cx, textSpeechFailed) }
+
+// SpeechFailed is the package's SpeechFailed in the language of msgs.
+func (msgs Messages) SpeechFailed() string { return msgs.text(textSpeechFailed) }
 
 // VoiceDictationFallback says "Speech recognition can't start on this device. Choose “Server (Whisper)” or set a speech to text address in Settings > Voice."
 // in the language the app shows under cx.

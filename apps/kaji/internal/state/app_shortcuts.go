@@ -39,6 +39,14 @@ func (s *AppState) OpenComposeLink(dictate bool) {
 	s.Home.FocusDispatch.Set(true)
 }
 
+// LeaveForLink closes what would cover the page a link or a notification is about to open: the page of a new conversation, whose draft stays, and the pictures.
+func (s *AppState) LeaveForLink() {
+	s.Scope.Batch(func() {
+		s.Shell.ComposeOpen.Set(false)
+		s.PictureShow.Set(nil)
+	})
+}
+
 // publishShortcuts keeps the menu the app icon opens on a long press: a new conversation, one that is dictated where the system recognizes speech, and the sessions that press most. The system keeps it while the app does not run, so it names no state, which would soon be wrong.
 func (l *LiveState) publishShortcuts(v liveView) {
 	if !l.app.Scope.Env().CanSetShortcuts() || !v.none && !v.ready {
