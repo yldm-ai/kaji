@@ -5807,6 +5807,14 @@ windowPictureAllow:
   message: "許可"
 quickTask:
   message: "クイックタスク"
+quickTaskOpenInKaji:
+  message: "Kajiで開く"
+quickTaskNew:
+  message: "新しいタスク"
+quickTaskFollowUp:
+  message: "続けて質問する"
+quickTaskWaiting:
+  message: "エージェントがKajiでの回答または承認を待っています。"
 shortcutScopeSystem:
   message: "すべてのアプリ"
 shortcutSystemTaken:

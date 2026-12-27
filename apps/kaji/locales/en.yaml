@@ -5945,6 +5945,14 @@ windowPictureAllow:
   message: "Allow"
 quickTask:
   message: "Quick task"
+quickTaskOpenInKaji:
+  message: "Open in Kaji"
+quickTaskNew:
+  message: "New task"
+quickTaskFollowUp:
+  message: "Ask one more question"
+quickTaskWaiting:
+  message: "The agent needs your answer or approval in Kaji."
 shortcutScopeSystem:
   message: "In every app"
 shortcutSystemTaken:

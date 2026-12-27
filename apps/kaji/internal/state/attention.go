@@ -178,6 +178,9 @@ func (s *AppState) initAttention(cx *core.Scope) {
 	s.initAutomationNotices(cx)
 
 	focusedSession := func() string {
+		if id := s.Home.quickOnScreen(); id != "" {
+			return id
+		}
 		if s.ActiveNav.Get() != NavWorkspace {
 			return ""
 		}
@@ -199,7 +202,7 @@ func (s *AppState) initAttention(cx *core.Scope) {
 	// Report focus and visibility changes at once.
 	cx.Effect(func() {
 		sessionID, terminalID, splitID := focusedSession(), focusedTerminal(), s.presenceSplitSession()
-		visible := cx.Env().Lifecycle() != core.LifecycleBackground
+		visible := cx.Env().Lifecycle() != core.LifecycleBackground || s.Home.quickOnScreen() != ""
 		cx.Untrack(func() {
 			now := time.Now()
 			changed := s.presence.update(sessionID, terminalID, visible, now)
@@ -211,7 +214,7 @@ func (s *AppState) initAttention(cx *core.Scope) {
 	// Bringing a session on screen marks its finish or error as read; requested is true when the user works in the session's composer, which reads a finish that arrived while the session was already on screen (Paseo's clearOnInputFocus).
 	acknowledgeFocusedSession := func(requested bool) {
 		sessionID := focusedSession()
-		visible := cx.Env().Lifecycle() != core.LifecycleBackground
+		visible := cx.Env().Lifecycle() != core.LifecycleBackground || s.Home.quickOnScreen() != ""
 		ready := s.ConnStatus.Get() == "connected"
 		var session *protocol.SessionSnapshot
 		if sessionID != "" {
@@ -233,6 +236,18 @@ func (s *AppState) initAttention(cx *core.Scope) {
 		})
 	}
 	cx.Effect(func() { acknowledgeFocusedSession(false) })
+	// The answer fills the quick task panel, so one that arrives while it shows was read.
+	cx.Effect(func() {
+		ag := s.Session(s.Home.quickOnScreen())
+		if ag == nil || !ag.AttentionRequired || s.ConnStatus.Get() != "connected" {
+			return
+		}
+		cx.Untrack(func() {
+			if id := s.attnClear.start(ag); id != "" {
+				s.clearSessionAttentionAsync(id)
+			}
+		})
+	})
 	if cx.Env().Idiom() == core.IdiomPhone {
 		shown := ""
 		cx.Effect(func() {
