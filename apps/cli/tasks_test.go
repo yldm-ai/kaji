@@ -6,12 +6,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestCLITasks(t *testing.T) {
 	remote := startLoadedCLIDaemon(t, machineAt(10))
-	d := startLoadedCLIDaemon(t, machineAt(10))
+	home := t.TempDir()
+	writeTestFile(t, home, "config.yaml", "control_center:\n  enabled: true\n")
+	d := startCLIDaemonWith(t, server.Options{HomeDir: home, MachineLoad: machineAt(10)})
 	addr := d.Addr()
 	linkHost(t, d, remote, buildServer)
 	start := func(on cliDaemon, prompt string) string {
@@ -60,6 +63,14 @@ func TestCLITasks(t *testing.T) {
 	cliFails(t, addr, "no host", "tasks", "list", "--host", "nosuch")
 	cliFails(t, addr, "--since", "tasks", "list", "--since", "soon")
 	cliFails(t, addr, "no task", "tasks", "show", "tk-nosuch")
+
+	// The control center says the same of tasks that nobody registered.
+	for _, name := range []string{"digest", "status"} {
+		out, err := runCLI(t, "--host", addr, "control", name)
+		if err != nil || !strings.Contains(out, "No tasks are registered under a key") || !strings.Contains(out, "Task ledger, 2 in all: 2 done") || !strings.Contains(out, "tk-"+strings.TrimPrefix(there, "se-")) {
+			t.Errorf("control %s is\n%s%v", name, out, err)
+		}
+	}
 
 	r := cliJSON[protocol.TaskRecord](t, addr, "tasks", "show", there)
 	if r.HostName != buildServer || r.Status != protocol.TaskDone || r.Prompt != "Say hello over there" || len(r.History) == 0 {

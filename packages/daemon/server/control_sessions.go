@@ -5,6 +5,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -180,7 +181,7 @@ func baseReport(s protocol.ControlSession) protocol.ControlSessionReport {
 		}
 	}
 	if len(s.Requests) > 0 {
-		r.Needs = s.AllNeeds()
+		r.Needs = protocol.BriefNeeds(s.AllNeeds())
 	}
 	if len(r.Needs) == 0 && s.State == protocol.HookStateNeedsInput && s.NeedsInputSince != nil {
 		r.Needs = []protocol.ControlNeed{{SessionNeed: protocol.SessionNeed{Kind: protocol.NeedInput, Text: "It asked for a permission or an answer.", Since: *s.NeedsInputSince}}}
@@ -360,15 +361,21 @@ func observedPhase(snap protocol.SessionSnapshot) string {
 // askedNeeds are the open permission requests and questions of a session.
 func (d *Daemon) askedNeeds(snap protocol.SessionSnapshot) []protocol.ControlNeed {
 	var out []protocol.ControlNeed
-	add := func(id, kind string, since time.Time, text ...string) {
-		out = append(out, protocol.ControlNeed{RequestID: id, SessionNeed: protocol.SessionNeed{Kind: kind, Text: protocol.PreviewText(redactDiagnostic(d.secretRedactor(snap.WorkspaceID).Redact(cmp.Or(text...)))), Since: since.UTC()}})
+	add := func(id, kind string, since time.Time, routine bool, req *protocol.ControlRequest, text ...string) {
+		out = append(out, protocol.ControlNeed{RequestID: id, Request: req, SessionNeed: protocol.SessionNeed{Kind: kind, Routine: routine, Text: protocol.PreviewText(redactDiagnostic(d.secretRedactor(snap.WorkspaceID).Redact(cmp.Or(text...)))), Since: since.UTC()}})
 	}
 	for _, p := range snap.PendingPermissions {
 		what := cmp.Or(p.Command, p.FilePath, p.Description, p.Title)
+		if (what == "" || what == p.ToolName) && len(p.Input) > 0 {
+			// The tools of MCP servers have no other description.
+			if b, err := json.Marshal(p.Input); err == nil {
+				what = string(b)
+			}
+		}
 		if what != "" && p.ToolName != "" {
 			what = p.ToolName + ": " + what
 		}
-		add(p.ID, protocol.NeedApproval, p.CreatedAt, what, p.ToolName, "a permission")
+		add(p.ID, protocol.NeedApproval, p.CreatedAt, false, d.permissionAsked(snap, p), what, p.ToolName, "a permission")
 	}
 	for _, q := range snap.PendingQuestions {
 		kind, text := protocol.NeedInput, q.Title
@@ -384,7 +391,8 @@ func (d *Daemon) askedNeeds(snap protocol.SessionSnapshot) []protocol.ControlNee
 		if q.Kind == "plan" {
 			kind, text = protocol.NeedApproval, cmp.Or(q.Title, "a plan")
 		}
-		add(q.ID, kind, q.CreatedAt, text, "a question")
+		_, routine := protocol.RoutineAnswers(q)
+		add(q.ID, kind, q.CreatedAt, routine, d.questionAsked(snap, q), text, "a question")
 	}
 	return out
 }
