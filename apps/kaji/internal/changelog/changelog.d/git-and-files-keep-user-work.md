@@ -6,5 +6,5 @@
 
 ### Terminal
 
-- A command that ends at once, such as a quick command of a terminal profile, no longer runs twice and shows its output.
+- A command that ends at once, such as a quick command of a terminal profile, runs only once now and shows its output.
 - On Linux, the list of ports names the program and its workspace also for programs with a space in their name, such as the server of Next.js.
