@@ -1470,6 +1470,26 @@ questionSubmit:
   message: 回答を送信
 questionOtherPlaceholder:
   message: カスタム回答（任意）…
+questionDecline:
+  message: 回答しない
+questionLater:
+  message: あとで
+questionTakeUp:
+  message: 回答する
+askedApproved:
+  message: プランを承認しました
+askedRevised:
+  message: プランを差し戻しました
+askedDeclined:
+  message: 回答しませんでした
+askedUnanswered:
+  message: 回答する前にターンが終わりました
+askedSecret:
+  message: 回答済み（内容は保存しません）
+askedNone:
+  message: どの選択肢も選びませんでした
+phoneDeclined:
+  message: 回答しませんでした
 questionAttach:
   message: "ファイルを添付"
 questionRemoveAttachment:

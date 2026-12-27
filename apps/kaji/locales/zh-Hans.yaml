@@ -1470,6 +1470,26 @@ questionSubmit:
   message: 提交回答
 questionOtherPlaceholder:
   message: 自定义补充说明（可选）…
+questionDecline:
+  message: 不回答
+questionLater:
+  message: 稍后
+questionTakeUp:
+  message: 回答
+askedApproved:
+  message: 已批准计划
+askedRevised:
+  message: 已退回计划
+askedDeclined:
+  message: 未作回答
+askedUnanswered:
+  message: 本轮结束前没有回答
+askedSecret:
+  message: 已回答，内容不保存
+askedNone:
+  message: 未选任何选项
+phoneDeclined:
+  message: 未作回答
 questionAttach:
   message: "添加附件"
 questionRemoveAttachment:

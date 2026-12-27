@@ -1170,7 +1170,7 @@ func (h *HomeState) Approve(always bool) bool {
 	return ok && r.Answers() && h.app.ApproveCard(r.Card, always)
 }
 
-// Deny denies the selected row's permission or sends its plan back.
+// Deny denies the selected row's permission, declines its question or sends its plan back.
 func (h *HomeState) Deny() bool {
 	r, ok := h.selectedUntracked()
 	return ok && r.Answers() && h.app.DenyCard(r.Card)

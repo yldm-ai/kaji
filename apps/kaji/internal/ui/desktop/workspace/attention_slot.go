@@ -37,6 +37,7 @@ func AttentionSlot(cx *core.Scope, app *state.AppState) core.Node {
 		cx.Untrack(func() {
 			app.Shell.FocusAttentionSlot.Set(false)
 			if show {
+				slot.TakeUp()
 				cx.Post(ref.Focus)
 			}
 		})
@@ -107,7 +108,14 @@ func AttentionSlot(cx *core.Scope, app *state.AppState) core.Node {
 											card = c
 										}
 									}
-									return slotCardBody(cx, app, card, focused.Get)
+									if card.Kind != state.SlotQuestion {
+										return slotCardBody(cx, app, card, focused.Get)
+									}
+									return core.Show{
+										When: func() bool { return slot.Aside(card.Key) },
+										Then: func(cx *core.Scope) core.Node { return questionAsideLine(cx, app, card) },
+										Else: func(cx *core.Scope) core.Node { return questionCard(cx, app, card, focused.Get, true) },
+									}
 								}),
 							}
 						},
@@ -189,7 +197,7 @@ func slotCardBody(cx *core.Scope, app *state.AppState, c state.SlotCard, focused
 	case state.SlotPermission:
 		return permissionCard(cx, app, c, focused)
 	case state.SlotQuestion:
-		return questionCard(cx, app, c, focused)
+		return questionCard(cx, app, c, focused, false)
 	case state.SlotTurnLimit:
 		return turnLimitCard(cx, app, c.Session.ID)
 	case state.SlotGitRecovery:

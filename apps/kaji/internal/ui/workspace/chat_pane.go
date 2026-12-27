@@ -409,6 +409,9 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 	case protocol.TimelineTurnInterrupted:
 		return TurnInterruptedRow(cx, itemFn)
 
+	case protocol.TimelineQuestion:
+		return askedQuestionRow(cx, itemFn)
+
 	default:
 		return core.View{
 			Style: core.Style{Padding: core.Symmetric(4, 8), AlignItems: core.AlignCenter},
