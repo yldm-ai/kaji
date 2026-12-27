@@ -426,7 +426,6 @@
 
 ### Settings and speed
 
-- An app opened from the Finder, the Dock or a menu connects to a Kaji daemon that already runs at once, instead of first waiting for your shell to start.
 - What's new begins with a few highlights and folds everything else under headings with their number of entries.
 - The 3D campus and office need far less memory: the pictures on the figures and the furniture are as large as the camera can show, not larger.
 - The 3D campus no longer keeps the furniture and the staff of the office in memory while you are outside.
