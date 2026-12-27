@@ -569,6 +569,8 @@ type iosSim struct {
 	callMu sync.Mutex
 	proc   *simProcess
 	idle   *time.Timer
+	// turned is the orientation a process gave the device, 0 before any did.
+	turned int
 
 	inputMu     sync.Mutex
 	down        bool
@@ -603,7 +605,21 @@ func (d *iosSim) call(op iossim.Op) (*image.RGBA, error) {
 				d.end()
 			}
 		})
+		// A new process takes the device for upright.
+		if d.turned != 0 {
+			if _, err := d.operate(iossim.Op{Op: iossim.OpRotate, Orientation: d.turned}); err != nil {
+				if d.proc != nil {
+					d.end()
+				}
+				return nil, err
+			}
+		}
 	}
+	return d.operate(op)
+}
+
+// operate has the running process do op; the caller holds callMu.
+func (d *iosSim) operate(op iossim.Op) (*image.RGBA, error) {
 	p := d.proc
 	d.idle.Reset(workerIdle)
 	if p.hangs == nil {
@@ -621,6 +637,9 @@ func (d *iosSim) call(op iossim.Op) (*image.RGBA, error) {
 		} else {
 			err = fmt.Errorf("the simulator's screen stopped: %w", err)
 		}
+	}
+	if err == nil && op.Op == iossim.OpRotate {
+		d.turned = op.Orientation
 	}
 	return pic, err
 }
@@ -705,8 +724,10 @@ func (d *iosSim) do(op iossim.Op) error {
 
 // press puts the finger down.
 func (d *iosSim) press(x, y float64) error {
-	d.down, d.downAt, d.x, d.y = true, time.Now(), x, y
-	return d.do(iossim.Op{Op: iossim.OpTouch, X: x, Y: y})
+	d.downAt, d.x, d.y = time.Now(), x, y
+	err := d.do(iossim.Op{Op: iossim.OpTouch, X: x, Y: y})
+	d.down = err == nil
+	return err
 }
 
 // glide moves the finger that is down, in steps when it is far.

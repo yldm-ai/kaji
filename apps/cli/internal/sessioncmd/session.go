@@ -199,6 +199,8 @@ func NewRunCmd() *cobra.Command {
 			rctx, rcancel := context.WithTimeout(ctx, timeout)
 			defer rcancel()
 			var ws protocol.Workspace
+			// started is the session that the daemon started together with the workspace.
+			var started *protocol.SessionSnapshot
 			// From inside a session (or a workspace terminal), run creates a subagent in the same workspace unless a workspace is named or a new one is requested.
 			var target runTarget
 			targeted := false
@@ -252,6 +254,15 @@ func NewRunCmd() *cobra.Command {
 					if wsReq.Placement, err = placementRequest(cl.Client, provider, rules); err != nil {
 						return err
 					}
+					if len(files) == 0 {
+						// The daemon gets the whole run, so that it is a task from the start and does not depend on this command.
+						wsReq.InitialSession, wsReq.InitialPrompt = &cfg, prompt
+						if schema != nil {
+							wsReq.InitialPrompt = schema.BasePrompt(prompt)
+						}
+					} else if !cmdutil.FlagQuiet {
+						fmt.Fprintln(os.Stderr, "The files are uploaded once a host is chosen, so the run is lost if this command ends before that.")
+					}
 				}
 				var resp protocol.CreateWorkspaceResponse
 				if err := cl.resend(rctx, func() (err error) {
@@ -260,7 +271,7 @@ func NewRunCmd() *cobra.Command {
 				}); err != nil {
 					return err
 				}
-				ws = resp.Workspace
+				ws, started = resp.Workspace, resp.Session
 				where := ""
 				if resp.Host != nil {
 					// The rest of the run, and the commands it suggests, go to that host.
@@ -296,6 +307,9 @@ func NewRunCmd() *cobra.Command {
 				}
 			}
 			createSession := func(p string) (protocol.SessionSnapshot, error) {
+				if started != nil {
+					return *started, nil
+				}
 				req := protocol.CreateSessionRequest{
 					WorkspaceID:     ws.ID,
 					Cwd:             ws.Cwd,
@@ -381,6 +395,15 @@ func NewRunCmd() *cobra.Command {
 			var tw *timelineWriter
 			if stream {
 				tw = newTimelineWriter(os.Stderr, "text", false, true)
+				if started != nil {
+					// The session may have said something before this command was connected to its host.
+					rows, err := fetchAllTimeline(rctx, cl.Client, ag.ID)
+					if err != nil {
+						fmt.Fprintf(os.Stderr, "Warning: failed to fetch existing timeline: %v\n", err)
+					} else {
+						tw.writeHistory(rows)
+					}
+				}
 			}
 			out, err := waitForSentMessage(ctx, cl.Client, cl.watch, ag.ID, queuedMessageID(ag, "", prompt), waitTimeout, func(ev protocol.SessionStreamEvent) {
 				if tw != nil {
@@ -1055,9 +1078,11 @@ func followSession(ctx context.Context, watch *sessionWatch, sessionID string, o
 }
 
 func NewAttachCmd() *cobra.Command {
-	return &cobra.Command{
+	var plain bool
+	cmd := &cobra.Command{
 		Use:   "attach <session-id>",
-		Short: "Attach to a session's live output stream",
+		Short: "Chat with a session in the terminal: read along, write, approve and stop",
+		Long:  "Open a session as a chat in the terminal. Read what it does as it happens, send messages, answer its permissions, questions and plans, and stop it. The session goes on when you leave.\n\nWith --plain, with --json, or when the output is not a terminal, the command only prints the session's output as it comes.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := cmdutil.ValidateStreamFormat("attach"); err != nil {
@@ -1077,6 +1102,14 @@ func NewAttachCmd() *cobra.Command {
 			if err != nil {
 				dcancel()
 				return err
+			}
+			if !plain && chatInTerminal() {
+				rows, err := fetchAllTimeline(dctx, cl, ag.ID)
+				dcancel()
+				if err != nil {
+					return err
+				}
+				return runChat(ctx, cl, watch, ag, rows)
 			}
 			// With --json stdout carries one timeline row per line, as in logs --follow.
 			jsonMode := cmdutil.OutputFormat() == cmdutil.FormatJSON
@@ -1099,6 +1132,8 @@ func NewAttachCmd() *cobra.Command {
 			return err
 		},
 	}
+	cmd.Flags().BoolVar(&plain, "plain", false, "Only print the session's output, without the chat")
+	return cmd
 }
 
 // --- inspect ---

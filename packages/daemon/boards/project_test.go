@@ -21,6 +21,8 @@ type fakeProject struct {
 	err error
 	// sets and adds are what the board asked for.
 	sets, adds []string
+	// setErr is the answer to a request to set a status.
+	setErr error
 	// onRead runs while the project is read.
 	onRead func()
 }
@@ -42,6 +44,9 @@ func (o *recordingOps) ReadProject(context.Context, protocol.Board, protocol.Boa
 }
 
 func (o *recordingOps) SetItemStatus(_ context.Context, _ protocol.Board, p git.GitHubProject, itemID, optionID string) error {
+	if o.project.setErr != nil {
+		return o.project.setErr
+	}
 	i := slices.IndexFunc(p.Options, func(opt git.GitHubProjectOption) bool { return opt.ID == optionID })
 	if i < 0 {
 		return fmt.Errorf("no option %s", optionID)
@@ -316,6 +321,26 @@ func TestAddACardToTheProject(t *testing.T) {
 	syncNow(t, d, b.ID)
 	if _, cards, _ := d.Cards(b.ID); len(cards) != 4 || len(ops.project.adds) != 1 {
 		t.Errorf("%d cards and %v after the next sync", len(cards), ops.project.adds)
+	}
+}
+
+func TestACardAddedWithoutAStatusIsNotAddedAgain(t *testing.T) {
+	d, ops, b := newProjectBoard(t)
+	c, err := d.UpsertCard(protocol.BoardCard{BoardID: b.ID, Title: "Refuel"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops.project.setErr = errors.New("the network went away")
+	if _, err := d.AddToProject(context.Background(), c.ID); !errors.Is(err, ops.project.setErr) {
+		t.Fatalf("err = %v", err)
+	}
+	ops.project.setErr = nil
+	_, _ = d.AddToProject(context.Background(), c.ID)
+	if len(ops.project.adds) != 1 {
+		t.Errorf("the project got the card %d times", len(ops.project.adds))
+	}
+	if c = cardOfItem(t, d, b.ID, "added-1"); c.Title != "Refuel" {
+		t.Errorf("the item stands for %q", c.Title)
 	}
 }
 

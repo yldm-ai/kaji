@@ -217,6 +217,47 @@ func TestSimulatorButtons(t *testing.T) {
 	}
 }
 
+func TestASimulatorStaysTurnedInItsNextProcess(t *testing.T) {
+	f := &fakeXcode{}
+	at := attachSims(f)
+	screen := at.Screen(at.Displays()[0].ID)
+	if err := screen.Press(protocol.RemoteDeviceTurn); err != nil {
+		t.Fatal(err)
+	}
+	screen.(*iosSim).callMu.Lock()
+	screen.(*iosSim).end()
+	screen.(*iosSim).callMu.Unlock()
+	if _, err := screen.Capture(); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := f.took(), []string{"turn 3", "turn 3"}; f.starts != 2 || !slices.Equal(got, want) {
+		t.Errorf("%d processes were told %q, want %q", f.starts, got, want)
+	}
+}
+
+func TestATouchThatFailedLeavesNoFingerDown(t *testing.T) {
+	f := &fakeXcode{dies: true}
+	at := attachSims(f)
+	screen := at.Screen(at.Displays()[0].ID)
+	scroll := protocol.RemoteDesktopInput{Kind: protocol.RemoteInputScroll, X: 0.5, Y: 0.5, DY: 1}
+	if err := screen.Input(scroll); err == nil {
+		t.Fatal("scrolled in a process that ended")
+	}
+	f.took()
+	if err := screen.Input(protocol.RemoteDesktopInput{Kind: protocol.RemoteInputMove, X: 0.5, Y: 0.55}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.took(); len(got) != 0 {
+		t.Errorf("the pointer passed and touched: %q", got)
+	}
+	if err := screen.Input(scroll); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.took(); len(got) == 0 {
+		t.Error("the next scroll did nothing")
+	}
+}
+
 func TestUSKeyboard(t *testing.T) {
 	for r, want := range map[rune]string{'a': "0x4 false", 'Z': "0x1d true", '1': "0x1e false", ')': "0x27 true", '-': "0x2d false", '\\': "0x31 false", ';': "0x33 false", '"': "0x34 true", '~': "0x35 true", '/': "0x38 false"} {
 		usage, shift, ok := charKey(r)

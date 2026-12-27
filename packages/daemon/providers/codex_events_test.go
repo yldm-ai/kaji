@@ -355,7 +355,7 @@ func TestHistoryWithAVeryLongLine(t *testing.T) {
 	}
 }
 
-// Claude Code keeps notes to itself, compaction summaries and what sub-agents said in the same transcript.
+// Claude Code keeps notes to itself, compaction summaries and what sub-agents said in the same transcript. Of a compaction the line stays, with its summary folded.
 func TestClaudeHistoryLeavesOutWhatNobodySaid(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	body := `{"type":"user","isMeta":true,"message":{"role":"user","content":"Caveat: local commands"}}
@@ -369,7 +369,7 @@ func TestClaudeHistoryLeavesOutWhatNobodySaid(t *testing.T) {
 		t.Fatal(err)
 	}
 	items, err := parseClaudeJSONLFile(path)
-	if got := historyLines(items); err != nil || !slices.Equal(got, []string{"user_message: hello", "assistant_message: hi"}) {
+	if got := historyLines(items); err != nil || !slices.Equal(got, []string{"user_message: hello", "compaction: ", "assistant_message: hi"}) {
 		t.Fatalf("history = %q, err = %v", got, err)
 	}
 }
