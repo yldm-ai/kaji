@@ -1,6 +1,6 @@
 //go:build !js && !ios && !android
 
-package cluster
+package selfupdate
 
 import (
 	"context"
@@ -25,7 +25,7 @@ const (
 	busyRetry = time.Minute
 )
 
-// Updater finds newer releases for a standalone daemon, downloads and checks them, and offers them to the balancer, which decides and rolls them in. It runs in the active member, so each release brings its own updater.
+// Updater finds newer releases for a standalone daemon, downloads and checks them, and lets them take over (see Runner). Each release brings its own updater.
 type Updater struct {
 	// Home keeps the record of the last attempt, and Version is the version that runs.
 	Home, Version string
@@ -34,7 +34,7 @@ type Updater struct {
 	Latest func(ctx context.Context) (string, error)
 	// Fetch downloads a release, checks its signature and tries it out.
 	Fetch func(ctx context.Context, version string) (devrelease.DaemonTarget, error)
-	// Replace offers a target to the balancer (see Client.Replace).
+	// Replace lets a target take over from this daemon and returns only when it did not (see Replacer.Replace).
 	Replace func(ctx context.Context, target devrelease.DaemonTarget) error
 	// Failed reports a release that does not run here, once. rolledBack says that it did and is gone again. It may be nil.
 	Failed func(version, reason string, rolledBack bool)
