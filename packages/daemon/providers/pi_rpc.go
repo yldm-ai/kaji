@@ -676,8 +676,11 @@ func buildPiPromptAndImages(cwd, prompt string, attachments []protocol.SessionAt
 	var images []map[string]any
 	var textAttachments []protocol.SessionAttachment
 	for _, a := range attachments {
-		if pic, ok := openPicture(cwd, a); ok {
-			images = append(images, map[string]any{"type": "image", "mimeType": pic.MimeType, "data": pic.base64()})
+		if parts, ok := openPictures(cwd, a); ok {
+			for _, pic := range parts {
+				images = append(images, map[string]any{"type": "image", "mimeType": pic.MimeType, "data": pic.base64()})
+			}
+			prompt = withPartsNote(prompt, a, len(parts))
 			continue
 		}
 		textAttachments = append(textAttachments, a)

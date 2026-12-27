@@ -4,6 +4,7 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"slices"
 
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
@@ -26,6 +27,9 @@ func (d *Daemon) wireLiveUsage() {
 		}
 		slices.SortFunc(out, func(a, b usage.Account) int { return cmp.Compare(a.Provider, b.Provider) })
 		return out
+	})
+	d.usage.SetCodexUsage(func(ctx context.Context, provider string) (usage.Observation, error) {
+		return d.providers().CodexUsage(ctx, provider)
 	})
 	d.sessions.SetUsageObserver(func(sessionID string, obs usage.Observation) {
 		// An agent reports the usage of the account it is signed in to.

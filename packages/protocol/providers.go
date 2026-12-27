@@ -176,7 +176,7 @@ type ACPCatalogAddRequest struct {
 	ID string `json:"id"`
 }
 
-// ProviderAccountAddRequest adds a further account of an agent, as a provider profile with a folder of its own for the sign-in, the settings and the conversations.
+// ProviderAccountAddRequest adds a further account of an agent, as a provider profile with a folder of its own for the sign-in, the settings and the conversations, or a further model service of Kaji's own agent, as a profile still to be set up.
 type ProviderAccountAddRequest struct {
 	Provider string `json:"provider"`
 	Name     string `json:"name"`
@@ -197,6 +197,11 @@ func ProviderAccountEnv(provider string) string {
 		return "CODEX_HOME"
 	}
 	return ""
+}
+
+// ProviderTakesAnother reports whether a further account or model service of provider can be added.
+func ProviderTakesAnother(provider string) bool {
+	return provider == KajiAgentProviderID || ProviderAccountEnv(provider) != ""
 }
 
 // ACPCatalogEntry is a preset for adding a common ACP agent with one click.

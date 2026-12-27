@@ -6866,6 +6866,16 @@ remoteSimulatorShutDown:
   message: "終了"
 remoteSimulatorForeign:
   message: "Kaji が起動したものではないため、ほかで使用中かもしれません。"
+remoteDeviceMenu:
+  message: "デバイス"
+remoteDeviceShot:
+  message: "スクリーンショットを保存"
+remoteDeviceTurn:
+  message: "左に回転"
+remoteDeviceVolumeUp:
+  message: "音量を上げる"
+remoteDeviceVolumeDown:
+  message: "音量を下げる"
 remoteDesktopFit:
   message: "手前のウインドウをこの画面に合わせる"
 remoteDesktopKeyboard:
@@ -9468,6 +9478,10 @@ nsgoBotAccessKept:
   message: "空欄なら保存済みのコードを使います"
 agentAccount:
   message: "アカウント"
+kajiAgentServiceAnother:
+  message: "別のモデルサービスを追加"
+kajiAgentServiceAnotherHint:
+  message: "URL、キー、モデルは別になります。"
 agentAccountAnother:
   message: "別のアカウントを追加"
 agentAccountName:

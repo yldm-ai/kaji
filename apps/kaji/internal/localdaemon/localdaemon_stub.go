@@ -25,6 +25,7 @@ type LaunchOptions struct {
 	ConnectOnly   bool
 	AppVersion    string
 	StartTimeout  time.Duration
+	Environment   func()
 }
 
 func Launch(LaunchOptions) (*Handle, error) { return nil, errUnsupported }
