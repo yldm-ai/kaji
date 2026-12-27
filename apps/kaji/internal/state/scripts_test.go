@@ -2,6 +2,7 @@ package state
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,5 +70,33 @@ func TestRunningScriptsFollowPushes(t *testing.T) {
 	push("c", "web", second, false)
 	if s.runningRevision == before {
 		t.Error("the end of a script not known to run leaves an older list valid")
+	}
+}
+
+func TestFixScriptPrompt(t *testing.T) {
+	code := func(n int) *int { return &n }
+	for _, c := range []struct {
+		st   protocol.ScriptStatus
+		want bool
+	}{
+		{protocol.ScriptStatus{}, false},
+		{protocol.ScriptStatus{ExitCode: code(0)}, false},
+		{protocol.ScriptStatus{ExitCode: code(1)}, true},
+		{protocol.ScriptStatus{ExitCode: code(1), Running: true}, false},
+		{protocol.ScriptStatus{ExitCode: code(-1)}, false},
+		{protocol.ScriptStatus{ExitCode: code(143)}, false},
+	} {
+		if got := ScriptFailed(c.st); got != c.want {
+			t.Errorf("ScriptFailed(%+v) = %v", c.st, got)
+		}
+	}
+	got := fixScriptPrompt(protocol.ScriptStatus{Name: "web", Command: "cd app\nnpm run dev", ExitCode: code(2), OutputTail: "\x1b[31mError:\x1b[0m no module\n  at main\n"})
+	for _, want := range []string{`"web"`, "exit code 2", "> cd app\n> npm run dev", "> Error: no module\n>   at main"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("prompt %q lacks %q", got, want)
+		}
+	}
+	if got := fixScriptPrompt(protocol.ScriptStatus{Name: "web", Command: "x", ExitCode: code(2)}); strings.Contains(got, "output") {
+		t.Errorf("a script that wrote nothing: %q", got)
 	}
 }

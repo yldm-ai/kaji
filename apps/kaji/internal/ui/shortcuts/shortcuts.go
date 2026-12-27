@@ -26,6 +26,12 @@ func Label(cx *core.Scope, id string) string {
 		return locales.ShellFocusMode(cx)
 	case "theme.cycle":
 		return locales.ShellCycleTheme(cx)
+	case state.ActionTextLarger:
+		return locales.ShellTextLarger(cx)
+	case state.ActionTextSmaller:
+		return locales.ShellTextSmaller(cx)
+	case state.ActionTextDefault:
+		return locales.ShellTextDefault(cx)
 	case "settings.open":
 		return locales.NavSettings(cx)
 	case "shortcuts.dialog.toggle":

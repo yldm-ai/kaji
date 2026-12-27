@@ -1297,6 +1297,10 @@ usageHistoryProjects:
   message: "Projects"
 usageHistoryDays:
   message: "{count, plural, one {# day} other {# days}}"
+usageHistoryYear:
+  message: "1 year"
+usageHistoryAll:
+  message: "All time"
 usageHistoryEmpty:
   message: "No turn ended in these days."
 usageHistoryNoProject:
@@ -1403,6 +1407,12 @@ skillsFromUser:
   message: "Yours"
 skillsFromKaji:
   message: "Kaji"
+skillsSearch:
+  message: Search skills
+skillsNoMatch:
+  message: No skill matches.
+skillsRead:
+  message: "Read {name}"
 skillsEmpty:
   message: No skills discovered for this workspace.
 voiceTitle:
@@ -4910,6 +4920,12 @@ settingsProxyPasswordSaved:
   message: "The host keeps the password."
 settingsProxyBypass:
   message: "Hosts reached directly"
+settingsCertificates:
+  message: "Extra certificates"
+settingsCertificatesDetail:
+  message: "PEM file on this host, for networks that inspect encrypted connections."
+settingsCertificatesPending:
+  message: "Programs started from now on trust it. Restart the daemon for its own connections."
 settingsProxyConnection:
   message: "Connection"
 settingsProxyWorks:
@@ -5629,6 +5645,10 @@ skillsRepoProblemTooLarge:
   message: "It has too many or too large files"
 sessionIsArchived:
   message: This conversation is archived
+sessionDeleteTitle:
+  message: "Delete \"{title}\" for good?"
+sessionDeleteDetail:
+  message: "Its messages, checkpoints and pictures go. The files it changed stay as they are."
 sessionRestore:
   message: Restore
 sessionArchivedToast:
@@ -6200,6 +6220,12 @@ shellCopyResume:
   message: "Copy resume command"
 shellCustomize:
   message: "Customize"
+shellTextLarger:
+  message: "Larger text"
+shellTextSmaller:
+  message: "Smaller text"
+shellTextDefault:
+  message: "Default text size"
 shellCycleTheme:
   message: "Cycle theme"
 shellDiscard:
@@ -9937,6 +9963,14 @@ settingsProviderNotSetUp:
   message: "Not set up"
 kajiAgentService:
   message: "Model service"
+kajiAgentServiceName:
+  message: "Service"
+kajiAgentServiceOther:
+  message: "Other"
+kajiAgentServiceMainland:
+  message: "{name} (mainland China)"
+kajiAgentServiceGetKey:
+  message: "Get a key"
 kajiAgentServiceApi:
   message: "API type"
 kajiAgentServiceApiByModel:

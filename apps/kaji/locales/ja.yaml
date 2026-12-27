@@ -1256,6 +1256,10 @@ usageHistoryProjects:
   message: "プロジェクト"
 usageHistoryDays:
   message: "{count}日"
+usageHistoryYear:
+  message: "1年"
+usageHistoryAll:
+  message: "全期間"
 usageHistoryEmpty:
   message: "この期間に終わったターンはありません。"
 usageHistoryNoProject:
@@ -1362,6 +1366,12 @@ skillsFromUser:
   message: "自分用"
 skillsFromKaji:
   message: "Kaji"
+skillsSearch:
+  message: スキルを検索
+skillsNoMatch:
+  message: 一致するスキルはありません。
+skillsRead:
+  message: "{name} を読む"
 skillsEmpty:
   message: このワークスペースでスキルが見つかりませんでした。
 voiceTitle:
@@ -4789,6 +4799,12 @@ settingsProxyPasswordSaved:
   message: "パスワードはホストに保存されています。"
 settingsProxyBypass:
   message: "直接接続するホスト"
+settingsCertificates:
+  message: "追加の証明書"
+settingsCertificatesDetail:
+  message: "暗号化された通信を検査するネットワーク向けの、このホスト上の PEM ファイル。"
+settingsCertificatesPending:
+  message: "これから起動するプログラムが信頼します。デーモン自身の接続は再起動後に反映されます。"
 settingsProxyConnection:
   message: "接続"
 settingsProxyWorks:
@@ -5493,6 +5509,10 @@ skillsRepoProblemTooLarge:
   message: "ファイルが多すぎるか、大きすぎます"
 sessionIsArchived:
   message: この会話はアーカイブ済みです
+sessionDeleteTitle:
+  message: "「{title}」を完全に削除しますか？"
+sessionDeleteDetail:
+  message: "メッセージ、チェックポイント、画像が削除されます。変更されたファイルはそのまま残ります。"
 sessionRestore:
   message: 復元
 sessionArchivedToast:
@@ -6041,6 +6061,12 @@ shellCopyResume:
   message: "再開コマンドをコピー"
 shellCustomize:
   message: "カスタマイズ"
+shellTextLarger:
+  message: "文字を大きく"
+shellTextSmaller:
+  message: "文字を小さく"
+shellTextDefault:
+  message: "標準の文字サイズ"
 shellCycleTheme:
   message: "テーマを切り替え"
 shellDiscard:
@@ -9733,6 +9759,14 @@ settingsProviderNotSetUp:
   message: "未設定"
 kajiAgentService:
   message: "モデルサービス"
+kajiAgentServiceName:
+  message: "サービス"
+kajiAgentServiceOther:
+  message: "その他"
+kajiAgentServiceMainland:
+  message: "{name}（中国本土）"
+kajiAgentServiceGetKey:
+  message: "キーを取得"
 kajiAgentServiceApi:
   message: "API の種類"
 kajiAgentServiceApiByModel:
