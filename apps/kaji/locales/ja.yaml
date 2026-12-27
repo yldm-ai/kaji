@@ -9519,6 +9519,12 @@ kajiAgentServiceKeyKept:
   message: "空欄なら保存済みのキーを使います"
 kajiAgentServiceKeyAgain:
   message: "このサービスのキーを入力してください"
+kajiAgentServiceHeaders:
+  message: "リクエストヘッダー"
+kajiAgentServiceHeadersForm:
+  message: "名前: 値"
+kajiAgentServiceHeadersWrong:
+  message: "リクエストヘッダーは 1 行に 1 つ、「名前: 値」の形で入力してください。"
 shellAgentNoService:
   message: "プロバイダー設定でモデルサービスを設定してから更新してください。"
 nsgoBotConnection:

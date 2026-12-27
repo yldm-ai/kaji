@@ -1501,6 +1501,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Addresses:                true,
 			FleetSync:                d.sharesHosts(),
 			NodeCredentials:          !d.opts.StudioPractice,
+			ModelHeaders:             true,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),

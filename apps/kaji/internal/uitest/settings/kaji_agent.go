@@ -91,6 +91,16 @@ func KajiAgentSetup(t *testing.T) {
 	app.Settle()
 	app.Screenshot("kaji-agent/models")
 
+	app.Type("id:kaji-agent-headers", "X-Team")
+	app.Press("id:kaji-agent-save")
+	app.WaitFor("id:provider-detail-dialog >> text:Name: value.", 3*time.Second)
+	app.Type("id:kaji-agent-headers", ": secret-team")
+	app.Press("id:kaji-agent-save")
+	app.WaitFor("id:kaji-agent-headers >> text:X-Team: "+protocol.KeptHeaderValue, 10*time.Second)
+	app.WaitFor("id:provider-model-studio-small", 10*time.Second)
+	app.Settle()
+	app.Screenshot("kaji-agent/headers")
+
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	cl := fixture.DialTestDaemon(t, d)
@@ -98,8 +108,8 @@ func KajiAgentSetup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if raw, _ := json.Marshal(cfg); strings.Contains(string(raw), kajiAgentTestKey) {
-		t.Fatal("the daemon sent the key back to a client")
+	if raw, _ := json.Marshal(cfg); strings.Contains(string(raw), kajiAgentTestKey) || strings.Contains(string(raw), "secret-team") {
+		t.Fatal("the daemon sent the key or a header back to a client")
 	}
 	// Ask before every command, so the test does not depend on the reviewer of auto mode.
 	conf := cfg.Providers[protocol.KajiAgentProviderID]
