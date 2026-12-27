@@ -556,7 +556,8 @@ func studioRequest(t *testing.T) context.Context {
 }
 
 func StudioCompany(t *testing.T) {
-	opts := []nsgotest.Option{fixture.FocusingViews()}
+	// The office tells what was accepted today by the clock of the app, and the daemon stamps it by the real one.
+	opts := []nsgotest.Option{fixture.FocusingViews(), nsgotest.WallTime(time.Now())}
 	if fixture.Headless() {
 		opts = append(opts, nsgotest.NoGPU())
 	}

@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -169,6 +170,33 @@ func TestStartReportsEarlyExit(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected a startup failure")
+	}
+}
+
+func TestStartEndsALateDaemon(t *testing.T) {
+	dir := t.TempDir()
+	late := filepath.Join(dir, "late")
+	if err := os.WriteFile(late, []byte("#!/bin/sh\necho $$ > '"+dir+"/pid'\nexec sleep 60\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pid := func() (n int) {
+		data, _ := os.ReadFile(filepath.Join(dir, "pid"))
+		n, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+		return n
+	}
+	for _, end := range []bool{false, true} {
+		if _, err := control.Start(control.StartOptions{Home: t.TempDir(), Binary: late, Timeout: 2 * time.Second, EndLate: end}); err == nil || !strings.Contains(err.Error(), "not ready within") {
+			t.Fatalf("start a daemon that never gets ready: %v", err)
+		}
+		p := pid()
+		if p == 0 {
+			t.Fatal("the program did not run")
+		}
+		if alive := control.ProcessAlive(p); alive == end {
+			t.Errorf("EndLate %v left the process alive: %v", end, alive)
+		}
+		_ = syscall.Kill(p, syscall.SIGKILL)
+		_ = os.Remove(filepath.Join(dir, "pid"))
 	}
 }
 

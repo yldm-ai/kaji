@@ -16,6 +16,12 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// TrialEnv is set for a daemon that only shows that its build works. It leaves the computer alone: it neither updates itself nor collects garbage, whose caches are those of the user, and ends by itself when nobody ends it.
+const TrialEnv = "KAJI_DAEMON_TRIAL"
+
+// trialStartTimeout is how long a build may take to start. A busy computer needs more than half a minute for a program that it has never run.
+const trialStartTimeout = time.Minute
+
 // Connect signs in to inst, the daemon of home, as its owner. One that has a password or listens on every address admits nobody without a credential.
 func Connect(ctx context.Context, home string, inst control.Instance) (*client.Client, error) {
 	cl := client.New(client.Options{URL: "ws://" + inst.ListenAddr + "/ws", AuthToken: config.ReadLocalCredentialForTarget(home, inst.ListenAddr), ClientType: protocol.ClientDesktop}, client.EventHandlers{})
@@ -60,7 +66,7 @@ func (l Store) Probe(ctx context.Context, id string) (err error) {
 		}
 	}
 	bin := Binary(l.Release(id), "kaji-cli")
-	env = append(env, "KAJI_HOME="+home, "KAJI_CLI_PATH="+bin)
+	env = append(env, "KAJI_HOME="+home, "KAJI_CLI_PATH="+bin, TrialEnv+"=1")
 	if l.Desktop {
 		env = append(env, "KAJI_DESKTOP_PROBE=1")
 	}
@@ -74,7 +80,7 @@ func (l Store) Probe(ctx context.Context, id string) (err error) {
 		return errors.New("desktop probe failed")
 	}
 	defer func() { err = errors.Join(err, Shutdown(home, false)) }()
-	res, err := control.Start(control.StartOptions{Home: home, Binary: bin, Args: []string{"--listen", "127.0.0.1:0"}, Env: env, Timeout: 15 * time.Second})
+	res, err := control.Start(control.StartOptions{Home: home, Binary: bin, Args: []string{"--listen", "127.0.0.1:0"}, Env: env, Timeout: trialStartTimeout, EndLate: true})
 	if err != nil {
 		return err
 	}
@@ -138,6 +144,7 @@ func probeBinaryIn(ctx context.Context, parentDir, binary, expectedSHA string) (
 		"KAJI_CLI_PATH="+binary,
 		"KAJI_PROVIDER_CATALOG_REFRESH=manual",
 		"KAJI_METADATA_GENERATION=manual",
+		TrialEnv+"=1",
 	)
 	defer func() { err = errors.Join(err, Shutdown(home, false)) }()
 	res, err := control.Start(control.StartOptions{
@@ -145,7 +152,8 @@ func probeBinaryIn(ctx context.Context, parentDir, binary, expectedSHA string) (
 		Binary:  binary,
 		Args:    []string{"--listen", "127.0.0.1:0"},
 		Env:     env,
-		Timeout: 15 * time.Second,
+		Timeout: trialStartTimeout,
+		EndLate: true,
 	})
 	if err != nil {
 		return protocol.ServerInfoPayload{}, err

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"unsafe"
 
+	"golang.org/x/sync/singleflight"
 	"google.golang.org/api/gmail/v1"
 	"google.golang.org/api/option"
 )
@@ -202,7 +203,17 @@ func (s Service) Review(ctx context.Context, d Draft) error {
 	_, err := s.check(ctx, d)
 	return err
 }
+
+// sending holds the drafts on their way out. Gmail takes a draft away only once it is sent, so until then a second request, from somebody whose connection broke, would pass the check.
+var sending singleflight.Group
+
+// SendConfirmed sends the reviewed draft d. A request for a draft that is already being sent waits for that one's result.
 func (s Service) SendConfirmed(ctx context.Context, d Draft) error {
+	_, err, _ := sending.Do(d.Account+"\x00"+d.ID+"\x00"+d.Version, func() (any, error) { return nil, s.sendConfirmed(ctx, d) })
+	return err
+}
+
+func (s Service) sendConfirmed(ctx context.Context, d Draft) error {
 	api, err := s.check(ctx, d)
 	if err != nil {
 		return err

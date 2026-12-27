@@ -4,6 +4,7 @@ package office
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -25,7 +26,7 @@ type fakeGoogleDaemonState struct {
 	features    protocol.ServerFeatures
 	status      protocol.GoogleWorkStatusResponse
 	statusCalls atomic.Int32
-	// answer, when set, is asked for the reply to every other request. It may wait.
+	// answer, when set, is asked for the reply to every other request. It may wait, and an error is a refusal.
 	answer func(kind string) any
 	// hold, when set, keeps the status back until it is closed.
 	hold chan struct{}
@@ -93,6 +94,10 @@ func startFakeGoogleDaemon(t *testing.T, st *fakeGoogleDaemonState) string {
 						var out any = map[string]any{}
 						if st.answer != nil {
 							out = st.answer(sm.Type)
+						}
+						if err, refused := out.(error); refused {
+							sendReply("", sm.RequestID, nil, protocol.GoogleWorkErrFailed, err.Error())
+							return
 						}
 						sendReply(strings.TrimSuffix(sm.Type, ".request")+".response", sm.RequestID, out, "", "")
 					}()
@@ -166,6 +171,68 @@ func TestGooglePanelCanBeLeftOffline(t *testing.T) {
 	app.WaitUntil(5*time.Second, func() bool { return slow.statusCalls.Load() > 0 })
 	appState.ConnectHost(state.HostEntry{ID: "gone", Name: "Gone", URL: "ws://127.0.0.1:1/ws"})
 	app.WaitFor("id:google-back", 5*time.Second)
+}
+
+// TestRefusedMailKeepsItsDraft sends a mail that the host refuses first and takes then.
+func TestRefusedMailKeepsItsDraft(t *testing.T) {
+	var refuse atomic.Bool
+	refuse.Store(true)
+	var sends atomic.Int32
+	st := &fakeGoogleDaemonState{answer: func(kind string) any {
+		switch kind {
+		case protocol.MsgGoogleWorkRecentReq:
+			return protocol.GoogleWorkRecentResponse{}
+		case protocol.MsgGoogleWorkMailDraftReq:
+			return protocol.GoogleWorkMailDraftResponse{Draft: protocol.GoogleWorkDraft{ID: "d", Version: "1", Account: "ceo@example.org", To: "team@example.org", Subject: "Progress", Body: "All rooms are open"}}
+		case protocol.MsgGoogleWorkMailReviewReq:
+			return protocol.GoogleWorkMailReviewResponse{OK: true}
+		case protocol.MsgGoogleWorkMailSendReq:
+			sends.Add(1)
+			if refuse.Load() {
+				return errors.New("no answer from Google")
+			}
+			return protocol.GoogleWorkMailSendResponse{Sent: true}
+		}
+		return map[string]any{}
+	}}
+	app, appState := startGooglePanel(t, st)
+	st.mu.Lock()
+	st.status = protocol.GoogleWorkStatusResponse{Connected: true, Email: "ceo@example.org", Access: protocol.GoogleWorkAccess{Mail: true}}
+	st.mu.Unlock()
+	appState.Scope.Post(func() { appState.ConnGen.Set(appState.ConnGen.GetUntracked() + 1) })
+	app.WaitFor("id:google-Gmail", 5*time.Second)
+	app.Press("id:google-Gmail")
+	app.WaitFor("id:google-new", 5*time.Second)
+	app.Press("id:google-new")
+	app.Type("id:google-to", "team@example.org")
+	app.Type("id:google-subject", "Progress")
+	app.Type("id:google-body", "All rooms are open")
+	app.Press("id:google-save")
+	app.WaitFor("id:google-review", 5*time.Second)
+	app.Press("id:google-review")
+	app.WaitFor("id:google-send", 5*time.Second)
+	app.Press("id:google-send")
+	app.WaitFor("id:google-new", 5*time.Second)
+	if !app.Exists("id:google-review") {
+		t.Fatal("the mail is gone although the host refused to send it")
+	}
+	if app.Exists("id:google-send") {
+		t.Fatal("the mail can be sent again before the host has checked its draft")
+	}
+	refuse.Store(false)
+	app.Press("id:google-review")
+	app.WaitFor("id:google-send", 5*time.Second)
+	if !app.Exists("text:All rooms are open") {
+		t.Fatal("the draft lost its text")
+	}
+	app.Press("id:google-send")
+	app.WaitFor("text:Email sent", 5*time.Second)
+	if app.Exists("id:google-review") {
+		t.Error("the sent mail can be sent once more")
+	}
+	if n := sends.Load(); n != 2 {
+		t.Errorf("the host was asked to send %d times, want 2", n)
+	}
 }
 
 func TestStudioGoogleCapabilityAndConnGenRefresh(t *testing.T) {
