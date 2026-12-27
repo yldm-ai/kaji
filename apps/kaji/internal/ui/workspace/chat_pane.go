@@ -55,8 +55,8 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 	if row.Item.Limit != nil {
 		return TurnLimitRow(cx, itemFn)
 	}
-	if r := row.Item.Retry; r != nil {
-		return turnRetryNotice(cx, *r)
+	if row.Item.Retry != nil {
+		return turnRetryNotice(cx, app, row)
 	}
 	if row.Item.Handover != nil {
 		return modelHandoverRow(cx, app, row.Item)

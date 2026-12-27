@@ -278,7 +278,8 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 		return phoneNote(cx, workspace.TurnLimitIcon(*lim), colors.Waiting, func() string { return workspace.TurnLimitText(cx, *lim) })
 	}
 	if r := first.Item.Retry; r != nil {
-		return core.View{TestID: "turn-retry-notice", Children: []core.Node{phoneNote(cx, lucide.RefreshCw, colors.Waiting, func() string { return withReason(workspace.TurnRetryText(cx, *r), r.Error) })}}
+		text := workspace.TurnRetryText(cx, app, first)
+		return core.View{TestID: "turn-retry-notice", Children: []core.Node{phoneNote(cx, lucide.RefreshCw, colors.Waiting, func() string { return withReason(text(), r.Error) })}}
 	}
 	if h := first.Item.Handover; h != nil {
 		return core.View{TestID: "model-handover-row", Children: []core.Node{phoneNote(cx, lucide.ArrowRightLeft, colors.Waiting, func() string { return withReason(workspace.ModelHandoverText(cx, app, first.Item), h.Error) })}}

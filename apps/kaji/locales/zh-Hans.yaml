@@ -432,6 +432,8 @@ turnRetrySeconds:
   message: "暂时连不上模型，{seconds} 秒后重试（第 {attempt}/{limit} 次）"
 turnRetryMinutes:
   message: "暂时连不上模型，{minutes} 分钟后重试（第 {attempt}/{limit} 次）"
+turnRetryOver:
+  message: "无法连接模型（重试 {attempt}/{limit}）"
 turnLimitTimeNotice:
   message: "单轮时长上限：还剩 {left} 分钟（共 {limit} 分钟）"
 turnLimitCostNotice:
@@ -1516,6 +1518,12 @@ rewindFilesNoCheckpoint:
   message: "文件无法还原：这条消息没有检查点"
 rewindFilesInsideTurn:
   message: "文件无法还原：这条消息是在运行中的轮次里发送的"
+rewindFilesUnknown:
+  message: "无法确定文件会有什么变化"
+rewindEarlier:
+  message: "上一条消息"
+rewindLater:
+  message: "下一条消息"
 rewindDoneConversation:
   message: "已回退对话"
 rewindDoneFiles:
