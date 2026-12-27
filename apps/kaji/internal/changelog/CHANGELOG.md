@@ -52,6 +52,7 @@
 - The test of an MCP server also shows its tools with what each one does, folded under the server, and so does `kaji mcp test`.
 - Sessions that may control a Mac can press buttons, choose menu items and fill in fields by name instead of guessing from a picture, without moving your pointer; password apps, System Settings and Kaji itself stay off limits.
 - A goal that the agent reports as reached now ends also when its reason has a brace or a code fence in it, instead of starting another turn.
+- Usage also shows Claude's weekly limits for Opus and Sonnet, finds the limits of Codex and Claude Code when Kaji cannot read their sign-in, and stays up to date for Antigravity while you use it.
 - Importing a session of Codex or Claude Code lists only those you began there yourself, up to 100 each, by what you asked first, and opens one in the workspace of its folder instead of the one on screen.
 - A session tells you when a shared MCP server gives its agent no tools, because it lacks a secret, its sign-in ended or it did not start, and Settings shows it too; several servers can be added there by pasting their `mcpServers` JSON.
 - An agent that cannot reopen a conversation gets the chat history with each message instead of forgetting all that was said, and the chat tells you so.
@@ -151,9 +152,6 @@
 - Going back to a message keeps the files as they were before: Undo files in the message that follows, or `kaji session rewind <id> --undo` later, brings back what you or another session had changed since.
 - Undo keeps working in the message box after Kaji itself changed its text.
 - Find in a conversation goes back through all of it until something matches, instead of only through what is loaded.
-- A `/steer` command or a saved prompt that could not be sent comes back with everything you had written.
-- A conversation opened while the computer was too busy to answer shows new messages as they come, instead of standing still until you open another one.
-- Going back to an earlier message returns its text to the composer of that conversation, also when you have opened another one meanwhile.
 
 ### Workspaces and projects
 
@@ -186,7 +184,6 @@
 - A project without a worktree setup command is offered the one that installs its dependencies, read from its lockfiles; one press fills it in.
 - An archived chat can be brought back with Undo for a few seconds, with what you had written in it, and on a phone a swipe past half of a row archives the workspace or marks it done at once.
 - A workspace can span further folders: add one in the file tree or with `kaji workspace folder add`, and its files are opened, searched and worked on by sessions like those of the project.
-- Labels picked one right after the other all stay on the workspace.
 
 ### Files and Git
 
@@ -225,7 +222,6 @@
 - Undo after deleting a file takes back exactly that deletion, also when another one came after it, and brings back what you had typed and not saved.
 - The header switches Changes and Git to the repository of a further folder of the workspace, and back.
 - All folders of the file tree and all projects of the sidebar can be collapsed at once, and the menu of a file also copies its absolute path.
-- Pressing a file twice no longer loses what you typed between the two answers of a slow computer.
 
 ### Terminal
 
