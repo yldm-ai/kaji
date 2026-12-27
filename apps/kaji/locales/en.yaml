@@ -1798,6 +1798,8 @@ markupPen:
   message: Pen
 markupNote:
   message: Numbered note
+markupCover:
+  message: Cover
 markupUndo:
   message: Undo
 markupRedo:

@@ -49,7 +49,7 @@ func checkoutPage(t *testing.T) []byte {
 	return b.Bytes()
 }
 
-// PictureMarkup draws on a picture waiting in the composer: a box, an arrow and a numbered note, one of them undone and redone. The marked copy takes the picture's place, the note's text joins the prompt and the original stays on the host.
+// PictureMarkup draws on a picture waiting in the composer: a box, an arrow, a numbered note and a cover, one of them undone and redone. The marked copy takes the picture's place, the note's text joins the prompt and the original stays on the host.
 func PictureMarkup(t *testing.T) {
 	// Headless, a stand in draws, as not every host has a windowless canvas player. A platform draws by itself.
 	app, d := fixture.StartTestApp(t, 1280, 900, nsgotest.DrawingRenderer(func(_ *core.Drawing, size core.Size, _ float64) (*image.RGBA, error) {
@@ -106,6 +106,8 @@ func PictureMarkup(t *testing.T) {
 	app.PressAt("id:markup-picture", at(.96, .5))
 	app.WaitFor("id:markup-note-text", 3*time.Second)
 	app.Type("id:markup-note-text", "Show the total right above the button")
+	app.Press("id:markup-cover")
+	app.Drag("id:markup-picture", at(.2, .2))
 	app.Settle()
 	app.Screenshot("picture-markup/after")
 
@@ -149,6 +151,9 @@ func PictureMarkup(t *testing.T) {
 	}
 	if fixture.Headless() {
 		return
+	}
+	if c := color.RGBAModel.Convert(img.At(700, 420)); c != (color.RGBA{0x11, 0x18, 0x27, 0xff}) {
+		t.Fatalf("the picture shows %v where it is covered", c)
 	}
 	red := 0
 	for y := range 700 {
