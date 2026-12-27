@@ -1078,9 +1078,11 @@ func followSession(ctx context.Context, watch *sessionWatch, sessionID string, o
 }
 
 func NewAttachCmd() *cobra.Command {
-	return &cobra.Command{
+	var plain bool
+	cmd := &cobra.Command{
 		Use:   "attach <session-id>",
-		Short: "Attach to a session's live output stream",
+		Short: "Chat with a session in the terminal: read along, write, approve and stop",
+		Long:  "Open a session as a chat in the terminal. Read what it does as it happens, send messages, answer its permissions, questions and plans, and stop it. The session goes on when you leave.\n\nWith --plain, with --json, or when the output is not a terminal, the command only prints the session's output as it comes.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := cmdutil.ValidateStreamFormat("attach"); err != nil {
@@ -1100,6 +1102,14 @@ func NewAttachCmd() *cobra.Command {
 			if err != nil {
 				dcancel()
 				return err
+			}
+			if !plain && chatInTerminal() {
+				rows, err := fetchAllTimeline(dctx, cl, ag.ID)
+				dcancel()
+				if err != nil {
+					return err
+				}
+				return runChat(ctx, cl, watch, ag, rows)
 			}
 			// With --json stdout carries one timeline row per line, as in logs --follow.
 			jsonMode := cmdutil.OutputFormat() == cmdutil.FormatJSON
@@ -1122,6 +1132,8 @@ func NewAttachCmd() *cobra.Command {
 			return err
 		},
 	}
+	cmd.Flags().BoolVar(&plain, "plain", false, "Only print the session's output, without the chat")
+	return cmd
 }
 
 // --- inspect ---

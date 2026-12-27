@@ -123,7 +123,22 @@ func TestSummarizeAllCommandsAndParity(t *testing.T) {
 					{Action: "dismissed", Type: "confirm", Message: "sure?"},
 				},
 			},
-			want: "Snapshot captured 1 node with 2 refs.\nTitle: Home\nURL: https://example.com\n\n- button\nHandled browser dialogs: accepted alert \"hi\"; dismissed confirm \"sure?\".",
+			want: "Snapshot captured 1 node with 2 refs.\nTitle: Home\nURL: https://example.com\n\n- button\nHandled browser dialogs: accepted alert \"hi\"; dismissed confirm \"sure?\". To accept such a dialog, call browser_dialog first and then repeat the action.",
+		},
+		{
+			name: "read_whole_page",
+			resp: protocol.BrowserSuccess("r", protocol.BrowserAutomationResult{Command: protocol.BrowserCmdRead, Title: "Home", URL: "https://a.test", Markdown: "# Home", Length: 6}),
+			want: "Title: Home\nURL: https://a.test\n\n# Home",
+		},
+		{
+			name: "read_part",
+			resp: protocol.BrowserSuccess("r", protocol.BrowserAutomationResult{Command: protocol.BrowserCmdRead, Title: "Home", URL: "https://a.test", Markdown: "b", Offset: 10, Next: 20, Length: 35}),
+			want: "Title: Home\nURL: https://a.test\nCharacters 10 to 20 of 35. Call browser_read with offset 20 for the next part.\n\nb",
+		},
+		{
+			name: "dialog_accept",
+			resp: protocol.BrowserSuccess("r", protocol.BrowserAutomationResult{Command: protocol.BrowserCmdDialog, Accept: true}),
+			want: "The next confirm or prompt of this page will be accepted. Now run the action that opens it.",
 		},
 		{
 			name: "upload_plural",

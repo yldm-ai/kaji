@@ -704,6 +704,20 @@ Only official releases update themselves: not a build of your own, the Docker im
 
 Versions that still have `kaji cluster update` run a load balancer in front of the daemon, which cannot start a newer version. To move such a computer, run `kaji daemon service install` of the current release there once. Sessions and terminals go on; scripts stop. To keep running the daemon by hand, use `daemon stop` and `daemon start` instead, which also ends terminals.
 
+#### Kaji in the browser of a computer without the app
+
+A server that has only the command can also serve the app itself, for the browser:
+
+```sh
+kaji daemon web-ui on   # download the app of this release and serve it at the daemon's address
+kaji daemon web-ui      # where it is, or why it is not there yet
+kaji daemon web-ui off
+```
+
+It is off until you turn it on, and it changes neither the address the daemon listens on nor who may connect: by default only the computer itself can open `http://127.0.0.1:6767/`. From another computer, forward the port with `ssh -L 6767:127.0.0.1:6767 <server>`. If you open the daemon to a network with `listen_addr`, set a password with `kaji daemon set-password` first.
+
+The app is a signed file of the release, which the daemon checks before it uses it. Releases that change only the command carry the app of an earlier one. When a release speaks a newer protocol than the app, the daemon says that the app for it is not there yet, keeps the one it has as long as that still fits, and looks again by itself. A build of your own has no such file: start it with `--web-ui-dir` and the folder of `go tool nsgo build -target web apps/kaji`.
+
 #### Rolling out merges without CI
 
 If you develop Kaji, `kaji rollout` brings every merge to your computers without waiting for CI:
