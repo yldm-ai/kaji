@@ -430,6 +430,8 @@ turnServiceAway:
   message: "モデルに接続できませんでした。"
 turnSignIn:
   message: "{agent} にサインインしていないか、キーが拒否されました。"
+turnNoCredit:
+  message: "{agent} のアカウントの残高がありません。"
 turnRetrySeconds:
   message: "モデルに接続できませんでした。{seconds} 秒後に再試行します（{attempt}/{limit} 回目）"
 turnRetryMinutes:

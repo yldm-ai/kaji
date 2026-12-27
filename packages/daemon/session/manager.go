@@ -1735,7 +1735,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		if errItem.ErrorCode == "" {
 			errItem.ErrorCode = m.failureCode(la, turnErr)
 		}
-		if errItem.ErrorCode == protocol.ErrorCodeTurnSignIn {
+		if errItem.ErrorCode == protocol.ErrorCodeTurnSignIn || errItem.ErrorCode == protocol.ErrorCodeTurnNoCredit {
 			errItem.FromProvider = saved.Provider
 		}
 		errItem.Text = red.Redact(errItem.Text)
