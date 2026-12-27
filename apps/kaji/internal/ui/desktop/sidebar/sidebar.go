@@ -499,8 +499,13 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 	})
 
 	lines := 1
+	status := rowStatus(cx, app, item, kind, summary, isSelected, quiet, lv.idx.Now.Get)
+	counts := rowLineCounts(cx, item)
 	if app.Workbench() {
 		lines = 2
+		// Share the trailing column so a diff never takes space from the task name.
+		status = core.View{Style: core.Style{AlignItems: core.AlignEnd, Gap: 2}, Children: []core.Node{status, counts}}
+		counts = core.Group{}
 	}
 	row := motion.Button{
 		TestID:    "ws-row-" + item().ID,
@@ -576,10 +581,9 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 				},
 			},
 			rowUnmergedGlyph(cx, item, quiet),
-			rowLineCounts(cx, item),
+			counts,
 		},
 	}
-	status := rowStatus(cx, app, item, kind, summary, isSelected, quiet, lv.idx.Now.Get)
 
 	var trigger core.Node
 	if item().Archived {
@@ -723,7 +727,8 @@ func rowLineCounts(cx *core.Scope, item func() protocol.Workspace) core.Node {
 				}
 			}
 			return core.View{
-				Style: core.Style{Direction: core.Row, Gap: 3, FlexShrink: core.NoShrink},
+				TestID: "ws-line-counts-" + item().ID,
+				Style:  core.Style{Direction: core.Row, Gap: 3, FlexShrink: core.NoShrink},
 				Children: []core.Node{
 					core.Text{
 						ContentFunc: count(func(st *protocol.CheckoutStatus) string { return "+" + strconv.Itoa(st.Additions) }),
