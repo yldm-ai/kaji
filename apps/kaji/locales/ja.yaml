@@ -1334,6 +1334,12 @@ skillsTitle:
   message: 検出済みスキル
 skillsSubtitle:
   message: ワークスペース・~/.claude/skills・~/.codex/skills・組み込みから読み込まれた SKILL.md。
+skillsFromProject:
+  message: "プロジェクト"
+skillsFromUser:
+  message: "自分用"
+skillsFromKaji:
+  message: "Kaji"
 skillsEmpty:
   message: このワークスペースでスキルが見つかりませんでした。
 voiceTitle:

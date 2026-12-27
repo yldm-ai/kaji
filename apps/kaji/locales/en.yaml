@@ -1371,6 +1371,12 @@ skillsTitle:
   message: Discovered Skills
 skillsSubtitle:
   message: SKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and built-ins.
+skillsFromProject:
+  message: "Project"
+skillsFromUser:
+  message: "Yours"
+skillsFromKaji:
+  message: "Kaji"
 skillsEmpty:
   message: No skills discovered for this workspace.
 voiceTitle:

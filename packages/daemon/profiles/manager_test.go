@@ -98,6 +98,15 @@ func TestDiscoverSkillsPrecedence(t *testing.T) {
 	if s, ok := byID["workspace:shared"]; !ok || s.Description != "from agents" {
 		t.Fatalf("workspace .agents/skills must win over .claude/skills: %+v", s)
 	}
+	if got := strings.Join(byID["workspace:shared"].Agents, " "); got != "codex gemini opencode copilot pi omp claude" {
+		t.Fatalf("a skill in both folders is read by %q", got)
+	}
+	if got := strings.Join(byID["workspace:diff-review"].Agents, " "); got != "claude opencode copilot omp" {
+		t.Fatalf("a skill of Claude's folder is read by %q", got)
+	}
+	if got := byID["user:user-only"].Agents; len(got) != 0 {
+		t.Fatalf("a skill in Kaji's folder is read by %q", got)
+	}
 	if s, ok := byID["workspace:diff-review"]; !ok || s.Description != "workspace override" {
 		t.Fatalf("workspace skill must override builtin: %+v", s)
 	}

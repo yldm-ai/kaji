@@ -1334,6 +1334,12 @@ skillsTitle:
   message: 已发现技能
 skillsSubtitle:
   message: 从当前工作区、~/.claude/skills、~/.codex/skills 及内置目录加载的 SKILL.md 技能。
+skillsFromProject:
+  message: "项目"
+skillsFromUser:
+  message: "你的"
+skillsFromKaji:
+  message: "Kaji"
 skillsEmpty:
   message: 当前工作区未发现技能。
 voiceTitle:
