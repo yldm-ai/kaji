@@ -242,7 +242,9 @@ func TestTokenProblems(t *testing.T) {
 	})
 	t.Run("no quota, no token", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world, m *Manager) {
-			w.config = map[string]protocol.CloudProviderConfig{"gcp": {EveryAPIQuotaUSD: new(0.0)}}
+			w.set(func() {
+				w.config = map[string]protocol.CloudProviderConfig{"gcp": {EveryAPIQuotaUSD: new(0.0)}}
+			})
 			signIn(t, w, m)
 			if _, err := buy(t, m, atGCP); err != nil {
 				t.Fatal(err)
