@@ -2687,6 +2687,8 @@ boardCardAttach:
   message: 附加文件
 boardCardStart:
   message: 开始
+boardCardStartAgain:
+  message: 重新开始
 boardCardOpenChat:
   message: 打开对话
 boardCardSendBack:
@@ -2737,6 +2739,8 @@ boardPause:
   message: "不自动开始的时段"
 boardPausedUntil:
   message: "暂停至 {time}"
+boardStopped:
+  message: "连续两张失败，已停止"
 boardArchiveOnAccept:
   message: 卡片通过时归档其工作区
 boardGithubProject:

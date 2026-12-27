@@ -22,6 +22,7 @@ func (boardToolOps) StartWorkspace(context.Context, protocol.Board, protocol.Boa
 func (boardToolOps) Session(string) (protocol.SessionSnapshot, bool) {
 	return protocol.SessionSnapshot{}, false
 }
+func (boardToolOps) SessionGone(string) bool { return false }
 func (boardToolOps) SendMessage(string, string, []protocol.SessionAttachment) error {
 	return nil
 }

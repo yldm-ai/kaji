@@ -2762,6 +2762,7 @@ const (
 	textBoardCardPrompt
 	textBoardCardAttach
 	textBoardCardStart
+	textBoardCardStartAgain
 	textBoardCardOpenChat
 	textBoardCardSendBack
 	textBoardCardSendBackPlaceholder
@@ -2785,6 +2786,7 @@ const (
 	textBoardModel
 	textBoardBaseBranch
 	textBoardPause
+	textBoardStopped
 	textBoardArchiveOnAccept
 	textBoardGithubProject
 	textBoardGithubProjectOther
@@ -6977,6 +6979,7 @@ var keyOfText = [numTexts]string{
 	"boardCardPrompt",
 	"boardCardAttach",
 	"boardCardStart",
+	"boardCardStartAgain",
 	"boardCardOpenChat",
 	"boardCardSendBack",
 	"boardCardSendBackPlaceholder",
@@ -7000,6 +7003,7 @@ var keyOfText = [numTexts]string{
 	"boardModel",
 	"boardBaseBranch",
 	"boardPause",
+	"boardStopped",
 	"boardArchiveOnAccept",
 	"boardGithubProject",
 	"boardGithubProjectOther",
@@ -11190,6 +11194,7 @@ Title
 Prompt
 Attach files
 Start
+Start again
 Open chat
 Send back
 What should change?
@@ -11213,6 +11218,7 @@ Provider
 Model
 Base branch
 No automatic starts between
+stopped after two failures
 Archive the workspace when a card is accepted
 GitHub project
 Another project…
@@ -15403,6 +15409,7 @@ Git の状態が不明
 プロンプト
 ファイルを添付
 開始
+もう一度開始
 チャットを開く
 差し戻す
 何を直しますか？
@@ -15426,6 +15433,7 @@ Git の状態が不明
 モデル
 ベースブランチ
 自動で開始しない時間帯
+2 件続けて失敗したため停止中
 カードの承認時にワークスペースをアーカイブ
 GitHub プロジェクト
 別のプロジェクト…
@@ -19616,6 +19624,7 @@ Git 保留了这些分支，因为它们尚未合并。删除后，仅存在于�
 提示词
 附加文件
 开始
+重新开始
 打开对话
 退回
 需要修改什么？
@@ -19639,6 +19648,7 @@ Git 保留了这些分支，因为它们尚未合并。删除后，仅存在于�
 模型
 基准分支
 不自动开始的时段
+连续两张失败，已停止
 卡片通过时归档其工作区
 GitHub 项目
 其他项目…
@@ -43759,6 +43769,13 @@ func BoardCardStart(cx *core.Scope) string { return textFor(cx, textBoardCardSta
 // BoardCardStart is the package's BoardCardStart in the language of msgs.
 func (msgs Messages) BoardCardStart() string { return msgs.text(textBoardCardStart) }
 
+// BoardCardStartAgain says "Start again"
+// in the language the app shows under cx.
+func BoardCardStartAgain(cx *core.Scope) string { return textFor(cx, textBoardCardStartAgain) }
+
+// BoardCardStartAgain is the package's BoardCardStartAgain in the language of msgs.
+func (msgs Messages) BoardCardStartAgain() string { return msgs.text(textBoardCardStartAgain) }
+
 // BoardCardOpenChat says "Open chat"
 // in the language the app shows under cx.
 func BoardCardOpenChat(cx *core.Scope) string { return textFor(cx, textBoardCardOpenChat) }
@@ -44017,6 +44034,15 @@ func (msgs Messages) BoardPausedUntil(time_ string) string {
 		}
 	}
 }
+
+// BoardStopped says "stopped after two failures"
+// in the language the app shows under cx.
+//
+// Beside the auto-run switch once the last cards failed one after the other, until the user starts one or sets auto-run again.
+func BoardStopped(cx *core.Scope) string { return textFor(cx, textBoardStopped) }
+
+// BoardStopped is the package's BoardStopped in the language of msgs.
+func (msgs Messages) BoardStopped() string { return msgs.text(textBoardStopped) }
 
 // BoardArchiveOnAccept says "Archive the workspace when a card is accepted"
 // in the language the app shows under cx.

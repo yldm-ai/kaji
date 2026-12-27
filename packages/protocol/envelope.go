@@ -165,6 +165,8 @@ type ServerFeatures struct {
 	BoardProjects bool `json:"boardProjects,omitempty"`
 	// BoardPause means a board can have hours in which it starts nothing (BoardAutoRunSetRequest.Pause).
 	BoardPause bool `json:"boardPause,omitempty"`
+	// BoardRestart means a card that has started can be started over (BoardCardStartRequest).
+	BoardRestart bool `json:"boardRestart,omitempty"`
 	// BoardIssues advertises the board.issues.* requests and board.issue.open.request.
 	BoardIssues bool `json:"boardIssues,omitempty"`
 	// Loops advertises the schedule.loop.* requests and schedules that end on a condition (Schedule.Until).
