@@ -21,6 +21,9 @@ import (
 //
 // Note: why one computer, and why a person chooses it, is in .agents/notes/implemented/architecture/2026-12-27-one-control-computer.md.
 
+// controlAnswerTimeout bounds how long this daemon waits for the control computer to tell of the fleet. It is more than that one waits for its slowest host (controlSessionsTimeout), and leaves this daemon the time to answer itself (controlGitTimeout) before the CLI gives up after 15 seconds. A computer that froze keeps its link for up to half a minute.
+const controlAnswerTimeout = 8 * time.Second
+
 // isControl reports whether this daemon is the control computer. One without a fleet is its own.
 func (d *Daemon) isControl() bool {
 	// Parts that start before the hosts ask too.
@@ -89,7 +92,17 @@ func (d *Daemon) askControl(ctx context.Context, c *wsClient, sm protocol.Sessio
 	if len(sm.Data) > 0 {
 		data = sm.Data
 	}
-	err = cli.Call(ctx, sm.Type, data, &out)
+	actx := ctx
+	switch sm.Type {
+	case protocol.MsgControlStatusReq, protocol.MsgControlDigestReq, protocol.MsgControlSessionsReq:
+		var cancel context.CancelFunc
+		actx, cancel = context.WithTimeout(ctx, controlAnswerTimeout)
+		defer cancel()
+	}
+	err = cli.Call(actx, sm.Type, data, &out)
+	if err != nil && actx.Err() != nil && ctx.Err() == nil {
+		return nil, false, nil
+	}
 	return out, true, err
 }
 
