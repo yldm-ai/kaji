@@ -94,6 +94,8 @@ func pluginSettingsForm(cx *core.Scope, app *state.AppState, pluginID string, on
 	values := core.NewSignalFunc(cx, map[string]any{}, nil)
 	// edited holds the fields the user changed, which keep their values when the saved settings arrive after the edit.
 	edited := map[string]bool{}
+	// loaded is whether values holds what the host has saved. Saving replaces all of it, so it waits for that.
+	loaded := core.NewSignal(cx, false)
 	set := func(key string, v any) {
 		edited[key] = true
 		values.Update(func(m map[string]any) map[string]any {
@@ -109,15 +111,21 @@ func pluginSettingsForm(cx *core.Scope, app *state.AppState, pluginID string, on
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 			defer cancel()
-			if vals, err := cl.GetPluginSettings(ctx, pluginID); err == nil && vals != nil {
-				app.Scope.Post(func() {
+			vals, err := cl.GetPluginSettings(ctx, pluginID)
+			app.Scope.Post(func() {
+				if err != nil {
+					app.NotifyError(err.Error())
+					return
+				}
+				if vals != nil {
 					cur := values.GetUntracked()
 					for k := range edited {
 						vals[k] = cur[k]
 					}
 					values.Set(vals)
-				})
-			}
+				}
+				loaded.Set(true)
+			})
 		}()
 	}
 	valueOf := func(f protocol.PluginSettingField) any {
@@ -212,7 +220,7 @@ func pluginSettingsForm(cx *core.Scope, app *state.AppState, pluginID string, on
 		Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8, Padding: core.All(12)},
 		Children: []core.Node{
 			motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: onClose},
-			motion.Action{TestID: "plugin-settings-save-btn", TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: save},
+			motion.Action{TestID: "plugin-settings-save-btn", TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, Disabled: func() bool { return !loaded.Get() }, OnPress: save},
 		},
 	})
 	return motion.FormSection{

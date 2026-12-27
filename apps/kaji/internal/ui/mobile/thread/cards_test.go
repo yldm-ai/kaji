@@ -219,6 +219,16 @@ func TestPhoneVisual(t *testing.T) {
 	s.Press("id:visual-link-open-v1")
 	s.WaitUntil(3*time.Second, func() bool { return slices.Contains(s.OpenedURLs, "https://example.com/benchmarks") })
 
+	// Words for the agent close the open page and wait in the composer.
+	s.Press("id:visual-expand-v1")
+	s.WaitFor("id:visual-expanded-webview-v1", 3*time.Second)
+	s.PostMessage("id:visual-expanded-webview-v1", `{"kajiVisualPrompt":"Why is the parser slower?"}`)
+	s.WaitForGone("id:visual-expanded-webview-v1", 3*time.Second)
+	s.WaitUntil(3*time.Second, func() bool { return s.Find("id:session-composer-input").Text == "Why is the parser slower?" })
+	if h.count(protocol.MsgSendSessionMsgReq) != 0 {
+		t.Error("a page sent a message by itself")
+	}
+
 	h.answer(protocol.MsgFileReadReq, protocol.FileReadResponse{})
 	show(2, "v2")
 	s.WaitFor("id:visual-unavailable-v2", 5*time.Second)

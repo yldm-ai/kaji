@@ -192,30 +192,52 @@ func (s *StudioState) FundNext(item protocol.BotItem, budget float64, turns int,
 }
 
 func (s *StudioState) controlMission(item protocol.BotItem, req protocol.StudioControl, done func(protocol.BotItem)) {
-	req.ItemID, req.UpdatedAt = item.ID, item.UpdatedAt
 	cl := s.app.Client()
 	if cl == nil || s.Busy.GetUntracked() {
 		return
 	}
 	s.Busy.Set(true)
+	s.sendControl(cl, item, req, func(saved protocol.BotItem, ok bool) {
+		s.Busy.Set(false)
+		if ok && done != nil {
+			done(saved)
+		}
+	})
+}
+
+// NoteMission gives the team of item a note and tells done, which may be nil, whether the host took it. Notes to several missions can be on their way at once.
+func (s *StudioState) NoteMission(item protocol.BotItem, text string, done func(ok bool)) {
+	if done == nil {
+		done = func(bool) {}
+	}
+	cl := s.app.Client()
+	if cl == nil {
+		s.app.NotifyError(locales.DaemonNotConnected(s.cx))
+		done(false)
+		return
+	}
+	s.sendControl(cl, item, protocol.StudioControl{Action: "note", Assignment: text}, func(_ protocol.BotItem, ok bool) { done(ok) })
+}
+
+// sendControl asks the host for req on item and tells done the item as the host saved it, or that it did not.
+func (s *StudioState) sendControl(cl *client.Client, item protocol.BotItem, req protocol.StudioControl, done func(saved protocol.BotItem, ok bool)) {
+	req.ItemID, req.UpdatedAt = item.ID, item.UpdatedAt
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		saved, err := cl.StudioControl(ctx, req)
 		s.cx.Post(func() {
-			s.Busy.Set(false)
-			if s.app.Client() != cl {
-				return
-			}
-			if err != nil {
+			ok := false
+			switch {
+			case s.app.Client() != cl:
+			case err != nil:
 				s.app.NotifyError(err.Error())
 				s.Refresh()
-				return
+			default:
+				s.app.Bots.noteStudio(saved)
+				ok = true
 			}
-			s.app.Bots.noteStudio(saved)
-			if done != nil {
-				done(saved)
-			}
+			done(saved, ok)
 		})
 	}()
 }

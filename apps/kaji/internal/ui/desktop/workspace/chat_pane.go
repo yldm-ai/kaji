@@ -209,6 +209,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 						Draft:              app.ComposerDraft.Get,
 						OnDraftChange:      large.Typed(app.UpdateComposerDraft),
 						EditorHeight:       large.Height(cx),
+						ContinueLists:      true,
 						SubmitBehaviorFunc: large.ReturnKey(cx, app),
 						LabelFunc:          func() string { return locales.ComposerPlaceholder(cx) },
 						PlaceholderFunc:    placeholder,

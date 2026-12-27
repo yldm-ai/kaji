@@ -40,9 +40,26 @@ type Receiver struct {
 
 	mu   sync.Mutex
 	file *os.File
-	ids  *lru.Cache[string, struct{}]
+	seen seenEvents
+}
+
+// seenEvents tells repeated events by their ID and their number.
+type seenEvents struct {
+	ids *lru.Cache[string, struct{}]
 	// hosts has the last event of each daemon in each stream of numbers.
 	hosts map[hostStream]lastEvent
+}
+
+func newSeenEvents() (seenEvents, error) {
+	ids, err := lru.New[string, struct{}](rememberedEvents)
+	return seenEvents{ids: ids, hosts: map[hostStream]lastEvent{}}, err
+}
+
+// has reports whether ev came before, and returns the last event of its host.
+func (s seenEvents) has(ev eventHead) (last lastEvent, known, repeated bool) {
+	last, known = s.hosts[hostStream{ev.Stream, ev.ServerID}]
+	// The time tells a replay from a sender that got older numbers back from a backup.
+	return last, known, s.ids.Contains(ev.ID) || known && ev.HostSequence <= last.sequence && !ev.Time.After(last.at)
 }
 
 type hostStream struct{ stream, serverID string }
@@ -61,7 +78,7 @@ type receivedLine struct {
 
 // OpenReceiver starts a receiver that goes on with the file at path. A secret makes it refuse events that are not signed with it.
 func OpenReceiver(path, secret string, log *slog.Logger) (*Receiver, error) {
-	ids, err := lru.New[string, struct{}](rememberedEvents)
+	seen, err := newSeenEvents()
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +87,7 @@ func OpenReceiver(path, secret string, log *slog.Logger) (*Receiver, error) {
 	if err != nil {
 		return nil, fmt.Errorf("another receiver may be writing to %s: %w", path, err)
 	}
-	r := &Receiver{path: path, secret: secret, log: log, lock: lock, ids: ids, hosts: map[hostStream]lastEvent{}}
+	r := &Receiver{path: path, secret: secret, log: log, lock: lock, seen: seen}
 	if err = r.open(); err == nil {
 		err = r.resume()
 	}
@@ -101,7 +118,7 @@ func (r *Receiver) resume() error {
 		}
 		ev, ok := parseLine(line)
 		if ok {
-			r.noteLocked(ev)
+			r.seen.note(ev)
 			events++
 		}
 		if err == nil {
@@ -197,10 +214,8 @@ func (r *Receiver) take(ev eventHead, body []byte) error {
 	if r.file == nil {
 		return errors.New("the receiver is stopping")
 	}
-	key := hostStream{ev.Stream, ev.ServerID}
-	last, known := r.hosts[key]
-	if r.ids.Contains(ev.ID) || known && ev.HostSequence <= last.sequence && !ev.Time.After(last.at) {
-		// The time tells a replay from a sender that got older numbers back from a backup.
+	last, known, repeated := r.seen.has(ev)
+	if repeated {
 		r.log.Info("left out an event that came before", "event", ev.Type, "id", ev.ID)
 		return nil
 	}
@@ -214,22 +229,22 @@ func (r *Receiver) take(ev eventHead, body []byte) error {
 	if err := r.appendLocked(append(line, '\n')); err != nil {
 		return err
 	}
-	r.noteLocked(ev)
+	r.seen.note(ev)
 	return nil
 }
 
-func (r *Receiver) noteLocked(ev eventHead) {
-	r.ids.Add(ev.ID, struct{}{})
+func (s seenEvents) note(ev eventHead) {
+	s.ids.Add(ev.ID, struct{}{})
 	if ev.Stream == "" || ev.HostSequence == 0 {
 		return
 	}
 	key := hostStream{ev.Stream, ev.ServerID}
-	last := r.hosts[key]
+	last := s.hosts[key]
 	last.sequence = ev.HostSequence
 	if ev.Time.After(last.at) {
 		last.at = ev.Time
 	}
-	r.hosts[key] = last
+	s.hosts[key] = last
 }
 
 // appendLocked writes a line to disk, or leaves the file as it was. A file that somebody moved away is begun again.

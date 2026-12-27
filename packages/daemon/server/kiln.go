@@ -103,7 +103,7 @@ func (d *Daemon) resolveStageBinary() string {
 	if d.kiln.stageBinary != nil {
 		return d.kiln.stageBinary()
 	}
-	return kiln.StageBinary()
+	return kiln.StageBinary(d.cfgMgr.HomeDir())
 }
 
 func (d *Daemon) resolveKilnOutputRoot() (string, error) {

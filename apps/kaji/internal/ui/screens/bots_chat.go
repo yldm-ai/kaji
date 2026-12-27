@@ -74,10 +74,9 @@ func (l ChatLogin) Fill(c protocol.BotConnector) protocol.BotConnector {
 	return c
 }
 
-func (l ChatLogin) Clear() {
-	l.app.Set("")
-	l.token.Set("")
-	l.plugin.Set("")
+// Take empties the login and the other fields of a form that has been sent, as TakeDraft does.
+func (l ChatLogin) Take(fields ...*core.Signal[string]) (putBack func()) {
+	return TakeDraft(append(fields, l.app, l.token, l.plugin)...)
 }
 
 func needsApp(kind string) bool { return protocol.BotConnectorKind(kind).NeedsApp() }
@@ -226,7 +225,7 @@ func ChatConnectorState(cx *core.Scope, app *state.AppState, item func() protoco
 						},
 						button("bot-connector-allow-"+id, func() string { return locales.BotsConnectorAllow(cx) }, func() {
 							c, who := item(), caller()
-							app.Bots.AddAccessRule(protocol.BotAccessRule{BotID: c.BotID, Source: c.Kind, Principal: who.ID, DisplayName: who.Name})
+							app.Bots.AddAccessRule(protocol.BotAccessRule{BotID: c.BotID, Source: c.Kind, Principal: who.ID, DisplayName: who.Name}, nil)
 						}),
 					},
 				}

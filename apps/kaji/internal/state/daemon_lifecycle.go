@@ -33,7 +33,7 @@ type DaemonLifecycle struct {
 	KeepAwake *core.Signal[protocol.KeepAwakeStatus]
 	// Updates is the local daemon's pending update and the active host's busy report (see daemon_update.go).
 	Updates *DaemonUpdates
-	// Cluster is the active host's daemons (see daemon_cluster.go).
+	// Cluster is the version of the active host's daemon (see daemon_cluster.go).
 	Cluster *DaemonCluster
 	// Storage is what the active host's daemon keeps on the disk (see daemon_storage.go).
 	Storage *DaemonStorage
@@ -108,10 +108,11 @@ func newDaemonLifecycle(cx *core.Scope) *DaemonLifecycle {
 	return lc
 }
 
-// launchLocalDaemon resolves the login-shell environment (once) and starts or adopts the local daemon, returning its WebSocket URL. It runs off the engine goroutine.
+// launchLocalDaemon adopts or starts the local daemon, returning its WebSocket URL. With resolveEnv it also reads the login-shell environment, which takes as long as the user's shell needs to start: a daemon that is started waits for it, one that runs already is connected to at once. It runs off the engine goroutine.
 func (s *AppState) launchLocalDaemon(resolveEnv bool) (string, error) {
+	var env func()
 	if resolveEnv && shellenv.NeedsResolve() {
-		shellenv.Apply(slog.Default())
+		env = sync.OnceFunc(func() { shellenv.Apply(slog.Default()) })
 	}
 	lc := s.Lifecycle
 	keep, manage, own := lc.prefs()
@@ -123,11 +124,20 @@ func (s *AppState) launchLocalDaemon(resolveEnv bool) (string, error) {
 		ConnectOnly:   !manage,
 		AppVersion:    localdaemon.BundledVersion(),
 		Studio:        s.opts.StudioApp,
+		Environment:   env,
 	})
+	if env != nil {
+		go env()
+	}
 	if err != nil {
 		return "", err
 	}
 	ld.SetKeepRunning(keep)
+	if s.opts.StudioApp {
+		if err := localdaemon.LinkStage(ld); err != nil {
+			slog.Warn("the daemon cannot render films", "error", err)
+		}
+	}
 	if s.opts.LocalHomeDir == "" {
 		localdaemon.PublishShown(ld)
 	}

@@ -187,6 +187,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 								Draft:              app.SplitDraft.Get,
 								OnDraftChange:      large.Typed(app.SplitDraft.Set),
 								EditorHeight:       large.Height(cx),
+								ContinueLists:      true,
 								SubmitBehaviorFunc: large.ReturnKey(cx, app),
 								LabelFunc:          func() string { return locales.SessionSplitPlaceholder(cx) },
 								PlaceholderFunc:    placeholder,

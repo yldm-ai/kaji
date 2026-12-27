@@ -207,7 +207,6 @@ func (d *Daemon) autoNameWorkspace(ctx context.Context, n workspaceAutoName) err
 		}
 	}
 
-	// Read the checkout status before re-reading the workspace so the read-modify-write window below stays as short as possible.
 	var renamedStatus *protocol.CheckoutStatus
 	if renamed != "" {
 		if st, err := d.git.ReadStatus(ctx, ws.Cwd, ws.BaseBranch); err == nil {
@@ -215,31 +214,33 @@ func (d *Daemon) autoNameWorkspace(ctx context.Context, n workspaceAutoName) err
 		}
 	}
 
-	// Re-read so concurrent edits made while the model ran are not clobbered.
-	ws, ok, err = d.store.GetWorkspace(n.workspaceID)
-	if err != nil || !ok {
-		return fmt.Errorf("workspace %s not found", n.workspaceID)
-	}
-	changed := false
-	if n.placeholderTitle != "" && ws.Title == n.placeholderTitle && !ws.UserTitled() && name.Title != "" {
-		ws.Title = name.Title
-		changed = true
-	}
-	if renamed != "" {
-		ws.Branch = renamed
-		if renamedStatus != nil {
-			ws.CheckoutStatus = renamedStatus
+	// Applied to the record as it is now, so edits made while the model ran are not clobbered.
+	found := false
+	saved, ok, err := d.store.UpdateWorkspace(n.workspaceID, func(cur *protocol.Workspace) bool {
+		found = true
+		changed := false
+		if n.placeholderTitle != "" && cur.Title == n.placeholderTitle && !cur.UserTitled() && name.Title != "" {
+			cur.Title = name.Title
+			changed = true
 		}
-		changed = true
-	}
-	if !changed {
-		return nil
-	}
-	saved, err := d.store.SaveWorkspace(ws)
+		if renamed != "" {
+			cur.Branch = renamed
+			if renamedStatus != nil {
+				cur.CheckoutStatus = renamedStatus
+			}
+			changed = true
+		}
+		return changed
+	})
 	if err != nil {
 		return err
 	}
-	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+	if !found {
+		return fmt.Errorf("workspace %s not found", n.workspaceID)
+	}
+	if ok {
+		d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+	}
 	return nil
 }
 
