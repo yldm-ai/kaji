@@ -170,6 +170,7 @@ var SettingsIndex = []SettingEntry{
 	{"voice.assistant", SettingsVoice, locales.Messages.VoiceAssistantToggle, []string{"voice", "assistant", "session"}},
 	{"voice.stt-endpoint", SettingsVoice, locales.Messages.VoiceSTTEndpoint, []string{"openai", "whisper", "transcription"}},
 	{"voice.tts-endpoint", SettingsVoice, locales.Messages.VoiceTTSEndpoint, []string{"openai", "speech"}},
+	{"voice.key", SettingsVoice, locales.Messages.KajiAgentServiceKey, []string{"openai", "whisper", "speech", "secret"}},
 	{"voice.name", SettingsVoice, locales.Messages.SettingsVoice, []string{"alloy", "nova", "tts"}},
 	{"voice.language", SettingsVoice, locales.Messages.VoiceLanguage, []string{"speech", "language"}},
 	{"voice.assistant-provider", SettingsVoice, locales.Messages.VoiceAssistantProvider, []string{"voice", "provider"}},

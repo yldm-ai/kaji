@@ -367,6 +367,7 @@ func TestKajiProviderCatalogVisualAcceptance(t *testing.T) {
 	settings.ProviderCatalogVisualAcceptance(t)
 }
 func TestKajiVoiceDictationVisualAcceptance(t *testing.T) { settings.VoiceDictationVisualAcceptance(t) }
+func TestKajiSpeechKeyAndVoices(t *testing.T)             { settings.SpeechKeyAndVoices(t) }
 func TestKajiShortcutOverridesRebind(t *testing.T)        { settings.ShortcutOverridesRebind(t) }
 func TestKajiFirstRunOnboarding(t *testing.T)             { settings.FirstRunOnboarding(t) }
 func TestKajiFirstRunAgent(t *testing.T)                  { settings.FirstRunAgent(t) }

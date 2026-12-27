@@ -4,6 +4,7 @@ package toolcmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -40,7 +41,7 @@ func NewSpeechCmd() *cobra.Command {
 			return nil
 		},
 	})
-	var save string
+	var save, voice string
 	say := &cobra.Command{
 		Use:   "say <text>",
 		Short: "Synthesize speech via configured TTS provider",
@@ -53,7 +54,7 @@ func NewSpeechCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			res, err := cl.SpeechSynthesize(ctx, protocol.SpeechSynthesizeRequest{Text: strings.Join(args, " ")})
+			res, err := cl.SpeechSynthesize(ctx, protocol.SpeechSynthesizeRequest{Text: strings.Join(args, " "), Voice: voice})
 			if err != nil {
 				return err
 			}
@@ -65,9 +66,90 @@ func NewSpeechCmd() *cobra.Command {
 		},
 	}
 	say.Flags().StringVar(&save, "save", "", "Write the audio to this file (not for a provider that speaks on the daemon's host)")
+	say.Flags().StringVar(&voice, "voice", "", "Speak in this voice of the speech service, see kaji speech voices")
 	cmd.AddCommand(say)
-	cmd.AddCommand(newSpeechModelsCmd(), newSpeechDictateCmd(), newSpeechTranscribeCmd())
+	cmd.AddCommand(newSpeechKeyCmd(), newSpeechVoicesCmd(), newSpeechModelsCmd(), newSpeechDictateCmd(), newSpeechTranscribeCmd())
 	return cmd
+}
+
+// withSpeechService runs fn with a daemon that keeps the key of the speech service.
+func withSpeechService(fn func(ctx context.Context, cl *client.Client) error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+	if err != nil {
+		return err
+	}
+	defer cl.Close()
+	if !cl.ServerInfo().Features.SpeechKey {
+		return errors.New("this daemon is too old for a key and a list of voices; update it first")
+	}
+	return fn(ctx, cl)
+}
+
+// newSpeechKeyCmd manages the key of the speech service, which the daemon keeps sealed.
+func newSpeechKeyCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "key", Short: "Set or remove the key of the speech service"}
+	set := func(key, verb, text string) error {
+		return withSpeechService(func(ctx context.Context, cl *client.Client) error {
+			if _, err := cl.SetSpeechKey(ctx, key); err != nil {
+				return err
+			}
+			cmdutil.PrintDone(verb, "speech.key", text)
+			return nil
+		})
+	}
+	cmd.AddCommand(&cobra.Command{
+		Use:   "set",
+		Short: "Read the key from the terminal or standard input",
+		Long:  "Read the key from the terminal or standard input. The daemon keeps it sealed, for the speech addresses that are set at that moment, and uses it before OPENAI_API_KEY.",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			key, err := ReadSecretValue(os.Stdin, cmd.ErrOrStderr(), "the speech key")
+			if err != nil {
+				return err
+			}
+			if strings.TrimSpace(key) == "" {
+				return errors.New("no key was given")
+			}
+			return set(key, "saved", "Saved the key")
+		},
+	}, &cobra.Command{
+		Use:   "rm",
+		Short: "Remove the key",
+		Args:  cobra.NoArgs,
+		RunE:  func(*cobra.Command, []string) error { return set("", "removed", "Removed the key") },
+	})
+	return cmd
+}
+
+func newSpeechVoicesCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "voices",
+		Short: "List the voices of the speech service",
+		Args:  cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			return withSpeechService(func(ctx context.Context, cl *client.Client) error {
+				voices, err := cl.SpeechVoices(ctx)
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(voices, func() {
+					if len(voices) == 0 {
+						fmt.Println("The speech service does not list its voices.")
+					}
+					for _, v := range voices {
+						if v.Name == "" || v.Name == v.ID {
+							fmt.Println(v.ID)
+						} else {
+							fmt.Printf("%-24s %s\n", v.ID, v.Name)
+						}
+					}
+				})
+				return nil
+			})
+		},
+	}
 }
 
 // newSpeechModelsCmd manages the daemon's local speech model library.

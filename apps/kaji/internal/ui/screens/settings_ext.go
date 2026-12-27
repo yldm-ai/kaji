@@ -1,9 +1,11 @@
 package screens
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -609,6 +611,17 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 		}},
 	}
 	app.RefreshLocalSpeechModels()
+	hasKey := func() bool { return app.ServerInfo.Get().Features.SpeechKey }
+	key := newHostField(cx, app, func() string { return "" })
+	// voices are those of the service that speaks, empty while it has not told any.
+	voices := core.NewSignalFunc[[]protocol.SpeechVoice](cx, nil, nil)
+	loadVoices := func() { app.LoadSpeechVoices(voices.Set) }
+	onHostChange(cx, app, func() { voices.Set(nil) })
+	cx.Effect(func() {
+		if app.ActiveHostID.Get(); hasKey() && app.ConnStatus.Get() == "connected" {
+			cx.Untrack(loadVoices)
+		}
+	})
 	// An address is longer than a field beside its title.
 	address := core.Style{Width: core.Pct(100), Margin: core.Edges{Top: 6}}
 
@@ -627,6 +640,18 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 		}, func(protocol.DaemonConfig) {
 			for i, text := range edits {
 				fields[i].Saved(text)
+			}
+			// The key belongs to the addresses, so it follows them.
+			if text, changed := key.Edit(); changed {
+				app.SetSpeechKey(text, func() {
+					key.Saved(text)
+					app.NotifyInfo(locales.VoiceSettingsSaved(cx))
+					loadVoices()
+				})
+				return
+			}
+			if hasKey() {
+				loadVoices()
 			}
 			app.NotifyInfo(locales.VoiceSettingsSaved(cx))
 			app.RefreshTunnelsAndHub()
@@ -724,11 +749,64 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 					TitleFunc: func() string { return locales.VoiceTTSEndpoint(cx) },
 					Below:     motion.Input{TestID: "settings-voice-tts-endpoint", Value: ttsEndpoint.Get, OnChange: ttsEndpoint.Set, Placeholder: "https://api.openai.com/v1/audio/speech", LabelFunc: func() string { return locales.VoiceTTSEndpoint(cx) }, Style: address},
 				}),
+				core.Show{
+					When: hasKey,
+					Then: func(cx *core.Scope) core.Node {
+						return settingItem(cx, app, "voice.key", motion.FormRow{
+							TitleFunc: func() string { return locales.KajiAgentServiceKey(cx) },
+							Control: core.View{
+								Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+								StyleFunc: fieldWidth(cx, 240),
+								Children: []core.Node{
+									motion.Input{
+										TestID:        "settings-voice-key",
+										Value:         key.Get,
+										OnChange:      key.Set,
+										Masked:        true,
+										NoAutoCorrect: true,
+										PlaceholderFunc: func() string {
+											if app.SpeechStatus.Get().KeySet {
+												return locales.KajiAgentServiceKeyKept(cx)
+											}
+											return ""
+										},
+										LabelFunc: func() string { return locales.KajiAgentServiceKey(cx) },
+										Style:     core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+									},
+									core.Show{
+										When: func() bool { return app.SpeechStatus.Get().KeySet },
+										Then: func(cx *core.Scope) core.Node {
+											return motion.IconButton{TestID: "settings-voice-key-remove", Icon: lucide.X, Size: 24, LabelFunc: func() string { return locales.ProviderRemove(cx) + " · " + locales.KajiAgentServiceKey(cx) }, OnPress: func() { app.SetSpeechKey("", loadVoices) }}
+										},
+									},
+								},
+							},
+						})
+					},
+				},
 				settingItem(cx, app, "voice.name", motion.FormRow{
 					TitleFunc: func() string { return locales.SettingsVoice(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{motion.Input{TestID: "settings-voice-name", Value: voiceName.Get, OnChange: voiceName.Set, Placeholder: "alloy / nova / shimmer", Label: locales.SettingsVoice(cx)}},
+						Children: []core.Node{core.Show{
+							When: func() bool { return len(voices.Get()) > 0 },
+							Then: func(cx *core.Scope) core.Node {
+								return motion.Select[string]{
+									TestID:      "settings-voice-choice",
+									LabelFunc:   func() string { return locales.SettingsVoice(cx) },
+									Placeholder: "alloy",
+									OptionsFunc: func() []ui.Option[string] { return voiceOptions(voices.Get(), voiceName.Get()) },
+									Value:       voiceName.Get,
+									OnChange:    voiceName.Set,
+									OnClear:     func() { voiceName.Set("") },
+									Searchable:  true,
+									Style:       core.Style{Width: core.Pct(100)},
+								}
+							},
+							Else: func(cx *core.Scope) core.Node {
+								return motion.Input{TestID: "settings-voice-name", Value: voiceName.Get, OnChange: voiceName.Set, Placeholder: "alloy / nova / shimmer", Label: locales.SettingsVoice(cx)}
+							},
+						}},
 					},
 				}),
 				settingItem(cx, app, "voice.language", motion.FormRow{
@@ -749,6 +827,9 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Padding: core.All(12)},
 					Children: []core.Node{
 						motion.Action{TestID: "settings-voice-save", TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: saveSpeechCfg, Disabled: func() bool {
+							if _, changed := key.Edit(); changed {
+								return false
+							}
 							for _, f := range fields {
 								if _, changed := f.Edit(); changed {
 									return false
@@ -762,6 +843,18 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 		}),
 		localSpeechModelsSection(cx, app),
 	}
+}
+
+// voiceOptions are the voices to choose from. One that is set and that the service does not name stays in the list.
+func voiceOptions(voices []protocol.SpeechVoice, set string) []ui.Option[string] {
+	options := make([]ui.Option[string], 0, len(voices)+1)
+	if set != "" && !slices.ContainsFunc(voices, func(v protocol.SpeechVoice) bool { return v.ID == set }) {
+		options = append(options, ui.Option[string]{Value: set, Label: set})
+	}
+	for _, v := range voices {
+		options = append(options, ui.Option[string]{TestID: "speech-voice-" + v.ID, Value: v.ID, Label: cmp.Or(v.Name, v.ID)})
+	}
+	return options
 }
 
 // speechEngineName is what people call the engine a daemon reports, or the engine's own name for one this app does not know.

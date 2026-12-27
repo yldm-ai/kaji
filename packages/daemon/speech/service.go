@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -29,6 +30,7 @@ type Service struct {
 	models    *ModelLibrary
 	dictation *DictationManager
 	account   *everyAPIAccount
+	key       atomic.Pointer[Key]
 }
 
 func NewService(getCfg func() protocol.SpeechConfig) *Service {
@@ -78,6 +80,7 @@ func (s *Service) Status() protocol.SpeechStatus {
 		TTSReady:    tts.Provider != "",
 		Dictation:   s.siteStatus(protocol.SpeechSiteDictation),
 		VoiceMode:   s.siteStatus(protocol.SpeechSiteVoiceMode),
+		KeySet:      s.keySet(),
 		ReadAloud:   &protocol.SpeechSiteStatus{Enabled: reading.Provider != "", TTSProvider: reading.Provider, Voice: reading.Voice},
 	}
 	if stt.Provider == providerOpenAI {

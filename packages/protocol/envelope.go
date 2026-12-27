@@ -189,6 +189,8 @@ type ServerFeatures struct {
 	BotChats bool `json:"botChats,omitempty"`
 	// BotChatSettings advertises bot.chat.set.request.
 	BotChatSettings bool `json:"botChatSettings,omitempty"`
+	// SpeechKey advertises speech.key.set.request and speech.voices.request.
+	SpeechKey bool `json:"speechKey,omitempty"`
 	// SessionBrief advertises session.brief.request.
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// StoredRules advertises the rule.* requests: the daemon keeps the rules and gives them to every session it starts.
