@@ -912,6 +912,9 @@ func (d *Daemon) startMirror(ctx context.Context, req protocol.MirrorStartReques
 	if req.DryRun {
 		return snap, nil
 	}
+	if err := d.git.ForgetMirrorFiles(gctx, checkout.Top); err != nil {
+		return protocol.MirrorSnapshot{}, err
+	}
 	statusHash, err := d.git.WorkingStateHash(gctx, checkout.Top)
 	if err != nil {
 		return protocol.MirrorSnapshot{}, err

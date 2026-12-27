@@ -523,7 +523,7 @@ func extractUntrackedTar(root, tarFile string) ([]protocol.SessionMoveSkipped, e
 			return skipped, err
 		}
 		name := path.Clean(hdr.Name)
-		if name == "." || path.IsAbs(name) || name == ".." || strings.HasPrefix(name, "../") || strings.HasPrefix(name, ".git/") || name == ".git" {
+		if outsideCheckout(name) {
 			skipped = appendSkipped(skipped, hdr.Name, "path outside the checkout")
 			continue
 		}
@@ -585,6 +585,11 @@ func extractUntrackedTar(root, tarFile string) ([]protocol.SessionMoveSkipped, e
 		}
 	}
 	return skipped, nil
+}
+
+// outsideCheckout reports whether the cleaned slash path name of a tar entry is no file of the checkout.
+func outsideCheckout(name string) bool {
+	return name == "." || path.IsAbs(name) || name == ".." || strings.HasPrefix(name, "../") || strings.HasPrefix(name, ".git/") || name == ".git"
 }
 
 // insideRoot reports whether dir resolves to rootReal or below it, judged by its deepest existing ancestor with symlinks resolved, so creating the rest of dir cannot leave the root.
