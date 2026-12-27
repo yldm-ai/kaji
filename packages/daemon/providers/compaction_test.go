@@ -110,6 +110,34 @@ func TestClaudeCompactSendsSlashCommandAndNeedsBoundary(t *testing.T) {
 	}
 }
 
+// Claude Code and Codex compact by themselves in the middle of a turn once their context window is almost full.
+func TestAgentsOwnCompactionIsReported(t *testing.T) {
+	t.Run("claude", func(t *testing.T) {
+		sink := newRecordingSink()
+		s := &claudeSession{stdin: nopWriteCloser{&lockedBuffer{}}, exited: make(chan struct{})}
+		s.turn = &claudeTurn{ctx: context.Background(), sink: sink, done: make(chan struct{})}
+		boundary := func(parent any) map[string]any {
+			return map[string]any{"type": "system", "subtype": "compact_boundary", "parent_tool_use_id": parent, "compact_metadata": map[string]any{"trigger": "auto", "pre_tokens": 182000.0, "post_tokens": 31000.0}}
+		}
+		s.handle(boundary("toolu_task"))
+		s.handle(boundary(nil))
+		if want := (protocol.CompactionDetail{Trigger: protocol.CompactionAuto, BeforeTokens: 182000, AfterTokens: 31000}); len(sink.compacted) != 1 || sink.compacted[0] != want {
+			t.Fatalf("compactions = %+v, want %+v alone", sink.compacted, want)
+		}
+	})
+	const item = `{"method":"item/completed","params":{"threadId":"th","turnId":"tu","item":{"type":"contextCompaction","id":"c"}}}`
+	const notice = `{"method":"thread/compacted","params":{"threadId":"th","turnId":"tu"}}`
+	for name, events := range map[string]string{"by its item": item, "by a notification": notice, "both ways": item + "\n" + notice} {
+		t.Run("codex "+name, func(t *testing.T) {
+			sink := newRecordingSink()
+			runCodexTurn(t, sink, nil, events)
+			if len(sink.compacted) != 1 || sink.compacted[0].Trigger != protocol.CompactionAuto {
+				t.Fatalf("compactions = %+v, want one", sink.compacted)
+			}
+		})
+	}
+}
+
 func TestPiCompactSendsCompactCommand(t *testing.T) {
 	bin := writeHelperWrapper(t, "pi")
 	p := NewPiRPCProvider(PiRPCProviderSpec{ID: "pi", Label: "Pi", Command: bin, Args: []string{"--mode", "rpc"}}, protocol.ProviderUserConf{BinaryPath: bin})

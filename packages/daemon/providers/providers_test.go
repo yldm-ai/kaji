@@ -42,6 +42,7 @@ type recordingSink struct {
 	notices   []string
 	usage     *protocol.SessionUsage
 	observed  []usage.Observation
+	compacted []protocol.CompactionDetail
 }
 
 func newRecordingSink() *recordingSink {
@@ -82,6 +83,12 @@ func (s *recordingSink) OnNotice(severity, text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.notices = append(s.notices, severity+":"+text)
+}
+
+func (s *recordingSink) OnCompaction(d protocol.CompactionDetail) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.compacted = append(s.compacted, d)
 }
 
 func (s *recordingSink) OnUsageObserved(obs usage.Observation) {
