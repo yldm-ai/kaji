@@ -329,11 +329,13 @@ func (d *Daemon) subscribeWorkspaceMirror(client *wsClient, ws protocol.Workspac
 	}
 	sub := src.subs[ws.ID]
 	if sub == nil {
-		sub = &mirrorSourceSub{root: absRoot(ws.Cwd), clients: make(map[*wsClient]struct{})}
+		sub = &mirrorSourceSub{root: absRoot(ws.Cwd), clients: make(map[*wsClient]struct{}), lastFP: fingerprint}
 		src.subs[ws.ID] = sub
+	} else if sub.lastFP != fingerprint {
+		// The other mirrors of the workspace have an older state, so the pending change must not count as known.
+		sub.lastFP = ""
 	}
 	sub.clients[client] = struct{}{}
-	sub.lastFP = fingerprint
 	src.mu.Unlock()
 	if d.watcher != nil {
 		d.watcher.Watch(ws.Cwd)
@@ -987,6 +989,14 @@ func (d *Daemon) pauseMirror(ctx context.Context, req protocol.MirrorPauseReques
 	// Hold the checkout while checking it, so a sync cannot change it in between.
 	j.applyMu.Lock()
 	defer j.applyMu.Unlock()
+	// A sync that ended meanwhile left the checkout in another state than the one read above.
+	rec, ok := d.mirrorRecord(j)
+	if !ok {
+		return protocol.MirrorSnapshot{}, fmt.Errorf("mirror %q not found", req.MirrorID)
+	}
+	if rec.Mirror.State != protocol.MirrorPaused {
+		return rec.Mirror, nil
+	}
 	gctx, cancel := context.WithTimeout(ctx, sessionMoveGitTimeout)
 	defer cancel()
 	statusHash, err := d.git.WorkingStateHash(gctx, rec.Mirror.TargetDir)

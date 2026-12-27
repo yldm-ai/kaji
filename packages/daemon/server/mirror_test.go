@@ -401,3 +401,65 @@ func TestRestoringAMirrorGoesOnWithoutItsClient(t *testing.T) {
 		t.Fatalf("restored to %q on %q, clean %v, %v", head, branch, clean, err)
 	}
 }
+
+// TestWorkspaceMirrorsHearOfTheSameChange lets one of two mirrors fetch a change before it is announced. The other one must still hear of it.
+func TestWorkspaceMirrorsHearOfTheSameChange(t *testing.T) {
+	repo := seedCheckoutRepo(t)
+	d, cl, ctx := startCheckoutDaemon(t)
+	d.watcher.SetOnTouch(func(string) {})
+	created, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Cart"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subscribe := func(id string) *wsClient {
+		t.Helper()
+		c := newIdleClient(id)
+		if _, err := d.packWorkspaceMirror(ctx, c, protocol.WorkspaceMirrorPackageRequest{WorkspaceID: created.Workspace.ID, Subscribe: true}); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	first := subscribe("first")
+	writeFile(t, repo, "app.txt", "two\n")
+	subscribe("second")
+	d.emitWorkspaceMirrorChange(created.Workspace.ID)
+	if len(first.sendCh) != 1 {
+		t.Fatalf("the first mirror got %d events, want the change", len(first.sendCh))
+	}
+	d.emitWorkspaceMirrorChange(created.Workspace.ID)
+	if len(first.sendCh) != 1 {
+		t.Fatal("the same state was announced twice")
+	}
+}
+
+// TestResumingAMirrorWaitsForItsApply resumes a mirror while a sync still writes the checkout. What the sync wrote is no local change.
+func TestResumingAMirrorWaitsForItsApply(t *testing.T) {
+	repo := seedCheckoutRepo(t)
+	d, _, ctx := startCheckoutDaemon(t)
+	before, err := d.git.WorkingStateHash(ctx, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := &mirrorJob{rec: store.MirrorRecord{StatusHash: before, Mirror: protocol.MirrorSnapshot{ID: "mir-1", SourceHostID: "gone", TargetDir: repo, Mode: protocol.MirrorModeLive, State: protocol.MirrorPaused, PauseReason: protocol.MirrorPauseUser}}}
+	d.mirrors.mu.Lock()
+	d.mirrors.jobs["mir-1"] = j
+	d.mirrors.mu.Unlock()
+
+	j.applyMu.Lock()
+	resumed := make(chan error, 1)
+	go func() {
+		_, err := d.pauseMirror(ctx, protocol.MirrorPauseRequest{MirrorID: "mir-1"})
+		resumed <- err
+	}()
+	time.Sleep(200 * time.Millisecond)
+	writeFile(t, repo, "app.txt", "two\n")
+	after, err := d.git.WorkingStateHash(ctx, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.updateMirror("mir-1", func(r *store.MirrorRecord) { r.StatusHash = after })
+	j.applyMu.Unlock()
+	if err := <-resumed; err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+}
