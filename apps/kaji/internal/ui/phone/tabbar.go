@@ -95,7 +95,7 @@ func TabBar(cx *core.Scope, compose IconButton, tabs ...Tab) core.Node {
 	return core.View{TestID: "tab-bar", Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), AlignItems: core.AlignCenter}, PointerEvents: core.PointerEventsBoxNone, StyleFunc: func() core.Style {
 		return core.Style{Bottom: core.Pt(tabBarBottom(cx))}
 	}, Children: []core.Node{core.View{PointerEvents: core.PointerEventsBoxNone, Style: core.Style{Direction: core.Row, Gap: 10, Height: core.Pt(tabBarHeight), Width: core.Pct(100), MaxWidth: core.Pt(MaxWidth), Padding: core.Symmetric(0, Inset)}, Children: []core.Node{
-		core.View{Role: core.RoleTabList, LabelFunc: func() string { return locales.AppName(cx) }, Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Direction: core.Row, Padding: core.All(3), BorderWidth: 1, Shadows: shadow}.Merge(Rounded(30)), StyleFunc: func() core.Style {
+		core.View{Role: core.RoleTabList, Label: core.App().Name, Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Direction: core.Row, Padding: core.All(3), BorderWidth: 1, Shadows: shadow}.Merge(Rounded(30)), StyleFunc: func() core.Style {
 			return core.Style{Background: colors.BarFill(), BorderColor: colors.Border()}
 		}, Children: items},
 		base.Button{TestID: compose.TestID, LabelFunc: compose.Label, Disabled: compose.Disabled, OnPress: func(core.PressEvent) { compose.OnPress() },
