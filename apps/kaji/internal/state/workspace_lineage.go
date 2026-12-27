@@ -72,71 +72,155 @@ func workspaceHiddenByProvenance(w protocol.Workspace, sessions []protocol.Sessi
 	return f != "" && containsID(hidden, f)
 }
 
+// emptyNestedMap is a shared read-only empty map returned by NestWorkspaces for flat sections so callers checking Depth != nil keep exact semantics with zero allocations.
+var emptyNestedMap = map[string]int{}
+
 // NestWorkspaces orders list as a tree: each workspace follows its parent one level deeper, siblings keep their order in list, and a workspace whose parent is not in list stays at the top level. Rows under a parent that collapsed reports true for are left out. It returns the rows, each row's depth and each parent's number of nested workspaces in list.
 func NestWorkspaces(list []protocol.Workspace, collapsed func(parentID string) bool) ([]protocol.Workspace, map[string]int, map[string]int) {
-	byID := make(map[string]protocol.Workspace, len(list))
-	for _, w := range list {
-		byID[w.ID] = w
+	if len(list) == 0 {
+		return list, emptyNestedMap, emptyNestedMap
 	}
-	kids := map[string][]protocol.Workspace{}
-	var roots []protocol.Workspace
-	for _, w := range list {
-		if _, ok := byID[w.ParentWorkspaceID]; ok && w.ParentWorkspaceID != w.ID {
-			kids[w.ParentWorkspaceID] = append(kids[w.ParentWorkspaceID], w)
-			continue
+	hasParent := false
+	for i := range list {
+		if list[i].ParentWorkspaceID != "" && list[i].ParentWorkspaceID != list[i].ID {
+			hasParent = true
+			break
 		}
-		roots = append(roots, w)
 	}
-	children := map[string]int{}
-	for id, k := range kids {
-		children[id] = len(k)
+	if !hasParent {
+		return list, emptyNestedMap, emptyNestedMap
 	}
-	depth := map[string]int{}
-	out := make([]protocol.Workspace, 0, len(list))
-	placed := map[string]bool{}
-	var walk func(w protocol.Workspace, d int)
-	walk = func(w protocol.Workspace, d int) {
-		if placed[w.ID] {
+
+	n := len(list)
+	byID := make(map[string]int, n)
+	for i := range list {
+		byID[list[i].ID] = i
+	}
+	// Index children with flat int linked lists (firstChild, lastChild, nextChild) to avoid per-parent slice allocs and Workspace copies.
+	var intBuf [256]int
+	var ints []int
+	need := 4 * n
+	if need <= len(intBuf) {
+		ints = intBuf[:need]
+	} else {
+		ints = make([]int, need)
+	}
+	firstChild := ints[0:n]
+	lastChild := ints[n : 2*n]
+	nextChild := ints[2*n : 3*n]
+	childCount := ints[3*n : 4*n]
+	for i := range firstChild {
+		firstChild[i] = -1
+		lastChild[i] = -1
+		nextChild[i] = -1
+		childCount[i] = 0
+	}
+	var rootBuf [64]int
+	roots := rootBuf[:0]
+	hasAnyChild := false
+	for i := range list {
+		pid := list[i].ParentWorkspaceID
+		if pid != "" && pid != list[i].ID {
+			if pIdx, ok := byID[pid]; ok {
+				if prev := lastChild[pIdx]; prev >= 0 {
+					nextChild[prev] = i
+				} else {
+					firstChild[pIdx] = i
+				}
+				lastChild[pIdx] = i
+				childCount[pIdx]++
+				hasAnyChild = true
+				continue
+			}
+		}
+		roots = append(roots, i)
+	}
+	if !hasAnyChild {
+		return list, emptyNestedMap, emptyNestedMap
+	}
+
+	children := make(map[string]int)
+	for i, c := range childCount {
+		if c > 0 {
+			children[list[i].ID] = c
+		}
+	}
+	depth := make(map[string]int, n)
+	out := make([]protocol.Workspace, 0, n)
+	var placedBuf [64]bool
+	var placed []bool
+	if n <= len(placedBuf) {
+		placed = placedBuf[:n]
+	} else {
+		placed = make([]bool, n)
+	}
+	var walk func(idx, d int)
+	walk = func(idx, d int) {
+		if placed[idx] {
 			return
 		}
-		placed[w.ID] = true
-		out = append(out, w)
+		placed[idx] = true
+		w := &list[idx]
+		out = append(out, *w)
 		depth[w.ID] = d
 		if collapsed != nil && collapsed(w.ID) {
 			return
 		}
-		for _, k := range kids[w.ID] {
-			walk(k, d+1)
+		for c := firstChild[idx]; c >= 0; c = nextChild[c] {
+			walk(c, d+1)
 		}
 	}
-	for _, w := range roots {
-		walk(w, 0)
+	for _, r := range roots {
+		walk(r, 0)
 	}
 	// A parent chain that loops has no root; show its members flat rather than lose them.
-	for _, w := range list {
-		if !placed[w.ID] && !underCollapsed(w, byID, collapsed) {
-			walk(w, 0)
+	for i := range list {
+		if !placed[i] && !underCollapsedIdx(i, list, byID, collapsed) {
+			walk(i, 0)
 		}
 	}
 	return out, depth, children
 }
 
-// underCollapsed reports whether one of w's ancestors in byID is collapsed, so its absence from the tree is intended.
-func underCollapsed(w protocol.Workspace, byID map[string]protocol.Workspace, collapsed func(string) bool) bool {
+// underCollapsedIdx reports whether one of list[idx]'s ancestors in byID is collapsed, so its absence from the tree is intended.
+func underCollapsedIdx(idx int, list []protocol.Workspace, byID map[string]int, collapsed func(string) bool) bool {
 	if collapsed == nil {
 		return false
 	}
-	seen := map[string]bool{w.ID: true}
-	for p := w.ParentWorkspaceID; p != "" && !seen[p]; {
-		parent, ok := byID[p]
+	var seenBuf [8]int
+	seen := seenBuf[:1]
+	seen[0] = idx
+	var seenMap map[int]struct{}
+	for p := list[idx].ParentWorkspaceID; p != ""; {
+		pIdx, ok := byID[p]
 		if !ok {
 			return false
+		}
+		if seenMap != nil {
+			if _, dup := seenMap[pIdx]; dup {
+				return false
+			}
+			seenMap[pIdx] = struct{}{}
+		} else {
+			for _, s := range seen {
+				if s == pIdx {
+					return false
+				}
+			}
+			if len(seen) < len(seenBuf) {
+				seen = append(seen, pIdx)
+			} else {
+				seenMap = make(map[int]struct{}, len(seen)+4)
+				for _, s := range seen {
+					seenMap[s] = struct{}{}
+				}
+				seenMap[pIdx] = struct{}{}
+			}
 		}
 		if collapsed(p) {
 			return true
 		}
-		seen[p] = true
-		p = parent.ParentWorkspaceID
+		p = list[pIdx].ParentWorkspaceID
 	}
 	return false
 }

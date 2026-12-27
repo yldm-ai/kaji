@@ -268,3 +268,24 @@ test("totals exclude stale loads and agree with the current session reading", ()
   assert.equal(summary.running, 2);
   assert.equal(summary.queued, 0);
 });
+
+test("the session count guides diagnosis without attributing CPU or memory use to a session", () => {
+  for (const t of Object.values(words)) {
+    for (const reason of ["cpu", "memory"]) {
+      const report = (running, status) => one(node({ reason, status, load: load({ running, reserved: 1, queued: 2 }) }), t).placement;
+      assert.equal(report(0).action, t.idle + t.unitSpace + t.check[reason]);
+      assert.equal(report(undefined).action, t.check[reason]);
+      assert.equal(report(0, { runningSessions: 1 }).action, t.check[reason]);
+      assert.equal(report(1).action, t.actions[reason]);
+      assert.equal(report(0).recovery, t.clears(t[reason], reason === "cpu" ? "70%" : "75%"));
+    }
+  }
+  assert.match(placed({ caps: { maxCpuPercent: 9 } }, { reason: "cpu" }).recovery, /4\.5%/);
+  assert.equal(placed({ caps: {} }, { reason: "cpu" }).recovery, "");
+});
+
+test("only a current one-minute load average is shown, independently of the placement score", () => {
+  const facts = reason => one(node({ reason, load: load({ load1: 42, cores: 20, score: 2.1 }) })).facts;
+  assert.equal(facts("cpu").find(f => f.key === "load1").value, "42.00");
+  for (const reason of ["no_answer", "outdated"]) assert.deepEqual(facts(reason), []);
+});

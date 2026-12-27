@@ -83,9 +83,14 @@ func turnLimitNotice(cx *core.Scope, lim protocol.TurnLimit) core.Node {
 		Style:  core.Style{Direction: core.Row, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(4, 8)},
 		Children: []core.Node{
 			theme.Icon(TurnLimitIcon(lim), 13, warning),
-			theme.Textf(func() string { return TurnLimitText(cx, lim) }, 11.5, ui.Regular, warning),
+			noticeText(func() string { return TurnLimitText(cx, lim) }, warning),
 		},
 	}
+}
+
+// noticeText is what a notice in the middle of the conversation says beside its icon, on more lines where the conversation is narrow.
+func noticeText(text func() string, color func() core.Color) core.Node {
+	return core.Text{ContentFunc: text, Style: core.Style{FontSize: 11.5, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextAlign: core.TextAlignCenter}, StyleFunc: theme.Colored(color)}
 }
 
 // TurnLimitSummary is what a stop says: the limit reached and, for a limit that holds the session's next turn, what that means.

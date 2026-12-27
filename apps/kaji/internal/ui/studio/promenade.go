@@ -134,12 +134,13 @@ func fitPromenade(scene *scenemodel.Built) error {
 	if err != nil {
 		return err
 	}
+	wf := indexWaterfrontDrawables(scene)
 	for i, id := range promenade {
-		if err := b.fitSquare(scene, scene.Objects[id], id, i); err != nil {
+		if err := b.fitSquareWith(scene, wf, scene.Objects[id], id, i); err != nil {
 			return err
 		}
 	}
-	return city.SetDaySky(scene)
+	return applyCampusDayEnv(scene)
 }
 
 // Use flat triangles for the inlays so the fine graduations stay round without adding a stack of extruded cylinders.
@@ -227,10 +228,14 @@ func (w *world) nextPavingPoint() vec {
 }
 
 func (b *fittings) fitSquare(scene *scenemodel.Built, parent *scene3d.Node, id string, i int) error {
+	return b.fitSquareWith(scene, indexWaterfrontDrawables(scene), parent, id, i)
+}
+
+func (b *fittings) fitSquareWith(scene *scenemodel.Built, wf map[string]*scenemodel.Drawable, parent *scene3d.Node, id string, i int) error {
 	accent := []int{0x356678, 0x875f47, 0x43577a, 0x206675, 0x386656, 0x8a4e49, 0x4b5282}[i]
 	b.origin = vec{Z: -district.origin.Z}
 	b.concourse(accent, i)
-	if err := streetFronts(scene, parent, id, i); err != nil {
+	if err := streetFrontsWith(scene, wf, parent, id, i); err != nil {
 		return err
 	}
 	if err := b.attach(scene, parent, id, "walk_"+id); err != nil {

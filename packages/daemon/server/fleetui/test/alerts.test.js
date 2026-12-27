@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { alertHistory, closestLimits } from "../alerts.js";
+import { alertSummary, alertHistory, closestLimits } from "../alerts.js";
 import { reviewMetric } from "../review.js";
 import { words } from "../words.js";
 
@@ -85,4 +85,14 @@ test("an active issue remains reviewable after it rolls out of the change log", 
   assert.equal(observe.active("x"), initial);
   observe([], 56);
   assert.equal(observe.active("x"), undefined);
+});
+
+test("a copied alert records the observation without raw errors, IDs or stale measurements", () => {
+  const metrics = [{ label: "CPU", known: true, value: 98, text: "98%", limitText: "80%" }];
+  const summary = alertSummary([{ ...busy, serverId: "private", metrics },
+    { ...offline, name: "Other", error: "sensitive", metrics }], 1000, words.en);
+  assert.match(summary, /1970-01-01T00:00:01.000Z/);
+  assert.match(summary, /Desk · CPU busy\nCPU 98% \/ 80%/);
+  assert.match(summary, /Other · Offline$/);
+  assert.doesNotMatch(summary, /private|sensitive/);
 });

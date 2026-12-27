@@ -80,9 +80,19 @@ func appendComposerItems(cx *core.Scope, app *state.AppState, out []base.Command
 	return out
 }
 
+var composerShortcutIndices = func() []int {
+	var out []int
+	for i, a := range state.ShortcutActions {
+		if a.Group == state.ShortcutGroupComposer && !coveredCommandShortcuts[a.ID] {
+			out = append(out, i)
+		}
+	}
+	return out
+}()
+
 // composerCommandItems are the palette's rows that Send's More… opens on: the composer's commands and keys, and the saved prompts.
 func composerCommandItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
-	composer, prompts := locales.ShortcutGroupComposer(cx), locales.SavedPromptsSection(cx)
+	composer := locales.ShortcutGroupComposer(cx)
 	out := composerItems(cx, app)
 	for i := range out {
 		if id, ok := commandShortcuts[out[i].ID]; ok {
@@ -90,12 +100,9 @@ func composerCommandItems(cx *core.Scope, app *state.AppState) []base.CommandIte
 		}
 	}
 	kbIcon := lucide.Keyboard()
-	for i, a := range state.ShortcutActions {
-		if coveredCommandShortcuts[a.ID] || (a.Scope.Focused() && !focusedOffers(app, a)) {
-			continue
-		}
-		group := shortcuts.GroupLabel(cx, a.Group)
-		if group != composer && group != prompts {
+	for _, i := range composerShortcutIndices {
+		a := state.ShortcutActions[i]
+		if a.Scope.Focused() && !focusedOffers(app, a) {
 			continue
 		}
 		key := ""
@@ -106,7 +113,7 @@ func composerCommandItems(cx *core.Scope, app *state.AppState) []base.CommandIte
 			ID:       shortcutItemIDs[i],
 			Disabled: a.Live != nil && !a.Live(app),
 			Label:    shortcuts.Label(cx, a.ID),
-			Group:    group,
+			Group:    composer,
 			Icon:     kbIcon,
 			Shortcut: key,
 		})

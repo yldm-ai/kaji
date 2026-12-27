@@ -49,7 +49,7 @@ export function hostSummary(h, t) {
     h.warning && el("strong", "", h.warning), h.action, h.error && el("p", "error", h.error));
 }
 
-export function createInspector(navigate, togglePin) {
+export function createInspector(navigate, togglePin, toggleDefer) {
   const header = el("span"), pinText = el("span"), content = el("div", "inspect-body");
   let key, last = "";
   const dialog = el("dialog", "sheet");
@@ -123,6 +123,12 @@ export function createInspector(navigate, togglePin) {
       fact(t.deadline, date(row.eta));
       fact(t.ended, date(row.ended));
       const parts = [el("span", "status-badge", join(row.label, row.old && w.last)), el("h2", "", row.title)];
+      if (row.inbox) {
+        const h = texts.history;
+        const action = button("defer-work", () => toggleDefer(row), icon("clock").el, row.until ? h.restore : h.snooze);
+        const text = row.until ? h.deferHint + " · " + date(new Date(row.until).toISOString()) : row.inbox.description;
+        parts.push(el("div", "defer-box", el("b", "", text), action));
+      }
       panel.dataset.tone = row.old ? "old" : row.state;
       if (alert || wait) parts.push(el("p", "wait", icon("clock").el, el("span", "", alert || wait)));
       if (row.note) parts.push(el("p", "note", row.note));

@@ -23,6 +23,8 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 	convState := chat.NewConversationState(cx)
 	draft := core.NewSignal(cx, "")
 	composerFocused := core.NewSignal(cx, false)
+	dock := &core.Ref{}
+	reserve := reserveToastRoom(cx, app, "side", dock, nil)
 
 	rows := core.NewMemoFunc(cx, func() []protocol.TimelineRow {
 		if id := app.SideChatID.Get(); id != "" {
@@ -70,7 +72,8 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 					Direction:  core.Row,
 					AlignItems: core.AlignCenter,
 					Gap:        6,
-					Padding:    core.Symmetric(6, 12),
+					Height:     core.Pt(tabStripHeight(app)),
+					Padding:    core.Symmetric(0, 12),
 					Borders:    core.Edges{Bottom: 1},
 					FlexShrink: core.NoShrink,
 				},
@@ -174,7 +177,9 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 			core.View{
-				Style: core.Style{Padding: core.Edges{Top: 6, Right: 12, Bottom: 12, Left: 12}, FlexShrink: core.NoShrink},
+				Ref:      dock,
+				OnLayout: func(core.Bounds) { reserve() },
+				Style:    core.Style{Padding: core.Edges{Top: 6, Right: 12, Bottom: 12, Left: 12}, FlexShrink: core.NoShrink},
 				Children: []core.Node{
 					core.Show{
 						When: composerFocused.Get,

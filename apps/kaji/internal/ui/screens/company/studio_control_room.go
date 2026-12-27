@@ -173,28 +173,29 @@ func BuildControlRoster(
 		activeFloors = protocol.StudioFloors
 	}
 
-	sessionByID := make(map[string]protocol.SessionSnapshot, len(sessions))
-	for _, a := range sessions {
-		sessionByID[a.ID] = a
+	sessionByID := make(map[string]int, len(sessions))
+	for i := range sessions {
+		sessionByID[sessions[i].ID] = i
 	}
-	botByID := make(map[string]protocol.Bot, len(bots))
-	for _, b := range bots {
-		botByID[b.ID] = b
+	botByID := make(map[string]int, len(bots))
+	for i := range bots {
+		botByID[bots[i].ID] = i
 	}
 
-	// Map each employee ID to their highest-priority Studio mission.
+	// Map each employee ID to their highest-priority Studio mission using slice indices to avoid copying large BotItem/SessionSnapshot structs.
 	type missionLink struct {
-		item protocol.BotItem
-		seat int
-		prio int
+		itemIdx int
+		seat    int
+		prio    int
 	}
 	studioList := OfficeItems(items, "")
 	activePrio := make(map[string]int, len(studioList))
 	for _, it := range OfficeQueue(studioList) {
-		activePrio[it.ID] = OfficePriority(it)
+		activePrio[it.ID] = OfficePriorityPtr(&it)
 	}
-	bestMission := map[string]missionLink{}
-	for _, it := range studioList {
+	bestMission := make(map[string]missionLink, len(studioList)*2)
+	for i := range studioList {
+		it := &studioList[i]
 		if it.Studio == nil {
 			continue
 		}
@@ -208,54 +209,56 @@ func BuildControlRoster(
 				continue
 			}
 			prev, exists := bestMission[empID]
-			if !exists || prio > prev.prio || (prio == prev.prio && it.UpdatedAt.After(prev.item.UpdatedAt)) {
-				bestMission[empID] = missionLink{item: it, seat: seat, prio: prio}
+			if !exists || prio > prev.prio || (prio == prev.prio && it.UpdatedAt.After(studioList[prev.itemIdx].UpdatedAt)) {
+				bestMission[empID] = missionLink{itemIdx: i, seat: seat, prio: prio}
 			}
 		}
 	}
 
-	claimedEmp := map[string]bool{}
-	claimedBot := map[string]bool{}
-	claimedSession := map[string]bool{}
+	claimedEmp := make(map[string]struct{}, len(staff)+len(bestMission))
+	claimedBot := make(map[string]struct{}, len(bots))
+	claimedSession := make(map[string]struct{}, len(staff)+len(bots))
 
 	resolveSession := func(empID, botID string, link *missionLink) *protocol.SessionSnapshot {
-		if link != nil && link.item.Studio != nil {
-			m := link.item.Studio
+		if link != nil && studioList[link.itemIdx].Studio != nil {
+			it := &studioList[link.itemIdx]
+			m := it.Studio
 			// Prefer live task session for this employee.
-			for _, task := range m.Tasks {
+			for ti := range m.Tasks {
+				task := &m.Tasks[ti]
 				if task.EmployeeID == empID && task.SessionID != "" {
-					if ag, ok := sessionByID[task.SessionID]; ok {
-						return &ag
+					if si, ok := sessionByID[task.SessionID]; ok {
+						return &sessions[si]
 					}
 				}
 			}
-			if link.seat == 0 && link.item.SessionID != "" {
-				if ag, ok := sessionByID[link.item.SessionID]; ok {
-					return &ag
+			if link.seat == 0 && it.SessionID != "" {
+				if si, ok := sessionByID[it.SessionID]; ok {
+					return &sessions[si]
 				}
 			}
 			if link.seat > 0 && link.seat <= len(m.Hires) && m.Hires[link.seat-1].SessionID != "" {
-				if ag, ok := sessionByID[m.Hires[link.seat-1].SessionID]; ok {
-					return &ag
+				if si, ok := sessionByID[m.Hires[link.seat-1].SessionID]; ok {
+					return &sessions[si]
 				}
 			}
-			if m.ActiveID != "" && (link.seat == 0 || m.ActiveID == link.item.SessionID) {
-				if ag, ok := sessionByID[m.ActiveID]; ok {
-					return &ag
+			if m.ActiveID != "" && (link.seat == 0 || m.ActiveID == it.SessionID) {
+				if si, ok := sessionByID[m.ActiveID]; ok {
+					return &sessions[si]
 				}
 			}
 		}
 		if botID != "" {
-			if b, ok := botByID[botID]; ok && b.HomeSessionID != "" {
-				if ag, ok := sessionByID[b.HomeSessionID]; ok {
-					return &ag
+			if bi, ok := botByID[botID]; ok && bots[bi].HomeSessionID != "" {
+				if si, ok := sessionByID[bots[bi].HomeSessionID]; ok {
+					return &sessions[si]
 				}
 			}
 		}
 		return nil
 	}
 
-	var out []ControlEmployee
+	out := make([]ControlEmployee, 0, len(staff)+len(bots)+len(bestMission))
 
 	// 1. Permanent Studio staff across all active floors.
 	for i := range staff {
@@ -264,11 +267,11 @@ func BuildControlRoster(
 			continue
 		}
 		rec := p
-		claimedEmp[p.ID] = true
+		claimedEmp[p.ID] = struct{}{}
 		botID := ""
 		if _, isBot := botByID[p.ID]; isBot {
 			botID = p.ID
-			claimedBot[p.ID] = true
+			claimedBot[p.ID] = struct{}{}
 		}
 		var linkPtr *missionLink
 		if link, ok := bestMission[p.ID]; ok {
@@ -276,7 +279,7 @@ func BuildControlRoster(
 		}
 		ag := resolveSession(p.ID, botID, linkPtr)
 		if ag != nil {
-			claimedSession[ag.ID] = true
+			claimedSession[ag.ID] = struct{}{}
 		}
 		var itPtr *protocol.BotItem
 		seat := p.Seat
@@ -287,18 +290,18 @@ func BuildControlRoster(
 		missionPhase := ""
 		var missionStatus protocol.BotItemStatus
 		missionCheck := ""
-		if linkPtr != nil && linkPtr.item.Studio != nil {
-			itPtr = &linkPtr.item
-			missionID = linkPtr.item.ID
-			missionPhase = linkPtr.item.Studio.Phase
-			missionStatus = linkPtr.item.Status
-			missionCheck = linkPtr.item.Studio.Check
-			taskLabel = linkPtr.item.Title
-			if linkPtr.item.Status != protocol.BotItemClosed {
-				if linkPtr.item.Studio.Room != "" {
-					room = linkPtr.item.Studio.Room
+		if linkPtr != nil && studioList[linkPtr.itemIdx].Studio != nil {
+			itPtr = &studioList[linkPtr.itemIdx]
+			missionID = itPtr.ID
+			missionPhase = itPtr.Studio.Phase
+			missionStatus = itPtr.Status
+			missionCheck = itPtr.Studio.Check
+			taskLabel = itPtr.Title
+			if itPtr.Status != protocol.BotItemClosed {
+				if itPtr.Studio.Room != "" {
+					room = itPtr.Studio.Room
 				}
-				level = max(0, min(prefs.LevelFor(linkPtr.item), activeFloors-1))
+				level = max(0, min(prefs.LevelForPtr(itPtr), activeFloors-1))
 			}
 		}
 		st, waitReason := ClassifyMissionSeatStatus(itPtr, seat, p.ID, ag, now)
@@ -338,23 +341,23 @@ func BuildControlRoster(
 
 	// 2. Mission participants not yet in permanent staff (temporary hires or unrecorded leads).
 	for empID, link := range bestMission {
-		if claimedEmp[empID] || link.item.Studio == nil {
+		if _, done := claimedEmp[empID]; done || studioList[link.itemIdx].Studio == nil {
 			continue
 		}
-		it := link.item
+		it := &studioList[link.itemIdx]
 		m := it.Studio
 		// Skip closed-mission temporary hires unless recently celebrating.
 		if it.Status == protocol.BotItemClosed && (now.Sub(it.UpdatedAt) > celebrationWindow || m.Phase != "review") {
 			continue
 		}
-		level := max(0, min(prefs.LevelFor(it), activeFloors-1))
+		level := max(0, min(prefs.LevelForPtr(it), activeFloors-1))
 		name := m.Lead
 		role := m.Room
 		botID := ""
 		if link.seat == 0 {
 			botID = it.BotID
 			if botID != "" {
-				claimedBot[botID] = true
+				claimedBot[botID] = struct{}{}
 			}
 		} else if link.seat <= len(m.Hires) {
 			h := m.Hires[link.seat-1]
@@ -363,10 +366,10 @@ func BuildControlRoster(
 		}
 		ag := resolveSession(empID, botID, &link)
 		if ag != nil {
-			claimedSession[ag.ID] = true
+			claimedSession[ag.ID] = struct{}{}
 		}
-		st, waitReason := ClassifyMissionSeatStatus(&it, link.seat, empID, ag, now)
-		claimedEmp[empID] = true
+		st, waitReason := ClassifyMissionSeatStatus(it, link.seat, empID, ag, now)
+		claimedEmp[empID] = struct{}{}
 		entry := ControlEmployee{
 			ID:            empID,
 			EmployeeID:    empID,
@@ -394,16 +397,23 @@ func BuildControlRoster(
 	}
 
 	// 3. Resting bots not yet claimed by staff or missions.
-	for _, b := range bots {
-		if b.ID == "" || claimedBot[b.ID] || claimedEmp[b.ID] {
+	for i := range bots {
+		b := &bots[i]
+		if b.ID == "" {
 			continue
 		}
-		claimedBot[b.ID] = true
+		if _, ok := claimedBot[b.ID]; ok {
+			continue
+		}
+		if _, ok := claimedEmp[b.ID]; ok {
+			continue
+		}
+		claimedBot[b.ID] = struct{}{}
 		var ag *protocol.SessionSnapshot
 		if b.HomeSessionID != "" {
-			if found, ok := sessionByID[b.HomeSessionID]; ok {
-				ag = &found
-				claimedSession[found.ID] = true
+			if si, ok := sessionByID[b.HomeSessionID]; ok {
+				ag = &sessions[si]
+				claimedSession[ag.ID] = struct{}{}
 			}
 		}
 		st, waitReason := classifySessionStatus(ag)
@@ -428,12 +438,15 @@ func BuildControlRoster(
 	}
 
 	// 4. Standalone live sessions from app.Sessions not claimed by Studio staff/missions/bots.
-	for _, a := range sessions {
-		if a.ID == "" || claimedSession[a.ID] || a.Archived || a.SideChatOf != "" {
+	for i := range sessions {
+		a := &sessions[i]
+		if a.ID == "" || a.Archived || a.SideChatOf != "" {
 			continue
 		}
-		ag := a
-		st, waitReason := classifySessionStatus(&ag)
+		if _, ok := claimedSession[a.ID]; ok {
+			continue
+		}
+		st, waitReason := classifySessionStatus(a)
 		if a.Status == protocol.SessionStatusClosed && st == CtrlIdle {
 			continue
 		}
