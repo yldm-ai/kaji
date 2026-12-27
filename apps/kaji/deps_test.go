@@ -11,7 +11,7 @@ import (
 
 // The app works with the root package of nsgo-deployer and its panel. The SDKs of the platforms belong to the daemon, and one import of its project package would put them all into every phone and browser.
 func TestNoPlatformSDK(t *testing.T) {
-	for _, build := range []string{". darwin/arm64", ". windows/amd64", ". linux/amd64", ". js/wasm", "./mobile ios/arm64", "./mobile android/arm64", "./mobile js/wasm"} {
+	for _, build := range []string{". darwin/arm64", ". windows/amd64", ". linux/amd64", ". js/wasm", "./mobile ios/arm64"} {
 		app, target, _ := strings.Cut(build, " ")
 		system, arch, _ := strings.Cut(target, "/")
 		cmd := exec.Command("go", "list", "-deps", app)

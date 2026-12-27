@@ -33,7 +33,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	app.SidebarOpen.Set(false)
 	app.ExplorerOpen.Set(false)
 	app.DiffUnified.Set(true)
-	// The page the last launch ended on is not where the next one starts: what waits for the user is.
+	// The page the last launch ended on is not where the next one starts: what waits for the user is. Only a conversation the system closed in the background comes back (WatchReturn).
 	app.Shell.SelectMobileTab(state.MobileTabControl)
 	motion.Flat.Provide(cx, func() bool { return true })
 	approot.FollowPreferences(cx, app, theme.PhoneTheme)

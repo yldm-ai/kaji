@@ -11,10 +11,10 @@ icon:
     background: "#E3F1FD"
     monochrome: ../assets/IconMonochrome.png
 
-# The web build is the page a daemon serves to a phone's browser. It is also how to see this app on a computer without a simulator.
 build:
   output: dist
-  targets: [ios, android_arm64, web]
+  # iOS only. The Android settings below are unused, and stay for the day Android is built again.
+  targets: [ios]
 
 i18n:
   dir: ../locales
@@ -22,9 +22,6 @@ i18n:
   coverage: off
 
 url_schemes: [kaji, paseo]
-
-web:
-  storage: indexeddb
 
 apple:
   info:
