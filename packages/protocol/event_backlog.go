@@ -84,9 +84,18 @@ func (ev *HookEvent) Failure() bool {
 	return false
 }
 
+// Urgent reports whether ev asks for a person's answer or escalates a waiting session, so it goes ahead of routine events and is not folded into a backlog summary.
+func (ev *HookEvent) Urgent() bool {
+	switch ev.Type {
+	case HookSessionPermission, HookSessionQuestion, HookSessionStuck:
+		return true
+	}
+	return false
+}
+
 // Stale reports whether ev is too old at now to be delivered by itself.
 func (ev *HookEvent) Stale(now time.Time) bool {
-	return !ev.Time.IsZero() && now.Sub(ev.Time) > StaleEventAge && ev.Type != HookEventsBacklog && !ev.Failure()
+	return !ev.Time.IsZero() && now.Sub(ev.Time) > StaleEventAge && ev.Type != HookEventsBacklog && !ev.Failure() && !ev.Urgent()
 }
 
 // EventLatency sums up how long events took from when they happened until the receiver had them, for the last ones delivered.

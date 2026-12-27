@@ -53,6 +53,8 @@ func TestACPPermissionRequestNamesTheShell(t *testing.T) {
 		{"only the id", "", `{"toolCallId":"c1"}`, &ACPToolCall{ID: "c1", Kind: "execute", Title: "ls", Input: map[string]any{"command": "ls"}}, "Shell", "ls"},
 		{"hermes", "hermes", `{"toolCallId":"c1"}`, hermes, "Shell", "git status"},
 		{"no command", "", `{"toolCallId":"c1","kind":"execute","title":"run tests"}`, nil, "run tests", ""},
+		{"antigravity read", "antigravity", `{"toolCallId":"c1","name":"read_file","kind":"read","title":"Read main.go","rawInput":{"Path":"/w/main.go"}}`, nil, "Read", ""},
+		{"generic read location", "", `{"toolCallId":"c1","kind":"read","title":"Read README.md","locations":[{"path":"/w/README.md"}]}`, nil, "Read", ""},
 		{"file", "antigravity", `{"toolCallId":"c1","name":"write_file","kind":"edit","title":"File a.txt","rawInput":{"Path":"/w/a.txt","Content":"hi"}}`, nil, "File a.txt", ""},
 		{"tool of an MCP server", "antigravity", `{"toolCallId":"c1","name":"mcp_box_exec","kind":"execute","title":"mcp_box_exec","rawInput":{"command":"ls"}}`, nil, "mcp_box_exec", ""},
 		{"tool of an MCP server by title", "", `{"toolCallId":"c1","kind":"execute","title":"mcp__box__exec","rawInput":{"command":"ls"}}`, nil, "mcp__box__exec", ""},

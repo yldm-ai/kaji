@@ -21,9 +21,24 @@ func TestStaleEvents(t *testing.T) {
 		"failed rollout":  {HookEvent{Type: HookRolloutHostFailed, Time: old}, false},
 		"failed worker":   {HookEvent{Type: HookSwarmWorkerFinished, Time: old, Swarm: &HookSwarm{Outcome: SwarmTaskFailed}}, false},
 		"finished worker": {HookEvent{Type: HookSwarmWorkerFinished, Time: old, Swarm: &HookSwarm{Outcome: SwarmTaskFinished}}, true},
+		"permission":      {HookEvent{Type: HookSessionPermission, Time: old}, false},
+		"question":        {HookEvent{Type: HookSessionQuestion, Time: old}, false},
+		"stuck":           {HookEvent{Type: HookSessionStuck, Time: old}, false},
 	} {
 		if got := tc.ev.Stale(now); got != tc.want {
 			t.Errorf("%s: stale = %v", name, got)
+		}
+	}
+	for typ, want := range map[string]bool{
+		HookSessionPermission: true,
+		HookSessionQuestion:   true,
+		HookSessionStuck:      true,
+		HookSessionProgress:   false,
+		HookSessionIdle:       false,
+		HookSessionStarted:    false,
+	} {
+		if got := (&HookEvent{Type: typ}).Urgent(); got != want {
+			t.Errorf("%s: urgent = %v, want %v", typ, got, want)
 		}
 	}
 }

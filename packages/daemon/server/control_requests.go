@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"maps"
 
+	"github.com/yldm-ai/kaji/packages/daemon/session/autoreview"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -59,12 +60,16 @@ func (a *asked) value(v any) any {
 	return v
 }
 
-// permissionAsked is the whole of a permission request.
-func (d *Daemon) permissionAsked(snap protocol.SessionSnapshot, p protocol.SessionPermissionRequest) *protocol.ControlRequest {
+// permissionAsked is the whole of a permission request, and reports whether it is destructive.
+func (d *Daemon) permissionAsked(snap protocol.SessionSnapshot, p protocol.SessionPermissionRequest) (*protocol.ControlRequest, bool) {
 	a := d.asked(snap)
 	out := &protocol.ControlRequest{Tool: cmp.Or(p.ToolName, "unknown"), Description: a.text(cmp.Or(p.Description, p.Title)), Command: a.text(p.Command), File: a.text(p.FilePath), Directory: snap.Cwd}
 	if p.AutoReview != nil {
 		out.Reason = a.text(p.AutoReview.Reason)
+	}
+	reason, destructive := autoreview.Destructive(p, snap.Cwd)
+	if destructive && out.Reason == "" {
+		out.Reason = reason
 	}
 	input := maps.Clone(p.Input)
 	maps.DeleteFunc(input, func(_ string, v any) bool {
@@ -78,7 +83,7 @@ func (d *Daemon) permissionAsked(snap protocol.SessionSnapshot, p protocol.Sessi
 		}
 	}
 	out.Shortened = a.cut
-	return out
+	return out, destructive
 }
 
 // questionAsked is the whole of a form of questions or a plan.

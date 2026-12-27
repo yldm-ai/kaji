@@ -2251,10 +2251,13 @@ func buildACPPromptBlocks(req TurnRequest) []map[string]any {
 // errReadOnlyTurn refuses what an agent asks Kaji to change during a turn held to reading.
 var errReadOnlyTurn = errors.New("this side chat only reads: files cannot be written and commands cannot be run")
 
-// acpShellTool names every shell request of an ACP agent, which has one shell.
-const acpShellTool = "Shell"
+// acpShellTool names every shell request of an ACP agent, which has one shell, and acpReadTool names file reads.
+const (
+	acpShellTool = "Shell"
+	acpReadTool  = "Read"
+)
 
-// acpPermissionRequest reads a permission request. The title of a call is free text, and for a shell call mostly the command itself, so a shell request gets the name of the tool and the command apart from it: "always allow" remembers the name, and one made of the command would never cover the next command. A tool of an MCP server gets its full name where the agent tells it, and every other request keeps its title. known are the calls the turn has reported, which fill in what the request leaves out.
+// acpPermissionRequest reads a permission request. The title of a call is free text, and for a shell call mostly the command itself, so a shell request gets the name of the tool and the command apart from it: "always allow" remembers the name, and one made of the command would never cover the next command. A tool of an MCP server gets its full name where the agent tells it, a file read gets its path and the read tool name, and every other request keeps its title. known are the calls the turn has reported, which fill in what the request leaves out.
 func (p *ACPProvider) acpPermissionRequest(raw json.RawMessage, known map[string]*ACPToolCall, mcpNames []string) (protocol.SessionPermissionRequest, []acpPermissionOption) {
 	var params struct {
 		ToolCall map[string]any        `json:"toolCall"`
@@ -2268,6 +2271,13 @@ func (p *ACPProvider) acpPermissionRequest(raw json.RawMessage, known map[string
 	req := protocol.SessionPermissionRequest{ToolName: call.Title, Description: call.Title, Input: inputMap(call.Input)}
 	if cmd := p.acpShellCommand(call, prev); cmd != "" {
 		req.ToolName, req.Command = acpShellTool, cmd
+	} else if detail := p.acpCallDetail(call, prev); detail != nil && detail.FilePath != "" && !isACPMCPCall(call) {
+		switch {
+		case call.Kind == "read" && detail.Type == protocol.ToolDetailRead:
+			req.ToolName, req.FilePath = acpReadTool, detail.FilePath
+		case detail.Type == protocol.ToolDetailEdit || detail.Type == protocol.ToolDetailWrite:
+			req.FilePath = detail.FilePath
+		}
 	}
 	if p.vendor.mcpCall != nil {
 		// Named as Claude Code names it, by which Kaji knows its own tools. A server that the turn did not configure is none of Kaji's.
@@ -2278,11 +2288,11 @@ func (p *ACPProvider) acpPermissionRequest(raw json.RawMessage, known map[string
 	return req, params.Options
 }
 
-// acpShellCommand is the command of a call that runs one in the agent's shell, "" for any other call. A tool of an MCP server may take a command too, but what it does with it is up to the server.
-func (p *ACPProvider) acpShellCommand(call ACPToolCall, prev *ACPToolCall) string {
-	if call.Kind != "execute" || strings.HasPrefix(call.Name, "mcp_") || strings.HasPrefix(call.Title, "mcp_") {
-		return ""
-	}
+func isACPMCPCall(call ACPToolCall) bool {
+	return strings.HasPrefix(call.Name, "mcp_") || strings.HasPrefix(call.Title, "mcp_")
+}
+
+func (p *ACPProvider) acpCallDetail(call ACPToolCall, prev *ACPToolCall) *protocol.ToolCallDetail {
 	var detail *protocol.ToolCallDetail
 	if p.vendor.toolCall != nil {
 		_, detail = p.vendor.toolCall(call, prev)
@@ -2290,7 +2300,16 @@ func (p *ACPProvider) acpShellCommand(call ACPToolCall, prev *ACPToolCall) strin
 	if detail == nil {
 		detail = acpToolDetail(call)
 	}
-	if detail.Type != protocol.ToolDetailShell {
+	return detail
+}
+
+// acpShellCommand is the command of a call that runs one in the agent's shell, "" for any other call. A tool of an MCP server may take a command too, but what it does with it is up to the server.
+func (p *ACPProvider) acpShellCommand(call ACPToolCall, prev *ACPToolCall) string {
+	if call.Kind != "execute" || isACPMCPCall(call) {
+		return ""
+	}
+	detail := p.acpCallDetail(call, prev)
+	if detail == nil || detail.Type != protocol.ToolDetailShell {
 		return ""
 	}
 	return strings.TrimSpace(detail.Command)

@@ -265,6 +265,11 @@ func maybeHighRiskCommand(op string) bool {
 	return false
 }
 
+// IsHighRiskCommand reports whether op matches a destructive or privileged shell command that must never be auto-approved or allowed at a glance.
+func IsHighRiskCommand(op string) bool {
+	return maybeHighRiskCommand(op) && highRiskCommand.MatchString(op)
+}
+
 // GlanceablePermission returns the permission session a waits on and its operation, when it may be answered at a glance, from a notification or the Lock Screen: it is the only request pending, so a press cannot answer a different one, it has a plain operation short enough to show in full and not high-risk, and auto mode did not hand it to the user for a reason, which only the app shows.
 func GlanceablePermission(a SessionSnapshot) (p SessionPermissionRequest, op string, ok bool) {
 	if len(a.PendingPermissions) != 1 || len(a.PendingQuestions) != 0 {
@@ -278,10 +283,7 @@ func GlanceablePermission(a SessionSnapshot) (p SessionPermissionRequest, op str
 	if op == "" || utf8.RuneCountInString(op) > GlanceableOperationLimit {
 		return p, op, false
 	}
-	if !maybeHighRiskCommand(op) {
-		return p, op, true
-	}
-	return p, op, !highRiskCommand.MatchString(op)
+	return p, op, !IsHighRiskCommand(op)
 }
 
 // SessionAttentionEvent tells clients a session finished, failed or asked for permission. ShouldNotify is true only for the one client the daemon picked to show an in-app/OS notification.

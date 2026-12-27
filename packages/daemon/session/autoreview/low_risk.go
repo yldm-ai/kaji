@@ -16,6 +16,9 @@ import (
 //
 // Note: why this is a list of what may run, see .agents/notes/implemented/feature/2026-12-27-low-risk-requests-do-not-wait.md.
 func LowRisk(req protocol.SessionPermissionRequest, cwd string, tests bool) bool {
+	if _, destructive := Destructive(req, cwd); destructive {
+		return false
+	}
 	a := FromRequest(req, cwd)
 	switch a.Kind {
 	case KindRead:
@@ -104,6 +107,8 @@ func (c *shellCheck) looks(name string, args []string) bool {
 	switch name {
 	case "sleep", "uptime", "nproc":
 		return true
+	case "ps":
+		return safePS(args)
 	case "sed":
 		return len(args) > 1 && args[0] == "-n" && sedPrints.MatchString(args[1]) && !slices.ContainsFunc(args[2:], func(a string) bool { return strings.HasPrefix(a, "-") })
 	case "gh":
@@ -113,6 +118,25 @@ func (c *shellCheck) looks(name string, args []string) bool {
 		return false
 	}
 	c.toolchain(name, args)
+	return true
+}
+
+// safePS allows read-only process inspection while rejecting flags that dump process environment variables (BSD "e" or "--env").
+func safePS(args []string) bool {
+	for _, a := range args {
+		if a == "" {
+			continue
+		}
+		if strings.HasPrefix(a, "--") {
+			if strings.Contains(strings.ToLower(a), "env") {
+				return false
+			}
+			continue
+		}
+		if !strings.HasPrefix(a, "-") && strings.Contains(a, "e") {
+			return false
+		}
+	}
 	return true
 }
 

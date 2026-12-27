@@ -268,3 +268,111 @@ func TestSenderLeavesAFailedRequestAlone(t *testing.T) {
 		t.Fatalf("%d requests, want %d", len(kept.reqs), n)
 	}
 }
+
+func TestSenderPrioritizesUrgentEventsOverBacklog(t *testing.T) {
+	gate := make(chan struct{})
+	firstReached := make(chan struct{}, 1)
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+	rec, err := OpenReceiver(path, "", slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(rec.Close)
+
+	got := make(chan protocol.HookEvent, 32)
+	var firstOnce sync.Once
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		firstOnce.Do(func() {
+			firstReached <- struct{}{}
+			<-gate
+		})
+		req := r.Clone(r.Context())
+		req.Body = io.NopCloser(bytes.NewReader(body))
+		rec.ServeHTTP(w, req)
+		var ev protocol.HookEvent
+		_ = json.Unmarshal(body, &ev)
+		got <- ev
+	}))
+	t.Cleanup(srv.Close)
+
+	s := testSender(t, protocol.EventWebhookConfig{URL: srv.URL}, io.Discard, 32)
+	s.Emit(protocol.HookEvent{ID: "first", Type: protocol.HookSessionStarted, ServerID: "host-a"})
+	<-firstReached
+	for i := range 5 {
+		s.Emit(protocol.HookEvent{ID: "routine-" + strconv.Itoa(i), Type: protocol.HookSessionProgress, ServerID: "host-a"})
+	}
+	// Wait past backlogJumpDelay so the routine events constitute a real backlog rather than a single causal burst.
+	time.Sleep(backlogJumpDelay + 20*time.Millisecond)
+	s.Emit(protocol.HookEvent{ID: "perm", Type: protocol.HookSessionPermission, ServerID: "host-a"})
+	s.Emit(protocol.HookEvent{ID: "stuck", Type: protocol.HookSessionStuck, ServerID: "host-a"})
+	close(gate)
+
+	var order []string
+	var lastSeq, lastHostSeq int64
+	for range 8 {
+		select {
+		case ev := <-got:
+			order = append(order, ev.ID)
+			if ev.Sequence <= lastSeq || ev.HostSequence <= lastHostSeq {
+				t.Fatalf("non-monotonic sequence on %s: seq=%d hostSeq=%d after %d/%d", ev.ID, ev.Sequence, ev.HostSequence, lastSeq, lastHostSeq)
+			}
+			lastSeq, lastHostSeq = ev.Sequence, ev.HostSequence
+		case <-time.After(5 * time.Second):
+			t.Fatalf("timed out waiting for events, got %v", order)
+		}
+	}
+	want := []string{"first", "perm", "stuck", "routine-0", "routine-1", "routine-2", "routine-3", "routine-4"}
+	if strings.Join(order, ",") != strings.Join(want, ",") {
+		t.Fatalf("delivery order = %v, want %v", order, want)
+	}
+	// Receiver kept every single event without dropping any routine event as a replay.
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(strings.Split(strings.TrimSpace(string(data)), "\n")); n != len(want) {
+		t.Fatalf("receiver stored %d lines, want %d", n, len(want))
+	}
+}
+
+func TestSenderEvictsRoutineForUrgentWhenFull(t *testing.T) {
+	gate := make(chan struct{})
+	firstReached := make(chan struct{}, 1)
+	got := make(chan protocol.HookEvent, 10)
+	var firstOnce sync.Once
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		firstOnce.Do(func() {
+			firstReached <- struct{}{}
+			<-gate
+		})
+		var ev protocol.HookEvent
+		_ = json.Unmarshal(body, &ev)
+		w.WriteHeader(http.StatusOK)
+		got <- ev
+	}))
+	t.Cleanup(srv.Close)
+
+	s := testSender(t, protocol.EventWebhookConfig{URL: srv.URL}, io.Discard, 2)
+	s.Emit(protocol.HookEvent{ID: "in-flight", Type: protocol.HookSessionStarted})
+	<-firstReached
+	s.Emit(protocol.HookEvent{ID: "routine-0", Type: protocol.HookSessionProgress})
+	s.Emit(protocol.HookEvent{ID: "routine-1", Type: protocol.HookSessionProgress})
+	s.Emit(protocol.HookEvent{ID: "urgent-perm", Type: protocol.HookSessionPermission})
+	close(gate)
+
+	var ids []string
+	for range 3 {
+		select {
+		case ev := <-got:
+			ids = append(ids, ev.ID)
+		case <-time.After(5 * time.Second):
+			t.Fatalf("timed out after %v", ids)
+		}
+	}
+	want := []string{"in-flight", "urgent-perm", "routine-1"}
+	if strings.Join(ids, ",") != strings.Join(want, ",") {
+		t.Fatalf("got %v, want %v", ids, want)
+	}
+}

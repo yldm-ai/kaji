@@ -421,8 +421,8 @@ func observedPhase(snap protocol.SessionSnapshot) string {
 // askedNeeds are the open permission requests and questions of a session.
 func (d *Daemon) askedNeeds(snap protocol.SessionSnapshot) []protocol.ControlNeed {
 	var out []protocol.ControlNeed
-	add := func(id, kind string, since time.Time, routine bool, req *protocol.ControlRequest, text ...string) {
-		out = append(out, protocol.ControlNeed{RequestID: id, Request: req, SessionNeed: protocol.SessionNeed{Kind: kind, Routine: routine, Text: protocol.PreviewText(redactDiagnostic(d.secretRedactor(snap.WorkspaceID).Redact(cmp.Or(text...)))), Since: since.UTC()}})
+	add := func(id, kind string, since time.Time, routine, destructive bool, req *protocol.ControlRequest, text ...string) {
+		out = append(out, protocol.ControlNeed{RequestID: id, Destructive: destructive, Request: req, SessionNeed: protocol.SessionNeed{Kind: kind, Routine: routine, Text: protocol.PreviewText(redactDiagnostic(d.secretRedactor(snap.WorkspaceID).Redact(cmp.Or(text...)))), Since: since.UTC()}})
 	}
 	for _, p := range snap.PendingPermissions {
 		tool := protocol.ToolLabel(p.ToolName)
@@ -439,7 +439,8 @@ func (d *Daemon) askedNeeds(snap protocol.SessionSnapshot) []protocol.ControlNee
 		if what != "" && tool != "" {
 			what = tool + ": " + what
 		}
-		add(p.ID, protocol.NeedApproval, p.CreatedAt, false, d.permissionAsked(snap, p), what, tool, "a permission")
+		req, destructive := d.permissionAsked(snap, p)
+		add(p.ID, protocol.NeedApproval, p.CreatedAt, false, destructive, req, what, tool, "a permission")
 	}
 	for _, q := range snap.PendingQuestions {
 		kind, text := protocol.NeedInput, q.Title
@@ -456,7 +457,7 @@ func (d *Daemon) askedNeeds(snap protocol.SessionSnapshot) []protocol.ControlNee
 			kind, text = protocol.NeedApproval, cmp.Or(q.Title, "a plan")
 		}
 		_, routine := protocol.RoutineAnswers(q)
-		add(q.ID, kind, q.CreatedAt, routine, d.questionAsked(snap, q), text, "a question")
+		add(q.ID, kind, q.CreatedAt, routine, false, d.questionAsked(snap, q), text, "a question")
 	}
 	return out
 }

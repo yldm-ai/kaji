@@ -40,6 +40,8 @@ const (
 	maxRetryDelay = 15 * time.Second
 	// backlogSettle is how long a new summary of old events waits for more of them: a host whose link is back sends what it has at once.
 	backlogSettle = time.Second
+	// backlogJumpDelay is how long routine events must sit waiting before urgent approval or escalation events jump ahead of them; shorter bursts keep causal FIFO order (such as session.state before session.question).
+	backlogJumpDelay = 100 * time.Millisecond
 	// latencySamples is how many deliveries the latency is taken from.
 	latencySamples = 1000
 )
@@ -76,6 +78,8 @@ type Sender struct {
 	onDisk      bool
 	deliveredAt time.Time
 	lastError   string
+	// routineSince is when the oldest waiting routine event entered s.queue; zero while none wait.
+	routineSince time.Time
 	// settled is when a summary of old events may go out.
 	settled time.Time
 	// took has the time from event to receiver of the last deliveries, and tookNext where the next one goes once it is full.
@@ -163,12 +167,11 @@ func (s *Sender) load() {
 		s.queue = nil
 	}
 	for i := range s.queue {
-		if s.queue[i].Stream != s.numbers.Stream {
-			s.numbers.next(&s.queue[i])
+		if s.queue[i].Stream != "" && s.queue[i].Stream != s.numbers.Stream {
+			s.queue[i].Stream, s.queue[i].Sequence, s.queue[i].HostSequence = "", 0, 0
 		}
 	}
-	s.saveNumbersLocked()
-	s.onDisk = true
+	s.onDisk = len(s.queue) > 0
 }
 
 func (s *Sender) numbersFile() string {
@@ -215,10 +218,16 @@ func (s *Sender) Wants(eventType string) bool { return s.config().Wants(eventTyp
 func (s *Sender) Sequence() int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.numbers.Sequence
+	n := s.numbers.Sequence
+	for i := range s.queue {
+		if s.queue[i].Sequence == 0 {
+			n++
+		}
+	}
+	return n
 }
 
-// Emit queues ev and numbers it. It fills in the ID, the time and the server unless ev has them, as an event of another daemon does. It never blocks.
+// Emit queues ev. Urgent approval and escalation events jump ahead of waiting routine events and evict a waiting routine event rather than being dropped when the queue is full. Sequence numbers are assigned in delivery order so the receiver never sees a lower sequence after an urgent jump. It fills in the ID, the time and the server unless ev has them, as an event of another daemon does. It never blocks.
 func (s *Sender) Emit(ev protocol.HookEvent) {
 	if !s.Wants(ev.Type) {
 		return
@@ -234,21 +243,47 @@ func (s *Sender) Emit(ev protocol.HookEvent) {
 	if s.closed {
 		return
 	}
-	s.numbers.next(&ev)
-	s.saveNumbersLocked()
+	now := time.Now()
 	ev.Summary = ev.Describe()
-	waiting := len(s.queue)
+	first := 0
 	if s.sending {
-		waiting--
+		first = 1
 	}
-	if waiting >= s.size && s.sweepLocked(time.Now()) {
-		waiting = len(s.queue)
+	waiting := len(s.queue) - first
+	if waiting >= s.size && s.sweepLocked(now) {
+		waiting = len(s.queue) - first
 	}
+	backedUp := s.lastError != "" || waiting >= s.size || (first < len(s.queue) && s.queue[first].Backlog != nil) || (!s.routineSince.IsZero() && now.Sub(s.routineSince) >= backlogJumpDelay)
 	if waiting >= s.size {
-		s.log.Warn("event webhook: event dropped, too many are waiting", "event", ev.Type, "id", ev.ID)
-		return
+		if ev.Urgent() {
+			if drop := s.findRoutineLocked(first); drop >= 0 {
+				dropped := s.queue[drop]
+				s.queue = slices.Delete(s.queue, drop, drop+1)
+				s.log.Warn("event webhook: routine event dropped to make room for urgent event", "dropped", dropped.Type, "droppedId", dropped.ID, "event", ev.Type, "id", ev.ID)
+			} else {
+				s.log.Warn("event webhook: event dropped, too many are waiting", "event", ev.Type, "id", ev.ID)
+				return
+			}
+		} else {
+			s.log.Warn("event webhook: event dropped, too many are waiting", "event", ev.Type, "id", ev.ID)
+			return
+		}
 	}
-	s.queue = append(s.queue, ev)
+	if ev.Urgent() && backedUp {
+		pos := first
+		for pos < len(s.queue) && s.queue[pos].Urgent() {
+			pos++
+		}
+		s.queue = slices.Insert(s.queue, pos, ev)
+	} else {
+		if !ev.Urgent() && s.routineSince.IsZero() {
+			s.routineSince = now
+		}
+		s.queue = append(s.queue, ev)
+	}
+	if s.findRoutineLocked(first) < 0 {
+		s.routineSince = time.Time{}
+	}
 	if s.onDisk {
 		s.saveLocked()
 	}
@@ -256,6 +291,15 @@ func (s *Sender) Emit(ev protocol.HookEvent) {
 	case s.wake <- struct{}{}:
 	default:
 	}
+}
+
+func (s *Sender) findRoutineLocked(first int) int {
+	for i := first; i < len(s.queue); i++ {
+		if !s.queue[i].Urgent() {
+			return i
+		}
+	}
+	return -1
 }
 
 // Delivery tells how the deliveries go.
@@ -321,10 +365,8 @@ func (s *Sender) sweepLocked(now time.Time) bool {
 		summarized = summarized || ev.Backlog != nil
 		backlog.Add(&ev)
 	}
-	// A new ID and number each time: the receiver may have an earlier summary although its answer got lost.
+	// A new ID each time: the receiver may have an earlier summary although its answer got lost.
 	sum := protocol.HookEvent{ID: uuid.NewString(), Type: protocol.HookEventsBacklog, Time: now.UTC(), ServerID: s.serverID, Backlog: backlog}
-	s.numbers.next(&sum)
-	s.saveNumbersLocked()
 	sum.Summary = sum.Describe()
 	s.queue = append(queue, sum)
 	if !summarized {
@@ -354,18 +396,26 @@ func (s *Sender) next() (protocol.HookEvent, bool) {
 		closed := s.closed
 		if len(s.queue) > 0 {
 			s.sweepLocked(time.Now())
-			ev := s.queue[0]
+			ev := &s.queue[0]
 			if wait := time.Until(s.settled); ev.Backlog != nil && wait > 0 && !closed {
 				s.mu.Unlock()
+				t := time.NewTimer(wait)
 				select {
-				case <-time.After(wait):
+				case <-t.C:
+				case <-s.wake:
 				case <-s.closing:
 				}
+				t.Stop()
 				continue
 			}
+			if ev.Sequence == 0 || ev.Stream != s.numbers.Stream {
+				s.numbers.next(ev)
+				s.saveNumbersLocked()
+			}
 			s.sending = true
+			out := *ev
 			s.mu.Unlock()
-			return ev, s.ctx.Err() == nil
+			return out, s.ctx.Err() == nil
 		}
 		s.mu.Unlock()
 		if closed {
@@ -405,6 +455,9 @@ func (s *Sender) run() {
 		s.mu.Lock()
 		s.queue[0] = protocol.HookEvent{}
 		s.queue, s.sending = s.queue[1:], false
+		if s.findRoutineLocked(0) < 0 {
+			s.routineSince = time.Time{}
+		}
 		if s.onDisk {
 			s.saveLocked()
 		}

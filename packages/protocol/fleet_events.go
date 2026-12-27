@@ -311,6 +311,11 @@ func (c *HookCleanup) describe(host string) string {
 	return what + " could not be removed." + because(c.Why)
 }
 
+// HasDestructiveNeed reports whether any open need on ev is marked destructive.
+func (ev *HookEvent) HasDestructiveNeed() bool {
+	return slices.ContainsFunc(ev.Needs, func(n ControlNeed) bool { return n.Destructive })
+}
+
 func (ev *HookEvent) describeSession() string {
 	s := ev.Session
 	who := fmt.Sprintf("%q", cmp.Or(oneLine(s.Title, 80), s.ID))
@@ -376,6 +381,9 @@ func (ev *HookEvent) describeSession() string {
 	case HookSessionProgress:
 		return who + " reports: " + phaseWord(ev.Progress) + ev.progressWords() + "."
 	case HookSessionPermission:
+		if ev.HasDestructiveNeed() {
+			return who + " asks for a destructive permission (escalated)." + needs
+		}
 		return who + " asks for a permission." + needs
 	case HookSessionAnswered:
 		asked := ""
@@ -386,6 +394,9 @@ func (ev *HookEvent) describeSession() string {
 	case HookSessionQuestion:
 		if ev.State == HookStateWaitingInput {
 			return who + " stopped and goes on only when somebody says so."
+		}
+		if ev.HasDestructiveNeed() {
+			return who + " waits for a destructive permission (escalated)." + needs
 		}
 		return who + " waits for an answer." + needs
 	case HookSessionStuck:

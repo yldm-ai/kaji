@@ -17,6 +17,8 @@ const (
 	StuckNoProgress = "no_progress"
 	// StuckStopped is a session that stopped that long ago in the middle of a phase, without saying that it is done.
 	StuckStopped = "stopped"
+	// StuckDestructiveApproval is a session that requested a destructive permission and needs explicit approval.
+	StuckDestructiveApproval = "destructive_approval"
 )
 
 // ControlStuck says why a session is stuck.
@@ -124,6 +126,8 @@ type ControlNeed struct {
 	AgeSeconds int64 `json:"ageSeconds"`
 	// RequestID is the permission request or the question to answer. Without one the session told of the need itself, and a message to it is the answer.
 	RequestID string `json:"requestId,omitempty"`
+	// Destructive says that the request deletes data, rewrites history, touches credentials or protected system paths, or runs with elevated privileges, so it must be escalated and approved explicitly.
+	Destructive bool `json:"destructive,omitempty"`
 	// Request is all of what is asked for, and Commands are how to answer it. Only events have them.
 	Request  *ControlRequest  `json:"request,omitempty"`
 	Commands *ControlCommands `json:"commands,omitempty"`

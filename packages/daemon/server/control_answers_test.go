@@ -89,8 +89,12 @@ func TestRoutineAsksAreAnswered(t *testing.T) {
 		{"say:The redirect is fixed and all tests pass.\n\nShould I push the branch and open a PR?", protocol.RoutineAnswer},
 		{"form:Should I push the branch and open a PR?", "Yes"},
 	} {
+		begin := time.Now()
 		id := dispatch(t, host, c.prompt, protocol.ProvenanceCLI)
 		ev := nextControlEvent(t, events, "the answer", about(id))
+		if took := time.Since(begin); took > 5*time.Second {
+			t.Fatalf("%q: routine auto-answer took %s, want < 5s", c.prompt, took)
+		}
 		if ev.Type != protocol.HookSessionAnswered || ev.HostName != "alpha" || ev.Answer != c.told || len(ev.Needs) != 1 || !strings.Contains(ev.Summary, "Should I push the branch and open a PR?") {
 			t.Fatalf("%q: event %+v", c.prompt, ev)
 		}

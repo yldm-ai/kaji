@@ -619,6 +619,12 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 			c.progressLocked(h, ev, time.Now())
 		}
 		// A session can say what it needs and work on with the rest. When it has stopped, the change of its state asks.
+		if next.State == protocol.HookStateNeedsInput {
+			cfg, now := c.config(), time.Now()
+			if c.answersLocked(h, cfg, next, now) {
+				c.answerLocked(h, cfg, now)
+			}
+		}
 		if last.State != protocol.HookStateNeedsInput && next.WaitingSince() != nil && newNeed(last.Progress, next.Progress) {
 			ev.Type, ev.ID, ev.State, ev.NeedsInputSince = protocol.HookSessionQuestion, uuid.NewString(), last.State, next.WaitingSince()
 			ev.Needs = next.AllNeeds()
@@ -666,6 +672,9 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 			c.phaseLocked(h, last, ev)
 		}
 		if known && last.State == ev.State {
+			if ev.State == protocol.HookStateNeedsInput {
+				c.answerLocked(h, c.config(), time.Now())
+			}
 			return
 		}
 		if h == c.local {
@@ -704,15 +713,32 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 		h.gc = ev.GC
 	}
 	c.sendLocked(h, ev)
+	if ev.Type == protocol.HookSessionPermission && ev.HasDestructiveNeed() &&
+		!c.sender.Wants(protocol.HookSessionPermission) && !c.sender.Wants(protocol.HookSessionQuestion) &&
+		c.sender.Wants(protocol.HookSessionStuck) {
+		since := ev.Time
+		if ev.NeedsInputSince != nil {
+			since = *ev.NeedsInputSince
+		}
+		stuck := ev
+		stuck.ID, stuck.Type = uuid.NewString(), protocol.HookSessionStuck
+		stuck.Stuck = &protocol.ControlStuck{Reason: protocol.StuckDestructiveApproval, Since: since, Text: "Destructive permission requires explicit approval."}
+		c.sendLocked(h, stuck)
+	}
 	if archived {
 		delete(h.progressSent, ev.Session.ID)
 		ev.Type, ev.ID = protocol.HookSessionArchived, uuid.NewString()
 		c.sendLocked(h, ev)
 		return
 	}
-	if ev.Type == protocol.HookSessionState && ev.State == protocol.HookStateNeedsInput && !asked && !c.asksPermission(ev) && !c.answersLocked(h, c.config(), h.sessions[ev.Session.ID], time.Now()) {
-		ev.Type, ev.ID = protocol.HookSessionQuestion, uuid.NewString()
-		c.sendLocked(h, ev)
+	if ev.Type == protocol.HookSessionState && ev.State == protocol.HookStateNeedsInput && !asked && !c.asksPermission(ev) {
+		cfg, now := c.config(), time.Now()
+		if c.answersLocked(h, cfg, h.sessions[ev.Session.ID], now) {
+			c.answerLocked(h, cfg, now)
+		} else {
+			ev.Type, ev.ID = protocol.HookSessionQuestion, uuid.NewString()
+			c.sendLocked(h, ev)
+		}
 	}
 }
 
@@ -1013,6 +1039,7 @@ func (c *controlCenter) watching(h *controlHost, cli *client.Client, res protoco
 	for _, ce := range pending {
 		c.applyLocked(h, ce)
 	}
+	c.answerLocked(h, c.config(), time.Now())
 }
 
 func (c *controlCenter) reconcileLocked(h *controlHost, res protocol.ControlWatchResponse) {

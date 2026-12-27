@@ -58,19 +58,23 @@ var networkTools = map[string]bool{
 }
 
 // pathKeys are the input fields harnesses use for a tool's file path.
-var pathKeys = []string{"file_path", "filePath", "filepath", "path", "notebook_path", "abs_path", "target_file", "grantRoot"}
+var pathKeys = []string{"file_path", "filePath", "filepath", "path", "Path", "notebook_path", "abs_path", "target_file", "TargetFile", "grantRoot"}
 
 // FromRequest normalizes a provider's permission request; cwd is the agent's working directory.
 func FromRequest(req protocol.SessionPermissionRequest, cwd string) Action {
 	a := Action{Tool: req.ToolName, Cwd: cwd}
 	input := req.Input
 	meta, _ := input["metadata"].(map[string]any)
-	if c := firstString(input, "cwd"); c != "" && filepath.IsAbs(c) {
-		a.Cwd = c
+	if c := firstString(input, "cwd", "Cwd"); c != "" {
+		if filepath.IsAbs(c) {
+			a.Cwd = c
+		} else if cwd != "" {
+			a.Cwd = filepath.Join(cwd, c)
+		}
 	}
 	command := strings.TrimSpace(req.Command)
 	if command == "" {
-		command = strings.TrimSpace(firstString(input, "command", "cmd"))
+		command = strings.TrimSpace(firstString(input, "command", "cmd", "CommandLine"))
 	}
 	if command == "" {
 		command = strings.TrimSpace(firstString(meta, "command"))

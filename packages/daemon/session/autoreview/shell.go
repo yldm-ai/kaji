@@ -389,6 +389,18 @@ func (c *shellCheck) credentialOperands(name string, args []string) {
 func (c *shellCheck) git(args []string) {
 	i := 0
 	for i < len(args) && strings.HasPrefix(args[i], "-") {
+		if c.lowRisk && (args[i] == "-C" || strings.HasPrefix(args[i], "-C")) {
+			if args[i] == "-C" {
+				if i+1 >= len(args) {
+					c.review(reasonGitExternal)
+					return
+				}
+				i += 2
+				continue
+			}
+			i++
+			continue
+		}
 		if !safeGitGlobalFlags[args[i]] {
 			// -c, -C, --git-dir, --work-tree, --exec-path and similar point git at other configuration or programs.
 			c.review(reasonGitExternal)
