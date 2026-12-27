@@ -1935,6 +1935,10 @@ func (s *AppState) ActiveHostName() string {
 			return h.Name
 		}
 	}
+	// A computer that is only linked to another one is in neither list once it is the active one.
+	if h := s.DialedHost(); h.ID == id && !h.IsLocal && h.Name != "" {
+		return h.Name
+	}
 	return locales.HostLocal(s.Scope)
 }
 

@@ -360,3 +360,16 @@ func TestWindowOpensOnTheHostItIsGiven(t *testing.T) {
 		t.Errorf("the window shows %q", got)
 	}
 }
+
+// A computer that only the previous one links to keeps its name once it is the active one, though no list names it then.
+func TestALinkedComputerKeepsItsNameWhenItIsOpened(t *testing.T) {
+	d, _ := startPairingDaemon(t)
+	s, app := startSavedPhone(t, "", HostEntry{ID: "saved", Name: "Laptop", URL: d.WSURL()})
+	s.ConnectHost(HostEntry{ID: "linked", Name: "Build Server", URL: d.WSURL()})
+	app.WaitUntil(20*time.Second, func() bool { return s.ActiveHostID.GetUntracked() == "linked" })
+	var name string
+	s.Scope.Untrack(func() { name = s.ActiveHostName() })
+	if name != "Build Server" {
+		t.Fatalf("the computer on screen is called %q", name)
+	}
+}
