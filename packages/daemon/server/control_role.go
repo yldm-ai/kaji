@@ -166,14 +166,14 @@ func (d *Daemon) placeByControl(ctx context.Context, c *wsClient, req protocol.C
 	return d.askToPlace(ctx, c, h, ask, job)
 }
 
-// knownHosts lists the serverIds of the hosts that this daemon can reach by itself.
+// knownHosts lists the serverIds of the hosts that this daemon can reach, by itself or through the control computer.
 func (d *Daemon) knownHosts() (ids []string) {
-	list, err := d.listHosts()
+	list, err := d.fleetHosts()
 	if err != nil {
 		return nil
 	}
 	for _, h := range list {
-		if h.ServerID != "" && !h.Disabled {
+		if h.ServerID != "" && !h.Disabled && (h.URL != "" || d.viaControl(h, false) != nil) {
 			ids = append(ids, h.ServerID)
 		}
 	}
