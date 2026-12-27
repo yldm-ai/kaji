@@ -459,6 +459,16 @@ type Schedule struct {
 	Webhook *ScheduleWebhookTrigger `json:"webhook,omitempty"`
 	// PRTrigger starts a run when a pull or merge request changes in the chosen way.
 	PRTrigger *SchedulePRTrigger `json:"prTrigger,omitempty"`
+	// Trouble is the latest run that ended badly where no session shows it, until the user has seen it, the schedule is changed or a run succeeds; it is daemon-owned.
+	Trouble *ScheduleTrouble `json:"trouble,omitempty"`
+}
+
+// ScheduleTrouble says how a run of a schedule ended that the user has not seen.
+type ScheduleTrouble struct {
+	RunID  string    `json:"runId"`
+	Status string    `json:"status"` // "failed" | "interrupted"
+	Error  string    `json:"error,omitempty"`
+	At     time.Time `json:"at"`
 }
 
 // ScheduleRun records one execution of a scheduled session.

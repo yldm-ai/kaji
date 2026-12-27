@@ -61,6 +61,8 @@ type EventHandlers struct {
 	// OnSessionAttention and OnTerminalAttention hear attention events; ShouldNotify marks the one client picked to show a notification.
 	OnSessionAttention  func(protocol.SessionAttentionEvent)
 	OnTerminalAttention func(protocol.TerminalAttentionEvent)
+	// OnAutomationAttention receives the failures and approvals of schedules and workflows.
+	OnAutomationAttention func(protocol.AutomationAttentionEvent)
 	// OnWorkspaceSetupProgress receives workspace_setup_progress snapshots of worktree setup runs.
 	OnWorkspaceSetupProgress func(protocol.WorkspaceSetupProgress)
 	// OnEvent receives every push event that has no dedicated handler above.
@@ -311,6 +313,8 @@ func internSessionMsgType(b []byte) string {
 		return protocol.MsgSessionAttentionEvent
 	case protocol.MsgTerminalAttentionEvent:
 		return protocol.MsgTerminalAttentionEvent
+	case protocol.MsgAutomationAttentionEvent:
+		return protocol.MsgAutomationAttentionEvent
 	case protocol.MsgFileUpdateEvent:
 		return protocol.MsgFileUpdateEvent
 	case protocol.MsgHubRouteFrame:
@@ -1577,6 +1581,13 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 			var ev protocol.TerminalAttentionEvent
 			if json.Unmarshal(sm.Data, &ev) == nil {
 				c.handlers.OnTerminalAttention(ev)
+			}
+		}
+	case protocol.MsgAutomationAttentionEvent:
+		if c.handlers.OnAutomationAttention != nil {
+			var ev protocol.AutomationAttentionEvent
+			if json.Unmarshal(sm.Data, &ev) == nil {
+				c.handlers.OnAutomationAttention(ev)
 			}
 		}
 	case protocol.MsgWorkspaceSetupProgressEvent:

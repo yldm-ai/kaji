@@ -371,6 +371,12 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		d.sendSessionReply(client, protocol.MsgWorkflowGateResolveResp, sm.RequestID, rawJSONResolvedTrue, err)
 		return true
 
+	case protocol.MsgAutomationSeenReq:
+		var req protocol.AutomationSeenRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		d.sendSessionReply(client, protocol.MsgAutomationSeenResp, sm.RequestID, map[string]bool{"seen": true}, d.markAutomationSeen(req))
+		return true
+
 	// --- Tunnels ---
 	case protocol.MsgTunnelStatusReq:
 		d.sendSessionReply(client, protocol.MsgTunnelStatusResp, sm.RequestID, d.tunnels.Status(), nil)

@@ -3101,6 +3101,8 @@ const (
 	textNotifySessionErrorDetail
 	textNotifyTitleSessionError
 	textNotifyTitleSessionFinished
+	textNotifyTitleAutomationFailed
+	textNotifyTitleAutomationApproval
 	textNotifyTitleSnoozeOver
 	textNotifySessionFinishedDetail
 	textNotifyTitleTerminalNeedsInput
@@ -7349,6 +7351,8 @@ var keyOfText = [numTexts]string{
 	"notifySessionErrorDetail",
 	"notifyTitleSessionError",
 	"notifyTitleSessionFinished",
+	"notifyTitleAutomationFailed",
+	"notifyTitleAutomationApproval",
 	"notifyTitleSnoozeOver",
 	"notifySessionFinishedDetail",
 	"notifyTitleTerminalNeedsInput",
@@ -11595,6 +11599,8 @@ Session errored
 When a session stops with an error
 Session needs attention
 Session finished
+Automation failed
+Automation needs approval
 Back from snooze
 When a session completes a turn
 Terminal needs input
@@ -15841,6 +15847,8 @@ Kaji の通知は有効です
 セッションがエラーで停止したとき
 セッションの対応が必要
 セッションが完了
+自動化が失敗しました
+自動化が承認を待っています
 スヌーズが終了
 セッションがターンを完了したとき
 ターミナルが入力を待機
@@ -20087,6 +20095,8 @@ Kaji 通知已开启
 当会话因错误停止时
 会话需要处理
 会话已完成
+自动化失败了
+自动化在等你批准
 稍后处理的时间到了
 当会话完成一轮回复时
 终端等待输入
@@ -48161,6 +48171,28 @@ func NotifyTitleSessionFinished(cx *core.Scope) string {
 // NotifyTitleSessionFinished is the package's NotifyTitleSessionFinished in the language of msgs.
 func (msgs Messages) NotifyTitleSessionFinished() string {
 	return msgs.text(textNotifyTitleSessionFinished)
+}
+
+// NotifyTitleAutomationFailed says "Automation failed"
+// in the language the app shows under cx.
+func NotifyTitleAutomationFailed(cx *core.Scope) string {
+	return textFor(cx, textNotifyTitleAutomationFailed)
+}
+
+// NotifyTitleAutomationFailed is the package's NotifyTitleAutomationFailed in the language of msgs.
+func (msgs Messages) NotifyTitleAutomationFailed() string {
+	return msgs.text(textNotifyTitleAutomationFailed)
+}
+
+// NotifyTitleAutomationApproval says "Automation needs approval"
+// in the language the app shows under cx.
+func NotifyTitleAutomationApproval(cx *core.Scope) string {
+	return textFor(cx, textNotifyTitleAutomationApproval)
+}
+
+// NotifyTitleAutomationApproval is the package's NotifyTitleAutomationApproval in the language of msgs.
+func (msgs Messages) NotifyTitleAutomationApproval() string {
+	return msgs.text(textNotifyTitleAutomationApproval)
 }
 
 // NotifyTitleSnoozeOver says "Back from snooze"
