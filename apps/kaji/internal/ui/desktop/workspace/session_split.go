@@ -206,22 +206,18 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 								Trailing:           func(cx *core.Scope) core.Node { return large.Button(cx, "session-split-large", editor) },
 								HasAttachments:     func() bool { return len(app.SplitAttachments.Get()) > 0 || len(uploads()) > 0 },
 								Attachments: func(cx *core.Scope) core.Node {
-									return core.View{
-										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Padding: core.Symmetric(4, 8)},
-										Children: []core.Node{
-											core.Each(app.SplitAttachments.Get, func(a protocol.SessionAttachment) string {
-												return app.SplitSessionID.GetUntracked() + " " + state.AttachmentKey(a)
-											},
-												func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
-													cwd := ""
-													if a := core.Untracked(cx, app.SplitSession); a != nil {
-														cwd = a.Cwd
-													}
-													return workspace.ComposerAttachmentChip(cx, app, cwd, item(), func() { app.MarkUpSplitPicture(item()) }, func() { app.RemoveSplitAttachment(item()) })
-												}),
-											workspace.UploadChips(app, uploads),
+									return workspace.ComposerAttachments(cx, "split-attachments", func() int { return len(app.SplitAttachments.Get()) + len(uploads()) },
+										core.Each(app.SplitAttachments.Get, func(a protocol.SessionAttachment) string {
+											return app.SplitSessionID.GetUntracked() + " " + state.AttachmentKey(a)
 										},
-									}
+											func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
+												cwd := ""
+												if a := core.Untracked(cx, app.SplitSession); a != nil {
+													cwd = a.Cwd
+												}
+												return workspace.ComposerAttachmentChip(cx, app, cwd, item(), func() { app.MarkUpSplitPicture(item()) }, func() { app.RemoveSplitAttachment(item()) })
+											}),
+										workspace.UploadChips(app, uploads))
 								},
 								OnDropFiles: func(uris []string) {
 									for _, uri := range uris {

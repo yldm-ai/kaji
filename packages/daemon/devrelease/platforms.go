@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/shirou/gopsutil/v4/mem"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -34,6 +33,8 @@ type PlatformBuild struct {
 	Platforms []string
 	// Procs is about how many processors to use, for as many platforms at the same time as the free memory allows.
 	Procs int
+	// Memory is what the build shares with other commands; nil means SharedBudget.
+	Memory *Budget
 	// SignTool also builds the command SignTool, from the same commit.
 	SignTool bool
 }
@@ -64,16 +65,38 @@ func BuildPlatforms(ctx context.Context, repo, rev, out string, o PlatformBuild)
 	if src, err = filepath.EvalSymlinks(src); err != nil {
 		return "", nil, err
 	}
-	env := append(os.Environ(), "GOWORK="+filepath.Join(src, "go.work"), "CGO_ENABLED=0")
+	// The go command and the linker write gigabytes of temporary files, and the temporary directory of the system can be in memory.
+	temp, err := os.MkdirTemp(out, ".temp-")
+	if err != nil {
+		return "", nil, err
+	}
+	defer os.RemoveAll(temp)
+	if temp, err = filepath.Abs(temp); err != nil {
+		return "", nil, err
+	}
+	env := append(os.Environ(), "GOWORK="+filepath.Join(src, "go.work"), "CGO_ENABLED=0", "TMPDIR="+temp, "GOTMPDIR="+temp)
 	// The daemon must not need the private dependencies of the desktop app.
 	if _, err := runIn(ctx, src, env, "go", "work", "edit", "-dropuse=./apps/kaji"); err != nil {
 		return "", nil, err
 	}
 	ld := "-s -w -X github.com/yldm-ai/kaji/packages/daemon/server.Version=" + version + " -X github.com/yldm-ai/kaji/packages/daemon/server.Commit=" + rev
-	lanes := max(1, min(Lanes(ctx, o.Procs/2, linkMemory), len(o.Platforms)))
+	memory := o.Memory
+	if memory == nil {
+		memory = SharedBudget
+	}
+	lanes := memory.Lanes(ctx, min(o.Procs/2, len(o.Platforms)), linkMemory)
 	limit := fmt.Sprintf("-p=%d", max(1, o.Procs/lanes))
 	g, ctx := errgroup.WithContext(ctx)
 	g.SetLimit(lanes)
+	build := func(env []string, args ...string) error {
+		_, giveBack, err := memory.Take(ctx, 1, linkMemory)
+		if err != nil {
+			return err
+		}
+		defer giveBack()
+		_, err = runIn(ctx, src, env, "go", append([]string{"build", limit, "-buildvcs=false", "-trimpath"}, args...)...)
+		return err
+	}
 	if o.Release != "" {
 		ld += " -X github.com/yldm-ai/kaji/packages/daemon/server.Channel=release"
 	} else {
@@ -81,7 +104,7 @@ func BuildPlatforms(ctx context.Context, repo, rev, out string, o PlatformBuild)
 	}
 	if o.SignTool {
 		g.Go(func() error {
-			if _, err := runIn(ctx, src, env, "go", "build", limit, "-buildvcs=false", "-trimpath", "-o", Binary(out, SignTool), "github.com/nsgo-dev/nsgo/cmd/nsgo"); err != nil {
+			if err := build(env, "-o", Binary(out, SignTool), "github.com/nsgo-dev/nsgo/cmd/nsgo"); err != nil {
 				return fmt.Errorf("build the signing tool: %w", err)
 			}
 			return nil
@@ -96,7 +119,7 @@ func BuildPlatforms(ctx context.Context, repo, rev, out string, o PlatformBuild)
 				return fmt.Errorf("%q is not a platform such as linux/amd64", platform)
 			}
 			path := filepath.Join(out, goos+"-"+arch, "kaji-cli")
-			if _, err := runIn(ctx, src, append(env[:len(env):len(env)], "GOOS="+goos, "GOARCH="+arch), "go", "build", limit, "-buildvcs=false", "-trimpath", "-ldflags", ld, "-o", path, "./apps/cli"); err != nil {
+			if err := build(append(env[:len(env):len(env)], "GOOS="+goos, "GOARCH="+arch), "-ldflags", ld, "-o", path, "./apps/cli"); err != nil {
 				return fmt.Errorf("build for %s: %w", platform, err)
 			}
 			if goos == "darwin" {
@@ -126,14 +149,6 @@ func BuildPlatforms(ctx context.Context, repo, rev, out string, o PlatformBuild)
 
 // linkMemory is what linking the CLI takes at its peak (2.4 GB in December 2026), with some room.
 const linkMemory = 5 << 29
-
-// Lanes returns how many commands that take about memory bytes each may run at the same time on procs processors. They get no more than half of the free memory, because a rollout builds and tests at the same time and is rarely alone on its computer.
-func Lanes(ctx context.Context, procs int, memory uint64) int {
-	if vm, err := mem.VirtualMemoryWithContext(ctx); err == nil {
-		procs = min(procs, int(vm.Available/2/memory))
-	}
-	return max(1, procs)
-}
 
 // signAdHoc gives a Mac program a signature without an identity. Go signs only arm64 builds, and a Mac can kill an unsigned program (exit code 137). It has to happen before the hash is taken, by which hosts and daemons recognize the build. Only a Mac has codesign, so builds from Linux stay as Go made them.
 func signAdHoc(ctx context.Context, path string) error {

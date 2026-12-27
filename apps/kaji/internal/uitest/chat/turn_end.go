@@ -17,7 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// TurnEnds covers a turn that ends before it was done: one stopped with the composer's button says after how long, one the daemon's end cut off says that Kaji quit, and the working line is gone from both. A phone words the first the same way.
+// TurnEnds covers a turn that ends before it was done: one stopped with the composer's button says after how long, one the daemon's end cut off says that Kaji quit, and the working line is gone from both. A computer offers to go on. A phone words the first the same way.
 func TurnEnds(t *testing.T) {
 	t.Run("stopped", func(t *testing.T) {
 		app, d := fixture.StartTestApp(t, 1280, 820)
@@ -37,6 +37,17 @@ func TurnEnds(t *testing.T) {
 		app.WaitForGone("id:turn-elapsed", 8*time.Second)
 		app.Settle()
 		app.Screenshot("turn-ends/01-stopped")
+		// Tab puts the offer to go on into the box, and nothing is offered over a text.
+		const offer = "id:suggested-replies >> text:Continue"
+		app.WaitFor(offer, 3*time.Second)
+		app.Focus("id:session-composer-input")
+		app.Key("tab")
+		app.WaitForGone("id:suggested-replies", 3*time.Second)
+		if got := app.Find("id:session-composer-input").Text; got != "Continue" {
+			t.Fatalf("Tab leaves %q in the message box", got)
+		}
+		app.Key("enter")
+		app.WaitFor("id:user-message >> text:Continue", 8*time.Second)
 	})
 	t.Run("cut-off", func(t *testing.T) {
 		d, err := server.Start(server.Options{HomeDir: cutOffHome(t), ListenAddr: "127.0.0.1:0"})
