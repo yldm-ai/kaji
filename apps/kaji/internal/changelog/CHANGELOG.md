@@ -11,7 +11,6 @@
 - Claude Code and Codex can use several accounts side by side: add one under the agent in Settings > Providers, and it signs in and keeps its settings and conversations on its own.
 - A bot can answer in Telegram and Discord: give it the token of a bot made there, in the bot’s settings or with `kaji bots connector add`, and only the people you allow get an answer.
 
-- In the message boxes, a new line in a Markdown list starts the next item with its marker or number, and a new line in an empty item ends the list.
 ### Agents and models
 
 - Claude Code now receives your answers to its question forms; it used to be told that you had not answered.
@@ -71,6 +70,7 @@
 
 ### Chat
 
+- In the message boxes, a new line in a Markdown list starts the next item with its marker or number, and a new line in an empty item ends the list.
 - A session shows its ID under its title on the phone, where a tap copies it, and the session menus on the phone and the desktop show and copy it too.
 - Several messages sent into a running turn of an agent that takes none, such as Claude Code, now run in the order you sent them.
 - An OPENAI_API_KEY alone no longer makes OpenAI read replies aloud or speak in voice mode, so set the text to speech address in the voice settings if you want that; on a device without speech recognition of its own, dictation now uses whisper.cpp or the voice service set up on the host, or tells you where to choose one.
