@@ -113,6 +113,7 @@ func FirstRunReadOnlyDevice(t *testing.T) {
 	if app.Exists("id:onboarding-open-providers") {
 		t.Fatal("a viewer can open provider administration")
 	}
+	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:onboarding-next") })
 	app.Press("id:onboarding-next")
 	app.WaitFor("id:onboarding-projects", 3*time.Second)
 	if app.Exists("id:onboarding-add-project") || app.Exists("id:project-suggestions") {

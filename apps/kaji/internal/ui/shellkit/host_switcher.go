@@ -27,6 +27,19 @@ func HostStatus(cx *core.Scope, app *state.AppState) string {
 	return locales.HostDisconnected(cx)
 }
 
+// Starting is the line that says the active host is on its way: this computer's own Kaji starts, another one is being connected.
+func Starting(cx *core.Scope, app *state.AppState, tint func() core.Color) core.Node {
+	return core.View{TestID: "host-starting", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
+		ui.Spinner{Size: 16, LineWidth: 2, Tint: tint},
+		theme.Textf(func() string {
+			if app.ActiveHostID.Get() == "local" {
+				return locales.HomeStarting(cx)
+			}
+			return locales.HostConnecting(cx)
+		}, 14, ui.Regular, tint),
+	}}
+}
+
 // ConnProblem says why the active host does not answer, or "" while it is connected or being dialed (tracked).
 func ConnProblem(cx *core.Scope, app *state.AppState) string {
 	switch {
